@@ -41,13 +41,14 @@ import {
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { hash21 } from '../../rendering/odyssey/chapter-environments/shared/odyssey-tsl-noise.js';
+import { sceneSamples } from '../../themes/shared/scene-antialias.js';
 import { disposeBloomNodeDeep } from '../../themes/shared/bloom-dispose.js';
 import {
     linearColor, phCalmBox, phTone, phTriDither,
 } from './parhelion-optics.js';
 import { resolveParhelionTier } from './parhelion-materials.js';
 
-const BLOOM_RADIUS = 0.42;
+const BLOOM_RADIUS = 0.29;
 const BLOOM_THRESHOLD = 0.95;
 const WRITE_EPS = 1e-4;
 
@@ -80,7 +81,7 @@ export class ParhelionPost {
         this.baseBloomStrength = Number.isFinite(bloomStrength) ? bloomStrength : (tier.bloomStrength || 0.34);
 
         this.pipeline = new THREE.RenderPipeline(renderer);
-        this.scenePass = pass(scene, camera);
+        this.scenePass = pass(scene, camera, { samples: sceneSamples(tier.name, renderer.samples > 0) });
         this.pipeline.scenePass = this.scenePass;
         const sceneColor = this.scenePass.getTextureNode('output');
 
@@ -116,7 +117,7 @@ export class ParhelionPost {
             const desat = float(0.0).toVar();
             Loop(uCalmCount, ({ i }) => {
                 const p = uCalmParams.element(i);
-                const m = phCalmBox(uv, uCalmRects.element(i), p.w, uAspect);
+                const m = phCalmBox(uv, uCalmRects.element(i), max(p.w, 0.085), uAspect);
                 calm.assign(max(calm, m.mul(p.x)));
                 dim.assign(max(dim, m.mul(p.y)));
                 desat.assign(max(desat, m.mul(p.z)));
@@ -125,7 +126,11 @@ export class ParhelionPost {
             // Only non-stone-backed boards get dim/desaturate (their params are 0 otherwise).
             const base = sceneColor.rgb.mul(float(1.0).sub(dim));
             const flat = mix(base, vec3(dot(base, luma)), desat);
-            const hdr = flat.add(bloomNode.rgb.mul(mix(1.0, BLOOM_ATTEN, calm)));
+            // Keep a hot corona local. Large clears can light both hounds, the
+            // crown and every shaft together, so roll off only the bloom term.
+            const glow = bloomNode.rgb.toVar();
+            const scatter = glow.div(dot(glow, luma).mul(1.6).add(1.0));
+            const hdr = flat.add(scatter.mul(mix(0.78, BLOOM_ATTEN, calm)));
             const toned = phTone(hdr.mul(uExposure)).mul(uGrade.rgb).toVar();
             // Grade: a touch of saturation (the air's own on top), split-tone (cobalt shadows /
             // warm highlights), vignette.

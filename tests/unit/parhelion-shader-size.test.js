@@ -8,16 +8,9 @@
  *   2. every shared helper is a setLayout'd Fn, emitted ONCE as a real WGSL `fn` (a layout-less
  *      Fn re-inlines its body at every call site);
  *   3. the reaction-arc loop is a single TSL Loop (one WGSL `for`), not a JS-unrolled chain;
- *   4. the fragment stays under 32 KB with ≤ 2 value-noise evaluations at High (2026-10-20 visual
- *      pass: the two backlit mountain ranges with snow banners, ph_ridge with its sine-hash
- *      ph_noise1 / ph_ridgedD, ≈ 3.7 KB, replaced the ridge's value-noise read; the ice-fog bank
- *      ph_fog ≈ 1.5 KB. Measured in the playground: no start-up difference with a warm shader
- *      cache; ≈ +0.3 s on a cold, cache-less start, all materials together).
- *      2026-11 living pass: the budget rose from 22 KB to 32 KB on purpose (the dome measures
- *      28.7 KB): the night's grade and stars (ph_night, ph_stars), the shafts of light round the
- *      stone, the mother-of-pearl cloud and the afterglow all live in the dome, each behind a
- *      branch on a uniform so a clear noon runs none of them. Still no new noise read (the cloud
- *      reuses the veil's), still one fn a helper, and a third of the fleet's 48 KB stage budget.
+ *   4. the fragment stays under 32 KiB. At High the cirrus uses two value-noise
+ *      reads. The ridges use one texture lookup and the two layers of cloud
+ *      share a mipmapped frost map with the snow and the Vigil Stone.
  *
  * The build goes through three's own WGSLNodeBuilder against a stub renderer — the harness from
  * tests/unit/odyssey-tsl-noise-emission.test.js.
@@ -25,7 +18,7 @@
 
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { context } from 'three/tsl';
+import { stubRenderer } from './helpers/tsl-node-build.js';
 import {
     createDomeMaterial,
     createFarStoneMaterial,
@@ -34,12 +27,14 @@ import {
     createStoneMaterial,
 } from '../../src/playground/effects/parhelion-materials.js';
 import * as optics from '../../src/playground/effects/parhelion-optics.js';
-import { buildStoneGeometry } from '../../src/playground/effects/parhelion-geometry.js';
+import { FAR_STONES } from '../../src/playground/effects/parhelion-composition.js';
+import { buildFarStoneMeshes, buildStoneGeometry } from '../../src/playground/effects/parhelion-geometry.js';
 import {
     buildDustSprite,
     buildGlintSprite,
     buildPillarGeometry,
     createBurstUniforms,
+    createCrystalMaterial,
     createDustMaterial,
     createGlintMaterial,
     createPillarMaterial,
@@ -48,29 +43,7 @@ import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
 
 function buildShaders(material, object) {
     const mesh = object || new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
-    const renderer = {
-        contextNode: context(),
-        lighting: { enabled: false },
-        backend: { device: null, capabilities: { getUniformBufferLimit: () => 65536 } },
-        getRenderTarget: () => null,
-        getMRT: () => null,
-        shadowMap: { enabled: false, type: 0 },
-        capabilities: {},
-        library: { fromMaterial: (m) => m },
-        nodes: {},
-        getOutputRenderTarget: () => null,
-        currentColorSpace: 'srgb',
-        outputColorSpace: 'srgb',
-        toneMapping: 0,
-        xr: { enabled: false },
-        debug: { checkShaderErrors: false, diagnostics: { keywords: true } },
-        getUniformBufferLimit: () => 65536,
-        hasFeature: () => false,
-        isOutputTarget: false,
-        logarithmicDepthBuffer: false,
-        reverseDepth: false,
-        highPrecision: false,
-    };
+    const renderer = stubRenderer();
     const builder = new THREE.WGSLNodeBuilder(mesh, renderer);
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
@@ -94,7 +67,7 @@ const DOME_WGSL_BUDGET = 32 * 1024;
 const DOME_HELPERS = [
     'ph_prof', 'ph_spectral', 'ph_softCap', 'ph_calmBox', 'ph_laneW', 'ph_haze', 'ph_skyOut', 'ph_lens',
     'ph_halo', 'ph_haloTint', 'ph_dogs', 'ph_parhelic', 'ph_uta', 'ph_crown', 'ph_sunPillar', 'ph_lowitz',
-    'ph_arcGlow', 'ph_ridge', 'ph_noise1', 'ph_ridgedD', 'ph_fog', 'od_noise2', 'od_hash21',
+    'ph_arcGlow', 'ph_ridge', 'ph_fog', 'od_noise2', 'od_hash21',
     'ph_night', 'ph_stars',
 ];
 
@@ -118,7 +91,8 @@ describe('parhelion dome WGSL size gate', () => {
         expect(bytes(wgsl)).toBeLessThan(DOME_WGSL_BUDGET);
     });
 
-    it('spends at most 2 value-noise evaluations at High (the veil; the mountains hash)', () => {
+    it('uses one sample for the ranges and two samples plus two noise reads for the High clouds', () => {
+        expect(wgsl.match(/textureSample\(/g)).toHaveLength(3);
         expect(callCount(wgsl, 'od_noise2')).toBeLessThanOrEqual(2);
     });
 
@@ -172,31 +146,32 @@ describe('parhelion stone / snow fragments', () => {
         expect(fnNames(wgsl)).toContain('ph_softCap');
     });
 
-    it('stone fragment: no mx_, three noise evals at High (grain, streaks, lichen), under 14.5 KB', () => {
-        // 2026-11 living pass (10.5 → 14.5 KB on purpose; it measures 12.9 KB): the stars the
-        // stone holds (ph_stars, called once, no noise) and the night's grade.
+    it('stone uses four filtered samples for granite and stars, with no procedural noise', () => {
         const { geometry } = buildStoneGeometry();
         const wgsl = buildFragment(createStoneMaterial(createSharedUniforms(), 'High'), geometry);
         expect(materialXNoiseFunctions(wgsl)).toEqual([]);
-        expect(callCount(wgsl, 'od_noise2')).toBe(3);
+        expect(wgsl).not.toMatch(/od_noise2/);
+        expect(wgsl.match(/textureSample\(/g)).toHaveLength(4);
         expect(callCount(wgsl, 'ph_stars')).toBe(1);
         expect(bytes(wgsl)).toBeLessThan(14_500);
     });
 
     it('far stones fragment: small, no noise, no mx_', () => {
-        const wgsl = buildFragment(createFarStoneMaterial(createSharedUniforms(), 'High'));
+        const material = createFarStoneMaterial(createSharedUniforms(), 'High');
+        const wgsl = buildShaders(material, buildFarStoneMeshes(material, FAR_STONES)[0]).fragment;
         expect(wgsl).not.toMatch(/od_noise2/);
         expect(materialXNoiseFunctions(wgsl)).toEqual([]);
         expect(bytes(wgsl)).toBeLessThan(5_000);
     });
 
-    it('Minimal snow and stone drop to one noise eval and tone in-material', () => {
+    it('Minimal snow drops to one noise read and the stone uses two samples', () => {
         const snow = buildFragment(createSnowMaterial(createSharedUniforms(), 'Minimal'));
         expect(callCount(snow, 'od_noise2')).toBe(1);
         expect(fnNames(snow)).toContain('ph_tone');
         const { geometry } = buildStoneGeometry();
         const stone = buildFragment(createStoneMaterial(createSharedUniforms(), 'Minimal'), geometry);
         expect(stone).not.toMatch(/od_noise2/);
+        expect(stone.match(/textureSample\(/g)).toHaveLength(2);
     });
 });
 
@@ -259,6 +234,16 @@ describe('parhelion particles and pillars (§5.4–§5.6)', () => {
         const instanced = Object.keys(attributes).filter((k) => attributes[k].isInstancedBufferAttribute);
         expect(instanced).toEqual([]);
         expect(vertex).toMatch(/instance_index|gl_InstanceID|instanceIndex/);
+    });
+
+    it('uses four triangles for both sundog figures with zero noise or texture reads', () => {
+        const material = createCrystalMaterial(u);
+        const geometry = buildPillarGeometry(2);
+        const { vertex, fragment } = buildShaders(material, new THREE.Mesh(geometry, material));
+        expect(geometry.index.count).toBe(12);
+        expect(vertex + fragment).not.toMatch(/od_noise2|textureSample/);
+        expect(fnNames(fragment)).toContain('ph_calmBox');
+        expect(bytes(fragment)).toBeLessThan(12_000);
     });
 
     it('hound pillars: one mesh, uniform-array lanes; glitter is the only noise (off at Minimal)', () => {

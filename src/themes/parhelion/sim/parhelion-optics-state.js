@@ -256,7 +256,19 @@ const CH_RAY_TINT = 24;
 const CH_NIGHT = 25;
 const CH_STARS = 26;
 const CH_ALPEN = 27;
-const CHANNEL_COUNT = 28;
+// Separate envelopes let a new line draw its figure while the previous
+// figure fades, and a back-to-back answer never interrupts its parent.
+const CH_SINGLE_L = 28;
+const CH_SINGLE_R = 29;
+const CH_DOUBLE = 30;
+const CH_TRIPLE = 31;
+const CH_SUNBURST = 32;
+const CH_LOCK_L = 33;
+const CH_LOCK_R = 34;
+const CH_CIRCLE = 35;
+const CH_DROP_L = 36;
+const CH_DROP_R = 37;
+const CHANNEL_COUNT = 38;
 
 const ENVELOPES = PARHELION_OPTICS_CAPS.envelopesPerChannel;
 const ENV_STRIDE = 5;
@@ -649,6 +661,7 @@ function createOut(caps) {
         clocks: {
             dustClock: 0,
             veilPhase: 0,
+            tide: 0,
             driftPhase: 0,
             dustClockRate: 1,
         },
@@ -668,6 +681,14 @@ function createOut(caps) {
         nacre: 0,
         /** uRays = (gain, turn in radians, wheel 0..1, spectrum 0..1). */
         rays: new Float32Array(4),
+        /** Single left/right, double, triple. */
+        figures: new Float32Array(4),
+        /** Quad, Sun Cross, perfect clear, twist. */
+        crests: new Float32Array(4),
+        /** Run's end, lock left/right. */
+        dial: new Float32Array(3),
+        /** Combo, Full Circle, two sides of the frost kicked up by a hard drop. */
+        chime: new Float32Array(4),
         /** uGround: GROUND_RING.slots × (radius m, crest width m, strength, tint), live rows first. */
         ground: new Float32Array(GROUND_RING.slots * 4),
         groundCount: 0,
@@ -1140,6 +1161,7 @@ export class ParhelionOpticsState {
         this.now = t;
         const g = this.gain;
         const slot = this._waveSlot(0, t);
+        this._env(CH_CIRCLE, t, 0.18, 1.05, 0.38, g);
         if (this.reducedMotion) {
             const amp = 0.15 * clamp01(g / PARHELION_REDUCED_MOTION_INTENSITY);
             this._arc(slot, 0, t, amp, WHOLE_RING_WIDTH, ARC_MODE.WHITE);
@@ -1332,6 +1354,28 @@ export class ParhelionOpticsState {
         out.rays[1] = this._wheelTurn(t);
         out.rays[2] = clamp01(this._channel(CH_WHEEL, t));
         out.rays[3] = clamp01(this._channel(CH_RAY_TINT, t));
+        // The small filigree shares the hounds' centres. The larger figures
+        // cover both windows, so the flash setting limits them at the source.
+        const { figures, crests, dial } = out;
+        figures[0] = clamp01(this._channel(CH_SINGLE_L, t));
+        figures[1] = clamp01(this._channel(CH_SINGLE_R, t));
+        figures[2] = clamp01(this._channel(CH_DOUBLE, t)) * flash;
+        figures[3] = clamp01(this._channel(CH_TRIPLE, t)) * flash;
+        crests[0] = clamp01(this._channel(CH_SUNBURST, t)) * flash;
+        crests[1] = clamp01(cross) * flash;
+        crests[2] = clamp01(starry) * flash;
+        crests[3] = out.rays[2] * Math.min(1, out.rays[0]);
+        // Two independent tides in the integrated cloud clock, including the
+        // opening half-minute when both the sun and the weather hold still.
+        clocks.tide = 0.5 + 0.31 * Math.sin(this.veilPhase * 5.3 - 1.3)
+            + 0.19 * Math.sin(this.veilPhase * 9.1 + 1.7);
+        dial[0] = overNight;
+        dial[1] = clamp01(this._channel(CH_LOCK_L, t));
+        dial[2] = clamp01(this._channel(CH_LOCK_R, t));
+        out.chime[0] = clamp01(r * g);
+        out.chime[1] = clamp01(this._channel(CH_CIRCLE, t)) * flash;
+        out.chime[2] = clamp01(this._channel(CH_DROP_L, t)) * flash;
+        out.chime[3] = clamp01(this._channel(CH_DROP_R, t)) * flash;
         this._writeGround(t, flash);
         this._writeSweep(t);
 
@@ -1610,6 +1654,7 @@ export class ParhelionOpticsState {
             return;
         }
         const phi = stationPhi(this._stationIndex(c.lockCount));
+        this._env(geo.side < 0 ? CH_LOCK_L : CH_LOCK_R, t, 0.08, 0.05, 0.32, s);
         // A clear white-gold glint stepping round the ring like a clock hand: the most frequent
         // beat, so it stays well under any clear, but it must read at a glance.
         const amp = rm ? RM_STATION_AMP * clamp01(s / PARHELION_REDUCED_MOTION_INTENSITY) : LOCK_STATION_AMP * s;
@@ -1634,9 +1679,14 @@ export class ParhelionOpticsState {
         const b = this._prepBurst(geo.player, t, 6, 0.7, 0.72, BURST_MODE.FALL);
         b.strength = s;
         b.dirY = -1;
-        b.speed = 3;
-        b.spread = 0.8;
+        b.speed = 4;
+        b.sizePx = 6;
+        b.spread = 1.6;
         this._emitBurst(geo.laneLock, geo.lockY);
+        if (c.primary) {
+            this._env(geo.side < 0 ? CH_LOCK_L : CH_LOCK_R, t, 0.04, 0.04, 0.18, s * 0.7);
+            this._env(geo.side < 0 ? CH_DROP_L : CH_DROP_R, t, 0.08, 0.18, 0.32, s);
+        }
         // The plain rings: a thin ring of lifted snow leaves the stone's foot (the drop's own
         // shape: nothing else draws on the ground).
         if (c.primary && !rm) this._groundRing(t, 0.42 * Math.min(1.2, s), 0);
@@ -1658,6 +1708,11 @@ export class ParhelionOpticsState {
         const bead = this._allocBeadSlot(geo.player, t);
         this._beadPair(bead, t, Math.min(1.6, beat.beadAmp * sw), beat.beadDur, EASE_OUT_CUBIC, rm);
 
+        const single = geo.side < 0 ? CH_SINGLE_L : CH_SINGLE_R;
+        let figure = single;
+        if (lines === 2) figure = CH_DOUBLE;
+        if (lines === 3) figure = CH_TRIPLE;
+        this._env(figure, t, 0.14, 0.12 * lines, 0.27 + 0.08 * lines, sw);
         const flare = beat.dogs * sw;
         if (lines === 1 && wave === 0) {
             this._env(geo.side < 0 ? CH_FLARE_L : CH_FLARE_R, t, 0.12, 0, 0.5, flare);
@@ -1708,6 +1763,7 @@ export class ParhelionOpticsState {
         this.meetAt = Math.max(this.meetAt, meet);
         this._beadPair(this._allocBeadSlot(geo.player, t), t, 1.0 * s, PARHELION_TIMING.quadMeet, EASE_IN_CUBIC, rm);
         // Future-dated at the meet: no timers.
+        this._env(CH_SUNBURST, meet, 0.18, 0.4, 0.55, s);
         this._env(CH_UTA, meet, 0.15, 0, 0.9, 1.0 * s);
         this._env(CH_SUN_PILLAR, meet, 0.15, 0, 0.9, 1.0 * s);
         this._env(CH_RING_FLASH, meet, 0.05, 0, 0.45 / Math.LN2, 1.0 * s);

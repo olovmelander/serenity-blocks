@@ -1,10 +1,10 @@
 /**
  * Parhelion materials: the shared uniform bag and every drawable's node material (spec §5).
  *
- * All materials are MeshBasicNodeMaterial (no lights, no PMREM, no MRT). Every shared helper
- * is a layout'd Fn from parhelion-optics.js; noise is ONLY the setLayout'd value noise from
- * odyssey-tsl-noise.js (never mx_*). The graph shape depends on the quality tier, so a tier
- * change rebuilds the materials (§9).
+ * The mesh materials use self-shaded linear light. The sky, the granite
+ * and the snow share two filtered maps, decoded from a single Blender bake.
+ * Helpers in parhelion-optics.js have TSL layouts. Quality changes rebuild
+ * the graph to remove the extra texture and value-noise reads at low tiers.
  *
  * Visual pass 2026-10-20: the Vigil Stone is a weathered, backlit standing stone (bedding
  * ledges with snow lines, rime, a gold rim nearest the hidden sun); the snow carries analytic
@@ -61,11 +61,13 @@ import {
     sin,
     smoothstep,
     step,
+    texture,
     uniform,
     uniformArray,
     vec2,
     vec3,
 } from 'three/tsl';
+import { createReliefMaps, RANGE_HEIGHT, RANGE_SPAN } from './parhelion-relief.js';
 import { hash21, noise2 } from '../../rendering/odyssey/chapter-environments/shared/odyssey-tsl-noise.js';
 import {
     CAM_REST, DEFAULT_LAYOUT, DOG_AZ, FAR_STONES, R22, S, STONE, TAN_V, U,
@@ -104,8 +106,9 @@ import {
 
 /**
  * Per-tier graph shape. `bloomD` is the `d` in `bloomNode.setResolutionScale(0.5 · d)`.
- * skyEvals: 1 = veil ×1 + sine ridges; 2 = veil ×1 + ridge noise; 3 = veil ×2 + ridge noise;
- * 4 = veil ×3 + ridge noise.
+ * The ranges take one sample in every tier. skyEvals 1 and 2 use a
+ * single veil layer. 3 adds fibres and a second sample of frost.
+ * 4 adds fine structure to the cirrus.
  */
 export const PARHELION_TIERS = Object.freeze({
     Minimal: Object.freeze({
@@ -240,6 +243,7 @@ export function createSharedUniforms() {
     const { aspect } = DEFAULT_LAYOUT;
     return {
         // Clocks (CPU-integrated so rate changes never jump; seek(t) sets them to t·rate).
+        maps: createReliefMaps(),
         uTime: uniform(0),
         uDustClock: uniform(0),
         uVeilPhase: uniform(0),
@@ -293,6 +297,11 @@ export function createSharedUniforms() {
         uPillarPlace: uniformArray(pillarPlaceSlots, 'vec4'),
         // ── The living pass (2026-11): the night, the air, and each event's own shape.
         /** 0 day .. 1 the moonlit night; the afterglow on the sunward horizon between them. */
+        uFigures: uniform(new THREE.Vector4(0, 0, 0, 0)),
+        uCrests: uniform(new THREE.Vector4(0, 0, 0, 0)),
+        uDial: uniform(new THREE.Vector4(0, 0, 0, 0)),
+        uChime: uniform(new THREE.Vector4(0, 0, 0, 0)),
+        uMotion: uniform(1),
         uNight: uniform(0),
         uDusk: uniform(0),
         /** The stars' light in the sky, and in the Vigil Stone (it holds the night by day too). */
@@ -391,38 +400,53 @@ export function createDomeMaterial(u, tierIn, { calmDebug = false } = {}) {
         //    scattering toward the hidden sun, continuous across the ring.
         const fib = smoothstep(0.42, 0.88, v).mul(float(1.0).sub(up.mul(0.45))).toVar();
         // The air's cirrus (uAir.x) thickens the sheet's light: mares' tails over the whole sky.
-        const veilGlow = fib.mul(exp(a.div(0.5).negate()).mul(0.28).add(u.uAir.x.mul(0.055))).mul(u.uAir.x);
-        const sheenDay = mix(linearColor(0xE6EDF8), linearColor(0xFFF0D8), sunward);
-        const sheenCol = mix(sheenDay, linearColor(0xF8C6A8), lowSun.mul(0.75));
+        // Two layers in shear. Fine filaments stream along the arc of the sky
+        // while the veil's slower folds roll through them. Keep the lens clear.
+        const tilt = el.add(az.mul(0.13)).sub(az.mul(az).mul(0.38)).add(veilA.mul(0.052));
+        const threads = texture(u.maps.frost, vec2(az.mul(0.51).sub(u.uVeilPhase.mul(0.18)), tilt.mul(3.2))).r.toVar();
+        const comb = tier.skyEvals >= 3
+            ? texture(u.maps.frost, vec2(az.mul(1.2).add(u.uVeilPhase.mul(0.08)), tilt.mul(8.5))).r
+            : threads;
+        const weave = smoothstep(0.38, 0.81, threads.mul(0.72).add(comb.mul(0.28))).toVar();
+        const stream = weave.mul(fib.mul(0.68).add(0.22)).mul(smoothstep(0.035, 0.22, el)).toVar();
+        const veilGlow = stream.mul(u.uAir.x.mul(0.42).add(0.32)).add(fib.mul(0.025));
+        const tide = u.uDial.x;
+        const sheenCol = mix(vec3(0.115, 0.44, 0.93), vec3(1.0, 0.47, 0.43), lowSun.max(tide.mul(0.83)));
         const veilSheen = sheenCol.mul(veilGlow).toVar();
-        const outSky = phSkyOut(d, sunward, up, u.uWarmth).add(veilSheen);
+        const skyHue = mix(vec3(0.52, 1.14, 1.18), vec3(1.42, 0.8, 1.28), tide);
+        const outSky = phSkyOut(d, sunward, up, u.uWarmth).mul(mix(vec3(1.0), skyHue, up)).add(veilSheen);
         const inner = smoothstep(LENS_IN, LENS_OUT, a);
-        const lens = phLens(a, u.uWarmth, u.uBreath).add(veilSheen.mul(0.6));
+        const lens = phLens(a, u.uWarmth, u.uBreath).add(veilSheen.mul(0.16));
         const haze = phHaze(d, sunward, u.uWarmth).toVar();
         const skyCore = select(d.y.lessThan(0.0), haze, mix(lens, outSky, inner));
 
-        // ── Two backlit mountain ranges on the horizon, higher on the left (hash noise, no reads).
+        // The two ranges share one filtered sample of the Blender bake.
         const laneW = phLaneW(screenUV, u.uCalmUnion);
-        const rid = phRidge(az, el, sunward, laneW, haze, u.uPixAng, u.uVeilPhase, u.uWarmth, u.uSweep.w).toVar();
+        const reliefUv = vec2(az.div(RANGE_SPAN).add(0.5), el.div(RANGE_HEIGHT));
+        const relief = texture(u.maps.range, reliefUv).toVar();
+        const rid = phRidge(relief, el, sunward, haze, u.uWarmth, u.uSweep.w, v.mul(laneW)).toVar();
         // ── Ice fog lying on the far plain: veils the mountains' feet, glows toward the sun.
         const fog = phFog(az, el, sunward, u.uWarmth, u.uVeilPhase, u.uAir.y).toVar();
         // ph_ridge is premultiplied (its snow banners add light over the open sky).
-        const skyDay = mix(skyCore.mul(float(1.0).sub(rid.a)).add(rid.rgb), fog.rgb, fog.a);
-        // ── The night (the hour's moon, a perfect clear's open sky, a run's end). While it falls
-        //    or lifts the sunward horizon keeps its afterglow: a narrow warm band under the blue.
+        const horizon = mix(skyCore.mul(float(1.0).sub(rid.a)).add(rid.rgb), fog.rgb, fog.a);
+        // Meet the plain in the same blue fog. Carry the afterglow higher
+        // up the bank so the rose sky never ends in a straight line.
+        const aboveFog = smoothstep(-0.003, 0.036, el).toVar();
+        const dusk = u.uDusk.mul(aboveFog);
+        const skyDay = horizon.add(linearColor(0xFF6D69).mul(dusk)
+            .mul(exp(abs(el.sub(0.096)).mul(-11.0))).mul(0.56));
         const lift = max(d.y, 0.0);
-        const afterglow = exp(lift.div(0.085).negate()).mul(sunward.mul(0.7).add(0.3)).mul(u.uDusk);
+        const afterglow = exp(lift.div(0.085).negate()).mul(sunward.mul(0.7).add(0.3)).mul(dusk);
         const sky = phNight(skyDay, u.uNight.mul(float(1.0).sub(afterglow.mul(0.85)))).toVar();
         const open = float(1.0).sub(rid.a).mul(float(1.0).sub(fog.a)).toVar();
         If(u.uNacre.greaterThan(0.004), () => {
             // Mother-of-pearl cloud: lens clouds high in the afterglow, still in the sun that has
             // left the plain, their thin ice turning the light to pearl. The veil's own reads,
             // no new noise: a body picked from one, the film's thickness from both.
-            const body = smoothstep(0.52, 0.82, veilA).mul(smoothstep(0.1, 0.24, d.y))
+            const body = smoothstep(0.18, 0.6, stream).mul(smoothstep(0.1, 0.24, d.y))
                 .mul(smoothstep(R22S + 0.04, R22S + 0.2, a));
-            // Broad bands of pastel across each cloud (the film thickens toward its middle), most of
-            // it pearl white: a rainbow smear is what this must never read as.
-            const film = veilA.mul(2.4).add(el.mul(2.2)).add(az.mul(0.7)).mul(6.2832);
+            const film = v.mul(1.6).add(el.mul(2.2)).add(az.mul(0.7)).add(weave.mul(0.4))
+                .mul(6.2832);
             const hue = cos(vec3(film, film.add(2.094), film.add(4.189))).mul(0.5).add(0.5);
             const pearl = mix(vec3(0.94, 0.9, 0.98), hue, 0.42);
             const m = body.mul(u.uNacre).mul(open);
@@ -432,6 +456,12 @@ export function createDomeMaterial(u, tierIn, { calmDebug = false } = {}) {
             // Stars: hidden by the ranges and the fog, thinned by the cirrus, lost in the low air.
             // A star shows only against a dark sky (the afterglow and the lens's glow drown it).
             const dark = float(1.0).sub(smoothstep(0.03, 0.2, dot(sky, vec3(0.2126, 0.7152, 0.0722))));
+            // Ribbons of ice-lit cloud are brightest along a travelling fold.
+            const fold = el.add(sin(az.mul(5.4).add(u.uVeilPhase.mul(3.2))).mul(0.085))
+                .add(v.mul(0.125)).sub(tide.mul(0.28).add(0.19));
+            const band = exp(abs(fold).mul(-15.0)).mul(weave.mul(0.93).add(0.13));
+            const pearl = mix(vec3(0.03, 0.75, 0.71), vec3(0.39, 0.14, 0.93), smoothstep(-0.02, 0.14, fold));
+            sky.addAssign(pearl.mul(stream.mul(0.32).add(band.mul(0.33))).mul(u.uNight.mul(open)));
             const clear = open.mul(smoothstep(0.0, 0.12, d.y)).mul(float(1.0).sub(fib.mul(0.6))).mul(dark);
             sky.addAssign(phStars(d, u.uPixAng, u.uDustClock).mul(u.uStars.mul(clear)));
         });
@@ -490,7 +520,13 @@ export function createDomeMaterial(u, tierIn, { calmDebug = false } = {}) {
         });
 
         // Optics dim over the calm union (the card) — the stone occludes most of it anyway.
-        const calmU = phCalmBox(screenUV, u.uCalmUnion, 0.015, u.uAspect);
+        // A level sends a second arc up from the horizon. At run end the
+        // halo sinks into blue shadow, with the thinnest rim still visible.
+        const levelArc = abs(xG.sub(0.028).sub(u.uSweep.z.mul(0.065)));
+        opt.addAssign(vec3(1.0, 0.52, 0.17).mul(exp(levelArc.mul(-205.0))).mul(u.uSweep.z.mul(1.5)));
+        const shadow = smoothstep(-0.22, 0.0, el.sub(u.uDial.y.mul(0.98)));
+        opt.mulAssign(mix(1.0, shadow.mul(0.89).add(0.11), u.uDial.y));
+        const calmU = phCalmBox(screenUV, u.uCalmUnion, 0.046, u.uAspect);
         // By moonlight the whole display is silver (a paraselene keeps only a whisper of colour).
         const optL = dot(opt, vec3(0.2126, 0.7152, 0.0722));
         // (A perfect clear's open night keeps every colour: its shafts carry the spectrum.)
@@ -499,7 +535,7 @@ export function createDomeMaterial(u, tierIn, { calmDebug = false } = {}) {
             vec3(optL, optL, optL).mul(vec3(0.8, 0.9, 1.12)),
             u.uNight.mul(0.8).mul(float(1.0).sub(u.uRays.w)),
         );
-        let col = sky.add(moonOpt.mul(mix(1.0, 0.2, calmU)).mul(u.uK1.w));
+        let col = sky.add(moonOpt.mul(mix(1.0, 0.2, calmU)).mul(u.uK1.w).mul(aboveFog));
         if (minimal) col = phTone(col).mul(float(1.0).sub(u.uUnionDim.mul(calmU)));
         if (calmDebug) {
             const edge = phCalmBox(screenUV, u.uCalmUnion, 0.004, u.uAspect);
@@ -536,23 +572,25 @@ export function createStoneMaterial(u, tierIn) {
         const p = positionWorld.toVar();
         const n0 = normalize(normalWorld).toVar();
         const view = normalize(cameraPosition.sub(p)).toVar();
-        const calmU = phCalmBox(screenUV, u.uCalmUnion, 0.05, u.uAspect).toVar();
+        const calmU = phCalmBox(screenUV, u.uCalmUnion, 0.096, u.uAspect).toVar();
         const open = float(1.0).sub(calmU).toVar();
         const hN = p.y.div(u.uStoneHW.w).toVar();
 
-        // Bedding grain: one value-noise read, stretched along the (leaning) bedding.
-        const g = (minimal ? float(0.5) : noise2(vec2(p.x.mul(0.07).add(p.z.mul(0.04)), p.y.mul(0.19)))).toVar();
+        // A coarse grain stretched along the bedding and a finer fracture field.
+        const grain = vec2(p.x.mul(0.008).add(p.z.mul(0.004)), p.y.mul(0.018));
+        const g = (minimal ? float(0.5) : texture(u.maps.frost, grain).r).toVar();
 
         // A gentle bump from the grain (surface-gradient form): a few decimetres of relief, so
         // the light breaks up across a face without turning it to putty.
+        const cut = texture(u.maps.frost, vec2(p.x.mul(0.083).add(p.z.mul(0.029)), p.y.mul(0.022))).r.toVar();
         const dpx = dFdx(p);
         const dpy = dFdy(p);
-        const hgt = g.mul(0.55);
+        const hgt = g.mul(0.33).add(cut.mul(0.09));
         const r1 = cross(dpy, n0);
         const r2 = cross(n0, dpx);
         const det = dot(dpx, r1);
         const grad = r1.mul(dFdx(hgt)).add(r2.mul(dFdy(hgt))).mul(sign(det));
-        const n = normalize(n0.mul(abs(det)).sub(grad.mul(open))).toVar();
+        const n = normalize(n0.mul(max(abs(det), 1e-6)).sub(grad.mul(open))).toVar();
 
         // Contre-jour fill: faces turned toward either side see the bright horizon sky and the
         // sunlit snow there; faces toward the camera see the darker sky behind it and the snow in
@@ -566,21 +604,11 @@ export function createStoneMaterial(u, tierIn) {
         let rock = mix(linearColor(0x070A12), linearColor(0x37446F), light);
         let glaze = float(0.0);
         if (tier.rime) {
-            // Weathering: dark rain streaks running down from the ledges, pale lichen crust in
-            // the grain's high patches (two more value-noise reads, High tiers only).
-            const streak = noise2(vec2(p.x.mul(0.45).add(p.z.mul(0.3)), p.y.mul(0.035))).toVar();
-            // Rotated off the axes, so the value-noise lattice never shows as squares.
-            const fineUv = vec2(p.x.mul(0.62).add(p.y.mul(0.41)).sub(p.z.mul(0.5)), p.y.mul(0.62).sub(p.x.mul(0.41)));
-            const fineN = noise2(fineUv);
-            const lichen = smoothstep(0.66, 0.9, fineN).mul(smoothstep(0.45, 0.7, g));
-            rock = rock.mul(float(1.0).sub(smoothstep(0.55, 0.85, streak).mul(0.45)))
-                .mul(fineN.sub(0.5).mul(0.22).add(1.0));
-            rock = mix(rock, linearColor(0x56607A).mul(light.add(0.35)), lichen.mul(0.18));
-            // Verglas: the brightest streaks are clear meltwater ice, a glossy film over the rock,
-            // broken by the grain into irregular runs (never a row of even stripes), highest up.
-            glaze = smoothstep(0.7, 0.9, streak).mul(smoothstep(0.38, 0.7, g)).mul(smoothstep(0.2, 0.6, hN));
+            // The darkest cuts catch a thin glaze of frozen water.
+            const polish = smoothstep(0.52, 0.82, cut);
+            rock = rock.mul(float(1.0).sub(polish.mul(0.43)));
+            glaze = polish.mul(smoothstep(0.38, 0.7, g)).mul(smoothstep(0.2, 0.6, hN));
         }
-        // The late golden sun: its grazing light warms the flanks and the snow's bounce more.
         const lowSun = phLow(u.uWarmth).toVar();
         const warmSide = linearColor(0x4A3A2A).mul(smoothstep(0.6, 0.97, side).mul(0.6)).mul(lowSun.mul(1.3).add(1.0));
         const bounce = linearColor(0x22201C).mul(smoothstep(0.05, -0.7, n.y).mul(0.6)).mul(lowSun.mul(0.8).add(1.0));
@@ -588,13 +616,17 @@ export function createStoneMaterial(u, tierIn) {
 
         // Bedding ledges (aLedge: unit height above each ledge line; aLedgeW: where each ledge
         // exists): a shadow under the lip and a line of snow on the shelf above it.
-        const ledge = attribute('aLedge', 'vec4');
+        // Rough obsidian on the sides, with an ice-blue fracture where it cleaves.
+        const fracture = abs(cut.add(g.mul(0.12)).sub(0.56));
+        const mineral = exp(fracture.mul(-50.0)).mul(smoothstep(0.55, 1.1, abs(positionLocal.x)));
+        col = col.mul(cut.mul(1.3).add(0.3)).add(vec3(0.045, 0.105, 0.24).mul(mineral));
+        const ledge = attribute('aLedge', 'vec4').add(cut.sub(0.5).mul(0.016));
         const ledgeW = attribute('aLedgeW', 'vec4');
         const onShelf = smoothstep(0.0, 0.003, ledge).mul(float(1.0).sub(smoothstep(0.008, 0.02, ledge)))
             .mul(ledgeW);
         const underLip = smoothstep(-0.03, -0.004, ledge).mul(float(1.0).sub(smoothstep(-0.004, 0.0, ledge)))
             .mul(ledgeW);
-        const shelfSnow = max(max(onShelf.x, onShelf.y), max(onShelf.z, onShelf.w)).mul(smoothstep(0.25, 0.45, g));
+        const shelfSnow = max(max(onShelf.x, onShelf.y), max(onShelf.z, onShelf.w)).mul(smoothstep(0.28, 0.52, cut));
         const lip = max(max(underLip.x, underLip.y), max(underLip.z, underLip.w));
         col = col.mul(float(1.0).sub(lip.mul(0.6).mul(open)));
 
@@ -620,9 +652,7 @@ export function createStoneMaterial(u, tierIn) {
             // faces toward the camera the darker cobalt behind it (Schlick fresnel, 5th power).
             const refl = reflect(view.negate(), n);
             const nv = float(1.0).sub(saturate(dot(n, view)));
-            const fres = nv.mul(nv).mul(nv).mul(nv).mul(nv)
-                .mul(0.8)
-                .add(0.035);
+            const fres = pow(nv, 5.0).mul(0.8).add(0.035);
             const skyRefl = mix(linearColor(0x2C4580), linearColor(0xCAD8EE), smoothstep(0.55, 0.0, abs(refl.y)));
             col = col.add(skyRefl.mul(glaze.mul(fres)).mul(open).mul(float(1.0).sub(snowM)));
         }
@@ -632,49 +662,58 @@ export function createStoneMaterial(u, tierIn) {
         const toSunA = acos(clamp(dot(view.negate(), vec3(...S_VEC)), -1.0, 1.0));
         const prox = exp(toSunA.div(0.19).negate()).mul(4.0).add(0.15).toVar();
         const edge = float(1.0).sub(saturate(dot(n0, view)));
-        const rimF = edge.mul(edge).toVar();
-        const rim = rimF.mul(rimF).mul(prox).mul(snowM.mul(1.5).add(1.0)).mul(u.uRim)
+        const rim = pow(edge, 4.0).mul(prox).mul(snowM.mul(1.5).add(1.0)).mul(u.uRim)
             .mul(open);
         // Lower Sun (uWarmth climbs with the level): the rim deepens toward amber.
         const rimWarm = mix(linearColor(0xFFB55E), linearColor(0xFF9440), u.uWarmth.mul(0.8));
         const rimCol = mix(rimWarm, linearColor(0xFFF0D0), smoothstep(0.8, 2.4, prox));
         col = col.add(rimCol.mul(rim.mul(0.85)));
 
-        if (!minimal) {
-            // Hoarfrost: pin-point crystals twinkling on the snowy ledges and crown, about one
-            // pixel each (sized from the screen footprint), gold where they face the hidden sun.
-            const q = p.mul(1.6);
-            const cq = floor(q);
-            const hq = hash21(vec2(cq.x.add(cq.z.mul(7.13)), cq.y));
-            const pxW = max(length(fwidth(p)), 1e-4);
-            const spotG = float(1.0).sub(smoothstep(pxW.mul(0.6), pxW.mul(1.7), length(fract(q).sub(0.5)).div(1.6)));
-            const twG = pow(sin(u.uDustClock.mul(hq.mul(5.0).add(2.0)).add(hq.mul(40.0))).mul(0.5).add(0.5), 8.0);
-            const frost = step(0.93, hq).mul(spotG).mul(twG).mul(snowM)
-                .mul(prox.mul(0.5).add(0.5));
-            const frostCol = mix(linearColor(0xEAF2FF), linearColor(0xFFE2A8), smoothstep(0.5, 2.0, prox));
-            col = col.add(frostCol.mul(frost.mul(1.4)));
-        }
+        // Facets on the snow shelves catch the rim as the air moves.
+        const twinkle = sin(cut.mul(68.0).add(u.uDustClock.mul(2.2)));
+        col = col.add(rimCol.mul(smoothstep(0.94, 1.0, twinkle).mul(snowM).mul(0.42)));
 
-        if (!minimal) {
-            // The stone is a window on the night: stars stand in its dark face (the sky's own, on
-            // the line of sight, so they slide behind its edge as the eye moves), by day too. Only
-            // on the face turned to the eye, never on snow, and never behind the card.
-            const faceOn = smoothstep(0.3, 0.75, dot(n0, view)).mul(float(1.0).sub(snowM)).mul(open);
-            col = col.add(phStars(view.negate(), u.uPixAng, u.uDustClock).mul(u.uStoneStars.mul(faceOn)));
-        }
         col = phNight(col, u.uNight);
+        const faceOn = smoothstep(0.3, 0.75, dot(n0, view)).mul(float(1.0).sub(snowM));
+        const stars = phStars(view.negate(), u.uPixAng, u.uDustClock).mul(u.uStoneStars);
+        const dial = vec2(positionLocal.x, positionLocal.y.sub(0.51).mul(1.56)).toVar();
+        const radius = length(dial).toVar();
+        const meridian = atan(dial.y, abs(dial.x).add(1e-6)).toVar();
+        // An open window into a slow-moving river of light. Its stars are fixed
+        // in the same sky as those outside. The engraving stays on the stone.
+        const wind = u.uVeilPhase;
+        const skyP = vec2(view.x.mul(2.4), view.y.mul(1.35));
+        const mist = texture(u.maps.frost, skyP.add(vec2(wind.mul(0.04), wind.mul(-0.027)))).r.toVar();
+        const dust = minimal ? mist : texture(u.maps.frost, skyP.mul(2.8).sub(wind.mul(0.037))).r;
+        const arc = radius.sub(0.667).add(sin(dial.y.mul(6.2).add(wind)).mul(0.105))
+            .add(mist.sub(0.5).mul(0.29)).add(dial.x.mul(0.045));
+        const path = exp(abs(arc).mul(-8.5));
+        const cloud = smoothstep(0.25, 0.85, mist.mul(0.7).add(dust.mul(0.3))).mul(path);
+        const hue = sin(dial.y.mul(5.5).add(dial.x).sub(wind.mul(1.65))).mul(0.5).add(0.5);
+        const gas = mix(vec3(0.018, 0.38, 0.76), vec3(0.365, 0.076, 0.87), hue);
+        const galaxy = gas.mul(cloud.mul(0.76)).add(vec3(0.16, 0.33, 0.49).mul(cloud.mul(cloud)));
+        const halo = u.uCrossArm.add(u.uRingFlash).add(u.uSweep.z).mul(0.55).add(1.0);
+        const deep = galaxy.mul(u.uStoneStars.add(0.53)).mul(halo).add(stars.mul(path.add(0.8)));
+        col = col.add(deep.mul(faceOn));
 
-        // Behind the card: the board backdrop value (#151B2C, L ≈ .011 — under the idle board-rect
-        // mean ≤ .013 once the attenuated bloom is added), its light flattened to ±3 %.
-        const calmFace = linearColor(0x151B2C).mul(light.sub(0.5).mul(0.06).add(1.0));
-        col = mix(col, calmFace, calmU);
-
-        // A wind-packed snow bank buries the base, higher on the windward left; in the stone's
-        // own shadow it is sky-blue snow, its crest catching a little light.
+        // Thin twin inlaid arcs, with diamond-shaped seats at twelve bearings.
+        const r = radius.sub(0.824).toVar();
+        const tick = abs(fract(meridian.mul(1.91).add(0.5)).sub(0.5)).mul(0.48);
+        const pin = abs(r).add(tick.mul(1.6));
+        const width = max(fwidth(radius), 0.0025);
+        const wire = exp(abs(r).div(width).mul(-1.7)).mul(0.34)
+            .add(exp(abs(r.sub(0.042)).div(width).mul(-1.9)).mul(0.15));
+        const gem = exp(abs(pin.sub(0.032)).div(width).mul(-1.1)).mul(0.8)
+            .add(exp(pin.mul(-62.0)).mul(3.0));
+        const wake = mix(u.uDial.z, u.uDial.w, step(0.0, dial.x));
+        const pulse = sin(meridian.mul(8.0).add(wind.mul(6.0))).mul(0.24).add(0.76).add(wake.mul(3.0));
+        const inlay = mix(vec3(1.0, 0.62, 0.27), vec3(0.46, 0.89, 1.0), u.uNight);
+        col = col.add(inlay.mul(wire.add(gem).mul(pulse).mul(halo).mul(faceOn)));
+        col = mix(col, linearColor(0x101524), calmU);
         const bank = sin(p.x.mul(0.11).add(1.3)).mul(0.9).add(sin(p.x.mul(0.29).add(0.4)).mul(0.45));
-        const driftH = bank.add(4.2).sub(p.x.mul(0.035));
-        const buried = smoothstep(driftH.add(2.2), driftH.sub(1.0), p.y);
-        const driftLit = mix(linearColor(0x4A5C94), linearColor(0x7F93C6), smoothstep(-3.0, 1.5, p.y.sub(driftH)))
+        const driftH = bank.add(2.2).sub(p.x.mul(0.028)).add(g.mul(2.2));
+        const buried = float(1.0).sub(smoothstep(driftH.sub(0.12), driftH.add(0.55), p.y));
+        const driftLit = mix(linearColor(0x233666), linearColor(0x91ABEA), smoothstep(-1.6, 0.75, p.y.sub(driftH)))
             .mul(mix(vec3(1.0), vec3(0.95, 0.84, 1.0), lowSun));
         const driftCol = mix(phNight(driftLit, u.uNight), linearColor(0x171D2F), calmU);
         let out = mix(col, driftCol, buried);
@@ -749,15 +788,14 @@ export function createFarStoneMaterial(u, tierIn) {
         const snowCol = mix(linearColor(0x7F93C8), mix(linearColor(0xFFE2B0), linearColor(0xFFB888), phLow(u.uWarmth)), sunLit);
         col = mix(col, snowCol, smoothstep(0.5, 0.8, n.y).mul(0.9));
         const cA = dot(dir, vec3(...S_VEC)).toVar();
-        const prox = exp(acos(clamp(cA, -1.0, 1.0)).div(0.25).negate()).mul(2.5).add(0.2);
+        const prox = pow(max(cA, 0.0), 16.0).add(0.23);
         const edge = float(1.0).sub(saturate(dot(n, dir.negate())));
         const farRim = mix(linearColor(0xFFC978), linearColor(0xFFA060), phLow(u.uWarmth));
         // The gold rim: only on a face seen nearly edge-on AND turned to the sun behind it. On a
         // cleaved stone a plain fresnel term lights a whole flat face a muddy brown.
-        const edge2 = edge.mul(edge);
+        const edge5 = pow(edge, 5.0);
         const grazed = smoothstep(-0.25, 0.35, dot(n, vec3(...S_VEC)));
-        col = col.add(farRim.mul(edge2.mul(edge2).mul(edge).mul(grazed).mul(prox)
-            .mul(1.5)));
+        col = col.add(farRim.mul(edge5.mul(grazed).mul(prox).mul(1.5)));
         // Aerial perspective into the horizon air (ph_fog over ph_haze, as the snow and the dome).
         // A level's band of light crossing the plain lights each stone as it passes.
         const lg = log(dist.div(u.uSweep.x)).div(u.uSweep.y.mul(1.6));
@@ -767,6 +805,7 @@ export function createFarStoneMaterial(u, tierIn) {
         const air = phFogFar(phHaze(dir, sw, u.uWarmth), sw, u.uWarmth);
         // The air's ice fog and ground blizzard (uAir.y) bring the horizon's air nearer.
         const airNear = float(1.0).sub(u.uAir.y.mul(0.62));
+        col = mix(linearColor(0x6481B7), col, saturate(p.y.mul(0.37)));
         col = mix(col, air, smoothstep(airNear.mul(200.0), airNear.mul(2600.0), dist).mul(u.uAir.y.mul(0.2).add(0.75)));
         col = phNight(col, u.uNight);
         return tier.post ? col : phTone(col);
@@ -807,6 +846,11 @@ export function createSnowMaterial(u, tierIn) {
 
         // 1 — macro drifts: low-contrast undulation (±8 %), never colour banding.
         const macro = noise2(vec2(along.mul(0.004), across.mul(0.02))).toVar();
+        // Wind-cut snow over the blue ice. Compute the texture footprint before
+        // narrowing the sun's reflection, so it stays smooth near the horizon.
+        const silt = texture(u.maps.frost, vec2(along.mul(0.011), across.mul(0.053))).r.toVar();
+        const powder = minimal ? silt : texture(u.maps.frost, p.xz.mul(0.041)).r;
+        const roll = silt.mul(0.58).add(powder.mul(0.42)).sub(0.5).toVar();
         // 2 — regional sastrugi field: wind-scoured patches between smoother drifts.
         const field = tier.snowEvals >= 2
             ? smoothstep(0.28, 0.55, noise2(vec2(along.mul(0.012), across.mul(0.04))))
@@ -836,7 +880,7 @@ export function createSnowMaterial(u, tierIn) {
         // camera (turned from the 9.5° sun: sky-blue shade) or the sun (lit, gold-white). The
         // slopes are analytic; each swell fades by its own screen frequency (k · footprint), so
         // the far field never shimmers and the plain flattens toward the horizon.
-        const warp = macro.mul(2.0);
+        const warp = macro.mul(2.0).add(roll.mul(0.48));
         // Drift height varies across the plain (wind-scoured flats between heavier drifts) and
         // along each crest, so the swells break into segments instead of long stripes.
         const crestRun = sin(dot(p.xz, vec2(0.96, -0.28)).mul(0.035).add(macro.mul(4.0))).mul(0.5).add(0.5);
@@ -848,7 +892,7 @@ export function createSnowMaterial(u, tierIn) {
         const s2 = cos(w2).mul(float(1.0).sub(smoothstep(0.3, 1.0, fp.mul(0.19)))).mul(0.55 * 0.19).mul(drifty);
         const s3 = cos(w3).mul(float(1.0).sub(smoothstep(0.3, 1.0, fp.mul(0.045)))).mul(2.6 * 0.045);
         const dHdx = s1.mul(0.26).sub(s2.mul(0.42)).add(s3.mul(0.09));
-        const dHdz = s1.mul(0.966).add(s2.mul(0.907)).add(s3.mul(0.996));
+        const dHdz = s1.mul(0.966).add(s2.mul(0.907)).add(s3.mul(0.996)).add(roll.mul(0.32));
         const nS = normalize(vec3(dHdx.negate(), 1.0, dHdz.negate()));
         // Sun on the slope relative to flat snow (1 on the flat, 0 on a camera-facing slope
         // steeper than the sun), cut by the sastrugi lee shadows.
@@ -857,15 +901,16 @@ export function createSnowMaterial(u, tierIn) {
         // Analytic stone shadow toward the camera (0 noise).
         const t = p.z.add(124.0).div(0.986286);
         const yq = t.mul(0.165047);
-        const soft = t.mul(0.006).add(0.8);
+        const soft = t.mul(0.009).add(1.45).max(0.1);
         const hw = mix(u.uStoneHW.x, u.uStoneHW.z, clamp(yq.div(u.uStoneHW.w), 0.0, 1.0));
         const acrossShadow = float(1.0).sub(smoothstep(hw.sub(soft), hw.add(soft), abs(p.x)));
         const underTop = float(1.0).sub(smoothstep(u.uStoneHW.w.sub(soft), u.uStoneHW.w.add(soft), yq));
         const inShadow = acrossShadow.mul(underTop).mul(step(-124.0, p.z)).toVar();
         // The far stones' long shadows (one loop over the static row).
         const farShadow = float(0.0).toVar();
+        const penumbra = max(pixH, fwidth(p.x).mul(0.58)).toVar();
         Loop(FAR_STONES.length, ({ i }) => {
-            farShadow.assign(max(farShadow, phFarShadow(p.xz, u.uFarStones.element(i), pixH)));
+            farShadow.assign(max(farShadow, phFarShadow(p.xz, u.uFarStones.element(i), penumbra)));
         });
         const sunHere = sunK.mul(float(1.0).sub(inShadow)).mul(float(1.0).sub(farShadow.mul(0.92))).toVar();
 
@@ -890,23 +935,30 @@ export function createSnowMaterial(u, tierIn) {
         // the late golden sun the whole lit field turns peach-gold, deeper toward the sun.
         const lowSun = phLow(u.uWarmth).toVar();
         const lateLit = mix(linearColor(0xF2C2A2), linearColor(0xFFB078), sunward);
-        const dayLit = mix(linearColor(0xEDF1F8), linearColor(0xFFF2DE), sunward.mul(0.8));
+        const dayLit = mix(linearColor(0x91B6E9), linearColor(0xFFEDDE), sunward.mul(0.92));
         const flat = mix(dayLit, lateLit, lowSun.mul(0.88));
         // Lower Sun: as the levels climb, the low light warms and spreads wider from the sun.
         const goldK = pow(toSun, mix(7.0, 3.5, u.uWarmth)).mul(u.uWarmth.mul(0.5).add(0.55));
         const golden = mix(flat, mix(linearColor(0xFFE0AE), linearColor(0xFFC890), u.uWarmth), goldK);
-        const lit = golden.mul(macro.mul(0.1).add(0.95)).mul(stoss.mul(0.08).add(1.0));
+        const lit = golden.mul(macro.mul(0.14).add(0.87)).mul(stoss.mul(0.08).add(1.0)).mul(roll.mul(0.46).add(0.92));
         // Shade: sky-lit blue snow (the stone's shadow is the same snow, not a painted band).
         // Shade is sky-lit: it leans toward violet as the light lowers (Lower Sun).
-        const shade = mix(linearColor(0x5C77B6), linearColor(0x7C93CC), macro.mul(0.6).add(stoss.mul(0.4)))
+        const shade = mix(linearColor(0x223869), linearColor(0x678DD3), macro.mul(0.6).add(stoss.mul(0.4)))
             .mul(mix(vec3(1.0), vec3(1.07, 0.94, 1.03), u.uWarmth))
             // … and the late sun's long shadows deepen to cobalt-violet.
             .mul(mix(vec3(1.0), vec3(0.84, 0.76, 0.96), lowSun));
         const snowCol = mix(shade, lit, min(sunHere, 1.0)).add(lit.mul(max(sunHere.sub(1.0), 0.0).mul(0.12)));
         const gold = linearColor(0xFFD39A).mul(crest.mul(fwd.mul(1.6).add(0.9)).mul(min(sunHere, 1.0)));
         const surf = phSoftCap(snowCol.add(gold), 0.85);
+        const glaze = smoothstep(0.18, 0.8, macro.sub(roll.mul(0.64))).mul(smoothstep(0.07, 0.24, abs(dir.y)));
+        const ice = mix(linearColor(0x102957), linearColor(0x648DC1), sunHere.min(1.0));
+        const waterline = mix(surf, ice, glaze.mul(0.7));
+        const az = atan(abs(dir.x), dir.z.negate()).sub(DOG_AZ);
+        const hound = exp(abs(az.add(roll.mul(0.075))).mul(-21.0));
+        const glimmer = hound.mul(smoothstep(0.25, 0.79, silt)).mul(sunHere).mul(1.25);
+        const road = mix(vec3(1.0, 0.56, 0.24), vec3(0.39, 0.85, 1.0), u.uNight).mul(glimmer);
         const calmU = phCalmBox(screenUV, u.uCalmUnion, 0.02, u.uAspect);
-        let col = mix(surf, linearColor(0x171D2F), calmU.mul(inShadow));
+        let col = mix(waterline, linearColor(0x171D2F), calmU.mul(inShadow));
         // A level's band of gold crossing the plain from the horizon to the eye (a multiply of
         // the snow's own light: white snow cannot get whiter, it can turn gold; gotcha #1733).
         const lg = log(dist.div(u.uSweep.x)).div(u.uSweep.y);
@@ -916,7 +968,9 @@ export function createSnowMaterial(u, tierIn) {
         // The rings: their trough takes a little light away, their crest is lifted snow in the sun.
         // (Gold, not white: on sunlit snow a white line is the snow. The trough alone would be
         // one more drift shadow among the plain's own.)
-        const crestCol = mix(linearColor(0xFFD08A), phSpectral(fract(rr.mul(0.004))), ringTint);
+        const drop = max(u.uChime.z, u.uChime.w);
+        const shock = mix(linearColor(0xFFD08A), vec3(0.12, 0.81, 1.65), drop);
+        const crestCol = mix(shock, phSpectral(fract(rr.mul(0.004))), ringTint);
         col = col.mul(float(1.0).sub(min(ringShade, 1.0).mul(0.4))).add(crestCol.mul(min(ringLight, 1.5).mul(1.9)));
 
         // 3 — blowing snow: long thin streamers running with the wind, lifted off the surface, so
@@ -941,8 +995,8 @@ export function createSnowMaterial(u, tierIn) {
         const airNear = float(1.0).sub(u.uAir.y.mul(0.62));
         const airK = smoothstep(airNear.mul(450.0), airNear.mul(2600.0), dist).mul(0.9).add(smoothstep(2600.0, 5000.0, dist).mul(0.1));
         col = mix(col, air, airK);
-        col = col.mul(mix(0.86, 1.0, smoothstep(110.0, 460.0, dist)));
-        col = phNight(col, u.uNight);
+        col = col.mul(mix(0.76, 1.0, smoothstep(110.0, 460.0, dist)));
+        col = phNight(col, u.uNight).add(road.mul(float(1.0).sub(calmU)).mul(float(1.0).sub(airK)));
         // Light that adds on the snow (glitter, the lower halo) is silver under the moon.
         const silver = mix(vec3(1.0), vec3(...MOON_SILVER), u.uNight);
 
@@ -973,7 +1027,7 @@ export function createSnowMaterial(u, tierIn) {
             const gh = hash21(gc.add(91.7));
             const gOff = vec2(hash21(gc.add(13.1)), hash21(gc.add(47.3))).mul(0.6).add(0.2);
             const gSpot = float(1.0).sub(smoothstep(0.25, 0.9, length(fract(gq).sub(gOff).mul(3.0))));
-            const ringBand = exp(aRing.mul(aRing).div(0.00008).negate());
+            const ringBand = exp(aRing.mul(aRing).div(0.00019).negate());
             const gTw = pow(sin(u.uDustClock.mul(gh.mul(4.0).add(1.5)).add(gh.mul(30.0))).mul(0.5).add(0.5), 4.0);
             const ringGlit = step(float(1.0).sub(ringBand.mul(0.55)), gh).mul(gSpot).mul(gTw.mul(0.8).add(0.2))
                 .mul(ringBand)
@@ -984,7 +1038,8 @@ export function createSnowMaterial(u, tierIn) {
                 linearColor(0xA8CCF4),
                 smoothstep(0.004, 0.012, aRing),
             );
-            col = col.add(ringCol.mul(silver).mul(ringGlit.mul(2.6)));
+            const dustBow = ringBand.mul(silt.mul(silt)).mul(float(1.0).sub(calmU));
+            col = col.add(ringCol.mul(silver).mul(ringGlit.mul(3.2).add(dustBow.mul(0.48))));
             // Below-horizon ring flash (reactions; 0 at rest): the prism arc through the glitter.
             const prism = u.uPrism.mul(exp(aRing.mul(aRing).div(0.0004).negate()));
             // Two-stop prism (red inside → ice-blue outside): the full ramp is not worth its bytes here.
