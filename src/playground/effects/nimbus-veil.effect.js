@@ -30,9 +30,12 @@
  *                            (t=<s> shows the clock's mood; nimbus-veil-moods.js MOOD_PERIOD)
  */
 import * as THREE from 'three/webgpu';
+import { seededRandom } from '../../utils/helpers.js';
 import { RIG } from '../../themes/nimbus-veil/nimbus-veil-tsl.js';
 import { NimbusWorld, readBoardRect } from '../../themes/nimbus-veil/nimbus-veil-world.js';
 import { NimbusVeilPost, POST_LOOK } from '../../themes/nimbus-veil/nimbus-veil-post.js';
+
+import { loadCloudFields, setCloudData } from '../../themes/nimbus-veil/nimbus-veil-fields.js';
 
 export const meta = {
     id: 'nimbus-veil',
@@ -92,6 +95,15 @@ export function create({
     camera.updateProjectionMatrix();
 
     const world = new NimbusWorld({ scene, quality, random: rng || Math.random }).build();
+    const eventSeed = Math.floor((rng || Math.random)() * 233280);
+    let sought = null;
+    let disposed = false;
+    let loaded = false;
+    const pending = loadCloudFields().then((bytes) => {
+        if (disposed) return;
+        setCloudData(world.u.fields, bytes);
+        loaded = true;
+    });
     world.setLevel(num(params, 'level', 1), { silent: true });
     const partsParam = params.get('parts');
     if (partsParam) world.showOnlyParts(partsParam.split(',').map((p) => p.trim()));
@@ -197,6 +209,7 @@ export function create({
     // Seek: rebuild the event state at (t − age) so every capture of `t` is identical.
     const seekTo = (time) => {
         const t0 = Math.max(0, time - (eventName ? eventAge : 0));
+        world.rand = seededRandom(eventSeed);
         world.seek(t0);
         step(t0, 0);
         if (eventName) {
@@ -226,16 +239,25 @@ export function create({
             step(time, dt);
         },
         seek(time) {
+            if (sought === time) return;
             seekTo(time);
+            sought = time;
+        },
+        async renderAsync() {
+            await pending;
+            this.render();
         },
         render() {
+            if (!loaded) return;
             if (post) post.render();
             else renderer.render(scene, camera);
         },
         resize() {
+            sought = null;
             syncViewport();
         },
         dispose() {
+            disposed = true;
             overlay?.remove();
             post?.dispose();
             world.dispose();

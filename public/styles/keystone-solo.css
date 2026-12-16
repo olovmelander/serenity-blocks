@@ -108,6 +108,47 @@
     --sp-wall: #ab6adc;
 }
 
+/* Nimbus Veil. Keep the well dark through the changes of daylight.
+   The rim and level meter pick up the colors along the horizon. */
+body:has(#nimbus-veil-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffdcaa;
+    --sp-hue-rgb: 255, 220, 170;
+    --sp-wall: #f2c9bc;
+    --sp-wall-glow: rgb(255 176 142 / 24%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(175deg, #191d40, #0c1027 52%, #201933);
+        box-shadow: inset 0 0 28px rgb(136 145 242 / 11%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: rgb(205 199 255 / 54%);
+        background: linear-gradient(160deg, #302f58, #161933 76%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: var(--sp-hue);
+        box-shadow: 0 0 12px rgb(255 189 154 / 28%);
+    }
+
+    & .single-player-stats-bar {
+        background:
+            radial-gradient(ellipse at 90% 115%, #864b764d, transparent 62%),
+            linear-gradient(145deg, #2c3155fa, #121630fa 54%);
+        border-color: rgb(240 205 208 / 55%);
+
+        &::before {
+            background: linear-gradient(#a7bfff, #ffd8c0 52%, #f5adbe);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #9fbaff, #dabaff 38%, #ffabb7 68%, #ffdc92);
+        }
+    }
+}
+
 /* Foxfire glazes the well's rim; the ledger stays deep enough for the score to read. */
 :where(body:has(#bioluminescence-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

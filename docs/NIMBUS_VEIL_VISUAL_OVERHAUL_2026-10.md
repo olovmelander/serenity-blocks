@@ -1,4 +1,79 @@
-# Nimbus Veil — the golden-hour pass
+# Nimbus Veil
+
+## 16 December 2026 · A living cloud sea
+
+![Sunset during a perfect clear](nimbus-veil-captures/dec-firelight.jpg)
+
+### Visual audit
+
+| Area | Finding | Change |
+| --- | --- | --- |
+| Cloud sea | Hard crests, small dark pits and a repeatable spacing made the surface read as snow. | Integrate density and light through a moving volume. Layer the silhouettes of billows at several depths and soften their bases into the mist. |
+| Towers | Similar columns stood at fixed bearings. Soft outlines lacked the finer curls that catch the sun. | Six sculpted volumes supply different crowns, shelves and lean angles. Younger updrafts rise through them and dissipate. The main columns cast moving penumbras on the deck. |
+| Height and distance | High streaks looked painted on. The bases of distant towers met the deck too abruptly. | Shear the cirrus with two winds, filter the fibres toward the horizon and break the mist into layers with separate speeds. |
+| Sun and night | Low sun washed out the deck. Thin cloud and dense interiors responded too similarly. | Separate skylight, transmitted sunlight and coverage. Exposed edges turn incandescent as the disc disappears. The shadow side turns violet, then blue under stars and a crescent. |
+| Events | Hard drops were larger locks. Several bright events merged into similar washes, and tower lights could hide behind the board. | Give the hard drop a fan of spray, break the waves over crests, spiral the twist around the light source and light the outer towers first during wide solo play. Reserve the full descent for a perfect clear. |
+| Readability | Bloom, the brightest hour and the queue could compete with the falling piece. The tallest cloud could sit entirely behind the well. | Frame the sun in the open space next to the board. Give the standard solo well and ledger dark backing and reduce pulse and glow. Preserve all seven hues and the existing danger and special-mode treatments. |
+
+The five hours, weather clock, albatross flights, passing meteors, ice glints, camera breath,
+layout solver and gameplay subscriptions remain in place. A perfect clear opens the fan of rays,
+sends an iridescent front across the sky and sea, then draws the sun below the horizon. Over
+16 seconds the light returns to the current level and hour. Further clears during the sequence
+still send waves without restarting the descent. Reduced motion suppresses the extra solar arc
+and the spray. Reduced flashing attenuates the arc and its extra rim light.
+
+| Original sunrise | New sunrise |
+| --- | --- |
+| ![Before at 12 seconds](nimbus-veil-captures/dec-old.jpg) | ![After at 12 seconds](nimbus-veil-captures/dec-sunrise.jpg) |
+| **Blue hour** | **Solo game during the descent** |
+| ![Night](nimbus-veil-captures/dec-night.jpg) | ![Solo game](nimbus-veil-captures/dec-solo.jpg) |
+
+### Rendering and asset rebuild
+
+The sea uses a flat proxy for the horizon and the event locations. The fragment shader integrates
+a 192 × 192 × 32 density and lighting field in 14 to 40 steps by tier, with 30 on High. The
+march is deterministic. The noise and volume wrap by whole periods. Bank orientation depends on
+the cell, so crossing the sun's bearing never flips half a billow. The final screen-space dither
+stays fixed. Idle waves, rays and ripples skip their loops.
+
+The towers use projections of volumes. That tradeoff suits the limited camera travel and keeps
+each group in a single sorted draw with the other groups. It does limit the angle from which
+the clouds can be seen. High uses nine groups and five secondary updrafts. Minimal uses five
+groups and a shorter march. The game relights the projections as the sun moves, distorts and
+erodes them with the wind, and shares the tower poses with the sea shader. Only Ultra and
+Extreme retain multisampling for mesh edges.
+
+1. Run `blender --background --python scripts/blender/nimbus_veil_clouds.py` from the repository root with Blender's OpenVDB module. The sculptor writes intermediate grids under `.playground-shots/nimbus/fields`. The December bake used Blender MCP.
+2. Run `python scripts/nimbus-veil-scattering.py` with NumPy and SciPy. It integrates coverage, diffuse fill and two directions of incident light, then packs the projections, sea and wind into `src/themes/nimbus-veil/nimbus-veil-clouds.dat`.
+3. The theme loads the 5,009,045-byte gzip asset alongside renderer initialization. It unpacks into 12,058,624 bytes of linear texture data before mipmaps. Each world releases its own textures on disposal.
+
+### Review and reproduction
+
+Run `npm run dev:playground` and open
+[the sunrise](http://localhost:5173/playground.html?effect=nimbus-veil&maxFps=30&board=0&t=12)
+or [the last light](http://localhost:5173/playground.html?effect=nimbus-veil&maxFps=30&board=0&t=12&event=perfect&eventAge=7.1).
+For a moving replay, start the perfect-clear capture at `eventAge=0.4`, then use the playground's
+play control. The script starts with a four-line clear and fires the perfect clear 0.36 s later.
+
+| Check | Evidence |
+| --- | --- |
+| Hours | Fixed times 12, 110, 236, 339, 407 and 456 s. Separate captures held each weather preset. |
+| Events | [Event contact sheet](nimbus-veil-captures/dec-events.jpg) covers lock, hard drop, all line counts, combo, chain and release, both twists, back-to-back, level up, game over, restart, fever and the three stages of a perfect clear. |
+| Backends and layout | Isolated Chrome DevTools captures with the playground ready flag on WebGPU and forced WebGL2. Checked Minimal and 390 × 844 portrait. The solo captures used actual key inputs for five drops and an injected perfect-clear event to leave the stack visible. |
+| Pacing | High at 1920 × 1080 on NVIDIA Blackwell. Two 8.4 s samples of a fixed sunrise and two of fixed fever, capped at 30 fps. Frame interval medians were 33.3–33.4 ms. These are capped playground measurements. They do not establish an uncapped frame rate or performance on integrated GPUs. |
+| Scope | The shared DevTools profile was busy. The isolated Chrome fallback captured the scene and checked the console. No WebGPU validation errors or TSL warnings. A WebGL2 startup timeout and a browser cache error on separate runs did not recur on the clean repeat. Windows Chrome reported that it ignores the adapter power preference. |
+
+All 445 tests in the 13 selected suites passed with two Vitest workers. These covered Nimbus Veil,
+shader generation, lifecycle, settings, the icon formats and the passage palettes. Type checking,
+targeted ESLint, the theme lifecycle audit and dependency boundaries passed. A separate Vite
+production transform of the field loader emitted a byte-identical cloud asset.
+
+The local review at `artifacts/nimbus-veil-review-2026-12-16/index.html` includes the interactive
+comparisons, video and individual captures. The images above are the repository record.
+
+---
+
+## October 2026 · The golden-hour pass (historical)
 
 Implemented 2026-10-21 on `feature/nimbus-veil-atmosphere`, with Three.js 0.186.1. A pass over
 the 2026-08 rebuild ("golden-hour flight over a sea of clouds"), not a rebuild: the theme class,

@@ -737,6 +737,71 @@ describe('nimbus-veil events: an instrument each', () => {
         world.dispose();
     });
 
+    it('sinks the sun once for a perfect clear and rejoins the ongoing hour', () => {
+        const { world, run, frame } = stage();
+        const morning = world.sunHeight;
+        world.onPerfectClear();
+        run(4.8);
+        const first = world.sunHeight;
+        expect(first).toBeLessThan(morning);
+        expect(first).toBeGreaterThan(1);
+        world.onPerfectClear();
+        run(2);
+        expect(Math.abs(world.sunHeight)).toBeLessThan(0.25);
+        expect(world.u.twilight.value.x).toBeCloseTo(1, 2);
+        expect(world.u.twilight.value.w).toBeCloseTo(1, 2);
+        run(2.6);
+        expect(world.sunHeight).toBeLessThan(-3);
+        expect(world.u.starGain.value).toBeGreaterThan(0.8);
+        run(7);
+        expect(world.sunHeight).toBeCloseTo(morning);
+        expect(world.u.twilight.value.w).toBe(0);
+        world.onPerfectClear();
+        run(6);
+        world.seek(10);
+        frame(0);
+        expect(world.sunHeight).toBeCloseTo(morning);
+        expect(world.u.twilight.value.w).toBe(0);
+        world.dispose();
+    });
+
+    it('respects reduced motion and reduced flashing during the descent', () => {
+        window.settings = { reduceFlashing: true };
+        const soft = stage();
+        soft.world.onPerfectClear();
+        soft.run(6.8);
+        expect(soft.world.u.twilight.value.w).toBeLessThan(0.1);
+        expect(soft.world.sunHeight).toBeGreaterThan(8);
+        const { world } = soft;
+        window.settings = {};
+        world.motion = 0;
+        world.update({ time: 19, delta: DT });
+        expect(world.u.twilight.value.w).toBe(0);
+        expect(world.sunHeight).toBeCloseTo(MOODS[0].sun);
+        expect(world.u.cloudTime.value).toBeLessThan(19);
+        world.dispose();
+    });
+
+    it('sends spray only for a visible hard drop and rests the pixel loops when the pools empty', () => {
+        const { world, frame, run } = stage();
+        const spray = () => world.fx.sparkles.iMotion.array.some((v, i) => i % 4 === 1 && v < 0);
+        world.onPieceLock();
+        expect(spray()).toBe(false);
+        world.onHardDrop();
+        world.onPieceLock({ visible: false });
+        expect(spray()).toBe(false);
+        world.onHardDrop();
+        world.onPieceLock();
+        expect(spray()).toBe(true);
+        world.onLineClear(2);
+        world.onCombo(2);
+        frame();
+        expect(world.u.activity.value.toArray().slice(0, 3)).toEqual([1, 1, 1]);
+        run(6);
+        expect(world.u.activity.value.toArray().slice(0, 3)).toEqual([0, 0, 0]);
+        world.dispose();
+    });
+
     it('softens the wave over the high cloud under Reduce flashing', () => {
         const plain = stage();
         plain.world.onLineClear(4);
@@ -834,7 +899,8 @@ describe('nimbus-veil pieces', () => {
         const coloured = hues.filter((h) => h !== null).sort((a, b) => a - b);
         for (let i = 0; i < coloured.length; i += 1) {
             const next = coloured[(i + 1) % coloured.length] + (i + 1 === coloured.length ? 360 : 0);
-            expect(next - coloured[i], `hues ${coloured[i].toFixed(0)} and ${(next % 360).toFixed(0)}`).toBeGreaterThanOrEqual(28);
+            const pair = `hues ${coloured[i].toFixed(0)} and ${(next % 360).toFixed(0)}`;
+            expect(next - coloured[i], pair).toBeGreaterThanOrEqual(28);
         }
         expect(colors.GARBAGE).toMatch(/^#[0-9a-f]{6}$/i);
     });

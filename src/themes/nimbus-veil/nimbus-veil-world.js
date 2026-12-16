@@ -9,8 +9,7 @@
  * horizon at RIG.horizonFrac.
  *
  * Draws at High: sky, cloud sea, cumulus, four veils, the albatrosses, the optics card, motes,
- * sparkles —
- * eleven.
+ * sparkles. Eleven draws.
  *
  * Three clocks turn the place, in every mode:
  *   - the HOURS (nimbus-veil-moods.js): golden sunrise, pearl morning, white noon, rose evening
@@ -38,7 +37,7 @@
  *   a back-to-back    a lantern lit at the heart of a tower, one more tower for each in the
  *                     streak, and a gold tide line that halts mid-deck
  *   a perfect clear   the whole fan of rays at once, the spectrum rolling out over the deck and
- *                     over the high cloud, every tower crown lit, the air clearing to the horizon
+ *                     over the high cloud, then the sun setting between the towers
  *   a new level       light climbing every tower from the deck to its crown, as the hour turns
  *   the run's end     the veil closes: the mist takes the towers and the light drains
  *   a new run         the veil lifts on a fan of rays
@@ -64,9 +63,10 @@ import {
 import { createSky } from './nimbus-veil-sky.js';
 import { RAY_SLOTS, createOptics } from './nimbus-veil-optics.js';
 import {
-    RIPPLE_SLOTS, ROAD_STONES, SEA_SHADOW_TAPS, createCloudSea,
+    RIPPLE_SLOTS, ROAD_STONES, createCloudSea,
 } from './nimbus-veil-cloudsea.js';
-import { createCumulus } from './nimbus-veil-cumulus.js';
+import { cloudFields } from './nimbus-veil-fields.js';
+import { createCumulus, moveTowers } from './nimbus-veil-cumulus.js';
 import { NimbusFx } from './nimbus-veil-fx.js';
 import { createAlbatrosses } from './nimbus-veil-albatross.js';
 import { applyCameraBreath, easedMotion } from '../shared/camera-breath.js';
@@ -87,34 +87,30 @@ import {
  */
 export const WORLD_QUALITY = Object.freeze({
     Minimal: {
-        rings: 90, segments: 100, towers: 3, billows: 22, motes: 0, sparkles: 120, veils: 1, birds: 3,
+        steps: 14, towers: 5, shoulders: 0, motes: 0, sparkles: 120, veils: 1, birds: 3,
     },
     Low: {
-        rings: 120, segments: 130, towers: 4, billows: 28, motes: 40, sparkles: 200, veils: 2, birds: 3,
+        steps: 17, towers: 6, shoulders: 2, motes: 40, sparkles: 200, veils: 2, birds: 3,
     },
     Medium: {
-        rings: 150, segments: 150, towers: 5, billows: 34, motes: 80, sparkles: 300, veils: 3, birds: 4,
+        steps: 22, towers: 7, shoulders: 3, motes: 80, sparkles: 300, veils: 3, birds: 4,
     },
     High: {
-        rings: 180, segments: 180, towers: 7, billows: 44, motes: 120, sparkles: 450, veils: 4, birds: 5,
+        steps: 30, towers: 9, shoulders: 5, motes: 120, sparkles: 450, veils: 4, birds: 5,
     },
     Ultra: {
-        rings: 200, segments: 200, towers: 7, billows: 50, motes: 160, sparkles: 600, veils: 4, birds: 5,
+        steps: 35, towers: 9, shoulders: 7, motes: 160, sparkles: 600, veils: 4, birds: 5,
     },
     Extreme: {
-        rings: 220, segments: 220, towers: 7, billows: 56, motes: 200, sparkles: 800, veils: 4, birds: 5,
+        steps: 40, towers: 9, shoulders: 9, motes: 200, sparkles: 800, veils: 4, birds: 5,
     },
 });
 
 /**
- * Per-tier cloud-sea and sky detail: self-shadow taps toward the sun, the cauliflower and finest
- * octaves in the deck's light, the high cloud's shade on the deck, the distant cumulus banks, and
- * in the sky the mackerel cloudlets, the ceiling's third octave and the Milky Way.
+ * Detail terms omitted at build time on smaller tiers.
  */
 export const SEA_DETAIL = Object.freeze({
     Minimal: {
-        seaShadow: 'none',
-        cauliflower: false,
         fine: false,
         banks: false,
         shade: false,
@@ -123,8 +119,6 @@ export const SEA_DETAIL = Object.freeze({
         milkyWay: false,
     },
     Low: {
-        seaShadow: 'one',
-        cauliflower: true,
         fine: false,
         banks: true,
         shade: true,
@@ -133,8 +127,6 @@ export const SEA_DETAIL = Object.freeze({
         milkyWay: false,
     },
     Medium: {
-        seaShadow: 'two',
-        cauliflower: true,
         fine: false,
         banks: true,
         shade: true,
@@ -143,8 +135,6 @@ export const SEA_DETAIL = Object.freeze({
         milkyWay: true,
     },
     High: {
-        seaShadow: 'four',
-        cauliflower: true,
         fine: true,
         banks: true,
         shade: true,
@@ -153,8 +143,6 @@ export const SEA_DETAIL = Object.freeze({
         milkyWay: true,
     },
     Ultra: {
-        seaShadow: 'four',
-        cauliflower: true,
         fine: true,
         banks: true,
         shade: true,
@@ -163,8 +151,6 @@ export const SEA_DETAIL = Object.freeze({
         milkyWay: true,
     },
     Extreme: {
-        seaShadow: 'four',
-        cauliflower: true,
         fine: true,
         banks: true,
         shade: true,
@@ -208,6 +194,7 @@ const RAY_LIFE = 4.2;
 const SKY_WAVE_DUR = 2.5;
 /** Seconds the light takes to climb a tower on a new level. */
 const CLIMB_DUR = 1.7;
+const SUNSET_DURATION = 16;
 /** Seconds a ripple on the deck lives. */
 const RIPPLE_LIFE = 3.4;
 
@@ -347,6 +334,13 @@ export function sunReach(heightDeg) {
 export function createWorldUniforms() {
     return {
         time: uniform(0),
+        fields: cloudFields(),
+        cloudTime: uniform(0),
+        // Low sunlight, high sunlight, moonlight and the perfect clear's afterglow.
+        twilight: uniform(new THREE.Vector4()),
+        towers: uniformArray(Array.from({ length: TOWERS.length * 2 }, () => new THREE.Vector4()), 'vec4'),
+        // Skip the pixel loops while their pools are quiet. W holds the closing mist.
+        activity: uniform(new THREE.Vector4()),
         seaScroll: uniform(0),
         sunDir: uniform(new THREE.Vector3(0, Math.sin(SUN.elevation), -Math.cos(SUN.elevation))),
         sunRight: uniform(new THREE.Vector3(1, 0, 0)),
@@ -374,9 +368,6 @@ export function createWorldUniforms() {
         /** The motes' brightness (1 at rest) and the ice glitter passing (0 at rest). */
         moteGlow: uniform(1),
         glitter: uniform(0),
-        camRight: uniform(new THREE.Vector3(1, 0, 0)),
-        camUp: uniform(new THREE.Vector3(0, 1, 0)),
-        camBack: uniform(new THREE.Vector3(0, 0, 1)),
         invTanHalfV: uniform(1 / Math.tan(THREE.MathUtils.degToRad(RIG.vfov) / 2)),
         /** The live mood's colours (nimbus-veil-moods.js MOOD_KEYS), scene-linear. */
         mood: Object.fromEntries(MOOD_KEYS.map((key) => [key, uniform(new THREE.Vector3(...MOODS[0][key]))])),
@@ -400,7 +391,7 @@ export function createWorldUniforms() {
         lampUp: uniform(new THREE.Vector3(0, Math.cos(SUN.elevation), Math.sin(SUN.elevation))),
         lampTint: uniform(new THREE.Vector3(...MOODS[0].glowCore)),
         lampInfo: uniform(new THREE.Vector4(SUN.radius, 1, 1, 0)),
-        /** A twist's corona round the lamp: x its light, y its turn (0..1, wrapped). */
+        /** Corona brightness and turn, wide solo composition and portrait framing. */
         optics: uniform(new THREE.Vector4(0, 0, 0, 0)),
         /** A chain's stepping stones on the deck: x how many are lit, y 1 while any is. */
         road: uniform(new THREE.Vector4(0, 0, 0, 0)),
@@ -528,6 +519,7 @@ export class NimbusWorld {
         }));
         this.rippleCursor = 0;
         this.climbAt = -1e6;
+        this.sunsetAt = -1e6;
         /** A chain's stepping stones: how many the chain has lit, and how many are showing. */
         this.roadGoal = 0;
         this.road = 0;
@@ -541,6 +533,8 @@ export class NimbusWorld {
         this.duskRate = 0.9;
         this.flight = 0;
         this.seaLead = 0;
+        this.seaLag = 0;
+        this.cloudLag = 0;
         this.beamTurn = 0;
         this.hardDropPending = false;
         /** A chain that ends unless the lock just made clears something (see onPieceLock). */
@@ -557,6 +551,7 @@ export class NimbusWorld {
         /** The sun's own, slower step: it glides to a new level's place on its arc. */
         this.sunStep = 0;
         this._mood = {};
+        this._evening = {};
         this._moodProbe = {};
         /** The air: the live one, and a capture's override (an index into AIRS, or null). */
         this.air = airAt(0, {});
@@ -589,15 +584,13 @@ export class NimbusWorld {
             banks: detail.banks, ripples: detail.ripples, fine: detail.fineCeiling, milkyWay: detail.milkyWay,
         });
         this.parts.sea = createCloudSea(u, {
-            rings: q.rings,
-            segments: q.segments,
-            shadowTaps: SEA_SHADOW_TAPS[detail.seaShadow],
-            cauliflower: detail.cauliflower,
+            steps: q.steps,
             fine: detail.fine,
             shade: detail.shade,
             towers: q.towers,
         });
-        this.parts.cumulus = createCumulus(u, { rand, towers: q.towers, billowsPerTower: q.billows });
+        this.parts.cumulus = createCumulus(u, { towers: q.towers, shoulders: q.shoulders, fine: detail.fine });
+        moveTowers(u, q.towers, q.shoulders, 0);
         this.parts.optics = createOptics(u);
         this.fx = new NimbusFx(u, {
             motes: q.motes, sparkles: q.sparkles, veils: q.veils, rand,
@@ -709,11 +702,6 @@ export class NimbusWorld {
         // sea), on the same ease.
         applyCameraBreath(camera, t, { scale: motion });
         camera.updateMatrixWorld();
-        // Camera basis for the cumulus sphere normals (columns of the world matrix).
-        const m = camera.matrixWorld.elements;
-        this.u.camRight.value.set(m[0], m[1], m[2]).normalize();
-        this.u.camUp.value.set(m[4], m[5], m[6]).normalize();
-        this.u.camBack.value.set(m[8], m[9], m[10]).normalize();
         // The veils travel with the view's yaw.
         if (this.fx?.veils) {
             this.fx.veils.position.copy(camera.position);
@@ -753,7 +741,7 @@ export class NimbusWorld {
         // races it (the extra distance is integrated, so a change of pace never jumps the deck).
         const speedUp = (level * 1.1 + fever * 1.5) * motion;
         this.seaLead += dt * SEA_SPEED * speedUp;
-        this.seaLag = (this.seaLag ?? 0) + dt * SEA_SPEED * 0.7 * (1 - motion);
+        this.seaLag += dt * SEA_SPEED * 0.7 * (1 - motion);
         u.seaScroll.value = ((((t * SEA_SPEED) - this.seaLag + this.seaLead) % SEA_WRAP) + SEA_WRAP) % SEA_WRAP;
         this.flight += dt * (1 + (level * 1.6 + fever * 2.2) * motion);
         u.flight.value = this.flight;
@@ -786,8 +774,10 @@ export class NimbusWorld {
         // Light waves: a procession of bands rolling in over the deck, past the towers (which
         // light as each goes through them).
         const ringOut = this._ring;
+        u.activity.value.set(0, 0, 0, 0);
         this.rings.forEach((ring, i) => {
             const s = ringState(ring, t - ring.t0, ringOut);
+            if (s.energy > 0) u.activity.value.x = 1;
             u.rings[i].value.set(s.radius, s.invWidth, s.energy, ring.heat);
         });
         this.updateInstruments(t, dt, motion);
@@ -798,6 +788,7 @@ export class NimbusWorld {
 
         // The post: rays toward the sun lengthen with the beams; the iris closes a little as
         // play heats, so the colours stay saturated and the deep sky stays deep.
+        u.activity.value.w = this.dusk;
         const post = this._post;
         post.bloomBoost = Math.min(1, this.sunPulse * 0.9 + flare * fs * 0.25 + fever * 0.15);
         post.rays = 1 + u.blaze.value.x * 0.55 + this.air.beams * 0.35;
@@ -807,6 +798,9 @@ export class NimbusWorld {
         this.applyMood(approach(MOOD_EASE, dt), approach(SUN_EASE, dt));
         this.applyAir(t, dt, level);
         this.applyHappening(t);
+        this.cloudLag += dt * 0.78 * (1 - motion);
+        u.cloudTime.value = t - this.cloudLag;
+        moveTowers(u, this.q.towers, this.q.shoulders, u.cloudTime.value, this.yaw);
         u.moteGlow.value = 1 + level * 0.7 + fever * 0.9;
     }
 
@@ -829,7 +823,12 @@ export class NimbusWorld {
         u.lanterns.value = this.lanterns;
         const corona = this.corona.valueAt(t);
         this.coronaTurn = (this.coronaTurn + dt * (0.12 + 0.5 * corona) * (0.3 + 0.7 * motion)) % 1;
-        u.optics.value.set(corona, this.coronaTurn, 0, 0);
+        u.optics.value.set(
+            corona,
+            this.coronaTurn,
+            this.board && this.lens.aspect >= 1.28 ? 1 : 0,
+            1 - smooth01(0.45, 1, this.lens.aspect),
+        );
 
         const rays = u.rays.array;
         for (let i = 0; i < RAY_SLOTS; i += 1) {
@@ -840,6 +839,7 @@ export class NimbusWorld {
                 ? Math.min(1, age / 0.14) * Math.exp(-Math.max(0, age - 0.7) / 1.7)
                     * (1 - smooth01(RAY_LIFE - 0.9, RAY_LIFE, age))
                 : 0;
+            if (live) u.activity.value.y = 1;
             rays[i].set(ray.cos, ray.sin, ray.energy * env, ray.sharp);
         }
 
@@ -855,6 +855,7 @@ export class NimbusWorld {
             if (age < 0 || age > RIPPLE_LIFE || !(r.energy > 0)) {
                 ripples[i].set(0, 0, 1, 0);
             } else {
+                u.activity.value.z = 1;
                 const radius = 1.5 + r.reach * (1 - Math.exp(-age * 1.6));
                 ripples[i].set(r.x, r.z, radius, r.energy * Math.min(1, age / 0.06) * Math.exp(-age * 0.85)
                     * (1 - smooth01(RIPPLE_LIFE - 0.8, RIPPLE_LIFE, age)));
@@ -906,6 +907,24 @@ export class NimbusWorld {
         this.sunStep = easeStep(this.sunStep, this.level - 1, kSun, MOOD_COUNT);
         const drift = moodDrift(this.time, MOOD_PERIOD, MOOD_HOLD);
         const mood = moodAt(this.moodStep + drift, this._mood);
+        let height = sunHeightAt(this.sunStep + drift);
+        // Keep the underlying level and hour moving. A perfect clear borrows the
+        // evening palette for one descent, then rejoins the current sky.
+        const age = this.time - this.sunsetAt;
+        const mix = age < SUNSET_DURATION
+            ? smooth01(0.35, 4.8, age) * (1 - smooth01(9.4, SUNSET_DURATION, age)) * (this.motion ?? 1) * flashScale()
+            : 0;
+        if (mix > 0) {
+            const progress = smooth01(3.1, 9.5, age);
+            const evening = moodAt(3 + progress, this._evening);
+            for (const key of MOOD_KEYS) {
+                for (let j = 0; j < 3; j += 1) {
+                    mood[key][j] += (evening[key][j] - mood[key][j]) * mix;
+                }
+            }
+            mood.stars += (evening.stars - mood.stars) * mix;
+            height += (5.5 - 8.9 * progress - height) * mix;
+        }
         const { u } = this;
         for (let i = 0; i < MOOD_KEYS.length; i += 1) {
             const key = MOOD_KEYS[i];
@@ -913,7 +932,8 @@ export class NimbusWorld {
             u.mood[key].value.set(c[0], c[1], c[2]);
         }
         u.starGain.value = mood.stars;
-        this.setSunHeight(sunHeightAt(this.sunStep + drift));
+        this.setSunHeight(height);
+        u.twilight.value.w = mix * (1 - smooth01(7.5, 9.5, age));
         this.setLamp(mood);
     }
 
@@ -956,6 +976,8 @@ export class NimbusWorld {
         u.sunUp.value.copy(this.sunUp);
         u.sunTan.value = Math.tan(el);
         u.sunEl.value = el;
+        const sunset = smooth01(-3.3, -0.5, degrees) * (1 - smooth01(1, 6, degrees));
+        u.twilight.value.set(sunset, smooth01(10, 19, degrees), 1 - smooth01(-3.2, 0.6, degrees), 0);
         const reach = sunReach(degrees);
         u.day.value = reach.day;
         u.ceil.value.x = reach.under;
@@ -990,8 +1012,9 @@ export class NimbusWorld {
             0,
         );
         // The high cloud streams on the wind (integrated, so a change of pace never jumps it).
-        this.ceilFlowX += dt * 0.012 * air.wind * (1 + 0.5 * level);
-        this.ceilFlowY += dt * 0.0035;
+        const windTime = dt * (0.25 + 0.75 * (this.motion ?? 1));
+        this.ceilFlowX += windTime * 0.012 * air.wind * (1 + 0.5 * level);
+        this.ceilFlowY += windTime * 0.0035;
         u.ceilFlow.value.set(this.ceilFlowX, this.ceilFlowY);
     }
 
@@ -1145,12 +1168,14 @@ export class NimbusWorld {
         this.heatAt = Number.NaN;
         this.rings.forEach((r) => { r.t0 = -1e6; r.energy = 0; });
         this.rays.forEach((r) => { r.t0 = -1e6; r.energy = 0; });
+        this.rippleCursor = 0;
         this.ripples.forEach((r) => { r.t0 = -1e6; r.energy = 0; });
         this.skyWave.t0 = -1e6;
         this.skyWave.energy = 0;
         this.glory.t0 = -1e6;
         this.glory.energy = 0;
         this.climbAt = -1e6;
+        this.sunsetAt = -1e6;
         this.rayTurn = 0;
         this.road = 0;
         this.roadGoal = 0;
@@ -1159,6 +1184,8 @@ export class NimbusWorld {
         this.coronaTurn = 0;
         this.dusk = 0;
         this.duskGoal = 0;
+        this.cloudLag = 0;
+        this.seaLag = 0;
         this.flight = time;
         this.seaLead = 0;
         this.beamTurn = 0;
@@ -1221,6 +1248,26 @@ export class NimbusWorld {
         // A few glints lift off the deck where it landed; more the quicker the hand.
         const glints = Math.round((hard ? 4 : 2) + 7 * this.heat.level);
         this.emitPuff(ripple.x, ripple.z, hard ? 16 : 9, glints);
+        if (hard && (this.motion ?? 1) > 0.1) {
+            // Trails of spray rise sharply, fan out, then arc back into the deck.
+            for (let i = -4; i <= 4; i += 1) {
+                this.fx.spawnSparkle(
+                    at,
+                    ripple.x,
+                    5,
+                    ripple.z,
+                    i * 6,
+                    39 - Math.abs(i) * 4 + this.rand() * 7,
+                    this.rand() * 16 - 8,
+                    0.84,
+                    GLINT_COLORS[i % 2 ? 0 : 4],
+                    20,
+                    {
+                        drag: 1.3, lift: -58, twinkle: 4, phase: i * 0.35,
+                    },
+                );
+            }
+        }
     }
 
     /**
@@ -1251,7 +1298,7 @@ export class NimbusWorld {
                 energy: share * (1 + 0.3 * deep) * (1 + 0.05 * steps),
                 dur: 3 / (1 + 0.12 * deep),
                 widthK: (1 + 0.15 * deep + 0.04 * steps) / ((1 + 1.1 * level + 0.6 * fever) * (1 + 0.12 * (bands - 1))),
-                heat: Math.min(1, 0.2 * deep + 0.07 * steps + 0.5 * fever + 0.3 * level),
+                heat: Math.min(1, 0.12 * (n - 1) + 0.09 * k + 0.2 * deep + 0.07 * steps + 0.5 * fever + 0.3 * level),
             });
         }
         this.glow.hit(0.15 * n, at);
@@ -1343,6 +1390,7 @@ export class NimbusWorld {
     onPerfectClear() {
         const at = this.time;
         this.surge.crown(at);
+        if (at - this.sunsetAt >= SUNSET_DURATION) this.sunsetAt = at;
         this.crownLight.hit(1.0, at);
         this.flare.hit(0.5, at);
         for (let k = 0; k < RAY_SLOTS; k += 1) this.triggerRay(0.9, k * 0.07);
@@ -1525,7 +1573,7 @@ export class NimbusWorld {
     laneX() {
         const b = this.board;
         const r = this.rand();
-        if (!b) return -0.85 + 1.7 * r;
+        if (!b) return -0.65 + 1.3 * r;
         // A lane keeps clear of the screen's edge too: a ripple cut by it reads as a streak.
         const left = Math.max(0, b.x0 - 0.07);
         const right = Math.max(0, 0.9 - (b.x1 + 0.19));
@@ -1654,6 +1702,7 @@ export class NimbusWorld {
             part.material?.dispose();
         }
         this.fx?.dispose();
+        for (const map of Object.values(this.u.fields)) map.dispose();
         this.parts = {};
     }
 }

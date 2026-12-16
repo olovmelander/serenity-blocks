@@ -11,7 +11,7 @@
  * The high cloud (the ceiling) lies on a plane over the eye: a direction reads it at
  * dir.xz / dir.y, so its fibres and rows converge on the horizon the way a real cloud layer's do.
  * The air (nimbus-veil-weather.js) says how much of it there is and of what kind: long fibres of
- * cirrus, or the small cloudlets of a mackerel sky (the same dome field the deck is made of). It
+ * cirrus, or the small cloudlets of a mackerel sky. It
  * is lit the way thin cloud is: bright where it thins, white-gold toward the sun, and from BELOW
  * once the sun is low, so an evening ceiling burns while the deck under it is already in shade.
  *
@@ -28,6 +28,7 @@ import * as THREE from 'three/webgpu';
 import {
     Fn,
     If,
+    abs,
     atan,
     cameraPosition,
     clamp,
@@ -39,6 +40,7 @@ import {
     fract,
     fwidth,
     length,
+    log2,
     max,
     min,
     mix,
@@ -47,6 +49,7 @@ import {
     sin,
     smoothstep,
     step,
+    texture,
     vec2,
     vec3,
 } from 'three/tsl';
@@ -55,10 +58,7 @@ import {
     MOON,
     bearingVector,
     nvAir,
-    nvDomesH,
-    nvFbm3,
     nvHash21,
-    nvNoise2,
     nvSkyGradient,
     nvSpectrum,
     nvSunAlign,
@@ -70,7 +70,7 @@ import {
 export const SKY_RADIUS = 6000;
 
 /** The ceiling's fibres stream along this bearing (radians from −z, toward +x). */
-export const CEILING_WIND = THREE.MathUtils.degToRad(-28);
+export const CEILING_WIND = THREE.MathUtils.degToRad(-42);
 
 const fromAzEl = (az, el) => new THREE.Vector3(...bearingVector(az, el));
 
@@ -136,13 +136,19 @@ export function createSky(u, opts = {}) {
         const blaze = u.blaze.x;
         const around = atan(ly, lx).add(u.beamTurn);
         const ring = vec2(cos(around), sin(around)).mul(3.2).add(vec2(u.time.mul(0.005), 0.0));
-        const beam = smoothstep(0.25, 0.8, nvFbm3(ring)).toVar();
-        const beamFade = smoothstep(0.0, 0.06, e).mul(smoothstep(0.05, 0.25, ang))
+        const { noise } = u.fields;
+        const streaks = texture(noise, ring.mul(0.18).add(u.ceilFlow.mul(0.19))).level(1.4).toVar();
+        const beam = smoothstep(0.24, 0.81, streaks.g.mul(0.67).add(streaks.b.mul(0.33))).toVar();
+        const beamFade = smoothstep(0.0, 0.06, e).mul(smoothstep(0.041, 0.17, ang))
             .mul(exp(ang.mul(min(blaze, 1.4).mul(0.35).sub(1.4)))).toVar();
-        const beamDepth = blaze.mul(0.9).add(u.air2.x.mul(0.55)).add(0.4);
+        const beamDepth = blaze.mul(0.9).add(u.air2.x.mul(0.92)).add(0.7);
         const glow = nvSunGlow(u, dir, pulse)
             .mul(float(1.0).add(beam.sub(0.5).mul(beamDepth).mul(beamFade))).toVar();
+        const fire = u.twilight.x;
         const col = nvSkyGradient(u, e, sa).add(glow).toVar();
+        const trail = beam.mul(beam).mul(beamFade).mul(u.twilight.z.oneMinus());
+        col.addAssign(mix(m.sunLight, rgb(0xff823a, 2), fire)
+            .mul(trail).mul(u.air2.x.mul(0.23).add(fire.mul(0.32).add(u.twilight.w.mul(0.17))).add(0.07)));
         // Gold in the beams near the sun, fading before they reach the deep sky.
         col.addAssign(rgb(0xffa040, 0.9).mul(beam.mul(beam).mul(beamFade).mul(exp(ang.mul(-1.2))).mul(blaze)));
 
@@ -160,34 +166,37 @@ export function createSky(u, opts = {}) {
                 // The band: a soft river of light with darker lanes, and more stars inside it.
                 const off = dot(dir, v3(MILKY_NORMAL));
                 const band = exp(off.mul(off).mul(-34.0)).toVar();
-                const dust = nvFbm3(vec2(az.mul(3.1).add(off.mul(9.0)), e.mul(5.5)));
+                const nebula = texture(noise, vec2(az.mul(0.49), off.mul(1.84))).level(0.7).toVar();
+                const dust = nebula.g.mul(0.55).add(nebula.b.mul(0.3)).add(nebula.a.mul(0.15));
                 milk.assign(band.mul(smoothstep(0.25, 0.8, dust)));
-                stars.addAssign(mix(rgb(0x8f9fe0), rgb(0xe6c8d8), dust).mul(milk.mul(0.13)));
+                stars.addAssign(mix(rgb(0x8f9fe0), rgb(0xe6c8d8), dust).mul(milk.mul(0.09)));
             }
             const layer = (scale, seed, floorAt, gain) => {
-                const sp = vec2(az.mul(scale), e.mul(scale));
+                const sp = vec2(az.add(u.cloudTime.mul(0.00024)).mul(scale), e.mul(scale)).add(350);
                 const cell = floor(sp);
                 const hx = nvHash21(cell.add(seed));
                 const hy = nvHash21(cell.add(vec2(19.7, 4.3)).add(seed));
                 const there = step(floorAt.sub(milk.mul(0.2)), nvHash21(cell.add(vec2(7.3, 11.1)).add(seed)));
-                const d = length(fract(sp).sub(vec2(hx, hy).mul(0.8).add(0.1)));
-                const size = max(px.mul(scale / 110).mul(0.9), 0.05 + 0.03 * (110 / scale));
-                const core = float(1.0).sub(smoothstep(size.mul(0.35), size, d));
+                const d = length(fract(sp).sub(vec2(hx, hy).mul(0.55).add(0.225)));
+                const size = min(0.19, max(px.mul(scale / 110).mul(0.81), 0.062));
+                const rr = d.div(size);
+                const core = exp(rr.mul(rr).mul(-1.32)).add(exp(rr.mul(rr).mul(-0.54)).mul(0.08))
+                    .mul(smoothstep(0.14, 0.22, d).oneMinus());
                 const twinkle = sin(u.time.mul(hx.mul(2.0).add(0.8)).add(hy.mul(40.0))).mul(0.25).add(0.75);
                 // A few are bright, most are faint: the fourth power of a flat draw.
                 const h2 = hy.mul(hy);
-                const bright = h2.mul(h2).mul(2.6).add(0.2);
+                const bright = h2.mul(h2).mul(h2).mul(2.25).add(0.12);
                 return mix(rgb(0xcfdcff), rgb(0xffe6c8), hx).mul(core.mul(there).mul(twinkle).mul(bright).mul(gain));
             };
             // One cell in five holds a star of the fine layer, one in six of the large.
-            stars.addAssign(layer(110, 0, float(0.8), 1.9));
-            if (withMilky) stars.addAssign(layer(64, 31.7, float(0.84), 2.9));
-            starLight.assign(stars.mul(veil).mul(u.starGain));
+            stars.addAssign(layer(102, 0, float(0.84), 1.65));
+            if (withMilky) stars.addAssign(layer(53, 31.7, float(0.87), 3.9));
+            starLight.assign(stars.mul(veil).mul(u.starGain).mul(u.starGain));
             col.addAssign(starLight);
 
             // The young moon: a thin crescent lit from the place the sun went down, the rest of
             // its disc in earthshine.
-            const night = smoothstep(0.1, 0.7, u.starGain).toVar();
+            const night = smoothstep(0.12, 0.9, u.starGain).mul(smoothstep(-0.052, 0.018, u.sunEl).oneMinus()).toVar();
             const mq = vec2(dot(dir, v3(moonRight)), dot(dir, v3(moonUp))).div(MOON.radius).toVar();
             const mr = length(mq);
             If(mr.lessThan(6.0), () => {
@@ -223,89 +232,69 @@ export function createSky(u, opts = {}) {
         });
 
         // ── Sun disc: white-gold today, softly limb-darkened ──
-        const r = ang.div(u.sunRadius);
+        const r = ang.div(u.sunRadius.mul(fire.mul(0.19).add(1)));
         const aa = fwA.div(u.sunRadius);
         const disc = float(1.0).sub(smoothstep(float(1.0).sub(aa), float(1.0).add(aa), r))
             .mul(facing).mul(above);
-        const limb = mix(float(1.0), float(0.82), r.mul(r));
-        col.assign(mix(col, m.sunDisc.mul(limb).mul(float(1.0).add(pulse.mul(0.5))), disc));
+        const limb = mix(float(1), float(0.71), min(r.mul(r), 1));
+        const arc = smoothstep(-0.04, 0.036, e).oneMinus().mul(0.67).add(0.3);
+        const sun = mix(m.sunDisc, rgb(0xffdd76, 8), fire.mul(arc));
+        col.assign(mix(col, sun.mul(limb).mul(pulse.mul(0.4).add(1)), disc));
 
-        // ── Distant cumulus banks: a cauliflower skyline a degree or so high, in some bearings
-        // only, hazed nearly into the air. Backlit toward the sun (a dark body with a burning
-        // rim), lit rose away from it. ──
+        // Break the sea line with small, wind-blown silhouettes. A gap at
+        // the sun allows the last sliver of the disc to sink into the deck.
         if (withBanks) {
-            If(e.lessThan(0.04), () => {
-                const mask = smoothstep(0.5, 0.8, nvNoise2(vec2(az.mul(3.1), 7.7)));
-                const big = nvDomesH(vec2(az.mul(22.0), 0.5), 1e4);
-                const small = nvDomesH(vec2(az.mul(80.0).add(3.1), 2.5), 1e4);
-                const top = mask.mul(big.mul(big).mul(0.038).add(small.mul(0.007))).add(0.0012).toVar();
+            If(e.lessThan(0.09), () => {
+                const uv = vec2(az.mul(0.92).add(u.cloudTime.mul(0.0008)), e.mul(1.6).add(0.72));
+                const banks = texture(noise, uv).level(0.9).toVar();
+                const swell = smoothstep(0.03, 0.29, abs(az)).mul(0.66).add(0.34);
+                const top = banks.r.mul(0.034).add(banks.b.mul(0.029)).add(banks.a.mul(0.021)).mul(swell);
                 const below = top.sub(e).toVar();
-                const inside = smoothstep(fwE.negate(), fwE, below).mul(step(0.0015, top));
-                // How deep into the bank: its base sinks into the haze on the sea line.
-                const body = smoothstep(0.0, 0.7, below.div(max(top, 1e-4)));
-                const lit = mix(m.bankLit, m.bankShade, clamp(sa.mul(1.6), 0.0, 1.0));
-                const bankCol = mix(col, lit, mix(float(0.18), float(0.5), body));
-                // The rim: sun light through the bank's thin top edge, hottest toward the sun.
-                const rim = exp(below.div(0.0016).negate()).mul(sa.mul(1.8).add(0.25));
-                const rimCol = m.bankRim.mul(rim).mul(pulse.mul(0.4).add(1.0));
-                col.assign(mix(col, bankCol.add(rimCol), inside));
+                const cover = smoothstep(fwE.negate(), fwE.mul(1.55), below);
+                const rim = exp(max(below, 0).mul(-205));
+                const body = mix(m.bankShade, m.bankLit, banks.g.mul(0.72)).mul(u.twilight.z.mul(-0.58).add(1));
+                const lit = body.add(m.bankRim.mul(rim).mul(smoothstep(-0.06, 0.04, u.sunEl).add(fire)));
+                col.assign(mix(col, lit, cover.mul(0.76).mul(smoothstep(0, 0.009, e))));
             });
         }
 
-        // ── The ceiling: the high cloud, read on its plane. ──
+        // Shear the cirrus along two winds. Sample the correct mip for each
+        // plane footprint so fibres thin into haze on their way to the horizon.
         If(e.greaterThan(0.018), () => {
-            // The wind's frame: fibres stream along x.
             const q = vec2(
                 plane.x.mul(windC).sub(plane.y.mul(windS)),
                 plane.x.mul(windS).add(plane.y.mul(windC)),
             ).toVar();
             const flow = u.ceilFlow;
-            // Where there is cloud at all: fields of it with clear sky between.
-            const big = nvNoise2(q.mul(0.46).add(vec2(flow.x.mul(0.5).add(3.7), 1.9))).toVar();
-            const warp = nvNoise2(q.mul(1.3).add(vec2(flow.x, 7.1))).sub(0.5).mul(1.5)
-                .add(nvNoise2(q.mul(4.3).add(vec2(flow.x.mul(2.0).add(5.5), 2.3))).sub(0.5).mul(0.5));
-            const fp = vec2(q.x.mul(0.5).add(flow.x.mul(1.6)), q.y.mul(6.2).add(warp)).toVar();
-            // Far out, where a fibre is finer than a pixel, the fibres melt into a milky sheet.
-            const fibRoom = float(1.0).sub(smoothstep(0.14, 0.5, footP.mul(6.2)));
-            const fib = mix(float(0.5), fine
-                ? nvFbm3(fp)
-                : nvNoise2(fp).mul(0.64).add(nvNoise2(fp.mul(2.03).add(vec2(17.1, 3.7))).mul(0.36)), fibRoom).toVar();
-            // Once the stars are out the high cloud stands back: there is less of it and it is
-            // thinner, so the night sky is the stars' and the cloud a veil across part of it.
-            const nightK = smoothstep(0.15, 0.8, u.starGain).toVar();
-            const thr = mix(float(0.8), float(0.33), u.air.x).add(nightK.mul(0.23)).toVar();
-            // Feathered: a fibre thickens slowly from nothing, so its edges are never ruled.
-            const dens = smoothstep(thr, thr.add(0.46), fib.mul(big.mul(0.9).add(0.55))).toVar();
+            const mip = log2(max(footP.mul(512), 1e-4)).toVar();
+            const mass = texture(noise, q.mul(0.112).add(flow.mul(0.23))).level(max(mip.sub(3.1), 0)).toVar();
+            const wind = texture(noise, q.mul(vec2(0.091, 0.33)).add(flow.mul(0.53)))
+                .level(max(mip.sub(1.57), 0)).toVar();
+            const warp = mass.r.sub(0.5).mul(0.27).add(wind.g.sub(0.5).mul(0.047));
+            const uv = vec2(q.x.mul(0.148).add(flow.x.mul(0.49)), q.y.mul(0.91).add(warp).add(flow.y));
+            const stream = texture(noise, uv).level(max(mip, 0)).toVar();
+            const wisp = fine ? texture(noise, uv.mul(vec2(1.4, 2.5)).add(wind.rg.mul(0.29)))
+                .level(max(mip.add(1.2), 0)).b : stream.a;
+            const fib = stream.g.mul(0.42).add(stream.b.mul(0.24)).add(wisp.mul(0.19))
+                .add(wind.g.mul(0.15))
+                .toVar();
+            const nightK = smoothstep(0.23, 0.88, u.starGain).toVar();
+            const thr = float(0.692).sub(u.air.x.mul(0.23)).add(nightK.mul(0.16)).toVar();
+            const plume = fib.add(mass.g.sub(0.5).mul(0.44)).add(mass.b.sub(0.5).mul(0.18));
+            const dens = smoothstep(thr.sub(0.17), thr.add(0.27), plume).toVar();
             if (withRipples) {
-                If(u.air.y.greaterThan(0.01), () => {
-                    // The rows are never ruled: a slow warp bends them and squeezes the cloudlets.
-                    const bend = vec2(
-                        nvNoise2(q.mul(1.9).add(vec2(flow.x.mul(2.0).add(21.0), 3.3))),
-                        nvNoise2(q.mul(1.9).add(vec2(flow.x.mul(2.0).add(5.0), 17.7))),
-                    ).sub(0.5).mul(1.5);
-                    const drift = vec2(flow.x.mul(9.0).add(40.0), flow.y.mul(6.0).add(40.0));
-                    const cells = nvDomesH(vec2(q.x.mul(8.2), q.y.mul(12.6)).add(bend).add(drift), 1e4);
-                    // Far out, where a cloudlet is finer than a pixel, the rows melt into a sheet.
-                    const room = float(1.0).sub(smoothstep(0.1, 0.42, footP.mul(12.6)));
-                    const cl = mix(float(0.57), cells, room);
-                    // The rows stand in fields with clear sky between.
-                    const field = nvNoise2(q.mul(1.1).add(vec2(flow.x.mul(1.2).add(9.3), 2.7)));
-                    const patch = smoothstep(thr.sub(0.2), thr.add(0.12), big.mul(0.62).add(field.mul(0.5)).add(0.12));
-                    // Only the taller domes stand as cloudlets: blue shows between them.
-                    // (A trace of this kind in the air is no kind at all: it comes in past a fifth.)
-                    // (The fibres' own grain runs through them, so no two cloudlets are one tone.)
-                    // (At night fewer of them do: the rows open and the stars stand between.)
-                    const least = nightK.mul(0.11).add(0.44);
-                    dens.assign(mix(
-                        dens,
-                        smoothstep(least, least.add(0.36), cl).mul(patch).mul(fib.mul(0.55).add(0.62)),
-                        smoothstep(0.2, 0.9, u.air.y),
-                    ));
-                });
+                const debris = texture(noise, q.mul(0.72).add(flow).add(mass.rg.mul(0.3)))
+                    .level(max(mip.sub(0.32), 0)).toVar();
+                const train = sin(q.y.mul(17).add(mass.r.mul(8)).add(wind.g.mul(4)).add(flow.x.mul(6)));
+                const field = mass.g.mul(0.44).add(debris.g.mul(0.38)).add(debris.a.mul(0.18))
+                    .add(train.mul(0.075).mul(smoothstep(0.06, 0.185, e)))
+                    .add(fib.sub(0.5).mul(0.26));
+                dens.assign(mix(dens, smoothstep(thr.sub(0.055), thr.add(0.33), field), u.air.y.mul(0.88)));
             }
-            const env = smoothstep(0.018, 0.14, e).toVar();
+            const env = smoothstep(0.063, 0.247, e).toVar();
             // The sun shows through: the cloud thins in front of it.
-            const alpha = dens.mul(env).mul(mix(float(0.56), float(0.8), u.air.y)).mul(float(1.0).sub(nightK.mul(0.54)))
+            const alpha = dens.mul(env).mul(mix(float(0.63), float(0.88), u.air.y))
+                .mul(float(1.0).sub(nightK.mul(0.58)))
                 .mul(float(1.0).sub(exp(ang.mul(-9.0)).mul(facing).mul(0.6)))
                 .toVar();
 
@@ -328,8 +317,11 @@ export function createSky(u, opts = {}) {
             const under = m.cirrusT.mul(u.ceil.x).mul(afterglow).mul(edge.mul(0.55).add(0.45))
                 .mul(float(1.0).sub(thick.mul(0.45)));
             const fwd = m.cirrusT.mul(wide.mul(0.8).add(core.mul(1.5))).mul(pulse.mul(0.4).add(1.0));
-            const cloud = body.add(under).add(fwd).toVar();
+            const cloud = body.mul(u.twilight.y.mul(-0.16).add(0.83)).add(under.mul(0.82)).add(fwd.mul(0.67)).toVar();
+            cloud.assign(mix(cloud, rgb(0xff592c, 1.05).mul(edge.mul(0.83).add(0.48))
+                .add(rgb(0xffb653, 1.32).mul(edge.mul(wide))), fire.mul(0.86)));
             // A twist's mother-of-pearl: the cloud near the sun takes the colours of thin ice.
+            cloud.assign(mix(cloud, rgb(0x889bee, 0.49), u.twilight.z.mul(0.93)));
             const pearl = nvSpectrum(fract(ang.mul(7.0).add(fib.mul(1.6)).sub(u.optics.y)));
             cloud.addAssign(pearl.mul(u.optics.x).mul(exp(ang.mul(-3.2))).mul(facing).mul(0.9));
             col.assign(mix(col, cloud, alpha));
@@ -340,15 +332,17 @@ export function createSky(u, opts = {}) {
             // step with the one on the deck. It burns on the cloud and shows as a faint arc on
             // clear sky; a perfect clear's wave carries the spectrum.
             const wave = u.skyWave;
-            const off = length(plane).sub(wave.x).mul(wave.y).toVar();
+            const off = length(plane).add(fib.sub(0.5).mul(0.97).add(mass.b.sub(0.5).mul(0.65))).sub(wave.x).mul(wave.y)
+                .toVar();
             const band = exp(off.mul(off).negate()).mul(wave.z).mul(env);
             // (The spectrum is let down with white: light through ice, not paint.)
             // Deep gold, not white: over a pale sky a wave reads by its colour, and by the shade
             // that runs just ahead of it.
-            const bow = nvSpectrum(clamp(off.mul(0.3).add(0.5), 0.0, 1.0)).mul(1.25).add(0.4);
-            const waveCol = mix(u.lampTint.mul(2.2), bow, wave.w).mul(u.lampInfo.z);
+            const bow = nvSpectrum(clamp(off.mul(0.3).add(0.5), 0.0, 1.0)).mul(0.71).add(rgb(0xffcd78, 0.6));
+            const gold = mix(u.lampTint, rgb(0xff912e), u.day.mul(0.7)).mul(2.62);
+            const waveCol = mix(gold, bow, wave.w).mul(u.lampInfo.z);
             const lead = off.add(1.7);
-            col.mulAssign(float(1.0).sub(exp(lead.mul(lead).negate()).mul(wave.z).mul(env).mul(0.2)));
+            col.mulAssign(float(1.0).sub(exp(lead.mul(lead).negate()).mul(wave.z).mul(env).mul(0.29)));
             // The cloud catches most of it; clear sky shows it as an arc of light all the same.
             col.addAssign(waveCol.mul(band).mul(dens.mul(0.6).add(0.4)));
         });

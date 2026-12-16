@@ -25,7 +25,9 @@ import {
     Fn,
     If,
     Loop,
+    atan,
     cameraPosition,
+    sin,
     dot,
     exp,
     float,
@@ -82,19 +84,25 @@ export function createOptics(u) {
         // (u.lampTint): against the sun's own white-gold glow, colour is what shows. ──
         const rayLight = float(0.0).toVar();
         const round = vec2(lx, ly).div(max(ang, 1e-4)).toVar();
-        Loop({
-            start: int(0), end: int(RAY_SLOTS), type: 'int', condition: '<',
-        }, ({ i }) => {
-            const ray = u.rays.element(i);
-            const along = round.x.mul(ray.x).add(round.y.mul(ray.y)).sub(1.0);
-            rayLight.addAssign(exp(along.mul(ray.w)).mul(0.65).add(exp(along.mul(ray.w).mul(5.0)).mul(0.6)).mul(ray.z));
+        If(u.activity.y.greaterThan(0), () => {
+            Loop({
+                start: int(0), end: int(RAY_SLOTS), type: 'int', condition: '<',
+            }, ({ i }) => {
+                const ray = u.rays.element(i);
+                const along = round.x.mul(ray.x).add(round.y.mul(ray.y)).sub(1.0);
+                rayLight.addAssign(exp(along.mul(ray.w)).mul(0.65)
+                    .add(exp(along.mul(ray.w).mul(5.0)).mul(0.6)).mul(ray.z));
+            });
         });
         const rayReach = smoothstep(u.lampInfo.x, u.lampInfo.x.mul(2.6), ang).mul(exp(ang.mul(-1.5)));
-        light.addAssign(u.lampTint.mul(min(rayLight, 2.5).mul(rayReach).mul(2.6)));
+        light.addAssign(u.lampTint.mul(min(rayLight, 2.5).mul(rayReach).mul(1.65)));
 
         // ── The corona: rings of mother-of-pearl close round the disc, turning (a twist). ──
         If(u.optics.x.greaterThan(0.003), () => {
-            const corona = nvSpectrum(fract(ang.mul(11.0).sub(u.optics.y))).mul(exp(ang.mul(-8.5)))
+            // Three turns of the same pearl ribbon cross the tangent seam continuously.
+            const curl = sin(atan(ly, lx).mul(3).add(ang.mul(53)).sub(u.optics.y.mul(12.56637)));
+            const phase = ang.mul(10.0).add(curl.mul(0.24)).sub(u.optics.y);
+            const corona = nvSpectrum(fract(phase)).mul(curl.mul(0.46).add(0.66)).mul(exp(ang.mul(-6.6)))
                 .mul(smoothstep(u.lampInfo.x, u.lampInfo.x.mul(1.7), ang));
             light.addAssign(corona.mul(u.optics.x).mul(1.7));
         });

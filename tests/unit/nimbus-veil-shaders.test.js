@@ -14,23 +14,27 @@
  * module-wide, it would emit invalid WGSL in the second material that uses it).
  *
  * And the pass's own invariants: the cloud sea's field repeats exactly at the scroll's wrap, the
- * deck can never rise into the lens, and every tower's billows fill the profile its shadow on the
- * deck is cast from.
+ * deck stays under the lens, and the tower layers and their shared shadow poses agree.
  *
  * What it cannot see: the WGSL and GLSL are not compiled (Tint, ANGLE), and BloomNode's own passes
  * are built lazily by the renderer. The harness is tests/unit/luminous-tides-shaders.test.js's.
  */
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import {
     afterAll, beforeAll, describe, expect, it, vi,
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
-import { NimbusWorld } from '../../src/themes/nimbus-veil/nimbus-veil-world.js';
+import { NimbusWorld, WORLD_QUALITY } from '../../src/themes/nimbus-veil/nimbus-veil-world.js';
 import { NimbusVeilPost, POST_LOOK } from '../../src/themes/nimbus-veil/nimbus-veil-post.js';
 import { SEA_FIELD } from '../../src/themes/nimbus-veil/nimbus-veil-cloudsea.js';
-import { towerBillows } from '../../src/themes/nimbus-veil/nimbus-veil-cumulus.js';
 import {
-    RIG, SEA_WRAP, TOWERS, towerHalfWidth,
+    TILE, VOLUME, DEPTH, cloudFields, setCloudData,
+} from '../../src/themes/nimbus-veil/nimbus-veil-fields.js';
+import { moveTowers } from '../../src/themes/nimbus-veil/nimbus-veil-cumulus.js';
+import {
+    RIG, SEA_WRAP, TOWERS,
 } from '../../src/themes/nimbus-veil/nimbus-veil-tsl.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
 
@@ -270,10 +274,12 @@ describe.each(TIERS)('nimbus veil shaders at %s', (quality) => {
 
     it('builds every material for WebGPU and for the WebGL2 fallback without a word, under budget', () => {
         expect(built.flatMap(problemsOf)).toEqual([]);
-        // The sea is the scene's anchor and is really there: its domes, shadows and haze.
+        // The sea is the scene's anchor and is really there: the volume is sampled inside a bounded loop.
         const sea = built.find((b) => b.object === world.parts.sea && b.label === 'WGSL');
         expect(sea.out.fragment.length).toBeGreaterThan(8_000);
-        expect(sea.out.fragment).toMatch(/\bnv_domes\b/);
+        expect(sea.out.fragment).toContain('texture_3d<f32>');
+        expect(sea.out.fragment).toContain('textureSampleLevel');
+        expect(sea.out.fragment).toContain(`< ${WORLD_QUALITY[quality].steps}`);
     });
 
     it('reads no WGSL var where it may not have been assigned', () => {
@@ -325,75 +331,97 @@ describe.each(TIERS)('nimbus veil shaders at %s', (quality) => {
 });
 
 describe('nimbus veil cloud sea and towers', () => {
-    it('repeats the sea\'s field exactly at the scroll\'s wrap, so the wrap never pops', () => {
-        for (const key of ['swellCell', 'maskCell', 'heapCell', 'headCell', 'cauliCell', 'fineCell']) {
-            const cells = SEA_WRAP / SEA_FIELD[key];
-            expect(Number.isInteger(cells), `${key}: ${cells} cells per wrap`).toBe(true);
+    it('wraps every scrolling grid by whole periods and keeps the lens above the march', () => {
+        for (const period of [SEA_FIELD.period, SEA_FIELD.weather, SEA_FIELD.detail]) {
+            expect(Number.isInteger(SEA_WRAP / period)).toBe(true);
         }
+        expect(SEA_FIELD.top).toBeLessThan(RIG.height - 4);
+        expect(SEA_FIELD.bottom).toBeLessThan(0);
     });
 
-    it('keeps the tallest possible deck well under the lens', () => {
-        // Heaps and heads at full height under the fullest mask, on a swell crest, with the
-        // cauliflower on top: the deck's ceiling, whatever the field does.
-        const maskMax = 1.25;
-        const ceiling = (SEA_FIELD.heapH + SEA_FIELD.headH) * maskMax + SEA_FIELD.swellH / 2
-            + SEA_FIELD.cauliH - SEA_FIELD.offset;
-        expect(ceiling).toBeLessThan(RIG.height - 4);
-    });
-
-    it('fills every tower\'s shadow profile with its billows', () => {
-        const rand = seeded(11);
-        for (const tower of TOWERS) {
-            const billows = towerBillows(tower, 44, rand);
-            for (let yn = 0.12; yn <= 0.9; yn += 0.06) {
-                const y = yn * tower.h;
-                let left = Infinity;
-                let right = -Infinity;
-                for (const [x, by, r] of billows) {
-                    const dy = y - by;
-                    if (Math.abs(dy) >= r) continue;
-                    const half = Math.sqrt(r * r - dy * dy);
-                    left = Math.min(left, x - half);
-                    right = Math.max(right, x + half);
+    it('ships six distinct updrafts with clear gutters, translucent edges and opaque interiors', () => {
+        const bytes = gunzipSync(readFileSync('src/themes/nimbus-veil/nimbus-veil-clouds.dat'));
+        const fields = cloudFields();
+        expect(() => setCloudData(fields, bytes.subarray(1))).toThrow(/dimensions/);
+        setCloudData(fields, bytes);
+        const { atlas, sea, noise } = fields;
+        const footprints = new Set();
+        for (let tile = 0; tile < 6; tile += 1) {
+            let solid = 0;
+            let thin = 0;
+            let border = 0;
+            for (let y = 0; y < TILE; y += 1) {
+                const row = y + Math.floor(tile / 3) * TILE;
+                for (let x = 0; x < TILE; x += 1) {
+                    const p = row * atlas.image.width + x + (tile % 3) * TILE;
+                    const cover = atlas.image.data[p * 4 + 3];
+                    if (cover >= 230) solid += 1;
+                    if (cover > 40 && cover < 170) thin += 1;
+                    if (!x || !y || x === TILE - 1 || y === TILE - 1) border += cover;
                 }
-                const width = right - left;
-                const shadow = 2 * towerHalfWidth(tower.h, yn);
-                // The heap is about as wide as the shadow it casts (the shadow's edges are soft).
-                expect(width, `tower ${tower.az}° at ${yn.toFixed(2)}`).toBeGreaterThan(shadow * 0.6);
-                expect(width, `tower ${tower.az}° at ${yn.toFixed(2)}`).toBeLessThan(shadow * 1.6);
             }
+            expect(border).toBe(0);
+            expect(solid).toBeGreaterThan(TILE * TILE * 0.2);
+            expect(thin).toBeGreaterThan(3000);
+            footprints.add(solid);
         }
+        expect(footprints.size).toBe(6);
+        expect(sea.image.data.length).toBe(VOLUME * VOLUME * DEPTH * 4);
+        expect(noise.image.data.length).toBe(TILE * TILE * 4);
+        const density = (z) => {
+            let sum = 0;
+            for (let i = 0; i < VOLUME * VOLUME; i += 1) sum += sea.image.data[(z * VOLUME * VOLUME + i) * 4];
+            return sum / (VOLUME * VOLUME);
+        };
+        expect(density(0)).toBeGreaterThan(240);
+        expect(density(DEPTH - 1)).toBeLessThan(1);
+        for (const field of Object.values(fields)) field.dispose();
     });
 
-    it('stands every tower card upright and facing the rest camera', () => {
-        const scene = new THREE.Scene();
-        const world = new NimbusWorld({ scene, quality: 'High', random: seeded() }).build();
+    it.each(TIERS)('sorts upright cloud faces from far to near and shares poses with the shadows at %s', (quality) => {
+        const world = new NimbusWorld({ scene: new THREE.Scene(), quality, random: seeded() }).build();
         const { geometry } = world.parts.cumulus;
         const pos = geometry.getAttribute('position');
-        const eye = new THREE.Vector3(RIG.x, 0, RIG.z);
-        const a = new THREE.Vector3();
-        const b = new THREE.Vector3();
-        const c = new THREE.Vector3();
-        for (let quad = 0; quad < pos.count / 4; quad += 1) {
-            a.fromBufferAttribute(pos, quad * 4);
-            b.fromBufferAttribute(pos, quad * 4 + 1);
-            c.fromBufferAttribute(pos, quad * 4 + 3);
-            const across = b.clone().sub(a);
-            const up = c.clone().sub(a);
-            expect(Math.abs(across.y)).toBeLessThan(1e-6);
-            expect(up.x ** 2 + up.z ** 2).toBeLessThan(1e-6);
-            across.y = 0;
-            across.normalize();
-            // The card stands on its tower's axis…
-            const tower = TOWERS.find((t) => {
-                const off = new THREE.Vector3(t.x - a.x, 0, t.z - a.z);
-                return off.sub(across.clone().multiplyScalar(off.dot(across))).length() < 1e-2;
-            });
-            expect(tower, `card ${quad}`).toBeTruthy();
-            // …square to the line from the eye to that axis.
-            const toEye = eye.clone().sub(new THREE.Vector3(tower.x, 0, tower.z)).normalize();
-            expect(Math.abs(across.dot(toEye))).toBeLessThan(1e-4);
+        const axis = geometry.getAttribute('aAxis');
+        const card = geometry.getAttribute('aCard');
+        const { towers, shoulders } = world.q;
+        expect(pos.count).toBe(4 * (towers + shoulders));
+        let last = Infinity;
+        const ids = new Set();
+        for (let i = 0; i < pos.count; i += 4) {
+            const id = card.getX(i);
+            ids.add(id);
+            const tower = TOWERS[id % towers];
+            const x = pos.getX(i) - RIG.x;
+            const z = pos.getZ(i) - RIG.z;
+            const distance = Math.hypot(x, z);
+            expect(distance).toBeLessThanOrEqual(last);
+            last = distance;
+            expect(distance).toBeCloseTo(tower.d * (id >= towers ? 0.94 : 1), 3);
+            expect(x * axis.getX(i) + z * axis.getY(i)).toBeCloseTo(0, 3);
+            expect(axis.getZ(i)).toBe(tower.w);
+            expect(axis.getW(i)).toBe(tower.h);
+            expect(card.getY(i)).toBeLessThan(6);
         }
+        expect(ids.size).toBe(towers + shoulders);
+        const pose = (t) => {
+            moveTowers(world.u, towers, shoulders, t);
+            return world.u.towers.array.slice(0, ids.size).map((v) => v.toArray());
+        };
+        const before = pose(0);
+        const after = pose(50);
+        expect(pose(0)).toEqual(before);
+        for (const id of ids) {
+            expect(after[id][0]).not.toBe(before[id][0]);
+            expect(after[id][1]).not.toBe(before[id][1]);
+        }
+        if (shoulders) {
+            const life = Array.from({ length: 60 }, (_, i) => pose(i * 6)[towers][3]);
+            expect(Math.min(...life)).toBe(0);
+            expect(Math.max(...life)).toBe(1);
+        }
+        const release = Object.values(world.u.fields).map((t) => vi.spyOn(t, 'dispose'));
         world.dispose();
+        release.forEach((spy) => expect(spy).toHaveBeenCalledOnce());
     });
 });

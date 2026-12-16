@@ -30,8 +30,8 @@ export const NIMBUS_VEIL_TETROMINOS = {
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 10,
-        glowIntensity: 0.7,
+        glowRadius: 7,
+        glowIntensity: 0.56,
         glowColor: 'auto',
 
         outline: true,
@@ -40,15 +40,15 @@ export const NIMBUS_VEIL_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.03,
-        pulseAmplitude: 0.14,
+        pulseAmplitude: 0.05,
 
         shimmer: true,
         shimmerSpeed: 0.04,
-        shimmerIntensity: 0.15,
+        shimmerIntensity: 0.09,
 
         trails: true,
         trailLength: 0.12,
-        trailOpacity: 0.25,
+        trailOpacity: 0.16,
     },
 
     rendererOverrides: {
@@ -58,8 +58,8 @@ export const NIMBUS_VEIL_TETROMINOS = {
             outlineWidth: 1.5,
         },
         phaser: {
-            glowRadius: 12,
-            glowIntensity: 0.75,
+            glowRadius: 8,
+            glowIntensity: 0.58,
             outlineWidth: 1.8,
         },
     },
