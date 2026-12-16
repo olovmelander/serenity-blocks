@@ -2,11 +2,8 @@
 /**
  * Nimbus Veil — the light over the cloud sea, turned by the clock in every mode (three-free).
  *
- * The place never changes: the same deck of cumulus heads, the same towers, the sun low in the
- * same bearing throwing the same long shadows (its direction is fixed; only its colour and the
- * air's change). What turns is the light: the sky's gradient, the sun's disc and glow, the key
- * light on the clouds, the sky's fill in their shade, the mist, the banks, the cirrus and the
- * veils, and the first stars. Five moods:
+ * The sun climbs and sets at a fixed compass bearing. The atmosphere, cloud
+ * lighting, veils and stars follow its arc through five moods.
  *
  *   0  golden sunrise   the light as it always was: a gold sun over lavender-rose haze and an
  *                       azure zenith, violet shade

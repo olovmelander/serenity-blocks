@@ -27,6 +27,7 @@ import { resolveTargetFps } from '../theme-frame-pacer.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { ComboTracker } from '../../core/combo-tracker.js';
 import { NIMBUS_VEIL_TETROMINOS } from './nimbus-veil-tetrominos.js';
+import { loadCloudFields, setCloudData } from './nimbus-veil-fields.js';
 import { RIG } from './nimbus-veil-tsl.js';
 import {
     NimbusWorld,
@@ -160,14 +161,18 @@ export default class NimbusVeilTheme extends BaseTheme {
         drs.emaMs = drs.targetMs;
         drs.elapsed = 0;
 
-        const ready = await this.initRenderer(container, ownerGeneration);
-        if (!ready) return;
+        const [ready, bytes] = await Promise.all([
+            this.initRenderer(container, ownerGeneration),
+            loadCloudFields(),
+        ]);
+        if (!ready || ownerGeneration !== this.lifecycleGeneration || !this.isActive || this.cleanupComplete) return;
 
         this.world = new NimbusWorld({
             scene: this.scene,
             quality: this.currentQuality,
             random: () => this.random(),
         }).build();
+        setCloudData(this.world.u.fields, bytes);
         this.world.setLevel(this.level, { silent: true });
         this.world.seek(this.time);
         this.appliedBoard = readBoardRect();

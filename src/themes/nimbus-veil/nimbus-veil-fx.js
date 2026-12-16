@@ -33,6 +33,7 @@ import {
     sin,
     smoothstep,
     step,
+    texture,
     uv,
     vec2,
     vec3,
@@ -40,7 +41,6 @@ import {
 } from 'three/tsl';
 import {
     RIG,
-    nvFbm3,
     nvSunAlign,
 } from './nimbus-veil-tsl.js';
 import { SEA_HAZE } from './nimbus-veil-cloudsea.js';
@@ -154,7 +154,9 @@ function createSparkles(u, count) {
     const fadeOut = pow(float(1.0).sub(lifeT), 0.9);
     material.sizeNode = look.w.mul(mix(float(1.3), float(0.7), lifeT)).mul(alive);
     const light = Fn(() => {
-        const local = uv().sub(0.5).mul(2.0);
+        // A downward acceleration identifies spray. Stretch only its fast ascent.
+        const spray = motion.y.lessThan(0).select(smoothstep(0.12, 0.52, lifeT).oneMinus(), float(0));
+        const local = uv().sub(0.5).mul(vec2(spray.mul(6).add(2), float(2).sub(spray.mul(0.91))));
         const twinkle = sin(age.mul(motion.z).add(motion.w)).mul(0.5).add(0.5);
         return look.xyz.mul(glint(local, twinkle.mul(0.9).add(0.2)).mul(fadeIn.mul(fadeOut))
             .mul(twinkle.mul(0.5).add(0.6)).mul(2.4));
@@ -209,6 +211,7 @@ function createVeils(u, layers) {
     VEIL_SPECS.slice(0, layers).forEach((spec, i) => {
         const material = new THREE.MeshBasicNodeMaterial();
         material.name = `NimbusVeil${i}`;
+        material.depthTest = false;
         material.transparent = true;
         material.depthWrite = false;
         material.fog = false;
@@ -220,22 +223,26 @@ function createVeils(u, layers) {
             const c2 = toSun.mul(toSun);
             const c8 = c2.mul(c2).mul(c2).mul(c2);
             const lobe = c8.mul(c8).mul(u.day.mul(0.8).add(0.2));
-            return mix(u.mood.veilA, u.mood.veilT, sa).mul(float(1.0).add(u.seaGlow.mul(0.2)))
+            return mix(u.mood.veilA, u.mood.veilT, sa).mul(u.twilight.z.mul(-0.74).add(1))
+                .mul(float(1.0).add(u.seaGlow.mul(0.2)))
                 .add(u.mood.veilT.mul(lobe).mul(0.9));
         })();
         material.opacityNode = Fn(() => {
             // Long and low: a cell of the mist is five times as wide as it is tall.
             const p = vec2(
                 vu.x.mul(spec.w / (spec.h * 3.4)).add(u.flight.mul(spec.speed)).add(i * 3.7),
-                vu.y.mul(1.5).add(i * 1.3),
+                vu.y.mul(0.8).add(i * 1.3).sub(u.activity.w.mul(0.23)),
             );
-            const n = nvFbm3(p);
+            const curl = texture(u.fields.noise, p.mul(vec2(0.14, 0.22))).toVar();
+            const drift = texture(u.fields.noise, p.mul(vec2(0.21, 0.44))
+                .add(curl.rg.sub(0.5).mul(0.18)).add(vec2(u.cloudTime.mul(0.002), 0))).toVar();
+            const n = curl.g.mul(0.66).add(drift.b.mul(0.28)).add(drift.a.mul(0.18));
             // More air, more veil: the threshold falls and the mist joins up.
             const thick = clamp(u.air.z, 0.0, 2.4);
-            const thr = mix(float(0.66), float(0.26), clamp(thick.mul(0.55), 0.0, 1.0));
+            const thr = mix(float(0.6), float(0.32), clamp(thick.mul(0.55), 0.0, 1.0));
             const band = smoothstep(0.0, 0.3, vu.y).mul(float(1.0).sub(smoothstep(0.4, 1.0, vu.y)));
             const sides = smoothstep(0.0, 0.1, vu.x).mul(float(1.0).sub(smoothstep(0.9, 1.0, vu.x)));
-            return smoothstep(thr, thr.add(0.36), n).mul(band).mul(sides).mul(spec.k)
+            return smoothstep(thr, thr.add(0.36), n).mul(band).mul(sides).mul(spec.k * 0.56)
                 .mul(clamp(thick.mul(0.9).add(0.25), 0.0, 1.9));
         })();
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(spec.w, spec.h), material);
@@ -324,9 +331,11 @@ export class NimbusFx {
 
     clear() {
         const { iSpawn } = this.sparkles;
+        this.sparkCursor = 0;
         this.sparkEnd.fill(-1e6);
         for (let i = 0; i < iSpawn.count; i += 1) iSpawn.array[i * 4 + 3] = -1e6;
         iSpawn.clearUpdateRanges();
+        iSpawn.addUpdateRange(0, iSpawn.array.length);
         iSpawn.needsUpdate = true;
     }
 

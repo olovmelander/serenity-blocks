@@ -40,7 +40,7 @@ export const ODYSSEY_THEME_PASSAGE_PALETTES = Object.freeze({
     'nebula-flow': ['#d9c3a7', '#477b98', '#bc7858', '#443c4c', 0.41],
     'neon-district': ['#b1dba2', '#c77033', '#54619b', '#3f324b', 0.4],
     'neon-dusk': ['#f4c990', '#db7843', '#962850', '#350430', 0.27],
-    'nimbus-veil': ['#ffe8cd', '#f8c5a8', '#b79dd7', '#c198b1', 0.8],
+    'nimbus-veil': ['#ffdcc8', '#f7a193', '#b05f87', '#a65880', 0.66],
     ocean: ['#5ac9b7', '#1588a8', '#34a5af', '#155b76', 0.44],
     'painted-ages': ['#e8bf97', '#d5724c', '#dd956e', '#553e41', 0.47],
     parhelion: ['#fdddcc', '#e6af94', '#53588a', '#342f45', 0.43],

@@ -44,7 +44,7 @@ export const GLARE_ON_MARK = 0.25;
 
 /**
  * Per-tier look. `rays` = radial taps (0 = none). `msaa` is the scene-pass sample count
- * (WebGPU: 1 or 4): the cloud domes' and towers' silhouettes against the sky are geometry edges.
+ * for mesh silhouettes (birds). Cloud edges now come from filtered opacity.
  */
 export const POST_LOOK = {
     Extreme: {
@@ -54,7 +54,7 @@ export const POST_LOOK = {
         bloom: true, bloomStrength: 0.82, bloomResolution: 0.45, rays: 18, msaa: 4,
     },
     High: {
-        bloom: true, bloomStrength: 0.8, bloomResolution: 0.4, rays: 16, msaa: 4,
+        bloom: true, bloomStrength: 0.8, bloomResolution: 0.4, rays: 16, msaa: 0,
     },
     Medium: {
         bloom: true, bloomStrength: 0.72, bloomResolution: 0.3, rays: 10, msaa: 0,
@@ -150,7 +150,7 @@ export class NimbusVeilPost {
             const B = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bloomTex = this.bloomNode.getTextureNode();
-                B.assign(vec3(bloomTex.sample(st).rgb).mul(float(1.0).add(this.uBloomBoost.mul(0.3))));
+                B.assign(vec3(bloomTex.sample(st).rgb).mul(float(0.58).add(this.uBloomBoost.mul(0.3))));
                 // ── Crepuscular rays: march toward the sun over the bright sky (scene colour
                 // above a threshold), so the towers in front of the sun cut gaps into them ──
                 if (rayTaps > 0) {
@@ -177,7 +177,7 @@ export class NimbusVeilPost {
                         }
                         const falloff = exp(d.mul(d).mul(-3.2));
                         const rays = acc.div(total).mul(falloff).mul(this.uSunVis).mul(this.uRays);
-                        B.addAssign(rays.mul(vec3(1.0, 0.84, 0.62)).mul(0.75));
+                        B.addAssign(rays.mul(vec3(1.0, 0.84, 0.62)).mul(0.46));
                     });
                 }
             }

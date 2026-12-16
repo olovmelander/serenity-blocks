@@ -183,8 +183,7 @@ describe('nimbus veil albatross: the flight', () => {
     });
 
     it('flies a real S: an even pace, no steep climb, a bank into every turn, clear of the deck and the lens', () => {
-        // The deck's highest heads (nimbus-veil-cloudsea.js: the swell, a heap and a head on it).
-        const heads = SEA_FIELD.swellH / 2 + SEA_FIELD.heapH + SEA_FIELD.headH - SEA_FIELD.offset;
+        const heads = SEA_FIELD.top;
         const pose = {};
         let rowed = 0;
         let climbingWhileRowing = 0;
