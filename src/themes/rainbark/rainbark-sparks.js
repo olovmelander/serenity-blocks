@@ -142,14 +142,15 @@ function sparkMaterial(u) {
         const dist = length(cameraPosition.sub(P));
         const angle = max(u.tanHalf.y.mul(2 / 1080).mul(aC.w), u.pixelAngle.mul(S.least));
         // (It shrinks as it goes out; a spent one has no size.)
-        const half = dist.mul(angle).mul(fout.mul(0.4).add(0.6)).mul(step(0.001, keep));
+        const half = dist.mul(angle).mul(fout.mul(0.5).add(0.69)).mul(step(0.001, keep));
         return P.add(u.camRight.mul(positionGeometry.x.mul(half))).add(u.camUp.mul(positionGeometry.y.mul(half)));
     })();
     material.colorNode = Fn(() => {
         const at = clamp(vAt, -1.0, 1.0);
         const d2 = dot(at, at);
         // A soft speck with a hot heart.
-        const spot = exp(d2.mul(-4.5)).add(exp(d2.mul(-22.0)).mul(0.8));
+        const star = exp(abs(at.x.mul(at.y)).mul(-56)).mul(exp(d2.mul(-2.2)));
+        const spot = exp(d2.mul(-6.5)).add(exp(d2.mul(-25.0)).mul(0.67)).add(star.mul(0.53));
         return vec4(max(vLight, vec3(0.0)).mul(spot), 0.0);
     })();
     return material;

@@ -400,3 +400,73 @@ Playground (`npm run dev:playground`, then `playground.html?effect=rainbark&…`
 Real game: `?skipIntro=1&unlockAll=1`, then pick Rainbark; capture flags `rainbarkTime`,
 `rainbarkFixedDt`, `rainbarkParts=sky,trunks,mist,curls,fx,life`, `rainbarkFalseColor`,
 `rainbarkForceWebGL`.
+
+## 2026-12-16 · The flowering gum and its visitors
+
+This pass updates the bird, lighting and timing notes above. The existing camera climb,
+peeling bark and clearings around the board were worth keeping. At the same level and
+clock time, the earlier grove had a nearly white gap around the sun, small isolated tufts
+on bare poles, and little depth in the falling leaves. The birds were hardest to follow.
+A flock could vanish behind a screen mask or restart when the level changed.
+
+### What changed
+
+- Smaller colour breaks, fine vertical grain, torn edges and a narrow rim give the outer
+  bark and younger layers different surfaces. Larger sprays hang in groups at different
+  heights. Against them, the falling leaves have a wider blade and a lit fold.
+- Wider gaps between rays keep some cool shadow in the sunlit mist. At low tide the
+  last metres of a trunk fade into the billow behind it. The haze must run to the same
+  depth as that billow, even when the mist plane is below the mesh. The fade goes away
+  when a perfect clear exposes the moss, leaf litter and ripples in the river.
+- The six lighting moods now take 74 seconds each. Weather has a separate clock with
+  quiet intervals, sunbreaks, gusts and banks of mist. The first opportunity is at
+  21 seconds. The drifting lights pick up colour as dusk comes on.
+- The piece faces keep their palette. A stronger edge and slightly less gloss help them
+  read against the bright air. Pollen trails use the space alongside the board and score
+  panel, and pass behind the flowering bough. A fixed pool limits overlapping accents.
+  Reduced motion lowers the trail intensity and skips new passing flocks.
+
+| Play | Visual cue |
+|---|---|
+| Lock and hard drop | A patch of bark peels. An impact adds a short amber fan. |
+| One, two and three lines | One curling edge, two parting leaves, then a higher three-colour fan. |
+| Cascade and twist | Later waves rise farther and shift hue. A twist winds three strands up the affected trunk. |
+| Four lines and perfect clear | The spectrum falls from the crown. A perfect clear opens the floor and sends two waves of light upward. |
+| Combo, release and back-to-back | Shafts build with the chain. Dropping it sends lights down. A consecutive difficult clear brings windblown rain and a bow. |
+| Level and game over | A flock rises with the camera. Mistfall cools the scene and brings out the fireflies. |
+
+### Birds and source assets
+
+[The Blender script](../scripts/blender/rainbark/aviary.py) builds a rainbow lorikeet,
+scarlet macaw, azure kingfisher and flowering gum branch. Run it in an empty Blender
+scene with the script's file path set as `__file__`. It writes an editable copy to
+`.playground-shots/rainbark/aviary.blend` and the packed game asset to
+`src/themes/rainbark/rainbark-aviary.json`. The latter ships with the theme. Each bird
+has ten joints, layered pinions, a folding correction and ten named poses.
+
+[The flight controller](../src/themes/rainbark/rainbark-flight.js) blends joint rotations
+between beats, glides, flares and rest poses. A visitor can hop, look or preen before
+launching. It remembers its own perch when the camera climbs. Passing groups and
+rising birds have separate slots so a level change leaves an existing flight intact.
+A normal launch varies the schedule. A fixed-time capture uses the grove seed.
+The branch and all active birds share one indexed draw. Switching species replaces one
+slot's vertices. Between arrivals only the joint transforms change.
+
+### Repeat the visual checks
+
+Use `npm run dev:playground` and append these options to
+`playground.html?effect=rainbark&maxFps=30`. The board in the playground is a layout
+guide. Check the active piece and preview queue in a real single-player run as well.
+
+| Check | Options |
+|---|---|
+| Approach, landing and departure | `&level=1&demo=1` or `&level=1&t=3.3` for the landing flare |
+| Macaw, same framing as the earlier review | `&level=4&t=55` |
+| Perfect clear behind the perch | `&level=4&t=55&event=perfect&eventAge=2.2&board=1` |
+| Phone, WebGL2 | `&quality=Minimal&forceWebGL=1&board=1&level=1&t=9` at 390 × 844 |
+| Mid-climb | `&level=4&t=55&event=levelUp&eventAge=1.6&board=1` |
+| Light cycle | `&level=4&t=0`, then 74, 148, 222, 296 and 370 seconds |
+
+The checks covered Chrome WebGPU on NVIDIA Blackwell, Chrome WebGL2 and simulated
+portrait sizes. The frame cap was 30 fps. Uncapped performance, physical phones and
+integrated GPUs remain unmeasured.

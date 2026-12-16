@@ -1,6 +1,6 @@
 /**
  * Rainbark — the living pass (2026-11-18): the beam field, the wheel's six moods and the grove's
- * happenings, the sparks every beat throws, the Sunshower's bow, the foliage and the lorikeets.
+ * happenings, the sparks every beat throws, the Sunshower's bow, the foliage and the aviary.
  *
  * Relations, not tuning numbers: constants are imported; the assertions are orders, bounds and
  * the things that must never happen (a speck in flight moved by a later beat, a spray going up a
@@ -11,15 +11,18 @@ import * as THREE from 'three/webgpu';
 import { REST_RIG, RainbarkWorld, fovForAspect } from '../../src/themes/rainbark/rainbark-world.js';
 import { QUALITY, QUALITY_NAMES } from '../../src/themes/rainbark/rainbark-quality.js';
 import {
-    BEAMS, BOW, FOLIAGE, HAPPENINGS, LIGHT_WHEEL, LORIKEET, SPARKS, STOREY,
-    beamField, happeningAt, lensEdges, lightWheelAt, sprayPlace, wheelValue,
+    BEAMS, BOW, FOLIAGE, HAPPENINGS, LIGHT_WHEEL, STOREY,
+    beamField, happeningAt, lensEdges, lightWheelAt, restLens, sprayPlace, wheelValue,
 } from '../../src/themes/rainbark/rainbark-core.js';
 import { BEAM_STRIDE, beamBreath, beamRecords } from '../../src/themes/rainbark/rainbark-beams.js';
 import { SPARK_STRIDE, sparkAt } from '../../src/themes/rainbark/rainbark-sparks.js';
 import {
     SPRAY_STRIDE, sprayGeometry, sprayRecords, writeBoughs,
 } from '../../src/themes/rainbark/rainbark-foliage.js';
-import { birdGeometry, wingAt } from '../../src/themes/rainbark/rainbark-birds.js';
+import { birdGeometry } from '../../src/themes/rainbark/rainbark-birds.js';
+import {
+    createPoseWriter, flightPlan, JOINTS,
+} from '../../src/themes/rainbark/rainbark-flight.js';
 import { bowCentre } from '../../src/themes/rainbark/rainbark-bow.js';
 import { fallbackLayout } from '../../src/themes/rainbark/rainbark-composition.js';
 
@@ -162,7 +165,7 @@ describe('Rainbark living: the wheel and the happenings', () => {
             expect(mood.exposure).toBeGreaterThan(0.8);
             expect(mood.sun).toHaveLength(2);
         });
-        // The whole wheel in ten minutes; every value eases between moods.
+        // The whole wheel in one cycle; every value eases between moods.
         const seen = new Set();
         let prev = wheelValue(lightWheelAt(0), 'beams');
         for (let t = 0; t <= LIGHT_WHEEL.step * LIGHT_WHEEL.moods.length; t += 0.5) {
@@ -176,7 +179,7 @@ describe('Rainbark living: the wheel and the happenings', () => {
     });
 
     it('lets something come over the grove now and then, by the clock alone', () => {
-        // The reference frames (t = 55, the high tide at 75) stand before the first.
+        // The initial view settles before the first change of weather.
         for (let t = 0; t < HAPPENINGS.first; t += 1) expect(happeningAt(t).kind).toBe(-1);
         const seconds = new Array(HAPPENINGS.kinds.length).fill(0);
         let quiet = 0;
@@ -407,14 +410,23 @@ describe('Rainbark living: the big moments', () => {
         world.dispose();
     });
 
-    it('a new level sends the lorikeets up with the walkway', () => {
+    it('sends a separate flock up with the walkway, then retires it', () => {
         const { world, camera } = makeWorld('High');
-        expect(world.u.flock.value).toBeLessThan(-1e5);
+        const { slots } = world.parts.life.birds;
+        expect(slots).toHaveLength(QUALITY.High.birds);
+        const climber = slots.at(-1);
+        expect(climber.species).toBe(-1);
+        const guest = slots[0].species;
         world.lastClear.at = -1e6;
         step(world, camera, 1 / 30, () => world.levelUp(5));
-        step(world, camera, 1 / 30);
-        expect(world.u.flock.value).toBeCloseTo(world.climb.start, 6);
-        expect(world.parts.life.birds.count).toBe(QUALITY.High.lorikeets);
+        run(world, camera, world.climb.start - world.time + 0.4);
+        const from = climber.y;
+        expect(climber.species).toBeGreaterThanOrEqual(0);
+        expect(slots[0].species).toBe(guest);
+        run(world, camera, 1);
+        expect(climber.y).toBeGreaterThan(from);
+        run(world, camera, 3);
+        expect(climber.species).toBe(-1);
         world.dispose();
     });
 });
@@ -558,36 +570,144 @@ describe('Rainbark living: the foliage', () => {
     }, 120000);
 });
 
-describe('Rainbark living: the lorikeets', () => {
-    it('are birds: a body, a beak, a tail and two wings that beat from the shoulder and the wrist', () => {
-        const bird = birdGeometry();
-        expect(finite(bird.position) && finite(bird.normal) && finite(bird.part)).toBe(true);
-        const verts = bird.position.length / 3;
-        expect(Math.max(...bird.index)).toBeLessThan(verts);
-        let wing = 0;
-        const sides = new Set();
-        for (let v = 0; v < verts; v++) {
-            if (bird.part[v * 4] > 0.5) {
-                wing += 1;
-                sides.add(bird.position[v * 3 + 2]);
-                expect(bird.position[v * 3 + 1]).toBeLessThanOrEqual(LORIKEET.span2 + 1e-6);
+describe('Rainbark living: the aviary', () => {
+    it('decodes all Blender skins, the wrist weights and the corrective wing fold', () => {
+        for (let i = 0; i < 3; i++) {
+            const { vertices, count, index } = birdGeometry(i);
+            expect(count).toBeGreaterThan(2000);
+            expect(finite(vertices)).toBe(true);
+            expect(Math.max(...index)).toBeLessThan(count);
+            const joints = new Set();
+            let blended = 0;
+            let tucked = 0;
+            const stride = vertices.length / count;
+            for (let j = 0; j < vertices.length; j += stride) {
+                joints.add(vertices[j + 9]);
+                joints.add(vertices[j + 10]);
+                const weight = vertices[j + 11];
+                if (weight > 0 && weight < 1) blended++;
+                if (Math.abs(vertices[j + 14]) > 0.1) tucked++;
+            }
+            expect([...joints].sort((a, b) => a - b)).toEqual(Array.from({ length: JOINTS }, (_, n) => n));
+            expect(blended).toBeGreaterThan(10);
+            expect(tucked).toBeGreaterThan(100);
+        }
+    });
+
+    it.each([390 / 844, 16 / 9, 21 / 9])('keeps flight endpoints outside a %f lens during level-ups', (aspect) => {
+        const plan = flightPlan(QUALITY.Extreme.birds, 0x6364);
+        const lens = restLens(aspect);
+        const seen = new Set();
+        const previous = plan.slots.map(() => ({ species: -1 }));
+        let encounters = 0;
+        let cuts = 0;
+        let smallestMargin = Infinity;
+        let maxStep = 0;
+        for (let frame = 0; frame < 60 * 150; frame++) {
+            const t = frame / 60;
+            if (frame % 540 === 210 || frame % 540 === 330) plan.rise(t, false);
+            plan.update(t, 56, aspect, false);
+            for (const [i, b] of plan.slots.entries()) {
+                const before = previous[i];
+                if (b.species !== before.species) {
+                    if (b.species >= 0 && before.species >= 0) cuts++;
+                    const bird = b.species >= 0 ? b : before;
+                    const height = bird.y - 56;
+                    const depth = -bird.z * lens.c + height * lens.s;
+                    const up = height * lens.c + bird.z * lens.s;
+                    const gap = Math.max(Math.abs(up) - depth * lens.tanV, Math.abs(bird.x) - depth * lens.tanH);
+                    // Even the first and last sampled silhouettes must clear the edge.
+                    smallestMargin = Math.min(smallestMargin, gap - bird.size * 0.62);
+                    encounters++;
+                } else if (b.species >= 0) {
+                    maxStep = Math.max(maxStep, Math.hypot(b.x - before.x, b.y - before.y, b.z - before.z));
+                }
+                if (b.species >= 0) seen.add(b.species);
+                Object.assign(before, b);
             }
         }
-        expect(wing).toBe(12);
-        expect([...sides].sort()).toEqual([-1, 1]);
-        // The wingbeat: the tip sweeps up and down, the hand lagging the arm; the wing keeps its length.
-        const up = wingAt(LORIKEET.span2, Math.PI / 2);
-        const down = wingAt(LORIKEET.span2, -Math.PI / 2);
-        expect(up[0]).toBeGreaterThan(0.2);
-        expect(down[0]).toBeLessThan(-0.2);
-        for (let beat = 0; beat < Math.PI * 2; beat += 0.1) {
-            const tip = wingAt(LORIKEET.span2, beat);
-            const wrist = wingAt(LORIKEET.wrist, beat);
-            expect(Math.hypot(wrist[0], wrist[1])).toBeCloseTo(LORIKEET.wrist, 6);
-            expect(Math.hypot(tip[0] - wrist[0], tip[1] - wrist[1])).toBeCloseTo(LORIKEET.span2 - LORIKEET.wrist, 6);
+        expect(seen.size).toBe(3);
+        expect(encounters).toBeGreaterThan(60);
+        expect(cuts).toBe(0);
+        expect(smallestMargin).toBeGreaterThan(0);
+        expect(maxStep).toBeLessThan(0.7);
+    });
+
+    it('blends through flare, rest, inspection and launch without replacing a perching bird on a climb', () => {
+        const plan = flightPlan(6, 0x6364);
+        const bones = Array.from({ length: JOINTS }, () => new THREE.Matrix4());
+        const pose = createPoseWriter(bones);
+        const states = new Set();
+        let delta = 0;
+        let last = 0;
+        let perched;
+        for (let frame = 0; frame < 16 * 60; frame++) {
+            const t = frame / 60;
+            if (frame === 240) plan.rise(t, false);
+            plan.update(t, 20, 16 / 9, false);
+            const b = plan.slots[0];
+            if (b.species < 0) continue;
+            if (!perched) perched = b;
+            expect(b.species).toBe(0);
+            pose(b, 0);
+            expect(bones.every((m) => finite(m.elements))).toBe(true);
+            for (const key of ['glide', 'brake', 'tuck', 'look', 'preen', 'spring']) {
+                if (b[key] > 0.85) states.add(key);
+            }
+            delta = Math.max(delta, Math.abs(last - b.tuck));
+            last = b.tuck;
         }
-        // Every bird's start up the Climb's lanes fits inside the Climb's own time.
-        expect(LORIKEET.climb.stagger * QUALITY.Extreme.lorikeets).toBeLessThan(LORIKEET.climb.time);
-        expect(SPARKS.drag).toBeGreaterThan(0);
+        expect(states.size).toBe(6);
+        expect(delta).toBeLessThan(0.09);
+        expect(last).toBe(0);
+        expect(perched).toBe(plan.slots[0]);
+    });
+
+    it('keeps the perched guest but omits passing flocks and limits a climb under reduced motion', () => {
+        const plan = flightPlan(QUALITY.Extreme.birds, 0x6364);
+        plan.rise(5, true);
+        plan.update(6.5, 20, 16 / 9, true);
+        expect(plan.slots[0].tuck).toBe(1);
+        expect(plan.slots.filter((b) => b.species >= 0)).toHaveLength(2);
+        plan.reset();
+        plan.update(6.5, 20, 16 / 9, true);
+        expect(plan.slots.filter((b) => b.species >= 0)).toHaveLength(1);
+    });
+
+    it('holds a visitor on the same piece of wood while the camera rises past it', () => {
+        const plan = flightPlan(6, 0x6364);
+        plan.update(5, 20, 16 / 9, false);
+        const start = plan.slots[0].y;
+        plan.rise(5, false);
+        for (let i = 1; i <= 105; i++) {
+            plan.update(5 + i / 30, 20 + STOREY * (i / 105), 16 / 9, false);
+            expect(plan.slots[0].species).toBe(0);
+            expect(Math.abs(plan.slots[0].y - start)).toBeLessThan(0.2);
+        }
+        expect(plan.branch.y).toBeGreaterThan(start + 9);
+    });
+
+    it('keeps accents bounded, stacks independent events, and retires all trails on a seek', () => {
+        const { world, camera } = makeWorld();
+        const { trails } = world.parts.fx;
+        const { geometry } = trails;
+        expect(geometry.instanceCount).toBe(0);
+        step(world, camera, 1 / 60, () => world.onLock(lockAt(0.22, [9], { hardDrop: true })));
+        const jets = geometry.instanceCount;
+        expect(jets).toBeGreaterThan(0);
+        step(world, camera, 1 / 60, () => world.onClear({ lines: 2, rows: [18, 19] }));
+        expect(geometry.instanceCount).toBeGreaterThan(jets);
+        for (let i = 0; i < 20; i++) trails.crown(world.time, true);
+        step(world, camera, 1 / 60);
+        const buffer = geometry.getAttribute('aStart').data;
+        expect(geometry.instanceCount).toBe(buffer.count);
+        expect(finite(buffer.array)).toBe(true);
+        step(world, camera, 10);
+        expect(geometry.instanceCount).toBe(0);
+        trails.spin(world.time, 0, 0.8, 2);
+        world.seek(1);
+        step(world, camera, 0);
+        expect(geometry.instanceCount).toBe(0);
+        world.dispose();
     });
 });

@@ -7,14 +7,11 @@
  *              ribbon of LIANA.segments segments shaded as a tube (its normal from the ribbon's
  *              cross coordinate), lit by the canopy's light and seen through the air. Every tier;
  *              hidden with Sister Two (an upright frame). Opaque (it writes depth).
- *   lorikeets  a little flock of rainbow lorikeets crossing the air in front of the far grove
- *              now and then, and going up with the walkway when it climbs (rainbark-birds.js).
- *              Medium and up (QUALITY.lorikeets birds); none crosses the card.
+ *   birds      A visitor on the flowering gum, flybys and the flock that rises on a Climb.
  *   foliage    eucalyptus sprays hanging into the frame, shoots on the boles and the trunks'
  *              crowns (rainbark-foliage.js).
  *
- * Everything is closed form in the clock and a few uniforms the world writes (the liana's two
- * ends), so the scene never changes after it is built and a seek lands on the same frame.
+ * The scene keeps the same meshes for the whole run, including through a Climb.
  */
 
 import * as THREE from 'three/webgpu';
@@ -127,17 +124,18 @@ function createLiana(u, ends) {
 }
 
 /**
- * The life part: the liana (every tier) and, from Medium up, the lorikeets.
+ * The life part: the liana, the aviary and the canopy.
  * @param {object} u     the shared uniforms (with textures)
- * @param {object} tier  the content tier (lorikeets)
+ * @param {object} tier  the content tier
+ * @param {number} seed  the flight schedule for this grove
  */
-export function createLife(u, tier = {}) {
+export function createLife(u, tier = {}, seed = 0x6364) {
     const ends = {
         a: uniform(new THREE.Vector4(0, 0, 0, 0)),
         b: uniform(new THREE.Vector4(0, 0, 0, 0)),
     };
     const liana = createLiana(u, ends);
-    const birds = (tier.lorikeets || 0) > 0 ? createBirds(u, tier.lorikeets) : null;
+    const birds = (tier.birds || 0) > 0 ? createBirds(u, tier.birds, seed) : null;
     const foliage = (tier.sprays || 0) + (tier.boughs || 0) > 0 ? createFoliage(u, tier) : null;
     const group = new THREE.Group();
     group.name = 'RainbarkLife';
