@@ -55,6 +55,7 @@ import {
     RING_TAU,
 } from './halcyon-apex-core.js';
 import { NOISE_SIZE } from './halcyon-apex-bake-data.js';
+import { CLOUD_HEIGHT, CLOUD_WIDTH } from './halcyon-apex-cloud-field.js';
 import { sessionNoiseMips } from './halcyon-apex-bakes.js';
 
 export * from './halcyon-apex-core.js';
@@ -112,7 +113,7 @@ export const haPow5 = (x) => {
 /** Schlick's Fresnel for a clamped cosine. */
 export const haFresnel = (cosine, f0 = 0.04) => float(f0).add(float(1 - f0).mul(haPow5(float(1.0).sub(clamp(cosine, 0.0, 1.0)))));
 
-// ── The noise texture ───────────────────────────────────────────────────────────
+// ── Baked textures ──────────────────────────────────────────────────────────────
 
 export {
     NOISE_SIZE, bakeNoise, sampleNoise,
@@ -138,13 +139,25 @@ export function createNoiseTexture(field, size = NOISE_SIZE) {
     return tex;
 }
 
+/** Wind wraps around the horizon. Above and below the banks the border stays clear. */
+export function createCloudTexture(field) {
+    const tex = new THREE.DataTexture(field, CLOUD_WIDTH, CLOUD_HEIGHT);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.name = 'halcyon-apex-clouds';
+    tex.needsUpdate = true;
+    return tex;
+}
+
 // ── Shared uniforms ─────────────────────────────────────────────────────────────
 
 const v3 = (a) => uniform(new THREE.Vector3(a[0], a[1], a[2]));
 
 /**
  * Every uniform the sanctuary's materials share. The world owns the values; materials only read.
- * @param {{ noise: THREE.Texture }} textures
+ * @param {{ noise: THREE.Texture, clouds: THREE.Texture }} textures
  */
 export function createSanctuaryUniforms(textures) {
     const p = HALCYON_PALETTES[0];
@@ -236,6 +249,7 @@ export function createSanctuaryUniforms(textures) {
         pulseA: [],
         pulseC: [],
         noiseTex: textures.noise,
+        cloudTex: textures.clouds,
         /** 1 where the sun reaches the fragment being shaded (the world swaps in the shadow node). */
         sunLit: float(1.0),
     };
