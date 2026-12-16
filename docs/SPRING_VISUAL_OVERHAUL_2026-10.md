@@ -638,14 +638,13 @@ branched out, not multiplied by nothing.
   horizon at midnight, and noctilucent clouds are seen from about 6°; they are the north's own
   night sky a few weeks later.
 - **The veil and the halo**: the ring 22.4° from the sun, sharp and red on its inner edge.
-- **Cirrus**, as before, thickened by the weather and lit from below by a low sun.
-- **Altocumulus**: pillows built from two waves (rows across the wind, broken along their
-  length), bent by a noise, not cut from one; white-edged and grey-middled by day, lit from below
-  by a low sun, gold toward it and rose and mauve round from it.
-- **The cumulus deck**: its field cut again through lumps at two sizes, so each cloud is a heap
-  with a cauliflower edge and a grey base seen from under.
-- **The heaps on the horizon** drift round it on the wind (0.02° a second at a breeze of 1, coming
-  back in far outside any lens), billow faster, and stand as tall as the weather builds them.
+- **Cirrus** trails in fine strands above the valley and catches light from below at sunset.
+- **Altocumulus** forms in broken rows across the wind. Sunlit faces and shaded middles
+  become gold near a low sun and rose and mauve farther round the sky.
+- **The cumulus deck** shares its density field with the shadows on the ground. It fades
+  above the ridges where the low banks take over.
+- **The heaps on the horizon** drift at about 0.02° per second in a fair breeze. Their
+  billows grow and dissolve on a shorter clock. See the December cloud study below.
 - **The twilight**: under a low sun the horizon's fire stands where the sun is, and round from it
   the band cools to rose and the blue of the earth's shadow.
 - **The rainbow**: a ring of quads at the bow's true angles from the point opposite the sun, a
@@ -979,3 +978,38 @@ percentile of 35.3 ms over 558 intervals. Its CPU time was 3.1 ms at the median 
 at the 95th percentile. The profiler's dropped-frame counter compares with a 60 fps target
 even at this cap. The measurements describe capped pacing on this machine. They cannot
 establish throughput on integrated graphics.
+
+## Spring clouds (2026-12-16)
+
+In the opening view, the ridges hid most of the cumulus. When the banks grew, they
+had little interior shading. The higher ripples repeated across the entire sky and
+the overhead deck stretched into thin marks near the horizon.
+
+Two banks now rise above the waterfall and the river bend. More banks follow them
+around the horizon. Each has a shared condensation level, a central updraft and smaller
+billows at several depths. The wind moves the edges and the weather changes their
+height and density. Samples toward the sun darken the folds between billows and let
+light through thin edges. The existing hour, weather, wind and clear-event uniforms
+drive the lighting. Above the banks, separate noise fields break up the rows of
+altocumulus and pull the cirrus into fine strands.
+
+The world builds a 64 × 36 × 24 distance field per bank on its loading clock.
+All banks share one single-channel 2D texture and one draw, ordered back to front.
+The atlas packs banks across and depth slices down. The shader interpolates
+between slices so software adapters can use the same path as hardware WebGPU.
+The texture costs 270 KiB on Minimal, 432 KiB on High and 540 KiB on Extreme.
+Only pixels within a bank's projected bounds run the volume loop. It stops early
+when the cloud is opaque, with a ceiling of 9 samples on Minimal and Low, 13 on
+Medium and 18 on High through Extreme.
+
+Recheck the opening at `t=12`, the broken high clouds at `t=100&hour=1&weather=1`,
+the growing banks at `t=260&hour=1&weather=2` and their backlit edges at
+`t=230&hour=2.65&weather=2`. At 1440 × 810 on High, the original opening measured
+33.3 ms median and 34.4 ms at the 95th percentile. The revised opening measured
+33.4 and 35.7 ms respectively. Both samples covered 193 frame intervals on Blackwell
+with the playground capped at 30 fps. Other jobs shared the machine and GPU timestamps
+were unavailable, so these numbers describe capped pacing for the whole scene.
+With the clock running under `hour=1&weather=2`, the same setup measured 33.3 ms
+median and 35.3 ms at the 95th percentile over 194 intervals. The review also
+covered WebGL2 Minimal, portrait and ultrawide framing, and a staged perfect clear
+and twist in single player.

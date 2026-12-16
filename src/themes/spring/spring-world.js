@@ -90,7 +90,7 @@ import { createWoodsSteps } from './spring-woods.js';
 import { ImpostorAtlas } from './spring-impostors.js';
 import { loadSpringAssets, loadSpringValley } from './spring-assets.js';
 import { createSky } from './spring-sky.js';
-import { createCumulus } from './spring-cumulus.js';
+import { createCumulusSteps } from './spring-cumulus.js';
 import { createBow } from './spring-bow.js';
 import { MOTE_KIND, Motes } from './spring-motes.js';
 import { AIR, SpringAir } from './spring-air.js';
@@ -689,8 +689,8 @@ export class SpringWorld {
             },
         });
         yield 'fx';
+        const banks = yield* createCumulusSteps(this.u, this.textures, tier, stepClock(SPRING_SLICE_MS));
         const sky = createSky(this.u, this.textures, tier);
-        const banks = createCumulus(this.u, this.textures, tier, tier.banks);
         // The rainbow against the rain leaving down the valley (clipped away while none stands).
         const bow = createBow(this.u, this.textures);
         this.addPart('sky', {
