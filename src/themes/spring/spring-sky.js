@@ -57,7 +57,7 @@ export const CIRRUS_BASE = 7600;
  * The mackerel sky's pillows: how far apart its rows lie and how long a pillow is along its row
  * (metres), and the distances along the view ray over which they give way to their mean.
  */
-export const ALTO = Object.freeze({ row: 560, cell: 940, far: Object.freeze([30000, 80000]) });
+export const ALTO = Object.freeze({ row: 820, cell: 1180, far: Object.freeze([18000, 50000]) });
 /**
  * The cumulus deck's heaps: how far the lumps at two sizes cut into the field's outline, the
  * outline's edge (the field's values it runs between), and how much darker a heap's thick middle
@@ -181,62 +181,69 @@ export function createSky(u, t, tier) {
         // ── High cirrus ──
         if (tier.clouds > 1) {
             If(dir.y.greaterThan(0.02).and(cirrus.greaterThan(0.02)), () => {
-                const tHigh = float(CIRRUS_BASE).sub(u.eye.y).div(dir.y);
-                const p = u.eye.xz.add(dir.xz.mul(tHigh)).add(u.wind.mul(1.8));
-                const streak = texture(t.noise, vec2(p.x.div(90000.0), p.y.div(18000.0)).add(vec2(0.5, 0.2))).g;
-                const wisp = texture(t.noise, vec2(p.x.div(24000.0), p.y.div(4600.0))).b;
-                // More of it shows as the weather thickens it (its own share at 1).
-                const more = cirrus.sub(1.0).mul(0.12);
-                const c = smoothstep(float(0.55).sub(more), float(0.85).sub(more), streak)
-                    .mul(smoothstep(0.35, 0.75, wisp)).mul(0.42).mul(cirrus.min(1.6));
+                // A fan of fine fibres follows a much slower bend in the high wind.
+                const tHigh = float(CIRRUS_BASE).sub(u.eye.y).div(dir.y.add(0.10)).toVar();
+                const p = u.eye.xz.add(dir.xz.mul(tHigh)).add(u.wind.mul(1.8)).toVar();
+                const sweep = texture(t.noise, p.div(61000).add(vec2(0.5, 0.2))).toVar();
+                const fibres = vec2(p.x, p.y.add(p.x.mul(0.24)).add(sweep.r.mul(3500)).add(sweep.g.mul(600)));
+                const wisp = texture(t.noise, fibres.div(vec2(41800, 7700)).add(u.wind.div(54000))).toVar();
+                const strands = texture(t.noise, fibres.div(vec2(18000, 5160)).sub(u.wind.div(26500))
+                    .add(wisp.rg.mul(0.048))).toVar();
+                const cover = sweep.b.mul(0.16).add(sweep.r.mul(0.84)).add(cirrus.sub(1.0).mul(0.14));
+                const c = smoothstep(0.42, 0.71, cover)
+                    .mul(smoothstep(0.32, 0.8, wisp.r.mul(0.62).add(strands.r.mul(0.38))))
+                    .mul(0.68).mul(cirrus.min(1.55));
                 const col = mix(u.cloudShade.mul(1.3), u.cloudLit, 0.75).add(u.glow.mul(sunward).mul(0.6))
                     .add(u.glow.mul(under.mul(0.3).add(crown.mul(CROWN_FLUSH))));
-                const fade = exp(tHigh.div(52000.0).negate());
+                const fade = exp(tHigh.div(53000.0).negate()).mul(smoothstep(0.055, 0.25, dir.y));
                 sky.assign(mix(sky, col, c.mul(fade).min(1.0)));
             });
         }
 
         // ── Altocumulus: a mackerel sky ──
         If(dir.y.greaterThan(0.03).and(alto.greaterThan(0.02)), () => {
-            const tMid = float(ALTO_BASE).sub(u.eye.y).div(dir.y).toVar();
-            const p = u.eye.xz.add(dir.xz.mul(tMid)).add(u.wind.mul(1.35)).add(vec2(1700.0, 900.0)).toVar();
-            // Where the sheet lies (broad patches), and a warp that bends its rows.
-            const patch = texture(t.noise, p.div(26000.0).add(vec2(0.11, 0.53))).r;
-            const warp = texture(t.noise, p.div(5600.0).add(vec2(0.71, 0.29))).toVar();
-            // Rows across the wind, broken along their length into pillows: two waves, bent by the
-            // warp and drifting through the patches at their own pace, so the pattern forms and
-            // melts. Waves, not a noise's lattice: the cells are round and soft at any size.
-            const pr = vec2(p.x.mul(0.82).add(p.y.mul(0.57)), p.y.mul(0.82).sub(p.x.mul(0.57)))
-                .add(u.wind.mul(0.22)).toVar();
-            const along = pr.x.div(ALTO.row / TAU).add(warp.r.mul(5.4)).toVar();
-            const across = pr.y.div(ALTO.cell / TAU).add(warp.g.mul(6.2)).add(sin(along.mul(0.5)).mul(0.8));
-            // (The warp's third field swells some pillows into their neighbours and starves others.)
-            const pillow = sin(along).mul(0.5).add(0.5).mul(sin(across).mul(0.35).add(0.65))
-                .add(warp.b.sub(0.5).mul(0.55));
-            // Far off the pillows shrink under a pixel: they give way to their mean.
-            const cells = mix(pillow, float(0.34), smoothstep(ALTO.far[0], ALTO.far[1], tMid)).toVar();
-            const lo = float(0.7).sub(alto.mul(0.36)).toVar();
-            const sheet = smoothstep(lo, lo.add(0.16), patch.add(warp.a.sub(0.5).mul(0.1))).toVar();
-            const dens = sheet.mul(smoothstep(0.1, 0.5, cells)).toVar();
-            const thick = sheet.mul(smoothstep(0.3, 0.85, cells));
-            // By day its thin edges are white and its thick middles a little grey (we see the bases).
-            const day = mix(u.cloudLit.mul(0.86), u.cloudShade.mul(1.5), thick.mul(0.5));
+            // The nearer row curls with the wind. A broken row of cloudlets on
+            // that curl keeps the distant sheet from turning into ruled stripes.
+            const tMid = float(ALTO_BASE).sub(u.eye.y).div(dir.y.add(0.088)).toVar();
+            const p = u.eye.xz.add(dir.xz.mul(tMid)).add(u.wind.mul(1.35)).add(vec2(1700, 900)).toVar();
+            const patch = texture(t.noise, p.div(28500).add(vec2(0.11, 0.53))).toVar();
+            const warp = texture(t.noise, p.div(10800).add(vec2(0.71, 0.29))).toVar();
+            const pr = vec2(p.x.mul(0.48).add(p.y.mul(0.88)), p.y.mul(0.48).sub(p.x.mul(0.88)))
+                .add(u.wind.mul(0.23)).toVar();
+            const bend = pr.x.div(ALTO.row / TAU).add(warp.r.mul(5.4)).add(patch.r.mul(7.5)).toVar();
+            const row = sin(bend).mul(0.5).add(0.5);
+            const breaks = texture(t.noise, pr.div(vec2(ALTO.row * 8, ALTO.cell * 3.25))
+                .add(warp.rg.mul(0.096)).sub(u.wind.div(6400))).toVar();
+            const pillow = row.mul(0.28).add(breaks.r.mul(0.71)).add(warp.g.sub(0.5).mul(0.4))
+                .add(breaks.b.sub(0.5).mul(0.31));
+            const cells = mix(pillow, float(0.46), smoothstep(ALTO.far[0], ALTO.far[1], tMid)).toVar();
+            const lo = float(0.68).sub(alto.mul(0.33)).toVar();
+            const sheet = smoothstep(lo, lo.add(0.22), patch.r.add(warp.a.sub(0.5).mul(0.16))).toVar();
+            const dens = sheet.mul(smoothstep(0.405, 0.695, cells)).toVar();
+            const thick = sheet.mul(smoothstep(0.5, 0.88, cells));
+            // Thin fleeces let the sky through. Dense folds take the blue of the shade.
+            const pole = dot(vec2(0.48, 0.88), u.sunDir.xz);
+            const face = cos(bend).mul(pole).mul(breaks.r.mul(0.5).add(0.5));
+            const day = mix(u.cloudLit.mul(0.9), u.cloudShade, thick.mul(0.7))
+                .mul(face.mul(0.21).add(0.96));
             // A low sun lights it from below, the thick middles the most: gold toward the sun,
             // rose and mauve round from it, with the sky's own blue between the pillows.
             const warmth = smoothstep(-0.25, 0.92, mu);
-            const lift = thick.mul(0.5).add(0.7);
+            const lift = thick.mul(0.36).add(0.63);
             const near = u.cloudLit.mul(lift).add(u.glow.mul(thick.mul(0.3).add(0.15)));
             const round = u.cloudLit.mul(vec3(0.62, 0.5, 0.85)).add(u.cloudShade.mul(0.6)).mul(lift);
-            const burn = mix(round, near, warmth);
+            const burn = mix(mix(round, near, warmth), u.cloudShade, thick.mul(0.49))
+                .mul(face.mul(0.35).add(0.97));
             const rim = sunward.mul(float(1.0).sub(dens).mul(dens).mul(3.0)).mul(u.glow).mul(0.8);
             const col = mix(day, burn, under).add(rim).add(u.glow.mul(crown.mul(CROWN_FLUSH)));
-            const fade = exp(tMid.div(52000.0).negate()).mul(smoothstep(0.03, 0.13, dir.y));
+            const fade = exp(tMid.div(52000.0).negate()).mul(smoothstep(0.084, 0.285, dir.y))
+                .mul(smoothstep(0.03, 0.34, alto));
             sky.assign(mix(sky, col, dens.mul(fade).mul(0.92)));
         });
 
         // ── The cumulus deck ──
         if (tier.clouds > 0) {
-            If(dir.y.greaterThan(0.004), () => {
+            If(dir.y.greaterThan(0.145), () => {
                 const tDeck = float(CLOUD_BASE).sub(u.eye.y).div(dir.y);
                 const p = u.eye.xz.add(dir.xz.mul(tDeck)).add(u.wind).toVar();
                 // Where the cumulus stands (the land's cloud shadows read the same field), and its
@@ -259,8 +266,10 @@ export function createSky(u, t, tier) {
                 const base = mix(u.cloudShade.mul(0.74), u.cloudLit, belly);
                 const rim = sunward.mul(float(1.0).sub(dens).mul(dens).mul(3.0)).mul(u.glow).mul(0.9);
                 const col = base.add(rim).add(u.glow.mul(crown.mul(CROWN_FLUSH).mul(lit)));
-                const fade = exp(tDeck.div(30000.0).negate()).mul(smoothstep(0.025, 0.12, dir.y));
-                sky.assign(mix(sky, col, dens.mul(fade).mul(0.95)));
+                // Below ten degrees the low banks have real depth. The underside of
+                // the deck only comes into view above them, where it has room to turn.
+                const fade = exp(tDeck.div(30000.0).negate()).mul(smoothstep(0.145, 0.46, dir.y));
+                sky.assign(mix(sky, col, dens.mul(fade).mul(0.75)));
             });
         }
 
