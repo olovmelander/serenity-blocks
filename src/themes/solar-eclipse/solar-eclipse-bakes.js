@@ -1,5 +1,5 @@
 /**
- * Solar Eclipse's session bakes: the noise and the ranges' crests.
+ * Solar Eclipse's session bakes for the noise, cloud relief and mountain crests.
  *
  * They depend on their seeds alone, and nothing writes to them (the textures read them), so they
  * are baked once a session: ~35 ms of main thread on every start before, a stall of the outgoing
@@ -8,28 +8,33 @@
  * comes up, and the world's build finds them kept.
  */
 import { bakeInWorker } from '../shared/bake-worker-client.js';
-import { NOISE_SEED, bakeNoise, bakeRanges } from './solar-eclipse-core.js';
+import {
+    NOISE_SEED, bakeCumulus, bakeNoise, bakeRanges,
+} from './solar-eclipse-core.js';
+import { BANK_HEIGHT, BANK_WIDTH } from './solar-eclipse-cloud-relief.js';
 
-const bakes = { noise: null, ranges: null };
+const bakes = { noise: null, relief: null, ranges: null };
 
-/** The session's noise and ranges, baked here on the page if still missing. */
+/** A worker-free preview can also build the sky locally. */
 export function sessionEclipseBakes() {
     bakes.noise ??= bakeNoise(NOISE_SEED);
     bakes.ranges ??= bakeRanges();
-    return { noise: bakes.noise, ranges: bakes.ranges };
+    bakes.relief ??= bakeCumulus();
+    return { noise: bakes.noise, ranges: bakes.ranges, relief: bakes.relief };
 }
 
 /** Whether this session holds the sky's bakes (a revisit, or the worker's). */
 export function hasSolarEclipseBakes() {
-    return bakes.noise !== null && bakes.ranges !== null;
+    return bakes.noise !== null && bakes.ranges !== null && bakes.relief !== null;
 }
 
 /**
  * Keep what the bake worker posted (bakeEclipseData's). The worker runs the same code, so its
  * noise and ranges are the page's, byte for byte.
  */
-export function keepSolarEclipseBakes({ noise, ranges } = {}) {
+export function keepSolarEclipseBakes({ noise, ranges, relief } = {}) {
     if (noise instanceof Uint8Array) bakes.noise ??= noise;
+    if (relief instanceof Uint8Array && relief.length === BANK_WIDTH * BANK_HEIGHT * 4) bakes.relief ??= relief;
     if (Array.isArray(ranges?.crests) && Array.isArray(ranges?.slopes)) bakes.ranges ??= ranges;
 }
 

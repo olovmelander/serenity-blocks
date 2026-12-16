@@ -32,7 +32,7 @@
  * out over an edge of the widest frame, never over the card or the HUD.
  */
 import {
-    DEG, EYE, TAU, clamp, rigFor, smooth,
+    DEG, EYE, TAU, clamp, framedRig, smooth,
 } from './painted-ages-core.js';
 import { fallbackLayout } from './painted-ages-composition.js';
 
@@ -62,6 +62,7 @@ export function vultureChance(seed, a = 0, b = 0) {
 export const VULTURE_FRAMES = Object.freeze({
     landscape: Object.freeze({ aspect: 16 / 9, widest: 2.1 }),
     wide: Object.freeze({ aspect: 21 / 9, widest: 32 / 9 }),
+    tablet: Object.freeze({ aspect: 1, widest: 1.19 }),
     portrait: Object.freeze({ aspect: 390 / 844, widest: 0.74 }),
 });
 
@@ -69,6 +70,7 @@ export const VULTURE_FRAMES = Object.freeze({
 export function vultureFraming(aspect) {
     const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
     if (a < 0.75) return 'portrait';
+    if (a < 1.2) return 'tablet';
     return a > 2.1 ? 'wide' : 'landscape';
 }
 
@@ -78,7 +80,7 @@ export function vultureFraming(aspect) {
  * `radians` the angle one frame height spans at the centre. `pose()`'s twin without its breath.
  */
 export function vultureLens(aspect) {
-    const rig = rigFor(aspect);
+    const rig = framedRig(aspect);
     const yaw = rig.yaw * DEG;
     const pitch = rig.pitch * DEG;
     const cy = Math.cos(yaw);
@@ -323,9 +325,13 @@ export const VULTURE_THERMALS = Object.freeze({
         column(1, 356, -690, 70, 262, 15, 6, 24, 1.3, 0.4, -0.14, Math.PI, 0, 0.3),
         column(1, 470, -960, 100, 300, 20, 8, 28, 1.8, 0.5, -0.17, Math.PI, 0, 0.26),
     ]),
+    // On square screens the HUD fills the right side. Keep the flock above the left ridge.
+    tablet: Object.freeze([
+        column(-1, -267, -500, 33, 225, 10, 5, 23, 1.1, -0.07, -0.1, 0, Math.PI, 0.2),
+    ]),
     portrait: Object.freeze([
-        column(-1, 24, -560, 42, 345, 3, 6.5, 21, 0.2, 0.25, -0.08, 0, Math.PI, 0.2),
-        column(1, 52, -560, 42, 345, 3, 6.5, 21, 0.2, 0.25, -0.08, Math.PI, 0, 0.2),
+        column(-1, -132, -545, 42, 387, 3, 6.5, 21, 0.2, 0.22, -0.15, -0.28, Math.PI - 0.28, 0.2),
+        column(1, -104, -553, 42, 387, 3, 6.5, 21, 0.2, 0.22, -0.15, Math.PI - 0.28, -0.28, 0.2),
     ]),
 });
 
@@ -364,13 +370,16 @@ export const VULTURE_PASSES = Object.freeze({
         arc(-1, -45.4, -34.4, 35, 1, -1.31, 2.97, 176.2, 0.22, 8.6, 0.52, 3),
         arc(1, 50.5, -26.4, 35, -1, Math.PI + 1.31, 2.97, 176.2, 0.22, 7.6, 0.52, 3),
     ]),
+    tablet: Object.freeze([
+        arc(-1, -55.5, -34.4, 35, 1, -1.31, 2.97, 176.2, 0.22, 7.2, 0.52, 2.35),
+    ]),
     portrait: Object.freeze([
-        arc(-1, 11, -163, 87, -1, Math.PI / 2 + 0.42, 0.84, 194.6, 0, 6.2, 0.4, 1.6),
+        arc(-1, -34.35, -159.7, 87, -1, Math.PI / 2 + 0.14, 0.84, 200.2, 0, 6.2, 0.4, 1.6),
     ]),
 });
 
 /** The routes a framing flies (the wide framing the landscape's). */
-const routesOf = (table, framing) => table[framing === 'portrait' ? 'portrait' : 'landscape'];
+const routesOf = (table, framing) => table[framing] || table.landscape;
 
 // ── The timetable ────────────────────────────────────────────────────────────
 
@@ -477,6 +486,13 @@ function boundVulture(bird, lens, [before, after]) {
     /* eslint-enable no-param-reassign */
 }
 
+// Use the most exposed edge to time entry and exit. On tablets, turning toward
+// the path exposes more of the left ridge at 3:4 than at the widest aspect.
+function flightLens(framing) {
+    if (framing === 'tablet') return vultureLens(0.75);
+    return vultureLens((VULTURE_FRAMES[framing] || VULTURE_FRAMES.landscape).widest);
+}
+
 function closeVisit(visit, lens, window) {
     let from = Infinity;
     let until = -Infinity;
@@ -506,7 +522,7 @@ export function layVultureThermal(visit, number, framing, most = VULTURE_MOST, s
     const top = clamp(Math.round(most), 1, VULTURE_MOST);
     const count = top <= 2 ? top : 2 + Math.floor(vultureChance(own, 3) * (top - 1));
     const turn = vultureChance(own, 4) < 0.5 ? -1 : 1;
-    const lens = vultureLens((VULTURE_FRAMES[framing] || VULTURE_FRAMES.landscape).widest);
+    const lens = flightLens(framing);
     /* eslint-disable no-param-reassign */
     visit.kind = 'thermal';
     visit.number = number;
@@ -564,7 +580,7 @@ export function layVulturePass(visit, number, framing, side = 0, way = 0, seed =
     const pool = onSide.length ? onSide : routes;
     const route = pool[Math.floor(vultureChance(own, 2) * pool.length) % pool.length];
     const back = way ? way < 0 : route.back && vultureChance(own, 3) < 0.5;
-    const lens = vultureLens((VULTURE_FRAMES[framing] || VULTURE_FRAMES.landscape).widest);
+    const lens = flightLens(framing);
     const bird = visit.birds[0];
     /* eslint-disable no-param-reassign */
     visit.kind = 'pass';

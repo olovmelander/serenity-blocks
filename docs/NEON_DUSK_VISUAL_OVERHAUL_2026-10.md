@@ -1,5 +1,8 @@
 # Neon Dusk — the dusk pass
 
+The [December review](#lock-echoes-and-the-night-sky-2026-12-16) covers the current
+floor, camera, sky, solo UI and event behavior. The earlier sections record the previous passes.
+
 Implemented 2026-10-21 on `feature/neon-dusk-overhaul`, on top of the 2026-10-03 rebuild (one
 TSL node-material path on three r186 `WebGPURenderer`; its evidence is in
 `reports/neon-dusk-overhaul/`). The world, the composition, the event language and the draw count
@@ -202,3 +205,84 @@ The glider: `blender --background --factory-startup --python scripts/blender/neo
 The icon is the `board=0&hud=0` frame at `t=20&air=0&planetAt=70&happenings=0`, `quality=Extreme`,
 in an 840 × 840 window, cropped to 78 % of the frame height round its centre, lifted
 (`contrast(1.08) saturate(1.12)`) and clipped to a 512 px circle on a transparent ground.
+
+## Lock echoes and the night sky (2026-12-16)
+
+### What the captures showed
+
+At six locks a second, High could show 24 full pieces on the same stretch of glass.
+The bright overlap covered the reflection. Repeated clears could obscure the sun's stripes
+and wash the wireframe out to white. A moving lock could leave the frame during the pan
+into solo play. At 390 × 844 the real solo card left about 39 px of floor per side and
+64 px above the queue. The original playground mock left much more space.
+
+### Composition and motion
+
+- The sun has distinct negative space between its moving bands and fine arcs outside
+  the disc. Two layers of moving light bend across the star field. The planet has a
+  lit limb, shaded bands and gaps between the rings. Its bearing accounts for the
+  camera's turn. The same direction drives its reflection.
+- The wireframe follows the slopes across the pass. Ridgelines catch light as a clear
+  travels through them. Intersections on the floor catch a traveling glint, and dark
+  bars break up the warm light reflected under the sun. Falling streaks pass rising motes.
+- The five 105 s color moods, 76 s sky changes, 560 s orbit, and occasional visitors
+  continue on separate clocks. Levels advance the palette. The existing Blender gliders
+  still fly through the pass. The sky, ridges and glass are procedural.
+- The post pass softens the field behind the measured card and side panel. Solo uses
+  a deep violet well, cyan next-piece highlight and a sunset gradient on the ledger.
+  Danger, Still Air, Stillfall, Odyssey and Infinity retain their own styling.
+
+### Floor rules
+
+`neon-dusk-echoes.js` reserves two sets of four cells. A slot stays occupied through
+its final fade. A new piece rises over 0.32 s and the previous one sinks over 0.64 s.
+Hits less than 0.46 s apart or while both slots are occupied redirect the traveling
+light toward the new piece color. The lock still counts toward pace and combos.
+An idle shape fades by 6.4 s. There is no backlog. If neither side has room for a
+recognizable shape, a pulse runs in from the outer rail.
+
+The camera and the rotated footprint determine the two endpoints. The path turns with
+the camera during entry while cell edges stay parallel to the grid. A single instanced
+draw uses eight per-cell motion vectors. Two pairs of uniform rows carry the floor
+lighting. The theme reads the card and ledger bounds on layout changes.
+
+### Event cues
+
+| Action | Response |
+| --- | --- |
+| Lock and hard drop | A rising glass outline with a pulse in the rails. A hard drop adds a shaft and a square shock. |
+| Single and double | The rim lights and a pulse follows the ridges. A double adds an expanding segmented halo. |
+| Triple and quad | Three sweeping beams or a five-beam fan with rotating spokes and sparks. |
+| Twist and back-to-back | A rotating triangle, or twin cyan and rose suns whose separation grows with the streak. |
+| Cascade and consecutive clearing locks | Meteors fan out on both sides. The combo tracker separately lights the sun's slits from below. |
+| Perfect clear | The disc closes, gold petals open and a seven-ray crown sweeps out. Weaker fans are suppressed while the crown opens. |
+| Level change | A scan crosses the sky while lights race along the floor and the next palette eases in. |
+| End and restart | Both slots retire, the streak resets and the sun sets. A new run brings the sun back over the ridges. |
+
+### Reproduction
+
+Open `playground.html?effect=neon-dusk&maxFps=30&expose=1` and append one of the following.
+Pinned frames use a seeded replay. `window.__NEON_DUSK__.getState()` reports launches,
+merges and occupied slots.
+
+| Check | Parameters |
+| --- | --- |
+| Two overlapping lifetimes | `&t=20&event=locks&count=2&every=1.5&eventAge=0.28` |
+| Rapid locks | `&t=20&event=locks&count=30&every=0.16&eventAge=0.2` |
+| Level 35 with repeated clears | `&t=85&level=35&event=chain&count=110&every=0.07&eventAge=0.37` |
+| Perfect clear | `&t=20&event=perfect&eventAge=0.88` |
+| Current icon | `&t=20&board=0&air=0&planetAt=426&happenings=0&quality=Extreme` |
+
+The icon uses the central 920 px of a 1024 px square frame, resized to a 512 px disc.
+The AVIF and passage colors come from the standard icon and passage palette bakes.
+
+`tests/unit/neon-dusk-echoes.test.js` projects the actual instance data for both the
+foot and the lid of each cell. Its fastest case sends 600 locks in 30 simulated seconds
+at level 35, with a clear every lock, 120 cascade effects and 86 perfect clears. It
+checks the screen edges, board exclusion, count, fade continuity and eventual empty floor.
+
+In the separate real-time WebGPU playground check, 100 hard drops with clears at 80 ms
+intervals gave 12 launches and 88 merges, peaking at two shapes. High at 1280 × 720
+on NVIDIA Blackwell with the 30 fps cap measured 34.0 ms median and 38.1 ms p95 over
+323 frame intervals. This describes one capped desktop run. The portrait captures
+used desktop Chrome viewport emulation.

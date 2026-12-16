@@ -23,7 +23,7 @@
  * seconds while the level-up's own show plays.
  *
  * Every gameplay event has an instrument of its own:
- *   a lock         the piece's hologram rises far out on the glass and glides in; a ripple
+ *   a lock         a glass outline rises in the distance or the last one's light changes
  *   a hard drop    a pillar of light strikes up where it landed and a SQUARE shock runs out
  *                  along the grid lines
  *   a single       a pulse of light runs out along the ridgelines from the pass; a wave rolls
@@ -45,16 +45,15 @@
  *   a run's end    the sun goes down behind the pass and the stars come out; the next run
  *                  is its sunrise
  *
- * Gameplay builds instead of popping (src/themes/shared/gameplay-surge.js). Every event layer
- * ADDS to what is still lit: the sun's glow is a Swell, the layers are slot pools that join a
- * wave launched the same moment and otherwise take a free or the weakest slot, never one in
- * full flight. The surge's level and fever drive the dusk itself, in four acts:
+ * The sun's glow follows a Swell. Simultaneous waves join and quick locks
+ * refresh the light of a piece already moving. The strongest fan owns the
+ * sky until it has opened. The surge's level and fever drive the dusk in four acts.
  *   calm   — the dusk as it always was;
  *   warm   — the sun stokes up, the ridges' scan lines brighten, the grid quickens;
  *   hot    — the glass rushes toward the lens, bands of light run in along the grid on a beat,
  *            the holograms stand taller, the palette swings round the colour wheel;
  *   fever  — the sun burns gold and its slits race, its rays stand out, it beats out halos in
- *            time with the grid's bands, a meteor shower falls away from it, the dust streams up.
+ *            time with the grid's bands, a meteor shower falls away from it, the dust picks up speed.
  */
 
 import * as THREE from 'three/webgpu';
@@ -66,14 +65,14 @@ import {
     SCROLL_WRAP,
     SUN,
 } from './neon-dusk-tsl.js';
+import { NEON_DUSK_TETROMINOS } from './neon-dusk-tetrominos.js';
 import { SKY_SLOTS, SLITS, createSky } from './neon-dusk-sky.js';
 import { createMountainsSteps } from './neon-dusk-mountains.js';
 import { RIDGE_PULSES, createRidges } from './neon-dusk-ridges.js';
 import { NeonDuskFlight } from './neon-dusk-flight.js';
 import { AMBIENT_PULSE, RACER_SLOTS, createFloor } from './neon-dusk-floor.js';
-import {
-    DIRECT_ONLY_LAYER, NeonDuskFx, TILE_HOLOGRAM, pieceOutlineBits,
-} from './neon-dusk-fx.js';
+import { DIRECT_ONLY_LAYER, NeonDuskFx } from './neon-dusk-fx.js';
+import { DuskEchoes, ECHO, makeFootprints } from './neon-dusk-echoes.js';
 import { applyCameraBreath, easedMotion } from '../shared/camera-breath.js';
 import { drainSteps } from '../shared/build-steps.js';
 import {
@@ -102,7 +101,6 @@ export const WORLD_QUALITY = Object.freeze({
         contours: true,
         dust: 0,
         burst: 120,
-        tiles: 48,
         clouds: false,
         stars: 0.6,
         fine: false,
@@ -114,7 +112,6 @@ export const WORLD_QUALITY = Object.freeze({
         contours: true,
         dust: 70,
         burst: 200,
-        tiles: 64,
         clouds: true,
         stars: 1,
         fine: false,
@@ -126,7 +123,6 @@ export const WORLD_QUALITY = Object.freeze({
         contours: true,
         dust: 140,
         burst: 300,
-        tiles: 96,
         clouds: true,
         stars: 1,
         fine: true,
@@ -138,7 +134,6 @@ export const WORLD_QUALITY = Object.freeze({
         contours: true,
         dust: 210,
         burst: 450,
-        tiles: 96,
         clouds: true,
         stars: 1,
         fine: true,
@@ -150,7 +145,6 @@ export const WORLD_QUALITY = Object.freeze({
         contours: true,
         dust: 270,
         burst: 600,
-        tiles: 128,
         clouds: true,
         stars: 1,
         fine: true,
@@ -162,7 +156,6 @@ export const WORLD_QUALITY = Object.freeze({
         contours: true,
         dust: 330,
         burst: 800,
-        tiles: 160,
         clouds: true,
         stars: 1,
         fine: true,
@@ -183,21 +176,13 @@ export const TETROMINO_SHAPES = Object.freeze({
 });
 
 /** Piece colours: the theme's tetromino palette (neon-dusk-tetrominos.js). */
-export const PIECE_COLORS = {
-    I: 0xff5cc8, O: 0xa24bff, T: 0x2bffb0, S: 0xff7b24, Z: 0x00b4ff, J: 0xffcf1a, L: 0x00f6ff,
-};
-const PIECE_COLOR_LIST = Object.values(PIECE_COLORS).map((h) => new THREE.Color(h));
+export const PIECE_COLORS = NEON_DUSK_TETROMINOS.colors;
 const BURST_COLORS = [0xff4fd8, 0x39f0ff, 0xffd25a, 0xb46bff, 0xffffff, 0xff7aa8].map((h) => new THREE.Color(h));
 
 /** Camera-space depth the sun burst floats at: well in front of the mountains. */
 const BURST_DEPTH = 60;
 
-/**
- * A locked piece's hologram's way in (view depths, world units): it rises `far` out and glides
- * in along the grid until it lies down `near` the camera, where it comes in between `edge` (NDC
- * x; −1 is the screen's left edge) and the board.
- */
-export const HOLO_PATH = Object.freeze({ far: [85, 105], near: [36, 42], edge: -1 });
+const FOOTPRINTS = makeFootprints(TETROMINO_SHAPES);
 
 /** Gameplay boards carry data-player; the lobby's avatar cards reuse .player-card without it. */
 export const BOARD_SELECTOR = '.player-card[data-player]';
@@ -230,12 +215,24 @@ export function readBoardRect() {
             y1: Math.max(rect.y1, next.y1),
         } : next;
     });
+    // Include a side panel in the floor exclusion only if it reaches the floor.
+    if (rect) {
+        const panel = document.querySelector('.single-player-stats-bar')?.getBoundingClientRect();
+        if (panel?.width > 0 && panel.left / W >= rect.x1) {
+            rect.hud = {
+                x0: panel.left / W, x1: panel.right / W, y0: panel.top / H, y1: panel.bottom / H,
+            };
+            if (rect.hud.y1 > 0.53) rect.rightLimit = rect.hud.x1;
+        }
+    }
     return rect;
 }
 
 export function boardRectsDiffer(a, b) {
     if (!a || !b) return a !== b;
-    return Math.abs(a.x0 - b.x0) > 0.004 || Math.abs(a.x1 - b.x1) > 0.004
+    if ((a.hud || b.hud) && boardRectsDiffer(a.hud, b.hud)) return true;
+    return Math.abs((a.rightLimit ?? a.x1) - (b.rightLimit ?? b.x1)) > 0.004
+        || Math.abs(a.x0 - b.x0) > 0.004 || Math.abs(a.x1 - b.x1) > 0.004
         || Math.abs(a.y0 - b.y0) > 0.004 || Math.abs(a.y1 - b.y1) > 0.004;
 }
 
@@ -292,7 +289,7 @@ export const METEOR = Object.freeze({
  */
 export const SHOW = Object.freeze({
     triangle: Object.freeze({
-        side: 2.05, life: 1.6, spin: 0.95, turn: (Math.PI * 2) / 3,
+        side: 1.86, life: 1.6, spin: 0.95, turn: (Math.PI * 2) / 3,
     }),
     twins: Object.freeze({
         reach: 0.5, perStreak: 0.14, most: 1.1, life: 1.35,
@@ -338,6 +335,9 @@ export function createWorldUniforms() {
     const mood0 = MOODS[0];
     return {
         time: uniform(0),
+        drift: uniform(0),
+        // Single, four-line flare and cascade (the bus's COMBO).
+        accents: uniform(new THREE.Vector3()),
         scroll: uniform(0),
         /** The lens's aspect (the ridgelines are widened in the image). */
         aspect: uniform(16 / 9),
@@ -414,8 +414,9 @@ export function createWorldUniforms() {
         tileLift: uniform(1),
         /** The floor's scroll, unwrapped. */
         scrollRun: uniform(0),
-        /** The holograms' run: the floor's scroll plus their own glide in (TILE_HOLOGRAM.glide). */
-        tileRun: uniform(0),
+        /** Two rows per lock: centre x/z, scale, fade, then the latest hit's colour and age. */
+        echoes: uniformArray(rows(4), 'vec4'),
+        echoCount: uniform(0, 'int'),
         /** The dust's clock (the world's time at rest; quicker as play heats) and its light. */
         dustRun: uniform(0),
         dustGain: uniform(2.1),
@@ -476,6 +477,9 @@ export class NeonDuskWorld {
 
         this.lens = { vfov: RIG.vfov, aspect: 16 / 9 };
         this.pitch = 0;
+        this.sway = 1;
+        this.portrait = 0;
+        this.tallTarget = 0;
         this.yaw = 0;
         this.targetYaw = 0;
         this.yawSettled = false;
@@ -499,10 +503,10 @@ export class NeonDuskWorld {
         this.raySwell = new Swell({
             attack: 0.08, release: 1.25, ceiling: 1.3, knee: 0.9,
         });
-        /**
-         * How hot play runs (src/themes/shared/gameplay-surge.js), and the true combo (the lock
-         * sequence: src/core/combo-tracker.js; the COMBO event carries the cascade depth).
-         */
+        this.singleSwell = new Swell({ attack: 0.095, release: 0.51, ceiling: 1 });
+        this.quadSwell = new Swell({ attack: 0.17, release: 0.95, ceiling: 1 });
+        this.cascadeSwell = new Swell({ attack: 0.12, release: 0.75, ceiling: 1 });
+        // Track the lock sequence separately. The COMBO event carries cascade depth.
         this.surge = new GameplaySurge();
         this.heat = this.surge.sample(Number.NaN);
         this.combo = new ComboTracker();
@@ -514,6 +518,11 @@ export class NeonDuskWorld {
         this.lastLockAt = -1e6;
         this.lastLockCleared = true;
         this.hardDropAt = -1e6;
+        this.lastPillar = -Infinity;
+        this.lastBeam = -Infinity;
+        this.beamRank = 0;
+        this.lastClear = -Infinity;
+        this.lastBurst = -Infinity;
         this.b2bStreak = 0;
         this.comboShift = 0;
         this.comboTarget = 0;
@@ -522,6 +531,7 @@ export class NeonDuskWorld {
         this.scrollExtra = 0;
         this.scrollRun = 0;
         this.tileRun = 0;
+        this.echoes = new DuskEchoes();
         this.pulsePhase = 0;
         this.slitPhase = 0;
         this.dustRun = 0;
@@ -551,7 +561,15 @@ export class NeonDuskWorld {
         this.rings = slots(SLOTS.rings, () => ({ t0: -1e6, energy: 0, out: false }));
         this.holos = slots(SLOTS.holos, () => ({ t0: -1e6, energy: 0, spin: 0 }));
         this.shoots = slots(SLOTS.shoots, () => ({
-            t0: -1e6, life: METEOR.life, az: 0, el: 0, heading: 0, reach: METEOR.reach, tail: METEOR.tail, gain: 1, width: 1,
+            t0: -1e6,
+            life: METEOR.life,
+            az: 0,
+            el: 0,
+            heading: 0,
+            reach: METEOR.reach,
+            tail: METEOR.tail,
+            gain: 1,
+            width: 1,
         }));
         this.ripples = slots(SLOTS.ripples, () => ({
             t0: -1e6, x: 0, z: 0, run: 0, energy: 0,
@@ -622,7 +640,7 @@ export class NeonDuskWorld {
         this.parts.floor = floor.mesh;
         this.reflection = floor.reflection;
         this.fx = new NeonDuskFx(u, {
-            dust: q.dust, burst: q.burst, tiles: q.tiles, rand,
+            dust: q.dust, burst: q.burst, rand,
         });
         this.flight = new NeonDuskFlight(u);
         for (const part of Object.values(this.parts)) {
@@ -682,9 +700,15 @@ export class NeonDuskWorld {
         this.u.aspect.value = this.lens.aspect;
         const tanV = Math.tan(THREE.MathUtils.degToRad(this.lens.vfov) / 2);
         this.pitch = Math.atan((2 * RIG.horizonFrac - 1) * tanV);
+        if (boardRectsDiffer(this.board, board)) this.echoes.release(this.time);
         this.board = board;
         let targetX = 0.5;
-        if (board && board.x0 > 0.16) targetX = THREE.MathUtils.clamp(board.x0 * 0.5, 0.12, 0.34);
+        this.sway = Math.min(1, this.lens.aspect ** 4);
+        // When the card is almost edge to edge, keep the sun in the open
+        // strip of sky above it. Ease between layouts with the camera pan.
+        this.tallTarget = board && this.lens.aspect < 0.9 && board.y0 >= 0.05 ? 1 : 0;
+        if (this.tallTarget) targetX = 0.25 + 0.08 * smooth(0.08, 0.18, board.y0);
+        else if (board && board.x0 > 0.16) targetX = THREE.MathUtils.clamp(board.x0 * 0.5, 0.12, 0.34);
         let lo = -1.25;
         let hi = 1.25;
         for (let i = 0; i < 40; i += 1) {
@@ -694,6 +718,7 @@ export class NeonDuskWorld {
         }
         this.targetYaw = (lo + hi) / 2;
         if (immediate || !this.yawSettled) {
+            this.portrait = this.tallTarget;
             this.yaw = this.targetYaw;
             this.yawSettled = true;
         }
@@ -721,6 +746,7 @@ export class NeonDuskWorld {
         this.motionState ??= {};
         const motion = easedMotion(this.motionState, dt);
         this.motion = motion;
+        this.portrait += (this.tallTarget - this.portrait) * approach(1.2, dt);
         this.yaw += (this.targetYaw - this.yaw) * approach(1.2, dt);
         if (camera.fov !== this.lens.vfov || camera.aspect !== this.lens.aspect) {
             camera.fov = this.lens.vfov;
@@ -734,13 +760,13 @@ export class NeonDuskWorld {
         const driftY = (Math.sin(t * 0.07 + 0.4) * 0.35 + Math.sin(t * 0.019) * 0.2) * motion;
         const px = (sim.pointerX ?? 0) * 1.6 * motion;
         const py = -(sim.pointerY ?? 0) * 0.6 * motion;
-        camera.position.copy(this._camRest).addScaledVector(right, driftX + px);
+        camera.position.copy(this._camRest).addScaledVector(right, (driftX + px) * this.sway);
         camera.position.y = Math.max(2, camera.position.y + driftY + py);
         this._target.copy(this._camRest).addScaledVector(fwd, 2000);
         camera.lookAt(this._target);
         // The shared breath (shared/camera-breath.js) on top of the drift above, turning the
         // view only (the look target is a far direction marker), on the same ease.
-        applyCameraBreath(camera, t, { scale: motion });
+        applyCameraBreath(camera, t, { scale: motion * Math.min(1, this.lens.aspect) });
         camera.updateMatrixWorld();
     }
 
@@ -789,9 +815,8 @@ export class NeonDuskWorld {
         this.scrollRun = t * SCROLL_SPEED - this.scrollLag + this.scrollExtra;
         u.scrollRun.value = this.scrollRun;
         // The holograms glide in on top of the scroll (slower too under reduced motion).
-        this.glideLag = (this.glideLag ?? 0) + dt * TILE_HOLOGRAM.glide * 0.7 * (1 - motion);
-        this.tileRun = this.scrollRun + t * TILE_HOLOGRAM.glide - this.glideLag;
-        u.tileRun.value = this.tileRun;
+        this.glideLag = (this.glideLag ?? 0) + dt * ECHO.glide * 0.7 * (1 - motion);
+        this.tileRun = this.scrollRun + t * ECHO.glide - this.glideLag;
         u.scroll.value = ((this.scrollRun % SCROLL_WRAP) + SCROLL_WRAP) % SCROLL_WRAP;
         u.ambient.value = motion;
 
@@ -823,12 +848,18 @@ export class NeonDuskWorld {
         // glow keeps a floor under the events' hits; a perfect clear closes the slits.
         this.slitPhase += dt * SLITS.speed * (1 + (1.6 * hot + 3.4 * fever) * motion);
         u.slitPhase.value = this.slitPhase;
+        this.slitPhase %= 1;
         u.sunHeat.value = 0.35 * hot + 0.65 * fever;
         u.crown.value = Math.min(1, crown);
+        u.accents.value.set(
+            this.singleSwell.valueAt(t),
+            this.quadSwell.valueAt(t) * flashScale(),
+            this.cascadeSwell.valueAt(t),
+        );
         let pulse = this.sunSwell.valueAt(t) + 0.1 * warm + 0.12 * hot + 0.14 * fever + crown * 0.15;
         if (motion < 1) pulse = Math.min(pulse, 0.5 + 0.7 * motion);
         this.sunPulse = softCeiling(pulse, 0.85, 1.2);
-        u.sunPulse.value = this.sunPulse;
+        u.sunPulse.value = this.sunPulse * (0.32 + 0.68 * flashScale());
         this.glitch *= Math.exp(-3.5 * dt) * motion;
 
         // The sunburst: its rays stand faint in the haze air and in a fever, a quad and a
@@ -837,7 +868,11 @@ export class NeonDuskWorld {
         const burst = this.raySwell.valueAt(t) * flashScale();
         const rays = 0.22 * u.haze.value + 0.2 * fever + 0.55 * Math.min(1, crown) * (0.4 + 0.6 * flashScale()) + burst;
         this.rayTurn = (this.rayTurn + dt * (0.04 + 0.35 * burst) * motion) % (Math.PI * 2);
-        u.rays.value.set(rays * (1 - 0.8 * night), this.rayTurn, 0.8 + 0.5 * u.haze.value + 2.4 * burst + 1.3 * Math.min(1, crown));
+        u.rays.value.set(
+            rays * (1 - 0.8 * night),
+            this.rayTurn,
+            0.8 + 0.5 * u.haze.value + 2.4 * burst + 1.3 * Math.min(1, crown),
+        );
 
         // The chain's meter: a slit of the sun lights for each step of the combo.
         this.slitFill += (this.slitGoal - this.slitFill) * approach(this.slitGoal > this.slitFill ? 7 : 2.2, dt);
@@ -851,23 +886,24 @@ export class NeonDuskWorld {
         this.comboShift += (shiftTo - this.comboShift) * approach(2.5, dt);
         u.comboShift.value = THREE.MathUtils.clamp(this.comboShift, 0, 1);
 
-        // The ridges stay lit, the holograms stand taller, the dust streams up.
+        // The ridges stay lit, the holograms stand taller, the dust picks up speed.
         u.scanGain.value = (0.8 + 0.3 * warm + 0.35 * hot + 0.45 * fever + crown * 1.1) * (1 - 0.35 * night);
         u.ridgeGain.value = (1 + 0.2 * warm + 0.25 * hot + 0.35 * fever + crown * 1.4) * (1 - 0.3 * night);
-        u.tileLift.value = 1 + 0.15 * warm + 0.15 * hot + 0.2 * fever;
-        this.dustRun += dt * (1 + (1.5 * hot + 2.5 * fever) * motion);
+        u.tileLift.value = 1 + 0.05 * warm + 0.06 * hot + 0.08 * fever;
+        if (this.fx) this.echoes.update(this, dt);
+        this.dustRun += dt * (0.2 + (0.8 + hot + 1.6 * fever) * motion);
         u.dustRun.value = this.dustRun;
-        u.dustGain.value = 2.1 * (1 + 0.3 * hot + 0.5 * fever);
+        u.dustGain.value = 1.8 * (1 + 0.16 * hot + 0.19 * fever);
 
         // The post: the iris closes a little as the dusk burns hotter (colours stay saturated),
-        // and the bloom grows a touch.
+        // and the bloom softens as events overlap.
         const d = this.drive;
         d.warm = warm;
         d.hot = hot;
         d.fever = fever;
         d.crown = crown;
         d.exposure = 1 - 0.04 * warm - 0.04 * hot - 0.04 * fever - 0.05 * Math.min(1, crown);
-        d.bloomGain = 1 + 0.08 * hot + 0.1 * fever;
+        d.bloomGain = 1 - 0.1 * hot - 0.14 * fever - 0.18 * crown;
 
         this.applyMood(approach(MOOD_EASE, dt));
         this.updateSlots(t);
@@ -891,6 +927,7 @@ export class NeonDuskWorld {
         this.clockLag = (this.clockLag ?? 0) + dt * 0.8 * (1 - motion);
         const t = this.clockTime();
 
+        u.drift.value = t;
         const air = airAt(this.tune.air ?? airPhase(t), this._air);
         u.cloud.value = air.cloud;
         u.deep.value = air.deep * (1 + 0.6 * night);
@@ -925,8 +962,25 @@ export class NeonDuskWorld {
         // The planet: where it stands, its rings' roll and opening, and its fade at the ends
         // of its arc (it rises and sets behind the ranges).
         const planet = planetAt(this.tune.planetTime ?? t, this._planet);
-        const ce = Math.cos(planet.elevation);
-        const dir = u.planetDir.value.set(Math.sin(planet.azimuth) * ce, Math.sin(planet.elevation), -Math.cos(planet.azimuth) * ce);
+        // Stage the orbit in the open sky opposite the pass. Use the same
+        // world direction in the mirror. Compensate for the off-axis lens.
+        const span = Math.tan(this.halfField());
+        const flank = smooth(0, 0.31, this.yaw);
+        const top = Math.min(0.24, this.board?.y0 ?? 0.22);
+        const lift = this.portrait;
+        const high = this.pitch + Math.atan((1 - top) * Math.tan((this.lens.vfov * Math.PI) / 360));
+        // On tall screens the side gutters are too narrow for the planet.
+        // Leave the upper right for the floating controls and use the sky over the queue.
+        const strip = lift * (1 - smooth(0.12, 0.22, top));
+        const normal = 0.55 + 0.14 * flank + (0.62 - 0.28 * flank) * planet.azimuth;
+        const bearing = Math.atan((normal + (0.08 + 0.44 * planet.azimuth - normal) * strip) * span);
+        const az = this.yaw + bearing;
+        const arc = Math.max(0, Math.sin(Math.PI * planet.arc));
+        const orbit = planet.elevation + 0.045 * arc * (1 - arc);
+        const overQueue = high - top * (0.04 + 0.24 * (1 - arc));
+        const el = Math.atan(Math.tan(orbit + (overQueue - orbit) * strip) * Math.cos(bearing));
+        const ce = Math.cos(el);
+        const dir = u.planetDir.value.set(Math.sin(az) * ce, Math.sin(el), -Math.cos(az) * ce);
         const east0 = this._a.set(-dir.z, 0, dir.x).normalize();
         const north0 = this._b.crossVectors(east0, dir).normalize();
         const cr = Math.cos(planet.roll);
@@ -934,10 +988,14 @@ export class NeonDuskWorld {
         u.planetEast.value.copy(east0).multiplyScalar(cr).addScaledVector(north0, sr);
         u.planetNorth.value.copy(north0).multiplyScalar(cr).addScaledVector(east0, -sr);
         const show = planet.up ? smooth(0, 0.05, planet.arc) * (1 - smooth(0.95, 1, planet.arc)) : 0;
-        u.planet.value.set(PLANET.radius, planet.open, show, 1.25);
+        const globe = PLANET.radius * Math.min(1, span * 2.38) * (1 - flank * 0.09);
+        u.planet.value.set(globe + (Math.min(globe, top * 0.18) - globe) * strip, planet.open, show, 1.1);
 
         // The sun's height: its slow ride in the pass, and its setting at a run's end.
-        this.setSunElevation(SUN.elevation + sunDrift(t) - SHOW.sunset.drop * night);
+        u.sunRadius.value = SUN.radius + (Math.min(top * 0.312, span * 0.39) - SUN.radius) * lift;
+        const aboveCard = Math.atan(Math.tan(high) * Math.cos(this.yaw));
+        const elevation = SUN.elevation + (aboveCard - SUN.elevation) * lift;
+        this.setSunElevation(elevation + sunDrift(t) * (1 - 0.88 * lift) - (SHOW.sunset.drop + lift * 0.36) * night);
     }
 
     // ── Mood: the clock turns the light, a level is a step on top ───────────
@@ -1118,7 +1176,8 @@ export class NeonDuskWorld {
             const k = age / beam.life;
             const sweep = motion * easeOut(k) + (1 - motion) * 0.5;
             const envelope = Math.min(1, age / 0.1) * (1 - smooth(0.62, 1, k));
-            beamRows[live].set(beam.from + (beam.to - beam.from) * sweep, beam.width, beam.energy * envelope, beam.hue);
+            const gain = beam.energy * envelope * (0.32 + 0.68 * flashScale());
+            beamRows[live].set(beam.from + (beam.to - beam.from) * sweep, beam.width, gain, beam.hue);
             live += 1;
         }
         u.beamCount.value = live;
@@ -1194,6 +1253,9 @@ export class NeonDuskWorld {
         this.sunPulse = 0;
         this.sunSwell.reset();
         this.crownSwell.reset();
+        this.singleSwell.reset();
+        this.quadSwell.reset();
+        this.cascadeSwell.reset();
         this.raySwell.reset();
         this.surge.reset();
         this.heat = this.surge.sample(Number.NaN);
@@ -1202,6 +1264,11 @@ export class NeonDuskWorld {
         this.lastLockAt = -1e6;
         this.lastLockCleared = true;
         this.hardDropAt = -1e6;
+        this.lastPillar = -Infinity;
+        this.lastBeam = -Infinity;
+        this.beamRank = 0;
+        this.lastClear = -Infinity;
+        this.lastBurst = -Infinity;
         this.b2bStreak = 0;
         this.glitch = 0;
         this.comboShift = 0;
@@ -1234,6 +1301,12 @@ export class NeonDuskWorld {
         this.ambientShootWindow = undefined;
         this.happenWindow = undefined;
         this.fx?.clear();
+        this.echoes.reset();
+        this.u.echoCount.value = 0;
+        this.glideLag = 0;
+        this.scrollLag = 0;
+        this.clockLag = 0;
+        this.triangle.dir = 1;
         this.flight?.clear();
         this.applyClocks(0);
         this.applyMood(1);
@@ -1246,52 +1319,8 @@ export class NeonDuskWorld {
         this.hardDropAt = this.time;
     }
 
-    /**
-     * Where a locked piece's hologram rises (world x, z) and how far it glides in along the grid
-     * (`travel`, units); `fh` is the view's level forward. The grid runs in from the sun's
-     * point, so every lane fans out from there. With a board on screen the sun sits left of
-     * it, and only there do the lanes run in at the camera (right of the board they run off
-     * sideways), so every piece comes in on the sun's side: its lane is chosen by where it
-     * comes in (HOLO_PATH.near), by the column it landed in — the board's left column farthest
-     * out, its right column beside the board — and it runs from near the sun out to there,
-     * never behind the board, however wide the piece (`halfWidth`, units). With no board the
-     * lanes spread across the whole view.
-     */
-    hologramPath(col, r, halfWidth = 0) {
-        const { lerp } = THREE.MathUtils;
-        const P = HOLO_PATH;
-        const { fwd, right } = this.viewBasis();
-        const tanH = Math.tan(THREE.MathUtils.degToRad(this.lens.vfov) / 2) * this.lens.aspect;
-        const fh = this._a.set(fwd.x, 0, fwd.z).normalize();
-        // One unit along the grid's run (+z) brings a point this much nearer in view depth.
-        const closing = Math.max(0.3, -fh.z);
-        const near = lerp(P.near[0], P.near[1], r());
-        const far = lerp(P.far[0], P.far[1], r());
-        const b = this.board;
-        let nx = -0.85 + (col / 9) * 1.7;
-        if (b && b.x0 > 0.16) {
-            // The piece's whole width stays clear of the board.
-            const byBoard = b.x0 * 2 - 1 - 0.08 - halfWidth / (tanH * near);
-            nx = lerp(P.edge, Math.max(P.edge, byBoard), col / 9);
-        }
-        const cam = this._camRest;
-        const travel = (far - near) / closing;
-        return {
-            x: cam.x + fh.x * near + right.x * nx * tanH * near,
-            z: cam.z + fh.z * near + right.z * nx * tanH * near - travel,
-            travel,
-            fh,
-        };
-    }
-
-    /**
-     * A piece lock stands its hologram up in the glass: ONE solid piece in the piece's colour,
-     * far out on the floor on the sun's side of the board (hologramPath), gliding in along the
-     * grid toward the camera and lying back down in the glass as it arrives; a ripple ring
-     * spreads out from where it rose and a few pixels rise off it.
-     * A hard drop lands harder: a pillar of light strikes up out of the glass where it rose, a
-     * square shock runs out along the grid's lines, a stronger ripple, more pixels, a bigger thump.
-     */
+    /** A lock either starts a shape or hands its colour to the moving light.
+     * Every hit counts toward the chain and the pace, even mid-handoff. */
     onPieceLock(piece, { visible = true } = {}) {
         const r = this.rand;
         const t = this.time;
@@ -1310,62 +1339,46 @@ export class NeonDuskWorld {
         const color = pieceColor(piece, type, this._color);
         const col = Number.isFinite(piece?.x) ? THREE.MathUtils.clamp(piece.x, 0, 9) : Math.floor(r() * 10);
         const turns = Number.isFinite(piece?.rotation) ? piece.rotation & 3 : 0;
-        const cells = TETROMINO_SHAPES[type].map(([x, y]) => {
-            let px = x;
-            let py = y;
-            for (let k = 0; k < turns; k += 1) [px, py] = [-py, px];
-            return [px, py];
-        });
-        const S = GRID_SPACING;
-        const xs = cells.map(([x]) => x);
-        const ys = cells.map(([, y]) => y);
-        const midX = (Math.min(...xs) + Math.max(...xs)) / 2;
-        const midY = (Math.min(...ys) + Math.max(...ys)) / 2;
-        const halfWidth = ((Math.max(...xs) - Math.min(...xs) + 1) * S) / 2;
-        // Far out on the glass, gliding in to where the glass is steep enough to read the shape;
-        // the path is the piece's middle.
-        const path = this.hologramPath(col, r, halfWidth);
-        const { fh } = path;
-        // Snap to the grid as it stands now (cell centres sit half a cell off the lines).
-        const scroll = this.u.scroll.value;
-        const cx = (Math.floor(path.x / S - midX) + 0.5) * S;
-        const cz = scroll + (Math.floor((path.z - scroll) / S + midY) + 0.5) * S;
-        // One solid piece: each cell knows which of its sides join the piece (no seams).
-        const bits = pieceOutlineBits(cells);
-        const placed = cells.map(([px, py], i) => {
-            const x = cx + px * S;
-            const z = cz - py * S;
-            return {
-                x, z, bits: bits[i], depth: (x - this._camRest.x) * fh.x + (z - this._camRest.z) * fh.z,
-            };
-        });
-        // Nearest the camera first: the fx draw the farther cells before the nearer ones.
-        placed.sort((p, q) => p.depth - q.depth);
-        this.fx.spawnPiece(t, placed, color, this.tileRun, this.tileRun + path.travel);
-        this.spawnRipple(path.x, path.z, hard ? 1.5 : 1);
-        if (hard) {
-            const motion = this.motion ?? 1;
-            this.spawnShock(path.x, path.z, 0.9 * (0.5 + 0.5 * motion));
-            this.fx.spawnPillar(t, cx + midX * S, cz - midY * S, this.scrollRun, color, 1);
-        }
-        const pixels = hard ? 10 : 6;
-        for (let i = 0; i < pixels; i += 1) {
-            const [px, py] = cells[i % cells.length];
-            this.fx.spawnPixel(
-                t + r() * 0.2,
-                cx + px * S + (r() - 0.5) * S,
-                0.5,
-                cz - py * S + (r() - 0.5) * S,
-                (r() - 0.5) * 1.5,
-                (hard ? 7 : 5) + r() * 5,
-                (r() - 0.5) * 1.5,
-                1.4 + r() * 0.8,
-                color,
-                4 + r() * 3,
-                {
-                    drag: 0.8, lift: 0.5, flicker: 10 + r() * 10, phase: r() * 6.28,
-                },
-            );
+        const cells = FOOTPRINTS[type][turns];
+        const echo = this.echoes.strike(this, cells, col, color);
+        if (echo) {
+            const { atX: x, atZ: z } = echo;
+            if (echo.arriving) {
+                this.spawnRipple(x, z, hard ? 1.5 : 1);
+                const size = GRID_SPACING * echo.scale;
+                const pixels = hard ? 7 : 4;
+                for (let i = 0; i < pixels; i += 1) {
+                    const cell = cells[i % 4];
+                    this.fx.spawnPixel(
+                        t + r() * 0.18,
+                        x + (cell.x + r() - 0.5) * size,
+                        0.5,
+                        z + (cell.z + r() - 0.5) * size,
+                        (r() - 0.5) * 1.5,
+                        (hard ? 6 : 3) + r() * 4,
+                        (r() - 0.5) * 1.5,
+                        0.8 + r() * 0.6,
+                        color,
+                        4 + r() * 3,
+                        {
+                            drag: 0.8, lift: 0.5, flicker: 6 + r() * 6, phase: r() * 6.28,
+                        },
+                    );
+                }
+            }
+            if (hard && t - this.lastPillar >= 0.26) {
+                this.lastPillar = t;
+                const motion = this.motion ?? 1;
+                this.spawnShock(x, z, 0.9 * (0.5 + 0.5 * motion));
+                this.fx.spawnPillar(t, x, z, this.scrollRun, color, (echo.arriving ? 1 : 0.48) * (0.5 + motion * 0.5));
+            }
+        } else if (t - this.lastPillar >= 0.32) {
+            // When there is no room even for a small piece, answer with
+            // light running in from the outer rail, without a solid shape.
+            this.lastPillar = t;
+            const rail = this.pointAt(col < 5 ? -0.93 : 0.93, -0.35, 57, this._a);
+            this.spawnRipple(rail.x, rail.z, hard ? 1.25 : 0.8);
+            if (hard) this.spawnShock(rail.x, rail.z, 0.55);
         }
         this.sunSwell.hit(hard ? 0.1 : 0.06, t);
         this.surge.lock({ hardDrop: hard }, t);
@@ -1381,7 +1394,11 @@ export class NeonDuskWorld {
     onLineClear(lines = 1, { cascade = 1 } = {}) {
         const t = this.time;
         const n = Math.max(1, Math.min(4, lines | 0));
-        const deeper = Math.max(0, Math.round(Number(cascade) || 1) - 1);
+        const deeper = Math.min(8, Math.max(0, Math.round(Number(cascade) || 1) - 1));
+        const spacing = t - this.lastClear;
+        this.lastClear = t;
+        if (n === 1) this.singleSwell.hit(1, t);
+        if (n === 4) this.quadSwell.hit(1, t);
         this.lastLockCleared = true;
         const combo = this.combo.noteLineClear();
         this.chainLen = combo;
@@ -1400,7 +1417,8 @@ export class NeonDuskWorld {
         if (n >= 2 || steps >= 2) this.triggerHolo(0.6 + 0.15 * n + 0.04 * steps);
         if (n === 3) this.triggerBeams('triple');
         this.sunSwell.hit(0.12 * n + 0.05 * deeper + 0.03 * steps, t);
-        this.emitRisingPixels(this.burstCount(0.05 * n + 0.01 * steps, 22 * n + 6 * Math.min(6, steps)));
+        const density = Math.min(1, spacing * 1.65) * (0.36 + 0.64 * (this.motion ?? 1));
+        this.emitRisingPixels(Math.round(density * this.burstCount(0.04 * n, 14 * n)), n);
         if (n >= 4) {
             // The quad: the sunburst.
             this.triggerHolo(1.2, 0.35);
@@ -1421,7 +1439,8 @@ export class NeonDuskWorld {
      * volley of meteors falls away from the sun, one more a wave, and the palette swings.
      */
     onCombo(count = 1) {
-        const c = Math.max(0, count | 0);
+        const c = Math.min(10, Math.max(0, count | 0));
+        this.cascadeSwell.hit(0.48 + 0.14 * c, this.time);
         this.comboTarget = Math.min(1, Math.max(this.comboTarget, c * 0.16));
         this.sunSwell.hit(0.2, this.time);
         this.glitch = Math.min(1, this.glitch + 0.3 + c * 0.05);
@@ -1520,11 +1539,21 @@ export class NeonDuskWorld {
         this.surge.level.hit(SURGE_WEIGHTS.heat.perfect, t);
     }
 
+    finishChain() {
+        this.echoes.release(this.time);
+        this.combo.reset();
+        this.chainLen = 0;
+        this.slitGoal = 0;
+        this.b2bStreak = 0;
+        this.hardDropAt = -1e6;
+        this.lastLockCleared = true;
+    }
+
     /** The run is over: the sun goes down behind the pass and stays down until the next run. */
     onGameOver() {
         if (this.ended) return;
         this.ended = true;
-        this.slitGoal = 0;
+        this.finishChain();
         this.triggerRing(0.7, 0.2, { out: true });
     }
 
@@ -1539,6 +1568,7 @@ export class NeonDuskWorld {
 
     /** Leaving the mode with the sun still down lifts the night quietly. */
     onSessionStop() {
+        this.finishChain();
         this.ended = false;
     }
 
@@ -1657,23 +1687,30 @@ export class NeonDuskWorld {
 
     /**
      * Laser beams out of the pass: a `triple`'s fan of three, a `quad`'s crown of five opening
-     * across the sky, a perfect clear's `crown` of seven gold ones. Each takes a spent slot,
-     * else the beam nearest its end.
+     * across the sky, a perfect clear's `crown` of seven gold ones. The strongest active fan gets the sky.
      */
     triggerBeams(kind) {
         const t = this.time;
-        const take = () => weakest(this.beams, (s) => {
-            const age = t - s.t0;
-            if (s.energy <= 0 || age >= s.life) return 0;
-            return age < 0 ? s.energy : s.energy * (1 - age / s.life);
-        });
+        // A triplet cannot keep retriggering inside a larger fan. Give
+        // the seven-ray crown time to open even if the next piece clears.
+        let rank = 1;
+        if (kind === 'quad') rank = 2;
+        if (kind === 'crown') rank = 3;
+        if (rank <= this.beamRank && t - this.lastBeam < 0.68 * this.beamRank) return;
+        this.lastBeam = t;
+        this.beamRank = rank;
+        // Write the whole fan together. Picking the weakest slot seven times
+        // can select a delayed ray twice, losing spokes in a mid-clear upgrade.
+        for (const beam of this.beams) beam.energy = 0;
+        let next = 0;
         const add = (from, to, life, width, energy, hue, delay = 0) => {
-            const beam = take();
+            const beam = this.beams[next];
+            next += 1;
             beam.t0 = t + delay;
             beam.life = life;
             beam.from = from;
             beam.to = to;
-            beam.width = width;
+            beam.width = width * 0.54;
             beam.energy = energy;
             beam.hue = hue;
         };
@@ -1863,11 +1900,11 @@ export class NeonDuskWorld {
             const side = fan >= 0 ? 1 : -1;
             this.emitMeteor({
                 t0: t + i * 0.07,
-                az: fan * 0.5 + (r() - 0.5) * 0.08,
-                el: 0.3 + r() * 0.1,
+                az: this.yaw + (side * 0.38 + fan * 0.58) * this.halfField() + (r() - 0.5) * 0.06,
+                el: 0.35 + r() * 0.085,
                 heading: Math.atan2(-(0.3 + 0.3 * r()), side * (0.5 + Math.abs(fan) * 1.4)),
                 reach: 0.26 + r() * 0.1,
-                tail: 0.11,
+                tail: 0.16,
                 gain: 1.1,
                 width: 1.2,
             });
@@ -1929,7 +1966,7 @@ export class NeonDuskWorld {
         const tanH = tanV * this.lens.aspect;
         const { fwd, right, up } = this.viewBasis();
         const sd = Math.max(1e-3, this.sunDir.dot(fwd));
-        const ry = Math.tan(SUN.radius) / sd / tanV;
+        const ry = Math.tan(this.u.sunRadius.value) / sd / tanV;
         return {
             x: this.sunDir.dot(right) / sd / tanH,
             y: this.sunDir.dot(up) / sd / tanV,
@@ -1945,8 +1982,10 @@ export class NeonDuskWorld {
      */
     emitSunBurst(requested) {
         // A third as many pixels under reduced motion.
-        const count = Math.round(requested * (0.35 + 0.65 * (this.motion ?? 1)));
         const t = this.time;
+        const space = smooth(0, 0.75, t - this.lastBurst);
+        this.lastBurst = t;
+        const count = Math.round(requested * space * (0.35 + 0.65 * (this.motion ?? 1)));
         const r = this.rand;
         const drag = 1.3;
         const sun = this.sunNdc();
@@ -1979,7 +2018,7 @@ export class NeonDuskWorld {
                 (this._b.z - this._a.z) * reach,
                 2.2 + r() * 1.4,
                 BURST_COLORS[Math.floor(r() * BURST_COLORS.length)],
-                6 + r() * 7,
+                4 + r() * 7,
                 {
                     drag, lift: -0.4 + r() * 0.6, flicker: 10 + r() * 14, phase: r() * 6.28,
                 },
@@ -1988,26 +2027,32 @@ export class NeonDuskWorld {
     }
 
     /** Pixels rising off the glass across the view (line clears). */
-    emitRisingPixels(count) {
+    emitRisingPixels(count, lines = 1) {
         const t = this.time;
         const r = this.rand;
         for (let i = 0; i < count; i += 1) {
-            const D = 35 + r() * 110;
-            this.pointAt(-1.05 + r() * 2.1, -0.75 + r() * 0.5, D, this._a);
-            this._a.y = Math.max(this._a.y, 0.5);
+            const D = 44 + r() * 62;
+            // Pairs of fountains, one step up the slopes per line.
+            const side = i % 2 === 0 ? 1 : -1;
+            const band = Math.floor(i / 2) % lines;
+            const x = side * (0.48 + band * 0.115 + r() * 0.18);
+            this.pointAt(x, -0.3, D, this._a);
+            this._a.y = 0.28;
+            const tint = side > 0 ? this.u.ridge.value : this.u.gridNear.value;
+            const color = this._color.setRGB(tint.x, tint.y, tint.z);
             this.fx.spawnPixel(
-                t + r() * 0.3,
+                t + band * 0.075 + r() * 0.21,
                 this._a.x,
                 this._a.y,
                 this._a.z,
                 (r() - 0.5) * 2,
-                5 + r() * 6,
+                5 + band * 2.6 + r() * 12,
                 (r() - 0.5) * 2,
-                1.8 + r() * 1.2,
-                PIECE_COLOR_LIST[Math.floor(r() * PIECE_COLOR_LIST.length)],
-                5 + r() * 5,
+                1.2 + r() * 0.82,
+                color,
+                4 + r() * 4,
                 {
-                    drag: 0.9, lift: 1.2, flicker: 9 + r() * 9, phase: r() * 6.28,
+                    drag: 0.68, lift: -3.4, flicker: 6 + r() * 7, phase: r() * 6.28,
                 },
             );
         }
@@ -2026,6 +2071,9 @@ export class NeonDuskWorld {
             beams: this.u.beamCount.value,
             ridgePulses: this.u.ridgePulseCount.value,
             racers: this.u.racerCount.value,
+            echoes: this.u.echoCount.value,
+            launches: this.echoes.launches,
+            merges: this.echoes.merges,
         };
     }
 

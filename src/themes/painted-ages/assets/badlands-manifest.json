@@ -3,18 +3,18 @@
   "fields": {
     "near": {
       "size": 1024,
-      "bytes": 2790903,
-      "sha256": "60f7aa6a36f147547af151097a9fb9c3e786a69a1069441ab9c3b479b1a08d37"
+      "bytes": 2777630,
+      "sha256": "35e479f6622e0550be196dabceefa4628cb61c29e60ffba8e4664dfbf5d03dab"
     },
     "mid": {
       "size": 1024,
-      "bytes": 2640391,
-      "sha256": "e28212950f13eb9f62621da1c2809b402b59fd654a6815656b0ab798dc026b91"
+      "bytes": 2669224,
+      "sha256": "44366254ddf8ecdd380502bcfea79cbd158a8b222f4d93952998d470fc82f5b1"
     },
     "far": {
       "size": 512,
-      "bytes": 801122,
-      "sha256": "6cc25487fa9ed039434d1a381a78702adbc4bdd3c268912f46e43a06d6c98190"
+      "bytes": 808018,
+      "sha256": "5077a88957ee7a9da9ea703eb0b610b5c208973d20379d0fd2edbbfe25fba898"
     }
   },
   "rain": 1.4

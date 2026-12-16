@@ -9,10 +9,10 @@
  *                   a deep sky with the galaxy standing bright, a haze with the sun's rays fanned
  *                   out in it, and the lattice (the dome's own grid showing overhead)
  *   the sky's turn  the stars and the galaxy wheel about a pole above the frame
- *   the planet      a ringed world rises beside the pass, arcs over the sun and sets again
+ *   the planet      a ringed world rises through the open sky opposite the sun and sets again
  *   the sun         it stands a little higher or lower in the pass
  *   the happenings  now and then something crosses the picture: a meteor shower, a comet, a
- *                   satellite, lights racing out along the grid
+ *                   satellite, gliders, lights racing out along the grid
  *
  * Every one is a function of the time alone, so a seek, a replay and a rebuild that carries the
  * clock land on the same picture. At time 0 the air is `clear` and the sun stands where it was
@@ -111,7 +111,7 @@ export function skyTurn(time, step = 0) {
  * past the top of its arc, right of the sun). `radius` is the globe's angular radius.
  */
 export const PLANET = Object.freeze({
-    period: 560, up: 0.74, from: -0.2, to: 0.27, low: 0.06, peak: 0.4, phase0: 0.43, radius: 0.04,
+    period: 560, up: 0.74, from: -0.2, to: 0.27, low: 0.06, peak: 0.4, phase0: 0.43, radius: 0.05,
 });
 
 /**
@@ -135,8 +135,8 @@ export function planetAt(time, out = {
     out.arc = arc <= 1 ? arc : -1;
     out.up = arc <= 1 ? 1 : 0;
     // The rings tip a little as it crosses, and open and close over a few rounds.
-    out.roll = -0.42 + 0.5 * s;
-    out.open = 0.3 + 0.12 * Math.sin((time / (P.period * 3.1)) * Math.PI * 2 + 0.6);
+    out.roll = -0.58 + 0.36 * s;
+    out.open = 0.26 + 0.075 * Math.sin((time / (P.period * 3.1)) * Math.PI * 2 + 0.6);
     return out;
 }
 

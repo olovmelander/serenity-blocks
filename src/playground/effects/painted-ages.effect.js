@@ -59,7 +59,7 @@ const PIECE_COLORS = Object.values(PAINTED_AGES_TETROMINOS.colors).slice(0, 7);
 const ROW_CODES = (k) => Array.from({ length: 10 }, (_, c) => (k * 3 + c * 2 + (c > 5 ? 1 : 0)) % 7);
 
 /** A looping script for the live demo (seconds into the loop). */
-const DEMO_LOOP = 36;
+const DEMO_LOOP = 60;
 const DEMO_SCRIPT = [
     [1.0, 'lock', { rows: [19], u: 0.15 }], [2.2, 'lock', { rows: [18, 17], u: 0.82 }],
     [3.4, 'lock', {
@@ -80,8 +80,17 @@ const DEMO_SCRIPT = [
         rows: [19, 18, 17, 16], u: 0.95, hardDrop: true, distance: 18,
     }], [17.0, 'clear', { lines: 4, combo: 1 }],
     [24.0, 'lock', { rows: [19], u: 0.3 }], [25.2, 'lock', { rows: [18], u: 0.7 }],
-    [26.4, 'lock', { rows: [19, 18], u: 0.2, color: '#0E726F' }], [26.4, 'clear', { lines: 2, twist: true, combo: 1 }],
+    [26.4, 'lock', { rows: [19, 18], u: 0.2, color: PAINTED_AGES_TETROMINOS.colors.T }],
+    [26.4, 'clear', {
+        lines: 2, twist: true, u: 0.2, combo: 1,
+    }],
     [30.0, 'lock', { rows: [19], u: 0.55 }],
+    [31.2, 'levelUp'],
+    [36.8, 'lock', {
+        rows: [19, 18], u: 0.78, hardDrop: true, distance: 18,
+    }],
+    [36.8, 'clear', { lines: 4, perfect: true, combo: 1 }],
+    [47.5, 'over'],
 ];
 
 export const meta = {
@@ -293,6 +302,7 @@ export function create({
             demoLoop = loop;
             demoCursor = 0;
             world.resetSession();
+            world.onSessionStart();
         }
         const local = time - loop * DEMO_LOOP;
         while (demoCursor < DEMO_SCRIPT.length && DEMO_SCRIPT[demoCursor][0] <= local) {
@@ -300,9 +310,14 @@ export function create({
             if (verb === 'lock') {
                 demoPiece += 1;
                 world.onLock({ color: PIECE_COLORS[demoPiece % PIECE_COLORS.length], ...detail });
+            } else if (verb === 'levelUp') {
+                world.levelUp(world.level + 1);
+            } else if (verb === 'over') {
+                world.onGameOver();
             } else {
                 const base = demoPiece;
-                world.onClear({ rowCodes: Array.from({ length: detail.lines }, (_, k) => ROW_CODES(k + base)).flat(), ...detail });
+                const rowCodes = Array.from({ length: detail.lines }, (_, k) => ROW_CODES(k + base)).flat();
+                world.onClear({ rowCodes, ...detail });
                 world.onCombo(detail.combo);
             }
             demoCursor += 1;

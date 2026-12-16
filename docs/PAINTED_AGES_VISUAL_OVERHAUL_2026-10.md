@@ -1,5 +1,7 @@
 # Painted Ages — visual rebuild (2026-10-12)
 
+See the [December follow-up](#december-follow-up) for the current landscape, event cues and validation.
+
 The owner asked for a total visual overhaul of Painted Ages ("the mountains, the clouds, the
 colours, the composition, the landscape, the stairs, the flood, the sky, the style, the assets —
 everything can be improved very much"), built on three r186 and made a visual masterpiece with
@@ -560,3 +562,88 @@ land changes in modes that never level up.
 
 The icon is my pick: `look=-120,170,-420,38&hour=1.3&event=release&peak=8&eventAge=4` at
 720 × 720, cropped to a 512 px circle with a light colour lift.
+
+## December follow-up
+
+The [earlier frame](painted-ages-captures/december-before.jpg) and the
+[revised frame](painted-ages-captures/december-first-light.jpg) use the same camera, High preset
+and first light at ten seconds. The [in-game stress shot](painted-ages-captures/december-in-play.jpg)
+shows a four-line clear and a perfect clear triggered together after three keyboard hard drops.
+
+### What changed on 16 December 2026
+
+| Area | Finding at game size | Revision |
+| --- | --- | --- |
+| Ridge and rock | The coloured bands gave the valley its identity. Repeated peaks merged with the low, small pavilion. | Re-baked all three terrain fields. Raised the terrace to 174 m, varied the skyline and separated distant ranges with cooler haze. Adjusted grain, erosion and high-day light so the folds stay visible. |
+| Pavilion and path | The route vanished behind the foreground crest. The deck began below the frame and the lamps and flags were hard to distinguish. | Graded the crest around the path. Timber planks, paired rails and capped lamps lead into the stair. Larger flags follow the wind. A Blender-built pavilion has swept roofs, gilt trim, timber brackets and lit screens. |
+| River and poplars | A thin, nearly straight reflection hid ripples at the game's viewing distance. The rows of trees disappeared into pale fog. | Two bends expose the banks. Wider highlights move along the current, shoals break up the reflection and green and gold tree crowns stand out against the low mist. |
+| Sky and time | Several hours shared the same flat veil and the cloud silhouettes held too still. | Reworked sun glow, blue hour, moving mist, cirrus, the contours of cumulus and their lit edges. Kept the independent six lighting states and seven weather patterns, advancing every 100 and 92 seconds respectively. Level changes also advance the light. |
+| Framing and UI | Portrait lost the pavilion. A raised ridge can hide impacts or put a funnel in the foreground. | Shared the camera pose with bird projections. Gave square screens a left-ridge flight and moved phone flights above the card. Target visible ground beside or below the well. The solo panel uses indigo and amber, with separate danger and special board treatments preserved. |
+
+### Cloud detail
+
+Compare the [previous cloud](painted-ages-captures/december-cloud-before.jpg) and
+[revised cloud](painted-ages-captures/december-cloud-tower.jpg) above the pavilion.
+For this pair the terrain, weather and light are identical. In the first frame a repeating
+grid covers the billows. The largest tower casts little shade on the smaller one.
+In the second frame the light reaches the lower curls through gaps between the lobes.
+The [sunrise view](painted-ages-captures/december-cloud-sunrise.jpg) shows the thin
+sunward edge against the shaded interior.
+
+- The warm-up builds 24 depth slices per bank. Two rows of 12 tiles per bank fit in
+  a single-channel 1152 × 1440 texture on High. A smaller tile holds the height and
+  slope of the surface curls. Together the source pixels take 1,806,336 bytes.
+  The world shares those arrays between visits at the same quality and releases
+  the two GPU textures on teardown.
+- One transparent draw integrates 16 samples through each bank, or 10 on Low and
+  Minimal. The shader traces sunlight from the visible surface through neighbouring
+  billows. The 2D atlas keeps the same upload path on WebGPU and WebGL2.
+- The upper wind leans the plumes. Smaller curls rise at a different speed. Reduced
+  motion slows this internal clock to 15% and a quality change preserves its phase.
+  The overhead layer follows the fields that move the shadows across the hills.
+- In a storm a branching flash illuminates the inside of a bank. Optical depth controls
+  how much of the bright core gets through. Reduced flashing still suppresses the echo.
+  Use `&t=10&hour=4.8&air=towers&happen=flicker&happenAge=0.1` for the
+  [lightning frame](painted-ages-captures/december-cloud-lightning.jpg).
+- To reproduce the tower in the playground, use a 1280 × 720 viewport and append
+  `&t=10&hour=1&air=towers&look=-295,310,-1000,15` to `?effect=painted-ages`.
+  For the sunlit edge use `&t=10&hour=0&air=fair&look=300,301,-1000,13`.
+  For the bank in moonlight use `&t=10&hour=5&look=275,302,-1000,14`.
+
+### What play does to the scene
+
+| Trigger | Visual cue |
+| --- | --- |
+| Lock and hard drop | A short piece-coloured seam for a lock. A hard drop adds a pair of rings and a burst of mica. |
+| One, two and three lines | One band traces a shelf. Two meet from opposite slopes. Three separate in a fan with sprays at the sides. |
+| Four lines | A longer spectrum wave crests across the hills and four streams of pigment marble the river. |
+| Twist | A spiral lifts dust and grains from the middle distance. A twist without a clear raises a smaller funnel. |
+| Cascade, chain and release | Cleared rows persist in the rock. Chains gather shadow and rain. A rainbow follows a strong chain. |
+| Back-to-back | Narrow gold seams catch the light across successive clears. |
+| Level up | Light runs up the stairs to a gold spray above the roof while a marker band climbs through the rock. |
+| Perfect clear | Two high arcs frame the well while the light turns through the day and the clouds take on the strata colours. |
+| Game over | Dusk settles and paper lanterns rise past the eaves. |
+
+### Reproduction and limits
+
+- Run `npm run dev:playground` and open
+  `/playground.html?effect=painted-ages&demo=1&maxFps=30` for the one-minute loop.
+  Use `t=10` in place of `demo=1` for the opening comparison. Add
+  `event=perfect&eventAge=2.3` for the isolated perfect clear.
+- Rebuild terrain with `node scripts/painted-ages/bake-badlands.mjs`.
+  Run `scripts/blender/painted_ages_pavilion.py` in an empty Blender scene to regenerate
+  `painted-ages-pavilion-model.js`. Four rotations of one bay share the existing props draw.
+  The new mica flights use the existing particle pools and skip the additional sprays under reduced motion.
+- The current picker icon uses `t=10&hour=0.52&look=-119,156,-360,28` at 512 × 512 with a
+  circular clip and transparent corners. Regenerate its AVIF twin with
+  `node scripts/bake-theme-icon-runtime.mjs painted-ages` in an environment with Sharp available.
+- Checked the WebGPU playground and WebGL2 fallback, the quality tiers, reduced motion,
+  simulated phone, tablet and ultrawide views and the real solo board. Chrome DevTools captures
+  of the landscape, perfect clear, tablet thermal, cloud close-ups and lightning reported
+  no console warnings or errors.
+- On NVIDIA Blackwell, Chrome WebGPU at 1440 × 810 High with a 30 FPS cap, the demo recorded
+  521 frame intervals in 18 seconds after a three-second warmup. Frame interval was 34.1 ms
+  median and 38.2 ms at the 95th percentile. CPU time was 1.1 ms median and 1.7 ms at the
+  95th percentile. The 17 GPU render timestamps measured 0.75 ms median and 0.94 ms at
+  the 95th percentile. The frame intervals include the cap and browser scheduling.
+  This measures the isolated theme. Uncapped play and physical mobile hardware remain unmeasured.

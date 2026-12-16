@@ -13,6 +13,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    abs,
     clamp,
     dot,
     float,
@@ -116,6 +117,8 @@ export class NeonDuskPost {
         this.uGlitch = uniform(0);
         /** The iris: it closes a little as play heats, so the neon stays saturated. */
         this.uExposure = uniform(1);
+        this.card = uniform(new THREE.Vector4(-2, -2, 0, 0));
+        this.hud = uniform(new THREE.Vector4(-2, -2, 0, 0));
 
         this.bloomNode = null;
         if (look.bloom) {
@@ -141,7 +144,12 @@ export class NeonDuskPost {
 
         const withChroma = look.chroma === true;
         const outputFn = Fn(() => {
-            const g = this.uGlitch;
+            const cover = (box) => {
+                const gap = abs(screenUV.sub(box.xy)).sub(box.zw);
+                return float(1).sub(smoothstep(-0.008, 0.024, max(gap.x, gap.y)));
+            };
+            const calm = max(cover(this.card), cover(this.hud)).toVar();
+            const g = this.uGlitch.mul(float(1).sub(calm));
             const t = this.uTime;
             const st0 = screenUV;
             // ── Tape glitch: a few horizontal bands slip sideways for a moment. Photosensitivity
@@ -163,7 +171,7 @@ export class NeonDuskPost {
                 // VHS chroma: R and B pull apart toward the edges (and a lot during a glitch).
                 const r2 = dot(centered, centered);
                 // A whisper at rest (stronger, it fringed every neon line in the corners).
-                const split = centered.mul(r2.mul(0.0045).add(g.mul(0.012)));
+                const split = centered.mul(r2.mul(0.002).add(g.mul(0.008)));
                 const sr = sceneColor.sample(st.add(split)).r;
                 const sg = sceneColor.sample(st).g;
                 const sb = sceneColor.sample(st.sub(split)).b;
@@ -175,9 +183,10 @@ export class NeonDuskPost {
             const B = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bloomTex = this.bloomNode.getTextureNode();
-                B.assign(vec3(bloomTex.sample(st).rgb).mul(float(1.0).add(this.uBloomBoost.mul(0.35))));
+                B.assign(vec3(bloomTex.sample(st).rgb).mul(float(1.0).add(this.uBloomBoost.mul(0.12))));
             }
             const H = S.add(B).mul(this.uExposure).toVar();
+            H.mulAssign(float(1).sub(calm.mul(0.86)));
             // Mid-tone contrast before the tone map (the darks are left alone).
             const Lh = max(dot(H, LUMA), 1e-4);
             H.mulAssign(pow(Lh.div(0.2), float(0.12).mul(smoothstep(0.01, 0.07, Lh))));
@@ -212,11 +221,21 @@ export class NeonDuskPost {
         this.size = { width: 0, height: 0 };
     }
 
-    /**
-     * Per-frame uniforms (all optional). `exposure` is the iris (1 at rest); `bloomGain` scales
-     * the tier's bloom strength (1 at rest; a touch more as play heats).
-     */
+    /** Cache normalized centres and half extents when the layout changes. */
+    setLayout(board) {
+        const place = (u, r) => {
+            if (!r) u.value.set(-2, -2, 0, 0);
+            else u.value.set((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, (r.x1 - r.x0) / 2, (r.y1 - r.y0) / 2);
+        };
+        place(this.card, board);
+        place(this.hud, board?.hud);
+    }
+
     update(params) {
+        if (params.board !== this.lastBoard) {
+            this.setLayout(params.board);
+            this.lastBoard = params.board;
+        }
         if (params.time !== undefined) this.uTime.value = params.time;
         if (params.bloomBoost !== undefined) this.uBloomBoost.value = params.bloomBoost;
         if (params.glitch !== undefined) this.uGlitch.value = params.glitch;
