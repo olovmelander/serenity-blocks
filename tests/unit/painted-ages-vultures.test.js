@@ -14,7 +14,7 @@ import {
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import {
-    EYE, FIELDS, FIELD_ORDER, RIG, rigFor,
+    EYE, FIELDS, FIELD_ORDER, RIG, framedRig,
 } from '../../src/themes/painted-ages/painted-ages-core.js';
 import { decodeField, groundHeight } from '../../src/themes/painted-ages/painted-ages-field.js';
 import { HOURS, lightAt } from '../../src/themes/painted-ages/painted-ages-hours.js';
@@ -38,6 +38,7 @@ const source = (path) => readFileSync(new URL(`../../${path}`, import.meta.url),
 const FRAMES = {
     landscape: [[1600, 900], [1920, 1080], [1024, 768], [1280, 800], [1890, 900]],
     wide: [[2560, 1080], [3440, 1440], [3840, 1080]],
+    tablet: [[960, 960], [768, 1024], [850, 1000], [1190, 1000]],
     portrait: [[390, 844], [360, 800], [414, 736], [600, 844]],
 };
 /** The cycles of the timetable walked (five hours of play). */
@@ -90,7 +91,7 @@ describe('Painted Ages vulture lens and keep-out', () => {
     it('projects as the theme\'s own rest pose does, in every framing', () => {
         for (const aspect of [16 / 9, 4 / 3, 21 / 9, 32 / 9, 390 / 844, 0.6]) {
             const lens = vultureLens(aspect);
-            const rig = rigFor(aspect);
+            const rig = framedRig(aspect);
             for (const [x, y, z] of [[-212, 240, -486], [356, 280, -690], [-40, 178, -60], [20, 318, -560], [900, 20, -3000]]) {
                 const mine = lens.project(x, y, z);
                 const ndc = frameNdc(x, y, z, rig, aspect);
@@ -368,7 +369,7 @@ describe('Painted Ages vulture routes', () => {
 
     it('flies well clear of the land', () => {
         const place = [0, 0, 0, 0, 0, 0, 0];
-        for (const framing of ['landscape', 'portrait']) {
+        for (const framing of ['landscape', 'tablet', 'portrait']) {
             for (const kind of ['thermal', 'pass']) {
                 for (const { visit, name } of visits(kind, framing, 30)) {
                     for (let i = 0; i < visit.count; i += 1) {

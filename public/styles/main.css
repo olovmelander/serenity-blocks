@@ -1778,6 +1778,34 @@ body.serenity-hub-open .theme-container.active {
     overflow: hidden;
 }
 
+/* Echo the lanterns and dark lacquer of the overlook on the solo well. */
+body:has(#painted-ages-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffce91;
+    --sp-hue-rgb: 255, 206, 145;
+    --sp-wall: #d29d71;
+    --sp-wall-glow: rgb(255 165 91 / 22%);
+}
+
+body:has(#painted-ages-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) .single-player-stats-bar {
+    --sb-world-label: #f0cbb6;
+    --sb-text-faint: #d5c7d7;
+    border-color: rgb(246 188 130 / 52%);
+    background:
+        linear-gradient(90deg, transparent, #dd7455 16%, #f6cf89 43%, #98cac6 71%, transparent) top center / 94% 2px no-repeat,
+        radial-gradient(ellipse at 0% 0%, rgb(175 81 53 / 24%), transparent 68%),
+        linear-gradient(155deg, #251c2cfa, #111526fa);
+}
+
+body:has(#painted-ages-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-card #phaser-game-container {
+    background: linear-gradient(180deg, rgb(29 20 38 / 74%), rgb(21 17 31 / 88%) 21%, rgb(12 17 28 / 94%));
+}
+
 /* --- High Coast Theme (the rising land over a pine archipelago: a WebGPU canvas, src/themes/high-coast/) --- */
 #high-coast-theme {
     background: #41587a;

@@ -5,7 +5,7 @@
  * The boardwalk follows the spur's real crest (found on the baked land, not on the plan): a deck
  * where the crest is gentle, flights of steps where it climbs, posts down to the ground, two
  * rails, and a lamp every twenty-odd metres. The pavilion stands square on its levelled terrace,
- * turned to the eye: a stone base with steps, eight red lacquered columns, a beam ring with
+ * turned to the eye: a stone base with steps, red lacquered columns, a beam ring with
  * brackets, a double hip roof with upturned corners in dark tile, a gold finial and four red
  * lanterns under the eaves.
  *
@@ -29,6 +29,7 @@ import {
     dot,
     float,
     fract,
+    fwidth,
     max,
     mix,
     normalWorld,
@@ -40,8 +41,9 @@ import {
     vec4,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { EYE, clamp as clampJs } from './painted-ages-core.js';
+import { EYE, clamp as clampJs, lerp } from './painted-ages-core.js';
 import { groundHeight } from './painted-ages-field.js';
+import { BAY_XYZ, BAY_FACES } from './painted-ages-pavilion-model.js';
 import { PAVILION, SPUR } from './painted-ages-plan.js';
 import { aerial, cloudShadow } from './painted-ages-light.js';
 import { shadowAt } from './painted-ages-shadow.js';
@@ -50,17 +52,18 @@ import { drainSteps, stepClock } from '../shared/build-steps.js';
 
 /** Surface kinds (the `aKind` attribute). */
 export const KIND = Object.freeze({
-    wood: 0, lacquer: 1, tile: 2, gold: 3, stone: 4, lantern: 5, lamp: 6, darkWood: 7,
+    wood: 0, lacquer: 1, tile: 2, gold: 3, stone: 4, lantern: 5, lamp: 6, darkWood: 7, screen: 8,
 });
 const KIND_COLOUR = [
-    [0.36, 0.22, 0.13], // weathered timber
-    [0.5, 0.06, 0.04], // red lacquer
-    [0.11, 0.11, 0.12], // dark tile
+    [0.38, 0.19, 0.084], // weathered timber
+    [0.64, 0.055, 0.017], // red lacquer
+    [0.028, 0.085, 0.092], // dark tile
     [0.78, 0.55, 0.18], // gold
     [0.46, 0.42, 0.38], // stone
     [0.75, 0.12, 0.06], // lantern paper
     [0.9, 0.7, 0.4], // lamp glass
-    [0.18, 0.11, 0.07], // dark timber (undersides, brackets)
+    [0.082, 0.031, 0.022], // dark timber (undersides, brackets)
+    [0.98, 0.49, 0.17], // amber paper screens
 ];
 
 /**
@@ -77,7 +80,8 @@ function lampGlow(u, order) {
     const lit = smoothstep(order.mul(0.6), order.mul(0.6).add(0.4), u.lamps);
     const d = order.sub(u.lampRun.x).div(0.11);
     const flare = exp(d.mul(d).negate()).mul(u.lampRun.y);
-    return max(lit, flare);
+    const dusk = float(1.0).sub(smoothstep(0.07, 0.34, u.sunDir.y));
+    return max(max(lit, dusk.mul(0.32)), flare.mul(1.6));
 }
 
 /** A box between two corners in local space, kind-tagged. */
@@ -85,14 +89,18 @@ function box(w, h, d, x, y, z, kind, rotY = 0) {
     const g = new THREE.BoxGeometry(w, h, d);
     if (rotY) g.rotateY(rotY);
     g.translate(x, y, z);
-    return tag(g, kind);
+    return tag(g, kind, kind === KIND.wood && w > 1 ? 1 : 0);
 }
 
-function tag(geometry, kind) {
+function tag(geometry, kind, planks = 0) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
-    g.deleteAttribute('uv');
     const n = g.attributes.position.count;
     const kinds = new Float32Array(n).fill(kind);
+    // Reserve the low fraction of kind zero for the board coordinate along each deck.
+    if (planks > 0) {
+        for (let i = 0; i < n; i++) kinds[i] = (g.attributes.uv.getY(i) * planks) / 128;
+    }
+    g.deleteAttribute('uv');
     g.setAttribute('aKind', new THREE.BufferAttribute(kinds, 1));
     return g;
 }
@@ -103,114 +111,47 @@ function beam(a, b, w, h, kind) {
     const dy = b.y - a.y;
     const dz = b.z - a.z;
     const len = Math.hypot(dx, dy, dz);
-    const g = new THREE.BoxGeometry(w, h, len);
+    const deck = w > 1 && kind === KIND.wood;
+    const g = new THREE.BoxGeometry(w, h, deck ? len + 0.15 : len);
     const m = new THREE.Matrix4();
     const dir = new THREE.Vector3(dx, dy, dz).normalize();
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
-    m.compose(new THREE.Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), q, new THREE.Vector3(1, 1, 1));
+    // Keep the cross-section level even where the stair runs almost exactly north.
+    const across = Math.hypot(dx, dz) > 1e-6 ? new THREE.Vector3(dz, 0, -dx).normalize() : new THREE.Vector3(1, 0, 0);
+    m.makeBasis(across, new THREE.Vector3().crossVectors(dir, across), dir);
+    m.setPosition((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
     g.applyMatrix4(m);
-    return tag(g, kind);
+    return tag(g, kind, deck ? Math.min(28, Math.round(len / 0.38)) : 0);
 }
 
 // ── The pavilion ──────────────────────────────────────────────────────────────────
 
-/**
- * A hip roof with upturned corners, as a grid over four faces: rings from the eave (t = 0) to the
- * top (t = 1) with a concave profile; corners lift as they reach the eave.
- */
-function hipRoof({
-    half, top, rise, lift, y0, rings = 10, perSide = 12, apexHalf = 0.25,
-}) {
-    const pos = [];
-    const idx = [];
-    const ringCount = rings + 1;
-    const around = perSide * 4;
-    for (let r = 0; r < ringCount; r++) {
-        const t = r / rings;
-        // Concave: steep near the top, flattening to the eave.
-        const s = half + (apexHalf - half) * (1 - (1 - t) ** 1.6);
-        const y = y0 + rise * t ** 1.35 * (1 - 0.15 * (1 - t)) + (top ? 0 : 0);
-        for (let k = 0; k < around; k++) {
-            const side = Math.floor(k / perSide);
-            const f = (k % perSide) / perSide;
-            const a = -1 + 2 * f;
-            let x;
-            let z;
-            if (side === 0) { x = a; z = 1; } else if (side === 1) { x = 1; z = -a; } else if (side === 2) { x = -a; z = -1; } else { x = -1; z = a; }
-            const corner = Math.max(Math.abs(x), Math.abs(z)) * Math.min(Math.abs(x), Math.abs(z));
-            const up = lift * corner ** 2.2 * (1 - t) ** 2;
-            pos.push(x * s, y + up, z * s);
-        }
-    }
-    for (let r = 0; r < rings; r++) {
-        for (let k = 0; k < around; k++) {
-            const a = r * around + k;
-            const b = r * around + ((k + 1) % around);
-            const c = a + around;
-            const d = b + around;
-            idx.push(a, c, b, b, c, d);
-        }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return tag(g, KIND.tile);
-}
-
-function pavilionParts(glows = []) {
+/** Four Blender bays round one clear entrance. Expand flat faces into the walk's shared mesh. */
+function pavilionParts(glows) {
     const parts = [];
-    // Stone base: two tiers and a flight of steps toward the eye (+z local).
     parts.push(box(9.6, 0.55, 9.6, 0, 0.275, 0, KIND.stone));
-    parts.push(box(8.6, 0.35, 8.6, 0, 0.725, 0, KIND.stone));
-    for (let s = 0; s < 4; s++) parts.push(box(3.2, 0.2, 0.42, 0, 0.1 + s * 0.2, 5.15 + (3 - s) * 0.4, KIND.stone));
-    // Eight columns: four corners and four between.
-    const colH = 3.5;
-    const at = [[-3.4, -3.4], [3.4, -3.4], [3.4, 3.4], [-3.4, 3.4], [0, -3.4], [3.4, 0], [0, 3.4], [-3.4, 0]];
-    for (const [x, z] of at) {
-        const c = new THREE.CylinderGeometry(0.2, 0.23, colH, 10);
-        c.translate(x, 0.9 + colH / 2, z);
-        parts.push(tag(c, KIND.lacquer));
-        parts.push(box(0.55, 0.18, 0.55, x, 0.99, z, KIND.stone));
+    parts.push(box(8.6, 0.4, 8.6, 0, 0.75, 0, KIND.stone));
+    for (let s = 0; s < 4; s++) parts.push(box(3, 0.23, 0.47, 0, 0.12 + s * 0.21, 4.5 + (3 - s) * 0.45, KIND.stone));
+
+    const xyz = new Float32Array((BAY_FACES.length / 4) * 9);
+    const kinds = new Float32Array(xyz.length / 3);
+    for (let i = 0; i < BAY_FACES.length; i += 4) {
+        const surface = BAY_FACES[i + 3];
+        for (let c = 0; c < 3; c++) {
+            const v = (i / 4) * 3 + c;
+            const from = BAY_FACES[i + c] * 3;
+            for (let j = 0; j < 3; j++) xyz[v * 3 + j] = BAY_XYZ[from + j] * 0.001;
+            kinds[v] = surface === KIND.lantern ? surface + ORDER_STEP : surface;
+        }
     }
-    // Railing between the columns (low red balustrade), open at the front steps.
-    const rail = (x0, z0, x1, z1) => parts.push(beam({ x: x0, y: 1.55, z: z0 }, { x: x1, y: 1.55, z: z1 }, 0.1, 0.1, KIND.lacquer));
-    rail(-3.4, -3.4, 3.4, -3.4);
-    rail(3.4, -3.4, 3.4, 3.4);
-    rail(-3.4, -3.4, -3.4, 3.4);
-    rail(-3.4, 3.4, -1.2, 3.4);
-    rail(1.2, 3.4, 3.4, 3.4);
-    // Beam ring and brackets.
-    const by = 0.9 + colH;
-    parts.push(box(7.4, 0.32, 0.32, 0, by, 3.4, KIND.lacquer));
-    parts.push(box(7.4, 0.32, 0.32, 0, by, -3.4, KIND.lacquer));
-    parts.push(box(0.32, 0.32, 7.4, 3.4, by, 0, KIND.lacquer));
-    parts.push(box(0.32, 0.32, 7.4, -3.4, by, 0, KIND.lacquer));
-    parts.push(box(7.9, 0.22, 7.9, 0, by + 0.3, 0, KIND.darkWood));
-    for (const [x, z] of at) parts.push(box(0.6, 0.3, 0.6, x * 1.05, by + 0.45, z * 1.05, KIND.darkWood));
-    // Lower roof, a band of wall, upper roof.
-    parts.push(hipRoof({
-        half: 6.1, rise: 1.5, lift: 1.1, y0: by + 0.55, apexHalf: 4.0,
-    }));
-    parts.push(box(4.4, 1.0, 4.4, 0, by + 2.5, 0, KIND.lacquer));
-    parts.push(hipRoof({
-        half: 4.7, rise: 2.5, lift: 0.95, y0: by + 2.95, apexHalf: 0.2,
-    }));
-    // Finial.
-    const ball = new THREE.SphereGeometry(0.32, 10, 8);
-    ball.translate(0, by + 5.65, 0);
-    parts.push(tag(ball, KIND.gold));
-    const spike = new THREE.ConeGeometry(0.12, 1.0, 8);
-    spike.translate(0, by + 6.3, 0);
-    parts.push(tag(spike, KIND.gold));
-    // Lanterns under the lower eave's corners.
-    for (const [x, z] of [[-4.6, -4.6], [4.6, -4.6], [4.6, 4.6], [-4.6, 4.6]]) {
-        const l = new THREE.SphereGeometry(0.42, 10, 8);
-        l.scale(1, 1.25, 1);
-        l.translate(x, by - 0.2, z);
-        parts.push(tag(l, KIND.lantern + ORDER_STEP));
-        glows.push([x, by - 0.2, z, 3.2, 0, 1]);
-        parts.push(box(0.04, 0.6, 0.04, x, by + 0.3, z, KIND.darkWood));
+    const bay = new THREE.BufferGeometry();
+    bay.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
+    bay.setAttribute('aKind', new THREE.BufferAttribute(kinds, 1));
+    bay.computeVertexNormals();
+    for (let i = 0; i < 4; i++) {
+        const yaw = i * Math.PI * 0.5;
+        parts.push(i === 0 ? bay : bay.clone().rotateY(yaw));
+        const l = new THREE.Vector3(4.86, 4.36, 4.86).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        glows.push([l.x, l.y, l.z, 4.4, 0, 1]);
     }
     return parts;
 }
@@ -224,7 +165,7 @@ function pavilionParts(glows = []) {
 export function findCrest(fields, step = 2.2) {
     const ground = (x, z) => groundHeight(fields, x, z, true);
     const pts = [];
-    const posts = SPUR.slice(0, 6);
+    const posts = SPUR.slice(0, -1);
     for (let i = 0; i < posts.length - 1; i++) {
         const a = posts[i];
         const b = posts[i + 1];
@@ -260,10 +201,16 @@ export function findCrest(fields, step = 2.2) {
         }
     }
     // Start a few metres out from the eye (the platform is below the frame) and end at the steps.
-    const start = pts.findIndex((p) => Math.hypot(p.x - EYE.x, p.z - EYE.z) > 30);
+    const start = pts.findIndex((p) => Math.hypot(p.x - EYE.x, p.z - EYE.z) > 26);
     const stop = pts.findIndex((p) => Math.hypot(p.x - PAVILION.x, p.z - PAVILION.z) < 10);
     const run = pts.slice(Math.max(0, start), stop > 0 ? stop : pts.length);
-    for (const p of run) p.y = ground(p.x, p.z);
+    // Ease the last few metres onto the centre of the pavilion's entrance steps.
+    for (const p of run) {
+        const along = (p.z - PAVILION.z) / Math.cos(PAVILION.yaw);
+        const target = PAVILION.x + along * Math.sin(PAVILION.yaw);
+        p.x += (target - p.x) * clampJs((38 - along) / 22, 0, 1);
+        p.y = ground(p.x, p.z);
+    }
     return run;
 }
 
@@ -274,7 +221,7 @@ const PROPS_SLICE_MS = 8;
 function* boardwalkPartsSteps(fields, crest, glows = [], clock = stepClock(PROPS_SLICE_MS), rail = []) {
     const parts = [];
     const ground = (x, z) => groundHeight(fields, x, z, true);
-    const width = 1.7;
+    const width = 2.85;
     const lift = 0.45;
     // The deck's height runs smoothly along the crest: no lower than the ground under its edges.
     const deck = crest.map((p, i) => {
@@ -290,7 +237,42 @@ function* boardwalkPartsSteps(fields, crest, glows = [], clock = stepClock(PROPS
             x: p.x, z: p.z, y: Math.max(p.y, edge) + lift, sx, sz,
         };
     });
-    let sinceLamp = 0;
+    function railing(a, b, post) {
+        for (const side of [-1, 1]) {
+            const o = side * (width * 0.5 + 0.04);
+            const pa = { x: a.x + a.sx * o, z: a.z + a.sz * o };
+            const pb = { x: b.x + b.sx * o, z: b.z + b.sz * o };
+            if (post) {
+                const gy = ground(pa.x, pa.z) - 0.3;
+                parts.push(beam({ ...pa, y: gy }, { ...pa, y: a.y + 1.05 }, 0.15, 0.15, KIND.darkWood));
+            }
+            parts.push(beam({ ...pa, y: a.y + 1 }, { ...pb, y: b.y + 1 }, 0.12, 0.11, KIND.lacquer));
+            parts.push(beam({ ...pa, y: a.y + 0.55 }, { ...pb, y: b.y + 0.55 }, 0.08, 0.085, KIND.wood));
+        }
+    }
+
+    // Run the deck and both rails past the lower frame edge, even on a tall display.
+    const first = deck[0];
+    const distance = Math.hypot(first.x, first.z);
+    const approach = {
+        x: first.x * 0.23, z: first.z * 0.23, sx: -first.z / distance, sz: first.x / distance,
+    };
+    approach.y = ground(approach.x, approach.z) + lift;
+    // Divide the long approach into normal spans so the plank spacing matches the walk.
+    let prev = approach;
+    for (let k = 1; k <= 4; k++) {
+        const next = {
+            x: lerp(approach.x, first.x, k / 4),
+            y: lerp(approach.y, first.y, k / 4),
+            z: lerp(approach.z, first.z, k / 4),
+            sx: lerp(approach.sx, first.sx, k / 4),
+            sz: lerp(approach.sz, first.sz, k / 4),
+        };
+        parts.push(beam(prev, next, width, 0.14, KIND.wood));
+        railing(prev, next, true);
+        prev = next;
+    }
+    let sinceLamp = 19;
     for (let i = 0; i < deck.length - 1; i++) {
         if (clock.due()) {
             yield 'boardwalk';
@@ -321,34 +303,25 @@ function* boardwalkPartsSteps(fields, crest, glows = [], clock = stepClock(PROPS
                 parts.push(beam({ x: a.x + a.sx * o, y: a.y - 0.15, z: a.z + a.sz * o }, { x: b.x + b.sx * o, y: b.y - 0.15, z: b.z + b.sz * o }, 0.08, 0.24, KIND.darkWood));
             }
         }
-        // Posts and rails on both sides.
-        for (const side of [-1, 1]) {
-            const o = side * (width * 0.5 + 0.04);
-            const pa = { x: a.x + a.sx * o, z: a.z + a.sz * o };
-            const pb = { x: b.x + b.sx * o, z: b.z + b.sz * o };
-            if (i % 2 === 0) {
-                const gy = ground(pa.x, pa.z) - 0.3;
-                parts.push(beam({ x: pa.x, y: gy, z: pa.z }, { x: pa.x, y: a.y + 1.05, z: pa.z }, 0.1, 0.1, KIND.darkWood));
-            }
-            parts.push(beam({ x: pa.x, y: a.y + 1.0, z: pa.z }, { x: pb.x, y: b.y + 1.0, z: pb.z }, 0.07, 0.07, KIND.wood));
-            parts.push(beam({ x: pa.x, y: a.y + 0.55, z: pa.z }, { x: pb.x, y: b.y + 0.55, z: pb.z }, 0.05, 0.05, KIND.wood));
-        }
+        railing(a, b, i % 2 === 0);
         sinceLamp += run;
-        const o = (width * 0.5 + 0.1);
+        const o = width * 0.5 + 0.06;
         const px = a.x + a.sx * o;
         const pz = a.z + a.sz * o;
         // The line the pennants follow: the walk's lamp side, post by post.
         rail.push({
-            x: px, y: a.y, z: pz, lamp: sinceLamp > 22,
+            x: px, y: a.y, z: pz, lamp: sinceLamp > 18,
         });
-        if (sinceLamp > 22) {
+        if (sinceLamp > 18) {
             sinceLamp = 0;
-            parts.push(beam({ x: px, y: a.y, z: pz }, { x: px, y: a.y + 1.9, z: pz }, 0.1, 0.1, KIND.darkWood));
+            parts.push(beam({ x: px, y: a.y, z: pz }, { x: px, y: a.y + 1.9, z: pz }, 0.15, 0.15, KIND.lacquer));
             // How far along the walk this lamp stands (0 by the eye … just under 1 at the top).
             const order = Math.min(0.95, i / Math.max(1, deck.length - 1));
-            parts.push(box(0.26, 0.34, 0.26, px, a.y + 2.05, pz, KIND.lamp + ORDER_STEP * order));
-            glows.push([px, a.y + 2.05, pz, 1.6, 1, order]);
-            parts.push(box(0.34, 0.06, 0.34, px, a.y + 2.25, pz, KIND.darkWood));
+            parts.push(box(0.42, 0.58, 0.42, px, a.y + 2.18, pz, KIND.lamp + ORDER_STEP * order, yaw));
+            glows.push([px, a.y + 2.18, pz, 2.15, 1, order]);
+            parts.push(box(0.55, 0.12, 0.55, px, a.y + 1.87, pz, KIND.lacquer, yaw));
+            parts.push(box(0.66, 0.09, 0.66, px, a.y + 2.5, pz, KIND.darkWood, yaw));
+            parts.push(box(0.38, 0.13, 0.38, px, a.y + 2.6, pz, KIND.gold, yaw));
         }
     }
     return parts;
@@ -378,11 +351,11 @@ export function* createPropsSteps(u, t, tier, fields) {
     const pavGlows = [];
     const pav = pavilionParts(pavGlows);
     const ground = groundHeight(fields, PAVILION.x, PAVILION.z, true);
-    // A grand pavilion (a third larger than life-size plans): it must read as the landmark.
+    // Leave the whole foot of the pavilion within its level terrace.
     const place = new THREE.Matrix4().compose(
         new THREE.Vector3(PAVILION.x, ground - 0.3, PAVILION.z),
         new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), PAVILION.yaw),
-        new THREE.Vector3(1.3, 1.3, 1.3),
+        new THREE.Vector3().setScalar(PAVILION.scale),
     );
     for (const g of pav) g.applyMatrix4(place);
     const v = new THREE.Vector3();
@@ -410,10 +383,14 @@ export function* createPropsSteps(u, t, tier, fields) {
             albedo.assign(mix(albedo, vec3(KIND_COLOUR[i][0], KIND_COLOUR[i][1], KIND_COLOUR[i][2]), is(i)));
         }
         // Timber grain and weathering: planks and posts are not one flat brown.
-        const grain = texture(t.noise, P.xz.mul(0.35)).a;
-        albedo.mulAssign(mix(float(1.0), grain.mul(0.5).add(0.75), is(KIND.wood).add(is(KIND.darkWood))));
+        const plank = k.mul(128.0);
+        const joint = fract(plank).sub(0.5).abs();
+        const cut = smoothstep(0.37, 0.5, joint).mul(fwidth(plank).mul(1.7).oneMinus().clamp(0, 1));
+        const grain = texture(t.noise, vec2(P.x.mul(0.026), P.z.mul(0.23))).g;
+        albedo.mulAssign(float(1.0).sub(cut.mul(0.64).mul(is(KIND.wood))));
+        albedo.mulAssign(mix(float(1.0), grain.mul(0.84).add(0.59), is(KIND.wood).add(is(KIND.darkWood))));
         // Tile courses on the roof.
-        const course = fract(P.y.mul(4.0));
+        const course = fract(P.y.mul(2.4));
         albedo.mulAssign(mix(float(1.0), smoothstep(0.0, 0.25, course).mul(0.35).add(0.75), is(KIND.tile)));
         const n = normalize(normalWorld);
         const L = u.sunDir;
@@ -436,7 +413,13 @@ export function* createPropsSteps(u, t, tier, fields) {
         const glowKind = is(KIND.lantern).add(is(KIND.lamp));
         const burning = lampGlow(u, fract(k).div(ORDER_STEP));
         const glow = mix(vec3(1.6, 0.42, 0.12), vec3(2.2, 1.35, 0.6), is(KIND.lamp)).mul(burning).mul(glowKind);
-        lit.addAssign(glow.mul(4.0));
+        lit.addAssign(glow.mul(2.45));
+        lit.addAssign(vec3(1.3, 0.41, 0.08).mul(is(KIND.screen)).mul(u.lamps.add(0.3)));
+        lit.addAssign(vec3(0.26, 0.14, 0.045).mul(is(KIND.gold)));
+        // Catch the passing level-up flare on the tiles as it reaches the summit.
+        const arrival = u.lampRun.x.sub(1.0).div(0.12);
+        const fire = exp(arrival.mul(arrival).negate()).mul(u.lampRun.y);
+        lit.addAssign(vec3(1.0, 0.42, 0.085).mul(fire).mul(is(KIND.gold).add(is(KIND.tile).mul(0.22))));
         return vec4(aerial(u, P, lit), 1.0);
     })();
     const mesh = new THREE.Mesh(geometry, material);
@@ -507,10 +490,12 @@ function createHalos(u, glows) {
     material.colorNode = vec4(0.0, 0.0, 0.0, 1.0);
     material.outputNode = Fn(() => {
         const r = length(corner);
-        const fall = exp(r.mul(r).mul(-5.5)).sub(0.004).max(0.0);
+        const fall = exp(r.mul(r).mul(-6.5)).add(exp(r.mul(r).mul(-42.0)).mul(1.4)).sub(0.002).max(0.0);
         const lamp = centre.w.lessThan(0.0).select(1.0, 0.0);
         const tint = mix(vec3(1.4, 0.32, 0.08), vec3(1.5, 0.95, 0.42), lamp);
-        return vec4(tint.mul(fall).mul(lampGlow(u, attribute('aOrder', 'float'))).mul(0.9), 0.0);
+        const order = attribute('aOrder', 'float');
+        const sizeFade = smoothstep(0.0, 0.34, order).mul(0.62).add(0.23);
+        return vec4(tint.mul(fall).mul(lampGlow(u, order)).mul(sizeFade), 0.0);
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'PaintedAgesHalos';

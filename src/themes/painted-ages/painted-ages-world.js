@@ -51,7 +51,7 @@
 import * as THREE from 'three/webgpu';
 import {
     DEG, EYE, FIELDS, FIELD_ORDER, PIECE_COLORS, RECORD_ROWS, RIG, StrataRecord, TAU, TIMING, approach, buildBeds,
-    clamp, hexToLinear, lerp, mulberry32, rigFor, smooth, smoother, strataG,
+    clamp, framedRig, hexToLinear, lerp, mulberry32, smooth, smoother, strataG,
 } from './painted-ages-core.js';
 import {
     HOURS, HOUR_COUNT, HourWheel, blendLight, copyLight, createLight, lightAt,
@@ -72,7 +72,7 @@ import {
 import { PAVILION, RIVER_LENGTH } from './painted-ages-plan.js';
 import { DEVIL_LIFE, DevilTable, createDevils } from './painted-ages-devils.js';
 import { createPropsSteps } from './painted-ages-props.js';
-import { createCumulus } from './painted-ages-cumulus.js';
+import { createCumulus, prepareCumulusSteps } from './painted-ages-cumulus.js';
 import { createPoplars } from './painted-ages-life.js';
 import { createVultures } from './painted-ages-vultures.js';
 import { EventTables, MOTE_KIND, Motes } from './painted-ages-fx.js';
@@ -87,7 +87,7 @@ import { flashScale } from '../../utils/photosensitivity.js';
 
 export const PAINTED_AGES_PARTS = Object.freeze(['land', 'sky', 'props', 'cumulus', 'poplars', 'devils', 'vultures', 'motes']);
 export const REST_RIG = Object.freeze({ near: RIG.near, far: RIG.far });
-export const fovForAspect = (aspect) => rigFor(aspect).fov;
+export const fovForAspect = (aspect) => framedRig(aspect).fov;
 
 const COUNTERS = ['locks', 'hardDrops', 'clears', 'lines', 'quads', 'twists', 'perfects', 'chainSteps', 'releases', 'b2bSteps', 'levelUps', 'gameOvers', 'mornings'];
 const emptyCounts = () => Object.fromEntries(COUNTERS.map((k) => [k, 0]));
@@ -99,7 +99,8 @@ export const RECORD_TOP = 150;
 const SNAPSHOT = Object.freeze([
     'time', 'level', 'combo', 'peak', 'b2b', 'wetLevel', 'showerPower', 'showerFront', 'bowAt', 'bowStrength', 'bowSecond',
     'bowSince', 'bowSecondShown', 'perfectAt', 'duskFrom', 'duskTarget', 'duskAt', 'sheenLevel', 'floodAt', 'floodEnd',
-    'floodFront', 'depositAt', 'settleFrom', 'freshRows', 'lastLockAt', 'windDrift', 'nod', 'zoom', 'warmth', 'floodHead',
+    'floodFront', 'depositAt', 'settleFrom', 'freshRows', 'lastLockAt', 'windDrift', 'boilLag',
+    'nod', 'zoom', 'warmth', 'floodHead',
     'veinAt', 'spinAt', 'spinsDone', 'spinCounted', 'bowDueAt', 'lampRunAt', 'shiftFrom', 'shiftTo', 'shiftAt', 'stormFlickerAt', 'lanternsAt',
 ]);
 /** A perfect clear's age: the day wheels round once in this long (s). */
@@ -179,9 +180,10 @@ const SURGE_SCALARS = Object.freeze(['shown', 'shownAt', 'fever', 'feverAt', 'st
 /** Rows of a field's texture data prepared per step (a 1024-post field: four steps). */
 const FIELD_ROWS_PER_STEP = 256;
 
-/** Everything heavy a world needs once the fields are read: the mesh and the field textures. */
+/** Prepare the cloud volumes, terrain mesh and field textures before creating GPU resources. */
 function* prepareSteps(quality, fields) {
     const tier = tierFor(quality);
+    const clouds = yield* prepareCumulusSteps(tier.banks);
     const positions = yield* fanPositionSteps(fields, tier.fanCols, tier.fanRows);
     const textures = {};
     for (const name of FIELD_ORDER) {
@@ -196,15 +198,13 @@ function* prepareSteps(quality, fields) {
         textures[name] = data;
     }
     return {
-        quality, fields, positions, textures, source: fields.source,
+        quality, fields, positions, textures, clouds, source: fields.source,
     };
 }
 
 /**
- * The prepared land read from the baked assets, kept for the session per quality: its fields,
- * mesh positions and texture data are only read once built, and reading, decoding and preparing
- * them again cost a revisit ~85 ms. (A land drawn from the plan, when an asset could not be read,
- * is not kept: the next visit tries the assets again.)
+ * Share read-only fields, clouds, mesh positions and texture data across visits
+ * at the same quality. If loading failed, the next visit retries the assets.
  */
 const keptPrepared = new Map();
 
@@ -361,6 +361,7 @@ export class PaintedAgesWorld {
         // The deck's drift carries what the weather's winds have added up to now (a seek lands
         // on the sky a live run would have reached).
         this.windDrift = airDrift(time);
+        this.boilLag = 0;
         this.nod = 0;
         this.zoom = 0;
         this.warmth = 0;
@@ -450,7 +451,7 @@ export class PaintedAgesWorld {
         yield 'props';
         this.addPart('poplars', poplars);
         this.addPart('sky', createSky(this.u, this.textures, tier));
-        this.addPart('cumulus', createCumulus(this.u, this.textures, tier, tier.banks));
+        this.addPart('cumulus', createCumulus(this.u, this.textures, tier, prepared.clouds));
         this.addPart('devils', createDevils(this.u, this.textures));
         this.addPart('vultures', createVultures(this.u, this.textures, tier, this.fields));
         this.motes = new Motes(this.u, tier.motes);
@@ -498,7 +499,11 @@ export class PaintedAgesWorld {
 
     /** The rest pose plus a slow breath of the lens and the pointer's parallax. */
     pose(camera, time, pointerX = 0, pointerY = 0) {
-        const rig = rigFor(this.aspect);
+        if (this.rigAspect !== this.aspect) {
+            this.rig = framedRig(this.aspect);
+            this.rigAspect = this.aspect;
+        }
+        const { rig } = this;
         camera.aspect = this.aspect;
         camera.fov = rig.fov;
         camera.near = RIG.near;
@@ -510,7 +515,7 @@ export class PaintedAgesWorld {
         // hand), and in a fever it leans in over the valley (update() eases both).
         const pitch = rig.pitch
             + move * (Math.sin((TAU * time) / 53) * 0.12 - clamp(pointerY, -1, 1) * 0.25 - this.nod);
-        if (move && this.zoom > 0) camera.fov = rig.fov * (1 - 0.045 * this.zoom);
+        if (move && this.zoom > 0) camera.fov *= 1 - 0.045 * this.zoom;
         camera.rotation.set(pitch * DEG, -yaw * DEG, 0, 'YXZ');
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();
@@ -610,8 +615,18 @@ export class PaintedAgesWorld {
     /** A land point for an event, trying nearby rows of the screen if the first ray finds none. */
     landSite(u, row) {
         const p = this.sitePoint(u, row);
+        if (this.aspect < 0.75) {
+            // Rays through the path can meet the overlook before 80 m. Stay in the strip
+            // below the card and walk across to the open valley on its right.
+            for (let k = 0; k <= 6; k++) {
+                const x = lerp(p.x, 0.96, k / 6);
+                const hit = this.landAt(x, p.y) || this.landAt(x, 0.985);
+                if (hit) return hit;
+            }
+            return null;
+        }
         // Try the point, then a little above and below it in turn.
-        for (let k = 0; k < 9; k++) {
+        for (let k = 0; k < 15; k++) {
             const step = Math.ceil(k / 2) * 0.045 * (k % 2 ? -1 : 1);
             const hit = this.landAt(p.x, Math.min(0.99, Math.max(0.3, p.y + step)));
             if (hit) return hit;
@@ -690,6 +705,47 @@ export class PaintedAgesWorld {
         }
     }
 
+    /**
+     * A fan of mica rising off a bed. Each flight follows a parabola back to its starting
+     * height. The apex subtends the same angle on a near shoulder as on a distant ridge.
+     * Reserve only a fraction of the existing pigment pool, even for the final seven colours.
+     */
+    micaFan(p, colours, {
+        height, width, delay = 0, flight = 2, count = 48,
+    }) {
+        if (!p || !this.motes || this.reducedMotion) return;
+        const pool = this.motes;
+        pool.now = this.time;
+        const r = this.random;
+        const n = Math.min(count, Math.floor(pool.pigmentSlots * 0.12));
+        const scale = Math.min(2200, p.distance);
+        for (let i = 0; i < n; i++) {
+            const stream = i % colours.length;
+            const t = (stream + r() * 0.55 + 0.225) / colours.length;
+            const fan = 2 * t - 1;
+            const reach = 0.58 + 0.49 * r();
+            const top = scale * height * reach * (1 - 0.44 * fan * fan);
+            const life = flight * (0.82 + 0.34 * r());
+            const rgb = colours[stream];
+            pool.spawn({
+                x: p.x,
+                y: p.y + scale * 0.004,
+                z: p.z,
+                vx: (scale * width * fan * 2) / life,
+                vy: (4 * top) / life,
+                vz: (scale * (0.02 + r() * 0.05)) / life,
+                rise: (-8 * top) / (life * life),
+                born: this.time + delay + Math.abs(fan) * 0.2 + r() * flight * 0.18,
+                life,
+                rgb,
+                kind: MOTE_KIND.mica,
+                size: scale * (0.004 + r() * 0.0065),
+                seed: r(),
+                swirl: scale * 0.0025,
+            });
+        }
+    }
+
     // ── Gameplay ──────────────────────────────────────────────────────────────────
 
     onLock(context = {}) {
@@ -728,12 +784,15 @@ export class PaintedAgesWorld {
         const scale = clamp(p.distance / 250, 0.5, 6);
         this.puff(p, rgb, {
             count: Math.round((hard ? 70 : 40) * (1 + 0.4 * pace)),
-            spread: 3 * scale,
-            rise: 3 * scale,
-            size: 1.5 * scale,
+            spread: 4 * scale,
+            rise: 5 * scale,
+            size: 1.9 * scale,
             life: 3.4,
         });
         if (hard) {
+            this.micaFan(p, [rgb, MICA, rgb], {
+                height: 0.067, width: 0.062, flight: 1.15, count: 28,
+            });
             this.puff(p, rgb, {
                 count: 22, spread: 9 * scale, rise: 7 * scale, size: 1.1 * scale, life: 1.6, kind: MOTE_KIND.spark,
             });
@@ -767,13 +826,19 @@ export class PaintedAgesWorld {
         const b2b = context.b2b === true;
         const strength = 2.4 + Math.min(4, combo - 1) * 0.3 + Math.min(6, Math.max(0, combo - 5)) * 0.12
             + depth * 0.35 + (b2b ? 0.5 : 0);
+        const colours = [];
         for (let k = 0; k < lines; k++) {
             const rgb = this.rowColour(codes, k).slice();
+            colours.push(rgb);
             this.feedRiver(rgb);
             if (b2b) for (let c = 0; c < 3; c++) rgb[c] += (MICA[c] - rgb[c]) * 0.35;
+            // A single traces a shelf. Two meet from opposite slopes. Three open from
+            // one seam into a fan. The fourth releases the much longer spectrum tide.
+            const falling = lines === 2 && k === 1;
+            const speed = lines === 3 ? 181 - k * 46 : 120;
             this.tables.addWave({
-                g0: -130 - k * 11 - depth * 24,
-                climb: 120 * (1 + 0.18 * depth),
+                g0: (falling ? 138 : -130 - k * 11) - depth * 24,
+                climb: (falling ? -144 : speed) * (1 + 0.18 * depth),
                 time: t + k * TIMING.rowStagger,
                 power: strength,
                 rgb,
@@ -798,6 +863,18 @@ export class PaintedAgesWorld {
             this.puff(p, rgb, {
                 count: 22, spread: 3.5 * scale, rise: 4 * scale, size: 1.7 * scale, life: 4.4, delay: s * 0.05,
             });
+        }
+        if (lines === 3 || lines === 4) {
+            const quad = lines === 4;
+            for (const side of [0.19, 0.79]) {
+                this.micaFan(this.landSite(side, quad ? 4 : 9), colours, {
+                    height: quad ? 0.195 : 0.093,
+                    width: quad ? 0.12 : 0.07,
+                    flight: quad ? 3.1 : 1.85,
+                    count: quad ? 94 : 42,
+                    delay: side < 0.5 ? 0.02 : 0.18,
+                });
+            }
         }
         if (lines === 4) this.onQuad();
         if (context.twist) this.onTwist(context);
@@ -883,23 +960,33 @@ export class PaintedAgesWorld {
         const sx = stage.lo + (stage.hi - stage.lo) * ((stage.side < 0) === left ? k : 0.5);
         const out = this._site;
         const gentle = this._gentle;
-        gentle.distance = 0;
+        let bestSlope = Infinity;
         const ground = (px, pz) => groundHeight(this.fields, px, pz);
         // The wanted column first, then outward both ways across the whole stage (never out of
         // it: a step sideways must not land the devil behind the card or the HUD). Level ground
-        // wins at once (a valley floor); failing that, the first gentle shoulder of a hill met.
+        // wins at once. If only hills show, use the gentlest slope in the middle distance.
+        const stride = (stage.hi - stage.lo) / DEVIL_COLUMNS;
         for (let s = 0; s <= 2 * DEVIL_COLUMNS; s++) {
-            const x = sx + Math.ceil(s / 2) * 0.045 * (s % 2 ? -1 : 1);
-            if (x < stage.lo || x > stage.hi) continue;
-            for (let j = 0; j < 14; j++) {
-                const hit = this.landAt(x, 0.5 + j * 0.028, out);
+            // Always sample both boundaries. On a narrow stage only the inner edge may
+            // see the valley beyond the overlook.
+            const offset = Math.ceil(s / 2) * stride * (s % 2 ? -1 : 1);
+            const x = clamp(sx + offset, stage.lo, stage.hi);
+            if (s > 0 && x === clamp(sx + offset - Math.sign(offset) * stride, stage.lo, stage.hi)) continue;
+            // The higher overlook hides the low valley on squarer screens. The shoulder
+            // just above the path is visible there, still outside both UI rectangles.
+            for (let j = 0; j < 16; j++) {
+                const hit = this.landAt(x, 0.365 + j * 0.029, out);
                 if (!hit || hit.distance < 430 || hit.distance > 1700) continue;
-                const slope = Math.max(Math.abs(ground(hit.x + 6, hit.z) - ground(hit.x - 6, hit.z)), Math.abs(ground(hit.x, hit.z + 6) - ground(hit.x, hit.z - 6))) / 12;
+                const slope = Math.max(
+                    Math.abs(ground(hit.x + 6, hit.z) - ground(hit.x - 6, hit.z)),
+                    Math.abs(ground(hit.x, hit.z + 6) - ground(hit.x, hit.z - 6)),
+                ) / 12;
                 if (slope < 0.16) {
                     hit.side = stage.side;
                     return hit;
                 }
-                if (slope < 0.5 && !(gentle.distance > 0)) {
+                if (slope < bestSlope) {
+                    bestSlope = slope;
                     gentle.x = hit.x;
                     gentle.y = hit.y;
                     gentle.z = hit.z;
@@ -907,7 +994,7 @@ export class PaintedAgesWorld {
                 }
             }
         }
-        if (gentle.distance > 0) {
+        if (bestSlope < Infinity) {
             out.x = gentle.x;
             out.y = gentle.y;
             out.z = gentle.z;
@@ -979,15 +1066,15 @@ export class PaintedAgesWorld {
                 y: p.y + r() * 2,
                 z: p.z,
                 vx: 0,
-                vy: (5 + r() * 9) * scale,
+                vy: (10 + r() * 18) * scale,
                 vz: 0,
-                born: this.time + 0.6 + r() * 3.2,
+                born: this.time + 0.14 + r() * 2.4,
                 life: 3 + r() * 2.5,
                 rgb: [(rgb[0] * (1 - tint) + DUST[0] * tint) * 0.6, (rgb[1] * (1 - tint) + DUST[1] * tint) * 0.6, (rgb[2] * (1 - tint) + DUST[2] * tint) * 0.6],
-                size: (0.7 + r() * 0.9) * scale,
+                size: (1.3 + r() * 1.8) * scale,
                 kind: MOTE_KIND.devil,
                 seed: r(),
-                swirl: (2.5 + r() * 5) * scale,
+                swirl: (5.5 + r() * 9) * scale,
             });
         }
         return true;
@@ -1015,6 +1102,12 @@ export class PaintedAgesWorld {
         for (let k = 0; k < 7; k++) {
             this.tables.addWave({
                 g0: -420 - k * 20, climb: 170, time: this.time + k * 0.22, power: 1.6, rgb: PIECE_LINEAR[k].slice(), half: 3.6, life: 5,
+            });
+        }
+        // Two high, long-lived sprays crest as the sky changes colour.
+        for (const side of [0.22, 0.84]) {
+            this.micaFan(this.landSite(side, 3), PIECE_LINEAR, {
+                height: 0.31, width: 0.152, flight: 5.2, delay: 0.3, count: 168,
             });
         }
         // (A turn that has just run out is counted before another may begin: a perfect clear
@@ -1126,6 +1219,14 @@ export class PaintedAgesWorld {
             this.counts.levelUps++;
             // The lamps flare in turn up the stair to the pavilion.
             this.lampRunAt = time;
+            if (this.fields) {
+                const roof = groundHeight(this.fields, PAVILION.x, PAVILION.z, true) + PAVILION.spire;
+                this.micaFan({
+                    x: PAVILION.x, y: roof, z: PAVILION.z, distance: Math.hypot(PAVILION.x, PAVILION.z),
+                }, [MICA, LANTERN_LIGHT, MICA], {
+                    height: 0.11, width: 0.105, flight: 2.7, delay: 1.72, count: 88,
+                });
+            }
             // A pale marker bed of light climbs the land.
             this.tables.addWave({
                 g0: -460, climb: 150, time, power: 1.5, rgb: [1.25, 1.05, 0.72], half: 1.8, life: 5.4,
@@ -1152,19 +1253,19 @@ export class PaintedAgesWorld {
         const count = Math.min(LANTERNS, Math.floor(this.motes.pigmentSlots * 0.06));
         this.motes.now = time;
         for (let i = 0; i < count; i++) {
-            const a = r() * TAU;
-            const d = 2 + r() * 9;
+            const a = (r() - 0.5) * 2.4;
+            const d = 9.5 + r() * 2.3;
             this.motes.spawn({
-                x: PAVILION.x + Math.cos(a) * d,
+                x: PAVILION.x + Math.sin(a) * d,
                 y: ground + 2.5 + r() * 4,
-                z: PAVILION.z + Math.sin(a) * d,
-                vx: 1.1 + r() * 1.7,
-                vy: 1.7 + r() * 1.5,
+                z: PAVILION.z + Math.cos(a) * d,
+                vx: 2.7 + r() * 3.2,
+                vy: 2.9 + r() * 2.1,
                 vz: (r() - 0.5) * 1.3,
-                born: time + 1.8 + i * 0.4 + r() * 0.3,
+                born: time + 0.55 + i * 0.39 + r() * 0.28,
                 life: 27 + r() * 10,
                 rgb: LANTERN_LIGHT,
-                size: 1.7 + r() * 0.9,
+                size: 3.2 + r() * 1.5,
                 kind: MOTE_KIND.lantern,
                 seed: r(),
                 swirl: 0.5,
@@ -1299,7 +1400,9 @@ export class PaintedAgesWorld {
         u.mistHeight.value = 38 * A.mistRise;
         u.cloudDepth.value = A.shade;
         u.towerGrow.value = Math.min(1, A.towers + 0.3 * this.showerPower);
-        u.boil.value = time;
+        // Slow the internal convection without jumping phases when the setting changes.
+        if (this.reducedMotion) this.boilLag += dt * 0.85;
+        u.boil.value = time - this.boilLag;
         u.cirrus.value = A.cirrus * (1 - 0.6 * this.showerPower);
         u.stars.value = L.stars;
         // The moon rises as the dark deepens, and lays a soft silver light on the land.
@@ -1409,7 +1512,7 @@ export class PaintedAgesWorld {
                     born: time,
                     life: RAIN_LIFE,
                     rgb: [0.7, 0.75, 0.85],
-                    size: 0.05 + d * 0.0006,
+                    size: 0.036 + d * 0.00115,
                     kind: MOTE_KIND.rain,
                     seed: r(),
                 });

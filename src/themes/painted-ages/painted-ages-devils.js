@@ -129,7 +129,10 @@ export function createDevils(u, tex) {
         const streaks = smoothstep(0.32, 0.72, front).mul(0.75).add(smoothstep(0.4, 0.8, back).mul(0.4)).toVar();
         // A hollow tube seen from the side: its walls are thickest at the rims.
         const wall = mix(float(1.0), float(0.4), depth);
-        const body = rim.mul(wall).mul(streaks.mul(0.8).add(0.5));
+        // A pair of bright, winding ridges traces the rotation even on a small funnel.
+        const helix = th.mul(1.74).add(y.mul(31.0)).sub(time.mul(5.1)).add(back.mul(1.5));
+        const spiral = smoothstep(0.32, 0.96, sin(helix)).mul(streaks.mul(0.66).add(0.34));
+        const body = rim.mul(wall).mul(streaks.mul(0.69).add(0.29).add(spiral.mul(0.51)));
         // It has only climbed so far; its crown frays into the air; at the end its foot lifts off.
         const risen = float(1.0).sub(smoothstep(grown.sub(0.14), grown.add(0.001), y));
         const crown = float(1.0).sub(smoothstep(0.66, 1.0, y));
@@ -154,7 +157,8 @@ export function createDevils(u, tex) {
         const light = u.sun.mul(u.sunUp).mul(shade).mul(0.5).add(u.fill.mul(1.3))
             .add(u.bounce)
             .add(u.moon);
-        const lit = tone.mul(light).add(b.xyz.mul(streaks.mul(0.55).add(0.12)));
+        const lit = tone.mul(light).add(b.xyz.mul(streaks.mul(0.65).add(0.25)))
+            .add(mix(b.xyz, vec3(1.0, 0.75, 0.36), 0.42).mul(spiral).mul(1.24));
         return vec4(aerial(u, positionWorld, lit), alpha);
     })();
     const mesh = new THREE.Mesh(geometry, material);

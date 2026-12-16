@@ -62,7 +62,7 @@ export const sunGlow = (mu) => {
     const m2 = m.mul(m);
     const m4 = m2.mul(m2);
     const m16 = m4.mul(m4).mul(m4).mul(m4);
-    return m4.mul(0.32).add(m16.mul(0.55));
+    return m4.mul(0.17).add(m16.mul(0.42)).add(m16.mul(m16).mul(0.33));
 };
 
 /**
@@ -74,7 +74,7 @@ export function skyColour(u, dir, { withSun = true } = {}) {
     const up = max(d.y, -0.08);
     const mu = dot(d, u.sunDir);
     // The horizon band: thick and warm toward the sun, thin and cool away from it.
-    const band = exp(max(up, 0.0).mul(float(6.5).sub(clamp(mu, 0.0, 1.0).mul(2.4))).negate());
+    const band = exp(max(up, 0.0).mul(float(10.5).sub(clamp(mu, 0.0, 1.0).mul(3.4))).negate());
     const base = mix(u.zenith, u.horizon, band).toVar();
     // The sky's own brightening right at the horizon (looking through the most air).
     base.addAssign(u.haze.mul(exp(abs(up).mul(30.0).negate())).mul(0.35));
@@ -84,17 +84,20 @@ export function skyColour(u, dir, { withSun = true } = {}) {
     // The twilight wedge: the sun below the horizon still lights the band above where it set.
     const twilight = smoothstep(-0.25, 0.9, mu).mul(exp(max(up, 0.0).mul(-9.0))).mul(u.sunUp.oneMinus());
     base.addAssign(u.glow.mul(twilight).mul(0.35));
+    // A blush above the shadow of the earth, strongest opposite the sun at low light.
+    const belt = exp(abs(up.sub(0.115)).mul(-19.0)).mul(smoothstep(0.32, 0.04, u.sunDir.y));
+    base.addAssign(u.glow.mul(belt).mul(float(1.0).sub(sunGlow(mu))).mul(0.32));
     if (withSun) {
-        // The disc: 0.28° radius, limb darkened, only where it stands above the land's line.
+        // A slightly enlarged, limb-darkened disc through the haze at low sun.
         const r = max(float(1.0).sub(mu), 0.0).sqrt().mul(1.41421);
-        const cos = float(0.0048);
-        const disc = float(1.0).sub(smoothstep(cos.mul(0.82), cos, r));
-        const limb = float(0.55).add(float(0.45).mul(float(1.0).sub(r.div(cos)).clamp(0.0, 1.0).sqrt()));
+        const radius = mix(float(0.0062), float(0.0115), smoothstep(0.34, 0.0, u.sunDir.y));
+        const disc = float(1.0).sub(smoothstep(radius.sub(u.pixelAngle.mul(1.3)), radius, r));
+        const limb = float(0.55).add(float(0.45).mul(float(1.0).sub(r.div(radius)).clamp(0.0, 1.0).sqrt()));
         base.addAssign(u.sun.mul(disc).mul(limb).mul(9.0).mul(u.sunUp));
         // The glare round the disc (the air right beside the sun, which the bloom carries on):
         // a tight core and a wider skirt, in the sun's own colour.
         const outside = float(1.0).sub(disc);
-        const corona = exp(r.div(-0.0065)).mul(1.1).add(exp(r.div(-0.028)).mul(0.3));
+        const corona = exp(r.div(-0.014)).mul(0.68).add(exp(r.div(-0.044)).mul(0.22));
         base.addAssign(u.sun.mul(corona).mul(outside).mul(u.sunUp));
     }
     return base;
@@ -106,12 +109,12 @@ export function skyColour(u, dir, { withSun = true } = {}) {
  * so a ray meets it near the point it ends on: reading it there is enough.
  */
 export function mistPatches(u, noise, xz) {
-    const drift = u.wind.mul(0.35);
-    const a = texture(noise, xz.add(drift).div(1900.0)).r;
+    const drift = u.wind.mul(0.52);
+    const a = texture(noise, xz.add(drift).mul(vec2(1 / 2180, 1 / 1090))).r;
     // The finer banks ride their own drift (`wind2`): they pass through the broad ones, so the
     // mist's lanes open and close rather than sliding by as one sheet.
     const b = texture(noise, xz.add(u.wind2.mul(0.3)).div(620.0).add(vec2(0.3, 0.7))).g;
-    return smoothstep(0.34, 0.66, a.mul(0.62).add(b.mul(0.38))).mul(1.75).add(0.15);
+    return smoothstep(0.34, 0.66, a.mul(0.62).add(b.mul(0.38))).mul(1.45).add(0.095);
 }
 
 /**
@@ -133,9 +136,11 @@ export function aerial(u, P, colour, mistScale = null) {
     const mu = dot(rd, u.sunDir);
     const sunward = sunGlow(mu);
     // In-scatter: the haze colour, warmed toward the sun; the mist paler and lit through.
-    const hazeLight = u.haze.add(u.glow.mul(sunward).mul(0.55));
-    const mistLight = u.mist.add(u.glow.mul(sunward).mul(0.35));
-    const tHaze = exp(tauHaze.negate());
+    const hazeLight = u.haze.add(u.glow.mul(sunward).mul(0.47));
+    const mistLight = u.mist.add(u.glow.mul(sunward).mul(0.26));
+    // Oblique sunlight scatters in the distance even on crystalline days.
+    const far = smoothstep(1800.0, 9200.0, d).mul(u.sunUp).mul(0.34);
+    const tHaze = exp(tauHaze.add(far).negate());
     const tMist = exp(tauMist.negate());
     const throughMist = mix(mistLight, colour, tMist);
     return mix(hazeLight, throughMist, tHaze);
