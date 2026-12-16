@@ -35,7 +35,8 @@
  *   ?parhelionCombo=<n>     static resonance preview (Warm Hounds / Crowning / Parhelic Line)
  *   ?parhelionPulse=<cue>&parhelionPulseAge=<s>  one deterministic reaction through the real
  *                           optics state: lock, harddrop, single, double, triple, quad, twist,
- *                           apex, perfect, echo (b2b), level (a level-up), over (a run's end),
+ *                           apex, perfect, echo (b2b), cascade, circle, click (Serenity),
+ *                           level (a level-up), over (a run's end),
  *                           drops (a hard drop every 0.45 s for the 6 s before the frame)
  *   ?parhelionHour=<0..2>   hold a place on the Lower Sun's walk: 0 noon, 1 the golden sun,
  *                           1.25 dusk, 1.5 the moonlit night, 1.75 dawn
@@ -86,6 +87,7 @@ import {
     buildPillarGeometry,
     createAvenueMaterial,
     createBurstUniforms,
+    createCrystalMaterial,
     createDustMaterial,
     createGlintMaterial,
     createPillarMaterial,
@@ -133,6 +135,12 @@ const PULSE_CUES = Object.freeze({
     clear: Object.freeze({ kind: CUE.CLEAR, lines: 1 }),
     double: Object.freeze({ kind: CUE.CLEAR, lines: 2 }),
     triple: Object.freeze({ kind: CUE.CLEAR, lines: 3 }),
+    cascade: Object.freeze({
+        kind: CUE.CLEAR, lines: 3, cascade: 5, combo: 5,
+    }),
+    click: Object.freeze({
+        kind: CUE.CLEAR, lines: 2, sx: 0.18, sy: 0.32,
+    }),
     quad: Object.freeze({ kind: CUE.QUAD, lines: 4 }),
     twist: Object.freeze({ kind: CUE.TWIST, lines: 2 }),
     apex: Object.freeze({ kind: CUE.APEX, lines: 1, combo: 10 }),
@@ -141,8 +149,8 @@ const PULSE_CUES = Object.freeze({
     b2b: Object.freeze({ kind: CUE.ECHO, lines: 4, echoOf: CUE.QUAD }),
 });
 
-/** `?parhelionPulse=` names that are not a cue: a level-up, a run's end, sustained hard drops. */
-const PULSE_SPECIALS = Object.freeze(['level', 'over', 'drops']);
+/** `?parhelionPulse=` names that are not a cue: a full circle, level-up, run's end or repeated drops. */
+const PULSE_SPECIALS = Object.freeze(['circle', 'level', 'over', 'drops']);
 
 // ---------------------------------------------------------------------------------------
 // Small pure helpers
@@ -272,14 +280,14 @@ function makePulseCue(name) {
         kind: spec.kind,
         player: 0,
         primary: true,
-        sx: -1,
-        sy: -1,
+        sx: spec.sx ?? -1,
+        sy: spec.sy ?? -1,
         rowV: 0.85,
         lockU: 0.65,
         lockV: 0.8,
         lines: spec.lines,
         combo: spec.combo ?? 0,
-        cascade: 1,
+        cascade: spec.cascade ?? 1,
         depth: 0,
         strength: 1,
         reducedMotion: false,
@@ -412,7 +420,7 @@ function createBoardOverlay(layout) {
     const card = document.createElement('div');
     Object.assign(card.style, {
         background: 'rgba(14,18,28,0.88)',
-        border: '1px solid rgba(139,92,246,0.45)',
+        border: '1px solid rgba(255,218,149,0.62)',
         borderRadius: '14px',
     });
     const board = document.createElement('canvas');
@@ -420,8 +428,8 @@ function createBoardOverlay(layout) {
     const next = document.createElement('canvas');
     const hud = document.createElement('div');
     Object.assign(hud.style, {
-        background: 'rgba(18,24,40,0.55)',
-        border: '1px solid rgba(139,92,246,0.35)',
+        background: 'linear-gradient(150deg,#1d2b4d,#10142a)',
+        border: '1px solid rgba(236,195,119,0.5)',
         borderRadius: '10px',
         backdropFilter: 'blur(6px)',
         color: 'rgba(226,232,255,0.86)',
@@ -442,6 +450,10 @@ function createBoardOverlay(layout) {
         placeRect(board, l.board);
         placeRect(next, l.next);
         placeRect(hud, l.hud);
+        const portrait = l.aspect < 1;
+        hud.style.flexDirection = portrait ? 'row' : 'column';
+        hud.style.justifyContent = portrait ? 'space-around' : 'start';
+        hud.style.padding = portrait ? '5px' : '14px';
         drawBoard(board);
         drawNext(next);
     };
@@ -536,6 +548,13 @@ export function create(ctx) {
     pillars.frustumCulled = false;
     pillars.renderOrder = 15;
 
+    const crystalGeometry = buildPillarGeometry(2);
+    const crystalMaterial = createCrystalMaterial(u);
+    const crystals = new THREE.Mesh(crystalGeometry, crystalMaterial);
+    crystals.name = 'parhelion-ice-flowers';
+    crystals.frustumCulled = false;
+    crystals.renderOrder = 17;
+
     const dustSpec = PARHELION_DUST_COUNTS[tier.name] || PARHELION_DUST_COUNTS.High;
     const dustMaterial = createDustMaterial(u, { minimal: !tier.post });
     const dust = buildDustSprite(dustMaterial, dustSpec, rng);
@@ -552,8 +571,10 @@ export function create(ctx) {
     avenue.frustumCulled = false;
     avenue.renderOrder = 16;
 
-    scene.add(stone, ...farStones, snow, dome, rimShell, pillars, avenue, dust, glints);
+    scene.add(stone, ...farStones, snow, dome, rimShell, pillars, avenue, crystals, dust, glints);
     disposables.push(
+        u.maps.range,
+        u.maps.frost,
         ...farStones.map((mesh) => mesh.geometry),
         farStoneMaterial,
         stoneGeometry,
@@ -567,6 +588,8 @@ export function create(ctx) {
         pillarMaterial,
         avenueGeometry,
         avenueMaterial,
+        crystalGeometry,
+        crystalMaterial,
         dust.geometry,
         dustMaterial,
         glints.geometry,
@@ -798,6 +821,11 @@ export function create(ctx) {
         setScalar(u.uDusk, out.dusk);
         setScalar(u.uStars, out.stars);
         setScalar(u.uStoneStars, out.stoneStars);
+        setScalar(u.uMotion, optics.reducedMotion ? 0 : 1);
+        setV4(u.uDial.value, out.clocks.tide, out.dial[0], out.dial[1], out.dial[2]);
+        setV4(u.uChime.value, out.chime[0], out.chime[1], out.chime[2], out.chime[3]);
+        setV4(u.uFigures.value, out.figures[0], out.figures[1], out.figures[2], out.figures[3]);
+        setV4(u.uCrests.value, out.crests[0], out.crests[1], out.crests[2], out.crests[3]);
         setScalar(u.uNacre, out.nacre);
         setV4(u.uAir.value, out.air[0], out.air[1], out.air[2], out.air[3]);
         setV4(u.uRays.value, out.rays[0], out.rays[1], out.rays[2], out.rays[3]);
@@ -843,6 +871,7 @@ export function create(ctx) {
         if (pulsePending && allowPulse) {
             // The pulse is born `age` seconds before the first evaluated frame.
             if (pulseCue) optics.applyCue(pulseCue, t - pulseAge);
+            else if (pulseSpecial === 'circle') optics.applyCount(12, t - pulseAge);
             else if (pulseSpecial === 'level') optics.setLevel(level + 1, t - pulseAge);
             else if (pulseSpecial === 'over') optics.gameOver(t - pulseAge);
             else if (pulseSpecial === 'drops') {
@@ -1019,10 +1048,15 @@ export function create(ctx) {
                     air: Array.from(out.air),
                     airName: AIR_NAMES[optics.air.index],
                     rays: Array.from(out.rays),
+                    figures: Array.from(out.figures),
+                    crests: Array.from(out.crests),
+                    chime: Array.from(out.chime),
+                    dial: Array.from(out.dial),
+                    tide: out.clocks.tide,
                     groundCount: out.groundCount,
                     happening: optics.hap.kind,
                 },
-                pulse: pulseCue ? { name: params.get('parhelionPulse'), age: pulseAge } : null,
+                pulse: pulseCue || pulseSpecial ? { name: pulseName, age: pulseAge } : null,
                 dust: dustSpec.count,
                 glints: caps.burstSlots * caps.perSlot,
                 pillars: caps.pillars,
@@ -1032,7 +1066,7 @@ export function create(ctx) {
             };
         },
         dispose() {
-            scene.remove(stone, ...farStones, snow, dome, rimShell, pillars, avenue, dust, glints);
+            scene.remove(stone, ...farStones, snow, dome, rimShell, pillars, avenue, crystals, dust, glints);
             post?.dispose();
             disposables.forEach((item) => item.dispose());
             overlay?.dispose();

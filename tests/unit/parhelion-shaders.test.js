@@ -31,7 +31,7 @@ import {
 import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
 import { build, unassignedReads } from './helpers/tsl-node-build.js';
 
-const TIERS = ['High', 'Minimal'];
+const TIERS = ['Minimal', 'Low', 'Medium', 'High', 'Ultra', 'Extreme'];
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
 const STAGES = ['vertex', 'fragment'];
 /** The fleet's stage budget; the dome's own (tighter) one is the size test's. */
@@ -173,6 +173,7 @@ function drawables(tierName) {
             particles.createGlintMaterial(u, bursts, caps.perSlot),
             caps.burstSlots * caps.perSlot,
         ),
+        createCrystalMaterial: new THREE.Mesh(particles.buildPillarGeometry(2), particles.createCrystalMaterial(u)),
         createPillarMaterial: new THREE.Mesh(
             particles.buildPillarGeometry(caps.pillars),
             particles.createPillarMaterial(u, { glitter: tier.post }),
@@ -311,6 +312,20 @@ describe('parhelion uniforms of the living pass, at rest', () => {
     const { out } = new ParhelionOpticsState('High');
     const float32 = (vector) => vector.toArray().map(Math.fround);
 
+    it('decodes the two maps once and gives each scene its own disposable textures', () => {
+        const other = materials.createSharedUniforms();
+        for (const key of ['range', 'frost']) {
+            const map = u.maps[key];
+            const { data, width, height } = map.image;
+            expect(other.maps[key]).not.toBe(map);
+            expect(other.maps[key].image.data).toBe(data);
+            expect(data).toHaveLength(width * height * (key === 'range' ? 4 : 1));
+            expect(map.generateMipmaps).toBe(true);
+            expect(map.colorSpace).toBe(THREE.NoColorSpace);
+            other.maps[key].dispose();
+        }
+    });
+
     it('holds a ground row for every ring the optics state can write, all of them spent', () => {
         expect(materials.GROUND_SLOTS).toBe(GROUND_RING.slots);
         expect(u.groundSlots).toHaveLength(GROUND_RING.slots);
@@ -328,6 +343,10 @@ describe('parhelion uniforms of the living pass, at rest', () => {
         expect(u.uNacre.value).toBe(out.nacre);
         expect(float32(u.uAir.value)).toEqual(Array.from(out.air));
         expect(float32(u.uRays.value)).toEqual(Array.from(out.rays));
+        expect(float32(u.uFigures.value)).toEqual(Array.from(out.figures));
+        expect(float32(u.uCrests.value)).toEqual(Array.from(out.crests));
+        expect(float32(u.uDial.value)).toEqual([out.clocks.tide, ...out.dial]);
+        expect(float32(u.uChime.value)).toEqual(Array.from(out.chime));
         expect(float32(u.uSweep.value)).toEqual(Array.from(out.sweep));
         expect(float32(u.uAvenue.value)).toEqual(Array.from(out.avenue));
     });
