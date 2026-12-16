@@ -309,10 +309,10 @@
 :where(body:has(#serenity-warp-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #a4eaff;
-    --sp-hue-rgb: 164, 234, 255;
-    --sp-wall: #8d99ed;
-    --sp-wall-glow: rgb(129 149 255 / 27%);
+    --sp-hue: #d1c5ff;
+    --sp-hue-rgb: 209, 197, 255;
+    --sp-wall: #a594ed;
+    --sp-wall-glow: rgb(153 140 255 / 27%);
     --sb-world-label: #c3d6fc;
 
     & #single-player-card #phaser-game-container {
@@ -326,7 +326,7 @@
     }
 
     & #single-player-container .player-next-piece.highlight {
-        border-color: var(--sp-hue);
+        border-color: #a4eaff;
         box-shadow: inset 0 1px 0 #e3faff55, 0 0 15px rgb(98 180 255 / 28%);
     }
 
