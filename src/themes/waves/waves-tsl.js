@@ -28,7 +28,10 @@ import {
     DEG, FLOW, FLOW_SPEED, TAU, WAVE,
 } from './waves-core.js';
 import { HOURS, HOUR_COLOURS } from './waves-hours.js';
-import { sessionFoamLace, sessionWaterNoise } from './waves-bakes.js';
+import { CLOUD_HEIGHT, CLOUD_WIDTH, VAPOUR_SIZE } from './waves-clouds.js';
+import {
+    sessionCloudStrip, sessionFoamLace, sessionVapour, sessionWaterNoise,
+} from './waves-bakes.js';
 
 /**
  * The sun: degrees to the left of the line the eye looks down, and above the horizon at golden
@@ -78,6 +81,34 @@ export function createFoamLace(size) {
 }
 
 // ── Sky ─────────────────────────────────────────────────────────────────────────────────────
+
+/** The horizontal banks tile around the horizon. Keep sky above and below transparent. */
+export function createCloudStrip() {
+    const map = new THREE.DataTexture(sessionCloudStrip(), CLOUD_WIDTH, CLOUD_HEIGHT, THREE.RGBAFormat);
+    map.name = 'waves-cloud-relief';
+    map.colorSpace = THREE.NoColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    map.magFilter = THREE.LinearFilter;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+    map.needsUpdate = true;
+    return map;
+}
+
+/** Density only, with trilinear filtering across all three wrap seams. */
+export function createVapour() {
+    const n = VAPOUR_SIZE;
+    const map = new THREE.Data3DTexture(sessionVapour(), n, n, n);
+    map.name = 'waves-vapour';
+    map.format = THREE.RedFormat;
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.wrapR = THREE.RepeatWrapping;
+    map.magFilter = THREE.LinearFilter;
+    map.minFilter = THREE.LinearFilter;
+    map.needsUpdate = true;
+    return map;
+}
 
 /** The hour's colours the sky is made of, in the order skyOf takes them. */
 const SKY_COLOURS = Object.freeze([

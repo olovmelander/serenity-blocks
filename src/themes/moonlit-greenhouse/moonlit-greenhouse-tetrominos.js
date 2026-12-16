@@ -8,21 +8,21 @@ export const MOONLIT_GREENHOUSE_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#ffda9e', // Lantern glow
-        O: '#d7b3ff', // Lavender bloom
-        T: '#78e79f', // New fern leaf
-        S: '#ff91b8', // Orchid lip
-        Z: '#829be8', // Moonlit indigo
-        J: '#ff9f60', // Copper lantern
-        L: '#60ddd8', // Canal glass
-        GARBAGE: '#112021', // Greenhouse silhouette
+        I: '#ffe09b', // Lantern glow
+        O: '#d4a3ff', // Lavender bloom
+        T: '#8ee997', // New fern leaf
+        S: '#ff86af', // Orchid lip
+        Z: '#859eff', // Moonlit indigo
+        J: '#ff955f', // Copper lantern
+        L: '#56e1df', // Canal glass
+        GARBAGE: '#486066', // Greenhouse silhouette
     },
 
     renderMode: 'glow',
 
     effects: {
         glowRadius: 7,
-        glowIntensity: 0.52,
+        glowIntensity: 0.46,
         glowColor: 'auto',
 
         outline: true,
@@ -31,11 +31,11 @@ export const MOONLIT_GREENHOUSE_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.035,
-        pulseAmplitude: 0.07,
+        pulseAmplitude: 0.043,
 
         shimmer: true,
         shimmerSpeed: 0.05,
-        shimmerIntensity: 0.08,
+        shimmerIntensity: 0.06,
 
         trails: true,
         trailLength: 0.14,
@@ -50,7 +50,7 @@ export const MOONLIT_GREENHOUSE_TETROMINOS = {
         },
         phaser: {
             glowRadius: 8,
-            glowIntensity: 0.54,
+            glowIntensity: 0.48,
             outlineWidth: 1.6,
         },
     },

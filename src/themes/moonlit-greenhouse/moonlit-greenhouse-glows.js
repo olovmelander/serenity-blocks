@@ -18,7 +18,7 @@ import {
 /**
  * A light: aGlowA = (position, radius in metres), aGlowB = (colour, shape). Shape 0 is a soft
  * point with a hot core (a seed, a firefly); 1 a wide soft halo with no core (a flame's glow in
- * the air); 2 a fine sharp spark, 3 a winged seed, and 4..5 a falling petal and its rotation.
+ * the air); 2 a fine sharp spark, 3 a winged seed, 4..5 a turning petal and 6 a dew star.
  */
 export function createGlows({ capacity, U, minPixels = 2.2 }) {
     const geometry = new THREE.PlaneGeometry(2, 2);
@@ -58,7 +58,11 @@ export function createGlows({ capacity, U, minPixels = 2.2 }) {
         const point = halo.mul(0.55).add(core);
         const shape = B.w;
         const glow = mix(mix(point, soft, smoothstep(0.5, 1.0, shape)), spark, smoothstep(1.5, 2.0, shape)).toVar();
-        If(shape.greaterThan(3.5), () => {
+        If(shape.greaterThan(5.5), () => {
+            // Long faceted star of a dewdrop. The wings vanish at the quad's edge.
+            const cross = exp(abs(d.x.mul(d.y)).mul(-96)).mul(float(1).sub(smoothstep(0, 0.85, r2)));
+            glow.assign(core.mul(0.47).add(cross.mul(0.81)).add(halo.mul(0.25)));
+        }).ElseIf(shape.greaterThan(3.5), () => {
             const angle = shape.sub(4).mul(Math.PI * 2);
             const q = vec2(dot(d, vec2(cos(angle), sin(angle))), dot(d, vec2(sin(angle).negate(), cos(angle))));
             const outline = vec2(q.x.mul(q.y.mul(0.43).add(1.57)), q.y.add(0.06)).length();

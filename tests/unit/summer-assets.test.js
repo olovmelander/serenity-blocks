@@ -8,10 +8,11 @@ import {
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { decodePng } from '../../scripts/high-coast/png.mjs';
 import {
-    SUMMER_ASSET_SCHEMA, SUMMER_FOLIAGE_URL, SUMMER_IMPOSTOR_URL, SUMMER_PROPS_URL, SUMMER_TREE_URLS,
-    disposeSummerAssets, loadSummerAssets, parseSummerMeshes, parseSummerTree, prepareSummerImpostors,
-    summerImpostorLayout, summerPropRecord,
+    SUMMER_ASSET_SCHEMA, SUMMER_CUMULUS_URL, SUMMER_FOLIAGE_URL, SUMMER_IMPOSTOR_URL, SUMMER_PROPS_URL,
+    SUMMER_TREE_URLS, disposeSummerAssets, loadSummerAssets, parseSummerMeshes, parseSummerTree,
+    prepareSummerImpostors, summerImpostorLayout, summerPropRecord,
 } from '../../src/themes/summer/summer-assets.js';
 import { SUMMER_FEATURE_TREES, layoutSummerGrove } from '../../src/themes/summer/summer-composition.js';
 import { SUMMER_MATERIALS } from '../../src/themes/summer/summer-homestead.js';
@@ -43,8 +44,8 @@ const REQUIRED_PROPS = ['cottage', 'shed', 'maypole', 'jetty', 'rowboat', 'bould
 const FOLIAGE_FILE = 'summer-foliage.glb';
 const PROPS_FILE = 'summer-props.glb';
 const IMPOSTOR_FILE = 'summer-impostors.png';
-// The twelve files of the pack.
-const PACK_FILES = [...TREE_NAMES.map((name) => `${name}.glb`), FOLIAGE_FILE, PROPS_FILE, IMPOSTOR_FILE];
+const CUMULUS_FILE = 'summer-cumulus.png';
+const PACK_FILES = [...TREE_NAMES.map((name) => `${name}.glb`), FOLIAGE_FILE, PROPS_FILE, IMPOSTOR_FILE, CUMULUS_FILE];
 
 // What the pack may weigh (it wrote 3.45 MB, 715 KB for the old birch and 443 KB of props on
 // 2026-10-08), so it cannot balloon without someone raising a number on purpose.
@@ -311,12 +312,13 @@ describe('Summer asset pack on disk', () => {
         expect(fileNameOf(SUMMER_FOLIAGE_URL)).toBe(FOLIAGE_FILE);
         expect(fileNameOf(SUMMER_PROPS_URL)).toBe(PROPS_FILE);
         expect(fileNameOf(SUMMER_IMPOSTOR_URL)).toBe(IMPOSTOR_FILE);
-        referenced.push(FOLIAGE_FILE, PROPS_FILE, IMPOSTOR_FILE);
+        expect(fileNameOf(SUMMER_CUMULUS_URL)).toBe(CUMULUS_FILE);
+        referenced.push(FOLIAGE_FILE, PROPS_FILE, IMPOSTOR_FILE, CUMULUS_FILE);
         expect([...referenced].sort()).toEqual([...PACK_FILES].sort());
-        expect(PACK_FILES).toHaveLength(12);
+        expect(PACK_FILES).toHaveLength(13);
         const directory = fileURLToPath(assetDirectory);
         for (const url of [...Object.values(SUMMER_TREE_URLS), SUMMER_FOLIAGE_URL, SUMMER_PROPS_URL,
-            SUMMER_IMPOSTOR_URL]) {
+            SUMMER_IMPOSTOR_URL, SUMMER_CUMULUS_URL]) {
             const file = fileNameOf(url);
             expect(existsSync(new URL(file, assetDirectory)), file).toBe(true);
             expect(sizeOf(file)).toBeGreaterThan(0);
@@ -359,7 +361,7 @@ describe('Summer asset pack on disk', () => {
         expect(total).toBeLessThanOrEqual(BUDGET.packBytes);
         // The download itself: every binary the theme fetches.
         const fetched = files.filter((file) => /\.(glb|png)$/.test(file));
-        expect(fetched).toHaveLength(12);
+        expect(fetched).toHaveLength(PACK_FILES.length);
         expect(fetched.reduce((sum, file) => sum + sizeOf(file), 0)).toBeLessThanOrEqual(BUDGET.packBytes);
         for (const name of TREE_NAMES) {
             const { role } = parsed.trees[name];
@@ -385,7 +387,7 @@ describe('Summer asset pack on disk', () => {
         expect(SUMMER_ASSET_SCHEMA).toBe(1);
         expect(manifest.glTFUpAxis).toBe('Y');
         expect(Array.isArray(manifest.assets)).toBe(true);
-        expect(manifest.assets).toHaveLength(12);
+        expect(manifest.assets).toHaveLength(PACK_FILES.length);
         // Portable: no absolute paths from the machine that ran Blender.
         expect(JSON.stringify(manifest)).not.toMatch(/[A-Z]:\\|\/Users\/|\/home\//i);
         const seen = new Set();
@@ -399,11 +401,11 @@ describe('Summer asset pack on disk', () => {
             expect(bytes.length, entry.file).toBe(entry.bytes);
             expect(entry.sha256, entry.file).toMatch(/^[0-9a-f]{64}$/);
             expect(createHash('sha256').update(bytes).digest('hex'), entry.file).toBe(entry.sha256);
-            expect(['tree', 'foliage', 'props', 'impostors']).toContain(entry.kind);
+            expect(['tree', 'foliage', 'props', 'impostors', 'cumulus']).toContain(entry.kind);
         }
         // Every binary the theme fetches is vouched for, and nothing else is listed.
         const fetched = [...Object.values(SUMMER_TREE_URLS), SUMMER_FOLIAGE_URL, SUMMER_PROPS_URL,
-            SUMMER_IMPOSTOR_URL].map(fileNameOf);
+            SUMMER_IMPOSTOR_URL, SUMMER_CUMULUS_URL].map(fileNameOf);
         expect([...seen].sort()).toEqual(fetched.sort());
         expect([...seen].sort()).toEqual([...PACK_FILES].sort());
         const count = (kind) => manifest.assets.filter((entry) => entry.kind === kind);
@@ -412,6 +414,32 @@ describe('Summer asset pack on disk', () => {
         expect(count('props').map((entry) => entry.file)).toEqual([PROPS_FILE]);
         // The sprite-sheet layout and the props' anchors are read from here at runtime.
         expect(count('impostors').map((entry) => entry.file)).toEqual([IMPOSTOR_FILE]);
+        expect(count('cumulus').map((entry) => entry.file)).toEqual([CUMULUS_FILE]);
+    });
+
+    it('keeps clear air around the repeating banks and independent light on either flank', () => {
+        const { width, height, rgba } = decodePng(readAsset(CUMULUS_FILE));
+        expect(readManifest().assets.find((entry) => entry.kind === 'cumulus')).toMatchObject({ width, height });
+        let seam = 0;
+        let left = 0;
+        let right = 0;
+        let zenith = 0;
+        let excess = 0;
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4;
+                const a = rgba[i + 3];
+                if (!x || !y || x === width - 1 || y === height - 1) seam = Math.max(seam, a);
+                // Each basis response includes opacity so mip filtering cannot introduce a dark fringe.
+                excess = Math.max(excess, Math.max(rgba[i], rgba[i + 1], rgba[i + 2]) - a);
+                if (rgba[i] - rgba[i + 1] > 64) left++;
+                if (rgba[i + 1] - rgba[i] > 64) right++;
+                if (rgba[i + 2] > 128) zenith++;
+            }
+        }
+        expect(seam).toBe(0);
+        expect(excess).toBe(0);
+        expect(Math.min(left, right, zenith)).toBeGreaterThan(width * height * 0.01);
     });
 
     it('describes each tree and both mesh packs the way the files really are', () => {
@@ -1084,13 +1112,13 @@ describe('loading and releasing the Summer assets', () => {
         const requested = loader.loadAsync.mock.calls.map(([url]) => url);
         expect([...requested].sort()).toEqual([SUMMER_FOLIAGE_URL, SUMMER_PROPS_URL,
             ...Object.values(SUMMER_TREE_URLS)].sort());
-        expect(textureLoader.loadAsync).toHaveBeenCalledExactlyOnceWith(SUMMER_IMPOSTOR_URL);
+        expect(textureLoader.loadAsync.mock.calls).toEqual([[SUMMER_IMPOSTOR_URL], [SUMMER_CUMULUS_URL]]);
         // Ownership is checked once, after everything has arrived.
         expect(isCurrent).toHaveBeenCalledOnce();
         expect(isCurrent.mock.invocationCallOrder[0])
             .toBeGreaterThan(Math.max(...loader.loadAsync.mock.invocationCallOrder));
 
-        expect(Object.keys(assets).sort()).toEqual(['foliage', 'impostors', 'props', 'trees']);
+        expect(Object.keys(assets).sort()).toEqual(['cumulusMap', 'foliage', 'impostors', 'props', 'trees']);
         expect(Object.keys(assets.trees)).toEqual(TREE_NAMES);
         for (const name of TREE_NAMES) {
             expect(assets.trees[name].name).toBe(name);
@@ -1103,6 +1131,15 @@ describe('loading and releasing the Summer assets', () => {
         expect(assets.impostors).toEqual({ ...summerImpostorLayout(), texture: textureLoader.textures[0] });
         expect(assets.impostors.texture.name).toBe('SummerFarShoreSprites');
         expect(assets.impostors.texture.colorSpace).toBe(THREE.NoColorSpace);
+        expect(assets.cumulusMap).toBe(textureLoader.textures[1]);
+        expect(assets.cumulusMap).toMatchObject({
+            name: 'SummerCumulus',
+            colorSpace: THREE.NoColorSpace,
+            wrapS: THREE.RepeatWrapping,
+            wrapT: THREE.ClampToEdgeWrapping,
+            generateMipmaps: true,
+            minFilter: THREE.LinearMipmapLinearFilter,
+        });
         // A bundle that is handed over is intact.
         expect(disposal).not.toHaveBeenCalled();
         expect(textureLoader.disposed).toEqual([]);
@@ -1146,7 +1183,7 @@ describe('loading and releasing the Summer assets', () => {
         const released = disposal.mock.contexts.map((geometry) => geometry.name).sort();
         expect(released).toEqual([...REQUIRED_FOLIAGE, ...REQUIRED_PROPS, ...TREE_NAMES.map(() => 'bark')].sort());
         expect(new Set(disposal.mock.contexts).size).toBe(released.length);
-        expect(textureLoader.textures).toHaveLength(1);
+        expect(textureLoader.textures).toHaveLength(2);
         expect(textureLoader.disposed).toEqual(textureLoader.textures);
     });
 
@@ -1160,6 +1197,7 @@ describe('loading and releasing the Summer assets', () => {
         expect(loader.loadAsync.mock.calls.map(([url]) => fileNameOf(url)).sort())
             .toEqual(['birch-grove-b.glb', 'spruce-grove-a.glb', FOLIAGE_FILE, PROPS_FILE]);
         expect(assets.impostors).toBeNull();
+        expect(assets.cumulusMap).toBeNull();
         expect(Object.keys(assets.foliage.meshes).sort()).toEqual([...REQUIRED_FOLIAGE].sort());
         expect(Object.keys(assets.props.meshes).sort()).toEqual([...REQUIRED_PROPS].sort());
         disposeSummerAssets(assets);
@@ -1213,12 +1251,13 @@ describe('loading and releasing the Summer assets', () => {
         );
     });
 
-    it('releases each geometry and the sprite sheet exactly once', async () => {
+    it('releases each geometry and both shading textures exactly once', async () => {
         const textureLoader = stubTextureLoader();
         const assets = await loadSummerAssets({ loader: diskLoader(), textureLoader });
         const geometries = packGeometries(assets);
         expect(new Set(geometries).size).toBe(REQUIRED_FOLIAGE.length + REQUIRED_PROPS.length + TREE_NAMES.length);
-        const disposals = [...geometries, assets.impostors.texture].map((resource) => vi.spyOn(resource, 'dispose'));
+        const disposals = [...geometries, assets.impostors.texture, assets.cumulusMap]
+            .map((resource) => vi.spyOn(resource, 'dispose'));
         disposeSummerAssets(assets);
         disposals.forEach((disposal) => expect(disposal).toHaveBeenCalledOnce());
     });
