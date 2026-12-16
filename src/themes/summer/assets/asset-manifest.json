@@ -95,6 +95,14 @@
       "barkTriangles": 24024
     },
     {
+      "file": "summer-cumulus.png",
+      "bytes": 441193,
+      "sha256": "81fad7156f4e8e274a4f873e830a0c84f72714720e25c0f88fbf51d32a02c767",
+      "kind": "cumulus",
+      "width": 2304,
+      "height": 320
+    },
+    {
       "file": "summer-foliage.glb",
       "bytes": 45756,
       "sha256": "c4ce3fd0bfa9ea503be5066208a0153056e8383b5cfc0a72fd6e433e9e2dc700",

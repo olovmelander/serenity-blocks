@@ -34,7 +34,11 @@ const SKY_BUDGET = 24 * 1024;
 function atmosphere(quality) {
     const tier = SUMMER_TIERS[quality];
     const light = new SummerLight({ tier, rng: seededRandom(624) });
-    const air = new SummerAtmosphere({ light, tier, rng: seededRandom(624) });
+    const cumulusMap = new THREE.Texture();
+    const air = new SummerAtmosphere({
+        light, tier, rng: seededRandom(624), cumulusMap,
+    });
+    air.own(cumulusMap);
     air.buildSky();
     air.buildRain();
     return { tier, light, air };
@@ -56,6 +60,9 @@ describe('Summer shader gate', () => {
                 expect(built.vertex.length).toBeGreaterThan(200);
                 expect(built.fragment.length).toBeGreaterThan(2000);
                 expect(built.fragment.length).toBeLessThan(SKY_BUDGET);
+                const samples = built.fragment.match(/\b(?:textureSample|texture)\(/g) || [];
+                expect(samples.length).toBeGreaterThan(0);
+                expect(samples.length).toBeLessThanOrEqual({ High: 15, Medium: 13, Minimal: 8 }[quality]);
                 expect(built.fragment).not.toMatch(/\bNaN\b|\bundefined\b|\[object /);
                 if (language === 'WGSL') expect(unassignedReads(built.fragment)).toEqual([]);
                 air.dispose();

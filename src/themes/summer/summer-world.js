@@ -128,7 +128,9 @@ export class SummerWorld {
         this.group.add(this.backdrop.group);
         this.backdrop.build();
         yield 'backdrop';
-        this.atmosphere = new SummerAtmosphere({ light, tier, rng });
+        this.atmosphere = new SummerAtmosphere({
+            light, tier, rng, cumulusMap: this.assets.cumulusMap,
+        });
         this.group.add(this.atmosphere.group);
         this.atmosphere.build();
         this.homestead = new SummerHomestead({

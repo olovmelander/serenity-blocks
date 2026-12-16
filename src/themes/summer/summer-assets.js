@@ -6,7 +6,8 @@
  * scripts/blender/summer_meadow_assets.py and written as compact GLBs: quantised bark
  * meshes plus a point cloud of foliage sites (where each spray attaches, how the wind may
  * move it, how much sky it sees). This module loads them and turns them into plain
- * geometry and typed arrays the forest can instance.
+ * geometry and typed arrays the forest can instance. The sky's light transport
+ * map is baked separately by scripts/summer/bake-cumulus.mjs.
  */
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -29,6 +30,7 @@ export const SUMMER_TREE_URLS = Object.freeze({
 export const SUMMER_FOLIAGE_URL = new URL('./assets/summer-foliage.glb', import.meta.url).href;
 export const SUMMER_PROPS_URL = new URL('./assets/summer-props.glb', import.meta.url).href;
 export const SUMMER_IMPOSTOR_URL = new URL('./assets/summer-impostors.png', import.meta.url).href;
+export const SUMMER_CUMULUS_URL = new URL('./assets/summer-cumulus.png', import.meta.url).href;
 export const SUMMER_ASSET_SCHEMA = 1;
 
 /** Quantised positions decode through the node's scale and translation. */
@@ -144,6 +146,7 @@ export function disposeSummerAssets(assets) {
     Object.values(assets.props?.meshes || {}).forEach((geometry) => geometry.dispose());
     Object.values(assets.trees || {}).forEach((tree) => tree.bark?.dispose());
     assets.impostors?.texture?.dispose();
+    assets.cumulusMap?.dispose();
 }
 
 /** Anchor points and size the Blender generator recorded for a prop (its local metres), or null. */
@@ -159,19 +162,23 @@ export function summerImpostorLayout() {
     return { atlasWidth: record.atlasWidth, atlasHeight: record.atlasHeight, tiles: record.tiles };
 }
 
-/** The sprite sheet stores shading data, not colour: keep it linear and mip-mapped. */
-export function prepareSummerImpostors(texture) {
+/** Both sheets store linear shading data. Only the sky wraps in azimuth. */
+function prepareSheet(texture, name, wrapS, anisotropy) {
     const prepared = texture;
     prepared.colorSpace = THREE.NoColorSpace;
-    prepared.wrapS = THREE.ClampToEdgeWrapping;
+    prepared.wrapS = wrapS;
     prepared.wrapT = THREE.ClampToEdgeWrapping;
     prepared.minFilter = THREE.LinearMipmapLinearFilter;
     prepared.magFilter = THREE.LinearFilter;
     prepared.generateMipmaps = true;
-    prepared.anisotropy = 4;
-    prepared.name = 'SummerFarShoreSprites';
+    prepared.anisotropy = anisotropy;
+    prepared.name = name;
     prepared.needsUpdate = true;
     return prepared;
+}
+
+export function prepareSummerImpostors(texture) {
+    return prepareSheet(texture, 'SummerFarShoreSprites', THREE.ClampToEdgeWrapping, 4);
 }
 
 /**
@@ -184,10 +191,11 @@ export async function loadSummerAssets({
 } = {}) {
     const names = [...new Set(trees)];
     const layout = summerImpostorLayout();
-    const [foliageGltf, propsGltf, impostorTexture, ...treeGltfs] = await Promise.all([
+    const [foliageGltf, propsGltf, impostorTexture, cumulusTexture, ...treeGltfs] = await Promise.all([
         loader.loadAsync(SUMMER_FOLIAGE_URL),
         loader.loadAsync(SUMMER_PROPS_URL),
         layout && textureLoader ? loadDecodedTexture(SUMMER_IMPOSTOR_URL, textureLoader) : null,
+        textureLoader ? loadDecodedTexture(SUMMER_CUMULUS_URL, textureLoader) : null,
         ...names.map((name) => {
             if (!SUMMER_TREE_URLS[name]) throw new Error(`[Summer] Unknown tree asset "${name}".`);
             return loader.loadAsync(SUMMER_TREE_URLS[name]);
@@ -198,6 +206,8 @@ export async function loadSummerAssets({
         props: parseSummerMeshes(propsGltf, 'Props'),
         trees: {},
         impostors: null,
+        cumulusMap: cumulusTexture
+            ? prepareSheet(cumulusTexture, 'SummerCumulus', THREE.RepeatWrapping, 1) : null,
     };
     names.forEach((name, index) => {
         assets.trees[name] = parseSummerTree(treeGltfs[index], name);

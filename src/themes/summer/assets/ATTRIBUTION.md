@@ -1,7 +1,7 @@
 # Summer — asset attribution
 
-Every file in this folder is a project-owned original, authored procedurally in
-Blender 4.5.9 LTS on 2026-10-08 for this repository by
+Every file in this folder is a project-owned original. The trees, shore sprites
+and props were first generated in Blender 4.5.9 LTS on 2026-10-08 by
 `scripts/blender/summer_meadow_assets.py` (helpers in `scripts/blender/summer_meadow/`,
 built on the Fall grove's branching library in `scripts/blender/fall_grove/` and the
 Golden Forest's conifer, needle and boat builders in `scripts/blender/golden_forest/`).
@@ -24,6 +24,20 @@ sheet, and for every prop its size and anchor points.
 | `summer-foliage.glb` | The shared sprays, two variants each: `birch_spray` (a hanging twig of 15–18 serrated leaves, for the hero), `birch_strand` (a drooping twig of 13 plain leaves, for the grove), `spruce_bough` (the finely modelled bough section, for the hero) and `spruce_frond` (the light one, for the grove). |
 | `summer-props.glb` | `cottage`, `shed`, `maypole`, `jetty`, `rowboat`, `boulder_a/b/c`, `fence`. |
 | `summer-impostors.png` | Front elevations of the seven grove trees for the far shore. |
+| `summer-cumulus.png` | Light reaching the eye through cloud banks, baked by `scripts/summer/bake-cumulus.mjs`. |
+
+## Cloud light
+
+Run `node scripts/summer/bake-cumulus.mjs` to regenerate the 2304 × 320 map. The script
+prints the record for `asset-manifest.json`. To inspect a bake separately, pass a destination
+PNG path. No external data or renderer is needed.
+
+The generator builds six banks of overlapping billows in a seeded three-dimensional
+density field and sweeps through it in depth order. Red and green record incident
+light from the left and right. Blue records light from overhead. The three responses
+are weighted by the opacity stored in alpha so distant edges filter correctly.
+The runtime blends the responses as the sun moves, applies the hour's colours and
+advects the banks at different speeds. The same sky is visible in the lake.
 
 ## How the trees are made
 
