@@ -87,8 +87,8 @@ const CURL_ORDER = 65;
 const STRIDE = 24;
 /** The inner face of shed bark (#DCE8B8); a leaf's two faces (Crown Green, its backlit edge). */
 const UNDERSIDE = hexToLinear('#DCE8B8');
-const LEAF_TOP = hexToLinear('#2E5A35');
-const LEAF_UNDER = hexToLinear('#6E9A4A');
+const LEAF_TOP = hexToLinear('#85BD43');
+const LEAF_UNDER = hexToLinear('#D9B34B');
 /**
  * How far (screen fraction) outside the card a curl starts to fade, and is gone; and how near the
  * eye (metres, `eye`: gone at [0], whole from [1]).
@@ -164,7 +164,9 @@ function curlMaterial(u) {
         // (A twist's strip, kind 6, takes the lock's shape too: an open lip, then a spiral quill.)
         const isLock = step(0.5, D.z).mul(step(D.z, 1.5)).add(step(5.5, D.z).mul(step(D.z, 6.5))).toVar();
         const length = C.x.mul(mix(float(1.0), rideEase, riding)).toVar();
-        const width = C.y.mul(sin(s.mul(Math.PI)).mul(0.25).add(0.75)).toVar();
+        const blade = step(2.5, D.z).mul(step(D.z, 3.5)).toVar();
+        const curve = sin(s.mul(Math.PI)).toVar();
+        const width = C.y.mul(mix(curve.mul(0.25).add(0.75), curve.mul(1.21).add(0.025), blade)).toVar();
         // (The lip: turned CURL.lock.lip radians at its middle, open, never a closed scroll.)
         // (A ring's sheet rolls further than a lock's lip: a curled strip, lit on its convex edge.)
         const lip = mix(float(LOCK.lip), float(CURL.sheet.lip), step(4.5, D.z).mul(step(D.z, 5.5)));
@@ -181,7 +183,7 @@ function curlMaterial(u) {
         const tw = along.mul(h2.mul(2.0).add(1.5).add(corkscrew.mul(2.5))).add(h1.mul(TAU)).toVar();
         // (Rolled round a centre behind its old bark, as a strip curls on the tree: the old bark
         // outside, the pale underside within.)
-        const cx = sin(psi).div(kq);
+        const cx = sin(psi).div(kq).add(curve.mul(length).mul(0.13).mul(blade));
         const cz = float(1.0).sub(cos(psi)).div(kq).negate();
         const ct = cos(tw);
         const st = sin(tw);
@@ -297,7 +299,10 @@ function curlMaterial(u) {
             vec3(...LEAF_UNDER).mul(streak.b.sub(0.5).mul(0.2).add(0.8)),
             leaf,
         );
-        const col = mix(innerCol, outerCol, outer).toVar();
+        const midrib = float(1).sub(smoothstep(0, 0.12, abs(vStrip.y))).mul(0.46);
+        const bronze = smoothstep(0.45, 0.88, streak.r).mul(0.74);
+        const blade = mix(mix(innerCol, outerCol, outer), vec3(0.82, 0.19, 0.04), bronze);
+        const col = mix(mix(innerCol, outerCol, outer), blade.mul(midrib.add(1)), leaf).toVar();
         // Light: the canopy's flecks (the sun), the sky above, the mist's warm glow below, and the
         // sun through the thin bark where it stands behind the curl (backlit: ember, ruby).
         const L = u.sunDir;
@@ -318,9 +323,12 @@ function curlMaterial(u) {
         // (Inside a roll the underside is in its own shade: plain, no sun, darker: CURL_INSIDE. Its
         // inner turns never read as a ladder of teeth.)
         // (A ring's sheet is an open lip, not a roll: its cream underside stands in the light.)
-        const inside = float(1.0).sub(outer).mul(float(1.0).sub(isSheet));
+        const rolled = step(0.5, vLook.z).mul(step(vLook.z, 1.5)).add(step(5.5, vLook.z).mul(step(vLook.z, 6.5)));
+        const rollShade = mix(float(0.55), float(1), rolled);
+        const inside = float(1.0).sub(outer).mul(float(1.0).sub(isSheet)).mul(float(1).sub(leaf))
+            .mul(rollShade);
         const light = mix(direct.add(sky).add(glow), sky.add(glow).mul(CURL_INSIDE), inside);
-        const shaded = col.mul(light).add(thin.mul(back).mul(outer)).toVar();
+        const shaded = col.mul(light.add(leaf.mul(0.32))).add(thin.mul(back).mul(max(outer, leaf))).toVar();
         // (Its curled tip catches the light: a lit lip along the curl's edge.)
         shaded.mulAssign(smoothstep(0.86, 0.97, s).mul(isSheet).mul(CURL_LIP).add(1.0));
         const seen = rbAir(u, shaded, P, null, { billows: 0 });
@@ -329,7 +337,6 @@ function curlMaterial(u) {
         // (A lock's or a twist's strip, rolled into a curl, keeps its long edges whole: a faded lip
         // writes depth like the rest, hiding the curl's far wall behind half-seen pixels, a tooth a
         // segment.)
-        const rolled = step(0.5, vLook.z).mul(step(vLook.z, 1.5)).add(step(5.5, vLook.z).mul(step(vLook.z, 6.5)));
         const sides = float(1.0).sub(smoothstep(0.38, 0.5, abs(vStrip.y).add(streak.a.sub(0.5).mul(0.22))));
         const fray = mix(sides, float(1.0), rolled)
             .mul(smoothstep(0.0, 0.06, s.add(fibres.sub(0.5).mul(0.12))))
@@ -441,7 +448,7 @@ export function createCurls(u, tier, quality = 'High') {
                     x + ox * 0.03, y, z + oz * 0.03, t0,
                     ox, oz, life, 0,
                     len, A0.width[0] + (A0.width[1] - A0.width[0]) * rng(), 0.03 + 0.05 * rng(), 0,
-                    0.8 + 0.18 * rng(), (i * 13 + n * 7) % 997, 0, A0.spin[0] + (A0.spin[1] - A0.spin[0]) * rng(),
+                    0.47 + 0.48 * rng(), (i * 13 + n * 7) % 997, 0, A0.spin[0] + (A0.spin[1] - A0.spin[0]) * rng(),
                     A0.fall, A0.fallTau, A0.out * (0.4 + 0.6 * rng()), A0.outTau,
                     0.45 + 0.5 * rng(), 1, A0.back, A0.flutter * (0.5 + rng()),
                 ]);
@@ -536,7 +543,7 @@ export function createCurls(u, tier, quality = 'High') {
                 at[0], at[1], at[2], t + ((over * i) / Math.max(1, count - 1)) * (0.85 + 0.3 * rng()),
                 at[3], at[4], 9 + 4 * rng(), 0,
                 A0.length[1] * (1.1 + 0.9 * rng()), A0.width[1] * (1.0 + 0.6 * rng()), 0.035 + 0.035 * rng(), 0,
-                0.55 + 0.37 * rng(), cursor % 997, 4, A0.spin[0] + (A0.spin[1] - A0.spin[0]) * rng(),
+                0.19 + 0.62 * rng(), cursor % 997, 4, A0.spin[0] + (A0.spin[1] - A0.spin[0]) * rng(),
                 A0.fall * 1.15, A0.fallTau, 0.9 + 0.8 * rng(), 0.8,
                 0.5 + 0.4 * rng(), 1, A0.back, A0.flutter,
             ]);

@@ -23,7 +23,7 @@
  * shaftsAmbient  ambient shaft slabs, and `shaftsCombo` the canopy-gap shafts of a chain
  * beams          the beam field: the sun through the canopy as beams standing in the haze (BEAMS)
  * sparks         speck slots: what a beat throws into the light (SPARKS)
- * lorikeets      birds crossing a gap (0 = none)
+ * birds          ambient and Climb slots, including one reserved for the perch
  * sprays         eucalyptus sprays hanging into the top of the frame, and `boughs` the crowns' own under the canopy (FOLIAGE)
  */
 export const QUALITY = Object.freeze({
@@ -50,7 +50,7 @@ export const QUALITY = Object.freeze({
         shaftsCombo: 0,
         beams: 0,
         sparks: 96,
-        lorikeets: 0,
+        birds: 2,
         sprays: 8,
         boughs: 0,
     }),
@@ -77,7 +77,7 @@ export const QUALITY = Object.freeze({
         shaftsCombo: 7,
         beams: 5,
         sparks: 160,
-        lorikeets: 0,
+        birds: 3,
         sprays: 12,
         boughs: 110,
     }),
@@ -104,7 +104,7 @@ export const QUALITY = Object.freeze({
         shaftsCombo: 7,
         beams: 9,
         sparks: 280,
-        lorikeets: 3,
+        birds: 4,
         sprays: 16,
         boughs: 240,
     }),
@@ -131,7 +131,7 @@ export const QUALITY = Object.freeze({
         shaftsCombo: 7,
         beams: 14,
         sparks: 420,
-        lorikeets: 6,
+        birds: 6,
         sprays: 22,
         boughs: 420,
     }),
@@ -158,7 +158,7 @@ export const QUALITY = Object.freeze({
         shaftsCombo: 7,
         beams: 18,
         sparks: 560,
-        lorikeets: 7,
+        birds: 7,
         sprays: 26,
         boughs: 560,
     }),
@@ -185,7 +185,7 @@ export const QUALITY = Object.freeze({
         shaftsCombo: 7,
         beams: 22,
         sparks: 700,
-        lorikeets: 8,
+        birds: 8,
         sprays: 30,
         boughs: 720,
     }),

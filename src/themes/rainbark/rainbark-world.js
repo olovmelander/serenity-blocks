@@ -166,7 +166,7 @@ const PART_BUILDERS = Object.freeze({
     mist: (world) => createMist(world.u, world.tier),
     curls: (world) => createCurls(world.u, world.tier, world.quality),
     fx: (world) => createFx(world.u, world.tier),
-    life: (world) => createLife(world.u, world.tier),
+    life: (world) => createLife(world.u, world.tier, world.flightSeed),
 });
 
 /**
@@ -320,6 +320,10 @@ export class RainbarkWorld {
         this.tier = tierFor(quality);
         this.capture = capture;
         this.seed = seed;
+        // A new flight schedule on each launch. Keep it through quality
+        // changes, and use the exact grove seed for captures and replays.
+        const epoch = capture ? 0 : Math.trunc(globalThis.performance?.timeOrigin ?? 0);
+        this.flightSeed = seed + (epoch % 65536);
         this.root = new THREE.Group();
         this.root.name = 'Rainbark';
         this.parts = {};
@@ -552,11 +556,11 @@ export class RainbarkWorld {
         /** The tick whose leaf has let go (dropLeaf). */
         this._leafTick = -1;
         this._edges = this._edges || [0, 0];
-        /** When the Climb's flock of lorikeets went up. */
-        this.flockAt = -1e6;
+        this.parts.life?.birds?.reset();
         /** The Sunshower's bow as shown (eased). */
         this.bowK = 0;
         this.parts.fx?.sparks?.reset();
+        this.parts.fx?.trails?.reset();
         this.heat.punch = 0;
         this.heat.level = 0;
         this.heat.fever = 0;
@@ -597,7 +601,7 @@ export class RainbarkWorld {
             const make = PART_BUILDERS[name];
             const part = make ? make(this) : null;
             if (part) this.addPart(name, part);
-            if (name === 'trunks' || name === 'curls') yield name;
+            if (name === 'trunks' || name === 'curls' || name === 'fx') yield name;
         }
         this.prepareEmitters();
         this.resetState(this.time);
@@ -937,6 +941,7 @@ export class RainbarkWorld {
         const from = this.heightAt(t);
         const now = this.zoneAt(t);
         const still = this.reducedMotion || to < from;
+        this.parts.life?.birds?.rise(start, this.reducedMotion);
         this.climb = {
             from,
             to,
@@ -1044,6 +1049,11 @@ export class RainbarkWorld {
                 const strength = 0.4 + 0.6 * Math.min(1, L.distance / KNOCK.reach);
                 this.events.knock(t, peel.code, peel.yBot, strength);
                 this.sparkKnock(t, peel, strength);
+                const board = boardFor(this.layout, L.player);
+                if (board) {
+                    const y = lerp(board.y0, board.y1, (L.rowBottom + 0.5) / BOARD_GRID.rows);
+                    this.parts.fx?.trails?.knock(t, peel.code === 1 ? 0 : 1, y, strength);
+                }
                 this.shiver.hit(0.3 + 0.45 * strength, t);
                 if (curls) {
                     this._flakes.theta = peel.theta;
@@ -1204,6 +1214,7 @@ export class RainbarkWorld {
     openFloor(t) {
         const age = t - this.floorAt;
         const now = floorEnvelope(age);
+        this.parts.fx?.trails?.crown(t, true);
         if (!(now > 0)) this.floorAt = t;
         else if (age >= FLOOR.drain) this.floorAt = t - FLOOR.drain * smootherInverse(now);
     }
@@ -1253,6 +1264,7 @@ export class RainbarkWorld {
         h.width = useSister ? HELIX.width.sister : HELIX.width.elder;
         const at = t;
         const made = this.events.helix(at, h);
+        this.parts.fx?.trails?.spin(t, slot, syTop, h.turns);
         // The freed strip: a long corkscrew ribbon dropping away once it has unwound.
         const { curls } = this.parts;
         if (curls) {
@@ -1365,6 +1377,7 @@ export class RainbarkWorld {
             const hi = codes.length >= r * 10 + 10 ? packCodes(codes, r * 10 + 5) : packCodes([7, 7, 7, 7, 7]);
             // (A deeper wave a ring higher up the bole per wave, never above the board's top row.)
             const syC = Math.max(board.y0 + rowH * 0.5, board.y0 + rowH * (row + 0.5 - deeper * SHED.rows * 1.15));
+            if (r === 0) this.parts.fx?.trails?.clear(t, C.lines, syC, C.cascade);
             for (let k = 0; k < trunks.length; k++) {
                 const [code, strength, delay] = trunks[k];
                 if (code > 2 && r >= 2) continue;
@@ -1445,6 +1458,7 @@ export class RainbarkWorld {
      */
     moultStart(t) {
         const kind = this.events.startMoult(t);
+        this.parts.fx?.trails?.crown(t, false);
         if (kind === 'fresh') {
             // (The near groups stand younger from a second in; until then, as young as they were.)
             this._youngFrom = this.youngAt(t);
@@ -1520,6 +1534,7 @@ export class RainbarkWorld {
                 }
             }
             this.curtain(t, this.peak);
+            this.parts.fx?.trails?.fall(t, this.peak);
         }
         this.peak = n === 0 ? 0 : Math.max(this.peak, n);
         this.combo = n;
@@ -1701,8 +1716,6 @@ export class RainbarkWorld {
         // The new storey's light: the beams swell as the walkway rises, through a veil of specks.
         this.beamSwell.hit(0.6, this.climb.start);
         this.sparkClimb(this.climb.start);
-        // (And the lorikeets go up with the walkway.)
-        this.flockAt = this.climb.start;
     }
 
     // ── The sparks: what each beat throws into the light (SPARKS) ───────────────
@@ -1803,7 +1816,8 @@ export class RainbarkWorld {
         at.thetaL = g.thetaL;
         at.span = g.span;
         at.halfH = g.halfH;
-        const look = this.sparkLook(SPARKS.shed, SPARKS.sap, SPARKS.gold, 0.5);
+        const colour = lines >= 3 ? SPARKS.ember : SPARKS.sap;
+        const look = this.sparkLook(SPARKS.shed, colour, lines === 2 ? SPARKS.dew : SPARKS.gold);
         look.over = 0.1;
         look.sweep = SHED.bare;
         look.up = 0.5;
@@ -1879,7 +1893,7 @@ export class RainbarkWorld {
         at.theta = h.theta;
         at.turns = h.turns;
         at.sense = 1;
-        const look = this.sparkLook(T, SPARKS.gold, this.pieceLight(1), 0.5);
+        const look = this.sparkLook(T, SPARKS.gold, SPARKS.orchid, 0.55);
         look.turn = T.turn / Math.max(ax[2], 0.8);
         look.rise = T.rise;
         look.over = this.reducedMotion ? HELIX.reduced : HELIX.unwind;
@@ -1903,7 +1917,7 @@ export class RainbarkWorld {
         at.spread = 0.25;
         at.jitter = 1.6;
         at.tall = 3;
-        const look = this.sparkLook(G, SPARKS.gold, SPARKS.cream, 0.3);
+        const look = this.sparkLook(G, SPARKS.gold, SPARKS.dew, 0.39);
         look.speed = [G.fall * 0.6, G.fall * 1.4];
         look.over = 1.2;
         look.gravity = 0.25;
@@ -1935,7 +1949,7 @@ export class RainbarkWorld {
         if (!sparks) return;
         const F = SPARKS.floor;
         const at = this.veilAt(6, 70, -0.5, 0.22);
-        const look = this.sparkLook(F, SPARKS.gold, SPARKS.cream, 0.25);
+        const look = this.sparkLook(F, SPARKS.gold, SPARKS.dew, 0.43);
         look.over = F.over;
         look.gravity = -F.rise * 0.5;
         look.vy = F.rise;
@@ -2095,7 +2109,6 @@ export class RainbarkWorld {
         u.airShade.value = this.tune.airShade ?? (beamsOn ? Math.min(0.8, BEAMS.gapShade + BOW.wetShade * this.wet) : 0);
         // (The night comes with the wheel's dusk, and with Mistfall: the fireflies drift in its fog.)
         u.night.value = Math.max(wheelValue(wheel, 'night') * (1 - fall), MISTFALL.night * fall);
-        u.flock.value = this.flockAt;
         // (The leaves swing harder in a gust, and as play heats the canopy.)
         u.gust.value = Math.min(1, gust + 0.35 * level + 0.3 * fever + this.shiver.valueAt(t)) * moves;
         // The Sunshower's bow: with the run (BOW.gain by its level), and with every burst.
@@ -2136,6 +2149,8 @@ export class RainbarkWorld {
             curls.commit();
         }
         this.parts.fx?.sparks?.commit();
+        this.parts.fx?.trails?.update(t, this.layout.hud, flashScale() * (this.reducedMotion ? 0.18 : 1) * (1 - fall));
+        this.parts.life?.birds?.update(t, camY, this.aspect, this.reducedMotion);
 
         // What follows the camera: its own frame for the backdrop.
         if (camera) {

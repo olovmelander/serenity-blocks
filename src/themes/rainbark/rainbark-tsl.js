@@ -424,8 +424,6 @@ export function createRainbarkUniforms(textures = null) {
         gust: uniform(0),
         /** The rest lens's top and foot edges as slopes (lensEdges): what hangs by the frame reads it. */
         lens: uniform(new THREE.Vector2(0.601, 0.344)),
-        /** When the Climb's flock of lorikeets went up (seconds on the world's clock; long ago: none). */
-        flock: uniform(-1e6),
         /** The zone's exposure (the post's): what a light must stand under to land where it means. */
         exposure: uniform(zone.exposure),
         /**
@@ -648,11 +646,11 @@ export const HAZE_GOLD = Object.freeze({
  * zone's sunlit haze (HAZE_GOLD.warmth); in a pearly zone, `pearl` of it.
  */
 export const HAZE_CORE = Object.freeze({
-    azimuth: 24,
-    elevation: 8,
-    across: Object.freeze([0.2, 0.42]),
-    up: 0.18,
-    gain: 1.45,
+    azimuth: 29,
+    elevation: 12,
+    across: Object.freeze([0.19, 0.34]),
+    up: 0.16,
+    gain: 1.26,
     gold: 0.7,
     peak: 1.7,
     pearl: 0.3,
@@ -760,7 +758,8 @@ export function rbInscatter(u, dir) {
     const lit = mix(golden, goldHue.mul(rbLuma(golden)), core.mul(HAZE_CORE.gold))
         .mul(core.mul(HAZE_CORE.gain).add(1.0));
     const indigo = u.col.gradeShadow.div(max(rbLuma(u.col.gradeShadow), 1e-4));
-    const haze = mix(lit, indigo.mul(rbLuma(lit)), shadeSide.mul(HAZE_SHADE.indigo));
+    const haze = mix(lit, indigo.mul(rbLuma(lit)), shadeSide.mul(HAZE_SHADE.indigo))
+        .mul(mix(vec3(0.58, 0.72, 0.87), vec3(1, 0.88, 0.75), side));
     // (The low air's glow off the mist is gold toward the sun too: HAZE_GOLD.glow.)
     const mistLight = mix(u.col.underglow, u.col.mistTop, 0.5);
     const glow = mix(mistLight, goldHue.mul(rbLuma(mistLight)), sunward.mul(HAZE_GOLD.glow));
@@ -772,7 +771,8 @@ export function rbInscatter(u, dir) {
     // (Between the beams the crowns shade the sunlit air: the beam field brings its light back as
     // beams, so the gold side has depth instead of one even wash. u.airShade; none without beams.)
     const shaded = float(1.0).sub(u.airShade.mul(side));
-    const air = lowAir.mul(shaded).add(u.col.underglow.mul(max(risen, G.floor).mul(down).mul(G.add).mul(kept)));
+    const air = lowAir.mul(shaded).add(u.col.underglow.mul(max(risen, G.floor).mul(down).mul(G.add).mul(kept)))
+        .mul(float(1).sub(down.mul(0.26)));
     // Rolled off under HAZE_PEAK (hue preserving, on the brightest channel), raised round the core.
     return rbRollOff(air, { knee: HAZE_PEAK.knee, peak: mix(float(HAZE_PEAK.peak), float(HAZE_CORE.peak), core) });
 }
@@ -1368,10 +1368,13 @@ export function rbAirOver(col, T, front, vapour) {
  * below the plane the backdrop paints the mist's vapour on (MIST_SEEN_DEPTH under the tide); then
  * only to that plane, where the backdrop's own ray down ends (from at least half a metre above it).
  */
-export function rbMistReach(u, P) {
+export function rbMistReach(u, P, buried = null) {
     const eyeY = u.camPos.y;
     const seenY = u.tide.sub(MIST_SEEN_DEPTH);
-    return clamp(max(eyeY.sub(seenY), 0.5).div(max(eyeY.sub(P.y), 1e-3)), 0.0, 1.0);
+    const plane = max(eyeY.sub(seenY), 0.5).div(max(eyeY.sub(P.y), 1e-3));
+    // At low tide the mist plane can be below the ground. Finish the
+    // haze ray there too, or the end of the trunk leaves a pale cap.
+    return buried ? mix(min(plane, 1.0), plane, buried) : min(plane, 1.0);
 }
 
 /**
@@ -1418,11 +1421,17 @@ export function rbMistAir(u, over, field, Tx, front, w) {
  * `opaque` says P is the vapour itself (the backdrop's ray down). Away from the mist, in the middle
  * distance, the haze leaves some of the colour's hue and lends it the air's own (AIR_PASTEL).
  */
-export function rbAir(u, col, P, pre = null, { billows = 2, opaque = false, share = null } = {}) {
+export function rbAir(u, col, P, pre = null, {
+    billows = 2, opaque = false, share = null, roots = false,
+} = {}) {
     const inside = rbMistInside(u).toVar();
-    const reach = mix(rbMistReach(u, P), float(1.0), inside);
+    // Fade the last few metres of each trunk into the billow behind
+    // it. A perfect clear drains that veil to reveal the buttresses.
+    const buried = roots ? float(1).sub(smoothstep(0, 7.5, P.y)).mul(float(1).sub(u.drain)).toVar() : null;
+    const reach = mix(rbMistReach(u, P, buried), float(1.0), inside);
     const seen = u.camPos.add(P.sub(u.camPos).mul(reach));
     const T = rbAirTransmittance2(u, P, seen).toVar();
+    if (buried) T.y.mulAssign(float(1).sub(buried));
     let inscatter;
     let vapour;
     let field;
@@ -1722,7 +1731,7 @@ const STOREY_THIN = 7;
  * through a bough (`lit` of the way to the backlit leaf, more toward the sun).
  */
 export const STOREY_LEAVES = Object.freeze({
-    tile: 22, hollow: Object.freeze([0.4, 0.6]), shade: 0.46, fine: 0.5, sun: Object.freeze([0.56, 0.8]), lit: 0.6,
+    tile: 22, hollow: Object.freeze([0.4, 0.6]), shade: 0.6, fine: 0.7, sun: Object.freeze([0.56, 0.8]), lit: 0.6,
 });
 
 /**
@@ -1827,6 +1836,10 @@ export function rbStoreys(u, dir, pre, base, { relief = true, solid = null, beyo
                 const SL = STOREY_LEAVES;
                 const lodL = clamp(log2(footU.div(scale).div(SL.tile / 256)), 0.0, 8.0);
                 const lf = u.fbmLod(atU.xz.div(SL.tile).add(vec2(s0.mul(0.13), s1.mul(0.29))), lodL).toVar();
+                // Pull the silhouette in and out at two leaf scales, in the
+                // same world coordinates in the sky and on occluded trunks.
+                const fray = lf.b.sub(0.5).mul(1.32).add(lf.a.sub(0.5).mul(0.81));
+                dU.addAssign(fray.mul(float(1).sub(smoothstep(0.32, 1.7, footU))));
                 const bough = smoothstep(SL.hollow[0], SL.hollow[1], lf.g);
                 c.mulAssign(mix(float(1.0 - SL.shade), float(1.0), bough).mul(lf.a.sub(0.5).mul(SL.fine).add(1.0)));
                 c.assign(mix(c, backlit.mul(glow), smoothstep(SL.sun[0], SL.sun[1], lf.r).mul(bough).mul(SL.lit)
@@ -3044,6 +3057,30 @@ export function rbBark(u, at, {
             .add(crackPale.mul(0.05).sub(crackDark.mul(0.12)).mul(crackK));
         col.mulAssign(lines.mul(detailK).add(1.0));
     }
+    // Long, narrower windows through the outer skin. Bend the grain over
+    // knots in the old layer, then expose a second age of the same ramp.
+    // The field repeats an integer number of times around a trunk and
+    // contracts to its mean before its ridges become sub-pixel.
+    if (fine) {
+        const fibre = u.fbm(vec2(s.mul(3).add(coarseN.g.mul(0.22))
+            .add(coarseN.b.mul(0.048)), yM.div(11).add(seed.mul(0.093)))).toVar();
+        const cut = fibre.g.mul(0.7).add(fibre.r.mul(0.3)).add(fineN.b.sub(0.5).mul(0.065)).toVar();
+        const aa = max(fwidth(cut), 0.009).toVar();
+        const lipAt = float(0.51).add(patchR.mul(0.064)).add(coarseN.r.sub(0.5).mul(0.13));
+        const cutD = cut.sub(lipAt).toVar();
+        const windowK = smoothstep(aa.negate(), aa, cutD);
+        const ridge = float(1).sub(smoothstep(0.0, aa.mul(1.7).add(0.014), abs(cutD)));
+        const age = clamp(fibre.r.mul(0.46).add(coarseN.r.mul(0.48)).add(hR.mul(0.36))
+            .sub(0.29)
+            .add(sin(clock.mul(0.062).add(seed)).mul(0.097)), 0.065, 0.81);
+        const hidden = u.ramp(age).mul(fibre.b.mul(0.51).add(0.46)).mul(streakN.b.mul(0.5).add(0.73));
+        const reveal = detailK.mul(float(1).sub(moult.stripped.mul(float(1).sub(moult.ripen))));
+        col.assign(mix(col, hidden, windowK.mul(reveal).mul(old.mul(0.31).add(0.57))));
+        const glancing = smoothstep(-0.02, 0.02, cutD).mul(0.83).sub(0.4);
+        col.mulAssign(ridge.mul(glancing).mul(reveal).add(1));
+        const fibres = streakN.g.sub(0.5).mul(0.35).add(fineN.a.sub(0.5).mul(0.28));
+        col.mulAssign(fibres.mul(detailK).add(1).mul(float(1).sub(u.night.mul(0.31).mul(float(1).sub(old)))));
+    }
     // The bark across the edge, cheaply (its age, value and weathering): the pixel's other share.
     const colO = barkOf(aO).mul(valueOf(patchO, islandO, hashOf(other, tO))).mul(weathered(oldOf(aO), patchO));
     col.assign(mix(colO, col, cover));
@@ -3063,13 +3100,13 @@ export function rbBark(u, at, {
         const curl = fineN.b.toVar();
         const build = clamp(float(1.0).sub(min(lifeR.z, lifeO.z).div(PATCH_BUILD)), 0.0, 1.0);
         const lift = max(max(smoothstep(0.8, 0.97, max(aSkin, aO)).mul(curl.mul(0.6).add(0.4)), build), moult.creak.mul(curl.mul(0.5).add(0.5))).toVar();
-        const lipW = lift.mul(0.012).add(0.01 + seamW).toVar();
+        const lipW = lift.mul(0.023).add(0.015 + seamW).toVar();
         const lip = rbBand(dEdge, lipW, fw).sub(seam).mul(older).mul(lift);
         // A lip narrower than a pixel and a half is not drawn (it would only be a hairline).
         const lipPx = smoothstep(1.0, 2.0, lipW.div(max(footprint, 1e-5)));
         lipK.assign(lip.mul(detailK).mul(detailK).mul(lipPx));
         col.mulAssign(lipK.mul(BARK_LIGHT.lip).add(1.0));
-        const reach = lift.mul(0.035).add(0.025);
+        const reach = lift.mul(0.056).add(0.03);
         const shadow = float(1.0).sub(smoothstep(0.0, reach, dEdge.sub(seamW)))
             .mul(float(1.0).sub(older)).mul(lift);
         const depth = smoothstep(0.6, 0.9, curl).mul(0.35).add(0.45);
@@ -3368,7 +3405,7 @@ export function rbBark(u, at, {
         lit.assign(mix(lit, mix(grey, lit, LIMB_SHADE.chroma).mul(LIMB_SHADE.light), shaded));
     }
     const airAlong = {};
-    const seen = rbAir(u, lit, Pw, null, { billows, share: airAlong }).toVar();
+    const seen = rbAir(u, lit, Pw, null, { billows, share: airAlong, roots: true }).toVar();
     if (!fine) {
         // (Every far trunk stands its own depth in the haze, some clearer, some fainter, hashed from
         // its seed (BARK_TONE.haze), above the mist, where the air is the haze's own: the ranks

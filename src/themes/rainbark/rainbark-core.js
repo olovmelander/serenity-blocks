@@ -848,12 +848,12 @@ export const MISTFALL = Object.freeze({
     /** How far the night comes with it (the fireflies' share: they drift in the dusk fog). */
     night: 0.85,
     colors: Object.freeze({
-        hazeShade: '#56628F',
+        hazeShade: '#303C6B',
         hazeSun: '#8F97BE',
         sky: '#8793BA',
         zenith: '#7C88B2',
-        mistTop: '#9CA5C8',
-        underglow: '#8587AE',
+        mistTop: '#7489BB',
+        underglow: '#50568F',
         fleck: '#B9BCD8',
         crown: '#2C3745',
         gradeShadow: '#232A4A',
@@ -1533,15 +1533,15 @@ export const BEAMS = Object.freeze({
     sink: 55,
     soften: 18,
     g: 0.6,
-    k: 1.5,
+    k: 1.18,
     floor: 0.16,
     shade: Object.freeze([0.55, 0.78, 1.0]),
     period: Object.freeze([24, 61]),
     rest: 0.3,
-    rays: Object.freeze({ across: 2.2, depth: 0.34 }),
-    vapour: Object.freeze({ grain: 9, drift: 0.35, depth: 0.42 }),
+    rays: Object.freeze({ across: 3.6, depth: 0.62 }),
+    vapour: Object.freeze({ grain: 7.5, drift: 0.38, depth: 0.59 }),
     card: Object.freeze([0.0, 0.14]),
-    gapShade: 0.5,
+    gapShade: 0.62,
     tide: Object.freeze([0.85, 1.2]),
     pearl: 1.5,
     deep: 0.85,
@@ -2900,7 +2900,7 @@ export const MOTES = Object.freeze({
     rise: Object.freeze([-0.55, 0.95]),
     drift: Object.freeze([0.16, 0.035]),
     wander: Object.freeze([0.4, 0.25]),
-    px: Object.freeze([2.0, 4.2]),
+    px: Object.freeze([2.1, 5.2]),
     least: 1.2,
     glint: 1.1,
     backlit: 0.9,
@@ -2931,7 +2931,7 @@ export const MOTES = Object.freeze({
  */
 export const RAIN = Object.freeze({
     speed: 7,
-    length: 1.1,
+    length: 0.79,
     near: 3,
     far: 34,
     left: -18,
@@ -2948,7 +2948,7 @@ export const RAIN = Object.freeze({
     darken: 0.28,
     chroma: 0.18,
     sheen: 0.9,
-    streakPx: 70,
+    streakPx: 47,
     nearDim: Object.freeze([3, 8, 0.4]),
     rivulet: Object.freeze({
         around: 70,
@@ -2981,11 +2981,11 @@ export const FLOOR = Object.freeze({
     drain: 1.2,
     clear: 0.35,
     carpet: 400,
-    lift: 0.3,
+    lift: 0.11,
     hold: 9,
     back: 15,
-    moss: '#417534',
-    fern: '#8FC848',
+    moss: '#286343',
+    fern: '#70AC40',
     litter: '#7B5E3C',
     earth: '#4B3B2B',
     glint: '#FFF6DA',
@@ -3002,7 +3002,7 @@ export const FLOOR = Object.freeze({
         breath: 0.3,
         mirror: Object.freeze([0.55, 0.95]),
     }),
-    beams: 0.6,
+    beams: 0.41,
 });
 
 /** The Floor's envelope at s seconds after a perfect clear (0 … 1 … 0). */
@@ -3090,8 +3090,8 @@ export const LEAF = Object.freeze({
     back: 0.1,
     flutter: 0.45,
     spin: Object.freeze([0.4, 1.0]),
-    length: Object.freeze([0.16, 0.28]),
-    width: Object.freeze([0.035, 0.06]),
+    length: Object.freeze([0.19, 0.36]),
+    width: Object.freeze([0.066, 0.11]),
     life: 7,
     spread: 2.2,
 });
@@ -3150,9 +3150,9 @@ export const SHED = Object.freeze({
     split: 0.1,
     bare: 0.42,
     blaze: 0.6,
-    blazeLight: 0.78,
-    ripen: 0.46,
-    ripenFor: 0.7,
+    blazeLight: 0.62,
+    ripen: 0.32,
+    ripenFor: 0.5,
     cell: 0.04,
     life: Object.freeze([60, 120]),
     sheets: Object.freeze({
@@ -3233,8 +3233,8 @@ export const HELIX = Object.freeze({
  * steep at noon, long and low in the ember.
  */
 export const LIGHT_WHEEL = Object.freeze({
-    step: 100,
-    rest: 0.15,
+    step: 74,
+    rest: 0.12,
     moods: Object.freeze([
         Object.freeze({
             name: 'morning', exposure: 1, beams: 1, flecks: 1, night: 0, sun: Object.freeze([0, 0]), tint: Object.freeze({}),
@@ -3386,8 +3386,8 @@ export function wheelSun(wheel, i) {
  * so the clock alone decides (seek-safe). Each rises over `rise` seconds and falls over `fall`.
  */
 export const HAPPENINGS = Object.freeze({
-    first: 80,
-    every: 43,
+    first: 21,
+    every: 42,
     jitter: 10,
     hush: 1,
     kinds: Object.freeze([
@@ -3460,8 +3460,10 @@ export const SPARKS = Object.freeze({
     cream: Object.freeze([7.5, 6.8, 4.8]),
     sap: Object.freeze([3.2, 7.4, 1.4]),
     ember: Object.freeze([9.5, 3.4, 1.1]),
+    dew: Object.freeze([1.2, 6.1, 5.2]),
+    orchid: Object.freeze([5.4, 1.5, 7.4]),
     lock: Object.freeze({
-        n: 7, speed: Object.freeze([0.5, 1.8]), life: Object.freeze([1.0, 2.0]), px: Object.freeze([3, 5.5]),
+        n: 10, speed: Object.freeze([0.5, 1.8]), life: Object.freeze([1.0, 2.0]), px: Object.freeze([3, 5.5]),
     }),
     knock: Object.freeze({
         n: Object.freeze([22, 52]),
@@ -3481,7 +3483,7 @@ export const SPARKS = Object.freeze({
         n: 26, turn: 5.2, rise: 1.5, life: Object.freeze([1.8, 3.2]), px: Object.freeze([3, 6.5]),
     }),
     gap: Object.freeze({
-        n: 12, fall: 1.6, life: Object.freeze([2.6, 4.6]), px: Object.freeze([2.6, 5.2]),
+        n: 17, fall: 1.6, life: Object.freeze([2.6, 4.6]), px: Object.freeze([2.6, 5.2]),
     }),
     floor: Object.freeze({
         n: 0.66, rise: 0.55, life: Object.freeze([5, 9.5]), px: Object.freeze([3.6, 9]), over: 5.5,
@@ -3499,7 +3501,7 @@ export const SPARKS = Object.freeze({
  * mist.
  */
 export const FIREFLY = Object.freeze({
-    share: 0.5,
+    share: 0.64,
     rate: Object.freeze([0.28, 0.62]),
     duty: 0.42,
     color: Object.freeze([3.0, 4.2, 0.6]),
@@ -3523,7 +3525,7 @@ export const BOW = Object.freeze({
     azimuth: -20,
     drop: 34,
     radius: 42,
-    width: 2.7,
+    width: 3.25,
     second: 51,
     secondGain: 0.28,
     inner: 0.05,
@@ -3576,7 +3578,7 @@ export const BOW = Object.freeze({
  */
 export const FOLIAGE = Object.freeze({
     seed: 0x1eaf,
-    young: '#93BC3A',
+    young: '#9AC83D',
     bronze: '#A0683E',
     through: '#C4E255',
     twig: '#5A4632',
@@ -3590,7 +3592,7 @@ export const FOLIAGE = Object.freeze({
         branch: 0.45,
         twigSteps: 7,
         leaf: Object.freeze([0.2, 0.34]),
-        leafWidth: Object.freeze([0.045, 0.075]),
+        leafWidth: Object.freeze([0.061, 0.095]),
         leafProfile: Object.freeze([0.22, 0.8, 1.0, 0.72, 0.36, 0.0]),
         hang: 1.6,
         sickle: 0.25,
@@ -3601,7 +3603,7 @@ export const FOLIAGE = Object.freeze({
         depth: Object.freeze([3.8, 8.4]),
         rise: Object.freeze([0.6, 0.72]),
         riseEdge: 0.76,
-        scale: Object.freeze([0.62, 1.12]),
+        scale: Object.freeze([0.74, 1.25]),
         tilt: Object.freeze([0.25, 0.9]),
         high: 0.4,
         highFrom: Object.freeze([92, 116]),
@@ -3611,22 +3613,22 @@ export const FOLIAGE = Object.freeze({
     crown: Object.freeze({
         under: Object.freeze([1, 30]),
         out: Object.freeze([0.2, 3.5]),
-        scale: Object.freeze([2.2, 3.6]),
+        scale: Object.freeze([2.7, 5.2]),
         tilt: Object.freeze([0.1, 0.8]),
     }),
-    shoots: 0.6,
+    shoots: 0.71,
     shoot: Object.freeze({
         period: Object.freeze([34, 1.05, 10]),
         out: Object.freeze([0.0, 0.25]),
-        scale: Object.freeze([1.1, 2.0]),
-        far: Object.freeze([70, 2.2]),
-        tilt: Object.freeze([0.15, 1.0]),
+        scale: Object.freeze([1.75, 4.1]),
+        far: Object.freeze([52, 2.95]),
+        tilt: Object.freeze([-0.78, 0.64]),
         arc: 1.9,
     }),
     swing: Object.freeze({ rate: Object.freeze([1.1, 2.6]), amp: 0.1, gust: 2.5 }),
     sway: Object.freeze({ rate: 0.45, amp: 0.035, gust: 2 }),
     light: Object.freeze({
-        dapple: 0.8, front: 0.5, through: 0.34, sky: 0.5, glow: 0.3,
+        dapple: 0.74, front: 0.54, through: 0.35, sky: 0.74, glow: 0.48,
     }),
     blade: Object.freeze({ base: 0.3, fold: 0.16, sheen: 0.22 }),
 });
@@ -3663,49 +3665,4 @@ export const MEDITATION = Object.freeze({ rate: 4, half: 0.55 });
  */
 export const LIANA = Object.freeze({
     from: 9, to: 4, sag: 3.5, thick: 0.12, sway: 0.4, rate: 0.15, segments: 32, twist: 2.4,
-});
-
-/**
- * Rainbow lorikeets (§4.9, as built): a flock crosses the air every `every` seconds (plus up to
- * `jitter`), `time` seconds a crossing, on an arc `span` metres long at `depth` metres (shifted
- * `right` of its depth to the right, `above` of its depth over the eye, rising `rise`), each bird
- * `size` metres a unit of its model, its wings beating at `flap` Hz: the arm ±`arm` radians about
- * the shoulder (`shoulder`: its height and distance from the spine), the hand ±`hand` more about
- * the wrist (`wrist` of a unit out along a wing `span2` long), `lag` radians behind the arm; the
- * body rides the beat by `bob`. Birds keep `flock` metres of each other (x, y, z). When the
- * walkway climbs the whole flock goes up with it (`climb`: each over `time` seconds, `stagger`
- * seconds after the one before, up the open `lanes` either side of the card (shares of the lens's
- * half-width, weaving `sway`) at `depth` metres, from `rise`[0] to [1] of that depth about the
- * eye, `away` metres deeper as it goes, the flock drawn `tight`).
- */
-export const LORIKEET = Object.freeze({
-    every: 55,
-    jitter: 15,
-    time: 5,
-    span: 60,
-    depth: Object.freeze([28, 55]),
-    right: 0.35,
-    above: 0.12,
-    rise: 2.5,
-    size: 1.6,
-    flap: 7.5,
-    wrist: 0.2,
-    span2: 0.46,
-    arm: 0.95,
-    hand: 0.6,
-    lag: 1.0,
-    shoulder: Object.freeze([0.03, 0.045]),
-    bob: 0.012,
-    flock: Object.freeze([1.8, 1.1, 2.2]),
-    climb: Object.freeze({
-        time: 3.6,
-        lanes: Object.freeze([-0.37, 0.42]),
-        depth: Object.freeze([10, 15]),
-        size: 1.35,
-        rise: Object.freeze([-0.5, 0.8]),
-        away: 9,
-        sway: 0.03,
-        stagger: 0.16,
-        tight: 0.45,
-    }),
 });
