@@ -491,9 +491,11 @@ describe('Vesper Chrysalis theme on its real world', () => {
         for (const load of loads) expect(load).not.toHaveBeenCalled();
         expect(fetched).not.toHaveBeenCalled();
         expect(console.warn).not.toHaveBeenCalled();
-        // The one texture the scene has is the noise field it baked itself.
-        expect(theme.world.textures).toHaveLength(1);
-        expect(theme.world.textures[0].isDataTexture).toBe(true);
+        // Both the local noise field and the bundled sky relief are ready on the first frame.
+        expect(theme.world.textures).toHaveLength(2);
+        for (const texture of theme.world.textures) expect(texture.isDataTexture).toBe(true);
+        expect(theme.world.u.hasDusk.value).toBe(1);
+        expect(theme.world.textures[1].image.data.byteLength).toBe(2048 * 704 * 4);
         // And no module of the theme, nor the playground effect that mounts it, can: no loader, no
         // fetch, no image, model or environment file.
         const sources = themeFiles().map((name) => [name, sourceOf(name)]);

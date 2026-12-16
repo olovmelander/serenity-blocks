@@ -495,12 +495,13 @@ describe('Vesper Chrysalis theme: one node renderer on both backends', () => {
         // The canvas only receives the output quad: the post stack's scene pass owns depth.
         expect(theme.renderer.options).toMatchObject({ antialias: false, depth: false, alpha: false });
 
-        // One world, built from this scene, this renderer and this tier and nothing else; live.
+        // The adapter hands the world its landscape alongside the device and tier.
         expect(mocks.worlds).toHaveLength(1);
         const [{ world, params }] = mocks.worlds;
         expect(theme.world).toBe(world);
         expect(world).toBeInstanceOf(mocks.worldModule.VesperWorld);
-        expect(Object.keys(params).sort()).toEqual(['capture', 'mirrorSamples', 'quality', 'renderer', 'scene']);
+        expect(Object.keys(params).sort()).toEqual(['capture', 'dusk', 'mirrorSamples', 'quality', 'renderer', 'scene']);
+        expect(params.dusk).toBeInstanceOf(Uint8Array);
         expect(params.scene).toBe(theme.scene);
         expect(params.scene).toBeInstanceOf(THREE.Scene);
         expect(params.renderer).toBe(theme.renderer);

@@ -1,4 +1,4 @@
-# Vesper Chrysalis • emergence rig
+# Vesper Chrysalis • emergence rig and landscape
 
 Original geometry, weights and animation authored for Serenity Blocks using Blender MCP.
 No downloaded geometry, textures, motion clips or external runtime dependencies.
@@ -41,3 +41,29 @@ to place scales and keep the tails above the water.
 The armature has 14 animal joints and seven shell joints. The animal has
 3,812 vertices and 6,964 triangles. The shell's six panels are cut from its
 360 original triangles, including the stalk and diadem.
+
+## Lake shores
+
+The two banks are original Blender geometry for this theme. Rebuild them
+in Blender MCP with the same `root` and `run_path` as above. The script uses a
+detached BMesh and leaves the open scene untouched.
+
+```py
+out = root / "src/themes/vesper-chrysalis/assets/bank.json"
+print(run_path(str(root / "scripts/blender/vesper_banks.py"),
+               run_name="__main__", init_globals={"OUTPUT": str(out)})["result"])
+```
+
+`vertices` stores X, Y, Z in centimetres followed by a material number.
+0 and 1 are rock. 2 through 4 are quartz. `faces` contains triangle indices.
+The detailed mesh has 4,888 vertices and 7,240 triangles across both banks.
+
+## Sky and mountains
+
+From the repository root, run `python scripts/vesper-atmosphere.py` with
+NumPy and SciPy installed. The script generates `dusk.dat` from seeded
+density and height fields. All data is original. The file is a gzip stream
+of four planes of byte differences. Sum each plane modulo 256 and interleave
+them to recover 2,048 × 704 RGBA8 texels in linear space. Rows 0–415 encode cloud opacity,
+direct and diffuse light. Rows 416–703 hold terrain depth, sunlight, snow
+and coverage. The theme sets the sky colours, wind and lighting at runtime.

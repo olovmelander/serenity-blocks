@@ -254,22 +254,28 @@ export function createBlooms(u, plan, opts = {}) {
     petalMat.positionNode = Fn(() => {
         const t = positionGeometry.y;
         const { x } = positionGeometry;
-        const open = max(smoothstep(0.02, 0.55, petalState.level), petalAmbient).toVar();
+        const open = max(smoothstep(0.02, 0.55, petalState.level), petalAmbient.mul(0.81).add(0.19)).toVar();
         // A breath of wind, and the shiver of a lily that has just been lit.
         const shiver = petalState.flash.mul(sin(u.time.mul(30.0).add(aPetal.y.mul(9.0)))).mul(0.06);
         const stir = sin(u.drift.mul(0.8).add(aPetal.y.mul(40.0))).mul(0.03).add(shiver);
         const lean = mix(aShape.x, aShape.y, open).add(stir)
             .add(aPetal.y.sub(0.5).mul(0.17)).toVar();
-        const len = aShape.z.mul(aLily.z).mul(aPetal.y.mul(0.14).add(0.93));
+        const len = aShape.z.mul(aLily.z).mul(aPetal.y.mul(0.18).add(1.05));
         // The petal bows as it opens: it leans further toward its tip (the chalice only at its lip).
-        const bow = lean.add(t.pow(aCurl.y).mul(open).mul(aCurl.x));
-        const out = sin(bow).mul(t).mul(len);
-        const rise = cos(lean).mul(t).mul(len).add(float(1.0).sub(cos(bow.sub(lean))).mul(-0.3).mul(len));
-        // Lanceolate (a blunter or a sharper tip by its kind), and cupped across.
-        const half = sin(t.pow(aCurl.z).mul(Math.PI)).mul(0.5).add(0.03).mul(len)
+        const rim = t.pow(2.6);
+        const bow = aCurl.x.mul(t.pow(aCurl.y)).mul(open);
+        const shell = float(1).sub(step(2.5, aPetal.w));
+        // Roll the pointed ends back up. At rest the centre is cupped
+        // around the pistil, while the outer petals already flare out.
+        const belly = sin(t.mul(Math.PI)).mul(shell).mul(float(0.18).sub(open.mul(0.075)));
+        const out = sin(lean.add(bow.mul(0.62))).mul(t).add(belly.mul(cos(lean))).mul(len);
+        const rise = cos(lean).mul(t).sub(belly.mul(sin(lean))).add(rim.mul(shell).mul(0.12))
+            .mul(len);
+        const half = max(sin(t.pow(aCurl.z).mul(Math.PI)), 0).pow(0.68).mul(0.7).add(0.028)
+            .mul(len)
             .mul(aShape.w)
-            .mul(mix(float(0.78), float(1.0), open));
-        const cup = x.mul(x).mul(half).mul(mix(float(2.2), float(1.0), open));
+            .mul(open.mul(0.24).add(0.91));
+        const cup = x.mul(x).mul(half).mul(mix(float(1.96), float(1.26), open));
         const dir = vec2(cos(aPetal.x), sin(aPetal.x));
         const side = vec2(dir.y.negate(), dir.x);
         const radial = out.add(float(0.1).mul(aLily.z)).sub(cup.mul(cos(lean)));
@@ -288,7 +294,7 @@ export function createBlooms(u, plan, opts = {}) {
         const sky = vcSkyBase(u, vec3(0.0, 1.0, 0.0)).add(vcSkyBase(u, vec3(0.45, 0.2, -0.87)).mul(0.5));
         const paint = mix(mix(vec3(0.9, 0.62, 0.74), vec3(0.7, 0.86, 0.98), step(0.5, kind)), vec3(0.76, 0.64, 0.98), step(1.5, kind));
         const lightOn = sky.mul(0.75).add(vec3(vcLuma(sky)).mul(1.5));
-        const pale = mix(vec3(0.5, 0.62, 0.5), paint, smoothstep(0.0, 0.5, t)).mul(lightOn);
+        const pale = mix(vec3(0.5, 0.62, 0.5), paint, smoothstep(0.0, 0.5, t)).mul(lightOn.add(0.14));
         const vein = vcBell(across.div(0.16)).mul(0.5).add(vcBell(across.abs().sub(0.55).div(0.12)).mul(0.25));
         const inner = float(1.0).sub(t).pow(1.3).mul(1.5)
             .add(vein.mul(0.6))
@@ -317,8 +323,15 @@ export function createBlooms(u, plan, opts = {}) {
         const tissue = mix(stain, vec3(1), vein.mul(0.65)).mul(vKind.z.mul(0.56).add(0.7));
         const innerGlow = lit.mul(cup).mul(tissue).mul(0.72);
         const ridge = vec3(1.38, 0.73, 0.24).mul(vein).mul(vcBell(t.sub(0.66).div(0.55)));
-        const petalCol = pale.mul(tissue).add(through.mul(cup)).add(edges.mul(1.6))
-            .add(innerGlow.add(ridge.mul(0.64)).add(ember).add(glow).mul(u.breath));
+        const throat = mix(vec3(1.0, 0.21, 0.36), vec3(0.18, 0.64, 0.99), step(0.5, kind));
+        const blush = mix(throat, paint, smoothstep(0.38, 0.91, t));
+        const light = vcBell(t.sub(0.45).div(0.65)).mul(float(1.0).sub(across.abs().mul(0.84)));
+        const fold = smoothstep(0.22, 0.99, t).mul(across.mul(-0.4).add(0.58)).mul(vKind.z.mul(0.56).add(0.54));
+        const satin = blush.mul(fold.mul(0.74).add(light.mul(0.34))).add(paint.mul(rim.mul(1.6)));
+        const petalCol = pale.mul(tissue).mul(0.62).add(through.mul(cup)).add(edges.mul(1.2))
+            .add(innerGlow.mul(1.17).add(ridge.mul(0.36)).add(ember).add(glow)
+                .add(satin.mul(float(1).sub(clamp(vLevel, 0, 1).mul(0.64))))
+                .mul(u.breath));
         // A stamen: a gold thread with a bead of light at its tip.
         const bead = smoothstep(0.7, 0.95, t);
         const threadCol = vec3(0.5, 0.36, 0.1).mul(sky).mul(2.0)
@@ -388,7 +401,9 @@ export function createBlooms(u, plan, opts = {}) {
         const ang = atan(q.y, q.x).add(seed.mul(6.0)).toVar();
         const notch = smoothstep(0.0, 0.16, ang.sin().abs().add(step(0.0, ang.cos())));
         // (No two leaves are quite round.)
-        const edge = sin(ang.mul(3.0).add(seed.mul(20.0))).mul(0.061).add(1.235);
+        const edge = sin(ang.mul(3.0).add(seed.mul(20.0))).mul(0.074).add(1.216)
+            .add(sin(ang.mul(17)).mul(0.025))
+            .sub(sin(ang.mul(2)).mul(0.057));
         const leaf = float(1.0).sub(smoothstep(edge, edge.add(0.08), d)).mul(mix(float(1.0), notch, smoothstep(0.25, 0.5, d)))
             .toVar();
         // Veins: ridges every so many degrees, fading toward the stem and the rim.
@@ -422,13 +437,19 @@ export function createBlooms(u, plan, opts = {}) {
             .mul(u.breath.mul(0.5).add(0.5));
         const own = mix(mix(mix(u.wingRoot, u.glow, 0.5), u.crystal, step(0.5, aPadKindOf(vPadSeed))), u.wingMid, step(1.5, aPadKindOf(vPadSeed)));
         const wax = vcBell(d.sub(edge).div(0.048)).mul(mix(u.glow, u.crystal, seed));
-        const leafCol = green.mul(1.34).add(mirrored.mul(0.74)).add(dew).add(wax.mul(0.24))
+        const leafCol = green.mul(2.12).add(mirrored.mul(0.54)).add(dew).add(wax.mul(0.34))
+            .add(vec3(0.006, 0.041, 0.044).mul(float(1).sub(wine)))
+            .add(green.mul(vein))
             .add(vPadTint.mul(vPadLevel).add(own.mul(vPadSeed.z.mul(0.3))).mul(exp(d.mul(-1.4))).mul(0.5)
                 .mul(u.breath));
         // The pool: the lantern's light lying on the water.
         const poolEdge = float(1.0).sub(smoothstep(reach.mul(0.7), reach, d));
         const pool = exp(d.mul(-0.62)).mul(0.5).add(exp(d.mul(-1.9)).mul(0.9)).mul(poolEdge);
-        const light = vPadTint.mul(vPadLevel.mul(0.31).add(vPadFlash.mul(0.5))).add(own.mul(vPadSeed.z.mul(0.1))).mul(pool).mul(u.breath);
+        // Little capillary waves against the pad, tight and broken at the rim.
+        const lipWave = vcBell(d.sub(edge).sub(0.11).div(0.13)).mul(smoothstep(-0.4, 0.93, sin(ang.mul(4))));
+        const light = vPadTint.mul(vPadLevel.mul(0.31).add(vPadFlash.mul(0.5))).add(own.mul(vPadSeed.z.mul(0.14)))
+            .mul(pool).add(u.glow.mul(lipWave).mul(0.33))
+            .mul(u.breath);
         return vec4(mix(light, leafCol, leaf), leaf);
     })();
     pads.material = padMat;
@@ -471,7 +492,9 @@ export function createBlooms(u, plan, opts = {}) {
         const haloEdge = float(1.0).sub(smoothstep(0.75, 1.0, d));
         const halo = exp(d.mul(-5.5)).mul(0.5).add(exp(d.mul(-20.0)).mul(2.6)).mul(haloEdge);
         const flare = mix(vAuraTint, vec3(1.0, 0.96, 0.9), 0.5).mul(vAuraFlash).mul(1.6);
-        const light = vAuraTint.mul(vAuraLevel.mul(0.5)).add(flare);
+        const lantern = mix(vec3(1, 0.22, 0.14), u.wingRoot, 0.54);
+        const light = vAuraTint.mul(vAuraLevel.mul(0.5)).add(flare)
+            .add(lantern.mul(0.142).mul(float(1).sub(clamp(vAuraLevel, 0, 1))));
         return vec4(light.mul(halo).mul(u.breath), 0.0);
     })();
     auras.material = auraMat;

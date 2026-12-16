@@ -162,7 +162,7 @@ export function createLake(u, opts = {}) {
             if (near) fine.addAssign(add);
             else slope.addAssign(add);
         });
-        slope.mulAssign(float(1).sub(u.weather.z.mul(0.26)));
+        slope.mulAssign(float(1).sub(u.weather.z.mul(0.34)));
         if (glitter) {
             const w3 = u.noise(st.mul(0.71).add(vec2(u.drift.mul(0.027), u.drift.mul(0.019))));
             fine.addAssign(w3.rg.sub(0.5).mul(ruffle.mul(0.3).add(0.04)));
@@ -187,8 +187,11 @@ export function createLake(u, opts = {}) {
                 const front = vcBell(x.div(0.55)).add(vcBell(x.add(1.7).div(0.8)).mul(0.34))
                     .add(vcBell(x.add(3.6).div(1.2)).mul(0.14));
                 ringLight.addAssign(C.rgb.mul(front.mul(env)));
+                // A lock draws a line on the lake. Keep the mirror legible
+                // where several drops overlap and fade subpixel ripples.
                 const wave = sin(x.mul(2.3)).mul(exp(x.mul(x).mul(-0.1))).mul(env);
-                slope.addAssign(o.div(max(d, 1e-3)).mul(wave).mul(0.42));
+                const resolved = float(1).sub(smoothstep(0.19, 0.86, footprint));
+                slope.addAssign(o.div(max(d, 1e-3)).mul(wave).mul(resolved).mul(0.068));
             }
         });
 
@@ -205,7 +208,7 @@ export function createLake(u, opts = {}) {
                 const fade = exp(u.time.sub(A.x).mul(-0.42)).mul(A.z);
                 const phase = x.div(SWELL_GAP);
                 const wave = sin(phase.mul(TAU)).mul(inside).mul(fade);
-                slope.addAssign(o.div(max(d, 1e-3)).mul(wave).mul(0.34));
+                slope.addAssign(o.div(max(d, 1e-3)).mul(wave).mul(0.16));
                 const crest = vcBell(phase.fract().sub(0.25).div(0.2)).mul(inside).mul(fade);
                 swellLight.addAssign(u.swellC[i].mul(crest));
             }
@@ -267,7 +270,8 @@ export function createLake(u, opts = {}) {
 
         // ── The mirror ──
         // What bends the mirror: the broad waves and the rings whole, a little of the fine ripple.
-        const bend = slope.sub(fine.mul(1 - FINE_IN_MIRROR)).toVar();
+        const bend = slope.sub(fine.mul(1 - FINE_IN_MIRROR))
+            .mul(smoothstep(0.003, 0.056, V.y.negate()).mul(0.86).add(0.06)).toVar();
         const N = normalize(vec3(slope.x.negate(), 1.0, slope.y.negate())).toVar();
         const Nm = normalize(vec3(bend.x.negate(), 1.0, bend.y.negate())).toVar();
         const cosT = clamp(dot(V, N).negate(), 0.0, 1.0);
@@ -318,18 +322,31 @@ export function createLake(u, opts = {}) {
         const cell = floor(cellAt);
         const h = vcHash33(vec3(cell, 7.0)).toVar();
         const spot = fract(cellAt).sub(h.xy.mul(0.6).add(0.2));
-        const point = exp(dot(spot, spot).mul(-26.0));
+        const glintShape = vec2(spot.x.mul(0.78), spot.y.mul(1.64));
+        const point = exp(dot(glintShape, glintShape).mul(-25.0));
         const twinkle = sin(u.time.mul(h.y.mul(4.0).add(2.0)).add(h.x.mul(40.0))).mul(0.5).add(0.5);
         const sparks = point.mul(twinkle.mul(twinkle)).toVar();
-        const glints = u.glow.mul(sparks.mul(step(h.z, glowPath.mul(glowPath).mul(0.6))).mul(2.6).add(glowPath.mul(0.03)))
+        const sunSpark = sparks.mul(smoothstep(h.z, h.z.add(0.12), glowPath.mul(0.67)));
+        const heartSpark = sparks.mul(smoothstep(h.z, h.z.add(0.12), heartPath.mul(0.48)));
+        const glints = u.glow.mul(sunSpark.mul(3.2).add(glowPath.mul(0.045)))
             .add(vec3(1.0, 0.93, 0.82).mul(sparks.mul(step(h.z, starPath.mul(0.9))).mul(3.0).add(starPath.mul(0.04))))
             // …and the chrysalis its own, in whatever colour it burns.
-            .add(mix(u.core, u.fed.rgb, u.fed.w.mul(0.7)).mul(sparks.mul(step(h.z, heartPath.mul(0.55))).mul(2.2).add(heartPath.mul(0.05)))
+            .add(mix(u.core, u.fed.rgb, u.fed.w.mul(0.7)).mul(heartSpark.mul(1.9).add(heartPath.mul(0.074)))
                 .mul(u.wake.mul(1.6).add(0.2)).mul(open)
                 .mul(float(1).sub(u.hatch.y)))
             // A gust's ruffled water glitters with the sky it breaks up.
             .add(mirror.mul(sparks).mul(step(h.z, gust.mul(0.5))).mul(1.4))
             .mul(u.breath);
+        // Long, intermittent glints along a wind lane. Orient them in the lake
+        // plane. Fade before subpixel wave trains would turn to noise.
+        if (glitter) {
+            const ripple = u.noise(st.mul(vec2(0.052, 0.26)).add(bendPhase.mul(0.041))
+                .add(vec2(u.drift.mul(0.012), u.drift.mul(0.054))));
+            const stripe = smoothstep(0.73, 1, ripple.g.add(w2.b.mul(0.14))).mul(ruffle.add(0.19))
+                .mul(float(1).sub(smoothstep(0.42, 2.4, footprint))).mul(open);
+            const pearl = mix(u.crystal, u.glow.add(0.34), glowPath);
+            col.addAssign(pearl.mul(stripe).mul(glowPath.mul(0.78).add(starPath.mul(0.38)).add(0.041)).mul(u.breath));
+        }
         col.addAssign(glints);
         If(u.clearBeat.z.greaterThan(0), () => {
             // Nested curves of coloured scales travel out under the cascade.
@@ -355,6 +372,8 @@ export function createLake(u, opts = {}) {
         // Far water goes into the mist.
         const far = float(1.0).sub(exp(dist.mul(-1 / 900)));
         col.assign(mix(col, vcHaze(u, V), far.mul(far).mul(0.9)));
+        const depth = smoothstep(0.12, 0.37, V.y.negate()).mul(0.26);
+        col.assign(mix(col, col.mul(vec3(0.41, 0.57, 0.98)).add(u.deep), depth));
         return vec4(col, 1.0);
     })();
 

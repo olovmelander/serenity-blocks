@@ -88,7 +88,7 @@ export function createFlutter(u, opts = {}) {
     const rand = mulberry32(4411);
     for (let i = 0; i < n; i++) {
         const isBurst = i >= ambient;
-        data.set([rand(), rand(), isBurst ? 1 : 0, isBurst ? 0.9 + rand() * 0.8 : 1.33 + rand() * 1.15], i * 4);
+        data.set([rand(), rand(), isBurst ? 1 : 0, isBurst ? 0.91 + rand() * 0.87 : 1.48 + rand() * 1.59], i * 4);
     }
     geometry.setAttribute('aFlutter', new THREE.InstancedBufferAttribute(data, 4));
     const mesh = new THREE.InstancedMesh(geometry, null, n);
@@ -134,7 +134,15 @@ export function createFlutter(u, opts = {}) {
                 .mul(sin(tt.mul(0.21).add(s.mul(5.0))).mul(0.3).add(1.0));
             const high = fract(s.mul(3.7)).sub(0.5).mul(13.0).add(sin(tt.mul(0.17).add(s.mul(11.0))).mul(2.2))
                 .add(sin(tt.mul(2.3).add(s.mul(20.0))).mul(0.4));
-            return heart.add(vec3(cos(ang).mul(far), high, sin(ang).mul(far).mul(0.7)));
+            // Some leave the cluster, dip to the flowers and bank home. The
+            // forward sample for heading follows this very same excursion.
+            const beat = sin(clock.mul(0.18).add(s2.mul(20))).mul(0.5).add(0.5);
+            const visit = smoothstep(0.36, 1, beat).mul(step(0.48, s)).mul(float(1).sub(gather));
+            const lily = vec3(way.mul(s2.mul(10).add(13)), sin(tt.mul(0.86)).mul(1.6).add(4.5), -43);
+            const centre = mix(heart, lily, visit.mul(float(1).sub(u.airborne)));
+            const radius = far.mul(float(1).sub(visit.mul(0.49)));
+            const rise = high.mul(float(1).sub(visit.mul(0.76)));
+            return centre.add(vec3(cos(ang).mul(radius), rise, sin(ang).mul(radius).mul(0.7)));
         };
         const clock = u.drift;
         const a0 = company(clock).toVar();
@@ -190,7 +198,10 @@ export function createFlutter(u, opts = {}) {
         const gliding = smoothstep(0.75, 0.95, sin(u.time.mul(0.7).add(s.mul(23.0))));
         const flap = mix(stroke.mul(0.95).add(0.3), float(0.42), gliding);
         const fanning = sin(u.time.mul(1.1).add(s.mul(9.0))).mul(0.5).add(0.55);
-        const angle = mix(flap, fanning, resting.mul(float(1.0).sub(isBurst))).toVar();
+        // The tips trail the joint, especially on the downstroke.
+        const flex = sin(u.drift.mul(quick).add(s.mul(40)).sub(1.22)).mul(0.23)
+            .mul(positionGeometry.x.abs()).mul(float(1).sub(gliding));
+        const angle = mix(flap.add(flex), fanning, resting.mul(float(1.0).sub(isBurst))).toVar();
         const span = aF.w.mul(0.5);
         const reachOut = positionGeometry.x.abs().mul(span);
         const across = positionGeometry.x.sign().mul(reachOut).mul(cos(angle));
@@ -209,7 +220,10 @@ export function createFlutter(u, opts = {}) {
         const hind = vec2(x.sub(0.36).div(0.4), y.add(0.2).div(0.27));
         const dFore = length(fore);
         const dHind = length(hind);
-        const shape = max(float(1.0).sub(smoothstep(0.86, 1.0, dFore)), float(1.0).sub(smoothstep(0.86, 1.0, dHind))).toVar();
+        const tail = length(vec2(x.sub(0.53).sub(y.mul(0.22)).div(0.063), y.add(0.38).div(0.145)));
+        const tip = float(1).sub(smoothstep(0.63, 1, tail));
+        const lobes = max(float(1.0).sub(smoothstep(0.86, 1.0, dFore)), float(1.0).sub(smoothstep(0.86, 1.0, dHind)));
+        const shape = max(lobes, tip).toVar();
         const nearest = clamp(float(1.0).sub(max(float(1.0).sub(dFore), float(1.0).sub(dHind))), 0.0, 1.0);
         // Veins fan out from the body; the margin is dark with a row of lights along it.
         const veinAt = y.div(max(x, 0.05));
@@ -223,12 +237,14 @@ export function createFlutter(u, opts = {}) {
         const inner = float(1.0).sub(nearest).mul(0.9).add(0.25);
         const gem = vcBell(length(vec2(x.sub(0.67), y.sub(0.24))).sub(0.084).div(0.044));
         const paint = mix(tint, u.silk, u.shellPhase.x.mul(0.58));
+        const border = vcBell(nearest.sub(0.69).div(0.16));
+        const band = mix(u.crystal, vec3(1, 0.49, 0.12), fract(s.mul(5.3))).mul(border);
         const light = paint.mul(inner.mul(float(1.0).sub(margin.mul(0.95))).add(veins.mul(0.36)))
-            .add(u.jewel.mul(gem))
+            .add(u.jewel.mul(gem).mul(1.5)).add(band.mul(0.75)).add(tip.mul(paint).mul(0.62))
             .add(mix(tint, vec3(1.0, 0.96, 0.9), 0.7).mul(dots.mul(2.2).add(body.mul(1.6))))
             .mul(shape)
             .mul(vLive)
-            .mul(u.power.mul(0.6).add(1.5));
+            .mul(u.power.mul(0.6).add(1.23));
         return vec4(light.mul(u.breath), shape.mul(vLive).mul(margin.mul(0.31).add(0.57)));
     })();
     mesh.material = material;

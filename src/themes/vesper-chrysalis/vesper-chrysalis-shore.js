@@ -56,6 +56,7 @@ import {
     vcSkyBase,
     vcSkyLight,
 } from './vesper-chrysalis-tsl.js';
+import bank from './assets/bank.json';
 import { CHIME_CLIMB } from './vesper-chrysalis-glints.js';
 import { flatVarying } from '../shared/flat-varying.js';
 
@@ -199,6 +200,56 @@ export function buildSpiresGeometry(spires) {
     return geometry;
 }
 
+/** Compressed icosahedra and fan-shaped quartz modelled in Blender. Kept in
+ * one draw including the two banks. Flat normals keep the wet facets distinct. */
+function createBanks(u, detailed) {
+    const { vertices, faces } = bank;
+    const pos = [];
+    const ore = [];
+    for (let i = 0; i < faces.length; i += 3) {
+        const kind = vertices[faces[i] * 4 + 3];
+        if (!detailed && kind > 1) continue;
+        for (let j = 0; j < 3; j++) {
+            const k = faces[i + j] * 4;
+            pos.push(vertices[k] * 0.01, vertices[k + 1] * 0.01, vertices[k + 2] * 0.01);
+            ore.push(kind);
+        }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geometry.setAttribute('aOre', new THREE.Float32BufferAttribute(ore, 1));
+    geometry.computeVertexNormals();
+    const material = new THREE.MeshBasicNodeMaterial();
+    material.name = 'VesperChrysalisBanks';
+    material.toneMapped = false;
+    material.fog = false;
+    const kind = flatVarying(attribute('aOre', 'float'), 'vOre');
+    material.fragmentNode = Fn(() => {
+        const n = normalWorld;
+        const p = positionWorld;
+        const key = clamp(n.x.mul(0.62).sub(n.z.mul(0.65)).add(n.y.mul(0.46)), 0, 1);
+        const up = max(n.y, 0);
+        const wet = reflect(normalize(p.sub(cameraPosition)), n);
+        const sky = vcEvening(u, wet);
+        const lamplight = mix(u.glow, u.crystal, smoothstep(0, 0.93, n.z));
+        const slate = u.range.mul(0.44).add(u.mid.mul(up.mul(0.14)))
+            .add(sky.mul(up.mul(0.15).add(kind.mul(0.023)))).add(u.glow.mul(key.mul(key)).mul(0.14));
+        const crystal = mix(vec3(0.1, 0.58, 0.83), vec3(0.65, 0.22, 0.72), smoothstep(2, 4, kind));
+        const chime = vcBell(u.time.sub(u.chime.x).sub(p.y.mul(0.09)).div(0.57)).mul(u.chime.y);
+        const sheen = u.noise(p.xy.mul(0.16)).b;
+        const tip = crystal.mul(u.crystal.add(0.36)).mul(key.mul(0.29).add(up.mul(0.23)).add(0.056))
+            .add(sky.mul(sheen.mul(0.9))).add(u.chimeTint.mul(chime).mul(0.85))
+            .add(u.glow.mul(up.mul(key)).mul(0.49));
+        const lip = exp(max(p.y, 0).mul(-12)).mul(0.33);
+        const shade = smoothstep(0.01, 1.47, p.y).mul(0.62).add(0.44);
+        return vec4(mix(slate, tip, step(1.5, kind)).mul(shade).add(lamplight.mul(lip)).mul(u.breath), 1);
+    })();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 13;
+    return mesh;
+}
+
 /**
  * @param {object} u
  * @param {object[]} spires  the plan (planSpires), already cut to the tier
@@ -321,7 +372,12 @@ export function createSpires(u, spires, opts = {}) {
         // the point, while the reflected evening still travels down its sides.
         const zoning = sin(h.mul(39).add(across.mul(2)).add(seed.mul(17)).add(grain.g.mul(2)));
         const amethyst = mix(vec3(0.47, 0.21, 0.94), vec3(0.14, 0.78, 1.08), seed);
-        const pigment = mix(amethyst, u.crystal, h.mul(0.55));
+        const pigment = mix(amethyst, u.crystal, h.mul(0.38));
+        // Bands of cooler colour break up the reflection through a long facet.
+        const striae = smoothstep(0.42, 0.81, grain.b.mul(0.43).add(veils.mul(0.57)));
+        const inset = vcBell(across.sub(0.17).div(0.08)).mul(grain.b);
+        const core = pigment.mul(striae.mul(0.15).add(inset.mul(0.24)))
+            .mul(smoothstep(0, 0.72, h)).mul(u.breath);
         const veil = smoothstep(0.45, 0.71, grain.a).mul(smoothstep(0.16, 0.73, h));
         const frost = vcBell(zoning.sub(0.88).div(0.14)).mul(veil).mul(0.19);
         const wave = vcBell(h.sub(u.shellPhase.x).div(0.083)).mul(u.shellPhase.x)
@@ -333,8 +389,8 @@ export function createSpires(u, spires, opts = {}) {
         const runUp = vcBell(rise.div(0.087)).mul(second).mul(u.clearBeat.w);
         const caustic = mix(u.silk, u.jewel, seed).mul(frost.add(wave.mul(0.42)).add(veil.mul(0.06)))
             .add(mix(u.crystal, u.silk, h).mul(runUp).mul(1.15));
-        const col = mirrored.add(lamps).mul(fres)
-            .add(through.mul(pigment.mul(0.67).add(0.32)).add(rainbow).mul(float(1.0).sub(fres)))
+        const col = mirrored.add(lamps).mul(fres).add(core)
+            .add(through.mul(pigment.mul(0.69).add(0.21)).add(rainbow.mul(0.8)).mul(float(1.0).sub(fres)))
             .add(caustic.mul(u.breath))
             .add(body)
             .add(afterglow)
@@ -347,6 +403,12 @@ export function createSpires(u, spires, opts = {}) {
     const part = vcPart('VesperChrysalisSpires', geometry, material, 12, { mesh });
     part.count = n;
     part.glints = geometry.userData.glints;
+    const banks = createBanks(u, fire);
+    mesh.add(banks);
+    part.dispose = () => {
+        banks.geometry.dispose();
+        banks.material.dispose();
+    };
     return part;
 }
 
@@ -359,7 +421,7 @@ export function createSpires(u, spires, opts = {}) {
  * @param {number} count
  */
 export function createReeds(u, count) {
-    const seg = 7;
+    const seg = 12;
     const pos = [];
     const index = [];
     for (let i = 0; i <= seg; i++) {
@@ -381,10 +443,13 @@ export function createReeds(u, count) {
         const side = i % 2 === 0 ? -1 : 1;
         // Clumps hard against the bottom corners.
         const clump = Math.floor(rand() * 3);
-        const cx = side * (4.4 + clump * 2.05 + rand() * 1.86);
+        const cx = side * (4.52 + clump * 1.63 + rand() * 1.58);
         const cz = -(6.0 + clump * 2.4 + rand() * 2.6);
         const mace = rand() < 0.22;
-        base.set([cx + (rand() - 0.5) * 1.6, cz + (rand() - 0.5) * 1.6, mace ? 2.3 + rand() * 1.1 : 1.2 + rand() * 1.9, rand()], i * 4);
+        base.set([
+            cx + (rand() - 0.5) * 1.6, cz + (rand() - 0.5) * 1.6,
+            mace ? 2.15 + rand() * 1.09 : 1.13 + rand() * 1.97, rand(),
+        ], i * 4);
         kind.set([mace ? 1 : 0, mace ? 0.12 : 0.35 + rand() * 0.75], i * 2);
     }
     geometry.setAttribute('aReed', new THREE.InstancedBufferAttribute(base, 4));
@@ -412,7 +477,7 @@ export function createReeds(u, count) {
         const bend = t.mul(t).mul(aReed.z);
         const lean = aReed.w.sub(0.5).mul(aKind.y).mul(2.0);
         // A leaf tapers to a point and bows over; a reed-mace is a thin stem with a thick head near its top.
-        const leaf = float(1.0).sub(t).pow(0.7).mul(0.085);
+        const leaf = float(1.0).sub(t).pow(0.62).mul(0.12);
         const head = smoothstep(0.66, 0.7, t).mul(float(1.0).sub(smoothstep(0.9, 0.93, t))).mul(0.085).add(0.02)
             .mul(float(1.0).sub(smoothstep(0.93, 1.0, t).mul(0.7)));
         const wide = mix(leaf, head, aKind.x);
@@ -442,7 +507,10 @@ export function createReeds(u, count) {
         // The head: a dark velvet that holds a warm edge.
         const onHead = smoothstep(0.66, 0.7, t).mul(float(1.0).sub(smoothstep(0.9, 0.93, t)));
         const velvet = vec3(0.06, 0.035, 0.03).mul(sky.mul(1.5).add(0.3)).add(u.glow.mul(smoothstep(0.2, 1.0, across)).mul(0.22));
-        const maceCol = mix(leafCol, velvet, onHead);
+        const grain = sin(t.mul(239).add(sin(across.mul(5)).mul(1.3))).mul(0.3).add(0.44);
+        const gold = vec3(1, 0.59, 0.21).mul(vcBell(t.sub(0.87).div(0.13)))
+            .mul(grain.mul(0.11).add(0.033)).mul(u.weather.w.add(0.26));
+        const maceCol = mix(leafCol, velvet.add(gold), onHead);
         return vec4(mix(leafCol, maceCol, mace), 1.0);
     })();
     mesh.material = material;
