@@ -64,21 +64,23 @@ export function ribbonLight(u, xz, g, gw) {
         const age = u.time.sub(a.w);
         // The bed's light is a line a few pixels wide wherever the bed crosses the land (on a gentle
         // slope a bed metres thick would cover a field), with a faint glow of the bed's own width.
-        const line = gw.mul(4.0).max(0.2);
+        const line = gw.mul(3.0).max(0.2);
         const inBed = exp(sq(g.sub(a.z).div(line)).negate())
-            .add(exp(sq(g.sub(a.z).div(max(s.x, line))).negate()).mul(0.4));
+            .add(exp(sq(g.sub(a.z).div(max(s.x, line))).negate()).mul(0.24));
         const d = length(xz.sub(a.xy));
         const front = age.mul(s.y);
         // The racing front, the glow it leaves, and the source.
         const ahead = d.sub(front);
-        const head = exp(sq(ahead.div(26.0)).negate()).mul(2.2);
+        const head = exp(sq(ahead.div(22.0)).negate()).mul(1.7);
         // Bounded before it is masked: a far point would otherwise give e^(huge) × 0 = NaN.
         const trail = smoothstep(14.0, -6.0, ahead).mul(exp(max(front.sub(d), 0.0).div(160.0).negate()).mul(0.6).add(0.3));
         const reach = float(1.0).sub(smoothstep(s.z.mul(0.7), s.z, d));
         const fade = smoothstep(0.0, 0.05, age).mul(exp(age.div(1.6).negate()).mul(0.7).add(0.3))
             .mul(float(1.0).sub(smoothstep(2.4, 3.6, age)));
         // A hard drop also sends a ring of light out along the ground itself.
-        const ring = exp(sq(ahead.div(6.0)).negate()).mul(s.w).mul(exp(age.div(0.8).negate())).mul(0.9);
+        const rim = exp(sq(ahead.div(4.8)).negate());
+        const echo = exp(sq(d.sub(front.mul(0.68)).div(3.2)).negate());
+        const ring = rim.add(echo.mul(0.42)).mul(s.w).mul(exp(age.div(0.8).negate()));
         const near = exp(d.div(70.0).negate()).mul(exp(age.div(0.8).negate())).mul(2.0);
         // Where the piece landed, a stain of its pigment blooms on the rock and sinks in (the
         // bed's light is a thin line: alone, a lock far off was hard to find).
@@ -88,7 +90,7 @@ export function ribbonLight(u, xz, g, gw) {
         // Lifted toward white a little, so a red ribbon still glows over red rock.
         sum.addAssign(mix(c.xyz, vec3(c.xyz.x.max(c.xyz.y).max(c.xyz.z)), 0.22).mul(c.w).mul(amount));
     });
-    return sum;
+    return softKnee(sum, 1.35, 1.1);
 }
 
 /**
@@ -117,7 +119,9 @@ export function waveLight(u, g, gw) {
         const line = gw.mul(2.8).max(0.12);
         const band = exp(sq(g.sub(at).div(line)).negate()).add(exp(sq(g.sub(at).div(max(c.w, line))).negate()).mul(0.18));
         // Below the band, the beds it has passed keep a little of its light for a moment.
-        const passed = smoothstep(line, line.negate().mul(2.0), g.sub(at)).mul(exp(max(at.sub(g), 0.0).div(30.0).negate())).mul(0.12);
+        const wake = at.sub(g).mul(a.y.sign());
+        const passed = smoothstep(line.negate(), line.mul(2.0), wake)
+            .mul(exp(max(wake, 0.0).div(30.0).negate())).mul(0.12);
         const fade = smoothstep(0.0, 0.1, age).mul(float(1.0).sub(smoothstep(2.8, 4.2, age)));
         const light = c.xyz.mul(a.w).mul(fade);
         sum.addAssign(light.mul(band));
@@ -125,7 +129,7 @@ export function waveLight(u, g, gw) {
     });
     // A chain keeps many bands climbing at once: their afterglow is held under a ceiling (one
     // band's own stays as it was), so the land keeps its colours instead of washing out.
-    return sum.add(softKnee(after, 0.3, 0.25));
+    return softKnee(sum, 1.85, 1.0).add(softKnee(after, 0.28, 0.21));
 }
 
 /**
@@ -185,8 +189,8 @@ export function showerVeil(u, dir) {
     const az = atan(dir.x, dir.z.negate());
     const streaks = fract(sin(floor(az.mul(160.0)).mul(91.7)).mul(43758.5));
     const cols = smoothstep(0.35, 0.95, streaks.mul(0.6).add(sin(az.mul(9.0).add(u.time.mul(0.05))).mul(0.4).add(0.4)));
-    const low = smoothstep(0.16, 0.0, dir.y).mul(smoothstep(-0.02, 0.02, dir.y));
-    return cols.mul(low).mul(u.showerPower);
+    const low = smoothstep(0.245, 0.045, dir.y).mul(smoothstep(-0.02, 0.02, dir.y));
+    return cols.mul(low).mul(u.showerPower).mul(1.55);
 }
 
 /**
@@ -209,15 +213,16 @@ export function goldVeins(u, noise, xz, g) {
             .toVar();
         const seam = (c) => {
             const d = abs(fract(c).sub(0.5));
-            const w = fwidth(c).mul(1.1).clamp(0.0016, 0.5);
+            const w = fwidth(c).mul(0.78).clamp(0.0016, 0.5);
             return float(1.0).sub(smoothstep(w, w.mul(2.2), d)).mul(smoothstep(0.3, 0.1, w));
         };
-        const seams = seam(c1).add(seam(c2).mul(0.7));
+        const seams = seam(c1).add(seam(c2).mul(0.62)).min(1.1);
         const run = length(xz.sub(u.eye.xz)).sub(u.veins.y);
         // The front, and the light it leaves in the seams behind it for a moment.
         const front = exp(sq(run.div(240.0)).negate()).add(smoothstep(200.0, -200.0, run).mul(0.22));
         const shimmer = sin(c2.mul(31.0).add(u.time.mul(1.6))).mul(0.25).add(0.75);
-        out.assign(vec3(1.55, 1.12, 0.46).mul(seams).mul(u.sheen.mul(0.55).mul(shimmer).add(u.veins.x.mul(front).mul(5.0))));
+        const gold = u.sheen.mul(0.58).mul(shimmer).add(u.veins.x.mul(front).mul(3.2));
+        out.assign(vec3(1.62, 0.94, 0.25).mul(seams).mul(gold.min(2.25)));
     });
     return out;
 }
@@ -228,7 +233,7 @@ export function goldVeins(u, noise, xz, g) {
  * unrolled as constants.
  */
 export const paRiver = /* @__PURE__ */ Fn(([p]) => {
-    const best = float(1e9).toVar();
+    const best = float(1e12).toVar();
     const along = float(0.0).toVar();
     const side = float(1.0).toVar();
     for (let i = 0; i < RIVER.length - 1; i += 1) {
@@ -239,14 +244,15 @@ export const paRiver = /* @__PURE__ */ Fn(([p]) => {
         const len2 = dx * dx + dz * dz;
         const rel = p.sub(vec2(ax, az));
         const t = clamp(rel.x.mul(dx).add(rel.y.mul(dz)).div(len2), 0.0, 1.0);
-        const d = length(rel.sub(vec2(dx, dz).mul(t)));
+        const delta = rel.sub(vec2(dx, dz).mul(t));
+        const d = dot(delta, delta);
         const closer = d.lessThan(best);
         along.assign(select(closer, t.mul(Math.sqrt(len2)).add(RIVER_ALONG[i]), along));
         // Which bank: the sign of the cross product with the reach's direction.
         side.assign(select(closer, rel.x.mul(dz).sub(rel.y.mul(dx)).sign(), side));
         best.assign(min(best, d));
     }
-    return vec3(best, along, side);
+    return vec3(best.sqrt(), along, side);
 }).setLayout({ name: 'pa_river', type: 'vec3', inputs: [{ name: 'p', type: 'vec2' }] });
 
 /**
@@ -260,7 +266,7 @@ export function riverWater(u, noise, xz, r, above, dist, view) {
     If(dist.lessThan(9000.0).and(above.lessThan(8.0)), () => {
         const wiggle = texture(noise, xz.div(70.0)).r.sub(0.5);
         // The stream: a main thread a few metres wide that swells and pinches.
-        const stream = float(5.2).add(wiggle.mul(6.5)).max(1.6);
+        const stream = float(7.5).add(wiggle.mul(7.2)).max(3.2);
         const flooding = u.flood.y;
         const behind = smoothstep(30.0, -30.0, r.y.sub(u.flood.x));
         const floodW = float(40.0).add(wiggle.mul(26.0)).mul(flooding).mul(behind);
@@ -275,12 +281,15 @@ export function riverWater(u, noise, xz, r, above, dist, view) {
             // surge is the same field, deeper and faster.
             const t = u.time;
             const footprint = dist.mul(u.pixelAngle);
-            const unresolved = smoothstep(0.06, 0.4, footprint);
-            const flowAt = vec2(r.y.sub(t.mul(mix(float(1.1), float(6.0), flooding))).div(64.0 * 2.2), r.x.div(64.0 * 0.7));
+            const unresolved = smoothstep(0.38, 1.8, footprint);
+            const flowAt = vec2(
+                r.y.sub(t.mul(mix(float(1.1), float(6.0), flooding))).div(64.0 * 6.2),
+                r.x.mul(r.z).div(64.0 * 2.6),
+            );
             const h0 = texture(noise, flowAt).a;
             const hA = texture(noise, flowAt.add(vec2(0.25 / 64.0, 0.0))).a;
             const hX = texture(noise, flowAt.add(vec2(0.0, 0.25 / 64.0))).a;
-            const rip = vec2(hX.sub(h0), hA.sub(h0)).mul(mix(float(1.6), float(3.5), flooding))
+            const rip = vec2(hX.sub(h0), hA.sub(h0)).mul(mix(float(0.38), float(0.76), flooding))
                 .mul(float(1.0).sub(unresolved));
             const n = normalize(vec3(rip.x, 1.0, rip.y));
             const v = normalize(view);
@@ -293,8 +302,9 @@ export function riverWater(u, noise, xz, r, above, dist, view) {
             // The sun's glitter: a tight lobe on near, resolved water; a broad, dimmer path far off.
             const toSun = clamp(dot(normalize(reflected), u.sunDir), 0.0, 1.0);
             const lobe = pow(toSun, mix(float(900.0), float(70.0), unresolved));
-            const twinkle = texture(noise, xz.div(2.6).add(vec2(t.mul(0.21), t.mul(-0.17)))).a;
-            const glint = lobe.mul(mix(smoothstep(0.55, 0.85, twinkle).mul(5.0), float(0.9), unresolved))
+            // Ripples broad enough to break up a reflection viewed from the overlook.
+            const twinkle = texture(noise, vec2(xz.x.div(230.0), xz.y.sub(t.mul(1.9)).div(84.0))).b;
+            const glint = lobe.mul(mix(smoothstep(0.55, 0.84, twinkle).mul(2.75), float(0.55), unresolved))
                 .mul(float(1.0).sub(flooding.mul(0.7)));
             // The flood carries the four cleared rows' pigments down the river as paint poured
             // into water: marbled, drawn out into long streaks by the current and folding into
@@ -311,15 +321,19 @@ export function riverWater(u, noise, xz, r, above, dist, view) {
             const rowA = u.floodRows.element(int(lane)).xyz;
             const rowB = u.floodRows.element(int(lane.add(1.0).mod(4.0))).xyz;
             const pulse = mix(rowA, rowB, blend).toVar();
-            const fibre = texture(noise, vec2(s.mul(3.1), cs.mul(1.7).add(fold.y))).a;
+            const fibre = texture(noise, vec2(s.mul(2.1), cs.mul(0.85).add(fold.y))).g;
             const seam = exp(sq(part.sub(0.5).div(0.08)).negate());
             // A clear stream shows the sky; the flood is opaque with the rows' pigment, white
             // where it breaks over the bars and at its front.
-            const pigment = mix(pulse.mul(mix(float(0.5), float(1.12), fibre)).add(0.03), vec3(0.86, 0.8, 0.68), seam.mul(0.32));
+            const pigment = mix(
+                pulse.mul(mix(float(0.38), float(1.02), fibre)).add(0.02),
+                vec3(0.96, 0.88, 0.71),
+                seam.mul(0.41),
+            );
             // A clear braided stream is silty, a little teal over its gravel, and its gravel shows
             // through the shallows at its edges.
             const shallow = smoothstep(width.mul(0.25), width, r.x).mul(float(1.0).sub(flooding));
-            const clear = mix(vec3(0.09, 0.12, 0.115), vec3(0.24, 0.22, 0.18), shallow.mul(0.7));
+            const clear = mix(vec3(0.014, 0.102, 0.124), vec3(0.21, 0.32, 0.25), shallow.mul(0.82));
             const body = mix(clear, pigment, flooding);
             const sunk = u.sun.mul(u.sunUp).mul(clamp(u.sunDir.y, 0.15, 1.0)).mul(0.55).add(u.fill.mul(1.2));
             const churn = texture(noise, vec2(r.y.mul(0.012).sub(t.mul(0.55)), r.x.mul(0.05))).b;
@@ -328,12 +342,17 @@ export function riverWater(u, noise, xz, r, above, dist, view) {
             const foam = smoothstep(0.62, 0.78, churn).mul(flooding).mul(0.8)
                 .add(banks.mul(flooding).mul(0.9))
                 .add(exp(sq(r.y.sub(u.flood.x).div(40.0)).negate()).mul(flooding).mul(1.4));
-            const sheen = fres.mul(mix(float(1.0), float(0.35), flooding)).add(float(1.0).sub(flooding).mul(0.3));
+            // Steep banks darken the sky's reflection. Leave a moving bright thread in the current.
+            const pools = texture(noise, xz.div(860.0)).r;
+            const broken = smoothstep(0.27, 0.73, pools.mul(0.55).add(h0.mul(0.45)));
+            const sheen = fres.mul(mix(float(0.33), float(0.84), broken)).add(0.09)
+                .mul(flooding.mul(-0.39).add(1.0));
+            const sparkle = smoothstep(0.65, 0.83, twinkle).mul(h0).mul(unresolved.oneMinus());
             const water = mix(body.mul(sunk), mirrored, sheen)
-                .add(u.sun.mul(glint).mul(u.sunUp))
+                .add(u.sun.mul(glint.add(sparkle.mul(0.44))).mul(u.sunUp))
                 .add(vec3(0.95, 0.93, 0.88).mul(foam.min(1.0)).mul(sunk))
                 // The pigment glows a little of its own, so the flood reads in any light.
-                .add(pulse.mul(flooding).mul(0.35));
+                .add(pulse.mul(flooding).mul(0.25));
             out.assign(vec4(water, wet.mul(float(1.0).sub(smoothstep(5000.0, 9000.0, dist)))));
         });
     });

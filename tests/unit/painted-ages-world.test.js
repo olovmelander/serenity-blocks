@@ -17,11 +17,14 @@ import {
 import {
     EYE, FIELDS, FIELD_ORDER, PIECE_CODE, PIECE_COLORS, RECORD_ROWS, TIMING, hexToLinear,
 } from '../../src/themes/painted-ages/painted-ages-core.js';
+import { PAVILION } from '../../src/themes/painted-ages/painted-ages-plan.js';
 import { HOURS } from '../../src/themes/painted-ages/painted-ages-hours.js';
 import { RIBBONS, WAVES } from '../../src/themes/painted-ages/painted-ages-tsl.js';
 import { decodeField, groundHeight } from '../../src/themes/painted-ages/painted-ages-field.js';
 import { fallbackLayout, outsideKeepOut } from '../../src/themes/painted-ages/painted-ages-composition.js';
 import { tierFor } from '../../src/themes/painted-ages/painted-ages-quality.js';
+import { prepareCumulusSteps } from '../../src/themes/painted-ages/painted-ages-cumulus.js';
+import { drainSteps } from '../../src/themes/shared/build-steps.js';
 import { decodePng } from '../../scripts/painted-ages/png.mjs';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -135,6 +138,20 @@ describe('PaintedAgesWorld build', () => {
         expect(world.root.children).toHaveLength(children);
     });
 
+    it.each([[390, 844], [900, 1600], [768, 1024], [1024, 1024], [1280, 960], [1600, 900]])(
+        'keeps the pavilion on the left in view through camera motion (%i × %i)',
+        (width, height) => {
+            const { world, camera } = makeWorld({ width, height });
+            for (const pointer of [-1, 1]) {
+                world.updateCamera(camera, sim(18, 0, pointer));
+                const tip = new THREE.Vector3(PAVILION.x, PAVILION.y + PAVILION.spire, PAVILION.z).project(camera);
+                expect(tip.x).toBeGreaterThan(-0.83);
+                expect(tip.x).toBeLessThan(-0.25);
+                expect(Math.abs(tip.y)).toBeLessThan(0.8);
+            }
+        },
+    );
+
     it('stands the camera at the eye on the rig for its aspect; reduced motion holds it still', () => {
         const { world, camera } = makeWorld();
         world.updateCamera(camera, sim(20, 0));
@@ -156,8 +173,75 @@ describe('PaintedAgesWorld build', () => {
     });
 });
 
+describe('Painted Ages clouds', () => {
+    it('prepares the same leading banks across tiers within a 2 MiB data budget', () => {
+        const steps = prepareCumulusSteps(tierFor('High').banks);
+        expect(steps.next().done).toBe(false);
+        const { banks, data, curls } = drainSteps(steps);
+        expect(data.byteLength + curls.byteLength).toBeLessThan(2 * 1024 * 1024);
+        expect(banks.slice(0, prepared.clouds.banks.length)).toEqual(prepared.clouds.banks);
+        expect(prepared.clouds.data.every((v, i) => v === data[i])).toBe(true);
+        expect(prepared.clouds.curls.every((v, i) => v === curls[i])).toBe(true);
+    });
+
+    it('packs the stack for each bank in one 2D atlas with clear end slices', () => {
+        const { world } = makeWorld();
+        const { banks, textures, meshes } = world.parts.cumulus;
+        const { data, width, height } = textures[0].image;
+        expect(meshes).toHaveLength(1);
+        expect(textures[0].isDataTexture).toBe(true);
+        expect(Math.max(width, height)).toBeLessThanOrEqual(2048);
+        expect(width * height).toBe(data.length);
+        // Each stack occupies two rows of twelve tiles. 128 marks the cloud surface.
+        const stride = data.length / banks.length;
+        const tileWidth = width / 12;
+        const tileHeight = height / (2 * banks.length);
+        for (let i = 0; i < banks.length; i++) {
+            const stack = data.subarray(i * stride, (i + 1) * stride);
+            let edge = 0;
+            for (let y = 0; y < tileHeight; y++) {
+                const first = y * width;
+                const end = (tileHeight + y + 1) * width;
+                for (let x = 0; x < tileWidth; x++) {
+                    edge = Math.max(edge, stack[first + x], stack[end - 1 - x]);
+                }
+            }
+            expect(edge).toBeLessThan(64);
+            expect(stack.some((v) => v > 224)).toBe(true);
+        }
+    });
+
+    it('shares prepared bytes across worlds while disposing each set of GPU textures once', () => {
+        const { world } = makeWorld();
+        const other = makeWorld().world.parts.cumulus.textures;
+        const { textures } = world.parts.cumulus;
+        const releases = textures.map((t) => vi.spyOn(t, 'dispose'));
+        textures.forEach((tex, i) => {
+            expect(tex).not.toBe(other[i]);
+            expect(tex.image.data).toBe(other[i].image.data);
+        });
+        world.dispose();
+        world.dispose();
+        releases.forEach((release) => expect(release).toHaveBeenCalledOnce());
+    });
+
+    it('slows convection without a phase jump on motion changes or a rebuild', () => {
+        const { world, camera } = makeWorld();
+        world.setReducedMotion(true);
+        stepTo(world, camera, START + 1);
+        const slow = world.u.boil.value;
+        expect(slow).toBeGreaterThan(START);
+        expect(slow).toBeLessThan(START + 0.25);
+        const copy = makeWorld();
+        copy.world.importSessionState(world.exportSessionState());
+        copy.world.setReducedMotion(false);
+        stepTo(copy.world, copy.camera, START + 1.1);
+        expect(copy.world.u.boil.value).toBeCloseTo(slow + 0.1);
+    });
+});
+
 describe('PaintedAgesWorld locks', () => {
-    it.each([[1600, 900], [2560, 1080], [900, 1600]])(
+    it.each([[1600, 900], [2560, 1080], [900, 1600], [390, 844], [1024, 1024], [1024, 768]])(
         'lights a bed in the piece colour on land beside the card, beyond 80 m (%i × %i)',
         (width, height) => {
             const { world, camera } = makeWorld({ width, height });

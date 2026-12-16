@@ -117,8 +117,10 @@ export function ridged(x, y, octaves = 5, lacunarity = 2.1, gain = 0.62, offset 
 /** The river's thalweg (x, z), from the far north to the lower right of the frame. */
 export const RIVER = Object.freeze([
     [-1600, -9000], [-1100, -7000], [-700, -5600], [-380, -4400], [-200, -3300], [-120, -2500],
-    [-40, -2000], [70, -1650], [10, -1300], [120, -1000], [210, -760], [250, -540], [360, -340],
-    [540, -170], [780, 10], [1100, 220],
+    [-65, -1950], [122, -1630], [120, -1500], [38, -1270], [76, -1150],
+    [202, -1000], [282, -935], [306, -880], [302, -830], [261, -762],
+    [188, -681], [157, -620], [159, -563], [196, -510], [302, -455],
+    [397, -390], [540, -170], [780, 10], [1100, 220],
 ].map((p) => Object.freeze(p)));
 
 /** Distance along the river's course to each of its points (metres from the source). */
@@ -168,33 +170,55 @@ export function riverDistance(x, z, out = { d: 0, along: 0, z: 0 }) {
 
 /** The pavilion stands on a small level terrace at the end of the overlook spur. */
 export const PAVILION = Object.freeze({
-    x: -150, z: -360, y: 140, terrace: 11, bank: 9, yaw: 0.35,
+    x: -139,
+    z: -360,
+    y: 174,
+    terrace: 14,
+    bank: 26,
+    yaw: 0.32,
+    scale: 1.94,
+    get spire() { return this.scale * 13.77 - 0.3; },
 });
 
 /** The overlook spur's crest line: the eye's own ridge out to the pavilion knoll. */
 export const SPUR = Object.freeze([
-    Object.freeze({
-        x: 6, z: 14, y: 166, w: 40,
-    }),
-    Object.freeze({
-        x: -26, z: -52, y: 148, w: 44,
-    }),
-    Object.freeze({
-        x: -62, z: -124, y: 126, w: 46,
-    }),
-    Object.freeze({
-        x: -96, z: -214, y: 110, w: 44,
-    }),
-    Object.freeze({
-        x: -126, z: -300, y: 124, w: 48,
-    }),
-    Object.freeze({
-        x: PAVILION.x, z: PAVILION.z, y: PAVILION.y + 1.5, w: 56,
-    }),
-    Object.freeze({
+    {
+        x: 5, z: 14, y: 166, w: 42,
+    },
+    {
+        x: -14, z: -30, y: 159.5, w: 40,
+    },
+    {
+        x: -21, z: -58, y: 154, w: 40,
+    },
+    {
+        x: -38, z: -92, y: 148, w: 41,
+    },
+    {
+        x: -72, z: -142, y: 143, w: 46,
+    },
+    {
+        x: -85, z: -178, y: 140, w: 44,
+    },
+    {
+        x: -90, z: -221, y: 139, w: 43,
+    },
+    {
+        x: -99, z: -262, y: 146, w: 48,
+    },
+    {
+        x: -125, z: -300, y: 157, w: 52,
+    },
+    {
+        x: -135, z: -333, y: 169, w: 56,
+    },
+    {
+        x: PAVILION.x, z: PAVILION.z, y: PAVILION.y + 1.5, w: 58,
+    },
+    {
         x: -182, z: -452, y: 116, w: 66,
-    }),
-]);
+    },
+].map((p) => Object.freeze(p)));
 
 /** The great dragon-spine ridge on the right: crest polyline with heights (below the eye). */
 export const SPINE = Object.freeze([
@@ -255,8 +279,11 @@ function reliefEnvelope(x, z) {
 /** Distance to a crest polyline and the crest's height and width there. */
 function crestAt(line, px, pz, out) {
     // A crest wanders and swells: nothing a river or the rain shaped is ruler-straight.
-    const x = px + 16 * simplex(px / 120, pz / 120) + 6 * simplex(px / 41, pz / 41);
-    const z = pz + 16 * simplex(px / 120 + 5.3, pz / 120 - 3.1) + 6 * simplex(px / 41 - 2.2, pz / 41 + 8.4);
+    // The overlook has a worn, walkable crown. Keep the larger gullies on its flanks.
+    const trail = line === SPUR ? 1 - smooth(17, 62, Math.abs(px - pz * 0.42)) : 0;
+    const wear = 1 - 0.98 * trail;
+    const x = px + wear * (16 * simplex(px / 120, pz / 120) + 6 * simplex(px / 41, pz / 41));
+    const z = pz + wear * (16 * simplex(px / 120 + 5.3, pz / 120 - 3.1) + 6 * simplex(px / 41 - 2.2, pz / 41 + 8.4));
     let best = Infinity;
     for (let i = 0; i < line.length - 1; i++) {
         const a = line[i];
@@ -269,14 +296,14 @@ function crestAt(line, px, pz, out) {
         if (d < best) {
             best = d;
             // Hermite between the posts: the crest swells and dips smoothly.
-            const s = t * t * (3 - 2 * t);
+            const s = lerp(t * t * (3 - 2 * t), t, 0.9 * trail);
             out.y = lerp(a.y, b.y, s);
             out.w = lerp(a.w, b.w, t);
             out.t = (i + t) / (line.length - 1);
         }
     }
     out.d = best;
-    out.y += 7 * simplex(x / 90 - 1.7, z / 90 + 4.2);
+    out.y += 7 * wear * simplex(x / 90 - 1.7, z / 90 + 4.2);
     return out;
 }
 
@@ -325,19 +352,23 @@ function flatirons(x, z) {
     const rise = clamp((front - z) / (front - crest), 0, 1);
     const fall = 1 - smooth(crest, back, z);
     const toe = smooth(0, 0.18, rise);
-    const peak = 400 + 90 * fbm(x / 2600, 9.4, 3) + 40 * simplex(x / 700, 2.2);
+    const peak = 402 + 113 * fbm(x / 1730, 9.4, 3) + 66 * simplex(x / 710, 2.2)
+        + 38 * fbm(x / 265, 13.9, 3);
     const plate = peak * Math.min(rise * toe, fall ** 0.8);
     // Gullies every ~250 m (jittered), cut almost to the toe and widest at the crest:
     // triangular facets with their apex up.
     const jitter = 0.3 * simplex(x / 900, 4.4);
-    const cell = x / 330 + jitter;
+    const cell = x / 347 + jitter + 0.18 * simplex(x / 1200, z / 600)
+        + (1 - rise) * 0.36 * simplex(x / 880, 14.4);
     const tooth = Math.abs(cell - Math.round(cell)) * 2; // 0 in a gully, 1 mid-facet
     const depth = peak * 0.42 * rise ** 0.9 * fall;
     const notch = depth * Math.max(0, 1 - tooth / (0.55 + 0.45 * rise)) ** 1.3;
     // Secondary gullies on each facet.
     const cell2 = x / 64 + 0.5 * simplex(x / 300, z / 300);
     const tooth2 = Math.abs(cell2 - Math.round(cell2)) * 2;
-    const notch2 = 18 * rise * fall * (1 - tooth2) ** 2;
+    // Branching ravines cut the shoulders even high on the face.
+    const notch2 = (43 * (1 - tooth2) ** 2 + 19 * Math.abs(fbm(x / 80, z / 155, 3)))
+        * rise * fall * (0.8 + 0.6 * tooth);
     return Math.max(0, plate - notch - notch2);
 }
 
@@ -370,8 +401,8 @@ function ranges(x, z) {
 export function planHeight(x, z) {
     const river = riverDistance(x, z, _river);
     const floor = riverFloor(river.z);
-    // Valley: a braided floor 40–90 m wide, then the hills rise.
-    const floorHalf = 34 + 22 * smooth(-200, -2400, z) + 14 * simplex(x / 300, z / 300);
+    // Valley: a braided floor about 100–130 m wide, then the hills rise.
+    const floorHalf = 48 + 18 * smooth(-200, -2400, z) + 14 * simplex(x / 300, z / 300);
     const open = smooth(floorHalf, floorHalf + 170, river.d);
     let h = floor + 3 * fbm(x / 120, z / 120, 2) * (1 - open);
     // Badland ranks everywhere off the floor, low in the basin below the eye, fading out under
@@ -400,7 +431,8 @@ export function planHeight(x, z) {
         h = softMax(h, coneH, 16);
     }
     // A little roughness off the floor, so the rain finds a thousand courses instead of a few.
-    h += 3.2 * fbm(x / 34, z / 34, 3) * smooth(floor + 4, floor + 30, h);
+    const path = smooth(15, 44, Math.abs(x - z * 0.42));
+    h += (0.28 + 4.77 * path) * fbm(x / 34, z / 34, 3) * smooth(floor + 4, floor + 30, h);
     // The pavilion's terrace.
     const pd = Math.hypot(x - PAVILION.x, z - PAVILION.z);
     const level = 1 - smooth(PAVILION.terrace, PAVILION.terrace + PAVILION.bank, pd);

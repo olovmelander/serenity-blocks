@@ -146,6 +146,62 @@ function motesOf(world, kind) {
         .filter((i) => Math.round(motes.kind[i * 4]) === kind && motes.start[i * 4 + 3] > -1e5);
 }
 
+describe('Painted Ages clear choreography', () => {
+    it('sends two waves towards each other and spreads three upward at different speeds', () => {
+        for (const lines of [1, 2, 3]) {
+            const { world } = makeWorld();
+            world.onClear({ lines, rowCodes: rowsOf(0, 1, 2) });
+            const waves = Array.from({ length: lines }, (_, i) => world.u.tables.waves[i * 2]);
+            expect(world.tables.waveCount).toBe(lines);
+            const at = (w, age) => w.x + w.y * Math.max(0, world.time + age - w.z);
+            if (lines === 2) {
+                expect(waves[0].y).toBeGreaterThan(0);
+                expect(waves[1].y).toBeLessThan(0);
+                expect(at(waves[1], 0)).toBeGreaterThan(at(waves[0], 0));
+                expect(at(waves[1], 1.5)).toBeLessThan(at(waves[0], 1.5));
+            } else {
+                expect(waves.every((w) => w.y > 0)).toBe(true);
+                for (let i = 1; i < waves.length; i++) {
+                    const gap = (age) => at(waves[i - 1], age) - at(waves[i], age);
+                    expect(gap(1.2)).toBeGreaterThan(gap(0.5));
+                }
+            }
+            expect(motesOf(world, MOTE_KIND.mica).length > 0).toBe(lines === 3);
+        }
+    });
+
+    it.each(['Minimal', 'Low', 'High'])('keeps the perfect clear sprays in the pigment pool at %s', (quality) => {
+        const { world } = makeWorld({ quality });
+        world.onPerfect();
+        const { motes } = world;
+        const slots = motesOf(world, MOTE_KIND.mica);
+        expect(slots.length).toBeGreaterThan(0);
+        expect(slots.length).toBeLessThanOrEqual(motes.pigmentSlots * 0.25);
+        const sides = new Set();
+        for (const i of slots) {
+            expect(i).toBeLessThan(motes.pigmentSlots);
+            const k = i * 4;
+            const vy = motes.move[k + 1];
+            const life = motes.move[k + 3];
+            const gravity = motes.kind[k + 3];
+            expect(vy).toBeGreaterThan(0);
+            expect(gravity).toBeLessThan(0);
+            expect(vy * life + 0.5 * gravity * life * life).toBeCloseTo(0, 2);
+            sides.add(Math.sign(motes.start[k] - EYE.x));
+        }
+        expect(sides.size).toBe(2);
+    });
+
+    it('suppresses travelling sprays under reduced motion while keeping the mineral record', () => {
+        const { world } = makeWorld({ reduced: true });
+        world.onLock({ u: 0.4, hardDrop: true, rows: [19] });
+        world.onClear({ lines: 4, rowCodes: rowsOf(0, 1, 2, 3), perfect: true });
+        world.levelUp(2);
+        expect(motesOf(world, MOTE_KIND.mica)).toEqual([]);
+        expect(world.record.total).toBe(5);
+    });
+});
+
 describe('Painted Ages events: a twist\'s dust devil', () => {
     it.each([[1600, 900], [2560, 1080], [900, 1600]])(
         'a twist that clears raises exactly one, on the land at a middle distance, on the side it locked (%i × %i)',
