@@ -17,10 +17,14 @@
  * What it cannot see: the shaders are not compiled (Tint, the driver), so one the browser rejects
  * can still pass.
  */
+import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import {
     afterAll, beforeAll, describe, expect, it, vi,
 } from 'vitest';
 import * as THREE from 'three/webgpu';
+import { createAnvil } from '../../src/themes/pyrestorm/pyrestorm-anvil.js';
+import { createSky } from '../../src/themes/pyrestorm/pyrestorm-sky.js';
 import { PYRESTORM_PARTS, PyrestormWorld } from '../../src/themes/pyrestorm/pyrestorm-world.js';
 import { PIECE_COLORS } from '../../src/themes/pyrestorm/pyrestorm-core.js';
 import { POST_LOOK, PyrestormPost } from '../../src/themes/pyrestorm/pyrestorm-post.js';
@@ -30,6 +34,9 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const TIERS = ['High', 'Minimal'];
 const BACKENDS = [['WGSL', false], ['GLSL', true]];
+const cloudLight = new Uint8Array(inflateSync(readFileSync(
+    new URL('../../src/themes/pyrestorm/assets/cloud-light.bin', import.meta.url),
+)));
 /** The largest stage today is the bolts' vertex (about 16 KB of WGSL). */
 const STAGE_BUDGET = 48 * 1024;
 
@@ -133,6 +140,7 @@ describe.each(TIERS)('Pyrestorm shaders at %s', (quality) => {
     let world;
     let scene;
     let camera;
+    const fallbacks = [];
     /** target → backend → { vertex, fragment } | { thrown } */
     const built = {};
     /** What three said while building, per target and backend. */
@@ -142,7 +150,7 @@ describe.each(TIERS)('Pyrestorm shaders at %s', (quality) => {
         scene = new THREE.Scene();
         camera = new THREE.PerspectiveCamera(44, 16 / 9, 4, 90000);
         world = new PyrestormWorld({
-            scene, quality, capture: true, prepared: PyrestormWorld.prepareSync(quality),
+            scene, quality, capture: true, prepared: { ...PyrestormWorld.prepareSync(quality), cloudLight },
         }).build();
         world.bindCamera(camera);
         world.setViewport(1600, 900, 16 / 9);
@@ -164,6 +172,10 @@ describe.each(TIERS)('Pyrestorm shaders at %s', (quality) => {
         for (const [name, part] of Object.entries(world.parts)) {
             (part.meshes || [part.mesh]).forEach((mesh, i) => mesh && targets.push([i ? `${name}#${i}` : name, mesh]));
         }
+        // The procedural path has its own graph when the optional cloud map cannot load.
+        const textures = { ...world.textures, clouds: null };
+        fallbacks.push(createSky(world.u, textures, world.tier.anvilDetail), createAnvil(world.u, textures, world.tier));
+        fallbacks.forEach(({ mesh }) => targets.push([`${mesh.name} fallback`, mesh]));
 
         const warn = vi.spyOn(console, 'warn');
         const error = vi.spyOn(console, 'error');
@@ -198,6 +210,7 @@ describe.each(TIERS)('Pyrestorm shaders at %s', (quality) => {
     });
 
     afterAll(() => {
+        fallbacks.forEach((part) => part.dispose());
         world?.dispose();
     });
 

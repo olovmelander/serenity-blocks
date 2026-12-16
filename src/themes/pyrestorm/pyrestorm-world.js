@@ -85,6 +85,7 @@ import { createLand, landSteps } from './pyrestorm-land.js';
 import { basaltSteps } from './pyrestorm-basalt.js';
 import { createSnags } from './pyrestorm-snags.js';
 import { bakeInWorker } from '../shared/bake-worker-client.js';
+import { cloudTexture, loadCloudLight } from './pyrestorm-clouds.js';
 import { createSky } from './pyrestorm-sky.js';
 import { createAnvil } from './pyrestorm-anvil.js';
 import { PUFF, Smoke } from './pyrestorm-smoke.js';
@@ -301,15 +302,18 @@ function prepareDataSync(quality) {
 
 export class PyrestormWorld {
     /**
-     * Bake the land and the lava, yielding to the page between slices. `bakesReady`: a
-     * pyrestormBakes() promise, awaited after the land (the lava, noise and billows then come from
-     * the worker).
+     * Load the cloud lighting while the land bakes in slices. When supplied,
+     * bakesReady provides the worker's lava, noise and billows after the land.
      */
-    static prepare(quality = 'High', { signal, bakesReady = null } = {}) {
-        return prepareData(quality, { signal, bakesReady });
+    static async prepare(quality = 'High', { signal, bakesReady = null } = {}) {
+        const [prepared, cloudLight] = await Promise.all([
+            prepareData(quality, { signal, bakesReady }),
+            loadCloudLight(signal),
+        ]);
+        return { ...prepared, cloudLight };
     }
 
-    /** The same, synchronously (unit tests). */
+    /** Synchronous procedural data for tests. The cloud asset is optional. */
     static prepareSync(quality = 'High') {
         return prepareDataSync(quality);
     }
@@ -535,6 +539,7 @@ export class PyrestormWorld {
         this.textures = {
             lava: { near: createLavaTextures(bakes.lava.near), far: createLavaTextures(bakes.lava.far) },
             noise: createNoiseTexture(bakes.noise),
+            clouds: cloudTexture(prepared.cloudLight),
             lattice: createLatticeTexture(bakes.lattice),
             billows: createBillowTexture(bakes.billows),
             crust: createCrustTexture(bakes.crust),
@@ -544,7 +549,7 @@ export class PyrestormWorld {
         // The charred snags on the eye's own slope (the picture's near plane).
         this.addPart('snags', createSnags(u, t));
         yield 'land';
-        this.addPart('sky', createSky(u, t));
+        this.addPart('sky', createSky(u, t, tier.anvilDetail));
         this.addPart('anvil', createAnvil(u, t, tier));
         this.smoke = new Smoke(u, t, tier);
         // The eruption's cloud: the column (a volume) and the event puffs. The blast's shock front
@@ -2263,6 +2268,7 @@ export class PyrestormWorld {
                 this.textures.lava[f].b.dispose();
             }
             this.textures.noise.dispose();
+            this.textures.clouds?.dispose();
             this.textures.lattice.dispose();
             this.textures.billows.dispose();
             this.textures.crust.dispose();
