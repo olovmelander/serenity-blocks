@@ -63,6 +63,25 @@ describe('sunset world: building', () => {
         });
     });
 
+    it('keeps the high deck and the rising banks on the same slower wind in reduced motion', () => {
+        const { world, step } = makeWorld({ hour: 17.75, weather: 'towers' });
+        const { drift, cloudClock } = world.U;
+        const start = drift.value.clone();
+        const initial = cloudClock.value;
+        step(1);
+        const distance = drift.value.distanceTo(start);
+        const elapsed = cloudClock.value - initial;
+        expect(distance).toBeGreaterThan(0);
+        expect(elapsed).toBeGreaterThan(0);
+        const at = cloudClock.value;
+        start.copy(drift.value);
+        world.setReducedMotion(true);
+        step(1);
+        expect(drift.value.distanceTo(start) / distance).toBeCloseTo(0.25, 4);
+        expect((cloudClock.value - at) / elapsed).toBeCloseTo(0.25, 4);
+        world.dispose();
+    });
+
     it('builds its sea, lanterns and birds facing the way they are seen', () => {
         const fan = buildSeaFan(12, 9);
         const p = fan.positions;

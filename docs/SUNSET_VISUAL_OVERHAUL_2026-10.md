@@ -13,6 +13,27 @@ a reference, not a backlog. On 2026-10-12 the six-hour wheel became the whole da
 sunset, moonrise and moonset in the picture, every hour between, and a new sun and moon (see
 "The day").
 
+## Clouds over the lantern sea · 16 December 2026
+
+The low clouds used to rise in thin columns, and streaks overhead lined up with the sunbeams.
+In `src/themes/sunset/sunset-clouds.js`, `cloudBanks` now takes the height of each bank from
+a blurred noise sample. Smaller billows roll up its sides, and a darker shelf drifts past at
+its own speed. The shoulders facing the sun catch gold. The shaded folds go mauve. Higher up,
+`cloudDeck` bends the rows of cloud across the wind and holds the last pink light after the
+low banks cool. At night, silver edges gather near the moon.
+
+The sky and detailed sea reflections share both functions and the wind clock. Minimal keeps
+one bank. Reduced motion slows the clock and drift to a quarter of their usual rate.
+Both layers use the existing noise texture and render passes.
+
+To see the wind alone, open
+[`playground.html` at 17:45](http://localhost:5173/playground.html?effect=sunset&t=54&hour=17.75&weather=towers&maxFps=24&hud=0)
+and change `t` from 54 to 74, 94 and 114. Watch the heads above the central island and the
+wisps near the moon. Switch to
+[the afterglow at 18:27](http://localhost:5173/playground.html?effect=sunset&t=86&hour=18.45&weather=mackerel&maxFps=24&hud=0)
+to check how the layers cool. Visual checks covered WebGPU, WebGL2, Minimal, a 390 × 844
+portrait view, solo play and a four-line perfect clear on a staged board.
+
 ## The picture
 
 An open sea seen from a little above the water, and the whole day turning over it. The sun
@@ -21,7 +42,7 @@ running from the horizon to the foot of the frame, broken into sparks near the e
 into a shimmering band toward the horizon. A deck of cloud runs in over the eye toward the
 place it goes down; as it sets the deck is lit from beneath, gold near the sun and rose away
 from it, while low cloud toward the light stands dark against it with a burning edge. High
-cirrus streams toward the sunset point like rays. As the sun sets the moon comes up on the
+cirrus arcs across the sunbeams in broken wisps. As the sun sets the moon comes up on the
 right; it rides over the picture through the night with the stars and the Milky Way wheeling
 behind it, lays a silver road of its own, and goes down on the left just before the sun comes
 up out of the sea on the right.
