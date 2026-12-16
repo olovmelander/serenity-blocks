@@ -10,6 +10,7 @@
  *   burst slots — zero attribute uploads; a dormant/expired mote has size 0.
  * - Hound pillars: ONE mesh of 6 static quads placed and lit from two uniformArrays; a dormant
  *   pillar collapses to zero area.
+ * - Ice figures share two quads on the sundogs. Idle figures collapse in the vertex shader.
  *
  * Materials are PointsNodeMaterial / MeshBasicNodeMaterial, additive, no depth writes. The
  * PointsNodeMaterial multiplies sizeNode by the renderer DPR itself (sizes here are CSS px).
@@ -25,6 +26,7 @@ import {
     asin,
     atan,
     attribute,
+    cameraPosition,
     clamp,
     cos,
     cross,
@@ -35,12 +37,14 @@ import {
     instanceIndex,
     int,
     inverseSqrt,
+    length,
     max,
     min,
     mix,
     normalize,
     pow,
     round,
+    screenUV,
     select,
     sin,
     smoothstep,
@@ -90,12 +94,17 @@ function additive(material) {
 }
 
 /** The sparkle profile both point layers share: a round core plus a soft four-point cross. */
-function starProfile() {
+// Fine six-ray flashes among smaller diamond chips. Use the same profile for
+// drifting and kicked-up crystals, with rotation evaluated once per vertex.
+function starProfile(phase) {
     const r = uv().sub(0.5);
-    const core = exp(dot(r, r).mul(-40.0));
-    const armX = exp(abs(r.x).mul(-60.0)).mul(exp(abs(r.y).mul(-8.0)));
-    const armY = exp(abs(r.y).mul(-60.0)).mul(exp(abs(r.x).mul(-8.0)));
-    return core.add(armX.add(armY).mul(0.6));
+    const axis = vertexStage(vec2(cos(phase), sin(phase)));
+    const x = abs(dot(r, axis));
+    const y = abs(dot(r, vec2(axis.y.negate(), axis.x)));
+    const facet = float(1.0).sub(smoothstep(0.06, 0.225, x.mul(1.75).add(y)));
+    const spokes = min(x, abs(x.mul(0.5).sub(y.mul(0.866))));
+    const d2 = dot(r, r);
+    return facet.mul(1.45).add(exp(spokes.mul(-82.0)).mul(exp(d2.mul(-15.0)))).add(exp(d2.mul(-26.0)).mul(0.42));
 }
 
 const wrapPi = (x) => x.sub(round(x.div(TWO_PI)).mul(TWO_PI));
@@ -214,7 +223,10 @@ export function createDustMaterial(u, { minimal = false } = {}) {
     const glint = pow(sin(clock.mul(kind.y.mul(1.6).add(0.6)).add(seed.w.mul(40.0))).mul(0.5).add(0.5), 16.0);
     const wavePos = float(1.0).sub(sv).sub(fract(clock.mul(0.42)));
     const wave = exp(wavePos.mul(wavePos).div(0.004).negate());
-    const flash = max(glint, max(u.uRingFlash.mul(ringWide), u.uShower.mul(wave)));
+    // The impact lifts a short fan of pale splinters from one side of the snow.
+    const impact = mix(u.uChime.z, u.uChime.w, step(0.5, su));
+    const spray = impact.mul(exp(abs(sv.sub(0.87)).mul(-18.0))).mul(smoothstep(0.58, 0.95, kind.z));
+    const flash = max(glint, max(spray, max(u.uRingFlash.mul(ringWide), u.uShower.mul(wave))));
     // "Counting crystals": a stable hash order reveals more of them as the density rises.
     const reveal = step(hash21(vec2(float(instanceIndex).mul(0.61803), 7.1)), u.uDensity);
     const calm = phCalmBox(vec2(su, sv), u.uCalmUnion, 0.05, u.uAspect);
@@ -226,14 +238,16 @@ export function createDustMaterial(u, { minimal = false } = {}) {
     // high cobalt sky never reads as a daytime starfield.
     // The halo ring and the sun pillar are exempt: their crystals glint wherever they stand.
     const lowAir = max(smoothstep(0.4, 0.14, el), max(ringWide.mul(0.8), pillarBand));
-    const bright = flash.mul(gain).mul(2.2).add(ambient).mul(lowAir)
+    const bright = flash.mul(gain).mul(2.2).add(ambient)
+        .add(spray.mul(3.2))
+        .mul(lowAir)
         .mul(u.uDustGain)
         .mul(edge)
-        .mul(float(1.0).sub(calm.mul(0.92)))
+        .mul(float(1.0).sub(calm))
         .mul(nearMul)
         .mul(minimal ? 0.6 : 1.0);
     // A glinting plate flares to a small four-point star (the cross arms need the size).
-    const px = clamp(kind.x.mul(1.8).add(1.3).mul(flash.mul(3.2).add(1.0)), 1.0, 11.0).mul(mix(1.0, 2.8, kind.w));
+    const px = clamp(kind.x.mul(1.8).add(1.3).mul(flash.mul(4.4).add(1.0)), 1.0, 15.0).mul(mix(1.0, 2.25, kind.w));
     material.sizeNode = px.mul(reveal).mul(step(0.004, bright));
 
     // Warm near the sun, prismatic on the ring (more so while the prism flash runs).
@@ -241,11 +255,16 @@ export function createDustMaterial(u, { minimal = false } = {}) {
     const warm = mix(vec3(1.0), mix(linearColor(0xFFE7B8), linearColor(0xFFCB8E), u.uWarmth), pow(max(cA, 0.0), 6.0));
     const prism = phSpectral(clamp(xG.add(0.01).div(0.03), 0.0, 1.0));
     // Single crystals refract: a flash carries a little of its own spectral hue.
-    const own = mix(warm, phSpectral(kind.z), flash.mul(0.3));
-    const tint = mix(own, prism, ringWide.mul(u.uPrism.mul(0.5).add(0.5)));
+    const own = mix(warm, phSpectral(kind.z), flash.mul(0.52));
+    const icy = mix(own, vec3(0.33, 0.81, 1.0), spray);
+    const tint = mix(icy, prism, ringWide.mul(u.uPrism.mul(0.5).add(0.5)));
     // Under the moon the dust glints silver.
     const moonlit = mix(vec3(1.0), vec3(...MOON_SILVER), u.uNight);
-    material.colorNode = vertexStage(tint.mul(moonlit).mul(bright)).mul(starProfile());
+    // The projected centre can move away from its rest position during a
+    // camera kick, especially on the nearest crystals. Clip the final rays too.
+    const outside = float(1.0).sub(phCalmBox(screenUV, u.uCalmUnion, 0.024, u.uAspect));
+    const profile = starProfile(seed.w.mul(TWO_PI).add(clock.mul(0.37)));
+    material.colorNode = vertexStage(tint.mul(moonlit).mul(bright)).mul(profile).mul(outside);
     material.opacityNode = float(1.0);
     return material;
 }
@@ -297,8 +316,9 @@ export function createGlintMaterial(u, bursts, perSlot) {
     const h1 = hash21(vec2(local, d.z));
     const h2 = hash21(vec2(local.add(3.1), d.z));
     const h3 = hash21(vec2(local.add(7.7), d.z));
-    const jitter = normalize(vec3(h1, h2, h3).sub(0.5).add(1e-4));
-    const vel0 = c.xyz.mul(c.w).add(jitter.mul(d.y));
+    const jitter = vec3(h1, h2, h3).sub(0.5);
+    const fan = mix(1.25, 4.8, u.uMotion).mul(d.y);
+    const vel0 = c.xyz.mul(c.w).add(jitter.mul(fan));
     // Spiral (mode 2): rotate the velocity about S (Rodrigues).
     const sVec = vec3(...S3);
     const th = age.mul(4.0);
@@ -314,9 +334,10 @@ export function createGlintMaterial(u, bursts, perSlot) {
     const alive = smoothstep(0.0, 0.06, tn).mul(float(1.0).sub(smoothstep(0.55, 1.0, tn)));
     const flash = pow(sin(age.mul(h1.mul(6.0).add(9.0)).add(h2.mul(20.0))).mul(0.5).add(0.5), 10.0);
     const lit = alive.mul(active);
-    material.sizeNode = d.w.mul(lit).mul(flash.add(1.0));
+    material.sizeNode = d.w.mul(lit).mul(h3.mul(0.85).add(0.73)).mul(flash.mul(1.65).add(1.0));
     const col = phSpectral(b.w.add(h1.sub(0.5).mul(0.12))).mul(b.z.mul(flash.add(1.0)).mul(lit));
-    material.colorNode = vertexStage(col).mul(starProfile());
+    const outside = float(1.0).sub(phCalmBox(screenUV, u.uCalmUnion, 0.05, u.uAspect));
+    material.colorNode = vertexStage(col).mul(starProfile(h1.mul(TWO_PI).add(age.mul(2.2)))).mul(outside);
     material.opacityNode = float(1.0);
     return material;
 }
@@ -350,9 +371,141 @@ export function buildPillarGeometry(lanes = 6) {
 }
 
 /**
- * @param {object} u shared uniforms (uPillars, uPillarPlace, uTime, uCamRest)
- * @param {{ glitter?: boolean }} [options] glitter off at Minimal (0 noise evals)
+ * Two angular planes centred on the physical sundogs. The plane axes are
+ * parallel to the camera's rest plane, so the figures stay circular at every
+ * aspect. Collapse a quiet side at the vertex stage. Each live figure draws
+ * from the same clock, so a cascade can leave several overlapping afterimages.
  */
+export function createCrystalMaterial(u) {
+    const material = additive(new THREE.MeshBasicNodeMaterial());
+    material.name = 'parhelion-ice-flowers';
+    const side = attribute('aLane', 'float');
+    const mirror = side.mul(2.0).sub(1.0);
+    const reach = 0.317;
+    const c = Math.cos(E);
+    const s = Math.sin(E);
+    const axial = c * c * Math.cos(DOG_AZ) + s * s;
+    const x = (c * Math.sin(DOG_AZ)) / axial;
+    const y = (s * c * (1 - Math.cos(DOG_AZ))) / axial;
+    const f = u.uFigures;
+    const k = u.uCrests;
+    const one = vertexStage(mix(f.x, f.y, side));
+    const clockFace = max(smoothstep(0.1, 0.85, u.uChime.x).mul(0.67), u.uChime.y);
+    const strength = max(max(one, clockFace), max(max(f.z, f.w), max(max(k.x, k.y), max(k.z, k.w))));
+    const xy = uv().mul(2.0).sub(1.0).mul(reach)
+        .mul(step(0.004, strength));
+    const axis = vec3(...S3).add(vec3(...R3).mul(mirror.mul(x).add(xy.x)))
+        .add(vec3(...U3).mul(xy.y.add(y)));
+    material.positionNode = cameraPosition.add(axis.mul(74.0));
+    material.colorNode = Fn(() => {
+        const q = uv().mul(2.0).sub(1.0).mul(vec2(vertexStage(mirror), 1.0))
+            .toVar();
+        const r = length(q).toVar();
+        const a = atan(q.y, q.x.add(1e-6)).toVar();
+        const t = u.uDustClock.mul(u.uMotion).toVar();
+        const aq = abs(q).toVar();
+        const width = max(u.uPixAng.div(reach), 0.0026).toVar();
+        // Distance in units of the plane. A fine sharp filament with its own haze.
+        const line = (distance, blur = 1) => exp(abs(distance).div(width.mul(-blur)));
+        const ring = (radius) => line(r.sub(radius), 1.3);
+        const warm = vec3(1.0, 0.53, 0.15);
+        const frost = vec3(0.24, 0.82, 1.0);
+        const pearl = vec3(1.0, 0.91, 0.68);
+        const light = vec3(0.0).toVar();
+
+        // Twelve stations echo the lock count. During a chain they collect
+        // slowly around both lights. Completing a circle lights all twelve.
+        If(clockFace.greaterThan(0.003), () => {
+            const turn = a.add(t.mul(0.087));
+            const offset = abs(fract(turn.mul(6 / Math.PI).add(0.5)).sub(0.5));
+            const radius = u.uChime.x.mul(0.16).add(u.uChime.y.mul(0.18)).add(0.34);
+            const jewel = abs(r.sub(radius)).add(offset.mul(0.46));
+            const marks = line(jewel.sub(0.05), 1.65).mul(1.7).add(exp(jewel.mul(-40.0)).mul(4.0));
+            const gold = mix(frost, warm, u.uChime.y);
+            light.addAssign(gold.mul(marks.add(ring(radius).mul(0.52))).mul(clockFace));
+        });
+
+        // One hound opens a kite. Two trace intersecting ice-blue orbits.
+        If(one.greaterThan(0.003), () => {
+            const kite = aq.x.mul(1.65).add(aq.y).sub(one.mul(0.14).add(0.18));
+            light.addAssign(warm.mul(line(kite, 2.0).mul(1.6).add(line(kite.add(0.035))).mul(one)));
+        });
+        If(f.z.greaterThan(0.003), () => {
+            const lean = sin(t.mul(1.7)).mul(0.16).add(0.62);
+            const a1 = length(vec2(q.x.sub(q.y.mul(lean)).mul(1.85), q.y.add(q.x.mul(lean))));
+            const a2 = length(vec2(q.x.add(q.y.mul(lean)).mul(1.85), q.y.sub(q.x.mul(lean))));
+            const radius = f.z.mul(0.19).add(0.44);
+            const d = min(abs(a1.sub(radius)), abs(a2.sub(radius)));
+            const bead = exp(d.mul(-22.0)).mul(pow(abs(cos(a.mul(2.0).add(t.mul(2.3)))), 28.0));
+            light.addAssign(frost.mul(line(d, 1.95).mul(1.5).add(bead.mul(1.9))).mul(f.z));
+        });
+        // Three strokes part like the barbs of a feather, away from the well.
+        If(f.w.greaterThan(0.003), () => {
+            const along = max(q.x, 0.0);
+            const h = aq.y.sub(along.mul(along).mul(0.38));
+            const wave = h.sub(sin(along.mul(5.0).sub(t.mul(2.0))).mul(0.025));
+            const flight = smoothstep(0.0, 0.13, along).mul(float(1.0).sub(smoothstep(0.48, 0.95, r)));
+            const plume = line(wave, 1.7).add(line(wave.sub(along.mul(0.26)), 1.6))
+                .add(line(wave.sub(along.mul(0.61)), 1.4));
+            const tint = mix(vec3(1.0, 0.28, 0.09), vec3(1.0, 0.74, 0.31), aq.y);
+            light.addAssign(tint.mul(plume.mul(2.6).add(exp(abs(wave).mul(-9.0)).mul(0.28))).mul(flight.mul(f.w)));
+        });
+
+        // Give the larger clear priority when a chain overlaps the smaller figures.
+        light.mulAssign(float(1.0).sub(max(k.x, k.y).mul(0.84)));
+        If(k.x.greaterThan(0.003), () => {
+            // Four lines. A solar corona with long and short lancets.
+            const angle = a.add(t.mul(0.21));
+            const taper = float(1.0).sub(smoothstep(0.15, 0.9, r));
+            const rays = line(sin(angle.mul(8.0)).mul(r), 3.2).mul(2.2)
+                .add(pow(abs(cos(angle.mul(16.0))), 9.0).mul(taper).mul(0.45));
+            const saw = r.sub(abs(sin(angle.mul(8.0))).mul(-0.2)).sub(0.58);
+            light.addAssign(warm.mul(rays.add(line(saw, 2.2)).mul(taper).mul(k.x).mul(1.8)));
+        });
+        If(k.y.greaterThan(0.003), () => {
+            // The Sun Cross. A square and a diamond bracket each cardinal.
+            const angle = a.add(t.mul(0.24));
+            const square = abs(vec2(cos(angle), sin(angle)).mul(r));
+            const radius = k.y.mul(0.23).add(0.35);
+            const rim = max(square.x, square.y).sub(radius.mul(0.707));
+            const diamond = square.x.add(square.y).sub(radius);
+            const edge = min(abs(rim), abs(diamond));
+            const points = line(min(square.x, square.y), 1.7).mul(1.35);
+            light.addAssign(pearl.mul(line(edge, 1.5).add(points).mul(k.y)));
+            light.addAssign(warm.mul(ring(radius).add(ring(radius.add(0.03))).mul(k.y)));
+        });
+        If(k.w.greaterThan(0.003), () => {
+            // Counter-rotating wisps curl into the turn of the large wheel.
+            const turn = a.add(u.uRays.y.mul(0.5)).add(r.mul(3.9));
+            const spiral = abs(sin(turn.mul(1.5))).mul(r);
+            const hook = line(spiral, 1.8).add(exp(spiral.mul(-17.0)).mul(0.43));
+            light.addAssign(vec3(0.62, 0.34, 1.0).mul(hook.mul(k.w).mul(1.6)));
+        });
+        light.mulAssign(float(1.0).sub(k.z.mul(0.95)));
+        If(k.z.greaterThan(0.003), () => {
+            // A perfect clear grows a sixfold crystal. Fold into one 60 degree
+            // sector and draw its spine, side branches, prismatic tips and rim.
+            const angle = a.add(t.mul(0.16));
+            const sector = abs(fract(angle.mul(3 / Math.PI).add(0.5)).sub(0.5)).mul(Math.PI / 3);
+            const h = cos(sector).mul(r);
+            const w = sin(sector).mul(r);
+            const fork = h.sub(w.mul(0.64));
+            const branches = min(abs(fork.sub(0.34)), abs(fork.sub(0.49)));
+            const arms = line(branches, 1.5).mul(float(1.0).sub(smoothstep(0.08, 0.2, w)));
+            const spine = line(w, 1.6).mul(float(1.0).sub(smoothstep(0.68, 0.86, r)));
+            const tips = line(abs(h.sub(0.72)).add(w.mul(1.9)).sub(0.095), 1.7);
+            const colour = mix(frost, vec3(1.0, 0.41, 0.76), sin(a.mul(2.0).add(t)).mul(0.5).add(0.5));
+            light.addAssign(colour.mul(arms.add(tips).add(spine).mul(2.3).add(ring(0.46))).mul(k.z));
+        });
+        const outside = float(1.0).sub(phCalmBox(screenUV, u.uCalmUnion, 0.07, u.uAspect));
+        const vignette = float(1.0).sub(smoothstep(0.76, 0.99, r));
+        return light.mul(outside.mul(vignette)).div(max(1.0, dot(light, vec3(0.22, 0.35, 0.12))));
+    })();
+    material.opacityNode = float(1.0);
+    return material;
+}
+
+/** Hound pillars. Minimal omits the noise read for fluttering facets. */
 export function createPillarMaterial(u, { glitter = true } = {}) {
     const material = additive(new THREE.MeshBasicNodeMaterial());
     material.name = 'parhelion-pillars';
@@ -379,17 +532,21 @@ export function createPillarMaterial(u, { glitter = true } = {}) {
     const shaft = smoothstep(0.0, 0.25, q.y).mul(float(1.0).sub(smoothstep(0.75, 1.0, q.y)));
     // A light pillar is a soft column: a bright narrow core inside a wide, faint skirt of the
     // same light (the old hairline read as a scratch on the lens).
-    const along = shaft.mul(0.72).add(0.28);
+    const along = shaft.mul(0.72).add(0.28).mul(float(1.0).sub(smoothstep(0.86, 1.0, q.y)));
     const core = exp(ax.mul(ax).mul(-26.0)).mul(along);
     const skirt = exp(ax.mul(ax).mul(-3.4)).mul(0.3).mul(along);
-    const bd = q.y.sub(beadV).div(0.045);
+    const bd = q.y.sub(beadV).div(0.032);
+    const braid = abs(ax).sub(sin(q.y.mul(16.0).sub(state.x.mul(u.uMotion).mul(2.7))).mul(0.14).add(0.46));
+    const thread = exp(abs(braid).mul(-19.0)).mul(shaft).mul(0.54);
     const bead = exp(bd.mul(bd).negate()).mul(exp(ax.mul(ax).mul(-4.0))).mul(1.8);
     const sparkle = glitter
-        ? smoothstep(0.45, 0.7, noise2(vec2(attribute('aLane', 'float').mul(3.7), q.y.mul(90.0).sub(u.uTime.mul(1.6))))).mul(0.3)
+        ? smoothstep(0.45, 0.7, noise2(vec2(attribute('aLane', 'float').mul(3.7), q.y.mul(90.0).sub(u.uDustClock.mul(1.6))))).mul(0.56)
         : float(0.0);
     const gold = mix(mix(linearColor(0xFFD98A), linearColor(0xFFF4DC), q.y), vec3(...MOON_SILVER), u.uNight);
     // The glitter rides the core only: on the skirt it tore the column's edge into flames.
-    material.colorNode = gold.mul(core.mul(sparkle.add(0.7)).add(skirt).add(bead)).mul(state.z.mul(state.y));
+    const blue = vec3(0.36, 0.63, 1.0).mul(thread.mul(sparkle.add(0.8)));
+    const centre = gold.mul(core.mul(sparkle.add(0.58)).add(skirt).add(bead));
+    material.colorNode = centre.add(blue).mul(state.z.mul(state.y));
     material.opacityNode = float(1.0);
     return material;
 }
@@ -450,8 +607,11 @@ export function createAvenueMaterial(u) {
     const rise = exp(q.y.mul(-2.6)).mul(smoothstep(0.0, 0.03, q.y)).mul(float(1.0).sub(smoothstep(0.8, 1.0, q.y)));
     const kd = q.y.sub(state.x.mul(1.3)).div(0.07);
     const knot = exp(kd.mul(kd).negate()).mul(0.8);
+    const lantern = abs(ax).mul(0.105).add(abs(q.y.sub(0.12))).sub(0.074);
+    const jewel = exp(abs(lantern).mul(-115.0)).mul(smoothstep(0.12, 0.31, state.x));
     const light = mix(phSpectral(state.z), vec3(...MOON_SILVER), u.uNight);
-    material.colorNode = light.mul(column.mul(rise.add(knot)).mul(state.y).mul(1.2));
+    const tint = mix(vec3(0.14, 0.64, 1.0), light, smoothstep(0.18, 0.52, state.x));
+    material.colorNode = tint.mul(column.mul(rise.add(knot))).add(vec3(1.0, 0.55, 0.21).mul(jewel)).mul(state.y);
     material.opacityNode = float(1.0);
     return material;
 }

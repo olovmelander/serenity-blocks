@@ -639,6 +639,79 @@ describe('Parhelion pools and per-player caps (§7.7)', () => {
     });
 });
 
+describe('Parhelion ice figures', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    function show(kind, lines, age, lockU = 0.3) {
+        const state = createState();
+        state.applyCue(makeCue({ kind, lines, lockU }), 1);
+        return state.update(1 + age, FRAME);
+    }
+
+    it.each([
+        [1, 0.3, 0], [1, 0.7, 1], [2, 0.3, 2], [3, 0.7, 3],
+    ])('selects a single figure for %i rows at %f', (lines, lockU, index) => {
+        const { figures } = show(CUE.CLEAR, lines, 0.22, lockU);
+        expect(Array.from(figures, (x) => x > 0)).toEqual([0, 1, 2, 3].map((i) => i === index));
+    });
+
+    it.each([
+        [CUE.QUAD, 4, PARHELION_TIMING.quadMeet + 0.2, 0],
+        [CUE.APEX, 1, 0.5, 1],
+        [CUE.PERFECT, 4, PARHELION_TIMING.reveal + 0.25, 2],
+        [CUE.TWIST, 2, 0.5, 3],
+    ])('caps the light for crest %i under Reduce flashing', (kind, lines, age, index) => {
+        vi.stubGlobal('window', { settings: { reduceFlashing: false } });
+        const full = show(kind, lines, age);
+        expect(full.crests[index]).toBeGreaterThan(0.1);
+        window.settings.reduceFlashing = true;
+        const reduced = show(kind, lines, age);
+        expect(reduced.crests[index]).toBeCloseTo(full.crests[index] * REDUCED_FLASH_SCALE, 5);
+    });
+
+    it('lights the inlay on the landing side and reserves the ice spray for hard drops', () => {
+        const lock = show(CUE.LOCK, 0, 0.13);
+        expect(lock.dial[1]).toBeGreaterThan(0);
+        expect(lock.dial[2]).toBe(0);
+        expect(lock.chime.every((v) => v === 0)).toBe(true);
+        const drop = show(CUE.STONEFALL, 0, 0.13, 0.7);
+        expect(drop.chime[2]).toBe(0);
+        expect(drop.chime[3]).toBeGreaterThan(0);
+        expect(drop.groundCount).toBe(1);
+    });
+
+    it('keeps combo, count and clear independent and clears the same arrays on reset', () => {
+        const state = createState();
+        state.setResonance(0.6);
+        state.applyCount(12, 1);
+        state.applyCue(makeCue({ kind: CUE.CLEAR, lines: 2 }), 1.1);
+        const { chime, figures, crests } = state.update(1.35, FRAME);
+        expect(chime[0]).toBeCloseTo(0.6);
+        expect(chime[1]).toBeGreaterThan(0);
+        expect(figures[2]).toBeGreaterThan(0);
+        state.configure({ intensity: 0 });
+        const out = state.update(1.4, FRAME);
+        expect(out.chime).toBe(chime);
+        expect(out.figures).toBe(figures);
+        expect(out.crests).toBe(crests);
+        expect([...chime, ...figures, ...crests].every((v) => v === 0)).toBe(true);
+    });
+
+    it('drifts in the opening hold and reaches the same colour after a seek', () => {
+        const state = createState();
+        const values = [];
+        for (let frame = 0; frame <= 900; frame++) {
+            const t = frame / 30;
+            const { tide } = state.update(t, frame === 0 ? 0 : 1 / 30).clocks;
+            values.push(tide);
+        }
+        expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(0.32);
+        const direct = createState();
+        direct.seek(30);
+        expect(direct.update(30, 0).clocks.tide).toBeCloseTo(values.at(-1), 6);
+    });
+});
+
 describe('Parhelion reduced motion (§7.6)', () => {
     it('turns the QUAD into static brightens: no shake, fewer and shorter motes, no bead climb', () => {
         const normal = createState();

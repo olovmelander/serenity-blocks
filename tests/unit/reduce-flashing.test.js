@@ -192,6 +192,9 @@ describe('every world that writes a frame-wide flash scales it', () => {
         // rings that cross the plain.
         ['src/themes/parhelion/sim/parhelion-optics-state.js', /this\._channel\(CH_RAYS, t\) \* flash/],
         ['src/themes/parhelion/sim/parhelion-optics-state.js', /this\._channel\(CH_NIGHT, t\)\) \* flash/],
+        ['src/themes/parhelion/sim/parhelion-optics-state.js', /crests\[0\] = clamp01\(this\._channel\(CH_SUNBURST, t\)\) \* flash/],
+        ['src/themes/parhelion/sim/parhelion-optics-state.js', /crests\[1\] = clamp01\(cross\) \* flash/],
+        ['src/themes/parhelion/sim/parhelion-optics-state.js', /crests\[2\] = clamp01\(starry\) \* flash/],
         ['src/themes/parhelion/sim/parhelion-optics-state.js', /strength \* \(0\.4 \+ 0\.6 \* flash\)/],
     ])('%s', (file, pattern) => {
         expect(read(file)).toMatch(pattern);
