@@ -639,3 +639,86 @@ frame the flock at rest is still mostly behind the card.
 
 Playground: `event=lock|drop|clear|quad|twist|spin|b2b|perfect|step|levelUp|gameOver|gameStart|drops`,
 `mood=<0..4>`, `color=<rrggbb>`. Console: `window.murmuration.mood(n)`.
+
+## The flock, the well and the night (2026-12-16)
+
+![Murmuration in flight, captured at 12 seconds](theme-screenshots/murmuration.png)
+
+### Audit and direction
+
+At fixed times, the original flock had convincing mass, especially where a whole bank of
+motes changed direction. The five moods, the spring-driven formations, the turn to gold
+during a chain and the final roost were worth keeping. Several other things were much
+easier to see in the captures than in the code.
+
+| What showed up in play | Change |
+| --- | --- |
+| The longest tails broke into dashes. At the bright end the cyan bank lost its texture. | Keep individual points inside the fast streaks. Let narrow threads cross the open spaces. Vary light and hue across each fold and ease down exposure when the particles pack into a figure. |
+| Faint dust disappeared into black. The brighter stars had colored fringes. | Preserve the shadows in the post curve, shift the darkest tones toward indigo, reduce lens separation and let the sky carry the colors from the two sides of the flock. |
+| A lock and a two-line clear could look much the same if no particles happened to cross the rows. | Trace the event independently of particle density using the existing light fronts and their projected origins. |
+| Wing tips merged into a block. The strongest rewards disappeared under the score panel or the well. | Curve the leading edge and separate the feather tips. Give the crown a second layer of moving light. Reserve space for both formations in the solo HUD. |
+| The mock phone had much more headroom than a playing phone. | Fit the preview to a portrait well. In the game measure the queue and the score strip on layout changes. Fit and dim the compact figure above the queue and carry its light down both sides. |
+
+### How the flight changes
+
+The five moods now take about 66 seconds each at rest, with a 28% hold before the blend.
+Levels still advance the mood. The palette spreads further across the flock, its axis rolls
+slowly and the seven currents bank at different rates. The sky retains the shooting stars,
+passing falcon and great turn. The two sides of the flock light the surrounding dust.
+
+`rendering/swarm-trails.js` draws a cubic spine, a broad wash, fine fibers and moving tips
+with one instanced strip draw. De Casteljau interpolation gives the tangent used to separate
+the strands. The mesh is shared by the ambient currents and the event accents. The buffer
+has a fixed capacity, uploads the live prefix and retires with the fluid renderer. No
+particle history or extra full-screen pass is needed. Each strip uses 32 to 80 segments
+according to quality. The existing particle counts, held sky and paced bloom remain in use.
+
+| Cue | Visible response |
+| --- | --- |
+| Lock and hard drop | One curl in the piece color or two high, pale-tipped arcs. Repeated drops share the existing crowding limit. |
+| One, two and three rows | A pair of strokes for each row, with staggered starts and increasing separation. A plain triple can still gather a figure. |
+| Cascade and back-to-back | Later waves accelerate and pick up a second curling stroke. Gold light travels back along the original paths on a back-to-back. |
+| Spin and twist clear | Two arms turn through the flock for a spin. Three arms wind around the clear beams on a twist. |
+| Combo and level | A pair of moving tips climbs around the board. The chain heats up and grows its figure. A level pushes a broad wave of color across the flock, upward in portrait. |
+| Four lines | Four bright rays give way to a bird with traveling wingbeats. An active chain keeps its growing figure. |
+| Perfect clear, including a late award | The inward rush opens into twelve gold strokes and a shower of stars. Rose and gold threads trace either six branched petals or an eight-petal lotus. |
+| End and restart | A falling fold settles the flock. A rising wave lifts it back into flight. |
+| Meditation click | Five small curls open around the pointer. |
+
+The solo well is deep indigo, with a cyan queue highlight and a quieter piece pulse.
+Garbage blocks have a separate slate color. On landscape screens at least 720 pixels
+high, the six readings sit below the stack during ordinary play. Shorter screens keep a
+side panel, and portrait keeps the compact score strip. The style leaves the special
+mode and danger colors in charge. The icon is a square camera capture masked to the
+picker disc. The AVIF and Odyssey passage colors come from that master.
+
+Reduced motion slows the strands and damps event light. Reduced flashing scales the
+event curves, the light-front table, the banking highlight, the fuse, the level crest
+and the sky pulses. Resetting a session clears the previous run's active and delayed
+trails. Changing quality or losing the simulation retires the mesh and its resources.
+
+### Reproducing the review
+
+With the playground running, open
+[the live demo](http://localhost:5173/playground.html?effect=murmuration&demo=1&board=1&maxFps=30).
+The 44-second sequence includes a quad at 18.6 seconds, a perfect clear at 31.2 seconds
+and a restart at 42 seconds. Use `t=12` without `demo` for the still above. For a held
+event add `board=1&event=quad&eventAge=3` or
+`board=1&event=perfect&eventAge=4.2`. The preview also accepts `cascade`, `crown` for
+a late award and `click` as event names. Captures for this session are in the local
+`artifacts/murmuration-review-2026-12-16/index.html`.
+
+Checked fixed-time events in Chrome on WebGPU and WebGL2, including portrait and the
+Minimal tier. Checked the running solo game at 1440 × 810 on both backends and at
+1280 × 720 and 390 × 844 on WebGPU. The game shots use keyboard drops and a perfect
+clear sent through the event bus. There were no shader or GPU validation errors.
+
+| Chrome playground, High, 1920 × 1080, 30 fps cap | Motes | Median frame | 95th percentile frame | Median CPU time |
+| --- | ---: | ---: | ---: | ---: |
+| WebGPU | 60,000 | 33.3 ms | 34.1 ms | 1.1 ms |
+| WebGL2 | 45,000 | 33.3 ms | 35.4 ms | 9.7 ms |
+
+Each live sample covered 224 frame intervals on the same NVIDIA Blackwell machine.
+The cap sets a 33.3 ms frame interval. The profiler's automatic missed-frame count
+uses 16.7 ms and does not apply to this run. Physical phones, integrated graphics,
+uncapped throughput, long sessions and multiplayer layouts remain unmeasured.

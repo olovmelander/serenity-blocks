@@ -14,6 +14,7 @@
  *
  *   sim/fluid-particles.js        the swarm simulation (WebGPU compute, or CPU on WebGL2)
  *   sim/flow-field.js             the divergence-free field the swarm rides
+ *   rendering/swarm-trails.js    the long filaments and the light of play between motes
  *   sim/shape-formations.js       the figures it can gather into
  *   rendering/…-renderer.js       motes: colour by place, streaks, focus, glints
  *   rendering/nebula-volume.js    the night sky (held in a texture where the post stack can add it)
@@ -41,6 +42,7 @@ import {
     swarmLook,
 } from './composition/swarm-tiers.js';
 import { createNebulaSky } from './rendering/nebula-volume.js';
+import { SwarmTrails } from './rendering/swarm-trails.js';
 import { createFluidParticlesRenderer } from './rendering/fluid-particles-renderer.js';
 import { SwarmPostPipeline, getSwarmPostProfile } from './post/render-pipeline.js';
 import { FLUID_BUDGETS, FluidParticleSim, getFluidBudget } from './sim/fluid-particles.js';
@@ -108,6 +110,7 @@ export default class MurmurationTheme extends BaseTheme {
         this.postPipeline = null;
         this.fluidSim = null;
         this.fluidRenderer = null;
+        this.trails = null;
         this.playDirector = null;
         this.show = null;
         this._computeAvailable = false;
@@ -299,6 +302,8 @@ export default class MurmurationTheme extends BaseTheme {
                 });
                 applyCrowding(this.fluidRenderer, this._swarmLook, frame.crowding);
                 this.scene.add(this.fluidRenderer.mesh);
+                this.trails = new SwarmTrails(this.qualityName);
+                this.scene.add(this.trails.mesh);
 
                 const path = this._computeAvailable ? 'compute' : 'cpu';
                 console.log(`[Murmuration] Swarm active (${budget.count} motes, ${path})`);
@@ -364,6 +369,7 @@ export default class MurmurationTheme extends BaseTheme {
         this._updateBoardZone();
         // The board decides how wide the hole in the swarm is; compose the first frame with it.
         this.fluidSim?.reset();
+        this.trails?.update(this.show, this._pixelHeight);
 
         // Debug helper: window.murmuration.shape("torus") from console
         if (this.fluidSim) this._installDebugHelper();
@@ -477,7 +483,10 @@ export default class MurmurationTheme extends BaseTheme {
             ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
         this._reducedMotion = boolSetting(readSetting(payload, 'reducedMotion'), false) || mq?.matches === true;
         if (this.show) this.show.reducedMotion = this._reducedMotion;
-        if (this._reducedMotion) this.cameraDirector?.setPointer(0, 0);
+        if (this._reducedMotion) {
+            this.cameraDirector?.setPointer(0, 0);
+            this.cameraDirector?.hold?.(0);
+        }
         this.playDirector?.configure({
             enabled: boolSetting(readSetting(payload, 'backgroundComboEffects'), true),
             lockRipple: boolSetting(readSetting(payload, 'pieceLockRipple'), true),
@@ -726,9 +735,15 @@ export default class MurmurationTheme extends BaseTheme {
                 // Every board on screen (local multiplayer has several): the span they cover.
                 spanLeft = Math.min(spanLeft, rect.left / vw);
                 spanRight = Math.max(spanRight, rect.right / vw);
-                // … and how high and low their cards reach (a card stands a little past its canvas).
-                spanTop = Math.min(spanTop, (rect.top - rect.height * CARD_REACH.above) / vh);
-                spanBottom = Math.max(spanBottom, (rect.bottom + rect.height * CARD_REACH.below) / vh);
+                // In portrait, measure the queue and score strip. Estimating the
+                // top margin from the height of a tall well hides its entire sky.
+                const stage = vw <= vh ? board.closest?.('.single-player-stage') : null;
+                const queue = stage?.querySelector('.player-next-pieces')?.getBoundingClientRect();
+                const strip = stage?.querySelector('.single-player-stats-bar')?.getBoundingClientRect();
+                const top = queue?.height ? queue.top : rect.top - rect.height * CARD_REACH.above;
+                const bottom = strip?.height ? strip.bottom : rect.bottom + rect.height * CARD_REACH.below;
+                spanTop = Math.min(spanTop, Math.min(top, rect.top) / vh);
+                spanBottom = Math.max(spanBottom, Math.max(bottom, rect.bottom) / vh);
             }
         }
         if (this._boardResizeObserver && boardCanvas !== this._observedBoardCanvas) {
@@ -809,7 +824,7 @@ export default class MurmurationTheme extends BaseTheme {
             this.postPipeline.setBoardHalo({
                 center: rectCenterUV,
                 halfSize: this._scratchVec2B,
-                strength: BOARD_HALO.strength,
+                strength: this._boardRect ? BOARD_HALO.strength : 0,
                 radius: BOARD_HALO.radius,
                 glow: BOARD_HALO.glow,
             });
@@ -843,6 +858,11 @@ export default class MurmurationTheme extends BaseTheme {
     }
 
     _teardownFluid() {
+        if (this.trails) {
+            this.scene?.remove(this.trails.mesh);
+            this.trails.dispose();
+            this.trails = null;
+        }
         if (this.show) {
             this.show.sim = null;
             this.show.visual = null;
@@ -901,6 +921,7 @@ export default class MurmurationTheme extends BaseTheme {
                 // The motes run on the flock's clock: it runs ahead in fast play, so the
                 // banking ripples come sooner (equal to the theme's clock at rest).
                 this.fluidRenderer.update(delta, this.show?.flockClock ?? this.time);
+                if (this.show) this.trails?.update(this.show, this._pixelHeight);
             }
 
             // Sky: time and parallax here; heat, pulse and tints come from the show.
@@ -935,8 +956,8 @@ export default class MurmurationTheme extends BaseTheme {
                 const tint = this.show?.haloTint;
                 if (tint) this.postPipeline.uBoardHaloColor?.value.setRGB(tint[0] * 0.6, tint[1] * 0.6, tint[2] * 0.6);
                 if (this.postPipeline.uBoardHaloStrength) {
-                    this.postPipeline.uBoardHaloStrength.value = BOARD_HALO.strength
-                        + (this._boardRect ? (this.fxState.haloBoost || 0) : 0);
+                    this.postPipeline.uBoardHaloStrength.value = this._boardRect
+                        ? BOARD_HALO.strength + (this.fxState.haloBoost || 0) : 0;
                 }
 
                 this.postPipeline.render();

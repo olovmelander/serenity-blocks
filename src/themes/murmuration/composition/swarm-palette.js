@@ -1,23 +1,23 @@
 /**
  * Murmuration — the swarm's palette (three-free; shared by the shader and the show).
  *
- * Linear RGB, cyclic. Only about a third of the cycle is on screen at once, so the swarm
+ * Linear RGB, cyclic. Just under half of the cycle is on screen at once, so the swarm
  * is never a rainbow: it wears two or three neighbouring hues, and which ones changes
  * slowly with time and steps on with each level.
  */
 export const SWARM_PALETTE = Object.freeze([
-    Object.freeze([0.36, 0.12, 1.00]), // violet
-    Object.freeze([0.10, 0.32, 1.00]), // electric blue
-    Object.freeze([0.00, 0.78, 1.00]), // cyan
-    Object.freeze([0.16, 1.00, 0.72]), // mint
-    Object.freeze([0.30, 0.62, 1.00]), // sky
-    Object.freeze([0.62, 0.22, 1.00]), // purple
-    Object.freeze([1.00, 0.16, 0.78]), // magenta
-    Object.freeze([1.00, 0.30, 0.46]), // rose
+    Object.freeze([0.30, 0.046, 1.00]), // violet
+    Object.freeze([0.034, 0.18, 1.00]), // electric blue
+    Object.freeze([0.008, 0.68, 1.00]), // cyan
+    Object.freeze([0.028, 1.00, 0.86]), // mint
+    Object.freeze([0.085, 0.33, 1.00]), // sky
+    Object.freeze([0.41, 0.062, 1.00]), // purple
+    Object.freeze([1.00, 0.048, 0.74]), // magenta
+    Object.freeze([1.00, 0.115, 0.36]), // rose
 ]);
 
 /** Fraction of the cycle the swarm spans from one side of the frame to the other. */
-export const PALETTE_SPAN = 0.34;
+export const PALETTE_SPAN = 0.465;
 /** How far the palette steps on per level. */
 export const PALETTE_LEVEL_STEP = 0.17;
 

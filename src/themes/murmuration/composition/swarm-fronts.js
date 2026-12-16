@@ -43,6 +43,7 @@ function createFront() {
     return {
         live: false,
         kind: 0,
+        trail: null,
         x: 0,
         y: 0,
         at: 0,
@@ -87,7 +88,7 @@ export class FrontTable {
     /**
      * Send a front.
      * @param {{
-     *   kind: number, x?: number, y?: number, speed?: number, width?: number, reach?: number,
+     *   kind: number, trail?: string, x?: number, y?: number, speed?: number, width?: number, reach?: number,
      *   light?: number, rgb?: ArrayLike<number>|null, shape?: number, life?: number,
      *   attack?: number, delay?: number, angle?: number, glow?: number, wake?: number,
      * }} spec `speed` world units a second; `width` the crest's half-width; `reach` how far it
@@ -110,6 +111,7 @@ export class FrontTable {
         const rgb = spec.rgb || WHITE;
         slot.live = true;
         slot.kind = spec.kind;
+        slot.trail = spec.trail ?? null;
         slot.x = Number(spec.x) || 0;
         slot.y = Number(spec.y) || 0;
         slot.at = start;
@@ -138,7 +140,7 @@ export class FrontTable {
     }
 
     /** Age every front to `time`, free the spent ones and write the live ones to the rows. */
-    update(time) {
+    update(time, lightScale = 1) {
         this.time = time;
         const { rows } = this;
         let live = 0;
@@ -156,7 +158,7 @@ export class FrontTable {
             if (rows) {
                 const base = live * FRONT_ROWS;
                 rows[base].set(f.x, f.y, age, f.kind);
-                rows[base + 1].set(f.speed, f.width, f.reach, f.now);
+                rows[base + 1].set(f.speed, f.width, f.reach, f.now * lightScale);
                 rows[base + 2].set(f.r, f.g, f.b, f.shape);
                 rows[base + 3].set(f.dx, f.dy, f.glow, f.wake);
             }

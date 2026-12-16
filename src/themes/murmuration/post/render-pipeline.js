@@ -215,7 +215,8 @@ export class SwarmPostPipeline {
         const dist = length(centered);
 
         // Chromatic aberration: stronger toward edges (where eye focus is loose).
-        const edgeBoost = float(1.0).add(dist.mul(0.6));
+        // A subpixel fringe leaves individual stars and fine strands intact at the rim.
+        const edgeBoost = float(0.18).add(dist.mul(0.2));
         const chromaOffset = centered.mul(this.uChromaticStrength).mul(edgeBoost);
         // A held sky is not in the scene pass (the swarm is drawn additively over nothing there):
         // it is added here, read where the scene is read, so the sum is the scene with its sky.
@@ -242,19 +243,21 @@ export class SwarmPostPipeline {
             max(boardAbs.y.sub(this.uBoardHaloHalfSize.y).add(this.uBoardHaloRadius), float(0.0)),
         );
         const boardSDF = length(rectInner).sub(this.uBoardHaloRadius);
-        // Outer-only glow: smoothstep gives strong falloff from edge outward.
-        // Max(boardSDF, 0) clamps to "outside only" — no inside contribution.
+        // A halo at the edge, with a quiet centre. The board may be absent in Serenity.
         const haloT = max(boardSDF, float(0.0)).div(this.uBoardHaloGlow);
-        const haloMask = smoothstep(float(1.0), float(0.0), haloT);
+        const outside = smoothstep(-0.016, 0.008, boardSDF);
+        const haloMask = float(1.0).sub(smoothstep(0.0, 1.0, haloT)).mul(outside);
+        const well = float(1.0).sub(smoothstep(-0.01, 0.035, boardSDF))
+            .mul(smoothstep(0.0, 0.05, this.uBoardHaloStrength));
         const halo = vec3(
             this.uBoardHaloColor.r,
             this.uBoardHaloColor.g,
             this.uBoardHaloColor.b,
         ).mul(haloMask).mul(this.uBoardHaloStrength);
-        const withHalo = vec4(withBloom.rgb.add(halo), withBloom.a);
+        const withHalo = vec4(withBloom.rgb.mul(float(1.0).sub(well.mul(0.84))).add(halo), withBloom.a);
 
         // Vignette: smooth dark falloff (smoothstep from 0.4 to 0.9 of radial dist).
-        const vignetteFactor = smoothstep(0.9, 0.4, dist);
+        const vignetteFactor = float(1.0).sub(smoothstep(0.3, 0.82, dist));
         const vignetted = mix(
             withHalo.rgb.mul(float(1.0).sub(this.uVignetteDarkness)),
             withHalo.rgb,
@@ -270,17 +273,21 @@ export class SwarmPostPipeline {
         const peak = max(max(exposed.r, exposed.g), max(exposed.b, float(0.0001)));
         const mappedPeak = peak.mul(peak.mul(2.51).add(0.03))
             .div(peak.mul(peak.mul(2.43).add(0.59)).add(0.14));
-        const burn = smoothstep(2.2, 14.0, peak).mul(0.7);
+        const burn = smoothstep(1.5, 9.0, peak).mul(0.64);
         let graded = clamp(
             mix(exposed.mul(mappedPeak.div(peak)), vec3(mappedPeak), burn),
             0.0,
             1.0,
         );
 
-        // Saturation (luma-preserving) + contrast around 0.5 midpoint.
+        // Scale the toe by peak. A midpoint contrast offset clipped the colour out
+        // of the dust and left hard black borders round the faintest currents.
         const luma = dot(graded, vec3(0.2126, 0.7152, 0.0722));
-        graded = mix(vec3(luma), graded, this.uSaturation);
-        graded = graded.sub(0.5).mul(this.uContrast).add(0.5);
+        const chromaGain = mix(float(1.0), this.uSaturation, smoothstep(0.04, 0.6, mappedPeak).mul(0.62));
+        const toe = max(this.uContrast.sub(1.0), float(0.0)).mul(0.44);
+        const slope = mappedPeak.add(0.009).div(mappedPeak.add(toe).add(0.009));
+        graded = mix(vec3(luma), graded, chromaGain).mul(slope)
+            .mul(mix(vec3(0.65, 0.67, 1.03), vec3(1), smoothstep(0.025, 0.32, mappedPeak)));
 
         // Film grain (anim) + dither (static). Adds anti-banding + cinematic texture.
         const grainSeed = uvNode.mul(132.0).add(vec2(this.uTime.mul(0.73), this.uTime.mul(1.17)));
@@ -292,7 +299,8 @@ export class SwarmPostPipeline {
             sin(dot(ditherSeed, vec2(127.1, 269.5))).mul(43758.5453),
         ).sub(0.5).mul(this.uDitherStrength);
 
-        const finalColor = clamp(graded.add(vec3(grain)).add(vec3(dither)), 0.0, 1.0);
+        const textureWeight = smoothstep(0.0, 0.15, mappedPeak).mul(0.7).add(0.3);
+        const finalColor = clamp(graded.add(vec3(grain.add(dither)).mul(textureWeight)), 0.0, 1.0);
         this.postProcessing.outputNode = vec4(finalColor, 1.0);
         this.postProcessing.needsUpdate = true;
     }

@@ -140,7 +140,7 @@ const starLayer = /* @__PURE__ */ Fn(([s, cells, density, radiusIn, time, pixel]
     const g = s.mul(cells).toVar();
     const id = floor(g).toVar();
     const f = fract(g).sub(0.5).toVar();
-    const h = hash21(id).toVar();
+    const h = hash21(id.add(vec2(38.0, 101.0))).toVar();
     const h2 = hash21(id.add(vec2(37.0, 91.0))).toVar();
     const h3 = hash21(id.add(vec2(113.0, 7.0))).toVar();
     const offset = vec2(h2, h3).sub(0.5).mul(0.7);
@@ -149,7 +149,7 @@ const starLayer = /* @__PURE__ */ Fn(([s, cells, density, radiusIn, time, pixel]
     // A few bright stars, many faint: brightness is a steep power of the cell hash.
     const magnitude = h3.mul(h3).mul(h3).mul(0.9).add(0.1);
     const twinkle = float(0.78).add(sin(time.mul(h2.mul(2.2).add(0.6)).add(h.mul(90.0))).mul(0.22));
-    const core = smoothstep(radius, radius.mul(0.15), d);
+    const core = float(1.0).sub(smoothstep(radius.mul(0.09), radius, d));
     const temperature = mix(vec3(0.62, 0.74, 1.0), vec3(1.0, 0.86, 0.74), smoothstep(0.55, 1.0, h2));
     return temperature.mul(core.mul(present).mul(magnitude).mul(twinkle).mul(spread.mul(spread)));
 }).setLayout({
@@ -185,14 +185,17 @@ const heroStars = /* @__PURE__ */ Fn(([s, time, pixel, glint]) => {
         .add(float(1.0).div(d.div(core.mul(2.6)).mul(d.div(core.mul(2.6))).add(1.0)).mul(0.075)
             .mul(float(1.0).sub(smoothstep(0.012, 0.03, d))));
     const armW = max(pixel.mul(0.7), float(0.0005)).toVar();
-    const reach = float(0.016).mul(size).toVar();
+    const reach = float(0.009).mul(size).toVar();
     const arms = exp(abs(at.y).div(armW).negate()).mul(exp(abs(at.x).div(reach).negate()))
         .add(exp(abs(at.x).div(armW).negate()).mul(exp(abs(at.y).div(reach).negate())))
-        .mul(0.34)
-        .mul(glint);
+        .mul(0.26)
+        .mul(glint)
+        .mul(float(1.0).sub(smoothstep(0.014, 0.021, d)));
     const twinkle = float(0.8).add(sin(time.mul(h2.mul(1.3).add(0.5)).add(h.mul(70.0))).mul(0.2));
     const temperature = mix(vec3(0.66, 0.78, 1.0), vec3(1.0, 0.84, 0.7), smoothstep(0.6, 1.0, h2));
-    return temperature.mul(body.add(arms).mul(present).mul(twinkle).mul(size));
+    const veil = exp(d.div(core.mul(5.8)).negate()).mul(0.12);
+    return temperature.mul(body.add(arms).add(veil).mul(present).mul(twinkle)
+        .mul(size));
 }).setLayout({
     name: 'murm_heroStars',
     type: 'vec3',
@@ -253,8 +256,8 @@ export function createNebulaSky(options = {}) {
     const nightAt = (dir, s) => {
         // 1. Ground
         const ground = mix(
-            vec3(0.012, 0.006, 0.028),
-            vec3(0.004, 0.008, 0.026),
+            vec3(0.009, 0.003, 0.023),
+            vec3(0.002, 0.006, 0.021),
             smoothstep(-0.4, 0.4, s.y),
         ).toVar();
         // Dusk: a glow that stands low in the frame in some moods, as if the day had only just gone.
@@ -263,14 +266,16 @@ export function createNebulaSky(options = {}) {
 
         // 2. Nebula
         const drift = vec3(uTime.mul(0.006), uTime.mul(-0.004), uTime.mul(0.005));
-        const p = dir.mul(2.6).add(drift).toVar();
+        // Bend the cloud and the dust around one another in a slow tidal shear.
+        const fold = sin(s.x.mul(7.5).add(uTime.mul(0.065))).mul(0.06);
+        const p = dir.add(vec3(fold.mul(-0.7), fold, 0)).mul(3.2).add(drift).toVar();
         const warp = vec3(
             fbmWarp(p.add(vec3(1.7, 9.2, 0.0))),
             fbmWarp(p.add(vec3(8.3, 2.8, 5.1))),
             high ? fbmWarp(p.add(vec3(3.1, 6.6, 9.4))) : float(0.5),
         ).sub(0.48).toVar();
-        const cloud = fbmCloud(p.add(warp.mul(1.9))).toVar();
-        const lanes = fbmWarp(p.mul(1.7).add(warp.mul(2.6)).add(vec3(40.0, 0.0, 0.0))).toVar();
+        const cloud = fbmCloud(p.add(warp.mul(1.16))).toVar();
+        const lanes = fbmWarp(p.mul(2.2).add(warp.mul(2.45)).add(vec3(40.0, 0.0, 0.0))).toVar();
 
         // A diagonal band behind the swarm, wider at the centre.
         const across = s.x.mul(0.34).sub(s.y.mul(0.94));
@@ -283,12 +288,12 @@ export function createNebulaSky(options = {}) {
         let threads = float(0.0);
         let darkThreads = float(0.0);
         if (high) {
-            const strand = p.sub(BAND_AXIS.mul(dot(p, BAND_AXIS).mul(0.55))).toVar();
-            const nBright = fbmWarp(strand.mul(3.4).add(warp.mul(1.3)).add(vec3(7.0, 3.0, 11.0)));
+            const strand = p.sub(BAND_AXIS.mul(dot(p, BAND_AXIS).mul(0.88))).toVar();
+            const nBright = fbmWarp(strand.mul(6.7).add(warp.mul(2.6)).add(vec3(7.0, 3.0, 11.0)));
             const rB = float(1.0).sub(abs(nBright.mul(2.0).sub(1.0))).toVar();
             const rB2 = rB.mul(rB);
             const rB4 = rB2.mul(rB2).toVar();
-            threads = rB4.mul(rB4).mul(rB4).mul(smoothstep(0.1, 0.65, density)).toVar();
+            threads = rB4.mul(rB4).mul(smoothstep(0.14, 0.85, density)).mul(lanes).toVar();
             const rD = float(1.0).sub(abs(lanes.mul(2.0).sub(1.0))).toVar();
             darkThreads = rD.mul(rD).mul(rD);
         }
@@ -297,16 +302,22 @@ export function createNebulaSky(options = {}) {
         const dust = exp(tau.negate()).toVar();
         const wisps = smoothstep(0.55, 0.95, cloud).mul(density);
 
-        const hueMix = smoothstep(0.3, 0.7, fbmWarp(p.mul(0.6).add(vec3(0.0, 21.0, 3.0))));
+        const hueMix = smoothstep(0.2, 0.68, warp.y.add(0.45).add(s.x.mul(0.38)));
         // The wisps lean to violet (by the mood), whatever the swarm is wearing.
         const worn = mix(uTintA, uTintB, hueMix).toVar();
         const wornLevel = max(max(worn.r, worn.g), worn.b);
-        const tint = mix(worn, vec3(0.42, 0.16, 0.86).mul(wornLevel), uMood.w.mul(0.55)).toVar();
-        const inner = float(1.0).add(uPulse.mul(1.2)).add(uFlash.mul(1.4));
+        // The shadow edge is indigo even as the side facing the flock changes hue.
+        const rim = mix(
+            vec3(0.12, 0.25, 1.0),
+            vec3(0.88, 0.07, 0.56),
+            smoothstep(0.24, 0.8, lanes.add(uMood.w.mul(0.23))),
+        );
+        const tint = mix(worn, rim.mul(wornLevel), 0.6).toVar();
+        const inner = float(1.0).add(uPulse.mul(0.58)).add(uFlash.mul(0.76));
         // The light swells on a wide ramp, with a brighter heart where the cloud is thickest.
-        const nebula = tint.mul(density.mul(0.085).add(density.mul(density).mul(0.06)))
-            .add(mix(tint, vec3(1.0, 0.82, 0.9), 0.35).mul(wisps.mul(0.11)))
-            .add(mix(tint, vec3(0.9, 0.95, 1.0), 0.5).mul(threads.mul(0.12)))
+        const nebula = tint.mul(density.mul(0.048).add(density.mul(density).mul(0.04)))
+            .add(mix(tint, vec3(1.0, 0.35, 0.73), 0.32).mul(wisps.mul(0.053)))
+            .add(mix(tint, vec3(0.45, 0.6, 1.0), 0.22).mul(threads.mul(0.078)))
             .mul(dust)
             .mul(inner)
             .mul(uMood.x);
@@ -334,7 +345,7 @@ export function createNebulaSky(options = {}) {
         const ring = length(vec2(s.x.div(0.66), s.y.div(0.31))).sub(0.62).div(0.42);
         const reach = exp(ring.mul(ring).negate());
         const catchLight = float(0.3).add(density.mul(1.1)).add(threads.mul(1.4)).mul(dust.mul(0.6).add(0.4));
-        const scatterGain = float(0.022).add(uPulse.mul(0.04)).add(uFlash.mul(0.09));
+        const scatterGain = float(0.014).add(uPulse.mul(0.018)).add(uFlash.mul(0.028));
         const scatter = wingTint.mul(reach.mul(catchLight).mul(scatterGain));
 
         const night = ground.add(warmed).add(scatter).toVar();

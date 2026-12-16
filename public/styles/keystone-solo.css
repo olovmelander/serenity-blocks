@@ -301,6 +301,115 @@ body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:w
     }
 }
 
+/* Murmuration. Keep the moving light on the rim and the stack in deep, still glass. */
+body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #b6a5ff;
+    --sp-hue-rgb: 182, 165, 255;
+    --sp-wall: #968cff;
+    --sp-wall-glow: rgb(114 98 255 / 27%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(162deg, #0d1a32f7, #080c20f9 50%, #18102af7);
+        box-shadow: inset 0 0 28px rgb(102 98 244 / 10%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: #9c9bff99;
+        background: linear-gradient(148deg, #232047, #0a1028);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #95efff;
+        background: linear-gradient(145deg, #173956, #1d133c);
+        box-shadow: 0 0 16px #47ccff45, inset 0 0 10px #78eaff16;
+    }
+
+    & .single-player-stats-bar {
+        --sb-world-label: #abe9ff;
+        border-color: #929afa85;
+        background:
+            radial-gradient(ellipse at 2% 0, #337fb630, transparent 56%),
+            linear-gradient(152deg, #101432fa, #0b0c22fa 62%, #231435f7);
+
+        &::before {
+            background: linear-gradient(#73f2ff, #8b91ff 45%, #e97cfc 76%, #ff98c7);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #60efff, #a399ff 48%, #ff86c5);
+        }
+    }
+}
+
+/* Both sides of the well carry a figure. Put the numbers under the stack
+   where there is room, keeping all six readings in the same order. */
+@media (aspect-ratio > 1/1) and (min-height: 720px) {
+    body:has(#murmuration-theme.active):not(:has(#playback-controls[style*="display: flex"]))
+    .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) {
+        --sp-top: clamp(var(--sp-head), calc((var(--sp-vh) - var(--sp-column-h) - 36px) / 2),
+            calc(var(--sp-vh) - var(--sp-column-h) - 92px));
+
+        & .single-player-stats-bar {
+            left: 50%;
+            top: calc(var(--sp-top) + var(--sp-column-h) + clamp(6px, 10vh - 66px, 12px));
+            width: max-content;
+            flex-direction: row;
+            transform: translateX(-50%);
+            border-radius: var(--sb-r-md);
+        }
+
+        & .single-player-stats-bar > .single-player-stat {
+            padding: clamp(4px, 10vh - 68px, 8px) 18px;
+            border-top: 0;
+            grid-template-columns: 1fr;
+            align-content: center;
+            gap: 3px 12px;
+        }
+
+        & .single-player-stats-bar > .stat-score {
+            min-width: 116px;
+        }
+
+        & .single-player-stats-bar > .stat-score .single-player-stat-value {
+            font-size: 23px;
+        }
+
+        & .single-player-stats-bar > .stat-level {
+            min-width: 126px;
+            grid-template-columns: 1fr auto;
+        }
+
+        & .single-player-stats-bar > .stat-lines {
+            min-width: 86px;
+        }
+
+        & .single-player-stats-bar > :is(.stat-level, .stat-lines, .sp-pace) {
+            border-top: 0;
+            border-left: 1px solid var(--sb-line);
+        }
+
+        & .single-player-stats-bar .sp-pace {
+            align-items: center;
+            min-width: 211px;
+            padding-right: 10px;
+        }
+    }
+}
+
+@media (aspect-ratio > 1/1) and (height < 720px) {
+    body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) .single-player-stats-bar {
+        top: max(328px, calc(100% - var(--sp-bottom)));
+        left: calc(100% - var(--sp-side) - 16px);
+        transform: translateY(-100%);
+    }
+}
+
 /* Paper lantern light on a rosewood rim in the moonlit garden. */
 :where(body:has(#sakura-twilight-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

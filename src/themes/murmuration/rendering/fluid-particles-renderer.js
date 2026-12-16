@@ -76,11 +76,11 @@ import {
 } from '../composition/swarm-fronts.js';
 
 /** World-space radius of a median mote at sizeMul 1. */
-const BASE_PARTICLE_SIZE = 0.023;
+const BASE_PARTICLE_SIZE = 0.0205;
 /** A hero mote's quad is this many core radii wide, to make room for the glint's arms. */
 const HERO_QUAD = 3.4;
 /** The longest trail a mote draws, in its own radii. */
-const TRAIL_CAP = 12;
+const TRAIL_CAP = 16;
 /**
  * The turn (a ripple of banking that runs through the flock): one every TURN_PERIOD seconds,
  * crossing in the first TURN_CROSSING of it, from TURN_REACH world units one side of the
@@ -235,7 +235,7 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         const viewDist = max(viewCenter.z.negate(), float(0.05)).toVar();
 
         // ── Size class ──
-        const hero = step(0.9935, seedB).toVar();
+        const hero = step(0.996, seedB).toVar();
         const sizeClass = float(0.6).add(seedB.mul(seedB).mul(seedB).mul(1.5)).add(hero.mul(1.2));
         // Born and dying motes are nothing: the simulation's respawn is never seen.
         const life = smoothstep(0.0, 0.07, age).mul(float(1.0).sub(smoothstep(0.9, 1.0, age))).toVar();
@@ -263,7 +263,7 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         const ribbon = step(uAmbient, seedB).toVar();
         const youth = float(1.0).sub(smoothstep(0.0, 0.32, age)).mul(ribbon).toVar();
         const ribbonLight = mix(float(1.9), float(0.4), smoothstep(0.0, 0.85, age));
-        const twinkle = float(0.82).add(sin(uTime.mul(seedA.mul(2.6).add(0.9)).add(seedA.mul(41.0))).mul(0.18));
+        const twinkle = float(0.77).add(sin(uTime.mul(seedA.mul(1.7).add(0.7)).add(seedA.mul(41.0))).mul(0.23));
         const brightness = float(0.5).add(energy.mul(0.35)).add(flash.mul(3.4))
             // … and in a formation every held mote is part of the figure: an even light.
             .mul(mix(mix(float(0.4), ribbonLight, ribbon), float(0.95), uShapeColor.mul(ribbon)))
@@ -272,7 +272,7 @@ export function createFluidParticlesRenderer(sim, options = {}) {
             .mul(focusDim)
             .mul(floorDim.mul(floorDim))
             .mul(smoothstep(1.2, 4.0, viewDist)) // nothing presses against the lens
-            .mul(hero.mul(1.4).add(1.0))
+            .mul(hero.mul(1.85).add(1.0))
             .mul(uExposure)
             .toVar();
 
@@ -282,6 +282,13 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         // reaches bank (their trails swing round) and catch the light, and those it has just
         // passed are a shade darker for a moment, so the front reads as a fold in the body.
         const rel = center.sub(uFocal).toVar();
+        // Nearby motes ride the same rolling fold of colour. Its shadow cuts fine
+        // lanes through the luminous body without thinning out the simulation.
+        const pleat = sin(rel.x.mul(0.74).add(rel.y.mul(1.67)).add(rel.z.mul(1.16))
+            .sub(uTime.mul(0.58))
+            .add(age.mul(7.5))).toVar();
+        const flow = float(1.0).sub(uShapeColor).mul(ribbon).toVar();
+        brightness.mulAssign(float(1.0).add(pleat.mul(0.42).sub(0.12).mul(flow)));
         const turnClock = uTime.div(TURN_PERIOD).toVar();
         const turnN = floor(turnClock).toVar();
         const bearing = fract(sin(turnN.mul(12.9898).add(4.1)).mul(43758.5453)).mul(6.2832).toVar();
@@ -403,8 +410,9 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         // ── Colour: by place, or along the formation ──
         // The hue also runs on along a ribbon as its motes age, so a ribbon is a gradient.
         const byPlace = dot(rel, uPaletteAxis).mul(uPaletteSpan.div(0.62))
-            .add(seedA.mul(0.07)).add(energy.mul(0.06))
-            .add(age.mul(ribbon).mul(0.14));
+            .add(seedA.mul(0.032)).add(energy.mul(0.044))
+            .add(age.mul(ribbon).mul(0.19))
+            .add(pleat.mul(0.055));
         // In a formation the hue runs across the FIGURE — up it, and out from its middle —
         // so each figure is a smooth gradient and a mirrored pair is coloured alike. (By mote
         // index it was a speckle of every hue, which additive blending adds up to white.)
@@ -413,7 +421,8 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         // the frame) carries the same gradient as a large one.
         const figure = rel.sub(vec3(side.mul(uShapeTwin.x).mul(uShapeTwin.y), uShapeLift, 0.0))
             .div(max(uShapeSpan, float(0.5))).toVar();
-        const byShape = figure.y.mul(0.34).add(length(figure.xy).mul(0.24)).add(seedA.mul(0.04));
+        const byShape = figure.y.mul(0.38).add(length(figure.xy).mul(0.21)).add(abs(figure.x).mul(0.28))
+            .add(seedA.mul(0.024));
         const hue = mix(byPlace, byShape, uShapeColor).add(uPalettePhase).add(uTime.mul(0.006))
             .sub(wipeAhead)
             .toVar();
@@ -435,7 +444,7 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         const flame = mix(mix(ember, amber, w), mix(amber, gold, w), w);
         const fire = mix(flame, mix(amber, gold, w.mul(0.5).add(0.5)), uCrown).toVar();
         const heated = turnHue(base, fire, max(heatK, uCrown.mul(0.97)));
-        const whiten = clamp(flash.mul(0.45).add(youth.mul(0.3).mul(float(1.0).sub(uShapeColor)))
+        const whiten = clamp(flash.mul(0.45).add(youth.mul(0.14).mul(float(1.0).sub(uShapeColor)))
             .add(crest.mul(0.14)), 0.0, 0.65);
         const lit = mix(
             mix(heated, vec3(1.0, 0.96, 0.92), whiten),
@@ -449,18 +458,21 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         // disc dragged along its path is a flat slab, and a wing of slabs reads as bricks).
         const velView = cameraViewMatrix.mul(vec4(vdata.xyz, 0.0)).xy.toVar();
         const speedView = length(velView).toVar();
-        const flying = velView.div(speedView.add(0.0001)).toVar();
+        const flying = speedView.greaterThan(0.0001)
+            .select(velView.div(max(speedView, float(0.0001))), vec2(1.0, 0.0)).toVar();
         // A mote in the turning front has banked: its trail swings off its line of flight.
         const cb = cos(bank);
         const sb = sin(bank);
         const along = vec2(flying.x.mul(cb).sub(flying.y.mul(sb)), flying.x.mul(sb).add(flying.y.mul(cb))).toVar();
-        const sharp = float(1.0).sub(smoothstep(0.08, 0.42, defocus));
-        const streak = min(speedView.mul(uStretch), radius.mul(TRAIL_CAP))
+        const sharp = float(1.0).sub(smoothstep(0.14, 0.54, defocus));
+        // Let a handful draw long tapering tails among many shorter points.
+        const flight = seedA.mul(seedA).mul(1.85).add(0.36);
+        const streak = min(speedView.mul(uStretch).mul(flight), radius.mul(TRAIL_CAP))
             .mul(sharp).mul(float(1.0).sub(hero)).toVar();
         const aspect = radius.add(streak).div(radius).toVar();
         // A trail covers more pixels than a point. Its taper already gives back much of that;
         // the rest is paid in brightness, so a swarm thrown into motion does not flood the frame.
-        const streakDim = aspect.pow(-0.55);
+        const streakDim = aspect.pow(-0.59);
 
         const quadScale = mix(float(1.0), float(HERO_QUAD), hero).toVar();
         // Below the visible threshold the quad collapses: the fill it would cost is saved.
@@ -480,7 +492,7 @@ export function createFluidParticlesRenderer(sim, options = {}) {
     })();
 
     const fragmentNode = Fn(() => {
-        const c = uv().sub(vec2(0.5, 0.5)).mul(2.0).toVar(); // -1 … 1, x along the streak
+        const c = clamp(uv(), 0.0, 1.0).sub(vec2(0.5, 0.5)).mul(2.0).toVar(); // -1 … 1, x along the streak
         const aspect = vShape.x;
         const hero = vShape.y;
         const seed = vShape.z;
@@ -504,11 +516,11 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         // The tail: from the head (k = 1) back to the end of the trail (k = 0) it narrows to
         // vTrail radii and its light falls away, so a moving mote is a comet, not a capsule.
         const k = clamp(px.add(reach).div(reach.mul(2.0).add(0.001)), 0.0, 1.0).toVar();
-        const width = mix(vTrail, float(1.0), k.mul(k));
+        const width = mix(vTrail.mul(0.7), float(0.9), k.mul(k));
         const across = c.y.div(width);
         const beyond = max(reach.negate().sub(px), float(0.0)); // past the tail's end
         const tail = exp(across.mul(across).add(beyond.mul(beyond)).mul(-4.2))
-            .mul(k.mul(k).mul(0.62).add(k.mul(0.18)))
+            .mul(k.mul(k).mul(0.57).add(k.mul(0.24)))
             .mul(smoothstep(0.0, 0.6, reach));
         profile.addAssign(tail.mul(float(1.0).sub(min(profile, float(1.0)))));
 
@@ -521,7 +533,10 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         profile.addAssign(arm.mul(hero).mul(fadeEdge).mul(breathe).mul(0.55)
             .mul(float(1.0).sub(defocus)));
 
-        return vec4(vLight.rgb.mul(profile), 1.0);
+        // A cool white pin within the coloured head, strongest for the rare glints.
+        const pin = point.mul(point).mul(hero.mul(0.24).add(0.032));
+        const ice = vec3(dot(vLight.rgb, vec3(0.24, 0.5, 0.26))).mul(pin);
+        return vec4(vLight.rgb.mul(profile).add(ice), 1.0);
     })();
 
     // A mote is pure emission. The basic material's output is diffuse + emissive, so the
@@ -556,6 +571,7 @@ export function createFluidParticlesRenderer(sim, options = {}) {
             uHeat,
             uPalettePhase,
             uPaletteSpan,
+            uPaletteAxis,
             uShapeColor,
             uFocal,
             uTurn,

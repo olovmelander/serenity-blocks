@@ -68,6 +68,33 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Murmuration board lifecycle framing', () => {
+    it('keeps the portrait crown above the queue and removes the mask with the board', () => {
+        const theme = setupTheme();
+        const { setBoardHalo } = theme.postPipeline;
+        expect(setBoardHalo.mock.calls.at(-1)[0].strength).toBe(0);
+        const board = canvas({
+            left: 39, right: 351, top: 126, bottom: 750, width: 312, height: 624,
+        });
+        const queue = canvas({ top: 64, bottom: 116, height: 52 });
+        const strip = canvas({ top: 762, bottom: 822, height: 60 });
+        board.closest = () => ({
+            querySelector: (selector) => (selector === '.player-next-pieces' ? queue : strip),
+        });
+        theme._frame = { halfWidth: 2.62, halfHeight: 5.68 };
+        theme.fluidSim.setShapeLayout = vi.fn();
+        state.boards = [board];
+        theme._updateBoardZone();
+        const layout = theme.fluidSim.setShapeLayout.mock.calls.at(-1)[0];
+        const top = (1 - 128 / 844) * theme._frame.halfHeight;
+        expect(layout.offsetY - layout.halfHeight).toBeGreaterThan(top);
+        expect(layout.offsetY + layout.halfHeight).toBeLessThan(theme._frame.halfHeight);
+        expect(setBoardHalo.mock.calls.at(-1)[0].strength).toBeGreaterThan(0);
+        state.boards = [];
+        theme._updateBoardZone();
+        expect(setBoardHalo.mock.calls.at(-1)[0].strength).toBe(0);
+        theme.stop();
+    });
+
     it('refreshes the real phone halo when a canvas mounts after the theme starts', () => {
         const theme = setupTheme();
         expect(currentHalo(theme).x).toBe(0.5);

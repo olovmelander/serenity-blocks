@@ -418,11 +418,14 @@ describe('Murmuration theme: gameplay wiring', () => {
         const error = vi.spyOn(console, 'error').mockImplementation(() => {});
         const { show } = theme;
         const { mesh } = theme.fluidRenderer;
+        const strands = theme.trails.mesh;
         vi.spyOn(theme.fluidSim, 'stepCPU').mockImplementation(() => { throw new Error('out of memory'); });
         frame();
         expect(warn).toHaveBeenCalledOnce();
         expect(theme.fluidSim).toBeNull();
         expect(theme.fluidRenderer).toBeNull();
+        expect(theme.trails).toBeNull();
+        expect(theme.scene.children).not.toContain(strands);
         expect(theme.scene.children).not.toContain(mesh);
         expect(show.sim).toBeNull();
         expect(show.visual).toBeNull();
@@ -485,7 +488,8 @@ describe('Murmuration theme: stopping', () => {
         expect(show.getState().queued).toBe(0);
         expect(show.sim).toBeNull();
         const released = [
-            'fluidSim', 'fluidRenderer', 'nebula', 'postPipeline', 'cameraDirector', 'renderer', 'scene', 'camera',
+            'fluidSim', 'fluidRenderer', 'trails', 'nebula', 'postPipeline', 'cameraDirector',
+            'renderer', 'scene', 'camera',
         ];
         for (const key of released) expect(theme[key], key).toBeNull();
         expect(theme.disposeRenderer).toHaveBeenCalledWith(renderer, { nullInstance: false });

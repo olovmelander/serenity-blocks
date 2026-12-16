@@ -1,7 +1,7 @@
 /**
  * Murmuration shader gate — no GPU needed.
  *
- * The swarm's motes, the night sky and the post stack's output are built through three's own node
+ * The swarm's motes, their trails, the night sky and the post stack's output are built through three's own node
  * builders against a stub renderer: the WGSL one of the WebGPU backend (the swarm read from storage
  * buffers, as the compute path draws it) and the GLSL one of the WebGL2 fallback (the swarm read from
  * instanced attributes, as the CPU path draws it), at the tier the theme defaults to and at the
@@ -26,6 +26,7 @@ import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
 import { FluidParticleSim, getFluidBudget } from '../../src/themes/murmuration/sim/fluid-particles.js';
 import { createFluidParticlesRenderer } from '../../src/themes/murmuration/rendering/fluid-particles-renderer.js';
+import { SwarmTrails } from '../../src/themes/murmuration/rendering/swarm-trails.js';
 import { createNebulaSky } from '../../src/themes/murmuration/rendering/nebula-volume.js';
 import { SwarmPostPipeline, getSwarmPostProfile } from '../../src/themes/murmuration/post/render-pipeline.js';
 import { QUALITY_PRESETS, swarmLook } from '../../src/themes/murmuration/composition/swarm-tiers.js';
@@ -256,12 +257,15 @@ describe.each(TIERS)('murmuration shaders at %s', (quality) => {
                 maxBlur: preset.maxBlur,
                 stretch: preset.stretch,
             });
+            const trails = new SwarmTrails(quality);
+            disposers.push(() => trails.dispose());
             const sky = createNebulaSky({ detail: preset.skyDetail });
             // As the theme mounts it: the night drawn into a texture, and the dome that shows it.
             const held = createNebulaSky({ detail: preset.skyDetail, held: true });
             disposers.push(() => swarm.dispose(), () => sky.dispose(), () => held.dispose(), () => sim.dispose());
             [
-                ['swarm', swarm.mesh], ['sky', sky.mesh], ['held sky', held.mesh], ['night', held.night],
+                ['trails', trails.mesh], ['swarm', swarm.mesh], ['sky', sky.mesh],
+                ['held sky', held.mesh], ['night', held.night],
             ].forEach(([name, mesh]) => {
                 const [out, heard] = listening(() => build(Builder, mesh, mesh.material));
                 built.push({
@@ -275,7 +279,7 @@ describe.each(TIERS)('murmuration shaders at %s', (quality) => {
 
     it('builds the swarm and the sky for WebGPU and for the WebGL2 fallback without a word, under budget', () => {
         expect(built.flatMap(problemsOf)).toEqual([]);
-        expect(built).toHaveLength(8);
+        expect(built).toHaveLength(10);
         // The swarm on WebGPU reads the simulation's storage buffers; on WebGL2, its attributes.
         const swarmWgsl = built.find((b) => b.name === 'swarm' && b.label === 'WGSL');
         const swarmGlsl = built.find((b) => b.name === 'swarm' && b.label === 'GLSL');

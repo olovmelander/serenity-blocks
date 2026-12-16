@@ -1042,6 +1042,8 @@ describe('swarm show: the frame', () => {
         // And settles back when it breaks.
         hot.combo(0);
         run(hot, time, 30);
+        // Compare both flocks at the same point in the transition to the next mood.
+        run(cold, time, 30);
         expect(hot.simParams.gyre).toBeCloseTo(cold.simParams.gyre, 3);
         expect(hot.simParams.turbulence).toBeCloseTo(cold.simParams.turbulence, 3);
     });

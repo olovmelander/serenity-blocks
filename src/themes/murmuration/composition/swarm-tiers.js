@@ -162,7 +162,7 @@ export function swarmFrame(camera, radius, focal = SWARM_FOCAL, restFov = null) 
 }
 
 /** The least band of free sky (world units) a lifted figure is drawn in. */
-export const MIN_FIGURE_BAND = 1.1;
+export const MIN_FIGURE_BAND = 0.72;
 /** A figure stands above the boards unless the band below is this much taller (a phone's thumbs are below). */
 const BELOW_PREFERENCE = 1.5;
 
@@ -190,7 +190,8 @@ export function shapeLayout(frame, blockedHalfWidth, band = null) {
             offsetX: blocked + margin * 0.5,
             offsetY: 0,
             blocked,
-            halfWidth: margin * 0.46,
+            // Leave the travelling tips of the corona inside the lens during a dolly.
+            halfWidth: margin * 0.43,
             halfHeight,
         };
     }
@@ -203,10 +204,10 @@ export function shapeLayout(frame, blockedHalfWidth, band = null) {
             return {
                 twin: false,
                 offsetX: 0,
-                offsetY: over || above >= below ? band.top + above * 0.5 : band.bottom - below * 0.5,
+                offsetY: over || above >= below ? band.top + above * 0.44 : band.bottom - below * 0.44,
                 blocked,
                 halfWidth: frame.halfWidth * 0.9,
-                halfHeight: free * 0.44,
+                halfHeight: free * 0.31,
             };
         }
     }
