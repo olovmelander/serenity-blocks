@@ -11,8 +11,8 @@
  *    rift down its middle — standing over the bearing the suns set on;
  *  - the two moons: shaded spheres lit by the primary sun (thick crescents, the dark limb faintly
  *    lit by dust-glow), veiled by the haze by day and standing bright by night;
- *  - high cirrus on an altitude plane, in wisps gathered into drifts (a slow warp bends the
- *    fibres), lit gold-pink from below near the suns and dusky mauve away from them;
+ *  - wind-sheared cirrus above rolling banks, with long rows in streaky weather and a low
+ *    ceiling under overcast. The light moves from the sunset under the banks to the moons above;
  *  - dust bars: thin strata of high dust low over the suns' bearing, dark against the suns' own
  *    glow with a burning edge, rose-gold further out; the sinking ember passes down behind them;
  *  - the twin suns: an ember-gold primary whose heart passes the tone curve's whitening point and
@@ -134,14 +134,14 @@ function moonDisc(dir, M, r, uSunA, noiseTex, seed) {
  * @param {object} opts
  * @param {boolean} [opts.clouds=true]
  * @param {boolean} [opts.stars=true]   the night's own sky: the faint many, the star river, falling stars
- * @param {boolean} [opts.fineClouds=true] the cloud deck's fine tatters (one more texture read)
+ * @param {boolean} [opts.fineClouds=true] extra cirrus, cloud edges and light samples
  * @param {THREE.Vector3} opts.moonA / opts.moonB directions; opts.moonRadA/moonRadB (radians)
  * @param {number} opts.sunRadA / opts.sunRadB  angular radii (radians)
  */
 export function createSky(shared, opts) {
     const {
-        uTime, uSkyA: uSunA, uSkyB: uSunB, uGlowA, uGlowB, uDusk, uNight, uMoonGain, uMoonLight, uSunFlare, uHeat,
-        uUpper, uHorizonWarm, uHorizonCool, atmosphere, noiseTex, uWindDir, uWeather, uWall,
+        uTime, uDrift, uSkyA: uSunA, uSkyB: uSunB, uGlowA, uGlowB, uDusk, uNight, uMoonGain, uMoonLight,
+        uSunFlare, uHeat, uUpper, uHorizonWarm, uHorizonCool, atmosphere, noiseTex, uWindDir, uWeather, uWall,
     } = shared;
     // Falling stars: where each starts (xyz) and when (w); where it ends (xyz) and how bright (w).
     const meteorRows = (w) => Array.from({ length: METEOR_SLOTS }, () => new THREE.Vector4(0, 1, 0, w));
@@ -150,7 +150,7 @@ export function createSky(shared, opts) {
     const METEOR_LIFE = METEORS.life;
     const clouds = opts.clouds !== false;
     const stars = opts.stars !== false;
-    // The deck's fine tatters are a texture read of their own: the lighter tiers go without.
+    // Choose the detail at build time so lighter tiers skip five cloud lookups.
     const fineClouds = opts.fineClouds !== false;
     const { uMoonA } = opts;
     const { uMoonB } = opts;
@@ -168,6 +168,9 @@ export function createSky(shared, opts) {
     material.colorNode = Fn(() => {
         const dir = normalize(positionWorld.sub(cameraPosition)).toVar();
         const el = dir.y;
+        const az = atan(dir.x, dir.z.negate()).toVar();
+        const cA = dot(dir, uSunA).toVar();
+        const cB = dot(dir, uSunB).toVar();
         const col = atmosphere.skyGradient(dir).toVar();
         // Nothing of the sky's own lights shows below the horizon (the land hides it at rest; a
         // tall frame or a leaning lens must not find a sun under the sand).
@@ -176,11 +179,10 @@ export function createSky(shared, opts) {
         // ── Crepuscular rays: an angular modulation of the primary sun's glow ──
         const right = normalize(cross(uSunA, vec3(0.0, 1.0, 0.0)));
         const upv = cross(right, uSunA);
-        const tp = dir.sub(uSunA.mul(dot(dir, uSunA)));
+        const tp = dir.sub(uSunA.mul(cA));
         const ang = atan(dot(tp, upv), dot(tp, right));
         const rayN = ssTexNoise(noiseTex, vec2(ang.mul(9.0), uTime.mul(0.015)));
         const rays = rayN.x.mul(0.65).add(rayN.y.mul(0.35));
-        const cA = dot(dir, uSunA).toVar();
         const burn = uHeat.w;
         // A sun under the horizon still fans its rays up into the afterglow for a while.
         const sunUp = smoothstep(-0.11, 0.02, uSunA.y);
@@ -201,8 +203,7 @@ export function createSky(shared, opts) {
         // ── Stars: the bright few on every tier (the night is an hour of its own now); the faint
         // many, the star river and the falling stars where the tier affords them ──
         {
-            const bearing = atan(dir.x, dir.z.negate());
-            const sp = vec2(bearing, el).mul(119.0).toVar();
+            const sp = vec2(az, el).mul(119.0).toVar();
             const fw = fwidth(sp.x).add(fwidth(sp.y)).mul(0.5).toVar();
             const lowAir = smoothstep(0.03, 0.35, el).toVar();
             // The bright few: seen from golden hour on.
@@ -280,140 +281,125 @@ export function createSky(shared, opts) {
         col.assign(mix(col, col.mul(0.82).add(mA.xyz.mul(veil)), mA.w));
         col.assign(mix(col, col.mul(0.82).add(mB.xyz.mul(veil)), mB.w));
 
-        // ── High cirrus on an altitude plane ──
-        // A slow warp bends the fibres and a slow mask gathers them into drifts: unbent fibres
-        // streaming toward the suns line up as a comb of ruled strokes.
+        // ── Cirrus above the dune sea, with a second layer seen almost edge-on ──
         if (clouds) {
-            const q = dir.xz.div(max(el, 0.0).add(0.1)).toVar();
-            const drift = uTime.mul(0.022);
-            const along = dot(q, uWindDir);
-            const across = dot(q, vec2(uWindDir.y.negate(), uWindDir.x));
-            const slow = ssTexNoise(noiseTex, vec2(along.mul(0.22), across.mul(0.45)).add(vec2(drift.mul(0.3), 3.1)));
-            const gust = ssTexNoise(noiseTex, q.mul(1.6).add(vec2(7.5, drift.mul(1.35)))).toVar();
-            const bent = across.add(slow.x.sub(0.5).mul(3.2)).add(gust.x.sub(0.5).mul(0.12));
-            const at = vec2(along.mul(1.3).add(drift), bent.mul(5.0));
-            const fibre = ssTexNoise(noiseTex, at.add(vec2(4.3, 1.7)));
-            const comb = ssTexNoise(noiseTex, at.mul(vec2(2.6, 3.2)).add(vec2(fibre.z.mul(0.9), 9.2)));
-            // Wisps: the streets break into lengths, each fraying out at its ends.
-            const lengths = ssTexNoise(noiseTex, vec2(along.mul(0.55), bent.mul(1.4)).add(vec2(11.0, 2.0)));
-            // The weather: how much cirrus there is (uWeather.x) and whether it lies in long
-            // unbroken streets (uWeather.y) or in wisps.
             const cirrus = uWeather.x;
             const streets = uWeather.y;
-            const wisps = mix(smoothstep(0.08, 0.64, lengths.w), float(1.0), streets.mul(0.77));
-            const driftLo = mix(0.39, 0.04, cirrus);
-            const drifts = smoothstep(driftLo, driftLo.add(0.36), slow.z);
-            const fibreLo = streets.mul(-0.14).add(0.48);
-            const silk = fineClouds ? ssTexNoise(noiseTex, at.mul(vec2(4.4, 3.9)).add(comb.xz.mul(0.7))).x : gust.z;
-            const fibres = fibre.x.mul(0.57).add(comb.y.mul(0.34)).add(silk.mul(0.09));
-            const dens = smoothstep(fibreLo.sub(0.012), fibreLo.add(0.32), fibres)
-                .mul(drifts).mul(wisps).mul(streets.mul(0.3).add(1.0))
+            const deck = uWeather.z;
+            const drift = uDrift.mul(0.0075).toVar();
+
+            // Shift the brightest edge from warm undersides to silver crowns
+            // as the two suns set. Keep a little sky around each disc.
+            const moonCos = max(dot(dir, uMoonA), dot(dir, uMoonB)).toVar();
+            const sunCos = max(cA, cB).toVar();
+            const sunGlow = smoothstep(0.41, 1.0, sunCos).toVar();
+            const lunar = smoothstep(0.73, 1.0, moonCos).toVar();
+            const solar = uGlowA.mul(vec3(0.63, 0.53, 0.86)).add(uGlowB.mul(vec3(0.54, 0.29, 0.3))).toVar();
+            const silver = uMoonLight.mul(lunar.mul(lunar).mul(2.42).add(0.058)).toVar();
+            const nightMix = uNight.mul(uNight).toVar();
+            const heat = solar.mul(sunGlow.mul(sunGlow).mul(1.01).add(0.16))
+                .mul(float(1).sub(nightMix.mul(0.995))).toVar();
+            const moonGap = smoothstep(0.996, 0.9997, moonCos);
+            const sunGap = smoothstep(0.992, 0.9998, sunCos);
+            const visible = smoothstep(0.023, 0.11, el).mul(float(1).sub(moonGap.mul(0.91)))
+                .mul(float(1).sub(sunGap.mul(0.75))).toVar();
+
+            // The higher streamers run downwind in a sheet. Bend whole bundles
+            // of fibres, with smaller trailing ribbons pulled out of the bends.
+            const rise = sqrt(max(el, 0).add(0.025)).mul(15.8);
+            const high = rise.mul(0.52).sub(az.mul(1.15)).sub(az.mul(az).mul(0.76));
+            const uv = vec2(az.mul(3.1), high).sub(uWindDir.mul(drift).mul(vec2(3.8, 0.21))).toVar();
+            const knot = ssTexNoise(noiseTex, uv.mul(vec2(0.38, 0.68)).add(vec2(7.5, 3.1))).toVar();
+            const wind = ssTexNoise(noiseTex, uv.mul(vec2(1.65, 3.45)).add(knot.yz).add(drift.mul(0.55))).toVar();
+            const strand = vec2(uv.x, uv.y.add(knot.x.mul(1.16)).add(wind.z.mul(0.28))).toVar();
+            const fibre = ssTexNoise(noiseTex, strand.mul(vec2(2.62, 11.6))).toVar();
+            const silk = fineClouds ? ssTexNoise(noiseTex, strand.mul(vec2(7.7, 37.6)).add(fibre.yz.mul(1.25))).x
+                : fibre.y;
+            const filaments = fibre.w.mul(0.41).add(wind.x.mul(0.28)).add(silk.mul(0.31));
+            const cirrusCover = smoothstep(0.37, 0.9, filaments)
+                .mul(smoothstep(0.35, 0.86, knot.z.add(streets.mul(0.15))))
+                .mul(visible).mul(cirrus.mul(0.32).add(0.054))
+                .mul(float(1).sub(uNight.mul(0.1)));
+            const wisps = uUpper.add(uHorizonCool.mul(0.34)).add(heat.mul(0.34)).add(silver.mul(0.64));
+            col.assign(mix(col, wisps, cirrusCover));
+
+            // Foreshorten distant banks, but keep height in the billows even at
+            // the horizon. Shear the banks along their length as they travel.
+            const p = vec2(az.mul(3.91).add(drift), rise.sub(az.mul(1.42)).sub(az.mul(az).mul(1.25)))
+                .add(vec2(8.35, 0.715)).toVar();
+            const bankUV = p.mul(vec2(0.58, 0.85)).add(drift.mul(0.19)).toVar();
+            const broad = ssTexNoise(noiseTex, bankUV).toVar();
+            const warp = p.add(broad.yz.sub(0.5).mul(vec2(0.375, 0.555))).toVar();
+            const rollUV = warp.mul(vec2(2.8, 1.65)).add(vec2(13.7, 2.8)).toVar();
+            const roll = ssTexNoise(noiseTex, rollUV).toVar();
+            const turn = vec2(p.x.add(p.y.mul(0.18)), p.y.sub(p.x.mul(0.16))).toVar();
+            const curlUV = turn.mul(vec2(6.6, 4.65)).add(roll.yz.mul(0.82)).add(broad.yz.mul(1.5))
+                .sub(vec2(drift.mul(0.94), 0))
                 .toVar();
-            dens.mulAssign(smoothstep(0.025, 0.14, el).mul(float(1.0).sub(smoothstep(0.5, 0.88, el))));
-            // Lit from below by the low suns: a gold-rose underside toward them, mauve away. High
-            // cloud keeps the light of a sun that has set on the land (the glow, not the sunlight).
-            const fwdA = ssPhaseHG(cA, float(0.72));
-            const fwdB = ssPhaseHG(dot(dir, uSunB), float(0.75));
-            const toward = atmosphere.towardSunA(dir);
-            const rim = uGlowA.mul(fwdA.mul(0.12).add(mix(0.03, 0.07, toward)))
-                .add(uGlowB.mul(fwdB.mul(0.05)));
-            // Its own shade is the sky's: violet from above, the warm horizon toward the suns, and
-            // by night the moons' silver.
-            const dusky = mix(
-                uUpper.mul(0.8).add(uHorizonCool.mul(0.22)),
-                uHorizonWarm.mul(0.3).add(uHorizonCool.mul(0.22)),
-                toward,
-            ).add(uMoonLight.mul(0.16));
-            // Thick fibres are brighter at heart; thin ones are only veil.
-            const body = mix(0.6, 1.1, smoothstep(0.55, 0.95, fibre.x));
-            const cloudCol = dusky.add(rim.mul(body).mul(mix(0.8, 1.75, comb.x))).add(uHorizonCool.mul(silk.mul(0.38)));
-            const moonGap = smoothstep(0.997, 0.9997, max(dot(dir, uMoonA), dot(dir, uMoonB)));
-            const wispy = float(1.0).sub(moonGap.mul(0.82)).mul(uNight.mul(-0.25).add(0.86));
-            col.assign(mix(col, cloudCol, dens.mul(0.67).mul(wispy)));
+            const curls = ssTexNoise(noiseTex, curlUV).toVar();
+            const foldUV = vec2(p.x.sub(p.y.mul(0.23)), p.y.add(p.x.mul(0.25)))
+                .mul(vec2(16.0, 9.55)).add(curls.yw.mul(0.9)).add(roll.xy.mul(1.78))
+                .toVar();
+            // Smaller tiers concentrate detail in the final octave and reuse its other channels.
+            const folds = ssTexNoise(noiseTex, fineClouds ? foldUV : foldUV.mul(1.55)).toVar();
+            const tatters = fineClouds ? ssTexNoise(noiseTex, p.mul(vec2(32.1, 20.25)).add(folds.zw)
+                .add(curls.yw.mul(1.4))).toVar() : folds.yxwz;
+            const fray = fineClouds ? ssTexNoise(noiseTex, turn.mul(vec2(63.0, 28.1)).add(tatters.yz)).x : folds.x;
 
-            // Long, ragged alto clouds cut across the streaming cirrus. Work in
-            // elevation to preserve their thickness down near the horizon.
-            if (fineClouds) {
-                const az = atan(dir.x, dir.z.negate());
-                const sweep = vec2(az.mul(5.4).add(drift.mul(0.48)), el.mul(32.0).sub(az.mul(1.4)));
-                const clump = ssTexNoise(noiseTex, sweep.add(vec2(4.3, 12.5))).toVar();
-                const roll = ssTexNoise(noiseTex, sweep.mul(2.83).add(clump.yz.mul(1.9)).add(drift)).toVar();
-                const lace = ssTexNoise(noiseTex, sweep.mul(8.7).add(roll.xz.mul(1.35))).toVar();
-                const cloud = clump.x.mul(0.52).add(roll.w.mul(0.27)).add(lace.y.mul(0.15)).add(lace.z.mul(0.06));
-                const bank = smoothstep(0.52, 0.74, cloud).mul(smoothstep(0.046, 0.15, el))
-                    .mul(float(1.0).sub(smoothstep(0.28, 0.45, el))).mul(cirrus.mul(0.46).add(0.48))
-                    .mul(wispy)
-                    .toVar();
-                const dark = mix(uUpper, uHorizonCool, 0.34).add(uMoonLight.mul(0.14));
-                const thin = bank.mul(float(1.0).sub(bank)).mul(3.4);
-                const border = uGlowA.mul(vec3(0.32, 0.19, 0.21)).add(uGlowB.mul(0.07))
-                    .add(uMoonLight.mul(0.23)).mul(roll.y.mul(0.72).add(0.48));
-                col.assign(mix(col, dark, bank).add(border.mul(thin.mul(0.6).add(bank.mul(0.16)))));
-            }
-        }
+            // The long streaks break into separate rolls as the weather clears.
+            const rows = sin(p.y.mul(4.1).add(broad.y.mul(3.5)).add(roll.w.mul(0.88)));
+            const core = broad.x.mul(0.365).add(roll.x.mul(0.27)).add(curls.x.mul(0.185))
+                .add(rows.mul(streets).mul(0.116))
+                .add(broad.w.sub(0.5).mul(deck).mul(0.25))
+                .toVar();
+            const field = core.add(folds.x.mul(0.102)).add(tatters.x.mul(0.051)).add(fray.mul(0.027)).toVar();
+            const slot = smoothstep(0.042, 0.15, el).toVar();
+            // Only the densest rolls survive in fair weather. Leave gaps even under the deck.
+            const lo = float(0.61).sub(deck.mul(0.098)).sub(streets.mul(0.014))
+                .add(float(1).sub(slot).mul(0.132));
+            const excess = field.sub(lo).toVar();
+            const density = smoothstep(-0.045, 0.076, excess).toVar();
+            const heart = smoothstep(0.016, 0.206, excess).toVar();
 
-        // ── The deck: a sheet of high cloud over the upper sky, open along the horizon ──
-        // The sunset every desert remembers: a ceiling of cloud with a clear slot under it, and the
-        // low suns shining up through the slot onto its underside. Drawn in the deck's own level
-        // sheet (so its cells lie in long lenses toward the horizon, as a ceiling seen from under
-        // its edge does): broad masses, cells warped by them, fine tatters warped by the cells,
-        // each drifting at its own pace so the field forms and melts as it goes. The same field
-        // read a step toward the suns says which flank of a cell is lit: toward the suns the
-        // deck is fire with dark hearts, away from them rose over mauve.
-        if (clouds) {
-            const sheet = dir.xz.div(max(el, 0.0).add(0.12)).toVar();
-            const deckCover = uWeather.z;
-            If(deckCover.greaterThan(0.01).and(el.greaterThan(0.004)), () => {
-                const pace = uTime.mul(0.009);
-                const p0 = sheet.mul(0.52).sub(uWindDir.mul(pace)).add(vec2(7.1, 3.3)).toVar();
-                const big = ssTexNoise(noiseTex, p0).toVar();
-                const p1 = sheet.mul(1.65).sub(uWindDir.mul(pace.mul(2.6))).add(big.yz.sub(0.5).mul(0.9))
-                    .add(vec2(3.7, 1.9))
-                    .toVar();
-                const cells = ssTexNoise(noiseTex, p1).toVar();
-                const p2 = sheet.mul(5.4).sub(uWindDir.mul(pace.mul(6.5))).add(cells.zw.sub(0.5).mul(0.7));
-                const fine = (fineClouds ? ssTexNoise(noiseTex, p2) : cells.wzyx).toVar();
-                const fray = fineClouds ? ssTexNoise(noiseTex, p2.mul(3.4).add(fine.xy.mul(1.8))).z : fine.y;
-                const field = big.x.mul(0.44).add(cells.x.mul(0.3)).add(fine.x.mul(0.16)).add(fray.mul(0.1))
-                    .toVar();
-                const sunward = normalize(uSunA.xz);
-                const big2 = ssTexNoise(noiseTex, p0.add(sunward.mul(0.13)));
-                const cells2 = ssTexNoise(noiseTex, p1.add(sunward.mul(0.4)));
-                const field2 = big2.x.mul(0.44).add(cells2.x.mul(0.3)).add(fine.x.mul(0.16)).add(fine.y.mul(0.1));
-                const lo = mix(0.7, 0.38, deckCover);
-                const dense = smoothstep(lo, lo.add(0.17), field).toVar();
-                const heart = smoothstep(lo.add(0.1), lo.add(0.34), field);
-                // The slot: the deck ends some way above the horizon, its edge frayed by its own masses.
-                const slot = smoothstep(0.0, 0.05, el.sub(big.w.mul(0.05).add(0.045)));
-                const cover = dense.mul(slot).mul(smoothstep(0.0, 0.25, deckCover));
-                // Where the field thins toward the suns, this point is on a sunward flank.
-                const flank = clamp(field.sub(field2).mul(7.0), -0.6, 1.4);
-                const toward = atmosphere.towardSunA(dir);
-                const fwdA = ssPhaseHG(cA, float(0.55));
-                const fwdB = ssPhaseHG(dot(dir, uSunB), float(0.7));
-                const fire = uGlowA.mul(fwdA.mul(0.2).add(mix(0.016, 0.115, toward.mul(toward))))
-                    .add(uGlowB.mul(fwdB.mul(0.07).add(0.01)));
-                const shade = mix(
-                    uUpper.mul(0.62).add(uHorizonCool.mul(0.16)),
-                    uHorizonWarm.mul(0.2).add(uHorizonCool.mul(0.2)),
-                    toward,
-                ).add(uMoonLight.mul(0.22));
-                const lit = fire.mul(flank.add(0.5).max(0.0)).mul(mix(1.25, 0.5, heart));
-                const deckCol = shade.mul(mix(1.0, 0.55, heart)).add(lit);
-                col.assign(mix(col, deckCol, cover.mul(0.93)));
-            });
+            // Trace back towards the light through the same rolls. Their lower
+            // edges catch direct light while the thicker parts shade each other.
+            const sunX = mix(uSunA.x, uSunB.x, 0.55);
+            const side = mix(sunX, uMoonA.x, nightMix).sub(dir.x).mul(0.087);
+            const lightStep = vec2(side, mix(-0.113, 0.118, nightMix)).toVar();
+            const litBank = fineClouds
+                ? ssTexNoise(noiseTex, bankUV.add(lightStep.mul(vec2(0.58, 0.85)))).x : broad.x;
+            const litRoll = ssTexNoise(noiseTex, rollUV.add(lightStep.mul(vec2(2.8, 1.65)))).x;
+            const litCurl = ssTexNoise(noiseTex, curlUV.add(lightStep.mul(vec2(5.1, 2.35)))).x;
+            const litFold = fineClouds ? ssTexNoise(noiseTex, foldUV.add(lightStep.mul(vec2(6.6, 3.6)))).x : folds.x;
+            const shoulder = broad.x.sub(litBank).mul(0.32).add(roll.x.sub(litRoll).mul(0.25))
+                .add(curls.x.sub(litCurl).mul(0.182))
+                .add(folds.x.sub(litFold).mul(0.094))
+                .add(tatters.x.sub(0.5).mul(0.046))
+                .add(fray.sub(0.5).mul(0.03))
+                .toVar();
+
+            const flank = smoothstep(-0.028, 0.115, shoulder).toVar();
+            const edgeLight = shoulder.sub(excess.mul(0.64)).add(deck.mul(0.023));
+            const rim = smoothstep(0.005, 0.135, edgeLight).toVar();
+            const shade = mix(uUpper.mul(0.94).add(uHorizonCool.mul(0.2)), uHorizonWarm.mul(0.14)
+                .add(uUpper.mul(0.64)), sunGlow).mul(mix(1.03, 0.49, heart));
+            const under = heat.mul(vec3(1, 0.45, 0.74)).mul(float(1).sub(heart.mul(0.88)));
+            const gilt = heat.mul(vec3(2.12, 3.08, 1.93)).add(silver);
+            const bounce = under.mul(flank.mul(0.63).add(0.154));
+            const bank = mix(shade, col.mul(0.33).add(uUpper.mul(0.19)), nightMix)
+                .add(bounce).add(gilt.mul(rim.mul(1.68).add(flank.mul(0.048))));
+            col.assign(mix(col, bank, density.mul(visible).mul(0.96)));
         }
 
         // ── Dust bars: a few thin strata of high dust over the suns' bearing, lit from behind ──
         // They hang at fixed heights, so the sinking ember (the level dusk) passes down behind them.
         const barCover = float(0.0).toVar();
         if (clouds) {
-            const bearing = atan(dir.x, dir.z.negate());
-            const fromSuns = bearing.sub(SUN_BEARING).div(DUST_BARS_SPAN).toVar();
+            const fromSuns = az.sub(SUN_BEARING).div(DUST_BARS_SPAN).toVar();
             const reach = exp(fromSuns.mul(fromSuns).negate());
             const drift = uTime.mul(0.0035);
-            const bn = ssTexNoise(noiseTex, vec2(bearing.mul(22.0).add(drift.mul(6.0)), 5.0));
-            const bl = ssTexNoise(noiseTex, vec2(bearing.mul(7.0).add(drift), 19.0));
+            const bn = ssTexNoise(noiseTex, vec2(az.mul(22.0).add(drift.mul(6.0)), 5.0));
+            const bl = ssTexNoise(noiseTex, vec2(az.mul(7.0).add(drift), 19.0));
             for (let i = 0; i < DUST_BARS.length; i++) {
                 const b = DUST_BARS[i];
                 // Each bar wavers in height and thickness and breaks into long lengths.
@@ -429,7 +415,7 @@ export function createSky(shared, opts) {
             // low light catches its underside and it glows rose-gold.
             const against = smoothstep(0.985, 0.9996, cA);
             const edge = barCover.mul(float(1.0).sub(barCover)).mul(4.0);
-            const glowA = ssPhaseHG(cA, float(0.86)).mul(0.06).add(ssPhaseHG(dot(dir, uSunB), float(0.8)).mul(0.02));
+            const glowA = ssPhaseHG(cA, float(0.86)).mul(0.06).add(ssPhaseHG(cB, float(0.8)).mul(0.02));
             const barCol = col.mul(mix(1.4, 0.5, against)).mul(vec3(1.0, 0.84, 0.8))
                 .add(uGlowA.mul(glowA.mul(edge.mul(1.5).add(0.25))));
             col.assign(mix(col, barCol, barCover.mul(0.85)));
@@ -463,7 +449,6 @@ export function createSky(shared, opts) {
         const veiled = radA.mul(mix(vec3(1.0), vec3(0.42, 0.24, 0.16), barCover.mul(0.85)))
             .mul(mix(vec3(1.0), vec3(0.5, 0.27, 0.16), haze.mul(0.85)));
         col.assign(mix(col, veiled, discA));
-        const cB = dot(dir, uSunB).toVar();
         const angB = sqrt(max(float(2.0).mul(float(1.0).sub(cB)), 0.0));
         const pxB = fwidth(angB).add(1e-6);
         const discB = float(1.0).sub(smoothstep(float(sunRadB).sub(pxB), float(sunRadB).add(pxB), angB))
@@ -521,15 +506,14 @@ export function createSky(shared, opts) {
         if (clouds) {
             const wallUp = uWall.x;
             If(wallUp.greaterThan(0.004).and(el.greaterThan(-0.02)).and(el.lessThan(0.3)), () => {
-                const bearingW = atan(dir.x, dir.z.negate());
-                const a = bearingW.sub(uWall.y).div(WALL_HALF).toVar();
+                const a = az.sub(uWall.y).div(WALL_HALF).toVar();
                 // Tallest behind its leading edge (toward -a: it travels that way), trailing off behind.
                 const reach = smoothstep(-1.0, -0.62, a).mul(float(1.0).sub(smoothstep(0.1, 1.0, a))).toVar();
                 const boil = uTime.mul(0.012);
-                const mass = ssTexNoise(noiseTex, vec2(bearingW.mul(5.2).add(uWall.y.mul(-3.0)), 31.0));
-                const lumpAt = vec2(bearingW.mul(19.0), el.mul(34.0).sub(boil.mul(3.0))).add(vec2(5.0, 9.0));
+                const mass = ssTexNoise(noiseTex, vec2(az.mul(5.2).add(uWall.y.mul(-3.0)), 31.0));
+                const lumpAt = vec2(az.mul(19.0), el.mul(34.0).sub(boil.mul(3.0))).add(vec2(5.0, 9.0));
                 const lump = ssTexNoise(noiseTex, lumpAt);
-                const fineAt = vec2(bearingW.mul(47.0), el.mul(88.0).sub(boil.mul(7.0))).add(vec2(17.0, 3.0));
+                const fineAt = vec2(az.mul(47.0), el.mul(88.0).sub(boil.mul(7.0))).add(vec2(17.0, 3.0));
                 const fine = ssTexNoise(noiseTex, fineAt);
                 const rolls = ssTexNoise(noiseTex, fineAt.mul(2.9).add(fine.zw.mul(2.2))).toVar();
                 const top = wallUp.mul(0.135).mul(reach).mul(mass.x.mul(0.55).add(0.62))
