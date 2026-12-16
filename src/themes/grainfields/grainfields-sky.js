@@ -1,16 +1,9 @@
 /**
  * Grainfields — the sky dome and the storm deck seen from below.
  *
- * Where a view ray meets the deck's base it reads the same cover the land's shadows and the
- * light shafts read (grainfields-tsl deckCover), so every gap overhead is a gap the sun comes
- * through onto the fields. The deck's underside is dark slate, its billows lit from the bright
- * band low on the horizon (the light coming in under the storm's far edge) and from the fields'
- * gold below; the cloud thins and glows silver round the gaps on the sun's side, and the walls
- * of a gap that face the sun are lit. Through the gaps: clean blue sky, high thin cirrus, the sun.
- *
- * Where the tier can afford it the deck is a volume instead (grainfields-clouds.js): marched once
- * a frame at reduced resolution, and drawn here over the sky; the flat deck below is the leanest
- * tier's.
+ * A free sky of cirrus, stars and moon drawn behind the cloud march. The flat
+ * projection is available for comparing the shadow map with the volume in
+ * the playground (cloudSteps=0).
  *
  * Drawn LAST among the opaque parts with the depth test on and no depth write, so it is shaded
  * only where the sky shows.
@@ -24,7 +17,6 @@ import {
     exp,
     float,
     floor,
-    length,
     max,
     mix,
     normalize,
@@ -61,14 +53,23 @@ export function createSky(u, t, tier) {
 
         // ── Stars in the twilight, through the gaps ──
         If(u.stars.greaterThan(0.01).and(dir.y.greaterThan(-0.02)), () => {
-            const q = dir.mul(150.0);
+            // Scatter on the view plane with stable subpixel profiles. Varying
+            // the colour and size leaves the bright guide stars well apart.
+            const st = dir.xy.div(max(dir.z.abs(), 0.2)).toVar();
+            const q = st.mul(53.0).add(320.0).toVar();
             const cell = floor(q);
-            const h = gfHash21(cell.xy.add(cell.z.mul(17.31)));
-            const jitter = vec3(gfHash22(cell.xz.add(3.7)), h).mul(0.56).add(0.22);
-            const d = length(q.sub(cell.add(jitter)));
-            const bright = smoothstep(0.93, 1.0, h).mul(exp(d.mul(d).mul(-40.0)));
-            sky.addAssign(vec3(0.9, 0.92, 1.0).mul(bright).mul(u.stars).mul(smoothstep(0.05, 0.4, dir.y))
-                .mul(0.9));
+            const seed = gfHash21(cell);
+            const p = q.sub(cell).sub(gfHash22(cell.add(121.0)).mul(0.76)).sub(0.12);
+            const radius = max(u.pixelAngle.mul(32.0), float(0.024)).mul(seed.mul(seed).add(0.32));
+            const r = dot(p, p).div(radius.mul(radius)).toVar();
+            const star = exp(r.negate()).add(exp(r.mul(-0.055)).mul(0.032));
+            const blue = mix(vec3(1.0, 0.68, 0.35), vec3(0.56, 0.77, 1.0), gfHash21(cell.add(37.0)));
+            const clarity = u.stars.mul(smoothstep(0.08, 0.36, dir.y)).toVar();
+            sky.addAssign(blue.mul(star).mul(smoothstep(0.76, 1.0, seed)).mul(clarity).mul(1.6));
+            const dust = texture(t.noise, st.mul(0.46).add(0.45)).rgb;
+            const y = st.y.sub(st.x.mul(0.39)).sub(0.33).add(dust.r.mul(0.14));
+            const arm = exp(y.mul(y).mul(-51.0)).mul(dust.g.mul(0.6).add(dust.b.mul(0.4)));
+            sky.addAssign(vec3(0.052, 0.058, 0.135).mul(arm).mul(clarity));
         });
 
         // The harvest moon hangs above the gate as dusk gives way to blue hour.
@@ -92,17 +93,24 @@ export function createSky(u, t, tier) {
         });
 
         // ── High cirrus through the gaps ──
-        if (tier.clouds > 1) {
-            If(dir.y.greaterThan(0.02), () => {
-                const tHigh = float(9000.0).sub(u.eye.y).div(dir.y);
-                const p = u.eye.xz.add(dir.xz.mul(tHigh)).add(u.drift.mul(1.7));
-                // Broad soft veils combed along the wind, their fibres wide enough to stay soft
-                // (at a fifth of this width they drew as scratches across the gaps).
-                const streak = texture(t.noise, vec2(p.x.div(150000.0), p.y.div(52000.0)).add(vec2(0.5, 0.2))).g;
-                const wisp = texture(t.noise, vec2(p.x.div(64000.0), p.y.div(21000.0))).b;
-                const c = smoothstep(0.5, 0.9, streak).mul(smoothstep(0.3, 0.85, wisp)).mul(0.42);
-                const col = mix(u.cloudShade.mul(2.5).add(u.fill), u.cloudLit, 0.7).add(u.glow.mul(sunGlow(mu)).mul(0.5));
-                sky.assign(mix(sky, col, c.mul(exp(tHigh.div(70000.0).negate()))));
+        if (tier.clouds > 0) {
+            If(dir.y.greaterThan(0.075), () => {
+                // A sheared sheet of ice high above the towers. Bow the fibres
+                // together in long hooks and let their outer ends dissolve.
+                const p = dir.xz.div(dir.y.add(0.21)).mul(0.63).add(u.drift.mul(0.000034)).toVar();
+                const warp = texture(t.noise, p.mul(0.32)).rg.sub(0.5);
+                // Keep shear bounded at long times. Warp once before separating
+                // the soft streamers into their much finer ice filaments.
+                const q = vec2(p.x.mul(0.26), p.y.add(p.x.mul(0.26)).add(warp.x.mul(0.16))).toVar();
+                const veil = texture(t.noise, p.mul(vec2(0.44, 0.63)).add(0.41)).r;
+                const plume = texture(t.noise, q.add(warp.mul(0.045))).g;
+                const fibre = tier.clouds > 1
+                    ? texture(t.noise, q.mul(vec2(2.6, 2.9)).add(warp.mul(0.11))).b : plume;
+                const fray = plume.mul(0.44).add(fibre.mul(0.56));
+                const c = smoothstep(0.41, 0.76, veil).mul(smoothstep(0.30, 0.93, fray))
+                    .mul(smoothstep(0.08, 0.32, dir.y)).mul(u.moon.w.mul(-0.88).add(1.0));
+                const col = u.cloudLit.mul(0.65).add(u.glow.mul(sunGlow(mu)).mul(0.36));
+                sky.assign(mix(sky, col, c.mul(0.28)));
             });
         }
 
@@ -111,7 +119,7 @@ export function createSky(u, t, tier) {
             const clouds = march.sample(screenUV);
             return vec4(sky.mul(clouds.a).add(clouds.rgb), 1.0);
         }
-        // ...or, on the leanest tier, the deck drawn flat.
+        // ...or, for a zero-step debug override, the deck drawn flat.
         If(dir.y.greaterThan(0.0025), () => {
             const tDeck = float(DECK.base).sub(u.eye.y).div(dir.y).toVar();
             const p = u.eye.xz.add(dir.xz.mul(tDeck)).toVar();

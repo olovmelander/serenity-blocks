@@ -726,6 +726,24 @@ describe('Grainfields reactions: the tables', () => {
 });
 
 describe('Grainfields reactions: the uniforms', () => {
+    it('sends distinct wind patterns in the existing signed lane channel, even while several are live', () => {
+        const reactions = new GrainfieldsReactions();
+        const u = createUniforms();
+        const events = [
+            { lines: 1 }, { lines: 2 }, { lines: 3 }, { lines: 4 },
+            { lines: 1, cascade: 3 }, { lines: 2, b2b: true },
+        ];
+        for (const [index, event] of events.entries()) {
+            const t = 10 + index * 0.1;
+            clearAt(reactions, event, t);
+            reactions.writeUniforms(u, t + 0.4);
+            const lane = u.trailCount.value - 1;
+            const packed = u.tables.trails[lane * 3 + 2].w;
+            expect(Math.abs(packed)).toBe(index + 1);
+            expect(Math.sign(packed)).toBe(reactions.trails[lane].side);
+        }
+    });
+
     it('writes the counts and the rows the shaders read into the real uniforms, and hands back the scalars', () => {
         const reactions = new GrainfieldsReactions();
         const u = createUniforms();
@@ -752,12 +770,12 @@ describe('Grainfields reactions: the uniforms', () => {
             expect(row.slice(2), `gap ${n}`).toEqual([gap.radius, GrainfieldsReactions.gapStrength(gap, t)]);
             expect(u.tables.gaps[n * 2 + 1].toArray(), `gap ${n}`).toEqual([...gap.rgb, gap.at]);
         });
-        // The trails, each three rows: (start, start time, power) + (heading, curl, width) + (rgb, side).
+        // The trails, each three rows: (start, start time, power) + (heading, curl, width) + (rgb, signed pattern).
         expect(u.trailCount.value).toBe(2);
         reactions.trails.forEach((tr, n) => {
             expect(u.tables.trails[n * 3].toArray()).toEqual([tr.x, tr.z, tr.at, tr.power]);
             expect(u.tables.trails[n * 3 + 1].toArray()).toEqual([tr.hx, tr.hz, tr.curl, tr.width]);
-            expect(u.tables.trails[n * 3 + 2].toArray()).toEqual([...tr.rgb, tr.side]);
+            expect(u.tables.trails[n * 3 + 2].toArray()).toEqual([...tr.rgb, tr.side * tr.pattern]);
         });
         // The pulses: the hard drop's ring, the twist's whirl, the level's wave.
         expect(u.pulseCount.value).toBe(3);

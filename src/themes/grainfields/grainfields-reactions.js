@@ -289,7 +289,7 @@ export class GrainfieldsReactions {
     reset() {
         /** Lock gaps: { x, z (deck-fixed), radius, at, rgb, power, beam, fadeAt } */
         this.gaps = [];
-        /** Wind trails: { x, z, at, power, hx, hz, curl, width, rgb, side, fadeAt } */
+        /** Wind trails: { x, z, at, power, hx, hz, curl, width, rgb, side, pattern, fadeAt } */
         this.trails = [];
         /** Pulses: { x, z, at, power, kind, speed, width, fadeAt } */
         this.pulses = [];
@@ -391,6 +391,7 @@ export class GrainfieldsReactions {
         const depth = clamp(Math.round(Number(c?.cascade) || 1), 1, 10) - 1;
         const rgb = this.rowColour(c);
         const lanes = lines >= 4 ? 2 : 1;
+        const pattern = depth > 0 ? 5 : lines;
         const touch = Number.isFinite(c?.screen?.x) && Number.isFinite(c?.screen?.y) ? c.screen : null;
         let added = 0;
         for (let k = 0; k < lanes; k++) {
@@ -419,6 +420,8 @@ export class GrainfieldsReactions {
                 width: 3 + 2.2 * lines + 1.5 * this.b2b + 1.6 * Math.min(depth, 6),
                 rgb,
                 side,
+                // The wind pattern travels with the clear, even after the streak has ended.
+                pattern: c?.b2b ? 6 : pattern,
                 fadeAt: Infinity,
             });
             added += 1;
@@ -706,7 +709,7 @@ export class GrainfieldsReactions {
             const tr = this.trails[i];
             u.tables.trails[n * 3].set(tr.x, tr.z, tr.at, tr.power * fadeLeft(tr, time, FADE.trails));
             u.tables.trails[n * 3 + 1].set(tr.hx, tr.hz, tr.curl, tr.width);
-            u.tables.trails[n * 3 + 2].set(tr.rgb[0], tr.rgb[1], tr.rgb[2], tr.side);
+            u.tables.trails[n * 3 + 2].set(tr.rgb[0], tr.rgb[1], tr.rgb[2], tr.side * tr.pattern);
             n += 1;
         }
         u.trailCount.value = n;

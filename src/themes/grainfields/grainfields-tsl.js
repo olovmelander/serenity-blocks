@@ -155,7 +155,7 @@ export function createUniforms() {
         // per gap: (deck x, deck z, radius m, strength 0..1) + (piece rgb linear, open time)
         gaps: rows(GAPS * 2),
         // per trail: (start x, start z, start time, power) + (heading x, heading z, curl, width)
-        //          + (cleared rows' colour rgb, side)
+        //          + (cleared rows' colour rgb, side × pattern [1–4 rows, 5 cascade, 6 back-to-back])
         trails: rows(TRAILS * 3),
         // the path's centre line: (x, z, along 0..1, flower half-width)
         path: rows(PATH_ROWS),
@@ -290,14 +290,20 @@ export const gfCells = /* @__PURE__ */ Fn(([p]) => {
 /** The deck's noise point for a world xz: drifted with the wind aloft and gently warped. */
 export function deckPoint(u, noise, xz) {
     const p = xz.add(u.drift);
-    const warp = texture(noise, p.div(52000.0)).rg.sub(0.5).mul(520.0);
+    const warp = texture(noise, p.div(52000.0)).level(0).rg.sub(0.5).mul(1400.0);
     return p.add(warp);
 }
 
+/** Coherent weather at the cloud base, shared by the march and projected shadow. */
+export function weatherAt(noise, q, lod = 0) {
+    const broad = texture(noise, q.div(34000.0)).level(lod).r;
+    const mid = texture(noise, q.div(17000.0).add(vec2(0.31, 0.77))).level(lod).g;
+    return broad.mul(0.68).add(mid.mul(0.32));
+}
+
 /**
- * The storm's core: where the deck is heaviest. At the storm break it lies out along the sun's
- * bearing (the fells and the middle distance stand in its shade while the sun looks through
- * its own gap); `stormCore` = (centre x, centre z, radius, strength), set by the world.
+ * The heaviest rain moves across the far fields and the fells, independently of
+ * the sun. The world writes (centre x, centre z, radius, strength) to `stormCore`.
  */
 export function coreCover(u, xz) {
     const d = xz.sub(u.stormCore.xy);
@@ -315,15 +321,13 @@ export function coreCover(u, xz) {
 export function deckField(u, noise, xz, liftIn = 0, edge = 1) {
     const lift = float(liftIn);
     const q = deckPoint(u, noise, xz);
-    const broad = texture(noise, q.div(34000.0)).r;
-    const mid = texture(noise, q.div(17000.0).add(vec2(0.31, 0.77))).g;
     // Round a torn gap the cloud frays: finer billows break its edge (only there, so the deck's
     // own cover keeps the measured quantiles).
     const torn = lift.mul(3.333);
     const fray = clamp(torn.mul(float(1.0).sub(torn)).mul(4.0), 0.0, 1.0);
-    const detail = texture(noise, q.div(5200.0).add(vec2(0.53, 0.19))).a.mul(0.6)
-        .add(texture(noise, q.div(2400.0).add(vec2(0.11, 0.67))).b.mul(0.4));
-    const base = broad.mul(0.68).add(mid.mul(0.32)).add(detail.sub(0.5).mul(0.16).mul(fray));
+    const detail = texture(noise, q.div(5200.0).add(vec2(0.53, 0.19))).level(0).a.mul(0.6)
+        .add(texture(noise, q.div(2400.0).add(vec2(0.11, 0.67))).level(0).b.mul(0.4));
+    const base = weatherAt(noise, q).add(detail.sub(0.5).mul(0.16).mul(fray));
     // The threshold for the hour's cover and for the core's, read off the field's own quantiles
     // on the CPU (deckThreshold), so `cover` is the share of the deck that is cloud.
     // A gap raises the threshold where it is torn: its edge follows the billows (ragged, not round).
@@ -355,25 +359,22 @@ export function deckThreshold(cover) {
  * ends tens of kilometres out, so the horizon is bright under it), a chain's break and a
  * perfect clear. 0 open sky … 1 thick cloud.
  */
-export function deckCover(u, noise, xz, { locks = true, edge = 1, sunOffset = null } = {}) {
+export function deckCover(u, noise, xz, { locks = true, edge = 1 } = {}) {
     // Every gap as a hole's depth (0..1): the sun's own (held on the sun's line from the eye), the
     // shafts before the fells, the four-line tear, the locks' (deck-fixed: they drift with the cloud they
     // were torn in).
     const gauss = (d, r) => exp(dot(d, d).div(r.mul(r)).negate());
-    // These apertures are aimed at the sun from the ground. In the volume their
-    // upper mouths lie farther sunward than their footprints on the cloud base.
-    const litXZ = sunOffset ? xz.sub(sunOffset).toVar() : xz;
-    const hole = gauss(litXZ.sub(u.sunGap.xy), max(u.sunGap.z, 1.0)).mul(u.sunGap.w).toVar();
+    const hole = gauss(xz.sub(u.sunGap.xy), max(u.sunGap.z, 1.0)).mul(u.sunGap.w).toVar();
     for (let k = 0; k < RAYS; k += 1) {
         const row = u.rays.element(k);
-        hole.assign(max(hole, gauss(litXZ.sub(row.xy), max(row.z, 1.0)).mul(row.w)));
+        hole.assign(max(hole, gauss(xz.sub(row.xy), max(row.z, 1.0)).mul(row.w)));
     }
     const fixed = xz.add(u.drift).toVar();
     hole.assign(max(hole, gauss(fixed.sub(u.tear.xy), max(u.tear.z, 1.0)).mul(u.tear.w)));
     // The locks' gaps are metres wide: the march of the light in the air leaves them out (its steps
     // are far longer; their beams are drawn as beams), everything else reads them. They stand
     // together over the field, so a point outside the circle round them all (`gapBounds`, GAP_REACH
-    // radii clear of each) never looks: most of the sky, of the deck's march and of the far land.
+    // radii clear of each) never looks. The cloud march uses only the broad weather field.
     if (locks) {
         const off = fixed.sub(u.gapBounds.xy);
         If(dot(off, off).lessThan(u.gapBounds.z.mul(u.gapBounds.z)), () => {
@@ -403,10 +404,10 @@ export function deckPointAbove(u, P) {
 }
 
 /**
- * The deck's shadow at a world point: 1 in the sun, ~0.12 under the thick deck (some light
+ * The deck's shadow at a world point: 1 in the sun, ~0.24 under the thick deck (some light
  * always comes through a stratocumulus deck).
  */
 export function deckShadow(u, noise, P) {
     const cover = deckCover(u, noise, deckPointAbove(u, P));
-    return float(1.0).sub(cover.mul(0.88));
+    return float(1.0).sub(cover.mul(0.76));
 }

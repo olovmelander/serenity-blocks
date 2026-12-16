@@ -316,8 +316,8 @@
     },
     {
       "file": "grainfields-impostors.png",
-      "bytes": 489175,
-      "sha256": "1590777da87325baf50a843aba4a35a6e3eaab9077f8a4c5234c7c3f514d3d69",
+      "bytes": 489298,
+      "sha256": "8ad125441483811a3add68635eefd2837d4741aad2d383dd3bc2c5ede24a5f93",
       "kind": "impostors",
       "atlasWidth": 1120,
       "atlasHeight": 256,
@@ -356,36 +356,36 @@
           "asset": "spruce-grove-a",
           "species": "spruce",
           "x": 424,
-          "pixels": 88,
-          "width": 6.989784692770071,
-          "height": 20.333919106240206,
-          "trunk": -0.013849412801915782,
-          "coverage": 0.3576438210227273
+          "pixels": 96,
+          "width": 7.652323609850301,
+          "height": 20.406196292934137,
+          "trunk": -0.03491682634807396,
+          "coverage": 0.3619384765625
         },
         {
           "asset": "spruce-grove-b",
           "species": "spruce",
-          "x": 512,
+          "x": 520,
           "pixels": 80,
-          "width": 7.354213787336184,
-          "height": 23.53348411947579,
-          "trunk": -0.04253775164718582,
-          "coverage": 0.349658203125
+          "width": 7.359796864167021,
+          "height": 23.551349965334467,
+          "trunk": -0.04588164697672912,
+          "coverage": 0.3185546875
         },
         {
           "asset": "spruce-grove-c",
           "species": "spruce",
-          "x": 592,
+          "x": 600,
           "pixels": 88,
-          "width": 5.897765055325263,
-          "height": 17.157134706400765,
-          "trunk": 0.03988965292454045,
-          "coverage": 0.3753995028409091
+          "width": 5.903972943490043,
+          "height": 17.17519401742558,
+          "trunk": 0.039750178696921545,
+          "coverage": 0.34326171875
         },
         {
           "asset": "larch-grove-a",
           "species": "larch",
-          "x": 680,
+          "x": 688,
           "pixels": 152,
           "width": 13.42136241439179,
           "height": 22.604399855817753,
@@ -395,7 +395,7 @@
         {
           "asset": "larch-grove-b",
           "species": "larch",
-          "x": 832,
+          "x": 840,
           "pixels": 120,
           "width": 12.016658742323663,
           "height": 25.63553865029048,
@@ -405,12 +405,12 @@
         {
           "asset": "larch-grove-c",
           "species": "larch",
-          "x": 952,
-          "pixels": 168,
-          "width": 12.814978720712935,
-          "height": 19.527586622038758,
-          "trunk": -0.011036025860020546,
-          "coverage": 0.21707589285714285
+          "x": 960,
+          "pixels": 160,
+          "width": 12.194993863373227,
+          "height": 19.511990181397163,
+          "trunk": -0.013408625138557796,
+          "coverage": 0.208203125
         }
       ]
     },
@@ -447,23 +447,23 @@
     },
     {
       "file": "larch-grove-c.glb",
-      "bytes": 187168,
-      "sha256": "14830007fdeec45b7ecaf8eff3a0cc129f6055cdcd5408d2622321cd9728e0e6",
+      "bytes": 181740,
+      "sha256": "053ad122b0c7cd0ca4c79addf906f3d9b843da6a0db758d7d5386601b90f6e85",
       "kind": "tree",
       "species": "larch",
       "role": "grove",
-      "sites": 231,
-      "barkTriangles": 7220
+      "sites": 215,
+      "barkTriangles": 7028
     },
     {
       "file": "spruce-grove-a.glb",
-      "bytes": 137332,
-      "sha256": "e6d2784ad032964120a6cf4e2935883d776e766d1d17fdba71890497386ad532",
+      "bytes": 159208,
+      "sha256": "c5b4633b5fab1ce13ab7d1571ec9b8216c426bca038d8322b23034ca293abe40",
       "kind": "tree",
       "species": "spruce",
       "role": "grove",
-      "sites": 209,
-      "barkTriangles": 5384
+      "sites": 262,
+      "barkTriangles": 6224
     },
     {
       "file": "spruce-grove-b.glb",

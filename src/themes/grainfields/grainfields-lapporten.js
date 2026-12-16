@@ -365,6 +365,11 @@ export function* createLapportenSteps(u, t, tier, clock = stepClock(GATE_SLICE_M
             streakAt(ga.add(da).add(5000.0), gc.add(dc)),
             onWall,
         );
+        // Ice-carved buttresses on the scale of the whole escarpment.
+        // Narrow joints follow the fall line, wavering where the benches break.
+        const lateral = mix(gc, ga, onWall).add(grain.sub(0.5).mul(320.0));
+        const cut = texture(t.noise, vec2(lateral.div(6400.0), h.div(17200.0))).rg.toVar();
+        const buttress = smoothstep(0.26, 0.78, cut.x.mul(0.65).add(cut.y.mul(0.35))).toVar();
         const sv = streakHere(0.0, 0.0).toVar();
         // A rib stands proud (its sides turned to and from the light), a gully is cut in: the bump
         // tips the normal across the fall line by the streak's slope there.
@@ -416,8 +421,8 @@ export function* createLapportenSteps(u, t, tier, clock = stepClock(GATE_SLICE_M
         // The last snow: down the gullies from the high ground (farther in the deeper ones), on the
         // ledges near the top, and lying in the cirques; patchy, never on the sheerest rock.
         // (Early September: only the deepest gullies still hold a streak, broken where it thaws.)
-        const deep = smoothstep(0.42, 0.31, sv);
-        const snowLine = float(1290.0).sub(cirque.mul(260.0)).add(grain.sub(0.5).mul(200.0)).sub(deep.mul(220.0));
+        const deep = smoothstep(0.31, 0.49, sv).oneMinus().mul(buttress.mul(-0.74).add(0.97));
+        const snowLine = float(1250.0).sub(cirque.mul(260.0)).add(grain.sub(0.5).mul(200.0)).sub(deep.mul(220.0));
         const high = smoothstep(snowLine.sub(50.0), snowLine.add(50.0), h);
         const patchy = smoothstep(0.36, 0.58, fine.mul(0.6).add(crowns.mul(0.4)));
         const thaw = smoothstep(0.32, 0.52, texture(t.noise, vec2(alongLedge.div(5200.0), h.div(900.0)).add(vec2(0.57, 0.29))).r);
@@ -473,7 +478,18 @@ export function* createLapportenSteps(u, t, tier, clock = stepClock(GATE_SLICE_M
         // (Rose-gold: the first light has come through the most air of the whole day.)
         col.addAssign(u.glow.mul(vec3(1.2, 0.78, 0.66)).mul(albedo.mul(1.5).add(0.12)).mul(first).mul(open.mul(0.5).add(0.5))
             .mul(3.4));
-        return vec4(aerial(u, P, col), 1.0);
+        // The shadowed side picks up the blue ceiling. Direct light
+        // rakes the projecting rock and stops at the recessed gullies.
+        const ridge = buttress.mul(0.70).add(rib.mul(0.30)).mul(rocky).toVar();
+        const tarnish = vec3(0.47, 0.65, 0.89).mul(rocky).add(rocky.oneMinus());
+        col.mulAssign(mix(tarnish, vec3(1.0), ridge));
+        const skylight = u.fill.mul(vec3(0.48, 0.68, 0.94)).mul(0.35);
+        const sunbreak = u.glow.mul(lit.sunlit.mul(0.23).add(0.038));
+        col.addAssign(skylight.add(sunbreak).mul(ridge).mul(open).mul(0.85));
+        const air = aerial(u, P, col);
+        const mist = texture(t.noise, vec2(gc.add(u.drift.x.mul(0.55)).div(21000.0), h.div(2800.0))).r;
+        const shelf = smoothstep(0.2, 0.84, mist).mul(smoothstep(100.0, 780.0, h).oneMinus());
+        return vec4(mix(air, u.mist, shelf.mul(u.mistDensity.mul(0.84).add(0.10))), 1.0);
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'GrainfieldsLapporten';

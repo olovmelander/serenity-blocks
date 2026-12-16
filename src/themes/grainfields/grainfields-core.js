@@ -75,7 +75,7 @@ export function hexToLinear(hex, out = [0, 0, 0]) {
  * horizon, never a flat floor.
  */
 export const EYE = Object.freeze({
-    x: 0, y: 11.95, z: 0, ground: 10.5,
+    x: 0, y: 12.27, z: 0, ground: 10.5,
 });
 
 /**
@@ -91,15 +91,15 @@ export const CREST = Object.freeze({
  * Rest rig (degrees). Landscape looks out level and a touch up, so the barley fills the bottom
  * of the frame up to the crest and the fells and the storm fill the sky. A wide screen narrows
  * the lens. Portrait looks up and turns left toward the gate, its lens shifted (`shift`,
- * screen heights × 2) so the summit and the sun's gap stand in the strip above the card.
+ * screen heights × 2) so the pass and the lights above it share the upper third.
  */
 export const RIG = Object.freeze({
-    landscape: Object.freeze({ fov: 44, yaw: -2, pitch: 1.4 }),
-    wide: Object.freeze({ fov: 36, yaw: -2, pitch: 1.2 }),
+    landscape: Object.freeze({ fov: 44, yaw: -2, pitch: 5.85 }),
+    wide: Object.freeze({ fov: 36, yaw: -2, pitch: 5.15 }),
     /** A near-square screen: a wider lens turned toward the gate, so its U stays in the frame. */
-    square: Object.freeze({ fov: 54, yaw: -9, pitch: 2.4 }),
+    square: Object.freeze({ fov: 54, yaw: -9, pitch: 5.5 }),
     portrait: Object.freeze({
-        fov: 70, yaw: -12, pitch: 6, shift: 0.62,
+        fov: 70, yaw: -8.5, pitch: 6, shift: 0.36,
     }),
     near: 0.2,
     far: 90000,
@@ -140,9 +140,9 @@ export function pointAt(bearing, distance, out = [0, 0]) {
 export const PLACES = Object.freeze({
     gate: Object.freeze({ x: -4300, z: -11203 }),
     fort: Object.freeze({
-        x: -410, z: -1350, height: 46, radius: 120, yaw: 0.35,
+        x: -341, z: -1020, height: 54, radius: 120, yaw: 0.35,
     }),
-    herd: Object.freeze({ x: 16, z: -30, radius: 10 }),
+    herd: Object.freeze({ x: 12.8, z: -24, radius: 8.6 }),
 });
 
 /** The cloud deck's base (metres): the storm hangs over the fells' summits. */

@@ -281,10 +281,13 @@ function herdMaterial(u, t, rig, landmarks, bones, info) {
         const direct = u.sun.mul(ndl.mul(ndl)).mul(sunlit).mul(mix(float(1.0), ao, 0.5));
         // Broad skylight describes the barrel against backlit barley; light reflected by the
         // ears reaches the flanks too. Reserve the deepest occlusion for the folded legs and jaw.
-        const sky = u.fill.mul(N.y.mul(0.39).add(0.68)).mul(1.72)
+        const sky = u.fill.mul(N.y.mul(0.47).add(0.72)).mul(2.18)
             .add(u.bounce.mul(float(1.25).sub(N.y).mul(0.58)))
             .mul(ao.mul(0.75).add(0.25));
-        const col = albedo.mul(direct.add(sky)).toVar();
+        // A broad reflection of the sky on the barrel and shoulder. The
+        // near-black coats need the reflection most to separate neighbours.
+        const glossSky = smoothstep(0.05, 0.94, N.y).mul(ao).mul(hair.mul(-0.74).add(1.0));
+        const col = albedo.mul(direct.add(sky)).add(u.fill.mul(glossSky).mul(0.24)).toVar();
         // A sheen on the coat (less on the hair), and the wet glint of an eye.
         const halfVector = u.sunDir.sub(V).toVar();
         const H = halfVector.div(max(length(halfVector), 1e-4));
@@ -300,7 +303,7 @@ function herdMaterial(u, t, rig, landmarks, bones, info) {
         const edge = float(1.0).sub(clamp(dot(N, V.negate()), 0.0, 1.0));
         const e2 = edge.mul(edge);
         // (The hair's own glow, a little warmer than the coat under it: dark coats shine too.)
-        col.addAssign(u.sun.mul(sunlit).mul(e2.mul(e2)).mul(ahead.mul(ahead)).mul(albedo.mul(0.6).add(hair.mul(0.03))
+        col.addAssign(u.sun.mul(sunlit).mul(e2.mul(edge)).mul(ahead.mul(ahead).add(0.12)).mul(albedo.mul(0.6).add(hair.mul(0.092))
             .add(0.06))
             .mul(1.8));
         return vec4(aerial(u, P, col), 1.0);

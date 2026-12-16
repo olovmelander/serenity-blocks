@@ -38,7 +38,7 @@ function swell(x, z) {
 export const PATH_POINTS = Object.freeze([
     [-5.4, -2.8], [-7.2, -7.5], [-9.0, -13], [-10.6, -19.5], [-12.4, -27], [-14.0, -35.5],
     [-16.2, -45], [-18.0, -56], [-20.6, -68], [-24.0, -81], [-28.0, -95], [-42, -140],
-    [-80, -260], [-150, -520], [-250, -860], [-340, -1150], [-395, -1300],
+    [-80, -260], [-150, -520], [-212, -710], [-278, -870], [-325, -971],
 ]);
 /** Half-widths (metres): the trodden track, and the seam of white flowers beside it. */
 export const PATH = Object.freeze({ track: 1.1, flowers: 4.6 });
@@ -327,7 +327,10 @@ export function treeSites(seed = 0x7ee5, density = 1) {
             const n = Math.max(1, Math.floor(len / spacing));
             for (let k = 0; k < n; k++) {
                 const t = (k + random()) / n;
-                const across = (random() - 0.5) * b.width * 0.8;
+                const lateral = (random() - 0.5) * b.width * 0.8;
+                // Stagger the second trunk behind the first larch. The belt
+                // points almost straight at the eye from this end of the field.
+                const across = i === 0 && s === 0 && k === 1 ? lateral * 0.25 - 1.2 : lateral;
                 const nx = -(bz - az) / len;
                 const nz = (bx - ax) / len;
                 const x = ax + (bx - ax) * t + nx * across;

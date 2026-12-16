@@ -73,7 +73,7 @@ import {
 } from './grainfields-land.js';
 import { EYE, PLACES } from './grainfields-core.js';
 import { grazingPullAt, trampleAt } from './grainfields-trample.js';
-import { herdShadeAt } from './grainfields-herd-shadow.js';
+import { crownShadeAt, herdShadeAt } from './grainfields-herd-shadow.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 
 const STEM = 0;
@@ -254,12 +254,12 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
         const tramp = t.trample ? trampleAt(t, iA.xz) : { push: vec2(0.0), lay: float(0.0) };
         const flutter = sin(u.time.mul(2.8).add(h3.mul(40.0)).add(iA.x.mul(0.6)))
             .mul(gust.mul(0.06).add(u.windStrength.min(1.0).mul(0.025)));
-        const bendWind = clamp(float(0.065).add(gust.mul(0.57)).add(flutter), 0.0, 1.3);
+        const bendWind = clamp(float(0.035).add(gust.mul(0.73)).add(flutter), 0.0, 1.3);
         const stray = h3.sub(0.5).mul(0.8);
         const windD = normalize(vec2(u.windDir.x.add(stray), u.windDir.y.sub(stray.mul(0.6))));
         // A pulse pushes the stalks its own way (out from a hard drop, round a twist's whirl).
         // A grazing horse's lips gather the ears they are working at.
-        const pushed = windD.mul(bendWind).add(pulse.push.mul(1.7)).add(trail.push.mul(1.3)).add(tramp.push.mul(1.5))
+        const pushed = windD.mul(bendWind).add(pulse.push.mul(1.7)).add(trail.push.mul(1.3)).add(tramp.push.mul(1.8))
             .add(grazingPullAt(u, iA.xz).mul(1.3))
             .add(gate.push.mul(1.9))
             .toVar();
@@ -282,10 +282,14 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
         const turn = earAxis.sub(tangent).toVar();
         const neckRun = max(s.sub(1 - NECK.bend), 0.0);
         const neckTop = top.add(turn.mul(H.mul(NECK.bend * 0.5))).toVar();
-        const earScale = iA.w.mul(mix(float(0.9), float(1.1), h3));
-        const earLen = mix(float(EAR_SHAPE.length[0]), float(EAR_SHAPE.length[1]), h3).mul(iA.w).mul(1 + EAR_SHAPE.reach);
+        const hero = smoothstep(2.0, 13.0, away).oneMinus().mul(h2);
+        const earScale = iA.w.mul(mix(float(0.9), float(1.1), h3)).mul(hero.mul(0.58).add(1.0));
+        const earLen = mix(float(EAR_SHAPE.length[0]), float(EAR_SHAPE.length[1]), h3).mul(iA.w).mul(1 + EAR_SHAPE.reach).mul(hero.mul(0.36).add(1.0));
         const stemPoint = stemAt(s).add(turn.mul(H.mul(neckRun.mul(neckRun).div(2 * NECK.bend))));
         const along = select(isEar, neckTop.add(earAxis.mul(earLen.mul(s))), stemPoint).toVar();
+        // Stems stay rooted. The canopy sinks around the herd's legs and
+        // springs back with the same footprint that parts the stems.
+        along.y.subAssign(along.y.sub(root.y).mul(tramp.lay).mul(0.46));
         // The stem's own tangent (the bend's derivative), turned onto the ear's axis by the neck.
         const stemDir = normalize(vec3(D.x.mul(bend).mul(s), float(1.0).sub(bend.mul(bend).mul(s).mul(0.36)), D.y.mul(bend).mul(s)));
         const stemAxis = normalize(stemDir.add(turn.mul(neckRun.div(NECK.bend))));
@@ -314,7 +318,7 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
         vFace.assign(vec4(dot(across, u.sunDir), dot(toEye, u.sunDir), across.y, toEye.y));
         // How deep in the stand the point lies: the foot of a stem is in the dark, the ears of
         // shorter stalks stand inside the canopy of their taller neighbours.
-        const earStand = mix(float(0.55), float(1.0), h2);
+        const earStand = mix(float(0.64), float(1.0), h2);
         const inStand = select(isEar, earStand, mix(smoothstep(0.0, 1.0, s).mul(0.75), earStand, smoothstep(1 - NECK.tone, 1.0, s)));
         vInfo.assign(vec4(part, s, w, inStand));
         vShape.assign(vec4(half, smoothstep(1.05, 2.0, half.div(trueHalf)), earScale.mul(grow), h4));
@@ -322,27 +326,33 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
 
         // ── What is constant over the clump, or linear along the plant: lit here, once ──
         // The sun reaches the clump through the deck's gaps (at the root).
-        // (And off it, the herd's shadows laid over the ears.)
-        const sunlit = deckShadow(u, t.noise, vec3(iA.x, iA.y.add(0.8), iA.z)).mul(u.sunUp).mul(herdShadeAt(u, t, iA.xz))
+        // The horses and nearby trees cast across the tips of the barley.
+        const sunlit = deckShadow(u, t.noise, vec3(iA.x, iA.y.add(0.8), iA.z)).mul(u.sunUp)
+            .mul(herdShadeAt(u, t, iA.xz)).mul(crownShadeAt(t, iA.xz).sun)
             .toVar();
         // The crop's colour, drifting in patches: deeper amber where the field ripened first,
         // paler toward straw, a breath of green in the late corners.
-        const patch = texture(t.noise, iA.xz.div(230.0)).level(1);
+        const patch = texture(t.noise, iA.xz.div(152.0)).level(1);
         const ripe = patch.r.mul(0.6).add(patch.b.mul(0.4));
         const crop = cropColour(plotOf(iA.xz).id).toVar();
         const tone = mix(crop.mul(vec3(1.06, 0.86, 0.58)), crop, smoothstep(0.32, 0.5, ripe)).toVar();
         tone.assign(mix(tone, crop.mul(vec3(1.06, 1.08, 1.5)), smoothstep(0.55, 0.75, ripe)));
         tone.assign(mix(tone, crop.mul(vec3(0.74, 1.0, 0.62)), smoothstep(0.62, 0.82, patch.g).mul(0.6)));
-        tone.mulAssign(mix(float(0.72), float(1.12), h4));
+        tone.mulAssign(mix(float(0.87), float(1.09), h4));
+        const sweep = texture(t.noise, vec2(iA.x.sub(u.drift.x.mul(0.24)), iA.z.add(u.drift.y.mul(0.32)))
+            .div(vec2(264.0, 98.0))).level(1).r;
+        const litStrip = smoothstep(0.31, 0.65, sweep).mul(u.day).toVar();
+        tone.mulAssign(mix(vec3(0.58, 0.55, 0.64), vec3(1.0, 1.04, 1.23), litStrip)
+            .add(u.day.oneMinus().mul(vec3(0.55, 0.43, 0.40))));
         // Laid over by a gust, the stand shows its paler sides; between the gusts, with the wind up,
         // it stands upright in its own shade: the waves running over the field read as light and dark.
         const laid = clamp(gust.add(trail.lay).add(pulse.lay).add(tramp.lay.mul(0.6)).add(gate.lay.mul(0.3)), 0.0, 1.2);
-        const lull = u.windStrength.min(1.0).mul(float(1.0).sub(smoothstep(0.0, 0.5, laid))).mul(0.13);
-        vTone.assign(vec4(tone, laid.mul(0.39).add(0.98).sub(lull)));
+        const lull = u.windStrength.min(1.0).mul(float(1.0).sub(smoothstep(0.0, 0.5, laid))).mul(0.15);
+        vTone.assign(vec4(tone, laid.mul(0.43).add(0.9).sub(lull)));
         const shade = mix(float(0.16), float(1.0), inStand);
         // A clear's trail glints with its rows' colours; a gust's sheen: the laid stand's backs
         // catch the sky.
-        const events = trail.tint.mul(0.5).mul(sunlit.mul(0.6).add(0.4)).mul(select(isEar, float(1.0), float(0.2)))
+        const events = trail.tint.mul(0.79).mul(sunlit.mul(0.69).add(0.31)).mul(select(isEar, float(1.0), float(0.2)))
             .add(u.fill.mul(laid.mul(0.55)).mul(shade).mul(select(isEar, float(1.0), float(0.3))));
         vLit.assign(vec4(events, sunlit));
         // Four lines: the front of light from the gate passing the clump (0..1).
@@ -416,8 +426,8 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
         const neck = only === 'ear' ? null
             : pick(() => float(0.0), () => smoothstep(1 - NECK.tone, 1.0, s)).toVar();
         const earCol = () => mix(
-            tone.mul(sin(s.mul(41.0)).mul(0.07).add(1.04)),
-            tone.mul(vec3(1.12, 1.1, 1.05)).add(vec3(0.03, 0.025, 0.01)),
+            tone.mul(sin(s.mul(50.0).add(w.mul(2.1))).mul(0.095).add(1.06)),
+            tone.mul(vec3(1.08, 1.13, 1.56)).add(vec3(0.03, 0.025, 0.01)),
             awn,
         );
         const stemCol = () => {
@@ -425,7 +435,7 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
             return mix(straw, tone.mul(1.04), neck.mul(NECK.mix));
         };
         const albedo = pick(earCol, stemCol).mul(vTone.w).toVar();
-        const shade = mix(float(0.16), float(1.0), vInfo.w).toVar();
+        const shade = mix(float(0.23), float(1.0), vInfo.w).toVar();
         const sunlit = vLit.w;
         // The spindle is round (a wrapped diffuse); a thin awn or stem is lit from either side.
         // Lit from behind, a plant passes some of the light (the spindle less than an awn).
@@ -445,17 +455,20 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
         const a2 = ahead.mul(ahead);
         const a4 = a2.mul(a2).toVar();
         const a16 = a4.mul(a4).mul(a4).mul(a4);
-        const through = a4.mul(0.26).add(a16.mul(1.28)).add(a2.mul(0.06));
+        const through = a4.mul(0.22).add(a16.mul(0.74)).add(a2.mul(0.06));
         const rim = smoothstep(0.35, 1.0, abs(w));
         const huskEdge = rim.mul(0.48).add(0.14).toVar();
         const passes = pick(() => mix(huskEdge, float(1.0), awn), () => mix(float(0.13), huskEdge, neck))
-            .mul(mix(float(1.0), float(0.55), vShape.y));
-        const warm = albedo.mul(vec3(1.26, 1.16, 0.74));
+            .mul(mix(float(1.0), float(0.45), vShape.y));
+        const warm = albedo.mul(vec3(1.12, 1.15, 1.08));
         col.addAssign(warm.mul(u.sun).mul(through).mul(passes).mul(sunlit)
             .mul(shade.mul(shade)));
         // After sunset the ears keep a rose-gold glow toward the afterglow in the west.
         col.addAssign(warm.mul(u.glow).mul(u.day.oneMinus()).mul(a4.mul(0.22).add(0.035)).mul(passes)
             .mul(shade));
+        // The moon picks out the swaying awns above the warmer sleeping stubble.
+        const glimmer = passes.mul(shade).mul(shade).mul(u.moon.w).mul(vTone.w);
+        col.addAssign(vec3(0.035, 0.058, 0.12).mul(glimmer));
         // The sun behind the eye: the stand's sunlit faces brighten (the field's opposition glow).
         const behind = clamp(vFace.y, 0.0, 1.0);
         const b2 = behind.mul(behind);

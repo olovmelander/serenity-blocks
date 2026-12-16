@@ -91,7 +91,7 @@ export function createDevils(u, t, reactions) {
         const seed = aFoot.x.mul(0.37).add(aFoot.z.mul(0.11));
         // The column leans downwind more the higher it stands, and snakes as it turns.
         const lean = vec3(u.windDir.x, 0.0, u.windDir.y).mul(v.mul(v).mul(aShape.x).mul(0.16).mul(u.windStrength.add(0.3)));
-        const snake = across.mul(sin(v.mul(5.2).add(a.mul(1.7)).add(seed)).mul(v).mul(aShape.y).mul(0.55));
+        const snake = across.mul(sin(v.mul(5.2).add(a.mul(1.7)).add(seed)).mul(v).mul(aShape.y).mul(0.97));
         const half = widthAt(v).mul(aShape.y).mul(MARGIN);
         const centre = foot.add(vec3(0.0, v.mul(aShape.x).mul(grown), 0.0)).add(lean).add(snake).toVar();
         vAt.assign(vec4(p.x.mul(MARGIN), v, age, aShape.w));
@@ -115,8 +115,8 @@ export function createDevils(u, t, reactions) {
         const ax = x.abs().toVar();
         // Across the column: a hollow tube seen side on. Its wall is where the dust is, so the
         // sight line through the rim crosses the most of it and the one through the eye the least.
-        const inside = float(1.0).sub(smoothstep(0.7, 1.0, ax));
-        const rim = ax.mul(ax).mul(0.45).add(0.55);
+        const inside = float(1.0).sub(smoothstep(0.32, 1.20, ax));
+        const rim = ax.mul(ax).mul(0.34).add(0.66);
         // The streaks wound round it: the near wall (angle asin x) and the far wall (pi minus it),
         // both carried round by the spin, so the near one crosses the quad one way and the far one
         // the other. They climb as they turn (a helix), tighter toward the foot.
@@ -130,8 +130,16 @@ export function createDevils(u, t, reactions) {
         // Its top frays into the air (unevenly), its foot stands in the stand's own flung chaff.
         const top = float(1.0).sub(smoothstep(0.42, 1.0, v.add(near.sub(0.5).mul(0.5))));
         const base = smoothstep(0.0, 0.08, v);
-        const lived = smoothstep(0.0, 0.7, age).mul(float(1.0).sub(smoothstep(DEVIL.life - DEVIL.fade, DEVIL.life, age)));
-        const cover = inside.mul(rim).mul(streaks.mul(0.8).add(0.2)).mul(top).mul(base)
+        const fringe = smoothstep(0.23, 0.63, near.mul(0.68).add(far.mul(0.32)));
+        const lived = smoothstep(0.0, 0.52, age).mul(float(1.0).sub(smoothstep(DEVIL.life - DEVIL.fade, DEVIL.life, age)));
+        // A low spin lifts one skirt of straw. A full twist draws a second, steeper
+        // filament through the column, with the back half seen through its dusty core.
+        const turn = theta.mul(3.1416).add(v.mul(13.5)).sub(run.mul(6.2832));
+        const silk = smoothstep(0.13, 1.0, sin(turn)).add(
+            smoothstep(0.55, 1.0, sin(turn.add(3.14))).mul(smoothstep(0.45, 0.85, vAt.w)),
+        );
+        const cover = inside.mul(rim).mul(streaks.mul(0.58).add(0.14).add(silk.mul(0.46))).mul(top).mul(base)
+            .mul(fringe.mul(0.66).add(0.47))
             .mul(lived)
             .mul(vAt.w)
             .mul(1.7)
@@ -140,7 +148,7 @@ export function createDevils(u, t, reactions) {
         // its own shade (a column, not a card).
         const tone = mix(vec3(0.34, 0.27, 0.18), vec3(0.6, 0.49, 0.32), streaks);
         const side = x.mul(vLight.w.sign()).mul(vLight.w.abs().min(1.0)).mul(0.3).add(0.85);
-        return vec4(tone.mul(vLight.xyz).mul(side).mul(cover), cover);
+        return vec4(tone.mul(vLight.xyz).mul(side).add(vec3(0.64, 0.32, 0.105).mul(silk)).mul(cover), cover);
     })();
     material.outputNode = material.colorNode;
     const mesh = new THREE.Mesh(geometry, material);

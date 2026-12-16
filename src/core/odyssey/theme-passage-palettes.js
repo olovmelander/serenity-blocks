@@ -26,7 +26,7 @@ export const ODYSSEY_THEME_PASSAGE_PALETTES = Object.freeze({
     galaxy: ['#fce7f0', '#855aa3', '#cb81be', '#201134', 0.41],
     geode: ['#fedca2', '#f28c46', '#8e4adf', '#8737a5', 0.52],
     'golden-forest': ['#fdf4e1', '#bb9268', '#d9be9e', '#78583c', 0.62],
-    grainfields: ['#d8aa78', '#c78530', '#cf9650', '#514a41', 0.5],
+    grainfields: ['#ecbba2', '#c98c3c', '#d9a16a', '#584c47', 0.53],
     'halcyon-apex': ['#fef8cd', '#dcc6a1', '#73f2eb', '#777271', 0.7],
     'high-coast': ['#ffe7cf', '#be8557', '#5b62ac', '#221719', 0.48],
     'himalayan-peak': ['#ecc3a7', '#68688d', '#d68d62', '#443d4b', 0.46],
