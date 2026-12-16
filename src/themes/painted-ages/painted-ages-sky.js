@@ -1,13 +1,10 @@
 /**
  * Painted Ages — the sky dome.
  *
- * The hour's sky (painted-ages-light skyColour: zenith, the horizon band, the aureole and disc),
- * a deck of cumulus at the height the land's cloud shadows come from (the same reads, so every
- * shadow on the badlands belongs to a cloud overhead; its two fields slide through each other,
- * so the clouds form and melt), lit from the sun's side and glowing at the edges against it;
- * high cirrus above. In the dark hours: stars of several sizes and colours that turn about the
- * pole, the river of heaven rising out of the horizon, the moon with its halo, now and then a
- * meteor. The weather hangs a far shower's curtains under the deck.
+ * The hour drives the zenith, horizon and sun. Two wind fields move the overhead
+ * clouds and their shade across the hills. Fine shreds catch the light along their
+ * edges. High cirrus can be seen through the gaps. A distant shower hangs below.
+ * After dark the sky turns around the pole, with stars, a moon halo and meteors.
  *
  * Drawn LAST among the opaque parts with the depth test on and no depth write, so it is shaded
  * only where the sky shows.
@@ -48,10 +45,6 @@ import {
 import { rainbow, showerVeil, virgaVeil } from './painted-ages-events.js';
 
 export const SKY_RADIUS = 52000;
-/** The cirrus deck's height (metres) and the direction its strands stream (away, a little right). */
-const CIRRUS_BASE = 8200;
-const CIRRUS_AXIS = Object.freeze([0.42 / Math.hypot(0.42, 0.91), -0.91 / Math.hypot(0.42, 0.91)]);
-
 const DEG = Math.PI / 180;
 const unit = (v) => {
     const l = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -147,7 +140,7 @@ export function createSky(u, t, tier) {
                 const glow = band.mul(cloud.b.mul(0.9).add(0.35)).mul(float(1.0).sub(lane.mul(0.75)));
                 light.addAssign(mix(vec3(0.5, 0.56, 0.8), vec3(0.85, 0.7, 0.62), cloud.g).mul(glow).mul(0.2));
             }
-            sky.addAssign(light.mul(u.stars).mul(height).mul(0.95));
+            sky.addAssign(light.mul(u.stars).mul(height).mul(1.22));
             // A meteor: a head running down the sky on a short bright tail.
             If(u.meteor.w.greaterThan(0.001), () => {
                 // It falls toward the middle of the sky from whichever side it began on (run
@@ -187,75 +180,85 @@ export function createSky(u, t, tier) {
             sky.assign(mix(sky, moonCol.mul(u.moonUp).add(sky.mul(float(1.0).sub(u.moonUp))), disc.mul(facing).mul(low)));
         });
 
-        // ── The cumulus deck overhead (the banks on the horizon are their own part) ──
+        // High ice filaments. Sweep the fibres across the view and let an independent
+        // crosswind break them into patches. Look through the lower deck to see them.
+        if (rich) {
+            If(dir.y.greaterThan(0.055), () => {
+                const air = vec2(az, dir.y).add(u.wind.mul(vec2(0.000072, 0.000021)));
+                const flow = texture(t.noise, air.mul(vec2(0.32, 0.65)).add(0.38)).rg.sub(0.5);
+                const along = air.x.add(flow.y.mul(0.029));
+                const across = air.y.add(air.x.mul(0.12)).add(flow.x.mul(0.092));
+                const fibres = texture(t.noise, vec2(along.mul(0.41), across.mul(3.1)).add(0.58)).gb;
+                const veil = texture(t.noise, vec2(along.mul(0.58), across.mul(1.38)).add(0.27)).r;
+                const patch = smoothstep(0.36, 0.74, veil.add(flow.y.mul(0.22)));
+                const comb = smoothstep(0.38, 0.86, fibres.x.mul(0.7).add(fibres.y.mul(0.3)));
+                const strands = patch.mul(comb.mul(0.68).add(0.14)).mul(u.cirrus);
+                const fade = smoothstep(0.072, 0.19, dir.y).mul(u.cloudCover.mul(-0.75).add(1.0));
+                const pale = u.cloudLit.mul(0.7).add(u.glow.mul(sunGlow(mu)).mul(0.39)).add(u.moon.mul(0.9));
+                sky.assign(mix(sky, pale, strands.mul(fade).mul(0.49).clamp(0, 0.6)));
+            });
+        }
+
+        // Thin fragments caught in the wind between the taller banks. Their lower
+        // edges take the last sun. They move across the view as the towers grow.
+        If(dir.y.greaterThan(0.065).and(dir.y.lessThan(0.32)), () => {
+            const point = vec2(az, dir.y).add(u.wind.mul(vec2(0.00015, 0.000025)));
+            const plume = texture(t.noise, point.mul(vec2(0.49, 1.53)).add(0.18)).rg.sub(0.5);
+            const brush = point.add(plume.mul(vec2(0.054, 0.023)));
+            const detail = texture(t.noise, brush.mul(vec2(0.81, 3.8)).add(u.wind2.mul(0.000032))).rgb;
+            const shreds = texture(t.noise, brush.mul(vec2(3.2, 9.6)).sub(u.wind2.mul(0.000087))).gb.sub(0.5);
+            const mass = detail.x.mul(0.54).add(detail.y.mul(0.33)).add(detail.z.mul(0.13)).add(plume.x.mul(0.22))
+                .add(shreds.x.mul(0.22))
+                .add(shreds.y.mul(0.12))
+                .toVar();
+            const shelf = smoothstep(0.56, 0.82, mass);
+            const inside = smoothstep(0.63, 0.91, mass);
+            const reach = smoothstep(0.066, 0.13, dir.y).mul(smoothstep(0.17, 0.32, dir.y).oneMinus());
+            const cap = mix(u.cloudLit, u.cloudShade, inside.mul(0.52));
+            const flame = u.glow.mul(sunGlow(mu).mul(0.7).add(0.25)).mul(inside.oneMinus());
+            const cover = shelf.mul(reach).mul(u.cloudCover.mul(0.64).add(0.075));
+            sky.assign(mix(sky, cap.add(flame).add(u.moon), cover.mul(u.sunUp.mul(0.64).add(0.36))));
+        });
+
+        // Wider banks overhead, tied to the same broad cover that casts shadows on the ground.
         if (tier.clouds > 0) {
-            If(dir.y.greaterThan(0.004), () => {
+            If(dir.y.greaterThan(0.047), () => {
                 const tDeck = float(CLOUD_BASE).sub(u.eye.y).div(dir.y);
                 const q = u.eye.xz.add(dir.xz.mul(tDeck)).toVar();
-                const dens = deckCover(u, t.noise, q).toVar();
-                // Edges: fine erosion of the billows.
-                const fine = texture(t.noise, q.add(u.wind).div(1400.0).add(vec2(0.13, 0.71))).b;
-                dens.assign(clamp(dens.mul(1.15).sub(fine.mul(0.35).mul(float(1.0).sub(dens))), 0.0, 1.0));
-                // Light: how much cloud stands between this point and the sun (two taps toward it).
+                const warp = texture(t.noise, q.add(u.wind).div(17500)).rg.sub(0.5);
+                const drift = texture(t.noise, q.add(u.wind2).div(4300.0)).gb.sub(0.5);
+                const cells = q.add(warp.mul(620)).add(drift.mul(258)).toVar();
+                const mass = deckCover(u, t.noise, cells).toVar();
+                const fine = texture(t.noise, cells.add(u.wind2).div(3600.0).add(vec2(0.13, 0.71))).gb;
+                const small = texture(t.noise, cells.add(u.wind2).div(1560.0).add(vec2(0.52, 0.06))).gb.sub(0.5);
+                const broken = fine.x.sub(0.5).mul(0.55).add(fine.y.sub(0.5).mul(0.35))
+                    .add(small.x.mul(0.33))
+                    .add(small.y.mul(0.23));
+                const soft = mass.mul(0.86).add(broken);
+                const dens = smoothstep(0.13, 0.89, soft).mul(mass.mul(0.5).add(0.5)).toVar();
                 const toward = normalize(u.sunDir.xz.add(vec2(1e-4, 0.0)));
-                const d1 = deckCover(u, t.noise, q.add(toward.mul(700.0)));
-                const d2 = deckCover(u, t.noise, q.add(toward.mul(1800.0)));
-                const shade = clamp(d1.mul(0.55).add(d2.mul(0.45)).sub(dens.mul(0.25)), 0.0, 1.0);
-                const lit = float(1.0).sub(shade.mul(0.85));
-                // The underside takes the ground's warm light at a low sun.
-                const base = mix(u.cloudShade, u.cloudLit, lit);
-                // Silver lining: thin cloud against the sun glows.
-                const rim = sunGlow(mu).mul(float(1.0).sub(dens).mul(dens).mul(4.0)).mul(u.glow).mul(0.9);
-                // By night the moon silvers what the sun has left.
+                const next = deckCover(u, t.noise, cells.add(toward.mul(230.0)));
+                const far = deckCover(u, t.noise, cells.add(toward.mul(780.0)));
+                const flank = smoothstep(-0.21, 0.62, mass.sub(next.mul(0.78)).sub(far.mul(0.22)));
+                const heart = next.mul(0.47).add(far.mul(0.17)).add(dens.mul(0.36));
+                const lit = flank.mul(0.37).add(heart.oneMinus().mul(0.29)).add(broken.mul(0.42)).add(0.19);
+                const base = mix(u.cloudShade.mul(0.79), u.cloudLit, lit);
+                const rim = sunGlow(mu).mul(dens.oneMinus().mul(0.9).add(flank.mul(0.47))).mul(u.glow);
                 const col = base.add(rim).add(u.moon.mul(lit).mul(1.4)).toVar();
                 // A perfect clear paints the deck in the land's own strata: beds across it.
                 If(u.paint.greaterThan(0.01), () => {
                     const p = q.add(u.wind);
-                    const bed = texture(t.column, vec2(columnU(p.x.mul(0.011).add(p.y.mul(0.006)).sub(120.0)), 0.5)).level(4.0).rgb;
+                    const layer = columnU(p.x.mul(0.011).add(p.y.mul(0.006)).sub(120.0));
+                    const bed = texture(t.column, vec2(layer, 0.5)).level(4.0).rgb;
                     const painted = mix(vec3(paLuma(bed)), bed, 1.45).max(0.0);
                     col.assign(mix(col, painted.mul(paLuma(col).mul(2.3).add(0.12)), u.paint.mul(0.8)));
                 });
-                // Far cloud melts into the horizon's air.
-                // Low in the sky a flat deck draws dashes: the banks hold the horizon instead
-                // (it comes down toward the horizon only as a storm closes the sky).
-                const low = mix(float(0.13), float(0.035), smoothstep(0.38, 0.7, u.cloudCover));
-                const fade = exp(tDeck.div(38000.0).negate()).mul(smoothstep(low, low.add(0.14), dir.y));
-                sky.assign(mix(sky, col, dens.mul(fade).mul(0.96)));
+                const low = mix(float(0.14), float(0.074), smoothstep(0.38, 0.7, u.cloudCover));
+                const fade = exp(tDeck.div(-49000.0)).mul(smoothstep(low, low.add(0.13), dir.y));
+                sky.assign(mix(sky, col, dens.mul(fade).mul(0.89)));
             });
         }
 
-        // ── High cirrus ──
-        // Everything the frame shows of the sky is ten or fifteen degrees up, so the cirrus deck
-        // is seen at a graze thirty to fifty kilometres off and squashed six to one: its strands
-        // are drawn kilometres long and hundreds of metres across, streaming away from the eye a
-        // little off its axis so they converge toward the horizon. Patches of them, not a veil.
-        if (rich) {
-            If(dir.y.greaterThan(0.02), () => {
-                const tHigh = float(CIRRUS_BASE).sub(u.eye.y).div(dir.y);
-                const p = u.eye.xz.add(dir.xz.mul(tHigh)).add(u.wind.mul(1.8)).toVar();
-                // Along and across the strands.
-                const along = dot(p, vec2(CIRRUS_AXIS[0], CIRRUS_AXIS[1]));
-                const across = dot(p, vec2(-CIRRUS_AXIS[1], CIRRUS_AXIS[0]));
-                // Where there are strands at all: broad patches.
-                const patchAt = vec2(along.div(70000.0), across.div(26000.0)).add(vec2(0.31, 0.77));
-                const where = smoothstep(0.5, 0.72, texture(t.noise, patchAt).r);
-                // The strands drift a little across their run (a straight comb reads as ruled lines).
-                const bendAt = vec2(along.div(90000.0), across.div(60000.0)).add(vec2(0.6, 0.1));
-                const cw = across.add(texture(t.noise, bendAt).g.sub(0.5).mul(1600.0));
-                // Two sets of fibres (lattice periods 32 and 64 across the tile), the finer riding
-                // on the coarser.
-                const fib1 = texture(t.noise, vec2(along.div(32.0 * 18000.0), cw.div(32.0 * 950.0))).b;
-                const fib2 = texture(t.noise, vec2(along.div(64.0 * 9000.0), cw.div(64.0 * 260.0)).add(0.43)).a;
-                const coarse = smoothstep(0.52, 0.8, fib1);
-                const strands = coarse.mul(0.7).add(smoothstep(0.6, 0.9, fib2).mul(coarse.mul(0.7).add(0.1)).mul(0.35));
-                const c = clamp(where.mul(strands).mul(0.32).mul(u.cirrus), 0.0, 0.8);
-                // Lit through: brightest toward the sun, the hour's cloud light elsewhere.
-                const body = mix(u.cloudShade.mul(1.4).add(u.fill.mul(0.4)), u.cloudLit, 0.7);
-                const col = body.add(u.glow.mul(sunGlow(mu)).mul(0.8)).add(u.moon.mul(0.9));
-                const fade = exp(tHigh.div(80000.0).negate()).mul(smoothstep(0.03, 0.1, dir.y));
-                sky.assign(mix(sky, col, c.mul(fade)));
-            });
-        }
         // Rain under the clouds: the chain's shower all along the horizon, the weather's far
         // shower as curtains on one side.
         const rainAir = u.cloudShade.mul(1.4).add(u.haze.mul(0.3));

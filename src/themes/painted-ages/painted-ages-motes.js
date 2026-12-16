@@ -27,7 +27,7 @@ import {
 import { airClarity } from './painted-ages-light.js';
 
 export const MOTE_KIND = Object.freeze({
-    dust: 0, spark: 1, rain: 2, devil: 3, lantern: 4,
+    dust: 0, spark: 1, rain: 2, devil: 3, lantern: 4, mica: 5,
 });
 
 /**
@@ -135,7 +135,7 @@ export class Motes {
             const fall = cameraViewMatrix.mul(vec4(move.xyz, 0.0)).xyz;
             const streak = isKind(MOTE_KIND.rain);
             const corner = positionGeometry.xy;
-            const along = vec2(fall.x, fall.y).normalize().mul(corner.y).mul(size.mul(14.0))
+            const along = fall.xy.div(fall.xy.length().max(1e-4)).mul(corner.y).mul(size.mul(17.0))
                 .mul(streak);
             const across = vec2(corner.x, corner.y.mul(float(1.0).sub(streak))).mul(size);
             const lifted = view.add(vec4(across.add(along), 0.0, 0.0));
@@ -159,11 +159,20 @@ export class Motes {
             // A sky lantern burns with its own flame, which wavers.
             const lantern = isKind(MOTE_KIND.lantern);
             const waver = sin(u.time.mul(5.3).add(kind.y.mul(50.0))).mul(0.14).add(0.86);
+            // A lit paper envelope round the hot core. Mica turns in flight, its flat
+            // facets showing as pointed lozenges. Both use the same quad as the dust.
+            const mica = isKind(MOTE_KIND.mica);
+            const turn = sin(age.mul(4.0).add(kind.y.mul(18.0)));
+            const panel = max(corner.x.abs().mul(1.34), corner.y.abs());
+            const paper = smoothstep(0.61, 0.38, panel).mul(0.54).add(disc);
+            const shard = corner.x.abs().add(corner.y.abs().mul(0.63)).add(corner.x.mul(turn).mul(0.32));
+            const facet = smoothstep(0.56, 0.14, shard).mul(turn.mul(turn).mul(0.7).add(0.42)).add(disc.mul(0.31));
+            const shape = mix(mix(disc, paper, lantern), facet, mica);
             const lightOf = mix(sunlit, vec3(1.0, 1.0, 1.0), isKind(MOTE_KIND.spark).add(lantern));
             const power = mix(float(1.4), float(3.2), isKind(MOTE_KIND.spark)).mul(mix(float(1.0), float(0.3), isKind(MOTE_KIND.rain)))
-                .mul(mix(float(1.0), waver.mul(2.1), lantern));
+                .mul(mix(float(1.0), waver.mul(1.8), lantern)).mul(mica.mul(1.6).add(1.0));
             const clarity = airClarity(this.u, centre());
-            const rgb = look.xyz.mul(lightOf).mul(power).mul(disc).mul(fadeIn)
+            const rgb = look.xyz.mul(lightOf).mul(power).mul(shape).mul(fadeIn)
                 .mul(fadeOut)
                 .mul(clarity.mul(0.7).add(0.3));
             return vec4(rgb, 0.0);

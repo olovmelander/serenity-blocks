@@ -26,7 +26,7 @@ import {
     COLUMN, FIELDS, FIELD_ORDER, buildBeds, bedAt, clamp, mulberry32, strataG,
 } from '../../src/themes/painted-ages/painted-ages-core.js';
 import {
-    earthDrop, planHeight, riverDistance, riverFloor,
+    PAVILION, SPUR, earthDrop, planHeight, riverDistance, riverFloor,
 } from '../../src/themes/painted-ages/painted-ages-plan.js';
 import {
     decodeField, encodeField, fieldInset, postX, postZ,
@@ -249,7 +249,7 @@ function carveRiver(heights, field) {
         for (let i = 0; i < size; i++) {
             const x = postX(field, i);
             const r = riverDistance(x, z, out);
-            const half = 34 + 22 * clamp((-200 - z) / 2200, 0, 1);
+            const half = 48 + 18 * clamp((-200 - z) / 2200, 0, 1);
             if (r.d > half + 90) continue;
             const floor = riverFloor(r.z);
             const bars = 0.9 * Math.max(0, Math.sin(x * 0.05 + z * 0.031)) * clamp(r.d / 8, 0, 1);
@@ -271,7 +271,16 @@ function keepPlanned(heights, plan, field, spots) {
         const z = postZ(field, j);
         for (let i = 0; i < size; i++) {
             const x = postX(field, i);
+            // Protect a narrow strip under the timber works. Rain can still cut the flanks.
             let w = 0;
+            if (z < SPUR[0].z && z > PAVILION.z) {
+                let k = 1;
+                while (z < SPUR[k].z) k++;
+                const a = SPUR[k - 1];
+                const b = SPUR[k];
+                const pathX = a.x + ((b.x - a.x) * (z - a.z)) / (b.z - a.z);
+                w = Math.exp(-(((x - pathX) / 9) ** 2));
+            }
             for (const s of spots) {
                 const k = clamp(1 - (Math.hypot(x - s.x, z - s.z) - s.r) / s.feather, 0, 1);
                 w = Math.max(w, k * k * (3 - 2 * k));
@@ -429,7 +438,7 @@ async function main() {
                 x: 0, z: 0, r: 22, feather: 40,
             },
             {
-                x: -150, z: -360, r: 14, feather: 18,
+                x: PAVILION.x, z: PAVILION.z, r: PAVILION.terrace + 3, feather: PAVILION.bank,
             },
         ];
         for (const name of ['mid', 'near']) {

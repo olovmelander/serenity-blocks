@@ -37,7 +37,7 @@ import { shadowAt } from './painted-ages-shadow.js';
  * over the deck where the string is tied, and how low it sags between two lamps (to rail height).
  */
 export const PENNANT = Object.freeze({
-    width: 0.36, drop: 0.46, pitch: 0.58, head: 1.92, low: 1.02,
+    width: 0.48, drop: 0.65, pitch: 0.66, head: 2.1, low: 1.24,
 });
 /** The cloths' colours, in turn along a string (sRGB). */
 const CLOTH = Object.freeze(['#D8432C', '#F0C02D', '#EFE6D0', '#3F9E86', '#4C74E9'].map((c) => hexToLinear(c)));
@@ -133,7 +133,8 @@ export function createPennants(u, t, rail, tier) {
     material.positionNode = Fn(() => {
         // The free edge leans downwind (more in a strong wind) and ripples; the pinned edge holds.
         const free = flag.x;
-        const blow = u.windSpeed.mul(0.09).add(0.05);
+        const swell = sin(u.time.mul(1.85).sub(flag.y.mul(0.14))).mul(0.32).add(0.95);
+        const blow = u.windSpeed.mul(0.12).add(0.085).mul(swell);
         const ripple = sin(u.time.mul(u.windSpeed.mul(1.4).add(4.2)).sub(flag.y.mul(2.3))
             .add(positionGeometry.x.mul(3.0)));
         const lean = vec3(WIND[0], 0.0, WIND[1]).mul(blow.add(ripple.mul(0.07)));
@@ -151,7 +152,10 @@ export function createPennants(u, t, rail, tier) {
         const view = normalize(P.sub(u.eye));
         const through = clamp(dot(view, L), 0.0, 1.0);
         const glow = u.sun.mul(through.mul(through)).mul(0.35).mul(shadow).mul(u.sunUp);
-        const light = direct.add(glow).add(u.fill.mul(1.1)).add(u.bounce.mul(0.5)).add(u.moon);
+        // The cloth turns amber on the lamp side of each span after dark.
+        const lamplight = vec3(0.5, 0.19, 0.055).mul(u.lamps);
+        const light = direct.add(glow).add(u.fill.mul(1.32)).add(u.bounce.mul(0.5)).add(u.moon)
+            .add(lamplight);
         return vec4(aerial(u, P, attribute('aTint', 'vec3').mul(light)), 1.0);
     })();
     const mesh = new THREE.Mesh(geometry, material);
