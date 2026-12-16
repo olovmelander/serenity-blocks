@@ -14,12 +14,13 @@
  *   level=<n>                rest on level n's palette
  *   locks=<n>                before anything else, play n locks (the field holding their glass)
  *   event=lock|drop|clear|quad|twist|perfect|levelUp   fire a gameplay event...
- *         spin|b2b|crown|step|over|open                 (third pass: a twist with no lines, a
+ *         spin|b2b|crown|step|break|over|open           (a twist with no lines, a
  *                            back-to-back clear (b2bRun=<n> before it), a crowned arrival
  *                            (perfect clear after four lines), a chain's step (combo=<n> held,
- *                            then one more), the run's end, the run's end then a new run
+ *                            then one more), a broken chain, the run's end, the run's end then a new run
  *                            openAt=<s> later)
- *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
+ *         touch              a meditation tap at the supplied u and row
+ *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, cascade=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>, piece=I|O|T|S|Z|J|L, turns=<quarter turns>)
  *   mood=<x>                 move the warp's moods this far along their clock (0 calm, 1 torrent,
  *                            2 bloom, 3 tide; fractions melt)
@@ -52,39 +53,59 @@ function num(params, key, fallback = 0) {
     return Number.isFinite(v) ? v : fallback;
 }
 
-const BOARD_PX = 'min(clamp(220px, 22vw, 300px), (100vh - 250px) / 2)';
-
-/** A stand-in for the real solo layout (public/styles/main.css) with the real class names. */
+/** A stand-in for the solo well and queue (public/styles/keystone-solo.css).
+ * On phones the ledger sits below the well, leaving only a narrow strip
+ * above the queue. Read the resulting rects through the same path as play. */
 function mountBoardOverlay(withHud) {
     const root = document.createElement('div');
-    root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5';
+    root.id = 'warp-preview';
+    const style = document.createElement('style');
+    style.textContent = `
+        #warp-preview {
+            position: fixed; inset: 0; pointer-events: none; z-index: 5;
+            --queue: calc(clamp(30px, 6.2vh, 62px) + 10px);
+            --side: clamp(196px, 15vw, 240px);
+            --gap: clamp(20px, 2.4vw, 40px);
+            --well: clamp(140px, min((100vh - 96px - var(--queue)) * 0.425,
+                100vw - 2 * (16px + var(--side) + var(--gap))), 640px);
+            --top: max(74px, (100vh - var(--queue) - 2 * var(--well)) / 2);
+        }
+        #warp-preview .player-card, #warp-preview .single-player-stats-bar {
+            position: absolute; box-sizing: border-box;
+            background: rgb(13 15 38 / 88%); border: 1px solid #939ee65c; border-radius: 10px;
+        }
+        #warp-preview .player-card {
+            left: calc(50% - var(--well) / 2); top: var(--top);
+            width: var(--well); height: calc(var(--well) * 2 + var(--queue));
+        }
+        #warp-preview #single-player-game-canvas {
+            position: absolute; inset: var(--queue) 0 0; border-top: 1px solid #ffffff20;
+        }
+        #warp-preview .single-player-stats-bar {
+            top: calc(var(--top) + var(--queue)); height: min(34vh, 330px);
+            left: calc(50% + var(--well) / 2 + var(--gap)); width: var(--side);
+        }
+        @media (max-aspect-ratio: 1/1) {
+            #warp-preview {
+                --strip: clamp(52px, 7vh, 66px);
+                --well: min(100vw - 32px, (100vh - 98px - var(--queue) - var(--strip)) / 2);
+                --top: max(64px, (100vh - var(--queue) - var(--strip) - 12px - 2 * var(--well)) / 2);
+            }
+            #warp-preview .single-player-stats-bar {
+                left: calc(50% - var(--well) / 2); width: var(--well); height: var(--strip);
+                top: calc(var(--top) + var(--well) * 2 + var(--queue) + 12px);
+            }
+        }`;
     const card = document.createElement('div');
     card.className = 'player-card';
     card.dataset.player = 'solo';
-    card.style.cssText = [
-        'position:absolute', 'left:50%', 'top:50%',
-        `width:calc(${BOARD_PX} * 1.19)`,
-        `height:calc(2 * ${BOARD_PX} + 158px)`,
-        'transform:translate(-50%, -50%)', 'background:rgba(21,26,35,0.866)',
-        'border:1px solid rgba(139,92,246,0.45)', 'border-radius:20px',
-    ].join(';');
     const board = document.createElement('div');
     board.id = 'single-player-game-canvas';
-    board.style.cssText = [
-        'position:absolute', 'left:50%', 'bottom:24px', `width:calc(${BOARD_PX})`, `height:calc(2 * ${BOARD_PX})`,
-        'transform:translateX(-50%)', 'border:1px solid rgba(255,255,255,0.08)',
-    ].join(';');
     card.append(board);
-    root.append(card);
+    root.append(style, card);
     if (withHud) {
         const hud = document.createElement('div');
         hud.className = 'single-player-stats-bar';
-        hud.style.cssText = [
-            'position:absolute', 'top:25%', 'height:50%',
-            'left:calc(50% + min(max(300px, min(35vw, 400px)), (100vh - 200px) / 2) / 2 + 60px)',
-            'width:140px',
-            'background:rgba(14,11,26,0.8)', 'border:1px solid rgba(150,110,255,0.25)', 'border-radius:10px',
-        ].join(';');
         root.append(hud);
     }
     document.body.appendChild(root);
@@ -121,12 +142,16 @@ const DEMO_SCRIPT = [
     [16.6, 'lock', { rows: [11, 10], u: 0.9 }], [17.6, 'lock', { rows: [5, 4], u: 0.05 }],
     [18.6, 'lock', { rows: [19, 18, 17, 16], u: 0.95, hardDrop: true }],
     [18.6, 'clear', { rows: [19, 18, 17, 16], lines: 4, combo: 1 }],
+    [24.0, 'level', { level: 2 }],
     [28.0, 'lock', { rows: [19], u: 0.45 }], [29.0, 'lock', { rows: [13, 12], u: 0.7 }],
     [30.0, 'lock', { rows: [18], u: 0.25, hardDrop: true }],
     [30.0, 'clear', {
-        rows: [19, 18], lines: 2, twist: true, combo: 1,
+        rows: [19, 18], lines: 2, twist: true, b2b: true, combo: 1,
     }],
     [32.0, 'lock', { rows: [7], u: 0.5 }],
+    [33.0, 'clear', {
+        rows: [19, 18, 17, 16], lines: 4, perfect: true, combo: 1,
+    }],
 ];
 
 export function create({
@@ -230,7 +255,9 @@ export function create({
             world.onLock({
                 rows: [row, row - 1], u, hardDrop: true, color: eventColor, cells,
             });
-        } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
+        } else if (eventName === 'clear') {
+            world.onClear({ rows: bottom(lines), lines, cascade: num(params, 'cascade', 1) });
+        } else if (eventName === 'touch') world.onClear({ screen: { x: u, y: (row + 0.5) / 20 } });
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
         else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
         else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
@@ -243,6 +270,7 @@ export function create({
             world.onClear({ rows: bottom(4), lines: 4 });
             world.onPerfect();
         } else if (eventName === 'step') world.onCombo(holdCombo + 1);
+        else if (eventName === 'break') world.onCombo(0);
         else if (eventName === 'over' || eventName === 'open') world.onGameOver();
     };
 
@@ -309,7 +337,8 @@ export function create({
                 world.onLock({
                     ...detail, color: PIECE_COLORS[demoPiece % PIECE_COLORS.length], cells: turned(k, demoPiece),
                 });
-            } else {
+            } else if (verb === 'level') world.levelUp(detail.level);
+            else {
                 world.onClear(detail);
                 world.onCombo(detail.combo);
             }
@@ -318,7 +347,7 @@ export function create({
         // A chain that is not continued breaks on the next lock that clears nothing.
         if (local > 11.6 && local < 18.6 && world.combo > 0) world.onCombo(0);
         if (local > 22 && local < 30 && world.combo > 0) world.onCombo(0);
-        if (local > 32 && world.combo > 0) world.onCombo(0);
+        if (local > 32 && local < 33 && world.combo > 0) world.onCombo(0);
     };
 
     return {

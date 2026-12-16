@@ -12,21 +12,20 @@
  *
  *   lock     the piece lifts off the board in glass, in its own shape, orientation and colour,
  *            white hot; it comes out at the card's edge with a flare and a ripple through
- *            space, cools to stained glass and joins the current. A hard drop hits harder.
+ *            space, cools to stained glass and joins the current. A hard drop splits its
+ *            light into two flanking streams.
  *   clear    the throat breathes out: one ring of light per line leaves its rim and crosses
  *            the sky, and every piece flares as a ring passes through it; the cleared rows
  *            send streams of light from the card into the throat; and one piece per line, the
  *            nearest the gate, falls in — drawn out into a streak of its colour, a flash on
  *            the rim as it goes.
- *   combo    each step of a chain winds the warp up: the current runs faster, the arms wind
- *            tighter and flow in quicker, the near stars draw out into trails, the dust
- *            streams, the glass glows from within, and a ring in the nebula's own colour
- *            leaves the rim.
+ *   combo    each step lights the arms from the outside in. The current runs faster,
+ *            the near stars draw out into trails and the glass glows from within.
+ *            When a long chain breaks, a slow wave leaves the rim.
  *   four     the warp holds its breath, then the throat opens round us: we fall through,
  *            rings of its light rushing past, and come out under the sky we saw in it.
  *   twist   the vortex twists round the gate and springs back; the glass tumbles.
- *   level    the sky moves one palette along its line of six, and a slow ring of the new
- *            colour leaves the rim.
+ *   level    the sky moves one palette along its line of six as petals open in the new light.
  *   time     by itself, with no level change, the sky drifts along the same line: one palette
  *            every PALETTE_STEP seconds, there and back. The two simply add.
  *
@@ -94,6 +93,7 @@ import {
     HUSH_HOLD,
     JOURNEY,
     JUMP_AFTERGLOW,
+    JUMP_EXIT,
     JUMP_TUNNEL,
     JUMP_TUNNEL_PERFECT,
     LAUNCH_BOOST,
@@ -145,7 +145,7 @@ import { GAS_SEED, GAS_SIZE } from './serenity-warp-bake.js';
 import { WIND_REST, WIND_WARP, createSky } from './serenity-warp-sky.js';
 import { createGlassSteps, matchShape } from './serenity-warp-glass.js';
 import { MOTE_DEPTH, STAR_DEPTH, createStreakField } from './serenity-warp-stars.js';
-import { createFlares, createStreams } from './serenity-warp-fx.js';
+import { createFlares, createStreams, createWakes } from './serenity-warp-fx.js';
 import {
     BOARD_GRID, boardFor, boardPoint, cardUnion, fallbackLayout,
 } from './serenity-warp-composition.js';
@@ -197,7 +197,7 @@ const PULL_TRIES = 4;
 const BEAT_SLOW = 1.1;
 const BEAT_FAST = 1.9;
 
-const PARTS = ['sky', 'glass', 'stars', 'motes', 'streams', 'flares'];
+const PARTS = ['sky', 'glass', 'wakes', 'stars', 'motes', 'streams', 'flares'];
 const KEYS = PALETTE_KEYS;
 
 /** The theme's own piece colours, for the pieces that drift by themselves. */
@@ -265,6 +265,7 @@ export class SerenityWarpWorld {
         this.u = null;
         this.sky = null;
         this.glass = null;
+        this.wakes = null;
         this.stars = null;
         this.motes = null;
         this.streams = null;
@@ -336,6 +337,7 @@ export class SerenityWarpWorld {
             punch: 0, level: 0, fever: 0, stage: 0,
         };
         this._rim = [1, 1, 1];
+        this._ember = new THREE.Vector3(1, 0.21, 0.055);
         /** The shapes events throw round the gate (serenity-warp-living.js FORM_KINDS). */
         this.formSlots = Array.from({ length: FORM_SLOTS }, () => ({
             kind: 0, birth: -1e6, strength: 0, rgb: [1, 1, 1], seed: 0, params: [0, 0, 0, 0],
@@ -396,6 +398,7 @@ export class SerenityWarpWorld {
         this.prevJumpLength = JUMP_TUNNEL;
         /** How many times the jump running now was deepened (a quad inside it, its crown). */
         this.jumpDepth = 0;
+        this.crownStart = Infinity;
         this.jumpClock = 0;
         this.jumps = 0;
         /** The run's falls through the throat, remembered for a while: the gate stands wider after. */
@@ -492,6 +495,8 @@ export class SerenityWarpWorld {
         yield 'textures and sky';
         this.glass = yield* createGlassSteps(u, { count: this.capacity, bevel: tier.bevel });
         this.addPart('glass', this.glass);
+        this.wakes = createWakes(u, this.capacity);
+        this.addPart('wakes', this.wakes);
         yield 'glass';
         this.stars = createStreakField(u, { count: tier.stars, kind: 'stars', seed: this.seed + 11 });
         this.addPart('stars', this.stars);
@@ -540,11 +545,11 @@ export class SerenityWarpWorld {
     setLayout(rects, aspect) {
         if (Number.isFinite(aspect) && aspect > 0 && aspect !== this.aspect) {
             this.aspect = aspect;
-            this.compose();
             this.updatePixelAngle();
         }
         this.layoutLive = Boolean(rects);
         this.layout = rects || fallbackLayout(this.aspect * 1000, 1000);
+        this.compose();
     }
 
     setReducedMotion(reduced) {
@@ -639,9 +644,24 @@ export class SerenityWarpWorld {
 
     /** Where the composition wants the gate for this aspect. */
     compose() {
-        this.anchors = gateAnchors(this.aspect);
-        this.heart.x = this.anchors.x;
-        this.heart.y = this.anchors.y;
+        const a = gateAnchors(this.aspect);
+        const card = this.layoutLive && this.layout.cards[0];
+        if (card && this.layout.cards.length === 1 && this.aspect < 1.2) {
+            // The queue is part of the card. A phone has a narrow strip ABOVE it,
+            // while a tablet usually has more sky beside the well. Compare in frame
+            // heights, then fit the angular radius at the off-axis projection.
+            const tanV = Math.tan(fovForAspect(this.aspect) * DEG * 0.5);
+            const side = card.x0 * this.aspect;
+            const above = side < Math.max(0.13, card.y0);
+            a.x = above ? 0.44 : Math.min(0.215, card.x0 * 0.5);
+            a.y = above ? Math.min(0.13, Math.max(0.024, card.y0 * 0.5)) : 0.42;
+            const halfGap = above ? a.y : a.x * this.aspect;
+            const slope = (above ? 1 - 2 * a.y : (1 - 2 * a.x) * this.aspect) * tanV;
+            a.radius = Math.min(a.radius, (1.54 * halfGap * tanV) / (1 + slope * slope));
+        }
+        this.anchors = a;
+        this.heart.x = a.x;
+        this.heart.y = a.y;
     }
 
     /**
@@ -679,7 +699,8 @@ export class SerenityWarpWorld {
         const t = sim.time;
         // The staged gameplay is flushed between this and update(): it must carry this frame's time.
         this.time = t;
-        const calm = this.reducedMotion ? 0 : 1;
+        // Keep the eye of a small gate inside its strip, even at full pointer tilt.
+        const calm = this.reducedMotion ? 0 : Math.min(1, this.anchors.radius / (GATE.radiusPortrait * DEG));
         const phase = this.jumpPhaseAt(t);
         const share = Math.min(1, this.warp / 0.9);
         // The heat of play leans us toward the gate: a fever widens the lens as it pulls, and
@@ -912,7 +933,12 @@ export class SerenityWarpWorld {
         const piece = this.pieces[slot];
         const rand = mulberry32(this.seed + (this.spawned + 1) * 7919);
         this.spawned += 1;
-        const key = SHAPE_KEYS[Math.floor(rand() * SHAPE_KEYS.length) % SHAPE_KEYS.length];
+        // Deal a full colour set before repeating. The offset and stride change per
+        // group of seven, independently of the random tumble on each piece.
+        const group = Math.floor((this.spawned - 1) / SHAPE_KEYS.length);
+        const deck = mulberry32(this.seed + group * 1093);
+        const stride = 1 + Math.floor(deck() * (SHAPE_KEYS.length - 1));
+        const key = SHAPE_KEYS[(Math.floor(deck() * SHAPE_KEYS.length) + this.spawned * stride) % SHAPE_KEYS.length];
         const cells = cellsFromMatrix(SHAPES[key]);
         packCells(cells, piece.codes);
         piece.shape = SHAPE_KEYS.indexOf(key);
@@ -921,11 +947,14 @@ export class SerenityWarpWorld {
         piece.rgb = pieceColor(AMBIENT_COLORS[SHAPE_KEYS.indexOf(key)]);
         piece.seed = rand() * 7;
         piece.lock = false;
-        // Not straight across the card: the right side's arc behind it is left to locks.
-        const phi = rand() * Math.PI * 2;
-        const depth = 5.5 + rand() * 9;
+        // One in four flies in across the open sky, the rest approach from all sides.
+        const sweep = this.spawned % 4 === 1;
+        const spin = rand() < 0.5 ? -1 : 1;
+        const axisAngle = this.anchors.y < 0.25 ? -Math.PI * 0.5 : 0;
+        const phi = sweep ? axisAngle - spin * (0.03 + rand() * 0.16) : rand() * TAU;
+        const depth = (sweep ? 6.2 : 7.8) + rand() * (sweep ? 3.2 : 7.4);
         piece.start = {
-            theta0: this.edgeAngle(phi, depth, piece.extent), phi0: phi, depth0: depth, spin: rand() < 0.5 ? -1 : 1,
+            theta0: this.edgeAngle(phi, depth, piece.extent), phi0: phi, depth0: depth, spin, sweep,
         };
         piece.s = progress;
         piece.scale = CELL * (0.85 + rand() * 0.45);
@@ -937,7 +966,7 @@ export class SerenityWarpWorld {
         const n = Math.hypot(ax[0], ax[1], ax[2]) || 1;
         piece.axis = [ax[0] / n, ax[1] / n, ax[2] / n];
         quatAxis(piece.axis[0], piece.axis[1], piece.axis[2], rand() * Math.PI * 2, piece.q0);
-        piece.rate = 0.08 + rand() * 0.16;
+        piece.rate = 0.115 + rand() * 0.21;
         piece.tumble = piece.rate * progress * JOURNEY;
         piece.fallStart = Infinity;
         piece.live = true;
@@ -970,6 +999,7 @@ export class SerenityWarpWorld {
         let boardCell = 0.035;
         let ex;
         let ey;
+        const overhead = !screen && this.layoutLive && this.anchors.y < 0.2;
         if (screen && Number.isFinite(screen.x) && Number.isFinite(screen.y)) {
             px = screen.x;
             py = screen.y;
@@ -985,26 +1015,51 @@ export class SerenityWarpWorld {
                 boardCell = (board.y1 - board.y0) / BOARD_GRID.rows;
             }
             // It comes out of its own card's edge, on the way to the gate.
-            this.cardExit(px, py, this.cardFor(board), this._point);
+            const card = this.cardFor(board);
+            this.cardExit(px, py, card, this._point);
             ex = this._point.x;
             ey = this._point.y;
+            if (card && overhead) {
+                // In the thin strip above the queue all exit rays converge on the
+                // core. Fan them out on either side, leaving the gate itself clear.
+                let side = Math.sign(u - 0.5);
+                if (Math.abs(u - 0.5) <= 0.05) side = this.counts.locks % 2 ? -1 : 1;
+                const offset = 0.2 + 0.28 * Math.abs(u - 0.5);
+                ex = clamp01(this.heart.x + side * offset);
+                ey = card.y0;
+            }
         }
         // The shape it locked as, and how many quarter turns from its spawn orientation.
         const matched = (cells && cells.length >= 8 ? matchShape(Array.from(cells)) : null) || { shape: 2, turns: 0 };
         const own = cellsFromMatrix(SHAPES[SHAPE_KEYS[matched.shape]]);
         let extent = 0;
         for (let i = 0; i < 8; i += 2) extent = Math.max(extent, Math.abs(own[i]) + 0.5, Math.abs(own[i + 1]) + 0.5);
-        // As large as the board's own cells, and a little more, whatever the layout.
+        // Size the echo from the live cells, within bounds.
         const fit = boardCell * 2 * this._tanV * BIRTH_DEPTH * BIRTH_SIZE;
-        const scale = Math.max(CELL * 0.55, Math.min(CELL, fit)) * (hardDrop ? 1.08 : 1);
+        const scale = Math.max(CELL * 0.55, Math.min(CELL * 0.83, fit)) * (hardDrop ? 1.08 : 1);
         // Clear of the card: on toward the gate by the piece's own half-size and a little more.
         const frameCell = (scale / BIRTH_DEPTH) / (2 * this._tanV);
         const dx = (this.heart.x - ex) * this.aspect;
         const dy = this.heart.y - ey;
         const away = Math.hypot(dx, dy) || 1;
         const clear = Math.min(away * 0.55, frameCell * (extent + 0.6) * 1.15);
-        const bx = ex + ((dx / away) * clear) / this.aspect;
-        const by = ey + (dy / away) * clear;
+        const bx = overhead ? ex : ex + ((dx / away) * clear) / this.aspect;
+        let by = overhead ? this.heart.y : ey + (dy / away) * clear;
+        if (this.layoutLive && !screen && !overhead && !this.reducedMotion) {
+            // Quick drops in the same column would land on top of one another.
+            // Keep the exit on the row, but fan the destinations along the wall.
+            let neighbours = 0;
+            for (const other of this.pieces) {
+                if (!other.live || !other.lock || t - other.birth > 1.65) continue;
+                if (Math.abs(other.exitY - ey) < frameCell * 2.4 && Math.abs(other.exitX - ex) < 0.05) neighbours++;
+            }
+            if (neighbours) {
+                const gap = Math.min(0.115, frameCell * 2.5);
+                const step = Math.min(2, Math.ceil(neighbours / 2)) * gap;
+                const shift = (neighbours % 2 ? -1 : 1) * (by < 0.5 ? -step : step);
+                by = Math.max(0.075, Math.min(0.925, by + shift));
+            }
+        }
 
         const slot = this.freeSlot();
         if (slot < 0) return;
@@ -1016,6 +1071,8 @@ export class SerenityWarpWorld {
         piece.rgb = rgb;
         piece.seed = (this.counts.locks * 0.618) % 7;
         piece.lock = true;
+        piece.exitX = ex;
+        piece.exitY = ey;
         // Where it settles, in the gate's frame.
         const at = this.screenToWorld(bx, by, BIRTH_DEPTH, [0, 0, 0]);
         worldToPlace(at[0], at[1], at[2], this._place);
@@ -1055,7 +1112,10 @@ export class SerenityWarpWorld {
         const out = this._ray.set(bx * 2 - 1, 1 - by * 2, 0.5).unproject(lens).sub(lens.position).normalize();
         this.flares?.fire(ex, ey, rgb, t + piece.flight * 0.55, hardDrop ? 0.13 : 0.085, hardDrop ? 2.4 : 1.4);
         this.ripple(t + piece.flight * 0.6, [out.x, out.y, out.z], rgb, hardDrop ? 1.2 : 0.7);
-        if (hardDrop) this.schedule(t, 'kick', 0.5);
+        if (hardDrop) {
+            this.streams?.impact(ex, ey, rgb, t + 0.04, this.reducedMotion ? 0.55 : 1.4);
+            this.schedule(t, 'kick', 0.5);
+        }
         this.tintFlash(hardDrop ? 0.06 : 0.025, rgb);
         this.boost = Math.min(2, this.boost + (hardDrop ? 0.08 : 0.04));
         this.pace.lock({ hardDrop }, t);
@@ -1145,9 +1205,13 @@ export class SerenityWarpWorld {
         const build = 1 + 0.2 * depth;
         const strength = Math.min(1.7, (0.75 + 0.12 * n) * build);
         const rings = Math.min(5, (perfect ? 4 : n) + (depth > 0 ? 1 : 0));
-        const spacing = 0.12 / (1 + 0.2 * depth);
+        const spacing = 0.14 / (1 + 0.2 * depth);
+        // The first crest carries the gate light, the second the nebula, the
+        // third a warm glint. Cascades advance through those colours as well.
+        const spectrum = [rgb, this.accentLight(0.09), [1, 0.56, 0.16], [...WARPLIGHT]];
+        const ray = (i) => spectrum[(i + depth) % spectrum.length];
         for (let i = 0; i < rings; i++) {
-            this.schedule(at + i * spacing, 'wave', { rgb: [...rgb], strength, slow: 1 });
+            this.schedule(at + i * spacing, 'wave', { rgb: ray(i), strength, slow: 1 });
         }
         const pulls = quad ? 0 : n + Math.min(depth, 3);
         const fallFor = FALL_PULLED / (1 + 0.18 * depth);
@@ -1164,13 +1228,18 @@ export class SerenityWarpWorld {
         // ── The cleared rows send streams of light into the throat ──
         const board = boardFor(this.layout, player);
         const ownCard = this.cardFor(board);
-        if (board && ownCard && this.streams && !screen) {
+        if (screen && Number.isFinite(screen.x) && Number.isFinite(screen.y)) {
+            // A meditation tap supplies a position, with no row or card. The
+            // director reuses its point, so copy its coordinates into the pools now.
+            this.flares?.fire(screen.x, screen.y, rgb, t, 0.15, 1.65);
+            this.streams?.fire([screen], rgb, t, this.reducedMotion ? 0.45 : 0.9);
+        } else if (board && ownCard && this.streams) {
             const list = Array.isArray(rows) && rows.length ? rows : Array.from({ length: n }, (_, i) => 19 - i);
             const points = [];
             for (let i = 0; i < list.length && i < 4; i++) {
                 boardPoint(board, 0.5, list[i], this._point);
                 this.cardExit(this._point.x, this._point.y, ownCard, this._point);
-                points.push({ x: this._point.x, y: this._point.y });
+                points.push({ x: this._point.x, y: this._point.y, rgb: ray(i) });
             }
             this.streams.fire(points, rgb, t, Math.min(1.5, (0.75 + 0.18 * n) * (1 + 0.15 * depth)));
         }
@@ -1199,7 +1268,8 @@ export class SerenityWarpWorld {
             this.kick = Math.max(this.kick, 0.3);
             this.pinwheel(at, Math.min(1.4, 0.95 + 0.12 * n));
         }
-        if (b2b) this.backToBack(at);
+        // Let the cross stand clear of the rim before a quad opens it.
+        if (b2b) this.backToBack(t);
         else if (depth === 0) this.b2bRun = 0;
         this.counts.clears += 1;
     }
@@ -1234,14 +1304,14 @@ export class SerenityWarpWorld {
         this.counts.b2b += 1;
     }
 
-    /** A twist that cleared nothing: a small twist of the vortex, the glass turning over, one faint ring. */
+    /** A twist without lines turns over the glass and winds up a compact three-arm spiral. */
     onSpin() {
         if (!this.u) return;
         const t = this.time;
         this.twistVelocity += 0.45;
         this.tumbleBoost = Math.max(this.tumbleBoost, 0.9);
         this.kick = Math.max(this.kick, 0.15);
-        this.pinwheel(t, 0.55);
+        this.pinwheel(t, 0.75, true);
         this.pace.spin(t);
         this.counts.spins += 1;
     }
@@ -1278,6 +1348,7 @@ export class SerenityWarpWorld {
      */
     enterThroat(time, { length, perfect = false, crown = false }) {
         if (this.inTunnel(time)) {
+            if (perfect) this.crownStart = Math.min(this.crownStart, time);
             const since = time - this.jumpStart;
             const want = crown ? this.jumpLength + CROWN_STRETCH : since + length * JUMP_STRETCH;
             this.jumpLength = Math.min(JUMP_LONGEST, Math.max(this.jumpLength, want));
@@ -1295,6 +1366,10 @@ export class SerenityWarpWorld {
         this.jumpStart = time;
         this.jumpLength = length;
         this.jumpDepth = crown ? 1 : 0;
+        this.crownStart = perfect ? time : Infinity;
+        // Wrap the tunnel clock between flights. A wrap inside a flight would
+        // move every streak at once, as individual lanes have different speeds.
+        if (time >= this.prevJumpStart + this.prevJumpLength + JUMP_EXIT) this.jumpClock = 0;
         this.tintFlash(0.5);
         this.kick = Math.max(this.kick, 0.9);
         // The older half of the glass goes in first.
@@ -1340,7 +1415,7 @@ export class SerenityWarpWorld {
         if (perfect) {
             // Crowned: a corona of rays bursts out of the gate across the whole sky, in the gate's
             // own light warmed toward gold (a frame-wide light: Reduce flashing keeps a share of it).
-            const gold = [0, 1, 2].map((c) => gate[c] * 0.55 + [1.0, 0.8, 0.45][c] * 0.45);
+            const gold = [1.0, 0.54, 0.12];
             this.addForm(FORM_KINDS.corona, time + 0.08, {
                 strength: 1.25 * flashScale(),
                 rgb: gold,
@@ -1384,10 +1459,13 @@ export class SerenityWarpWorld {
     }
 
     /** A twist's open pinwheel, turning the way the vortex twists (alternating, as the vortex does). */
-    pinwheel(time, strength) {
+    pinwheel(time, strength, compact = false) {
         const way = this.counts.spins + this.counts.clears;
         this.addForm(FORM_KINDS.pinwheel, time, {
-            strength, rgb: this.accentLight(0.2), seed: (way * 0.437) % 1, params: [way % 2 ? -1 : 1, 0, 0, 0],
+            strength,
+            rgb: this.accentLight(0.1),
+            seed: (way * 0.437) % 1,
+            params: [way % 2 ? -1 : 1, compact ? 1 : 0, 0, 0],
         });
     }
 
@@ -1415,6 +1493,7 @@ export class SerenityWarpWorld {
         if (closed > 1e-3 && this.reopenStart === Infinity) {
             this.reopenFrom = closed;
             this.reopenStart = this.time;
+            this.addSurge(this.time, 0.8 * closed);
         }
     }
 
@@ -1450,7 +1529,7 @@ export class SerenityWarpWorld {
 
     /**
      * A new level: the sky moves one palette along (it also drifts there by itself, a step every
-     * PALETTE_STEP seconds), and a slow ring of the new colour leaves the rim.
+     * PALETTE_STEP seconds), and a lotus opens in the new light.
      */
     levelUp(level, { silent = false } = {}) {
         this.level = Math.max(1, Math.round(Number(level) || 1));
@@ -1528,8 +1607,9 @@ export class SerenityWarpWorld {
             // A lock's piece is launched: it clears the card's edge quickly, then drifts.
             const launch = p.lock ? 1 + LAUNCH_BOOST * Math.exp(-(age - p.flight) / LAUNCH_EASE) : 1;
             p.s += run * launch;
-            const ramp = p.lock ? smooth(0.6, 3.2, age - p.flight) : 1;
-            p.tumble += dt * (p.rate * ramp + this.tumbleBoost * 0.9 + (this.tumbleHeat || 0));
+            const ramp = p.lock ? smooth(0.12, 1.6, age - p.flight) : 1;
+            p.tumble += dt * ((p.rate * ramp * (1 + this.warp * 0.85) + this.tumbleBoost * 0.9 + (this.tumbleHeat || 0))
+                * (this.reducedMotion ? 0.28 : 1));
             if (p.s >= FALL_AT) this.startFall(p, t, FALL_NATURAL);
         }
         // Keep room for the next lock: when the field is full the piece furthest along goes in.
@@ -1569,6 +1649,7 @@ export class SerenityWarpWorld {
         const charge = Math.min(1, this.warp / 0.9) * 0.7 + this.surge * 0.3
             + smooth(0.45, 0.85, this.heat.level) * 0.2 + this.heat.fever * 0.35;
         glass.begin();
+        this.wakes.begin();
         for (let i = 0; i < cap; i++) {
             const p = this.pieces[i];
             if (!p.live) continue;
@@ -1614,18 +1695,32 @@ export class SerenityWarpWorld {
             quatAxis(p.axis[0], p.axis[1], p.axis[2], p.tumble, this._qa);
             quatMul(this._qa, p.q0, w.turn);
             w.shape = p.shape;
-            w.scale = scale;
+            // Keep the glass in proportion to the gate on a narrow phone, even
+            // when a landscape board is rotated with pieces already in flight.
+            w.scale = scale * Math.min(1, this.anchors.radius / (GATE.radiusPortrait * DEG));
             w.rgb = p.rgb;
             w.charge = p.charge;
             w.hot = p.lock ? Math.min(1.2, p.hot * Math.exp(-Math.max(0, age - p.flight * 0.5) / BIRTH_COOL)) : 0;
             w.fall = fall;
             w.seed = p.seed;
             glass.write(w);
+            // Sample an earlier point of the orbit analytically. During a fall
+            // the tail follows the last stretch of orbit into the dive, avoiding
+            // a pop or a history buffer when we seek, resize or recycle a slot.
+            if (!this.reducedMotion && age >= p.flight) {
+                const length = 0.066 + 0.038 * this.warp;
+                const trail = fall / 0.42;
+                if (trail < 1) pathAt(p.start, p.s - length * (1 - trail), place);
+                else this.placeOf(p, t - p.fallLength * 0.42, place);
+                const glow = (0.32 + p.charge * 0.47 + fall * 2.4) * (1 - smooth(0.58, 1, fall));
+                this.wakes.write(p, place, w.scale, glow);
+            }
             p.place[0] = w.place[0];
             p.place[1] = w.place[1];
             p.place[2] = w.place[2];
         }
         glass.commit();
+        this.wakes.commit();
     }
 
     /** Write the waves and ripples as they stand at this moment. */
@@ -1894,7 +1989,9 @@ export class SerenityWarpWorld {
         this.drift += this.speed * dt;
         this.moteRun += dt * (this.speed * 0.6 + 0.35 * this.current);
         // The tunnel rushes faster each time a jump is fed (four lines inside it, its crown).
-        this.jumpClock = (this.jumpClock + dt * (1 + 0.45 * Math.min(3, this.jumpDepth) + 0.3 * fever)) % 64;
+        if (t < this.jumpStart + this.jumpLength + JUMP_EXIT) {
+            this.jumpClock += dt * (calm ? 0.24 : 1) * (1 + 0.45 * Math.min(3, this.jumpDepth) + 0.3 * fever);
+        }
         if (phase === 0 && t - this.jumpStart > this.jumpLength) this.thereMix *= Math.exp(-dt / 2.5);
         else if (phase > 0) this.thereMix = Math.max(this.thereMix, smooth(0.35, 0.95, (t - this.jumpStart) / this.jumpLength));
         // The glass turns over in a fever, as if the current had grown rough.
@@ -1942,6 +2039,7 @@ export class SerenityWarpWorld {
         u.breath.value = this.breath;
         u.jump.value = phase;
         u.jumpClock.value = this.jumpClock;
+        u.crown.value = phase * smooth(0, 0.36, t - this.crownStart);
         u.gateRadius.value = this.gateRadiusAt(t);
         // In a fever the photon ring beats in the nebula's third colour, a heartbeat that quickens
         // with it (held steady under Reduce flashing). The strongest flash on the rim leads its colour.
@@ -1960,8 +2058,9 @@ export class SerenityWarpWorld {
         // colours), and every event's punch pulses it on a floor that rapid play holds up.
         u.gateGain.value = (1 + this.warp * 0.8 + this.surge * 0.6 + (this.flash * 1.5 + punch * 0.2) * fs
             + rim * 0.4 + beat * 0.2 + warm * 0.08 + hot * 0.1 + fever * 0.12) * (1 + (CLOSED_LIGHT - 1) * closed);
-        u.rimFlash.value = Math.min(1, Math.max(rim, beat));
+        u.rimFlash.value = Math.min(1, Math.max(rim, beat, closed));
         u.rimTint.value.set(this._rim[0], this._rim[1], this._rim[2]);
+        if (closed > 0) u.rimTint.value.lerp(this._ember, closed);
         const p = this._palette;
         const q = this._there;
         u.glow.value.set(p.glow[0], p.glow[1], p.glow[2]);
@@ -1970,8 +2069,14 @@ export class SerenityWarpWorld {
         u.dust.value.set(p.dust[0], p.dust[1], p.dust[2]);
         u.gateCol.value.set(p.gate[0], p.gate[1], p.gate[2]);
         u.skyCol.value.set(p.sky[0], p.sky[1], p.sky[2]);
-        u.starTint.value.set(p.star[0], p.star[1], p.star[2]);
         u.thereGlow.value.set(q.glow[0], q.glow[1], q.glow[2]);
+        if (closed > 0) {
+            // Leave a single ember in a cold sky while the game-over panel is up.
+            u.glow.value.multiplyScalar(1 - 0.6 * closed);
+            u.accent.value.multiplyScalar(1 - 0.82 * closed);
+            u.thereGlow.value.multiplyScalar(1 - 0.72 * closed);
+        }
+        u.starTint.value.set(p.star[0], p.star[1], p.star[2]);
         u.thereDeep.value.set(q.deep[0], q.deep[1], q.deep[2]);
         u.thereAccent.value.set(q.accent[0], q.accent[1], q.accent[2]);
         u.thereGate.value.set(q.gate[0], q.gate[1], q.gate[2]);
@@ -2108,6 +2213,7 @@ export class SerenityWarpWorld {
         this.parts = {};
         this.sky = null;
         this.glass = null;
+        this.wakes = null;
         this.stars = null;
         this.motes = null;
         this.streams = null;

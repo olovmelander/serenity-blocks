@@ -1403,7 +1403,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'void-ember, voltage-storm, waves, winter, wolfhour, wolfhour-lunar-sigil',
         description: 'Replay a gameplay reaction in the selected preview.',
         values: 'Effect-specific cue, commonly lock, clear, combo, quad, twist, perfect or levelUp (Koi '
-            + 'Pond, Serenity Warp, Stellar Drift and Stellar Velocity: lock, '
+            + 'Pond, Stellar Drift and Stellar Velocity: lock, '
             + 'drop, clear, quad, twist, perfect, levelUp; Void Ember: lock, drop, clear, quad, twist, '
             + 'spin, perfect, crown, levelUp, over, cascade, b2b, combo; '
             + 'Supernova: lock, drop, clear, quad, twist, spin, b2b, '
@@ -1411,6 +1411,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'twist, spin, b2b, cascade, perfect, crown, levelUp, break, over; '
             + 'Stillwater and Moonlit Greenhouse: lock, drop, clear, '
             + 'quad, twist, perfect, levelUp, break); cue names are case-sensitive in most effects. '
+            + 'Serenity Warp accepts lock, drop, clear, quad, twist, spin, perfect, crown, b2b, step, break, '
+            + 'touch, levelUp, over and open. Use combo to set the chain before a step or break. '
             + 'Star Cradle accepts lock, drop, clear, cascade, quad, crown, twist, spin, b2b, tspinb2b, '
             + 'perfect, break, levelUp, happen and gameover. Set combo to the depth of a cascade. '
             + 'Waves accepts lock, drop, clear, quad, twist, spin, b2b, cascade, perfect, levelUp, incoming, '
@@ -4378,15 +4380,18 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'cascade',
         category: 'Playground',
-        scope: 'playground.html — himalayan-peak, rainbark',
-        description: 'Set the cascade depth of the previewed clear. Each wave travels farther down the Himalayan face or drops a second sheet in Rainbark.',
+        scope: 'playground.html — himalayan-peak, rainbark, serenity-warp',
+        description: 'Set the cascade depth of the previewed clear. In Serenity Warp each wave advances the '
+            + 'colour of the crests and pulls more glass into the gate. Each wave travels farther down the '
+            + 'Himalayan face or drops a second sheet in Rainbark.',
         values: 'Whole waves, 1 or more.',
-        defaultValue: '3 in Himalayan Peak and 1 in Rainbark.',
+        defaultValue: '3 in Himalayan Peak and 1 in Rainbark and Serenity Warp.',
         example: 'cascade=2',
-        notes: 'Use event=cascade in Himalayan Peak and event=clear in Rainbark.',
+        notes: 'Use event=cascade in Himalayan Peak and event=clear in Rainbark or Serenity Warp.',
         sources: [
             'src/playground/effects/himalayan-peak.effect.js',
             'src/playground/effects/rainbark.effect.js',
+            'src/playground/effects/serenity-warp.effect.js',
         ],
     },
     {

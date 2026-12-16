@@ -47,6 +47,7 @@ import {
     refract,
     select,
     sign,
+    smoothstep,
     step,
     varying,
     vec2,
@@ -68,8 +69,8 @@ export const GLASS_REST_PEAK = 2.6;
 export const GLASS_IOR = 1.5;
 export const GLASS_ABSORB = 1.6;
 /** How far the rounded edge reaches in from a face (cells), and the radius of a corner seen face on. */
-export const PIECE_BEVEL = 0.1;
-export const PIECE_CORNER = 0.14;
+export const PIECE_BEVEL = 0.135;
+export const PIECE_CORNER = 0.17;
 /** How long the pieces' solids are cut before the build yields to the page, at a shape's end (ms). */
 const GLASS_SLICE_MS = 6;
 
@@ -322,14 +323,18 @@ export function* createGlassSteps(u, { count = 24, bevel = 3 } = {}) {
         const key = clamp(toward.add(0.45).div(1.45), 0.0, 1.0);
         const keyLight = u.gateCol.mul(key.mul(key).mul(0.75)).mul(u.gateGain);
         const top = clamp(dot(N, TOP_LIGHT), 0.0, 1.0);
-        const sky = mix(u.deep, u.glow, N.y.mul(0.5).add(0.5)).mul(0.14).add(0.12);
-        const own = float(0.34).add(charge.mul(1.1));
-        const body = rgb.mul(keyLight.add(sky).add(top.mul(0.62)).add(own)).toVar();
-        // Gloss: the light from above as a highlight, and a lighter rim round the rounded edges.
+        // Preserve the dark faces against bright gas. Local bevel normals turn quickly
+        // through two axes while the flat caps have just one component.
+        const normal = normalize(vNormalLocal).toVar();
+        const n2 = normal.mul(normal);
+        const bevelLight = smoothstep(0.025, 0.47, float(1.0).sub(dot(n2, n2))).toVar();
+        const sky = mix(u.deep, u.glow, N.y.mul(0.5).add(0.5)).mul(0.22).add(0.025);
+        const own = float(0.055).add(charge.mul(0.24));
+        const body = rgb.mul(keyLight.add(sky).add(top.mul(0.67)).add(own)).toVar();
         const half = normalize(TOP_LIGHT.sub(V));
         const spec = pow(clamp(dot(N, half), 0.0, 1.0), 56.0).mul(0.75);
         const m = float(1.0).sub(cosI);
-        const rim = m.mul(m).mul(m).mul(0.3);
+        const rim = m.mul(m).mul(m).mul(0.13);
         // The throat behind it outlines the piece: the silhouette on the gate's side burns in the
         // gate's light (an edge light), and seen with the gate behind it the crystal glows through
         // in its own colour, as stained glass does against a window.
@@ -341,12 +346,12 @@ export function* createGlassSteps(u, { count = 24, bevel = 3 } = {}) {
         // Not while it is still white hot: a run of hard drops piles newborn pieces in front of
         // the gate, and their glow on top of the heat washed the whole gate out.
         const cool = clamp(float(1.0).sub(vState.x), 0.0, 1.0);
-        const glowThrough = rgb.mul(b8.mul(0.5).add(b2.mul(0.1))).mul(u.gateGain).mul(cool.mul(cool));
+        const glowThrough = rgb.mul(b8.mul(0.16).add(b2.mul(0.035))).mul(u.gateGain).mul(cool.mul(cool));
 
         // ── A little of the sky seen through it, bent and stained by the crystal ──
         const o = vLocal.toVar();
         const dIn = normalize(vLocal.sub(vEye));
-        const t1 = refract(dIn, normalize(vNormalLocal), 1.0 / GLASS_IOR).toVar();
+        const t1 = refract(dIn, normal, 1.0 / GLASS_IOR).toVar();
         const safe = t1.add(sign(t1).add(step(abs(t1), vec3(1e-6))).mul(1e-6));
         const inv = vec3(1.0).div(safe).toVar();
         const c0 = vec3(decodeCell(vShape.x), 0.0).toVar();
@@ -369,9 +374,21 @@ export function* createGlassSteps(u, { count = 24, bevel = 3 } = {}) {
         const pick = vec3(step(axis, 0.5), step(0.5, axis).mul(step(axis, 1.5)), step(1.5, axis));
         const nOut = pick.mul(sign(t1)).toVar();
         const bent = refract(t1, nOut.negate(), GLASS_IOR);
-        const out = select(dot(bent, bent).lessThan(0.25), reflect(t1, nOut.negate()), bent);
+        const internal = dot(bent, bent).lessThan(0.25);
+        const out = select(internal, reflect(t1, nOut.negate()), bent);
         const through = vec3(u.envAt(swQuatRotate(vTurn, normalize(out))));
         const stain = exp(vec3(1.0).sub(rgb).mul(path.mul(-GLASS_ABSORB)));
+        // The rear facet is visible through the front face. A ray that meets a side at
+        // grazing incidence reflects back into the dye and makes a bright coloured bevel
+        // *inside* the solid. Light pools along its exit edge as the piece turns.
+        const exit = o.add(t1.mul(path));
+        const height = dot(exit, vec3(0.26, 0.58, -0.32));
+        const grad = smoothstep(-0.74, 0.82, height.add(normal.y.mul(0.24)));
+        const pool = exp(abs(height.add(0.34)).mul(-6.5));
+        const dye = mix(rgb.mul(rgb), rgb, grad.mul(0.58).add(0.12));
+        const rebound = select(internal, float(0.32), float(0.04));
+        const inner = dye.mul(grad.mul(0.44).add(rebound).add(pool.mul(0.18)))
+            .mul(stain.mul(0.54).add(0.46)).mul(cosI.mul(0.72).add(0.28));
         const seen = through.mul(stain).mul(rgb);
 
         // ── The clear coat: the sky off the surface, the gate's glint, a sheen now and then ──
@@ -380,17 +397,25 @@ export function* createGlassSteps(u, { count = 24, bevel = 3 } = {}) {
         const g = max(dot(R, u.gateDir), 0.0);
         const g2 = g.mul(g);
         const g8 = g2.mul(g2).mul(g2.mul(g2));
-        const glint = g8.mul(g8).mul(g8.mul(g8)).mul(12.0).add(g8.mul(0.3))
+        const glint = g8.mul(g8).mul(g8.mul(g8)).mul(4.0).add(g8.mul(0.24))
             .mul(u.gateGain);
         const runAt = mod(u.time.mul(0.09).add(vState.z), 1.0).mul(8.0).sub(4.0);
         const across = dot(o, vec3(0.62, 0.48, 0.3)).sub(runAt);
-        const sheen = exp(across.mul(across).mul(-2.5)).mul(0.35);
+        const sheen = exp(across.mul(across).mul(-8.0)).mul(0.29);
+        const facet = mix(rgb, vec3(1.0), 0.55).mul(bevelLight)
+            .mul(top.mul(0.75).add(key.mul(0.4)).add(0.12).add(charge.mul(0.28)));
+        const strip = exp(abs(R.y.sub(0.54).add(R.x.mul(0.34))).mul(-21.0));
+        const reflection = reflected.mul(F.add(0.095)).add(mix(u.gateCol, rgb, 0.36)
+            .mul(strip.mul(0.54).add(sheen.mul(0.32))).mul(cosI.mul(0.6).add(0.4)));
 
-        // White hot where it faces us, still its colour at its edges (a flat white sticker before).
-        const heat = mix(rgb, vec3(1.0), cosI.mul(cosI).mul(0.6).add(0.15)).mul(hot.mul(hot).mul(1.5));
-        const col = body.mul(0.82).add(seen.mul(0.3))
+        // Fresh glass glows most along its cut and the upper facets. Keep the
+        // shadow inside the face so it remains solid even as it leaves the well.
+        const heat = mix(rgb, vec3(1.0), bevelLight.mul(0.35).add(0.1))
+            .mul(hot.mul(hot)).mul(grad.mul(0.67).add(bevelLight.mul(0.65)).add(0.25));
+        const col = body.mul(0.82).add(seen.mul(0.69)).add(inner)
             .mul(float(1.0).sub(F))
-            .add(reflected.mul(F))
+            .add(reflection)
+            .add(facet)
             .add(u.gateCol.mul(glint).mul(F.mul(2.0).add(0.15)))
             .add(mix(rgb, vec3(1.0), 0.35).mul(sheen.mul(F.add(0.35))))
             .add(vec3(spec))

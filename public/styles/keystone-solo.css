@@ -365,6 +365,49 @@ body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:w
     --sp-wall-glow: rgb(112 149 200 / 23%);
 }
 
+/* Serenity Warp. A cool edge faces the vortex. Keep its coloured glass
+   behind an opaque spawn area and carry the two rim colours into the HUD. */
+:where(body:has(#serenity-warp-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #d1c5ff;
+    --sp-hue-rgb: 209, 197, 255;
+    --sp-wall: #a594ed;
+    --sp-wall-glow: rgb(153 140 255 / 27%);
+    --sb-world-label: #c3d6fc;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(165deg, #0d132c, #080a20f5 36%, #0c0920f5 72%, #180f2cf7);
+        box-shadow: inset 0 0 24px rgb(102 139 229 / 8%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(145deg, #1d2345f7, #100e2afc);
+        border-color: rgb(155 165 235 / 52%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #a4eaff;
+        box-shadow: inset 0 1px 0 #e3faff55, 0 0 15px rgb(98 180 255 / 28%);
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(164 174 253 / 44%);
+        background:
+            linear-gradient(90deg, transparent, #86dcff 28%, #de94f2 72%, transparent) top / 96% 1px no-repeat,
+            radial-gradient(ellipse at 92% 0%, #75338142, transparent 62%),
+            linear-gradient(150deg, #111a38f7, #0d1029f9 68%, #191232fa);
+
+        &::before {
+            background: linear-gradient(#92d9ff, #aaa4ff 46%, #ef84cf);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #8888ed, #e190d8 55%, #a4eaff);
+        }
+    }
+}
+
 /* Stellar Drift. The ice rim picks up the giant's light at the top of
    the queue. Keep the spawn area dark as the ring passes behind it. */
 :where(body:has(#stellar-drift-theme.active)) .single-player-stage[data-board='well']:not(:where(

@@ -48,7 +48,7 @@ export const ODYSSEY_THEME_PASSAGE_PALETTES = Object.freeze({
     rainbark: ['#e5e395', '#7bb80f', '#94674e', '#18110e', 0.41],
     'rainbow-terraces': ['#e5e9d9', '#4073aa', '#8aa8bf', '#30495f', 0.5],
     'sakura-twilight': ['#dda2c3', '#aa5d89', '#75488a', '#41224c', 0.37],
-    'serenity-warp': ['#d0f1ee', '#6a649a', '#90669a', '#433c60', 0.46],
+    'serenity-warp': ['#aecfcf', '#7e5099', '#be57a9', '#4b2856', 0.38],
     'shifting-sands': ['#fec99c', '#d77f52', '#e9a073', '#593535', 0.49],
     'solar-eclipse': ['#ecd5c7', '#df703b', '#904c63', '#241328', 0.36],
     spring: ['#e2e2d0', '#5b7d99', '#436131', '#2d423d', 0.47],
