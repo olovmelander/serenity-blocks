@@ -149,7 +149,7 @@ export const ndSkyGradient = (u, e, sa) => {
     c.assign(mix(c, m.high, smoothstep(0.17, 0.4, s)));
     c.assign(mix(c, m.upper, smoothstep(0.34, 0.62, s)));
     c.assign(mix(c, m.zenith, smoothstep(0.56, 0.92, s)));
-    return c;
+    return mix(c, m.zenith.add(m.galaxy.mul(0.055)), u.night.mul(0.82));
 };
 
 /** Max of the three channels. */

@@ -94,7 +94,7 @@ import {
 import { sessionEclipseBakes } from './solar-eclipse-bakes.js';
 import { tierFor } from './solar-eclipse-quality.js';
 import {
-    STREAKS, createNoiseTexture, createRangeTexture, createUniforms,
+    STREAKS, createCloudTexture, createNoiseTexture, createRangeTexture, createUniforms,
 } from './solar-eclipse-tsl.js';
 import { createSky } from './solar-eclipse-sky.js';
 import { createFx } from './solar-eclipse-fx.js';
@@ -235,6 +235,7 @@ export class SolarEclipseWorld {
         this.root.name = 'solar-eclipse-world';
         this.parts = new Map();
         this.noise = null;
+        this.cloudRelief = null;
         this.rangeTexture = null;
         this.ranges = null;
         this.sky = null;
@@ -420,10 +421,11 @@ export class SolarEclipseWorld {
         const { u, tier } = this;
         const baked = sessionEclipseBakes();
         this.noise = createNoiseTexture(baked.noise);
+        if (tier.towers) this.cloudRelief = createCloudTexture(baked.relief);
         this.ranges = baked.ranges;
         this.rangeTexture = createRangeTexture(this.ranges);
         this.sky = createSky({
-            u, noise: this.noise, ranges: this.rangeTexture, tier,
+            u, noise: this.noise, relief: this.cloudRelief, ranges: this.rangeTexture, tier,
         });
         this.fx = createFx({ u, tier });
         this.addPart('sky', this.sky.object);
@@ -1632,6 +1634,7 @@ export class SolarEclipseWorld {
         this.fx?.dispose();
         this.flamingos?.dispose();
         this.noise?.dispose();
+        this.cloudRelief?.dispose();
         this.rangeTexture?.dispose();
         this.root.clear();
         this.parts.clear();
@@ -1639,6 +1642,7 @@ export class SolarEclipseWorld {
         this.fx = null;
         this.flamingos = null;
         this.noise = null;
+        this.cloudRelief = null;
         this.rangeTexture = null;
         this.ranges = null;
     }
