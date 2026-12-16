@@ -207,13 +207,14 @@ export function createLandMaterial(u, t, tier) {
         const nMacro = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate()));
 
         // ── The strata ──
-        const warp = texture(t.noise, xz.div(310.0)).b.sub(0.5).mul(1.6);
+        const strataNoise = texture(t.noise, xz.div(310.0)).toVar();
+        const warp = strataNoise.b.sub(0.5).mul(2.8).add(strataNoise.r.sub(0.5).mul(4.0));
         // The beds follow the land a little smoothed (the mid field's 8 m surface for most of
         // it): a gully bends a bed into a soft V, the comb of fine rain-cut gullies does not saw it.
         const fm = FIELDS.mid;
         const hMid = texture(t.fields.mid, fieldUV(fm, xz)).level(0).x.mul(fm.hi - fm.lo).add(fm.lo);
         const ySmooth = mix(P.y, hMid, fieldWeight(fm, xz).mul(0.8));
-        const g = paStrataG(vec3(P.x, ySmooth, P.z)).add(detailH.mul(0.25)).add(warp).toVar();
+        const g = paStrataG(vec3(P.x, ySmooth, P.z)).add(detailH.mul(0.56)).add(warp).toVar();
         const gw = fwidth(g).toVar();
         // Which bed of the column lies here: the column slides under the land as ages are laid
         // down (a level-up), so every stripe moves up its slope; what play lights keeps its place.
@@ -225,7 +226,7 @@ export function createLandMaterial(u, t, tier) {
         const mean = texture(t.column, vec2(cu, 0.5)).level(8.0).rgb;
         // Far ranges: the bands soften into their mean as the air takes them (kept sharp, a
         // range ten kilometres off reads as contour lines rather than rock).
-        albedo.assign(mix(albedo, mean, smoothstep(2400.0, 11000.0, dist).mul(0.68)));
+        albedo.assign(mix(albedo, mean, smoothstep(1250.0, 8000.0, dist).mul(0.76)));
         const upslope = texture(t.column, vec2(columnU(gs.add(9.0)), 0.5)).level(6.0).rgb;
 
         // The mineral record crowns the hills: its beds stack down from recordTop.
@@ -265,6 +266,14 @@ export function createLandMaterial(u, t, tier) {
         // Gullies: the colour of the beds above washed down, a little darker.
         const wash = smoothstep(0.5, 0.72, flow);
         albedo.assign(mix(albedo, mix(albedo, upslope, 0.5).mul(0.86), wash.mul(0.6)));
+        // Thin bands of harder silt and shadowed runnels interrupt the broad mineral beds.
+        // Sample along the fold, so even the walls facing the eye retain their grain.
+        const exposed = smoothstep(0.1, 0.6, slope).mul(smoothstep(4800.0, 900.0, dist));
+        const lamina = texture(t.noise, vec2(P.x.add(P.z.mul(0.43)).div(210.0), gs.div(34.0))).rg;
+        const weathered = strataNoise.g.mul(0.42).add(lamina.x.mul(0.58)).sub(0.5);
+        const cuts = smoothstep(0.57, 0.82, lamina.y).mul(smoothstep(2.2, 0.4, gw));
+        const relief = weathered.mul(0.84).sub(cuts.mul(0.26)).add(detailH.mul(0.82));
+        albedo.mulAssign(float(1.0).add(relief.mul(exposed)));
         // Crests catch more weather: a touch paler where the whole sky is seen.
         albedo.mulAssign(mix(float(0.94), float(1.05), smoothstep(0.75, 0.97, land.w)));
         // The valley floor: sand and gravel in the river's braid, and on every low flat the
@@ -321,15 +330,16 @@ export function createLandMaterial(u, t, tier) {
             const bund = float(1.0).sub(smoothstep(footprint.mul(0.7).add(0.7), footprint.mul(1.4).add(2.0), edge));
             // Furrows, where the eye can resolve them; a field's own unevenness otherwise.
             const furrow = sin(river.x.mul(6.2832 / 2.6)).mul(0.5).add(0.5);
-            const fineness = float(1.0).sub(smoothstep(0.35, 1.1, footprint));
+            const fineness = float(1.0).sub(smoothstep(0.18, 0.54, footprint));
             const uneven = texture(t.noise, xz.div(46.0)).g.mul(0.3).add(0.85);
-            const field = mix(crop.mul(uneven).mul(mix(float(1.0), furrow.mul(0.26).add(0.86), fineness)), vec3(0.47, 0.4, 0.32), bund.mul(0.8));
+            const grown = crop.mul(uneven).mul(mix(float(1.0), furrow.mul(0.19).add(0.9), fineness));
+            const field = mix(grown, vec3(0.47, 0.4, 0.32), bund.mul(0.8));
             // Level, low ground only, between the gravel and the second rank's far edge; one
             // lot in six is left bare.
             const level = smoothstep(0.93, 0.985, nMacro.y).mul(float(1.0).sub(smoothstep(4.0, 9.0, aboveBed)));
             const within = smoothstep(0.0, 0.08, out).mul(float(1.0).sub(smoothstep(1.92, 2.0, out)));
             tilled.assign(level.mul(within).mul(step(0.16, lot)).mul(float(1.0).sub(smoothstep(2400.0, 3600.0, dist))));
-            albedo.assign(mix(albedo, field, tilled.mul(0.9)));
+            albedo.assign(mix(albedo, field, tilled.mul(0.76)));
         });
         // The summit under the eye: gravel and dry soil (the beds would be metres-wide stripes here).
         const summit = float(1.0).sub(smoothstep(16.0, 38.0, dist));
@@ -364,10 +374,12 @@ export function createLandMaterial(u, t, tier) {
         // The land's own shadow, and the poplars' (long across the valley floor at the golden hours).
         const shadow = shadowAt(t.shadow, xz).mul(poplarShadeAt(t.poplarShade, P)).toVar();
         const clouds = cloudShadow(u, t.noise, P);
-        const sunLight = u.sun.mul(ndl).mul(shadow).mul(clouds).mul(u.sunUp);
+        // Keep the sun-facing slopes below the shoulder of the film curve, especially at noon.
+        const sunLight = u.sun.mul(ndl).mul(shadow).mul(clouds).mul(u.sunUp)
+            .mul(mix(float(0.79), float(0.54), smoothstep(0.26, 0.78, L.y)));
         // Alpenglow: the snow takes the hour's own colour.
         const direct = mix(sunLight, sunLight.mul(u.snow).mul(0.45), snowy);
-        const sky = land.w.mul(0.75).add(0.25);
+        const sky = land.w.mul(0.88).add(0.12);
         const skyLight = u.fill.mul(n.y.mul(0.45).add(0.55)).mul(sky);
         // The red ground throws its light back up into the shadowed faces.
         const bounce = u.bounce.mul(float(1.0).sub(n.y).mul(0.6).add(0.15)).mul(sky);
@@ -386,6 +398,8 @@ export function createLandMaterial(u, t, tier) {
         // (Its height over the bed is read per pixel off the field: the mesh's rows lie tens of
         // metres apart out there, and its interpolated height would dash a shallow channel.)
         const water = riverWater(u, t.noise, xz, river, aboveBed, dist, V);
+        const damp = smoothstep(17.0, 7.0, river.x).mul(onFloor);
+        lit.mulAssign(mix(vec3(1.0), vec3(0.38, 0.49, 0.51), damp));
         lit.assign(mix(lit, water.xyz, water.w));
         // What gameplay lights: the ribbons along their beds, the waves through the strata, the record.
         // (Strata light belongs to the rock: the alluvium on the flats takes little of it.)
@@ -403,13 +417,16 @@ export function createLandMaterial(u, t, tier) {
         // Back-to-back: veins of gold across the beds.
         lit.addAssign(ribbonLight(u, xz, g, gw).add(waveLight(u, g, gw)).add(kindled).add(goldVeins(u, t.noise, xz, g))
             .mul(rock)
+            .mul(smoothstep(7800.0, 3600.0, dist))
             .add(recordGlow));
-        const col = aerial(u, P, lit, mistPatches(u, t.noise, xz)).toVar();
+        const patches = mistPatches(u, t.noise, xz).mul(water.w.mul(-0.45).add(1.0));
+        const col = aerial(u, P, lit, patches).toVar();
         // The bow stands in the air in front of the far hills; rain veils hang beyond the front.
         col.addAssign(rainbow(u, V.div(dist)).mul(smoothstep(500.0, 2600.0, dist)).mul(0.55));
         const veil = u.showerPower.mul(smoothstep(u.showerFront.sub(150.0), u.showerFront.add(900.0), dist))
             .mul(texture(t.noise, vec2(xz.x.mul(0.002).add(u.time.mul(0.01)), 0.3)).g.mul(0.6).add(0.4));
-        col.assign(mix(col, u.haze.mul(0.75).add(u.fill.mul(0.3)), veil.mul(0.42)));
+        const overcast = u.haze.mul(0.46).add(u.fill.mul(0.28));
+        col.assign(mix(col, overcast, veil.mul(0.64)));
         // The weather's far shower: its curtains hang in front of the far ranges on one side.
         If(u.virga.y.greaterThan(0.01).and(dist.greaterThan(2600.0)), () => {
             const rd = V.div(dist);

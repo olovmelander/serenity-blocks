@@ -24,7 +24,8 @@ import {
 import {
     POPLAR_COUNT, POPLAR_PLAN, SHADE, frameNdc, poplarRows, poplarSites, seenAtRest, shadeFootprint, shadeLayout,
 } from '../../src/themes/painted-ages/painted-ages-life.js';
-import { findCrest } from '../../src/themes/painted-ages/painted-ages-props.js';
+import { BAY_XYZ, BAY_FACES } from '../../src/themes/painted-ages/painted-ages-pavilion-model.js';
+import { KIND, findCrest } from '../../src/themes/painted-ages/painted-ages-props.js';
 import { decodePng } from '../../scripts/painted-ages/png.mjs';
 
 const assetUrl = (name) => new URL(`../../src/themes/painted-ages/assets/${name}`, import.meta.url);
@@ -42,6 +43,25 @@ for (const name of FIELD_ORDER) {
 fields.source = 'asset';
 
 const ground = (x, z) => groundHeight(fields, x, z, true);
+
+describe('Painted Ages pavilion bake', () => {
+    it('keeps complete bays, valid material IDs and the level-up launch point at the spire', () => {
+        expect(BAY_XYZ.length % 3).toBe(0);
+        expect(BAY_FACES.length % 4).toBe(0);
+        const kinds = new Set();
+        const vertex = (i) => new THREE.Vector3().fromArray(BAY_XYZ, i * 3);
+        for (let i = 0; i < BAY_FACES.length; i += 4) {
+            const [a, b, c, kind] = BAY_FACES.slice(i, i + 4);
+            kinds.add(kind);
+            const tri = new THREE.Triangle(vertex(a), vertex(b), vertex(c));
+            expect(tri.getArea()).toBeGreaterThan(0);
+        }
+        expect([...kinds].every((id) => Object.values(KIND).includes(id))).toBe(true);
+        expect(kinds.has(KIND.screen) && kinds.has(KIND.lantern)).toBe(true);
+        const top = Math.max(...BAY_XYZ.filter((_, i) => i % 3 === 1)) / 1000;
+        expect(PAVILION.spire).toBeCloseTo(top * PAVILION.scale - 0.3);
+    });
+});
 
 describe('Painted Ages field codec', () => {
     const small = { ...FIELDS.near, size: 33 };
@@ -247,7 +267,7 @@ describe('Painted Ages plan', () => {
         expect(planHeight(PAVILION.x, PAVILION.z)).toBeCloseTo(PAVILION.y, 6);
         expect(planHeight(EYE.x, EYE.z)).toBeLessThan(EYE.y);
         expect(planHeight(EYE.x, EYE.z)).toBeGreaterThan(EYE.y - 40);
-        // The spur runs out from the eye toward the pavilion, and down to it.
+        // The spur dips out of sight of the platform and climbs to the terrace.
         expect(SPUR[0].z).toBeGreaterThan(SPUR[SPUR.length - 1].z);
         expect(SPUR.some((post) => post.x === PAVILION.x && post.z === PAVILION.z)).toBe(true);
         expect(softMax(0, 100, 10)).toBeCloseTo(100, 6);
@@ -406,6 +426,9 @@ describe('Painted Ages: what stands on the land', () => {
         // It starts out beyond the eye's own platform (below the frame), not at the lens.
         expect(Math.hypot(first.x - EYE.x, first.z - EYE.z)).toBeGreaterThan(25);
         expect(Math.hypot(last.x - PAVILION.x, last.z - PAVILION.z)).toBeLessThan(20);
+        // The last flight meets the entrance on its own centreline.
+        expect(last.x - PAVILION.x).toBeCloseTo((last.z - PAVILION.z) * Math.tan(PAVILION.yaw), 4);
+        expect(last.y).toBeGreaterThan(first.y);
         for (let i = 1; i < crest.length; i++) {
             const a = crest[i - 1];
             const b = crest[i];

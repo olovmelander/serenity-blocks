@@ -772,13 +772,13 @@ export function createPoplars(u, t, tier, fields) {
         const windy = clamp(vGust, 0.0, 1.0);
         // How far these leaves have turned: the planting's own gold, the top and the plumes' tips
         // first, a plume at a time; the inner crown keeps its green longest.
-        const turned = clamp(tree.x.mul(1.9).sub(0.45).add(high.sub(0.5).mul(0.5)).add(out.sub(0.6).mul(0.5))
+        const turned = clamp(tree.x.mul(2.2).sub(0.76).add(high.sub(0.5).mul(0.5)).add(out.sub(0.6).mul(0.5))
             .add(tone.sub(0.5).mul(0.6)), 0.0, 1.0).toVar();
         // Depth: dark and deep in the clefts, pale on the plumes' lit skin.
         const depth = out.mul(open.mul(0.65).add(0.35));
-        const green = mix(vec3(0.04, 0.075, 0.02), vec3(0.13, 0.2, 0.045), depth);
+        const green = mix(vec3(0.011, 0.049, 0.028), vec3(0.094, 0.24, 0.093), depth);
         // (Gold deepens toward amber low in the crown and pales toward lemon at its top.)
-        const gold = mix(vec3(0.34, 0.17, 0.02), vec3(0.86, 0.6, 0.085), depth)
+        const gold = mix(vec3(0.26, 0.08, 0.016), vec3(0.96, 0.57, 0.057), depth)
             .mul(mix(vec3(0.96, 0.84, 0.7), vec3(1.03, 1.06, 1.5), high));
         // In a gust the leaves show their pale undersides, plume by plume.
         const pale = mix(vec3(0.34, 0.42, 0.26), vec3(0.95, 0.8, 0.36), turned);
@@ -801,16 +801,16 @@ export function createPoplars(u, t, tier, fields) {
         const edge = float(1.0).sub(clamp(dot(n, view).abs(), 0.0, 1.0));
         const thin = edge.mul(out).mul(0.85).add(0.15);
         const glow = mix(vec3(0.42, 0.62, 0.08), vec3(1.0, 0.66, 0.12), turned);
-        const through = behind.mul(behind).mul(behind).mul(thin.mul(leaf).mul(0.9));
+        const through = behind.mul(behind).mul(behind).mul(thin.mul(leaf).mul(0.66));
         const direct = u.sun.mul(albedo.mul(wrap).mul(self).add(glow.mul(through)))
             .mul(shadow.mul(clouds).mul(u.sunUp));
         // The cool sky in the shade (less of it in a cleft and low in the row), the ground's
         // warmth from below.
         const sky = u.fill.mul(n.y.mul(0.35).add(0.65)).mul(open.mul(0.6).add(0.4)).mul(high.mul(0.3).add(0.7));
         const ground = u.bounce.mul(float(0.65).sub(n.y.mul(0.35)));
-        const lit = direct.add(albedo.mul(sky.add(ground)));
+        const lit = direct.add(albedo.mul(sky.add(ground))).mul(high.mul(0.52).add(0.61));
         // The same mist banks the valley floor stands in.
-        return vec4(aerial(u, P, lit, mistPatches(u, t.noise, P.xz)), 1.0);
+        return vec4(aerial(u, P, lit, mistPatches(u, t.noise, P.xz).mul(high.mul(-0.52).add(1.0))), 1.0);
     })();
     mesh.material = material;
     return {

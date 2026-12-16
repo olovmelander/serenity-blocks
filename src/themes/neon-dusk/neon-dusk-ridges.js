@@ -47,8 +47,8 @@ import { RIG } from './neon-dusk-tsl.js';
  * floor, the ranges' sunken ends).
  */
 export const RIDGE = Object.freeze({
-    halfWidth: 0.022,
-    core: 0.1,
+    halfWidth: 0.023,
+    core: 0.095,
     pull: 0.03,
     gain: Object.freeze([0.55, 0.85, 1.05]),
     floor: Object.freeze([3, 16]),
@@ -155,7 +155,9 @@ export function createRidges(u, crests) {
 
         const gain = wFar.mul(RIDGE.gain[0]).add(wMid.mul(RIDGE.gain[1])).add(wNear.mul(RIDGE.gain[2])).toVar();
         // A slow shimmer runs along the line.
-        const shimmer = sin(bearing.mul(34.0).sub(u.time.mul(0.55)).add(info.y.mul(2.1))).mul(0.16).add(0.84);
+        const run = abs(bearing).mul(19).sub(u.drift.mul(0.96)).add(info.y.mul(2.1));
+        const sparkle = smoothstep(0.978, 1, sin(run)).mul(smoothstep(0.2, 1, sin(run.mul(0.42).add(info.y))));
+        const shimmer = sin(run).mul(0.16).add(0.86).add(sparkle.mul(1.1));
         // Pulses: light running out along the crest from the pass, both ways at once:
         // (bearing from the sun, 1/width, light, the one range it runs on or −1 for all).
         const pulses = float(0.0).toVar();
@@ -168,8 +170,10 @@ export function createRidges(u, crests) {
             pulses.addAssign(exp(d.mul(d).negate()).mul(P.z).mul(on));
         });
         const stand = smoothstep(RIDGE.floor[0], RIDGE.floor[1], info.w);
-        const light = gain.mul(shimmer).mul(u.ridgeGain).add(pulses.mul(2.6)).mul(stand);
-        return vec4(tint.mul(body).mul(light), 0.0);
+        const pulse = pulses.div(pulses.mul(0.48).add(1));
+        const light = gain.mul(shimmer).mul(u.ridgeGain).add(pulse.mul(1.8)).mul(stand);
+        const heat = clamp(pulse.mul(0.48).add(sparkle.mul(0.24)), 0, 0.8);
+        return vec4(mix(tint, vec3(1.8), heat.mul(core)).mul(body).mul(light), 0.0);
     })();
 
     const mesh = new THREE.Mesh(geometry, material);

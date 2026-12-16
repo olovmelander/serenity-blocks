@@ -70,7 +70,7 @@ export default class NeonDuskTheme extends BaseTheme {
             time: 0, delta: 0, pointerX: 0, pointerY: 0,
         };
         this._postParams = {
-            time: 0, bloomBoost: 0, glitch: 0, exposure: 1, bloomGain: 1,
+            time: 0, board: null, bloomBoost: 0, glitch: 0, exposure: 1, bloomGain: 1,
         };
 
         this.layoutWatch = null;
@@ -382,7 +382,7 @@ export default class NeonDuskTheme extends BaseTheme {
     setupEventListeners() {
         this.clearEventUnsubscribers();
         // Neon Dusk reacts unless background combo effects are switched off (the default is on).
-        const reactive = () => this.isActive && window.settings?.backgroundComboEffects !== false;
+        const reactive = () => this.isActive && !this.isPaused && window.settings?.backgroundComboEffects !== false;
 
         // A hard drop comes in the same moment as its lock (which then lands harder).
         const dropUnsub = eventBus.on(EVENTS.HARD_DROP, () => {
@@ -505,6 +505,7 @@ export default class NeonDuskTheme extends BaseTheme {
 
         if (this.postProcessing) {
             const pp = this._postParams;
+            pp.board = this.world.board;
             pp.time = this.time;
             pp.bloomBoost = Math.min(1, this.world.sunPulse);
             // The tape glitch is a frame-wide flicker: Reduce flashing holds it back (ADR-0021).

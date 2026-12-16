@@ -53,12 +53,12 @@ export const EYE = Object.freeze({ x: 0, y: 172, z: 0 });
 
 /**
  * Rest rig (degrees). Landscape looks a little down across the valley; a wide screen narrows the
- * lens; portrait looks further down so the striped valley fills the strip below the card.
+ * lens. Portrait looks along the path so the terrace stays in frame above the lower slopes.
  */
 export const RIG = Object.freeze({
     landscape: Object.freeze({ fov: 40, yaw: 0, pitch: -4.5 }),
     wide: Object.freeze({ fov: 34, yaw: 0, pitch: -4.2 }),
-    portrait: Object.freeze({ fov: 62, yaw: 4, pitch: -12 }),
+    portrait: Object.freeze({ fov: 62, yaw: -12, pitch: -8.25 }),
     near: 1.5,
     far: 60000,
 });
@@ -69,6 +69,20 @@ export function rigFor(aspect) {
     if (a < 0.75) return RIG.portrait;
     if (a > 2.1) return RIG.wide;
     return RIG.landscape;
+}
+
+/** The camera and the birds' projected routes share one rest pose, including at tablet widths. */
+export function framedRig(aspect) {
+    const rig = rigFor(aspect);
+    if (!(aspect >= 0.75 && aspect < 1.42)) return rig;
+    // Open the lens first, then turn toward the path as the valley is cropped.
+    const blend = (1.42 - aspect) / 0.67;
+    const turn = clamp((1.27 - aspect) / 0.52, 0, 1);
+    return {
+        fov: lerp(rig.fov, RIG.portrait.fov, blend),
+        pitch: lerp(rig.pitch, RIG.portrait.pitch, blend),
+        yaw: lerp(rig.yaw, RIG.portrait.yaw, turn * turn),
+    };
 }
 
 /**
@@ -270,7 +284,9 @@ export const PIECE_CODE = Object.freeze({
 });
 export const PIECE_ORDER = Object.freeze(['I', 'T', 'Z', 'L', 'S', 'J', 'O', 'GARBAGE']);
 /** The board's piece colours by code (painted-ages-tetrominos.js carries the same table). */
-export const PIECE_COLORS = Object.freeze(['#D8432C', '#0E726F', '#B7AADE', '#81CA8B', '#F0C02D', '#D3739A', '#4C74E9', '#2A2630']);
+export const PIECE_COLORS = Object.freeze([
+    '#EB5535', '#20AEA6', '#C2A4F5', '#8ED477', '#F0C02D', '#E778A0', '#578AF5', '#2A2630',
+]);
 
 export function pieceCode(shape) {
     if (typeof shape !== 'string') return PIECE_CODE.GARBAGE;
