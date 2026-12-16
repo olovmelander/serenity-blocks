@@ -135,7 +135,7 @@ export function skyLight(u, d, footprint, {
         const wake = exp(max(x.negate(), 0.0).mul(-1.4)).mul(smoothstep(0.0, -0.6, x)).mul(0.12);
         const crest = (k) => exp(pow2(x.sub(k).mul(2.2)).negate());
         const edge = vec3(crest(0.24), crest(0.4), crest(0.56));
-        const crestLight = edge.mul(mix(C.rgb, vec3(1.0), 0.45)).mul(1.15);
+        const crestLight = edge.mul(mix(C.rgb, vec3(1.0), 0.17)).mul(1.25);
         waveLit.addAssign(C.rgb.mul(g.mul(0.32).add(wake)).add(crestLight).mul(A.z));
         bend.addAssign(A.z.mul(x).mul(g).mul(A.y).mul(1.1));
     });
@@ -191,27 +191,39 @@ export function skyLight(u, d, footprint, {
         let clear = float(1.0);
         const sky = vec3(0.0).toVar();
         if (richFar) {
-            // A faint band of the galaxy we stand in crosses the sky toward the gate: more gas,
-            // more dust and more stars along it.
-            const lat = dot(dir, BAND_NORMAL);
-            band = exp(lat.mul(lat).mul(-7.0)).toVar();
-            const spine = exp(lat.mul(lat).mul(-60.0));
-            // Emission on wide ramps (a heart in the densest masses), in two hues across the sky.
-            const em = smoothstep(float(0.46).sub(band.mul(0.16)), 0.94, far.x).toVar();
-            const nebCol = mix(u.deep.mul(1.15), mix(u.glow, u.accent, 0.35), smoothstep(0.3, 0.75, far.w));
-            // Dust: thin threads where the billows cross their middle, thickest inside the
-            // masses, and a rift down the band's spine. It is what gives the clouds their edges.
-            const thread = pow(float(1.0).sub(abs(far.z.mul(2.0).sub(1.0))), 3.0);
-            const rift = smoothstep(0.35, 0.7, far.y.mul(0.6).add(far.x.mul(0.5))).mul(spine);
-            clear = exp(thread.mul(smoothstep(0.3, 0.75, far.x).mul(1.8).add(band.mul(1.1)))
-                .add(rift.mul(2.2)).negate()).toVar();
-            // The band's own light: the stars too far to tell apart, warm, brightest on its spine.
-            const milk = mix(vec3(0.62, 0.55, 0.7), u.starTint, 0.4).mul(u.dust.mul(0.5).add(0.5));
-            const em2 = em.mul(em);
-            sky.assign(u.skyCol.mul(far.x.mul(1.2).add(0.45))
-                .add(nebCol.mul(em.mul(0.05).add(em2.mul(0.22)).add(em2.mul(em2).mul(0.3))).mul(clear).mul(nebula))
-                .add(milk.mul(band.mul(band).mul(far.x.mul(0.6).add(0.4)).mul(0.03)).mul(clear))
-                .add(u.accent.mul(pow(far.y, 4.0).mul(em).mul(0.09)).mul(clear).mul(nebula)));
+            // The dust lane is seen edge on. Shear the texture in the plane of the band so
+            // that the billows tear into wisps along it. The field is already baked for the
+            // tunnel. Sampling it in direction space keeps the whole sky free of a polar cut.
+            const lat = dot(dir, BAND_NORMAL).toVar();
+            let cloud = far;
+            if (litNebula) {
+                const uvSky = vec2(dot(dir, vec3(0.65, -0.5, 0.62)), lat.mul(1.7))
+                    .add(shift.xy).add(drift.xy).toVar();
+                const fold = u.fbmLod(uvSky.mul(1.4).add(far.yz.mul(0.24)), 0).toVar();
+                const wisps = u.fbmLod(uvSky.mul(5.3).add(fold.xy.mul(0.43)).sub(drift.yz), 0);
+                cloud = mix(fold, wisps, 0.38).toVar();
+            }
+            const belt = lat.add(far.w.sub(0.5).mul(0.32)).add(cloud.y.sub(0.5).mul(0.19)).toVar();
+            band = exp(belt.mul(belt).mul(-8.5)).toVar();
+            const spine = exp(belt.mul(belt).mul(-72.0));
+            const massF = far.x.mul(0.52).add(cloud.x.mul(0.31)).add(cloud.w.mul(0.17)).toVar();
+            const em = smoothstep(0.405, 0.78, massF.add(band.mul(0.08))).toVar();
+            const dye = smoothstep(0.38, 0.66, far.w.mul(0.46).add(cloud.z.mul(0.34)).add(far.y.mul(0.2)));
+            const nebCol = mix(u.deep, u.accent, dye).toVar();
+            const thread = abs(far.z.add(cloud.y.mul(0.65)).sub(0.815));
+            const dust = exp(thread.mul(-17.0)).mul(1.8);
+            const rift = smoothstep(0.38, 0.63, cloud.y.mul(0.6).add(far.y.mul(0.4))).mul(spine);
+            clear = exp(dust.add(rift.mul(2.6)).negate()).toVar();
+            // Leave pools of unlit space between the bright banks.
+            const bank = smoothstep(0.32, 0.67, farMass.add(band.mul(0.05)));
+            const light = em.mul(em).mul(0.53).add(em.mul(0.025)).mul(nebula)
+                .mul(bank.mul(0.96).add(0.12));
+            const edge = exp(abs(thread.sub(0.082)).mul(-56.0)).mul(cloud.w);
+            const milk = mix(u.dust, u.starTint, 0.45);
+            sky.assign(u.skyCol.mul(far.x.mul(0.84).add(0.36))
+                .add(nebCol.mul(light).mul(clear))
+                .add(milk.mul(spine.mul(em).mul(0.1)).mul(clear))
+                .add(u.accent.mul(edge.mul(light).mul(1.2)).mul(clear)));
             if (litNebula) {
                 // The nebula lit by the gate: the same gas a step nearer to it. Where the gas
                 // thickens away from the gate its face looks at it and burns in its light, so the
@@ -230,15 +242,16 @@ export function skyLight(u, d, footprint, {
                     // in the gas's own glow (an ionised front), touched by the gate's white.
                     const spread = float(1.0).div(float(1.0).add(beta.mul(beta).mul(1.6)));
                     // (In the glow alone: lit in the palette's other hue, gold under green, it was mud.)
-                    const rimCol = mix(u.glow, u.gateCol, 0.28);
-                    sky.addAssign(rimCol.mul(face.mul(spread).mul(clear).mul(nebula).mul(0.55)));
+                    const rimCol = mix(u.glow, u.gateCol, 0.12);
+                    sky.addAssign(rimCol.mul(face.mul(spread).mul(clear).mul(nebula).mul(cloud.w.mul(1.25))));
                 });
             }
         } else {
-            const farSoft = smoothstep(0.36, 0.86, far.x).mul(far.w.mul(0.6).add(0.4));
-            sky.assign(u.skyCol.mul(far.x.mul(1.4).add(0.6))
-                .add(u.deep.mul(farSoft.mul(0.05)).mul(nebula))
-                .add(u.accent.mul(pow(far.y, 3.0).mul(farSoft).mul(0.03))));
+            const farSoft = smoothstep(0.39, 0.82, far.x).mul(far.w.mul(0.6).add(0.4));
+            const hue = mix(u.deep, u.accent, smoothstep(0.38, 0.72, far.w));
+            sky.assign(u.skyCol.mul(far.x.mul(0.95).add(0.5))
+                .add(hue.mul(farSoft.mul(farSoft).mul(0.32)).mul(nebula))
+                .add(u.glow.mul(pow(far.y, 3.0).mul(farSoft).mul(0.085))));
         }
 
         // ── The vortex: log-polar about the axis, wound, flowing in ──
@@ -283,6 +296,10 @@ export function skyLight(u, d, footprint, {
         If(u.surge.y.add(u.surge.w).greaterThan(1e-3), () => {
             surge.addAssign(exp(pow2(L.sub(u.surge.x).div(SURGE_WIDTH)).negate()).mul(u.surge.y).mul(2.6)
                 .add(exp(pow2(L.sub(u.surge.z).div(SURGE_WIDTH)).negate()).mul(u.surge.w).mul(2.6)));
+            // A chain rushes IN, unlike the outgoing waves. Trace only the
+            // raised ridges so the advancing front separates into curved arcs.
+            const crest = pow2(surge.sub(1.0)).mul(arms).mul(arms).mul(gas.y);
+            sky.addAssign(mix(u.glow, vec3(0.19, 0.94, 1.0), 0.68).mul(crest.mul(0.21)));
         });
         const lit = near.mul(1.25).add(0.06).mul(reach)
             .mul(u.warp.mul(0.35).add(1.0))
@@ -296,22 +313,35 @@ export function skyLight(u, d, footprint, {
         const veil = float(1.0).sub(lane.mul(0.85)).toVar();
         // Far out the gas falls into its own deep colour; nearer it is the glow, and nearest the
         // throat it runs hot, toward the gate's own white.
-        const hue = mix(u.deep.mul(1.6), u.glow, smoothstep(0.02, 0.4, near));
-        const hot = mix(hue, mix(u.glow, u.gateCol, 0.55), smoothstep(0.45, 0.95, near).mul(0.6));
-        const vortex = hot.mul(mass.mul(lit).mul(shade))
-            .add(u.deep.mul(mass.mul(reach).mul(0.05)))
-            .add(u.accent.mul(threads.mul(lit).mul(shade).mul(0.7)))
-            .add(u.accent.mul(knots.mul(lit.add(0.15)).mul(1.6)))
-            // The faces that look at the throat catch its colour at their edges.
-            .add(u.gateCol.mul(pow(facing, 4.0).mul(mass).mul(near)
-                .mul(reach)
-                .mul(0.35)))
+        // Two temperatures in the same spiral. Where the gas bunches, its magenta edge
+        // catches the light before the blue body. Cross-cut the smooth 3D masses with
+        // fine advected fibres. Whole repeats per turn keep the atan seam invisible.
+        const warmSide = cos(turn.add(gas.w.mul(1.35))).mul(0.5).add(0.5);
+        const strand = smoothstep(0.25, 0.78, warmSide.mul(0.74).add(gas.y.mul(0.26)));
+        const hue = mix(u.glow, u.accent, strand).toVar();
+        const hot = mix(u.deep, hue, smoothstep(0.0, 0.32, near).mul(0.52).add(0.46));
+        const vortex = hot.mul(mass.mul(lit).mul(shade).mul(1.36))
+            .add(u.deep.mul(mass.mul(reach).mul(0.09)))
+            .add(hue.mul(threads.mul(lit).mul(shade).mul(0.86)))
+            .add(u.accent.mul(knots.mul(lit.add(0.15)).mul(2.2)))
+            .add(u.gateCol.mul(pow(facing, 4.0).mul(mass).mul(near).mul(reach)
+                .mul(0.18)))
             .toVar();
-        // ── Streamers: lanes of light down the arms, broken into dashes that run into the throat ──
-        // Each lane is a constant turn of the vortex (a logarithmic spiral, the arms' own shape);
-        // the dashes on it run inward faster than the gas. A line is a pixel or so wide at any
-        // distance (its width follows the pixel's angle there), and the lanes fade where they
-        // crowd closer than a few pixels, so the rim is never a haze of hairlines.
+        if (vortexLight) {
+            If(beta.lessThan(0.82), () => {
+                const weave = vec2(turn.mul(3 / TAU), L.add(u.inflow).mul(0.38));
+                const lod = smoothstep(0.002, 0.022, pixB.div(max(beta, 0.001))).mul(2.5);
+                const fil = u.fbmLod(weave.add(gas.yx.mul(0.065)), lod).toVar();
+                const veins = exp(abs(fil.x.sub(0.51)).mul(-37.0)).mul(fil.w);
+                const plume = smoothstep(0.33, 0.77, fil.y.add(gas.x.sub(0.5).mul(0.4))).toVar();
+                const region = smoothstep(0.01, 0.055, beta).mul(float(1.0).sub(smoothstep(0.55, 0.82, beta)));
+                const fire = mix(hue, u.gateCol, veins.mul(0.6));
+                vortex.mulAssign(mix(float(1.0), plume.mul(1.7).add(0.34), region));
+                vortex.addAssign(fire.mul(veins.add(plume.mul(0.38))).mul(lit).mul(region)
+                    .mul(arms.mul(0.9).add(0.12))
+                    .mul(shade));
+            });
+        }
         const slant = sqrt(wind.mul(wind).add(1.0)).toVar();
         if (streamers > 0) {
             // They end well inside the frame (β 0.52): every pixel further out skips them.
@@ -338,7 +368,7 @@ export function skyLight(u, d, footprint, {
                     // A pixel of view in lane units (the lanes are 2π/lanes of turn apart, which is
                     // β·2π/lanes/slant of view at this distance from the gate).
                     const pixLane = pixB.mul(slant).mul(lanes / TAU).div(max(beta, 1e-3));
-                    const w = max(pixLane, 0.006);
+                    const w = max(pixLane.mul(0.74), 0.005);
                     const line = exp(pow2(fract(a).sub(0.5).div(w)).negate())
                         .mul(float(1.0).sub(smoothstep(0.1, 0.36, pixLane)));
                     const on = step(0.35, fract(lh.mul(71.13))).mul(step(0.42, dh))
@@ -349,12 +379,12 @@ export function skyLight(u, d, footprint, {
                     heads.addAssign(lit2.mul(exp(along.mul(-16.0))));
                 });
                 // Brightest near the gate and in the arms; the mood and a chain light them up.
-                const strength = near.mul(2.4).add(0.16).mul(reach).mul(float(1.0).sub(smoothstep(0.26, 0.52, beta)))
+                const strength = near.mul(2.75).add(0.27).mul(reach).mul(float(1.0).sub(smoothstep(0.26, 0.52, beta)))
                     .mul(mass.mul(1.1).add(0.4))
                     .mul(u.mood.z)
                     .mul(u.warp.mul(1.6).add(1.0))
                     .mul(surge);
-                vortex.addAssign(mix(u.glow, u.gateCol, 0.4).mul(lines).add(u.gateCol.mul(heads.mul(1.2))).mul(strength)
+                vortex.addAssign(mix(hue, u.gateCol, 0.32).mul(lines).add(u.gateCol.mul(heads.mul(2.1))).mul(strength)
                     .mul(1.6));
             });
         }
@@ -412,7 +442,7 @@ export function skyLight(u, d, footprint, {
 
         // ── Far stars, bent with the rest: arcs near the rim, gone in the squeeze, faded at speed ──
         // Dust hides stars as it hides the gas; the band holds more of them.
-        const seenStars = richFar ? clear.mul(veil).mul(front).mul(band.mul(0.9).add(0.55)).toVar() : front;
+        const seenStars = richFar ? clear.mul(veil).mul(front).mul(band.mul(1.24).add(0.76)).toVar() : front;
         const stars = vec3(0.0).toVar();
         for (let i = 0; i < skyLayers; i++) {
             const scale = [150, 96, 62][i];
@@ -466,8 +496,9 @@ export function skyLight(u, d, footprint, {
                     .add(along(ay).mul(exp(ax.div(spikeW).pow(2.0).negate())));
                 const core = exp(r.div(px.mul(0.9)).pow(2.0).negate());
                 const glowR = float(1.0).div(float(1.0).add(r.div(0.018).pow(2.0)));
-                const bright = mix(float(3.0), float(9.0), pow(hg.y, 2.0)).mul(min(float(STAR_SPREAD * 6).div(px.mul(4.0)), 1.0));
-                stars.addAssign(starColor(hg.z).mul(core.add(spikes.mul(0.09)).add(glowR.mul(0.02)).mul(bright)));
+                const bright = mix(float(4.0), float(10.0), pow(hg.y, 2.0))
+                    .mul(min(float(STAR_SPREAD * 6).div(px.mul(4.0)), 1.0));
+                stars.addAssign(starColor(hg.z).mul(core.add(spikes.mul(0.18)).add(glowR.mul(0.04)).mul(bright)));
             });
         }
         // Far galaxies: now and then a small spiral or a lens of light, tilted every way, its
@@ -539,11 +570,12 @@ export function skyLight(u, d, footprint, {
         // ── The gate's light in space round it: the photon ring, its glow, a halo and a wide glow ──
         const off = th.sub(alpha).div(max(alpha, 1e-3)).toVar();
         // Sharp, but never thinner than the pixels it is painted on.
-        const sharp = float(2600.0).div(pow(max(float(1.0), pix.div(max(alpha, 1e-3)).mul(60.0)), 2.0)).toVar();
+        const width = max(pix.div(max(alpha, 1e-3)).mul(0.84), 0.009).toVar();
+        const sharp = float(1.0).div(pow2(width)).toVar();
         // The gas swirling round the throat is beamed toward us on the side it comes at us from:
         // that side of the ring is brighter and whiter, the other dimmer and in the gas's colour.
         const beam = cos(phi.sub(u.spin.mul(0.7)).sub(0.9)).mul(0.5).add(0.5).toVar();
-        const beamGain = mix(float(0.42), float(1.5), beam).toVar();
+        const beamGain = mix(float(0.32), float(1.55), beam).toVar();
         // The gas behind the throat, lensed into arcs along the ring (at the rim the vortex's read
         // depends on the turn alone).
         const arcs = mix(float(0.5), float(1.4), smoothstep(0.3, 0.85, gas.x));
@@ -559,20 +591,32 @@ export function skyLight(u, d, footprint, {
             hotSpots.assign(b1s.mul(b1s).mul(b1).add(b2s.mul(b2s).mul(b2s).mul(0.5)).mul(u.mood2.x)
                 .mul(float(1.1).sub(smoothstep(0.25, 0.5, off).mul(1.1))));
         });
-        const rimRing = exp(off.mul(off).mul(sharp.negate())).mul(4.2).mul(arcs)
-            .add(exp(off.mul(off).mul(-180.0)).mul(hotSpots.mul(2.4).add(0.55)))
-            // A second, fainter ring a little outside: light that went round the throat twice.
-            .add(exp(pow2(off.sub(0.07)).mul(sharp.mul(-1.4))).mul(0.7));
-        const halo = float(0.28).div(float(1.0).add(off.mul(off).mul(22.0)))
-            .add(float(0.025).div(float(1.0).add(th.mul(th).mul(14.0))));
-        const ringHot = mix(mix(u.glow, u.gateCol, 0.45), u.gateCol.mul(vec3(0.9, 0.97, 1.12)), beam);
+        const rimRing = exp(off.mul(off).mul(sharp.negate())).mul(4.1).mul(arcs);
+        const ringHue = mix(u.accent, u.glow, beam).toVar();
+        const ringHot = mix(ringHue, u.gateCol, beam.mul(0.36).add(0.29));
         const rimCol = mix(ringHot, u.rimTint, u.rimFlash);
-        // The halo takes half of a surge (all of it washed the whole gate grey), in the gas's glow.
-        const haloLight = mix(float(1.0), gateLight, 0.5);
-        sky.addAssign(rimCol.mul(rimRing.mul(beamGain)).mul(gateLight)
-            .add(mix(u.gateCol, u.glow, 0.5)
-                .mul(halo.mul(0.5).mul(beamGain.mul(0.4).add(0.6)).mul(hotSpots.mul(0.6).add(1.0)))
-                .mul(haloLight)));
+        const haze = exp(off.mul(off).mul(-165.0)).mul(hotSpots.mul(1.3).add(0.35))
+            .add(float(0.12).div(float(1.0).add(off.mul(off).mul(22.0))));
+        // The second image is broken into grazing arcs. A bright cusp travels along the
+        // arc as the two images meet. The broad halo only picks up half of a surge.
+        const arcPath = phi.mul(2.0).add(u.spin.mul(6.0)).add(0.55);
+        const split = cos(arcPath).mul(0.064).add(0.102);
+        const secondary = exp(pow2(off.sub(split)).mul(sharp.negate())).mul(hotSpots.mul(1.8).add(0.16));
+        sky.addAssign(rimCol.mul(rimRing.mul(beamGain).add(secondary)).mul(gateLight)
+            .add(ringHue.mul(haze).mul(mix(float(1.0), gateLight, 0.5))));
+        if (heroStars) {
+            If(off.lessThan(0.64), () => {
+                // A ragged blue flame, pulled nearly tangent to the ring by lensing.
+                const p = vec2(phi.div(TAU).mul(4.0).sub(u.spin.mul(0.8)), off.mul(1.35));
+                const flame = u.fbmLod(p.add(u.inflow.mul(0.18)), 0.7);
+                const folds = off.sub(flame.x.mul(0.08)).sub(0.01);
+                const fringe = exp(abs(folds).mul(-24.0)).mul(smoothstep(0.34, 0.78, flame.y));
+                const facingLight = cos(arcPath).mul(-0.5).add(0.5);
+                const cusp = exp(pow2(off.sub(0.021)).mul(-720.0)).mul(pow(facingLight, 36.0));
+                sky.addAssign(mix(ringHue, u.gateCol, 0.28).mul(fringe.mul(1.55).add(cusp.mul(3.2)))
+                    .mul(gateLight));
+            });
+        }
 
         // ── The shapes events throw round the gate (none at rest: the loop runs zero times) ──
         if (forms) {
@@ -590,29 +634,42 @@ export function skyLight(u, d, footprint, {
                 const shape = float(0.0).toVar();
                 If(A.x.lessThan(1.5), () => {
                     // A twist: an OPEN pinwheel of thin arms unwinding out of the rim and turning.
-                    const psi = phi.mul(D.x).sub(A.y.mul(1.7)).sub(logR.mul(PINWHEEL_WIND));
-                    const offA = fract(psi.mul(PINWHEEL_ARMS / TAU).add(0.5)).sub(0.5)
-                        .mul((TAU / PINWHEEL_ARMS) / Math.sqrt(1 + PINWHEEL_WIND * PINWHEEL_WIND)).mul(r);
-                    const w = max(pixR.mul(1.3), 0.035);
+                    // A non-clearing spin coils three arms close to the rim. A clearing
+                    // twist flings a wider fan with an ice-blue filament along each blade.
+                    const count = mix(float(PINWHEEL_ARMS), float(3.0), D.y);
+                    const end = mix(A.w, A.w.mul(0.36).add(0.64), D.y);
+                    const psi = phi.mul(D.x).sub(B.w.mul(TAU)).sub(A.y.mul(1.7)).sub(logR.mul(PINWHEEL_WIND));
+                    const turnOff = fract(psi.mul(count).div(TAU).add(0.5)).sub(0.5).toVar();
+                    const offA = turnOff.mul(TAU / Math.sqrt(1 + PINWHEEL_WIND * PINWHEEL_WIND)).mul(r).div(count);
+                    const w = max(pixR.mul(1.4), 0.027);
                     const line = exp(pow2(offA.div(w)).negate());
-                    // A soft wake behind each arm as it turns.
-                    const wake = exp(min(offA, 0.0).div(0.3)).mul(step(offA, 0.0)).mul(0.2);
-                    const span = smoothstep(1.0, 1.22, r).mul(float(1.0).sub(smoothstep(A.w.mul(0.72), A.w, r)));
-                    const along = mix(float(1.0), float(0.4), clamp(r.sub(1.0).div(max(A.w.sub(1.0), 0.1)), 0.0, 1.0));
-                    shape.assign(line.mul(1.3).add(wake).mul(span).mul(along));
+                    const wake = exp(abs(offA.add(0.055)).mul(-8.0)).mul(0.42);
+                    const span = smoothstep(1.0, 1.16, r).mul(float(1.0).sub(smoothstep(end.mul(0.72), end, r)))
+                        .mul(float(1.0).sub(smoothstep(0.32, 0.5, abs(turnOff))));
+                    const bead = exp(pow2(r.sub(end.mul(0.76)).mul(7.0)).negate());
+                    const thread = exp(pow2(offA.add(0.135).div(w.mul(0.7))).negate());
+                    const threadsLit = thread.mul(D.y.oneMinus()).add(bead.mul(line).mul(3.2));
+                    shapes.addAssign(mix(u.glow, u.gateCol, 0.42).mul(threadsLit)
+                        .mul(span).mul(A.z));
+                    shape.assign(line.mul(1.7).add(wake).mul(span));
                 }).ElseIf(A.x.lessThan(2.5), () => {
                     // A back-to-back: the Einstein cross, bright images of one light standing round
                     // the ring (four, more for a longer run), drifting a little out as they fade.
                     const sector = float(TAU).div(max(D.x, 1.0));
-                    const rel = phi.sub(B.w.mul(TAU)).toVar();
+                    const rel = phi.sub(B.w.mul(TAU)).sub(A.y.mul(0.32)).toVar();
                     const dphi = rel.sub(floor(rel.div(sector).add(0.5)).mul(sector));
                     const radial = r.sub(A.w);
                     const arc = exp(pow2(dphi.div(0.2)).negate())
                         .mul(exp(pow2(radial.div(max(pixR.mul(1.4), 0.016))).negate()));
-                    const d2 = pow2(dphi.mul(r)).add(pow2(radial));
-                    const glow = exp(d2.div(0.012).negate()).mul(0.3);
-                    const core = exp(d2.div(max(pixR.mul(pixR).mul(5.0), 2e-4)).negate()).mul(3.0);
-                    shape.assign(arc.mul(2.2).add(glow).add(core));
+                    const tangent = dphi.mul(r);
+                    const d2 = pow2(tangent).add(pow2(radial));
+                    // The diffracted images each have their own warm point and a
+                    // tapered radial spike. They remain legible on a pink rim.
+                    const glint = exp(abs(tangent).div(max(pixR, 0.014)).negate().sub(abs(radial).mul(5.4)));
+                    const glow = exp(d2.mul(-46.0)).mul(0.85);
+                    const core = exp(d2.div(max(pixR.mul(pixR).mul(7.0), 0.0016)).negate());
+                    shapes.addAssign(vec3(1.0, 0.72, 0.28).mul(core.mul(7.0).add(glint.mul(2.5))).mul(A.z));
+                    shape.assign(arc.mul(2.1).add(glow));
                 }).ElseIf(A.x.lessThan(3.5), () => {
                     // A crown: a corona of fine rays across the whole sky, of many lengths, over a
                     // soft glow; the rays fade to an even light toward the gate (no spokes at the hub).
@@ -634,10 +691,14 @@ export function skyLight(u, d, footprint, {
                         // One ray in four in the nebula's third colour (D.xyz), the rest in the crown's gold.
                         tinted.addAssign(mix(B.rgb, D.xyz, step(0.75, h.x)).mul(ray.mul(i ? 0.7 : 1.0)));
                     });
-                    const hub = smoothstep(1.0, 1.8, r);
-                    const glow = exp(r.sub(1.0).div(1.5).negate()).mul(0.14);
+                    const hub = smoothstep(1.0, 1.5, r);
+                    const glow = exp(r.sub(1.0).div(1.5).negate()).mul(0.1);
+                    // A second, scalloped edge like the tips of a solar prominence.
+                    const crest = pow(cos(phi.mul(12.0).sub(A.y)).mul(0.5).add(0.5), 3.0);
+                    const crown = r.sub(1.08).sub(crest.mul(0.47).mul(smoothstep(0.0, 0.6, A.y)));
+                    const lace = exp(abs(crown).mul(-24.0)).mul(crest.add(0.23));
                     // Its rays carry their own colours: the shape adds them here and stays 0 below.
-                    shapes.addAssign(tinted.mul(hub).mul(1.6).add(B.rgb.mul(glow)).mul(A.z));
+                    shapes.addAssign(tinted.mul(hub).mul(1.8).add(B.rgb.mul(glow.add(lace.mul(1.7)))).mul(A.z));
                 }).Else(() => {
                     // A level: a lotus of the new palette's light opening out of the rim, two rings
                     // of petals, the inner turned half a petal and shorter.
@@ -657,6 +718,9 @@ export function skyLight(u, d, footprint, {
                     const vein = exp(pow2(fract(turnP.mul(PETALS / TAU).add(0.5)).sub(0.5).mul(TAU / PETALS).mul(r)
                         .div(max(pixR.mul(1.3), 0.02))).negate())
                         .mul(inside).mul(t).mul(0.5);
+                    const innerLip = float(1.0).add(A.w.sub(1.0).mul(lobe.mul(-0.41).add(0.62)));
+                    const fold = exp(pow2(r.sub(innerLip).div(max(pixR.mul(1.4), 0.016))).negate());
+                    shapes.addAssign(mix(u.accent, u.gateCol, 0.24).mul(fold).mul(lobe.oneMinus()).mul(A.z));
                     shape.assign(fill.add(edge).add(vein));
                 });
                 shapes.addAssign(B.rgb.mul(shape.mul(A.z)));
@@ -676,24 +740,26 @@ export function skyLight(u, d, footprint, {
             .add(u.gateX.mul(cos(around)).add(u.gateY.mul(sin(around))).mul(sin(gamma)))
             .toVar();
         // The other sky: a galaxy seen face on at the far end, deep space round it.
-        const g = max(gamma, 0.004);
+        // Bring the far galaxy into focus as the gate fills the frame. Without
+        // this the bulge grows with the gate and washes out the vanishing point.
+        const g = max(gamma.mul(u.jump.mul(1.6).add(1.0)), 0.004);
         const gL = log(g);
         const gTurn = around.sub(gL.mul(1.9)).add(u.spin.mul(2.2));
         const gRing = vec2(cos(gTurn), sin(gTurn));
         const gal = vec4(u.gas(vec3(gRing.mul(0.36), gL.mul(0.32)).add(u.thereShift))).toVar();
         const galArms = smoothstep(-0.25, 0.95, cos(gTurn.mul(2.0).add(gal.w.mul(2.2))));
-        const disc = exp(g.mul(-1.6));
-        const nucleus = float(1.0).div(float(1.0).add(th.mul(th).mul(float(1.0).div(max(pix.mul(pix).mul(9.0), 1.2e-5)))));
-        const bulge = exp(g.mul(-7.0));
-        const galMass = smoothstep(0.3, 0.85, gal.x).mul(galArms.mul(0.8).add(0.2)).mul(disc);
+        const disc = exp(g.mul(-1.32));
+        const nucleus = float(1.0).div(float(1.0).add(th.mul(th).div(max(pix.mul(pix).mul(4.0), 4.0e-6))));
+        const bulge = exp(g.mul(u.jump.mul(-12.0).sub(10.0)));
+        const galMass = smoothstep(0.3, 0.85, gal.x).mul(galArms.mul(0.95).add(0.05)).mul(disc);
         const galLanes = pow(float(1.0).sub(abs(gal.z.mul(2.0).sub(1.0))), 4.0).mul(galArms).mul(disc);
         const far = vec4(u.gas(dir.mul(0.9).add(u.thereShift.mul(1.3)))).toVar();
-        const light = u.thereGlow.mul(galMass.mul(1.5))
-            .add(u.thereAccent.mul(pow(gal.y, 3.0).mul(disc).mul(0.9)))
+        const light = u.thereGlow.mul(galMass.mul(1.9))
+            .add(u.thereAccent.mul(pow(gal.y, 3.0).mul(disc).mul(0.66)))
             .add(u.thereAccent.mul(pow(gal.z, 6.0).mul(galArms).mul(disc).mul(1.8)))
             .mul(float(1.0).sub(galLanes.mul(0.8)))
-            .add(u.thereGate.mul(nucleus.mul(5.0).add(bulge.mul(1.1))))
-            .add(u.thereDeep.mul(smoothstep(0.4, 0.9, far.x).mul(0.09).add(0.012)).mul(float(1.0).sub(disc.mul(0.6))))
+            .add(u.thereGate.mul(nucleus.mul(7.5).add(bulge.mul(0.9))))
+            .add(u.thereDeep.mul(smoothstep(0.4, 0.9, far.x).mul(0.068).add(0.006)).mul(float(1.0).sub(disc.mul(0.6))))
             .toVar();
         // The other sky's stars, as large as the fold lets them be.
         const squeeze = float(Math.PI * GATE.fold).mul(pow(max(k, 0.05), GATE.fold - 1)).div(max(alpha, 1e-3));
@@ -707,23 +773,56 @@ export function skyLight(u, d, footprint, {
         light.addAssign(vec3(1.0, 0.95, 0.9).mul(core.mul(core).mul(pow(h.z, 5.0).mul(2.2).add(0.05)).mul(thin)));
         // The inner rim: the other sky's far side drawn out round it.
         const edge = float(1.0).sub(k);
-        light.addAssign(u.thereGate.mul(exp(edge.mul(edge).mul(-1800.0)).mul(2.4).add(exp(edge.mul(edge).mul(-90.0)).mul(0.25))));
+        const inner = max(0.011, pix.div(max(alpha, 1e-3)));
+        light.addAssign(u.thereGate.mul(exp(pow2(edge.div(inner)).negate()).mul(2.4))
+            .add(u.thereGlow.mul(exp(edge.mul(edge).mul(-125.0)).mul(0.44))));
+
+        // A tight sun at the vanishing point. Size the diffraction pattern in view angle
+        // so it stays a point of light when we dive through the galaxy.
+        const dx = abs(sx).div(max(pix, 0.00072));
+        const dy = abs(sy).div(max(pix, 0.00072));
+        const flare = exp(dy.mul(-1.45).sub(dx.mul(0.027)))
+            .add(exp(dx.mul(-1.65).sub(dy.mul(0.072))).mul(0.68));
+        const envelope = float(1.0).sub(smoothstep(0.45, 0.98, k));
+        light.addAssign(mix(u.thereGate, vec3(1.0, 0.67, 0.28), 0.46)
+            .mul(flare.mul(1.9).add(bulge.mul(0.6))).mul(envelope));
+        if (heroStars) {
+            const streams = vec2(gTurn.div(TAU).mul(3.0), gL.mul(0.22).add(u.inflow.mul(0.5)));
+            const grain = u.fbmLod(streams, u.jump.mul(-1.3).add(1.3));
+            const seams = exp(abs(grain.y.sub(0.52)).mul(-24.0)).mul(grain.z);
+            const rays = pow(clamp(cos(gTurn.mul(4.0).add(grain.x.mul(2.0))), 0.0, 1.0), 6.0);
+            light.addAssign(mix(u.thereAccent, u.thereGate, rays.mul(0.45))
+                .mul(seams.add(rays.mul(0.24))).mul(disc).mul(galArms.add(0.2))
+                .mul(envelope));
+        }
 
         // ── In a jump we are inside the throat: its walls rush past, the galaxy ahead ──
         If(u.jump.greaterThan(0.002), () => {
             const deep = log(max(th, 0.002)).toVar();
             // The walls are where we look aside; straight ahead is the galaxy.
-            const walls = smoothstep(0.1, 0.7, th).toVar();
-            // The walls' glow: the other sky's gas drawn out along the tunnel, broad and dim, so
-            // the streaks have something to run over.
-            const glowRead = u.fbmLod(vec2(phi.div(TAU).mul(5.0), deep.mul(0.35).sub(u.jumpClock.mul(0.9))), 1);
-            const wallGlow = mix(u.thereDeep, u.thereGlow, glowRead.x).mul(glowRead.y.mul(0.16).add(0.03));
+            const walls = smoothstep(0.035, 0.43, th).toVar();
+            // Curve the walls more than the fast, near streaks. These broad folds
+            // travel at a fraction of their speed, giving the tunnel depth.
+            const helix = phi.add(deep.mul(0.32)).add(u.jumpClock.mul(0.16)).toVar();
+            const wallUV = vec2(helix.mul(4 / TAU), deep.mul(0.34).sub(u.jumpClock.mul(0.34)));
+            const gas = u.fbmLod(wallUV, 1).toVar();
+            const ridges = cos(helix.mul(6.0).add(gas.x.mul(4.0))).mul(0.5).add(0.5);
+            const fold = smoothstep(0.34, 0.85, gas.y.mul(0.45).add(ridges.mul(0.55)));
+            const blue = mix(u.thereGlow, vec3(0.025, 0.38, 1.0), 0.72);
+            const hot = mix(blue, vec3(1.0, 0.34, 0.024), u.crown).toVar();
+            const ice = mix(vec3(0.23, 0.89, 1.0), vec3(1.0, 0.82, 0.29), u.crown).toVar();
+            const wallGlow = mix(u.thereDeep, hot, fold).mul(fold.mul(fold).mul(0.53).add(0.03)).toVar();
+            if (vortexLight) {
+                const grain = u.fbmLod(wallUV.mul(vec2(3.0, 0.74)).add(gas.xy.mul(0.12)), 0.5);
+                const filaments = exp(abs(grain.x.sub(0.5)).mul(-38.0)).mul(grain.z);
+                wallGlow.addAssign(mix(u.thereAccent, ice, grain.y).mul(filaments).mul(fold).mul(0.85));
+            }
             // Streaks: lanes round the tunnel, each holding dashes of light that run out past us.
             // A lane is a pixel or so wide at any size (its width follows the pixel's angle there).
             const streaks = vec3(0.0).toVar();
             const lanesAt = (count, speed, seed, gain) => {
-                const a = phi.div(TAU).mul(count).add(seed);
-                const lane = floor(a);
+                const a = phi.add(deep.mul(0.034 / seed)).mul(count / TAU).add(seed);
+                const lane = mod(floor(a), count);
                 const across = fract(a).sub(0.5);
                 const lh = swHash23(vec2(lane, seed * 7.0));
                 const s = deep.mul(1.6).sub(u.jumpClock.mul(speed).mul(lh.y.mul(0.8).add(0.6))).add(lh.x.mul(9.0));
@@ -735,21 +834,25 @@ export function skyLight(u, d, footprint, {
                 // The lane's half width in lane units: a pixel of view at this angle off the axis.
                 const pixLane = pix.div(max(sin(min(th, 1.5)), 0.02)).mul(count / TAU);
                 const w = max(pixLane.mul(0.75), 0.012);
-                const line = exp(pow2(across.div(w)).negate()).mul(min(pixLane.mul(0.75).div(w), 1.0).mul(0.5).add(0.5));
-                const col = mix(mix(u.thereGlow, u.thereGate, dh.z), u.thereAccent, step(0.82, dh.x));
+                const line = exp(pow2(across.div(w)).negate())
+                    .mul(min(pixLane.mul(0.75).div(w), 1.0).mul(0.5).add(0.5));
+                const col = mix(mix(hot, ice, dh.z), u.thereAccent, step(0.86, dh.x));
                 streaks.addAssign(col.mul(line.mul(shape).mul(step(0.42, dh.x)).mul(gain)));
             };
-            lanesAt(70.0, 3.4, 1.0, 2.2);
-            lanesAt(150.0, 4.6, 2.0, 1.3);
-            // Thin rings rushing past toward us, a few at a time (not filled bands).
-            const ringAt = fract(deep.mul(1.1).sub(u.jumpClock.mul(1.7)));
+            lanesAt(74.0, 2.8, 1.0, 3.1);
+            lanesAt(166.0, 4.2, 2.0, 1.9);
+            // Broken hoops catch the ribs of the walls as they pass the eye.
+            const ringAt = fract(deep.mul(1.24).sub(u.jumpClock.mul(1.4)));
             const ringW = max(pix.div(max(th, 0.02)).mul(1.1 * 1.5), 0.012);
-            const rings = exp(pow2(ringAt.sub(0.5).div(ringW)).negate()).mul(0.9);
+            const rings = exp(pow2(ringAt.sub(0.5).div(ringW)).negate()).mul(fold.mul(1.15).add(0.14));
             const tunnel = wallGlow
                 .add(streaks)
-                .add(mix(u.thereGlow, u.thereGate, 0.5).mul(rings))
+                .add(ice.mul(rings))
                 .mul(walls);
-            light.assign(light.mul(float(1.0).sub(u.jump.mul(walls).mul(0.8))).add(tunnel.mul(u.jump)));
+            const centre = mix(light, light.mul(vec3(1.35, 0.86, 0.44)), u.crown)
+                .mul(float(1.0).sub(u.jump.mul(walls.mul(0.55).add(0.41))));
+            const spark = vec3(1.0, 0.95, 0.78).mul(flare.mul(4.0).add(nucleus.mul(3.0))).mul(envelope);
+            light.assign(centre.add(tunnel.add(spark).mul(u.jump)));
         });
         // Swallowed by the throat, the other sky is seen from inside its light: the iris would
         // close on it, so it is held down here instead of crushing everything else.

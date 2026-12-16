@@ -80,7 +80,7 @@ export const BLOOM_THRESHOLD = 1.0;
 export const RUSH_PEAK = 6;
 export const BLOOM_KNEE = 0.5;
 /** Tight: the wide mips of a broad bloom laid a grey veil over the whole gate in a chain. */
-export const BLOOM_RADIUS = 0.42;
+export const BLOOM_RADIUS = 0.29;
 export const EXPOSURE = 1.0;
 
 /** Calm rects (board cards + HUD) the output pass evaluates. */
@@ -110,7 +110,7 @@ const starlightFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     const shoulder = k.add(float(1.0).sub(k).mul(float(1.0).sub(exp(peak.sub(k).div(float(1.0).sub(k)).negate()))));
     const mapped = select(peak.greaterThan(k), shoulder, peak);
     const toned = c.mul(mapped.div(peak));
-    return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.8, 9.0, peak).mul(0.78));
+    return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.8, 9.0, peak).mul(0.62));
 }).setLayout({ name: 'sw_starlightFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
 export class SerenityWarpPost {
@@ -189,7 +189,7 @@ export class SerenityWarpPost {
             for (let i = 0; i < CALM_RECTS_MAX; i++) {
                 const r = this.uCalm[i];
                 const sdf = roundBoxSdf(px, r.mul(vec4(this.uViewport, this.uViewport)), hScale.mul(16.0));
-                const inside = float(1.0).sub(smoothstep(-20.0, 6.0, sdf)).mul(step(0.001, r.z.sub(r.x)));
+                const inside = float(1.0).sub(smoothstep(-6.0, 8.0, sdf)).mul(step(0.001, r.z.sub(r.x)));
                 calm.assign(max(calm, inside));
             }
             calm.mulAssign(this.uCalmStrength);
@@ -210,7 +210,7 @@ export class SerenityWarpPost {
                 If(rush.greaterThan(0.004), () => {
                     // Nothing moves at the gate itself; out at the edge a point covers a tenth
                     // of its way to it in a shutter's time.
-                    const reach = rush.mul(0.1).mul(smoothstep(0.0, 0.5, dist));
+                    const reach = rush.mul(0.068).mul(smoothstep(0.0, 0.5, dist));
                     const sum = vec3(S).toVar();
                     let total = 1;
                     for (let i = 0; i < rushTaps; i++) {
@@ -242,17 +242,20 @@ export class SerenityWarpPost {
                 });
             }
 
-            // What shows through the card is soft-clipped (hue-preserving).
+            // A bright echo of the piece just locked should never read as another
+            // falling piece. Cap even the hottest speculars beneath the live well.
             const m = max(swMax3(S), 1e-5);
-            const clipped = S.mul(min(m, min(float(0.16).add(m.mul(0.08)), 0.5)).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            const clipped = S.mul(float(0.048).div(m.add(0.048)));
+            S.assign(mix(S, clipped, calm));
 
             // ── Bloom and the gate's shafts ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
                 const B = vec3(bt.sample(st).rgb);
-                glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
+                // Keep the concentrated bloom, but roll off the broad, faint veil it casts over dark gas.
+                const glow = smoothstep(0.002, 0.24, swMax3(B));
+                glare.assign(B.mul(glow.mul(0.47).add(0.28).add(this.uBloomBoost.mul(0.36))));
                 if (rayTaps > 0) {
                     // The bloom dragged out of the throat: where a piece of glass stands in its
                     // way there is a shadow down the shaft, and light between.
@@ -265,9 +268,9 @@ export class SerenityWarpPost {
                         rays.addAssign(bt.sample(st.add(toHeart.mul(f))).rgb.mul(w));
                     }
                     const reach = float(1.0).sub(smoothstep(0.0, 1.25, dist));
-                    glare.addAssign(rays.mul(1 / total).mul(this.uRays).mul(reach).mul(1.6));
+                    glare.addAssign(rays.mul(1 / total).mul(this.uRays).mul(reach).mul(0.68));
                 }
-                glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
+                glare.mulAssign(float(1.0).sub(calm.mul(0.975)));
             }
             const H = S.add(glare);
 
@@ -282,8 +285,8 @@ export class SerenityWarpPost {
             const L = swLuma(T);
             // Cool, slightly lifted shadows (space is never a flat black); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.24, L));
-            T.assign(mix(T, T.mul(vec3(0.94, 0.97, 1.1)).add(vec3(0.0008, 0.0009, 0.0026)), lo.mul(0.5)));
-            T.assign(mix(vec3(swLuma(T)), T, 1.12));
+            T.assign(mix(T, T.mul(vec3(0.82, 0.81, 0.94)), lo));
+            T.assign(mix(vec3(swLuma(T)), T, 1.08));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.08, length(cv.mul(1.5)));
@@ -294,7 +297,7 @@ export class SerenityWarpPost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = swHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.014).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.008).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = swHash21(pxi).add(swHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 

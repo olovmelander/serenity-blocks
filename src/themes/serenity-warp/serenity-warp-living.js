@@ -29,8 +29,8 @@ import { moodDrift } from '../shared/mood-clock.js';
 // ── Moods ───────────────────────────────────────────────────────────────────────
 
 /** Seconds the clock alone takes to move the warp one mood on, and the share it rests on each. */
-export const MOOD_STEP = 117;
-export const MOOD_HOLD = 0.4;
+export const MOOD_STEP = 79;
+export const MOOD_HOLD = 0.26;
 
 /**
  * The warp's moods, in the order the clock walks them (a wheel: the last melts into the first).
@@ -119,8 +119,8 @@ export function moodAt(place, out = {}) {
  * frame's edge), and how fast its clouds drift through the gas volume (units a second: a cloud
  * forms and melts over a minute or so).
  */
-export const SKY_TURN = 2600;
-export const CLOUD_DRIFT = 0.0021;
+export const SKY_TURN = 1080;
+export const CLOUD_DRIFT = 0.0032;
 
 // ── Streamers ───────────────────────────────────────────────────────────────────
 
@@ -281,7 +281,7 @@ export function formLight(kind, age) {
 export function formReach(kind, age) {
     const a = Math.max(0, age);
     if (kind === 1) return 1 + 6.5 * (1 - Math.exp(-a * 1.9));
-    if (kind === 2) return 1.03 + 0.28 * (1 - Math.exp(-a * 2.4));
+    if (kind === 2) return 1.16 + 0.53 * (1 - Math.exp(-a * 2.4));
     if (kind === 3) return 1 + 14 * (1 - Math.exp(-a * 1.5));
     if (kind === 4) return 1 + 2.4 * (1 - Math.exp(-a * 2.1));
     return 1;

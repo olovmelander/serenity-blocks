@@ -146,7 +146,7 @@ export function createStreakField(u, { count, kind = 'stars', seed = 0x51a7 } = 
 
     // ── Light (decided per point, in the vertex stage) ──
     const own = stars
-        ? mix(vec3(1.0, 0.82, 0.66), vec3(0.72, 0.85, 1.0), look.z).mul(u.starTint)
+        ? mix(vec3(1.0, 0.67, 0.37), vec3(0.48, 0.72, 1.0), look.z).mul(u.starTint)
         : mix(u.gateCol, u.glow.mul(1.8), look.z.mul(0.7));
     // What a pixel-wide point would have been, had it been drawn its true size.
     const shrink = min(float(1.0), wantPx.div(1.15));
@@ -162,8 +162,9 @@ export function createStreakField(u, { count, kind = 'stars', seed = 0x51a7 } = 
     const atSpeed = mix(float(1.0), streaks.mul(2.0).add(0.15), smoothstep(0.05, 0.5, u.warp));
     // The dust glows as the gate's light catches it, and brightens with the current.
     const lit = stars ? float(1.0) : u.gateGain.mul(0.5).add(0.5).mul(u.warp.mul(2.4).add(1.0));
+    const tint = mix(own, vec3(1.0, 0.62, 0.14), u.crown.mul(0.78));
     const vLight = varying(
-        own.mul(base).mul(shrink).mul(twinkle).mul(near)
+        tint.mul(base).mul(shrink).mul(twinkle).mul(near)
             .mul(spread)
             .mul(alive)
             .mul(atSpeed)

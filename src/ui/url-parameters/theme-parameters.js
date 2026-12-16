@@ -169,7 +169,7 @@ const captureThemes = [
 
     ['rainbow-terraces', 'rainbowTerraces', 'Rainbow Terraces', 'sky, sea, cumulus, isles, falls, spray, pools, gliders, fx'],
 
-    ['serenity-warp', 'serenityWarp', 'Serenity Warp', 'sky, glass, stars, motes, streams, flares'],
+    ['serenity-warp', 'serenityWarp', 'Serenity Warp', 'sky, glass, wakes, stars, motes, streams, flares'],
 
     ['shifting-sands', 'shiftingSands', 'Shifting Sands', 'sky, dunes, rocks, worm, fx'],
 

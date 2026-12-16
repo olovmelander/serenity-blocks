@@ -13,7 +13,7 @@ import {
 } from '../../src/themes/serenity-warp/serenity-warp-world.js';
 import {
     BIRTH_FLIGHT, CELL, DIVE_LOCK, FALL_PULLED, GATE, HUSH_HOLD, JUMP_TUNNEL, JUMP_EXIT, PALETTE_HOME, PALETTE_STEP, SHAPES,
-    SKY_PALETTES, cellsFromMatrix, packCells, unpackCell,
+    SKY_PALETTES, STREAM_SLOTS, cellsFromMatrix, packCells, unpackCell,
 } from '../../src/themes/serenity-warp/serenity-warp-core.js';
 import { QUALITY } from '../../src/themes/serenity-warp/serenity-warp-quality.js';
 import { fallbackLayout } from '../../src/themes/serenity-warp/serenity-warp-composition.js';
@@ -185,8 +185,57 @@ describe('Serenity Warp world', () => {
         expect(piece.scale).toBeGreaterThan(softPiece.scale);
         expect(piece.flight).toBeLessThan(softPiece.flight);
         expect(world.rippleSlots[0].strength).toBeGreaterThan(soft.rippleSlots[0].strength);
+        const prongs = world.streams.table.slice(2 * STREAM_SLOTS);
+        expect(prongs[1].w).toBeGreaterThan(0);
+        expect(prongs[3].w).toBe(-prongs[1].w);
+        expect(soft.streams.table.every((row) => row.w === 0)).toBe(true);
         frame(world, camera, 1 / 60);
         expect(world.kick).toBeGreaterThan(soft.kick);
+    });
+
+    it('separates rapid drops from the same row without taking slots from a clear', () => {
+        const { world } = makeWorld('High');
+        for (let i = 0; i < 6; i++) lock(world, { hardDrop: true });
+        const angles = world.pieces.filter((p) => p.live && p.lock).map((p) => p.start.phi0);
+        expect(new Set(angles).size).toBeGreaterThanOrEqual(3);
+        const prongs = world.streams.table.slice(2 * STREAM_SLOTS);
+        const before = prongs.map((v) => v.toArray());
+        world.onClear({ lines: 4 });
+        const rows = world.streams.table.slice(0, 2 * STREAM_SLOTS).filter((r, i) => i % 2 === 0 && r.w > 0);
+        expect(rows).toHaveLength(4);
+        expect(prongs.map((v) => v.toArray())).toEqual(before);
+    });
+
+    it('sends a flare and a stream from a meditation tap, away from the fallback board', () => {
+        const { world } = makeWorld('Low', { layout: null });
+        const screen = { x: 0.81, y: 0.23 };
+        world.onClear({ screen });
+        screen.x = 0.1;
+        expect(world.flares.table[0].toArray().slice(0, 2)).toEqual([0.81, 0.23]);
+        expect(world.streams.table[0].toArray().slice(0, 2)).toEqual([0.81, 0.23]);
+    });
+
+    it('deals every shape before repeating and keeps the coloured wakes on their own orbits', () => {
+        const { world, camera } = makeWorld('High');
+        expect(new Set(world.pieces.slice(0, 7).map((p) => p.shape)).size).toBe(7);
+        expect(world.pieces.some((p) => p.live && p.start.sweep)).toBe(true);
+        const { geometry } = world.wakes;
+        const head = geometry.getAttribute('aHead');
+        const tail = geometry.getAttribute('aTail');
+        world.onClear({ lines: 3 });
+        run(world, camera, 0.53);
+        const pieces = world.pieces.filter((p) => p.live);
+        expect(geometry.instanceCount).toBe(pieces.length);
+        for (let i = 0; i < pieces.length; i++) {
+            expect(head.getY(i)).toBeCloseTo(pieces[i].seen.phi, 5);
+            expect(head.getZ(i)).toBeCloseTo(-pieces[i].place[2], 4);
+            expect(tail.getX(i)).toBeGreaterThanOrEqual(head.getX(i));
+            expect((head.getY(i) - tail.getY(i)) * pieces[i].start.spin).toBeGreaterThanOrEqual(0);
+        }
+        world.setReducedMotion(true);
+        frame(world, camera, 1 / 30);
+        expect(geometry.instanceCount).toBe(0);
+        expect(world.getState().pieces).toBeGreaterThan(0);
     });
 
     it('never holds more glass than its tier, and keeps room for the next lock', () => {
@@ -338,6 +387,32 @@ describe('Serenity Warp world', () => {
         expect(wide.getState().gateRadius).toBeCloseTo(GATE.radius * DEG, 3);
     });
 
+    it('fits a phone gate above the live queue and sends the glass around its core', () => {
+        const width = 390;
+        const height = 844;
+        const layout = fallbackLayout(width, height);
+        layout.cardCount = 1;
+        layout.cards[0] = {
+            x0: 39 / width, x1: 351 / width, y0: 64 / height, y1: 751 / height,
+        };
+        layout.boards[0] = { ...layout.cards[0], y0: 126 / height };
+        const { world, camera } = makeWorld('High', { width, height, layout });
+        const rim = world.getState().gateRadius;
+        const tanV = Math.tan((camera.fov * DEG) / 2);
+        const pitch = Math.atan((1 - 2 * world.heart.y) * tanV);
+        expect(0.5 - Math.tan(pitch - rim) / (2 * tanV)).toBeLessThan(layout.cards[0].y0);
+        expect(0.5 - Math.tan(pitch + rim) / (2 * tanV)).toBeGreaterThan(0);
+        lock(world, { u: 0.25 });
+        lock(world, { u: 0.75 });
+        run(world, camera, BIRTH_FLIGHT);
+        const points = world.pieces.filter((p) => p.live && p.lock).map((p) => world.worldToScreen(p.place, {}));
+        expect(points[0].x).toBeLessThan(world.heart.x - 0.1);
+        expect(points[1].x).toBeGreaterThan(world.heart.x + 0.1);
+        expect(points.every((p) => p.y >= 0 && p.y < layout.cards[0].y0)).toBe(true);
+        world.setLayout(null);
+        expect(world.anchors.radius).toBeGreaterThan(rim);
+    });
+
     it('feeds a jump already running: four more lines and the crown stretch the tunnel, and we arrive once', () => {
         const { world, camera } = makeWorld('High', { at: 20 });
         const there = world.u.thereShift.value.clone();
@@ -360,11 +435,15 @@ describe('Serenity Warp world', () => {
         expect(fed.jumpLength).toBeGreaterThan(first.jumpLength);
         expect(fed.jumpDepth).toBe(1);
         expect(fed.gateRadius).toBeGreaterThan(90 * DEG);
+        expect(world.u.crown.value).toBe(0);
         // The perfect clear that settles after it crowns the same jump.
         frame(world, camera, 1 / 60, () => world.onPerfect({ player: 0 }));
         expect(world.getState().jumpLength).toBeGreaterThan(fed.jumpLength);
         expect(world.getState().jump).toBe(1);
+        run(world, camera, 0.5);
+        expect(world.u.crown.value).toBe(1);
         run(world, camera, 8 + JUMP_EXIT, 1 / 30);
+        expect(world.u.crown.value).toBe(0);
         const out = world.getState();
         expect(out.jump).toBe(0);
         // One arrival: our sky is the one the throat showed, swapped exactly once.
@@ -429,7 +508,7 @@ describe('Serenity Warp world', () => {
     it('builds with a long chain past what its first clear showed, and breathes back when the hands rest', () => {
         const { world, camera } = makeWorld('High', { at: 20 });
         const rest = {
-            radius: world.getState().gateRadius, gain: world.u.gateGain.value, rays: world.getPostState().rays,
+            gain: world.u.gateGain.value, rays: world.getPostState().rays,
         };
         const step = (n) => frame(world, camera, 1 / 60, () => {
             lock(world, { hardDrop: true });
@@ -472,7 +551,11 @@ describe('Serenity Warp world', () => {
         const after = read();
         expect(after.level).toBeLessThan(0.1);
         expect(after.fever).toBe(0);
-        expect(after.radius).toBeCloseTo(rest.radius, 3);
+        // The mood can change while the chain cools. Compare with the resting
+        // gate at the same instant, including the clock's change of aperture.
+        const quiet = makeWorld('High', { at: world.time }).world;
+        expect(after.radius).toBeCloseTo(quiet.getState().gateRadius, 3);
+        quiet.dispose();
         expect(after.gain).toBeLessThan(rest.gain + 0.1);
         expect(after.rays).toBeLessThan(rest.rays + 0.05);
     });

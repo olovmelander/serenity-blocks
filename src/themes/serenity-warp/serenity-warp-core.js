@@ -70,7 +70,9 @@ export function pathAt(start, s, out = { theta: 0, phi: 0, depth: 0 }) {
     const k = Math.max(0, Math.min(1, s));
     out.theta = start.theta0 * (1 - k) ** 0.9;
     out.depth = start.depth0 * (GATE.depth / start.depth0) ** (k ** (start.dive ?? DIVE_DRIFT));
-    out.phi = start.phi0 + start.spin * SWIRL_TURNS * TAU * ((k + 0.6 * k * k * k) / 1.6);
+    // The long approach crosses the far sky before the gate bends the trajectory.
+    const turn = start.sweep ? k ** 4 : (k + 0.6 * k * k * k) / 1.6;
+    out.phi = start.phi0 + start.spin * SWIRL_TURNS * TAU * turn;
     return out;
 }
 
@@ -418,9 +420,9 @@ export const SKY_PALETTES = Object.freeze([
     },
     {
         name: 'serenity',
-        glow: [0.09, 0.24, 0.92],
-        deep: [0.3, 0.06, 0.56],
-        accent: [0.92, 0.26, 0.74],
+        glow: [0.045, 0.31, 1.0],
+        deep: [0.29, 0.026, 0.84],
+        accent: [1.0, 0.077, 0.52],
         dust: [0.2, 0.26, 0.64],
         gate: [0.8, 0.9, 1.0],
         sky: [0.0016, 0.0018, 0.0085],
@@ -428,9 +430,9 @@ export const SKY_PALETTES = Object.freeze([
     },
     {
         name: 'amethyst',
-        glow: [0.42, 0.1, 0.88],
-        deep: [0.5, 0.03, 0.3],
-        accent: [1.0, 0.25, 0.3],
+        glow: [0.43, 0.12, 1.0],
+        deep: [0.2, 0.03, 0.63],
+        accent: [1.0, 0.13, 0.34],
         dust: [0.36, 0.22, 0.6],
         gate: [0.93, 0.86, 1.0],
         sky: [0.0028, 0.0012, 0.0075],
@@ -440,7 +442,7 @@ export const SKY_PALETTES = Object.freeze([
         name: 'rose',
         glow: [0.8, 0.08, 0.42],
         deep: [0.4, 0.06, 0.5],
-        accent: [1.0, 0.62, 0.15],
+        accent: [1.0, 0.68, 0.08],
         dust: [0.55, 0.2, 0.36],
         gate: [1.0, 0.88, 0.93],
         sky: [0.004, 0.001, 0.0042],
@@ -448,9 +450,9 @@ export const SKY_PALETTES = Object.freeze([
     },
     {
         name: 'ember',
-        glow: [0.92, 0.36, 0.05],
-        deep: [0.45, 0.05, 0.22],
-        accent: [0.1, 0.8, 0.5],
+        glow: [1.0, 0.32, 0.055],
+        deep: [0.48, 0.023, 0.34],
+        accent: [0.045, 0.94, 0.65],
         dust: [0.6, 0.34, 0.16],
         gate: [1.0, 0.92, 0.78],
         sky: [0.0045, 0.0016, 0.0018],

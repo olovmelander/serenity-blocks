@@ -302,6 +302,8 @@ export function createWarpUniforms(textures) {
         /** How much of the frame is the throat's inside in a jump (0..1), and the clock its rings run on. */
         jump: uniform(0),
         jumpClock: uniform(0),
+        /** The gold light of a perfect clear, including one that settles mid-jump. */
+        crown: uniform(0),
         /** The post's iris, inverted: event lights are raised by it so they read at any exposure. */
         iris: uniform(1),
         // Our sky's palette (scene-linear), walked by the world.

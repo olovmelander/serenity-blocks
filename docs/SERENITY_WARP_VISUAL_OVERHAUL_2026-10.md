@@ -261,3 +261,67 @@ sky (it is the rarest event); the lotus is bold on the violet palettes; the embe
 sky stays brownish; the visitor's torn arc is subtle against the ring; Blender was not needed
 (nothing here is modelled); the theme icon and `docs/theme-screenshots/serenity-warp.png` still
 show the second pass; the integrated GPU's cost was not measured.
+
+## 2026-12-16 · The gate, the glass and the board
+
+The original ring was a good focal point, but its white halo bled into the galaxy behind it.
+At the same time the right half of the sky looked almost empty. The pieces often drifted
+edge-on or bunched up at the well after repeated drops. Several events read as variations
+on the same pulse. On a 390 × 844 solo board the centre of the gate sat about 68 pixels
+from the top. The next queue started at 64 pixels and covered part of the core.
+
+The [current Electron capture](theme-screenshots/serenity-warp.png) shows the revised ring.
+Pink and blue strands curve around a dark gap, with a bright point at the centre of the
+distant spiral. Layered gas, dark dust lanes and stars carry the colour across the frame.
+The four flow patterns advance every 79 seconds while the six palettes advance every 90.
+Level changes move both along. Watch the arms and the gaps between clouds as well as the hue.
+
+The coloured glass keeps each piece's actual outline and rotation. An ambient group deals
+all seven shapes. A piece leaves a tapered trail along its orbit, including the turn into the
+gate. The trail is a depth-tested strip with 14 segments, instanced in one draw for the whole
+field. It uses two positions on the existing path and needs no history texture or extra
+full-screen pass. Reduced motion removes the trails and slows tumbling and tunnel travel.
+
+| Moment | What to look for |
+| --- | --- |
+| Lock and hard drop | A ripple at the exit. A hard drop also sends out two arcs. Two reserved pairs leave the row streams available during bursts. |
+| One, two and three lines | Streams travel from the cleared rows. The outgoing crests add pink and then gold. Cascades shift the colours and tighten the spacing. |
+| Combo | A crest runs inward. Breaking a chain of four or more sends a slow wave outward. |
+| Spin, twist and back-to-back | A compact three-arm spiral, five paired arms on a clearing twist, and four to eight points of light for successive difficult clears. |
+| Level | Two layers of petals open in the coming palette. |
+| Four lines | The ring opens into a blue and pink flight. Curved streaks and passing rings give the tunnel depth. |
+| Perfect clear | Gold eases in over 360 ms, even if the bonus arrives during a flight. A twelve-point corona marks the return. |
+| Game over and restart | The sky cools around a small ember. A new run opens the ring with an inward pulse. |
+| Meditation tap | A point of light and a curved stream start at the actual touch position. |
+
+The solo well, queue and score panel use darker backgrounds with a cyan and violet edge.
+The renderer also limits the glow behind their live rectangles. In portrait the gate fits
+above the queue or beside the well, whichever has room. The centre was about 31 pixels from
+the top in the same 390 × 844 test. Glass exits to either side. Danger styling keeps priority.
+
+### Reproduce the review
+
+Run `npm run dev:playground` and open
+`/playground.html?effect=serenity-warp&maxFps=30&hud=0&quality=High`.
+Append one row at a time. Wait for `window.__PLAYGROUND_READY__` before capturing.
+
+| View | Extra parameters |
+| --- | --- |
+| Live 40-second event sequence | `&demo=1` |
+| Six palette samples | `&t=4`, `&t=89`, `&t=177`, `&t=265`, `&t=635`, `&t=724` |
+| Portrait hard drop | `&t=26&board=1&locks=6&event=drop&eventAge=0.37` at 390 × 844 |
+| Cascade | `&t=26&board=1&locks=6&event=clear&lines=2&cascade=3&eventAge=0.46` |
+| Combo release | `&t=26&board=1&combo=6&event=break&eventAge=0.4` |
+| Tap | `&t=26&event=touch&u=0.74&row=10&eventAge=0.36` |
+| Gold flight on WebGL2 | `&t=23&event=perfect&eventAge=1.6&forceWebGL=1` |
+| Theme icon | `&t=21&icon=1&iconFov=24&locks=1&event=lock&row=16&eventAge=2.4&piece=T` at 512 × 512 with a circular alpha mask |
+
+The playground and game share the world. The playground's dark panels stand in for the
+board and score panel. The separate solo check used five keyboard hard drops, a portrait
+resize and triggered events on the live board on both backends. Chrome DevTools captures
+showed no validation errors. The isolated Electron lifecycle capture passed.
+
+One 40-second Chrome WebGPU sample of the live demo on Windows, NVIDIA Blackwell,
+1920 × 1080 High, capped at 30 FPS, recorded 1,196 frame intervals. The median was 33.3 ms
+and the 95th percentile was 34.3 ms. This measures a capped playground run on one GPU.
+Portrait checks used a resized browser. Physical phones and integrated GPUs remain unmeasured.
