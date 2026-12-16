@@ -1792,7 +1792,6 @@ body:has(#painted-ages-theme.active) .single-player-stage[data-board='well']:not
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
     --sb-world-label: #f0cbb6;
-    --sb-text-faint: #d5c7d7;
     border-color: rgb(246 188 130 / 52%);
     background:
         linear-gradient(90deg, transparent, #dd7455 16%, #f6cf89 43%, #98cac6 71%, transparent) top center / 94% 2px no-repeat,
