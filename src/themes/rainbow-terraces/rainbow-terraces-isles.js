@@ -27,7 +27,8 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn, abs, atan, attribute, cameraPosition, clamp, cos, cross, dot, exp, float, floor, fract, fwidth, length, max, min, mix,
-    modelPosition, normalWorld, normalize, positionLocal, positionWorld, pow, sin, smoothstep, sqrt, texture, vec2, vec3, vec4,
+    modelPosition, normalWorld, normalize, positionGeometry, positionLocal, positionWorld, pow, sin,
+    smoothstep, sqrt, texture, vec2, vec3, vec4,
 } from 'three/tsl';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, smooth } from './rainbow-terraces-core.js';
@@ -36,7 +37,7 @@ import {
 } from './rainbow-terraces-tsl.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 import {
-    BALUSTRADE, balustradeGeometry, treeGeometry, treeVariants,
+    BALUSTRADE, balustradeGeometry, sunRelief, treeGeometry, treeVariants,
 } from './rainbow-terraces-model-build.js';
 
 /** Stone kinds (attribute aMat). */
@@ -609,10 +610,12 @@ export function* buildMassifSteps(p, {
             const ux = Math.cos(th);
             const uz = Math.sin(th);
             const k = outlineScale(S, ux, uz, asym) * (1 + spurAt(th));
-            const wob = 1 + 0.02 * N.noise3(ux * 4, j, uz * 4);
+            // Keep the Twin Isle's spur wide enough to bear the last pier.
+            const wob = 1 + (spur ? 0.02 * N.noise3(ux * 4, j, uz * 4) : 0.042 * N.noise3(ux * 7, j, uz * 7));
             const nw = notchAt(th);
             const r = q * R * k * wob * (1 - 0.05 * nw);
-            const lift = (j === 2 ? 0.6 * N.noise3(ux * 5, 2, uz * 5) : 0) - (p.notch ? p.notch.depth * nw : 0);
+            const rough = spur ? 0.6 * N.noise3(ux * 5, 2, uz * 5) : 1.65 * N.noise3(ux * 9, 2, uz * 9);
+            const lift = (j === 2 ? rough : 0) - (p.notch ? p.notch.depth * nw : 0);
             const kind = j === 2 ? MAT.crown : MAT.iron;
             push(ux * r, y + lift, uz * r, kind, a, j === 0 ? 0.92 : -1, 0, j === 2 ? 1 : 0.35);
         }
@@ -668,18 +671,19 @@ export function* buildMassifSteps(p, {
  * mountain upside down, not a carrot.
  */
 export function buildPinnacles(p, {
-    count = 6, seed = 5, radial = 12, rings = 12,
+    count = 6, seed = 5, radial = 12, rings = 12, buttress = false,
 } = {}) {
     const N = makeNoise(seed);
     const depth = p.lip - p.root;
+    const beds = buttress ? cliffBeds(p, seed) : null;
     const pieces = [];
     for (let i = 0; i < count; i++) {
         const th = (i / count) * Math.PI * 2 + N.rand() * 0.9;
-        const sTop = 0.12 + N.rand() * 0.3;
+        const sTop = buttress ? 0.05 + N.rand() * 0.1 : 0.12 + N.rand() * 0.3;
         const yTop = p.lip - depth * sTop;
-        const at = bodyProfile(p, yTop) * (0.3 + 0.15 * N.rand());
-        const len = depth * (0.15 + 0.22 * N.rand());
-        const rad = bodyProfile(p, yTop) * (0.22 + 0.12 * N.rand());
+        const at = bodyProfile(p, yTop) * ((buttress ? 0.63 : 0.3) + 0.15 * N.rand());
+        const len = depth * ((buttress ? 0.18 : 0.15) + 0.22 * N.rand());
+        const rad = bodyProfile(p, yTop) * ((buttress ? 0.19 : 0.22) + 0.12 * N.rand());
         const lean = -0.03 + 0.1 * N.rand();
         const cx = Math.cos(th);
         const cz = Math.sin(th);
@@ -688,18 +692,22 @@ export function buildPinnacles(p, {
         for (let r = 0; r < rings; r++) {
             const s = r / (rings - 1);
             const y = yTop - len * s;
-            const rr = rad * (1 - s) ** 1.3 + 0.2;
-            const ox = cx * (at + len * lean * s);
-            const oz = cz * (at + len * lean * s);
+            const ledge = buttress ? 1 + 0.13 * Math.sin(s * 16 + i) : 1;
+            const rr = rad * (1 - s) ** (buttress ? 0.65 : 1.3) * ledge + 0.2;
+            const axis = at + len * lean * s - (buttress ? rad * (1.1 * (1 - smooth(0, 0.28, s)) + 0.35 * s) : 0);
+            const ox = cx * axis;
+            const oz = cz * axis;
             for (let c = 0; c < radial; c++) {
                 const a = (c / radial) * Math.PI * 2;
                 const n = 1 + 0.35 * N.fbm3(Math.cos(a) * 1.5 + i * 3.7, y * 0.03, Math.sin(a) * 1.5, 3);
-                pos.push(ox + Math.cos(a) * rr * n, y, oz + Math.sin(a) * rr * n);
+                const dip = buttress ? Math.sin(a + i) * rr * 0.16 : 0;
+                pos.push(ox + Math.cos(a) * rr * n, y + dip, oz + Math.sin(a) * rr * n);
                 ao.push(0.62 - 0.25 * s);
             }
         }
         const tipI = pos.length / 3;
-        pos.push(cx * (at + len * lean), yTop - len - 3, cz * (at + len * lean));
+        const tip = at + len * lean - (buttress ? rad * 0.35 : 0);
+        pos.push(cx * tip, yTop - len - 3, cz * tip);
         ao.push(0.35);
         const index = gridIndex(rings, radial, true);
         const last = (rings - 1) * radial;
@@ -709,6 +717,15 @@ export function buildPinnacles(p, {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         g.setAttribute('aAO', new THREE.Float32BufferAttribute(ao, 1));
+        if (beds) {
+            const strata = [];
+            for (let j = 1; j < pos.length; j += 3) {
+                const below = p.lip - pos[j];
+                const bed = beds.find((b) => b.bottom > below) || beds[beds.length - 1];
+                strata.push(bed.tone, Math.min(1, (below - bed.top) / (bed.bottom - bed.top)));
+            }
+            g.setAttribute('aBed', new THREE.Float32BufferAttribute(strata, 2));
+        }
         g.setIndex(index);
         g.computeVertexNormals();
         pieces.push(ensureAttrs(g, MAT.iron));
@@ -1391,6 +1408,8 @@ export function buildGateway(G = GATEWAY) {
     const px = half + G.pier / 2;
     [-px, px].forEach((x) => {
         parts.push(block(x, y, 0, G.pier, G.pierH, G.pier * 0.95));
+        parts.push(block(x, y, 0, G.pier * 1.18, 1.4, G.pier * 1.12, MAT.travertine));
+        parts.push(block(x, y + G.pierH - 1.2, 0, G.pier * 1.08, 0.9, G.pier, MAT.bronze));
         parts.push(block(x, y + G.pierH, 0, G.pier * 1.22, 0.8, G.pier * 1.12));
     });
     const spring = y + G.pierH + 0.8;
@@ -1417,7 +1436,7 @@ export function buildGateway(G = GATEWAY) {
         const w = mergeVertices(g, 1e-4);
         g.dispose();
         w.computeVertexNormals();
-        parts.push(ensureAttrs(w, MAT.masonry));
+        parts.push(ensureAttrs(w, key ? MAT.bronze : MAT.travertine));
     }
     const merged = mergeGeometries(parts, false);
     parts.forEach((g) => g.dispose());
@@ -1563,7 +1582,6 @@ export function buildFarGate(W = 1400, H = 2200, { groundAt = () => 0 } = {}) {
     const shear = Math.tan(0.6);
     const hIn = atticBase - spring;
     const hOut = Math.max(hIn * 0.3, hIn - shear * (x1 - x0));
-    const shoulder = (x) => Math.min(H, atticBase + shear * (x0 - x));
     const tAt = (x, by) => {
         let lo = 0;
         let hi = 1;
@@ -1597,36 +1615,26 @@ export function buildFarGate(W = 1400, H = 2200, { groundAt = () => 0 } = {}) {
         parts.push(ensureAttrs(g, mat));
     };
     const outerEnd = (count - 4) / count;
-    // The break: the sheared shoulder is a ruin, not a roof. Right of the notch a lip stands nearly
-    // to the attic's top (the weir's water ran between two walls), then the shoulder steps down in
-    // ragged courses, treads and risers inscribed under its 35° line, each its own width.
-    const lineAt = (x) => (x <= x0 ? shoulder(x) : atticBase + ((spring + hOut - atticBase) * (x - x0)) / (x1 - x0));
-    const lipW = W * 0.06;
-    const lipY = Math.max(shoulder(notch), H * 0.985);
-    const STEPS = 6;
-    const edges = [notch + lipW];
-    {
-        const rnd = mulberry32(77);
-        const ws = Array.from({ length: STEPS }, () => 0.7 + 0.6 * rnd());
-        const sum = ws.reduce((s, w) => s + w, 0);
-        let acc = 0;
-        ws.forEach((w) => {
-            acc += w;
-            edges.push(notch + lipW + ((x1 - notch - lipW) * acc) / sum);
-        });
-    }
-    const stepTop = (x) => {
-        for (let k = 0; k < STEPS; k++) if (x <= edges[k + 1]) return lineAt(edges[k + 1]);
-        return lineAt(x1);
+    // A fractured shoulder: the lip still holds, with long diagonal
+    // bedding and a tooth of harder stone left above the broken joint.
+    const lipW = W * 0.045;
+    const lipY = H * 0.986;
+    const fracture = [
+        [notch, lipY], [notch + lipW, lipY],
+        [0.135 * W, H * 0.953], [0.194 * W, H * 0.946],
+        [0.221 * W, atticBase], [0.282 * W, H * 0.904],
+        [0.31 * W, H * 0.866], [0.35 * W, H * 0.88],
+        [0.39 * W, H * 0.82], [0.47 * W, H * 0.797], [x1, spring + hOut],
+    ];
+    const brokenTop = (x) => {
+        for (let i = 1; i < fracture.length; i++) {
+            const [bx, by] = fracture[i];
+            if (x > bx) continue;
+            const [ax, ay] = fracture[i - 1];
+            return ay + (by - ay) * ((x - ax) / (bx - ax));
+        }
+        return spring + hOut;
     };
-    // The outline from the outer foot of the break back to the notch: each tread right to left,
-    // then up its riser to the next.
-    const stairs = [[x1, lineAt(x1)]];
-    for (let k = STEPS - 1; k >= 0; k--) {
-        stairs.push([edges[k], lineAt(edges[k + 1])]);
-        stairs.push([edges[k], k > 0 ? lineAt(edges[k]) : lipY]);
-    }
-    stairs.push([notch, lipY]);
     // (The outer order's extrados rises over the attic's foot short of the notch: the left wall stops
     // there, its outline a simple polygon, the attic over the rest.)
     let tTop = tAt(-notch, ring * 1.6);
@@ -1644,7 +1652,7 @@ export function buildFarGate(W = 1400, H = 2200, { groundAt = () => 0 } = {}) {
     wall([[-x1, spring], bed(0, ring * 1.6), ...along(0, tTop, ring * 1.6), [leftTop, atticBase], [-x1, atticBase]]);
     wall([...along(tAt(-notch, ring), tAt(notch, ring), ring), [notch, notchY], [-notch, notchY]], W * 0.34, 0, MAT.travertine);
     wall([...along(tAt(notch, ring * 1.6), outerEnd, ring * 1.6), ...along(outerEnd, 1, ring), bed(1, ring), [x1, spring],
-        ...stairs]);
+        ...fracture.slice().reverse()]);
     // The weir: a sill of travertine standing out from the drape at the notch's floor, its lip
     // clear of the face the water falls past.
     parts.push(block(0, notchY - H * 0.012, W * 0.18, notch * 2, H * 0.012, W * 0.02, MAT.travertine));
@@ -1652,21 +1660,25 @@ export function buildFarGate(W = 1400, H = 2200, { groundAt = () => 0 } = {}) {
     const topAt = (x) => {
         if (x <= -notch) return H;
         if (x < notch) return notchY;
-        return x <= notch + lipW ? lipY : stepTop(x);
+        return brokenTop(x);
     };
     const floorAt = (x) => {
         const by = Math.abs(x) < notch || x > offset(outerEnd, ring * 1.6)[0] ? ring : ring * 1.6;
         return x < offset(0, by)[0] || x > offset(1, by)[0] ? spring : offset(tAt(x, by), by)[1];
     };
-    // The crown of the left two thirds: the builders' scalloped rimstone motif along its top edge.
-    for (let k = 0; k < 6; k++) {
-        const g = new THREE.CylinderGeometry(W * 0.035, W * 0.035, W * 0.3, 8, 1, false, 0, Math.PI);
-        g.deleteAttribute('uv');
-        g.rotateX(Math.PI / 2);
-        g.rotateZ(Math.PI / 2);
-        g.translate(-W * 0.5 + W * 0.04 + k * ((W * 0.5 - notch - W * 0.08) / 5), H, 0);
-        parts.push(ensureAttrs(g, MAT.masonry));
+    // The remaining cornice and two broken piers. The weather has taken
+    // most of the upper course and left a small grove on the ledge.
+    const ledgeX = -notch - W * 0.23;
+    parts.push(block(ledgeX, H - W * 0.04, 0, W * 0.46, W * 0.045, W * 0.395));
+    parts.push(block(ledgeX, H - W * 0.076, 0, W * 0.44, W * 0.036, W * 0.365, MAT.travertine));
+    for (const [x, h] of [[-0.44, 0.098], [-0.39, 0.044], [-0.22, 0.051]]) {
+        parts.push(block(W * x, H, 0, W * 0.05, W * h, W * 0.17));
     }
+    for (const x of [-pierX, pierX]) {
+        parts.push(block(x, impost - H * 0.046, 0, W * 0.316, H * 0.017, W * 0.35, MAT.travertine));
+        parts.push(block(x, impost - H * 0.074, 0, W * 0.295, H * 0.012, W * 0.32, MAT.bronze));
+    }
+    parts.push(ensureAttrs(sunRelief(-0.385 * W, H * 0.783, wallFront, W * 0.1)));
     // The threshold the water crosses, its front edge just behind the top course's.
     parts.push(block(0, y - 1, W * 0.05, W * 0.34, H * 0.004 + 1, W * 0.25, MAT.travertine));
     // The fallen blocks of the right shoulder lie bedded in the turf in front of the plinth, each
@@ -1843,11 +1855,11 @@ export function buildAqueduct(spans, span, lower, upper, depth, groundAt = () =>
         if (foot < -0.05) parts.push(block(x, foot, 0, pier, -foot, depth * 1.05));
     }
     // The string course, the upper tier, the channel.
-    parts.push(block(-L / 2, lower, 0, L + pier, 0.9, depth * 1.12));
+    parts.push(block(-L / 2, lower, 0, L + pier, 0.9, depth * 1.12, MAT.travertine));
     const upper2 = arcade(spans * 2, span / 2, pier * 0.6, upper, depth * 0.86, true);
     upper2.translate(0, lower + 0.9, 0);
     parts.push(upper2);
-    parts.push(block(-L / 2, top, 0, L + pier * 0.6, 1.3, depth * 0.95));
+    parts.push(block(-L / 2, top, 0, L + pier * 0.6, 1.3, depth * 0.95, MAT.travertine));
     // Past the last pier the broken channel reaches on over the edge: a stub on a corbel stepped out
     // of the pier's head, its end snapped off on a slant (where the span's water leaves).
     parts.push(block(-L - stub * 0.3, top - 1.6, 0, stub * 0.6 + pier * 0.5, 1.6, depth * 0.7));
@@ -2040,6 +2052,59 @@ export function buildStrands(p, {
     return g;
 }
 
+/** Folded grass tufts in clumps along the meadow lip. Keep the spillway clear. */
+function meadowEdge(p, build, clumps) {
+    const rand = mulberry32(build.seed + 820);
+    const S = noiseOf(p.shapeSeed);
+    const pos = [];
+    const ao = [];
+    const indices = [];
+    for (let i = 0; i < clumps; i++) {
+        const centre = Math.PI * ((i + rand()) * (1.24 / clumps) - 0.12);
+        const tuft = 0.54 + rand() * 1.38;
+        const q = 0.72 + 0.27 * Math.sqrt(rand());
+        for (let j = 0; j < 5; j++) {
+            const th = centre + 0.12 * (rand() - 0.5);
+            if (notchWeight(p, th) > 0.01 || Math.abs(th - 0.95) < 0.28) continue;
+            const c = Math.cos(th);
+            const s = Math.sin(th);
+            const radius = p.radius * (q - 0.05 * rand()) * outlineScale(S, c, s, build.asym)
+                * (1 + spurWeight(build.spur, th));
+            const x = c * radius;
+            const z = s * radius;
+            const { y } = crownHeight(p, x, z, build);
+            const h = tuft * (0.55 + rand() * 0.8);
+            const w = 0.4 + h * 0.3;
+            const start = ao.length;
+            pos.push(
+                x - w,
+                y - 1.8,
+                z,
+                x,
+                y - 0.4,
+                z + w,
+                x + w,
+                y - 1.8,
+                z,
+                x + (rand() - 0.2) * h,
+                y + h,
+                z + 0.24,
+            );
+            ao.push(0.52, 0.78, 0.52, 1);
+            indices.push(start, start + 1, start + 3, start + 1, start + 2, start + 3);
+        }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aAO', new THREE.Float32BufferAttribute(ao, 1));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    // The grass is lit like the turf under it, with light through the tips.
+    const result = ensureAttrs(geo, MAT.leaf);
+    result.attributes.aMoss.array.fill(1);
+    return result;
+}
+
 /**
  * A grove: [x, y, z, size, kind] spots on a crown (local metres, y sunk into the turf). kind 0 an
  * Italian cypress (one tapering flame of clumped plumes, the vertical scale cue), 1 a stone pine
@@ -2182,6 +2247,16 @@ export function createStoneMaterial({
     grounded = false, flow = null, dapple = false, flowers = false,
 }) {
     const material = new THREE.MeshBasicNodeMaterial({ fog: false });
+    if (flowers || dapple) {
+        material.positionNode = Fn(() => {
+            const p = positionGeometry;
+            const leaf = smoothstep(4.5, 4.9, attribute('aMat', 'float'));
+            const flex = smoothstep(0.58, 1.0, attribute('aAO', 'float'));
+            const gust = U.mistClock.mul(1.37).sub(p.x.mul(0.15)).sub(p.z.mul(0.062));
+            const bend = sin(gust).add(sin(gust.mul(2.31).add(p.y.mul(0.22))).mul(0.36));
+            return positionLocal.add(vec3(bend.mul(leaf).mul(flex).mul(dapple ? 0.018 : 0.38), 0, 0));
+        })();
+    }
     material.colorNode = Fn(() => {
         const { light } = U;
         const N = normalize(normalWorld).toVar();
@@ -2223,8 +2298,8 @@ export function createStoneMaterial({
         const cupSeen = float(1.0).sub(smoothstep(0.15, 0.4, length(fwidth(lp)).mul(0.093 * 17)));
         const cups = smoothstep(0.35, 0.75, s2.g).mul(0.4).mul(cupSeen.mul(0.6).add(0.4));
         const rims = smoothstep(0.55, 0.9, s2.b).mul(0.35).mul(cupSeen);
-        const ironBed = light.rock.mul(0.82);
-        const limeBed = mix(light.rock, light.stone.mul(0.5), 0.3);
+        const ironBed = light.rock.mul(vec3(0.56, 0.69, 0.8));
+        const limeBed = mix(light.rock, light.stone.mul(vec3(0.57, 0.47, 0.39)), 0.38);
         // Most beds are iron; a few pale ones, each pinching out and coming back along the cliff (a
         // broad read round the isle's bearing), so no bed rings the root like a hoop.
         // (Three whole tiles a turn, so the read closes on itself behind the isle.)
@@ -2261,7 +2336,7 @@ export function createStoneMaterial({
         // Bronze (dark, turned green in the creases) and the ruins' masonry.
         // Bronze: dark, with verdigris run down its faces in streaks (never spots), greener in the creases.
         const verdigris = clamp(smoothstep(0.4, 0.8, drip).mul(float(1.0).sub(an.y)).add(float(1.0).sub(ao).mul(0.5)), 0.0, 1.0);
-        const bronze = mix(vec3(0.16, 0.1, 0.05), vec3(0.1, 0.19, 0.15), verdigris).toVar();
+        const bronze = mix(vec3(0.48, 0.22, 0.046), vec3(0.045, 0.19, 0.16), verdigris).toVar();
         // Masonry: a mid value (the travertine and the falls stay whiter), laid in courses.
         const masonry = light.stone.mul(float(0.5).add(s2.r.mul(0.12))).mul(vec3(0.95, 0.9, 0.84)).toVar();
         if (course > 0) {
@@ -2288,6 +2363,18 @@ export function createStoneMaterial({
         // Rain has run down under every ledge; moss holds on the tops.
         masonry.assign(mix(masonry, masonry.mul(0.72), smoothstep(0.55, 0.85, drip).mul(float(1.0).sub(an.y)).mul(0.6)));
         masonry.assign(mix(masonry, vec3(0.08, 0.12, 0.04), smoothstep(0.65, 0.92, N.y).mul(smoothstep(0.45, 0.7, s1.g)).mul(0.55)));
+        if (grounded) {
+            // The Gate is two kilometres high. Broad water stains and
+            // trailing greenery below the cornices survive at this scale.
+            const span = lp.x.add(lp.z.mul(0.65));
+            const runoff = texture(tex.noise, vec2(span.div(780), lp.y.div(4500)));
+            const green = smoothstep(0.44, 0.76, runoff.r.add(runoff.g.sub(0.5).mul(0.4)));
+            const crown = smoothstep(1540, 2130, lp.y).mul(smoothstep(0.2, 0.39, lp.x.div(-1400)));
+            const pier = smoothstep(770, 1080, lp.y).mul(float(1).sub(smoothstep(1090, 1320, lp.y)));
+            const growth = smoothstep(0.49, 0.83, green.mul(0.49).add(max(crown, pier.mul(0.8)).mul(0.58)));
+            masonry.mulAssign(mix(vec3(1), vec3(0.75, 0.81, 0.73), green));
+            masonry.assign(mix(masonry, vec3(0.065, 0.147, 0.051), growth.mul(0.86)));
+        }
         // Crown rock: warm stone laid down in strata, a moss on what faces the sky.
         const nA = texture(tex.noise, vec2(lp.x.add(lp.z), lp.y.mul(3.0)).mul(0.004)).r;
         const nB = texture(tex.noise, vec2(lp.x.sub(lp.z), lp.y).mul(0.017)).a;
@@ -2295,7 +2382,8 @@ export function createStoneMaterial({
             .add(0.5);
         const crownRock = mix(light.stone.mul(vec3(0.4, 0.32, 0.25)), light.stone.mul(vec3(0.62, 0.52, 0.4)), bands.mul(0.6).add(nB.mul(0.4)))
             .toVar();
-        const moss = mix(vec3(0.07, 0.12, 0.035), vec3(0.16, 0.22, 0.06), nB.mul(0.7).add(s1.g.mul(0.3)));
+        const mossTint = smoothstep(0.24, 0.75, nB.mul(0.7).add(s1.g.mul(0.3)));
+        const moss = mix(vec3(0.025, 0.114, 0.055), vec3(0.2, 0.354, 0.063), mossTint);
         // Where the iron gives way to the crown's stone, the line wanders with the strata noise.
         const crownK = smoothstep(0.35, 0.65, attribute('aCrown', 'float').add(nA.sub(0.5).mul(0.25))).toVar();
         // Turf where the moss weight says so, its edge ragged at the scale of a tussock; drier and
@@ -2308,7 +2396,7 @@ export function createStoneMaterial({
         const drifts = texture(tex.noise, lp.xz.mul(0.022).add(vec2(0.31, 0.77))).r;
         const grain = texture(tex.noise, lp.xz.mul(0.23).add(vec2(0.53, 0.11))).a;
         const dry = smoothstep(0.42, 0.8, drifts.add(N.y.sub(0.93).mul(1.2))).mul(0.45);
-        turf.assign(mix(turf, vec3(0.24, 0.22, 0.09), dry));
+        turf.assign(mix(turf, vec3(0.44, 0.36, 0.085), dry));
         if (flowers) {
             // The meadow blooms: drifts of wildflowers a few strides across, read from the overlook
             // as washes of colour in the grass (a flower is far under a pixel from here): poppy
@@ -2317,14 +2405,14 @@ export function createStoneMaterial({
             const bloomAt = lp.xz.mul(0.026).add(vec2(0.67, 0.21));
             const bloom = texture(tex.noise, bloomAt).toVar();
             const which = texture(tex.noise, lp.xz.mul(0.011).add(vec2(0.13, 0.59))).b;
-            const drift = smoothstep(0.47, 0.72, bloom.r.mul(0.7).add(bloom.b.mul(0.3)).add(grain.sub(0.5).mul(0.3)))
-                .mul(smoothstep(0.7, 0.9, N.y));
+            const drift = smoothstep(0.48, 0.65, bloom.r.mul(0.7).add(bloom.b.mul(0.3)).add(grain.sub(0.5).mul(0.42)))
+                .mul(smoothstep(0.48, 0.81, N.y));
             const petal = mix(
                 mix(vec3(0.36, 0.24, 0.52), vec3(0.62, 0.5, 0.1), smoothstep(0.38, 0.5, which)),
                 vec3(0.6, 0.11, 0.07),
                 smoothstep(0.56, 0.68, which),
             );
-            turf.assign(mix(turf, petal, drift.mul(0.5)));
+            turf.assign(mix(turf, petal.mul(1.2), drift.mul(0.7)));
         }
         turf.mulAssign(grain.sub(0.5).mul(0.3).add(1.0).mul(mix(float(0.62), float(1.0), smoothstep(0.35, 0.85, ao))));
         if (path && path.length > 1) {
@@ -2363,7 +2451,8 @@ export function createStoneMaterial({
         // faces the sky is the sunlit, yellower green, the undersides the deep one.)
         const leafGrain = texture(tex.noise, vec2(lp.x.add(lp.y.mul(0.37)), lp.z.sub(lp.y.mul(0.23))).mul(0.19)).a;
         const leafTop = smoothstep(-0.4, 0.8, N.y);
-        const leaf = mix(vec3(0.02, 0.05, 0.026), vec3(0.092, 0.135, 0.04), leafGrain.mul(0.35).add(leafTop.mul(0.65)));
+        const leafTint = leafGrain.mul(0.35).add(leafTop.mul(0.65));
+        const leaf = mix(vec3(0.011, 0.065, 0.047), vec3(0.17, 0.34, 0.054), leafTint);
         const albedo = trav.toVar();
         albedo.assign(mix(albedo, mix(rock, crownRock, crownK), is(1)));
         albedo.assign(mix(albedo, bronze, is(2)));
@@ -2443,6 +2532,23 @@ export function createStoneMaterial({
         const lit = light.key.mul(U.keyGain).mul(diffuse).mul(0.66).mul(ironDim)
             .mul(mix(float(1.0), lipShade, ironK));
         const col = albedo.mul(lit.add(fill.mul(ironDim))).toVar();
+        // Backlit leaves and ivy have a warm translucent edge. The stone
+        // catches the same light on the sharp lips of the pool rims.
+        const leaves = smoothstep(4.5, 4.9, matId);
+        const edge = float(1).sub(nv);
+        const gold = leaves.mul(leafTop).mul(0.21).add(is(0).mul(0.24));
+        col.addAssign(light.rim.mul(U.keyGain).mul(gold).mul(edge.mul(edge)).mul(ao)
+            .mul(sun));
+        if (flowers) {
+            const turfLight = max(mossK, crownK).mul(is(1)).mul(smoothstep(0.1, 0.8, N.y));
+            col.addAssign(turf.mul(light.key).mul(U.keyGain).mul(0.33).mul(turfLight)
+                .mul(ao)
+                .mul(sun));
+            const tips = vec3(0.29, 0.39, 0.054).mul(light.key).mul(U.keyGain).mul(ao)
+                .mul(ao);
+            col.assign(mix(col, tips, leaves.mul(mossK).mul(0.68)));
+        }
+        col.addAssign(light.hearth.mul(is(2)).mul(0.14).mul(U.hearth.add(0.3)));
         // Cavities hold the shadow colour, never black.
         col.assign(mix(col, light.shadow.mul(albedo).mul(0.9), cups.mul(ironK).mul(0.16)));
         // A thin rim of sky only where a form turns away from the key (the shadow side): the sky
@@ -2487,7 +2593,7 @@ export function createStoneMaterial({
             const yM = grounded ? y1.sub(modelPosition.y).toVar() : y1;
             const deep = max(yM.negate(), 1.0);
             const mMist = smoothstep(0.0, -20.0, yM).mul(float(1.0).sub(float(400.0).mul(float(1.0).sub(exp(min(yM, 0.0).div(400.0)))).div(deep)));
-            const tau = dist.mul(mAir.div(10000.0).add(mMist.div(3200.0)));
+            const tau = dist.mul(mAir.div(grounded ? 15200 : 11600).add(mMist.div(4400.0)));
             // (Never all veil: even the farthest root keeps a trace of its own value, so the bands
             // of the archipelago stack by value instead of collapsing into one flat ghost.)
             const T = max(exp(tau.negate()), smoothstep(-10.0, 40.0, yM).mul(0.1).add(0.12));
@@ -2693,7 +2799,7 @@ export const FAR_UNIT = 100;
  * from afar; a lone smooth taper reads as a funnel.
  */
 const farLobe = ([phi, off, w, end]) => ({
-    phi, off, w, end, power: 1.25, shoulder: 2,
+    phi, off, w, end, power: 0.93, shoulder: 3,
 });
 
 /** The far isles' five builds (each at FAR_UNIT metres of radius), and how each is grown. */
@@ -2701,10 +2807,10 @@ export const FAR_SHAPES = Object.freeze([
     // [top, root, lobes, lean [share, bearing]] (the lip at 0); the side lobes stand on the
     // silhouette's bearings (near 0 and π), where the eye sees them break the outline.
     [12, -130, [[0.25, 0.62, 0.52, 0.66], [2.95, 0.58, 0.46, 0.5], [4.5, 0.6, 0.4, 0.36]], [0.22, 0.9]],
-    [18, -290, [[1.0, 0.55, 0.5, 0.38], [3.6, 0.6, 0.46, 0.26]], [0.34, 2.4]],
+    [18, -260, [[0.35, 0.64, 0.55, 0.51], [3.6, 0.62, 0.46, 0.26]], [0.47, 2.7]],
     [15, -200, [[0.1, 0.7, 0.58, 0.82], [3.3, 0.52, 0.46, 0.46], [5.1, 0.6, 0.36, 0.3]], [0.16, 0.2]],
     [22, -230, [[2.9, 0.62, 0.54, 0.62], [5.9, 0.56, 0.5, 0.5], [1.4, 0.64, 0.34, 0.32]], [0.26, 3.9]],
-    [10, -165, [[5.8, 0.6, 0.55, 0.7], [2.6, 0.56, 0.46, 0.44]], [0.2, 5.5]],
+    [10, -165, [[5.8, 0.68, 0.55, 0.75], [2.8, 0.56, 0.46, 0.44]], [0.38, 3.38]],
 ].map(([top, root, lobes, lean], v) => Object.freeze({
     p: {
         top,
@@ -2987,7 +3093,12 @@ export function* createIslesSteps({
         outletTh: Math.PI / 2 - 0.62,
         strands: tier.strands ?? 50,
         terraces: cascades.spring,
-        extra: [arch, trees, springRocks, outcrops],
+        extra: [
+            arch, trees, springRocks, outcrops, meadowEdge(springP, SPRING_BUILD, tier.isleRadial * 2),
+            buildPinnacles(springP, {
+                count: 10, seed: 56, radial: 8, rings: 9, buttress: true,
+            }),
+        ],
     });
     yield 'spring';
     clock.restart();
@@ -3009,7 +3120,12 @@ export function* createIslesSteps({
         asym: TWIN_BUILD.asym,
         spur: TWIN_BUILD.spur,
         terraces: cascades.twin,
-        extra: [aq, twinTrees, twinRocks],
+        extra: [
+            aq, twinTrees, twinRocks, meadowEdge(twinP, TWIN_BUILD, tier.isleRadial),
+            buildPinnacles(twinP, {
+                count: 6, seed: 101, radial: 6, rings: 7, buttress: true,
+            }),
+        ],
         material: twinMaterial,
     });
     yield 'twin';
@@ -3026,9 +3142,21 @@ export function* createIslesSteps({
     anchors.weir = { x: farGate.weir[0], y: farGate.weir[1] - gateP.sink, z: farGate.weir[2] };
     const gateArch = farGate.geometry;
     gateArch.translate(0, -gateP.sink, 0);
+    const top = gateP.height - gateP.sink;
+    const sprigs = buildGrove([
+        [-465, top - 4, -26, 94, 0], [-377, top - 3, 32, 68, 0],
+        [-250, top - 4, 8, 74, 2], [-510, top - 4, 74, 71, 2],
+    ], 149, 2);
     yield* slice('far gate');
     const gateMesh = yield* isle('gate', gateBase, {
-        radial: 40, rings: 28, segments: 32, ...GATE_BUILD, pinnacles: 3, pinnacleRadial: 8, extra: [gateArch], material: gateMaterial,
+        radial: 40,
+        rings: 28,
+        segments: 32,
+        ...GATE_BUILD,
+        pinnacles: 3,
+        pinnacleRadial: 8,
+        extra: [gateArch, sprigs],
+        material: gateMaterial,
     });
     yield 'gate';
     clock.restart();

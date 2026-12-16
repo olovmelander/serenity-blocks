@@ -65,6 +65,17 @@ const rightX1 = (layout, plan) => Math.max(
 );
 
 describe('rainbow terraces plan: placing the realm', () => {
+    it('fits the crown of the Gate into the narrow strip of sky on a phone', () => {
+        for (const { name, frame, placed } of CASES) {
+            if (frame.cam.aspect >= 1) continue;
+            const { pos, scale } = placed.gate;
+            const top = pos[1] + (PLAN.gate.height - PLAN.gate.sink) * scale;
+            const crown = screenOf(frame, [pos[0], top, pos[2]]);
+            expect(crown.y, name).toBeGreaterThan(0.01);
+            expect(crown.y, name).toBeLessThan(frame.horizon);
+        }
+    });
+
     it('places every set piece, far isle and thermal in front of the eye', () => {
         for (const { name, frame, placed } of CASES) {
             for (const piece of PIECES) {

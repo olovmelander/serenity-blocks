@@ -309,7 +309,7 @@ export function createFalls({ tier, U, tex }) {
         const fan = mix(float(1.0), mix(float(2.2), float(1.0), smoothstep(0.0, 3.0, tau)), thread);
         const x0 = ue.mul(fan).mul(0.5).add(0.5).mul(ropeN);
         const wander = texture(tex.noise, vec2(x0.mul(0.37).add(vFall.mul(0.13)), stream.mul(0.06))).g;
-        const x = x0.add(wander.sub(0.5).mul(0.45)).toVar();
+        const x = x0.add(wander.sub(0.5).mul(0.65)).add(n3.sub(0.5).mul(0.34)).toVar();
         const rid = floor(x);
         const h1 = scHash21(vec2(rid, vFall));
         const h2 = scHash21(vec2(rid.add(7.31), vFall.add(2.0)));
@@ -330,14 +330,13 @@ export function createFalls({ tier, U, tex }) {
         // end straight across the rope: a column of square-ended comets reads as piano keys.
         const side = clamp(abs(fract(x).sub(0.5)).div(max(w, 1e-3)), 0.0, 1.0);
         const nose = side.mul(side).mul(0.07);
-        const jet = smoothstep(nose, nose.add(0.05), q).mul(exp(q.mul(-4.0)));
+        const jet = smoothstep(nose, nose.add(0.14), q).mul(exp(q.mul(-3.1)));
         // Seen too small to resolve across (a thread a few pixels wide), a rope gives way to its
         // mean; its comets still ride down it (they are long along it), so it beads as water does.
         const resolve = float(1.0).sub(smoothstep(0.35, 0.9, fwidth(x)));
         const hot = tube.mul(jet).mul(resolve).toVar();
-        const comets = q.mul(ropeN).add(h3.mul(0.37)).fract();
-        const beads = smoothstep(0.0, 0.06, comets).mul(exp(comets.mul(-3.0))).mul(0.9).add(0.3);
-        const rope = mix(beads.mul(0.75), tube.mul(strandGain).mul(jet.mul(1.4).add(0.35)), resolve).toVar();
+        const beads = jet.mul(0.38).add(n3.mul(0.26)).add(0.46);
+        const rope = mix(beads, tube.mul(strandGain).mul(jet.mul(0.85).add(0.53)), resolve).toVar();
         // A finer weave between the ropes, for the close look (gone where it would alias).
         const x2 = ue.mul(0.5).add(0.5).mul(ropeN.mul(3.0)).add(n3.mul(2.3));
         const weave = float(1.0).sub(smoothstep(0.08, 0.42, abs(fract(x2).sub(0.5)).add(scHash21(vec2(floor(x2), vFall.add(9.0))).mul(0.12))));
@@ -367,7 +366,8 @@ export function createFalls({ tier, U, tex }) {
             .toVar();
         // A curtain's flanks turn away from us: thinner there, as water seen at a slant is.
         const flank = mix(cos(u.mul(0.9)).mul(0.55).add(0.45), float(1.0), thread);
-        const sheetAlpha = clamp(density.mul(mix(float(0.95), float(0.55), fray)).mul(mix(float(1.0), float(0.6), thread)).mul(flank), 0.0, 1.0).toVar();
+        const coverage = density.mul(mix(float(0.97), float(0.68), fray)).mul(mix(float(1.0), float(0.76), thread));
+        const sheetAlpha = clamp(coverage.mul(flank), 0.0, 1.0).toVar();
 
         // Light: the key from behind the eye, wrapped round the curtain's form, white on the face
         // that turns to it; the flank that turns away takes the sky it reflects and the mist's
@@ -384,10 +384,14 @@ export function createFalls({ tier, U, tex }) {
         const shade = mix(vSkyR, light.mistLit, 0.3).mul(0.8);
         const lit = keyLight.mul(wrapL).mul(ropes.mul(0.75).add(0.55));
         const dark = shade.mul(float(1.0).sub(wrapL).mul(0.85).add(0.15)).mul(ropes.mul(0.25).add(0.75));
-        const white = lit.add(dark).add(vAmb.mul(0.3)).toVar();
+        // Opaque foam on the sunlit ropes, deeper blue-green water in
+        // the troughs. Preserve separation against a white bank of cloud.
+        const through = light.water.mul(vec3(0.4, 0.64, 0.97)).mul(keyLight.mul(0.41).add(vAmb.mul(0.48)));
+        const foam = smoothstep(0.09, 1.15, ropes).mul(0.5).add(fray.mul(0.09)).add(0.41);
+        const white = mix(through, lit.add(dark).add(vAmb.mul(0.3)), foam).toVar();
         const glint = texture(tex.noise, vec2(u.mul(14.0).add(vFall.mul(0.7)), stream.mul(3.0))).a;
-        const sparkle = smoothstep(0.8, 0.95, glint).mul(wrapL).mul(float(1.0).sub(fray)).mul(resolve);
-        white.addAssign(keyLight.mul(sparkle).mul(0.25));
+        const sparkle = smoothstep(0.69, 0.89, glint).mul(wrapL).mul(float(1.0).sub(fray)).mul(resolve);
+        white.addAssign(keyLight.mul(sparkle).mul(0.69));
         // The crest of foam where the glass breaks: the brightest white of the fall.
         const lipS = max(lipT, 0.05);
         const speck = texture(tex.noise, vec2(u.mul(6.0).add(vFall), stream.mul(1.5))).a;

@@ -113,7 +113,9 @@ export function createPools({ capacity, U, tex }) {
             .mul(0.98)).toVar();
         // The milky body, lit by the key behind the eye.
         const body = light.water.mul(light.key.mul(U.keyGain).mul(0.45).add(skyBase(vec3(0.0, 1.0, 0.0), U).mul(0.5)));
-        const colour = mix(body, mirror, fresnel).toVar();
+        // A deep jade centre and pale mineral shallows just inside the dam.
+        const depth = mix(vec3(0.24, 0.74, 0.94), vec3(1.02, 1.16, 1.08), smoothstep(0.54, 0.97, rim));
+        const colour = mix(body.mul(depth), mirror, fresnel.mul(0.85)).toVar();
 
         // Held: the piece's colour glows from within, a meniscus at the lip.
         const age = t.sub(held.w).toVar();

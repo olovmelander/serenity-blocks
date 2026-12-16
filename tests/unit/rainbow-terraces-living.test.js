@@ -112,6 +112,8 @@ describe('Rainbow Terraces living: the air turns by itself', () => {
             const { U } = world;
             return {
                 shower: U.showerAmt.value,
+                rain: U.rainfall.value,
+                droplets: U.droplets.value,
                 rays: U.rays.value,
                 bowRest: U.bowRest.value,
                 cirrus: U.cirrus.value,
@@ -124,6 +126,9 @@ describe('Rainbow Terraces living: the air turns by itself', () => {
         expect(by('showers').shower).toBeGreaterThan(by('fair').shower);
         expect(by('showers').bowRest).toBeGreaterThan(by('fair').bowRest);
         expect(by('crystal').shower).toBeLessThan(by('fair').shower);
+        expect(by('showers').rain).toBeGreaterThan(0);
+        expect(by('crystal').rain).toBe(0);
+        expect(by('crystal').droplets).toBeGreaterThan(by('showers').droplets);
         expect(by('crystal').cirrus).toBeGreaterThan(by('fair').cirrus);
         expect(by('beams').rays).toBeGreaterThan(by('fair').rays);
         expect(by('mist').veil).toBeGreaterThan(by('fair').veil);
@@ -135,6 +140,37 @@ describe('Rainbow Terraces living: the air turns by itself', () => {
                 if (!(AIR_NAMES[a] === 'fair' && AIR_NAMES[b] === 'beams')) expect(d, `${AIR_NAMES[a]} ${AIR_NAMES[b]}`).toBeGreaterThan(1e-3);
             }
         }
+    });
+
+    it('keeps rain and both fountains clear of the board and HUD and stills them for reduced motion', () => {
+        const { world, camera } = makeWorld('High', { air: 2, happenings: false });
+        const { bell, weir } = world.parts.isles.anchors;
+        const lights = [];
+        const push = (...args) => lights.push(args);
+        const emit = () => {
+            world.emitRain(push);
+            world.emitFountain(push, 'spring', bell, 0.94, 4);
+            world.emitFountain(push, 'gate', weir, 0.94, 7);
+        };
+        emit();
+        expect(lights.some((l) => l[7] === GLOW.streak)).toBe(true);
+        expect(lights.filter((l) => l[7] === GLOW.glint)).toHaveLength(11);
+        const panels = [...world.layout.cards, world.layout.hud].filter(Boolean);
+        for (const l of lights) {
+            expect(l.every(Number.isFinite)).toBe(true);
+            const { x, y } = world.screenOf(l);
+            expect(panels.some((p) => x > p.x0 && x < p.x1 && y > p.y0 && y < p.y1)).toBe(false);
+        }
+        lights.length = 0;
+        world.setReducedMotion(true);
+        emit();
+        expect(lights).toHaveLength(0);
+        clear(world, { lines: 4, rows: [19, 18, 17, 16], perfect: true });
+        expect(world.fountainAt).toBeGreaterThan(world.time);
+        settle(world, camera, world.time + 0.9);
+        expect(world.fountainAt).toBeLessThan(0);
+        expect(world.fullAt).toBeLessThan(0);
+        expect(world.hush.perfect).toBe(false);
     });
 
     it('walks through all five airs by the clock alone, never stepping the light', () => {

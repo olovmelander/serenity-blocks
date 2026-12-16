@@ -83,6 +83,8 @@ function bez(a, c, b, t, out) {
     return out;
 }
 
+const HELIX_COLOURS = [[0.18, 0.87, 1], [1, 0.55, 0.16]];
+
 export class EventEffects {
     /**
      * @param {object} sizes  { threads, droplets, crowns, sheets }
@@ -480,7 +482,20 @@ export class EventEffects {
                 const taper = (1 - k01) ** 1.5;
                 if (k === 0) {
                     // The head: a teardrop leaning back along its path, and its glint.
-                    push(p[0], p[1], p[2], r.cell * 0.7, cr * 6 * fade, cg * 6 * fade, cb * 6 * fade, STREAK, dx, dy, dz, 2.4);
+                    push(
+                        p[0],
+                        p[1],
+                        p[2],
+                        r.cell * 0.64,
+                        cr * 5 * fade,
+                        cg * 5 * fade,
+                        cb * 5 * fade,
+                        STREAK,
+                        dx,
+                        dy,
+                        dz,
+                        r.hard ? 4.2 : 2,
+                    );
                     push(
                         p[0],
                         p[1],
@@ -610,14 +625,14 @@ export class EventEffects {
                 const mz = pz - z;
                 const gap = k === 0 ? 0 : Math.hypot(mx, my, mz);
                 const size = r.size * (0.5 - 0.22 * (k / drops));
-                const b = 2.8 * fade * (k === 0 ? 1.4 : 1);
+                const b = 2.1 * fade * (k === 0 ? 1.5 : 1);
                 if (k === 0) {
                     push(x, y, z, size * 1.2, cr * b, cg * b, cb * b, 0);
                 } else if (broken < 0.5) {
                     // A streak reaching back past the bead before it: one unbroken pour; a white
                     // core in a soft halo of the colour.
                     const stretch = (gap / (2 * size)) * 1.6 + 1;
-                    push(x, y, z, size, (cr * 0.6 + 0.4) * b, (cg * 0.6 + 0.4) * b, (cb * 0.6 + 0.4) * b, STREAK, mx, my, mz, stretch);
+                    push(x, y, z, size, (cr + 0.07) * b, (cg + 0.07) * b, (cb + 0.07) * b, STREAK, mx, my, mz, stretch);
                     if (k % 3 === 0) push(x, y, z, Math.max(size * 2.0, gap * 1.4), cr * b * 0.32, cg * b * 0.32, cb * b * 0.32, SOFT);
                 } else {
                     // Broken up: a drop of its own, a hot point in its colour, streaked a little
@@ -677,6 +692,9 @@ export class EventEffects {
                 );
             }
             for (let s = 0; s < strands; s++) {
+                // In the double and triple helix the second strand picks
+                // up jade from the pool and the third catches warm light.
+                const [red, green, blue] = s === 0 ? r.colour : HELIX_COLOURS[s - 1];
                 let qx = 0;
                 let qy = 0;
                 let qz = 0;
@@ -701,8 +719,25 @@ export class EventEffects {
                         const mz = qz - p[2];
                         const reach = Math.hypot(mx, my, mz);
                         const stretch = (reach / (2 * size)) * 2.2 + 1;
-                        push(p[0], p[1], p[2], size, (cr * 0.55 + 0.45) * 4.2 * b, (cg * 0.55 + 0.45) * 4.2 * b, (cb * 0.55 + 0.45) * 4.2 * b, STREAK, mx, my, mz, stretch);
-                        if (k % 2 === 0) push(p[0], p[1], p[2], Math.max(size * 3.4, reach * 1.8), cr * 0.75 * b, cg * 0.75 * b, cb * 0.75 * b, SOFT);
+                        push(
+                            p[0],
+                            p[1],
+                            p[2],
+                            size,
+                            (red + 0.16) * 3.2 * b,
+                            (green + 0.16) * 3.2 * b,
+                            (blue + 0.16) * 3.2 * b,
+                            STREAK,
+                            mx,
+                            my,
+                            mz,
+                            stretch,
+                        );
+                        if (k % 2 === 0) {
+                            const halo = Math.max(size * 3.4, reach * 1.8);
+                            const gainSoft = 0.75 * b;
+                            push(p[0], p[1], p[2], halo, red * gainSoft, green * gainSoft, blue * gainSoft, SOFT);
+                        }
                     }
                     if (k === 0) {
                         // The head: a hot drop and its glint.

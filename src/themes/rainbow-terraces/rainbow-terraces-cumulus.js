@@ -1,46 +1,24 @@
 /* eslint-disable import/no-unresolved, import/no-extraneous-dependencies */
 /**
- * Rainbow Terraces: the cumulus, in the world (one instanced draw).
- *
- * Every cloud is a heap of camera-facing puffs. Lighting follows the CLOUD's form first (outward
- * from its axis, domed toward its crown) and each puff's own sphere only second, so a cloud reads
- * as one billowing mass, not a stack of balls (the technique of Nimbus Veil's towers, turned for a
- * sun BEHIND the eye): the faces we see are lit full face, so the form comes from the shade under
- * every billow, the darker flat base, the luminous Deep's light thrown up under it, and at the
- * rose and pearl hours the Earth's shadow climbing the cloud until only its crown burns.
- *
- * The clouds are authored as frame anchors (placed from the solved frame, so a phone and an
- * ultrawide compose as well as the landscape): a congestus tower behind the Spring Isle on the
- * shower's bearing, the storm's sunlit crown over its dark body (the storm wall and its rain hang
- * in the dome behind and under it). The far banks along the horizon, the deck and the cirrus are
- * the dome's: hazed or thin, they need no puffs.
- *
- * Puffs are sorted back to front when the frame is placed (the eye only breathes, so the order
- * holds), and blended premultiplied.
+ * The tower, cloud ocean and mist share one instanced draw. Transport
+ * through a cell is integrated offline and relit in scene-linear space.
  */
 import * as THREE from 'three/webgpu';
+import { unzlibSync } from 'three/addons/libs/fflate.module.js';
 import {
-    Fn, atan, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cos, dot, exp, float, fract, length, max, min, mix,
-    normalize, positionGeometry, pow, sin, smoothstep, sqrt, texture, varying, vec2, vec3, vec4,
+    Fn, If, abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, dot, float, floor,
+    fract, length, max, min, mix, normalize, positionGeometry, sin, smoothstep, texture, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { DEG, mulberry32 } from './rainbow-terraces-core.js';
 import { project, unproject } from './rainbow-terraces-frame.js';
+import { CELL_SIZE, SCATTERING } from './rainbow-terraces-scattering.js';
 import {
-    airColour, bowStrokes, cloudLight, optics, scWrap, scWrapPi, skyBase,
+    airColour, bowStrokes, casterShadow, cloudLight, cloudShadeAt, createSpriteTexture, optics, tollLight, tollRings,
 } from './rainbow-terraces-tsl.js';
 
-/** Floats per puff in the instance buffer: centre + radius, tone, cloud. */
 const STRIDE = 12;
 
-/**
- * The clouds for a solved frame: [{ x, y, z (base centre), W (across), D (deep), H, kind, seed }].
- * kind 0 tower, 1 bank, 2 small, 3 veil. The frame holds the storm's tower and, in landscape, two
- * veils of stratus lying level just under the horizon a few kilometres out, one each side of the
- * board: behind the near isles and in front of everything far (the archipelago, the Far Gate's
- * mesa, the storm's foot), so the distance stands in planes. The sky's other clouds are the
- * dome's (the deck, the cirrus, the far banks), which need no puffs and no sort, and small cumulus
- * scattered in the free sky only read as confetti there.
- */
+/** Frame anchors for the tower and the veils between isles. */
 export function cumulusPlan(frame, showerBearing) {
     const smile = frame.plan === 'smile';
     const out = [];
@@ -75,9 +53,8 @@ export function cumulusPlan(frame, showerBearing) {
             x: Math.sin(bearing) * dist, y, z: -Math.cos(bearing) * dist, W, D, H, kind, seed,
         });
     };
-    // The tower: the storm's crown, its flat base on the storm wall's (the dome's shower base),
-    // so the wall's rain hangs under both. It stands clear of the card's edge (a cloud cut by the
-    // UI is a tangent): its right flank keeps a few degrees of the wall's dark heart showing.
+    // Keep the dense part of the crown clear of the card. Rain hangs below
+    // it and the translucent shoulders carry the bow across the rest.
     if (!smile) {
         const dist = 20000;
         const W = 4000;
@@ -86,7 +63,7 @@ export function cumulusPlan(frame, showerBearing) {
             const card = unproject(frame.free.left, frame.horizon, frame.cam, [0, 0, -1]);
             bearing = Math.min(bearing, Math.atan2(card[0], -card[2]) - Math.atan(W / 2 / dist) - 5 * DEG);
         }
-        atBearing(bearing, dist, 3.3, W, 2600, 5800, 0, 11);
+        atBearing(bearing, dist, 3.3, W, 3200, 5800, 0, 11);
         return out;
     }
     // A smile frame shows only a strip of sky over the horizon: a tower whose crown would stand
@@ -110,338 +87,379 @@ export function cumulusPlan(frame, showerBearing) {
 }
 
 /**
- * The puffs of one cloud (world space), appended to `puffs`. A cloud is drawn as its outline:
- * heads along its edge (big at the foot, smaller and more crowded up toward the crown, so the top
- * is cauliflower), a row along the flat base, and a few large ones behind to fill it. A tower
- * stands on steep sides that narrow as it climbs; a bank or a small cumulus is a low dome.
+ * Linear transport coefficients of four different cloud cells. They share a
+ * single mipmapped texture, with a transparent gutter round every cell. Each
+ * instance can turn with the light without needing a new bake or frame history.
  */
-function cloudPuffs(c, count, puffs) {
-    const rand = mulberry32(c.seed * 977 + 13);
-    const len = Math.hypot(c.x, c.z);
-    // Across the view and along it (the cloud is wider than it is deep, as seen).
-    const ax = -c.z / len;
-    const az = c.x / len;
-    const dx = c.x / len;
-    const dz = c.z / len;
-    const tower = c.kind === 0;
-    const add = (u, v, h, r) => {
-        const hf = Math.max(0, Math.min(1, h / c.H));
-        puffs.push({
-            x: c.x + ax * u + dx * v,
-            y: c.y + h,
-            z: c.z + az * u + dz * v,
-            r,
-            hf,
-            seed: rand() * 100,
-            ox: u / (c.W * 0.5),
-            oz: v / (c.D * 0.5),
-            base: c.y,
-            H: c.H,
-            kind: c.kind,
-        });
-    };
-    // The outline: half-width at a height (a tower narrows and rounds over at the crown).
-    const halfW = c.W * 0.5;
-    const edge = (phi) => {
-        // phi from -pi/2 (left foot) over the top (0) to +pi/2 (right foot)
-        const t = Math.cos(phi) ** [0.28, 0.45, 0.7][c.kind];
-        const w = Math.sin(phi) * halfW * (tower ? 1 - 0.42 * t : 1);
-        return [w, t * c.H];
-    };
-    // A tower's crown is a few turrets at their own heights, the tallest a little off centre.
-    const turrets = tower ? [[-0.34, 0.8, 0.36], [0.04, 1.0, 0.42], [0.38, 0.7, 0.3]] : [];
-    const crownAt = (w) => turrets.reduce((top, [cx, ht, rw]) => {
-        const d = (w / halfW - cx) / rw;
-        return Math.max(top, d * d < 1 ? ht * c.H * (0.62 + 0.38 * Math.sqrt(1 - d * d)) : 0);
-    }, 0);
-    // A tower keeps its outline to a few dozen big heads (more would melt into one smooth edge)
-    // and spends the rest on its face: heads standing out of it, each its own billow.
-    const nBase = Math.max(2, Math.round(count * (tower ? 0.08 : 0.2)));
-    const nEdge = tower ? Math.min(46, Math.max(16, Math.round(count * 0.24))) : Math.max(3, Math.round(count * 0.6));
-    const nFace = tower ? Math.round(count * 0.34) : 0;
-    const nFill = Math.max(1, count - nBase - nEdge - nFace);
-    const size = (t) => c.H * (tower ? 0.2 - 0.09 * t : 0.5 - 0.16 * t);
-    // Behind first (they are drawn first anyway: the sort is by distance), filling the body up
-    // into the crown.
-    for (let i = 0; i < nFill; i++) {
-        const t = 0.15 + 0.8 * rand();
-        const r = size(t) * (1.15 + rand() * 0.4);
-        const w = (rand() - 0.5) * 1.1 * halfW * (1 - (tower ? 0.5 : 0.4) * t);
-        add(w, c.D * (0.1 + rand() * 0.3), Math.max(r * 0.5, t * c.H * 0.86), r);
+let atlas;
+
+export function scatteringAtlas() {
+    if (atlas) return atlas;
+    const encoded = atob(SCATTERING);
+    const packed = new Uint8Array(encoded.length);
+    for (let i = 0; i < packed.length; i++) packed[i] = encoded.charCodeAt(i);
+    const bytes = unzlibSync(packed);
+    const n = CELL_SIZE;
+    const row = n * 4;
+    atlas = new Uint8Array(4 * n * row);
+    for (let k = 0; k < 4; k++) {
+        for (let y = 0; y < n; y++) {
+            const start = (k * n + y) * row;
+            for (let i = start + 4; i < start + row; i++) bytes[i] += bytes[i - 4];
+            const offset = (Math.floor(k / 2) * n * 2 + y * 2 + (k % 2)) * row;
+            atlas.set(bytes.subarray(start, start + row), offset);
+        }
     }
-    // The face: billows standing out of the tower's front, smaller up toward the crown.
-    for (let i = 0; i < nFace; i++) {
-        const t = Math.min(0.95, 0.08 + 0.92 * Math.sqrt(rand()));
-        const span = halfW * (1 - 0.42 * t) * 0.8;
-        const w = (rand() * 2 - 1) * span;
-        const top = Math.min(c.H * t, crownAt(w) * 0.94);
-        const r = size(top / c.H) * (0.7 + rand() * 0.5);
-        add(w, -c.D * (0.2 + rand() * 0.25), Math.max(r * 0.5, top - r * 0.3), r);
-    }
-    // The flat base: a row of heads whose bottoms the shader cuts flat.
-    for (let i = 0; i < nBase; i++) {
-        const f = nBase > 1 ? i / (nBase - 1) : 0.5;
-        const r = size(0) * (0.85 + rand() * 0.3);
-        add((f - 0.5) * 2 * (halfW - r * 0.6), (rand() - 0.5) * c.D * 0.4, r * 0.55, r);
-    }
-    // The edge, the crown's heads crowding in smaller.
-    for (let i = 0; i < nEdge; i++) {
-        const s = (i + 0.5 + (rand() - 0.5) * 0.6) / nEdge;
-        const phi = (s - 0.5) * Math.PI;
-        const [w, h0] = edge(phi);
-        // The tower's top follows its turrets.
-        const h = tower && h0 > c.H * 0.6 ? Math.max(c.H * 0.6, Math.min(h0, crownAt(w))) : h0;
-        const t = h / c.H;
-        const r = size(t) * (tower ? 0.95 + rand() * 0.5 : 0.65 + rand() * 0.7);
-        // In from the outline by most of a radius, so the heads' rims make the edge; the crown's
-        // heads stand at their own heights (turrets), the sides' bulge out and in.
-        const cx = 0;
-        const cy = c.H * 0.42;
-        const nx = cx - w;
-        const ny = cy - h;
-        const k = 1 / Math.max(1e-3, Math.hypot(nx, ny));
-        const turret = t > 0.8 ? (rand() - 0.35) * r * (tower ? 0.9 : 0.5) : (rand() - 0.5) * r * 0.2;
-        add(w + nx * k * r * 0.62, (rand() - 0.6) * c.D * 0.35, Math.max(r * 0.5, h + ny * k * r * 0.62 + turret), r);
-    }
+    return atlas;
 }
 
-/**
- * The puffs of a veil: long, low heads overlapping along its length (each drawn `stretch` times as
- * wide as it is tall), higher and fuller toward its middle and thinning to wisps at its ends, in
- * two loose rows so it has a front and a back.
- */
-function veilPuffs(c, count, puffs) {
-    const rand = mulberry32(c.seed * 613 + 5);
-    const len = Math.hypot(c.x, c.z);
-    const ax = -c.z / len;
-    const az = c.x / len;
-    const dx = c.x / len;
-    const dz = c.z / len;
-    for (let i = 0; i < count; i++) {
-        const f = (i + 0.5 + (rand() - 0.5) * 0.7) / count;
-        const u = (f - 0.5) * c.W;
-        // Fullest in its middle, a wisp at either end (a long sine, nudged by the seed).
-        const body = Math.sin(Math.PI * Math.min(1, Math.max(0, f))) ** 0.7 * (0.75 + 0.25 * Math.sin(f * 9.1 + c.seed));
-        const r = c.H * (0.45 + 0.55 * body) * (0.8 + rand() * 0.4);
-        const v = (i % 2 === 0 ? 0.25 : -0.2) * c.D + (rand() - 0.5) * c.D * 0.3;
-        const h = c.H * (0.15 + 0.5 * body) + (rand() - 0.5) * c.H * 0.25;
+// One draw, sorted once, including the shelves that break the cloud sea's surface.
+// The camera only breathes. The centres of a lane drift across its bearing, never
+// through the next lane. Radii are in metres, with a separate horizontal stretch.
+const TOWER = 0;
+const SEA = 1;
+const BANK = 2;
+const VEIL = 3;
+const MIST = 4;
+
+function layClouds(frame, showerBearing, capacity, placement) {
+    const puffs = [];
+    const rand = mulberry32(10391);
+    const add = (kind, bearing, dist, y, r, stretch, life, base, height, opacity) => {
         puffs.push({
-            x: c.x + ax * u + dx * v,
-            y: c.y + h,
-            z: c.z + az * u + dz * v,
+            kind,
+            x: Math.sin(bearing) * dist,
+            z: -Math.cos(bearing) * dist,
+            y,
             r,
-            hf: Math.max(0, Math.min(1, 0.35 + h / c.H)),
-            seed: rand() * 100,
-            ox: u / (c.W * 0.5),
-            oz: v / (c.D * 0.5),
-            // (Its base well under every head: a veil has no flat base, it thins out downward.)
-            base: c.y - c.H * 2,
-            H: c.H,
-            kind: 3,
-            stretch: 2.6 + rand() * 1.6,
+            stretch,
+            life,
+            base,
+            height,
+            opacity,
+            seed: rand() * 48,
         });
+    };
+    const plan = cumulusPlan(frame, showerBearing);
+    const tower = plan.find((q) => q.kind === TOWER);
+    if (tower) {
+        const {
+            x, y, z, H, W,
+        } = tower;
+        const b = Math.atan2(x, -z);
+        const d = Math.hypot(x, z);
+        // Uneven towers on a shared skirt. The sun breaks through the gap
+        // between the updraught above the bell and the rain-bearing shoulder.
+        const n = Math.round(capacity * 0.19);
+        for (let i = 0; i < n; i++) {
+            const t = (i + 0.5) / n;
+            const column = i % 4;
+            const peak = [1.08, 0.78, 0.62, 0.31][column];
+            const h = (0.03 + t * 0.94) * peak;
+            const u = [-0.12, -0.5, 0.44, 0.83][column] * (1.25 - h * 0.47)
+                + (rand() - 0.5) * (0.48 - t * 0.26) + h * 0.16;
+            const depth = d + (rand() - 0.5) * tower.D + (column === 3 ? 1500 : 0);
+            const radius = (0.31 - h * 0.115) * H * (0.79 + rand() * 0.48);
+            add(
+                TOWER,
+                b + u * (W / d),
+                depth,
+                y + H * h,
+                radius,
+                0.91 + rand() * 0.45,
+                h,
+                y - 0.24 * H,
+                H,
+                0.7 + rand() * 0.28,
+            );
+        }
     }
+    for (const q of plan) {
+        if (q.kind !== VEIL) continue;
+        const b = Math.atan2(q.x, -q.z);
+        const d = Math.hypot(q.x, q.z);
+        const n = Math.round(capacity * 0.06);
+        for (let i = 0; i < n; i++) {
+            const f = (i + rand()) / n - 0.5;
+            const h = (rand() - 0.64) * 1.3;
+            add(
+                VEIL,
+                b + f * (q.W / d),
+                d + (rand() - 0.5) * q.D,
+                q.y + q.H * h,
+                q.H * (0.36 + rand() * 0.63),
+                2.2 + rand() * 2.9,
+                rand(),
+                q.y - 2 * q.H,
+                q.H,
+                (0.19 + rand() * 0.33) * (1 - 2.1 * f * f),
+            );
+        }
+    }
+    const half = Math.atan(frame.cam.tanX) + 0.14;
+    const { yaw } = frame.cam;
+    // A chain of banks on the horizon. Lower and further under the gate
+    // and through the centre. Atmospheric haze separates them.
+    const banks = Math.round(capacity * 0.12);
+    for (let i = 0; i < banks; i++) {
+        const a = yaw + half * ((i + rand()) * (2 / banks) - 1);
+        const d = 15500 + rand() * 17400;
+        const hill = 0.55 + 0.45 * Math.sin(a * 21 - 0.2);
+        const radius = (0.021 + 0.044 * hill) * d * (0.55 + rand() * 0.65);
+        add(
+            BANK,
+            a,
+            d,
+            radius * (rand() * 0.68 - 0.36),
+            radius,
+            1.45 + rand(),
+            hill,
+            -d * 0.1,
+            radius,
+            0.6 + 0.38 * rand(),
+        );
+    }
+    // A long, gradually thinning wisp crossing the gap beyond the gate.
+    // A second seam higher up drifts through it, breaking the outline.
+    if (frame.plan !== 'smile') {
+        const count = Math.round(capacity * 0.064);
+        for (let i = 0; i < count; i++) {
+            const f = (i + rand()) / count;
+            const b = yaw + half * (0.32 + f * 0.74);
+            const d = 21000 + rand() * 11000;
+            const lift = 0.165 + 0.12 * f + 0.028 * Math.sin(f * 9.1) + rand() * 0.043;
+            const r = d * (0.016 + rand() * 0.034);
+            add(
+                BANK,
+                b,
+                d,
+                d * lift,
+                r,
+                2.5 + rand() * 2.7,
+                f,
+                0,
+                r,
+                (0.16 + rand() * 0.38) * (1 - 0.52 * Math.sin(Math.PI * f)),
+            );
+        }
+    }
+    // A few very thin streamers in front of the roots, the lower terraces
+    // and the falling water. Keep their centres relative to the solved isles.
+    if (placement) {
+        for (const entry of [placement.spring, placement.twin]) {
+            if (!entry) continue;
+            const d = Math.hypot(entry.pos[0], entry.pos[2]);
+            const b = entry.bearing;
+            for (let i = 0; i < 7; i++) {
+                const f = i / 7;
+                const y = entry.pos[1] - (0.06 + f * 0.31) * d;
+                add(
+                    MIST,
+                    b + (rand() - 0.5) * 0.4,
+                    d * 0.62,
+                    y * 0.62,
+                    d * (0.014 + rand() * 0.031),
+                    2.4 + rand() * 2.3,
+                    f,
+                    y - d,
+                    d,
+                    0.025 + f * 0.22,
+                );
+            }
+        }
+    }
+    // Looking down on the sea exposes nearer water on narrow layouts.
+    // Logarithmic depth spacing keeps the angular size of the gaps even.
+    const near = frame.plan === 'smile' ? 510 : 2060;
+    const n = capacity - puffs.length;
+    const lanes = frame.plan === 'smile' ? 9 : 6;
+    const densityScale = Math.min(1.55, Math.sqrt(142 / n));
+    for (let i = 0; i < n; i++) {
+        const lane = i % lanes;
+        const across = (Math.floor(i / lanes) + 0.16 + rand() * 0.68) / Math.ceil((n - lane) / lanes);
+        const a = yaw + (2 * across - 1) * half;
+        const t = (lane + rand() * 0.66) / lanes;
+        const d = near * (17000 / near) ** t;
+        const swell = 0.5 + 0.5 * Math.sin(a * 10 + Math.sin(2.7 * lane) * 4.1 + lane);
+        const radius = Math.min(470, (d + 800) * (0.035 + rand() * 0.039)) * (0.8 + swell * 0.47) * densityScale;
+        const y = -995 + radius * (swell * 0.55 + rand() * 0.47 - 0.27);
+        const spread = 1.32 + rand() * 1.2 + Math.max(0, densityScale - 1.27);
+        add(SEA, a, d, y, radius, spread, swell, -1800, radius, 0.69 + 0.28 * rand());
+    }
+    puffs.sort((a, b) => Math.hypot(b.x, b.y, b.z) - Math.hypot(a.x, a.y, a.z));
+    return puffs;
 }
 
-/**
- * @param {object} p
- * @param {object} p.tier  the quality tier (cumulusPuffs)
- * @param {object} p.U     the world's uniforms
- * @param {object} p.tex   { noise }
- */
 export function createCumulus({ tier, U, tex }) {
-    const capacity = tier.cumulusPuffs ?? 220;
+    const capacity = tier.cumulusPuffs;
+    const field = createSpriteTexture(scatteringAtlas(), CELL_SIZE * 2, 'rainbow-terraces-transport');
     const base = new THREE.PlaneGeometry(2, 2);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.index = base.index;
     geometry.setAttribute('position', base.getAttribute('position'));
     const data = new Float32Array(capacity * STRIDE);
     const buffer = new THREE.InstancedInterleavedBuffer(data, STRIDE);
-    geometry.setAttribute('iPuff', new THREE.InterleavedBufferAttribute(buffer, 4, 0)); // xyz, radius
-    geometry.setAttribute('iTone', new THREE.InterleavedBufferAttribute(buffer, 4, 4)); // heightFrac, seed, ox, oz
-    geometry.setAttribute('iCloud', new THREE.InterleavedBufferAttribute(buffer, 4, 8)); // baseY, H, kind, stretch
+    geometry.setAttribute('iPuff', new THREE.InterleavedBufferAttribute(buffer, 4, 0));
+    geometry.setAttribute('iTone', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
+    geometry.setAttribute('iCloud', new THREE.InterleavedBufferAttribute(buffer, 4, 8));
     geometry.instanceCount = 0;
-
     const material = new THREE.MeshBasicNodeMaterial({
-        transparent: true,
-        depthWrite: false,
-        depthTest: true,
-        fog: false,
-        blending: THREE.CustomBlending,
-        blendSrc: THREE.OneFactor,
-        blendDst: THREE.OneMinusSrcAlphaFactor,
-        blendSrcAlpha: THREE.OneFactor,
-        blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+        transparent: true, depthWrite: false, depthTest: true, fog: false, premultipliedAlpha: true,
     });
     material.name = 'rainbow-terraces-cumulus';
-    const puff = attribute('iPuff', 'vec4');
-    const tone = attribute('iTone', 'vec4');
-    const cloud = attribute('iCloud', 'vec4');
-    const vLocal = varying(vec2(0.0), 'vCuLocal');
-    const vWorld = varying(vec3(0.0), 'vCuWorld');
-    // The bow's strokes at each corner of a puff (the stroke loops run per vertex, as the spray's).
-    const vStrokes = varying(vec4(0.0), 'vCuStrokes');
-    const vThread = varying(vec3(0.0), 'vCuThread');
-    const vThread2 = varying(vec3(0.0), 'vCuThread2');
+    const puff = attribute('iPuff', 'vec4'); // centre, radius
+    const tone = attribute('iTone', 'vec4'); // height in tower, seed, opacity, atlas cell
+    const cloud = attribute('iCloud', 'vec4'); // base, height, kind, stretch
+    const local = varying(vec2(0), 'vCuLocal');
+    const world = varying(vec3(0), 'vCuWorld');
+    const life = varying(vec4(0), 'vCuLife');
+    const weights = varying(vec4(0), 'vCuWeights');
+    const vStrokes = varying(vec4(0), 'vCuStrokes');
+    const vThread = varying(vec3(0), 'vCuThread');
+    const vThread2 = varying(vec3(0), 'vCuThread2');
     material.vertexNode = Fn(() => {
-        // A veil's heads drift slowly to and fro along the wind (never away: the frame is composed).
-        const veil = smoothstep(2.5, 3.5, cloud.z);
-        const sway = sin(U.mistClock.mul(0.004).add(tone.y)).mul(cloud.y.mul(0.9)).mul(veil);
-        // The tower boils: every head swells and sinks back at its own slow pace and leans a little
-        // on the air, so the cloud is never the same shape for long (a head's turn takes about a
-        // minute; nothing travels, the frame stays composed). A veil rises and thickens with the mist.
-        const turn = U.mistClock.mul(tone.y.mul(0.0013).add(0.085)).add(tone.y.mul(6.283));
-        const heave = float(1.0).sub(veil);
-        const boil = sin(turn).mul(0.5).add(sin(turn.mul(0.37).add(1.7)).mul(0.5));
-        const lift = U.veilAmt.sub(1.0).mul(cloud.y).mul(0.45).mul(veil);
-        const centre = puff.xyz.add(vec3(sway, lift, sway.mul(0.3)))
-            .add(vec3(cos(turn.mul(0.61)).mul(0.05), boil.mul(0.07), 0.0).mul(puff.w).mul(heave));
-        const radius = puff.w.mul(boil.mul(0.085).mul(heave).add(1.0)).mul(U.veilAmt.sub(1.0).mul(0.22).mul(veil).add(1.0));
-        const view = cameraViewMatrix.mul(vec4(centre, 1.0));
+        const tower = float(cloud.z.equal(TOWER));
+        const sea = float(cloud.z.equal(SEA));
+        const bank = float(cloud.z.equal(BANK));
+        const mist = float(cloud.z.equal(MIST));
+        const thin = float(cloud.z.greaterThanEqual(VEIL));
+        weights.assign(vec4(tower, sea, bank, thin));
+        const t = U.mistClock;
+        const turn = t.mul(fract(tone.y).mul(0.048).add(0.063)).add(tone.y);
+        const wave = sin(t.mul(0.061).sub(tone.x.mul(4.0)).add(puff.x.mul(0.0007)));
+        const boil = sin(turn).mul(0.54).add(wave.mul(0.46));
+        const build = sin(t.mul(0.037).add(0.71)).mul(0.14).add(0.91)
+            .add(U.rainfall.mul(0.12))
+            .add(boil.mul(0.09));
+        const heave = build.sub(1).mul(cloud.y).mul(tone.x).mul(tower);
+        const lift = heave.add(boil.mul(puff.w).mul(sea.mul(0.42).add(bank.mul(0.4)).add(thin.mul(0.86)).add(0.11)))
+            .add(U.veilAmt.sub(1).mul(puff.w).mul(0.6).mul(thin));
+        const sway = sin(t.mul(0.023).add(tone.y)).mul(thin.mul(2.4).add(bank.mul(0.94)).add(0.32))
+            .add(wave.mul(0.13)).mul(puff.w);
+        const across = normalize(vec2(puff.z.negate(), puff.x));
+        const centre = puff.xyz.add(vec3(across.x.mul(sway), lift, across.y.mul(sway))).toVar();
+        const radius = puff.w.mul(boil.mul(0.15).add(1)).mul(U.seaSwell.sub(1).mul(sea).add(1));
+        const view = cameraViewMatrix.mul(vec4(centre, 1));
         const g = positionGeometry.xy;
-        vLocal.assign(g);
-        // (A veil's heads are long and low: drawn `stretch` times as wide as they are tall.)
-        const span = vec2(radius.mul(max(cloud.w, 1.0)), radius);
-        const at = view.xyz.add(vec3(g.mul(span), 0.0));
-        // The point's world position (the billboard turned back into the world).
-        const world = centre.add(cameraViewMatrix.transpose().mul(vec4(g.mul(span), 0.0, 0.0)).xyz).toVar();
-        vWorld.assign(world);
-        const thread = vec3(0.0).toVar();
-        const thread2 = vec3(0.0).toVar();
-        vStrokes.assign(bowStrokes(normalize(world.sub(cameraPosition)), U, thread, thread2));
+        local.assign(g);
+        const span = g.mul(vec2(cloud.w, 1)).mul(radius);
+        const P = centre.add(cameraViewMatrix.transpose().mul(vec4(span, 0, 0)).xyz).toVar();
+        world.assign(P);
+        const visible = smoothstep(-1.12, -0.02, boil.add(tower.mul(0.11)).add(sea.mul(0.36)));
+        const thick = mix(float(1), U.veilAmt.mul(0.77).add(0.24), thin);
+        const cloudShade = cloudShadeAt(centre.xz, U, tex).mul(sea).mul(0.55);
+        life.assign(vec4(min(1, visible.mul(thick).mul(tone.z)), cloudShade, boil, mist));
+        const thread = vec3(0).toVar();
+        const thread2 = vec3(0).toVar();
+        vStrokes.assign(bowStrokes(normalize(P.sub(cameraPosition)), U, thread, thread2));
         vThread.assign(thread);
         vThread2.assign(thread2);
-        return cameraProjectionMatrix.mul(vec4(at, 1.0));
+        // Draw the sea cells at their near skin along the same ray. Their
+        // centres would slice the lower billows against the opaque relief.
+        const skin = float(1).sub(sea.mul(0.26));
+        return cameraProjectionMatrix.mul(vec4(view.xyz.add(vec3(span, 0)).mul(skin), 1.0));
     })();
-    material.colorNode = vec4(0.0, 0.0, 0.0, 1.0);
+    material.colorNode = vec4(0, 0, 0, 1);
     material.outputNode = Fn(() => {
         const { light } = U;
-        const local = vLocal;
-        const r2 = dot(local, local);
-        const nz = sqrt(max(float(1.0).sub(r2), 0.0));
-        const hf = tone.x;
-        const inv = cameraViewMatrix.transpose();
-        const camRight = inv.mul(vec4(1.0, 0.0, 0.0, 0.0)).xyz;
-        const camUp = inv.mul(vec4(0.0, 1.0, 0.0, 0.0)).xyz;
-        const camBack = inv.mul(vec4(0.0, 0.0, 1.0, 0.0)).xyz;
-        // The tower is the storm's crown; the others are fair-weather cumulus.
-        const tower = max(float(1.0).sub(cloud.z), 0.0);
-        // The cloud's form: outward from its axis, turning up toward the crown. The puff's offsets
-        // are in the cloud's own frame (ox across the view, oz along it, away from the eye), so
-        // the face standing toward the eye (oz < 0) turns toward it.
-        const deep = normalize(puff.xz.add(vec2(0.0, -1e-3)));
-        const across = vec2(deep.y.negate(), deep.x);
-        const out = across.mul(tone.z.mul(2.2)).add(deep.mul(tone.w.mul(1.2)));
-        const formN = normalize(vec3(out.x, hf.mul(1.6).sub(0.45), out.y).add(camBack.mul(0.35)));
-        const puffN = camRight.mul(local.x).add(camUp.mul(local.y)).add(camBack.mul(nz));
-        const N = normalize(formN.add(puffN.mul(1.5))).toVar();
-        // Lit full face by the sun behind the eye; each billow's underside in its own mass's
-        // shade, the foot darker still, sky light on the tops.
-        const lit = pow(scWrap(dot(N, U.shadeKey), float(0.35)), 1.2)
-            .mul(float(1.0).sub(float(1.0).sub(smoothstep(-0.9, 0.35, local.y)).mul(0.5)))
-            .mul(mix(float(0.6), float(1.0), smoothstep(0.0, 0.5, hf)));
-        // The rose and pearl hours: the Earth's shadow climbs the cloud; only the crown burns.
-        const line = cloud.x.add(cloud.y.mul(U.twilight.mul(0.7)));
-        const inShadow = float(1.0).sub(smoothstep(line.sub(cloud.y.mul(0.06)), line.add(cloud.y.mul(0.06)), vWorld.y));
-        const col = cloudLight(U, lit, max(N.y.negate(), 0.0).mul(0.8).add(0.1), inShadow, { gain: U.cloudGain }).toVar();
-        col.addAssign(skyBase(vec3(0.0, 1.0, 0.0), U).mul(max(N.y, 0.0).mul(0.1)));
-        // The tower's lower body is the storm itself: dark slate in its own rain and shade, the
-        // billows still showing; only the crown stands in the sun.
-        // (By the point's own height, so the dark climbs the tower smoothly across the puffs.)
-        // (Measured mostly by the billow's own height, a little by the point's, so the dark climbs
-        // the tower billow by billow along a cauliflower edge, never across it in a level band.)
-        const jitter = fract(tone.y.mul(0.618)).sub(0.5).mul(0.14);
-        const rise = mix(vWorld.y.sub(cloud.x).div(cloud.y), tone.x.add(jitter), 0.65);
-        // (And across its form: the flank toward the storm's heart turns slate over its last
-        // billows, so the lit crown grades into the dark wall, never a white cut-out against it.)
-        const shower = smoothstep(0.15, 0.55, U.showerAmt);
-        const storm = max(
-            float(1.0).sub(smoothstep(0.2, 0.5, rise)),
-            smoothstep(0.25, 0.8, tone.z).mul(float(1.0).sub(smoothstep(0.7, 0.95, rise))).mul(0.8),
-        ).mul(tower).mul(shower);
-        // Each billow of the storm's body shows by its lighter brow over a darker underside.
-        const brow = smoothstep(-0.7, 0.75, local.y).mul(lit);
-        const slate = light.shower.mul(mix(float(0.5), float(1.4), brow)).add(light.mistLit.mul(max(N.y.negate(), 0.0).mul(0.03)));
-        col.assign(mix(col, slate, storm));
-        // The air between: far clouds stand only a few shades off it.
-        const rel = vWorld.sub(cameraPosition);
-        const dist = length(rel);
-        const V = rel.div(dist);
-        // The shower's rain hangs in front of the tower: the bow is painted on it there.
-        const bearing = scWrapPi(atan(V.x, V.z.negate()).sub(U.shower.x)).div(U.shower.y);
-        const rain = exp(bearing.mul(bearing).mul(-1.2)).mul(U.showerAmt).mul(tower)
-            .mul(float(1.0).sub(smoothstep(0.35, 0.9, hf)).mul(0.6).add(0.4));
-        const opt = optics(V, U, tex, {
-            rain, deep: false, deepMist: float(0.0), strokes: { masks: vStrokes, thread: vThread, thread2: vThread2 },
+        const tower = weights.x;
+        const sea = weights.y;
+        const bank = weights.z;
+        const thin = weights.w;
+        const rel = world.sub(cameraPosition);
+        const dist = length(rel).toVar();
+        const V = rel.div(dist).toVar();
+        // Wind pulls the vapour upwards through each cell. The independent
+        // flow fields move through the shape, not across the whole screen.
+        const clock = U.mistClock;
+        const at = local.mul(0.148).add(tone.y).sub(vec2(clock.mul(0.0015), clock.mul(0.0026)));
+        const flow = texture(tex.noise, at).toVar();
+        const eddy = texture(tex.noise, at.mul(2.17).add(vec2(clock.mul(0.005), 0.47))).toVar();
+        const offset = flow.rb.sub(0.5).mul(0.31).add(eddy.ga.sub(0.5).mul(0.096));
+        const flip = fract(tone.y).lessThan(0.5).select(float(-1), float(1));
+        const p = local.add(offset.mul(thin.mul(0.8).add(1))).mul(vec2(flip, 1));
+        const tile = floor(tone.w.add(0.5));
+        const origin = vec2(tile.mod(2), floor(tile.mul(0.5)));
+        const cell = texture(field, p.mul(0.5).add(0.5).clamp(0.011, 0.989).add(origin)
+            .mul(0.5)).toVar();
+        const edge = float(1).sub(smoothstep(0.81, 0.995, max(abs(local.x), abs(local.y))));
+        const density = cell.w.mul(edge).toVar();
+        const veil = smoothstep(0.16, 0.67, flow.g.add(eddy.b.sub(0.5).mul(0.4)));
+        const merge = mix(float(1), smoothstep(-1290, -922, world.y), sea);
+        const alpha = density.mul(life.x).mul(mix(float(1), veil, thin)).mul(merge).toVar();
+        const col = vec3(0).toVar();
+        If(alpha.greaterThan(0.001), () => {
+            const rise = world.y.sub(cloud.x).div(cloud.y).sub(0.24);
+            const sun = mix(cell.r, cell.g, clamp(U.shadeKey.x.mul(1.05).sub(0.16).mul(flip).add(0.5), 0.08, 0.92));
+            const depth = mix(float(1), smoothstep(-0.27, 0.73, rise), tower);
+            // A corner sample can miss an entire island shadow. Evaluate
+            // the two near islands only on the visible skin of the sea.
+            const shade = life.y.toVar();
+            If(sea.greaterThan(0.5), () => {
+                shade.assign(min(0.8, shade.add(casterShadow(world, U, 2).mul(U.shadowDepth))));
+            });
+            const storm = U.rainfall.mul(tower).mul(float(1).sub(smoothstep(0.06, 0.67, rise)));
+            const diffuse = sun.mul(0.78).add(cell.b.mul(0.3)).add(life.z.mul(0.025));
+            const facing = smoothstep(0.22, 0.96, diffuse).mul(depth.mul(0.76).add(0.24))
+                .mul(float(1).sub(shade)).toVar();
+            const floorLight = mix(light.mistShade, light.cloudShade, cell.b.mul(0.65));
+            const body = mix(floorLight, light.shower, storm.mul(0.85));
+            const dark = float(1).sub(facing).mul(0.73).add(float(1).sub(depth).mul(0.27));
+            const lit = cloudLight(
+                U,
+                facing.mul(float(1).sub(storm.mul(0.65))),
+                float(0),
+                dark,
+                { shade: body, gain: U.cloudGain.mul(1.05) },
+            );
+            // Grazing light within the optically thin skin, strongest on
+            // upward-facing wisps. It fades with extinction at either end.
+            const rim = float(1).sub(density).mul(cell.b.mul(0.72).add(sun.mul(0.52)));
+            const bounce = cell.b.mul(cell.b).mul(0.04).add(rim.mul(0.46)).mul(float(1).sub(storm.mul(0.62)));
+            const silver = light.cloudLit.mul(bounce).mul(U.keyGain);
+            const haze = bank.mul(0.51).add(sea.mul(smoothstep(2800, 15500, dist)).mul(0.63))
+                .add(tower.mul(0.06)).add(0.025);
+            const vapour = lit.add(silver).mul(float(1).sub(shade.mul(0.46))).mul(thin.mul(-0.18).add(1));
+            col.assign(mix(vapour, airColour(V, U), haze));
+            If(sea.greaterThan(0.5).and(U.toll.y.greaterThan(0)), () => {
+                col.addAssign(tollLight(U).mul(tollRings(world, U)));
+            });
+            // The very near streamers pass in front of the bow. At other
+            // depths preserve its spectrum across the changing optical depth.
+            const theta = dot(V, U.A);
+            If(theta.greaterThan(0.50).and(life.w.lessThan(0.5)), () => {
+                const opt = optics(V, U, tex, {
+                    rain: U.showerAmt.mul(tower.add(bank.mul(0.35))),
+                    deep: true,
+                    deepMist: sea,
+                    strokes: { masks: vStrokes, thread: vThread, thread2: vThread2 },
+                }).toVar();
+                col.assign(col.mul(float(1).sub(opt.w)).add(opt.xyz));
+            });
         });
-        col.assign(col.mul(float(1.0).sub(opt.w)).add(opt.xyz));
-        // (The air under the storm lies in its shadow: little airlight before its dark body.)
-        const air = float(1.0).sub(exp(dist.div(-26000.0))).mul(float(1.0).sub(storm.mul(0.8)));
-        col.assign(mix(col, airColour(V, U), air.mul(0.82)));
-        // A torn, billowing edge (each puff its own noise): crisp on the crown, softer in the
-        // storm's foot where the rain blurs it; and a flat base.
-        const p = local.mul(0.3).add(vec2(tone.y.mul(0.137), tone.y.mul(0.071)))
-            .add(vec2(U.mistClock.mul(0.0015), 0.0));
-        const n = texture(tex.noise, p).g.mul(0.6).add(texture(tex.noise, p.mul(2.3).add(0.31)).a.mul(0.4));
-        // A veil is thin vapour: its heads torn deeper at the edge, soft all round, thinning out
-        // downward, and broken along its length into drifts and gaps fixed in the air it lies in
-        // (so the heads drift through them), its lower half taking the light the sea throws up.
-        const veil = smoothstep(2.5, 3.5, cloud.z);
-        const edge = length(local).add(n.sub(0.5).mul(mix(mix(float(0.45), float(0.7), storm), float(1.05), veil)));
-        const soft = mix(mix(float(0.74), float(0.45), storm), float(0.12), veil);
-        // The tower's base is the storm's: level, but sagging and torn along its run (the puff's
-        // own noise and a broad one across the cloud), and its foot thins out into the rain.
-        const sagN = texture(tex.noise, vec2(vWorld.x.mul(1 / 3200), vWorld.z.mul(1 / 3200)).add(0.29)).r;
-        const baseLine = cloud.x.sub(cloud.y.mul(sagN.sub(0.5).mul(0.07).add(n.sub(0.5).mul(0.04))));
-        const flat = smoothstep(baseLine.sub(cloud.y.mul(0.02)), baseLine.add(cloud.y.mul(0.06)), vWorld.y);
-        const body = float(1.0).sub(smoothstep(soft, 0.92, edge));
-        const drift = texture(tex.noise, vWorld.xz.mul(1 / 1400).add(vec2(0.37, U.mistClock.mul(0.00002)))).r;
-        const gaps = smoothstep(0.36, 0.7, drift.add(n.sub(0.5).mul(0.3)));
-        const thin = mix(float(0.97), smoothstep(-1.0, 0.5, local.y).mul(gaps).mul(min(U.veilAmt.mul(0.4), 0.8)), veil);
-        col.assign(mix(col, col.add(light.mistLit.mul(0.08)), veil.mul(float(1.0).sub(smoothstep(-0.6, 0.3, local.y)))));
-        const alpha = body.mul(flat).mul(thin);
         return vec4(col.mul(alpha), alpha);
     })();
-
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'rainbow-terraces-cumulus';
     mesh.frustumCulled = false;
     mesh.renderOrder = 52;
-
     return {
         mesh,
         capacity,
-        /** Lay the clouds out for a solved frame (sorted back to front from the eye). */
-        place(frame, showerBearing) {
-            const clouds = cumulusPlan(frame, showerBearing);
-            // Puffs shared by size: the tower takes the most.
-            const weight = clouds.map((c) => c.W * c.H * (c.kind === 0 ? 1.6 : 1));
-            // A veil takes a fixed share of the buffer (its puffs are few and long); the tower and
-            // the rest share what is left by size.
-            const perVeil = Math.max(10, Math.round(capacity * 0.08));
-            const veils = clouds.filter((c) => c.kind === 3).length;
-            const shared = capacity - veils * perVeil;
-            const total = clouds.reduce((sum, c, i) => sum + (c.kind === 3 ? 0 : weight[i]), 0) || 1;
-            const counts = clouds.map((c, i) => (c.kind === 3 ? perVeil
-                : Math.max(c.kind === 2 ? 12 : 10, Math.floor((shared * weight[i]) / total))));
-            // Never more than the buffer holds (the sort below would drop the nearest).
-            const over = counts.reduce((a, b) => a + b, 0) / capacity;
-            const puffs = [];
-            clouds.forEach((c, i) => {
-                const n = over > 1 ? Math.floor(counts[i] / over) : counts[i];
-                (c.kind === 3 ? veilPuffs : cloudPuffs)(c, n, puffs);
-            });
-            puffs.sort((a, b) => Math.hypot(b.x, b.y, b.z) - Math.hypot(a.x, a.y, a.z));
+        place(frame, showerBearing, placement) {
+            const puffs = layClouds(frame, showerBearing, capacity, placement);
             const n = Math.min(capacity, puffs.length);
             for (let i = 0; i < n; i++) {
                 const q = puffs[i];
-                data.set([q.x, q.y, q.z, q.r, q.hf, q.seed, q.ox, q.oz, q.base, q.H, q.kind, q.stretch ?? 1], i * STRIDE);
+                data.set([q.x, q.y, q.z, q.r, q.life, q.seed, q.opacity, Math.floor(q.seed) % 4,
+                    q.base, q.height, q.kind, q.stretch], i * STRIDE);
             }
             geometry.instanceCount = n;
             buffer.needsUpdate = true;
             return n;
         },
         dispose() {
+            field.dispose();
             base.dispose();
             geometry.dispose();
             material.dispose();

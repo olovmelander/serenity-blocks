@@ -37,7 +37,6 @@ export function createSky({ tier, U, tex }) {
             optics: true,
             rays: tier.rays !== false,
             cirrus: tier.cirrus !== false,
-            banks: true,
             calm: true,
             // The cloud sea is a mesh of its own: the dome keeps only the shelves under it.
             seaMesh: true,

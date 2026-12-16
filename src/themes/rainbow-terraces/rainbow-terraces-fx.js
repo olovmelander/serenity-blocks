@@ -2,7 +2,7 @@
 /**
  * Rainbow Terraces: the two light layers the events are drawn in, and the spray.
  *
- *   glows   one additive layer of camera-facing lights, refilled every frame from the closed-form
+ *   glows   one premultiplied layer of camera-facing lights, refilled every frame from the closed-form
  *           effect pools (rainbow-terraces-events.js): a lock's light-copy of the piece and its melting
  *           beads, the thread of light-water's droplets, crowns of glints, the clear's sheets, the
  *           gliders' trails and brush heads, the sleepers in the grotto at night. Shapes: 0 a glow
@@ -48,7 +48,7 @@ export function createGlows({ capacity, U, minPixels = 2.5 }) {
         transparent: true,
         depthWrite: false,
         depthTest: true,
-        blending: THREE.AdditiveBlending,
+        blending: THREE.NormalBlending,
         premultipliedAlpha: true,
         fog: false,
     });
@@ -111,7 +111,14 @@ export function createGlows({ capacity, U, minPixels = 2.5 }) {
             .add(ring.mul(pick(5)))
             .add(soft.mul(pick(6)))
             .add(tile.mul(pick(7)));
-        return vec4(B.xyz.mul(v).mul(float(1.0).sub(vAir.mul(0.55))), 0.0);
+        // White light remains additive. Strongly coloured beads filter a
+        // little of the light behind them, preserving their hue against
+        // sunlit clouds. The tiles keep their complementary edge ramps.
+        const radiance = B.xyz.mul(v).mul(float(1.0).sub(vAir.mul(0.55))).toVar();
+        const chroma = max(radiance.x, max(radiance.y, radiance.z))
+            .sub(min(radiance.x, min(radiance.y, radiance.z)));
+        const coverage = min(0.72, chroma.mul(0.69)).mul(float(1).sub(pick(7)));
+        return vec4(radiance, coverage);
     })();
 
     const mesh = new THREE.InstancedMesh(geometry, material, capacity);

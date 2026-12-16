@@ -34,12 +34,12 @@ export const SEA = Object.freeze({
         return TUNE.shelves[0];
     },
     /** The domes' relief, and the metres one tile of the baked field spans. */
-    amplitude: 430,
+    amplitude: 150,
     tile: 9000,
     /** The second read's tile, in the first's (seaField: the heads form and melt between the two). */
     second: 1.37,
     /** The broad swell (sea-level variation) and its tile. */
-    swell: 220,
+    swell: 105,
     swellTile: 30000,
     /** Where the grid starts (just under the frame's foot) and ends (deep in the haze). */
     r0: 150,
