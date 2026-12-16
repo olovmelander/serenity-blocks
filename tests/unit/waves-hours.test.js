@@ -260,6 +260,26 @@ describe('waves hours: the wheel', () => {
 });
 
 describe('waves hours: the world', () => {
+    it('slows the clouds without a position jump or a change to the clock for the sea', () => {
+        const { world, camera } = makeWorld({ at: 18, hour: 1 });
+        const cloud = world.U.cloudTime;
+        expect(cloud.value).toBeCloseTo(18);
+        world.setReducedMotion(true);
+        frame(world, camera);
+        expect(cloud.value).toBeCloseTo(18);
+        run(world, camera, 1);
+        expect(world.clock).toBeCloseTo(19);
+        const reducedStep = cloud.value - 18;
+        expect(reducedStep).toBeGreaterThan(0);
+        expect(reducedStep).toBeLessThan(0.5);
+        world.setReducedMotion(false);
+        run(world, camera, 1);
+        expect(cloud.value).toBeCloseTo(19 + reducedStep);
+        world.setReducedMotion(true);
+        world.seek(10);
+        expect(cloud.value).toBeCloseTo(10 * reducedStep);
+    });
+
     it('starts at golden hour: its colours in the rows the shaders read, the sun where it was built, no stars', () => {
         const { world } = makeWorld();
         expect(world.getState()).toMatchObject({

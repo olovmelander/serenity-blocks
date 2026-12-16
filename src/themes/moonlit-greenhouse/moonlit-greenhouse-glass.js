@@ -165,7 +165,7 @@ export function createGlass({ tier, U, noise }) {
         const vent = hp.lessThan(0.025);
         const fogged = hp.lessThan(0.0875).and(vent.not());
         // Old glass: each pane turns the view a hair its own way.
-        const tilt = vec2(hq.sub(0.5), fract(hq.mul(7.3)).sub(0.5)).mul(select(vent, float(0.0), float(0.0045)));
+        const tilt = vec2(hq.sub(0.5), fract(hq.mul(7.3)).sub(0.5)).mul(select(vent, float(0.0), float(0.0021)));
         const dv = normalize(d.add(vec3(tilt.x, tilt.y, tilt.x.mul(0.5))));
         // The disc in the lens's image plane: round anywhere in the frame.
         const clip = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(p, 1.0)));
@@ -199,7 +199,7 @@ export function createGlass({ tier, U, noise }) {
         if (tier.condensation > 0) {
             // Beads are a near thing: a few centimetres across, they read only where a pixel is
             // smaller than they are (the panes beside the eye); further off they are the film.
-            const near = float(1.0).sub(smoothstep(0.004, 0.011, foot));
+            const near = float(1.0).sub(smoothstep(0.024, 0.078, foot));
             const b1 = texture(noise, glassUv.mul(1.6)).y;
             let bead = b1;
             if (tier.condensation > 1) {
@@ -208,12 +208,27 @@ export function createGlass({ tier, U, noise }) {
             const rim = smoothstep(0.1, 0.3, bead).mul(float(1.0).sub(smoothstep(0.4, 0.85, bead)));
             const core = smoothstep(0.75, 0.98, bead);
             const glint = rim.mul(halo.mul(1.4)).add(core.mul(exp(away.mul(-1.0 / 0.12)).mul(2.0)));
-            beads = night.moonlight.mul(glint).mul(0.2).mul(near).mul(select(vent, float(0.0), float(1.0)))
+            beads = night.moonlight.mul(glint).mul(U.garden.x.mul(0.019).add(0.006)).mul(near).mul(select(vent, float(0.0), float(1.0)))
                 .mul(U.moonLight);
         }
         // ── The board's light on the panes. The wave runs in the glass's own coordinates: metres
         // along the house and metres of arc from the ridge down the vault and on down the walls,
         // so a front from the ridge reaches the springs and then runs down the side glazing.
+        // Runnels form independently on each pane during a shower. Their warm lower
+        // edge and blue crest travel together and stop at the lead, even on a wall.
+        if (tier.condensation > 0) {
+            const lanes = along.mul(3.2).add(hp.mul(8.7));
+            const seed = mgPaneHash(floor(lanes), pj);
+            const run = fract(s.mul(0.92).add(seed).add(U.time.mul(seed.mul(0.23).add(0.15))));
+            const trail = float(1).sub(smoothstep(0.0, 0.47, run));
+            const path = abs(fract(lanes).sub(0.5).add(film.z.sub(0.5).mul(0.23)));
+            const stripe = float(1).sub(smoothstep(0.003, foot.mul(1.7).add(0.038), path));
+            const drop = float(1).sub(smoothstep(0.0, 0.046, run));
+            const wet = stripe.mul(trail).mul(smoothstep(0.44, 0.92, seed)).mul(U.garden.x).mul(U.garden.w)
+                .mul(float(1).sub(smoothstep(0.03, 0.10, foot)))
+                .mul(smoothstep(0.0, 0.024, run));
+            beads = beads.add(night.moonlight.mul(halo.add(0.24)).mul(wet).mul(drop.mul(1.52).add(0.19)));
+        }
         const paneWidth = select(isWall, float(g.mullionEvery), float(g.barEvery));
         const paneAlong = select(isEnd, along, pi.add(0.5).mul(paneWidth));
         // A wall pane's middle: its band's, between the plinth, the transoms and the spring.
@@ -244,7 +259,7 @@ export function createGlass({ tier, U, noise }) {
         const nearMoon = exp(away.mul(-1.0 / 0.35)).mul(0.75).add(0.25);
         const floodHere = U.flood.mul(smoothstep(0.0, 0.5, U.flood.sub(hq.mul(0.35))));
         const flood = night.moonlight.mul(floodHere).mul(nearMoon).mul(0.26);
-        const paneLight = waves.mul(0.22).add(flood);
+        const paneLight = waves.mul(0.22).mul(U.cueLight).add(flood);
         // ── The house mirrored in its own glass: at night the lit interior shows in the panes. The
         // view ray is reflected off the pane (its inward normal) and every lantern it passes near
         // leaves a soft warm image, blurred by the distance and the old glass, weighted by Fresnel.
@@ -294,14 +309,30 @@ export function createGlass({ tier, U, noise }) {
             const wash = mix(vec3(0.038, 0.23, 0.195), night.glow.mul(0.42), height.mul(0.42));
             const age = U.time.sub(U.aisleCues.y).sub(along.add(46).mul(0.047)).sub(height.mul(0.44));
             const fan = float(1).sub(smoothstep(0.16, 0.88, abs(age))).mul(U.cueLight);
-            const transmitted = film.x.mul(0.09).add(0.068).add(halo.mul(0.13)).add(fan.mul(1.75))
+            const transmitted = film.x.mul(0.17).add(0.125).add(halo.mul(0.16)).add(fan.mul(1.75))
                 .mul(U.moonLight);
             glassLit.assign(mix(glassLit, glassLit.mul(vec3(0.32, 0.71, 0.67)).add(wash.mul(transmitted)), enamel));
             glassLit.assign(mix(glassLit, glassLit.mul(vec3(0.7, 0.48, 0.28))
-                .add(night.lantern.mul(transmitted).mul(0.29)), honey));
+                .add(night.lantern.mul(transmitted).mul(0.53)), honey));
             glassLit.assign(mix(glassLit, night.lantern.mul(0.031).add(paneLight.mul(0.14)), lead.mul(0.83)));
         });
         // ── The iron: near black, a cold line of moonlight on the edge facing the moon.
+        // A curved border of peacock glass wraps across both halves of each bay.
+        // Leave the moon's own window clear. Use the same height on both sides
+        // of the ridge so the leading meets without a seam.
+        If(kind.lessThan(0.5).and(s.greaterThan(4.35)).and(moonsBay.not()), () => {
+            const u = abs(fract(along.div(g.ribEvery)).sub(0.5)).mul(2);
+            const curve = s.sub(5.1).sub(u.mul(u).mul(4.8));
+            const width = abs(curve);
+            const inset = float(1).sub(smoothstep(0.02, 0.92, width));
+            const leading = float(1).sub(smoothstep(0.016, foot.add(0.058), abs(width.sub(0.49))));
+            const fillet = mix(night.glow, night.moonlight, hp.mul(0.84));
+            const sheen = smoothstep(0.46, 0.98, sin(s.mul(0.92).add(along.mul(0.46)).sub(U.time.mul(0.29))));
+            const tintLight = sheen.mul(0.067).add(0.044).add(U.sync.mul(0.11));
+            glassLit.addAssign(fillet.mul(inset).mul(tintLight).add(night.lantern.mul(leading).mul(0.17))
+                .mul(smoothstep(4.35, 5.06, s))
+                .mul(U.moonLight));
+        });
         const edge = smoothstep(0.35, 1.0, iron).mul(float(1.0).sub(smoothstep(0.85, 1.0, iron)));
         const ironLit = night.zenith.mul(0.25)
             .add(night.moonlight.mul(edge.mul(halo).mul(0.14)))
@@ -331,15 +362,24 @@ export function createGlass({ tier, U, noise }) {
             );
             const wake = float(1).sub(smoothstep(0.2, 2, abs(U.time.sub(U.aisleCues.w).sub(radius.mul(0.8)))))
                 .mul(U.cueLight);
-            const aura = night.lantern.mul(exp(abs(radius.sub(2.1)).mul(-1.6))).mul(0.13);
+            const aura = night.lantern.mul(exp(abs(radius.sub(2.1)).mul(-1.6))).mul(0.24);
             const panel = abs(fract(p.x.div(1.23)).sub(0.5)).mul(2)
                 .add(abs(fract(p.y.div(1.54)).sub(0.5)).mul(1.7));
             const bevel = float(1).sub(smoothstep(0.05, 0.18, abs(panel.sub(0.72))));
-            const behind = exp(abs(p.x).mul(-0.68)).mul(smoothstep(0.12, 3.4, p.y)).mul(0.33);
-            const litDoor = glassTone.mul(film.x.mul(0.17).add(0.14).add(behind).add(wake.mul(0.58)))
+            // Jewel tones alternate in the fan and in the diamond lights of the doors.
+            const ruby = vec3(1.0, 0.126, 0.155);
+            const jade = mix(vec3(0.045, 0.82, 0.69), night.glow, 0.36);
+            const inset = mix(ruby, jade, smoothstep(0.32, 0.74, abs(p.x)));
+            const gem = mix(inset, night.lantern, smoothstep(0.26, 0.66, panel));
+            const rays = mix(jade, ruby, smoothstep(-0.28, 0.28, sin(angle.mul(7))));
+            const rose = mix(night.lantern, rays, smoothstep(0.64, 1.24, radius));
+            const enamel = mix(gem, rose, fan);
+            const behind = exp(abs(p.x).mul(-0.68)).mul(smoothstep(0.12, 3.4, p.y)).mul(0.92);
+            const litDoor = mix(glassTone, enamel, 0.71).mul(film.x.mul(0.21).add(0.16).add(behind).add(wake.mul(1.1)))
                 .mul(float(1).sub(bevel.mul(float(1).sub(fan)).mul(0.43)))
-                .mul(float(1).sub(mix(doorBars, tracery, fan).mul(0.85))).mul(U.lanternGain);
-            finished.assign(mix(finished.add(aura), litDoor, opening).add(night.lantern.mul(frame).mul(0.27)));
+                .mul(float(1).sub(mix(doorBars, tracery, fan).mul(0.96)))
+                .mul(U.lanternGain);
+            finished.assign(mix(finished.add(aura), litDoor, opening).add(night.lantern.mul(frame).mul(0.84)));
         });
         return vec4(finished, 1.0);
     })();

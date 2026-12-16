@@ -15,6 +15,7 @@ import {
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { build, unassignedReads } from './helpers/tsl-node-build.js';
+import { drainSteps } from '../../src/themes/shared/build-steps.js';
 import { DEG } from '../../src/themes/spring/spring-core.js';
 import { HOURS, lightAt, sunHeightAt } from '../../src/themes/spring/spring-hours.js';
 import {
@@ -24,7 +25,9 @@ import {
 import { createNoiseTexture, createLatticeTexture, createUniforms } from '../../src/themes/spring/spring-tsl.js';
 import { QUALITY } from '../../src/themes/spring/spring-quality.js';
 import { createSky } from '../../src/themes/spring/spring-sky.js';
-import { createCumulus } from '../../src/themes/spring/spring-cumulus.js';
+import {
+    BANK_FIELD, bakeBanksSteps, createCumulus, cumulusBanks,
+} from '../../src/themes/spring/spring-cumulus.js';
 import { SKY_BOW, createBow } from '../../src/themes/spring/spring-bow.js';
 import { BOW } from '../../src/themes/spring/spring-light.js';
 import { MOTE_KIND, Motes } from '../../src/themes/spring/spring-motes.js';
@@ -222,10 +225,62 @@ describe('spring sky: the weather\'s layers, the rainbow, the heaps', () => {
         }
     });
 
-    it.each(BACKENDS)('builds the rainbow and the heaps to %s', (name, Builder) => {
+    it('can pause the cloud bake without changing the field or mixing adjacent banks', () => {
+        const { x, y, z } = BANK_FIELD;
+        const banks = cumulusBanks(QUALITY.Extreme.banks);
+        const width = x * banks.length;
+        const height = y * z;
+        expect(Math.max(width, height)).toBeLessThanOrEqual(1024);
+        let pauses = 0;
+        const data = drainSteps(bakeBanksSteps(banks, { due: () => true, restart() { pauses++; } }));
+        expect(pauses).toBeGreaterThanOrEqual(banks.length - 1);
+        expect(data).toBeInstanceOf(Uint8Array);
+        expect(data.length).toBe(width * height);
+        expect(data.byteLength).toBeLessThanOrEqual(540 * 1024);
+        const immediate = drainSteps(bakeBanksSteps(cumulusBanks(banks.length)));
+        expect(data.every((d, i) => d === immediate[i])).toBe(true);
+        // 0.5 is the surface. A ray exiting any side must see clear air, even at atlas seams.
+        const peaks = new Uint8Array(banks.length);
+        const clear = data.every((value, i) => {
+            const column = i % width;
+            const bank = Math.floor(column / x);
+            peaks[bank] = Math.max(peaks[bank], value);
+            const localX = column % x;
+            const v = Math.floor(i / width) % y;
+            const w = Math.floor(i / (width * y));
+            const edge = localX === 0 || localX === x - 1 || v === 0 || v === y - 1 || w === 0 || w === z - 1;
+            return !edge || value < 128;
+        });
+        expect(clear).toBe(true);
+        expect(peaks.every((peak) => peak > 180)).toBe(true);
+    });
+
+    it('opens over both ridges at every quality and draws the most distant banks first', () => {
+        for (const tier of Object.values(QUALITY)) {
+            const clouds = createCumulus(u, textures, tier);
+            expect(clouds.banks.length).toBe(tier.banks);
+            const [left, right] = clouds.banks;
+            expect(left.bearing).toBeLessThan(-15);
+            expect(right.bearing).toBeGreaterThan(15);
+            for (const bank of [left, right]) {
+                const elevation = Math.atan2(bank.base + 0.8 * bank.height - EYE.y, bank.distance);
+                expect(elevation / DEG).toBeGreaterThan(13);
+            }
+            const home = clouds.mesh.geometry.getAttribute('aHome');
+            expect(home.count).toBe(tier.banks * 4);
+            let distance = RIG.far;
+            for (let i = 0; i < home.count; i += 4) {
+                expect(home.getY(i)).toBeLessThan(distance);
+                distance = home.getY(i);
+            }
+            clouds.dispose();
+        }
+    });
+
+    it.each(BACKENDS)('builds the rainbow and all three cloud budgets to %s', (name, Builder) => {
         const bow = createBow(u, textures);
-        const banks = createCumulus(u, textures, QUALITY.High, QUALITY.High.banks);
-        for (const part of [bow, banks]) {
+        const clouds = ['Minimal', 'Medium', 'High'].map((q) => createCumulus(u, textures, QUALITY[q]));
+        for (const part of [bow, ...clouds]) {
             const built = build(Builder, part.mesh);
             expect(built.thrown, String(built.thrown?.stack || built.thrown)).toBeUndefined();
             expect(built.heard).toEqual([]);

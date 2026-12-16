@@ -1,36 +1,46 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
+import {
+    bakeClouds, bakeVapour, CLOUD_HEIGHT, CLOUD_WIDTH, VAPOUR_SIZE,
+} from '../../src/themes/waves/waves-clouds.js';
 import { bakeFoamLace, bakeWaterNoise } from '../../src/themes/waves/waves-core.js';
 import {
     hasWavesBake, keepWavesBake, sessionFoamLace, sessionWaterNoise, wavesBakeJobs, wavesBakes,
 } from '../../src/themes/waves/waves-bakes.js';
 import { QUALITY_NAMES, tierFor } from '../../src/themes/waves/waves-quality.js';
-import { createFoamLace, createWaterNoise } from '../../src/themes/waves/waves-tsl.js';
+import {
+    createCloudStrip, createFoamLace, createVapour, createWaterNoise,
+} from '../../src/themes/waves/waves-tsl.js';
 
 /**
- * Waves baked its water noise on every start (~58 ms of main thread), and now bakes a field of
- * foam cells beside it. Both are kept for the session and a first visit bakes them in a module
- * Worker; the jobs must be exactly the bakes the world reads.
+ * The worker and the synchronous fallback must produce the same data. The water and foam
+ * depend on quality, while every tier can reuse the same cloud relief.
  */
 const source = (name) => readFileSync(new URL(`../../src/themes/waves/${name}`, import.meta.url), 'utf8');
 
-describe('Waves keeps its two bakes for the session and bakes a first visit in a worker', () => {
-    it('names the two bakes the world builds from, served by its worker from a three-free module', () => {
+describe('Waves keeps its bakes for the session and bakes a first visit in a worker', () => {
+    it('only requests the volume on tiers that use it and keeps Three.js out of the worker', () => {
         for (const quality of QUALITY_NAMES) {
             const tier = tierFor(quality);
             expect(wavesBakeJobs(quality), quality).toEqual([
                 { kind: 'water', args: [tier.noise] },
                 { kind: 'foam', args: [tier.lace] },
+                { kind: 'clouds', args: [] },
+                ...(tier.clouds >= 3 ? [{ kind: 'vapour', args: [] }] : []),
             ]);
         }
         expect(source('waves-core.js')).not.toMatch(/from 'three/);
+        expect(source('waves-clouds.js')).not.toMatch(/from 'three/);
         // Each kind of job is the function the page itself would bake with.
         expect(source('waves-bake.worker.js')).toMatch(/\bwater: bakeWaterNoise\b/);
         expect(source('waves-bake.worker.js')).toMatch(/\bfoam: bakeFoamLace\b/);
+        expect(source('waves-bake.worker.js')).toMatch(/\bclouds: bakeClouds\b/);
+        expect(source('waves-bake.worker.js')).toMatch(/\bvapour: bakeVapour\b/);
         expect(source('waves-theme.js')).toContain('const baking = wavesBakes(this.quality);');
         expect(source('waves-tsl.js')).toContain('sessionWaterNoise(size)');
         expect(source('waves-tsl.js')).toContain('sessionFoamLace(size)');
+        expect(source('waves-tsl.js')).toContain('sessionCloudStrip()');
     });
 
     it('resolves at once without a Worker, leaving the build to bake as before', async () => {
@@ -83,6 +93,73 @@ describe('Waves keeps its two bakes for the session and bakes a first visit in a
         expect(lace.generateMipmaps).toBe(true);
         expect(lace.colorSpace).toBe(THREE.NoColorSpace);
         expect([lace.image.width, lace.image.height]).toEqual([foam.args[0], foam.args[0]]);
+    });
+
+    it('reuses one rectangular cloud strip across quality changes and separate sky materials', () => {
+        const [, , job] = wavesBakeJobs('High');
+        keepWavesBake(job, new Uint8Array(CLOUD_HEIGHT * CLOUD_HEIGHT * 4));
+        expect(hasWavesBake(job)).toBe(false);
+        const posted = bakeClouds();
+        keepWavesBake(job, posted);
+        expect(hasWavesBake(wavesBakeJobs('Minimal')[2])).toBe(true);
+        const a = createCloudStrip();
+        const b = createCloudStrip();
+        expect(a).not.toBe(b);
+        expect(a.image.data).toBe(posted);
+        expect(b.image.data).toBe(posted);
+        expect([a.image.width, a.image.height]).toEqual([CLOUD_WIDTH, CLOUD_HEIGHT]);
+        expect(a.wrapS).toBe(THREE.RepeatWrapping);
+        expect(a.wrapT).toBe(THREE.ClampToEdgeWrapping);
+        expect(a.generateMipmaps).toBe(true);
+        expect(a.colorSpace).toBe(THREE.NoColorSpace);
+        expect(Buffer.compare(Buffer.from(posted), Buffer.from(bakeClouds()))).toBe(0);
+        a.dispose();
+        b.dispose();
+    });
+
+    it('shares a deterministic, single-channel 3D field between visits to the upper tiers', () => {
+        const job = wavesBakeJobs('High').find(({ kind }) => kind === 'vapour');
+        expect(wavesBakeJobs('Low')).not.toContainEqual(job);
+        keepWavesBake(job, new Uint8Array(VAPOUR_SIZE ** 2));
+        expect(hasWavesBake(job)).toBe(false);
+        const data = bakeVapour();
+        expect(data).toHaveLength(VAPOUR_SIZE ** 3);
+        expect(data.some((v) => v < 64)).toBe(true);
+        expect(data.some((v) => v > 200)).toBe(true);
+        expect(Buffer.compare(Buffer.from(data), Buffer.from(bakeVapour()))).toBe(0);
+        keepWavesBake(job, data);
+        const volume = createVapour();
+        expect(volume).toBeInstanceOf(THREE.Data3DTexture);
+        expect(volume.image.data).toBe(data);
+        expect(volume.format).toBe(THREE.RedFormat);
+        expect(volume.magFilter).toBe(THREE.LinearFilter);
+        expect(volume.minFilter).toBe(THREE.LinearFilter);
+        for (const axis of ['wrapS', 'wrapT', 'wrapR']) expect(volume[axis]).toBe(THREE.RepeatWrapping);
+        volume.dispose();
+        const revisit = createVapour();
+        expect(revisit.image.data).toBe(data);
+        expect(revisit).not.toBe(volume);
+        revisit.dispose();
+    });
+
+    it('leaves clear borders, moisture beyond the dense core and distinct lighting on both sides', () => {
+        const pixels = bakeClouds();
+        const stride = 4 * CLOUD_WIDTH;
+        expect(pixels.subarray(0, stride).some(Boolean)).toBe(false);
+        expect(pixels.subarray(-stride).some(Boolean)).toBe(false);
+        let left = 0;
+        let right = 0;
+        let fringe = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i + 2] === 0 && pixels[i + 3] > 128) fringe++;
+            if (pixels[i + 2] < 40) continue;
+            const contrast = pixels[i] - pixels[i + 1];
+            if (contrast > 60) left++;
+            if (contrast < -60) right++;
+        }
+        expect(left).toBeGreaterThan(CLOUD_WIDTH);
+        expect(right).toBeGreaterThan(CLOUD_WIDTH);
+        expect(fringe).toBeGreaterThan(CLOUD_WIDTH);
     });
 
     it('bakes on the page what no worker posted, once, and keeps nothing for a job it does not know', () => {

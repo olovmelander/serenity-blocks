@@ -519,7 +519,8 @@ export class SakuraLight {
         const now = this.uTime.value;
         const step = now - this.cloudTime;
         this.cloudTime = now;
-        if (step > 0 && step <= 0.5) this.uCloudClock.value += step * this.weather.drift;
+        // Scale the distance travelled this frame so changing motion never jumps the sky.
+        if (step > 0 && step <= 0.5) this.uCloudClock.value += step * this.weather.drift * motion;
         else if (!(step === 0)) this.uCloudClock.value = now;
         this.uGust.value = clamp01(Number.isFinite(frame.sway) ? frame.sway : frame.gust) * 1.6;
         // (The air sets the breeze at rest; Reduce motion holds a fresh wind to the garden's own.)

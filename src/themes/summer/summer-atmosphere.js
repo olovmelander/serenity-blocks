@@ -17,7 +17,7 @@
 import * as THREE from 'three/webgpu';
 import {
     atan, cameraPosition, cos, cross, dot, exp, float, fract, instancedBufferAttribute, length, mix, normalize,
-    positionGeometry, positionLocal, positionWorld, pow, saturate, sin, smoothstep, uv, vec2, vec3, vec4,
+    positionGeometry, positionLocal, positionWorld, pow, saturate, sin, smoothstep, texture, uv, vec2, vec3, vec4,
 } from 'three/tsl';
 import { SUMMER_VIEWS, summerEye } from './summer-composition.js';
 import { summerGroundHeight } from './summer-terrain.js';
@@ -29,17 +29,14 @@ export const SUMMER_SUN_RADIUS_DEGREES = 1.7;
 const MIST_BANKS = [
     [-262, 34, 0.5], [-196, 24, 0.44], [-140, 17, 0.38], [-96, 12, 0.3], [-58, 8, 0.24],
 ];
-/**
- * The two rows of cumulus, far to near: the tangent of the elevation its bases stand at, how
- * high a full-grown cloud of the row reaches above them, tiles of the noise texture a radian
- * (a farther row is smaller), a seed, and how fast it travels against the sky's drift.
- */
+// The cloud bases and heights are tangents of the elevation. A row's scale
+// and pace are tiles per radian and tiles per unit of accumulated wind.
 const CUMULUS_ROWS = [
     {
-        base: 0.119, reach: 0.224, scale: 4.2, seed: 0.37, pace: 14,
+        base: 0.094, minHeight: 0.109, reach: 0.315, scale: 0.416, seed: 0.546, pace: 1.15, opacity: 0.94,
     },
     {
-        base: 0.247, reach: 0.275, scale: 2.7, seed: 5.81, pace: 22,
+        base: 0.287, minHeight: 0.064, reach: 0.212, scale: 0.303, seed: 1.010, pace: 1.62, opacity: 0.93,
     },
 ];
 /** How tall the box of falling rain is, metres, and how far in front of the eye it reaches. */
@@ -47,7 +44,10 @@ const RAIN_HEIGHT = 13;
 const RAIN_DEPTH = 46;
 
 export class SummerAtmosphere {
-    constructor({ light, tier, rng = Math.random }) {
+    constructor({
+        light, tier, rng = Math.random, cumulusMap = null,
+    }) {
+        this.cumulusMap = cumulusMap;
         this.light = light;
         this.tier = tier;
         this.rng = rng;
@@ -74,7 +74,7 @@ export class SummerAtmosphere {
     }
 
     buildSky() {
-        const { light, tier } = this;
+        const { light, tier, cumulusMap } = this;
         const detail = Number.isFinite(tier.sky) ? tier.sky : 2;
         const material = this.own(new THREE.MeshBasicNodeMaterial({
             side: THREE.BackSide, fog: false, depthWrite: false,
@@ -99,33 +99,28 @@ export class SummerAtmosphere {
         const gilt = mix(light.uCloudGiltAway, light.uCloudGiltToward, pow(toward, 2.2));
         const back = pow(toward, 5);
 
-        // -- the high deck: a flat layer seen from below and far away ----------------------
+        // High ice filaments stretch with the wind. A broken ceiling drifts
+        // beneath them, with a warmer, thinner edge facing the sun.
         const plane = vec2(direction.x, direction.z).div(direction.y.max(0).add(0.14));
-        const billow = (at) => {
-            const broad = light.noise(at.mul(vec2(0.2, 0.34)).add(vec2(drift, 0.21)));
-            const warped = at.mul(vec2(0.43, 0.7)).add(broad.rg.sub(0.5).mul(0.3)).add(vec2(drift.mul(1.7), 0.57));
-            return dot(broad, octaves).mul(0.55).add(dot(light.noise(warped), octaves).mul(0.45));
-        };
-        const density = billow(plane);
-        const lit = billow(plane.add(sunFlat.mul(0.22)));
-        const deck = smoothstep(0.03, 0.13, direction.y)
-            .mul(smoothstep(0.34, 0.8, direction.y).oneMinus().mul(0.85).add(0.15));
-        const crisp = light.noise(plane.mul(vec2(1.9, 3.1)).add(vec2(drift.mul(3), 0.13)));
-        // The weather opens and closes the deck: its threshold slides with the cover.
-        const deckLine = float(0.569).sub(light.uSky.w.mul(0.106)).add(light.uBreak.x.mul(0.018));
-        const cover = smoothstep(deckLine, deckLine.add(0.055), density.add(crisp.b.sub(0.5).mul(0.05))
-            .add(crisp.a.sub(0.5).mul(0.03))).mul(deck);
-        const edge = saturate(density.sub(lit).mul(9).add(0.42));
-        const thin = float(1).sub(smoothstep(deckLine.add(0.005), deckLine.add(0.13), density));
-        const streaks = mix(
-            mix(shade, body, smoothstep(0.1, 0.6, edge)),
-            gilt,
-            saturate(smoothstep(0.55, 1, edge).mul(0.8).add(thin.mul(pow(toward, 3)).mul(0.7))),
-        );
-        // High cirrus: long streaks that keep the last rose of the day.
-        const veil = light.noise(plane.mul(vec2(0.05, 0.5)).add(vec2(drift.mul(0.4), 0.7)));
-        const cirrus = smoothstep(0.44, 0.78, veil.r.mul(0.6).add(veil.b.mul(0.4)))
-            .mul(smoothstep(0.12, 0.45, direction.y)).mul(light.uSky2.y.mul(0.59));
+        const shear = light.noise(plane.mul(vec2(0.105, 0.165)).sub(vec2(drift, 0.59)));
+        const bent = plane.add(shear.rg.sub(0.5).mul(vec2(0.5, 0.24)));
+        const veil = light.noise(bent.mul(vec2(0.29, 0.51)).sub(vec2(drift.mul(1.7), 0.43)));
+        const tuftsAt = bent.mul(vec2(0.91, 1.38)).add(veil.rg.sub(0.5).mul(0.26))
+            .sub(vec2(drift.mul(3.2), drift.mul(0.8)));
+        const tufts = light.noise(tuftsAt);
+        const filaments = light.noise(bent.mul(vec2(0.52, 2.45)).add(tufts.rg.sub(0.5).mul(0.21))
+            .sub(vec2(drift.mul(2.4), 0.13)));
+        const fibre = dot(filaments, octaves);
+        const cirrus = smoothstep(0.39, 0.8, veil.r.mul(0.44).add(fibre.mul(0.56)))
+            .mul(smoothstep(0.11, 0.41, direction.y)).mul(light.uSky2.y.mul(0.74));
+        const thickness = dot(veil, octaves).mul(0.42).add(dot(tufts, octaves).mul(0.38))
+            .add(fibre.mul(0.2))
+            .add(shear.b.sub(0.5).mul(0.14));
+        const deckLine = float(0.632).sub(light.uSky.w.mul(0.2)).add(light.uBreak.x.mul(0.022));
+        const cover = smoothstep(deckLine, deckLine.add(0.135), thickness)
+            .mul(smoothstep(0.12, 0.34, direction.y)).mul(light.uSky.w.mul(0.85).add(0.37));
+        const coreShade = smoothstep(deckLine.add(0.055), deckLine.add(0.23), thickness);
+        const streaks = mix(mix(body, gilt, back.mul(0.46)), shade, coreShade.mul(0.79));
 
         let sky = light.sky(direction);
         let hidden = float(0);
@@ -146,75 +141,70 @@ export class SummerAtmosphere {
         sky = mix(sky, mix(light.uCirrusAway, light.uCirrusToward, pow(toward, 2)), cirrus.mul(cover.oneMinus()));
         // -- the mackerel field: ripples of high cloud the low sun lights from underneath ----
         if (detail >= 1) {
-            // A fleece of small cloudlets, closely packed with thin gaps of sky between them, laid
-            // on the cloud's own plane (so they close up toward the horizon as the real ones do).
-            // A slow noise bends the plane so the fleece is ordered in loose rows, never a lattice,
-            // and the field as a whole comes and goes in patches.
-            const bend = light.noise(plane.mul(vec2(0.11, 0.19)).add(vec2(drift.mul(0.8), 0.4)));
-            const laid = plane.add(bend.rg.sub(0.5).mul(0.5)).add(vec2(drift.mul(6), 0));
-            const tufts = light.noise(laid.mul(1.14));
-            const rows = sin(laid.x.mul(9).add(laid.y.mul(27))).mul(0.5).add(0.5);
-            const cells = tufts.b.mul(0.5).add(tufts.g.mul(0.3)).add(tufts.a.mul(0.2)).add(rows.sub(0.5).mul(0.3));
-            const field = smoothstep(0.42, 0.62, bend.r.mul(0.5).add(veil.g.mul(0.5)).add(light.uSky2.x.mul(0.12)));
-            const mackerel = smoothstep(0.43, 0.55, cells).mul(field)
-                .mul(smoothstep(0.05, 0.2, direction.y)).mul(light.uSky2.x);
-            const core = smoothstep(0.52, 0.72, cells);
-            // Lit from underneath by the low sun: a bright fleece toward it, with a grey heart.
-            const fleece = mix(mix(body, gilt, back.mul(0.6).add(0.3)), shade, core.mul(back.mul(0.45).add(0.2)));
-            sky = mix(sky, fleece, mackerel.mul(0.78));
+            // Low, broken rolls of altocumulus close up near the horizon.
+            // A second wind pushes the smaller tufts along the rolls.
+            const laid = bent.sub(vec2(drift.mul(3.7), drift.mul(0.85)));
+            const ripple = sin(laid.x.mul(8).add(laid.y.mul(51)).add(veil.g.mul(3)).add(tufts.r.mul(4.6)));
+            const breaks = light.noise(laid.mul(vec2(2.62, 2.18)).add(tufts.rg.sub(0.5).mul(0.27)));
+            const cells = dot(tufts, octaves).mul(0.24).add(fibre.mul(0.226))
+                .add(dot(breaks, octaves).mul(0.534))
+                .add(breaks.b.sub(0.5).mul(0.096))
+                .add(ripple.mul(0.086));
+            const field = smoothstep(0.12, 0.52, shear.r.mul(0.65).add(veil.r.mul(0.35)));
+            const mackerel = smoothstep(0.358, 0.638, cells).mul(field)
+                .mul(smoothstep(0.112, 0.258, direction.y)).mul(light.uSky2.x);
+            const core = smoothstep(0.47, 0.752, cells).mul(0.86);
+            const fleece = mix(mix(body, gilt, back.mul(0.38).add(0.16)), shade.mul(0.77), core);
+            sky = mix(sky, fleece, mackerel);
             hidden = hidden.max(mackerel.mul(0.45));
         }
-        sky = mix(sky, streaks.mul(light.uWarmth.mul(0.12).add(1)), cover.mul(0.94));
+        sky = mix(sky, streaks.mul(light.uWarmth.mul(0.12).add(1)), cover);
         hidden = hidden.max(cover);
 
-        // -- cumulus, seen from the side ----------------------------------------------------
-        // A row is a line of clouds standing on one flat base: where along the horizon they mass
-        // is one slow noise, their billows a finer one, and a cloud ends where its billows no
-        // longer outweigh the height above the base. The same field read a step toward the sun
-        // says which side of a billow is lit.
-        const toSun = normalize(vec2(sunAzimuth.sub(azimuth), sunElevation.sub(elevation)).add(vec2(0.0001, 0)));
-        const cumulus = (row, amount, tall) => {
-            const along = azimuth.mul(row.scale).add(drift.mul(row.pace)).add(row.seed);
-            const up = elevation.mul(row.scale);
-            const lift = elevation.sub(row.base).div(tall.mul(row.reach).add(0.02));
-            const massing = light.noise(vec2(along.mul(0.22), row.seed * 0.613));
-            const mass = massing.r.mul(0.7).add(massing.g.mul(0.3));
-            const at = vec2(along, up).mul(0.5);
-            const broad = light.noise(at);
-            let shape = dot(broad, octaves);
+        // The two banks share a volume bake. Each texel records how much
+        // light reaches the eye from the left, right and zenith, and how
+        // much of the sky the droplets obscure. The moving sun selects the
+        // illuminated flank. Wind lifts the small curls past the shoulders.
+        const bearing = azimuth.sub(sunAzimuth);
+        const flank = smoothstep(-0.25, 0.25, bearing);
+        const through = exp(bearing.mul(bearing).mul(-8));
+        const cool = mix(light.uCloudShadeAway, shade, 0.26);
+        const cumulus = (row, amount) => {
+            const travel = azimuth.mul(row.scale).sub(drift.mul(row.pace)).add(row.seed);
+            const shape = light.noise(vec2(travel.mul(2.1).add(drift.mul(1.42)), row.seed));
+            const height = light.uSky.y.mul(row.reach).add(row.minHeight)
+                .mul(shape.r.mul(0.48).add(0.77)).mul(through.mul(0.34).oneMinus());
+            const up = elevation.sub(row.base).add(shape.g.sub(0.5).mul(0.027)).div(height);
+            const lean = up.mul(shape.b.sub(0.5)).mul(0.037);
+            const rising = vec2(travel.mul(6.7), up.mul(0.9).sub(drift.mul(3.2)));
+            const swell = light.noise(rising).rg.sub(0.5);
+            let bend = swell.mul(vec2(0.008, 0.057));
             if (detail >= 2) {
-                const fine = light.noise(at.mul(3.4).add(broad.rg.sub(0.5).mul(0.24)));
-                shape = shape.mul(0.7).add(dot(fine, octaves).mul(0.3));
+                const eddy = light.noise(rising.mul(3.6).add(swell.mul(0.18)).sub(vec2(0, drift.mul(6))));
+                bend = bend.add(eddy.gb.sub(0.5).mul(vec2(0.0028, 0.021)));
             }
-            const lee = dot(light.noise(at.add(toSun.mul(0.05))), octaves);
-            const line = float(0.682).sub(amount.mul(0.406)).add(light.uBreak.x.mul(0.014));
-            const field = mass.sub(line).mul(5.5).add(shape.sub(0.5).mul(2.1)).sub(lift.max(0).mul(1.5));
-            const cloud = smoothstep(0.0, 0.085, field).mul(smoothstep(-0.1, 0.03, lift));
-            // Deep in the cloud, on its sunward billows, or at its thin edge.
-            const deep = smoothstep(0.05, 0.75, field);
-            const facing = saturate(dot(broad, octaves).sub(lee).mul(9).add(0.42));
-            const sunlit = smoothstep(0.22, 0.72, facing);
-            const rim = float(1).sub(smoothstep(0.0, 0.3, field));
-            const under = float(1).sub(smoothstep(0.0, 0.5, lift));
-            // The billows themselves: every hollow between two of them is a little darker.
-            const relief = shape.sub(0.5).mul(2.2).add(0.87);
-            // Away from the sun a cloud is lit from the front: a peach body with cream billows.
-            // Toward the sun it stands against the light: a shaded heart inside a burning rim.
-            const lighted = mix(shade, body, sunlit.mul(0.8).add(0.2).mul(deep.mul(back).mul(0.55).oneMinus()));
-            const gilded = saturate(sunlit.mul(sunlit).mul(back.mul(0.4).oneMinus()).mul(0.8)
-                .mul(deep.mul(0.4).oneMinus())
-                .add(rim.mul(back).mul(0.95)));
-            const tone = mix(mix(lighted, shade, under.mul(0.66)), gilt, gilded).mul(relief.max(0.24))
-                .add(gilt.mul(rim.pow2()).mul(sunlit).mul(back).mul(0.52));
+            const transport = texture(cumulusMap, vec2(travel.sub(lean), up).add(bend));
+            const lightPath = transport.rgb.div(transport.a.max(0.04));
+            const direct = mix(lightPath.g, lightPath.r, flank);
+            const coverage = saturate(amount.mul(2.24).add(shape.g.sub(0.5).mul(0.5)).sub(0.197));
+            const cloud = transport.a.mul(coverage).mul(row.opacity);
+            const diffuse = mix(direct, lightPath.b, sunElevation.mul(0.86).add(0.142));
+            const core = mix(cool.mul(0.47), body.mul(0.657), smoothstep(0.038, 0.65, diffuse));
+            const lit = mix(core, gilt, smoothstep(0.54, 0.98, diffuse));
+            const shine = direct.pow2().mul(through.mul(0.2).add(0.038))
+                .add(transport.a.oneMinus().mul(direct).mul(through.mul(0.93).add(0.55)));
+            const tone = lit.add(gilt.mul(shine)).mul(light.uWarmth.mul(0.12).add(1));
             return { cloud, tone };
         };
-        const far = cumulus(CUMULUS_ROWS[0], light.uSky.x, light.uSky.y);
-        sky = mix(sky, far.tone.mul(light.uWarmth.mul(0.12).add(1)), far.cloud.mul(0.95));
-        hidden = hidden.max(far.cloud);
-        if (detail >= 1) {
-            const near = cumulus(CUMULUS_ROWS[1], light.uSky.z, light.uSky.y.mul(0.8).add(0.2));
-            sky = mix(sky, near.tone.mul(light.uWarmth.mul(0.12).add(1)), near.cloud.mul(0.95));
-            hidden = hidden.max(near.cloud);
+        if (cumulusMap) {
+            const far = cumulus(CUMULUS_ROWS[0], light.uSky.x);
+            sky = mix(sky, far.tone, far.cloud);
+            hidden = hidden.max(far.cloud);
+            if (detail >= 1) {
+                const near = cumulus(CUMULUS_ROWS[1], light.uSky.z);
+                sky = mix(sky, near.tone, near.cloud);
+                hidden = hidden.max(near.cloud);
+            }
         }
 
         // -- the sun --------------------------------------------------------------------------
@@ -427,6 +417,7 @@ export class SummerAtmosphere {
         this.owned.length = 0;
         this.group.removeFromParent();
         this.group.clear();
+        this.cumulusMap = null;
         this.rain = null;
     }
 }

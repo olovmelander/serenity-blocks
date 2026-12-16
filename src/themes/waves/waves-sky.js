@@ -6,15 +6,40 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, If, abs, atan, cameraViewMatrix, clamp, dot, exp, float, floor, fract, length, max, mix, normalize,
+    Fn, If, Loop, abs, atan, cameraViewMatrix, clamp, dot, exp, float, floor, fract, length, max, mix, normalize,
     positionGeometry, sin,
-    smoothstep, texture, vec2, vec3, vec4,
+    smoothstep, texture, texture3D, vec2, vec3, vec4,
 } from 'three/tsl';
-import { createCloudStrip } from './waves-clouds.js';
-import { wavesSky } from './waves-tsl.js';
+import { createCloudStrip, createVapour, wavesSky } from './waves-tsl.js';
+
+// March the moist layer from front to back. At each depth, test the same moving
+// field a little nearer the sun. A growing lobe can dim the face directly behind
+// it. Accumulate light and extinction before applying the colours of the hour.
+function traceBillows(volume, origin, toLight, humidity) {
+    const light = float(0).toVar();
+    const opacity = float(0).toVar();
+    const path = float(0).toVar();
+    If(humidity.greaterThan(0.38), () => {
+        Loop(7, ({ i }) => {
+            const z = float(i).sub(3).mul(0.30).toVar();
+            const p = origin.add(vec3(0, 0, z.mul(0.185))).toVar();
+            const cell = texture3D(volume, p).level(0).r.toVar();
+            const ahead = texture3D(volume, p.add(toLight)).level(0).r;
+            const density = humidity.add(cell.mul(1.18)).sub(1.442).sub(z.pow2().mul(0.39));
+            const mist = smoothstep(-0.015, 0.165, density).toVar();
+            const weight = mist.mul(0.86).mul(float(1).sub(opacity)).toVar();
+            const beam = clamp(cell.sub(ahead).mul(2.12).add(0.49).sub(density.mul(0.59)), 0, 1);
+            path.addAssign(mist);
+            light.addAssign(beam.mul(weight));
+            opacity.addAssign(weight);
+        });
+    });
+    return { alpha: opacity, light: light.div(max(opacity, 0.001)), depth: path.mul(0.162) };
+}
 
 export function createSky({ tier, noise, U }) {
     const clouds = createCloudStrip();
+    const volume = tier.clouds >= 3 ? createVapour() : null;
     const material = new THREE.MeshBasicNodeMaterial({
         side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
     });
@@ -90,19 +115,20 @@ export function createSky({ tier, noise, U }) {
 
         // High streaks of ice shear across the view. Their shape has a separate clock from
         // the cumulus below, so the openings change even during a long stretch of one hour.
+        const { cloudTime } = U;
         const wind = U.sea.y.mul(0.55).add(U.weather.y.mul(0.45));
-        const curve = sin(bearing.mul(4.9).sub(time.mul(0.013))).mul(0.029).add(bearing.mul(0.20));
-        const sheared = vec2(bearing.mul(0.65).sub(time.mul(0.0016)), altitude.sub(curve).mul(2.95));
+        const curve = sin(bearing.mul(4.9).sub(cloudTime.mul(0.019))).mul(0.029).add(bearing.mul(0.20));
+        const sheared = vec2(bearing.mul(0.65).sub(cloudTime.mul(0.0016)), altitude.sub(curve).mul(2.95));
         const high = texture(noise, sheared.add(vec2(0.67, 0.22))).toVar();
         const fire = mix(light.cloudGlow, light.cloudFire, smoothstep(0.55, 1, alignment)).toVar();
         const shade = mix(light.cloudFar, light.cloudShade, smoothstep(0.4, 1, alignment)).toVar();
         const fibre = tier.clouds >= 3
             ? texture(noise, vec2(sheared.x.mul(2.32), sheared.y.mul(3.1).add(high.b.mul(0.53)))
-                .add(vec2(0.39, time.mul(0.0007)))).a
+                .add(vec2(0.39, cloudTime.mul(0.0032)))).a
             : high.b;
         const fray = tier.clouds >= 3
             ? texture(noise, vec2(
-                sheared.x.mul(5.1).add(time.mul(0.002)),
+                sheared.x.mul(5.1).add(cloudTime.mul(0.002)),
                 sheared.y.mul(7.4).add(high.a.mul(1.65)).add(fibre.mul(0.19)),
             )).b
             : high.a;
@@ -115,42 +141,123 @@ export function createSky({ tier, noise, U }) {
             .toVar();
         const veilLight = mix(shade.mul(0.54), fire.mul(vec3(1.25, 0.86, 0.97)), smoothstep(0.3, 0.74, high.b));
         sky.assign(mix(sky, veilLight, veil));
+        if (tier.clouds >= 2) {
+            // Patchy high cloud in lanes across the wind. Sun on the lower
+            // fringes, a cooler heart where the air above it is thickest.
+            const lanes = vec2(
+                sheared.x.mul(4.3).add(high.a.mul(0.45)),
+                sheared.y.mul(6.6).add(high.b.mul(0.89)).add(fibre.mul(0.4)).sub(cloudTime.mul(0.004)),
+            );
+            const flakes = texture(noise, lanes).toVar();
+            const puffs = float(1).sub(abs(flakes.b.mul(2).sub(1))).mul(0.23)
+                .add(flakes.a.mul(0.28))
+                .add(fibre.mul(0.34))
+                .add(high.a.mul(0.42))
+                .add(fray.mul(0.16))
+                .toVar();
+            const patch = smoothstep(0.695, 0.97, puffs).mul(smoothstep(0.105, 0.24, altitude))
+                .mul(smoothstep(0.06, 0.16, sunDist)).mul(mix(0.6, 0.32, night));
+            const rim = mix(shade.mul(0.76), light.barSun, smoothstep(0.23, 0.73, high.b).mul(0.80));
+            const pearl = mix(rim, shade.mul(0.47), smoothstep(0.81, 1.12, puffs));
+            sky.assign(mix(sky, pearl, patch));
+            veil.assign(max(veil, patch));
+        }
 
-        // Each bank has a near face, a sunward cheek and a thin backlit edge. Coarse advection
-        // bends the whole bank while fine eddies change the silhouette of each billow.
-        const drift = time.mul(0.00121);
-        const x = bearing.mul(0.60).add(0.46).sub(drift).toVar();
-        const eddy = texture(noise, vec2(x.mul(4.4), altitude.mul(3.6)).add(vec2(0.2, time.mul(0.0009)))).toVar();
+        // The feet drift with the wind, with separate columns of air rising through
+        // them. Advect the broad updrafts, the thin shreds and the high veil at
+        // different rates. Little movement reaches the condensation level.
+        const drift = cloudTime.mul(0.00142);
+        const x = bearing.mul(0.72).add(0.694).sub(drift).toVar();
+        const lift = smoothstep(0.025, 0.19, altitude).toVar();
+        const eddy = texture(noise, vec2(x.mul(4.5), altitude.mul(4.1).sub(cloudTime.mul(0.0058)))).toVar();
         const grain = tier.clouds >= 2
-            ? texture(noise, vec2(x, altitude).mul(vec2(13.7, 12.3)).add(vec2(time.mul(0.002), 0.38))).toVar()
+            ? texture(noise, vec2(
+                x.mul(14.7).add(cloudTime.mul(0.005)),
+                altitude.mul(14.2).sub(cloudTime.mul(0.012)),
+            )).toVar()
             : eddy;
-        const warp = vec2(eddy.a.sub(0.5).mul(0.031), eddy.b.sub(0.5).mul(0.18))
-            .add(grain.ba.sub(0.5).mul(vec2(0.007, 0.034)));
-        const heightScale = U.weather.x.mul(0.73).add(2.28);
-        const cap = texture(clouds, vec2(x, altitude.mul(heightScale)).add(warp)).toVar();
-        const cover = smoothstep(0.05, 0.95, cap.a.add(grain.b.sub(0.5).mul(0.24)))
-            .mul(smoothstep(0.008, 0.032, altitude)).toVar();
+        const warp = eddy.ab.sub(0.5).mul(vec2(0.014, 0.055))
+            .add(grain.ba.sub(0.5).mul(vec2(0.0058, 0.028))).toVar();
+        const clearing = smoothstep(0.017, 0.145, abs(skyPos.x).add(eddy.b.sub(0.5).mul(0.064))).toVar();
+        const air = tier.clouds >= 2
+            ? texture(noise, vec2(x.mul(2.17).sub(cloudTime.mul(0.002)), cloudTime.mul(0.0091))).ba.toVar()
+            : eddy.ba;
+        const updraft = sin(x.mul(61).sub(cloudTime.mul(0.068)).add(air.y.mul(1.26)).add(2.84));
+        const plume = air.x.sub(0.5).mul(0.74).add(updraft.mul(0.24)).toVar();
+        const rise = altitude.sub(0.033).mul(float(1).sub(clearing).mul(0.38).add(0.904));
+        const cloudUV = vec2(
+            x.add(warp.x).sub(lift.mul(air.y.mul(0.021).add(0.003))),
+            rise.add(0.033).mul(3.52).add(warp.y).sub(plume.mul(lift).mul(0.128)),
+        ).toVar();
+        const cap = texture(clouds, cloudUV).toVar();
+        const side = smoothstep(-0.14, 0.14, skyPos.x).toVar();
+        const scatter = exp(sunDist.mul(-6.3)).toVar();
+        const silver = mix(1, clamp(scatter.mul(1.64).add(0.05), 0, 1), night).toVar();
+        const depth = clamp(cap.b.add(grain.b.sub(0.5).mul(0.13)), 0, 1).toVar();
+        // The blue channel stores depth in units of 52 texels. Extinction is 0.17 per texel.
+        const opacity = float(1).sub(exp(cap.b.mul(-8.84)));
+        const cover = smoothstep(0.045, 1, opacity.add(grain.b.sub(0.5).mul(0.22))).toVar();
+        const face = mix(cap.g, cap.r, side).toVar();
+        if (volume) {
+            const fringe = texture(noise, vec2(
+                x.mul(37).sub(cloudTime.mul(0.014)),
+                altitude.mul(32).sub(cloudTime.mul(0.029)),
+            )).ab.sub(0.5).toVar();
+            const humidity = cap.a.add(plume.mul(0.115)).add(eddy.b.sub(0.5).mul(0.18))
+                .add(grain.a.sub(0.5).mul(0.19))
+                .add(fringe.x.mul(0.10))
+                .toVar();
+            const flow = vec3(
+                cloudUV.x.mul(4.9).sub(cloudTime.mul(0.0018)),
+                altitude.mul(3.9).add(warp.y.mul(1.13)).sub(cloudTime.mul(0.011)),
+                cloudTime.mul(0.0059).add(air.y.mul(0.10)).add(fringe.y.mul(0.023)),
+            ).toVar();
+            const probe = vec3(float(0.5).sub(side).mul(0.112), sun.y.mul(0.14).add(0.033), 0.034).toVar();
+            const roll = traceBillows(volume, flow, probe, humidity);
+            // The outermost cells fray into mist as they leave the moist core.
+            const lobe = roll.alpha.mul(smoothstep(0.023, 0.078, altitude))
+                .mul(smoothstep(0.47, 0.74, cap.a)).toVar();
+            const front = lobe.mul(float(1).sub(depth.mul(0.78))).toVar();
+            // The broad shoulder can hide the light from the entire lobe.
+            const towardSun = texture(clouds, cloudUV.add(probe.xy.mul(vec2(0.46, 1.63)))).toVar();
+            const exposure = cap.a.sub(towardSun.a).mul(0.46)
+                .add(cap.b.sub(towardSun.b).mul(0.26))
+                .add(fringe.y.mul(0.10));
+            face.assign(mix(face, clamp(roll.light.add(exposure), 0, 1), front));
+            depth.assign(max(depth, roll.depth.mul(0.78).mul(lobe)).add(lobe.mul(0.065)));
+            cover.addAssign(float(1).sub(cover).mul(lobe));
+        }
+        cover.mulAssign(smoothstep(0.007, 0.033, altitude).mul(smoothstep(0.027, 0.121, sunDist)));
 
         if (tier.clouds >= 2) {
-            // The smaller, hazier bank drifts against the near one low over the water.
+            // Beyond the towers, a line of more distant clouds shares the
+            // horizon haze. Its highlights dissolve into the road of light.
             const far = texture(clouds, vec2(
-                bearing.mul(1.34).add(0.12).add(drift.mul(0.45)),
-                altitude.mul(8.9),
-            ).add(warp.mul(0.62))).toVar();
-            const farLight = mix(shade.mul(0.81), fire, clamp(far.g.mul(0.65).add(0.38).sub(far.b.mul(0.6)), 0, 1));
-            sky.assign(mix(sky, farLight, far.a.mul(smoothstep(0.004, 0.018, altitude)).mul(0.76)));
+                bearing.mul(1.67).add(0.19).sub(drift.mul(0.52)),
+                altitude.mul(air.y.mul(1.7).add(8.15)),
+            ).add(warp.mul(0.48))).toVar();
+            const shine = mix(far.g, far.r, side).mul(0.81).add(0.19).sub(far.b.mul(0.39));
+            const farLight = mix(shade.mul(0.52), fire, clamp(shine, 0, 1).pow2().mul(silver));
+            const farCover = float(1).sub(exp(far.b.mul(-8.84)))
+                .mul(smoothstep(0.006, 0.033, altitude))
+                .mul(0.72)
+                .mul(smoothstep(0.028, 0.093, sunDist));
+            sky.assign(mix(sky, farLight, farCover));
         }
-        const side = dot(sun.xz, vec2(dir.z.negate(), dir.x));
-        const cheek = cap.r.sub(0.5).mul(side).mul(2.2).add(cap.g.sub(0.5).mul(0.53));
-        const rim = float(1).sub(smoothstep(0.045, 0.42, cap.b))
-            .mul(smoothstep(-0.26, 0.22, cheek).mul(0.55).add(0.11));
-        const edgeLight = clamp(cheek.add(rim).add(0.24).add(grain.b.sub(0.5).mul(0.41)), 0, 1);
-        const shadow = mix(shade.mul(0.39), light.zenithFar, cap.b.mul(0.64));
-        const floss = smoothstep(0.37, 0.81, grain.a).mul(rim).mul(0.82);
-        const cloud = mix(shadow, fire.mul(1.14), edgeLight.mul(edgeLight))
-            .add(light.aureole.mul(floss));
-        const gap = smoothstep(0.025, 0.113, sunDist).mul(0.81).add(0.17);
-        sky.assign(mix(sky, cloud, cover.mul(gap)));
+        const edge = float(1).sub(smoothstep(0.03, 0.326, depth)).toVar();
+        const flank = clamp(face.add(eddy.a.sub(0.5).mul(0.26)).add(grain.b.sub(0.5).mul(0.32)), 0, 1);
+        const highFace = lift.mul(0.40).add(0.68).toVar();
+        const rim = edge.mul(flank.mul(1.02).add(0.08)).mul(highFace);
+        const duskFire = light.barSun.mul(0.33).add(fire.mul(0.67)).toVar();
+        const glow = flank.pow2().mul(highFace).mul(0.64).add(rim.mul(1.92))
+            .mul(scatter.mul(1.34).add(0.78))
+            .mul(silver);
+        const heart = mix(shade.mul(0.46), light.zenithFar, depth.mul(0.70));
+        const shadow = mix(heart, base.mul(0.38).add(shade.mul(0.13)), night);
+        const transmitted = light.barSun.mul(scatter).mul(float(1).sub(depth.mul(0.81))).mul(0.25);
+        const lit = mix(duskFire, fire, edge);
+        const cloud = shadow.add(transmitted).add(lit.mul(glow)).add(light.shaft.mul(U.daybreak).mul(rim).mul(0.85));
+        sky.assign(mix(sky, cloud, cover));
 
         // Few stars are bright. Clouds in front and the light of the moon reduce their contrast.
         If(U.stars.greaterThan(0.001), () => {
@@ -201,6 +308,7 @@ export function createSky({ tier, noise, U }) {
             mesh.geometry.dispose();
             material.dispose();
             clouds.dispose();
+            volume?.dispose();
         },
     };
 }

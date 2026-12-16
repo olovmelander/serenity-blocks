@@ -304,6 +304,7 @@ export class WavesWorld {
         });
         this.U = {
             time: uniform(0),
+            cloudTime: uniform(0),
             // Cloud gaps, wind gusts and a long swell slide past at different
             // rates, even during the still portion of an hour.
             weather: uniform(new THREE.Vector3()),
@@ -493,6 +494,11 @@ export class WavesWorld {
         this.rideTarget = rects ? 1 - wide * (0.38 + 0.21 * tight) : 1;
     }
 
+    // Slow the bank and the high veil together, without jumping when the setting changes.
+    cloudRate() {
+        return this.reducedMotion ? 0.18 : 1;
+    }
+
     setReducedMotion(reduced) {
         this.reducedMotion = reduced === true;
     }
@@ -511,6 +517,7 @@ export class WavesWorld {
     seek(time) {
         this.time = Math.max(0, time);
         this.clock = this.time;
+        this.U.cloudTime.value = this.clock * this.cloudRate();
         this.resetSession();
         const s = this.state;
         s.yaw = null;
@@ -1384,6 +1391,7 @@ export class WavesWorld {
         }
         this.clock += dt * scale;
         U.time.value = this.clock;
+        U.cloudTime.value += dt * scale * this.cloudRate();
         const t = this.clock;
         const sinceLevel = t - this.daybreakAt;
         U.daybreak.value = smooth(0, 0.9, sinceLevel) * (1 - smooth(1.0, 4.8, sinceLevel)) * flashScale();

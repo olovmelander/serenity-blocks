@@ -1,5 +1,7 @@
 # Moonlit Greenhouse — the night garden under glass
 
+[December 2026 audit, captures and reproduction steps](#december-2026-visual-review)
+
 Implemented 2026-10-11/12 on `ccr-ff8053a4-lvwr6k` (from `main` at `5d3478d`), with Three.js
 0.186.1. A from-scratch rebuild: it replaces the earlier theme in full (a 1,180-line 2D canvas
 theme drawing pollen, fireflies, leaf spirals and ripples over CSS plant silhouettes, the
@@ -373,3 +375,91 @@ browser warning concerned Windows ignoring the adapter power preference. The 14 
 test files passed (230 tests), including both shader builders and a regression check for
 independent cues, reduced flashing and new-run reset. The production build and its boot-closure
 check passed.
+
+## December 2026 visual review
+
+The arch, the long reflection down the aisle, the modeled orchids and the changing nights
+were worth preserving. The main weakness was a broad patch of illuminated fog that flattened
+the roof ribs, washed the color out of the beds and muted the far doorway. With a board in
+place, the center of the Queen and much of the canal disappeared. Several actions looked like
+the same handful of fireflies lighting up.
+
+The rows below show the garden at rest, a perfect clear with the board overlay, and a
+six-link chain in Rose Nocturne. Each pair uses the same camera, seed and clock on High.
+The original is on the left.
+
+![Three matched views of the original and revised garden](moonlit-greenhouse-overhaul/december-comparison.jpg)
+
+### Looking down the aisle
+
+- Darker panes and narrower shafts let the lunar surface and iron ribs read separately.
+  Streaks gather and run down the glass during showers, then fade as the moon comes out.
+  The hanging lanterns and pearl lights lead to a turquoise and coral fanlight. A broken
+  reflection of its colors reaches into the canal.
+- Cool translucent edges separate the palms, banana leaves, vines and ferns. The orchids
+  vary by position, with stronger veins and light passing through their edges. The reeds
+  catch light above the water. Copper rims, ribs, caustics and petal reflections separate
+  the giant pads from the moving current. The lilies open on different rhythms.
+- The new luna moth has articulated wings, tails, antennae and eyespots. The Blender source
+  is in `scripts/blender/moonlit_greenhouse_luna.py`. A single instanced draw carries one
+  foreground moth on Minimal and Low, two above Low. The smaller moths still tend the lamps.
+- The six nights still advance every 150 seconds or ease one step over seven seconds at a
+  level change. Rain, cloud cover, low mist, the breeze and the opening flowers vary on
+  separate clocks. Clear spells bring pairs of fireflies out over the reeds.
+
+### Reading the events
+
+| Action | Visible response |
+| --- | --- |
+| Lock | A winged seed leaves the piece's row and opens a matching flower. |
+| Hard drop | A brighter, faster seed has a sparkling tail. Dew shakes free and a colored spray bursts from the flower's actual landing point. |
+| Single | A pearl fountain rises from a ripple in the near canal. |
+| Double | Light chases along the strings of lamps. |
+| Triple | Banks of colored leaves light up in the roof glass. |
+| Cascade | Fountains and rings step along alternating banks as the waves in the roof accelerate. |
+| Spin without a clear | A pair of tight gold spirals stirs the air. |
+| Spin clear | Larger jade spirals carry pink petals up through the orchids. |
+| Combo | Fireflies synchronize while moss and curling shoots climb beside the well. |
+| Chain break | Amber leaves fall as the lamps dim in sequence. |
+| Back-to-back | Opposing crescents appear around the moon and the slanting beams intensify. |
+| Level change | Pale petals rise, the moths sweep up and the fanlight catches the new night. |
+| Four lines | The garden goes quiet, then a white Queen opens behind the board and gold stems unfurl on both sides. |
+| Perfect clear | A counter-rotating blush whorl, extra foliage, a lunar corona and a petal shower crown the existing bloom. A delayed perfect clear keeps the original opening. |
+
+[Full garden](moonlit-greenhouse-overhaul/december-after.webp) · [Single-player perfect clear](moonlit-greenhouse-overhaul/december-in-game-crown.webp) · [Reduced effects in portrait](moonlit-greenhouse-overhaul/december-quiet-portrait.webp)
+
+### Reproducing the review
+
+Run `npm run dev:playground` and open
+`/playground.html?effect=moonlit-greenhouse&maxFps=30&hud=0&demo=1`.
+The 48-second script reaches a cascade at 13.1 seconds, a four-line clear at 22 seconds
+and a perfect clear at 37.96 seconds. For stills, replace `demo=1` with `t=42`. Append
+`&board=1&locks=12&event=perfect&eventAge=2.3` for the bright frame, or
+`&night=4&locks=12&combo=6` for the chain. The picker icon uses a 512 × 512 disc at
+`t=42&icon=1&iconFov=45&iconYaw=0.39&iconPitch=0.285`.
+
+The playground captures covered six WebGPU quality tiers, Minimal and Medium on WebGL2,
+all six nights, reduced motion and reduced flashing. They used the ready flag and a private
+Chrome DevTools session. In the running single-player game, four keyboard hard drops registered
+four locks. A simulated four-line event followed 360 ms later by a perfect-clear event tested
+the brightest frame against the existing stack. The theme reported zero dropped events.
+The portrait check used a 390 × 844 desktop browser viewport.
+
+The flight effects share the existing glow buffer. They use at most 26% of its slots, capped
+at 230, with seeds drawn first. A stress capture with eight hard drops and double clears
+120 ms apart, then a spin clear, used 371 of 420 slots on Minimal with both reductions active.
+The spirals share their remaining points evenly, and overlapping waves dim their individual
+fireflies. Use `&reduce=1&reduceFlash=1` to reproduce the accessibility settings in isolation.
+The climbing shoots use one static mesh and draw one invisible triangle at rest to keep
+the pipeline warm.
+
+Two 12-second High samples at 1440 × 900 had median frame intervals of 33.4 and 33.3 ms.
+A separate 40-second live playground run at
+1280 × 800 with the board overlay recorded 1,196 intervals, median 33.3 ms and 95th percentile
+34.8 ms. These are local diagnostics on NVIDIA Blackwell with the 30 fps safety cap and other
+applications running. Uncapped rates and integrated GPU performance remain unmeasured.
+
+The final checks passed across 20 test files, including both shader builders, world replay,
+effect budgets, icon and palette consistency, URL parameters, build steps, antialiasing and
+the return to Odyssey. The Vite production build used a separate output directory with
+public asset copying disabled. The boot closure check passed against that manifest.
