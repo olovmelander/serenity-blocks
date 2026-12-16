@@ -107,7 +107,7 @@ const analyticReflection = (R, u) => {
     const soft = max(fwR, 0.07);
     const disc = float(1.0).sub(smoothstep(float(1.0).sub(soft), float(1.0).add(soft), r));
     const slit = mix(ndSunSlits(sd.y, max(fwidth(sd.y), 0.025), u.slitPhase), float(1.0), u.crown);
-    const face = mix(ndSunColor(u, sd.y.add(u.sunHeat.mul(0.25))), SUN_CROWN, u.crown.mul(0.6));
+    const face = mix(ndSunColor(u, sd.y.add(u.sunHeat.mul(0.13))), SUN_CROWN, u.crown.mul(0.6));
     col.assign(mix(col, face, disc.mul(slit)));
     const a = abs(atan(R.x, R.z.negate()));
     const vee = max(a.mul(0.25).add(0.026), a.sub(0.02));
@@ -188,7 +188,7 @@ export function createFloor(u, opts = {}) {
             .sub(0.5).mul(0.012).mul(exp(dist.mul(-0.004)));
         const push = rippleWave.mul(0.012);
         const cosT = clamp(V.y.negate(), 0.0, 1.0);
-        const fres = mix(float(0.16), float(0.82), pow(float(1.0).sub(cosT), 4.0));
+        const fres = mix(float(0.22), float(0.76), pow(float(1.0).sub(cosT), 4.0));
 
         // Ripples lying across the view, riding the floor's scroll: each crest tilts the glass
         // toward the eye, so the mirror's image breaks into bars that run in toward the lens —
@@ -221,9 +221,9 @@ export function createFloor(u, opts = {}) {
             // weighted toward the middle), so the sun lies in the glass as a long road of bars
             // and every neon line as a short streak, and it is rough only near the lens: crisp
             // toward the horizon, a mip or two softer underfoot (the grid on top stays crisp).
-            const reach = mix(float(0.004), float(0.016), smoothstep(0.0, 0.3, cosT)).toVar();
+            const reach = mix(float(0.002), float(0.008), smoothstep(0.0, 0.3, cosT)).toVar();
             const lod = reflectionBlur > 0
-                ? mix(float(0.35), float(reflectionBlur + 0.4), smoothstep(0.02, 0.4, cosT)).toVar()
+                ? mix(float(0.18), float(reflectionBlur + 0.05), smoothstep(0.02, 0.4, cosT)).toVar()
                 : null;
             const tap = (k, w) => {
                 const s = reflection.sample(ruv.add(vec2(0.0, reach.mul(k))));
@@ -242,29 +242,59 @@ export function createFloor(u, opts = {}) {
         const col = mix(glass, mirror.mul(vec3(0.8, 0.72, 0.9)), fres).toVar();
 
         // ── Neon grid ──
-        const hw = float(0.018);
+        // Stretch the gold along the glass into a broken road. The broad
+        // reflection still comes from the mirror, including the planet and ranges.
+        const roadD = V.x.add(swell.mul(1.6)).div(cosT.mul(0.18).add(0.067));
+        const road = exp(roadD.mul(roadD).negate()).mul(smoothstep(0.02, 0.17, cosT))
+            .mul(float(1).sub(u.night)).mul(step(0, V.z.negate()));
+        const glint = sin(rph.mul(4.2).add(swell.mul(410))).mul(0.5).add(0.5);
+        const flecks = smoothstep(0.72, 1, glint).mul(rippleOn).mul(0.32);
+        const gold = mix(u.mood.sun2, u.mood.sun4, u.crown.mul(0.6));
+        col.addAssign(gold.mul(road).mul(barMask.mul(0.17).add(flecks)));
+        const hw = float(0.013);
         const lineX = ndLineAA(dx, hw, fx).toVar();
         const lineZ = ndLineAA(dz, hw, fz).toVar();
         // The lines, and a glint where they cross.
         const line = max(lineX, lineZ).add(lineX.mul(lineZ).mul(1.4)).toVar();
         const haloNear = max(exp(abs(dx).mul(-14.0)), exp(abs(dz).mul(-14.0)));
         const haloMix = smoothstep(0.05, 0.3, max(fx, fz));
-        const halo = mix(haloNear, float(0.2), haloMix).mul(0.16);
+        const halo = mix(haloNear, float(0.18), haloMix).mul(0.124);
         // The live mood's grid colours, swung by a hot hand round the colour wheel (the world
         // mixes them: in today's mood magenta through violet to cyan, never a grey lavender).
-        const lineCol = mix(u.gridNear, u.gridFar, smoothstep(60.0, 700.0, dist)).mul(1.9).toVar();
-        const energy = line.add(halo).mul(float(1.0).add(wave.mul(2.6)).add(rippleRing.mul(2.0)).add(shock.mul(3.4)))
-            .mul(float(1.0).sub(u.night.mul(0.4)));
-        // The grid fades with distance so the mirror owns the far floor.
-        const gridFade = exp(dist.mul(-0.0019)).toVar();
+        const base = mix(u.gridNear, u.gridFar, smoothstep(22.0, 235.0, dist));
+        const roadTint = mix(base, gold, clamp(road.mul(0.58).add(u.crown.mul(0.42)), 0, 1));
+        const lineCol = roadTint.mul(1.48).toVar();
+        const signal = wave.mul(1.55).add(rippleRing).add(shock.mul(1.55));
+        const energy = line.add(halo).mul(float(1).add(signal.div(signal.mul(0.58).add(1))))
+            .mul(float(1).sub(u.night.mul(0.4)));
+        const gridFade = exp(dist.mul(-0.0023)).toVar();
         col.addAssign(lineCol.mul(energy).mul(gridFade));
-        col.addAssign(lineCol.mul(wave.mul(0.04).add(rippleRing.mul(0.05))).mul(gridFade));
-        // The shock's own light: a pale square on the glass itself, whitest along the lines it
-        // runs over (a saturated line only blooms harder when it is given more of its own colour).
-        col.addAssign(mix(lineCol, vec3(2.1), 0.6).mul(shock.mul(line.mul(1.5).add(0.3))).mul(gridFade));
+        col.addAssign(lineCol.mul(min(wave.add(rippleRing), 1.4).mul(0.036)).mul(gridFade));
+        col.addAssign(mix(lineCol, vec3(1.8), 0.6).mul(shock.mul(line.mul(0.92).add(0.18))).mul(gridFade));
 
-        // ── Racers: lights running out along the grid's lines toward the horizon, each a
-        // bright head and a tail lying behind it: (lane x, head z, light, tail length) ──
+        // Cut-glass points of light pass from one junction to the next.
+        const node = exp(abs(dx).mul(-38).sub(abs(dz).mul(38)));
+        const chase = sin(gx.mul(1.42).add(gz.mul(0.57)).sub(u.drift.mul(1.75)));
+        const accent = smoothstep(0.64, 1, chase).mul(float(1).sub(haloMix));
+        col.addAssign(mix(u.ridge, vec3(1.5), 0.57).mul(node).mul(accent).mul(2.4));
+        // Light runs along the two nearest rails of each travelling footprint.
+        If(u.echoCount.greaterThan(int(0)), () => {
+            Loop({
+                start: int(0), end: u.echoCount, type: 'int', condition: '<', name: 'j',
+            }, ({ j }) => {
+                const P = u.echoes.element(j.mul(2)).toVar();
+                const B = u.echoes.element(j.mul(2).add(1)).toVar();
+                const d = abs(p.xz.sub(P.xy)).div(max(0.25, P.z)).toVar();
+                const reach = d.x.add(d.y);
+                const along = reach.sub(B.w.mul(59)).mul(0.28);
+                const pulse = exp(along.mul(along).negate()).mul(smoothstep(0, 0.065, B.w))
+                    .mul(float(1).sub(smoothstep(0.14, 0.4, B.w)));
+                const foot = exp(d.x.mul(-0.15).sub(d.y.mul(0.18)));
+                const wire = max(lineX.mul(exp(d.x.mul(-0.16))), lineZ.mul(exp(d.y.mul(-0.16))));
+                const light = B.xyz.mul(foot.mul(0.55).add(pulse.mul(wire.mul(2.6).add(0.085))));
+                col.assign(mix(col, light, foot.mul(P.w).mul(0.7)).add(light.mul(P.w)));
+            });
+        });
         If(u.racerCount.greaterThan(int(0)), () => {
             const racing = float(0.0).toVar();
             Loop({

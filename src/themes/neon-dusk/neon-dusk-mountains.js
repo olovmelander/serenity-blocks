@@ -9,8 +9,8 @@
  * that turns edge-on to the view burns with a rim of sunset light, hottest near the sun.
  * Luminous mist pools along their feet above the glass floor.
  *
- * Over the scan lines lies a wire net: the floor's own grid carried up the slopes (lines of
- * constant world x, climbing every face), so the ranges read as the terrain of the same machine
+ * The wire net follows each range in polar coordinates. The near net is
+ * lit in the colours of the floor, from the same world
  * that drew the glass. The build also hands back each range's SKYLINE as the rest camera sees it
  * (`mesh.userData.crests`): neon-dusk-ridges.js draws the neon ridgelines along them.
  */
@@ -19,6 +19,7 @@ import * as THREE from 'three/webgpu';
 import {
     Fn,
     abs,
+    atan,
     attribute,
     cameraPosition,
     clamp,
@@ -34,6 +35,7 @@ import {
     normalWorld,
     normalize,
     positionWorld,
+    sin,
     smoothstep,
     step,
     vec2,
@@ -116,7 +118,7 @@ export const RANGES = Object.freeze([
 export const TERRAIN_SEED = 0x57a21197;
 
 /** The wire net's pitch (world units between its lines) on the middle and the near range, and its light. */
-export const WIRE = Object.freeze({ mid: 64, near: 26, gain: 0.36 });
+export const WIRE = Object.freeze({ mid: 0.042, near: 0.035, gain: 0.44 });
 
 function mulberry32(seed) {
     let a = seed >>> 0;
@@ -393,11 +395,14 @@ export function* createMountainsSteps(u, { detail = 1, contours = true, seed = T
         // Scan-line coordinates up front (fwidth needs uniform control flow): distance from
         // the rest camera, so each line is a cross-section tracing the hills' real profile.
         const restDist = length(vec2(p.x.sub(RIG.x), p.z.sub(RIG.z)));
-        const spacing = mix(float(34.0), float(15.0), wNear);
-        const cr = restDist.div(spacing);
+        // Projecting constant-x cuts left large bare patches on faces
+        // parallel to the cuts. Wrap the grid around the actual polar strip.
+        const az = atan(rel.x, rel.z.negate()).toVar();
+        const spacing = mix(float(30), float(14), wNear);
+        const cr = restDist.add(p.y.mul(0.69)).div(spacing).toVar();
         const fwC = fwidth(cr);
-        // The wire net: the floor grid's own x lines carried up the slopes.
-        const wx = p.x.div(mix(float(WIRE.mid), float(WIRE.near), wNear));
+        const wx = az.div(mix(float(WIRE.mid), float(WIRE.near), wNear))
+            .add(info.y.mul(4.6)).add(p.y.div(spacing).mul(0.22)).toVar();
         const fwW = fwidth(wx);
 
         // ── Body: silhouettes that step back in tone, near-black violet in front. The sun is
@@ -407,7 +412,12 @@ export function* createMountainsSteps(u, { detail = 1, contours = true, seed = T
         const body = mix(mix(m.rangeFar, m.rangeMid, wMid), m.rangeNear, wNear);
         const sky = clamp(n.y, 0.0, 1.0);
         const col = body.mul(float(0.72).add(sky.mul(0.3))).toVar();
-        col.addAssign(m.rangeSky.mul(sky.mul(sky).mul(0.06)));
+        col.addAssign(m.rangeSky.mul(sky.mul(sky).mul(0.12)));
+        // A cool plane faces the night, a rose plane catches the last sun.
+        const facets = n.x.mul(0.5).add(0.5);
+        const slope = smoothstep(0.01, 0.23, p.y.div(max(restDist, 1)));
+        const sideLight = mix(u.ridgeFar, u.ridge, facets.mul(facets));
+        col.addAssign(sideLight.mul(slope).mul(sky.mul(0.046).add(0.009)).mul(float(1).sub(wFar.mul(0.78))));
 
         // ── Backlit ridges: only facets turned fully edge-on, and only near the sun's bearing,
         // catch a thin line of its light (gold beside the sun, rose farther out) ──
@@ -431,11 +441,12 @@ export function* createMountainsSteps(u, { detail = 1, contours = true, seed = T
             const d = fract(cr.add(0.5)).sub(0.5);
             // Width capped at ~2 px: on faces turned square to the camera the distance barely
             // changes across the face, and an uncapped line would flood it.
-            const core = ndLineAA(d, min(float(0.05), fwC.mul(1.1)), fwC);
+            const core = ndLineAA(d, min(float(0.046), fwC.mul(0.64)), fwC)
+                .mul(float(1).sub(smoothstep(0.13, 0.38, fwC)));
             // A soft glow a few pixels wide round each line, gone where the lines crowd.
             const glow = exp(abs(d).div(max(fwC.mul(2.2), 1e-4)).negate())
                 .mul(float(1.0).sub(smoothstep(0.04, 0.12, fwC))).mul(0.22);
-            const line = core.add(glow);
+            const line = core.add(glow.mul(0.68));
             // Line clears: waves of light roll through the ranges toward the camera (four slots,
             // (distance, energy) pairs: a cascade sends a train of sweeps, none cut short).
             const sweep = (at, energy) => {
@@ -446,20 +457,24 @@ export function* createMountainsSteps(u, { detail = 1, contours = true, seed = T
                 .add(sweep(u.contourB.x, u.contourB.y)).add(sweep(u.contourB.z, u.contourB.w))
                 .toVar();
             // The live mood's scan colours, swung by a hot hand (the world mixes them).
-            const lineCol = mix(u.scanLow, u.scanHigh, smoothstep(4.0, 70.0, p.y));
-            const lineW = wMid.mul(0.6).add(wNear.mul(0.9)).mul(smoothstep(1.0, 6.0, p.y))
+            const lineCol = mix(u.scanLow, u.scanHigh, smoothstep(0.014, 0.132, p.y.div(max(restDist, 1))));
+            const lineW = wMid.mul(0.42).add(wNear.mul(0.86)).add(wFar.mul(0.13)).mul(smoothstep(1.0, 6.0, p.y))
                 .mul(exp(dist.mul(-0.0005)))
                 .toVar();
             // The lines' own light (0.8 at rest) rises as play heats: the ridges stay lit.
-            const lineGain = u.scanGain.add(wave.mul(3.0)).toVar();
+            const stripe = sin(cr.mul(0.73).add(u.drift.mul(0.86)).sub(abs(az).mul(5.2)));
+            const waveGain = wave.div(wave.mul(0.6).add(1));
+            const lineGain = u.scanGain.mul(stripe.mul(0.18).add(0.85)).add(waveGain.mul(1.62)).toVar();
             col.addAssign(lineCol.mul(line.mul(lineW).mul(lineGain)));
-            col.addAssign(lineCol.mul(wave.mul(wMid.add(wNear)).mul(0.06)));
+            col.addAssign(mix(lineCol, vec3(1), 0.28).mul(waveGain.mul(wMid.add(wNear)).mul(0.055)));
             // The wire net: thinner and dimmer than the scan lines, gone where its lines crowd
             // (a face seen edge-on), brightest where a sweep passes.
             const dWire = fract(wx.add(0.5)).sub(0.5);
-            const wire = ndLineAA(dWire, min(float(0.022), fwW.mul(0.9)), fwW)
+            const wire = ndLineAA(dWire, min(float(0.03), fwW.mul(0.52)), fwW)
                 .mul(float(1.0).sub(smoothstep(0.1, 0.34, fwW)));
-            col.addAssign(lineCol.mul(wire.mul(lineW).mul(lineGain).mul(WIRE.gain)));
+            const junction = wire.mul(core).mul(0.85);
+            const circuit = wire.mul(WIRE.gain).add(junction);
+            col.addAssign(lineCol.mul(circuit.mul(lineW).mul(lineGain)));
         }
 
         // ── Mist pooling at the feet, luminous toward the sun ──
