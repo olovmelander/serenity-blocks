@@ -5,6 +5,14 @@
   "glTFUpAxis": "Y",
   "assets": [
     {
+      "file": "golden-forest-clouds.png",
+      "bytes": 378427,
+      "sha256": "23c98e2ad666d432a90ac15c3523a49e673465b61fcc8001ff0d22a0f7d6c8f5",
+      "kind": "clouds",
+      "width": 2048,
+      "height": 320
+    },
+    {
       "file": "golden-forest-crane.glb",
       "bytes": 72400,
       "sha256": "c6d45ed90a37c6a1aaf6bbe505118699bfc77e35d1a0c2993b306af279cd0e5e",

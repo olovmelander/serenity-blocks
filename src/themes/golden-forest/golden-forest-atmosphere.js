@@ -1,18 +1,18 @@
 /**
  * Golden Forest — sky and air.
  *
- * The sky dome with its great low sun, the long bars of evening cloud and, when the air brings
- * it, a ceiling of high cloud lit from beneath; banks of mist lying on the water and wisps
- * smoking off it; and dust that only shows where the sun reaches it. All of it reads the shared
+ * The low sun lights cumulus towers and high ice streaks above the lake. Wisps rise
+ * from the mist and dust shows where the sun reaches it. All of it reads the shared
  * light rig, so the far shore dissolves into exactly the colour that is behind it and the motes
  * sparkle in the same shafts the shadow map carves. What the air does to it (how much cloud, how
  * thick the mist) is the rig's too: golden-forest-airs.js.
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, If, cameraPosition, clamp, cos, dot, exp, float, instancedBufferAttribute, length, max, mix, normalize,
+    Fn, If, cameraPosition, cos, dot, exp, float, instancedBufferAttribute, length, max, mix, normalize,
     positionLocal, positionWorld, pow, saturate, sin, smoothstep, sqrt, step, uv, vec2, vec3,
 } from 'three/tsl';
+import { goldenForestClouds } from './golden-forest-clouds.js';
 import { goldenForestGroundHeight } from './golden-forest-terrain.js';
 
 const TAU = Math.PI * 2;
@@ -28,13 +28,12 @@ const MIST_BANKS = [
  * water. Two of them a little apart slide over one another as the eye breathes.
  */
 const SMOKE_SHEETS = [[0.34, 1, 0], [0.95, 1.45, 5.3]];
-/** The ceiling of high cloud: its scales in the sheet, and how far it is read toward the sun for its lit flanks. */
-const DECK = Object.freeze({
-    masses: 0.17, cells: 0.4, fine: 1.5, pace: 0.0021, stepMasses: 0.05, stepCells: 0.14,
-});
 
 export class GoldenForestAtmosphere {
-    constructor({ light, tier, rng = Math.random }) {
+    constructor({
+        light, tier, clouds = null, rng = Math.random,
+    }) {
+        this.clouds = clouds;
         this.light = light;
         this.tier = tier;
         this.rng = rng;
@@ -65,9 +64,7 @@ export class GoldenForestAtmosphere {
         }));
         material.name = 'GoldenForestSkyDome';
         const sinRadius = Math.sin(THREE.MathUtils.degToRad(GOLDEN_FOREST_SUN_RADIUS_DEGREES));
-        // The ceiling's second reading toward the sun (which flank of a cell is lit) is two texture
-        // reads of its own: the lighter tiers draw the ceiling without it.
-        const flankDeck = tier.post === true;
+        const atlas = this.clouds;
         material.colorNode = Fn(() => {
             const direction = normalize(positionWorld.sub(cameraPosition)).toVar();
             const el = direction.y.max(0).toVar();
@@ -80,91 +77,8 @@ export class GoldenForestAtmosphere {
             // How much cloud lies over the sun's disc here.
             const veil = float(0).toVar();
 
-            // Bars of evening cloud: long along the horizon, thin, and sliding very slowly.
-            const plane = vec2(direction.x, direction.z).div(el.add(0.11)).toVar();
-            const drift = light.uCloudClock.mul(0.0011).toVar();
-            // High cirrus catches a rim along each fold. Advect its detail through slower
-            // masses so gaps form and dissolve even within the quiet start of an hour.
-            const bank = light.noise(plane.mul(vec2(0.086, 0.21)).sub(vec2(drift, 0))).toVar();
-            const p = plane.mul(vec2(0.21, 0.53)).sub(vec2(drift.mul(3.4), drift.mul(0.2)))
-                .add(bank.rg.sub(0.5).mul(0.16)).toVar();
-            const folds = light.noise(p).toVar();
-            const fringe = light.noise(p.mul(2.27).add(folds.gb.sub(0.5).mul(0.22)).sub(drift)).toVar();
-            const cirrus = flankDeck ? light.noise(plane.mul(vec2(1.46, 3.2))
-                .add(folds.rg.mul(0.9)).add(fringe.gb.mul(0.15)).sub(drift.mul(13))).b : fringe.a;
-            const density = bank.g.mul(0.37).add(folds.g.mul(0.24)).add(folds.b.mul(0.1))
-                .add(fringe.b.mul(0.12))
-                .add(fringe.a.mul(0.07))
-                .add(cirrus.mul(0.10))
-                .toVar();
-            const opening = sin(light.uCloudClock.mul(0.119)).mul(0.024)
-                .add(cos(light.uCloudClock.mul(0.21)).mul(0.013));
-            const low = light.uBars.mul(-0.2).add(0.713).add(opening).toVar();
-            const cover = smoothstep(low.sub(0.04), low.add(0.079), density)
-                .mul(smoothstep(0.02, 0.17, el)).mul(smoothstep(0, 0.26, light.uBars)).toVar();
-            const rim = smoothstep(low.add(0.012), low.add(0.15), density).oneMinus().toVar();
-            const warmBody = mix(light.uCloudEmber, light.uCloudGlow, toward.mul(0.72)).toVar();
-            const coolBody = mix(light.uCloudDusk, light.uCloudHigh, smoothstep(0.08, 0.5, el)).toVar();
-            const body = mix(coolBody, warmBody, pow(sunward, 4).mul(smoothstep(0.18, 0.56, el).oneMinus()));
-            const tint = mix(light.uCloudGlow, light.uCloudGilt, pow(toward, 6));
-            const halo = rim.mul(folds.r.mul(0.55).add(0.38)).mul(light.uWarmth.mul(0.24).add(1));
-            const cloud = body.mul(fringe.g.mul(0.54).add(0.7)).add(tint.mul(halo).mul(cirrus.mul(0.77).add(0.58)));
-            col.assign(mix(col, cloud, cover.mul(0.86)));
-            veil.assign(cover.mul(0.45));
-
-            // The ceiling: a sheet of high cloud over the upper sky, open along the horizon, with the
-            // low sun shining up through the slot onto its underside. Drawn in its own level sheet,
-            // so its cells lie in long lenses toward the horizon as a ceiling seen from under its
-            // edge does: broad masses, cells bent by them, fine tatters bent by the cells, each
-            // drifting at its own pace so the field forms and melts as it goes. The same field read
-            // a step toward the sun says which flank of a cell is lit: toward the sun the ceiling
-            // is fire with dark hearts, away from it rose over mauve.
-            If(light.uDeck.greaterThan(0.01).and(direction.y.greaterThan(0.004)), () => {
-                const sheet = vec2(direction.x, direction.z).div(el.add(0.12)).toVar();
-                const wind = vec2(light.uWindDir.x, light.uWindDir.z).toVar();
-                const pace = light.uCloudClock.mul(DECK.pace).toVar();
-                const p0 = sheet.mul(DECK.masses).sub(wind.mul(pace)).add(vec2(7.1, 3.3)).toVar();
-                const big = light.noise(p0).toVar();
-                const p1 = sheet.mul(DECK.cells).sub(wind.mul(pace.mul(2.6))).add(big.gb.sub(0.5).mul(0.3))
-                    .add(vec2(3.7, 1.9))
-                    .toVar();
-                const cells = light.noise(p1).toVar();
-                const p2 = sheet.mul(DECK.fine).sub(wind.mul(pace.mul(6.5))).add(cells.gb.sub(0.5).mul(0.22));
-                const tatter = light.noise(p2).g.toVar();
-                const field = big.r.mul(0.4).add(cells.g.mul(0.4)).add(tatter.mul(0.2)).toVar();
-                // (A ceiling: at full cover four fifths of the sheet is cloud and the dusk shows in the rest.)
-                const lo = mix(float(0.78), float(0.33), light.uDeck).toVar();
-                const dense = smoothstep(lo, lo.add(0.085), field).toVar();
-                const heart = smoothstep(lo.add(0.1), lo.add(0.34), field).toVar();
-                // The slot: the ceiling ends some way above the horizon, its edge frayed by its own masses.
-                const slot = smoothstep(0.0, 0.05, el.sub(big.g.mul(0.07).add(0.04)));
-                const deck = dense.mul(slot).mul(smoothstep(0.0, 0.25, light.uDeck)).toVar();
-                // Where the field thins toward the sun, this point is on a sunward flank.
-                let flank = float(0.25);
-                if (flankDeck) {
-                    const field2 = light.noise(p0.add(sunFlat.mul(DECK.stepMasses))).r.mul(0.4)
-                        .add(light.noise(p1.add(sunFlat.mul(DECK.stepCells))).g.mul(0.4))
-                        .add(tatter.mul(0.2));
-                    flank = clamp(field.sub(field2).mul(7), -0.6, 1.4);
-                }
-                // A ceiling lit from beneath: every cloudlet's thin rim glows, ember and gold toward
-                // the sun and rose round from it, and its thick heart is dusk. With four fifths of
-                // the sheet in cloud that is a mackerel sky on fire. (Two traps: hearts the colour
-                // of the dusk under a THIN cover leave only a scatter of pale flecks; and a glow
-                // past about 1 in the linear scale prints as white cream, not as fire.)
-                const near = pow(sunward, 5);
-                const round = pow(toward, 5).toVar();
-                const under = mix(coolBody.mul(1.25).add(light.uSkyMid.mul(0.5)), light.uCloudGlow.mul(1.1), round)
-                    .add(light.uCloudGilt.mul(near.mul(0.1)));
-                const fire = light.uCloudGilt.mul(near.mul(0.2).add(mix(float(0.025), float(0.17), round)))
-                    .mul(light.uWarmth.mul(0.25).add(1));
-                const lit = fire.mul(flank.add(0.4).max(0)).mul(mix(float(1.2), float(0.25), heart));
-                const dusk = coolBody.mul(0.8).add(under.mul(0.16));
-                // (Without the second reading no flank is lit, and a dark heart inside a glowing rim
-                // is a ringed blob: the lighter tiers keep their hearts nearly as light as their rims.)
-                const deckColour = mix(under, dusk, heart.mul(flankDeck ? 0.88 : 0.4)).add(lit);
-                col.assign(mix(col, deckColour, deck.mul(0.94)));
-                veil.assign(max(veil, deck.mul(mix(float(0.35), float(0.8), heart))));
+            goldenForestClouds({
+                light, atlas, fine: tier.post, direction, el, sunward, toward, col, veil,
             });
 
             // The first stars through clear patches in the white night and as the game ends.

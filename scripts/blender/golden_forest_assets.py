@@ -3,7 +3,7 @@
 Run headless (preferred; nothing in an open Blender session is touched):
 
     blender --background --factory-startup --python scripts/blender/golden_forest_assets.py -- \
-        --out src/themes/golden-forest/assets [--only trees,foliage,impostors,props] \
+        --out src/themes/golden-forest/assets [--only trees,foliage,impostors,props,crane,clouds] \
         [--preview reports/golden-forest/preview] [--recipes spruce-hero,pine-hero] [--no-bake]
 
 The conifers are grown with the Fall grove's branching library (scripts/blender/fall_grove)
@@ -161,8 +161,14 @@ def build_assets(output_dir, only=None, preview_dir=None, bake=True, recipes=Non
     studio_module.PREFIX = "SGOLD_"
     output_dir = Path(output_dir).expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    wanted = set(only or ("trees", "foliage", "impostors", "props", "crane"))
+    wanted = set(only or ("trees", "foliage", "impostors", "props", "crane", "clouds"))
     records = []
+    if "clouds" in wanted:
+        from golden_forest import clouds
+        path = output_dir / "golden-forest-clouds.png"
+        clouds.bake(path)
+        records.append(grove.file_record(path, kind="clouds", width=clouds.WIDTH, height=clouds.HEIGHT))
+        wanted.discard("clouds")
     if "crane" in wanted:
         # The crane needs neither the studio nor the sprays.
         models = [crane.model("near"), crane.model("far")]
@@ -173,9 +179,9 @@ def build_assets(output_dir, only=None, preview_dir=None, bake=True, recipes=Non
         if preview_dir:
             crane.previews(models[0], preview_dir)
         wanted.discard("crane")
-        if not wanted:
-            return dict(schemaVersion=SCHEMA_VERSION, author="Serenity Blocks original procedural Blender authoring",
-                        license="Proprietary (project-owned)", glTFUpAxis="Y", assets=records)
+    if not wanted:
+        return dict(schemaVersion=SCHEMA_VERSION, author="Serenity Blocks original procedural Blender authoring",
+                    license="Proprietary (project-owned)", glTFUpAxis="Y", assets=records)
     studio = studio_module.Studio()
     try:
         built = {}

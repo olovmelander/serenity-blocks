@@ -122,8 +122,8 @@ export class GoldenForestLight {
         this.uFlare = uniform(0);
         // The rising wind clears the air: the haze thins and the mist lifts off the water (0..1).
         this.uClearAir = uniform(0);
-        // The air (golden-forest-airs.js, setAir): the ceiling of high cloud and the bars of
-        // evening cloud, the mist's banks and the wisps smoking off the water, how sharp the far
+        // The air (golden-forest-airs.js, setAir): the high streaks and the lower banks of
+        // cumulus, the mist's banks and the wisps smoking off the water, how sharp the far
         // ridges stand, the cat's-paws and the sun's road on the lake. The cloud has a clock of
         // its own: it streams in a breeze and races when a level turns the hour on.
         this.uDeck = uniform(0);
