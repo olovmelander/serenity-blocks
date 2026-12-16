@@ -67,15 +67,15 @@ export const HOURS = Object.freeze([
         at: 16.25,
         az: -27,
         sun: [4.2, 3.55, 2.6],
-        fill: [0.085, 0.11, 0.19],
-        bounce: [0.15, 0.11, 0.035],
-        zenith: [0.03, 0.075, 0.22],
-        horizon: [0.7, 0.78, 0.9],
-        glow: [1.35, 1.15, 0.85],
-        haze: [0.2, 0.24, 0.32],
-        mist: [0.66, 0.71, 0.78],
-        cloudLit: [1.55, 1.48, 1.38],
-        cloudShade: [0.055, 0.068, 0.092],
+        fill: [0.21, 0.207, 0.28],
+        bounce: [0.24, 0.14, 0.042],
+        zenith: [0.018, 0.115, 0.295],
+        horizon: [1.13, 0.83, 0.55],
+        glow: [1.46, 0.93, 0.45],
+        haze: [0.15, 0.245, 0.395],
+        mist: [0.84, 0.67, 0.49],
+        cloudLit: [2.62, 1.96, 1.2],
+        cloudShade: [0.059, 0.092, 0.176],
         // Exposed for the sunlit barley, as a photograph of storm light is: the field in the sun
         // keeps its texture under the tone map's shoulder, and the deck goes dark over it.
         exposure: 0.62,
@@ -93,13 +93,13 @@ export const HOURS = Object.freeze([
         sun: [3.9, 2.35, 1.05],
         fill: [0.11, 0.15, 0.3],
         bounce: [0.19, 0.11, 0.035],
-        zenith: [0.03, 0.09, 0.36],
+        zenith: [0.018, 0.122, 0.34],
         horizon: [0.95, 0.72, 0.45],
-        glow: [1.8, 1.0, 0.42],
-        haze: [0.48, 0.45, 0.5],
+        glow: [1.36, 0.76, 0.3],
+        haze: [0.28, 0.33, 0.455],
         mist: [0.84, 0.7, 0.6],
-        cloudLit: [2.1, 1.3, 0.62],
-        cloudShade: [0.16, 0.13, 0.2],
+        cloudLit: [2.73, 1.52, 0.67],
+        cloudShade: [0.15, 0.115, 0.19],
         exposure: 0.7,
         stars: 0,
         hazeDensity: 0.72,
@@ -117,11 +117,11 @@ export const HOURS = Object.freeze([
         fill: [0.1, 0.075, 0.165],
         bounce: [0.1, 0.055, 0.04],
         zenith: [0.045, 0.028, 0.16],
-        horizon: [0.95, 0.5, 0.56],
-        glow: [1.6, 0.62, 0.58],
+        horizon: [1.34, 0.36, 0.21],
+        glow: [1.78, 0.47, 0.24],
         haze: [0.26, 0.17, 0.3],
         mist: [0.46, 0.34, 0.47],
-        cloudLit: [1.3, 0.55, 0.62],
+        cloudLit: [2.75, 0.57, 0.23],
         cloudShade: [0.08, 0.055, 0.12],
         exposure: 1.32,
         stars: 0.14,
@@ -434,13 +434,13 @@ export function copyLight(src, dst) {
 const NIGHT_COLOURS = Object.freeze({
     fill: [0.19, 0.215, 0.31],
     bounce: [0.11, 0.083, 0.065],
-    zenith: [0.018, 0.033, 0.092],
-    horizon: [0.25, 0.26, 0.37],
-    glow: [0.23, 0.24, 0.39],
+    zenith: [0.004, 0.011, 0.048],
+    horizon: [0.126, 0.147, 0.306],
+    glow: [0.085, 0.087, 0.21],
     haze: [0.15, 0.18, 0.27],
     mist: [0.33, 0.36, 0.46],
-    cloudLit: [0.42, 0.48, 0.65],
-    cloudShade: [0.06, 0.079, 0.135],
+    cloudLit: [0.30, 0.36, 0.61],
+    cloudShade: [0.024, 0.032, 0.086],
 });
 const NIGHT_KEYS = Object.keys(NIGHT_COLOURS);
 
@@ -454,7 +454,7 @@ export function applyHarvestNight(light, moon, dusk = 0) {
         const colour = light[key];
         for (let i = 0; i < 3; i++) colour[i] = lerp(colour[i], NIGHT_COLOURS[key][i], night);
     }
-    light.stars = lerp(light.stars, 0.46, night);
+    light.stars = lerp(light.stars, 1, night);
     const az = (-28 + 12 * phase) * DEG;
     const el = (12 + 3.4 * Math.sin(Math.PI * phase)) * DEG;
     moon.x = Math.sin(az) * Math.cos(el);

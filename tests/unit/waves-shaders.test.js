@@ -217,6 +217,13 @@ describe.each(TIERS)('waves shaders at %s', (quality) => {
         expect(built.flatMap(problemsOf)).toEqual([]);
     });
 
+    it('binds a 3D cloud volume only on High in the two tested tiers', () => {
+        const sky = /^waves-sky$/;
+        const volume = quality === 'High';
+        expect(find(sky).out.fragment.includes('texture_3d<')).toBe(volume);
+        expect(find(sky, 'GLSL').out.fragment.includes('uniform sampler3D ')).toBe(volume);
+    });
+
     it('builds the sea life\'s two materials: in the air (its own alpha for the lens), and behind the water', () => {
         for (const name of [/^waves-life$/, /^waves-life-under$/]) {
             for (const label of ['WGSL', 'GLSL']) expect(find(name, label), `${name} ${label}`).toBeTruthy();

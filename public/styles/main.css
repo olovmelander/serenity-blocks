@@ -3648,19 +3648,48 @@ body:has(#starlight-theme.active) .single-player-stage[data-board='well']:not(:w
 }
 
 body:has(#moonlit-greenhouse-theme.active) .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall])) {
-    --sp-hue: #a9e4cd;
-    --sp-hue-rgb: 169, 228, 205;
+    --sp-hue: #a0efdc;
+    --sp-hue-rgb: 160, 239, 220;
 }
 
+/* Echo the stained glass in the meter and the brass of the lamps in the queue.
+   The dark backing stays solid even when the Queen opens directly behind it. */
 body:has(#moonlit-greenhouse-theme.active) .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-danger], [data-still-air])) {
-    --sp-wall: #619c8d;
-    --sp-wall-glow: rgb(75 150 138 / 24%);
-}
+    --sp-wall: #70bbaa;
+    --sp-wall-glow: rgb(75 187 165 / 26%);
 
-body:has(#moonlit-greenhouse-theme.active) .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall])) .single-player-stats-bar {
-    --sb-text-faint: #b9cec6;
-    border-color: rgb(190 153 95 / 44%);
-    background: linear-gradient(152deg, rgb(21 48 45 / 97%), rgb(12 23 33 / 97%) 72%);
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(162deg, #0d212bfa, #080f1efa 54%, #0c2024fa);
+        box-shadow: inset 0 0 26px rgb(75 187 165 / 10%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: #efbd7980;
+        background: linear-gradient(148deg, #1d383d, #0b1425);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: var(--sp-hue);
+        background: linear-gradient(148deg, #185052, #241931);
+        box-shadow: 0 0 16px #68eed239, inset 0 0 10px #efbd791c;
+    }
+
+    & .single-player-stats-bar {
+        --sb-text-faint: #bed6ce;
+        --sb-world-label: #ffd99c;
+        border-color: #efbd7980;
+        background:
+            radial-gradient(ellipse at 2% 0, #46c0ac29, transparent 56%),
+            linear-gradient(152deg, #10282afa, #0b1524fa 65%, #241b30fa);
+
+        &::before {
+            background: linear-gradient(#ffce86, #ff9fbb 33%, #83e9d8 72%, #88c0f1);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #7aead4, #ffabca 61%, #ffd495);
+        }
+    }
 }
 
 /* --- Thermal Bloom Theme (a steaming hydrothermal basin: a WebGPU canvas, src/themes/thermal-bloom/) --- */

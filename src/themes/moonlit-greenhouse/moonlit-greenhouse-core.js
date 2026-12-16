@@ -392,7 +392,7 @@ export const EYE = Object.freeze({
 });
 
 /** The moon's angular radius (degrees): larger than life, as a long lens sees it. */
-export const MOON_RADIUS = 1.9;
+export const MOON_RADIUS = 2.58;
 
 /** A direction from an azimuth (degrees, 0 = straight down the house, negative = left) and elevation. */
 export function skyDirection(azimuthDeg, elevationDeg, out = { x: 0, y: 0, z: -1 }) {

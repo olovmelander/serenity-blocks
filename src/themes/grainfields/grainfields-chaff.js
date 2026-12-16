@@ -161,18 +161,18 @@ function chaffMaterial(u, t) {
         const area = size.div(s.max(1e-4)).clamp(0.0, 1.0);
         const cover = area.mul(area);
         const flakeLight = u.sun.mul(sunlit.mul(phase.mul(0.5).add(0.38))).add(u.fill.mul(1.3)).add(u.bounce.mul(0.5))
-            .add(u.glow.mul(u.day.oneMinus().mul(0.25)));
+            .add(vec3(1.05, 0.69, 0.34).mul(u.day.oneMinus()));
         const flakeCover = live.mul(cover.mul(0.8).add(0.2)).mul(0.92);
         // (Half of the light's own hue is let go: under the golden hour's orange sun a blue petal
         // would be grey, and the petals are how a lock shows its piece.)
         const white = dot(flakeLight, vec3(0.2126, 0.7152, 0.0722));
-        const flake = aTint.xyz.mul(0.62).mul(mix(flakeLight, vec3(white), 0.5)).mul(glint).mul(flakeCover);
+        const flake = aTint.xyz.mul(0.92).mul(mix(flakeLight, vec3(white), 0.5)).mul(glint).mul(flakeCover);
         // A puff: the field's pale dust, lit as a cloud is (the sun, the sky, the barley's gold from
         // below), a breath of its event's colour in it. Its cover thins as it swells.
         // (aLook.w's integer part says how much of its event's pigment the dust carries: a lock's
         // puff is the piece's colour, a hard drop's the field's own dust with a breath of it.)
         const pigment = clamp(aLook.w.floor().mul(0.1), 0.0, 1.0);
-        const dustTone = mix(vec3(0.5, 0.41, 0.28), aTint.xyz.mul(0.9).add(0.12), pigment);
+        const dustTone = mix(vec3(0.5, 0.41, 0.28), aTint.xyz.mul(1.1).add(0.16), pigment);
         const dustLight = u.sun.mul(sunlit.mul(phase.mul(0.2).add(0.16))).add(u.fill.mul(1.25)).add(u.bounce.mul(0.7))
             .add(u.glow.mul(u.day.oneMinus().mul(0.2)));
         const thin = aLook.x.div(size.max(1e-3));

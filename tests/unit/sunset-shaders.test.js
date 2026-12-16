@@ -98,7 +98,11 @@ function build(Builder, object, material, renderer = stubRenderer(), scene = new
     builder.context.material = material;
     builder.material = material;
     builder.build();
-    return { vertex: builder.vertexShader, fragment: builder.fragmentShader };
+    return {
+        vertex: builder.vertexShader,
+        fragment: builder.fragmentShader,
+        uniforms: new Set(builder.uniforms.fragment.map((uniform) => uniform.node)),
+    };
 }
 
 /** Run fn with console.warn / console.error captured: [result | { thrown }, what was said]. */
@@ -276,6 +280,21 @@ describe.each(TIERS)('sunset shaders at %s', (quality) => {
             }
         });
         expect(found).toEqual([]);
+    });
+
+    it('uses the same moving weather in the sky and its reflection, with a bank even on Minimal', () => {
+        const { bankLayers, mirror } = QUALITY[quality];
+        expect(bankLayers).toBe(quality === 'Minimal' ? 1 : 2);
+        for (const { object, label, out } of built) {
+            const sea = object === world.parts.sea.mesh;
+            if (!sea && object !== world.parts.sky.mesh) continue;
+            for (const key of ['cloudClock', 'drift', 'mackerel', 'keyFlat']) {
+                expect(out.uniforms.has(world.U[key]), `${label} ${object.name} ${key}`).toBe(!sea || mirror > 0);
+            }
+            for (const key of ['towers', 'bolt', 'setDir', 'riseDir']) {
+                expect(out.uniforms.has(world.U[key]), `${label} ${object.name} ${key}`).toBe(!sea || mirror > 1);
+            }
+        }
     });
 
     it("draws the chop in the water's light, never in its shape", () => {

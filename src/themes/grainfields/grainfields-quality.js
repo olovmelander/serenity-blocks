@@ -3,7 +3,7 @@
  *
  *  - fan: the land mesh's columns × rows (one eye's fan: every triangle a few pixels);
  *  - fells: Lapporten's mesh, columns across the gate × rows along it;
- *  - clouds: 0 the deck alone, 1 + the walls of its gaps, 2 + the high cirrus;
+ *  - clouds: 0 the cumulus alone, 1 + cirrus, 2 + fine ice fibres;
  *  - cloudSteps, cloudScale: the deck marched as a volume (grainfields-clouds.js), samples along
  *    a ray and the target's resolution (0 steps: the deck drawn flat in the dome);
  *  - grain: the barley round the eye: `near` clumps (six stalks with awned ears, to `nearReach`
@@ -19,7 +19,7 @@ const TIERS = {
         fan: { cols: 320, rows: 300 },
         fells: { cols: 540, rows: 190 },
         clouds: 2,
-        cloudSteps: 22,
+        cloudSteps: 52,
         cloudScale: 0.5,
         grain: {
             near: 34000, far: 30000, nearReach: 34, farReach: 160,
@@ -34,7 +34,7 @@ const TIERS = {
         fan: { cols: 288, rows: 270 },
         fells: { cols: 480, rows: 170 },
         clouds: 2,
-        cloudSteps: 20,
+        cloudSteps: 44,
         cloudScale: 0.5,
         grain: {
             near: 28000, far: 24000, nearReach: 32, farReach: 155,
@@ -49,7 +49,7 @@ const TIERS = {
         fan: { cols: 256, rows: 240 },
         fells: { cols: 420, rows: 150 },
         clouds: 2,
-        cloudSteps: 18,
+        cloudSteps: 36,
         cloudScale: 0.5,
         grain: {
             near: 22000, far: 18000, nearReach: 30, farReach: 150,
@@ -64,7 +64,7 @@ const TIERS = {
         fan: { cols: 200, rows: 190 },
         fells: { cols: 320, rows: 120 },
         clouds: 1,
-        cloudSteps: 14,
+        cloudSteps: 25,
         cloudScale: 0.42,
         grain: {
             near: 12000, far: 10000, nearReach: 26, farReach: 145,
@@ -79,7 +79,7 @@ const TIERS = {
         fan: { cols: 150, rows: 140 },
         fells: { cols: 240, rows: 92 },
         clouds: 0,
-        cloudSteps: 10,
+        cloudSteps: 20,
         cloudScale: 0.34,
         grain: {
             near: 6000, far: 5000, nearReach: 22, farReach: 140,
@@ -94,8 +94,8 @@ const TIERS = {
         fan: { cols: 110, rows: 100 },
         fells: { cols: 180, rows: 72 },
         clouds: 0,
-        cloudSteps: 0,
-        cloudScale: 0,
+        cloudSteps: 18,
+        cloudScale: 0.30,
         grain: {
             near: 3000, far: 2400, nearReach: 18, farReach: 135,
         },

@@ -74,6 +74,9 @@ import { createGlass } from './moonlit-greenhouse-glass.js';
 import { createIronSteps } from './moonlit-greenhouse-iron.js';
 import { createFloor } from './moonlit-greenhouse-floor.js';
 import { createLanterns } from './moonlit-greenhouse-lanterns.js';
+import { GreenhousePollen } from './moonlit-greenhouse-pollen.js';
+import { createTendrils } from './moonlit-greenhouse-tendrils.js';
+import { createLuna } from './moonlit-greenhouse-luna.js';
 import { createOrchids } from './moonlit-greenhouse-orchids.js';
 import {
     createFernsSteps, createLeavesSteps, createPalmsSteps, createVinesSteps,
@@ -94,7 +97,7 @@ export { REST_RIG, fovForAspect };
 /** The parts a capture can show alone. */
 export const MOONLIT_GREENHOUSE_PARTS = Object.freeze([
     'glass', 'iron', 'floor', 'lanterns', 'palms', 'ferns', 'leaves', 'vines', 'orchids', 'water', 'pads', 'reeds',
-    'fireflies', 'moths', 'motes', 'dew', 'blooms', 'queen', 'glows',
+    'fireflies', 'moths', 'luna', 'motes', 'dew', 'blooms', 'queen', 'tendrils', 'glows',
 ]);
 
 const byScore = (a, b) => b.score - a.score;
@@ -133,9 +136,9 @@ const STREAM_FLIERS = 9;
 const STREAM_LINGER = 2.4;
 /** Pollen a released bloom gives up. */
 const POLLEN_MOTES = 7;
-/** Shares of the tier's glows the cleared rows' fireflies and the pollen may hold. */
-const FLIER_SHARE = 0.45;
-const POLLEN_SHARE = 0.3;
+/** Leave 26% for the bank effects and 17% for seeds, landing sprays and the Queen's petals. */
+const FLIER_SHARE = 0.35;
+const POLLEN_SHARE = 0.22;
 /**
  * Over this share of their budget the oldest fireflies or pollen fade out over FADE_OUT seconds
  * instead of vanishing mid-flight.
@@ -253,9 +256,12 @@ export class MoonlitGreenhouseWorld {
             cloudDrift: uniform(new THREE.Vector2(0, 0)),
             // Drifting cloud cover, low canal mist, lunar terminator and air movement.
             weather: uniform(new THREE.Vector4()),
+            // Passing shower, returning moon, flowers opening along the canal, motion scale.
+            garden: uniform(new THREE.Vector4()),
             // Start times for a double, a triple, a broken chain and a level change.
             aisleCues: uniform(new THREE.Vector4(-100, -100, -100, -100)),
             cueLight: uniform(1),
+            moonCall: uniform(0),
             lanternRows: uniformArray(this.lanternRowsV, 'vec4'),
             lanternCount: uniform(0),
             lanternGain: uniform(1),
@@ -290,6 +296,7 @@ export class MoonlitGreenhouseWorld {
         this.waves = [];
         /** Seeds of light in flight: { from, ctrl, to, t0, t1, rgb, hard, onWater, bloom }. */
         this.seeds = [];
+        this.pollenEffects = new GreenhousePollen(this.tier);
         /** Fireflies released by cleared rows: { from, ctrl, to, t0, t1, rgb, seed }. */
         this.fliers = [];
         /** Pollen rising from released blooms: { x, y, z, t0, rgb, seed, fadeAt }. */
@@ -299,14 +306,14 @@ export class MoonlitGreenhouseWorld {
         const petalRand = mulberry32(seed ^ 0x641a);
         this.crownFall = Array.from({ length: this.tier.queenPetals * 2 }, (_, i) => ({
             side: i % 2 ? 1 : -1,
-            x: 1.8 + petalRand() * 1.25,
-            z: -0.65 - petalRand() * 9.2,
+            x: 1.55 + petalRand() * 1.45,
+            z: 0.15 - petalRand() * 4.9,
             height: 3.1 + petalRand() * 2.9,
             delay: petalRand() * 2.6,
             life: 3.3 + petalRand() * 1.8,
             phase: petalRand() * Math.PI * 2,
             shade: petalRand(),
-            size: 0.035 + petalRand() * 0.042,
+            size: 0.046 + petalRand() * 0.068,
         }));
         /** The turns of the air in flight (twists): when each began and what share of a turn. */
         this.turns = Array.from({ length: TURN_SLOTS }, () => ({ at: -100, amp: 0 }));
@@ -431,10 +438,12 @@ export class MoonlitGreenhouseWorld {
             reeds: createReedsSteps,
             fireflies: createFireflies,
             moths: createMoths,
+            luna: createLuna,
             motes: createMotes,
             dew: createDew,
             blooms: createBlooms,
             queen: createQueen,
+            tendrils: createTendrils,
         };
         const stepped = new Set(['iron', 'palms', 'ferns', 'leaves', 'vines', 'pads', 'reeds']);
         for (const name of Object.keys(make)) {
@@ -577,6 +586,7 @@ export class MoonlitGreenhouseWorld {
         this.ringCount = 0;
         this.waves.length = 0;
         this.seeds.length = 0;
+        this.pollenEffects.reset();
         this.fliers.length = 0;
         this.pollen.length = 0;
         this.parts.blooms?.reset?.();
@@ -963,8 +973,7 @@ export class MoonlitGreenhouseWorld {
         // A single drops a pearl into the near canal. Cascades step down alternate banks.
         // A double answers in the lamp strings and a triple opens the glass fans.
         if (!big && (lines === 1 || depth > 1)) {
-            const bank = (s.clears % 2 ? -1 : 1) * 1.56;
-            this.addRing(bank, -1.4 - Math.min(depth - 1, 6) * 0.8, this.clock + 0.12, 0.76, night.glow, 0.9);
+            this.pollenEffects.splash(this, depth, s.clears % 2 ? -1 : 1);
         }
         if (!big && lines === 2) this.U.aisleCues.value.x = this.clock;
         if (!big && lines === 3) this.U.aisleCues.value.y = this.clock;
@@ -999,6 +1008,7 @@ export class MoonlitGreenhouseWorld {
         this.flash.hit(0.04 + lines * 0.03, this.clock + delay);
         if (c.twist) {
             this.turnAir(1);
+            this.pollenEffects.emit('twist', this.clock, 2.42, 1, s.turnSign);
             s.gust = Math.min(1.2, s.gust + 0.6);
         }
         if (c.b2b === true) this.answerB2B();
@@ -1070,6 +1080,7 @@ export class MoonlitGreenhouseWorld {
     /** A twist that cleared nothing: a small turn of the air and a breath through the fronds. */
     spin() {
         this.turnAir(SPIN_TURN);
+        this.pollenEffects.emit('spin', this.clock, 1.57, 1, this.state.turnSign);
         this.state.gust = Math.min(1.2, this.state.gust + 0.3);
         this.surge.spin(this.clock);
     }
@@ -1130,7 +1141,10 @@ export class MoonlitGreenhouseWorld {
 
     /** The longest chain any board is holding (0 = it broke). */
     onCombo(combo) {
-        if (this.state.combo > 1 && combo === 0) this.U.aisleCues.value.z = this.clock;
+        if (this.state.combo > 1 && combo === 0) {
+            this.U.aisleCues.value.z = this.clock;
+            this.pollenEffects.emit('break', this.clock, 2.22);
+        }
         this.state.combo = Math.max(0, combo | 0);
     }
 
@@ -1148,6 +1162,7 @@ export class MoonlitGreenhouseWorld {
         // the ridge above the card.
         if (!silent) {
             this.U.aisleCues.value.w = this.clock;
+            this.pollenEffects.emit('level', this.clock, NIGHT_TURN);
             const next = nightAt(night.to + this.clock / NIGHT_SECONDS, {});
             this.addWave(-24, ARC.length, this.clock + 0.4, 1.4, next.glow, TIMING.paneWave * 0.55);
             this.surge.levelUp(this.clock);
@@ -1185,8 +1200,15 @@ export class MoonlitGreenhouseWorld {
         const draft = this.reducedMotion ? 0.2 : 0.59 + 0.41 * Math.sin(t * 0.114 - 1.1);
         const lunarAngle = place * (Math.PI / 3) + 0.5;
         U.weather.value.set(cloud, mist, 0.34 + 0.34 * Math.sin(lunarAngle), draft);
+        // Independent fronts keep moving under the six much slower night colours. Use
+        // absolute time so a seek, a pause and different frame rates all agree.
+        const showers = 0.5 + 0.33 * Math.sin(t * 0.094 - 0.91) + 0.17 * Math.sin(t * 0.157);
+        const rain = smooth(0.59, 0.9, showers);
+        const clearing = smooth(0.1, 0.85, 1 - cloud) * (1 - 0.82 * rain);
+        const flowers = 0.5 + 0.32 * Math.sin(t * 0.21 - 0.6) + 0.18 * Math.sin(t * 0.077);
+        U.garden.value.set(rain, clearing, flowers, this.reducedMotion ? 0.16 : 1);
         U.stars.value = light.stars * (1 + 0.8 * fever) * (1.14 - 0.3 * cloud);
-        U.cloud.value = light.cloud * (1 - 0.7 * fever) * (0.52 + 1.18 * cloud);
+        U.cloud.value = light.cloud * (1 - 0.7 * fever) * (0.52 + 1.18 * cloud) + rain * 0.32;
     }
 
     /** Point the moon where the frame wants it (through the rest lens) plus the clock's drift. */
@@ -1295,7 +1317,7 @@ export class MoonlitGreenhouseWorld {
         this.placeMoon(camera);
         this.pickCrowns();
         U.cloudDrift.value.set(t * 0.0021, -t * 0.0009);
-        const beat = swarmFlash(t);
+        const beat = swarmFlash(t) * U.cueLight.value;
 
         // The chain: the fireflies fall into step, the swarm thickens, the moss climbs. The heat
         // of play does it too, in its own measure: a quick hand calls more of the swarm out and
@@ -1333,14 +1355,16 @@ export class MoonlitGreenhouseWorld {
         // reopen); w the second whorl, eased in over an opening rather than switched on.
         const perfect = s.queenPerfect ? smooth(0, TIMING.queenOpen, t - s.perfectAt) : 0;
         U.queen.value.set(open, glow, s.queenSpinAt, perfect);
-        const flood = this.flood.valueAt(t);
+        const flood = this.flood.valueAt(t) * U.cueLight.value;
         U.flood.value = flood;
         U.moonCover.value = clamp01(hush * 0.9 + U.cloud.value * 0.05);
         // The moon answers a back-to-back; in a fever it yields a little to the house's own
         // lights (the swarm, the moss, the lanterns, the singing glass), so the night stays dark
         // between them.
         const call = this.moonCall.valueAt(t);
-        U.moonLight.value = (1 - hush * 0.8) * (1 + flood * 0.6) * (1 - 0.12 * fever + 0.22 * call);
+        U.moonCall.value = call * U.cueLight.value;
+        U.moonLight.value = (1 - hush * 0.8) * (1 + flood * 0.6) * (1 - 0.12 * fever + 0.22 * U.moonCall.value)
+            * (1 + U.garden.value.y * 0.13 - U.garden.value.x * 0.21);
 
         // The fireflies' light in the garden: the swarm's mean flash (in step it pulses with the
         // swarm's own flash, so the garden brightens as they do), warmer as play heats.
@@ -1353,7 +1377,7 @@ export class MoonlitGreenhouseWorld {
         // fever), and flicker; every event's kick lifts them a moment.
         s.lanternKick *= Math.exp(-0.7 * dt);
         U.lanternGain.value = this.light.lanterns
-            * (1 + s.sync * 0.35 + s.lanternKick * 0.5 + 0.12 * warm + 0.18 * hot + 0.3 * fever + 0.1 * punch)
+            * (1 + s.sync * 0.35 + s.lanternKick * 0.5 * U.cueLight.value + 0.12 * warm + 0.18 * hot + 0.3 * fever + 0.1 * punch)
             * (1 - hush * 0.85);
         for (let i = 0; i < this.litLanterns.length; i += 1) {
             const l = this.litLanterns[i];
@@ -1489,14 +1513,37 @@ export class MoonlitGreenhouseWorld {
         const dim = 1 - this.U.hush.value * 0.9;
         glows.begin();
         // Seeds of light, with their trails.
+        const sprayCount = Math.min(15, Math.floor((this.tier.glows * 0.17) / Math.max(1, this.seeds.length)));
         for (let i = this.seeds.length - 1; i >= 0; i -= 1) {
             const sd = this.seeds[i];
-            if (t > sd.t1 + 0.05) {
+            // On a hard landing, dew fans out from the flower rather than the board centre.
+            const landing = (t - sd.t1) / 0.68;
+            if (sd.hard && landing > 0 && landing < 1) {
+                const reach = 0.79 * landing * this.U.garden.value.w;
+                const energy = (1 - landing) ** 1.4 * this.U.cueLight.value;
+                for (let k = 0; k < sprayCount; k += 1) {
+                    const theta = k * 2.4;
+                    const x = sd.to.x + Math.cos(theta) * reach;
+                    const y = sd.to.y + reach * (1 - landing) * (1.6 + (k % 4) * 0.85);
+                    glows.push(
+                        x,
+                        y,
+                        sd.to.z + Math.sin(theta) * reach,
+                        0.084,
+                        sd.rgb[0] * energy,
+                        sd.rgb[1] * energy,
+                        sd.rgb[2] * energy,
+                        6,
+                    );
+                }
+            }
+            if (t > sd.t1 + (sd.hard ? 0.68 : 0.05)) {
                 this.seeds.splice(i, 1);
                 continue;
             }
-            if (t < sd.t0) continue;
+            if (t < sd.t0 || t > sd.t1 + 0.05) continue;
             const span = sd.t1 - sd.t0;
+            const headSize = sd.hard ? 0.21 : 0.16;
             for (let j = 0; j < SEED_POINTS; j += 1) {
                 const back = (j / SEED_POINTS) * SEED_TRAIL;
                 const s = clamp01((t - sd.t0 - back) / span);
@@ -1505,20 +1552,26 @@ export class MoonlitGreenhouseWorld {
                 const fade = (1 - j / SEED_POINTS) ** 1.6;
                 const hot = j === 0 ? 2.6 : 1;
                 const k = 3.2 * fade * hot;
+                const tailShape = sd.hard && j % 3 === 1 ? 6 : 0;
                 glows.push(
                     this._seedP.x,
                     this._seedP.y,
                     this._seedP.z,
-                    j === 0 ? 0.15 : 0.07 * fade + 0.02,
+                    j === 0 ? headSize : 0.07 * fade + 0.017,
                     sd.rgb[0] * k,
                     sd.rgb[1] * k,
                     sd.rgb[2] * k,
-                    j === 0 ? 3 : 0,
+                    j === 0 ? 3 : tailShape,
                 );
             }
         }
-        // The cleared rows' fireflies: out along their arcs, then glowing where they settle.
+        this.pollenEffects.draw(this);
+        // Keep individual fireflies readable when several waves overlap. A reduced flash
+        // leaves a steady ember and softens only the flickering part of its light.
         const ff = night.firefly;
+        const pulse = this.U.cueLight.value;
+        const density = Math.max(1, this.fliers.length / (8 * STREAM_FLIERS));
+        const intensity = (2.95 * dim) / Math.sqrt(density);
         for (let i = this.fliers.length - 1; i >= 0; i -= 1) {
             const f = this.fliers[i];
             const age = t - f.t0;
@@ -1530,8 +1583,8 @@ export class MoonlitGreenhouseWorld {
             if (age < 0) continue;
             const s = clamp01(age / (f.t1 - f.t0));
             arcPoint(f.from, f.ctrl, f.to, 1 - (1 - s) * (1 - s), this._seedP);
-            const blink = 0.55 + 0.45 * Math.sin(t * (5 + f.seed * 4) + f.seed * 30);
-            const k = 2.4 * blink * (1 - smooth(life - 1.2, life, age)) * dim * f.gain * fadeLeft(f.fadeAt, t);
+            const blink = 0.32 + pulse * (0.23 + 0.45 * Math.sin(t * (5 + f.seed * 4) + f.seed * 30));
+            const k = intensity * blink * (1 - smooth(life - 1.2, life, age)) * f.gain * fadeLeft(f.fadeAt, t);
             // A twist's turn of the air carries them as it carries the swarm.
             const q = turnOfTheAirAt(
                 this._seedP.x,
@@ -1544,7 +1597,7 @@ export class MoonlitGreenhouseWorld {
                 q.x,
                 q.y,
                 q.z,
-                0.05,
+                0.068,
                 ff[0] * k,
                 ff[1] * k,
                 ff[2] * k,
@@ -1617,7 +1670,7 @@ export class MoonlitGreenhouseWorld {
         const flood = this.U.flood.value;
         const { level, fever, punch } = this.heat;
         const hot = smooth(0.4, 0.85, level);
-        const call = this.moonCall.valueAt(this.clock);
+        const call = this.U.moonCall.value;
         // An iris: it closes a little as play heats and the light it adds rises, so the colours
         // stay saturated and the night stays dark between the lights.
         o.exposure = (L.exposure * (1 - hush * 0.25))

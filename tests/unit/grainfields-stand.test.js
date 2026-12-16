@@ -14,6 +14,7 @@ import {
     GRAIN_BANDS, STEM_CUT, bandSites, createGrain, grainTemplate,
 } from '../../src/themes/grainfields/grainfields-grain.js';
 import { BARK_LIMBS_TO, createForest } from '../../src/themes/grainfields/grainfields-forest.js';
+import { createHerdShadow } from '../../src/themes/grainfields/grainfields-herd-shadow.js';
 import { loadGrainfieldsAssets } from '../../src/themes/grainfields/grainfields-assets.js';
 import { grainSites, treeSites } from '../../src/themes/grainfields/grainfields-plan.js';
 import { createNoiseTexture, createUniforms } from '../../src/themes/grainfields/grainfields-tsl.js';
@@ -151,6 +152,49 @@ describe('Grainfields shelterbelts: limbs only where they show', () => {
         };
         const textureLoader = { loadAsync: async () => new THREE.DataTexture(new Uint8Array(16), 2, 2) };
         assets = await loadGrainfieldsAssets({ loader, textureLoader });
+    });
+
+    it('keeps the near crowns in the same place across foliage budgets', () => {
+        const sites = treeSites();
+        const t = { noise: createNoiseTexture() };
+        const shadows = (quality) => {
+            const forest = createForest(createUniforms(), t, assets, sites, tierFor(quality));
+            const { casters } = forest;
+            forest.dispose();
+            return casters;
+        };
+        const high = shadows('High');
+        expect(high.some(({ x, z }) => x === -34 && z === -150)).toBe(true);
+        expect(high.some(({ x, z }) => x < -50 && z > -85)).toBe(true);
+        expect(shadows('Minimal')).toEqual(high);
+        t.noise.dispose();
+    });
+
+    it('moves a tree shadow away from the sun and leaves only contact shade at night', () => {
+        const map = createHerdShadow();
+        const { data, width } = map.texture.image;
+        const tree = {
+            x: -34, z: -150, height: 19, crown: [-34, 15, -150, 2],
+        };
+        const cast = (sun) => {
+            map.cast(null, [], sun, null, [tree]);
+            let weight = 0;
+            let position = 0;
+            for (let i = 0; i < data.length; i += 4) {
+                weight += data[i + 2];
+                position += data[i + 2] * ((i / 4) % width);
+            }
+            return weight ? position / weight : null;
+        };
+        const east = cast([-0.8, 0.6, 0]);
+        const west = cast([0.8, 0.6, 0]);
+        expect(east).toBeGreaterThan(west + 8);
+        expect(map.window.span).toBe(0);
+        expect(cast([0, -1, 0])).toBeNull();
+        expect(data.some((value, i) => i % 4 === 3 && value > 0)).toBe(true);
+        map.clear();
+        expect(data.some(Boolean)).toBe(false);
+        map.dispose();
     });
 
     it('draws a far tree\'s bark as its stems alone, over the specimen\'s own buffers', () => {

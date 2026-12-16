@@ -5,8 +5,13 @@
  * Plain numbers, no GPU. Where the source does not do what its contract says the test is kept
  * as `it.fails` under a `// Was a fault (fixed 2026-11-18):` comment, so it turns red the day the source is put right.
  */
-import { describe, expect, it } from 'vitest';
+import {
+    describe, expect, it, vi,
+} from 'vitest';
 import * as THREE from 'three/webgpu';
+import { drainSteps } from '../../src/themes/shared/build-steps.js';
+import { createSakuraCloudRelief } from '../../src/themes/sakura-twilight/sakura-clouds.js';
+import { SakuraSky } from '../../src/themes/sakura-twilight/sakura-sky.js';
 import {
     SAKURA_HOURS, SAKURA_HOUR_HOLD, SAKURA_HOUR_SECONDS, sakuraHourAt, sakuraHourDrift,
 } from '../../src/themes/sakura-twilight/sakura-hours.js';
@@ -544,7 +549,79 @@ describe('Sakura Twilight light rig weather', () => {
     });
 });
 
+describe('Sakura Twilight cloud relief', () => {
+    it('can pause the bake and still produce the same tile and both lighting directions', () => {
+        const first = drainSteps(createSakuraCloudRelief());
+        let tick = 0;
+        const timer = vi.spyOn(performance, 'now').mockImplementation(() => { tick += 16; return tick; });
+        const steps = createSakuraCloudRelief();
+        let tile;
+        try {
+            const pauses = new Set();
+            let next = steps.next();
+            while (!next.done) {
+                pauses.add(next.value);
+                next = steps.next();
+            }
+            tile = next.value;
+            expect(pauses).toEqual(new Set(['cloud billows', 'cloud lighting']));
+            const { data, width, height } = tile.image;
+            expect(data.byteLength).toBeLessThanOrEqual(256 * 256 * 4);
+            expect(data.every((byte, i) => byte === first.image.data[i])).toBe(true);
+            expect(tile.wrapS).toBe(THREE.RepeatWrapping);
+            expect(tile.wrapT).toBe(THREE.RepeatWrapping);
+            expect(tile.generateMipmaps).toBe(true);
+            expect(tile.minFilter).toBe(THREE.LinearMipmapLinearFilter);
+            let west = 0;
+            let moon = 0;
+            for (let i = 0; i < data.length; i += 4) {
+                if (data[i + 1] > data[i + 2] + 30) west += 1;
+                if (data[i + 2] > data[i + 1] + 30) moon += 1;
+            }
+            expect(Math.min(west, moon)).toBeGreaterThan(width * height * 0.1);
+        } finally {
+            timer.mockRestore();
+            first.dispose();
+            tile?.dispose();
+        }
+    });
+
+    it('owns one relief texture through every weather change and releases it with the dome', () => {
+        const light = rig();
+        const sky = new SakuraSky({ light, tier: sakuraTier('Minimal'), rng: seeded() }).build();
+        const relief = sky.owned.find((part) => part.name === 'SakuraCloudRelief');
+        const release = vi.fn();
+        relief.addEventListener('dispose', release);
+        try {
+            SAKURA_WEATHERS.forEach((air, index) => {
+                light.setWeather(index);
+                light.update(index / 10);
+                sky.update({});
+            });
+            expect(sky.owned.filter((part) => part.isTexture)).toEqual([relief]);
+            expect(release).not.toHaveBeenCalled();
+        } finally {
+            sky.dispose();
+            light.dispose();
+        }
+        expect(release).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('Sakura Twilight cloud clock', () => {
+    it('changes the rate of drift without moving the banks when the motion setting changes', () => {
+        const light = rig();
+        light.setWeather(SAKURA_WEATHERS.findIndex((air) => air.id === 'wind'));
+        light.update(10);
+        light.update(10.25, { motion: 0 });
+        expect(light.uCloudClock.value).toBe(10);
+        light.update(10.5, { motion: 0.25 });
+        expect(light.uCloudClock.value).toBeCloseTo(10 + light.weather.drift / 16, 9);
+        light.update(10.75, { motion: 1 });
+        expect(light.uCloudClock.value).toBeCloseTo(10 + light.weather.drift * (5 / 16), 9);
+        light.dispose();
+    });
+
     it('counts seconds of travel at the air\'s own pace', () => {
         const light = rig();
         light.setWeather(0);

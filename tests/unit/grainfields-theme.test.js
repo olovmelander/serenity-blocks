@@ -84,6 +84,9 @@ vi.mock('three/webgpu', async (importOriginal) => {
                     Math.floor(this.size.width * this.pixelRatio),
                     Math.floor(this.size.height * this.pixelRatio),
                 );
+                // Minimal also draws the cloud pass and restores the previous target.
+                this.getRenderTarget = () => this.target ?? null;
+                this.setRenderTarget = vi.fn((target) => { this.target = target; });
                 this.render = vi.fn();
                 this.compute = vi.fn();
                 this.init = vi.fn(async () => mocks.initialize?.(this));
@@ -2050,7 +2053,8 @@ describe.skipIf(!existsSync(worldFile) || !existsSync(postFile))('Grainfields th
                 world.onSessionStart();
             }
             world.update(sim, camera);
-            world.prerender(renderer); // the double has no render targets: nothing is painted, nothing throws
+            world.prerender(renderer);
+            expect(renderer.getRenderTarget()).toBeNull();
             post.setCalmRects([{
                 x0: 0.4, y0: 0.1, x1: 0.6, y1: 0.9,
             }], 0.5);

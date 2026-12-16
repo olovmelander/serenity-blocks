@@ -1443,7 +1443,7 @@ function queenMaterial(U, Q) {
         // tips; while she holds, a slow pulse follows it now and then, like breath.
         const age = max(U.time.sub(U.queen.z), 0.0);
         const run = s.sub(age.div(1.7).sub(0.15)).div(0.14);
-        const wave = exp(run.mul(run).negate()).mul(float(1.0).sub(smoothstep(1.6, 2.6, age))).mul(1.1);
+        const wave = exp(run.mul(run).negate()).mul(float(1.0).sub(smoothstep(1.6, 2.6, age))).mul(U.cueLight).mul(0.74);
         const breath = fract(age.div(4.3).sub(s.mul(0.35)));
         const pulse = exp(breath.sub(0.5).div(0.08).mul(breath.sub(0.5).div(0.08)).negate()).mul(0.14)
             .mul(smoothstep(2.0, 3.0, age));
@@ -1475,10 +1475,14 @@ function queenMaterial(U, Q) {
         // The rib casts a soft shadow into its neighbouring pleat. A silver petal has
         // a coloured shadow even while its thin edge is transmitting white moonlight.
         const pleat = smoothstep(-0.82, 0.64, c.add(sin(s.mul(7.2).add(h.mul(6))).mul(0.17)));
-        const shaded = mix(vec3(0.39, 0.34, 0.62), white, pleat.mul(0.68).add(facing.mul(0.25)));
-        const pearl = mix(vec3(0.73, 0.31, 0.58), vec3(1.0, 0.86, 0.63), pleat.mul(0.68).add(s.mul(0.26)));
+        const iridescence = mix(vec3(0.11, 0.17, 0.56), vec3(0.42, 0.09, 0.36), U.queen.w);
+        const fold = clamp(pleat.mul(0.69).add(facing.mul(0.19)).add(margin.mul(0.42)), 0, 1);
+        const shaded = mix(iridescence, white, fold);
+        const pearl = mix(vec3(0.85, 0.065, 0.33), vec3(1.0, 0.76, 0.42), pleat.mul(0.68).add(s.mul(0.26)));
         const whorl = select(kind.lessThan(1.5), shaded, pearl);
-        const petal = select(isOuter, outerTint, whorl).mul(petalLevel);
+        const edgeLight = mix(night.moonlight, vec3(1.0, 0.59, 0.24), U.queen.w);
+        const lace = margin.mul(0.53).add(mid.mul(0.26)).add(tipGlow);
+        const petal = select(isOuter, outerTint, whorl).mul(petalLevel).mul(0.82).add(edgeLight.mul(lace));
         // The stamens: golden filaments, glowing anthers; the stigma cream; the heart blazing.
         const anther = smoothstep(0.84, 0.92, s);
         const stamen = mix(vec3(1.0, 0.86, 0.5).mul(1.1), vec3(1.0, 0.78, 0.36).mul(QUEEN.anther), anther);
@@ -1490,7 +1494,7 @@ function queenMaterial(U, Q) {
             .mul(B);
         // The moon's cold light on her, and four lines' flood of it.
         const moon = night.moonlight.mul(U.moonLight).mul(clamp(dot(n, U.moon), 0.0, 1.0).mul(0.05).add(0.02))
-            .add(night.moonlight.mul(U.flood.mul(0.25)));
+            .add(night.moonlight.mul(U.flood.mul(0.098)));
         // Translucent toward the tips: the house shows faintly through their thin ends (through the
         // whole petal they read as cellophane).
         const petalAlpha = mix(float(0.98), float(0.8), smoothstep(0.45, 1.0, s)).add(margin.mul(0.2));

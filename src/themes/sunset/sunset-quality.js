@@ -13,7 +13,7 @@
  * lit          lanterns the water mirrors and is lit by     rings     rings alive on the water
  * motes        lights in flight from the card to the sea   drops     the splash pool
  * birds        the largest flock a chain can call
- * towers       the towers of cloud along the horizon (the weather's)
+ * bankLayers   horizon cloud layers (one on Minimal, plus a nearer shelf on the other tiers)
  * release      the far shore's lanterns: the most one letting-go sends up
  * meteors      shooting stars on the sky at once
  */
@@ -39,7 +39,7 @@ export const QUALITY = Object.freeze({
         motes: 6,
         drops: 160,
         birds: 9,
-        towers: false,
+        bankLayers: 1,
         release: 70,
         meteors: 8,
     }),
@@ -62,7 +62,7 @@ export const QUALITY = Object.freeze({
         motes: 8,
         drops: 260,
         birds: 13,
-        towers: true,
+        bankLayers: 2,
         release: 110,
         meteors: 10,
     }),
@@ -85,7 +85,7 @@ export const QUALITY = Object.freeze({
         motes: 10,
         drops: 420,
         birds: 17,
-        towers: true,
+        bankLayers: 2,
         release: 160,
         meteors: 14,
     }),
@@ -108,7 +108,7 @@ export const QUALITY = Object.freeze({
         motes: 12,
         drops: 640,
         birds: 23,
-        towers: true,
+        bankLayers: 2,
         release: 220,
         meteors: 16,
     }),
@@ -131,7 +131,7 @@ export const QUALITY = Object.freeze({
         motes: 14,
         drops: 820,
         birds: 29,
-        towers: true,
+        bankLayers: 2,
         release: 280,
         meteors: 18,
     }),
@@ -154,7 +154,7 @@ export const QUALITY = Object.freeze({
         motes: 16,
         drops: 1000,
         birds: 35,
-        towers: true,
+        bankLayers: 2,
         release: 340,
         meteors: 20,
     }),

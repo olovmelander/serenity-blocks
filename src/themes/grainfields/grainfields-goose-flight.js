@@ -55,7 +55,7 @@ export const GOOSE_BEAT = Object.freeze({
 });
 
 /** The smallest span a bird is drawn at (pixels): far skeins stay a readable size. */
-export const GOOSE_MIN_PX = 7;
+export const GOOSE_MIN_PX = 9;
 
 /**
  * A flight out (metres, seconds): its speed off the ground and in the cruise and how fast it
@@ -99,10 +99,10 @@ const BANK = Object.freeze({ share: 0.85, most: 0.6 });
  */
 export const CROSSINGS = Object.freeze([
     Object.freeze({
-        key: 'a', from: [-1400, -620], to: [1500, -780], y: 185, speed: 17, birds: 13, period: 210, phase: 30, sway: [26, 900], seed: 0x6e51,
+        key: 'a', from: [-1400, -620], to: [1500, -780], y: 244, speed: 17, birds: 13, period: 210, phase: 30, sway: [26, 900], seed: 0x6e51,
     }),
     Object.freeze({
-        key: 'b', from: [1600, -1250], to: [-1700, -1100], y: 300, speed: 15, birds: 9, period: 260, phase: 160, sway: [34, 1300], seed: 0x6e52,
+        key: 'b', from: [1600, -1250], to: [-1700, -1100], y: 411, speed: 15, birds: 9, period: 260, phase: 160, sway: [34, 1300], seed: 0x6e52,
     }),
 ]);
 /** A crossing's run starts this far before its line (and ends as far past it). */
@@ -722,8 +722,12 @@ export class GooseSkies {
         const span = GOOSE_SPAN * scale;
         const slot = c.slots[i];
         const w = wanderAt(c.birds[i].wander, time, this._w);
-        const ox = (slot[0] + w[0]) * span;
-        const oy = (slot[1] + w[1]) * span;
+        const spread = 1.08 + 0.13 * Math.sin(time * 0.19 + c.seed);
+        const ox = (slot[0] * spread + w[0]) * span;
+        // A rolling lift passes from the leader out to the tips. The two
+        // ranks meet it at slightly different times as the wind veers.
+        const lift = Math.sin(time * 0.63 + c.seed - Math.abs(slot[0]) * 0.53 + slot[0] * 0.18);
+        const oy = (slot[1] + w[1] + 0.38 * lift) * span;
         const oz = (slot[2] + w[2]) * span;
         out[0] = lead[0] + rx * ox + fx * oz;
         out[1] = lead[1] + oy;

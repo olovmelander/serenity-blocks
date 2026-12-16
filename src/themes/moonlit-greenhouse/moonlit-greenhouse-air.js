@@ -495,7 +495,7 @@ export function createFireflies({ tier, U, seed = 1861 }) {
         const live = out.mul(float(1.0).sub(U.hush)).toVar();
         // The firefly itself: an ember breathing between flashes, the flash (or the flood, when
         // every one burns at once), its glow swelling with it.
-        const glowNow = max(now.flash, U.flood);
+        const glowNow = max(now.flash.mul(U.cueLight), U.flood);
         const breathe = sin(t.mul(0.7).add(ph.mul(5.0))).mul(0.35).add(0.65);
         const flyLevel = breathe.mul(FIREFLY.ember).add(glowNow).mul(FIREFLY.peak)
             .mul(U.flood.mul(FIREFLY.floodGain).add(1.0));
@@ -518,7 +518,7 @@ export function createFireflies({ tier, U, seed = 1861 }) {
             const kept = select(since.greaterThan(0.0), float(1.0), float(0.0))
                 .mul(exp(max(since, 0.0).mul(-1.0 / FIREFLY.trailFade)))
                 .mul(float(1.0).sub(smoothstep(0.72, 0.97, phase)));
-            const dotLevel = then.flash.mul(kept).mul(FIREFLY.peak * FIREFLY.trailGain).toVar();
+            const dotLevel = then.flash.mul(kept).mul(U.cueLight).mul(FIREFLY.peak * FIREFLY.trailGain).toVar();
             const isDot = dotIndex.greaterThan(0.5);
             level.assign(select(isDot, dotLevel, flyLevel));
             reachW.assign(select(isDot, float(FIREFLY.trailRadius), flyReach));
@@ -541,8 +541,10 @@ export function createFireflies({ tier, U, seed = 1861 }) {
         const coreQ = coreDrawn.div(max(pxDrawn, 1e-3));
         const corePaid = clamp(corePx.div(coreDrawn), 0.5, 1.0);
         // Cool fen sparks close to the water, honey-gold as they rise among the lamps.
-        const gold = smoothstep(1.4, 4.1, where.y).mul(0.58);
-        vLight.assign(mix(night.firefly, night.lantern, gold).mul(lit));
+        const gold = smoothstep(1.4, 4.1, where.y).mul(0.68);
+        const nearWater = float(1).sub(smoothstep(0.45, 1.55, where.y));
+        const reflection = mix(night.firefly, night.glow, nearWater.mul(0.39));
+        vLight.assign(mix(reflection, night.lantern, gold).mul(lit));
         vShape.assign(vec3(
             float(1.0).div(max(coreQ.mul(coreQ), 1e-3)),
             halo.mul(clamp(spread.mul(spread), 0.3, 1.0)),
