@@ -11,7 +11,8 @@ import { REST_RIG, RainbowTerracesWorld, fovForAspect } from '../../src/themes/r
 import { QUALITY_NAMES, tierFor } from '../../src/themes/rainbow-terraces/rainbow-terraces-quality.js';
 import { fallbackLayout } from '../../src/themes/rainbow-terraces/rainbow-terraces-composition.js';
 import { project } from '../../src/themes/rainbow-terraces/rainbow-terraces-frame.js';
-import { cumulusPlan } from '../../src/themes/rainbow-terraces/rainbow-terraces-cumulus.js';
+import { cumulusPlan, scatteringAtlas } from '../../src/themes/rainbow-terraces/rainbow-terraces-cumulus.js';
+import { CELL_SIZE } from '../../src/themes/rainbow-terraces/rainbow-terraces-scattering.js';
 import { HOURS, HOUR_NAMES, HOUR_SCALARS } from '../../src/themes/rainbow-terraces/rainbow-terraces-hours.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -33,17 +34,51 @@ function makeWorld(quality, width = 1600, height = 900, layout = fallbackLayout(
     return world;
 }
 
-/** The puffs the cumulus draw holds: { x, y, z, r, base }. */
+/** Read the interleaved attributes as uploaded for the cloud draw. */
 function puffsOf(world) {
     const { geometry } = world.parts.cumulus.mesh;
     const data = geometry.getAttribute('iPuff').data.array;
     const { stride } = geometry.getAttribute('iPuff').data;
     return Array.from({ length: geometry.instanceCount }, (_, i) => ({
-        x: data[i * stride], y: data[i * stride + 1], z: data[i * stride + 2], r: data[i * stride + 3], base: data[i * stride + 8],
+        x: data[i * stride],
+        y: data[i * stride + 1],
+        z: data[i * stride + 2],
+        r: data[i * stride + 3],
+        tile: data[i * stride + 7],
+        base: data[i * stride + 8],
+        kind: data[i * stride + 10],
     }));
 }
 
 describe('Rainbow Terraces sky: the storm tower', () => {
+    it('decodes four distinct cloud cells with clear borders, translucent edges and directional light', () => {
+        const rgba = scatteringAtlas();
+        const n = CELL_SIZE;
+        expect(rgba.length).toBe(4 * n * n * 4);
+        const sums = new Set();
+        for (let tile = 0; tile < 4; tile++) {
+            let cover = 0;
+            let rim = 0;
+            let contrast = 0;
+            let border = 0;
+            for (let y = 0; y < n; y++) {
+                for (let x = 0; x < n; x++) {
+                    const k = 4 * ((y + Math.floor(tile / 2) * n) * 2 * n + x + (tile % 2) * n);
+                    const a = rgba[k + 3];
+                    cover += a;
+                    if (a > 0 && a < 220) rim++;
+                    if (a > 128) contrast += Math.abs(rgba[k] - rgba[k + 1]);
+                    if (!x || !y || x === n - 1 || y === n - 1) border += a;
+                }
+            }
+            expect(border).toBe(0);
+            expect(rim).toBeGreaterThan(n);
+            expect(contrast).toBeGreaterThan(n * n);
+            sums.add(cover);
+        }
+        expect(sums.size).toBe(4);
+    });
+
     it('stands one tower on the storm\'s bearing in a landscape frame, clear of the card\'s edge', () => {
         const world = makeWorld('High');
         const clouds = cumulusPlan(world.frame, world.U.shower.value.x);
@@ -124,7 +159,7 @@ describe('Rainbow Terraces sky: the storm tower', () => {
         expect(cumulusPlan(phone.frame, phone.U.shower.value.x).filter((c) => c.kind === 3)).toHaveLength(0);
     });
 
-    it.each(QUALITY_NAMES)('fills the cumulus draw within its capacity at %s, sorted back to front on flat bases', (quality) => {
+    it.each(QUALITY_NAMES)('fits all five cloud layers into one back-to-front draw at %s', (quality) => {
         const world = makeWorld(quality);
         const puffs = puffsOf(world);
         const capacity = tierFor(quality).cumulusPuffs;
@@ -135,8 +170,9 @@ describe('Rainbow Terraces sky: the storm tower', () => {
             const b = puffs[i];
             expect(Math.hypot(a.x, a.y, a.z)).toBeGreaterThanOrEqual(Math.hypot(b.x, b.y, b.z) - 1e-3);
         }
-        // Every head stands on its cloud's base (the shader cuts the base flat there).
-        puffs.forEach((q) => expect(q.y).toBeGreaterThanOrEqual(q.base));
+        expect(new Set(puffs.map((q) => q.kind))).toEqual(new Set([0, 1, 2, 3, 4]));
+        expect(new Set(puffs.map((q) => q.tile))).toEqual(new Set([0, 1, 2, 3]));
+        expect(puffs.every((q) => q.y >= q.base && q.r > 0 && Number.isFinite(q.r))).toBe(true);
     });
 });
 

@@ -16,6 +16,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { RAINBOW_TERRACES_MODELS as MODELS } from './rainbow-terraces-models.js';
+import { SUN_RELIEF } from './rainbow-terraces-sun.js';
 
 function decode(text, Type) {
     const binary = atob(text);
@@ -137,6 +138,13 @@ class Gather {
         g.setIndex(new THREE.BufferAttribute(new (this.count > 65535 ? Uint32Array : Uint16Array)(this.index), 1));
         return g;
     }
+}
+
+/** A carved sun in the masonry of the Far Gate. */
+export function sunRelief(x, y, z, radius) {
+    return new Gather().add(unpack(SUN_RELIEF, 0.0001), {
+        x, y, z, sx: radius, sy: radius, sz: radius,
+    }).geometry();
 }
 
 // ── The grove's trees ──

@@ -9,10 +9,9 @@
  *   fair      the high country as it was first painted
  *   beams     the clouds behind the eye open: the anticrepuscular rays stand deep in the air and
  *             lie as lanes on the cloud sea, the deck thickens, the isles' wedges darken
- *   showers   the storm wall grows and walks in behind the Spring Isle, its rain thickens, and the
- *             bow comes out in it by itself; the spray rises, the wind freshens
- *   crystal   after the rain: the air washed clear, a deep sky, long mares' tails, the storm only
- *             a rag on the horizon, the far isles crisp
+ *   showers   the tower builds behind the Spring Isle. Falling rain catches the light as
+ *             the spray rises and the wind freshens
+ *   crystal   the rain clears, leaving an arc of suspended droplets over the islands
  *   mist      the Deep's mist rises: a milky horizon, the fogbow at its brightest, soft shadows,
  *             the falls' spray hanging, hardly a wind
  *
@@ -41,7 +40,8 @@ const row = (...values) => Object.freeze(values);
 /**
  * Every air's numbers (AIR_NAMES order), mixed linearly:
  *   shower   × the hour's storm (its cover, its dark, its rain)
- *   swing    radians the storm wall stands off its place (it walks along the horizon)
+ *   swing    angular offset of the rain curtain along the horizon
+ *   droplets the suspended water lighting the bow as the shower clears
  *   deck     × the altocumulus' cover
  *   cirrus   × the high streaks
  *   rays     + the anticrepuscular rays' depth
@@ -66,7 +66,9 @@ export const AIR_SCALARS = Object.freeze({
     deck: row(1.0, 1.3, 1.45, 0.25, 0.75),
     cirrus: row(1.0, 0.7, 0.4, 1.45, 0.5),
     rays: row(0, 0.36, 0.1, 0, 0.12),
-    bow: row(0, 0.05, 0.26, -0.1, 0.06),
+    bow: row(0, 0.12, 0.33, 0.2, 0.08),
+    // Fine droplets linger in clear air after the rain has passed.
+    droplets: row(0.27, 0.16, 0.39, 0.86, 0.18),
     fogbow: row(0, 0, 0.012, 0, 0.07),
     spray: row(1.0, 1.0, 1.2, 0.9, 1.35),
     wedge: row(1.0, 1.3, 0.8, 1.15, 0.5),

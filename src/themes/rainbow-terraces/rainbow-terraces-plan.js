@@ -162,7 +162,9 @@ export function placePlan(frame, out = {}) {
         // near, dark Spring Isle on the left).
         // Where the frame solver found room for it, clear of the primary bow.
         const x = frame.gate?.x ?? (smile ? 0.8 : 0.85);
-        const headY = frame.gate?.head ?? (smile ? 0.2 : 0.3);
+        // A portrait camera looks down over a narrow strip of sky. Size
+        // the arch within that strip, including room above the cypresses.
+        const headY = smile ? clamp(horizon * 0.34, 0.035, 0.2) : (frame.gate?.head ?? 0.3);
         unproject(x, horizon, cam, dir);
         const bearing = bearingOf(dir);
         unproject(x, headY, cam, dir);
@@ -171,7 +173,7 @@ export function placePlan(frame, out = {}) {
         e.pos[0] = Math.sin(bearing) * p.dist;
         e.pos[2] = -Math.cos(bearing) * p.dist;
         e.pos[1] = -p.height * 0.12;
-        e.scale = clamp((Math.tan(elev) * p.dist + p.height * 0.12) / (p.height - p.sink), 0.8, 1.6);
+        e.scale = clamp((Math.tan(elev) * p.dist + p.height * 0.12) / (p.height - p.sink), smile ? 0.32 : 0.8, 1.6);
         // Turned a little off square, so a pier's reveal and the arch's soffit fall into the key:
         // three planes of value, not a cut-out.
         e.yaw = faceYaw(bearing) + 0.36;

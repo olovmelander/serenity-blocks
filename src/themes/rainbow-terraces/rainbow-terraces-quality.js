@@ -17,7 +17,7 @@
  * strands         vines and roots hanging from the Spring Isle's rim
  * seaRings        rings out across the cloud sea, and `seaSegments` segments round it
  * seaField        edge of the baked cloud-sea relief (half floats), texels
- * cumulusPuffs    puffs the world's cumulus are heaped from (the tower, and the two veils' fixed share)
+ * cumulusPuffs    total instances shared by the tower, banks, sea, veils and island mist
  * terraceSegments segments round a terrace lip
  * archipelago     far isles along the horizon, and `hairlineFalls` the threads of water on them (0..4)
  * fallRows        rows down the Mother Fall (the other falls take a share), and `fallCols` columns

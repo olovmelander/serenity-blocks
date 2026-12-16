@@ -1527,6 +1527,49 @@ body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:w
     font-size: 8px;
 }
 
+/* Rainbow Terraces. Pool-coloured walls, bronze trim and a deep blue
+   well keep the landing ghost clear even over a sunlit cloud. */
+:where(body:has(#rainbow-terraces-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda96;
+    --sp-hue-rgb: 255, 218, 150;
+    --sp-wall: #77d5b3;
+    --sp-wall-glow: rgb(94 199 161 / 24%);
+    --sb-world-label: #c1e3ed;
+    --sb-world-label-rgb: 193, 227, 237;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(180deg, #102d49eb, #0d1d35f0 38%, #091c32f2);
+    }
+
+    & #single-player-container .player-next-piece {
+        opacity: 0.94;
+        background: #10233cf2;
+        border-color: rgb(143 215 224 / 52%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        opacity: 1;
+        border-color: var(--sp-hue);
+        box-shadow: inset 0 1px 0 #fff1cd45, 0 0 12px #ffd68e33;
+    }
+
+    & .single-player-stats-bar {
+        background: linear-gradient(155deg, #163650fa, #0d1c35fc 76%);
+        border-color: rgb(170 226 237 / 45%);
+        box-shadow: 0 10px 24px #081c3847, inset 0 1px 0 #ffffff17;
+
+        &::before {
+            background: linear-gradient(#ffe1a3, #a4eadb 48%, #769dd6);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #a88cee, #7dcaee 27%, #81e3c2 50%, #ffe1a3 77%, #ff9a85);
+        }
+    }
+}
+
 /* Sunfall carries the warm skylight around the queue and cool stone down the well. */
 :where(body:has(#sunfall-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

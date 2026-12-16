@@ -248,6 +248,18 @@ const SPECTRUM = Object.freeze([
     [1.0, 0.16, 0.12], [1.0, 0.42, 0.08], [1.0, 0.82, 0.12], [0.2, 0.9, 0.3], [0.1, 0.75, 0.95], [0.16, 0.3, 1.0], [0.6, 0.22, 0.95],
 ].map((c) => Object.freeze(c)));
 
+function nearPanel(x, y, panel) {
+    return panel && x > panel.x0 - 0.01 && x < panel.x1 + 0.01
+        && y > panel.y0 - 0.01 && y < panel.y1 + 0.01;
+}
+
+function overInterface(x, y, layout) {
+    if (nearPanel(x, y, layout?.hud)) return true;
+    const cards = layout?.cards;
+    for (let k = 0; k < (cards?.length ?? 0); k++) if (nearPanel(x, y, cards[k])) return true;
+    return false;
+}
+
 /**
  * Seconds a stroke takes to paint; withdrawal spacing on a break (a long chain's bow lets go over
  * seconds, newest stroke first, never in a blink); the B2B grace.
@@ -424,6 +436,8 @@ function createUniforms() {
         /** The storm wall: centre bearing, half width, base elevation, the core's height (rad). */
         shower: uniform(new THREE.Vector4(-0.3, 0.26, 0.17, 0.2)),
         showerAmt: uniform(0.85),
+        rainfall: uniform(0),
+        droplets: uniform(0),
         /**
          * The sky's calm zones, seen through the frame's own camera: its rows (screen units of the
          * frame's height, y down, centred) and two boxes (centre, half size): the cards' union and
@@ -658,6 +672,9 @@ export class RainbowTerracesWorld {
         this.twinLaid = new Uint8Array(5);
         /** The full circle (a perfect clear's crown): when it began (the Far Gate's light, the run of colour). */
         this.fullAt = -1e4;
+        this.fountainAt = -1e4;
+        this.partingAt = -1e4;
+        this.restartAt = -1e4;
         /**
          * The run's end and the next one's dawn (DUSK): `ended` from a game over until the next run
          * (or the mode's end), when the dusk fell, when the dawn began and how deep the dusk stood then.
@@ -890,7 +907,6 @@ export class RainbowTerracesWorld {
             yield 'solve';
             clock.restart();
         }
-        this.parts.cumulus?.place(f, U.shower.value.x);
         this.writeCalm(f);
         U.bowDeep.value.set(f.plan === 'smile' ? 0.9 : 0.35, f.plan === 'smile' ? 0.9 : 0.7);
         if (this.camera) {
@@ -899,6 +915,7 @@ export class RainbowTerracesWorld {
         }
         U.pixelAngle.value = (f.vfov * DEG) / Math.max(1, this.viewport.height);
         placePlan(f, this.placement);
+        this.parts.cumulus?.place(f, U.shower.value.x, this.placement);
         // ── The sky's own: the Far Gate's hull as the dome sees it ──
         {
             const g = this.placement.gate;
@@ -1507,6 +1524,7 @@ export class RainbowTerracesWorld {
         this.hush.at = -1e4;
         this.hush.depth = 1;
         this.hush.rings = 0;
+        this.hush.perfect = false;
         this.glory.openAt = -1e4;
         this.glory.rings = 0;
         this.glory.ringAt.fill(Infinity);
@@ -1526,6 +1544,9 @@ export class RainbowTerracesWorld {
         this.twinLiftAt = -1e4;
         this.twinLaid.fill(0);
         this.fullAt = -1e4;
+        this.fountainAt = -1e4;
+        this.partingAt = -1e4;
+        this.restartAt = -1e4;
         this.ended = false;
         this.duskAt = -1e4;
         this.dawnAt = -1e4;
@@ -1584,6 +1605,7 @@ export class RainbowTerracesWorld {
         // (After a game over this runs under the falling dusk: the day runs out through its night
         // to the next morning, dimmed, and the next run's dawn lifts onto that morning.)
         this.wheel.newRun?.(this.time);
+        if (!this.ended) this.restartAt = this.time;
         this.onCombo(0);
         this.b2b = false;
         this.flock?.setLongWing(false, this.flightClock);
@@ -2011,17 +2033,23 @@ export class RainbowTerracesWorld {
         const left = [-right[0], -right[1], -right[2]];
         rows.forEach((row, k) => {
             const y = board.y0 + ((row + 0.5) / 20) * (board.y1 - board.y0);
-            const accent = lineAccent(lines, k, accentA, accentB);
-            const col = [0.6 + accent[0] * 1.4, 0.55 + accent[1] * 1.4, 0.45 + accent[2] * 1.4];
+            // A ribbon per row. The three-line clear splits into cool,
+            // gold and warm light, the four-line pour opens the spectrum.
+            const accent = lines > 2 ? SPECTRUM[Math.round(5 * (1 - Math.min(1, k / (lines - 1))))]
+                : lineAccent(lines, k, accentA, accentB);
+            const col = [0.09 + accent[0] * 1.4, 0.09 + accent[1] * 1.4, 0.09 + accent[2] * 1.4];
+            const leap = 8.5 + k * 1.25 + 0.75 * wave;
+            const speed = 21 + lines * 1.5 + k * 1.25;
+            const size = 0.56 + wave * 0.024;
             this.effects.sheet(t + k * 0.04, this.worldAt(card.x0 - 0.012, y, NEAR_DEPTH), left, col, {
-                speed: 26, length: 12, size: 0.85, leap: 10,
+                speed, length: 12, size, leap,
             });
             // Beside the HUD the right-hand pour drops straight down the card–HUD gap (no leap: it
             // would rise into the HUD).
             const hud = this.layout?.hud;
             const inBand = hud && hud.x0 > card.x1 && y > hud.y0 - 0.03 && y < hud.y1 + 0.03;
             this.effects.sheet(t + k * 0.04, this.worldAt(card.x1 + 0.012, y, NEAR_DEPTH), right, col, {
-                speed: inBand ? 5 : 26, length: 12, size: 0.85, leap: inBand ? 0 : 10,
+                speed: inBand ? 5 : speed, length: 12, size, leap: inBand ? 0 : leap,
             });
         });
         if (lines >= 4 || c.perfect) {
@@ -2223,6 +2251,7 @@ export class RainbowTerracesWorld {
     /** The hush, then the glory and the great pour (four lines; a perfect clear is bigger). */
     beginHush(perfect, lines) {
         const t = this.time;
+        if (t - this.fountainAt > 2.5) this.fountainAt = t + (perfect ? HUSH_PERFECT : HUSH);
         // A quad while the glory stands feeds it: no second hush, nothing restarted.
         if (this.gloryStands(t)) {
             this.feedGlory(t, 2, perfect);
@@ -2434,6 +2463,7 @@ export class RainbowTerracesWorld {
     /** The longest chain on any board (0 = broken). */
     onCombo(n) {
         const combo = Math.max(0, Math.floor(Number(n) || 0));
+        if (combo === 0 && this.combo >= 2) this.partingAt = this.time;
         if (combo === 0 && this.combo > 0 && this.b2b) this.graceUntil = this.time + B2B_GRACE;
         if (combo === 0) {
             this.b2b = false;
@@ -2739,7 +2769,7 @@ export class RainbowTerracesWorld {
         U.waterClock.value += dt * waterRate * pour;
         U.sprayClock.value += dt * sprayRate;
         // The sky's one wind blows as the air has it (every layer drifts on the mist's clock).
-        U.mistClock.value += dt * (this.air.scalar.wind ?? 1);
+        U.mistClock.value += dt * (this.air.scalar.wind ?? 1) * calm;
         this.flightClock += dt * flightRate;
         // The falls' width: thin in the hush, swollen in the pour, wide with the chain, in spate
         // with the heat of play (a fever's cataract), and kicked by each beat of it.
@@ -2823,8 +2853,9 @@ export class RainbowTerracesWorld {
         // (Never more storm than the shaders were tuned for: the heat of play adds to this.)
         this.showerHour = Math.min(1.25, (h.scalar.shower ?? 0.85) * air.shower * (1 + 0.25 * veil));
         U.showerAmt.value = this.showerHour * (this.showerScale ?? 1);
-        // The storm wall walks along the horizon with the air (its crown, the tower, keeps its place:
-        // a few degrees of the wall's dark heart come out from behind it and go in again).
+        U.rainfall.value = clamp01((air.shower - 1) / 0.45 + 0.7 * veil) * (this.showerScale ?? 1);
+        U.droplets.value = clamp01(air.droplets + 0.6 * veil);
+        // The shower moves across the lower flanks of the tower.
         if (this.showerBase !== undefined) U.shower.value.x = this.showerBase + (smile ? 0 : air.swing);
         // The sky's own numbers: the rays as the hour and the air have them, surging when the clouds
         // behind the eye part by themselves, and at a set piece (a four-line clear, a crown, a level).
@@ -3200,17 +3231,13 @@ export class RainbowTerracesWorld {
         const D = PAINT.depth;
         const d = this.scratch.paintDir || (this.scratch.paintDir = [0, 0, 0]);
         const scr = this.scratch.paintScr || (this.scratch.paintScr = { x: 0, y: 0, front: false });
-        const cards = this.layout?.cards || [];
-        const hud = this.layout?.hud;
-        const inside = (r) => scr.x > r.x0 - 0.01 && scr.x < r.x1 + 0.01 && scr.y > r.y0 - 0.01 && scr.y < r.y1 + 0.01;
         // A light at φ on a bow, `off` radians across it: pushed if it is seen.
         const at = (bow, phi, off, drop, radius, r, g, b, shape) => {
             bowPoint(f.A, f.basis, (bow ? f.R2 : f.R1) + off, phi, d);
             d[1] -= drop;
             this.screenOf(d, scr);
             if (!scr.front || scr.x < 0 || scr.x > 1 || scr.y < 0 || scr.y > this.edgeAt(scr.x)) return;
-            if (hud && inside(hud)) return;
-            for (let k = 0; k < cards.length; k++) if (inside(cards[k])) return;
+            if (overInterface(scr.x, scr.y, this.layout)) return;
             push(d[0] * D, d[1] * D, d[2] * D, radius * D, r, g, b, shape);
         };
         const white = (c, k) => c * (1 - k) + k;
@@ -3311,6 +3338,34 @@ export class RainbowTerracesWorld {
                 const lg = white(link[1] / peak, 0.45) * b;
                 const lb = white(link[2] / peak, 0.45) * b;
                 at(bow, phi, (h1 - 0.5) * 0.026, drop, 0.003 + h1 * 0.002, lr, lg, lb, k % 3 === 0 ? GLOW.glint : GLOW.glow);
+            }
+        }
+        // On a break the painted arc sheds the colours of the links as
+        // droplets. Use the same angular cut-outs as the moving brush.
+        const parting = this.time - this.partingAt;
+        if (!this.combo && parting >= 0 && parting < 2.1 && !this.reduced && !this.ended && !prefersReducedFlashing()) {
+            for (let i = 0; i < 7; i++) {
+                const s = f.strokes1[i];
+                if (!s || this.laid[i] < 0.01) continue;
+                for (let j = 0; j < 5; j++) {
+                    const h = hash(31 * i + j);
+                    const a = parting - h * 0.8;
+                    if (a < 0 || a >= 1.3) continue;
+                    const phi = s.phi0 + (s.phi1 - s.phi0) * (j + h) * (this.laid[i] / 5);
+                    const gain = smooth(0, 0.22, a) * (1 - smooth(0.35, 1.3, a)) * 2.1;
+                    const c = this.links[i] || SPECTRUM[i];
+                    at(
+                        0,
+                        phi,
+                        0,
+                        a * a * (0.07 + 0.08 * h),
+                        0.003 + h * 0.003,
+                        c[0] * gain,
+                        c[1] * gain,
+                        c[2] * gain,
+                        j % 2 ? GLOW.glow : GLOW.glint,
+                    );
+                }
             }
         }
         // The sweep: a bow just closed is run along end to end by a band of light and its glints.
@@ -3673,6 +3728,96 @@ export class RainbowTerracesWorld {
         }
     }
 
+    // At the front of the distant curtain individual drops catch the sun.
+    // Keep them behind the near isles and give the last slots to rain only
+    // after the play effects and the lights in the arch have been drawn.
+    emitRain(push) {
+        const strength = this.U.rainfall.value;
+        if (strength < 0.01 || this.reduced || this.ended) return;
+        const { x: bearing, y: width } = this.U.shower.value;
+        const clock = this.U.mistClock.value;
+        const count = Math.min(196, Math.floor(this.parts.fx.glows.capacity * 0.18));
+        const distance = 1720;
+        const r = Math.max(0.9, distance * this.U.pixelAngle.value);
+        for (let i = 0; i < count; i++) {
+            const seed = hash(i * 3.27);
+            const t = hash(i * 5.47) + clock * (0.28 + seed * 0.31);
+            const fall = t - Math.floor(t);
+            const angle = bearing + width * (hash(i + 8.82) - 0.6) * 1.65 + fall * 0.095;
+            const d = distance * (0.7 + seed * 0.6);
+            const x = Math.sin(angle) * d;
+            const z = -Math.cos(angle) * d;
+            const y = (0.225 - fall * 0.51) * d;
+            const pos = this.scratch.a;
+            pos[0] = x;
+            pos[1] = y;
+            pos[2] = z;
+            const screen = this.screenOf(pos, this.scratch.p);
+            if (!screen.front || overInterface(screen.x, screen.y, this.layout)) continue;
+            const gain = strength * (0.13 + seed * 0.51) * Math.sin(Math.PI * fall) ** 2;
+            if (!push(
+                x,
+                y,
+                z,
+                r,
+                0.76 * gain,
+                0.89 * gain,
+                gain,
+                GLOW.streak,
+                -0.19 * (z / d),
+                -1,
+                0.19 * (x / d),
+                4 + seed * 9,
+            )) break;
+        }
+    }
+
+    // Four jets rise from the bell after the hush. The Gate answers with all
+    // seven colours when the circle closes. Sample the ballistic path at
+    // fixed time offsets so a replay and a slow frame see the same trails.
+    emitFountain(push, isle, anchor, age, jets) {
+        if (age < 0 || age > 2.7 || !anchor || !this.placement[isle]
+            || this.ended || this.reduced || prefersReducedFlashing()) return;
+        const origin = this.isleToWorld(isle, anchor.x, anchor.y, anchor.z, this.scratch.a);
+        const { front, x, y } = this.screenOf(origin, this.scratch.p);
+        if (!front || x < 0 || x > 1 || y < 0) return;
+        const lift = Math.min(y * 0.86, jets === 7 ? 0.265 : 0.21);
+        // On a phone or a row of boards the Gate has only a sliver of
+        // headroom. Open the fan along the horizon there.
+        const spread = Math.max(lift, 0.132);
+        const depth = 180;
+        const samples = this.parts.fx.glows.capacity < 650 ? 8 : 15;
+        for (let j = 0; j < jets; j++) {
+            const across = j / (jets - 1);
+            const side = 2 * across - 1;
+            const height = lift * (1 - 0.4 * side * side);
+            const colour = SPECTRUM[Math.round(6 * across)];
+            const launch = age - 0.24 * Math.abs(side);
+            for (let k = 0; k < samples; k++) {
+                const tail = k / samples;
+                const u = (launch - tail * 0.48) / 1.94;
+                if (u <= 0 || u >= 1) continue;
+                const px = x + (side * 1.4 + 0.12 * u) * spread * (u / this.aspect);
+                const py = y - height * 4 * u * (1 - u) + 0.055 * u;
+                if (px < 0 || px > 1 || py < 0 || py > 1 || overInterface(px, py, this.layout)) continue;
+                const p = this.worldAt(px, py, depth, this.scratch.b);
+                const gain = (1 - tail) * smooth(0, 0.09, u) * (1 - smooth(0.58, 1, u));
+                const b = (k === 0 ? 5 : 2.5) * gain;
+                const radius = depth * (k === 0 ? 0.014 : 0.0055 - 0.003 * tail);
+                if (!push(
+                    p[0],
+                    p[1],
+                    p[2],
+                    radius,
+                    colour[0] * b,
+                    colour[1] * b,
+                    colour[2] * b,
+                    k === 0 ? GLOW.glint : GLOW.glow,
+                )) return;
+            }
+        }
+    }
+
     /** The glows: event effects, trails and brush heads, the sleepers in the grotto. */
     emitGlows() {
         const { fx } = this.parts;
@@ -3681,6 +3826,17 @@ export class RainbowTerracesWorld {
         g.begin();
         const push = g.push.bind(g);
         this.effects.emit(this.time, push);
+        const restart = this.time - this.restartAt;
+        if (restart >= 0 && restart < 1.9 && !this.reduced && !this.ended && !prefersReducedFlashing()) {
+            for (const pool of this.poolSlots) {
+                if (!pool.visible) continue;
+                const u = restart - pool.x;
+                if (u <= 0 || u >= 0.9) continue;
+                const b = Math.sin(Math.PI * (u / 0.9)) ** 2;
+                const w = pool.world;
+                push(w[0], w[1] + 1, w[2], Math.hypot(...w) * 0.011, b * 2, b * 3, b * 2.8, GLOW.glint);
+            }
+        }
         // The landed locks fill their pools.
         const landed = this.effects.landed(this.time);
         for (const r of landed) {
@@ -3777,8 +3933,12 @@ export class RainbowTerracesWorld {
         }
         // The paint's own light on the bows.
         this.emitPaint(push);
+        const anchors = this.parts.isles?.anchors;
+        this.emitFountain(push, 'spring', anchors?.bell, this.time - this.fountainAt, 4);
+        this.emitFountain(push, 'gate', anchors?.weir, this.time - this.fullAt, 7);
         // What the air shows by itself, and the Far Gate's light at a full circle.
         this.emitAir(push);
+        this.emitRain(push);
         // The sleepers in the grotto: a breathing warm heap behind the Mother Fall (night, dawn).
         const hearth = this.hour.scalar.hearth ?? 0;
         if (hearth > 0.02 && this.placement.spring) {

@@ -149,7 +149,7 @@ export function createGliders({ capacity, U }) {
         // A few pixels across however far (fewer the further), never more than ~4 % of the frame;
         // a bird fading out (presence) shrinks to nothing.
         const dist = length(cameraPosition.sub(P));
-        const floorPx = clamp(float(4800.0).div(dist), 10.5, 18.0);
+        const floorPx = clamp(float(5600.0).div(dist), 12.0, 21.0);
         const minSpan = dist.mul(U.pixelAngle).mul(floorPx).mul(aw.z);
         const size = clamp(max(ap.w, minSpan), 0.0, dist.mul(0.035)).mul(step01(ap.w));
         // The wingbeat: the hand turns about the wrist, then the whole wing about the shoulder (the
@@ -188,7 +188,8 @@ export function createGliders({ capacity, U }) {
         const V = normalize(toEye);
         const N = N0.mul(dot(N0, V).sign().add(0.001).sign()).toVar(); // face the eye (double-sided)
         const L = U.shadeKey;
-        const paper = vec3(0.96, 0.95, 0.92);
+        // Each folded wing catches a little reflected pool colour underneath.
+        const paper = mix(vec3(0.96, 0.95, 0.92), light.water, smoothstep(0.0, 0.76, N.y.negate()).mul(0.58));
         const diffuse = scWrap(dot(N, L), float(0.5));
         const ambient = skyBase(N, U).mul(0.55);
         const col = paper.mul(light.key.mul(U.keyGain).mul(diffuse).mul(0.85).add(ambient)).toVar();

@@ -4,9 +4,9 @@
  *
  * The sun is BEHIND the eye. Ahead is the other half of the sky: deep cobalt overhead, darkest in
  * the band ninety degrees from the sun, paling to an aqua-pearl haze on the far horizon; cirrus
- * combed along the wind, a receding altocumulus deck, far banks breaking the horizon, the shadows of
- * clouds behind us fanning out of A; a storm wall far off behind the bow's leg, its dark body and
- * rain the dark the bow burns against. Under the horizon there is no ground: the Deep, a bottomless
+ * combed along the wind, a receding altocumulus deck, the shadows of clouds behind us fanning
+ * out of A, and the rain beneath the tower. The banks and tower are drawn in cumulus.js.
+ * Under the horizon there is no ground: the Deep, a bottomless
  * luminous haze with ragged mist shelves kilometres down, the isles' shadows lying across them as
  * wedges converging on the antisolar point A, where the opposition glow brightens the mist and, when
  * the board earns it, the glory opens.
@@ -51,7 +51,7 @@ export const TUNE = {
     cloudBand: [2, 40], // the elevations (degrees) the deck fades in above, and thins out toward
     cloudScale: 0.00042, // noise tiles per metre of the deck
     cloudBase: 0.62, // the density a clear sky needs before a cloud forms
-    cloudSoft: 0.035, // the edge's half-width in density (never narrower than a pixel: fwidth)
+    cloudSoft: 0.125, // the edge's half-width in density (never narrower than a pixel: fwidth)
     cloudEmboss: 3.2, // how strongly a cell's near flank (toward the eye and the sun) lights
     cloudThin: 6, // degrees either side of the primary bow where cloud thins (the bow keeps dark sky)
     // The layers' shells (metres): one stylised curvature, so every layer sinks to the horizon.
@@ -62,10 +62,8 @@ export const TUNE = {
     // converge on the horizon there; each layer drifts at its own share of it, so they slide past
     // each other (the deck fastest across the sky, the cirrus slower, the cloud sea slowest).
     wind: 5,
-    // The passing shower: a storm wall far behind the bow's leg, its dark under-body and its rain.
-    wallDist: 26000, // how far off the wall stands (metres): its rain meets the cloud sea there
     // Optics.
-    bow: 0.5, // the bow's light against the key's
+    bow: 0.62, // the bow's light against the key's
     fogbowGain: 6.5, // the fogbow's light over the hour's `fogbow` (a soft lift of the far mist inside the leg)
     glory: 1.3, // a four-line clear's reward: it must lift off the brightest mist (Rose, Pearl)
     opposition: 0.6,
@@ -423,8 +421,8 @@ export function cirrusLayer(dir, up, bearing, thetaA, calm, U, tex) {
     // Combed into fibres along their length, the fibres following the same bend.
     const fibre = texture(tex.noise, vec2(W.x.mul(1 / 16000), W.y.mul(1 / 2200).add(bend.mul(2.36))).add(vec2(0.37, 0.19))).a;
     // Most drifts lie up the sky away from the storm: the empty upper sky on the storm's far side.
-    const away = smoothstep(-0.05, -0.5, scWrapPi(bearing.sub(U.shower.x))).mul(0.6).add(0.4);
-    const patch = smoothstep(0.45, 0.7, broad.r).mul(away);
+    const away = smoothstep(0.02, 0.65, abs(scWrapPi(bearing.sub(U.shower.x)))).mul(0.38).add(0.62);
+    const patch = smoothstep(0.37, 0.72, broad.r).mul(away);
     const R1 = U.bow.x;
     const R2 = U.bow.y;
     const inBows = smoothstep(R1.sub(0.09), R1.sub(0.055), thetaA).mul(float(1.0).sub(smoothstep(R2.add(0.055), R2.add(0.09), thetaA)));
@@ -433,7 +431,7 @@ export function cirrusLayer(dir, up, bearing, thetaA, calm, U, tex) {
         .mul(float(1.0).sub(calm.mul(0.4)));
     const a = bands.mul(fibre.mul(0.85).add(0.3)).mul(heads.mul(0.75).add(0.25)).mul(patch).mul(keep)
         .mul(U.cirrus)
-        .mul(0.34);
+        .mul(0.49);
     // Thin ice lit by the hour, warmed toward the belt's colour at twilight.
     const lit = U.light.cirrus.mul(U.keyGain.mul(scMax3(U.light.key)).mul(0.24).add(0.1));
     const colour = mix(lit, U.light.belt, U.twilight.mul(0.35));
@@ -485,7 +483,7 @@ export function altoDeck(dir, up, bearing, thetaA, calm, U, tex, reads, air = nu
         .add(calm.mul(0.8))
         .add(clear)
         .toVar();
-    const shared = low.mul(0.3).add(rows.mul(0.28));
+    const shared = low.mul(0.42).add(rows.mul(0.16));
     const d0 = texture(tex.noise, uv).g.mul(0.62).add(shared).toVar();
     if (reads > 3) d0.subAssign(texture(tex.noise, uv.mul(2.7).add(0.61)).a.sub(0.5).mul(0.1));
     // The same field a little nearer along the view: where it is thinner there, we see the
@@ -516,274 +514,31 @@ export function altoDeck(dir, up, bearing, thetaA, calm, U, tex, reads, air = nu
     const band = smoothstep(TUNE.cloudBand[0] * 0.0175, TUNE.cloudBand[0] * 0.0175 + 0.09, up)
         .mul(float(1.0).sub(smoothstep(TUNE.cloudBand[1] * 0.0175, TUNE.cloudBand[1] * 0.0175 + 0.25, up)));
     const nearBow = exp(thetaA.sub(U.bow.x).div(TUNE.cloudThin * 0.0175).pow2().negate()).mul(0.7);
-    return { colour, cover: a.mul(band).mul(float(1.0).sub(nearBow)).mul(float(1.0).sub(fog.mul(0.5))) };
+    return { colour, cover: a.mul(band).mul(float(1.0).sub(nearBow)).mul(float(1.0).sub(fog.mul(0.5))).mul(0.7) };
 }
 
 /**
- * One row of the storm's billows: round heads standing along a crest line in bearing, each its
- * own width and height, the pixel's head the highest of its own cell's and its neighbours' (so
- * heads overlap and the row's top is a run of round lobes; a top drawn in bearing alone can
- * never shed a loose lump above it). Each head is a round bump on the row's shoulder line, so
- * beside it the row's top is the shoulder itself. `squash` flattens the heads where the wall is low.
- * vec4(the row's top elevation, how lit the pixel's head is there (its brow), 0, 0).
+ * Shafts of rain below the tower. The cloud body is drawn by the same
+ * transport cells as the sea. Only airborne droplets live on the dome.
  */
-export const scBillow = /* @__PURE__ */ Fn(([x, el, crest, slope, k, seed, squash]) => {
-    const s = x.mul(k);
-    const c0 = floor(s);
-    // The row's shoulder under the pixel: every head stands on it, and beside a head the row's top
-    // is the shoulder itself (no shelf, no cleft, no column under a head).
-    const shoulder = crest.sub(squash.mul(0.06).div(k)).toVar();
-    const head = (c) => {
-        const h1 = scHash21(vec2(c, seed));
-        const h2 = scHash21(vec2(c.add(17.0), seed));
-        const r = h1.mul(0.5).add(0.7).mul(0.5).div(k);
-        const rv = r.mul(squash);
-        const dx = s.sub(c.add(0.5)).div(k);
-        // Its peak on the crest where the head stands, not under the pixel: on a slope it stays round.
-        const bump = max(crest.sub(slope.mul(dx)).add(h2.sub(0.5).mul(rv).mul(0.9)).add(rv.mul(0.55)).sub(shoulder), 0.0);
-        const t = abs(dx).div(r);
-        const prof = sqrt(max(float(1.0).sub(t.mul(t)), 0.0));
-        return { bump, prof, top: shoulder.add(bump.mul(prof)) };
-    };
-    // Its own cell's head and both neighbours' (every head that can reach the pixel).
-    const a = head(c0.sub(1.0));
-    const b = head(c0);
-    const c = head(c0.add(1.0));
-    const pickB = b.top.greaterThan(a.top);
-    const abBump = select(pickB, b.bump, a.bump);
-    const abProf = select(pickB, b.prof, a.prof);
-    const abTop = max(a.top, b.top);
-    const pickC = c.top.greaterThan(abTop);
-    const bump = select(pickC, c.bump, abBump);
-    const prof = select(pickC, c.prof, abProf);
-    // Lit on its brow (the top of the head), darker down to where it stands on the shoulder, and
-    // under the shoulder the row's body, whichever head stands over it: no limb drawn round a
-    // head, the brow of the head in front is the only edge on the face.
-    const up = clamp(el.sub(shoulder).div(max(bump.mul(prof), 1e-5)), 0.0, 1.0);
-    const brow = mix(float(0.35), float(1.0), up).mul(mix(float(0.6), float(1.0), prof));
-    const under = smoothstep(0.0, squash.mul(0.4).div(k).add(1e-5), shoulder.sub(el));
-    return vec4(max(c.top, abTop), mix(brow, float(0.16), under), 0.0, 0.0);
-}).setLayout({
-    name: 'sc_billow',
-    type: 'vec4',
-    inputs: [
-        { name: 'x', type: 'float' }, { name: 'el', type: 'float' }, { name: 'crest', type: 'float' },
-        { name: 'slope', type: 'float' }, { name: 'k', type: 'float' }, { name: 'seed', type: 'float' },
-        { name: 'squash', type: 'float' },
-    ],
-});
-
-/**
- * Far banks of cumulus along the horizon, forty kilometres off and more: low walls of round heads,
- * each far wider than it is tall, flat along their tops and ending in lobes (never a peak, never a
- * slope: anything pointed on a horizon reads as a mountain, and this world has no ground), their
- * feet sunk in the mist. Drawn as the storm's billows are (one style for every cloud of the dome):
- * a row of great heads with a lower row of smaller ones in front, each lit on its brow and falling
- * into a cool cleft. Hazed at least as deep as the farthest isles, so nothing on the horizon reads
- * nearer than they do. vec4(colour, alpha).
- */
-export function horizonBanks(dir, bearing, U, tex, hazeIn = null) {
-    const el = dir.y;
-    const profile = texture(tex.noise, vec2(bearing.mul(1.3).add(0.07), 0.83));
-    // Banks and gaps along the horizon, each bank flat along its top and quick at its ends.
-    const tall = smoothstep(0.5, 0.58, profile.r).mul(0.017).add(smoothstep(0.56, 0.64, profile.b).mul(0.009)).toVar();
-    const squash = clamp(tall.div(0.012), 0.0, 1.0).mul(0.42);
-    const pa = U.pixelAngle.mul(0.75);
-    const tone = float(0.0).toVar();
-    const a = float(0.0).toVar();
-    // crest (under the bank's top), heads per radian, seed
-    [[0.0, 11.0, 2.3], [-0.45, 23.0, 6.1]].forEach(([drop, k, seed]) => {
-        const b = scBillow(bearing, el, tall.mul(1.0 + drop).sub(0.008), float(0.0), float(k), float(seed), squash);
-        const cover = smoothstep(pa.negate(), pa, b.x.sub(el));
-        tone.assign(mix(tone, b.y, cover));
-        a.assign(max(a, cover));
-    });
-    // Lit fronts, cool clefts and feet, then most of forty kilometres of air.
-    const cloud = cloudLight(U, tone.mul(0.85), float(0.25), float(0.8));
-    const haze = hazeIn || horizonHaze(dir, U);
-    const air = mix(0.64, 0.9, smoothstep(0.022, -0.006, el));
-    return vec4(mix(cloud, haze, air), a.mul(smoothstep(-0.02, -0.006, el)));
-}
-
-/**
- * The storm wall's skyline at `w` (its bearing in half widths): a broad body with round shoulders
- * (wider than tall, so it never reads as a mountain), a few great bulges heaving out of its top,
- * the tallest over the heart; `reach` how far its ends run, `top` the heart's height (radians),
- * `swell` a slow rise and fall along it.
- */
-export const scStormHeight = /* @__PURE__ */ Fn(([w, reach, top, swell]) => {
-    const x = clamp(abs(w.sub(0.05)).div(reach), 0.0, 1.0);
-    // (Its ends round over into the base as one great billow: a wall of cloud, never the long
-    // straight slope of a hill.)
-    const end = clamp(x.sub(0.62).div(0.38), 0.0, 1.0);
-    const body = sqrt(max(float(1.0).sub(end.mul(end)), 0.0)).mul(0.45);
-    // centre, half width, height (shares of the heart's)
-    const heave = [[-0.5, 0.3, 0.26], [-0.06, 0.36, 0.55], [0.36, 0.3, 0.42], [0.7, 0.24, 0.22]].reduce((h, [c, hw, ht]) => {
-        const q = w.sub(c).div(hw);
-        return max(h, sqrt(max(float(1.0).sub(q.mul(q)), 0.0)).mul(ht));
-    }, float(0.0));
-    return body.add(heave.mul(smoothstep(0.95, 0.7, x))).mul(top).add(swell.mul(smoothstep(0.85, 0.6, x)));
-}).setLayout({
-    name: 'sc_stormHeight',
-    type: 'float',
-    inputs: [{ name: 'w', type: 'float' }, { name: 'reach', type: 'float' }, { name: 'top', type: 'float' }, { name: 'swell', type: 'float' }],
-});
-
-/**
- * The storm wall: the passing shower far behind the bow's leg, the world's cumulus tower standing
- * in front of it as the same storm's sunlit crown. Its body is the darkest large mass in the upper
- * sky (what the bow and the white falls burn against): rows of slate billows on a flat base, the
- * crown's small heads behind, the big lower ones in front, each lit on its brow by the sun behind
- * us and dark in the clefts under it (front light in the slate range, never a silver lining).
- * Under the base the rain: a dense dark curtain under the heart, broad shafts slanting with the
- * wind and ending at their own heights (some die as virga, some fall on past the horizon into the
- * mist), two of them sunlit veils off the heart. Toward the Spring Isle its flank thins to a paler
- * veil, so the isle's dark root stands off it; by the card and the bow's band its brows go quiet.
- * U.shower: x centre bearing, y half width, z base elevation, w the heart's height (radians).
- * { colour, alpha, rain } (rain: the bow's medium there).
- */
-export function stormWall(dir, bearing, thetaA, calm, U, tex, hazeIn = null) {
+function showerVeil(dir, bearing, U, tex, haze) {
     const { light } = U;
     const sh = U.shower;
     const el = dir.y.toVar();
     const u = scWrapPi(bearing.sub(sh.x)).div(sh.y).toVar();
-    const haze = (hazeIn || horizonHaze(dir, U)).toVar();
-    const base = sh.z;
-    // Edges a pixel wide, from the frame's own pixel (no derivatives needed).
-    const pa = U.pixelAngle.mul(0.75);
-    // Along the bearing, at the wall's own scale: R the crest's swell, B how far each end reaches.
-    const along = texture(tex.noise, vec2(bearing.mul(0.85).add(0.13), 0.43)).toVar();
-    const reach = along.b.sub(0.5).mul(0.5).add(1.0).toVar();
-    // The dark heart stands between the Mother Fall and the card, where the bow's leg climbs.
-    const core = exp(u.sub(0.12).pow2().mul(-2.2)).toVar();
-    // The flank toward the isle lifts to a paler veil of rain.
-    const flank = smoothstep(-0.3, -0.85, u).toVar();
-    const slate = mix(light.shower, mix(light.shower, haze, 0.42), flank).toVar();
-
-    // ── The body: rows of billows on a flat base, highest over the heart ──
-    // Each end steps down into the base in its own lobes (never a vertical cut, never a slope).
-    const swell = along.r.sub(0.5).mul(0.035).toVar();
-    // The height and its slope per radian of bearing: each head stands on the crest at its own
-    // centre (the steepest part shears a little instead, so a bulge's side never steps like a stair).
-    const h0 = scStormHeight(u.sub(0.02), reach, sh.w, swell).toVar();
-    const h1 = scStormHeight(u.add(0.02), reach, sh.w, swell).toVar();
-    const height = h0.add(h1).mul(0.5).toVar();
-    const slope = clamp(h1.sub(h0).div(sh.y.mul(0.04)), -0.7, 0.7).toVar();
-    // (Flatter where the wall is low, and on a small wall: a head never towers over its body.)
-    const squash = clamp(height.div(max(sh.w, 0.01)).mul(1.6), 0.0, 1.0).mul(min(sh.w.mul(5.0), 1.0));
-    // The billows' torn edges: the boil only ever carves in (it cannot float a lump outside).
-    const fray = texture(tex.noise, vec2(bearing.mul(31.0), el.mul(31.0).sub(U.mistClock.mul(0.001)))).a;
-    // Brows go quiet by the card and the HUD, and in the bow's band (the bow keeps dark cloud).
-    const quiet = float(1.0).sub(calm.mul(0.7))
-        .mul(float(1.0).sub(exp(thetaA.sub(U.bow.x).div(0.07).pow2().negate()).mul(0.5)));
-    const tone = float(0.0).toVar();
-    const bodyA = float(0.0).toVar();
-    // Four rows, each painted over the one behind it: the crown's small turrets behind (at the
-    // top of the height, 27 heads a radian), the great lower billows in front (8.5 a radian).
-    Loop(4, ({ i }) => {
-        const n = float(i);
-        const share = float(1.0).sub(n.mul(0.26));
-        const k = float(27.0).div(n.mul(0.72).add(1.0));
-        const b = scBillow(bearing, el, base.add(height.mul(share)), slope.mul(share), k, n.mul(2.9).add(3.7), squash);
-        const rRow = float(0.475).div(k);
-        const d = b.x.sub(el).sub(fray.mul(rRow).mul(0.16));
-        // A billow's edge is vapour, not a cut-out: soft over a share of its own size (never under
-        // a pixel), so the rows stack as rounded masses instead of a pile of discs.
-        const edge = max(pa, rRow.mul(0.08));
-        const cover = smoothstep(edge.negate(), edge, d);
-        // Deeper under its own top a billow lies in the shade of the ones over it; the crown's
-        // turrets stand in a little more air (they are further back).
-        const occl = float(1.0).sub(smoothstep(0.0, rRow.mul(2.6), d).mul(0.4));
-        const row = mix(float(0.7), float(2.0), b.y.pow(1.4).mul(quiet)).mul(occl).add(select(i.equal(0), float(0.1), float(0.0)));
-        tone.assign(mix(tone, row, cover));
-        bodyA.assign(max(bodyA, cover));
-    });
-    // A slow boil through the slate (never cells), and the base's darker underside band.
-    const boil = texture(tex.noise, vec2(bearing.mul(6.5), el.mul(6.5).sub(U.mistClock.mul(0.0004)))).g;
-    tone.mulAssign(boil.mul(0.3).add(0.85).mul(mix(float(0.72), float(1.0), smoothstep(base, base.add(0.035), el))));
-    // The flat base: a pixel-crisp edge (and no heads past the wall's ends), curling up under each
-    // end as the body rounds over (a cloud's end is one billow, never a corner).
-    // (A frame with no room for the body, sh.w 0, keeps only the rain falling from above it.)
-    const endU = clamp(abs(u.sub(0.05)).div(reach).sub(0.7).div(0.3), 0.0, 1.0);
-    // The base is level but never ruled: it sags in broad pouches where the rain hangs heaviest and
-    // lifts between them, its edge frayed into the falling rain (a few pixels of soft tear, wider
-    // under the heart), so the body and its rain are one storm, not a slab with a curtain hung on.
-    const sag = texture(tex.noise, vec2(bearing.mul(4.3).add(0.61), 0.27)).g.sub(0.5);
-    const swing = texture(tex.noise, vec2(bearing.mul(1.7).add(0.17), 0.61)).r.sub(0.5);
-    const tear = texture(tex.noise, vec2(bearing.mul(11.0).add(0.3), el.mul(11.0).sub(U.mistClock.mul(0.0006)))).a.sub(0.5);
-    const pouch = sag.mul(0.12).add(swing.mul(0.1)).add(tear.mul(0.03)).sub(core.mul(0.04));
-    const baseU = base.add(sh.w.mul(0.2).mul(endU.mul(endU))).add(pouch.mul(sh.w)).toVar();
-    const soft = pa.add(sh.w.mul(mix(0.018, 0.04, core)));
-    const inWall = smoothstep(reach.mul(1.12), reach, abs(u.sub(0.05))).mul(smoothstep(0.004, 0.02, sh.w)).toVar();
-    // Under the base hangs scud: ragged dark rags of the storm's own cloud, thickest just under
-    // it and under the heart, thinning as they hang lower, drifting on the storm's own wind.
-    const under = baseU.sub(el);
-    // (Broad lobes a few degrees across with soft edges: fine noise here only reads as confetti.)
-    const scudN = texture(tex.noise, vec2(bearing.mul(5.5).add(0.71), el.mul(7.0).add(U.mistClock.mul(0.0003)))).g;
-    const scudReach = sh.w.mul(mix(0.12, 0.22, core));
-    const hang = float(1.0).sub(smoothstep(0.0, scudReach, under));
-    const scud = smoothstep(0.5, 0.74, scudN.mul(0.7).add(tear.mul(0.25)).add(hang.mul(0.4)).sub(0.05))
-        .mul(smoothstep(0.0, soft, under)).mul(hang.mul(hang));
-    bodyA.assign(max(bodyA.mul(smoothstep(baseU.sub(soft), baseU.add(soft), el)), scud.mul(0.88)).mul(inWall));
-    const bodyCol = slate.mul(tone).toVar();
-    // Its upper body faces the sun behind us: the top third of the wall catches the light (a lit
-    // crown grading down into the slate body over its own billows), so it reads as a storm cloud
-    // standing in the sun, never a dark mesa. Quieter by the card and the bow, as the brows are.
-    // (Lit down to the middle of its height: the light falls into the dark from top to bottom
-    // across the whole storm, as it does over the tower in front, never a white cloud on the left
-    // glued to a dark one on the right.)
-    const upper = smoothstep(0.34, 0.92, el.sub(base).div(max(height, 1e-3))).mul(quiet).mul(float(1.0).sub(flank.mul(0.5)));
-    const crownLit = cloudLight(U, tone.mul(0.42).clamp(0.0, 1.0), float(0.0), float(0.6)).mul(0.86);
-    bodyCol.assign(mix(bodyCol, crownLit, upper.mul(0.85)));
-
-    // ── The rain: broad shafts under the base, slanting with the wind ──
-    const fall = base.sub(el).toVar();
+    const fall = sh.z.sub(el).toVar();
     const lean = u.sub(fall.mul(1.8)).toVar();
-    // centre, width, weight, how far it falls (radians), lit
-    const shafts = [
-        [-0.66, 0.09, 0.8, 0.05, 1], [-0.42, 0.2, 0.9, 0.12, 0], [-0.08, 0.26, 1.0, 0.2, 0],
-        [0.3, 0.2, 0.9, 0.09, 0], [0.62, 0.08, 0.85, 0.2, 1], [0.84, 0.16, 0.6, 0.04, 0],
-    ];
-    const dense = float(0.0).toVar();
-    const litShare = float(0.0).toVar();
-    shafts.forEach(([c, wd, g, len, lit]) => {
-        const s = exp(lean.sub(c).div(wd).pow2().negate()).mul(g).mul(float(1.0).sub(smoothstep(len * 0.5, len, fall)));
-        dense.assign(max(dense, s));
-        if (lit) litShare.assign(max(litShare, s));
-    });
-    // Under the heart a dense dark curtain, full down to the last degree over the horizon, then
-    // thinning on into the mist (the bow's leg keeps its dark ground under the base).
-    const heart = smoothstep(0.3, 0.75, core).toVar();
-    // (Not one block: curtains side by side, a paler gap of thinner rain between them.)
-    const curtains = smoothstep(0.3, 0.7, texture(tex.noise, vec2(lean.mul(2.6).add(0.41), 0.83)).r);
-    dense.assign(max(dense, heart.mul(mix(float(0.3), float(1.05), smoothstep(-0.035, 0.014, el))).mul(curtains.mul(0.5).add(0.5))));
-    // Soft change down each shaft (never a comb), streaked where the rain falls in sheets.
-    const vary = texture(tex.noise, vec2(lean.mul(1.9), fall.mul(4.0).sub(U.mistClock.mul(0.004)))).b;
-    const streak = texture(tex.noise, vec2(lean.mul(9.0), fall.mul(1.8).sub(U.mistClock.mul(0.015)))).a;
-    const grain = vary.mul(0.45).add(0.8).mul(streak.mul(0.3).add(0.85));
-    // (It hangs from just above the base, so the body's edge never shows sky through a seam.)
-    const rainA = min(dense.mul(mix(grain, float(1.0), heart.mul(0.3))), 0.985)
-        .mul(smoothstep(-0.007, -0.002, fall)).mul(smoothstep(-0.03, -0.012, el))
-        .mul(smoothstep(0.1, 0.75, U.showerAmt))
-        .mul(smoothstep(reach, reach.mul(0.7), abs(lean)))
-        .toVar();
-    // Dark rain stays slate down to the last degree over the horizon, then pales into the mist;
-    // off the heart it runs a little paler; the sunlit veils run pale.
-    // (It starts at the body's own dark underside, so the base is an edge, not a step.)
-    const toHaze = smoothstep(0.02, -0.03, el).mul(0.5).add(float(1.0).sub(heart).mul(0.18)).add(0.02);
-    const darkRain = mix(slate.mul(mix(float(0.5), float(0.95), smoothstep(0.0, 0.035, fall))), haze, toHaze);
-    const lit = smoothstep(0.35, 0.8, litShare).mul(0.85).mul(float(1.0).sub(heart.mul(0.8)));
-    const veil = mix(haze, light.cloudLit.mul(scMax3(light.key).mul(U.keyGain).mul(0.3).max(0.6)), 0.3);
-    const rainCol = mix(darkRain, veil, lit.mul(mix(0.7, 1.0, flank)));
-    const alpha = bodyA.add(rainA.mul(float(1.0).sub(bodyA))).toVar();
-    const mixed = bodyCol.mul(bodyA).add(rainCol.mul(rainA).mul(float(1.0).sub(bodyA))).div(max(alpha, 1e-4));
-    // Twenty-odd kilometres of air in front of it, thicker down at the horizon and on the flanks.
-    // (Little airlight before the heart: the air under a storm lies in its shadow.)
-    const aired = mix(mixed, haze, smoothstep(0.04, -0.02, el).mul(0.2).add(float(1.0).sub(heart).mul(0.06)).add(0.025));
+    const drift = U.mistClock.mul(0.006);
+    const sheets = texture(tex.noise, vec2(lean.mul(1.7), fall.mul(2.4).sub(drift))).toVar();
+    const threads = texture(tex.noise, vec2(lean.mul(8), fall.mul(2).sub(drift.mul(3.2)))).a;
+    const core = exp(lean.add(0.09).pow2().mul(-3.2));
+    const streak = smoothstep(0.17, 0.8, sheets.r.mul(0.67).add(threads.mul(0.33)));
+    const plume = smoothstep(-0.15, 0.04, el).mul(float(1).sub(smoothstep(-0.045, 0.16, fall.negate())));
+    const rain = plume.mul(core).mul(streak.mul(0.69).add(0.31)).toVar();
     return {
-        colour: aired,
-        alpha: min(alpha, 0.97),
-        rain: bodyA.mul(0.55).add(rainA),
+        colour: mix(light.shower, haze, sheets.b.mul(0.58).add(0.08)),
+        alpha: rain.mul(U.rainfall).mul(0.92),
+        rain: max(rain, core.mul(smoothstep(-0.04, 0.1, el)).mul(0.32)).mul(U.showerAmt),
     };
 }
 
@@ -1001,6 +756,8 @@ export function optics(dir, U, tex, o) {
     let { rain } = o;
     let veil = o.veil !== undefined ? o.veil : chainVeil(phi, U, tex);
     if (o.deep) {
+        // A shower leaves a fine suspended mist across the open sky.
+        rain = max(rain, U.droplets.mul(smoothstep(-0.02, 0.12, dir.y)));
         const below = max(dir.y.negate(), 0.0);
         const foot = showerFoot(dir, U).mul(exp(below.div(-0.03))).mul(float(1.0).sub(smoothstep(-0.004, 0.006, dir.y)));
         rain = max(max(rain.mul(smoothstep(-0.01, 0.005, dir.y)), foot), sprayColumn(dir, U));
@@ -1199,7 +956,6 @@ export function deepColour(dir, U, tex, {
  * @param {boolean} o.shower  the storm wall and its rain
  * @param {boolean} o.rays    the anticrepuscular rays
  * @param {boolean} o.cirrus  the cirrus
- * @param {boolean} o.banks   the far banks along the horizon
  * @param {boolean} o.calm    keep the sky's detail calm round the card and the HUD (U.calmView)
  * @param {boolean} o.seaMesh the cloud sea is a mesh of its own (the dome keeps the shelves under it)
  * @param {number} o.stars    star layers (0..2)
@@ -1309,16 +1065,10 @@ export function skyColour(dir, U, tex, o) {
         sky.assign(mix(sky, mix(levelHaze, deep.colour, seam), smoothstep(0.0, 0.002, below)));
     }
 
-    // ── Far banks along the horizon, their feet in the mist ──
-    if (o.banks) {
-        const banks = horizonBanks(dir, bearing, U, tex, levelHaze);
-        sky.assign(mix(sky, banks.xyz, banks.w));
-    }
-
-    // ── The storm wall far behind the bow's leg; its rain falls on past the horizon ──
+    // The bow's rain falls into the Deep.
     if (o.shower) {
         // (Not behind the card or the HUD: through the glass it would only be a dark ghost.)
-        const wall = stormWall(dir, bearing, thetaA, calm, U, tex, levelHaze);
+        const wall = showerVeil(dir, bearing, U, tex, levelHaze);
         sky.assign(mix(sky, wall.colour, wall.alpha.mul(float(1.0).sub(calmUI.y.mul(0.85)))));
         rain.assign(max(rain, wall.rain));
     }
