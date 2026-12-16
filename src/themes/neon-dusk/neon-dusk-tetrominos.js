@@ -12,10 +12,10 @@ export const NEON_DUSK_TETROMINOS = {
     // Vibrant neon palette (cyan, magenta, mint, electric gold)
     colors: {
         I: '#ff5cc8', // Rose haze
-        O: '#a24bff', // Twilight violet
+        O: '#b56bff', // Twilight violet
         T: '#2bffb0', // Mint laser streak
-        S: '#ff7b24', // Ember sunset glow
-        Z: '#00b4ff', // Azure neon skyline
+        S: '#ff683d', // Ember sunset glow
+        Z: '#3699ff', // Azure neon skyline
         J: '#ffcf1a', // Gold sun flare
         L: '#00f6ff', // Electric cyan beam
         GARBAGE: '#0c0418', // Deep dusk purple
@@ -35,15 +35,15 @@ export const NEON_DUSK_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.04,
-        pulseAmplitude: 0.25,
+        pulseAmplitude: 0.12,
 
         shimmer: true,
         shimmerSpeed: 0.08,
-        shimmerIntensity: 0.25,
+        shimmerIntensity: 0.16,
 
         trails: true,
         trailLength: 0.2,
-        trailOpacity: 0.35,
+        trailOpacity: 0.24,
     },
 
     rendererOverrides: {
@@ -53,8 +53,8 @@ export const NEON_DUSK_TETROMINOS = {
             outlineWidth: 1.8,
         },
         phaser: {
-            glowRadius: 14,
-            glowIntensity: 0.9,
+            glowRadius: 11,
+            glowIntensity: 0.78,
             outlineWidth: 2.2,
         },
     },

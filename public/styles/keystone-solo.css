@@ -118,6 +118,46 @@
     --sp-wall-glow: rgb(74 174 156 / 25%);
 }
 
+/* Neon Dusk. Keep the sunset on the rim, with dark glass behind the stack. */
+body:has(#neon-dusk-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffce94;
+    --sp-hue-rgb: 255, 206, 148;
+    --sp-wall: #bc84fa;
+    --sp-wall-glow: rgb(188 89 255 / 28%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(168deg, #1a1031, #0d0a21 60%, #170d2a);
+        box-shadow: inset 0 0 24px rgb(161 78 244 / 10%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: rgb(170 134 255 / 55%);
+        background: linear-gradient(145deg, #2d1848, #130e2b 82%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #77f5ff;
+        box-shadow: 0 0 12px rgb(61 213 244 / 24%);
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(189 131 255 / 48%);
+        background:
+            radial-gradient(ellipse at 86% 0, rgb(251 93 161 / 13%), transparent 57%),
+            linear-gradient(158deg, #24133ff7, #100c26fa 73%, #151338fa);
+
+        &::before {
+            background: linear-gradient(#ffe49e, #ff73bb 39%, #ae7fff 70%, #70f1ff);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #75fcff, #cd92ff 43%, #ff82c0 76%, #ffd281);
+        }
+    }
+}
+
 /* Parhelion. The Vigil Stone's inlay frames the well. Keep the queue
    and ledger opaque enough to read when the hounds flare behind them. */
 body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:where(

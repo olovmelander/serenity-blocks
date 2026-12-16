@@ -36,6 +36,7 @@
  *                            (t=<s> shows the clock's mood; neon-dusk-moods.js MOOD_PERIOD)
  */
 import * as THREE from 'three/webgpu';
+import { windowRandom } from '../../themes/neon-dusk/neon-dusk-clock.js';
 import { RIG } from '../../themes/neon-dusk/neon-dusk-tsl.js';
 import { NeonDuskWorld, readBoardRect } from '../../themes/neon-dusk/neon-dusk-world.js';
 import { flashScale } from '../../utils/photosensitivity.js';
@@ -70,14 +71,23 @@ function mountBoardOverlay(withHud) {
         'transform:translate(-50%, -50%)', 'background:rgba(21,26,35,0.866)',
         'border:1px solid rgba(139,92,246,0.45)', 'border-radius:20px',
     ].join(';');
+    if (window.innerWidth / window.innerHeight < 0.9) {
+        // The solo queue, well and bottom ledger leave little sky on a phone.
+        const top = Math.max(64, window.innerHeight * 0.076);
+        const width = Math.min(window.innerWidth - 36, (window.innerHeight - top - 155) / 2);
+        board.style.top = `${top}px`;
+        board.style.width = `${width}px`;
+        board.style.height = `${width * 2 + 62}px`;
+        board.style.transform = 'translateX(-50%)';
+    }
     root.append(board);
-    if (withHud) {
+    if (withHud && window.innerWidth / window.innerHeight > 0.9) {
         const hud = document.createElement('div');
         hud.className = 'single-player-stats-bar';
         hud.style.cssText = [
-            'position:absolute', 'top:25%', 'height:50%',
+            'position:absolute', 'top:19%', 'height:31%',
             'left:calc(50% + min(clamp(220px, 22vw, 300px), (100vh - 250px) / 2) / 2 + 60px)',
-            'width:min(clamp(120px, 12vw, 160px), 18vh)',
+            'width:min(clamp(132px, 15vw, 224px), 24vh)',
             'background:rgba(14,11,26,0.8)', 'border:1px solid rgba(150,110,255,0.25)', 'border-radius:10px',
         ].join(';');
         root.append(hud);
@@ -87,7 +97,7 @@ function mountBoardOverlay(withHud) {
 }
 
 export function create({
-    scene, camera, renderer, params, rng,
+    scene, camera, renderer, params, rng, seed,
 }) {
     const quality = params.get('quality') || 'High';
     const saved = {
@@ -120,7 +130,7 @@ export function create({
     if (params.has('msaa')) look.msaa = num(params, 'msaa', look.msaa);
     if (params.has('bloom')) look.bloom = params.get('bloom') !== '0';
     const post = usePost ? new NeonDuskPost(renderer, scene, camera, { look }) : null;
-    const overlay = params.get('board') === '0' ? null : mountBoardOverlay(params.get('hud') !== '0');
+    let overlay = null;
 
     const pointerX = num(params, 'pointerX');
     const pointerY = num(params, 'pointerY');
@@ -147,8 +157,15 @@ export function create({
     };
 
     const size = new THREE.Vector2();
+    let eventSeed = seed;
+    let fixedAt = null;
     const syncViewport = () => {
+        fixedAt = null;
         const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+        if (params.get('board') !== '0') {
+            overlay?.remove();
+            overlay = mountBoardOverlay(params.get('hud') !== '0');
+        }
         world.setLayout(aspect, overlay ? readBoardRect() : null, { immediate: true });
         camera.fov = world.lens.vfov;
         camera.aspect = aspect;
@@ -165,6 +182,7 @@ export function create({
         if (!post) return;
         post.update({
             time,
+            board: world.board,
             bloomBoost: Math.min(1, world.sunPulse),
             glitch: world.glitch * flashScale(),
             exposure: world.drive.exposure,
@@ -178,35 +196,17 @@ export function create({
     };
     // A run of locks as a quick hand plays them: the pieces and columns in turn.
     const RUN = [['T', 1, 0], ['I', 7, 0], ['S', 3, 1], ['O', 8, 0], ['L', 0, 2], ['Z', 5, 0], ['J', 2, 3]];
-    const lockRun = (time) => {
-        const count = Math.max(1, Math.round(num(params, 'count', 6)));
-        const every = Math.max(0.05, num(params, 'every', 1));
+    const lockRun = (time, clearing) => {
+        const count = Math.max(1, Math.round(num(params, 'count', clearing ? 5 : 6)));
+        const every = Math.max(0.05, num(params, 'every', clearing ? 0.7 : 1));
         let t = Math.max(0, time - eventAge - (count - 1) * every);
         world.seek(t);
         step(t, 0);
         for (let k = 0; k < count; k += 1) {
             const [type, x, rotation] = RUN[k % RUN.length];
+            if (clearing) world.onHardDrop();
             world.onPieceLock({ type, x, rotation });
-            const span = k < count - 1 ? every : eventAge;
-            const steps = Math.max(1, Math.round(span * 60));
-            for (let i = 1; i <= steps; i += 1) step(t + (i * span) / steps, span / steps);
-            t += span;
-        }
-        step(time, 0);
-    };
-
-    // A chain: clearing locks in a row, as a hot hand plays them.
-    const chainRun = (time) => {
-        const count = Math.max(1, Math.round(num(params, 'count', 5)));
-        const every = Math.max(0.05, num(params, 'every', 0.7));
-        let t = Math.max(0, time - eventAge - (count - 1) * every);
-        world.seek(t);
-        step(t, 0);
-        for (let k = 0; k < count; k += 1) {
-            const [type, x, rotation] = RUN[k % RUN.length];
-            world.onHardDrop();
-            world.onPieceLock({ type, x, rotation });
-            world.onLineClear(1 + (k % 3), { cascade: 1 });
+            if (clearing) world.onLineClear(1 + (k % 3), { cascade: 1 });
             const span = k < count - 1 ? every : eventAge;
             const steps = Math.max(1, Math.round(span * 60));
             for (let i = 1; i <= steps; i += 1) step(t + (i * span) / steps, span / steps);
@@ -217,12 +217,12 @@ export function create({
 
     // Seek: rebuild the event state at (t − age) so every capture of `t` is identical.
     const seekTo = (time) => {
-        if (eventName === 'locks') {
-            lockRun(time);
-            return;
-        }
-        if (eventName === 'chain') {
-            chainRun(time);
+        // The playground calls seek on every pinned frame. Replay only when it changes.
+        if (time === fixedAt) return;
+        fixedAt = time;
+        world.rand = windowRandom(eventSeed);
+        if (eventName === 'locks' || eventName === 'chain') {
+            lockRun(time, eventName === 'chain');
             return;
         }
         // A sunrise needs the night first: the run ends 9 s before the next one starts.
@@ -259,7 +259,15 @@ export function create({
         camera(time, cam) {
             world.updateCamera(cam, sim(time, 0));
         },
+        reset(random, nextSeed) {
+            eventSeed = nextSeed;
+            fixedAt = null;
+        },
+        getDiagnostics() {
+            return world.getState();
+        },
         update(time, dt) {
+            fixedAt = null;
             step(time, dt);
         },
         seek(time) {
@@ -273,6 +281,7 @@ export function create({
             syncViewport();
         },
         dispose() {
+            if (window.__NEON_DUSK__ === world) delete window.__NEON_DUSK__;
             overlay?.remove();
             post?.dispose();
             world.dispose();
