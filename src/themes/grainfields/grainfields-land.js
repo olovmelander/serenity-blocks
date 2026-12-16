@@ -58,7 +58,7 @@ import {
 import { gfHash21, PATH_ROWS } from './grainfields-tsl.js';
 import { DEVIL_WALK } from './grainfields-chaff.js';
 import { aerial, lightSurface, sunGlow } from './grainfields-light.js';
-import { herdShadeAt } from './grainfields-herd-shadow.js';
+import { crownShadeAt, herdShadeAt } from './grainfields-herd-shadow.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 
 /** The fan: half-width (degrees) of the bearings it covers, and its nearest and farthest rows. */
@@ -276,22 +276,53 @@ export function trailsAt(u, xz) {
             const across0 = rel.x.mul(b.y).sub(rel.y.mul(b.x));
             const curl = along.mul(along).mul(b.z);
             const wave = sin(along.mul(0.011).add(a.w.mul(3.0))).mul(along.mul(0.06));
-            const across = across0.sub(curl).sub(wave);
+            const across = across0.sub(curl).sub(wave).toVar();
             const behind = head.sub(along);
             // (Struck as the head passes, the stand rises again behind it: a gust going through, not
             // a lane mown flat.)
             const inLane = smoothstep(-12.0, 0.0, behind).mul(exp(max(behind, 0.0).div(-150.0)).mul(0.75).add(0.25));
-            const widthM = b.w.mul(along.mul(0.0025).add(1.0));
-            const lane = exp(across.mul(across).div(widthM.mul(widthM)).negate()).mul(smoothstep(0.0, 2.5, along));
+            // The camera is only a few metres from the first ears. Separate the winds here,
+            // then let their banks broaden in perspective, carrying the husks between them.
+            const pattern = c.w.abs().toVar();
+            const spread = along.mul(0.10).add(0.53).toVar();
+            const widthM = b.w.mul(0.085).mul(spread).toVar();
+            const d = across.toVar();
+            const strength = float(1.0).toVar();
+            const hue = vec3(c.xyz).toVar();
+            If(pattern.equal(2.0), () => {
+                d.assign(across.abs().sub(spread.mul(1.24)));
+            }).ElseIf(pattern.equal(3.0), () => {
+                // Three oblique crests curl away from the lock.
+                const beat = along.add(across.mul(c.w.sign()).mul(0.85)).mul(1.05).sub(age.mul(5.5));
+                strength.assign(smoothstep(-0.45, 0.88, sin(beat)).mul(1.35).add(0.12));
+                widthM.mulAssign(2.4);
+            }).ElseIf(pattern.equal(4.0), () => {
+                // Two parallel fronts running the full field, staggered by the caller.
+                hue.assign(mix(c.xyz, vec3(1.5, 0.86, 0.28), 0.64));
+                strength.assign(sin(along.mul(0.74).sub(age.mul(4.6))).mul(0.42).add(1.0));
+            }).ElseIf(pattern.equal(5.0), () => {
+                // Returning waves, pearly on their leading edge.
+                const crest = sin(length(rel).mul(1.24).add(age.mul(6.5))).toVar();
+                strength.assign(smoothstep(-0.2, 0.95, crest).mul(1.25).add(0.06));
+                hue.assign(mix(c.xyz, vec3(0.46, 1.16, 1.5), 0.67));
+                widthM.mulAssign(2.35);
+            })
+                .ElseIf(pattern.equal(6.0), () => {
+                    const sweep = sin(along.mul(0.37).sub(age.mul(1.45)));
+                    d.assign(across.abs().sub(sweep.abs().mul(spread).mul(2.35)));
+                    hue.assign(mix(c.xyz, vec3(1.65, 0.52, 0.18), 0.65));
+                });
+            const offset = d.div(widthM).toVar();
+            const lane = exp(offset.mul(offset).negate()).mul(smoothstep(0.0, 1.4, along)).mul(strength);
             const live = smoothstep(0.0, 0.25, age).mul(float(1.0).sub(smoothstep(4.0, 7.5, age)));
             const k = lane.mul(inLane).mul(live).mul(a.w);
             lay.addAssign(k);
-            tint.addAssign(c.xyz.mul(k));
+            tint.addAssign(hue.mul(k));
             // The lane's wind runs out along its heading: the stalks lie over away from the eye.
             push.addAssign(b.xy.mul(k));
         });
     });
-    return { lay: clamp(lay, 0.0, 1.0), tint, push };
+    return { lay: clamp(lay, 0.0, 1.0), tint: min(tint, vec3(1.65)), push };
 }
 
 /**
@@ -364,7 +395,10 @@ export function gustFrontAt(u, xz) {
 export function windCrestAt(u, xz) {
     const travel = dot(xz, vec2(0.82, 0.57)).sub(u.gust);
     const flank = dot(xz, vec2(-0.57, 0.82));
-    return sin(travel.mul(0.17).add(sin(flank.mul(0.065)).mul(1.15))).mul(0.5).add(0.5);
+    const bow = sin(flank.mul(0.132).sub(u.gust.mul(0.024))).mul(1.2);
+    const swell = sin(travel.mul(0.24).add(bow)).mul(0.5).add(0.5);
+    const ripple = sin(travel.mul(0.72).sub(flank.mul(0.15)).add(bow.mul(1.8))).mul(0.5).add(0.5);
+    return swell.mul(0.72).add(ripple.mul(0.28));
 }
 
 /**
@@ -383,7 +417,7 @@ export function gustAt(u, noise, xz, vertex = false) {
     // Beyond the fields the small crests are finer than the land pixels.
     const resolved = vertex ? float(1.0) : float(1.0).sub(smoothstep(160000.0, 1440000.0, dot(xz, xz)));
     const rolls = mix(float(0.88), crest.mul(0.6).add(0.52), resolved);
-    return broad.mul(rolls).add(crest.mul(0.17).mul(resolved)).mul(u.windStrength.min(1.4));
+    return broad.mul(rolls).add(crest.mul(0.26).mul(resolved)).mul(u.windStrength.min(1.4));
 }
 
 const PLOT_COS = Math.cos(PLOT.angle * DEG);
@@ -506,7 +540,8 @@ export function createLandMaterial(u, t) {
         isGrain.assign(mix(isGrain, float(0.45), knoll));
 
         // ── Light ──
-        const lit = lightSurface(u, t.noise, P, Nm, albedo);
+        const crownsAbove = crownShadeAt(t, xz);
+        const lit = lightSurface(u, t.noise, P, Nm, albedo, crownsAbove.sun);
         const col = lit.colour.toVar();
         // The sun ahead lights the field through the awns: a glow that follows the sun's gaps.
         const ahead = sunGlow(dot(view, u.sunDir)).mul(2.2).add(clamp(dot(view, u.sunDir), 0.0, 1.0).mul(0.25));
@@ -523,7 +558,7 @@ export function createLandMaterial(u, t) {
         col.addAssign(u.sun.mul(albedo).mul(front).mul(0.9));
         // ...and its gust crosses the last of the field to the eye: its crest blazes in the grain.
         col.addAssign(albedo.mul(u.sun.add(u.glow.mul(0.6))).mul(gate.blaze).mul(isGrain).mul(0.55));
-        col.mulAssign(herdShadeAt(u, t, xz, true));
+        col.mulAssign(herdShadeAt(u, t, xz, true).mul(crownsAbove.contact));
         return vec4(aerial(u, P, col), 1.0);
     })();
     return material;

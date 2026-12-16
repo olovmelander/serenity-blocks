@@ -98,7 +98,7 @@ const CHAFF_GOLD = Object.freeze([1, 0.82, 0.45]);
 /** Where a four-line tear aims: the sun's ray to this height over the gate (metres). */
 const GATE_TEAR_HEIGHT = 1800;
 /** The deck's drift (metres per second of clock): a constant wind aloft, from the west-south-west. */
-const DECK_WIND = Object.freeze([9.5, 3.2]);
+const DECK_WIND = Object.freeze([19.5, 6.4]);
 /**
  * The shafts before the fells: where each lands (degrees off the bearing to the gate, metres out),
  * how far and how fast it wanders, and its gap's radius (metres) and breathing rate.
@@ -712,16 +712,16 @@ export class GrainfieldsWorld {
             const d = Math.sqrt(r()) * gap.radius * 0.6;
             // A hard drop's crown: one in three goes out low and fast.
             const crown = gap.hard && i % 3 === 0;
-            const out = (crown ? 5 + r() * 5 : 0.5 + r() * 1.6) * lift;
+            const out = (crown ? 6 + r() * 6 : 0.5 + r() * 1.6) * lift;
             chaff.fly({
                 x: gap.footX + Math.cos(a) * d,
                 y,
                 z: gap.footZ + Math.sin(a) * d,
                 vx: Math.cos(a) * out,
-                vy: (crown ? 1.4 + r() * 2 : (gap.hard ? 6 : 4.2) * (0.6 + r())) * lift,
+                vy: (crown ? 1.4 + r() * 2 : (gap.hard ? 8.5 : 4.6) * (0.6 + r())) * lift,
                 vz: Math.sin(a) * out,
                 life: 3 + r() * 1.8,
-                size: (gap.hard ? 0.085 : 0.075) * (0.7 + r() * 0.8) * far,
+                size: (gap.hard ? 0.139 : 0.104) * (0.7 + r() * 0.8) * far,
                 rgb,
                 seed: r(),
                 time: this.time + r() * (gap.hard ? 0.18 : 0.5),
@@ -747,7 +747,7 @@ export class GrainfieldsWorld {
                 grow: (gap.hard ? 1.3 + r() * 1.1 : 1 + r() * 0.6) * far,
                 kind: CHAFF_KIND.puff,
                 rgb: gap.rgb,
-                pigment: gap.hard ? 0.12 : 0.25,
+                pigment: gap.hard ? 0.16 : 0.43,
                 seed: r(),
                 time: this.time + r() * (gap.hard ? 0.25 : 0.4),
             });
@@ -767,7 +767,7 @@ export class GrainfieldsWorld {
             const run = r();
             let along = 5 + run * run * 40;
             let across = (r() - 0.5) * tr.width * 0.48;
-            let lift = 1.8 + r() * 2.8;
+            let lift = 2.3 + r() * 3.2;
             let outward = 0;
             let beat = 0;
             if (backToBack) {
@@ -811,7 +811,7 @@ export class GrainfieldsWorld {
                 vy: lift,
                 vz: tr.hz * speed + sideZ * sideSpeed,
                 life: 2.6 + r() * 1.6,
-                size: 0.07 * (0.7 + r() * 0.8),
+                size: (0.088 + 0.013 * lines) * (0.7 + r() * 0.8),
                 rgb,
                 seed: r(),
                 // Thrown as the lane's head passes: nearest first.
@@ -855,7 +855,7 @@ export class GrainfieldsWorld {
                 grow: 0.95 + 0.024 * along + r() * 0.6,
                 kind: CHAFF_KIND.puff,
                 rgb: tr.rgb,
-                pigment: 0.35,
+                pigment: 0.48,
                 seed: r(),
                 time: birth + (depth > 0 ? 0.32 * (i % Math.min(4, depth + 1)) : 0),
             });
@@ -888,7 +888,7 @@ export class GrainfieldsWorld {
                 turn: devil.spin * (0.75 + r() * 0.5),
                 open: 0.15 + r() * 0.06,
                 life: (devil.height / climb) * (0.85 + r() * 0.25),
-                size: 0.08 * (0.7 + r() * 0.8),
+                size: 0.137 * (0.7 + r() * 0.8),
                 rgb,
                 seed: r(),
                 time: devil.at + born,
@@ -1000,7 +1000,7 @@ export class GrainfieldsWorld {
                 turn: side * (0.26 + r() * 0.42),
                 open: 0.16,
                 life: 7 + r() * 3,
-                size: (0.042 + r() * 0.036) * (1 + distance / 80),
+                size: (0.061 + r() * 0.058) * (1 + distance / 80),
                 rgb: i % 3 === 0 ? [0.92, 0.62, 0.24] : [1.18, 1.04, 0.72],
                 seed: r(),
                 time: this.time + 0.25 + along * 2.15 + (side + 1) * 0.22 + 0.32 * r(),
@@ -1164,7 +1164,14 @@ export class GrainfieldsWorld {
         // hollows fill first. Behind it the ridgelines separate again in the clearer air.
         const front = 0.64 * Math.sin(time * 0.032) + 0.36 * Math.sin(time * 0.071 + 1.6);
         const humid = smooth(-0.7, 0.85, front);
-        L.cover = clamp(L.cover + 0.09 * front * (1 - this.dusk), 0.08, 0.96);
+        // A passing squall has its own clock. Each turn of the sun meets it
+        // in a different place. Leave clear intervals between the rain bands.
+        const squall = smooth(0.1, 0.94, Math.cos(time * 0.040 - 0.57));
+        const summer = L.day * (1 - this.dusk);
+        const building = smooth(0.54, 0.92, L.cover);
+        const clearing = (1 - squall) * (0.084 + 0.10 * building);
+        L.cover = clamp(L.cover + 0.074 * front * (1 - this.dusk)
+            + summer * (0.35 * squall * (1 - building) * smooth(0.15, 0.45, L.dir[1]) - clearing), 0.08, 0.93);
         L.hazeDensity *= 0.65 + 0.28 * humid;
         L.mistDensity *= 0.60 + 0.72 * humid;
         // How hot play runs (once a frame, on the world's clock): see the header.
@@ -1206,13 +1213,10 @@ export class GrainfieldsWorld {
         this.breakShown = open;
         u.cover.value = clamp(L.cover + this.dusk * 0.25 - 0.5 * open, 0.05, 0.97);
         u.deckLo.value.set(deckThreshold(u.cover.value), deckThreshold(0.975));
-        // Rain hangs under the storm's core while the deck is heavy; a chain breaking the storm
-        // stops it, the storm closing at game over brings it back.
-        u.rain.value = smooth(0.78, 0.92, u.cover.value);
-        // The deck drifts and the gusts run with constant speeds (closed form: the clock times a
-        // constant; their strength, not their speed, follows the hour), and the hotter play runs,
-        // the faster: the deck races overhead and the gusts run over the barley (a lead on the
-        // closed form that only grows while play is hot; reduced motion lets a little of it through).
+        // A chain thins the cover and stops the rain. A squall amplifies it.
+        u.rain.value = smooth(0.75, 0.92, u.cover.value) * (0.4 + 0.6 * squall);
+        // Advance the weather with the clock. Integrate extra travel during hot
+        // play so the wind can settle without the cloud banks jumping backward.
         const motion = this.reducedMotion ? 0.3 : 1;
         this.deckLead += dt * (0.5 * level + 0.9 * fever) * motion;
         const ran = time + this.deckLead + this.lapseRun(time);
@@ -1249,7 +1253,7 @@ export class GrainfieldsWorld {
         // the deck's shade, so the shafts of the other gaps stand out against it.
         const wanderX = 70 * Math.sin(time * 0.023 + 0.4) + 30 * Math.sin(time * 0.061);
         const wanderZ = 60 * Math.sin(time * 0.017 + 1.9) + 25 * Math.sin(time * 0.047 + 0.8);
-        const gapRadius = 600 + 90 * Math.sin(time * 0.021);
+        const gapRadius = 860 + 140 * Math.sin(time * 0.021);
         // At the storm break the gap swings off the eye's line and back (SUN_GAP_SWING): the fields
         // round the eye stand now in its clear heart, now in its torn edge (sun and shade in patches
         // running with the deck), now and then in the deck's shade, where the locks' pools of sun
@@ -1262,24 +1266,23 @@ export class GrainfieldsWorld {
             gapRadius,
             1,
         );
-        // The storm's core lies out along the sun's bearing while the deck is heavy (the storm break):
-        // the fells and the middle distance in its shade, the sun looking through its own gap.
+        // A travelling rain band casts a wide shadow as it crosses the fells and far fields.
         const flat = Math.hypot(L.dir[0], L.dir[2]) || 1;
         u.stormCore.value.set(
-            EYE.x + (L.dir[0] / flat) * 11500,
-            EYE.z + (L.dir[2] / flat) * 11500,
-            9500,
+            EYE.x + (L.dir[0] / flat) * 3200 + Math.sin(time * 0.03 - 0.46) * 6100,
+            EYE.z - 8000 + (L.dir[2] / flat) * 2100,
+            7300,
             smooth(0.58, 0.78, L.cover) * (1 - this.breakShown),
         );
         // Gaps whose shafts stand in the air in front of the fells: each lands on the land at its
         // foot, kilometres out, and wanders across it; seen from the eye its column of lit air rises
         // toward the sun past the mountain's dark face. Strongest while the deck is heavy: the hole
         // is where the sun's ray through the landing point meets the deck.
-        const heavy = smooth(0.5, 0.72, L.cover) * (1 - this.dusk);
+        const heavy = smooth(0.39, 0.72, L.cover) * (1 - this.dusk);
         RAY_LANDINGS.forEach((landing, k) => {
             const at = this.rayLanding(time, k, this._ray);
             const liftK = Math.max(0, DECK.base - at[1]) / sy;
-            const radius = landing.radius * (1 + 0.28 * Math.sin(time * landing.breathe + k * 1.7));
+            const radius = landing.radius * (1.14 + 0.28 * Math.sin(time * landing.breathe + k * 1.7));
             u.tables.rays[k].set(at[0] + L.dir[0] * liftK, at[2] + L.dir[2] * liftK, radius, heavy);
         });
 
@@ -1295,10 +1298,10 @@ export class GrainfieldsWorld {
         this.updatePost(dt);
         for (const part of this.partList) part.update?.(time, dt, this);
         if (this.parts.herd && this.parts.grain) this.trample.press(this.parts.herd.horses, dt);
-        const { herd } = this.parts;
-        if (herd && this.herdShadow) {
+        const { herd, trees } = this.parts;
+        if ((herd || trees) && this.herdShadow) {
             const s = u.sunDir.value;
-            this.herdShadow.cast(herd.rig, herd.motions, [s.x, s.y, s.z], groundHeight);
+            this.herdShadow.cast(herd?.rig, herd?.motions, [s.x, s.y, s.z], groundHeight, trees?.casters);
             const w = this.herdShadow.window;
             u.herdShadow.value.set(w.x, w.z, w.span);
         }
@@ -1366,9 +1369,9 @@ export class GrainfieldsWorld {
         post.flashColour = L.glow;
     }
 
-    /** GPU work that must precede the frame (none: the deck's shadow is read in the shaders). */
     /** The world's own passes before the frame: the deck marched as a volume. */
     prerender(renderer, camera = this._camera) {
+        if (this.disposed) return;
         this.parts.sky?.render?.(renderer, camera);
     }
 

@@ -123,7 +123,7 @@ export class SakuraWorld {
         yield 'terrain';
         this.sky = new SakuraSky({ light, tier, rng });
         this.group.add(this.sky.group);
-        this.sky.build();
+        yield* this.sky.buildSteps();
         yield 'sky';
         this.backdrop = new SakuraBackdrop({
             light, fuji: assets.fuji, impostors: assets.impostors, tier, rng,

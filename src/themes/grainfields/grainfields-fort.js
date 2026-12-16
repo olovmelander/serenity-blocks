@@ -1,7 +1,7 @@
 /**
  * Grainfields — the ruin on the knoll.
  *
- * The old castle on its knoll in the vale (PLACES.fort), a kilometre and a half out and seen
+ * The old castle on its knoll in the vale (PLACES.fort), a kilometre out and seen
  * against Lapporten's gate a degree or two over the field's crest: a round tower split open, the
  * gatehouse where the path arrives, the keep turned three-quarters to the fields with sky through
  * its windows, a broken square tower, and a curtain wall breached round the crown. It is modelled
@@ -85,7 +85,13 @@ export function createFort(u, t, ruin) {
         const fill = u.fill.mul(N.y.mul(0.45).add(0.55)).add(u.bounce.mul(N.y.mul(-0.5).add(0.5)))
             .add(u.glow.mul(sunward.mul(sunward).mul(0.1)))
             .mul(seen);
-        const lit = albedo.mul(u.sun.mul(ndl).mul(sunlit).add(fill));
+        // Broken coping stones catch the western light even when the walls
+        // below are shaded. At night the silver light comes from the moon.
+        const skyline = smoothstep(5.0, 23.0, P.y.sub(baseY)).mul(seen);
+        const west = dot(N, u.sunDir).mul(0.52).add(0.48).max(0.0);
+        const edge = u.glow.mul(west).mul(0.76).add(u.fill.mul(0.58))
+            .add(vec3(0.62, 0.79, 1.0).mul(u.moon.w).mul(N.y.max(0.0)));
+        const lit = albedo.mul(u.sun.mul(ndl).mul(sunlit).add(fill).add(edge.mul(skyline)));
         return vec4(aerial(u, P, lit), 1.0);
     })();
     const mesh = new THREE.Mesh(ruin.geometry, material);

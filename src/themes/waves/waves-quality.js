@@ -8,7 +8,7 @@
  * lace         its field of foam cells (pixels across)
  * trace        1: reflections are traced inside the tube; 0: one environment lookup
  * caustics     the bars of light the moving roof lets through onto the face and the trough
- * clouds       octaves in the sky's cloud deck
+ * clouds       1 for the moving bank, 2 adds distant clouds, 3 also traces 3D billows
  * rings        refracting rings alive at once       ribbons   colour comets alive at once
  * droplets     the lip's standing rain              spray     pool for throws and splashes
  * mist         sheets of spindrift and spray        dolphins  the largest pod a chain can call

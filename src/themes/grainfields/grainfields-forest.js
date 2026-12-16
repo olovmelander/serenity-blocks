@@ -46,8 +46,6 @@ import { windCrestAt } from './grainfields-land.js';
 import { deckShadow } from './grainfields-tsl.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 
-const UP = new THREE.Vector3(0, 1, 0);
-
 /** treeSites' kinds by code, and the authored specimens of each. */
 export const TREE_SPECIES = Object.freeze(['larch', 'birch', 'spruce']);
 const SPECIMENS = Object.freeze({
@@ -63,9 +61,9 @@ const FOLIAGE_SPECIES = Object.freeze({ larch_tuft: 'larch', birch_sprig: 'birch
  * autumn's gold; the spruce near black-green; the birch's outer leaves the first to yellow.
  */
 const FOLIAGE_RAMPS = Object.freeze({
-    larch: [0x14230b, 0x2c4a16, 0x546f26, 0x93983f],
+    larch: [0x14271c, 0x415525, 0xac7421, 0xffca60],
     birch: [0x10260a, 0x264a12, 0x52771f, 0x9fa23a],
-    spruce: [0x050f08, 0x0b2010, 0x183517, 0x324d27],
+    spruce: [0x071c1c, 0x123732, 0x2d5a4a, 0x789475],
 });
 /**
  * How sprays answer the light and the wind: flutter (amount, floor), the glow's tint, its
@@ -74,13 +72,13 @@ const FOLIAGE_RAMPS = Object.freeze({
  */
 const FOLIAGE_LOOK = Object.freeze({
     larch: {
-        flutter: [0.035, 0.008], glow: [1.5, 1.28, 0.32], through: 0.72, sun: 0.3, ambient: 1.0,
+        flutter: [0.035, 0.008], glow: [1.45, 1.17, 0.64], through: 0.81, sun: 0.42, ambient: 1.0,
     },
     birch: {
         flutter: [0.07, 0.02], glow: [1.42, 1.38, 0.3], through: 0.72, sun: 0.28, ambient: 0.95,
     },
     spruce: {
-        flutter: [0.025, 0.005], glow: [1.5, 1.2, 0.3], through: 0.6, sun: 0.45, ambient: 1.05,
+        flutter: [0.025, 0.005], glow: [0.93, 1.24, 1.05], through: 0.51, sun: 0.48, ambient: 1.14,
     },
 });
 
@@ -340,10 +338,14 @@ function treeSway(u, {
     const treePhase = fract(base.x.mul(0.37).add(base.z.mul(0.71)));
     const up = clamp(positionLocal.y.sub(base.y).div(height.max(1.0)), 0.0, 1.2);
     const crest = windCrestAt(u, base.xz);
-    const rock = sin(u.time.mul(1.7).add(treePhase.mul(17.0)).add(phase.mul(6.283))).mul(0.26);
-    const lean = up.mul(up).mul(height).mul(u.windStrength).mul(crest.mul(0.018).add(rock.mul(0.011)).add(0.002))
-        .mul(sway.mul(0.6).add(0.4));
-    return vec3(u.windDir.x.mul(lean), 0.0, u.windDir.y.mul(lean));
+    // The trunk and all its sprays travel together. The short response of
+    // individual boughs lags the gust, especially at the top of the crown.
+    const beat = u.time.mul(1.34).add(treePhase.mul(17.0)).sub(up.mul(1.25));
+    const bend = crest.mul(0.019).add(sin(beat).mul(0.0048)).add(0.002);
+    const follow = sin(beat.mul(1.7).add(phase.mul(6.283))).mul(sway).mul(0.004);
+    const travel = up.mul(up).mul(height).mul(u.windStrength);
+    const lean = bend.add(follow).mul(travel);
+    return vec3(u.windDir.x.mul(lean), follow.mul(travel).mul(-0.45), u.windDir.y.mul(lean));
 }
 
 /** The light a crown or a trunk gets: the sun through the deck's gaps at its foot, and the sky. */
@@ -425,31 +427,44 @@ function foliageMaterial(u, t, kind, buffers) {
         const normal = normalize(mix(blade, bent.xyz, 0.65));
         // Each tree sits somewhere on its species' ramp; spray by spray it varies, and the open
         // side of the crown is lighter.
-        const tone = clamp(bent.w.mul(0.6).add(crown.w.sub(0.5).mul(0.26)).add(paint.g.sub(0.5).mul(0.22))
-            .add(crown.x.mul(0.22)), 0.0, 1.0);
+        // Autumn reaches the exposed tips first. Lower tiers hold their olive
+        // needles and the sheltered inner whorls stay cool through the low sun.
+        const height = clamp(P.y.sub(tree.y).div(tree.w.max(1.0)), 0.0, 1.0).toVar();
+        const outer = smoothstep(0.29, 0.95, crown.x).toVar();
+        const sprayTone = crown.w.sub(0.5).mul(0.19).add(paint.g.sub(0.5).mul(0.13));
+        const lightness = height.mul(0.21).add(outer.mul(0.21));
+        const tone = clamp(bent.w.mul(0.53).add(sprayTone).add(lightness), 0.0, 1.0);
         const leaf = ramp(FOLIAGE_RAMPS[species], tone);
         const albedo = mix(color(0x1a120d), leaf, paint.a).mul(paint.b);
-        // Sun through a needle or a leaf is a clear yellow-green, whatever the green in front of it.
+        // Transmitted sunlight takes the pigment of the needles or leaves.
         const glowing = pow(leaf, vec3(0.62)).mul(vec3(...look.glow));
         const sunlit = treeSun(u, t, tree.xyz, tree.w);
         const facing = dot(blade, u.sunDir);
         const wrap = clamp(dot(normal, u.sunDir).mul(0.6).add(0.4), 0.0, 1.0);
         const front = albedo.mul(wrap).mul(clamp(facing.abs().mul(2.2).add(0.45), 0.0, 1.0));
-        // Looking up the beam, every spray lights up.
+        // Only the outer sprays receive the full rim of transmitted sunlight.
         const ahead = clamp(dot(V, u.sunDir), 0.0, 1.0);
         const a2 = ahead.mul(ahead);
         const through = a2.mul(a2);
         const back = glowing.mul(paint.a).mul(paint.r.mul(0.6).add(0.4))
             .mul(through.mul(look.through).add(clamp(facing.negate(), 0.0, 1.0).mul(0.3)))
-            .mul(crown.x.mul(0.6).add(0.4));
+            .mul(outer.mul(0.82).add(0.18));
         const occlusion = crown.x.mul(0.8).add(0.2);
         // The outward, sky-facing tips catch a cooler highlight over the warm shaded boughs.
         const tipSky = crown.x.mul(paint.r).mul(clamp(normal.y.mul(0.55).add(0.45), 0.0, 1.0));
         const sky = u.fill.mul(normal.y.mul(0.35).add(0.65))
             .mul(vec3(1.0).add(vec3(0.06, 0.17, 0.3).mul(tipSky)))
             .add(u.bounce.mul(float(1.0).sub(normal.y).mul(0.3)));
-        const lit = front.add(back).mul(u.sun).mul(sunlit).mul(look.sun)
-            .add(albedo.mul(sky).mul(occlusion).mul(look.ambient).mul(1.3));
+        // Bent normals give the profile a sunward seam, with cool skylight
+        // in the gaps. Keep the evergreen's lit tips blue-green even at dusk.
+        const edge = clamp(dot(bent.xyz, u.sunDir).mul(0.56).add(0.53), 0.0, 1.0);
+        const glaze = species === 'spruce' ? vec3(0.26, 0.69, 0.78) : vec3(1.0, 0.87, 0.62);
+        const rim = u.glow.mul(glaze).mul(edge.mul(0.31).add(0.11))
+            .add(vec3(0.18, 0.25, 0.46).mul(u.moon.w));
+        const lit = front.mul(occlusion).add(back).mul(u.sun).mul(sunlit)
+            .mul(look.sun)
+            .add(albedo.mul(sky).mul(occlusion).mul(look.ambient).mul(1.64))
+            .add(glowing.mul(rim).mul(tipSky).mul(paint.a));
         return vec4(aerial(u, P, lit), 1.0);
     })();
     return material;
@@ -483,7 +498,8 @@ function spriteMaterial(u, t, impostors, tile, look, coverage) {
         const isBirch = smoothstep(0.25, 0.3, tile.w).mul(float(1.0).sub(smoothstep(0.7, 0.75, tile.w)));
         const bark = mix(color(0x2a1a12), color(0xcfc9ba), isBirch);
         const albedo = mix(bark, leaf, data.g).mul(data.r.mul(0.85).add(0.15));
-        const glowing = pow(leaf, vec3(0.62)).mul(vec3(1.48, 1.3, 0.32)).mul(data.g).mul(data.r);
+        const tint = mix(vec3(1.48, 1.3, 0.46), vec3(...FOLIAGE_LOOK.spruce.glow), smoothstep(0.7, 0.75, tile.w));
+        const glowing = pow(leaf, vec3(0.62)).mul(tint).mul(data.g).mul(data.r);
         const ahead = clamp(dot(V, u.sunDir), 0.0, 1.0);
         const a2 = ahead.mul(ahead);
         const sunlit = deckShadow(u, t.noise, P).mul(u.sunUp);
@@ -529,6 +545,7 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
         const x = sites[i];
         const z = sites[i + 2];
         const d = Math.hypot(x - EYE.x, z - EYE.z);
+        const age = Math.sin(x * 0.035 + z * 0.05) * 0.28 + (seed - 0.5) * 0.36;
         const entry = {
             x,
             y: groundHeight(x, z) - 0.15,
@@ -538,7 +555,8 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
             seed,
             d,
             yaw: seed * Math.PI * 14,
-            tone: clamp01(0.5 + Math.sin(x * 0.035 + z * 0.05) * 0.28 + (seed - 0.5) * 0.36),
+            lean: sites[i + 7],
+            tone: clamp01(species === 'spruce' ? 0.52 + age * 0.32 : 0.5 + age),
         };
         // A tree the crest hides from crown to foot is not drawn at all.
         if (!visible(x, entry.y, z, entry.height)) continue;
@@ -573,7 +591,7 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
         mesh.name = `GrainfieldsBark ${key}`;
         trees.forEach((tree, index) => {
             dummy.position.set(tree.x, tree.y, tree.z);
-            dummy.rotation.set(0, tree.yaw, 0);
+            dummy.rotation.set(0, tree.yaw, tree.lean, 'ZYX');
             dummy.scale.setScalar(tree.scale);
             dummy.updateMatrix();
             mesh.setMatrixAt(index, dummy.matrix);
@@ -604,7 +622,7 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
     const buckets = new Map();
     const position = new THREE.Vector3();
     const rotation = new THREE.Quaternion();
-    const yaw = new THREE.Quaternion();
+    const casters = [];
     const bentNormal = new THREE.Vector3();
     const scale = new THREE.Vector3();
     const matrix = new THREE.Matrix4();
@@ -617,16 +635,34 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
         const tree = placements[treeIndex];
         const asset = assets.trees[tree.name];
         const { sites: crownSites } = asset;
-        const keep = Math.min(1, sprays * sprayShare(tree.d));
+        // The spruce by the track has no neighbours to fill holes when
+        // thinning for small screens. Preserve its profile on every tier.
+        const nearField = tree.d < 180;
+        const isolated = tree.species === 'spruce' && nearField;
+        const keep = Math.min(1, isolated ? Math.max(0.72, sprays) : sprays * sprayShare(tree.d));
         const grow = (1 / keep) ** 0.36;
-        yaw.setFromAxisAngle(UP, tree.yaw);
+        dummy.rotation.set(0, tree.yaw, tree.lean, 'ZYX');
+        const orientation = dummy.quaternion;
+        // A sparse sample of the actual boughs, before quality thinning, for
+        // the sun projection over the barley. Far belts shade their own floor.
+        const crown = nearField ? [] : null;
+        if (crown) {
+            casters.push({
+                x: tree.x, z: tree.z, height: tree.height, crown,
+            });
+        }
         for (let i = 0; i < crownSites.count; i += 1) {
-            if (keepHash(i, treeIndex + 1) > keep) continue;
-            position.fromArray(crownSites.position, i * 3).multiplyScalar(tree.scale).applyQuaternion(yaw);
+            const kept = keepHash(i, treeIndex + 1) <= keep;
+            const casts = crown && i % 4 === 0;
+            if (!kept && !casts) continue;
+            position.fromArray(crownSites.position, i * 3).multiplyScalar(tree.scale).applyQuaternion(orientation);
             position.x += tree.x;
             position.y += tree.y;
             position.z += tree.z;
-            const size = crownSites.scale[i] * tree.scale * grow;
+            const radius = crownSites.scale[i] * tree.scale;
+            if (casts) crown.push(position.x, position.y - tree.y, position.z, radius);
+            if (!kept) continue;
+            const size = radius * grow;
             if (!visible(position.x, position.y, position.z, size * 1.2)) {
                 stats.culled += 1;
                 continue;
@@ -641,11 +677,11 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
                 });
             }
             const bucket = buckets.get(key);
-            rotation.fromArray(crownSites.rotation, i * 4).premultiply(yaw);
+            rotation.fromArray(crownSites.rotation, i * 4).premultiply(orientation);
             matrix.compose(position, rotation, scale.setScalar(size));
             bucket.matrices.push(...matrix.elements);
             bucket.crown.push(crownSites.sky[i], crownSites.sway[i], crownSites.phase[i], crownSites.hue[i]);
-            bentNormal.fromArray(crownSites.bent, i * 3).applyQuaternion(yaw);
+            bentNormal.fromArray(crownSites.bent, i * 3).applyQuaternion(orientation);
             bucket.bent.push(bentNormal.x, bentNormal.y, bentNormal.z, tree.tone);
             bucket.tree.push(tree.x, tree.y, tree.z, asset.height * tree.scale);
             bucket.distance.push(Math.hypot(position.x - EYE.x, position.z - EYE.z));
@@ -734,6 +770,7 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
     return {
         mesh: meshes[0] || null,
         meshes,
+        casters,
         stats,
         update() {},
         dispose() {

@@ -88,32 +88,38 @@ function ambientMaterial(u, t) {
         const dist = exp(mix(float(Math.log(AMBIENT.near)), float(Math.log(AMBIENT.far)), h1));
         const bearing = h2.sub(0.5).mul((2 * AMBIENT.bearing * Math.PI) / 180);
         const home = vec2(sin(bearing).mul(dist).add(EYE.x), cos(bearing).mul(dist).negate().add(EYE.z));
-        const speed = mix(float(1.2), float(3.4), h3).mul(u.windStrength.add(0.3));
-        const run = fract(u.time.mul(speed).div(AMBIENT.span).add(h4)).sub(0.5).mul(AMBIENT.span);
+        const speed = mix(float(1.2), float(3.4), h3);
+        // Follow integrated travel. Multiplying absolute time by the current
+        // gale speed used to teleport the dust whenever play changed the wind.
+        const run = fract(u.gust.mul(0.14).mul(speed).div(AMBIENT.span).add(h4)).sub(0.5).mul(AMBIENT.span);
         const across = vec2(u.windDir.y.negate(), u.windDir.x);
         const wobble = sin(u.time.mul(mix(float(0.7), float(1.6), h2)).add(h1.mul(40.0))).mul(1.2);
         const xz = home.add(u.windDir.mul(run)).add(across.mul(wobble));
         const height = mix(float(AMBIENT.low), float(AMBIENT.high), h3.mul(h3))
             .add(sin(u.time.mul(1.3).add(h4.mul(30.0))).mul(0.35));
-        const centre = vec3(xz.x, float(EYE.y - 1.45).add(height), xz.y);
-        const size = mix(float(0.004), float(0.012), h4);
+        const centre = vec3(xz.x, float(EYE.ground).add(height), xz.y);
+        // A few low lights remain among the ears when the game settles into dusk.
+        const lantern = u.dusk.mul(smoothstep(0.55, 0.84, h4)).mul(smoothstep(1.9, 4.8, height).oneMinus());
+        const size = mix(float(0.004), float(0.012), h4).add(lantern.mul(0.051));
         const sprite = billboard(u, centre, size);
         const light = glint(u, t, centre);
         // Fade in and out at the ends of the run, and with distance.
-        const edge = smoothstep(0.5, 0.38, run.div(AMBIENT.span).abs());
-        const fade = edge.mul(smoothstep(AMBIENT.far, AMBIENT.far * 0.6, sprite.dist));
+        const edge = smoothstep(0.38, 0.5, run.div(AMBIENT.span).abs()).oneMinus();
+        const fade = edge.mul(smoothstep(AMBIENT.far * 0.6, AMBIENT.far, sprite.dist).oneMinus());
         // Chaff gold, the odd seed of down white; brighter the smaller the true size (a glint).
         const tone = mix(vec3(1.0, 0.78, 0.42), vec3(1.0, 0.97, 0.9), smoothstep(0.82, 0.9, h1));
         const flicker = sin(u.time.mul(mix(float(4.0), float(9.0), h3)).add(h2.mul(60.0))).mul(0.35).add(0.65);
         const cover = size.div(sprite.s).mul(size.div(sprite.s));
-        vGlow.assign(vec4(tone.mul(light.sunlit.mul(light.phase).add(0.04)).mul(fade).mul(flicker).mul(cover.mul(0.7).add(0.3)), 1.0));
+        const sunlight = tone.mul(light.sunlit.mul(light.phase).add(0.04)).mul(flicker);
+        const firefly = vec3(2.4, 2.6, 0.42).mul(lantern).mul(sin(u.time.mul(1.7).add(h1.mul(35.0))).mul(0.4).add(0.6));
+        vGlow.assign(vec4(sunlight.add(firefly).mul(fade).mul(cover.mul(0.7).add(0.3)), 1.0));
         return sprite.at;
     })();
     const shape = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
         return exp(dot(q, q).mul(-3.2));
     });
-    material.colorNode = Fn(() => vec4(vGlow.xyz.mul(u.sun).mul(shape()).mul(0.32), 0.0))();
+    material.colorNode = Fn(() => vec4(vGlow.xyz.mul(u.sun.add(vec3(0.66, 0.45, 0.13).mul(u.moon.w))).mul(shape()).mul(0.185), 0.0))();
     material.outputNode = vec4(material.colorNode.xyz, 0.0);
     return material;
 }

@@ -241,10 +241,15 @@ export class MoonlitGreenhousePost {
             const L = luma(T);
             // The night's grade: a cool lift in the darks (never flat black), its tint in the lights.
             const lo = float(1.0).sub(smoothstep(0.0, 0.28, L));
-            T.assign(T.add(this.uGradeShadow.mul(lo).mul(0.22)));
+            T.assign(T.add(this.uGradeShadow.mul(lo).mul(0.072)));
             const hi = smoothstep(0.4, 1.0, L);
             T.mulAssign(mix(vec3(1.0), this.uGradeLight, hi.mul(0.7)));
-            T.assign(mix(vec3(luma(T)), T, 1.1));
+            // Preserve the midnight blacks under the glass. Lift the half-lit leaves and copper
+            // separately so their relief survives the shoulder on a bright night.
+            const body = smoothstep(0.004, 0.19, L);
+            T.mulAssign(mix(vec3(0.44, 0.62, 0.84), vec3(1.34, 1.34, 1.36), body));
+            T.mulAssign(float(1).sub(hi.mul(0.25)));
+            T.assign(mix(vec3(luma(T)), T, 1.22));
             // Vignette, measured from the frame.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.15, length(cv.mul(1.5)));
@@ -339,7 +344,7 @@ export class MoonlitGreenhousePost {
             // grain turn it into a soft mottle. Interleaved gradient noise left a diagonal hatch
             // across the beams on the tiers that march few steps.
             const jitter = mgHash21(floor(screenCoordinate.xy));
-            const t = stepLen.mul(jitter.mul(0.85).add(0.075)).toVar();
+            const t = stepLen.mul(jitter.mul(0.36).add(0.32)).toVar();
             const light = vec3(0.0).toVar();
             const through = float(1.0).toVar();
             const cosMoon = dot(dir, U.moon);
@@ -348,8 +353,23 @@ export class MoonlitGreenhousePost {
             const moonCol = night.moonlight.mul(U.moonLight).mul(phase).mul(this.uShafts)
                 .mul(float(1.12).sub(U.weather.x.mul(0.45)))
                 .toVar();
-            const waterMist = U.weather.y.mul(1.4).add(0.34).mul(TUNE.airLow).toVar();
-            const toClerestory = U.moon.xz.div(max(U.moon.y, 0.16)).toVar();
+            const waterMist = U.weather.y.mul(1.28).add(U.garden.x.mul(0.64)).add(0.29).mul(TUNE.airLow)
+                .toVar();
+            // The light escapes between palm fronds. Each gap lies in a
+            // plane parallel to the incoming light. Evaluate its bearing just once per ray,
+            // then integrate the shadows of the actual canopy and bars along that ray.
+            const across = dot(dir, U.moonRight);
+            const down = dot(dir, U.moonUp).negate();
+            const reach = max(length(vec2(across, down)), 0.001).toVar();
+            const slope = across.div(reach).add(sin(U.time.mul(0.14)).mul(U.garden.w).mul(0.038)).toVar();
+            const gap = (bearing, width) => float(1).sub(smoothstep(0, width, abs(slope.sub(bearing))));
+            const cuts = gap(0.72, 0.116).mul(U.garden.z.mul(0.86).add(0.55))
+                .add(gap(0.574, 0.052).mul(float(1.13).sub(U.garden.z.mul(0.76))))
+                .add(gap(0.46, 0.102).mul(0.55))
+                .add(gap(0.845, 0.043).mul(0.55));
+            const beams = cuts.mul(smoothstep(0.01, 0.14, down))
+                .mul(float(1).sub(smoothstep(0.45, 0.96, reach))).mul(U.garden.y.mul(1.17).add(0.74))
+                .toVar();
             Loop(steps, () => {
                 const p = eye.add(dir.mul(t)).toVar();
                 const drift = vec2(U.time.mul(0.004), U.time.mul(-0.002));
@@ -368,12 +388,12 @@ export class MoonlitGreenhousePost {
                 const soft = stepLen.mul(TUNE.airSoft).toVar();
                 let lit = mgMoonlightBay(p, U.moon, soft, U.moonBay).mul(mgCanopy(p, U.moon, U, soft));
                 if (TUNE.airContrast !== 1) lit = lit.pow(TUNE.airContrast);
-                // Two clear strips among the leaf-shaped panes send narrow, oblique
+                // Clear strips among the leaf-shaped panes send narrow, oblique
                 // shafts through the haze. The existing iron and canopy still occlude them.
-                const aperture = p.xz.add(toClerestory.mul(float(8).sub(p.y)));
-                const shaft = float(1).sub(smoothstep(0.24, 1.45, abs(abs(aperture.x.add(5.6)).sub(0.96))));
-                const bay = float(1).sub(smoothstep(5, 18, abs(aperture.y.add(15))));
-                lit = lit.mul(shaft.mul(bay).mul(1.27).add(0.76));
+                const span = t.mul(reach);
+                const cut = beams.mul(smoothstep(0.14, 1.16, span))
+                    .mul(float(1).sub(smoothstep(4, 9.5, span)));
+                lit = lit.mul(cut.mul(3.75).add(0.26));
                 // The lanterns' glow in the mist.
                 const warm = vec3(0.0).toVar();
                 Loop({
@@ -393,8 +413,8 @@ export class MoonlitGreenhousePost {
                     glow.addAssign(b.xyz.mul(a.w.div(dot(d, d).mul(3.0).add(0.3))));
                 });
                 const local = moonCol.mul(lit)
-                    .add(night.mist.mul(TUNE.airMist))
-                    .add(night.lantern.mul(warm).mul(U.lanternGain).mul(0.12 * TUNE.lampAir))
+                    .add(night.mist.mul(low.mul(0.32).add(TUNE.airMist)))
+                    .add(night.lantern.mul(warm).mul(U.lanternGain).mul(0.26 * TUNE.lampAir))
                     .add(glow.mul(0.06));
                 const absorb = density.mul(stepLen);
                 light.addAssign(local.mul(absorb).mul(through));

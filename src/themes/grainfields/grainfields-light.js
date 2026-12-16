@@ -73,9 +73,9 @@ export function skyColour(u, dir, { withSun = true } = {}) {
     const e = max(up, 0.0);
     // Clean blue overhead through the gaps, a pale bright band low down (the light coming in
     // under the storm's far edge), warmer toward the sun.
-    const mid = u.zenith.mul(1.7).add(u.fill.mul(0.35));
+    const mid = u.zenith.mul(1.55).add(u.fill.mul(0.09));
     const high = mix(mid, u.zenith, smoothstep(0.05, 0.75, e));
-    const band = exp(e.mul(float(9.0).sub(clamp(mu, 0.0, 1.0).mul(3.5))).negate());
+    const band = exp(e.mul(float(10.0).sub(clamp(mu, 0.0, 1.0).mul(2.6))).negate());
     const base = mix(high, u.horizon, band).toVar();
     base.addAssign(u.haze.mul(exp(abs(up).mul(38.0).negate())).mul(0.25));
     // The sun's aureole, strongest low in the sky: tight round the disc (the haze's forward
@@ -86,7 +86,7 @@ export function skyColour(u, dir, { withSun = true } = {}) {
     const m64 = m16.mul(m16).mul(m16).mul(m16);
     // The bright aureole hugs the disc. A restrained broad lobe leaves room for blue
     // between the sunlit cloud edges, especially when the storm opens into evening.
-    const aureole = m4.mul(0.035).add(m16.mul(0.13)).add(m64.mul(m64).mul(0.92));
+    const aureole = m4.mul(0.018).add(m16.mul(0.064)).add(m64.mul(m64).mul(0.80));
     const glow = aureole.mul(u.glow).mul(smoothstep(-0.12, 0.02, up)).mul(exp(e.mul(-2.6)).mul(0.5).add(0.5));
     base.addAssign(glow.mul(mix(float(1.0), float(0.45), u.day.oneMinus())));
     // The twilight wedge: the sun below the horizon still lights the band above where it set.
@@ -95,7 +95,7 @@ export function skyColour(u, dir, { withSun = true } = {}) {
     if (withSun) {
         // The disc: 0.27° radius, limb darkened.
         const r = max(float(1.0).sub(mu), 0.0).sqrt().mul(1.41421);
-        const cos = float(0.0047);
+        const cos = float(0.0065);
         const disc = float(1.0).sub(smoothstep(cos.mul(0.82), cos, r));
         const limb = float(0.55).add(float(0.45).mul(float(1.0).sub(r.div(cos)).clamp(0.0, 1.0).sqrt()));
         base.addAssign(u.sun.mul(disc).mul(limb).mul(5.2).mul(u.sunUp));

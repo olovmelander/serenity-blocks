@@ -143,7 +143,7 @@ const captureThemes = [
         'greenhouse',
         'Moonlit Greenhouse',
         'glass, iron, floor, lanterns, palms, ferns, leaves, vines, orchids, water, pads, reeds, '
-        + 'fireflies, moths, motes, dew, blooms, queen, glows'],
+        + 'fireflies, moths, luna, motes, dew, blooms, queen, tendrils, glows'],
 
     ['nebula-flow', 'nebulaFlow', 'Star Cradle', 'nebula, stars, births, aura, jets, flights, blades'],
 

@@ -316,8 +316,8 @@ const COAT_ORDER = [0, 2, 1, 3, 4, 0, 1, 2, 3];
 // Scatter the adults in depth on the opening pasture, leaving the near horse a clear
 // profile over the barley. Offsets in fractions of the pasture radius, with seeded jitter.
 const OPENING = [
-    [-0.73, -0.24], [0.09, -0.02], [-0.55, 0.1], [-0.19, -0.58],
-    [-0.51, 0.52], [0.46, 0.02], [-0.02, 0.41],
+    [-0.81, -0.16], [0.10, -0.29], [-0.58, 0.053], [-0.22, -0.64],
+    [-0.62, 0.79], [0.55, -0.46], [-0.35, 0.32],
 ];
 
 /**
@@ -336,7 +336,7 @@ const BUSINESS = Object.freeze({
     shake: Object.freeze({ time: [1.2, 1.8], weight: 0.5, foal: 0.3 }),
     stamp: Object.freeze({ time: [0.9, 1.4], weight: 0.6, foal: 0.2 }),
     yawn: Object.freeze({ time: [2.2, 3.2], weight: 0.25, foal: 0.1 }),
-    nurse: Object.freeze({ time: [6, 14], weight: 0, foal: 3 }),
+    nurse: Object.freeze({ time: [9, 16], weight: 0, foal: 3 }),
     frolic: Object.freeze({ time: [3.5, 7], weight: 0, foal: 1.2 }),
 });
 const BUSINESS_KEYS = Object.keys(BUSINESS);
@@ -453,7 +453,7 @@ export function createHerdSim({ count = 9, seed = 0x40e5, view = DEFAULT_VIEW } 
                 // The quiet business, its spot and its clock; whether it grazes the verge's grass.
                 business: watching ? 'look' : 'graze',
                 businessSince: 0,
-                businessUntil: rng() * 8,
+                businessUntil: (watching ? 6.5 : 0) + rng() * 8,
                 spotX: x,
                 spotZ: z,
                 // Grazing's slow line, and the teat a nursing foal reaches for (world x, height, z).

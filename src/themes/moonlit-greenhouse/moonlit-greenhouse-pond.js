@@ -72,23 +72,23 @@ export const POND_LOOK = {
     // The mirror: its least reflectance (looking steeply down); Schlick's term rises from it to 1.
     mirrorFloor: 0.26,
     // The fine ripple: its slope gain on the noise's gradient, and noise tiles per metre.
-    ripple: 0.0025,
+    ripple: 0.0033,
     rippleScale: 0.3,
     // The water's own colour (black-green) and the moonlight its murk scatters under the beams.
     body: Object.freeze([0.0018, 0.014, 0.018]),
     murk: 0.014,
     // The lanterns' and the blooms' images in the water.
-    lanternImage: 1.5,
+    lanternImage: 2.45,
     bloomImage: 0.5,
     // The Queen's glow on the water: its half-width (× her radius) and its brightness.
     queenWidth: 0.35,
     queenImage: 0.6,
     // The rings: their slope, the band of their colour, the plankton they wake.
     ringSlope: 0.11,
-    ringBand: 0.34,
+    ringBand: 0.64,
     plankton: 2.6,
     // The plankton's resting glitter, and the fish that rise now and then at rest.
-    glitter: 0.45,
+    glitter: 0.92,
     rising: 0.42,
     // The pads' lift and tilt as a ring runs under them (multiples of the water's own).
     padLift: 4.5,
@@ -1044,8 +1044,9 @@ export function createWater({
             const q = vec2(endHit.x, max(endHit.y.sub(3.18), 0));
             const radius = length(q);
             const glow = float(1).sub(smoothstep(2.15, 2.85, radius));
-            const hue = mix(night.lantern, night.glow, smoothstep(3.1, 5.1, endHit.y).mul(0.56));
-            house.addAssign(hue.mul(U.lanternGain).mul(glow).mul(float(1).sub(endIron.mul(0.63))).mul(0.32));
+            const jewel = mix(vec3(1, 0.17, 0.14), night.glow, smoothstep(0.2, 1.55, abs(endHit.x)));
+            const hue = mix(night.lantern, jewel, smoothstep(1.7, 5.1, endHit.y).mul(0.72));
+            house.addAssign(hue.mul(U.lanternGain).mul(glow).mul(float(1).sub(endIron.mul(0.74))).mul(0.68));
         });
         // ── What stands in the house, along the same ray, all dark as reflections are.
         // The palms' crowns: the canopy read along the mirrored ray.
@@ -1180,7 +1181,7 @@ export function createWater({
             const e = mh.mul(mh).div(bh.mul(bh)).add(mv.mul(mv).div(bv.mul(bv)));
             pale.addAssign(exp(e.negate()).mul(sqrt(bh.div(bv))));
         });
-        const lilyImages = mix(night.moonDisc, vec3(0.93, 0.61, 0.86), 0.5).mul(pale).mul(0.12);
+        const lilyImages = mix(night.moonDisc, vec3(0.98, 0.23, 0.55), 0.78).mul(pale).mul(0.52);
         // ── Fresnel: steeply down mostly the water's own body, toward the far end all mirror.
         const cosI = clamp(dot(n, v.negate()), 0.0, 1.0);
         const g1 = float(1.0).sub(cosI);
@@ -1226,10 +1227,19 @@ export function createWater({
         const woken = smoothstep(energy.mul(0.38), energy.mul(0.38).sub(0.04), pick).mul(flick.mul(0.7).add(0.3))
             .mul(hc.y.mul(hc.y).mul(0.8).add(0.2));
         const plankton = night.glow.mul(spot).mul(rest.mul(L.glitter).add(woken.mul(L.plankton)));
-        const currentLight = night.glow.mul(channel.pow2()).mul(U.weather.y.mul(0.013).add(0.004)).mul(vis);
+        // Small wind ripples break the light along the moving current.
+        const lace = sin(p.z.mul(12).add(fine.x.mul(450)).sub(t.mul(1.08)).add(current.mul(4)));
+        const broken = smoothstep(0.38, 0.94, lace).mul(hc.y.mul(0.3).add(0.68));
+        const silk = channel.mul(broken.mul(0.54).add(0.29)).mul(U.garden.z.mul(0.064).add(0.031));
+        const currentLight = night.glow.mul(silk).mul(vis.mul(0.54).add(0.46));
+        const edge = smoothstep(1.15, 2.52, abs(p.x));
+        const caustic = night.moonlight.mul(broken).mul(edge).mul(spot.mul(0.39).add(0.027))
+            .mul(U.moonLight)
+            .mul(vis);
         const colour = body.add(currentLight).mul(float(1.0).sub(mirror))
             .add(house.add(lampImages).add(bloomImages).add(lilyImages).add(queenImage)
                 .mul(mirror))
+            .add(caustic)
             .add(band.mul(L.ringBand))
             .add(plankton);
         return vec4(colour, 1.0);
@@ -1424,8 +1434,13 @@ export function* createPadsSteps({
         const beads = dew(local, seed, vis, foot, p).mul(select(part.lessThan(0.5), float(1.0), float(0.0)));
         // Under a puddle the leaf is darker (wet), and no dew stands on the water.
         const under = float(1.0).sub(puddle.mul(0.35));
-        const bounce = floorCol.mul(0.14).mul(float(1).sub(puddle)).mul(select(part.lessThan(0.5), 1, 0));
-        return vec4(lit.add(bounce).mul(under).add(ruby).add(sheen)
+        const bounce = floorCol.mul(0.32).mul(float(1).sub(puddle)).mul(select(part.lessThan(0.5), 1, 0));
+        const lip = smoothstep(0.78, 1.0, hRim);
+        const copper = mix(vec3(0.32, 0.032, 0.068), night.lantern, lip.mul(0.68));
+        const rim = copper.mul(ribs.mul(0.17).add(lip.mul(0.38)).add(0.07))
+            .mul(gate(part.greaterThan(0.5))).mul(mottle.mul(0.7).add(0.54)).mul(U.moonLight);
+        return vec4(lit.add(bounce).mul(under).add(rim).add(ruby)
+            .add(sheen)
             .add(beads.mul(float(1.0).sub(puddle))), 1.0);
     })();
     add(buildVictoriaGeometry(plan.pads, detail.victoria), victoria, 'moonlit-greenhouse-pads-victoria', 4);
@@ -1479,7 +1494,7 @@ export function* createPadsSteps({
         const glints = lanternGlints(p, r, U, 0.035).mul(0.35);
         const sheen = skyish.mul(fres).add(moonGlint.add(glints).mul(fres.mul(2.0).add(0.1)));
         const beads = dew(local, seed, vis, foot, p);
-        return vec4(lit.add(sheen).add(beads), 1.0);
+        return vec4(lit.add(albedo.mul(0.18)).add(sheen).add(beads), 1.0);
     })();
     add(buildLilyPadGeometry(plan.pads, detail.lily), lily, 'moonlit-greenhouse-pads-lily', 4);
     if (clock.due()) {
@@ -1517,12 +1532,15 @@ export function* createPadsSteps({
         const lit = mgSurface(p, n, albedo, U, { soft: foot, vis, view: v });
         // Faintly luminous: the petals hold a cool light, more toward the heart and breathing
         // slowly; the heart's gold glows; the moon behind a petal lights it through.
-        const breathe = sin(U.time.mul(0.6).add(seed.mul(30.0))).mul(0.2).add(0.8);
+        const ripple = sin(U.time.mul(0.46).add(p.z.mul(0.89)).add(seed.mul(5.8)));
+        const breathe = ripple.mul(0.16).add(U.garden.z.mul(0.45)).add(0.8).add(U.queen.x.mul(0.47));
         const coolWhite = mix(night.moonDisc, vec3(0.9, 0.95, 1.0), 0.5);
-        const petalGlow = mix(white, coolWhite, s.mul(0.42)).mul(float(1.0).sub(s.mul(0.38)))
-            .mul(float(1.0).sub(abs(c).mul(0.35))).mul(0.28);
-        const sepalGlow = coolWhite.mul(0.012).mul(select(inside, float(1.0), float(0.0)));
-        const heart = gold.mul(0.56);
+        const edge = smoothstep(0.7, 1, abs(c));
+        const throat = mix(vec3(1.0, 0.28, 0.045), vec3(0.91, 0.064, 0.29), smoothstep(0.06, 0.48, s));
+        const petalGlow = mix(throat, coolWhite, smoothstep(0.36, 1, s))
+            .mul(n.y.mul(0.15).add(0.45).add(edge.mul(0.29))).mul(s.mul(0.64).add(0.68));
+        const sepalGlow = coolWhite.mul(0.042).mul(select(inside, float(1.0), float(0.42)));
+        const heart = gold.mul(2.35);
         const glow = select(isStamen, heart, select(isSepal, sepalGlow, petalGlow)).mul(breathe);
         const through = clamp(dot(v, U.moon), 0.0, 1.0);
         const lightThrough = albedo.mul(night.moonlight).mul(vis).mul(U.moonLight)
@@ -1654,7 +1672,11 @@ export function* createReedsSteps({ tier, U, plan }) {
         const sheen = moon.mul(vec3(0.6, 0.5, 0.4)).mul(velvet.mul(velvet).mul(0.06)).mul(gate(isHead));
         // The plumes: the moon through their fine strands, a silvery haze.
         const feather = moon.mul(vec3(0.94, 0.78, 0.61)).mul(backlit.mul(0.14).add(0.023)).mul(gate(isPlume));
-        return vec4(lit.add(rim).add(sheen).add(feather), 1.0);
+        const silk = gate(isHead.or(isPlume)).mul(velvet.mul(0.24).add(0.067));
+        const strawLight = night.lantern.mul(silk.add(edge.mul(0.046).mul(s))).mul(U.lanternGain);
+        const waterLight = night.glow.mul(midrib.mul(0.026).mul(gate(isLeaf))).mul(ao);
+        return vec4(lit.add(rim).add(sheen).add(feather).add(strawLight)
+            .add(waterLight), 1.0);
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'moonlit-greenhouse-reeds';

@@ -167,6 +167,36 @@ describe('Grainfields atmosphere: the world', () => {
         world.seek(10);
     });
 
+    it('moves the storm through the valley and clears the rain independently of solar time', () => {
+        const sample = (time) => {
+            world.seek(time);
+            world.updateCamera(camera, { time, delta: 0 });
+            world.update({ time, delta: 0 }, camera);
+            return {
+                rain: world.u.rain.value,
+                cover: world.u.cover.value,
+                x: world.u.stormCore.value.x,
+                sun: world.u.sunDir.value.toArray(),
+            };
+        };
+        try {
+            world.setCaptureOverrides({ hour: STORM });
+            const first = sample(10);
+            const clearing = sample(113);
+            const next = sample(171);
+            expect(first.rain).toBeGreaterThan(0.65);
+            expect(clearing.rain).toBeLessThan(0.05);
+            expect(clearing.cover).toBeLessThan(first.cover - 0.1);
+            expect(next.rain).toBeGreaterThan(0.65);
+            expect(Math.abs(next.x - first.x)).toBeGreaterThan(1000);
+            expect(next.sun).toEqual(first.sun);
+            expect(sample(10)).toEqual(first);
+        } finally {
+            world.setCaptureOverrides({ hour: null });
+            world.seek(10);
+        }
+    });
+
     it('draws the close stand only under the portrait lens', () => {
         const { grain } = world.parts;
         expect(grain.close.length).toBeGreaterThan(0);

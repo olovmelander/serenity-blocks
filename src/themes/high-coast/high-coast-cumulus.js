@@ -1,134 +1,170 @@
 /**
- * High Coast — the cumulus banks on the horizon.
- *
- * A flat deck seen at a grazing angle is a row of dashes; real cumulus on the horizon are heaps
- * with height. Each bank is one camera-facing card out over the sea and the mainland, a heap of
- * billows: sphere impostors (a row along a flat base, towers above it) united by their height
- * above the card, eroded at the edges by the lattice noise. Each billow carries its own normal,
- * so a bank is lit like a solid: the sun's side bright in the hour's cloud light, the base and
- * the shadowed side in its shade colour, and, when the sun stands behind, a silver lining where
- * the heap is thin. The air between takes the rest (they stand twelve to thirty kilometres out).
+ * High Coast — cumulus over the sounds. Each bank has a broad condensation
+ * level and two rising columns. The field is continuous through the joins,
+ * including the light on the sheltered sides of the billows.
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn,
-    attribute,
-    cos,
-    positionLocal,
-    positionWorld,
-    sin,
-    clamp,
-    dot,
-    exp,
-    float,
-    floor,
-    int,
-    max,
-    mix,
-    normalize,
-    smoothstep,
-    sqrt,
-    uniformArray,
-    vec2,
-    vec3,
-    vec4,
+    Fn, If, Loop, attribute, dot, exp, float, floor, int, mix, normalize,
+    positionLocal, positionWorld, sin, smoothstep, texture, uniformArray, vec2, vec3, vec4,
 } from 'three/tsl';
 import { DEG, EYE, mulberry32 } from './high-coast-core.js';
 import { noise3 } from './high-coast-tsl.js';
 import { skyColour } from './high-coast-light.js';
 
-/** Billows per bank. */
-const BILLOWS = 26;
-/**
- * The soft union's width (in bank widths): billows flow into each other instead of creasing. At
- * 0.018 every billow kept its own outline and its own terminator, and a bank read as a pile of
- * balls; wide enough, neighbours merge into masses and only the silhouette keeps their lumps.
- */
-const SOFT = 0.05;
+// Bearing, range, condensation level, spread and headroom in metres.
+// The low sun travels between the inland weather and the seaward bank.
+// The first six carry the composition even on Minimal.
+const BANKS = [
+    [-29, 17600, 470, 8400, 2820],
+    [3, 17300, 530, 9470, 3560],
+    [28, 15900, 840, 6200, 3180],
+    [-12, 23200, 540, 9500, 2300],
+    [16, 32000, 340, 9400, 1570],
+    [-38, 14800, 1050, 6300, 3610],
+    [-12, 14400, 1350, 7200, 3020],
+    [43, 21700, 660, 10800, 3430],
+    [-4, 28800, 540, 7800, 2150],
+    [24, 24200, 3480, 5100, 1190],
+    [51, 17900, 750, 9200, 2400],
+    [-50, 20100, 680, 9600, 2640],
+];
 
-/** The banks: bearing (degrees right of the view axis), distance, base height, width, height. */
 export function cumulusBanks(count = 9, seed = 0xc0b5) {
     const random = mulberry32(seed);
-    const banks = [];
-    // The golden band along the horizon (the sun sets near +21°, behind a gap between banks).
-    const bearings = [-30, -18, -6, 6, 33, 44, -42, 14, 56, -54, 26, 0].slice(0, count);
-    for (let i = 0; i < bearings.length; i++) {
-        banks.push({
-            bearing: bearings[i] + (random() - 0.5) * 6,
-            distance: 13000 + random() * 15000,
-            base: 360 + random() * 1130,
-            width: 5500 + random() * 4300,
-            height: 1950 + random() * 2300,
-            seed: random(),
-        });
-    }
-    return banks;
+    return BANKS.slice(0, count).map(([bearing, distance, base, width, height]) => ({
+        bearing, distance, base, width, height, seed: random(),
+    }));
 }
 
-/**
- * The billows of a bank in its own frame (x across 0..1 of its width, y up in widths), every one
- * kept inside its card: a flat-bottomed base row, a middle mass, towers off-centre, and small
- * turrets crowning them (the cauliflower).
- */
-function billowsFor(bank, random) {
-    const out = [];
+// The radius in each direction is stored as its reciprocal. Broad shoulders
+// carry the smaller rising domes. The top leans independently of the foot.
+function billowsFor(bank) {
+    const rand = mulberry32(Math.floor(bank.seed * 0x7fffffff));
+    const cells = [];
+    const cell = (x, y, rx, ry) => cells.push(new THREE.Vector4(x, y, 1 / rx, 1 / ry));
+    const summit = 0.34 + rand() * 0.32;
+    const side = summit > 0.5 ? -1 : 1;
+    const lean = (rand() - 0.45) * 0.14;
     const aspect = bank.height / bank.width;
-    const inside = (x, y, r) => [Math.min(1 - r - 0.07, Math.max(r + 0.07, x)), Math.min(aspect - r - 0.06, Math.max(r * 0.55, y)), r];
-    const baseCount = 8;
-    for (let k = 0; k < baseCount; k++) {
-        const r = 0.06 + random() * 0.04;
-        out.push(inside(0.12 + (0.76 * k) / (baseCount - 1) + (random() - 0.5) * 0.05, r * 0.6, r));
+    cell(0.5, 0.184, 0.35, 0.144);
+    for (let i = 0; i < 5; i++) {
+        const rise = 0.056 + rand() * 0.096;
+        cell(0.183 + i * 0.154 + rand() * 0.02, 0.128 + rise * 0.85, 0.066 + rand() * 0.065, rise);
     }
-    const centre = 0.32 + random() * 0.36;
-    const midCount = 8;
-    for (let k = 0; k < midCount; k++) {
-        const r = 0.065 + random() * 0.04;
-        out.push(inside(centre + (k / (midCount - 1) - 0.5) * 0.46 + (random() - 0.5) * 0.08, aspect * (0.22 + random() * 0.22), r));
-    }
-    // Towers: a column of overlapping billows that narrows upward, leaning a little.
-    const towers = 6;
-    const lean = (random() - 0.5) * 0.12;
-    for (let k = 0; k < towers; k++) {
-        const up = (k + random() * 0.5) / towers;
-        const r = (0.07 - 0.03 * up) * (0.85 + random() * 0.3);
-        out.push(inside(centre + lean * up + (random() - 0.5) * 0.16, aspect * (0.42 + 0.46 * up), r));
-    }
-    // Turrets crowning the towers: few, and never much smaller than a tower's billow.
-    for (let k = out.length; k < BILLOWS; k++) {
-        const r = 0.035 + random() * 0.025;
-        out.push(inside(centre + lean * 0.7 + (random() - 0.5) * 0.3, aspect * (0.4 + 0.55 * random()), r));
-    }
-    return out;
+    cell(summit, 0.326, 0.189, 0.244);
+    cell(summit + side * 0.17, 0.31, 0.123, 0.175 + rand() * 0.13);
+    cell(summit + side * 0.19, 0.408, 0.087, 0.094 + rand() * 0.22);
+    cell(summit - side * 0.14, 0.325, 0.11, 0.104 + rand() * 0.11);
+    cell(summit + lean * 0.45, 0.478, 0.154, 0.225);
+    cell(summit + lean, 0.62, 0.077 + aspect * 0.071, 0.137 + rand() * 0.126);
+    cell(summit + lean - side * 0.079, 0.565, 0.078, 0.09 + rand() * 0.103);
+    cell(summit + lean + side * 0.079, 0.534, 0.077, 0.099 + rand() * 0.113);
+    cell(summit + side * 0.118, 0.406, 0.078, 0.195);
+    cell(summit - side * 0.078, 0.479, 0.099, 0.235);
+    cell(summit - side * 0.194, 0.248, 0.103, 0.146);
+    return cells;
 }
+
+// A tile of overlapping domes. Store their relief and normal together
+// so the moving sun can rake across a billow in one filtered sample.
+// Each octave is splatted only inside its radius. The byte array survives
+// a renderer rebuild, but the GPU texture belongs to the individual world.
+const SIZE = 128;
+let detailBytes;
+export function bakeCloudDetail() {
+    const rand = mulberry32(0xc105d);
+    const relief = new Float32Array(SIZE * SIZE);
+    const layer = new Float32Array(relief.length);
+    const wrap = (n) => n & (SIZE - 1);
+    const at = (x, y) => wrap(y) * SIZE + wrap(x);
+    for (const [cells, weight] of [[6, 0.58], [12, 0.28], [24, 0.14]]) {
+        const pitch = SIZE / cells;
+        layer.fill(0);
+        for (let j = 0; j < cells; j++) {
+            for (let i = 0; i < cells; i++) {
+                const cx = (i + rand()) * pitch;
+                const cy = (j + rand()) * pitch;
+                const r = (0.54 + rand() * 0.64) * pitch;
+                const inv = 1 / (r * r);
+                const top = 0.69 + rand() * 0.31;
+                for (let y = Math.ceil(cy - r); y < cy + r; y++) {
+                    const dy = (y - cy) ** 2;
+                    for (let x = Math.ceil(cx - r); x < cx + r; x++) {
+                        const z = 1 - ((x - cx) ** 2 + dy) * inv;
+                        if (z <= 0) continue;
+                        const k = at(x, y);
+                        layer[k] = Math.max(layer[k], top * Math.sqrt(z));
+                    }
+                }
+            }
+        }
+        for (let i = 0; i < relief.length; i++) relief[i] += layer[i] * weight;
+    }
+    const bytes = new Uint8Array(relief.length * 4);
+    for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+            const k = at(x, y);
+            const sx = (relief[at(x - 1, y)] - relief[at(x + 1, y)]) * 6;
+            const sy = (relief[at(x, y - 1)] - relief[at(x, y + 1)]) * 6;
+            const inv = 127 / Math.sqrt(1 + sx * sx + sy * sy);
+            bytes[k * 4] = relief[k] * 255;
+            bytes[k * 4 + 1] = 128 + sx * inv;
+            bytes[k * 4 + 2] = 128 + sy * inv;
+            bytes[k * 4 + 3] = 2 * inv;
+        }
+    }
+    return bytes;
+}
+
+function cloudDetail() {
+    detailBytes ??= bakeCloudDetail();
+    const tex = new THREE.DataTexture(detailBytes, SIZE, SIZE);
+    tex.name = 'HighCoastBillows';
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+}
+
+// The low, shallow streaks do not carry showers.
+const RAIN_HEIGHT = 2100;
 
 export function createCumulus(u, t, tier, count = 9) {
-    const banks = cumulusBanks(count);
-    const random = mulberry32(0xb111);
-    const rows = [];
+    const banks = cumulusBanks(count).sort((a, b) => b.distance - a.distance);
+    const groups = banks.map(billowsFor);
     const positions = [];
     const uvs = [];
     const cards = [];
     const index = [];
-    banks.forEach((bank, b) => {
+    for (const [b, bank] of banks.entries()) {
         const a = bank.bearing * DEG;
-        // Each billow row carries its bank's bearing (the bank's frame for lighting).
-        for (const [x, y, r] of billowsFor(bank, random)) rows.push(new THREE.Vector4(x, y, r, a));
-        const cx = EYE.x + Math.sin(a) * bank.distance;
-        const cz = EYE.z - Math.cos(a) * bank.distance;
-        // The card faces the eye: its right is the horizontal tangent of the bearing.
-        const rx = Math.cos(a);
-        const rz = Math.sin(a);
-        const w = bank.width;
-        const h = bank.height;
+        const right = Math.cos(a);
+        const back = Math.sin(a);
         const base = positions.length / 3;
         const corners = [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]];
-        for (const [sx, sy] of corners) {
-            positions.push(cx + rx * w * sx, bank.base + h * sy, cz + rz * w * sx);
-            uvs.push(sx + 0.5, sy);
-            cards.push(b, w, h, bank.seed);
+        // An apron under a deep cloud carries its own rain down to the
+        // sea. Its vertices coincide with the foot of the cloud in dry air.
+        if (tier.clouds > 1 && bank.height > RAIN_HEIGHT) {
+            const bottom = -bank.base / bank.height;
+            corners.push([-0.5, bottom], [0.5, bottom]);
+            index.push(base + 4, base + 5, base + 1, base + 4, base + 1, base);
         }
-        index.push(base, base + 2, base + 1, base, base + 3, base + 2);
-    });
+        for (const [sx, sy] of corners) {
+            const offset = bank.width * sx;
+            positions.push(
+                EYE.x + back * bank.distance + right * offset,
+                bank.base + bank.height * Math.max(sy, 0),
+                EYE.z - right * bank.distance + back * offset,
+            );
+            uvs.push(sx + 0.5, sy);
+            cards.push(b, bank.width, bank.height, bank.seed);
+        }
+        index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -136,123 +172,138 @@ export function createCumulus(u, t, tier, count = 9) {
     geometry.setIndex(index);
     geometry.computeBoundingSphere();
 
-    const billows = uniformArray(rows, 'vec4');
-    const material = new THREE.MeshBasicNodeMaterial();
+    const detail = cloudDetail();
+    const billows = uniformArray(groups.flat(), 'vec4');
+    const stride = groups[0]?.length ?? 0;
+    const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
     material.name = 'HighCoastCumulus';
-    material.transparent = true;
-    material.depthWrite = false;
-    material.side = THREE.DoubleSide;
-    material.fog = false;
     const card = attribute('aCard', 'vec4');
     const st = attribute('uv', 'vec2');
-    // Each bank follows the wind at its own distance and grows into the
-    // front. Only the vertices move. The base stays level while the towers build.
     material.positionNode = Fn(() => {
         const phase = card.w.mul(6.2832);
-        const drift = sin(u.wind.x.mul(card.w.mul(0.00072).add(0.00122)).add(phase));
-        const build = u.weather.x.mul(0.53).add(0.67).add(drift.mul(0.15));
-        const x = drift.mul(card.y).mul(0.32).mul(u.motion);
-        return positionLocal.add(vec3(x, build.sub(1.0).mul(st.y).mul(card.z), x.mul(0.24)));
+        // Only a share of the level-up time lapse reaches the far clouds.
+        const travel = u.time.mul(0.011).add(u.wind.x.mul(0.00015)).add(phase);
+        const drift = sin(travel).sub(sin(phase).mul(0.52)).mul(u.motion);
+        const surge = sin(travel.mul(2.4).add(phase)).mul(u.motion);
+        const growth = u.weather.x.mul(0.54).add(0.665).add(surge.mul(0.103));
+        const x = drift.mul(card.y).mul(0.204);
+        const lower = st.y.min(0).mul(smoothstep(0.0, 0.14, u.weather.y));
+        const y = growth.sub(1).mul(st.y.max(0)).add(lower).mul(card.z);
+        return positionLocal.add(vec3(x, y, x.mul(0.16)));
     })();
     material.colorNode = Fn(() => {
-        const id = int(floor(card.x.add(0.5)));
-        const w = card.y;
-        const h = card.z;
-        const aspect = h.div(w);
-        // The bank's frame: x across 0..1, y up in widths.
-        const p = vec2(st.x, st.y.mul(aspect));
-        // The billows' soft union: a log-sum-exp of their heights over the card, and the normal
-        // as the same weights' blend of each billow's own (a sphere's) normal.
-        const sum = float(0.0).toVar();
-        const nrmSum = vec3(0.0).toVar();
-        // How far inside the nearest billow (widths; negative outside): the lumps that reach out
-        // past the union die off with it, so no cloud grows where no billow is.
-        const reach = float(-1.0).toVar();
-        for (let k = 0; k < BILLOWS; k++) {
-            const b = billows.element(id.mul(BILLOWS).add(k));
-            const d = p.sub(b.xy);
-            const r2 = b.z.mul(b.z);
-            const z = sqrt(max(r2.sub(dot(d, d)), 0.0));
-            reach.assign(max(reach, b.z.sub(d.length())));
-            const weight = exp(z.div(SOFT).min(40.0)).mul(z.greaterThan(0.0).select(1.0, 0.0));
+        const first = int(floor(card.x.add(0.5))).mul(stride).toVar();
+        const aspect = card.z.div(card.y).toVar();
+        const along = normalize(positionWorld.sub(u.eye)).toVar();
+        const mu = dot(along, u.sunDir).clamp(-1, 1).toVar();
+        const lateral = along.x.mul(u.sunDir.z).sub(along.z.mul(u.sunDir.x));
+        const key = normalize(vec2(lateral, u.sunDir.y.max(0.0).add(0.18))).toVar();
+        const phase = card.w.mul(191.0).toVar();
+        const clock = u.time.mul(0.018).add(u.wind.x.mul(0.00022)).mul(u.motion).toVar();
+        const lift = smoothstep(0.096, 0.72, st.y).toVar();
+        // Wind shear rotates the heads. Fresh billows climb through them
+        // while the same condensation line holds along the whole bank.
+        const p = vec2(st.x, st.y.mul(aspect)).toVar();
+        const rise = vec3(p.mul(6.7), phase.add(clock.mul(0.48))).toVar();
+        rise.y.subAssign(clock.mul(0.64));
+        const flow = noise3(t.lattice, rise).sub(0.5).toVar();
+        const q = p.add(flow.mul(vec2(0.054, 0.047))).toVar();
+        const skin = vec3(q.mul(19.0), phase.sub(clock.mul(0.79))).toVar();
+        skin.y.subAssign(clock);
+        const fold = noise3(t.lattice, skin).sub(0.5).toVar();
+        const shear = sin(phase.add(clock.mul(1.63))).mul(lift).mul(0.044);
+        const warmAir = sin(phase.add(clock.mul(1.37)).add(st.x.mul(8.7)));
+        const climb = warmAir.mul(0.068).add(0.039).mul(lift).mul(u.motion);
+        const xy = vec2(st.x.add(shear), st.y.add(climb))
+            .add(flow.mul(vec2(0.071, 0.089))).add(fold.mul(vec2(0.021, 0.032))).toVar();
+
+        // Smooth maximum of the projected ellipsoids. Weighting their
+        // slopes by the same field gives a continuous normal at every join.
+        const sum = float(0).toVar();
+        const slopes = vec2(0).toVar();
+        Loop(stride, ({ i }) => {
+            const b = billows.element(first.add(i)).toVar();
+            const delta = xy.sub(b.xy).mul(b.zw).toVar();
+            const inv = vec2(b.z, b.w.div(aspect));
+            const weight = exp(float(1).sub(dot(delta, delta)).mul(3.35)).toVar();
             sum.addAssign(weight);
-            nrmSum.addAssign(vec3(d, z.max(0.004)).div(b.z).mul(weight));
-        }
-        const top = sum.max(1e-6).log().mul(SOFT).max(0.0)
-            .mul(sum.greaterThan(1e-6).select(1.0, 0.0))
+            slopes.addAssign(delta.mul(inv).mul(weight));
+        });
+        const depth = sum.max(1e-6).log().mul(0.28).toVar();
+        const facing = dot(slopes.div(sum.max(0.001)), key).mul(0.064).clamp(-1, 1).toVar();
+
+        const uv = q.mul(2.28).add(fold.mul(0.041)).add(vec2(card.w, clock.mul(-0.109))).toVar();
+        const puff = texture(detail, uv).toVar();
+        const fine = tier.clouds > 1
+            ? texture(detail, vec2(uv.y, uv.x.negate()).mul(2.44).add(vec2(0.18, clock.mul(0.083)))).toVar()
+            : null;
+        const dome = (fine ? mix(puff.r, fine.r, 0.28) : puff.r).sub(0.65).toVar();
+        const grain = noise3(t.lattice, skin.mul(4.23)).sub(0.5).toVar();
+        const dry = smoothstep(0.08, 0.54, u.weather.x).oneMinus().toVar();
+        const cycle = sin(clock.mul(1.6).add(phase)).mul(0.5).add(0.5).toVar();
+        const edge = depth.add(dome.mul(2.59)).add(grain.x.mul(0.4)).add(fold.x.mul(0.59))
+            .sub(cycle.oneMinus().mul(dry).mul(0.77))
             .toVar();
-        const nrm = normalize(nrmSum.add(vec3(0.0, 0.0, 1e-4))).toVar();
-        // Edges eroded by the lattice (billowing, drifting slowly). The read is warped by a broad
-        // one first, so the lumps never line up along a billow's circle.
-        const drift = card.w.mul(37.0).add(u.time.mul(0.012));
-        const warp = noise3(t.lattice, vec3(p.mul(5.0), drift.mul(0.7).add(3.1)));
-        const pw = p.add(vec2(warp.x, warp.y).sub(0.5).mul(0.05));
-        const q = vec3(pw.mul(16.0), drift);
-        const n = noise3(t.lattice, q);
-        const n2 = noise3(t.lattice, q.mul(2.7).add(5.3));
-        const n3 = noise3(t.lattice, q.mul(7.1).add(11.9));
-        // Lumps both ways round the outline, finer toward the crown; and in the light, the noise's
-        // slope bends the normal into cauliflower lobes.
-        // Break up the underside with the same eddies that shape the towers.
-        const floorCut = smoothstep(0.015, 0.086, p.y.add(warp.x.sub(0.5).mul(0.055)).add(n2.x.sub(0.5).mul(0.022)));
-        const crownward = smoothstep(0.1, 0.6, p.y.div(aspect));
-        // Billowy erosion (the noise folded about its middle): rounded lumps, never a circle.
-        const b1 = n.x.sub(0.5).abs().mul(2.0);
-        const b2 = n2.y.sub(0.5).abs().mul(2.0);
-        // The lumps are cut from the outline (folded noise: rounded, never a circle), deeper toward
-        // the crown where cumulus is cauliflower, shallow at the flat base.
-        const lumpy = crownward.mul(0.6).add(0.4);
-        const edge = top.add(b1.sub(0.5).mul(0.11).mul(lumpy)).add(b2.sub(0.5).mul(0.06).mul(lumpy))
-            .add(n3.x.sub(0.5).mul(crownward.mul(0.03).add(0.01)))
-            .add(reach.min(0.0).mul(1.5));
-        // Firm at the crown, softer along the sides and the base (it frays into the air there).
-        const fray = mix(float(0.074), float(0.034), crownward);
+        const body = smoothstep(-0.12, 1.03, edge).toVar();
+        const level = st.y.add(flow.y.mul(0.117)).add(grain.y.mul(0.041)).add(dome.mul(0.075));
         const margin = st.x.min(st.x.oneMinus()).min(st.y.oneMinus());
-        const fade = smoothstep(0.0, 0.086, margin);
-        const depth = smoothstep(0, 0.135, edge);
-        const alpha = smoothstep(0.0, fray, edge).mul(floorCut).mul(fade).mul(depth.mul(0.32).add(0.68))
+        const fade = smoothstep(0, 0.142, margin).mul(smoothstep(0.031, 0.172, level));
+        const alpha = smoothstep(-0.51, 0.226, edge).mul(fade).toVar();
+
+        const large = dot(puff.gb.sub(0.5), key);
+        const small = fine ? dot(fine.gb.sub(0.5), vec2(key.y, key.x.negate())) : large.mul(0.26);
+        const roll = large.mul(1.05).add(small.mul(0.49)).add(dome.mul(0.46)).toVar();
+        const behind = smoothstep(-0.22, 0.98, mu).toVar();
+        const sun = smoothstep(-0.025, 0.38, u.sunDir.y).toVar();
+        const turbulence = roll.mul(lift.mul(0.48).add(0.52)).add(fold.y.mul(0.39));
+        const direct = facing.mul(0.54).add(turbulence).add(lift.mul(0.59)).sub(body.mul(0.16))
             .toVar();
-        const nx = noise3(t.lattice, q.add(vec3(0.3, 0.0, 0.0))).x.sub(n.x);
-        const ny = noise3(t.lattice, q.add(vec3(0.0, 0.3, 0.0))).x.sub(n.x);
-        const nx2 = noise3(t.lattice, q.mul(2.7).add(vec3(5.6, 5.3, 5.3))).y.sub(n2.y);
-        const ny2 = noise3(t.lattice, q.mul(2.7).add(vec3(5.3, 5.6, 5.3))).y.sub(n2.y);
-        nrm.assign(normalize(nrm.add(vec3(nx, ny, 0.0).mul(-4.0)).add(vec3(nx2, ny2, 0.0).mul(-2.6))));
-        // Lighting in the bank's frame: right, up, and out toward the eye.
-        const bearing = billows.element(id.mul(BILLOWS)).w;
-        const right = vec3(cos(bearing), 0.0, sin(bearing));
-        const out = vec3(sin(bearing).negate(), 0.0, cos(bearing));
-        const sunCard = vec3(dot(u.sunDir, right), u.sunDir.y, dot(u.sunDir, out));
-        // Cloud is lit softly through itself: a wide wrap, the heap's form more than each lump's.
-        const lambert0 = clamp(dot(nrm, sunCard).mul(0.5).add(0.5), 0.0, 1.0);
-        // A billow's lit side lies under its neighbour's shadow where the heap is deep: the
-        // creases between lumps (where the noise folds in) and the heap's middle stay greyer.
-        const crease = smoothstep(0.15, 0.65, b1).mul(0.35).add(0.65);
-        const lambert = lambert0.mul(crease);
-        const height = clamp(p.y.div(aspect), 0.0, 1.0);
-        // The base is flat and darker; the sides take the sky's blue.
-        const side = u.cloudShade.mul(0.87).add(u.fill.mul(0.24));
-        const shade = mix(u.cloudShade.mul(0.43), side, smoothstep(0.0, 0.58, height));
-        // A heap up in the air keeps the sun a while after the ground has lost it: the sky's daylight.
-        const lit = u.cloudLit.mul(lambert).mul(u.day.mul(0.85).add(0.15));
-        // The crowns catch the most light (they stand in the sun above the others' shadow).
-        const crown = smoothstep(0.35, 1.0, height).mul(0.35).add(0.8);
-        const body = mix(shade, lit.mul(crown), smoothstep(0.14, 0.84, lambert)).toVar();
-        const ember = height.mul(0.52).add(lambert.mul(0.74)).mul(crease);
-        const lowSun = smoothstep(0.02, 0.48, u.sunDir.y).oneMinus();
-        body.addAssign(u.cloudLit.mul(ember.mul(ember)).mul(lowSun).mul(u.day).mul(0.48));
-        // Silver lining: thin edges glow when the sun stands behind the bank.
-        const behind = clamp(sunCard.z.negate(), 0.0, 1.0);
-        const thin = exp(edge.max(0.0).mul(-17.0));
-        body.addAssign(u.glow.mul(thin).mul(behind).mul(u.sunUp).mul(1.42));
-        // The air: tens of kilometres of it, taking the sky's own colour along this line.
-        const along = normalize(positionWorld.sub(u.eye));
+        const light = smoothstep(-0.45, 0.98, direct.sub(behind.mul(0.32))).toVar();
+        const shine = facing.mul(0.53).add(roll.mul(0.4)).add(0.38).clamp(0, 1);
+        const silver = exp(edge.max(0.0).mul(-2.87)).mul(behind).mul(shine);
+        const warmth = vec3(1.07, 0.68, 0.51);
+        const glow = u.cloudLit.mul(mix(warmth, vec3(0.9), sun)).toVar();
+        const skyFill = u.cloudShade.mul(vec3(0.58, 0.65, 0.91)).mul(lift.mul(0.45).add(0.57));
+        const warm = glow.mul(light.mul(light).mul(0.94).add(light.mul(0.22)));
+        const col = skyFill.mul(light.mul(-0.59).add(1)).add(warm.mul(u.day.mul(0.82).add(0.18))).toVar();
+        col.mulAssign(u.weather.y.mul(-0.34).add(1));
+        col.addAssign(u.glow.mul(silver).mul(u.sunUp).mul(1.58));
+        const baseLight = smoothstep(0.055, 0.346, st.y).oneMinus().mul(sun.oneMinus()).mul(u.day);
+        col.addAssign(glow.mul(baseLight).mul(0.107));
+        const far = smoothstep(16200, 31900, positionWorld.sub(u.eye).length()).toVar();
+        // The last rose light shines through the foot. The summit still
+        // picks up the blue of the high ice clouds during the light night.
+        const twilight = u.day.oneMinus().mul(behind);
+        col.addAssign(u.glow.mul(lift.mul(-0.7).add(1)).mul(twilight).mul(body.oneMinus()).mul(0.134));
+        col.addAssign(vec3(0.058, 0.091, 0.205).mul(light).mul(lift).mul(u.nightShine)
+            .mul(body.mul(-0.43).add(1)));
+        const mist = far.mul(0.56).add(0.035).add(lift.oneMinus().mul(0.088));
         const air = skyColour(u, along, { withSun: false });
-        const col = mix(body, air, float(0.19).sub(height.mul(0.11)));
-        // Light bleeds through the optically thin rim around the disc.
-        const transmission = smoothstep(0.9978, 0.99992, dot(along, u.sunDir)).mul(u.sunUp);
-        const weight = sin(u.time.mul(0.027).add(card.w.mul(19.0))).mul(0.34).add(0.52);
-        const presence = weight.add(u.weather.x.mul(0.49)).min(1.0);
-        return vec4(col, alpha.mul(presence).mul(transmission.oneMinus()).mul(u.day.mul(0.38).add(0.62)));
+        const shade = mix(col, air, mist);
+        const through = exp(mu.sub(1).mul(552)).mul(u.sunUp).mul(body.mul(-0.23).add(1));
+        const presence = cycle.mul(0.16).add(0.78).add(u.weather.x.mul(0.32)).min(1.0);
+        const mass = presence.mul(dry.mul(cycle.oneMinus()).mul(0.46).oneMinus());
+        const opacity = alpha.mul(mass).mul(through.oneMinus()).toVar();
+        const colour = shade.toVar();
+        if (tier.clouds > 1) {
+            If(u.weather.y.greaterThan(0.001).and(st.y.lessThan(0.34)), () => {
+                const slant = st.x.add(st.y.mul(aspect).mul(0.38)).add(clock.mul(0.019));
+                const drop = vec2(slant, st.y.mul(0.13).add(clock.mul(0.085))).toVar();
+                const veil = texture(t.noise, drop.mul(vec2(0.73, 0.51)).add(card.w)).level(0).r;
+                const strands = texture(t.noise, drop.mul(vec2(4.23, 0.61))).level(0).g;
+                const spread = smoothstep(0.059, 0.306, st.x.sub(0.5).add(st.y.mul(aspect).mul(0.38)).abs())
+                    .oneMinus().mul(smoothstep(RAIN_HEIGHT, 3200, card.z));
+                const apron = smoothstep(0.03, 0.34, st.y).oneMinus().mul(spread).mul(far.oneMinus());
+                const rain = veil.mul(0.38).add(strands.mul(0.71)).add(0.2).min(0.94)
+                    .mul(apron)
+                    .mul(u.weather.y);
+                const wet = rain.mul(opacity.oneMinus()).mul(through.oneMinus()).toVar();
+                const veilLight = mix(u.cloudShade.mul(0.39), air, smoothstep(-0.17, 0.18, st.y).mul(-0.42).add(0.54));
+                opacity.addAssign(wet);
+                colour.assign(mix(colour, veilLight, wet.div(opacity.max(0.0001))));
+            });
+        }
+        return vec4(colour, opacity);
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'HighCoastCumulus';
@@ -264,6 +315,7 @@ export function createCumulus(u, t, tier, count = 9) {
         banks,
         update() {},
         dispose() {
+            detail.dispose();
             geometry.dispose();
             material.dispose();
         },

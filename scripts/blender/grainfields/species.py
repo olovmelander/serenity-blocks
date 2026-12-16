@@ -116,7 +116,7 @@ def shirakaba(seed, name, height=15.0, stems=1, spread=1.0, lean=(0.0, 0.0), cro
 
 
 # -- Ezo spruce ---------------------------------------------------------------------------
-def ezo_spruce(seed, name, height=19.0, crown_base=0.14, spread=0.66, lean=(0.0, 0.0)):
+def ezo_spruce(seed, name, height=19.0, crown_base=0.14, spread=0.66, lean=(0.0, 0.0), exposed=False):
     """An Ezo spruce: the Summer meadow's spruce drawn in to a narrow, dense, dark spire.
 
     Summer's recipe (after the Golden Forest's): whorls of limbs that droop a little and
@@ -133,8 +133,8 @@ def ezo_spruce(seed, name, height=19.0, crown_base=0.14, spread=0.66, lean=(0.0,
     points = grow_curve(rng, [0.0, -0.45, 0.0], heading, height + 0.45, 16, wander=0.012, lift=0.12)
     trunk = tree.add_branch(points, radius, 0.02, 0, phase=float(rng.random()), flex=0.22, sides=8, power=0.92)
     stature = (height / 24.0) ** 0.7
-    spacing = 0.88 * stature
-    size = 2.45 * stature
+    spacing = (0.79 if exposed else 0.88) * stature
+    size = (2.59 if exposed else 2.45) * stature
     reach = height * 0.185 * spread
     start = crown_base * height
     whorls = max(4, int((height * 0.975 - start) / spacing))
@@ -146,16 +146,35 @@ def ezo_spruce(seed, name, height=19.0, crown_base=0.14, spread=0.66, lean=(0.0,
         arms = 6 + int(rng.integers(-1, 2))
         for _ in range(arms):
             azimuth += GOLDEN + float(rng.uniform(-0.35, 0.35))
-            origin, _, parent_radius = trunk.sample(t + float(rng.uniform(-0.004, 0.004)))
+            # The track tree stands alone in crosswinds. Let successive flushes overlap
+            # vertically, with shorter branches on the weather side and a fuller lee.
+            stagger = 0.016 if exposed else 0.004
+            origin, _, parent_radius = trunk.sample(t + float(rng.uniform(-stagger, stagger)))
             length = (reach * (1.0 - crown_t) ** 0.78 + 0.45 * stature) * float(rng.uniform(0.78, 1.12))
             if crown_t < 0.18 and rng.random() < 0.35:
                 length *= float(rng.uniform(0.4, 0.7))          # old limbs low down are broken short
             tilt = 106.0 - 48.0 * crown_t ** 0.85 + float(rng.uniform(-6, 6))
+            if exposed:
+                lee = math.cos(azimuth - 0.8)
+                length *= 0.95 + 0.16 * lee - 0.08 * math.sin(whorl * 1.65)
+                tilt += 6.0 * math.sin(azimuth * 2.0 + whorl) + float(rng.uniform(-9.0, 9.0))
             limb_points = grow_curve(rng, origin, _direction(tilt, azimuth), length, 7, wander=0.045,
                                      sag=0.45 * (1.0 - crown_t) + 0.08, lift=0.6 + 0.25 * (1.0 - crown_t))
             limb = tree.add_branch(limb_points, min(parent_radius * 0.42, 0.05 + 0.012 * length), 0.006, 1,
                                    parent=trunk, attach_t=t, flex=0.5, sides=3, power=0.9)
             conifers._spruce_boughs(tree, limb, crown_t, size)
+    if exposed:
+        # Short inner fans on the bole bridge the long hanging boughs. Leave
+        # occasional windows through the crown so the tip still reads against snow.
+        for index in range(27):
+            t = 0.22 + 0.72 * index / 27 + float(rng.uniform(-0.009, 0.009))
+            point, tangent, _ = trunk.sample(t)
+            outward = _direction(90.0, azimuth + index * GOLDEN)
+            forward = normalize(outward + tangent * (0.7 * t - 0.68))
+            top = normalize(tangent - forward * float(np.dot(tangent, forward)))
+            tree.sites.append(Site(point, forward, top, size * (0.95 - 0.48 * t),
+                                   trunk.sway_at(t) + 0.04, trunk.phase, variant=int(t > 0.72),
+                                   hue=float(rng.random()), branch_level=0))
     # The leader: a spire of short upright shoots.
     for index in range(4):
         t = 1.0 - 0.014 * index
@@ -279,11 +298,12 @@ RECIPES = {
     "birch-grove-b": lambda: shirakaba(12241, "birch-grove-b", height=12.5, spread=1.1, lean=(0.05, -0.02),
                                        crown_start=(0.34, 0.4)),
     "birch-grove-c": lambda: shirakaba(12373, "birch-grove-c", height=17.0, stems=3, spread=0.95),
-    "spruce-grove-a": lambda: ezo_spruce(12503, "spruce-grove-a", height=19.0, crown_base=0.17),
+    "spruce-grove-a": lambda: ezo_spruce(12503, "spruce-grove-a", height=19.0, crown_base=0.15, spread=0.705,
+                                        lean=(0.026, -0.035), exposed=True),
     "spruce-grove-b": lambda: ezo_spruce(12617, "spruce-grove-b", height=22.0, crown_base=0.21, spread=0.6),
     "spruce-grove-c": lambda: ezo_spruce(12739, "spruce-grove-c", height=16.0, crown_base=0.16, spread=0.72),
     "larch-grove-a": lambda: larch(12811, "larch-grove-a", height=21.0, crown_base=0.32),
     "larch-grove-b": lambda: larch(12937, "larch-grove-b", height=24.0, crown_base=0.38, spread=0.9),
-    "larch-grove-c": lambda: larch(13049, "larch-grove-c", height=18.0, crown_base=0.28, spread=1.08,
-                                   lean=(0.03, 0.01)),
+    "larch-grove-c": lambda: larch(13049, "larch-grove-c", height=18.0, crown_base=0.265, spread=1.03,
+                                   lean=(0.052, 0.03), tier=1.39),
 }

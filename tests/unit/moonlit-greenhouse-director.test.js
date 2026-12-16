@@ -114,9 +114,9 @@ describe('moonlit greenhouse director: intake', () => {
         // The greenhouse's own palette: lantern, lavender, leaf, petal, indigo, candle, dew; the
         // garbage row is the house's silhouette.
         expect(SHAPES.map((shape) => themePieceColor(shape))).toEqual([
-            '#ffda9e', '#d7b3ff', '#78e79f', '#ff91b8', '#829be8', '#ff9f60', '#60ddd8',
+            '#ffe09b', '#d4a3ff', '#8ee997', '#ff86af', '#859eff', '#ff955f', '#56e1df',
         ]);
-        expect(themePieceColor('GARBAGE')).toBe('#112021');
+        expect(themePieceColor('GARBAGE')).toBe('#486066');
     });
 
     it('opens every shape\'s bloom in its own colour', () => {

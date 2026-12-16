@@ -8,7 +8,10 @@ import {
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { GrainfieldsPost, POST_LOOK } from '../../src/themes/grainfields/grainfields-post.js';
-import { MARCH_HZ, createCloudMarch } from '../../src/themes/grainfields/grainfields-clouds.js';
+import {
+    MARCH_HZ, VOLUME_SIZE, bakeCloudCells, createCloudMarch, packCloudCells,
+} from '../../src/themes/grainfields/grainfields-clouds.js';
+import { QUALITY } from '../../src/themes/grainfields/grainfields-quality.js';
 import { createNoiseTexture, createUniforms } from '../../src/themes/grainfields/grainfields-tsl.js';
 import { PACED_HZ } from '../../src/themes/shared/paced-passes.js';
 
@@ -27,6 +30,63 @@ const make = (quality) => {
     });
     return { post, camera, renderer };
 };
+
+describe('grainfields cloud volume', () => {
+    it('rebuilds the same compact field with continuous density across all three wrapped faces', () => {
+        const n = VOLUME_SIZE;
+        const volume = bakeCloudCells();
+        expect(volume.byteLength).toBeLessThanOrEqual(256 * 1024);
+        expect(volume.length).toBe(n ** 3);
+        const again = bakeCloudCells();
+        expect(again.every((v, i) => v === volume[i])).toBe(true);
+        expect(volume.some((v) => v > 248)).toBe(true);
+        expect(volume.some((v) => v < 8)).toBe(true);
+        const pixels = packCloudCells(volume);
+        const columns = Math.sqrt(n);
+        const pitch = n + 2;
+        // Check the corners, the duplicate borders and the transition from the last slice back to zero.
+        for (const z of [0, columns - 1, columns, n - 1]) {
+            for (const x of [-1, 0, n - 1, n]) {
+                for (const y of [-1, 0, n - 1, n]) {
+                    const u = (z % columns) * pitch + x + 1;
+                    const v = Math.floor(z / columns) * pitch + y + 1;
+                    const k = 2 * (v * columns * pitch + u);
+                    const xy = ((y + n) % n) * n + ((x + n) % n);
+                    expect(pixels[k]).toBe(volume[z * n * n + xy]);
+                    expect(pixels[k + 1]).toBe(volume[((z + 1) % n) * n * n + xy]);
+                }
+            }
+        }
+        for (const stride of [1, n, n * n]) {
+            let jump = 0;
+            for (let i = 0; i < volume.length; i++) {
+                if (Math.floor(i / stride) % n !== 0) continue;
+                jump = Math.max(jump, Math.abs(volume[i] - volume[i + (n - 1) * stride]));
+            }
+            // Even the smallest sphere falls off by at most 2 * 255 / radius per voxel.
+            expect(jump).toBeLessThan(73);
+        }
+    });
+
+    it('keeps volumes on every tier and spends the extra resolution only on small buffers', () => {
+        const u = createUniforms();
+        const t = { noise: createNoiseTexture() };
+        const tier = QUALITY.Minimal;
+        const march = createCloudMarch(u, t, { steps: tier.cloudSteps, scale: tier.cloudScale });
+        try {
+            expect(Object.values(QUALITY).every((q) => q.cloudSteps > 0)).toBe(true);
+            march.setSize(390, 844);
+            expect(march.target.width).toBeGreaterThanOrEqual(190);
+            expect(march.target.width).toBeLessThanOrEqual(195);
+            march.setSize(1920, 1080);
+            expect(march.target.width).toBe(Math.round(1920 * tier.cloudScale));
+            expect(march.target.height).toBe(Math.round(1080 * tier.cloudScale));
+        } finally {
+            march.dispose();
+            t.noise.dispose();
+        }
+    });
+});
 
 describe('grainfields post: the soft light keeps its own pace', () => {
     it.each(['Extreme', 'Ultra', 'High', 'Medium'])('%s: paces the light in the air and the bloom', (quality) => {
