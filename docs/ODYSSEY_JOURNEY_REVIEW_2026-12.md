@@ -43,7 +43,7 @@ the view from it.
    orb inside each cube and frame the city's ignition, night and sunrise as separate beats.
 3. Give the worlds more depth and motion between landmarks. Work with the existing clocks
    and materials, first the lake and the ocean, then the morning, afternoon and evening,
-   orbit and the night city. Keep changing light local and slow.
+   orbit and Urban Dreams. Keep changing light local and slow.
 4. Finish the common material work. Keep the route and progression, protect silhouettes
    and improve the light leading the eye to the next orb.
 
