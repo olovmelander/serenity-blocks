@@ -110,6 +110,11 @@ describe('moonlit greenhouse world', () => {
             const scene = new THREE.Scene();
             const world = new MoonlitGreenhouseWorld({ scene, quality }).build();
             expect(Object.keys(world.parts).sort()).toEqual([...MOONLIT_GREENHOUSE_PARTS].sort());
+            const moth = world.parts.luna.mesh.geometry;
+            expect(moth.instanceCount).toBe(world.tier.moths >= 8 ? 2 : 1);
+            expect(moth.attributes.aSilk.count).toBe(moth.attributes.position.count);
+            expect(moth.attributes.position.array.every(Number.isFinite)).toBe(true);
+            expect(moth.index.array.every((i) => i < moth.attributes.position.count)).toBe(true);
             world.showOnlyParts(['glass', 'water']);
             expect(world.parts.glass.mesh.visible).toBe(true);
             expect(world.parts.palms.mesh.visible).toBe(false);
@@ -260,6 +265,103 @@ describe('moonlit greenhouse world', () => {
         expect(cues.toArray()).toEqual([double, triple, broken, world.clock]);
         world.resetSession();
         expect(cues.toArray()).toEqual(dormant);
+        world.dispose();
+    });
+
+    it('replays the wet glass and the opening flowers independently of motion settings', () => {
+        const { world } = makeWorld();
+        const garden = world.U.garden.value;
+        world.seek(18);
+        const wet = garden.toArray();
+        world.seek(42);
+        expect(wet[0]).toBeGreaterThan(garden.x + 0.4);
+        expect(wet[2]).not.toBeCloseTo(garden.z);
+        world.setReducedMotion(true);
+        world.seek(18);
+        expect(garden.toArray().slice(0, 3)).toEqual(wet.slice(0, 3));
+        expect(garden.w).toBeLessThan(0.25);
+        world.setReducedMotion(false);
+        world.seek(18);
+        expect(garden.toArray()).toEqual(wet);
+        world.dispose();
+    });
+
+    it('steps cascades down alternating banks and keeps room for piece seeds at peak activity', () => {
+        const { world, step } = makeWorld();
+        world.onClear({ lines: 1, cascade: 3 });
+        const ripples = world.ringRowsV.filter((row, i) => i % 2 === 0 && row.w > 0);
+        expect(ripples).toHaveLength(4);
+        for (let i = 1; i < ripples.length; i += 1) {
+            expect(ripples[i].x).toBe(-ripples[i - 1].x);
+            expect(ripples[i].y).toBeGreaterThan(ripples[i - 1].y);
+            expect(ripples[i].z).toBeGreaterThan(ripples[i - 1].z);
+        }
+        world.spin();
+        world.onClear({ lines: 2, twist: true });
+        const { pollenEffects } = world;
+        expect(pollenEffects.flights.map((f) => f.kind)).toEqual(['cascade', 'spin', 'twist']);
+        for (let i = 0; i < 40; i += 1) world.spin();
+        step(0.65);
+        expect(pollenEffects.flights.length).toBeLessThanOrEqual(14);
+        expect(pollenEffects.left).toBe(0);
+        expect(world.getState().counts.glows).toBeLessThanOrEqual(world.tier.glows);
+        world.resetSession();
+        expect(pollenEffects.flights).toHaveLength(0);
+        world.dispose();
+    });
+
+    it('keeps both sides of a spin clear complete on the smallest tier', () => {
+        const { world, step } = makeWorld({ quality: 'Minimal', start: 41.5 });
+        world.onClear({ lines: 2, twist: true });
+        step(1.2);
+        const { glows } = world.parts;
+        const { aGlowA, aGlowB } = glows.mesh.geometry.attributes;
+        const petals = [0, 0];
+        for (let i = 0; i < glows.count; i += 1) {
+            const shape = aGlowB.getW(i);
+            if (shape >= 4 && shape < 5) petals[aGlowA.getX(i) < 0 ? 0 : 1] += 1;
+        }
+        expect(petals[0]).toBeGreaterThan(0);
+        expect(petals[1]).toBe(petals[0]);
+        world.dispose();
+    });
+
+    it('leaves room for petals during a burst of simultaneous cascades and drops', () => {
+        const { world, step } = makeWorld({ quality: 'Minimal' });
+        world.onCombo(7);
+        for (let i = 0; i < 8; i += 1) {
+            world.onLock({
+                rows: [19, 18], u: (i * 0.37) % 1, hardDrop: true, color: COLORS[i % 7],
+            });
+            world.onClear({
+                rows: [19, 18], lines: 2, twist: i % 2 === 0, cascade: i + 1, combo: i + 3,
+            });
+            step(0.12, 0.03);
+        }
+        world.onClear({ lines: 2, twist: true });
+        step(0.41);
+        const state = world.getState();
+        expect([state.locks, state.clears]).toEqual([8, 9]);
+        expect(state.counts.glows).toBeLessThan(world.tier.glows);
+        step(8);
+        expect(world.pollenEffects.flights).toHaveLength(0);
+        expect(world.seeds).toHaveLength(0);
+        world.dispose();
+    });
+
+    it('draws the climbing leaves for chains and the Queen and retires them after a seek', () => {
+        const { world, step } = makeWorld();
+        const { geometry } = world.parts.tendrils.mesh;
+        expect(geometry.drawRange.count).toBe(3);
+        world.onCombo(6);
+        step(1);
+        expect(geometry.drawRange.count).toBe(geometry.index.count);
+        world.seek(10);
+        step(0.1);
+        expect(geometry.drawRange.count).toBe(3);
+        world.onClear({ lines: 4 });
+        step(2);
+        expect(geometry.drawRange.count).toBe(geometry.index.count);
         world.dispose();
     });
 

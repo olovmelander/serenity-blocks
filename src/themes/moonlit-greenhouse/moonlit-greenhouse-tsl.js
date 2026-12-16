@@ -33,14 +33,14 @@ import { LUNAR_FACE } from './moonlit-greenhouse-specimens.js';
  */
 export const TUNE = {
     // The moon: its disc's brightness, its tight aureole and its wide glow in the air.
-    moonDisc: 1.7,
-    moonAureole: 0.48,
-    moonGlow: 0.1,
+    moonDisc: 2.18,
+    moonAureole: 0.33,
+    moonGlow: 0.064,
     // The condensation's halo round the moon on the panes, and in everything that mirrors them
     // (the iron, the wet floor, the lanterns' glass, the canal).
-    glassVeil: 0.7,
+    glassVeil: 0.46,
     // Stars: how many (a hash threshold) and how bright.
-    starDensity: 0.1,
+    starDensity: 0.147,
     starGain: 3.0,
     // Cloud beyond the glass: noise tiles per unit of the cloud plane, and its brightness.
     cloudScale: 0.42,
@@ -70,11 +70,11 @@ export const TUNE = {
     //   airBillow      how much the mist's density follows the drifting billows (0 even)
     //   airTop         the mist's density under the vault's crown, as a share of its density
     //                  low down: the air high in the house is clear, so the iron stays crisp
-    airHaze: 0.011,
-    airLow: 0.035,
-    airLowFall: 1.3,
+    airHaze: 0.008,
+    airLow: 0.048,
+    airLowFall: 0.72,
     airBeam: 0.45,
-    airForward: 0.66,
+    airForward: 0.53,
     airMist: 0.002,
     airExtinction: 0.38,
     airContrast: 3.0,
@@ -374,7 +374,21 @@ export function mgSky(dir, disc, U, noise, { stars = 2, clouds = true, trees = t
             band(4.1, 0.5).add(band(7.8, 0.75).mul(0.5)),
             band(3.6, 0.5).add(band(7.2, 0.7).mul(0.45)),
         );
-        haloed.addAssign(corona.mul(U.queen.w).mul(U.queen.x).mul(0.76));
+        const sheen = mix(corona, night.moonDisc.mul(mgLuma(corona)), 0.29);
+        haloed.addAssign(sheen.mul(U.queen.w).mul(U.queen.x).mul(0.56));
+    });
+    // Back-to-back clears bring in a pair of opposed crescents. They follow
+    // the same apparent disc through the tilted panes and in the water.
+    If(U.moonCall.greaterThan(0.002).and(toMoon.greaterThan(0.94)), () => {
+        const radius = length(disc);
+        const angle = atan(disc.y, disc.x).add(U.moonCall.mul(0.49));
+        const arc = sin(angle);
+        const inner = radius.sub(1.49).sub(arc.mul(0.12));
+        const outer = radius.sub(1.89).sub(arc.mul(0.14));
+        const silver = exp(inner.pow2().mul(-260)).mul(smoothstep(-0.15, 0.86, arc));
+        const gold = exp(outer.pow2().mul(-320)).mul(smoothstep(-0.15, 0.86, arc.negate()));
+        const crescents = night.moonDisc.mul(silver).add(night.lantern.mul(gold));
+        haloed.addAssign(crescents.mul(U.moonCall).mul(2.4));
     });
     colour = haloed;
     // Cloud: a thin deck drifting, lit from the moon's side.
@@ -383,8 +397,8 @@ export function mgSky(dir, disc, U, noise, { stars = 2, clouds = true, trees = t
         const plane = vec2(dir.x, dir.z).div(max(dir.y.add(0.16), 0.04)).mul(TUNE.cloudScale).add(U.cloudDrift);
         const n1 = texture(noise, plane).level(1.0);
         const n2 = texture(noise, plane.mul(2.7).add(vec2(0.31, 0.17))).level(1.0);
-        const shape = n1.x.mul(0.65).add(n2.w.mul(0.35)).add(n1.z.mul(0.3)).sub(0.15);
-        cloudDensity = smoothstep(float(1.02).sub(U.cloud.mul(0.6)), float(1.22).sub(U.cloud.mul(0.6)), shape)
+        const shape = n1.x.mul(0.64).add(n2.w.mul(0.2)).add(n1.z.mul(0.16));
+        cloudDensity = smoothstep(float(0.91).sub(U.cloud.mul(0.47)), float(1.1).sub(U.cloud.mul(0.47)), shape)
             .mul(smoothstep(0.02, 0.2, dir.y));
         const lining = exp(away.mul(-1.0 / 0.05)).mul(2.6).add(0.12);
         const cloudColour = mix(night.horizon.mul(0.9), night.moonlight.mul(TUNE.cloudLight), lining.min(1.0))
@@ -409,7 +423,7 @@ export function mgSky(dir, disc, U, noise, { stars = 2, clouds = true, trees = t
         const face = texture(U.moonFace, disc.mul(0.5).add(0.5)).level(0).r;
         const nz = sqrt(max(float(1).sub(r2), 0));
         const light = clamp(nz.mul(0.84).add(disc.y.mul(0.17)).sub(disc.x.mul(U.weather.z)), 0, 1);
-        const rock = face.mul(0.94).add(0.22).mul(light.mul(0.79).add(0.21));
+        const rock = face.mul(1.12).add(0.11).mul(light.mul(0.88).add(0.12));
         const coverage = float(1).sub(smoothstep(0.94, 1.06, r2)).mul(float(1).sub(cloudDensity.mul(0.8)));
         sky.assign(mix(sky, night.moonDisc.mul(rock).mul(TUNE.moonDisc).mul(veil.pow2()), coverage));
     });
@@ -678,7 +692,7 @@ export function mgSurface(pIn, nIn, albedoIn, U, {
     const vis = given || mgMoonVis(p, U, soft, { canopy });
     const ndl = dot(n, moon);
     const wrap = clamp(ndl.mul(0.78).add(0.22), 0.0, 1.0);
-    const grey = mgDesaturate(albedo, 0.31);
+    const grey = mgDesaturate(albedo, 0.12);
     const moonlight = night.moonlight.mul(U.moonLight).mul(vis);
     let colour = grey.mul(moonlight).mul(wrap).mul(0.62 * TUNE.moonKey);
     if (translucency) {

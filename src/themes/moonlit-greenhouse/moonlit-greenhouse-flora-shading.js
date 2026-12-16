@@ -85,7 +85,9 @@ export function floraSway(U, { flutter = true, clearMoon = false } = {}) {
                 .add(sin(t.mul(0.97 * k).add(ph.mul(2.3))).mul(0.3)),
         );
         const w = S.x.add(S.z);
-        const amp = float(FLORA_LOOK.sway).add(gust.mul(FLORA_LOOK.gustSway));
+        const breeze = U.weather.w.mul(0.67).add(U.garden.x.mul(0.61)).add(0.88);
+        const amp = float(FLORA_LOOK.sway).mul(breeze).add(gust.mul(FLORA_LOOK.gustSway))
+            .mul(U.garden.w);
         const disp = air(S.y, 1.0).mul(S.x).add(air(S.w, 1.45).mul(S.z)).mul(amp)
             .toVar();
         // A gust leans the garden down the house, beat by beat.
@@ -541,7 +543,7 @@ export function createLeafMaterial({
         // drop shakes a curtain of dew from the glass and the leaves glisten for a while after.
         const dewAge = U.time.sub(U.dew.x);
         const fresh = select(dewAge.greaterThan(0.0), U.dew.y.mul(exp(max(dewAge, 0.0).mul(-0.28))), float(0.0));
-        const wet = float(FLORA_LOOK.dew).add(fresh.mul(FLORA_LOOK.dewDrop));
+        const wet = float(FLORA_LOOK.dew).add(fresh.mul(FLORA_LOOK.dewDrop)).add(U.garden.x.mul(0.86));
         // Only a bead's crown catches the light: a pinpoint each, not a spot.
         const drop = smoothstep(0.86, 0.97, q.bead).mul(wet).mul(select(facing, float(1.0), float(0.4)));
         albedo = albedo.add(vec3(0.6, 0.65, 0.7).mul(drop.mul(r4.mul(0.7).add(0.06))));
@@ -578,10 +580,20 @@ export function createLeafMaterial({
         // The broad paddles keep their blue wax bloom and the thinner ferns pick up celadon.
         const wax = mix(vec3(0.034, 0.15, 0.087), vec3(0.026, 0.15, 0.16), o.gloss);
         const fold = clamp(n.y.mul(0.39).add(0.52), 0, 1).mul(q.mottle.mul(0.45).add(0.68));
-        const fill = wax.mul(fold).mul(o.transl).mul(0.32).mul(U.moonLight);
+        const fill = wax.mul(fold).mul(o.transl).mul(0.50).mul(U.moonLight);
+        const teal = mix(vec3(0.02, 0.31, 0.18), vec3(0.015, 0.15, 0.30), tone);
+        const vein = o.vein.mul(0.14).add(o.rib.mul(0.46)).add(o.edge.mul(0.45));
+        // A slow wave passes through the wax and fern edges, with the same tint
+        // as the plankton. Its phase progresses from the far door to the player.
+        const crest = smoothstep(0.29, 0.97, sin(p.z.mul(0.55).sub(U.time.mul(0.32)).add(p.y.mul(0.72))));
+        const veinTint = mix(teal, night.glow.mul(0.51), U.garden.z.mul(crest).mul(0.75));
+        const mineral = veinTint.mul(vein).mul(fold).mul(o.transl).mul(U.moonLight);
+        const rain = night.moonlight.mul(drop).mul(r4.mul(0.75).add(0.06)).mul(U.moonLight);
         const rim = night.leafLit.mul(o.edge.mul(g3).mul(0.012)).add(fill);
         const alpha = coverage ? smoothstep(0.5, max(dCover, 0.02).add(0.5), o.cover) : float(1.0);
-        return vec4(lit.add(lampThrough).add(bloomThrough).add(flyThrough).add(rim), alpha);
+        return vec4(lit.add(lampThrough).add(bloomThrough).add(flyThrough).add(rim)
+            .add(mineral)
+            .add(rain), alpha);
     })();
     return material;
 }

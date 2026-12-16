@@ -384,14 +384,16 @@ export function createLanterns({ U, noise, plan }) {
             const bevel = float(1).sub(smoothstep(0.012, 0.055, abs(diamond.sub(0.51))));
             const glass = warm.mul(level.mul(ripple.mul(0.5).add(0.75)).add(edge.mul(0.38))).mul(0.55)
                 .mul(mix(vec3(1), vec3(0.86, 0.5, 0.38), smoothstep(0.5, 0.55, diamond)))
-                .add(warm.mul(bevel).mul(0.34));
+                .add(warm.mul(bevel).mul(0.74));
             // A trace of the night on the glass's face: the vault's glow at grazing angles.
             const n = normalWorldGeometry;
             const cosV = clamp(dot(n, d).negate(), 0.0, 1.0);
             const f1 = float(1.0).sub(cosV);
             const sky = glassGlow(reflect(d, n), U).mul(f1.mul(f1).mul(0.8).add(0.04));
             const inside = flameLight.mul(float(1.0).sub(inCandle.mul(0.9))).add(candle);
-            return vec4(glass.add(inside.mul(0.92)).add(sky), 1.0);
+            const garnet = mix(vec3(1.0, 0.34, 0.39), vec3(1.0, 0.83, 0.45), bevel);
+            const panel = mix(glass, glass.mul(garnet), smoothstep(0.45, 0.54, diamond));
+            return vec4(panel.mul(1.6).add(inside.mul(1.45)).add(sky), 1.0);
         })();
         const mesh = new THREE.Mesh(geometry, material);
         mesh.name = 'moonlit-greenhouse-lantern-panes';
@@ -426,11 +428,15 @@ export function createLanterns({ U, noise, plan }) {
             const twin = chase(U.aisleCues.x, along.mul(2.3).add(select(flame.x.lessThan(0), 0.15, 0.48)));
             const ebb = chase(U.aisleCues.z, float(1).sub(along).mul(1.9)).mul(0.75);
             const pearlHue = mix(night.lantern, mix(night.glow, vec3(1.0, 0.81, 0.59), 0.62), seed.mul(0.8));
-            const pearlLight = pearlHue.mul(float(0.88).add(U.sync.mul(0.38)).add(twin.mul(2.4)).sub(ebb));
+            const breath = sin(U.time.mul(0.8).sub(along.mul(18)).add(seed)).mul(0.065);
+            const wave = chase(U.aisleCues.w, float(1).sub(along).mul(3.9)).add(U.queen.x.mul(U.queen.w));
+            const enamel = mix(pearlHue, night.glow, min(float(1), wave.add(twin).mul(0.85)));
+            const pearlLight = enamel.mul(breath.add(0.88).add(U.sync.mul(0.38)).add(twin.mul(3.4)).add(wave)
+                .sub(ebb));
             light.assign(mix(night.lantern, pearlLight, pearl).mul(U.lanternGain).mul(flickerOf(U, seed)));
             const swell = clamp(U.lanternGain, 0.2, 2.2).mul(0.25).add(0.75);
             const radius = max(
-                swell.mul(mix(float(LANTERN.halo), float(0.145), pearl)),
+                swell.mul(mix(float(LANTERN.halo), twin.mul(0.135).add(wave.mul(0.064)).add(0.184), pearl)),
                 depth.mul(U.pixelAngle).mul(mix(float(9), float(2.6), pearl)),
             );
             // Toward the camera, so the glow lies over the lantern's own glass.
@@ -444,7 +450,7 @@ export function createLanterns({ U, noise, plan }) {
                 .mul(float(1.0).sub(smoothstep(0.75, 1.0, r2)));
             const bulb = dot(C.xy.mul(vec2(1.22, 0.83)), C.xy.mul(vec2(1.22, 0.83)));
             const wick = float(1).sub(smoothstep(0.024, 0.066, bulb));
-            const emission = mix(glow.mul(0.26), glow.mul(0.27).add(wick.mul(2.5)), C.z);
+            const emission = mix(glow.mul(0.20), glow.mul(0.32).add(wick.mul(3.6)), C.z);
             return vec4(light.mul(emission).mul(float(1.0).sub(U.hush.mul(0.6))), 0.0);
         })();
         const mesh = new THREE.Mesh(geometry, material);

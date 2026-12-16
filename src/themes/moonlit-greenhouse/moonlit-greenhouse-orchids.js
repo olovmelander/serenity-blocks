@@ -12,7 +12,7 @@ function bytes(encoded) {
 // Epiphytes rooted in the bed fronts, a second flight higher in the hanging greenery.
 // The miniature specimens further down the nave are shared instances of the same raceme.
 const SPRAYS = [
-    [-3.75, 0.95, -1.8, 0.32, 0.08, 1.40], [3.58, 1.16, -1.25, -0.43, -0.18, 1.45],
+    [-3.75, 0.95, -1.8, 0.32, 0.08, 1.40], [3.68, 1.07, -1.26, -0.07, -0.36, 1.46],
     [-3.82, 1.55, -5.7, -0.1, 0.22, 1.22], [3.85, 1.7, -7.5, 0.5, 0.11, 1.13],
     [-3.58, 3.96, -5.0, 0.1, -0.72, 0.98], [3.45, 4.55, -7.2, -0.36, -0.58, 1.14],
     [3.9, 0.85, -12.6, 0.45, -0.11, 1.22], [-3.86, 1.38, -15.2, -0.32, 0.42, 1.36],
@@ -54,8 +54,15 @@ export function createOrchids({ tier, U }) {
         const ink = float(1).sub(smoothstep(0.021, footprint.add(0.075), abs(fract(strand.add(0.5)).sub(0.5))));
         const fade = float(1).sub(smoothstep(0.1, 0.59, footprint)).mul(float(1).sub(smoothstep(0.35, 0.96, uv.y)));
         const pattern = mix(vec3(1), vec3(0.82, 0.31, 0.54), ink.mul(fade).mul(0.70));
-        const petals = pigment.xyz.mul(mix(vec3(1), dye, pigment.w)).mul(pattern);
-        const lit = petals.mul(U.night.moonlight.mul(sky).add(lamps)).add(silk);
+        const throat = float(1).sub(smoothstep(0.07, 0.71, uv.y));
+        const edge = smoothstep(0.79, 1, lateral).add(smoothstep(0.85, 1, uv.y));
+        const gradient = mix(vec3(1.08, 0.99, 1.04), vec3(1.04, 0.25, 0.56), throat);
+        const petals = pigment.xyz.mul(mix(vec3(1), dye.mul(gradient), pigment.w)).mul(pattern);
+        const vein = mix(vec3(1, 0.065, 0.27), U.night.moonDisc, smoothstep(0.65, 1, uv.y));
+        const crest = edge.mul(0.115).add(throat.mul(0.106)).mul(pigment.w);
+        const wave = sin(U.time.mul(0.43).add(p.z.mul(0.76)).add(p.x.mul(0.85))).mul(0.5).add(0.5);
+        const scatter = vein.mul(crest).mul(wave.mul(0.68).add(U.garden.z).add(0.54)).mul(U.moonLight);
+        const lit = petals.mul(U.night.moonlight.mul(sky).add(lamps)).add(silk).add(scatter.mul(U.garden.z.mul(0.41).add(0.86)));
         return vec4(lit.mul(float(1).sub(U.hush.mul(0.6))), 1);
     })();
     const count = Math.min(SPRAYS.length, tier.palms);
