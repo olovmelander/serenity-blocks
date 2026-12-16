@@ -19,6 +19,27 @@ section). Solar Eclipse keeps its identity — the sun and the moon in one line,
 diamond ring. This document records the shipped design and what was verified. It is a reference,
 not a backlog.
 
+## Clouds over the salt flat (2026-12-16)
+
+At 14 seconds, light used to catch disconnected scraps above the cloud banks. At 212 seconds
+the high deck flattened into short dashes. Both shapes appeared again in the water.
+
+The sky worker now builds a 1024 × 128 relief from overlapping billows. Each lobe grows out of
+a larger one. The four channels store the outline, depth and exposure to light from either side.
+The sky shader rolls smaller eddies up the face while the whole bank drifts. It mixes the two
+exposures by sun bearing, leaving the disc clear. Two smaller banks rise beside the solo well.
+
+The high clouds gather in patches moving at different speeds. Their perspective softens near
+the horizon, while distance to the edge of the moon's shadow still controls the light beneath
+them. Three lower layers share one shader loop. A wind-torn cap forms just above the volcano.
+The water uses the same sky direction calculation as before, with no second cloud pass.
+
+To compare the phases, open the Solar Eclipse playground with `maxFps=30` at High quality.
+Use `t=14` and `t=46` for the moving banks, `t=92` for the towers, `t=148` for the cap,
+`t=212` for the high deck and `t=288` for the storm. Add `board=1` to check the side openings.
+Minimal still omits cloud rendering. The bake tests check that every crown connects to a base,
+the worker and local bakes agree, and each world releases its own texture.
+
 ## The salt mirror at twilight (2026-12-12)
 
 The [December audit and captures](SOLAR_ECLIPSE_VISUAL_AUDIT_2026-12.md) cover the new

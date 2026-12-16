@@ -27,6 +27,7 @@ import {
 import {
     MIRROR, NEAR_WADERS, NOISE_SIZE, PROMINENCES, RANGES, RIDGE_SAMPLES, STREAMERS, WORLD, bakeNoise,
 } from './solar-eclipse-core.js';
+import { BANK_HEIGHT, BANK_WIDTH } from './solar-eclipse-cloud-relief.js';
 
 /** vec2 → [0,1) */
 export const seHash21 = /* @__PURE__ */ Fn(([pIn]) => {
@@ -42,17 +43,25 @@ export const seGauss = (x) => exp(x.mul(x).negate());
 
 // ── The baked textures ───────────────────────────────────────────────────────────
 
-/** The baked noise as a repeating texture; `data` is bakeNoise()'s. */
-export function createNoiseTexture(data = bakeNoise()) {
-    const tex = new THREE.DataTexture(data, NOISE_SIZE, NOISE_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
+function createFieldTexture(data, width, height, wrapT) {
+    const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
     tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+    tex.wrapT = wrapT;
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
     tex.colorSpace = THREE.NoColorSpace;
     tex.needsUpdate = true;
     return tex;
+}
+
+export function createNoiseTexture(data = bakeNoise()) {
+    return createFieldTexture(data, NOISE_SIZE, NOISE_SIZE, THREE.RepeatWrapping);
+}
+
+/** Wind wraps the relief along the horizon. Above the highest crown it must stay clear. */
+export function createCloudTexture(data) {
+    return createFieldTexture(data, BANK_WIDTH, BANK_HEIGHT, THREE.ClampToEdgeWrapping);
 }
 
 /** Sample the noise at an explicit level (where a coordinate wraps or jumps). */

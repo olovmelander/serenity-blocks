@@ -80,14 +80,16 @@ const pointColour = (temp) => {
 };
 
 export function createSky({
-    u, noise, ranges, tier,
+    u, noise, relief, ranges, tier,
 }) {
     const geometry = new THREE.SphereGeometry(6000, 32, 16);
     const material = new THREE.MeshBasicNodeMaterial({
         side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
     });
 
-    const env = { u, noise, tier };
+    const env = {
+        u, noise, relief, tier,
+    };
 
     material.fragmentNode = Fn(() => {
         const view = normalize(positionWorld.sub(cameraPosition)).toVar();
@@ -271,7 +273,7 @@ export function createSky({
         sky.assign(mix(sky, face, cover));
 
         // ── The clouds (solar-eclipse-clouds.js): the weather's towers beyond the shadow, the
-        // altocumulus deck, the rows of bars low over the far shore and the cap on the volcano ──
+        // altocumulus deck, the low strata over the far shore and the cap on the volcano ──
         drawClouds(env, {
             d, alt, az, side, plane, sky, day,
         });
