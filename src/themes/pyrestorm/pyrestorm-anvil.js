@@ -1,18 +1,16 @@
 /**
  * Pyrestorm — the anvil: the pyrocumulonimbus the column spreads into, seen from below.
  *
- * One broad sheet at the anvil's base, shaded as the underside of a storm: its outline an
- * eroded ellipse that widens downwind; lumps at two scales and, on the higher tiers, mammatus
- * pouches hanging from it; lit from below by the eruption (the crater's fountain and the lava's
- * glow under each point), from inside by the lightning (a soft glow round each bolt, the whole
- * sheet at a perfect clear), a little by the night sky at its thin edges. The far reaches melt
- * into the sky's own colour.
+ * The eroded outline widens downwind in world space. A bank of hanging billows moves
+ * across its underside, with a second, faster layer on higher tiers. Light from the
+ * vents, the sky and individual bolts picks out the folds. A perfect clear sends a
+ * wave of sheet lightning out from the column.
  */
 import * as THREE from 'three/webgpu';
 import {
     Fn,
     abs,
-    clamp,
+    atan,
     cos,
     exp,
     float,
@@ -29,36 +27,14 @@ import {
     vec3,
     vec4,
 } from 'three/tsl';
-import { ANVIL, CRATER, columnPoint } from './pyrestorm-core.js';
 import {
-    fireLightAt, lightningAt, noise3, wideGlowAt,
+    ANVIL, CRATER, FISSURE, columnPoint,
+} from './pyrestorm-core.js';
+import {
+    fireLightAt, lightningAt, wideGlowAt,
 } from './pyrestorm-tsl.js';
+import { cloudBank } from './pyrestorm-clouds.js';
 import { skyColour } from './pyrestorm-sky.js';
-
-/** How fast the anvil streams downwind (m/s; time-lapsed, as the column climbs). */
-const STREAM = 46;
-
-/**
- * The anvil's underside height field at a point (metres up from the base), and its lumps. The
- * cloud streams away downwind (`slide`: metres along its run so far) and turns over as it goes:
- * its pouches are a slice of 3D noise that moves through the noise with the clock, so no lump
- * keeps its shape for long.
- */
-function underside(u, t, xz, slide, detail) {
-    const at = xz.sub(slide);
-    const a = texture(t.noise, at.div(24600.0)).r;
-    const b = texture(t.noise, at.div(9460.0).add(vec2(0.31, 0.77))).g;
-    let h = a.mul(1170.0).add(b.mul(490.0));
-    if (detail > 1) {
-        // Mammatus: rounded pouches hanging under the base, in ranks drawn out along the wind.
-        const q = vec3(at.div(vec2(2300.0, 2300.0)), u.time.mul(0.011));
-        const m = noise3(t.lattice, q);
-        const pouch = smoothstep(0.38, 0.86, m.x.mul(0.7).add(b.mul(0.3)));
-        const fine = smoothstep(0.3, 0.9, m.y);
-        h = h.sub(pouch.mul(pouch).mul(790.0)).sub(fine.mul(110.0));
-    }
-    return h;
-}
 
 export function createAnvil(u, t, tier) {
     const span = 1.15;
@@ -91,7 +67,7 @@ export function createAnvil(u, t, tier) {
     // The head: where the column flattens into the anvil.
     const top = columnPoint(0.95);
     const head = new THREE.Vector2(top[0], top[2]);
-    const wind = new THREE.Vector2(Math.cos(ANVIL.heading), Math.sin(ANVIL.heading));
+    const fissureBearing = Math.atan2(FISSURE.a[0] + FISSURE.b[0], -FISSURE.a[1] - FISSURE.b[1]);
     material.outputNode = Fn(() => {
         const P0 = positionWorld;
         const rel = P0.xz.sub(vec2(ANVIL.x, ANVIL.z));
@@ -101,100 +77,93 @@ export function createAnvil(u, t, tier) {
         // Outline: an ellipse widening downwind, eroded.
         const widen = float(1.25).add(al.mul(0.2)).max(0.8);
         const r = sqrt(al.mul(al).add(ac.div(widen).mul(ac.div(widen))));
-        // The cloud streams downwind: every field of it slides along the run.
-        const slide = vec2(wind.x, wind.y).mul(u.weather.x.mul(STREAM * 640)).toVar();
-        const e1 = texture(t.noise, P0.xz.sub(slide).div(19700.0).add(vec2(0.2, 0.6))).r;
-        const e2 = texture(t.noise, P0.xz.sub(slide).div(11800.0).add(vec2(0.7, 0.1))).b;
-        const edge = r.add(e1.sub(0.5).mul(0.58)).add(e2.sub(0.5).mul(0.16)).sub(u.cover.sub(1.0).max(0.0).mul(0.3));
-        // The eruption's phase: a thin anvil breaks into patches (the stars show between them),
-        // a thick one roofs the sky. Nearest the column's head it holds together longest.
-        const headD0 = length(P0.xz.sub(vec2(head.x, head.y))).div(9000.0);
-        const hole = float(1.0).sub(u.cover).max(0.0).mul(1.3)
-            .sub(0.3);
-        const patch = smoothstep(hole, hole.add(0.3), e1.mul(0.62).add(e2.mul(0.38)).add(exp(headD0.mul(headD0).negate()).mul(0.3)));
-        const body = float(1.0).sub(smoothstep(0.72, 1.02, edge)).mul(patch).toVar();
-        // Thin near the edge, thick at the head over the column.
-        const thick = clamp(body.mul(0.6).add(exp(headD0.mul(headD0).negate()).mul(0.6)).add(u.cover.sub(1.0).mul(0.5)), 0.0, 1.0);
-
-        // The underside's relief, as a normal (pointing down, bent by the lumps).
-        const { xz } = P0;
-        const h0 = underside(u, t, xz, slide, tier.anvilDetail);
-        const e = 410.0;
-        const hx = underside(u, t, xz.add(vec2(e, 0.0)), slide, tier.anvilDetail);
-        const hz = underside(u, t, xz.add(vec2(0.0, e)), slide, tier.anvilDetail);
-        // The relief's slopes, exaggerated: at this range a true slope barely turns the normal, and
-        // the lumps would light as one flat sheet.
-        const N = normalize(vec3(hx.sub(h0).div(e).mul(1.9), float(-1.0), hz.sub(h0).div(e).mul(1.9))).toVar();
-        const P = vec3(P0.x, P0.y.add(h0), P0.z).toVar();
-
-        // ── Light ──
-        // The eruption below: the fountain's light and the lava under this point.
-        const fire = fireLightAt(u, P, N).mul(1.6);
-        // The eruption's own light under the anvil: strongest over the column, fading downwind.
-        const fromHead = length(P.xz.sub(vec2(head.x, head.y)));
-        // Each lump lit by its slope toward the column's burning foot: faces turned to it glow,
-        // the folds between them go dark.
-        const toFoot = normalize(vec3(CRATER.x, CRATER.y + 1600.0, CRATER.z).sub(P));
-        const relief = clamp(N.dot(toFoot).mul(1.25).add(0.5), 0.16, 1.35);
-        // Hot orange near the column, sinking through red to nothing downwind: the far reaches
-        // are lit by the lava under them and by the storm, not by the fountain.
-        const nearGlow = exp(fromHead.div(-8000.0));
-        const farGlow = exp(fromHead.div(-24000.0));
-        const glowUnder = u.fireColour.mul(mix(vec3(1.0, 0.5, 0.32), vec3(1.0, 1.0, 1.0), nearGlow))
-            .mul(nearGlow.mul(2.6).add(farGlow.mul(0.4)))
-            .mul(u.fountain.add(u.burst.mul(0.6)).mul(u.activity)).mul(relief)
-            .mul(u.weather.z);
-        // The moon on the cloud's thin upwind edge: a cool rim where it thins out to the sky.
-        const moonRim = u.moon.mul(float(1.0).sub(thick)).mul(float(1.0).sub(thick)).mul(0.22);
-        const lava = u.fireColour.mul(wideGlowAt(t, P.xz).mul(0.13).add(0.012)).mul(u.activity);
-        const bolts = lightningAt(u, P, N, 1);
-        // A perfect clear: sheet lightning sweeps the anvil from the head downwind.
-        const along01 = al.mul(0.5).add(0.5);
-        const sheetBand = exp(along01.sub(u.sheet.x).div(0.12).mul(along01.sub(u.sheet.x).div(0.12)).negate())
-            .add(smoothstep(0.0, 1.0, u.sheet.x.sub(along01)).mul(0.25));
-        // It lights the cloud's own lumps, not a flat band: brightest where the underside hangs low.
-        const lumpLit = clamp(h0.div(-500.0).add(0.55), 0.25, 1.0).mul(e2.mul(0.6).add(0.4));
-        const sheet = u.bolt.mul(sheetBand.mul(u.sheet.y).mul(lumpLit).mul(body).mul(0.65));
-        // The blast's shock front passes as a pale ring.
-        const dShock = length(P.sub(vec3(CRATER.x, CRATER.y, CRATER.z))).sub(u.shock.x);
-        const shock = exp(dShock.div(380.0).mul(dShock.div(380.0)).negate()).mul(u.shock.y);
-        // The night: a little sky on the thin edges.
-        const sky = u.ambient.mul(float(1.5).sub(thick));
-        const light = fire.add(glowUnder).add(lava).add(bolts).add(sheet)
-            .add(sky)
-            .add(moonRim)
-            .add(vec3(0.45, 0.45, 0.5).mul(shock))
+        // Project the underside in angles. The three baked directions become
+        // the uplight on the descending folds and the light on either flank.
+        const dir = normalize(P0.sub(u.eye)).toVar();
+        const bearing = atan(dir.x, dir.z.negate()).toVar();
+        const run = u.weather.x;
+        const coord = vec2(bearing.mul(0.53).sub(run), dir.y.mul(0.78)).toVar();
+        const broad = texture(t.noise, coord).toVar();
+        const shadow = texture(t.noise, coord.mul(1.73).add(broad.gr.mul(0.075))
+            .sub(vec2(run.mul(0.42), run.mul(0.73)))).toVar();
+        const shape = broad.r.mul(0.67).add(shadow.r.mul(0.33)).toVar();
+        // As the view turns overhead the cloud continues into the roof.
+        // Fade out the bank's horizontal foot before it can draw a seam.
+        const depth = float(1.075).sub(dir.y.mul(2.18)).sub(u.weather.y.mul(0.038))
+            .sub(u.cover.sub(1).mul(0.18))
+            .add(shape.sub(0.5).mul(0.17))
             .toVar();
-        // Pouches facing the fire take its light; their shadowed tops stay dark.
-        const pouchDark = clamp(N.y.negate().mul(1.4).sub(0.35), 0.0, 1.0);
-        const albedo = u.ash.mul(mix(float(0.55), float(0.85), pouchDark)).mul(float(1.0).sub(thick.mul(0.25)));
-        // Fire skims the hanging lobes while the underside remains violet.
-        const folds = smoothstep(0.27, 0.73, e1.mul(0.65).add(e2.mul(0.35))).toVar();
-        const ember = vec3(1.0, 0.137, 0.032).mul(relief).mul(folds.mul(folds)).mul(farGlow)
-            .mul(u.weather.z)
+        const cloudUV = vec2(bearing.mul(0.43).add(0.145).sub(run.mul(0.63)), depth);
+        const cloud = cloudBank(u, t, cloudUV, tier.anvilDetail)
+            .mul(smoothstep(0.105, 0.3, depth)).toVar();
+        const edge = r.add(shape.sub(0.5).mul(0.56)).sub(u.cover.sub(1.0).max(0.0).mul(0.3));
+        const fromHead = length(P0.xz.sub(vec2(head.x, head.y))).toVar();
+        const nearGlow = exp(fromHead.div(-9500.0)).toVar();
+        const farGlow = exp(fromHead.div(-24000.0)).toVar();
+        const hole = float(1).sub(u.cover).max(0).mul(1.15)
+            .sub(0.24);
+        const patch = smoothstep(hole, hole.add(0.32), shape.add(nearGlow.mul(0.49)));
+        const body = float(1).sub(smoothstep(0.7, 1.05, edge)).mul(patch).toVar();
+        const lobe = cloud.a.mul(0.69).add(cloud.g.mul(0.32)).toVar();
+        const inner = smoothstep(0.28, 0.68, shape).toVar();
+        const veil = smoothstep(0.27, 0.72, shape).mul(0.51).add(0.29);
+        const opacity = mix(veil, float(1), cloud.r.max(float(1).sub(smoothstep(0.1, 0.29, depth)))).toVar();
+        const thickness = cloud.r.mul(0.66).add(shape.mul(0.55)).clamp(0, 1).toVar();
+
+        const height = float(660).sub(cloud.r.mul(860)).add(shape.mul(440));
+        const P = vec3(P0.x, P0.y.add(height), P0.z).toVar();
+        const N = normalize(vec3(cloud.b.sub(cloud.g), -0.75, shape.sub(0.5))).toVar();
+        const fire = fireLightAt(u, P, N).mul(0.32);
+        const lava = wideGlowAt(t, P.xz).mul(0.22).add(0.011);
+        const eruption = u.fountain.add(u.burst.mul(0.5)).min(2.6);
+        const base = nearGlow.mul(0.36).add(farGlow.mul(0.061)).mul(eruption);
+        const facing = exp(bearing.sub(fissureBearing).abs().mul(-4.3)).mul(u.fissure);
+        const hot = farGlow.mul(0.79).add(nearGlow.mul(0.78)).mul(eruption)
+            .add(facing.mul(0.28))
             .mul(u.activity)
-            .mul(0.54);
-        const skyFill = u.bolt.mul(0.007).mul(float(1.0).sub(folds)).mul(u.cover);
-        const col = albedo.mul(light).mul(folds.mul(0.92).add(0.36)).add(ember).add(skyFill)
+            .mul(u.weather.z);
+        const hearth = u.fireColour.mul(vec3(1, 0.53, 0.44)).mul(hot).toVar();
+        const ash = u.ambient.mul(0.41).add(u.zenith.mul(0.74));
+        const col = ash.mul(float(1.39).sub(thickness.mul(0.68)))
+            .add(u.fireColour.mul(base.add(lava).mul(u.activity)).mul(shape.mul(0.27).add(0.06)))
+            .add(fire).add(u.zenith.mul(shadow.r).mul(0.77))
+            .add(hearth.mul(lobe.mul(lobe.add(0.18))).mul(inner.mul(1.34).add(0.39)))
+            .add(u.moon.mul(cloud.b.mul(0.079).add(cloud.a.mul(0.012))))
             .toVar();
-        // Distance: the far anvil melts into the sky behind it.
-        const toP = P.sub(u.eye);
-        const dist = length(toP);
-        const dir = toP.div(dist);
-        const far = smoothstep(24000.0, 60000.0, dist);
-        col.assign(mix(col, skyColour(u, t, dir), far.mul(0.45)));
-        // Whole inside its outline (a star through the cloud's body reads as painted on it); thin
-        // only at its edge.
-        // Feather the far lip within the mesh even in the heaviest watch.
-        const lip = smoothstep(0.29, 1.12, max(abs(al), abs(ac)));
-        const fringe = float(1.0).sub(lip).mul(float(1.0).sub(smoothstep(39000, 69900, dist)));
-        // An ionised underside grows with a run. At a perfect clear, silver
-        // light traces a moving edge over the entire cloud deck.
-        const rim = smoothstep(0.34, 0.75, e1.mul(0.4).add(e2.mul(0.6)));
-        const silver = sheetBand.mul(u.sheet.y).mul(rim).mul(0.47);
-        const ion = u.charge.mul(u.charge).mul(rim).mul(0.064);
+        if (tier.anvilDetail > 1 && t.clouds) {
+            // Smaller folds pass underneath, darkening the body in pockets.
+            const low = float(1.51).sub(dir.y.mul(3.71)).add(broad.r.sub(0.5).mul(0.28))
+                .add(shadow.g.sub(0.5).mul(0.093))
+                .toVar();
+            const curls = vec2(bearing.mul(0.78).add(0.32).sub(run.mul(1.92)), low);
+            const curl = texture(t.clouds, curls).level(0.48).mul(smoothstep(0.08, 0.28, low)).toVar();
+            const skirt = curl.r.mul(0.68);
+            col.assign(col.mul(float(1).sub(skirt)).add(hearth.mul(curl.a.mul(curl.a).mul(0.58)).mul(opacity)));
+        }
+        // Keep the shadows between the lobes in a flash.
+        const rim = cloud.g.add(cloud.a).mul(0.53).add(shadow.g.mul(0.3)).toVar();
+        col.addAssign(lightningAt(u, P, N, 1).mul(rim.mul(0.49).add(0.053)));
+
+        // Sheet lightning runs from the column downwind. Air in the same
+        // shell as the expanding shock front briefly catches the flash.
+        const along01 = al.mul(0.32).add(0.405).add(bearing.mul(0.26))
+            .add(shape.sub(0.5).mul(0.25))
+            .sub(cloud.a.mul(0.088));
+        const lag = u.sheet.x.sub(along01).toVar();
+        const sheetBand = exp(lag.mul(lag).mul(-39.0)).add(smoothstep(0, 1, lag).mul(0.25));
+        const silver = sheetBand.mul(u.sheet.y).mul(rim.mul(rim).add(0.032)).mul(0.94);
+        const ion = u.charge.mul(u.charge).mul(rim).mul(0.095);
         col.addAssign(u.bolt.mul(ion.add(silver)));
-        const alpha = body.mul(1.35).min(1.0).mul(mix(float(0.97), float(1.0), thick)).mul(fringe);
+        const dShock = length(P.sub(vec3(CRATER.x, CRATER.y, CRATER.z))).sub(u.shock.x).div(380.0);
+        const shock = exp(dShock.mul(dShock).negate()).mul(u.shock.y);
+        col.addAssign(vec3(0.45, 0.45, 0.5).mul(shock));
+        const dist = length(P.sub(u.eye)).toVar();
+        const far = smoothstep(29000.0, 68000.0, dist);
+        col.assign(mix(col, skyColour(u, t, dir), far.mul(0.36)));
+        const lip = smoothstep(0.48, 1.13, max(abs(al), abs(ac)));
+        const fringe = float(1).sub(lip).mul(float(1).sub(smoothstep(46000, 69900, dist)));
+        const alpha = body.mul(1.24).min(1.0).mul(opacity).mul(fringe)
+            .toVar();
         return vec4(col.mul(alpha), alpha);
     })();
     const mesh = new THREE.Mesh(geometry, material);
