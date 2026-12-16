@@ -118,6 +118,67 @@
     --sp-wall-glow: rgb(74 174 156 / 25%);
 }
 
+/* Parhelion. The Vigil Stone's inlay frames the well. Keep the queue
+   and ledger opaque enough to read when the hounds flare behind them. */
+body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda95;
+    --sp-hue-rgb: 255, 218, 149;
+    --sp-wall: #d7ae6e;
+    --sp-wall-glow: rgb(255 184 100 / 24%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(168deg, #101934, #090e21 56%, #141836);
+        box-shadow: inset 0 0 24px rgb(89 154 235 / 10%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: rgb(169 201 255 / 54%);
+        background: linear-gradient(140deg, #233963, #101731 82%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: var(--sp-hue);
+        box-shadow: 0 0 12px rgb(255 190 96 / 22%);
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(236 195 119 / 50%);
+        background:
+            radial-gradient(ellipse at 50% 0, #3e63974d, transparent 56%),
+            linear-gradient(152deg, #171f3ff7, #0d122bf9 72%, #1a2043fa);
+
+        &::before {
+            background: linear-gradient(#99cbff, #ffe2ab 48%, #c4955c);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #89cfff, #f8d9ff 48%, #ffd077);
+        }
+    }
+}
+
+/* The right sundog sits 48% of the viewport height from centre. Give it
+   room beside the ledger, without moving the well or changing its size. */
+@media (min-aspect-ratio: 5/3) and (min-width: 1100px) {
+    body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) .single-player-stats-bar {
+        left: clamp(calc(50% + var(--board-width) / 2 + var(--sp-side-gap)),
+            calc(50% + var(--sp-vh) * 0.55), calc(100% - var(--sp-side) - 16px));
+    }
+}
+
+@media (aspect-ratio > 1/1) and (aspect-ratio < 5/3), (aspect-ratio > 1/1) and (width < 1100px) {
+    body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) .single-player-stats-bar {
+        top: calc(var(--sp-top) + var(--sp-next-h) + var(--sp-queue-gap) + var(--board-height));
+        transform: translateY(-100%);
+    }
+}
+
 /* Murmuration. Keep the moving light on the rim and the stack in deep, still glass. */
 body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
@@ -223,67 +284,6 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
     )) .single-player-stats-bar {
         top: max(328px, calc(100% - var(--sp-bottom)));
         left: calc(100% - var(--sp-side) - 16px);
-        transform: translateY(-100%);
-    }
-}
-
-/* Parhelion. The Vigil Stone's inlay frames the well. Keep the queue
-   and ledger opaque enough to read when the hounds flare behind them. */
-body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:where(
-    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
-)) {
-    --sp-hue: #ffda95;
-    --sp-hue-rgb: 255, 218, 149;
-    --sp-wall: #d7ae6e;
-    --sp-wall-glow: rgb(255 184 100 / 24%);
-
-    & #single-player-card #phaser-game-container {
-        background: linear-gradient(168deg, #101934, #090e21 56%, #141836);
-        box-shadow: inset 0 0 24px rgb(89 154 235 / 10%);
-    }
-
-    & #single-player-container .player-next-piece {
-        border-color: rgb(169 201 255 / 54%);
-        background: linear-gradient(140deg, #233963, #101731 82%);
-    }
-
-    & #single-player-container .player-next-piece.highlight {
-        border-color: var(--sp-hue);
-        box-shadow: 0 0 12px rgb(255 190 96 / 22%);
-    }
-
-    & .single-player-stats-bar {
-        border-color: rgb(236 195 119 / 50%);
-        background:
-            radial-gradient(ellipse at 50% 0, #3e63974d, transparent 56%),
-            linear-gradient(152deg, #171f3ff7, #0d122bf9 72%, #1a2043fa);
-
-        &::before {
-            background: linear-gradient(#99cbff, #ffe2ab 48%, #c4955c);
-        }
-
-        & .sp-level-fill {
-            background: linear-gradient(90deg, #89cfff, #f8d9ff 48%, #ffd077);
-        }
-    }
-}
-
-/* The right sundog sits 48% of the viewport height from centre. Give it
-   room beside the ledger, without moving the well or changing its size. */
-@media (min-aspect-ratio: 5/3) and (min-width: 1100px) {
-    body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:where(
-        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
-    )) .single-player-stats-bar {
-        left: clamp(calc(50% + var(--board-width) / 2 + var(--sp-side-gap)),
-            calc(50% + var(--sp-vh) * 0.55), calc(100% - var(--sp-side) - 16px));
-    }
-}
-
-@media (aspect-ratio > 1/1) and (aspect-ratio < 5/3), (aspect-ratio > 1/1) and (width < 1100px) {
-    body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:where(
-        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
-    )) .single-player-stats-bar {
-        top: calc(var(--sp-top) + var(--sp-next-h) + var(--sp-queue-gap) + var(--board-height));
         transform: translateY(-100%);
     }
 }
