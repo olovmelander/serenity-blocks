@@ -21,6 +21,8 @@
  * ring it slides off far enough for the photosphere to break through one lunar valley.
  */
 
+import { bakeCloudRelief } from './solar-eclipse-cloud-relief.js';
+
 export const TAU = Math.PI * 2;
 export const DEG = Math.PI / 180;
 
@@ -114,7 +116,7 @@ export const CLOUDS_TOP = CLOUDS.rows.reduce((m, row) => Math.max(m, cloudRowSpa
 
 /**
  * Towers of cumulus standing far beyond the moon's shadow, along the horizon: in full sunlight,
- * they burn while everything round the lens is dark. A height field over the bearing (no volume):
+ * they burn while everything round the lens is dark. The relief rolls in the wind.
  *
  *   span     noise units per radian of bearing and of height (a head is as tall as it is wide)
  *   top      the tallest head's altitude (radians)
@@ -133,11 +135,11 @@ export const TOWERS = Object.freeze({
 });
 
 /**
- * The altocumulus deck: a sheet of cloudlets in rows, `height` km over the water. Overhead it lies
+ * The altocumulus deck: a broken sheet of cloudlets `height` km over the water. Overhead it lies
  * in the moon's shadow, dark; toward the horizon it reaches out beyond the shadow's edge into the
  * sunlight and burns, so the edge of the shadow is drawn across the sky.
  *
- *   wave     the cloudlets' spacing across the rows (km) and the rows' heading (radians)
+ *   wave     typical cloudlet spacing (km), with heading in radians along the wind
  *   field    the size of the fields of cloudlets (km)
  *   drift    the deck's drift (km a second) and the fields' own slower drift, so cloudlets form
  *            and melt as they go
@@ -602,13 +604,17 @@ export function bakeRanges(samples = RIDGE_SAMPLES) {
 /** The noise's seed (the world's, and the worker's). */
 export const NOISE_SEED = 2017;
 
+export function bakeCumulus() {
+    return bakeCloudRelief(mulberry32(8119));
+}
+
 /**
- * What the sky bakes from: the noise and the ranges' crests. Both depend on their seeds alone.
+ * The noise, the relief of the cumulus banks and the ranges' crests depend on their seeds alone.
  * Pure (no three): the bake worker runs it (solar-eclipse-bakes.js).
- * @returns {{ noise: Uint8Array, ranges: { crests: Float32Array[], slopes: Float32Array[], samples: number } }}
+ * @returns {{ noise: Uint8Array, relief: Uint8Array, ranges: ReturnType<typeof bakeRanges> }}
  */
 export function bakeEclipseData() {
-    return { noise: bakeNoise(NOISE_SEED), ranges: bakeRanges() };
+    return { noise: bakeNoise(NOISE_SEED), relief: bakeCumulus(), ranges: bakeRanges() };
 }
 
 /** A range's crest altitude at azimuth `az` (radians), read the way the shader reads it. */
