@@ -29,6 +29,7 @@ export const GOLDEN_FOREST_TREE_URLS = Object.freeze({
 export const GOLDEN_FOREST_FOLIAGE_URL = new URL('./assets/golden-forest-foliage.glb', import.meta.url).href;
 export const GOLDEN_FOREST_PROPS_URL = new URL('./assets/golden-forest-props.glb', import.meta.url).href;
 export const GOLDEN_FOREST_IMPOSTOR_URL = new URL('./assets/golden-forest-impostors.png', import.meta.url).href;
+export const GOLDEN_FOREST_CLOUD_URL = new URL('./assets/golden-forest-clouds.png', import.meta.url).href;
 export const GOLDEN_FOREST_CRANE_URL = new URL('./assets/golden-forest-crane.glb', import.meta.url).href;
 export const GOLDEN_FOREST_ASSET_SCHEMA = 1;
 
@@ -202,6 +203,7 @@ export function disposeGoldenForestAssets(assets) {
     assets.crane?.near?.dispose();
     assets.crane?.far?.dispose();
     assets.impostors?.texture?.dispose();
+    assets.clouds?.dispose();
 }
 
 /** Tile layout of the far-shore sprite sheet, as written by the Blender bake. */
@@ -226,6 +228,25 @@ export function prepareGoldenForestImpostors(texture) {
     return prepared;
 }
 
+/** The cloud field repeats along the horizon. Clamping vertically keeps its foot out of the zenith. */
+async function loadClouds(loader) {
+    if (!loader) return null;
+    try {
+        const map = await loadDecodedTexture(GOLDEN_FOREST_CLOUD_URL, loader);
+        map.colorSpace = THREE.NoColorSpace;
+        map.wrapS = THREE.RepeatWrapping;
+        map.wrapT = THREE.ClampToEdgeWrapping;
+        map.minFilter = THREE.LinearMipmapLinearFilter;
+        map.generateMipmaps = true;
+        map.name = 'GoldenForestCloudLight';
+        map.needsUpdate = true;
+        return map;
+    } catch (error) {
+        console.warn('[GoldenForest] The cloud bank could not load. The high clouds remain.', error);
+        return null;
+    }
+}
+
 /**
  * Load every authored asset. `isCurrent` lets a superseded theme start abandon the
  * work: nothing is retained by the module, so a stale load simply disposes its results.
@@ -237,31 +258,46 @@ export async function loadGoldenForestAssets({
 } = {}) {
     const names = [...new Set(trees)];
     const layout = goldenForestImpostorLayout();
-    const [foliageGltf, propsGltf, impostorTexture, craneGltf, ...treeGltfs] = await Promise.all([
-        loader.loadAsync(GOLDEN_FOREST_FOLIAGE_URL),
-        loader.loadAsync(GOLDEN_FOREST_PROPS_URL),
-        layout && textureLoader ? loadDecodedTexture(GOLDEN_FOREST_IMPOSTOR_URL, textureLoader) : null,
-        crane ? loadCrane(loader) : null,
-        ...names.map((name) => {
-            if (!GOLDEN_FOREST_TREE_URLS[name]) throw new Error(`[GoldenForest] Unknown tree asset "${name}".`);
-            return loader.loadAsync(GOLDEN_FOREST_TREE_URLS[name]);
-        }),
-    ]);
-    const assets = {
-        foliage: parseGoldenForestMeshes(foliageGltf, 'Foliage'),
-        props: parseGoldenForestMeshes(propsGltf, 'Props'),
-        trees: {},
-        impostors: null,
-        crane: craneGltf ? adoptCrane(craneGltf) : null,
-    };
-    names.forEach((name, index) => {
-        assets.trees[name] = parseGoldenForestTree(treeGltfs[index], name);
-    });
-    if (impostorTexture) assets.impostors = { ...layout, texture: prepareGoldenForestImpostors(impostorTexture) };
-    [foliageGltf, propsGltf, craneGltf, ...treeGltfs].filter(Boolean).forEach(releaseGltf);
-    if (!isCurrent()) {
-        disposeGoldenForestAssets(assets);
-        return null;
+    for (const name of names) {
+        if (!GOLDEN_FOREST_TREE_URLS[name]) throw new Error(`[GoldenForest] Unknown tree asset "${name}".`);
     }
-    return assets;
+    const maps = [
+        layout && textureLoader ? loadDecodedTexture(GOLDEN_FOREST_IMPOSTOR_URL, textureLoader) : null,
+        loadClouds(textureLoader),
+    ];
+    try {
+        const [impostorTexture, clouds, foliageGltf, propsGltf, craneGltf, ...treeGltfs] = await Promise.all([
+            ...maps,
+            loader.loadAsync(GOLDEN_FOREST_FOLIAGE_URL),
+            loader.loadAsync(GOLDEN_FOREST_PROPS_URL),
+            crane ? loadCrane(loader) : null,
+            ...names.map((name) => loader.loadAsync(GOLDEN_FOREST_TREE_URLS[name])),
+        ]);
+        const assets = {
+            foliage: parseGoldenForestMeshes(foliageGltf, 'Foliage'),
+            props: parseGoldenForestMeshes(propsGltf, 'Props'),
+            trees: {},
+            impostors: null,
+            clouds,
+            crane: craneGltf ? adoptCrane(craneGltf) : null,
+        };
+        names.forEach((name, index) => {
+            assets.trees[name] = parseGoldenForestTree(treeGltfs[index], name);
+        });
+        if (impostorTexture) assets.impostors = { ...layout, texture: prepareGoldenForestImpostors(impostorTexture) };
+        [foliageGltf, propsGltf, craneGltf, ...treeGltfs].filter(Boolean).forEach(releaseGltf);
+        if (!isCurrent()) {
+            disposeGoldenForestAssets(assets);
+            return null;
+        }
+        return assets;
+    } catch (error) {
+        // A failed model can leave a bitmap decoding after this load has already rejected.
+        Promise.allSettled(maps).then((results) => {
+            for (const result of results) {
+                if (result.status === 'fulfilled') result.value?.dispose();
+            }
+        });
+        throw error;
+    }
 }

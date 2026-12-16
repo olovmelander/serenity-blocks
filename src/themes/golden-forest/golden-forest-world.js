@@ -131,7 +131,9 @@ export class GoldenForestWorld {
         this.group.add(this.backdrop.group);
         this.backdrop.build();
         yield 'backdrop';
-        this.atmosphere = new GoldenForestAtmosphere({ light, tier, rng });
+        this.atmosphere = new GoldenForestAtmosphere({
+            light, tier, rng, clouds: this.assets.clouds,
+        });
         this.group.add(this.atmosphere.group);
         this.atmosphere.build();
         yield 'atmosphere';

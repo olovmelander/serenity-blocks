@@ -4,8 +4,8 @@
  * The hours (golden-forest-moods.js) turn the light's colour; the airs turn the weather under
  * it, on a clock of their own, so the same hour is never long the same evening:
  *
- *   still         the lake as it was built: long bars of evening cloud, mist lying in banks, a
- *                 mirror for water (and where a session starts)
+ *   still         sunlit cumulus, high streaks of ice and a mirror of water under low banks of
+ *                 mist (where a session starts)
  *   burning sky   a ceiling of high cloud comes over with a clear slot under it, and the low sun
  *                 shines up through the slot and sets its underside alight
  *   breeze        the wind gets up: cat's-paws spread over the water, the mist is blown thin,
@@ -30,7 +30,7 @@ export const GOLDEN_FOREST_AIR_HOLD = 0.4;
 /**
  * What an air sets:
  *   deck     how much of the sky the ceiling of high cloud covers (0: none)
- *   bars     the long bars of evening cloud against the lake as built (1)
+ *   bars     how strongly the lower banks build up in the evening air
  *   mist     how thick the banks on the water lie against rest (1)
  *   smoke    the wisps smoking off the water (0..1)
  *   haze     the density of the air against the hour's (1)

@@ -9,8 +9,9 @@ import {
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-    GOLDEN_FOREST_ASSET_SCHEMA, GOLDEN_FOREST_CRANE_URL, GOLDEN_FOREST_FOLIAGE_URL, GOLDEN_FOREST_IMPOSTOR_URL,
-    GOLDEN_FOREST_PROPS_URL, GOLDEN_FOREST_TREE_URLS, disposeGoldenForestAssets, goldenForestImpostorLayout,
+    GOLDEN_FOREST_ASSET_SCHEMA, GOLDEN_FOREST_CLOUD_URL, GOLDEN_FOREST_CRANE_URL, GOLDEN_FOREST_FOLIAGE_URL,
+    GOLDEN_FOREST_IMPOSTOR_URL, GOLDEN_FOREST_PROPS_URL, GOLDEN_FOREST_TREE_URLS, disposeGoldenForestAssets,
+    goldenForestImpostorLayout,
     loadGoldenForestAssets, parseGoldenForestMeshes, parseGoldenForestTree, prepareGoldenForestImpostors,
 } from '../../src/themes/golden-forest/golden-forest-assets.js';
 import {
@@ -29,6 +30,7 @@ const REQUIRED_PROPS = ['rowboat', 'jetty', 'boulder_a', 'boulder_b', 'boulder_c
 const FOLIAGE_FILE = 'golden-forest-foliage.glb';
 const PROPS_FILE = 'golden-forest-props.glb';
 const IMPOSTOR_FILE = 'golden-forest-impostors.png';
+const CLOUD_FILE = 'golden-forest-clouds.png';
 const CRANE_FILE = 'golden-forest-crane.glb';
 // The crane's two levels of detail, by mesh name.
 const CRANE_MESHES = ['crane', 'crane_far'];
@@ -36,8 +38,9 @@ const CRANE_MESHES = ['crane', 'crane_far'];
 // Ceilings roughly 40% above what the Blender generator wrote on 2026-10-05 (noted beside
 // each), so the pack cannot balloon without someone raising a number on purpose.
 const BUDGET = Object.freeze({
-    packBytes: 4 * MB, // 2.93 MB for the whole directory
+    packBytes: 4 * MB, // 3.43 MB including the cloud field
     glbBytes: 1.02 * MB, // spruce-hero.glb, 0.73 MB
+    cloudBytes: 0.5 * MB,
     impostorBytes: 0.9 * MB, // 0.64 MB
     barkTriangles: { hero: 46000, grove: 7500 }, // 32,844 and 5,384
     sites: { hero: 1500, grove: 470 }, // 1,090 and 333
@@ -254,10 +257,11 @@ describe('Golden Forest asset pack on disk', () => {
         expect(fileNameOf(GOLDEN_FOREST_PROPS_URL)).toBe(PROPS_FILE);
         expect(fileNameOf(GOLDEN_FOREST_IMPOSTOR_URL)).toBe(IMPOSTOR_FILE);
         expect(fileNameOf(GOLDEN_FOREST_CRANE_URL)).toBe(CRANE_FILE);
-        referenced.push(FOLIAGE_FILE, PROPS_FILE, IMPOSTOR_FILE, CRANE_FILE);
+        expect(fileNameOf(GOLDEN_FOREST_CLOUD_URL)).toBe(CLOUD_FILE);
+        referenced.push(FOLIAGE_FILE, PROPS_FILE, IMPOSTOR_FILE, CRANE_FILE, CLOUD_FILE);
         const directory = fileURLToPath(assetDirectory);
         for (const url of [...Object.values(GOLDEN_FOREST_TREE_URLS), GOLDEN_FOREST_FOLIAGE_URL,
-            GOLDEN_FOREST_PROPS_URL, GOLDEN_FOREST_IMPOSTOR_URL, GOLDEN_FOREST_CRANE_URL]) {
+            GOLDEN_FOREST_PROPS_URL, GOLDEN_FOREST_IMPOSTOR_URL, GOLDEN_FOREST_CRANE_URL, GOLDEN_FOREST_CLOUD_URL]) {
             const file = fileNameOf(url);
             expect(existsSync(new URL(file, assetDirectory)), file).toBe(true);
             expect(statSync(new URL(file, assetDirectory)).size).toBeGreaterThan(0);
@@ -295,15 +299,27 @@ describe('Golden Forest asset pack on disk', () => {
         expect(total).toBeLessThan(BUDGET.packBytes);
         // The download itself: every binary the theme fetches.
         const fetched = files.filter((file) => /\.(glb|png)$/.test(file));
-        expect(fetched).toHaveLength(12);
+        // The cloud field shares one download between the lake and the sky.
+        expect(fetched).toHaveLength(13);
         expect(fetched.reduce((sum, file) => sum + statSync(new URL(file, assetDirectory)).size, 0))
             .toBeLessThan(BUDGET.packBytes);
         for (const file of files.filter((entry) => entry.endsWith('.glb'))) {
             expect(statSync(new URL(file, assetDirectory)).size, file).toBeLessThanOrEqual(BUDGET.glbBytes);
         }
         expect(statSync(new URL(IMPOSTOR_FILE, assetDirectory)).size).toBeLessThanOrEqual(BUDGET.impostorBytes);
+        expect(readAsset(CLOUD_FILE).length).toBeLessThanOrEqual(BUDGET.cloudBytes);
         // The manifest's own arithmetic agrees.
         expect(readManifest().assets.reduce((sum, entry) => sum + entry.bytes, 0)).toBeLessThan(BUDGET.packBytes);
+    });
+
+    it('keeps the baked cloud lighting in a single RGB field with eight bits per channel', () => {
+        const png = readAsset(CLOUD_FILE);
+        expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+        const maps = readManifest().assets.filter((entry) => entry.kind === 'clouds');
+        expect(maps).toHaveLength(1);
+        expect(maps[0]).toMatchObject({ file: CLOUD_FILE, width: 2048, height: 320 });
+        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([maps[0].width, maps[0].height]);
+        expect([png[24], png[25]]).toEqual([8, 2]);
     });
 
     it('matches every manifest entry byte for byte', () => {
@@ -325,17 +341,18 @@ describe('Golden Forest asset pack on disk', () => {
             expect(bytes.length, entry.file).toBe(entry.bytes);
             expect(entry.sha256, entry.file).toMatch(/^[0-9a-f]{64}$/);
             expect(createHash('sha256').update(bytes).digest('hex'), entry.file).toBe(entry.sha256);
-            expect(['tree', 'foliage', 'props', 'impostors', 'crane']).toContain(entry.kind);
+            expect(['tree', 'foliage', 'props', 'impostors', 'crane', 'clouds']).toContain(entry.kind);
         }
         // Every binary the theme fetches is vouched for, and nothing else is listed.
         const fetched = [...Object.values(GOLDEN_FOREST_TREE_URLS), GOLDEN_FOREST_FOLIAGE_URL, GOLDEN_FOREST_PROPS_URL,
-            GOLDEN_FOREST_IMPOSTOR_URL, GOLDEN_FOREST_CRANE_URL].map(fileNameOf);
+            GOLDEN_FOREST_IMPOSTOR_URL, GOLDEN_FOREST_CRANE_URL, GOLDEN_FOREST_CLOUD_URL].map(fileNameOf);
         expect([...seen].sort()).toEqual(fetched.sort());
         // The sprite-sheet layout is read from here at runtime.
         expect(manifest.assets.filter((entry) => entry.kind === 'impostors')).toHaveLength(1);
         expect(manifest.assets.find((entry) => entry.kind === 'impostors').file).toBe(IMPOSTOR_FILE);
         expect(manifest.assets.filter((entry) => entry.kind === 'tree')).toHaveLength(TREE_NAMES.length);
-        expect(manifest.assets.filter((entry) => entry.kind === 'crane').map((entry) => entry.file)).toEqual([CRANE_FILE]);
+        expect(manifest.assets.filter((entry) => entry.kind === 'crane').map((entry) => entry.file))
+            .toEqual([CRANE_FILE]);
     });
 
     it('describes each tree and both mesh packs the way the files really are', () => {
@@ -762,13 +779,14 @@ describe('loading and releasing the Golden Forest assets', () => {
         const requested = loader.loadAsync.mock.calls.map(([url]) => url);
         expect([...requested].sort()).toEqual([GOLDEN_FOREST_FOLIAGE_URL, GOLDEN_FOREST_PROPS_URL,
             GOLDEN_FOREST_CRANE_URL, ...Object.values(GOLDEN_FOREST_TREE_URLS)].sort());
-        expect(textureLoader.loadAsync).toHaveBeenCalledExactlyOnceWith(GOLDEN_FOREST_IMPOSTOR_URL);
+        expect(textureLoader.loadAsync.mock.calls.map(([url]) => url))
+            .toEqual([GOLDEN_FOREST_IMPOSTOR_URL, GOLDEN_FOREST_CLOUD_URL]);
         // Ownership is checked once, after everything has arrived.
         expect(isCurrent).toHaveBeenCalledOnce();
         expect(isCurrent.mock.invocationCallOrder[0])
             .toBeGreaterThan(Math.max(...loader.loadAsync.mock.invocationCallOrder));
 
-        expect(Object.keys(assets).sort()).toEqual(['crane', 'foliage', 'impostors', 'props', 'trees']);
+        expect(Object.keys(assets).sort()).toEqual(['clouds', 'crane', 'foliage', 'impostors', 'props', 'trees']);
         expect(assets.crane.near.name).toBe('crane');
         expect(assets.crane.far.name).toBe('crane_far');
         expect(assets.crane.rig).toEqual(readManifest().assets.find((entry) => entry.kind === 'crane').rig);
@@ -784,6 +802,15 @@ describe('loading and releasing the Golden Forest assets', () => {
         expect(assets.impostors).toEqual({ ...goldenForestImpostorLayout(), texture: textureLoader.textures[0] });
         expect(assets.impostors.texture.name).toBe('GoldenForestFarShoreSprites');
         expect(assets.impostors.texture.colorSpace).toBe(THREE.NoColorSpace);
+        expect(assets.clouds).toBe(textureLoader.textures[1]);
+        expect(assets.clouds).toMatchObject({
+            name: 'GoldenForestCloudLight',
+            colorSpace: THREE.NoColorSpace,
+            wrapS: THREE.RepeatWrapping,
+            wrapT: THREE.ClampToEdgeWrapping,
+            minFilter: THREE.LinearMipmapLinearFilter,
+            generateMipmaps: true,
+        });
         // A bundle that is handed over is intact.
         expect(disposal).not.toHaveBeenCalled();
         expect(textureLoader.disposed).toEqual([]);
@@ -830,7 +857,7 @@ describe('loading and releasing the Golden Forest assets', () => {
         expect(released).toEqual([...REQUIRED_FOLIAGE, ...REQUIRED_PROPS, ...TREE_NAMES.map(() => 'bark'),
             ...CRANE_MESHES].sort());
         expect(new Set(disposal.mock.contexts).size).toBe(released.length);
-        expect(textureLoader.textures).toHaveLength(1);
+        expect(textureLoader.textures).toHaveLength(2);
         expect(textureLoader.disposed).toEqual(textureLoader.textures);
     });
 
@@ -845,6 +872,7 @@ describe('loading and releasing the Golden Forest assets', () => {
         expect(loader.loadAsync.mock.calls.map(([url]) => fileNameOf(url)).sort())
             .toEqual([FOLIAGE_FILE, PROPS_FILE, 'pine-grove-b.glb', 'spruce-grove-a.glb']);
         expect(assets.impostors).toBeNull();
+        expect(assets.clouds).toBeNull();
         expect(Object.keys(assets.foliage.meshes).sort()).toEqual([...REQUIRED_FOLIAGE].sort());
         expect(Object.keys(assets.props.meshes).sort()).toEqual([...REQUIRED_PROPS].sort());
         disposeGoldenForestAssets(assets);
@@ -881,20 +909,50 @@ describe('loading and releasing the Golden Forest assets', () => {
         disposeGoldenForestAssets(withoutCrane);
         warn.mockRestore();
         const noSheet = stubTextureLoader();
-        noSheet.loadAsync.mockRejectedValue(new Error('404 sprites'));
+        noSheet.loadAsync.mockRejectedValueOnce(new Error('404 sprites'));
         await expect(loadGoldenForestAssets({ loader: diskLoader(), textureLoader: noSheet }))
             .rejects.toThrow('404 sprites');
     });
 
-    it('releases each geometry and the sprite sheet exactly once', async () => {
+    it('closes both bitmaps even if a required model fails before the clouds finish decoding', async () => {
+        const loader = diskLoader();
+        loader.loadAsync.mockRejectedValueOnce(new Error('missing foliage'));
+        const maps = stubTextureLoader();
+        const decode = maps.loadAsync.getMockImplementation();
+        let finish;
+        maps.loadAsync.mockImplementation((url) => (url === GOLDEN_FOREST_CLOUD_URL
+            ? new Promise((resolve) => { finish = () => resolve(decode()); }) : decode()));
+        await expect(loadGoldenForestAssets({ loader, textureLoader: maps })).rejects.toThrow('missing foliage');
+        finish();
+        await vi.waitFor(() => expect(maps.disposed).toHaveLength(2));
+        expect(maps.disposed).toEqual(maps.textures);
+    });
+
+    it('releases each geometry and both maps exactly once', async () => {
         const textureLoader = stubTextureLoader();
         const assets = await loadGoldenForestAssets({ loader: diskLoader(), textureLoader });
         const geometries = packGeometries(assets);
         expect(new Set(geometries).size).toBe(REQUIRED_FOLIAGE.length + REQUIRED_PROPS.length + TREE_NAMES.length
             + CRANE_MESHES.length);
-        const disposals = [...geometries, assets.impostors.texture].map((resource) => vi.spyOn(resource, 'dispose'));
+        const disposals = [...geometries, assets.impostors.texture, assets.clouds]
+            .map((resource) => vi.spyOn(resource, 'dispose'));
         disposeGoldenForestAssets(assets);
         disposals.forEach((disposal) => expect(disposal).toHaveBeenCalledOnce());
+    });
+
+    it('keeps the lake and distant trees if only the cloud field fails to load', async () => {
+        const loader = stubTextureLoader();
+        const loadTexture = loader.loadAsync.getMockImplementation();
+        loader.loadAsync.mockImplementation((url) => (url === GOLDEN_FOREST_CLOUD_URL
+            ? Promise.reject(new Error('unavailable cloud field')) : loadTexture(url)));
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const assets = await loadGoldenForestAssets({ loader: diskLoader(), textureLoader: loader });
+        expect(assets.clouds).toBeNull();
+        expect(assets.impostors.texture).toBe(loader.textures[0]);
+        expect(warn).toHaveBeenCalledOnce();
+        disposeGoldenForestAssets(assets);
+        expect(loader.disposed).toEqual(loader.textures);
+        warn.mockRestore();
     });
 
     it('tolerates missing and partial bundles', () => {

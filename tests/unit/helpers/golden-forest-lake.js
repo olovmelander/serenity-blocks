@@ -47,6 +47,7 @@ export async function loadGoldenForestBundle() {
         foliage: parseGoldenForestMeshes(foliage, 'Foliage'),
         props: parseGoldenForestMeshes(props, 'Props'),
         trees: {},
+        clouds: new THREE.DataTexture(new Uint8Array(4 * 4 * 4).fill(127), 4, 4),
         impostors: {
             ...goldenForestImpostorLayout(),
             texture: new THREE.DataTexture(new Uint8Array(4 * 4 * 4).fill(255), 4, 4),

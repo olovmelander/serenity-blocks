@@ -1185,16 +1185,29 @@ describe('the living lake\'s shaders', () => {
         expect(built.size).toBeGreaterThanOrEqual(9);
     }, SLOW);
 
-    it('build the sky dome with and without its ceiling of cloud drawn finely, the same on both backends', () => {
-        // (The ceiling is read inside a branch the air's uniform opens: the trap for a variable first
-        // set in one arm of an If.)
+    it('builds the moving cloud banks at both detail levels on both backends', () => {
         for (const quality of ['High', 'Minimal']) {
             const { world } = lakeAt(quality);
+            expect(world.atmosphere.clouds).toBe(assets.clouds);
             for (const deck of [0, 0.9]) {
                 world.light.uDeck.value = deck;
                 expect(problems(world.atmosphere.sky, deviceless()), `${quality} deck ${deck}`).toEqual([]);
             }
         }
+    }, SLOW);
+
+    it('builds the high cirrus and the sun on both backends when the cloud map is missing', () => {
+        const { world } = buildGoldenForestWorld('High', { ...assets, clouds: null });
+        worlds.push(world);
+        expect(world.atmosphere.clouds).toBeNull();
+        expect(problems(world.atmosphere.sky, deviceless())).toEqual([]);
+    }, SLOW);
+
+    it('leaves the shared cloud map with its asset bundle when a world is released', () => {
+        const dispose = vi.spyOn(assets.clouds, 'dispose');
+        const { world } = buildGoldenForestWorld('Minimal', assets);
+        world.dispose();
+        expect(dispose).not.toHaveBeenCalled();
     }, SLOW);
 
     it('build the fan of the lens: the rays at rest, the shafts read to their count, the sunburst', () => {

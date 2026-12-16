@@ -63,3 +63,21 @@ The additional curves use one bounded instanced draw with a shared buffer. Each 
 - The real asset tests cover separation, wake placement, ring compaction, event capacity and rest, overlapping clears, resource disposal and WGSL and GLSL generation. The gallery and raw capture logs for this run are local under `artifacts/golden-forest/`.
 
 To reproduce a frame, run `npm run dev:playground` and open [Golden Forest at eight seconds](http://localhost:5173/playground.html?effect=golden-forest&maxFps=30&t=8). Add `&event=perfect&eventAge=1.67` for the wings, `&level=4&air=clear` for a white night or `&look=9.35,0.46,-3.3,17` for the dock. The event names are in `src/playground/effects/golden-forest.effect.js`.
+
+## Clouds over the lake · 16 December 2026
+
+| Earlier sky | Moving cumulus and cirrus |
+| --- | --- |
+| ![Flat streaks over the mountains at eight seconds](golden-forest-living/clouds-original.webp) | ![Sunlit banks reflected in the lake at the same instant](golden-forest-living/clouds-lake.webp) |
+
+At sunset the original cloud bands merged into a flat patch of orange. The low sun gave the lake a strong reflection, but there were few distinct shapes for it to mirror. Early versions of the new cumulus also put the brightest crown behind the piece queue. The opening now places a smaller bank over the island and a taller one over the right ridge. The wind gradually carries them past those landmarks.
+
+![The new clouds frame the queue in a running solo game](golden-forest-living/clouds-play.webp)
+
+- The [Blender generator](../scripts/blender/golden_forest/clouds.py) builds a three-dimensional bank and bakes opacity, direct sunlight and diffuse skylight into a single 2048 × 320 map. The final bake reproduced the preview byte for byte. The PNG adds 378,427 bytes and the asset directory stays below its 4 MB limit.
+- The [sky shader](../src/themes/golden-forest/golden-forest-clouds.js) moves the lower banks and high cirrus independently. Smaller eddies lift through the crowns. The base scatters less direct light to soften the horizontal line that appeared twice in the mirror view. The existing weather and level clocks drive cloud cover and motion. The sky and its reflection share the same material.
+- Low and Minimal use one bank. Higher settings add a slower bank and finer wisps. The sky keeps its existing draw count and needs no real-time volume integration. If the map fails to load, the cirrus still moves.
+- Chrome DevTools captures covered all five hours and weather states, a level change, portrait and landscape, and both WebGPU and WebGL2 on High and Minimal. The production solo run included keyboard drops and a triggered perfect clear. No GPU validation errors or TSL warnings appeared.
+- At 1280 × 720 with the playground capped at 30 fps on the available NVIDIA GPU, one short live capture had a 171 ms 95th percentile frame interval. A warmed repeat over 347 live frames measured 33.3 ms median and 34.0 ms at the 95th percentile. A held golden hour measured 33.3 and 34.6 ms. These samples leave uncapped and integrated GPU performance unmeasured.
+
+To compare lighting, open [the ember sunset](http://localhost:5173/playground.html?effect=golden-forest&maxFps=30&t=8&level=2&air=burning-sky) or [a white night with a breeze](http://localhost:5173/playground.html?effect=golden-forest&maxFps=30&t=8&level=4&air=breeze). The local gallery at `artifacts/golden-forest-clouds/index.html` includes six matched comparisons and the solo captures.
