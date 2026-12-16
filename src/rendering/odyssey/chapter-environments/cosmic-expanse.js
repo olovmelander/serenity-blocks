@@ -2588,8 +2588,23 @@ function createComet(uniforms) {
         const strands = latticeNoise3(vec3(uv().x.mul(streak), run, 3.7)).mul(0.75).add(0.4);
         const lumps = latticeNoise3(vec3(uv().x.mul(1.6), t.mul(5.0).sub(uTime.mul(flow * 1.7)), 9.1))
             .mul(knots).add(1.0 - knots * 0.5);
-        mat.colorNode = tint;
-        mat.opacityNode = clamp(profile.mul(fade).mul(strands).mul(lumps).mul(gain), 0.0, 1.0)
+        // The ion stream leaves brighter blue knots behind the white
+        // head. The wider fan catches copper light on its trailing edge.
+        const edgeTint = bend === 0 ? vec3(0.13, 0.41, 1.0) : vec3(1.0, 0.52, 0.24);
+        const wake = smoothstep(0.03, 0.58, t).mul(lumps).clamp(0, 1);
+        // A pair of narrow gas jets oscillate inside the blue tail.
+        // Heavier grains spread into a copper fan along the outer turn.
+        const v = uv().x.sub(0.5);
+        const spread = smoothstep(0.01, 0.46, t);
+        const wave = sin(run.mul(5.2).add(strands)).mul(0.083);
+        const wakeAxis = bend === 0
+            ? abs(v.sub(wave.mul(spread))).sub(spread.mul(0.14))
+            : v.sub(spread.mul(0.22));
+        const jet = exp(wakeAxis.mul(wakeAxis).mul(bend === 0 ? -85 : -35));
+        const plume = profile.mul(jet.mul(0.86).add(0.68));
+        mat.colorNode = mix(tint, edgeTint, wake).mul(wake.mul(0.75).add(1))
+            .add(vec3(0.18, 0.26, 0.28).mul(jet).mul(oneMinus(spread)));
+        mat.opacityNode = clamp(plume.mul(fade).mul(strands).mul(lumps).mul(gain), 0.0, 1.0)
             .mul(uReveal).mul(materialOpacity);
         mat.userData.emitsBloom = true;
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 40), mat);
@@ -2601,7 +2616,7 @@ function createComet(uniforms) {
         name: 'comet-tail',
         length: 300,
         width0: 1.5,
-        width1: 22,
+        width1: 26,
         bend: 0,
         tint: vec3(0.36, 0.62, 1.0),
         streak: 11.0,

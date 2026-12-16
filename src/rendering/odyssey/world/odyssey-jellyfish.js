@@ -391,13 +391,24 @@ export function createOdysseyJellyfish({
     const bellCol = mix(pick(L.tissue), pick(L.accent), accentW);
     const alphaPair = pick([L.alpha[0][0], L.alpha[1][0], L.alpha[2][0]]);
     const alphaRim = pick([L.alpha[0][1], L.alpha[1][1], L.alpha[2][1]]);
-    const bellA = alphaPair.add(alphaRim.mul(rim)).add(margin.mul(0.14))
+    // Denser tissue where the bell turns under. A crest travels down the
+    // radial canals as it contracts, then disperses around the scallops.
+    const canals = smoothstep(0.79, 0.99, cos(theta.mul(8).add(0.39))).mul(smoothstep(0.19, 0.64, vRad));
+    const wave = smoothstep(0.56, 1, cos(vRad.mul(6.283).sub(uTime.mul(1.7)).add(spin.mul(4))));
+    // A contraction runs out along the canals. The pulse follows a
+    // strand after it reaches the bell rather than blinking in unison.
+    const beat = clamp(vMore.z, 0, 1);
+    const iris = smoothstep(0.76, 0.99, sin(theta.mul(16).add(wave.mul(1.3))))
+        .mul(margin).mul(beat.mul(0.61).add(0.39));
+    const trim = margin.mul(run.mul(0.72).add(0.25)).add(canals.mul(wave).mul(0.54)).add(iris.mul(0.42));
+    const bellA = alphaPair.add(alphaRim.mul(rim)).add(margin.mul(0.21)).add(canals.mul(0.09))
         .add(gonad.mul(0.32).mul(kMoon))
         .add(stripe.mul(0.14).mul(kNettle))
         .add(heart.mul(0.35).mul(kLantern));
     const glowCol = pick(L.glow);
     const bellGlow = glowCol.mul(
-        rhopalia.mul(0.30).mul(kMoon)
+        rhopalia.mul(0.34).mul(kMoon)
+            .add(trim.mul(through.mul(0.37).add(0.46)))
             .add(lampBand.mul(lamps).mul(run.mul(1.1).add(0.3).add(flare2.mul(0.6))).mul(kLantern))
             .add(heart.mul(0.04).mul(kLantern)),
     ).add(bellCol.mul(rim).mul(through).mul(0.35));
@@ -409,11 +420,13 @@ export function createOdysseyJellyfish({
     const ruffle = sin(sig.mul(17).add(vMore.x.mul(1.5)).add(spin.mul(4))).mul(0.15).add(0.85);
     const armAlpha = pick(L.armAlpha).mul(edge.mul(0.55).add(0.45)).mul(ruffle).mul(tipFade);
     const twinkle = smoothstep(0.965, 1.0, sin(sig.mul(38).sub(uTime.mul(2.6)).add(vMore.w.mul(5))))
-        .mul(0.55).mul(kLantern);
+        .mul(0.73).mul(kLantern);
 
     const colour = bellCol.mul(fBell).add(pick(L.strand).mul(fTent)).add(pick(L.arm).mul(fArm));
     const alpha = clamp(bellA.mul(fBell).add(tentA.mul(fTent)).add(armAlpha.mul(fArm)), 0, 0.9);
     const glow = bellGlow.mul(fBell).add(glowCol.mul(twinkle).mul(fTent))
+        .add(glowCol.mul(smoothstep(0.79, 1, sin(uTime.mul(1.86).add(spin.mul(4)).sub(sig.mul(8)))))
+            .mul(fArm).mul(armAlpha).mul(0.63))
         .add(pick(L.strand).mul(through).mul(0.12).mul(fTent)
             .mul(clamp(vMore.y, 0, 1)));
     // A beat brightens the bell a touch as it squeezes (the tissue thickens).
@@ -424,7 +437,8 @@ export function createOdysseyJellyfish({
     const dist = length(positionWorld.sub(cameraPosition));
     const carried = exp(dist.mul(vec3(-0.0160, -0.0082, -0.0046)));
     const seen = throughSurfaceNode(positionWorld, cameraPosition, seaLevel);
-    const body = grade(haze(lit, positionWorld)).mul(alpha);
+    const shade = fBell.mul(float(1).sub(margin)).mul(through).mul(uLife);
+    const body = grade(haze(lit, positionWorld).mul(vec3(1).sub(vec3(0.46, 0.53, 0.22).mul(shade)))).mul(alpha);
     const added = gradeLight(glow.mul(carried).mul(uLife));
     material.outputNode = vec4(body.add(added).mul(seen.tint).mul(seen.share), alpha.mul(seen.share));
     material.transparent = true;

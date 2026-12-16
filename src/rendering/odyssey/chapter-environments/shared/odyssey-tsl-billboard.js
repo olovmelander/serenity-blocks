@@ -45,12 +45,12 @@ import {
  * Anything under an anchored chapter group should use `billboardLocal`.
  * @param {*} center vec3 node — the particle's world-space center
  * @param {*} size float node — world-space half-extent multiplier
+ * @param {*} [referenceUp] up direction in world space
  * @returns {*} vec3 node
  */
-export function billboardWorld(center, size) {
+export function billboardWorld(center, size, referenceUp = vec3(0, 1, 0)) {
     const toCam = normalize(cameraPosition.sub(center));
-    // Guard against the degenerate up==toCam case with a stable reference up.
-    const right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
+    const right = normalize(cross(referenceUp, toCam));
     const up = cross(toCam, right);
     const corner = positionLocal.xy; // quad corner in [-0.5, 0.5]
     return center

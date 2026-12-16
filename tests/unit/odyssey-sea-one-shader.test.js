@@ -6,6 +6,8 @@ import {
 } from 'three/tsl';
 import { build } from './helpers/tsl-node-build.js';
 import { createOdysseyWorld } from '../../src/rendering/odyssey/world/odyssey-world-renderer.js';
+import { getOdysseySeaCrossing } from '../../src/rendering/odyssey/path-utils.js';
+import { ODYSSEY_SEA_LEVEL } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
 import {
     backFacePassOf, frontFacingInBothPasses, rasterFrontFacing,
 } from '../../src/rendering/odyssey/world/raster-front-facing.js';
@@ -150,13 +152,22 @@ describe('three draws BackSide by turning the front face over (what the uniform 
 describe('the sea builds one shader for its two passes (2026-12-10)', () => {
     ['high', 'low'].forEach((quality) => {
         it(`${quality}: the back-face pass and the front-face pass are the same text`, () => {
-            const world = createOdysseyWorld({ quality, forest: false, clouds: false });
+            const world = createOdysseyWorld({
+                quality, forest: false, clouds: false, seaCrossing: getOdysseySeaCrossing(ODYSSEY_SEA_LEVEL),
+            });
             const sea = world.group.getObjectByName('odyssey-world-water');
             expect(sea).toBeTruthy();
-            // Still two passes: the sheet folds over itself and is blended far-then-near.
+            // Write the near underside before the topside. A distant wave
+            // cannot then overwrite it. Fish and jellyfish draw through
+            // the topside after both passes and still need the depth test.
             expect(sea.material.transparent).toBe(true);
             expect(sea.material.side).toBe(THREE.DoubleSide);
             expect(sea.material.forceSinglePass).toBe(false);
+            sea.material.side = THREE.BackSide;
+            expect(sea.material.depthWrite).toBe(true);
+            sea.material.side = THREE.FrontSide;
+            expect(sea.material.depthWrite).toBe(false);
+            sea.material.side = THREE.DoubleSide;
             BUILDERS.forEach(([label, Builder]) => {
                 const [back, front] = buildBothPasses(Builder, sea);
                 const tag = `${quality} ${label}`;

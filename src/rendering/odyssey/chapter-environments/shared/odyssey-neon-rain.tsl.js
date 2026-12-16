@@ -88,7 +88,7 @@ export function createNeonRain(N, count, opts = {}) {
     const lean = 0.08;
     const head = vec3(x.add(y.mul(lean)), y, z);
     // Motion blur over ~1/30 s.
-    const lengthU = speed.mul(0.032);
+    const lengthU = speed.mul(seed.y.mul(0.013).add(0.020));
     const along = normalize(vec3(lean, 1.0, 0.0));
     const centre = head.add(along.mul(positionGeometry.y.mul(lengthU)));
 
@@ -120,8 +120,14 @@ export function createNeonRain(N, count, opts = {}) {
     const visible = exp(dist.mul(1 / 330).pow(2.0).negate())
         .mul(smoothstep(2.0, 14.0, dist))
         .mul(mix(float(0.35), float(1.0), smoothstep(6.0, 30.0, dist)));
-    const alive = smoothstep(0.0, 0.05, N.uRainDensity.sub(seed.x.mul(0.999)));
-    const energy = ambient.add(signs.add(street).mul(ign.level).mul(0.5))
+    // The X seed is the column. Using it as the threshold confined
+    // light showers to one side of the boulevard.
+    const arrival = fract(seed.w.mul(13.71).add(seed.z.mul(7.13)));
+    const wrap = smoothstep(0, 0.045, fall).mul(float(1).sub(smoothstep(0.95, 1, fall)));
+    const alive = smoothstep(0.0, 0.05, N.uRainDensity.sub(arrival.mul(0.95))).mul(wrap);
+    const light = mix(vec3(0.08, 0.32, 0.51), vec3(0.75, 0.16, 0.38), smoothstep(-16, 17, head.x));
+    const energy = ambient.add(signs.add(street).mul(ign.level).mul(0.58))
+        .add(light.mul(ign.front.mul(0.48).add(0.048)))
         .mul(visible)
         .mul(alive)
         // A thin streak spread over a pixel and a half keeps its energy.
@@ -149,7 +155,9 @@ export function createNeonRain(N, count, opts = {}) {
         const st = uv();
         const across = float(1.0).sub(abs(st.x.sub(0.5)).mul(2.0)).max(0.0);
         const alongFade = smoothstep(0.0, 0.3, st.y).mul(smoothstep(1.0, 0.55, st.y));
-        const a = across.mul(across).mul(alongFade);
+        const bead = st.y.sub(0.19);
+        const glint = exp(bead.mul(bead).mul(-95.0));
+        const a = across.mul(across).mul(alongFade.mul(0.72).add(glint.mul(1.02)));
         return vec4(vLight.mul(a).mul(2.6).mul(uOpacity), 0.0);
     })();
     material.uniforms = { uOpacity };

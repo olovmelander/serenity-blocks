@@ -5,7 +5,8 @@ import {
     oceanBedLight, oceanClockAt, oceanDepthLook, oceanHazeColour,
 } from './odyssey-ocean-depth.js';
 import {
-    OCEAN_SUN_RAYS, SNELL_WINDOW, snellWindowPresence, snellWindowRimCos, sunRaysPresence,
+    OCEAN_SUN_RAYS, SNELL_WINDOW, breachWindowDepth, breachWindowRim,
+    snellWindowPresence, snellWindowRimCos, sunRaysPresence,
 } from './odyssey-ocean-window.js';
 
 const luma = ([r, g, b]) => (0.2126 * r) + (0.7152 * g) + (0.0722 * b);
@@ -256,6 +257,37 @@ describe("the sea's own weather: alive on the clock", () => {
 describe("Snell's window", () => {
     it('opens 48.6 degrees wide', () => {
         expect((Math.acos(snellWindowRimCos()) * 180) / Math.PI).toBeCloseTo(48.6, 1);
+    });
+
+    it('places the crossing on the local crest or trough without moving the limits of the transition', () => {
+        for (const wave of [-2.36, -1.3, 0, 1.3, 2.36]) {
+            expect(breachWindowDepth(5.2, wave)).toBe(5.2);
+            expect(breachWindowDepth(4, wave)).toBe(4);
+            expect(breachWindowDepth(-4, wave)).toBe(-4);
+            expect(breachWindowDepth(-wave, wave)).toBe(0);
+            let last = -4;
+            for (let i = 1; i <= 800; i += 1) {
+                const depth = breachWindowDepth((i / 100) - 4, wave);
+                expect(depth).toBeGreaterThan(last);
+                expect(depth - last).toBeLessThan(0.025);
+                last = depth;
+            }
+        }
+    });
+
+    it('opens onto the same horizon in both directions and keeps orb 10 fully submerged', () => {
+        expect(breachWindowRim(5.2)).toBe(snellWindowRimCos());
+        expect(breachWindowRim(4)).toBe(snellWindowRimCos());
+        expect(breachWindowRim(0.45)).toBe(0);
+        expect(breachWindowRim(-1)).toBe(0);
+        const samples = Array.from({ length: 201 }, (_, i) => (i - 20) / 40);
+        const descent = samples.map((d) => breachWindowRim(d));
+        expect(samples.reverse().map((d) => breachWindowRim(d))).toEqual(descent.slice().reverse());
+        for (let i = 1; i < descent.length; i += 1) {
+            const step = descent[i] - descent[i - 1];
+            expect(step).toBeGreaterThanOrEqual(0);
+            expect(step).toBeLessThan(0.008);
+        }
     });
 
     it('shows the world near the surface and fades it out with depth, without a step', () => {

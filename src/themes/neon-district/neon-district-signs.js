@@ -63,6 +63,11 @@ import {
 /** A 2 × 2 black stand-in until an atlas has loaded. */
 export function createPlaceholderTexture() {
     const tex = new THREE.DataTexture(new Uint8Array(16), 2, 2, THREE.RGBAFormat, THREE.UnsignedByteType);
+    // Match the incoming atlas's sampler layout. With two nearest
+    // filters Three compiles a texture-only binding during the map's
+    // prewarm, then expects a sampler when the image finishes loading.
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;

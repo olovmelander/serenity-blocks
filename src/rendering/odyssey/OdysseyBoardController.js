@@ -94,7 +94,7 @@ import { applyOdysseyChapterMusic, releaseOdysseyBoardMusic } from '../../core/g
 import { setOdysseyGltfRenderer } from './chapter-environments/shared/odyssey-gltf-loader.js';
 import {
     getOdysseyPathPointAt, getOdysseyRawPathPointAt, getOdysseyWorldRailPointAt, resetOdysseyPathLayout,
-    resolveRailCarry, setOdysseyPathLayout,
+    getOdysseySeaCrossing, resolveRailCarry, setOdysseyPathLayout,
 } from './path-utils.js';
 import { createStartupTrace } from './odyssey-startup-trace.js';
 import {
@@ -118,6 +118,7 @@ import {
 } from './transitions/odyssey-travel-measure.js';
 import { createFoldHypercubes } from './chapter-environments/odyssey-fold-hypercubes.js';
 import { resolveCh1CloseUp } from './odyssey-ch1-close-ups.js';
+import { resolveIslandCloseUp } from './odyssey-island-close-ups.js';
 import { resolveCh6CloseUp } from './odyssey-ch6-close-ups.js';
 import { prefersReducedMotion } from '../../themes/shared/reduced-motion.js';
 import {
@@ -195,11 +196,9 @@ export const ODYSSEY_ORB_GLIDE = Object.freeze({
 });
 
 // Chapters whose orb close-ups look along the rail (see _focusFramingFor), and how far off it.
-// `level`: how much of the rail's climb the close-up flattens out. Chapter 6 turns RIGHT of the
-// rail, further, and climbs with it (2026-10-19): its black hole hangs on the rail's own line
-// ahead, so a close-up turned left put it under the level card, and a levelled one cut it off at
-// the top of the frame; this way the rail runs from the orb up into the hole, with the giant low
-// on the left, clear of the orb's ring.
+// `level`: how much of the rail's climb the close-up flattens out. Keep the skyward
+// tangent for the hero keys in chapter 6. At the first orb the tangent climbs 32°
+// and the Earth is already below the horizon. Level just that fallback view.
 // Chapter 7 rides a 671 u stretched spiral turning through all 360 deg of compass headings:
 // looking along the local spiral tangent (+18 deg hero angle) keeps every Fold orb framed ahead
 // of its room's centerpiece instead of snapping 90-180 deg backwards at Orbs 50, 54, and 55 (P2-A).
@@ -1446,6 +1445,7 @@ export class OdysseyBoardController {
                     // Seat the Ch2 god-ray shafts along the real rail's submerged stretch — the
                     // SAME 48 plain points the bake used (item 2.1), so the worker's cloud LOD
                     // promotion and the main thread's seating agree.
+                    seaCrossing: getOdysseySeaCrossing(ODYSSEY_SEA_LEVEL),
                     railSamples: this._worldBakeOptions?.railSamples ?? Array.from(
                         { length: 48 },
                         (_, i) => getOdysseyWorldRailPointAt(i / 47),
@@ -1715,6 +1715,7 @@ export class OdysseyBoardController {
         const canvas = this.renderer?.domElement;
         const render = info.render || {};
         const memory = info.memory || {};
+        const fallbackBackend = this.isWebGL ? 'webgl2' : 'unknown';
 
         return {
             source: 'odyssey',
@@ -1723,7 +1724,7 @@ export class OdysseyBoardController {
             targetFrameRate: this.targetFrameRate,
             adaptiveTargetFrameRate: this.adaptiveTargetFrameRate,
             detectedRefreshRate: readDetectedRefreshRate(),
-            backend: this.isWebGPU ? 'webgpu' : (this.isWebGL ? 'webgl2' : 'unknown'),
+            backend: this.isWebGPU ? 'webgpu' : fallbackBackend,
             quality: this.qualityName,
             activeChapter: directorState?.activeChapter ?? blendState?.activeChapter ?? this.lastActiveChapter,
             boundaryId: directorState?.boundaryId ?? blendState?.boundaryId ?? null,
@@ -3248,7 +3249,7 @@ export class OdysseyBoardController {
         this.selectedLevelId = seat.levelId;
         this.nodeManager.setNodeSelected?.(seat.levelId, true);
         cc.focusOnNode(nodePosition, 0, {
-            ...this._focusFramingFor(seat.chapter, seat.levelProgress),
+            ...this._focusFramingFor(seat.chapter, seat.levelProgress, seat.levelId),
             railProgress: seat.levelProgress,
         });
         this._revealSeatLevelId = seat.levelId;
@@ -3309,11 +3310,16 @@ export class OdysseyBoardController {
      * times — while the chapter's set pieces (the planet, the nebulae, the omen) are staged
      * AHEAD along the rail. Those chapters look along the rail instead, turned 30-40 degrees off it
      * so the camera does not sit inside the ribbon — chapter 8 too, where it looks down the
-     * canyon at the Retrosun. `{ viewDir: null }` keeps the shared +z framing.
+     * canyon at the Retrosun. The island alternates low views of the animals with
+     * views up the slope. `{ viewDir: null }` keeps the shared +z framing.
+     * @param {number} chapterId
+     * @param {number} progress
+     * @param {number|null} [levelId]
      * @returns {{viewDir: THREE.Vector3|null, up?: THREE.Vector3}} focusOnNode's options
      * @private
      */
-    _focusFramingFor(chapterId, progress) {
+    _focusFramingFor(chapterId, progress, levelId = null) {
+        if (chapterId >= 3 && chapterId <= 5) return { viewDir: resolveIslandCloseUp(levelId) };
         // Chapter 1: down across the shaft onto the lava lake, from a different side at each orb
         // (odyssey-ch1-close-ups.js); the shared view met the shaft's wall.
         if (chapterId === 1 && Number.isFinite(progress)) {
@@ -3337,8 +3343,9 @@ export class OdysseyBoardController {
         const behind = railPointAt(Math.max(0, p - step));
         const along = new THREE.Vector3().subVectors(ahead, behind);
         const { yaw, level } = ODYSSEY_FOCUS_ALONG_RAIL.get(chapterId);
+        const earthView = chapterId === 6 && levelId === 35;
         // Keep the close-up near level in that frame, whatever the rail's climb (by `level`).
-        along.addScaledVector(up, -level * along.dot(up));
+        along.addScaledVector(up, -(earthView ? 1 : level) * along.dot(up));
         if (along.lengthSq() < 1e-8) return { viewDir: null };
         along.normalize();
         // Chapter 6: each orb beside the hero of its stretch of the chapter (odyssey-ch6-close-ups.js),
@@ -3358,7 +3365,8 @@ export class OdysseyBoardController {
                 if (view) return { viewDir: view, up };
             }
         }
-        return { viewDir: along.applyAxisAngle(up, yaw).normalize(), up };
+        const bearing = earthView ? THREE.MathUtils.degToRad(-18) : yaw;
+        return { viewDir: along.applyAxisAngle(up, bearing).normalize(), up };
     }
 
     /**
@@ -4105,6 +4113,7 @@ export class OdysseyBoardController {
                 try {
                     if (this.oneWorldEnabled && !readBooleanUrlFlag('odysseyNoDeer')) {
                         this.deer = createOdysseyDeer({
+                            lightAt: this.oneWorld?.cloudPalette?.islandLightAt,
                             hazeColour: this.oneWorld?.cloudPalette?.skyHorizon || null,
                             sunColour: this.oneWorld?.cloudPalette?.sunColour || null,
                             heightAt: this.oneWorld?.heightAt || undefined,
@@ -4122,6 +4131,7 @@ export class OdysseyBoardController {
                 try {
                     if (this.oneWorldEnabled && !readBooleanUrlFlag('odysseyNoPondLife')) {
                         this.pondLife = createOdysseyPondLife({
+                            lightAt: this.oneWorld?.cloudPalette?.islandLightAt,
                             hazeColour: this.oneWorld?.cloudPalette?.skyHorizon || null,
                             sunColour: this.oneWorld?.cloudPalette?.sunColour || null,
                             heightAt: this.oneWorld?.heightAt || undefined,
@@ -4154,6 +4164,7 @@ export class OdysseyBoardController {
                 try {
                     if (this.oneWorldEnabled && !readBooleanUrlFlag('odysseyNoHorses')) {
                         this.horses = createOdysseyHorses({
+                            lightAt: this.oneWorld?.cloudPalette?.islandLightAt,
                             hazeColour: this.oneWorld?.cloudPalette?.skyHorizon || null,
                             sunColour: this.oneWorld?.cloudPalette?.sunColour || null,
                             heightAt: this.oneWorld?.heightAt || undefined,
@@ -5166,6 +5177,11 @@ export class OdysseyBoardController {
             return false;
         }
 
+        // A direct focus moves the eye while selecting the destination immediately.
+        // Start from the light currently on screen, even on a mid-flight reversal.
+        const alpineFocus = !traveled && !options.pathTravel && !options.chapterArrival
+            && (targetChapter === 4 || targetChapter === 5);
+        const sceneryFrom = alpineFocus ? this.cameraController.getSceneryProgress?.() ?? currentProgress : null;
         this.cameraController.setCurrentPosition(targetProgress);
         // Chapter arrivals retain the authored follow-camera panorama; ordinary
         // orb selection still brings its node forward for inspection — EXCEPT when an orb's
@@ -5197,7 +5213,12 @@ export class OdysseyBoardController {
             const focused = await this.cameraController.focusOnNode(
                 nodePosition,
                 options.focusDuration ?? focusDuration,
-                { ...this._focusFramingFor(targetChapter, levelProgress), railProgress: levelProgress },
+                {
+                    ...this._focusFramingFor(targetChapter, levelProgress, levelId),
+                    railProgress: levelProgress,
+                    ...(alpineFocus ? { sceneryFrom } : {}),
+                    ...(options.travelProfile === 'sweep' ? { sweep: true } : {}),
+                },
             );
             if (focused === false) return false;
         }
@@ -5261,7 +5282,11 @@ export class OdysseyBoardController {
             const travelDuration = computeOpeningSweepDuration(cc.getCurrentPosition(), target, chapterPositions);
             this._openingSweepTimings.flightMs = travelDuration;
             console.log('[OdysseyBoard] opening sweep', JSON.stringify(this._openingSweepTimings));
-            return await this.travelToLevel(levelId, { travelDuration, isCurrent, travelProfile: 'sweep' });
+            // Even the early saves fly along the ribbon. A normal selection
+            // inside Earth Core would cut directly across the cavern.
+            return await this.travelToLevel(levelId, {
+                travelDuration, isCurrent, pathTravel: true, travelProfile: 'sweep',
+            });
         } finally {
             this._openingSweepActive = false;
             // Ended early (a scroll mid-flight): the music catches up with the chapter it is in.
@@ -5510,6 +5535,7 @@ export class OdysseyBoardController {
         // Feed director state to the path so it flows toward the head and reacts to beats.
         this.cameraController?.update(delta);
         const cameraProgress = this.cameraController?.getCurrentPosition() ?? 0;
+        const sceneryProgress = this.cameraController?.getSceneryProgress?.() ?? cameraProgress;
         const blendState = this.environmentManager?.getBlendState(cameraProgress) || null;
         const audioState = this.audioReactor?.update(delta) || null;
         let directorState = previousDirectorState;
@@ -5635,9 +5661,9 @@ export class OdysseyBoardController {
             // in the scene over the climb's scale toward the point beneath it, the same function
             // of progress the world shrinks by this frame).
             const cp = this.presentationLayout?.chapterPositions;
-            const climb = cp ? worldClimbScale(cameraProgress, cp[4], cp[5]) : 1;
+            const climb = cp ? worldClimbScale(sceneryProgress, cp[4], cp[5]) : 1;
             const eyeHeight = today ? Math.max(0, today.y - ODYSSEY_SEA_LEVEL) / climb : null;
-            const earth = orbitEarthAt(cameraProgress, cp, eyeHeight);
+            const earth = orbitEarthAt(sceneryProgress, cp, eyeHeight);
             this._orbitEarthSun = orbitEarthSunDirection(earth.sunElevation, this._orbitEarthSun);
             if (today) {
                 this._orbitEarthTrack = this._orbitEarthTrack || new THREE.Vector3();
@@ -5665,17 +5691,17 @@ export class OdysseyBoardController {
         }
 
         // The summit birds: time-driven (they wheel), revealed by progress; hidden elsewhere.
-        if (this.summitBirds) this.summitBirds.update(this.time, cameraProgress);
+        if (this.summitBirds) this.summitBirds.update(this.time, sceneryProgress);
         // The lowland flights (same contract) and the massif's eagle (fetch/compile lifecycle).
-        if (this.flights) this.flights.update(this.time, cameraProgress);
-        if (this.eagle) this._tickEagle(delta, cameraProgress);
-        if (this.deer) this._tickDeer(cameraProgress);
-        if (this.pondLife) this._tickPondLife(cameraProgress);
-        if (this.ibex) this.ibex.tick(this, cameraProgress);
-        if (this.horses) driveOdysseyHorses(this, this.horses, cameraProgress);
-        if (this.airMotes) this.airMotes.update(this.time, cameraProgress);
-        if (this.meadowLife) this.meadowLife.update(this.time, cameraProgress);
-        if (this.spindrift) this.spindrift.update(this.time, cameraProgress);
+        if (this.flights) this.flights.update(this.time, sceneryProgress);
+        if (this.eagle) this._tickEagle(delta, sceneryProgress);
+        if (this.deer) this._tickDeer(sceneryProgress);
+        if (this.pondLife) this._tickPondLife(sceneryProgress);
+        if (this.ibex) this.ibex.tick(this, sceneryProgress);
+        if (this.horses) driveOdysseyHorses(this, this.horses, sceneryProgress);
+        if (this.airMotes) this.airMotes.update(this.time, sceneryProgress);
+        if (this.meadowLife) this.meadowLife.update(this.time, sceneryProgress);
+        if (this.spindrift) this.spindrift.update(this.time, sceneryProgress);
 
         // WAVE 5: release the deferred breach stinger ON the constant — the frame the eye
         // breaks the surface, not the frame the ecotone begins (see _handleChapterSeam).
@@ -5726,11 +5752,11 @@ export class OdysseyBoardController {
             // never the camera eye — centring the clipmap on the eye makes the ground change
             // shape when only the camera moves, which would break the hero framing.
             if (this.oneWorld) {
-                const railPoint = getOdysseyPathPointAt(cameraProgress);
+                const railPoint = getOdysseyPathPointAt(sceneryProgress);
                 const actStart = this.presentationLayout.chapterPositions[1];
                 const actEnd = this.presentationLayout.chapterPositions[5];
                 const span = (actEnd - actStart) || 1;
-                this._oneWorldActT = (cameraProgress - actStart) / span;
+                this._oneWorldActT = (sceneryProgress - actStart) / span;
 
                 // ACT-GATE THE WORLD (2026-08-12). This is a CORRECTNESS fix before it is a
                 // perf one. The world group was added to the scene once and its `.visible`
@@ -5775,7 +5801,7 @@ export class OdysseyBoardController {
                     // The rail is leaving the atmosphere, so the correct target is the void the
                     // journey is entering, not the sky it is leaving.
                     this.oneWorld.setDepartureFade(
-                        worldDepartureFade(cameraProgress, skyStart, actEnd),
+                        worldDepartureFade(sceneryProgress, skyStart, actEnd),
                         ONE_WORLD_DEPARTURE_TARGET,
                     );
                 }
@@ -5784,7 +5810,7 @@ export class OdysseyBoardController {
                 // is a speck straight down, so the gate never hides a silhouette that still
                 // covers chapter 6's stars (odyssey-world-act-gate.js `worldClimbScale`).
                 this.oneWorld.setClimb?.(
-                    worldClimbScale(cameraProgress, this.presentationLayout.chapterPositions[4], actEnd),
+                    worldClimbScale(sceneryProgress, this.presentationLayout.chapterPositions[4], actEnd),
                     this.camera?.position,
                 );
 
@@ -5980,18 +6006,16 @@ export class OdysseyBoardController {
             let fastStartPosition = 0;
             if (Number.isFinite(cc.currentPosition)) fastStartPosition = cc.currentPosition;
             else if (Number.isFinite(savedPos)) fastStartPosition = savedPos;
-            const steps = this._fastStart
-                ? (this._motionWarm
-                    ? buildMotionWarmSamples({ position: fastStartPosition })
-                    : buildPointWarmSamples({ position: fastStartPosition }))
-                : warmChapterIds
-                    ? buildChapterWarmSamples({
-                        chapterPositions: this.presentationLayout?.chapterPositions || [],
-                        chapterIds: warmChapterIds,
-                    })
-                    : buildJourneyWarmSamples({
-                        chapterPositions: this.presentationLayout?.chapterPositions || [],
-                    });
+            let steps;
+            if (this._fastStart) {
+                const sample = this._motionWarm ? buildMotionWarmSamples : buildPointWarmSamples;
+                steps = sample({ position: fastStartPosition });
+            } else {
+                const chapterPositions = this.presentationLayout?.chapterPositions || [];
+                steps = warmChapterIds
+                    ? buildChapterWarmSamples({ chapterPositions, chapterIds: warmChapterIds })
+                    : buildJourneyWarmSamples({ chapterPositions });
+            }
             const shouldYieldDuringWarmup = !this._fastStart || this._motionWarm;
 
             // The warm-up renders the whole journey, but only chapters that were actually

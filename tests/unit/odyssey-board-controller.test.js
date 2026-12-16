@@ -11,6 +11,7 @@ import { LevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
 import { CHAPTER_CONFIGS } from '../../src/core/odyssey/data/chapters.js';
 import { resolveChapterBlendState } from '../../src/rendering/odyssey/ChapterEnvironmentManager.js';
 import { resolveChapterArrivalProgress } from '../../src/rendering/odyssey/odyssey-chapter-arrival.js';
+import { resolveIslandCloseUp } from '../../src/rendering/odyssey/odyssey-island-close-ups.js';
 import { seamHalfWidth } from '../../src/rendering/odyssey/transitions/odyssey-seam-schedule.js';
 import {
     OdysseyBoardController,
@@ -115,6 +116,41 @@ function createNavigationController() {
 describe('OdysseyBoardController chapter framing', () => {
     const registry = new LevelRegistry();
     const layout = registry.getPresentationLayout();
+
+    it.each([11, 13, 16, 23, 24, 30, 34, 35])('matches the reveal and click views at orb %i', async (levelId) => {
+        const { controller } = createNavigationController();
+        const level = registry.resolveLevelPresentation(levelId);
+        controller.levelData = [level];
+        controller.revealLevelId = levelId;
+        controller.presentationLayout = layout;
+        controller.nodeManager.nodes = new Map([[levelId, { config: level, pathPosition: level.pathPosition }]]);
+        controller.environmentManager.getBlendState.mockReturnValue({ activeChapter: level.chapter });
+        const cc = controller.cameraController;
+        cc.settleAt = vi.fn();
+        expect(controller._seatRevealOrb(controller._resolveRevealSeat())).toBe(true);
+        const first = cc.focusOnNode.mock.calls[0][2];
+        expect(first.railProgress).toBe(level.pathPosition);
+        if (levelId === 35) {
+            expect(first.viewDir.length()).toBeCloseTo(1);
+            expect(first.viewDir.y).toBeCloseTo(0);
+        } else if ([11, 16, 24].includes(levelId)) {
+            expect(first.viewDir).toBeNull();
+        } else {
+            expect(first.viewDir.length()).toBeCloseTo(1);
+            expect(first.viewDir).toEqual(resolveIslandCloseUp(levelId));
+        }
+        controller.selectedLevelId = levelId - 1;
+        // A second click can start before the previous glide finishes.
+        // The destination is selected already, but the weather is still moving.
+        const from = registry.resolveLevelPresentation(levelId - 1).pathPosition;
+        cc.getCurrentPosition.mockReturnValue(from);
+        const visible = (from + level.pathPosition) / 2;
+        cc.getSceneryProgress = vi.fn(() => visible);
+        await controller.travelToLevel(levelId);
+        const { sceneryFrom, ...framing } = cc.focusOnNode.mock.calls[1][2];
+        expect(framing).toEqual(first);
+        expect(sceneryFrom).toBe([4, 5].includes(level.chapter) ? visible : undefined);
+    });
 
     it.each([2, 3, 4, 5, 6, 7, 8])('frames chapter %i beyond its seam and selects its first orb', async (chapterId) => {
         const { controller } = createNavigationController();

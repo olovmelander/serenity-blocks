@@ -33,6 +33,7 @@ import { createThemeUnlockReward } from './ThemeUnlockReward.js';
 import { describeOpenings } from '../effects/breathing/breath-openings.js';
 import { breathPosterUrl } from '../effects/breathing/breath-catalogue.js';
 import { createChapterBreath, loadBreathPoster, resolveChapterBreathWorld } from './chapter-breath.js';
+import { odysseyChapterHorizon } from './odyssey-chapter-horizon.js';
 import { odysseyChapterColor } from './odyssey-chapter-look.js';
 import { getOdysseyChapterLook } from '../../core/odyssey/data/chapter-looks.js';
 import { countWords, getCompletionHoldMs } from './journey-pacing.js';
@@ -266,6 +267,23 @@ export function createJourneyFlowOverlay({
     if (variant === 'completion' && crossesChapter && chapter?.name) title = chapter.name;
     const titleNode = focusOnlyToAnnounce(el('h2', 'ody-flow__title', title || 'The journey continues'));
     nextBlock.appendChild(titleNode);
+    const writeChapterHeading = () => {
+        const name = chapter?.name || 'A new horizon';
+        titleNode.textContent = name;
+        // Keep the entire name in one focusable heading. Give the
+        // second half a quieter line, even on a narrow arrival.
+        const cut = name.search(/ & | Encore$/);
+        if (cut > 0) {
+            titleNode.replaceChildren?.(name.slice(0, cut), el('span', 'ody-flow__qualifier', name.slice(cut)));
+        }
+        eyebrowNode.textContent = arrivalEyebrow || (chapterId === 1
+            ? 'Chapter 1 · A new horizon' : `Chapter ${chapterId}`);
+        const drawing = el('span', 'ody-flow__horizon');
+        drawing.ariaHidden = 'true';
+        drawing.innerHTML = odysseyChapterHorizon(chapterId);
+        eyebrowNode.appendChild(drawing);
+    };
+    if (variant === 'chapter') writeChapterHeading();
     if (chapter) {
         if (chapter?.subtitle) chapterCopy.push(el('p', 'ody-flow__subtitle', chapter.subtitle));
         if (chapter?.narrative?.intro) {
@@ -290,11 +308,12 @@ export function createJourneyFlowOverlay({
         farewell.hidden = true;
         nextBlock.appendChild(farewell);
     }
+    let destination = null;
     let destinationLabel = null;
     let briefing = null;
     if (nextLevel) {
         briefing = getOdysseyLevelBriefing(nextLevel, level);
-        const destination = el('p', 'ody-flow__destination');
+        destination = el('p', 'ody-flow__destination');
         const nextLabel = `Next · Orb ${nextLevel.id}${variant === 'chapter' ? ` · ${nextLevel.name}` : ''}`;
         destinationLabel = el('span', 'ody-flow__orb-label', variant === 'chapter'
             ? `${destinationPrefix} · Orb ${nextLevel.id} · ${nextLevel.name}` : nextLabel);
@@ -620,6 +639,11 @@ export function createJourneyFlowOverlay({
         else if (scenicStage) layout = 'scenic';
         const changed = modal.dataset.layout !== layout;
         modal.dataset.layout = layout;
+        if (changed && destinationArt) {
+            // Carry the same loaded thumbnail from travel to the goal.
+            if (layout === 'chapter') destination.appendChild(destinationArt);
+            else if (destinationArt.parentNode === destination) nextBlock.insertBefore(destinationArt, titleNode);
+        }
         if (farewell) {
             farewell.hidden = farewellDropped || layout !== 'scenic' || !crossesChapter
                 || Boolean(modal.dataset.chapterShown);
@@ -628,16 +652,18 @@ export function createJourneyFlowOverlay({
         if (changed && layout === 'scenic') afterEntrance(content, holdScenicForReading, reducedMotion ? 0 : DOCK_MS);
     };
     // The visible composition fades in place, then the next layout takes over.
-    const depart = () => {
+    const depart = (onHidden) => {
         if (reducedMotion || departing) {
+            onHidden?.();
             syncLayout();
             return;
         }
         departing = true;
         syncLayout();
         later(() => {
+            if (disposed || retained || !departing) return;
             departing = false;
-            if (disposed || retained) return;
+            onHidden?.();
             syncLayout();
         }, DEPARTURE_MS);
     };
@@ -757,23 +783,31 @@ export function createJourneyFlowOverlay({
         pause.hidden = visibilityHeld;
         if (preference) preference.ariaHidden = 'true';
         if (checkbox) checkbox.disabled = true;
-        chapterCopy.forEach((node) => { node.hidden = true; });
-        recognition.hidden = true;
-        if (!continuation) eyebrowNode.textContent = 'Your journey continues';
-        // Before a chapter arrival the briefing names the place ahead; afterwards, the orb.
-        const towardChapter = continuation && crossesChapter && chapter?.name;
-        titleNode.textContent = towardChapter ? chapter.name : (nextLevel?.name || 'The journey continues');
-        if (destinationLabel) {
-            destinationLabel.textContent = towardChapter
-                ? `First · Orb ${nextLevel.id} · ${nextLevel.name}` : `Next · Orb ${nextLevel.id}`;
-        }
-        if (nextEyebrow && !towardChapter) nextEyebrow.textContent = `Next · Orb ${nextLevel?.id || ''}`;
+        const writeTravelBrief = () => {
+            chapterCopy.forEach((node) => { node.hidden = true; });
+            recognition.hidden = true;
+            if (!continuation) eyebrowNode.textContent = 'Your journey continues';
+            // Before a chapter arrival the briefing names the place ahead; afterwards, the orb.
+            const towardChapter = continuation && crossesChapter && chapter?.name;
+            titleNode.textContent = towardChapter ? chapter.name : (nextLevel?.name || 'The journey continues');
+            if (destinationLabel) {
+                destinationLabel.textContent = towardChapter
+                    ? `First · Orb ${nextLevel.id} · ${nextLevel.name}` : `Next · Orb ${nextLevel.id}`;
+            }
+            if (nextEyebrow && !towardChapter) nextEyebrow.textContent = `Next · Orb ${nextLevel?.id || ''}`;
+        };
         if (!visibilityHeld) {
             status.textContent = 'Preparing your next orb…';
             pause.focus({ preventScroll: true });
         }
-        if (['completion', 'chapter'].includes(departedFrom)) depart();
-        else syncLayout();
+        // Pause and Map take over immediately. Keep the chapter heading,
+        // drawing and goal in place until the outgoing light has faded.
+        if (departedFrom === 'chapter') depart(writeTravelBrief);
+        else {
+            writeTravelBrief();
+            if (continuation) depart();
+            else syncLayout();
+        }
         return true;
     };
     // A chapter arrival is the same presence owner with an untimed Begin action.
@@ -829,8 +863,7 @@ export function createJourneyFlowOverlay({
             recognition.dataset.complete = String(complete);
             recognition.hidden = false;
         }
-        eyebrowNode.textContent = `Chapter ${chapterId} · A new horizon`;
-        titleNode.textContent = chapter?.name || 'A new horizon';
+        writeChapterHeading();
         setButtonLabel(primary, 'Begin chapter');
         primary.hidden = visibilityHeld;
         pause.hidden = true;

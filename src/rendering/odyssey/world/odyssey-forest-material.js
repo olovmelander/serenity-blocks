@@ -219,7 +219,28 @@ function forestLight(ctx, s) {
     col = col.add(leafLit.mul(sun).mul(into.mul(into).mul(thin).mul(L.glow)).mul(mix(float(0.5), float(1), s.tone))
         .mul(mix(float(0.35), float(1), aLight.x))
         .mul(s.cloud));
-    return col;
+    // Cherry flowers face the sun on the upper branches. Keep the low
+    // clusters in cool plum shadow, including on the distant tree cards.
+    // The crown and the distant atlas both carry a local direction.
+    // Young leaves pick up yellow light on the sunward shoulder. Skylight
+    // separates the blue shadow on the underside from the trunks below.
+    const morning = ctx.morning ?? float(0);
+    const leaves = s.leafy.mul(s.wood.oneMinus()).mul(morning).toVar();
+    const shoulder = smoothstep(0.08, 0.94, b.mul(0.68).add(s.crownDir.y.mul(0.83))
+        .add(s.tone.sub(0.5).mul(0.52))).toVar();
+    const tip = shoulder.mul(grove).mul(s.cloud).mul(aLight.x).mul(leaves);
+    const newLeaf = leafLit.mul(vec3(0.51, 0.29, 0.07)).add(vec3(0.071, 0.063, 0.014));
+    const blueShade = vec3(0.013, 0.034, 0.043).mul(s.sky.mul(0.54).add(0.46));
+    col = col.add(newLeaf.mul(sun).mul(tip))
+        .add(blueShade.mul(leaves).mul(sunShare.oneMinus()))
+        .add(bark.mul(vec3(0.26, 0.17, 0.11)).mul(morning).mul(open).mul(s.leafy.oneMinus()));
+    const pink = smoothstep(float(0.02), float(0.12), aCrown.b.sub(aCrown.g))
+        .mul(s.leafy).mul(float(1).sub(s.wood));
+    const petalLight = smoothstep(float(-0.2), float(0.75), s.crownDir.y.add(b.mul(0.42)).add(own.mul(0.38)));
+    const blossom = col.mul(mix(vec3(0.69, 0.48, 0.75), vec3(1.23, 1.28, 1.12), petalLight))
+        .add(vec3(0.42, 0.23, 0.16).mul(sun).mul(petalLight).mul(thin)
+            .mul(s.cloud));
+    return mix(col, blossom, pink);
 }
 
 /**
@@ -290,7 +311,7 @@ function createNear(ctx) {
     const vNormal = varyingProperty('vec3', 'vForestNormal'); // the mass's normal (a card), the wood's own
     const vDir = varyingProperty('vec3', 'vForestDir'); // where in the crown
     // The clouds' light and the day's turn, read once a vertex (a crown is several cards deep on screen).
-    const vAir = varyingProperty('vec3', 'vForestAir');
+    const vAir = varyingProperty('vec4', 'vForestAir');
     const texel = (i) => textureLoad(ctx.pullTex, ivec2(i.bitAnd(int(FOREST_PULL_WIDTH - 1)), i.shiftRight(int(Math.log2(FOREST_PULL_WIDTH)))), int(0));
 
     const mat = new THREE.MeshBasicNodeMaterial();
@@ -306,7 +327,7 @@ function createNear(ctx) {
         const uvSky = vec4(0, 0, 1, 0.5).toVar();
         const onCard = float(0).toVar();
         const hRel = float(0).toVar();
-        const air = vec3(1, 0, 0).toVar();
+        const air = vec4(1, 0, 0, 0).toVar();
         // A slot past the tree's own count stays at its foot: it rasterises nothing, and costs next to nothing.
         const onCards = slot.greaterThan(-0.5).toVar();
         const number = select(onCards, floor(slot.div(8)), slot.mul(-1).sub(1)).toVar();
@@ -404,7 +425,7 @@ function createNear(ctx) {
             });
             const airAt = aFoot.xz.add(pos.xz).mul(0.5).toVar();
             const t = ctx.dayTurnOf(airAt).toVar();
-            air.assign(vec3(ctx.cloudLight(airAt, t), t.x, t.y));
+            air.assign(vec4(ctx.cloudLight(airAt, t), t.x, t.y, t.z));
         });
         vUv.assign(uvSky);
         vRight.assign(vec4(right, onCard));
@@ -436,7 +457,7 @@ function createNear(ctx) {
         const shown = isCard.not().or(alpha.greaterThan(ctx.edgeCut ?? 0.02)).toVar();
         const out = vec3(0, 0, 0).toVar();
         If(shown, () => {
-            const turn = vec2(vAir.y, vAir.z).toVar();
+            const turn = vAir.yzw.toVar();
             const dist = length(ctx.cameraPosition.sub(P)).toVar();
             const far = smoothstep(float(L.detail[0]), float(L.detail[1]), dist).toVar();
             const leafy = vRight.w.toVar();
@@ -498,7 +519,7 @@ function createFar(ctx) {
     const vBlend = varyingProperty('vec4', 'vForestBlend'); // azimuth, elevation, the corner
     const vRight = varyingProperty('vec3', 'vForestFarRight');
     const vUp = varyingProperty('vec4', 'vForestFarUp');
-    const vAir = varyingProperty('vec3', 'vForestFarAir');
+    const vAir = varyingProperty('vec4', 'vForestFarAir');
     const elLo = Math.tan((F.elevations[0] + 6) * (Math.PI / 180));
     const elHi = Math.tan((F.elevations[1] - 8) * (Math.PI / 180));
     const mat = new THREE.MeshBasicNodeMaterial();
@@ -545,7 +566,7 @@ function createFar(ctx) {
         vRight.assign(r);
         vUp.assign(vec4(u, clamp(pos.y.sub(aFoot.y).div(aLight.w), 0, 1)));
         const t = ctx.dayTurnOf(aFoot.xz).toVar();
-        vAir.assign(vec3(ctx.cloudLight(aFoot.xz, t), t.x, t.y));
+        vAir.assign(vec4(ctx.cloudLight(aFoot.xz, t), t.x, t.y, t.z));
         return mix(aFoot.xyz, pos, ctx.uOn).add(vec3(0, ctx.reachSink(aFoot.xz), 0));
     })();
 
@@ -566,7 +587,7 @@ function createFar(ctx) {
         const shown = alpha.greaterThan(ctx.edgeCut ?? 0.02).toVar();
         const out = vec3(0, 0, 0).toVar();
         If(shown, () => {
-            const turn = vec2(vAir.y, vAir.z).toVar();
+            const turn = vAir.yzw.toVar();
             const E = normalize(ctx.cameraPosition.sub(P)).toVar();
             const face = tex.yz.mul(2).sub(1).toVar();
             const toward = sqrt(clamp(float(1).sub(dot(face, face)), 0.05, 1));

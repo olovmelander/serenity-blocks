@@ -24,6 +24,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    If,
     abs,
     attribute,
     cameraProjectionMatrix,
@@ -302,7 +303,15 @@ export function createNeonSigns(N, signs, glyphTex) {
         const dead = tint.mul(core.mul(0.06).add(halo.mul(0.02)));
         const tubes = white.mul(core.mul(1.35)).add(tint.mul(halo.mul(0.8))).mul(live).add(dead)
             .add(tint.mul(frame.mul(chase).mul(0.95)).mul(level).mul(buzz));
-        const panel = vec3(0.006, 0.006, 0.011).add(tint.mul(0.012));
+        // Perforated bulb rails sit outside the letterforms. Their dotted
+        // highlights resolve to a continuous strip when the sign recedes.
+        const rim = float(1).sub(smoothstep(0.025, fAA.add(0.094), inset));
+        const bulbs = smoothstep(0.12, 0.39, abs(fract(around.div(0.83)).sub(0.5)));
+        const trim = mix(bulbs, float(0.46), smoothstep(0.08, 0.43, fAA));
+        const casing = white.mul(rim).mul(trim).mul(chase).mul(0.57)
+            .mul(float(1).sub(framed))
+            .mul(live);
+        const panel = vec3(0.006, 0.006, 0.011).add(tint.mul(0.012)).add(casing);
 
         // ── Light box (kind 1) / fascia (kind 2): a glowing slab, dark characters ──
         const ink = float(1.0).sub(smoothstep(float(0.05).sub(aa), float(0.05).add(aa), d));
@@ -314,31 +323,66 @@ export function createNeonSigns(N, signs, glyphTex) {
         const isBox = step(0.5, kind).mul(float(1.0).sub(isScreen));
         const detail = mix(panel.add(tubes), slab.add(vec3(0.004).mul(float(1.0).sub(edge))), isBox).toVar();
 
-        // ── Giant LED screen (kind 3): an advert in light, its word in tubes along its foot ──
-        const sq = uvQuad.sub(vec2(0.5, 0.6)).mul(vec2(vDim.x.div(vDim.y), 1.0));
-        const ad = vOrient.w;
+        // Only the giant screens run the moving artwork. Take derivatives
+        // before any per-instance branch so both GPU backends can filter it.
         const t = N.uTime.add(seed.mul(0.37));
-        // Sukha: a breathing ring over a deep teal field.
-        const breath = sin(t.mul(0.62)).mul(0.5).add(0.5);
-        const ringR = breath.mul(0.09).add(0.2);
-        const ringD = length(sq).sub(ringR).abs();
-        const sukha = vec3(0.0, 0.05, 0.07).add(vec3(0.2, 0.95, 1.0).mul(exp(ringD.mul(ringD).mul(-2200.0))).mul(0.9))
-            .add(vec3(0.05, 0.4, 0.5).mul(exp(length(sq).mul(length(sq)).mul(-30.0))).mul(breath.mul(0.3).add(0.15)));
-        // Combo: neon blocks falling down a dark violet well.
-        const cell = vec2(floor(uvQuad.x.mul(6.0)), floor(uvQuad.y.mul(9.0).add(t.mul(1.2))));
-        const blockOn = step(0.62, hash21(cell.add(vec2(seed, 3.0)))).mul(step(textBand + 0.04, uvQuad.y));
-        const bf = fract(vec2(uvQuad.x.mul(6.0), uvQuad.y.mul(9.0).add(t.mul(1.2))));
-        const bevel = smoothstep(0.0, 0.12, min(min(bf.x, float(1.0).sub(bf.x)), min(bf.y, float(1.0).sub(bf.y))));
-        const blockHue = mix(vec3(1.0, 0.16, 0.5), vec3(0.15, 0.85, 1.0), step(0.5, hash21(cell.add(7.0))));
-        const combo = vec3(0.03, 0.01, 0.06).add(blockHue.mul(blockOn).mul(bevel.mul(0.55).add(0.25)));
-        // Serenity Transit: a sun on a banded horizon, the journey's own sunset.
-        const sunD = length(sq.sub(vec2(0.0, 0.02)));
-        const bands = step(0.5, fract(uvQuad.y.mul(18.0))).mul(smoothstep(0.62, 0.45, uvQuad.y)).mul(0.6).add(0.4);
-        const sunDisc = smoothstep(0.21, 0.2, sunD).mul(mix(float(1.0), bands, smoothstep(0.62, 0.52, uvQuad.y)));
-        const skyT = mix(vec3(0.5, 0.06, 0.25), vec3(0.06, 0.02, 0.12), uvQuad.y);
-        const sunTint = mix(vec3(1.0, 0.2, 0.3), vec3(1.0, 0.75, 0.25), uvQuad.y);
-        const transit = skyT.mul(0.6).add(sunTint.mul(sunDisc).mul(0.85));
-        const picture = mix(mix(sukha, combo, step(0.5, ad)), transit, step(1.5, ad));
+        const pixel = max(fwidth(uvQuad.x), fwidth(uvQuad.y)).max(0.001);
+        const picture = vec3(0).toVar();
+        If(isScreen.greaterThan(0.5), () => {
+            const sq = uvQuad.sub(vec2(0.5, 0.6)).mul(vec2(vDim.x.div(vDim.y), 1.0));
+            const ad = vOrient.w;
+            If(ad.lessThan(0.5), () => {
+                // Sukha. Two breathing lobes fold through a third pearl ring.
+                const breath = sin(t.mul(0.62)).mul(0.5).add(0.5);
+                const radius = breath.mul(0.09).add(0.17);
+                const axis = vec2(sin(t.mul(0.27)), sin(t.mul(0.27).add(Math.PI / 2)));
+                const split = axis.mul(float(1).sub(breath).mul(0.092));
+                const petal = min(abs(sq.add(split).length().sub(radius)), abs(sq.sub(split).length().sub(radius)));
+                const haloD = abs(sq.length().sub(float(0.315).sub(breath.mul(0.06))));
+                const coreGlow = exp(sq.lengthSq().mul(-56)).mul(breath.mul(0.6).add(0.2));
+                const silk = exp(petal.mul(-39)).mul(0.88);
+                picture.assign(vec3(0.006, 0.024, 0.066).add(vec3(0.11, 0.9, 1).mul(silk))
+                    .add(vec3(0.73, 0.44, 1).mul(exp(haloD.mul(-72))))
+                    .add(vec3(0.35, 0.94, 1).mul(coreGlow)));
+            }).ElseIf(ad.lessThan(1.5), () => {
+                // Combo. Falling coloured glass with a bright chamfer and
+                // a dimmer opposing face. Each cell has its own moving glint.
+                const g = vec2(uvQuad.x.mul(6), uvQuad.y.mul(9).add(t.mul(1.2)));
+                const cell = floor(g);
+                const on = step(0.62, hash21(cell.add(vec2(seed, 3))));
+                const bf = fract(g);
+                const inside = min(bf.x, float(1).sub(bf.y));
+                const outer = min(float(1).sub(bf.x), bf.y);
+                const facetDistance = min(inside, outer);
+                const chamfer = float(1).sub(smoothstep(0.08, 0.22, facetDistance));
+                const gem = smoothstep(0, 0.07, facetDistance).mul(on);
+                const facet = mix(float(0.14), float(1.18), step(inside, outer));
+                const shine = sin(g.x.add(g.y).mul(1.48).sub(t.mul(3))).mul(0.11).add(0.47);
+                const glass = mix(vec3(1, 0.05, 0.41), vec3(0.04, 0.81, 1), step(0.5, hash21(cell.add(7))));
+                const block = glass.mul(mix(shine, facet, chamfer)).add(chamfer.mul(facet).mul(0.25));
+                picture.assign(vec3(0.035, 0.006, 0.078).add(glass.mul(on).mul(0.082))
+                    .add(mix(block.mul(gem), glass.mul(on).mul(0.52), smoothstep(0.018, 0.055, pixel))));
+            }).Else(() => {
+                // Serenity Transit. A miniature sunset with two moving
+                // ridgelines and a wet road racing out of the picture.
+                const horizon = float(0.45).sub(uvQuad.y);
+                const sunD = length(sq.sub(vec2(0, 0.035)));
+                const bands = sin(uvQuad.y.mul(128)).mul(0.5).add(0.5);
+                const disc = float(1).sub(smoothstep(0.204, pixel.add(0.215), sunD));
+                const stripe = mix(float(1), bands, smoothstep(-0.2, 0, horizon));
+                const sky = mix(vec3(0.58, 0.04, 0.18), vec3(0.03, 0.009, 0.13), smoothstep(0.42, 0.95, uvQuad.y));
+                const glow = vec3(1, 0.55, 0.08).mul(disc.mul(stripe).add(exp(sunD.mul(-6)).mul(0.64)));
+                const heights = abs(sin(sq.x.mul(16).sub(t.mul(0.29)))).mul(0.076);
+                const hills = abs(sin(sq.x.mul(29).add(t.mul(0.41)))).mul(0.087).add(abs(sq.x).mul(0.25));
+                const far = mix(sky.add(glow), vec3(0.24, 0.024, 0.21), smoothstep(0, pixel, horizon.add(heights)));
+                const near = mix(far, vec3(0.025, 0.014, 0.121), smoothstep(0, pixel, horizon.add(hills)));
+                const track = abs(sq.x).sub(horizon.mul(1.12));
+                const lights = exp(abs(track).mul(-75)).add(exp(abs(sq.x).mul(-104))
+                    .mul(smoothstep(-0.35, 0.35, sin(horizon.mul(112).sub(t.mul(4.2))))));
+                const road = vec3(0.08, 0.015, 0.118).add(vec3(1, 0.21, 0.34).mul(lights));
+                picture.assign(mix(near, road, smoothstep(0, pixel.add(0.01), horizon)));
+            });
+        });
         // LED pixels up close, a refresh bar rolling down, the word in tubes along the foot.
         const pitch = vec2(uvQuad.x.mul(vDim.x), uvQuad.y.mul(vDim.y)).div(0.4);
         const ledFw = fwidth(pitch.x).add(fwidth(pitch.y));
@@ -349,7 +393,9 @@ export function createNeonSigns(N, signs, glyphTex) {
         const inPicture = step(textBand, uvQuad.y);
         const toEdge = min(min(uvQuad.x, float(1.0).sub(uvQuad.x)), min(uvQuad.y, float(1.0).sub(uvQuad.y)));
         const screenFrame = smoothstep(0.0, 0.03, toEdge);
+        const surround = float(1).sub(smoothstep(0.001, pixel.add(0.009), abs(toEdge.sub(0.014))));
         const screenLight = picture.mul(inPicture).mul(ledDot).add(bar)
+            .add(tint.mul(surround).mul(0.54))
             .add(white.mul(core).mul(1.2).add(tint.mul(halo).mul(0.5)).mul(float(1.0).sub(inPicture)))
             .mul(screenFrame)
             .mul(level)

@@ -62,7 +62,7 @@ export const OCEAN_SCENERY_LOOK = Object.freeze({
     spotGain: 1.9,
     /** The gardens' baked light on what stands round them (aLight), and on the sand (the pools). */
     gardenLight: 0.8,
-    poolGain: 0.16,
+    poolGain: 0.22,
     /** The crust on upward rock in the light (linear). */
     coralline: Object.freeze([0.46, 0.20, 0.36]),
     algae: Object.freeze([0.14, 0.34, 0.15]),
@@ -214,9 +214,15 @@ export function createOdysseyOceanScenery({
     const eyeDist = length(wp.sub(cameraPosition));
     // The seabed's caustic web (two channels of the tile crossing), drifting.
     const causticAt = (scale) => {
-        const t = texture(noiseTex, wp.xz.mul(scale).add(vec2(uTime.mul(0.0052), uTime.mul(-0.0039))));
-        const web = min(t.b, clamp(t.a.sub(0.42).mul(3.57), 0, 1));
-        return smoothstep(sin(uTime.mul(0.7)).mul(0.04).add(0.50), float(0.78), web);
+        // Project obliquely down the walls. The two swell trains pass
+        // through each other, concentrating light where their ridges meet.
+        const loc = wp.xz.add(wp.y.mul(vec2(0.37, -0.49))).mul(scale);
+        const t = texture(noiseTex, loc.add(vec2(uTime.mul(0.0052), uTime.mul(-0.0039))));
+        const crossWave = lowTier ? t.a
+            : texture(noiseTex, vec2(loc.y, loc.x.negate()).mul(0.71)
+                .add(vec2(uTime.mul(-0.0061), uTime.mul(0.0044)))).a;
+        const web = min(t.b, clamp(crossWave.sub(0.42).mul(3.57), 0, 1));
+        return smoothstep(sin(uTime.mul(0.7)).mul(0.04).add(0.46), float(0.75), web);
     };
 
     // ── rock and coral ──
@@ -235,16 +241,28 @@ export function createOdysseyOceanScenery({
             float(0),
             sin(uTime.mul(0.63).add(swayPh.mul(1.7))).mul(swayAmp.mul(0.7)),
         ));
-        const nrm = normalize(normalGeometry);
-        const up = clamp(nrm.y.mul(0.5).add(0.5), 0, 1);
+        const smooth = normalize(normalGeometry);
+
         const grain = texture(noiseTex, vec2(wp.x.add(wp.y.mul(0.37)), wp.z.add(wp.y.mul(0.61))).mul(0.041));
+        // Eroded shelves cut across the faces. Keep the bands fixed to
+        // the stone and use the same cuts for the normals and the colour.
+        const grit = lowTier ? grain : texture(noiseTex, vec2(wp.x.sub(wp.z.mul(0.66)), wp.y.add(wp.z.mul(0.47))).mul(0.163));
+        const cut = grain.b.mul(0.57).add(grit.b.mul(0.33)).add(grain.a.mul(0.34))
+            .add(grit.r.mul(1.6))
+            .sub(grit.g.mul(2.1));
+        const ledges = smoothstep(0.51, 0.76, cut);
+        const relief = clamp(vec3(grit.g.mul(13), ledges.sub(0.54), grit.r.mul(13)), -0.5, 0.5);
+        const nrm = normalize(smooth.add(relief.mul(isRock.mul(0.64))));
+        const up = clamp(nrm.y.mul(0.5).add(0.5), 0, 1);
         const crustAmt = smoothstep(float(0.36), float(0.66), grain.b).mul(up).mul(sunny).mul(isRock)
             .mul(L.crust);
         const crustCol = mix(vec3(...L.coralline), vec3(...L.algae), smoothstep(float(0.42), float(0.60), grain.a));
         // (+ a broad mottle, 2026-11-25: with one fine grain a wall 70 u off was one flat tone.)
         const mottle = texture(noiseTex, vec2(wp.x.add(wp.y.mul(0.53)), wp.z.sub(wp.y.mul(0.31))).mul(0.0113)).b;
-        const albedo = mix(base, crustCol, crustAmt).mul(grain.b.mul(0.36).add(0.82))
-            .mul(mix(float(1), mottle.mul(0.9).add(0.52), isRock));
+        const rockPatch = smoothstep(0.27, 0.73, mottle.add(grain.b.sub(0.5).mul(0.6)));
+        const albedo = mix(base, crustCol, crustAmt).mul(grain.b.mul(0.57).add(0.70))
+            .mul(mix(float(1), rockPatch.mul(1.13).add(0.38), isRock))
+            .mul(mix(float(1), ledges.mul(0.56).add(0.76), isRock));
         // The surface's light left at this rock's own depth, the fill from above and the key from the
         // refracted sun (see OCEAN_SCENERY_LOOK).
         const lightLeft = exp(max(depthU, float(0)).div(-L.lightDepth)).toVar();
@@ -290,13 +308,20 @@ export function createOdysseyOceanScenery({
         // form is read in the dark by its outline.
         const eyeDir = normalize(cameraPosition.sub(wp));
         const edge = float(1).sub(clamp(abs(dot(nrm, eyeDir)), 0, 1));
-        const ownLight = life.x.mul(L.coralGlow).add(edge.mul(edge).mul(life.z).mul(L.coralEdge));
+        // A blue tide travels from colony to colony, then ebbs on the rock.
+        // Sample it at the vertices in the garden's own frame so it keeps
+        // moving when the camera stops over the arch.
+        const tide = lowTier ? float(0) : varying(sin(positionLocal.x.mul(0.053)
+            .add(positionLocal.z.mul(0.042)).add(positionLocal.y.mul(0.084))
+            .sub(uTime.mul(0.38))).mul(0.5).add(0.5));
+        const crest = smoothstep(0.73, 1, tide);
+        const ownLight = life.x.mul(L.coralGlow).add(life.z.mul(0.085)).add(edge.mul(edge).mul(life.z).mul(L.coralEdge));
         const glow = mix(vec3(...L.glowA), vec3(...L.glowB), lowTier
             ? smoothstep(float(0.35), float(0.65), grain.a)
             : smoothstep(float(0.4), float(0.6), hash21(cell.add(vec2(31, 7)))))
             .mul(spots)
             .mul(L.glowGain)
-            .add(base.mul(ownLight))
+            .add(base.add(vec3(0.045, 0.26, 0.48).mul(crest)).mul(ownLight).mul(crest.mul(0.85).add(1)))
             .mul(deepMask)
             .mul(breathe)
             .mul(uGlow)
@@ -318,8 +343,32 @@ export function createOdysseyOceanScenery({
             .mul(uGlow)
             .mul(breathe.mul(0.5).add(0.5))
             .mul(exp(eyeDist.mul(-0.009)))
-            .mul(L.gardenLight);
-        rockMat.colorNode = grade(haze(lit.add(rim), wp).add(glow).add(garden));
+            .mul(L.gardenLight)
+            .mul(tide.mul(0.72).add(1));
+        // In the shallows a little coral fluorescence survives the long blue
+        // water path. Tie its colour to the colony, its brightness to the sky.
+        const nearSun = smoothstep(100, 8, depthU).mul(uLife).mul(smoothstep(208, 65, eyeDist));
+        const sparkle = life.x.mul(1.05).add(up.mul(0.48)).mul(life.z);
+        const pigment = base.mul(vec3(1.12, 0.18, 0.09)).mul(nearSun).mul(sparkle);
+        const ledge = smoothstep(108, 32, depthU).mul(uLife).mul(smoothstep(210, 105, eyeDist))
+            .mul(isRock)
+            .mul(float(1).sub(up.mul(0.72)))
+            .mul(float(1).sub(rockPatch.mul(0.40)));
+        // The small bands of light under the canopy fracture with the
+        // web on the rock. Use the same moving caustic sample on its rim.
+        const glints = vec3(0.47, 0.78, 0.61).mul(nearSun).mul(caustic).mul(isRock);
+        const water = haze(lit.add(rim), wp).add(glints).mul(vec3(1).sub(vec3(0.74, 0.85, 0.48).mul(ledge)));
+        // In the blue twilight the lamps above and the lights below
+        // overlap. Pigment and grazing light survive along the ledges.
+        const close = uLife.mul(smoothstep(165, 53, eyeDist));
+        const mottling = smoothstep(0.23, 0.74, grit.b.mul(0.58).add(grain.a.mul(0.42)));
+        const shelf = isRock.mul(ledges).mul(mottling).mul(up).mul(0.126);
+        const stone = mix(vec3(0.034, 0.31, 0.51), vec3(0.43, 0.096, 0.23), rockPatch)
+            .mul(shelf).mul(crest.mul(0.85).add(1));
+        const mantle = base.mul(vec3(0.46, 0.27, 0.21)).mul(life.z)
+            .mul(life.x.mul(0.86).add(0.14)).mul(mottling.mul(0.85).add(0.7));
+        const pool = stone.add(mantle).mul(close).mul(smoothstep(32, 90, depthU));
+        rockMat.colorNode = grade(water.add(pigment).add(glow).add(garden).add(pool));
         if (depthNode) rockMat.depthNode = depthNode(wp);
         rockMat.side = THREE.DoubleSide;
         rockMat.fog = false;
@@ -343,7 +392,10 @@ export function createOdysseyOceanScenery({
         const body = float(1).sub(out.mul(out));
         const poolDist = length(wp.sub(cameraPosition));
         const seen = exp(poolDist.mul(vec3(...OCEAN_EXTINCTION).negate()));
-        poolMat.colorNode = gradeLight(attribute('color', 'vec3').mul(seen));
+        // Break the reflected light up over the grain of the bed.
+        const grit = lowTier ? float(0.5) : texture(noiseTex, wp.xz.mul(0.058)).b;
+        const patches = smoothstep(0.27, 0.69, grit).mul(1.48).add(0.34);
+        poolMat.colorNode = gradeLight(attribute('color', 'vec3').mul(seen).mul(patches));
         poolMat.opacityNode = body.mul(body).mul(body)
             .mul(pool.y)
             .mul(sin(uTime.mul(0.41).add(pool.z)).mul(0.14).add(0.86))
@@ -380,7 +432,11 @@ export function createOdysseyOceanScenery({
         const amp = s.pow(1.25).mul(0.030);
         const swayX = sin(uTime.mul(0.50).add(phase).add(s.mul(0.085))).mul(amp);
         const swayZ = sin(uTime.mul(0.37).add(phase.mul(1.7)).add(s.mul(0.066))).mul(amp.mul(0.7));
-        const surge = sin(uTime.mul(0.11).add(s.mul(0.02))).mul(amp.mul(0.9));
+        // A swell runs across the bed. The bend travels up each stipe and
+        // turns each trailing blade a little later than the previous one.
+        const wave = sin(positionLocal.x.mul(0.083).add(positionLocal.z.mul(0.056))
+            .sub(s.mul(0.062)).add(uTime.mul(0.33)));
+        const surge = wave.mul(amp.mul(1.12));
         const flutter = sin(uTime.mul(1.4).add(phase.mul(3.1)).add(s.mul(0.6))).mul(blade.mul(0.10));
         kelpMat.positionNode = positionLocal.add(vec3(
             swayX.add(surge.mul(OCEAN_REEF.current[0])).add(flutter.mul(0.5)),
@@ -392,13 +448,18 @@ export function createOdysseyOceanScenery({
         // Seen from below a frond glows: the surface's light comes through the blade.
         const back = smoothstep(float(0.05), float(0.75), eye.y.negate());
         const lamp = mix(float(1.15), float(0.42), smoothstep(float(0), float(120), depthU));
-        const backlit = base.mul(lamp)
+        const open = varying(smoothstep(0.12, 0.95, wave).mul(smoothstep(0.25, 4.2, blade)));
+        const backlit = base.mul(lamp).mul(open.mul(0.92).add(0.78))
             .add(vec3(...L.frondBack).mul(back).mul(sunny.mul(0.8).add(0.2)).mul(blade.mul(0.12).add(0.55)));
         // (The caustic flicker on the fronds is the High tier's: one fetch the low tier does not build.)
         const lit = lowTier
             ? backlit
             : backlit.add(vec3(...L.causticColour).mul(causticAt(0.061).mul(sunny).mul(uCaustics)).mul(0.22));
-        kelpMat.colorNode = grade(haze(lit, wp));
+        const turn = varying(sin(s.mul(0.34).add(phase).add(wave.mul(1.6)))
+            .mul(0.5).add(0.5).mul(smoothstep(0.5, 2.4, blade)));
+        const sunEdge = open.mul(sunny).mul(uLife).mul(smoothstep(184, 70, eyeDist));
+        const canopy = vec3(0.44, 0.24, 0.013).mul(turn.mul(1.16).add(0.69)).mul(sunEdge);
+        kelpMat.colorNode = grade(haze(lit.mul(turn.mul(0.68).add(0.74)), wp).add(canopy));
         if (depthNode) kelpMat.depthNode = depthNode(wp);
         kelpMat.side = THREE.DoubleSide;
         kelpMat.fog = false;
@@ -432,6 +493,18 @@ export function createOdysseyOceanScenery({
             head[(i * 4) + 2] = hash((i * 4) + 3);
             head[(i * 4) + 3] = hash((i * 4) + 4);
         }
+        // A broad opening and smaller streaks on either side of the crown.
+        // Reuse the fan's blades. The sun and the current still steer them.
+        const crown = plan.tower;
+        if (crown) {
+            const gaps = [
+                [-37, 12, 0.94, 0.92], [-29, 15, 0.18, 0.65], [7, 5, 0.88, 0.76],
+                [-46, 10, 0.63, 0.52], [-23, 8, 0.35, 0.80], [14, 14, 0.45, 0.61],
+            ];
+            gaps.slice(0, lowTier ? 3 : gaps.length).forEach(([x, z, width, reach], i) => {
+                head.set([crown.x + x, crown.z + z, width, reach], 4 * i);
+            });
+        }
         shaftGeo.setAttribute('aShaft', new THREE.InstancedBufferAttribute(head, 4));
         shaftGeo.instanceCount = shaftCount;
         quadGeo.dispose();
@@ -463,6 +536,8 @@ export function createOdysseyOceanScenery({
         const sideDir = side.div(max(sideLen, float(1e-3)));
         shaftMat.positionNode = axisAt.add(sideDir.mul(positionLocal.x.mul(wide)));
         const vAxisOn = varying(sideLen.div(max(length(toEye), float(1e-3))), 'vShaftAxisOn');
+        const crownLight = varying(smoothstep(56, 22, length(sh.xy.sub(vec2(OCEAN_REEF.tower.x, OCEAN_REEF.tower.z))))
+            .mul(smoothstep(72, 22, float(seaLevel).sub(cameraPosition.y))));
         // THE HEAD DISSOLVES (2026-11-21 sea audit, item 6): a 3-7 u feather at the head of a blade
         // 5-16 u wide rounded into a cap, a bar ending in open water. Over one or two widths
         // (at most a third of its length) the light melts in from the surface instead.
@@ -479,7 +554,10 @@ export function createOdysseyOceanScenery({
             .mul(smoothstep(float(0.0), vHeadIn, down))
             .mul(float(1).sub(down).pow(1.6));
         // The shimmer that runs down it: the ripples' focus, drawn out along the shaft.
-        const shimmer = texture(noiseTex, vec2(seed.mul(7.31).add(sUv.x.mul(0.11)), down.mul(0.55).sub(uTime.mul(0.027)))).b;
+        const shimmer = texture(noiseTex, vec2(
+            seed.mul(7.31).add(sUv.x.mul(crownLight.mul(0.53).add(0.11))),
+            down.mul(0.55).sub(uTime.mul(0.027)),
+        )).b;
         const shaftDist = length(positionWorld.sub(cameraPosition)).toVar();
         const near = smoothstep(float(5), float(34), shaftDist);
         const underSea = smoothstep(float(seaLevel + 0.4), float(seaLevel - 2.5), positionWorld.y);
@@ -493,7 +571,8 @@ export function createOdysseyOceanScenery({
         shaftMat.colorNode = gradeLight(mix(sunColour, vec3(0.62, 0.96, 1.0), 0.6).mul(shaftHue));
         shaftMat.opacityNode = body
             .mul(shimmer.mul(1.1).add(0.25))
-            .mul(vBeat.mul(0.85).add(0.15))
+            .mul(vBeat.mul(0.85).add(0.15).add(crownLight.mul(0.55)))
+            .mul(float(1).add(crownLight.mul(smoothstep(0.36, 0.65, shimmer)).mul(1.65)))
             .mul(smoothstep(float(0.10), float(0.42), vAxisOn))
             .mul(near)
             .mul(shaftSeen)
@@ -552,7 +631,9 @@ export function createOdysseyOceanScenery({
             .mul(float(1).sub(smoothstep(float(0.80), float(1.0), down)))
             .mul(down.mul(0.35).add(0.65));
         // (Striated along its length: the light a rippled surface lets down is streaks, not a beam.)
-        const shimmer = texture(noiseTex, vec2(hUv.x.mul(0.46).add(0.31), down.mul(0.20).sub(uTime.mul(0.008)))).b;
+        const causticDrift = uTime.mul(0.012).add(down.mul(0.034));
+        const focus = texture(noiseTex, vec2(hUv.x.mul(0.38).add(causticDrift), down.mul(0.10).sub(uTime.mul(0.008))));
+        const shimmer = smoothstep(0.21, 0.81, focus.b).mul(focus.a.add(0.42));
         const heroDist = length(positionWorld.sub(cameraPosition)).toVar();
         const xK = OCEAN_SHAFT_EXTINCTION;
         const xB = OCEAN_EXTINCTION[2];

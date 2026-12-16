@@ -35,6 +35,7 @@ import * as THREE from 'three/webgpu';
 import {
     Fn,
     If,
+    abs,
     cameraFar,
     cameraNear,
     cameraPosition,
@@ -496,11 +497,14 @@ function steamDecks({
         const height = n.mul(STEAM_DECK_SPACING).sub(eyeY);
         const hit = cameraPosition.xz.add(viewDir.xz.mul(height.div(up)));
         const q = hit.mul(0.26).add(vec2(n.mul(7.31), n.mul(-4.17))).add(drift);
-        const warp = noise2(q.mul(0.43).add(vec2(3.1, 1.7)));
-        const qw = q.add(vec2(warp, warp.mul(-0.7)).mul(1.5));
+        // Consecutive eddies tumble at different rates. Sample in the
+        // rising deck's coordinates so the curl stays in place on a reversal.
+        const warp = noise2(q.mul(0.52).add(vec2(uTime.mul(0.041), 1.7)));
+        const turn = noise2(q.mul(0.81).add(vec2(13.71, uTime.mul(-0.049))));
+        const qw = q.add(vec2(warp.sub(0.5), turn.sub(0.5)).mul(1.45));
         const o1 = noise2(qw);
-        const o2 = noise2(qw.mul(2.03).add(vec2(5.2, 1.3)));
-        const o3 = noise2(qw.mul(4.11).add(vec2(-2.7, 8.1)));
+        const o2 = noise2(qw.mul(2.07).add(vec2(5.2, 1.3)));
+        const o3 = noise2(qw.mul(5.07).add(vec2(o2, o1).mul(1.5)));
         const broad = o1.mul(0.5).add(o2.mul(0.25));
         const body = broad.add(o3.mul(0.125));
         // Lit flank: the billow thins toward the lava's key (density falls that way), so seen from
@@ -523,7 +527,7 @@ function steamDecks({
                 eyeR.add(0.03),
                 radial.add(broad.sub(0.38).mul(0.5)).add((k * 0.02) - 0.03),
             ));
-        const alpha = clamp(dens.mul(2.2), 0.0, 1.0).mul(fade).mul(0.96);
+        const alpha = smoothstep(0.02, 0.85, dens).mul(fade).mul(0.89);
         // BILLOWS, NOT BLUR. Folding each octave about its middle turns smooth noise into rounded
         // heads with sharp creases between them (the cauliflower of a real plume): the heads hold
         // the lava's light, the creases fall dark, so the sheet reads as heaped vapour and not as a
@@ -533,9 +537,11 @@ function steamDecks({
             .add(o3.mul(2.0).sub(1.0).abs().mul(0.2));
         const head = smoothstep(0.10, 0.52, puff);
         const heart = smoothstep(0.35, 1.0, dens);
-        const lit = mix(float(0.24), float(0.64), head)
-            .mul(float(0.72).add(flank.mul(0.36)))
-            .add(heart.mul(head).mul(0.10));
+        const fringe = smoothstep(0.26, 0.64, dens).mul(oneMinus(smoothstep(0.64, 0.99, dens)));
+        const lit = mix(float(0.20), float(0.66), head)
+            .mul(float(0.59).add(flank.mul(0.54)))
+            .add(heart.mul(head).mul(0.072))
+            .add(fringe.mul(flank).mul(0.21));
         // Farther decks sink into the ember air between them: the depth the climb passes through.
         const haze = smoothstep(0.0, reach, height).mul(0.7);
         const deck = mix(lit, float(0.20), haze);
@@ -580,15 +586,19 @@ export function createSteamQuench({ radius = STEAM_QUENCH_RADIUS, decks = STEAM_
     // SCREEN terms (0.034: at 0.062 the cap still showed a dozen blotches). The body is domain-
     // warped, so it rolls in big soft masses, and stretched vertically into columns that climb.
     const p = positionLocal.mul(0.042);
-    const warp = fbm3(p.mul(0.55).add(vec3(uTime.mul(0.015), uTime.mul(-0.05), 0.0)), 2);
-    const warped = p.add(vec3(warp, warp.mul(0.5), warp.mul(-0.8)).mul(1.7));
+    // Two counter-moving currents fold the large billows. The smaller
+    // curls travel with those billows, including when looking back at the lake.
+    const warp = noise3(p.mul(0.55).add(vec3(uTime.mul(0.015), uTime.mul(-0.05), 0.0)));
+    const shear = noise3(p.mul(1.16).add(vec3(0, uTime.mul(-0.097), uTime.mul(0.026))));
+    const warped = p.add(vec3(warp, shear.mul(0.76), shear.sub(warp.mul(0.41))).mul(1.51));
     // Four octaves, read twice: summed as they are (the vapour's body: where it is thick), and
     // folded about their middles (its billows: rounded heads, sharp creases between them).
     const q0 = warped.mul(vec3(1.0, 0.42, 1.0)).add(vec3(0.0, uTime.mul(-0.09), 0.0));
     const n0 = noise3(q0);
-    const n1 = noise3(q0.mul(2.03));
-    const n2 = noise3(q0.mul(4.12));
-    const n3 = noise3(q0.mul(8.36));
+    const n1 = noise3(q0.mul(2.07));
+    const q1 = q0.add(vec3(n1, n0, oneMinus(n1)).mul(0.35));
+    const n2 = noise3(q1.mul(4.37));
+    const n3 = noise3(q1.mul(9.76).add(n2.mul(1.34)));
     const slow = n0.mul(0.5).add(n1.mul(0.25)).add(n2.mul(0.125)).add(n3.mul(0.0625));
     const billowRaw = clamp(slow.mul(1.02), 0.0, 1.0);
     const farPuff = n0.mul(2.0).sub(1.0).abs().mul(0.5)
@@ -636,17 +646,29 @@ export function createSteamQuench({ radius = STEAM_QUENCH_RADIUS, decks = STEAM_
     // azimuth, on a circle so there is no seam), each broken along its length by the wisps.
     const rayNoise = noise2(azimuth.mul(3.6).add(vec2(uTime.mul(0.045), uTime.mul(-0.03))));
     const rays = smoothstep(0.52, 0.88, rayNoise).mul(shaftContrast).mul(float(0.45).add(streak.mul(0.75)));
-    const farHeat = smoothstep(0.06, 0.50, farPuff)
+    // Backlit wisps at the curled edge of each billow. The shelf of
+    // cooler steam behind them stays dark enough to show their motion.
+    const rolls = billowRaw.add(wisps.sub(0.5).mul(0.24));
+    const silver = smoothstep(0.40, 0.52, rolls).mul(oneMinus(smoothstep(0.52, 0.59, rolls)));
+    const plume = q1.xz.add(vec2(0.39, -0.5).mul(q1.y));
+    const lace = noise2(plume.mul(21.3).add(vec2(n2, n3).mul(2.78)));
+    const curls = n3.sub(0.5).mul(0.104).add(lace.sub(0.5).mul(0.068));
+    const fringe = rolls.add(curls);
+    const contour = smoothstep(0.38, 0.48, fringe).mul(oneMinus(smoothstep(0.48, 0.54, fringe)));
+    const shadow = smoothstep(0.37, 0.65, n2.mul(0.42).add(n3.mul(0.32)).add(lace.mul(0.26)));
+    const farHeat = smoothstep(0.12, 0.65, farPuff)
         .mul(smoothstep(0.30, 0.66, billowRaw).mul(0.58).add(0.15))
-        .mul(float(0.86).add(streak.mul(0.28)))
-        .add(rays.mul(0.16))
+        .mul(float(0.78).add(streak.mul(0.27)).add(shadow.mul(0.25)))
+        .add(rays.mul(0.18))
+        .add(silver.mul(streak.mul(0.16).add(0.047)))
+        .add(contour.mul(shadow.mul(0.22).add(0.045)))
         .mul(lowLight);
 
     // ── THE SEA'S EYE. Straight ahead the vapour ends and the water begins: black-blue, with the
     // lava's glow in it low over the vent. Its rim is ragged with the billows and the wisps. ──
-    const rag = billowRaw.sub(0.47).mul(0.34).add(wisps.sub(0.5).mul(0.12));
-    const eyeR = radialDistance.add(rag);
-    const eye = oneMinus(smoothstep(uEyeR.sub(0.03), uEyeR.add(0.03), eyeR));
+    const rag = billowRaw.sub(0.47).mul(0.39).add(wisps.sub(0.5).mul(0.15)).add(curls.mul(0.58));
+    const eyeR = radialDistance.add(clamp(rag, -0.132, 0.19));
+    const eye = oneMinus(smoothstep(uEyeR.sub(0.065), uEyeR.add(0.052), eyeR));
     // How far the eye stands over the vent's lip: the glow in the water falls away as it climbs.
     const overVent = max(cameraPosition.y.sub(uInterfaceY), float(0.0));
     const glowReach = exp(overVent.div(-24.0));
@@ -670,8 +692,28 @@ export function createSteamQuench({ radius = STEAM_QUENCH_RADIUS, decks = STEAM_
     const glowAmount = lowWater.mul(lowWater).mul(glowReach)
         .mul(smoothstep(0.10, 0.55, farPuff).mul(0.8).add(0.2))
         .mul(smoothstep(0.30, 0.62, billowRaw));
+    // Cold scattered light behind the receding edge. A thin blue-green
+    // lining stays against the water as the orange underlight dies away.
+    const waterRim = oneMinus(smoothstep(0.025, 0.21, abs(eyeR.sub(uEyeR))));
+    const scatter = waterRim.mul(smoothstep(0.24, 0.72, fringe)).mul(oneMinus(uExit));
+    // The last illuminated curls seen through the water. As the eye
+    // rises, the folds of a plume separate into two cold, refracted
+    // edges. Keep the centre clear where the ribbon climbs.
+    const film = eyeR.sub(uEyeR).add(contour.mul(0.055)).sub(curls.mul(0.7));
+    const hotLip = exp(film.mul(film).mul(-1350)).mul(lace.mul(1.2).add(0.06));
+    const wake = film.add(0.086).add(shadow.mul(0.048));
+    const fringeLight = exp(wake.mul(wake).mul(-382))
+        .mul(streak.add(0.15)).mul(shadow.mul(0.74).add(0.26));
+    const suspended = smoothstep(0.35, 0.79, n2.mul(0.6).add(lace.mul(0.4)));
+    const columns = seaShafts.mul(0.40).add(
+        smoothstep(0.58, 0.86, rayNoise.add(curls.mul(1.3)))
+            .mul(shaftContrast).mul(smoothstep(0.56, 0.88, viewUp)).mul(suspended.add(0.25)),
+    );
+    const foam = vec3(0.25, 0.86, 1).mul(hotLip.mul(0.35).add(fringeLight.mul(0.57)))
+        .mul(oneMinus(uExit)).mul(shaftContrast);
     const abyss = mix(
-        abyssBase.mul(smoke).add(vec3(0.006, 0.020, 0.034).mul(seaShafts)),
+        abyssBase.mul(smoke).add(vec3(0.009, 0.055, 0.085).mul(columns))
+            .add(vec3(0.014, 0.105, 0.137).mul(scatter)).add(foam),
         vec3(ABYSS_GLOW[0], ABYSS_GLOW[1], ABYSS_GLOW[2]),
         clamp(glowAmount.mul(0.85), 0.0, 1.0),
     );
@@ -683,7 +725,7 @@ export function createSteamQuench({ radius = STEAM_QUENCH_RADIUS, decks = STEAM_
         .add(hot.mul(streak).mul(0.5))
         .mul(rimBand)
         .mul(clamp(streak.mul(1.2).add(farPuff.sub(0.3).mul(1.4)), 0.0, 1.2))
-        .mul(0.55)
+        .mul(0.41)
         .mul(oneMinus(uExit));
 
     // THE WHOLE VOLUME AS ONE SCALAR: heat (how much of the lava's light the vapour along this

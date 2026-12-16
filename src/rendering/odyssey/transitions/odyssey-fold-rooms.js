@@ -297,9 +297,9 @@ export const CH7_FOLD_CAGE = Object.freeze({
     nearTo: 18,
     farFrom: 260,
     farTo: 420,
-    /** Gone cleanly before The Hall opens (Orb 56 parks at local 0.861). */
-    outFrom: 0.81,
-    outTo: 0.865,
+    /** Hold through the paint stop (0.861), then clear the way into the hall (0.907). */
+    outFrom: 0.862,
+    outTo: 0.885,
 });
 
 /**

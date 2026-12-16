@@ -286,12 +286,25 @@ export function* createSpiralGalaxySteps({
         const knots = u.nursery.mul(grain.knots.mul(edge).mul(KNOT_GAIN))
             .add(mix(u.nursery, vec3(1.0, 0.92, 0.96), 0.6).mul(grain.hearts.mul(edge).mul(KNOT_GAIN * 1.6)));
         const bar = u.core.mul(exp(p.z.mul(p.z).div(-9.0)).mul(exp(r.mul(r).div(-150.0))).mul(BAR_GAIN));
-        const emission = old.add(young).add(knots).add(bar).mul(rim);
+        // Beyond the split, filaments peel away from the dense inner
+        // arms. Young blue associations light the long spur. Re-use the
+        // filtered gas field so the small knots do not shimmer at distance.
+        const branching = cos(phase.sub(grain.warp.mul(2.7)).add(r.mul(0.135))).mul(0.5).add(0.5);
+        const spur = smoothstep(0.62, 1, branching).mul(fork).mul(grain.patches)
+            .mul(grain.clump.mul(0.9).add(0.25));
+        const silk = vec3(0.18, 0.49, 1.0).mul(spur).mul(0.15);
+        const hydrogen = smoothstep(0.31, 0.92, grain.threads.add(grain.knots.mul(0.62)));
+        const pockets = mix(vec3(1.0, 0.078, 0.25), vec3(0.08, 0.43, 1.0), smoothstep(R * 0.32, R * 0.69, r));
+        const cloud = pockets.mul(hydrogen).mul(edge).mul(0.14);
+        const emission = old.add(young).add(knots).add(bar).add(silk)
+            .add(cloud)
+            .mul(rim);
         const window = smoothstep(4.0, 13.0, r).mul(float(1.0).sub(smoothstep(R * 0.7, R, r)));
         const lane2 = lane.mul(lane);
         const sigma = lane2.mul(lane2).mul(1.35).mul(grain.threads.mul(grain.patches.add(0.35)).mul(1.9).add(0.3))
             .add(grain.threads.mul(grain.patches).mul(a).mul(0.55))
             .mul(window)
+            .mul(grain.patches.mul(0.93).add(0.75))
             .mul(DUST_GAIN);
         return { emission, sigma };
     };

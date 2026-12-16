@@ -219,10 +219,22 @@ export function createSingularityWindowTSL(uTime = uniform(0), options = {}) {
     // dark it closes on is dark until then). In the fold: the way out's alone (`room.exit`): every
     // room used to hang round one white light, and they are places of their own now.
     const pinch = oneMinus(smoothstep(0.0, 0.3, uRing));
-    const lightAtEnd = vec3(1.0, 0.86, 0.62).mul(exitLight)
-        .mul(mix(pinch.mul(1.1), room.exit.mul(speedLook.mul(0.3).add(0.7)), crossing))
+    const dawn = oneMinus(smoothstep(0.12, 0.76, crossing)).mul(uMotion);
+    const sunset = pinch.mul(oneMinus(smoothstep(0.025, 0.24, crossing)));
+    // Keep a small, defined centre as the ring pinches down. The advancing
+    // wave exposes the sun and its reflection through precisely that point.
+    const needle = exp(sinT.mul(sinT).mul(-2800.0));
+    // The rim picks up the peach sky at the top and the lamps in
+    // the two wet lanes below. Thin the glare as the city comes into view.
+    const street = mix(vec3(0.97, 0.08, 0.31), vec3(0.08, 0.54, 1), smoothstep(-0.24, 0.24, ray.x));
+    const cityEdge = mix(street, vec3(1, 0.52, 0.17), smoothstep(-0.15, 0.16, ray.y));
+    const lightAtEnd = vec3(1.0, 0.76, 0.48)
+        .mul(exitLight.mul(0.49).add(needle.mul(1.08))).mul(sunset)
+        .add(vec3(1.0, 0.86, 0.62).mul(exitLight).mul(room.exit)
+            .mul(speedLook.mul(0.3).add(0.7))
+            .mul(crossing))
         .mul(oneMinus(opening))
-        .add(mix(vec3(1.0, 0.82, 0.55), rimSpectrum, 0.5).mul(rim).mul(1.25));
+        .add(mix(cityEdge, rimSpectrum, 0.3).mul(rim).mul(rim.mul(0.74).add(0.28)));
     // Each look only while it shows (uniform branches).
     const color = Fn(() => {
         // ROOT-PINNED before every branch: nodes shared by the closing sky and what follows it are
@@ -240,7 +252,7 @@ export function createSingularityWindowTSL(uTime = uniform(0), options = {}) {
             });
             If(uFold.greaterThan(0.001), () => {
                 const fold = foldSpaceColour({
-                    ray, time: uTime, phase: uPhase, motion: uMotion, steps: options.foldSteps, room,
+                    ray, time: uTime, phase: uPhase, motion: uMotion, steps: options.foldSteps, room, dawn,
                 });
                 // THE CROSSING: the fold opens from the centre in a widening wave. Its front is the
                 // rim of a lens: a thin edge of light split into its colours across its width (violet
@@ -257,7 +269,16 @@ export function createSingularityWindowTSL(uTime = uniform(0), options = {}) {
                 // (outside the edge only: inside, the fold is already clear)
                 const halo = exp(haloOff.mul(haloOff).negate()).mul(smoothstep(-0.2, 0.4, haloOff));
                 const negative = vec3(1.0).sub(clamp(body.mul(C.negative), 0.0, 1.0));
-                const frontCol = spectrum.mul(edge).mul(C.front)
+                // The last light grazes the new horizon on both sides.
+                // Keep the spectrum between two amber contacts. Its thin,
+                // displaced image fades into the reflection on the Tide.
+                const latitude = ray.y.div(sinT).toVar();
+                const contact = exp(latitude.mul(latitude).mul(-9)).toVar();
+                const split = off.add(1.8).sub(contact.mul(0.58)).toVar();
+                const echo = exp(split.mul(split).mul(-2.2)).mul(0.18);
+                const horizon = mix(vec3(0.22, 0.49, 1), vec3(1, 0.51, 0.16), contact);
+                const frontCol = spectrum.mul(edge).mul(C.front).mul(contact.mul(0.45).add(0.33))
+                    .add(horizon.mul(echo.add(halo.mul(contact).mul(0.34))))
                     .add(mix(vec3(...C.frontColour), negative, 0.6).mul(halo).mul(C.halo))
                     .mul(live);
                 // P1-E: ease The Tide's luminance gently up across the opening wave (0.48 -> 1.0)

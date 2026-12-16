@@ -19,7 +19,7 @@ import {
     shaftRadiusAt,
     shaftWallRadius,
 } from '../../src/rendering/odyssey/chapter-environments/earth-core-shaft.js';
-import { createLavaFloorTSL } from '../../src/rendering/odyssey/chapter-environments/earth-core.tsl.js';
+import { createBasaltBundleGeometry, createLavaFloorTSL } from '../../src/rendering/odyssey/chapter-environments/earth-core.tsl.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
@@ -54,6 +54,54 @@ const plan = planEarthCoreShaft({
 const uniforms = {
     uTime: uniform(3), uPulseIntensity: uniform(0), uSeam: uniform(0), uOpacity: uniform(1), uDescent: uniform(0.4),
 };
+
+describe('Earth Core lake relief', () => {
+    it('embeds the three fractured stacks beneath the waterline with room for their spark rings', () => {
+        [[6.8, 62], [7.2, 56], [7.5, 70]].forEach(([radius, height], i) => {
+            const geometry = createBasaltBundleGeometry(radius, height, i + 1);
+            expect(geometry.boundingBox.min.y).toBeLessThan(-height / 2 - 1);
+            expect(geometry.boundingBox.max.y).toBeCloseTo(height / 2, -1);
+            const pos = geometry.getAttribute('position');
+            const normals = geometry.getAttribute('normal');
+            let extent = 0;
+            let minNormal = 1;
+            for (let v = 0; v < pos.count; v += 1) {
+                extent = Math.max(extent, Math.hypot(pos.getX(v), pos.getZ(v)));
+                minNormal = Math.min(minNormal, Math.hypot(normals.getX(v), normals.getY(v), normals.getZ(v)));
+            }
+            expect(minNormal).toBeGreaterThan(0.99);
+            expect(extent).toBeLessThan(1.6 * radius);
+            geometry.dispose();
+        });
+    });
+
+    it('resolves domes in the middle while keeping the same world UVs out to the shore', () => {
+        const { geometry, material } = createLavaFloorTSL(
+            uniforms.uTime,
+            uniforms.uPulseIntensity,
+            uniforms.uDescent,
+            { crustPlates: true, falls: plan.falls },
+        );
+        const pos = geometry.getAttribute('position');
+        const uv = geometry.getAttribute('uv');
+        const mid = (pos.count - 1) / 2;
+        expect(pos.getX(mid)).toBeCloseTo(0);
+        expect(pos.getX(mid + 1)).toBeLessThan(1);
+        expect(pos.getX(0)).toBe(-180);
+        expect(pos.getX(pos.count - 1)).toBe(180);
+        let error = 0;
+        for (let i = 0; i < pos.count; i += 1) {
+            error = Math.max(
+                error,
+                Math.abs(pos.getX(i) / 360 + 0.5 - uv.getX(i)),
+                Math.abs(0.5 - pos.getZ(i) / 360 - uv.getY(i)),
+            );
+        }
+        expect(error).toBeLessThan(1e-6);
+        geometry.dispose();
+        material.dispose();
+    });
+});
 
 describe('Earth Core shaft — the plan', () => {
     it('narrows from the lake chamber to the vent throat at the seabed, then flares into a lip', () => {
@@ -151,20 +199,29 @@ describe('Earth Core shaft — shaders build for both backends', () => {
     const group = new THREE.Group();
     const wall = createShaftWall(uniforms, plan);
     const falls = createShaftFalls(uniforms, plan);
-    // The lake's High graph (crust plates + the breathing blisters), which only High compiles.
-    const lake = createLavaFloorTSL(uniforms.uTime, uniforms.uPulseIntensity, uniforms.uDescent, { crustPlates: true }).mesh;
-    group.add(wall, falls, lake);
+    // Include the strike coordinates and the lighter Low/Medium flow field.
+    const lakes = [
+        { crustPlates: true },
+        { crustPlates: true, falls: plan.falls, noise: 'baked' },
+        { crustPlates: false, falls: plan.falls, noise: 'baked' },
+    ].map((options) => createLavaFloorTSL(
+        uniforms.uTime,
+        uniforms.uPulseIntensity,
+        uniforms.uDescent,
+        options,
+    ).mesh);
+    group.add(wall, falls, ...lakes);
     scene.add(group);
     group.updateMatrixWorld(true);
 
     [['WGSL', false], ['GLSL', true]].forEach(([label, forceWebGL]) => {
-        it(`builds the wall, the falls and the High lake (${label}) without a word`, () => {
+        it(`builds the wall, the falls and both lake tiers (${label}) without a word`, () => {
             const renderer = stubRenderer(forceWebGL);
             const heard = [];
             const warn = vi.spyOn(console, 'warn').mockImplementation((...a) => heard.push(a.join(' ')));
             const error = vi.spyOn(console, 'error').mockImplementation((...a) => heard.push(a.join(' ')));
             try {
-                [wall, falls, lake].forEach((mesh) => {
+                [wall, falls, ...lakes].forEach((mesh) => {
                     const builder = renderer.backend.createNodeBuilder(mesh, renderer);
                     builder.scene = scene;
                     builder.material = mesh.material;

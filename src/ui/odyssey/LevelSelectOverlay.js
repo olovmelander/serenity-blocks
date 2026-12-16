@@ -19,7 +19,7 @@ function key(label, pad) {
 /** A header figure: the count, out of the whole, and what it counts. */
 function stat(className, countId, wholeId, label) {
     return `<span class="${className}"><b><span id="${countId}">0</span>`
-        + `<small> / <span id="${wholeId}">0</span></small></b> ${label}</span>`;
+        + `<small> / <span id="${wholeId}">0</span></small></b> <span>${label}</span></span>`;
 }
 
 const LOCK_GLYPH = ODYSSEY_LOCK_SVG;
@@ -36,25 +36,27 @@ export function createLevelSelectOverlay() {
     container.setAttribute('aria-modal', 'true');
     container.setAttribute('aria-labelledby', 'odyssey-nav-title');
     container.innerHTML = `
-        <div class="odyssey-nav__sky" aria-hidden="true">
-            <img class="odyssey-nav__ambient" alt="" decoding="async" hidden>
-        </div>
+        <div class="odyssey-nav__sky" aria-hidden="true"></div>
         <header class="odyssey-header">
             <div class="odyssey-header__brand">
-                <p class="sb-eyebrow">Ascend · Chapters</p>
+                <p class="sb-eyebrow">Chapter atlas</p>
                 <h1 id="odyssey-nav-title"><img class="odyssey-header-wordmark"
                     src="./assets/branding/modes/odyssey.svg" alt="Odyssey" width="628" height="104"></h1>
             </div>
             <div class="odyssey-header__journey">
                 <div class="odyssey-progress">
                     ${stat('odyssey-stars', 'odyssey-total-stars', 'odyssey-max-stars', 'Stars')}
-                    ${stat('odyssey-orbs', 'odyssey-cleared-orbs', 'odyssey-total-orbs', 'Orbs cleared')}
-                    ${stat('odyssey-completion', 'odyssey-complete-chapters', 'odyssey-total-chapters', 'Chapters complete')}
+                    ${stat('odyssey-orbs', 'odyssey-cleared-orbs', 'odyssey-total-orbs', 'Orbs<span class="odyssey-stat-long"> cleared</span>')}
+                    ${stat('odyssey-completion', 'odyssey-complete-chapters', 'odyssey-total-chapters', 'Chapters<span class="odyssey-stat-long"> complete</span>')}
                 </div>
                 <div class="odyssey-journey-meter" id="odyssey-journey-meter" aria-hidden="true"></div>
             </div>
-            <button type="button" class="sb-btn sb-sheet__close odyssey-nav__close" data-navigator-action="close">
-                Back to the map ${key('Esc', 'B')}
+            <button type="button" class="sb-btn sb-sheet__close odyssey-nav__close" data-navigator-action="close"
+                aria-label="Back to the map">
+                <svg class="odyssey-nav__back-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20 12H4m7-7-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2"/>
+                </svg>
+                <span>Back to the map</span> ${key('Esc', 'B')}
             </button>
         </header>
         <div class="odyssey-nav__body">
@@ -63,14 +65,18 @@ export function createLevelSelectOverlay() {
                 <ol class="odyssey-chapters" id="odyssey-chapters" role="tablist" aria-orientation="vertical"></ol>
             </nav>
             <section class="odyssey-nav__stage" id="odyssey-nav-stage" role="tabpanel">
-                <header class="odyssey-stage__chapter">
-                    <div class="odyssey-stage__chapter-copy">
-                        <p class="sb-eyebrow odyssey-stage__eyebrow" id="odyssey-stage-eyebrow"></p>
-                        <h2 class="odyssey-stage__title" id="odyssey-stage-title"></h2>
-                        <p class="odyssey-stage__intro" id="odyssey-stage-intro"></p>
-                    </div>
-                    <div class="odyssey-stage__chapter-side">
-                        <span class="odyssey-stage__tally" id="odyssey-stage-tally"></span>
+                <div class="odyssey-atlas">
+                    <div class="odyssey-atlas__landscape" id="odyssey-atlas-landscape" aria-hidden="true"></div>
+                    <header class="odyssey-stage__chapter">
+                        <div class="odyssey-stage__chapter-copy">
+                            <div class="odyssey-stage__heading">
+                                <p class="odyssey-stage__eyebrow" id="odyssey-stage-eyebrow"></p>
+                                <span id="odyssey-stage-horizon" aria-hidden="true"></span>
+                            </div>
+                            <h2 class="odyssey-stage__title" id="odyssey-stage-title"></h2>
+                            <p class="odyssey-stage__intro" id="odyssey-stage-intro"></p>
+                            <span class="odyssey-stage__tally" id="odyssey-stage-tally"></span>
+                        </div>
                         <div class="odyssey-stage__steps">
                             <button type="button" class="odyssey-stage__step" data-navigator-step="-1"
                                 aria-label="Previous chapter">
@@ -81,19 +87,26 @@ export function createLevelSelectOverlay() {
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>
                             </button>
                         </div>
-                    </div>
-                </header>
+                    </header>
+                    <ol class="odyssey-levels odyssey-route" id="odyssey-route" aria-label="Orbs in this chapter"></ol>
+                </div>
                 <article class="odyssey-postcard" id="odyssey-postcard" aria-labelledby="odyssey-postcard-title">
                     <div class="odyssey-postcard__art" aria-hidden="true">
                         <span class="odyssey-postcard__halo"></span>
                         <span class="odyssey-postcard__orbit"></span>
+                        <span class="odyssey-postcard__bearing"></span>
                         <img class="odyssey-postcard__image" alt="" width="512" height="512" decoding="async">
                         <span class="odyssey-postcard__lock">${LOCK_GLYPH}</span>
                     </div>
                     <div class="odyssey-postcard__copy">
                         <p class="sb-eyebrow odyssey-postcard__eyebrow" id="odyssey-postcard-eyebrow"></p>
                         <h3 class="odyssey-postcard__title" id="odyssey-postcard-title"></h3>
-                        <p class="odyssey-postcard__stars" id="odyssey-postcard-stars"></p>
+                        <div class="odyssey-postcard__record">
+                            <p class="odyssey-postcard__stars" id="odyssey-postcard-stars"></p>
+                            <span id="odyssey-postcard-best-fact" hidden>Your best
+                                <b id="odyssey-postcard-best"></b>
+                            </span>
+                        </div>
                         <p class="odyssey-postcard__description" id="odyssey-postcard-description"></p>
                         <p class="odyssey-postcard__lock-note" id="odyssey-postcard-lock" hidden></p>
                         <div class="odyssey-postcard__actions">
@@ -111,12 +124,8 @@ export function createLevelSelectOverlay() {
                             <dd id="odyssey-postcard-goal"></dd>
                         </div>
                         <div class="odyssey-postcard__fact" id="odyssey-postcard-star-goals-fact">
-                            <dt>Stars</dt>
+                            <dt>Star goals</dt>
                             <dd><ul class="odyssey-postcard__star-goals" id="odyssey-postcard-star-goals"></ul></dd>
-                        </div>
-                        <div class="odyssey-postcard__fact" id="odyssey-postcard-best-fact" hidden>
-                            <dt>Your best</dt>
-                            <dd id="odyssey-postcard-best"></dd>
                         </div>
                         <div class="odyssey-postcard__fact" id="odyssey-postcard-reward-fact" hidden>
                             <dt id="odyssey-postcard-reward-label">Reward</dt>
@@ -124,7 +133,6 @@ export function createLevelSelectOverlay() {
                         </div>
                     </dl>
                 </article>
-                <ol class="odyssey-levels odyssey-route" id="odyssey-route" aria-label="Orbs in this chapter"></ol>
             </section>
         </div>
         <footer class="odyssey-actions">

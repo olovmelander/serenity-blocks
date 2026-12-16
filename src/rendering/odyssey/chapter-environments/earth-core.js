@@ -440,7 +440,7 @@ function createEmberStars(uniforms, count) {
  * splash + node shelves), giving directional shafts of rising sparks. Spiraling, fading
  * additive billboards animated from uTime so the update loop is unchanged.
  */
-function createRisingEmbers(uniforms, count, staging = null, { yTop = LAVA_LAKE_Y + 50 } = {}) {
+function createRisingEmbers(uniforms, count, staging, splashSites, yTop) {
     const bases = new Float32Array(count * 3);
     const randoms = new Float32Array(count);
     const sizes = new Float32Array(count);
@@ -464,20 +464,8 @@ function createRisingEmbers(uniforms, count, staging = null, { yTop = LAVA_LAKE_
             { x: 12, z: 3 - 20, spread: 12 }, // near corridor cluster
             { x: -48, z: 3 - 96, spread: 16 }, // side smoke bank
         ];
-    // SPLASH SPARKS (2026-08-13, second user pass on the lake contact): ~30% of the storm
-    // is re-seeded in tight rings at the framing columns' bases — the SAME stations and
-    // ±AISLE_HALF_WIDTH the columnSpecs use, so the sparks pop exactly where the tongues
-    // climb — and flies a short ballistic arc instead of rising. Same draw, same material,
-    // same pipeline: the whole feature is per-instance data plus vertex ALU.
-    const splashSites = staging
-        ? [0.14, 0.42, 0.70, 0.86].flatMap((ft) => [
-            staging.lakeAt(ft, { lateral: -30, forward: 5 }),
-            staging.lakeAt(ft, { lateral: 30, forward: 5 }),
-        ])
-        : [
-            { x: 30, z: 3 - 40 }, { x: -30, z: 3 - 40 },
-            { x: 30, z: 3 - 90 }, { x: -30, z: 3 - 90 },
-        ];
+    // Splash sites are the three real column feet. No sparks around
+    // the former stations farther up the route.
     const axisPoint = staging ? staging.sample(0.5) : { x: 0, z: 0 };
     const shaftAxis = { x: axisPoint.x, z: axisPoint.z };
     // 0.30 -> 0.36 share on a 570 -> 640 count (user: "increase the amount a little"):
@@ -492,7 +480,7 @@ function createRisingEmbers(uniforms, count, staging = null, { yTop = LAVA_LAKE_
             // COLUMNS' own positions, and a 2-8 u ring sat inside their 7.5-10 u girth — the
             // whole burst flew INSIDE the rock and exactly one spark ever grazed the
             // silhouette. The ring hugs the surface instead: contact-tight, but in open air.
-            const radius = 9 + (Math.random() * 6);
+            const radius = site.r * (1.22 + Math.random() * 0.63);
             bases[i3] = site.x + (Math.cos(theta) * radius);
             bases[i3 + 1] = LAVA_LAKE_Y + 0.4;
             bases[i3 + 2] = site.z + (Math.sin(theta) * radius);
@@ -895,6 +883,8 @@ export function* buildEarthCoreEnvironmentSteps(options = {}) {
         // The dome fountain on the lake: (x, z, radius, power) and (height, age, 0, 0).
         uFountain: uniform(new THREE.Vector4(0, 0, 8, 0)),
         uFountainB: uniform(new THREE.Vector4(12, 0, 0, 0)),
+        // XZ, height and strength of the small jet facing the close-ups.
+        uFissure: uniform(new THREE.Vector4(0, 0, 5, 0)),
         // The reach of crust that breaks up: (x, z, radius, amount).
         uPlate: uniform(new THREE.Vector4(0, 0, 30, 0)),
         // The camera's own right and up, for quads that are seen from straight below.
@@ -1025,8 +1015,21 @@ export function* buildEarthCoreEnvironmentSteps(options = {}) {
     if (lakeFlowDir.lengthSq() < 1e-6) lakeFlowDir.set(1, 0, 0.5);
     lakeFlowDir.normalize();
     uniforms.uLakeFlowDir.value.copy(lakeFlowDir);
+    // The axis runs between the rail and the camera, which trails the vertical rail on the
+    // vista side's opposite (measured: camera xz ~ rail - 5.5 x vista), so the climb rises up
+    // the middle of the shaft and the throat's vanishing point holds the First Heart.
+    const railMid = staging.sample(0.5);
+    const shaftVista = { x: -EARTH_CORE_STAGE_FORWARD.x, z: -EARTH_CORE_STAGE_FORWARD.z };
+    const shaftRight = { x: -shaftVista.z, z: shaftVista.x };
+    const shaftPlan = planEarthCoreShaft({
+        axis: { x: railMid.x - (shaftVista.x * 2.75), z: railMid.z - (shaftVista.z * 2.75) },
+        lakeY: LAVA_LAKE_Y,
+        vista: shaftVista,
+        right: shaftRight,
+    });
     // GENESIS PASS: crust plates on the melt cost 18 hashes per lake fragment — High tier only.
     const lavaFloor = createLavaFloor(uniforms, basins, {
+        falls: shaftPlan.falls,
         addGlows: !noLakeGlows,
         crustPlates: resolveQualityTier(options) === 'high',
     });
@@ -1058,7 +1061,21 @@ export function* buildEarthCoreEnvironmentSteps(options = {}) {
 
     // 6. Rising ember particles re-aimed into a few rising COLUMNS (ember-storm) rather
     //    than an even ring, clustered at the lava-fall splash + node shelves.
-    const risingEmbers = createRisingEmbers(uniforms, 640, staging, { yTop: corridorHigh });
+    // A matched gate on the fixed camera basis, stepped away from the
+    // waterfall strikes. Keep the third column deeper on the far shore.
+    const columnSeat = (station, lateral, forward, r, h) => {
+        const { x, z } = staging.lakeAt(station, { lateral, forward });
+        return {
+            x, z, r, h,
+        };
+    };
+    const forward = -7;
+    const columnSpecs = [
+        columnSeat(0.14, -37, forward, 6.8, 62),
+        columnSeat(0.14, 37, forward, 7.2, 56),
+        columnSeat(0.78, -44, 21, 7.5, 70),
+    ];
+    const risingEmbers = createRisingEmbers(uniforms, 640, staging, columnSpecs, corridorHigh);
     group.add(risingEmbers);
     group.userData.risingEmbers = risingEmbers;
     yield;
@@ -1134,18 +1151,6 @@ export function* buildEarthCoreEnvironmentSteps(options = {}) {
     // undersides catch the lake's light, and four lava falls pouring from spouts in it toward
     // the rising camera. Replaces the basalt colonnade (flat-faced one-segment prisms that read
     // as dark slabs from below) and the crossed-plane hero fall at lake level.
-    // The axis runs between the rail and the camera, which trails the vertical rail on the
-    // vista side's opposite (measured: camera xz ~ rail - 5.5 x vista), so the climb rises up
-    // the middle of the shaft and the throat's vanishing point holds the First Heart.
-    const railMid = staging.sample(0.5);
-    const shaftVista = { x: -EARTH_CORE_STAGE_FORWARD.x, z: -EARTH_CORE_STAGE_FORWARD.z };
-    const shaftRight = { x: -shaftVista.z, z: shaftVista.x };
-    const shaftPlan = planEarthCoreShaft({
-        axis: { x: railMid.x - (shaftVista.x * 2.75), z: railMid.z - (shaftVista.z * 2.75) },
-        lakeY: LAVA_LAKE_Y,
-        vista: shaftVista,
-        right: shaftRight,
-    });
     yield;
     const shaftWall = yield* createShaftWallSteps(uniforms, shaftPlan);
     group.add(shaftWall);
@@ -1286,72 +1291,7 @@ export function* buildEarthCoreEnvironmentSteps(options = {}) {
     createSeleniteChamber(group, uniforms, staging, sharedColumnMaterial, sharedPocketMaterial);
     yield;
 
-    // 13. Silhouetted obsidian COLUMNS — §3.2/§3.3 staged repoussoir framing. The
-    //     columns are now placed to BRACKET each frame edge ACROSS the descent: the
-    //     chapter path is sampled at 3 points (top / mid / bottom of the drop) and a
-    //     near-black pillar is anchored to the left and right of each, so a vertical
-    //     element always holds each frame edge as the on-rails camera falls. Heights
-    //     vary aggressively — a couple of 150+ GIANTS whose tops are lost in the ceiling
-    //     haze (oppressive scale/implied height) among 70-tall framing pillars. Every
-    //     column base rests AT the lake surface (base seated, not centred through it) and
-    //     gets a contact-shadow AO decal (§5.1) so it grounds into the lake.
-    // ALIGNMENT (user report "can we align the pillars perfectly", 2026-08-12). The old
-    // placement asked `staging.lakeAt` for a path-relative frame, but chapter 1 is a VERTICAL
-    // SHAFT: the path tangent is almost pure +Y, so the frame's horizontal basis
-    // (forward = tangent.xz, right = perp) is degenerate and its direction swings wildly —
-    // and at some stations falls back to EARTH_CORE_FALLBACK_FORWARD entirely. Measured
-    // in-game, the ft=0.14 pair landed at z = -16 and z = +30: a 46-unit split where the
-    // intent was a matched bracket. The lateral offsets also grew per station (22/25.5/29/32.5
-    // vs 24/28/32/36), so the aisle fanned out instead of running parallel.
-    //
-    // Fix: for a vertical shaft the only stable basis is the WORLD one. Columns take the path
-    // centre for their station and a FIXED world-axis offset, so left and right are exact
-    // mirrors at a constant half-width and every station shares one aisle axis. The framing
-    // intent from the original comment is preserved — a pillar brackets each frame edge across
-    // the descent, heights still vary, two giants still tower into the ceiling haze.
-    const columnSpecs = [];
-    // ONE STATION NOW (Act I overhaul, 2026-10-20). The shaft is vertical, so the four stations'
-    // pairs all stood at the same two spots: eight bundles in two clusters that, from the climb,
-    // were the giant dark claws at both edges of every frame (and hid the shaft's falls). The
-    // shaft wall frames the climb now; one pair (and the far filler) stays to frame the opening
-    // across the lake, short enough to leave the climb's frame by local ~0.25.
-    const columnStations = [0.14];
-    // With the frame constant (above), `lateral` is screen-right and `forward` is screen-up,
-    // so a constant half-width gives parallel aisle walls and an exact left/right mirror at
-    // every station. The old spec fanned the aisle open (22/25.5/29/32.5 left vs 24/28/32/36
-    // right, 46 -> 69 units across) and alternated `forward` by parity, which tilted each
-    // gate a few degrees the other way. Heights, radii and the two giants are unchanged, so
-    // the framing intent above survives verbatim.
-    const AISLE_HALF_WIDTH = 30; // posts land near the frame edges at this chapter's FOV
-    const AISLE_FORWARD = 5; // same screen-up nudge for both sides: they sit exactly opposite
-    columnStations.forEach((ftLocal, bi) => {
-        const push = (sign, r, h, giant) => {
-            const p = staging.lakeAt(ftLocal, {
-                lateral: sign * AISLE_HALF_WIDTH,
-                forward: AISLE_FORWARD,
-            });
-            columnSpecs.push({
-                x: p.x, z: p.z, r, h, giant,
-            });
-        };
-        // Capped at 92 (2026-10-20): the shaft narrows into its throat above ~h 90, and the
-        // giants' old 132-142 u ran their flat caps through the throat's wall.
-        push(-1, 6.8 + bi * 0.7, 62, false);
-        push(1, 7.2 + bi * 0.65, 56, false);
-    });
-    // One far filler only: depth cue without re-cluttering the middle of the screen. Set
-    // OUTSIDE the aisle so it reads as depth rather than breaking the colonnade's rhythm.
-    const fillerColumn = staging.lakeAt(0.78, {
-        lateral: -(AISLE_HALF_WIDTH + 14),
-        forward: AISLE_FORWARD + 16,
-    });
-    columnSpecs.push({
-        x: fillerColumn.x, z: fillerColumn.z, r: 7.5, h: 70, giant: false,
-    });
-
-    // Columns + ceiling slabs reuse the hoisted sharedColumnMaterial (built above so the colonnade
-    // + selenite shell share it too) — the isColumn=true graph compiles once for the whole chapter.
-
+    // Each foot and its contact decal use the same seat as the spark ring.
     const columns = [];
     for (let ci = 0; ci < columnSpecs.length; ci += 1) {
         const spec = columnSpecs[ci];
@@ -1520,7 +1460,7 @@ function _readLakeNoiseOptions() {
     return out;
 }
 
-function createLavaFloor(uniforms, basins = [], { addGlows = true, crustPlates = false } = {}) {
+function createLavaFloor(uniforms, basins = [], { addGlows = true, crustPlates = false, falls = [] } = {}) {
     const group = new THREE.Group();
     group.name = 'lava-floor';
     const lakeNoise = _readLakeNoiseOptions();
@@ -1541,8 +1481,10 @@ function createLavaFloor(uniforms, basins = [], { addGlows = true, crustPlates =
             uFlowDir: lakeNoise.flowDir ? uniforms.uLakeFlowDir : null,
             rimCrustBias: lakeNoise.rimCrust ? 0.12 : 0,
             crustPlates,
+            falls,
             uFountain: uniforms.uFountain,
             uFountainB: uniforms.uFountainB,
+            uFissure: uniforms.uFissure,
             uPlate: uniforms.uPlate,
             uActivity: uniforms.uActivity,
         },

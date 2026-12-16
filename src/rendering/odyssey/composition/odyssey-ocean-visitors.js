@@ -73,7 +73,9 @@ import {
 import { oceanHazeColour } from '../world/odyssey-ocean-depth.js';
 import { hash21 } from '../chapter-environments/shared/odyssey-tsl-noise.js';
 import { behindSteamDepth, steamVeilWeight } from './odyssey-steam-quench.js';
-import { oceanLifeDrawn, throughSurfaceNode, throughSurfaceShare } from './odyssey-through-surface.js';
+import {
+    oceanLifeDrawn, oceanSkinLight, throughSurfaceNode, throughSurfaceShare,
+} from './odyssey-through-surface.js';
 import {
     OCEAN_ROAM, roamAt, roamHeading, roamPace, softLimit, stepRoamArrival,
 } from './odyssey-ocean-roam.js';
@@ -271,7 +273,7 @@ const rotY = (v, a) => {
  * vertex carries (constant over a draw, so the branch is coherent); the per-animal phase, beat and
  * turn come from the object's userData through per-object uniforms.
  */
-function createVisitorMaterial(uWater, uSurface, seaLevel) {
+function createVisitorMaterial(uWater, uSurface, seaLevel, uTime) {
     const uPhase = uniform(0).onObjectUpdate(({ object }) => object.userData.swimPhase ?? 0);
     const uBeat = uniform(1).onObjectUpdate(({ object }) => object.userData.swimBeat ?? 1);
     const uTurn = uniform(0).onObjectUpdate(({ object }) => object.userData.swimTurn ?? 0);
@@ -356,14 +358,19 @@ function createVisitorMaterial(uWater, uSurface, seaLevel) {
         }).Else(() => {
             const shade = smoothstep(ws.belly[3] - 0.28, ws.belly[3] + 0.28, restUp);
             albedo.assign(mix(vec3(...ws.belly.slice(0, 3)), vec3(...ws.back), shade));
-            // Rows of pale spots on the dark back (a jittered grid round and along the body).
+            // The spot rows wrap the flank, leaving the throat unmarked.
+            // Keep an integral number of rows around the body. Fade
+            // the pattern as its spacing approaches a pixel.
             const around = atan(rp.x, rp.y);
-            const st = vec2(rp.z.mul(46.0), around.mul(6.5));
+            const st = vec2(rp.z.mul(45.0), around.mul(38 / (2 * Math.PI))).add(64);
             const cell = floor(st);
             const f = fract(st);
             const jitter = vec2(hash21(cell), hash21(cell.add(17.3)));
-            const spot = oneMinus(smoothstep(0.17, 0.24, length(f.sub(jitter.mul(0.6).add(0.2)))));
-            albedo.assign(mix(albedo, vec3(...ws.belly.slice(0, 3)).mul(0.9), spot.mul(shade).mul(0.85)));
+            const spot = oneMinus(smoothstep(0.12, 0.28, length(f.sub(jitter.mul(0.38).add(0.31)))));
+            const stripe = oneMinus(smoothstep(0.01, 0.082, abs(fract(st.x.mul(0.25)).sub(0.5))));
+            const flank = smoothstep(-0.88, 0.0, restUp).mul(smoothstep(168, 62, dist));
+            const marks = max(spot, stripe.mul(0.34)).mul(flank);
+            albedo.assign(mix(albedo, vec3(0.82, 0.92, 0.85), marks.mul(0.82)));
             albedo.assign(mix(albedo, vec3(...ws.a), skin.y));
         });
         // The eye.
@@ -383,9 +390,17 @@ function createVisitorMaterial(uWater, uSurface, seaLevel) {
         const shadowed = belly.mul(select(isRay, lookUp.mul(VISITOR_LOOK.mantaShade), float(VISITOR_LOOK.sharkShade)));
         const ambient = uWater.mul(1.7).mul(oneMinus(shadowed));
         const top = vec3(0.30, 0.70, 0.74).mul(uSurface);
-        const lit = albedo.mul(ambient.add(top.mul(fromAbove.mul(0.8).add(oneMinus(shadowed).mul(0.12))))).mul(ao)
-            .add(vec3(0.42, 0.78, 0.84).mul(rim).mul(clamp(N.y.add(0.6), 0.0, 1.0)).mul(uSurface)
-                .mul(0.38));
+        // A cool bounce from below models the broad belly. Keep its
+        // centre in shadow and let sunlight skim the fins and shoulders.
+        const side = clamp(N.x.mul(0.55).sub(N.z.mul(0.42)).add(0.47), 0, 1);
+        const sheen = oceanSkinLight(positionWorld, uTime).mul(uSurface)
+            .mul(side.mul(0.52).add(fromAbove.mul(0.67)).add(0.11));
+        const bounce = vec3(0.048, 0.134, 0.164).mul(side.mul(0.88).add(0.19));
+        const wrap = top.mul(fromAbove.mul(0.8).add(oneMinus(shadowed).mul(0.12)));
+        const edge = rim.mul(clamp(N.y.add(0.83), 0, 1)).mul(uSurface);
+        const lit = albedo.mul(ambient.add(wrap).add(bounce)).mul(ao)
+            .add(vec3(0.42, 0.78, 0.84).mul(edge.mul(0.51)))
+            .add(vec3(0.38, 0.76, 0.79).mul(sheen).mul(albedo.add(0.13)));
         // The water between it and the eye, and the fade-in from the blue. Seen from above the
         // surface (odyssey-through-surface.js) the water is only the path under the surface, and
         // what the water leaves of it is tinted and drawn over the sea at the share that shows.
@@ -419,7 +434,8 @@ export function createOceanVisitors({ seaLevel, url = OCEAN_VISITORS_URL }) {
     group.visible = false;
     const uWater = uniform(new THREE.Color(...oceanHazeColour(0)));
     const uSurface = uniform(0.5);
-    const material = createVisitorMaterial(uWater, uSurface, seaLevel);
+    const uTime = uniform(0);
+    const material = createVisitorMaterial(uWater, uSurface, seaLevel, uTime);
     const actors = [];
     let ready = false;
     let loaded = false;
@@ -490,6 +506,7 @@ export function createOceanVisitors({ seaLevel, url = OCEAN_VISITORS_URL }) {
             let any = false;
             const depth = seaLevel - camY;
             // The water's colour at the eye's depth, from the world's own depth arc.
+            uTime.value = time;
             uWater.value.setRGB(...oceanHazeColour(depth, hazeColour));
             uSurface.value = 0.35 + (0.65 * (1 - THREE.MathUtils.clamp(depth / 200, 0, 1)));
             actors.forEach((actor) => {

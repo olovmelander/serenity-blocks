@@ -53,7 +53,7 @@ import {
 import { createNeonRain } from './shared/odyssey-neon-rain.tsl.js';
 import { applyNeonSkyState, createNeonSkyDome, createNeonStars } from './shared/odyssey-neon-sky.tsl.js';
 import { NEON_SUN_SINK, resolveNeonSunSink, resolveNeonWeather } from './shared/odyssey-neon-clock.js';
-import { advanceJourneyEnding, resolveJourneyEnding } from './shared/odyssey-journey-ending.js';
+import { advanceJourneyEnding, JOURNEY_ENDING, resolveJourneyEnding } from './shared/odyssey-journey-ending.js';
 import { dealFarCity } from './shared/odyssey-neon-far-plan.js';
 import { createNeonCarpet, createNeonFarTowers } from './shared/odyssey-neon-far-city.tsl.js';
 import { createNeonRooftops } from './shared/odyssey-neon-rooftops.tsl.js';
@@ -96,6 +96,7 @@ import {
     createCityBlocksTSL,
     createNeonCitySpireTSL,
     createWetReflectionPlaneTSL,
+    createBoulevardTraffic,
     createSkylineSilhouetteTSL,
 } from './urban-dreams.tsl.js';
 import { runChapterSteps } from './shared/chapter-build-steps.js';
@@ -662,6 +663,7 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
     const reflectionPlane = createWetReflectionPlane(uniforms, neon, neon.sunVisible);
     corridor.add(reflectionPlane);
     group.userData.reflectionPlane = reflectionPlane;
+    if (tier.life !== false) corridor.add(createBoulevardTraffic(neon, uniforms.uTime));
     yield;
 
     // Sky traffic (2026-10-20, after Neon District): white headlights coming up the canyon, red
@@ -978,7 +980,7 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
     if (skyLanterns) {
         const lu = skyLanterns.uniforms;
         lu.clock.value = ending.lanterns;
-        lu.gain.value = ending.shown;
+        lu.gain.value = ending.shown * (1 - (0.53 * ending.dawn));
         lu.time.value = time;
         skyLanterns.mesh.visible = ending.shown > 0.002 && ending.lanterns > 0;
     }
@@ -1036,6 +1038,16 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
         if (spire.userData.uReveal) {
             spire.userData.uReveal.value = easedReveal;
         }
+        // The ascent, crown and outward wave share First Light's clock. A free-running
+        // heartbeat must not arrive halfway across the sky when the portal opens.
+        const { smoothstep } = THREE.MathUtils;
+        const t = ending.seconds;
+        const launch = JOURNEY_ENDING.wave[0];
+        const rise = smoothstep(t, 0, launch + 0.34);
+        const salute = smoothstep(t, 0, 0.35) * (1 - smoothstep(t, launch + 3, launch + 5))
+            * ending.shown * (prefersReducedMotion() ? 0 : flashScale());
+        const crown = smoothstep(t, launch - 0.6, launch + 0.12) * (1 - smoothstep(t, launch + 0.12, launch + 2));
+        spire.userData.salute?.value.set(rise * 1.16 - 0.1, salute, salute * crown);
         if (spire.userData.beacon) {
             spire.userData.beacon.intensity = 0.7
                 + Math.sin(time * 3.0) * 0.3
@@ -1051,9 +1063,12 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
             // expands across the skyline and fades — silent before ignition (one motion
             // accent for the finale shot). Radius in world units (unit-radius torus).
             const phase = (time / 4.2) % 1;
-            shockRing.scale.setScalar(24 + phase * 520);
+            const wave = smoothstep(t, launch - 0.05, launch + 3.2);
+            const reach = THREE.MathUtils.lerp(phase, wave, salute);
+            shockRing.scale.setScalar(24 + reach * 520);
             const fade = (1 - phase) * (1 - phase) * (1 - phase);
-            shockRing.material.opacity = THREE.MathUtils.clamp(easedReveal * fade * 0.12, 0, 0.12);
+            const release = smoothstep(t, launch - 0.12, launch + 0.36) * (1 - wave) ** 2;
+            shockRing.material.opacity = easedReveal * THREE.MathUtils.lerp(fade * 0.12, release * 0.54, salute);
         }
     }
 }

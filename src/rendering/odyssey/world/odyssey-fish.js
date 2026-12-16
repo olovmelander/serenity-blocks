@@ -787,11 +787,31 @@ export function createOdysseyFish({
         .add(fEyeGlint.mul(isEye).mul(0.12));
     // Light through a fin seen from below: the bright water above shows through its membrane.
     const fThrough = clamp(fV.y.negate(), 0, 1).mul(isFin).mul(0.16);
-    const fLit = fAlbedo.mul(fLight)
+    // Each turn carries a pool of sunlight along the actual orbit. Viewed
+    // almost straight up, a flank still transmits the blue of the water.
+    const pool = varying(smoothstep(0.52, 0.97, sin(fTheta.mul(3).sub(uTime.mul(0.34))
+        .add(fPathB.z.mul(1.7)))).mul(abs(sb).mul(1.7).add(0.48)));
+    const near = smoothstep(122, 34, length(positionWorld.sub(cameraPosition)));
+    const foil = fSilver.mul(0.55).add(0.45).mul(isBody).mul(pool)
+        .mul(fFacing)
+        .mul(fFlashGain)
+        .mul(near.mul(0.84).add(0.16));
+    // The thin silver line follows the flank in hull coordinates. It
+    // broadens with the pixel footprint and flashes as the school banks.
+    const silverLine = float(1).sub(smoothstep(0.012, dW.add(0.044), abs(d.sub(0.46).add(vFishS.mul(0.08)))));
+    const flank = silverLine.mul(isBody).mul(smoothstep(0.08, 0.25, vFishS))
+        .mul(smoothstep(0.89, 0.65, vFishS)).mul(near)
+        .mul(float(1).sub(clamp(dW, 0, 1)));
+    const pilot = mix(vec3(0.08, 0.56, 0.72), vec3(0.94, 0.62, 0.17), vFishPart.w);
+    const fLit = fAlbedo.mul(fLight).mul(near.mul(0.65).add(0.48))
+        .add(pilot.mul(flank).mul(pool.add(0.62)))
+        .add(vec3(1.18, 1.36, 1.27).mul(foil))
         .add(vec3(0.82, 0.96, 1.0).mul(fFlash))
         .add(fTint.mul(vec3(0.55, 0.75, 0.8)).mul(fThrough));
     const fSeen = throughSurfaceNode(positionWorld, cameraPosition, seaLevel);
-    fishMat.colorNode = grade(haze(fLit.mul(fSeen.tint), positionWorld));
+    const silhouette = near.mul(isBody).mul(smoothstep(0.05, 0.72, d)).mul(uLife);
+    const water = haze(fLit.mul(fSeen.tint), positionWorld);
+    fishMat.colorNode = grade(water.mul(vec3(1).sub(vec3(0.46, 0.38, 0.16).mul(silhouette))));
     fishMat.opacityNode = fSeen.share;
     fishMat.transparent = true;
     fishMat.depthWrite = true;

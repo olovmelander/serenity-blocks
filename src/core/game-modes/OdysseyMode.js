@@ -141,7 +141,7 @@ import {
     clearOdysseyStartCue, getOdysseyStartCueTimings, showOdysseyStartCue,
 } from '../../ui/odyssey/odyssey-start-cue.js';
 import {
-    clearOdysseyGoalFlourish, playOdysseyGoalFlourish, showOdysseyGoalReached,
+    clearOdysseyGoalFlourish, markOdysseyFinalGoal, playOdysseyGoalFlourish, showOdysseyGoalReached,
 } from '../../ui/odyssey/odyssey-goal-flourish.js';
 import { noticeOdysseyUnreadableSave } from '../../ui/odyssey/odyssey-save-notice.js';
 import { openParallelShaderWindow } from '../../rendering/phaser/phaser-parallel-shaders.js';
@@ -151,7 +151,6 @@ import {
     waitForAnimationFrames,
 } from '../../ui/odyssey/odyssey-cover-paint.js';
 import { coverOdysseyMapWith } from '../../ui/odyssey/odyssey-map-cover.js';
-import { shortOdysseyChapterName } from '../../ui/odyssey/odyssey-navigator-model.js';
 import {
     beginOdysseyGameplayReveal,
     finishOdysseyGameplayUiReveal,
@@ -1894,6 +1893,10 @@ export class OdysseyMode extends BaseGameMode {
         showOdysseyGoalReached(this, session);
     }
 
+    _markFinalGoal(session) {
+        markOdysseyFinalGoal(session);
+    }
+
     _celebrateGoalReached(session) {
         const settings = this.deps.settingsManager?.get?.() || {};
         return playOdysseyGoalFlourish(this, session, { reducedMotion: prefersOdysseyReducedMotion(this, settings) });
@@ -3406,39 +3409,7 @@ export class OdysseyMode extends BaseGameMode {
     }
 
     _showChapterArrivalCue(arrival = {}) {
-        if (this._chapterFlowActive) return;
-        const chapterId = Number(arrival.chapterId);
-        if (!Number.isFinite(chapterId)) return;
-
-        const chapter = this.levelRegistry.getChapter(chapterId);
-        const profile = arrival.profile || {};
-        const card = document.getElementById('odyssey-chapter-arrival-card');
-        if (!card || !chapter) return;
-
-        const kicker = document.getElementById('odyssey-arrival-kicker');
-        const title = document.getElementById('odyssey-arrival-title');
-        const subtitle = document.getElementById('odyssey-arrival-subtitle');
-
-        if (kicker) kicker.textContent = `Chapter ${chapterId}`;
-        // The chapter's short name, as the navigator, records and menus name it (the profile's
-        // own name is a renderer key: "Sky & Drift", "Urban Encore").
-        if (title) title.textContent = shortOdysseyChapterName(chapter.name) || profile.name || '';
-        if (subtitle) subtitle.textContent = chapter.subtitle || '';
-
-        if (this.chapterArrivalCueTimer) {
-            clearTimeout(this.chapterArrivalCueTimer);
-            this.chapterArrivalCueTimer = null;
-        }
-
-        card.classList.remove('visible');
-        requestAnimationFrame(() => {
-            card.classList.add('visible');
-        });
-
-        this.chapterArrivalCueTimer = setTimeout(() => {
-            card.classList.remove('visible');
-            this.chapterArrivalCueTimer = null;
-        }, 1900);
+        odysseyOpening.showOdysseyChapterCue(this, arrival);
     }
 
     /**
@@ -3526,10 +3497,7 @@ export class OdysseyMode extends BaseGameMode {
      * @private
      */
     _parkInfoOverlay() {
-        if (this.chapterArrivalCueTimer) {
-            clearTimeout(this.chapterArrivalCueTimer);
-            this.chapterArrivalCueTimer = null;
-        }
+        odysseyOpening.clearOdysseyChapterCue(this);
         const overlay = document.getElementById('odyssey-board-overlay');
         if (overlay) overlay.style.display = 'none';
     }
@@ -3554,10 +3522,7 @@ export class OdysseyMode extends BaseGameMode {
 
     /** Dispose the info overlay (leaving Odyssey). @private */
     _disposeInfoOverlay() {
-        if (this.chapterArrivalCueTimer) {
-            clearTimeout(this.chapterArrivalCueTimer);
-            this.chapterArrivalCueTimer = null;
-        }
+        odysseyOpening.clearOdysseyChapterCue(this);
         const overlay = document.getElementById('odyssey-board-overlay');
         if (overlay) overlay.remove();
         const styles = document.getElementById('odyssey-board-overlay-styles');

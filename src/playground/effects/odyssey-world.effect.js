@@ -11,16 +11,29 @@
  */
 
 import * as THREE from 'three/webgpu';
+import { ODYSSEY_LAYOUT_DATA } from '../../core/odyssey/data/odyssey-layout.js';
+import { resolveIslandCloseUp } from '../../rendering/odyssey/odyssey-island-close-ups.js';
 import { createOdysseyWorld } from '../../rendering/odyssey/world/odyssey-world-renderer.js';
+import { createOdysseyDeer } from '../../rendering/odyssey/composition/odyssey-deer.js';
+import { createOdysseyIbex } from '../../rendering/odyssey/composition/odyssey-ibex.js';
+import { createOdysseyEagle } from '../../rendering/odyssey/composition/odyssey-eagle.js';
+import { createOdysseyHorses } from '../../rendering/odyssey/composition/odyssey-horses.js';
+import { createOdysseyMeadowLife } from '../../rendering/odyssey/composition/odyssey-meadow-life.js';
+import { createOdysseyPondLife } from '../../rendering/odyssey/composition/odyssey-pond-life.js';
 import {
     ONE_WORLD_DEPARTURE_VOID,
     worldClimbScale,
     worldDepartureFade,
 } from '../../rendering/odyssey/world/odyssey-world-act-gate.js';
-import { ODYSSEY_EYE_RAIL_OFFSET_Y } from '../../rendering/odyssey/world/odyssey-world-height.js';
+import { ODYSSEY_EYE_RAIL_OFFSET_Y, ODYSSEY_MASSIFS, ODYSSEY_SEA_LEVEL } from '../../rendering/odyssey/world/odyssey-world-height.js';
+import { createSummitSpindrift, findHeroSummit } from '../../rendering/odyssey/composition/odyssey-summit-spindrift.js';
+import {
+    ORBIT_EARTH, createOrbitEarth, orbitEarthAirglowElevation, orbitEarthAt, orbitEarthSunDirection,
+} from '../../rendering/odyssey/composition/odyssey-orbit-earth.js';
 import {
     getActiveOdysseyChapterPositions,
     getOdysseyPathPointAt,
+    getOdysseySeaCrossing,
     getOdysseyWorldRailPointAt,
 } from '../../rendering/odyssey/path-utils.js';
 
@@ -30,7 +43,9 @@ export const meta = {
     description: 'The real height field + real spline: ch2-ch5 with no chapters',
 };
 
-export function create({ scene, camera, params }) {
+export function create({
+    scene, camera, params, renderer,
+}) {
     // The clipmap reaches tens of thousands of units, so the playground's default 0.1/20000
     // frustum clips the sky dome away entirely and the sky renders black at altitude. Pull the
     // near plane out while widening the far one: 0.1/30000 is a depth ratio of 300,000, which
@@ -51,9 +66,56 @@ export function create({ scene, camera, params }) {
     const world = createOdysseyWorld({
         quality,
         railSamples,
+        seaCrossing: getOdysseySeaCrossing(ODYSSEY_SEA_LEVEL),
         visibilityCull: params?.get?.('worldNoVisCull') !== '1',
     });
     scene.add(world.group);
+    // ?islandLife=1&seat=18&t=12 puts the animals in the actual light
+    // and checks swan reflections, feet on the slope and windblown petals.
+    const wildlife = [];
+    // ?mountainLife=1&seat=24 or &p=.31&study=ibex / &study=eagle.
+    // Inspect the same skeletons and the same perches as on the board.
+    const mountain = params?.get?.('mountainLife') === '1';
+    const study = params?.get?.('study');
+    let eagle = null;
+    let meadow = null;
+    let lastTime = 0;
+    if (mountain) {
+        const options = {
+            heightAt: world.heightAt,
+            hazeColour: world.cloudPalette.skyHorizon,
+            sunColour: world.cloudPalette.sunColour,
+        };
+        eagle = createOdysseyEagle(options);
+        wildlife.push(createOdysseyIbex(options), eagle);
+        wildlife.forEach((animals) => scene.add(animals.group));
+    } else if (params?.get?.('islandLife') === '1') {
+        const options = {
+            world,
+            heightAt: world.heightAt,
+            hazeColour: world.cloudPalette.skyHorizon,
+            sunColour: world.cloudPalette.sunColour,
+            lightAt: world.cloudPalette.islandLightAt,
+        };
+        wildlife.push(createOdysseyDeer(options), createOdysseyHorses(options), createOdysseyPondLife(options));
+        wildlife.forEach((animals) => scene.add(animals.group));
+        meadow = createOdysseyMeadowLife({ ...options, petals: quality === 'low' ? 240 : 520 });
+        scene.add(meadow.mesh);
+    }
+
+    // Opt into one of the board's extra layers to check the climb against
+    // the same mountain or atmosphere as the game, without the board UI.
+    const summit = params?.get?.('summit') === '1' ? createSummitSpindrift({
+        summit: findHeroSummit(world.heightAt, ODYSSEY_MASSIFS.find((m) => m.id === 'hero')),
+        sunColour: world.cloudPalette.sunColour,
+        hazeColour: world.cloudPalette.skyHorizon,
+    }) : null;
+    const planet = params?.get?.('planet') === '1' ? createOrbitEarth({
+        haze: world.hazeFor, worldAir: world.earthAirFor, qualityTier: quality === 'low' ? 'Low' : 'High',
+    }) : null;
+    const track = new THREE.Vector3();
+    if (summit) scene.add(summit.mesh);
+    if (planet) scene.add(planet.mesh);
 
     // COMPILE BISECT LEVER — ?worldOnly=ground,sky (comma list; substring match on mesh name).
     // The first in-game/playground render pays one synchronous pipeline-compile bill for every
@@ -64,7 +126,9 @@ export function create({ scene, camera, params }) {
     if (only) {
         const wanted = only.split(',').map((t) => t.trim()).filter(Boolean);
         world.group.traverse((o) => {
-            if (o.isMesh) o.visible = wanted.some((w) => o.name.includes(w));
+            if (!o.isMesh) return;
+            o.userData.filterVisible = wanted.some((w) => o.name.includes(w));
+            o.visible = o.userData.filterVisible;
         });
     }
 
@@ -80,7 +144,11 @@ export function create({ scene, camera, params }) {
     // `?p=` pins the rail at one journey progress, and from there the board's departure runs as
     // in the game: the colour fade and the climb (odyssey-world-act-gate.js), from the same
     // functions. `?climb=0` leaves the departure out, for an A/B.
-    const pinned = Number.parseFloat(params?.get?.('p'));
+    // ?seat=6..34 uses the view from the selected orb. Omit the HUD and orb
+    // here so the landscape can be inspected behind them.
+    const seat = Number(params?.get?.('seat'));
+    const seated = Number.isInteger(seat) && seat >= 6 && seat <= 34;
+    const pinned = seated ? ODYSSEY_LAYOUT_DATA.levelPositionsById[seat] : Number.parseFloat(params?.get?.('p'));
     const DEPART = params?.get?.('climb') !== '0';
     const departVoid = new THREE.Color(ONE_WORLD_DEPARTURE_VOID);
     let eye = null;
@@ -118,14 +186,49 @@ export function create({ scene, camera, params }) {
         const v = (params?.get?.(key) || '').split(',').map(Number);
         return v.length === 3 && v.every(Number.isFinite) ? v : null;
     };
-    const INSPECT_EYE = triple('eye');
-    const INSPECT_AT = triple('at');
-    const inspectFov = Number(params?.get?.('fov')) || 0;
+    const orb = seated ? getOdysseyPathPointAt(pinned) : null;
+    const look = seated ? resolveIslandCloseUp(seat) ?? new THREE.Vector3(0, 0, -1) : null;
+    const INSPECT_EYE = seated ? orb.clone().addScaledVector(look, -10).add(new THREE.Vector3(0, 2, 0)).toArray() : triple('eye');
+    const INSPECT_AT = seated ? orb.toArray() : triple('at');
+    const inspectFov = Number(params?.get?.('fov')) || (seated ? 58 : 0);
+    // Frozen crossing study. Seed the real event with a step through the surface,
+    // then hold the clock at the requested age. A seek alone never triggers it.
+    // ?p=.14&eye=-18,292,-12&at=-52,308,-70&breachAge=.28&t=9
+    const breachAge = Number.parseFloat(params?.get?.('breachAge'));
+    let crossingSeeded = false;
 
+    const animate = (time, p) => wildlife.forEach((animals) => {
+        if (animals === eagle) eagle.update(time, 2, p);
+        else animals.update(time, p);
+    });
+    const studyAt = new THREE.Vector3();
+    const studyOffset = new THREE.Vector3(8, -4, 12);
+    const frameWildlife = (cam) => {
+        if (!eagle) return false;
+        if (study === 'eagle') {
+            eagle.group.children[0].getWorldPosition(studyAt);
+            cam.position.copy(studyAt).add(studyOffset);
+            cam.lookAt(studyAt);
+        } else if (study === 'ibex') {
+            cam.position.set(-154, 371, -535);
+            cam.lookAt(-153, 367, -560);
+        } else return false;
+        return true;
+    };
     return {
         cameraRadius: 1200,
+        renderAsync: wildlife.length ? async () => {
+            await Promise.all(wildlife.map((animals) => animals.load()));
+            wildlife.forEach((animals) => animals.markReady());
+            animate(lastTime, railAt(lastTime));
+            frameWildlife(camera);
+            renderer.render(scene, camera);
+        } : undefined,
         update(time) {
+            lastTime = time;
             const p = railAt(time);
+            animate(time, p);
+            meadow?.update(time, p);
             const pt = getOdysseyPathPointAt(p);
             // Pass the EYE the camera() hook below actually uses — uSubmerged is driven by
             // the eye now, and omitting it falls back to the old rail contract, which put
@@ -141,10 +244,33 @@ export function create({ scene, camera, params }) {
                 world.setDepartureFade(worldDepartureFade(p, cp[4], ACT_END), departVoid);
                 world.setClimb(worldClimbScale(p, cp[4], ACT_END), eye?.position);
             }
-            world.update(time, pt, (p - ACT_START) / (ACT_END - ACT_START), eyeY, eye);
+            summit?.update(time, p);
+            if (planet && eye) {
+                const climb = DEPART && !AERIAL ? worldClimbScale(p, cp[4], ACT_END) : 1;
+                const state = orbitEarthAt(p, cp, Math.max(0, eyeY - ODYSSEY_SEA_LEVEL) / climb);
+                track.set(eye.position.x, 0, eye.position.z).multiplyScalar(ORBIT_EARTH.trackPerUnit);
+                planet.update({
+                    ...state, time, eye: eye.position, sun: orbitEarthSunDirection(state.sunElevation), track,
+                });
+                world.setEarth(state.presence, orbitEarthAirglowElevation(state.altitude, state.presence), state.covers);
+                world.setAuroraGlow(state.aurora);
+            }
+            const actT = (p - ACT_START) / (ACT_END - ACT_START);
+            if (eye && !crossingSeeded && Number.isFinite(breachAge) && breachAge >= 0) {
+                const start = eye.clone();
+                const forward = eye.getWorldDirection(new THREE.Vector3());
+                start.position.addScaledVector(forward, -1);
+                start.position.y = ODYSSEY_SEA_LEVEL + (eyeY > ODYSSEY_SEA_LEVEL ? -1 : 1);
+                start.updateMatrixWorld();
+                world.update(time - breachAge - 1 / 30, pt, actT, start.position.y, start);
+                world.update(time - breachAge, pt, actT, eyeY, eye);
+                crossingSeeded = true;
+            }
+            world.update(time, pt, actT, eyeY, eye);
         },
         camera(time, cam) {
             eye = cam;
+            if (frameWildlife(cam)) return;
             if (INSPECT_EYE && INSPECT_AT) {
                 cam.position.set(INSPECT_EYE[0], INSPECT_EYE[1], INSPECT_EYE[2]);
                 if (inspectFov > 0 && cam.fov !== inspectFov) {
@@ -191,6 +317,15 @@ export function create({ scene, camera, params }) {
         },
         resize() {},
         dispose() {
+            wildlife.forEach((animals) => {
+                scene.remove(animals.group);
+                animals.dispose();
+            });
+            meadow?.dispose();
+            if (summit) scene.remove(summit.mesh);
+            if (planet) scene.remove(planet.mesh);
+            summit?.dispose();
+            planet?.dispose();
             scene.remove(world.group);
             world.dispose();
         },

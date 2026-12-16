@@ -24,8 +24,23 @@
  * water or while any of it would still show through the surface (`oceanLifeDrawn`).
  */
 import {
-    exp, float, max, normalize, pow, select, vec3,
+    abs, exp, float, max, normalize, pow, select, sin, smoothstep, vec3,
 } from 'three/tsl';
+
+/** Two refracted wave trains passing through the same water as the
+ * reef. Sample at the moving skin, so a band crosses the flukes after
+ * the head. This also keeps the calf in the mother's light. */
+export function oceanSkinLight(wp, time) {
+    const x = wp.x.add(wp.y.mul(0.37));
+    const z = wp.z.sub(wp.y.mul(0.49));
+    const tide = sin(x.mul(0.53).sub(z.mul(0.48)).add(time.mul(0.44)));
+    const a = sin(x.mul(1.17).add(z.mul(0.28)).sub(time.mul(0.83)).add(tide.mul(1.74)));
+    const b = sin(z.mul(0.87).sub(x.mul(0.34)).add(time.mul(0.57)).sub(a.mul(1.3)));
+    const drift = sin(x.mul(0.33).add(z.mul(0.62)).sub(time.mul(0.58)).add(b));
+    const lace = float(1).sub(smoothstep(0.04, 0.66, abs(a.add(b.mul(0.84)))));
+    const caustic = lace.mul(lace).mul(smoothstep(-0.74, 0.88, drift));
+    return caustic.mul(0.46).add(tide.mul(0.084).add(0.094));
+}
 
 export const ODYSSEY_THROUGH_SURFACE = Object.freeze({
     /** The water's clarity from above: extinction per unit of path under the surface. */

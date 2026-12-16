@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { roundOnScreenCpu } from '../../src/rendering/odyssey/odyssey-orb-round.tsl.js';
+import { projectOrbAward } from '../../src/rendering/odyssey/level-node-manager.tsl.js';
 
 /** The orb's outline on screen (px at 1280 x 720): its extent along and across the line from the frame's centre. */
 function outline(camera, centre, radius, squeeze) {
@@ -32,6 +33,29 @@ function outline(camera, centre, radius, squeeze) {
 }
 
 describe('the orbs draw round on screen', () => {
+    it('keeps every tip of a lifted award fixed on screen through a bank', () => {
+        const cam = new THREE.PerspectiveCamera(54, 1.6, 0.1, 2000);
+        cam.position.set(-70, 32, 90);
+        cam.lookAt(-48, -19, 122);
+        cam.rotateZ(1.15);
+        cam.updateMatrixWorld(true);
+        for (const z of [-5, -12, -235]) {
+            const original = new THREE.Vector3(-0.9, 1.09, z).applyMatrix4(cam.matrixWorld);
+            const lifted = original.clone();
+            const scale = projectOrbAward(lifted, cam.position, 2.1);
+            expect(scale).toBeGreaterThanOrEqual(0.68 - 1e-8);
+            expect(lifted.distanceTo(cam.position)).toBeLessThan(original.distanceTo(cam.position));
+            for (let k = 0; k < 5; k += 1) {
+                const angle = (k * 2 * Math.PI) / 5;
+                const offset = new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0).applyQuaternion(cam.quaternion);
+                const before = original.clone().add(offset).project(cam);
+                const after = lifted.clone().addScaledVector(offset, scale).project(cam);
+                expect(after.x).toBeCloseTo(before.x, 8);
+                expect(after.y).toBeCloseTo(before.y, 8);
+            }
+        }
+    });
+
     const camera = new THREE.PerspectiveCamera(65, 16 / 9, 0.1, 5000);
     camera.position.set(0, 0, 0);
     camera.lookAt(0, 0, -1);

@@ -45,6 +45,7 @@ import {
 import {
     DOLPHIN_POD, dolphinAt, dolphinDive, dolphinSplashes,
 } from '../composition/odyssey-dolphin-pod.js';
+import { oceanSkinLight } from '../composition/odyssey-through-surface.js';
 
 export const DOLPHIN_LOOK = Object.freeze({
     back: Object.freeze([0.075, 0.10, 0.135]),
@@ -302,6 +303,7 @@ export function createOdysseyDolphins({
     group.visible = false;
 
     // ── the pod ──
+    const uTime = uniform(0);
     const rows = Array.from({ length: count * 3 }, () => new THREE.Vector4());
     const uRows = uniformArray(rows, 'vec4');
     const hull = buildDolphinHull();
@@ -344,8 +346,12 @@ export function createOdysseyDolphins({
         const nRaw = normalize(vNormal);
         const n = nRaw.mul(sign(dot(nRaw, eye)).add(0.0001));
         // In the air: the sun, the sky, and the gleam of wet skin.
-        const half = normalize(sunDir.add(eye));
-        const gleam = clamp(dot(n, half), 0, 1).pow(42).mul(0.85);
+        const toSun = sunDir.add(eye);
+        const half = toSun.div(max(length(toSun), 0.0001));
+        const highlight = clamp(dot(n, half), 0, 1);
+        // A broad reflection of the sky carries the narrow sun glint
+        // down the wet back as the animal rolls through the air.
+        const gleam = highlight.pow(42).mul(0.86).add(highlight.pow(8).mul(0.18));
         const rim = float(1).sub(clamp(dot(n, eye), 0, 1));
         const airLit = base.mul(sunColour.mul(clamp(dot(n, sunDir), 0, 1).mul(1.15))
             .add(skyLight.mul(n.y.mul(0.32).add(0.56))))
@@ -354,7 +360,8 @@ export function createOdysseyDolphins({
         // Under the surface: the surface is the lamp, and a belly seen from below is in its own
         // shadow (a dark shape against the bright water, as the sea's other animals are).
         const lamp = mix(float(0.10), float(1.12), clamp(n.y.mul(0.5).add(0.5), 0, 1).pow(1.25));
-        const waterLit = base.mul(lamp);
+        const crest = oceanSkinLight(wp, uTime).mul(lamp).mul(0.68);
+        const waterLit = base.mul(lamp).add(vec3(0.38, 0.74, 0.81).mul(crest));
         const under = smoothstep(float(seaLevel + 0.25), float(seaLevel - 0.6), wp.y);
         mat.colorNode = grade(haze(mix(airLit, waterLit, under), wp));
         if (depthNode) mat.depthNode = depthNode(wp);
@@ -414,10 +421,11 @@ export function createOdysseyDolphins({
         // width read as a target ring laid on the sea. Now a few thin crests running out from where
         // it went through, the outer the strongest, broken by a lace, in the water's own pale sky
         // tone rather than paper white, and gone sooner.
-        const rr = length(sUv.sub(vec2(0.5))).mul(2);
+        const foam = texture(noiseTex, sUv.mul(0.7).add(vec2(seed, life.mul(0.2))));
+        const rr = length(sUv.sub(vec2(0.5))).mul(2).add(foam.a.sub(0.5).mul(0.14));
         const crestAt = (c, w) => smoothstep(float(c - w), float(c), rr).mul(float(1).sub(smoothstep(float(c), float(c + w), rr)));
         const crests = crestAt(0.90, 0.06).add(crestAt(0.66, 0.06).mul(0.55)).add(crestAt(0.42, 0.05).mul(0.3));
-        const lace = smoothstep(float(0.40), float(0.66), texture(noiseTex, sUv.mul(0.7).add(vec2(seed, life.mul(0.2)))).b);
+        const lace = smoothstep(float(0.40), float(0.66), foam.b);
         const ringA = crests.mul(lace.mul(0.85).add(0.15)).mul(float(1).sub(life).pow(1.6));
         splashMat.colorNode = gradeLight(mix(vec3(0.95, 0.98, 1.0).mul(1.05), vec3(0.80, 0.91, 0.97), ring));
         splashMat.opacityNode = mix(burstA.mul(0.85), ringA.mul(0.55), ring)
@@ -629,6 +637,7 @@ export function createOdysseyDolphins({
             state.scale = scale;
             group.visible = drawn;
             if (!drawn) return;
+            uTime.value = time;
             for (let i = 0; i < count; i += 1) {
                 const d = dolphins[i];
                 dolphinAt(d, time, pose);

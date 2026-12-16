@@ -15,21 +15,21 @@
  * life (the deer, the butterflies), so a main boulder is 7-11 u across and an outcrop's slabs up
  * to ~20 u long: ~15-40 px from the rail's usual 200-400 u.
  *
- * SHAPE. Three rocks, made here (no model files): an icosphere cut by a few planes, so each has
+ * SHAPE. Three cut icospheres and a Blender erratic. The cut stones have
  * flat faces with rounded shoulders between them, a little noise, and a flattened underside.
  * The facets carry their plane's normal, the shoulders the sphere's, so the light breaks on the
  * faces as it does on the ground's crisp rock.
  *
- * TIERS. Each rock comes at two levels of detail (`ODYSSEY_BOULDERS.lod`): 320 triangles near,
- * 80 far. Every rock is an instance of one of six instanced meshes (three shapes, two tiers),
- * all sharing one material. The renderer moves an instance between its tiers by its distance
- * from the eye, only when that changes.
+ * TIERS. Each cut stone comes at two levels of detail (`ODYSSEY_BOULDERS.lod`): 320 triangles near,
+ * 80 far. The glacial stone and its shore fragments share one 80-triangle mesh at any
+ * distance. All seven batches share one material.
  *
  * SEATING. Each rock sits on the drawn ground (`odysseyWorldHeight`): its base is the lowest
  * ground under its footprint, sunk by a share of its height, and it leans a little with the slope.
  */
 import * as THREE from 'three';
 import { getOdysseyPathPointAt } from '../path-utils.js';
+import { ERRATIC, ERRATIC_INDICES } from './odyssey-erratic-mesh.js';
 
 /** The groups' anchors (world x, z), scored on the rail camera; `kind` by the ground's slope. */
 export const ODYSSEY_BOULDERS = Object.freeze({
@@ -65,7 +65,7 @@ export const ODYSSEY_BOULDERS = Object.freeze({
             x: -408, z: -892, kind: 'field', seed: 10,
         }),
         Object.freeze({
-            x: -88, z: -364, kind: 'field', seed: 13,
+            x: -88, z: -364, kind: 'field', seed: 13, mainShape: 3,
         }),
         Object.freeze({
             x: -344, z: -252, kind: 'field', seed: 14,
@@ -96,7 +96,7 @@ export const ODYSSEY_BOULDERS = Object.freeze({
     lean: 0.6,
     /** Icosphere detail per tier, and the eye distance (u) a rock moves to the far tier at. */
     lod: Object.freeze({ near: 3, far: 1, switchAt: 360 }),
-    /** The three shapes: plane cuts (how many, how deep) and how flat. */
+    /** Cut stones followed by the hand-modelled stone. All share the same seating rule. */
     shapes: Object.freeze([
         Object.freeze({
             seed: 11, cuts: 9, depth: Object.freeze([0.50, 0.78]), flat: 0.74, noise: 0.07,
@@ -107,6 +107,7 @@ export const ODYSSEY_BOULDERS = Object.freeze({
         Object.freeze({
             seed: 47, cuts: 11, depth: Object.freeze([0.55, 0.82]), flat: 0.58, noise: 0.06,
         }),
+        Object.freeze({ flat: 0.69, fixed: true }),
     ]),
 });
 
@@ -175,6 +176,85 @@ export const ODYSSEY_TARN_ROCKS = Object.freeze([
     }),
 ]);
 
+// Stone shelves at the two ends of the landing beach and round the
+// headland seen on the bank in. Long axis follows the shore. Keep the
+// opening under the flight clear and let the smallest stones take wash.
+// x, z, three radii, yaw, shape and tone.
+const STRAND_ROCKS = [
+    [-173, -196, 4.7, 4.7, 2.4, 0.1, 0, 0.73],
+    [-167, -196.1, 3.1, 2.9, 1.7, -0.22, 1, 0.9],
+    [-161, -194.6, 1.9, 1.7, 1, 0.38, 2, 0.76],
+    [-176, -193.6, 1.6, 1.7, 1, 0.24, 0, 0.57],
+    [-60, -206.5, 2.3, 2, 1.4, -0.2, 1, 0.64],
+    [-52, -208.3, 5.1, 4.2, 2.6, 0.12, 0, 0.8],
+    [-46, -210, 3.3, 3.1, 1.8, 0.1, 2, 0.87],
+    [-48, -206.9, 1.6, 1.65, 1.1, 0.24, 1, 0.55],
+    [-41, -211, 1.7, 2.1, 1.2, 0.5, 1, 1],
+    [-263, -186.5, 3.2, 3, 1.9, 0.12, 0, 0.7],
+    [-269, -189.2, 3.5, 3.3, 1.8, -0.25, 2, 0.87],
+    [-257, -187, 1.8, 1.9, 1.2, 0.4, 0, 0.65],
+    // A broad, low tongue of darker rock, with smaller weathered
+    // fragments in the tide line. Leave the two bays between them open.
+    [-250, -188, 2.3, 1.9, 1.1, 0.13, 3, 0.84],
+    [-169, -194, 1.17, 1.4, 0.68, 0.16, 3, 0.83],
+    [-159, -197.7, 0.95, 1.14, 0.67, -0.4, 3, 1.06],
+    [-89, -211.6, 2.9, 2.15, 1.4, 0.08, 3, 1.14],
+    [-85.5, -209.6, 1.95, 1.5, 0.79, 0.03, 3, 0.85],
+    [-91, -209.4, 1.35, 1.18, 0.72, 0.36, 3, 1.25],
+    [-80.3, -211.1, 0.92, 0.89, 0.51, 0.32, 3, 0.77],
+    [-58, -210.8, 3.8, 2.7, 1.88, 0.15, 3, 0.8],
+    [-56.4, -207.2, 1.9, 1.82, 1.1, -0.32, 3, 0.67],
+    [-49.5, -205.2, 2.95, 2.65, 1.42, 0.05, 3, 1.1],
+    [-45.6, -207.4, 1.31, 1.44, 1.1, 0.34, 3, 1.06],
+    [-10.2, -207.7, 1.25, 1.4, 0.97, -0.01, 3, 0.85],
+    [-3, -210.1, 5.85, 4.7, 2.53, -0.14, 3, 0.78],
+    [1.5, -208.1, 4.42, 3.8, 1.85, -0.33, 3, 0.83],
+    [6, -209.3, 3, 2.44, 1.48, 0.17, 3, 1.12],
+    [4.3, -207.3, 1.6, 1.55, 1.1, -0.06, 3, 0.64],
+    [12, -213, 2.4, 1.84, 1.3, 0.24, 3, 0.9],
+];
+
+/** Bake contact and short cast shadows into the forest's direct-light
+ * channel before upload. Limit the cast to the sloping island ground.
+ * A sample under a rock uses its foot even in the shelter of a bank. */
+export function addIslandRockShade(data, plate, sites, heightAt, sun) {
+    const { extent, res } = plate;
+    const step = extent / res;
+    const x0 = plate.x - (extent - step) / 2;
+    const z0 = plate.z - (extent - step) / 2;
+    const vx = -sun[0] / sun[1];
+    const vz = -sun[2] / sun[1];
+    const dd = (vx * vx) + (vz * vz);
+    for (const rock of sites) {
+        const crag = rock.kind === 'crag';
+        if (!crag && (rock.z < -490 || rock.z > -145)) continue;
+        const top = rock.y + (crag ? rock.sy : ODYSSEY_BOULDERS.shapes[rock.shape].flat * rock.sy);
+        const rise = Math.max(0, top - rock.ground);
+        const radius = Math.max(1.3, Math.sqrt(rock.sx * rock.sz));
+        const reach = rise * Math.sqrt(dd) + (2 * radius);
+        const i0 = Math.max(0, Math.floor((rock.x - reach - x0) / step));
+        const j0 = Math.max(0, Math.floor((rock.z - reach - z0) / step));
+        const i1 = Math.min(res - 1, Math.ceil((rock.x + reach - x0) / step));
+        const j1 = Math.min(res - 1, Math.ceil((rock.z + reach - z0) / step));
+        for (let j = j0; j <= j1; j += 1) {
+            for (let i = i0; i <= i1; i += 1) {
+                const x = x0 + (i * step);
+                const z = z0 + (j * step);
+                const dx = x - rock.x;
+                const dz = z - rock.z;
+                const d = Math.max(0, Math.min(rise, ((dx * vx) + (dz * vz)) / dd));
+                const lateral = Math.hypot(dx - (d * vx), dz - (d * vz));
+                if (lateral > radius * 2) continue;
+                const foot = 1 - (Math.hypot(dx, dz) / (radius * 1.55));
+                const lift = Math.min(1, (top - heightAt(x, z) - d) / (0.32 * rise));
+                const shade = Math.min(1, 1.46 - lateral / radius) * Math.max(0, lift);
+                const k = ((j * res) + i) * 4;
+                data[k] = Math.max(data[k], Math.round(Math.max(foot, shade * 0.76) * 255));
+            }
+        }
+    }
+}
+
 /** A small deterministic generator (mulberry32). */
 function rng(seed) {
     let s = (seed * 2654435761) >>> 0;
@@ -203,6 +283,24 @@ function lumpAt(x, y, z, seed) {
  */
 export function buildBoulderGeometry(shapeIndex, detail) {
     const shape = ODYSSEY_BOULDERS.shapes[shapeIndex];
+    if (shape.fixed) {
+        const points = ERRATIC.flatMap(([x, y, z]) => [x * 0.01, y * shape.flat * 0.01, z * 0.01]);
+        const source = new THREE.BufferGeometry();
+        source.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+        source.setIndex(ERRATIC_INDICES);
+        source.computeVertexNormals();
+        const rock = source.toNonIndexed();
+        source.dispose();
+        // Keep the larger split faces, soften their weathered edges.
+        const blended = rock.attributes.normal.array.slice();
+        rock.computeVertexNormals();
+        const { normal } = rock.attributes;
+        for (let i = 0; i < blended.length; i += 1) {
+            normal.array[i] = (normal.array[i] * 0.64) + (blended[i] * 0.36);
+        }
+        rock.normalizeNormals();
+        return rock;
+    }
     const r = rng(shape.seed);
     const cuts = [];
     for (let k = 0; k < shape.cuts; k += 1) {
@@ -323,18 +421,23 @@ export function buildBoulderSites(heightAt, { trees = [] } = {}) {
     ODYSSEY_TARN_ROCKS.forEach((rock) => {
         rocks.push(seatRock(heightAt, { ...rock, anchor: -1, kind: 'tarn' }));
     });
+    STRAND_ROCKS.forEach(([x, z, sx, sy, sz, yaw, shape, tone]) => {
+        rocks.push(seatRock(heightAt, {
+            x, z, sx, sy, sz, yaw, shape, tone, moss: 0.06, anchor: -1, kind: 'strand',
+        }));
+    });
     B.anchors.forEach((anchor, ai) => {
         const r = rng(anchor.seed * 7919);
-        const push = (rock) => {
+        const push = (rock, shape = rock.shape) => {
             const radius = Math.max(rock.sx, rock.sz);
             // Drawn either way, so the generator's sequence never depends on which rocks are kept.
             const tone = r();
             const moss = rock.moss ?? (0.3 + (r() * 0.7));
             if (!clearOfTrees(rock.x, rock.z, radius) || !clearOfRail(rock.x, rock.z)) return;
             const seated = seatRock(heightAt, {
-                ...rock, tone, moss, anchor: ai, kind: anchor.kind,
+                ...rock, shape, tone, moss, anchor: ai, kind: anchor.kind,
             });
-            const { flat } = B.shapes[rock.shape];
+            const { flat } = B.shapes[shape];
             const top = seated.y + (flat * rock.sy);
             const tall = flat * rock.sy * 1.42;
             if (top - heightAt(rock.x, rock.z) < tall * B.standsOut) return;
@@ -351,7 +454,7 @@ export function buildBoulderSites(heightAt, { trees = [] } = {}) {
                 sy: w * (0.55 + (r() * 0.2)),
                 yaw: r() * Math.PI * 2,
                 shape: Math.floor(r() * 3),
-            });
+            }, anchor.mainShape);
             const n = F.satellites[0] + Math.floor(r() * (F.satellites[1] - F.satellites[0] + 1));
             for (let k = 0; k < n; k += 1) {
                 const th = r() * Math.PI * 2;

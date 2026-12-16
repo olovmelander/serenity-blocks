@@ -116,6 +116,33 @@ export function snellWindowRimCos(spec = SNELL_WINDOW) {
 }
 
 /**
+ * The water can cross the lens over two units either side of sea level.
+ * Keep both ends of the four-unit band fixed and put zero at the wave.
+ * Positive depth is underwater. The three swell amplitudes sum to 2.36.
+ * @param {number} depth from mean sea level
+ * @param {number} swell local displacement, positive at a crest
+ * @returns {number} depth for the window and the meniscus
+ */
+export function breachWindowDepth(depth, swell) {
+    if (Math.abs(depth) >= 4) return depth;
+    const wet = depth + swell;
+    return (4 * wet) / (wet >= 0 ? 4 + swell : 4 - swell);
+}
+
+/**
+ * Ease the roof of the water into the view in air as the lens emerges.
+ * Only the last four metres of the crossing change. From the last
+ * underwater orb (5.2 u down) the full refracted view is still intact.
+ * @param {number} depthU positive below the surface
+ * @param {typeof SNELL_WINDOW} [spec]
+ * @returns {number} cosine at the edge of the opening
+ */
+export function breachWindowRim(depthU, spec = SNELL_WINDOW) {
+    const t = Math.min(1, Math.max(0, (depthU - 0.45) / 3.55));
+    return snellWindowRimCos(spec) * (t * t * (3 - (2 * t)));
+}
+
+/**
  * The window's lift (SNELL_WINDOW.light): how much brighter than the sky's own zenith it is drawn
  * so it stands `overWater` times the water a level look ends in (`hazeY`, its luma), clamped, and
  * none deeper than the window's reach (the deep is unchanged).
@@ -147,6 +174,7 @@ export function snellWindowLift(hazeY, zenithY, depthU, spec = SNELL_WINDOW) {
  * @param {*} ctx.incident unit vec3, from the eye to the surface
  * @param {*} ctx.normal unit vec3, the surface's normal (up)
  * @param {*} ctx.at vec3, the fragment's world position
+ * @param {*} [ctx.rim] apparent rim cosine from breachWindowRim during the crossing
  * @param {*} ctx.flat vec3, the flat window colour (what shows where the world does not)
  * @param {*} ctx.presence float uniform, `snellWindowPresence`
  * @param {*} ctx.sunDir unit vec3 uniform
@@ -169,16 +197,19 @@ export function snellWindowWorld(ctx, spec = SNELL_WINDOW) {
         // ray (past the rim it lies on the horizon, never zero), moved by the crinkled surface's
         // own refraction at most `ctx.wobble`: near the rim the refracted ray swings far faster
         // than the surface tilts, and a few degrees of swell threw the picture 10-20 degrees.
-        const rimCos = snellWindowRimCos(spec);
+        // Use the same opening for the refracted view, the edge of
+        // total reflection and the extent of the island's silhouette.
+        const rimCos = ctx.rim ?? float(snellWindowRimCos(spec));
+        const ratio = float(1).div(sqrt(float(1).sub(rimCos.mul(rimCos)))).toVar();
         const I = ctx.incident;
         const horiz = max(length(I.xz), float(1e-5)).toVar();
-        const sinT = min(horiz.mul(spec.eta), float(0.9995)).toVar();
+        const sinT = min(horiz.mul(ratio), float(0.9995)).toVar();
         const levelDir = vec3(
             I.x.div(horiz).mul(sinT),
             sqrt(float(1).sub(sinT.mul(sinT))),
             I.z.div(horiz).mul(sinT),
         ).toVar();
-        const refr = refract(I, ctx.normal.negate(), float(spec.eta)).toVar();
+        const refr = refract(I, ctx.normal.negate(), ratio).toVar();
         const dv = select(dot(refr, refr).greaterThan(0.5), refr.sub(levelDir), vec3(0, 0, 0)).toVar();
         const wobble = ctx.wobble ?? float(spec.surface.imageWobble);
         const wob = dv.mul(min(float(1), wobble.div(max(length(dv), float(1e-5)))));
@@ -188,7 +219,7 @@ export function snellWindowWorld(ctx, spec = SNELL_WINDOW) {
             levelDir.z.add(wob.z),
         )).toVar();
         // A soft rim edge on the window's own normal (not a switch on |refr|^2).
-        const through = smoothstep(float(rimCos - 0.002), float(rimCos + 0.006), dot(I, ctx.normal));
+        const through = smoothstep(rimCos.sub(0.002), rimCos.add(0.006), dot(I, ctx.normal));
         // The air on the ray, as the gradient gives it (unlifted: the land's haze is this air).
         const airRaw = ctx.skyAt(airDir).toVar();
         // A cloud's own light is lifted less than the air behind it (`light.cloudLift`).
@@ -204,7 +235,7 @@ export function snellWindowWorld(ctx, spec = SNELL_WINDOW) {
             // far outside it shows sky (a glint), never a dark piece of land (a stain on the lid).
             // (The level picture puts the island in the window's outer degrees: full weight across
             // the rim and the crinkle's reach.)
-            const inWindow = smoothstep(float(rimCos - 0.045), float(rimCos - 0.01), ctx.incident.y).toVar();
+            const inWindow = smoothstep(rimCos.sub(0.045), rimCos.sub(0.01), ctx.incident.y).toVar();
             // Marched only by a ray low enough to meet the land (a branch per pixel: the march and
             // the land's paint read their plates at level 0, gotcha #300).
             If(airDir.y.lessThan(spec.landTop).and(inWindow.greaterThan(0.001)), () => {

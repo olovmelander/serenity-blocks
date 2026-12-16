@@ -82,6 +82,42 @@ export function buildOdysseyNavigatorModel({ odysseyState, levelRegistry }) {
     };
 }
 
+// The miniature has its own profile in each chapter. Heights are percentages of
+// the ribbon's rise. This never changes the map curve or any orb's position in 3D.
+const ATLAS_PROFILES = [
+    [74, 34, 60, 19, 0],
+    [89, 49, 67, 25, 0],
+    [67, 87, 42, 18, 45, 70, 32, 6],
+    [92, 63, 76, 35, 47, 11, 34, 0],
+    [49, 18, 40, 73, 52, 16, 44, 8],
+    [72, 30, 12, 38, 76, 59, 16, 32, 62, 79, 45, 12, 35, 71],
+    [16, 51, 84, 49, 12, 49, 84, 44],
+    [85, 49, 68, 0],
+];
+
+/** Project progress onto the chapter's printed route, in registry order. */
+export function odysseyAtlasStops(chapter) {
+    const heights = ATLAS_PROFILES[chapter.id - 1] || [];
+    return chapter.orbs.map((orb, index, orbs) => {
+        const next = orbs[index + 1];
+        let link = null;
+        if (next) {
+            if (!orb.unlocked || !next.unlocked) link = 'locked';
+            else link = orb.state === 'cleared' ? 'lit' : 'open';
+        }
+        return {
+            orb, link, height: heights[index] ?? 50, nextHeight: heights[index + 1] ?? 50,
+        };
+    });
+}
+
+/** Balance the route over rows. A scrolling strip always has a single row. */
+export function odysseyAtlasColumns(count, width, minimum, scroll) {
+    if (scroll || width <= 0 || count <= 1) return Math.max(1, count);
+    const fit = Math.max(1, Math.floor(width / minimum));
+    return Math.ceil(count / Math.ceil(count / fit));
+}
+
 /**
  * The orb a look at a chapter lands on: the next orb, else the first open one, else the first
  * cleared orb still short of three stars, else the first orb.

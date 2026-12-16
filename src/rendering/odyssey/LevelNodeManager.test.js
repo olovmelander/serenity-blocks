@@ -254,6 +254,27 @@ describe('Odyssey stars landing on a finished orb', () => {
         return { manager, place, star };
     }
 
+    it('only the star earned moves and catches the light on impact', () => {
+        let now = 5000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const { manager, place, star } = landingManager();
+        manager.nodes.get(5).group.userData.stars = 1;
+        place();
+        const empty = star(1);
+        const gold = manager.starInstancedMesh.geometry.getAttribute('aStar');
+
+        LevelNodeManager.prototype.landStars.call(manager, 5);
+        now += 390;
+        place();
+        expect(star(1)).toEqual(empty);
+        expect(gold.getX(0)).toBeGreaterThan(1);
+        expect(gold.getX(1)).toBe(0);
+        now += 1000;
+        place();
+        expect(gold.getX(0)).toBe(1);
+        expect(star(1)).toEqual(empty);
+    });
+
     it('drops each star onto its seat, one after the other, and leaves them exactly where they rest', () => {
         let now = 5000;
         vi.spyOn(performance, 'now').mockImplementation(() => now);

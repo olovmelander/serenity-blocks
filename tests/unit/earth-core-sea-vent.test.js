@@ -27,12 +27,16 @@ import {
     updateSeaVent,
 } from '../../src/rendering/odyssey/chapter-environments/earth-core-sea-vent.js';
 import {
+    FISSURE_SITES,
     LAKE_EVENT_GOBBETS_BY_TIER,
+    LAKE_STRIKE_SPRAY_BY_TIER,
     createLakeEvents,
     rockFallOrigin,
     updateLakeEvents,
 } from '../../src/rendering/odyssey/chapter-environments/earth-core-lake-events.js';
 import { sampleEarthCoreClock } from '../../src/rendering/odyssey/chapter-environments/earth-core-clock.js';
+import { getChapterPathRange, getOdysseyPathPointAt } from '../../src/rendering/odyssey/path-utils.js';
+import { resolveCh1CloseUp } from '../../src/rendering/odyssey/odyssey-ch1-close-ups.js';
 import {
     SHAFT, planEarthCoreShaft, shaftRadiusAt, shaftWallRadius,
 } from '../../src/rendering/odyssey/chapter-environments/earth-core-shaft.js';
@@ -401,8 +405,10 @@ describe('the lake\'s events — what it throws and the shaft drops', () => {
     it('builds for WebGPU and WebGL2, one draw sized by tier', () => {
         const mesh = createLakeEvents(chapterUniforms(), plan, { qualityTier: 'High' });
         const low = createLakeEvents(chapterUniforms(), plan, { qualityTier: 'Low' });
+        const strikes = plan.falls.filter((fall) => fall.impact);
         expect(mesh.geometry.instanceCount - low.geometry.instanceCount)
-            .toBe(LAKE_EVENT_GOBBETS_BY_TIER.high - LAKE_EVENT_GOBBETS_BY_TIER.low);
+            .toBe(LAKE_EVENT_GOBBETS_BY_TIER.high - LAKE_EVENT_GOBBETS_BY_TIER.low
+                + strikes.length * (LAKE_STRIKE_SPRAY_BY_TIER.high - LAKE_STRIKE_SPRAY_BY_TIER.low));
         expect(mesh.userData.odysseyFadeExempt).toBe(true);
         [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]].forEach(([label, Builder]) => {
             const out = build(Builder, mesh);
@@ -410,6 +416,52 @@ describe('the lake\'s events — what it throws and the shaft drops', () => {
             expect(out.heard, label).toEqual([]);
             expect(`${out.vertex}\n${out.fragment}`, label).not.toMatch(/\bNaN\b|\bInfinity\b|object Object/);
         });
+    });
+
+    it('shows the near jets clear of both the orb and card in each of the first two close-ups', () => {
+        const range = getChapterPathRange(1);
+        for (const id of [1, 2]) {
+            const rig = createOdysseyCameraRig();
+            const p = rig.layout.levelPositionsById[id];
+            const cam = rig.poseAt(rig.parkOf(id));
+            rig.controller.focusOnNode(getOdysseyPathPointAt(p), 0, {
+                viewDir: resolveCh1CloseUp(p / rig.cp[1]),
+                railProgress: p,
+            });
+            rig.controller.update(0);
+            cam.updateMatrixWorld(true);
+            cam.updateProjectionMatrix();
+            const visible = FISSURE_SITES.filter(({ x, z }) => [0, 7].every((y) => {
+                const point = new THREE.Vector3(range.center.x + x, range.start.y - 10 + y, range.center.z + z);
+                if (!rig.inFrame(cam, point, 0.96)) return false;
+                const ndc = point.project(cam);
+                return ndc.x < 0.52 && Math.hypot(ndc.x * cam.aspect, ndc.y) > 0.32;
+            }));
+            expect(visible.length, `orb ${id} close-up`).toBeGreaterThanOrEqual(2);
+        }
+    });
+
+    it('anchors spray and its surge clock only to the two cascades that reach the lake', () => {
+        const strikes = plan.falls.filter((fall) => fall.impact);
+        expect(strikes).toHaveLength(2);
+        for (const tier of ['high', 'medium', 'low']) {
+            const mesh = createLakeEvents(chapterUniforms(), plan, { qualityTier: tier });
+            const kinds = mesh.geometry.getAttribute('aK');
+            const counts = [0, 0];
+            for (let i = 0; i < kinds.count; i += 1) {
+                if (kinds.getX(i) !== 4) continue;
+                const index = strikes.findIndex(({ seed }) => Math.fround(seed) === kinds.getW(i));
+                expect(index).toBeGreaterThanOrEqual(0);
+                expect(kinds.getY(i)).toBeCloseTo(strikes[index].impact.x, 4);
+                expect(kinds.getZ(i)).toBeCloseTo(strikes[index].impact.z, 4);
+                counts[index] += 1;
+            }
+            expect(counts).toEqual(Array(2).fill(LAKE_STRIKE_SPRAY_BY_TIER[tier]));
+            updateLakeEvents(mesh, { clock: sampleEarthCoreClock(18, {}), presence: 0.6 });
+            expect(mesh.userData.lakeEvents.uniforms.uSpray.value).toBeCloseTo(0.6);
+            mesh.geometry.dispose();
+            mesh.material.dispose();
+        }
     });
 
     it('starts a rock fall on the wall, high over the watcher, never above the throat', () => {
@@ -462,9 +514,13 @@ describe('the lake\'s events — what it throws and the shaft drops', () => {
         // Reduced motion, or the cavern out of frame: nothing thrown, nothing falling.
         for (let t = 600; t < 700; t += 0.5) {
             updateLakeEvents(mesh, { clock: sampleEarthCoreClock(t, {}), reducedMotion: true });
+            expect(u.uFissure.value.w).toBe(0);
+            expect(u.uSpray.value).toBe(0);
             expect(u.uFountain.value.w).toBe(0);
             expect(u.uRock.value.w).toBe(0);
             updateLakeEvents(mesh, { clock: sampleEarthCoreClock(t, {}), presence: 0 });
+            expect(u.uFissure.value.w).toBe(0);
+            expect(u.uSpray.value).toBe(0);
             expect(u.uFountain.value.w).toBe(0);
         }
     });

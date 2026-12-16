@@ -1,7 +1,11 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { LevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
 import {
     buildOdysseyNavigatorModel,
+    odysseyAtlasColumns,
+    odysseyAtlasStops,
     preferredOdysseyChapterOrb,
     resolveOdysseyNavigatorKey,
     resolveOdysseyNavigatorSelection,
@@ -137,5 +141,44 @@ describe('Odyssey navigator input', () => {
         expect(resolveOdysseyNavigatorKey(model, 'End', 'orb')).toEqual({ orbId: 8, focus: 'orb' });
         expect(resolveOdysseyNavigatorKey(model, 'End', 'tab')).toEqual({ chapterId: 8, focus: 'tab' });
         expect(resolveOdysseyNavigatorKey(model, 'Enter', 'orb')).toBeNull();
+    });
+});
+
+describe('Chapter atlas', () => {
+    it('pairs each real chapter with its own print and a continuous profile in orb order', () => {
+        const { chapters } = journey();
+        const profiles = new Set();
+        const prints = new Set();
+        for (const chapter of chapters) {
+            const stops = odysseyAtlasStops(chapter);
+            expect(stops.map(({ orb }) => orb.id)).toEqual(chapter.orbs.map(({ id }) => id));
+            profiles.add(stops.map(({ height }) => height).join(','));
+            for (const [i, stop] of stops.entries()) {
+                expect(stop.height).toBeGreaterThanOrEqual(0);
+                expect(stop.height).toBeLessThanOrEqual(100);
+                if (i + 1 < stops.length) expect(stop.nextHeight).toBe(stops[i + 1].height);
+                else expect(stop.link).toBeNull();
+            }
+            const file = readFileSync(`public/assets/odyssey/atlas/${chapter.id}.webp`);
+            expect(file.toString('ascii', 8, 12)).toBe('WEBP');
+            prints.add(createHash('sha256').update(file).digest('hex'));
+        }
+        expect(prints.size).toBe(chapters.length);
+        expect(profiles.size).toBe(chapters.length);
+    });
+
+    it('lights the path through the next orb and keeps unreachable paths dark', () => {
+        const links = (model) => odysseyAtlasStops(model.chapters[0]).map((stop) => stop.link);
+        expect(links(journey({ cleared: 2 }))).toEqual(['lit', 'lit', 'locked', 'locked', null]);
+        expect(links(journey({ cleared: 1, unlocked: () => true }))).toEqual(['lit', 'open', 'open', 'open', null]);
+        expect(links(journey({ cleared: 5 }))).toEqual(['lit', 'lit', 'lit', 'lit', null]);
+    });
+
+    it('balances Space on a laptop and keeps one strip on phones and wide displays', () => {
+        const space = journey().chapters[5];
+        expect(odysseyAtlasColumns(space.orbs.length, 940, 92, false)).toBe(7);
+        expect(odysseyAtlasColumns(space.orbs.length, 1420, 92, false)).toBe(14);
+        expect(odysseyAtlasColumns(space.orbs.length, 342, 86, true)).toBe(14);
+        expect(odysseyAtlasColumns(8, 740, 92, false)).toBe(8);
     });
 });

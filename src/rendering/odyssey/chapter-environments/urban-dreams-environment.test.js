@@ -12,6 +12,7 @@ import {
     CH8_CITY_LAYOUT,
     CH8_FACADE_VALUE_SETTINGS,
     CH8_RETROSUN_SHADER_SETTINGS,
+    CH8_WET_STREET_SETTINGS,
 } from './urban-dreams.tsl.js';
 import { ODYSSEY_CHAPTER_PROFILES } from './shared/chapter-profile.js';
 import { getActiveOdysseyChapterPositions } from '../path-utils.js';
@@ -22,6 +23,38 @@ import { dealCityTowers } from './shared/odyssey-neon-city-plan.js';
 import { seatNeonSkybridges } from './shared/odyssey-neon-skybridges.tsl.js';
 
 describe('Urban Dreams chapter environment (creative plan ch8)', () => {
+    it('keeps the near cars in one draw and recycles them beyond the visible lanes', () => {
+        const city = createUrbanDreamsEnvironment({ qualityTier: 'High' });
+        const cars = city.getObjectByName('boulevard-traffic');
+        const road = city.userData.reflectionPlane;
+        const { geometry } = cars;
+        expect(cars.parent).toBe(road.parent);
+        expect(cars.renderOrder).toBeGreaterThan(road.renderOrder);
+        expect(geometry.isInstancedBufferGeometry).toBe(true);
+        expect(geometry.index.count / 3).toBeLessThanOrEqual(160);
+        expect(geometry.instanceCount).toBeLessThanOrEqual(150);
+        const lanes = geometry.getAttribute('aLane');
+        const keys = geometry.getAttribute('aLaneKey');
+        const offsets = new Map();
+        const { carCell } = CH8_WET_STREET_SETTINGS;
+        for (let i = 0; i < geometry.instanceCount; i += 1) {
+            const lane = lanes.getX(i);
+            expect(lanes.getY(i) * lane).toBeLessThan(0);
+            expect(keys.getX(i)).toBeCloseTo(lane * 7.13 + 3.1, 4);
+            if (!offsets.has(lane)) offsets.set(lane, []);
+            offsets.get(lane).push(lanes.getW(i));
+        }
+        expect(offsets.size).toBe(6);
+        offsets.forEach((list) => {
+            expect((Math.min(-list[0], list.at(-1)) - 0.75) * carCell).toBeGreaterThan(160);
+        });
+        geometry.computeBoundingBox();
+        expect(geometry.boundingBox.min.y).toBeCloseTo(0, 3);
+        expect(geometry.boundingBox.max.z).toBeCloseTo(2.1, 3);
+        const low = createUrbanDreamsEnvironment({ qualityTier: 'Low' });
+        expect(low.getObjectByName('boulevard-traffic')).toBeUndefined();
+    });
+
     it('mounts the skyline cards, the sky that carries the horizon, and the Gate Bridge', () => {
         const group = createUrbanDreamsEnvironment();
 

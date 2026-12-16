@@ -13,6 +13,8 @@
 //   particles=<n>    cosmic particle budget (default 700 for the harness)
 import * as THREE from 'three/webgpu';
 import { CHAPTER_CONFIGS } from '../../core/odyssey/data/chapters.js';
+import { getLevelRegistry } from '../../core/odyssey/LevelRegistry.js';
+import { resolveOdysseyPathHorizon } from '../../rendering/odyssey/odyssey-path-horizon.js';
 import { createCosmicExpanseEnvironment, updateCosmicExpanseEnvironment } from '../../rendering/odyssey/chapter-environments/cosmic-expanse.js';
 import { OdysseyCameraController } from '../../rendering/odyssey/OdysseyCameraController.js';
 import { OdysseyDirector } from '../../rendering/odyssey/composition/OdysseyDirector.js';
@@ -68,6 +70,7 @@ export function create({ scene, camera, params }) {
     scene.add(space);
 
     const pathRenderer = new OdysseyPathRenderer(scene, { aaa: true });
+    const { levelPositions } = getLevelRegistry().getPresentationLayout();
     pathRenderer.buildPath(pathData);
     pathRenderer.setProgress(pathProgress);
 
@@ -158,6 +161,7 @@ export function create({ scene, camera, params }) {
 
             updateCosmicExpanseEnvironment(space, delta, time, camera, cameraProgress, directorState);
             pathRenderer.setProgress(pathProgress);
+            pathRenderer.setHorizon(resolveOdysseyPathHorizon(cameraProgress, chapterPositions, levelPositions));
             pathRenderer.update(delta, directorState);
         },
         dispose() {

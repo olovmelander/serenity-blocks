@@ -438,15 +438,15 @@ function buildGasMaterial(uReveal, uTime, palette, tier = 'high', drive = {}) {
     // core tone and the amber filaments; the far side falls to the dim, cooler rim tone and the
     // dust lanes bite hardest there. A small heart remains so the thick middle still glows.
     const lit = smoothstep(-0.55, 0.75, dot(normalize(mid.add(surface.mul(0.35))), keyDir));
-    const rim = body.xyz.mul(vec3(0.42, 0.45, 0.58));
+    const rim = body.xyz.mul(vec3(0.37, 0.45, 0.72));
     let emission = mix(rim, body.xyz, density).mul(density.mul(thick.mul(0.10).add(0.05)));
     // In the pull the lit face warms toward the accretion disk's amber and the filaments —
     // the gas being drawn off — brighten.
-    const litTone = mix(mix(body.xyz, core.xyz, 0.5), vec3(1.0, 0.62, 0.32), uPull.mul(0.4));
+    const litTone = mix(mix(body.xyz, core.xyz, 0.5), vec3(1.0, 0.58, 0.30), uPull.mul(0.49));
     emission = emission.add(litTone.mul(density).mul(lit).mul(thick.mul(0.6).add(0.4)).mul(0.17));
     emission = emission.add(core.xyz.mul(heart).mul(0.06));
     emission = emission.add(accent.xyz.mul(filaments).mul(lit.mul(0.8).add(0.2))
-        .mul(uPull.mul(0.08).add(0.13)));
+        .mul(uPull.mul(0.165).add(0.14)));
     emission = emission.mul(float(1.0).sub(dust.mul(mix(float(0.95), float(0.6), lit))));
 
     // Backstop fade on the hull itself (it is already empty there by construction). Its ramp

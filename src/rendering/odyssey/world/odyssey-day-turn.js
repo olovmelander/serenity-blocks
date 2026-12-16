@@ -24,7 +24,7 @@
  * the world material owns its uniforms and a test can read the schedule without three.js.
  */
 import {
-    Fn, If, dot, float, smoothstep, vec2,
+    Fn, If, dot, float, smoothstep, vec2, vec3,
 } from 'three/tsl';
 
 /**
@@ -193,10 +193,11 @@ export function createDayTurnPace(from, to, cfg = ODYSSEY_DAY_TURN) {
 }
 
 /**
- * The turn at a point of the land, as a TSL node: vec2(shade, turned).
+ * The turn at a point of the land, as a TSL node: vec3(shade, turned, sunlight).
  *   shade  0..1  how deep the point stands in the cloud's shadow
  *   turned 0..1  how much of its light is already the afternoon's
- * Outside the window `turn.z` is 0 and the branch is not taken: (0, 0), at the cost of one compare.
+ *   sunlight 0..1  warm opening following the cloud, broken by the shape of the cloud
+ * Outside the window `turn.z` is 0 and the branch is not taken: (0, 0, 0), at the cost of one compare.
  * @param {object} xz    vec2 node, world x/z
  * @param {object} turn  vec4 uniform node: (front, width, on 0|1, depth)
  * @param {{billow: (uv: object) => object, scallop: (uv: object) => object}} noise  two tiling
@@ -207,10 +208,11 @@ export function createDayTurnPace(from, to, cfg = ODYSSEY_DAY_TURN) {
  */
 export function dayTurnField(xz, turn, noise, cfg = ODYSSEY_DAY_TURN) {
     return Fn(() => {
-        const out = vec2(0, 0).toVar();
+        const out = vec3(0).toVar();
         If(turn.z.greaterThan(0.5), () => {
             const outline = noise.billow(xz.div(cfg.ragged[1])).sub(0.5).mul(2 * cfg.ragged[0])
-                .add(noise.scallop(xz.div(cfg.scallop[1]).add(vec2(0.37, 0.61))).sub(0.5).mul(2 * cfg.scallop[0]));
+                .add(noise.scallop(xz.div(cfg.scallop[1]).add(vec2(0.37, 0.61))).sub(0.5).mul(2 * cfg.scallop[0]))
+                .toVar();
             const along = dot(xz.sub(vec2(cfg.origin[0], cfg.origin[1])), vec2(cfg.heading[0], cfg.heading[1]))
                 .add(outline)
                 .toVar();
@@ -222,7 +224,15 @@ export function dayTurnField(xz, turn, noise, cfg = ODYSSEY_DAY_TURN) {
                 back.add(turn.y.mul(cfg.relight[1])),
                 along,
             ));
-            out.assign(vec2(reached.mul(float(1).sub(left)), turned));
+            // Sunlight slipping between the trailing lobes of the cloud.
+            // Reuse the two silhouette samples and vary the penumbra
+            // along the front. Under the shadow this term is exactly zero.
+            const gap = back.sub(along).sub(cfg.soft).toVar();
+            const broken = smoothstep(-165, 185, outline);
+            const returnLight = smoothstep(0, 85, gap)
+                .mul(float(1).sub(smoothstep(105, 440, gap)))
+                .mul(broken.mul(0.61).add(0.39));
+            out.assign(vec3(reached.mul(float(1).sub(left)), turned, returnLight));
         });
         return out;
     })();

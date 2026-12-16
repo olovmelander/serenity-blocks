@@ -13,14 +13,14 @@
 .ody-finale {
     --sb-accent-rgb: var(--sb-gold-rgb);
     --finale-gap: clamp(12px, 3vh, 34px);
-    --finale-orb: clamp(52px, min(6vw, 10vh), 104px);
+    --finale-orb: clamp(52px, min(7vw, 11vh), 110px);
     --finale-rise: clamp(24px, 8vh, 88px);
     position: fixed;
     inset: 0;
     z-index: 10050;
     display: flex;
     flex-direction: column;
-    overflow: auto;
+    overflow: hidden auto;
     overscroll-behavior: contain;
     isolation: isolate;
     box-sizing: border-box;
@@ -50,7 +50,23 @@
         radial-gradient(70% 50% at 50% 0%, rgba(var(--sb-lavender-rgb), 0.08), transparent 72%),
         linear-gradient(180deg, rgba(var(--sb-night-rgb), 0.4) 0%, transparent 46%, rgba(0, 0, 0, 0.45) 100%),
         var(--sb-bg);
-    animation: ody-finale-fade 1200ms ease-out backwards;
+}
+
+/* Carry the warm light of the goal into the night sky while the new
+   silhouette resolves. The backdrop is opaque from the very first frame. */
+.ody-finale__sky::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(ellipse 52% 12% at 50% 37%, #ffc58d80, transparent),
+        radial-gradient(ellipse at 50% 38%, #f79876, #7d325f 43%, #19133c 80%);
+    opacity: 0;
+    animation: ody-finale-sunset 950ms ease-out backwards;
+}
+
+@keyframes ody-finale-sunset {
+    from { opacity: 0.84; }
 }
 
 .ody-finale__light {
@@ -137,6 +153,8 @@
 
 /* ---- Eyebrow, title, lede ----------------------------------------------------------------- */
 .ody-finale__head {
+    position: relative;
+    z-index: 1;
     grid-area: head;
     text-align: center;
 }
@@ -147,8 +165,10 @@
 
 .ody-finale__title {
     margin: clamp(6px, 1.4vh, 14px) auto 0;
-    font: 600 clamp(2rem, min(4.4vw, 7.6vh), 4.25rem) / 1.06 var(--sb-font-display);
-    letter-spacing: -0.025em;
+    font: 600 clamp(2rem, min(3.92vw, 7vh), 4.25rem) / 1.06 var(--sb-font-display);
+    color: #fff7ea;
+    text-shadow: 0 4px 24px #100c23, 0 0 42px rgba(var(--sb-gold-rgb), 0.21);
+    letter-spacing: -0.03em;
     text-wrap: balance;
     animation-delay: 90ms;
 }
@@ -160,8 +180,9 @@
 
 .ody-finale__lede {
     max-width: 80ch;
+    text-shadow: 0 1px 5px #090620, 0 2px 14px #110c26;
     margin: clamp(6px, 1.4vh, 14px) auto 0;
-    color: var(--sb-text-muted);
+    color: #eee8ff;
     font: 500 clamp(0.875rem, 1.05vw, 1rem) / 1.55 var(--sb-font-text);
     text-wrap: balance;
     animation-delay: 190ms;
@@ -174,9 +195,28 @@
     display: grid;
     grid-template-columns: repeat(var(--stations, 8), minmax(0, 1fr));
     align-items: start;
-    margin: 0;
+    margin: clamp(6px, 4.6vh, 48px) 0 0;
     padding: 0;
     list-style: none;
+}
+
+/* Anchor the illustration on the orbs, so the sky follows the climb even if
+   larger type, a reward, or a narrow display changes the height of the page. */
+.ody-finale__journey::before {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    top: calc(var(--finale-orb) / 2);
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: clamp(106cqi, 100vw, 112cqi);
+    aspect-ratio: 8 / 3;
+    background:
+        radial-gradient(ellipse 43% 35% at 50% 6%, #0c0b21 30%, #0c0b21b8 50%, transparent 100%),
+        url('/assets/odyssey/first-light.svg') center / 100% 100% no-repeat;
+    mask-image: linear-gradient(transparent, #000 30%, #000 44%, #0002 63%, transparent 68%);
+    opacity: 0.86;
+    animation: ody-finale-skyline 1900ms var(--sb-ease-lock) backwards;
 }
 
 /* The line of the chapters' light between their worlds (the SVG is scaled to the row). */
@@ -211,9 +251,15 @@
     opacity: 0.85;
 }
 
+.ody-finale__ascent path:last-child {
+    stroke: #fff3cc;
+    stroke-width: 1;
+    opacity: 0.78;
+}
+
 .ody-finale__ascent path.ody-finale__ascent-glow {
     stroke-width: 10;
-    opacity: 0.16;
+    opacity: 0.27;
 }
 
 .ody-finale__station {
@@ -230,7 +276,9 @@
 
 .ody-finale__station .sb-orb-art {
     --orb-art-size: var(--finale-orb);
-    margin-bottom: 12px;
+    margin-bottom: 14px;
+    border-radius: 50%;
+    box-shadow: 0 4px 16px #100824, 0 0 30px rgba(var(--ody-hue-rgb), 0.58);
 }
 
 /* Every world here is cleared: each orbit and tab wears its own chapter's light, not gold. */
@@ -253,9 +301,10 @@
 }
 
 .ody-finale__station-name {
-    max-width: 13ch;
+    max-width: 15ch;
+    text-shadow: 0 2px 3px #0e071c, 0 0 16px #040015, 0 0 7px #040015;
     color: var(--sb-text);
-    font: 600 clamp(0.6875rem, 0.92vw, 0.8125rem) / 1.25 var(--sb-font-display);
+    font: 600 clamp(0.6875rem, 1.02vw, 0.91rem) / 1.25 var(--sb-font-display);
     letter-spacing: 0.01em;
     overflow-wrap: break-word;
     hyphens: auto;
@@ -267,7 +316,8 @@
     align-items: center;
     gap: 2px;
     color: var(--sb-text);
-    font: 600 0.6875rem / 1 var(--sb-font-display);
+    font: 600 clamp(0.6875rem, 0.96vw, 0.875rem) / 1 var(--sb-font-display);
+    text-shadow: 0 1px 5px #070416;
     font-variant-numeric: tabular-nums;
 }
 
@@ -279,8 +329,8 @@
 /* Odyssey's one star (odyssey-shared.css .sb-ody-star), earned: gold. */
 .ody-finale__station-stars .sb-ody-star {
     display: block;
-    width: 11px;
-    height: 11px;
+    width: 1em;
+    height: 1em;
     margin-left: 3px;
 }
 
@@ -298,6 +348,7 @@
 
 .ody-finale .ody-theme-reward--ceremony {
     width: min(39rem, 100%);
+    border-color: rgba(var(--sb-gold-rgb), 0.32);
 }
 
 .ody-finale .ody-theme-reward--ceremony .ody-theme-reward__name {
@@ -310,6 +361,11 @@
     display: flex;
     flex-direction: column;
     gap: clamp(10px, 1.8vh, 18px);
+    padding: clamp(14px, 1.9vh, 24px) clamp(12px, 1.5vw, 26px);
+    background: linear-gradient(110deg, #33275170, #170f295e);
+    border: 1px solid rgba(var(--sb-cream-rgb), 0.16);
+    border-radius: 22px;
+    box-shadow: inset 0 1px 0 #fef4ff0d, 0 8px 26px #06031c40;
     min-width: 0;
     max-width: 600px;
     animation: ody-finale-rise 760ms 1050ms var(--sb-ease-lock) backwards;
@@ -323,9 +379,10 @@
 }
 
 .ody-finale__figures {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px clamp(18px, 2.4vw, 36px);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, auto));
+    gap: 10px 0.6vw;
+    justify-content: space-between;
     margin: 0;
 }
 
@@ -343,8 +400,8 @@
 .ody-finale__figure dt {
     order: 2;
     color: var(--sb-text-faint);
-    font: 600 0.5625rem / 1.3 var(--sb-font-display);
-    letter-spacing: 0.2em;
+    font: 600 clamp(0.55rem, 0.75vw, 0.64rem) / 1.3 var(--sb-font-display);
+    letter-spacing: 0.09em;
     text-transform: uppercase;
 }
 
@@ -430,6 +487,24 @@
     text-align: center;
 }
 
+@keyframes ody-finale-skyline {
+    from { opacity: 0; transform: translate(-50%, -46%); }
+}
+
+/* The outgoing sheet stays beneath the return gate until the world covers it. */
+.ody-finale[data-departing] {
+    z-index: 10047;
+    pointer-events: none;
+}
+
+.ody-finale[data-departing] .ody-finale__content {
+    animation: ody-finale-depart 420ms ease-in forwards;
+}
+
+@keyframes ody-finale-depart {
+    to { opacity: 0; transform: scale(1.035); }
+}
+
 @keyframes ody-finale-fade {
     from { opacity: 0; }
 }
@@ -451,15 +526,27 @@
     to { opacity: 0.95; }
 }
 
-.ody-finale[data-reduced-motion='true'] *,
+.ody-finale[data-reduced-motion='true'][data-departing] .ody-finale__content,
+.ody-finale[data-reduced-motion='true'] [class],
+.ody-finale[data-reduced-motion='true'] *::before,
 .ody-finale[data-reduced-motion='true'] *::after {
     animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .ody-finale *,
+    .ody-finale[data-departing] .ody-finale__content,
+    .ody-finale [class],
+    .ody-finale *::before,
     .ody-finale *::after {
         animation: none;
+    }
+}
+
+@media (max-height: 700px) {
+    .ody-finale {
+        --finale-gap: 12px;
+        --finale-rise: 6vh;
+        padding-block: 14px;
     }
 }
 
@@ -471,6 +558,12 @@
         flex-wrap: wrap-reverse;
         justify-content: center;
         gap: 20px 0;
+    }
+
+    .ody-finale__journey::before {
+        top: 9%;
+        opacity: 0.64;
+        width: 115vw;
     }
 
     .ody-finale__ascent {
@@ -500,6 +593,10 @@
         grid-template-areas: 'head' 'journey' 'summary' 'actions';
     }
 
+    .ody-finale__journey {
+        margin-top: 0;
+    }
+
     .ody-finale__title {
         font-size: clamp(1.75rem, 8.6cqi, 2.6rem);
     }
@@ -524,6 +621,11 @@
 
     .ody-finale__figure {
         align-items: center;
+    }
+
+    .ody-finale__figure dt {
+        max-width: 12ch;
+        text-wrap: balance;
     }
 
     .ody-finale__actions {

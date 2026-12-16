@@ -69,41 +69,53 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
             </div>
         </div>
         <div id="odyssey-chapter-arrival-card" class="odyssey-chapter-arrival-card" aria-live="polite">
-            <div id="odyssey-arrival-kicker" class="odyssey-arrival-kicker">Chapter 1</div>
+            <div class="odyssey-arrival-heading">
+                <span id="odyssey-arrival-kicker" class="odyssey-arrival-kicker">Chapter 1</span>
+                <span id="odyssey-arrival-art" aria-hidden="true"></span>
+            </div>
             <div id="odyssey-arrival-title" class="odyssey-arrival-title">Earth Core</div>
             <div id="odyssey-arrival-subtitle" class="odyssey-arrival-subtitle">Find your first rhythm</div>
         </div>
         <div id="odyssey-level-panel" class="odyssey-level-panel hidden" role="region"
             aria-labelledby="level-panel-name">
-            <div class="level-panel__body">
+            <div class="level-panel__body" id="level-panel-story">
                 <div class="level-panel__head">
+                    <div class="level-panel__scene" id="level-panel-scene" aria-hidden="true"></div>
                     <div id="level-panel-art" class="level-panel__art" aria-hidden="true"></div>
                     <div class="level-panel__titles">
                         <p class="level-panel__eyebrow">
-                            <span id="level-panel-number" class="level-number-badge">Orb 1</span>
+                            <span class="level-number-badge">
+                                <span id="level-panel-number">Orb 1</span>
+                                <span id="level-panel-state"></span>
+                            </span>
                             <span id="level-panel-kind" class="level-kind" hidden></span>
                         </p>
                         <h2 id="level-panel-name">Orb</h2>
                         <p id="level-panel-chapter" class="level-chapter">Chapter 1</p>
-                        <div id="level-panel-stars" class="level-stars" role="img"
-                            aria-label="0 of 3 stars earned">${odysseyStarHtml(false).repeat(3)}</div>
+                        <div class="level-panel__constellation">
+                            <div id="level-panel-stars" class="level-stars" role="img"
+                                aria-label="0 of 3 stars earned">${odysseyStarHtml(false).repeat(3)}</div>
+                            <span id="level-panel-horizon" aria-hidden="true"></span>
+                        </div>
                     </div>
                 </div>
                 <p id="level-panel-description" class="level-description"></p>
-                <div id="level-panel-records"></div>
                 <p id="level-panel-lock" class="level-lock-hint" hidden></p>
                 <p id="level-panel-charm-hint" class="level-charm-hint" hidden></p>
                 <div id="level-panel-objectives" class="level-objectives">
                     <p class="level-goal"><strong>Goal</strong> <span id="level-panel-goal"></span></p>
-                    <p id="level-panel-star-goals-label" class="level-objectives__label">Stars</p>
+                    <p id="level-panel-star-goals-label" class="level-objectives__label">Star goals</p>
                     <ul id="level-panel-star-goals" class="level-star-goals"></ul>
                     <p id="level-panel-rules-label" class="level-objectives__label" hidden>Rules</p>
                     <ul id="level-panel-rules" class="level-rules" hidden></ul>
                     <p id="level-panel-tip" class="level-tip" hidden></p>
                 </div>
+                <div id="level-panel-records"></div>
             </div>
             <div class="level-panel__actions">
                 <button id="level-panel-play-btn" class="level-play-btn">Play</button>
+                <button id="level-panel-fold" type="button" aria-controls="level-panel-story"
+                    aria-expanded="true">View map</button>
                 <ul class="sb-hints level-nav-hint" aria-hidden="true">
                     <li>${keys('←', '◀')}${keys('→', '▶')}Orb</li>
                     <li>${keys('↑', '▲')}${keys('↓', '▼')}Chapter</li>
@@ -121,6 +133,17 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
             </div>
         </div>
     `;
+
+    // On a phone the sheet can cover the orb. Keep its portrait and Play while
+    // exploring, and keep the player's choice as they step between orbs.
+    const fold = overlay.querySelector('#level-panel-fold');
+    fold?.addEventListener('click', () => {
+        const panel = overlay.querySelector('#odyssey-level-panel');
+        const compact = panel.classList.toggle('is-compact');
+        fold.setAttribute('aria-expanded', String(!compact));
+        fold.textContent = compact ? 'Details' : 'View map';
+        overlay.querySelector('#level-panel-story').scrollTop = 0;
+    });
 
     const autoContinueInput = overlay.querySelector('#odyssey-auto-continue');
     if (autoContinueInput) {

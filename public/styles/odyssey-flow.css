@@ -158,7 +158,7 @@
 .ody-flow__recognition-check { display: inline-flex; flex: none; }
 .ody-flow__recognition-check svg { display: block; }
 /* The chapter's stars, counted with Odyssey's one star (odyssey-shared.css .sb-ody-star). */
-.ody-flow__recognition-stars { display: inline-flex; align-items: center; gap: 5px; }
+.ody-flow__recognition-stars { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .ody-flow__eyebrow {
     margin: 0 0 12px;
     color: var(--ody-flow-color);
@@ -334,8 +334,9 @@
 .ody-flow[data-layout='ceremony']::before {
     opacity: 1;
     background:
-        radial-gradient(ellipse 70% 60% at 50% 36%, rgba(14, 11, 32, 0.62), transparent 72%),
-        rgba(6, 5, 16, 0.84);
+        radial-gradient(ellipse 42% 34% at 50% 18%, rgba(var(--ody-light-rgb), 0.13), transparent 94%),
+        radial-gradient(ellipse 62% 74% at 50% 47%, rgba(var(--ody-glass-deep-rgb), 0.99) 38%, transparent 93%),
+        linear-gradient(to bottom, rgba(5, 6, 17, 0.81), rgba(4, 5, 14, 0.74) 45%, rgba(5, 6, 17, 0.94));
     animation: ody-flow-scrim-in 700ms var(--ody-ease) both;
 }
 /* Afterglow: the well just played its showpiece. The scrim dims slowly over its last light and
@@ -345,8 +346,8 @@
 }
 .ody-flow[data-entrance='afterglow'][data-layout='ceremony'] .ody-flow__eyebrow { animation-delay: 360ms; }
 .ody-flow[data-entrance='afterglow'][data-layout='ceremony'] .ody-flow__achievement { animation-delay: 440ms; }
-.ody-flow[data-entrance='afterglow'][data-layout='ceremony'] .ody-flow__stars span {
-    animation-delay: calc(700ms + var(--i, 0) * 170ms);
+.ody-flow[data-entrance='afterglow'][data-layout='ceremony'] .ody-flow__stars {
+    --star-start: 700ms;
 }
 .ody-flow[data-entrance='afterglow'][data-layout='ceremony'] .ody-flow__tally { animation-delay: 940ms; }
 .ody-flow[data-entrance='afterglow'][data-layout='ceremony'] .ody-flow__star-notes { animation-delay: 1080ms; }
@@ -357,8 +358,57 @@
 .ody-flow[data-layout='ceremony'] .ody-flow__achievement {
     animation: ody-flow-hero 820ms 160ms var(--ody-ease-out) backwards;
 }
-.ody-flow[data-layout='ceremony'] .ody-flow__stars span {
-    animation: ody-flow-star 620ms calc(380ms + var(--i, 0) * 170ms) cubic-bezier(0.2, 0.9, 0.1, 1.15) backwards;
+/* Empty seats arrive with the title. Only the earned stars fall into place.
+   The short gold ripple is local to the star and ends before the reward opens. */
+.ody-flow[data-layout='ceremony'] .ody-flow__stars {
+    --star-start: 380ms;
+    align-items: center;
+    font-size: clamp(24px, 4.65vh, 40px);
+    gap: 0.48em;
+}
+.ody-flow__stars span {
+    position: relative;
+    --landing: calc(var(--star-start) + var(--i, 0) * 170ms);
+}
+.ody-flow[data-layout='ceremony'] .ody-flow__stars span:not(.is-earned) {
+    animation: ody-flow-rise 540ms var(--star-start) var(--ody-ease-out) backwards;
+}
+.ody-flow[data-layout='ceremony'] .ody-flow__stars .is-earned {
+    animation: ody-flow-star 690ms var(--landing) var(--ody-ease-out) backwards;
+}
+.ody-flow__stars .is-earned svg {
+    fill: #ffc762;
+    stroke: #fff0bc;
+    stroke-width: 1.25;
+    filter: drop-shadow(0 1px 1px #744116) drop-shadow(0 0 8px #ffae465c);
+}
+@media (min-height: 710px) and (max-height: 850px) {
+    .ody-flow[data-layout='ceremony']:not([data-theme-reward='true']) .ody-flow__art {
+        --orb-art-size: clamp(88px, min(14vh, 30vw), 120px);
+        margin-bottom: 22px;
+    }
+}
+@media (min-height: 710px) {
+    .ody-flow[data-layout='ceremony'] .ody-flow__score { flex-direction: column; gap: 9px; }
+    .ody-flow__stars::before, .ody-flow__stars::after {
+        content: '';
+        height: 1px;
+        width: min(9vw, 106px);
+        background: linear-gradient(90deg, transparent, var(--ody-flow-color));
+        opacity: 0.64;
+    }
+    .ody-flow__stars::after { transform: scaleX(-1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.sb-reduce-flashing) .ody-flow[data-layout='ceremony'][data-reduced-motion='false'] .ody-flow__stars .is-earned::before {
+        content: '';
+        position: absolute;
+        inset: -36%;
+        border-radius: 50%;
+        background: radial-gradient(circle, #ffcf723b 18%, #ffcd6414 51%, #fff2bf88 54%, transparent 57%);
+        animation: ody-star-impact 620ms calc(var(--landing) + 300ms) var(--ody-ease-out) both;
+        pointer-events: none;
+    }
 }
 .ody-flow[data-layout='ceremony'] .ody-flow__tally { animation: ody-flow-rise 520ms 620ms var(--ody-ease-out) backwards; }
 .ody-flow[data-layout='ceremony'] .ody-flow__star-notes { animation: ody-flow-rise 520ms 760ms var(--ody-ease-out) backwards; }
@@ -447,13 +497,18 @@
 .ody-flow[data-layout='scenic'] .ody-flow__portal,
 .ody-flow[data-layout='scenic'] .ody-flow__eyebrow,
 .ody-flow[data-layout='scenic'] .ody-flow__achievement,
-.ody-flow[data-layout='scenic'] .ody-flow__stars,
+.ody-flow[data-layout='scenic'] .ody-flow__score,
 .ody-flow[data-layout='scenic'] .ody-flow__tally,
 .ody-flow[data-layout='scenic'] .ody-flow__star-notes,
 .ody-flow[data-layout='scenic'] .ody-flow__progress,
 .ody-flow[data-layout='scenic'] .ody-flow__preference,
 .ody-flow[data-layout='scenic'] .ody-flow__orb-label,
 .ody-flow[data-layout='scenic'] .ody-theme-reward { display: none; }
+.ody-flow[data-layout='scenic'] .ody-flow__found {
+    justify-content: flex-start;
+    font-size: 0.8rem;
+    margin: 0 0 10px;
+}
 .ody-flow[data-layout='scenic'] .ody-flow__next {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -513,14 +568,67 @@
 .ody-flow[data-layout='scenic'] .sb-btn { min-width: 0; max-width: 100%; white-space: normal; }
 .ody-flow[data-layout='scenic'] .ody-flow__quiet { font-size: 0.78rem; }
 
+/* Across a chapter the travelling brief sits low. Keep the centre of
+   the shot open and the controls on the same line as the travel cue. */
+.ody-flow[data-layout='scenic'][data-crosses-chapter='true']:not([data-chapter-shown])::after {
+    background: radial-gradient(ellipse 66% 63% at 8% 95%, rgba(var(--ody-glass-deep-rgb), 0.58), transparent);
+}
+@media (min-height: 501px) and (min-width: 700px) {
+    .ody-flow[data-layout='scenic'][data-crosses-chapter='true']:not([data-chapter-shown]) .ody-flow__content {
+        width: clamp(418px, 40vw, 560px);
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 8px;
+        row-gap: 10px;
+        padding: 16px 18px 12px;
+        background:
+            linear-gradient(118deg, color-mix(in srgb, var(--ody-flow-color) 13%, transparent), transparent 42%),
+            linear-gradient(90deg, rgba(var(--ody-glass-deep-rgb), 0.9), rgba(var(--ody-glass-deep-rgb), 0.76));
+        border-color: color-mix(in srgb, var(--ody-flow-color) 25%, transparent);
+        border-radius: 14px;
+    }
+    .ody-flow[data-layout='scenic'][data-crosses-chapter='true'] .ody-flow__next {
+        grid-column: 1 / -1;
+        column-gap: 13px;
+    }
+    .ody-flow[data-layout='scenic'][data-crosses-chapter='true']:not([data-chapter-shown]) .ody-flow__actions {
+        margin: 0;
+        padding: 0;
+        gap: 5px;
+        background: none;
+    }
+    .ody-flow[data-layout='scenic'][data-crosses-chapter='true']:not([data-chapter-shown]) .ody-flow__status {
+        margin: 0;
+        color: var(--ody-ink-muted);
+    }
+    .ody-flow[data-layout='scenic'][data-crosses-chapter='true'] .ody-flow__quiet {
+        padding-inline: 12px;
+        font-size: 0.69rem;
+    }
+    .ody-flow[data-layout='scenic'][data-crosses-chapter='true'] .ody-flow__changes {
+        grid-column: 1 / -1;
+        margin: 8px 0 0;
+        line-height: 1.34;
+        color: var(--ody-ink-muted);
+    }
+    .ody-flow[data-layout='scenic'][data-crosses-chapter='true'] .ody-flow__farewell {
+        margin-top: 5px;
+        line-height: 1.4;
+    }
+    .ody-flow[data-layout='scenic'][data-crosses-chapter='true'] .ody-flow__destination { margin-top: 0; }
+}
+
 /* ---- Chapter: an untimed arrival with a breathing light ------------------------- */
 .ody-flow[data-layout='chapter'] {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(220px, 29vw);
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 24vw);
     align-items: end;
     gap: 24px;
     /* No bottom padding: the action bar carries it, so it can stay in view as the story scrolls. */
-    padding: clamp(20px, 4.4vh, 40px) clamp(24px, 7vw, 110px) 0;
+    padding: clamp(20px, 4.4vh, 40px) clamp(24px, 5.6vw, 110px) 0;
 }
 /* The world is the picture. The shade is a pool of the chapter's night where the words stand
    (the lower left) and a smaller one under the breathing light; the sky and the far side of the
@@ -529,14 +637,14 @@
     opacity: 1;
     background:
         radial-gradient(
-            ellipse 62% 74% at 16% 84%,
+            ellipse 52% 80% at 11% 85%,
             rgba(var(--ody-glass-deep-rgb), 0.9) 0%,
             rgba(var(--ody-glass-deep-rgb), 0.78) 46%,
             rgba(var(--ody-glass-deep-rgb), 0.3) 78%,
             rgba(var(--ody-glass-deep-rgb), 0) 100%
         ),
         radial-gradient(
-            ellipse 21% 36% at 81% 58%,
+            ellipse 19% 34% at 83% 56%,
             rgba(var(--ody-glass-deep-rgb), 0.64) 0%,
             rgba(var(--ody-glass-deep-rgb), 0.36) 60%,
             rgba(var(--ody-glass-deep-rgb), 0) 100%
@@ -559,10 +667,10 @@
     content: '';
     position: absolute;
     z-index: -1;
-    inset: -10% 0 0 -6%;
+    inset: -4% 2% 0 -6%;
     border-radius: 30%;
     transform: translateX(-200vw);
-    box-shadow: 200vw 0 120px 40px rgba(var(--ody-glass-deep-rgb), 0.6);
+    box-shadow: 200vw 0 98px 32px rgba(var(--ody-glass-deep-rgb), 0.52);
     pointer-events: none;
 }
 .ody-flow[data-layout='chapter'] .ody-flow__content .sb-btn { text-shadow: none; }
@@ -574,34 +682,73 @@
 .ody-flow[data-layout='chapter'] .ody-flow__preference,
 .ody-flow[data-layout='chapter'] .ody-flow__progress,
 .ody-flow[data-layout='chapter'] .ody-flow__next-label,
-.ody-flow[data-layout='chapter'] .ody-flow__dest-art,
 .ody-flow[data-layout='chapter'] .ody-theme-reward { display: none; }
 .ody-flow[data-layout='chapter'] .ody-flow__content {
     grid-column: 1;
     grid-row: 1;
-    width: min(760px, 100%);
+    width: min(46vw, 720px, 100%);
     margin: 0;
     text-align: left;
     animation: ody-flow-arrive 900ms 200ms var(--ody-ease-out) both;
 }
-.ody-flow[data-layout='chapter'] .ody-flow__eyebrow { animation: ody-flow-rise 700ms 380ms var(--ody-ease-out) backwards; }
-.ody-flow[data-layout='chapter'] .ody-flow__recognition { margin-bottom: clamp(10px, 2vh, 18px); }
-.ody-flow[data-layout='chapter'] .ody-flow__eyebrow { margin-bottom: clamp(6px, 1.4vh, 12px); }
-.ody-flow[data-layout='chapter'] .ody-flow__title {
-    font-size: clamp(1.75rem, min(5vw, 7.4vh), 4rem);
-    animation: ody-flow-hero 1000ms 480ms var(--ody-ease-out) backwards;
+.ody-flow[data-layout='chapter'] .ody-flow__eyebrow {
+    display: flex;
+    align-items: center;
+    gap: clamp(12px, 1.4vw, 28px);
+    margin-bottom: clamp(6px, 1.2vh, 12px);
+    letter-spacing: 0.25em;
+    font-size: clamp(0.7rem, 0.9vw, 0.88rem);
+    color: color-mix(in srgb, var(--ody-flow-color) 86%, white);
+    animation: ody-flow-rise 660ms 280ms var(--ody-ease-out) backwards;
 }
-.ody-flow[data-layout='chapter'] .ody-flow__subtitle { animation: ody-flow-rise 700ms 760ms var(--ody-ease-out) backwards; }
-.ody-flow[data-layout='chapter'] .ody-flow__narrative { animation: ody-flow-rise 800ms 900ms var(--ody-ease-out) backwards; }
+.ody-flow__horizon {
+    flex: 0 1 184px;
+    min-width: 70px;
+    max-width: 42%;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ody-flow-color) 48%, transparent));
+    animation: ody-flow-draw 1050ms 450ms var(--ody-ease-out) backwards;
+}
+.ody-flow__horizon svg { display: block; width: 100%; }
+@keyframes ody-flow-draw { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.ody-flow[data-layout='chapter'] .ody-flow__recognition {
+    margin-bottom: clamp(12px, 2.8vh, 36px);
+    letter-spacing: 0.08em;
+    font-size: 0.66rem;
+    background: rgba(var(--ody-glass-deep-rgb), 0.58);
+    animation: ody-flow-rise 560ms 180ms var(--ody-ease-out) backwards;
+}
+.ody-flow[data-layout='chapter'] .ody-flow__title {
+    font-size: clamp(2.05rem, min(4.55vw, 8.2vh), 5.4rem);
+    line-height: 1.03;
+    letter-spacing: -0.035em;
+    text-shadow: 0 2px 6px rgba(var(--ody-glass-deep-rgb), 0.58),
+        0 0 46px color-mix(in srgb, var(--ody-flow-color) 33%, transparent);
+    animation: ody-flow-hero 1000ms 380ms var(--ody-ease-out) backwards;
+}
+.ody-flow__qualifier {
+    display: block;
+    margin-top: 0.37em;
+    color: color-mix(in srgb, var(--ody-flow-color) 54%, white);
+    font-size: clamp(1.05rem, min(1.9vw, 3.2vh), 2rem);
+    line-height: 1.24;
+    letter-spacing: 0.025em;
+    animation: ody-flow-rise 720ms 550ms var(--ody-ease-out) backwards;
+}
+.ody-flow[data-layout='chapter'] .ody-flow__subtitle { animation: ody-flow-rise 700ms 720ms var(--ody-ease-out) backwards; }
+.ody-flow[data-layout='chapter'] .ody-flow__narrative { animation: ody-flow-rise 800ms 800ms var(--ody-ease-out) backwards; }
 .ody-flow[data-layout='chapter'] .ody-flow__destination,
-.ody-flow[data-layout='chapter'] .ody-flow__changes { animation: ody-flow-rise 700ms 1100ms var(--ody-ease-out) backwards; }
-/* The untimed note rides inside the action bar, so it rises with it. */
-.ody-flow[data-layout='chapter'] .ody-flow__actions { animation: ody-flow-rise 700ms 1250ms var(--ody-ease-out) backwards; }
+.ody-flow[data-layout='chapter'] .ody-flow__changes { animation: ody-flow-rise 700ms 970ms var(--ody-ease-out) backwards; }
+.ody-flow[data-layout='chapter'] .ody-flow__actions { animation: ody-flow-rise 700ms 1100ms var(--ody-ease-out) backwards; }
 /* Arrival focuses the static heading for reading; only actions need the focus ring. */
-.ody-flow__subtitle { margin: clamp(8px, 1.8vh, 16px) 0 0; color: var(--ody-flow-color); font-size: 1.08rem; line-height: 1.5; }
+.ody-flow__subtitle {
+    margin: clamp(10px, 2.2vh, 22px) 0 0;
+    font-weight: 650;
+    font-size: 1.06rem;
+    line-height: 1.4;
+}
 .ody-flow__narrative {
-    max-width: 55ch;
-    margin: clamp(8px, 1.8vh, 16px) 0 0;
+    max-width: 53ch;
+    margin: 4px 0 0;
     color: #e5deeb;
     font-size: 0.95rem;
     line-height: 1.6;
@@ -649,11 +796,36 @@
 .ody-flow__found-hint { color: #c8c0d7; }
 .ody-flow[data-layout='ceremony'] .ody-flow__found { animation: ody-flow-rise 520ms 900ms var(--ody-ease-out) backwards; }
 .ody-flow[data-layout='chapter'] .ody-flow__destination {
-    border-left: 1px solid var(--ody-flow-color);
-    padding-left: 16px;
-    margin-top: clamp(12px, 2.6vh, 24px);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 54px;
+    margin-top: clamp(14px, 2.9vh, 28px);
 }
-.ody-flow[data-layout='chapter'] .ody-flow__changes { margin-left: 0; max-width: 55ch; }
+.ody-flow[data-layout='chapter'] .ody-flow__orb-label {
+    color: color-mix(in srgb, var(--ody-flow-color) 66%, white);
+    font-size: 0.72rem;
+    letter-spacing: 0.115em;
+    font-weight: 650;
+}
+.ody-flow[data-layout='chapter'] .ody-flow__destination:has(.ody-flow__dest-art:not([hidden])) { padding-left: 68px; }
+.ody-flow[data-layout='chapter'] .ody-flow__dest-art {
+    display: block;
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 50px;
+    height: 50px;
+    transform: translateY(-50%);
+    object-fit: cover;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--ody-flow-color) 72%, white);
+    box-shadow: 0 0 0 4px rgba(var(--ody-glass-deep-rgb), 0.75),
+        0 0 0 5px color-mix(in srgb, var(--ody-flow-color) 48%, transparent),
+        0 0 26px color-mix(in srgb, var(--ody-flow-color) 32%, transparent);
+}
+.ody-flow[data-layout='chapter'] .ody-flow__changes { margin: 9px 0 0; max-width: 55ch; color: var(--ody-ink-muted); }
 .ody-flow[data-layout='chapter'] .ody-flow__status:empty { display: none; }
 /* The head is eyebrow → title; what the finished chapter opened is said after its story. */
 .ody-flow[data-layout='chapter'] .ody-flow__next { display: flex; flex-direction: column; align-items: flex-start; }
@@ -677,7 +849,7 @@
     bottom: 0;
     justify-content: flex-start;
     gap: 10px 12px;
-    margin: clamp(14px, 2.6vh, 24px) -16px 0;
+    margin: clamp(8px, 1.8vh, 20px) -16px 0;
     padding: 12px 16px max(clamp(16px, 4.4vh, 40px), env(safe-area-inset-bottom));
 }
 /* A feathered shade, not a box: it is solid under the buttons and fades out only beyond them,
@@ -699,7 +871,7 @@
         linear-gradient(90deg, transparent, #000 56px, #000 52%, transparent);
     mask-composite: intersect;
 }
-.ody-flow[data-layout='chapter'] .ody-flow__breath { flex: 1 1 200px; max-width: 34ch; margin: 0 0 0 6px; text-wrap: balance; }
+.ody-flow[data-layout='chapter'] .ody-flow__breath { flex: 1 1 153px; max-width: 29ch; margin: 0 0 0 6px; text-wrap: balance; }
 .ody-flow[data-layout='chapter'] .ody-breath {
     position: relative;
     isolation: isolate;
@@ -727,6 +899,10 @@
 .ody-flow[data-layout='chapter'] .ody-breath__hint { color: rgba(255, 246, 233, 0.84); }
 
 /* ---- Departing: the visible composition fades in place ------------------------- */
+.ody-flow[data-layout='chapter'][data-departing='true']:not([data-visibility-held='true']) .ody-flow__status {
+    position: absolute;
+    opacity: 0;
+}
 .ody-flow[data-layout][data-departing='true'] .ody-flow__content,
 .ody-flow[data-departing='true'] .ody-flow__portal,
 .ody-flow[data-departing='true'] .ody-breath,
@@ -819,7 +995,39 @@
         rgba(6, 5, 16, 0.42);
     opacity: calc(0.9 - var(--breath) * 0.72);
 }
-.ody-breath[data-world] .ody-breath__track { inset: 10%; }
+.ody-breath[data-world] .ody-breath__track {
+    inset: 10%;
+    box-shadow: inset 0 0 28px color-mix(in srgb, var(--ody-breath-tint) 14%, transparent);
+}
+.ody-breath__track::before,
+.ody-breath__track::after {
+    content: '';
+    position: absolute;
+    inset: -5%;
+    border-radius: 50%;
+    border: 1px solid transparent;
+    border-top-color: color-mix(in srgb, var(--ody-breath-tint) 75%, white);
+    border-bottom-color: color-mix(in srgb, var(--ody-breath-tint) 45%, transparent);
+    transform: rotate(-32deg);
+}
+.ody-breath__track::after {
+    inset: -10%;
+    transform: rotate(27deg);
+    opacity: 0.5;
+}
+.ody-breath__ring::before,
+.ody-breath__ring::after {
+    content: '';
+    position: absolute;
+    left: calc(50% - 3px);
+    top: -4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 0 5px white, 0 0 14px 3px var(--ody-breath-tint);
+}
+.ody-breath__ring::after { top: auto; bottom: -4px; }
 .ody-breath[data-world] .ody-breath__ring {
     inset: 10%;
     transform: scale(calc(0.6 + var(--breath) * 0.4));
@@ -887,8 +1095,14 @@
     from { opacity: 0; transform: translateY(18px) scale(0.96); letter-spacing: 0.02em; filter: blur(6px); }
 }
 @keyframes ody-flow-star {
-    0% { opacity: 0; transform: translateY(-18px) scale(0.2) rotate(-90deg); }
-    70% { opacity: 1; transform: translateY(2px) scale(1.25) rotate(8deg); }
+    0% { opacity: 0; transform: translateY(-1.3em) scale(0.26) rotate(-32deg); }
+    46% { opacity: 1; transform: translateY(0.08em) scale(1.24) rotate(6deg); }
+    75% { transform: translateY(-0.04em) scale(0.98) rotate(-2deg); }
+}
+@keyframes ody-star-impact {
+    0% { opacity: 0; transform: scale(0.32); }
+    26% { opacity: 1; }
+    100% { opacity: 0; transform: scale(1.45); }
 }
 @keyframes ody-flow-depart { to { opacity: 0; transform: translateY(-14px) scale(0.98); } }
 @keyframes ody-flow-dock { from { opacity: 0; transform: translateY(26px) scale(0.98); } }
@@ -936,7 +1150,9 @@
         padding-top: 32px;
     }
     .ody-flow[data-layout='chapter'] .ody-breath { grid-column: 1; grid-row: 1; }
-    .ody-flow[data-layout='chapter'] .ody-flow__content { grid-row: 2; }
+    .ody-flow[data-layout='chapter'] .ody-flow__content { grid-row: 2; width: 100%; }
+    .ody-flow[data-layout='chapter'] .ody-flow__title { font-size: clamp(1.8rem, 8.3vw, 3.2rem); }
+    .ody-flow[data-layout='chapter'] .ody-flow__recognition { font-size: 0.6rem; padding: 4px 6px; gap: 6px; }
     .ody-breath__orb { width: clamp(110px, 30vw, 150px); }
     .ody-breath__hint { display: none; }
     /* A narrow bar keeps to its two buttons: nothing on an arrival counts down, and the note
@@ -945,6 +1161,12 @@
 }
 @media (max-width: 480px) {
     .ody-flow__actions { gap: 8px; }
+    .ody-flow[data-layout='ceremony'] {
+        padding-block: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
+    }
+    .ody-flow[data-layout='ceremony'] .ody-flow__stars { margin-block: 4px; }
+    .ody-flow[data-layout='ceremony'] .ody-flow__primary { flex-basis: 100%; }
+    .ody-flow[data-layout='ceremony'] .ody-flow__quiet { flex: 1 0 auto; }
     /* A phone is touched: its buttons keep their pad caps for a controller, not keyboard caps. */
     .ody-flow .sb-kbd[data-key] { display: none; }
     .ody-flow__primary { min-width: 0; flex: 1 1 150px; padding-inline: 12px; font-size: 0.72rem; }
@@ -1015,6 +1237,21 @@
     .ody-flow[data-layout='ceremony'] .ody-flow__art { display: none; }
 }
 
+@media (max-height: 740px), (max-width: 760px) {
+    .ody-flow[data-layout='chapter'] { padding-top: 14px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__recognition { margin-bottom: 8px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__eyebrow { margin-bottom: 6px; }
+    .ody-flow__horizon { max-width: min(38%, 137px); }
+    .ody-flow[data-layout='chapter'] .ody-flow__subtitle { margin-top: 9px; font-size: 0.96rem; }
+    .ody-flow[data-layout='chapter'] .ody-flow__narrative { font-size: 0.88rem; line-height: 1.42; }
+    .ody-flow[data-layout='chapter'] .ody-flow__destination { margin-top: 10px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__actions { margin-top: 5px; padding-block: 10px max(16px, env(safe-area-inset-bottom)); }
+    /* Keep the button shade below the final line when the gap shrinks. */
+    .ody-flow[data-layout='chapter'] .ody-flow__actions::before { top: -5px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__changes { margin-top: 6px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__breath { display: none; }
+}
+
 /* On short landscape screens, use the width for goals and keep Pause in view. */
 @media (max-height: 500px) and (min-width: 600px) {
     .ody-flow[data-layout='ceremony'],
@@ -1058,11 +1295,33 @@
         padding-top: 12px;
     }
     .ody-flow[data-layout='scenic'] .ody-flow__next { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.1fr); }
-    .ody-flow[data-layout='scenic'] .ody-flow__changes,
-    .ody-flow[data-layout='scenic'] .ody-flow__farewell { grid-column: 3; grid-row: 1 / span 4; margin: 0; }
+    .ody-flow[data-layout='scenic'] .ody-flow__farewell { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
+    .ody-flow[data-layout='scenic'] .ody-flow__changes { grid-column: 3; grid-row: 3 / span 2; margin: 6px 0 0; }
+    .ody-flow[data-layout='scenic'] .ody-flow__farewell { align-self: end; }
     .ody-flow[data-layout='scenic'] .ody-flow__status { margin-top: 6px; }
     .ody-flow[data-layout='chapter'] { padding-top: 14px; }
-    .ody-flow[data-layout='chapter'] .ody-breath { position: sticky; top: 0; align-self: start; }
+    .ody-flow[data-layout='chapter'] {
+        padding: 10px 4vw 0;
+        grid-template-columns: minmax(0, 1fr) 26vw;
+        grid-template-rows: auto;
+        gap: 18px;
+    }
+    .ody-flow[data-layout='chapter'] .ody-flow__content { grid-row: 1; width: min(100%, 590px); }
+    .ody-flow[data-layout='chapter'] .ody-flow__recognition { font-size: 0.59rem; padding: 3px 8px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__title { font-size: clamp(26px, 7.6vh, 36px); }
+    .ody-flow[data-layout='chapter'] .ody-flow__qualifier { font-size: 0.92rem; margin-top: 3px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__changes { max-width: none; font-size: 0.79rem; line-height: 1.35; }
+    .ody-flow[data-layout='chapter'] .ody-flow__subtitle { margin-top: 5px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__destination { margin-top: 6px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__eyebrow { margin-bottom: 3px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__actions { padding-block: 6px max(10px, env(safe-area-inset-bottom)); }
+    .ody-flow[data-layout='chapter'] .ody-breath {
+        grid-column: 2;
+        position: sticky;
+        top: 0;
+        align-self: center;
+        max-width: 100%;
+    }
     .ody-flow[data-layout='chapter'] .ody-breath__orb { width: clamp(96px, 30vh, 140px); }
     .ody-flow[data-layout='chapter'] .ody-breath__hint { display: none; }
 }
@@ -1194,8 +1453,8 @@
     border-radius: 24px;
     border-color: color-mix(in srgb, var(--ody-reward-color) 46%, rgba(255, 246, 233, 0.08));
     background:
-        radial-gradient(ellipse 60% 120% at 0% 50%, color-mix(in srgb, var(--ody-reward-color) 20%, transparent), transparent 70%),
-        linear-gradient(115deg, rgba(24, 19, 40, 0.96), rgba(12, 10, 24, 0.97) 70%);
+        radial-gradient(ellipse 46% 100% at 18% 44%, color-mix(in srgb, var(--ody-reward-color) 34%, transparent), transparent 79%),
+        linear-gradient(112deg, color-mix(in srgb, var(--ody-reward-color) 16%, #121020), #0c0c1a 65%);
     box-shadow:
         0 24px 70px rgba(0, 0, 0, 0.5),
         0 0 0 1px rgba(255, 255, 255, 0.02),
@@ -1242,8 +1501,30 @@
     border: 1px solid color-mix(in srgb, var(--ody-reward-glow) 55%, transparent);
     opacity: 0.4;
 }
-.ody-theme-reward__ring--outer { inset: -20%; opacity: 0.18; border-style: dashed; animation: ody-flow-orbit 36s linear infinite; }
-.ody-theme-reward__sparks { inset: 0; }
+/* Two opposing reflections continue the glass arcs from the map. */
+.ody-theme-reward__ring--outer {
+    inset: -12%;
+    opacity: 0.93;
+    border: 0;
+    background: conic-gradient(from 25deg, transparent 4%, var(--ody-reward-glow) 20%, transparent 36% 54%, var(--ody-reward-glow) 70%, transparent 86%);
+    mask-image: radial-gradient(closest-side, transparent 96%, black 97% 98%, transparent 100%);
+    animation: ody-flow-orbit 24s linear infinite;
+}
+.ody-theme-reward--ceremony .ody-theme-reward__art::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    pointer-events: none;
+    box-shadow: inset 0 -7px 12px #0e072560, inset 0 2px 6px #ffffffe0;
+    background:
+        radial-gradient(ellipse 10% 7% at 26% 17%, #fffefaed, transparent),
+        radial-gradient(ellipse 68% 53% at 34% -4%, #fff9, transparent 70%),
+        radial-gradient(circle at 48% 42%, transparent 55%, #c4f1ff33 66%, transparent 68%);
+}
+/* Distances are relative to the artwork. Percent transforms on each
+   five-pixel spark left them hidden behind the picture. */
+.ody-theme-reward__sparks { inset: 0; container-type: inline-size; }
 .ody-theme-reward__spark {
     position: absolute;
     top: 50%;
@@ -1315,6 +1596,7 @@
 .ody-theme-reward--ceremony[data-celebrating='true'] .ody-theme-reward__spark {
     animation: ody-reward-spark 1400ms calc(1050ms + var(--spark-delay, 0ms)) var(--ody-ease-out, ease-out) both;
 }
+html.sb-reduce-flashing .ody-theme-reward--ceremony .ody-theme-reward__sparks { display: none; }
 .ody-theme-reward--ceremony[data-celebrating='true']::after { animation: ody-reward-light 1500ms 1150ms ease-out both; }
 .ody-theme-reward--ceremony[data-celebrating='true'] .ody-theme-reward__copy > * {
     animation: ody-flow-rise 620ms 1150ms var(--ody-ease-out, ease-out) backwards;
@@ -1334,9 +1616,9 @@
     100% { opacity: 0.4; transform: scale(1); border-width: 1px; }
 }
 @keyframes ody-reward-spark {
-    0% { opacity: 0; transform: rotate(var(--spark-angle, 0deg)) translateX(30%) scale(0.4); }
-    18% { opacity: 1; }
-    100% { opacity: 0; transform: rotate(var(--spark-angle, 0deg)) translateX(var(--spark-reach, 100%)) scale(1); }
+    0% { opacity: 0; transform: rotate(var(--spark-angle, 0deg)) translateX(44cqi) scale(0.4); }
+    26% { opacity: 1; }
+    100% { opacity: 0; transform: rotate(var(--spark-angle, 0deg)) translateX(var(--spark-reach, 72cqi)) scale(0.38); }
 }
 @keyframes ody-reward-meter { from { transform: scaleX(var(--meter-from, 0)); } }
 @keyframes ody-reward-eq { from { transform: scaleY(0.35); } to { transform: scaleY(2.6); } }
@@ -1569,6 +1851,25 @@
     color: rgba(255, 246, 233, 0.9);
     text-wrap: balance;
 }
+/* Eight points of light above the campaign's last clear. Keep the actual goal
+   underneath, even when it was an earlier chapter that completed the journey. */
+.odyssey-goal-word[data-finale]::before {
+    content: '';
+    width: min(83%, 168px);
+    height: 12px;
+    background:
+        linear-gradient(90deg, #ffae79, #9be9ff 22%, #d7ffc6 33%, #f6e2fc 50%, #beafff 74%, #ff98cf);
+    mask: radial-gradient(circle closest-side, #000 50%, #0007 65%, transparent) left / 12.5% 100% repeat-x;
+}
+
+.odyssey-goal-word[data-finale] .odyssey-goal-word__title {
+    max-width: 10ch;
+    color: var(--sb-gold, #ffdb95);
+    font-size: clamp(17px, calc(var(--board-width, 300px) * 0.102), 34px);
+    white-space: normal;
+    text-wrap: balance;
+}
+
 @keyframes ody-goal-word-in {
     from { opacity: 0; transform: translate(-50%, -50%) scale(0.86); }
     60% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }

@@ -149,11 +149,62 @@ export function closingSkyColour({
         .add(mix(vec3(1.0, 0.80, 0.50), vec3(1.0, 0.95, 0.88), disk).mul(razor).mul(disk.mul(0.9).add(0.5)).mul(gain));
     // Outside it, what has already passed: the same arcs again, fainter and redder, dying away.
     const after = arcs.mul(exp(max(x.sub(1.5), 0.0).mul(-0.32))).mul(smoothstep(1.2, 2.4, x)).mul(0.10);
+    // A final delayed image of the sky just outside the closing ring.
+    // The amber disc and indigo arm wind at the same rate as the stars.
+    // Keep an angular width as the primary tightens into a single point.
+    const lag = x.sub(closed.mul(1.7).add(0.7)).sub(cloud.mul(0.45)).toVar();
+    const grain = fine.mul(0.65).add(arcs).add(0.22);
+    const thread = exp(sq(lag).mul(-11)).mul(grain);
+    const spill = exp(sq(lag).mul(-0.25)).mul(cloud).mul(0.36);
+    // The last light to turn the corner is the disk. Its reflection
+    // stretches further round as the primary contracts, then sinks into
+    // the same violet as the first room's tide.
+    const amber = exp(sq(lag.sub(0.63)).mul(-4.2)).mul(cloud).mul(disk)
+        .mul(smoothstep(0.3, 0.92, closed))
+        .mul(grain);
+    const echo = mix(vec3(0.42, 0.30, 0.95), vec3(1.0, 0.48, 0.13), disk.mul(0.75).add(0.25))
+        .mul(thread.add(spill)).mul(closed).mul(smoothstep(0.0, 1.0, x));
     // Inside it the dark the eye is falling into: never dead black, a deep violet stirring slowly.
     const deep = N(vec3(cphi.mul(1.4), sphi.mul(1.4), log(theta.add(0.03)).mul(1.3).sub(phase.mul(V.stir))));
+    // Light arriving by a longer path. A thin blue sheet splits from
+    // the warm side first, then curls into the receding point. Use the
+    // same periodic angular coordinates as the sky to avoid a cut at π.
+    const sector = sq(cphi).sub(sq(sphi)).mul(cloud.sub(0.45)).toVar();
+    const arc = x.sub(1.02).add(sector.mul(0.86)).sub(cloud.mul(0.21)).toVar();
+    const strands = exp(sq(arc).mul(-43)).mul(arcs.add(0.18))
+        .add(exp(sq(arc.sub(0.39)).mul(-26)).mul(fine.add(0.10)));
+    const refraction = mix(vec3(0.10, 0.54, 1.0), vec3(1.0, 0.31, 0.08), disk)
+        .mul(strands).mul(smoothstep(0.018, 0.18, ring)).mul(0.64);
+    // Expand the two compressed sectors into caustics that trail the
+    // contracting ring. Their radial coordinate follows the closing sky.
+    const arm = cloud.mul(0.38).add(deep.mul(0.62)).toVar();
+    const veil = smoothstep(0.45, 0.85, arm).mul(smoothstep(0.04, 0.26, theta))
+        .mul(smoothstep(-1.0, 1.8, x)).mul(closed);
+    const sweep = mix(vec3(0.036, 0.039, 0.16), vec3(0.25, 0.046, 0.022), disk)
+        .mul(veil).mul(arcs.mul(0.48).add(0.44));
+    // The disk and the opposite arm of the galaxy wind into the same
+    // image. Bend their light round the axis in log radius so the
+    // filaments shrink with the sky. Unit vectors keep the wrap invisible.
+    const curl = log(theta.add(0.046)).mul(1.95).add(cloud.mul(0.25)).add(closed.mul(1.6))
+        .toVar();
+    const tangent = cphi.mul(cos(curl)).sub(sphi.mul(sin(curl))).toVar();
+    const side = sphi.mul(cos(curl)).add(cphi.mul(sin(curl))).toVar();
+    const lane = tangent.add(deep.sub(0.5).mul(0.36)).toVar();
+    const trail = exp(sq(lane).mul(-30)).mul(0.32)
+        .add(exp(sq(lane.sub(0.09)).mul(-510)).mul(0.72))
+        .add(exp(sq(lane.add(0.18)).mul(-940)).mul(0.35));
+    const filaments = mix(vec3(0.105, 0.32, 0.97), vec3(1, 0.37, 0.10), smoothstep(-0.74, 0.74, side))
+        .mul(trail).mul(cloud.mul(0.84).add(0.16)).mul(arcs.mul(0.24).add(0.32))
+        .mul(smoothstep(0.04, 0.31, theta))
+        .mul(smoothstep(-1.6, 1.7, x))
+        .mul(closed);
     const abyss = vec3(0.0035, 0.0018, 0.0090)
         .add(vec3(0.020, 0.006, 0.050).mul(smoothstep(0.45, 0.85, deep)).mul(smoothstep(0.02, 0.25, theta)));
-    return sky.add(vec3(0.80, 0.26, 0.20).mul(after)).add(abyss);
+    return sky.add(vec3(0.80, 0.26, 0.20).mul(after)).add(echo).add(vec3(0.87, 0.29, 0.08).mul(amber))
+        .add(refraction)
+        .add(filaments)
+        .add(sweep)
+        .add(abyss);
 }
 
 export default closingSkyColour;

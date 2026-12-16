@@ -17,6 +17,8 @@
 export const STAR_LANDING = Object.freeze({
     durationMs: 560,
     staggerMs: 150,
+    /** Fraction of a drop at which the star touches the glass. */
+    touchdown: 0.7,
     /** How far above its seat a star starts, in glass radii. */
     drop: 2.2,
     /** How big it swells as it lands (its settled size is 1). */
@@ -41,11 +43,15 @@ export function starLandingPose(elapsedMs, slot) {
     if (t >= 1) return { scale: 1, lift: 0 };
     const fall = 1 - (1 - t) ** 3;
     // Up to its swell as it touches down (t = 0.7), then settling to its own size.
-    const land = t < 0.7
-        ? (t / 0.7) ** 0.6 * STAR_LANDING.swell
-        : STAR_LANDING.swell - (STAR_LANDING.swell - 1) * (1 - (1 - (t - 0.7) / 0.3) ** 2);
+    const { touchdown, swell } = STAR_LANDING;
+    const land = t < touchdown
+        ? (t / touchdown) ** 0.6 * swell
+        : 1 + (swell - 1) * ((1 - t) / (1 - touchdown)) ** 2;
     return { scale: land, lift: STAR_LANDING.drop * (1 - fall) };
 }
+
+/** The camera and travelling light use the same minimum journey times. */
+export const JOURNEY_RIDE_MIN_MS = Object.freeze({ orb: 1500, chapter: 2200 });
 
 /** The rail's ripple: its width (world units) and how its light rises and dies. */
 export const RAIL_RIPPLE = Object.freeze({
@@ -61,7 +67,7 @@ export const RAIL_RIPPLE = Object.freeze({
 
 /**
  * Where a ripple is and how bright, `elapsed` seconds into it.
- * @param {{from: number, to: number, elapsed: number, duration: number, strength: number}} ripple
+ * @param {{from: number, to: number, elapsed: number, duration: number, strength: number, unveiling?: boolean}} ripple
  *   path positions (0..1), seconds
  * @param {number} arcLength the path's length in world units
  * @returns {{head: number, strength: number, arrived: boolean, done: boolean}} `head` in world
@@ -76,7 +82,7 @@ export function resolveRailRipple(ripple, arcLength) {
     }
     const t = Math.min(1, raw);
     // Away fast, arriving gently: the light leads the ride and waits for it at the orb.
-    const eased = 1 - (1 - t) ** 2.4;
+    const eased = 1 - (1 - t) ** (ripple.unveiling ? 1.65 : 2.4);
     const fadeIn = Math.min(1, t / RAIL_RIPPLE.fadeIn);
     const after = Math.max(0, ripple.elapsed - ripple.duration);
     const fadeOut = Math.max(0, 1 - after / RAIL_RIPPLE.fadeOutSeconds);
@@ -103,11 +109,13 @@ export function railRippleDurationMs(from, to, arcLength) {
  * @param {number} run.fromId the orb the light leaves
  * @param {number} run.toId the orb it runs to
  * @param {number} [run.delayMs]
+ * @param {'orb'|'chapter'} [run.ride] Which camera move follows the clear, if any.
+ * @param {boolean} [run.unveiling] Newly unlocked section, lit as the light moves along it.
  * @param {boolean} [run.reducedMotion]
  * @returns {boolean} whether the light set off
  */
 export function lightRailAhead(board, {
-    fromId, toId, delayMs = 0, reducedMotion = false,
+    fromId, toId, delayMs, ride, reducedMotion = false, unveiling = false,
 } = {}) {
     const nodes = board?.nodeManager;
     const rail = board?.pathRenderer;
@@ -116,11 +124,38 @@ export function lightRailAhead(board, {
         const from = Number.isFinite(fromId) ? nodes.getNodePathPosition?.(fromId) : null;
         const to = Number.isFinite(toId) ? nodes.getNodePathPosition?.(toId) : null;
         if (!Number.isFinite(from) || !Number.isFinite(to) || from === to) return false;
+        const arc = rail.pathCurve?.getLength?.() || 2500;
+        let durationMs = railRippleDurationMs(from, to, arc);
+        if (unveiling && ride) {
+            const measured = board.computeTravelDuration?.(from, to) || 0;
+            const travel = Math.max(JOURNEY_RIDE_MIN_MS[ride], measured);
+            if (ride === 'chapter') {
+                // The chapter camera keeps going past the glass. On a
+                // short approach the extra framing time used to put the
+                // crest of the pulse behind the eye. Use the actual rail
+                // length there. The breach and plunge keep their own pace.
+                let approach = travel;
+                if (measured > 0 && measured < JOURNEY_RIDE_MIN_MS.orb) {
+                    // The last Core view parks back from the vent. Give
+                    // the eye time to clear the steam before the swell
+                    // peaks, without moving the start of the lit ribbon.
+                    const eye = board.cameraController?.getCurrentPosition?.();
+                    const start = Number.isFinite(eye) ? Math.min(eye, from) : from;
+                    approach = Math.min(railRippleDurationMs(start, to, arc), travel);
+                }
+                durationMs = 0.56 * approach;
+            } else {
+                durationMs = travel * 0.83;
+            }
+        }
+        const lastTouch = 2 * STAR_LANDING.staggerMs + STAR_LANDING.touchdown * STAR_LANDING.durationMs;
         return rail.playRipple({
             from,
             to,
-            delayMs,
-            durationMs: railRippleDurationMs(from, to, rail.pathCurve?.getLength?.() || 2500),
+            delayMs: delayMs ?? (unveiling ? lastTouch : 0),
+            durationMs,
+            width: Math.min(RAIL_RIPPLE.width, Math.max(1.6, Math.abs(to - from) * arc * 0.105)),
+            unveiling,
             onArrive: () => nodes.pulseNode?.(toId, 1000, 0.12),
         });
     } catch (error) {

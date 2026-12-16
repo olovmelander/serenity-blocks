@@ -46,6 +46,7 @@ import {
     neonAtmosphere, neonCityPos, neonGlow, neonIgnition, neonPortalMask, neonPortalOpacity,
 } from './odyssey-neon-light.tsl.js';
 import { neonSkyLite } from './odyssey-neon-sky.tsl.js';
+import { trainCarGeometry } from './odyssey-transit-geometry.js';
 import { hash21 } from './odyssey-tsl-noise.js';
 
 /** The structure's measures (corridor units). */
@@ -136,7 +137,7 @@ export function createNeonTrain(N) {
 
     // ── The cars ──
     const carCount = lines.reduce((sum, line) => sum + line.cars, 0);
-    const carGeometry = new THREE.BoxGeometry(1, 1, 1);
+    const carGeometry = trainCarGeometry();
     const carLook = new Float32Array(carCount * 4); // line, car index, cars in the train, seed
     // Each line's nose along the boulevard and its height (parked below the world between trains).
     const uNose = lines.map(() => uniform(new THREE.Vector2(0, SS.parkedY)));
@@ -171,18 +172,30 @@ export function createNeonTrain(N) {
         const n = nCar;
         const st = uv();
         const dirSign = mix(float(lines[0].dir), float(lines[lines.length - 1].dir), step(0.5, aCar.x));
-        const isSide = step(0.5, abs(n.x));
-        const isRoof = step(0.5, n.y);
-        const isEnd = step(0.5, abs(n.z));
+        const isSide = step(0.707, abs(n.x));
+        const isRoof = step(0.707, n.y);
+        const isEnd = step(0.707, abs(n.z));
         const ign = neonIgnition(N, pc);
         // A band of lit windows down each side, a door's dark pillar between them.
         const along = st.x.mul(T.carLength);
-        const pillar = step(0.16, fract(along.div(2.5)));
+        const bay = fract(along.div(2.5));
+        const pillar = smoothstep(0.12, 0.19, bay).mul(float(1).sub(smoothstep(0.95, 1, bay)));
         const bandY = smoothstep(0.42, 0.47, st.y).mul(float(1.0).sub(smoothstep(0.8, 0.85, st.y)));
         const rider = hash21(vec2(floor(along.div(2.5)), aCar.w)).mul(0.5).add(0.5);
-        const windows = vec3(1.0, 0.86, 0.62).mul(bandY).mul(pillar).mul(rider)
+        // As the ignition sweeps past, it travels down the carriage
+        // windows and catches the pillars separating each compartment.
+        const wake = vec3(0.44, 0.92, 1.0).mul(bandY).mul(isSide)
+            .mul(ign.front)
+            .mul(pillar.mul(0.64).add(0.36));
+        const seat = vec2(bay.sub(rider.mul(0.57).add(0.12)), st.y.sub(0.56)).mul(vec2(1.0, 1.26));
+        const headShade = float(1).sub(smoothstep(0.072, 0.115, seat.length()));
+        const shoulder = float(1).sub(smoothstep(0.12, 0.2, abs(seat.x))).mul(float(1).sub(smoothstep(0.45, 0.52, st.y)));
+        const cabin = float(1).sub(max(headShade, shoulder).mul(0.82).mul(step(0.64, rider)));
+        const windows = mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.61, 0.31), ign.front)
+            .mul(bandY).mul(pillar).mul(rider)
             .mul(isSide)
-            .mul(0.85);
+            .mul(cabin)
+            .mul(st.y.mul(0.46));
         // A stripe of the line's colour under the windows.
         const stripeCol = mix(vec3(1.0, 0.25, 0.6), vec3(0.1, 0.85, 1.0), step(0.5, aCar.x));
         const stripe = smoothstep(0.26, 0.29, st.y).mul(float(1.0).sub(smoothstep(0.33, 0.36, st.y))).mul(isSide);
@@ -191,7 +204,7 @@ export function createNeonTrain(N) {
         // down on the trains: a dark roof made them black slugs).
         const skylight = float(1.0).sub(smoothstep(0.2, 0.26, abs(st.x.sub(0.5)))).mul(isRoof)
             .mul(step(0.1, fract(st.y.mul(6.0))))
-            .mul(0.62);
+            .mul(0.24);
         // Lamps: white on the leading end of the first car, red on the trailing end of the last.
         const leading = step(0.5, n.z.mul(dirSign));
         const first = step(aCar.y, 0.5);
@@ -203,12 +216,23 @@ export function createNeonTrain(N) {
         const tail = vec3(1.0, 0.07, 0.04).mul(lampSpot).mul(isEnd).mul(float(1.0).sub(leading))
             .mul(last)
             .mul(1.6);
-        const shell = vec3(0.05, 0.055, 0.07);
+        const door = float(1).sub(smoothstep(0.033, 0.052, abs(abs(st.x.sub(0.5)).sub(0.289))));
+        const coach = vec3(0.096, 0.12, 0.17).mul(float(1).sub(door.mul(isSide).mul(0.61)));
+        const cab = bandY.mul(isEnd).mul(float(1).sub(smoothstep(0.25, 0.39, abs(st.x.sub(0.5)))));
+        const shell = mix(coach, vec3(0.012, 0.026, 0.046), cab);
+        const glass = smoothstep(0.24, 0.31, abs(st.x.sub(0.5))).mul(isRoof);
+        const city = neonGlow(N, pc, 0).mul(0.21).add(stripeCol.mul(0.13));
+        const reflection = city.mul(cab.add(glass).add(isSide.mul(0.26)));
+        const headboard = cab.mul(first.add(last)).mul(smoothstep(0.63, 0.79, st.y));
         const sky = neonSkyLite(N.sky, vec3(n.x, n.y.add(0.5), n.z).normalize()).mul(0.7);
-        const lights = windows.add(stripeCol.mul(stripe).mul(0.8)).add(vec3(1.0, 0.9, 0.75).mul(skylight)).add(head).add(tail)
+        const lights = windows.add(wake).add(stripeCol.mul(stripe.add(headboard)).mul(0.8))
+            .add(reflection).add(stripeCol.mul(door).mul(isSide).mul(0.13))
+            .add(vec3(1.0, 0.9, 0.75).mul(skylight))
+            .add(head)
+            .add(tail)
             .mul(ign.level.mul(0.4).add(0.6))
             .mul(N.seamReveal);
-        return neonAtmosphere(N, shell.mul(sky).add(lights), pc, vec3(0.0, 0.0, 0.0));
+        return neonAtmosphere(N, shell.mul(sky.add(0.18)).add(lights), pc, vec3(0.0, 0.0, 0.0));
     })();
     carMaterial.opacityNode = neonPortalOpacity(N, materialOpacity, pcCar);
     carMaterial.alphaTest = 0.005;

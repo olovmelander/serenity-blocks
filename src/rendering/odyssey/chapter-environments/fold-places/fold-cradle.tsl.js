@@ -117,7 +117,24 @@ export function placeCradle({
         // Dust: near black, warmer where it thins, a backlit volumetric sheen through its wisps.
         const dust = mix(vec3(0.0035, 0.0018, 0.0016), vec3(0.012, 0.006, 0.006), erode.add(wisp.mul(0.4)).add(0.5))
             .add(rose.mul(0.009).mul(nearTip.add(rimIn.mul(0.4))));
-        const lit = dust.add(mix(gold, vec3(1.0, 0.92, 0.80), nearTip).mul(rim).mul(0.62)
+        // Light filters down from a newborn star into the cracks below
+        // its own tip. The slow swell dies away inside the pillar.
+        const fibre = smoothstep(0.015, 0.23, wisp.add(erode.mul(0.32)));
+        const ember = fibre.mul(nearTip).mul(rimIn).mul(ignite.mul(0.9).add(0.17));
+        // Cut the dark pillars into fluted, translucent shoulders. The
+        // gas curls up the wall just beyond the opaque silhouette.
+        const rib = wisp.add(erode.mul(0.47)).add(lump.mul(0.21)).toVar();
+        const fissure = float(1).sub(smoothstep(0.0, 0.064, abs(rib))).mul(smoothstep(0.04, 0.7, rimIn));
+        const opal = mix(teal, rose, ch2).mul(0.050).mul(smoothstep(-0.15, 0.33, rib));
+        const burn = mix(rose, gold, side).mul(fissure).mul(ignite.mul(0.17).add(0.034));
+        const skin = opal.add(burn).mul(side.add(0.24));
+        const plume = smoothstep(-0.09, 0.05, d).mul(float(1).sub(smoothstep(0.10, 0.94, d)))
+            .mul(nearFade).mul(stands)
+            .mul(nearTip)
+            .mul(smoothstep(-0.08, 0.34, rib))
+            .mul(smoothstep(0.02, 0.22, hw));
+        acc.addAssign(mix(teal, gold, side).mul(plume.mul(0.31)).mul(through));
+        const lit = dust.add(skin).add(rose.mul(ember.mul(0.26))).add(mix(gold, vec3(1.0, 0.92, 0.80), nearTip).mul(rim).mul(0.62)
             .mul(toLight.mul(0.6).add(0.4)));
         // Farther pillars sink into the nebula's glow.
         const haze = float(1).sub(exp(t.mul(-V.haze)));
@@ -155,9 +172,13 @@ export function placeCradle({
     const seams = sq(sq(float(1).sub(abs(fold.mul(2).sub(1))))).mul(warmth).mul(0.5).mul(float(1).sub(lanes));
     // Cool where the light does not reach (teal in the shadowed folds), warm toward it.
     const cool = teal.mul(smoothstep(0.45, 0.75, fold)).mul(float(1).sub(toLight)).mul(0.10);
-    const nebula = vec3(0.012, 0.006, 0.018)
+    const drift = N(qr.mul(11.9).add(fold.mul(2.6)).add(vec3(0, tm.mul(-0.031), 7.3)));
+    const freeze = smoothstep(0.30, 0.75, fold.add(drift.mul(0.37)).sub(lanes.mul(0.7)));
+    const nebula = vec3(0.005, 0.008, 0.025)
+        .add(teal.mul(freeze).mul(float(1).sub(gas)).mul(0.32))
+        .add(rose.mul(smoothstep(0.45, 0.89, drift)).mul(seams).mul(0.26))
         .add(cool)
-        .add(body.mul(bright).mul(0.34))
+        .add(body.mul(bright).mul(freeze.mul(0.26).add(0.12)))
         .add(gold.mul(seams).mul(0.18))
         .add(vec3(1.0, 0.78, 0.56).mul(sq(sq(toLight))).mul(0.10));
     // Far stars through the gaps: small points, few.

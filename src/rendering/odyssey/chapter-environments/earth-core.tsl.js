@@ -33,6 +33,9 @@ import {
     cameraPosition,
     clamp,
     cos,
+    cross,
+    dFdx,
+    dFdy,
     dot,
     exp,
     float,
@@ -71,6 +74,7 @@ import {
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
+import { BASALT_FACES, BASALT_POINTS } from './earth-core-basalt.js';
 import {
     fbm3, hash21, noise3, ridged3, snoise3,
 } from './shared/odyssey-tsl-noise.js';
@@ -211,6 +215,41 @@ function _getBakedNoise01Sampler() {
  */
 export function earthCoreNoise01() {
     return EARTH_CORE_BAKE_NOISE ? _getBakedNoise01Sampler() : noise3;
+}
+
+/**
+ * Height and fractures in rock space. Derivatives turn the same height
+ * samples into a surface gradient in lighting space, even around the shaft
+ * and on the rotating geodes. The determinant handles either winding.
+ */
+export function basaltSurface(pattern, point, normal, noise, scale = 1) {
+    const p = pattern.mul(scale);
+    const beds = noise(p.mul(vec3(0.19, 0.065, 0.19)));
+    const flakes = noise(p.mul(vec3(0.47, 0.76, 0.47)));
+    const chips = noise(p.mul(1.86));
+    const plates = beds.mul(0.6).add(flakes.mul(0.4));
+    const fault = noise(p.mul(vec3(0.175, 0.102, 0.175)).add(flakes.mul(0.24)).add(chips.mul(0.074)));
+    const width = abs(fault.sub(0.5));
+    const split = oneMinus(smoothstep(0.002, 0.046, width)).mul(smoothstep(0.39, 0.61, plates));
+    const stepHeight = smoothstep(0.455, 0.54, flakes).mul(0.12);
+    const relief = beds.add(flakes.mul(0.66)).add(chips.mul(0.135))
+        .add(stepHeight).sub(split.mul(0.092))
+        .div(scale);
+    const dx = dFdx(point);
+    const dy = dFdy(point);
+    const a = cross(dy, normal);
+    const b = cross(normal, dx);
+    const det = dot(dx, a);
+    const slope = a.mul(dFdx(relief)).add(b.mul(dFdy(relief)))
+        .mul(det.div(max(det.mul(det), 1e-12)));
+    // Dampen subpixel chips where a footprint spans several flakes.
+    const detail = oneMinus(smoothstep(0.13, 0.62, max(length(dx), length(dy)).mul(scale)));
+    const rockNormal = normalize(normal.sub(slope.mul(detail.mul(0.6).add(0.13))));
+    const rough = smoothstep(0.25, 0.72, plates).mul(1.21).add(0.34)
+        .mul(chips.mul(1.12).add(0.44));
+    return {
+        rockNormal, plates, rough, split,
+    };
 }
 
 /**
@@ -364,6 +403,33 @@ function lavaPlateField(p) {
     return { edge: sqrt(f2).sub(sqrt(f1)), cellId };
 }
 
+// One site per patch of crust. Both shader stages use this exact clock and
+// edge window so the shoulder rises and breaks where the hot skin opens.
+function lavaBlister(xz, time) {
+    const bp = xz.div(7.5);
+    const bc = floor(bp);
+    const jitter = vec2(hash21(bc), hash21(bc.add(vec2(7.1, 3.3))));
+    const local = fract(bp).sub(0.5);
+    const delta = local.sub(jitter.sub(0.5).mul(0.4)).mul(7.5);
+    const radius = jitter.y.mul(0.94).add(1.22);
+    const phase = fract(time.div(jitter.x.mul(5.0).add(4.0)).add(jitter.y.mul(7.0)));
+    const alive = step(0.55, hash21(bc.add(vec2(13.7, 1.9))))
+        .mul(oneMinus(smoothstep(0.38, 0.5, max(abs(local.x), abs(local.y)))));
+    const rise = smoothstep(0.09, 0.61, phase);
+    const melt = smoothstep(0.59, 0.648, phase);
+    const swell = rise.mul(oneMinus(melt));
+    const distance = length(delta).div(radius);
+    const dome = oneMinus(smoothstep(0, rise.mul(0.57).add(0.48), distance));
+    const after = smoothstep(0.6, 1, phase);
+    const wake = distance.sub(after.mul(1.3).add(0.53));
+    const rim = oneMinus(smoothstep(0, 0.29, abs(wake))).mul(melt).mul(oneMinus(after));
+    const height = dome.mul(swell).add(rim.mul(0.42)).mul(radius).mul(0.78)
+        .mul(alive);
+    return {
+        alive, height, distance, swell, rise, phase, after, wake, melt,
+    };
+}
+
 // ── Opaque molten LAVA LAKE (the camera looks ACROSS it) ─────────────────────────
 //
 // THE #1 FIX. The old additive vertex-displaced PlaneGeometry seen edge-on read as a
@@ -418,10 +484,11 @@ export function createLavaFloorTSL(uTime, uPulseIntensity = uniform(0), uDescent
     // All in the lake's own XZ (the chapter group's). A build without them keeps the old graph.
     const uFountain = options.uFountain ?? null;
     const uFountainB = options.uFountainB ?? null;
+    const uFissure = options.uFissure ?? null;
     const uPlate = options.uPlate ?? null;
     const uActivity = options.uActivity ?? null;
-    // GENESIS PASS: crust plates with incandescent seams in the near/mid field (High tier only;
-    // build-time, so the other tiers compile the unchanged graph).
+    // High builds moving plates and raised blisters. Low and Medium use
+    // a cheaper set of fissures cut along the two main currents.
     const crustPlates = options.crustPlates === true;
 
     // MOLTEN BASINS (plan: legacy-floor revival). Designated pools along the rail where
@@ -463,6 +530,22 @@ export function createLavaFloorTSL(uTime, uPulseIntensity = uniform(0), uDescent
         displacement = displacement.add(exp(domeD.mul(domeD).mul(0.7).negate()).mul(uFountain.w)
             .mul(uFountainB.x.mul(0.035).add(0.75)));
     }
+    if (crustPlates) {
+        if (uFissure) {
+            const offset = posL.xz.sub(uFissure.xy);
+            displacement = displacement.add(exp(dot(offset, offset).mul(-0.31)).mul(uFissure.w).mul(1.37));
+        }
+        const blister = lavaBlister(posL.xz, uTime);
+        displacement = displacement.add(blister.height.mul(rimFalloff));
+        // A liquid mound and an outward travelling wake at each actual strike.
+        for (const fall of options.falls ?? []) {
+            if (!fall.impact) continue;
+            const r = length(posL.xz.sub(vec2(fall.impact.x, fall.impact.z))).div(fall.width);
+            const reach = oneMinus(smoothstep(0, 2.85, r));
+            const wave = sin(r.mul(7.7).sub(uTime.mul(3.2)).add(fall.seed * 8));
+            displacement = displacement.add(wave.mul(0.62).add(0.5).mul(reach));
+        }
+    }
     const displaced = vec3(posL.x, posL.y.add(displacement), posL.z);
 
     const vPos = varying(displaced);
@@ -483,7 +566,11 @@ export function createLavaFloorTSL(uTime, uPulseIntensity = uniform(0), uDescent
     // HEAT SHIMMER (masterpiece pass, 2026-11-17). Looking across the lake, the far melt is seen
     // through a hundred units of rising hot air: the pattern itself wobbles there, a fine fast
     // ripple that grows with distance (nothing at the eye's feet), so the far shore trembles.
-    const shimmerDist = smoothstep(35.0, 150.0, length(vPos.sub(cameraPosition)));
+    // The displaced surface is in lake space. Measure from the world
+    // eye after both the lake and the chapter have been placed.
+    const fromEye = positionWorld.sub(cameraPosition);
+    const camDist = length(fromEye);
+    const shimmerDist = smoothstep(35.0, 150.0, camDist);
     const shimmerWobble = vec3(
         sin(uTime.mul(3.1).add(vPos.z.mul(0.9)).add(vPos.x.mul(0.37))),
         0.0,
@@ -508,7 +595,12 @@ export function createLavaFloorTSL(uTime, uPulseIntensity = uniform(0), uDescent
     const cracks = fbm(wPos.mul(0.3).add(crackDrift), 3, sn);
     // High-freq crust map: dark charred islands floating in the molten (pyrestorm).
     const rimCrustBias = Number.isFinite(options.rimCrustBias) ? options.rimCrustBias : 0;
-    let crustMap = fbm(wPos.mul(0.5).add(vec3(ftime.mul(0.2), 0.0, 0.0)), 3, sn).add(0.5);
+    // Keep the finest of the three octaves for the pitted skin.
+    const skin = wPos.mul(0.5).add(vec3(ftime.mul(0.2), 0.0, 0.0));
+    const folds = skin.mul(2.01);
+    const grit = sn(folds.mul(2.02));
+    let crustMap = sn(skin).mul(0.5).add(sn(folds).mul(0.25)).add(grit.mul(0.125))
+        .add(0.5);
     if (rimCrustBias > 0) crustMap = crustMap.add(smoothstep(0.25, 0.5, radial).mul(rimCrustBias));
     // WAVE 3a — THE STUDY'S CRUST WINDOW, ported. Wave 1 measured this exact trade three
     // times: at a wide window the lake is a dark floor with smears and stops being a key at
@@ -608,58 +700,94 @@ export function createLavaFloorTSL(uTime, uPulseIntensity = uniform(0), uDescent
     // alias) plates drift with the flow, each its own value, and the seams glow orange with
     // yellow-white cores — hottest in the molten basins, cooling silver -> teal across the quench.
     if (crustPlates) {
-        // Warped at plate scale by the lake's own flow fields, so the plates come in every size and
-        // shape (unwarped, the cells tiled the lake like a honeycomb floor).
-        const plateWarp = vec2(flow1.sub(0.5), flow2.sub(0.5)).mul(1.6);
-        const plateP = vec2(wPos.x, wPos.z).mul(0.11).add(plateWarp)
-            .add(vec2(ftime.mul(0.35), ftime.mul(0.2)));
+        // Slow rafts and a faster current underneath. Grit bites into the
+        // edges, but the plate axes move with the large-scale flow.
+        const near = oneMinus(smoothstep(30.0, 150.0, camDist));
+        const close = oneMinus(smoothstep(29, 89, camDist));
+        const plateWarp = vec2(flow1, flow2).mul(1.07);
+        const plateP = wPos.xz.mul(0.086).add(plateWarp)
+            .add(vec2(ftime.mul(0.23), ftime.mul(0.1)));
         const { edge, cellId } = lavaPlateField(plateP);
-        const near = oneMinus(smoothstep(30.0, 150.0, length(vPos.sub(cameraPosition))));
-        // Seams of every width: hairline cracks to wide molten gaps, keyed on the crack field.
-        const seamWidth = mix(float(0.05), float(0.16), smoothstep(0.35, 0.75, cracks))
-            .add(plateBreak.mul(0.07));
-        const seam = oneMinus(smoothstep(0.015, seamWidth, edge));
-        const seamCore = oneMinus(smoothstep(0.0, seamWidth.mul(0.3), edge));
-        // Plates break up where the melt runs hottest — open molten rivers show through — and thin
-        // out in the basins' pools.
-        const openMelt = smoothstep(0.62, 0.86, temp);
-        const plateCover = mix(float(0.84), float(0.52), vBasin).mul(oneMinus(openMelt))
-            .mul(oneMinus(seam)).mul(near)
-            .mul(oneMinus(clamp(plateBreak.mul(0.6).add(fountainCore.mul(1.5)), 0.0, 1.0)));
-        const plateColor = uColorCool.mul(cellId.mul(0.7).add(0.55)).add(uColorMid.mul(0.06));
-        color = mix(color, plateColor, plateCover);
-        let seamColor = mix(uColorHot, uLegacyHot, seamCore.mul(vBasin.mul(0.55).add(0.25)));
-        seamColor = mix(mix(seamColor, uQuenchSilver, seamMid), uQuenchTeal, seamEnd);
-        color = color.add(seamColor.mul(seam).mul(near).mul(0.6).mul(heatAlive.mul(0.6).add(0.4)));
+        const erosion = smoothstep(-0.15, 0.25, cracks.add(flow2.mul(0.44)).add(grit.mul(0.2)));
+        const open = clamp(plateBreak.mul(0.81).add(fountainCore.mul(1.52)), 0, 1);
+        const width = erosion.mul(erosion).mul(0.152).add(0.032).add(open.mul(0.18));
+        const ragged = grit.mul(0.031).add(cracks.mul(0.058));
+        const bank = edge.add(ragged).sub(width);
+        const solid = smoothstep(-0.022, 0.051, bank).mul(oneMinus(open));
+        const river = oneMinus(solid);
+        const shelf = oneMinus(smoothstep(0, 0.108, abs(bank)));
+        const core = oneMinus(smoothstep(0.0, width.mul(0.7), edge));
+        const clinker = smoothstep(0.31, 0.69, crustMap.add(cracks.mul(0.32)));
+        const falloff = oneMinus(smoothstep(-0.03, 0.39, bank));
+        const incandescent = erosion.mul(0.72).add(0.18).mul(heatAlive);
 
-        // THE LAKE BREATHES (Act I overhaul, 2026-10-20). The opening frame looks across a lake
-        // whose plates drift but never move of their own accord. Blisters now rise in it: in about
-        // half of a grid of 7.5 u cells a dome of crust swells on its own clock, its thinning skin
-        // letting the melt glow through, then BURSTS — a flash at its heart and a ring of fresh
-        // melt spreading out and cooling to crust. One cell per pixel (the site is kept off the
-        // cell's edge), three hashes; High only, with the plates, and only in the near field.
-        const bubbleCell = 7.5;
-        const bp = vec2(vPos.x, vPos.z).div(bubbleCell);
-        const bc = floor(bp);
-        const bh = hash21(bc);
-        const bh2 = hash21(bc.add(vec2(7.1, 3.3)));
-        const alive = step(0.55, hash21(bc.add(vec2(13.7, 1.9))));
-        const bd = length(fract(bp).sub(vec2(bh, bh2).mul(0.4).add(0.3))).mul(bubbleCell);
-        const cyc = fract(uTime.div(bh.mul(5.0).add(4.0)).add(bh2.mul(7.0)));
-        const radius = bh2.mul(1.2).add(1.4);
-        const swelling = step(cyc, 0.62);
-        const swell = smoothstep(0.0, 0.62, cyc).mul(swelling);
-        const domeR = radius.mul(swell.mul(0.6).add(0.4));
-        const dome = oneMinus(smoothstep(domeR.mul(0.45), domeR, bd)).mul(swell);
-        const after = clamp(cyc.sub(0.62).div(0.38), 0.0, 1.0).mul(oneMinus(swelling));
-        const burst = oneMinus(smoothstep(0.0, 0.09, after)).mul(oneMinus(swelling))
-            .mul(oneMinus(smoothstep(0.0, radius, bd)));
-        const ringR = radius.mul(after.mul(1.7).add(0.5));
-        const ring = oneMinus(smoothstep(0.0, radius.mul(0.25).add(0.12), abs(bd.sub(ringR))))
-            .mul(oneMinus(after)).mul(oneMinus(swelling));
-        const lakeLife = alive.mul(near).mul(heatAlive);
-        color = color.add(uColorHot.mul(dome.mul(dome).mul(0.75).add(ring.mul(0.55))).mul(lakeLife))
-            .add(uLegacyHot.mul(burst).mul(0.7).mul(lakeLife));
+        // A thick dark top, glowing undercut and a narrow rim facing the
+        // adjacent current. Reuse the relief for reflections in the glassy skin.
+        const chips = smoothstep(0.12, 0.46, grit.add(clinker.mul(0.42)).add(cracks.mul(0.37)));
+        const relief = solid.mul(cellId.mul(0.28).add(0.31))
+            .add(grit.mul(0.068)).add(chips.mul(0.085)).add(clinker.mul(0.22));
+        const point = vPos.xz;
+        const dx = dFdx(point);
+        const dy = dFdy(point);
+        const det = dx.x.mul(dy.y).sub(dx.y.mul(dy.x));
+        const slope = vec2(dy.y, dy.x.negate()).mul(dFdx(relief))
+            .sub(vec2(dx.y, dx.x.negate()).mul(dFdy(relief)))
+            .mul(det.div(max(det.mul(det), 1e-10)));
+        const N = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
+        const light = clamp(dot(N, vec3(0.74, 0.32, 0.59)), 0, 1);
+        const sheen = pow(max(dot(N, normalize(vec3(0.54, 1.24, -0.75))), 0.0), 9.0);
+        const ash = mix(vec3(0.006, 0.005, 0.011), vec3(0.032, 0.023, 0.034), clinker)
+            .mul(cellId.mul(0.91).add(0.65)).mul(light.mul(1.2).add(0.54));
+        const reflected = vec3(0.038, 0.046, 0.063).mul(sheen).mul(close).mul(chips);
+        const heat = vec3(0.41, 0.042, 0.004).mul(falloff.mul(0.4).add(0.028))
+            .mul(light.mul(1.5).add(0.38)).mul(incandescent);
+        const cooling = smoothstep(0.4, 0.68, temp).mul(0.3).add(0.043);
+        const raft = mix(ash.add(heat).add(reflected), color, cooling);
+        const streak = sin(flow2.mul(23).add(cracks.mul(9)).sub(uTime.mul(1.63)));
+        const churn = smoothstep(-0.28, 0.53, grit.mul(0.78).add(streak.mul(0.24)).add(cracks));
+        // Keep the banks at cherry red and reserve pale gold for the
+        // narrow moving thread at the centre of an open channel.
+        const stream = mix(vec3(0.57, 0.024, 0.002), vec3(1.0, 0.205, 0.006), churn);
+        const thread = core.mul(core).mul(erosion).mul(vBasin.mul(0.21).add(0.29)).add(open.mul(0.19));
+        const fluid = mix(stream, uLegacyHot, thread).mul(incandescent).add(color.mul(0.21));
+        const lip = vec3(0.85, 0.139, 0.008).mul(shelf).mul(incandescent)
+            .mul(chips.mul(0.48).add(0.11))
+            .mul(close);
+        const melt = mix(raft, fluid, river).add(lip);
+        color = mix(color, melt, near.mul(oneMinus(uSeam)));
+
+        const blister = lavaBlister(vPos.xz, uTime);
+        const dist = blister.distance.add(cracks.mul(0.49)).add(grit.mul(0.17));
+        const thin = oneMinus(smoothstep(0.0, 0.19, abs(dist.sub(blister.rise.mul(0.42).add(0.38)))));
+        const skinCover = oneMinus(smoothstep(0.22, 0.92, dist)).mul(blister.swell);
+        const life = near.mul(heatAlive).mul(blister.alive);
+        const tear = smoothstep(0.31, 0.62, crustMap.add(grit.mul(0.32)));
+        const burst = blister.melt.mul(oneMinus(smoothstep(0.63, 0.74, blister.phase)))
+            .mul(oneMinus(smoothstep(0.0, 1.12, dist)));
+        const ripple = oneMinus(smoothstep(0, 0.21, abs(blister.wake.add(cracks.mul(0.47)))))
+            .mul(oneMinus(blister.after)).mul(blister.melt);
+        const shell = mix(vec3(0.036, 0.013, 0.012), vec3(0.42, 0.053, 0.003), tear);
+        color = mix(color, shell, skinCover.mul(life))
+            .add(uColorHot.mul(thin.mul(blister.swell).add(ripple)).mul(tear.mul(0.48).add(0.085)).mul(life))
+            .add(vec3(1.0, 0.41, 0.055).mul(burst).mul(0.89).mul(life));
+    } else {
+        // Low and Medium: follow the two currents already sampled for the
+        // temperature ramp. No cell search, extra texture or extra vertices.
+        const near = oneMinus(smoothstep(42, 154, camDist));
+        const shear = flow1.add(flow2.mul(0.61)).add(cracks.mul(0.18)).add(grit.mul(0.017));
+        const edge = abs(shear.sub(0.096));
+        const width = smoothstep(-0.15, 0.24, cracks.add(grit.mul(0.13)))
+            .mul(0.058).add(0.016).add(plateBreak.mul(0.03));
+        const melt = oneMinus(smoothstep(0.002, width, edge));
+        const core = oneMinus(smoothstep(0, width.mul(0.28), edge));
+        const shelf = oneMinus(smoothstep(width, width.add(0.083), edge));
+        const clinker = smoothstep(0.31, 0.7, crustMap.add(grit.mul(0.22)));
+        const coals = vec3(0.27, 0.019, 0.002).mul(shelf).mul(clinker)
+            .add(vec3(0.013, 0.012, 0.021).mul(clinker));
+        const lava = mix(vec3(0.84, 0.115, 0.006), uLegacyHot, core.mul(0.5))
+            .mul(melt).mul(grit.mul(0.4).add(0.78));
+        const heated = color.mul(clinker.mul(0.42).add(0.43)).add(coals).add(lava);
+        color = mix(color, heated, near.mul(oneMinus(uSeam)));
     }
 
     if (uFountain) {
@@ -668,11 +796,41 @@ export function createLavaFloorTSL(uTime, uPulseIntensity = uniform(0), uDescent
             .add(uColorHot.mul(fountainCore).mul(0.30).mul(cracks.mul(0.8).add(0.5)));
     }
 
+    if (uFissure) {
+        const d = length(vPos.xz.sub(uFissure.xy)).add(cracks.mul(0.98));
+        const pool = oneMinus(smoothstep(0, 2.79, d));
+        const swell = sin(d.mul(2.86).sub(uTime.mul(3.43)));
+        const ripple = smoothstep(0.54, 1, swell.add(grit.mul(0.36)))
+            .mul(oneMinus(smoothstep(0.9, 6.8, d)));
+        color = color.add(vec3(1.0, 0.45, 0.054).mul(pool).add(uColorHot.mul(ripple).mul(0.43))
+            .mul(uFissure.w));
+    }
+    // Only the two long falls reach the lake. The hot rim drags with
+    // the local current. Clinker breaks its crest into separate tongues
+    // which cool back to copper as they cross the plates.
+    if (crustPlates && options.falls?.length) {
+        const drag = flow1.mul(0.52).add(flow2.mul(0.33)).add(cracks.mul(0.31)).add(grit.mul(0.085))
+            .toVar();
+        const tear = smoothstep(-0.2, 0.3, grit.mul(0.64).add(cracks).sub(crustFactor.mul(0.4))).toVar();
+        const molten = mix(vec3(0.95, 0.14, 0.009), vec3(1.42, 0.79, 0.18), tear).mul(heatAlive).toVar();
+        for (const fall of options.falls) {
+            if (!fall.impact) continue;
+            const r = length(vPos.xz.sub(vec2(fall.impact.x, fall.impact.z))).div(fall.width).toVar();
+            const edge = r.add(drag.mul(smoothstep(0.1, 2.3, r).mul(0.78).add(0.4))).toVar();
+            const wave = sin(edge.mul(7.7).sub(uTime.mul(3.2)).add(fall.seed * 8));
+            const curl = smoothstep(0.67, 1.06, wave.add(tear.mul(0.32)));
+            const hot = curl.mul(oneMinus(smoothstep(0.4, 3.2, r))).mul(smoothstep(0.07, 0.44, r));
+            color = color.mul(smoothstep(0.15, 2.3, edge).mul(0.65).add(0.35))
+                .add(molten.mul(hot).mul(tear.mul(0.82).add(0.18)))
+                .add(molten.mul(oneMinus(smoothstep(0.16, 0.91, edge))).mul(0.86));
+        }
+    }
+
     // Fresnel grazing-angle reflection: at the shallow look-across angle the lake
     // surface picks up a cool obsidian sheen, breaking the monochrome amber (<10%).
     // The lake is horizontal (normal = +Y), so the grazing term is driven by how
     // shallow the view ray is to the surface (small |viewDir.y| → strong fresnel).
-    const viewDir = normalize(vPos.sub(cameraPosition));
+    const viewDir = normalize(fromEye);
     const fresnel = pow(oneMinus(clamp(abs(viewDir.y), 0.0, 1.0)), 3.0);
     color = mix(color, uColorReflect, fresnel.mul(0.42));
 
@@ -719,7 +877,6 @@ export function createLavaFloorTSL(uTime, uPulseIntensity = uniform(0), uDescent
     // old haze was a near-black smoke, so the far half of the lake fell into a dark band between
     // the near molten and the (now lake-lit) far wall. The far lake now hazes into the same warm
     // lit air the vault glows with, so floor, air and wall read as one lit chamber.
-    const camDist = length(vPos.sub(cameraPosition));
     const fogAmt = smoothstep(40.0, 260.0, camDist).mul(0.55);
     color = mix(color, LAKE_LIT_AIR, fogAmt);
 
@@ -766,8 +923,22 @@ export function createLavaFloorTSL(uTime, uPulseIntensity = uniform(0), uDescent
 
     // §3.1 Widen the readable floor to 360×360 so the lake is visible ACROSS the whole
     // descent (the single highest-impact composition change).
-    const geometry = new THREE.PlaneGeometry(360, 360, 72, 72);
-    geometry.rotateX(-Math.PI / 2); // Horizontal lake
+    // Spend vertices within the cavern. The shoreline and UV falloff keep
+    // their world radii. Outside the walls the grid opens out into the haze.
+    const segments = crustPlates ? 124 : 72;
+    const geometry = new THREE.PlaneGeometry(360, 360, segments, segments);
+    geometry.rotateX(-Math.PI / 2);
+    if (crustPlates) {
+        const compress = (v) => v * (0.32 + 0.68 * (v / 180) ** 2);
+        const pos = geometry.attributes.position;
+        const tex = geometry.attributes.uv;
+        for (let i = 0; i < pos.count; i += 1) {
+            const x = compress(pos.getX(i));
+            const z = compress(pos.getZ(i));
+            pos.setXYZ(i, x, 0, z);
+            tex.setXY(i, x / 360 + 0.5, 0.5 - z / 360);
+        }
+    }
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.y = LAVA_LAKE_Y; // Lifted: the camera looks ACROSS a wide lake
     mesh.name = 'lava-lake';
@@ -979,6 +1150,21 @@ export function createVolcanoBackgroundTSL(uTime, uPulseIntensity = uniform(0), 
     color = color.add(vec3(0.36, 0.115, 0.035).mul(lakeGlow).mul(lakeBreath)
         .mul(grain.mul(0.5).add(0.75)));
 
+    // Across the opening, heat haze separates two broken silhouettes on
+    // the far shore. Keep the profile tied to the vault as the head turns.
+    const bearing = vec3(dir.x, 0.27, dir.z);
+    const buttress = n3Bg(bearing.mul(8.0));
+    const spurs = n3Bg(bearing.mul(29.0)).mul(0.7)
+        .add(n3Bg(bearing.mul(94.0)).mul(0.3));
+    const line = smoothstep(0.23, 0.79, buttress).mul(32).add(spurs.mul(24)).sub(10);
+    const ledge = n3Bg(bearing.mul(16.0).add(3.0)).mul(30.0).add(spurs.mul(9)).sub(11.0);
+    const foot = smoothstep(-3.5, 6, aboveLake);
+    const farBank = oneMinus(smoothstep(line, line.add(1.3), aboveLake));
+    const nearBank = oneMinus(smoothstep(ledge, ledge.add(0.78), aboveLake));
+    const backlight = exp(abs(aboveLake.sub(line)).mul(-0.078)).mul(lakeBreath);
+    color = color.add(vec3(0.29, 0.076, 0.009).mul(backlight))
+        .mul(oneMinus(farBank.mul(foot).mul(0.43)))
+        .mul(oneMinus(nearBank.mul(foot).mul(0.62)));
     // DARKNESS-GATED VEINS. ridged3 -> filaments; 11.0 puts the filament width at crack scale
     // on a 250 u shell (at 2.1 the study's first capture read as orange nebula). Squaring the
     // gate keeps the mid-heights genuinely dark instead of a gradient of half-lit veins.
@@ -1521,8 +1707,7 @@ export function createMoltenPocketMaterialTSL(
     //   - HEAT IS EMISSIVE ONLY: thin cracks that run ALONG the columns, hot near the lake and
     //     cooling with height; the lake's light on the faces that look DOWN at it; the
     //     waterline splash below; a hint of the crown's cool light on the rims above.
-    // So the rock reads dark and solid, and the fire reads as fire. Cheaper too: ~6 baked
-    // fetches instead of ~21 noise bodies per fragment.
+    // The crust and joint relief share four baked samples.
     const n3 = EARTH_CORE_BAKE_NOISE ? _getBakedNoise01Sampler() : noise3;
     const vNormal = varying(normalize(normalLocal));
     const vWorldPos = varying(positionWorld);
@@ -1534,40 +1719,24 @@ export function createMoltenPocketMaterialTSL(
     const vLakeDist = varying(length(positionWorld.xz.sub(vec2(LAKE_CENTER_X, LAKE_CENTER_Z))));
     const lakeFalloff = oneMinus(clamp(vLakeDist.div(160.0), 0.0, 1.0));
 
-    // Plates: big charred slabs (~11 u on columns, ~6 u on the small blobs).
-    const plates = fbm3(vPatternPos.mul(isColumn ? 0.09 : 0.16), 3, n3);
-    const plateMix = smoothstep(0.32, 0.76, plates);
-    let albedo = mix(vec3(0.016, 0.014, 0.017), vec3(0.052, 0.040, 0.035), plateMix);
-    // FACETS, NOT A SLAB (audit 2026-10-18). From an orb's focus a column filled a third of the
-    // frame as one flat black plane — above the lake's reach every facet shaded the same. Each
-    // prism facet now takes its own value (a hash of its flat normal, offset per column) and the
-    // rust and sulphur stains that run down cooled basalt, so the bundle reads as faceted rock
-    // in the dark, not as a wall. Columns only; the blobs keep their crust.
+    const facets = basaltSurface(vPatternPos, vWorldPos, normalWorld, n3, isColumn ? 1 : 1.65);
+    const {
+        plates, rockNormal, rough, split,
+    } = facets;
     const facetValue = isColumn
         ? hash21(vNormal.xz.mul(37.0).add(modelPosition.xz.mul(0.13)))
         : float(0.5);
-    // Colonnade joints: the horizontal fracture rhythm of cooled basalt (Fingal's Cave), read
-    // as THIN cracks (the trough of the wave), not broad bands.
-    const jointWave = sin(vWorldY.mul(0.42).add(plates.mul(3.0))).mul(0.5).add(0.5);
-    const jointBand = isColumn ? smoothstep(0.015, 0.075, jointWave) : float(1.0);
-    // Rock form for the lake light to find: high-contrast plates and a fine grain.
-    const plateForm = isColumn ? mix(float(0.30), float(1.50), smoothstep(0.36, 0.68, plates)) : float(1.0);
-    const grain = isColumn ? mix(float(0.72), float(1.22), n3(vWorldPos.mul(0.45))) : float(1.0);
-    if (isColumn) {
-        albedo = albedo.mul(mix(float(0.78), float(1.0), jointBand));
-        albedo = albedo.mul(mix(float(0.6), float(1.8), facetValue));
-        const stain = n3(vec3(vWorldPos.x.mul(0.9), vWorldPos.y.mul(0.035), vWorldPos.z.mul(0.9)));
-        albedo = albedo.add(vec3(0.055, 0.024, 0.010).mul(smoothstep(0.62, 0.86, stain)));
-    }
-
-    // Cracks: ridged filaments, stretched along Y on the columns so they run with the grain.
-    const veinScale = isColumn ? vec3(0.21, 0.07, 0.21) : vec3(0.26, 0.26, 0.26);
-    const veinField = ridged3(vPatternPos.mul(veinScale).add(vec3(0.0, uTime.mul(0.02), 0.0)), 3, n3);
-    const veinMask = smoothstep(isColumn ? 0.80 : 0.66, 0.97, veinField);
+    // Cold cleavage planes, rust in the softer interbeds and fresh glass
+    // wherever a flake shears off. Light moves over a stationary fault map.
+    const stain = smoothstep(0.43, 0.65, plates);
+    const albedo = mix(vec3(0.012, 0.013, 0.021), vec3(0.059, 0.035, 0.028), stain)
+        .mul(rough).mul(facetValue.mul(1.1).add(0.46));
+    const veinField = split;
+    const veinMask = smoothstep(0.68, 0.966, veinField);
     const heightAboveLake = vWorldY.sub(uLakeY);
-    // Hot at the lake, cooling with height - never quite dead, so high rock still has a pulse.
     const heatWithHeight = oneMinus(smoothstep(0.0, isColumn ? 75.0 : 45.0, heightAboveLake));
-    const veinBreath = sin(uTime.mul(1.4).add(veinField.mul(11.0))).mul(0.2).add(0.8);
+    const lapLight = sin(vWorldY.mul(-0.4).add(plates.mul(8.0)).add(uTime.mul(1.3)));
+    const veinBreath = lapLight.mul(0.31).add(0.79);
     // 0.18 -> 0.34 on the columns (all-angles pass, 2026-10-18): the cracks are the only fire
     // a column shows above the lake's reach, and at 0.18 the upper columns had none left.
     const veinGate = isColumn ? heatWithHeight.mul(0.66).add(0.34) : float(1.0);
@@ -1576,37 +1745,35 @@ export function createMoltenPocketMaterialTSL(
     const crackHeat = veinMask;
 
     // The lake is the key and it is BELOW: faces that look down at it catch its light.
-    const downFace = clamp(vNormal.y.negate(), 0.0, 1.0);
-    const sideFace = oneMinus(abs(vNormal.y));
-    // On the columns the lake reaches a little higher up the side facets, each facet by its own
-    // angle to the light (facetValue), so the faces separate instead of merging into one black.
-    const underLight = vec3(0.30, 0.085, 0.022)
-        .mul(pow(downFace, 1.2).mul(0.8).add(sideFace.mul(isColumn ? 0.26 : 0.16)))
-        .mul(heatWithHeight.mul(0.75).add(isColumn ? 0.36 : 0.25))
+    const downFace = clamp(rockNormal.y.negate(), 0.0, 1.0);
+    const inward = normalize(vec3(0.5, -12, 0.5).sub(vec3(vWorldPos.x, 0.0, vWorldPos.z)));
+    const catchLight = max(dot(rockNormal, inward), 0.0);
+    const underLight = isColumn ? vec3(0.31, 0.066, 0.012) : vec3(0.54, 0.133, 0.027);
+    const bounce = underLight
+        .mul(downFace.mul(0.37).add(catchLight.mul(catchLight).mul(0.38)).add(0.021))
+        .mul(heatWithHeight.mul(0.77).add(isColumn ? 0.38 : 0.31))
         .mul(lakeFalloff.mul(0.6).add(0.4))
-        .mul(isColumn ? facetValue.mul(0.9).add(0.55) : float(1))
-        // THE LIGHT FINDS THE ROCK'S FORM (all-angles pass, 2026-10-18). The plates, joints and
-        // stains only darkened a near-black albedo while this light carried all the colour, so
-        // every face of a column close to the eye was one flat orange — cardboard prisms in every
-        // sideways view of the cavern. The light now catches the plates and falls into the joints.
-        .mul(isColumn ? plateForm.mul(grain).mul(mix(float(0.35), float(1.0), jointBand)) : float(1))
+        .mul(rough)
+        .mul(lapLight.mul(0.2).add(0.91))
         .mul(uBakedBounce);
 
     // Rims: warm where the edge faces the fire, a cool hint of the crown's light above.
     const rim = viewFresnel(isColumn ? 4.0 : 3.0);
-    const upFace = clamp(vNormal.y.mul(0.5).add(0.5), 0.0, 1.0);
+    const upFace = clamp(rockNormal.y.mul(0.5).add(0.5), 0.0, 1.0);
     const rimLight = mix(vec3(0.20, 0.06, 0.018), vec3(0.035, 0.07, 0.09), upFace)
         .mul(rim)
         .mul(isColumn ? 0.6 : 0.35);
 
     let color = albedo;
-    let emissive = vec3(1.0, 0.36, 0.08).mul(veinHeat).mul(isColumn ? 0.55 : 0.9)
-        .add(underLight)
+    const glint = pow(max(dot(rockNormal, normalize(vec3(0.46, 0.68, -0.56))), 0.0), 8.0);
+    let emissive = vec3(1.0, 0.29, 0.044).mul(veinHeat).mul(isColumn ? 1.6 : 2.2)
+        .add(vec3(0.027, 0.038, 0.054).mul(glint).mul(rough))
+        .add(bounce)
         .add(rimLight)
         .add(vec3(0.20, 0.05, 0.012).mul(uPulseIntensity).mul(veinMask));
 
     // 5.1 THE SPLASH - liquid finds PATHS: the waterline laps (lap/surge), gold tongues climb
-    // the open cracks (gated by crackHeat), a white-hot core sits in the first ~0.45 u, and the
+    // the open cracks (gated by crackHeat), a bright core sits in the first ~0.45 u, and the
     // veins alone keep conducting heat a few units above the contact. COLUMN-ONLY: a floating
     // blob at the lake line wore the whole stack and washed cream (2026-08-13).
     const vWorldXZ = varying(positionWorld.xz);
@@ -1623,18 +1790,12 @@ export function createMoltenPocketMaterialTSL(
     const conduction = crackHeat
         .mul(oneMinus(clamp(vWorldY.sub(lakeLineY).div(6.0), 0.0, 1.0)));
     if (isColumn) {
-        // Molten light in the joints: the fractures glow where the heat reaches them, hottest at
-        // the lake and fading up the column. Thin and BROKEN (only stretches of a joint carry
-        // fire, by the vein field), or the bundle read as striped poles.
-        const jointCrack = oneMinus(smoothstep(0.015, 0.06, jointWave));
-        const jointRun = smoothstep(0.45, 0.75, veinField);
-        const jointGlow = jointCrack.mul(jointRun).mul(heatWithHeight.mul(0.85).add(0.08)).mul(veinBreath);
-        color = color.add(uHot.mul(baseBleed).mul(0.20));
+        color = color.add(uHot.mul(baseBleed).mul(0.19));
         emissive = emissive
-            .add(uCrack.mul(jointGlow).mul(0.30))
+            .add(uCrack.mul(split).mul(0.085))
             .add(uHot.mul(baseBleed).mul(0.30))
-            .add(vec3(1.0, 0.78, 0.45).mul(splashLine).mul(0.42))
-            .add(vec3(1.0, 0.92, 0.75).mul(splashCore).mul(0.45))
+            .add(vec3(1.0, 0.33, 0.04).mul(splashLine).mul(0.46))
+            .add(vec3(1.0, 0.52, 0.13).mul(splashCore).mul(0.54))
             .add(uCrack.mul(conduction).mul(0.30));
     } else {
         // The floating molten blobs: a hot heart seen through the crust (strongest around the
@@ -1695,7 +1856,17 @@ export function shapeMoltenBoulder(geometry, { seed = 0, flatten = 1 } = {}) {
         const lumps = _boulderNoise.noise((dx * 1.3) + o, dy * 1.3, dz * 1.3);
         const bulges = _boulderNoise.noise(dx * 3.1, (dy * 3.1) + o, dz * 3.1);
         const pits = Math.abs(_boulderNoise.noise(dx * 7.3, dy * 7.3, (dz * 7.3) + o));
-        const r = r0 * (1 + (0.24 * lumps) + (0.08 * bulges) - (0.05 * pits));
+        // Intersect the lobes with oblique fracture planes. Repeated pole
+        // and seam vertices receive exactly the same cut.
+        const split = Math.max(
+            Math.abs(dx * 0.74 - dy * 0.63 + dz * 0.23),
+            Math.abs(dy * 0.78 + dz * 0.61),
+            Math.abs(dz * 0.7 - dx * 0.71),
+        );
+        const r = r0 * Math.min(
+            1 + 0.33 * lumps + 0.13 * bulges - 0.08 * pits,
+            0.79 / Math.max(0.55, split) + 0.035 * bulges,
+        );
         pos.setXYZ(i, dx * r, dy * r * flatten, dz * r);
     }
     pos.needsUpdate = true;
@@ -1804,93 +1975,31 @@ export function basaltRandom(seed) {
 }
 
 /**
- * A Fingal's Cave basalt BUNDLE: one tall 6-sided core prism ringed by 5–6 slimmer 5–7-sided
- * prisms of stepped heights, all seated on one base (y = -height/2, like the CylinderGeometry
- * it replaces) inside the same footprint. Non-indexed with per-face normals, so every facet
- * is a crisp flat plane that catches the lake light differently from its neighbour — the
- * columnar-jointing read. The old single 18-sided tapered cylinder shaded as a smooth cone,
- * which is why the framing pillars looked like plastic stakes in every capture.
- * Separate prisms cannot tear (no shared vertices to jitter apart), so no welding is needed.
+ * Blender's fractured stack is eight radii tall. Each of the three seats keeps
+ * its footprint and crown height. The lowest joints extend through the waves.
+ * Expand directly into flat triangles once, without temporary sub-meshes.
  */
-/**
- * One ERODED basalt spire (Act I overhaul, 2026-10-20), its foot at y = 0: a tapered column with a
- * ring every ~6 u, its girth eaten by weather (lumps, horizontal notches every ~9 u) and its top
- * broken into a jagged point. Non-indexed: per-facet normals, so the column material's per-facet
- * value (facetValue) reads as faceted rock. Shared by the column bundles and the chapel's shell.
- * @param {{ r: number, h: number, sides: number, rand: () => number, seed: number, taper?: number }} spec
- * @returns {THREE.BufferGeometry}
- */
-export function createErodedSpireGeometry({
-    r, h, sides, rand, seed, taper = 0.38,
-}) {
-    const o = (seed * 7.31) + 3.7;
-    const rings = Math.max(8, Math.round(h / 6));
-    const g = new THREE.CylinderGeometry(r * taper, r, h, sides, rings, false);
-    g.rotateY(rand() * Math.PI * 2);
-    const pos = g.attributes.position;
-    const leanX = (rand() - 0.5) * 0.10;
-    const leanZ = (rand() - 0.5) * 0.10;
-    const crown = 0.08 + (rand() * 0.10);
-    for (let i = 0; i < pos.count; i += 1) {
-        const px = pos.getX(i);
-        const py = pos.getY(i);
-        const pz = pos.getZ(i);
-        const t = (py / h) + 0.5; // 0 at the foot, 1 at the top
-        const rr = Math.hypot(px, pz);
-        let k = 1;
-        if (rr > 1e-4) {
-            const ax = px / rr;
-            const az = pz / rr;
-            const lumps = _boulderNoise.noise((ax * 1.6) + o, (t * h) / 14, (az * 1.6) + (seed * 0.37));
-            const notch = 0.5 + (0.5 * Math.cos((((t * h) / 9.0) * Math.PI * 2) + (lumps * 2.0)));
-            k = 1 + (0.20 * lumps) - (0.09 * (notch ** 6));
-        }
-        // The top is broken: the last ring rises and falls round the crown, the cap's centre a
-        // ragged point a little above it.
-        let top = 0;
-        if (t > 0.999) {
-            top = (rr < 1e-4 ? crown : _boulderNoise.noise(px * 0.9, pz * 0.9, o) * crown * 1.6) * h;
-        }
-        pos.setXYZ(i, (px * k) + (leanX * t * t * h), py + top + (h * 0.5), (pz * k) + (leanZ * t * t * h));
-    }
-    const out = g.toNonIndexed();
-    g.dispose();
-    return out;
-}
-
 export function createBasaltBundleGeometry(radius, height, seed = 0) {
-    const rand = basaltRandom(seed + 11);
-    const parts = [];
-    // ERODED SPIRES, NOT PRISMS (Act I overhaul, 2026-10-20). The bundle's prisms had one height
-    // segment, so looking up the shaft every facet was one flat plane tens of units long — the
-    // "dark rectangular slabs" of every climbing capture — and their flat caps read as boxes.
-    // Each column is now a tapered spire with a dozen rings, its girth eaten by weather (lumps,
-    // horizontal notches every ~9 u) and its top broken into a jagged point; still non-indexed,
-    // so its many small facets keep the per-facet value the column material reads (facetValue).
-    const addSpire = (r, h, x, z, sides) => {
-        const g = createErodedSpireGeometry({
-            r, h, sides, rand, seed,
-        });
-        g.translate(x, -height * 0.5, z);
-        parts.push(g);
-    };
-    addSpire(radius * 0.52, height, 0, 0, 7);
-    const ring = 3 + Math.floor(rand() * 2);
-    const phase = rand() * Math.PI * 2;
-    for (let i = 0; i < ring; i += 1) {
-        const angle = phase + (i / ring) * Math.PI * 2 + (rand() - 0.5) * 0.45;
-        const dist = radius * (0.55 + rand() * 0.15);
-        const r = radius * (0.30 + rand() * 0.12);
-        // Stepped heights: the bundle still steps down round its tallest spire.
-        const h = height * (0.42 + rand() * 0.42);
-        addSpire(r, h, Math.cos(angle) * dist, Math.sin(angle) * dist, 6 + Math.floor(rand() * 3));
+    const turn = seed * 2.399963;
+    const dx = Math.cos(turn) * radius * 0.001;
+    const dz = Math.sin(turn) * radius * 0.001;
+    const positions = new Float32Array(BASALT_FACES.length * 3);
+    const lean = Math.sin(turn * 2) * 0.12;
+    for (let i = 0; i < BASALT_FACES.length; i += 1) {
+        const k = BASALT_FACES[i] * 3;
+        const x = BASALT_POINTS[k];
+        const rise = BASALT_POINTS[k + 1] / 8000;
+        const z = BASALT_POINTS[k + 2];
+        positions[3 * i] = x * dx - z * dz + rise * radius * lean;
+        positions[3 * i + 1] = (rise - 0.5) * height;
+        positions[3 * i + 2] = x * dz + z * dx;
     }
-    const merged = mergeGeometries(parts, false);
-    parts.forEach((part) => part.dispose());
-    merged.computeVertexNormals();
-    merged.computeBoundingBox();
-    merged.computeBoundingSphere();
-    return merged;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return geometry;
 }
 
 export function createObsidianColumnTSL(
@@ -1909,10 +2018,7 @@ export function createObsidianColumnTSL(
     const { material } = sharedMaterial
         ? { material: sharedMaterial }
         : createMoltenPocketMaterialTSL(uTime, uPulseIntensity, uBakedBounce, true);
-    // A basalt BUNDLE, not a tapered cylinder (2026-10-02): see createBasaltBundleGeometry.
-    // Closed prisms with no shared vertices keep the 2026-08-12 guarantees ("you can see
-    // inside them", "the bottom is not attached") by construction: every prism is a closed
-    // shell and every base sits exactly at y = -height/2, the lake line.
+    // The closed bottom slabs are embedded beneath the lake.
     const geometry = createBasaltBundleGeometry(radius, height, seed);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'obsidian-column';
@@ -1966,9 +2072,15 @@ export function createFirstHeartTSL(uTime, uPulseIntensity = uniform(0), uDescen
     const reach = lick.mul(0.42).add(flicker.mul(0.2)).add(0.3).add(beat.mul(0.06))
         .mul(seamShrink)
         .max(0.08);
-    const inFlame = oneMinus(smoothstep(reach.mul(0.72), reach, r));
+    // Fine tongues rise through the two broad lobes. Their bases
+    // stay attached to the pulsing core even as their edges tear off.
+    const stream = r.mul(3.1).sub(uTime.mul(0.66));
+    const lace = n3(vec3(ring.mul(7.7).add(lick.mul(1.8)), stream));
+    const curls = n3(vec3(ring.mul(3.7).add(lace.mul(1.36)), stream.mul(1.48)));
+    const shape = reach.mul(curls.mul(0.56).add(lace.mul(0.28)).add(0.59));
+    const inFlame = oneMinus(smoothstep(shape.mul(0.69), shape, r));
     // Heat runs from the core to each tongue's tip.
-    const heat = clamp(oneMinus(r.div(reach)), 0.0, 1.0);
+    const heat = clamp(oneMinus(r.div(shape)).add(curls.sub(0.5).mul(0.36)), 0.0, 1.0);
 
     // Seam quench: white surrenders to orange, then oxblood (the blackbody ladder in reverse).
     const quenchMid = smoothstep(0.0, 0.6, uSeam);
@@ -1981,12 +2093,13 @@ export function createFirstHeartTSL(uTime, uPulseIntensity = uniform(0), uDescen
 
     // The glow in the air round the fire, and the beat swelling the core.
     const halo = pow(oneMinus(r), 2.2);
-    const shimmer = flicker.mul(0.16).add(0.92);
+    const shimmer = flicker.mul(0.18).add(0.59).add(lace.mul(0.41));
     // The white-hot heart at the centre of the fire is the brightest point of the chapter.
     const whiteCore = pow(heat, 4.0).mul(inFlame).mul(0.45);
     let color = flameColor.mul(inFlame).mul(shimmer).mul(beat.mul(0.3).mul(heat).add(1.0))
         .add(coreColor.mul(whiteCore))
-        .add(uOuter.mul(halo).mul(0.45));
+        .add(uOuter.mul(halo).mul(0.39))
+        .add(goldColor.mul(smoothstep(0.51, 0.77, lace)).mul(halo).mul(0.36));
     const energy = uDescent.mul(0.45).add(0.75)
         .mul(uPulseIntensity.mul(0.25).add(1.0))
         .mul(oneMinus(uSeam.mul(0.82)));

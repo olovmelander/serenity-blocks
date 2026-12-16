@@ -29,6 +29,7 @@ import {
     length,
     max,
     mix,
+    mod,
     sin,
     smoothstep,
     step,
@@ -124,8 +125,10 @@ export function createNeonWheel(N) {
 
         // ── The lights ──
         // Light runs out along every spoke, a spoke in rose, the next in cyan.
-        const spokeId = floor(spokeTurn.add(0.5));
-        const run = smoothstep(0.55, 1.0, fract(r.mul(2.2 / R).sub(N.uTime.mul(0.16)).add(spokeId.mul(0.37))));
+        // Keep a spoke's own timing when it crosses the atan seam.
+        const spokeId = mod(floor(spokeTurn.add(0.5)), W.spokes);
+        const spark = fract(r.mul(2.2 / R).sub(N.uTime.mul(0.16)).add(spokeId.mul(0.37)));
+        const run = smoothstep(0.45, 0.88, spark).mul(not(smoothstep(0.88, 1, spark)));
         const spokeCol = mix(vec3(1.0, 0.22, 0.6), vec3(0.12, 0.85, 1.0), step(0.5, fract(spokeId.mul(0.5))));
         const spokeLight = spokeCol.mul(spokes).mul(run.mul(0.85).add(0.15));
         // Lamps round the rim, a wave of them chasing.
@@ -139,14 +142,24 @@ export function createNeonWheel(N) {
         const hang = p.sub(vec2(cos(pinAngle), sin(pinAngle)).mul(R)).add(vec2(0.0, R * 0.05)).toVar();
         const box = max(abs(hang.x).sub(R * 0.034), abs(hang.y).sub(R * 0.026));
         const cabin = not(smoothstep(0.0, px, box)).toVar();
-        const cabinPick = fract(cabinId.mul(0.33));
+        const cabinPick = fract(mod(cabinId, W.cabins).mul(0.33));
+        const glazing = line(abs(hang.y.sub(R * 0.003)), R * 0.011);
+        const pin = line(abs(hang.x), 0.078).mul(line(abs(hang.y.sub(0.73)), 0.346));
+        const sash = line(abs(hang.x), 0.063);
+        // Diagonal ties turn with the two rings. The brace and the
+        // cabin windows retain their mean coverage at a distance.
+        const zig = abs(fract(spokeTurn.mul(2)).sub(0.5)).mul(0.2 * R);
+        const tie = line(abs(rimD.sub(zig)), 0.084).mul(step(r, R)).mul(step(R * 0.90, r));
+        const truss = max(tie, pin);
+        const lamps = glazing.mul(not(sash.mul(0.64))).mul(0.93).add(0.32);
         const cabinCol = mix(
             mix(vec3(1.0, 0.82, 0.55), vec3(1.0, 0.3, 0.62), step(0.34, cabinPick)),
             vec3(0.2, 0.9, 1.0),
             step(0.67, cabinPick),
         );
         const hubGlow = exp(r.div(R * 0.09).negate()).mul(0.9);
-        const lights = spokeLight.mul(0.8).add(rimLight.mul(0.95)).add(cabinCol.mul(cabin).mul(1.1))
+        const lights = spokeLight.mul(0.85).add(rimLight.mul(1.05)).add(cabinCol.mul(cabin).mul(lamps))
+            .add(spokeCol.mul(tie).mul(chase.mul(0.49).add(0.09)))
             .add(vec3(1.0, 0.86, 0.7).mul(hubGlow))
             // A red lamp now and then down each leg.
             .add(vec3(1.0, 0.25, 0.2).mul(legs).mul(smoothstep(0.75, 0.95, fract(p.y.mul(0.045)))).mul(0.9));
@@ -154,7 +167,7 @@ export function createNeonWheel(N) {
         // ── In the city's air, lit with the city ──
         const air = neonAir(N, pcVarying, vec3(0.0, 0.0, 0.0));
         const ign = neonIgnition(N, pcVarying);
-        const coverage = max(max(max(rings, spokes), max(hub, legs)), cabin);
+        const coverage = max(max(max(rings, spokes), max(hub, legs)), max(cabin, truss));
         const body = mix(vec3(0.012, 0.01, 0.02), air.colour, air.amount.mul(0.82));
         const glow = lights.mul(ign.level).mul(not(air.amount.mul(0.55)));
         // (It arrives through the 7->8 tunnel's mouth with the rest of the city: `seamReveal`.)

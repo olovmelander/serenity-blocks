@@ -159,9 +159,12 @@ export function createOdysseyWallGusts({ sunColour = null, hazeColour = null, qu
         const sunLuma = dot(sun, vec3(0.2126, 0.7152, 0.0722));
         const lit = mix(mix(vec3(sunLuma), sun, 0.35).mul(0.84).add(vec3(0.03)), sky.mul(0.80), heart.mul(0.38));
         const cell = floor(q.mul(vec2(46.0, 12.0)).add(vec2(seed, 0.0)));
-        const tick = floor(uTime.mul(11.0).add(seed));
-        const glint = smoothstep(0.972, 0.995, hash21(cell.add(vec2(tick.mul(0.37), tick.mul(0.61)))))
-            .mul(disc)
+        // Each crystal turns through the light without replacing all the
+        // highlights on the wall in the same frame.
+        const spin = hash21(cell);
+        const blink = uTime.mul(spin.mul(4.0).add(3.0)).add(spin.mul(98.0)).sin();
+        const glint = smoothstep(0.79, 0.98, spin).mul(smoothstep(0.81, 0.995, blink))
+            .mul(disc).mul(torn)
             .mul(C.sparkle);
         return vec4(lit.add(sun.mul(glint.mul(1.6))), clamp(cover.add(glint), 0.0, 1.0).mul(vSheet.z));
     })();
@@ -185,7 +188,10 @@ export function createOdysseyWallGusts({ sunColour = null, hazeColour = null, qu
             // sheet or front jumps.
             uTime.value = (Number.isFinite(time) ? time : 0) % (C.life * C.gust * 100);
             const r = Math.min(Math.max(Number.isFinite(reveal) ? reveal : 0, 0), 1);
-            uReveal.value = r;
+            // The interval between sheets stays fixed but successive
+            // waves pick up different amounts of snow from the ridge.
+            const t = Number.isFinite(time) ? time : 0;
+            uReveal.value = r * (0.87 + (0.21 * Math.sin(t * 0.31)) + (0.15 * Math.sin(t * 0.57)));
             mesh.visible = !!shown && r > 0.002;
         },
         dispose() {

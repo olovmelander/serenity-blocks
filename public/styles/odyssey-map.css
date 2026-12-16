@@ -128,8 +128,8 @@ body:has(#sb-play-rail > #odyssey-navigator-btn.visible) #odyssey-board-overlay 
     display: flex;
     flex-wrap: wrap;
     gap: 4px clamp(14px, 1.6vw, 24px);
-    color: rgba(var(--sb-cream-rgb), 0.66);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    color: rgba(var(--sb-cream-rgb), 0.8);
+    font: 600 0.59375rem / 1 var(--sb-font-display);
     letter-spacing: 0.2em;
     text-transform: uppercase;
 }
@@ -318,70 +318,130 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
 }
 
 /* ---- The chapter arrival card ----------------------------------------------------------- */
+/* The ribbon and the next orb occupy the middle of the frame. The light
+   belongs to the title, leaving the rest of the panorama at full exposure. */
+#odyssey-board-overlay .odyssey-map-journey {
+    transition: opacity 480ms ease;
+}
+
+#odyssey-board-overlay[data-opening='true'] .odyssey-map-journey {
+    opacity: 0;
+}
+
 #odyssey-board-overlay .odyssey-chapter-arrival-card {
     position: absolute;
-    left: 50%;
-    top: 18%;
-    min-width: min(460px, calc(100vw - 48px));
-    max-width: min(620px, calc(100vw - 48px));
-    text-align: center;
+    isolation: isolate;
+    left: max(var(--map-gutter), 4.8vw);
+    bottom: max(42px, 11%);
+    width: fit-content;
+    max-width: min(45vw, 630px);
     color: var(--sb-text);
-    text-shadow: 0 2px 24px rgba(7, 6, 22, 0.8);
+    text-shadow: 0 2px 10px rgba(4, 3, 14, 0.65);
     opacity: 0;
-    transform: translate(-50%, -10px);
-    transition: opacity 260ms ease, transform 360ms var(--sb-ease-lock);
+    transition: opacity 160ms ease;
     pointer-events: none;
 }
 
-/* A soft night behind the words (the chapter's own), so a bright world (snow, sky) never
-   washes them out. */
 #odyssey-board-overlay .odyssey-chapter-arrival-card::before {
     content: '';
     position: absolute;
-    inset: -48px -96px;
+    inset: -94px -110px -100px -28vw;
     z-index: -1;
-    background: radial-gradient(
-        closest-side,
-        rgba(var(--ody-glass-deep-rgb), 0.56),
-        rgba(var(--ody-glass-deep-rgb), 0.26) 60%,
-        transparent
-    );
-    pointer-events: none;
+    background: radial-gradient(closest-side at 51% 50%,
+        rgba(var(--ody-glass-deep-rgb), 0.91),
+        rgba(var(--ody-glass-deep-rgb), 0.7) 49%,
+        transparent);
 }
 
 #odyssey-board-overlay .odyssey-chapter-arrival-card.visible {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transition-duration: 380ms;
+}
+
+#odyssey-board-overlay .odyssey-arrival-heading {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 9px;
+    color: rgb(var(--ody-hue-rgb));
 }
 
 #odyssey-board-overlay .odyssey-arrival-kicker {
-    margin: 0 0 12px;
-    font: 600 0.625rem / 1 var(--sb-font-display);
-    letter-spacing: 0.32em;
+    font: 600 clamp(10px, 0.85vw, 13px) / 1 var(--sb-font-display);
+    letter-spacing: 0.22em;
     text-transform: uppercase;
-    color: rgba(var(--ody-hue-rgb, var(--sb-gold-rgb)), 0.96);
+    white-space: nowrap;
+}
+
+#odyssey-arrival-art {
+    width: clamp(94px, 11vw, 165px);
+    filter: drop-shadow(0 0 7px rgba(var(--ody-hue-rgb), 0.72));
+}
+
+#odyssey-arrival-art svg {
+    display: block;
+    width: 100%;
 }
 
 #odyssey-board-overlay .odyssey-arrival-title {
-    font: 700 clamp(1.6rem, 4vw, 2.7rem) / 1.05 var(--sb-font-display);
-    letter-spacing: -0.005em;
+    font: 500 clamp(1.6rem, 3.2vw, 3.35rem) / 1.08 var(--sb-font-display);
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+}
+
+#odyssey-board-overlay [data-opening='true'] .odyssey-arrival-title {
+    font-size: clamp(1.9rem, min(4vw, 7vh), 4.6rem);
 }
 
 #odyssey-board-overlay .odyssey-arrival-subtitle {
-    margin-top: 10px;
-    font: 500 clamp(0.9rem, 2vw, 1.05rem) / 1.5 var(--sb-font-text);
-    color: var(--sb-text-muted);
+    margin-top: 11px;
+    font: 500 clamp(0.95rem, 1.35vw, 1.25rem) / 1.4 var(--sb-font-text);
+    color: var(--sb-text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    #odyssey-board-overlay .visible[data-still='false'] #odyssey-arrival-art {
+        animation: odyssey-ink 820ms var(--sb-ease-lock) both;
+    }
+
+    #odyssey-board-overlay .visible[data-still='false'] .odyssey-arrival-title,
+    #odyssey-board-overlay .visible[data-still='false'] .odyssey-arrival-subtitle {
+        animation: odyssey-title-lift 620ms var(--sb-ease-lock) backwards;
+    }
+
+    #odyssey-board-overlay .visible[data-still='false'] .odyssey-arrival-subtitle {
+        animation-delay: 145ms;
+    }
+}
+
+@keyframes odyssey-ink {
+    from { clip-path: inset(-16px 100% -16px -16px); }
+    to { clip-path: inset(-16px); }
+}
+
+@keyframes odyssey-title-lift {
+    from { opacity: 0; transform: translateY(10px); }
+}
+
+@media (max-width: 700px), (max-height: 480px) {
+    #odyssey-board-overlay .odyssey-chapter-arrival-card {
+        max-width: 82vw;
+        bottom: max(24px, 7%);
+    }
+
+    #odyssey-board-overlay .odyssey-arrival-heading { margin-bottom: 4px; }
+    #odyssey-board-overlay .odyssey-arrival-subtitle { margin-top: 5px; }
 }
 
 /* ---- The orb panel: the navigator's card, docked under the play rail -------------------- */
 #odyssey-board-overlay .odyssey-level-panel {
-    --panel-pad: 22px;
+    --panel-pad: 20px;
     --panel-hue-rgb: var(--ody-hue-rgb, var(--sb-gold-rgb));
     position: relative;
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
-    width: min(max(330px, 21.5rem), 42vw, calc(100vw - 2 * var(--map-edge)));
+    width: min(max(340px, 22.75rem), 42vw, calc(100vw - 2 * var(--map-edge)));
     min-height: 0;
     margin: 4px var(--map-edge) max(var(--map-edge), env(safe-area-inset-bottom));
     border-radius: var(--sb-r-xl);
@@ -403,7 +463,8 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
     border-radius: inherit;
     border: 1px solid var(--ody-glass-edge);
     background:
-        radial-gradient(85% 38% at 50% 0%, rgba(var(--panel-hue-rgb), 0.2), transparent 72%),
+        radial-gradient(99% 42% at 15% 0%, rgba(var(--panel-hue-rgb), 0.17), transparent 75%),
+        linear-gradient(170deg, transparent 30%, rgba(var(--ody-glass-deep-rgb), 0.34)),
         var(--ody-glass-fill);
     box-shadow: var(--ody-glass-sheen);
     pointer-events: none;
@@ -423,7 +484,7 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
     padding: 24px var(--panel-pad) 18px;
     border-radius: var(--sb-r-xl) var(--sb-r-xl) 0 0;
     scrollbar-width: thin;
-    scrollbar-color: rgba(var(--sb-cream-rgb), 0.18) transparent;
+    scrollbar-color: rgba(var(--panel-hue-rgb), 0.38) transparent;
 }
 
 /* More story below: its last lines fade into the foot until the end is reached. */
@@ -436,12 +497,38 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
 
 /* The head: the orb's world above its name, centred, like the navigator's card art. */
 #odyssey-board-overlay .level-panel__head {
+    position: relative;
+    isolation: isolate;
     display: grid;
     justify-items: center;
-    gap: 22px;
-    padding-bottom: 18px;
+    gap: 18px;
+    padding-bottom: 16px;
     border-bottom: 1px solid var(--sb-line);
     text-align: center;
+}
+
+/* A second crop of the portrait just behind the glass. The title always has a
+   dark backing, even on the summit or in the full sun of the shallows. */
+#odyssey-board-overlay .level-panel__scene {
+    position: absolute;
+    z-index: -2;
+    inset: -24px calc(1px - var(--panel-pad)) 0;
+    pointer-events: none;
+    background: center 44% / 146% auto no-repeat;
+    opacity: 0.79;
+    mask-image: linear-gradient(#000 6%, #000b 49%, transparent 98%);
+}
+
+#odyssey-board-overlay .level-panel__head::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: -24px calc(1px - var(--panel-pad)) 0;
+    background: linear-gradient(transparent, rgba(var(--ody-glass-deep-rgb), 0.78) 68%, transparent);
+}
+
+#odyssey-board-overlay .odyssey-level-panel[data-state='locked'] .level-panel__scene {
+    opacity: 0.32;
 }
 
 #odyssey-board-overlay .level-panel__art {
@@ -452,7 +539,20 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
 }
 
 #odyssey-board-overlay .level-panel__orb {
-    --orb-art-size: clamp(104px, 12.5vh, 124px);
+    --orb-art-size: clamp(108px, 12.5vh, 132px);
+    border-radius: 50%;
+    box-shadow: 0 7px 20px rgba(0, 0, 0, 0.5), 0 0 24px rgba(var(--panel-hue-rgb), 0.34);
+}
+
+#odyssey-board-overlay .level-panel__orb .sb-orb-art__disc::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(ellipse at 29% 15%, #fff8, transparent 10%),
+        linear-gradient(148deg, #fff4, transparent 38%, transparent 76%, #a9e3ff4a);
+    box-shadow: inset 0 0 0 1px #fff5, inset 0 -4px 10px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
 }
 
 #odyssey-board-overlay .level-panel__titles {
@@ -481,15 +581,27 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
 #odyssey-board-overlay .level-number-badge {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 4px 8px;
 }
+
+#odyssey-board-overlay #level-panel-state {
+    padding-left: 9px;
+    border-left: 1px solid rgba(var(--panel-hue-rgb), 0.5);
+    color: var(--sb-text);
+    letter-spacing: 0.12em;
+}
+
+#odyssey-board-overlay [data-state='cleared'] #level-panel-state { color: var(--sb-gold); }
 
 #odyssey-board-overlay .level-number-badge::before {
     content: '';
     flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 1px;
+    transform: rotate(45deg);
+    box-shadow: 0 0 9px currentColor;
     background: currentColor;
 }
 
@@ -510,21 +622,42 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
     margin: 9px 0 5px;
     color: var(--sb-text);
     font: 700 clamp(1.25rem, 1.5vw, 1.5rem) / 1.12 var(--sb-font-display);
-    letter-spacing: -0.01em;
-    text-shadow: none;
+    letter-spacing: -0.018em;
+    overflow-wrap: anywhere;
+    text-shadow: 0 1px 5px rgba(0, 0, 0, 0.6);
     text-wrap: balance;
 }
 
 #odyssey-board-overlay .level-chapter {
     margin: 0;
-    color: var(--sb-text-faint);
+    color: rgba(var(--sb-cream-rgb), 0.8);
     font: 600 0.8125rem / 1.4 var(--sb-font-text);
     text-wrap: balance;
 }
 
+#odyssey-board-overlay .level-panel__constellation {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: 100%;
+}
+
+#odyssey-board-overlay #level-panel-horizon {
+    width: 108px;
+    min-width: 0;
+    color: rgb(var(--panel-hue-rgb));
+}
+
+#odyssey-board-overlay #level-panel-horizon svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
 #odyssey-board-overlay .level-stars {
-    margin: 12px 0 0;
-    color: rgba(var(--sb-cream-rgb), 0.3);
+    display: flex;
+    color: rgba(var(--sb-cream-rgb), 0.55);
     font-size: 1.25rem;
     line-height: 1;
 }
@@ -533,8 +666,16 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
     --star-size: 22px;
 }
 
+#odyssey-board-overlay .level-record-note {
+    margin: 16px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--sb-line);
+    color: var(--sb-text-muted);
+    font: 500 0.8125rem / 1.45 var(--sb-font-text);
+}
+
 #odyssey-board-overlay .level-description {
-    margin: 18px 0 0;
+    margin: 14px 0 0;
     color: var(--sb-text-muted);
     font: 500 0.9375rem / 1.55 var(--sb-font-text);
 }
@@ -583,7 +724,7 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
 
 /* The facts: small-capital labels over plain answers, as on the navigator's card. */
 #odyssey-board-overlay .level-objectives {
-    margin: 20px 0 0;
+    margin: 14px 0 0;
     padding: 0;
     border: 0;
     background: none;
@@ -601,19 +742,27 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
 #odyssey-board-overlay .level-objectives__label,
 #odyssey-board-overlay .level-goal strong {
     display: block;
-    color: var(--sb-text-faint);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
-    letter-spacing: 0.22em;
+    color: rgb(var(--panel-hue-rgb));
+    font: 600 0.59375rem / 1.25 var(--sb-font-display);
+    letter-spacing: 0.17em;
     text-transform: uppercase;
 }
 
-#odyssey-board-overlay .level-goal strong {
-    margin-bottom: 8px;
+#odyssey-board-overlay .level-objectives .level-goal {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 12px;
+    align-items: baseline;
+    padding: 11px 12px;
+    border-radius: 11px;
+    background: linear-gradient(110deg, rgba(var(--panel-hue-rgb), 0.16), rgba(var(--panel-hue-rgb), 0.045));
+    box-shadow: inset 0 0 0 1px rgba(var(--panel-hue-rgb), 0.24);
 }
 
 #odyssey-board-overlay .level-goal span {
+    flex: 1 1 10rem;
     color: var(--sb-text);
-    font: 600 0.875rem / 1.4 var(--sb-font-text);
+    font: 700 0.96875rem / 1.35 var(--sb-font-text);
 }
 
 #odyssey-board-overlay .level-objectives > .level-objectives__label + ul {
@@ -633,20 +782,23 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
 #odyssey-board-overlay .level-star-goals li {
     display: flex;
     align-items: baseline;
-    gap: 10px;
+    gap: 12px;
+    padding: 2px 4px;
+    border-radius: 6px;
     color: var(--sb-text-muted);
     font: 500 0.8125rem / 1.4 var(--sb-font-text);
 }
 
 #odyssey-board-overlay .level-star-goals li.is-earned {
+    background: linear-gradient(90deg, rgba(var(--sb-gold-rgb), 0.11), transparent);
     color: var(--sb-text);
 }
 
 /* The tier's stars in a column three stars wide, so every goal starts on one line. */
 #odyssey-board-overlay .level-star-goal__tier {
-    --star-size: 12px;
+    --star-size: 14px;
     flex: none;
-    width: 44px;
+    width: 50px;
     transform: translateY(1px);
     color: var(--sb-text-faint);
     font: 700 0.6875rem / 1 var(--sb-font-display);
@@ -654,7 +806,7 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
 
 #odyssey-board-overlay .level-star-goal__tier svg {
     fill: rgba(var(--sb-cream-rgb), 0.1);
-    stroke: rgba(var(--sb-cream-rgb), 0.5);
+    stroke: rgba(var(--sb-cream-rgb), 0.68);
 }
 
 #odyssey-board-overlay .level-star-goal__tier i.is-earned svg {
@@ -694,7 +846,12 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
     display: grid;
     gap: 11px;
     padding: 14px var(--panel-pad) 14px;
+    background: linear-gradient(rgba(var(--panel-hue-rgb), 0.052), transparent 70%);
     border-top: 1px solid var(--sb-line);
+}
+
+#odyssey-board-overlay #level-panel-fold {
+    display: none;
 }
 
 #odyssey-board-overlay .level-play-btn {
@@ -875,13 +1032,28 @@ body.sb-input-gamepad #odyssey-board-overlay .level-play-btn::after {
 }
 
 /* ---- Short windows: the art beside the title, so the story has the room ----------------- */
-@media (max-height: 820px), (max-width: 640px) {
+@media (max-height: 946px), (max-width: 640px) {
+    #odyssey-board-overlay .level-panel__head::before {
+        background: linear-gradient(106deg, transparent 6%, rgba(var(--ody-glass-deep-rgb), 0.8) 44%,
+            rgba(var(--ody-glass-deep-rgb), 0.62));
+        mask-image: linear-gradient(black 66%, transparent);
+    }
+
+    #odyssey-board-overlay .level-panel__scene {
+        background-position: 48% 42%;
+        background-size: 126% auto;
+    }
+
+    #odyssey-board-overlay .level-panel__constellation {
+        width: 100%;
+        gap: 9px;
+    }
     #odyssey-board-overlay .level-panel__head {
         grid-template-columns: auto minmax(0, 1fr);
         align-items: center;
         justify-items: start;
-        gap: 18px;
-        padding-bottom: 16px;
+        gap: 16px;
+        padding-bottom: 14px;
         text-align: left;
     }
 
@@ -895,7 +1067,7 @@ body.sb-input-gamepad #odyssey-board-overlay .level-play-btn::after {
     }
 
     #odyssey-board-overlay .level-panel__orb {
-        --orb-art-size: 80px;
+        --orb-art-size: clamp(76px, 11vh, 96px);
     }
 
     #odyssey-board-overlay .odyssey-level-panel h2 {
@@ -903,16 +1075,13 @@ body.sb-input-gamepad #odyssey-board-overlay .level-play-btn::after {
         font-size: 1.2rem;
     }
 
-    #odyssey-board-overlay .level-stars {
-        margin-top: 10px;
-    }
-
     #odyssey-board-overlay .level-panel__star-row {
         --star-size: 18px;
     }
 
     #odyssey-board-overlay .level-description {
-        margin-top: 16px;
+        margin-top: 12px;
+        line-height: 1.44;
     }
 
     #odyssey-board-overlay .level-panel__actions {
@@ -1040,7 +1209,7 @@ body.sb-input-gamepad #odyssey-board-overlay .level-play-btn::after {
 
     #odyssey-board-overlay .odyssey-level-panel {
         --panel-pad: 18px;
-        width: calc(100vw - 2 * var(--map-edge));
+        width: calc(100% - 2 * var(--map-edge));
         max-height: 62vh;
         margin-top: auto;
         border-radius: var(--sb-r-lg);
@@ -1056,8 +1225,46 @@ body.sb-input-gamepad #odyssey-board-overlay .level-play-btn::after {
     }
 
     #odyssey-board-overlay .level-panel__actions {
+        grid-template-columns: minmax(0, 1fr) auto;
         gap: 10px;
         padding: 12px var(--panel-pad) 14px;
+    }
+
+    #odyssey-board-overlay .level-nav-hint,
+    #odyssey-board-overlay .odyssey-flow-preference {
+        grid-column: 1 / -1;
+    }
+
+    #odyssey-board-overlay #level-panel-fold {
+        display: block;
+        min-width: 6rem;
+        padding: 0 10px;
+        background: rgba(var(--panel-hue-rgb), 0.1);
+        color: var(--sb-text);
+        border: 1px solid rgba(var(--panel-hue-rgb), 0.33);
+        border-radius: 12px;
+        font: 650 0.875rem / 1.2 var(--sb-font-text);
+        cursor: pointer;
+    }
+
+    #odyssey-board-overlay .level-play-btn {
+        padding-inline: 5px;
+        gap: 6px;
+        letter-spacing: 0.09em;
+    }
+
+    #odyssey-board-overlay .is-compact .level-panel__head ~ *,
+    #odyssey-board-overlay .is-compact .level-nav-hint,
+    #odyssey-board-overlay .is-compact .odyssey-flow-preference {
+        display: none;
+    }
+
+    #odyssey-board-overlay .is-compact .level-panel__body {
+        padding-bottom: 0;
+    }
+
+    #odyssey-board-overlay .is-compact .level-panel__head {
+        border-bottom: 0;
     }
 }
 

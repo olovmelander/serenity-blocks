@@ -23,7 +23,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn, abs, attribute, cameraPosition, clamp, cross, dot, exp, float, floor, instanceIndex, int, ivec2,
-    length, max, mix, normalize, positionGeometry, positionWorld, smoothstep, textureLoad, varying,
+    length, max, mix, normalize, positionGeometry, positionWorld, sin, smoothstep, textureLoad, varying,
     vec2, vec3, vec4,
 } from 'three/tsl';
 import { loadOdysseyGltfCached } from '../chapter-environments/shared/odyssey-gltf-loader.js';
@@ -159,6 +159,7 @@ export function createOdysseyIbex({
         const vPaint = varying(vec4(0), 'odIbexPaint');
         const vLook = varying(vec4(0), 'odIbexLook');
         const vHorn = varying(float(0), 'odIbexHorn');
+        const vCoat = varying(vec2(0), 'odIbexCoat');
         material.positionNode = Fn(() => {
             const r = int(floor(look.x.add(0.5)));
             const ids = attribute('_bones', 'vec4');
@@ -185,6 +186,11 @@ export function createOdysseyIbex({
             vPaint.assign(paint);
             vLook.assign(look);
             vHorn.assign(horn.w);
+            // Anchor the guard hairs and growth ridges in the bind pose.
+            vCoat.assign(vec2(
+                positionGeometry.y.add(positionGeometry.z.mul(0.28)),
+                length(positionGeometry.sub(horn.xyz)),
+            ));
             return pos;
         })();
         material.colorNode = Fn(() => {
@@ -219,9 +225,20 @@ export function createOdysseyIbex({
             const ambient = sky.mul(skyUp.mul(0.26).add(0.17))
                 .add(vec3(0.2, 0.19, 0.13).mul(groundUp.mul(0.34).add(0.06)));
             const occlusion = mix(float(0.5), float(1), seen);
-            const lit = albedo.mul(sun.mul(ndl.mul(0.95)).add(ambient)).mul(occlusion).toVar();
+            const guard = sin(vCoat.x.mul(41).add(sin(vCoat.x.mul(16)))).mul(0.043).add(1);
+            const ridges = sin(vCoat.y.mul(131)).mul(0.23).add(0.96);
+            const lit = albedo.mul(sun.mul(ndl.mul(1.09)).add(ambient)).mul(occlusion)
+                .mul(mix(guard, ridges, hornC)).toVar();
             const edge = float(1).sub(abs(dot(N, V)));
-            const rim = haze.mul(edge.mul(edge).mul(edge).mul(0.05));
+            // Low sun picks up the guard hairs on the shoulder and the
+            // outside of the horns. Keep the hooves and face markings deep.
+            const hair = edge.mul(edge).mul(occlusion).mul(skyUp.mul(0.68).add(0.32))
+                .mul(float(1).sub(dark))
+                .mul(ndl.mul(0.68).add(0.32));
+            const rim = haze.mul(edge.mul(edge).mul(edge).mul(0.045))
+                .add(sun.mul(vec3(0.65, 0.36, 0.12)).mul(hair))
+                .add(vec3(0.27, 0.185, 0.09).mul(hornC).mul(skyUp).mul(ndl)
+                    .mul(ridges));
             const air = float(1).sub(exp(length(toEye).div(-2600.0)));
             return mix(lit.add(rim), haze, air.mul(0.8));
         })();

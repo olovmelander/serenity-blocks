@@ -50,7 +50,7 @@ export function placeLattice({
     const V = LATTICE;
     const r = turn(rd, ROWS).toVar();
     const acc = vec3(0).toVar();
-    const t = float(0.5).add(jitter.mul(0.7)).toVar();
+    const t = float(0.79).add(jitter.mul(0.12)).toVar();
     const gold = mix(vec3(1.0, 0.56, 0.13), vec3(1.0, 0.40, 0.08), mood.x).toVar();
     const pale = mix(vec3(1.0, 0.86, 0.58), vec3(0.98, 0.74, 0.80), mood.y).toVar();
     // The happening: a bright wave of light running out along the beams.
@@ -58,7 +58,7 @@ export function placeLattice({
     const latSteps = Math.max(V.minSteps, Math.round(steps * 0.85));
     Loop({
         start: int(0), end: int(latSteps), type: 'int', condition: '<', name: 'latStep',
-    }, () => {
+    }, ({ latStep }) => {
         const p = vec3(r.x.mul(t).add(V.eye[0]), r.y.mul(t).add(V.eye[1]), r.z.mul(t).add(zEye)).toVar();
         const wind = p.z.sub(zEye).mul(V.twist).add(tm.mul(0.011)).toVar();
         const a = rot2(p.xy, wind);
@@ -70,15 +70,37 @@ export function placeLattice({
         const dBeamB = min(min(length(qb.yz), length(qb.xz)), length(qb.xy)).sub(V.beam * 0.55).toVar();
         const d = min(min(dBeamA, dNode), dBeamB).toVar();
         const stepLen = max(d.mul(0.62), t.mul(0.012).add(0.06)).toVar();
-        const fog = exp(t.mul(-V.fog));
+        // A ray grazing a joint takes more short steps than its neighbour.
+        // Taper the end of the walk so the last joint never cuts in half.
+        const last = float(1).sub(smoothstep(latSteps - 6, latSteps, float(latStep)));
+        const fog = exp(t.mul(-V.fog)).mul(last);
         // Light runs along the beams in slow pulses.
         const pulse = sin(length(p.xy).mul(0.9).add(p.z.mul(0.55)).sub(tm.mul(0.5))).mul(0.5).add(0.5);
         const surge = gauss(t.sub(waveAt).div(2.6)).mul(event);
-        const gain = fog.mul(stepLen).mul(pulse.mul(0.55).add(0.45).add(surge.mul(1.6)))
+        // Alternating warm and blue lattices. Light travels from the
+        // joint into its beams in both directions as the surge passes it.
+        const jump = sin(p.z.mul(1.42).sub(tm.mul(1.24)).add(p.x.mul(0.7)).add(p.y.mul(1.05)));
+        const link = smoothstep(0.66, 0.98, jump);
+        const gain = fog.mul(stepLen).mul(pulse.mul(0.41).add(0.33).add(surge.mul(0.91)))
             .mul(smoothstep(V.nearFrom, V.nearTo, t));
-        acc.addAssign(gold.mul(glowAt(dBeamA, t, V.glowK)).mul(gain).mul(1.5));
-        acc.addAssign(pale.mul(glowAt(dBeamB, t, V.glowK)).mul(gain).mul(0.8));
-        acc.addAssign(vec3(1.0, 0.93, 0.80).mul(glowAt(dNode, t, V.glowK * 0.5)).mul(gain).mul(2.2));
+        // Integrate over part of the step where a beam is thinner
+        // than the sample spacing. Conserve its line brightness.
+        const span = t.mul(0.012).add(0.06);
+        const radial = t.mul(0.0033).add(V.beam);
+        const integrated = span.mul(0.30);
+        const energy = radial.div(radial.add(integrated));
+        const live = mix(gold, pale, link.mul(0.67));
+        const sheath = glowAt(dBeamA, t, V.glowK * 0.074).mul(gain).mul(0.16);
+        acc.addAssign(live.mul(glowAt(dBeamA.sub(integrated), t, V.glowK)).mul(gain).mul(energy).mul(link.mul(1.4).add(1.14))
+            .add(gold.mul(sheath)));
+        // The second helix answers between gold pulses. Cool the farther
+        // crossings to keep the nearest gold intersections distinct.
+        const reply = float(1).sub(pulse).mul(0.96).add(0.48);
+        const farTint = mix(vec3(0.08, 0.85, 0.90), vec3(0.26, 0.29, 1.0), smoothstep(2.0, 21.0, t));
+        acc.addAssign(farTint.mul(glowAt(dBeamB.sub(integrated), t, V.glowK)).mul(gain).mul(energy).mul(reply));
+        const lamp = glowAt(dNode, t, V.glowK * 0.38).mul(gain).mul(link.add(1.74));
+        const iris = gauss(dNode.sub(0.20).mul(17)).mul(gain).mul(link.add(surge));
+        acc.addAssign(vec3(1.0, 0.93, 0.80).mul(lamp).add(gold.mul(iris).mul(0.62)));
         t.addAssign(stepLen);
         If(t.greaterThan(V.reach), () => {
             Break();

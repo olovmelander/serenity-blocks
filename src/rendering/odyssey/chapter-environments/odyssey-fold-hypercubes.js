@@ -13,7 +13,8 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    attribute, exp, float, uniform, vec3, vec4,
+    attribute, cameraPosition, cross, dot, exp, float, length, normalize,
+    mix, positionWorld, sin, smoothstep, uniform, vec3, vec4,
 } from 'three/tsl';
 
 /** The 16 corners of the unit hypercube (+-1 in x, y, z, w). */
@@ -117,33 +118,67 @@ export function createFoldHypercubes({ count = 8 } = {}) {
     const verts = count * E * 4;
     const position = new Float32Array(verts * 3);
     const across = new Float32Array(verts);
+    const reach = new Float32Array(verts);
+    const centres = new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage);
     const colour = new Float32Array(verts * 4);
     const index = new Uint32Array(count * E * 6);
     for (let q = 0; q < count * E; q += 1) {
         const v = q * 4;
         index.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], q * 6);
         across.set([-1, 1, -1, 1], v);
+        // Each edge flips a single bit. Use the number of positive
+        // coordinates as path distance so four edges meet in phase at
+        // every vertex, including edges running through the fourth axis.
+        const [from] = HYPERCUBE_EDGES[q % E];
+        const d = CORNERS[from].filter((x) => x > 0).length;
+        reach.set([d, d, d + 1, d + 1], v);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(position, 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('aCentre', centres);
+    geometry.setAttribute('aReach', new THREE.BufferAttribute(reach, 1));
     geometry.setAttribute('aAcross', new THREE.BufferAttribute(across, 1));
     geometry.setAttribute('aColour', new THREE.BufferAttribute(colour, 4).setUsage(THREE.DynamicDrawUsage));
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
 
     const uGain = uniform(CH7_HYPERCUBE.gain);
+    const phase = uniform(0);
     const material = new THREE.MeshBasicNodeMaterial();
     const x = attribute('aAcross');
     const tint = attribute('aColour');
     // A hot core and a soft glow across the ribbon.
-    const profile = exp(x.mul(x).mul(-9.0)).add(exp(x.mul(x).mul(-2.2)).mul(0.25));
-    material.colorNode = vec3(tint.xyz).mul(profile).mul(tint.w).mul(uGain);
-    material.outputNode = vec4(vec3(tint.xyz).mul(profile).mul(tint.w).mul(uGain), float(0));
+    const at = attribute('aReach', 'float');
+    const crest = sin(at.mul(1.42).sub(phase));
+    const glint = smoothstep(0.71, 1, crest);
+    const edge = x.mul(x);
+    const bevel = exp(edge.mul(-28.0));
+    const profile = bevel.mul(glint.mul(0.51).add(0.68)).add(exp(edge.mul(-4.2)).mul(0.25));
+    // Closest approach of this viewing ray to the centre, in world
+    // units. The glass has radius 2.1. Protect it even on the near
+    // edges of the cube as they roll across it in front of the camera.
+    const axis = attribute('aCentre', 'vec3').sub(cameraPosition);
+    const ray = normalize(positionWorld.sub(cameraPosition));
+    const miss = length(cross(axis, ray));
+    const window = smoothstep(2.08, 2.76, miss);
+    const depth = dot(axis.sub(positionWorld.sub(cameraPosition)), ray);
+    // Let the rotating front edges take a small amount of white light.
+    // Through the centre the far struts retain the room's deeper colour.
+    const face = smoothstep(-3.2, 3.2, depth);
+    const nearness = face.mul(0.86).add(0.26);
+    const metal = mix(tint.xyz.mul(tint.xyz), tint.xyz, face.mul(0.7));
+    const enamel = metal.add(vec3(0.22, 0.32, 0.41).mul(glint).mul(face));
+    const light = enamel.mul(profile).mul(tint.w).mul(uGain)
+        .mul(window)
+        .mul(nearness);
+    material.colorNode = light;
+    material.outputNode = vec4(light, float(0));
     material.transparent = true;
     material.premultipliedAlpha = true;
     material.blending = THREE.AdditiveBlending;
     material.depthWrite = false;
     material.side = THREE.DoubleSide;
+    material.forceSinglePass = true;
     material.userData.emitsBloom = true;
 
     const mesh = new THREE.Mesh(geometry, material);
@@ -167,6 +202,7 @@ export function createFoldHypercubes({ count = 8 } = {}) {
 
     function update(camera, time, cubes) {
         const n = Math.min(count, cubes?.length ?? 0);
+        phase.value = (time * 0.92) % (2 * Math.PI);
         // Nothing to draw: hidden, and no buffer rewritten or uploaded (it is rewritten in full
         // before it shows again).
         if (n === 0) {
@@ -199,6 +235,7 @@ export function createFoldHypercubes({ count = 8 } = {}) {
                 writeVertex(v + 2, b, side.x, side.y, side.z, -1);
                 writeVertex(v + 3, b, side.x, side.y, side.z, 1);
                 for (let m = 0; m < 4; m += 1) {
+                    centres.setXYZ(v + m, cube.position.x, cube.position.y, cube.position.z);
                     const o = (v + m) * 4;
                     colour[o] = tintColour.r;
                     colour[o + 1] = tintColour.g;
@@ -209,6 +246,8 @@ export function createFoldHypercubes({ count = 8 } = {}) {
         }
         posAttr.needsUpdate = true;
         colAttr.needsUpdate = true;
+        centres.needsUpdate = true;
+        geometry.setDrawRange(0, n * E * 6);
         mesh.visible = true;
     }
 

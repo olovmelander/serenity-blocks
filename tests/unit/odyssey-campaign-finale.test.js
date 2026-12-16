@@ -103,6 +103,32 @@ describe('Odyssey campaign conclusion', () => {
         expect(mode._showLevelResults).toHaveBeenCalledOnce();
     });
 
+    it.each(['covered', 'aborted'])('keeps only inert art until the return is %s', async (outcome) => {
+        const { mode, session } = fixture([1, 2]);
+        let curtain;
+        mode._showLevelResults.mockImplementation(async (results, owner) => {
+            const waiting = showOdysseyCampaignFinale(mode, results, owner);
+            curtain = currentModal();
+            action(curtain, 'world').dispatch('click');
+            return waiting;
+        });
+        mode.returnToBoard.mockImplementation(async ({ onCovered, journeyEnding }) => {
+            expect(journeyEnding).toBe(true);
+            expect(currentModal()).toBeNull();
+            expect(document.body.children).toContain(curtain);
+            expect(curtain.inert).toBe(true);
+            expect(document.listenerCount()).toBe(0);
+            if (outcome === 'aborted') return false;
+            onCovered();
+            expect(document.body.children).not.toContain(curtain);
+            return true;
+        });
+        await completeOdysseyLevel(mode, {});
+        expect(mode.returnToBoard).toHaveBeenCalledOnce();
+        expect(document.body.children).not.toContain(curtain);
+        expect(session.releaseFinaleView).toBeNull();
+    });
+
     it('does not announce campaign completion for an isolated final-orb debug win', async () => {
         const { mode } = fixture([]);
         await completeOdysseyLevel(mode, {});

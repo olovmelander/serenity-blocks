@@ -138,6 +138,27 @@ export function getOdysseyPathPointAt(position) {
 }
 
 /**
+ * Where the ribbon cuts the water. Resolve once when seating the world.
+ * The slope moves the cut sideways as a wave lifts the point of contact.
+ * @param {number} seaLevel
+ */
+export function getOdysseySeaCrossing(seaLevel) {
+    let lo = activeChapterPositions[1];
+    let hi = activeChapterPositions[2];
+    const point = getOdysseyPathPointAt;
+    if (!(point(lo).y < seaLevel && point(hi).y > seaLevel)) return null;
+    for (let i = 0; i < 16; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (point(mid).y < seaLevel) lo = mid;
+        else hi = mid;
+    }
+    const p = (lo + hi) / 2;
+    const axis = point(p + 0.0005).sub(point(p - 0.0005));
+    if (axis.y < 1e-5) return null;
+    return { point: point(p), slope: axis.divideScalar(axis.y) };
+}
+
+/**
  * TODAY'S RAIL ITSELF (2026-12-07): the journey's curve without any longer rail, not even chapter
  * 6's re-pacing (odyssey-path-stretch.js `rawCurve`). Chapter 6's far scene is authored on it and
  * carried with the eye (resolveRailCarry).

@@ -135,10 +135,29 @@ export function createSummitSpindrift({ summit, sunColour = null, hazeColour = n
         ).add(vec3(top.x, top.y, top.z));
         // Downwind, easing out (the gust tears it fast off the crest, then it drifts), lifting a
         // little then sinking into the lee; a slow sideways wander per sheet.
-        const along = age.mul(float(2).sub(age)).mul(C.run);
-        const lift = age.mul(float(1).sub(age)).mul(18.0).sub(age.mul(age).mul(10.0));
+        // A gust belongs to its birth time. It travels with the spray
+        // instead of making every sheet thicken in the same frame.
+        const gust = smoothstep(0.23, 0.96, sin(uTime.sub(age.mul(C.life)).mul(0.78)));
+        const along = age.mul(float(2).sub(age)).mul(C.run).mul(gust.mul(0.31).add(0.9));
+        // Fine snow is caught by the gust while heavier sheets settle
+        // below it. A sheet keeps its weight through the whole flight.
+        const powder = smoothstep(0.52, 0.94, h4);
+        // Follow the turn of the gust. Fine snow peels up from the
+        // heavier banner, rolls over and falls back downwind. Use the
+        // same curve for a sheet's centre and its direction.
+        const arc = age.mul(float(1).sub(age)).toVar();
+        const curl = age.mul(8.7).add(h1.mul(1.6)).sub(uTime.mul(0.83)).toVar();
+        const rollHeight = powder.mul(44).add(27).toVar();
+        const eddy = rollHeight.mul(arc).toVar();
+        const rise = powder.mul(gust.mul(119).add(53)).add(12).toVar();
+        const settle = float(24).sub(powder.mul(21));
+        const lift = arc.mul(rise).sub(age.mul(age).mul(settle)).add(sin(curl).mul(eddy));
+        const slope = float(1).sub(age.mul(2)).mul(rise.add(sin(curl).mul(rollHeight)))
+            .add(cos(curl).mul(8.7).mul(eddy))
+            .sub(age.mul(2).mul(settle))
+            .div(float(2 * C.run).mul(gust.mul(0.31).add(0.9)).mul(float(1).sub(age)).add(132));
         const side = vec3(-wind.z, 0, wind.x);
-        const wander = h1.sub(0.5).mul(age).mul(46.0);
+        const wander = h1.sub(0.5).mul(age).mul(61.0);
         const centre = birth
             .add(vec3(wind.x, wind.y, wind.z).mul(along))
             .add(vec3(0, lift, 0))
@@ -147,7 +166,7 @@ export function createSummitSpindrift({ summit, sunColour = null, hazeColour = n
         const radius = mix(float(C.size[0]), float(C.size[1]), sqrt(age)).mul(mix(float(0.75), float(1.25), h3));
         const view = cameraViewMatrix.mul(vec4(centre, 1.0));
         // A streamer: drawn out along the wind as it crosses the view, thin across it.
-        const windView = cameraViewMatrix.mul(vec4(wind.x, wind.y, wind.z, 0.0)).xy;
+        const windView = cameraViewMatrix.mul(vec4(wind.x, slope.add(wind.y), wind.z, 0.0)).xy;
         const along2 = normalize(windView.add(vec2(1e-4, 0)));
         const across2 = vec2(along2.y.negate(), along2.x);
         const corner = along2.mul(positionGeometry.x.mul(radius.mul(2.0 * C.stretch)))
@@ -157,7 +176,7 @@ export function createSummitSpindrift({ summit, sunColour = null, hazeColour = n
         const toEye = length(centre.sub(cameraPosition));
         const life = smoothstep(0.0, 0.10, age).mul(float(1).sub(smoothstep(0.55, 1.0, age)));
         const near = smoothstep(radius.mul(1.2), radius.mul(3.0), toEye);
-        const alpha = life.mul(near).mul(uReveal).mul(C.alpha);
+        const alpha = life.mul(near).mul(uReveal).mul(C.alpha).mul(gust.mul(0.62).add(0.84));
         vSheet.assign(vec4(age, h2, alpha, float(1).sub(age).mul(0.6).add(0.4)));
         return alpha.greaterThan(0.002).select(cameraProjectionMatrix.mul(lifted), vec4(0.0, 0.0, -2.0, 1.0));
     })();
@@ -171,13 +190,15 @@ export function createSummitSpindrift({ summit, sunColour = null, hazeColour = n
         const n = noise2(q.mul(vec2(1.2, 2.6)).add(vec2(seed, vSheet.x.mul(2.3))))
             .mul(0.6)
             .add(noise2(q.mul(vec2(2.2, 7.5)).add(vec2(seed.mul(1.3), vSheet.x.mul(4.1)))).mul(0.4));
-        const disc = exp(r2.mul(-2.2));
-        const torn = smoothstep(0.30, 0.78, n.add(disc.mul(0.45)));
+        const disc = exp(r2.mul(-2.35)).mul(float(1).sub(smoothstep(0.67, 1.0, r2)));
+        const torn = smoothstep(0.41, 0.78, n.add(disc.mul(0.31)));
         const cover = clamp(disc.mul(torn), 0.0, 1.0);
         const heart = smoothstep(0.35, 0.85, cover).mul(vSheet.w);
         // (the snow's light, as the banner's below: the sun's value, little of its hue)
         const sunLuma = dot(sun, vec3(0.2126, 0.7152, 0.0722));
-        const lit = mix(mix(vec3(sunLuma), sun, 0.35).mul(0.86).add(vec3(0.03)), sky.mul(0.75), heart.mul(0.45));
+        const fringe = smoothstep(0.54, 0.89, n).mul(float(1).sub(heart));
+        const ice = mix(vec3(sunLuma), sun, 0.47).mul(0.91).add(vec3(0.03));
+        const lit = mix(ice.add(vec3(0.36, 0.25, 0.14).mul(fringe)), sky.mul(vec3(0.53, 0.67, 0.92)), heart.mul(0.58));
         return vec4(lit, cover.mul(vSheet.z));
     })();
 
@@ -214,16 +235,22 @@ export function createSummitSpindrift({ summit, sunColour = null, hazeColour = n
             .add(vec3(0, h3.mul(P.lee[2]).negate(), 0));
         // Torn off fast, then carried at the wind's pace; lifting just off the tip, then sinking
         // into the lee; the plume spreading as it goes, each billow rolling in its own eddy.
-        const along = age.pow(0.82).mul(P.run);
-        const rise = age.mul(float(1).sub(age)).mul(4 * P.lift).sub(age.mul(age).mul(P.sink));
+        const gust = smoothstep(0.23, 0.96, sin(uTime.sub(age.mul(P.life)).mul(0.78)));
+        const along = age.pow(0.82).mul(P.run).mul(gust.mul(0.15).add(0.94));
+        const rise = age.mul(float(1).sub(age)).mul(4 * P.lift).mul(gust.mul(0.58).add(0.86))
+            .sub(age.mul(age).mul(P.sink));
         const eddyT = age.mul(7.0).add(h4.mul(6.2831));
+        // A rolling fold travels with the gust. Larger, slower billows
+        // break away below the fine streamer rather than flying in a line.
+        const roll = sin(age.mul(12.0).add(h1.mul(1.7)).sub(uTime.mul(0.67)))
+            .mul(age).mul(float(1).sub(age)).mul(81.0);
         const spreadS = h2.sub(0.5).mul(2).mul(age.pow(0.8)).mul(P.spread[0])
             .add(cos(eddyT).mul(age).mul(14.0));
         const spreadY = h3.sub(0.5).mul(2).mul(age.pow(0.8)).mul(P.spread[1])
             .add(sin(eddyT).mul(age).mul(10.0));
         const centre = birth
             .add(vec3(wind.x, 0, wind.z).mul(along))
-            .add(vec3(0, rise.add(spreadY), 0))
+            .add(vec3(0, rise.add(spreadY).add(roll), 0))
             .add(side.mul(spreadS))
             .toVar();
         const radius = mix(float(P.size[0]), float(P.size[1]), age.pow(0.7)).mul(mix(float(0.7), float(1.3), h4));
@@ -237,7 +264,7 @@ export function createSummitSpindrift({ summit, sunColour = null, hazeColour = n
         const toEye = length(centre.sub(cameraPosition));
         const life = smoothstep(0.0, 0.04, age).mul(float(1).sub(smoothstep(P.fade[0], P.fade[1], age)));
         const near = smoothstep(radius.mul(1.1), radius.mul(2.6), toEye);
-        const alpha = life.mul(near).mul(uReveal).mul(P.alpha);
+        const alpha = life.mul(near).mul(uReveal).mul(P.alpha).mul(gust.mul(0.55).add(0.81));
         // The world's up, in the view, against the sprite's across axis: which way is "top".
         const upView = normalize(cameraViewMatrix.mul(vec4(0.0, 1.0, 0.0, 0.0)).xy.add(vec2(0, 1e-4)));
         vBillow.assign(vec4(age, h1, alpha, dot(upView, across2)));
@@ -252,9 +279,9 @@ export function createSummitSpindrift({ summit, sunColour = null, hazeColour = n
         const n = noise2(q.mul(1.6).add(vec2(seed, vBillow.x.mul(3.1))))
             .mul(0.62)
             .add(noise2(q.mul(3.7).add(vec2(seed.mul(1.7), vBillow.x.mul(5.3)))).mul(0.38));
-        const disc = exp(r2.mul(-2.4));
-        const fray = mix(float(0.34), float(0.58), vBillow.x);
-        const torn = smoothstep(fray, fray.add(0.16), n.add(disc.mul(0.55)));
+        const disc = exp(r2.mul(-2.6)).mul(float(1).sub(smoothstep(0.74, 1.0, r2)));
+        const fray = mix(float(0.35), float(0.62), vBillow.x);
+        const torn = smoothstep(fray, fray.add(0.13), n.add(disc.mul(0.56)));
         const cover = clamp(disc.mul(torn), 0.0, 1.0);
         const up = q.y.mul(vBillow.w).add(q.x.mul(float(1).sub(vBillow.w.abs())).mul(0.3));
         // LIT AS THE SNOW IS (2026-11-25, the mountain's audit M6): the banner took the sun's own
@@ -262,11 +289,12 @@ export function createSummitSpindrift({ summit, sunColour = null, hazeColour = n
         // the frame, gold beside lavender snow: a flame or a comet's tail. Its light is now the
         // snow's: the sun's value, most of its hue taken out, a little under the snow's lit white;
         // a cool sky-lit slate owns more of each billow; and downwind it thins into the sky's colour.
-        const sunlit = smoothstep(-0.05, 0.55, up.add(n.sub(0.5).mul(0.5)));
-        const slate = mix(sky.mul(0.80), vec3(0.74, 0.78, 0.86), 0.45);
+        const sunlit = smoothstep(0.055, 0.51, up.add(n.sub(0.5).mul(0.88)));
+        const slate = mix(sky.mul(vec3(0.51, 0.65, 0.94)), vec3(0.27, 0.35, 0.59), 0.51);
         const sunLuma = dot(sun, vec3(0.2126, 0.7152, 0.0722));
-        const snowLit = mix(vec3(sunLuma), sun, 0.35).mul(0.86).add(vec3(0.03));
-        const lit = mix(mix(slate, snowLit, sunlit), sky.mul(0.92), vBillow.x.mul(0.55));
+        const crest = smoothstep(0.31, 0.74, up.add(n.sub(0.5).mul(0.8))).mul(torn);
+        const snowLit = mix(vec3(sunLuma), sun, 0.53).mul(0.95).add(vec3(0.22, 0.14, 0.075).mul(crest));
+        const lit = mix(mix(slate, snowLit, sunlit), sky.mul(0.94), vBillow.x.mul(0.45));
         return vec4(lit, cover.mul(vBillow.z));
     })();
     const plume = new THREE.Mesh(plumeGeometry, plumeMaterial);

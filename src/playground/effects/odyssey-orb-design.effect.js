@@ -14,6 +14,7 @@
 //   icons=a,b,c,d                     theme ids for the four orbs
 //   tint=#rrggbb                      the chapter light (default per backdrop)
 //   sel=<0..3>                        select one orb (its ring)
+//   roll=<degrees>                    check locks and stars while banking
 //   fog=<density>                     a scene FogExp2 as the game sets one (e.g. 0.06 at dist 11);
 //                                     the backdrop stays unfogged so the orbs read against it
 //   fogc=#rrggbb                      its colour (default a pale sea teal)
@@ -26,6 +27,7 @@ import {
     ORB_STAR_QUAD,
     ORB_STAR_SIZE,
     ORB_STAR_SLOTS,
+    projectOrbAward,
     createGlassShellTSL,
     createOrbHaloTSL,
     createOrbStarsTSL,
@@ -98,6 +100,7 @@ export function create({ scene, camera, params }) {
     const tint = new THREE.Color(params.get('tint') || (BACKDROPS[bgKind]?.tint ?? 0xffdcaa));
     const icons = (params.get('icons') || 'aurora,bioluminescence,black-hole,crystal-cave').split(',');
     const dist = Number.parseFloat(params.get('dist')) || 11;
+    const roll = THREE.MathUtils.degToRad(Number.parseFloat(params.get('roll')) || 0);
     const sel = params.has('sel') ? Number.parseInt(params.get('sel'), 10) : -1;
     const fogDensity = Number.parseFloat(params.get('fog')) || 0;
     const previousFog = scene.fog;
@@ -165,8 +168,11 @@ export function create({ scene, camera, params }) {
     windowMesh.frustumCulled = false;
     group.add(windowMesh);
 
-    const glass = createGlassShellTSL(uTime);
+    const glass = createGlassShellTSL(uTime, { roundOnScreen: true });
     const glassMesh = new THREE.InstancedMesh(glass.geometry, glass.material, n);
+    const centres = new Float32Array(n * 3);
+    centers.forEach((c, i) => c.toArray(centres, i * 3));
+    glass.geometry.setAttribute('aCentre', new THREE.InstancedBufferAttribute(centres, 3));
     glass.geometry.setAttribute('aState', new THREE.InstancedBufferAttribute(glassState, 4));
     glass.geometry.setAttribute('aNodeColor', new THREE.InstancedBufferAttribute(tintArr, 3));
     glass.geometry.setAttribute('aNodeAccentColor', new THREE.InstancedBufferAttribute(tintArr, 3));
@@ -207,11 +213,13 @@ export function create({ scene, camera, params }) {
         toCam.copy(cam.position).sub(c).normalize();
         ORB_STAR_SLOTS.forEach((place, s) => {
             m.copy(cam.matrixWorld);
-            m.setPosition(at.copy(c)
+            at.copy(c)
                 .addScaledVector(camRight, place.right * R)
                 .addScaledVector(camUp, place.up * R)
-                .addScaledVector(toCam, place.toward * R));
-            m.scale(at.setScalar(ORB_STAR_SIZE * R));
+                .addScaledVector(toCam, place.toward * R);
+            const perspective = projectOrbAward(at, cam.position, R);
+            m.setPosition(at);
+            m.scale(at.setScalar(ORB_STAR_SIZE * R * perspective));
             starMesh.setMatrixAt(s, m);
         });
         starMesh.instanceMatrix.needsUpdate = true;
@@ -228,6 +236,7 @@ export function create({ scene, camera, params }) {
         camera(time, cam) {
             cam.position.set(Math.sin(time * 0.05) * dist * 0.08, 0.6, dist);
             cam.lookAt(0, 0, 0);
+            cam.rotateZ(roll);
             placeStars(cam);
         },
         dispose() {

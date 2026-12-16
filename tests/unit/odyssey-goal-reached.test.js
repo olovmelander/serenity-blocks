@@ -14,7 +14,7 @@ import { LEVEL_CONFIGS } from '../../src/core/odyssey/data/levels.js';
 import { completeOdysseyLevel } from '../../src/core/game-modes/odyssey-completion.js';
 import { DEMO_LEGACY_SIMULATION_CLOCK } from '../../src/core/demo/DemoRecorder.js';
 import {
-    GOAL_FLOURISH_MS, clearOdysseyGoalFlourish, playOdysseyGoalFlourish, showOdysseyGoalReached,
+    GOAL_FLOURISH_MS, clearOdysseyGoalFlourish, markOdysseyFinalGoal, playOdysseyGoalFlourish, showOdysseyGoalReached,
 } from '../../src/ui/odyssey/odyssey-goal-flourish.js';
 
 function classes() {
@@ -322,6 +322,19 @@ describe('the well says the goal is reached', () => {
         await vi.advanceTimersByTimeAsync(1000);
         expect(words()).toHaveLength(0);
         expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('only lets the owner of the recorded final clear change the well', () => {
+        const owner = session();
+        playOdysseyGoalFlourish(mode(), owner);
+        markOdysseyFinalGoal(session());
+        expect(words()[0].children[0].textContent).toBe('Goal reached');
+        markOdysseyFinalGoal(owner);
+        expect(words()[0].children[0].textContent).toBe('Every orb cleared');
+        expect(words()[0].children[1].textContent).toBe('Dig out 6 rubble rows');
+        clearOdysseyGoalFlourish();
+        markOdysseyFinalGoal(owner);
+        expect(words()).toHaveLength(0);
     });
 
     it('leaves with the attempt, and a second goal never stacks a second word', () => {

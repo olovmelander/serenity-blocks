@@ -1,4 +1,4 @@
-import { answerOrbFinished } from '../../rendering/odyssey/odyssey-flow-answers.js';
+import { answerOrbFinished, lightRailAhead } from '../../rendering/odyssey/odyssey-flow-answers.js';
 import { JourneyReturnTransition } from '../../rendering/transitions/JourneyReturnTransition.js';
 import { prefersOdysseyReducedMotion } from '../../core/game-modes/odyssey-physics-callbacks.js';
 import { waitForSteadyFrames } from './odyssey-cover-paint.js';
@@ -34,6 +34,9 @@ export async function returnToOdysseyWorld(mode, returnOptions = {}) {
     }
     const completedLevelId = options.focusLevelId ?? mode.currentLevelId;
     const completedLevelConfig = mode.currentLevelConfig;
+    // The parked map still knows the frontier before the clear. Once
+    // resumed, the save has already moved it to the next unlocked orb.
+    const previousFrontier = mode.boardController?.nodeManager?.frontierLevelId;
     const departureAnchor = mode._resolveJourneyReturnDepartureAnchor();
     const palette = mode._buildJourneyEntryPalette(completedLevelConfig, { returning: true });
     const timings = mode._buildJourneyReturnTimings(completedLevelConfig);
@@ -157,13 +160,27 @@ export async function returnToOdysseyWorld(mode, returnOptions = {}) {
                 mode._orbJustCleared = null;
                 if (Number.isFinite(cleared)) {
                     const next = mode.levelRegistry?.getNextLevel?.(cleared);
+                    const nextId = next && mode.odysseyState?.isLevelUnlocked?.(next.id) ? next.id : null;
+                    const unveiling = nextId != null && previousFrontier === cleared && !session?.isReplay
+                        && mode.boardController?.nodeManager?.frontierLevelId === nextId;
                     answerOrbFinished(mode.boardController, {
                         finishedId: cleared,
-                        nextId: next && mode.odysseyState?.isLevelUnlocked?.(next.id) ? next.id : null,
-                        // A journey that rides on lights the rail as the ride begins.
-                        ripple: !journeyOwner,
+                        nextId,
+                        ripple: !journeyOwner && !unveiling,
                         reducedMotion,
                     });
+                    if (unveiling) {
+                        // Arm the dark stretch before the first view through the glass.
+                        // Let the stars land, then light it without holding the camera.
+                        const started = lightRailAhead(mode.boardController, {
+                            fromId: cleared,
+                            toId: nextId,
+                            ride: journeyOwner && (scenicOwner ? 'orb' : 'chapter'),
+                            unveiling: true,
+                            reducedMotion,
+                        });
+                        if (journeyOwner) journeyOwner.railStarted = started;
+                    }
                 }
                 return true;
             },

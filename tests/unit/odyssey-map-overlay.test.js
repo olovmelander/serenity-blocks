@@ -48,7 +48,7 @@ function createElement(tagName) {
         replaceChildren(...children) { this.children = children; },
         setAttribute(name, value) { this.attributes[name] = String(value); },
         addEventListener: vi.fn(),
-        querySelector: () => null,
+        querySelector: (selector) => (selector === 'img' ? element.children.flatMap((n) => n.children).find((n) => n.src) : null),
     };
     return element;
 }
@@ -57,6 +57,7 @@ const byClass = (root, className) => nodes(root)
     .filter((node) => String(node.className).split(' ').includes(className));
 
 const PANEL_IDS = [
+    'level-panel-state', 'level-panel-horizon', 'level-panel-scene',
     'odyssey-level-panel', 'level-panel-art', 'level-panel-kind', 'level-panel-number', 'level-panel-name',
     'level-panel-chapter', 'level-panel-description', 'level-panel-stars', 'level-panel-charm-hint', 'level-panel-goal',
     'level-panel-star-goals-label', 'level-panel-star-goals', 'level-panel-rules-label', 'level-panel-rules',
@@ -239,7 +240,11 @@ describe('Odyssey map orb panel: the navigator’s card, docked', () => {
         const [art] = doc.map.get('level-panel-art').children;
         expect(art.className).toBe('sb-orb-art level-panel__orb');
         expect(art.dataset).toMatchObject({ state: 'cleared', odyChapter: String(level(8).chapter) });
-        expect(byClass(art, 'sb-orb-art__image')[0].src).toBeTruthy();
+        const image = byClass(art, 'sb-orb-art__image')[0];
+        expect(image.src).toBeTruthy();
+        expect(doc.map.get('level-panel-scene').style.backgroundImage).toBe(`url("${image.src}")`);
+        expect(doc.map.get('level-panel-horizon').innerHTML).toContain('ody-horizon');
+        expect(doc.map.get('level-panel-state').textContent).toBe('Cleared');
         expect(byClass(art, 'sb-orb-art__number')[0].textContent).toBe('8');
         const [row] = doc.map.get('level-panel-stars').children;
         expect(row.className).toBe('sb-star-row level-panel__star-row');
@@ -258,6 +263,7 @@ describe('Odyssey map orb panel: the navigator’s card, docked', () => {
         let [art] = doc.map.get('level-panel-art').children;
         expect(doc.map.get('odyssey-level-panel').dataset).toMatchObject({ state: 'next', kind: 'boss' });
         expect(byClass(art, 'sb-orb-art__badge--boss')).toHaveLength(1);
+        expect(doc.map.get('level-panel-state').textContent).toBe('Open');
 
         renderOdysseyLevelPanel({ level: level(rivalId), unlocked: true }, doc);
         [art] = doc.map.get('level-panel-art').children;
@@ -267,6 +273,7 @@ describe('Odyssey map orb panel: the navigator’s card, docked', () => {
         renderOdysseyLevelPanel({ level: level(rivalId + 1), unlocked: false }, doc);
         [art] = doc.map.get('level-panel-art').children;
         expect(art.dataset.state).toBe('locked');
+        expect(doc.map.get('level-panel-state').textContent).toBe('Locked');
         expect(byClass(art, 'sb-orb-art__lock')).toHaveLength(1);
         expect(doc.map.get('level-panel-play-btn')).toMatchObject({ disabled: true, textContent: 'Locked' });
     });

@@ -22,11 +22,11 @@ export const JOURNEY_CONSTELLATION = Object.freeze({
     // Seated in the strip of sky the eye sees from orb 60: it looks ~9 deg up and ~15 deg left of
     // the canyon on a 70 deg lens, and between the towers the sky runs from ~23 deg left of the
     // canyon to ~12 right, up to the frame's top at ~44 deg; the spire's needle stands in it to ~42.
-    // With every orb done the eye lifts a little more (OdysseyCameraController JOURNEY_END_LOOK).
+    // Allow headroom during the rise. The last star meets the mast in the raised view.
     /** The figure's foot (the first orb) and top (the last) above the city's horizon, degrees. */
-    elevation: Object.freeze([15, 39]),
+    elevation: Object.freeze([13, 33]),
     /** Its centre, degrees right of the canyon's axis (negative: left). */
-    azimuth: -6,
+    azimuth: -11,
     /** The widest it may be, degrees: a wider figure is squeezed across, never in height. */
     maxWidth: 24,
     /** Seconds the line takes to draw itself from the first orb to the last. */

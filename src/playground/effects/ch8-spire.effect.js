@@ -18,7 +18,7 @@ export function create({ scene, camera, params }) {
     const uTime = uniform(0);
     const uEnergy = uniform(0.45);
     const part = createNeonCitySpireTSL(uTime, uEnergy);
-    const cores = part.group.children.filter((object) => object.geometry?.type === 'BoxGeometry');
+    const cores = part.group.children.filter((object) => object.geometry?.hasAttribute('aSpireHeight'));
     part.uReveal.value = number(params, 'reveal', 0.4);
     const coverage = number(params, 'coverage', 1);
     part.materials.forEach((material) => {

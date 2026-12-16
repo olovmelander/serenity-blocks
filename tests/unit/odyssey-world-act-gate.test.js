@@ -262,6 +262,8 @@ describe('the eye climbs above the clouds (2026-10-24)', () => {
     });
 
     it('is driven by the board every frame, beside the colour fade', () => {
-        expect(BOARD).toMatch(/setClimb\?\.\(\s*worldClimbScale\(cameraProgress, /);
+        expect(BOARD).toContain('getSceneryProgress?.() ?? cameraProgress');
+        expect(BOARD).toMatch(/setClimb\?\.\(\s*worldClimbScale\(sceneryProgress, /);
+        expect(BOARD).toContain('worldDepartureFade(sceneryProgress, skyStart, actEnd)');
     });
 });

@@ -40,11 +40,13 @@ import {
     cameraPosition,
     cameraProjectionMatrix,
     clamp,
+    cross,
     dot,
     exp,
     float,
     floor,
     fract,
+    fwidth,
     length,
     max,
     min,
@@ -78,6 +80,7 @@ import {
     ODYSSEY_CHAPTER_PROFILES,
     ODYSSEY_WORLD_SUN,
 } from './chapter-environments/shared/chapter-profile.js';
+import { ODYSSEY_SEA_LEVEL } from './world/odyssey-world-height.js';
 import { ODYSSEY_PATH_HORIZON, PATH_HORIZON_OPEN } from './odyssey-path-horizon.js';
 
 const CHAPTER_COUNT = 8;
@@ -199,6 +202,7 @@ export const ODYSSEY_RIBBON_RECIPES = Object.freeze([
         haze: 0x37d6ff,
         hazeAmt: 0.07,
         accent: 0xb8f4ff,
+        nearThin: 0.62,
     }),
     // 3 — Surface World: a sunlit golden thread, silk fibres, floating pollen.
     Object.freeze({
@@ -285,6 +289,7 @@ export const ODYSSEY_RIBBON_RECIPES = Object.freeze([
         pulse: 0.35,
         scale: 1.0,
         speed: 2.5,
+        nearThin: 0.62,
         haze: 0x9c8cff,
         hazeAmt: 0.10,
         accent: 0xffc88a,
@@ -435,15 +440,17 @@ export function createPathChapterUniforms(chapterPositions = [], opts = {}) {
 
 /**
  * The ripple at arc distance `s` (0..~1.3): a bright head and the wake it leaves on the side
- * it came from. Both are exp of a non-positive number, so neither can overflow.
+ * it came from. The trailing waves meet the head with no hard step.
  */
-function railRipple(s, uRipple) {
-    const d = s.sub(uRipple.x).div(uRipple.y);
-    const head = exp(d.mul(d).negate());
-    // Positive behind the head, on the side it came from.
-    const behind = uRipple.x.sub(s).mul(uRipple.w);
-    const wake = exp(max(behind, 0.0).div(uRipple.y.mul(5.0)).negate()).mul(step(0.0, behind)).mul(0.42);
-    return head.add(wake).mul(uRipple.z);
+function railRipple(s, uRipple, lit) {
+    // Positive on the part already crossed. A bright leading edge
+    // separates from a softer echo and tapers back to the lit ribbon.
+    const d = uRipple.x.sub(s).mul(uRipple.w).div(uRipple.y);
+    const head = exp(d.mul(d).mul(-2.2)).mul(1.32);
+    const tail = max(d, 0.0);
+    const echo = smoothstep(0.48, 1.65, tail).mul(exp(tail.mul(-0.31))).mul(0.87);
+    // Keep both the body and its halo on the earned side of the glass.
+    return head.add(echo).mul(uRipple.z).mul(lit);
 }
 
 /**
@@ -550,6 +557,30 @@ function defaultPathCurve() {
 }
 
 /**
+ * Seconds for a glint to reach this ring at the recipes' local speeds.
+ * Integrate reciprocal speed along the curve once when building the tube.
+ * At a seam the integral of a smoothstep over 2w is w(2x³ − x⁴).
+ * Multiplying elapsed time by a varying speed instead scrunches the
+ * moving texture into a finer comb at each boundary the longer we play.
+ * @param {number} t normalised arc length
+ * @param {object} chapter shared recipe uniforms
+ */
+export function ribbonTravelTimeAt(t, chapter) {
+    let inverse = 1 / ODYSSEY_RIBBON_RECIPES[0].speed;
+    let elapsed = t * inverse;
+    for (let k = 1; k < CHAPTER_COUNT; k += 1) {
+        const d = t - chapter.uBounds[k].value;
+        const w = chapter.uSeamW[k - 1].value;
+        const x = Math.max(0, Math.min(1, (d + w) / (2 * w)));
+        const integral = Math.max(0, d - w) + (w * x * x * x * (2 - x));
+        const next = 1 / ODYSSEY_RIBBON_RECIPES[k].speed;
+        elapsed += integral * (next - inverse);
+        inverse = next;
+    }
+    return elapsed * chapter.uArc.value;
+}
+
+/**
  * CENTRE-LINE tube geometry: each ring's vertices sit on the curve at arc parameter
  * t = i/segments (uv.x), with the unit radial direction in `normal` and uv.y = 0..1 around.
  * The materials apply the radius in their positionNode. Indexed exactly like a TubeGeometry
@@ -557,9 +588,11 @@ function defaultPathCurve() {
  * @param {THREE.Curve} curve arc-length parameterised curve
  * @param {number} tubularSegments
  * @param {number} radialSegments
+ * @param {boolean} [withTangent] The body needs a transverse coordinate. The haze does not.
+ * @param {object} [chapter] optional, for the travel time in the fourth tangent component
  * @returns {THREE.BufferGeometry}
  */
-export function createPathCentreLineGeometry(curve, tubularSegments = 256, radialSegments = 8) {
+export function createPathCentreLineGeometry(curve, tubularSegments = 256, radialSegments = 8, withTangent = true, chapter = null) {
     const evenSegments = Math.max(2, Math.floor(tubularSegments));
     // The fold's longer rail inside the black hole gets more rings, so they are as far apart in
     // the world there as anywhere (odyssey-path-stretch.js railSamplePlan); elsewhere the same.
@@ -569,6 +602,8 @@ export function createPathCentreLineGeometry(curve, tubularSegments = 256, radia
     const vertexCount = (segments + 1) * (sides + 1);
     const positions = new Float32Array(vertexCount * 3);
     const normals = new Float32Array(vertexCount * 3);
+    const stride = chapter ? 4 : 3;
+    const tangents = withTangent ? new Float32Array(vertexCount * stride) : null;
     const uvs = new Float32Array(vertexCount * 2);
     const indices = new (vertexCount > 65535 ? Uint32Array : Uint16Array)(segments * sides * 6);
     const frames = plan ?? curve.computeFrenetFrames(segments, false);
@@ -578,6 +613,7 @@ export function createPathCentreLineGeometry(curve, tubularSegments = 256, radia
     for (let i = 0; i <= segments; i += 1) {
         const t = plan ? plan.us[i] : i / segments;
         curve.getPointAt(t, point);
+        const travel = chapter && withTangent ? ribbonTravelTimeAt(t, chapter) : 0;
         for (let j = 0; j <= sides; j += 1) {
             const v = j / sides;
             const angle = v * Math.PI * 2;
@@ -591,6 +627,10 @@ export function createPathCentreLineGeometry(curve, tubularSegments = 256, radia
             normals[p3] = radial.x;
             normals[p3 + 1] = radial.y;
             normals[p3 + 2] = radial.z;
+            if (tangents) {
+                frames.tangents[i].toArray(tangents, vertexIndex * stride);
+                if (chapter) tangents[(vertexIndex * stride) + 3] = travel;
+            }
             uvs[vertexIndex * 2] = t;
             uvs[vertexIndex * 2 + 1] = v;
         }
@@ -612,6 +652,7 @@ export function createPathCentreLineGeometry(curve, tubularSegments = 256, radia
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    if (tangents) geometry.setAttribute('railTangent', new THREE.BufferAttribute(tangents, stride));
     geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     geometry.computeBoundingSphere();
@@ -692,17 +733,24 @@ function breathe(uTime) {
 
 /**
  * Lit-frontier terms shared by body + haze: `lit` (1 on the unlocked stretch), the frontier
- * `fuse` (the last ~10 u running into the current node, breathing), all in world units.
+ * `fuse` (the last 15 u running into the current node, breathing), all in world units.
  */
 function frontierTerms(s, uProgress, uFocus, uArc, uTime) {
     const sHead = uProgress.mul(uArc);
     // Soft 1.5-u edge instead of a hard step (no stair-step under MSAA-less tiers).
     const lit = float(1.0).sub(smoothstep(sHead.sub(0.75), sHead.add(0.75), s));
     const sFocus = mix(sHead, uFocus.mul(uArc), step(0.0, uFocus));
-    const fuse = smoothstep(sFocus.sub(10.0), sFocus.sub(0.5), s)
-        .mul(float(1.0).sub(smoothstep(sFocus.sub(0.5), sFocus.add(0.5), s)))
-        .mul(breathe(uTime).mul(0.45).add(0.55));
-    return { lit, fuse, sHead };
+    // The light gathers outside the occluded part of the tube. A crest
+    // arrives on the same two-second breath as the current orb. Its tail
+    // fades before it repeats, and neither reaches an unearned stretch.
+    const lead = sFocus.sub(s);
+    const wick = float(1).sub(smoothstep(3, 16, lead)).mul(smoothstep(0, 2.4, lead)).mul(lit);
+    const fuse = wick.mul(breathe(uTime).mul(0.35).add(0.51));
+    const wave = sin(lead.mul(0.43).add(uTime.mul(Math.PI)).sub(1.45));
+    const crest = smoothstep(0.74, 1, wave).mul(wick);
+    return {
+        lit, fuse, crest, sHead,
+    };
 }
 
 // ── Body ───────────────────────────────────────────────────────────────────────────
@@ -721,6 +769,8 @@ export function createPathOuterTSL(uTime = uniform(0), opts = {}) {
         curve,
         opts.tubularSegments ?? 160,
         opts.radialSegments ?? ODYSSEY_PATH_CROSS_SECTION.radialSegments,
+        true,
+        chapter,
     );
 
     const uEmission = opts.uEmission ?? uniform(ODYSSEY_PATH_CROSS_SECTION.emission);
@@ -759,13 +809,26 @@ export function createPathOuterTSL(uTime = uniform(0), opts = {}) {
         return positionLocal.add(normalLocal.mul(r));
     })();
 
+    // Looking along the rail, even its middle is at grazing incidence. Project the
+    // ring onto its visible width once per vertex. Interpolate *signed* distances
+    // across each face so the line is continuous as the camera rolls past a facet.
+    const timed = geometry.getAttribute('railTangent')?.itemSize === 4;
+    const tangent = attribute('railTangent', timed ? 'vec4' : 'vec3');
+    const travel = timed ? varying(tangent.w) : null;
+    const across = geometry.hasAttribute('railTangent') ? varying(Fn(() => {
+        const axis = modelWorldMatrix.mul(vec4(tangent.xyz, 0)).xyz;
+        const centreWorld = modelWorldMatrix.mul(vec4(attribute('position', 'vec3'), 1)).xyz;
+        const lateral = cross(axis, cameraPosition.sub(centreWorld)).toVar();
+        return dot(lateral, normalWorld).div(max(length(lateral), 0.001));
+    })()) : null;
+
     const colorNode = Fn(() => {
         const R = recipeAt(chapter, vChapter);
         const s = vUv.x.mul(uArc);
         const v = vUv.y;
         const dView = length(positionView);
         const viewDir = normalize(positionView.negate());
-        const ndv = abs(dot(normalize(normalView), viewDir));
+        const ndv = min(abs(dot(normalize(normalView), viewDir)), 1.0);
 
         // ── Light: half-Lambert from the world's sun + the world's fill (unlit material,
         // so no dependence on the scene light set). ──
@@ -779,18 +842,20 @@ export function createPathOuterTSL(uTime = uniform(0), opts = {}) {
         // ── Surface character, world units (fades to its mean with distance). ──
         const detail = float(1.0).sub(smoothstep(110.0, 360.0, dView));
         const sc = R.featB.z;
-        const speed = R.featB.w;
-        const n1 = noise2Wrap(vec2(s.mul(0.32).mul(sc), v.mul(4.0)), float(4.0));
-        const n2 = noise2Wrap(vec2(s.mul(0.95).mul(sc).add(13.0), v.mul(8.0)), float(8.0));
+        // A common clock moves through the seams. In the middle of a
+        // chapter a travelling feature covers its recipe's speed in u/s.
+        const moving = travel ? travel.mul(2.5) : s;
+        const n1 = noise2Wrap(vec2(s.mul(0.32), v.mul(4.0)), float(4.0));
+        const n2 = noise2Wrap(vec2(s.mul(0.95).add(13.0), v.mul(8.0)), float(8.0));
 
         // Molten cracks / ice veins: thin iso-lines of the noise, plus a finer octave.
         const crackLine = float(1.0).sub(smoothstep(0.0, 0.06, abs(n1.sub(0.5))));
-        const crackFine = float(1.0).sub(smoothstep(0.0, 0.05, abs(n2.sub(0.5)))).mul(0.5);
+        const crackFine = float(1.0).sub(smoothstep(0.0, 0.05, abs(n2.sub(0.5)))).mul(0.5).mul(sc);
         const crack = max(crackLine, crackFine).mul(R.featA.x);
         // Crust plates vary in tone between the cracks.
         body.mulAssign(float(1.0).sub(n1.mul(0.35).mul(R.featA.x)));
         // Magma pushes: brightening waves running toward the frontier (+s).
-        const push = smoothstep(0.55, 1.0, sin(s.mul(0.3).sub(uTime.mul(speed).mul(0.3))));
+        const push = smoothstep(0.55, 1, sin(moving.mul(0.3).sub(uTime.mul(0.75))));
 
         // Caustics: a drifting light network on the side facing the light.
         const cA = sin(s.mul(1.05).add(n1.mul(4.0)).sub(uTime.mul(1.4)));
@@ -801,7 +866,7 @@ export function createPathOuterTSL(uTime = uniform(0), opts = {}) {
 
         // Drifting grains (plankton / pollen / embers / glints / stardust): round dots on a
         // lattice that slides along the rail.
-        const gs = vec2(s.sub(uTime.mul(speed).mul(0.4)).mul(1.7), v.mul(12.0));
+        const gs = vec2(moving.sub(uTime).mul(1.7), v.mul(12));
         const gCell = floor(gs);
         const gHash = hash21(gCell.add(7.0));
         const gDot = float(1.0).sub(smoothstep(0.12, 0.34, length(fract(gs).sub(0.5))));
@@ -810,24 +875,26 @@ export function createPathOuterTSL(uTime = uniform(0), opts = {}) {
             .mul(R.featA.z);
 
         // Streaks (contrail turbulence / plasma / silk fibres): noise stretched along s.
-        const st1 = noise2Wrap(vec2(s.mul(0.06).mul(sc).sub(uTime.mul(speed).mul(0.05)), v.mul(4.0)), float(4.0));
+        const st1 = noise2Wrap(vec2(moving.mul(0.06).sub(uTime.mul(0.125)), v.mul(4)), float(4));
         const st2 = noise2Wrap(
-            vec2(s.mul(0.15).mul(sc).sub(uTime.mul(speed).mul(0.11)), v.mul(8.0).add(3.0)),
+            vec2(moving.mul(0.15).sub(uTime.mul(0.275)), v.mul(8).add(3)),
             float(8.0),
         );
         const streak = smoothstep(0.42, 0.85, st1.mul(0.6).add(st2.mul(0.4))).mul(R.featA.w);
 
         // Data packets on a segmented light-rail.
         const segGap = step(0.1, fract(s.div(2.4)));
-        const pk = fract(s.div(11.0).sub(uTime.mul(speed).div(11.0)));
+        const pk = fract(moving.sub(uTime.mul(2.5)).div(6.875));
         const packet = smoothstep(0.0, 0.04, pk).mul(float(1.0).sub(smoothstep(0.08, 0.14, pk))).mul(R.featB.x);
 
         // Lit frontier + spark.
-        const { lit, fuse, sHead } = frontierTerms(s, uProgress, uFocus, uArc, uTime);
-        const dormant = mix(float(0.3), float(1.0), lit);
-        // Flow pulses travelling toward the head on the unlocked stretch.
-        const pulse = smoothstep(0.82, 1.0, sin(s.sub(sHead).mul(0.35).sub(uTime.mul(uFlow.mul(3.0).add(2.0)))))
-            .mul(R.featB.y).mul(lit);
+        const {
+            lit, fuse, crest, sHead,
+        } = frontierTerms(s, uProgress, uFocus, uArc, uTime);
+        const dormant = mix(float(0.23), float(1), lit);
+        // Keep a single continuous pulse, even as the chapter and music change.
+        const wave = sin(s.sub(sHead).mul(0.35).sub(uTime.mul(2)).sub(uFlow));
+        const pulse = smoothstep(0.53, 1, wave).mul(R.featB.y).mul(lit);
 
         // Streak tint runs from the emissive toward the accent (ch7 amber → magenta).
         const streakCol = mix(R.emis.rgb, R.accent.rgb, st2);
@@ -843,15 +910,43 @@ export function createPathOuterTSL(uTime = uniform(0), opts = {}) {
         // Distance mean of the features, so the far ribbon keeps the same average glow.
         const featureMean = R.featA.x.mul(0.12).add(R.featA.y.mul(0.12)).add(R.featA.z.mul(0.04))
             .add(R.featB.x.mul(0.1));
-        const centre = pow(ndv, 6.0).mul(R.sunCol.w).mul(lit.mul(0.6).add(0.4))
-            .mul(mix(float(1.0), segGap, R.featB.x));
+        // Project the whole ribbon across its apparent width, including
+        // the steep ascents where the view runs almost along the tube.
+        // Below a few pixels merge the fine threads into one steady light.
+        const side = across ? clamp(across, -1, 1) : sqrt(max(float(1).sub(ndv), 0));
+        const span = abs(side);
+        const pixel = clamp(fwidth(side), 0.002, 2);
+        const wide = float(1).sub(smoothstep(0.19, 0.82, pixel)).mul(detail);
+        const profile = float(1).sub(side.mul(side).mul(0.65));
+        const orbit = float(1).sub(smoothstep(0, 1, abs(vChapter.sub(5)))).mul(wide);
+        const fold = float(1).sub(smoothstep(0, 1, abs(vChapter.sub(6)))).mul(detail);
+        const metro = smoothstep(6, 7, vChapter).mul(detail);
+        const segments = mix(float(1), segGap, R.featB.x);
+        const thread = mix(float(0.31), pow(profile, 15), wide);
+        const centre = thread.mul(R.sunCol.w).mul(lit.mul(0.77).add(0.23)).mul(segments);
+
+        // Dark shoulders keep the centre legible over lava, beach and snow.
+        // A finer reflection follows the sunlit edge. The two sides pick up
+        // different amounts of the chapter's accent, like a turned ribbon.
+        const shoulder = smoothstep(0.12, 0.56, span).mul(wide);
+        const edge = float(1).sub(smoothstep(0.012, 0.13, abs(span.sub(0.79))));
+        const curl = smoothstep(-0.15, 0.85, ndl).mul(edge).mul(wide);
+        const live = mix(R.emis.rgb, R.accent.rgb, st1.mul(0.52));
+        const fleck = edge.mul(wide).mul(segments).mul(dormant).mul(side.mul(0.25).add(0.4));
+        const flow = thread.mul(segments).mul(lit).mul(push.mul(0.18).add(0.18));
+        body.mulAssign(float(1).sub(shoulder.mul(0.6)).mul(lit.mul(0.29).add(0.71)));
         const emissive = hot.mul(
             mix(featureMean, features, detail).mul(dormant)
-                .add(centre)
-                .add(pulse.mul(0.5))
+                .add(centre.mul(1.32))
+                .add(pulse.mul(thread.mul(0.72).add(0.055)))
                 .add(uBeat.mul(0.12).mul(lit)),
         )
-            .add(mix(hot, vec3(1.0), 0.35).mul(fuse).mul(0.9))
+            .add(live.mul(fleck.mul(st2.mul(0.59).add(0.31)).add(flow)))
+            .add(mix(hot, vec3(1), 0.24).mul(fuse).mul(thread.mul(0.75).add(0.095)))
+            .add(mix(R.accent.rgb, vec3(1), 0.43).mul(crest).mul(thread.mul(0.96).add(0.14)))
+            .add(vec3(0.72, 0.79, 1.0).mul(fold).mul(centre).mul(lit)
+                .mul(st2.mul(0.21).add(0.41)))
+            .add(R.accent.rgb.mul(curl).mul(push.mul(0.28).add(0.08)).mul(dormant))
             // Packets read in the accent (magenta data on the cyan rail).
             .add(R.accent.rgb.mul(packet).mul(0.5).mul(detail).mul(dormant));
 
@@ -859,8 +954,25 @@ export function createPathOuterTSL(uTime = uniform(0), opts = {}) {
         // Clamped: a dot of unit vectors can round past 1, and pow of a negative base is NaN, which
         // bloom spreads into a black block (as it once did on the old water surface's caustics).
         const rim = pow(clamp(float(1.0).sub(ndv), 0.0, 1.0), 2.0);
-        let color = body.add(emissive).add(R.haze.rgb.mul(rim).mul(R.haze.w).mul(3.0));
-        color = color.mul(uEmission);
+        let color = body.add(emissive.mul(float(1).sub(shoulder.mul(0.23))))
+            .add(R.haze.rgb.mul(rim).mul(R.haze.w).mul(1.48));
+        // A wet gold thread from the morning on the far side of the
+        // breach. The caustic recipe confines this to the sea, and it
+        // rides on the geometry as the lens passes the moving surface.
+        const wash = float(1).sub(smoothstep(0.0, 8.0, abs(positionWorld.y.sub(ODYSSEY_SEA_LEVEL))))
+            .mul(R.featA.y);
+        color = color.add(vec3(1.0, 0.71, 0.35).mul(wash).mul(centre.add(rim).add(0.16)));
+        const flank = smoothstep(0.04, 0.49, float(1).sub(profile)).mul(orbit);
+        // A pair of narrow edge lights like those on the passing trains.
+        // Only the energised part carries their moving white highlights.
+        const border = float(1).sub(smoothstep(0.025, 0.11, abs(profile.sub(0.635)))).mul(wide);
+        const enamel = smoothstep(0.015, 0.29, float(1).sub(profile)).mul(metro);
+        color = color.mul(mix(vec3(1), vec3(0.37, 0.31, 0.69), enamel))
+            .add(vec3(0.99, 0.1, 0.48).mul(border).mul(metro).mul(dormant)
+                .mul(push.mul(0.38).add(0.59)))
+            .add(vec3(0.6, 0.83, 1).mul(centre).mul(lit).mul(metro)
+                .mul(0.74));
+        color = color.mul(mix(vec3(1), vec3(0.46, 0.58, 0.96), flank)).mul(uEmission);
         // Hue-preserving cap: scale by the brightest channel (a per-channel clamp turns an
         // ember orange yellow and a glare olive) so the ribbon never clips to white.
         color = color.div(max(max(max(color.r, color.g), color.b), 1.0));
@@ -884,7 +996,7 @@ export function createPathOuterTSL(uTime = uniform(0), opts = {}) {
         // The ripple: the rail turns to light from the orb just finished to the one ahead. Laid
         // over the capped colour (a rail already at full brightness has nowhere brighter to go:
         // added before the cap it did not show on the island's gold), toward white.
-        return mix(capped, vec3(1.0), min(railRipple(s, chapter.uRipple), 1.0).mul(0.86));
+        return mix(capped, vec3(1.0), min(railRipple(s, chapter.uRipple, lit), 1.0).mul(0.86));
     })();
 
     const material = new THREE.MeshBasicNodeMaterial();
@@ -935,6 +1047,7 @@ export function createPathGlowTSL(uTime = uniform(0), opts = {}) {
         curve,
         opts.tubularSegments ?? 96,
         opts.radialSegments ?? ODYSSEY_PATH_CROSS_SECTION.glowRadialSegments,
+        false,
     );
 
     const uRadius = opts.uRadius ?? uniform(
@@ -974,7 +1087,7 @@ export function createPathGlowTSL(uTime = uniform(0), opts = {}) {
     const hazeTerms = () => {
         const R = recipeAt(chapter, vChapter);
         const s = vUv.x.mul(uArc);
-        const { lit, fuse } = frontierTerms(s, uProgress, uFocus, uArc, uTime);
+        const { lit, fuse, crest } = frontierTerms(s, uProgress, uFocus, uArc, uTime);
         const dView = length(positionView);
         // Soft radial profile: back faces seen head-on (centre of the halo) are densest.
         const soft = pow(abs(dot(normalize(normalView), normalize(positionView.negate()))), 1.5);
@@ -991,10 +1104,10 @@ export function createPathGlowTSL(uTime = uniform(0), opts = {}) {
         );
         const collar = thresholdCollars(chapter, s);
         // The ripple's glow in the air round the rail (it may pass the haze's usual ceiling).
-        const ripple = railRipple(s, chapter.uRipple);
+        const ripple = railRipple(s, chapter.uRipple, lit);
         const alpha = clamp(
             R.haze.w.mul(drift).mul(lit.mul(0.6).add(0.4))
-                .add(fuse.mul(0.22))
+                .add(fuse.mul(0.15)).add(crest.mul(0.22))
                 .add(collar.mul(transitionBand.mul(uTransitionMix).mul(0.25).add(0.08)))
                 .add(uBeat.mul(0.04).mul(lit))
                 .add(ripple.mul(0.7)),

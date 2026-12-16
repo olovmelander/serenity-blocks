@@ -42,10 +42,12 @@ import {
     max,
     min,
     mix,
+    mod,
     modelWorldMatrixInverse,
     normalize,
     normalView,
     oneMinus,
+    positionGeometry,
     positionLocal,
     positionViewDirection,
     pow,
@@ -54,11 +56,14 @@ import {
     smoothstep,
     step,
     uniform,
+    varying,
     uv,
     vec2,
     vec3,
     vec4,
 } from 'three/tsl';
+import { SPIRE_FACES, SPIRE_POINTS } from './shared/odyssey-spire-mesh.js';
+import { COUPE, COUPE_TRIANGLES } from './shared/odyssey-boulevard-mesh.js';
 import { acquireChapterLight } from './shared/chapter-light-pool.js';
 import {
     CH8_CITY_LAYOUT,
@@ -251,6 +256,27 @@ export const CH8_RETROSUN_SHADER_SETTINGS = Object.freeze({
     alphaCap: 0.96,
 });
 
+// Integrate a repeating strip over the pixel footprint instead of thresholding its centre.
+// The primitive also covers repeat boundaries; deriving AFTER fract would widen those
+// boundaries and leave the thin ribs crawling as the camera moves. Once a period is
+// subpixel, retain its mean light rather than resolving a flickering grid.
+const spireBandCoverage = /* @__PURE__ */ Fn(([phase, start, duty]) => {
+    const footprint = max(fwidth(phase), 1e-4).toVar();
+    const lo = phase.sub(start).sub(footprint.mul(0.5)).toVar();
+    const hi = lo.add(footprint).toVar();
+    const integral = (x) => floor(x).mul(duty).add(min(fract(x), duty));
+    const coverage = clamp(integral(hi).sub(integral(lo)).div(footprint), 0, 1);
+    return mix(coverage, duty, smoothstep(0.5, 1.0, footprint));
+}).setLayout({
+    name: 'od_spire_band_coverage',
+    type: 'float',
+    inputs: [
+        { name: 'phase', type: 'float' },
+        { name: 'start', type: 'float' },
+        { name: 'duty', type: 'float' },
+    ],
+});
+
 /**
  * The iconic 80s SYNTHWAVE SUN — a large glowing disc sitting on the horizon DEAD AHEAD
  * down the neon canyon (centerline, beyond the finale spire) so the camera sees it the
@@ -318,31 +344,20 @@ export function createSynthwaveSunTSL(uTime, uEnergy, { uReveal, uDawn } = {}) {
 
     // VERTICAL SUN GRADIENT: hot white/yellow crown → warm orange belly → hot magenta/pink
     // base, the canonical synthwave ramp. Two mixes give the three-stop blend.
-    const hotTop = mix(vec3(1.25, 0.84, 0.24), vec3(1.42, 1.02, 0.4), dawnNode); // laser-lemon crown
-    const mid = mix(vec3(1.20, 0.28, 0.02), vec3(1.34, 0.5, 0.07), dawnNode); // heavy orange body
-    const base = mix(vec3(1.10, 0.03, 0.18), vec3(1.2, 0.15, 0.13), dawnNode); // hot magenta/pink base
-    const lower = mix(base, mid, smoothstep(0.0, 0.55, vTop));
-    const discColor = mix(lower, hotTop, smoothstep(0.6, 1.0, vTop));
+    const hotTop = mix(vec3(1.14, 0.69, 0.16), vec3(1.37, 0.93, 0.40), dawnNode);
+    const mid = mix(vec3(1.08, 0.205, 0.028), vec3(1.23, 0.36, 0.09), dawnNode);
+    const base = mix(vec3(0.94, 0.012, 0.23), vec3(1.15, 0.10, 0.15), dawnNode);
+    const lower = mix(base, mid, smoothstep(0.0, 0.54, vTop));
+    const discColor = mix(lower, hotTop, smoothstep(0.46, 0.99, vTop));
 
-    // HORIZONTAL SCANLINE GAPS — the iconic retro cuts. Density is constant up the disc but
-    // the gaps WIDEN toward the bottom (the disc dissolves into the horizon haze): below the
-    // equator the bands thin out into stripes, above it the disc is near-solid. `step` on a
-    // periodic saw gives crisp bands; the cut threshold rises toward the base.
-    const bandFreq = float(13.0);
-    const saw = fract(vTop.mul(bandFreq));
-    // cut threshold: ~0 near the top (no gaps) → ~0.85 near the bottom (wide gaps).
-    const cutBelow = smoothstep(0.62, 0.0, vTop).mul(0.85).mul(dawnNode.mul(-0.62).add(1.0));
-    const scan = step(cutBelow, saw); // 1 = lit band, 0 = gap
-    // Keep the top third fully solid regardless (the hot crown is uninterrupted).
-    const scanMask = max(scan, smoothstep(0.6, 0.86, vTop));
-
-    // Soft circular disc mask feathered to 0 before the quad edge (radius 0.5 in uv space).
-    const discMask = smoothstep(0.5, 0.4, dist);
-    // Bright hot rim just inside the limb for that glowing-edge pop.
-    const rim = smoothstep(0.5, 0.44, dist).mul(smoothstep(0.36, 0.46, dist)).mul(0.5);
-
-    // The WIDE SOFT HALO (atmospheric bloom feeder): a broad radial falloff tinted toward
-    // the warm/magenta sun colours, no scanlines. Fed by index 0.
+    // Integrate each cut in the same shader on both sides of the portal.
+    // The thin warm lip survives the long approach without a crawling edge.
+    const phase = vTop.mul(13);
+    const cut = oneMinus(smoothstep(0.0, 0.66, vTop)).mul(0.83).mul(dawnNode.mul(-0.49).add(1));
+    const scanMask = spireBandCoverage(phase, cut, oneMinus(cut));
+    const lip = spireBandCoverage(phase, cut, float(0.064)).mul(smoothstep(0.01, 0.17, cut));
+    const discMask = oneMinus(smoothstep(0.428, 0.481, dist));
+    const rim = smoothstep(0.38, 0.444, dist).mul(vec3(0.52, 0.25, 0.074));
     const haloFall = pow(oneMinus(dist.mul(2.0)).max(0.0), 2.2);
     const haloTint = mix(vec3(1.0, 0.07, 0.25), vec3(1.0, 0.32, 0.06), vTop);
 
@@ -355,9 +370,15 @@ export function createSynthwaveSunTSL(uTime, uEnergy, { uReveal, uDawn } = {}) {
     const revealGain = uRevealNode.mul(0.45).add(0.7);
 
     // Compose: disc path (gradient × scanlines × mask, + rim) OR halo path (radial × tint).
-    const discOut = discColor.add(rim).mul(scanMask).mul(discMask);
-    const haloOut = haloTint.mul(haloFall).mul(0.48);
-    const color = discOut.mul(isDisc).add(haloOut.mul(isHalo)).mul(energyGain).mul(revealGain);
+    const discOut = discColor.add(rim).add(vec3(0.53, 0.26, 0.055).mul(lip)).mul(scanMask).mul(discMask);
+    const horizon = exp(abs(cy).mul(-43)).mul(0.29);
+    const corona = exp(abs(dist.sub(0.19)).mul(-26)).mul(0.25);
+    const haloOut = haloTint.mul(haloFall.mul(0.54).add(horizon).add(corona));
+    // The day sky is brighter than the night behind this additive disc. Taper the
+    // centre at sunrise so the apricot bands and gold limb survive the exposure.
+    const dawnVeil = dawnNode.mul(oneMinus(smoothstep(0.32, 0.458, dist)));
+    const face = discOut.mul(oneMinus(vec3(0.17, 0.38, 0.52).mul(dawnVeil)));
+    const color = face.mul(isDisc).add(haloOut.mul(isHalo)).mul(energyGain).mul(revealGain);
 
     // Per-kind alpha so the disc reads crisp and the halo stays gossamer; both capped soft.
     const discAlpha = scanMask.mul(discMask).mul(CH8_RETROSUN_SHADER_SETTINGS.discAlpha);
@@ -715,29 +736,8 @@ export function createCurtainWallTSL(uTime, uEnergy) {
 
 // ── Megastructure shell: dark silhouette + energy seams that ignite (bloom-eligible) ──
 
-// Integrate a repeating strip over the pixel footprint instead of thresholding its centre.
-// The primitive also covers repeat boundaries; deriving AFTER fract would widen those
-// boundaries and leave the thin ribs crawling as the camera moves. Once a period is
-// subpixel, retain its mean light rather than resolving a flickering grid.
-const spireBandCoverage = /* @__PURE__ */ Fn(([phase, start, duty]) => {
-    const footprint = max(fwidth(phase), 1e-4).toVar();
-    const lo = phase.sub(start).sub(footprint.mul(0.5)).toVar();
-    const hi = lo.add(footprint).toVar();
-    const integral = (x) => floor(x).mul(duty).add(min(fract(x), duty));
-    const coverage = clamp(integral(hi).sub(integral(lo)).div(footprint), 0, 1);
-    return mix(coverage, duty, smoothstep(0.5, 1.0, footprint));
-}).setLayout({
-    name: 'od_spire_band_coverage',
-    type: 'float',
-    inputs: [
-        { name: 'phase', type: 'float' },
-        { name: 'start', type: 'float' },
-        { name: 'duty', type: 'float' },
-    ],
-});
-
 function createConduitMaterial(uTime, uEnergy, {
-    colorA, colorB, uReveal, neon = null,
+    colorA, colorB, uReveal, salute, neon = null,
 } = {}) {
     const uColorA = uniform(new THREE.Color(colorA ?? CYAN));
     const uColorB = uniform(new THREE.Color(colorB ?? MAGENTA));
@@ -746,49 +746,63 @@ function createConduitMaterial(uTime, uEnergy, {
     // always present (never an unlit dead column), then blooms toward 100% progress.
     const uRevealNode = uReveal ?? uniform(1.0);
 
-    const vUv = uv();
+    // Finishes in first_light.py: glass, bronze, light channel, eaves, gallery.
+    const finish = attribute('aSpireFinish', 'float');
+    const on = (index) => oneMinus(step(0.5, abs(finish.sub(index))));
+    const glass = on(0);
+    const bronze = on(1);
+    const channel = on(2);
+    const eave = on(3);
+    const gallery = on(4);
+    const height = attribute('aSpireHeight', 'float');
+    const p = positionGeometry;
+    const normal = normalize(normalView);
+    const fres = pow(oneMinus(clamp(dot(normal, positionViewDirection), 0, 1)), 2.0);
+    const dawn = neon?.sky?.dawn ?? float(0);
+    const sunset = mix(vec3(0.63, 0.125, 0.18), vec3(1.0, 0.57, 0.25), dawn);
+    const gold = vec3(1.0, 0.50, 0.16);
+    const across = p.x.add(p.z.mul(0.52));
+    const ribs = spireBandCoverage(across.mul(0.20), float(0.81), float(0.12));
+    const floors = spireBandCoverage(p.y.mul(0.24), float(0.56), float(0.28));
+    const lining = spireBandCoverage(p.y.mul(0.053), float(0.86), float(0.092));
+    const key = clamp(normal.x.mul(-0.74).add(normal.y.mul(0.48)).add(0.26), 0, 1);
+    const grade = sin(height.mul(15.7).sub(0.68)).mul(0.5).add(0.5);
+    const tint = mix(uColorA, uColorB, grade);
+    const reflected = mix(vec3(0.042, 0.082, 0.23), sunset, key);
+    const sheen = key.mul(0.28).add(fres.mul(0.44)).add(floors.mul(0.085));
+    const body = vec3(0.010, 0.006, 0.026)
+        .add(reflected.mul(sheen).mul(glass.add(bronze.mul(0.4))))
+        .add(gold.mul(key.mul(key)).mul(bronze).mul(0.35));
 
-    // 2026-10: the spire was four ADDITIVE glow boxes — a pastel column with no silhouette.
-    // It is now a near-black megastructure (the tallest SHAPE in the skyline, crossing the
-    // Retrosun) whose energy lives in thin seams + ribs; dormant it is a dark mass with faint
-    // lines, ignition floods the seams and fires the surge up the shaft.
-    // Vertical energy pulses travelling up the structure.
-    const pulseRaw = sin(vUv.y.mul(26.0).sub(uTime.mul(3.0))).mul(0.5).add(0.5);
-    const pulse = pow(pulseRaw, 3.0);
-    // Same strip centres and mean coverage as the original grid, filtered at the current
-    // render resolution (including dynamic resolution and the narrow upper tiers).
-    const seams = spireBandCoverage(vUv.x.mul(5.0), float(0.88), float(0.08));
-    const ribs = spireBandCoverage(vUv.y.mul(14.0), float(0.94), float(0.06)).mul(0.55);
-    const fres = pow(oneMinus(max(0.0, dot(normalize(normalView), positionViewDirection))), 2.0);
-
-    // REVEAL ENERGY SURGE: a fast, bright wavefront rushing UP the conduit, gated by the
-    // reveal ramp so on ignition a white-hot pulse fires from the street to the crown. The
-    // surge head position is driven by uReveal so it visibly "lights up" the spire.
-    const surgePhase = uRevealNode.mul(1.4).sub(0.2); // travels past the top as reveal→1
-    const surgeBand = smoothstep(0.18, 0.0, vUv.y.sub(surgePhase).abs());
-    const surge = surgeBand.mul(uRevealNode); // only present while igniting
-
-    const color = mix(uColorA, uColorB, vUv.y);
-    // Dormant seams glow at ~18 %; ignition lifts them to full.
-    const revealGain = uRevealNode.mul(0.82).add(0.18);
-    // Union coverage preserves both strips' light when they become subpixel. max() of
-    // their separately filtered values would lose the horizontal ribs' mean contribution.
-    const lines = seams.add(ribs.mul(oneMinus(seams)));
-    // Ignited, the faces between the seams take a faint inner glow too (the structure is
-    // charged, not just outlined).
-    const fill = uRevealNode.mul(uRevealNode).mul(0.12);
-    const glow = lines.mul(pulse.mul(0.55).add(0.45)).add(fill)
-        .mul(uEnergy.mul(0.5).add(0.75))
-        .mul(revealGain);
-    // Add the surge as a white-hot core lift on top of the tinted glow.
-    const coreColor = mix(color, vec3(1.0, 1.0, 1.0), surge.mul(0.8));
-    const litGlow = clamp(glow.add(surge.mul(lines.mul(0.6).add(0.35))), 0.0, 1.0);
-    // Near-black body with a violet sky sheen at grazing angles (reads against the haze).
-    const body = vec3(0.01, 0.008, 0.022).add(vec3(0.05, 0.02, 0.08).mul(fres));
+    // The seams resolve down to their mean coverage. A single front
+    // races past the terraces, then the channels breathe along the spine.
+    const pulse = sin(height.mul(49).sub(uTime.mul(2.6))).mul(0.5).add(0.5);
+    const surgePhase = uRevealNode.mul(1.24).sub(0.12);
+    const surge = oneMinus(smoothstep(0.0, 0.105, abs(height.sub(surgePhase)))).mul(uRevealNode);
+    const glow = uRevealNode.mul(0.88).add(0.12).mul(uEnergy.mul(0.34).add(0.86));
+    const strips = ribs.mul(0.43).add(lining.mul(0.36)).add(floors.mul(0.12));
+    const chase = channel.mul(pulse.mul(0.84).add(0.66)).add(glass.mul(strips));
+    const lit = tint.mul(chase).mul(glow).add(vec3(1, 0.89, 0.72).mul(surge).mul(channel.add(0.42)));
+    const windows = gallery.mul(oneMinus(ribs.mul(0.72))).mul(glow.mul(0.46).add(0.11));
+    const terrace = mix(gold, vec3(1, 0.92, 0.58), surge)
+        .mul(eave.mul(glow.add(0.22)).add(windows));
 
     const uOpacity = uniform(1); // ecotone crossfade (backlog #4)
     const material = new THREE.MeshBasicNodeMaterial();
-    material.colorNode = body.add(coreColor.mul(litGlow).mul(0.92));
+    // Pool the boulevard's reflected colour around the foot. The
+    // podium should disappear into the same wet air as its neighbours.
+    const streetAir = neon?.mistLow ?? vec3(0.045, 0.016, 0.07);
+    const foot = oneMinus(smoothstep(0.0, 0.29, height));
+    const haze = streetAir.mul(foot.mul(2.4)).add(sunset.mul(foot.mul(0.055)));
+    // At the last win a second, gold front reaches the crown exactly as the city wave
+    // starts. Let it run up the flutes and catch on the projecting lips of the galleries.
+    const distance = height.sub(salute.x);
+    const crest = oneMinus(smoothstep(0, 0.095, abs(distance)));
+    const wake = smoothstep(-0.49, -0.07, distance).mul(oneMinus(smoothstep(-0.04, 0.02, distance)));
+    const burn = crest.mul(channel.add(eave).mul(1.7).add(0.65))
+        .add(wake.mul(channel.add(strips).add(gallery)).mul(0.79));
+    const firstLight = mix(gold, vec3(1, 0.94, 0.73), crest).mul(burn).mul(salute.y);
+    material.colorNode = body.add(lit).add(terrace).add(haze).add(firstLight);
     material.opacityNode = neon?.portalSolid ? mix(uOpacity, float(1.0), neon.portalSolid) : uOpacity;
     material.uniforms = { uOpacity }; // ecotone crossfade bridge
     material.transparent = true;
@@ -798,11 +812,35 @@ function createConduitMaterial(uTime, uEnergy, {
     return material;
 }
 
-/**
- * Build the neon megastructure spire. The conduit cores are converted TSL
- * NodeMaterials; the torus frames, cone crown, and beacon PointLight are
- * MeshBasic/light primitives left as-is (they render on WebGPURenderer unchanged).
- */
+// The blade, flutes, overhanging galleries and mast share a draw. Duplicate
+// corners at hard edges so a glazing panel never borrows a brass normal.
+const CROWN_Y = 520;
+function spireGeometry() {
+    const count = (SPIRE_FACES.length / 4) * 3;
+    const pos = new Float32Array(count * 3);
+    const rise = new Float32Array(count);
+    const surface = new Float32Array(count);
+    let dst = 0;
+    for (let i = 0; i < SPIRE_FACES.length; i += 4) {
+        for (let c = 0; c < 3; c += 1) {
+            const src = SPIRE_FACES[i + c] * 3;
+            pos[dst * 3] = SPIRE_POINTS[src] / 100;
+            pos[dst * 3 + 1] = SPIRE_POINTS[src + 1] / 100;
+            pos[dst * 3 + 2] = SPIRE_POINTS[src + 2] / 100;
+            rise[dst] = pos[dst * 3 + 1] / CROWN_Y;
+            surface[dst] = SPIRE_FACES[i + 3];
+            dst += 1;
+        }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aSpireHeight', new THREE.BufferAttribute(rise, 1));
+    geo.setAttribute('aSpireFinish', new THREE.BufferAttribute(surface, 1));
+    geo.computeVertexNormals();
+    return geo;
+}
+
+/** One continuous ignition from the street datum to the beacon. */
 export function createNeonCitySpireTSL(uTime, uEnergy, { neon = null } = {}) {
     const uTimeNode = uTime ?? uniform(0);
     const uEnergyNode = uEnergy ?? uniform(0.45);
@@ -823,61 +861,42 @@ export function createNeonCitySpireTSL(uTime, uEnergy, { neon = null } = {}) {
     const geometries = [];
     const materials = [];
 
-    // A colossal tapering megastructure: a wide base that stands on the street climbing to a
-    // narrow crown well above the top of frame (~+260 with the group's -40 offset). Each
-    // tier's conduit core takes the shared reveal uniform so the whole spire ignites at once.
-    const tiers = [
-        { height: 100, width: 18, y: 350 }, // needle 300..400
-        { height: 140, width: 34, y: 230 }, // 160..300
-        { height: 110, width: 56, y: 105 }, // 50..160
-        { height: 50, width: 86, y: 25 }, // podium 0..50
-    ];
-
-    // CONSOLIDATION (remake plan #2): the 4 tiers alternate between just TWO conduit configs
-    // (even = cyan→magenta, odd = magenta→cyan) and TWO frame colours — so build 2 shared conduit
-    // materials + 2 shared frame materials and reuse them by parity. 8 pipelines → 4. All cores
-    // share the one uReveal so the spire still ignites as one; per-tier size is geometry only.
-    const conduitEven = createConduitMaterial(uTimeNode, uEnergyNode, {
-        colorA: CYAN, colorB: MAGENTA, uReveal, neon,
+    const salute = uniform(new THREE.Vector3(-1, 0, 0)); // height, energy, crown radiance
+    group.userData.salute = salute;
+    const conduit = createConduitMaterial(uTimeNode, uEnergyNode, {
+        colorA: CYAN, colorB: MAGENTA, uReveal, salute, neon,
     });
-    const conduitOdd = createConduitMaterial(uTimeNode, uEnergyNode, {
-        colorA: MAGENTA, colorB: CYAN, uReveal, neon,
-    });
-    materials.push(conduitEven, conduitOdd);
-
-    tiers.forEach(({ height, width, y }, index) => {
-        // Energy-conduit core — reveal-driven glow (shared conduit material by parity).
-        const coreGeo = new THREE.BoxGeometry(width, height, width * 0.55);
-        const core = new THREE.Mesh(coreGeo, index % 2 === 0 ? conduitEven : conduitOdd);
-        core.position.y = y;
-        group.add(core);
-        geometries.push(coreGeo);
-    });
-
-    // 2026-10-20 neon city: the torus frame round every tier (four floating rings) and the pink
-    // additive cone on top are retired — they read as a toy against the Retrosun. The crown is
-    // now a NEEDLE MAST of the same conduit (its seams fire with the rest of the spire) carrying
-    // an aircraft beacon that blinks red, the city's tallest point and its one steady rhythm.
-    const MAST_HEIGHT = 120;
-    const mastGeo = new THREE.BoxGeometry(5, MAST_HEIGHT, 5);
-    const mast = new THREE.Mesh(mastGeo, conduitOdd);
-    mast.position.y = 400 + MAST_HEIGHT * 0.5;
-    group.add(mast);
-    geometries.push(mastGeo);
-    // Crown height — the mast's tip (the shock ring and the beacon light start here).
-    const CROWN_Y = 400 + MAST_HEIGHT;
+    const tower = spireGeometry();
+    const core = new THREE.Mesh(tower, conduit);
+    core.name = 'first-light-tower';
+    group.add(core);
+    geometries.push(tower);
+    materials.push(conduit);
 
     const beaconMaterial = new THREE.MeshBasicNodeMaterial();
     const blink = step(fract(uTimeNode.mul(0.75)), 0.12);
     const beaconUv = uv().sub(0.5);
-    const beaconR2 = dot(beaconUv, beaconUv).mul(4.0);
+    // The existing beacon quad opens to carry the corona. Keep the red pilot light
+    // at its original angular size inside it, even at the crest of the wave.
+    const extent = salute.z.mul(12).add(1);
+    const pilot = beaconUv.mul(extent);
+    const beaconR2 = dot(pilot, pilot).mul(4.0);
+    const axes = abs(beaconUv);
+    const radius = length(beaconUv);
+    const rays = exp(axes.x.mul(-96)).add(exp(axes.y.mul(-125)).mul(1.5));
+    const ring = exp(abs(radius.sub(0.247)).mul(-170)).mul(0.32);
+    const light = exp(radius.mul(-7)).mul(2.2).add(rays).add(ring)
+        .mul(oneMinus(smoothstep(0.07, 0.49, radius)))
+        .mul(salute.z);
+    const corona = vec3(1, 0.61, 0.24).mul(light);
     const beaconGlow = exp(beaconR2.mul(-14.0)).mul(2.2).add(exp(beaconR2.mul(-3.0)).mul(0.25));
     const beaconOpacity = uniform(1);
     beaconMaterial.colorNode = vec4(
-        vec3(1.0, 0.12, 0.08).mul(beaconGlow).mul(blink.mul(0.9).add(0.1)).mul(beaconOpacity),
+        vec3(1.0, 0.12, 0.08).mul(beaconGlow).mul(blink.mul(0.9).add(0.1)).add(corona)
+            .mul(beaconOpacity),
         0.0,
     );
-    beaconMaterial.positionNode = billboardStage(vec3(0.0, CROWN_Y + 2.0, 0.0), float(16.0));
+    beaconMaterial.positionNode = billboardStage(vec3(0.0, CROWN_Y + 2.0, 0.0), extent.mul(16.0));
     beaconMaterial.uniforms = { uOpacity: beaconOpacity };
     beaconMaterial.transparent = true;
     beaconMaterial.depthWrite = false;
@@ -1034,6 +1053,115 @@ export const CH8_WET_STREET_SETTINGS = Object.freeze({
     sunReflectGain: 0.6,
 });
 
+// The same cell, density swell and clock drive the lamps in the street
+// shader and their bodies. Sample the whole car at its centre so the
+// pulse cannot cut the roof in half. Both ends of the pulse ease away.
+function trafficCell(cell, key, time, frequency, lane) {
+    const seed = hash21(vec2(cell, key)).toVar();
+    const centre = cell.add(seed.mul(0.5).add(0.25)).mul(CH8_WET_STREET_SETTINGS.carCell).toVar();
+    const pulse = sin(centre.mul(0.011).add(time.mul(frequency)).add(lane)).mul(0.24).add(0.42);
+    const presence = smoothstep(pulse.sub(0.028), pulse.add(0.028), seed);
+    return { seed, centre, presence };
+}
+
+/**
+ * Near traffic, one instanced draw. Beyond the resolving distance the
+ * street keeps its own lights and reflections. At most 12 cells either
+ * way from the eye. Both recycled ends lie past the full fade at 160.
+ */
+export function createBoulevardTraffic(N, time) {
+    const S = CH8_WET_STREET_SETTINGS;
+    const geometry = new THREE.InstancedBufferGeometry();
+    const points = [];
+    const normals = [];
+    const panels = [];
+    for (let i = 0; i < COUPE.length; i += 7) {
+        points.push(COUPE[i] / 100, COUPE[i + 1] / 100, COUPE[i + 2] / 100);
+        normals.push(COUPE[i + 3] / 127, COUPE[i + 4] / 127, COUPE[i + 5] / 127);
+        panels.push(COUPE[i + 6]);
+    }
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    geometry.setAttribute('aFacet', new THREE.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute('aPanel', new THREE.Float32BufferAttribute(panels, 1));
+    geometry.setIndex(COUPE_TRIANGLES);
+    const seats = [];
+    const keys = [];
+    [-1, 1].forEach((side) => {
+        S.lanes.forEach((lane, i) => {
+            for (let k = -12; k <= 12; k += 1) {
+                keys.push(lane * side * 7.13 + 3.1);
+                seats.push(lane * side, -(15 + i * 4.5) * side, 0.21 + i * 0.05, k);
+            }
+        });
+    });
+    geometry.setAttribute('aLane', new THREE.InstancedBufferAttribute(new Float32Array(seats), 4));
+    geometry.setAttribute('aLaneKey', new THREE.InstancedBufferAttribute(new Float32Array(keys), 1));
+    geometry.instanceCount = seats.length / 4;
+
+    const lane = attribute('aLane', 'vec4');
+    const material = new THREE.MeshBasicNodeMaterial();
+    const look = varying(vec4(0), 'vBoulevardCar');
+    const facet = varying(vec3(0), 'vBoulevardFacet');
+    const local = varying(positionGeometry, 'vBoulevardBody');
+    material.positionNode = Fn(() => {
+        const offset = time.mul(lane.y);
+        const dir = lane.y.sign();
+        const cell = floor(N.camCity.z.sub(offset).div(S.carCell)).add(lane.w);
+        const { seed, centre, presence } = trafficCell(cell, attribute('aLaneKey', 'float'), time, lane.z, lane.x);
+        const z = centre.add(offset);
+        const x = lane.x.add(seed.sub(0.5).mul(0.9));
+        const fade = oneMinus(smoothstep(98, 160, abs(z.sub(N.camCity.z))))
+            .mul(oneMinus(smoothstep(165, 230, abs(N.camCity.y.sub(STREET_Y)))))
+            .mul(oneMinus(smoothstep(652, 692, abs(z.add(520))))).mul(presence);
+        const tall = smoothstep(0.52, 0.92, seed);
+        const rotation = vec3(dir, 1, dir);
+        const pos = positionGeometry.mul(rotation).mul(vec3(1, tall.mul(0.26).add(0.96), 1));
+        facet.assign(attribute('aFacet', 'vec3').mul(rotation));
+        look.assign(vec4(seed, dir, fade, attribute('aPanel', 'float')));
+        return pos.mul(smoothstep(0, 0.02, fade)).add(vec3(x, STREET_Y, z));
+    })();
+    const pc = neonCityPos(N, 'vBoulevardPos');
+    material.colorNode = Fn(() => {
+        const n = normalize(facet);
+        const view = normalize(pc.sub(N.camCity));
+        const ray = reflect(view, n).toVar();
+        const ign = neonIgnition(N, pc);
+        const glow = neonGlow(N, pc, 0).mul(ign.level).toVar();
+        // A different coat for each car. The passing signs slide over
+        // the glass separately from the softer colour on the doors.
+        const paint = mix(vec3(0.022, 0.051, 0.14), vec3(0.38, 0.03, 0.058), look.x);
+        const pearl = mix(paint, vec3(0.36, 0.42, 0.51), smoothstep(0.76, 0.81, look.x));
+        const flash = smoothstep(0.57, 0.96, sin(pc.z.mul(0.29).add(ray.x.mul(2.5))).mul(0.5).add(0.5));
+        const signs = mix(vec3(0.06, 0.55, 0.98), vec3(1, 0.1, 0.56), look.y.mul(0.5).add(0.5));
+        const strip = signs.mul(flash.mul(0.20).add(ign.front.mul(0.75))).add(glow.mul(0.14));
+        const passing = smoothstep(0.77, 0.99, sin(pc.z.mul(0.47).add(ray.z.mul(5.6))));
+        const edge = smoothstep(0.43, 0.98, abs(ray.x)).mul(0.20);
+        const sheen = signs.mul(passing.mul(0.27).add(edge)).mul(ign.level);
+        const coat = pearl.mul(n.y.mul(0.21).add(0.19)).add(strip.mul(0.22)).add(sheen.mul(0.64));
+        const glass = vec3(0.005, 0.011, 0.024).add(strip.mul(0.29)).add(sheen)
+            .add(N.sky.haze.mul(max(ray.y, 0)).mul(0.12));
+        const panel = (id) => oneMinus(step(0.5, abs(look.w.sub(id))));
+        const shell = mix(mix(coat, glass, panel(1)), vec3(0.006, 0.004, 0.012), panel(2));
+        const trim = strip.add(vec3(0.16, 0.12, 0.18)).mul(panel(3));
+        const lens = smoothstep(0.34, 0.51, abs(local.x)).mul(panel(4));
+        const lamp = mix(vec3(2.5, 0.055, 0.028), vec3(3.0, 2.64, 2.1), step(0, local.z));
+        const lacquer = shell.add(trim).add(lamp.mul(lens));
+        return mix(lacquer, neonAtmosphere(N, lacquer, pc, vec3(0)), smoothstep(25, 155, length(pc.sub(N.camCity))));
+    })();
+    const uOpacity = uniform(1);
+    material.name = 'odyssey-boulevard-coupe';
+    material.uniforms = { uOpacity };
+    material.opacityNode = neonPortalOpacity(N, uOpacity, pc).mul(look.z);
+    material.transparent = true;
+    material.depthWrite = false;
+    material.fog = false;
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'boulevard-traffic';
+    mesh.renderOrder = -79;
+    mesh.frustumCulled = false;
+    return mesh;
+}
+
 /**
  * The boulevard 70 u below the eye, after Neon District's wet street (neon-district-street.js
  * createStreet), re-scaled from a street you stand in to a canyon floor you fly over: asphalt
@@ -1075,8 +1203,15 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
         const n2 = latticeNoise3(vec3(x.mul(0.23), z.mul(0.19), 7.3)).toVar();
         const road = oneMinus(smoothstep(S.roadHalf - 0.15, S.roadHalf + 0.15, ax)).toVar();
         const gutter = exp(abs(ax.sub(S.roadHalf - 1.0)).mul(-1.2)).mul(0.24);
-        const puddle = smoothstep(0.5, 0.64, n1.add(gutter).add(n2.mul(0.12)))
-            .mul(N.wet).toVar();
+        // Break up the long puddles along the six worn wheel tracks.
+        // Leave the averaged road colour when the texture is subpixel.
+        const near = oneMinus(smoothstep(0.25, 1.24, max(fx, fz))).toVar();
+        const lanePhase = abs(fract(ax.sub(4.6).div(5.2).add(0.5)).sub(0.5)).mul(5.2);
+        const tracks = oneMinus(smoothstep(0.11, 0.48, abs(lanePhase.sub(0.73)))).mul(road).mul(near);
+        const grain = latticeNoise3(vec3(x.mul(1.7), z.mul(2.6), 13.7));
+        const grit = grain.sub(0.5).mul(near).mul(road.mul(0.52).add(0.24)).toVar();
+        const ink = n1.add(gutter).add(n2.mul(0.17)).add(grit.mul(0.17)).sub(tracks.mul(0.09));
+        const puddle = smoothstep(0.49, 0.66, ink).mul(N.wet).mul(road.mul(0.38).add(0.62)).toVar();
 
         // ── Paint: a double centre line, lane dashes, edge lines, a zebra every block ──
         const aa = fx.add(0.012);
@@ -1085,17 +1220,23 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
             float(halfWidth).add(aa),
             abs(ax.sub(centre)),
         ));
-        const wear = smoothstep(0.25, 0.7, n2);
-        const centreLine = stripe(0.36, 0.11);
-        const dash = max(stripe(7.2, 0.13), stripe(12.4, 0.13)).mul(step(fract(z.div(9.0)), 0.42));
-        const edgeLine = stripe(S.roadHalf - 0.7, 0.12);
-        const crossZ = fract(z.add(40.0).div(90.0)).mul(90.0);
-        const inCross = step(crossZ, 5.5).mul(step(0.6, crossZ));
-        const zebra = inCross.mul(step(fract(x.div(1.7)), 0.5)).mul(step(ax, S.roadHalf - 1.2));
+        const wear = smoothstep(0.1, 0.62, n2.add(grit.mul(0.42))).mul(0.82).add(0.18);
+        const centreLine = stripe(0.36, 0.115);
+        const dash = max(stripe(7.2, 0.15), stripe(12.4, 0.15))
+            .mul(spireBandCoverage(z.div(9), float(0), float(0.42)));
+        const edgeLine = stripe(S.roadHalf - 0.7, 0.13);
+        const inCross = spireBandCoverage(z.add(40).div(90), float(0.0067), float(0.055));
+        const zebra = inCross.mul(spireBandCoverage(x.div(1.7), float(0), float(0.53)))
+            .mul(oneMinus(smoothstep(S.roadHalf - 1.6, S.roadHalf - 1.1, ax)));
         const white = max(max(dash, edgeLine), zebra).mul(wear).mul(road);
         const amber = centreLine.mul(wear).mul(road).mul(oneMinus(inCross));
-        const asphalt = vec3(0.026, 0.027, 0.034).mul(n2.mul(0.6).add(0.7));
-        const walk = vec3(0.05, 0.048, 0.06).mul(n2.mul(0.4).add(0.8));
+        const asphalt = vec3(0.022, 0.026, 0.035).mul(n2.mul(0.6).add(grit.mul(0.55)).add(0.7))
+            .mul(oneMinus(tracks.mul(0.36)));
+        const joint = max(
+            spireBandCoverage(z.div(2.4), float(0), float(0.045)),
+            spireBandCoverage(x.div(1.3), float(0), float(0.06)),
+        );
+        const walk = vec3(0.058, 0.059, 0.075).mul(n2.mul(0.4).add(0.8)).mul(oneMinus(joint.mul(0.68)));
         const albedo = mix(walk, asphalt, road).toVar();
         albedo.assign(mix(albedo, vec3(0.16, 0.165, 0.18), white.mul(0.75)));
         albedo.assign(mix(albedo, vec3(0.2, 0.11, 0.015), amber.mul(0.8)));
@@ -1130,6 +1271,8 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
         // ── Traffic: three lanes coming (white) on the left, three going (red) on the right ──
         const cars = vec3(0.0).toVar();
         const carStreaks = vec3(0.0).toVar();
+        const wheels = float(0).toVar();
+        const contact = float(0).toVar();
         const sigX = max(fx.mul(0.9), 0.3);
         const sigZ = max(fz.mul(0.9), 0.3);
         // A light spread over more than its own size keeps its energy (it merges into a river).
@@ -1144,22 +1287,34 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
                 const speed = 15 + li * 4.5;
                 const zz = z.sub(uTimeNode.mul(speed * dir));
                 const cell = floor(zz.div(S.carCell));
-                const h = hash21(vec2(cell, lane * 7.13 + 3.1));
-                // The lights down the boulevard let the traffic through in pulses: a slow wave
-                // of denser and thinner traffic rides each lane.
-                const pulse = sin(zz.mul(0.011).add(uTimeNode.mul(0.21 + li * 0.05)).add(lane)).mul(0.24);
-                const present = step(pulse.add(0.42), h);
-                const cz = cell.add(h.mul(0.5).add(0.25)).mul(S.carCell);
+                const { seed: h, centre: cz, presence: present } = trafficCell(cell, lane * 7.13 + 3.1, uTimeNode, 0.21 + li * 0.05, lane);
                 const dz = zz.sub(cz).sub(2.1);
                 const dx = abs(x.sub(lane).sub(h.sub(0.5).mul(0.9))).sub(0.72);
                 const px = dx.div(sigX);
                 const pz = dz.div(sigZ);
                 const lamp = exp(px.mul(px).add(pz.mul(pz)).negate());
                 cars.addAssign(tint.mul(lamp.mul(spread).mul(present)));
+                const shade = oneMinus(smoothstep(0.08, 0.79, dx))
+                    .mul(oneMinus(smoothstep(1.17, 3.2, abs(dz.add(2.1)))));
+                contact.addAssign(shade.mul(present));
+                const tail = smoothstep(0.0, 0.17, oneMinus(fract(zz.div(S.carCell))));
+                // Only the oncoming headlights cast a fan past the bonnet.
+                if (dir > 0) {
+                    const beam = oneMinus(smoothstep(0, 0.61, abs(dx).sub(dz.mul(0.12))))
+                        .mul(smoothstep(-0.2, 0.85, dz)).mul(oneMinus(smoothstep(1.6, 6, dz)));
+                    cars.addAssign(vec3(0.09, 0.094, 0.14).mul(beam).mul(present).mul(tail));
+                }
                 // The wet road drags each light toward the eye.
                 const run = max(dz, 0.0);
-                const streak = exp(px.mul(px).mul(-0.5)).mul(exp(run.mul(-1 / 6))).mul(step(0.0, dz));
-                carStreaks.addAssign(tint.mul(streak.mul(present).mul(0.16)));
+                const streak = exp(px.mul(px).mul(-0.5)).mul(exp(run.mul(-1 / 4)))
+                    .mul(smoothstep(-0.2, 0.54, dz)).mul(tail);
+                carStreaks.addAssign(tint.mul(streak.mul(present).mul(0.24)));
+                // A short wake trails the back axle. Keep the lamp's own
+                // reflection pointing toward the eye in both directions.
+                const wake = zz.sub(cz).mul(-dir).sub(1.3);
+                const spray = oneMinus(smoothstep(0.1, 0.52, abs(dx.sub(wake.mul(0.085)))))
+                    .mul(smoothstep(0.0, 0.7, wake)).mul(oneMinus(smoothstep(0.7, 3.0, wake)));
+                wheels.addAssign(spray.mul(present));
             });
         });
 
@@ -1172,10 +1327,17 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
         const gloss = mix(float(0.45), float(1.0), puddle);
         // Wet asphalt drags the walls' signs into long streaks.
         const drag = latticeNoise3(vec3(x.mul(0.32).add(n2.mul(0.8)), z.mul(0.011), 3.3));
-        const streaks = smoothstep(0.45, 0.85, drag);
-        // The Retrosun, traced along the mirrored ray (the water's slope bends it).
-        const slope = vec2(n2.sub(0.5), latticeNoise3(vec3(x.mul(0.31), z.mul(0.27), 11.1)).sub(0.5))
-            .mul(mix(float(0.09), float(0.025), puddle));
+        // Rain shears long reflections. Keep the fine streaks close enough
+        // to resolve and let the existing traffic light the puddles.
+        const ripple = sin(z.mul(5.2).add(x.mul(0.76)).sub(uTimeNode.mul(1.6)).add(n2.mul(11)))
+            .mul(near).mul(N.uRainDensity).mul(road.mul(0.61).add(0.14));
+        const broken = drag.add(grit.mul(0.28)).add(ripple.mul(0.092));
+        const streaks = smoothstep(0.31, 0.81, broken).toVar();
+        const slope = vec2(
+            n2.sub(0.5).add(grit.mul(0.24)),
+            latticeNoise3(vec3(x.mul(0.31), z.mul(0.27), 11.1)).sub(0.5).add(ripple.mul(0.069)),
+        )
+            .mul(mix(float(0.091), float(0.027), puddle));
         const nrm = normalize(vec3(slope.x, 1.0, slope.y));
         const R = reflect(V, nrm);
         const sunAt = N.sunPos;
@@ -1211,11 +1373,19 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
             .mul(N.sky.cover.mul(-0.8).add(1.0));
         const wallSigns = neonGlow(N, vec3(wallSide.mul(30.0), yHit.add(STREET_Y), zHit), 0).mul(ign.level)
             .mul(exp(max(yHit.sub(46.0), 0.0).mul(-1 / 26)));
-        const winCell = floor(vec2(zHit.div(2.4), yHit.div(3.1)));
-        const winLit = step(0.8, hash21(winCell.add(vec2(wallSide.mul(31.0).add(40.0), 7.0))))
-            .mul(oneMinus(smoothstep(110.0, 260.0, dist)));
-        const wallR = wallSigns.mul(streaks.mul(1.1).add(0.35))
-            .add(vec3(1.0, 0.6, 0.3).mul(winLit).mul(0.07));
+        // Project lit window banks into the puddles. Filter the whole
+        // bank where the reflection stretches across several stories.
+        const paneAt = vec2(zHit.div(3.1), yHit.div(3.6)).toVar();
+        const paneWidth = fwidth(paneAt);
+        const resolved = oneMinus(smoothstep(0.25, 1.05, max(paneWidth.x, paneWidth.y)));
+        const paneKey = mod(floor(paneAt).add(vec2(wallSide.mul(31), 0)), vec2(1024, 1024));
+        const winLit = smoothstep(0.66, 0.89, hash21(paneKey));
+        const inside = abs(fract(paneAt).sub(0.5));
+        const aperture = oneMinus(smoothstep(0.21, 0.4, max(inside.x, inside.y)));
+        const glints = mix(float(0.035), aperture.mul(winLit), resolved)
+            .mul(oneMinus(smoothstep(110, 260, dist)));
+        const wallR = wallSigns.mul(streaks.mul(1.18).add(0.23))
+            .add(vec3(1.0, 0.54, 0.21).mul(glints).mul(0.26));
         // Rain rings in the puddles while it falls.
         const ringCell = floor(vec2(x, z).div(2.6));
         const ringRnd = hash21(ringCell.add(vec2(11.0, 3.0)));
@@ -1229,13 +1399,24 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
             .add(N.sky.burst.mul(puddle.mul(0.45).add(0.06)))
             .add(skyR.add(N.mistLow).mul(ring.mul(0.5)))
             .mul(S.reflectGain);
-
+        // Retroreflective paint and amber studs remain legible under
+        // the sign reflections. Keep both in the road's perspective.
+        const stud = stripe(0.70, 0.108).mul(spireBandCoverage(z.div(6), float(0), float(0.047)));
+        const paint = vec3(0.17, 0.19, 0.25).mul(white)
+            .add(vec3(0.29, 0.12, 0.016).mul(amber)).add(vec3(1.0, 0.38, 0.034).mul(stud));
+        const footlight = stripe(S.roadHalf + 0.16, 0.17).mul(oneMinus(smoothstep(0.3, 0.85, fx)));
         const col = albedo.mul(light).mul(mix(float(1.0), float(0.5), puddle))
             .add(mirror.mul(fresEff).mul(gloss))
+            .add(paint.mul(streaks.mul(0.48).add(0.38)))
+            .mul(oneMinus(clamp(contact, 0, 1).mul(0.78)))
+            .add(lampLight.mul(footlight))
             .add(ledCol.mul(led).mul(1.5))
             .add(ledCol.mul(spill))
+            .add(vec3(0.14, 0.20, 0.31).mul(wheels).mul(N.uRainDensity).mul(oneMinus(smoothstep(90, 165, dist))))
+            .add(vec3(0.63, 0.083, 0.31).mul(ign.front).mul(puddle).mul(streaks)
+                .mul(road))
             .add(cars.mul(road))
-            .add(carStreaks.mul(gloss).mul(road))
+            .add(carStreaks.mul(gloss).mul(road).mul(streaks.mul(0.84).add(puddle.mul(0.44)).add(0.55)))
             // ...and each lamp's own gleam on the wet ground under it.
             .add(lampLight.mul(lampPool).mul(lampPool).mul(gloss).mul(0.16))
             .toVar();
