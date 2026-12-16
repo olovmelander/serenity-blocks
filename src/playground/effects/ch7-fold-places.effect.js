@@ -8,8 +8,10 @@
 // real framing (the rail camera, the orbs) is `effect=ch7-fall&p=` and the game.
 //
 // URL params:
-//   ?effect=ch7-fold-places&place=0..7&t=8
-//   placeB=<0..7>&morph=<0..1>   the next room, and how far it has opened through this one
+//   ?effect=ch7-fold-places&place=0..8&t=8 (7 hall, 8 cradle)
+//   placeB=<0..8>&morph=<0..1>   the next room, and how far it has opened through this one
+//   cage=1                       the selected room's hypercube at focus distance
+//   local=0.861                  sample the exit fade at this chapter progress
 //   door=<x>,<y>                 where it opens from (tangents of the view angle; default 0,0)
 //   straight=<0..1>&pour=<0..1>  the hall: straightened into the city's grid; the city's light
 //   event=<0..1>&age=<s>         hold a happening at this strength and age (default: the clock's)
@@ -24,11 +26,12 @@ import * as THREE from 'three/webgpu';
 import {
     Fn, normalize, positionLocal, uniform,
 } from 'three/tsl';
+import { createFoldHypercubes } from '../../rendering/odyssey/chapter-environments/odyssey-fold-hypercubes.js';
 import {
     createFoldRoomUniforms,
     foldSpaceColour,
 } from '../../rendering/odyssey/chapter-environments/odyssey-fold-space.tsl.js';
-import { CH7_FOLD_PLACE_IDS, CH7_FOLD_ROOMS } from '../../rendering/odyssey/transitions/odyssey-fold-rooms.js';
+import { CH7_FOLD_PLACE_IDS, CH7_FOLD_ROOMS, foldHypercubeCages } from '../../rendering/odyssey/transitions/odyssey-fold-rooms.js';
 import { resolveFoldClock } from '../../rendering/odyssey/transitions/odyssey-fold-clock.js';
 import { CHAPTER_CONFIGS } from '../../core/odyssey/data/chapters.js';
 import { OdysseyDirector } from '../../rendering/odyssey/composition/OdysseyDirector.js';
@@ -83,6 +86,15 @@ export function create({
     const heldTurns = params.has('turns') ? num(params, 'turns', 0) : null;
     const speed = num(params, 'speed', 1);
     const look = list(params, 'look');
+    const cage = params.get('cage') === '1' ? createFoldHypercubes({ count: 1 }) : null;
+    if (cage) scene.add(cage.mesh);
+    const focus = new THREE.Vector3(0, 0, -14);
+    const samples = cage ? foldHypercubeCages(
+        1,
+        new THREE.Vector3(),
+        (id) => (targetRoom?.orbs.includes(id) ? focus : null),
+        num(params, 'local', 0.5),
+    ) : [];
 
     // Chapter 7's own grade and bloom, from the director's state in the middle of the chapter.
     const positions = getActiveOdysseyChapterPositions();
@@ -113,6 +125,7 @@ export function create({
             uTime.value = time;
             uPhase.value = time * speed;
             const clock = resolveFoldClock(time);
+            cage?.update(camera, time, samples);
             const mood = heldMood.length === 3 ? heldMood : clock.mood;
             room.mood.value.set(mood[0], mood[1], mood[2]);
             room.event.value.set(
@@ -134,6 +147,7 @@ export function create({
         },
         dispose() {
             scene.remove(mesh);
+            cage?.dispose();
             geometry.dispose();
             material.dispose();
             post?.dispose();

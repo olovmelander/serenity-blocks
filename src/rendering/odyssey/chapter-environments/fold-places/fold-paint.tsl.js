@@ -11,7 +11,7 @@
  * through and stops when nothing does.
  */
 import {
-    Break, If, Loop, abs, clamp, dot, exp, float, floor, fract, int, max, mix, sin, smoothstep, step, vec2, vec3,
+    Break, If, Loop, abs, clamp, dot, exp, float, floor, fract, int, max, mix, mod, sin, smoothstep, vec2, vec3,
 } from 'three/tsl';
 import { hash21 } from '../shared/odyssey-tsl-noise.js';
 import {
@@ -70,28 +70,53 @@ export function placePaint({
         const mid = sin(h.x.mul(0.27).add(sh.mul(TAU))).mul(0.62).add(body.sub(0.5).mul(1.5));
         const width = smoothstep(0.40, 0.66, body).mul(sh2.mul(0.6).add(0.55)).toVar();
         const e = yl.sub(mid).toVar();
-        const d = abs(e).sub(width).toVar();
         const t = zk.mul(along).toVar();
         const aa = t.mul(pix).mul(1.4).add(0.004).toVar();
         // Bristle marks along it: ridges of thick paint, catching light on their upper sides.
         const bristle = N(vec3(h.x.mul(0.9), e.mul(11.0), layerId.add(sh.mul(9.0)))).toVar();
-        const ridge = sin(e.mul(30.0).add(bristle.mul(7.0))).mul(0.5).add(0.5);
+        // Comb the paint along each gesture. At the ragged outside edge
+        // bristles leave narrow gaps which merge when seen at a distance.
+        const fibre = e.mul(30.0).add(bristle.mul(5.4)).add(body.mul(2.4)).toVar();
+        const ridge = sin(fibre).mul(0.5).add(0.5).toVar();
+        const resolve = float(1).sub(smoothstep(0.024, 0.091, aa)).toVar();
+        const edge = bristle.sub(0.52).mul(0.23).add(ridge.sub(0.5).mul(0.092));
+        const d = abs(e).sub(width).sub(edge.mul(resolve)).toVar();
         const relief = clamp(e.div(max(width, 0.05)), -1.0, 1.0);
         const light = relief.mul(0.42).add(0.58)
-            .add(ridge.sub(0.5).mul(0.36).mul(float(1).sub(smoothstep(0.02, 0.09, aa))));
-        const pigment = pick(floor(fract(sh.add(mood.z.mul(0.25)).add(layerId.mul(0.37))).mul(8.0)), PAINT_PIGMENTS);
+            .add(ridge.sub(0.5).mul(0.48).mul(resolve));
+        // Let two pigments mix in the brush before the palette advances.
+        const phase = fract(sh.add(mood.z.mul(0.25)).add(layerId.mul(0.37)))
+            .mul(PAINT_PIGMENTS.length).toVar();
+        const index = floor(phase);
+        const wash = smoothstep(0.42, 1, fract(phase).add(bristle.sub(0.5).mul(0.21)
+            .mul(sin(fract(phase).mul(Math.PI)))));
+        const pigment = mix(
+            pick(index, PAINT_PIGMENTS),
+            pick(mod(index.add(1), PAINT_PIGMENTS.length), PAINT_PIGMENTS),
+            wash,
+        );
         // The happening: a wet gleam runs down every stroke.
         const gleam = gauss(fract(h.x.mul(0.05).sub(wet.mul(0.11)).add(sh)).sub(0.5).mul(7.0)).mul(event);
         const haze = float(1).sub(exp(t.mul(-V.haze)));
-        const lit = mix(pigment.mul(light).add(vec3(1.0, 0.94, 0.86).mul(gleam).mul(0.22)), gloom, haze);
+        // Split the wet reflection across individual bristles. The rims
+        // move with the grain, never with the eye. Melt before subpixel.
+        const raised = smoothstep(0.72, 0.99, ridge).mul(smoothstep(0.14, 0.64, relief))
+            .mul(resolve);
+        const skim = gauss(relief.sub(0.72).add(bristle.sub(0.48).mul(0.39))
+            .add(sin(tm.mul(0.26).add(h.x.mul(0.48)).add(sh.mul(TAU))).mul(0.21)).mul(8.2));
+        const varnish = raised.mul(gleam.mul(0.42).add(0.12)).add(gleam.mul(0.09))
+            .add(skim.mul(ridge.mul(resolve).add(0.25)).mul(0.21));
+        const lit = mix(pigment.mul(light).add(vec3(1.0, 0.94, 0.86).mul(varnish)), gloom, haze);
         // P2-F (audit C10): ease nearest stroke planes in smoothly (squared ramp over 3.4 u) so
         // foreground brush strokes arrive with weight instead of translucent ghosting.
         const nearLin = smoothstep(V.near, V.near + 3.4, zk);
-        const nearFade = nearLin.mul(nearLin);
-        const cover = stroke(d, 0.0, aa).mul(step(0.02, width)).mul(nearFade).toVar();
+        const farFade = float(1).sub(smoothstep((layers - 2) * V.layer, layers * V.layer, zk));
+        const shoulder = float(1).sub(smoothstep(V.row * 0.41, V.row * 0.50, abs(yl)));
+        const opacity = nearLin.mul(nearLin).mul(farFade).mul(shoulder).mul(smoothstep(0.02, 0.12, width));
+        const cover = stroke(d, 0.0, aa).mul(opacity).toVar();
         acc.addAssign(lit.mul(cover).mul(through));
         // Thick paint casts a soft shade on what lies behind it, just under its lower edge.
-        const shade = stroke(abs(e.add(width).add(0.18)), 0.16, float(0.2)).mul(nearFade).mul(0.4);
+        const shade = stroke(abs(e.add(width).add(0.18)), 0.16, float(0.2)).mul(opacity).mul(0.4);
         through.mulAssign(float(1).sub(cover).mul(float(1).sub(shade)));
         If(through.lessThan(0.02), () => {
             Break();

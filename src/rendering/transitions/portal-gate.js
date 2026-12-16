@@ -158,6 +158,38 @@ function matterBase(documentRef, name) {
     return baseSprite(documentRef, `matter|${name}`, baked.width, baked.height, () => baked.data);
 }
 
+/**
+ * Shafts of refracted light inside the glass. Two broken curves cross at a
+ * shallow angle. Bake just the white light, once, then tint it for the world.
+ * The dark middle leaves room for the opening onto the actual board.
+ */
+function glassRays(size) {
+    const data = new Uint8ClampedArray(size * size * 4);
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const dx = (2 * x + 1) / size - 1;
+            const dy = (2 * y + 1) / size - 1;
+            const r = Math.hypot(dx, dy);
+            if (r <= 0.06 || r >= 1) continue;
+            const a = Math.atan2(dy, dx);
+            const theta = a + 0.32 * r + 0.08 * Math.sin(3 * a + 6 * r);
+            const band = 0.42 + 0.078 * Math.sin(3 * a) + 0.031 * Math.cos(7 * a);
+            const d = (r - band) * 13;
+            const rays = 0.5 + 0.5 * Math.cos(41 * theta + 2.2 * Math.cos(13 * theta));
+            const fan = (0.5 + 0.5 * Math.sin(5 * theta + Math.cos(4 * a))) ** 2;
+            const focus = 0.56 / (1 + 18 * d * d) + 0.24 / (1 + d * d);
+            const light = focus + (0.24 + 0.76 * rays ** 5) * (0.18 + 0.82 * fan);
+            const fade = smoothstep(0.06, 0.24, r) * (1 - smoothstep(0.36, 1, r));
+            const o = 4 * (y * size + x);
+            data[o] = 255;
+            data[o + 1] = 255;
+            data[o + 2] = 255;
+            data[o + 3] = 255 * light * fade;
+        }
+    }
+    return data;
+}
+
 /** A white-light sprite turned to one colour (its alpha kept). */
 function tinted(documentRef, source, color, key) {
     if (!source) return null;
@@ -343,6 +375,8 @@ export function createPortalGate({
     const wallB = passageTint(colors.accent, Math.min(0.66, kind.wallValue[1] * lift));
     // What flies past wears the destination's light and its second hue, bright.
     const matterTints = [passageTint(colors.highlight, 0.8, 1.2), passageTint(colors.accent, 0.64, 1.7)];
+    const glass = look?.world || colors.accent;
+    const rayBase = baseSprite(documentRef, 'glass-rays', 240, 240, () => glassRays(240));
     const wall = wallBase(documentRef, kind.wall, counts.texture);
     const matterSprite = (name, color) => {
         if (name === 'streak') return streakSprite(documentRef, color, `s|${color}`);
@@ -358,6 +392,7 @@ export function createPortalGate({
             streakSprite(documentRef, colors.highlight, `s|${colors.highlight}`),
             streakSprite(documentRef, colors.accent, `s|${colors.accent}`),
         ],
+        rays: tinted(documentRef, rayBase, glass, `glass|${glass}`),
         glowHot: glowSprite(documentRef, colors.highlight, `gh|${colors.highlight}`, true),
         glowPrimary: glowSprite(documentRef, colors.primary, `gp|${colors.primary}`),
         glowAccent: glowSprite(documentRef, colors.accent, `ga|${colors.accent}`),
@@ -447,6 +482,7 @@ export function createPortalGate({
         kind,
         kindName,
         colors,
+        glass,
         sprites: usable ? sprites : null,
         deep: `rgb(${deep.join(', ')})`,
         // The passage's far wall and how dark its edges fall: a bright world's way in is airier.
@@ -571,6 +607,25 @@ function drawPassage(ctx, gate, frame) {
                 layer.turn + travel * layer.spin * kind.spin,
             );
         }
+        // Light from the orb's shell travels with the walls. Spread the
+        // reflections in depth and reverse the parallax on the way home.
+        const count = gate.layers.length >= 5 ? 3 : 2;
+        const light = (0.32 + 0.095 * Math.min(1.8, rush)) * clamp01(frame.flash ?? 1);
+        const turn = gate.kind.align ? 0 : gate.swirl;
+        for (let i = 0; i < count; i++) {
+            const depth = fract(i / count + direction * travel * 0.27);
+            const spread = Math.exp((depth - 1) * 2.95);
+            ctx.globalAlpha = intensity * light * Math.sin(depth * Math.PI) ** 2;
+            drawSprite(
+                ctx,
+                dpr,
+                sprites.rays,
+                cx + bendX * spread,
+                cy + bendY * spread,
+                reach * 3.8 * spread,
+                bendAngle + i * 2.4 + depth * 0.6 * turn,
+            );
+        }
         const env = {
             dpr, cx, cy, reach, travel, direction, time, intensity, rush,
         };
@@ -600,9 +655,9 @@ function drawPassage(ctx, gate, frame) {
         // The light ahead: where this gate is taking you.
         const breathe = 1 + Math.sin(time * 1.9) * 0.05;
         const ahead = (kind.lightAhead || 1) * (gate.ahead ?? 1);
-        ctx.globalAlpha = Math.min(1, intensity * 0.22 * ahead);
+        ctx.globalAlpha = Math.min(1, intensity * 0.16 * ahead);
         drawSprite(ctx, dpr, sprites.glowPrimary, cx, cy, reach * 0.75 * breathe * ahead);
-        ctx.globalAlpha = intensity * 0.85;
+        ctx.globalAlpha = intensity * 0.75;
         drawSprite(ctx, dpr, sprites.glowHot, cx, cy, reach * 0.17 * breathe * ahead);
     }
 
@@ -640,13 +695,39 @@ function drawRim(ctx, gate, frame, ring) {
         ctx.arc(ring.x, ring.y, radius, from, to);
         ctx.stroke();
     };
+    // The glass has thickness. Keep a dark inner bevel against bright
+    // backgrounds and split the sky reflection from the destination light.
     const scale = Math.min(1, r / 160);
+    const lip = Math.min(28, r * 0.102);
+    const inside = frame.region.kind === 'hole' ? 1 : -1;
+    ctx.globalCompositeOperation = 'source-over';
+    stroke(r + inside * lip * 0.39, lip, gate.deep, strength * 0.48);
+    ctx.globalCompositeOperation = 'lighter';
+    stroke(r + inside * lip * 0.93, 1.15, gate.glass, 0.56 * strength);
+    stroke(r + inside * lip * 0.62, lip * 0.62, gate.glass, 0.14 * strength);
     stroke(r, Math.max(6, Math.min(48, r * 0.07)) * scale + 2, colors.primary, 0.16 * strength);
     stroke(r, Math.max(3, Math.min(15, r * 0.02)) * scale + 1, colors.accent, 0.42 * strength);
     stroke(r + 2.6, 1.3, colors.accent, 0.5 * strength);
     stroke(Math.max(0.5, r - 2.6), 1.3, colors.primary, 0.5 * strength);
     stroke(r, 2.1, colors.highlight, 0.95 * strength);
     ctx.lineCap = 'round';
+    // Carry the two tapered arcs of the playable orb out along the rim.
+    // The two pole lights skim the glass instead of washing out its centre.
+    const glint = strength * clamp01(frame.flash ?? 1) * smoothstep(7, 45, r);
+    if (gate.sprites && glint > 0.004) {
+        const axis = -0.55 + Math.sin(time * 1.8) * 0.35;
+        for (let side = 0; side < 2; side++) {
+            const at = axis + side * Math.PI;
+            const edge = r + inside * lip * 0.51;
+            stroke(edge, Math.max(1, lip * 0.28), gate.glass, 0.65 * glint, at - 0.84, at + 0.84);
+            stroke(edge, Math.max(1, lip * 0.13), colors.highlight, 0.84 * glint, at - 0.44, at + 0.44);
+            const x = ring.x + Math.cos(at) * r;
+            const y = ring.y + Math.sin(at) * r;
+            ctx.globalAlpha = glint * 0.88;
+            drawSprite(ctx, dpr, gate.sprites.glowHot, x, y, Math.min(236, r * 1.08));
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+    }
     if (gate.kind.rim === 'orbit') {
         // Energy running round the rim: the gate is alive.
         for (let k = 0; k < 3; k++) {
@@ -670,11 +751,12 @@ function drawGather(ctx, gate, frame, gather) {
     if (fade <= 0.004) return;
     const r = Math.max(6, gather.r);
     const swell = t * t * t;
+    const flash = clamp01(frame.flash ?? 1);
     ctx.globalCompositeOperation = 'lighter';
     // The orb glows hotter as the light arrives.
-    ctx.globalAlpha = (0.2 + 0.5 * swell) * fade;
+    ctx.globalAlpha = (0.14 + 0.24 * swell) * fade * flash;
     drawSprite(ctx, dpr, sprites.glowPrimary, gather.x, gather.y, r * (3 + 3 * swell));
-    ctx.globalAlpha = (0.15 + 0.55 * swell) * fade;
+    ctx.globalAlpha = (0.08 + 0.19 * swell) * fade * flash;
     drawSprite(ctx, dpr, sprites.glowHot, gather.x, gather.y, r * (1.4 + 1.6 * swell));
     // Motes spiral in from round the orb: bubbles, petals, shards where the place has them.
     for (const mote of gate.motes) {

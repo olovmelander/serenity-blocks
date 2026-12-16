@@ -54,6 +54,7 @@ export async function showOdysseyCampaignFinale(mode, results, session) {
                 themeUnlock: results.themeUnlock,
                 reducedMotion: prefersOdysseyReducedMotion(mode),
                 gamepadController: mode.deps.gamepadController || null,
+                onDepart: (releaseView) => { session.releaseFinaleView = releaseView; },
                 onChoose: (selected) => { release?.(); resolve(selected); },
             });
             release = mountOdysseyOutcome(modal, session, () => resolve(false));

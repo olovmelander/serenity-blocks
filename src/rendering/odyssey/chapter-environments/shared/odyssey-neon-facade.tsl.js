@@ -527,8 +527,14 @@ export function createNeonFacadeMaterial(uTime, uEnergy, {
             .mul(ign.level).mul(oneMinus(smoothstep(0.0, 0.4, R.y)))
             .mul(smoothstep(-6.0, 6.0, landsAt))
             .mul(exp(max(landsAt.sub(34.0), 0.0).mul(-1 / 26)));
+        // A bank of glass sees the cross street at a different angle on
+        // each floor. Reflected shop lights slide down the panes on ascent.
+        const crossStreet = pc.z.add(R.z.mul(across)).mul(1 / 19);
+        const streak = oneMinus(smoothstep(0.02, 0.19, abs(fract(crossStreet).sub(0.5))));
+        const reflectedBand = streak.mul(smoothstep(-1.0, 5.0, landsAt))
+            .mul(oneMinus(smoothstep(32.0, 51.0, landsAt))).mul(oneMinus(lod));
         const mirrored = skyMirror
-            .add(oppositeSigns.mul(0.3))
+            .add(oppositeSigns.mul(reflectedBand.mul(0.81).add(0.36)))
             .add(N.mistLow.mul(1.0))
             .add(lowLit.mul(exp(hAbove.mul(-1 / 70))).mul(0.32))
             .add(glowSign.mul(exp(max(hAbove.sub(24.0), 0.0).mul(-1 / 30))).mul(0.12))
@@ -720,7 +726,23 @@ export function createNeonFacadeMaterial(uTime, uEnergy, {
             .mul(isSide)
             .mul(ign.level).mul(max(buildingAlive, waved))
             .mul(0.5);
-        const structure = mix(body, roofLit, isRoof);
+        // First light slides down the curtain walls from the roof. Each
+        // tower catches it at a different stage of the same dawn.
+        const delay = fract(seed.mul(3.47)).mul(0.21);
+        const sunrise = smoothstep(delay, delay.add(0.65), N.sky.dawn);
+        const sunLine = oneMinus(vUv.y).sub(sunrise.mul(1.28)).add(0.12);
+        const reflection = oneMinus(smoothstep(-0.12, 0.12, sunLine))
+            .mul(isSide).mul(pane).mul(glassShare)
+            .mul(sunward)
+            .mul(N.sky.dawn);
+        // The glint traverses each block just ahead of the warm reflection.
+        const dawnLine = oneMinus(smoothstep(0.015, 0.135, abs(sunLine))).mul(isSide)
+            .mul(N.sky.dawn).mul(sunward)
+            .mul(pane)
+            .mul(glassShare);
+        const structure = mix(body, roofLit, isRoof)
+            .add(N.sky.sunGlow.mul(reflection).mul(sCurtain.mul(0.17).add(0.05)))
+            .add(vec3(1.0, 0.65, 0.32).mul(dawnLine).mul(0.45));
         // Lit only once the tunnel's mouth opens (`seamReveal`, the 7->8 carry).
         const lights = windows.add(roomSpill.mul(masonry.mul(4.0)).mul(pane).mul(oneMinus(glassShare)))
             .add(trim).add(rim).add(crownLine)

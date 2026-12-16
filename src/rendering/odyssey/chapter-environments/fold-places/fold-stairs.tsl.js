@@ -14,7 +14,7 @@
  * no normal to estimate. The eye rides the one line all three families leave clear.
  */
 import {
-    Break, If, Loop, abs, clamp, dot, exp, float, floor, int, max, min, mix, mod, smoothstep, step, vec3,
+    Break, If, Loop, abs, clamp, dot, exp, float, floor, int, max, min, mix, mod, sin, smoothstep, step, vec3,
 } from 'three/tsl';
 import {
     film, frameRows, gauss, pick, sq, stroke, turn,
@@ -104,7 +104,12 @@ export function placeStairs({
         .add(mix(vec3(0.15, 0.075, 0.34), vec3(0.26, 0.10, 0.28), mood.x).mul(sq(hi).mul(hi)).mul(0.55))
         .add(vec3(0.008, 0.055, 0.095).mul(sq(lo)).mul(0.6))
         .toVar();
-    const col = air.toVar();
+    // A vellum of parallel shafts behind the stair flights, always
+    // dimmer than the lit edge of the glass.
+    const sweep = r.x.mul(4.2).add(r.y.mul(1.7)).add(tm.mul(0.055));
+    const gap = sin(sweep.add(r.z.mul(1.3)));
+    const refraction = gauss(gap.mul(3.8)).mul(sq(hi)).mul(0.083);
+    const col = air.add(vec3(0.34, 0.53, 1.0).mul(refraction)).toVar();
     If(hit.greaterThan(0.5), () => {
         const p = eye.add(r.mul(t)).toVar();
         const [a, b, c] = families(p);
@@ -136,7 +141,11 @@ export function placeStairs({
         const stepLight = mix(lift.mul(0.040).add(0.010), lift.mul(0.20).add(0.050), tread)
             .mul(climbing.mul(1.6).add(1.0));
         const nosing = stroke(float(0.5).sub(tri).mul(PERIOD), 0.022, aa).mul(onTop).mul(melt);
-        const rail = stroke(abs(sides), 0.04, aa).mul(max(onTop, onSide));
+        // A flight is cast as one slab. The long arrises catch a thin
+        // line of light and a dimmer internal reflection just below it.
+        const bevel = min(abs(top), abs(under));
+        const rail = stroke(abs(sides), 0.038, aa).mul(onTop)
+            .add(stroke(bevel, 0.028, aa).mul(onSide));
         // A side shows the glass's depth: lighter under the steps, with subtle prism bounce on
         // undersides so distant Escher flights gleam like luminous crystal rather than flat slabs.
         const sideLight = smoothstep(-STAIRS.thick, 0.3, v).mul(0.065).add(0.016);
@@ -147,8 +156,26 @@ export function placeStairs({
             .add(glass.mul(0.008).add(vec3(0.002, 0.002, 0.007)));
         const sheen = film(v.mul(0.5).add(u.mul(0.03)).add(mood.y.mul(0.3))).mul(float(1).sub(onTop)).mul(0.026);
         const lines = mix(glass, vec3(1, 1, 1), 0.5).mul(nosing.mul(0.7).add(rail.mul(0.42)));
-        const fog = exp(t.mul(-V.fog));
-        col.assign(mix(air, face.add(sheen).add(lines), fog));
+        // A caustic climbing from tread to tread helps the eye follow
+        // just one flight. Let distant nosings disappear into the violet.
+        const chase = gauss(mod(u.mul(0.0625).sub(tm.mul(0.105)).add(isB.mul(0.33)), 1.0).sub(0.5).mul(9.0));
+        const near = float(1).sub(smoothstep(9.0, 48.0, t));
+        const reflection = glass.mul(chase).mul(near).mul(onTop).mul(lift)
+            .mul(0.31);
+        const linesNear = lines.mul(near.mul(0.83).add(0.17)).mul(chase.mul(0.62).add(0.84));
+        const fog = exp(t.mul(-V.fog * 1.48));
+        const inlay = stroke(abs(sides.add(0.27)), 0.016, aa).mul(onTop);
+        const inset = stroke(abs(bevel.sub(0.082)), 0.01, aa).mul(onSide);
+        const trim = vec3(1.0, 0.61, 0.21).mul(inlay.add(inset)).mul(near).mul(0.26);
+        const depth = float(1).sub(smoothstep(0.0, 0.40, abs(under)));
+        const edgeTint = film(u.mul(0.052).add(isB.mul(0.42)).add(tm.mul(0.033)));
+        const mullion = smoothstep(0.36, 0.48, tri);
+        const underGlass = edgeTint.mul(depth).mul(onSide).mul(mullion.mul(0.16).add(0.042))
+            .mul(near)
+            .mul(chase.add(0.74));
+        const visible = face.add(reflection).add(sheen).add(linesNear).add(trim)
+            .add(underGlass);
+        col.assign(mix(air.add(vec3(0.003, 0.001, 0.008)), visible, fog));
     });
     return col;
 }

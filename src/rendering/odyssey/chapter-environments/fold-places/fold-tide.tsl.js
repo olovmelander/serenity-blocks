@@ -32,6 +32,12 @@ export const TIDE = Object.freeze({
 
 const ROWS = frameRows(TIDE.frame);
 
+// Inverse frame applied to the sun. At first contact the point at the
+// centre of the dying sky and the light on the water share one ray.
+export const TIDE_DAWN = Object.freeze([0, 1, 2].map((j) => (
+    ROWS.reduce((sum, row, i) => sum + row[j] * TIDE.sun[i], 0) / Math.hypot(...TIDE.sun)
+)));
+
 export function placeTide({
     rd, tm, zEye, pix, mood, event, eventAge,
 }) {
@@ -71,7 +77,11 @@ export function placeTide({
     const warmth = smoothstep(0.35, 0.7, wb.add(mood.y.mul(0.2)).sub(0.1)).toVar();
     const deep = mix(vec3(0.004, 0.020, 0.036), vec3(0.020, 0.007, 0.060), warmth);
     const lit = mix(vec3(0.008, 0.150, 0.170), vec3(0.130, 0.070, 0.330), warmth);
+    // The amber arc left behind by the dive breaks into ripples. One
+    // side catches the low sun, the other reveals the cold trough.
+    const returning = smoothstep(0.78, 0.99, swell).mul(smoothstep(0.46, 0.72, wb));
     const ocean = deep
+        .add(vec3(0.48, 0.15, 0.054).mul(returning).mul(web).mul(crest.add(0.42)))
         .add(lit.mul(swell.mul(0.7).add(0.12)).mul(smoothstep(0.25, 0.8, n1)))
         // (The swell lights the seams it passes under and lifts the water a little: laid on as
         // flat colour it was a pale veil over a third of the frame.)
@@ -97,11 +107,23 @@ export function placeTide({
     const across = r.x.div(max(r.z, 0.05)).sub(V.sun[0] / V.sun[2]);
     const ripple = N(vec3(fx.mul(4.5), fz.mul(21.0).sub(tm.mul(0.9)), tm.mul(0.21)));
     const calm = float(1).sub(smoothstep(0.12, 0.5, span.mul(pix).div(ay).mul(21.0)));
-    const road = gauss(across.mul(9.0).div(ay.mul(2.6).add(0.3)))
+    // Resolve the far, still line into ripples nearer the eye. Their
+    // peaks carry the colour of the ring the view just travelled through.
+    const facet = sin(fz.mul(5.2).add(n2.mul(2.1)).sub(tm.mul(1.46))).mul(0.5).add(0.5);
+    const glint = smoothstep(0.60, 0.94, facet).mul(fine).mul(smoothstep(0.18, 0.58, ripple));
+    const reflection = across.add(n2.sub(0.5).mul(ay).mul(0.58));
+    const road = gauss(reflection.mul(8.7).div(ay.mul(2.9).add(0.32)))
         .mul(mix(float(0.42), smoothstep(0.5, 0.8, ripple), calm))
         .mul(below).mul(exp(ay.mul(-2.4)))
-        .mul(0.5);
-    // ── the threads: light standing from the mirror into the tide ──
+        .mul(glint.mul(2.6).add(0.45));
+    const mirror = gauss(reflection.mul(4.0)).mul(below).mul(exp(ay.mul(-1.6)));
+    const scales = mix(vec3(0.32, 0.38, 1.0), vec3(1.0, 0.43, 0.13), mirror);
+    const spark = scales.mul(glint).mul(mirror.mul(0.36).add(0.060)).mul(below);
+    const under = smoothstep(0.56, 0.98, n2).mul(web).mul(fine)
+        .mul(mood.z.mul(0.45).add(0.47));
+    const surf = mix(vec3(0.07, 0.63, 0.91), vec3(0.96, 0.40, 0.56), warmth);
+    const canopy = surf.mul(under).mul(swell.add(0.21)).mul(below.oneMinus());
+
     const T = V.threads;
     const plan = max(sqrt(max(float(1).sub(up.mul(up)), 0.0)), 1e-3).toVar();
     const dxp = r.x.div(plan).toVar();
@@ -124,7 +146,7 @@ export function placeTide({
             .mul(smoothstep(6.0, 16.0, reach).mul(0.75).add(0.25));
     };
     const threads = thread(T.near, 0.0).add(thread(T.far, 0.5).mul(0.8)).toVar();
-    return ocean.mul(fog).mul(kept)
+    return ocean.add(canopy).mul(fog).mul(kept).add(spark)
         .add(horizonCol.mul(float(1).sub(fog)).mul(kept).mul(0.10))
         .add(horizonCol.mul(band).mul(0.38))
         .add(vec3(1.0, 0.80, 0.60).mul(disc.add(road)))

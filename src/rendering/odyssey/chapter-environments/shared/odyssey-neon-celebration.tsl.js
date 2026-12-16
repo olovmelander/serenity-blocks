@@ -221,17 +221,26 @@ export function createSkyLanterns(count) {
     const climbed = age.mul(rise.x);
     const sway = sin(u.time.mul(0.55).add(rise.z.mul(40.0))).mul(2.2);
     const W = NEON_SKY_LANTERNS.wind;
+    // The central drifts separate as they climb past the chart. The
+    // release sites, rise speeds and fades stay attached to each lantern.
+    const outward = smoothstep(-90.0, 12.0, seat.x).mul(2).sub(1);
+    const part = smoothstep(40.0, 315.0, climbed).mul(outward).mul(68.0);
     const centre = vec3(
-        seat.x.add(age.mul(W[0])).add(sway),
+        seat.x.add(age.mul(W[0])).add(sway).add(part),
         seat.y.add(climbed),
         seat.z.add(age.mul(W[1])).add(sway.mul(0.6)),
     );
     const view = modelViewMatrix.mul(vec4(centre, 1.0));
     const far = view.z.negate();
     // A lantern a couple of metres tall near the eye; never under a few pixels far away.
-    const size = max(float(2.3), far.mul(0.0105));
+    const size = max(float(2.6), far.mul(0.0106)).mul(rise.z.mul(0.49).add(0.77));
+    const tilt = sin(u.time.mul(0.88).add(rise.z.mul(38))).mul(0.15);
+    const paper = vec2(
+        positionGeometry.x.add(positionGeometry.y.mul(tilt)),
+        positionGeometry.y.sub(positionGeometry.x.mul(tilt)),
+    );
     material.vertexNode = cameraProjectionMatrix.mul(vec4(
-        view.xy.add(positionGeometry.xy.mul(vec2(size.mul(0.86), size.mul(1.15)))),
+        view.xy.add(paper.mul(vec2(size.mul(0.88), size.mul(1.24)))),
         view.z,
         1.0,
     ));
@@ -242,7 +251,7 @@ export function createSkyLanterns(count) {
         .mul(smoothstep(9.0, 30.0, far));
     const flame = sin(u.time.mul(rise.z.mul(5.0).add(6.0)).add(rise.z.mul(90.0))).mul(0.1).add(0.9);
     // Warm paper, the chapter's colour in it.
-    const vColour = varying(mix(attribute('aLanternColour', 'vec3'), vec3(1.0, 0.4, 0.09), 0.6), 'vLanternColour');
+    const vColour = varying(mix(attribute('aLanternColour', 'vec3'), vec3(1.0, 0.30, 0.039), 0.74), 'vLanternColour');
     const vSeen = varying(seen.mul(flame).mul(u.gain), 'vLanternSeen');
     material.outputNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
@@ -250,16 +259,20 @@ export function createSkyLanterns(count) {
         // A paper lantern: a rounded bag, wider at its shoulders than at its mouth, the flame
         // low in it lighting the paper from inside (bright at the foot, dimmer toward the crown),
         // and a little of its light in the air round it.
-        const width = mix(float(0.42), float(0.62), smoothstep(-0.55, 0.35, q.y));
-        const dx = max(q.x.abs().sub(width), 0.0);
-        const dy = max(q.y.abs().sub(0.5), 0.0);
-        const bag = float(1.0).sub(smoothstep(0.02, 0.2, dx.mul(dx).add(dy.mul(dy)).sqrt()));
-        const inner = mix(float(1.0), float(0.42), smoothstep(-0.55, 0.6, q.y));
-        const flameAt = vec2(q.x, q.y.add(0.34));
-        const heart = exp(flameAt.dot(flameAt).mul(-26.0));
-        const air = exp(r2.mul(-2.2)).mul(0.14);
-        // Kept under the bloom's white: a lantern is warm paper, not a lamp.
-        const light = vColour.mul(bag.mul(inner).mul(0.78).add(air)).add(vec3(1.0, 0.66, 0.3).mul(heart.mul(0.5)));
+        // A pleated paper envelope. An open foot, warm bulb and dim
+        // folds give the nearest lanterns volume as they pass the eye.
+        const width = mix(float(0.34), float(0.58), smoothstep(-0.55, 0.32, q.y));
+        const dx = max(q.x.abs().sub(width.sub(0.14)), 0.0);
+        const dy = max(q.y.abs().sub(0.39), 0.0);
+        const bag = float(1).sub(smoothstep(0.108, 0.235, length(vec2(dx, dy))));
+        const fold = sin(q.x.mul(26)).mul(0.085).add(0.91);
+        const hoop = smoothstep(0.39, 0.45, q.y.abs()).mul(float(1).sub(smoothstep(0.45, 0.51, q.y.abs())));
+        const inner = mix(float(1.17), float(0.29), smoothstep(-0.38, 0.61, q.y));
+        const flameAt = vec2(q.x.mul(1.2), q.y.add(0.29));
+        const heart = exp(flameAt.dot(flameAt).mul(-24.0));
+        const paperLight = bag.mul(inner).mul(fold).mul(float(1).sub(hoop.mul(0.72)));
+        const air = exp(r2.mul(-3.5)).mul(0.36);
+        const light = vColour.mul(paperLight.add(air)).add(vec3(1.0, 0.65, 0.19).mul(heart));
         return vec4(light.mul(float(1.0).sub(smoothstep(0.7, 1.0, r2))).mul(vSeen).mul(uOpacity), 0.0);
     })();
     const mesh = new THREE.Mesh(geometry, material);
@@ -317,8 +330,8 @@ export const NEON_FIREWORKS = Object.freeze({
      */
     eye: Object.freeze([0, 150, -30]),
     distance: Object.freeze([380, 640]),
-    azimuth: Object.freeze([-62, 26]),
-    elevation: Object.freeze([13, 41]),
+    azimuth: Object.freeze([-54, 15]),
+    elevation: Object.freeze([10, 28]),
     /** A shell's angular radius seen from the eye, degrees; the finale's are the largest. */
     radius: Object.freeze([9, 14.5]),
     finaleRadius: Object.freeze([12, 17]),
@@ -366,17 +379,28 @@ export function planFireworks(shells) {
         if (roll > 0.42) kind = SHELL_KIND.willow;
         if (roll > 0.66) kind = SHELL_KIND.ring;
         if (roll > 0.85) kind = SHELL_KIND.crossette;
+        // Close with eight colours in pairs, sweeping in from both ends of the skyline.
+        // On smaller tiers keep the same cadence for as many pairs as fit.
+        const last = i - Math.max(opening, shells - 8);
+        const pair = Math.floor(last / 2);
+        if (last >= 0) kind = pair % 2 === 0 ? SHELL_KIND.ring : SHELL_KIND.chrysanthemum;
         const flight = SHELL_FLIGHT[kind];
         // The opening's shells come three to a volley, a breath apart.
         let at = finale
             ? finaleFrom + ((((i - opening) + rand()) / Math.max(1, finaleCount)) * (finaleTo - finaleFrom))
             : F.climb + (((Math.floor(i / 3) + (rand() * 0.22)) / volleys) * (finaleFrom - F.climb - 0.6))
                 + ((i % 3) * 0.32);
+        if (last >= 0) {
+            // Reserve room for the rings to unfold and their embers to go out.
+            at = finaleTo - (Math.floor((shells - i - 1) / 2) * 0.63) - 0.55 + ((last % 2) * 0.13);
+        }
         // Every star is out before the show ends.
         at = Math.min(at, F.seconds + 0.6 - flight.life);
         // Spread over the whole upper sky (a low-discrepancy pair), never bunched in one corner.
-        const az = (F.azimuth[0] + (halton(i + 1, 2) * (F.azimuth[1] - F.azimuth[0]))) * toRad;
-        const el = (F.elevation[0] + (halton(i + 1, 3) * (F.elevation[1] - F.elevation[0]))) * toRad;
+        const horizontal = last >= 0 ? 0.5 + ((last % 2 ? 1 : -1) * (0.462 - (pair * 0.115))) : halton(i + 1, 2);
+        const vertical = last >= 0 ? [0.26, 0.82, 0.45, 0.93][pair] : halton(i + 1, 3);
+        const az = (F.azimuth[0] + (horizontal * (F.azimuth[1] - F.azimuth[0]))) * toRad;
+        const el = (F.elevation[0] + (vertical * (F.elevation[1] - F.elevation[0]))) * toRad;
         const distance = F.distance[0] + (rand() * (F.distance[1] - F.distance[0]));
         const span = finale ? F.finaleRadius : F.radius;
         const radius = distance * Math.tan((span[0] + (rand() * (span[1] - span[0]))) * toRad);
@@ -385,7 +409,7 @@ export function planFireworks(shells) {
             y: F.eye[1] + (distance * Math.sin(el)),
             z: F.eye[2] - (distance * Math.cos(az) * Math.cos(el)),
             at,
-            colour: i % 8,
+            colour: last >= 0 ? last : i % 8,
             kind,
             radius,
             life: flight.life,
@@ -480,17 +504,29 @@ export function createJourneyFireworks({ shells = 40, stars = 110 } = {}) {
                 const d = sphere();
                 fling = [d[0], (d[1] * 0.8) + 0.25, d[2], speed * (0.7 + (rand() * 0.4))];
             } else if (kind === SHELL_KIND.ring) {
-                heart = rand() < 0.14 ? 1 : 0;
-                if (heart) fling = [...sphere(), speed * 0.3];
-                else {
-                    const a = ((k / stars) * Math.PI * 2) + (rand() * 0.03);
-                    const cx = Math.cos(a);
-                    const cy = Math.sin(a) * Math.cos(tilt);
-                    const cz = Math.sin(a) * Math.sin(tilt);
-                    fling = [
-                        (cx * Math.cos(turn)) - (cz * Math.sin(turn)), cy,
-                        (cx * Math.sin(turn)) + (cz * Math.cos(turn)), speed * (0.97 + (rand() * 0.06)),
-                    ];
+                // The encore rings echo the orbs. Two almost face-on orbits around a
+                // pale inner star, in the same instance budget as a tilted ring.
+                if (shell.finale) {
+                    const a = (k / stars) * Math.PI * 2;
+                    const inner = k % 3 === 0;
+                    const radial = inner ? 0.59 + (0.105 * Math.cos(a * 8)) : 1;
+                    const yaw = Math.atan2(shell.x - F.eye[0], F.eye[2] - shell.z);
+                    const x = Math.cos(a);
+                    fling = [x * Math.cos(yaw), Math.sin(a), x * Math.sin(yaw), speed * radial];
+                    heart = inner ? 1 : 0;
+                } else {
+                    heart = rand() < 0.14 ? 1 : 0;
+                    if (heart) fling = [...sphere(), speed * 0.3];
+                    else {
+                        const a = ((k / stars) * Math.PI * 2) + (rand() * 0.03);
+                        const cx = Math.cos(a);
+                        const cy = Math.sin(a) * Math.cos(tilt);
+                        const cz = Math.sin(a) * Math.sin(tilt);
+                        fling = [
+                            (cx * Math.cos(turn)) - (cz * Math.sin(turn)), cy,
+                            (cx * Math.sin(turn)) + (cz * Math.cos(turn)), speed * (0.97 + (rand() * 0.06)),
+                        ];
+                    }
                 }
             } else if (kind === SHELL_KIND.crossette) {
                 // Four stars share each path until it splits, then part four ways across it.
@@ -580,7 +616,10 @@ export function createJourneyFireworks({ shells = 40, stars = 110 } = {}) {
         return origin.xyz.sub(vec3(0.0, s.mul(s).mul(F.climbHeight), 0.0));
     };
     const headWorld = mix(starAt(age), rocketAt(age), isRocket);
-    const tailWorld = mix(starAt(age.sub(phys.w)), rocketAt(age.sub(0.2)), isRocket);
+    // Stagger the burn along a spray. Keep its radius, split times
+    // and light envelope. The older end breaks into cooler embers.
+    const trail = phys.w.mul(seed.mul(0.93).add(0.98));
+    const tailWorld = mix(starAt(age.sub(trail)), rocketAt(age.sub(0.28)), isRocket);
     const head = modelViewMatrix.mul(vec4(headWorld, 1.0)).xyz;
     const tail = modelViewMatrix.mul(vec4(tailWorld, 1.0)).xyz;
     const far = head.z.negate();
@@ -603,7 +642,12 @@ export function createJourneyFireworks({ shells = 40, stars = 110 } = {}) {
     const smokeAt = origin.xyz.add(vec3(smokeAge.mul(2.6), smokeAge.mul(-1.2), smokeAge.mul(1.1)));
     const smokeView = modelViewMatrix.mul(vec4(smokeAt, 1.0)).xyz;
     const smokeSize = meta.z.mul(smokeAge.mul(0.075).add(0.62));
-    const viewXY = mix(streak, smokeView.xy.add(positionGeometry.xy.mul(smokeSize)), isSmoke);
+    // Collapse expired and future billboards before rasterization,
+    // particularly the large, transparent smoke quads during the finale.
+    const starts = isRocket.mul(-F.climb);
+    const stops = mix(life.mul(float(1).sub(isRocket)), float(F.smoke), isSmoke);
+    const active = step(starts, age).mul(step(age, stops));
+    const viewXY = mix(streak, smokeView.xy.add(positionGeometry.xy.mul(smokeSize)), isSmoke).mul(active);
     const viewZ = mix(mix(tail.z, head.z, t01), smokeView.z, isSmoke);
     material.vertexNode = cameraProjectionMatrix.mul(vec4(viewXY, viewZ, 1.0));
 
@@ -630,7 +674,7 @@ export function createJourneyFireworks({ shells = 40, stars = 110 } = {}) {
     // A star: its chapter's colour; a heart is pale; a willow turns to gold as it falls. The
     // smoke holds its own burst's glow for a second, then only what the next bursts throw on it.
     const starColour = mix(
-        mix(colour.mul(1.45), vec3(1.0, 0.93, 0.8), heart.mul(0.7)),
+        mix(colour.mul(colour).mul(1.63), vec3(1.0, 0.78, 0.47), heart.mul(0.85)),
         gold.mul(1.25),
         isWillow.mul(smoothstep(0.12, 0.6, lifeT)),
     );
@@ -645,6 +689,7 @@ export function createJourneyFireworks({ shells = 40, stars = 110 } = {}) {
     // The streak's length in widths (its head sits one width inside the quad's end).
     const vSpan = varying(spanLength.div(width).add(2.0), 'vShellSpan');
     const vSeed = varying(seed, 'vShellSeed');
+    const vFall = varying(lifeT, 'vShellFall');
     material.outputNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0).toVar();
         const st = uv();
@@ -656,13 +701,19 @@ export function createJourneyFireworks({ shells = 40, stars = 110 } = {}) {
         const taper = tailT.mul(0.65).add(0.35);
         const core = exp(q.x.mul(q.x).div(taper.mul(taper)).mul(-3.2)).mul(tailT.mul(tailT)).mul(0.8)
             .mul(step(0.0, fromHead));
-        const star = headGlow.add(core);
+        const dust = sin(fromHead.mul(2.9).add(vSeed.mul(90.0)).sub(vFall.mul(14)));
+        const grains = smoothstep(0.47, 1.0, dust).mul(float(1).sub(tailT));
+        const flare = exp(headR2.mul(-0.44)).mul(0.23);
+        const star = headGlow.mul(0.87).add(flare).add(core.mul(grains.mul(2).add(0.89)));
         // The smoke: eaten into wisps from its edge (never a disc with a rim).
         const r2 = q.dot(q);
         const wisp = latticeNoise3(vec3(q.x.mul(1.3).add(vSeed.mul(17.0)), q.y.mul(1.3), vSeed.mul(9.0)));
         const cloud = smoothstep(0.3, 0.95, float(1.0).sub(r2.sqrt()).mul(wisp.mul(1.1).add(0.45))).mul(0.55);
         const shape = mix(star, cloud, vSoft);
-        return vec4(vColour.mul(shape).mul(vLight).mul(uOpacity), 0.0);
+        const ember = vec3(1, 0.44, 0.095);
+        const burnt = vFall.mul(0.34).add(grains.mul(0.43)).mul(float(1).sub(vSoft));
+        const fire = mix(vColour, ember, burnt);
+        return vec4(fire.mul(shape).mul(vLight).mul(uOpacity), 0.0);
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'journey-fireworks';

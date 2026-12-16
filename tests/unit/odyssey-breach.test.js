@@ -9,7 +9,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { getLevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
-import { ODYSSEY_BREACH_P } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
+import { ODYSSEY_BREACH_P, ODYSSEY_SEA_LEVEL } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
+import { getOdysseySeaCrossing } from '../../src/rendering/odyssey/path-utils.js';
 import {
     plungeTravelMeasure, plungeTravelTouches,
 } from '../../src/rendering/odyssey/transitions/odyssey-black-hole-fall.js';
@@ -20,7 +21,7 @@ import {
 import { cityStretchArea } from '../../src/rendering/odyssey/transitions/odyssey-city-stretch.js';
 import { spaceStretchArea } from '../../src/rendering/odyssey/transitions/odyssey-space-stretch.js';
 import {
-    BREACH_BURST, breachBurstLife, breachLight, crownDropAt, surfaceCrossing,
+    BREACH_BURST, breachBurstLife, breachContact, breachLight, crownDropAt, surfaceCrossing,
 } from '../../src/rendering/odyssey/composition/odyssey-breach-burst.js';
 import { resolveOrbParkProgress } from '../../src/rendering/odyssey/odyssey-chapter-arrival.js';
 
@@ -41,6 +42,16 @@ function trip(a, b, ms, dt = 1 / 60) {
 }
 
 describe('the travel measure weighs the surface of the sea', () => {
+    it('anchors the light to the ribbon through a rising and falling swell', () => {
+        const { point, slope } = getOdysseySeaCrossing(ODYSSEY_SEA_LEVEL);
+        expect(point.y).toBeCloseTo(ODYSSEY_SEA_LEVEL, 2);
+        for (const height of [-0.8, 0.8]) {
+            const cut = getOdysseySeaCrossing(ODYSSEY_SEA_LEVEL + height);
+            expect(point.clone().addScaledVector(slope, height).distanceTo(cut.point)).toBeLessThan(0.06);
+        }
+        expect(getOdysseySeaCrossing(-1000)).toBeNull();
+    });
+
     it('is progress itself away from the breach (and still the plunge\'s at the hole)', () => {
         [0, 0.05, 0.1, ODYSSEY_BREACH_P - BREACH_TRAVEL.before - BREACH_TRAVEL.shoulder - 1e-4].forEach((p) => {
             expect(journeyTravelMeasure(p, cp)).toBeCloseTo(plungeTravelMeasure(p, cp), 12);
@@ -143,7 +154,20 @@ describe('the burst at the surface', () => {
         expect(breachBurstLife(-1)).toBeLessThan(3.2);
     });
 
-    it('floods the light in at the crossing and lets it go in half a second', () => {
+    it('wets the lens over several frames without a full-frame flash at first contact', () => {
+        expect(breachContact(-1)).toBe(0);
+        expect(breachContact(NaN)).toBe(0);
+        expect(breachContact(0)).toBe(0);
+        expect(breachContact(1 / 30)).toBeLessThan(0.25);
+        expect(breachContact(2 / 30)).toBeGreaterThan(0.5);
+        expect(breachContact(0.12)).toBe(1);
+        for (let frame = 1; frame < 60; frame++) {
+            const light = (age) => breachLight(age) * breachContact(age);
+            expect(Math.abs(light(frame / 30) - light((frame - 1) / 30))).toBeLessThan(0.08);
+        }
+    });
+
+    it('bounds the available light at the crossing and lets it go in half a second', () => {
         expect(breachLight(0)).toBeCloseTo(BREACH_BURST.light.gain, 10);
         expect(breachLight(0)).toBeLessThan(0.35);
         expect(breachLight(0.5)).toBeLessThan(breachLight(0) * 0.2);

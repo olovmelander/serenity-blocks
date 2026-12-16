@@ -277,8 +277,10 @@ export function updateOdysseyEvening(actT, time = 0, camera = null) {
     U.shadowTop.value = e.shadowTop;
     U.stars.value = e.stars;
     U.moon.value = e.moon;
-    U.rays.value = e.rays;
-    U.shafts.value = e.shafts;
+    // The rays open with the wind lifting cloud, then close as it gathers.
+    const clearing = 1 - (3.4 * (e.breath - 1));
+    U.rays.value = e.rays * clearing;
+    U.shafts.value = e.shafts * clearing;
     U.cloud.value = e.cloud;
     U.sea.value = e.sea;
     U.glory.value = e.glory;
@@ -334,7 +336,7 @@ export function eveningAir(base, dir, sunColour) {
             // far air), reaching well round the sky, over the Earth's own shadow on the horizon.
             const away = smoothstep(float(-0.30), float(0.80), side.negate()).toVar();
             const beltY = y.sub(U.beltAt).div(U.beltWidth);
-            const belt = exp(beltY.mul(beltY).negate()).mul(away).mul(U.belt).mul(0.70);
+            const belt = exp(beltY.mul(beltY).negate()).mul(away).mul(U.belt).mul(0.84);
             const lit = mix(out.add(gold).add(ember), vec3(...BELT_PINK).mul(sunColour.mul(0.35).add(0.68)), belt);
             const shade = float(1).sub(smoothstep(U.shadowTop.sub(0.02), U.shadowTop.add(0.035), y))
                 .mul(smoothstep(float(-0.30), float(-0.015), y))
@@ -362,6 +364,33 @@ export function eveningDome(air, dir, sunColour) {
         // (The shafts begin before the dusk does, in the mountains' golden afternoon.)
         If(U.dusk.greaterThan(0.001).or(U.shafts.greaterThan(0.001)), () => {
             // The low sun: a wide ember glow round it, growing as it nears the horizon.
+            // High ice at the edge of night. A ripple travels through a
+            // wind-sheared veil above the pink belt. Anchor the wave fronts
+            // on the sphere so turning the camera never drags them along.
+            const night = U.shadow.mul(float(1).sub(smoothstep(0.89, 1.0, U.stars))).toVar();
+            If(night.greaterThan(0.001), () => {
+                const zenith = smoothstep(0.10, 0.61, d.y);
+                out.mulAssign(mix(vec3(1), vec3(0.48, 0.65, 1.02), zenith.mul(night)));
+                const height = d.y.sub(U.beltAt).toVar();
+                const veil = smoothstep(-0.09, 0.025, height).mul(float(1).sub(smoothstep(0.19, 0.38, height)));
+                If(veil.greaterThan(0.001), () => {
+                    const around = normalize(d.xz.add(vec2(0.0001, 0)));
+                    const phase = U.time.mul(0.017453293);
+                    const wind = vec2(phase.sin(), phase.cos()).mul(0.82);
+                    const bend = noise2(around.mul(4.7).add(wind)).toVar();
+                    const roll = height.add(bend.sub(0.5).mul(0.11)).add(around.x.mul(0.055)).toVar();
+                    // Break the wave crests into short banks in azimuth.
+                    // Sampling both horizontal axes keeps them fine at every bearing.
+                    const bank = noise2(around.mul(7.5).add(vec2(roll.mul(10.0), phase.sin()))).toVar();
+                    const thread = vec2(roll.mul(89.0), roll.mul(-52.0));
+                    const grain = noise2(around.mul(21.0).add(thread).add(wind.mul(3.0))).toVar();
+                    const hair = noise2(around.mul(32.0).add(thread.mul(2.1)).add(wind.mul(4.3)));
+                    const lace = smoothstep(0.40, 0.79, bank)
+                        .mul(smoothstep(0.42, 0.87, grain.mul(0.66).add(hair.mul(0.34))));
+                    const sunset = mix(vec3(1.13, 0.41, 0.19), vec3(0.37, 0.63, 1.13), smoothstep(0.015, 0.175, height));
+                    out.addAssign(sunset.mul(lace.mul(veil).mul(night).mul(0.175)));
+                });
+            });
             const toSun = dot(d, U.sunDir).toVar();
             const glow = smoothstep(float(0.72), float(1.0), toSun);
             out.addAssign(sunColour.mul(vec3(...SUN_EMBER)).mul(glow.mul(glow).mul(U.warm).mul(0.55)));
@@ -378,25 +407,36 @@ export function eveningDome(air, dir, sunColour) {
                 // the light passes and the sky's own blue between.
                 const wide = noise2(vec2(ang.mul(3.1).add(U.time.mul(0.003)), U.time.mul(0.009).add(4.3))).mul(0.65)
                     .add(noise2(vec2(ang.mul(7.3).sub(U.time.mul(0.005)), U.time.mul(0.006).add(1.7))).mul(0.35));
-                const shaft = smoothstep(float(0.50), float(0.68), wide).toVar();
-                const high = smoothstep(float(0.06), float(0.30), d.y)
-                    .mul(float(1).sub(smoothstep(float(0.80), float(0.97), d.y)))
-                    .mul(float(1).sub(smoothstep(float(0.55), float(0.92), toSun)))
-                    .toVar();
-                // Gold where the light passes, and the sky a touch deeper between the beams
-                // (their shade), so the fan reads as rays and not as a wash.
-                out.mulAssign(float(1).sub(float(1).sub(shaft).mul(high).mul(U.shafts)
-                    .mul(0.030)));
-                out.addAssign(sunColour.mul(vec3(...SUN_GOLD)).mul(shaft.mul(high).mul(U.shafts).mul(0.075)));
+                // The same gaps that make the late rays on the belt cut
+                // through the broad shafts above the shoulder. A finer
+                // edge travels along them as the high ice blows through.
                 const band = noise2(vec2(ang.mul(5.5).add(U.time.mul(0.004)), U.time.mul(0.011)))
                     .mul(0.6)
                     .add(noise2(vec2(ang.mul(13.0).sub(U.time.mul(0.006)), U.time.mul(0.007).add(9.1))).mul(0.4));
-                const beam = smoothstep(float(0.36), float(0.70), band).sub(0.5);
+                const beam = smoothstep(0.36, 0.70, band).toVar();
+                const high = smoothstep(0.06, 0.30, d.y)
+                    .mul(float(1).sub(smoothstep(0.80, 0.97, d.y)))
+                    .mul(float(1).sub(smoothstep(0.55, 0.92, toSun)))
+                    .mul(U.shafts)
+                    .toVar();
+                If(high.greaterThan(0.001), () => {
+                    const airGap = noise2(vec2(
+                        ang.mul(25).add(beam.mul(1.47)).add(U.time.mul(0.035)),
+                        d.y.mul(1.37).add(14.2),
+                    ));
+                    const shaft = smoothstep(0.39, 0.75, wide).toVar();
+                    const slit = smoothstep(0.28, 0.93, airGap).mul(beam.mul(0.77).add(0.23));
+                    const glowThrough = shaft.mul(beam.mul(0.47).add(0.24))
+                        .add(slit.mul(shaft.mul(0.47).add(0.14))).toVar();
+                    const blue = float(1).sub(glowThrough).mul(high);
+                    out.mulAssign(vec3(1).sub(vec3(0.073, 0.042, 0.012).mul(blue)));
+                    out.addAssign(sunColour.mul(vec3(...SUN_GOLD)).mul(glowThrough.mul(high).mul(0.11)));
+                });
                 const where = smoothstep(float(0.45), float(0.82), toAnti)
                     .mul(float(1).sub(smoothstep(float(0.97), float(0.999), toAnti)))
                     .mul(smoothstep(float(-0.02), float(0.06), d.y))
                     .mul(float(1).sub(smoothstep(float(0.26), float(0.50), d.y)));
-                out.mulAssign(float(1).add(beam.mul(where).mul(U.rays).mul(0.11)));
+                out.mulAssign(float(1).add(beam.sub(0.5).mul(where).mul(U.rays).mul(0.205)));
             });
         });
         return out;
@@ -463,19 +503,41 @@ export function eveningLights(dir) {
                     const n = normalize(vec3(q, sqrt(max(float(1).sub(r2), float(0.0004)))));
                     // The terminator, soft over a few degrees of the sphere; the limb a little darker.
                     const day = smoothstep(float(-0.06), float(0.14), dot(n, U.moonLight));
-                    const limb = n.z.mul(0.30).add(0.70);
-                    // The seas: two reads of value noise over the face, in its own frame.
-                    const seas = noise2(q.mul(1.9).add(vec2(3.7, 1.3))).mul(0.62)
-                        .add(noise2(q.mul(4.6).add(vec2(8.1, 5.2))).mul(0.38));
-                    const face = mix(float(1), float(0.66), smoothstep(float(0.46), float(0.70), seas));
+                    const limb = n.z.mul(0.27).add(0.73);
+                    // Recessed basins, interrupted by rough highlands. Each
+                    // rim faces the moving key in the moon's own frame.
+                    const face = float(1).toVar();
+                    If(r2.lessThan(1.0), () => {
+                        const grit = noise2(q.mul(16.0).add(vec2(7.5, 2.4))).toVar();
+                        const seas = noise2(q.mul(1.9).add(vec2(3.7, 1.3))).mul(0.54)
+                            .add(noise2(q.mul(4.6).add(vec2(8.1, 5.2))).mul(0.32))
+                            .add(grit.mul(0.14));
+                        const basin = (x, y, radius) => {
+                            const local = q.sub(vec2(x, y)).div(radius);
+                            const range = length(local).add(grit.sub(0.5).mul(0.24));
+                            const bowl = float(1).sub(smoothstep(0.30, 0.94, range));
+                            const ring = float(1).sub(smoothstep(0.0, 0.29, range.sub(1.0).abs()));
+                            return ring.mul(dot(local, U.moonLight.xy).mul(0.42).add(0.11)).sub(bowl.mul(0.22));
+                        };
+                        face.assign(mix(float(1.09), float(0.51), smoothstep(float(0.43), float(0.66), seas))
+                            .add(basin(-0.31, 0.21, 0.22)).add(basin(0.47, 0.13, 0.16))
+                            .add(basin(-0.14, -0.61, 0.11))
+                            .add(basin(0.09, 0.45, 0.095))
+                            .add(grit.sub(0.5).mul(0.18))
+                            .clamp(0.20, 1.32));
+                    });
                     const gain = float(ODYSSEY_MOON.gain[0]).add(U.dusk.mul(ODYSSEY_MOON.gain[1]));
                     const halo = exp(r2.div(ODYSSEY_MOON.haloWidth * ODYSSEY_MOON.haloWidth * 0.32).negate())
                         .mul(U.dusk)
                         .mul(ODYSSEY_MOON.halo);
-                    out.addAssign(vec3(...ODYSSEY_MOON.colour).mul(
-                        disc.mul(day).mul(limb).mul(face).mul(gain)
-                            .add(halo),
-                    ));
+                    // Earthshine picks out the limb opposite the key. Fade the
+                    // whole disc and halo in, including on the very first frame.
+                    const earthshine = vec3(0.043, 0.080, 0.17).mul(U.dusk).mul(float(1).sub(day))
+                        .mul(float(1.65).sub(n.z));
+                    const faceLight = vec3(...ODYSSEY_MOON.colour).mul(day.mul(gain)).add(earthshine);
+                    const moon = faceLight.mul(disc.mul(limb).mul(face))
+                        .add(vec3(0.79, 0.87, 1.0).mul(halo));
+                    out.addAssign(moon.mul(smoothstep(float(0), float(0.46), U.moon)));
                 });
             });
         });
@@ -498,15 +560,16 @@ export function eveningLights(dir) {
             const shown = smoothstep(float(1.0).sub(U.stars.mul(0.14)), float(1.03).sub(U.stars.mul(0.11)), mag);
             const bright = mag.sub(0.86).div(0.14).clamp(0, 1).toVar();
             const twinkle = fract(mag.mul(37.0)).mul(6.2831853).add(U.time.mul(mag.mul(2.2).add(1.1)));
-            const spot = exp(dist.mul(dist).div(0.0085).negate());
+            const spot = exp(dist.mul(dist).div(0.0068).negate())
+                .add(exp(dist.mul(dist).div(0.029).negate()).mul(smoothstep(0.90, 1.0, bright)).mul(0.14));
             const high = smoothstep(
                 float(0.55).sub(U.stars.mul(0.50)),
                 float(0.80).sub(U.stars.mul(0.50)),
                 d.y,
             );
-            out.addAssign(mix(vec3(0.80, 0.88, 1.0), vec3(1.0, 0.92, 0.80), fract(mag.mul(11.0)))
-                .mul(spot.mul(shown).mul(high).mul(twinkle.sin().mul(0.22).add(0.78))
-                    .mul(bright.mul(bright).mul(1.1).add(0.22))));
+            out.addAssign(mix(vec3(0.61, 0.82, 1.16), vec3(1.11, 0.85, 0.66), fract(mag.mul(11.0)))
+                .mul(spot.mul(shown).mul(high).mul(twinkle.sin().mul(0.18).add(0.82))
+                    .mul(bright.mul(bright).mul(1.16).add(0.18))));
             // A shooting star: one slot, a new streak each `period` seconds, across the upper sky.
             const period = 13.0;
             const slot = floor(U.time.div(period)).toVar();
@@ -522,15 +585,28 @@ export function eveningLights(dir) {
                     hc.sub(0.5).mul(1.5),
                 )));
                 const run = normalize(cross(start, vec3(ha.sub(0.5), 1.0, hc.sub(0.5))));
-                const head = normalize(start.add(run.mul(age.mul(0.34)))).toVar();
-                const rel = d.sub(head).toVar();
-                const back = dot(rel, run).negate();
-                const across = length(rel.add(run.mul(back)));
-                const tail = smoothstep(float(0.11), float(0.0), back).mul(smoothstep(float(-0.004), float(0.0), back));
+                // Distance in the plane of the great circle. Measuring the
+                // tail along a straight tangent used to cut it off as it curved.
+                const axis = normalize(cross(start, run));
+                const arc = age.mul(0.36);
+                const along = dot(d, run);
+                const ahead = dot(d, start);
+                const back = ahead.mul(arc.sin()).sub(along.mul(arc.cos()));
+                const across = dot(d, axis);
+                const tail = float(1).sub(smoothstep(float(0), hb.mul(0.09).add(0.08), back))
+                    .mul(smoothstep(float(-0.009), float(0.002), back));
                 const streak = exp(across.mul(across).div(0.0000045).negate()).mul(tail)
                     .mul(smoothstep(float(0.0), float(0.15), age))
                     .mul(float(1).sub(smoothstep(float(0.55), float(1.0), age)));
-                out.addAssign(vec3(0.92, 0.96, 1.0).mul(streak.mul(U.stars).mul(0.9)));
+                const ice = smoothstep(float(0), float(0.042), back);
+                const glow = exp(across.mul(across).div(0.000035).negate()).mul(tail)
+                    .mul(smoothstep(0, 0.22, age)).mul(float(1).sub(smoothstep(0.39, 1.0, age)));
+                const flare = exp(back.mul(back).div(0.000072).negate()).mul(2.25);
+                const spark = exp(back.mul(back).add(across.mul(across)).div(0.000020).negate())
+                    .mul(smoothstep(0.0, 0.22, age)).mul(float(1).sub(smoothstep(0.53, 1.0, age)));
+                const stream = mix(vec3(1.92, 1.39, 0.77), vec3(0.42, 0.85, 1.39), ice);
+                out.addAssign(stream.mul(streak.mul(flare.add(1.0)).add(glow.mul(0.19)).add(spark.mul(0.95)))
+                    .mul(U.stars).mul(smoothstep(0.7, 0.88, ahead)));
             });
         });
         return out;

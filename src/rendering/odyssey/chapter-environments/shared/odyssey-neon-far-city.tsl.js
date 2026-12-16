@@ -28,6 +28,8 @@ import {
     max,
     min,
     mix,
+    normalize,
+    sin,
     normalGeometry,
     smoothstep,
     step,
@@ -36,8 +38,11 @@ import {
     vec2,
     vec3,
 } from 'three/tsl';
+import { skylineAir } from './odyssey-neon-sky.tsl.js';
 import { STREET_Y } from './odyssey-neon-city-plan.js';
-import { neonAir, neonCityPos, neonPortalOpacity } from './odyssey-neon-light.tsl.js';
+import {
+    NEON_SPIRE_XZ, neonAir, neonCityPos, neonPortalOpacity,
+} from './odyssey-neon-light.tsl.js';
 import { hash21 } from './odyssey-tsl-noise.js';
 import { latticeNoise3 } from './odyssey-lattice-noise.js';
 
@@ -100,8 +105,10 @@ export function createNeonCarpet(N) {
         const lights = lamps.add(yardCol.mul(yard).mul(life)).mul(N.seamReveal).toVar();
         const air = neonAir(N, pc, vec3(0.0, 0.0, 0.0));
         // The lamps reach a little further through the air than the ground does.
-        return mix(ground.add(lights), air.colour, air.amount)
+        const streets = mix(ground.add(lights), air.colour, air.amount)
             .add(lights.mul(air.amount).mul(float(1.0).sub(air.amount)).mul(0.9));
+        const dissolve = smoothstep(2400, 4450, air.dist).mul(smoothstep(45, 130, N.camCity.y));
+        return mix(streets, skylineAir(N.sky, normalize(pc.sub(N.camCity))), dissolve);
     })();
 
     const material = new THREE.MeshBasicNodeMaterial();
@@ -158,19 +165,35 @@ export function createNeonFarTowers(N, towers) {
         // Whole floors lit in runs, as the near towers are.
         const floorRnd = hash21(vec2(cell.y, seed.mul(0.731)));
         const runRnd = hash21(vec2(floor(cell.x.div(3.0)), cell.y.add(seed.mul(7.0)).add(n.x.mul(3.0)).add(n.z.mul(5.0))));
-        const lit = step(float(1.0).sub(aLook.y.mul(2.2)), floorRnd).mul(step(0.45, runRnd))
-            .mul(float(1.0).sub(isRoof));
+        // Carry the spire's wave beyond the boulevard. Floors answer in
+        // small banks, then settle to a quieter light as the sun comes up.
+        const reach = pc.xz.sub(vec2(...NEON_SPIRE_XZ)).length();
+        const delay = float(1).sub(st.y).mul(57).add(runRnd.mul(42));
+        const wave = smoothstep(0, 68, N.endWave.sub(reach).sub(delay));
+        const front = wave.mul(float(1).sub(wave)).mul(4);
+        const chance = aLook.y.mul(2.2).add(wave.mul(0.23)).min(1);
+        const rooms = smoothstep(0.94, 1.06, floorRnd.add(chance)).mul(step(0.45, runRnd));
+        // At less than a pixel per floor, display the expected occupied area.
+        const lit = mix(rooms, chance.mul(0.55), smoothstep(0.65, 1.65, fw.y))
+            .mul(float(1).sub(isRoof)).mul(float(1).sub(N.sky.dawn.mul(0.48)));
         const warm = step(fract(seed.mul(0.37)), 0.62);
         const wcol = mix(vec3(0.5, 0.78, 1.0).mul(0.5), vec3(1.0, 0.58, 0.26).mul(0.6), warm);
         // A crown line on the tall ones: rose or cyan.
         const crownDist = float(1.0).sub(st.y).mul(aDims.y);
         const crownCol = mix(vec3(1.0, 0.16, 0.6), vec3(0.05, 0.8, 1.0), step(0.5, aLook.z));
         const crown = float(1.0).sub(smoothstep(0.5, 1.6, crownDist)).mul(aLook.w).mul(float(1.0).sub(isRoof));
-        const lights = wcol.mul(lit).mul(pane).add(crownCol.mul(crown).mul(0.9)).mul(N.seamReveal)
+        const pulse = sin(N.uTime.mul(0.84).add(seed)).mul(0.13).add(0.87);
+        const tracer = crownCol.mul(pulse.add(front.mul(1.32))).mul(crown);
+        const lights = wcol.mul(lit).mul(pane).mul(front.mul(1.65).add(1))
+            .add(tracer)
+            .mul(N.seamReveal)
             .toVar();
         // The walls take a little of the sky's light on the side that faces the sun.
         const toSun = max(n.dot(N.sky.sunDir), 0.0);
+        const gold = smoothstep(0.25, 0.95, N.sky.dawn.add(st.y.mul(0.27)).sub(aLook.z.mul(0.14)));
         const body = vec3(0.007, 0.006, 0.014).add(N.sky.hazeSun.mul(toSun.mul(0.06)))
+            .add(N.sky.sunGlow.mul(gold).mul(toSun.add(isRoof)).mul(0.15))
+            .add(N.sky.sunGlow.mul(gold).mul(toSun).mul(pane).mul(0.052))
             .add(N.sky.haze.mul(isRoof.mul(0.5)));
         const air = neonAir(N, pc, vec3(0.0, 0.0, 0.0));
         return mix(body.add(lights), air.colour, air.amount)

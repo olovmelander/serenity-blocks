@@ -13,6 +13,7 @@
  *   pen      a sea pen: a curved quill with leaflets up both sides (soft: it sways)
  *   dome     a brain-coral head: a smooth dome with meandering ridges
  *   table    a table coral: a wide thin plate on a stalk
+ *   scroll   fluted cups sharing a single contact on a rocky ledge
  *
  * Each vertex also says how much of its own light it carries (`glow`: the tips, the rims and the
  * ridges, so a form is legible in the dark by its outline and not as a lit blob) and how far it
@@ -125,7 +126,7 @@ export function addTree(sink, c, rnd) {
         const tipGlow = level === 0 ? 0.12 : 0.35 + (0.65 * (level / 2));
         const baseGlow = level === 0 ? 0.02 : 0.12 * level;
         addTube(sink, path, path.map((_, i) => radius * (1 - (0.42 * (i / 3)))), {
-            sides: level === 0 ? 7 : 5,
+            sides: level === 0 ? 7 : 4,
             shade: (i) => {
                 const t = i / 3;
                 return {
@@ -167,6 +168,7 @@ export function addFan(sink, c, rnd) {
         const path = arcPath(hub, dir, reach * 0.62, ax, (rnd() - 0.5) * 0.25, 3);
         addTube(sink, path, path.map((_, i) => c.size * (0.030 - (0.006 * i))), {
             sides: 4,
+            open: true,
             shade: (i) => ({ c: mixc(dark, c.colour, 0.3 + (0.2 * i)), glow: 0.05 + (0.11 * i) }),
         });
         const mid = path.at(-1);
@@ -175,9 +177,31 @@ export function addFan(sink, c, rnd) {
             const fdir = norm(add(scale(ax, Math.sin(fa)), [0, 1, 0], Math.cos(fa)));
             const fp = arcPath(mid, fdir, reach * 0.42, ax, (rnd() - 0.5) * 0.3, 2);
             addTube(sink, fp, [c.size * 0.016, c.size * 0.012, c.size * 0.007], {
-                sides: 4,
+                sides: 3,
                 shade: (i) => ({ c: mixc(c.colour, c.accent, i / 2), glow: 0.4 + (0.3 * i) }),
             });
+            // Fine pinnules lie in the fan's plane. A tapered blade either
+            // side of each fork gives a lace edge even a few pixels wide.
+            const across = norm(add(scale(ax, Math.cos(fa)), [0, -Math.sin(fa), 0]));
+            const n = norm(cross(ax, [0, 1, 0]));
+            for (let j = 0; j < 5; j += 1) {
+                const t = (j + 0.4) / 5;
+                const origin = mixc(fp[0], fp[1], t);
+                const side = (j % 2 ? f : -f) * reach;
+                const tip = add(add(origin, fdir, reach * (0.13 + (t * 0.08))), across, side * (0.10 - (t * 0.05)));
+                const fork = add(add(origin, across, side * 0.039), fdir, reach * 0.036);
+                sink.tri(
+                    {
+                        p: origin, n, c: c.colour, glow: 0.16,
+                    },
+                    {
+                        p: fork, n, c: c.colour, glow: 0.27,
+                    },
+                    {
+                        p: tip, n, c: c.accent, glow: 0.92,
+                    },
+                );
+            }
         }
     }
 }
@@ -342,7 +366,47 @@ export function addTable(sink, c, rnd) {
     }
 }
 
+/** A ledge colony. Each shallow, fluted cup grows out of the same rock
+ * contact, with an ochre interior and a translucent scalloped lip. */
+function addScroll(sink, c, rnd) {
+    const root = [c.x, c.y, c.z];
+    const sides = 10;
+    for (let k = 0; k < 4; k += 1) {
+        const yaw = c.yaw + ((k - 1.5) * 0.61) + ((rnd() - 0.5) * 0.32);
+        const size = c.size * (0.65 + (rnd() * 0.48));
+        const phase = rnd() * 6.28;
+        const pitch = 0.10 + ((k % 3) * 0.14);
+        const lift = (k % 2) * 0.20;
+        const foot = { p: root, n: [0, 1, 0], c: scale(c.colour, 0.18) };
+        let last;
+        for (let i = 0; i <= sides; i += 1) {
+            const a = ((i / sides) - 0.5) * 2.45;
+            const dx = Math.cos(yaw + a);
+            const dz = Math.sin(yaw + a);
+            const lobe = Math.cos(a * 1.18);
+            const edge = Math.sin((7 * a) + phase);
+            const radius = size * (0.50 + (lobe * 0.49) + (edge * 0.053));
+            const vertex = (r, h, light, glow) => ({
+                p: [c.x + (dx * r * radius), c.y + (size * (lift + (r * pitch) + h)), c.z + (dz * r * radius)],
+                n: norm([-dx * h * 2.5, 1, -dz * h * 2.5]),
+                c: light,
+                glow,
+            });
+            const shoulder = 0.13 + (edge * 0.047) + (0.08 * Math.sin((3 * a) + phase));
+            const inner = vertex(0.58, -0.035, scale(c.colour, 0.42 + (edge * 0.09)), 0.06);
+            const lip = vertex(0.92, shoulder * 0.75, c.colour, 0.24);
+            const rim = vertex(1, shoulder, c.accent, 0.72);
+            if (last) {
+                sink.tri(foot, inner, last.inner);
+                sink.tri(last.inner, inner, lip); sink.tri(last.inner, lip, last.lip);
+                sink.tri(last.lip, lip, rim); sink.tri(last.lip, rim, last.rim);
+            }
+            last = { inner, lip, rim };
+        }
+    }
+}
+
 /** The forms by name. */
 export const CORAL_FORMS = Object.freeze({
-    tree: addTree, fan: addFan, tubes: addTubes, anemone: addAnemone, pen: addPen, dome: addDome, table: addTable,
+    tree: addTree, fan: addFan, tubes: addTubes, anemone: addAnemone, pen: addPen, dome: addDome, table: addTable, scroll: addScroll,
 });

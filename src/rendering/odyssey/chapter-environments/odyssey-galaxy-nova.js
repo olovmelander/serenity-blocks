@@ -97,6 +97,7 @@ export function galaxyNovaAt(time) {
 export function createGalaxyNova(discRadius) {
     const uLevel = uniform(0);
     const uWarm = uniform(0.5);
+    const uShell = uniform(0);
     const material = new THREE.MeshBasicNodeMaterial();
     material.name = 'Odyssey galaxy nova';
     material.transparent = true;
@@ -128,8 +129,22 @@ export function createGalaxyNova(discRadius) {
         const cool = vec4(0.7, 0.84, 1.0, 0.0);
         const gold = vec4(1.0, 0.86, 0.62, 0.0);
         const tint = cool.add(gold.sub(cool).mul(uWarm));
-        return tint.mul(core.add(spikes).mul(edge).mul(uLevel).mul(GALAXY_NOVA.gain)
-            .mul(materialOpacity));
+        // The expanding shell catches the dying light. It shares the
+        // nova's envelope, including its quiet interval and flash limit.
+        // A broken, off-axis shell lights from within. Opposite arcs
+        // cool at different rates as the ejecta pass the dust lane.
+        const skew = q.x.mul(q.y).mul(0.43).add(q.y.mul(q.y).mul(0.22));
+        const petals = q.x.mul(q.x).sub(q.y.mul(q.y)).mul(q.x).toVar();
+        const shock = d2.add(skew).add(petals.mul(0.17));
+        const radial = shock.sub(uShell.mul(0.56)).mul(16.0);
+        const density = smoothstep(-0.31, 0.17, petals.sub(q.x.mul(q.y).mul(0.81)));
+        const echo = exp(radial.mul(radial).negate()).mul(uShell).mul(density.mul(0.115).add(0.016));
+        const blue = vec4(0.21, 0.53, 1.0, 0.0);
+        const pink = vec4(1.0, 0.27, 0.13, 0.0);
+        const shell = blue.add(pink.sub(blue).mul(q.y.mul(0.5).add(0.5))).mul(echo);
+        return tint.mul(core.add(spikes)).add(shell).mul(edge).mul(uLevel)
+            .mul(GALAXY_NOVA.gain)
+            .mul(materialOpacity);
     })();
     const geometry = new THREE.PlaneGeometry(1, 1);
     const mesh = new THREE.Mesh(geometry, material);
@@ -150,6 +165,8 @@ export function createGalaxyNova(discRadius) {
             const galaxyIsOut = smooth01((out - GALAXY_NOVA.afterGalaxy) / (1 - GALAXY_NOVA.afterGalaxy));
             uLevel.value = nova.level * share * galaxyIsOut;
             uWarm.value = nova.warm;
+            const age = Number.isFinite(time) ? Math.max(time, 0) % GALAXY_NOVA.period : 0;
+            uShell.value = smooth01(age / (GALAXY_NOVA.rise + GALAXY_NOVA.hold + GALAXY_NOVA.fall * 0.62));
             // Always drawn (a quad a few pixels across that adds nothing between novae): hidden
             // until its first light, its pipeline would be built on the frame it first shone.
             mesh.userData.level = uLevel.value;

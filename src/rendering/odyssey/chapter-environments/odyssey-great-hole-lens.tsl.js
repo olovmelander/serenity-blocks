@@ -307,10 +307,15 @@ function makeShadeDisk(gasTex, u, detail, arrival = false) {
         If(exp2(lod).greaterThan(perPixel.mul(GAS_SMOOTH_ABOVE_PX)), () => {
             g0.assign(mix(sampleGasSmooth(gasTex, uvA, lod), sampleGasSmooth(gasTex, uvB, lod), u.flowMix));
         });
+        // A hot stream and the dark trough beside it share the two
+        // Keplerian clocks. Warp both reads by the slower outer flow.
+        const curl = g0.b.sub(0.5).mul(0.16);
+        const filaments = vec2(3, 2);
+        const warp = vec2(curl, g0.r.sub(0.5).mul(0.095));
         const fine = detail
             ? mix(
-                texture(gasTex, uvA.mul(vec2(4, 3))).level(lod.add(1.6)),
-                texture(gasTex, uvB.mul(vec2(4, 3))).level(lod.add(1.6)),
+                texture(gasTex, uvA.mul(filaments).add(warp)).level(lod.add(0.66)),
+                texture(gasTex, uvB.mul(filaments).add(warp)).level(lod.add(0.66)),
                 u.flowMix,
             ).toVar()
             : g0;
@@ -318,7 +323,7 @@ function makeShadeDisk(gasTex, u, detail, arrival = false) {
         const streaks = mix(g0.g, fine.g, 0.35);
         const gaps = smoothstep(0.2, 0.62, g0.a.mul(0.7).add(fine.a.mul(0.3)));
         const clumps = pow(g0.b, 4).mul(0.55).add(pow(fine.b, 5).mul(0.3));
-        const weave = lanes.mul(0.74).add(streaks.mul(0.26));
+        const weave = lanes.mul(0.63).add(streaks.mul(0.37));
         const density = pow(smoothstep(0.2, 0.84, weave), 1.35)
             .mul(gaps.mul(0.72).add(0.28))
             .add(clumps)
@@ -326,6 +331,14 @@ function makeShadeDisk(gasTex, u, detail, arrival = false) {
             .toVar();
         // THE HOLE IS ALIVE: the knots circling in the disk and the stream winding in (LIFE).
         if (detail) {
+            // Let the corona carry unresolved structure. Only split a lane
+            // where the angular footprint can accommodate its cooler edge.
+            const resolved = smoothstep(0.5, 3.8, lod).oneMinus().toVar();
+            const twist = fine.r.mul(0.48).add(fine.g.mul(0.32)).add(g0.a.mul(0.20)).toVar();
+            const seam = smoothstep(0.43, 0.64, twist);
+            const tendon = smoothstep(0.58, 0.77, fine.a.mul(0.6).add(fine.b.mul(0.40)));
+            const ropes = seam.mul(0.84).add(0.39).add(tendon.mul(0.51));
+            density.mulAssign(mix(float(1), ropes, resolved));
             const alive = float(0).toVar();
             Loop({
                 start: int(0), end: int(GREAT_HOLE_KNOTS.length), type: 'int', condition: '<',
@@ -367,7 +380,8 @@ function makeShadeDisk(gasTex, u, detail, arrival = false) {
         const swell = LIFE.flare.mul(LIFE.life).mul(exp(radius.sub(H.DISK_INNER).div(-1.9))).toVar();
         const lit = warmth.mul(pow(beaming, 0.9)).mul(u.diskHeat).mul(LIFE.heat).mul(swell.mul(0.22).add(1))
             .mul(density.mul(0.42).add(0.74));
-        const heat = arrival ? lit.mul(mix(float(A.emberHeat), float(1), burning)) : lit;
+        const ionized = lit.mul(streaks.sub(0.5).mul(0.45).add(1));
+        const heat = arrival ? ionized.mul(mix(float(A.emberHeat), float(1), burning)) : ionized;
         const power = pow(warmth, 2.4).mul(pow(beaming, 1.7)).mul(density.mul(density.add(0.35)));
         const blaze = blackbody(heat).mul(power).mul(u.diskGain).mul(LIFE.gain)
             .mul(swell.mul(1.5).add(1))
@@ -375,7 +389,9 @@ function makeShadeDisk(gasTex, u, detail, arrival = false) {
         const raw = arrival ? blaze.mul(mix(float(A.emberGain), float(1), burning)) : blaze;
         // A shoulder on the brightest channel: filaments stay filaments instead of one white plate.
         const peak = max(max(raw.r, raw.g), raw.b);
-        const emission = raw.mul(float(1.25).div(peak.div(2.6).add(1)));
+        const soot = smoothstep(0.19, 0.51, streaks).oneMinus().mul(0.50);
+        const emission = raw.mul(float(1.20).div(peak.div(2.45).add(1)))
+            .mul(mix(vec3(1), vec3(0.75, 0.26, 0.10), soot));
         const alpha = float(1).sub(exp(density.mul(envelope).mul(-3.4).div(grazing.add(0.1))));
         if (arrival) return vec4(emission.mul(envelope), alpha).mul(caught);
         return vec4(emission.mul(envelope), alpha);

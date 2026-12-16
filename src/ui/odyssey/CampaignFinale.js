@@ -83,7 +83,7 @@ function createHead() {
     head.appendChild(el(
         'p',
         'ody-finale__lede',
-        'From the heart of the Earth to worlds beyond. Every orb completed. Every chapter yours.',
+        'From Earth’s core to First Light. Every orb complete.',
     ));
     return { head, title };
 }
@@ -114,7 +114,7 @@ function createJourney(chapters, lifts) {
         line.innerHTML = `<svg viewBox="0 0 ${width} 100" preserveAspectRatio="none" focusable="false">`
             + '<defs><linearGradient id="ody-finale-ascent-light" gradientUnits="userSpaceOnUse"'
             + ` x1="0" y1="0" x2="${width}" y2="0">${stops}</linearGradient></defs>`
-            + `<path class="ody-finale__ascent-glow" d="${path}"/><path d="${path}"/></svg>`;
+            + `<path class="ody-finale__ascent-glow" d="${path}"/><path d="${path}"/><path d="${path}"/></svg>`;
         journey.appendChild(line);
     }
     chapters.forEach((chapter, index) => {
@@ -221,6 +221,7 @@ export function createCampaignFinalePadControls(controller, { isActive, onPress 
 /** An untimed celebration owned by the exact attempt that completed the campaign. */
 export function createCampaignFinale({
     summary, themeUnlock = null, reducedMotion = false, onChoose = () => {}, gamepadController = null,
+    onDepart = null,
 }) {
     const modal = el('div', 'ody-finale');
     modal.id = 'odyssey-finale-modal';
@@ -255,7 +256,7 @@ export function createCampaignFinale({
     const available = new Set();
     const choose = (choice) => {
         if (disposed || document.hidden || document.hasFocus?.() === false) return;
-        modal.dispose();
+        modal.dispose(choice !== 'details' && Boolean(onDepart));
         onChoose(choice);
     };
     const actions = el('div', 'ody-finale__actions');
@@ -324,14 +325,24 @@ export function createCampaignFinale({
     const focusTimer = setTimeout(() => {
         if (!disposed) (themeReward ? title : world).focus({ preventScroll: true });
     }, 0);
-    modal.dispose = () => {
+    modal.dispose = (departing = false) => {
         if (disposed) return;
         disposed = true;
         themeReward?.dispose?.();
         pad?.dispose?.();
         clearTimeout(focusTimer);
         document.removeEventListener('keydown', onKeyDown, true);
-        modal.remove();
+        // Release interaction immediately, but leave the last painting in place while
+        // the portal closes. No second dialog or duplicate SVG ids during the transfer.
+        if (departing && onDepart) {
+            modal.inert = true;
+            modal.ariaHidden = 'true';
+            modal.ariaModal = 'false';
+            modal.role = 'presentation';
+            modal.id = '';
+            modal.dataset.departing = 'true';
+            onDepart(() => modal.remove());
+        } else modal.remove();
     };
     return modal;
 }

@@ -218,7 +218,7 @@ export const ORBIT_EARTH_AURORA = Object.freeze({
         tall: 1.5,
         topAt: 0.0068,
         topWidth: 0.0034,
-        topGain: 0.26,
+        topGain: 0.33,
         rays: 0.75,
         patch: 0.3,
         surge: Object.freeze([0.55, 0.19]),
@@ -671,7 +671,7 @@ function addFadedOctave(sum, room, weight, sample) {
 // the pole, the folded centre line of its sheets there, the sheets' activity and rays (which
 // run along the oval, so a curtain seen side-on shows them upright, field-aligned), and a broad
 // glow round their feet for the light they cast on the cloud below.
-function ovalAt(n, grain = null) {
+function ovalAt(n, grain = null, detail = null) {
     const ang = acos(clamp(dot(n, uPole), -1, 1));
     const phi = atan(dot(n, uAxis2), dot(n, uAxis1));
     const turn = phi.div(TWO_PI).add(0.5); // 0..1 round the oval, seamless
@@ -684,7 +684,8 @@ function ovalAt(n, grain = null) {
     const fold = sin(phi.mul(11).add(t.mul(0.031))).mul(0.62)
         .add(sin(phi.mul(27).sub(t.mul(0.047)).add(1.7)).mul(0.24))
         .add(sin(phi.mul(53).add(t.mul(0.083)).add(4.1)).mul(0.08));
-    const wander = latticeNoise3(vec3(turn.mul(N_LAT * 4), 7.1, t.mul(0.04))).sub(0.5);
+    const offset = latticeNoise3(vec3(turn.mul(N_LAT * 4), 7.1, t.mul(0.04))).sub(0.5);
+    const wander = detail ? offset.mul(detail) : offset;
     const centre = float(ORBIT_EARTH_AURORA.radius).add(fold.mul(ORBIT_EARTH_AURORA.fold))
         .add(wander.mul(ORBIT_EARTH_AURORA.fold * 0.6));
     // The poleward sheets keep their own folds, so the stack is never three copies.
@@ -729,8 +730,11 @@ function ovalAt(n, grain = null) {
     // A brightening that travels along the curtain (a substorm's surge, slowed to a tide).
     const wave = sin(phi.mul(9).sub(t.mul(L.surge[1])).add(sin(phi.mul(4).add(t.mul(0.05))).mul(1.3))).mul(0.5).add(0.5);
     const surge = wave.mul(wave).mul(wave).mul(L.surge[0]).add(1);
+    // The highest folds follow the travelling substorm. Keep the fine
+    // structure filtered at grazing angles, as for the green rays.
+    const pillars = tall.mul(tall).mul(wave.mul(0.65).add(0.77));
     return {
-        ang, centre, own2, own3, activity: activity.mul(surge), rays, glow, tall: tall.mul(tall),
+        ang, centre, own2, own3, activity: activity.mul(surge), rays, glow, tall: pillars,
     };
 }
 
@@ -905,6 +909,13 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
         cloudHeight: S.cloudHeight,
         cells: E.cells,
         cyclones: ORBIT_EARTH_CYCLONES,
+        local: {
+            ray: dir,
+            eye: U.track.xz.div(E.trackPerUnit),
+            height: h.mul(E.earthRadiusM / E.metresPerUnit),
+            radius: E.earthRadiusM / E.metresPerUnit,
+            footprint: footN.mul(E.earthRadiusM / E.metresPerUnit),
+        },
     });
     const { cover, thick } = weather;
     const cloudA = cover.mul(mix(mix(float(0.74), float(0.46), weather.sheet), float(1), thick)).toVar();
@@ -947,6 +958,30 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
         vec3(...CLOUD).mul(clamp(float(0.5).add(moonFacing.mul(0.8)), 0.06, 1.5)).mul(thick.mul(0.75).add(0.36)),
         cloudA,
     )));
+    // The tallest billows take the sun before the ocean beneath them.
+    // Carry a silver edge along the weather front into the night, strongest
+    // on a broken deck. Leave the dark sea between weather systems alone.
+    // The thin high anvils still catch sunlight while the low deck
+    // already faces away. Keep the shadowed gaps between the two.
+    const anvil = smoothstep(0.28, 0.89, thick.add(weather.billow.sub(0.54).mul(0.63)));
+    const grazingSun = sd.add(anvil.mul(0.065)).add(facing.mul(0.022));
+    const scallop = smoothstep(-0.15, -0.02, grazingSun)
+        .mul(smoothstep(-0.02, 0.09, grazingSun).oneMinus());
+    const silver = smoothstep(0.29, 0.87, weather.fineBillow.add(moonFacing.mul(0.29)));
+    const overSea = land.oneMinus().mul(ice.oneMinus()).mul(cloudA.oneMinus());
+    const lunar = clamp(dot(reflect(dir, N), vec3(...MOON)), 0, 1);
+    const moonRoad = lunar.pow(91).mul(0.057).add(lunar.pow(12).mul(0.019));
+    surf.addAssign(vec3(0.39, 0.118, 0.032).mul(scallop).mul(anvil).mul(cloudA)
+        .mul(smoothstep(-0.45, 0.62, facing).mul(0.86).add(0.14)))
+        .addAssign(vec3(0.055, 0.104, 0.172).mul(moonlit).mul(cloudA).mul(silver)
+            .mul(anvil.mul(0.62).add(0.38)))
+        .addAssign(vec3(0.52, 0.76, 1.0).mul(moonRoad.add(0.004)).mul(overSea).mul(night));
+    const front = smoothstep(0.10, 0.73, moonFacing.add(weather.relief.mul(0.18)))
+        .mul(cloudA).mul(thick.mul(0.68).add(0.32));
+    const dawn = smoothstep(-0.2, -0.035, sd).mul(float(1).sub(smoothstep(-0.035, 0.12, sd)));
+    surf.addAssign(vec3(0.058, 0.081, 0.112).mul(front).mul(moonlit))
+        .addAssign(vec3(0.31, 0.115, 0.058).mul(dawn).mul(cloudA)
+            .mul(smoothstep(0.05, 0.77, facing.add(thick.mul(0.26)))));
     // The towns: clustered on the plains and along the coasts, a web of roads between them, under
     // the cloud (only where there is night-side land to hold them).
     const townsHere = land.mul(float(1).sub(ice)).mul(float(1).sub(mountain))
@@ -966,7 +1001,15 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
         // cloud only blurs them into a glow.
         const tint = mix(vec3(...CITY_LIGHT), vec3(1.0, 0.86, 0.66), clamp(lights.sub(0.8).mul(0.5), 0, 1));
         const seen = float(1).sub(cloudA.mul(0.93)).add(cloudA.mul(float(1).sub(thick)).mul(people).mul(0.5));
-        surf.addAssign(tint.mul(S.cityGain).mul(min(lights, 3.2)).mul(seen).mul(townsHere));
+        // In thin cloud some sodium light returns from the cloud base,
+        // spreading across the coastal settlements below it.
+        const bounce = people.mul(cloudA).mul(float(1).sub(thick)).mul(shore).mul(0.22);
+        // Let the pinpoints burn through the thin fringe of a cloud.
+        // Diffuse sodium light spreads further along the inhabited coast.
+        const centres = smoothstep(0.16, 1.45, lights);
+        const grid = min(lights, 3.2).mul(seen).mul(centres.mul(0.73).add(1.47));
+        const harbour = shore.mul(people).mul(thick.oneMinus()).mul(0.095);
+        surf.addAssign(tint.mul(S.cityGain).mul(grid.add(bounce.mul(0.76)).add(harbour)).mul(townsHere));
     });
     // Lightning inside the storm systems (through `flash`, the player's photosensitivity choice).
     const stormy = weather.storm.mul(cloudA).mul(float(1).sub(smoothstep(-0.16, -0.02, sd))).toVar();
@@ -978,7 +1021,7 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
     If(U.aurora.greaterThan(0.001), () => {
         const under = ovalAt(N);
         surf.addAssign(albedo.mul(vec3(...AURORA_PALETTE.greenWarm)).mul(under.glow.mul(under.activity))
-            .mul(U.aurora.mul(night).mul(0.035)));
+            .mul(U.aurora.mul(night).mul(0.078)));
     });
     // The air between the eye and the surface: more of it toward the limb. While the world is
     // there it is the WORLD's own air (2026-10-26): its colour for this direction and its column
@@ -1005,8 +1048,9 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
     const sinDip = sqrt(h.mul(h.add(2))).div(k);
     // ...and only from the stratosphere up (2026-10-26): from a few kilometres the air at the
     // horizon is a haze, not a glowing edge; the edge comes up as the eye climbs past ~15 km.
+    const tangentView = smoothstep(0.0, sinDip, dy.negate()).toVar();
     const glow = exp(above.div(E.rimHeight).negate())
-        .mul(smoothstep(0.0, sinDip, dy.negate()))
+        .mul(tangentView)
         .mul(smoothstep(E.rimFrom[0], E.rimFrom[1], h)).toVar();
     const dayRim = smoothstep(-0.10, 0.20, sdRim).toVar();
     // THE LAYERED EDGE (2026-11-17). Seen edge-on the air is a stack of colours, and which stack
@@ -1028,21 +1072,40 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
     // The thin luminous line on the surface itself (a fifth of the glow's own height).
     const line = exp(above.div(E.rimHeight * 0.2).negate());
     const lineCol = mix(vec3(...RIM_DAY_LOW), vec3(...RIM_SOLAR[0][1]), lowSunRim);
+    // As the Earth's shadow climbs, the last clear sky is a ribbon
+    // of peach above the violet shadow. Follow the moving tangent
+    // all the way round the planet, under the first green curtains.
+    const heightOverShadow = above.sub(shadowTop).div(E.rimHeight);
+    const afterglow = float(1).sub(smoothstep(0, 0.64, abs(heightOverShadow.sub(0.83))))
+        .mul(litAir).mul(lowSunRim);
     const rimCol = mix(dayCol, twilight.mul(0.95), lowSunRim).mul(litAir)
+        .add(vec3(0.87, 0.38, 0.21).mul(afterglow))
         .add(lineCol.mul(line).mul(litAir).mul(mix(float(0.45), float(0.7), towardSun))
             .mul(mix(float(1), towardSun, lowSunRim)))
-        .add(vec3(...AIR_NIGHT).mul(2.2).mul(float(1).sub(dayRim)));
+        .add(vec3(0.008, 0.042, 0.154).mul(float(1).sub(dayRim)));
     // The night's own light: the green airglow line, and the thin red layer high above it.
-    const nightRim = float(1).sub(smoothstep(-0.27, -0.1, sdRim));
-    const airglowLine = exp(above.sub(E.airglowAlt).div(E.airglowWidth).pow2().negate()).mul(nightRim).mul(0.07);
+    const nightRim = float(1).sub(smoothstep(-0.27, -0.1, sdRim)).mul(tangentView);
+    const airglowLine = exp(above.sub(E.airglowAlt).div(E.airglowWidth).pow2().negate()).mul(nightRim).mul(0.117);
     const redLine = exp(above.sub(E.airglowAlt * 2.6).div(E.airglowWidth * 2.4).pow2().negate()).mul(nightRim).mul(0.016);
-    const rim = rimCol.mul(glow).add(vec3(...AIRGLOW).mul(airglowLine)).add(vec3(...AIRGLOW_RED).mul(redLine));
-    const rimAlpha = clamp(glow.mul(mix(float(0.25), float(0.55), max(dayRim, litAir.mul(lowSunRim)))), 0, 1);
+    // Resolve the faint outer edge before the backdrop discards empty
+    // pixels. Otherwise the red layer stops in a hard line in the last
+    // seconds of dusk, especially where the sky behind it is black.
+    const density = glow.mul(mix(float(0.25), float(0.55), max(dayRim, litAir.mul(lowSunRim)))).toVar();
+    const fade = smoothstep(0.004, 0.023, density);
+    const rim = rimCol.mul(glow).add(vec3(...AIRGLOW).mul(airglowLine))
+        .add(vec3(...AIRGLOW_RED).mul(redLine)).mul(fade);
+    const rimAlpha = density.mul(fade);
 
     // ── ONE EDGE: coverage of the disc over the limb's own screen derivative ──
     // (capped: straight down the closest approach turns as a square root and its derivative blows up)
     const edge = clamp(fwidth(aClose), 1e-7, 0.01);
-    const coverage = clamp(float(0.5).sub(aClose.div(edge)), 0, 1);
+    // In the last air above the clouds, haze softens the tangent
+    // over a small angle. As the air thins, hand it to the sharp orbital
+    // edge. Use the same coverage on the globe, sky and receding water.
+    const soft = float(1).sub(smoothstep(E.rimFrom[0], E.rimFrom[1] * 1.6, h));
+    const spread = min(sinDip.mul(0.53), float(0.032));
+    const tangent = smoothstep(sinDip.sub(spread), sinDip.add(spread), dy.negate());
+    const coverage = mix(clamp(float(0.5).sub(aClose.div(edge)), 0, 1), tangent, soft).toVar();
     const rgb = mix(rim, surface, coverage).toVar();
     const alpha = mix(rimAlpha, float(1), coverage).toVar();
     // THE SEAM: it arrives wholly in the world's air, which lifts as the eye climbs, first where it
@@ -1175,7 +1238,7 @@ export function createOrbitEarth({
     const greenCool = vec3(...AURORA_PALETTE.greenCool);
     const crimson = vec3(...AURORA_PALETTE.crimson);
     const LK = A.look;
-    const topColour = mix(crimson, vec3(...AURORA_VIOLET), 0.22).mul(vec3(1.0, 0.62, 0.8));
+    const topColour = mix(crimson, vec3(...AURORA_VIOLET), 0.51).mul(vec3(1.0, 0.62, 0.8));
     const shade = Fn(() => {
         const dir = normalize(positionWorld.sub(cameraPosition)).toVar();
         // Radians one pixel subtends (the rays' level of detail, below).
@@ -1229,16 +1292,26 @@ export function createOrbitEarth({
                 // a faint crimson top) and its rays, over the path the ray spends inside a sheet
                 // `width` thick there, which brightens a curtain seen edge-on.
                 const step = total.div(steps).toVar();
+                // One cell of the small folds measured along the oval.
+                // A glancing ray can cross several cells in one step.
+                // Filter those folds before locating the sheet, just as
+                // the ray trains are filtered when it is lit below.
+                const cell = (TWO_PI * Math.sin(A.radius)) / (N_LAT * 4);
+                const unresolved = smoothstep(cell * 0.26, cell * 0.95, step).toVar();
                 const prevT = float(0).toVar();
                 const prevF = vec3(0).toVar();
                 Loop({
                     start: int(0), end: int(steps + 1), type: 'int', condition: '<',
                 }, ({ i }) => {
-                    const s = float(i).mul(step).toVar();
+                    // At the last step a rounded-up product could exceed
+                    // lenA with no second leg, sending a sample through the
+                    // planet to the far side. Keep the end on the shell.
+                    const s = min(float(i).mul(step), total).toVar();
                     const tt = select(s.lessThanEqual(lenA).and(lenA.greaterThan(0)), a0.add(s), b0.add(s.sub(lenA)))
                         .toVar();
                     const Xs = along(tt).toVar();
-                    const o = ovalAt(normalize(Xs));
+                    const detail = float(1).sub(unresolved.mul(smoothstep(0.049, 0.141, tt)));
+                    const o = ovalAt(normalize(Xs), null, detail);
                     const d = o.ang.sub(o.centre).toVar();
                     const f = vec3(d, d.add(o.own2).add(A.width * 2.6), d.add(o.own3).add(A.width * 5.4)).toVar();
                     If(i.greaterThan(int(0)), () => {
@@ -1311,14 +1384,33 @@ export function createOrbitEarth({
                                 // A curtain is a row of rays of different heights: the tall ones
                                 // carry the green higher and wear the red crown.
                                 const stands = oc.tall.mul(LK.tall).add(0.55);
-                                const body = exp(max(alt.sub(A.foot), 0).div(stands.mul(LK.body)).negate());
-                                const crown = exp(alt.sub(A.foot + LK.topAt).div(LK.topWidth).pow2().negate())
-                                    .mul(LK.topGain).mul(oc.tall.mul(1.3).add(0.3))
-                                    .mul(float(1).sub(smoothstep(A.top - 0.0025, A.top, alt)));
+                                // The tallest green rays used to shine right up to
+                                // the shell boundary, above the red. Let each fold
+                                // thin out under its own moving crown. The height
+                                // signal is filtered at grazing angles by ovalAt.
+                                const lift = clamp(oc.tall, 0, 1).mul(0.0042).toVar();
+                                const peak = lift.add(A.foot + LK.topAt - 0.0019).toVar();
+                                const fade = float(1).sub(smoothstep(peak.sub(0.0039), peak.add(0.0021), alt));
+                                const body = exp(max(alt.sub(A.foot), 0).div(stands.mul(LK.body)).negate())
+                                    .mul(fade).toVar();
+                                const crown = exp(alt.sub(peak).div(LK.topWidth).pow2().negate())
+                                    .mul(lower).mul(LK.topGain).mul(oc.tall.mul(1.18).add(0.19))
+                                    .mul(float(1).sub(smoothstep(A.top - 0.0042, A.top, alt)));
                                 const green = mix(greenWarm, greenCool, clamp(oc.rays.mul(0.5), 0, 1))
-                                    .mul(lower.mul(body).mul(oc.rays));
-                                const top = topColour.mul(crown.mul(oc.rays.mul(0.4).add(0.6)));
-                                light.addAssign(green.add(top).mul(oc.activity.mul(weight).mul(inside)));
+                                    .mul(lower.mul(body).mul(oc.rays).mul(body.mul(0.73).add(0.76)));
+                                const top = topColour.mul(crown.mul(oc.rays.mul(0.94).add(0.22)));
+                                // A short violet fringe under the tallest green curtains.
+                                const hem = lower.mul(body).mul(body).mul(body).mul(oc.tall)
+                                    .mul(oc.rays)
+                                    .mul(0.38);
+                                // A distant curtain seen along the limb lies behind
+                                // a long column of air. Let the far folds sink into
+                                // the blue rim instead of stacking their full light
+                                // into a hard edge. Keep the near folds overhead.
+                                const grazing = smoothstep(-0.25, -0.02, dot(Xn, dir));
+                                const through = float(1).sub(smoothstep(0.067, 0.244, tAt).mul(grazing).mul(0.97));
+                                light.addAssign(green.add(top).add(vec3(0.44, 0.12, 0.96).mul(hem))
+                                    .mul(oc.activity.mul(weight).mul(inside).mul(through)));
                             });
                         });
                     });
@@ -1335,7 +1427,7 @@ export function createOrbitEarth({
         // Nothing outside the disc, its rim and the aurora (it only adds light, so no alpha).
         // The rows over the level are not drawn while the aurora is out, on the strength of this
         // line and of earthLook's alpha being 0 for a ray that climbs (orbitEarthLevelStart).
-        Discard(out.lessThan(0.004).and(dot(light, vec3(1)).lessThan(0.002)));
+        Discard(out.lessThan(0.0001).and(dot(light, vec3(1)).lessThan(0.002)));
         return vec4(look.colour.add(light).mul(look.arrived), out);
     })();
 

@@ -28,7 +28,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn, abs, attribute, cameraPosition, clamp, cross, dot, exp, float, floor, instanceIndex, int, ivec2,
-    length, max, mix, normalize, positionGeometry, positionWorld, smoothstep, textureLoad, varying,
+    length, max, mix, mx_worley_noise_float as mxWorley, normalize, positionGeometry, positionWorld, smoothstep, textureLoad, varying,
     vec2, vec3, vec4,
 } from 'three/tsl';
 import { loadOdysseyGltfCached } from '../chapter-environments/shared/odyssey-gltf-loader.js';
@@ -111,6 +111,7 @@ export function parseOdysseyDeer(root) {
 /**
  * @param {object} [opts]
  * @param {object} [opts.hazeColour] TSL vec3 node: the world's horizon (the air colour)
+ * @param {Function} [opts.lightAt] Vertex light on the island, including trees and moving clouds
  * @param {object} [opts.sunColour] TSL vec3 node: the world's sun colour
  * @param {(x: number, z: number) => number} [opts.heightAt] the drawn ground (the world's mirror)
  * @param {string} [opts.url] model URL
@@ -120,7 +121,7 @@ export function parseOdysseyDeer(root) {
  * @param {string} [opts.name] the group's name
  */
 export function createOdysseyDeer({
-    hazeColour = null, sunColour = null, heightAt = odysseyWorldHeight, url = ODYSSEY_DEER_URL,
+    hazeColour = null, sunColour = null, lightAt = null, heightAt = odysseyWorldHeight, url = ODYSSEY_DEER_URL,
     loadGltf = loadOdysseyGltfCached, herd: cfg = ODYSSEY_DEER, name = 'odyssey-deer',
 } = {}) {
     const group = new THREE.Group();
@@ -151,6 +152,7 @@ export function createOdysseyDeer({
         material.fog = false;
         const look = attribute('look', 'vec4'); // row, tone, size, -
         const paint = attribute('color', 'vec4'); // pale, dark, grey, sky seen
+        const vSun = varying(vec3(0), 'odDeerLight');
         const vNormal = varying(vec3(0, 1, 0), 'odDeerNormal');
         const vPaint = varying(vec4(0), 'odDeerPaint');
         const vLook = varying(vec4(0), 'odDeerLook');
@@ -171,6 +173,7 @@ export function createOdysseyDeer({
                 nor.addAssign(turn(q, n).mul(w));
             });
             vNormal.assign(normalize(nor));
+            vSun.assign(lightAt ? lightAt(pos.xz) : sun);
             vPaint.assign(paint);
             vLook.assign(look);
             return pos;
@@ -187,7 +190,17 @@ export function createOdysseyDeer({
             // The summer coat: a warm red-brown, a little redder or duller from one hind to the next;
             // the neck, head and lower legs greyer; the rump patch, belly and insides cream; the
             // hooves, nose and eyes near black.
-            const coat = mix(vec3(0.20, 0.072, 0.026), vec3(0.27, 0.105, 0.04), tone);
+            // Paint in bind space. Spots stay on the calf's flanks as
+            // the back bends, fading before the legs, throat and rump.
+            const back = smoothstep(0.65, 1.07, positionGeometry.y);
+            const side = smoothstep(0.069, 0.145, abs(positionGeometry.x));
+            const calf = smoothstep(0.67, 0.77, vLook.z).oneMinus();
+            const fleck = mxWorley(positionGeometry.yz.mul(vec2(9.4, 7.9)));
+            const spots = smoothstep(0.105, 0.244, fleck).oneMinus().mul(calf).mul(side)
+                .mul(back)
+                .mul(smoothstep(0.39, 0.62, abs(positionGeometry.z)).oneMinus());
+            const summer = mix(vec3(0.26, 0.075, 0.021), vec3(0.42, 0.154, 0.051), tone);
+            const coat = mix(summer.mul(back.mul(0.19).add(0.89)), vec3(0.92, 0.68, 0.39), spots);
             const greyCoat = mix(coat, vec3(0.115, 0.075, 0.05), grey.mul(0.8));
             // The rump patch (and the tail on it) a pale cream, the belly and chin toward it.
             const buff = mix(greyCoat, vec3(0.66, 0.56, 0.39), pale);
@@ -202,10 +215,12 @@ export function createOdysseyDeer({
             const ambient = sky.mul(skyUp.mul(0.26).add(0.17))
                 .add(vec3(0.2, 0.24, 0.1).mul(meadowUp.mul(0.34).add(0.06)));
             const occlusion = mix(float(0.5), float(1), seen);
-            const lit = albedo.mul(sun.mul(ndl.mul(0.95)).add(ambient)).mul(occlusion).toVar();
+            const lit = albedo.mul(vSun.mul(ndl.mul(0.95)).add(ambient)).mul(occlusion).toVar();
             // A little sky on the edges keeps the outline against the grass.
             const edge = float(1).sub(abs(dot(N, V)));
-            const rim = haze.mul(edge.mul(edge).mul(edge).mul(0.05));
+            const velvet = smoothstep(0.14, 0.94, edge).mul(ndl).mul(seen).mul(dark.oneMinus());
+            const rim = haze.mul(edge.mul(edge).mul(edge).mul(0.05))
+                .add(vSun.mul(vec3(0.21, 0.12, 0.052)).mul(velvet));
             const air = float(1).sub(exp(length(toEye).div(-2600.0)));
             return mix(lit.add(rim), haze, air.mul(0.8));
         })();

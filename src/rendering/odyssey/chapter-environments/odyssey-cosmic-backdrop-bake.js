@@ -159,13 +159,33 @@ export function bakeCosmicBackdropRows(data, opts, y0, y1) {
             // Rifts soften the band rather than cutting HOLES in it (0.6 -> 0.3): with the grade
             // no longer crushing faint values (566c258d), deep rifts read as dark leaf-holes in
             // a grey cloud at the frame edge — the integrator's ch6 bisect isolated exactly this.
+            // A second, thinner sweep inside the galactic plane. Direction
+            // space keeps it continuous at the UV wrap. Reuse the same
+            // cloudy field to split and reconnect the two dust lanes.
+            const vein = bandDot + (clump - 0.42) * 0.15 + (rift - 0.5) * 0.043;
+            const channel = Math.exp(-412 * vein * vein);
             const riftCut = 1 - 0.3 * rift * Math.min(1, bandCore * 1.5);
-            // Clump contrast kept LOW: magnified 4-6x on screen, strong star-cloud clumps read as
-            // grey bokeh blobs; the Milky Way's grain comes from the star sprites' band share.
-            // ~0.55x of the first masterpiece-pass values: the band is a faint glow UNDER the
-            // star sprites (45% of the far tier sits on it and gives the Milky Way its grain),
-            // never a grey smoke shape of its own once the corrected grade shows faint values.
-            const band = (bandWide * 0.05 + bandCore * (0.085 + 0.065 * clump)) * riftCut;
+            const band = (bandWide * 0.046 + bandCore * (0.068 + 0.094 * clump)) * riftCut
+                * (1 - 0.28 * channel);
+            // The halo is broad, the illuminated edge inside it much
+            // finer. Work on the unit sphere so neither pole is stretched.
+            const islands = channel * clump * (1 - rift);
+            if (Math.abs(bandDot) < 0.53) {
+                const eddy = fbm3(dx * 14 + rift * 0.58, dirY * 14 + clump, dz * 14, 3, iSeed ^ 0xbaf3);
+                const flow = vein + (eddy - 0.5) * 0.23;
+                const plume = sstep(0.13, 0.65, clump * 0.68 + eddy * 0.61)
+                    * (1 - sstep(0.32, 0.53, Math.abs(bandDot)));
+                const cloud = Math.exp(-55 * (flow - 0.154) ** 2) * plume;
+                const folds = Math.exp(-720 * (flow + 0.068) ** 2) * plume;
+                const grains = valueNoise3(dx * 39, dirY * 39, dz * 39, iSeed ^ 0x7d13);
+                const filigree = sstep(0.46, 0.81, eddy + rift * 0.28) * (0.50 + grains * 0.86);
+                r += (0.092 * cloud + 0.017 * folds) * filigree;
+                g += (0.024 * cloud + 0.099 * folds) * filigree;
+                b += (0.14 * cloud + 0.128 * folds) * filigree;
+            }
+            r += islands * 0.13;
+            g += islands * 0.056;
+            b += islands * 0.09;
             // Warm spine, blue wings. (2026-10-03: with the band now IN frame — it sat mirrored
             // at the screen edge before — cream-and-grey read as a beam of grey smoke. The wings
             // are a clear starlight blue and the spine a warm gold-white.)

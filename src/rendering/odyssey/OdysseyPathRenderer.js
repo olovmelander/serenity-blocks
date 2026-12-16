@@ -176,6 +176,8 @@ export class OdysseyPathRenderer {
             this.pathCurve,
             PATH_LOD.tubularSegments,
             PATH_LOD.radialSegments,
+            true,
+            this._chapterUniforms,
         );
         const outer = this._buildTSLTube(createPathOuterTSL, geometry, radius);
         this.pathMesh = outer.mesh;
@@ -190,6 +192,7 @@ export class OdysseyPathRenderer {
             this.pathCurve,
             PATH_LOD.glowTubularSegments,
             PATH_LOD.glowRadialSegments,
+            false,
         );
         const glow = this._buildTSLTube(createPathGlowTSL, geometry, radius);
         this.pathGlowMesh = glow.mesh;
@@ -429,6 +432,7 @@ export class OdysseyPathRenderer {
      * @param {number} ripple.to path position it runs to
      * @param {number} [ripple.durationMs]
      * @param {number} [ripple.delayMs] held dark this long first
+     * @param {boolean} [ripple.unveiling] reveal the newly earned length behind the pulse
      * @param {number} [ripple.strength]
      * @param {number} [ripple.width] world units
      * @param {() => void} [ripple.onArrive] called once, as the light reaches `to`
@@ -436,6 +440,7 @@ export class OdysseyPathRenderer {
      */
     playRipple({
         from, to, durationMs = 1400, delayMs = 0, strength = 1, width = RAIL_RIPPLE.width, onArrive = null,
+        unveiling = false,
     } = {}) {
         if (!this._chapterUniforms?.uRipple || !Number.isFinite(from) || !Number.isFinite(to) || from === to) {
             return false;
@@ -447,6 +452,7 @@ export class OdysseyPathRenderer {
             duration: Math.max(0.05, durationMs / 1000),
             strength,
             width,
+            unveiling: unveiling && from < to && Math.abs(this.progress - to) < 1e-6,
             onArrive,
         };
         return true;
@@ -456,10 +462,10 @@ export class OdysseyPathRenderer {
     _updateRipple(deltaTime) {
         const uRipple = this._chapterUniforms?.uRipple;
         const ripple = this._ripple;
-        if (!uRipple) return;
+        if (!uRipple) return this.progress;
         if (!ripple) {
             if (uRipple.value.z !== 0) uRipple.value.z = 0;
-            return;
+            return this.progress;
         }
         ripple.elapsed += Math.min(0.1, Math.max(0, deltaTime || 0));
         const state = resolveRailRipple(ripple, this._chapterUniforms.uArc.value);
@@ -470,6 +476,13 @@ export class OdysseyPathRenderer {
             try { onArrive(); } catch (error) { console.warn('[OdysseyPath] ripple arrival failed:', error); }
         }
         if (state.done) this._ripple = null;
+        // The saved frontier never retreats. Only the two tube uniforms
+        // follow this pulse, and only while its destination is still current.
+        if (ripple.unveiling && !state.arrived && this._chapterUniforms.uArc.value > 0
+            && Math.abs(this.progress - ripple.to) < 1e-6) {
+            return state.head / this._chapterUniforms.uArc.value;
+        }
+        return this.progress;
     }
 
     /**
@@ -492,23 +505,27 @@ export class OdysseyPathRenderer {
         // Shared TSL time uniform drives both tubes (body/haze).
         this._uTime.value = this.time;
 
+        const litThrough = this._updateRipple(deltaTime);
         // Per-tube progress (TSL uniform nodes returned by the builders).
-        if (this._outerUniforms) this._outerUniforms.uProgress.value = this.progress;
-        if (this._glowUniforms) this._glowUniforms.uProgress.value = this.progress;
+        if (this._outerUniforms) this._outerUniforms.uProgress.value = litThrough;
+        if (this._glowUniforms) this._glowUniforms.uProgress.value = litThrough;
         // Frontier spark: the current node (or the lit frontier when none is set).
         if (this._chapterUniforms?.uFocus) {
             this._chapterUniforms.uFocus.value = Number.isFinite(this.focus) ? this.focus : -1;
         }
 
-        // P3: drive the diegetic flow toward the head + beat pulse from director state.
+        // Integrate the director's extra radians. Multiplying the *whole*
+        // journey clock by the latest speed jumped whenever the music or
+        // chapter changed. The shader adds its steady 2 rad/s separately.
         if (this.aaa && this._chapterUniforms) {
             this._chapterUniforms.uHead.value = this.progress;
-            this._chapterUniforms.uFlow.value = directorState?.path?.flowSpeed ?? 0;
+            const flow = this._chapterUniforms.uFlow;
+            const speed = directorState?.path?.flowSpeed ?? 0;
+            flow.value = (flow.value + (deltaTime * 3 * speed)) % (Math.PI * 2);
             this._chapterUniforms.uBeat.value = directorState?.path?.beatPulse ?? 0;
         }
 
         this.updateChapterTransition();
-        this._updateRipple(deltaTime);
     }
 
     updateChapterTransition() {

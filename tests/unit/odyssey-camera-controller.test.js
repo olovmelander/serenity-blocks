@@ -9,7 +9,8 @@ import {
 import * as THREE from 'three';
 import { OdysseyCameraController, TRAVEL_BLEND_IN_MS } from '../../src/rendering/odyssey/OdysseyCameraController.js';
 import { getLevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
-import { getOdysseyPathCurve } from '../../src/rendering/odyssey/path-utils.js';
+import { getOdysseyPathCurve, getOdysseyPathPointAt } from '../../src/rendering/odyssey/path-utils.js';
+import { resolveIslandCloseUp } from '../../src/rendering/odyssey/odyssey-island-close-ups.js';
 
 function createController() {
     const points = [
@@ -81,6 +82,73 @@ describe('OdysseyCameraController path travel', () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
+    });
+
+    it('keeps alpine light with the eye across a focus move and an interrupted return', async () => {
+        const controller = createController();
+        const from = 0.653;
+        const to = 0.7037;
+        const orb = new THREE.Vector3(-35, 1100, -1004);
+        controller.setCurrentPosition(to);
+        const climb = controller.focusOnNode(orb, 1000, { sceneryFrom: from });
+        expect(controller.getCurrentPosition()).toBe(to);
+        expect(controller.getSceneryProgress()).toBe(from);
+        run(controller, 250);
+        const eyeFraction = (controller.camera.position.x - controller.animationStartPos.x)
+            / (controller.animationEndPos.x - controller.animationStartPos.x);
+        expect(eyeFraction).toBeGreaterThan(0);
+        expect(eyeFraction).toBeLessThan(0.25);
+        expect(controller.getSceneryProgress()).toBeCloseTo(THREE.MathUtils.lerp(from, to, eyeFraction), 7);
+        run(controller, 500);
+        const midpoint = controller.getSceneryProgress();
+        expect(midpoint).toBeCloseTo((from + to) / 2, 7);
+        controller.setCurrentPosition(from);
+        const descent = controller.focusOnNode(orb, 1000, { sceneryFrom: midpoint });
+        await expect(climb).resolves.toBe(false);
+        expect(controller.getSceneryProgress()).toBe(midpoint);
+        run(controller, 1000);
+        expect(controller.getSceneryProgress()).toBeCloseTo((from + midpoint) / 2, 7);
+        run(controller, 1500);
+        await expect(descent).resolves.toBe(true);
+        expect(controller.getSceneryProgress()).toBe(from);
+        controller.setCurrentPosition(to);
+        await controller.focusOnNode(orb, 0, { sceneryFrom: from });
+        expect(controller.getSceneryProgress()).toBe(to);
+    });
+
+    it('clears the glass on all 56 mountain moves without changing either parked view', () => {
+        const { controller, registry } = createRealPathController();
+        const seats = Array.from({ length: 8 }, (_, i) => {
+            const level = registry.resolveLevelPresentation(19 + i);
+            const p = level.pathPosition;
+            const orb = getOdysseyPathPointAt(p);
+            const viewDir = resolveIslandCloseUp(19 + i);
+            const eye = orb.clone().addScaledVector(viewDir ?? new THREE.Vector3(0, 0, -1), -10);
+            eye.y += 2;
+            return {
+                p, orb, viewDir, eye,
+            };
+        });
+        for (const start of seats) {
+            for (const end of seats) {
+                if (start === end) continue;
+                controller.setCurrentPosition(start.p);
+                controller.focusOnNode(start.orb, 0, { viewDir: start.viewDir });
+                expect(controller.camera.position.distanceTo(start.eye)).toBeLessThan(1e-6);
+                controller.setCurrentPosition(end.p);
+                controller.focusOnNode(end.orb, 800, { viewDir: end.viewDir, sceneryFrom: start.p });
+                let nearest = Infinity;
+                for (let frame = 0; frame < 50; frame += 1) {
+                    now += 16;
+                    controller.updateAnimation();
+                    for (const { orb } of seats) nearest = Math.min(nearest, controller.camera.position.distanceTo(orb));
+                }
+                expect(controller.isAnimating).toBe(false);
+                expect(nearest).toBeGreaterThan(6);
+                expect(controller.camera.position.distanceTo(end.eye)).toBeLessThan(1e-6);
+                expect(controller.lookAtTarget.distanceTo(end.orb)).toBeLessThan(1e-6);
+            }
+        }
     });
 
     it('updates currentPosition continuously during animated path travel', async () => {

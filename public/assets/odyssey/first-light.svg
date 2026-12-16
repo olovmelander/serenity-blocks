@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 600" fill="none">
+  <title>First Light, from a river of fire to the skyline</title>
+  <defs>
+    <linearGradient id="distance">
+      <stop stop-color="#f4453d"/><stop offset=".09" stop-color="#ff9139"/>
+      <stop offset=".16" stop-color="#3672c9"/><stop offset=".23" stop-color="#54efe8"/>
+      <stop offset=".33" stop-color="#d8ffbc"/><stop offset=".43" stop-color="#ffbf9b"/>
+      <stop offset=".54" stop-color="#eaa2df"/><stop offset=".65" stop-color="#6ea2ff"/>
+      <stop offset=".76" stop-color="#8348ef"/><stop offset=".87" stop-color="#ff6793"/>
+      <stop offset="1" stop-color="#fe8735"/>
+    </linearGradient>
+    <linearGradient id="air" x2="0" y2="1">
+      <stop stop-color="#060621"/><stop offset=".38" stop-color="#131234" stop-opacity=".85"/>
+      <stop offset=".65" stop-color="#2a2150" stop-opacity="0"/>
+      <stop offset="1" stop-color="#070518"/>
+    </linearGradient>
+    <linearGradient id="rock" x2="0" y2="1">
+      <stop stop-color="#393973"/><stop offset=".5" stop-color="#1b2058"/><stop offset="1" stop-color="#110e28"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fffbaf"/><stop offset=".45" stop-color="#ffaa51"/><stop offset="1" stop-color="#fb345d"/>
+    </linearGradient>
+    <linearGradient id="planet" x1="0" y1="0" x2=".95" y2=".6">
+      <stop stop-color="#f0fbff"/><stop offset=".25" stop-color="#9d91ff"/>
+      <stop offset=".72" stop-color="#562775"/><stop offset="1" stop-color="#110b30"/>
+    </linearGradient>
+    <radialGradient id="shine">
+      <stop stop-color="#fffadf"/><stop offset=".23" stop-color="#ffd578" stop-opacity=".69"/>
+      <stop offset=".5" stop-color="#ff8838" stop-opacity=".36"/>
+      <stop offset="1" stop-color="#fa3360" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mist">
+      <stop stop-color="#fffede" stop-opacity=".92"/><stop offset="1" stop-color="#ffefff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="stars" width="297" height="197" patternUnits="userSpaceOnUse" fill="white">
+      <circle cx="23" cy="12" r="1.1"/><circle cx="21" cy="27" r=".7"/><circle cx="52" cy="54" r="1"/>
+      <circle cx="36" cy="157" r="1"/><circle cx="147" cy="139" r=".9"/><circle cx="151" cy="17" r=".8"/>
+      <circle cx="257" cy="46" r=".9"/><circle cx="76" cy="89" r=".7"/><circle cx="105" cy="63" r=".7"/>
+      <circle cx="164" cy="75" r="1.1"/><circle cx="197" cy="136" r=".7"/><circle cx="242" cy="185" r="1"/>
+      <path d="M259 108l1 5 5 1-5 1-1 6-1-6-5-1 5-1zM86 132l.6 3 3 .6-3 .6-.6 3-.6-3-3-.6 3-.6z"/>
+    </pattern>
+    <pattern id="rooms" patternUnits="userSpaceOnUse" width="10" height="17">
+      <path stroke="#ff9ed6" stroke-width="2" d="M1 1h2m4 0h2M6 9h3M2 14h2"/>
+      <path stroke="#61ddff" d="M2 6h2m2 7h3"/>
+    </pattern>
+    <path id="pine" d="M0 0l-1-7h-7l5-8h-3l4-8h-2l4-10 4 10H2l4 8H3l6 8H1v7Z"/>
+    <path id="city" d="M1300 395v-45h23v-42h15v-41h14v60h7v-37h25v20h13v-43h15v26h31v-45h12v-8h8v8h6v29h16v-57h8v-8h8v8h9v72h13v-38h17v24h15v-67h9v-26h19v49h17v206h-300Z"/>
+  </defs>
+
+  <path fill="url(#distance)" d="M0 0h1600v600H0z"/>
+  <path fill="url(#air)" d="M0 0h1600v600H0z"/>
+  <path fill="url(#stars)" opacity=".68" d="M0 0h1600v340H0z"/>
+  <path stroke="#effcff" opacity=".8" d="M221 197l114-53m-82 48 39-22M1056 104l82-37" />
+  <ellipse cx="530" cy="320" rx="340" ry="97" fill="url(#mist)"/>
+  <ellipse cx="836" cy="290" rx="246" ry="122" fill="url(#shine)"/>
+
+  <!-- Ocean, rainbow and island. -->
+  <g stroke-width="4" opacity=".61">
+    <path stroke="#ff8383" d="M318 328a113 113 0 0 1 226 0"/>
+    <path stroke="#ffd971" d="M322 328a109 109 0 0 1 218 0"/>
+    <path stroke="#93fff3" d="M326 328a105 105 0 0 1 210 0"/>
+    <path stroke="#9e8dff" d="M330 328a101 101 0 0 1 202 0"/>
+    <path stroke="#fff9e8" stroke-width="2" d="M307 328a124 124 0 0 1 248 0"/>
+  </g>
+  <path fill="#66bfc4" d="M190 357l68-47 20 9 13-3 32 14 35-18 25-2 78-39 21 6 79-19 57 42v83H222z"/>
+  <path fill="#217983" d="M183 330l97 7 68-7 47-5 25-17 20 1 45-31 31 16 75 4v88H190z"/>
+  <path fill="#284c89" d="M140 336q55-2 79 4t50-2q52-3 158-1v128H130z"/>
+  <path fill="#7cf9f7" d="M152 343l174-5-20 4 103 1-152 3 25-2zm114 13 145-7-74 7z"/>
+  <path fill="#202c5c" stroke="#90f7fa" d="M254 338c-3-35-43-13-61-58 24 18 42-8 66 23 23-26 35-18 65-32-12 37-54 32-56 67Z"/>
+  <path stroke="#7ee8ff" stroke-width="2" d="M208 293q22 1 43 20m17-6q9-14 40-23m-97 48q13-3 26 1t30-1 29 1 32-5"/>
+  <path fill="#124352" d="M345 367l39-15 42-38 25 3 28-14 54-3 74-43 45 131H365z"/>
+  <g fill="#123548">
+    <use xlink:href="#pine" transform="translate(412 337) scale(1.2)"/><use xlink:href="#pine" transform="translate(422 333) scale(1.6)"/>
+    <use xlink:href="#pine" x="431" y="322"/><use xlink:href="#pine" transform="translate(443 328) scale(2)"/>
+    <use xlink:href="#pine" x="461" y="321"/><use xlink:href="#pine" transform="translate(476 321) scale(1.4)"/>
+    <use xlink:href="#pine" x="489" y="305"/><use xlink:href="#pine" transform="translate(512 312) scale(1.7)"/>
+    <use xlink:href="#pine" x="528" y="305"/><use xlink:href="#pine" transform="translate(496 307) scale(1.9)"/>
+  </g>
+  <path stroke="#262046" stroke-width="2" d="M363 252q8-1 12 3 3-7 9-9m-45 18q5-1 9 3 1-4 5-6m42-20 10 5 8-7"/>
+
+  <!-- Two ridges. Light from the cloud sea catches the higher snow. -->
+  <path fill="#746799" d="M468 337l78-65 24-7 34-30 20 11 15-3 48 41 80-42 26-4 16 11 29-19 13 8 25-9 47 36 42-13 48 104Z"/>
+  <path fill="url(#rock)" d="M462 366l75-48 24-4 57-44 14 6 22-24 13-4 23-32 19 18 6-4 23 27 16 4 23 22 15-13 11 3 17-11 38 38 115 56-228 70Z"/>
+  <path fill="#ffe4cf" d="M552 321l66-51-13 22-7 2-29 22 14-15zm73-34 29-35 13-4 23-32-9 27-16 20 5-13-17 18-3-5zm65-71 19 18 6-4 23 27-27-15-6 7zm58 53 6-8 22 23zm42 4 13 0 17-11 15 15-13-6-12 12 2-9-24 15z"/>
+  <path fill="#bd90ad" d="M603 342l50-69-16 28 20-20 22-7-14 13 5 4zm86-111-5 25-11 11 13-8-26 48 41-53zm12 11 16 28 16 10 33 8-34-18 7 8Z"/>
+  <path fill="url(#mist)" d="M457 333l292-62 156 71-71 39H513z"/>
+  <path fill="#fff5c3" d="M866 173a41 41 0 1 0 46 62 47 47 0 0 1-46-62Z"/>
+  <path fill="#ffdec3" d="M699 314q52-20 96-12 9-27 53-18 37-38 80-11 39-5 47 10 91-1 167 26l-44 30H735Z"/>
+  <path fill="#bb8ab0" d="M756 331q12-20 40-11 21-27 76-14 22-35 70-18 62-4 97 26l116 30-225 54Z"/>
+  <path fill="#69558b" d="M819 363q19-22 60-18 73-64 122-23 27-14 53 3l35 47Z"/>
+
+  <!-- Giant, rings, light bending into the fold. -->
+  <g transform="translate(1087 234) rotate(-17) scale(.83)">
+    <ellipse rx="139" ry="33" stroke="#bce6ff" stroke-width="2"/>
+    <ellipse rx="116" ry="27" stroke="#ffd0ed" stroke-width="10" opacity=".55"/>
+    <circle r="65" fill="url(#planet)" stroke="#d1f6ff"/>
+    <path d="M-59-27Q-7-10 59-26M-65 0Q-16 13 65 0M-54 35Q3 45 53 34" stroke="#ffd0ea" stroke-width="6" opacity=".25"/>
+    <path d="M-139 0a139 33 0 0 0 278 0" stroke="#ffe2c8" stroke-width="2"/>
+    <path d="M-116 0a116 27 0 0 0 232 0" stroke="#ffc1ed" stroke-width="7" opacity=".86"/>
+    <path d="M-100 0a100 22 0 0 0 200 0" stroke="#c5ebff" stroke-width="2.5"/>
+  </g>
+  <circle cx="1150" cy="130" r="13" fill="url(#planet)"/>
+  <circle cx="970" cy="239" r="7" fill="url(#planet)"/>
+  <g transform="translate(1296 189) rotate(14) scale(.89)">
+    <circle r="120" fill="url(#shine)"/>
+    <circle r="54" fill="#13072a" stroke="#f783b3" stroke-width="7"/>
+    <circle r="50" fill="#090413" stroke="#ffd49e" stroke-width="2"/>
+    <path d="M-161 6Q-75-3-60-8C-35-87 35-87 60-8Q95 0 161 6Q70 3 55-4C36-75-37-75-55-4Q-68 3-161 6Z" fill="#ffe2cf"/>
+    <ellipse cy="7" rx="131" ry="8" stroke="#fff4dd" stroke-width="2"/>
+    <ellipse cy="7" rx="103" ry="5" fill="#ffd675"/>
+    <path stroke="#ff9e95" stroke-width="2" d="M-129 9C-24 23-61 36 0 37S25 23 128 9"/>
+  </g>
+  <path fill="#342663" d="M930 383q205-109 439-105l32 97-38 15H927Z"/>
+  <path stroke="#a8e9ff" stroke-width="4" d="M930 383q205-109 439-105"/>
+  <path stroke="#c5d2ff" d="M916 379q205-105 429-107" opacity=".61"/>
+  <path fill="url(#stars)" d="M930 383q205-109 439-105l32 97-38 15H927Z"/>
+
+  <!-- Sunrise through the slats, the last tower and its windows. -->
+  <circle fill="url(#shine)" cx="1460" cy="223" r="216"/>
+  <circle fill="url(#sun)" cx="1460" cy="223" r="104"/>
+  <path stroke="#ba456e" opacity=".84" d="M1368 178h184m-193 23h202m-205 21h208m-207 20h204m-197 19h191m-179 19h171" stroke-width="4"/>
+  <use xlink:href="#city" fill="#2f1943"/>
+  <use xlink:href="#city" fill="url(#rooms)"/>
+  <path fill="#221735" stroke="#ffb797" stroke-width="2" d="M1422 329l6-108-7-4h10l4-60-7-6h10l5-66 5 66h10l-7 6 4 60h10l-7 4 6 108Z"/>
+  <path stroke="#7eeaff" d="M1433 291l10-156 10 156m-29-72h37m-32-66h28m-11 0v144" stroke-width="1.5"/>
+  <circle cx="1443" cy="87" r="59" fill="url(#shine)"/>
+  <path fill="#fffde2" d="M1443 51l2 33 33 3-33 2-2 33-2-33-33-2 33-3z"/>
+
+  <!-- Magma pours from the two walls. -->
+  <circle cx="91" cy="350" r="192" fill="url(#shine)"/>
+  <path fill="#63203b" d="M0 26l29 76-5 38 18 2 7 34 17 74 31 34 3 38 28 20 1-51 26-35 16-6 7 28 15 3 4 35 33 17 37 97H0Z"/>
+  <path fill="#351536" d="M0 113l22 66 31 24 6 109 26 15 28 47 23-29 12 1 5-84 16-13-4 76 16-9 12 17 42 45 3 38H0Z"/>
+  <path fill="url(#sun)" d="M35 177l14-1 5 66-4 41 23 25 4 34 59 23 14-13 3-88 12-13-6 44 6 18-3 41 20 10 29 5 38 62H0v-83l28-7-7-35 19-44Z"/>
+  <path fill="#190c25" d="M0 185l21 71-9 45 8 25 10 5 26-31 13 61 47 17-70 29 83 6-72 27H0Zm190 202-45-27 21-19 4-23 23 13 32 41 57 42-49 10Z"/>
+  <path stroke="#ffe586" stroke-width="3" d="M44 181l-2 87-10 57m16-71-1 42m111-32-3 55 3 32m-63 7 57 11-68 28 98 18M6 344l38-9 21 24m21-21q-12-52-28-61m51 69q11-60 30-73"/>
+  <path fill="url(#shine)" d="M0 236h212v200H0z"/>
+  <g fill="#fff9ad">
+    <circle cx="98" cy="258" r="3"/><circle cx="78" cy="222" r="2"/><circle cx="122" cy="278" r="3"/>
+    <circle cx="116" cy="182" r="2"/><circle cx="63" cy="173" r="1.5"/><circle cx="134" cy="215" r="2"/>
+    <circle cx="190" cy="267" r="2"/><circle cx="86" cy="280" r="2"/>
+  </g>
+</svg>

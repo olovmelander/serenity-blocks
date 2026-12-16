@@ -18,6 +18,7 @@ import { odysseyCharmHelps } from '../../core/odyssey/odyssey-charm-bag.js';
 import { describeOdysseyPanelCharms } from './odyssey-charm-copy.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
 import { createOdysseyOrbArt, createOdysseyStarRow, odysseyLevelThemeId } from './odyssey-orb-art.js';
+import { odysseyChapterHorizon } from './odyssey-chapter-horizon.js';
 
 /** The kind of orb, as the map marks it: a rival duel, the chapter's boss, a showcase, or none. */
 export function describeOdysseyOrbKind(level) {
@@ -143,6 +144,13 @@ function renderArt(doc, level, { state, kind }) {
         clearChildren(holder);
         holder.appendChild(art);
     }
+    // Extend the same thumbnail behind the portrait. A missing image leaves the
+    // chapter glass in place, and the next selection never inherits the last sky.
+    const scene = doc.getElementById('level-panel-scene');
+    const src = art.querySelector?.('img')?.src;
+    if (scene) scene.style.backgroundImage = src ? `url("${src}")` : 'none';
+    const drawing = doc.getElementById('level-panel-horizon');
+    if (drawing) drawing.innerHTML = odysseyChapterHorizon(level.chapter);
     setData(holder, 'artKey', key);
 }
 
@@ -222,6 +230,7 @@ export function renderOdysseyLevelPanel({
         setData(kindNode, 'kind', kind?.id || '');
     }
     setText(doc, 'level-panel-number', `Orb ${level.id}`);
+    setText(doc, 'level-panel-state', { next: 'Open', cleared: 'Cleared', locked: 'Locked' }[state]);
     setText(doc, 'level-panel-name', level.pathLabel || level.name);
     setText(doc, 'level-panel-chapter', `Chapter ${level.chapter}${chapterName ? `: ${chapterName}` : ''}`);
     const description = level.description || level.metadata?.description || 'Clear the goal to move on.';
@@ -234,10 +243,12 @@ export function renderOdysseyLevelPanel({
         const board = modeBoards('odyssey').find((entry) => entry.orb === Number(level.id));
         if (board) {
             const note = doc.createElement('p');
-            const clock = 'The clock runs until you bank the clear, including a victory lap.';
+            const clock = level.victoryLapPolicy === 'none' || level.mechanics?.versus
+                ? 'The clock stops when you finish.' : 'The clock runs until you bank the clear, including a victory lap.';
             const describeBest = (best) => (best ? `Unassisted best · ${formatMilliseconds(best)}. ` : '') + clock;
             const { records } = steamService;
             note.textContent = describeBest(records?.bests?.[board.name]?.score);
+            note.className = 'level-record-note';
             host.appendChild(note);
             records?.manager?.getStatistics().then((snapshot) => {
                 if (host.contains(note)) note.textContent = describeBest(localOrbBest(snapshot.recordBook, level.id));

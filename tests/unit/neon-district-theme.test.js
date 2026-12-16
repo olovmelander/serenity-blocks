@@ -5,6 +5,7 @@ import {
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LinearFilter } from 'three/webgpu';
 import NeonDistrictTheme from '../../src/themes/neon-district/neon-district-theme.js';
 import { NEON_DISTRICT_TETROMINOS } from '../../src/themes/neon-district/neon-district-tetrominos.js';
 import { THEME_REGISTRY } from '../../src/themes/theme-registry.js';
@@ -231,6 +232,12 @@ describe('Neon District theme: one node renderer on both backends', () => {
         await expect(theme.createScene(theme.lifecycleGeneration)).resolves.toBeUndefined();
         await Promise.resolve();
         expect(theme.world.atlasReady).toEqual([false, false]);
+        // A prewarm can compile either material before the atlas arrives.
+        // Both must declare the sampler used by the final texture.
+        for (const node of [theme.world.atlases.shop, theme.world.atlases.ads]) {
+            expect(node.value.minFilter).toBe(LinearFilter);
+            expect(node.value.magFilter).toBe(LinearFilter);
+        }
         expect(() => theme.stepFrame(16)).not.toThrow();
     });
 

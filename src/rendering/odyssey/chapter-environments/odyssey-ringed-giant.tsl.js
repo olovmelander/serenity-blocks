@@ -233,15 +233,35 @@ function createSurface(u, radius, segments, moonRows = null) {
         albedo.assign(mix(albedo, band.rgb.mul(1.22).add(0.04), wisp));
 
         // The storm: one long-lived oval in the southern belt, riding with the spin.
-        const sLat = lat.add(0.38).div(0.075);
+        // Thin bands roll into scalloped whitecaps downwind of the
+        // main belts. Fade these out before they are narrower than a pixel.
+        const bandFoot = fwidth(lat).toVar();
+        const curl = sin(lat.mul(68).add(nB.mul(6.6)).add(nC.mul(3.1)).add(wind.mul(2.4)));
+        const resolved = oneMinus(smoothstep(0.009, 0.036, bandFoot));
+        const tufts = smoothstep(0.63, 0.98, curl).mul(smoothstep(-0.02, 0.4, nB))
+            .mul(shear.mul(0.72).add(0.21)).mul(resolved);
+        albedo.assign(mix(albedo, vec3(1.0, 0.81, 0.61), tufts.mul(0.50)));
+        // Oval storms carry their own spiral round the eye. Form the
+        // angle from a pair of components to avoid an atan cut at its core.
+        const sLat = lat.add(0.38).div(0.102);
         // Longitude difference wrapped to (-pi, pi], so the oval never tears at the seam.
-        const dLon = atan(sin(lon.sub(2.1)), cos(lon.sub(2.1))).div(0.16);
+        const dLon = atan(sin(lon.sub(2.1)), cos(lon.sub(2.1))).div(0.233);
         const sR2 = sLat.mul(sLat).add(dLon.mul(dLon)).toVar();
-        const storm = exp(sR2.negate()).toVar();
-        const edge = sqrt(sR2).sub(1.25);
-        const collar = exp(edge.mul(edge).mul(-6.0)).mul(0.35);
-        albedo.assign(mix(albedo, vec3Of(P.storm).mul(mottle.mul(0.5).add(0.95)), storm.mul(0.78)));
-        albedo.mulAssign(oneMinus(collar.mul(0.3)));
+        const sR = sqrt(max(sR2, 0.001)).toVar();
+        const wave = sR.mul(12).add(nC.mul(1.65)).sub(u.uTime.mul(0.37));
+        const braid = sLat.mul(cos(wave)).add(dLon.mul(sin(wave))).div(sR);
+        const edge = sR.sub(1.13).sub(nB.mul(0.24));
+        const collar = exp(edge.mul(edge).mul(-16.0)).toVar();
+        const eye = exp(sR2.mul(-9));
+        const storm = oneMinus(smoothstep(0.48, 1.24, sR.add(nC.mul(0.23))));
+        const ochre = vec3Of(P.storm).mul(braid.mul(0.23).add(0.98).sub(eye.mul(0.64)));
+        albedo.assign(mix(albedo, ochre, storm.mul(0.91)));
+        albedo.assign(mix(albedo, vec3(1.0, 0.76, 0.46), collar.mul(braid.mul(0.24).add(0.38))));
+        const ovalY = lat.sub(0.32).sub(nA.mul(0.048)).mul(16);
+        const ovalX = sin(lon.mul(4.0).add(wind.mul(0.04))).mul(2.4);
+        const oval = ovalX.mul(ovalX).add(ovalY.mul(ovalY)).toVar();
+        albedo.mulAssign(oneMinus(exp(oval.sub(1).mul(oval.sub(1)).mul(-4)).mul(0.25)));
+        albedo.assign(mix(albedo, vec3(0.96, 0.83, 0.66), exp(oval.mul(-2)).mul(0.83)));
 
         // The rings' shadow on the cloud tops: from this point toward the light, to the ring
         // plane, read through the same profile the rings are drawn from.
@@ -304,6 +324,8 @@ function createSurface(u, radius, segments, moonRows = null) {
 
         // The air: a veil toward the limb on the day side; a thin glow keeps the night limb apart from the sky.
         const rim = oneMinus(mu);
+        const limb = rim.mul(rim).mul(rim);
+        surface.mulAssign(oneMinus(limb.mul(0.35)));
         const rim2 = rim.mul(rim);
         surface.assign(mix(
             surface,
@@ -327,7 +349,7 @@ function createSurface(u, radius, segments, moonRows = null) {
 }
 
 /** The rings: one annulus in the giant's equator plane. */
-function createRings(u, radius) {
+function createRings(u, radius, moonRows) {
     const T = getRingedGiantTextures();
     const P = GIANT_PALETTE;
     const material = new THREE.MeshBasicNodeMaterial();
@@ -364,12 +386,25 @@ function createRings(u, radius) {
         const away = sqrt(max(dot(h, h).sub(along.mul(along)), 0.0)).toVar();
         const pen = along.mul(0.012).add(0.008);
         const shade = mix(float(1.0), smoothstep(oneMinus(pen), pen.add(1.0), away), step(0.0, along));
-        const ice = mix(vec3Of(P.ringDust), vec3Of(P.ringIce), prof.y).mul(prof.z.mul(0.66).add(0.48));
+        // Pale ice in the opaque ringlets and cool spokes across the
+        // middle band. The band profile already has a filtered footprint.
+        const ringPhase = atan(h.z, h.x).add(u.uTime.mul(0.029)).add(rr.mul(0.21));
+        const spokes = smoothstep(0.39, 0.91, cos(ringPhase.mul(6)).mul(0.55)
+            .add(sin(ringPhase.mul(9)).mul(0.45)))
+            .mul(smoothstep(1.36, 1.82, rr)).mul(oneMinus(smoothstep(1.82, 2.14, rr)));
+        const frost = smoothstep(0.22, 1.25, tau).mul(0.52).add(prof.y.mul(0.48));
+        const ice = mix(vec3Of(P.ringDust).mul(vec3(0.87, 0.76, 0.82)), vec3(1.04, 0.99, 0.94), frost)
+            .mul(prof.z.mul(0.88).add(0.44)).mul(oneMinus(vec3(0.42, 0.28, 0.12).mul(spokes)));
         // The Earth's shadow crosses the rings on the same line as the globe.
         const eclipse = giantEclipseLight(u, radius, null, GIANT_ECLIPSE.ringGlow);
-        const lit = u.uLightColor.mul(scatter).mul(shade).mul(1.85).mul(eclipse.sun);
+        // The same orbits that eclipse the clouds rake long shadows
+        // across the ice. Only the direct beam is lost. Gaps stay clear.
+        const transit = moonRows ? giantMoonShade(moonRows, h, S) : float(1);
+        const lit = u.uLightColor.mul(scatter).mul(shade).mul(transit).mul(1.85)
+            .mul(eclipse.sun);
         const dim = vec3(...NIGHT_SKYLIGHT).mul(0.7).mul(oneMinus(exp(tau.mul(-2.0)))).mul(eclipse.sky);
-        const color = ice.mul(lit.add(dim));
+        const gleam = ice.mul(lit.add(dim)).toVar();
+        const color = gleam.div(max(gleam.r, gleam.b).mul(0.36).add(0.90));
         const alpha = oneMinus(exp(tau.div(muV).negate()))
             .mul(smoothstep(GIANT_RINGS.from, GIANT_RINGS.from + 0.01, rr))
             .mul(oneMinus(smoothstep(GIANT_RINGS.to - 0.02, GIANT_RINGS.to, rr)));
@@ -463,7 +498,7 @@ export function* createRingedGiantTSLSteps(uTime, options = {}) {
     yield;
     const surface = createSurface(u, radius, options.segments ?? 160, moons?.rows ?? null);
     yield;
-    const rings = createRings(u, radius);
+    const rings = createRings(u, radius, moons?.rows ?? null);
     yield;
     const air = createAtmosphere(u, radius);
     // THE DEPTH IT IS DRAWN AT (setDrawDepth). Every part is rasterised at `uDepthScale` of its

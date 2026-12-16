@@ -233,6 +233,27 @@ describe('the portal gate', () => {
         expect(glow(0.08)).toBeCloseTo(0.04);
     });
 
+    it('takes the glass colour from the world and damps its reflections in both directions', () => {
+        const gate = createPortalGate({
+            palette: PALE,
+            look: { world: '#62a8ed', kind: 'bubbles', seed: 113 },
+            documentRef: recordingDocument(),
+        });
+        expect(gate.glass).toBe('#62a8ed');
+        const reflections = (direction, flash) => {
+            const ctx = recordingContext();
+            drawPortalGate(ctx, gate, frame({ region: { kind: 'all' }, direction, flash }));
+            return ctx.calls.filter((c) => c.name === 'drawImage' && c.image === gate.sprites.rays)
+                .reduce((sum, call) => sum + call.alpha, 0);
+        };
+        for (const direction of [1, -1]) {
+            const light = reflections(direction, 1);
+            expect(light).toBeGreaterThan(0);
+            expect(reflections(direction, 0.08)).toBeCloseTo(light * 0.08);
+            expect(reflections(direction, 0)).toBe(0);
+        }
+    });
+
     it('gathers light on the orb before it opens', () => {
         const doc = recordingDocument();
         const gate = createPortalGate({ palette: PALE, documentRef: doc });
@@ -410,6 +431,31 @@ describe('the journeys through the gate', () => {
             },
         };
     };
+
+    it('opens inside the glass in both directions before the rim expands into the scene', () => {
+        const canvasSize = { width: 1600, height: 900 };
+        const anchor = {
+            x: 0.32, y: 0.47, radius: 0.1, onScreen: true,
+        };
+        const entry = new JourneyEntryTransition(env());
+        const run = { canvasSize, anchor, timings: { ignitionDelayMs: 0, blackoutStartMs: 360 } };
+        const small = entry.describeGate(run, { opening: 0.075, clock: 390, elapsed: 390 }, 0).region;
+        expect(small).toMatchObject({ kind: 'disc', x: 512, y: 423 });
+        expect(small.r).toBeGreaterThan(0);
+        expect(small.r).toBeLessThan(90);
+
+        const back = new JourneyReturnTransition(env());
+        const returning = {
+            canvasSize, departureAnchor: anchor, arrivalAnchor: anchor, revealTriggered: true,
+        };
+        const reveal = (q) => back.describeGate(returning, { clock: 100 }, q).region;
+        expect(reveal(0)).toMatchObject({
+            kind: 'hole', x: 512, y: 423, r: 0,
+        });
+        expect(reveal(0.12).r).toBeGreaterThan(0);
+        expect(reveal(0.12).r).toBeLessThan(90);
+        expect(reveal(1).r).toBeGreaterThan(portalReach(1600, 900, 512, 423));
+    });
 
     it('starts preparing only once the opening gate covers the whole frame, centred', () => {
         const harness = env();

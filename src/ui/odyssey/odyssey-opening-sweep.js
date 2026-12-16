@@ -10,6 +10,62 @@
  * Record: docs/ODYSSEY_OPENING_SWEEP_2026-11.md.
  */
 
+import { odysseyChapterHorizon } from './odyssey-chapter-horizon.js';
+import { shortOdysseyChapterName } from './odyssey-navigator-model.js';
+
+/** The map can be parked across a level, including during a flight. */
+export function clearOdysseyChapterCue(mode) {
+    clearTimeout(mode.chapterArrivalCueTimer);
+    mode.chapterArrivalCueTimer = null;
+    globalThis.document?.getElementById('odyssey-chapter-arrival-card')?.classList.remove('visible');
+    const overlay = globalThis.document?.getElementById('odyssey-board-overlay');
+    if (overlay?.dataset) delete overlay.dataset.opening;
+}
+
+/** One title at a time, whether the player or the opening is driving the map. */
+export function showOdysseyChapterCue(mode, arrival) {
+    if (mode._chapterFlowActive) return;
+    const id = Number(arrival.chapterId);
+    if (!Number.isFinite(id)) return;
+    const chapter = mode.levelRegistry.getChapter(id);
+    const card = globalThis.document?.getElementById('odyssey-chapter-arrival-card');
+    if (!card || !chapter) return;
+
+    const opening = card.parentElement?.dataset.opening === 'true';
+    const reduced = mode.deps?.settingsManager?.get?.()?.reducedMotion === true
+        || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reveal = () => {
+        const kicker = document.getElementById('odyssey-arrival-kicker');
+        const art = document.getElementById('odyssey-arrival-art');
+        const title = document.getElementById('odyssey-arrival-title');
+        const subtitle = document.getElementById('odyssey-arrival-subtitle');
+        if (card.dataset) {
+            card.dataset.odyChapter = String(id);
+            card.dataset.opening = String(opening);
+            card.dataset.still = String(Boolean(reduced));
+        }
+        if (kicker) kicker.textContent = `Chapter ${id}`;
+        if (art) art.innerHTML = odysseyChapterHorizon(id);
+        if (title) title.textContent = shortOdysseyChapterName(chapter.name) || arrival.profile?.name || '';
+        if (subtitle) subtitle.textContent = chapter.subtitle || '';
+        card.classList.add('visible');
+        mode.chapterArrivalCueTimer = setTimeout(() => {
+            card.classList.remove('visible');
+            mode.chapterArrivalCueTimer = null;
+        }, opening ? 2400 : 1900);
+    };
+
+    clearTimeout(mode.chapterArrivalCueTimer);
+    if (opening && !reduced && card.classList.contains('visible')) {
+        // At a fast crossing let the last title dissolve before replacing
+        // the words. The next crossing or a skip also cancels this delay.
+        card.classList.remove('visible');
+        mode.chapterArrivalCueTimer = setTimeout(reveal, 175);
+    } else {
+        reveal();
+    }
+}
+
 /**
  * The orb the map sweeps to from orb 1 when the mode starts, or null to open framed on it.
  * @param {object} mode the OdysseyMode
@@ -77,9 +133,19 @@ export function startOdysseyOpeningSweep(mode) {
     const generation = mode._boardPresentationGeneration || 0;
     const isCurrent = () => mode.isActive && mode.isInBoardView && mode.boardController === board
         && generation === (mode._boardPresentationGeneration || 0) && !mode.isEnteringLevel;
+    const overlay = globalThis.document?.getElementById('odyssey-board-overlay');
+    if (overlay && isCurrent()) {
+        overlay.dataset.opening = 'true';
+        const start = board.cameraController?.getCurrentPosition?.() ?? 0;
+        const chapterId = board.environmentManager?.getBlendState?.(start)?.activeChapter ?? 1;
+        mode._showChapterArrivalCue?.({ chapterId });
+    }
     board.playOpeningSweep(levelId, { isCurrent }).then((arrived) => {
         if (arrived && isCurrent()) mode.selectedLevelId = levelId;
     }).catch((error) => {
         console.warn('[Odyssey] Opening sweep failed:', error);
+    }).finally(() => {
+        if (overlay && generation === (mode._boardPresentationGeneration || 0)
+            && mode.boardController === board) clearOdysseyChapterCue(mode);
     });
 }

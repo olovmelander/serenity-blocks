@@ -60,7 +60,15 @@ function showGoalWord(well, goal) {
     goalWord = word;
 }
 
+/** Let the last win lead into the panorama without extending the reel or starting a timer. */
+export function markOdysseyFinalGoal(session) {
+    if (!goalWord || inFlight?.owner !== session || goalWord.dataset.finale) return;
+    goalWord.dataset.finale = 'true';
+    goalWord.children[0].textContent = 'Every orb cleared';
+}
+
 function removeGoalWord() {
+    if (inFlight) inFlight.owner = null;
     goalWord?.remove?.();
     goalWord = null;
 }
@@ -136,6 +144,7 @@ export function playOdysseyGoalFlourish(mode, session, { reducedMotion = false }
     well.classList.add('odyssey-goal-sweep');
     border.classList.add('odyssey-goal-flare');
     showGoalWord(well, mode.odysseyHUD?.objectiveDisplay?.textContent || '');
+    inFlight.owner = session;
     steps.forEach((step) => {
         const play = () => {
             emitEffectStep(step);

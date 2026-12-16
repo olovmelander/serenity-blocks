@@ -39,8 +39,10 @@ import {
     abs,
     attribute,
     cameraPosition,
+    cameraWorldMatrix,
     clamp,
     cos,
+    cross,
     densityFogFactor,
     dot,
     exp,
@@ -102,6 +104,17 @@ export const ORB_STAR_SLOTS = Object.freeze([
     Object.freeze({ right: 0.68, up: 1.01, toward: 0.65 }),
 ]);
 export const ORB_STAR_SIZE = 0.42;
+
+/**
+ * Bring the award plane just clear of the ribbon on steep banks. Scale the
+ * eye-to-star vector and its width together, preserving every projected tip.
+ * Cap the shift on close passes and retain depth testing against other orbs.
+ */
+export function projectOrbAward(point, eye, radius) {
+    const shift = Math.min(0.32, (1.55 * radius) / Math.max(0.001, point.distanceTo(eye)));
+    point.lerp(eye, shift);
+    return 1 - shift;
+}
 /**
  * A star's quad, in star widths: room round the star for its glow to fade to nothing. On a
  * quad the star's own size the glow was still ~0.1-0.14 alpha at the top and side edges and
@@ -145,44 +158,65 @@ export function createGlassShellTSL(uTime = uniform(0), { roundOnScreen: round =
     // single Fn feeding both slots (rgb / a of one vec4) left the opacity reading a var the
     // colour build had assigned — the shell rendered fully transparent.
     const glassTerms = () => {
-        const n = normalize(normalView);
-        const ndv = abs(dot(n, normalize(vViewPosition)));
-        const fresnel = pow(oneMinus(ndv), 3.0);
-        // The key light, fixed in view space up and to the left (MeshBasic: faked), well inside
-        // the rim: out at the edge its window highlight merged with the selection ring into
-        // what read as a chip out of the world window.
-        const nl = max(dot(n, normalize(vec3(-0.38, 0.5, 0.78))), 0.0);
-        const glint = pow(nl, 140.0).mul(1.6);
-        const softWindow = smoothstep(0.88, 0.98, nl).mul(0.2);
-        const highlight = glint.add(softWindow).mul(mix(1.0, 0.55, uLocked));
-        // Light through the ball focusing at its far, lower edge.
-        const lower = smoothstep(-0.2, -0.85, n.y).mul(fresnel).mul(0.55);
-        // Rim strength: locked 0.4, open 0.75, current 1.0..1.25 breathing.
-        const strength = mix(
-            mix(float(0.75), breathe(uTime).mul(0.25).add(1.0), uCurrent),
-            float(0.4),
-            uLocked,
-        );
-        const rimTint = mix(mix(aNodeColor, vec3(1.0), 0.35), WARM_FILL, uCompleted.mul(0.7));
-        // Selection ring: a crisp line round the world window, between its edge and the
-        // silhouette (screen radius ~0.95-0.99 of the glass; hover: a faint one). A wider band
-        // lay over the window's rim as a flat bezel once the post stack whitened it.
+        const n = normalize(normalView).toVar();
+        const view = normalize(vViewPosition).toVar();
+        const ndv = clamp(abs(dot(n, view)), 0, 1).toVar();
         const edge = oneMinus(ndv);
-        const ring = smoothstep(0.66, 0.72, edge).mul(oneMinus(smoothstep(0.84, 0.9, edge)))
-            .mul(max(uSelected, uHovered.mul(0.35)));
-        const rim = fresnel.mul(1.35).add(lower).mul(strength);
+        const fresnel = edge.mul(edge).mul(edge);
+        const far = smoothstep(18.0, 65.0, length(vViewPosition)).mul(oneMinus(max(uSelected, uCurrent)));
+        const near = oneMinus(far);
+        const clear = oneMinus(uLocked);
+        const pulse = breathe(uTime);
+        const strength = mix(mix(float(0.73), pulse.mul(0.19).add(0.87), uCurrent), float(0.43), uLocked);
+        const rimTint = mix(mix(aNodeColor, vec3(1), 0.18), WARM_FILL, uCompleted.mul(0.72));
 
+        // Reflect the sky hemisphere in world space. As the eye banks and looks
+        // up or down the horizon travels over the ball, independent of the icon.
+        const reflected = n.mul(ndv.mul(2)).sub(view);
+        const worldY = dot(reflected, vec3(cameraWorldMatrix.element(0).y, cameraWorldMatrix.element(1).y, cameraWorldMatrix.element(2).y));
+        const sky = smoothstep(-0.2, 0.78, worldY);
+        const horizon = oneMinus(smoothstep(0.01, 0.23, abs(worldY.sub(0.09))));
+        const reflectedLight = mix(aNodeColor, aNodeAccentColor, sky);
+        const reflection = horizon.mul(0.17).add(sky.mul(0.12)).add(0.03)
+            .mul(smoothstep(0.06, 0.52, edge))
+            .mul(near)
+            .mul(strength);
+
+        // A broad curved reflection across the crown, separate from the
+        // smaller, sharper image of the light source.
+        const nl = clamp(dot(n, normalize(vec3(-0.38, 0.5, 0.78))), 0, 1);
+        const crown = smoothstep(0.37, 0.87, n.y.sub(n.x.mul(0.43)));
+        const band = abs(ndv.add(n.x.mul(0.095)).sub(0.54));
+        const silk = oneMinus(smoothstep(0.024, 0.14, band)).mul(crown).mul(near);
+        const shine = pow(nl, 285).mul(1.34).add(pow(nl, 34).mul(0.23))
+            .add(silk.mul(0.46))
+            .mul(mix(1, 0.56, uLocked))
+            .mul(oneMinus(far.mul(0.84)));
+        // Light gathered at the bottom of the ball. A narrow shadow between
+        // the caustic and silhouette gives the clear shell some thickness.
+        const arc = smoothstep(0.36, 0.93, n.x.mul(0.48).sub(n.y.mul(0.88)));
+        const focus = abs(ndv.sub(n.x.mul(0.095)).sub(0.445));
+        const caustic = oneMinus(smoothstep(0.008, 0.11, focus)).mul(arc)
+            .mul(clear.mul(0.76).add(0.24)).mul(oneMinus(far.mul(0.75)));
+        const shade = oneMinus(smoothstep(0.025, 0.135, abs(ndv.sub(0.35))))
+            .mul(near.mul(0.49).add(0.19));
+        const ring = oneMinus(smoothstep(0.017, 0.074, abs(ndv.sub(0.245))))
+            .mul(max(uSelected, uHovered.mul(0.5)));
+        const rim = fresnel.mul(strength).mul(oneMinus(far.mul(0.37)));
         const col = rimTint.mul(rim)
-            .add(vec3(highlight))
-            .add(mix(aNodeAccentColor, vec3(1.0), 0.5).mul(ring).mul(0.9));
+            .add(reflectedLight.mul(reflection))
+            .add(vec3(shine))
+            .add(aNodeAccentColor.mul(caustic).mul(0.9))
+            .add(mix(aNodeAccentColor, vec3(1), 0.2).mul(ring).mul(0.73));
         const alpha = clamp(
-            fresnel.mul(0.75).add(lower).mul(strength).add(highlight)
-                .add(ring.mul(0.8))
-                .add(0.03),
-            0.0,
-            1.0,
+            fresnel.mul(1.24).add(shine).add(shade).add(reflection)
+                .add(caustic.mul(0.74))
+                .add(ring.mul(0.81))
+                .add(0.016),
+            0,
+            1,
         );
-        return { col: min(col, vec3(1.0)), alpha };
+        return { col: min(col, vec3(1)), alpha };
     };
 
     const material = new THREE.MeshBasicNodeMaterial();
@@ -204,42 +238,83 @@ export function createGlassShellTSL(uTime = uniform(0), { roundOnScreen: round =
  * The orb's halo as instanced camera-facing quads (a smooth corona; the icosahedron shell it
  * replaces showed its facets). Per instance: aHalo (xyz the orb's centre in world space, w its
  * glass radius in world units; 0 hides it), aColor (the chapter light), aState (locked,
- * hovered + 2*selected, current, completed). Draw with makeQuadInstancedGeometry + a Mesh.
+ * hovered + 2*selected, current plus its momentary swell, completed). Draw with makeQuadInstancedGeometry + a Mesh.
  * @param {*} [uTime] shared time uniform
  * @param {*} [uBeatPulse] director beat pulse (the current orb's halo)
+ * @param {*} [uApproach] direction of the incoming path from the current orb
  */
-export function createOrbHaloTSL(uTime = uniform(0), uBeatPulse = uniform(0)) {
+export function createOrbHaloTSL(uTime = uniform(0), uBeatPulse = uniform(0), uApproach = uniform(new THREE.Vector3())) {
     const aHalo = attribute('aHalo', 'vec4');
     const vColor = varying(attribute('aColor', 'vec3'));
     const vState = varying(attribute('aState', 'vec4'));
+    // Project the incoming tangent into the billboard's basis. Looking
+    // axially down the tube, let the contact soften away before its
+    // direction becomes undefined or flips over to the opposite side.
+    const arrival = varying(Fn(() => {
+        const ray = cameraPosition.sub(aHalo.xyz);
+        const eye = ray.div(max(length(ray), 0.0001));
+        const axis = cross(cameraWorldMatrix.element(1).xyz, eye);
+        const right = axis.div(max(length(axis), 0.0001));
+        const approach = vec2(dot(right, uApproach), dot(cross(eye, right), uApproach));
+        const size = length(approach);
+        return vec3(approach.div(max(size, 0.0001)), smoothstep(0.055, 0.35, size));
+    })());
     // The scene's FogExp2 density, read at draw time: the board rewrites scene.fog every frame
     // and a chapter change can swap the object, so a reference bound at build time could go stale.
     const uFogDensity = uniform(0).onObjectUpdate(({ scene }) => (scene?.fog?.isFogExp2 ? scene.fog.density : 0));
 
     const material = new THREE.MeshBasicNodeMaterial();
     // ROUND ON SCREEN (odyssey-orb-round.tsl.js): the corona draws round wherever the orb is.
-    material.positionNode = roundOnScreen(billboardWorld(aHalo.xyz, aHalo.w.mul(ORB_HALO_SPAN * 2)), aHalo.xyz);
+    material.positionNode = roundOnScreen(billboardWorld(aHalo.xyz, aHalo.w.mul(ORB_HALO_SPAN * 2), cameraWorldMatrix.element(1).xyz), aHalo.xyz);
     material.colorNode = Fn(() => {
         const locked = vState.x;
         const selected = step(1.5, vState.y);
         const hovered = vState.y.sub(selected.mul(2.0));
-        const current = vState.z;
+        const current = min(vState.z, 1);
+        const wake = clamp(vState.z.sub(1).mul(8), 0, 1);
         const completed = vState.w;
-        const r = length(uv().mul(2.0).sub(1.0)).mul(ORB_HALO_SPAN); // in glass radii
-        // Tighter round a resting orb, widest round the current one; nothing at the quad's edge.
-        const reach = mix(float(4.6), float(3.0), current);
-        const corona = exp(r.sub(1.0).max(0.0).mul(reach).negate())
-            .mul(smoothstep(0.96, 1.02, r))
-            .mul(smoothstep(ORB_HALO_SPAN, ORB_HALO_SPAN * 0.72, r));
-        // (The current orb's is tuned in-game: the post stack's bloom doubles its reach.)
+        const p = uv().mul(2).sub(1).mul(ORB_HALO_SPAN);
+        const r = length(p);
+        const distance = varying(length(cameraPosition.sub(aHalo.xyz)));
+        const far = smoothstep(18, 65, distance).mul(oneMinus(max(selected, current)));
+        const reach = mix(float(7.7), float(5.6), current).add(far.mul(2.4));
+        const corona = exp(max(r.sub(1), 0).mul(reach).negate())
+            .mul(smoothstep(0.98, 1.035, r))
+            .mul(oneMinus(smoothstep(ORB_HALO_SPAN * 0.72, ORB_HALO_SPAN, r)));
+        const pulse = breathe(uTime);
         const strength = mix(
-            mix(float(0.2), float(0.24), completed),
-            breathe(uTime).mul(0.22).add(0.4).add(uBeatPulse.mul(0.2)),
+            mix(float(0.16), float(0.18), completed),
+            pulse.mul(0.115).add(0.235).add(uBeatPulse.mul(0.115)),
             current,
-        ).add(hovered.mul(0.12)).add(selected.mul(0.1)).mul(oneMinus(locked));
-        const tint = min(mix(vColor, WARM_FILL, completed.mul(0.8)), vec3(1.0));
-        // Fog dims the light the halo adds: the same factor three's fog would mix with.
-        return tint.mul(corona).mul(strength).mul(oneMinus(densityFogFactor(uFogDensity)));
+        ).add(hovered.mul(0.08)).add(selected.mul(0.045));
+        const tint = min(mix(vColor, WARM_FILL, completed.mul(0.8)), vec3(1));
+        // Two fine arcs mark the playable orb even on sky or white snow.
+        // Leave the poles open for the rail and the award above the crown.
+        const pixel = clamp(fwidth(r), 0.003, 0.12);
+        const side = smoothstep(0.56, 1.05, abs(p.x.add(p.y.mul(0.18))));
+        const line = abs(r.sub(pulse.mul(0.027).add(1.12)));
+        const resolved = oneMinus(smoothstep(0.032, 0.09, pixel)).mul(current).mul(oneMinus(completed));
+        // At the arrival of the pulse a little light fans out from the
+        // contact along both arcs. Keep the centre clear of the picture.
+        const along = dot(p, arrival.xy).div(max(r, 0.001));
+        const spread = sin(uTime.mul(Math.PI).sub(oneMinus(along).mul(2.15))).mul(0.5).add(0.5);
+        const inlet = smoothstep(0.74, 0.996, along).mul(arrival.z);
+        const arc = oneMinus(smoothstep(0.003, pixel.mul(0.8).add(0.012), line))
+            .mul(resolved).mul(max(side, inlet.mul(0.72)));
+        const point = p.sub(arrival.xy.mul(1.088));
+        const spark = oneMinus(smoothstep(0.008, 0.073, length(point)))
+            .mul(pulse.mul(0.84).add(0.16)).mul(resolved).mul(arrival.z);
+        // A second reflection opens out from the incoming tangent during
+        // the swell. No extra quad, and the world in the glass stays clear.
+        const wave = abs(r.sub(wake.mul(0.39).add(1.13)).add(along.mul(0.08)));
+        const echo = oneMinus(smoothstep(0.008, pixel.add(0.056), wave))
+            .mul(resolved).mul(wake).mul(along.mul(0.28).add(0.65));
+        const light = tint.mul(corona).mul(strength.add(inlet.mul(resolved).mul(pulse).mul(0.44)))
+            .add(mix(tint, vec3(1, 0.91, 0.62), 0.36).mul(echo))
+            .add(mix(tint, vec3(1), 0.4).mul(arc).mul(spread.mul(0.55).add(0.44)))
+            .add(vec3(1, 0.94, 0.84).mul(spark));
+        return light.mul(oneMinus(locked)).mul(oneMinus(far.mul(0.66)))
+            .mul(oneMinus(densityFogFactor(uFogDensity)));
     })();
     material.transparent = true;
     material.depthWrite = false;
@@ -326,6 +401,9 @@ export function createOrbWindowTSL(arrayTexture, uTime = uniform(0)) {
     const fbG = floor(fw.div(32.0)).sub(fbR.mul(32.0));
     const fbB = fw.sub(floor(fw.div(32.0)).mul(32.0));
     const tint = varying(vec3(fbR, fbG, fbB).div(31.0));
+    // Angular size, independent of resolution. Where several distant locks
+    // line up, give the nearest one priority. Keep the seal and every seat.
+    const apparent = varying(aWindow.w.div(max(length(cameraPosition.sub(aWindow.xyz)), 0.001)));
 
     const material = new THREE.MeshBasicNodeMaterial();
     const toEye = normalize(cameraPosition.sub(aWindow.xyz));
@@ -333,6 +411,9 @@ export function createOrbWindowTSL(arrayTexture, uTime = uniform(0)) {
     material.positionNode = roundOnScreen(billboardWorld(
         aWindow.xyz.add(toEye.mul(aWindow.w.mul(ORB_WINDOW_DEPTH))),
         aWindow.w.mul(ORB_WINDOW_SHARE * 2),
+        // The padlock stays at the foot of the window as the camera
+        // banks in the fold and rolls onto the city's tilted horizon.
+        cameraWorldMatrix.element(1).xyz,
     ), aWindow.xyz);
     material.colorNode = Fn(() => {
         const p = uv().mul(2.0).sub(1.0); // the disc, radius 1, y up
@@ -371,8 +452,15 @@ export function createOrbWindowTSL(arrayTexture, uTime = uniform(0)) {
         const glint = smoothstep(0.08, 0.0, length(fract(g).sub(0.5))).mul(step(0.86, hash21(floor(g))));
         world.addAssign(vec3(1.0, 0.97, 0.9).mul(glint).mul(0.55).mul(life)
             .mul(fine));
-        // The glass's thickness: the world darkens and cools into the rim.
-        world.assign(mix(world, world.mul(vec3(0.42, 0.48, 0.62)), smoothstep(0.62, 1.0, r).mul(0.85)));
+        // The last part of the window turns away from the eye. A dark inner
+        // edge keeps a bright icon separated from its own reflected light.
+        const turn = smoothstep(0.64, 1, r);
+        const foot = smoothstep(0.36, 0.88, p.x.mul(0.46).sub(p.y.mul(0.89)));
+        world.mulAssign(mix(vec3(1), vec3(0.26, 0.32, 0.46), turn));
+        world.addAssign(tint.mul(foot).mul(turn).mul(oneMinus(smoothstep(0.86, 1, r)))
+            .mul(0.2)
+            .mul(life)
+            .mul(fine));
 
         // Awake: open a little quieter, current breathing light from inside, completed warm-lit.
         const awake = world.mul(mix(float(0.86), breathe(uTime).mul(0.14).add(1.0), current));
@@ -396,11 +484,17 @@ export function createOrbWindowTSL(arrayTexture, uTime = uniform(0)) {
         const lockP = p.sub(vec2(0.0, ORB_LOCKED_NEAR.sealY).mul(fine))
             .div(mix(float(1.12), float(ORB_LOCKED_NEAR.seal), fine));
         const lockD = sdPadlock(lockP);
-        const aa = clamp(fwidth(lockD), 0.004, 0.08);
+        const close = max(smoothstep(0.013, 0.052, apparent), max(selected, hovered));
+        const aa = clamp(fwidth(lockD).mul(0.74), 0.004, 0.08);
         // The etch's shadow first (offset down-right), then the glyph.
         asleep.mulAssign(oneMinus(smoothstep(aa, aa.negate(), sdPadlock(lockP.sub(vec2(0.018, -0.026)))).mul(0.45)));
-        const glyph = mix(vec3(0.88, 0.92, 1.0), tint, 0.4).mul(0.62);
-        asleep.assign(mix(asleep, glyph, smoothstep(aa, aa.negate(), lockD).mul(0.85)));
+        // Keep a dark cut around the lock even over a bright preview.
+        const etch = oneMinus(smoothstep(0, aa.add(0.068), lockD));
+        asleep.mulAssign(oneMinus(etch.mul(0.81)));
+        const bevel = smoothstep(-0.3, 0.21, lockP.y.sub(lockP.x.mul(0.45)));
+        const glyph = mix(vec3(0.9, 0.94, 1), tint, 0.29).mul(bevel.mul(0.37).add(0.59));
+        asleep.assign(mix(asleep, glyph, oneMinus(smoothstep(aa.negate(), aa, lockD)).mul(0.96)));
+        asleep.mulAssign(close.mul(0.77).add(0.23));
 
         const color = mix(lit, asleep, locked);
         return color.mul(hovered.mul(0.1).add(selected.mul(0.06)).add(1.0));
@@ -428,32 +522,39 @@ function sdStar5(p, r, rf) {
 
 /**
  * The stars over a completed orb (an InstancedMesh of camera-facing planes). Per instance
- * aStar: 1 a star earned — gold, rimmed in warm white, with a soft glow — 0 a slot still to
+ * aStar: 1 plus the glint during touchdown for a gold star, 0 for a slot still to
  * earn: a pale outline round dark glass. Vector-drawn, so it stays crisp at any size. Draw it
  * on PlaneGeometry(ORB_STAR_QUAD, ORB_STAR_QUAD): the star fills the middle and the glow fades
  * out in a circle inside the quad, so no edge of the quad ever shows.
  */
 export function createOrbStarsTSL() {
-    const earned = varying(attribute('aStar', 'float'));
+    const award = varying(attribute('aStar', 'float'));
+    const earned = min(award, 1);
+    const gleam = clamp(award.sub(1).mul(3.3), 0, 1);
     const starTerms = () => {
         // Star units: the star's tips at ~0.9, the quad's edges at ±ORB_STAR_QUAD.
         const p = uv().mul(2.0).sub(1.0).mul(ORB_STAR_QUAD);
         const d = sdStar5(p, 0.84, 0.46).sub(0.06);
         const aa = clamp(fwidth(d).mul(0.75), 0.004, 0.2);
-        const cover = smoothstep(aa, aa.negate(), d);
-        // Earned: a gold gradient, lighter at the top, a warm-white rim and a soft glow.
-        // (Deep: the post stack's ACES lifts a lighter gold to a pale cream.)
-        const gold = mix(vec3(0.88, 0.4, 0.04), vec3(1.0, 0.8, 0.3), smoothstep(-0.7, 0.75, p.y));
-        const rim = smoothstep(-0.2, -0.08, d);
-        const won = mix(gold, vec3(1.0, 0.96, 0.84), rim.mul(0.7));
+        const cover = oneMinus(smoothstep(aa.negate(), aa, d));
+        // A broad gold face, polished shoulder and darker lower bevel.
+        // Gold has to start quite deep to keep its colour after ACES.
+        const slope = p.y.sub(p.x.mul(0.4));
+        const gold = mix(vec3(0.65, 0.18, 0.016), vec3(1.0, 0.72, 0.15), smoothstep(-0.55, 0.58, slope));
+        const rim = smoothstep(-0.21, -0.07, d);
+        const facet = mix(vec3(0.98, 0.46, 0.05), vec3(1, 0.98, 0.82), smoothstep(-0.63, 0.18, slope));
+        const won = mix(gold, facet, rim).add(vec3(0.74, 0.5, 0.22).mul(gleam));
         // Round and gone before the quad's edge (r 1.2 -> ORB_STAR_QUAD): no square.
-        const glow = exp(max(d, 0.0).mul(-9.0)).mul(oneMinus(cover)).mul(0.35)
-            .mul(smoothstep(ORB_STAR_QUAD, ORB_STAR_QUAD * 0.75, length(p)));
+        const glow = exp(max(d, 0.0).mul(-9.0)).mul(oneMinus(cover)).mul(gleam.mul(0.72).add(0.26))
+            .mul(oneMinus(smoothstep(ORB_STAR_QUAD * 0.75, ORB_STAR_QUAD, length(p))));
         // To earn: an outline of pale light round a dark glass slot.
         const outline = cover.mul(smoothstep(-0.2, -0.1, d));
-        const slot = mix(vec3(0.08, 0.09, 0.13), vec3(0.78, 0.83, 0.96), outline);
-        const col = mix(slot, mix(vec3(1.0, 0.8, 0.4), won, cover), earned);
-        const alpha = mix(cover.mul(0.4).add(outline.mul(0.45)), cover.add(glow), earned);
+        const slot = mix(vec3(0.024, 0.037, 0.082), vec3(0.78, 0.83, 0.96), outline);
+        // A narrow keyline separates the points from clouds and snow.
+        const border = oneMinus(smoothstep(0.0, aa.add(0.16), d)).mul(oneMinus(cover));
+        const face = mix(slot, mix(vec3(1.0, 0.8, 0.4), won, cover), earned);
+        const col = mix(face, vec3(0.04, 0.025, 0.065), border);
+        const alpha = mix(cover.mul(0.71).add(outline.mul(0.28)), cover.add(glow), earned).add(border.mul(0.9));
         return { col, alpha: clamp(alpha, 0.0, 1.0) };
     };
     const material = new THREE.MeshBasicNodeMaterial();

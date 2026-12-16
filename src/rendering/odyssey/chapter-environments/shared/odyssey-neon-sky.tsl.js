@@ -16,7 +16,7 @@
  *   lightning     a patch of the deck lit from inside, in the heart of a shower.
  *
  * FIRST LIGHT (`dawn`, the journey's ending): the same sky on a second palette, crossed in
- * JavaScript, so the shader pays nothing for it: clear blue overhead, lavender, a gold horizon,
+ * JavaScript. Clear blue overhead, lavender, a gold horizon,
  * the deck's bellies on fire.
  *
  * `neonSkyLite` is the same vault without its cloud: what glass and wet asphalt mirror, and what
@@ -26,6 +26,9 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    If,
+    abs,
+    atan,
     attribute,
     cameraProjectionMatrix,
     cameraViewMatrix,
@@ -33,6 +36,8 @@ import {
     dot,
     exp,
     float,
+    floor,
+    fract,
     length,
     max,
     mix,
@@ -53,6 +58,7 @@ import {
 } from 'three/tsl';
 import { latticeNoise3 } from './odyssey-lattice-noise.js';
 import { mulberry32 } from './odyssey-neon-city-plan.js';
+import { hash21 } from './odyssey-tsl-noise.js';
 
 /** The sky's two palettes (scene-linear). Night is the chapter; dawn is the journey's ending. */
 export const NEON_SKY_PALETTES = Object.freeze({
@@ -70,9 +76,9 @@ export const NEON_SKY_PALETTES = Object.freeze({
         stars: 1,
     }),
     dawn: Object.freeze({
-        zenith: [0.011, 0.032, 0.13],
-        mid: [0.07, 0.066, 0.24],
-        horizonSun: [0.8, 0.33, 0.13],
+        zenith: [0.012, 0.061, 0.195],
+        mid: [0.064, 0.12, 0.29],
+        horizonSun: [0.83, 0.40, 0.17],
         horizonFar: [0.15, 0.09, 0.28],
         sunGlow: [0.85, 0.4, 0.13],
         cloudBody: [0.06, 0.035, 0.15],
@@ -174,6 +180,14 @@ export function neonSkyLite(S, dir) {
     return vault.add(line).add(glow);
 }
 
+/** Shared by the lowest skyline and the distant end of the street grid. */
+export function skylineAir(S, dir) {
+    const cs = clamp(dot(dir, S.sunDir), 0.0, 1.0);
+    const cs2 = cs.mul(cs);
+    return S.haze.add(S.hazeSun.mul(cs2.mul(cs2).mul(0.8).add(cs2.mul(0.2))))
+        .add(S.cityGlow.mul(0.34));
+}
+
 /**
  * The deck's cover at corridor direction `dir`: 0 clear sky, 1 cloud. Level-0 lattice reads, so
  * the stars' vertex stage can ask it too.
@@ -189,8 +203,21 @@ function neonDeck(S, dir, time, octaves) {
     let body = n1.mul(0.62).add(n2.mul(0.38));
     let fine = n2;
     if (octaves > 2) {
-        fine = latticeNoise3(vec3(cuv.x.mul(7.9).add(drift.mul(2.3)), cuv.y.mul(10.3), 15.7));
-        body = n1.mul(0.55).add(n2.mul(0.3)).add(fine.mul(0.15));
+        // Shear the small billows along the wind. The long lower edge
+        // breaks into half-lit scallops backed by cooler cloud.
+        const eddy = n2.sub(0.5).mul(2.6);
+        fine = latticeNoise3(vec3(
+            cuv.x.mul(8.7).add(cuv.y.mul(2.6)).add(drift.mul(2.3)),
+            cuv.y.mul(12.4).sub(cuv.x.mul(3.2)).add(eddy),
+            15.7,
+        ));
+        const tufts = latticeNoise3(vec3(
+            cuv.x.mul(25).add(eddy).sub(drift),
+            cuv.y.mul(39.2).add(drift).add(fine.mul(2.7)),
+            21.3,
+        ));
+        fine = fine.mul(0.67).add(tufts.mul(0.33));
+        body = n1.mul(0.50).add(n2.mul(0.27)).add(fine.mul(0.23));
     }
     const threshold = mix(float(0.66), float(0.33), S.cover);
     const cloud = smoothstep(threshold, threshold.add(0.085), body)
@@ -246,10 +273,30 @@ export function createNeonSkyDome(N, { octaves = 3 } = {}) {
             .mul(N.uEnergy.mul(0.25).add(0.8)).mul(N.reveal.mul(0.3).add(1.0));
         const cs2 = cs.mul(cs);
         const silver = S.sunGlow.mul(lining).mul(cs2.mul(cs2).mul(0.6).add(sunSide.mul(low).mul(0.16)));
-        const deckCol = S.cloudBody.mul(sculpt.mul(0.5).add(0.6))
+        // The broken edges carry a last trace of the district colour at
+        // night, and peach light as the sun comes up over the roofs.
+        const scud = smoothstep(0.39, 0.71, deck.fine).mul(lining);
+        const underlight = mix(cityTint, S.sunGlow, S.dawn).mul(scud).mul(sculpt).mul(0.56);
+        const peaks = smoothstep(0.26, 0.79, deck.fine).toVar();
+        const edge = float(1).sub(smoothstep(0.007, 0.092, abs(body.sub(deck.threshold.add(0.034)))));
+        const facing = clamp(sculpt.mul(0.77).add(peaks.mul(0.35)), 0, 1);
+        const hotEdge = mix(vec3(0.95, 0.18, 0.28), vec3(1, 0.56, 0.22), S.dawn)
+            .mul(facing).mul(edge).mul(sunSide)
+            .mul(low.mul(0.92).add(0.19));
+        const scallop = peaks.mul(0.52).add(0.61);
+        // At dawn rake the cloud crests with the same warm light as the tower.
+        // Keep the undersides cool, including where the lower striped bank breaks.
+        const lightGap = smoothstep(0.04, 0.19, body.sub(deck.threshold));
+        const sunbreak = S.dawn.mul(facing).mul(float(1).sub(lightGap))
+            .mul(nearSun.mul(0.44).add(0.23));
+        const deckCol = S.cloudBody.mul(sculpt.mul(0.64).add(0.48))
+            .add(vec3(1, 0.41, 0.12).mul(sunbreak))
+            .add(underlight)
             .add(sunLit)
             .add(cityLit)
-            .add(silver);
+            .add(silver)
+            .mul(scallop)
+            .add(hotEdge);
 
         // ── The bars: long thin cloud low on the sky, thickest on the sun's side ──
         const barNoise = latticeNoise3(vec3(
@@ -266,11 +313,55 @@ export function createNeonSkyDome(N, { octaves = 3 } = {}) {
         const cell = latticeNoise3(vec3(deck.cuv.x.mul(0.22).add(N.uTime.mul(0.01)), deck.cuv.y.mul(0.22), 7.7));
         const sheet = smoothstep(0.5, 0.8, cell).mul(cloud.mul(0.7).add(0.3)).mul(smoothstep(0.03, 0.24, up));
 
-        const withBars = mix(sky, barCol, bars.mul(0.82));
-        return mix(withBars, deckCol, cloud.mul(0.93))
+        // The last shafts at dawn find gaps in the deck, centred on
+        // the actual sun so the fan follows its rise above the rooftops.
+        const ray = dir.sub(S.sunDir);
+        const angle = atan(ray.y, ray.x.add(0.00001));
+        const rayA = sin(angle.mul(17).add(N.uTime.mul(0.056)));
+        const rayB = sin(angle.mul(29).sub(N.uTime.mul(0.043)));
+        const glimmer = smoothstep(-0.6, 1.65, rayA.add(rayB));
+        const shaft = smoothstep(0.76, 0.985, cs).mul(smoothstep(0.035, 0.23, up))
+            .mul(glimmer).mul(S.dawn)
+            .mul(0.16);
+        const goldThread = smoothstep(0.48, 0.72, bars).mul(float(1).sub(smoothstep(0.74, 0.98, bars)))
+            .mul(S.dawn).mul(nearSun);
+        const withBars = mix(sky, barCol, bars.mul(0.74)).add(S.sunGlow.mul(shaft))
+            .add(vec3(0.23, 0.095, 0.036).mul(goldThread));
+        // A break in the deck above the mast. The arc of the journey
+        // crosses from 13 to 33 degrees above the canyon at first light.
+        const along = dot(dir, normalize(vec3(-0.19, 0.43, -0.88)));
+        const clearing = smoothstep(0.87, 0.992, along).mul(S.dawn);
+        const overCity = mix(withBars, deckCol, cloud.mul(0.93).mul(float(1).sub(clearing.mul(0.88))))
             .add(vec3(0.5, 0.62, 1.0).mul(sheet).mul(S.storm).mul(0.55))
             // The fireworks' light lands on the cloud's bellies and bars, and a breath of it on the air.
             .add(S.burst.mul(cloud.mul(0.2).add(bars.mul(0.12)).add(0.025)));
+        const vault = mix(overCity, S.zenith.mul(0.68), clearing.mul(0.69)).toVar();
+
+        // Through the last haze, two ranks of stepped roofs. Wrap a whole
+        // number of blocks round the dome. The lower rank falls into the
+        // same air as the distant streets, behind the actual buildings.
+        const rise = smoothstep(45.0, 130.0, N.camCity.y);
+        If(rise.greaterThan(0.001).and(up.lessThan(0.09)), () => {
+            const az = atan(dir.x, dir.z).div(Math.PI * 2).add(0.5).toVar();
+            const rooftops = (count, salt, foot, reach) => {
+                const addr = fract(az.add(salt / count)).mul(count);
+                const seed = hash21(vec2(floor(addr), salt)).toVar();
+                const sideOfRoof = abs(fract(addr).sub(0.5));
+                const shoulder = smoothstep(0.22, 0.33, sideOfRoof);
+                const needle = float(1).sub(smoothstep(0.016, 0.069, sideOfRoof));
+                const crown = seed.mul(seed).mul(reach).add(foot).sub(shoulder.mul(0.009))
+                    .add(needle.mul(smoothstep(0.77, 0.86, seed)).mul(0.018));
+                return float(1).sub(smoothstep(crown.sub(0.0018), crown.add(0.0018), up));
+            };
+            const deep = rooftops(384, 2.71, -0.009, 0.049);
+            const near = rooftops(237, 9.16, -0.022, 0.043);
+            const baseAir = skylineAir(S, dir);
+            const distant = mix(vault, baseAir.add(S.horizonSun.mul(0.12)), deep.mul(0.58));
+            const mist = mix(distant, baseAir.mul(0.79), near.mul(0.93));
+            const horizon = mix(baseAir, mist, smoothstep(-0.027, -0.009, up));
+            vault.assign(mix(vault, horizon, rise));
+        });
+        return vault;
     })();
 
     const material = new THREE.MeshBasicNodeMaterial();

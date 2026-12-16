@@ -65,7 +65,7 @@ import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
 import { noise2, ridged3 } from './shared/odyssey-tsl-noise.js';
 import { computeVertexNormalsSteps, runChapterSteps } from './shared/chapter-build-steps.js';
 import {
-    EARTH_CORE_THROUGH_STEAM_ORDER, basaltRandom, earthCoreNoise01, earthCoreVeilTransmission, magmaSurgeTSL,
+    EARTH_CORE_THROUGH_STEAM_ORDER, basaltRandom, basaltSurface, earthCoreNoise01, earthCoreVeilTransmission, magmaSurgeTSL,
 } from './earth-core.tsl.js';
 import { keptByChunk, noteEarthCoreArrays, takeKeptEarthCoreArrays } from './shared/earth-core-kept-arrays.js';
 
@@ -133,6 +133,12 @@ const FALL_THROW = 7.5;
 const FALL_HALO = 2.4;
 /** Rows along a fall ribbon. */
 const FALL_SEGMENTS = 40;
+
+/** Shared by the airborne sheet and the droplets at its foot. */
+export function shaftSurgeFront(time, seed) {
+    const period = seed.mul(26.0).add(21.0);
+    return fract(time.div(period).add(seed.mul(7.3))).mul(period).div(4.2);
+}
 
 const smooth01 = (x) => {
     const t = Math.min(1, Math.max(0, x));
@@ -227,6 +233,7 @@ export function planEarthCoreShaft({
             // throat's slim falls, a curtain that breaks into spray before it reaches the climb.
             drop: f.length ?? (f.lipH + 1.5),
             breaks: Boolean(f.length),
+            impact: f.length ? null : { x: axis.x + (d.x * (r - FALL_THROW)), z: axis.z + (d.z * (r - FALL_THROW)) },
         };
     });
     return {
@@ -285,7 +292,12 @@ function sampleShaftWall(plan, azimuth, h) {
     } else if (st.band === 1) {
         col = _rock.noise(cx * 9.0, h / 3.2, sz * 9.0) * 1.1; // rough tuff
     }
-    const fine = _rock.noise((cx * 15) + 2.2, h / 4.0, sz * 15) * 0.55;
+    // Sheared ribs cut across several layers. Their roots stay clear of
+    // the opening and taper down where the smokers grow from the rim.
+    const rib = _rock.noise(cx * 8 + 11.7, h / 26, sz * 8);
+    const broken = Math.abs(_rock.noise((cx * 15) + 2.2, h / 4.0, sz * 15));
+    const fine = (broken * 2.2 - smooth01((rib + 0.27) * 2.7) * 3.6)
+        * (1 - smooth01((h - 102) / 28));
     // Spouts: the lip juts out where each fall leaves the wall, with a channel cut below it.
     let spout = 0;
     for (let k = 0; k < falls.length; k += 1) {
@@ -347,7 +359,7 @@ export function buildShaftWallGeometry(plan) {
  */
 export function shaftWallInputs(plan) {
     return [
-        SHAFT.COLS, SHAFT.ROW_STEP, SHAFT.H_BOTTOM, SHAFT.H_TOP,
+        SHAFT.COLS, SHAFT.ROW_STEP, SHAFT.H_BOTTOM, SHAFT.H_TOP, 2, // ribbed wall
         plan.axis.x, plan.axis.z, plan.lakeY, plan.vista.x, plan.vista.z, plan.right.x, plan.right.z,
         ...plan.strata.flatMap((st) => [st.base, st.thickness, st.ledge, st.band, st.columns, st.hash]),
         ...plan.falls.flatMap((f) => [f.azimuth, f.lipH]),
@@ -508,7 +520,9 @@ export function createShaftWallMaterial(u, plan) {
     const material = new THREE.MeshBasicNodeMaterial();
     material.colorNode = Fn(() => {
         const P = vP.toVar();
-        const N = normalize(vN).toVar();
+        const face = normalize(vN).toVar();
+        const rock = basaltSurface(P, P, face, n3, 0.81);
+        const N = rock.rockNormal.toVar();
         const S = vS.toVar();
         const h = P.y.sub(lakeY).toVar();
         const hPos = max(h, 0.0).toVar();
@@ -520,10 +534,8 @@ export function createShaftWallMaterial(u, plan) {
         const tuff = vec3(0.034, 0.021, 0.014);
         const obsidian = vec3(0.008, 0.009, 0.014);
         const bandCol = mix(mix(basalt, tuff, smoothstep(0.25, 0.3, band)), obsidian, smoothstep(0.75, 0.8, band));
-        const plates = n3(P.mul(0.06)).toVar();
-        const grain = n3(P.mul(2.3)).toVar();
-        // A fine grit and broad plates (a coarser grain read as sponge from 50 u away).
-        const rough = mix(float(0.82), float(1.18), grain).mul(mix(float(0.72), float(1.15), plates)).toVar();
+        const plates = rock.plates.toVar();
+        const rough = rock.rough.toVar();
         const bandValue = S.x.mul(0.6).add(0.7);
         const albedo = bandCol.mul(rough).mul(bandValue);
         // How much of the fire each band gives back: pale tuff, grey basalt, glassy dark obsidian.
@@ -540,17 +552,23 @@ export function createShaftWallMaterial(u, plan) {
         const breath = magmaSurgeTSL(u.uTime).mul(0.2).add(0.8)
             .mul(uActivity.mul(0.36).add(0.82))
             .mul(uFlare.mul(0.75).add(1.0));
-        const underside = pow(down, 2.2);
+        const glancing = dot(N, vec3(0.52, -0.75, 0.4)).mul(0.5).add(0.5);
+        const underside = pow(down, 2.15).mul(glancing.mul(0.95).add(0.32));
         // The lip of each ledge: a thin bright line where the underside turns up into the face.
         const f = S.y;
         const lipLine = smoothstep(0.90, 0.955, f).mul(oneMinus(smoothstep(0.955, 0.995, f))).mul(S.z).toVar();
-        const lakeLight = vec3(0.42, 0.13, 0.036)
+        const lakeLight = vec3(0.32, 0.082, 0.022)
             .mul(reach.add(uFlare.mul(exp(hPos.div(-120.0))).mul(0.22)))
             .mul(breath)
-            .mul(underside.mul(1.5).add(lipLine.mul(1.1)).add(0.025))
+            .mul(underside.mul(1.12).add(lipLine.mul(0.56)).add(0.023))
             .mul(rough)
             .mul(bandReflect);
-        const lit = albedo.mul(0.35).add(lakeLight).toVar();
+        const sulphur = smoothstep(0.54, 0.81, plates).mul(smoothstep(0.15, 0.68, N.y));
+        const reflection = pow(max(0.0, dot(N, vec3(0.42, 0.82, -0.38))), 6.0);
+        const lit = albedo.mul(0.45).add(lakeLight)
+            .add(vec3(0.124, 0.081, 0.034).mul(sulphur))
+            .add(vec3(0.038, 0.056, 0.08).mul(reflection).mul(rough))
+            .toVar();
 
         // ── The falls light the rock round them (a warm pool behind each, strongest near) ──
         const fallFade = oneMinus(u.uSeam.mul(0.92));
@@ -569,24 +587,37 @@ export function createShaftWallMaterial(u, plan) {
                 .mul(fall.width / 5.0));
         });
         lit.addAssign(fallLight.mul(rough).mul(fallFade).mul(flicker));
+        // A live vent grazes the undersides of nearby shelves. The light
+        // source climbs and falls with the same jet that lifts the lake.
+        if (u.uFountain && u.uFountainB) {
+            const jet = vec3(u.uFountain.x, u.uFountainB.x.mul(0.65).add(lakeY), u.uFountain.y).sub(P).toVar();
+            const r2 = dot(jet, jet).add(0.01).toVar();
+            const bounce = clamp(dot(N, jet).div(sqrt(r2)).add(0.22), 0, 1)
+                .mul(float(380).div(r2.add(380))).mul(u.uFountain.w).mul(fallFade);
+            lit.addAssign(vec3(0.92, 0.21, 0.027).mul(bounce).mul(rough));
+        }
 
         // ── Heat: thin cracks that burn where the lake does not reach, the ledge joints, and the
         // vent's throat, which glows from within like a maw. The quench cools them. ──
         // ridged3 over 3 octaves peaks at 0.875: normalised, so the thresholds mean what they say.
-        const crackP = vec3(P.x, P.y.mul(0.55), P.z).mul(0.085);
-        const veins = ridged3(crackP.add(vec3(0.0, u.uTime.mul(0.01), 0.0)), 3, n3).div(0.875).toVar();
-        const core = smoothstep(0.905, 0.985, veins);
-        const halo = smoothstep(0.80, 0.95, veins);
+        const crackP = vec3(P.x, P.y.mul(0.53), P.z).mul(0.074);
+        const veins = ridged3(crackP, 2, n3).div(0.75).toVar();
+        const fracture = rock.split.mul(smoothstep(0.46, 0.76, veins)).toVar();
+        const core = smoothstep(0.954, 0.997, veins).add(fracture.mul(fracture).mul(0.93));
+        const halo = smoothstep(0.79, 0.96, veins).add(fracture);
         const throat = smoothstep(90.0, 132.0, h).toVar();
         const heat = exp(hPos.div(36.0).negate()).mul(0.4).add(0.16).add(throat.mul(0.55));
         const darkGate = oneMinus(clamp(reach.mul(1.6), 0.0, 0.85));
-        const crackBreath = sin(u.uTime.mul(0.8).add(veins.mul(11.0))).mul(0.22).add(0.78);
+        // Hot seams run up successive ledges, out of phase across the shaft.
+        // The roughness is fixed in the rock, so a change of view cannot move the front.
+        const travel = sin(hPos.mul(0.108).sub(u.uTime.mul(0.62)).add(plates.mul(3.2)));
+        const crackBreath = smoothstep(-0.6, 0.94, travel).mul(0.85).add(0.54);
         const joint = lipLine.mul(smoothstep(0.35, 0.75, n3(P.mul(0.045).add(vec3(3.1, 0.0, 7.7)))));
-        const hot = vec3(1.0, 0.44, 0.12).mul(core).mul(1.3)
+        const hot = vec3(1.0, 0.33, 0.052).mul(core).mul(1.92)
             .add(vec3(0.75, 0.16, 0.04).mul(halo).mul(0.12))
             .add(vec3(1.0, 0.36, 0.08).mul(joint).mul(0.45))
             // The throat's own ember glow, broken by the rock's grain.
-            .add(vec3(0.20, 0.04, 0.010).mul(throat).mul(halo.mul(0.7).add(0.3)).mul(rough));
+            .add(vec3(0.18, 0.04, 0.009).mul(throat).mul(halo.mul(0.81).add(0.13)).mul(rough));
         const quenched = vec3(0.26, 0.46, 0.52).mul(core.add(joint.mul(0.4))).mul(0.3);
         // The quench cools the shaft's cracks — but not the throat's: the fire reaches the vent's
         // lip, where it meets the sea (masterpiece pass, 2026-11-17).
@@ -703,11 +734,8 @@ export function createShaftFalls(u, plan) {
     // leaves the lip, takes ~4 s to reach the foot, and is gone. Each fall on its own period
     // (21-47 s, from its seed), so no two surge together twice. A pure function of the clock:
     // `front` is where the pulse is along the fall (past 1.3: none on the way).
-    const surgeSeed = fract(B.w);
-    const surgePeriod = surgeSeed.mul(26.0).add(21.0);
-    const surgeFront = fract(u.uTime.div(surgePeriod).add(surgeSeed.mul(7.3))).mul(surgePeriod).div(4.2);
+    const surgeFront = shaftSurgeFront(u.uTime, fract(B.w));
     const surgeAt = (along) => {
-        // In time-since-the-lip (sqrt of the drop): the pulse runs at the lava's own speed.
         const gap = sqrt(max(along, 0.0)).sub(surgeFront);
         return exp(gap.mul(gap).mul(-70.0)).mul(oneMinus(smoothstep(1.05, 1.3, surgeFront)));
     };
@@ -724,7 +752,7 @@ export function createShaftFalls(u, plan) {
     const side = normalize(cross(tangent, normalize(camLocal.sub(centre))));
     // It spills wide over the lip, narrows as it speeds up, then spreads a little as it drops.
     const spill = oneMinus(smoothstep(0.0, 0.18, s)).mul(0.6);
-    const widthNow = A.w.mul(s.mul(0.35).add(0.8).add(spill)).mul(FALL_HALO)
+    const widthNow = A.w.mul(s.mul(0.31).add(1.0).add(spill)).mul(FALL_HALO)
         .mul(surgeAt(s).mul(0.22).add(1.0));
     const material = new THREE.MeshBasicNodeMaterial();
     material.positionNode = centre.add(side.mul(uv().x.sub(0.5).mul(widthNow)));
@@ -747,27 +775,42 @@ export function createShaftFalls(u, plan) {
         const flow = u.uTime.mul(0.55);
         const n1 = noise2(vec2(across.mul(1.6).add(seed.mul(13.0)), tFall.mul(9.0).sub(flow.mul(2.2))));
         const n2 = noise2(vec2(across.mul(5.5).add(n1.mul(0.7)).add(seed.mul(7.0)), tFall.mul(26.0).sub(flow.mul(5.0))));
-        const core = oneMinus(abs(across).mul(2.0));
+        // A broad sheet tears into rivulets with independent edges. The
+        // narrow spray detaches as the flow accelerates below each lip.
+        const streaks = noise2(vec2(across.mul(14).add(n1.mul(1.3)), tFall.mul(16).sub(flow.mul(6))));
+        const braid = across.add(n1.sub(0.5).mul(0.38)).add(n2.sub(0.5).mul(0.13)).toVar();
+        const seam = smoothstep(0.21, 0.76, streaks.mul(0.7).add(n2.mul(0.3))).toVar();
+        const core = oneMinus(abs(braid).mul(1.89));
         // The surge on its way down (see surgeAt): the same pulse, from the fall's own front.
         const surgeGap = sqrt(along).sub(vSurge);
         const surge = exp(surgeGap.mul(surgeGap).mul(-70.0)).mul(oneMinus(smoothstep(1.05, 1.3, vSurge)));
         // Faded in over the lip's spill, so the fall has no bright comet's head from below.
-        const lipIn = smoothstep(0.0, 0.16, along);
+        const lipIn = smoothstep(0.0, 0.052, along);
         // The throat's curtains break into spray over their last half; the big falls meet the lake.
-        const footOut = oneMinus(smoothstep(mix(float(0.90), float(0.45), breaks), 1.0, along));
-        const body = smoothstep(0.0, 0.22, core.add(n2.sub(0.5).mul(1.1)).sub(along.mul(0.18)).add(surge.mul(0.5)))
+        const footOut = oneMinus(smoothstep(mix(float(0.96), float(0.45), breaks), 1.0, along));
+        const threads = smoothstep(0.13, 0.45, seam.add(n2.mul(0.21))).mul(0.73).add(0.27);
+        const body = smoothstep(0.0, 0.22, core.add(n2.sub(0.5).mul(1.21)).sub(along.mul(0.14)).add(surge.mul(0.42)))
             .mul(lipIn).mul(footOut);
+        const spray = smoothstep(0.64, 0.83, streaks)
+            .mul(smoothstep(0.33, 0.78, n2))
+            .mul(oneMinus(smoothstep(0.49, 1.09, abs(braid))))
+            .mul(oneMinus(body))
+            .mul(lipIn)
+            .mul(footOut);
         // Hot at the core and at the lip; streaks of cooler skin; it cools a little as it falls.
         const temp = float(0.52).add(max(core, 0.0).mul(0.42)).add(n1.sub(0.5).mul(1.0)).add(n2.sub(0.5).mul(0.45))
             .sub(along.mul(0.2))
             .add(surge.mul(0.55));
-        const c0 = vec3(0.16, 0.012, 0.003);
+        // The fast rivulets expose gold between folds of cooler red skin.
+        const folded = temp.add(smoothstep(0.48, 0.82, n2).sub(0.5).mul(0.48))
+            .add(seam.sub(0.64).mul(0.65)).toVar();
+        const c0 = vec3(0.095, 0.006, 0.004);
         const c1 = vec3(0.78, 0.13, 0.015);
         const c2 = vec3(1.0, 0.42, 0.07);
         const c3 = vec3(1.0, 0.74, 0.40);
-        let lava = mix(c0, c1, smoothstep(0.15, 0.55, temp));
-        lava = mix(lava, c2, smoothstep(0.55, 0.95, temp));
-        lava = mix(lava, c3, smoothstep(0.95, 1.30, temp));
+        let lava = mix(c0, c1, smoothstep(0.19, 0.59, folded));
+        lava = mix(lava, c2, smoothstep(0.59, 0.95, folded));
+        lava = mix(lava, c3, smoothstep(0.95, 1.30, folded));
         // Its own light in the air round it.
         const out = max(abs(across).sub(0.42), 0.0);
         const haloLight = exp(out.mul(-4.2)).mul(oneMinus(smoothstep(1.0, FALL_HALO * 0.5, abs(across))))
@@ -776,7 +819,10 @@ export function createShaftFalls(u, plan) {
         const pulse = u.uPulseIntensity.mul(0.2).add(1.0);
         // The quench: the falls dim and redden as the steam comes, and are gone before the seam.
         const quench = oneMinus(smoothstep(0.0, 0.85, u.uSeam));
-        const lit = lava.mul(body).add(glow.mul(oneMinus(body))).mul(pulse).mul(quench)
+        const lit = lava.mul(body).mul(threads).add(glow.mul(oneMinus(body)))
+            .add(vec3(1.0, 0.31, 0.048).mul(spray))
+            .mul(pulse)
+            .mul(quench)
             .mul(nearFade)
             .mul(vVeil)
             .mul(u.uOpacity);

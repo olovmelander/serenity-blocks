@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { getOdysseyPathPointAt } from '../../src/rendering/odyssey/path-utils.js';
 import { ODYSSEY_SEA_LEVEL, odysseyWorldHeight } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
+import { addReefShade, reefCrownAt } from '../../src/rendering/odyssey/world/odyssey-reef-rocks.js';
 import {
     OCEAN_REEF, REEF_KELP, REEF_POOLS, kelpAxisAt, planOceanReef, reefKeepOut, stackCrownAt, towerRadiusAt,
 } from '../../src/rendering/odyssey/world/odyssey-ocean-reef.js';
@@ -208,7 +209,88 @@ describe("the island's underwater flank", () => {
         expect(none.stipes).toEqual([]);
     });
 
-    it('builds the rock as one flat-shaded mesh and the kelp as one swaying one', () => {
+    it('plants on the fractured surface, including when a leaning top leaves a gap', () => {
+        expect(new Set(plan.pinnacles.map((p) => p.form)).size).toBe(3);
+        expect(plan.corals.filter((c) => c.kind === 'scroll').length).toBeGreaterThan(4);
+        for (const seed of [1112, 1117, 1120, 1121]) {
+            const p = planOceanReef({
+                heightAt: odysseyWorldHeight, rail, seaLevel: SEA, seed,
+            });
+            expect(p.corals.every((c) => Number.isFinite(c.x + c.y + c.z))).toBe(true);
+            p.stipes.slice(0, OCEAN_REEF.tower.stipes).forEach((st) => {
+                const root = reefCrownAt(p.tower, st.x, st.z);
+                expect(st.y).toBeCloseTo(root.y - 0.6, 5);
+            });
+        }
+    });
+
+    it('bows with the current and breaks the canopy silhouette without moving the roots', () => {
+        const tops = [];
+        for (const st of plan.stipes.slice(0, OCEAN_REEF.tower.stipes)) {
+            const root = kelpAxisAt(st, 0);
+            expect([root.x, root.y, root.z]).toEqual([st.x, st.y, st.z]);
+            const bend = st.room - REEF_KELP.bend;
+            const a = kelpAxisAt(st, bend - 0.001);
+            const b = kelpAxisAt(st, bend + 0.001);
+            expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeLessThan(0.003);
+            expect(Math.hypot(a.tx, a.ty, a.tz)).toBeCloseTo(1, 5);
+            expect(Math.hypot(a.x - st.x, a.z - st.z)).toBeGreaterThan(2);
+            if (st.length > st.room) tops.push(kelpAxisAt(st, st.length).y);
+        }
+        expect(Math.max(...tops) - Math.min(...tops)).toBeGreaterThan(5);
+    });
+
+    it('shades only the submerged side of the slope and preserves the forest channels', () => {
+        const plate = {
+            res: 128, extent: 256, x: -12, z: -86,
+        };
+        const data = new Uint8Array(plate.res * plate.res * 4).fill(17);
+        const heightAt = (x, z) => (x > 0 ? SEA - 2 : odysseyWorldHeight(x, z));
+        const sun = sunUnderWater(ODYSSEY_WORLD_SUN);
+        addReefShade(data, plate, plan, heightAt, SEA, sun);
+        let changed = 0;
+        for (let i = 0; i < data.length; i += 4) {
+            if (data[i] === 17) continue;
+            expect((i / 4) % plate.res).toBeLessThan(70);
+            changed += 1;
+        }
+        expect(changed).toBeGreaterThan(150);
+        expect(data.every((v, i) => i % 4 === 0 || v === 17)).toBe(true);
+        const first = data.slice();
+        addReefShade(data, plate, plan, heightAt, SEA, sun);
+        expect(data.every((v, i) => first[i] === v)).toBe(true);
+    });
+
+    it('roots the new plate corals on the actual arch and needle on both tiers', () => {
+        for (const quality of ['high', 'low']) {
+            const p = planOceanReef({
+                heightAt: odysseyWorldHeight, rail, seaLevel: SEA, quality,
+            });
+            const rock = buildReefRockGeometry(p);
+            const { position, aLife } = rock.attributes;
+            const stone = new Set();
+            const onArch = new Set();
+            const onNeedle = new Set();
+            for (let i = 0; i < position.count; i += 1) {
+                const x = position.getX(i);
+                const y = position.getY(i);
+                const z = position.getZ(i);
+                if (z < -62 || z > -20 || x > -10 || x < -55) continue;
+                const point = [x, y, z].join(',');
+                if (!aLife.getZ(i)) stone.add(point);
+                else if (stone.has(point)) {
+                    if (Math.hypot(x + 23, z + 30) < 14) onArch.add(point);
+                    if (Math.hypot(x - p.needle.x, z - p.needle.z) < 17 && y > p.needle.baseY + 10) onNeedle.add(point);
+                }
+            }
+            expect(onArch.size).toBeGreaterThanOrEqual(6);
+            expect(onNeedle.size).toBeGreaterThanOrEqual(5);
+            expect(p.corals.filter((c) => c.plates).length).toBe(quality === 'low' ? 3 : 7);
+            rock.dispose();
+        }
+    });
+
+    it('builds the rock as one mesh and the kelp as one swaying one', () => {
         const rock = buildReefRockGeometry(plan);
         const kelp = buildReefKelpGeometry(plan);
         const finite = (attr) => Array.from(attr.array).every(Number.isFinite);
@@ -393,6 +475,14 @@ describe('the needle and the arch: the places beside the first close-ups (2026-1
         expect(count).toBeGreaterThanOrEqual(4);
         const pos = pools.attributes.position;
         expect(pos.count).toBe(count * (1 + (REEF_POOLS.rings * REEF_POOLS.spokes)));
+        // The pool fades into the foot of its colony. Keep the wash on
+        // the surrounding bed brighter than the light under the mound.
+        const gains = pools.attributes.aPool;
+        const stride = 1 + (REEF_POOLS.rings * REEF_POOLS.spokes);
+        for (let i = 0; i < pos.count; i += stride) {
+            const ring = Array.from({ length: REEF_POOLS.spokes }, (_, j) => gains.getY(i + 1 + j));
+            expect(Math.max(...ring)).toBeGreaterThan(gains.getY(i));
+        }
         for (let i = 0; i < pos.count; i += 1) {
             expect(pos.getY(i) - odysseyWorldHeight(pos.getX(i), pos.getZ(i))).toBeCloseTo(REEF_POOLS.lift, 4);
             const rim = pools.attributes.aPool.getX(i);

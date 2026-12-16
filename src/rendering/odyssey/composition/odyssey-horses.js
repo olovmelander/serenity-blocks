@@ -118,13 +118,14 @@ export function parseOdysseyHorse(root, name) {
 /**
  * @param {object} [opts]
  * @param {object} [opts.hazeColour] TSL vec3 node: the world's horizon (the air colour)
+ * @param {Function} [opts.lightAt] Vertex light on the island, including trees and moving clouds
  * @param {object} [opts.sunColour] TSL vec3 node: the world's sun colour
  * @param {(x: number, z: number) => number} [opts.heightAt] the drawn ground (the world's mirror)
  * @param {string} [opts.url] model URL
  * @param {(url: string) => Promise<{scene: THREE.Object3D}>} [opts.loadGltf] the fetch + parse (tests)
  */
 export function createOdysseyHorses({
-    hazeColour = null, sunColour = null, heightAt = odysseyWorldHeight, url = ODYSSEY_HORSES_URL,
+    hazeColour = null, sunColour = null, lightAt = null, heightAt = odysseyWorldHeight, url = ODYSSEY_HORSES_URL,
     loadGltf = loadOdysseyGltfCached,
 } = {}) {
     const group = new THREE.Group();
@@ -166,6 +167,7 @@ export function createOdysseyHorses({
         const look = attribute('look', 'vec4'); // row, tone, coat (0 bay, 1 dun, 2 grey), -
         const paint = attribute('color', 'vec4'); // pale, points, black, sky seen
         const hairMask = attribute('_hair', 'vec4'); // hair, flutter, definition, barring
+        const vSun = varying(vec3(0), 'odHorseLight');
         const vNormal = varying(vec3(0, 1, 0), 'odHorseNormal');
         const vPaint = varying(vec4(0), 'odHorsePaint');
         const vLook = varying(vec4(0), 'odHorseLook');
@@ -204,6 +206,7 @@ export function createOdysseyHorses({
             pos.addAssign(vec3(0, 1, 0).mul(bob.add(gait.z.mul(0.035))).sub(fwd.mul(stream)).add(side.mul(sway))
                 .mul(f.mul(scale)));
             vNormal.assign(normalize(nor));
+            vSun.assign(lightAt ? lightAt(pos.xz) : sun);
             vPaint.assign(paint);
             vLook.assign(look);
             vHair.assign(hairMask);
@@ -239,7 +242,7 @@ export function createOdysseyHorses({
             const onBody = smoothstep(0.55, 0.85, vRest.y).mul(smoothstep(1.75, 1.35, vRest.y));
             const dapple = smoothstep(0.12, 0.5, dappleCell).mul(grey).mul(float(1).sub(points)).mul(onBody);
             const adultBody = coat('body').mul(mix(float(0.88), float(1.1), vLook.y))
-                .mul(float(1.06).sub(dapple.mul(0.2)));
+                .mul(float(1.06).sub(dapple.mul(0.37)));
             // (A foal: its mother's coat, paler, with lighter legs and mane: ODYSSEY_HORSES.foalCoat.)
             const body = foalCoat ? mix(adultBody, coat('pale'), foalCoat.pale) : adultBody;
             const mealy = mix(body, coat('pale'), pale.mul(0.85));
@@ -264,13 +267,22 @@ export function createOdysseyHorses({
             const ambient = sky.mul(skyUp.mul(0.26).add(0.17))
                 .add(vec3(0.2, 0.24, 0.1).mul(meadowUp.mul(0.34).add(0.06)));
             const occlusion = mix(float(0.5), float(1), seen);
-            const lit = albedo.mul(sun.mul(ndl.mul(0.95)).add(ambient)).mul(occlusion).mul(relief).toVar();
+            const lit = albedo.mul(vSun.mul(ndl.mul(0.95)).add(ambient)).mul(occlusion).mul(relief).toVar();
             // A sheen on the coat and the hair where the low sun grazes it, a little sky on the
             // edges: the outline against the grass.
             const H = normalize(L.add(V));
             const sheen = pow(clamp(dot(N, H), 0, 1), 18).mul(mix(float(0.05), float(0.12), hair)).mul(ndl);
             const edge = float(1).sub(abs(dot(N, V)));
-            const rim = haze.mul(edge.mul(edge).mul(edge).mul(0.06)).add(sun.mul(sheen));
+            // Short summer coats have a broad satin reflection. The mane
+            // catches narrow gold highlights that turn with its strands.
+            const satin = smoothstep(0.39, 0.94, dot(N, H)).mul(skyUp).mul(onBody)
+                .mul(black.oneMinus())
+                .mul(points.oneMinus())
+                .mul(0.094);
+            const hairLight = hair.mul(strands).mul(smoothstep(0.13, 0.72, edge))
+                .mul(ndl).mul(vec3(0.29, 0.185, 0.087));
+            const rim = haze.mul(edge.mul(edge).mul(edge).mul(0.067))
+                .add(vSun.mul(hairLight.add(sheen).add(satin)).mul(seen));
             const air = float(1).sub(exp(length(toEye).div(-2600.0)));
             return mix(lit.add(rim), haze, air.mul(0.8));
         })();

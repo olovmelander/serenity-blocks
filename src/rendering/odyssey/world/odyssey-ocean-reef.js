@@ -31,6 +31,7 @@
  */
 
 import { OCEAN_COLUMN, OCEAN_ROAM, roamAt } from '../composition/odyssey-ocean-roam.js';
+import { addReefRock, reefCrownAt, reefLedge } from './odyssey-reef-rocks.js';
 import { CORAL_FORMS, makeLifeSink } from './odyssey-ocean-coral.js';
 import { DOLPHIN_POD, dolphinLoopPoints } from '../composition/odyssey-dolphin-pod.js';
 
@@ -133,8 +134,7 @@ const FISH_RINGS = Object.freeze([
 /** How far a colony's mound departs from a smooth swell (its noise, +-). */
 const MOUND_ROUGH = 0.12;
 
-/** A sea stack's crown and wall (the pinnacles'; the tower passes its own): how high the crown's dome
- * rises over its top (x its top radius), how far a ring swells or pinches, how rough the crown is. */
+/** The needle keeps its worn dome and the wall profile used to plant its deep garden. */
 const STACK_FORM = Object.freeze({ dome: 0.55, pinch: 0.5, rough: 0.3 });
 
 /** mulberry32. */
@@ -313,6 +313,7 @@ export function planOceanReef({
         baseR: T.baseRadius,
         topR: T.topRadius,
         seed: 31,
+        form: 0,
     };
     const rocks = [{ x: T.x, z: T.z, r: T.baseRadius }];
     const apart = (x, z, r, gap = 1.25) => rocks.every((o) => Math.hypot(o.x - x, o.z - z) > (o.r + r) * gap);
@@ -335,6 +336,7 @@ export function planOceanReef({
             baseR,
             topR: baseR * (0.22 + (rnd() * 0.2)),
             seed: 100 + plan.pinnacles.length,
+            form: 1 + (plan.pinnacles.length % 3),
             leanX: (rnd() - 0.5) * 0.22,
             leanZ: (rnd() - 0.5) * 0.22,
         });
@@ -380,9 +382,11 @@ export function planOceanReef({
     // the way to the eye, so a pale warm light arrives green).
     const lightOf = (pair) => pair[0].map((v, c) => v + ((pair[1][c] - v) * 0.3));
     const pieceAt = (x, y, z, size, kind, pair, deep, yaw = rnd() * Math.PI * 2) => {
-        plan.corals.push({
+        const colony = {
             x, y, z, size, kind, colour: pair[0], accent: pair[1], yaw, deep, depth: seaLevel - y, seed: plan.corals.length,
-        });
+        };
+        plan.corals.push(colony);
+        return colony;
     };
     const SMALL_DEEP = ['fan', 'tubes', 'anemone', 'pen', 'tree', 'dome'];
     const SMALL_WARM = ['dome', 'table', 'tree', 'fan', 'anemone', 'dome'];
@@ -444,24 +448,36 @@ export function planOceanReef({
         const a = (0.22 + (0.56 * ((i + (rnd() * 0.6)) / R.towerGarden))) * Math.PI;
         const down = 9 + (((i * 7) % R.towerGarden) / R.towerGarden) * 58;
         const y = plan.tower.topY - down;
-        const rr = towerRadiusAt(plan.tower, y) * 0.9;
+        const [lx, ly, lz] = reefLedge(plan.tower, a, y);
         const deep = T.topDepth + down > 70;
-        pieceAt(
-            T.x + (Math.cos(a) * rr),
-            y,
-            T.z + (Math.sin(a) * rr),
+        const colony = pieceAt(
+            lx,
+            ly - 0.35,
+            lz,
             3.6 + (rnd() * 3.4),
             ['fan', 'tree', 'tubes'][i % 3],
             (deep ? DEEP : WARM)[Math.floor(rnd() * (deep ? DEEP : WARM).length)],
             deep,
             a + (Math.PI / 2),
         );
+        // A skirt of fluted plates shares the holdfast and fans out
+        // across the wall below each of the larger upright colonies.
+        const carriesPlates = quality === 'low' ? i === 1 || i === 5 || i === 6 : i > 0 && i < 8;
+        if (carriesPlates) {
+            const pair = [WARM[0], WARM[3], WARM[1], WARM[0], WARM[1], EMBER[1], COLD[2], COLD[0]][i];
+            colony.plates = {
+                yaw: a, size: 5.2 + ((i % 3) * 1.65), colour: pair[0], accent: pair[1],
+            };
+        }
     }
     // The crown's rim and the stacks' tops: warm heads and tables in the light.
     for (let i = 0; i < 7; i += 1) {
         const a = ((i / 7) * Math.PI * 2) + (rnd() * 0.5);
         const rr = T.topRadius * (0.62 + (rnd() * 0.3));
-        pieceAt(T.x + (Math.cos(a) * rr), plan.tower.topY - 0.3, T.z + (Math.sin(a) * rr), 2.2 + (rnd() * 2.4), SMALL_WARM[i % 4], WARM[i % WARM.length], false);
+        const x = T.x + (Math.cos(a) * rr);
+        const z = T.z + (Math.sin(a) * rr);
+        const on = reefCrownAt(plan.tower, x, z);
+        pieceAt(on.x, on.y - 0.3, on.z, 2.2 + (rnd() * 2.4), SMALL_WARM[i % 4], WARM[i % WARM.length], false);
     }
     plan.pinnacles.forEach((pin, k) => {
         const n = 2 + (k % 2);
@@ -486,13 +502,15 @@ export function planOceanReef({
 
     // ── kelp: the tower's forest, and groves on the shelf ──
     const stipeAt = (x, baseY, z, groveYaw) => {
-        // Each floats its canopy at its own depth (a little under the shallowest), so the forest's
-        // top is a ragged layer and not a ruled line.
-        const room = (seaLevel - R.canopyDepth - (rnd() * rnd() * 4.5)) - baseY;
+        // The lee of each grove stops lower. Reserve the same clear water over
+        // every tip, even over shallow ground where there is little room to bend.
+        const ceiling = seaLevel - R.canopyDepth - baseY;
+        const shelter = 0.5 + (0.5 * Math.sin((x * 0.35) + (z * 0.21)));
+        const lee = (rnd() * rnd() * 0.20) + (shelter * 0.18);
+        const room = ceiling - (Math.max(0, ceiling - 8) * lee);
         if (room < 8) return;
-        // About half reach the surface and lie along it; the rest stop short, so the forest has a profile.
         const reaches = rnd() < 0.52;
-        const length = reaches ? room + 4 + (rnd() * 11) : room * (0.55 + (rnd() * 0.4));
+        const length = reaches ? room + 2 + (rnd() * 9) : room * (0.53 + (rnd() * 0.39));
         plan.stipes.push({
             x, y: baseY, z, length, room, yaw: groveYaw + ((rnd() - 0.5) * 2.6), phase: rnd() * Math.PI * 2, seed: plan.stipes.length,
         });
@@ -502,7 +520,10 @@ export function planOceanReef({
     for (let i = 0; i < towerStipes; i += 1) {
         const a = rnd() * Math.PI * 2;
         const rr = Math.sqrt(rnd()) * T.kelpRadius;
-        stipeAt(T.x + (Math.cos(a) * rr), plan.tower.topY - 0.6, T.z + (Math.sin(a) * rr), currentYaw);
+        const x = T.x + (Math.cos(a) * rr);
+        const z = T.z + (Math.sin(a) * rr);
+        const on = reefCrownAt(plan.tower, x, z);
+        stipeAt(on.x, on.y - 0.6, on.z, currentYaw);
     }
     const groveTarget = Math.round(R.groves * share);
     let groves = 0;
@@ -649,10 +670,28 @@ export function planOceanReef({
         gain: 1.6,
         pool: true,
     });
+
+    // A few colonies frame the upper ledges. Keep their seeds independent
+    // of the garden and the animal clearances planned above.
+    const scroll = (rock, bearing, h, size, palette) => {
+        const y = rock.baseY + ((rock.topY - rock.baseY) * h);
+        const [x, lip, z] = reefLedge(rock, bearing, y);
+        pieceAt(x, lip, z, size, 'scroll', palette, false, bearing);
+    };
+    scroll(plan.tower, 2.68, 0.75, 6.9, WARM[0]);
+    scroll(plan.tower, 1.02, 0.79, 5.7, WARM[3]);
+    if (quality !== 'low') {
+        scroll(plan.tower, 2.22, 0.55, 6.3, WARM[1]);
+        scroll(plan.tower, 0.48, 0.61, 6.8, WARM[5]);
+    }
+    plan.pinnacles.slice(0, quality === 'low' ? 2 : 5).forEach((pin, i) => {
+        const a = i % 2 === 0 ? 1.04 : 2.47;
+        scroll(pin, a, 0.63 + (0.08 * (i % 3)), pin.baseR * 0.38, WARM[(i * 5) % WARM.length]);
+    });
     return plan;
 }
 
-/** A stack's radius at world height `y` (its lathe profile without the noise). */
+/** Nominal taper between the two design radii. Use reefCrownAt for a mesh contact. */
 export function towerRadiusAt(stack, y) {
     const h = Math.max(0, Math.min(1, (y - stack.baseY) / (stack.topY - stack.baseY)));
     return stack.topR + ((stack.baseR - stack.topR) * ((1 - h) ** 1.7));
@@ -736,15 +775,19 @@ function stackWallAt(s, a, h, pinch) {
 }
 
 /**
- * Where a pinnacle's crown stands at bearing `a`, `k` of the way out to its rim (0..1): the point
- * things that grow on its top seat on (2026-11-25: the stacks were cut flat, and with coral on their
- * tops they read as stumps; their crowns are worn domes now). The crown's knobs may lift it a little.
+ * The planting point at bearing `a`, fraction `k` of the crown radius. The sculpted
+ * pinnacles use the mesh surface. The needle uses its original dome profile.
  * @returns {{ x: number, y: number, z: number }}
  */
 export function stackCrownAt(stack, a, k) {
-    const rim = stackWallAt(stack, a, 1, STACK_FORM.pinch).r;
     const kk = Math.min(1, Math.max(0, k));
     const lean = stack.topY - stack.baseY;
+    if (stack.form !== undefined) {
+        const x = stack.x + ((stack.leanX || 0) * lean) + (Math.cos(a) * kk * stack.topR);
+        const z = stack.z + ((stack.leanZ || 0) * lean) + (Math.sin(a) * kk * stack.topR);
+        return reefCrownAt(stack, x, z);
+    }
+    const rim = stackWallAt(stack, a, 1, STACK_FORM.pinch).r;
     return {
         x: stack.x + (Math.cos(a) * rim * kk) + ((stack.leanX || 0) * lean),
         y: stack.topY + (stack.topR * STACK_FORM.dome * Math.sqrt(Math.max(0, 1 - (kk * kk))))
@@ -816,6 +859,7 @@ function addStack(sink, s, {
     };
     // Carved rock keeps some of its planes: half the smooth normal, half the face's own.
     emitGrid(sink, grid, gridNormals(grid, true, axis), tints, 0.55);
+    return grid;
 }
 
 /** A boulder or an outcrop: a noisy squashed ball, smooth-shaded (worn rock, not a cut gem). */
@@ -941,7 +985,8 @@ function addArch(sink, {
         const l = Math.hypot(o[0], o[1], o[2]) || 1;
         return [o[0] / l, o[1] / l, o[2] / l];
     };
-    emitGrid(sink, grid, gridNormals(grid, true, outward), tints, 0.92);
+    emitGrid(sink, grid, gridNormals(grid, true, outward), tints, 0.78);
+    return grid;
 }
 
 /** How a garden's light is baked into what stands round it (`aLight`): how far round a form it wraps, its ceiling. */
@@ -1019,19 +1064,46 @@ function bakeGardenLight(positions, normals, lights, spots = [], toLight = [0, 1
  */
 export function buildReefRockData(plan, toLight = [0, 1, 0]) {
     const sink = makeLifeSink();
-    // The tower's crown stays low and whole (its kelp forest and its rim's coral stand on it).
-    if (plan.tower) {
-        addStack(sink, plan.tower, {
-            sides: 30, rings: 34, crownRows: 1, dome: 0.12, pinch: 0, rough: 0,
-        });
-    }
-    plan.pinnacles.forEach((p) => addStack(sink, p, { sides: 19, rings: 20 }));
-    if (plan.needle) addStack(sink, plan.needle, { sides: 22, rings: 28 });
-    if (plan.arch) addArch(sink, plan.arch);
+    if (plan.tower) addReefRock(sink, plan.tower);
+    plan.pinnacles.forEach((p) => addReefRock(sink, p));
+    const needle = plan.needle && addStack(sink, plan.needle, { sides: 22, rings: 28 });
+    const arch = plan.arch && addArch(sink, plan.arch);
     plan.boulders.forEach((b) => addLump(sink, b));
     plan.mounds.forEach((m) => addLump(sink, m));
     const rockVerts = sink.positions.length / 3;
-    plan.corals.forEach((c) => CORAL_FORMS[c.kind](sink, c, makeRng(7000 + (c.seed * 13))));
+    plan.corals.forEach((c) => {
+        CORAL_FORMS[c.kind](sink, c, makeRng(7000 + (c.seed * 13)));
+        if (c.plates) CORAL_FORMS.scroll(sink, { ...c, ...c.plates }, makeRng(8600 + (c.seed * 17)));
+    });
+    // The lip corals grow directly from vertices on the exposed flank
+    // of each rock, after the colony seeds and the reef's light are set.
+    // The rock and its living cover still share one baked mesh.
+    const shells = (grid, seats) => {
+        if (!grid) return;
+        const rnd = makeRng(3801);
+        for (const [j, i, size, yaw, warm] of seats) {
+            const [x, y, z] = grid[j][i];
+            const colour = warm ? [1.32, 0.19, 0.21] : [0.09, 0.47, 0.61];
+            const accent = warm ? [1.4, 0.78, 0.31] : [0.36, 1, 0.89];
+            CORAL_FORMS.scroll(sink, {
+                x, y, z, size, yaw, colour, accent,
+            }, rnd);
+        }
+    };
+    shells(arch, [
+        [8, 7, 2.45, 1.64, true], [10, 7, 1.84, 1.16, true], [13, 8, 1.63, 0.78, false],
+        [21, 7, 1.31, 1.52, false], [25, 6, 1.82, 1.36, false], [29, 7, 2.22, 0.79, true],
+    ]);
+    if (arch) {
+        const [x, y, z] = arch[14][8];
+        CORAL_FORMS.fan(sink, {
+            x, y, z, size: 3.65, yaw: -0.75, colour: [0.27, 0.16, 0.86], accent: [0.37, 0.96, 1],
+        }, makeRng(6044));
+    }
+    shells(needle, [
+        [9, 5, 5.3, 1.42, false], [13, 2, 4.7, 0.65, true], [14, 3, 3.2, 1.2, true],
+        [20, 6, 4.7, 1.37, true], [25, 3, 3.2, 0.93, false],
+    ]);
     const count = sink.positions.length / 3;
     const life = new Float32Array(count * 3);
     for (let i = 0; i < count; i += 1) {
@@ -1078,7 +1150,16 @@ export function buildReefPoolData(plan, heightAt) {
         const put = (x, z, rr) => {
             positions.push(x, heightAt(x, z) + P.lift, z);
             colours.push(L.colour[0], L.colour[1], L.colour[2]);
-            pool.push(rr, L.gain, (n * 2.399) % (Math.PI * 2));
+            // The dark cores of the pools tie the colonies to their mounds.
+            // Dim the sand at the two feet of the arch as well. This mesh
+            // follows the bed, so the loss of light stays put as the eye moves.
+            let contact = Math.min(1, rr * 3);
+            if (plan.arch) {
+                const { a, b, thick } = plan.arch;
+                const d = Math.min(Math.hypot(x - a.x, z - a.z), Math.hypot(x - b.x, z - b.z));
+                contact = Math.min(contact, Math.max(0, (d / thick - 0.85) * 0.65));
+            }
+            pool.push(rr, L.gain * (0.18 + (0.82 * contact)), (n * 2.399) % (Math.PI * 2));
         };
         put(L.x, L.z, 0);
         for (let j = 1; j <= P.rings; j += 1) {
@@ -1105,12 +1186,12 @@ export function buildReefPoolData(plan, heightAt) {
 
 /** The kelp's blade spacing along a stipe and its sizes (u). */
 export const REEF_KELP = Object.freeze({
-    row: 1.7, bladeEvery: 1.25, bladeLength: [2.2, 4.2], bladeWidth: 0.85, stipeWidth: 0.34, bend: 3.2,
+    row: 1.95, bladeEvery: 1.56, bladeLength: [2.4, 5.3], bladeWidth: 1.27, stipeWidth: 0.32, bend: 3.2,
 });
 
 /**
- * Where a stipe's axis is at arc length `s` from its foot: straight up to the canopy's depth, a
- * quarter turn, then along the current just under the surface.
+ * Follow the stipe from its holdfast, through a slow bow in the current,
+ * round the canopy bend and into a trailing frond under the surface.
  * @returns {{ x: number, y: number, z: number, tx: number, ty: number, tz: number }} point, tangent
  */
 export function kelpAxisAt(stipe, s, out = {}) {
@@ -1119,20 +1200,34 @@ export function kelpAxisAt(stipe, s, out = {}) {
     const dx = Math.cos(stipe.yaw);
     const dz = Math.sin(stipe.yaw);
     const o = out;
+    // Curves meet the bend with zero horizontal derivative. The phase moves
+    // individual stems to either side of the current while their roots stay put.
+    const u = up > 0 ? Math.min(1, s / up) : 1;
+    const drift = (up * 0.14) * u * u * (3 - (2 * u));
+    const bend = Math.sin(stipe.phase) * up * 0.16;
+    const cross = bend * u * (2 - u);
+    const x = stipe.x + (dx * drift) - (dz * cross);
+    const z = stipe.z + (dz * drift) + (dx * cross);
     if (s <= up) {
-        o.x = stipe.x; o.y = stipe.y + s; o.z = stipe.z; o.tx = 0; o.ty = 1; o.tz = 0;
+        const du = 0.84 * u * (1 - u);
+        const dv = (2 * bend * (1 - u)) / Math.max(up, 1e-6);
+        const scale = 1 / Math.hypot(1, du, dv);
+        o.x = x; o.y = stipe.y + s; o.z = z;
+        o.tx = ((dx * du) - (dz * dv)) * scale;
+        o.ty = scale;
+        o.tz = ((dz * du) + (dx * dv)) * scale;
         return o;
     }
     const arc = (Math.PI / 2) * B;
     if (s <= up + arc) {
         const a = (s - up) / B;
         const run = B * (1 - Math.cos(a));
-        o.x = stipe.x + (dx * run); o.y = stipe.y + up + (B * Math.sin(a)); o.z = stipe.z + (dz * run);
+        o.x = x + (dx * run); o.y = stipe.y + up + (B * Math.sin(a)); o.z = z + (dz * run);
         o.tx = dx * Math.sin(a); o.ty = Math.cos(a); o.tz = dz * Math.sin(a);
         return o;
     }
     const run = B + (s - up - arc);
-    o.x = stipe.x + (dx * run); o.y = stipe.y + up + B; o.z = stipe.z + (dz * run);
+    o.x = x + (dx * run); o.y = stipe.y + up + B; o.z = z + (dz * run);
     o.tx = dx; o.ty = 0; o.tz = dz;
     return o;
 }
@@ -1162,10 +1257,11 @@ export function buildReefKelpData(plan) {
     };
     plan.stipes.forEach((st) => {
         const rnd = makeRng(9001 + st.seed);
-        // Each stipe's own olive to gold; the blades a little brighter than the stalk.
-        const warm = rnd();
-        const stalk = [0.10 + (warm * 0.05), 0.13 + (warm * 0.04), 0.045];
-        const leaf = [0.26 + (warm * 0.18), 0.32 + (warm * 0.10), 0.07 + (warm * 0.02)];
+        // Blue-green holdfasts and bronze outer leaves. Light reaching the tip of
+        // a blade comes through more strongly than at its folded base.
+        const warm = rnd() ** 1.6;
+        const stalk = [0.038 + (warm * 0.11), 0.10 + (warm * 0.035), 0.056];
+        const leaf = [0.055 + (warm * 0.58), 0.32 + (warm * 0.18), 0.155 - (warm * 0.12)];
         const rows = Math.max(3, Math.round(st.length / K.row));
         const side = [Math.cos(st.yaw + 1.5708) * K.stipeWidth * 0.5, Math.sin(st.yaw + 1.5708) * K.stipeWidth * 0.5];
         const upCanopy = Math.max(0, st.room - K.bend);
@@ -1191,31 +1287,43 @@ export function buildReefKelpData(plan) {
                 s0 > upCanopy ? 1 : 0,
             );
         }
-        // Blades: from a third of the way up, denser toward the light.
+        // Four triangles per blade. Twist the broad belly into a curling,
+        // backlit tip and stream the canopy with the current.
         for (let s = Math.max(2.5, st.length * 0.18), k = 0; s < st.length - 0.6; s += K.bladeEvery * (0.7 + (rnd() * 0.6)), k += 1) {
             kelpAxisAt(st, s, a0);
             const canopy = s > upCanopy ? 1 : 0;
             const len = K.bladeLength[0] + (rnd() * (K.bladeLength[1] - K.bladeLength[0]));
-            const yaw = st.yaw + ((k % 2 === 0 ? 1 : -1) * (1.1 + (rnd() * 0.9))) + ((rnd() - 0.5) * 0.6);
-            // On the stalk a blade stands out and droops; on the canopy it hangs down from it.
-            const ox = canopy ? Math.cos(yaw) * 0.45 : Math.cos(yaw);
-            const oz = canopy ? Math.sin(yaw) * 0.45 : Math.sin(yaw);
-            const oy = canopy ? -0.9 : -0.28;
-            const norm = Math.hypot(ox, oy, oz);
-            const dir = [ox / norm, oy / norm, oz / norm];
-            const wide = [-dir[2], 0, dir[0]];
-            const wn = Math.hypot(wide[0], wide[2]) || 1;
-            const w = (K.bladeWidth * (0.7 + (rnd() * 0.6))) / wn;
-            const mid = [a0.x + (dir[0] * len * 0.5), a0.y + (dir[1] * len * 0.5), a0.z + (dir[2] * len * 0.5)];
-            const tip = [a0.x + (dir[0] * len), a0.y + (dir[1] * len) - (len * 0.12), a0.z + (dir[2] * len)];
-            const root = [a0.x, a0.y, a0.z];
-            const m0 = [mid[0] - (wide[0] * w * 0.5), mid[1], mid[2] - (wide[2] * w * 0.5)];
-            const m1 = [mid[0] + (wide[0] * w * 0.5), mid[1], mid[2] + (wide[2] * w * 0.5)];
-            const tint = leaf.map((v) => v * (0.8 + (rnd() * 0.4)));
-            const tipTint = tint.map((v) => v * 1.25);
-            // root -> mid (a triangle), mid -> tip (a triangle): a pointed leaf.
-            push(root, tint, s, st.phase, 0, canopy); push(m0, tint, s, st.phase, len * 0.5, canopy); push(m1, tint, s, st.phase, len * 0.5, canopy);
-            push(m0, tint, s, st.phase, len * 0.5, canopy); push(tip, tipTint, s, st.phase, len, canopy); push(m1, tint, s, st.phase, len * 0.5, canopy);
+            const turn = (k % 2 === 0 ? 1 : -1) * (0.55 + (rnd() * 1.26));
+            const yaw = st.yaw + (turn * (canopy ? 0.68 : 1));
+            const dx = Math.cos(yaw);
+            const dz = Math.sin(yaw);
+            const roll = (rnd() - 0.5) * 2.5;
+            const width = K.bladeWidth * (0.31 + (rnd() * 0.43));
+            const lift = canopy ? -(0.10 + (rnd() * 0.63)) : -0.15 + (rnd() * 0.78);
+            const curl = (rnd() - 0.5) * 0.75;
+            const point = (t, sideSign) => {
+                const reach = t * len;
+                const twist = roll + ((t - 0.35) * turn);
+                const sideWidth = width * sideSign;
+                const forward = reach * (0.82 - (0.20 * Math.abs(lift)));
+                const sideways = (curl * t * reach) + (sideWidth * Math.cos(twist));
+                const rise = (reach * (lift - (t * 0.36))) + (sideWidth * Math.sin(twist));
+                return [a0.x + (dx * forward) - (dz * sideways), a0.y + rise, a0.z + (dz * forward) + (dx * sideways)];
+            };
+            const light = (0.32 + (0.76 * (s / st.length))) * (0.64 + (rnd() * 0.74));
+            const tint = leaf.map((v) => v * light);
+            const shadow = tint.map((v) => v * 0.56);
+            const sun = [tint[0] * 1.48 + 0.12, tint[1] * 1.36 + 0.08, tint[2] * 1.12];
+            const base = [a0.x, a0.y, a0.z];
+            const left = point(0.35, -1);
+            const right = point(0.35, 1);
+            const endLeft = point(0.72, -0.64);
+            const endRight = point(0.72, 0.64);
+            const edge = (p, colour, t) => push(p, colour, s, st.phase, len * t, canopy);
+            edge(base, stalk, 0); edge(left, shadow, 0.35); edge(right, tint, 0.35);
+            edge(left, shadow, 0.35); edge(endLeft, tint, 0.72); edge(right, tint, 0.35);
+            edge(right, tint, 0.35); edge(endLeft, tint, 0.72); edge(endRight, sun, 0.72);
+            edge(endLeft, tint, 0.72); edge(point(1, 0), sun, 1); edge(endRight, sun, 0.72);
         }
     });
     return {

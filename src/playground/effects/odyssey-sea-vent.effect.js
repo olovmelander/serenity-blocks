@@ -9,6 +9,8 @@
 //
 //   ?effect=odyssey-sea-vent&orbit=0&t=12&maxFps=30
 //   p=<0..0.09>     camera progress (default 0.056, orb 5's station inside the steam)
+//   pose=lake       look back down the shaft at the active lake and falls (try p=0.018)
+//   pose=impact     watch a long fall meet the crust (fall=1 or 2, p=0.018)
 //   clock=<seconds> the chapter's clock at t = 0 (earth-core-clock.js: fountains, gusts, pulses)
 //   steam=0         without the steam's shell (the vent alone against the dark)
 //   quality=Low|Medium|High
@@ -46,11 +48,17 @@ export function create({ scene, camera, params }) {
     const boundary = getActiveOdysseyChapterPositions()[1] ?? 0.0649;
     let progress = THREE.MathUtils.clamp(num(params, 'p', 0.056), 0, 0.09);
     const quality = params.get('quality') || 'High';
+    const lake = params.get('pose') === 'lake';
     const previousBackground = scene.background;
     scene.background = new THREE.Color(0.004, 0.011, 0.022);
 
     const core = createEarthCoreEnvironment({ qualityTier: quality, clockOffset: num(params, 'clock', 0) });
     scene.add(core);
+    const shaft = core.userData.shaftPlan;
+    const strikes = shaft.falls.filter((fall) => fall.impact);
+    const strike = params.get('pose') === 'impact' && strikes[num(params, 'fall', 1) - 1];
+    const target = new THREE.Vector3();
+    if (strike) target.set(strike.impact.x, shaft.lakeY, strike.impact.z).add(core.position);
 
     let steam = null;
     if (params.get('steam') !== '0') {
@@ -88,6 +96,18 @@ export function create({ scene, camera, params }) {
                 up.set(-0.677, 0, -0.736).normalize();
                 camera.up.copy(up);
                 camera.lookAt(eye.x + 0.02, eye.y + 100, eye.z + 0.05);
+                if (lake) {
+                    camera.up.set(0, 1, 0);
+                    camera.lookAt(eye.x - 26, eye.y - 46, eye.z - 18);
+                }
+                if (strike) {
+                    camera.up.set(0, 1, 0);
+                    camera.position.set(shaft.axis.x, shaft.lakeY + 50, shaft.axis.z)
+                        .add(core.position).lerp(target, 0.72);
+                    camera.position.x += shaft.vista.x * 17;
+                    camera.position.z += shaft.vista.z * 17;
+                    camera.lookAt(target);
+                }
                 camera.updateMatrixWorld(true);
             }
             updateEarthCoreEnvironment(core, Math.min(0.05, delta ?? 1 / 60), time, camera, progress, null);

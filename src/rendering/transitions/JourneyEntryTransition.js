@@ -616,14 +616,17 @@ export class JourneyEntryTransition {
         // complete at the moment readiness fires, so preparation never starts with world showing.
         const { opening } = frame;
         const covered = clamp01(opening / (ENTRY_GATE_COVERED_AT * BLACKOUT_READY_THRESHOLD));
-        const grow = portalEase.inCubic(covered);
-        const glide = easeInOutCubic(covered);
+        const grow = portalEase.inCubic(clamp01((covered - 0.12) / 0.88));
+        const glide = easeInOutCubic(clamp01((covered - 0.3) / 0.7));
         const center = {
             x: orb.x + (middle.x - orb.x) * glide,
             y: orb.y + (middle.y - orb.y) * glide,
         };
         const reach = portalReach(width, height, center.x, center.y);
-        const radius = orb.r * 0.9 * smooth(0, 0.1, opening) + (reach * 1.04 - orb.r * 0.9) * grow;
+        // The art opens inside the glass first. Only move away from the
+        // tracked centre as its shell begins to expand over the world.
+        const shell = orb.r * smooth(0, 0.31, covered);
+        const radius = shell + (reach * 1.04 - shell) * grow;
         const gatherSpan = Math.max(1, timings.blackoutStartMs - timings.ignitionDelayMs + 140);
         const gatherT = clamp01((frame.elapsed - timings.ignitionDelayMs) / gatherSpan);
         return {

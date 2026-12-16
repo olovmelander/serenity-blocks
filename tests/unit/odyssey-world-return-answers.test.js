@@ -144,6 +144,35 @@ describe('coming back out of an orb', () => {
         expect(mode.boardController.pathRenderer.playRipple).not.toHaveBeenCalled();
     });
 
+    it('starts the newly earned stretch under the gate and tells the ride it has started', async () => {
+        const { mode } = createMode({ cleared: 14 });
+        const { nodeManager, pathRenderer } = mode.boardController;
+        const operation = {};
+        mode._journeyFlowOperation = operation;
+        nodeManager.frontierLevelId = 14;
+        await returnToOdysseyWorld(mode, {
+            preserveJourneyFlow: operation,
+            scenicJourney: true,
+            focusLevelId: 14,
+            onWorldReady: () => { nodeManager.frontierLevelId = 15; },
+        });
+        expect(pathRenderer.playRipple).toHaveBeenCalledOnce();
+        expect(pathRenderer.playRipple).toHaveBeenCalledWith(expect.objectContaining({
+            unveiling: true, delayMs: expect.any(Number),
+        }));
+        expect(operation.railStarted).toBe(true);
+    });
+
+    it('leaves an already unlocked stretch lit on another visit', async () => {
+        const { mode } = createMode({ cleared: 14 });
+        const operation = {};
+        mode._journeyFlowOperation = operation;
+        mode.boardController.nodeManager.frontierLevelId = 15;
+        await returnToOdysseyWorld(mode, { preserveJourneyFlow: operation, scenicJourney: true, focusLevelId: 14 });
+        expect(mode.boardController.pathRenderer.playRipple).not.toHaveBeenCalled();
+        expect(operation.railStarted).toBeFalsy();
+    });
+
     it('leaves the rail to the ride when the journey goes on, and lights no rail toward a locked orb', async () => {
         const riding = createMode({ cleared: 14 });
         const operation = {};

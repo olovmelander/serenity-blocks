@@ -21,6 +21,8 @@ vi.mock('../../src/ui/cinematic-loading-overlay.js', () => ({
     setCinematicLoadingProgress: vi.fn(),
 }));
 
+import { PerspectiveCamera, Vector3 } from 'three/webgpu';
+import { createOpeningFocus } from '../../src/rendering/odyssey/odyssey-opening-camera.js';
 import { OdysseyMode } from '../../src/core/game-modes/OdysseyMode.js';
 import {
     odysseyOpeningBoardOptions, prepareOdysseyOpening, resolveOdysseyOpeningSweep, startOdysseyOpeningSweep,
@@ -87,6 +89,47 @@ describe('when the mode sweeps from orb 1', () => {
             startupChapters: [1, 2], focusChapter: 1, revealLevelId: null, musicChapter: registry.getLevel(35).chapter,
         });
         expect(odysseyOpeningBoardOptions(fakeMode())).toEqual({});
+    });
+
+    it('introduces the starting world and cancels an incoming title on a skip', async () => {
+        vi.useFakeTimers();
+        const overlay = { dataset: {} };
+        const classes = new Set();
+        const nodes = {
+            'odyssey-board-overlay': overlay,
+            'odyssey-chapter-arrival-card': {
+                dataset: {},
+                parentElement: overlay,
+                classList: {
+                    add: (key) => classes.add(key),
+                    remove: (key) => classes.delete(key),
+                    contains: (key) => classes.has(key),
+                },
+            },
+            'odyssey-arrival-title': {},
+            'odyssey-arrival-art': {},
+        };
+        vi.stubGlobal('document', { getElementById: (key) => nodes[key] });
+        let finish;
+        const mode = {
+            ...fakeMode(),
+            _openingSweepTo: 8,
+            isActive: true,
+            isInBoardView: true,
+            _showChapterArrivalCue: OdysseyMode.prototype._showChapterArrivalCue,
+            boardController: { playOpeningSweep: () => new Promise((resolve) => { finish = resolve; }) },
+        };
+        startOdysseyOpeningSweep(mode);
+        expect(overlay.dataset.opening).toBe('true');
+        expect(nodes['odyssey-arrival-title'].textContent).toBe('Earth Core');
+        expect(nodes['odyssey-arrival-art'].innerHTML).toContain('<svg');
+        mode._showChapterArrivalCue({ chapterId: 2 });
+        finish(false);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(overlay.dataset.opening).toBeUndefined();
+        expect(classes.has('visible')).toBe(false);
+        expect(nodes['odyssey-arrival-title'].textContent).toBe('Earth Core');
+        expect(mode.chapterArrivalCueTimer).toBeNull();
     });
 
     it('asks the board to sweep once, and selects the orb when it arrives', async () => {
@@ -244,6 +287,17 @@ describe('the board holds at orb 1 until the way is ready, then flies', () => {
         expect(board._openingSweepActive).toBe(false);
     });
 
+    it('rides the ribbon even if the save is still in Earth Core', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
+        const { board } = sweepBoard({ levelId: 5 });
+        const flight = board.playOpeningSweep(5);
+        await vi.advanceTimersByTimeAsync(OPENING_SWEEP.maxHoldMs + 200);
+        await expect(flight).resolves.toBe(true);
+        expect(board.travelToLevel).toHaveBeenCalledWith(5, expect.objectContaining({
+            travelProfile: 'sweep', pathTravel: true, travelDuration: expect.any(Number),
+        }));
+    });
+
     it('waits for a chapter still compiling, and never longer than its cap', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
         const { board } = sweepBoard({ ready: false });
@@ -286,5 +340,93 @@ describe('the board holds at orb 1 until the way is ready, then flies', () => {
         board._playThresholdStinger('2-3', 1);
         expect(board.soundManager.playOdysseyStinger).not.toHaveBeenCalled();
         expect(board._applyChapterMusic).not.toHaveBeenCalled();
+    });
+});
+
+describe('the last turn of the opening', () => {
+    it('keeps the glass centred through a near reversal and arrives at the exact seat', () => {
+        const eye = new Vector3(0, -56, 1);
+        const seat = new Vector3(0, 10, 2);
+        const glass = new Vector3();
+        const shot = createOpeningFocus({
+            animationStartPos: eye,
+            animationStartLookAt: glass,
+            animationEndPos: seat,
+            animationEndLookAt: glass,
+            followCameraUp: new Vector3(0, 1, 0),
+        });
+        expect(shot.duration).toBeGreaterThan(900);
+        expect(shot.duration).toBeLessThanOrEqual(1650);
+        const camera = new PerspectiveCamera();
+        const last = camera.quaternion.clone();
+        const aim = new Vector3();
+        for (let i = 0; i <= 60; i += 1) {
+            shot.sample(i / 60, camera.position, aim);
+            camera.up.copy(shot.up);
+            camera.lookAt(aim);
+            if (i) expect(last.angleTo(camera.quaternion)).toBeLessThan(0.055);
+            else expect(camera.position.distanceTo(eye)).toBeLessThan(1e-6);
+            const forward = camera.getWorldDirection(new Vector3());
+            expect(forward.dot(glass.clone().sub(camera.position).normalize())).toBeCloseTo(1, 6);
+            expect(camera.position.distanceTo(glass)).toBeGreaterThan(10);
+            last.copy(camera.quaternion);
+        }
+        expect(camera.position.distanceTo(seat)).toBeLessThan(1e-6);
+        expect(eye.y).toBe(-56);
+    });
+
+    it('looks past the first double bend and joins the shaft without changing the route', () => {
+        const sample = vi.fn(() => ({
+            camPos: new Vector3(0, -22, 0), lookTarget: new Vector3(0, 0, 0), normal: new Vector3(0, 0, 1),
+        }));
+        const lift = {
+            chapter1EndPosition: 0.056,
+            camera: new PerspectiveCamera(),
+            lookAtTarget: new Vector3(),
+            followCameraUp: new Vector3(),
+            computeFollowFrame: sample,
+        };
+        const travel = {
+            sweep: true,
+            from: { position: new Vector3(0, -34, 10), look: new Vector3(0, -34, 0), up: new Vector3(0, 1, 0) },
+            startPosition: 0,
+            endPosition: 0.0417,
+            lastPosition: 0,
+        };
+        for (const p of [0, 0.004, 0.008, 0.012, 0.016, 0.018]) {
+            travel.lastPosition = p;
+            OdysseyCameraController.prototype._blendTravelStart.call(lift, travel);
+            expect(travel.lastPosition).toBe(p);
+            expect(lift.camera.position.y).toBeGreaterThanOrEqual(-34);
+        }
+        expect(sample).toHaveBeenCalledTimes(5);
+        expect(sample.mock.calls.every(([p]) => p > 0.01)).toBe(true);
+        expect(travel.from).toBeNull();
+    });
+
+    it('starts a wheel takeover at the current view, even on a trip to a distant save', () => {
+        const cc = Object.assign(Object.create(OdysseyCameraController.prototype), {
+            pathTravel: { sweep: true, active: true },
+            currentPosition: 0.02,
+            targetPosition: 0.8,
+            levelPositions: [],
+            travelModel: { inputVelocity: 0 },
+            config: {
+                scrollSpeed: 0.002, maxScrollVelocity: 0.08, minPosition: 0, maxPosition: 1,
+            },
+            chapterPositions: CP,
+        });
+        cc.scroll(-0.5);
+        expect(cc.mode).toBe('follow');
+        expect(cc.pathTravel.active).toBe(false);
+        expect(cc.targetPosition).toBeLessThan(0.02);
+        expect(cc.targetPosition).toBeGreaterThan(0.017);
+    });
+
+    it('releases the opening frame on an interruption', () => {
+        const cc = Object.create(OdysseyCameraController.prototype);
+        cc._openingFocus = { up: new Vector3(1, 0, 0) };
+        cc._cancelActiveAnimation();
+        expect(cc._openingFocus).toBeNull();
     });
 });

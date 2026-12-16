@@ -110,8 +110,14 @@ export function createHighClouds({ load = true } = {}) {
                     .add(pow(max(b.r, float(1e-4)), float(H.cirrus.power)).mul(there).mul(a.b).mul(0.40));
                 const thin = smoothstep(float(0.35), float(0.95), g.b).mul(H.veil.alpha).mul(there);
                 const far = exp(tC.div(-15000)).toVar();
+                // The shortest rays pass out of the high veil first. Keep
+                // wisps on the slant paths until the eye reaches the layer,
+                // without stretching one texel across the sky at the top.
+                const icePath = smoothstep(580, 2520, tC)
+                    .mul(smoothstep(80, 650, float(H.cirrus.height).sub(c.eye.y)));
                 const cirrus = clamp(c.coverOf(clamp(comb.mul(H.cirrus.alpha).add(thin), 0, 1)), 0, 1)
                     .mul(low).mul(far.mul(0.75).add(0.25)).mul(c.keep)
+                    .mul(icePath)
                     .mul(uOn)
                     // (Toward the sun the eye looks along the wind: the tails stand up there as bars of light.)
                     .mul(float(1).sub(smoothstep(float(0.80), float(0.97), dot(c.dir, c.sunDir)).mul(0.6)));
@@ -124,7 +130,8 @@ export function createHighClouds({ load = true } = {}) {
                 const cellCol = lit(mix(c.shade, sunny.mul(1.04), sunSide.mul(0.8).add(0.2)));
                 const cells = body.mul(H.cells.alpha).mul(low).mul(exp(tM.div(-9500)).mul(0.9).add(0.1)).mul(c.keep)
                     .mul(uOn)
-                    .mul(smoothstep(float(0.0), float(500), float(H.cells.height).sub(c.eye.y)));
+                    .mul(smoothstep(340, 1270, tM))
+                    .mul(smoothstep(65, 595, float(H.cells.height).sub(c.eye.y)));
                 out.assign(mix(out, mix(out, cellCol, float(0.9)), cells));
             });
             return out;

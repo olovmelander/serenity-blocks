@@ -45,6 +45,7 @@ import {
     vec2,
     vec3,
 } from 'three/tsl';
+import { TIDE_DAWN } from './fold-places/fold-tide.tsl.js';
 import { hash21 } from './shared/odyssey-tsl-noise.js';
 import { CH7_FOLD_PLACE_BUILDERS } from './odyssey-fold-places.tsl.js';
 
@@ -110,7 +111,7 @@ export function createFoldRoomUniforms() {
  * @returns {*} vec3 node
  */
 export function foldSpaceColour({
-    ray, time, phase, motion = float(1), steps = CH7_FOLD.steps, room = null,
+    ray, time, phase, motion = float(1), steps = CH7_FOLD.steps, room = null, dawn = null,
 }) {
     const R = room ?? createFoldRoomUniforms();
     const V = CH7_FOLD;
@@ -130,7 +131,13 @@ export function foldSpaceColour({
     const tangLen = max(length(tang), 1e-4);
     const bendAmt = exp(off.mul(off).mul(-0.35)).mul(live).mul(W.bend);
     const warpedView = normalize(view.add(tang.div(tangLen).mul(bendAmt)));
-    const rd = normalize(R.turn.mul(warpedView)).toVar('fvRd');
+    const held = R.turn.mul(warpedView);
+    // Only the crossing moves. Restore the authored room frame before
+    // the first seat, leaving the other seven places and doors alone.
+    const entering = dawn
+        ? mix(held, warpedView.add(vec3(...TIDE_DAWN).sub(vec3(0, 0, 1))), dawn)
+        : held;
+    const rd = normalize(entering).toVar('fvRd');
     const tm = time.mul(motion).toVar('fvTime');
     const zEye = phase.mul(V.travel).toVar('fvEye');
     // One pixel's angle (radians), for line widths: from the lens, never a screen derivative.
@@ -175,7 +182,12 @@ export function foldSpaceColour({
     const spectrum = vec3(0.5).add(vec3(0.5).mul(cos(off.mul(0.9).add(vec3(0.0, 2.1, 4.2)))));
     const frontPalette = mix(spectrum, R.tint, 0.65);
     const rim = frontPalette.mul(exp(off.mul(off).negate())).mul(live).mul(W.front);
-    return out.add(rim);
+    // A refracted echo just behind the wave, brightest on the side
+    // meeting the incoming room's light. Both disappear at either rest.
+    const trail = off.add(3.8).mul(0.64);
+    const glint = dot(tang, vec3(0.63, 0.78, 0)).div(tangLen).mul(0.5).add(0.5);
+    const fringe = exp(trail.mul(trail).negate()).mul(glint).mul(live).mul(W.front * 0.43);
+    return out.add(rim).add(R.tint.mul(fringe).mul(R.flash));
 }
 
 export default foldSpaceColour;

@@ -13,7 +13,10 @@ import {
     starLandingPose, starLandingTotalMs,
 } from '../../src/rendering/odyssey/odyssey-flow-answers.js';
 import { OdysseyPathRenderer } from '../../src/rendering/odyssey/OdysseyPathRenderer.js';
-import { createPathGlowTSL, createPathOuterTSL } from '../../src/rendering/odyssey/odyssey-path-renderer.tsl.js';
+import {
+    ODYSSEY_RIBBON_RECIPES, createPathChapterUniforms, createPathGlowTSL, createPathOuterTSL, ribbonTravelTimeAt,
+} from '../../src/rendering/odyssey/odyssey-path-renderer.tsl.js';
+import { getActiveOdysseyChapterPositions } from '../../src/rendering/odyssey/path-utils.js';
 import { build, unassignedReads } from './helpers/tsl-node-build.js';
 
 describe('the stars landing on a finished orb', () => {
@@ -158,6 +161,54 @@ describe('the flow asking the world to answer', () => {
         expect(world.nodeManager.pulseNode).toHaveBeenLastCalledWith(15, 1000, 0.12);
     });
 
+    it('sends the light at the last touchdown and lets the camera clear a long crossing', () => {
+        const world = board();
+        world.computeTravelDuration = vi.fn().mockReturnValueOnce(950).mockReturnValueOnce(2555)
+            .mockReturnValueOnce(4600);
+        const leg = { fromId: 14, toId: 15, unveiling: true };
+        lightRailAhead(world, { ...leg, ride: 'orb' });
+        lightRailAhead(world, { ...leg, ride: 'chapter' });
+        lightRailAhead(world, { ...leg, ride: 'chapter' });
+        const [ordinary, breach, plunge] = world.ripples;
+        const touch = starLandingPose(ordinary.delayMs, 2);
+        expect(touch.scale).toBeCloseTo(STAR_LANDING.swell);
+        expect(ordinary.durationMs).toBeLessThan(1500);
+        expect(breach.durationMs).toBeGreaterThan(ordinary.durationMs);
+        expect(breach.durationMs).toBeLessThan(2555);
+        expect(plunge.durationMs).toBeGreaterThan(breach.durationMs);
+        expect(plunge.durationMs).toBeLessThan(4600);
+    });
+
+    it('peaks at the first mountain orb while it is in view and allows the longer run to orbit', () => {
+        const world = board({
+            18: 0.2323, 19: 0.2457, 34: 0.7037, 35: 0.7543,
+        });
+        world.computeTravelDuration = vi.fn().mockReturnValueOnce(935).mockReturnValueOnce(1032);
+        const leg = { ride: 'chapter', unveiling: true };
+        lightRailAhead(world, { ...leg, fromId: 18, toId: 19 });
+        lightRailAhead(world, { ...leg, fromId: 34, toId: 35 });
+        const [mountain, orbit] = world.ripples;
+        // The one-second swell crests 300 ms after the ripple arrives.
+        expect(mountain.delayMs + mountain.durationMs + 300).toBeLessThan(1800);
+        expect(orbit.durationMs).toBeGreaterThan(mountain.durationMs + 350);
+        expect(orbit.durationMs).toBeLessThan(1300);
+    });
+
+    it('allows the eye to clear the vent without lighting a second length of ribbon', () => {
+        const world = board({ 5: 0.056, 6: 0.0649 });
+        world.computeTravelDuration = () => 923;
+        const leg = {
+            ride: 'chapter', unveiling: true, fromId: 5, toId: 6,
+        };
+        lightRailAhead(world, leg);
+        world.cameraController = { getCurrentPosition: () => 0.0417 };
+        lightRailAhead(world, leg);
+        const [atGlass, backFromVent] = world.ripples;
+        expect(backFromVent).toMatchObject({ from: 0.056, to: 0.0649, delayMs: atGlass.delayMs });
+        expect(backFromVent.durationMs).toBeGreaterThan(atGlass.durationMs + 150);
+        expect(backFromVent.delayMs + backFromVent.durationMs + 300).toBeLessThan(1900);
+    });
+
     it('leaves the rail to the ride when the journey goes on, and lights it as the ride begins', () => {
         const world = board();
         answerOrbFinished(world, { finishedId: 14, nextId: 15, ripple: false });
@@ -191,6 +242,100 @@ describe('the flow asking the world to answer', () => {
 });
 
 describe('the rail shader with the ripple in it', () => {
+    it('keeps the light moving forward at every seam and at the authored speeds away from them', () => {
+        const chapter = createPathChapterUniforms(getActiveOdysseyChapterPositions());
+        const seconds = (t) => ribbonTravelTimeAt(t, chapter);
+        const slope = (t) => (seconds(t + 1e-6) - seconds(t - 1e-6)) / (2e-6 * chapter.uArc.value);
+        expect(seconds(0)).toBeCloseTo(0);
+        for (const [k, recipe] of ODYSSEY_RIBBON_RECIPES.entries()) {
+            const start = chapter.uBounds[k].value;
+            const end = chapter.uBounds[k + 1].value;
+            expect(slope((start + end) / 2), `chapter ${k + 1} from ${start} to ${end}`)
+                .toBeCloseTo(1 / recipe.speed, 4);
+            if (!k) continue;
+            const w = chapter.uSeamW[k - 1].value;
+            for (const seam of [start - w, start, start + w]) {
+                expect(slope(seam)).toBeGreaterThan(0);
+                expect(slope(seam - 1e-6)).toBeCloseTo(slope(seam + 1e-6), 3);
+            }
+        }
+    });
+
+    it('lights the body and haze together without changing progress, even on pause or replay', () => {
+        const path = new OdysseyPathRenderer(new THREE.Scene(), { aaa: true });
+        path._chapterUniforms = createPathChapterUniforms(getActiveOdysseyChapterPositions(), { arcLength: 2000 });
+        const body = uniform(0);
+        const haze = uniform(0);
+        path._outerUniforms = { uProgress: body };
+        path._glowUniforms = { uProgress: haze };
+        path.setProgress(0.25);
+        const leg = {
+            from: 0.2, to: 0.25, delayMs: 100, durationMs: 600, unveiling: true,
+        };
+        expect(path.playRipple(leg)).toBe(true);
+        path.update(0.05);
+        expect(path.progress).toBe(0.25);
+        expect(body.value).toBeCloseTo(0.2);
+        path.update(0.1);
+        const crest = body.value;
+        expect(crest).toBeGreaterThan(0.2);
+        expect(crest).toBeLessThan(0.25);
+        path.update(0);
+        expect(body.value).toBe(crest);
+        for (let frame = 0; frame < 10; frame++) {
+            const previous = body.value;
+            path.update(0.1);
+            expect(haze.value).toEqual(body.value);
+            expect(body.value).toBeGreaterThanOrEqual(previous);
+            expect(body.value).toBeLessThanOrEqual(0.25);
+        }
+        expect(body.value).toBe(0.25);
+        path.playRipple({ ...leg, unveiling: false });
+        path.update(0.05);
+        expect(body.value).toBe(0.25);
+        path.playRipple(leg);
+        path.setProgress(0.4);
+        path.update(0.05);
+        expect(body.value).toBe(0.4);
+    });
+
+    it('changes the rate of the pulse without moving its phase while the board is paused', () => {
+        const path = new OdysseyPathRenderer(new THREE.Scene(), { aaa: true });
+        path._buildChapterUniforms(getActiveOdysseyChapterPositions());
+        path.time = 3600;
+        const phase = path._chapterUniforms.uFlow;
+        path.update(1 / 30, { path: { flowSpeed: 0.6 } });
+        expect(phase.value).toBeCloseTo(0.06);
+        path.update(0, { path: { flowSpeed: 1.4 } });
+        expect(phase.value).toBeCloseTo(0.06);
+        path.update(1 / 30, { path: { flowSpeed: 1.4 } });
+        expect(phase.value).toBeCloseTo(0.2);
+    });
+
+    it('projects the silver line across each ring even when looking along the bend', () => {
+        const curve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-3, 0, 0), new THREE.Vector3(1, 0, 4), new THREE.Vector3(3, 4, 8),
+        ]);
+        const opts = { curve, tubularSegments: 12, radialSegments: 8 };
+        const body = createPathOuterTSL(uniform(0), opts);
+        const glow = createPathGlowTSL(uniform(0), opts);
+        const { railTangent, normal, uv } = body.geometry.attributes;
+        expect(railTangent.count).toBe(normal.count);
+        expect(railTangent.itemSize).toBe(4);
+        for (let i = 0; i < railTangent.count; i += 1) {
+            expect(railTangent.getW(i)).toBeCloseTo(ribbonTravelTimeAt(uv.getX(i), body.chapter), 4);
+        }
+        const axis = new THREE.Vector3();
+        const radial = new THREE.Vector3();
+        for (let i = 0; i < railTangent.count; i += 1) {
+            axis.fromBufferAttribute(railTangent, i);
+            radial.fromBufferAttribute(normal, i);
+            expect(axis.dot(curve.getTangentAt(uv.getX(i)))).toBeCloseTo(1, 5);
+            expect(axis.dot(radial)).toBeCloseTo(0, 5);
+        }
+        expect(glow.geometry.hasAttribute('railTangent')).toBe(false);
+    });
+
     // No GPU here: the node builders write the shader text, which is where a bad graph shows.
     it.each([['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]])(
         'builds for %s, the body and the glow, with nothing said and no value read before it is set',

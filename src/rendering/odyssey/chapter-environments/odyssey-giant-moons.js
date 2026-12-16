@@ -22,8 +22,10 @@ import {
     cameraPosition,
     dot,
     float,
+    fwidth,
     instanceIndex,
     max,
+    mix,
     modelWorldMatrixInverse,
     normalize,
     positionGeometry,
@@ -84,7 +86,7 @@ export function giantMoonsAt(time) {
 
 /**
  * A moon's shadow on the giant's cloud tops, inside a Fn: how much of the light from `S` (unit,
- * the giant's frame) reaches the point `n` on the unit sphere past the moons in `rows`
+ * the giant's frame) reaches the point `n` in giant radii past the moons in `rows`
  * (uniformArray of [x, y, z, radius]): 1 = all of it. A moon's shadow is small and soft-edged.
  */
 export function giantMoonShade(rows, n, S) {
@@ -95,7 +97,7 @@ export function giantMoonShade(rows, n, S) {
         const along = dot(to, S);
         const off = sqrt(max(dot(to, to).sub(along.mul(along)), 0));
         // Only a moon on the light's side throws one; its edge softens with its distance.
-        const soft = row.w.mul(along.mul(0.12).add(0.35));
+        const soft = row.w.mul(max(along, 0).mul(0.12).add(0.35));
         const dark = float(1).sub(smoothstep(row.w.sub(soft), row.w.add(soft), off)).mul(smoothstep(0.0, 0.3, along));
         shade = shade.mul(float(1).sub(dark.mul(0.82)));
     }
@@ -131,7 +133,17 @@ export function createGiantMoons(u, radius) {
         const seed = float(instanceIndex).mul(7.3);
         const rough = latticeNoise3(n.mul(3.1).add(vec3(seed, 1.7, 4.2))).mul(0.6)
             .add(latticeNoise3(n.mul(9.4).add(vec3(2.9, seed, 8.8))).mul(0.4));
-        const albedo = tones.element(instanceIndex).mul(rough.mul(0.7).add(0.62));
+        // Broad basalt basins, a broken wall of ejecta and a bright
+        // ice cap. Filter the wall out on a moon only a few pixels wide.
+        const basin = dot(n, normalize(vec3(0.46, 0.27, 0.82).sub(vec3(0.048, 0.055, 0.0).mul(seed)))).add(rough.sub(0.5).mul(0.14));
+        const wall = basin.sub(0.846).mul(18);
+        const resolved = float(1).sub(smoothstep(0.18, 0.53, fwidth(basin)));
+        const rim = resolved.div(wall.mul(wall).add(1));
+        const cap = smoothstep(0.74, 0.97, n.y.add(rough.sub(0.5).mul(0.46)));
+        const rock = tones.element(instanceIndex).mul(rough.mul(1.1).add(0.43));
+        const interior = smoothstep(0.827, 0.923, basin).mul(0.56);
+        const albedo = mix(rock.mul(float(1).sub(interior)), vec3(0.93, 0.88, 0.77), cap.mul(0.72))
+            .add(vec3(0.36, 0.32, 0.26).mul(rim));
         // The giant's shine on the side that faces it (it fills a fifth of the moon's sky).
         const toGiant = normalize(centre.xyz.negate());
         const shine = max(dot(n, toGiant), 0.0).mul(0.05);

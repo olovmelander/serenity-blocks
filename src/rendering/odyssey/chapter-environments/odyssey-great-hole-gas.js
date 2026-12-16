@@ -101,9 +101,15 @@ export function* bakeGreatHoleGasSteps(spec = GREAT_HOLE_GAS) {
         let high = -Infinity;
         for (let y = 0; y < height; y += 1) {
             for (let x = 0; x < width; x += 1) {
+                // The cross flow is baked into the periodic sheet. Narrow strands
+                // fold back along the edges of the broad gas lanes as they shear.
+                const u = x / width;
+                const v = y / height;
+                const eddy = (data[(y * width + x) * 4] / 255) - 0.5;
+                const curl = index === 0 ? 0 : eddy * (index === 2 ? -0.058 : 0.094);
                 let value = fbm2(
-                    (x / width) * channel.periodX,
-                    (y / height) * channel.periodY,
+                    (u + curl * 0.39) * channel.periodX,
+                    (v + curl) * channel.periodY,
                     seed + channel.seed,
                     channel.octaves,
                     channel.periodX,

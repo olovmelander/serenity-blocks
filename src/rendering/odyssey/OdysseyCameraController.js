@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three/webgpu';
+import { createOpeningFocus } from './odyssey-opening-camera.js';
 import { orbitEarthAt } from './composition/odyssey-orbit-earth.js';
 import { applyArrivalMove } from './odyssey-arrival-move.js';
 import { applyGlideLife } from './odyssey-glide-life.js';
@@ -693,12 +694,13 @@ export function sweepTravelEase(t) {
     const x = THREE.MathUtils.clamp(t, 0, 1);
     const a = SWEEP_TRAVEL.easeIn;
     const b = SWEEP_TRAVEL.easeOut;
-    // Constant acceleration in, cruise at v, constant deceleration out; v makes the whole come to 1.
+    // Integrate smoothstep velocity so acceleration is zero at lift-off,
+    // both joins with the cruise and the hand-off to the orb's close-up.
     const v = 1 / (1 - (a / 2) - (b / 2));
-    if (x < a) return (v / (2 * a)) * x * x;
+    if (x < a) return v * a * (x / a) ** 3 * (1 - x / (2 * a));
     if (x <= 1 - b) return (v * a) / 2 + v * (x - a);
-    const r = 1 - x;
-    return 1 - ((v / (2 * b)) * r * r);
+    const r = (1 - x) / b;
+    return 1 - v * b * r ** 3 * (1 - r / 2);
 }
 
 /**
@@ -1103,6 +1105,9 @@ export class OdysseyCameraController {
         this._carryTo = new THREE.Vector3();
         this._carryEase = new THREE.Vector3();
         this._carryGlides = false;
+        this._sceneryFrom = null;
+        this._focusEase = 0;
+        this._mountainGlideLength = 0;
         if (camera?.userData) camera.userData.railCarry = this.railCarry;
         // How many jumps the camera has settled (a teleport, a cut, an orb chosen in its own
         // chapter), and how many times it was opened settled (settleAt). Chapter 6 reads them to
@@ -1627,6 +1632,10 @@ export class OdysseyCameraController {
         // (an orb click, a return from a level) has no frame of its own that leaves it: the wheel
         // only moved the target while the camera sat at the orb (Odyssey audit 2026-10-18).
         if (this.pathTravel?.active || (this.mode === 'focus' && !this.portalApproach?.active)) {
+            // Hand the wheel this frame, including its horizon. The flight's
+            // remaining distance must never become the player's first scroll.
+            if (this.pathTravel?.active && this.pathTravel.sweep) this.targetPosition = this.currentPosition;
+            if (this._openingFocus) this.followCameraUp.copy(this._openingFocus.up);
             this._cancelActiveAnimation(false);
             this.mode = 'follow';
         }
@@ -1847,7 +1856,23 @@ export class OdysseyCameraController {
     _blendTravelStart(travel) {
         const from = travel?.from;
         if (!from) return;
-        const t = travel.blendMs > 0 ? THREE.MathUtils.clamp(travel.elapsed / travel.blendMs, 0, 1) : 1;
+        let t = travel.blendMs > 0 ? THREE.MathUtils.clamp(travel.elapsed / travel.blendMs, 0, 1) : 1;
+        if (travel.sweep && travel.startPosition < 0.003) {
+            // The first bend doubles back over the lake. A chase camera on
+            // that tangent swings from shore to shore. Lift from the opening
+            // view into the shaft instead, meeting the moving rail at speed.
+            const shaft = this.chapter1EndPosition * 0.32;
+            const join = Math.min(shaft, travel.endPosition);
+            t = THREE.MathUtils.clamp((travel.lastPosition - travel.startPosition)
+                / Math.max(join - travel.startPosition, 1e-6), 0, 1);
+            if (t < 1) {
+                const ahead = Math.min(join, THREE.MathUtils.lerp(shaft, travel.lastPosition, t));
+                const { camPos, lookTarget, normal } = this.computeFollowFrame(ahead);
+                this.camera.position.copy(camPos);
+                this.lookAtTarget.copy(lookTarget);
+                this.followCameraUp.copy(normal);
+            }
+        }
         if (t >= 1) {
             travel.from = null;
             return;
@@ -1889,13 +1914,16 @@ export class OdysseyCameraController {
     /**
      * @param {THREE.Vector3} nodePosition
      * @param {number} [duration]
-     * @param {{viewDir?: THREE.Vector3, up?: THREE.Vector3, railProgress?: number}} [options]
+     * @param {{viewDir?: THREE.Vector3, up?: THREE.Vector3, railProgress?: number, sceneryFrom?: number, sweep?: boolean}} [options]
      *   viewDir: the direction to look at the orb ALONG (unit). Default: from +z, the fixed framing
      *   every chapter used to share. up: the scene's up for the eye's small lift (default world
      *   up). railProgress: the orb's progress on the rail, so the eye's offset from today's rail
-     *   glides to the orb's (railCarry; without it the offset holds).
+     *   glides to the orb's (railCarry; without it the offset holds). sceneryFrom
+     *   keeps the alpine weather on the eye during a direct move between orbs.
      */
-    focusOnNode(nodePosition, duration = 800, { viewDir = null, up = null, railProgress = null } = {}) {
+    focusOnNode(nodePosition, duration = 800, {
+        viewDir = null, up = null, railProgress = null, sceneryFrom = null, sweep = false,
+    } = {}) {
         this._cancelActiveAnimation(false);
         this.portalApproach = null;
         this.mode = 'focus';
@@ -1904,6 +1932,8 @@ export class OdysseyCameraController {
         this.animationStartTime = performance.now();
         this.animationDuration = duration;
         this._carryFrom.copy(this.railCarry);
+        this._sceneryFrom = sceneryFrom;
+        this._focusEase = 0;
         if (Number.isFinite(railProgress)) this._railOffsetAt(railProgress, this._carryTo);
         else this._carryTo.copy(this.railCarry);
         this._carryGlides = true;
@@ -1919,6 +1949,15 @@ export class OdysseyCameraController {
 
         this.animationStartLookAt.copy(this.lookAtTarget);
         this.animationEndLookAt.copy(nodePosition);
+        if (sweep && duration > 0) {
+            this._openingFocus = createOpeningFocus(this);
+            this.animationDuration = Math.max(duration, this._openingFocus.duration);
+        }
+        // The valley seats face up the route. A straight interpolation passes
+        // within two units of the glass at 23. Only bend direct mountain moves.
+        const valley = Number.isFinite(sceneryFrom)
+            && this.currentPosition >= this.chapterPositions[3] && this.currentPosition < this.chapterPositions[4];
+        this._mountainGlideLength = valley ? this.animationStartPos.distanceTo(this.animationEndPos) : 0;
         // Land on the path camera's own lens. A return from a level focuses here straight after
         // the entry zoom (FOV 42) or the portal plunge (34), and focus never re-applies the base.
         this.animationStartFov = this.camera.fov;
@@ -2239,7 +2278,7 @@ export class OdysseyCameraController {
             return;
         }
 
-        this.camera.up.copy(this.followCameraUp || FREE_CAMERA_WORLD_UP);
+        this.camera.up.copy(this._openingFocus?.up || this.followCameraUp || FREE_CAMERA_WORLD_UP);
         this.camera.lookAt(this.lookAtTarget);
         // The view as it would be without the look around and the breathing (getAimCamera), then
         // the look's turn toward the cursor (LOOK_AROUND) on the aimed view.
@@ -2396,6 +2435,13 @@ export class OdysseyCameraController {
         const table = new Float32Array(n + 1);
         for (let i = 1; i <= n; i += 1) {
             table[i] = ((1 - share) * (paced[i] / pacedTotal)) + (share * (unitTotal > 1e-9 ? units[i] / unitTotal : 0));
+        }
+        // Ease across changes of pace at chapter boundaries. A symmetric
+        // average preserves the cruise on either side and both endpoints.
+        for (let i = 1, left = 0; i < n; i += 1) {
+            const here = table[i];
+            table[i] = (left + 2 * here + table[i + 1]) / 4;
+            left = here;
         }
         return table;
     }
@@ -3086,7 +3132,16 @@ export class OdysseyCameraController {
             return;
         }
 
-        const targetFov = this._resolveBaseFov();
+        let targetFov = this._resolveBaseFov();
+        const flight = this.pathTravel;
+        if (flight?.active && flight.sweep) {
+            // Let the view open out as we gather speed. Release the lens
+            // ahead of the black hole so the dive keeps its own framing.
+            const t = THREE.MathUtils.clamp(flight.elapsed / flight.duration, 0, 1);
+            const hole = this.chapterPositions?.[6] ?? 2;
+            targetFov += 4 * (4 * t * (1 - t)) ** 2
+                * (1 - THREE.MathUtils.smoothstep(this.currentPosition, hole - 0.06, hole - 0.02));
+        }
         if (!Number.isFinite(targetFov)) return;
 
         const lerp = snap ? 1 : 1 - Math.exp(-Math.max(0, deltaTime) * 2.2);
@@ -3917,21 +3972,28 @@ export class OdysseyCameraController {
                 : 1 - (-2 * t + 2) ** 3 / 2;
         }
 
-        // Interpolate position
-        this.camera.position.lerpVectors(
-            this.animationStartPos,
-            this.animationEndPos,
-            t,
-        );
+        if (this._openingFocus && t < 1) {
+            this._openingFocus.sample(t, this.camera.position, this.lookAtTarget);
+        } else {
+            this.camera.position.lerpVectors(this.animationStartPos, this.animationEndPos, t);
+            this.lookAtTarget.lerpVectors(this.animationStartLookAt, this.animationEndLookAt, t);
+        }
         // ...and the eye's offset from today's rail with it (a glide to an orb: focusOnNode).
-        if (this._carryGlides) this.railCarry.lerpVectors(this._carryFrom, this._carryTo, t);
+        if (this._carryGlides) {
+            this.railCarry.lerpVectors(this._carryFrom, this._carryTo, t);
+            this._focusEase = t;
+        }
 
-        // Interpolate look-at
-        this.lookAtTarget.lerpVectors(
-            this.animationStartLookAt,
-            this.animationEndLookAt,
-            t,
-        );
+        if (this._carryGlides && this._mountainGlideLength > 0) {
+            // Pass above and to the west. Ease away from each endpoint by
+            // distance so a skipped orb gets the same clearance. Carry the
+            // aim with the eye to keep the horizon and both parked views.
+            const arc = 1 - Math.exp(-0.22 * this._mountainGlideLength * t * (1 - t));
+            this.camera.position.x -= 6 * arc;
+            this.camera.position.y += 4 * arc;
+            this.lookAtTarget.x -= 6 * arc;
+            this.lookAtTarget.y += 4 * arc;
+        }
 
         if (Number.isFinite(this.animationStartFov) && Number.isFinite(this.animationEndFov)) {
             this.camera.fov = THREE.MathUtils.lerp(
@@ -4170,6 +4232,7 @@ export class OdysseyCameraController {
     }
 
     _resolveAnimation(value) {
+        this._openingFocus = null;
         if (typeof this.animationResolve === 'function') {
             const resolve = this.animationResolve;
             this.animationResolve = null;
@@ -4228,6 +4291,12 @@ export class OdysseyCameraController {
      */
     getCurrentPosition() {
         return this.currentPosition;
+    }
+
+    /** A direct selection already points at the destination while the eye is still moving. */
+    getSceneryProgress() {
+        if (!this._carryGlides || !Number.isFinite(this._sceneryFrom)) return this.currentPosition;
+        return THREE.MathUtils.lerp(this._sceneryFrom, this.currentPosition, this._focusEase);
     }
 
     /**

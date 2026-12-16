@@ -15,6 +15,7 @@
 
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
+import { flashScale } from '../../utils/photosensitivity.js';
 import { THEME_REGISTRY } from '../../themes/theme-registry.js';
 import { buildThemeIconLookup, resolveThemeIconAssetUrl } from './theme-icon-resolver.js';
 import { decodeThemeIcon } from './theme-icon-decode.js';
@@ -26,6 +27,7 @@ import {
     ORB_STAR_QUAD,
     ORB_STAR_SIZE,
     ORB_STAR_SLOTS,
+    projectOrbAward,
     createFluidInnerTSL,
     createGlassShellTSL,
     createOrbHaloTSL,
@@ -305,6 +307,7 @@ export class LevelNodeManager {
         // keeps a single tick path.
         this.uTime = uniform(0);
         this.uBeatPulse = uniform(0);
+        this.uApproach = uniform(new THREE.Vector3());
     }
 
     /**
@@ -600,7 +603,7 @@ export class LevelNodeManager {
 
         // 2. The halos: instanced camera-facing quads (a smooth corona — the icosahedron shell
         // they replace showed its facets). aHalo.w = 0 hides one. Additive, after the glass.
-        const halo = createOrbHaloTSL(this.uTime, this.uBeatPulse);
+        const halo = createOrbHaloTSL(this.uTime, this.uBeatPulse, this.uApproach);
         this.haloMesh = new THREE.Mesh(makeQuadInstancedGeometry(count, {
             aHalo: { array: new Float32Array(count * 4), itemSize: 4 },
             aColor: { array: new Float32Array(count * 3), itemSize: 3 },
@@ -1028,8 +1031,22 @@ export class LevelNodeManager {
         }
         this.currentLevelId = current;
         this.frontierLevelId = furthest;
+        this._updateHaloApproach();
         // QW11: progress changes the focal/lock/star/glow attribute set → re-upload once.
         this._markUploadDirty();
+    }
+
+    /** The incoming rail in world space. Only a new destination or curve changes it. */
+    _updateHaloApproach() {
+        const t = this.getCurrentPathPosition();
+        const incoming = this.uApproach.value;
+        // The first marble has no rail behind it.
+        if (t > 0 && this.pathCurve?.getTangentAt) {
+            this.pathCurve.getTangentAt(t, incoming);
+            incoming.negate();
+        } else {
+            incoming.set(0, 0, 0);
+        }
     }
 
     /**
@@ -1224,6 +1241,7 @@ export class LevelNodeManager {
         if (pathCurve) {
             this.rebuildPositionCache();
         }
+        this._updateHaloApproach();
         // QW11: layout moved node positions → instance matrices/particles need re-upload.
         this._markUploadDirty();
     }
@@ -1453,8 +1471,9 @@ export class LevelNodeManager {
                 )
                 : 1;
             if (nearScale < 1) nearFadeLive = true;
+            const pulseScale = this._pulseScale(levelId);
             node.group.scale.setScalar(
-                baseScale * hoverScale * quenchScale * nearScale * horizonWeight * this._pulseScale(levelId),
+                baseScale * hoverScale * quenchScale * nearScale * horizonWeight * pulseScale,
             );
             if (node.innerMesh) {
                 node.innerMesh.visible = chapterOneQuench < 0.92;
@@ -1510,7 +1529,8 @@ export class LevelNodeManager {
                 idx,
                 isLocked ? 1.0 : 0.0,
                 isHovered + (isSelected * 2),
-                isCurrent,
+                // The excess above 1 is the swell at the arrival of the light.
+                isCurrent * (pulseScale > 1 ? 1 + (pulseScale - 1) * this._pulse.light : 1),
                 isCompleted ? 1.0 : 0.0,
             );
 
@@ -1558,7 +1578,7 @@ export class LevelNodeManager {
     pulseNode(levelId, durationMs = 620, amount = 0.16) {
         if (!this.nodes.has(levelId) || !(durationMs > 0)) return;
         this._pulse = {
-            levelId, startedAt: performance.now(), durationMs, amount,
+            levelId, startedAt: performance.now(), durationMs, amount, light: flashScale(),
         };
         this._markUploadDirty();
     }
@@ -1581,7 +1601,7 @@ export class LevelNodeManager {
      */
     landStars(levelId) {
         if (!this.nodes.has(levelId)) return;
-        this._starLanding = { levelId, startedAt: performance.now() };
+        this._starLanding = { levelId, startedAt: performance.now(), light: flashScale() };
         this._markUploadDirty();
     }
 
@@ -1747,22 +1767,27 @@ export class LevelNodeManager {
                 ? performance.now() - this._starLanding.startedAt : null;
             for (let s = 0; s < 3; s += 1) {
                 if (isCompleted) {
-                    // 1 = earned, 2 = still to earn; written only when a slot changes.
+                    // Empty settings are already there when the gate opens.
+                    // Only gold stars fly in. Their brief glint rides the
+                    // same attribute, returning to exactly 1 at rest.
+                    const landing = landingMs !== null && s < stars ? starLandingPose(landingMs, s) : null;
+                    const gleam = landing ? Math.max(0, landing.scale - 1) * this._starLanding.light : 0;
                     const slotState = s < stars ? 1 : 2;
                     const slot = idx * 3 + s;
-                    if (this._starSlotState && this._starSlotState[slot] !== slotState) {
-                        this._starSlotState[slot] = slotState;
-                        starAttr?.setX(slot, slotState === 1 ? 1 : 0);
+                    if (this._starSlotState && (gleam > 0 || this._starSlotState[slot] !== slotState)) {
+                        this._starSlotState[slot] = gleam > 0 ? 0 : slotState;
+                        starAttr?.setX(slot, slotState === 1 ? 1 + gleam : 0);
                         starsChanged = true;
                     }
                     const place = ORB_STAR_SLOTS[s];
-                    const landing = landingMs === null ? null : starLandingPose(landingMs, s);
                     matrix.copy(this.camera.matrixWorld);
-                    matrix.setPosition(this._scratchIndicatorPos.copy(pos)
-                        .addScaledVector(camRight, place.right * glassRadius)
+                    const center = this._scratchIndicatorPos.copy(pos)
+                        .addScaledVector(camRight, place.right * (1 + (landing?.lift ?? 0) * 0.38) * glassRadius)
                         .addScaledVector(camUp, (place.up + (landing?.lift ?? 0)) * glassRadius)
-                        .addScaledVector(toCam, place.toward * glassRadius));
-                    const starScale = ORB_STAR_SIZE * glassRadius * (landing?.scale ?? 1);
+                        .addScaledVector(toCam, place.toward * glassRadius);
+                    const perspective = projectOrbAward(center, camPos, glassRadius);
+                    matrix.setPosition(center);
+                    const starScale = ORB_STAR_SIZE * glassRadius * (landing?.scale ?? 1) * perspective;
                     matrix.scale(scaleVec.set(starScale, starScale, starScale));
                     this.starInstancedMesh.setMatrixAt(idx * 3 + s, matrix);
                 } else {

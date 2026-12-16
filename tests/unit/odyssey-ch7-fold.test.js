@@ -27,6 +27,8 @@ import {
     CH7_FOLD_PLACES,
 } from '../../src/rendering/odyssey/chapter-environments/odyssey-fold-space.tsl.js';
 import { CH7_FOLD_PLACE_BUILDERS } from '../../src/rendering/odyssey/chapter-environments/odyssey-fold-places.tsl.js';
+import { TIDE, TIDE_DAWN } from '../../src/rendering/odyssey/chapter-environments/fold-places/fold-tide.tsl.js';
+import { frameRows } from '../../src/rendering/odyssey/chapter-environments/fold-places/fold-tools.tsl.js';
 import { CH7_CLOSING_SKY } from '../../src/rendering/odyssey/chapter-environments/odyssey-closing-sky.tsl.js';
 import {
     CH7_FOLD_CAGE,
@@ -53,6 +55,14 @@ describe('the fold takes over the hole\'s interior from the closing sky', () => 
     const ch7 = cp[6];
     const span = cp[7] - cp[6];
     const at = (local) => resolveBlackHoleFall(ch7 + (span * local), cp);
+
+    it('puts the first sun on the last point of the closing sky before the room settles', () => {
+        expect(Math.hypot(...TIDE_DAWN)).toBeCloseTo(1, 10);
+        const sun = new THREE.Vector3(...TIDE.sun).normalize();
+        const ray = new THREE.Vector3(...TIDE_DAWN);
+        const frame = new THREE.Matrix3().set(...frameRows(TIDE.frame).flat());
+        expect(ray.applyMatrix3(frame).distanceTo(sun)).toBeLessThan(1e-10);
+    });
 
     it('is nothing at rest and through the plunge, and begins only once the eye is inside', () => {
         expect(blackHoleFallAtRest().fold).toBe(0);
@@ -290,6 +300,23 @@ describe('a hypercube round every orb inside the hole (step 4)', () => {
         expect(degree.every((d) => d === 4)).toBe(true);
     });
 
+    it('carries one wave through all four edges at each corner, including the next cage', () => {
+        const cages = createFoldHypercubes({ count: 2 });
+        const reach = cages.mesh.geometry.getAttribute('aReach');
+        const stride = HYPERCUBE_EDGES.length * 4;
+        const distance = (corner) => corner.toString(2).replaceAll('0', '').length;
+        try {
+            HYPERCUBE_EDGES.forEach(([a, b], i) => {
+                for (const base of [i * 4, stride + i * 4]) {
+                    expect(Array.from(reach.array.slice(base, base + 4)))
+                        .toEqual([distance(a), distance(a), distance(b), distance(b)]);
+                }
+            });
+        } finally {
+            cages.dispose();
+        }
+    });
+
     it('turns through the fourth dimension: its projection breathes, bounded, and is a cube at rest', () => {
         const extent = (t) => Math.max(...hypercubeEdges(t, 1).flat().map(Math.abs));
         expect(extent(0)).toBeCloseTo(1, 9);
@@ -316,6 +343,22 @@ describe('a hypercube round every orb inside the hole (step 4)', () => {
         // Orb 51 (the lattice) is caged in gold.
         const gold = mid.find((c) => c.id === 51).colour;
         expect(gold.r).toBeGreaterThan(gold.b);
+    });
+
+    it('holds the last cube through the paint stop and clears it before the hall', () => {
+        const rig = createOdysseyCameraRig();
+        const { cp } = rig;
+        const paint = (rig.parkOf(56) - cp[6]) / (cp[7] - cp[6]);
+        const hall = CH7_FOLD_ROOMS.at(-1).exitAt;
+        const cages = (local) => foldHypercubeCages(
+            1,
+            { x: 0, y: 0, z: 0 },
+            (id) => (id === 56 ? { x: 0, y: 0, z: -14 } : null),
+            local,
+        );
+        expect(cages(paint)[0].presence).toBeGreaterThan(0.7);
+        expect(cages((paint + CH7_FOLD_CAGE.outTo) / 2)[0].presence).toBeLessThan(0.5);
+        expect(cages(hall)).toHaveLength(0);
     });
 
     it('draws as additive light that writes no alpha and no depth', () => {

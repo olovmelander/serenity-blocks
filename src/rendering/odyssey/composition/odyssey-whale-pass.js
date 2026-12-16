@@ -30,7 +30,7 @@
 import * as THREE from 'three/webgpu';
 import {
     abs, attribute, cameraPosition, clamp, dot, float, length, max, mix, normalView, normalWorld, normalize,
-    oneMinus, positionWorld, pow, smoothstep, uniform, vec3,
+    oneMinus, positionGeometry, positionWorld, pow, sin, smoothstep, uniform, vec3,
 } from 'three/tsl';
 import { loadOdysseyGltfCached } from '../chapter-environments/shared/odyssey-gltf-loader.js';
 import { getChapter2CreatureAssetById } from '../chapter-environments/shared/chapter-02-creature-assets.js';
@@ -39,7 +39,7 @@ import { behindSteamDepth, steamVeilWeight } from './odyssey-steam-quench.js';
 import {
     OCEAN_ROAM, roamAt, roamHeading, roamLane, softLimit, stepRoamArrival,
 } from './odyssey-ocean-roam.js';
-import { oceanLifeDrawn } from './odyssey-through-surface.js';
+import { oceanLifeDrawn, oceanSkinLight } from './odyssey-through-surface.js';
 import {
     WHALE_BEND_BONES, WHALE_FLIPPER_BONES, WHALE_SWIM, whaleBend, whaleClipRate,
 } from './odyssey-whale-swim.js';
@@ -103,7 +103,7 @@ function bindPoseBounds(model) {
  * distance already uses (fade 0 = pure water colour, and the group is hidden there), which keeps
  * the pair in the opaque queue: early-Z, no blend, no sort.
  */
-function createWhaleMaterial(uWater, uFade) {
+function createWhaleMaterial(uWater, uFade, uTime) {
     const material = new THREE.MeshBasicNodeMaterial();
     const nW = normalize(normalWorld);
     const belly = clamp(nW.y.negate(), 0.0, 1.0);
@@ -122,6 +122,16 @@ function createWhaleMaterial(uWater, uFade) {
     body = mix(body, vec3(0.22, 0.36, 0.42).mul(belly.mul(0.35).add(0.65)), white).mul(open);
     body = body.add(vec3(0.50, 0.80, 0.90).mul(fres).mul(towardSurface.mul(0.6).add(0.25)).mul(0.5));
     const dist = length(positionWorld.sub(cameraPosition));
+    // Ventral pleats follow the bind pose and narrow towards the chin.
+    // Fade their contrast before a groove falls below a pixel.
+    const throat = smoothstep(-0.02, -0.24, positionGeometry.z)
+        .mul(smoothstep(-0.52, -0.46, positionGeometry.z)).mul(marks.y).mul(belly);
+    const pleat = sin(positionGeometry.x.mul(298).mul(positionGeometry.z.mul(-1.32).add(0.82)));
+    const ridges = throat.mul(smoothstep(158, 62, dist)).mul(pleat.mul(0.12).sub(0.11));
+    const bands = oceanSkinLight(positionWorld, uTime);
+    const skim = clamp(nW.x.mul(0.51).sub(nW.z.mul(0.43)).add(nW.y.mul(0.45)).add(0.53), 0, 1);
+    body = body.mul(ridges.add(1).mul(skim.mul(0.48).add(0.72)))
+        .add(vec3(0.18, 0.41, 0.50).mul(bands).mul(skim).mul(white.mul(0.58).add(0.34)));
     const haze = smoothstep(30.0, 360.0, dist).mul(0.88);
     material.colorNode = mix(body, uWater, max(haze, oneMinus(uFade)));
     // Behind the 1->2 steam while it is up: it arrives there, never through it.
@@ -146,7 +156,8 @@ export function createWhalePass({ seaLevel }) {
     group.visible = false;
     const uWater = uniform(new THREE.Color(...oceanHazeColour(0)));
     const uFade = uniform(0);
-    const material = createWhaleMaterial(uWater, uFade);
+    const uTime = uniform(0);
+    const material = createWhaleMaterial(uWater, uFade, uTime);
     const actors = [];
     let ready = false;
     let loaded = false;
@@ -271,6 +282,7 @@ export function createWhalePass({ seaLevel }) {
             // The water's colour at the camera's depth, from the world's own depth arc (turquoise
             // near the surface, blue-black in the abyss), so the pair dissolves into the water
             // actually around it.
+            uTime.value = time;
             uWater.value.setRGB(...oceanHazeColour(depth, hazeColour));
 
             // Under a thick veil of the 1->2 steam the pair is already here when it clears.

@@ -25,6 +25,7 @@ import {
     positionGeometry,
     screenSize,
     sin,
+    smoothstep,
     uniform,
     uv,
     varying,
@@ -126,6 +127,7 @@ export function createNeonLanterns(N) {
     const ign = neonIgnition(N, centre);
     const flicker = sin(N.uTime.mul(c.w.mul(9.0).add(3.0)).add(c.w.mul(40.0))).mul(0.05).add(0.95);
     // A lantern is warm paper lit from inside; a cable segment only catches a little of it.
+    const visibleBody = varying(smoothstep(4, 12, sizePx).mul(float(1).sub(cable)), 'vLampBody');
     const gain = mix(float(1.25), float(0.05), cable).mul(ign.level.mul(0.5).add(0.5)).mul(flicker);
     const vLight = varying(
         c.rgb.mul(gain).mul(float(1.0).sub(air.amount.mul(0.9))).mul(neonPortalMask(N, centre)),
@@ -152,7 +154,13 @@ export function createNeonLanterns(N) {
         const r2 = d.dot(d);
         const g = exp(r2.mul(-9.0)).mul(1.6).add(exp(r2.mul(-2.6)).mul(0.25)).sub(0.02)
             .max(0.0);
-        return vec4(vLight.mul(g).mul(uOpacity).mul(N.seamReveal), 0.0);
+        // When the string passes close, resolve a ribbed lantern and its
+        // narrow brass caps. At a distance keep a single filtered point.
+        const shell = float(1).sub(smoothstep(0.24, 0.34, d.x.mul(d.x).mul(1.54).add(d.y.mul(d.y))));
+        const ribs = sin(d.y.mul(35)).mul(0.125).add(0.89);
+        const cap = float(1).sub(smoothstep(0.36, 0.48, d.y.abs()));
+        const body = shell.mul(ribs).mul(cap).mul(0.94).add(g.mul(0.48));
+        return vec4(vLight.mul(mix(g, body, visibleBody)).mul(uOpacity).mul(N.seamReveal), 0.0);
     })();
     material.uniforms = { uOpacity };
 

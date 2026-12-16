@@ -31,8 +31,10 @@ import {
     exp,
     float,
     fract,
+    fwidth,
     length,
     max,
+    mix,
     modelViewMatrix,
     normalGeometry,
     normalize,
@@ -51,6 +53,7 @@ import { STREET_Y, mulberry32 } from './odyssey-neon-city-plan.js';
 import {
     neonCityPos, neonGlow, neonIgnition, neonPortalMask,
 } from './odyssey-neon-light.tsl.js';
+import { MERIDIANS, PARALLELS, RELIEF } from './odyssey-projected-earth.js';
 import { latticeNoise3 } from './odyssey-lattice-noise.js';
 
 function quadGeometry(count, attributes, corners = [-1, -1, 1, 1]) {
@@ -253,10 +256,15 @@ export function createNeonSearchlights(N, lamps) {
     const dir = vec3(sin(bearing).mul(cos(elevation)), sin(elevation), cos(bearing).mul(cos(elevation)).negate());
     const along = positionGeometry.y;
     const onAxis = lampPos.xyz.add(dir.mul(along.mul(lampPos.w)));
-    const side = normalize(cross(dir, onAxis.sub(N.camCity)));
+    const axis = cross(dir, onAxis.sub(N.camCity));
+    const side = axis.div(max(length(axis), 1e-4));
     const width = along.mul(64.0).add(2.6);
     const point = onAxis.add(side.mul(positionGeometry.x.mul(width)));
     material.vertexNode = cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(point, 1.0));
+    // A widening quad interpolates a plain U differently in its two
+    // triangles. Interpolate metres off axis, then divide by the local
+    // radius. Both sides of the diagonal now share one falloff.
+    const vLamp = varying(vec2(positionGeometry.x.mul(width).mul(2), width), 'vLampSection');
     const ign = neonIgnition(N, lampPos.xyz);
     const vGain = varying(
         ign.level.mul(N.seamReveal).mul(N.sky.dawn.mul(-0.85).add(1.0)).mul(N.uEnergy.mul(0.3).add(0.8))
@@ -265,12 +273,15 @@ export function createNeonSearchlights(N, lamps) {
     );
     material.outputNode = Fn(() => {
         const st = uv();
-        const across = st.x.sub(0.5).mul(2.0);
-        const profile = exp(across.mul(across).mul(-3.2));
+        const across = vLamp.x.div(max(0.001, vLamp.y));
+        const edge = float(1).sub(smoothstep(0.58, 1, abs(across)));
+        const profile = exp(across.mul(across).mul(-3.2)).mul(edge);
+        const haze = sin(st.y.mul(24).add(across.mul(2)).sub(N.uTime.mul(0.47))).mul(0.09).add(0.91);
         const run = smoothstep(0.0, 0.03, st.y).mul(float(1.0).sub(st.y)).mul(float(1.0).sub(st.y));
         // The beam is narrow at the lamp, so brighter there: its light is spread as it widens.
         const spread = float(1.0).div(st.y.mul(9.0).add(1.0)).add(0.12);
-        return vec4(vec3(0.62, 0.8, 1.0).mul(profile).mul(run).mul(spread)
+        return vec4(vec3(0.62, 0.8, 1.0).mul(profile).mul(haze).mul(run)
+            .mul(spread)
             .mul(0.34)
             .mul(vGain)
             .mul(uOpacity), 0.0);
@@ -464,24 +475,36 @@ export function createNeonHologram(N, seat) {
     // The globe.
     const globe = additive('odyssey-neon-hologram-globe');
     const pcGlobe = neonCityPos(N, 'vHoloPos');
-    const nGlobe = varying(normalGeometry, 'vHoloNormal');
+    // Spin the mesh, its lines of latitude and the Chapter 6 topography
+    // together. The projection needs no globe texture or per-frame CPU work.
+    const altitude = varying(attribute('aRelief', 'float'), 'vHoloHeight');
+    const turn = N.uTime.mul(0.035);
+    const p = positionGeometry;
+    globe.material.positionNode = vec3(
+        p.x.mul(cos(turn)).sub(p.z.mul(sin(turn))),
+        p.y,
+        p.z.mul(cos(turn)).add(p.x.mul(sin(turn))),
+    );
     globe.material.outputNode = Fn(() => {
-        const n = normalize(nGlobe).toVar();
+        const n = normalize(pcGlobe.sub(vec3(seat.x, seat.y, seat.z))).toVar();
         const st = uv();
         const view = normalize(N.camCity.sub(pcGlobe));
         const facing = clamp(dot(n, view), 0.0, 1.0);
         const rim = float(1.0).sub(facing);
-        // Land: a coarse noise over the turning sphere, drawn as rows of dots; sea: faint grid.
-        const turn = N.uTime.mul(0.035);
-        const land = smoothstep(0.52, 0.56, latticeNoise3(vec3(
-            n.x.mul(cos(turn)).add(n.z.mul(sin(turn))).mul(2.1).add(7.0),
-            n.y.mul(2.6).add(3.0),
-            n.z.mul(cos(turn)).sub(n.x.mul(sin(turn))).mul(2.1).add(5.0),
-        )));
-        const rows = smoothstep(0.25, 0.4, abs(fract(st.y.mul(46.0)).sub(0.5)));
+        const footprint = fwidth(st).toVar();
+        const edge = max(fwidth(altitude).mul(0.65), 0.012);
+        const land = smoothstep(edge.negate(), edge, altitude);
+        const shore = float(1).sub(smoothstep(0, edge.add(0.019), abs(altitude)));
+        // Resolve a fine dot pattern into narrow rows and finally into its
+        // area average instead of aliasing at a distance or near the poles.
+        const row = smoothstep(0.25, 0.4, abs(fract(st.y.mul(46)).sub(0.5)));
+        const dotX = smoothstep(0.02, 0.21, abs(fract(st.x.mul(84)).sub(0.5)));
+        const rows = mix(row, float(0.35), smoothstep(0.24, 0.67, footprint.y.mul(46)))
+            .mul(mix(dotX, float(0.77), smoothstep(0.22, 0.65, footprint.x.mul(84))));
+        const gridField = abs(fract(st.mul(vec2(12, 8))).sub(0.5));
         const grid = max(
-            float(1.0).sub(smoothstep(0.0, 0.03, abs(fract(st.x.mul(12.0).add(turn.mul(1.9))).sub(0.5)))),
-            float(1.0).sub(smoothstep(0.0, 0.04, abs(fract(st.y.mul(8.0)).sub(0.5)))),
+            float(1).sub(smoothstep(0, 0.037, gridField.x)),
+            float(1).sub(smoothstep(0, 0.048, gridField.y)),
         );
         // A scan line climbing the globe.
         const scan = exp(abs(fract(st.y.sub(N.uTime.mul(0.09))).sub(0.5)).mul(-22.0));
@@ -491,15 +514,19 @@ export function createNeonHologram(N, seat) {
         // glass spheres are the orbs: a bright rose rim all round its edge and a lit fill. It is a
         // projection now: its lines and its land's dots, a faint rim, the scan lines of a picture
         // drawn in light, and nothing between them.)
-        const interlace = step(0.5, fract(st.y.mul(140.0).add(N.uTime.mul(1.3)))).mul(0.45).add(0.55);
-        const light = cyan.mul(land.mul(rows).mul(0.75).add(grid.mul(0.42)).add(scan.mul(0.35)))
+        const lines = sin(st.y.mul(140 * Math.PI * 2).add(N.uTime.mul(8.17)));
+        const interlace = mix(lines, float(0), smoothstep(0.24, 0.55, footprint.y.mul(140))).mul(0.21).add(0.79);
+        const light = cyan.mul(land.mul(rows).mul(0.91).add(grid.mul(0.36)).add(scan.mul(0.32)))
+            .add(vec3(0.48, 0.93, 1).mul(shore).mul(scan.mul(0.53).add(0.3)))
             .mul(interlace)
-            .add(rose.mul(rim.mul(rim).mul(rim).mul(0.22)));
+            .add(rose.mul(rim.mul(rim).mul(rim).mul(0.16)));
         return vec4(light.mul(facing.mul(0.35).add(0.65)).mul(0.85).mul(live).mul(breath)
             .mul(globe.uOpacity), 0.0);
     })();
     globe.material.side = THREE.FrontSide;
-    const globeMesh = new THREE.Mesh(new THREE.SphereGeometry(seat.radius, 40, 24), globe.material);
+    const sphere = new THREE.SphereGeometry(seat.radius, MERIDIANS, PARALLELS);
+    sphere.setAttribute('aRelief', new THREE.BufferAttribute(Float32Array.from(RELIEF, (h) => h / 254), 1));
+    const globeMesh = new THREE.Mesh(sphere, globe.material);
     globeMesh.name = 'neon-hologram-globe';
     globeMesh.renderOrder = 15;
     group.add(globeMesh);
@@ -528,7 +555,9 @@ export function createNeonHologram(N, seat) {
         const st = uv();
         const lines = step(0.5, fract(st.y.mul(26.0).sub(N.uTime.mul(0.6))));
         const fade = st.y.mul(float(1.0).sub(st.y)).mul(4.0);
-        return vec4(vec3(0.1, 0.8, 1.0).mul(lines.mul(0.5).add(0.5)).mul(fade).mul(0.035)
+        const ray = sin(st.x.mul(22 * Math.PI).sub(N.uTime.mul(1.7))).mul(0.5).add(0.5);
+        const shaft = ray.mul(ray).mul(ray).mul(0.065).add(0.021);
+        return vec4(vec3(0.1, 0.8, 1.0).mul(lines.mul(0.27).add(0.73)).mul(fade).mul(shaft)
             .mul(live)
             .mul(breath)
             .mul(cone.uOpacity), 0.0);

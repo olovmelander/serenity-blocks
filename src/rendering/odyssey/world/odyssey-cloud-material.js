@@ -149,6 +149,9 @@ export function createCloudMaterial(ctx) {
             const seed = vForm.w.toVar();
             const still = vec3(seed.mul(17.3), seed.mul(5.1), seed.mul(41.7)).toVar();
             const lift = ctx.uTime.mul(L.rise).div(W).toVar();
+            // The tops shear gently downwind relative to the rising billows.
+            // Keep the displacement periodic and bounded on long visits.
+            const shear = ctx.uTime.mul(0.17).add(seed.mul(6.28318)).sin().mul(0.093);
             const metric = min(tall, float(1)).toVar();
             // A pixel's size here sets the shortest step, so a far cloud takes few.
             const footprint = tIn.mul(0.0011).div(W).toVar();
@@ -189,7 +192,8 @@ export function createCloudMaterial(ctx) {
                     dist.subAssign(big.sub(0.46).mul(L.carve * 2));
                     if (ctx.fineOn) {
                         If(fineOn.greaterThan(0.02).and(dist.lessThan(band.add(L.fineCarve))), () => {
-                            const n2 = texture3D(ctx.volumes.billow, at.mul(L.fine).add(vec3(0, lift.mul(-2.1), 0)), 0).toVar();
+                            const drift = vec3(shear.mul(p.y), lift.mul(-2.1), shear.mul(-0.4));
+                            const n2 = texture3D(ctx.volumes.billow, at.mul(L.fine).add(drift), 0).toVar();
                             const small = n2.r.mul(0.62).add(n2.g.mul(0.38)).toVar();
                             dist.subAssign(small.sub(0.46).mul(L.fineCarve * 2).mul(fineOn));
                             relief.assign(mix(big, small, fineOn.mul(0.34)));

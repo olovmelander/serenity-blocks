@@ -1,11 +1,12 @@
 /* eslint-disable import/no-unresolved, import/no-extraneous-dependencies */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, If, abs, attribute, clamp, dot, exp, float, length, max, mix, positionLocal, sin, smoothstep,
+    Fn, If, abs, attribute, clamp, dot, exp, float, fwidth, length, max, mix, positionLocal, sin, smoothstep,
     texture, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { ODYSSEY_MASSIFS } from './odyssey-world-height.js';
 import { ODYSSEY_WORLD_SUN } from '../chapter-environments/shared/chapter-profile.js';
+import { SKY_BANKS, skyBanksAt } from '../composition/odyssey-earth-weather.tsl.js';
 import { ODYSSEY_EVENING_U } from './odyssey-evening.js';
 
 /**
@@ -40,8 +41,8 @@ export const ODYSSEY_CLOUD_SEA = Object.freeze({
     amp: 120,
     base: 486,
     /** Downwind, and how fast the floor flows (u/s). */
-    wind: Object.freeze([-0.928, -0.373]),
-    speed: 5.5,
+    wind: SKY_BANKS.wind,
+    speed: SKY_BANKS.speed,
     centre: Object.freeze({ x: HERO.x, z: HERO.z }),
     /**
      * THE CLEAR AIR: no cloud within `clear[0]` of the summit's axis (the mountain, and the rail up its face),
@@ -64,9 +65,9 @@ export const ODYSSEY_CLOUD_SEA = Object.freeze({
     /** How softly it ends (shares of firmness), and from very high. */
     edge: 0.17,
     edgeHigh: 0.34,
-    /** From very high it eases into one soft bright sheet, as the Earth's own weather looks. */
+    /** Above the towers the bed resolves into the nearer bands of the planet's weather. */
     soften: Object.freeze([1.5, 4.6]),
-    softTops: 0.94,
+    softTops: 0.57,
     /** How far its own light is drawn toward its mean: a bed is calm. */
     calm: 0.46,
     /** The small billows read on it up close: how much finer, how strong, to what range (u). */
@@ -155,13 +156,16 @@ function buildSeaGeometry(segments, rings) {
  * @param {{prepare: Function, light: Function}} kit.light the clouds' light (the renderer's skyCloudLight)
  * @param {(colour: object) => object} kit.toCloudOutput
  * @param {object} kit.aerialK the air's density
+ * @param {object} [kit.time] the same seconds as the Earth's weather
+ * @param {object} [kit.cloudsAway] distance through the last part of the climb
  * @param {object} [kit.climb] 1 / the world group's scale
  * @param {((xz: object) => object)|null} [kit.cloudShadowLight]
  * @param {'high'|'low'} [kit.quality]
  * @param {boolean} [kit.load] fetch the plate
  */
 export function createOdysseyCloudSea({
-    cameraPosition, skyAirAt, light, toCloudOutput, aerialK, climb = float(1), cloudShadowLight = null, quality = 'high', load = true,
+    cameraPosition, skyAirAt, light, toCloudOutput, aerialK, climb = float(1),
+    time: clock = float(0), cloudsAway = float(0), cloudShadowLight = null, quality = 'high', load = true,
 }) {
     const S = ODYSSEY_CLOUD_SEA;
     const E = ODYSSEY_EVENING_U;
@@ -258,12 +262,24 @@ export function createOdysseyCloudSea({
         const wp = vWorld.toVar();
         const xz = wp.xz.toVar();
         // (A bed is soft: read a mip down, three from high, so what is drawn of it is swells and not ripples.)
-        const tex = texture(plate, plateUv(xz)).bias(fromHigh.mul(1.8).add(1.2)).toVar();
+        const tex = texture(plate, plateUv(xz)).bias(fromHigh.mul(0.35).add(1.2)).toVar();
         const fine = texture(plate, plateUv(xz).mul(S.detail.scale).add(vec2(0.31, 0.17))).toVar();
         const region = texture(plate, regionUv(xz)).level(3).a.toVar();
         const firm = texture(plate, plateUv(xz)).level(fromHigh.mul(2)).a.toVar();
         const cover = coverAt(xz, region).toVar();
         const stand = standing(firm, cover).toVar();
+        const span = length(fwidth(xz)).toVar();
+        const side = float(0).toVar();
+        const crest = float(0).toVar();
+        const banks = smoothstep(1.24, 3.65, climb).toVar();
+        If(banks.greaterThan(0), () => {
+            const field = skyBanksAt(xz, clock, span, E.sunDir.xz);
+            const reach = smoothstep(2450, 9200, length(xz.sub(cameraPosition.xz)));
+            const open = reach.mul(0.55).add(0.36).mul(banks);
+            stand.mulAssign(mix(float(1), field.body, open));
+            side.assign(field.facing.mul(banks));
+            crest.assign(field.crest.mul(banks));
+        });
         const to = wp.sub(cameraPosition).toVar();
         const dist = length(to).toVar();
         const dir = to.div(max(dist, float(0.001))).toVar();
@@ -284,7 +300,10 @@ export function createOdysseyCloudSea({
             .mul(E.dusk.mul(4).clamp(0, 1));
         // (From very high the drifting shadows are specks: they go with the forms.)
         const drifting = cloudShadowLight && !lean ? mix(cloudShadowLight(xz).mul(0.5).add(0.5), float(1), fromHigh) : float(1);
-        const billow = fine.g.sub(0.42).mul(S.detail.gain).mul(near).toVar();
+        // The small rolls travel over the larger sculpt. Let them read on
+        // the nearer banks below the last orb, then blend to orbital scale.
+        const grains = mix(fine.g, fine.b, float(0.27)).sub(0.47);
+        const billow = grains.mul(S.detail.gain * 1.35).mul(max(near, float(0.56).mul(float(1).sub(fromHigh)))).toVar();
         // From high and far the forms are pixels: the light goes to its own mean.
         const flat = max(fromHigh.mul(S.softTops), smoothstep(float(3000), float(9000), dist.div(climb)).mul(0.35).add(S.calm)).toVar();
         const sun = mix(tex.g, float(0.58), flat).add(billow.mul(tex.g.add(0.25)))
@@ -295,6 +314,7 @@ export function createOdysseyCloudSea({
         const col = vec3(light.light(kit, {
             sun,
             sky: mix(tex.b, float(0.8), flat).add(billow.mul(0.3)).clamp(0, 1),
+            bed: true,
             ground: float(0.08),
             body: stand,
             h: clamp(tex.r.mul(1.4), 0, 1),
@@ -303,7 +323,21 @@ export function createOdysseyCloudSea({
             dens: stand.mul(0.7).add(0.3),
             eaten: float(1).sub(stand).mul(0.7),
         })).toVar();
+        // Last light catches the tops while the troughs go violet. The
+        // mountain's own shadow cuts through it. Let it go with the relief.
+        const lastLight = E.dusk.mul(float(1).sub(flat.mul(0.91))).mul(1.56).clamp(0, 1);
+        // Leave the highest lit edges warm while the thicker lower
+        // deck takes the sky's violet. Follow the moving mountain shadow.
+        const face = smoothstep(float(0.29), float(0.81), sun.add(tex.r.sub(0.5).mul(0.58)).add(billow.mul(0.38)));
+        const cap = smoothstep(float(0.45), float(0.81), tex.r.add(billow)).mul(face);
+        col.mulAssign(mix(vec3(1), mix(vec3(0.36, 0.42, 0.82), vec3(1.27, 0.94, 0.79), face), lastLight));
+        col.addAssign(vec3(0.32, 0.125, 0.042).mul(cap).mul(lastLight));
         // THE GLORY: rings round the antisolar point, red outermost.
+        // Last sun along the sheared shoulders, skylight in the channels.
+        const shoulder = clamp(side.mul(0.5).add(crest.mul(0.35)).add(0.36), 0, 1);
+        col.mulAssign(mix(vec3(1), mix(vec3(0.4, 0.47, 0.8), vec3(1.36, 1.06, 0.96), shoulder), banks));
+        col.addAssign(vec3(0.23, 0.13, 0.07).mul(crest).mul(shoulder));
+
         If(E.glory.greaterThan(0.001), () => {
             const G = S.glory;
             const theta = dot(dir, E.antiDir).clamp(-1, 1).acos().mul(57.29578)
@@ -325,7 +359,13 @@ export function createOdysseyCloudSea({
         const hazeW = clamp(float(1).sub(exp(dist.mul(aerialK).negate())), 0, 0.82).mul(0.42);
         const farW = smoothstep(float(5200), float(8600), dist.div(climb));
         const aired = mix(col, skyAirAt(dir), max(hazeW, farW));
-        const alpha = stand.mul(mix(float(0.55), float(1), smoothstep(float(0.0), float(0.55), stand))).toVar();
+        // The distant wisps belong to the weather below first. Only the thick
+        // banks near the mountain retain relief at the end of the climb.
+        const reach = smoothstep(2800, 9700, dist);
+        const intact = smoothstep(0.07, 0.98, banks.mul(reach).mul(0.94)).oneMinus();
+        const last = smoothstep(crest.mul(0.24), crest.mul(0.31).add(0.69), cloudsAway).oneMinus();
+        const alpha = stand.mul(mix(float(0.55), float(1), smoothstep(float(0.0), float(0.55), stand)))
+            .mul(intact).mul(last).toVar();
         return vec4(toCloudOutput(aired).mul(alpha), alpha);
     })();
     material.colorNode = vec3(0);

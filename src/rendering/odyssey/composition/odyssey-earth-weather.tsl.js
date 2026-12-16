@@ -26,6 +26,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
+    If,
     atan,
     clamp,
     cos,
@@ -39,11 +40,13 @@ import {
     length,
     log,
     max,
+    mix,
     normalize,
     select,
     smoothstep,
     sqrt,
     texture,
+    uniform,
     vec2,
     vec3,
 } from 'three/tsl';
@@ -171,6 +174,94 @@ function cycloneAt(s, cy, time) {
 }
 
 /**
+ * Sky's wind carries the small banks out into the planet's weather. Both the close
+ * relief and the Earth below it read this field in unscaled world units. The wind
+ * moves the samples, never the camera. The two passes share the weather texture.
+ */
+export const SKY_BANKS = Object.freeze({
+    wind: Object.freeze([-0.928, -0.373]),
+    speed: 5.5,
+    towerCount: 9,
+    height: 260, // mean top above sea level, in world units
+    arrive: Object.freeze([960, 2250]),
+    recede: Object.freeze([7500, 18700]),
+    reach: Object.freeze([9700, 35500]),
+});
+
+// Each of the nine cumulus towers keeps its foot in the low-resolution field.
+// Use the full simulation, including culled clouds. A hidden tower can still
+// light a bank, and this continues after the last volume stops drawing.
+const towers = Array.from({ length: SKY_BANKS.towerCount }, () => uniform(new THREE.Vector4(0, 0, 0, 0)));
+
+export function updateSkyBanks(states) {
+    let count = 0;
+    for (const s of states) {
+        if (s.role !== 'giant') continue;
+        if (count === towers.length) break;
+        // The reach is squared in the shader. Life includes the erosion at
+        // either end of the lane, so a wrap never teleports a footprint.
+        towers[count].value.set(s.x, s.z, 1 / (0.73 * s.w), s.cover * (1 - s.eaten));
+        count += 1;
+    }
+    for (let i = count; i < towers.length; i += 1) towers[i].value.set(0, 0, 0, 0);
+}
+
+/** Pixel span in world units. Explicit mip levels keep the small curls quiet at grazing angles. */
+export function skyBanksAt(xz, time, span, sunXZ) {
+    const S = SKY_BANKS;
+    const wind = vec2(...S.wind);
+    const p = xz.sub(wind.mul(time.mul(S.speed))).toVar();
+    const tex = getEarthWeatherTexture();
+    const lod = span.mul(EARTH_WEATHER_NOISE.size * 0.43).max(1).log2().toVar();
+    const sample = (q, width) => texture(tex, q.div(width)).level(lod.sub(Math.log2(width)).max(0));
+    // Broad lanes strung out along the wind. Their drift bends the smaller
+    // cells, which in turn disturb the fringe of each bank.
+    const lane = vec2(dot(p, wind).mul(0.54), dot(p, vec2(-S.wind[1], S.wind[0])));
+    const band = sample(lane, 22300).toVar();
+    const patch = p.add(band.ar.sub(vec2(0.5, 0.66)).mul(630)).toVar();
+    const tuft = sample(patch, 5910).toVar();
+    const fibre = vec2(p.y, p.x.negate()).add(tuft.ar.mul(148)).toVar();
+    const curl = sample(fibre, 1150).toVar();
+    const core = float(0).toVar();
+    const lee = float(0).toVar();
+    If(dot(xz, xz).lessThan(8400 * 8400), () => {
+        const foot = xz.add(tuft.ra.sub(vec2(0.66, 0.5)).mul(460));
+        for (const tower of towers) {
+            const d = foot.sub(tower.xy).mul(tower.z).toVar();
+            const under = dot(d, d).oneMinus().toVar();
+            core.assign(max(core, under.mul(tower.w)));
+            // A second lobe, a tower radius away from the setting sun.
+            const shadow = under.sub(dot(d, sunXZ).mul(1.86)).sub(0.86);
+            lee.assign(max(lee, shadow.mul(tower.w)));
+        }
+        const near = smoothstep(6650, 8400, length(xz)).oneMinus();
+        core.mulAssign(near);
+        lee.mulAssign(near);
+    });
+    const ridge = band.a.sub(0.52).mul(0.98).add(band.r.sub(0.66).mul(0.43));
+    const depth = ridge.add(tuft.r.sub(0.66).mul(0.68)).add(curl.r.sub(0.66).mul(0.54))
+        .sub(smoothstep(0.02, 0.19, band.b).oneMinus().mul(0.08)).toVar();
+    depth.assign(max(depth, core.mul(0.63).sub(0.31).add(tuft.r.sub(0.66).mul(0.59))
+        .add(curl.r.sub(0.66).mul(0.4))));
+    const edge = span.mul(0.00029).add(0.039).min(0.22);
+    const body = smoothstep(edge.negate(), edge, depth).toVar();
+    const crest = smoothstep(-0.02, 0.27, depth).toVar();
+    // Two scales of sunward difference. The broader lobe casts a shadow
+    // into the gaps beneath it, while the little curls catch the last sun.
+    const rise = tuft.r.sub(sample(patch.add(sunXZ.mul(195)), 5910).r).toVar();
+    const lip = curl.r.sub(sample(fibre.add(vec2(sunXZ.y, sunXZ.x.negate()).mul(33)), 1150).r);
+    const facing = rise.mul(3.2).add(lip.mul(3.8)).add(crest.mul(0.28)).sub(0.23)
+        .add(core.mul(0.41))
+        .sub(lee.mul(0.76))
+        .clamp(-1, 1)
+        .toVar();
+    const shade = max(lee, smoothstep(-0.10, 0.18, depth.sub(rise.mul(0.84))));
+    return {
+        body, crest, facing, shade,
+    };
+}
+
+/**
  * The weather at a point of the Earth, inside a Fn.
  * @param {object} c
  * @param {*} c.N the point's unit normal (the eye's frame), a var
@@ -183,6 +274,7 @@ function cycloneAt(s, cy, time) {
  * @param {*} c.track the weather's slide with the eye's travel (a uniform vec3, cells)
  * @param {*} c.time the clock (a uniform, seconds)
  * @param {number} c.cloudHeight the cloud layer's height (radii): its shadows' length at a low sun
+ * @param {object} [c.local] Ray and eye in Sky's units, while the nearby banks are resolvable
  * @param {number} c.cells cells per radian
  * @param {object[]} c.cyclones [{ at: [x, z] cells, radius, arms, pitch, spin }]
  * @returns {{ cover: *, thick: *, veil: *, relief: *, fineRelief: *, shadow: *, storm: *,
@@ -288,6 +380,39 @@ export function earthWeatherAt(c) {
     const puffS = read(W.puff, w.add(step)).r;
     const fineS = read(W.fine, w.add(step.mul(0.18))).r;
     const fineRelief = clamp(puff.r.sub(puffS).mul(4.5).add(fine.r.sub(fineS).mul(2.2)), -1, 1).toVar();
+    // Continue the moving cloud sea beyond the last triangles of its relief.
+    // From orbit the regional front belongs to the planet, under the same sun,
+    // atmospheric column and terminator as the larger weather systems.
+    if (c.local) {
+        const {
+            height, ray, eye, radius, footprint,
+        } = c.local;
+        const S = SKY_BANKS;
+        const visible = smoothstep(...S.arrive, height).mul(smoothstep(...S.recede, height).oneMinus()).toVar();
+        If(visible.greaterThan(0).and(ray.y.lessThan(-0.025)), () => {
+            // Near intersection with the cloud shell, rationalised for low altitudes.
+            const along = ray.y.negate().mul(height.add(radius)).toVar();
+            const gap = height.sub(S.height).mul(height.add(2 * radius + S.height)).toVar();
+            const run = gap.div(along.add(sqrt(max(along.mul(along).sub(gap), 0)))).toVar();
+            const offset = ray.xz.mul(run).toVar();
+            const range = length(offset).toVar();
+            If(range.lessThan(S.reach[1]), () => {
+                const bank = skyBanksAt(eye.add(offset), c.time, footprint, c.sun.xz);
+                const weight = visible.mul(smoothstep(1450, 3150, range))
+                    .mul(smoothstep(...S.reach, range).oneMinus()).toVar();
+                // The finest patches lose contrast first as the cloud
+                // field recedes. Deep, sunlit cells stay resolved longer.
+                const detail = smoothstep(bank.crest.oneMinus().mul(0.22), bank.crest.mul(-0.2).add(0.98), weight);
+                const localCover = bank.body.mul(detail).toVar();
+                shadow.assign(max(shadow, bank.shade.mul(weight).mul(0.72)));
+                const side = localCover.mul(cover.mul(0.7).oneMinus()).toVar();
+                relief.assign(mix(relief, bank.facing, side));
+                fineRelief.assign(mix(fineRelief, bank.facing, side));
+                thick.assign(max(thick, bank.crest.mul(detail)));
+                cover.assign(max(cover, localCover));
+            });
+        });
+    }
     return {
         cover, thick, veil, relief, fineRelief, shadow, storm, sheet, plane: w, billow: puff.r, fineBillow: fine.r,
     };

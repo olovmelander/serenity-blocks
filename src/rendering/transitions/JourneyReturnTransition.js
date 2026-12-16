@@ -539,14 +539,17 @@ export class JourneyReturnTransition {
                 x: board.x + (orb.x - board.x) * slide,
                 y: board.y + (orb.y - board.y) * slide,
             };
-            const open = easeOutCubic(clamp01((q - 0.06) / 0.94));
+            // Let the world emerge from a point at the glass. Leave time
+            // for its reflected edges to separate before the wide reveal.
+            const shell = orb.r * easeOutCubic(clamp01(q / 0.22));
+            const open = easeInOutCubic(clamp01((q - 0.105) / 0.895));
             const reach = portalReach(width, height, orb.x, orb.y);
             return {
                 speed: 1 + q * 1.6,
                 time,
                 center,
                 region: {
-                    kind: 'hole', x: orb.x, y: orb.y, r: orb.r * 0.8 + (reach * 1.06 - orb.r * 0.8) * open,
+                    kind: 'hole', x: orb.x, y: orb.y, r: shell + (reach * 1.06 - shell) * open,
                 },
                 rim: 1 - q * q,
                 bloom: 0.4 * (1 - q) ** 2,

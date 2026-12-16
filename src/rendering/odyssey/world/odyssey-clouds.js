@@ -93,10 +93,15 @@ export function createOdysseyClouds({
 
     /**
      * @param {number} time seconds
-     * @param {THREE.Camera} camera in the world's own frame (the climb shrinks the group: `inFrame` maps it)
+     * @param {THREE.Camera} camera in the world's own frame (the climb shrinks the group, `inFrame` maps it)
+     * @param {boolean} visible whether the volumes draw
+     * @param {object} [evening] gathering of the lower clouds and summit cap
      * @param {(v: THREE.Vector3) => THREE.Vector3} [inFrame] a world position into the group's own frame
+     * @param {Function} [toWorld] the bounding sphere in scene units
+     * @param {number} [climb] height multiplier
+     * @param {number} [cloudsAway] 0..1, handover to orbital weather
      */
-    function update(time, camera, visible, evening = null, inFrame = null, toWorld = null, climb = 1) {
+    function update(time, camera, visible, evening = null, inFrame = null, toWorld = null, climb = 1, cloudsAway = 0) {
         world.climb = climb;
         world.cap = evening?.cap ?? 0;
         gather = evening?.sea ?? 0;
@@ -137,8 +142,16 @@ export function createOdysseyClouds({
             data[o + 5] = s.tall;
             data[o + 6] = s.shape;
             data[o + 7] = s.seed;
-            data[o + 8] = s.eaten + ((1 - away) * (1 - s.eaten));
-            data[o + 9] = s.cover * away;
+            // Once the eye has passed the tops, let each shape's distance
+            // field lose its edges first. The small shelves break up before
+            // the tall, opaque cores. Leave the live foot in states untouched
+            // for the lower resolution weather (also when looking back).
+            const hold = (s.role === 'giant' ? 0.34 : 0.03) + s.seed * 0.18;
+            const age = Math.max(0, (cloudsAway - hold) / (1 - hold));
+            const skin = away * (1 - (0.72 * age * age));
+            const last = Math.max(0, (age - 0.42) / 0.58);
+            data[o + 8] = s.eaten + ((1 - skin) * (1 - s.eaten));
+            data[o + 9] = s.cover * away * (1 - (last * last * (3 - (2 * last))));
             data[o + 10] = s.softness;
             data[o + 11] = s.role === 'wall' ? 1 : 0;
         });

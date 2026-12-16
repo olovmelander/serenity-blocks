@@ -10,7 +10,7 @@ import { getThemeMusic } from '../../core/progression/theme-music-catalog.js';
 import {
     beginChapterArrivalMove, endChapterArrivalMove, landChapterArrivalMove,
 } from '../../rendering/odyssey/odyssey-arrival-move.js';
-import { lightRailAhead } from '../../rendering/odyssey/odyssey-flow-answers.js';
+import { JOURNEY_RIDE_MIN_MS, lightRailAhead } from '../../rendering/odyssey/odyssey-flow-answers.js';
 
 export {
     createOdysseyEntryPresence, cancelOdysseyEntryPresence,
@@ -293,13 +293,15 @@ async function continueWithinChapter(mode, operation) {
     // beneath an opaque cover so a zero-duration seek cannot become a visible jump.
     if (reducedMotion && (!await modal.cover() || !canProceed(mode, operation))) return false;
     // The rail lights up ahead of the ride, and the next orb wakes as the light reaches it.
-    lightRailAhead(mode.boardController, { fromId: operation.previousLevel?.id, toId: nextLevel.id, reducedMotion });
+    if (!operation.railStarted) {
+        lightRailAhead(mode.boardController, { fromId: operation.previousLevel?.id, toId: nextLevel.id, reducedMotion });
+    }
     const traveled = await mode.boardController.travelToLevel(nextLevel.id, {
         pathTravel: true,
         // A floor, not the trip: the board gives a trip through the black hole's plunge its
         // longer time (computeTravelDuration), which a fixed duration here overrode.
         travelDuration: reducedMotion ? 0 : undefined,
-        minTravelDuration: 1500,
+        minTravelDuration: JOURNEY_RIDE_MIN_MS.orb,
         focus: false,
         isCurrent: () => canProceed(mode, operation),
         isPaused: () => modal.dataset.visibilityHeld === 'true' || document.hidden,
@@ -375,7 +377,9 @@ async function continueAcrossChapter(mode, operation) {
     operation.phase = 'chapter-travel';
     modal.setScenic('travel');
     if (reducedMotion && (!await modal.cover() || !canProceed(mode, operation))) return false;
-    lightRailAhead(mode.boardController, { fromId: operation.previousLevel?.id, toId: nextLevel.id, reducedMotion });
+    if (!operation.railStarted) {
+        lightRailAhead(mode.boardController, { fromId: operation.previousLevel?.id, toId: nextLevel.id, reducedMotion });
+    }
     // The crossing lands in a move: the gaze comes round onto the new chapter as its title rises.
     const worldCamera = mode.boardController?.cameraController;
     beginChapterArrivalMove(worldCamera, nextLevel.chapter, { reducedMotion });
@@ -383,7 +387,7 @@ async function continueAcrossChapter(mode, operation) {
         chapterArrival: true,
         // A floor (see the orb-to-orb trip above): the 6 -> 7 crossing runs the whole plunge.
         travelDuration: reducedMotion ? 0 : undefined,
-        minTravelDuration: 2200,
+        minTravelDuration: JOURNEY_RIDE_MIN_MS.chapter,
         focusDuration: reducedMotion ? 0 : 450,
         focus: false,
         isCurrent: () => canProceed(mode, operation),

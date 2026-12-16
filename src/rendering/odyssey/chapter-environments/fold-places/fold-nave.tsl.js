@@ -11,7 +11,7 @@
  * floor (the eye mirrored below it), so the floor's image is the same intersection.
  */
 import {
-    Loop, abs, atan, exp, float, floor, fract, int, length, max, min, mix, select, smoothstep, sqrt, step, vec2, vec3,
+    Loop, abs, atan, exp, float, floor, fract, int, length, max, min, mix, select, sin, smoothstep, sqrt, step, vec2, vec3,
 } from 'three/tsl';
 import { hash21 } from '../shared/odyssey-tsl-noise.js';
 import {
@@ -93,12 +93,16 @@ export function placeNave({
     // ── the walls: clustered shafts at the bays' joints, a tall pointed window in each bay ──
     const wA = zl.mul(V.bay).toVar();
     const wB = hy.sub(W.sill).toVar();
-    const rise = W.spring - W.sill;
     const inWin = windowDistance(wA, wB).toVar();
     const sill = step(0.0, wB).toVar();
     const glass = stroke(inWin, -0.05, aa).mul(sill).toVar();
-    // Its tracery: a mullion up the middle, a bar at the springing, and a rim of lit stone.
-    const bars = max(stroke(abs(wA), 0.022, aa), stroke(abs(wB.sub(rise)), 0.022, aa)).mul(glass);
+    // Twin lancets and a rose above them, repeated in each bay and
+    // mirrored in the water. Use the same footprint for the leadwork.
+    const tracery = abs(length(vec2(wA, wB.sub(1.53))).sub(0.318));
+    const lancet = abs(length(vec2(abs(wA).sub(0.246), max(wB.sub(0.91), 0))).sub(0.222));
+    const petal = abs(length(vec2(abs(wA).sub(0.116), abs(wB.sub(1.53)).sub(0.116))).sub(0.109));
+    const metal = stroke(min(tracery, min(lancet, petal)), 0.012, aa.mul(0.62)).mul(glass);
+    const bars = max(stroke(abs(wA), 0.021, aa).mul(step(wB, 1.18)), metal).mul(glass);
     const rim = stroke(abs(inWin.add(0.02)), 0.03, aa).mul(sill);
     // The storm beyond the glass: cloud light climbing the window, swelling slowly; the
     // happening sends a slow swell of it down the bright side, bay after bay.
@@ -126,8 +130,20 @@ export function placeNave({
     const washed = mix(float(1.0), float(0.45), right).mul(smoothstep(2.2, -1.2, hy).mul(0.6).add(0.4));
     const stone = vec3(0.0035, 0.0055, 0.016)
         .add(vec3(0.010, 0.022, 0.070).mul(washed));
-    const wallCol = stone
-        .add(windowCol.mul(glass).mul(float(1).sub(bars.mul(0.8))))
+    const brass = vec3(0.94, 0.58, 0.24);
+    const halo = stroke(abs(inWin.sub(0.145)), 0.018, aa).mul(sill);
+    const panel = smoothstep(0.025, 0.29, abs(wA)).mul(smoothstep(0.46, 1.54, wB));
+    const mosaic = mix(vec3(0.43, 0.98, 1.0), vec3(0.99, 0.29, 0.53), panel);
+    const recess = gauss(inWin.sub(0.07).mul(8));
+    const base = stroke(abs(hy.add(1.19)), 0.023, aa);
+    const sillLine = stroke(abs(hy.sub(W.sill).add(0.12)), 0.034, aa);
+    const arcade = stroke(abs(inWin.sub(0.45)), 0.045, aa).mul(sill);
+    const wallCol = stone.mul(float(1).sub(recess.mul(0.82)))
+        .add(brass.mul(base.add(sillLine)).mul(0.074))
+        .add(vec3(0.04, 0.085, 0.16).mul(arcade).mul(washed))
+        .add(brass.mul(halo.add(metal.mul(0.65))).mul(0.23))
+        .add(vec3(0.038, 0.027, 0.10).mul(sq(storm)).mul(washed))
+        .add(windowCol.mul(mosaic).mul(glass).mul(float(1).sub(bars.mul(0.96))))
         .add(mix(vec3(0.50, 0.20, 1.0), vec3(0.26, 0.42, 1.0), right).mul(spill))
         .add(mix(vec3(0.62, 0.30, 1.0), vec3(0.34, 0.54, 1.0), right).mul(rim)
             .mul(mix(float(0.22), float(0.42), right)))
@@ -148,7 +164,11 @@ export function placeNave({
     const arcs = smoothstep(0.64, 0.92, crawl).mul(ribs).toVar();
     const bolt = gauss(hz.sub(zEye).sub(float(60).sub(eventAge.mul(9.0))).div(5.0)).mul(event).mul(flash).mul(ribRidge);
     const web = N(vec3(climb.mul(3.0).add(sx.mul(2.0)), hz.mul(0.4), tm.mul(0.03))).toVar();
+    const boss = length(vec2(zl.mul(V.bay), float(1).sub(climb).mul(span)));
+    const keystone = stroke(abs(boss.sub(0.42)), 0.03, aa);
     const vaultCol = vec3(0.004, 0.006, 0.020)
+        .add(brass.mul(keystone).mul(crawl.mul(0.36).add(0.13)))
+        .add(vec3(0.13, 0.04, 0.27).mul(smoothstep(0.43, 0.9, web)).mul(climb))
         .add(vec3(0.008, 0.020, 0.070).mul(web.mul(0.8).add(0.2)).mul(mix(float(0.35), float(1.0), right))
             .mul(float(1).sub(climb.mul(0.6))))
         .add(vec3(0.20, 0.34, 0.90).mul(ribs).mul(0.30))
@@ -198,7 +218,16 @@ export function placeNave({
     const pool = stroke(abs(poolAt), W.half * 0.9, float(0.35))
         .mul(smoothstep(-V.halfWidth, V.halfWidth * 0.2, fx)).mul(smoothstep(V.halfWidth, V.halfWidth - 1.6, fx))
         .mul(exp(tFloor.mul(-0.05)));
-    const floorCol = seen.mul(vec3(0.40, 0.50, 0.74)).add(vec3(0.10, 0.18, 0.5).mul(inlay).mul(0.12))
+    // The reflection reaches the opposite aisle a bay at a time.
+    // Carry the storm's flash gate into the water on the floor.
+    const acrossFloor = fz.sub(zEye).add(fx.mul(0.54)).sub(float(60).sub(eventAge.mul(9.0)));
+    const reflected = gauss(acrossFloor.div(6.0)).mul(event).mul(flash);
+    const wavelets = sin(fz.mul(13).sub(tm.mul(1.23)).add(fx.mul(4.0)).add(vein.mul(5.2)));
+    const polish = float(1).add(wavelets.mul(0.24).mul(float(1).sub(smoothstep(0.025, 0.14, fa))));
+    const floorCol = seen.mul(vec3(0.49, 0.63, 0.84)).mul(polish)
+        .add(brass.mul(inlay).mul(0.052).mul(pool.add(0.21)))
+        .add(vec3(0.16, 0.30, 0.75).mul(reflected).mul(pool.add(inlay.mul(0.3))))
+        .add(vec3(0.10, 0.18, 0.5).mul(inlay).mul(0.12))
         .add(vec3(0.060, 0.11, 0.40).mul(pool).mul(0.5));
     return mix(seen, floorCol, inFloor);
 }

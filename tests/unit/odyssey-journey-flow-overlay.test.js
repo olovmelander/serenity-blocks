@@ -86,6 +86,25 @@ describe('Odyssey journey flow overlay', () => {
         modal.dispose();
     });
 
+    it('gives each arrival a distinct horizon and retains the full heading and objective', () => {
+        const artwork = new Set();
+        for (const chapter of CHAPTER_CONFIGS) {
+            const nextLevel = getLevelById([1, 6, 11, 19, 27, 35, 49, 57][chapter.id - 1]);
+            const modal = createOverlay({
+                variant: 'chapter', nextLevel, chapter, reducedMotion: true,
+            });
+            const find = (name) => nodes(modal).find((element) => element.className === `ody-flow__${name}`);
+            expect(find('title').textContent).toBe(chapter.name);
+            expect(find('horizon').ariaHidden).toBe('true');
+            expect(find('horizon').innerHTML).toContain('<svg');
+            artwork.add(find('horizon').innerHTML);
+            expect(find('goal').textContent).toBeTruthy();
+            expect(find('orb-label').textContent).toContain(nextLevel.name);
+            modal.dispose();
+        }
+        expect(artwork.size).toBe(8);
+    });
+
     it('never auto-advances when the player has disabled it', () => {
         const onChoose = vi.fn();
         const modal = createOverlay({ onChoose, autoContinue: false });
@@ -554,8 +573,10 @@ describe('Odyssey journey flow overlay', () => {
         modal.beginTransit({ onChoose: onEntry });
         expect(modal.setScenic('entering')).toBe(true);
         expect(modal.dataset.worldStage).toBe('entering');
-        expect(narrative.hidden).toBe(true);
         expect(action(modal, 'pause').hidden).toBe(false);
+        expect(narrative.hidden).toBe(false);
+        await vi.advanceTimersByTimeAsync(DEPARTURE_MS);
+        expect(narrative.hidden).toBe(true);
         action(modal, 'map').dispatch('click');
         expect(onEntry).toHaveBeenCalledExactlyOnceWith('map');
         modal.dispose();
@@ -671,8 +692,11 @@ describe('Odyssey journey flow overlay', () => {
         expect(modal.dataset.variant).toBe('transit');
         expect(modal.dataset.covered).toBe('true');
         expect(action(modal, 'next').hidden).toBe(true);
-        expect(nodes(modal).find((node) => node.className === 'ody-flow__title').textContent)
-            .toBe(getLevelById(6).name);
+        const title = nodes(modal).find((node) => node.className === 'ody-flow__title');
+        expect(title.textContent).toBe(CHAPTER_CONFIGS[1].name);
+        expect(modal.dataset.departing).toBe('true');
+        await vi.advanceTimersByTimeAsync(DEPARTURE_MS);
+        expect(title.textContent).toBe(getLevelById(6).name);
         expect(nodes(modal).find((node) => node.className === 'ody-flow__narrative').hidden).toBe(true);
         window.dispatch('blur');
         const ready = modal.waitUntilVisible();

@@ -1,8 +1,8 @@
 /**
  * Odyssey — where the island's birds stand in the ORB CLOSE-UPS (2026-11-20).
  *
- * A player rests in an orb's close-up: the eye 10 u south of the orb and 2 u over it, looking at
- * it (so due north and some 12 degrees down), the HUD along the top of the frame and the orb's
+ * A player rests in an orb's close-up: the eye behind the orb on its authored bearing and
+ * raised by 2 u, the HUD along the top of the frame and the orb's
  * panel over its right fifth. The birds were sited for the travelling rail camera, and from the
  * close-ups the skein was under the HUD at every orb, the eagle 20-50 degrees over the top of the
  * frame, the gulls behind the panel by L15 and the kettle out of frame at L29 and L30: from L25
@@ -24,6 +24,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { createOdysseyCameraRig } from './helpers/odyssey-camera-rig.js';
 import { resolveFrameShift } from '../../src/rendering/odyssey/OdysseyCameraController.js';
+import { resolveIslandCloseUp } from '../../src/rendering/odyssey/odyssey-island-close-ups.js';
 import {
     FLIGHT_KIND, ODYSSEY_FLIGHTS, flightPositionAt, resolveFlightLanes,
 } from '../../src/rendering/odyssey/composition/odyssey-flights.js';
@@ -57,7 +58,9 @@ function seat(id, fov = null) {
     const orb = getOdysseyPathPointAt(rig.layout.levelPositionsById[id]);
     rig.poseAt(rig.parkOf(id));
     const camera = new THREE.PerspectiveCamera(fov ?? rig.controller._resolveBaseFov(), 16 / 9, 0.1, 40000);
-    camera.position.set(orb.x, orb.y + 2, orb.z + rig.controller.config.focusDistance);
+    const view = resolveIslandCloseUp(id) ?? new THREE.Vector3(0, 0, -1);
+    camera.position.copy(orb).addScaledVector(view, -rig.controller.config.focusDistance);
+    camera.position.y += 2;
     camera.lookAt(orb.x, orb.y, orb.z);
     camera.updateMatrixWorld(true);
     camera.setViewOffset(camera.aspect, 1, -LENS.x * camera.aspect, LENS.y, camera.aspect, 1);

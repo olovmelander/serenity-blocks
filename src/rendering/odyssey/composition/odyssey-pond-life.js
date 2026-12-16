@@ -128,6 +128,7 @@ export function parseOdysseyPondBird(root, name) {
 /**
  * @param {object} [opts]
  * @param {object} [opts.hazeColour] TSL vec3 node: the world's horizon (the air colour)
+ * @param {Function} [opts.lightAt] Vertex light on the island, including trees and moving clouds
  * @param {object} [opts.sunColour] TSL vec3 node: the world's sun colour
  * @param {(x: number, z: number) => number} [opts.heightAt] the drawn ground (the world's mirror)
  * @param {{ setTarnSwans?: (rows: number[]) => void }} [opts.world] the world (the tarn's wakes)
@@ -135,7 +136,7 @@ export function parseOdysseyPondBird(root, name) {
  * @param {boolean} [opts.drinkers] the hind and calf at the bank (default on)
  */
 export function createOdysseyPondLife({
-    hazeColour = null, sunColour = null, heightAt = odysseyWorldHeight, world = null,
+    hazeColour = null, sunColour = null, lightAt = null, heightAt = odysseyWorldHeight, world = null,
     loadGltf = loadOdysseyGltfCached, swanUrl = ODYSSEY_SWAN_URL, heronUrl = ODYSSEY_HERON_URL,
     drinkers = true,
 } = {}) {
@@ -147,7 +148,7 @@ export function createOdysseyPondLife({
     const sunD = new THREE.Vector3(...ODYSSEY_WORLD_SUN).normalize();
     const L = vec3(sunD.x, sunD.y, sunD.z);
     const deer = drinkers ? createOdysseyDeer({
-        hazeColour, sunColour, heightAt, loadGltf, herd: ODYSSEY_TARN_DEER, name: 'odyssey-tarn-deer',
+        hazeColour, sunColour, lightAt, heightAt, loadGltf, herd: ODYSSEY_TARN_DEER, name: 'odyssey-tarn-deer',
     }) : null;
     if (deer) group.add(deer.group);
 
@@ -167,6 +168,7 @@ export function createOdysseyPondLife({
         material.fog = false;
         const look = attribute('look', 'vec4'); // row, -, -, -
         const colour = attribute('color', 'vec4'); // bill, dark, white, sky seen
+        const vSun = varying(vec3(0), 'odPondLight');
         const vNormal = varying(vec3(0, 1, 0), 'odPondNormal');
         const vPaint = varying(vec4(0), 'odPondPaint');
         material.positionNode = Fn(() => {
@@ -186,6 +188,7 @@ export function createOdysseyPondLife({
                 nor.addAssign(turn(q, n).mul(w));
             });
             vNormal.assign(normalize(nor));
+            vSun.assign(lightAt ? lightAt(pos.xz) : sun);
             vPaint.assign(colour);
             return pos;
         })();
@@ -210,15 +213,20 @@ export function createOdysseyPondLife({
             const ambient = sky.mul(skyUp.mul(0.3).add(0.2))
                 .add(vec3(...paint.below).mul(fromBelow.mul(0.45).add(0.05)));
             const occlusion = mix(float(0.55), float(1), seen);
-            const lit = albedo.mul(sun.mul(ndl.mul(0.92)).add(ambient)).mul(occlusion).toVar();
+            const lit = albedo.mul(vSun.mul(ndl.mul(0.92)).add(ambient)).mul(occlusion).toVar();
             const edge = float(1).sub(abs(dot(N, V)));
-            let rim = haze.mul(edge.mul(edge).mul(edge).mul(0.06));
+            // Cold water bounce below the folded wing. The outer
+            // feathers turn warm as the bird turns through the sun.
+            const plume = white.mul(dark.oneMinus()).mul(bill.oneMinus()).mul(occlusion);
+            let rim = haze.mul(edge.mul(edge).mul(edge).mul(0.06))
+                .add(vec3(0.027, 0.112, 0.141).mul(plume).mul(fromBelow))
+                .add(vSun.mul(vec3(0.26, 0.18, 0.091)).mul(plume).mul(edge).mul(ndl));
             if (paint.sunRim > 0) {
                 // Against the light, the sun shines through the edges of the feathers: on the
                 // sun's side of the outline, as strong as the sun is behind the bird.
                 const behind = smoothstep(0.0, 0.7, dot(V, L).negate());
                 const sunSide = clamp(dot(N, L).add(0.4).div(1.4), 0, 1);
-                rim = rim.add(sun.mul(edge.mul(edge).mul(behind).mul(sunSide)
+                rim = rim.add(vSun.mul(edge.mul(edge).mul(behind).mul(sunSide)
                     .mul(mix(float(0.35), float(1), white))
                     .mul(paint.sunRim)));
             }

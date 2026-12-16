@@ -279,20 +279,24 @@ export function eagleFlight(time, { wind = 0.3, reduced = false } = {}, pose = c
         const armBeat = mix(7 + lift, 6 + 38 * height);
         setJoint(joints, `arm${sfx}`, 0, sign * armSweep, sign * armBeat);
         setJoint(joints, `fore${sfx}`, 0, sign * mix(tuck * 6, 10 * fold), sign * mix(-2, -2 + 4 * tip));
-        const handTwist = mix(2, 7 * push - 22 * fold);
+        // A gust reaches the thumb before the outer flight feathers.
+        // At the end of the downstroke the spread fingers catch up again.
+        const flex = Math.sin(time * 2.5 + sign * 0.6) * w * glide * calm;
+        const handTwist = mix(2 + 3.4 * flex, 7 * push - 22 * fold);
         const handSweep = mix(-4 + tuck * 16 - breathe * 0.5, -4 + 30 * fold);
         setJoint(joints, `hand${sfx}`, handTwist, sign * handSweep, sign * mix(4, 18 * tip));
         const fingers = FINGER_BONES[side];
         for (let j = 0; j < EAGLE_FINGERS; j++) {
             const reach = 0.55 + 0.12 * j;
             const flick = Math.sin(time * 5.3 + j * 1.7 + side * 2.1) * 1.5 * w * calm;
-            const curl = (9 + 6 * load) * reach * (1 - tuck * 0.4) + flick;
+            const curl = (9 + 6 * load) * reach * (1 - tuck * 0.4) + flick + (flex * reach * 3);
             const spread = mix((j - 3) * 1.8 * (1 - tuck * 0.6), (j - 3) * (1.2 + 2.6 * fold));
             setJoint(joints, fingers[j], 0, sign * spread, sign * mix(curl, (14 * push - 8 * fold) * reach));
         }
     }
 
-    const fan = (10 + 8 * Math.abs(turn) - 7 * tuck) * glide + 16 * flap;
+    const fan = (10 + 8 * Math.abs(turn) - 7 * tuck + 1.8 * Math.sin(time * 1.53) * calm)
+        * glide + (16 + 4 * fold) * flap;
     setJoint(pose.joints, 'tail', 3 * flap * height, 0, -6 * turn);
     setJoint(pose.joints, 'tailL', 0, -fan, 0);
     setJoint(pose.joints, 'tailR', 0, fan, 0);

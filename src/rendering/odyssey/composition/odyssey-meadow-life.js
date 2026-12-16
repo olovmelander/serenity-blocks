@@ -31,7 +31,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn, abs, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, float, fract, hash,
-    instanceIndex, length, max, mix, positionGeometry, select, sin, smoothstep, uniform, varying, vec2, vec3, vec4,
+    instanceIndex, length, max, min, mix, positionGeometry, select, sin, smoothstep, sqrt, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 
 /** The two kinds. Boxes are world units round the eye; sizes are half-widths. */
@@ -119,7 +119,7 @@ export function createOdysseyMeadowLife({
     const P = ODYSSEY_MEADOW_LIFE.petals;
     const B = ODYSSEY_MEADOW_LIFE.butterflies;
     const nPetals = Math.max(1, Math.round(petals));
-    const plane = new THREE.PlaneGeometry(1, 1);
+    const plane = new THREE.PlaneGeometry(1, 1, 2, 1);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.index = plane.index;
     geometry.setAttribute('position', plane.getAttribute('position'));
@@ -205,15 +205,21 @@ export function createOdysseyMeadowLife({
         const roll = mix(spin, sin(t.mul(0.9).add(h3.mul(12.0))).mul(0.35), flyF);
         const width = mix(max(abs(flip), 0.12), beat, flyF);
         // A petal is taller than it is wide; a butterfly wider than it is tall.
+        // The extra centre edge is the hinge. In a bank, approaching
+        // wingtips rise past the head and the two wings foreshorten
+        // differently. Blossom curls around the same axis.
+        const fold = sqrt(max(float(1).sub(beat.mul(beat)), 0));
+        const curl = mix(flip.mul(0.134), fold, flyF).mul(abs(positionGeometry.x));
+        const bank = sin(t.mul(1.71).add(h4.mul(16.7))).mul(0.12);
         const local = vec2(
-            positionGeometry.x.mul(width).mul(mix(float(0.7), float(1.0), flyF)),
-            positionGeometry.y.mul(mix(float(1.0), float(0.72), flyF)),
+            positionGeometry.x.mul(width).mul(mix(float(0.7), float(1.0), flyF)).add(bank.mul(curl)),
+            positionGeometry.y.mul(mix(float(1.0), float(0.72), flyF)).add(curl.mul(0.31)),
         );
         const c = cos(roll);
         const s = sin(roll);
         const turned = vec2(local.x.mul(c).sub(local.y.mul(s)), local.x.mul(s).add(local.y.mul(c)));
         const view = cameraViewMatrix.mul(vec4(centre, 1.0));
-        const lifted = view.add(vec4(turned.mul(size.mul(2.0)), 0.0, 0.0));
+        const lifted = view.add(vec4(turned.mul(size.mul(2.0)), curl.mul(size).mul(1.84), 0.0));
 
         // ── its colour ──
         // Petals: pink or white blossom, or a gold leaf; light by how squarely the face turns to
@@ -256,12 +262,22 @@ export function createOdysseyMeadowLife({
     material.colorNode = Fn(() => {
         const p = positionGeometry.xy.mul(2.0);
         const ax = abs(p.x);
-        // The wings darken at their edge and toward the body; the body is dark.
-        const edge = smoothstep(0.55, 0.95, length(vec2(ax.sub(0.45), p.y.mul(0.8))));
-        const body = float(1).sub(smoothstep(0.03, 0.07, ax));
-        const flyCol = mix(vTint.mul(mix(float(1), float(0.55), edge)), vec3(0.08, 0.06, 0.05), body);
-        // A petal: a little deeper at its base.
-        const petalCol = vTint.mul(mix(float(0.86), float(1.0), smoothstep(-0.9, 0.2, p.y)));
+        // Each lobe has its own dark border. A patch of cream and a
+        // pin of blue on the forewing still read when the wing folds.
+        const wing = vec2(ax.sub(0.52), p.y.sub(0.30)).div(vec2(0.48, 0.52));
+        const tail = vec2(ax.sub(0.40), p.y.add(0.42)).div(vec2(0.36, 0.40));
+        const ink = vec3(0.044, 0.033, 0.069);
+        const border = smoothstep(0.68, 0.92, min(length(wing), length(tail)));
+        const mark = length(wing.sub(vec2(0.27, 0.38)));
+        const eye = mix(vec3(1, 0.88, 0.62), ink, smoothstep(0.13, 0.26, mark));
+        const body = smoothstep(0.04, 0.13, ax).oneMinus();
+        const pulse = vMeta.w.mul(0.32).add(0.69);
+        const colour = mix(vTint.mul(pulse), ink, border.mul(0.93));
+        const patterned = mix(eye, colour, smoothstep(0.26, 0.36, mark));
+        const flyCol = mix(patterned, ink, body);
+        const petalTip = smoothstep(-0.74, 0.32, p.y.add(ax.mul(0.45)));
+        const petalCol = vTint.mul(mix(vec3(0.88, 0.42, 0.57), vec3(1.0, 0.98, 1.0), petalTip))
+            .mul(smoothstep(-0.02, 0.52, p.x).mul(0.21).add(0.82));
         const albedo = mix(petalCol, flyCol, vMeta.x);
         const lit = albedo.mul(mix(sky.mul(0.55), sun.mul(1.02), vMeta.z));
         return vec4(lit, 1.0);

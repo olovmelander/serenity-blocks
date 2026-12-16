@@ -15,6 +15,7 @@
  * public/styles/odyssey-navigator.css (#odyssey-level-select).
  */
 import { el } from './keystone-sheet.js';
+import { odysseyChapterHorizon } from './odyssey-chapter-horizon.js';
 import { formatOdysseyMapObjective, formatOdysseyStarCondition } from './objective-copy.js';
 import { getThemeMusic } from '../../core/progression/theme-music-catalog.js';
 import { getThemeMeta } from '../../themes/theme-registry.js';
@@ -24,6 +25,8 @@ import {
 } from './odyssey-orb-art.js';
 import {
     buildOdysseyNavigatorModel,
+    odysseyAtlasColumns,
+    odysseyAtlasStops,
     preferredOdysseyChapterOrb,
     resolveOdysseyNavigatorKey,
     resolveOdysseyNavigatorSelection,
@@ -37,8 +40,8 @@ const CROWN_SVG = ODYSSEY_CROWN_SVG;
 const LOCK_SVG = ODYSSEY_LOCK_SVG;
 /** A focus this soon after a press came from the pointer: the click decides, not the focus. */
 const POINTER_FOCUS_MS = 600;
-/** The narrowest route stop (odyssey-navigator.css .odyssey-route, --route-stop-min). */
-const ROUTE_STOP_MIN_PX = 104;
+/** The same print appears on the rail and in the chapter's landscape. */
+const landscapeUrl = (chapter) => new URL(`./assets/odyssey/atlas/${chapter.id}.webp`, document.baseURI).href;
 const SPOKEN_STATE = Object.freeze({
     cleared: 'cleared', next: 'next on your journey', open: 'open', locked: 'locked',
 });
@@ -137,6 +140,7 @@ function renderRail(view) {
             + `${chapter.stars} of ${chapter.maxStars} stars`);
         tab.dataset.chapter = String(chapter.id);
         tab.dataset.state = chapter.state;
+        tab.style.setProperty('--chapter-print', `url("${landscapeUrl(chapter)}")`);
         const gem = el('span', 'odyssey-chapter__gem', String(chapter.id));
         if (chapter.state === 'locked') gem.insertAdjacentHTML('beforeend', LOCK_SVG);
         const title = el('span', 'odyssey-chapter__line');
@@ -161,20 +165,59 @@ function markChapterSelection(view) {
         tab.setAttribute('aria-selected', String(isSelected));
         tab.tabIndex = isSelected ? 0 : -1;
     });
+    revealSelectedChapter(selected);
     document.querySelectorAll(`#${ROOT_ID} .odyssey-journey-meter__chapter`).forEach((group) => {
         group.classList.toggle('is-selected', group.dataset.chapter === selected);
     });
 }
 
+function revealSelectedChapter(selected) {
+    const list = byId('odyssey-chapters');
+    const tab = byId(`odyssey-chapter-tab-${selected}`);
+    keepInStrip(list, tab);
+    if (list && tab && list.scrollHeight > list.clientHeight) {
+        const bounds = list.getBoundingClientRect();
+        const item = tab.getBoundingClientRect();
+        if (item.top < bounds.top || item.bottom > bounds.bottom) {
+            list.scrollTop += (item.top + item.bottom - bounds.top - bounds.bottom) / 2;
+        }
+    }
+}
+
 // ---- Stage: the chapter, its route ------------------------------------------------------
+
+/** Keep the old image under the new one until the latter can paint. Rapid chapter
+ * stepping can finish decoding out of order. Only the latest request may enter. */
+function renderLandscape(view, chapter) {
+    const host = byId('odyssey-atlas-landscape');
+    if (!host) return;
+    const image = el('img', 'odyssey-atlas__print');
+    view.requestedPrint = image;
+    image.alt = '';
+    image.decoding = 'async';
+    image.onload = () => {
+        if (image !== view.requestedPrint || !host.isConnected) return;
+        if (host.childElementCount > 1) host.firstElementChild.remove();
+        host.appendChild(image);
+    };
+    image.onerror = () => {
+        if (image === view.requestedPrint) host.replaceChildren();
+    };
+    image.src = landscapeUrl(chapter);
+}
 
 function renderStageChapter(view, chapter) {
     const root = byId(ROOT_ID);
     if (root) root.dataset.chapter = String(chapter.id);
     const { chapters } = view.model;
+    renderLandscape(view, chapter);
     setText('odyssey-stage-eyebrow', `Chapter ${chapter.id} of ${chapters.length}`
         + `${chapter.subtitle ? ` · ${chapter.subtitle}` : ''}`);
-    setText('odyssey-stage-title', chapter.name);
+    const horizon = byId('odyssey-stage-horizon');
+    if (horizon) horizon.innerHTML = odysseyChapterHorizon(chapter.id);
+    const title = setText('odyssey-stage-title', chapter.shortName);
+    title?.setAttribute('aria-label', chapter.name);
+    restartEntrance(title?.parentElement, 'is-entering');
     const intro = setText('odyssey-stage-intro', chapter.intro);
     if (intro) intro.hidden = !chapter.intro;
     const tally = byId('odyssey-stage-tally');
@@ -184,7 +227,9 @@ function renderStageChapter(view, chapter) {
         stars.innerHTML = `<b>${chapter.stars}</b>/${chapter.maxStars}${odysseyStarHtml(true)}`;
         const orbs = el('span', 'odyssey-stage__tally-orbs');
         orbs.innerHTML = `<b>${chapter.cleared}</b>/${chapter.orbs.length} orbs`;
-        tally.append(stars, orbs);
+        const status = el('span', 'odyssey-stage__status', SPOKEN_CHAPTER[chapter.state]);
+        status.dataset.state = chapter.state;
+        tally.append(status, stars, orbs);
     }
     const index = chapters.indexOf(chapter);
     document.querySelectorAll(`#${ROOT_ID} [data-navigator-step]`).forEach((button) => {
@@ -194,15 +239,27 @@ function renderStageChapter(view, chapter) {
     stage?.setAttribute('aria-labelledby', `odyssey-chapter-tab-${chapter.id}`);
 }
 
-function renderRouteStop(orb, next) {
+function routeSegment(start, end) {
+    const d = `M0 ${start} C42 ${start} 58 ${end} 100 ${end}`;
+    return '<svg class="odyssey-route__link" viewBox="0 0 100 100" preserveAspectRatio="none"'
+        + ' aria-hidden="true" focusable="false">'
+        + `<path class="odyssey-route__glow" d="${d}"/><path d="${d}"/>`
+        + `<path class="odyssey-route__spark" pathLength="1" d="${d}"/></svg>`;
+}
+
+function renderRouteStop({
+    orb, height, nextHeight, link,
+}, index) {
     const item = el('li', 'odyssey-route__stop');
-    if (next) {
-        let link = 'open';
-        if (next.state === 'locked') link = 'locked';
-        else if (orb.state === 'cleared') link = 'lit';
+    item.style.setProperty('--height', String(height / 100));
+    item.style.setProperty('--station', String(index));
+    if (link) {
         item.dataset.link = link;
+        item.innerHTML = routeSegment(height, nextHeight);
     }
     const button = el('button', 'odyssey-level-btn');
+    // Keyboard and controller focus follow the circular artwork inside this tall hit area.
+    button.dataset.focusRing = 'none';
     button.type = 'button';
     button.tabIndex = -1;
     button.dataset.level = String(orb.id);
@@ -252,25 +309,45 @@ function layoutRoute(view) {
     if (!list) return;
     const stops = Array.from(list.children);
     const width = list.clientWidth || 0;
-    const fit = width > 0 ? Math.max(1, Math.floor(width / ROUTE_STOP_MIN_PX)) : stops.length;
-    const columns = Math.max(1, Math.ceil(stops.length / Math.max(1, Math.ceil(stops.length / fit))));
+    // A phone has a single horizontally browsable ribbon. On a wide screen,
+    // balance a long chapter over rows, keeping the links between neighbours only.
+    const style = getComputedStyle(list);
+    const minWidth = Number.parseFloat(style.getPropertyValue('--route-stop-min')) || 96;
+    const columns = odysseyAtlasColumns(stops.length, width, minWidth, style.overflowX === 'auto');
     list.style.setProperty('--route-columns', String(columns));
+    list.toggleAttribute('data-wrapped', columns < stops.length);
     stops.forEach((stop, index) => {
         stop.toggleAttribute('data-row-end', (index + 1) % columns === 0 || index === stops.length - 1);
     });
     view.routeWidth = width;
+    keepInStrip(list, list.querySelector('[aria-current="true"]'));
 }
 
 function renderRoute(view, chapter) {
     const list = byId('odyssey-route');
     if (!list) return;
-    list.replaceChildren(...chapter.orbs.map((orb, index) => renderRouteStop(orb, chapter.orbs[index + 1])));
+    list.replaceChildren(...odysseyAtlasStops(chapter).map(renderRouteStop));
     layoutRoute(view);
     if (!view.routeObserver && typeof ResizeObserver === 'function') {
+        const rail = byId('odyssey-chapters');
         view.routeObserver = new ResizeObserver(() => {
-            if ((byId('odyssey-route')?.clientWidth || 0) !== view.routeWidth) layoutRoute(view);
+            if (!list.clientWidth) return;
+            if (list.clientWidth !== view.routeWidth) layoutRoute(view);
+            revealSelectedChapter(view.chapterId);
         });
         view.routeObserver.observe(list);
+        if (rail) view.routeObserver.observe(rail);
+    }
+}
+
+/** Scroll the strip only. scrollIntoView here would also pull the illustration
+ * off the top of a phone when the sheet opens. */
+function keepInStrip(list, selected) {
+    if (!selected || !list || list.clientWidth >= list.scrollWidth) return;
+    const rail = list.getBoundingClientRect();
+    const item = selected.getBoundingClientRect();
+    if (item.left < rail.left + 5 || item.right > rail.right - 5) {
+        list.scrollLeft += (item.left + item.right - rail.left - rail.right) / 2;
     }
 }
 
@@ -282,6 +359,8 @@ function markOrbSelection(view) {
         else button.removeAttribute('aria-current');
         button.tabIndex = isSelected ? 0 : -1;
     });
+    const list = byId('odyssey-route');
+    keepInStrip(list, list?.querySelector('[aria-current="true"]'));
 }
 
 // ---- Stage: the orb card ----------------------------------------------------------------
@@ -330,12 +409,11 @@ function renderPostcard(view, orb) {
     card.dataset.state = orb.state;
     card.dataset.kind = orb.kind?.id || '';
     const src = iconUrl(orb.themeId);
-    [card.querySelector('.odyssey-postcard__image'), byId(ROOT_ID)?.querySelector('.odyssey-nav__ambient')]
-        .forEach((image) => {
-            if (!image) return;
-            image.hidden = !src;
-            if (src && image.getAttribute('src') !== src) image.src = src;
-        });
+    const image = card.querySelector('.odyssey-postcard__image');
+    if (image) {
+        image.hidden = !src;
+        if (src && image.getAttribute('src') !== src) image.src = src;
+    }
 
     setText('odyssey-postcard-eyebrow', orbEyebrow(orb));
     setText('odyssey-postcard-title', orb.name);
@@ -358,7 +436,11 @@ function renderPostcard(view, orb) {
             .filter(Boolean);
         goals.replaceChildren(...tiers.map(({ index, text }) => {
             const item = el('li', index < orb.stars ? 'is-earned' : '');
-            item.innerHTML = odysseyStarHtml(index < orb.stars);
+            const tier = el('span', 'odyssey-postcard__tier');
+            tier.setAttribute('role', 'img');
+            tier.setAttribute('aria-label', `${index + 1} ${index ? 'stars' : 'star'}`);
+            tier.innerHTML = odysseyStarHtml(index < orb.stars).repeat(index + 1);
+            item.appendChild(tier);
             item.appendChild(el('span', '', text));
             return item;
         }));
@@ -387,7 +469,6 @@ function renderPostcard(view, orb) {
         if (label) label.textContent = playLabel(orb, view.launching);
     }
     restartEntrance(card, 'is-entering');
-    restartEntrance(byId(ROOT_ID)?.querySelector('.odyssey-nav__ambient'), 'is-entering');
 }
 
 // ---- Selection --------------------------------------------------------------------------
@@ -583,6 +664,7 @@ export function renderOdysseyNavigatorList(mode, focusChapter = null) {
     if (!root || !mode?.odysseyState || !mode.levelRegistry) return;
     const view = viewFor(root);
     view.mode = mode;
+    root.dataset.reducedMotion = String(Boolean(mode.deps?.settingsManager?.get?.()?.reducedMotion));
     view.model = buildOdysseyNavigatorModel(mode);
     setLaunching(view, false);
     const { chapter, orb } = resolveOdysseyNavigatorSelection(view.model, {
@@ -606,6 +688,13 @@ export function showOdysseyNavigator(root, mode) {
     if (stage) stage.scrollTop = 0;
     const view = views.get(root);
     if (view) focusSelectedOrb(view, { scroll: false });
+    // With large text, a second row can start below the stage's own viewport.
+    // Expose the focused stop without scrolling the whole page past the header.
+    const focused = stage?.querySelector('.odyssey-level-btn[aria-current="true"]');
+    if (focused && stage.scrollHeight > stage.clientHeight) {
+        const overhang = focused.getBoundingClientRect().bottom - stage.getBoundingClientRect().bottom;
+        if (overhang > 0) stage.scrollTop = overhang + 8;
+    }
 }
 
 /** Hide the navigator; focus returns to the page so the map's keys answer again. */

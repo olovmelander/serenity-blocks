@@ -46,7 +46,7 @@ export const ODYSSEY_HOLLOW_MIST = Object.freeze({
     density: 0.020,
     graze: 0.16,
     /** The most it veils. */
-    alpha: 0.30,
+    alpha: 0.36,
     /** No mist where the pool is shallower than `depth[0]`; all of it from `depth[1]` (u). */
     depth: Object.freeze([2.5, 9]),
     /** It fades toward the sheet's own edge over this many units (the box is not a shape). */
@@ -177,7 +177,15 @@ export function createOdysseyHollowMist({
     const toFrag = positionWorld.sub(cameraPosition);
     const dir = normalize(toFrag);
     const slant = max(abs(dir.y), float(cfg.graze));
-    const tau = poolDepth.mul(cfg.density).mul(held).mul(banks).div(slant);
+    // At the meeting of the two winds, split thin banks into curling
+    // fingers. The middle of the pool stays sheltered and unbroken.
+    const fray = smoothstep(float(0.09), float(0.36), abs(bankA.sub(bankB)));
+    const shear = float(1).sub(fray.mul(float(1).sub(banks)).mul(0.78));
+    // The thin upper veil shears off the top of the denser bank.
+    const filament = smoothstep(0.41, 0.62, bankB.add(bankA.sub(0.5).mul(0.64)));
+    const tau = poolDepth.mul(cfg.density).mul(held).mul(banks).mul(shear)
+        .mul(filament.mul(0.52).add(0.68))
+        .div(slant);
     const edge = smoothstep(float(0), float(cfg.edge), xz.x.sub(cfg.x[0]))
         .mul(smoothstep(float(0), float(cfg.edge), float(cfg.x[1]).sub(xz.x)))
         .mul(smoothstep(float(0), float(cfg.edge), xz.y.sub(cfg.z[0])))
@@ -186,7 +194,8 @@ export function createOdysseyHollowMist({
     const alpha = clamp(
         float(1).sub(exp(tau.negate())).mul(edge).mul(far)
             .mul(uMist.x)
-            .mul(cfg.alpha),
+            .mul(cfg.alpha)
+            .mul(float(1).sub(banks.mul(0.26))),
         0,
         1,
     );
@@ -194,11 +203,15 @@ export function createOdysseyHollowMist({
     // toward the sun through it (clamped: a dot of two unit vectors can round past 1).
     const toSun = clamp(dot(dir, sunDir), 0, 1);
     const glow = toSun.mul(toSun).mul(toSun).mul(cfg.glow);
+    // The thin leading wisps catch the key over a blue bed. Two winds
+    // slide past one another so the pools develop and lose their edges.
+    const wisp = bankA.sub(bankB).mul(0.45).add(float(1).sub(banks)).clamp(0, 1);
     const colour = mix(
         vec3(...cfg.white).mul(mix(vec3(1, 1, 1), sunColour, float(cfg.sun))).mul(cfg.bright),
         skyAirAt(vec3(dir.x, max(dir.y, float(0.05)), dir.z)),
         float(cfg.air),
-    ).add(sunColour.mul(glow));
+    ).mul(mix(vec3(0.72, 0.80, 1.0), vec3(1.17, 1.04, 0.92), wisp))
+        .add(sunColour.mul(glow.add(wisp.mul(0.09).mul(filament))));
 
     const material = new THREE.MeshBasicNodeMaterial();
     material.colorNode = toOutput(colour, positionWorld);

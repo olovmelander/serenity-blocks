@@ -44,7 +44,7 @@ function createArtwork(themeId, { ceremony }) {
             const spark = el('i', 'ody-theme-reward__spark');
             spark.style.setProperty('--spark-angle', `${Math.round((360 / SPARKS) * index + (index % 2) * 11)}deg`);
             spark.style.setProperty('--spark-delay', `${(index % 5) * 70}ms`);
-            spark.style.setProperty('--spark-reach', `${index % 3 === 0 ? 118 : 96}%`);
+            spark.style.setProperty('--spark-reach', `${index % 3 === 0 ? 89 : 71}cqi`);
             sparks.appendChild(spark);
         }
         artwork.appendChild(sparks);

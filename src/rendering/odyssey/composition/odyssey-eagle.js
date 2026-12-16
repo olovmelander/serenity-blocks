@@ -76,7 +76,13 @@ export function createOdysseyEagle({
         const edge = float(1.0).sub(abs(dot(Nf, V)));
         const edge3 = edge.mul(edge).mul(edge);
         const rim = haze.mul(edge3.mul(thin.mul(0.16).add(0.06)));
-        const col = lit.add(rim);
+        // Low sunlight filters through the outstretched primaries.
+        // On a bank the shoulder rolls into gold before the wing tips.
+        const through = clamp(dot(L, V).negate().add(0.35), 0, 1);
+        const fringe = thin.mul(through).mul(Nf.y.abs().mul(0.21).add(0.09));
+        const mantle = sun.mul(vec3(0.57, 0.27, 0.075)).mul(ndl).mul(edge).mul(skyUp);
+        const col = lit.add(rim).add(mantle)
+            .add(sun.mul(vec3(0.83, 0.35, 0.11)).mul(fringe));
         const air = float(1.0).sub(exp(length(toEye).div(-2600.0)));
         // uFade 0 = pure air colour (the group is hidden there): an arrival dissolves in.
         return mix(col, haze, max(air.mul(0.8), float(1).sub(uFade)));
