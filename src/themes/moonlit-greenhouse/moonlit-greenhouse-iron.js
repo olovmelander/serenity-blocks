@@ -858,7 +858,7 @@ export function* createIronSteps({
                 .mul(smoothstep(6.45, 6.68, abs(p.x))).mul(float(1).sub(moss.cover));
             const night = U.night.zenith.mul(1.6).add(U.night.moonlight.mul(U.moonLight).mul(0.006));
             const louvre = select(isLouvre, night.mul(gap), vec3(0.0));
-            return vec4(lit.add(moss.glow).add(louvre).add(U.night.lantern.mul(gilding).mul(0.11)), 1.0);
+            return vec4(lit.add(moss.glow).add(louvre).add(U.night.lantern.mul(gilding).mul(0.34)), 1.0);
         })();
         const mesh = new THREE.Mesh(geometry, material);
         mesh.name = 'moonlit-greenhouse-iron-solid';
@@ -912,7 +912,7 @@ export function* createIronSteps({
             const lit = ironLight(p, n, albedo, foot, U, { gloss: float(0.7) });
             const boss = length(vec2(fract(L.x).sub(0.5).mul(L.z), L.y.sub(L.z.mul(0.5))));
             const bead = float(1).sub(smoothstep(0.015, foot.add(0.032), boss)).mul(smoothstep(0.28, 0.38, L.z));
-            return vec4(lit.add(moss.glow).add(U.night.lantern.mul(bead).mul(0.32)), 1.0);
+            return vec4(lit.add(moss.glow).add(U.night.lantern.mul(bead).mul(0.84)), 1.0);
         })();
         material.maskNode = alpha.greaterThan(0.5);
         const mesh = new THREE.Mesh(geometry, material);

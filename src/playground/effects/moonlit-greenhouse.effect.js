@@ -22,19 +22,21 @@
  *                            first 0.85 s (0.6 s on a hard drop): 0.95 shows the landing, 1.5 the
  *                            flower unfurling, 2.5 open; four lines open the Queen after the
  *                            0.42 s hush, fully by about 2.3 s
- *   demo=1                   live only: play a looping gameplay script
+ *   demo=1                   live only: a 48 s loop from the first seeds to a delayed perfect clear
  *   parts=glass,iron,...     draw only these parts (MOONLIT_GREENHOUSE_PARTS)
  *   falseColor=1             post debug view: band the pre-tone-map max channel
  *   noPost=1                 raw scene (no air, bloom or grade)
  *   bloom=0|1                override the tier's bloom
  *   px=-1..1&py=-1..1        hold a pointer-parallax offset
  *   reduce=1                 reduced motion
+ *   reduceFlash=1            hold the game's reduced flashing setting for this preview
  *   seed=<n>                 the garden's seed (default 1861)
  *   P.<name>=<value>         override a number of the look (TUNE in moonlit-greenhouse-tsl.js)
  *   icon=1                   a tighter lens on the moon through the glass over the canal
  *                            (capture a square frame); iconFov, iconYaw, iconPitch adjust it
  */
 import * as THREE from 'three/webgpu';
+import { holdFlashing } from '../../utils/photosensitivity.js';
 import { MoonlitGreenhouseWorld } from '../../themes/moonlit-greenhouse/moonlit-greenhouse-world.js';
 import { MoonlitGreenhousePost, POST_LOOK } from '../../themes/moonlit-greenhouse/moonlit-greenhouse-post.js';
 import { readLayoutRects } from '../../themes/moonlit-greenhouse/moonlit-greenhouse-composition.js';
@@ -95,7 +97,7 @@ function mountBoardOverlay(withHud) {
 const PIECE_COLORS = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'].map((k) => MOONLIT_GREENHOUSE_TETROMINOS.colors[k]);
 
 /** A looping script of locks and clears for the live demo (seconds into the loop). */
-const DEMO_LOOP = 40;
+const DEMO_LOOP = 48;
 const DEMO_SCRIPT = [
     [1.0, 'lock', { rows: [19], u: 0.2 }], [2.1, 'lock', { rows: [19, 18], u: 0.75 }],
     [3.2, 'lock', { rows: [18, 17], u: 0.4, hardDrop: true }], [4.3, 'lock', { rows: [17], u: 0.85 }],
@@ -106,17 +108,29 @@ const DEMO_SCRIPT = [
     [10.0, 'clear', { rows: [19, 18], lines: 2, combo: 3 }],
     [11.2, 'lock', { rows: [19], u: 0.1 }], [11.2, 'clear', { rows: [19], lines: 1, combo: 4 }],
     [12.4, 'lock', { rows: [19, 18], u: 0.6 }], [12.4, 'clear', { rows: [19, 18, 17], lines: 3, combo: 5 }],
+    [13.1, 'clear', {
+        rows: [19, 18], lines: 2, cascade: 3, combo: 5,
+    }],
     [14.0, 'lock', { rows: [18, 17], u: 0.85 }], [15.2, 'lock', { rows: [17, 16], u: 0.35 }],
+    [15.2, 'clear', { lines: 0, twist: true }],
     [16.6, 'lock', { rows: [16, 15], u: 0.6, hardDrop: true }], [18.0, 'lock', { rows: [15, 14], u: 0.9 }],
+    [18.0, 'clear', {
+        rows: [15], lines: 1, twist: true, combo: 1,
+    }],
     [19.4, 'lock', { rows: [14, 13], u: 0.05 }], [20.6, 'lock', { rows: [19], u: 0.45 }],
     [22.0, 'lock', { rows: [19, 18, 17, 16], u: 0.95, hardDrop: true }],
     [22.0, 'clear', { rows: [19, 18, 17, 16], lines: 4, combo: 1 }],
+    [27.5, 'level', { level: 2 }],
     [29.0, 'lock', { rows: [19], u: 0.45 }], [30.0, 'lock', { rows: [19, 18], u: 0.7 }],
     [31.0, 'lock', { rows: [18], u: 0.25, hardDrop: true }],
     [31.0, 'clear', {
-        rows: [19, 18], lines: 2, twist: true, combo: 1,
+        rows: [19, 18], lines: 2, twist: true, b2b: true, combo: 1,
     }],
     [33.0, 'lock', { rows: [19], u: 0.5 }], [34.5, 'lock', { rows: [18], u: 0.15 }],
+    [36.0, 'lock', { rows: [17, 18], u: 0.93 }],
+    [37.6, 'lock', { rows: [19, 18, 17, 16], u: 0.08, hardDrop: true }],
+    [37.6, 'clear', { rows: [19, 18, 17, 16], lines: 4, combo: 1 }],
+    [37.96, 'clear', { lines: 0, crown: true, perfect: true }],
 ];
 
 /** P.<name>=<value> → { name: value } (the look's numbers, TUNE). */
@@ -276,6 +290,8 @@ export function create({
         pushPost(time);
     };
 
+    const reduceFlash = params.get('reduceFlash') === '1';
+    if (reduceFlash) holdFlashing(true);
     const demo = params.get('demo') === '1';
     let demoCursor = 0;
     let demoLoop = -1;
@@ -289,20 +305,19 @@ export function create({
         }
         const local = time - loop * DEMO_LOOP;
         while (demoCursor < DEMO_SCRIPT.length && DEMO_SCRIPT[demoCursor][0] <= local) {
-            const [, verb, detail] = DEMO_SCRIPT[demoCursor];
+            const [at, verb, detail] = DEMO_SCRIPT[demoCursor];
             if (verb === 'lock') {
+                if (world.combo && DEMO_SCRIPT[demoCursor + 1]?.[0] !== at) world.onCombo(0);
                 demoPiece += 1;
                 world.onLock({ ...detail, color: PIECE_COLORS[demoPiece % PIECE_COLORS.length] });
+            } else if (verb === 'level') {
+                world.levelUp(detail.level);
             } else {
                 world.onClear(detail);
-                world.onCombo(detail.combo);
+                if (detail.combo != null) world.onCombo(detail.combo);
             }
             demoCursor += 1;
         }
-        // A chain that is not continued breaks on the next lock that clears nothing.
-        if (local > 14 && local < 22 && world.combo > 0) world.onCombo(0);
-        if (local > 23 && local < 31 && world.combo > 0) world.onCombo(0);
-        if (local > 32 && world.combo > 0) world.onCombo(0);
     };
 
     const render = () => {
@@ -338,10 +353,13 @@ export function create({
                 backend: renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2',
                 calls: renderer.info?.render?.calls ?? null,
                 triangles: renderer.info?.render?.triangles ?? null,
+                flashScale: world.U.cueLight.value,
+                motionScale: world.U.garden.value.w,
                 ...world.getState(),
             };
         },
         dispose() {
+            if (reduceFlash) holdFlashing(false);
             overlay?.remove();
             post?.dispose();
             world.dispose();
