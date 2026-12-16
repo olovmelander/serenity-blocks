@@ -223,9 +223,9 @@ body:has(#parhelion-theme.active) .single-player-stage[data-board='well']:not(:w
 body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #95efff;
-    --sp-hue-rgb: 149, 239, 255;
-    --sp-wall: #8d96ff;
+    --sp-hue: #b6a5ff;
+    --sp-hue-rgb: 182, 165, 255;
+    --sp-wall: #968cff;
     --sp-wall-glow: rgb(114 98 255 / 27%);
 
     & #single-player-card #phaser-game-container {
@@ -239,7 +239,7 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
     }
 
     & #single-player-container .player-next-piece.highlight {
-        border-color: var(--sp-hue);
+        border-color: #95efff;
         background: linear-gradient(145deg, #173956, #1d133c);
         box-shadow: 0 0 16px #47ccff45, inset 0 0 10px #78eaff16;
     }
