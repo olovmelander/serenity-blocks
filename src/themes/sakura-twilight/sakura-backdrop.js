@@ -156,29 +156,32 @@ export class SakuraBackdrop {
             )), octaves).toVar();
 
             // -- The sea of cloud: a rolling top, lit where the moon rakes it, thin at its ends.
-            const crest = broad.mul(0.62).add(fine.mul(0.2)).add(0.14).toVar();
-            const sea = smoothstep(crest.sub(0.2), crest, height).oneMinus()
+            const crest = broad.mul(0.48).add(fine.mul(0.38)).add(0.10).toVar();
+            const sea = smoothstep(crest.sub(0.13), crest, height).oneMinus()
                 .mul(smoothstep(0.0, 0.14, height))
                 .mul(smoothstep(0.0, 0.16, across))
                 .mul(smoothstep(0.84, 1.0, across).oneMinus())
                 .mul(light.uSea);
-            const seaLit = smoothstep(crest.sub(0.34), crest.sub(0.05), height);
+            const seaLit = smoothstep(crest.sub(0.32), crest.sub(0.04), height).mul(fine.mul(0.66).add(0.65));
 
             // -- The cap: two lenses stacked over the summit, their ends drooping round it.
             const lens = (cx, cy, rx, ry) => {
                 const dx = across.sub(cx).div(rx);
-                const dy = height.sub(cy).add(dx.mul(dx).mul(ry * 0.5)).div(ry);
+                const dy = height.sub(cy).add(dx.mul(dx).mul(ry * 0.52))
+                    .add(fine.sub(0.5).mul(ry * 1.15)).div(ry);
                 // (Its edge is torn by the finer field, and its lee end trails thinner than its windward.)
                 return smoothstep(0.12, 1.0, dx.mul(dx).mul(dx.mul(0.22).add(1)).add(dy.mul(dy))
                     .add(broad.sub(0.5).mul(0.45))
                     .add(fine.sub(0.5).mul(0.75))).oneMinus();
             };
             // (The lower one sits on the summit like a hat; the upper rides just clear of it.)
-            const lower = lens(peak[0] + 0.012, peak[1] + 0.03, 0.2, 0.105);
-            const upper = lens(peak[0] + 0.03, peak[1] + 0.2, 0.105, 0.045);
-            const cap = max(lower, upper.mul(0.8)).mul(fine.mul(0.5).add(0.72)).mul(light.uCap);
+            const lower = lens(peak[0] + 0.012, peak[1] + 0.024, 0.212, 0.084);
+            const upper = lens(peak[0] + 0.03, peak[1] + 0.156, 0.115, 0.041);
+            const cap = max(lower, upper.mul(0.68)).mul(fine.mul(0.5).add(0.72)).mul(light.uCap);
             // Its crown takes the moon; its underside, round the summit, is in its own shade.
-            const capLit = saturate(height.sub(peak[1] - 0.05).mul(5.5)).mul(0.75).add(0.25);
+            const upperShare = smoothstep(-0.15, 0.15, upper.sub(lower));
+            const crown = mix(float(peak[1] + 0.018), float(peak[1] + 0.15), upperShare);
+            const capLit = smoothstep(-0.049, 0.081, height.sub(crown).add(fine.sub(0.5).mul(0.08)));
 
             // -- The banner: snow torn off the summit, streaming down the wind and fraying.
             const run = across.sub(peak[0] + 0.012).toVar();
@@ -192,7 +195,7 @@ export class SakuraBackdrop {
 
             const summitCloud = saturate(cap.add(banner));
             const amount = mix(sea, summitCloud, card).toVar();
-            const lit = mix(seaLit, mix(capLit, float(0.9), saturate(banner.sub(cap))), card);
+            const lit = saturate(mix(seaLit, mix(capLit, float(0.9), saturate(banner.sub(cap))), card)).toVar();
             const world = positionWorld;
             const view = normalize(world.sub(cameraPositionNode()));
             const moonward = saturate(dot(view, light.uMoonDir));
@@ -201,7 +204,8 @@ export class SakuraBackdrop {
                 .add(light.uMoonColor.mul(lit.mul(0.085).add(pow(moonward, 4).mul(0.05))
                     .add(banner.mul(card).mul(0.2))))
                 // The mountain stands where the sun went down: its cloud keeps the last of the rose.
-                .add(light.uAfterglow.mul(lit.oneMinus().mul(0.12).add(0.05)));
+                .add(light.uAfterglow.mul(lit.oneMinus().mul(0.09).add(0.07)))
+                .add(light.uEmber.mul(lit.mul(lit)).mul(mix(float(0.11), cap.mul(0.38), card)));
             return vec4(light.haze(colour, { world, strength: 0.75 }), amount.mul(0.92));
         })();
         const mesh = new THREE.Mesh(geometry, material);
