@@ -6,12 +6,11 @@
  * itself — a mottled disc with a soft corona and the wide ring a thin veil gives it.
  * `moon(direction)` is exported as a node so the lake can mirror the same disc.
  *
- * The cloud is the air's (sakura-weather.js), drawn from the side in the sky's own coordinates
+ * The cloud is the air's (sakura-weather.js), drawn in the sky's own coordinates
  * (azimuth, height): a level eye looking out over a lake sees only the lowest part of the sky,
- * where a deck seen from below is squeezed into streaks. Banks form and melt as two layers of
- * one field slide through each other, their moonward edges silver and their hearts in shade;
- * high wisps trail on the slant; a mackerel field lies in small scales; a veil thins the stars
- * and opens the moon's ring. The dome is drawn last among the solid things, so only the sky that
+ * where a deck seen from below is squeezed into streaks. Two banks drift at different speeds below the
+ * high filaments and mackerel clouds (sakura-clouds.js). A veil thins the stars and opens the
+ * moon's ring. The dome is drawn last among the solid things, so only the sky that
  * shows is shaded.
  *
  * Over the vault lie the constellations: a few figures of bright stars whose lines draw
@@ -26,6 +25,8 @@ import {
     normalize, positionGeometry, positionWorld, pow, saturate, sin, smoothstep, step, uniform, uniformArray, uv, vec2,
     vec3, vec4,
 } from 'three/tsl';
+import { createSakuraCloudRelief, sakuraCloudLayer } from './sakura-clouds.js';
+import { drainSteps } from '../shared/build-steps.js';
 
 const TAU = Math.PI * 2;
 /** Angular radius of the moon's disc in radians (far larger than life: this is a print). */
@@ -87,10 +88,6 @@ const GALAXY_MIDDLE = GALAXY_FROM.clone().add(GALAXY_TO).normalize();
 // Along the band from its middle (the sine of the angle: a cosine stands still there, and draws
 // the band's clouds out into rays).
 const GALAXY_ALONG = new THREE.Vector3().crossVectors(GALAXY_NORMAL, GALAXY_MIDDLE).normalize();
-/** The cloud field's scale in (azimuth, height): banks some sixteen degrees long and six tall. */
-const CLOUD_SCALE = Object.freeze([0.9, 2.3]);
-/** One read of the shared noise as four octaves (its channels hold 4, 8, 16 and 32 cells). */
-const OCTAVES = [0.4, 0.3, 0.2, 0.1];
 
 /** A cheap 3D -> 1 hash for star cells. */
 function hash3(cell) {
@@ -148,7 +145,12 @@ export class SakuraSky {
     }
 
     build() {
-        this.buildDome();
+        return drainSteps(this.buildSteps());
+    }
+
+    * buildSteps() {
+        const relief = this.own(yield* createSakuraCloudRelief());
+        this.buildDome(relief);
         this.buildConstellations();
         return this;
     }
@@ -252,14 +254,12 @@ export class SakuraSky {
         return total;
     }
 
-    buildDome() {
+    buildDome(relief) {
         const { light } = this;
         const material = this.own(new THREE.MeshBasicNodeMaterial({
             side: THREE.BackSide, fog: false, depthWrite: false,
         }));
         material.name = 'SakuraSkyDome';
-        const octaves = vec4(...OCTAVES);
-        const scale = vec2(...CLOUD_SCALE);
         material.colorNode = Fn(() => {
             const direction = normalize(positionWorld.sub(cameraPosition)).toVar();
             const up = direction.y.toVar();
@@ -269,67 +269,11 @@ export class SakuraSky {
             const flat = normalize(vec2(direction.x, direction.z).add(vec2(0.0001, 0)));
             const toward = dot(flat, light.uGlowDir).mul(0.5).add(0.5).toVar();
             const lowness = pow(saturate(up).oneMinus(), 3).toVar();
-            const clock = light.uCloudClock;
             const veil = light.uVeil;
 
-            // -- The banks: one field read twice, the second finer and quicker, so a bank changes
-            // shape as it travels; the finer read also pulls the broad one about, so no bank is
-            // a round puff. They mass toward the horizon, where the eye looks along the sky.
-            const place = vec2(azimuth, up).mul(scale).toVar();
-            const travel = vec2(clock.mul(-0.0024), clock.mul(0.0003)).toVar();
-            const second = light.noise(place.mul(2.3).add(vec2(clock.mul(-0.0074), clock.mul(-0.0008)))
-                .add(vec2(0.37, 0.61))).toVar();
-            const torn = place.add(travel).add(second.rg.sub(0.5).mul(vec2(0.055, 0.028))).toVar();
-            const first = light.noise(torn).toVar();
-            const body = dot(first, octaves).toVar();
-            const field = body.mul(0.66).add(dot(second, octaves).mul(0.34))
-                .add(smoothstep(0.08, 0.55, up).oneMinus().mul(0.05)).toVar();
-            const edge = mix(float(0.7), float(0.41), light.uCloud).toVar();
-            // (A sky with hardly any cloud has none in banks: a lone bank is a blot.)
-            const bank = smoothstep(edge, edge.add(0.085), field).mul(smoothstep(0.0, 0.06, up))
-                .mul(smoothstep(0.1, 0.3, light.uCloud)).toVar();
-            // The same field a step toward the moon says which side of a bank is lit.
-            const moonSide = normalize(light.uMoonAzEl.sub(vec2(azimuth, up)).mul(scale).add(vec2(0.0001, 0)));
-            const lee = dot(light.noise(torn.add(moonSide.mul(0.028))), octaves).toVar();
-            const silver = saturate(body.sub(lee).mul(6)).toVar();
-            const heart = smoothstep(0.4, 1.0, bank).mul(saturate(lee.sub(body).mul(4.5).add(0.6))).toVar();
-
-            // -- High wisps on the slant, as the garden always had.
-            const strand = light.noise(vec2(
-                azimuth.mul(0.3).add(up.mul(0.8)).add(clock.mul(-0.0009)),
-                up.mul(3.2).sub(azimuth.mul(0.42)).add(0.2),
-            ));
-            const wisp = smoothstep(0.5, 0.8, strand.g.mul(0.58).add(strand.b.mul(0.42)))
-                .mul(smoothstep(0.03, 0.22, up)).mul(light.uWisps).toVar();
-
-            // -- The mackerel field: small scales in the middle sky, where the banks leave room.
-            const scales = float(0).toVar();
-            If(light.uMackerel.greaterThan(0.01), () => {
-                const ripple = light.noise(vec2(
-                    azimuth.mul(2.4).add(clock.mul(-0.0022)),
-                    up.mul(4.4).add(azimuth.mul(0.7)),
-                ));
-                const cells = smoothstep(0.4, 0.68, ripple.b.mul(0.56).add(ripple.a.mul(0.44)));
-                const region = smoothstep(0.4, 0.62, first.r.mul(0.55).add(second.g.mul(0.45)))
-                    .mul(smoothstep(0.09, 0.22, up)).mul(smoothstep(0.7, 0.95, up).oneMinus());
-                scales.assign(cells.mul(region).mul(light.uMackerel));
+            const { cloud, cover } = sakuraCloudLayer(light, relief, {
+                azimuth, up, sky, moonward, toward,
             });
-
-            const thin = wisp.mul(0.58).add(scales.mul(0.7)).toVar();
-            const cover = saturate(bank.mul(0.92).add(thin)).toVar();
-            // A bank's heart is in shade and its moonward edge silver; thin cloud is lit through,
-            // and all of it near the moon stands in its glow.
-            const tone = saturate(silver.mul(0.6).add(0.42).sub(heart.mul(0.46)).add(thin.mul(0.45))
-                .add(second.a.sub(0.5).mul(0.16)));
-            const near = pow(moonward, 5).mul(0.16).add(pow(moonward, 40).mul(0.4));
-            const cloud = mix(light.uCloudShade, light.uCloudLit, tone)
-                .add(light.uAfterglow.mul(pow(toward, 2).mul(lowness).mul(0.5)))
-                .add(light.uMoonColor.mul(silver.mul(bank).mul(heart.oneMinus()).mul(0.07)
-                    .add(heart.oneMinus().mul(0.018))
-                    .add(near.mul(heart.mul(0.6).oneMinus()))))
-                .toVar();
-            // Low on the sky a cloud stands in the same air as the far shore.
-            cloud.assign(mix(cloud, sky, pow(saturate(up).oneMinus(), 9).mul(0.7)));
 
             // -- The river of heaven, where the hour is dark and the air clear enough to show it.
             const river = vec3(0).toVar();
@@ -384,15 +328,10 @@ export class SakuraSky {
             }
             // A veil is a thin lit sheet over the vault, brightest round the moon.
             const sheet = light.uCloudLit.mul(veil).mul(pow(moonward, 3).mul(1.3).add(0.3));
-            // Long apricot undersides on the torn high cloud. A wind change
-            // combs these into new filaments without adding a separate cloud layer.
-            const silk = smoothstep(0.36, 0.72, strand.b.mul(0.75).add(strand.a.mul(0.25))
-                .add(first.r.sub(0.5).mul(0.28)));
-            const flush = pow(toward, 9).mul(lowness).mul(wisp).mul(silk);
-            const beyond = sky.add(sheet).add(light.uEmber.mul(flush.mul(0.37)).mul(light.uBreeze))
+            const beyond = sky.add(sheet)
                 .add(starlight.mul(1.85).add(river).mul(clear))
                 .add(this.moon(direction).mul(cover.mul(0.6).oneMinus()));
-            return mix(beyond, cloud, saturate(bank.mul(0.9).add(thin.mul(0.62))))
+            return mix(beyond, cloud, cover)
                 .add(vec3(1.5, 1.6, 2.2).mul(streak).mul(smoothstep(0.02, 0.2, up)));
         })();
         const dome = new THREE.Mesh(this.own(new THREE.SphereGeometry(DOME_RADIUS, 48, 24)), material);

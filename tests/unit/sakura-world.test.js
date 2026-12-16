@@ -3447,6 +3447,13 @@ describe('Sakura world: the showpieces', () => {
         const drawn = {};
         const during = {};
         for (const step of world.buildSteps()) {
+            // The cloud tile can take several loading slices before the sky is ready.
+            if (step === 'cloud billows' || step === 'cloud lighting') {
+                expect(steps.at(-1)).toBe('terrain');
+                expect(draws.count).toBe(drawn.terrain);
+                expect(world.sky.dome).toBeUndefined();
+                continue;
+            }
             steps.push(step);
             drawn[step] = draws.count;
             during[step] = {
