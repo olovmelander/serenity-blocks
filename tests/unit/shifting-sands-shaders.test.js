@@ -283,6 +283,19 @@ describe.each(TIERS)('shifting sands shaders at %s', (quality) => {
         expect(wgslOf(world.sky.mesh).fragment).toMatch(/vec3<f32>\(\s*1\.0,\s*0\.4,\s*0\.09\s*\)/);
     });
 
+    it('keeps the whole sky within its texture budget on both backends', () => {
+        // The cloud layers share the existing noise texture. Allow fourteen taps on High,
+        // nine on Minimal, plus the two moons, rays, dust bars, storm and (on High) stars.
+        const sky = built.filter((b) => b.object === world.sky.mesh);
+        expect(sky).toHaveLength(BACKENDS.length);
+        for (const { label, out } of sky) {
+            const lookup = label === 'WGSL' ? /\btextureSample\w*\s*\(/g : /\btexture(?:Lod|Grad)?\s*\(/g;
+            const count = (out.fragment.match(lookup) || []).length;
+            expect(count, label).toBeGreaterThan(0);
+            expect(count, label).toBeLessThanOrEqual(quality === 'Minimal' ? 20 : 28);
+        }
+    });
+
     it("turns the crest's normal by a smooth footprint, not by fwidth of the phase", () => {
         // The erg reads fwidth only for the ripples' and the glitter's own fade, where the tier has
         // them; a crest filtered by fwidth (constant per triangle) beaded the far brinks into dashes.
