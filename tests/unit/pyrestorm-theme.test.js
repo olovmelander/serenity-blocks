@@ -484,7 +484,7 @@ describe('Pyrestorm theme: one node renderer on both backends', () => {
         const names = readdirSync(themeDir).filter((name) => name.endsWith('.js'));
         const modules = [
             'theme', 'director', 'composition', 'tetrominos', 'world', 'post', 'core', 'quality', 'tsl', 'hours',
-            'bake', 'land', 'sky', 'anvil', 'smoke', 'bolts', 'fire',
+            'bake', 'land', 'sky', 'anvil', 'clouds', 'smoke', 'bolts', 'fire',
         ];
         expect(names).toEqual(expect.arrayContaining(modules.map((name) => `pyrestorm-${name}.js`)));
         // The old theme's shader module is gone, not left behind unused.
@@ -505,8 +505,16 @@ describe('Pyrestorm theme: one node renderer on both backends', () => {
                 .not.toMatch(/EffectComposer|UnrealBloomPass|ShaderPass|RenderPass|compileComputeAsync/);
             expect(source, label).not.toMatch(/buildsPipelinesAsync|create(Render|Compute)Pipeline(Async)?\s*\(/);
             expect(source, label).not.toMatch(/getContext\s*\(|localStorage/);
-            // Nothing is downloaded: every texture is baked on the CPU.
-            expect(source, label).not.toMatch(/new\s+[\w$.]*TextureLoader\b|\bfetch\(|import\(/);
+            // Only the offline cloud bake is read from the package. All
+            // other textures are still generated locally at runtime.
+            expect(source, label).not.toMatch(/new\s+[\w$.]*TextureLoader\b|import\(/);
+            const reads = source.match(/\bfetch\(/g) || [];
+            if (label === 'pyrestorm-clouds.js') {
+                expect(reads).toHaveLength(1);
+                expect(source).toContain("fetch(new URL('./assets/cloud-light.bin', import.meta.url), { signal })");
+            } else {
+                expect(reads, label).toHaveLength(0);
+            }
         }
         // Only the two node modules (and the TSL bloom addon), never the classic build.
         const allowed = ['three/webgpu', 'three/tsl', 'three/addons/tsl/display/BloomNode.js'];

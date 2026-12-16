@@ -10,7 +10,7 @@
  *   bombs                event bombs, sparks and splashes (a ring buffer)
  *   motes                embers and ash at the eye
  *   bolts                lightning strands (a bolt is a channel and its branches)
- *   anvilDetail          noise octaves of the anvil's underside (2 = with mammatus lobes)
+ *   anvilDetail          cloud layers (2 adds fine curls, distant banks and a lower storm deck)
  *   landDetail           the land's fine noise (2 = with the crust's glints)
  */
 export const QUALITY = Object.freeze({
