@@ -222,7 +222,8 @@ export class VesperPost {
                 const r2 = fromCentre.dot(fromCentre);
                 const fringe = r2.mul(0.0016).add(this.uKick.mul(0.0028)).mul(float(1.0).sub(calm));
                 const split = fromCentre.mul(fringe)
-                    .add(fromHeart.div(max(reach, 1e-3)).mul(ring.mul(0.02)).div(vec2(this.uAspect, 1.0)))
+                    .add(fromHeart.div(max(reach, 1e-3)).mul(ring.mul(0.012))
+                        .mul(float(1).sub(calm)).div(vec2(this.uAspect, 1.0)))
                     .toVar();
                 If(fringe.add(ring).greaterThan(2e-4), () => {
                     S.assign(vec3(
@@ -238,7 +239,7 @@ export class VesperPost {
 
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(vcMax3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.14).add(m.mul(0.12))).div(m));
+            const clipped = S.mul(min(m, float(0.089).add(m.mul(0.065))).div(m));
             S.assign(mix(S, clipped, calm.mul(0.97)));
 
             // ── Bloom and heart shafts ──
@@ -322,10 +323,10 @@ export class VesperPost {
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
-        if (exposure !== undefined) this.uExposure.value = exposure;
+        if (exposure !== undefined) this.uExposure.value = 1 - (1 - exposure) * flashScale();
         if (shafts !== undefined) this.uShafts.value = shafts;
         if (time !== undefined) this.uTime.value = time;
-        if (prism) this.uPrism.value.set(prism.radius, prism.strength);
+        if (prism) this.uPrism.value.set(prism.radius, prism.strength * flashScale());
     }
 
     /**

@@ -49,6 +49,7 @@ import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { registerGpuSurface } from '../../utils/gpu-loss-coordinator.js';
 import { normalizeQuality } from '../../utils/quality.js';
 import { getViewport } from '../../utils/viewport.js';
+import { readDusk } from './vesper-chrysalis-dusk.js';
 import { VESPER_CHRYSALIS_TETROMINOS } from './vesper-chrysalis-tetrominos.js';
 import { VesperWorld, REST_RIG, fovForAspect } from './vesper-chrysalis-world.js';
 import { POST_LOOK, VesperPost, createPassThroughPipeline } from './vesper-chrysalis-post.js';
@@ -210,7 +211,9 @@ export default class VesperChrysalisTheme extends BaseTheme {
         container.replaceChildren();
         this.flags = readFlags();
 
-        const renderer = await this.createRenderer(ownerGeneration);
+        // Decode the landscape while the device is starting so the first
+        // visible frame and the first reflection already have the mountains.
+        const [renderer, dusk] = await Promise.all([this.createRenderer(ownerGeneration), readDusk()]);
         if (!renderer) return; // cancelled: BaseTheme retires the stale start
         if (!isCurrent()) {
             this.disposeRenderer(renderer, { nullInstance: false });
@@ -248,6 +251,7 @@ export default class VesperChrysalisTheme extends BaseTheme {
                 capture: this.flags.time !== null || this.flags.fixedDt !== null,
                 renderer,
                 mirrorSamples: look.msaa ?? 0,
+                dusk,
             });
             // A few parts to a step with a breath between (shared/build-steps.js). The theme owns
             // the world once it is whole; a build that throws half-way, or a start stopped

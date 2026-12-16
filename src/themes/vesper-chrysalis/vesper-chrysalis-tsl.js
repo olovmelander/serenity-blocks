@@ -317,7 +317,7 @@ const MOONS = [
 const [SUN_X, SUN_Y] = frameOf(SUN_DIR);
 /** The pole the stars wheel about, and the plane the river of stars lies in. */
 const POLE = unit([-0.28, 0.62, -0.73]);
-const RIVER = unit([0.52, 0.42, 0.74]);
+const RIVER = unit([-0.44, 0.89, 0.36]);
 
 export const VESPER_DIR = Object.freeze(skyDirection(VESPER.azimuth, VESPER.elevation));
 const [VESPER_X, VESPER_Y] = frameOf(VESPER_DIR);
@@ -330,31 +330,20 @@ export const GLOW_DIR = Object.freeze((() => {
     return [SUN_DIR[0] / flat / l, lift / l, SUN_DIR[2] / flat / l];
 })());
 
-/** The three mountain ranges, far to near: azimuth frequency, noise row, base, height, depth. */
-const RANGES = [
-    {
-        k: 1.1, row: 0.13, base: 0.014, amp: 0.07, depth: 0,
-    },
-    {
-        k: 0.74, row: 0.47, base: 0.006, amp: 0.1, depth: 0.5,
-    },
-    {
-        k: 0.46, row: 0.81, base: -0.012, amp: 0.2, depth: 1,
-    },
-];
-
 // ── Shared uniforms ─────────────────────────────────────────────────────────────
 
 const v3 = (a) => uniform(new THREE.Vector3(a[0], a[1], a[2]));
 
 /**
  * Every uniform the evening's materials share. The world owns the values; materials only read.
- * @param {{ noise: THREE.Texture }} textures
+ * @param {{ noise: THREE.Texture, dusk?: THREE.Texture, loaded?: boolean }} textures
  */
 export function createVesperUniforms(textures) {
     const p = VESPER_PALETTES[0];
     const u = {
         time: uniform(0),
+        // Level and perfect-clear births, motion with flash scaling, flash scaling.
+        celebration: uniform(new THREE.Vector4(-100, -100, 1, 1)),
         viewport: uniform(new THREE.Vector2(1920, 1080)),
         /** Radians one pixel subtends at the centre of the frame (edges drawn in the sky function). */
         pixelAngle: uniform(0.001),
@@ -488,6 +477,8 @@ export function createVesperUniforms(textures) {
         chime: uniform(new THREE.Vector4(-100, 0, 0, 0)),
         chimeTint: uniform(new THREE.Vector3(1, 1, 1)),
         noiseTex: textures.noise,
+        hasDusk: uniform(textures.loaded ? 1 : 0),
+        dusk: (st) => texture(textures.dusk ?? textures.noise, st),
     };
     for (let i = 0; i < RING_SLOTS; i++) {
         u.ringA.push(uniform(new THREE.Vector4(0, 0, -100, 0)));
@@ -629,18 +620,38 @@ export const vcBackdrop = (u, dirIn, opts = {}) => {
     const col = vcSkyBase(u, vec3(dir.x, up, dir.z)).toVar();
     const cool = smoothstep(0.11, 0.56, up).mul(u.weather.y);
     col.assign(mix(col, col.mul(vec3(0.49, 0.82, 1.24)).add(vec3(0.006, 0.012, 0.034)), cool));
+    const blueHour = smoothstep(0.48, 0.96, u.night).mul(smoothstep(0.065, 0.29, up)).toVar();
+    col.mulAssign(mix(vec3(1), vec3(0.27, 0.31, 0.61), blueHour));
     // Narrow band of molten light trapped under the last clouds.
     const sunset = vcBell(az.sub(SUN.azimuth).div(0.35)).mul(exp(up.mul(-12)));
     col.addAssign(mix(u.glow, vec3(1, 0.82, 0.5), 0.34).mul(sunset).mul(float(1).sub(u.night)).mul(1.34));
+    // A low notch between the mountains holds the last point of sunlight.
+    const duskSun = float(1).sub(smoothstep(0.39, 0.85, u.night)).toVar();
+    const pin = vec2(az.sub(SUN.azimuth), el.sub(0.054).mul(1.38)).toVar();
+    const corona = exp(length(pin).mul(-17)).mul(duskSun);
+    col.addAssign(vec3(1.0, 0.63, 0.24).mul(corona).mul(1.36));
     /** 1 where nothing stands between the viewer and the stars. */
     const open = float(1.0).toVar();
 
     // ── The ringed world ──
-    const cp = dot(dir, lit(PLANET_DIR)).toVar();
+    // Keep the planet's disc on the visible strip to the left of a tall board.
+    const narrow = float(1).sub(smoothstep(0.44, 0.76, u.viewport.x.div(max(1, u.viewport.y)))).toVar();
+    const yaw = narrow.mul(0.06);
+    const planetRay = vec3(
+        dir.x.mul(cos(yaw)).add(dir.z.mul(sin(yaw))),
+        dir.y,
+        dir.z.mul(cos(yaw)).sub(dir.x.mul(sin(yaw))),
+    ).toVar();
+    const cp = dot(planetRay, lit(PLANET_DIR)).toVar();
+    const levelAge = u.time.sub(u.celebration.x).toVar();
+    const crownAge = u.time.sub(u.celebration.y).toVar();
+    const rising = smoothstep(0, 0.58, levelAge).mul(float(1).sub(smoothstep(1.05, 3.9, levelAge)))
+        .mul(u.celebration.z).toVar();
     If(cp.greaterThan(Math.cos(PLANET.radius * (MOONS[1].far + 0.4))), () => {
-        const q = vec2(dot(dir, lit(PLANET_X)), dot(dir, lit(PLANET_Y))).div(cp.mul(PLANET_TAN)).toVar();
+        const radius = float(PLANET_TAN).mul(float(1).sub(narrow.mul(0.39))).toVar();
+        const q = vec2(dot(planetRay, lit(PLANET_X)), dot(planetRay, lit(PLANET_Y))).div(cp.mul(radius)).toVar();
         const r2 = dot(q, q).toVar();
-        const edge = aa.div(PLANET_TAN).mul(1.2).toVar();
+        const edge = aa.div(radius).mul(1.2).toVar();
         const sunCol = u.glow.mul(0.55).add(vec3(0.75, 0.66, 0.58)).toVar();
         If(r2.lessThan((PLANET.ringOut + 0.4) ** 2), () => {
             const disc = float(1.0).sub(smoothstep(float(1.0).sub(edge), float(1.0).add(edge), sqrt(r2))).toVar();
@@ -671,14 +682,17 @@ export const vcBackdrop = (u, dirIn, opts = {}) => {
             // The night side is the sky's own colour, a little darker: the air is in front of it.
             const stripe = sin(lat.mul(84).add(swirl.r.mul(7))).mul(0.5).add(0.5);
             const stratus = belt.mul(0.61).add(stripe.mul(0.18)).add(swirl.g.mul(0.21));
-            const blue = mix(vec3(0.016, 0.014, 0.06), u.crystal.mul(0.14), stratus);
-            const night = col.mul(0.21).add(blue.mul(nz.mul(0.58).add(0.26)));
+            const duskBand = smoothstep(0.2, 0.8, stratus.add(swirl.b.sub(0.5).mul(0.26)));
+            const blue = mix(vec3(0.009, 0.008, 0.045), u.crystal.mul(0.18), duskBand);
+            const night = col.mul(0.12).add(blue.mul(nz.mul(0.48).add(0.16)))
+                .add(u.mid.mul(storm.mul(0.32))).add(u.cloudLit.mul(0.035).mul(smoothstep(-0.65, 0, day)));
             const limb = float(1.0).sub(nz);
             const air = sunCol.mul(limb.mul(limb).mul(limb)).mul(smoothstep(-0.3, 0.25, day)).mul(1.5);
             const rim = exp(abs(r2.sub(1)).mul(-26)).mul(smoothstep(-0.74, 0.37, day));
             const terminator = smoothstep(-0.18, 0.17, day).mul(float(1).sub(shade));
             const body = mix(night, albedo.mul(sunCol).mul(stratus.mul(0.67).add(1.04)), shade)
-                .add(u.glow.mul(terminator).mul(0.23)).add(air);
+                .add(u.glow.mul(terminator).mul(0.54)).add(air)
+                .add(u.crystal.mul(limb.mul(limb)).mul(0.19));
             col.addAssign(u.crystal.mul(rim).mul(0.21));
             col.assign(mix(col, body, disc));
             open.assign(float(1.0).sub(disc));
@@ -711,8 +725,15 @@ export const vcBackdrop = (u, dirIn, opts = {}) => {
             const iceBlue = mix(u.crystal, u.cloudLit, smoothstep(1.35, 2.25, rr));
             const ringCol = mix(iceBlue, vec3(1.0, 0.9, 0.8), grooves.g.mul(0.45).add(0.28))
                 .mul(sunCol).mul(float(1.0).sub(shadow.mul(0.93))).mul(ice.mul(1.6).add(0.42).add(vcBell(rr.sub(2.19).div(0.021)).mul(0.45)));
-            const ringA = dens.mul(front).mul(0.72);
-            col.assign(mix(col, ringCol.add(col.mul(0.35)), ringA));
+            // Narrow ice lanes have a different hue and optical depth to the dusty sheet.
+            const lane = vcBell(rr.sub(1.78).div(0.105)).add(vcBell(rr.sub(2.16).div(0.048)));
+            const sheen = mix(vec3(0.5, 0.78, 1.0), vec3(1, 0.64, 0.37), smoothstep(1.72, 2.1, rr));
+            const ringA = dens.mul(front).mul(0.86);
+            const gild = vcBell(rr.sub(levelAge.mul(1.3)).sub(0.44).div(0.27)).mul(rising)
+                .add(u.heat.z.mul(0.36).mul(u.celebration.w));
+            const litIce = ringCol.mul(sheen.add(0.27)).mul(lane.mul(1.45).add(u.weather.y.mul(0.32)).add(0.94))
+                .add(vec3(1, 0.54, 0.12).mul(gild).mul(2.6));
+            col.assign(mix(col, litIce.add(col.mul(0.22)), ringA));
             open.mulAssign(float(1.0).sub(ringA.mul(0.8)));
         });
 
@@ -726,7 +747,7 @@ export const vcBackdrop = (u, dirIn, opts = {}) => {
             const dq = q.sub(at).div(moon.size).toVar();
             const m2 = dot(dq, dq).toVar();
             // Behind the world it is hidden.
-            const hidden = step(towards, 0.0).mul(step(dot(at, at), 1.0));
+            const hidden = step(towards, 0.0).mul(float(1).sub(open));
             const mEdge = edge.div(moon.size);
             const on = float(1.0).sub(smoothstep(float(1.0).sub(mEdge), float(1.0).add(mEdge), sqrt(m2)))
                 .mul(float(1.0).sub(hidden));
@@ -734,7 +755,8 @@ export const vcBackdrop = (u, dirIn, opts = {}) => {
             const mDay = smoothstep(-0.05, 0.4, dot(mn, u.planetSun));
             const moonCol = mix(col.mul(0.25).add(lit(moon.tint).mul(0.037)), lit(moon.tint).mul(sunCol).mul(1.38), mDay)
                 .add(lit(moon.tint).mul(exp(abs(m2.sub(1)).mul(-3))).mul(0.19));
-            col.assign(mix(col, moonCol, on));
+            const relief = lite ? float(1) : u.noise(dq.xy.mul(0.24)).b.mul(0.48).add(0.73);
+            col.assign(mix(col, moonCol.mul(relief), on));
             open.mulAssign(float(1.0).sub(on));
         });
     });
@@ -768,7 +790,13 @@ export const vcBackdrop = (u, dirIn, opts = {}) => {
         const offRiver = dot(sdir, lit(RIVER)).div(0.17);
         const river = exp(offRiver.mul(offRiver).negate()).toVar();
         const milk = u.noise(vec2(sdir.x.mul(0.65).add(sdir.y.mul(0.2)), sdir.z.mul(0.65).sub(sdir.y.mul(0.1)))).toVar();
-        const starLight = mix(u.mid, vec3(0.62, 0.66, 0.9), 0.6).mul(river.mul(milk.r.mul(milk.g).mul(1.6).add(0.08)).mul(0.5)).toVar();
+        const veil = u.noise(sdir.xy.mul(vec2(1.8, 2.4)).add(milk.bg.mul(0.25))).toVar();
+        const lane = vcBell(offRiver.add(milk.g.mul(1.9)).sub(0.88).div(0.6)).mul(0.83);
+        const nebula = milk.r.mul(milk.g).mul(0.56).add(veil.r.mul(veil.b).mul(0.21))
+            .mul(float(1).sub(lane))
+            .mul(u.night.mul(0.89).add(0.13));
+        const starLight = mix(vec3(0.18, 0.48, 0.98), vec3(0.88, 0.29, 0.73), veil.g)
+            .mul(river.mul(nebula)).toVar();
         [[78, 0.977, 2.35], [190, 0.955, 0.98]].forEach(([scale, rarity, gain], layer) => {
             const p = sdir.mul(scale);
             const cell = floor(p);
@@ -796,110 +824,129 @@ export const vcBackdrop = (u, dirIn, opts = {}) => {
         const d = length(s);
         const w = aa.mul(1.6).add(0.0006);
         const core = exp(d.div(w).mul(d.div(w)).negate()).mul(9.0);
-        const halo = exp(d.mul(-150.0)).mul(0.55);
+        const halo = exp(d.mul(-76.0)).mul(0.71);
         const spikes = exp(abs(s.x).mul(-75.0)).mul(exp(s.y.div(w).mul(s.y.div(w)).negate()))
             .add(exp(abs(s.y).mul(-75.0)).mul(exp(s.x.div(w).mul(s.x.div(w)).negate())));
         // It flares when play runs hot, and for a back-to-back or a perfect clear.
         const breathe = sin(u.time.mul(1.7)).mul(0.08).add(0.92).add(u.heat.w);
         const diamond = exp(min(abs(s.x.add(s.y)), abs(s.x.sub(s.y))).div(w).negate());
         const ray = exp(d.mul(-92)).mul(float(1).add(u.hatch.w.mul(6)));
+        // At the turn of an hour the star opens into a six-pointed lily.
+        const theta = atan(s.y, s.x.add(1e-6)).add(levelAge.mul(0.31));
+        const lobe = cos(theta.mul(6)).mul(0.5).add(0.5);
+        const petal = d.div(lobe.mul(0.081).add(0.018));
+        const filaments = vcBell(petal.sub(0.83).div(0.17)).mul(0.7)
+            .add(exp(petal.mul(-3.6)).mul(2.7));
+        col.addAssign(mix(u.crystal, vec3(1, 0.7, 0.21), lobe).mul(filaments).mul(rising));
         const haloRing = vcBell(d.sub(u.hatch.w.mul(0.039).add(0.009)).div(0.009))
             .mul(u.hatch.w).mul(sin(atan(s.y, s.x.add(1e-6)).mul(8)).mul(0.31).add(0.42));
         col.addAssign(mix(u.crystal, u.silk, u.hatch.w).mul(haloRing.mul(0.34).add(ray.mul(diamond).mul(0.72))));
-        col.addAssign(vec3(1.0, 0.93, 0.82).mul(core.add(halo).add(spikes.mul(0.5))).mul(breathe).mul(u.breath));
+        col.addAssign(vec3(1.0, 0.93, 0.82).mul(core.add(halo).add(spikes.mul(1.5))).mul(breathe).mul(u.breath));
+    });
+
+    // A clear lake answers a perfect sky. The colour climbs in soft
+    // columns from the horizon before the swallowtail begins to unfold.
+    If(crownAge.greaterThan(0).and(crownAge.lessThan(5.2)), () => {
+        const curtain = u.noise(vec2(az.mul(1.27).add(0.53), crownAge.mul(0.041))).toVar();
+        const lift = smoothstep(0, 1.4, crownAge).mul(float(1).sub(smoothstep(2.1, 5.2, crownAge)));
+        const height = curtain.r.mul(0.53).add(0.15).mul(lift);
+        const veil = smoothstep(0.09, 0.82, curtain.g).mul(exp(up.mul(-4.4))).mul(lift)
+            .mul(float(1).sub(smoothstep(0, max(0.01, height), up)))
+            .mul(open);
+        col.addAssign(mix(u.auroraB, u.silk, curtain.r).mul(veil).mul(u.celebration.z).mul(1.92));
     });
 
     // ── The aurora: curtains with a sharp lower hem and a long fade upward ──
-    If(u.aurora.greaterThan(0.01), () => {
+    If(u.aurora.add(rising).greaterThan(0.01), () => {
         const light = vec3(0.0).toVar();
         [[0.21, 0.19, 0.31, 0.17], [0.34, 0.33, 0.52, 0.67]].forEach(([height, sway, freq, row], i) => {
             const wave = u.noise(vec2(az.mul(freq * 0.16).add(u.drift.mul(0.004 * (i + 1))), row)).toVar();
-            const hem = float(height).add(wave.r.sub(0.5).mul(sway));
+            const curl = sin(az.mul(11).add(wave.g.mul(6)).add(u.drift.mul(0.065)));
+            const hem = float(height).add(wave.r.sub(0.5).mul(sway))
+                .add(curl.mul(0.027)).add(u.weather.w.sub(0.5).mul(0.064));
             const x = el.sub(hem).div(0.26);
             const profile = smoothstep(-0.06, 0.0, x).mul(exp(max(x, 0.0).mul(-3.2)));
             const rays = lite
                 ? float(0.7)
                 : u.noise(vec2(az.mul(1.9).add(wave.g.mul(0.35)), float(row).add(u.drift.mul(0.011)))).b;
             const fold = smoothstep(0.25, 0.8, wave.b);
-            const band = profile.mul(rays.mul(rays).mul(1.6).add(0.12)).mul(fold.mul(0.85).add(0.15));
-            light.addAssign(mix(u.auroraA, u.auroraB, clamp(x.mul(0.8), 0.0, 1.0)).mul(band));
+            const fringe = smoothstep(0.17, 0.92, rays).mul(0.87).add(0.32);
+            const band = profile.mul(fringe).mul(fold.mul(0.85).add(0.14)).mul(curl.mul(0.28).add(0.78));
+            const grad = clamp(x.mul(1.9).add(wave.r.mul(0.43)), 0.0, 1.0);
+            light.addAssign(mix(u.auroraA, u.auroraB, grad).mul(band));
         });
-        col.addAssign(light.mul(u.aurora).mul(open.mul(0.7).add(0.3)).mul(0.5).mul(u.breath));
+        col.addAssign(light.mul(u.aurora.add(rising.mul(0.86))).mul(open.mul(0.86).add(0.14))
+            .mul(blueHour.mul(0.89).add(0.58)).mul(u.breath));
     });
 
     // ── Clouds: a high deck of streaks that catch the last light from below ──
-    const deck = dir.xz.div(up.add(0.11)).toVar();
-    const alongSun = deck.x.mul(SUN_FLAT[0]).add(deck.y.mul(SUN_FLAT[1]));
-    const across = deck.y.mul(SUN_FLAT[0]).sub(deck.x.mul(SUN_FLAT[1]));
-    const c1 = u.noise(vec2(alongSun.mul(0.021).add(u.cloudDrift), across.mul(0.085).add(0.31))).toVar();
-    const fineUv = vec2(alongSun.mul(0.09).add(u.cloudDrift.mul(1.7)), across.mul(0.27));
-    const scud = lite ? c1 : u.noise(fineUv.add(c1.gb.mul(0.063))).toVar();
-    const cirrus = lite ? c1.b : u.noise(vec2(
-        az.mul(0.74).add(u.cloudDrift.mul(1.6)),
-        up.mul(4.6).add(az.mul(0.51)).add(scud.r.mul(0.14)).add(c1.g.mul(0.25)),
-    )).a;
-    const body = c1.r.mul(0.57).add(scud.g.mul(0.28)).add(cirrus.mul(0.15)).add(u.cloudCover)
-        .add(u.weather.x.sub(0.5).mul(0.095))
-        .toVar();
-    const band = smoothstep(0.015, 0.1, up).mul(float(1.0).sub(smoothstep(0.26, 0.52, up)));
-    const cover = smoothstep(0.53, 0.72, body).mul(band).toVar();
-    // The same deck a little nearer the sun: where it thins toward the light, the edge is lined.
-    const lining = lite
-        ? float(0.0)
-        : clamp(body.sub(u.noise(vec2(alongSun.add(5.0).mul(0.021).add(u.cloudDrift), across.mul(0.085).add(0.31))).r.mul(0.66)
-            .add(c1.g.mul(0.34)).add(u.cloudCover)).mul(5.0), 0.0, 1.0);
-    // A cloud's thin edge glows; its body is its own shadow. The light comes from where the sun set.
-    const thin = float(1.0).sub(smoothstep(0.55, 0.7, body));
-    const under = t4.mul(t4).mul(0.9).add(0.1).mul(exp(up.mul(-4.2)));
-    const shade = u.cloudShade.mul(vcLuma(col).mul(1.2).add(0.34));
-    const cloud = mix(shade, u.cloudLit.mul(thin.mul(1.5).add(0.12)), under.mul(thin.mul(0.75).add(0.25)))
-        .add(u.glow.mul(t4.mul(t4)).mul(thin).mul(under).mul(0.9))
-        .add(u.cloudLit.add(u.glow).mul(lining.mul(t4.mul(0.8).add(0.2)).mul(exp(up.mul(-3.0))).mul(0.42)));
-    col.assign(mix(col, cloud.mul(u.breath.mul(0.4).add(0.6)), cover.mul(0.7)));
+    const scroll = u.cloudDrift.toVar();
+    const wind = vec2(az.mul(0.43).sub(scroll), el.mul(1.63).add(scroll.mul(0.16))).toVar();
+    const shape = u.noise(wind).toVar();
+    const cirrus = lite ? shape.b : u.noise(vec2(
+        wind.x.mul(2.1).add(el.mul(1.2)),
+        el.mul(5.1).add(az.mul(0.67)).add(shape.g.mul(0.48)).sub(scroll.mul(0.7)),
+    )).a.toVar();
+    // High ice filaments stay translucent against the moons.
+    const gauze = smoothstep(0.44, 0.83, cirrus.mul(0.44).add(shape.g.mul(0.56)).add(u.cloudCover))
+        .mul(smoothstep(0.07, 0.36, el)).mul(open.mul(0.85).add(0.15));
+    col.addAssign(mix(u.mid, u.cloudLit, t4.mul(0.55).add(0.12)).mul(gauze)
+        .mul(u.weather.x.mul(0.26).add(0.09)).mul(float(1).sub(blueHour.mul(0.62)))
+        .mul(u.breath));
 
-    // ── The ranges, far to near, and the mist at their feet ──
-    const feathers = smoothstep(0.52, 0.81, cirrus).mul(smoothstep(0.25, 0.64, scud.r))
-        .mul(float(1).sub(cover)).mul(band)
-        .mul(open)
-        .mul(u.weather.x.mul(0.55).add(0.16));
-    col.addAssign(mix(u.mid, u.cloudLit, t4.mul(0.63).add(0.23)).mul(feathers).mul(0.61));
+    // The billows stand above the skyline. Separate drift, vertical growth
+    // and shear change the profile even when an hour holds the same light.
+    If(el.lessThan(0.54).and(u.hasDusk.greaterThan(0.5)), () => {
+        const growth = u.weather.x.mul(0.34).add(0.69).add(u.cloudCover.mul(0.68));
+        const shear = shape.rg.sub(0.5).mul(vec2(0.035, 0.018));
+        const ray = vec2(
+            az.mul(0.49).add(0.47).sub(scroll.mul(0.79)).sub(el.mul(0.044)),
+            el.div(growth),
+        ).add(shear).toVar();
+        const bank = u.dusk(vec2(ray.x, clamp(ray.y.mul(1.49), 0.005, 0.582))).toVar();
+        const sunward = vcBell(az.sub(SUN.azimuth).div(0.34)).toVar();
+        const volume = clamp(bank.r, 0, 1).toVar();
+        const dusk = float(1).sub(u.night.mul(0.72)).toVar();
+        const sunlight = bank.g.mul(u.weather.z.mul(0.36).add(0.84)).mul(dusk).toVar();
+        const edge = volume.mul(float(1).sub(volume)).mul(sunlight.mul(4.5).add(0.26));
+        const diffuse = mix(u.cloudShade, u.mid, 0.23).mul(volume.mul(0.94).add(bank.b.mul(1.18)))
+            .add(u.horizon.mul(bank.b.mul(0.078)).mul(dusk));
+        const hot = mix(u.cloudLit, u.glow, sunward.mul(0.57));
+        const scatter = hot.mul(sunlight.mul(0.7).add(edge)).mul(t4.mul(0.89).add(0.34))
+            .add(vec3(1, 0.62, 0.28).mul(edge).mul(sunward).mul(duskSun)
+                .mul(2.8));
+        const lift = smoothstep(0.015, 0.089, el).mul(float(1).sub(smoothstep(0.38, 0.54, el)));
+        const amount = lift.mul(open.mul(0.83).add(0.17)).mul(u.weather.w.mul(0.17).add(0.78))
+            .mul(float(1).sub(vcBell(az.sub(SUN.azimuth).div(0.14)).mul(0.53))).toVar();
+        col.assign(col.mul(float(1).sub(volume.mul(amount)))
+            .add(diffuse.add(scatter).mul(amount).mul(u.breath.mul(0.4).add(0.6))));
+    });
     If(u.clearBeat.y.greaterThan(3.5), () => {
         const skyAge = u.time.sub(u.clearBeat.x);
         const arc = up.sub(skyAge.mul(0.31)).add(az.mul(az).mul(0.29)).add(cirrus.mul(0.056));
-        const sweep = vcBell(arc.div(0.079)).mul(vcBell(skyAge.sub(1.02).div(0.85)))
-            .mul(open).mul(u.clearBeat.w);
-        col.addAssign(mix(u.jewel, u.silk, cirrus).mul(sweep).mul(cirrus.mul(0.16)));
+        const sweep = vcBell(arc.div(0.14)).mul(vcBell(skyAge.sub(0.91).div(1)))
+            .mul(open).mul(u.clearBeat.w)
+            .mul(u.celebration.w);
+        col.addAssign(mix(u.jewel, u.silk, cirrus).mul(sweep).mul(cirrus.mul(0.72)));
     });
     const haze = vcHaze(u, dir).toVar();
-    const dip = float(1.0).sub(vcBell(az.sub(SUN.azimuth).div(0.5)).mul(0.5)).toVar();
-    RANGES.forEach((range) => {
-        const n = u.noise(vec2(az.mul(range.k).add(range.row * 3.1), range.row)).toVar();
-        const crag = u.noise(vec2(az.mul(range.k * 4.7).add(range.row * 1.7), range.row + 0.21)).toVar();
-        // Ridged: the summits are creases, and a finer grain breaks every slope into crags.
-        const fold = float(1.0).sub(abs(n.r.mul(2.0).sub(1.0)));
-        const rise = clamp(fold.mul(fold).mul(0.6).add(n.g.mul(0.26)).add(crag.b.sub(0.5).mul(0.24))
-            .add(0.04), 0.0, 1.0);
-        const sides = range.depth > 0.75
-            ? smoothstep(0.16, 0.74, abs(az.add(0.05))).mul(0.84).add(0.16)
-            : float(1.0);
-        const detail = lite ? crag.r : u.noise(vec2(az.mul(range.k * 19).add(range.row), range.row)).a;
-        const shoulder = rise.add(detail.sub(0.5).mul(0.12));
-        const ridge = float(range.base).add(shoulder.mul(range.amp).mul(dip).mul(sides)).toVar();
-        const below = float(1.0).sub(smoothstep(ridge.sub(aa), ridge.add(aa), el)).toVar();
-        // How deep under the crest this point is, 0 at the crest → 1 at the water.
-        const under2 = clamp(ridge.sub(el).div(max(ridge, 1e-3)), 0.0, 1.0);
-        // Faces that look at the set sun hold a little of it; the gullies between stay dark.
-        const flutes = smoothstep(0.43, 0.67, crag.g.mul(0.72).add(detail.mul(0.28)).add(under2.mul(0.13)));
-        const faces = flutes.mul(t4.mul(0.73).add(0.27)).mul(float(1.0).sub(under2));
-        const stone = u.range.add(u.mid.mul(0.04)).add(u.glow.mul(faces).mul(0.1 + range.depth * 0.06));
-        const rock = mix(haze.mul(0.7), stone, range.depth * 0.8 + 0.16);
-        // Snow lies on the high crests: it holds the sky, and the last light on the sun's side.
-        const snow = smoothstep(0.5, 0.86, rise).mul(float(1.0).sub(smoothstep(0.0, 0.3, under2))).mul(smoothstep(0.3, 0.6, crag.r));
-        const snowy = mix(rock, haze.mul(1.15).add(u.glow.mul(t4).mul(0.55)), snow.mul(0.65).mul(flutes.mul(0.86).add(0.14)));
-        const mist = mix(snowy, haze.mul(0.92), under2.mul(under2).mul(0.82 - range.depth * 0.3));
-        // The crest catches the last light on the side of the set sun.
-        const crest = vcBell(ridge.sub(el).div(aa.mul(1.5).add(0.001))).mul(t4).mul(0.55 - range.depth * 0.2);
-        col.assign(mix(col, mist.add(u.glow.mul(crest)), below));
+    If(el.lessThan(0.25), () => {
+        const hills = u.dusk(vec2(
+            clamp(az.div(1.8).add(0.5), 0.001, 0.999),
+            el.mul(288 / (704 * 0.25)).add(416 / 704).clamp(0.595, 0.998),
+        )).toVar();
+        const depth = hills.r.div(max(hills.a, 0.01)).toVar();
+        const sunSide = t4.mul(0.79).add(0.21);
+        const rock = u.range.mul(0.76).add(u.mid.mul(0.068));
+        const snow = mix(u.crystal, u.cloudLit, sunSide).mul(hills.b.mul(0.44));
+        const crags = rock.add(snow.mul(0.65)).add(u.glow.mul(hills.g).mul(sunSide)
+            .mul(hills.b.mul(0.64).add(depth.mul(0.24))).mul(duskSun.mul(0.59).add(0.41)));
+        const mist = exp(el.mul(-27)).mul(shape.b.mul(0.38).add(0.59)).mul(u.weather.w.mul(0.44).add(0.55));
+        const air = clamp(depth.mul(depth).mul(0.56).add(mist), 0, 0.89);
+        const colour = mix(crags, mix(haze, u.mid, u.night.mul(0.39)).mul(depth.mul(0.55).add(0.49)), air)
+            .add(u.glow.mul(corona).mul(depth).mul(0.46));
+        const fallback = float(1).sub(smoothstep(0.06, 0.065, el.add(shape.g.mul(0.045))));
+        col.assign(mix(col, colour, mix(fallback, hills.a, u.hasDusk)));
     });
     // Mist lies on the water all the way round.
     col.assign(mix(col, haze, exp(el.mul(-70.0)).mul(0.8)));

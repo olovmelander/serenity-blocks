@@ -102,7 +102,10 @@ import {
 import { ChrysalisCycle } from './vesper-chrysalis-cycle.js';
 import { createImago } from './vesper-chrysalis-imago.js';
 import { createSilk } from './vesper-chrysalis-silk.js';
+import { SilkTrails } from './vesper-chrysalis-trails.js';
+import { flashScale } from '../../utils/photosensitivity.js';
 import { Flight } from './vesper-chrysalis-flight.js';
+import { duskMap, readDusk } from './vesper-chrysalis-dusk.js';
 import { tierFor } from './vesper-chrysalis-quality.js';
 import { createMeteors, createSky } from './vesper-chrysalis-sky.js';
 import { createLake } from './vesper-chrysalis-lake.js';
@@ -232,7 +235,7 @@ export class VesperWorld {
      * @param {boolean} [params.capture=false]  deterministic captures: no wall-clock anywhere
      */
     constructor({
-        scene, quality = 'High', renderer = null, capture = false, mirrorSamples = 0,
+        scene, quality = 'High', renderer = null, capture = false, mirrorSamples = 0, dusk,
     } = {}) {
         this.scene = scene;
         this.quality = quality;
@@ -240,6 +243,7 @@ export class VesperWorld {
         this.mirrorSamples = mirrorSamples;
         this.tier = tierFor(quality);
         this.renderer = renderer;
+        this.dusk = dusk;
         this.capture = capture;
         /** Baked by the build's first steps (a fixed seed: the same field wherever it runs). */
         this.noiseField = null;
@@ -443,6 +447,7 @@ export class VesperWorld {
         this.blooms?.reset();
         this.moths?.reset();
         this.dust?.reset();
+        this.trails?.reset();
         this.blades?.reset();
         this.gameplay?.reset();
         if (this.heat) {
@@ -466,6 +471,7 @@ export class VesperWorld {
             this.u.heat.value.set(0, 0, 0, 0);
             this.u.chime.value.set(-100, 0, 0, 0);
             this.u.clearBeat.value.set(-100, 0, 0, 0);
+            this.u.celebration.value.set(-100, -100, 0, 0);
             this.u.gust.value.set(1, 0, -100, 0);
             this.u.whirl.value.set(0, -70, -100, 0);
             this.u.lotus.value.set(HEART[0], HEART[2] + 6, -100, 0);
@@ -490,8 +496,17 @@ export class VesperWorld {
         if (!this.noiseField) this.noiseField = yield* bakeNoiseSteps();
         yield 'noise';
         const noise = createNoiseTexture(this.noiseField, NOISE_SIZE);
-        this.textures.push(noise);
-        const u = createVesperUniforms({ noise });
+        const dusk = duskMap(this.dusk);
+        this.textures.push(noise, dusk);
+        const u = createVesperUniforms({ noise, dusk, loaded: Boolean(this.dusk) });
+        if (this.dusk === undefined && this.renderer?.domElement?.getContext) {
+            readDusk().then((bytes) => {
+                if (!bytes || this.disposed || this.u !== u) return;
+                dusk.image.data = bytes;
+                dusk.needsUpdate = true;
+                u.hasDusk.value = 1;
+            });
+        }
         this.u = u;
         const { tier } = this;
 
@@ -550,6 +565,8 @@ export class VesperWorld {
         this.moths = createMoths(u);
         this.addPart('moths', this.moths, true);
         this.dust = createDust(u, tier.dust);
+        this.trails = new SilkTrails(u, tier);
+        this.dust.mesh.add(this.trails.mesh);
         this.addPart('dust', this.dust, true);
         this.blades = createBlades(u);
         this.addPart('blades', this.blades);
@@ -746,6 +763,8 @@ export class VesperWorld {
     lotusNow(time, strength) {
         if (!this.u) return;
         this.u.lotus.value.set(HEART[0], HEART[2] + 6, time, strength);
+        this.trails?.crown(time, this.reducedMotion);
+        this.u.celebration.value.y = time;
     }
 
     /** `count` stars fall, one after another, over the open sky. */
@@ -1277,6 +1296,7 @@ export class VesperWorld {
         const first = this.pickBloom(side);
         if (first >= 0) this.sendMoth(first, from, rgb, hardDrop ? 1.25 : 0.9);
         if (hardDrop) {
+            this.trails?.impact(this.time, side, rgb);
             // Two more moths, to two more lilies…
             const second = this.pickBloom(side, [first]);
             if (second >= 0) this.sendMoth(second, [...from], rgb, 0.6, false);
@@ -1498,6 +1518,8 @@ export class VesperWorld {
         }
 
         // ── What each clear adds ──
+        if (!quad && !twist) this.trails?.clear(birth, n, deeper, rgb, this.counts.clears);
+        if (quad && !perfect) this.trails?.fan(birth, this.counts.quads);
         if (n >= 2 && !quad) {
             // Two lines ring the crystal and draw the moths in.
             this.chimeNow(birth, 0.28 + 0.12 * n, rgb.map((c) => c * 0.6 + 0.4));
@@ -1554,6 +1576,7 @@ export class VesperWorld {
             if (!quad) this.strikeRing(this.time, 0.4);
             // A twist turns the chrysalis on its thread: twice round, stirring a whirl into the
             // water under it and drawing the fireflies into a ring about it.
+            this.trails?.curl(this.time, this.relicHeart, true);
             this.turn(this.time, 2, 3.4);
             this.whirlNow(this.time, 1, rgb);
             this.vortex.hit(1, this.time);
@@ -1571,6 +1594,7 @@ export class VesperWorld {
      * the silk in gold and makes the evening star flare. A streak of them deepens the gold.
      */
     backToBack(at) {
+        this.trails?.gold(at, this.relicHeart);
         this.gild.hit(1, at);
         this.starFlare.hit(0.7, at);
         this.threadPulse(at, 0, 1.2, GILT);
@@ -1624,6 +1648,7 @@ export class VesperWorld {
         this.threadPulse(t, 0, 0.7, this._palette.wingRoot);
         this.ring(HEART[0], HEART[2] + 6, t, 0.6, this._palette.wingMid, 1.3);
         // The chrysalis turns once on its thread, and the water under it with it.
+        this.trails?.curl(t, this.relicHeart, false);
         this.turn(t, 1, 2.4);
         this.whirlNow(t, 0.5, this._palette.wingMid);
         this.vortex.hit(0.45, t);
@@ -1689,6 +1714,7 @@ export class VesperWorld {
             // opening runs through the lilies as the new hour comes over the lake.
             this.wheelBase += this.wheelTurn(this.time);
             this.wheelAt = this.time;
+            if (this.u) this.u.celebration.value.x = this.time;
             this.meteorShower(this.time + 0.3, 4, this.level);
             this.bloomWaveNow(this.time, 0.9);
             this.chimeNow(this.time, 0.5, this._palette.crystal.map((c) => c * 0.6 + 0.4));
@@ -1764,6 +1790,7 @@ export class VesperWorld {
             f.time = Infinity;
         }
         this.blooms?.tick(t);
+        this.trails?.update(t, this.reducedMotion);
         const hush = t < this.hushUntil ? 1 : 0;
         const breathTarget = hush ? this.hushFloor : 1 - this.dip;
         this.breath += (breathTarget - this.breath) * approach(hush ? 40 : 14, dt);
@@ -1905,7 +1932,8 @@ export class VesperWorld {
         u.time.value = t;
         u.power.value = this.power;
         u.surge.value = this.surge;
-        u.breath.value = this.breath;
+        const flashGain = flashScale();
+        u.breath.value = flashGain === 1 ? this.breath : 1 - (1 - this.breath) * flashGain;
         u.drift.value = this.drift;
         u.cloudDrift.value = this.drift * 0.0011;
         u.combo.value = this.combo;
@@ -1924,6 +1952,8 @@ export class VesperWorld {
         u.eyes.value.set(this.eyeHind, this.eyeFore, clamp01((this.combo - 8) / 6), this.eyeFlash);
         u.fed.value.w = this.fed;
         u.heat.value.set(warm, fever, this.gild.valueAt(t), this.starFlare.valueAt(t) + fever * 0.6);
+        u.celebration.value.z = flashGain * motion;
+        u.celebration.value.w = flashGain;
         const p = this._palette;
         PALETTE_KEYS.forEach((key) => {
             u[key].value.set(p[key][0], p[key][1], p[key][2]);
@@ -2040,6 +2070,9 @@ export class VesperWorld {
             part.material?.dispose?.();
         });
         this.lake?.reflection?.dispose?.();
+        this.trails?.dispose();
+        this.trails = null;
+        this.dusk = undefined;
         this.textures.forEach((t) => t.dispose());
         if (this._clear && this.renderer?.setClearColor) {
             this.renderer.setClearColor(this._clear.color, this._clear.alpha);

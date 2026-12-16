@@ -26,7 +26,7 @@ export const VESPER_CHRYSALIS_TETROMINOS = {
 
     effects: {
         glowRadius: 8,
-        glowIntensity: 0.55,
+        glowIntensity: 0.46,
         glowColor: 'auto',
 
         outline: true,
@@ -35,11 +35,11 @@ export const VESPER_CHRYSALIS_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.03,
-        pulseAmplitude: 0.07,
+        pulseAmplitude: 0.035,
 
         shimmer: true,
         shimmerSpeed: 0.05,
-        shimmerIntensity: 0.12,
+        shimmerIntensity: 0.085,
 
         trails: true,
         trailLength: 0.18,
@@ -49,12 +49,12 @@ export const VESPER_CHRYSALIS_TETROMINOS = {
     rendererOverrides: {
         canvas: {
             glowRadius: 8,
-            glowIntensity: 0.6,
+            glowIntensity: 0.51,
             outlineWidth: 1.4,
         },
         phaser: {
-            glowRadius: 9,
-            glowIntensity: 0.58,
+            glowRadius: 7,
+            glowIntensity: 0.47,
             outlineWidth: 1.9,
         },
     },

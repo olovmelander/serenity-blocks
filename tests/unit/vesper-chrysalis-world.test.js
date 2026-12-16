@@ -639,6 +639,83 @@ describe('vesper world: build', () => {
     });
 });
 
+describe('vesper world: event trails', () => {
+    it('sends distinct paths for drops, clears, spins and the late perfect clear', () => {
+        const { world } = makeWorld('High');
+        const { trails } = world;
+        const paths = (event) => {
+            world.seek(10);
+            event();
+            return trails.cursor;
+        };
+        expect(paths(() => world.onLock())).toBe(0);
+        expect(paths(() => world.onLock({ hardDrop: true }))).toBe(3);
+        expect([1, 2, 3, 4].map((lines) => paths(() => world.onClear({ lines })))).toEqual([1, 2, 9, 8]);
+        expect(paths(() => world.onClear({ lines: 1, cascade: 3 }))).toBe(5);
+        expect(paths(() => world.onSpin())).toBe(2);
+        expect(paths(() => world.onClear({ lines: 2, twist: true }))).toBe(10);
+        expect(paths(() => world.backToBack(world.time))).toBe(4);
+        expect(paths(() => world.onClear({ lines: 4, perfect: true }))).toBe(36);
+        expect(paths(() => world.onCrown())).toBe(36);
+        expect(world.u.celebration.value.y).toBe(10);
+        world.levelUp(2);
+        expect(world.u.celebration.value.x).toBe(10);
+        world.seek(0);
+        expect(world.u.celebration.value.x).toBeLessThan(0);
+        expect(world.u.celebration.value.y).toBeLessThan(0);
+        world.dispose();
+    });
+
+    it.each(['High', 'Minimal'])('reuses bounded paths and releases both new meshes on %s', (quality) => {
+        const { world, camera } = makeWorld(quality, { width: 390, height: 844 });
+        const { trails } = world;
+        const banks = world.parts.spires.mesh.children.find((o) => o.material.name === 'VesperChrysalisBanks');
+        const resources = [trails.mesh, trails.mesh.geometry, trails.mesh.material, banks.geometry, banks.material];
+        const disposed = resources.map((o) => vi.spyOn(o, 'dispose'));
+        const rows = [...trails.table];
+        expect(trails.mesh.layers.isEnabled(HERO_LAYER)).toBe(true);
+        expect(banks.layers.isEnabled(HERO_LAYER)).toBe(true);
+        for (let i = 0; i < 80; i++) world.onLock({ u: i % 2, hardDrop: true });
+        world.onCrown();
+        frame(world, camera, 10.1, 0.1);
+        expect(trails.mesh.count).toBe(trails.capacity);
+        expect(trails.table).toHaveLength(rows.length);
+        expect(rows.every((r, i) => r === trails.table[i] && r.toArray().every(Number.isFinite))).toBe(true);
+        world.seek(1);
+        frame(world, camera, 1, 0);
+        expect(trails.mesh.count).toBe(1);
+        expect(trails.cursor).toBe(0);
+        world.dispose();
+        world.dispose();
+        for (const release of disposed) expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('responds to motion and flashing settings even during a celebration', () => {
+        const { world, camera } = makeWorld('High');
+        const { trails } = world;
+        vi.stubGlobal('window', { settings: { reduceFlashing: false } });
+        try {
+            world.onCrown();
+            frame(world, camera, 10.1, 0.1);
+            const full = trails.gain.value;
+            window.settings.reduceFlashing = true;
+            frame(world, camera, 10.2, 0.1);
+            const held = trails.gain.value;
+            expect(held).toBeLessThan(full);
+            expect(world.u.celebration.value.w).toBeLessThan(0.1);
+            world.setReducedMotion(true);
+            frame(world, camera, 10.3, 0.1);
+            expect(trails.gain.value).toBeLessThan(held);
+            world.seek(10);
+            world.onCrown();
+            expect(trails.cursor).toBe(20);
+        } finally {
+            vi.unstubAllGlobals();
+            world.dispose();
+        }
+    });
+});
+
 describe('vesper world: camera', () => {
     it('rests at the eye, looking a little up at the chrysalis, with the lens its frame asks for', () => {
         for (const [width, height] of [[1600, 900], [390, 844], [3440, 1440]]) {

@@ -134,7 +134,7 @@ export function createMoths(u) {
         const dist = max(view.z.negate(), 1.0);
         // The flutter: it never flies straight, least of all in the middle of its way.
         const wander = sin(x.mul(Math.PI)).mul(dist.mul(0.012).add(0.2));
-        const seed = C.w.add(aMoth.z.mul(3.0));
+        const seed = C.w.add(aMoth.z.mul(0.32));
         const flutterX = sin(age.mul(15.0).add(seed.mul(6.0))).mul(wander);
         const flutterY = cos(age.mul(21.0).add(seed.mul(9.0))).mul(wander).mul(0.7);
         // Seen from far it is drawn a little larger than life, or it would be lost.
@@ -622,15 +622,21 @@ export function createFireflies(u, count) {
         // In the whirl and in a scatter it is a streak: the quad is drawn out along its way.
         const fast = clamp(drawn.add(push.mul(0.1)), 0.0, 1.0);
         vStreak.assign(vec2(fast, 0.0));
-        const size = float(0.29).mul(dist.div(20.0).pow(0.5)).mul(s.mul(0.72).add(0.67));
-        const q = positionGeometry.xy.mul(size).mul(vec2(fast.mul(2.2).add(1.0), 1.0));
+        const size = float(0.35).mul(dist.div(20.0).pow(0.5)).mul(s.mul(0.8).add(0.6));
+        const bank = sin(s.mul(35).add(t.mul(0.42))).mul(fast);
+        const ahead = vec2(cos(bank), sin(bank));
+        const q = ahead.mul(positionGeometry.x.mul(fast.mul(1.38).add(1)))
+            .add(vec2(ahead.y.negate(), ahead.x).mul(positionGeometry.y)).mul(size);
         return cameraProjectionMatrix.mul(vec4(view.x.add(q.x), view.y.add(q.y), view.z, 1.0));
     })();
     material.outputNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
         const d = length(q);
         const edge = float(1.0).sub(smoothstep(0.75, 1.0, d));
-        const shape = exp(d.mul(d).mul(-14.0)).mul(2.6).add(exp(d.mul(-5.0)).mul(0.3)).mul(edge);
+        const amber = exp(d.mul(-4.3)).mul(0.47);
+        const cross = exp(abs(q.x.mul(q.y)).mul(-95)).mul(0.21).mul(smoothstep(0.65, 1, vSeed));
+        const shape = exp(d.mul(d).mul(-27)).mul(3.18).add(amber).add(cross)
+            .mul(edge);
         const warm = mix(vec3(1.35, 0.52, 0.065), vec3(1.24, 0.93, 0.39), fract(vSeed.mul(7.0)));
         const hue = mix(warm, u.silk, u.hatch.y.mul(0.38)).add(u.core.mul(0.12));
         return vec4(hue.mul(shape).mul(vGlow).mul(u.breath).mul(float(1.0).sub(vStreak.x.mul(0.35))), 0.0);

@@ -118,6 +118,47 @@
     --sp-wall-glow: rgb(74 174 156 / 25%);
 }
 
+/* Vesper Chrysalis. Pearl edges, a shaded well and amber light in the ledger.
+   Danger, reduced effects and mode-specific treatments retain their own colours. */
+body:has(#vesper-chrysalis-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffdaaa;
+    --sp-hue-rgb: 255, 218, 170;
+    --sp-wall: #b19cf0;
+    --sp-wall-glow: rgb(202 153 255 / 24%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(170deg, #1a1433, #0d0e25 65%, #18102b);
+        box-shadow: inset 0 0 22px rgb(131 91 217 / 12%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: rgb(194 179 242 / 48%);
+        background: linear-gradient(140deg, #2c2246, #14112d 75%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffe2b4;
+        box-shadow: 0 0 11px rgb(255 179 117 / 28%);
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(232 186 234 / 48%);
+        background:
+            radial-gradient(ellipse at 98% 0, rgb(244 143 163 / 13%), transparent 57%),
+            linear-gradient(160deg, #271d43f7, #100e28fa 74%, #191636fa);
+
+        &::before {
+            background: linear-gradient(#ffe8b5, #ffadd2 38%, #b99df5 71%, #8ae5ed);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #a5e1fa, #d6a5ff 45%, #ffc191);
+        }
+    }
+}
+
 /* Neon Dusk. Keep the sunset on the rim, with dark glass behind the stack. */
 body:has(#neon-dusk-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

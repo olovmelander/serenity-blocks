@@ -1,5 +1,9 @@
 # Vesper Chrysalis: the jewel and the living lake (2026-11-16)
 
+**16 December 2026.** [The lake at dusk](vesper-chrysalis-masterpiece/lake-at-dusk.md)
+records the landscape, lighting, shore models, event choreography, board treatment
+and checks made after the first flight.
+
 **December 2026 update.** [The first flight](vesper-chrysalis-masterpiece/first-flight.md)
 covers the new Blender rig, the repeatable life cycle, event and landscape changes,
 and measured performance. The wings that follow a combo now foreshadow the living
