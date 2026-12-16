@@ -286,7 +286,7 @@ export function createSea({
             discs: false,
             stars: tier.mirror > 0,
             milky: false,
-            towers: tier.towers && tier.mirror > 1,
+            bankLayers: tier.mirror > 1 ? tier.bankLayers : 0,
         }).toVar();
 
         // The islands in the water: where the mirror ray comes down on land (the islands' skyline:
