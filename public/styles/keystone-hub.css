@@ -1733,6 +1733,19 @@ body.custom-cursor-active.serenity-volume-dragging * {
     font: 500 0.72rem / 1.5 var(--sb-font-text);
     overflow-wrap: anywhere;
 }
+/* A song just brought home: the gold word and frame its world's card wears in Themes. */
+#serenity-hub-panel .playlist-item-new {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: var(--sb-r-xs);
+    background: var(--sb-gold);
+    color: #1d1608;
+    font: 700 var(--sb-fs-micro) / 1.25 var(--sb-font-display);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    vertical-align: 1px;
+}
+#serenity-hub-panel .playlist-item.is-new:not(.active) { border-color: rgba(var(--sb-gold-rgb), 0.5); }
 #serenity-hub-panel .music-collection-note {
     margin: 0;
     color: var(--sb-text-muted);

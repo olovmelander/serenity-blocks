@@ -72,6 +72,10 @@ async function saveOdysseyClear(mode, session, results) {
         combo: metrics.maxCombo,
         quads: metrics.quads,
         rubbleCleared: metrics.rubbleCleared,
+        // The bonus figures the outcome sheets show beside "Finish within 70 pieces" and
+        // "No single-line clears"; the evaluator judged the bonuses on the same readings.
+        piecesPlaced: metrics.piecesPlaced,
+        singles: metrics.singles,
         ...(session.duel ? { duel: session.duel.getResult() } : {}),
         ...results,
     };
@@ -90,9 +94,14 @@ async function saveOdysseyClear(mode, session, results) {
         // The campaign save and Steam boards do not yet carry a simulation
         // version. Unknown clocks fail closed alongside fixed60-v1.
         const wasComplete = getOdysseyCampaignSummary(mode.levelRegistry, mode.odysseyState).complete;
+        // The sheets say what this clear did to the save: a first clear, a new best or a match.
+        const before = mode.odysseyState.getLevelCompletion?.(levelId);
+        const previousBestStars = before ? Number(before.stars) || 0 : null;
         const completion = mode.odysseyState.completeLevel(levelId, finalResults, {
             themeId: session.levelConfig?.theme?.primary,
         });
+        finalResults.previousBestStars = previousBestStars;
+        finalResults.bestStars = Number(completion?.stars ?? Math.max(stars, previousBestStars || 0));
         // What the clear left in the bag, for the ceremony; the journey's first charm says how to use it.
         finalResults.charmsFound = completion?.charmsFound?.slice() || [];
         finalResults.charmsFirstFound = finalResults.charmsFound.length > 0
@@ -203,7 +212,12 @@ export async function completeOdysseyLevel(mode, results) {
         }
     }
     // The world answers this clear when its gate opens back onto it (odyssey-world-return.js).
-    mode._orbJustCleared = Number(session.levelId);
+    // A first clear unveils the rail ahead there, and it stays this orb's first clear through
+    // any Play again until the map has answered it.
+    const clearedId = Number(session.levelId);
+    mode._orbJustClearedFirst = session.isReplay !== true
+        || (mode._orbJustCleared === clearedId && mode._orbJustClearedFirst === true);
+    mode._orbJustCleared = clearedId;
 
     // The ceremony arrives through the showpiece's afterglow when the well played one.
     if (await flourish === true) finalResults.showpiece = true;
@@ -221,6 +235,12 @@ export async function completeOdysseyLevel(mode, results) {
     session.releaseFinaleView = null;
     try {
         if (!mode._isLevelSessionCurrent(session, retirementGeneration)) return;
+        if (choice?.choice === 'replay') {
+            // Play again: the clear is banked above; the orb restarts in place under the retry
+            // veil, and the sheet the choice came from leaves once the veil covers it.
+            await mode._restartLevelInPlace(choice.sheet);
+            return;
+        }
 
         const nextLevel = mode._getJourneyFlowDestination(session);
         if (choice === 'next' && nextLevel) await mode._continueJourney(nextLevel);

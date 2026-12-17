@@ -251,14 +251,16 @@ export class MusicTab {
         return sortedSongs.map((song) => {
             const songKey = this.nameToKey(song.name);
             const isActive = songKey === this.currentSong;
-            const locked = this.collectionView && !this.collectionView.state(songKey).owned;
+            const collected = this.collectionView?.state(songKey);
+            const locked = Boolean(collected && !collected.owned);
+            const isNew = Boolean(collected?.isNew);
             const art = this.getTrackArt(songKey);
             // A row names its artist only when it is not the game itself.
             const artist = song.artist && String(song.artist).trim().toLowerCase() !== GAME_ARTIST
                 ? `<span class="playlist-item-artist">${escapeHtml(song.artist)}</span>` : '';
 
             return `
-                <button type="button" class="playlist-item${isActive ? ' active' : ''}${locked ? ' is-locked' : ''}"
+                <button type="button" class="playlist-item${isActive ? ' active' : ''}${locked ? ' is-locked' : ''}${isNew ? ' is-new' : ''}"
                     data-track="${escapeHtml(songKey)}"
                     ${locked ? `aria-label="${escapeHtml(song.name)}, locked. View unlock details"` : ''}
                     ${isActive ? 'aria-current="true"' : ''}>
@@ -284,7 +286,7 @@ export class MusicTab {
             if (state.themeId) {
                 if (state.developmentAccess) return `${state.themeName} · Development access`;
                 return state.owned
-                    ? `${state.themeName} · Collected`
+                    ? `${state.themeName} · ${state.isNew ? 'New in your collection' : 'Collected'}`
                     : 'Playing in Odyssey · Not collected yet';
             }
         }

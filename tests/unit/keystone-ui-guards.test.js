@@ -680,8 +680,10 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
 
     it("keeps a wrapped star goal's star with its text; the chapter line is a tile with the set's check", () => {
         const flow = css('odyssey-flow.css');
-        expect(flow).toContain('.ody-flow__star-notes__tier { display: block; max-width: 100%; }');
-        expect(block(css('odyssey-outcome.css'), '#odyssey-results-modal .sb-ody-star-notes__tier {')).toContain('display: block;');
+        // The ceremony's notes are whole lines; the detailed sheet's star is a column of its row.
+        expect(block(flow, '\n.ody-flow__star-notes {')).toContain('flex-direction: column;');
+        expect(block(css('odyssey-outcome.css'), '#odyssey-results-modal .sb-ody-goals__row {'))
+            .toContain('grid-template-columns: 16px 0.9em minmax(0, 1fr) auto;');
         expect(block(flow, '\n.ody-flow__recognition {')).toContain('border-radius: var(--sb-r-sm, 10px);');
         expect(flow).not.toContain('\\2713');
         expect(source('src/ui/odyssey/JourneyFlowOverlay.js')).toContain("check.innerHTML = csIcon('check', 14);");

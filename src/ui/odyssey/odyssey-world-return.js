@@ -157,11 +157,16 @@ export async function returnToOdysseyWorld(mode, returnOptions = {}) {
                 // The world answers the orb just cleared as its gate opens: the stars land on
                 // it and the rail lights up toward the next (odyssey-flow-answers.js).
                 const cleared = mode._orbJustCleared;
+                const firstClear = mode._orbJustClearedFirst === true;
                 mode._orbJustCleared = null;
+                mode._orbJustClearedFirst = false;
                 if (Number.isFinite(cleared)) {
                     const next = mode.levelRegistry?.getNextLevel?.(cleared);
                     const nextId = next && mode.odysseyState?.isLevelUnlocked?.(next.id) ? next.id : null;
-                    const unveiling = nextId != null && previousFrontier === cleared && !session?.isReplay
+                    // A replay leaves the rail as it was, unless it was played straight after this
+                    // orb's first clear (Play again): the map has not yet shown what that opened.
+                    const unveiling = nextId != null && previousFrontier === cleared
+                        && (firstClear || !session?.isReplay)
                         && mode.boardController?.nodeManager?.frontierLevelId === nextId;
                     answerOrbFinished(mode.boardController, {
                         finishedId: cleared,

@@ -29,6 +29,7 @@ import {
 } from './odyssey-orb-art.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import { createOdysseyStarNotes } from './odyssey-star-notes.js';
+import { describeOdysseyOrbOutcome, odysseyOutcomeInvitesReplay } from './odyssey-outcome-goals.js';
 import { createThemeUnlockReward } from './ThemeUnlockReward.js';
 import { describeOpenings } from '../effects/breathing/breath-openings.js';
 import { breathPosterUrl } from '../effects/breathing/breath-catalogue.js';
@@ -138,6 +139,7 @@ export function createJourneyFlowOverlay({
     arrivalEyebrow = null,
     arrivalPrimary = null,
     entrance = 'direct',
+    canReplay = false,
     onChoose = () => {},
     onAutoContinueChange = () => {},
 } = {}) {
@@ -208,10 +210,11 @@ export function createJourneyFlowOverlay({
         if (tallyText) score.appendChild(el('p', 'ody-flow__tally', tallyText));
         content.appendChild(score);
     }
-    // Why these stars: each goal marked, and the next one's shortfall in the player's numbers.
-    const starNotes = variant === 'completion'
-        ? createOdysseyStarNotes(level, results, { className: 'ody-flow__star-notes' }) : null;
-    if (starNotes) content.appendChild(starNotes.list);
+    // What the clear did to the save, and the next star with this attempt's shortfall in its
+    // own numbers; the results sheet lists every goal (odyssey-star-notes.js).
+    const outcomeGoals = variant === 'completion' ? describeOdysseyOrbOutcome(level, results) : null;
+    const starNotes = createOdysseyStarNotes(outcomeGoals, { className: 'ody-flow__star-notes' });
+    if (starNotes) content.appendChild(starNotes.node);
     const themeReward = variant === 'completion'
         ? createThemeUnlockReward(results?.themeUnlock, { reducedMotion, variant: 'ceremony', nowPlaying }) : null;
     if (themeReward) {
@@ -364,6 +367,13 @@ export function createJourneyFlowOverlay({
     // While travelling Pause is the default action (it holds focus, and Enter or A press it);
     // beside Continue its caps stay hidden (odyssey-flow.css).
     appendKeyHint(pause, 'Enter', 'A');
+    // A star still missing from the save: play the orb again from here (R). The flow banks this
+    // clear first and restarts through the attempt's own lifecycle (odyssey-journey-flow.js).
+    const replay = el('button', 'sb-btn ody-flow__quiet', 'Play again');
+    replay.type = 'button';
+    replay.dataset.flowAction = 'replay';
+    replay.hidden = !canReplay || variant !== 'completion' || !odysseyOutcomeInvitesReplay(outcomeGoals);
+    appendKeyHint(replay, 'R');
     const details = el('button', 'sb-btn ody-flow__quiet', 'Results');
     details.type = 'button';
     details.dataset.flowAction = 'details';
@@ -373,7 +383,7 @@ export function createJourneyFlowOverlay({
     map.dataset.flowAction = 'map';
     // Escape and B are the way back in every state (sheet-input backSelector).
     appendKeyHint(map, 'Esc', 'B');
-    [primary, resume, pause, details, map].forEach((button) => actions.appendChild(button));
+    [primary, resume, pause, replay, details, map].forEach((button) => actions.appendChild(button));
     content.appendChild(actions);
 
     let checkbox = null;
@@ -422,7 +432,7 @@ export function createJourneyFlowOverlay({
             titleNode.textContent,
             briefing?.goal,
             briefing?.changes,
-            starNotes?.readingWords,
+            starNotes?.words,
             found?.words,
         ),
     });
@@ -524,13 +534,14 @@ export function createJourneyFlowOverlay({
         if (presentationVariant === 'completion') status.textContent = 'Paused. Continue when you’re ready.';
     };
     // The countdown runs only while everything it asks about is in view: the reward, the charm
-    // line and the next orb, and every visible control (Continue, Pause, Results, Map and the
-    // preference), so it never carries on while the player cannot reach a way to stop it.
+    // line and the next orb, and every visible control (Continue, Pause, Play again, Results,
+    // Map and the preference), so it never carries on while the player cannot reach a way to
+    // stop it.
     const isClipped = () => {
         const height = window.innerHeight || document.documentElement?.clientHeight;
         if (!height) return false;
         return [
-            themeReward, foundNode, nextBlock, primary, resume, pause, details, map, preference,
+            themeReward, foundNode, nextBlock, primary, resume, pause, replay, details, map, preference,
         ].some((node) => {
             const bounds = node?.getBoundingClientRect?.();
             return Boolean(bounds && bounds.bottom > bounds.top
@@ -780,6 +791,7 @@ export function createJourneyFlowOverlay({
         modal.inert = false;
         primary.hidden = true;
         details.hidden = true;
+        replay.hidden = true;
         pause.hidden = visibilityHeld;
         if (preference) preference.ariaHidden = 'true';
         if (checkbox) checkbox.disabled = true;
@@ -868,6 +880,7 @@ export function createJourneyFlowOverlay({
         primary.hidden = visibilityHeld;
         pause.hidden = true;
         details.hidden = true;
+        replay.hidden = true;
         if (preference) preference.hidden = true;
         chapterCopy.forEach((node) => { node.hidden = false; });
         if (destinationLabel) destinationLabel.textContent = `First · Orb ${nextLevel.id} · ${nextLevel.name}`;
@@ -915,6 +928,7 @@ export function createJourneyFlowOverlay({
         }
     };
     listen(pause, 'click', pauseJourney);
+    listen(replay, 'click', () => choose('replay'));
     listen(details, 'click', () => choose('details'));
     listen(map, 'click', () => choose('map'));
     listen(modal, 'focusin', (event) => {
@@ -928,7 +942,7 @@ export function createJourneyFlowOverlay({
             onAutoContinueChange(checkbox.checked);
         });
     }
-    const focusables = () => [primary, resume, pause, details, map, checkbox]
+    const focusables = () => [primary, resume, pause, replay, details, map, checkbox]
         .filter((node) => node && !node.hidden && !node.disabled);
     listen(document, 'keydown', (event) => {
         if (disposed || chosen) return;
@@ -951,6 +965,12 @@ export function createJourneyFlowOverlay({
             event.preventDefault();
             event.stopPropagation();
             choose('map');
+        } else if ((event.key === 'r' || event.key === 'R') && !replay.hidden
+            && !event.metaKey && !event.ctrlKey && !event.altKey) {
+            // R plays the orb again, as it retries on the failure sheet; a held key never repeats it.
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) choose('replay');
         } else if (event.key === 'Tab') {
             hold();
             const nodes = focusables();

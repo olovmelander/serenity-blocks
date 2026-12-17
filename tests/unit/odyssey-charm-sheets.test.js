@@ -48,12 +48,23 @@ describe('Odyssey charm copy: the words the sheets and the map use', () => {
         expect(describeOdysseyCharmsFound({ charmsFound: ['tide'] })).toEqual({
             text: 'Found: Tide', hint: null, ids: ['tide'], words: ['Found: Tide'],
         });
+        expect(describeOdysseyCharmsFound({ charmsFound: ['tide'], charmsFirstFound: true })?.hint)
+            .toBe('Press 1 during an orb to use it.');
+        // Two first charms: the key for each, not just the first one's.
         expect(describeOdysseyCharmsFound({ charmsFound: ['hearth', 'tide'], charmsFirstFound: true })).toEqual({
             text: 'Found: Hearth · Tide',
-            hint: 'Press 4 during an orb to use it.',
+            hint: 'Press 1 or 4 during an orb to use one.',
             ids: ['hearth', 'tide'],
-            words: ['Found: Hearth · Tide', 'Press 4 during an orb to use it.'],
+            words: ['Found: Hearth · Tide', 'Press 1 or 4 during an orb to use one.'],
         });
+    });
+
+    it('counts a charm found twice as the bag does, with one icon', () => {
+        expect(describeOdysseyCharmsFound({ charmsFound: ['hearth', 'hearth'] })).toEqual({
+            text: 'Found: Hearth ×2', hint: null, ids: ['hearth'], words: ['Found: Hearth ×2'],
+        });
+        expect(describeOdysseyCharmsFound({ charmsFound: ['hearth', 'hearth'], charmsFirstFound: true })?.hint)
+            .toBe('Press 4 during an orb to use one.');
     });
 
     it('says which charm the third fall left and the key that uses it, in plain words', () => {
@@ -165,8 +176,13 @@ describe('Odyssey charms on the ceremony', () => {
         expect(line.children.map((node) => node.className)).toEqual(['charm-sprite', 'charm-sprite', '']);
         expect(line.children[0].children.map((node) => node.className)).toEqual(['charm-sprite__canvas', 'charm-sprite__glyph']);
         expect(line.children.map((node) => node.textContent)).toEqual(['', '', 'Found: Tide · Hearth']);
-        expect(hint.textContent).toBe('Press 1 during an orb to use it.');
+        expect(hint.textContent).toBe('Press 1 or 4 during an orb to use one.');
         expect(first.autoContinueMs).toBeGreaterThan(plain.autoContinueMs);
+        // Two of one charm: one icon, counted as the bag counts it.
+        const twice = completion({ ...base, stars: 3, charmsFound: ['hearth', 'hearth'] });
+        const twiceLine = byClass(twice, 'ody-flow__found')[0].children[0];
+        expect(twiceLine.children.map((node) => node.dataset.charm)).toEqual(['hearth', undefined]);
+        expect(twiceLine.children[1].textContent).toBe('Found: Hearth ×2');
         const later = completion({ ...base, charmsFound: ['still-air'] });
         expect(byClass(later, 'ody-flow__found')[0].children[0].children.map((node) => node.textContent))
             .toEqual(['', 'Found: Still Air']);
@@ -230,10 +246,10 @@ describe('Odyssey charms on the failure sheet, the results sheet, the map and it
             'The road leaves you this charm. Press 3 for 30 more seconds.',
         ]);
         expect(all(copy).find((node) => node.tagName === 'kbd').textContent).toBe('3');
-        // It sits in the main column after the outcome (and the figures, when there are any).
-        const main = all(modal).find((node) => node.children.includes(note));
-        const lede = main.children.find((node) => node.className === 'sb-ody-lede');
-        expect(main.children.indexOf(note)).toBe(main.children.indexOf(lede) + 1);
+        // It sits beside the tip it helps with: in the tip's column of the sheet's facts.
+        const coaching = all(modal).find((node) => node.children.includes(note));
+        expect(coaching.className).toBe('sb-ody-outcome__tip');
+        expect(all(modal).find((node) => node.children.includes(coaching)).className).toBe('sb-ody-outcome__facts');
         expect(all(modal).filter((node) => node.tagName === 'button').map((node) => node.textContent))
             .toEqual(['Retry', 'Back to Map']);
         expect(text(modal)).not.toMatch(/Not now|offers a charm/);
@@ -286,7 +302,7 @@ describe('Odyssey charms on the failure sheet, the results sheet, the map and it
             'level-panel-kind', 'level-panel-number', 'level-panel-name', 'level-panel-chapter',
             'level-panel-description', 'level-panel-stars', 'level-panel-goal', 'level-panel-star-goals-label',
             'level-panel-star-goals', 'level-panel-rules-label', 'level-panel-rules', 'level-panel-tip',
-            'level-panel-lock', 'level-panel-play-btn', 'level-panel-charm-hint',
+            'level-panel-play-btn', 'level-panel-charm-hint',
         ];
         const createNode = (tagName = 'div') => ({
             tagName,

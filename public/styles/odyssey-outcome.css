@@ -235,7 +235,8 @@
     min-width: 0;
 }
 
-#odyssey-failure-modal .sb-ody-outcome__tip span {
+/* The tip's own words only: the gift beside it keeps its type. */
+#odyssey-failure-modal .sb-ody-outcome__tip > span {
     color: var(--sb-text-muted);
     font: 500 0.875rem / 1.6 var(--sb-font-text);
     text-wrap: pretty;
@@ -341,14 +342,16 @@
 #odyssey-failure-modal .sb-ody-charm-pity[data-charm='long-breath'] { --charm-rgb: var(--sb-gold-rgb); }
 #odyssey-failure-modal .sb-ody-charm-pity[data-charm='hearth'] { --charm-rgb: var(--sb-coral-rgb); }
 
-/* One column (a phone, large text): the gift comes straight after the outcome, ahead of the
-   figures, so it shows without scrolling; side by side there is room for both in view. */
-#odyssey-failure-modal .sb-ody-outcome__main > .sb-ody-outcome__facts {
-    order: 2;
+/* The gift sits beside the tip it helps with: under "Next attempt", in the tip's column. */
+#odyssey-failure-modal .sb-ody-outcome__tip > .sb-ody-note.sb-ody-charm-pity {
+    --gift-art: clamp(64px, 6vw, 80px);
+    gap: 12px 16px;
+    margin: 6px 0 0;
+    padding: 12px 16px 12px 12px;
 }
 
-#odyssey-failure-modal .sb-ody-outcome__main > .sb-ody-charm-pity {
-    order: 1;
+#odyssey-failure-modal .sb-ody-outcome__main > .sb-ody-outcome__facts {
+    order: 2;
 }
 
 #odyssey-failure-modal .sb-ody-outcome__main > .odyssey-failure-unranked {
@@ -464,38 +467,124 @@
     filter: drop-shadow(0 0 12px rgba(var(--sb-gold-rgb), 0.55));
 }
 
-#odyssey-results-modal .sb-ody-star-notes {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: var(--outcome-justify, flex-start);
-    gap: 6px 20px;
-    margin: 14px 0 0;
+/* What the clear did to the save: a first clear or a new best in gold, a match quieter. */
+#odyssey-results-modal .sb-ody-change {
+    margin: 12px 0 0;
+    color: var(--sb-text-muted);
+    font: 600 0.6875rem / 1.4 var(--sb-font-display);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+}
+
+#odyssey-results-modal .sb-ody-change:is([data-change='first'], [data-change='improved']) {
+    color: var(--sb-gold);
+}
+
+/* ---- Results: every goal in the live HUD's words, order and marks ------------------------
+   Star goals first, each with Odyssey's one star (gold once earned) and its rank in gold, then
+   the bonus goals with the HUD's round check in the chapter's light. Earned or missed is said
+   in words too, and a missed goal shows what the attempt reached. */
+#odyssey-results-modal .sb-ody-goals {
+    width: min(34rem, 100%);
+    margin: 16px 0 0;
+    padding: 14px 0 0;
+    border-top: 1px solid var(--sb-line);
+    text-align: left;
+}
+
+#odyssey-results-modal .sb-ody-goals__label {
+    margin: 0 0 4px;
+    color: var(--sb-text-faint);
+    font: 600 0.5625rem / 1.4 var(--sb-font-display);
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+}
+
+#odyssey-results-modal .sb-ody-goals__list + .sb-ody-goals__label {
+    margin-top: 12px;
+}
+
+#odyssey-results-modal .sb-ody-goals__list {
+    display: grid;
+    gap: 2px;
+    margin: 0;
     padding: 0;
     list-style: none;
-    color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1.5 var(--sb-font-text);
 }
 
-/* One run of text led by its star: a goal that wraps keeps its star beside its first word. */
-#odyssey-results-modal .sb-ody-star-notes__tier {
-    display: block;
-    max-width: 100%;
+#odyssey-results-modal .sb-ody-goals__row {
+    display: grid;
+    grid-template-columns: 16px 0.9em minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 8px;
+    padding: 4px 0;
+    color: var(--sb-text-muted);
+    font: 500 0.875rem / 1.4 var(--sb-font-text);
 }
 
-#odyssey-results-modal .sb-ody-star-notes__glyph {
-    margin-right: 7px;
+#odyssey-results-modal .sb-ody-goals__list--bonus .sb-ody-goals__row {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
 }
 
-#odyssey-results-modal .sb-ody-star-notes__tier.is-earned {
+#odyssey-results-modal .sb-ody-goals__row.is-earned {
     color: var(--sb-text);
 }
 
-/* Each goal's star is Odyssey's one star (odyssey-shared.css .sb-ody-star), gold once earned. */
+#odyssey-results-modal .sb-ody-goals__mark {
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+}
 
-#odyssey-results-modal .sb-ody-star-notes__next {
-    flex-basis: 100%;
-    color: var(--sb-text-muted);
+#odyssey-results-modal .sb-ody-goals__rank {
+    color: var(--sb-gold);
+    font: 600 0.6875rem / 1.75 var(--sb-font-display);
+    text-align: center;
+}
+
+#odyssey-results-modal .sb-ody-goals__copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+#odyssey-results-modal .sb-ody-goals__detail {
+    color: var(--sb-text-faint);
+    font-size: 0.8125rem;
     font-variant-numeric: tabular-nums;
+}
+
+#odyssey-results-modal .sb-ody-goals__status {
+    color: var(--sb-text-faint);
+    font: 600 0.625rem / 2 var(--sb-font-display);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+#odyssey-results-modal .sb-ody-goals__row.is-earned .sb-ody-goals__status {
+    color: var(--sb-gold);
+}
+
+#odyssey-results-modal .sb-ody-goals__list--bonus .sb-ody-goals__row.is-earned .sb-ody-goals__status {
+    color: var(--sb-aqua);
+}
+
+#odyssey-results-modal .sb-ody-goals__check {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    margin: 2px 0 0 1px;
+    border: 1px solid rgba(var(--outcome-rgb), 0.58);
+    border-radius: 50%;
+    box-sizing: border-box;
+    color: var(--sb-aqua);
+}
+
+#odyssey-results-modal .sb-ody-goals__check svg {
+    width: 10px;
+    height: 10px;
 }
 
 /* ---- Results: the run in figures, then the charms it used ------------------------------- */
@@ -671,7 +760,7 @@
         grid-column: 1 / -1;
     }
 
-    #odyssey-failure-modal .sb-ody-outcome__main > :is(.sb-ody-outcome__facts, .sb-ody-charm-pity) {
+    #odyssey-failure-modal .sb-ody-outcome__main > .sb-ody-outcome__facts {
         order: 0;
     }
 
@@ -728,6 +817,55 @@
         --gift-art: 72px;
         gap: 14px 16px;
         padding: 14px 16px 14px 14px;
+    }
+
+    /* A phone is touched: its buttons keep their pad caps, as on the ceremony (odyssey-flow.css). */
+    :is(#odyssey-results-modal, #odyssey-failure-modal) .sb-kbd[data-key] {
+        display: none;
+    }
+}
+
+/* A phone held upright: a smaller world over the words, so the cause, the shortfall and the
+   next attempt's tip share the first screen with the actions. */
+@media (max-width: 480px) and (max-height: 900px) {
+    :is(#odyssey-results-modal, #odyssey-failure-modal) .sb-ody-outcome__hero {
+        padding: 4px 0 0;
+    }
+
+    :is(#odyssey-results-modal, #odyssey-failure-modal) .sb-ody-outcome__orb {
+        --orb-art-size: 92px;
+    }
+
+    #odyssey-failure-modal .sb-ody-outcome__facts {
+        margin-top: 18px;
+        padding-top: 16px;
+        gap: 16px;
+    }
+
+    /* The road's gift and its key share the first screen too: the world steps back further,
+       and the card keeps to the tip's measure, its eyebrow on one line. */
+    #odyssey-failure-modal:has(.sb-ody-charm-pity) .sb-ody-outcome__orb {
+        --orb-art-size: 76px;
+    }
+
+    #odyssey-failure-modal .sb-ody-outcome__tip > .sb-ody-note.sb-ody-charm-pity {
+        --gift-art: 52px;
+        gap: 8px 12px;
+        margin-top: 2px;
+        padding: 12px 14px 12px 10px;
+    }
+
+    #odyssey-failure-modal .sb-ody-outcome__tip .sb-ody-gift__eyebrow {
+        letter-spacing: 0.12em;
+    }
+
+    #odyssey-failure-modal .sb-ody-outcome__tip .sb-ody-gift__name {
+        margin: 3px 0 2px;
+    }
+
+    #odyssey-failure-modal .sb-ody-outcome__tip .sb-ody-gift__line {
+        font-size: 0.875rem;
+        line-height: 1.5;
     }
 }
 

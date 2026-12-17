@@ -2,9 +2,10 @@
  * @fileoverview Odyssey level-failed sheet (Retry / Back to Map).
  *
  * Pure DOM/view: the orb's world as the hero in its chapter's light, the orb's name, what ended
- * the attempt, how far the main goal got (a figure and a cell meter) or the duel's knockouts,
- * the road's mercy charm as a gift card, and the next attempt's tip. The actions sit in a footer
- * that never scrolls away. Styles: public/styles/odyssey-outcome.css.
+ * the attempt (a time-out names the orb's own limit, never a star's deadline), how far the main
+ * goal got (a figure and a cell meter) or the duel's knockouts, and the next attempt's tip with
+ * the road's mercy charm beside it as a gift card. A duel's Retry is a rematch from 0–0. The
+ * actions sit in a footer that never scrolls away. Styles: public/styles/odyssey-outcome.css.
  * The caller owns removing the modal (a retry keeps the dark backdrop up while the board resets),
  * so a choice only detaches input and fires its callback. Disposal also removes the modal.
  */
@@ -12,7 +13,7 @@
 import {
     appendKeyHint, createKeystoneSheet, el, isSettingsOverSheet,
 } from './keystone-sheet.js';
-import { getOdysseyRetryDebrief } from './objective-copy.js';
+import { formatOdysseyClock, getOdysseyRetryDebrief } from './objective-copy.js';
 import { describeOdysseyCharmPity } from './odyssey-charm-copy.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
 import { ODYSSEY_PITY_FALLS, odysseyCharmById } from '../../core/odyssey/odyssey-charm-bag.js';
@@ -145,7 +146,8 @@ function createMercyCard(charmId) {
  * @param {?number} deps.attemptNumber current attempt (shows an "Attempt N" line when finite)
  * @param {boolean} [deps.includeLegacyResults=true] whether this attempt is persisted
  * @param {object} [deps.levelConfig] the orb's resolved level (its name, chapter, world, goal)
- * @param {object} [deps.metrics] final metrics after in-flight physics settles
+ * @param {object} [deps.metrics] final metrics after in-flight physics settles; `timeLimit` is
+ *   the orb's deadline in seconds as it stood (a charm can lengthen it)
  * @param {string} [deps.failureReason] outcome code, independent of the displayed title
  * @param {?string} [deps.charmPity] the charm the road left after the third fall in a row on this orb
  * @returns {HTMLElement} the modal root element (caller mounts + later removes it)
@@ -173,7 +175,11 @@ export function createFailureModal({
     const { main, footer } = createOdysseyOutcomeFrame(modal, panel, { orb, state: 'failed' });
 
     // Where the orb lies, then the attempt counter (it builds the "one more try" momentum).
-    const reason = String(reasonText || 'Orb not cleared').replace(/!+$/, '.');
+    // A time-out names the orb's own limit, so it never reads as a star's "Finish by" deadline.
+    const limit = Number(metrics?.timeLimit);
+    const reason = failureReason === 'time' && Number.isFinite(limit) && limit > 0
+        ? `The ${formatOdysseyClock(limit)} time limit ran out.`
+        : String(reasonText || 'Orb not cleared').replace(/!+$/, '.');
     const eyebrow = describeOdysseyOutcomeEyebrow(
         orb,
         Number.isFinite(attemptNumber) ? `Attempt ${attemptNumber}` : '',
@@ -184,7 +190,7 @@ export function createFailureModal({
     main.appendChild(el('h2', 'sb-ody-title', named ? orb.name : reason));
     if (named) main.appendChild(el('p', 'sb-ody-outcome__line', reason));
     main.appendChild(el('p', 'sb-ody-lede', duel
-        ? 'Take a breath. Retry begins at 0–0.'
+        ? 'Take a breath. The rematch starts at 0–0.'
         : 'Take a breath. Retry starts a fresh attempt.'));
 
     // Single-fire choice state.
@@ -192,23 +198,26 @@ export function createFailureModal({
     let disposed = false;
 
     const debrief = duel ? null : getOdysseyRetryDebrief(levelConfig, metrics, failureReason);
-    if (duel || debrief) {
+    // A duel's cue is its orb's own advice about that rival (the same words as its guide).
+    const tip = debrief?.tip || (duel && levelConfig?.mechanics?.versus ? levelConfig.metadata?.tip || '' : '');
+    // The road's mercy: after the third fall in a row on this orb the save left one charm that
+    // helps here. Nothing to choose; it sits beside the tip with its key and what it does.
+    const mercy = createMercyCard(charmPity);
+    if (duel || debrief || tip || mercy) {
         const facts = el('div', 'sb-ody-outcome__facts');
         if (duel) facts.appendChild(createDuelScore(duel, orb?.rivalName));
-        if (debrief) {
-            facts.appendChild(createDebrief(debrief));
+        if (debrief) facts.appendChild(createDebrief(debrief));
+        if (tip || mercy) {
             const coaching = el('div', 'sb-ody-outcome__tip');
-            coaching.appendChild(el('strong', '', 'Next attempt'));
-            coaching.appendChild(el('span', '', debrief.tip));
+            if (tip) {
+                coaching.appendChild(el('strong', '', 'Next attempt'));
+                coaching.appendChild(el('span', '', tip));
+            }
+            if (mercy) coaching.appendChild(mercy);
             facts.appendChild(coaching);
         }
         main.appendChild(facts);
     }
-
-    // The road's mercy: after the third fall in a row on this orb the save left one charm that
-    // helps here. Nothing to choose; the sheet shows which, and the key that uses it.
-    const mercy = createMercyCard(charmPity);
-    if (mercy) main.appendChild(mercy);
 
     if (!includeLegacyResults) {
         main.appendChild(el(
@@ -218,10 +227,10 @@ export function createFailureModal({
         ));
     }
 
-    // Actions: Retry (primary) + Back to Map (secondary), alone in their row (sheet-input.js
-    // finds them as the row's first and last button).
+    // Actions: Retry (primary; a duel's is a rematch) + Back to Map (secondary), alone in their
+    // row (sheet-input.js finds them as the row's first and last button).
     const actions = el('div', 'sb-ody-actions');
-    const retryBtn = el('button', 'sb-btn sb-btn--primary', 'Retry');
+    const retryBtn = el('button', 'sb-btn sb-btn--primary', duel ? 'Rematch' : 'Retry');
     retryBtn.type = 'button';
     appendKeyHint(retryBtn, 'R', 'A');
     const mapBtn = el('button', 'sb-btn', 'Back to Map');
@@ -258,6 +267,12 @@ export function createFailureModal({
             return;
         }
         if (isSettingsOverSheet()) return;
+        // A key held through the fall (a hard drop, a turn) never retries or leaves on its own.
+        if (e.repeat && ['Enter', ' ', 'r', 'R', 'Escape'].includes(e.key)) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+        }
         // A focused button owns Enter/Space (tabbing to Back to Map and pressing Enter
         // used to retry).
         const focused = document.activeElement;

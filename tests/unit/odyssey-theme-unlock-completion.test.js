@@ -174,3 +174,84 @@ describe('Odyssey breath openings', () => {
         expect(warn).toHaveBeenCalled();
     });
 });
+
+describe('Odyssey results: what the clear did, and Play again', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    /** The same orb played again, as the restart in place makes it (a new attempt, a replay). */
+    function playAgain(mode, session, overrides = {}) {
+        const next = {
+            ...session, isReplay: true, gameState: { score: 1500 }, ...overrides,
+        };
+        mode._activeLevelSession = next;
+        mode.levelCompleting = false;
+        return next;
+    }
+
+    it('measures a replay against the best saved before it, with the figures its bonuses need', async () => {
+        const { mode, session } = fixture();
+        mode.odysseyState.getLevelCompletion = vi.fn(() => ({ stars: 2 }));
+        mode.odysseyState.completeLevel.mockReturnValue({ stars: 2, persisted: true });
+        session.hybridEngine.getMetrics = () => ({
+            time: 40, lines: 20, piecesPlaced: 61, singles: 0,
+        });
+        await completeOdysseyLevel(mode, {});
+        expect(mode.odysseyState.getLevelCompletion).toHaveBeenCalledWith(1);
+        expect(mode.odysseyState.getLevelCompletion.mock.invocationCallOrder[0])
+            .toBeLessThan(mode.odysseyState.completeLevel.mock.invocationCallOrder[0]);
+        expect(mode._showLevelResults.mock.calls[0][0]).toMatchObject({
+            stars: 1, previousBestStars: 2, bestStars: 2, piecesPlaced: 61, singles: 0,
+        });
+    });
+
+    it('marks a first clear as having no best before it', async () => {
+        const { mode } = fixture();
+        mode.odysseyState.getLevelCompletion = vi.fn(() => null);
+        await completeOdysseyLevel(mode, {});
+        expect(mode._showLevelResults.mock.calls[0][0]).toMatchObject({
+            stars: 1, previousBestStars: null, bestStars: 1,
+        });
+    });
+
+    it('banks the clear, then restarts the orb in place on Play again instead of leaving it', async () => {
+        const { mode } = fixture();
+        const sheet = { remove: vi.fn() };
+        mode._showLevelResults.mockResolvedValue({ choice: 'replay', sheet });
+        mode._restartLevelInPlace = vi.fn().mockResolvedValue(true);
+        mode._continueJourney = vi.fn();
+        await completeOdysseyLevel(mode, {});
+        expect(mode._restartLevelInPlace).toHaveBeenCalledExactlyOnceWith(sheet);
+        expect(mode.odysseyState.completeLevel.mock.invocationCallOrder[0])
+            .toBeLessThan(mode._restartLevelInPlace.mock.invocationCallOrder[0]);
+        expect(mode.returnToBoard).not.toHaveBeenCalled();
+        expect(mode._continueJourney).not.toHaveBeenCalled();
+    });
+
+    it('keeps a first clear for the map to answer through any Play again, and only that clear', async () => {
+        const { mode, session } = fixture();
+        await completeOdysseyLevel(mode, {});
+        expect(mode._orbJustCleared).toBe(1);
+        expect(mode._orbJustClearedFirst).toBe(true);
+
+        // Played again before the map was seen: the map still owes the first clear's answer.
+        playAgain(mode, session);
+        await completeOdysseyLevel(mode, {});
+        expect(mode._orbJustCleared).toBe(1);
+        expect(mode._orbJustClearedFirst).toBe(true);
+
+        // Once the map has answered it (odyssey-world-return.js), a replay is only a replay...
+        mode._orbJustCleared = null;
+        mode._orbJustClearedFirst = false;
+        playAgain(mode, session);
+        await completeOdysseyLevel(mode, {});
+        expect(mode._orbJustClearedFirst).toBe(false);
+
+        // ...and another orb's replay never inherits an unanswered first clear.
+        mode._orbJustCleared = 1;
+        mode._orbJustClearedFirst = true;
+        playAgain(mode, session, { levelId: 2, levelConfig: { id: 2, theme: { primary: 'cinder-drift' } } });
+        await completeOdysseyLevel(mode, {});
+        expect(mode._orbJustCleared).toBe(2);
+        expect(mode._orbJustClearedFirst).toBe(false);
+    });
+});

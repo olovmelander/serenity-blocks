@@ -173,6 +173,35 @@ describe('coming back out of an orb', () => {
         expect(operation.railStarted).toBeFalsy();
     });
 
+    it('still unveils what a first clear opened when Play again came before the map', async () => {
+        /** The return retires a replay: the orb was played again straight after its first clear. */
+        const returnAfterReplay = async ({ firstClear }) => {
+            const { mode } = createMode({ cleared: 14 });
+            if (firstClear) mode._orbJustClearedFirst = true;
+            mode._retireLevelSession = vi.fn(() => ({ isReplay: true, retirementGeneration: 2 }));
+            mode._isLevelSessionCurrent = vi.fn(() => true);
+            const { nodeManager } = mode.boardController;
+            nodeManager.frontierLevelId = 14; // the parked map, from before the first clear
+            mode._showBoardView = vi.fn(async () => { nodeManager.frontierLevelId = 15; return true; });
+            expect(await returnToOdysseyWorld(mode)).toBe(true);
+            return mode;
+        };
+
+        const afterFirst = await returnAfterReplay({ firstClear: true });
+        expect(afterFirst.boardController.pathRenderer.playRipple).toHaveBeenCalledOnce();
+        expect(afterFirst.boardController.pathRenderer.playRipple)
+            .toHaveBeenCalledWith(expect.objectContaining({ unveiling: true }));
+        // Answered once: the next return is not a first clear again.
+        expect(afterFirst._orbJustCleared).toBeNull();
+        expect(afterFirst._orbJustClearedFirst).toBe(false);
+
+        // Without a first clear behind it a replay only lights the rail, as before.
+        const replayOnly = await returnAfterReplay({ firstClear: false });
+        expect(replayOnly.boardController.pathRenderer.playRipple).toHaveBeenCalledOnce();
+        expect(replayOnly.boardController.pathRenderer.playRipple)
+            .toHaveBeenCalledWith(expect.objectContaining({ unveiling: false }));
+    });
+
     it('leaves the rail to the ride when the journey goes on, and lights no rail toward a locked orb', async () => {
         const riding = createMode({ cleared: 14 });
         const operation = {};

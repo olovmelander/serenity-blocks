@@ -60,10 +60,12 @@ export function appendKeyHint(button, key, pad) {
     const keyCap = el('kbd', 'sb-kbd', key);
     setData(keyCap, 'key', '');
     keyCap.ariaHidden = 'true';
+    button.appendChild(keyCap);
+    // A key with no button of its own on the pad (R: Play again) reaches it by focus and A.
+    if (!pad) return;
     const padCap = el('kbd', 'sb-kbd', pad);
     setData(padCap, 'pad', '');
     padCap.ariaHidden = 'true';
-    button.appendChild(keyCap);
     button.appendChild(padCap);
 }
 

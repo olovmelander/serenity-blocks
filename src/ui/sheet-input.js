@@ -53,8 +53,9 @@ export const SHEETS = Object.freeze([
         id: 'odyssey-results-modal',
         mounted: true,
         odyssey: true,
-        backSelector: '.sb-ody-actions button:last-child',
-        focus: ['.sb-ody-actions button:first-child'],
+        // Escape and B continue; Play again (R) sits beside Continue and is never the way back.
+        backSelector: '[data-results-action="continue"]',
+        focus: ['[data-results-action="continue"]'],
     },
     {
         // The Odyssey navigator (the level list over the map): Escape and B go back to the map.

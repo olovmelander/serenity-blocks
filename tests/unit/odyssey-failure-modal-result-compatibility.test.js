@@ -127,23 +127,83 @@ describe('Odyssey failure modal result compatibility', () => {
         expect(onChoose).toHaveBeenCalledWith('map');
     });
 
-    it('shows the lost duel as a scoreboard and that Retry starts a fresh frag score', () => {
+    it('shows the lost duel as a scoreboard and that the rematch starts a fresh frag score', () => {
+        const onChoose = vi.fn();
         const modal = createModal({
             results: { duel: { playerFrags: 4, botFrags: 7, targetFrags: 7 } },
             levelConfig: getLevelById(1),
             metrics: { lines: 18 },
+            onChoose,
         });
         const markup = collectMarkup(modal);
         const score = findByClass(modal, 'sb-ody-duel');
         expect(score.ariaLabel).toBe('Knockouts: you 4, The rival 7. First to 7 wins.');
         expect(markup).toContain('Knockouts · first to 7 wins');
-        expect(markup).toContain('Retry begins at 0–0.');
+        expect(markup).toContain('The rematch starts at 0–0.');
+        // The primary action names what it starts; it is still the sheet's retry.
+        expect(findByText(modal, 'Retry')).toBeNull();
+        findByText(modal, 'Rematch').dispatch('click');
+        expect(onChoose).toHaveBeenCalledExactlyOnceWith('retry');
         const frags = findAllByClass(modal, 'sb-ody-duel__frags').map((node) => node.textContent);
         expect(frags).toEqual(['4', '7']);
         const cells = findAllByClass(modal, 'sb-ody-duel__cells')
             .map((row) => row.children.filter((cell) => cell.className === 'is-filled').length);
         expect(cells).toEqual([4, 7]);
         expect(findByRole(modal, 'progressbar')).toBeNull();
+    });
+
+    it("gives a lost duel its orb's own advice about the rival as the next attempt's cue", () => {
+        const level = getLevelById(5);
+        expect(level.metadata.tip).toBeTruthy();
+        const modal = createModal({
+            results: { duel: { playerFrags: 1, botFrags: 3, targetFrags: 3 } },
+            levelConfig: level,
+            reasonText: 'Cinder reached 3 knockouts first.',
+        });
+        const tip = findByClass(modal, 'sb-ody-outcome__tip');
+        expect(tip.children.map((node) => node.textContent)).toEqual(['Next attempt', level.metadata.tip]);
+        // A duel result on an orb that is not a duel has no rival advice to give.
+        const plain = createModal({
+            results: { duel: { playerFrags: 1, botFrags: 3, targetFrags: 3 } },
+            levelConfig: { ...getLevelById(1), metadata: { tip: 'Not about a rival.' } },
+        });
+        expect(findByClass(plain, 'sb-ody-outcome__tip')).toBeNull();
+    });
+
+    it("names a time-out's own limit, as the orb stood (a charm can lengthen it)", () => {
+        const level = getLevelById(31);
+        const timed = createModal({
+            levelConfig: level, failureReason: 'time', metrics: { quads: 2, timeLimit: 150 },
+        });
+        expect(findByClass(timed, 'sb-ody-outcome__line').textContent).toBe('The 2:30 time limit ran out.');
+        const lengthened = createModal({
+            levelConfig: level, failureReason: 'time', metrics: { quads: 2, timeLimit: 180 },
+        });
+        expect(findByClass(lengthened, 'sb-ody-outcome__line').textContent).toBe('The 3:00 time limit ran out.');
+        // Without a known limit, the reason stays as the mode gave it.
+        const unknown = createModal({ levelConfig: level, failureReason: 'time', metrics: { quads: 2 } });
+        expect(findByClass(unknown, 'sb-ody-outcome__line').textContent).toBe('Time ran out.');
+        const toppedOut = createModal({
+            levelConfig: level, failureReason: 'top-out', reasonText: 'You topped out!', metrics: { timeLimit: 150 },
+        });
+        expect(findByClass(toppedOut, 'sb-ody-outcome__line').textContent).toBe('You topped out.');
+    });
+
+    it('never retries or leaves twice from a held key', () => {
+        const onChoose = vi.fn();
+        createModal({ onChoose });
+        const handler = document.addEventListener.mock.calls.find(([name]) => name === 'keydown')[1];
+        for (const key of ['Enter', ' ', 'r', 'R', 'Escape']) {
+            const event = {
+                key, repeat: true, preventDefault: vi.fn(), stopPropagation: vi.fn(),
+            };
+            handler(event);
+            expect(event.preventDefault).toHaveBeenCalledOnce();
+        }
+        expect(onChoose).not.toHaveBeenCalled();
+        handler({ key: 'r', preventDefault: vi.fn(), stopPropagation: vi.fn() });
+        handler({ key: 'r', preventDefault: vi.fn(), stopPropagation: vi.fn() });
+        expect(onChoose).toHaveBeenCalledExactlyOnceWith('retry');
     });
 
     it('names the rival from the orb when the duel result does not', () => {

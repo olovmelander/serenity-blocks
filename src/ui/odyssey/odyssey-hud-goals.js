@@ -2,7 +2,7 @@
  * Wording and status on the live rail. The evaluator owns bonus eligibility and the
  * awarded stars. A limit met so far can still be missed.
  */
-import { formatOdysseyClock, formatOdysseyStarCondition } from './objective-copy.js';
+import { formatOdysseyBonusObjective, formatOdysseyClock, formatOdysseyStarCondition } from './objective-copy.js';
 
 const BONUS_METRICS = {
     'max-cascade-depth': 'maxCascadeDepth', combo: 'combo', cascade: 'cascades', 'quad-count': 'quads',
@@ -10,8 +10,9 @@ const BONUS_METRICS = {
 const LIMITS = new Set(['pieces', 'no-singles', 'no-top-out', 'time']);
 
 /** Bonuses are listed immediately below the stars. Only refer back to the previous
- * tier when it has exactly the same non-bonus requirements. */
-export function hudStarGoal(level, index) {
+ * tier when it has exactly the same non-bonus requirements. A surface with no list of its own
+ * (the map's orb card) hands in `nameBonuses` to say which bonuses the count stands for. */
+export function hudStarGoal(level, index, nameBonuses = null) {
     const { one, two, three } = level.stars;
     const goal = [one, two, three][index];
     if (!goal) return '';
@@ -41,7 +42,10 @@ export function hudStarGoal(level, index) {
             else parts.push(`by ${clock}`);
         }
     }
-    if (bonuses) parts.push(bonuses === 1 ? '1 bonus' : `${bonuses} bonuses`);
+    if (bonuses) {
+        const named = nameBonuses?.(bonuses, goal);
+        if (named !== '') parts.push(named || (bonuses === 1 ? '1 bonus' : `${bonuses} bonuses`));
+    }
     return parts.join(' + ');
 }
 
@@ -50,6 +54,13 @@ export function hudBonusHeading(level) {
     const { bonuses } = level.victory;
     const required = Math.max(...Object.values(level.stars || {}).map((tier) => tier?.bonuses || 0));
     return bonuses?.length === 2 && required === 1 ? 'Earn either bonus' : 'Bonus goals';
+}
+
+/** A bonus goal as the rail names it; the outcome sheets repeat these words. */
+export function hudBonusText(bonus) {
+    return bonus?.type === 'max-cascade-depth'
+        ? `Reach a ${bonus.target}-wave chain`
+        : formatOdysseyBonusObjective(bonus);
 }
 
 export function hudBonusStatus(bonus, eligible, settled) {

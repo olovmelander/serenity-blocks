@@ -17,6 +17,8 @@ const RUBBLE_RULE = 'Rubble rows have gaps: clear the rows above them, then fill
 const TIDE_RULE = 'Rubble rows rise from below, faster as time goes on: clear lines to stay ahead of them.';
 const SURVIVAL_RULE = 'Stay alive until the timer reaches the goal, then keep going: '
     + 'every extra second counts toward your stars.';
+// A showcase plays on past its goal (objective-copy.js getOdysseyLevelGuide says the same).
+const LAP_RULE = 'After the goal, keep playing for stars until you choose Finish orb or top out.';
 
 /** The duel's guide expands these cues while the scoreboard stays in view. */
 export function hudRuleText(rule) {
@@ -98,6 +100,47 @@ function getGoal(level) {
         return 'Clear the orb';
     }
     return formatOdysseyMapObjective(primary);
+}
+
+/** The card's first view has two short lines: the same rules, said in fewer words. */
+function cardCue(rule) {
+    if (rule === TIDE_RULE) return 'Rubble rows rise from below, faster as time goes on.';
+    if (rule === SURVIVAL_RULE) return 'Keep going past the goal: every extra second counts toward your stars.';
+    if (rule === LAP_RULE) return 'Play on after the goal to earn more stars.';
+    return hudRuleText(rule);
+}
+
+/**
+ * The orb's rules for the map's card, read from the orb as it is now (never as a change from
+ * the orb before it, so a revisit names a modifier its neighbour shares). `urgent` is what
+ * changes the first move: reversed controls, a duel's attack, rising rubble, play that goes on
+ * past the goal; `cues` says the same in the few words the card's first view has room for.
+ * `rules` is all of them, urgent first. The time limit is not among them: the card sets it
+ * beside the goal (`limit`, in seconds).
+ * @param {object} level the resolved orb
+ * @returns {{ limit: number|null, urgent: string[], cues: string[], rules: string[] }}
+ */
+export function getOdysseyOrbCardRules(level) {
+    if (!level || typeof level !== 'object') {
+        return {
+            limit: null, urgent: [], cues: [], rules: [],
+        };
+    }
+    const briefing = getOdysseyLevelBriefing(level);
+    const failure = level.victory?.failure;
+    const limit = failure?.type === 'time' ? positiveNumber(failure.value) : null;
+    const survival = level.victory?.primary?.type === 'time';
+    const urgent = [
+        hasModifier(level, 'mirror') && MIRROR_RULE,
+        level.mechanics?.versus && ATTACK_RULE,
+        hasTide(level) && TIDE_RULE,
+        survival && SURVIVAL_RULE,
+        !survival && level.victoryLapPolicy === 'showcase' && LAP_RULE,
+    ].filter(Boolean);
+    const rest = briefing.rules.filter((rule) => rule !== briefing.deadline && !urgent.includes(rule));
+    return {
+        limit, urgent, cues: urgent.map(cardCue), rules: [...urgent, ...rest],
+    };
 }
 
 /**

@@ -27,7 +27,8 @@ import {
 } from './keystone-sheet.js';
 import { FOCUSABLE_SELECTOR } from '../spatial-navigation.js';
 import { createThemeUnlockReward } from './ThemeUnlockReward.js';
-import { createOdysseyStarNotes } from './odyssey-star-notes.js';
+import { createOdysseyGoalBreakdown } from './odyssey-star-notes.js';
+import { describeOdysseyOrbOutcome } from './odyssey-outcome-goals.js';
 import { describeOdysseyCharms } from '../../core/odyssey/odyssey-charm-bag.js';
 import { hasOdysseyTimeBoard, isOdysseyTimeBoardRun } from '../../core/odyssey/odyssey-time-board.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
@@ -48,7 +49,10 @@ function createFact(label, value, className = 'sb-ody-fact') {
  * Build the level-complete results sheet.
  * @param {object} deps
  * @param {{stars:number, score:number, lines:number, time:number}} deps.results resolved outcome
- * @param {Function} deps.onClose called once when the modal is dismissed (button/Enter/Space/Esc)
+ * @param {function('continue'|'replay'):void} deps.onClose called once with the player's choice:
+ *   'continue' (button, Enter, Space, Escape) after the sheet is gone, or 'replay' (Play again,
+ *   R) with the sheet still up for the caller to remove under its retry veil
+ * @param {boolean} [deps.offerReplay=false] offer Play again (not from the campaign's finale)
  * @param {?object} deps.levelConfig the orb's resolved level (its name, chapter and world); may be null
  * @param {string|number} deps.levelId current level id (Steam level-time board)
  * @param {number} deps.totalStars total stars earned (Steam total-stars board)
@@ -65,7 +69,7 @@ export function createResultsModal({
     levelId,
     totalStars,
     formatTime,
-    includeLegacyResults = true, records = null, runId = null,
+    includeLegacyResults = true, records = null, runId = null, offerReplay = false,
 }) {
     let leaderboardPanel = null;
     const { modal, panel } = createKeystoneSheet({
@@ -107,9 +111,16 @@ export function createResultsModal({
         });
         main.appendChild(stars);
     }
-    // Why these stars: each goal marked, and the next one's shortfall in the player's numbers.
-    const starNotes = createOdysseyStarNotes(levelConfig, results, { className: 'sb-ody-star-notes' });
-    if (starNotes) main.appendChild(starNotes.list);
+    // What the clear did to the save, then every goal in the HUD's words and order: each star
+    // earned or missed, each bonus achieved or missed, with the attempt's own figures.
+    const goals = describeOdysseyOrbOutcome(levelConfig, results);
+    if (goals?.change) {
+        const change = el('p', 'sb-ody-change', goals.change.text);
+        if (change.dataset) change.dataset.change = goals.change.kind;
+        main.appendChild(change);
+    }
+    const breakdown = createOdysseyGoalBreakdown(goals);
+    if (breakdown) main.appendChild(breakdown);
 
     const statsContainer = el('dl', 'sb-ody-facts');
     if (results.duel) {
@@ -210,11 +221,20 @@ export function createResultsModal({
         leaderboardPanel.mount(leaderboardHost);
     }
 
+    // Continue first (Enter, A, and Escape or B through sheet-input.js), then Play again (R).
     const actions = el('div', 'sb-ody-actions');
     const button = el('button', 'sb-btn sb-btn--primary', 'Continue');
     button.type = 'button';
+    if (button.dataset) button.dataset.resultsAction = 'continue';
     appendKeyHint(button, 'Enter', 'A');
     actions.appendChild(button);
+    const replay = offerReplay ? el('button', 'sb-btn', 'Play again') : null;
+    if (replay) {
+        replay.type = 'button';
+        if (replay.dataset) replay.dataset.resultsAction = 'replay';
+        appendKeyHint(replay, 'R');
+        actions.appendChild(replay);
+    }
     footer.appendChild(actions);
 
     // Single-fire close shared by the button + keyboard (masterplan §2 #8 — the most-
@@ -226,21 +246,27 @@ export function createResultsModal({
     let onKeyUp = null;
     const pressedKeys = new Set();
     let focusTimer = null;
+    const detachInput = () => {
+        document.removeEventListener('keydown', onKeyDown, true);
+        document.removeEventListener('keyup', onKeyUp, true);
+        clearTimeout(focusTimer);
+    };
     modal.dispose = () => {
         if (disposed) return;
         disposed = true;
         themeReward?.dispose?.();
         closed = true;
-        document.removeEventListener('keydown', onKeyDown, true);
-        document.removeEventListener('keyup', onKeyUp, true);
-        clearTimeout(focusTimer);
+        detachInput();
         leaderboardPanel?.destroy();
         modal.remove();
     };
-    const close = () => {
+    const close = (choice = 'continue') => {
         if (closed) return;
-        modal.dispose();
-        onClose();
+        closed = true;
+        // Play again keeps the sheet up: the caller lifts it once its retry veil covers it.
+        if (choice === 'replay') detachInput();
+        else modal.dispose();
+        onClose(choice);
     };
     onKeyDown = (e) => {
         if (modal.isConnected === false) {
@@ -249,6 +275,12 @@ export function createResultsModal({
         }
         // Settings opened over the results owns the keys: its Escape closes Settings only.
         if (isSettingsOverSheet()) return;
+        if (replay && (e.key === 'r' || e.key === 'R') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.repeat) close('replay');
+            return;
+        }
         if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
             // A held finishing key cannot dismiss results or activate their newly focused control.
             if (e.repeat) {
@@ -284,7 +316,8 @@ export function createResultsModal({
     modal.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
     });
-    button.addEventListener('click', close);
+    button.addEventListener('click', () => close('continue'));
+    replay?.addEventListener('click', () => close('replay'));
     focusTimer = setTimeout(() => (themeReward ? title : button).focus?.({ preventScroll: true }), 0);
 
     return modal;

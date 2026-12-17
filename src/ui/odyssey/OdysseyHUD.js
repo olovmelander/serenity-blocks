@@ -8,7 +8,7 @@ import { CHAPTER_CONFIGS } from '../../core/odyssey/data/chapters.js';
 import { OdysseyOpponentBoard } from '../../rendering/phaser/odyssey-opponent-board.js';
 import { updateNextQueue } from '../next-queue-ui.js';
 import {
-    formatOdysseyBonusObjective, formatOdysseyChainGoal, formatOdysseyMapObjective, formatOdysseyStarCondition,
+    formatOdysseyChainGoal, formatOdysseyMapObjective, formatOdysseyStarCondition,
     formatOdysseyClock, getOdysseyLevelGuide,
 } from './objective-copy.js';
 import { getOdysseyLevelBriefing, hudRuleText } from './odyssey-level-briefing.js';
@@ -22,7 +22,7 @@ import { csIcon } from '../components/cosmic-icons.js';
 import { ODYSSEY_STAR_SVG } from './odyssey-orb-art.js';
 import { odysseyAtlasLandscapeUrl, shortOdysseyChapterName } from './odyssey-chapter-art.js';
 import {
-    hudBonusHeading, hudBonusStatus, hudBonusValue, hudStarGoal, hudStarStatus, hudStarValue,
+    hudBonusHeading, hudBonusStatus, hudBonusText, hudBonusValue, hudStarGoal, hudStarStatus, hudStarValue,
 } from './odyssey-hud-goals.js';
 
 /** How long a refused press shows its reason under the tray, and the clock its bought seconds. */
@@ -969,9 +969,7 @@ export class OdysseyHUD {
             bonusItem.appendChild(checkbox);
 
             const text = document.createElement('span');
-            text.textContent = bonus.type === 'max-cascade-depth'
-                ? `Reach a ${bonus.target}-wave chain`
-                : formatOdysseyBonusObjective(bonus);
+            text.textContent = hudBonusText(bonus);
             bonusItem.appendChild(text);
 
             const detail = document.createElement('span');

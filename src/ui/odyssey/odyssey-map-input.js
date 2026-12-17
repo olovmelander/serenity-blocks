@@ -6,9 +6,15 @@
  * the gamepad controller imports this module at boot and the guide's icons bring three with
  * them). Nothing here owns the map while a sheet, the navigator, a journey flow or the first
  * arrival does.
+ *
+ * The orb card (odyssey-orb-card-view.js) keeps to the same inputs: a locked orb's action is
+ * the travel to the current orb (End, X), never a launch; B opens and closes Details; the keys
+ * that read Details scroll it instead of moving the map; and a card put away for the view comes
+ * back on the press that would have played its orb unseen.
  */
 import { getOpenSheet } from '../sheet-input.js';
 import { isOdysseyWorldInterlude } from './odyssey-world-interlude.js';
+import { reopenOdysseyOrbCard, toggleOdysseyOrbCardDetails } from './odyssey-orb-card-view.js';
 
 const KEY_MOVES = Object.freeze({
     ArrowRight: 'next',
@@ -24,8 +30,15 @@ const KEY_MOVES = Object.freeze({
 const CHARM_CHIP_SELECTOR = '#odyssey-header-charms';
 const CURRENT_ORB_SELECTOR = '#odyssey-map-current';
 const CHAPTER_STOP_SELECTOR = '#odyssey-map-stops .odyssey-map-stop';
+/** A locked orb's action on the card: the same travel as the header's current orb. */
+const CARD_TRAVEL_SELECTOR = '#level-panel-travel-btn';
+/** The card's Details, and the keys that read it (they scroll it; the map stays put). */
+const CARD_STORY_SELECTOR = '#level-panel-story';
+const READING_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 /** Y: free on the map (A plays, Start opens Settings). */
 const PAD_CHARMS_BUTTON = 3;
+/** B: the card's Details, open and shut. */
+const PAD_DETAILS_BUTTON = 1;
 const PAD_CURRENT_BUTTON = 2;
 const PAD_REPEAT_DELAY_MS = 420;
 const PAD_REPEAT_INTERVAL_MS = 180;
@@ -97,7 +110,7 @@ export function describeOdysseyMapSelection(mode) {
 // The board fills the new card only when the camera settles. Retire the old Play button
 // immediately. An interrupted trip must never release the card during its replacement.
 const panelTrips = new WeakMap();
-async function travelWithCard(board, panel, target, button) {
+async function travelWithCard(board, panel, target, button, focusCard = false) {
     const previous = panelTrips.get(panel);
     previous?.button?.removeAttribute('aria-busy');
     const trip = { button };
@@ -113,12 +126,22 @@ async function travelWithCard(board, panel, target, button) {
             panelTrips.delete(panel);
             panel.inert = false;
             button?.removeAttribute('aria-busy');
+            // The key that asked for the trip from the card finds the new card's action.
+            if (focusCard) {
+                panel.querySelector?.('#level-panel-play-btn:not([hidden])')?.focus?.({ preventScroll: true });
+            }
         }
     }
 }
 
-/** Travel to the orb a step lands on. The board's selection callback fills the panel. */
-export function moveOdysseyMapSelection(mode, move, chapterId = null) {
+/**
+ * Travel to the orb a step lands on. The board's selection callback fills the panel.
+ * @param {object} mode
+ * @param {string} move
+ * @param {number|null} [chapterId]
+ * @param {{ focusCard?: boolean }} [options] focus the card's action when the trip ends
+ */
+export function moveOdysseyMapSelection(mode, move, chapterId = null, { focusCard = false } = {}) {
     if (!canNavigateOdysseyMap(mode)) return null;
     // A step during the journey's ending (odyssey-journey-ending.js) brings the map's UI back.
     mode._journeyEnding?.finish?.();
@@ -135,7 +158,7 @@ export function moveOdysseyMapSelection(mode, move, chapterId = null) {
         let button;
         if (move === 'current') button = doc.getElementById('odyssey-map-current');
         if (move === 'chapter') button = doc.querySelector(`${CHAPTER_STOP_SELECTOR}[data-ody-chapter="${chapterId}"]`);
-        travelWithCard(board, panel, target, button);
+        travelWithCard(board, panel, target, button, focusCard);
     } else board?.selectLevel?.(target);
     return target;
 }
@@ -149,6 +172,8 @@ export function playOdysseyMapSelection(mode) {
         mode._journeyEnding.finish();
         return true;
     }
+    // A card put away for the view comes back first: an orb is never played unseen.
+    if (reopenOdysseyOrbCard()) return true;
     // The orb the map is headed to: Enter straight after a step plays that one.
     const levelId = describeOdysseyMapSelection(mode).selectedLevelId;
     if (!Number.isFinite(levelId) || !mode.odysseyState?.isLevelUnlocked?.(levelId)) return false;
@@ -159,21 +184,24 @@ export function playOdysseyMapSelection(mode) {
 
 /**
  * The first controller's D-pad and left stick step the map. A plays, X returns to the
- * current orb and Y opens the charm guide. Only held directions repeat.
+ * current orb, Y opens the charm guide and B opens or closes the card's Details. Only held
+ * directions repeat.
  */
 export function createOdysseyMapPadControls(controller, {
-    isActive, onMove, onPlay, onCharms = null,
+    isActive, onMove, onPlay, onCharms = null, onDetails = null,
     now = () => (globalThis.performance?.now?.() ?? Date.now()),
 }) {
     const held = new Map();
     let playArmed = false;
     let charmsArmed = false;
     let currentArmed = false;
+    let detailsArmed = false;
     const reset = () => {
         held.clear();
         playArmed = false;
         charmsArmed = false;
         currentArmed = false;
+        detailsArmed = false;
     };
     const pressed = (gamepad, entry) => Boolean(gamepad.buttons[entry.button]?.pressed)
         || (entry.sign < 0
@@ -221,6 +249,12 @@ export function createOdysseyMapPadControls(controller, {
                 charmsArmed = false;
                 onCharms?.();
             }
+            const details = Boolean(gamepad.buttons[PAD_DETAILS_BUTTON]?.pressed);
+            if (!details) detailsArmed = true;
+            else if (detailsArmed) {
+                detailsArmed = false;
+                onDetails?.();
+            }
             // Start still opens Settings through the ordinary poll.
             return false;
         },
@@ -241,6 +275,8 @@ export function installOdysseyMapInput(mode, { charmGuide = null } = {}) {
         if (event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
         const move = KEY_MOVES[event.key];
         if (move) {
+            // Reading the card's Details: these keys scroll it, and the map stays where it is.
+            if (READING_KEYS.has(event.key) && event.target?.closest?.(CARD_STORY_SELECTOR)) return;
             if (event.repeat && (move === 'first' || move === 'current')) return;
             if (moveOdysseyMapSelection(mode, move) !== null) {
                 event.preventDefault();
@@ -259,7 +295,14 @@ export function installOdysseyMapInput(mode, { charmGuide = null } = {}) {
         if (disposed) return;
         const stop = event.target?.closest?.(CHAPTER_STOP_SELECTOR);
         const current = event.target?.closest?.(CURRENT_ORB_SELECTOR);
-        if (stop || current) {
+        const cardTravel = event.target?.closest?.(CARD_TRAVEL_SELECTOR);
+        if (cardTravel) {
+            // A locked orb's card: back to the orb that waits to be played. No launch; a key's
+            // press keeps its place on the card that arrives.
+            if (moveOdysseyMapSelection(mode, 'current', null, { focusCard: event.detail === 0 }) !== null) {
+                event.preventDefault();
+            }
+        } else if (stop || current) {
             const target = stop
                 ? moveOdysseyMapSelection(mode, 'chapter', Number(stop.dataset.odyChapter))
                 : moveOdysseyMapSelection(mode, 'current');
@@ -274,6 +317,8 @@ export function installOdysseyMapInput(mode, { charmGuide = null } = {}) {
         onMove: (move) => moveOdysseyMapSelection(mode, move),
         onPlay: () => playOdysseyMapSelection(mode),
         onCharms: () => charmGuide?.open(),
+        // B brings back a card put away for the view, else opens or closes its Details.
+        onDetails: () => { if (!reopenOdysseyOrbCard()) toggleOdysseyOrbCardDetails(); },
     });
     doc?.addEventListener?.('keydown', onKeyDown, true);
     doc?.addEventListener?.('click', onClick);

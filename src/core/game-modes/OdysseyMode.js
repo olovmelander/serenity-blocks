@@ -67,7 +67,7 @@ import { TRANSITION_LAYERS } from '../../rendering/transitions/transition-layer-
 import { OdysseyHUD } from '../../ui/odyssey/OdysseyHUD.js';
 import { csIcon } from '../../ui/components/cosmic-icons.js';
 import { odysseyStarHtml } from '../../ui/odyssey/odyssey-orb-art.js';
-import { renderOdysseyLevelPanel, resetOdysseyPanelPlay } from '../../ui/odyssey/odyssey-level-panel.js';
+import { renderOdysseyLevelPanel, reopenOdysseyOrbCard, resetOdysseyPanelPlay } from '../../ui/odyssey/odyssey-level-panel.js';
 import { measureOdysseyFreeFrame } from '../../ui/odyssey/odyssey-free-frame.js';
 import {
     clearOdysseyThemePrefetch, prefetchOdysseyLevelThemes, warmOdysseyHoveredLevelTheme,
@@ -77,7 +77,7 @@ import { createFailureModal } from '../../ui/odyssey/FailureModal.js';
 import {
     cancelOdysseyJourneyFlow, continueOdysseyJourney, getOdysseyFlowDestination, showOdysseyFlowResults,
     cancelOdysseyEntryPresence, createOdysseyEntryPresence, runOdysseyEntryReadyCue, restartOdysseyLevelInPlace,
-    returnToOdysseyWorld, isOdysseyScenicJourney, isOdysseyWorldInterlude, noticeOdysseyEntryAbort,
+    returnToOdysseyWorld, isOdysseyScenicJourney, isOdysseyWorldInterlude, noticeOdysseyEntryAbort, odysseyReplayChoice,
 } from '../../ui/odyssey/odyssey-journey-flow.js';
 import {
     announceOdysseyGoal, completeOdysseyLevel, deferFinishPastCascade, drainAndBankOdysseyLap, settleOdysseyLevelEnd,
@@ -3108,7 +3108,8 @@ export class OdysseyMode extends BaseGameMode {
         this.boardController.onLevelSelect = (levelId) => {
             console.log(`[Odyssey] Board clicked level: ${levelId}`);
             // Always show info panel - do NOT auto-start level on second click
-            // User must press the "Play" button in the panel
+            // User must press the "Play" button in the panel. A card put away comes back.
+            reopenOdysseyOrbCard();
             this._updateLevelPreview(levelId);
         };
 
@@ -3474,6 +3475,7 @@ export class OdysseyMode extends BaseGameMode {
             unlocked: this.odysseyState.isLevelUnlocked(levelId),
             chapterName: this._getChapterName(level.chapter),
             charms: this.odysseyState.getCharmBag?.() || [],
+            currentLevel: this.levelRegistry.resolveLevelPresentation(this.odysseyState.currentLevel),
         });
         // The header's meter raises the selected orb's chapter.
         scheduleOdysseyMapHeader(this);
@@ -3618,9 +3620,12 @@ export class OdysseyMode extends BaseGameMode {
         return showOdysseyFlowResults(this, results, session);
     }
 
-    _showDetailedLevelResults(results, session = null) {
+    /** Resolves 'continue', a Play again choice (`replay` offers it), or false when cancelled. */
+    _showDetailedLevelResults(results, session = null, { replay = false } = {}) {
         return new Promise((resolve) => {
-            const modal = this._createResultsModal(results, resolve, session);
+            const modal = this._createResultsModal(results, (choice) => resolve(
+                choice === 'replay' ? odysseyReplayChoice(modal) : choice,
+            ), session, { replay });
             mountOdysseyOutcome(modal, session, () => resolve(false));
         });
     }
@@ -3658,7 +3663,7 @@ export class OdysseyMode extends BaseGameMode {
      * Create a styled results modal
      * @private
      */
-    _createResultsModal(results, onClose, session = null) {
+    _createResultsModal(results, onClose, session = null, { replay = false } = {}) {
         // View extracted to ui/odyssey/ResultsModal.js (E1). Thread the few pieces of
         // mode state it needs; caller contract (returns the modal element) is unchanged.
         return createResultsModal({
@@ -3666,6 +3671,7 @@ export class OdysseyMode extends BaseGameMode {
             records: this.deps?.highScoreManager,
             runId: session ? runIdFor(session) : null,
             onClose,
+            offerReplay: replay,
             levelConfig: session?.levelConfig || this.currentLevelConfig,
             levelId: session?.levelId || this.currentLevelId,
             totalStars: this.odysseyState.getTotalStars(),
@@ -3727,6 +3733,10 @@ export class OdysseyMode extends BaseGameMode {
             metrics: session ? {
                 ...session.hybridEngine?.getMetrics(),
                 score: session.gameState.score,
+                // The orb's own deadline as it stood (Long Breath lengthens it), never a star's.
+                timeLimit: session.hybridEngine?.victoryEvaluator?.timeLimitFor?.(
+                    session.levelConfig?.victory?.failure,
+                ),
             } : null,
             failureReason: reason,
             charmPity: session?.charmPity || null,

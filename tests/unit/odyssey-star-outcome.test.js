@@ -5,16 +5,17 @@ import { LEVEL_CONFIGS, getLevelById } from '../../src/core/odyssey/data/levels.
 import {
     describeOdysseyStarOutcome, formatOdysseyBonusObjective, formatOdysseyNextStar, formatOdysseyStarCondition,
 } from '../../src/ui/odyssey/objective-copy.js';
-import { createOdysseyStarNotes } from '../../src/ui/odyssey/odyssey-star-notes.js';
+import { createOdysseyGoalBreakdown, createOdysseyStarNotes } from '../../src/ui/odyssey/odyssey-star-notes.js';
+import { describeOdysseyOrbOutcome } from '../../src/ui/odyssey/odyssey-outcome-goals.js';
 import { ODYSSEY_STAR_SVG } from '../../src/ui/odyssey/odyssey-orb-art.js';
 import { describeOdysseyOrbKind, renderOdysseyLevelPanel } from '../../src/ui/odyssey/odyssey-level-panel.js';
-import { getOdysseyLevelBriefing } from '../../src/ui/odyssey/odyssey-level-briefing.js';
+import { getOdysseyLevelBriefing, getOdysseyOrbCardRules } from '../../src/ui/odyssey/odyssey-level-briefing.js';
 
 const PANEL_IDS = [
     'level-panel-kind', 'level-panel-number', 'level-panel-name', 'level-panel-chapter',
-    'level-panel-description', 'level-panel-stars', 'level-panel-goal', 'level-panel-star-goals-label',
-    'level-panel-star-goals', 'level-panel-rules-label', 'level-panel-rules', 'level-panel-tip',
-    'level-panel-lock', 'level-panel-play-btn',
+    'level-panel-description', 'level-panel-stars', 'level-panel-kicker', 'level-panel-goal', 'level-panel-notes',
+    'level-panel-star-goals-label', 'level-panel-star-goals', 'level-panel-rules-label', 'level-panel-rules',
+    'level-panel-tip', 'level-panel-play-btn', 'level-panel-travel-btn',
 ];
 
 function createNode(tagName = 'div', { withDataset = true } = {}) {
@@ -182,13 +183,15 @@ describe('Odyssey bonus goals and the stars that ask for them', () => {
         const guaranteed = describeOdysseyStarOutcome({
             stars: { one: { lines: 40 }, two: { lines: 40, cascades: 3, bonuses: 1 } },
             victory: { bonuses: [{ type: 'cascade', target: 3 }, { type: 'no-singles' }] },
-        }, { stars: 1, lines: 40, cascades: 2, bonuses: [false, false] });
+        }, {
+            stars: 1, lines: 40, cascades: 2, bonuses: [false, false],
+        });
         expect(guaranteed.next.parts.map((part) => part.key)).toEqual(['lines', 'cascades']);
         expect(formatOdysseyNextStar(guaranteed)).toBe('Next star: 3+ cascades (you: 2 cascades)');
     });
 });
 
-describe('Odyssey star notes list', () => {
+describe('Odyssey outcome sheets: the ceremony notes and the results breakdown', () => {
     beforeEach(() => {
         vi.stubGlobal('document', { createElement: (tagName) => createNode(tagName) });
     });
@@ -196,43 +199,97 @@ describe('Odyssey star notes list', () => {
         vi.unstubAllGlobals();
     });
 
-    it('lists the three goals with earned marks and ends on the next-star line that sets the reading beat', () => {
-        const notes = createOdysseyStarNotes(getLevelById(1), {
-            stars: 2, lines: 23, time: 80, bonuses: [false],
-        }, { className: 'ody-flow__star-notes' });
-        expect(notes.list.className).toBe('ody-flow__star-notes');
-        expect(notes.list.ariaLabel).toBe('Star goals');
-        expect(notes.list.children).toHaveLength(4);
-        expect(notes.list.children.map((item) => item.className)).toEqual([
-            'ody-flow__star-notes__tier is-earned',
-            'ody-flow__star-notes__tier is-earned',
-            'ody-flow__star-notes__tier',
-            'ody-flow__star-notes__next',
+    // Nimbus Veil's first clear at two stars, as the evaluator recorded it.
+    const firstClear = {
+        stars: 2,
+        previousBestStars: null,
+        bestStars: 2,
+        cascades: 10,
+        maxCascadeDepth: 3,
+        combo: 3,
+        piecesPlaced: 85,
+        bonuses: [false, false],
+    };
+    const outcome = (results) => describeOdysseyOrbOutcome(getLevelById(30), results);
+
+    it("says what the clear did to the save, then the next star in the attempt's figures, all read", () => {
+        const notes = createOdysseyStarNotes(outcome(firstClear), { className: 'ody-flow__star-notes' });
+        expect(notes.node.className).toBe('ody-flow__star-notes');
+        expect(notes.node.children.map((node) => [node.tagName, node.className, node.textContent])).toEqual([
+            ['p', 'ody-flow__star-notes__change', 'First clear'],
+            ['p', 'ody-flow__star-notes__next',
+                'Next star: Reach a 4-wave chain (you: 3) or Finish within 70 pieces (you: 85)'],
         ]);
-        expect(notes.list.children.map((item) => item.dataset.earned)).toEqual(['true', 'true', 'false', undefined]);
-        expect(notes.list.children[0].ariaLabel).toBe('Clear the orb: earned');
-        expect(notes.list.children[2].ariaLabel).toBe('20 lines + Under 1:05 + No single-line clears: not earned');
-        // Each goal is led by Odyssey's one star: gold when earned, the line when not.
-        expect(notes.list.children.slice(0, 3).map((item) => item.children[0].className)).toEqual([
-            'ody-flow__star-notes__glyph sb-ody-star is-earned',
-            'ody-flow__star-notes__glyph sb-ody-star is-earned',
-            'ody-flow__star-notes__glyph sb-ody-star',
-        ]);
-        expect(notes.list.children[2].children[0].innerHTML).toBe(ODYSSEY_STAR_SVG);
-        expect(texts(notes.list.children[2])).toEqual(['', '20 lines + Under 1:05 + No single-line clears']);
-        expect(notes.list.children[3].textContent)
-            .toBe('Next star: Under 1:05 (you: 1:20) · No single-line clears');
-        expect(notes.words).toHaveLength(4);
-        expect(notes.readingWords).toEqual([notes.list.children[3].textContent]);
+        expect(notes.node.children[0].dataset.change).toBe('first');
+        expect(notes.node.children[1].dataset.next).toBe('star');
+        // Both lines are read, so both count toward the ceremony's reading time.
+        expect(notes.words).toEqual(texts(notes.node));
     });
 
-    it('renders nothing without star goals or results, and tolerates a DOM stub without dataset', () => {
-        expect(createOdysseyStarNotes({ name: 'Clockwork Garden' }, { stars: 2 })).toBeNull();
-        expect(createOdysseyStarNotes(getLevelById(1), null)).toBeNull();
+    it('closes on the full set, keeps to the best on a weaker replay, and tolerates a DOM stub without dataset', () => {
+        const better = createOdysseyStarNotes(outcome({
+            ...firstClear, stars: 3, previousBestStars: 2, bestStars: 3, maxCascadeDepth: 4, bonuses: [true, false],
+        }));
+        expect(better.node.className).toBe('ody-star-notes');
+        expect(texts(better.node)).toEqual(['New best: 3 stars (was 2)', 'All three stars earned.']);
+        expect(better.node.children[1].dataset.next).toBe('complete');
+        const weaker = createOdysseyStarNotes(outcome({
+            ...firstClear, stars: 1, previousBestStars: 3, bestStars: 3, maxCascadeDepth: 2, combo: 2,
+        }));
+        expect(texts(weaker.node)).toEqual(['Your best stays 3 stars']);
+        expect(createOdysseyStarNotes(null)).toBeNull();
+        expect(createOdysseyStarNotes({ change: null, nextText: null })).toBeNull();
         vi.stubGlobal('document', { createElement: (tagName) => createNode(tagName, { withDataset: false }) });
-        const notes = createOdysseyStarNotes(getLevelById(2), { stars: 3 });
-        expect(notes.list.className).toBe('ody-star-notes');
-        expect(notes.list.children[3].textContent).toBe('All three stars earned.');
+        expect(texts(createOdysseyStarNotes(outcome(firstClear)).node)[0]).toBe('First clear');
+    });
+
+    it("lists every goal on the results sheet in the HUD's words and order, earned or missed, with figures", () => {
+        const breakdown = createOdysseyGoalBreakdown(outcome(firstClear));
+        expect(breakdown.className).toBe('sb-ody-goals');
+        expect(breakdown.ariaLabel).toBe('Goals this attempt');
+        const [starLabel, stars, bonusLabel, bonuses] = breakdown.children;
+        expect([starLabel.textContent, bonusLabel.textContent]).toEqual(['Star goals', 'Earn either bonus']);
+        expect(stars.tagName).toBe('ol');
+        expect(stars.children.map((row) => row.dataset.state)).toEqual(['earned', 'earned', 'missed']);
+        expect(stars.children.map((row) => row.ariaLabel)).toEqual([
+            '1 star: Clear the orb. Earned.',
+            '2 stars: Clear + 3-wave chain. Earned.',
+            '3 stars: Two stars + 1 bonus. Missed. No bonus earned.',
+        ]);
+        // Odyssey's one star leads each row, gold once earned, as on the HUD's star rows.
+        expect(stars.children.map((row) => row.children[0].className)).toEqual([
+            'sb-ody-goals__mark sb-ody-star is-earned',
+            'sb-ody-goals__mark sb-ody-star is-earned',
+            'sb-ody-goals__mark sb-ody-star',
+        ]);
+        expect(stars.children[2].children[0].innerHTML).toBe(ODYSSEY_STAR_SVG);
+        expect(texts(stars.children[2].children[2])).toEqual(['Two stars + 1 bonus', 'No bonus earned']);
+        expect(stars.children[2].children[3].textContent).toBe('Missed');
+        expect(bonuses.className).toBe('sb-ody-goals__list sb-ody-goals__list--bonus');
+        expect(bonuses.children.map((row) => row.ariaLabel)).toEqual([
+            'Reach a 4-wave chain. Missed. You: 3',
+            'Finish within 70 pieces. Missed. You: 85',
+        ]);
+    });
+
+    it('ticks an achieved bonus as the HUD does, and leaves out what it cannot know', () => {
+        const achieved = createOdysseyGoalBreakdown(outcome({
+            ...firstClear, stars: 3, previousBestStars: 2, maxCascadeDepth: 4, bonuses: [true, false],
+        })).children[3].children[0];
+        expect(achieved.className).toBe('sb-ody-goals__row is-earned');
+        expect(achieved.dataset.state).toBe('earned');
+        expect(achieved.children[0].innerHTML).toContain('<svg');
+        expect(achieved.children[2].textContent).toBe('Achieved');
+        expect(achieved.ariaLabel).toBe('Reach a 4-wave chain. Achieved. You: 4');
+        // No recorded flags or figures: the goal alone, with no verdict.
+        const unknown = createOdysseyGoalBreakdown(outcome({ stars: 1 })).children[3].children;
+        expect(unknown.map((row) => row.dataset.state)).toEqual(['unknown', 'unknown']);
+        expect(unknown[0].children).toHaveLength(2);
+        expect(unknown[0].ariaLabel).toBe('Reach a 4-wave chain');
+        // A duel has no bonus goals: its stars only.
+        expect(createOdysseyGoalBreakdown(describeOdysseyOrbOutcome(getLevelById(5), { stars: 1 })).children)
+            .toHaveLength(2);
+        expect(createOdysseyGoalBreakdown(null)).toBeNull();
     });
 });
 
@@ -250,7 +307,7 @@ describe('Odyssey map orb panel', () => {
         expect(describeOdysseyOrbKind(null)).toBeNull();
     });
 
-    it('briefs a locked rival duel: goal, star goals, what changes from the orb before, and how to open it', () => {
+    it('previews a locked rival duel: goal, star goals, its rules as they are, and what opens it', () => {
         const doc = createPanelDocument();
         const level = getLevelById(5);
         renderOdysseyLevelPanel({
@@ -266,18 +323,21 @@ describe('Odyssey map orb panel', () => {
         expect(text('level-panel-description')).toBe(level.metadata.description);
         expect(text('level-panel-stars')).toBe('0 of 3 stars');
         expect(doc.nodes.get('level-panel-stars').dataset.earned).toBe('false');
+        expect(text('level-panel-kicker')).toBe('Goal preview');
         expect(text('level-panel-goal')).toBe('Defeat Cinder · First to 3 knockouts');
+        expect(texts(doc.nodes.get('level-panel-notes'))).toEqual([`Finish ${getLevelById(4).name} to unlock this orb.`]);
+        // The rail's words for a duel's stars: how cleanly the match is won.
         expect(goalTexts(doc.nodes.get('level-panel-star-goals'))).toEqual([
-            '1 star Win the match', '2 stars Win the match + At most 1 top-out', '3 stars Win the match + No top-outs',
+            '1 star Defeat Cinder · First to 3 knockouts', '2 stars Win with 0–1 top-outs', '3 stars Win without a top-out',
         ]);
-        expect(text('level-panel-rules-label')).toBe('What changes here');
-        expect(texts(doc.nodes.get('level-panel-rules')))
-            .toEqual(getOdysseyLevelBriefing(level, getLevelById(4)).changes);
+        // The duel's rules as they are now, not as a change from the orb before: a revisit reads the same.
+        expect(texts(doc.nodes.get('level-panel-rules'))).toEqual(getOdysseyOrbCardRules(level).rules);
+        expect(texts(doc.nodes.get('level-panel-rules'))).toEqual(getOdysseyLevelBriefing(level).rules);
         expect(doc.nodes.get('level-panel-rules').hidden).toBe(false);
         expect(text('level-panel-tip')).toBe(level.metadata.tip);
-        expect(text('level-panel-lock')).toBe('Locked · clear orb 4 to open this one.');
-        expect(doc.nodes.get('level-panel-lock').hidden).toBe(false);
-        expect(doc.nodes.get('level-panel-play-btn')).toMatchObject({ disabled: true, textContent: 'Locked' });
+        // Play is away while the orb is shut; the action is the way back to play.
+        expect(doc.nodes.get('level-panel-play-btn')).toMatchObject({ disabled: true, hidden: true, textContent: 'Locked' });
+        expect(doc.nodes.get('level-panel-travel-btn')).toMatchObject({ hidden: false, textContent: 'Go to current orb' });
     });
 
     it('shows earned stars, a replay button and the full rules when there is no orb before', () => {
@@ -292,28 +352,33 @@ describe('Odyssey map orb panel', () => {
         expect(node('level-panel-stars').dataset.earned).toBe('true');
         expect(node('level-panel-stars').ariaLabel).toBe('2 of 3 stars earned');
         expect(node('level-panel-stars').attributes['aria-label']).toBe('2 of 3 stars earned');
-        expect(node('level-panel-goal').textContent).toBe('Clear 20 lines');
+        // Two stars in the save: the first view is the third, whole, as one attempt must meet it.
+        expect(node('level-panel-kicker').textContent).toBe('For three stars');
+        expect(node('level-panel-goal').textContent).toBe('Clear 20 lines by 1:05');
+        expect(texts(node('level-panel-notes'))).toEqual(['No single-line clears.']);
+        // "by": the star's exact second still qualifies (VictoryConditionEvaluator.js).
         expect(goalTexts(node('level-panel-star-goals'))).toEqual([
-            '1 star Clear the orb', '2 stars 20 lines + Under 1:25',
-            '3 stars 20 lines + Under 1:05 + No single-line clears',
+            '1 star Clear 20 lines', '2 stars Finish by 1:25', '3 stars Finish by 1:05 + no single-line clears',
         ]);
-        expect(node('level-panel-rules-label').textContent).toBe('Rules');
         expect(texts(node('level-panel-rules'))).toEqual(getOdysseyLevelBriefing(level).rules);
-        expect(node('level-panel-lock').hidden).toBe(true);
-        expect(node('level-panel-play-btn')).toMatchObject({ disabled: false, textContent: 'Play again' });
+        expect(node('level-panel-play-btn')).toMatchObject({ disabled: false, hidden: false, textContent: 'Play again' });
+        expect(node('level-panel-travel-btn').hidden).toBe(true);
     });
 
     it('hides empty sections, offers Play for an open unplayed orb, and survives a panel without the new nodes', () => {
         const doc = createPanelDocument();
-        const level = structuredClone(getLevelById(3));
+        // Grainfields changes no rule: with no tip either, the goal stands alone.
+        const level = structuredClone(getLevelById(11));
         delete level.metadata.tip;
         renderOdysseyLevelPanel({
-            level, previousLevel: getLevelById(3), unlocked: true,
+            level, previousLevel: getLevelById(10), unlocked: true,
         }, doc);
         expect(doc.nodes.get('level-panel-tip').hidden).toBe(true);
         expect(doc.nodes.get('level-panel-rules').hidden).toBe(true);
         expect(doc.nodes.get('level-panel-rules-label').hidden).toBe(true);
-        expect(doc.nodes.get('level-panel-chapter').textContent).toBe('Chapter 1');
+        expect(doc.nodes.get('level-panel-notes').hidden).toBe(true);
+        expect(doc.nodes.get('level-panel-goal').textContent).toBe('Clear 26 lines');
+        expect(doc.nodes.get('level-panel-chapter').textContent).toBe('Chapter 3');
         expect(doc.nodes.get('level-panel-play-btn')).toMatchObject({ disabled: false, textContent: 'Play' });
 
         const sparse = { getElementById: () => null, createElement: (tagName) => createNode(tagName) };

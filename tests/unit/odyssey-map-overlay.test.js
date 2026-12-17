@@ -55,16 +55,15 @@ function createElement(tagName) {
     };
     return element;
 }
-const nodes = (element) => [element, ...(element.children || []).flatMap(nodes)];
-const byClass = (root, className) => nodes(root)
-    .filter((node) => String(node.className).split(' ').includes(className));
 
 const PANEL_IDS = [
     'level-panel-state', 'level-panel-horizon', 'level-panel-scene',
-    'odyssey-level-panel', 'level-panel-art', 'level-panel-kind', 'level-panel-number', 'level-panel-name',
-    'level-panel-chapter', 'level-panel-description', 'level-panel-stars', 'level-panel-charm-hint', 'level-panel-goal',
-    'level-panel-star-goals-label', 'level-panel-star-goals', 'level-panel-rules-label', 'level-panel-rules',
-    'level-panel-tip', 'level-panel-lock', 'level-panel-play-btn', 'odyssey-map-meter',
+    'odyssey-level-panel', 'level-panel-kind', 'level-panel-number', 'level-panel-name',
+    'level-panel-chapter', 'level-panel-description', 'level-panel-stars', 'level-panel-charm-hint',
+    'level-panel-summary', 'level-panel-kicker', 'level-panel-goal', 'level-panel-notes', 'level-panel-best',
+    'level-panel-story', 'level-panel-star-goals-label', 'level-panel-star-goals', 'level-panel-rules-label',
+    'level-panel-rules', 'level-panel-tip', 'level-panel-play-btn', 'level-panel-travel-btn', 'level-panel-fold',
+    'level-panel-fold-label', 'odyssey-map-meter',
 ];
 const HEADER_IDS = [
     'odyssey-map-header', 'odyssey-map-stars', 'odyssey-map-max-stars', 'odyssey-map-cleared', 'odyssey-map-total-orbs',
@@ -101,13 +100,32 @@ const rivalId = registry.getLevelsInChapter(3).map((entry) => entry.id).find((id
 describe('Odyssey map overlay: the shell', () => {
     afterEach(() => vi.unstubAllGlobals());
 
-    it('docks the orb card with its art, a scrolling story and Play at the foot with the map’s keys', () => {
+    it('docks a short card: a head, one answer, Details that opens over it and the action at the foot', () => {
         vi.stubGlobal('document', { createElement: () => ({ innerHTML: '', querySelector: () => null }) });
         const { overlay } = createBoardInfoOverlay();
         const html = overlay.innerHTML;
-        expect(html).toContain('id="level-panel-art"');
-        expect(html.indexOf('class="level-panel__body"')).toBeLessThan(html.indexOf('id="level-panel-play-btn"'));
-        expect(html.indexOf('id="level-panel-play-btn"')).toBeLessThan(html.indexOf('class="sb-hints level-nav-hint"'));
+        // Compact first; the world's orb is the portrait, so the card carries no second one.
+        expect(html).toContain('aria-labelledby="level-panel-name" data-view="compact"');
+        expect(html).not.toContain('id="level-panel-art"');
+        const at = (needle) => html.indexOf(needle);
+        const order = ['id="level-panel-scene"', 'id="level-panel-close"', 'id="level-panel-name"', 'id="level-panel-stars"',
+            'id="level-panel-summary"', 'id="level-panel-goal"', 'id="level-panel-story"', 'id="level-panel-star-goals"',
+            'id="level-panel-rules"', 'id="level-panel-more"', 'id="level-panel-tip"', 'id="level-panel-charm-hint"',
+            'id="level-panel-records"', 'id="level-panel-play-btn"', 'id="level-panel-travel-btn"', 'id="level-panel-fold"'];
+        order.forEach((needle) => expect(at(needle), needle).toBeGreaterThan(-1));
+        expect(order.map(at)).toEqual([...order.map(at)].sort((left, right) => left - right));
+        // Details starts shut, names what it opens, and can be focused to be read with the keys.
+        expect(html).toMatch(/id="level-panel-story" class="level-panel__body" tabindex="0" aria-label="Orb details" hidden/);
+        expect(html).toMatch(/id="level-panel-fold" type="button" aria-controls="level-panel-story" aria-expanded="false"/);
+        // A locked orb's action is a travel (End), never a launch; it starts away.
+        expect(html).toMatch(/id="level-panel-travel-btn"[^>]*aria-keyshortcuts="End" hidden/);
+        expect(html).toContain('aria-label="Hide the card and view the map"');
+        // The scenery stays with the Atlas; here it is text for a screen reader, with the chapter.
+        expect(html).toContain('id="level-panel-description" class="sb-sr-only"');
+        expect(html).toContain('id="level-panel-chapter" class="sb-sr-only"');
+        // The map's keys and the flow preference keep a place on the map, with the optional reading.
+        expect(at('id="level-panel-more"')).toBeLessThan(at('class="sb-hints level-nav-hint"'));
+        expect(at('class="sb-hints level-nav-hint"')).toBeLessThan(at('id="level-panel-play-btn"'));
         // Every key has its controller button beside it.
         ['←', '→', '↑', '↓'].forEach((key) => expect(html).toContain(`<kbd class="sb-kbd" data-key>${key}</kbd>`));
         ['◀', '▶', '▲', '▼'].forEach((pad) => expect(html).toContain(`<kbd class="sb-kbd" data-pad>${pad}</kbd>`));
@@ -118,7 +136,6 @@ describe('Odyssey map overlay: the shell', () => {
         expect(html).toContain('data-journey="pending"');
         expect(html).toContain('id="odyssey-map-stops"');
         expect(html).toContain('aria-keyshortcuts="End"');
-        expect(html.indexOf('id="level-panel-goal"')).toBeLessThan(html.indexOf('id="level-panel-charm-hint"'));
     });
 });
 
@@ -241,6 +258,16 @@ describe('Odyssey map header: the charm chip', () => {
         expect(chip.attributes['aria-label']).toBe('Charms: 2 Tide, 1 Hearth');
     });
 
+    it('says one charm in the singular, where a narrow header shows the count beside the word', () => {
+        const chip = createElement('button');
+        renderOdysseyCharmHeader(bag({ hearth: 1 }), chip);
+        expect(chip.children[0].textContent).toBe('Charm');
+        expect(chip.dataset.count).toBe('1');
+        renderOdysseyCharmHeader(bag({ hearth: 2 }), chip);
+        expect(chip.children[0].textContent).toBe('Charms');
+        expect(chip.dataset.count).toBe('2');
+    });
+
     it('says an empty bag plainly', () => {
         const chip = createElement('button');
         renderOdysseyCharmHeader([], chip);
@@ -251,13 +278,21 @@ describe('Odyssey map header: the charm chip', () => {
     });
 });
 
-describe('Odyssey map orb panel: the navigator’s card, docked', () => {
+describe('Odyssey map orb card: one answer first, the rest in Details', () => {
     let doc;
     beforeEach(() => {
         doc = createDocument(PANEL_IDS);
         vi.stubGlobal('document', doc);
     });
     afterEach(() => vi.unstubAllGlobals());
+
+    const node = (id) => doc.map.get(id);
+    const lines = (id) => node(id).children.map((item) => item.textContent);
+    const goals = () => node('level-panel-star-goals').children.map((item) => ({
+        text: item.children[1].textContent,
+        note: item.children[2]?.textContent || '',
+        earned: item.className === 'is-earned',
+    }));
 
     it('names the orb’s state the navigator’s way', () => {
         expect(describeOdysseyPanelOrbState({ completion: { stars: 1 }, unlocked: true })).toBe('cleared');
@@ -266,73 +301,186 @@ describe('Odyssey map orb panel: the navigator’s card, docked', () => {
         expect(describeOdysseyPanelOrbState()).toBe('locked');
     });
 
-    it('shows a cleared orb’s world in its chapter’s light, its stars lit and its star goals marked', () => {
+    it('heads the card with the orb’s own artwork in its chapter’s light, its state and its stars', () => {
         renderOdysseyLevelPanel({
             level: level(8), completion: { stars: 2 }, unlocked: true, chapterName: 'Deep Ocean',
         }, doc);
-        const panel = doc.map.get('odyssey-level-panel');
-        expect(panel.dataset).toMatchObject({ odyChapter: String(level(8).chapter), state: 'cleared', levelId: '8' });
+        const panel = node('odyssey-level-panel');
+        expect(panel.dataset).toMatchObject({
+            odyChapter: String(level(8).chapter), state: 'cleared', levelId: '8', view: 'compact',
+        });
         expect(panel.classList.contains('is-entering')).toBe(true);
-        const [art] = doc.map.get('level-panel-art').children;
-        expect(art.className).toBe('sb-orb-art level-panel__orb');
-        expect(art.dataset).toMatchObject({ state: 'cleared', odyChapter: String(level(8).chapter) });
-        const image = byClass(art, 'sb-orb-art__image')[0];
-        expect(image.src).toBeTruthy();
-        expect(doc.map.get('level-panel-scene').style.backgroundImage).toBe(`url("${image.src}")`);
-        expect(doc.map.get('level-panel-horizon').innerHTML).toContain('ody-horizon');
-        expect(doc.map.get('level-panel-state').textContent).toBe('Cleared');
-        expect(byClass(art, 'sb-orb-art__number')[0].textContent).toBe('8');
-        const [row] = doc.map.get('level-panel-stars').children;
+        // A wide crop of the orb's thumbnail, and the chapter's horizon beside the stars.
+        expect(node('level-panel-scene').style['--card-art']).toMatch(/^url\(".+"\)$/);
+        expect(node('level-panel-horizon').innerHTML).toContain('ody-horizon');
+        expect(node('level-panel-number').textContent).toBe('Orb 8');
+        expect(node('level-panel-state').textContent).toBe('Cleared');
+        expect(node('level-panel-name').textContent).toBe(level(8).name);
+        expect(node('level-panel-chapter').textContent).toBe('Chapter 2: Deep Ocean');
+        expect(node('level-panel-description').textContent).toBe(level(8).metadata.description);
+        const [row] = node('level-panel-stars').children;
         expect(row.className).toBe('sb-star-row level-panel__star-row');
         expect(row.children.map((star) => star.className)).toEqual([
             'sb-ody-star is-earned', 'sb-ody-star is-earned', 'sb-ody-star',
         ]);
-        expect(doc.map.get('level-panel-stars').attributes['aria-label']).toBe('2 of 3 stars earned');
-        const goals = doc.map.get('level-panel-star-goals').children;
-        expect(goals.map((goal) => goal.className)).toEqual(['is-earned', 'is-earned', '']);
-        expect(goals.map((goal) => goal.children[0].children.length)).toEqual([1, 2, 3]);
-        expect(goals[2].children[0].attributes['aria-label']).toBe('3 stars');
-        expect(goals[0].children[1].textContent).toBeTruthy();
-        expect(doc.map.get('level-panel-play-btn').textContent).toBe('Play again');
+        expect(node('level-panel-stars').attributes['aria-label']).toBe('2 of 3 stars earned');
+        expect(node('level-panel-play-btn')).toMatchObject({ disabled: false, hidden: false, textContent: 'Play again' });
+        expect(node('level-panel-travel-btn').hidden).toBe(true);
     });
 
-    it('crowns the chapter boss, marks the rival and shuts a locked orb', () => {
+    it('opens on the goal and the rule that changes the first move (Nimbus Veil)', () => {
+        renderOdysseyLevelPanel({ level: level(30), unlocked: true }, doc);
+        expect(node('level-panel-state').textContent).toBe('Open');
+        expect(node('level-panel-kicker').textContent).toBe('Goal');
+        expect(node('level-panel-goal').textContent).toBe('Trigger 10 cascades');
+        expect(lines('level-panel-notes')).toEqual(['A cascade counts when falling blocks clear again.']);
+        expect(node('level-panel-notes').hidden).toBe(false);
+        expect(node('level-panel-play-btn')).toMatchObject({ disabled: false, hidden: false, textContent: 'Play' });
+        // Details: the goal, then each star in the rail's words, a choice of bonuses spelled out.
+        expect(goals()).toEqual([
+            { text: 'Trigger 10 cascades', note: '', earned: false },
+            { text: 'Clear + 3-wave chain', note: '', earned: false },
+            { text: 'Two stars + either bonus', note: 'Reach a 4-wave chain or finish within 70 pieces.', earned: false },
+        ]);
+        expect(node('level-panel-star-goals').children.map((goal) => goal.children[0].children.length)).toEqual([1, 2, 3]);
+        expect(node('level-panel-star-goals').children[2].children[0].attributes['aria-label']).toBe('3 stars');
+        expect(lines('level-panel-rules')).toEqual([
+            'A cascade counts when falling blocks clear again.', '27-row well · 3 rows to dig through.',
+        ]);
+        expect(node('level-panel-rules-label').hidden).toBe(false);
+        expect(node('level-panel-tip')).toMatchObject({ hidden: false, textContent: level(30).metadata.tip });
+    });
+
+    it('tells a replay everything the next star asks for, in one attempt (Ashen Dawn)', () => {
+        renderOdysseyLevelPanel({ level: level(1), completion: { stars: 2 }, unlocked: true }, doc);
+        expect(node('level-panel-kicker').textContent).toBe('For three stars');
+        expect(node('level-panel-goal').textContent).toBe('Clear 20 lines by 1:05');
+        expect(lines('level-panel-notes')).toEqual(['No single-line clears.']);
+        expect(goals().map((goal) => goal.earned)).toEqual([true, true, false]);
+        expect(goals().map((goal) => goal.text)).toEqual([
+            'Clear 20 lines', 'Finish by 1:25', 'Finish by 1:05 + no single-line clears',
+        ]);
+        // One star in the save: the second is next, and it asks for less.
+        renderOdysseyLevelPanel({ level: level(1), completion: { stars: 1 }, unlocked: true }, doc);
+        expect(node('level-panel-kicker').textContent).toBe('For two stars');
+        expect(node('level-panel-goal').textContent).toBe('Clear 20 lines by 1:25');
+        expect(node('level-panel-notes').hidden).toBe(true);
+    });
+
+    it('rests on the goal once every star is earned, with room for a verified best', () => {
+        renderOdysseyLevelPanel({ level: level(1), completion: { stars: 3 }, unlocked: true }, doc);
+        expect(node('level-panel-kicker').textContent).toBe('All stars earned');
+        expect(node('level-panel-goal').textContent).toBe('Clear 20 lines');
+        expect(goals().every((goal) => goal.earned)).toBe(true);
+        // No record is known here: the line stays away rather than showing an empty field.
+        expect(node('level-panel-best').hidden).toBe(true);
+        expect(node('level-panel-play-btn').textContent).toBe('Play again');
+    });
+
+    it('previews a locked orb: its goal with the time limit, what opens it, and the way back to play', () => {
+        const current = level(30);
+        renderOdysseyLevelPanel({
+            level: level(31), previousLevel: level(30), unlocked: false, currentLevel: current,
+        }, doc);
+        expect(node('odyssey-level-panel').dataset.state).toBe('locked');
+        expect(node('level-panel-state').textContent).toBe('Locked');
+        expect(node('level-panel-kicker').textContent).toBe('Goal preview');
+        expect(node('level-panel-goal').textContent).toBe('Clear 4 Quads in 2:30');
+        expect(lines('level-panel-notes')).toEqual(['Finish Nimbus Veil to unlock this orb.']);
+        // Play is away; the action travels to the orb that waits, and says which.
+        expect(node('level-panel-play-btn')).toMatchObject({ disabled: true, hidden: true, textContent: 'Locked' });
+        expect(node('level-panel-travel-btn')).toMatchObject({ hidden: false, textContent: 'Go to orb 30' });
+        expect(node('level-panel-travel-btn').attributes['aria-label']).toBe('Go to current orb 30 · Nimbus Veil');
+        // The star deadlines stay with their tiers, apart from the orb's own limit.
+        expect(goals().map((goal) => goal.text)).toEqual(['Clear 4 Quads in 2:30', 'Finish by 1:10', 'Finish by 0:50']);
+
+        // Several orbs ahead: the orb that opens it, and separately the one that can be played.
+        renderOdysseyLevelPanel({
+            level: level(33), previousLevel: level(32), unlocked: false, currentLevel: current,
+        }, doc);
+        expect(lines('level-panel-notes')).toEqual([
+            `Finish ${level(32).name} to unlock this orb.`, 'Your current orb is 30 · Nimbus Veil.',
+        ]);
+        expect(node('level-panel-travel-btn').textContent).toBe('Go to orb 30');
+    });
+
+    it('keeps the boss, rival and showcase marks, and says when play goes on past the goal', () => {
         renderOdysseyLevelPanel({ level: level(bossId), unlocked: true }, doc);
-        let [art] = doc.map.get('level-panel-art').children;
-        expect(doc.map.get('odyssey-level-panel').dataset).toMatchObject({ state: 'next', kind: 'boss' });
-        expect(byClass(art, 'sb-orb-art__badge--boss')).toHaveLength(1);
-        expect(doc.map.get('level-panel-state').textContent).toBe('Open');
+        expect(node('odyssey-level-panel').dataset).toMatchObject({ state: 'next', kind: 'boss' });
+        expect(node('level-panel-kind')).toMatchObject({ hidden: false, textContent: 'Chapter boss' });
+        // The Singularity is both the chapter's boss and a showcase.
+        renderOdysseyLevelPanel({ level: level(47), unlocked: true }, doc);
+        expect(node('level-panel-kind')).toMatchObject({ hidden: false, textContent: 'Chapter boss · Showcase' });
 
         renderOdysseyLevelPanel({ level: level(rivalId), unlocked: true }, doc);
-        [art] = doc.map.get('level-panel-art').children;
-        expect(byClass(art, 'sb-orb-art__badge--rival')[0].textContent).toBe('VS');
-        expect(doc.map.get('level-panel-kind').dataset.kind).toBe('rival');
+        expect(node('level-panel-kind').dataset.kind).toBe('rival');
+        expect(node('level-panel-kind').textContent).toBe(`Rival duel · ${level(rivalId).mechanics.versus.botName}`);
+        expect(node('level-panel-goal').textContent).toBe(`Defeat ${level(rivalId).mechanics.versus.botName} · First to 3 knockouts`);
+        expect(lines('level-panel-notes')).toEqual(['Clear 2+ lines to attack. Rival top-outs score knockouts.']);
 
-        renderOdysseyLevelPanel({ level: level(rivalId + 1), unlocked: false }, doc);
-        [art] = doc.map.get('level-panel-art').children;
-        expect(art.dataset.state).toBe('locked');
-        expect(doc.map.get('level-panel-state').textContent).toBe('Locked');
-        expect(byClass(art, 'sb-orb-art__lock')).toHaveLength(1);
-        expect(doc.map.get('level-panel-play-btn')).toMatchObject({ disabled: true, textContent: 'Locked' });
+        // Ice Halo is a showcase: its stars lie past the goal.
+        renderOdysseyLevelPanel({ level: level(32), completion: { stars: 1 }, unlocked: true }, doc);
+        expect(node('level-panel-kind')).toMatchObject({ hidden: false, textContent: 'Showcase' });
+        expect(node('level-panel-goal').textContent).toBe('Trigger 18 cascades');
+        expect(lines('level-panel-notes')).toEqual(['Play on after the goal to earn more stars.']);
+        expect(lines('level-panel-rules')[0])
+            .toBe('After the goal, keep playing for stars until you choose Finish orb or top out.');
+
+        renderOdysseyLevelPanel({ level: level(12), unlocked: true }, doc);
+        expect(node('level-panel-kind')).toMatchObject({ hidden: true, textContent: '' });
     });
 
-    it('keeps the art of an orb drawn again, and lights its chapter on the header’s meter', () => {
-        const meter = doc.map.get('odyssey-map-meter');
+    it('keeps the picture of an orb drawn again, and lights its chapter on the header’s meter', () => {
+        const meter = node('odyssey-map-meter');
         meter.children = [1, 2, 3].map((id) => {
             const group = createElement('span');
             group.dataset.odyChapter = String(id);
             return group;
         });
         renderOdysseyLevelPanel({ level: level(12), unlocked: true }, doc);
-        const [first] = doc.map.get('level-panel-art').children;
-        const panel = doc.map.get('odyssey-level-panel');
+        const scene = node('level-panel-scene');
+        const setProperty = vi.spyOn(scene.style, 'setProperty');
+        const panel = node('odyssey-level-panel');
         panel.classList.remove('is-entering');
         renderOdysseyLevelPanel({ level: level(12), unlocked: true }, doc);
-        expect(doc.map.get('level-panel-art').children[0]).toBe(first);
+        expect(setProperty).not.toHaveBeenCalled();
         // The same orb again does not replay the entrance.
         expect(panel.classList.contains('is-entering')).toBe(false);
         expect(meter.children.map((group) => group.classList.contains('is-selected')))
             .toEqual([1, 2, 3].map((id) => id === level(12).chapter));
+        // Another orb takes its own picture, and its reading starts at the top.
+        node('level-panel-story').scrollTop = 120;
+        renderOdysseyLevelPanel({ level: level(13), unlocked: true }, doc);
+        expect(setProperty).toHaveBeenCalledOnce();
+        expect(node('level-panel-story').scrollTop).toBe(0);
+        expect(panel.classList.contains('is-entering')).toBe(true);
+    });
+
+    it('draws every orb of the journey in every state, with one action and a filled answer', () => {
+        const current = level(1);
+        const cases = [
+            { unlocked: true },
+            { unlocked: true, completion: { stars: 1 } },
+            { unlocked: true, completion: { stars: 2 } },
+            { unlocked: true, completion: { stars: 3 } },
+            { unlocked: false, currentLevel: current },
+        ];
+        Array.from({ length: registry.getTotalLevels() }, (_, index) => index + 1).forEach((id) => {
+            const orb = level(id);
+            const previousLevel = registry.getPreviousLevel(id);
+            cases.forEach((state) => {
+                renderOdysseyLevelPanel({ level: orb, previousLevel, ...state }, doc);
+                const label = `orb ${id} ${JSON.stringify(state.completion || state.unlocked)}`;
+                expect(node('level-panel-goal').textContent, label).toBeTruthy();
+                expect(node('level-panel-kicker').textContent, label).toBeTruthy();
+                expect(goals(), label).toHaveLength(3);
+                goals().forEach((goal) => expect(goal.text, label).toBeTruthy());
+                // Exactly one action shows: Play for an orb that is open, the travel for one that is not.
+                expect(node('level-panel-play-btn').hidden, label).toBe(!state.unlocked);
+                expect(node('level-panel-travel-btn').hidden, label).toBe(state.unlocked);
+                expect(node('level-panel-name').textContent, label).toBe(orb.pathLabel || orb.name);
+            });
+        });
     });
 });
 
