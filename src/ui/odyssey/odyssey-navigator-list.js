@@ -566,11 +566,24 @@ function launch(view, orbId) {
         });
 }
 
-function showOnMap(view, orbId) {
+/**
+ * Close the navigator and take the map to the orb. A key or a controller that asked for it
+ * finds the orb's card when the map arrives: its action takes the focus the navigator held.
+ */
+function showOnMap(view, orbId, { viaPointer = false } = {}) {
     const { mode } = view;
     if (!view.model?.orbs.has(orbId) || !mode) return;
+    // The focus is going to the orb shown, not back to where the navigator was opened from.
+    view.opener = null;
     mode.closeOdysseyNavigator?.({ restoreBoardPreview: false });
     Promise.resolve(mode._focusBoardLevelForLaunch?.(orbId, { updatePreview: true, settle: true }))
+        .then((arrived) => {
+            if (viaPointer || arrived === false || mode.selectedLevelId !== orbId) return;
+            const active = document.activeElement;
+            if (active && active !== document.body) return;
+            document.querySelector('#odyssey-level-panel:not(.hidden) :is(#level-panel-play-btn, #level-panel-travel-btn):not([hidden])')
+                ?.focus({ preventScroll: true });
+        })
         .catch((error) => console.warn(`[Odyssey] Navigator could not show orb ${orbId}:`, error));
 }
 
@@ -583,7 +596,7 @@ function onClick(view, event) {
     const action = target.dataset.navigatorAction;
     if (action === 'close') view.mode?.closeOdysseyNavigator?.();
     else if (action === 'play') launch(view, view.orbId);
-    else if (action === 'show') showOnMap(view, view.orbId);
+    else if (action === 'show') showOnMap(view, view.orbId, { viaPointer: event.detail > 0 });
     else if (target.dataset.navigatorStep) stepChapter(view, Number(target.dataset.navigatorStep));
     else if (target.dataset.chapter) selectChapter(view, Number(target.dataset.chapter));
     else if (target.dataset.level) {
@@ -636,6 +649,8 @@ function viewFor(root) {
         launching: false,
         pointerAt: -Infinity,
         pressedSelection: null,
+        /** The control that had focus when the navigator opened; closing hands focus back to it. */
+        opener: null,
     };
     views.set(root, view);
     root.addEventListener('pointerdown', (event) => {
@@ -680,13 +695,19 @@ export function renderOdysseyNavigatorList(mode, focusChapter = null) {
 /** Show the navigator, filled, with focus on the orb its card shows. */
 export function showOdysseyNavigator(root, mode) {
     if (!root) return;
+    const active = document.activeElement;
+    const opener = root.style.display !== 'flex' && active && active !== document.body && !root.contains?.(active)
+        ? active : null;
     root.style.display = 'flex';
     renderOdysseyNavigatorList(mode);
     root.scrollTop = 0;
     const stage = byId('odyssey-nav-stage');
     if (stage) stage.scrollTop = 0;
     const view = views.get(root);
-    if (view) focusSelectedOrb(view, { scroll: false });
+    if (view) {
+        if (opener) view.opener = opener;
+        focusSelectedOrb(view, { scroll: false });
+    }
     // With large text, a second row can start below the stage's own viewport.
     // Expose the focused stop without scrolling the whole page past the header.
     const focused = stage?.querySelector('.odyssey-level-btn[aria-current="true"]');
@@ -696,11 +717,28 @@ export function showOdysseyNavigator(root, mode) {
     }
 }
 
-/** Hide the navigator; focus returns to the page so the map's keys answer again. */
+/**
+ * Hide the navigator. Focus goes back to the control it was opened from (the Chapters button,
+ * the card's Details) when that is still there; otherwise to the page. The map's arrows answer
+ * either way. The opener is focused once the caller has finished: the map's own controls are
+ * still hidden while the navigator closes over them.
+ */
 export function hideOdysseyNavigator(root) {
     if (!root) return;
+    const view = views.get(root);
+    const wasOpen = root.style.display === 'flex';
+    const held = root.contains?.(document.activeElement) || document.activeElement === document.body;
+    const opener = wasOpen && held ? view?.opener : null;
     if (root.contains?.(document.activeElement)) document.activeElement.blur?.();
     root.style.display = 'none';
-    const view = views.get(root);
+    if (view) view.opener = null;
     if (view?.launching) setLaunching(view, false);
+    if (!opener?.isConnected) return;
+    queueMicrotask(() => {
+        const active = document.activeElement;
+        if (active && active !== document.body) return; // something else has taken the focus
+        if (opener.isConnected && opener.checkVisibility?.({ visibilityProperty: true }) !== false) {
+            opener.focus({ preventScroll: true });
+        }
+    });
 }

@@ -3382,13 +3382,7 @@ export class OdysseyMode extends BaseGameMode {
 
         // View extracted to ui/odyssey/BoardInfoOverlay.js (E1); the wiring below needs mode
         // state (selectedLevelId / launchOdysseyLevel / header progress) so it stays here.
-        const { overlay, style } = createBoardInfoOverlay({
-            autoContinue: this.deps.settingsManager?.get?.()?.odysseyAutoContinue !== false,
-            onAutoContinueChange: (value) => {
-                this.deps.settingsManager?.update?.({ odysseyAutoContinue: value });
-                this.deps.settingsManager?.save?.();
-            },
-        });
+        const { overlay, style } = createBoardInfoOverlay();
         document.head.appendChild(style);
         document.body.appendChild(overlay);
 
@@ -3506,7 +3500,7 @@ export class OdysseyMode extends BaseGameMode {
 
     /**
      * Show an overlay kept by _parkInfoOverlay again, with today's figures (the orb just played
-     * may have added stars, an orb cleared and charms) and the flow preference as it now stands.
+     * may have added stars, an orb cleared and charms).
      * @returns {boolean} whether a kept overlay was shown
      * @private
      */
@@ -3514,10 +3508,6 @@ export class OdysseyMode extends BaseGameMode {
         const overlay = document.getElementById('odyssey-board-overlay');
         if (!overlay || overlay.style.display !== 'none') return false;
         showKeptBoardInfoOverlay(overlay);
-        const autoContinue = overlay.querySelector('#odyssey-auto-continue');
-        if (autoContinue) {
-            autoContinue.checked = this.deps.settingsManager?.get?.()?.odysseyAutoContinue !== false;
-        }
         this._updateHeaderProgress();
         return true;
     }

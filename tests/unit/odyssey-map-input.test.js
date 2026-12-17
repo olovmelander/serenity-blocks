@@ -405,6 +405,102 @@ describe('Odyssey map input and the orb card', () => {
         expect(mode.launchOdysseyLevel).toHaveBeenCalledExactlyOnceWith(2, { source: 'map-input' });
     });
 
+    it('treats a held Enter as one press on the map’s own surfaces', () => {
+        stubDocument();
+        const mode = createMode({ selectedLevelId: 2 });
+        const dispose = installOdysseyMapInput(mode);
+        const onKeyDown = document.addEventListener.mock.calls[0][1];
+        /** A key on a button that sits inside the surface `inside` names (null: none of the map's). */
+        const press = (init, inside) => {
+            const button = { closest: (selector) => (inside && selector.includes(inside) ? {} : null) };
+            const event = {
+                key: 'Enter',
+                preventDefault: vi.fn(),
+                stopImmediatePropagation: vi.fn(),
+                target: { closest: (selector) => (selector.includes('button') ? button : null) },
+                ...init,
+            };
+            onKeyDown(event);
+            return event;
+        };
+        // The repeats of a held Enter never reach a button the focus has moved to: the card's
+        // Play, the navigator's orb, the Chapters button, the pause plate's rows.
+        ['#odyssey-board-overlay', '#odyssey-navigator-btn', '#odyssey-level-select', '#odyssey-charm-guide', '#pause-plate']
+            .forEach((surface) => {
+                const held = press({ repeat: true }, surface);
+                expect(held.preventDefault, surface).toHaveBeenCalledOnce();
+                expect(held.stopImmediatePropagation, surface).toHaveBeenCalledOnce();
+            });
+        // The press itself is the control's own, as before.
+        const first = press({ repeat: false }, '#odyssey-board-overlay');
+        expect(first.preventDefault).not.toHaveBeenCalled();
+        expect(first.stopImmediatePropagation).not.toHaveBeenCalled();
+        // Elsewhere (Settings' own sheet, a text field) the key is left alone, and so is Space,
+        // which a button answers on release.
+        expect(press({ repeat: true }, null).preventDefault).not.toHaveBeenCalled();
+        expect(press({ repeat: true, key: ' ' }, '#odyssey-board-overlay').preventDefault).not.toHaveBeenCalled();
+        expect(mode.launchOdysseyLevel).not.toHaveBeenCalled();
+        // Disposed with the mode: the guard goes with it.
+        dispose();
+        expect(press({ repeat: true }, '#pause-plate').preventDefault).not.toHaveBeenCalled();
+    });
+
+    it('ignores a controller press held from before the map had the pad', () => {
+        stubDocument();
+        // The controller counts its polls; the map is polled only while it owns the pad.
+        const controller = { pollCount: 0, isAxisNegative: () => false, isAxisPositive: () => false };
+        const calls = [];
+        let time = 0;
+        const controls = createOdysseyMapPadControls(controller, {
+            isActive: () => true,
+            onMove: (move) => calls.push(move),
+            onPlay: () => calls.push('play'),
+            onCharms: () => calls.push('charms'),
+            onDetails: () => calls.push('details'),
+            now: () => time,
+        });
+        const pad = (pressed = []) => ({
+            buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })), axes: [0, 0],
+        });
+        const poll = (pressed) => { controller.pollCount += 1; time += 16; controls.process(pad(pressed), 0); };
+        const sheetOwnsThePad = (polls) => { controller.pollCount += polls; time += polls * 16; };
+
+        poll([]);
+        poll([1]);
+        expect(calls).toEqual(['details']);
+        poll([]);
+        // B closes a sheet and is still down when the map is polled again: not the map's press.
+        sheetOwnsThePad(30);
+        poll([1]);
+        poll([1]);
+        expect(calls).toEqual(['details']);
+        poll([]);
+        poll([1]);
+        expect(calls).toEqual(['details', 'details']);
+
+        // The A that chose "Show on the map" must not play the orb; X and Y wait the same way.
+        poll([]);
+        sheetOwnsThePad(12);
+        poll([0, 2, 3]);
+        poll([0, 2, 3]);
+        expect(calls).toEqual(['details', 'details']);
+        poll([]);
+        poll([0]);
+        expect(calls).toEqual(['details', 'details', 'play']);
+
+        // A direction held through the handover counts as held: no step at once, then the repeat.
+        poll([]);
+        sheetOwnsThePad(12);
+        poll([15]);
+        expect(calls).toHaveLength(3);
+        for (let i = 0; i < 30; i += 1) poll([15]); // 480 ms on
+        expect(calls.slice(3)).toEqual(['next']);
+        // Let go and pressed again, it steps at once.
+        poll([]);
+        poll([15]);
+        expect(calls.slice(3)).toEqual(['next', 'next']);
+    });
+
     it('opens and closes Details on a fresh B, and brings a put-away card back with it', () => {
         const card = createCard();
         stubDocument(card);

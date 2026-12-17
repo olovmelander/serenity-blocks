@@ -508,6 +508,26 @@
     display: none;
 }
 
+/* What is scrolled to should be what can wait. The goal, the clock, the star and bonus goals
+   and the charms come first; the rules and the guide, read before the orb began, follow them. */
+#odyssey-hud[data-fit='scroll'] {
+    display: flex;
+    flex-direction: column;
+}
+
+#odyssey-hud[data-fit='scroll'] > *,
+#odyssey-hud[data-fit='scroll'] .hud-details > * {
+    flex: none;
+}
+
+#odyssey-hud[data-fit='scroll'] :is(.hud-level-rules, .level-guide) {
+    order: 1;
+}
+
+#odyssey-hud[data-fit='scroll'] :is(.finish-hint, .odyssey-pause-hint) {
+    order: 2;
+}
+
 #odyssey-hud[data-ody-chapter] {
     --rail-accent: rgb(var(--ody-hue-rgb));
     border-color: rgba(var(--ody-hue-rgb), 0.34);
@@ -2566,12 +2586,21 @@ body.serenity-mode.cursor-hidden:not(:has(#serenity-world-bar.is-awake)) #sb-pla
     text-transform: none;
 }
 
-#sb-play-rail > :hover > .sb-play-rail__label,
 #sb-play-rail > :focus-visible > .sb-play-rail__label,
 body:not(.sb-input-pointer) #sb-play-rail > :focus > .sb-play-rail__label {
     opacity: 1;
     translate: 0 0;
     transition: opacity var(--sb-dur-2) var(--sb-ease-lock), translate var(--sb-dur-2) var(--sb-ease-lock);
+}
+
+/* Hover names a tile only where a pointer can hover. A finger's tap leaves "hover" on the tile
+   it touched, and the name then stayed over whatever the tile had opened (the Chapters atlas). */
+@media (hover: hover) {
+    #sb-play-rail > :hover > .sb-play-rail__label {
+        opacity: 1;
+        translate: 0 0;
+        transition: opacity var(--sb-dur-2) var(--sb-ease-lock), translate var(--sb-dur-2) var(--sb-ease-lock);
+    }
 }
 
 /* One name at a time: the tile under the pointer speaks, even while another holds focus. */

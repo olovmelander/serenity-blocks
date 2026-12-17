@@ -5,7 +5,9 @@ import { OdysseyHUD } from '../../src/ui/odyssey/OdysseyHUD.js';
 import { GameplayHybridEngine } from '../../src/core/odyssey/GameplayHybridEngine.js';
 import { OdysseyBotMatch } from '../../src/core/odyssey/OdysseyBotMatch.js';
 import { VictoryConditionEvaluator } from '../../src/core/odyssey/VictoryConditionEvaluator.js';
-import { hudBonusStatus, hudStarGoal } from '../../src/ui/odyssey/odyssey-hud-goals.js';
+import {
+    hudBonusAnnouncement, hudBonusStatus, hudStarAnnouncement, hudStarGoal, hudTimeWarning,
+} from '../../src/ui/odyssey/odyssey-hud-goals.js';
 import { LEVEL_CONFIGS, getLevelById } from '../../src/core/odyssey/data/levels.js';
 import {
     formatOdysseyBonusObjective, getOdysseyLevelGuide,
@@ -434,6 +436,110 @@ describe('Odyssey orb-level objective presentation', () => {
         expect(hud.metrics.deaths).toBe(1);
         expect(hud.botFragsDisplay.textContent).toBe('0');
         expect(hud._meetsCondition({ frags: 7, maxDeaths: 0 })).toBe(false);
+    });
+});
+
+describe('Odyssey orb-level announcements: decisive changes, said once', () => {
+    /** A live panel with the region a screen reader hears; its words land a microtask later. */
+    function spokenHud(orb) {
+        const hud = liveHud(orb);
+        hud.statusLive = { textContent: '' };
+        hud.resetMetrics();
+        return hud;
+    }
+    const heard = async (hud) => {
+        await Promise.resolve();
+        return hud.statusLive.textContent;
+    };
+
+    it('words a star or a bonus that play has decided, and nothing while it is pending', () => {
+        expect(hudStarAnnouncement(1, 'missed', 'Finish by 1:25')).toBe('Two stars missed: Finish by 1:25');
+        expect(hudStarAnnouncement(2, 'earned', 'Finish by 1:05 + 1 bonus')).toBe('Three stars earned');
+        expect(hudStarAnnouncement(0, 'missed')).toBe('One star missed');
+        expect(hudStarAnnouncement(1, 'pending', 'Finish by 1:25')).toBe('');
+        const chain = { type: 'max-cascade-depth', target: 4 };
+        expect(hudBonusAnnouncement(chain, 'earned')).toBe('Bonus achieved: Reach a 4-wave chain');
+        expect(hudBonusAnnouncement({ type: 'pieces', target: 70 }, 'missed')).toBe('Bonus missed: Finish within 70 pieces');
+        expect(hudBonusAnnouncement(chain, 'pending')).toBe('');
+        expect(hudBonusAnnouncement({ type: 'pieces', target: 70 }, 'tracking')).toBe('');
+    });
+
+    it('reads the failure clock at a minute, thirty seconds and ten, not on every tick', () => {
+        expect(hudTimeWarning(61000, 60000)).toBe('1 minute left');
+        expect(hudTimeWarning(60000, 59000)).toBe('');
+        expect(hudTimeWarning(31000, 29500)).toBe('30 seconds left');
+        expect(hudTimeWarning(10400, 9900)).toBe('10 seconds left');
+        // A long stall that passes two marks says the nearer one.
+        expect(hudTimeWarning(65000, 25000)).toBe('30 seconds left');
+        // Nothing on the first reading, on time bought back (Long Breath), or when it has run out.
+        expect(hudTimeWarning(null, 45000)).toBe('');
+        expect(hudTimeWarning(20000, 50000)).toBe('');
+        expect(hudTimeWarning(900, 0)).toBe('');
+        const spoken = [];
+        for (let left = 150000, before = null; left >= 0; before = left, left -= 500) {
+            const words = hudTimeWarning(before, left);
+            if (words) spoken.push(words);
+        }
+        expect(spoken).toEqual(['1 minute left', '30 seconds left', '10 seconds left']);
+    });
+
+    it('says a missed star deadline once, with the goal it missed (Ashen Dawn)', async () => {
+        const hud = spokenHud(1);
+        expect(await heard(hud)).toBe('');
+        hud.updateTime(64000);
+        expect(await heard(hud)).toBe('');
+        // Past 1:05 the third star is gone; past 1:25 the second.
+        hud.updateTime(66000);
+        expect(await heard(hud)).toBe('Three stars missed: Finish by 1:05 + 1 bonus');
+        hud.statusLive.textContent = '';
+        hud.updateTime(70000);
+        expect(await heard(hud)).toBe('');
+        hud.updateTime(85500);
+        expect(await heard(hud)).toBe('Two stars missed: Finish by 1:25');
+    });
+
+    it('says a bonus the attempt has lost, and the stars that go with it, in one sentence (Nimbus Veil)', async () => {
+        const hud = spokenHud(30);
+        // Past 70 pieces the piece bonus is gone; the chain bonus can still earn the third star.
+        hud.updateMetrics({ piecesPlaced: 71, bonusResults: [false, false] });
+        expect(await heard(hud)).toBe('Bonus missed: Finish within 70 pieces');
+        hud.statusLive.textContent = '';
+        hud.updateMetrics({ maxCascadeDepth: 4, bonusResults: [true, false] });
+        expect(await heard(hud)).toBe('Bonus achieved: Reach a 4-wave chain');
+    });
+
+    it('speaks the failure clock’s marks on an orb with a time limit, and starts each attempt silent', async () => {
+        const hud = spokenHud(31);
+        hud.timeLimit = 150;
+        hud.resetMetrics();
+        hud.updateTime(1000);
+        expect(await heard(hud)).toBe('');
+        // The Turning Suns' stars ask for 1:10 and 0:50: by 1:30 both are gone, and the clock has a minute.
+        hud.updateTime(90000);
+        expect(await heard(hud)).toContain('1 minute left');
+        hud.statusLive.textContent = '';
+        hud.updateTime(120500);
+        expect(await heard(hud)).toBe('30 seconds left');
+        hud.updateTime(140200);
+        expect(await heard(hud)).toBe('10 seconds left');
+        // A retry: nothing is said until something is decided again.
+        hud.resetMetrics();
+        expect(await heard(hud)).toBe('');
+        hud.updateTime(2000);
+        expect(await heard(hud)).toBe('');
+    });
+
+    it('falls silent once the attempt is over: the outcome sheet tells the whole result', async () => {
+        const hud = spokenHud(1);
+        hud.updateMetrics({ lines: 20 });
+        hud.statusLive.textContent = '';
+        await Promise.resolve();
+        hud.statusLive.textContent = '';
+        hud.markGoalReached({ stars: 1 });
+        expect(await heard(hud)).toBe('');
+        // A panel without the region (an older fixture) changes nothing and does not throw.
+        const plain = liveHud(1);
+        expect(() => plain.updateTime(90000)).not.toThrow();
     });
 });
 

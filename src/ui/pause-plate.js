@@ -8,8 +8,9 @@
  *
  * - **plate**: what a pause opens on (Esc, a pad's Start, the rail's Settings button,
  *   the focus-loss pause). The mode's name, "Paused", Resume as the one coral, then rows:
- *   Odyssey's ways (Retry orb, Back to map, Chapters), Settings, Serenity Hub, Main menu
- *   and, on desktop, Quit game. Resume, Esc, B and Start close it, which resumes.
+ *   Odyssey's ways (Retry orb, Back to map, Chapters, and between orbs the flow to the next
+ *   orb), Settings, Serenity Hub, Main menu and, on desktop, Quit game. Resume, Esc, B and
+ *   Start close it, which resumes.
  * - **sheet**: today's Settings, reached from the plate's Settings row. Close, Esc, B and
  *   Start go back to the plate there; they do not resume.
  *
@@ -47,6 +48,7 @@ export const PAUSED_MODE_NAMES = Object.freeze({
  *   orb?: { id: number|string, name: string }|null,
  *   onMap?: boolean,
  *   chapter?: { id: number, name: string },
+ *   flow?: boolean,
  *   destination?: { id: number, name: string, pathLabel?: string },
  *   run?: { progress: string, clock: string, focusMode: boolean, victoryLap: boolean },
  * }} PauseState
@@ -80,11 +82,15 @@ export function readPauseState(
     const chapterId = (orb || destination)?.chapter;
     const chapter = chapterId && mode.levelRegistry?.getChapter?.(chapterId);
     const run = orb && mode.odysseyHUD?.getPauseSummary?.();
+    // The journey's own preference: whether a clear rides on to the next orb (on unless turned off).
+    const flow = context === 'journey'
+        ? win?.serenityBlocks?.settingsManager?.get?.()?.odysseyAutoContinue !== false : undefined;
     return {
         context,
         modeId,
         orb,
         onMap,
+        ...(flow !== undefined && { flow }),
         ...(chapter && { chapter }),
         ...(destination && { destination }),
         ...(run && { run }),
@@ -221,6 +227,13 @@ export function writePausePlate(modal, state) {
         focus.hidden = !run;
         focus.setAttribute('aria-pressed', String(Boolean(run?.focusMode)));
     }
+    // The flow preference stands with the journey's rows (the map, an arrival, a result): it
+    // says which way it is set each time the plate opens.
+    const flow = modal.querySelector?.('#pause-odyssey-flow');
+    if (flow) {
+        flow.hidden = state.context !== 'journey';
+        flow.setAttribute?.('aria-pressed', String(state.flow !== false));
+    }
     // Both old ways out of a victory lap bank the result. Name that one action once.
     set('#settings-odyssey-map-btn > span', run?.victoryLap ? 'Finish orb' : 'Back to map');
     const offered = odysseyWays(state);
@@ -228,6 +241,21 @@ export function writePausePlate(modal, state) {
         button.hidden = !offered[/** @type {keyof typeof offered} */ (button.dataset?.odysseyAction)];
     });
     return copy;
+}
+
+/**
+ * Flip the journey's flow preference from its row on the plate: saved at once, and the row says
+ * the new state. The completion sheet's own switch reads the same setting.
+ * @param {any} button #pause-odyssey-flow
+ * @param {any} settingsManager
+ * @returns {boolean} whether a clear now rides on to the next orb
+ */
+export function togglePauseFlow(button, settingsManager) {
+    const enabled = button?.getAttribute?.('aria-pressed') !== 'true';
+    settingsManager?.update?.({ odysseyAutoContinue: enabled });
+    settingsManager?.save?.();
+    button?.setAttribute?.('aria-pressed', String(enabled));
+    return enabled;
 }
 
 /**

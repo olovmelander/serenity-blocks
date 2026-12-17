@@ -442,11 +442,13 @@
     color: var(--pb-key);
 }
 
-#settings-modal #pause-odyssey-focus {
+/* A row that switches something and says which way it stands: Focus HUD during an orb, the
+   flow to the next orb on the journey between them. */
+#settings-modal .pb__way--toggle {
     padding-block: 10px;
 }
 
-#pause-odyssey-focus small {
+#settings-modal .pb__way--toggle small {
     display: block;
     margin-top: 4px;
     color: var(--sb-text-muted);
@@ -463,17 +465,17 @@
     font-size: var(--sb-fs-caption);
 }
 
-#pause-odyssey-focus[aria-pressed='true'] .pb__focus-state {
+#settings-modal .pb__way--toggle[aria-pressed='true'] .pb__focus-state {
     background: rgba(var(--pb-key-rgb), 0.13);
     border-color: var(--pb-key);
 }
 
-#pause-odyssey-focus[aria-pressed='true'] .pb__focus-state::after {
+#settings-modal .pb__way--toggle[aria-pressed='true'] .pb__focus-state::after {
     content: 'On';
     color: var(--pb-key);
 }
 
-#pause-odyssey-focus[aria-pressed='false'] .pb__focus-state::after {
+#settings-modal .pb__way--toggle[aria-pressed='false'] .pb__focus-state::after {
     content: 'Off';
 }
 

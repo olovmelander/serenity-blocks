@@ -63,6 +63,43 @@ export function hudBonusText(bonus) {
         : formatOdysseyBonusObjective(bonus);
 }
 
+const STAR_NAMES = Object.freeze(['One star', 'Two stars', 'Three stars']);
+/** The failure clock is spoken at three marks on its way down, never every second. */
+const TIME_MARKS = Object.freeze([[60000, '1 minute left'], [30000, '30 seconds left'], [10000, '10 seconds left']]);
+
+/**
+ * What a screen reader hears when play decides a star: earned, or missed with the goal it
+ * missed. Nothing while the star is only pending.
+ * @param {number} index the star, from 0
+ * @param {string} status 'earned', 'missed' or 'pending'
+ * @param {string} [goal] the star's goal as its row words it
+ */
+export function hudStarAnnouncement(index, status, goal = '') {
+    const name = STAR_NAMES[index] || `${index + 1} stars`;
+    if (status === 'earned') return `${name} earned`;
+    if (status === 'missed') return goal ? `${name} missed: ${goal}` : `${name} missed`;
+    return '';
+}
+
+/** The same for a bonus goal: achieved or missed, named as its row names it. */
+export function hudBonusAnnouncement(bonus, status) {
+    if (status === 'earned') return `Bonus achieved: ${hudBonusText(bonus)}`;
+    if (status === 'missed') return `Bonus missed: ${hudBonusText(bonus)}`;
+    return '';
+}
+
+/**
+ * The mark the failure clock has just passed on its way down (a minute, thirty seconds, ten),
+ * or nothing: the clock is read out three times, not on every tick.
+ * @param {number|null} before milliseconds left at the last reading
+ * @param {number} now milliseconds left
+ */
+export function hudTimeWarning(before, now) {
+    if (!Number.isFinite(before) || !Number.isFinite(now) || now <= 0) return '';
+    const passed = TIME_MARKS.filter(([mark]) => before > mark && now <= mark);
+    return passed.length ? passed[passed.length - 1][1] : '';
+}
+
 export function hudBonusStatus(bonus, eligible, settled) {
     if (settled) return eligible ? 'earned' : 'missed';
     if (LIMITS.has(bonus.type)) return eligible === false ? 'missed' : 'tracking';
