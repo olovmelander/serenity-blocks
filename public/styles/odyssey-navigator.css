@@ -732,6 +732,24 @@
     transition: background var(--sb-dur-2) var(--sb-ease-lock), border-color var(--sb-dur-2) var(--sb-ease-lock);
 }
 
+/* Touch: a fingertip's worth of target around the atlas's two smallest controls; they keep
+   their look. (The two arrows sit close, so their pads meet between them.) */
+@media (pointer: coarse) {
+    #odyssey-level-select :is(.odyssey-nav__close, .odyssey-stage__step) {
+        position: relative;
+    }
+
+    #odyssey-level-select :is(.odyssey-nav__close, .odyssey-stage__step)::after {
+        content: '';
+        position: absolute;
+        inset: -5px -2px;
+    }
+
+    #odyssey-level-select .odyssey-nav__close::after {
+        inset: -4px;
+    }
+}
+
 #odyssey-level-select .odyssey-stage__step:hover:not(:disabled) {
     background: rgba(var(--ody-glass-rgb), 0.9);
     border-color: rgba(var(--sb-cream-rgb), 0.6);

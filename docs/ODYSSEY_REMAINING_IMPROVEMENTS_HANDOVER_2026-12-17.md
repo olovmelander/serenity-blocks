@@ -4,6 +4,14 @@ Baseline `a134977de` on `main`, deployed on 17 December 2026. Chapter travel, Cu
 
 Start with the results, failure and reward screens. They follow every attempt, and their words should carry forward the information the player just used on the board. The visual pass has already established the eight chapters, their crossings, the Atlas, the opening flight and First Light. Use that work as the baseline for targeted fixes. [Orb card handover](ODYSSEY_ORB_CARD_HANDOVER_2026-12-17.md) · [Interface audit](ODYSSEY_INTERFACE_AUDIT_2026-12-17.md) · [December journey review](ODYSSEY_JOURNEY_REVIEW_2026-12.md)
 
+## Status
+
+| Priority | State on 17 December 2026 |
+| --- | --- |
+| 1 · Results, failure and rewards | Built (PR #547). The clear that finishes the campaign was not played live; it is unit-tested. |
+| 2 · Input, accessibility, menu continuity | Built: see the findings under section 2. A physical controller, real touch and Edge are untested. |
+| 3 to 6, and the parallel verification | Not started. |
+
 ## Recommended order
 
 | Priority | Work | Player outcome |
@@ -34,6 +42,18 @@ Run the full input sequence with keyboard, mouse, touch and a physical controlle
 - Use the existing sheet and input handlers. Keep the underlying map inert while a sheet owns input. Make a single press perform a single action. Check Enter, Escape, A and B on open, locked and cleared selections, including a held press across a sheet closing. [Sheet input](../src/ui/sheet-input.js) · [Map input](../src/ui/odyssey/odyssey-map-input.js) · [Pause actions](../src/ui/odyssey/odyssey-pause-actions.js)
 - Prioritize the goal, timer, warnings, board and active action on short screens. Check timer and rival contrast against hot lava, bright clouds and neon. Keep earned, pending and missed states distinguishable through words and shape. Announce new warnings or decisive changes without reading the clock on every tick. Use the HUD dock and pause layout as the starting point. [Gameplay HUD](../src/ui/odyssey/OdysseyHUD.js) · [HUD styling](../public/styles/keystone-overlays.css)
 - Check keyboard and controller focus, touch targets, browser zoom, enlarged system text, and short landscape viewports. Preserve independent motion and flashing preferences, including after a quality change or reload. Compare Edge and Chrome at the same in-game and OS settings before attributing an abrupt transition to a browser. [Flashing policy](adr/0021-photosensitivity-warning-and-reduce-flashing.md)
+
+**Findings and fixes, 17 December.** The walks ran in the real game with real keys, real mouse clicks, touch emulation and a simulated standard controller.
+
+- **A held Enter pressed whatever took the focus.** Held on the Chapters button, the pause menu's Chapters row, the Atlas's Close or Show on the map, it went on to launch the orb; held on the card's Details it toggled it 29 times. A repeating Enter now presses nothing on the map's surfaces ([map input](../src/ui/odyssey/odyssey-map-input.js)).
+- **A controller press held while a sheet closed acted on the map too.** The B that closed the charm guide toggled the card's Details; the same gap let an A launch an orb. The map now ignores a press held from before it owned the pad, until it is let go.
+- **Closing the Atlas dropped the focus.** It goes back to the control the Atlas was opened from. Show on the map by key or controller lands on the shown orb's action.
+- **The flow switch lives on the map's pause menu,** off the orb's card.
+- **The in-game panel speaks decisive changes once:** a star or bonus earned or missed, and the failure clock at a minute, thirty seconds and ten. The clock itself is not a live region.
+- **A window too short for the panel** (a phone on its side) shows the goal, the clock, the star goals and the charms first; the rules and the guide follow.
+- **Touch:** the play rail's hover label no longer sticks over what a tap opened, and the Atlas's back and arrow buttons and the card's disclosure reach 40 px.
+
+Checked and left as they were: pause freezes the clock and resumes the same attempt; Finish orb in a victory lap saves once; Details and its scroll survive every round trip; a sheet opened mid-trip lands on the orb the camera reached; the timer, goal and rival score read at 12:1 or better over lava, bright clouds and neon; Reduce motion and Reduce flashing stay independent through a quality change, the map's rebuild and a reload; at 150 % and 200 % zoom everything off screen scrolls into view on focus.
 
 **Acceptance.** Return to the same orb and useful control after each round trip. Resume the same attempt from Pause with its clock and goal progress intact. Use a staged save where orb 9 is current and the camera is in Sky. The header should identify both places, and Current orb should return to 9.
 

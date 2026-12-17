@@ -39,14 +39,12 @@ function figure(name, countId, wholeId, label) {
 }
 
 /**
- * Build the board-view HUD overlay.
- * @param {object} [options]
- * @param {boolean} [options.autoContinue=true] Continue between orbs in the same chapter.
- * @param {function(boolean):void} [options.onAutoContinueChange] Persist the player's choice.
+ * Build the board-view HUD overlay. (The flow to the next orb is the journey's preference, not
+ * an orb's: it is on the map's pause menu, pause-plate.js, and on the completion sheet.)
  * @returns {{overlay: HTMLElement, style: HTMLStyleElement}} the overlay + its style element
  *   (caller appends both, wires the #level-panel-play-btn, and refreshes the header)
  */
-export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChange } = {}) {
+export function createBoardInfoOverlay() {
     const overlay = document.createElement('div');
     overlay.id = 'odyssey-board-overlay';
     overlay.innerHTML = `
@@ -132,26 +130,14 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
                 <p id="level-panel-rules-label" class="level-objectives__label" hidden>How to play</p>
                 <ul id="level-panel-rules" class="level-rules" hidden></ul>
                 <details id="level-panel-more" class="level-more">
-                    <summary>Tip, charms, records &amp; options ${csIcon('chevron', 16)}</summary>
+                    <summary>Tip, charms, records &amp; keys ${csIcon('chevron', 16)}</summary>
                     <p id="level-panel-tip" class="level-tip" hidden></p>
                     <p id="level-panel-charm-hint" class="level-charm-hint" hidden></p>
                     <div id="level-panel-records"></div>
-                    <div class="level-panel__map-keys">
-                        <label class="odyssey-flow-preference" for="odyssey-auto-continue"
-                            title="Chapter arrivals always wait for you.">
-                            <input id="odyssey-auto-continue" class="sb-toggle" type="checkbox"
-                                aria-describedby="odyssey-flow-preference-hint">
-                            <span class="odyssey-flow-preference__copy">
-                                <span>Flow to the next orb automatically</span>
-                                <small class="sb-sr-only" id="odyssey-flow-preference-hint">
-                                    Chapter arrivals always wait for you.</small>
-                            </span>
-                        </label>
-                        <ul class="sb-hints level-nav-hint" aria-hidden="true">
-                            <li>${keys('←', '◀')}${keys('→', '▶')}Orb</li>
-                            <li>${keys('↑', '▲')}${keys('↓', '▼')}Chapter</li>
-                        </ul>
-                    </div>
+                    <ul class="sb-hints level-nav-hint" aria-hidden="true">
+                        <li>${keys('←', '◀')}${keys('→', '▶')}Orb</li>
+                        <li>${keys('↑', '▲')}${keys('↓', '▼')}Chapter</li>
+                    </ul>
                 </details>
             </section>
             <footer class="level-panel__actions">
@@ -167,14 +153,6 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
 
     // Details and the way back to the view: presentation only (odyssey-orb-card-view.js).
     installOdysseyOrbCardView(overlay, document);
-
-    const autoContinueInput = overlay.querySelector('#odyssey-auto-continue');
-    if (autoContinueInput) {
-        autoContinueInput.checked = autoContinue !== false;
-        autoContinueInput.addEventListener('change', () => {
-            onAutoContinueChange?.(autoContinueInput.checked);
-        });
-    }
 
     // The look lives in public/styles/odyssey-map.css (#odyssey-board-overlay). The element is
     // still returned because the caller mounts and later removes it by id.

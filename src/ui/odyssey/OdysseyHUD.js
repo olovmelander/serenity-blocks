@@ -22,7 +22,8 @@ import { csIcon } from '../components/cosmic-icons.js';
 import { ODYSSEY_STAR_SVG } from './odyssey-orb-art.js';
 import { odysseyAtlasLandscapeUrl, shortOdysseyChapterName } from './odyssey-chapter-art.js';
 import {
-    hudBonusHeading, hudBonusStatus, hudBonusText, hudBonusValue, hudStarGoal, hudStarStatus, hudStarValue,
+    hudBonusAnnouncement, hudBonusHeading, hudBonusStatus, hudBonusText, hudBonusValue, hudStarAnnouncement,
+    hudStarGoal, hudStarStatus, hudStarValue, hudTimeWarning,
 } from './odyssey-hud-goals.js';
 
 /** How long a refused press shows its reason under the tray, and the clock its bought seconds. */
@@ -171,6 +172,13 @@ export class OdysseyHUD {
         this._createCharmsSection();
         this._createFinishHint();
         this._createPauseHint();
+        // What play decides is spoken once: a star or a bonus earned or missed, and the failure
+        // clock at three marks. The clock itself is never a live region.
+        this.statusLive = document.createElement('p');
+        this.statusLive.className = 'hud-live sb-sr-only';
+        this.statusLive.role = 'status';
+        this.statusLive.ariaLive = 'polite';
+        this.container.appendChild(this.statusLive);
         // The column never scrolls: on a short window it is drawn smaller (odyssey-hud-fit.js).
         this.fit = new OdysseyHudFit(this.container);
 
@@ -982,12 +990,31 @@ export class OdysseyHUD {
         });
     }
 
+    /**
+     * Say a decisive change once, for a screen reader. Changes of one moment share a sentence.
+     * Silent once the attempt is over: its outcome sheet tells the whole result.
+     */
+    _say(words) {
+        if (!words || !this.statusLive || this.isGoalReached) return;
+        if (this._saying) {
+            this._saying.push(words);
+            return;
+        }
+        this._saying = [words];
+        queueMicrotask(() => {
+            const lines = this._saying || [];
+            this._saying = null;
+            if (this.statusLive && lines.length) this.statusLive.textContent = lines.join('. ');
+        });
+    }
+
     _renderBonus(view, eligible) {
         const {
             bonus, row, checkbox, detail,
         } = view;
         const status = hudBonusStatus(bonus, eligible, this.isGoalReached);
         if (view.status !== status) {
+            if (view.status !== undefined) this._say(hudBonusAnnouncement(bonus, status));
             view.status = status;
             row.dataset.state = status;
             row.classList.toggle('is-complete', status === 'earned');
@@ -1156,6 +1183,7 @@ export class OdysseyHUD {
                 status = hudStarStatus(goal, this, available, earned);
             }
             if (view.status !== status) {
+                if (view.status !== undefined) this._say(hudStarAnnouncement(index, status, view.goal?.textContent));
                 view.status = status;
                 if (row.dataset) row.dataset.state = status;
                 row.ariaLabel = `${index + 1} ${index ? 'stars' : 'star'}, ${status}`;
@@ -1186,6 +1214,8 @@ export class OdysseyHUD {
 
         if (this.timeLimit && !this.isVictoryLap) {
             const remaining = Math.max(0, this.timeLimit * 1000 - this.elapsedTime);
+            this._say(hudTimeWarning(this.remainingMs, remaining));
+            this.remainingMs = remaining;
             setText(this.timeDisplay, formatOdysseyClock(Math.ceil(remaining / 1000)));
             this.timeDisplay.classList.toggle('is-danger', remaining < 30000);
             this.timeDisplay.classList.toggle('is-warning', remaining >= 30000 && remaining < 60000);
@@ -1306,6 +1336,10 @@ export class OdysseyHUD {
         this.completedBonuses.clear();
         this.elapsedTime = 0;
         this.clockTick = null;
+        // A new attempt has nothing said yet, and its clock has passed no mark.
+        this.remainingMs = null;
+        this._saying = null;
+        if (this.statusLive) this.statusLive.textContent = '';
         this.isVictoryLap = false;
         this.isGoalReached = false;
         this.awardedStars = null;

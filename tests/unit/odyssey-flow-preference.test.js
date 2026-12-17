@@ -1,7 +1,10 @@
 import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createBoardInfoOverlay } from '../../src/ui/odyssey/BoardInfoOverlay.js';
+import { readPauseState, togglePauseFlow, writePausePlate } from '../../src/ui/pause-plate.js';
 import { SettingsManager } from '../../src/ui/settings.js';
 
 let managers;
@@ -10,18 +13,6 @@ function createManager() {
     const manager = new SettingsManager();
     managers.push(manager);
     return manager;
-}
-
-function stubOverlayDocument() {
-    const input = new EventTarget();
-    input.checked = false;
-    vi.stubGlobal('document', {
-        createElement: () => ({
-            innerHTML: '',
-            querySelector: (selector) => (selector === '#odyssey-auto-continue' ? input : null),
-        }),
-    });
-    return input;
 }
 
 beforeEach(() => {
@@ -50,46 +41,60 @@ describe('Odyssey journey flow preference', () => {
         expect(upgraded.get().musicVolume).toBe(0.3);
     });
 
-    it('offers a quiet labelled choice at the panel’s foot and preserves either selection across reloads', () => {
-        const manager = createManager();
-        const input = stubOverlayDocument();
-        const onAutoContinueChange = vi.fn((odysseyAutoContinue) => {
-            manager.update({ odysseyAutoContinue });
-            manager.save();
-        });
-        const { overlay } = createBoardInfoOverlay({
-            autoContinue: manager.get().odysseyAutoContinue,
-            onAutoContinueChange,
-        });
-        expect(input.checked).toBe(true);
-        expect(overlay.innerHTML).toContain('for="odyssey-auto-continue"');
-        expect(overlay.innerHTML).toContain('aria-describedby="odyssey-flow-preference-hint"');
-        expect(overlay.innerHTML).toContain('Flow to the next orb automatically');
-        expect(overlay.innerHTML).toContain('Chapter arrivals always wait for you.');
-        // Out of the card's first view, kept on the map: with the optional reading in Details.
-        const at = (needle) => overlay.innerHTML.indexOf(needle);
-        expect(at('id="odyssey-auto-continue"')).toBeGreaterThan(at('id="level-panel-more"'));
-        expect(at('id="odyssey-auto-continue"')).toBeLessThan(at('</details>'));
-        expect(at('id="odyssey-auto-continue"')).toBeLessThan(at('id="level-panel-play-btn"'));
-        expect(overlay.innerHTML).toContain('id="odyssey-auto-continue" class="sb-toggle"');
-        expect(onAutoContinueChange).not.toHaveBeenCalled();
+    it('keeps the choice on the journey’s pause menu, off the orb’s card', () => {
+        vi.stubGlobal('document', { createElement: () => ({ innerHTML: '', querySelector: () => null }) });
+        const { overlay } = createBoardInfoOverlay();
+        expect(overlay.innerHTML).not.toContain('odyssey-auto-continue');
+        expect(overlay.innerHTML).not.toContain('Flow to the next orb');
+        // The plate's row: a labelled switch among Odyssey's ways, after Chapters.
+        const page = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+        const row = page.slice(page.indexOf('id="pause-odyssey-flow"') - 80, page.indexOf('id="pause-odyssey-flow"') + 520);
+        expect(row).toContain('class="pb__way pb__way--toggle" id="pause-odyssey-flow" aria-pressed="true" hidden');
+        expect(row).toContain('Flow to the next orb');
+        expect(row).toContain('Chapter arrivals always wait for you.');
+        expect(page.indexOf('id="settings-odyssey-chapters-btn"')).toBeLessThan(page.indexOf('id="pause-odyssey-flow"'));
+        expect(page.indexOf('id="pause-odyssey-flow"')).toBeLessThan(page.indexOf('id="pause-settings-btn"'));
+    });
 
+    it('shows the switch on the journey only, as the setting stands', () => {
+        const flow = { hidden: true, attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } };
+        const modal = { querySelector: (selector) => (selector === '#pause-odyssey-flow' ? flow : null), querySelectorAll: () => [] };
+        const journey = (odysseyAutoContinue) => ({
+            serenityBlocks: {
+                settingsManager: { get: () => ({ odysseyAutoContinue }) },
+                gameModeManager: { getCurrentMode: () => ({ getModeId: () => 'odyssey', isActive: true, isRunning: false }) },
+            },
+        });
+        const doc = { body: { classList: { contains: () => false } } };
+        // On unless turned off: an old save without the preference flows on.
+        expect(readPauseState(doc, journey(undefined))).toMatchObject({ context: 'journey', flow: true });
+        expect(readPauseState(doc, journey(false))).toMatchObject({ context: 'journey', flow: false });
+        writePausePlate(modal, readPauseState(doc, journey(false)));
+        expect(flow).toMatchObject({ hidden: false, attributes: { 'aria-pressed': 'false' } });
+        writePausePlate(modal, readPauseState(doc, journey(true)));
+        expect(flow.attributes['aria-pressed']).toBe('true');
+        // During an orb the plate is the pause: the switch is away, and the state carries none.
+        const playing = { serenityBlocks: { gameModeManager: { getCurrentMode: () => ({ getModeId: () => 'odyssey', isRunning: true }) } } };
+        expect(readPauseState(doc, playing).flow).toBeUndefined();
+        writePausePlate(modal, { context: 'pause', modeId: 'odyssey' });
+        expect(flow.hidden).toBe(true);
+    });
+
+    it('saves either choice at once and keeps it across reloads', () => {
+        const manager = createManager();
+        const button = {
+            attributes: { 'aria-pressed': 'true' },
+            getAttribute(name) { return this.attributes[name]; },
+            setAttribute(name, value) { this.attributes[name] = value; },
+        };
         for (const enabled of [false, true]) {
-            input.checked = enabled;
-            input.dispatchEvent(new Event('change'));
-            expect(onAutoContinueChange).toHaveBeenLastCalledWith(enabled);
+            expect(togglePauseFlow(button, manager)).toBe(enabled);
+            expect(button.attributes['aria-pressed']).toBe(String(enabled));
             const reloaded = createManager();
             reloaded.load();
             expect(reloaded.get().odysseyAutoContinue).toBe(enabled);
         }
-        expect(onAutoContinueChange).toHaveBeenCalledTimes(2);
-    });
-
-    it('renders a returning player’s manual choice without resetting or saving it', () => {
-        const input = stubOverlayDocument();
-        const onAutoContinueChange = vi.fn();
-        createBoardInfoOverlay({ autoContinue: false, onAutoContinueChange });
-        expect(input.checked).toBe(false);
-        expect(onAutoContinueChange).not.toHaveBeenCalled();
+        // A plate with no row or no settings changes nothing and does not throw.
+        expect(() => togglePauseFlow(null, null)).not.toThrow();
     });
 });

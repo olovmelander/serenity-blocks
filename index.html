@@ -1175,9 +1175,10 @@
             <button type="button" id="settings-resume-btn" class="sb-btn sb-btn--primary pb__resume">
                 <span>Resume</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd>
             </button>
-            <!-- Odyssey only: Retry orb and Back to map during an orb, Chapters on the map. -->
+            <!-- Odyssey only: Retry orb and Back to map during an orb; Chapters and the flow
+                 preference on the journey between orbs. -->
             <div class="pb__ways pb__ways--odyssey">
-                <button type="button" class="pb__way" id="pause-odyssey-focus" aria-pressed="false" hidden>
+                <button type="button" class="pb__way pb__way--toggle" id="pause-odyssey-focus" aria-pressed="false" hidden>
                     <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-display"></use></svg>
                     <span>Focus HUD<small>Hide star and bonus details</small></span>
                     <span class="pb__focus-state" aria-hidden="true"></span>
@@ -1190,6 +1191,11 @@
                 </button>
                 <button type="button" id="settings-odyssey-chapters-btn" class="pb__way settings-pause__odyssey" data-focus-ring="none" data-odyssey-action="chapters" hidden>
                     <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-map"></use></svg><span>Chapters</span>
+                </button>
+                <button type="button" class="pb__way pb__way--toggle" id="pause-odyssey-flow" aria-pressed="true" hidden>
+                    <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-cycle"></use></svg>
+                    <span>Flow to the next orb<small>After a clear. Chapter arrivals always wait for you.</small></span>
+                    <span class="pb__focus-state" aria-hidden="true"></span>
                 </button>
             </div>
             <div class="pb__ways">

@@ -272,16 +272,14 @@ describe('painting the gameplay surfaces under the entry cover', () => {
 
 describe('the map overlay is kept while an orb plays', () => {
     function overlayDocument() {
-        const autoContinue = { checked: true };
         const overlay = {
             id: 'odyssey-board-overlay',
             style: { display: '' },
             remove: vi.fn(),
-            querySelector: (selector) => (selector === '#odyssey-auto-continue' ? autoContinue : null),
+            querySelector: () => null,
         };
         return {
             overlay,
-            autoContinue,
             doc: { getElementById: (id) => (id === 'odyssey-board-overlay' ? overlay : null) },
         };
     }
@@ -296,17 +294,13 @@ describe('the map overlay is kept while an orb plays', () => {
         expect(mode.chapterArrivalCueTimer).toBeNull();
     });
 
-    it('shows it again with today\'s figures and flow preference', () => {
-        const { doc, overlay, autoContinue } = overlayDocument();
+    it('shows it again with today\'s figures', () => {
+        const { doc, overlay } = overlayDocument();
         vi.stubGlobal('document', doc);
         overlay.style.display = 'none';
-        const mode = {
-            deps: { settingsManager: { get: () => ({ odysseyAutoContinue: false }) } },
-            _updateHeaderProgress: vi.fn(),
-        };
+        const mode = { _updateHeaderProgress: vi.fn() };
         expect(OdysseyMode.prototype._unparkInfoOverlay.call(mode)).toBe(true);
         expect(overlay.style.display).toBe('');
-        expect(autoContinue.checked).toBe(false);
         expect(mode._updateHeaderProgress).toHaveBeenCalledTimes(1);
 
         // Not parked (a quick return before the park): left alone.

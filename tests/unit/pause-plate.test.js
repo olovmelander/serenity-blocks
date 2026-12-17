@@ -196,7 +196,8 @@ describe('pause plate: Odyssey\'s rows', () => {
         expect(readPauseState(doc, win({
             isRunning: false, isActive: true, getModeId: () => 'odyssey', isOnOdysseyMap: () => true,
         }))).toEqual({
-            context: 'journey', modeId: 'odyssey', orb: null, onMap: true,
+            // The journey carries its flow preference (on unless turned off), for the plate's row.
+            context: 'journey', modeId: 'odyssey', orb: null, onMap: true, flow: true,
         });
         expect(readPauseState(doc, win(null)).context).toBe('menu');
         doc.classes.add('start-modal-open');

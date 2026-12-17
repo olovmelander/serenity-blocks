@@ -11,6 +11,10 @@
  * the travel to the current orb (End, X), never a launch; B opens and closes Details; the keys
  * that read Details scroll it instead of moving the map; and a card put away for the view comes
  * back on the press that would have played its orb unseen.
+ *
+ * One press is one action on all of it: a held Enter does not press the control that focus
+ * moves to, and a controller button held while a sheet closes does nothing on the map until it
+ * is let go.
  */
 import { getOpenSheet } from '../sheet-input.js';
 import { isOdysseyWorldInterlude } from './odyssey-world-interlude.js';
@@ -39,9 +43,17 @@ const READING_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Hom
 const PAD_CHARMS_BUTTON = 3;
 /** B: the card's Details, open and shut. */
 const PAD_DETAILS_BUTTON = 1;
+/**
+ * The map's own surfaces: its header and card, the Chapters button, the navigator, the charm
+ * guide and the pause plate. On these a held Enter is one press (see installOdysseyMapInput).
+ */
+const HELD_ENTER_SURFACES = '#odyssey-board-overlay, #odyssey-navigator-btn, #odyssey-level-select, '
+    + '#odyssey-charm-guide, #pause-plate';
+const PRESSABLE = 'button, [role="button"], a[href], summary';
 const PAD_CURRENT_BUTTON = 2;
 const PAD_REPEAT_DELAY_MS = 420;
 const PAD_REPEAT_INTERVAL_MS = 180;
+
 const PAD_MOVES = Object.freeze([
     {
         move: 'next', button: 15, axis: 0, sign: 1,
@@ -185,7 +197,8 @@ export function playOdysseyMapSelection(mode) {
 /**
  * The first controller's D-pad and left stick step the map. A plays, X returns to the
  * current orb, Y opens the charm guide and B opens or closes the card's Details. Only held
- * directions repeat.
+ * directions repeat. A press held from before the map had the pad (the B that closed a sheet,
+ * the A that chose "Show on the map") does nothing here until it is let go.
  */
 export function createOdysseyMapPadControls(controller, {
     isActive, onMove, onPlay, onCharms = null, onDetails = null,
@@ -196,12 +209,18 @@ export function createOdysseyMapPadControls(controller, {
     let charmsArmed = false;
     let currentArmed = false;
     let detailsArmed = false;
-    const reset = () => {
-        held.clear();
+    // The controller's poll the map last owned the pad on (gamepad-controller.js pollCount). A
+    // poll it missed was another owner's: a sheet, the Hub, an orb.
+    let ownedAt = null;
+    const disarm = () => {
         playArmed = false;
         charmsArmed = false;
         currentArmed = false;
         detailsArmed = false;
+    };
+    const reset = () => {
+        held.clear();
+        disarm();
     };
     const pressed = (gamepad, entry) => Boolean(gamepad.buttons[entry.button]?.pressed)
         || (entry.sign < 0
@@ -217,6 +236,20 @@ export function createOdysseyMapPadControls(controller, {
                 return false;
             }
             const time = now();
+            // Back from another owner: whatever is still held was pressed for it, not for the
+            // map. Buttons wait for a release, and a direction counts as held (it repeats after
+            // the usual delay instead of stepping at once).
+            const poll = controller.pollCount;
+            if (Number.isFinite(poll)) {
+                if (ownedAt !== poll - 1) {
+                    disarm();
+                    held.clear();
+                    PAD_MOVES.forEach((entry) => {
+                        if (pressed(gamepad, entry)) held.set(entry.move, { nextAt: time + PAD_REPEAT_DELAY_MS });
+                    });
+                }
+                ownedAt = poll;
+            }
             for (const entry of PAD_MOVES) {
                 if (!pressed(gamepad, entry)) {
                     held.delete(entry.move);
@@ -271,7 +304,20 @@ export function installOdysseyMapInput(mode, { charmGuide = null } = {}) {
     let disposed = false;
     const doc = typeof document !== 'undefined' ? document : null;
     const onKeyDown = (event) => {
-        if (disposed || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (disposed) return;
+        // One press, one action. A held Enter repeats, and a press that moves focus (the Chapters
+        // button opens the navigator on an orb, a sheet hands focus back to its opener, Show on
+        // the map lands on Play) would press whatever took the focus: it launched orbs. The
+        // repeats stop here, before the browser's own activation and the control's handlers.
+        if (event.repeat && event.key === 'Enter') {
+            const control = event.target?.closest?.(PRESSABLE);
+            if (control?.closest?.(HELD_ENTER_SURFACES)) {
+                event.preventDefault();
+                event.stopImmediatePropagation?.();
+                return;
+            }
+        }
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
         if (event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
         const move = KEY_MOVES[event.key];
         if (move) {

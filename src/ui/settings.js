@@ -19,7 +19,7 @@ import { armTwoPressQuit, canQuitDesktop } from './desktop-quit.js';
 import { mutedPlayers, onChatModerationChange, unmutePlayer } from './chat-moderation.js';
 import { captureEndedRecently } from './binding-capture-settle.js';
 import {
-    closePauseView, isPausePlate, openPauseView, openSheetFromPlate, readPauseState, writePausePlate,
+    closePauseView, isPausePlate, openPauseView, openSheetFromPlate, readPauseState, togglePauseFlow, writePausePlate,
 } from './pause-plate.js';
 
 /** Saved game modes the game has since renamed: Fault Lines became Stillfall (2026-10-18). */
@@ -1261,7 +1261,7 @@ export function applySettingsContext(settingsModal, state = readPauseState()) {
 }
 
 /** Sheet behaviour: section keys, the pause plate and its two views, slider fills. */
-function setupSettingsSheet(listen, signal) {
+function setupSettingsSheet(listen, signal, settingsManager) {
     const settingsModal = document.getElementById('settings-modal');
     if (!settingsModal) return;
 
@@ -1327,6 +1327,13 @@ function setupSettingsSheet(listen, signal) {
             const hud = window.serenityBlocks?.gameModeManager?.getCurrentMode?.()?.odysseyHUD;
             if (hud) focusHud.setAttribute('aria-pressed', String(hud.toggleFocusMode()));
         });
+    }
+
+    // Odyssey between orbs: whether a clear rides on to the next orb. Saved at once; the plate
+    // stays open, and the completion sheet's own switch reads the same setting.
+    const flow = document.getElementById('pause-odyssey-flow');
+    if (flow) {
+        listen(flow, 'click', () => togglePauseFlow(flow, settingsManager));
     }
 
     // Odyssey: Retry orb, Back to map and Chapters close the sheet as Resume does, then hand
@@ -2422,7 +2429,7 @@ export function initializeSettingsUI(settingsManager, callbacks) {
         });
     });
 
-    setupSettingsSheet(listen, controller.signal);
+    setupSettingsSheet(listen, controller.signal, settingsManager);
 
     document.querySelectorAll('#settings-modal input[type="range"]').forEach((slider) => {
         listen(slider, 'change', () => settingsManager.flushPendingSave?.());
