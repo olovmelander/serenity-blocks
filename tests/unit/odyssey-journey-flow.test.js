@@ -10,9 +10,13 @@ import {
     showOdysseyFlowResults,
     summarizeOdysseyChapter,
 } from '../../src/ui/odyssey/odyssey-journey-flow.js';
-import { beginOdysseyJourneyThemeBuild } from '../../src/ui/odyssey/odyssey-journey-theme-build.js';
+import {
+    beginOdysseyJourneyThemeBuild, endOdysseyJourneyThemeBuild,
+} from '../../src/ui/odyssey/odyssey-journey-theme-build.js';
 
-const fixture = vi.hoisted(() => ({ overlays: [], surfaces: [], nextOverlay: null }));
+const fixture = vi.hoisted(() => ({
+    overlays: [], surfaces: [], nextOverlay: null, finale: null,
+}));
 vi.mock('../../src/ui/odyssey/JourneyFlowOverlay.js', () => ({
     createJourneyFlowOverlay: vi.fn((options) => {
         const modal = {
@@ -46,6 +50,11 @@ vi.mock('../../src/ui/cinematic-loading-surface.js', () => ({
 }));
 vi.mock('../../src/ui/odyssey/odyssey-journey-theme-build.js', () => ({
     beginOdysseyJourneyThemeBuild: vi.fn(),
+    endOdysseyJourneyThemeBuild: vi.fn(),
+}));
+// The finale's own sequence is covered by its suites; here it answers only for a completed campaign.
+vi.mock('../../src/ui/odyssey/odyssey-campaign-finale.js', () => ({
+    showOdysseyCampaignFinale: vi.fn(async (mode, results) => (results.campaignCompleted ? fixture.finale : null)),
 }));
 vi.mock('../../src/core/game-modes/odyssey-physics-callbacks.js', () => ({
     prefersOdysseyReducedMotion: (mode) => mode.deps.settingsManager.get().reducedMotion === true,
@@ -200,7 +209,9 @@ describe('Odyssey journey flow', () => {
         fixture.overlays = [];
         fixture.surfaces = [];
         fixture.nextOverlay = null;
+        fixture.finale = null;
         vi.mocked(beginOdysseyJourneyThemeBuild).mockClear();
+        vi.mocked(endOdysseyJourneyThemeBuild).mockClear();
         vi.stubGlobal('document', { hidden: false, body: { appendChild: vi.fn() } });
         vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
@@ -230,10 +241,76 @@ describe('Odyssey journey flow', () => {
         session.levelId = 60;
         mode.levelRegistry.getNextLevel.mockReturnValue(null);
         expect(await showOdysseyFlowResults(mode, results, session)).toBe('map');
-        expect(mode._showDetailedLevelResults).toHaveBeenCalledWith(results, session);
+        expect(mode._showDetailedLevelResults).toHaveBeenCalledWith(results, session, { replay: true });
         expect(fixture.overlays).toHaveLength(0);
         expect(mode.transitionManager.prefetchLevelTheme).not.toHaveBeenCalled();
         expect(beginOdysseyJourneyThemeBuild).not.toHaveBeenCalled(); // no next orb, nothing to build
+    });
+
+    it('plays again from the ceremony: the sheet stays up for the retry veil and the built theme is let go', async () => {
+        const { mode, session } = createMode();
+        const pending = showOdysseyFlowResults(mode, results, session);
+        const modal = fixture.overlays[0];
+        expect(modal.options.canReplay).toBe(true);
+        modal.options.onChoose('replay');
+        modal.options.onChoose('next'); // a second choice from the same sheet changes nothing
+        const choice = await pending;
+        expect(choice.choice).toBe('replay');
+        expect(modal.dataset.replaying).toBe('true');
+        expect(modal.dispose).not.toHaveBeenCalled();
+        expect(mode._journeyFlowOperation).toBeUndefined();
+        expect(endOdysseyJourneyThemeBuild).toHaveBeenCalledWith(mode, { letGo: true });
+        // The restart lifts the sheet once its veil covers it (restartOdysseyLevelInPlace).
+        choice.sheet.remove();
+        expect(modal.dispose).toHaveBeenCalledOnce();
+    });
+
+    it('plays again from the detailed results, after the ceremony or on the last orb', async () => {
+        const { mode, session } = createMode();
+        const fromDetails = { choice: 'replay', sheet: { remove: vi.fn() } };
+        mode._showDetailedLevelResults.mockResolvedValueOnce(fromDetails);
+        const pending = showOdysseyFlowResults(mode, results, session);
+        fixture.overlays[0].options.onChoose('details');
+        expect(await pending).toBe(fromDetails);
+        expect(mode._showDetailedLevelResults).toHaveBeenCalledWith(results, session, { replay: true });
+        expect(endOdysseyJourneyThemeBuild).toHaveBeenCalledWith(mode, { letGo: true });
+
+        const last = createMode();
+        last.mode.levelRegistry.getNextLevel.mockReturnValue(null);
+        last.mode._showDetailedLevelResults.mockResolvedValueOnce(fromDetails);
+        expect(await showOdysseyFlowResults(last.mode, results, last.session)).toBe(fromDetails);
+    });
+
+    it('does not replay an attempt that was retired while its ceremony was open', async () => {
+        const { mode, session } = createMode();
+        const pending = showOdysseyFlowResults(mode, results, session);
+        const modal = fixture.overlays[0];
+        mode._activeLevelSession = null;
+        modal.options.onChoose('replay');
+        expect(await pending).toBe(false);
+        expect(modal.dispose).toHaveBeenCalledOnce();
+        expect(endOdysseyJourneyThemeBuild).not.toHaveBeenCalled();
+    });
+
+    it('leads the clear that completes the campaign into its ending, never into Play again', async () => {
+        const finished = { ...results, campaignCompleted: true };
+        const { mode, session } = createMode();
+        fixture.finale = 'map';
+        expect(await showOdysseyFlowResults(mode, finished, session)).toBe('map');
+        expect(fixture.overlays).toHaveLength(0);
+        expect(mode._showDetailedLevelResults).not.toHaveBeenCalled();
+        // Should the ending ever decline, the sheets that stand in for it still offer no replay.
+        fixture.finale = null;
+        const pending = showOdysseyFlowResults(mode, finished, session);
+        const modal = await vi.waitFor(() => {
+            if (!fixture.overlays[0]) throw new Error('the ceremony has not mounted yet');
+            return fixture.overlays[0];
+        });
+        expect(modal.options.canReplay).toBe(false);
+        modal.options.onChoose('details');
+        mode._showDetailedLevelResults.mockResolvedValueOnce(false);
+        expect(await pending).toBe(false);
+        expect(mode._showDetailedLevelResults).toHaveBeenCalledWith(finished, session, { replay: false });
     });
 
     it('passes the same collection receipt and reduced motion into manual final-orb results', async () => {

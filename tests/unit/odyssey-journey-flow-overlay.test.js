@@ -839,6 +839,57 @@ describe('Odyssey journey flow overlay', () => {
         modal.dispose();
     });
 
+    it('says under the stars what the clear did to the save and what the next star asks', () => {
+        const modal = createOverlay({
+            level: getLevelById(30),
+            nextLevel: getLevelById(31),
+            results: {
+                stars: 2, previousBestStars: null, cascades: 10, maxCascadeDepth: 3, combo: 3,
+                piecesPlaced: 85, bonuses: [false, false],
+            },
+        });
+        const notes = nodes(modal).find((node) => node.className === 'ody-flow__star-notes');
+        expect(notes.children.map((node) => [node.className, node.textContent])).toEqual([
+            ['ody-flow__star-notes__change', 'First clear'],
+            ['ody-flow__star-notes__next', 'Next star: Reach a 4-wave chain (you: 3) or Finish within 70 pieces (you: 85)'],
+        ]);
+        modal.dispose();
+    });
+
+    it('offers Play again while a star is missing: after the stay actions, on R once, never on a held key', () => {
+        const onChoose = vi.fn();
+        const modal = createOverlay({
+            onChoose, canReplay: true, results: { stars: 2, previousBestStars: null, bonuses: [false] },
+        });
+        const replay = action(modal, 'replay');
+        expect([replay.hidden, replay.textContent]).toEqual([false, 'Play again']);
+        const order = nodes(modal).map((node) => node.dataset.flowAction).filter(Boolean);
+        expect(order.indexOf('replay')).toBeGreaterThan(order.indexOf('pause'));
+        expect(order.indexOf('replay')).toBeLessThan(order.indexOf('details'));
+        const held = document.dispatch('keydown', { key: 'r', repeat: true });
+        expect(held.preventDefault).toHaveBeenCalledOnce();
+        document.dispatch('keydown', { key: 'r', ctrlKey: true });
+        expect(onChoose).not.toHaveBeenCalled();
+        document.dispatch('keydown', { key: 'R' });
+        expect(onChoose).toHaveBeenCalledExactlyOnceWith('replay');
+        document.dispatch('keydown', { key: 'r' });
+        replay.dispatch('click');
+        expect(onChoose).toHaveBeenCalledOnce();
+        modal.dispose();
+    });
+
+    it('keeps Play again away once every star is saved, and wherever it is not offered', () => {
+        const complete = createOverlay({ canReplay: true, results: { stars: 3, previousBestStars: 2 } });
+        expect(action(complete, 'replay').hidden).toBe(true);
+        complete.dispose();
+        const onChoose = vi.fn();
+        const notOffered = createOverlay({ onChoose, results: { stars: 1, previousBestStars: null } });
+        expect(action(notOffered, 'replay').hidden).toBe(true);
+        document.dispatch('keydown', { key: 'r' });
+        expect(onChoose).not.toHaveBeenCalled();
+        notOffered.dispose();
+    });
+
     it('traps Tab, holds auto-advance while navigating, and cancels via Escape', () => {
         const onChoose = vi.fn();
         const modal = createOverlay({ onChoose });

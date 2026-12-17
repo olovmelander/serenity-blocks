@@ -4,6 +4,8 @@ import {
 import steamService from '../../src/core/steam/steam-service.js';
 import { SteamLeaderboardPanel } from '../../src/ui/components/steam-leaderboard-panel.js';
 import { createResultsModal } from '../../src/ui/odyssey/ResultsModal.js';
+import { getLevelById } from '../../src/core/odyssey/data/levels.js';
+import { SHEETS } from '../../src/ui/sheet-input.js';
 
 function createElement(tagName) {
     return {
@@ -294,6 +296,69 @@ describe('Odyssey results modal compatibility', () => {
         expect(release.preventDefault).not.toHaveBeenCalled();
         expect(onClose).not.toHaveBeenCalled();
         expect(document.removeEventListener).toHaveBeenCalledWith('keyup', handler, true);
+    });
+
+    it('offers Play again only when asked; Continue stays first and closes as before', () => {
+        const onClose = vi.fn();
+        const modal = createModal({ includeLegacyResults: false, onClose });
+        expect(findByClass(modal, 'sb-btn')).toBeNull();
+        const handler = document.addEventListener.mock.calls.find(([name]) => name === 'keydown')[1];
+        handler({ key: 'r', preventDefault: vi.fn(), stopPropagation: vi.fn() });
+        expect(onClose).not.toHaveBeenCalled();
+        const button = findByClass(modal, 'sb-btn sb-btn--primary');
+        button.addEventListener.mock.calls.find(([name]) => name === 'click')[1]();
+        expect(onClose).toHaveBeenCalledExactlyOnceWith('continue');
+        expect(modal.remove).toHaveBeenCalledOnce();
+    });
+
+    it('plays again on R once, ignoring a held key, and leaves the sheet up for the retry veil', () => {
+        const onClose = vi.fn();
+        const modal = createModal({ includeLegacyResults: false, onClose, offerReplay: true });
+        const [primary, replay] = findByClass(modal, 'sb-ody-actions').children;
+        expect([primary.className, primary.textContent]).toEqual(['sb-btn sb-btn--primary', 'Continue']);
+        expect([replay.className, replay.textContent]).toEqual(['sb-btn', 'Play again']);
+        const handler = document.addEventListener.mock.calls.find(([name]) => name === 'keydown')[1];
+        const held = { key: 'r', repeat: true, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+        handler(held);
+        expect(held.preventDefault).toHaveBeenCalledOnce();
+        expect(onClose).not.toHaveBeenCalled();
+        handler({ key: 'R', preventDefault: vi.fn(), stopPropagation: vi.fn() });
+        expect(onClose).toHaveBeenCalledExactlyOnceWith('replay');
+        // The restart lifts the sheet once its veil covers it; its keys are let go at once.
+        expect(modal.remove).not.toHaveBeenCalled();
+        expect(document.removeEventListener).toHaveBeenCalledWith('keydown', handler, true);
+        replay.addEventListener.mock.calls.find(([name]) => name === 'click')[1]();
+        primary.addEventListener.mock.calls.find(([name]) => name === 'click')[1]();
+        expect(onClose).toHaveBeenCalledOnce();
+        modal.dispose();
+        expect(modal.remove).toHaveBeenCalledOnce();
+    });
+
+    it('names its actions for sheet input: Escape and B continue, and never play again', () => {
+        const sheet = SHEETS.find((entry) => entry.name === 'odysseyResults');
+        expect(sheet.backSelector).toBe('[data-results-action="continue"]');
+        expect(sheet.focus).toEqual([sheet.backSelector]);
+        document.createElement = vi.fn((tagName) => ({ ...createElement(tagName), dataset: {} }));
+        const modal = createModal({ includeLegacyResults: false, offerReplay: true });
+        expect(findByClass(modal, 'sb-ody-actions').children.map((node) => node.dataset.resultsAction))
+            .toEqual(['continue', 'replay']);
+    });
+
+    it("says what the clear did to the save and lists every goal with the attempt's figures", () => {
+        const modal = createModal({
+            includeLegacyResults: false,
+            levelConfig: getLevelById(30),
+            results: {
+                lines: 0, score: 0, stars: 2, time: 61, previousBestStars: 1, bestStars: 2, cascades: 10,
+                maxCascadeDepth: 3, combo: 3, piecesPlaced: 85, bonuses: [false, false],
+            },
+        });
+        expect(findByClass(modal, 'sb-ody-change').textContent).toBe('New best: 2 stars (was 1)');
+        const goals = findByClass(modal, 'sb-ody-goals');
+        expect(goals.ariaLabel).toBe('Goals this attempt');
+        const markup = collectMarkup(goals);
+        ['Star goals', 'Clear + 3-wave chain', 'Earn either bonus', 'Finish within 70 pieces', 'You: 85']
+            .forEach((words) => expect(markup).toContain(words));
     });
 
     it('disposes cancellation once without a player callback or later focus', () => {

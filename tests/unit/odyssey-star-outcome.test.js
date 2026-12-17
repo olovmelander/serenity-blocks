@@ -5,7 +5,8 @@ import { LEVEL_CONFIGS, getLevelById } from '../../src/core/odyssey/data/levels.
 import {
     describeOdysseyStarOutcome, formatOdysseyBonusObjective, formatOdysseyNextStar, formatOdysseyStarCondition,
 } from '../../src/ui/odyssey/objective-copy.js';
-import { createOdysseyStarNotes } from '../../src/ui/odyssey/odyssey-star-notes.js';
+import { createOdysseyGoalBreakdown, createOdysseyStarNotes } from '../../src/ui/odyssey/odyssey-star-notes.js';
+import { describeOdysseyOrbOutcome } from '../../src/ui/odyssey/odyssey-outcome-goals.js';
 import { ODYSSEY_STAR_SVG } from '../../src/ui/odyssey/odyssey-orb-art.js';
 import { describeOdysseyOrbKind, renderOdysseyLevelPanel } from '../../src/ui/odyssey/odyssey-level-panel.js';
 import { getOdysseyLevelBriefing } from '../../src/ui/odyssey/odyssey-level-briefing.js';
@@ -188,7 +189,7 @@ describe('Odyssey bonus goals and the stars that ask for them', () => {
     });
 });
 
-describe('Odyssey star notes list', () => {
+describe('Odyssey outcome sheets: the ceremony notes and the results breakdown', () => {
     beforeEach(() => {
         vi.stubGlobal('document', { createElement: (tagName) => createNode(tagName) });
     });
@@ -196,43 +197,91 @@ describe('Odyssey star notes list', () => {
         vi.unstubAllGlobals();
     });
 
-    it('lists the three goals with earned marks and ends on the next-star line that sets the reading beat', () => {
-        const notes = createOdysseyStarNotes(getLevelById(1), {
-            stars: 2, lines: 23, time: 80, bonuses: [false],
-        }, { className: 'ody-flow__star-notes' });
-        expect(notes.list.className).toBe('ody-flow__star-notes');
-        expect(notes.list.ariaLabel).toBe('Star goals');
-        expect(notes.list.children).toHaveLength(4);
-        expect(notes.list.children.map((item) => item.className)).toEqual([
-            'ody-flow__star-notes__tier is-earned',
-            'ody-flow__star-notes__tier is-earned',
-            'ody-flow__star-notes__tier',
-            'ody-flow__star-notes__next',
+    // Nimbus Veil's first clear at two stars, as the evaluator recorded it.
+    const firstClear = {
+        stars: 2, previousBestStars: null, bestStars: 2, cascades: 10, maxCascadeDepth: 3, combo: 3,
+        piecesPlaced: 85, bonuses: [false, false],
+    };
+    const outcome = (results) => describeOdysseyOrbOutcome(getLevelById(30), results);
+
+    it("says what the clear did to the save, then the next star in the attempt's figures, all read", () => {
+        const notes = createOdysseyStarNotes(outcome(firstClear), { className: 'ody-flow__star-notes' });
+        expect(notes.node.className).toBe('ody-flow__star-notes');
+        expect(notes.node.children.map((node) => [node.tagName, node.className, node.textContent])).toEqual([
+            ['p', 'ody-flow__star-notes__change', 'First clear'],
+            ['p', 'ody-flow__star-notes__next',
+                'Next star: Reach a 4-wave chain (you: 3) or Finish within 70 pieces (you: 85)'],
         ]);
-        expect(notes.list.children.map((item) => item.dataset.earned)).toEqual(['true', 'true', 'false', undefined]);
-        expect(notes.list.children[0].ariaLabel).toBe('Clear the orb: earned');
-        expect(notes.list.children[2].ariaLabel).toBe('20 lines + Under 1:05 + No single-line clears: not earned');
-        // Each goal is led by Odyssey's one star: gold when earned, the line when not.
-        expect(notes.list.children.slice(0, 3).map((item) => item.children[0].className)).toEqual([
-            'ody-flow__star-notes__glyph sb-ody-star is-earned',
-            'ody-flow__star-notes__glyph sb-ody-star is-earned',
-            'ody-flow__star-notes__glyph sb-ody-star',
-        ]);
-        expect(notes.list.children[2].children[0].innerHTML).toBe(ODYSSEY_STAR_SVG);
-        expect(texts(notes.list.children[2])).toEqual(['', '20 lines + Under 1:05 + No single-line clears']);
-        expect(notes.list.children[3].textContent)
-            .toBe('Next star: Under 1:05 (you: 1:20) · No single-line clears');
-        expect(notes.words).toHaveLength(4);
-        expect(notes.readingWords).toEqual([notes.list.children[3].textContent]);
+        expect(notes.node.children[0].dataset.change).toBe('first');
+        expect(notes.node.children[1].dataset.next).toBe('star');
+        // Both lines are read, so both count toward the ceremony's reading time.
+        expect(notes.words).toEqual(texts(notes.node));
     });
 
-    it('renders nothing without star goals or results, and tolerates a DOM stub without dataset', () => {
-        expect(createOdysseyStarNotes({ name: 'Clockwork Garden' }, { stars: 2 })).toBeNull();
-        expect(createOdysseyStarNotes(getLevelById(1), null)).toBeNull();
+    it('closes on the full set, keeps to the best on a weaker replay, and tolerates a DOM stub without dataset', () => {
+        const better = createOdysseyStarNotes(outcome({
+            ...firstClear, stars: 3, previousBestStars: 2, bestStars: 3, maxCascadeDepth: 4, bonuses: [true, false],
+        }));
+        expect(better.node.className).toBe('ody-star-notes');
+        expect(texts(better.node)).toEqual(['New best: 3 stars (was 2)', 'All three stars earned.']);
+        expect(better.node.children[1].dataset.next).toBe('complete');
+        const weaker = createOdysseyStarNotes(outcome({
+            ...firstClear, stars: 1, previousBestStars: 3, bestStars: 3, maxCascadeDepth: 2, combo: 2,
+        }));
+        expect(texts(weaker.node)).toEqual(['Your best stays 3 stars']);
+        expect(createOdysseyStarNotes(null)).toBeNull();
+        expect(createOdysseyStarNotes({ change: null, nextText: null })).toBeNull();
         vi.stubGlobal('document', { createElement: (tagName) => createNode(tagName, { withDataset: false }) });
-        const notes = createOdysseyStarNotes(getLevelById(2), { stars: 3 });
-        expect(notes.list.className).toBe('ody-star-notes');
-        expect(notes.list.children[3].textContent).toBe('All three stars earned.');
+        expect(texts(createOdysseyStarNotes(outcome(firstClear)).node)[0]).toBe('First clear');
+    });
+
+    it("lists every goal on the results sheet in the HUD's words and order, earned or missed, with figures", () => {
+        const breakdown = createOdysseyGoalBreakdown(outcome(firstClear));
+        expect(breakdown.className).toBe('sb-ody-goals');
+        expect(breakdown.ariaLabel).toBe('Goals this attempt');
+        const [starLabel, stars, bonusLabel, bonuses] = breakdown.children;
+        expect([starLabel.textContent, bonusLabel.textContent]).toEqual(['Star goals', 'Earn either bonus']);
+        expect(stars.tagName).toBe('ol');
+        expect(stars.children.map((row) => row.dataset.state)).toEqual(['earned', 'earned', 'missed']);
+        expect(stars.children.map((row) => row.ariaLabel)).toEqual([
+            '1 star: Clear the orb. Earned.',
+            '2 stars: Clear + 3-wave chain. Earned.',
+            '3 stars: Two stars + 1 bonus. Missed. No bonus earned.',
+        ]);
+        // Odyssey's one star leads each row, gold once earned, as on the HUD's star rows.
+        expect(stars.children.map((row) => row.children[0].className)).toEqual([
+            'sb-ody-goals__mark sb-ody-star is-earned',
+            'sb-ody-goals__mark sb-ody-star is-earned',
+            'sb-ody-goals__mark sb-ody-star',
+        ]);
+        expect(stars.children[2].children[0].innerHTML).toBe(ODYSSEY_STAR_SVG);
+        expect(texts(stars.children[2].children[2])).toEqual(['Two stars + 1 bonus', 'No bonus earned']);
+        expect(stars.children[2].children[3].textContent).toBe('Missed');
+        expect(bonuses.className).toBe('sb-ody-goals__list sb-ody-goals__list--bonus');
+        expect(bonuses.children.map((row) => row.ariaLabel)).toEqual([
+            'Reach a 4-wave chain. Missed. You: 3',
+            'Finish within 70 pieces. Missed. You: 85',
+        ]);
+    });
+
+    it('ticks an achieved bonus as the HUD does, and leaves out what it cannot know', () => {
+        const achieved = createOdysseyGoalBreakdown(outcome({
+            ...firstClear, stars: 3, previousBestStars: 2, maxCascadeDepth: 4, bonuses: [true, false],
+        })).children[3].children[0];
+        expect(achieved.className).toBe('sb-ody-goals__row is-earned');
+        expect(achieved.dataset.state).toBe('earned');
+        expect(achieved.children[0].innerHTML).toContain('<svg');
+        expect(achieved.children[2].textContent).toBe('Achieved');
+        expect(achieved.ariaLabel).toBe('Reach a 4-wave chain. Achieved. You: 4');
+        // No recorded flags or figures: the goal alone, with no verdict.
+        const unknown = createOdysseyGoalBreakdown(outcome({ stars: 1 })).children[3].children;
+        expect(unknown.map((row) => row.dataset.state)).toEqual(['unknown', 'unknown']);
+        expect(unknown[0].children).toHaveLength(2);
+        expect(unknown[0].ariaLabel).toBe('Reach a 4-wave chain');
+        // A duel has no bonus goals: its stars only.
+        expect(createOdysseyGoalBreakdown(describeOdysseyOrbOutcome(getLevelById(5), { stars: 1 })).children)
+            .toHaveLength(2);
+        expect(createOdysseyGoalBreakdown(null)).toBeNull();
     });
 });
 

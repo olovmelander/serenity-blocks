@@ -84,18 +84,29 @@ export function renderOdysseyCharmHeader(
 }
 
 /**
- * The ceremony's line for what the clear left: "Found: Tide · Hearth", and, for the first charm
- * of the journey, how to use it. Null when the clear left nothing.
+ * The ceremony's line for what the clear left: "Found: Tide · Hearth", a repeat counted as the
+ * bag counts it ("Hearth ×2"), and, for the first charms of the journey, the key for each.
+ * Null when the clear left nothing. `ids` holds each charm once (one icon each).
  * @param {{ charmsFound?: string[], charmsFirstFound?: boolean } | null} results
  * @returns {{ text: string, hint: string | null, ids: string[], words: string[] } | null}
  */
 export function describeOdysseyCharmsFound(results) {
     const found = describeOdysseyCharms(results?.charmsFound);
     if (!found.length) return null;
-    const text = `Found: ${found.map((charm) => charm.name).join(' · ')}`;
-    const hint = results?.charmsFirstFound ? `Press ${found[0].key} during an orb to use it.` : null;
+    const kinds = [];
+    found.forEach((charm) => {
+        const kind = kinds.find((entry) => entry.charm.id === charm.id);
+        if (kind) kind.count += 1;
+        else kinds.push({ charm, count: 1 });
+    });
+    const names = kinds.map(({ charm, count }) => (count > 1 ? `${charm.name} ×${count}` : charm.name));
+    const text = `Found: ${names.join(' · ')}`;
+    const keys = kinds.map(({ charm }) => charm.key).sort();
+    const hint = results?.charmsFirstFound
+        ? `Press ${keys.join(' or ')} during an orb to use ${found.length > 1 ? 'one' : 'it'}.`
+        : null;
     return {
-        text, hint, ids: found.map((charm) => charm.id), words: hint ? [text, hint] : [text],
+        text, hint, ids: kinds.map(({ charm }) => charm.id), words: hint ? [text, hint] : [text],
     };
 }
 

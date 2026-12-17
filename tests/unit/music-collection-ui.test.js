@@ -8,14 +8,17 @@ import { THEME_MUSIC_CATALOG } from '../../src/core/progression/theme-music-cata
 import { looseNode, targetMatching } from './helpers/loose-dom.js';
 
 function harness({
-    owned = ['forest'], active = true, context = {}, developmentUnlockAll = false,
+    owned = ['forest'], active = true, context = {}, developmentUnlockAll = false, fresh = [],
 } = {}) {
     const ownedIds = new Set(owned);
+    /** Worlds collected but not yet looked at in Themes (the service's isNew). */
+    const freshIds = new Set(fresh);
     let notify;
     const unsubscribe = vi.fn();
     const collection = {
         getThemeStatus: (id) => ({
             owned: developmentUnlockAll || ownedIds.has(id),
+            isNew: ownedIds.has(id) && freshIds.has(id),
             ...(developmentUnlockAll && !ownedIds.has(id) ? { developmentAccess: true } : {}),
             requirement: { label: 'Complete Odyssey orb 1 · Ashen Dawn.' },
         }),
@@ -39,7 +42,7 @@ function harness({
     const view = new MusicCollectionView(tab, collection, context);
     tab.collectionView = view;
     return {
-        tab, view, collection, ownedIds, notify: () => notify(), unsubscribe,
+        tab, view, collection, ownedIds, freshIds, notify: () => notify(), unsubscribe,
     };
 }
 
@@ -198,6 +201,31 @@ describe('the theme-linked soundtrack collection', () => {
         back();
         expect(hub.hide).toHaveBeenCalledOnce();
         abortController.abort();
+    });
+
+    it('marks a song new while its world is new in Themes, and only then', () => {
+        const {
+            tab, view, freshIds, notify,
+        } = harness({ owned: ['forest', 'cinder-drift'], fresh: ['cinder-drift'] });
+        const rowFor = (html, key) => html.split('<button').find((part) => part.includes(`data-track="${key}"`));
+        const rows = tab.renderPlaylist();
+        expect(rowFor(rows, 'CinderDrift')).toContain('playlist-item is-new');
+        expect(rowFor(rows, 'CinderDrift')).toContain('Cinder Drift · <span class="playlist-item-new">New</span>');
+        expect(rowFor(rows, 'EchoesOfTheSoul')).not.toContain('is-new');
+        expect(rowFor(rows, 'EchoesOfTheSoul')).toContain(' · Collected');
+        expect(tab.getTrackMeta('CinderDrift')).toBe('Cinder Drift · New in your collection');
+        view.showDetails('CinderDrift', { focus: false });
+        const detail = tab.container.querySelector('.music-collection-detail');
+        expect(detail.innerHTML).toContain('<p class="sb-eyebrow">New in your collection</p>');
+
+        // Looked at in Themes: one receipt, so the song is simply collected here too.
+        freshIds.delete('cinder-drift');
+        notify();
+        const playlist = tab.container.querySelector('#playlist-container').innerHTML;
+        expect(rowFor(playlist, 'CinderDrift')).not.toContain('is-new');
+        expect(rowFor(playlist, 'CinderDrift')).toContain('Cinder Drift · Collected');
+        expect(tab.getTrackMeta('CinderDrift')).toBe('Cinder Drift · Collected');
+        expect(detail.innerHTML).toContain('<p class="sb-eyebrow">Collected</p>');
     });
 
     it('does not call temporary Odyssey music collected or permit selecting it', () => {

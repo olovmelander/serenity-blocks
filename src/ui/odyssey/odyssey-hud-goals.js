@@ -2,7 +2,7 @@
  * Wording and status on the live rail. The evaluator owns bonus eligibility and the
  * awarded stars. A limit met so far can still be missed.
  */
-import { formatOdysseyClock, formatOdysseyStarCondition } from './objective-copy.js';
+import { formatOdysseyBonusObjective, formatOdysseyClock, formatOdysseyStarCondition } from './objective-copy.js';
 
 const BONUS_METRICS = {
     'max-cascade-depth': 'maxCascadeDepth', combo: 'combo', cascade: 'cascades', 'quad-count': 'quads',
@@ -50,6 +50,13 @@ export function hudBonusHeading(level) {
     const { bonuses } = level.victory;
     const required = Math.max(...Object.values(level.stars || {}).map((tier) => tier?.bonuses || 0));
     return bonuses?.length === 2 && required === 1 ? 'Earn either bonus' : 'Bonus goals';
+}
+
+/** A bonus goal as the rail names it; the outcome sheets repeat these words. */
+export function hudBonusText(bonus) {
+    return bonus?.type === 'max-cascade-depth'
+        ? `Reach a ${bonus.target}-wave chain`
+        : formatOdysseyBonusObjective(bonus);
 }
 
 export function hudBonusStatus(bonus, eligible, settled) {

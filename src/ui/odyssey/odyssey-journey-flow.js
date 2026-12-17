@@ -1,7 +1,7 @@
 /* eslint-disable no-await-in-loop -- A player-controlled pause must settle before the next lifecycle step. */
 import { createJourneyFlowOverlay } from './JourneyFlowOverlay.js';
 import { showOdysseyCampaignFinale } from './odyssey-campaign-finale.js';
-import { beginOdysseyJourneyThemeBuild } from './odyssey-journey-theme-build.js';
+import { beginOdysseyJourneyThemeBuild, endOdysseyJourneyThemeBuild } from './odyssey-journey-theme-build.js';
 import { mountOdysseyOutcome } from './odyssey-outcome-owner.js';
 import { COVERED_ENTRY_BUILD_BUDGET_MS, createCinematicLoadingSurface } from '../cinematic-loading-surface.js';
 import { canWriteLegacySimulationResults } from '../../core/game-modes/single-player-result-compatibility.js';
@@ -60,6 +60,25 @@ export function summarizeOdysseyChapter(mode, chapterId) {
     };
 }
 
+/**
+ * Play again from a clear's sheet. The clear is already banked (odyssey-completion.js saves it
+ * before any sheet); the sheet stays up until the retry veil covers it, and the restart then
+ * goes through the attempt's own lifecycle (restartOdysseyLevelInPlace), as a failure's Retry.
+ * @param {{ dispose?: () => void }} sheet the ceremony or the results sheet the choice came from
+ */
+export function odysseyReplayChoice(sheet) {
+    return { choice: 'replay', sheet: { remove: () => sheet.dispose?.() } };
+}
+
+export function isOdysseyReplayChoice(choice) {
+    return choice?.choice === 'replay';
+}
+
+/** The clear that completes the campaign leads into its ending, never into Play again. */
+function offersReplay(results) {
+    return results?.campaignCompleted !== true;
+}
+
 function mountCompletion(mode, results, session, nextLevel, autoContinue) {
     const { retirementGeneration } = session;
     const level = session.levelConfig;
@@ -74,6 +93,7 @@ function mountCompletion(mode, results, session, nextLevel, autoContinue) {
             fromChapter: level?.chapter !== nextLevel.chapter ? mode.levelRegistry.getChapter(level?.chapter) : null,
             results,
             autoContinue,
+            canReplay: offersReplay(results),
             entrance: results?.showpiece ? 'afterglow' : 'direct',
             nowPlaying: Boolean(results?.themeUnlock?.persisted)
                 && isOdysseyRewardSongAudible(mode, level?.theme?.primary),
@@ -81,7 +101,14 @@ function mountCompletion(mode, results, session, nextLevel, autoContinue) {
             onChoose: (choice) => {
                 if (settled) return;
                 settled = true;
-                if (choice === 'next' && mode._isLevelSessionCurrent(session, retirementGeneration)) {
+                const current = mode._isLevelSessionCurrent(session, retirementGeneration);
+                if (choice === 'replay' && current) {
+                    // The ceremony fades while the retry veil rises beneath it (odyssey-flow.css).
+                    modal.dataset.replaying = 'true';
+                    resolve(odysseyReplayChoice(modal));
+                    return;
+                }
+                if (choice === 'next' && current) {
                     const operation = createOperation(mode, nextLevel);
                     operation.modal = modal;
                     operation.completionSession = session;
@@ -111,9 +138,11 @@ export async function showOdysseyFlowResults(mode, results, session) {
         if (finale !== null) return finale;
     }
     const nextLevel = getOdysseyFlowDestination(mode, session);
+    const replay = offersReplay(results);
     if (!nextLevel) {
-        const outcome = await mode._showDetailedLevelResults(presentedResults, session);
-        return outcome === false ? false : 'map';
+        const outcome = await mode._showDetailedLevelResults(presentedResults, session, { replay });
+        if (outcome === false) return false;
+        return isOdysseyReplayChoice(outcome) ? outcome : 'map';
     }
     mode._cleanupOdysseyHUD();
     mode._cleanupMinimap();
@@ -123,12 +152,19 @@ export async function showOdysseyFlowResults(mode, results, session) {
     const { retirementGeneration } = session;
     let autoContinue = mode.deps.settingsManager?.get?.()?.odysseyAutoContinue !== false
         && session.isReplay !== true;
+    // Play again never rides on to the next orb: the theme built behind the sheet is let go.
+    const replaying = (choice) => {
+        endOdysseyJourneyThemeBuild(mode, { letGo: true });
+        return choice;
+    };
     while (mode._isLevelSessionCurrent(session, retirementGeneration)) {
         const choice = await mountCompletion(mode, presentedResults, session, nextLevel, autoContinue);
         if (!mode._isLevelSessionCurrent(session, retirementGeneration) || choice === false) return false;
+        if (isOdysseyReplayChoice(choice)) return replaying(choice);
         if (choice !== 'details') return choice === 'next' ? 'next' : 'map';
-        const outcome = await mode._showDetailedLevelResults(presentedResults, session);
+        const outcome = await mode._showDetailedLevelResults(presentedResults, session, { replay });
         if (outcome === false || !mode._isLevelSessionCurrent(session, retirementGeneration)) return false;
+        if (isOdysseyReplayChoice(outcome)) return replaying(outcome);
         // Reading results is a deliberate pause: never restart its automatic countdown.
         autoContinue = false;
     }

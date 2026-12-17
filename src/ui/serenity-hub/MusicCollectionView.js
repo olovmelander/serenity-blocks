@@ -13,6 +13,8 @@ export function getMusicCollectionState(trackKey, collection) {
     return {
         themeId,
         owned: status ? status.owned : !collection,
+        // New while its world is new in Themes (until looked at there): one receipt, one word.
+        isNew: Boolean(status?.isNew),
         developmentAccess: Boolean(status?.developmentAccess),
         themeName: getThemeMeta(themeId)?.displayName || '',
         requirement: status?.requirement?.label || 'Continue Odyssey to collect this song.',
@@ -60,9 +62,15 @@ export class MusicCollectionView {
 
     renderRowCopy(trackKey) {
         const state = this.state(trackKey);
-        return `<span class="playlist-item-collection">${state.owned
-            ? `${escapeHtml(state.themeName)} · ${state.developmentAccess ? 'Development access' : 'Collected'}`
-            : `Locked · ${escapeHtml(state.requirement)}`}</span>`;
+        let copy = `Locked · ${escapeHtml(state.requirement)}`;
+        if (state.owned) {
+            let standing = 'Collected';
+            if (state.developmentAccess) standing = 'Development access';
+            // Just brought home by an orb: the gold word its world's card wears in Themes.
+            else if (state.isNew) standing = '<span class="playlist-item-new">New</span>';
+            copy = `${escapeHtml(state.themeName)} · ${standing}`;
+        }
+        return `<span class="playlist-item-collection">${copy}</span>`;
     }
 
     rowIcon(trackKey) { return this.state(trackKey).owned ? '' : THEME_LOCK_ICON; }
@@ -112,7 +120,8 @@ export class MusicCollectionView {
         const route = this.getRouteAvailability();
         this.inspectedTrack = trackKey;
         detail.hidden = false;
-        let eyebrow = state.owned ? 'Collected' : 'A song to discover';
+        let eyebrow = 'A song to discover';
+        if (state.owned) eyebrow = state.isNew ? 'New in your collection' : 'Collected';
         let copy = state.owned ? `Yours with ${state.themeName}. Choose this song below to listen.`
             : `${state.requirement} Unlock ${state.themeName} and its song together.`;
         if (state.developmentAccess) {

@@ -39,6 +39,8 @@
     --sb-text-faint: var(--ody-ink-faint);
 }
 .ody-flow [hidden] { display: none !important; }
+/* Play again: the ceremony fades while the retry veil rises beneath it (odyssey-journey-flow.js). */
+.ody-flow[data-replaying='true'] { opacity: 0; pointer-events: none; transition-duration: 240ms; }
 
 /* Two scrim layers fade between states instead of cutting: ::before dims, ::after frames. */
 .ody-flow::before,
@@ -179,28 +181,29 @@
 .ody-flow__stars { display: flex; justify-content: center; gap: 10px; margin: 0; font-size: 22px; line-height: 1; }
 .ody-flow__stars span { display: inline-block; }
 .ody-flow__tally { margin: 0; color: #c8c0d7; font-size: 0.82rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
-/* Why these stars: the three goals, earned ones lit, then the next star's shortfall. */
+/* What the clear did to the save (a first clear or a new best in gold, a match quieter), then the
+   next star and what this attempt was short of it in its own numbers. Every goal is on the
+   results sheet, in the HUD's order (odyssey-outcome.css .sb-ody-goals). */
 .ody-flow__star-notes {
-    list-style: none;
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 4px 16px;
-    max-width: 54ch;
-    margin: 6px auto 0;
-    padding: 0;
-    color: #8f88a3;
-    font-size: 0.78rem;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    max-width: 58ch;
+    margin: 8px auto 0;
+    font-size: 0.8rem;
     line-height: 1.5;
+    text-wrap: balance;
 }
-/* Each goal is one run of text led by its star, so a goal that wraps keeps its star on its first
-   line beside its first word. (As a flex item its text stretched to the row and stranded the star
-   at the panel's left edge, as the old "·" did.) */
-.ody-flow__star-notes__tier { display: block; max-width: 100%; }
-.ody-flow__star-notes__tier.is-earned { color: #e9dcc2; }
-/* Each goal's star: Odyssey's one star, gold once that goal is earned. */
-.ody-flow__star-notes__glyph { margin-right: 6px; font-size: 0.95em; }
-.ody-flow__star-notes__next { flex-basis: 100%; margin-top: 2px; color: #c8c0d7; font-variant-numeric: tabular-nums; }
+.ody-flow__star-notes p { margin: 0; }
+.ody-flow__star-notes__change {
+    color: #c8c0d7;
+    font: 600 0.66rem / 1.5 var(--sb-font-display, sans-serif);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+.ody-flow__star-notes__change:is([data-change='first'], [data-change='improved']) { color: var(--sb-gold, #f3c969); }
+.ody-flow__star-notes__next { color: #e3dbe9; font-variant-numeric: tabular-nums; }
 .ody-flow__next { display: block; }
 .ody-flow__next-label {
     margin: 0 0 6px;
@@ -423,7 +426,11 @@
 .ody-flow[data-layout='ceremony'] .ody-flow__destination { margin-top: 4px; }
 .ody-flow[data-layout='ceremony'] .ody-flow__changes { margin-top: 6px; font-size: 0.8rem; }
 .ody-flow[data-layout='ceremony'] .ody-flow__status { margin-top: 12px; }
-.ody-flow[data-layout='ceremony'] .ody-flow__actions { margin-top: 12px; }
+/* Up to five choices keep one line: the row may reach past the copy's column (never the window). */
+.ody-flow[data-layout='ceremony'] .ody-flow__actions {
+    margin-top: 12px;
+    margin-inline: min(0px, calc((100% - min(100vw - 48px, 940px)) / 2));
+}
 .ody-flow[data-layout='ceremony'] .ody-flow__preference { margin-top: 8px; }
 .ody-flow[data-layout='ceremony'] .ody-flow__orb-label { display: none; }
 .ody-flow[data-layout='ceremony'][data-crosses-chapter='true'] .ody-flow__orb-label { display: block; }
@@ -1642,9 +1649,22 @@ html.sb-reduce-flashing .ody-theme-reward--ceremony .ody-theme-reward__sparks { 
 /* Phones: a smaller artwork, and the next orb's rules wait for the journey's briefing (and the
    HUD), so the reward, the next orb and every control fit and the flow carries on. */
 @media (max-width: 560px) and (max-height: 900px) {
-    .ody-theme-reward--ceremony { gap: 10px; padding: 16px 16px 14px; margin-block: 10px 12px; }
-    .ody-theme-reward--ceremony .ody-theme-reward__art { width: 80px; height: 80px; }
-    .ody-theme-reward--ceremony .ody-theme-reward__seal { font-size: 30px; }
+    /* The artwork beside the words, as on a wide screen: the card stays a reward, at half the
+       height. (Doubled class: the phone rule for every reward card below must not undo it.) */
+    .ody-theme-reward.ody-theme-reward--ceremony {
+        flex-direction: row;
+        align-items: center;
+        text-align: left;
+        gap: 14px;
+        padding: 14px 16px 12px 14px;
+        margin-block: 10px 12px;
+    }
+    .ody-theme-reward--ceremony .ody-theme-reward__art { width: 64px; height: 64px; }
+    .ody-theme-reward--ceremony .ody-theme-reward__seal { font-size: 26px; }
+    .ody-theme-reward--ceremony .ody-theme-reward__name { font-size: 1.3rem; }
+    .ody-theme-reward--ceremony .ody-theme-reward__song { justify-content: flex-start; margin-top: 6px; }
+    .ody-theme-reward--ceremony .ody-theme-reward__song-note { margin-left: 28px; }
+    .ody-theme-reward--ceremony .ody-theme-reward__meter { margin-top: 8px; }
     .ody-flow[data-layout='ceremony'] .ody-flow__changes { display: none; }
 }
 @media (max-width: 480px) {
