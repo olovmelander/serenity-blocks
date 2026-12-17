@@ -31,14 +31,20 @@ function positiveNumber(value) {
     return Number.isFinite(value) && value > 0 ? value : null;
 }
 
+/** An orb's time limit as its rule: "Reach the goal within 4:30." Null without one. */
+export function describeOdysseyDeadline(seconds) {
+    const whole = Math.round(Number(seconds));
+    if (!(whole > 0)) return null;
+    const minutes = Math.floor(whole / 60);
+    const remainder = String(whole % 60).padStart(2, '0');
+    const duration = whole < 60 ? `${whole} seconds` : `${minutes}:${remainder}`;
+    return `Reach the goal within ${duration}.`;
+}
+
 function getDeadline(level) {
     const failure = level?.victory?.failure;
     const seconds = failure?.type === 'time' ? positiveNumber(failure.value) : null;
-    if (seconds === null) return null;
-    const minutes = Math.floor(seconds / 60);
-    const remainder = String(seconds % 60).padStart(2, '0');
-    const duration = seconds < 60 ? `${seconds} seconds` : `${minutes}:${remainder}`;
-    return `Reach the goal within ${duration}.`;
+    return seconds === null ? null : describeOdysseyDeadline(seconds);
 }
 
 function getBoard(level) {

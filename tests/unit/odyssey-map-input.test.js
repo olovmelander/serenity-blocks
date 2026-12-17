@@ -86,6 +86,24 @@ describe('Odyssey map travel by keys and pad', () => {
         expect(moveOdysseyMapSelection(mode, 'next')).toBeNull();
     });
 
+    it('lands on the opening flight\'s orb when a step cuts the flight short', () => {
+        // A saved journey opens with a flight from orb 1 to the player's orb (odyssey-opening-sweep.js).
+        // A step forward used to be counted from that orb and landed on the locked one beside it.
+        for (const move of ['next', 'previous', 'next-chapter', 'previous-chapter']) {
+            const mode = createMode({ _openingFlightTo: 4 });
+            expect(moveOdysseyMapSelection(mode, move)).toBe(4);
+            expect(mode.boardController.selectLevel).toHaveBeenCalledWith(4);
+            // The flight is over: the next step is an ordinary one.
+            expect(mode._openingFlightTo).toBeNull();
+            mode.selectedLevelId = 4;
+            expect(moveOdysseyMapSelection(mode, 'previous')).toBe(3);
+        }
+        // A place asked for by name is where the map goes, flight or not.
+        const mode = createMode({ _openingFlightTo: 4 });
+        expect(moveOdysseyMapSelection(mode, 'first')).toBe(1);
+        expect(moveOdysseyMapSelection(mode, 'chapter', 3)).toBe(CHAPTER_STARTS[2]);
+    });
+
     it('steps on from the orb the map is headed to, before its focus has settled', () => {
         // Audit 2026-10-18: the mode hears of a selection only when its ~0.8 s focus ends, so
         // held or quick keys stepped again from the same orb and moved one orb in all.

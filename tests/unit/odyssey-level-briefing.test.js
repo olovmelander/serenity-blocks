@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { LEVEL_CONFIGS, getLevelById } from '../../src/core/odyssey/data/levels.js';
-import { getOdysseyLevelBriefing } from '../../src/ui/odyssey/odyssey-level-briefing.js';
+import { describeOdysseyDeadline, getOdysseyLevelBriefing } from '../../src/ui/odyssey/odyssey-level-briefing.js';
 
 const briefing = (next, previous) => getOdysseyLevelBriefing(getLevelById(next), getLevelById(previous));
+
+describe('an orb\'s time limit as its rule', () => {
+    it('reads the limit as it stands, in seconds under a minute and none without one', () => {
+        expect(describeOdysseyDeadline(270)).toBe('Reach the goal within 4:30.');
+        // Long Breath adds thirty seconds during an attempt: the HUD's rule follows.
+        expect(describeOdysseyDeadline(300)).toBe('Reach the goal within 5:00.');
+        expect(describeOdysseyDeadline(45)).toBe('Reach the goal within 45 seconds.');
+        expect(describeOdysseyDeadline(0)).toBeNull();
+        expect(describeOdysseyDeadline(undefined)).toBeNull();
+        expect(getOdysseyLevelBriefing(getLevelById(15)).deadline).toBe(describeOdysseyDeadline(270));
+    });
+});
 
 describe('Odyssey next-orb briefing from effective campaign rules', () => {
     it('teaches the first line-speed increase on the opening card and in the guide', () => {

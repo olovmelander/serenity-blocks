@@ -21,9 +21,9 @@
 import {
     appendKeyHint, el, focusOnlyToAnnounce, isSettingsOverSheet,
 } from './keystone-sheet.js';
-import { describeOdysseyCharmsFound } from './odyssey-charm-copy.js';
+import { createOdysseyCharmPrompt, describeOdysseyCharmsFound } from './odyssey-charm-copy.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
-import { getOdysseyLevelBriefing } from './odyssey-level-briefing.js';
+import { getOdysseyLevelBriefing, getOdysseyOrbCardRules } from './odyssey-level-briefing.js';
 import {
     ODYSSEY_STAR_SVG, createOdysseyOrbArt, createOdysseyStar, odysseyLevelThemeId,
 } from './odyssey-orb-art.js';
@@ -49,6 +49,10 @@ const CEREMONY_SETTLE_MS = { reward: 2700, brief: 1600 };
 const ENTRANCE_ANIMATION_LIMIT_MS = 4000;
 /** Let a chapter's title settle before the breathing light starts to move. */
 const BREATH_DELAY_MS = 900;
+// A first arrival (entrance 'reveal') leaves the world alone this long before its words come in
+// (odyssey-flow.css --ody-arrival-room), and its breathing light begins once it has faded in.
+const ARRIVAL_ROOM_MS = 1400;
+const ARRIVAL_BREATH_MS = 2200;
 
 function formatTally(results) {
     const tally = [];
@@ -153,6 +157,8 @@ export function createJourneyFlowOverlay({
     modal.dataset.variant = variant;
     // 'afterglow': the well just played its showpiece; the scrim dims slowly over its last light.
     modal.dataset.entrance = entrance;
+    let arrivalRoomMs = entrance === 'reveal' && !reducedMotion ? ARRIVAL_ROOM_MS : 0;
+    if (arrivalRoomMs) modal.style.setProperty('--ody-arrival-room', `${arrivalRoomMs}ms`);
     modal.dataset.reducedMotion = String(reducedMotion);
     modal.dataset.crossesChapter = String(crossesChapter);
     modal.role = 'dialog';
@@ -221,7 +227,7 @@ export function createJourneyFlowOverlay({
         modal.dataset.themeReward = 'true';
         content.appendChild(themeReward);
     }
-    // What the clear left in the bag: one line, and the first time, how to use it.
+    // What the clear left in the bag: one line, and a charm never held before with its lesson.
     const found = variant === 'completion' ? describeOdysseyCharmsFound(results) : null;
     const foundNode = found ? el('p', 'ody-flow__found') : null;
     if (foundNode) {
@@ -238,7 +244,20 @@ export function createJourneyFlowOverlay({
         }
         line.appendChild(el('span', '', found.text));
         foundNode.appendChild(line);
-        if (found.hint) foundNode.appendChild(el('span', 'ody-flow__found-hint', found.hint));
+        // Its name, what it does and how to use it, in the order of the HUD's tiles.
+        found.lessons.forEach((lesson) => {
+            const row = el('span', 'ody-flow__lesson');
+            if (row.dataset) row.dataset.charm = lesson.id;
+            row.appendChild(el('b', 'ody-flow__lesson-name', lesson.name));
+            row.appendChild(el('span', 'ody-flow__lesson-rule', lesson.rule));
+            const use = el('span', 'ody-flow__lesson-use');
+            const prompt = createOdysseyCharmPrompt(lesson);
+            if (prompt) use.appendChild(prompt);
+            use.appendChild(el('span', '', ' during an orb.'));
+            row.appendChild(use);
+            foundNode.appendChild(row);
+        });
+        if (found.lessons.length) foundNode.dataset.lessons = String(found.lessons.length);
         content.appendChild(foundNode);
     }
 
@@ -288,10 +307,9 @@ export function createJourneyFlowOverlay({
     };
     if (variant === 'chapter') writeChapterHeading();
     if (chapter) {
+        // The chapter's name and its one-line promise. Its scenery is described in the Atlas
+        // (odyssey-navigator-model.js), beside the picture; an arrival says what is played next.
         if (chapter?.subtitle) chapterCopy.push(el('p', 'ody-flow__subtitle', chapter.subtitle));
-        if (chapter?.narrative?.intro) {
-            chapterCopy.push(el('p', 'ody-flow__narrative', chapter.narrative.intro));
-        }
         // A first arrival carries the few things a new traveller needs to know.
         if (orientation.length) {
             const notes = el('ul', 'ody-flow__orientation');
@@ -314,6 +332,17 @@ export function createJourneyFlowOverlay({
     let destination = null;
     let destinationLabel = null;
     let briefing = null;
+    let changes = null;
+    let arrivalRules = null;
+    // An arrival briefs the chapter's first orb as it stands, never as a change from the orb
+    // before it (a duel, whose "solo play resumes" says nothing on a chapter opened out of
+    // order): its time limit first, then what changes the first move, then the rest. The
+    // ceremony's list of changes gives way to it when the arrival shows.
+    const showArrivalRules = () => {
+        if (!arrivalRules) return;
+        changes.hidden = true;
+        arrivalRules.hidden = arrivalRules.children.length === 0;
+    };
     if (nextLevel) {
         briefing = getOdysseyLevelBriefing(nextLevel, level);
         destination = el('p', 'ody-flow__destination');
@@ -326,12 +355,18 @@ export function createJourneyFlowOverlay({
         destination.appendChild(destinationLabel);
         destination.appendChild(el('span', 'ody-flow__goal', briefing.goal));
         nextBlock.appendChild(destination);
-        if (briefing.changes.length) {
-            const changes = el('ul', 'ody-flow__changes');
-            changes.ariaLabel = 'What changes next';
-            briefing.changes.forEach((change) => changes.appendChild(el('li', '', change)));
-            nextBlock.appendChild(changes);
-        }
+        changes = el('ul', 'ody-flow__changes');
+        changes.ariaLabel = 'What changes next';
+        briefing.changes.forEach((change) => changes.appendChild(el('li', '', change)));
+        changes.hidden = briefing.changes.length === 0;
+        nextBlock.appendChild(changes);
+        arrivalRules = el('ul', 'ody-flow__changes');
+        arrivalRules.ariaLabel = 'What to know';
+        [briefing.deadline, ...getOdysseyOrbCardRules(nextLevel).rules].filter(Boolean).slice(0, 3)
+            .forEach((rule) => arrivalRules.appendChild(el('li', '', rule)));
+        arrivalRules.hidden = true;
+        nextBlock.appendChild(arrivalRules);
+        if (variant === 'chapter') showArrivalRules();
     }
     content.appendChild(nextBlock);
 
@@ -512,10 +547,13 @@ export function createJourneyFlowOverlay({
     };
     const resumeBreath = () => {
         if (!breathGuide || presentationVariant !== 'chapter' || disposed || retained || visibilityHeld) return;
+        // The light of a first arrival is still out of sight while the world has its moment.
+        const room = arrivalRoomMs ? arrivalRoomMs + ARRIVAL_BREATH_MS : 0;
+        arrivalRoomMs = 0;
         breathTimer = later(() => {
             breathTimer = null;
             if (presentationVariant === 'chapter' && !visibilityHeld && isVisible()) breathGuide?.start();
-        }, BREATH_DELAY_MS);
+        }, BREATH_DELAY_MS + room);
     };
     const mountBreath = () => {
         if (breathGuide || disposed || retained) return;
@@ -884,6 +922,7 @@ export function createJourneyFlowOverlay({
         if (preference) preference.hidden = true;
         chapterCopy.forEach((node) => { node.hidden = false; });
         if (destinationLabel) destinationLabel.textContent = `First · Orb ${nextLevel.id} · ${nextLevel.name}`;
+        showArrivalRules();
         modal.scrollTop = 0;
         content.scrollTop = 0;
         syncLayout();

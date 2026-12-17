@@ -58,6 +58,18 @@ export function measureOdysseyFreeFrame(doc = globalThis.document, win = globalT
             }
         }
     }
+    // A journey's first arrival stands its words over the left of the map and a breathing light
+    // on the right (odyssey-flow.css): the first orb is framed between them, not under the title.
+    // Measured from the first frame, while the words still wait to come in.
+    const arrival = doc.getElementById('odyssey-flow-overlay');
+    if (arrival?.dataset?.layout === 'chapter' && arrival.dataset.entrance === 'reveal') {
+        const words = arrival.querySelector?.('.ody-flow__content')?.getBoundingClientRect?.();
+        if (words && words.width > 0 && words.width <= width * 0.6) {
+            left = Math.max(left, words.right);
+            const light = arrival.querySelector('.ody-breath')?.getBoundingClientRect?.();
+            if (light && light.width > 0 && light.left > words.right) right = Math.min(right, light.left);
+        }
+    }
     return {
         x: (((left + right) / 2) - (width / 2)) / (width / 2),
         y: -((((top + bottom) / 2) - (height / 2)) / (height / 2)),

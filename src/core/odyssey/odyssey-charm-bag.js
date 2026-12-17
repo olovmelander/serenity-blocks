@@ -61,9 +61,10 @@ export const ODYSSEY_CHARMS = Object.freeze([
         id: 'long-breath',
         name: 'Long Breath',
         key: '3',
-        line: `adds ${ODYSSEY_LONG_BREATH_SECONDS} seconds to the clock.`,
-        short: `+${ODYSSEY_LONG_BREATH_SECONDS} s on the clock`,
-        press: `Press 3 for ${ODYSSEY_LONG_BREATH_SECONDS} more seconds.`,
+        // The orb's time limit, never a star's own time: the HUD counts both down.
+        line: `adds ${ODYSSEY_LONG_BREATH_SECONDS} seconds to the orb's time limit, not to its star times.`,
+        short: `+${ODYSSEY_LONG_BREATH_SECONDS} s on the time limit`,
+        press: `Press 3 for ${ODYSSEY_LONG_BREATH_SECONDS} more seconds on the time limit.`,
     }),
     Object.freeze({
         id: 'hearth',
@@ -143,6 +144,7 @@ export function odysseyPityCharm(level) {
  * @property {number} found charms found this journey
  * @property {number} used charms used this journey
  * @property {{ levelId: number | null, falls: number }} streak falls in a row on one orb
+ * @property {string[]} met the charms this journey has held at least once, in catalogue order
  */
 
 const whole = (value) => Math.max(0, Math.floor(Number(value) || 0));
@@ -155,7 +157,31 @@ export function createOdysseyCharmState() {
         found: 0,
         used: 0,
         streak: { levelId: null, falls: 0 },
+        met: [],
     };
+}
+
+/**
+ * The charms the journey has held at least once. A charm is taught the first time it is found
+ * (the ceremony, the road's gift), and never again.
+ * @param {{ bag?: Record<string, number>, met?: unknown } | null | undefined} state a charm state, or
+ *   just its bag and what it has met
+ * @returns {string[]}
+ */
+export function odysseyCharmsMet(state) {
+    const met = new Set(Array.isArray(state?.met) ? state.met : []);
+    return ODYSSEY_CHARM_IDS.filter((id) => met.has(id) || whole(state?.bag?.[id]) > 0);
+}
+
+/**
+ * The charms among `ids` the journey had not met in `before` (odysseyCharmsMet), each once.
+ * @param {readonly string[] | null | undefined} before
+ * @param {readonly string[] | null | undefined} ids
+ * @returns {string[]}
+ */
+export function odysseyCharmsNewlyMet(before, ids) {
+    const met = new Set(before || []);
+    return ODYSSEY_CHARM_IDS.filter((id) => !met.has(id) && (ids || []).includes(id));
 }
 
 /**
@@ -185,6 +211,7 @@ export function migrateOdysseyGatheredCharms(gathered) {
         state.bag[kept] += 1;
         state.found += 1;
     }
+    state.met = odysseyCharmsMet(state);
     return state;
 }
 
@@ -208,6 +235,8 @@ export function normalizeOdysseyCharmState(raw) {
     const levelId = Number(source?.streak?.levelId);
     const falls = whole(source?.streak?.falls);
     if (Number.isInteger(levelId) && levelId > 0 && falls > 0) state.streak = { levelId, falls };
+    // A save from before charms were taught one by one knows only what it holds.
+    state.met = odysseyCharmsMet({ bag: state.bag, met: source?.met });
     return state;
 }
 
@@ -215,7 +244,7 @@ export function normalizeOdysseyCharmState(raw) {
 export function serializeOdysseyCharmState(state) {
     const safe = normalizeOdysseyCharmState(state);
     return {
-        bag: { ...safe.bag }, found: safe.found, used: safe.used, streak: { ...safe.streak },
+        bag: { ...safe.bag }, found: safe.found, used: safe.used, streak: { ...safe.streak }, met: [...safe.met],
     };
 }
 
@@ -245,6 +274,7 @@ export function addOdysseyCharm(state, charmId) {
     if (!state?.bag || !odysseyCharmById(charmId) || odysseyCharmCount(state, charmId) >= ODYSSEY_CHARM_CAP) {
         return false;
     }
+    state.met = odysseyCharmsMet({ bag: { ...state.bag, [charmId]: 1 }, met: state.met });
     state.bag[charmId] = odysseyCharmCount(state, charmId) + 1;
     state.found = whole(state.found) + 1;
     return true;

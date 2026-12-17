@@ -219,6 +219,37 @@ describe('measuring the free frame', () => {
         expect(free.y).toBeGreaterThan(0.3);
     });
 
+    it('frames a first arrival\'s orb between its words and its breathing light', () => {
+        // The welcome (odyssey-first-arrival.js) stands its words over the left and a light on the
+        // right; the orb the words name stood under the chapter's title.
+        const box = (left, width) => ({
+            getBoundingClientRect: () => ({
+                left, width, right: left + width, top: 200, bottom: 760, height: 560,
+            }),
+        });
+        const arrival = (layout, entrance, words, light) => ({
+            dataset: { layout, entrance },
+            querySelector: (selector) => (selector === '.ody-flow__content' ? words : light),
+        });
+        const measure = (sheet, width = 1366) => {
+            const { doc, win } = page({ width, height: 768 });
+            const base = doc.getElementById;
+            doc.getElementById = (id) => (id === 'odyssey-flow-overlay' ? sheet : base(id));
+            return measureOdysseyFreeFrame(doc, win);
+        };
+        // Words to x 705, the light from x 1001: the picture's middle is at 853 of 1366.
+        const free = measure(arrival('chapter', 'reveal', box(76, 629), box(1001, 250)));
+        expect(free.x).toBeCloseTo((853 - 683) / 683, 6);
+        expect(free.y).toBeCloseTo(0, 6);
+        // Without a light the open part runs to the right edge.
+        expect(measure(arrival('chapter', 'reveal', box(76, 629), null)).x).toBeCloseTo(((705 + 1366) / 2 - 683) / 683, 6);
+        // A chapter arrival after a ride keeps the vista the ride settled on, as does a ceremony.
+        expect(measure(arrival('chapter', 'direct', box(76, 629), box(1001, 250))).x).toBeCloseTo(0, 6);
+        expect(measure(arrival('ceremony', 'reveal', box(76, 629), box(1001, 250))).x).toBeCloseTo(0, 6);
+        // On a narrow screen the words run the full width: nothing is beside them.
+        expect(measure(arrival('chapter', 'reveal', box(24, 342), null), 390).x).toBeCloseTo(0, 6);
+    });
+
     it('goes the other way for a card on the left', () => {
         const { doc, win } = page({
             panel: {

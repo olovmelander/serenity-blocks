@@ -107,7 +107,7 @@ import {
 import { installOdysseyMapInputWithCharmGuide } from '../../ui/odyssey/odyssey-charm-guide.js';
 import { watchOdysseyMapSettings } from '../../ui/odyssey/odyssey-map-settings-rebuild.js';
 import {
-    activateOdysseyCharm, createOdysseyCharmRun, syncOdysseyCharmHud, tryOdysseyHearth,
+    activateOdysseyCharm, createOdysseyCharmRun, introduceOdysseyCharms, syncOdysseyCharmHud, tryOdysseyHearth,
 } from '../odyssey/odyssey-charm-use.js';
 import { createOdysseyMinimap } from '../../ui/odyssey/odyssey-minimap-controls.js';
 import { mountOdysseyBoardLayout } from '../../ui/odyssey/odyssey-board-layout.js';
@@ -3890,6 +3890,7 @@ export class OdysseyMode extends BaseGameMode {
         const session = this._activeLevelSession;
         this.odysseyHUD.setLevel(this.currentLevelId, session?.levelConfig);
         syncOdysseyCharmHud(this, session);
+        introduceOdysseyCharms(this);
         const duel = session?.duel;
         if (duel) {
             this.odysseyHUD.setDuel({

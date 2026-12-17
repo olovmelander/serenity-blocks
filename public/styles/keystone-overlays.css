@@ -835,7 +835,8 @@
     --charm-left: 0;
     position: relative;
     display: flex;
-    flex: 1 1 0;
+    /* A quarter of the row each, from the left, however many are held: a tile keeps its place. */
+    flex: 0 1 calc((100% - 24px) / 4);
     flex-direction: column;
     align-items: center;
     gap: 3px;
@@ -848,6 +849,19 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: opacity 200ms ease;
+}
+
+/* A touch screen has no 1 to 4 to press: the tile is the button, so its key badge goes. */
+@media (hover: none) and (pointer: coarse) {
+    body:not(.sb-input-gamepad) #odyssey-hud .charm-chip__key {
+        display: none;
+    }
+}
+
+/* A charm not in the bag has no tile: `display: flex` above would otherwise outrank [hidden],
+   and all four stood lit whatever the bag held. */
+#odyssey-hud .charm-chip[hidden] {
+    display: none;
 }
 
 #odyssey-hud .charm-chip[data-charm='tide'] { --charm-rgb: var(--sb-aqua-rgb); }
@@ -988,6 +1002,16 @@
 @keyframes charm-armed {
     from { box-shadow: 0 0 0 1px rgba(var(--charm-rgb), 0.3), 0 0 10px rgba(var(--charm-rgb), 0.2); }
     to { box-shadow: 0 0 0 1px rgba(var(--charm-rgb), 0.65), 0 0 22px rgba(var(--charm-rgb), 0.5); }
+}
+
+/* Just met, or just given by the road: the tile glows in its tone until it is used. */
+#odyssey-hud .charm-chip[data-fresh='true'][data-state='ready'] .charm-chip__icon {
+    border-color: rgba(var(--charm-rgb), 0.8);
+    animation: charm-armed 1.6s var(--sb-ease-breathe) infinite alternate;
+}
+
+#odyssey-hud .charm-chip[data-fresh='true'][data-state='ready'] .charm-chip__name {
+    color: rgb(var(--charm-rgb));
 }
 
 /* Spent, nothing to do here, or paused: the tile goes dim and its key is crossed out. */
@@ -1877,6 +1901,18 @@
         background: rgba(var(--ody-hue-rgb), 0.17);
         color: var(--rail-accent);
         border-color: var(--rail-accent);
+    }
+
+    /* Something new behind a tab (a charm just met): a gold dot until the tab is opened. */
+    #odyssey-hud .hud-dock-controls button[data-fresh='true']::after {
+        content: '';
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        margin-left: 6px;
+        border-radius: 50%;
+        background: var(--sb-gold);
+        vertical-align: middle;
     }
 
     #odyssey-hud .hud-level-rules {

@@ -8,8 +8,8 @@ import { renderOdysseyLevelPanel } from '../../src/ui/odyssey/odyssey-level-pane
 import { createBoardInfoOverlay } from '../../src/ui/odyssey/BoardInfoOverlay.js';
 import { ODYSSEY_FIRST_ARRIVAL_NOTES } from '../../src/ui/odyssey/odyssey-first-arrival.js';
 import {
-    ODYSSEY_CHARM_ARRIVAL_NOTE, describeOdysseyCharmHeader, describeOdysseyCharmPity, describeOdysseyCharmsFound,
-    describeOdysseyPanelCharms, renderOdysseyCharmHeader,
+    createOdysseyCharmPrompt, describeOdysseyCharmHeader, describeOdysseyCharmPity, describeOdysseyCharmPrompt,
+    describeOdysseyCharmsFound, describeOdysseyPanelCharms, renderOdysseyCharmHeader,
 } from '../../src/ui/odyssey/odyssey-charm-copy.js';
 import { odysseyCharmBagEntries } from '../../src/core/odyssey/odyssey-charm-bag.js';
 import { getLevelById } from '../../src/core/odyssey/data/levels.js';
@@ -26,7 +26,7 @@ describe('Odyssey charm copy: the words the sheets and the map use', () => {
     it('counts the bag in the map header and names every charm held in the tooltip', () => {
         expect(describeOdysseyCharmHeader([])).toEqual({
             text: 'No charms yet',
-            title: 'Clearing an orb leaves you a charm. Press 1–4 during an orb to use one.',
+            title: 'Clearing an orb leaves you a charm to use during an orb.',
         });
         expect(describeOdysseyCharmHeader(bag({ tide: 1 })).text).toBe('1 charm');
         const five = describeOdysseyCharmHeader(bag({ tide: 2, hearth: 3 }));
@@ -37,61 +37,112 @@ describe('Odyssey charm copy: the words the sheets and the map use', () => {
         ]);
         const node = { textContent: '', title: '' };
         renderOdysseyCharmHeader(bag({ 'still-air': 1 }), node);
-        expect(node).toEqual({ textContent: '1 charm', title: 'Still Air ×1 · slows the fall for 20 seconds.' });
+        // One charm is said without a count, as the reward and the HUD's tile say it.
+        expect(node).toEqual({ textContent: '1 charm', title: 'Still Air · slows the fall for 20 seconds.' });
         expect(() => renderOdysseyCharmHeader([], null)).not.toThrow();
     });
 
-    it('says what a clear left, and the first time, how to use it', () => {
+    it('says what a clear left, and teaches a charm the journey had never held', () => {
         expect(describeOdysseyCharmsFound(null)).toBeNull();
         expect(describeOdysseyCharmsFound({ charmsFound: [] })).toBeNull();
         expect(describeOdysseyCharmsFound({ charmsFound: ['bogus'] })).toBeNull();
+        // A charm held before is named and nothing more.
         expect(describeOdysseyCharmsFound({ charmsFound: ['tide'] })).toEqual({
-            text: 'Found: Tide', hint: null, ids: ['tide'], words: ['Found: Tide'],
+            text: 'Found: Tide', lessons: [], ids: ['tide'], words: ['Found: Tide'],
         });
-        expect(describeOdysseyCharmsFound({ charmsFound: ['tide'], charmsFirstFound: true })?.hint)
-            .toBe('Press 1 during an orb to use it.');
-        // Two first charms: the key for each, not just the first one's.
-        expect(describeOdysseyCharmsFound({ charmsFound: ['hearth', 'tide'], charmsFirstFound: true })).toEqual({
-            text: 'Found: Hearth · Tide',
-            hint: 'Press 1 or 4 during an orb to use one.',
-            ids: ['hearth', 'tide'],
-            words: ['Found: Hearth · Tide', 'Press 1 or 4 during an orb to use one.'],
+        // Two new charms, in the order of their keys and of the HUD's tiles whatever order they
+        // dropped in: each with its name, its key and what it does.
+        expect(describeOdysseyCharmsFound({ charmsFound: ['hearth', 'tide'], charmsNew: ['hearth', 'tide'] })).toEqual({
+            text: 'Found: Tide · Hearth',
+            lessons: [
+                {
+                    id: 'tide', name: 'Tide', key: '1', rule: 'Clears the bottom 4 rows. Once an attempt.',
+                },
+                {
+                    id: 'hearth',
+                    name: 'Hearth',
+                    key: '4',
+                    rule: 'Arm it, and your next top-out clears the well instead of ending the orb.',
+                },
+            ],
+            ids: ['tide', 'hearth'],
+            words: [
+                'Found: Tide · Hearth',
+                'Tide. Clears the bottom 4 rows. Once an attempt. Press 1 or tap it during an orb.',
+                'Hearth. Arm it, and your next top-out clears the well instead of ending the orb. '
+                    + 'Press 4 or tap it during an orb.',
+            ],
         });
+        // Only the new one is taught when another was held before.
+        expect(describeOdysseyCharmsFound({ charmsFound: ['long-breath', 'tide'], charmsNew: ['long-breath'] })
+            .lessons.map((lesson) => [lesson.name, lesson.rule])).toEqual([
+            ['Long Breath', 'Adds 30 seconds to the orb\'s time limit, not to its star times.'],
+        ]);
     });
 
-    it('counts a charm found twice as the bag does, with one icon', () => {
+    it('counts a charm found twice as the bag does, with one icon and one lesson', () => {
         expect(describeOdysseyCharmsFound({ charmsFound: ['hearth', 'hearth'] })).toEqual({
-            text: 'Found: Hearth ×2', hint: null, ids: ['hearth'], words: ['Found: Hearth ×2'],
+            text: 'Found: Hearth ×2', lessons: [], ids: ['hearth'], words: ['Found: Hearth ×2'],
         });
-        expect(describeOdysseyCharmsFound({ charmsFound: ['hearth', 'hearth'], charmsFirstFound: true })?.hint)
-            .toBe('Press 4 during an orb to use one.');
+        expect(describeOdysseyCharmsFound({ charmsFound: ['hearth', 'hearth'], charmsNew: ['hearth'] }).lessons)
+            .toHaveLength(1);
+    });
+
+    it('says how a charm is used on the device in hand: its key, the controller\'s button, or a tap', () => {
+        const made = [];
+        const doc = {
+            createElement: (tagName) => {
+                const node = {
+                    tagName, className: '', textContent: '', dataset: {}, children: [],
+                    appendChild(child) { this.children.push(child); return child; },
+                };
+                made.push(node);
+                return node;
+            },
+        };
+        const tide = { id: 'tide', key: '1' };
+        expect(describeOdysseyCharmPrompt(tide)).toBe('Press 1 or tap it');
+        expect(describeOdysseyCharmPrompt(null)).toBe('');
+        // Keys: "Press 1". A touch screen shows "Tap it" in its place (keystone.css).
+        const prompt = createOdysseyCharmPrompt(tide, { doc });
+        expect(prompt.className).toBe('charm-prompt');
+        const [keys, touch] = prompt.children;
+        expect([keys.className, keys.textContent]).toEqual(['sb-when-keys', 'Press ']);
+        expect(keys.children.map((cap) => [cap.tagName, cap.textContent, 'key' in cap.dataset])).toEqual([['kbd', '1', false]]);
+        expect([touch.className, touch.textContent]).toEqual(['sb-when-touch', 'Tap it']);
+        // A controller: the same button the HUD's tile wears, swapped in while the pad is the input.
+        const pad = createOdysseyCharmPrompt(tide, { doc, padLabel: 'LB' }).children[0].children;
+        expect(pad.map((cap) => [cap.textContent, Object.keys(cap.dataset)])).toEqual([['1', ['key']], ['LB', ['pad']]]);
+        expect(createOdysseyCharmPrompt(null, { doc })).toBeNull();
+        expect(createOdysseyCharmPrompt(tide, { doc: null })).toBeNull();
     });
 
     it('says which charm the third fall left and the key that uses it, in plain words', () => {
         expect(describeOdysseyCharmPity('long-breath'))
-            .toBe('After three falls here, the road leaves you Long Breath. Press 3 for 30 more seconds.');
+            .toBe('After three falls here, the road leaves you Long Breath. '
+                + 'Press 3 for 30 more seconds on the time limit.');
         expect(describeOdysseyCharmPity('hearth'))
             .toBe('After three falls here, the road leaves you Hearth. Press 4 to arm it: your next top-out clears the well.');
         expect(describeOdysseyCharmPity('keel')).toBeNull();
         expect(describeOdysseyCharmPity(null)).toBeNull();
     });
 
-    it('names the charms held that help on an orb for its panel, or nothing', () => {
+    it('names the charms held that help on an orb for its panel, and why one held does not', () => {
         expect(describeOdysseyPanelCharms(bag({ tide: 2, 'long-breath': 1 }), getLevelById(15)))
             .toBe('Charms that help here: Tide ×2, Long Breath.');
+        // Orb 1 has no time limit: Long Breath is held, and the card says why it does nothing here.
         expect(describeOdysseyPanelCharms(bag({ tide: 2, 'long-breath': 1 }), getLevelById(1)))
-            .toBe('Charms that help here: Tide ×2.');
-        expect(describeOdysseyPanelCharms(bag({ 'long-breath': 3 }), getLevelById(1))).toBeNull();
+            .toBe('Charms that help here: Tide ×2. Long Breath waits: this orb has no time limit.');
+        expect(describeOdysseyPanelCharms(bag({ 'long-breath': 3 }), getLevelById(1)))
+            .toBe('Long Breath waits: this orb has no time limit.');
         expect(describeOdysseyPanelCharms([], getLevelById(15))).toBeNull();
         expect(describeOdysseyPanelCharms(null, getLevelById(15))).toBeNull();
     });
 
-    it('tells a new traveller how charms work on the first arrival, with nothing to carry or choose', () => {
-        expect(ODYSSEY_FIRST_ARRIVAL_NOTES).toContain(ODYSSEY_CHARM_ARRIVAL_NOTE);
-        expect(ODYSSEY_CHARM_ARRIVAL_NOTE)
-            .toBe('Clearing an orb leaves you a charm. Press 1–4 during an orb to use one; it is spent when used.');
+    it('leaves charms out of the first arrival: a charm is taught when the first one is found', () => {
+        expect(ODYSSEY_FIRST_ARRIVAL_NOTES).toHaveLength(3);
         ODYSSEY_FIRST_ARRIVAL_NOTES.forEach((note) => {
-            expect(note).not.toMatch(/carry|draft|offers a charm/i);
+            expect(note).not.toMatch(/charm|carry|draft/i);
         });
     });
 });
@@ -162,28 +213,42 @@ describe('Odyssey charms on the ceremony', () => {
         stars: 2, score: 1000, time: 60, lines: 20,
     };
 
-    it('names what the clear left under the stars, says how to use the first charm, and waits to be read', () => {
+    it('names what the clear left under the stars, teaches a charm never held before, and waits to be read', () => {
         const plain = completion(base);
         expect(byClass(plain, 'ody-flow__found')).toHaveLength(0);
         const first = completion({
-            ...base, stars: 3, charmsFound: ['tide', 'hearth'], charmsFirstFound: true,
+            ...base, stars: 3, charmsFound: ['hearth', 'tide'], charmsNew: ['tide', 'hearth'],
         });
         const found = byClass(first, 'ody-flow__found')[0];
-        expect(found.children.map((node) => node.className)).toEqual(['ody-flow__found-line', 'ody-flow__found-hint']);
-        const [line, hint] = found.children;
+        expect(found.children.map((node) => node.className))
+            .toEqual(['ody-flow__found-line', 'ody-flow__lesson', 'ody-flow__lesson']);
+        expect(found.dataset.lessons).toBe('2');
+        const [line, tideLesson, hearthLesson] = found.children;
+        // A lesson: the charm's name, what it does, then how to use it on the device in hand.
+        expect(tideLesson.dataset.charm).toBe('tide');
+        expect(tideLesson.children.map((node) => node.className))
+            .toEqual(['ody-flow__lesson-name', 'ody-flow__lesson-rule', 'ody-flow__lesson-use']);
+        expect(tideLesson.children.slice(0, 2).map((node) => node.textContent))
+            .toEqual(['Tide', 'Clears the bottom 4 rows. Once an attempt.']);
+        const [prompt, during] = tideLesson.children[2].children;
+        expect(prompt.children.map((node) => node.className)).toEqual(['sb-when-keys', 'sb-when-touch']);
+        expect(prompt.children[0].children[0].textContent).toBe('1');
+        expect(during.textContent).toBe(' during an orb.');
+        expect(hearthLesson.children[0].textContent).toBe('Hearth');
         // One live icon per charm found (its glyph until the first frame), then the words without a glyph of their own.
         expect(line.children.map((node) => node.dataset.charm)).toEqual(['tide', 'hearth', undefined]);
         expect(line.children.map((node) => node.className)).toEqual(['charm-sprite', 'charm-sprite', '']);
         expect(line.children[0].children.map((node) => node.className)).toEqual(['charm-sprite__canvas', 'charm-sprite__glyph']);
         expect(line.children.map((node) => node.textContent)).toEqual(['', '', 'Found: Tide · Hearth']);
-        expect(hint.textContent).toBe('Press 1 or 4 during an orb to use one.');
         expect(first.autoContinueMs).toBeGreaterThan(plain.autoContinueMs);
         // Two of one charm: one icon, counted as the bag counts it.
         const twice = completion({ ...base, stars: 3, charmsFound: ['hearth', 'hearth'] });
         const twiceLine = byClass(twice, 'ody-flow__found')[0].children[0];
         expect(twiceLine.children.map((node) => node.dataset.charm)).toEqual(['hearth', undefined]);
         expect(twiceLine.children[1].textContent).toBe('Found: Hearth ×2');
+        // A charm held before: its line, no lesson.
         const later = completion({ ...base, charmsFound: ['still-air'] });
+        expect(byClass(later, 'ody-flow__found')[0].children).toHaveLength(1);
         expect(byClass(later, 'ody-flow__found')[0].children[0].children.map((node) => node.textContent))
             .toEqual(['', 'Found: Still Air']);
         expect(later.autoContinueMs).toBeLessThan(first.autoContinueMs);
@@ -191,7 +256,7 @@ describe('Odyssey charms on the ceremony', () => {
         const arrival = createJourneyFlowOverlay({
             variant: 'chapter', nextLevel: getLevelById(1), chapter: CHAPTER_CONFIGS[0], orientation: ODYSSEY_FIRST_ARRIVAL_NOTES,
         });
-        expect(nodes(arrival).map((node) => node.textContent).join(' ')).toContain(ODYSSEY_CHARM_ARRIVAL_NOTE);
+        expect(nodes(arrival).map((node) => node.textContent).join(' ')).not.toMatch(/charm/i);
         expect(byClass(arrival, 'ody-flow__charms')).toHaveLength(0);
         expect(arrival.dataset.charmPending).toBeUndefined();
     });
@@ -240,11 +305,14 @@ describe('Odyssey charms on the failure sheet, the results sheet, the map and it
         expect(art.className).toBe('sb-ody-gift__art');
         expect(art.ariaHidden).toBe('true');
         expect(all(art).find((node) => node.className === 'charm-sprite').dataset.charm).toBe('long-breath');
-        expect(copy.children.map((node) => text(node).replace(/\s+/g, ' ').trim())).toEqual([
-            'After three falls here',
-            'Long Breath',
-            'The road leaves you this charm. Press 3 for 30 more seconds.',
-        ]);
+        expect(copy.children.slice(0, 2).map((node) => text(node).replace(/\s+/g, ' ').trim()))
+            .toEqual(['After three falls here', 'Long Breath']);
+        // "Press 3 for 30 more seconds on the time limit." with keys, "Tap it for…" on a touch screen.
+        const [lead, prompt, rest] = copy.children[2].children;
+        expect(lead.textContent).toBe('The road leaves you this charm. ');
+        expect(prompt.children.map((node) => [node.className, node.textContent]))
+            .toEqual([['sb-when-keys', 'Press '], ['sb-when-touch', 'Tap it']]);
+        expect(rest.textContent).toBe(' for 30 more seconds on the time limit.');
         expect(all(copy).find((node) => node.tagName === 'kbd').textContent).toBe('3');
         // It sits beside the tip it helps with: in the tip's column of the sheet's facts.
         const coaching = all(modal).find((node) => node.children.includes(note));
@@ -327,9 +395,13 @@ describe('Odyssey charms on the failure sheet, the results sheet, the map and it
         expect(hint.textContent).toBe('Charms that help here: Tide, Long Breath ×2.');
         // The goal is the authored goal: nothing eases it before the orb starts.
         expect(map.get('level-panel-goal').textContent).not.toContain('not');
+        // Orb 1 has no time limit: the line says why the Long Breath held does nothing here.
         renderOdysseyLevelPanel({
             level: getLevelById(1), unlocked: true, charms: bag({ 'long-breath': 2 }),
         }, doc);
+        expect(hint.hidden).toBe(false);
+        expect(hint.textContent).toBe('Long Breath waits: this orb has no time limit.');
+        renderOdysseyLevelPanel({ level: getLevelById(1), unlocked: true, charms: bag({}) }, doc);
         expect(hint.hidden).toBe(true);
         expect(hint.textContent).toBe('');
         renderOdysseyLevelPanel({ level: getLevelById(1), unlocked: true }, doc);

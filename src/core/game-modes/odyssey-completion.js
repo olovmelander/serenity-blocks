@@ -102,10 +102,10 @@ async function saveOdysseyClear(mode, session, results) {
         });
         finalResults.previousBestStars = previousBestStars;
         finalResults.bestStars = Number(completion?.stars ?? Math.max(stars, previousBestStars || 0));
-        // What the clear left in the bag, for the ceremony; the journey's first charm says how to use it.
+        // What the clear left in the bag, for the ceremony, and which of them the journey had never
+        // held: each of those is taught once, there.
         finalResults.charmsFound = completion?.charmsFound?.slice() || [];
-        finalResults.charmsFirstFound = finalResults.charmsFound.length > 0
-            && mode.odysseyState.getCharmStats?.().found === finalResults.charmsFound.length;
+        finalResults.charmsNew = completion?.charmsNew?.slice() || [];
         // Ownership is durable before any outcome view can celebrate it. The
         // exact attempt's authored theme stays authoritative through prefetch.
         const collection = mode.deps?.themeCollection;

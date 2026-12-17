@@ -32,7 +32,7 @@ const tabId = (charmId) => `${ODYSSEY_CHARM_GUIDE_ID}-tab-${charmId}`;
 const WHEN = Object.freeze({
     tide: 'Best against rubble or a tall, crowded well.',
     'still-air': 'Best when the pace outruns you.',
-    'long-breath': 'Only on orbs with a clock.',
+    'long-breath': 'Only on orbs with a time limit.',
     hearth: 'A safety net for a long attempt or a duel.',
 });
 

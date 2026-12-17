@@ -140,11 +140,14 @@ export function startOdysseyOpeningSweep(mode) {
         const chapterId = board.environmentManager?.getBlendState?.(start)?.activeChapter ?? 1;
         mode._showChapterArrivalCue?.({ chapterId });
     }
+    // While it flies, a step on the map lands on this orb (odyssey-map-input.js).
+    mode._openingFlightTo = levelId;
     board.playOpeningSweep(levelId, { isCurrent }).then((arrived) => {
         if (arrived && isCurrent()) mode.selectedLevelId = levelId;
     }).catch((error) => {
         console.warn('[Odyssey] Opening sweep failed:', error);
     }).finally(() => {
+        if (mode._openingFlightTo === levelId) mode._openingFlightTo = null;
         if (overlay && generation === (mode._boardPresentationGeneration || 0)
             && mode.boardController === board) clearOdysseyChapterCue(mode);
     });

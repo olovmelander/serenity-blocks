@@ -742,7 +742,6 @@
     animation: ody-flow-rise 720ms 550ms var(--ody-ease-out) backwards;
 }
 .ody-flow[data-layout='chapter'] .ody-flow__subtitle { animation: ody-flow-rise 700ms 720ms var(--ody-ease-out) backwards; }
-.ody-flow[data-layout='chapter'] .ody-flow__narrative { animation: ody-flow-rise 800ms 800ms var(--ody-ease-out) backwards; }
 .ody-flow[data-layout='chapter'] .ody-flow__destination,
 .ody-flow[data-layout='chapter'] .ody-flow__changes { animation: ody-flow-rise 700ms 970ms var(--ody-ease-out) backwards; }
 .ody-flow[data-layout='chapter'] .ody-flow__actions { animation: ody-flow-rise 700ms 1100ms var(--ody-ease-out) backwards; }
@@ -753,15 +752,7 @@
     font-size: 1.06rem;
     line-height: 1.4;
 }
-.ody-flow__narrative {
-    max-width: 53ch;
-    margin: 4px 0 0;
-    color: #e5deeb;
-    font-size: 0.95rem;
-    line-height: 1.6;
-    text-wrap: pretty;
-}
-/* A first arrival's orientation: how orbs, stars, charms and the pause sheet work. */
+/* A first arrival's orientation: how orbs, stars and the pause sheet work. */
 .ody-flow__orientation {
     list-style: none;
     max-width: 58ch;
@@ -800,7 +791,23 @@
 .ody-flow__found-line { display: inline-flex; align-items: center; gap: 6px; color: #c8b2ed; font-weight: 600; }
 .ody-flow__found-line .charm-sprite { width: 30px; height: 30px; vertical-align: middle; }
 .ody-flow__found-line .charm-sprite__glyph { color: #c8b2ed; font-size: 18px; }
-.ody-flow__found-hint { color: #c8c0d7; }
+/* A charm never held before: its name in its own tone, what it does and how to use it. A row each,
+   in the order of the HUD's tiles. */
+.ody-flow__lesson {
+    flex: 1 1 100%;
+    max-width: 66ch;
+    margin: 0 auto;
+    color: #d9d2e4;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+}
+.ody-flow__lesson-name { --charm-rgb: var(--sb-lavender-rgb); margin-right: 0.55em; color: rgb(var(--charm-rgb)); font-weight: 700; }
+.ody-flow__lesson[data-charm='tide'] .ody-flow__lesson-name { --charm-rgb: var(--sb-aqua-rgb); }
+.ody-flow__lesson[data-charm='long-breath'] .ody-flow__lesson-name { --charm-rgb: var(--sb-gold-rgb); }
+.ody-flow__lesson[data-charm='hearth'] .ody-flow__lesson-name { --charm-rgb: var(--sb-coral-rgb); }
+.ody-flow__lesson-use { margin-left: 0.45em; color: #f7f0e7; white-space: nowrap; }
+.ody-flow__lesson-use .sb-kbd { margin: 0 1px; }
 .ody-flow[data-layout='ceremony'] .ody-flow__found { animation: ody-flow-rise 520ms 900ms var(--ody-ease-out) backwards; }
 .ody-flow[data-layout='chapter'] .ody-flow__destination {
     position: relative;
@@ -834,12 +841,35 @@
 }
 .ody-flow[data-layout='chapter'] .ody-flow__changes { margin: 9px 0 0; max-width: 55ch; color: var(--ody-ink-muted); }
 .ody-flow[data-layout='chapter'] .ody-flow__status:empty { display: none; }
-/* The head is eyebrow → title; what the finished chapter opened is said after its story. */
+/* The head is eyebrow → title → the chapter's promise; then what is played next (the first orb,
+   its goal, what to know); the optional reading last (a first arrival's notes, the breath the
+   finished chapter opened). */
 .ody-flow[data-layout='chapter'] .ody-flow__next { display: flex; flex-direction: column; align-items: flex-start; }
-.ody-flow[data-layout='chapter'] .ody-flow__breath-opening { order: 1; margin: clamp(10px, 2vh, 16px) 0 0; }
 .ody-flow[data-layout='chapter'] .ody-flow__destination,
-.ody-flow[data-layout='chapter'] .ody-flow__changes { order: 2; }
-/* Wide arrivals set the orientation's four notes as a two-by-two, half the lines of a list. */
+.ody-flow[data-layout='chapter'] .ody-flow__changes { order: 1; }
+.ody-flow[data-layout='chapter'] .ody-flow__breath-opening { order: 2; margin: clamp(10px, 2vh, 16px) 0 0; }
+/* The notes are the last thing above the action bar: they stand clear of its feathered shade
+   (32 px), which would otherwise dim their last line. */
+.ody-flow[data-layout='chapter'] .ody-flow__orientation { order: 2; padding-bottom: 18px; }
+/* A first arrival opens on the world alone. The map has only just appeared, so the shade, the
+   chapter's name, its first orb and what to know wait a beat (--ody-arrival-room) and then come
+   in, in that order, the notes last. Begin chapter and Map answer from the first frame. The
+   overlay sets the beat (JourneyFlowOverlay.js ARRIVAL_ROOM_MS; none with reduced motion). */
+.ody-flow[data-layout='chapter'][data-entrance='reveal']::before {
+    animation: ody-flow-scrim-in 1100ms var(--ody-arrival-room, 0ms) var(--ody-ease) both;
+}
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-flow__content { animation-delay: calc(var(--ody-arrival-room, 0ms) + 200ms); }
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-flow__eyebrow { animation-delay: calc(var(--ody-arrival-room, 0ms) + 280ms); }
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-flow__horizon { animation-delay: calc(var(--ody-arrival-room, 0ms) + 450ms); }
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-flow__title { animation-delay: calc(var(--ody-arrival-room, 0ms) + 380ms); }
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-flow__qualifier { animation-delay: calc(var(--ody-arrival-room, 0ms) + 550ms); }
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-flow__subtitle { animation-delay: calc(var(--ody-arrival-room, 0ms) + 720ms); }
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-flow__destination,
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-flow__changes { animation-delay: calc(var(--ody-arrival-room, 0ms) + 1100ms); }
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-flow__actions { animation-delay: calc(var(--ody-arrival-room, 0ms) + 1300ms); }
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-flow__orientation { animation-delay: calc(var(--ody-arrival-room, 0ms) + 1700ms); }
+.ody-flow[data-layout='chapter'][data-entrance='reveal'] .ody-breath { animation-delay: calc(var(--ody-arrival-room, 0ms) + 1500ms); }
+/* Wide arrivals set the orientation's notes two to a row, half the lines of a list. */
 @media (min-width: 900px) {
     .ody-flow[data-layout='chapter'] .ody-flow__orientation {
         display: grid;
@@ -848,6 +878,8 @@
         max-width: 100ch;
     }
     .ody-flow[data-layout='chapter'] .ody-flow__orientation li + li { margin-top: 0; }
+    /* An odd note out takes the row: one line across, not half a row beside nothing. */
+    .ody-flow[data-layout='chapter'] .ody-flow__orientation li:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 /* However short the window, Begin chapter and Map stay in view; the story scrolls above them. */
 .ody-flow[data-layout='chapter'] .ody-flow__actions {
@@ -1250,11 +1282,11 @@
     .ody-flow[data-layout='chapter'] .ody-flow__eyebrow { margin-bottom: 6px; }
     .ody-flow__horizon { max-width: min(38%, 137px); }
     .ody-flow[data-layout='chapter'] .ody-flow__subtitle { margin-top: 9px; font-size: 0.96rem; }
-    .ody-flow[data-layout='chapter'] .ody-flow__narrative { font-size: 0.88rem; line-height: 1.42; }
     .ody-flow[data-layout='chapter'] .ody-flow__destination { margin-top: 10px; }
     .ody-flow[data-layout='chapter'] .ody-flow__actions { margin-top: 5px; padding-block: 10px max(16px, env(safe-area-inset-bottom)); }
     /* Keep the button shade below the final line when the gap shrinks. */
     .ody-flow[data-layout='chapter'] .ody-flow__actions::before { top: -5px; }
+    .ody-flow[data-layout='chapter'] .ody-flow__orientation { padding-bottom: 0; }
     .ody-flow[data-layout='chapter'] .ody-flow__changes { margin-top: 6px; }
     .ody-flow[data-layout='chapter'] .ody-flow__breath { display: none; }
 }

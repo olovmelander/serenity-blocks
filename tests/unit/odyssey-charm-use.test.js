@@ -345,6 +345,9 @@ describe('Using a charm during an orb', () => {
         expect(session.charms.hearthArmed).toBe(true);
         expect(effects.createShockwaveRing).toHaveBeenCalledWith(150, 372, expect.any(Number), 1);
         expect(sfx.playLevelUp).toHaveBeenCalledOnce();
+        // Pressed again while it waits: armed, not gone.
+        expect(activateOdysseyCharm(mode, 'hearth')).toEqual({ ok: false, charmId: 'hearth', reason: 'armed' });
+        expect(ODYSSEY_CHARM_REFUSALS.armed).toBe('already armed');
         session.gameState.isGameOver = true;
         expect(tryOdysseyHearth(mode, session)).toBe(true);
         expect(session.gameState.isGameOver).toBe(false);
