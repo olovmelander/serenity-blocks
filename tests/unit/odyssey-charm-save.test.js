@@ -32,6 +32,8 @@ describe('Odyssey charms in the save', () => {
         next.load();
         return next;
     };
+    // Tide is already met here: the gift is pointed out all the same.
+    const meetTide = (state) => { state.charms.met = ['tide']; };
     const rewriteSave = (edit) => {
         saved.forEach((value, key) => {
             const data = JSON.parse(value);
@@ -59,8 +61,48 @@ describe('Odyssey charms in the save', () => {
         expect(again.getCharmBagTotal()).toBe(3);
         expect(again.getCharmCounts()).toEqual(state.getCharmCounts());
         expect(again.getSaveData().charms).toEqual({
-            bag: state.getCharmCounts(), found: 3, used: 0, streak: { levelId: null, falls: 0 },
+            bag: state.getCharmCounts(),
+            found: 3,
+            used: 0,
+            streak: { levelId: null, falls: 0 },
+            met: state.getCharmBag().map((entry) => entry.id),
         });
+    });
+
+    it('says which charms a clear left for the first time, and points each out once on the next orb', () => {
+        const state = manager();
+        const first = state.completeLevel(1, clear(2));
+        // The journey's first charm is new: the ceremony teaches it.
+        expect(first.charmsNew).toEqual(first.charmsFound);
+        expect(Object.keys(first)).not.toContain('charmsNew');
+        // The next orb's HUD takes it once; nothing is left to point out after.
+        expect(state.takeCharmsToShow()).toEqual({ ids: first.charmsFound, gift: false });
+        expect(state.takeCharmsToShow()).toEqual({ ids: [], gift: false });
+        // A charm met before is found again without a lesson.
+        rewriteSave((data) => { data.charms.met = ['tide', 'still-air', 'long-breath', 'hearth']; });
+        const veteran = reload();
+        const later = veteran.completeLevel(2, clear(3));
+        expect(later.charmsFound).toHaveLength(2);
+        expect(later.charmsNew).toEqual([]);
+        expect(veteran.takeCharmsToShow().ids).toEqual([]);
+    });
+
+    it('points out the road\'s gift on the retry it was left for, met before or not', () => {
+        const state = manager();
+        meetTide(state);
+        state.recordAttempt(6);
+        state.recordAttempt(6);
+        expect(state.takeCharmsToShow()).toEqual({ ids: [], gift: false });
+        const third = state.recordAttempt(6);
+        expect(third.pity).toBe('tide');
+        expect(state.takeCharmsToShow()).toEqual({ ids: ['tide'], gift: true });
+        // A charm spent before the next HUD is not pointed out.
+        state.recordAttempt(6);
+        state.recordAttempt(6);
+        state.recordAttempt(6);
+        state.spendCharm('tide');
+        state.spendCharm('tide');
+        expect(state.takeCharmsToShow().ids).toEqual([]);
     });
 
     it('restocks on a replayed orb up to three of each, and spends one on use, saved at once', () => {
@@ -144,6 +186,9 @@ describe('Odyssey charms in the save', () => {
             found: 0,
             used: 0,
             streak: { levelId: 2, falls: 1 },
+            met: [],
         });
+        // Nothing from the old journey is pointed out in the new one.
+        expect(state.takeCharmsToShow()).toEqual({ ids: [], gift: false });
     });
 });

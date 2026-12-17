@@ -175,8 +175,9 @@ function restartEntrance(panel) {
 }
 
 /**
- * The charm line: the charms held that do something on this orb, or nothing. Read-only; the
- * charms are used during the orb, never chosen here.
+ * The charm line: the charms held that do something on this orb, and why one held does not
+ * (odyssey-charm-copy.js); nothing for an empty bag. Read-only; the charms are used during the
+ * orb, never chosen here.
  * @param {Document} doc
  * @param {object} level the authored orb
  * @param {readonly { id: string, name: string, count: number }[] | null} charms the bag

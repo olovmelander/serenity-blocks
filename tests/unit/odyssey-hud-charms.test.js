@@ -1,8 +1,10 @@
 import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import { OdysseyHUD } from '../../src/ui/odyssey/OdysseyHUD.js';
+import { OdysseyHUD, describeCharmTrayRest } from '../../src/ui/odyssey/OdysseyHUD.js';
 import { createOdysseyCharmRun, describeOdysseyCharmRun } from '../../src/core/odyssey/odyssey-charm-use.js';
+import { ODYSSEY_CHARMS } from '../../src/core/odyssey/odyssey-charm-bag.js';
+import { getLevelById } from '../../src/core/odyssey/data/levels.js';
 import { DEMO_LEGACY_SIMULATION_CLOCK } from '../../src/core/demo/DemoRecorder.js';
 
 const UNTIMED = { victory: { primary: { type: 'lines', target: 20 }, failure: { type: 'top-out' } } };
@@ -90,6 +92,39 @@ const session = () => ({
     charms: createOdysseyCharmRun(), levelConfig: UNTIMED, simulationClock: DEMO_LEGACY_SIMULATION_CLOCK,
 });
 
+describe('Odyssey HUD: what the charm tray says at rest', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const chip = (id, state = 'ready', reason = null) => {
+        const charm = ODYSSEY_CHARMS.find((entry) => entry.id === id);
+        return { ...charm, state, reason };
+    };
+
+    it('says what the one usable charm does, names the keys of several, and why none can be used', () => {
+        expect(describeCharmTrayRest([chip('tide')])).toEqual({
+            id: 'tide', name: 'Tide', text: 'Clears bottom 4 rows', tone: 'ready',
+        });
+        expect(describeCharmTrayRest([chip('tide'), chip('hearth')]).text).toBe('Press 1 or 4 to use');
+        expect(describeCharmTrayRest([chip('tide'), chip('still-air'), chip('hearth')]).text)
+            .toBe('Press 1, 2 or 4 to use');
+        expect(describeCharmTrayRest(ODYSSEY_CHARMS.map((charm) => chip(charm.id))).text).toBe('Press 1–4 to use');
+        // A charm that does nothing on this orb is not offered among the keys.
+        expect(describeCharmTrayRest([chip('tide'), chip('hearth'), chip('long-breath', 'ready', 'no-clock')]).text)
+            .toBe('Press 1 or 4 to use');
+        // Only a charm that cannot be used here: its own reason, not "Press 1–4".
+        expect(describeCharmTrayRest([chip('long-breath', 'ready', 'no-clock')])).toEqual({
+            id: 'long-breath', name: 'Long Breath', text: 'No time limit here', tone: 'ready',
+        });
+        expect(describeCharmTrayRest([chip('tide', 'used')]).text).toBe('Used this attempt');
+        expect(describeCharmTrayRest([chip('tide', 'used'), chip('long-breath', 'ready', 'no-clock')]))
+            .toEqual({ text: 'Nothing to use right now', tone: 'idle' });
+    });
+
+    it('says a tap on a touch screen, where there are no keys to press', () => {
+        vi.stubGlobal('matchMedia', (query) => ({ matches: query === '(hover: none) and (pointer: coarse)' }));
+        expect(describeCharmTrayRest([chip('tide'), chip('hearth')]).text).toBe('Tap a charm to use it');
+    });
+});
+
 describe('Odyssey HUD: the charm hotbar', () => {
     beforeEach(() => {
         stage.toggleAttribute.mockClear();
@@ -129,10 +164,10 @@ describe('Odyssey HUD: the charm hotbar', () => {
         expect(breath.hidden).toBe(false);
         expect(breath.attributes['aria-disabled']).toBe('true');
         expect(breath.dataset.reason).toBe('no-clock');
-        expect(breath.ariaLabel).toContain('(No clock here)');
-        // Nothing is running: the caption says how to use one.
+        expect(breath.ariaLabel).toContain('(No time limit here)');
+        // Nothing is running and one charm can be used: the caption says what it does.
         expect(caption(hud)).toEqual({
-            charm: '', tone: '', name: '', text: 'Press 1–4 to use',
+            charm: 'tide', tone: 'ready', name: 'Tide', text: 'Clears bottom 4 rows',
         });
         // The icon stage is told every shown chip's state and started.
         expect(hud.charmIconTray.setStates).toHaveBeenLastCalledWith({ tide: 'ready', 'long-breath': 'ready' });
@@ -147,13 +182,13 @@ describe('Odyssey HUD: the charm hotbar', () => {
         });
         breath.listeners.focus();
         expect(caption(hud)).toEqual({
-            charm: 'long-breath', tone: 'ready', name: 'Long Breath', text: 'No clock here',
+            charm: 'long-breath', tone: 'ready', name: 'Long Breath', text: 'No time limit here',
         });
         // Leaving a tile that no longer has the caption changes nothing.
         tide.listeners.pointerleave();
         expect(caption(hud).name).toBe('Long Breath');
         breath.listeners.blur();
-        expect(caption(hud).text).toBe('Press 1–4 to use');
+        expect(caption(hud).name).toBe('Tide');
         // A refresh with the same row does not refit.
         hud.updateCharms(describeOdysseyCharmRun(attempt, { tide: 2, 'long-breath': 1 }, 250));
         expect(hud.fit.schedule).toHaveBeenCalledTimes(1);
@@ -246,7 +281,8 @@ describe('Odyssey HUD: the charm hotbar', () => {
         });
         expect(hud.charmFlashTimers.size).toBe(0);
         hud.charmChips.get('hearth').listeners.pointerleave();
-        expect(caption(hud).text).toBe('Press 1–4 to use');
+        // Two can be used: the caption names their keys, not all four.
+        expect(caption(hud).text).toBe('Press 1 or 4 to use');
         // A second refusal moves the light to its own tile.
         hud.flashCharmReason('tide', 'used');
         hud.flashCharmReason('hearth', 'cascade');
@@ -269,6 +305,37 @@ describe('Odyssey HUD: the charm hotbar', () => {
         expect(tide.blur).toHaveBeenCalled();
     });
 
+    it('points out a charm just met or just given: its tile, the dock\'s tab, a word for a reader', () => {
+        const hud = hudFixture();
+        const tab = (page) => ({ dataset: { page }, setAttribute: vi.fn() });
+        hud.dock = { children: [tab('rules'), tab('stars'), tab('charms')] };
+        const charmsTab = hud.dock.children[2];
+        // Nothing is pointed out while the tray is hidden.
+        hud.updateCharms(null);
+        hud.introduceCharms(['tide']);
+        expect(hud.charmChips.get('tide').dataset.fresh).toBeUndefined();
+        const attempt = session();
+        hud.updateCharms(describeOdysseyCharmRun(attempt, { tide: 1, hearth: 1 }, 0));
+        // A charm met for the first time: its tile glows and the tab is marked; the dock stays on the rules.
+        hud.introduceCharms(['tide', 'still-air']);
+        expect(hud.charmChips.get('tide').dataset.fresh).toBe('true');
+        expect(hud.charmChips.get('hearth').dataset.fresh).toBeUndefined();
+        expect(hud.charmChips.get('still-air').dataset.fresh).toBeUndefined(); // not in the tray
+        expect(charmsTab.dataset.fresh).toBe('true');
+        expect(hud.container.dataset.page).toBeUndefined();
+        expect(hud.charmsLive.textContent).toBe('New in your bag. Tide: Clears bottom 4 rows.');
+        // The road's gift opens the dock on its tile, which clears the tab's mark.
+        hud.introduceCharms(['hearth'], { open: true });
+        expect(hud.container.dataset.page).toBe('charms');
+        expect(charmsTab.dataset.fresh).toBeUndefined();
+        expect(charmsTab.setAttribute).toHaveBeenCalledWith('aria-pressed', 'true');
+        // Used: no longer pointed out.
+        attempt.charms.used.push('tide');
+        hud.updateCharms(describeOdysseyCharmRun(attempt, { tide: 0, hearth: 1 }, 0));
+        expect(hud.charmChips.get('tide').dataset.fresh).toBeUndefined();
+        expect(hud.charmChips.get('hearth').dataset.fresh).toBe('true');
+    });
+
     it('labels controller buttons per tile, lengthens the clock with a flash, and cleans up on destroy', () => {
         vi.useFakeTimers();
         vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -281,8 +348,14 @@ describe('Odyssey HUD: the charm hotbar', () => {
         hud.elapsedTime = 1000;
         hud.updateTime = vi.fn();
         hud.timeDisplay = { classList: classes() };
+        // The rule under the clock is rewritten with the limit as it stands.
+        hud.levelConfig = getLevelById(15);
+        hud.levelRules = node('ul');
+        hud.levelRules.replaceChildren = (...children) => { hud.levelRules.children = children; };
         hud.extendTimeLimit(30);
         expect(hud.timeLimit).toBe(210);
+        expect(hud.levelRules.children.map((item) => item.textContent)).toEqual(['Reach the goal within 3:30.']);
+        hud.levelRules = null;
         expect(hud.updateTime).toHaveBeenCalledWith(1000);
         expect(hud.timeDisplay.classList.contains('is-extended')).toBe(true);
         vi.advanceTimersByTime(1200);

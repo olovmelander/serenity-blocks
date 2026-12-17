@@ -246,14 +246,15 @@ describe('Odyssey map header: the charm chip', () => {
         },
     });
 
-    it('names itself, then shows each charm held as its icon and count', () => {
+    it('names itself, then shows each charm held as its icon, with a count from two up', () => {
         const chip = createElement('button');
         renderOdysseyCharmHeader(bag({ tide: 2, hearth: 1 }), chip);
         const [label, ...items] = chip.children;
         expect(label.className).toBe('odyssey-map-charms__label');
         expect(label.textContent).toBe('Charms');
         expect(items.map((item) => item.children[0].dataset.charm)).toEqual(['tide', 'hearth']);
-        expect(items.map((item) => item.children[1].textContent)).toEqual(['×2', '×1']);
+        // One charm is its icon alone, as the reward names it and the HUD's tile shows it.
+        expect(items.map((item) => item.children[1]?.textContent)).toEqual(['×2', undefined]);
         expect(chip.dataset.empty).toBe('false');
         expect(chip.attributes['aria-label']).toBe('Charms: 2 Tide, 1 Hearth');
     });

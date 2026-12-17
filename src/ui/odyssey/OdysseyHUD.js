@@ -11,7 +11,7 @@ import {
     formatOdysseyChainGoal, formatOdysseyMapObjective, formatOdysseyStarCondition,
     formatOdysseyClock, getOdysseyLevelGuide,
 } from './objective-copy.js';
-import { getOdysseyLevelBriefing, hudRuleText } from './odyssey-level-briefing.js';
+import { describeOdysseyDeadline, getOdysseyLevelBriefing, hudRuleText } from './odyssey-level-briefing.js';
 import { ODYSSEY_DUEL_KNOCKOUTS, formatOdysseyDuelGoal } from '../../core/odyssey/data/duel-rules.js';
 import { ODYSSEY_CHARMS, ODYSSEY_STILL_AIR_MS } from '../../core/odyssey/odyssey-charm-bag.js';
 import { ODYSSEY_CHARM_REFUSALS } from '../../core/odyssey/odyssey-charm-use.js';
@@ -30,9 +30,22 @@ import {
 const CHARM_FLASH_MS = 1400;
 const CLOCK_FLASH_MS = 1200;
 /** The tray's caption when no charm has anything to say (the tiles wear a pad's buttons). */
-const CHARM_CAPTION_HINT = 'Press 1–4 to use';
 const CHARM_CAPTION_PAD_HINT = 'Press a charm\'s button to use';
-const charmCaptionHint = () => (getInputMode() === 'gamepad' ? CHARM_CAPTION_PAD_HINT : CHARM_CAPTION_HINT);
+const CHARM_CAPTION_TOUCH_HINT = 'Tap a charm to use it';
+const touchFirst = () => globalThis.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches === true;
+
+/** "1", "1 or 4", "1, 2 or 4"; all four keys read "1–4". */
+function listCharmKeys(keys) {
+    if (keys.length === ODYSSEY_CHARMS.length) return `${keys[0]}–${keys[keys.length - 1]}`;
+    return keys.length > 1 ? `${keys.slice(0, -1).join(', ')} or ${keys[keys.length - 1]}` : keys.join('');
+}
+
+/** How the charms that can be used right now are used, on the device in hand. */
+function charmCaptionHint(usable = ODYSSEY_CHARMS) {
+    if (getInputMode() === 'gamepad') return CHARM_CAPTION_PAD_HINT;
+    if (touchFirst()) return CHARM_CAPTION_TOUCH_HINT;
+    return `Press ${listCharmKeys(usable.map((charm) => charm.key))} to use`;
+}
 
 /** Esc on a keyboard, Menu (☰) on a controller: the glyphs follow the input (keystone.css). */
 const PAUSE_KEYS = '<kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>&#9776;</kbd>';
@@ -65,6 +78,30 @@ function charmStateText(entry) {
     default:
         return '';
     }
+}
+
+/**
+ * What the tray says at rest, from the tiles it shows: the one charm that can be used with what
+ * it does, several with how to use them, and when none can, why (the one tile's own reason).
+ * @param {readonly object[]} entries the tiles shown (core/odyssey/odyssey-charm-use.js)
+ * @returns {{ id?: string, name?: string, text: string, tone?: string }}
+ */
+export function describeCharmTrayRest(entries = []) {
+    const usable = entries.filter((entry) => entry.state === 'ready' && !entry.reason);
+    if (usable.length === 1) {
+        const [only] = usable;
+        return {
+            id: only.id, name: only.name, text: only.short || '', tone: 'ready',
+        };
+    }
+    if (usable.length) return { text: charmCaptionHint(usable) };
+    if (entries.length === 1) {
+        const [only] = entries;
+        return {
+            id: only.id, name: only.name, text: charmStateText(only), tone: only.state,
+        };
+    }
+    return { text: entries.length ? 'Nothing to use right now' : charmCaptionHint(), tone: 'idle' };
 }
 
 /** What the live region says when a chip's state changes. */
@@ -296,6 +333,8 @@ export class OdysseyHUD {
         this.container.dataset.page = page;
         for (const button of this.dock.children) {
             button.setAttribute('aria-pressed', String(button.dataset.page === page));
+            // A tab marked for something new is marked until it is opened.
+            if (button.dataset.page === page) delete button.dataset.fresh;
         }
         this.details.scrollTop = 0;
         this.fit?.schedule();
@@ -498,6 +537,8 @@ export class OdysseyHUD {
             chip.dataset.reason = entry.reason || '';
             if (paused) chip.dataset.paused = 'true';
             else delete chip.dataset.paused;
+            // Pointed out until it is used.
+            if (entry.state !== 'ready') delete chip.dataset.fresh;
         }
         // Not `disabled`: a tile that cannot act still answers the pointer with its reason.
         const usable = !paused && entry.state === 'ready' && !entry.reason;
@@ -542,8 +583,8 @@ export class OdysseyHUD {
             else if (this.charmView?.paused) said = { text: sentence(ODYSSEY_CHARM_REFUSALS.paused), tone: 'paused' };
         }
         const {
-            id = '', name = '', text = charmCaptionHint(), tone = '',
-        } = said || {};
+            id = '', name = '', text = '', tone = '',
+        } = said || describeCharmTrayRest(entries);
         if (caption.dataset) {
             caption.dataset.charm = id;
             caption.dataset.tone = tone;
@@ -577,6 +618,29 @@ export class OdysseyHUD {
         timers?.set(charmId, timer);
     }
 
+    /**
+     * Point out charms the journey has just met, or the road has just given: their tiles glow
+     * until one is used, the phone dock's Charms tab is marked, and a reader hears what each
+     * does. A gift opens the dock on its tile: it was left for this attempt.
+     * @param {readonly string[]} ids
+     * @param {{ open?: boolean }} [options]
+     */
+    introduceCharms(ids = [], { open = false } = {}) {
+        if (!this.charmsSection || this.charmsSection.hidden) return;
+        const shown = ODYSSEY_CHARMS.filter((charm) => ids.includes(charm.id)
+            && this.charmChips?.get(charm.id)?.hidden === false);
+        if (!shown.length) return;
+        shown.forEach((charm) => {
+            const chip = this.charmChips.get(charm.id);
+            if (chip.dataset) chip.dataset.fresh = 'true';
+        });
+        const tab = [...(this.dock?.children || [])].find((button) => button.dataset?.page === 'charms');
+        if (tab?.dataset) tab.dataset.fresh = 'true';
+        if (open) this._showDockPage('charms');
+        const said = shown.map((charm) => `${charm.name}: ${charm.short}`).join('. ');
+        if (this.charmsLive) setText(this.charmsLive, `New in your bag. ${said}.`);
+    }
+
     /** Controller labels per charm, from the attempt's pad controls; missing labels hide. */
     setCharmPadHints(labels = {}) {
         this.charmChips?.forEach((chip, charmId) => {
@@ -593,6 +657,8 @@ export class OdysseyHUD {
         if (!this.timeLimit) return;
         this.timeLimit += Math.max(0, Number(seconds) || 0);
         this.updateTime(this.elapsedTime);
+        // The rule under the clock names the limit as it stands now.
+        if (this.levelRules) this._updateLevelRules();
         this.timeDisplay?.classList?.add('is-extended');
         if (this.clockFlashTimer) clearTimeout(this.clockFlashTimer);
         this.clockFlashTimer = setTimeout(() => {
@@ -891,7 +957,11 @@ export class OdysseyHUD {
 
     _updateLevelRules() {
         const briefing = getOdysseyLevelBriefing(this.levelConfig);
-        const rules = briefing.rules.filter((rule) => !this.isVictoryLap || rule !== briefing.deadline);
+        // The time limit as it stands: Long Breath lengthens it during an attempt.
+        const deadline = (briefing.deadline && this.timeLimit && describeOdysseyDeadline(this.timeLimit))
+            || briefing.deadline;
+        const rules = briefing.rules.filter((rule) => !this.isVictoryLap || rule !== briefing.deadline)
+            .map((rule) => (rule === briefing.deadline ? deadline : rule));
         this.levelRules.replaceChildren();
         rules.forEach((rule) => {
             const item = document.createElement('li');

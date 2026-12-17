@@ -327,6 +327,23 @@ body.sb-input-gamepad .sb-when-not-pad {
     display: none !important;
 }
 
+/* Words for a touch screen, which has no keys to press: .sb-when-touch only on a touch-first
+   device, .sb-when-keys everywhere else and whenever a controller is the input
+   ("Press 1" / "Tap it"). */
+.sb-when-touch {
+    display: none !important;
+}
+
+@media (hover: none) and (pointer: coarse) {
+    body:not(.sb-input-gamepad) .sb-when-touch {
+        display: inline !important;
+    }
+
+    body:not(.sb-input-gamepad) .sb-when-keys {
+        display: none !important;
+    }
+}
+
 /* ---- Input hints footer --------------------------------------------------------- */
 .sb-hints {
     display: flex;

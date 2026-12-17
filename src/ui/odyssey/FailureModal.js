@@ -14,7 +14,7 @@ import {
     appendKeyHint, createKeystoneSheet, el, isSettingsOverSheet,
 } from './keystone-sheet.js';
 import { formatOdysseyClock, getOdysseyRetryDebrief } from './objective-copy.js';
-import { describeOdysseyCharmPity } from './odyssey-charm-copy.js';
+import { createOdysseyCharmPrompt, describeOdysseyCharmPity } from './odyssey-charm-copy.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
 import { ODYSSEY_PITY_FALLS, odysseyCharmById } from '../../core/odyssey/odyssey-charm-bag.js';
 import {
@@ -124,11 +124,13 @@ function createMercyCard(charmId) {
     copy.appendChild(el('p', 'sb-ody-gift__name', charm.name));
     const line = el('p', 'sb-ody-gift__line');
     line.appendChild(el('span', '', 'The road leaves you this charm. '));
-    // "Press 3 for 30 more seconds." with the key as a keycap.
+    // "Press 1 to clear the bottom 4 rows." with the key as a keycap (the controller's own button
+    // in a controller's hands), and "Tap it to clear…" on a touch screen.
     const pressed = /^Press (\S+)\s+(.*)$/.exec(charm.press);
-    if (pressed && pressed[1] === charm.key) {
-        line.appendChild(el('span', '', 'Press '));
-        line.appendChild(el('kbd', 'sb-kbd sb-ody-gift__key', charm.key));
+    const prompt = pressed && pressed[1] === charm.key ? createOdysseyCharmPrompt(charm) : null;
+    if (prompt) {
+        prompt.querySelectorAll?.('kbd').forEach((cap) => cap.classList?.add('sb-ody-gift__key'));
+        line.appendChild(prompt);
         line.appendChild(el('span', '', ` ${pressed[2]}`));
     } else {
         line.appendChild(el('span', '', charm.press));

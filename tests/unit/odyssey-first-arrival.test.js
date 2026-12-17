@@ -158,6 +158,33 @@ describe('Odyssey first arrival', () => {
         expect(mode.launchOdysseyLevel).not.toHaveBeenCalled();
     });
 
+    it('says three things before the first orb, with the star goals where the map\'s card keeps them', () => {
+        expect(ODYSSEY_FIRST_ARRIVAL_NOTES).toEqual([
+            'Each orb is one short puzzle with a goal. Clear it and the path opens to the next.',
+            'Every orb offers three stars. Details on its card on the map lists what each one asks.',
+            'Pause any time for Retry orb, Back to map and Settings.',
+        ]);
+    });
+
+    it('gives the world a moment alone and holds the view on the first orb until the player has chosen', async () => {
+        // Left to its idle drift the map carried the camera up the path while the welcome was read.
+        const config = { idleAutoDrift: true };
+        const mode = createMode({ boardController: { cameraController: { config } } });
+        const { run, modal } = await openArrival(mode);
+        expect(modal.dataset.entrance).toBe('reveal');
+        expect(config.idleAutoDrift).toBe(false);
+        action(modal, 'map').dispatch('click');
+        expect(await run).toBe('map');
+        expect(config.idleAutoDrift).toBe(true);
+        // A map that was not drifting is left as it was, and so is one cancelled under the welcome.
+        const still = { idleAutoDrift: false };
+        const quiet = createMode({ boardController: { cameraController: { config: still } } });
+        const second = await openArrival(quiet);
+        quiet._firstArrival.cancel();
+        expect(await second.run).toBeNull();
+        expect(still.idleAutoDrift).toBe(false);
+    });
+
     it('shows nothing for a journey already under way or a mode that is busy', async () => {
         const veteran = createMode({ odysseyState: { isFreshJourney: () => false, hasSeenArrival: () => false } });
         expect(await presentOdysseyFirstArrival(veteran)).toBeNull();

@@ -19,7 +19,8 @@ describe('Odyssey charm guide: what it says', () => {
             ['Hearth', '4', true, '1 of 3'],
         ]);
         expect(guide.charms[0].rule).toBe('Clears the bottom 4 rows. Once an attempt.');
-        expect(guide.charms[2].when).toBe('Only on orbs with a clock.');
+        expect(guide.charms[2].when).toBe('Only on orbs with a time limit.');
+        expect(guide.charms[2].rule).toBe('Adds 30 seconds to the orb\'s time limit, not to its star times.');
         guide.charms.forEach((charm) => expect(charm.when).not.toBe(''));
         expect(guide.total).toBe(3);
         expect(guide.capacity).toBe(12);

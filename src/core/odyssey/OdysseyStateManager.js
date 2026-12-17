@@ -16,7 +16,8 @@ import {
 } from './odyssey-progress-schema.js';
 import {
     claimOdysseyPity, createOdysseyCharmState, dropOdysseyCharms, normalizeOdysseyCharmState, odysseyCharmBagEntries,
-    odysseyCharmBagTotal, odysseyCharmCount, recordOdysseyCharmFall, serializeOdysseyCharmState, spendOdysseyCharm,
+    odysseyCharmBagTotal, odysseyCharmCount, odysseyCharmsMet, odysseyCharmsNewlyMet, recordOdysseyCharmFall,
+    serializeOdysseyCharmState, spendOdysseyCharm,
 } from './odyssey-charm-bag.js';
 
 const STORAGE_KEY = 'serenityBlocks_odysseyProgress';
@@ -325,6 +326,7 @@ export class OdysseyStateManager {
         this.journeyStartedAt = new Date().toISOString();
         this.onboarding = { arrivalSeen: false };
         this.charms = createOdysseyCharmState();
+        this._charmsToShow = null;
         this.statistics = {
             totalPlayTime: 0,
             totalAttempts: 0,
@@ -482,12 +484,17 @@ export class OdysseyStateManager {
         console.log(`[OdysseyState] Level ${levelId} completed with ${completion.stars} stars`);
         // The clear leaves a charm (two for three stars), picked for the next uncleared orb.
         const roadAhead = this.levelRegistry.getLevel(this.currentLevel);
+        const metBefore = odysseyCharmsMet(this.charms);
         const charmsFound = dropOdysseyCharms(this.charms, roadAhead, results.stars);
+        // The charms met for the first time: the ceremony teaches each, and the next orb's HUD shows it.
+        const charmsNew = odysseyCharmsNewlyMet(metBefore, charmsFound);
+        this._noteCharmsToShow(charmsNew);
         const persisted = this.save();
         // Keep the historical completion shape in JSON and callers, while
         // exposing durability to reward presentation at the completion boundary.
         Object.defineProperty(completion, 'persisted', { value: persisted, enumerable: false });
         Object.defineProperty(completion, 'charmsFound', { value: charmsFound, enumerable: false });
+        Object.defineProperty(completion, 'charmsNew', { value: charmsNew, enumerable: false });
 
         return completion;
     }
@@ -518,6 +525,8 @@ export class OdysseyStateManager {
         // The road remembers each fall in a row on one orb: the third leaves a charm that helps here.
         const { falls } = recordOdysseyCharmFall(this.charms, levelId);
         const pity = claimOdysseyPity(this.charms, this.levelRegistry?.getLevel?.(levelId), levelId);
+        // A gift is always shown on the retry it was left for, met before or not.
+        if (pity) this._noteCharmsToShow([pity], { gift: true });
         this.save();
         return { levelId, falls, pity };
     }
@@ -525,6 +534,24 @@ export class OdysseyStateManager {
     // =============================
     // Charms
     // =============================
+
+    /** Charms the next attempt's HUD points out: met for the first time, or just given by the road. */
+    _noteCharmsToShow(ids, { gift = false } = {}) {
+        if (!ids?.length) return;
+        const noted = this._charmsToShow || { ids: [], gift: false };
+        this._charmsToShow = { ids: [...new Set([...noted.ids, ...ids])], gift: noted.gift || gift };
+    }
+
+    /**
+     * Take the charms to point out, and whether the road gave one of them (each is shown once;
+     * nothing of this is saved).
+     * @returns {{ ids: string[], gift: boolean }}
+     */
+    takeCharmsToShow() {
+        const noted = this._charmsToShow || { ids: [], gift: false };
+        this._charmsToShow = null;
+        return { ids: noted.ids.filter((id) => odysseyCharmCount(this.charms, id) > 0), gift: noted.gift };
+    }
 
     /** The bag: every charm held, in catalogue order, with its count. */
     getCharmBag() {

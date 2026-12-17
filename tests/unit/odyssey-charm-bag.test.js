@@ -7,7 +7,8 @@ import {
     addOdysseyCharm, claimOdysseyPity, clearOdysseyCharmStreak, createOdysseyCharmState, describeOdysseyCharms,
     dropOdysseyCharms, migrateOdysseyGatheredCharms, normalizeOdysseyCharmState, odysseyCharmBagEntries,
     odysseyCharmBagTotal, odysseyCharmById, odysseyCharmCount, odysseyCharmDropCount, odysseyCharmHelps,
-    odysseyCharmTitle, odysseyCharmsThatHelp, odysseyLevelHasClock, odysseyPityCharm, pickOdysseyCharmDrop,
+    odysseyCharmTitle, odysseyCharmsMet, odysseyCharmsNewlyMet, odysseyCharmsThatHelp, odysseyLevelHasClock,
+    odysseyPityCharm, pickOdysseyCharmDrop,
     recordOdysseyCharmFall, serializeOdysseyCharmState, spendOdysseyCharm,
 } from '../../src/core/odyssey/odyssey-charm-bag.js';
 import { getLevelById } from '../../src/core/odyssey/data/levels.js';
@@ -26,10 +27,13 @@ describe('Odyssey charms: the catalogue', () => {
         });
         expect(odysseyCharmTitle(odysseyCharmById('tide'))).toBe('Tide · clears the bottom 4 rows. Once an attempt.');
         expect(odysseyCharmTitle(odysseyCharmById('still-air'))).toBe('Still Air · slows the fall for 20 seconds.');
-        expect(odysseyCharmTitle(odysseyCharmById('long-breath'))).toBe('Long Breath · adds 30 seconds to the clock.');
+        // The orb's time limit, said apart from a star's own time: the HUD counts both down.
+        expect(odysseyCharmTitle(odysseyCharmById('long-breath')))
+            .toBe('Long Breath · adds 30 seconds to the orb\'s time limit, not to its star times.');
+        expect(odysseyCharmById('long-breath').short).toBe('+30 s on the time limit');
         expect(odysseyCharmTitle(odysseyCharmById('hearth')))
             .toBe('Hearth · arm it, and your next top-out clears the well instead of ending the orb.');
-        expect(odysseyCharmById('long-breath').press).toBe('Press 3 for 30 more seconds.');
+        expect(odysseyCharmById('long-breath').press).toBe('Press 3 for 30 more seconds on the time limit.');
         expect(odysseyCharmTitle(null)).toBe('');
         expect(odysseyCharmById('keel')).toBeNull();
         expect(describeOdysseyCharms(['hearth', 'keel', 'tide']).map((charm) => charm.id)).toEqual(['hearth', 'tide']);
@@ -62,11 +66,47 @@ describe('Odyssey charms: the catalogue', () => {
     });
 });
 
+describe('Odyssey charms: the ones a journey has met', () => {
+    it('remembers every charm held at least once, in the catalogue\'s order, after it is spent', () => {
+        const state = createOdysseyCharmState();
+        expect(odysseyCharmsMet(state)).toEqual([]);
+        addOdysseyCharm(state, 'hearth');
+        addOdysseyCharm(state, 'tide');
+        expect(state.met).toEqual(['tide', 'hearth']);
+        spendOdysseyCharm(state, 'tide');
+        expect(odysseyCharmsMet(state)).toEqual(['tide', 'hearth']);
+        // A charm refused at the cap or unknown is not met by the refusal.
+        expect(addOdysseyCharm(state, 'keel')).toBe(false);
+        expect(state.met).toEqual(['tide', 'hearth']);
+        expect(odysseyCharmsMet(null)).toEqual([]);
+    });
+
+    it('names the charms a find adds to those met, each once', () => {
+        expect(odysseyCharmsNewlyMet([], ['hearth', 'tide', 'tide'])).toEqual(['tide', 'hearth']);
+        expect(odysseyCharmsNewlyMet(['tide'], ['tide', 'long-breath'])).toEqual(['long-breath']);
+        expect(odysseyCharmsNewlyMet(['tide'], ['tide'])).toEqual([]);
+        expect(odysseyCharmsNewlyMet(null, null)).toEqual([]);
+    });
+
+    it('keeps what was met through the save, drops unknown names, and counts a held charm as met', () => {
+        const state = createOdysseyCharmState();
+        addOdysseyCharm(state, 'long-breath');
+        spendOdysseyCharm(state, 'long-breath');
+        const saved = serializeOdysseyCharmState(state);
+        expect(saved.met).toEqual(['long-breath']);
+        expect(normalizeOdysseyCharmState(saved).met).toEqual(['long-breath']);
+        expect(normalizeOdysseyCharmState({ bag: { hearth: 1 }, met: ['keel', 'tide', 'tide'] }).met)
+            .toEqual(['tide', 'hearth']);
+        // The older gathered list is converted with everything in it met.
+        expect(migrateOdysseyGatheredCharms(['tide', 'hearth']).met).toEqual(['tide', 'hearth']);
+    });
+});
+
 describe('Odyssey charms: the bag', () => {
     it('starts empty, holds up to three of each, spends one at a time, and counts what was found and used', () => {
         const state = createOdysseyCharmState();
         expect(state).toEqual({
-            bag: emptyBag(), found: 0, used: 0, streak: { levelId: null, falls: 0 },
+            bag: emptyBag(), found: 0, used: 0, streak: { levelId: null, falls: 0 }, met: [],
         });
         expect(addOdysseyCharm(state, 'tide')).toBe(true);
         expect(addOdysseyCharm(state, 'tide')).toBe(true);
@@ -106,6 +146,8 @@ describe('Odyssey charms: the bag', () => {
             found: 4,
             used: 2,
             streak: { levelId: 15, falls: 2 },
+            // A save from before charms were taught one by one has met what it holds.
+            met: ['tide', 'still-air'],
         });
         expect(normalizeOdysseyCharmState({ bag: {}, streak: { levelId: 'x', falls: 3 } }))
             .toEqual(createOdysseyCharmState());
@@ -119,9 +161,10 @@ describe('Odyssey charms: the bag', () => {
         recordOdysseyCharmFall(state, 9);
         const saved = serializeOdysseyCharmState(state);
         expect(saved).toEqual({
-            bag: { ...emptyBag(), hearth: 1 }, found: 1, used: 0, streak: { levelId: 9, falls: 1 },
+            bag: { ...emptyBag(), hearth: 1 }, found: 1, used: 0, streak: { levelId: 9, falls: 1 }, met: ['hearth'],
         });
         expect(saved.bag).not.toBe(state.bag);
+        expect(saved.met).not.toBe(state.met);
         expect(normalizeOdysseyCharmState(JSON.parse(JSON.stringify(saved)))).toEqual(state);
     });
 

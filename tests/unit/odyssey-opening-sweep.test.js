@@ -142,10 +142,14 @@ describe('when the mode sweeps from orb 1', () => {
         startOdysseyOpeningSweep(mode);
         expect(mode.boardController.playOpeningSweep).toHaveBeenCalledTimes(1);
         expect(mode.boardController.playOpeningSweep).toHaveBeenCalledWith(35, expect.any(Object));
+        // While it flies the map knows where to: a step lands there (odyssey-map-input.js).
+        expect(mode._openingFlightTo).toBe(35);
         arrive(true);
         await Promise.resolve();
         await Promise.resolve();
         expect(mode.selectedLevelId).toBe(35);
+        await Promise.resolve();
+        expect(mode._openingFlightTo).toBeNull();
     });
 });
 

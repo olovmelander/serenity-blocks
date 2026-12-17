@@ -1,24 +1,65 @@
 /**
  * The charm bag as the map and the sheets say it (docs/ODYSSEY_CHARMS_AUDIT_2026-10.md §5.6):
  * the map header's count, the line a clear leaves on the ceremony, the road's mercy on the
- * failure sheet, the orb panel's read-only line and the first arrival's note. Copy only, in
- * the game's calm voice with each rule said plainly; the rules live in
+ * failure sheet, the orb panel's read-only line, and how a charm is used on the device in hand.
+ * Copy only, in the game's calm voice with each rule said plainly; the rules live in
  * core/odyssey/odyssey-charm-bag.js.
  */
 import {
-    ODYSSEY_PITY_FALLS, describeOdysseyCharms, odysseyCharmById, odysseyCharmHelps,
+    ODYSSEY_CHARMS, ODYSSEY_PITY_FALLS, describeOdysseyCharms, odysseyCharmById, odysseyCharmHelps,
 } from '../../core/odyssey/odyssey-charm-bag.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
-
-/** The first arrival's word on charms. */
-export const ODYSSEY_CHARM_ARRIVAL_NOTE = 'Clearing an orb leaves you a charm. Press 1–4 during an orb to use one; '
-    + 'it is spent when used.';
+import { odysseyCharmPadLabels } from './odyssey-charm-input.js';
 
 /** How the map header says an empty bag, and how a charm is found. */
 const EMPTY_HEADER = Object.freeze({
     text: 'No charms yet',
-    title: 'Clearing an orb leaves you a charm. Press 1–4 during an orb to use one.',
+    title: 'Clearing an orb leaves you a charm to use during an orb.',
 });
+
+const sentence = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : '');
+/** A charm with its count as the reward, the bag and the HUD all say it: "Tide", "Hearth ×2". */
+const counted = (entry) => (entry.count > 1 ? `${entry.name} ×${entry.count}` : entry.name);
+
+/** How a charm is used, in words for any device: "Press 1 or tap it". */
+export function describeOdysseyCharmPrompt(charm) {
+    return charm ? `Press ${charm.key} or tap it` : '';
+}
+
+/**
+ * How a charm is used on the device in hand: "Press 1" with keys (the controller's own button
+ * while a controller is the input, where one is known) and "Tap it" on a touch screen
+ * (keystone.css .sb-when-keys and .sb-when-touch). The same prompt on the reward, the road's
+ * gift and the HUD.
+ * @param {{ id?: string, key: string } | null} charm
+ * @param {{ padLabel?: string, doc?: Document }} [options] the pad's button for it, when not the
+ *   one the HUD's tiles last wore
+ * @returns {HTMLElement | null}
+ */
+export function createOdysseyCharmPrompt(charm, {
+    padLabel = odysseyCharmPadLabels()[charm?.id] || '', doc = globalThis.document,
+} = {}) {
+    if (!charm || typeof doc?.createElement !== 'function') return null;
+    const node = (tag, className, text = '') => {
+        const made = doc.createElement(tag);
+        made.className = className;
+        if (text) made.textContent = text;
+        return made;
+    };
+    const prompt = node('span', 'charm-prompt');
+    const keys = node('span', 'sb-when-keys', 'Press ');
+    const key = node('kbd', 'sb-kbd', charm.key);
+    keys.appendChild(key);
+    if (padLabel) {
+        if (key.dataset) key.dataset.key = '';
+        const pad = node('kbd', 'sb-kbd', padLabel);
+        if (pad.dataset) pad.dataset.pad = '';
+        keys.appendChild(pad);
+    }
+    prompt.appendChild(keys);
+    prompt.appendChild(node('span', 'sb-when-touch', 'Tap it'));
+    return prompt;
+}
 
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 
@@ -34,7 +75,7 @@ export function describeOdysseyCharmHeader(entries) {
     if (!total) return { ...EMPTY_HEADER };
     return {
         text: `${total} ${total === 1 ? 'charm' : 'charms'}`,
-        title: held.map((entry) => `${entry.name} ×${entry.count} · ${entry.line}`).join('\n'),
+        title: held.map((entry) => `${counted(entry)} · ${entry.line}`).join('\n'),
     };
 }
 
@@ -69,7 +110,9 @@ export function renderOdysseyCharmHeader(
             const icon = createOdysseyCharmIconNode(entry.id);
             if (!icon) return;
             const item = part('odyssey-map-charms__item', '');
-            item.append(icon, part('charm-count', `×${entry.count}`));
+            item.appendChild(icon);
+            // A count from two up, as on the reward and the HUD's tile; one charm is its icon.
+            if (entry.count > 1) item.appendChild(part('charm-count', `×${entry.count}`));
             parts.push(item);
         });
         if (parts.length || !held.length) {
@@ -86,29 +129,35 @@ export function renderOdysseyCharmHeader(
 }
 
 /**
- * The ceremony's line for what the clear left: "Found: Tide · Hearth", a repeat counted as the
- * bag counts it ("Hearth ×2"), and, for the first charms of the journey, the key for each.
- * Null when the clear left nothing. `ids` holds each charm once (one icon each).
- * @param {{ charmsFound?: string[], charmsFirstFound?: boolean } | null} results
- * @returns {{ text: string, hint: string | null, ids: string[], words: string[] } | null}
+ * The ceremony's line for what the clear left: "Found: Tide · Hearth" in the bag's order (the
+ * order of their keys and of the HUD's tiles), a repeat counted as the bag counts it
+ * ("Hearth ×2"). A charm the journey had never held comes with its lesson: its name, its key
+ * and what it does, said once, at the moment it appears. Null when the clear left nothing.
+ * `ids` holds each charm once (one icon each).
+ * @param {{ charmsFound?: string[], charmsNew?: string[] } | null} results
+ * @returns {{ text: string, ids: string[], words: string[],
+ *   lessons: { id: string, name: string, key: string, rule: string }[] } | null}
  */
 export function describeOdysseyCharmsFound(results) {
     const found = describeOdysseyCharms(results?.charmsFound);
     if (!found.length) return null;
-    const kinds = [];
-    found.forEach((charm) => {
-        const kind = kinds.find((entry) => entry.charm.id === charm.id);
-        if (kind) kind.count += 1;
-        else kinds.push({ charm, count: 1 });
-    });
-    const names = kinds.map(({ charm, count }) => (count > 1 ? `${charm.name} ×${count}` : charm.name));
+    const kinds = ODYSSEY_CHARMS
+        .map((charm) => ({ charm, count: found.filter((entry) => entry.id === charm.id).length }))
+        .filter((kind) => kind.count > 0);
+    const names = kinds.map(({ charm, count }) => counted({ name: charm.name, count }));
     const text = `Found: ${names.join(' · ')}`;
-    const keys = kinds.map(({ charm }) => charm.key).sort();
-    const hint = results?.charmsFirstFound
-        ? `Press ${keys.join(' or ')} during an orb to use ${found.length > 1 ? 'one' : 'it'}.`
-        : null;
+    const fresh = new Set(results?.charmsNew || []);
+    const lessons = kinds.filter(({ charm }) => fresh.has(charm.id)).map(({ charm }) => ({
+        id: charm.id, name: charm.name, key: charm.key, rule: sentence(charm.line),
+    }));
     return {
-        text, hint, ids: kinds.map(({ charm }) => charm.id), words: hint ? [text, hint] : [text],
+        text,
+        lessons,
+        ids: kinds.map(({ charm }) => charm.id),
+        // Everything the line and its lessons say, for the ceremony's reading time.
+        words: [text, ...lessons.map((lesson) => (
+            `${lesson.name}. ${lesson.rule} ${describeOdysseyCharmPrompt(lesson)} during an orb.`
+        ))],
     };
 }
 
@@ -121,13 +170,23 @@ export function describeOdysseyCharmPity(charmId) {
 }
 
 /**
- * The orb panel's one read-only line: the charms held that do something on this orb.
+ * The orb panel's read-only line: the charms held that do something on this orb, and why a
+ * charm held does nothing here (Long Breath needs a time limit).
  * @param {readonly { id: string, name: string, count: number }[]} entries the bag
  * @param {object} level the authored orb
  */
 export function describeOdysseyPanelCharms(entries, level) {
-    const helping = (entries || []).filter((entry) => entry.count > 0 && odysseyCharmHelps(level, entry.id));
-    if (!helping.length) return null;
-    const names = helping.map((entry) => (entry.count > 1 ? `${entry.name} ×${entry.count}` : entry.name));
-    return `Charms that help here: ${names.join(', ')}.`;
+    const held = (entries || []).filter((entry) => entry.count > 0);
+    const helping = held.filter((entry) => odysseyCharmHelps(level, entry.id));
+    const waiting = held.filter((entry) => odysseyCharmById(entry.id) && !odysseyCharmHelps(level, entry.id));
+    const lines = [];
+    if (helping.length) {
+        const names = helping.map(counted);
+        lines.push(`Charms that help here: ${names.join(', ')}.`);
+    }
+    if (waiting.length) {
+        const names = waiting.map((entry) => entry.name).join(', ');
+        lines.push(`${names} ${waiting.length === 1 ? 'waits' : 'wait'}: this orb has no time limit.`);
+    }
+    return lines.length ? lines.join(' ') : null;
 }

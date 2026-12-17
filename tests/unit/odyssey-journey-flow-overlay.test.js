@@ -105,6 +105,55 @@ describe('Odyssey journey flow overlay', () => {
         expect(artwork.size).toBe(8);
     });
 
+    it('briefs a chapter\'s first orb as it stands, the rule that raises the stakes first', () => {
+        const rulesOf = (modal) => nodes(modal).filter((node) => node.className === 'ody-flow__changes')
+            .filter((list) => !list.hidden).flatMap((list) => list.children.map((item) => item.textContent));
+        // After a duel the ceremony says what changes from it; the arrival says the orb's own rules.
+        const crossing = createOverlay({
+            level: getLevelById(5), nextLevel: getLevelById(6), chapter: CHAPTER_CONFIGS[1], autoContinue: false,
+        });
+        expect(rulesOf(crossing)[0]).toMatch(/^Solo play resumes/);
+        action(crossing, 'next').dispatch('click');
+        crossing.beginTransit();
+        crossing.showChapter();
+        expect(rulesOf(crossing)).toEqual(['20-row well · 5 rows to dig through.']);
+        crossing.dispose();
+        // Opened out of order, with no orb before it, the arrival reads the same.
+        const direct = createOverlay({ variant: 'chapter', nextLevel: getLevelById(6), chapter: CHAPTER_CONFIGS[1] });
+        expect(rulesOf(direct)).toEqual(['20-row well · 5 rows to dig through.']);
+        direct.dispose();
+        // A time limit, reversed controls and a duel come before anything else an orb has to say.
+        const first = (levelId) => {
+            const modal = createOverlay({
+                variant: 'chapter', nextLevel: getLevelById(levelId), chapter: CHAPTER_CONFIGS[getLevelById(levelId).chapter - 1],
+            });
+            const [rule] = rulesOf(modal);
+            modal.dispose();
+            return rule;
+        };
+        expect(first(15)).toBe('Reach the goal within 4:30.');
+        expect(first(51)).toBe('Left and right controls are reversed.');
+        expect(first(10)).toMatch(/^Clear two or more lines with one piece to send attack rows/);
+        // An orb with nothing to add shows its goal and no list.
+        expect(first(11)).toBeUndefined();
+    });
+
+    it('gives a first arrival\'s world a moment alone, and none with reduced motion', () => {
+        const room = (options) => {
+            const modal = createOverlay({
+                variant: 'chapter', nextLevel: getLevelById(1), chapter: CHAPTER_CONFIGS[0], ...options,
+            });
+            const set = modal.style.setProperty.mock.calls.find(([name]) => name === '--ody-arrival-room');
+            const { entrance } = modal.dataset;
+            modal.dispose();
+            return [entrance, set ? set[1] : null];
+        };
+        expect(room({ entrance: 'reveal' })).toEqual(['reveal', '1400ms']);
+        expect(room({ entrance: 'reveal', reducedMotion: true })).toEqual(['reveal', null]);
+        // Every other arrival follows a ride that has already shown the world.
+        expect(room({})).toEqual(['direct', null]);
+    });
+
     it('never auto-advances when the player has disabled it', () => {
         const onChoose = vi.fn();
         const modal = createOverlay({ onChoose, autoContinue: false });
@@ -486,7 +535,9 @@ describe('Odyssey journey flow overlay', () => {
             variant: 'chapter', nextLevel: getLevelById(6), chapter: CHAPTER_CONFIGS[1], onChoose,
         });
         expect(markup(modal)).toContain(CHAPTER_CONFIGS[1].name);
-        expect(markup(modal)).toContain(CHAPTER_CONFIGS[1].narrative.intro);
+        expect(markup(modal)).toContain(CHAPTER_CONFIGS[1].subtitle);
+        // The scenery is described in the Atlas, beside its picture; an arrival says what is played.
+        expect(markup(modal)).not.toContain(CHAPTER_CONFIGS[1].narrative.intro);
         expect(markup(modal)).toContain('Clear 20 lines');
         expect(nodes(modal).some((node) => node.type === 'checkbox')).toBe(false);
         vi.advanceTimersByTime(100000);
@@ -548,19 +599,19 @@ describe('Odyssey journey flow overlay', () => {
         const modal = createOverlay({
             nextLevel: getLevelById(6), chapter: CHAPTER_CONFIGS[1], onChoose: onCompletion,
         });
-        const narrative = nodes(modal).find((node) => node.className === 'ody-flow__narrative');
-        expect(narrative.hidden).toBe(true);
+        const promise = nodes(modal).find((node) => node.className === 'ody-flow__subtitle');
+        expect(promise.hidden).toBe(true);
         const listeners = document.listenerCount();
         action(modal, 'next').dispatch('click');
         modal.beginTransit({ onChoose: onEntry });
         modal.setScenic('travel');
         expect(action(modal, 'pause').hidden).toBe(false);
-        expect(narrative.hidden).toBe(true);
+        expect(promise.hidden).toBe(true);
         window.dispatch('blur');
         expect(modal.showChapter({ onChoose: onChapter })).toBe(true);
         expect(modal.dataset.variant).toBe('chapter');
         expect(modal.dataset.worldStage).toBeUndefined();
-        expect(narrative.hidden).toBe(false);
+        expect(promise.hidden).toBe(false);
         expect(action(modal, 'next').hidden).toBe(true);
         action(modal, 'resume').dispatch('click');
         expect(action(modal, 'next').textContent).toBe('Begin chapter');
@@ -574,9 +625,9 @@ describe('Odyssey journey flow overlay', () => {
         expect(modal.setScenic('entering')).toBe(true);
         expect(modal.dataset.worldStage).toBe('entering');
         expect(action(modal, 'pause').hidden).toBe(false);
-        expect(narrative.hidden).toBe(false);
+        expect(promise.hidden).toBe(false);
         await vi.advanceTimersByTimeAsync(DEPARTURE_MS);
-        expect(narrative.hidden).toBe(true);
+        expect(promise.hidden).toBe(true);
         action(modal, 'map').dispatch('click');
         expect(onEntry).toHaveBeenCalledExactlyOnceWith('map');
         modal.dispose();
@@ -591,11 +642,11 @@ describe('Odyssey journey flow overlay', () => {
         await vi.advanceTimersByTimeAsync(100);
         expect(await cover).toBe(true);
         expect(modal.dataset.scenicCovered).toBe('true');
-        expect(nodes(modal).find((node) => node.className === 'ody-flow__narrative').hidden).toBe(true);
+        expect(nodes(modal).find((node) => node.className === 'ody-flow__subtitle').hidden).toBe(true);
         modal.showChapter();
         expect(modal.dataset.scenicCovered).toBeUndefined();
         expect(modal.dataset.covered).toBe('false');
-        expect(nodes(modal).find((node) => node.className === 'ody-flow__narrative').hidden).toBe(false);
+        expect(nodes(modal).find((node) => node.className === 'ody-flow__subtitle').hidden).toBe(false);
         modal.dispose();
     });
 
@@ -697,7 +748,7 @@ describe('Odyssey journey flow overlay', () => {
         expect(modal.dataset.departing).toBe('true');
         await vi.advanceTimersByTimeAsync(DEPARTURE_MS);
         expect(title.textContent).toBe(getLevelById(6).name);
-        expect(nodes(modal).find((node) => node.className === 'ody-flow__narrative').hidden).toBe(true);
+        expect(nodes(modal).find((node) => node.className === 'ody-flow__subtitle').hidden).toBe(true);
         window.dispatch('blur');
         const ready = modal.waitUntilVisible();
         action(modal, 'resume').dispatch('click');

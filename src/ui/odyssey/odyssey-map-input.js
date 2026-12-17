@@ -93,6 +93,9 @@ export function stepOdysseyMapSelection({
     }
 }
 
+/** Steps that are counted from the orb the map is on: during the opening flight there is none yet. */
+const OPENING_SKIPS = new Set(['next', 'previous', 'next-chapter', 'previous-chapter']);
+
 /** The map answers keys and the pad only while it is the thing on screen. */
 export function canNavigateOdysseyMap(mode, doc = globalThis.document) {
     if (!mode?.isActive || !mode.isInBoardView || mode.isEnteringLevel || mode.levelCompleting) return false;
@@ -159,9 +162,16 @@ export function moveOdysseyMapSelection(mode, move, chapterId = null, { focusCar
     mode._journeyEnding?.finish?.();
     // A chapter button visits the first orb, including locked previews, just like stepping
     // between chapters. Only Play tests an unlocked orb for entry.
-    const target = move === 'chapter'
+    let target = move === 'chapter'
         ? mode.levelRegistry?.getChapter?.(chapterId)?.levelRange?.[0]
         : stepOdysseyMapSelection(describeOdysseyMapSelection(mode), move);
+    // The opening flight (odyssey-opening-sweep.js) is on its way to the player's orb. A step
+    // forward or back cuts the flight short there: the orb beside it was never asked for.
+    const flight = mode._openingFlightTo;
+    if (Number.isFinite(flight) && OPENING_SKIPS.has(move)) {
+        mode._openingFlightTo = null;
+        target = flight;
+    }
     if (!Number.isFinite(target)) return null;
     const board = mode.boardController;
     const doc = globalThis.document;

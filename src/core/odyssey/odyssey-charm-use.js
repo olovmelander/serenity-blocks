@@ -32,11 +32,12 @@ const HEARTH_RING_TONE = 0xb5a0ee;
 /** Why a press did nothing, in the chip's few words. */
 export const ODYSSEY_CHARM_REFUSALS = Object.freeze({
     'fixed-clock': 'not on this clock',
-    'no-clock': 'no clock here',
+    'no-clock': 'no time limit here',
     cascade: 'mid-cascade',
     'empty-floor': 'nothing to clear',
     'piece-in-way': 'piece in the way',
     used: 'used',
+    armed: 'already armed',
     none: 'none left',
     paused: 'paused',
     countdown: 'not yet',
@@ -295,7 +296,10 @@ export function odysseyCharmRefusal(mode, session, charmId, count) {
     if (gameState.victoryLapActive) return 'lap';
     if (gameState.isGameOver) return 'over';
     if (mode.isInExplorationMode) return 'look';
-    if (session.charms.used.includes(charmId)) return 'used';
+    if (session.charms.used.includes(charmId)) {
+        // Hearth pressed again while it waits: armed, not gone.
+        return charmId === 'hearth' && session.charms.hearthArmed ? 'armed' : 'used';
+    }
     if (!(Number(count) > 0)) return 'none';
     const standing = odysseyCharmStandingRefusal(session, charmId);
     if (standing) return standing;
@@ -419,6 +423,15 @@ export function syncOdysseyCharmHud(
     const counts = mode.odysseyState?.getCharmCounts?.() || {};
     const paused = Boolean(mode.isPaused || session.gameState?.isPaused);
     mode.odysseyHUD.updateCharms(describeOdysseyCharmRun(session, counts, nowMs, { paused }));
+}
+
+/**
+ * Point out, on the attempt's new HUD, the charms the journey has just met or the road has just
+ * given (OdysseyStateManager.takeCharmsToShow): each is pointed out once.
+ */
+export function introduceOdysseyCharms(mode) {
+    const shown = mode?.odysseyState?.takeCharmsToShow?.();
+    if (shown?.ids?.length) mode.odysseyHUD?.introduceCharms?.(shown.ids, { open: shown.gift });
 }
 
 /** The gameplay loop's tick: Still Air keeps its pace and ends on time, whatever the HUD does. */

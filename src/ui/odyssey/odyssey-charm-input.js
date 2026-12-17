@@ -19,6 +19,15 @@ const KEY_CODES = Object.freeze(Object.fromEntries(
  */
 const CHARM_BUTTONS = [[4, 'LB'], [5, 'RB'], [6, 'LT'], [7, 'RT'], [10, 'L3'], [2, 'X'], [3, 'Y']];
 
+/**
+ * The controller buttons the charm tiles last wore, by charm id (none without a controller): the
+ * reward and the road's gift name the same button the HUD shows.
+ */
+let lastPadLabels = {};
+export function odysseyCharmPadLabels() {
+    return { ...lastPadLabels };
+}
+
 /** The charm a key press asks for, or null when it is not a charm key or the key is a gameplay binding. */
 export function resolveOdysseyCharmKey(event, reservedKeys = new Set()) {
     const charmId = KEY_CODES[event?.code] || KEY_CODES[`Digit${event?.key}`] || null;
@@ -57,8 +66,9 @@ export function createOdysseyCharmPadControls(controller, { isActive, onUse, onH
             .filter(Boolean);
         reset();
         // The tiles wear the button labels only while a controller is there to press them.
-        onHintChange?.(connected
-            ? Object.fromEntries(bindings.map((binding) => [binding.charmId, binding.label])) : {});
+        lastPadLabels = connected
+            ? Object.fromEntries(bindings.map((binding) => [binding.charmId, binding.label])) : {};
+        onHintChange?.({ ...lastPadLabels });
     };
     updateBinding(controller.gamepads?.[0]);
     return {

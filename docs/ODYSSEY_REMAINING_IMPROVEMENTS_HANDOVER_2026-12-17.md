@@ -9,8 +9,9 @@ Start with the results, failure and reward screens. They follow every attempt, a
 | Priority | State on 17 December 2026 |
 | --- | --- |
 | 1 · Results, failure and rewards | Built (PR #547). The clear that finishes the campaign was not played live; it is unit-tested. |
-| 2 · Input, accessibility, menu continuity | Built: see the findings under section 2. A physical controller, real touch and Edge are untested. |
-| 3 to 6, and the parallel verification | Not started. |
+| 2 · Input, accessibility, menu continuity | Built (PR #548): see the findings under section 2. A physical controller, real touch and Edge are untested. |
+| 3 · Arrivals, rules and charms | Built: see the findings under section 3. Chapter arrivals 3 to 8 were read from their data, not ridden to; a physical controller and real touch are untested. |
+| 4 to 6, and the parallel verification | Not started. |
 
 ## Recommended order
 
@@ -62,6 +63,20 @@ Checked and left as they were: pause freezes the clock and resumes the same atte
 The opening flight, chapter title artwork, fresh welcome and optional breathing beat exist. Check their timing as a new player sees them. Give the chapter reveal room, then show its name, first orb and one actual change in play. Keep scene descriptions in the illustrated Atlas and make the briefing useful even when revisiting a chapter out of order. When a rule raises the stakes immediately, such as a failure clock, mirror controls or a duel, bring it ahead of optional copy. [First arrival](../src/ui/odyssey/odyssey-first-arrival.js) · [Opening sweep](../src/ui/odyssey/odyssey-opening-sweep.js) · [Level briefing](../src/ui/odyssey/odyssey-level-briefing.js)
 
 Let a new player learn the charm at the moment it appears. Keep its icon, name, key or touch prompt and count consistent from the reward to the bag and the HUD. Explain why a charm is unavailable for this orb, already used or empty through the existing guide and refusal states. Long Breath affects the level's failure clock. Its guide should keep the star deadline distinct. [Charm guide](ODYSSEY_CHARM_GUIDE_2026-10.md) · [Charm HUD input](../src/ui/odyssey/odyssey-charm-input.js)
+
+**Findings and fixes, 17 December.** The walks ran in the real game at 1366 × 768 and 390 × 844, with real keys, touch emulation and staged saves.
+
+- **The HUD showed all four charm tiles lit, whatever the bag held.** The tiles' `display: flex` outranked `hidden`, so a player with Tide and Hearth saw Still Air and Long Breath too, under "Press 1–4 to use". A charm not held has no tile now; each tile keeps its quarter of the row ([HUD styling](../public/styles/keystone-overlays.css)).
+- **A first charm was named and never explained.** The reward said "Found: Hearth · Tide" and "Press 1 or 4", in a different order from the keys. A charm the journey has never held now comes with its lesson on the reward (name, what it does, how to use it), in the order of the HUD's tiles, and is taught once: the save remembers which charms it has met ([charm bag](../src/core/odyssey/odyssey-charm-bag.js) · [charm copy](../src/ui/odyssey/odyssey-charm-copy.js)). The first arrival no longer talks about charms.
+- **Touch was told to press keys.** The reward, the road's gift and the HUD say "Tap it" on a touch-first device and name the controller's own button while a controller is the input (`.sb-when-keys` and `.sb-when-touch` in [keystone.css](../public/styles/keystone.css)). The tile's key badge is hidden on touch.
+- **A gift left for a retry was behind a tab on a phone.** The retry's HUD opens on the Charms page with the tile glowing. A charm met for the first time marks the tab with a dot and leaves the orb's rules in front.
+- **The tray's caption says what can really be used:** the one usable charm with what it does, several by their keys ("Press 1 or 4 to use"), and when none can, why ("Long Breath · No time limit here"). Hearth pressed again while armed says "Already armed".
+- **Long Breath said "the clock" beside three countdowns.** It adds to the orb's time limit and says so, "not to its star times"; its refusal reads "No time limit here". After it is used the rule under the clock follows the limit ("Reach the goal within 5:00."). The orb card's Details says why a held charm does nothing on that orb.
+- **The welcome appeared the instant loading ended, 155 words over the first orb, while the map drifted up the path under it.** The first arrival now holds the view on orb 1 as every chapter arrival does, frames the orb between the words and the breathing light, and gives the world 1.4 s alone before the name, the first orb and its one rule come in; the three notes follow. Begin chapter and Map answer from the first frame. It reads 116 words and fits 1366 × 768 and 390 × 844 without scrolling.
+- **An arrival briefs the chapter's first orb as it stands,** time limit first, then reversed controls, a duel's attack or rising rubble, then the rest: never "Solo play resumes" after the duel that ends every chapter. The scenery line is the Atlas's alone.
+- **A step during a saved journey's opening flight landed on the locked orb beside the player's.** It lands on the player's orb.
+
+Checked and left as they were: a saved journey flies from orb 1 to its orb in about 5.5 s and opens its card; Enter during the flight starts that orb and Escape opens the pause menu over it; a chapter arrival after a clear waits (15 s watched) with automatic continuation on, Begin chapter starts the first orb and Escape pauses it at once, Map lands on the first orb with the arrows live; Tide, Still Air and Hearth work, refuse a second press and are gone on Retry; the road's gift after a third fall is in the tray on Retry and works. A charm key pressed during the 3-2-1 cue does nothing and says nothing.
 
 **Acceptance.** Run a fresh save, a saved mid-chapter opening, a skipped opening and a chapter arrival after a clear with automatic continuation enabled. Confirm the player can start when ready, leave for the map and return to the correct orb. Test all four charms across available, inapplicable and spent states, including a gifted charm on Retry. Confirm Pause and map input are usable as soon as the briefing releases control.
 
