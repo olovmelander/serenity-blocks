@@ -60,6 +60,7 @@ const stage = { toggleAttribute: vi.fn() };
 function hudFixture() {
     const hud = Object.create(OdysseyHUD.prototype);
     hud.container = node();
+    hud.details = node();
     hud.charmChips = new Map();
     hud.charmStates = new Map();
     hud.charmFlashTimers = new Map();
@@ -102,7 +103,7 @@ describe('Odyssey HUD: the charm hotbar', () => {
     it('shows a tile per charm held or used, captions the one that matters, and hides without any', () => {
         const hud = hudFixture();
         expect(hud.charmsSection.hidden).toBe(true);
-        expect(hud.container.children).toContain(hud.charmsSection);
+        expect(hud.details.children).toContain(hud.charmsSection);
         expect([...hud.charmChips.keys()]).toEqual(['tide', 'still-air', 'long-breath', 'hearth']);
         expect(hud.charmChips.get('tide').innerHTML).toContain('data-key>1<');
         expect(hud.charmChips.get('hearth').innerHTML).toContain('data-key>4<');

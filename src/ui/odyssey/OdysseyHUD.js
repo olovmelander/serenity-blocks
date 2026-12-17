@@ -9,12 +9,10 @@ import { OdysseyOpponentBoard } from '../../rendering/phaser/odyssey-opponent-bo
 import { updateNextQueue } from '../next-queue-ui.js';
 import {
     formatOdysseyBonusObjective, formatOdysseyChainGoal, formatOdysseyMapObjective, formatOdysseyStarCondition,
-    getOdysseyLevelGuide,
+    formatOdysseyClock, getOdysseyLevelGuide,
 } from './objective-copy.js';
-import { getOdysseyLevelBriefing } from './odyssey-level-briefing.js';
-import {
-    ODYSSEY_DUEL_KNOCKOUTS, formatOdysseyDuelGoal, formatOdysseyRival,
-} from '../../core/odyssey/data/duel-rules.js';
+import { getOdysseyLevelBriefing, hudRuleText } from './odyssey-level-briefing.js';
+import { ODYSSEY_DUEL_KNOCKOUTS, formatOdysseyDuelGoal } from '../../core/odyssey/data/duel-rules.js';
 import { ODYSSEY_CHARMS, ODYSSEY_STILL_AIR_MS } from '../../core/odyssey/odyssey-charm-bag.js';
 import { ODYSSEY_CHARM_REFUSALS } from '../../core/odyssey/odyssey-charm-use.js';
 import { OdysseyCharmIconTray } from './odyssey-charm-icon-stage.js';
@@ -22,6 +20,10 @@ import { OdysseyHudFit } from './odyssey-hud-fit.js';
 import { getInputMode } from '../keystone/input-mode.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import { ODYSSEY_STAR_SVG } from './odyssey-orb-art.js';
+import { odysseyAtlasLandscapeUrl, shortOdysseyChapterName } from './odyssey-chapter-art.js';
+import {
+    hudBonusHeading, hudBonusStatus, hudBonusValue, hudStarGoal, hudStarStatus, hudStarValue,
+} from './odyssey-hud-goals.js';
 
 /** How long a refused press shows its reason under the tray, and the clock its bought seconds. */
 const CHARM_FLASH_MS = 1400;
@@ -98,6 +100,7 @@ export class OdysseyHUD {
         this.finishHint = null;
         this.onFinish = options.onFinish;
         this.onUseCharm = options.onUseCharm;
+        this.onFocusChange = options.onFocusChange;
         this.charmsSection = null;
         this.charmsList = null;
         this.charmChips = new Map();
@@ -143,6 +146,7 @@ export class OdysseyHUD {
 
         this.animationFrame = null;
         this._initialize();
+        this.setFocusMode(Boolean(options.focusMode));
     }
 
     _initialize() {
@@ -151,11 +155,17 @@ export class OdysseyHUD {
         this.container.className = 'odyssey-hud';
         this.container.role = 'region';
         this.container.ariaLabel = 'Orb goal and progress';
+        this.container.dataset.reducedMotion = String(this.reducedMotion);
 
         this._createHeaderSection();
         this._createObjectiveSection();
-        this._createGuideSection();
         this._createTimeSection();
+        this.details = document.createElement('div');
+        this.details.className = 'hud-details';
+        this._createDockControls();
+        this.container.appendChild(this.details);
+        this.details.appendChild(this.levelRules);
+        this._createGuideSection();
         this._createStarsSection();
         this._createBonusesSection();
         this._createCharmsSection();
@@ -171,6 +181,7 @@ export class OdysseyHUD {
     _createHeaderSection() {
         const section = document.createElement('div');
         section.className = 'hud-section header-section';
+        this.header = section;
 
         const row = document.createElement('div');
         row.className = 'header-row';
@@ -212,8 +223,6 @@ export class OdysseyHUD {
         this.levelRules.className = 'hud-level-rules';
         this.levelRules.ariaLabel = 'Orb rules';
         this.levelRules.hidden = true;
-        section.appendChild(this.levelRules);
-
         this.progressValue = document.createElement('div');
         this.progressValue.className = 'progress-value';
         this.progressValue.textContent = '–';
@@ -257,6 +266,33 @@ export class OdysseyHUD {
         this.container.appendChild(section);
     }
 
+    // Only the phone dock shows these buttons. The desktop rail presents all sections.
+    _createDockControls() {
+        this.dock = document.createElement('div');
+        this.dock.className = 'hud-dock-controls';
+        this.dock.role = 'group';
+        this.dock.ariaLabel = 'Orb details';
+        for (const label of ['Rules', 'Stars', 'Charms']) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.dataset.page = label.toLowerCase();
+            button.addEventListener('click', () => this._showDockPage(button.dataset.page));
+            this.dock.appendChild(button);
+        }
+        this.container.appendChild(this.dock);
+        this._showDockPage('rules');
+    }
+
+    _showDockPage(page) {
+        this.container.dataset.page = page;
+        for (const button of this.dock.children) {
+            button.setAttribute('aria-pressed', String(button.dataset.page === page));
+        }
+        this.details.scrollTop = 0;
+        this.fit?.schedule();
+    }
+
     _createGuideSection() {
         this.guide = document.createElement('details');
         this.guide.className = 'hud-section level-guide';
@@ -267,7 +303,7 @@ export class OdysseyHUD {
         this.guide.appendChild(this.guideText);
         // Unfolding the guide can push the column past the well; the column refits.
         this.guide.addEventListener?.('toggle', () => this.fit?.schedule());
-        this.container.appendChild(this.guide);
+        this.details.appendChild(this.guide);
     }
 
     _createStarsSection() {
@@ -281,6 +317,7 @@ export class OdysseyHUD {
 
         this.starsDisplay = document.createElement('div');
         this.starsDisplay.className = 'stars-list';
+        this.starViews = [];
 
         for (let i = 0; i < 3; i++) {
             const starRow = document.createElement('div');
@@ -296,13 +333,25 @@ export class OdysseyHUD {
             reqText.className = 'star-requirement';
             reqText.textContent = '...';
 
+            const rank = document.createElement('span');
+            rank.className = 'star-rank';
+            rank.textContent = String(i + 1);
+            rank.ariaHidden = 'true';
+            starRow.role = 'group';
+            const detail = document.createElement('span');
+            detail.className = 'star-detail';
             starRow.appendChild(starIcon);
+            starRow.appendChild(rank);
             starRow.appendChild(reqText);
+            starRow.appendChild(detail);
+            this.starViews.push({
+                row: starRow, icon: starIcon, goal: reqText, detail,
+            });
             this.starsDisplay.appendChild(starRow);
         }
 
         section.appendChild(this.starsDisplay);
-        this.container.appendChild(section);
+        this.details.appendChild(section);
     }
 
     _createBonusesSection() {
@@ -312,6 +361,7 @@ export class OdysseyHUD {
         const label = document.createElement('div');
         label.className = 'hud-label';
         label.textContent = 'Bonus goals';
+        this.bonusLabel = label;
         section.appendChild(label);
 
         this.bonusesDisplay = document.createElement('div');
@@ -319,7 +369,7 @@ export class OdysseyHUD {
         section.appendChild(this.bonusesDisplay);
 
         this.bonusesSection = section;
-        this.container.appendChild(section);
+        this.details.appendChild(section);
     }
 
     /**
@@ -391,7 +441,7 @@ export class OdysseyHUD {
         section.appendChild(this.charmsLive);
 
         this.charmsSection = section;
-        this.container.appendChild(section);
+        this.details.appendChild(section);
     }
 
     /**
@@ -404,6 +454,7 @@ export class OdysseyHUD {
         const hidden = !view || view.hidden === true;
         const wasHidden = this.charmsSection.hidden;
         this.charmsSection.hidden = hidden;
+        if (hidden && this.container?.dataset?.page === 'charms') this._showDockPage('rules');
         this._toggleStillAir(Boolean(view?.stillAir));
         if (hidden) {
             if (!wasHidden) this.fit?.schedule();
@@ -619,15 +670,15 @@ export class OdysseyHUD {
             this.duelPanel.innerHTML = '<div class="odyssey-duel-opponent__plate">'
                 + '<p class="odyssey-duel-opponent__label">Rival</p>'
                 + '<h2 class="odyssey-duel-opponent__name"></h2>'
-                + '<p class="odyssey-duel-opponent__skill"></p></div>'
+                + '<p class="odyssey-duel-opponent__skill"></p>'
+                + '<p class="odyssey-duel-incoming"></p></div>'
                 + '<div id="odyssey-duel-next-queue" class="odyssey-duel-opponent__queue" '
                 + 'aria-label="Next pieces"></div>'
                 + '<div class="odyssey-duel-opponent__well">'
                 + '<div class="odyssey-duel-opponent__garbage odyssey-duel-garbage" aria-hidden="true"></div>'
                 + '<div class="odyssey-duel-opponent__phaser-host" role="img" '
                 + 'aria-label="Live rival board"></div></div>'
-                + '<p class="odyssey-duel-opponent__next"></p>'
-                + '<p class="odyssey-duel-incoming"></p>';
+                + '<p class="odyssey-duel-opponent__next sb-sr-only"></p>';
             this.botBoardHost = this.duelPanel.querySelector('.odyssey-duel-opponent__phaser-host');
             this.botGarbageTrack = this.duelPanel.querySelector('.odyssey-duel-opponent__garbage');
             this.botNextDisplay = this.duelPanel.querySelector('.odyssey-duel-opponent__next');
@@ -635,7 +686,12 @@ export class OdysseyHUD {
         }
         this.duelPanel.querySelector('.odyssey-duel-opponent__name').textContent = String(botName);
         this.duelPanel.ariaLabel = `${botName}'s board`;
-        this.duelPanel.querySelector('.odyssey-duel-opponent__skill').textContent = formatOdysseyRival(botName, difficulty);
+        const skill = this.duelPanel.querySelector('.odyssey-duel-opponent__skill');
+        skill.textContent = `Tier ${difficulty}`;
+        if (this.chapterConfig) {
+            this.duelPanel.dataset.odyChapter = String(this.chapterConfig.id);
+            this.duelPanel.style.setProperty('--ody-art', `url("${odysseyAtlasLandscapeUrl(this.chapterConfig)}")`);
+        }
         this.updateDuel({ playerFrags: 0, botFrags: 0, round: 1 });
         if (this.isVisible) this.show();
         this.fit?.schedule();
@@ -726,6 +782,48 @@ export class OdysseyHUD {
         this.setPaused(paused);
     }
 
+    /** Set from the pause plate. Keep the primary goal, hazards, clock, charms and Finish. */
+    setFocusMode(active) {
+        this.focusMode = Boolean(active);
+        this.container.classList.toggle('is-focused', this.focusMode);
+        if (active && this.container.dataset.page === 'stars') this._showDockPage('rules');
+        if (this.focusMode) this.guide.open = false;
+        this.fit?.schedule();
+    }
+
+    toggleFocusMode() {
+        this.setFocusMode(!this.focusMode);
+        this.onFocusChange?.(this.focusMode);
+        return this.focusMode;
+    }
+
+    /** Snapshot the rail once when the plate opens. No separate clock runs during pause. */
+    getPauseSummary() {
+        const { type } = this.levelConfig.victory.primary;
+        const units = {
+            lines: 'lines',
+            cascade: 'cascades',
+            combo: 'waves',
+            quads: 'Quads',
+            score: 'points',
+            rubble: 'rubble rows',
+            time: 'seconds',
+            frags: 'knockouts',
+            height: 'rows',
+        };
+        let progress = `${this.progressValue.textContent} ${units[type] || ''}`.trim();
+        if (this.duel) {
+            progress = `Knockouts · ${this.playerFragsDisplay.textContent} – ${this.botFragsDisplay.textContent}`;
+        }
+        if (this.isVictoryLap) progress = 'Goal reached';
+        return {
+            progress,
+            clock: `${this.timeLabel.textContent} · ${this.timeDisplay.textContent}`,
+            victoryLap: this.isVictoryLap,
+            focusMode: this.focusMode,
+        };
+    }
+
     setPaused(paused) {
         const isPaused = Boolean(paused);
         if (this.isPaused === isPaused) return;
@@ -753,7 +851,14 @@ export class OdysseyHUD {
 
         this.chapterConfig = CHAPTER_CONFIGS.find((c) => c.id === this.levelConfig.chapter);
 
-        this.chapterDisplay.textContent = `Chapter ${this.levelConfig.chapter}`;
+        const { chapter } = this.levelConfig;
+        const place = shortOdysseyChapterName(this.chapterConfig?.name);
+        this.chapterDisplay.textContent = `Chapter ${chapter}${place ? ` · ${place}` : ''}`;
+        if (this.header && this.chapterConfig) {
+            this.container.dataset.odyChapter = String(chapter);
+            this.container.dataset.goal = this.levelConfig.victory.primary.type;
+            this.header.style.setProperty('--ody-art', `url("${odysseyAtlasLandscapeUrl(this.chapterConfig)}")`);
+        }
         this.levelNameDisplay.textContent = this.levelConfig.name;
         this.levelBadge.textContent = `Orb ${levelId}`;
         this.guideText.textContent = getOdysseyLevelGuide(this.levelConfig);
@@ -782,7 +887,7 @@ export class OdysseyHUD {
         this.levelRules.replaceChildren();
         rules.forEach((rule) => {
             const item = document.createElement('li');
-            item.textContent = rule;
+            item.textContent = hudRuleText(rule);
             this.levelRules.appendChild(item);
         });
         this.levelRules.hidden = rules.length === 0;
@@ -791,15 +896,10 @@ export class OdysseyHUD {
     _updateStarRequirements() {
         if (!this.levelConfig?.stars) return;
 
-        const { stars } = this.levelConfig;
-        const starRows = this.starsDisplay.querySelectorAll('.star-row');
-        const starConfigs = [stars.one, stars.two, stars.three];
-
-        starRows.forEach((row, index) => {
-            const reqText = row.querySelector('.star-requirement');
-            if (reqText && starConfigs[index]) {
-                reqText.textContent = this._formatStarCondition(starConfigs[index], index);
-            }
+        this.starConditions = ['one', 'two', 'three'].map((key) => this.levelConfig.stars[key]);
+        this.starViews.forEach((view, index) => {
+            view.goal.textContent = hudStarGoal(this.levelConfig, index);
+            view.row.hidden = !this.starConditions[index];
         });
     }
 
@@ -852,17 +952,12 @@ export class OdysseyHUD {
     _updateBonusesDisplay() {
         if (!this.levelConfig) return;
 
-        this.bonusesDisplay.innerHTML = '';
-
+        this.bonusesDisplay.replaceChildren();
+        this.bonusViews = [];
         const { bonuses } = this.levelConfig.victory;
         this.bonusesSection.hidden = !bonuses?.length;
-        if (!bonuses || bonuses.length === 0) {
-            const noneText = document.createElement('div');
-            noneText.className = 'bonus-empty';
-            noneText.textContent = 'No bonus goals';
-            this.bonusesDisplay.appendChild(noneText);
-            return;
-        }
+        if (!bonuses?.length) return;
+        this.bonusLabel.textContent = hudBonusHeading(this.levelConfig);
 
         bonuses.forEach((bonus, index) => {
             const bonusItem = document.createElement('div');
@@ -874,11 +969,34 @@ export class OdysseyHUD {
             bonusItem.appendChild(checkbox);
 
             const text = document.createElement('span');
-            text.textContent = formatOdysseyBonusObjective(bonus);
+            text.textContent = bonus.type === 'max-cascade-depth'
+                ? `Reach a ${bonus.target}-wave chain`
+                : formatOdysseyBonusObjective(bonus);
             bonusItem.appendChild(text);
 
+            const detail = document.createElement('span');
+            detail.className = 'bonus-detail';
+            bonusItem.appendChild(detail);
             this.bonusesDisplay.appendChild(bonusItem);
+            this.bonusViews.push({
+                bonus, row: bonusItem, checkbox, detail,
+            });
         });
+    }
+
+    _renderBonus(view, eligible) {
+        const {
+            bonus, row, checkbox, detail,
+        } = view;
+        const status = hudBonusStatus(bonus, eligible, this.isGoalReached);
+        if (view.status !== status) {
+            view.status = status;
+            row.dataset.state = status;
+            row.classList.toggle('is-complete', status === 'earned');
+            checkbox.innerHTML = status === 'earned' ? csIcon('check', 12) : '';
+            this.fit?.schedule();
+        }
+        setText(detail, hudBonusValue(bonus, this.metrics, status));
     }
 
     /**
@@ -891,13 +1009,13 @@ export class OdysseyHUD {
             this.completedBonuses.clear();
             metrics.bonusResults.forEach((complete, index) => {
                 if (complete) this.completedBonuses.add(index);
-                const item = this.bonusesDisplay.querySelector(`[data-index="${index}"]`);
-                item?.classList.toggle('is-complete', Boolean(complete));
+                const view = this.bonusViews?.[index];
+                if (view) this._renderBonus(view, complete);
             });
             this.metrics.bonuses = this.completedBonuses.size;
         }
-        this._updateProgress();
         this._updateTide();
+        this._updateProgress();
         this._checkStars();
     }
 
@@ -1029,11 +1147,28 @@ export class OdysseyHUD {
     }
 
     _updateStars(earnedStars) {
-        const starRows = this.starsDisplay.querySelectorAll('.star-row');
-        starRows.forEach((row, index) => {
+        const rows = this.starViews || this.starsDisplay.querySelectorAll('.star-row');
+        const available = this.bonusViews?.reduce((sum, view) => sum + Number(view.status !== 'missed'), 0);
+        rows.forEach((view, index) => {
+            const row = view.row || view;
             const earned = index + 1 <= earnedStars;
-            row.classList.toggle('earned', earned);
-            row.querySelector?.('.sb-ody-star')?.classList.toggle('is-earned', earned);
+            const goal = this.starConditions?.[index];
+            let status = earned ? 'earned' : 'pending';
+            if (goal) {
+                status = hudStarStatus(goal, this, available, earned);
+            }
+            if (view.status !== status) {
+                view.status = status;
+                if (row.dataset) row.dataset.state = status;
+                row.ariaLabel = `${index + 1} ${index ? 'stars' : 'star'}, ${status}`;
+                row.classList.toggle('earned', earned);
+                const icon = view.icon || row.querySelector?.('.sb-ody-star');
+                icon?.classList.toggle('is-earned', earned);
+                this.fit?.schedule();
+            }
+            if (goal && view.detail) {
+                setText(view.detail, hudStarValue(goal, this.starConditions[index - 1], this, status));
+            }
         });
     }
 
@@ -1043,18 +1178,21 @@ export class OdysseyHUD {
      */
     updateTime(elapsed) {
         this.elapsedTime = Math.max(0, Number(elapsed) || 0);
+        // Clock labels change once a second. At an exact cutoff, a finish still
+        // qualifies, so also refresh on the first frame just beyond that instant.
+        const tick = Math.floor(this.elapsedTime / 1000) * 2 + Number(this.elapsedTime % 1000 > 0);
+        const limit = this.isVictoryLap ? null : this.timeLimit;
+        if (tick === this.clockTick && limit === this.clockLimit) return;
+        this.clockTick = tick;
+        this.clockLimit = limit;
 
         if (this.timeLimit && !this.isVictoryLap) {
             const remaining = Math.max(0, this.timeLimit * 1000 - this.elapsedTime);
-            const minutes = Math.floor(remaining / 60000);
-            const seconds = Math.floor((remaining % 60000) / 1000);
-            setText(this.timeDisplay, `${minutes}:${seconds.toString().padStart(2, '0')}`);
+            setText(this.timeDisplay, formatOdysseyClock(Math.ceil(remaining / 1000)));
             this.timeDisplay.classList.toggle('is-danger', remaining < 30000);
             this.timeDisplay.classList.toggle('is-warning', remaining >= 30000 && remaining < 60000);
         } else {
-            const minutes = Math.floor(this.elapsedTime / 60000);
-            const seconds = Math.floor((this.elapsedTime % 60000) / 1000);
-            setText(this.timeDisplay, `${minutes}:${seconds.toString().padStart(2, '0')}`);
+            setText(this.timeDisplay, formatOdysseyClock(this.elapsedTime / 1000));
             this.timeDisplay.classList.remove('is-danger', 'is-warning');
         }
         this._updateProgress();
@@ -1074,13 +1212,9 @@ export class OdysseyHUD {
      * @param {number} index - Bonus index.
      */
     completeBonus(index) {
-        const bonusItem = this.bonusesDisplay.querySelector(`[data-index="${index}"]`);
-        if (!bonusItem) return;
-
-        // The set's check (cosmic-icons.js), at the set's stroke.
-        const checkbox = bonusItem.querySelector('.bonus-checkbox');
-        if (checkbox) checkbox.innerHTML = csIcon('check', 12);
-        bonusItem.classList.add('is-complete');
+        const view = this.bonusViews?.[index];
+        if (!view) return;
+        this._renderBonus(view, true);
         this.completedBonuses.add(index);
         this.metrics.bonuses = this.completedBonuses.size;
         this._checkStars();
@@ -1096,6 +1230,7 @@ export class OdysseyHUD {
      */
     markGoalReached({ stars } = {}) {
         this.isGoalReached = true;
+        this.bonusViews?.forEach((view, i) => this._renderBonus(view, this.completedBonuses.has(i)));
         this.container?.classList.add('is-goal-reached');
         if (this.goalLabel) setText(this.goalLabel, 'Goal reached');
         if (Number.isFinite(stars)) this.awardedStars = Math.max(0, Math.min(3, Math.floor(stars)));
@@ -1172,6 +1307,7 @@ export class OdysseyHUD {
         };
         this.completedBonuses.clear();
         this.elapsedTime = 0;
+        this.clockTick = null;
         this.isVictoryLap = false;
         this.isGoalReached = false;
         this.awardedStars = null;
@@ -1180,6 +1316,7 @@ export class OdysseyHUD {
         this.container.classList.remove('is-victory-lap', 'is-goal-reached');
         this.progressBar.classList.remove('is-complete');
         this.progressBar.style.width = '0%';
+        this.bonusViews?.forEach((view) => this._renderBonus(view));
         this._updateProgress();
         this._updateStars(0);
         this.updateTime(0);

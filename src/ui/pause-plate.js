@@ -22,6 +22,7 @@
  * Styles: public/styles/keystone-pause.css. Record: docs/MENU_UI_OVERHAUL_2026-10.md §12.
  */
 import { getThemeMeta } from '../themes/theme-registry.js';
+import { odysseyAtlasLandscapeUrl, shortOdysseyChapterName } from './odyssey/odyssey-chapter-art.js';
 
 export const PAUSE_VIEW = Object.freeze({ PLATE: 'plate', SHEET: 'sheet' });
 
@@ -45,6 +46,9 @@ export const PAUSED_MODE_NAMES = Object.freeze({
  *   modeId?: string|null,
  *   orb?: { id: number|string, name: string }|null,
  *   onMap?: boolean,
+ *   chapter?: { id: number, name: string },
+ *   destination?: { id: number, name: string, pathLabel?: string },
+ *   run?: { progress: string, clock: string, focusMode: boolean, victoryLap: boolean },
  * }} PauseState
  */
 
@@ -72,8 +76,18 @@ export function readPauseState(
         ? mode.currentLevelConfig || null
         : null;
     const onMap = context === 'journey' && mode.isOnOdysseyMap?.() === true;
+    const destination = onMap && mode.levelRegistry?.resolveLevelPresentation?.(mode.odysseyState?.currentLevel);
+    const chapterId = (orb || destination)?.chapter;
+    const chapter = chapterId && mode.levelRegistry?.getChapter?.(chapterId);
+    const run = orb && mode.odysseyHUD?.getPauseSummary?.();
     return {
-        context, modeId, orb, onMap,
+        context,
+        modeId,
+        orb,
+        onMap,
+        ...(chapter && { chapter }),
+        ...(destination && { destination }),
+        ...(run && { run }),
     };
 }
 
@@ -83,15 +97,25 @@ export function readPauseState(
  * @returns {{ eyebrow: string, title: string, note: string, resume: string }}
  */
 export function pauseCopy({
-    context, modeId = null, orb = null, onMap = false,
+    context, modeId = null, orb = null, onMap = false, chapter, destination, run,
 }) {
+    const place = chapter ? `Odyssey · ${shortOdysseyChapterName(chapter.name)}` : 'Odyssey';
     if (context === 'journey') {
-        // Between orbs nothing is paused: the plate keeps the ways out, and says the journey is safe.
+        // The menu can also open after a failed save. Describe the destination without
+        // making a promise about storage.
         return {
-            eyebrow: 'Odyssey',
-            title: 'Journey saved',
-            note: onMap ? 'The map waits where you left it.' : '',
+            eyebrow: place,
+            title: onMap ? 'Journey map' : 'Journey',
+            note: destination ? `Current orb ${destination.id} · ${destination.pathLabel || destination.name}` : '',
             resume: onMap ? 'Back to the map' : 'Back to Odyssey',
+        };
+    }
+    if (orb && run) {
+        return {
+            eyebrow: place,
+            title: 'Paused',
+            note: `Orb ${orb.id} · ${orb.name}`,
+            resume: 'Resume',
         };
     }
     if (modeId === 'serenity') {
@@ -123,8 +147,10 @@ export function pauseCopy({
  * @param {PauseState} state
  * @returns {{ retry: boolean, map: boolean, chapters: boolean }}
  */
-export function odysseyWays({ context, orb = null, onMap = false }) {
-    return { retry: Boolean(orb), map: Boolean(orb), chapters: context === 'journey' && onMap };
+export function odysseyWays({
+    context, orb = null, onMap = false, run,
+}) {
+    return { retry: Boolean(orb) && !run?.victoryLap, map: Boolean(orb), chapters: context === 'journey' && onMap };
 }
 
 /**
@@ -174,6 +200,29 @@ export function writePausePlate(modal, state) {
     const note = set('#settings-pause-note', copy.note);
     if (note) note.hidden = !copy.note;
     set('#settings-resume-btn > span', copy.resume);
+    const { chapter, run } = state;
+    const plate = modal.querySelector?.('#pause-plate');
+    if (plate?.dataset) {
+        if (chapter) {
+            plate.dataset.odyChapter = String(chapter.id);
+            plate.style.setProperty('--ody-art', `url("${odysseyAtlasLandscapeUrl(chapter)}")`);
+        } else {
+            delete plate.dataset.odyChapter;
+            plate.style?.removeProperty('--ody-art');
+        }
+        plate.setAttribute?.('aria-describedby', run ? 'settings-pause-note pause-odyssey-run' : 'settings-pause-note');
+    }
+    const detail = modal.querySelector?.('#pause-odyssey-run');
+    if (detail) detail.hidden = !run;
+    set('#pause-odyssey-progress', run?.progress || '');
+    set('#pause-odyssey-time', run?.clock || '');
+    const focus = modal.querySelector?.('#pause-odyssey-focus');
+    if (focus) {
+        focus.hidden = !run;
+        focus.setAttribute('aria-pressed', String(Boolean(run?.focusMode)));
+    }
+    // Both old ways out of a victory lap bank the result. Name that one action once.
+    set('#settings-odyssey-map-btn > span', run?.victoryLap ? 'Finish orb' : 'Back to map');
     const offered = odysseyWays(state);
     modal.querySelectorAll?.('.settings-pause__odyssey').forEach((/** @type {any} */ button) => {
         button.hidden = !offered[/** @type {keyof typeof offered} */ (button.dataset?.odysseyAction)];
@@ -243,7 +292,7 @@ export function openPauseView(modal, state, {
 
     const caption = modal?.querySelector?.('#pause-world');
     if (caption) {
-        const name = state.context === 'pause' ? worldName(win) : '';
+        const name = state.context === 'pause' && !state.run ? worldName(win) : '';
         const label = caption.querySelector?.('#pause-world-name');
         if (label) label.textContent = name;
         caption.hidden = !name;

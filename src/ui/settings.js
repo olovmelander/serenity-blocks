@@ -1321,6 +1321,14 @@ function setupSettingsSheet(listen, signal) {
         });
     }
 
+    const focusHud = document.getElementById('pause-odyssey-focus');
+    if (focusHud) {
+        listen(focusHud, 'click', () => {
+            const hud = window.serenityBlocks?.gameModeManager?.getCurrentMode?.()?.odysseyHUD;
+            if (hud) focusHud.setAttribute('aria-pressed', String(hud.toggleFocusMode()));
+        });
+    }
+
     // Odyssey: Retry orb, Back to map and Chapters close the sheet as Resume does, then hand
     // the choice to the mode, which owns the veil, the restart, the return and the list.
     settingsModal.querySelectorAll?.('.settings-pause__odyssey').forEach((button) => {

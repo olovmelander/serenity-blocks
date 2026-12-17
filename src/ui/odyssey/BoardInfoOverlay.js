@@ -2,12 +2,9 @@
  * @fileoverview Odyssey board-view HUD overlay: the header bar, the chapter-arrival card and the
  * orb panel docked beside the live map.
  *
- * - The header is the navigator's header made compact (docs/ODYSSEY_NAVIGATOR_2026-10.md): the
- *   wordmark, the journey in figures (stars, orbs cleared, the chapter you are in) over a slim
- *   cell meter of every orb, and the charm chip, a button that opens the charm guide
- *   (odyssey-charm-guide.js, wired by odyssey-map-input.js). renderOdysseyMapHeader draws the
- *   figures; until it has, the two text lines the mode writes (#odyssey-header-stars and
- *   #odyssey-header-progress) stand in for them.
+ * - The header separates the saved journey (figures, meter and return orb) from the camera's
+ *   chapter (title and eight travel buttons). odyssey-map-input.js handles the controls and
+ *   the charm guide. The mode's two text lines stand in until the first journey render.
  * - The orb panel is the navigator's orb card, docked: its ids are filled by
  *   ui/odyssey/odyssey-level-panel.js (renderOdysseyLevelPanel). Its story scrolls on its own
  *   between the header and the bottom edge; Play stays in view at its foot. Play's Enter / A
@@ -18,9 +15,9 @@
  * header refresh, and the play-button → launchOdysseyLevel handler) since those need mode state.
  * The look lives in public/styles/odyssey-map.css.
  */
-import { watchOdysseyChapterInView } from './odyssey-chapter-look.js';
+import { markOdysseyMapLocation, watchOdysseyChapterInView } from './odyssey-chapter-look.js';
 import { buildOdysseyNavigatorModel } from './odyssey-navigator-model.js';
-import { odysseyStarHtml } from './odyssey-orb-art.js';
+import { odysseyAtlasLandscapeUrl, odysseyOrbArtUrl, odysseyStarHtml } from './odyssey-orb-art.js';
 import { csIcon } from '../components/cosmic-icons.js';
 
 /** A keycap, and the controller button that does the same (body.sb-input-gamepad swaps them). */
@@ -50,16 +47,33 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
     overlay.id = 'odyssey-board-overlay';
     overlay.innerHTML = `
         <div class="odyssey-header-bar" id="odyssey-map-header" data-journey="pending">
-            <h1><img class="odyssey-header-wordmark" src="./assets/branding/modes/odyssey.svg" alt="Odyssey"
-                width="628" height="104"></h1>
+            <div class="odyssey-map-brand">
+                <div class="odyssey-map-location">
+                    <span>Ch<span class="odyssey-map-location__more">apter</span> <span id="odyssey-map-chapter"></span>
+                        <span class="sb-sr-only">of <span id="odyssey-map-total-chapters"></span></span></span>
+                    <strong id="odyssey-map-place"></strong>
+                </div>
+                <h1><img class="odyssey-header-wordmark" src="./assets/branding/modes/odyssey.svg" alt="Odyssey"
+                    width="628" height="104"></h1>
+            </div>
             <div class="odyssey-progress-info">
                 <div class="odyssey-map-journey" id="odyssey-map-journey">
-                    <div class="odyssey-map-figures">
-                        ${figure('stars', 'odyssey-map-stars', 'odyssey-map-max-stars', 'Stars')}
-                        ${figure('orbs', 'odyssey-map-cleared', 'odyssey-map-total-orbs', ORBS_CLEARED)}
-                        ${figure('chapter', 'odyssey-map-chapter', 'odyssey-map-total-chapters', 'Chapter')}
+                    <div class="odyssey-map-totals">
+                        <div class="odyssey-map-figures">
+                            ${figure('stars', 'odyssey-map-stars', 'odyssey-map-max-stars', 'Stars')}
+                            ${figure('orbs', 'odyssey-map-cleared', 'odyssey-map-total-orbs', ORBS_CLEARED)}
+                        </div>
+                        <span class="odyssey-map-meter" id="odyssey-map-meter" aria-hidden="true"></span>
                     </div>
-                    <span class="odyssey-map-meter" id="odyssey-map-meter" aria-hidden="true"></span>
+                    <nav id="odyssey-map-stops" aria-label="Travel to a chapter"></nav>
+                    <button id="odyssey-map-current" type="button" aria-keyshortcuts="End">
+                        <span id="odyssey-map-portrait" class="odyssey-map-portrait" aria-hidden="true"></span>
+                        <span class="odyssey-map-destination">
+                            <span id="odyssey-map-return-label"></span>
+                            <strong id="odyssey-map-orb-name"></strong>
+                        </span>
+                        ${keys('End', 'X')}
+                    </button>
                 </div>
                 <span id="odyssey-header-stars" class="odyssey-header-line">${odysseyStarHtml(true)} 0</span>
                 <span id="odyssey-header-progress" class="odyssey-header-line">Progress: 0%</span>
@@ -99,13 +113,15 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
                         </div>
                     </div>
                 </div>
-                <p id="level-panel-description" class="level-description"></p>
                 <p id="level-panel-lock" class="level-lock-hint" hidden></p>
-                <p id="level-panel-charm-hint" class="level-charm-hint" hidden></p>
                 <div id="level-panel-objectives" class="level-objectives">
                     <p class="level-goal"><strong>Goal</strong> <span id="level-panel-goal"></span></p>
                     <p id="level-panel-star-goals-label" class="level-objectives__label">Star goals</p>
                     <ul id="level-panel-star-goals" class="level-star-goals"></ul>
+                </div>
+                <p id="level-panel-description" class="level-description"></p>
+                <p id="level-panel-charm-hint" class="level-charm-hint" hidden></p>
+                <div class="level-objectives">
                     <p id="level-panel-rules-label" class="level-objectives__label" hidden>Rules</p>
                     <ul id="level-panel-rules" class="level-rules" hidden></ul>
                     <p id="level-panel-tip" class="level-tip" hidden></p>
@@ -134,8 +150,7 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
         </div>
     `;
 
-    // On a phone the sheet can cover the orb. Keep its portrait and Play while
-    // exploring, and keep the player's choice as they step between orbs.
+    // Keep the portrait and Play while exploring, and keep the player's choice across orbs.
     const fold = overlay.querySelector('#level-panel-fold');
     fold?.addEventListener('click', () => {
         const panel = overlay.querySelector('#odyssey-level-panel');
@@ -211,7 +226,75 @@ export function describeOdysseyMapJourney(model) {
 
 function setText(doc, id, value) {
     const node = doc.getElementById(id);
-    if (node) node.textContent = String(value);
+    if (node && node.textContent !== String(value)) node.textContent = String(value);
+}
+
+// Keep the buttons in place through a selection refresh, including keyboard focus.
+// The landscape is painted only when its preview is visible.
+function renderTravelButtons(model, journey, doc) {
+    const nav = doc.getElementById('odyssey-map-stops');
+    if (nav) {
+        model.chapters.forEach((chapter, index) => {
+            const [first] = chapter.orbs;
+            const { name } = journey.chapters[index];
+            let button = nav.children[index];
+            if (!button) {
+                button = doc.createElement('button');
+                button.type = 'button';
+                button.className = 'odyssey-map-stop';
+                button.dataset.odyChapter = String(chapter.id);
+                button.dataset.place = name;
+                button.style.setProperty('--map-landscape', `url("${odysseyAtlasLandscapeUrl(chapter, doc)}")`);
+                button.innerHTML = `<span class="odyssey-map-stop__number">${chapter.id}${csIcon('lock', 11)}</span>
+                    <span class="odyssey-map-stop__preview" aria-hidden="true">
+                        <span>Chapter ${chapter.id} <span class="odyssey-map-stop__stars"></span></span>
+                        <strong class="odyssey-map-stop__place"></strong>
+                        <small class="odyssey-map-stop__action"></small>
+                    </span>`;
+                button.querySelector('.odyssey-map-stop__place').textContent = name;
+                // Let the view take the place of the postcard as soon as the player sets out.
+                button.addEventListener('click', () => button.classList.add('is-visited'));
+                const resetPreview = () => button.classList.remove('is-visited');
+                button.addEventListener('pointerenter', resetPreview);
+                button.addEventListener('focus', resetPreview);
+                nav.appendChild(button);
+            }
+            const locked = chapter.state === 'locked';
+            const action = locked ? 'Preview' : 'Go to';
+            if (button.dataset.state !== chapter.state) button.dataset.state = chapter.state;
+            const label = `${action} chapter ${chapter.id}, ${name}, orb ${first.id}${locked ? ', locked' : ''}. `
+                + `${chapter.stars} of ${chapter.maxStars} stars`;
+            if (button.getAttribute('aria-label') !== label) {
+                button.setAttribute('aria-label', label);
+                const stars = button.querySelector('.odyssey-map-stop__stars');
+                stars.innerHTML = `${chapter.stars}/${chapter.maxStars} ${odysseyStarHtml()}`;
+                const detail = button.querySelector('.odyssey-map-stop__action');
+                detail.textContent = `${action} orb ${first.id}${locked ? ' · Locked' : ''}`;
+            }
+        });
+    }
+
+    const current = doc.getElementById('odyssey-map-current');
+    const orb = model.orbs?.get?.(model.nextLevelId);
+    if (current) {
+        current.hidden = !orb?.unlocked;
+        if (orb?.unlocked) {
+            const label = journey.cleared === journey.totalOrbs ? 'Final orb' : 'Current orb';
+            setText(doc, 'odyssey-map-return-label', `${label} ${orb.id}`);
+            setText(doc, 'odyssey-map-orb-name', orb.name);
+            const target = `Go to ${label.toLowerCase()} ${orb.id} · ${orb.name}`;
+            current.setAttribute('aria-label', target);
+            current.title = target;
+            if (current.dataset.orb !== String(orb.id)) {
+                current.dataset.orb = String(orb.id);
+                const url = odysseyOrbArtUrl(orb.themeId);
+                const portrait = doc.getElementById('odyssey-map-portrait');
+                if (portrait) portrait.style.backgroundImage = url ? `url("${url}")` : '';
+            }
+        }
+    }
+    const view = doc.getElementById('odyssey-board-overlay')?.dataset?.odyChapter;
+    markOdysseyMapLocation(view || journey.chapter, doc);
 }
 
 /**
@@ -225,8 +308,9 @@ function setText(doc, id, value) {
 export function renderOdysseyMapHeader(source, doc = globalThis.document) {
     if (!source || !doc?.getElementById) return null;
     let journey;
+    let model;
     try {
-        const model = source.chapters && source.progress ? source : buildOdysseyNavigatorModel(source);
+        model = source.chapters && source.progress ? source : buildOdysseyNavigatorModel(source);
         journey = describeOdysseyMapJourney(model);
     } catch (error) {
         console.warn('[Odyssey] Map header could not read the journey:', error);
@@ -236,7 +320,6 @@ export function renderOdysseyMapHeader(source, doc = globalThis.document) {
     setText(doc, 'odyssey-map-max-stars', journey.maxStars);
     setText(doc, 'odyssey-map-cleared', journey.cleared);
     setText(doc, 'odyssey-map-total-orbs', journey.totalOrbs);
-    setText(doc, 'odyssey-map-chapter', journey.chapter);
     setText(doc, 'odyssey-map-total-chapters', journey.totalChapters);
 
     const meter = doc.getElementById('odyssey-map-meter');
@@ -256,10 +339,12 @@ export function renderOdysseyMapHeader(source, doc = globalThis.document) {
             return group;
         }));
     }
-    // The header wears the chapter the world is showing (its overlay's, odyssey-chapter-look.js),
-    // not the chapter the journey has reached: its night is the place you are looking at.
+    renderTravelButtons(model, journey, doc);
     const header = doc.getElementById('odyssey-map-header');
-    if (header?.dataset) header.dataset.journey = 'ready';
+    if (header?.dataset) {
+        header.dataset.journey = 'ready';
+        header.dataset.reducedMotion = String(Boolean(source.deps?.settingsManager?.get?.()?.reducedMotion));
+    }
     return journey;
 }
 

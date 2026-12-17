@@ -1,7 +1,7 @@
 /**
  * Keyboard and controller travel on the Odyssey map. Arrows and the D-pad step along the path
  * (orb by orb, or chapter by chapter), Enter and A play the selected orb, Home returns to the
- * first orb and End to the one that waits to be played. A click on the header's charm chip, or Y,
+ * first orb and End or X to the one that waits to be played. A click on the header's charm chip, or Y,
  * opens the charm guide the mode hands in (odyssey-charm-guide.js; it is not imported here, since
  * the gamepad controller imports this module at boot and the guide's icons bring three with
  * them). Nothing here owns the map while a sheet, the navigator, a journey flow or the first
@@ -22,8 +22,11 @@ const KEY_MOVES = Object.freeze({
 });
 /** The header chip that opens the charm guide (BoardInfoOverlay.js). */
 const CHARM_CHIP_SELECTOR = '#odyssey-header-charms';
+const CURRENT_ORB_SELECTOR = '#odyssey-map-current';
+const CHAPTER_STOP_SELECTOR = '#odyssey-map-stops .odyssey-map-stop';
 /** Y: free on the map (A plays, Start opens Settings). */
 const PAD_CHARMS_BUTTON = 3;
+const PAD_CURRENT_BUTTON = 2;
 const PAD_REPEAT_DELAY_MS = 420;
 const PAD_REPEAT_INTERVAL_MS = 180;
 const PAD_MOVES = Object.freeze([
@@ -91,14 +94,49 @@ export function describeOdysseyMapSelection(mode) {
     };
 }
 
-/** Travel to the orb a step lands on; the board's selection callback fills the panel. */
-export function moveOdysseyMapSelection(mode, move) {
+// The board fills the new card only when the camera settles. Retire the old Play button
+// immediately. An interrupted trip must never release the card during its replacement.
+const panelTrips = new WeakMap();
+async function travelWithCard(board, panel, target, button) {
+    const previous = panelTrips.get(panel);
+    previous?.button?.removeAttribute('aria-busy');
+    const trip = { button };
+    panelTrips.set(panel, trip);
+    panel.inert = true;
+    button?.setAttribute('aria-busy', 'true');
+    try {
+        await board.travelToLevel(target);
+    } catch (error) {
+        console.warn('[Odyssey] Map travel failed:', error);
+    } finally {
+        if (panelTrips.get(panel) === trip) {
+            panelTrips.delete(panel);
+            panel.inert = false;
+            button?.removeAttribute('aria-busy');
+        }
+    }
+}
+
+/** Travel to the orb a step lands on. The board's selection callback fills the panel. */
+export function moveOdysseyMapSelection(mode, move, chapterId = null) {
     if (!canNavigateOdysseyMap(mode)) return null;
     // A step during the journey's ending (odyssey-journey-ending.js) brings the map's UI back.
     mode._journeyEnding?.finish?.();
-    const target = stepOdysseyMapSelection(describeOdysseyMapSelection(mode), move);
+    // A chapter button visits the first orb, including locked previews, just like stepping
+    // between chapters. Only Play tests an unlocked orb for entry.
+    const target = move === 'chapter'
+        ? mode.levelRegistry?.getChapter?.(chapterId)?.levelRange?.[0]
+        : stepOdysseyMapSelection(describeOdysseyMapSelection(mode), move);
     if (!Number.isFinite(target)) return null;
-    mode.boardController?.selectLevel?.(target);
+    const board = mode.boardController;
+    const doc = globalThis.document;
+    const panel = doc?.getElementById?.('odyssey-level-panel');
+    if (panel && board?.travelToLevel) {
+        let button;
+        if (move === 'current') button = doc.getElementById('odyssey-map-current');
+        if (move === 'chapter') button = doc.querySelector(`${CHAPTER_STOP_SELECTOR}[data-ody-chapter="${chapterId}"]`);
+        travelWithCard(board, panel, target, button);
+    } else board?.selectLevel?.(target);
     return target;
 }
 
@@ -120,8 +158,8 @@ export function playOdysseyMapSelection(mode) {
 }
 
 /**
- * The first controller's D-pad and left stick step the map; A plays; Y opens the charm guide.
- * Held directions repeat; A and Y act on a fresh press only.
+ * The first controller's D-pad and left stick step the map. A plays, X returns to the
+ * current orb and Y opens the charm guide. Only held directions repeat.
  */
 export function createOdysseyMapPadControls(controller, {
     isActive, onMove, onPlay, onCharms = null,
@@ -130,13 +168,17 @@ export function createOdysseyMapPadControls(controller, {
     const held = new Map();
     let playArmed = false;
     let charmsArmed = false;
+    let currentArmed = false;
     const reset = () => {
         held.clear();
         playArmed = false;
         charmsArmed = false;
+        currentArmed = false;
     };
     const pressed = (gamepad, entry) => Boolean(gamepad.buttons[entry.button]?.pressed)
-        || (entry.sign < 0 ? controller.isAxisNegative(gamepad, entry.axis) : controller.isAxisPositive(gamepad, entry.axis));
+        || (entry.sign < 0
+            ? controller.isAxisNegative(gamepad, entry.axis)
+            : controller.isAxisPositive(gamepad, entry.axis));
     return {
         reset,
         process(gamepad, slot) {
@@ -167,6 +209,12 @@ export function createOdysseyMapPadControls(controller, {
                 playArmed = false;
                 onPlay();
             }
+            const current = Boolean(gamepad.buttons[PAD_CURRENT_BUTTON]?.pressed);
+            if (!current) currentArmed = true;
+            else if (currentArmed) {
+                currentArmed = false;
+                onMove('current');
+            }
             const charms = Boolean(gamepad.buttons[PAD_CHARMS_BUTTON]?.pressed);
             if (!charms) charmsArmed = true;
             else if (charmsArmed) {
@@ -194,7 +242,10 @@ export function installOdysseyMapInput(mode, { charmGuide = null } = {}) {
         const move = KEY_MOVES[event.key];
         if (move) {
             if (event.repeat && (move === 'first' || move === 'current')) return;
-            if (moveOdysseyMapSelection(mode, move) !== null) event.preventDefault();
+            if (moveOdysseyMapSelection(mode, move) !== null) {
+                event.preventDefault();
+                event.target?.closest?.(`${CHAPTER_STOP_SELECTOR}, ${CURRENT_ORB_SELECTOR}`)?.blur?.();
+            }
             return;
         }
         if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -202,10 +253,21 @@ export function installOdysseyMapInput(mode, { charmGuide = null } = {}) {
         if (event.repeat || event.target?.closest?.('button, a, label, input, summary, [role="button"]')) return;
         if (playOdysseyMapSelection(mode)) event.preventDefault();
     };
-    // The chip is rebuilt with the header, so its clicks are heard on the document.
+    // Listen across map rebuilds. Keep focus when tabbing between stops. After a pointer
+    // trip, Enter belongs to the map again instead of sending the camera a second time.
     const onClick = (event) => {
-        if (disposed || !charmGuide || !event.target?.closest?.(CHARM_CHIP_SELECTOR)) return;
-        if (charmGuide.open()) event.preventDefault();
+        if (disposed) return;
+        const stop = event.target?.closest?.(CHAPTER_STOP_SELECTOR);
+        const current = event.target?.closest?.(CURRENT_ORB_SELECTOR);
+        if (stop || current) {
+            const target = stop
+                ? moveOdysseyMapSelection(mode, 'chapter', Number(stop.dataset.odyChapter))
+                : moveOdysseyMapSelection(mode, 'current');
+            if (target !== null) {
+                event.preventDefault();
+                if (event.detail > 0) (stop || current).blur?.();
+            }
+        } else if (event.target?.closest?.(CHARM_CHIP_SELECTOR) && charmGuide?.open()) event.preventDefault();
     };
     const pad = mode.deps?.gamepadController?.setOdysseyMapControls?.({
         isActive: () => !disposed && canNavigateOdysseyMap(mode),

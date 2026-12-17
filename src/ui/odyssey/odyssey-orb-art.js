@@ -25,6 +25,8 @@ export const ODYSSEY_STAR_SVG = bare(ODYSSEY_STAR_GLYPH);
 export const ODYSSEY_CROWN_SVG = bare('crown-solid');
 export const ODYSSEY_LOCK_SVG = bare('lock');
 
+export { odysseyAtlasLandscapeUrl } from './odyssey-chapter-art.js';
+
 /**
  * One star as markup: filled in gold when earned, the line alone when not.
  * @param {boolean} [earned]

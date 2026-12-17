@@ -277,7 +277,7 @@ function formatOdysseyUnderTime(seconds) {
     return `Under ${seconds}s`;
 }
 
-function formatOdysseyClock(seconds) {
+export function formatOdysseyClock(seconds) {
     const whole = Math.max(0, Math.floor(Number(seconds) || 0));
     return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }

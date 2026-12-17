@@ -18,6 +18,13 @@ const TIDE_RULE = 'Rubble rows rise from below, faster as time goes on: clear li
 const SURVIVAL_RULE = 'Stay alive until the timer reaches the goal, then keep going: '
     + 'every extra second counts toward your stars.';
 
+/** The duel's guide expands these cues while the scoreboard stays in view. */
+export function hudRuleText(rule) {
+    if (rule === ATTACK_RULE) return 'Clear 2+ lines to attack. Rival top-outs score knockouts.';
+    if (rule === DUEL_PIECES_RULE) return 'Random pieces lock on the next step down after landing.';
+    return rule;
+}
+
 function positiveNumber(value) {
     return Number.isFinite(value) && value > 0 ? value : null;
 }

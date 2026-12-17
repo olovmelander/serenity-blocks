@@ -4,6 +4,8 @@ import {
 import { OdysseyHUD } from '../../src/ui/odyssey/OdysseyHUD.js';
 import { GameplayHybridEngine } from '../../src/core/odyssey/GameplayHybridEngine.js';
 import { OdysseyBotMatch } from '../../src/core/odyssey/OdysseyBotMatch.js';
+import { VictoryConditionEvaluator } from '../../src/core/odyssey/VictoryConditionEvaluator.js';
+import { hudBonusStatus, hudStarGoal } from '../../src/ui/odyssey/odyssey-hud-goals.js';
 import { LEVEL_CONFIGS, getLevelById } from '../../src/core/odyssey/data/levels.js';
 import {
     formatOdysseyBonusObjective, getOdysseyLevelGuide,
@@ -69,6 +71,27 @@ function node() {
     return element;
 }
 
+function liveHud(orb) {
+    const hud = hudFixture();
+    vi.stubGlobal('document', { createElement: node });
+    hud.container = node();
+    hud.timeLabel = node();
+    hud.goalLabel = node();
+    hud.objectiveDisplay = node();
+    hud.bonusesDisplay = node();
+    hud.bonusesSection = node();
+    hud.bonusLabel = node();
+    hud.starViews = hud.starRows.map((row) => ({
+        row, icon: node(), goal: node(), detail: node(),
+    }));
+    hud.levelConfig = getLevelById(orb);
+    hud._updateObjectiveDisplay();
+    hud._updateStarRequirements();
+    hud._updateBonusesDisplay();
+    hud.resetMetrics();
+    return hud;
+}
+
 /** The external well remains alive when an attempt's HUD is hidden or replaced. */
 function duelHudFixture({ stage = node(), well = node() } = {}) {
     const hud = hudFixture();
@@ -106,6 +129,87 @@ afterEach(() => {
 });
 
 describe('Odyssey orb-level objective presentation', () => {
+    it('keeps all 60 sets of star targets and distinguishes a clean start from a secured bonus', () => {
+        const evaluator = new VictoryConditionEvaluator();
+        const original = structuredClone(LEVEL_CONFIGS);
+        const temporary = new Set();
+        for (const level of LEVEL_CONFIGS) {
+            for (const index of [0, 1, 2]) {
+                const text = hudStarGoal(level, index);
+                expect(text).toBeTruthy();
+                expect(text).not.toMatch(/\.\.\.|undefined|NaN/);
+            }
+            const { bonuses } = level.victory;
+            const results = evaluator.evaluateBonuses(bonuses);
+            bonuses.forEach((bonus, i) => {
+                const status = hudBonusStatus(bonus, results[i], false);
+                expect(status).toBe(results[i] ? 'tracking' : 'pending');
+                if (status === 'tracking') temporary.add(level.id);
+            });
+        }
+        expect(temporary.size).toBe(16);
+        expect(LEVEL_CONFIGS).toEqual(original);
+        expect(hudStarGoal(getLevelById(32), 1)).toContain('18+ cascades');
+        expect(hudStarGoal(getLevelById(55), 2)).toContain('5-wave chain');
+        expect(hudStarGoal(getLevelById(55), 2)).toContain('26+ cascades');
+    });
+
+    it('shows the remaining path to three stars after the piece limit slips away', () => {
+        const hud = liveHud(30);
+        const evaluator = new VictoryConditionEvaluator();
+        const advance = (piecesPlaced, maxCascadeDepth) => {
+            Object.assign(evaluator.trackedMetrics, { piecesPlaced, maxCascadeDepth });
+            hud.updateMetrics({
+                ...evaluator.getMetrics(), bonusResults: evaluator.evaluateBonuses(hud.levelConfig.victory.bonuses),
+            });
+        };
+        expect(hud.starViews[2].goal.textContent).toBe('Two stars + 1 bonus');
+        expect(hud.bonusLabel.textContent).toBe('Earn either bonus');
+        advance(70, 2);
+        expect(hud.bonusViews[1].status).toBe('tracking');
+        expect(hud.bonusViews[1].detail.textContent).toContain('70/70');
+        expect(hud.bonusViews[1].row.classList.contains('is-complete')).toBe(false);
+        expect(hud.starViews[1].detail.textContent).toBe('2/3');
+        expect(hud.starViews[2].detail.textContent).toBe('');
+        advance(71, 3);
+        expect(hud.bonusViews[1].status).toBe('missed');
+        expect(hud.starViews[2].status).toBe('pending');
+        advance(72, 4);
+        expect(hud.bonusViews[0].status).toBe('earned');
+        hud.updateMetrics({ cascades: 10 });
+        hud.markGoalReached({ stars: 3 });
+        expect(hud.starViews[2].status).toBe('earned');
+    });
+
+    it('keeps star and failure clocks separate, including the last fraction, reset and the final award', () => {
+        const hud = liveHud(1);
+        hud.timeLimit = 130;
+        hud.updateMetrics({ lines: 12, bonusResults: [true] });
+        hud.updateTime(48000);
+        expect(hud.timeDisplay.textContent).toBe('1:22');
+        expect(hud.starViews[1].detail.textContent).toBe('0:37 left');
+        expect(hud.starViews[2].detail.textContent).toBe('0:17 left');
+        hud.updateTime(65000);
+        expect(hud.starViews[2].status).toBe('pending');
+        hud.updateTime(65001);
+        expect(hud.starViews[2].status).toBe('missed');
+        expect(hud.starViews[1].status).toBe('pending');
+        hud.resetMetrics();
+        expect(hud.starViews[2].detail.textContent).toBe('1:05 left');
+        hud.updateMetrics({ lines: 20, bonusResults: [true] });
+        hud.markGoalReached({ stars: 2 });
+        expect(hud.bonusViews[0].status).toBe('earned');
+        expect(hud.starViews[2].status).toBe('missed');
+    });
+
+    it('keeps a duel win possible after a top-out and shows the remaining star ceiling', () => {
+        const hud = liveHud(34);
+        hud.updateMetrics({ deaths: 1 });
+        expect(hud.starViews.map((view) => view.status)).toEqual(['pending', 'pending', 'missed']);
+        hud.updateMetrics({ deaths: 2 });
+        expect(hud.starViews.map((view) => view.status)).toEqual(['pending', 'missed', 'missed']);
+    });
+
     it('shows orb 52, the chain test (pass 2), as one 4-wave chain', () => {
         const hud = hudFixture();
         const condition = getLevelById(52).stars.three;
@@ -145,10 +249,11 @@ describe('Odyssey orb-level objective presentation', () => {
         hud.levelConfig = level;
         hud.bonusesDisplay = node();
         hud.bonusesSection = {};
+        hud.bonusLabel = {};
         vi.stubGlobal('document', { createElement: () => node() });
         hud._updateBonusesDisplay();
         const labels = hud.bonusesDisplay.children.map((item) => item.children[1].textContent);
-        expect(labels).toContain('Trigger a chain of at least 5 waves');
+        expect(labels).toContain('Reach a 5-wave chain');
         expect(labels.filter((label) => label.includes('chain'))).toHaveLength(1);
         expect(labels).toContain('Trigger 26 cascades');
         expect(level.victory.bonuses).toEqual(original);

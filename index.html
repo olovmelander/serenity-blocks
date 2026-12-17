@@ -1166,6 +1166,10 @@
                     <p class="sb-eyebrow pb__mode" id="pause-mode">Serenity Blocks</p>
                     <h1 class="pb__title" id="pause-title">Paused</h1>
                     <p class="pb__note" id="settings-pause-note">Your game waits where you left it.</p>
+                    <div class="pb__run" id="pause-odyssey-run" hidden>
+                        <span id="pause-odyssey-progress"></span>
+                        <span id="pause-odyssey-time"></span>
+                    </div>
                 </div>
             </header>
             <button type="button" id="settings-resume-btn" class="sb-btn sb-btn--primary pb__resume">
@@ -1173,6 +1177,11 @@
             </button>
             <!-- Odyssey only: Retry orb and Back to map during an orb, Chapters on the map. -->
             <div class="pb__ways pb__ways--odyssey">
+                <button type="button" class="pb__way" id="pause-odyssey-focus" aria-pressed="false" hidden>
+                    <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-display"></use></svg>
+                    <span>Focus HUD<small>Hide star and bonus details</small></span>
+                    <span class="pb__focus-state" aria-hidden="true"></span>
+                </button>
                 <button type="button" id="settings-odyssey-retry-btn" class="pb__way settings-pause__odyssey" data-focus-ring="none" data-odyssey-action="retry" hidden>
                     <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-cycle"></use></svg><span>Retry orb</span>
                 </button>

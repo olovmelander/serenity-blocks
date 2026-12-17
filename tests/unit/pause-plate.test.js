@@ -93,10 +93,10 @@ describe('pause plate: what it says', () => {
             resume: 'Back to the match',
         });
         expect(pauseCopy({ context: 'journey', modeId: 'odyssey', onMap: true })).toEqual({
-            eyebrow: 'Odyssey', title: 'Journey saved', note: 'The map waits where you left it.', resume: 'Back to the map',
+            eyebrow: 'Odyssey', title: 'Journey map', note: '', resume: 'Back to the map',
         });
         expect(pauseCopy({ context: 'journey', modeId: 'odyssey', onMap: false })).toEqual({
-            eyebrow: 'Odyssey', title: 'Journey saved', note: '', resume: 'Back to Odyssey',
+            eyebrow: 'Odyssey', title: 'Journey', note: '', resume: 'Back to Odyssey',
         });
     });
 
@@ -124,7 +124,7 @@ describe('pause plate: what it says', () => {
         expect(nodes['#settings-resume-btn > span'].textContent).toBe('Resume');
 
         writePausePlate(modal, { context: 'journey', modeId: 'odyssey', onMap: false });
-        expect(nodes['#pause-title'].textContent).toBe('Journey saved');
+        expect(nodes['#pause-title'].textContent).toBe('Journey');
         expect(nodes['#settings-pause-note'].textContent).toBe('');
         expect(nodes['#settings-pause-note'].hidden).toBe(true);
     });
@@ -147,6 +147,41 @@ describe('pause plate: Odyssey\'s rows', () => {
         expect(buttons.map((button) => button.hidden)).toEqual([true, true, false]);
         writePausePlate(modal, { context: 'pause', modeId: 'stillfall' });
         expect(buttons.map((button) => button.hidden)).toEqual([true, true, true]);
+    });
+
+    it('shows the actual frozen counters, offers Finish for a victory lap, and clears both on mode change', () => {
+        const { modal, nodes, buttons } = createModal();
+        const run = { progress: '4 / 10 cascades', clock: 'Elapsed · 0:28', focusMode: true };
+        const mode = {
+            isRunning: true,
+            getModeId: () => 'odyssey',
+            currentLevelConfig: { id: 30, name: 'Nimbus Veil', chapter: 5 },
+            levelRegistry: { getChapter: (id) => ({ id, name: 'Sky & Atmospheric Drift' }) },
+            odysseyHUD: { getPauseSummary: () => run },
+        };
+        const player = { serenityBlocks: { gameModeManager: { getCurrentMode: () => mode } } };
+        nodes['#pause-plate'].style = { setProperty: vi.fn(), removeProperty: vi.fn() };
+        nodes['#pause-odyssey-run'] = {};
+        nodes['#pause-odyssey-progress'] = {};
+        nodes['#pause-odyssey-time'] = {};
+        nodes['#pause-odyssey-focus'] = { setAttribute: vi.fn() };
+        nodes['#settings-odyssey-map-btn > span'] = {};
+        const state = readPauseState(createDoc(), player);
+        writePausePlate(modal, state);
+        expect(nodes['#pause-plate'].dataset.odyChapter).toBe('5');
+        expect(nodes['#pause-mode'].textContent).toBe('Odyssey · Sky');
+        expect(nodes['#settings-pause-note'].textContent).toBe('Orb 30 · Nimbus Veil');
+        expect(nodes['#pause-odyssey-progress'].textContent).toBe(run.progress);
+        expect(nodes['#pause-odyssey-time'].textContent).toBe(run.clock);
+        expect(nodes['#pause-odyssey-focus'].setAttribute).toHaveBeenCalledWith('aria-pressed', 'true');
+        writePausePlate(modal, { ...state, run: { ...run, victoryLap: true } });
+        expect(buttons.map((button) => button.hidden)).toEqual([true, false, true]);
+        expect(nodes['#settings-odyssey-map-btn > span'].textContent).toBe('Finish orb');
+        writePausePlate(modal, { context: 'pause', modeId: 'single' });
+        expect(nodes['#pause-plate'].dataset.odyChapter).toBeUndefined();
+        expect(nodes['#pause-odyssey-run'].hidden).toBe(true);
+        expect(nodes['#pause-odyssey-focus'].hidden).toBe(true);
+        expect(nodes['#settings-odyssey-map-btn > span'].textContent).toBe('Back to map');
     });
 
     it('reads the state from the running mode: an orb, the map, the main menu', () => {
