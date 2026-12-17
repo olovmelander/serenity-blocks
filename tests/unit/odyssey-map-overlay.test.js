@@ -10,6 +10,7 @@ import {
 import { renderOdysseyCharmHeader } from '../../src/ui/odyssey/odyssey-charm-copy.js';
 import { odysseyCharmBagEntries } from '../../src/core/odyssey/odyssey-charm-bag.js';
 import { buildOdysseyNavigatorModel } from '../../src/ui/odyssey/odyssey-navigator-model.js';
+import { wearOdysseyChapter } from '../../src/ui/odyssey/odyssey-chapter-look.js';
 import { LevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
 
 // ---- A light DOM: elements with children, attributes, datasets, classes and listeners ----
@@ -20,7 +21,7 @@ function createElement(tagName) {
         children: [],
         attributes: {},
         dataset: {},
-        style: {},
+        style: { setProperty(key, value) { this[key] = value; } },
         textContent: '',
         innerHTML: '',
         hidden: false,
@@ -47,8 +48,10 @@ function createElement(tagName) {
         prepend(...children) { this.children.unshift(...children); },
         replaceChildren(...children) { this.children = children; },
         setAttribute(name, value) { this.attributes[name] = String(value); },
+        getAttribute(name) { return this.attributes[name] ?? null; },
         addEventListener: vi.fn(),
-        querySelector: (selector) => (selector === 'img' ? element.children.flatMap((n) => n.children).find((n) => n.src) : null),
+        querySelector: (selector) => (selector === 'img'
+            ? element.children.flatMap((n) => n.children).find((n) => n.src) : null),
     };
     return element;
 }
@@ -113,6 +116,9 @@ describe('Odyssey map overlay: the shell', () => {
             'odyssey-header-stars', 'odyssey-header-progress', 'odyssey-header-charms']
             .forEach((id) => expect(html).toContain(`id="${id}"`));
         expect(html).toContain('data-journey="pending"');
+        expect(html).toContain('id="odyssey-map-stops"');
+        expect(html).toContain('aria-keyshortcuts="End"');
+        expect(html.indexOf('id="level-panel-goal"')).toBeLessThan(html.indexOf('id="level-panel-charm-hint"'));
     });
 });
 
@@ -163,6 +169,36 @@ describe('Odyssey map header: the journey in figures and cells', () => {
         // A document whose nodes cannot hold children still gets its figures.
         const sparse = { getElementById: (id) => (id === 'odyssey-map-stars' ? { textContent: '' } : null) };
         expect(() => renderOdysseyMapHeader(journeyMode(0), sparse)).not.toThrow();
+    });
+
+    it('moves the location marker independently of the return orb and keeps focus targets across refreshes', () => {
+        const doc = createDocument([...HEADER_IDS, 'odyssey-board-overlay', 'odyssey-map-stops',
+            'odyssey-map-place', 'odyssey-map-current', 'odyssey-map-orb-name', 'odyssey-map-return-label']);
+        doc.baseURI = 'https://example.test/serenity-blocks/';
+        doc.createElement = (tag) => ({ ...createElement(tag), querySelector: () => ({}) });
+        const current = doc.getElementById('odyssey-map-current');
+        const mode = journeyMode(8);
+        renderOdysseyMapHeader(mode, doc);
+        const stops = doc.getElementById('odyssey-map-stops').children;
+        expect(stops).toHaveLength(8);
+        expect(stops[1].getAttribute('aria-current')).toBe('location');
+        expect(stops[4].getAttribute('aria-label')).toContain('Preview chapter 5, Sky, orb 27, locked');
+        expect(stops[4].style['--map-landscape']).toContain('/serenity-blocks/assets/odyssey/atlas/5.webp');
+        wearOdysseyChapter(5, doc);
+        expect(stops[1].getAttribute('aria-current')).toBe('false');
+        expect(stops[4].getAttribute('aria-current')).toBe('location');
+        expect(doc.getElementById('odyssey-map-place').textContent).toBe('Sky');
+        const same = stops[4];
+        renderOdysseyMapHeader(mode, doc);
+        expect(stops[4]).toBe(same);
+        expect(doc.getElementById('odyssey-map-chapter').textContent).toBe('5');
+        expect(current.dataset.orb).toBe('9');
+        expect(doc.getElementById('odyssey-map-orb-name').textContent).toBe('Tarn of Wisps');
+        const finished = journeyMode(60);
+        finished.odysseyState.getProgressSummary = () => ({ currentLevel: 60, totalStars: 120, maxStars: 180 });
+        renderOdysseyMapHeader(finished, doc);
+        expect(doc.getElementById('odyssey-map-return-label').textContent).toBe('Final orb 60');
+        expect(current.dataset.orb).toBe('60');
     });
 
     it('draws at most once a frame, from the latest journey asked for', () => {
@@ -248,7 +284,9 @@ describe('Odyssey map orb panel: the navigator’s card, docked', () => {
         expect(byClass(art, 'sb-orb-art__number')[0].textContent).toBe('8');
         const [row] = doc.map.get('level-panel-stars').children;
         expect(row.className).toBe('sb-star-row level-panel__star-row');
-        expect(row.children.map((star) => star.className)).toEqual(['sb-ody-star is-earned', 'sb-ody-star is-earned', 'sb-ody-star']);
+        expect(row.children.map((star) => star.className)).toEqual([
+            'sb-ody-star is-earned', 'sb-ody-star is-earned', 'sb-ody-star',
+        ]);
         expect(doc.map.get('level-panel-stars').attributes['aria-label']).toBe('2 of 3 stars earned');
         const goals = doc.map.get('level-panel-star-goals').children;
         expect(goals.map((goal) => goal.className)).toEqual(['is-earned', 'is-earned', '']);

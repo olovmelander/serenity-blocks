@@ -21,6 +21,7 @@ function createMode(overrides = {}) {
         odysseyState: { currentLevel: 4, isLevelUnlocked: (id) => id <= 4 },
         levelRegistry: {
             getTotalLevels: () => 60,
+            getChapter: (id) => ({ levelRange: [CHAPTER_STARTS[id - 1]] }),
             getAllChapters: () => CHAPTER_STARTS.map((start) => ({ levelRange: [start, start] })),
         },
         boardController: { selectLevel: vi.fn() },
@@ -99,6 +100,59 @@ describe('Odyssey map travel by keys and pad', () => {
         expect(mode.launchOdysseyLevel).toHaveBeenCalledWith(3, { source: 'map-input' });
     });
 
+    it('visits the start of every chapter and returns to the saved orb without playing', () => {
+        const mode = createMode({ selectedLevelId: 59 });
+        const dispose = installOdysseyMapInput(mode);
+        const onClick = document.addEventListener.mock.calls.find(([type]) => type === 'click')[1];
+        const press = (chapter, detail = 1) => {
+            const button = { dataset: { odyChapter: String(chapter) }, blur: vi.fn() };
+            const selector = chapter ? '.odyssey-map-stop' : '#odyssey-map-current';
+            onClick({
+                target: { closest: (query) => (query.includes(selector) ? button : null) },
+                preventDefault: vi.fn(),
+                detail,
+            });
+            return button;
+        };
+        CHAPTER_STARTS.forEach((_, i) => press(i + 1));
+        expect(press(null).blur).toHaveBeenCalledOnce();
+        mode.odysseyState.currentLevel = 5;
+        expect(press(null, 0).blur).not.toHaveBeenCalled();
+        press(9);
+        mode._isOdysseyNavigatorOpen = () => true;
+        press(2);
+        press(null);
+        mode._isOdysseyNavigatorOpen = () => false;
+        dispose();
+        press(null);
+        expect(mode.boardController.selectLevel.mock.calls.flat()).toEqual([...CHAPTER_STARTS, 4, 5]);
+        expect(mode.launchOdysseyLevel).not.toHaveBeenCalled();
+    });
+
+    it('keeps the previous Play action inert until the last of two overlapping trips finishes', async () => {
+        const panel = { inert: false };
+        const button = { setAttribute: vi.fn(), removeAttribute: vi.fn() };
+        document.getElementById = (id) => {
+            if (id === 'odyssey-level-panel') return panel;
+            return id === 'odyssey-map-current' ? button : null;
+        };
+        const travelToLevel = vi.fn();
+        const stops = [];
+        travelToLevel.mockImplementation(() => new Promise((resolve) => { stops.push(resolve); }));
+        const mode = createMode({ boardController: { travelToLevel } });
+        moveOdysseyMapSelection(mode, 'chapter', 7);
+        moveOdysseyMapSelection(mode, 'current');
+        expect(travelToLevel.mock.calls).toEqual([[49], [4]]);
+        expect(button.setAttribute).toHaveBeenCalledWith('aria-busy', 'true');
+        stops[0](false);
+        await Promise.resolve();
+        expect(panel.inert).toBe(true);
+        stops[1](true);
+        await Promise.resolve();
+        expect(panel.inert).toBe(false);
+        expect(button.removeAttribute).toHaveBeenCalledWith('aria-busy');
+    });
+
     it('owns arrows, Home, End and Enter on the document while leaving focused controls theirs', () => {
         const mode = createMode({ selectedLevelId: 2 });
         const dispose = installOdysseyMapInput(mode);
@@ -116,7 +170,9 @@ describe('Odyssey map travel by keys and pad', () => {
         expect(mode.boardController.selectLevel).toHaveBeenLastCalledWith(4);
         expect(press('Enter').preventDefault).toHaveBeenCalled();
         expect(mode.launchOdysseyLevel).toHaveBeenCalledWith(2, { source: 'map-input' });
-        const onButton = press('Enter', { target: { closest: (selector) => (selector.includes('button') ? {} : null) } });
+        const onButton = press('Enter', {
+            target: { closest: (selector) => (selector.includes('button') ? {} : null) },
+        });
         expect(onButton.preventDefault).not.toHaveBeenCalled();
         expect(press('ArrowLeft', { target: { closest: (selector) => (selector.includes('input') ? {} : null) } })
             .preventDefault).not.toHaveBeenCalled();
@@ -161,6 +217,21 @@ describe('Odyssey map travel by keys and pad', () => {
         controls.process(pad([0]), 0);
         expect(onPlay).toHaveBeenCalledOnce();
         expect(controls.process(pad([0]), 1)).toBe(false);
+    });
+
+    it('returns to the current orb on a fresh X press only', () => {
+        const onMove = vi.fn();
+        const controls = createOdysseyMapPadControls({
+            isAxisNegative: () => false, isAxisPositive: () => false,
+        }, { isActive: () => true, onPlay: vi.fn(), onMove });
+        const press = (pressed) => controls.process({ buttons: { 2: { pressed } } }, 0);
+        press(true);
+        press(false);
+        press(true);
+        press(true);
+        controls.reset();
+        press(true);
+        expect(onMove).toHaveBeenCalledExactlyOnceWith('current');
     });
 
     it('opens the charm guide on a fresh Y, never on one held from before', () => {

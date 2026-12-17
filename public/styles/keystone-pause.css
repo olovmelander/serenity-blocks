@@ -387,6 +387,112 @@
     font: 600 var(--sb-fs-heading) / 1.1 var(--sb-font-display);
 }
 
+/* Odyssey keeps the same actions, breath and focus order, with the Atlas landscape
+   behind the chapter and a snapshot of the attempt taken when the game paused. */
+#settings-modal[data-view='plate'] .pb[data-ody-chapter] {
+    --pb-key-rgb: var(--ody-hue-rgb);
+    --pb-key: rgb(var(--pb-key-rgb));
+    --pb-inset: 24px;
+    padding: var(--pb-inset) var(--pb-inset) 16px;
+    gap: 14px;
+    border-color: rgba(var(--pb-key-rgb), 0.35);
+    background: linear-gradient(165deg, rgba(var(--ody-glass-rgb), 0.96), rgba(var(--ody-glass-deep-rgb), 0.98));
+}
+
+#settings-modal .pb[data-ody-chapter] .pb__head {
+    margin: calc(-1 * var(--pb-inset)) calc(-1 * var(--pb-inset)) 0;
+    padding: var(--pb-inset) var(--pb-inset) 18px;
+    background:
+        linear-gradient(90deg, rgba(var(--ody-glass-deep-rgb), 0.92), rgba(var(--ody-glass-deep-rgb), 0.22)),
+        linear-gradient(transparent 8%, rgba(var(--ody-glass-rgb), 0.9)),
+        var(--ody-art) 68% 40% / cover;
+    border-bottom: 1px solid rgba(var(--pb-key-rgb), 0.22);
+    text-shadow: 0 1px 5px #090818;
+}
+
+#settings-modal .pb[data-ody-chapter] .pb__mode {
+    color: var(--pb-key);
+    padding-right: 5.2rem;
+    letter-spacing: 0.1em;
+}
+
+#settings-modal .pb[data-ody-chapter] .pb__note {
+    font-weight: 720;
+    color: var(--sb-cream);
+}
+
+#settings-modal .pb[data-ody-chapter] .pb__cue {
+    color: var(--sb-cream);
+    text-shadow: 0 1px 5px #080718;
+    top: calc(var(--pb-inset) + 2px);
+    right: var(--pb-inset);
+}
+
+#settings-modal .pb__run:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin-top: 5px;
+    font: 700 var(--sb-fs-body) / 1.4 var(--sb-font-text);
+    font-variant-numeric: tabular-nums;
+    color: var(--sb-cream);
+}
+
+#pause-odyssey-progress {
+    color: var(--pb-key);
+}
+
+#settings-modal #pause-odyssey-focus {
+    padding-block: 10px;
+}
+
+#pause-odyssey-focus small {
+    display: block;
+    margin-top: 4px;
+    color: var(--sb-text-muted);
+    font: 600 var(--sb-fs-small) / 1.25 var(--sb-font-text);
+}
+
+#settings-modal .pb__focus-state {
+    margin-left: auto;
+    flex: none;
+    padding: 6px 10px;
+    border-radius: var(--sb-r-sm);
+    border: 1px solid var(--sb-line-strong);
+    color: var(--sb-text-muted);
+    font-size: var(--sb-fs-caption);
+}
+
+#pause-odyssey-focus[aria-pressed='true'] .pb__focus-state {
+    background: rgba(var(--pb-key-rgb), 0.13);
+    border-color: var(--pb-key);
+}
+
+#pause-odyssey-focus[aria-pressed='true'] .pb__focus-state::after {
+    content: 'On';
+    color: var(--pb-key);
+}
+
+#pause-odyssey-focus[aria-pressed='false'] .pb__focus-state::after {
+    content: 'Off';
+}
+
+@media (max-width: 440px), (max-height: 740px) {
+    #settings-modal[data-view='plate'] .pb[data-ody-chapter] {
+        --pb-inset: 16px;
+        gap: 10px;
+    }
+
+    #settings-modal .pb[data-ody-chapter] .pb__head {
+        gap: 12px;
+        padding-bottom: 12px;
+    }
+
+    #settings-modal .pb[data-ody-chapter] .pb__way {
+        min-height: 42px;
+    }
+}
+
 /* ---- Small windows -------------------------------------------------------------------- */
 /* Breakpoints in em (px / 16), a short window in px too, as the sheets' are. */
 @media (max-height: 40em), (max-height: 640px) {

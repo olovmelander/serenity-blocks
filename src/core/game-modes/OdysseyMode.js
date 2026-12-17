@@ -3876,15 +3876,12 @@ export class OdysseyMode extends BaseGameMode {
      * @private
      */
     _initializeOdysseyHUD() {
-        // Clean up existing HUD if any
-        if (this.odysseyHUD) {
-            this.odysseyHUD.destroy();
-            this.odysseyHUD = null;
-        }
-
-        // Create new HUD instance
+        this.odysseyHUD?.destroy();
         this.odysseyHUD = new OdysseyHUD({
             levelId: this.currentLevelId,
+            focusMode: this.hudFocusMode,
+            onFocusChange: (value) => { this.hudFocusMode = value; },
+            reducedMotion: prefersOdysseyReducedMotion(this, this.deps.settingsManager?.get?.() || {}),
             onFinish: () => this._finishVictoryLap(),
             onUseCharm: (charmId) => this.useOdysseyCharm(charmId),
         });
@@ -3893,7 +3890,7 @@ export class OdysseyMode extends BaseGameMode {
         const session = this._activeLevelSession;
         this.odysseyHUD.setLevel(this.currentLevelId, session?.levelConfig);
         syncOdysseyCharmHud(this, session);
-        const duel = this._activeLevelSession?.duel;
+        const duel = session?.duel;
         if (duel) {
             this.odysseyHUD.setDuel({
                 targetFrags: duel.targetFrags, botName: duel.botName, difficulty: duel.difficulty,

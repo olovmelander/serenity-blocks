@@ -52,6 +52,7 @@ export function renderOdysseyCharmHeader(
     const { text, title } = describeOdysseyCharmHeader(entries);
     const held = (entries || []).filter((entry) => entry.count > 0);
     node.title = title;
+    if (node.dataset) node.dataset.count = String(held.reduce((sum, entry) => sum + entry.count, 0));
     const named = held.map((entry) => `${entry.count} ${entry.name}`).join(', ');
     node.setAttribute?.('aria-label', `Charms: ${named || 'none yet'}`);
     const doc = globalThis.document;

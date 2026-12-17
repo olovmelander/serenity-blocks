@@ -21,7 +21,7 @@ import { getThemeMusic } from '../../core/progression/theme-music-catalog.js';
 import { getThemeMeta } from '../../themes/theme-registry.js';
 import { resolveHubThemeThumbnailUrl } from '../serenity-hub/theme-thumbnail-manifest.js';
 import {
-    ODYSSEY_CROWN_SVG, ODYSSEY_LOCK_SVG, ODYSSEY_STAR_SVG, odysseyStarHtml,
+    ODYSSEY_CROWN_SVG, ODYSSEY_LOCK_SVG, ODYSSEY_STAR_SVG, odysseyAtlasLandscapeUrl, odysseyStarHtml,
 } from './odyssey-orb-art.js';
 import {
     buildOdysseyNavigatorModel,
@@ -40,13 +40,11 @@ const CROWN_SVG = ODYSSEY_CROWN_SVG;
 const LOCK_SVG = ODYSSEY_LOCK_SVG;
 /** A focus this soon after a press came from the pointer: the click decides, not the focus. */
 const POINTER_FOCUS_MS = 600;
-/** The same print appears on the rail and in the chapter's landscape. */
-const landscapeUrl = (chapter) => new URL(`./assets/odyssey/atlas/${chapter.id}.webp`, document.baseURI).href;
 const SPOKEN_STATE = Object.freeze({
     cleared: 'cleared', next: 'next on your journey', open: 'open', locked: 'locked',
 });
 const SPOKEN_CHAPTER = Object.freeze({
-    complete: 'complete', current: 'you are here', open: 'open', locked: 'locked',
+    complete: 'complete', current: 'in progress', open: 'open', locked: 'locked',
 });
 
 const views = new WeakMap();
@@ -140,14 +138,15 @@ function renderRail(view) {
             + `${chapter.stars} of ${chapter.maxStars} stars`);
         tab.dataset.chapter = String(chapter.id);
         tab.dataset.state = chapter.state;
-        tab.style.setProperty('--chapter-print', `url("${landscapeUrl(chapter)}")`);
+        tab.style.setProperty('--chapter-print', `url("${odysseyAtlasLandscapeUrl(chapter)}")`);
         const gem = el('span', 'odyssey-chapter__gem', String(chapter.id));
         if (chapter.state === 'locked') gem.insertAdjacentHTML('beforeend', LOCK_SVG);
         const title = el('span', 'odyssey-chapter__line');
         title.appendChild(el('span', 'odyssey-chapter-name', chapter.shortName));
-        if (chapter.state === 'current') title.appendChild(el('span', 'odyssey-chapter__here', 'You are here'));
+        if (chapter.state === 'current') title.appendChild(el('span', 'odyssey-chapter__here', 'In progress'));
         const stars = el('span', 'odyssey-chapter-stars');
-        stars.innerHTML = `${chapter.stars}<small>/${chapter.maxStars}</small>${odysseyStarHtml(chapter.state !== 'locked')}`;
+        const star = odysseyStarHtml(chapter.state !== 'locked');
+        stars.innerHTML = `${chapter.stars}<small>/${chapter.maxStars}</small>${star}`;
         const tally = el('span', 'odyssey-chapter__line');
         tally.append(cellMeter(chapter.orbs, 'odyssey-chapter__meter'), stars);
         const body = el('span', 'odyssey-chapter__body');
@@ -203,7 +202,7 @@ function renderLandscape(view, chapter) {
     image.onerror = () => {
         if (image === view.requestedPrint) host.replaceChildren();
     };
-    image.src = landscapeUrl(chapter);
+    image.src = odysseyAtlasLandscapeUrl(chapter);
 }
 
 function renderStageChapter(view, chapter) {

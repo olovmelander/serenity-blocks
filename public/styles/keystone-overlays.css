@@ -508,8 +508,23 @@
     display: none;
 }
 
+#odyssey-hud[data-ody-chapter] {
+    --rail-accent: rgb(var(--ody-hue-rgb));
+    border-color: rgba(var(--ody-hue-rgb), 0.34);
+    background:
+        linear-gradient(160deg, rgba(var(--ody-glass-rgb), 0.94), rgba(var(--ody-glass-deep-rgb), 0.97) 74%);
+}
+
 #odyssey-hud .header-section {
+    margin: -13px -16px 10px;
+    padding: 14px 16px 16px;
+    border-bottom-color: rgba(var(--ody-hue-rgb), 0.25);
+    background:
+        linear-gradient(90deg, rgba(var(--ody-glass-deep-rgb), 0.96), rgba(var(--ody-glass-deep-rgb), 0.18)),
+        linear-gradient(transparent, rgba(var(--ody-glass-rgb), 0.6)),
+        var(--ody-art) 66% 42% / cover;
     text-align: left;
+    text-shadow: 0 1px 5px #080718;
 }
 
 /* The chapter and the orb's number share one line over the orb's name. */
@@ -526,49 +541,104 @@
     font-size: 10px;
     line-height: 1.5;
     color: var(--sb-world-label, var(--sb-text-muted));
-    letter-spacing: 0.12em;
+    letter-spacing: 0.1em;
 }
 
 #odyssey-hud .chapter-label {
     color: var(--sb-world-label, var(--sb-gold));
+    text-wrap: balance;
 }
 
 #odyssey-hud .level-name {
-    margin-top: 3px;
-    font-size: 15px;
-    line-height: 1.3;
+    margin-top: 6px;
+    font: 720 18px / 1.22 var(--sb-font-display);
     text-align: left;
-    text-shadow: none;
+    text-wrap: balance;
+    text-shadow: 0 1px 7px rgba(var(--ody-glass-deep-rgb), 0.9);
+    letter-spacing: -0.035em;
 }
 
 #odyssey-hud .level-badge {
+    flex: none;
     margin-top: 0;
-    padding: 2px 8px;
+    padding: 3px 7px;
     border-color: var(--sb-line-strong);
-    background: var(--sb-surface-raised);
-    color: var(--sb-text-muted);
+    background: rgba(var(--ody-glass-deep-rgb), 0.87);
+    color: var(--sb-text);
     font-size: 10px;
     letter-spacing: 0.08em;
 }
 
+/* Keep the counter beside its goal. Long scores and the duel have their own row. */
+#odyssey-hud .objective-section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+}
+
+#odyssey-hud .objective-section > * {
+    grid-column: 1 / -1;
+}
+
 #odyssey-hud .objective-text {
     margin: 3px 0 2px;
-    font-size: 13.5px;
-    line-height: 1.4;
+    font-size: 14px;
+    line-height: 1.32;
+    color: var(--sb-text);
 }
 
 #odyssey-hud .hud-level-rules {
-    margin: 4px 0 0;
-    font-size: 11px;
-    line-height: 1.4;
+    margin: 0 0 6px;
+    padding-inline-start: 0;
+    color: var(--ody-ink-muted);
+    font-size: 11.5px;
+    line-height: 1.38;
+}
+
+#odyssey-hud .hud-details {
+    display: contents;
+}
+
+#odyssey-hud .hud-dock-controls {
+    display: none;
 }
 
 #odyssey-hud .progress-value {
-    margin-top: 2px;
-    font-size: 22px;
-    line-height: 1.2;
+    font-size: 19px;
+    line-height: 1.28;
+    letter-spacing: -0.04em;
     text-align: left;
     text-shadow: none;
+}
+
+#odyssey-hud:not(.is-duel, .is-victory-lap, [data-goal='score']) .objective-text {
+    grid-column: 1;
+}
+
+#odyssey-hud:not(.is-duel, .is-victory-lap, [data-goal='score']) .progress-value {
+    grid-column: 2;
+    white-space: nowrap;
+}
+
+#odyssey-hud[data-goal='score'] .progress-value {
+    font-size: 16px;
+    overflow-wrap: anywhere;
+}
+
+#odyssey-hud .progress-fill:not(.is-complete) {
+    background: linear-gradient(90deg, var(--rail-accent), var(--sb-cream));
+    box-shadow: 0 0 10px rgba(var(--ody-hue-rgb), 0.48);
+}
+
+#odyssey-hud .time-section {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+#odyssey-hud.is-focused :is(.stars-section, .bonuses-section, .level-guide) {
+    display: none;
 }
 
 #odyssey-hud .time-value {
@@ -598,36 +668,77 @@
 
 #odyssey-hud .star-row,
 #odyssey-hud .bonus-item {
-    color: var(--sb-text-muted);
-    font-size: 11.5px;
-    line-height: 1.4;
+    gap: 5px;
+    color: var(--sb-text);
+    font-size: 12.5px;
+    line-height: 1.35;
     opacity: 1;
-    align-items: flex-start;
+    align-items: center;
+    font-variant-numeric: tabular-nums;
 }
 
 #odyssey-hud .stars-list,
 #odyssey-hud .bonuses-list {
-    gap: 3px;
-    margin-top: 4px;
+    gap: 5px;
+    margin-top: 5px;
 }
 
 #odyssey-hud .star-icon {
     flex: none;
     width: 14px;
     height: 14px;
-    margin-top: 1px;
+}
+
+#odyssey-hud .star-rank {
+    min-width: 1em;
+    color: var(--sb-gold);
+    font: 600 11px / 1.3 var(--sb-font-display);
 }
 
 #odyssey-hud .bonus-checkbox {
     width: 13px;
     height: 13px;
-    margin-top: 1px;
-    border-width: 1.5px;
-    border-radius: 4px;
+    flex: none;
+    color: var(--sb-aqua);
+    border: 1px solid rgba(var(--ody-hue-rgb), 0.58);
+    border-radius: 50%;
+}
+
+#odyssey-hud :is(.star-detail, .bonus-detail) {
+    margin-left: auto;
+    flex: none;
+    font-weight: 750;
+    font-size: 11.5px;
+    color: var(--rail-accent);
+    text-align: right;
+}
+
+#odyssey-hud .bonus-item[data-state='tracking'] .bonus-detail {
+    white-space: pre-line;
+}
+
+#odyssey-hud .bonus-item[data-state='tracking'] .bonus-checkbox {
+    background: radial-gradient(circle, var(--rail-accent) 32%, transparent 36%);
+}
+
+#odyssey-hud [data-state='earned'] .bonus-detail {
+    color: var(--sb-aqua);
+}
+
+#odyssey-hud [data-state='missed'] :is(.bonus-detail, .star-detail) {
+    color: var(--sb-text-muted);
+}
+
+#odyssey-hud [data-state='missed'] {
+    color: var(--ody-ink-faint);
 }
 
 #odyssey-hud .star-row.earned {
     color: var(--sb-gold);
+}
+
+#odyssey-hud[data-reduced-motion='true'] :is(.progress-fill, .star-row, .bonus-item) {
+    transition: none;
 }
 
 #odyssey-hud .level-guide {
@@ -638,7 +749,7 @@
 
 #odyssey-hud .level-guide summary {
     cursor: pointer;
-    color: var(--sb-aqua);
+    color: var(--rail-accent);
     font-weight: 700;
 }
 
@@ -968,8 +1079,86 @@
     border-color: var(--sb-gold);
 }
 
-#odyssey-hud.is-duel .progress-value {
+#odyssey-hud.is-duel .progress-value,
+#odyssey-hud.is-duel .progress-track {
     display: none;
+}
+
+#odyssey-hud.is-duel .odyssey-duel-scoreboard {
+    align-items: center;
+    margin: 8px 0 2px;
+    padding: 5px 8px;
+    border-radius: 9px;
+    background: rgba(var(--ody-glass-deep-rgb), 0.6);
+}
+
+#odyssey-hud .odyssey-duel-scoreboard > div {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+}
+
+#odyssey-hud .odyssey-duel-scoreboard > div:last-child {
+    flex-direction: row-reverse;
+}
+
+#odyssey-hud .odyssey-duel-scoreboard strong {
+    font-size: 23px;
+}
+
+#odyssey-hud :is(.odyssey-duel-round, .odyssey-duel-incoming) {
+    margin-top: 2px;
+    line-height: 1.3;
+}
+
+/* Reclaim whitespace before asking the fit pass to reduce text. */
+@media (max-width: 1420px), (max-height: 810px) {
+    #odyssey-hud.odyssey-hud {
+        padding: 10px 12px;
+    }
+
+    #odyssey-hud .hud-section {
+        margin-bottom: 5px;
+        padding-bottom: 5px;
+    }
+
+    #odyssey-hud .header-section {
+        margin: -10px -12px 7px;
+        padding: 9px 12px;
+    }
+
+    #odyssey-hud .level-name {
+        font-size: 15px;
+        margin-top: 3px;
+    }
+
+    #odyssey-hud .chapter-label {
+        letter-spacing: 0.04em;
+    }
+
+    #odyssey-hud .level-badge {
+        padding: 2px 5px;
+    }
+
+    #odyssey-hud .hud-level-rules,
+    #odyssey-hud .star-row,
+    #odyssey-hud .bonus-item {
+        font-size: 11.5px;
+        line-height: 1.28;
+    }
+
+    #odyssey-hud .objective-text {
+        font-size: 13px;
+    }
+
+    #odyssey-hud .odyssey-duel-scoreboard {
+        gap: 6px;
+    }
+
+    #odyssey-hud .odyssey-duel-scoreboard span {
+        font-size: 11px;
+    }
 }
 
 .single-player-stage:has(#odyssey-hud.is-duel.is-visible) .single-player-stats-bar {
@@ -1060,11 +1249,21 @@
     overflow-wrap: anywhere;
 }
 
-.odyssey-duel-opponent__skill,
-.odyssey-duel-opponent__next {
-    color: var(--sb-text-muted);
-    font: 600 11px / 1.6 var(--sb-font-text);
-    margin: 4px 0 8px;
+.odyssey-duel-opponent__skill {
+    color: var(--sb-text);
+    font: 700 11px / 1.5 var(--sb-font-text);
+    grid-area: 1 / 2;
+    justify-self: end;
+    margin: 0;
+}
+
+.odyssey-duel-opponent__plate :is(.odyssey-duel-opponent__name, .odyssey-duel-incoming) {
+    grid-column: 1 / -1;
+}
+
+.odyssey-duel-opponent__plate .odyssey-duel-incoming {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
 }
 
 .odyssey-duel-opponent canvas {
@@ -1175,12 +1374,16 @@
 }
 
 .odyssey-duel-opponent__plate {
+    display: grid;
+    grid-template-columns: 1fr auto;
     padding: 10px 12px;
     margin-bottom: 10px;
     border: 1px solid var(--sb-line);
     border-left: 3px solid var(--ody-bot-hue);
     border-radius: var(--sb-r-sm);
-    background: var(--sb-surface-solid);
+    background:
+        linear-gradient(110deg, rgba(var(--ody-glass-deep-rgb), 0.96), rgba(var(--ody-glass-rgb), 0.71)),
+        var(--ody-art) 66% 42% / cover, var(--sb-surface-solid);
 }
 
 #odyssey-duel-opponent .odyssey-duel-opponent__queue {
@@ -1520,6 +1723,162 @@
 
     .single-player-stage[data-board='well'][data-odyssey-board] #odyssey-hud {
         padding: 8px 12px;
+    }
+}
+
+/* On a phone the three detail groups share the dock. The goal, clock, tide and
+   duel sit above them, so changing pages never hides the active counters. */
+@media (max-width: 620px) and (orientation: portrait) {
+    .single-player-stage[data-board='well'][data-odyssey-board] #odyssey-hud.is-visible {
+        display: grid;
+        column-width: auto;
+        align-content: start;
+        align-items: center;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-auto-rows: max-content;
+        column-gap: 10px;
+        padding: 6px 12px;
+        height: calc(var(--ody-dock-h) / var(--ody-hud-fit, 1));
+    }
+
+    /* A flexible last track keeps the tabs fixed as contents or text size change. */
+    #odyssey-hud.is-visible:not(.is-duel, .is-victory-lap):not(:has(.hud-tide:not([hidden]))) {
+        grid-template-rows: auto auto minmax(0, 1fr);
+    }
+
+    #odyssey-hud .hud-details {
+        grid-column: 1 / -1;
+        display: block;
+        align-self: stretch;
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+    }
+
+    #odyssey-hud .hud-details .hud-label {
+        display: none;
+    }
+
+    #odyssey-hud .stars-list,
+    #odyssey-hud .bonuses-list {
+        gap: 2px;
+        margin-top: 0;
+    }
+
+    #odyssey-hud .bonuses-list {
+        padding-top: 3px;
+        border-top: 1px solid var(--sb-line);
+    }
+
+    #odyssey-hud .bonus-item[data-state='tracking'] .bonus-detail {
+        white-space: nowrap;
+    }
+
+    #odyssey-hud .charms-list {
+        margin-top: 0;
+        justify-content: space-around;
+    }
+
+    #odyssey-hud .odyssey-pause-hint {
+        display: none;
+    }
+
+    #odyssey-hud .objective-section {
+        display: contents;
+    }
+
+    #odyssey-hud .objective-section > .hud-label,
+    #odyssey-hud .progress-track,
+    #odyssey-hud .odyssey-pause-hint,
+    #odyssey-hud.is-focused [data-page='stars'],
+    #odyssey-hud:has(.charms-section[hidden]) [data-page='charms'],
+    #odyssey-hud:not([data-page='stars']) :is(.stars-section, .bonuses-section),
+    #odyssey-hud:not([data-page='charms']) .charms-section,
+    #odyssey-hud:not([data-page='rules']) :is(.hud-level-rules, .level-guide) {
+        display: none;
+    }
+
+    #odyssey-hud .objective-section > .objective-text {
+        grid-column: 1;
+        grid-row: 1;
+        font-size: 12px;
+    }
+
+    #odyssey-hud:is(.is-duel, .is-victory-lap) .objective-text {
+        grid-column: 1 / 3;
+    }
+
+    #odyssey-hud .objective-section > .progress-value {
+        grid-column: 2;
+        grid-row: 1;
+        font-size: 14px;
+    }
+
+    #odyssey-hud .hud-section {
+        grid-column: 1 / -1;
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    #odyssey-hud .hud-section.time-section {
+        grid-column: 3;
+        grid-row: 1;
+        flex-direction: column;
+        align-items: flex-end;
+    }
+
+    #odyssey-hud .time-value {
+        font-size: 14px;
+    }
+
+    #odyssey-hud .time-section .hud-label {
+        line-height: 1.1;
+    }
+
+    #odyssey-hud .hud-dock-controls {
+        display: flex;
+        grid-column: 1 / -1;
+        gap: 6px;
+        margin: 5px 0;
+    }
+
+    #odyssey-hud .hud-dock-controls button {
+        flex: 1;
+        border: 1px solid var(--sb-line);
+        background: rgba(var(--ody-glass-deep-rgb), 0.72);
+        border-radius: 8px;
+        min-height: 32px;
+        color: var(--sb-text);
+        font: 700 12px / 1 var(--sb-font-text);
+    }
+
+    #odyssey-hud .hud-dock-controls button[aria-pressed='true'] {
+        background: rgba(var(--ody-hue-rgb), 0.17);
+        color: var(--rail-accent);
+        border-color: var(--rail-accent);
+    }
+
+    #odyssey-hud .hud-level-rules {
+        margin: 0 0 4px;
+    }
+
+    #odyssey-hud .finish-hint {
+        grid-column: 1 / -1;
+    }
+
+    #odyssey-hud.is-duel .odyssey-duel-scoreboard {
+        margin-top: 2px;
+        padding: 2px 8px;
+    }
+
+    #odyssey-hud .odyssey-duel-round {
+        grid-column: 1;
+    }
+
+    #odyssey-hud .odyssey-duel-incoming {
+        grid-column: 2 / -1;
+        text-align: right;
     }
 }
 

@@ -89,13 +89,15 @@ describe('Odyssey pause plate actions', () => {
             isActive: true,
             getModeId: () => 'odyssey',
             isOnOdysseyMap: () => true,
+            odysseyState: { currentLevel: 9 },
+            levelRegistry: { resolveLevelPresentation: (id) => ({ id, name: 'Tarn of Wisps' }) },
         });
         expect(applySettingsContext(sheet)).toBe('journey');
         expect(sheet.setAttribute).toHaveBeenCalledWith('data-context', 'journey');
         expect(buttons.map((button) => button.hidden)).toEqual([true, true, false]);
         expect(byId['#pause-mode'].textContent).toBe('Odyssey');
-        expect(byId['#pause-title'].textContent).toBe('Journey saved');
-        expect(byId['#settings-pause-note'].textContent).toBe('The map waits where you left it.');
+        expect(byId['#pause-title'].textContent).toBe('Journey map');
+        expect(byId['#settings-pause-note'].textContent).toBe('Current orb 9 · Tarn of Wisps');
         expect(byId['#settings-pause-note'].hidden).toBe(false);
         expect(byId['#settings-resume-btn > span'].textContent).toBe('Back to the map');
     });
@@ -110,7 +112,7 @@ describe('Odyssey pause plate actions', () => {
         });
         expect(applySettingsContext(sheet)).toBe('journey');
         expect(buttons.map((button) => button.hidden)).toEqual([true, true, true]);
-        expect(byId['#pause-title'].textContent).toBe('Journey saved');
+        expect(byId['#pause-title'].textContent).toBe('Journey');
         expect(byId['#settings-pause-note'].textContent).toBe('');
         expect(byId['#settings-pause-note'].hidden).toBe(true);
         expect(byId['#settings-resume-btn > span'].textContent).toBe('Back to Odyssey');

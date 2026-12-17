@@ -39,6 +39,26 @@ export function odysseyChapterColor(chapterId) {
     return odysseyLookHex(getOdysseyChapterLook(chapterId).accent);
 }
 
+/** Free scrolling can cross a chapter without selecting an orb or refreshing the save. */
+export function markOdysseyMapLocation(chapterId, doc) {
+    const number = doc.getElementById('odyssey-map-chapter');
+    if (!number || !chapterId) return;
+    const id = String(chapterId);
+    if (number.textContent !== id) number.textContent = id;
+    const name = doc.getElementById('odyssey-map-place');
+    const meter = doc.getElementById('odyssey-map-meter');
+    for (const group of meter?.children || []) {
+        group.classList.toggle('is-selected', group.dataset.odyChapter === id);
+    }
+    const stops = doc.getElementById('odyssey-map-stops');
+    for (const stop of stops?.children || []) {
+        const viewing = stop.dataset.odyChapter === id;
+        if (viewing && name && name.textContent !== stop.dataset.place) name.textContent = stop.dataset.place;
+        const current = viewing ? 'location' : 'false';
+        if (stop.getAttribute('aria-current') !== current) stop.setAttribute('aria-current', current);
+    }
+}
+
 /**
  * Put a chapter on the map's header and the play rail (or take it off with null). A wearer that
  * is not in the page yet is skipped, and dressed by the next call that finds it.
@@ -57,6 +77,7 @@ export function wearOdysseyChapter(chapterId, doc = globalThis.document) {
         else wearer.dataset.odyChapter = next;
         changed = true;
     }
+    if (changed) markOdysseyMapLocation(next, doc);
     return changed;
 }
 

@@ -8,11 +8,9 @@
  */
 import { describeOdysseyOrbKind } from './odyssey-level-panel.js';
 
-/** The chapter's short name, the part before " & ": "Deep Ocean & Liquid Worlds" → "Deep Ocean". */
-export function shortOdysseyChapterName(name = '') {
-    const text = String(name || '').trim();
-    return text.split(/\s+&\s+/)[0] || text;
-}
+import { shortOdysseyChapterName } from './odyssey-chapter-art.js';
+
+export { shortOdysseyChapterName };
 
 function orbState({ unlocked, completed, isNext }) {
     if (completed) return 'cleared';
