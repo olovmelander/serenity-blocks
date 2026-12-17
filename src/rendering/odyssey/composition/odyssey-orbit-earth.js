@@ -15,7 +15,7 @@
  *     under the aurora. Toward the limb the view crosses more air, so the surface sinks into it.
  *   - THE ATMOSPHERE is a thin rim just outside the limb: blue where the sun lights it, layered
  *     red to blue where the terminator meets the limb, deep blue on the night side with a faint
- *     airglow line above it.
+ *     glow blending into the aurora.
  *   - THE SUN SETS as the eye rises (`orbitEarthAt`): the terminator comes in over the horizon
  *     ahead and passes under the eye, so the journey flies into the night.
  *   - THE AURORA lives on that night side: an oval round a pole beyond the horizon, its near arc
@@ -33,7 +33,7 @@
  *     relief, warm on the side toward a low sun and cool in its shade; towns as lamps and roads,
  *     lightning inside the storms, cloud tops in moonlight;
  *   - the RIM is a stack of layers (the sunset's toward the sun, the Earth's shadow under a rose
- *     band away from it), and the shadow climbs through them as the sun sinks: the dusk lingers;
+ *     band away from it), and the dusk recedes along the limb as the sun sinks;
  *   - the Earth arrives as AN EVENING EARTH, under the same low sun as the climb's sky
  *     (ORBIT_EARTH_SCHEDULE.sunEvening);
  *   - the AURORA stands taller, a row of rays of different heights under red crowns, its light
@@ -111,6 +111,7 @@ import { flashScale } from '../../../utils/photosensitivity.js';
 import { pickByQualityTier } from '../chapter-environments/shared/odyssey-quality-tier.js';
 import {
     EARTH_MOON,
+    EARTH_WEATHER,
     earthLandMottle,
     earthLightningAt,
     earthPlaneOf,
@@ -144,9 +145,8 @@ export const ORBIT_EARTH = Object.freeze({
      * the glowing edge comes up (below them the horizon is the world's haze). */
     rimHeight: 0.0055,
     rimFrom: Object.freeze([0.0022, 0.0065]),
-    /** The airglow line's height (Earth radii, the aurora's foot) and half-width. */
+    /** Height of the airglow (Earth radii, the aurora's foot). */
     airglowAlt: 0.0035,
-    airglowWidth: 0.0009,
     /** How much air the view crosses straight down (the limb crosses ~1 / mu times as much). */
     airTau: 0.055,
 });
@@ -213,7 +213,9 @@ export const ORBIT_EARTH_AURORA = Object.freeze({
      *     (radians of its phase per second).
      */
     look: Object.freeze({
-        lower: Object.freeze([0.0003, 0.00022]),
+        // Ease the foot into the blue air. The old narrow cutoff drew a
+        // second horizon when the distant curtains were seen edge-on.
+        lower: Object.freeze([0.00125, 0.00085]),
         body: 0.0024,
         tall: 1.5,
         topAt: 0.0068,
@@ -460,7 +462,7 @@ const AIR_DAY = [0.26, 0.46, 0.95];
 const AIR_NIGHT = [0.004, 0.009, 0.026];
 const AIRGLOW = [0.20, 0.78, 0.46];
 const AIRGLOW_RED = [0.85, 0.12, 0.10];
-/** The air's pale line on the surface by day. */
+/** Colour at the base of the sunlit air. */
 const RIM_DAY_LOW = [0.62, 0.82, 1.0];
 /** The sunset's layers seen toward the sun, as [height in rim scale heights, colour]. */
 const RIM_SOLAR = Object.freeze([
@@ -471,12 +473,11 @@ const RIM_SOLAR = Object.freeze([
     [3.1, [0.17, 0.34, 0.95]],
     [4.6, [0.05, 0.08, 0.42]],
 ]);
-/** ...and away from it: the Earth's shadow (dim slate) under the rose band, then the blue. */
+/** Away from the sun, the rose of dusk gives way to blue. */
 const RIM_ANTISOLAR = Object.freeze([
-    [0.0, [0.05, 0.065, 0.15]],
-    [0.7, [0.13, 0.12, 0.25]],
-    [1.5, [1.15, 0.56, 0.58]],
-    [2.6, [0.62, 0.44, 0.76]],
+    [0.0, [0.34, 0.18, 0.32]],
+    [1.1, [0.48, 0.22, 0.35]],
+    [2.6, [0.33, 0.24, 0.52]],
     [3.8, [0.14, 0.22, 0.62]],
     [5.0, [0.04, 0.06, 0.3]],
 ]);
@@ -921,7 +922,7 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
     const cloudA = cover.mul(mix(mix(float(0.74), float(0.46), weather.sheet), float(1), thick)).toVar();
     cloudA.assign(cloudA.add(weather.veil.mul(float(1).sub(cloudA))));
     // How the cloud here faces its light: the masses' slopes and the billows' own.
-    const facing = clamp(weather.relief.mul(0.55).add(weather.fineRelief.mul(0.5)), -1, 1).toVar();
+    const facing = clamp(weather.sunSlopes.x.mul(0.55).add(weather.sunSlopes.y.mul(0.5)), -1, 1).toVar();
     // Brighter where it is thick and where its billows rise.
     const cloudCol = vec3(...CLOUD)
         .mul(thick.mul(0.2).add(0.74).add(weather.billow.sub(0.66).mul(0.5)).add(weather.fineBillow.sub(0.66).mul(0.3)))
@@ -949,10 +950,10 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
         .toVar();
     // ── THE NIGHT, ALIVE ──
     // The moon on the cloud tops: silver where a billow faces it, deep blue in its lee.
-    const moonlit = float(1).sub(smoothstep(-0.22, -0.1, sd)).toVar();
+    const moonlit = float(1).sub(smoothstep(...EARTH_MOON.fade, sd)).toVar();
     // (the masses' slopes more than the billows': by moonlight a deck is soft, and every billow
     // lit made the night a carpet of grain)
-    const moonFacing = clamp(weather.relief.mul(0.62).add(weather.fineRelief.mul(0.16)), -1, 1);
+    const moonFacing = clamp(weather.moonSlopes.x.mul(0.62).add(weather.moonSlopes.y.mul(0.16)), -1, 1);
     surf.addAssign(vec3(...EARTH_MOON.colour).mul(moonlit).mul(mix(
         ground.mul(1.6),
         vec3(...CLOUD).mul(clamp(float(0.5).add(moonFacing.mul(0.8)), 0.06, 1.5)).mul(thick.mul(0.75).add(0.36)),
@@ -964,8 +965,9 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
     // The thin high anvils still catch sunlight while the low deck
     // already faces away. Keep the shadowed gaps between the two.
     const anvil = smoothstep(0.28, 0.89, thick.add(weather.billow.sub(0.54).mul(0.63)));
-    const grazingSun = sd.add(anvil.mul(0.065)).add(facing.mul(0.022));
-    const scallop = smoothstep(-0.15, -0.02, grazingSun)
+    const { lastLight, heightLift, slopeLift } = EARTH_WEATHER.sunset;
+    const grazingSun = sd.add(anvil.mul(heightLift)).add(facing.mul(slopeLift));
+    const scallop = smoothstep(lastLight, -0.02, grazingSun)
         .mul(smoothstep(-0.02, 0.09, grazingSun).oneMinus());
     const silver = smoothstep(0.29, 0.87, weather.fineBillow.add(moonFacing.mul(0.29)));
     const overSea = land.oneMinus().mul(ice.oneMinus()).mul(cloudA.oneMinus());
@@ -976,7 +978,7 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
         .addAssign(vec3(0.055, 0.104, 0.172).mul(moonlit).mul(cloudA).mul(silver)
             .mul(anvil.mul(0.62).add(0.38)))
         .addAssign(vec3(0.52, 0.76, 1.0).mul(moonRoad.add(0.004)).mul(overSea).mul(night));
-    const front = smoothstep(0.10, 0.73, moonFacing.add(weather.relief.mul(0.18)))
+    const front = smoothstep(0.10, 0.73, moonFacing.add(weather.moonSlopes.x.mul(0.18)))
         .mul(cloudA).mul(thick.mul(0.68).add(0.32));
     const dawn = smoothstep(-0.2, -0.035, sd).mul(float(1).sub(smoothstep(-0.035, 0.12, sd)));
     surf.addAssign(vec3(0.058, 0.081, 0.112).mul(front).mul(moonlit))
@@ -1038,62 +1040,30 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
     const surface = mix(surf, airCol, airT);
 
     // ── THE RIM: the air seen edge-on just outside the limb ──
-    const tc = max(k.mul(dy).negate(), 0);
-    const Q = normalize(dir.mul(tc).add(vec3(0, k, 0)));
-    const sdRim = dot(Q, U.sun).toVar();
-    const above = max(aClose, 0);
-    // Only rays that look down toward the limb see the rim: it tapers from the limb to nothing
-    // at the level, over the limb's own dip, so the sky above belongs to the dome (and to the
-    // dark) however high the eye, with no edge where the taper ends.
-    const sinDip = sqrt(h.mul(h.add(2))).div(k);
-    // ...and only from the stratosphere up (2026-10-26): from a few kilometres the air at the
-    // horizon is a haze, not a glowing edge; the edge comes up as the eye climbs past ~15 km.
-    const tangentView = smoothstep(0.0, sinDip, dy.negate()).toVar();
-    const glow = exp(above.div(E.rimHeight).negate())
-        .mul(tangentView)
-        .mul(smoothstep(E.rimFrom[0], E.rimFrom[1], h)).toVar();
-    const dayRim = smoothstep(-0.10, 0.20, sdRim).toVar();
-    // THE LAYERED EDGE (2026-11-17). Seen edge-on the air is a stack of colours, and which stack
-    // depends on the sun there and on which way the eye looks:
-    //  - by day a thin pale line on the surface under the blue;
-    //  - at sunset, toward the sun, ember on the surface, then gold, a pale line and the blue
-    //    above it; away from the sun the Earth's own shadow (slate) under a rose band;
-    //  - and as the sun sinks there the shadow climbs through the layers, so the band rises,
-    //    thins and reddens before it goes out: the dusk lingers on the limb.
-    const hN = above.div(E.rimHeight).toVar();
-    const lowSunRim = float(1).sub(smoothstep(0.0, 0.34, sdRim)).toVar();
-    const towardSun = smoothstep(-0.55, 0.65, dot(dir, U.sun)).toVar();
+    // Sample the sun at the surface tangent for this bearing. Sampling at
+    // each ray's closest point moved sunset up through the aurora as the
+    // eye climbed. Keep the colour anchored to the planet as dusk recedes.
+    const sinDip = sqrt(h.mul(h.add(2))).div(k).toVar();
+    const bearing = dot(dir.xz, U.sun.xz).div(max(cosH, 1e-5)).toVar();
+    const sdRim = bearing.mul(sinDip).add(U.sun.y.div(k)).toVar();
+    const hN = max(aClose, 0).div(E.rimHeight).toVar();
+    const tangentView = smoothstep(0.0, sinDip, dy.negate());
+    const high = smoothstep(E.rimFrom[0], E.rimFrom[1], h);
+    const glow = exp(hN.negate()).mul(tangentView).mul(high).toVar();
+    const dayRim = smoothstep(-0.02, 0.25, sdRim);
+    const towardSun = smoothstep(-0.55, 0.65, bearing);
     const twilight = mix(rampOf(RIM_ANTISOLAR, hN), rampOf(RIM_SOLAR, hN), towardSun);
     const dayCol = mix(vec3(...RIM_DAY_LOW), vec3(...AIR_DAY), smoothstep(0.0, 1.4, hN)).mul(0.55);
-    // The Earth's shadow in the air: below it nothing is lit (it stands at sd^2 / 2 radii).
-    const shadowTop = select(sdRim.lessThan(0), sdRim.mul(sdRim).mul(0.5), float(0));
-    const litAir = smoothstep(shadowTop.sub(E.rimHeight * 0.35), shadowTop.add(E.rimHeight * 0.7), above)
-        .mul(smoothstep(-0.36, -0.2, sdRim)).toVar();
-    // The thin luminous line on the surface itself (a fifth of the glow's own height).
-    const line = exp(above.div(E.rimHeight * 0.2).negate());
-    const lineCol = mix(vec3(...RIM_DAY_LOW), vec3(...RIM_SOLAR[0][1]), lowSunRim);
-    // As the Earth's shadow climbs, the last clear sky is a ribbon
-    // of peach above the violet shadow. Follow the moving tangent
-    // all the way round the planet, under the first green curtains.
-    const heightOverShadow = above.sub(shadowTop).div(E.rimHeight);
-    const afterglow = float(1).sub(smoothstep(0, 0.64, abs(heightOverShadow.sub(0.83))))
-        .mul(litAir).mul(lowSunRim);
-    const rimCol = mix(dayCol, twilight.mul(0.95), lowSunRim).mul(litAir)
-        .add(vec3(0.87, 0.38, 0.21).mul(afterglow))
-        .add(lineCol.mul(line).mul(litAir).mul(mix(float(0.45), float(0.7), towardSun))
-            .mul(mix(float(1), towardSun, lowSunRim)))
-        .add(vec3(0.008, 0.042, 0.154).mul(float(1).sub(dayRim)));
-    // The night's own light: the green airglow line, and the thin red layer high above it.
-    const nightRim = float(1).sub(smoothstep(-0.27, -0.1, sdRim)).mul(tangentView);
-    const airglowLine = exp(above.sub(E.airglowAlt).div(E.airglowWidth).pow2().negate()).mul(nightRim).mul(0.117);
-    const redLine = exp(above.sub(E.airglowAlt * 2.6).div(E.airglowWidth * 2.4).pow2().negate()).mul(nightRim).mul(0.016);
-    // Resolve the faint outer edge before the backdrop discards empty
-    // pixels. Otherwise the red layer stops in a hard line in the last
-    // seconds of dusk, especially where the sky behind it is black.
-    const density = glow.mul(mix(float(0.25), float(0.55), max(dayRim, litAir.mul(lowSunRim)))).toVar();
-    const fade = smoothstep(0.004, 0.023, density);
-    const rim = rimCol.mul(glow).add(vec3(...AIRGLOW).mul(airglowLine))
-        .add(vec3(...AIRGLOW_RED).mul(redLine)).mul(fade);
+    // One density falloff from the limb. A separate narrow peak at the
+    // shadow height (or the aurora's foot) reads as another moving horizon.
+    const litAir = smoothstep(-0.215, 0.015, sdRim).toVar();
+    const inner = vec3(0.009, 0.048, 0.19).add(vec3(...AIRGLOW).mul(0.047));
+    const outer = vec3(0.014, 0.029, 0.14).add(vec3(...AIRGLOW_RED).mul(0.034));
+    const nightCol = mix(inner, outer, smoothstep(0, 2.8, hN));
+    const rimCol = mix(nightCol, mix(twilight, dayCol, dayRim), litAir);
+    const density = glow.mul(litAir.mul(0.3).add(0.25)).toVar();
+    const fade = smoothstep(0.001, 0.012, density);
+    const rim = rimCol.mul(glow).mul(fade).toVar();
     const rimAlpha = density.mul(fade);
 
     // ── ONE EDGE: coverage of the disc over the limb's own screen derivative ──
@@ -1106,7 +1076,10 @@ function earthLook(dir, air = null, surfaceAir = air, worldAir = null) {
     const spread = min(sinDip.mul(0.53), float(0.032));
     const tangent = smoothstep(sinDip.sub(spread), sinDip.add(spread), dy.negate());
     const coverage = mix(clamp(float(0.5).sub(aClose.div(edge)), 0, 1), tangent, soft).toVar();
-    const rgb = mix(rim, surface, coverage).toVar();
+    // Carry the same haze a short way onto the disc without changing
+    // the silhouette or the depth mask that hides the stars behind it.
+    const limbHaze = smoothstep(-E.rimHeight * 0.58, 0, aClose).mul(high);
+    const rgb = mix(rim, mix(surface, rim, limbHaze), coverage).toVar();
     const alpha = mix(rimAlpha, float(1), coverage).toVar();
     // THE SEAM: it arrives wholly in the world's air, which lifts as the eye climbs, first where it
     // looks straight down and last at the limb; and it covers the view only where its front has come

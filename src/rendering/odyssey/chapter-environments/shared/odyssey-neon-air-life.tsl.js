@@ -385,7 +385,10 @@ export function createNeonTerminus(N, seat) {
         const ring = additive(`odyssey-neon-terminus-ring-${i}`);
         ring.material.outputNode = Fn(() => {
             const st = uv();
-            const across = float(1.0).sub(abs(st.y.sub(0.5)).mul(2.0));
+            // Nearly edge-on, a band can cover an MSAA sample while the
+            // pixel centre lies many band widths outside it. Clamp before
+            // squaring so extrapolated UVs cannot flare across the city.
+            const across = float(1.0).sub(abs(st.y.sub(0.5)).mul(2.0)).max(0.0);
             const run = st.x.sub(N.uTime.mul(T.speed[i]));
             const dash = step(0.32, fract(run.mul(T.dashes[i])));
             const bead = exp(abs(fract(run).sub(0.5)).mul(-26.0));

@@ -240,6 +240,29 @@ describe('Urban Dreams chapter environment (creative plan ch8)', () => {
         expect(sunOpacity.value).toBe(1);
     });
 
+    it('keeps the boulevard and spire solid as the portal clears the frame in either direction', () => {
+        const group = createUrbanDreamsEnvironment();
+        const camera = new THREE.PerspectiveCamera();
+        const { neon, reflectionPlane } = group.userData;
+        const carpet = group.getObjectByName('neon-far-carpet');
+        const boundary = getActiveOdysseyChapterPositions()[7];
+        group.userData.chapterCoverage = 1;
+        group.userData.chapterOpacity = 0.55;
+
+        for (const [offset, masked] of [[0, true], [0.002, false], [0.004, false], [0, true]]) {
+            updateUrbanDreamsEnvironment(group, 1 / 60, 16, camera, boundary + offset);
+            expect(neon.portalCos.value > -2).toBe(masked);
+            expect(neon.portalSolid.value).toBe(1);
+            expect(carpet.renderOrder).toBeLessThan(reflectionPlane.renderOrder);
+        }
+        group.userData.chapterOpacity = 1;
+        updateUrbanDreamsEnvironment(group, 1 / 60, 16, camera, boundary + 0.02);
+        expect(neon.portalSolid.value).toBe(0);
+        group.userData.chapterOpacity = 0.04;
+        updateUrbanDreamsEnvironment(group, 1 / 60, 16, camera, boundary - 0.012);
+        expect(neon.portalSolid.value).toBe(0);
+    });
+
     it('flashes sheet lightning in the smog now and then, in closed form', () => {
         let lit = 0;
         let peak = 0;

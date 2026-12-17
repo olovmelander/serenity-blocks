@@ -102,6 +102,7 @@ import { eyesOpenNode } from './odyssey-eyes-open.js';
 import { createSpaceMotes, updateSpaceMotes } from './odyssey-space-motes.js';
 import { followGreatHoleWake, greatHoleArrivalAt, greatHoleWakeAt } from './odyssey-great-hole-life.js';
 import { createGalaxyNova } from './odyssey-galaxy-nova.js';
+import { createStarfall } from './odyssey-starfall.js';
 import { setGreatHoleWake } from './odyssey-great-hole-lens.tsl.js';
 import {
     OMEN_LENS,
@@ -1190,6 +1191,7 @@ export const CH6_AMBIENT = Object.freeze({
     asteroids: false,
     streaks: true,
     comet: true,
+    starfall: true,
     // SPACE THAT MOVES PAST YOU (2026-11-02, odyssey-space-motes.js): a sparse near field at many
     // depths, world-fixed, so a glide between orbs carries the eye through it.
     motes: true,
@@ -1203,6 +1205,7 @@ export const CH6_AMBIENT_ALL = Object.freeze({
     asteroids: true,
     streaks: true,
     comet: true,
+    starfall: true,
     motes: true,
 });
 
@@ -1537,6 +1540,12 @@ export function* buildCosmicExpanseEnvironmentSteps(options = {}) {
     if (spaceMotes) {
         group.add(spaceMotes.mesh);
         group.userData.spaceMotes = spaceMotes;
+    }
+
+    if (ambient.starfall) {
+        const starfall = createStarfall();
+        group.add(starfall.mesh);
+        group.userData.starfall = starfall;
     }
 
     // 2d. Hero nebula PILLAR — a one-time Pillars-of-Creation reveal off the mid-act
@@ -2722,6 +2731,12 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         lensCarry.copy(carry);
     }
     updateCh6SpaceMotes(group, camera, cameraProgress, delta, carry);
+    // Keep the meteor on the Space side of the ascent and let the pull
+    // have the sky to itself as the black hole takes over.
+    const {
+        starfall, summitEarthStaging, chapterOpacity = 1, pull,
+    } = group.userData;
+    starfall?.update(camera, time, summitEarthStaging.spaceReveal * chapterOpacity * (1 - pull));
 }
 
 /** A place shown in the world (the hole's hand-over record), moved back by the carry into `out`. */
