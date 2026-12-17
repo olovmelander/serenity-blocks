@@ -592,7 +592,7 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
         : null;
     if (farTowers) corridor.add(farTowers);
     // Opaque set dressing that goes to the front of the queue once the city is fully present
-    // (as the towers do, see update()): [mesh, order].
+    // (as the towers do, see update()): [mesh, solid order, optional opening order].
     // THE ROOFTOPS (shared/odyssey-neon-rooftops.tsl.js): crowns, masts, water tanks, air
     // handlers, beacons. Low keeps the buildings' shapes and leaves the roofs bare.
     const rooftops = tier.rooftops === false
@@ -611,7 +611,9 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
         [cityRounds, -149],
         ...(rooftops?.userData.solids ?? []).map((mesh) => [mesh, -148]),
         [farTowers, -145],
-        [carpet, -140],
+        // The wet street (-80) writes no depth. Keep the lower ground behind
+        // it during the reveal too, or it paints over the traffic until the sort changes.
+        [carpet, -140, -81],
     ].filter(([mesh]) => mesh);
     yield;
 
@@ -776,8 +778,8 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
         const portalOpenDone = !seamCarry?.active || seamCarry.open >= 0.999;
         const occludeEarly = towerWeight >= 0.999 && portalOpenDone;
         cityTowers.renderOrder = occludeEarly ? -150 : 0;
-        (group.userData.occluders || []).forEach(([mesh, order]) => {
-            mesh.renderOrder = occludeEarly ? order : 0;
+        (group.userData.occluders || []).forEach(([mesh, order, openingOrder = 0]) => {
+            mesh.renderOrder = occludeEarly ? order : openingOrder;
         });
     }
 
@@ -860,11 +862,10 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
     // the same frame). Overrides the crossfade weight only inside the window.
     const sunOpacity = sun?.material?.uniforms?.uOpacity;
     if (sunOpacity) {
-        const carry = resolveSunCarry(cameraProgress, positions);
         const base = sunOpacity.__odysseyBaseOpacity ?? sunOpacity.value;
-        if (carry?.active && base < 1) {
-            sunOpacity.value = carry.handedOver ? 1 : 0;
-        } else if (carry?.active) {
+        if (seamCarry?.active && base < 1) {
+            sunOpacity.value = seamCarry.handedOver ? 1 : 0;
+        } else if (seamCarry?.active) {
             sunOpacity.value = base;
         }
     }
@@ -921,13 +922,15 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
             neon.portalCos.value = openRad <= 0.004
                 ? 1.1
                 : Math.cos(openRad * 0.985);
-            neon.portalSolid.value = THREE.MathUtils.smoothstep(seamCarry.open, 0.01, 0.18);
-            neon.seamReveal.value = THREE.MathUtils.smoothstep(seamCarry.open, 0.02, 0.28);
         } else {
             neon.portalCos.value = -2.0;
-            neon.portalSolid.value = 0.0;
-            neon.seamReveal.value = seamCarry ? THREE.MathUtils.smoothstep(seamCarry.open, 0.02, 0.28) : 1;
         }
+        // The mouth clears the frame while the chapter crossfade is only ~55% in.
+        // Retire only the cone mask there. The revealed sky, spire and street must
+        // stay solid over the sun, including on the way back into the tunnel.
+        const needsSolid = portalActive || group.userData.chapterOpacity < 1;
+        neon.portalSolid.value = seamCarry && needsSolid ? THREE.MathUtils.smoothstep(seamCarry.open, 0.01, 0.18) : 0;
+        neon.seamReveal.value = seamCarry ? THREE.MathUtils.smoothstep(seamCarry.open, 0.02, 0.28) : 1;
         // THE SIGNS DRAW BEFORE THE WHEEL (2026-12-07). Olov: "In the last chapter, these two signs
         // gets in front of the ferris wheel, that looks strange, they sit on the buildings behind."
         // The wheel is steel on a see-through quad that writes no depth, drawn at -70; the signs,

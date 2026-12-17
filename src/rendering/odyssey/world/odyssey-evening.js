@@ -77,6 +77,8 @@ export const ODYSSEY_EVENING = Object.freeze({
     sunTo: 4.5,
     belt: Object.freeze([0.30, 0.95]),
     shadow: Object.freeze([0.55, 1.0]),
+    // Above the last Sky orb, the curved atmosphere takes over the sunset.
+    beltOut: Object.freeze([0.704, 0.736]),
     stars: Object.freeze([0.615, 0.725]),
     moon: Object.freeze([0.42, 1.0]),
     /** The moon comes out of the afternoon's blue across the 4->5 seam (it is never switched on). */
@@ -138,6 +140,7 @@ export function odysseyEveningAt(actT, time = 0) {
     const sunElevation = WORLD_SUN_ELEVATION + (((E.sunTo * DEG) - WORLD_SUN_ELEVATION) * (dusk ** 0.85));
     const belt = ramp(E.belt[0], E.belt[1], dusk);
     const shadow = ramp(E.shadow[0], E.shadow[1], dusk);
+    const lowSky = 1 - ramp(E.beltOut[0], E.beltOut[1], p);
     const cloudIn = ramp(E.cloud[0], E.cloud[1], p);
     const clear = ramp(E.clear[0], E.clear[1], p);
     const cloudFull = E.cloudShare[0] + ((E.cloudShare[1] - E.cloudShare[0]) * dusk);
@@ -148,17 +151,17 @@ export function odysseyEveningAt(actT, time = 0) {
         dusk,
         sunElevation,
         warm: dusk,
-        belt,
+        belt: belt * lowSky,
         // The belt rises and widens as the sun sinks (it stands opposite the sun).
         beltAt: 0.085 + (0.075 * belt),
         beltWidth: 0.075 + (0.035 * belt),
-        shadow,
+        shadow: shadow * lowSky,
         shadowTop: 0.012 + (0.068 * shadow),
         // Slow at first: two or three first stars as the eye comes out above the summit, the
         // field only as the departure darkens the sky.
         stars: ramp(E.stars[0], E.stars[1], p) ** 1.6,
         moon: ramp(E.moonIn[0], E.moonIn[1], p) * (E.moon[0] + ((E.moon[1] - E.moon[0]) * dusk)),
-        rays: belt,
+        rays: belt * lowSky,
         shafts: (ramp(E.shafts[0], E.shafts[1], p) ** E.shaftsEase) * (1 - ramp(E.shafts[2], E.shafts[3], p))
             * (1 + (E.fan * (1 - ramp(E.fanOut[0], E.fanOut[1], p)))),
         cloud: cloudIn * (cloudFull + ((E.clearShare - cloudFull) * clear)),

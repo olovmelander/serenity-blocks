@@ -120,6 +120,19 @@ describe('the evening: its schedule', () => {
             .toBeCloseTo(Math.atan2(ODYSSEY_WORLD_SUN[2] / flat, ODYSSEY_WORLD_SUN[0] / flat), 9);
     });
 
+    it('hands the sunset to the curved atmosphere after the last Sky orb', () => {
+        const last = at(ORBS[7]);
+        const rising = at(0.72);
+        const orbit = at(0.737);
+        for (const layer of ['belt', 'shadow', 'rays']) {
+            expect(last[layer]).toBeCloseTo(1);
+            expect(rising[layer]).toBeGreaterThan(0);
+            expect(rising[layer]).toBeLessThan(last[layer]);
+            expect(orbit[layer]).toBe(0);
+        }
+        expect(orbit.stars).toBe(1);
+    });
+
     it('never steps: every field is continuous in progress (no pops on the rail)', () => {
         const fields = ['dusk', 'sunElevation', 'warm', 'belt', 'beltAt', 'beltWidth', 'shadow', 'shadowTop',
             'stars', 'moon', 'rays', 'shafts', 'cloud', 'sea', 'cap', 'glory', 'breath'];

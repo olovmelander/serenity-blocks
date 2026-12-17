@@ -257,14 +257,36 @@ describe('the aurora\'s march when a step is long beside the sheet (THE STAIRS)'
         expect(steps.low).toBeGreaterThanOrEqual(16);
     });
 
-    it('builds the backdrop on a lower tier too (WGSL and GLSL)', () => {
+    it('keeps separate sun and moon samples throughout twilight on Low (WGSL and GLSL)', () => {
+        const { lastLight, heightLift, slopeLift } = EARTH_WEATHER.sunset;
+        const sunEnd = lastLight - heightLift - slopeLift;
+        // On the climb through p 0.74 even the last sunlit billows must
+        // keep their own relief as the first moonlight reaches them.
+        expect(sunEnd).toBeLessThan(EARTH_MOON.fade[0]);
+        expect(EARTH_MOON.fade[0]).toBeLessThan(EARTH_MOON.fade[1]);
         const earth = createOrbitEarth({ qualityTier: 'Low', haze: (dir) => vec3(0.4, 0.5, 0.6).add(dir.mul(0.01)) });
         [THREE.WGSLNodeBuilder, THREE.GLSLNodeBuilder].forEach((Builder) => {
             const out = build(Builder, earth.mesh);
             expect(out.thrown, `${out.thrown?.stack ?? ''}`).toBeUndefined();
             expect(out.heard).toEqual([]);
-            // The weather is read with explicit gradients (anisotropy to the limb, legal in any branch).
-            expect(out.fragment).toMatch(/textureSampleGrad|textureGrad/);
+            // Both branches need their own broad and fine reads with explicit
+            // gradients. A single set behind a direction switch drew a moving
+            // texture boundary even though the colours faded smoothly.
+            const reads = (condition) => {
+                // GLSL nests a UV flip inside each branch before sampling.
+                const branch = out.fragment.split(condition)[1] ?? '';
+                let depth = 0;
+                let count = 0;
+                for (const token of branch.match(/[{}]|texture(?:Sample)?Grad/g) ?? []) {
+                    if (token === '{') depth += 1;
+                    else if (token === '}') depth -= 1;
+                    else count += 1;
+                    if (depth === 0) break;
+                }
+                return count;
+            };
+            expect(reads(`> ${sunEnd} `), 'sun-facing relief').toBeGreaterThanOrEqual(4);
+            expect(reads(`< ${EARTH_MOON.fade[1]} `), 'moon-facing relief').toBeGreaterThanOrEqual(4);
         });
         earth.dispose();
     }, 60_000);

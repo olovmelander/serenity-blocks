@@ -42,7 +42,6 @@ import {
     max,
     mix,
     normalize,
-    select,
     smoothstep,
     sqrt,
     texture,
@@ -90,6 +89,8 @@ export const EARTH_WEATHER = Object.freeze({
     /** The level of the synoptic read's drift channel a front runs along, and its half-width. */
     frontAt: 0.57,
     frontWidth: 0.028,
+    /** Last sunlight on high cloud, in units of N · sun. */
+    sunset: Object.freeze({ lastLight: -0.15, heightLift: 0.065, slopeLift: 0.022 }),
     /** The drift of the whole field (cells per second, x and z). */
     drift: Object.freeze([0.002, -0.0015]),
     /** Lightning: the storm cells' grid (cells), a flash's radius (grid cells), the clock's slot
@@ -103,6 +104,8 @@ export const EARTH_WEATHER = Object.freeze({
 /** The moon: high over the night side (out of the frame), a cool light for the cloud tops. */
 export const EARTH_MOON = Object.freeze({
     elevation: THREE.MathUtils.degToRad(58),
+    /** N · sun from full moonlight to none. */
+    fade: Object.freeze([-0.22, -0.10]),
     colour: Object.freeze([0.034, 0.044, 0.07]),
 });
 
@@ -277,10 +280,10 @@ export function skyBanksAt(xz, time, span, sunXZ) {
  * @param {object} [c.local] Ray and eye in Sky's units, while the nearby banks are resolvable
  * @param {number} c.cells cells per radian
  * @param {object[]} c.cyclones [{ at: [x, z] cells, radius, arms, pitch, spin }]
- * @returns {{ cover: *, thick: *, veil: *, relief: *, fineRelief: *, shadow: *, storm: *,
- *   plane: *, read: Function }} cover 0..1 (cumulus edge), thick 0..1 (how deep the cloud is),
- *   veil 0..1 (cirrus), relief -1..1 (how the cloud faces the light: broad), fineRelief (the
- *   billows'), shadow 0..1 (cloud between this point and the light), storm 0..1 (deep convection)
+ * @returns {{ cover: *, thick: *, veil: *, sunSlopes: *, moonSlopes: *, shadow: *, storm: *,
+ *   sheet: *, plane: *, billow: *, fineBillow: * }} cover, depth and cirrus veil in 0..1.
+ *   Each light's slopes are a pair in -1..1 (broad masses, fine billows).
+ *   Shadow is the cloud between this point and the sun, storm is deep convection.
  */
 export function earthWeatherAt(c) {
     const W = EARTH_WEATHER;
@@ -352,34 +355,45 @@ export function earthWeatherAt(c) {
         .toVar();
 
     // ── TOWARD THE LIGHT ──
-    // The sun by day and through the dusk, the moon by night: one read toward whichever lights
-    // this point (they hand over where neither does: the relief is weighed by its own light).
-    const day = c.sd.greaterThan(-0.09);
-    const lightDir = vec3(
-        select(day, c.sun.x, c.moon.x),
-        select(day, c.sun.y, c.moon.y),
-        select(day, c.sun.z, c.moon.z),
-    ).toVar();
-    const ld = dot(c.N, lightDir).toVar();
-    const tangent = lightDir.sub(c.N.mul(ld)).toVar();
-    // The plane's own direction for it (the projection's derivative along the tangent).
-    const toward = normalize(tangent.xz.sub(c.N.xz.mul(tangent.y.div(c.N.y.add(1)))).add(vec2(1e-5, 0))).toVar();
-    // How far the light's ray runs over the ground before it is a cloud's height up (cells).
-    const cot = sqrt(max(float(1).sub(ld.mul(ld)), 0)).div(max(ld, 0.05));
-    const reach = clamp(cot.mul(c.cloudHeight), 0.0006, 0.022).mul(c.cells).toVar();
-    const at = w.add(toward.mul(reach)).toVar();
-    const massS = read(W.mass, at, 1.5).toVar();
-    const deckS = read(W.deck, at, 1.5).toVar();
-    const sunwardGrain = massS.r.mul(W.weights[0]).add(deckS.r.mul(W.weights[1])).toVar();
-    // The cloud between here and the light.
-    const shadow = smoothstep(-0.12, 0.22, toDepth(sunwardGrain, laneOf(deckS, puff))).toVar();
-    // Lower toward the light = this side faces it.
-    const relief = clamp(broadGrain.sub(sunwardGrain).mul(9), -1, 1).toVar();
-    // The billows' own sides, a fine step toward the light.
-    const step = toward.mul(max(reach.mul(0.05), 0.012));
-    const puffS = read(W.puff, w.add(step)).r;
-    const fineS = read(W.fine, w.add(step.mul(0.18))).r;
-    const fineRelief = clamp(puff.r.sub(puffS).mul(4.5).add(fine.r.sub(fineS).mul(2.2)), -1, 1).toVar();
+    // The last copper light and the first moonlight overlap. Each sees
+    // the same billows from its own direction. Switching the sampling
+    // direction at dusk flipped their highlights in a line across Earth.
+    const shadow = float(0).toVar();
+    const facingLight = (lightDir, castsShadow = false) => {
+        const ld = dot(c.N, lightDir).toVar();
+        const tangent = lightDir.sub(c.N.mul(ld)).toVar();
+        // The plane's own direction for it (the projection's derivative along the tangent).
+        const toward = normalize(tangent.xz.sub(c.N.xz.mul(tangent.y.div(c.N.y.add(1)))).add(vec2(1e-5, 0))).toVar();
+        // How far the light's ray runs over the ground before it is a cloud's height up (cells).
+        const cot = sqrt(max(float(1).sub(ld.mul(ld)), 0)).div(max(ld, 0.05));
+        const reach = clamp(cot.mul(c.cloudHeight), 0.0006, 0.022).mul(c.cells).toVar();
+        const at = w.add(toward.mul(reach)).toVar();
+        const massS = read(W.mass, at, 1.5).toVar();
+        const deckS = read(W.deck, at, 1.5).toVar();
+        const towardGrain = massS.r.mul(W.weights[0]).add(deckS.r.mul(W.weights[1])).toVar();
+        if (castsShadow) {
+            shadow.assign(smoothstep(-0.12, 0.22, toDepth(towardGrain, laneOf(deckS, puff))));
+        }
+        // Lower toward the light = this side faces it.
+        const relief = clamp(broadGrain.sub(towardGrain).mul(9), -1, 1).toVar();
+        // The billows' own sides, a fine step toward the light.
+        const step = toward.mul(max(reach.mul(0.05), 0.012));
+        const puffS = read(W.puff, w.add(step)).r;
+        const fineS = read(W.fine, w.add(step.mul(0.18))).r;
+        const fineRelief = clamp(puff.r.sub(puffS).mul(4.5).add(fine.r.sub(fineS).mul(2.2)), -1, 1).toVar();
+        return vec2(relief, fineRelief);
+    };
+    const sunSlopes = vec2(0).toVar();
+    const moonSlopes = vec2(0).toVar();
+    // Only read both sets of slopes where both lights can reach the
+    // clouds. Include the last sunlit edge of the highest billows.
+    const { lastLight, heightLift, slopeLift } = W.sunset;
+    If(c.sd.greaterThan(lastLight - heightLift - slopeLift), () => {
+        sunSlopes.assign(facingLight(c.sun, true));
+    });
+    If(c.sd.lessThan(EARTH_MOON.fade[1]), () => {
+        moonSlopes.assign(facingLight(c.moon));
+    });
     // Continue the moving cloud sea beyond the last triangles of its relief.
     // From orbit the regional front belongs to the planet, under the same sun,
     // atmospheric column and terminator as the larger weather systems.
@@ -406,15 +420,15 @@ export function earthWeatherAt(c) {
                 const localCover = bank.body.mul(detail).toVar();
                 shadow.assign(max(shadow, bank.shade.mul(weight).mul(0.72)));
                 const side = localCover.mul(cover.mul(0.7).oneMinus()).toVar();
-                relief.assign(mix(relief, bank.facing, side));
-                fineRelief.assign(mix(fineRelief, bank.facing, side));
+                sunSlopes.assign(mix(sunSlopes, vec2(bank.facing), side));
+                moonSlopes.assign(mix(moonSlopes, vec2(bank.facing), side));
                 thick.assign(max(thick, bank.crest.mul(detail)));
                 cover.assign(max(cover, localCover));
             });
         });
     }
     return {
-        cover, thick, veil, relief, fineRelief, shadow, storm, sheet, plane: w, billow: puff.r, fineBillow: fine.r,
+        cover, thick, veil, sunSlopes, moonSlopes, shadow, storm, sheet, plane: w, billow: puff.r, fineBillow: fine.r,
     };
 }
 
