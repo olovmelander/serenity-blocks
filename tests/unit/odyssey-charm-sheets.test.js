@@ -302,7 +302,7 @@ describe('Odyssey charms on the failure sheet, the results sheet, the map and it
             'level-panel-kind', 'level-panel-number', 'level-panel-name', 'level-panel-chapter',
             'level-panel-description', 'level-panel-stars', 'level-panel-goal', 'level-panel-star-goals-label',
             'level-panel-star-goals', 'level-panel-rules-label', 'level-panel-rules', 'level-panel-tip',
-            'level-panel-lock', 'level-panel-play-btn', 'level-panel-charm-hint',
+            'level-panel-play-btn', 'level-panel-charm-hint',
         ];
         const createNode = (tagName = 'div') => ({
             tagName,

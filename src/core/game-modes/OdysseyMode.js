@@ -67,7 +67,7 @@ import { TRANSITION_LAYERS } from '../../rendering/transitions/transition-layer-
 import { OdysseyHUD } from '../../ui/odyssey/OdysseyHUD.js';
 import { csIcon } from '../../ui/components/cosmic-icons.js';
 import { odysseyStarHtml } from '../../ui/odyssey/odyssey-orb-art.js';
-import { renderOdysseyLevelPanel, resetOdysseyPanelPlay } from '../../ui/odyssey/odyssey-level-panel.js';
+import { renderOdysseyLevelPanel, reopenOdysseyOrbCard, resetOdysseyPanelPlay } from '../../ui/odyssey/odyssey-level-panel.js';
 import { measureOdysseyFreeFrame } from '../../ui/odyssey/odyssey-free-frame.js';
 import {
     clearOdysseyThemePrefetch, prefetchOdysseyLevelThemes, warmOdysseyHoveredLevelTheme,
@@ -3108,7 +3108,8 @@ export class OdysseyMode extends BaseGameMode {
         this.boardController.onLevelSelect = (levelId) => {
             console.log(`[Odyssey] Board clicked level: ${levelId}`);
             // Always show info panel - do NOT auto-start level on second click
-            // User must press the "Play" button in the panel
+            // User must press the "Play" button in the panel. A card put away comes back.
+            reopenOdysseyOrbCard();
             this._updateLevelPreview(levelId);
         };
 
@@ -3474,6 +3475,7 @@ export class OdysseyMode extends BaseGameMode {
             unlocked: this.odysseyState.isLevelUnlocked(levelId),
             chapterName: this._getChapterName(level.chapter),
             charms: this.odysseyState.getCharmBag?.() || [],
+            currentLevel: this.levelRegistry.resolveLevelPresentation(this.odysseyState.currentLevel),
         });
         // The header's meter raises the selected orb's chapter.
         scheduleOdysseyMapHeader(this);

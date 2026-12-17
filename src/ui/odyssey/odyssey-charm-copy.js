@@ -52,7 +52,8 @@ export function renderOdysseyCharmHeader(
     const { text, title } = describeOdysseyCharmHeader(entries);
     const held = (entries || []).filter((entry) => entry.count > 0);
     node.title = title;
-    if (node.dataset) node.dataset.count = String(held.reduce((sum, entry) => sum + entry.count, 0));
+    const total = held.reduce((sum, entry) => sum + entry.count, 0);
+    if (node.dataset) node.dataset.count = String(total);
     const named = held.map((entry) => `${entry.count} ${entry.name}`).join(', ');
     node.setAttribute?.('aria-label', `Charms: ${named || 'none yet'}`);
     const doc = globalThis.document;
@@ -74,7 +75,8 @@ export function renderOdysseyCharmHeader(
         if (parts.length || !held.length) {
             if (node.dataset) node.dataset.empty = parts.length ? 'false' : 'true';
             node.replaceChildren(
-                part('odyssey-map-charms__label', 'Charms'),
+                // A narrow header shows the count beside this word: "1 Charm", never "1 Charms".
+                part('odyssey-map-charms__label', total === 1 ? 'Charm' : 'Charms'),
                 ...(parts.length ? parts : [part('odyssey-map-charms__none', 'None yet')]),
             );
             return;

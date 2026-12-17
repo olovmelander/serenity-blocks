@@ -1,5 +1,12 @@
 # Odyssey orb card implementation handover
 
+**Built on 17 December 2026.** The map now opens on the compact card. What it says comes from [the card model](../src/ui/odyssey/odyssey-orb-card-model.js), how it is shown (compact, Details, put away) from [the card view](../src/ui/odyssey/odyssey-orb-card-view.js), and its tests are [the model sweep](../tests/unit/odyssey-orb-card-model.test.js) over all 60 orbs. The text below is the brief it was built from.
+
+Two things differ from the brief:
+
+- **The automatic travel switch is still on the card,** under Details › *Tip, charms, records & options*, with the map's key hints. It moves to the map's pause menu once that menu can read and write `odysseyAutoContinue`.
+- **A controller opens Details with B.** A brings back a card that was put away, as Enter does, and never plays an orb whose card is not showing.
+
 The map navigation, gameplay HUD and pause menu are on `main` through PR #544. The compact orb card proposed after that work is a local study. The production card still opens expanded. Build the new card over the live world using the proposal for layout and the registry for content.
 
 - Design rationale and measurements are in the [orb card review](ODYSSEY_ORB_CARD_REVIEW_2026-12-17.md).

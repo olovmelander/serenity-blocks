@@ -10,8 +10,9 @@ const BONUS_METRICS = {
 const LIMITS = new Set(['pieces', 'no-singles', 'no-top-out', 'time']);
 
 /** Bonuses are listed immediately below the stars. Only refer back to the previous
- * tier when it has exactly the same non-bonus requirements. */
-export function hudStarGoal(level, index) {
+ * tier when it has exactly the same non-bonus requirements. A surface with no list of its own
+ * (the map's orb card) hands in `nameBonuses` to say which bonuses the count stands for. */
+export function hudStarGoal(level, index, nameBonuses = null) {
     const { one, two, three } = level.stars;
     const goal = [one, two, three][index];
     if (!goal) return '';
@@ -41,7 +42,10 @@ export function hudStarGoal(level, index) {
             else parts.push(`by ${clock}`);
         }
     }
-    if (bonuses) parts.push(bonuses === 1 ? '1 bonus' : `${bonuses} bonuses`);
+    if (bonuses) {
+        const named = nameBonuses?.(bonuses, goal);
+        if (named !== '') parts.push(named || (bonuses === 1 ? '1 bonus' : `${bonuses} bonuses`));
+    }
     return parts.join(' + ');
 }
 

@@ -5,10 +5,13 @@
  * - The header separates the saved journey (figures, meter and return orb) from the camera's
  *   chapter (title and eight travel buttons). odyssey-map-input.js handles the controls and
  *   the charm guide. The mode's two text lines stand in until the first journey render.
- * - The orb panel is the navigator's orb card, docked: its ids are filled by
- *   ui/odyssey/odyssey-level-panel.js (renderOdysseyLevelPanel). Its story scrolls on its own
- *   between the header and the bottom edge; Play stays in view at its foot. Play's Enter / A
- *   keycap is drawn by CSS, since the mode rewrites the button's text while an orb launches.
+ * - The orb panel is a short card docked at the foot of the map: its ids are filled by
+ *   ui/odyssey/odyssey-level-panel.js (renderOdysseyLevelPanel) from odyssey-orb-card-model.js.
+ *   It opens compact (the orb, its stars, one answer and the action); Details opens upward
+ *   over the summary and scrolls on its own, and the action stays where it was
+ *   (odyssey-orb-card-view.js). Play's Enter / A keycap is drawn by CSS, since the mode rewrites
+ *   the button's text while an orb launches. A locked orb's action travels to the orb that
+ *   waits to be played (odyssey-map-input.js); it never launches one.
  *
  * Extracted from OdysseyMode._createBoardInfoOverlay (masterplan E1). Pure DOM: it builds and
  * returns the overlay + an (empty) <style> element. OdysseyMode keeps the wiring (mounting,
@@ -19,6 +22,7 @@ import { markOdysseyMapLocation, watchOdysseyChapterInView } from './odyssey-cha
 import { buildOdysseyNavigatorModel } from './odyssey-navigator-model.js';
 import { odysseyAtlasLandscapeUrl, odysseyOrbArtUrl, odysseyStarHtml } from './odyssey-orb-art.js';
 import { csIcon } from '../components/cosmic-icons.js';
+import { installOdysseyOrbCardView, prepareOdysseyOrbCardView } from './odyssey-orb-card-view.js';
 
 /** A keycap, and the controller button that does the same (body.sb-input-gamepad swaps them). */
 function keys(label, pad) {
@@ -52,6 +56,10 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
                     <span>Ch<span class="odyssey-map-location__more">apter</span> <span id="odyssey-map-chapter"></span>
                         <span class="sb-sr-only">of <span id="odyssey-map-total-chapters"></span></span></span>
                     <strong id="odyssey-map-place"></strong>
+                </div>
+                <div class="odyssey-map-location odyssey-map-location--widest" aria-hidden="true">
+                    <span>Ch <span id="odyssey-map-widest-chapter"></span></span>
+                    <strong id="odyssey-map-widest-place"></strong>
                 </div>
                 <h1><img class="odyssey-header-wordmark" src="./assets/branding/modes/odyssey.svg" alt="Odyssey"
                     width="628" height="104"></h1>
@@ -91,74 +99,74 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
             <div id="odyssey-arrival-subtitle" class="odyssey-arrival-subtitle">Find your first rhythm</div>
         </div>
         <div id="odyssey-level-panel" class="odyssey-level-panel hidden" role="region"
-            aria-labelledby="level-panel-name">
-            <div class="level-panel__body" id="level-panel-story">
-                <div class="level-panel__head">
-                    <div class="level-panel__scene" id="level-panel-scene" aria-hidden="true"></div>
-                    <div id="level-panel-art" class="level-panel__art" aria-hidden="true"></div>
-                    <div class="level-panel__titles">
-                        <p class="level-panel__eyebrow">
-                            <span class="level-number-badge">
-                                <span id="level-panel-number">Orb 1</span>
-                                <span id="level-panel-state"></span>
-                            </span>
-                            <span id="level-panel-kind" class="level-kind" hidden></span>
-                        </p>
-                        <h2 id="level-panel-name">Orb</h2>
-                        <p id="level-panel-chapter" class="level-chapter">Chapter 1</p>
-                        <div class="level-panel__constellation">
-                            <div id="level-panel-stars" class="level-stars" role="img"
-                                aria-label="0 of 3 stars earned">${odysseyStarHtml(false).repeat(3)}</div>
-                            <span id="level-panel-horizon" aria-hidden="true"></span>
-                        </div>
-                    </div>
-                </div>
-                <p id="level-panel-lock" class="level-lock-hint" hidden></p>
-                <div id="level-panel-objectives" class="level-objectives">
-                    <p class="level-goal"><strong>Goal</strong> <span id="level-panel-goal"></span></p>
-                    <p id="level-panel-star-goals-label" class="level-objectives__label">Star goals</p>
-                    <ul id="level-panel-star-goals" class="level-star-goals"></ul>
-                </div>
-                <p id="level-panel-description" class="level-description"></p>
-                <p id="level-panel-charm-hint" class="level-charm-hint" hidden></p>
-                <div class="level-objectives">
-                    <p id="level-panel-rules-label" class="level-objectives__label" hidden>Rules</p>
-                    <ul id="level-panel-rules" class="level-rules" hidden></ul>
-                    <p id="level-panel-tip" class="level-tip" hidden></p>
-                </div>
-                <div id="level-panel-records"></div>
-            </div>
-            <div class="level-panel__actions">
-                <button id="level-panel-play-btn" class="level-play-btn">Play</button>
-                <button id="level-panel-fold" type="button" aria-controls="level-panel-story"
-                    aria-expanded="true">View map</button>
-                <ul class="sb-hints level-nav-hint" aria-hidden="true">
-                    <li>${keys('←', '◀')}${keys('→', '▶')}Orb</li>
-                    <li>${keys('↑', '▲')}${keys('↓', '▼')}Chapter</li>
-                </ul>
-                <label class="odyssey-flow-preference" for="odyssey-auto-continue"
-                    title="Chapter arrivals always wait for you.">
-                    <input id="odyssey-auto-continue" class="sb-toggle" type="checkbox"
-                        aria-describedby="odyssey-flow-preference-hint">
-                    <span class="odyssey-flow-preference__copy">
-                        <span>Flow to the next orb automatically</span>
-                        <small class="sb-sr-only" id="odyssey-flow-preference-hint">
-                            Chapter arrivals always wait for you.</small>
+            aria-labelledby="level-panel-name" data-view="compact">
+            <header class="level-panel__head">
+                <div class="level-panel__scene" id="level-panel-scene" aria-hidden="true"></div>
+                <button id="level-panel-close" type="button" class="level-panel__close"
+                    aria-label="Hide the card and view the map" title="View map">${csIcon('close', 18)}</button>
+                <p class="level-panel__eyebrow">
+                    <span class="level-number-badge">
+                        <span id="level-panel-number">Orb 1</span>
+                        <span id="level-panel-state"></span>
                     </span>
-                </label>
-            </div>
+                    <span id="level-panel-kind" class="level-kind" hidden></span>
+                </p>
+                <h2 id="level-panel-name">Orb</h2>
+                <p id="level-panel-chapter" class="sb-sr-only">Chapter 1</p>
+                <div class="level-panel__constellation">
+                    <div id="level-panel-stars" class="level-stars" role="img"
+                        aria-label="0 of 3 stars earned">${odysseyStarHtml(false).repeat(3)}</div>
+                    <span id="level-panel-horizon" aria-hidden="true"></span>
+                </div>
+            </header>
+            <section id="level-panel-summary" class="level-panel__summary" aria-live="polite" aria-atomic="true">
+                <p id="level-panel-kicker" class="level-objectives__label">Goal</p>
+                <h3 id="level-panel-goal" class="level-goal"></h3>
+                <ul id="level-panel-notes" class="level-notes" hidden></ul>
+                <p id="level-panel-best" class="level-best" hidden></p>
+                <p id="level-panel-description" class="sb-sr-only"></p>
+            </section>
+            <section id="level-panel-story" class="level-panel__body" tabindex="0" aria-label="Orb details" hidden>
+                <p id="level-panel-star-goals-label" class="level-objectives__label">Star goals</p>
+                <ol id="level-panel-star-goals" class="level-star-goals"></ol>
+                <p id="level-panel-rules-label" class="level-objectives__label" hidden>How to play</p>
+                <ul id="level-panel-rules" class="level-rules" hidden></ul>
+                <details id="level-panel-more" class="level-more">
+                    <summary>Tip, charms, records &amp; options ${csIcon('chevron', 16)}</summary>
+                    <p id="level-panel-tip" class="level-tip" hidden></p>
+                    <p id="level-panel-charm-hint" class="level-charm-hint" hidden></p>
+                    <div id="level-panel-records"></div>
+                    <div class="level-panel__map-keys">
+                        <label class="odyssey-flow-preference" for="odyssey-auto-continue"
+                            title="Chapter arrivals always wait for you.">
+                            <input id="odyssey-auto-continue" class="sb-toggle" type="checkbox"
+                                aria-describedby="odyssey-flow-preference-hint">
+                            <span class="odyssey-flow-preference__copy">
+                                <span>Flow to the next orb automatically</span>
+                                <small class="sb-sr-only" id="odyssey-flow-preference-hint">
+                                    Chapter arrivals always wait for you.</small>
+                            </span>
+                        </label>
+                        <ul class="sb-hints level-nav-hint" aria-hidden="true">
+                            <li>${keys('←', '◀')}${keys('→', '▶')}Orb</li>
+                            <li>${keys('↑', '▲')}${keys('↓', '▼')}Chapter</li>
+                        </ul>
+                    </div>
+                </details>
+            </section>
+            <footer class="level-panel__actions">
+                <button id="level-panel-play-btn" class="level-play-btn">Play</button>
+                <button id="level-panel-travel-btn" class="level-play-btn level-travel-btn" type="button"
+                    aria-keyshortcuts="End" hidden>Go to current orb</button>
+                <button id="level-panel-fold" type="button" aria-controls="level-panel-story" aria-expanded="false">
+                    <span id="level-panel-fold-label">Details</span>${csIcon('chevron', 16)}<kbd
+                        class="sb-kbd" data-pad>B</kbd></button>
+            </footer>
         </div>
     `;
 
-    // Keep the portrait and Play while exploring, and keep the player's choice across orbs.
-    const fold = overlay.querySelector('#level-panel-fold');
-    fold?.addEventListener('click', () => {
-        const panel = overlay.querySelector('#odyssey-level-panel');
-        const compact = panel.classList.toggle('is-compact');
-        fold.setAttribute('aria-expanded', String(!compact));
-        fold.textContent = compact ? 'Details' : 'View map';
-        overlay.querySelector('#level-panel-story').scrollTop = 0;
-    });
+    // Details and the way back to the view: presentation only (odyssey-orb-card-view.js).
+    installOdysseyOrbCardView(overlay, document);
 
     const autoContinueInput = overlay.querySelector('#odyssey-auto-continue');
     if (autoContinueInput) {
@@ -179,7 +187,7 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
  * Show an overlay kept while an orb played (OdysseyMode parks it instead of removing it) in the
  * state {@link createBoardInfoOverlay} builds one in, for everything a launch changed: the
  * overlay's fade and lock, the panel's fade and the pressed Play button. The panel is hidden, as a
- * new one is, until the next preview renders it and shows it.
+ * new one is, until the next preview renders it and shows it, compact.
  * @param {HTMLElement} overlay
  */
 export function showKeptBoardInfoOverlay(overlay) {
@@ -190,6 +198,8 @@ export function showKeptBoardInfoOverlay(overlay) {
     if (panel) {
         Object.assign(panel.style, { transition: '', opacity: '', transform: '' });
         panel.classList.add('hidden');
+        // Back from an orb is a fresh selection: compact, and in view.
+        prepareOdysseyOrbCardView(panel, '', overlay.ownerDocument || globalThis.document);
     }
     overlay.querySelector('#level-panel-play-btn')?.classList.remove('clicked');
 }
@@ -227,6 +237,22 @@ export function describeOdysseyMapJourney(model) {
 function setText(doc, id, value) {
     const node = doc.getElementById(id);
     if (node && node.textContent !== String(value)) node.textContent = String(value);
+}
+
+/**
+ * The name before its key: where the return button would still clip its orb's name, the key
+ * hint gives up its room. Read at the start of the next frame, when the layout is the one just
+ * painted (no layout is forced), and again on every header render: a header still out of the
+ * page has nothing to measure yet.
+ */
+function fitReturnName(button, doc) {
+    const name = doc.getElementById('odyssey-map-orb-name');
+    if (!name || !button?.dataset) return;
+    const measure = () => {
+        if (!button.dataset.tight && name.scrollWidth > name.clientWidth) button.dataset.tight = 'true';
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(measure);
+    else measure();
 }
 
 // Keep the buttons in place through a selection refresh, including keyboard focus.
@@ -274,6 +300,15 @@ function renderTravelButtons(model, journey, doc) {
         });
     }
 
+    // The brand is as wide as the longest place it will ever name (an unseen line sets it), so
+    // no chapter's name is cut off and the header does not shift from chapter to chapter.
+    const widest = journey.chapters.reduce((longest, chapter) => (
+        chapter.name.length > (longest?.name.length ?? -1) ? chapter : longest), null);
+    if (widest) {
+        setText(doc, 'odyssey-map-widest-chapter', widest.id);
+        setText(doc, 'odyssey-map-widest-place', widest.name);
+    }
+
     const current = doc.getElementById('odyssey-map-current');
     const orb = model.orbs?.get?.(model.nextLevelId);
     if (current) {
@@ -290,7 +325,12 @@ function renderTravelButtons(model, journey, doc) {
                 const url = odysseyOrbArtUrl(orb.themeId);
                 const portrait = doc.getElementById('odyssey-map-portrait');
                 if (portrait) portrait.style.backgroundImage = url ? `url("${url}")` : '';
+                // The button makes room for a long name where its width is its own to choose
+                // (odyssey-map.css reads the length), and a new orb gets its key hint back.
+                current.style.setProperty('--name-ch', String(orb.name.length));
+                delete current.dataset.tight;
             }
+            fitReturnName(current, doc);
         }
     }
     const view = doc.getElementById('odyssey-board-overlay')?.dataset?.odyChapter;

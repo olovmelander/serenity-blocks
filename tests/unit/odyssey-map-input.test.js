@@ -286,3 +286,158 @@ describe('Odyssey map travel by keys and pad', () => {
         expect(charmGuide.open).toHaveBeenCalledTimes(2);
     });
 });
+
+describe('Odyssey map input and the orb card', () => {
+    /** The card as the view module reads it: its state on the panel, its parts by id. */
+    function createCard({ levelId = '7', view = 'compact', dismissed = false } = {}) {
+        const classes = new Set();
+        const part = () => ({
+            hidden: false, scrollTop: 0, textContent: '', setAttribute: vi.fn(), focus: vi.fn(), contains: () => false,
+        });
+        const parts = {
+            'level-panel-summary': part(),
+            'level-panel-story': part(),
+            'level-panel-fold': part(),
+            'level-panel-fold-label': part(),
+            'level-panel-play-btn': part(),
+        };
+        const panel = {
+            inert: false,
+            dataset: { levelId, view, ...(dismissed ? { dismissed: levelId } : {}) },
+            classList: { contains: (name) => classes.has(name), add: (name) => classes.add(name) },
+            contains: () => false,
+            querySelector: (selector) => {
+                const id = selector.replace(/^#/, '').replace(/:not\(\[hidden\]\)$/, '');
+                return parts[id] || null;
+            },
+        };
+        return { panel, parts };
+    }
+
+    function stubDocument(card = null) {
+        const doc = {
+            hidden: false,
+            hasFocus: () => true,
+            activeElement: null,
+            getElementById: (id) => {
+                if (card && id === 'odyssey-level-panel') return card.panel;
+                return card?.parts[id] || null;
+            },
+            querySelector: () => null,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+        };
+        vi.stubGlobal('document', doc);
+        return doc;
+    }
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('takes a locked orb’s card back to the orb that waits, and never launches', async () => {
+        const card = createCard({ levelId: '9' });
+        stubDocument(card);
+        let arrive;
+        const travelToLevel = vi.fn(() => new Promise((resolve) => { arrive = resolve; }));
+        const mode = createMode({ selectedLevelId: 9, boardController: { travelToLevel } });
+        const dispose = installOdysseyMapInput(mode);
+        const onClick = document.addEventListener.mock.calls.find(([type]) => type === 'click')[1];
+        const press = (detail) => {
+            const event = {
+                detail,
+                preventDefault: vi.fn(),
+                target: { closest: (selector) => (selector === '#level-panel-travel-btn' ? {} : null) },
+            };
+            onClick(event);
+            return event;
+        };
+        // A key's press (detail 0): the same travel as End, and the card that arrives is focused.
+        expect(press(0).preventDefault).toHaveBeenCalled();
+        expect(travelToLevel).toHaveBeenCalledExactlyOnceWith(4);
+        expect(card.panel.inert).toBe(true);
+        expect(mode.launchOdysseyLevel).not.toHaveBeenCalled();
+        arrive(true);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(card.panel.inert).toBe(false);
+        expect(card.parts['level-panel-play-btn'].focus).toHaveBeenCalledOnce();
+        // A pointer's click travels the same way and leaves the focus alone.
+        press(1);
+        arrive(true);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(travelToLevel).toHaveBeenCalledTimes(2);
+        expect(card.parts['level-panel-play-btn'].focus).toHaveBeenCalledOnce();
+        expect(mode.launchOdysseyLevel).not.toHaveBeenCalled();
+        dispose();
+    });
+
+    it('lets the keys that read Details scroll it, while left and right still step the map', () => {
+        stubDocument();
+        const mode = createMode({ selectedLevelId: 2 });
+        const dispose = installOdysseyMapInput(mode);
+        const onKeyDown = document.addEventListener.mock.calls[0][1];
+        const inStory = { closest: (selector) => (selector === '#level-panel-story' ? {} : null) };
+        const press = (key, target) => {
+            const event = { key, preventDefault: vi.fn(), target };
+            onKeyDown(event);
+            return event;
+        };
+        ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].forEach((key) => {
+            expect(press(key, inStory).preventDefault, key).not.toHaveBeenCalled();
+        });
+        expect(mode.boardController.selectLevel).not.toHaveBeenCalled();
+        expect(press('ArrowRight', inStory).preventDefault).toHaveBeenCalled();
+        expect(mode.boardController.selectLevel).toHaveBeenLastCalledWith(3);
+        // Anywhere else the same keys are the map's.
+        expect(press('ArrowUp', { closest: () => null }).preventDefault).toHaveBeenCalled();
+        expect(mode.boardController.selectLevel).toHaveBeenLastCalledWith(6);
+        dispose();
+    });
+
+    it('brings back a card put away for the view before it plays the orb', () => {
+        const card = createCard({ levelId: '2', dismissed: true });
+        stubDocument(card);
+        const mode = createMode({ selectedLevelId: 2 });
+        expect(playOdysseyMapSelection(mode)).toBe(true);
+        expect(card.panel.dataset.dismissed).toBeUndefined();
+        expect(mode.launchOdysseyLevel).not.toHaveBeenCalled();
+        // The card is in view again: now the press plays.
+        expect(playOdysseyMapSelection(mode)).toBe(true);
+        expect(mode.launchOdysseyLevel).toHaveBeenCalledExactlyOnceWith(2, { source: 'map-input' });
+    });
+
+    it('opens and closes Details on a fresh B, and brings a put-away card back with it', () => {
+        const card = createCard();
+        stubDocument(card);
+        const controller = { isAxisNegative: () => false, isAxisPositive: () => false };
+        const onDetails = vi.fn();
+        const controls = createOdysseyMapPadControls(controller, {
+            isActive: () => true, onMove: vi.fn(), onPlay: vi.fn(), onDetails, now: () => 0,
+        });
+        const pad = (pressed = []) => ({
+            buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })), axes: [0, 0],
+        });
+        controls.process(pad([1]), 0);
+        expect(onDetails).not.toHaveBeenCalled(); // held from before the map had the pad
+        controls.process(pad([]), 0);
+        controls.process(pad([1]), 0);
+        controls.process(pad([1]), 0);
+        expect(onDetails).toHaveBeenCalledOnce();
+
+        // What the map hands the pad: Details open, shut, and a card put away brought back compact.
+        let padCallbacks = null;
+        const gamepadController = { setOdysseyMapControls: (callbacks) => { padCallbacks = callbacks; return {}; } };
+        const dispose = installOdysseyMapInput(createMode({ deps: { gamepadController } }));
+        padCallbacks.onDetails();
+        expect(card.panel.dataset.view).toBe('details');
+        expect(card.parts['level-panel-story'].hidden).toBe(false);
+        expect(card.parts['level-panel-summary'].hidden).toBe(true);
+        expect(card.parts['level-panel-fold-label'].textContent).toBe('Less');
+        padCallbacks.onDetails();
+        expect(card.panel.dataset.view).toBe('compact');
+        card.panel.dataset.dismissed = '7';
+        padCallbacks.onDetails();
+        expect(card.panel.dataset.dismissed).toBeUndefined();
+        expect(card.panel.dataset.view).toBe('compact');
+        dispose();
+    });
+});

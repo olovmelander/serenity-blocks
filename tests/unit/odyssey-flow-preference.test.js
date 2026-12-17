@@ -66,9 +66,11 @@ describe('Odyssey journey flow preference', () => {
         expect(overlay.innerHTML).toContain('aria-describedby="odyssey-flow-preference-hint"');
         expect(overlay.innerHTML).toContain('Flow to the next orb automatically');
         expect(overlay.innerHTML).toContain('Chapter arrivals always wait for you.');
-        // Play comes first; the preference is the panel's last, quiet line.
-        expect(overlay.innerHTML.indexOf('id="odyssey-auto-continue"'))
-            .toBeGreaterThan(overlay.innerHTML.indexOf('id="level-panel-play-btn"'));
+        // Out of the card's first view, kept on the map: with the optional reading in Details.
+        const at = (needle) => overlay.innerHTML.indexOf(needle);
+        expect(at('id="odyssey-auto-continue"')).toBeGreaterThan(at('id="level-panel-more"'));
+        expect(at('id="odyssey-auto-continue"')).toBeLessThan(at('</details>'));
+        expect(at('id="odyssey-auto-continue"')).toBeLessThan(at('id="level-panel-play-btn"'));
         expect(overlay.innerHTML).toContain('id="odyssey-auto-continue" class="sb-toggle"');
         expect(onAutoContinueChange).not.toHaveBeenCalled();
 

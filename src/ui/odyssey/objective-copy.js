@@ -248,16 +248,31 @@ function odysseyBonusImpliedByCondition(bonus, condition = {}) {
 }
 
 /**
+ * The bonuses a star still asks for once its other requirements are counted: how many, of
+ * which. A bonus those requirements already guarantee counts toward the number and is never an
+ * option. Null when they cover it: the star asks for nothing more.
+ * @param {number} count the star's `bonuses`
+ * @param {Array<object>} bonuses the orb's bonus goals
+ * @param {object} condition the star's condition
+ * @returns {{ needed: number, options: object[] }|null}
+ */
+export function describeOdysseyStarBonuses(count, bonuses, condition) {
+    const list = Array.isArray(bonuses) ? bonuses : [];
+    const implied = list.filter((bonus) => odysseyBonusImpliedByCondition(bonus, condition));
+    const needed = count - implied.length;
+    if (list.length > 0 && count <= list.length && needed <= 0) return null;
+    return { needed, options: list.filter((bonus) => !implied.includes(bonus)) };
+}
+
+/**
  * The bonuses a star asks for, by name. Bonuses its other requirements already guarantee count
  * toward the number but are not named again; when they cover it, the star asks for nothing more.
  */
 function formatOdysseyStarBonuses(count, bonuses, condition) {
-    const list = Array.isArray(bonuses) ? bonuses : [];
-    const implied = list.filter((bonus) => odysseyBonusImpliedByCondition(bonus, condition));
-    const needed = count - implied.length;
-    if (list.length > 0 && count <= list.length && needed <= 0) return '';
-    const names = list.filter((bonus) => !implied.includes(bonus))
-        .map(formatOdysseyBonusObjective).filter(Boolean);
+    const asked = describeOdysseyStarBonuses(count, bonuses, condition);
+    if (!asked) return '';
+    const { needed } = asked;
+    const names = asked.options.map(formatOdysseyBonusObjective).filter(Boolean);
     if (names.length === 0 || needed > names.length) return count === 1 ? 'Get bonus' : `${count} bonuses`;
     if (needed === names.length) return names.join(' and ');
     return `${needed === 1 ? 'One' : needed} of: ${names.join(', ')}`;
