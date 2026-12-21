@@ -4,7 +4,7 @@ import {
 import * as THREE from 'three/webgpu';
 import { SAKURA_CUES } from '../../src/themes/sakura-twilight/sakura-choreography.js';
 import { layoutSakuraGrove, SAKURA_TORII, SAKURA_VIEWS } from '../../src/themes/sakura-twilight/sakura-composition.js';
-import { SakuraPetalDirector } from '../../src/themes/sakura-twilight/sakura-petal-director.js';
+import { SAKURA_FLIGHTS, SakuraPetalDirector } from '../../src/themes/sakura-twilight/sakura-petal-director.js';
 import { SAKURA_TIERS } from '../../src/themes/sakura-twilight/sakura-quality.js';
 import { SAKURA_CALM_MOTION, SakuraReactions } from '../../src/themes/sakura-twilight/sakura-reactions.js';
 import { readSakuraHudRect, SakuraStage } from '../../src/themes/sakura-twilight/sakura-stage.js';
@@ -49,14 +49,36 @@ const events = {
     over: (r) => r.onGameOver(),
 };
 
-function garden(tier = SAKURA_TIERS.High) {
+function garden(tier = SAKURA_TIERS.High, extra = {}) {
     const camera = new THREE.PerspectiveCamera(50, 16 / 9);
     camera.position.set(0, 4.3, 16);
     const effects = Object.fromEntries([
         'ring', 'flash', 'star', 'floatLantern', 'skyLantern', 'splash', 'helix', 'gate', 'spirit',
     ].map((name) => [name, vi.fn()]));
-    const director = new SakuraPetalDirector({ stage: new SakuraStage(camera), tier, effects });
-    return { director, effects };
+    const sim = { spawn: vi.fn(() => 0) };
+    const stage = new SakuraStage(camera);
+    const director = new SakuraPetalDirector({
+        stage, sim, tier, effects, ...extra,
+    });
+    return {
+        director, effects, sim, stage, camera,
+    };
+}
+
+/** Bring an event's cue on, then play it out: every petal it threw, as spawn()'s arguments. */
+function flightOf(name, { motion = 1, extra } = {}) {
+    const r = fresh();
+    r.setMotion(motion);
+    events[name](r);
+    const place = garden(SAKURA_TIERS.High, extra);
+    let frame = r.advance(dt);
+    expect(frame.lead).toBe(name);
+    const { serial } = frame;
+    while (frame.lead && frame.serial === serial) {
+        place.director.apply(frame, dt);
+        frame = r.advance(dt);
+    }
+    return { ...place, thrown: place.sim.spawn.mock.calls };
 }
 
 describe('Sakura Twilight in play', () => {
@@ -103,6 +125,49 @@ describe('Sakura Twilight in play', () => {
         }
     });
 
+    it.each(Object.keys(SAKURA_CUES))('sends a small flight of petals with %s, clear of the card', (name) => {
+        const { thrown, stage, camera } = flightOf(name);
+        if (name === 'over') {
+            expect(thrown).toHaveLength(0);
+            return;
+        }
+        const plan = SAKURA_FLIGHTS[name];
+        // (A third of a garden flight falls from the crowns, and this garden has none.)
+        const most = plan.from === 'garden' ? Math.ceil((plan.petals * 2) / 3) : plan.petals;
+        expect(thrown.length).toBeGreaterThan(0);
+        expect(thrown.length).toBeLessThanOrEqual(most);
+        expect(thrown.length).toBeGreaterThan(most * 0.8);
+        for (const petal of thrown) {
+            expect(petal.every(Number.isFinite)).toBe(true);
+            const x = new THREE.Vector3(petal[0], petal[1], petal[2]).project(camera).x * 0.5 + 0.5;
+            expect(x < stage.board.x0 || x > stage.board.x1).toBe(true);
+            if (plan.from !== 'curl') expect(Math.sign(petal[3])).toBe(x < 0.5 ? -1 : 1);
+        }
+    });
+
+    it('sheds from the crowns in view, and never from one behind the card or the camera', () => {
+        const visible = [-9, 8, 0, 0.5];
+        const crownPoints = new Float32Array([...visible, 0, 8, 0, 0.5, 9, 8, 25, 0.5, -28, 8, 9, 0.5]);
+        const { thrown } = flightOf('perfect', { extra: { crownPoints } });
+        const shed = thrown.filter((petal) => Math.abs(petal[0] + 9) < 0.9 && petal[1] > 7);
+        expect(shed.length).toBeGreaterThan(20);
+        expect(thrown.length - shed.length).toBeLessThanOrEqual(80);
+    });
+
+    it('stops throwing the moment a cue gives way, and throws less with reduced motion', () => {
+        const r = fresh();
+        const { director, sim } = garden();
+        clear(r, 3);
+        for (let i = 0; i < 20; i += 1) director.apply(r.advance(dt), dt);
+        const before = sim.spawn.mock.calls.length;
+        expect(before).toBeGreaterThan(0);
+        r.onGameOver();
+        for (let i = 0; i < 300; i += 1) director.apply(r.advance(dt), dt);
+        expect(sim.spawn.mock.calls.length).toBeLessThanOrEqual(before + 1);
+        expect(flightOf('double', { motion: SAKURA_CALM_MOTION }).thrown.length)
+            .toBeLessThan(flightOf('double').thrown.length * 0.7);
+    });
+
     it('dissolves the current effect before giving the best queued event its turn', () => {
         const r = fresh();
         clear(r, 3);
@@ -131,8 +196,9 @@ describe('Sakura Twilight in play', () => {
     it.each(Object.keys(SAKURA_TIERS))('keeps launches finite on %s through 30 seconds of cascades', (quality) => {
         const tier = SAKURA_TIERS[quality];
         const r = new SakuraReactions({ quality, rng: () => 0.25 });
-        const { director, effects } = garden(tier);
+        const { director, effects, sim } = garden(tier);
         const leads = new Set();
+        const thrown = [];
         let maxFigures = 0;
         let maxAir = 0;
         let frame;
@@ -146,6 +212,7 @@ describe('Sakura Twilight in play', () => {
             }
             frame = r.advance(dt);
             const env = director.apply(frame, dt);
+            thrown.push(sim.spawn.mock.calls.length);
             if (frame.lead) leads.add(frame.lead);
             maxFigures = Math.max(maxFigures, [frame.blizzard, env.swarm, frame.foxfire,
                 frame.figures, frame.corona, frame.crown].filter((v) => v > 0).length);
@@ -155,6 +222,10 @@ describe('Sakura Twilight in play', () => {
         expect(leads.size).toBeGreaterThan(1);
         expect(maxFigures).toBe(1);
         expect(maxAir).toBe(0);
+        // A petal is down in four seconds or so: what is out at once stays well inside the reserve.
+        const aloft = Math.max(...thrown.map((count, i) => count - (thrown[i - 240] ?? 0)));
+        expect(aloft).toBeGreaterThan(0);
+        expect(aloft).toBeLessThan(tier.petals * 0.45 * 0.35);
         expect(effects.spirit.mock.calls.length).toBeLessThanOrEqual(5);
         expect(frame).toMatchObject({
             lead: null, power: 0, blizzard: 0, glow: 0, foxfire: 0,

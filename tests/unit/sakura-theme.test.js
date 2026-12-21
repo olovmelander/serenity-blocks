@@ -8,6 +8,7 @@ import SakuraTwilightTheme, { readSakuraEventCount } from '../../src/themes/saku
 import * as sakuraAssets from '../../src/themes/sakura-twilight/sakura-assets.js';
 import { sakuraViewFor } from '../../src/themes/sakura-twilight/sakura-composition.js';
 import { SakuraPost } from '../../src/themes/sakura-twilight/sakura-post.js';
+import { SAKURA_FLIGHTS } from '../../src/themes/sakura-twilight/sakura-petal-director.js';
 import { SAKURA_TIERS } from '../../src/themes/sakura-twilight/sakura-quality.js';
 import {
     SAKURA_CALM_MOTION, SAKURA_REACTION_LIMITS, SakuraReactions,
@@ -1960,10 +1961,12 @@ describe('Sakura with its real artwork', () => {
         expect(reactions.time).toBeCloseTo(frames / 60, 9);
         expect(world.light.uTime.value).toBeCloseTo(frames / 60, 9);
         expect(reactions.getFrame().vortex).toBeGreaterThan(0);
-        // A perfect clear takes the foreground. Suppressed jets never consume the reserve.
+        // A perfect clear takes the foreground. Only the cues that held it threw their small
+        // flights: the suppressed jets never consume the reserve.
         expect(reactions.choreography.active.name).toBe('perfect');
         expect(world.light.uFeature.value.z).toBeGreaterThan(0);
-        expect(sim.counts().idle).toBe(reserve);
+        expect(sim.counts().idle).toBeLessThan(reserve);
+        expect(sim.counts().idle).toBeGreaterThan(reserve - SAKURA_FLIGHTS.perfect.petals);
         expect(sim.outPosition.every(Number.isFinite)).toBe(true);
         expect(world.light.uGust.value).toBe(0);
         expect(world.spirits.uFoxfire.value).toBe(0);

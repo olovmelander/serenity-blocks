@@ -42,6 +42,14 @@ These are sixteen visual responses. Several come from the same gameplay event. T
 | fever | Two shooting stars, with an eight-second minimum interval between pairs | 2.48 |
 | over | The wind falls, lamps dim, the fox sleeps and the mist closes in | 4.30 |
 
+## Petals in flight
+
+December 21, 2026. The audit had taken every thrown petal out of the events, and they were missed. Each cue now sends a small flight of its own beside its main effect, from the reserve that was already there. `SAKURA_FLIGHTS` in `sakura-petal-director.js` lists them: at High, 7 petals for a lock, 16 for a hard drop, 26 to 48 for one to three lines, 84 for four and 120 for a perfect clear. Game over has none.
+
+- They leave past the card's edges, wind up round a twist's helix, or (every third petal of a four-line clear, a perfect clear, a streak or a level) fall from the cherries in view.
+- A cue throws only while it holds the stage, so suppressed events add nothing. Flights that follow hard on one another shrink, and other tiers and reduced motion scale the counts.
+- No force fields came back: the petals ride their launch and the wind. Each grows in over 0.16 seconds.
+
 ## Rhythm and budgets
 
 The sky cycles through five hours, advancing one step every 110 seconds. The weather cycles through six states, advancing one step every 84 seconds. Level changes shift the hour. Two slower overlapping wind variations affect the trees, petal drift, cloud light, mist and reflections between these larger changes. The grove, lamps and fox movements vary with the seed.

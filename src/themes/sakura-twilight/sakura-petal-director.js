@@ -4,7 +4,8 @@
  * The world uses perform() to place the selected cue beside the measured
  * board, including its second beat where applicable. Ripple brightness
  * falls with the energy left by previous waves. A live cue never feeds the
- * raw emitters into the petal simulation.
+ * raw emitters into the petal simulation: it throws a small flight of petals
+ * of its own (SAKURA_FLIGHTS), and only while it holds the stage.
  *
  * The lower-level emitter and field controls are still available to the
  * standalone simulation. Both paths use the same camera and surface tests.
@@ -17,6 +18,42 @@ const CLEAR_WINDOW = 0.5;
 const SHOWER_WINDOW = 1.6;
 /** Wind fronts the light rig can bend the garden under at once (SakuraReactions' slots). */
 const FRONTS = 3;
+/** The pool the flights below are counted for (High's); the other tiers throw in proportion. */
+const FLIGHT_PETALS = 2200;
+/** The petals lately thrown that halve the next flight, and how long they count (seconds). */
+const FLIGHT_CROWD = 90;
+const FLIGHT_MEMORY = 2.6;
+
+const flight = (petals, seconds, speed, from = 'side', spread = 0.08) => Object.freeze({
+    petals, seconds, speed, from, spread,
+});
+
+/**
+ * The petals each cue sends flying: how many, over how many seconds (0: at once), how fast they
+ * leave (m/s), where from and how far up and down the card from the event's row (0..1).
+ *   side    out past the card's edge on the event's side
+ *   both    past both edges by turns
+ *   curl    wound up off the grass round the twist's helix
+ *   garden  past both edges, and every third let go by the cherries in view
+ * An accent beside the cue's own effect, never a second one. Game over has none: the air is still.
+ */
+export const SAKURA_FLIGHTS = Object.freeze({
+    lock: flight(7, 0, 3.2),
+    drop: flight(16, 0, 4.6, 'side', 0.12),
+    skip: flight(6, 0, 3.6),
+    clear: flight(26, 0.3, 5.2, 'both', 0.05),
+    double: flight(36, 0.5, 5.6, 'both', 0.08),
+    triple: flight(48, 0.8, 5.8, 'both', 0.14),
+    quad: flight(84, 1, 5.4, 'garden', 0.4),
+    turn: flight(14, 0.24, 2.6, 'curl'),
+    spin: flight(38, 0.7, 3.4, 'curl'),
+    combo: flight(34, 0.9, 4.4, 'both', 0.3),
+    streak: flight(30, 1.2, 4.2, 'garden', 0.3),
+    b2b: flight(44, 0.7, 6, 'both', 0.35),
+    level: flight(40, 2, 3.8, 'garden', 0.35),
+    perfect: flight(120, 2.4, 6, 'garden', 0.45),
+    fever: flight(30, 0.9, 5, 'both', 0.35),
+});
 
 export class SakuraPetalDirector {
     /**
@@ -74,6 +111,9 @@ export class SakuraPetalDirector {
         this.ringLoad = 0;
         this.phrase = 0;
         this.beat = 0;
+        /** The flight under way (how many petals, how many are out) and those lately thrown. */
+        this.flight = { size: 0, thrown: 0 };
+        this.crowd = 0;
     }
 
     /**
@@ -95,6 +135,9 @@ export class SakuraPetalDirector {
         this.ringLoad = 0;
         this.phrase = 0;
         this.beat = 0;
+        this.flight.size = 0;
+        this.flight.thrown = 0;
+        this.crowd = 0;
     }
 
     random() {
@@ -385,6 +428,106 @@ export class SakuraPetalDirector {
         return point.setY(0);
     }
 
+    /**
+     * The lead cue's petals, a few each frame while it holds the stage: a cue that is giving way
+     * throws no more. Flights that follow hard on one another are smaller, like the rings, so
+     * quick play keeps a few petals in the air and never a pink veil.
+     */
+    scatter(frame, side, first) {
+        const plan = SAKURA_FLIGHTS[frame.lead];
+        const { flight: out } = this;
+        if (first) {
+            const share = (this.tier.petals / FLIGHT_PETALS) * (0.32 + 0.68 * frame.motion);
+            out.size = plan ? Math.round((plan.petals * share) / (1 + this.crowd / FLIGHT_CROWD)) : 0;
+            out.thrown = 0;
+        }
+        if (!plan || !this.sim || frame.release < 1) return;
+        const due = Math.floor(out.size * (plan.seconds > 0 ? Math.min(1, frame.age / plan.seconds) : 1));
+        const row = frame.event?.row ?? 0.5;
+        for (; out.thrown < due; out.thrown += 1) {
+            this.crowd += 1;
+            const pace = plan.speed * (0.45 + 0.55 * frame.motion);
+            if (plan.from === 'curl') this.curl(side, pace, out.thrown);
+            else if (plan.from === 'garden' && out.thrown % 3 === 2) this.shed(pace * 0.3);
+            else {
+                const turn = plan.from === 'garden' ? out.thrown % 3 : out.thrown % 2;
+                const way = plan.from !== 'side' && turn === 1 ? -side : side;
+                this.toss(way, row + (this.random() * 2 - 1) * plan.spread, pace);
+            }
+        }
+    }
+
+    /** The open width beside the card on a side, in screen fractions. */
+    room(side) {
+        const { board } = this.stage;
+        return side < 0 ? board.x0 : 1 - board.x1;
+    }
+
+    /** One petal out past the card's edge, up and away over the garden. */
+    toss(side, row, speed) {
+        if (this.room(side) < 0.06) return;
+        const { stage } = this;
+        const from = stage.edge(side, row, SAKURA_STAGE_DEPTH + (this.random() - 0.5) * 2.4, this.point, -0.012);
+        const away = side * speed * (0.45 + 0.85 * this.random());
+        const deep = (this.random() - 0.62) * speed * 0.7;
+        this.sim.spawn(
+            from.x,
+            this.above(from.x, from.y, from.z),
+            from.z,
+            stage.right.x * away - stage.forward.x * deep,
+            0.8 + 2.6 * this.random(),
+            stage.right.z * away - stage.forward.z * deep,
+            (0.4 + 0.25 * this.random()) * this.glow,
+        );
+    }
+
+    /** One petal wound up off the grass beside the card, turning the way the helix does. */
+    curl(side, speed, index) {
+        const room = this.room(side);
+        if (room < 0.06) return;
+        const { stage } = this;
+        const foot = stage.edge(side, 0.21 + this.random() * 0.24, 11, this.point, -Math.min(0.115, room * 0.54));
+        const angle = index * 2.4;
+        const across = Math.cos(angle);
+        const deep = Math.sin(angle);
+        const x = foot.x + stage.right.x * across * 0.7 + stage.forward.x * deep * 0.7;
+        const z = foot.z + stage.right.z * across * 0.7 + stage.forward.z * deep * 0.7;
+        this.sim.spawn(
+            x,
+            this.above(x, foot.y, z),
+            z,
+            (stage.right.x * -deep + stage.forward.x * across) * speed * side,
+            speed * (0.9 + 0.8 * this.random()),
+            (stage.right.z * -deep + stage.forward.z * across) * speed * side,
+            (0.5 + 0.25 * this.random()) * this.glow,
+        );
+    }
+
+    /** One petal let go by a cherry in view (a few tries: most crowns stand out of the frame). */
+    shed(speed) {
+        const { stage, shedPoints } = this;
+        const crowns = shedPoints.length / 3;
+        for (let attempt = 0; attempt < 16 && crowns > 0; attempt += 1) {
+            const pick = Math.floor(this.random() * crowns) * 3;
+            const crown = this.point.set(shedPoints[pick], shedPoints[pick + 1], shedPoints[pick + 2]);
+            const depth = this.foot.copy(crown).sub(stage.origin).dot(stage.forward);
+            const sx = 0.5 + this.foot.dot(stage.right) / (2 * Math.max(0.1, depth) * stage.tanH);
+            const behind = sx > stage.board.x0 && sx < stage.board.x1;
+            if (depth > 4 && depth < 34 && sx > -0.04 && sx < 1.04 && !behind) {
+                this.sim.spawn(
+                    crown.x + (this.random() - 0.5) * 1.6,
+                    crown.y - this.random() * 0.8,
+                    crown.z + (this.random() - 0.5) * 1.6,
+                    (this.random() - 0.5) * 2 * speed,
+                    -0.3 - 0.9 * this.random(),
+                    (this.random() - 0.5) * 2 * speed,
+                    (0.35 + 0.25 * this.random()) * this.glow,
+                );
+                return;
+            }
+        }
+    }
+
     /** Only the selected cue may launch anything. All other movement is an envelope. */
     perform(frame) {
         const {
@@ -403,6 +546,7 @@ export class SakuraPetalDirector {
         const room = side < 0 ? stage.board.x0 : 1 - stage.board.x1;
         const reach = Math.min(1, room * 3.9);
         const strength = (0.32 + motion * 0.68) * reach;
+        this.scatter(frame, side, first);
         // A second crest follows the first. Both rings are on water, clear of the board.
         if (lead === 'double' && (first || (this.beat === 1 && age >= 0.31))) {
             const place = this.waterPoint(first ? side : -side, 0.096, 23);
@@ -452,7 +596,10 @@ export class SakuraPetalDirector {
     apply(frame = {}, dt = 0, wind = { x: 1, z: 0, strength: 0.3 }) {
         const { fields, stage } = this;
         fields.length = 0;
-        if (Number.isFinite(dt) && dt > 0) this.ringLoad *= Math.exp(-dt / 1.2);
+        if (Number.isFinite(dt) && dt > 0) {
+            this.ringLoad *= Math.exp(-dt / 1.2);
+            this.crowd *= Math.exp(-dt / FLIGHT_MEMORY);
+        }
         const level = Number.isFinite(frame.level) ? Math.max(0, Math.min(1, frame.level)) : 0;
         this.calm = 1 - 0.45 * level;
         this.glow = 1 - 0.35 * level;
