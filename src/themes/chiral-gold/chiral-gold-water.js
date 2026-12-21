@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — the black water.
+ * The black water, its reflections and incoming waves.
  *
  * The hall's floor is a sheet of still water over black glass. On the showcase tiers everything
  * that stands in it stands in it twice: a planar reflector() renders the hall from the mirrored
@@ -18,6 +18,7 @@ import * as THREE from 'three/webgpu';
 import {
     Fn,
     If,
+    Loop,
     abs,
     cameraPosition,
     clamp,
@@ -40,10 +41,6 @@ import {
 } from 'three/tsl';
 import {
     HELIX,
-    RIPPLE_FADE,
-    RIPPLE_REACH,
-    RIPPLE_SLOTS,
-    RIPPLE_TAU,
     STAGE,
     SURGE_FADE,
     SURGE_SLOTS,
@@ -95,7 +92,7 @@ export function createWater(u, opts = {}) {
         // seconds once the hands rest (u.play.w).
         const swell = u.audio.x.mul(0.5).add(0.55).mul(u.play.w.add(1.0));
         // (Calmer than it was: a stronger swell broke the towers' reflections into heat haze.)
-        const slope = nA.rg.sub(0.5).mul(0.085).add(nB.gb.sub(0.5).mul(0.022)).mul(swell)
+        const slope = nA.rg.sub(0.5).mul(0.044).add(nB.gb.sub(0.5).mul(0.026)).mul(swell)
             .toVar();
 
         // The towers stir it: slow rings leaving each foot, each crest catching the core's light,
@@ -113,14 +110,14 @@ export function createWater(u, opts = {}) {
             const hot = u.heat.mul(0.6).add(0.4).add(flare.mul(0.6));
             // The core's light lying on the water round the foot.
             const pool = exp(d.mul(d).mul(-0.3)).mul(u.heat.mul(0.4).add(0.045).add(flare.mul(0.25)));
-            light.addAssign(u.glow.mul(pool).mul(0.5));
+            light.addAssign(u.glow.mul(pool).mul(0.36));
             // Crests of the stirred rings, fine lines of the core's light going out.
             const crest = pow(sin(phase).mul(0.5).add(0.5), 14.0).mul(reachOut)
                 .mul(smoothstep(0.6, 1.4, d.div(u.helixScale)));
-            light.addAssign(u.glow.mul(crest).mul(hot).mul(0.05));
+            light.addAssign(u.glow.mul(crest).mul(hot).mul(0.12));
             // Where the braid goes into the water (the ribbons wind at about one radius).
             const rim = d.div(u.helixScale).sub(HELIX.radius * 0.95);
-            light.addAssign(u.glow.mul(exp(rim.mul(rim).mul(-60.0))).mul(hot).mul(0.06));
+            light.addAssign(u.glow.mul(exp(rim.mul(rim).mul(-145.0))).mul(hot).mul(0.19));
             // The beam's landing: the oval where it meets the surface.
             if (beams) {
                 const f = beamFrame(u, side);
@@ -138,21 +135,20 @@ export function createWater(u, opts = {}) {
         }
 
         // Rings dropped by the board.
-        for (let i = 0; i < RIPPLE_SLOTS; i++) {
-            const A = u.rippleA[i];
-            const age = t.sub(A.z);
-            const radius = float(RIPPLE_REACH).mul(float(1.0).sub(exp(age.div(-RIPPLE_TAU))));
+        Loop(u.rippleCount, ({ i }) => {
+            const A = u.rings.element(i);
+            const radius = A.z;
             const o = st.sub(A.xy);
             const d = length(o);
             const x = d.sub(radius);
-            const env = exp(age.mul(-RIPPLE_FADE)).mul(step(0.0, age)).mul(A.w);
+            const env = A.w;
             const wave = sin(x.mul(5.6)).mul(exp(x.mul(x).mul(-0.42))).mul(env);
             slope.addAssign(o.div(max(d, 1e-3)).mul(wave).mul(0.1));
-            const crest = cgBell(x.div(0.2))
-                .add(cgBell(x.add(1.12).div(0.28)).mul(0.42))
-                .add(cgBell(x.add(2.24).div(0.34)).mul(0.18));
-            light.addAssign(u.rippleC[i].mul(crest.mul(env)).mul(1.15));
-        }
+            const crest = cgBell(x.div(0.128))
+                .add(cgBell(x.add(0.37).div(0.105)).mul(0.32))
+                .add(cgBell(x.add(1.16).div(0.24)).mul(0.12));
+            light.addAssign(u.tints.element(i).xyz.mul(crest.mul(env)).mul(nB.r.add(0.27)));
+        });
 
         // The clears' surges: straight fronts running out to both sides, one crest per line. Each
         // slot is its own front (a cascade sends one after another, each faster than the last);
@@ -196,14 +192,16 @@ export function createWater(u, opts = {}) {
         const rough = length(slope).toVar();
         if (reflection) {
             // Far water is seen edge-on: its slope shifts the mirror less on screen.
-            const reach = float(1.0).div(dist.mul(0.07).add(1.0));
+            const reach = float(1.0).div(dist.mul(0.07).add(1.0).add(rough.mul(10.0)));
             const ruv = screenUV.flipX().add(vec2(slope.x, slope.y.mul(1.7)).mul(reach).mul(0.16)).toVar();
             // A floor of blur: the thin wires alias into dotted lines in the half-size mirror, and
             // water never returns a perfectly sharp image.
-            const lod = rough.mul(11.0).add(1.25);
+            // A crisp contact at the feet that breaks into short horizontal glints
+            // toward the viewer. Keep the mirror legible during overlapping rings.
+            const lod = rough.mul(6.7).add(smoothstep(0.0, 8.0, p.z).mul(0.58)).add(0.43);
             if (taps >= 3) {
                 // Moving water drags a light down the line of sight.
-                const run = rough.mul(0.09).add(0.002);
+                const run = rough.mul(0.075).add(0.0012);
                 const jitter = nB.a.sub(0.5).mul(run).mul(0.7);
                 const tap = (o) => reflection.sample(ruv.add(vec2(0.0, run.mul(o).add(jitter)))).level(lod).rgb;
                 mirror.assign(tap(0).mul(0.46).add(tap(1.5).add(tap(-1.5)).mul(0.27)));
@@ -221,33 +219,50 @@ export function createWater(u, opts = {}) {
             const span = float(HELIX.radius * 1.1).mul(u.helixScale);
             const column = (side, flare) => {
                 const dx = hx.sub(u.helixX.mul(side)).div(span);
-                const body = exp(dx.mul(dx).mul(-1.4)).mul(step(0.0, hy)).mul(float(1.0).sub(smoothstep(7.0, 13.0, hy)));
-                // The braid, read as the column's light swelling and thinning with height.
-                const bands = sin(hy.mul(2.1).sub(t.mul(0.22)).add(side * 0.8)).mul(0.5).add(0.5);
-                return body.mul(bands.mul(0.55).add(0.3)).mul(u.heat.mul(1.0).add(0.55).add(flare.mul(0.8)));
+                const body = exp(dx.mul(dx).mul(-1.4)).mul(step(0.0, hy))
+                    .mul(float(1.0).sub(smoothstep(7.0, 13.0, hy)));
+                // The three projected ribbon centres in the same rotating frame
+                // as the metal, softened by a little lateral refraction.
+                const turn = hy.div(u.reflectedPose.z).sub(HELIX.bottom)
+                    .mul((Math.PI * 2 * HELIX.turns) / (HELIX.top - HELIX.bottom)).sub(u.reflectedPose.y);
+                const x = dx.mul(side).add(slope.x.mul(1.35));
+                const strand = (offset) => {
+                    const d = x.sub(sin(turn.add(offset)).mul(0.72));
+                    return exp(d.mul(d).mul(-16));
+                };
+                const braid = strand(Math.PI / 2).add(strand((7 * Math.PI) / 6).mul(0.8))
+                    .add(strand((11 * Math.PI) / 6).mul(0.6));
+                return body.mul(braid.mul(1.42).add(0.11)).mul(u.heat.add(0.74).add(flare.mul(0.8)));
             };
-            const towers = column(-1, u.flare.x).add(column(1, u.flare.y));
+            const towers = column(-1, u.flare.x).add(column(1, u.flare.y)).mul(ahead);
             // And on to the plane the great ring stands in.
             const ringT = p.z.sub(STAGE.ring.z).div(max(R.z.negate(), 1e-3));
             const rx = p.x.add(R.x.mul(ringT));
             const ry = R.y.mul(ringT).sub(STAGE.ring.y);
-            const ringScale = clamp(u.helixX.div(6.8), 0.35, 1.15);
+            const ringScale = u.reflectedPose.x;
             const off = length(vec2(rx, ry)).sub(ringScale.mul(STAGE.ring.radius));
-            const hoop = exp(off.mul(off).mul(-5.0)).mul(step(-STAGE.ring.y, ry));
-            mirror.assign(u.alloyA.mul(towers.mul(0.55).add(hoop.mul(0.22))).mul(ahead).mul(u.emit).add(hallSky(u, R)));
+            const hoop = exp(off.mul(off).mul(-18.0)).mul(step(0, ringT));
+            mirror.assign(u.alloyA.mul(towers.mul(0.55).add(hoop.mul(0.27))).mul(u.emit).add(hallSky(u, R)));
         }
 
-        const body = vec3(0.0016, 0.0012, 0.0009);
+        // A broken path to each light on the far shore. Sample in world space so
+        // individual highlights stay put through camera kicks and changes of FOV.
+        const streak = u.noise(st.mul(vec2(0.26, 0.64)).add(vec2(t.mul(0.003), t.mul(0.021))));
+        const source = abs(V.x.div(max(length(V.xz), 0.001))).sub(u.sky.z).add(nA.g.sub(0.5).mul(0.09));
+        const trail = exp(source.mul(source).mul(-170.0)).mul(exp(V.y.mul(7.5)));
+        const glitter = smoothstep(0.47, 0.73, streak.r.mul(0.84).add(nB.b.mul(0.16)));
+        light.addAssign(u.glow.mul(vec3(1, 0.71, 0.35)).mul(trail).mul(glitter.mul(0.52).add(0.019)));
+        const body = vec3(0.00048, 0.00068, 0.0016);
         const col = body.mul(float(1.0).sub(fres)).add(mirror.mul(fres)).add(light.mul(u.emit)).toVar();
         // The far water goes into the dark the hall ends in.
         const far = smoothstep(55.0, 190.0, dist);
-        return mix(col, hallSky(u, vec3(V.x, 0.0, V.z).normalize()), far);
+        return mix(col, hallSky(u, V), far);
     })();
 
     const geometry = new THREE.PlaneGeometry(560, 420, 1, 1);
     geometry.rotateX(-Math.PI / 2);
     geometry.translate(0, 0, -170);
-    const part = cgPart('ChiralGoldWater', geometry, material, -10, false);
+    const part = cgPart('ChiralGoldWater', geometry, material, 7, false);
     part.mesh.matrixAutoUpdate = false;
     part.reflection = reflection;
     part.reflectorTarget = reflection ? reflection.target : null;

@@ -1,5 +1,86 @@
 # Chiral Gold — the two towers and the black water
 
+## December 2026 review and revision
+
+The October record below describes the starting point. The December pass keeps the
+opposite winding of the towers, the studio reflections, the rising alloy transitions,
+the row-height cues and the gold leaf. The comparison used the same view at 12 seconds
+and separate solo runs after five drops.
+
+### What changed and why
+
+| Area | Finding | Revision |
+| --- | --- | --- |
+| Ribbons | The brightest strips merged into broad yellow patches. | Broader folds, dark reflective facets, a fine reeded inlay and edge highlights give the gold a readable cross-section as it turns. |
+| Wire and beads | The wire turned in step with the ribbon, obscuring the depth of the braid. | Each cage slips relative to its tower. The beads, their lights and small star glints follow the same changing path. |
+| Arches | Three plain hoops left the apex empty. | A double-threaded inner band, graduated rays, lozenges and a faceted star crown the opening. The ornaments share a mesh. |
+| Atmosphere | Brown light filled the deepest shadows. Large foreground discs drew attention into the play area. | Cooler blacks, fine dust in drifting waves, restrained bokeh, moving curtains and two low horizon lights leave the centre dim. |
+| Floor | Blur hid the metal, and the low-cost reflection could cut off the hoop. | Tighter reflections, narrow glints, subtle concentric waves and a corrected analytic fallback follow the pose above the water. |
+| Glow | Bright pulses washed across nearby surfaces. | More selective glare and restrained colour fringing preserve the edges of the wire and the dark board. |
+| UI | Similar amber pieces, violet panels and a translucent board made busy moments harder to read. | Distinct piece hues, an opaque-looking dark well, a gold-edged queue and score panel, and a dark ground under the chain count. The solo styling yields to danger states and specialised boards. |
+| Motion | Repeated hits could spin both towers too fast. | The ring and towers ease toward speed limits. Overlapping twists carry through while the pending rotation stays bounded. Reduced motion damps the new drift, turns and figures. |
+
+The five alloys now colour the sky and its reflection as well as the sculpture.
+The 100-second world clock and level steps remain shared with the game. Between
+changes, the curtains, horizon lights, glints and wire move at different rates.
+The meshes and shaders follow the measured board margins, tower winding and current
+quality tier. They need no new model or texture downloads.
+
+The picker disc uses a fresh 512 × 512 transparent render of the left tower
+at `t=63&quality=Ultra&icon=1`. Its centred view uses
+`scale(1.235) translate(5%, 0)` with contrast 1.06, saturation 1.09 and brightness
+1.06. The PNG master feeds both the AVIF runtime bake and the generated Odyssey
+passage palette. Only the files under `src` are needed in this revision.
+
+### Gameplay cues
+
+Several clear sizes previously shared a silhouette, and hard drops mostly amplified
+the ordinary lock. The line cue still originates at the actual cleared row. The extra
+figures sit to either side of the well.
+
+| Trigger | Visual cue |
+| --- | --- |
+| Lock | Piece-coloured sparks travel to the towers and a ripple spreads on the floor. |
+| Hard drop | Two plumb lines descend and skip out across the mirror. |
+| Single, double, triple | A clean row sweep, crossing arcs, then three branches of light. |
+| Quad | A pause, a fan from each foot, ascending braids of gold leaf, then falling flakes. |
+| Spin and twist clear | A tight curl for a spin without a clear, paired scrolls for a twist clear. |
+| Cascade | Successive scalloped arcs follow the depth of the wave. |
+| Combo and break | Rising threads frame the count. Falling trails accompany the break. |
+| Back-to-back | Interlocking loops and travelling light open at the shoulders of the arch. |
+| Level | A stepped fountain accompanies the next alloy. |
+| Perfect clear | Two feathered wings unfold and stars travel down the crown. A delayed perfect-clear signal adds the finale without repeating the initial pause and camera movement. |
+
+A bounded instanced strip mesh draws up to 88 curves, or 48 on lighter tiers.
+New strokes reuse expired and fading slots before competing with longer figures.
+The world packs active ripple and pulse data so empty slots cost no shader loop
+iterations. Unit coverage includes both shader languages, the analytic and planar
+reflection paths, event shapes, burst limits, wire alignment and clock seeks.
+
+### Reproducing the review
+
+Open `/playground.html?effect=chiral-gold&maxFps=30&hud=0` and append one of the following options.
+
+- `&t=12` gives the reference view.
+  Use 145, 256, 322 or 450 seconds for rose, white, green and red gold.
+- `&demo=1` runs the 34-second event sequence.
+- `&t=12&event=perfect&eventAge=1.55`
+  shows the wing spread. Use `event=crown` for the late signal.
+- Append `&forceWebGL=1`, `&quality=Minimal` or `&reduced=1` for individual comparisons.
+
+Chrome screenshots covered all five alloys, the event cues, Minimal through Extreme,
+WebGPU and forced WebGL2, including 390 × 844 browser viewports. In the actual solo
+game, the peak-brightness check triggered the perfect-clear effect over an occupied
+board to keep the pieces and ghost visible for inspection.
+
+On the local NVIDIA Blackwell adapter, a 21.6-second High playground sample at
+1280 × 720 with the 30 fps cap measured 34.3 ms median and 38.0 ms p95 frame
+intervals. Median CPU time was 1.9 ms and p95 was 2.7 ms. The short original sample
+was 34.4 ms median and 38.2 ms p95 at the same cap. These are local pacing checks.
+Physical phones, uncapped frame rates and live multiplayer sessions remain unmeasured.
+
+## October 2026 implementation record
+
 Implemented 2026-10-05 on `feature/chiral-gold-masterpiece`, with Three.js 0.186.1. A
 from-scratch rebuild: it replaces the earlier theme in full (the 4,000-line theme class and its
 WebGL twin, the sculpture, the compute particle systems, the GLSL shaders, the post stack, the
@@ -54,21 +135,23 @@ lock lands under its own board, and the hall takes the heat of the longest chain
 
 ## How it is built
 
-| File | Role |
+Each module follows the pattern `chiral-gold-<module>.js` in the theme directory.
+
+| Module | Role |
 | --- | --- |
-| `chiral-gold-core.js` | Three-free constants and maths shared by the choreography, the shaders and the tests: the stage, the towers' curves, slot counts and timings, the alloys, heat for a chain. |
-| `chiral-gold-tsl.js` | Hashes, the baked noise texture, the baked studio, the shared uniforms, the additive material and the instanced quad and strip. |
-| `chiral-gold-helix.js` | The towers: ribbon and wire geometry, the gold, the beads, the core. |
-| `chiral-gold-ring.js` | The great ring: three nested torcs, their comets and their tumble. |
-| `chiral-gold-water.js` | The water: the planar mirror, the swell, rings, the clear's front, the gilding. |
-| `chiral-gold-atmosphere.js` | The dark the hall ends in, the shafts of lit air over the towers, the dust. |
-| `chiral-gold-fx.js` | Sparks, leaf, blades, flares, the four-line braid, the tally. |
-| `chiral-gold-world.js` | Owns the uniforms, the parts, the camera rig and the choreography. Shared with the playground effect, so what is iterated there ships. |
-| `chiral-gold-director.js` | Renderer-free: stages bus events per player and resolves one lock and one clear per frame. |
-| `chiral-gold-composition.js` | Three-free: reads the live card, board and HUD rects, maps board columns and rows onto the screen, and places the towers in the room the cards leave. |
-| `chiral-gold-post.js` | One scene pass, bloom, and one output pass. |
-| `chiral-gold-quality.js` | The content tiers. |
-| `chiral-gold-theme.js` | Lifecycle, renderer selection, settings, layout watch, audio levels, GPU-loss recovery, capture flags. |
+| `core` | Three-free constants and maths shared by the choreography, the shaders and the tests: the stage, the towers' curves, slot counts and timings, the alloys, heat for a chain. |
+| `tsl` | Hashes, the baked noise texture, the baked studio, the shared uniforms, the additive material and the instanced quad and strip. |
+| `helix` | The towers: ribbon and wire geometry, the gold, the beads, the core. |
+| `ring` | The great ring: three nested torcs, their comets and their tumble. |
+| `water` | The water: the planar mirror, the swell, rings, the clear's front, the gilding. |
+| `atmosphere` | The dark the hall ends in, the shafts of lit air over the towers, the dust. |
+| `fx` | Sparks, leaf, blades, flares, the four-line braid, the tally. |
+| `world` | Owns the uniforms, the parts, the camera rig and the choreography. Shared with the playground effect, so what is iterated there ships. |
+| `director` | Renderer-free: stages bus events per player and resolves one lock and one clear per frame. |
+| `composition` | Three-free: reads the live card, board and HUD rects, maps board columns and rows onto the screen, and places the towers in the room the cards leave. |
+| `post` | One scene pass, bloom, and one output pass. |
+| `quality` | The content tiers. |
+| `theme` | Lifecycle, renderer selection, settings, layout watch, audio levels, GPU-loss recovery, capture flags. |
 
 Techniques worth knowing before changing it:
 

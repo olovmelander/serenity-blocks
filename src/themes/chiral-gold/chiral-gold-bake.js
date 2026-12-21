@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — the CPU bakes (three-free).
+ * CPU texture bakes without a Three.js dependency.
  *
  * The tileable noise and the studio the gold reflects are pure functions of their seed and size,
  * kept in the shared bake cache. A first visit bakes them in a module Worker
@@ -104,10 +104,10 @@ function computeNoise(seed, size) {
  */
 export const STUDIO_LIGHTS = Object.freeze([
     {
-        az: -38, el: 34, w: 28, h: 18, rgb: [5.4, 5.0, 4.4],
+        az: -38, el: 34, w: 20, h: 16, rgb: [6.8, 6.45, 5.9],
     }, // key
     {
-        az: 52, el: 12, w: 15, h: 24, rgb: [1.3, 1.15, 0.95],
+        az: 52, el: 12, w: 15, h: 24, rgb: [1.7, 1.63, 1.9],
     }, // fill
     {
         az: -96, el: 18, w: 2.6, h: 50, rgb: [13, 12, 10.6],
@@ -118,6 +118,12 @@ export const STUDIO_LIGHTS = Object.freeze([
     {
         az: 0, el: 88, w: 20, h: 20, rgb: [2.6, 2.35, 1.95],
     }, // overhead
+    {
+        az: 24, el: -20, w: 2.4, h: 35, rgb: [6, 5.4, 4.8],
+    }, // narrow reflected strip across the downward faces
+    {
+        az: -122, el: -12, w: 12, h: 17, rgb: [1.05, 1.48, 2.9],
+    }, // cool edge from the dark side of the hall
     {
         az: -152, el: 26, w: 5, h: 18, rgb: [7, 6.6, 6.0],
     }, // rim, left
@@ -194,9 +200,9 @@ function computeStudio(width, seed) {
             const dx = cl * Math.cos(lon);
             const dz = cl * Math.sin(lon);
             const front = Math.max(0, dz) * room;
-            let r = br + front * 0.26;
-            let g = bg + front * 0.2;
-            let b = bb + front * 0.14;
+            let r = br + front * 0.14;
+            let g = bg + front * 0.084;
+            let b = bb + front * 0.046;
             for (let k = 0; k < lights.length; k++) {
                 const L = lights[k];
                 const d = dx * L.f[0] + dy * L.f[1] + dz * L.f[2];

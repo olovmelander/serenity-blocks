@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — constants and CPU maths shared by the choreography, the shaders and the tests.
+ * Constants and CPU maths shared by the choreography, shaders and tests.
  * Three-free: the director, the composition and their tests import only this.
  *
  * The hall (metres, y up): still black water at y = 0. Two towers of braided gold stand in it,
@@ -35,10 +35,10 @@ export const HELIX = Object.freeze({
     turns: 2.35,
     ribbons: 3,
     /** Half-widths of the three ribbons (the braid is not regular). */
-    halfWidth: Object.freeze([0.42, 0.33, 0.25]),
+    halfWidth: Object.freeze([0.487, 0.381, 0.273]),
     halfThickness: 0.034,
     /** How far the axis itself wanders (a slow S), as a fraction of the radius. */
-    sway: 0.2,
+    sway: 0.245,
     /** The wires swing out in long loops: their widest reach, their turns, how often they swell. */
     wireRadius: 1.95,
     wireTurns: 1.7,
@@ -178,13 +178,13 @@ export function bandsForCombo(combo) {
 export const ALLOYS = Object.freeze([
     Object.freeze({
         name: 'fine gold',
-        ribbons: Object.freeze([[1.0, 0.64, 0.22], [1.0, 0.54, 0.25], [1.0, 0.75, 0.4]]),
+        ribbons: Object.freeze([[1.0, 0.61, 0.152], [1.0, 0.432, 0.16], [1.0, 0.79, 0.47]]),
         glow: Object.freeze([1.0, 0.6, 0.18]),
     }),
     Object.freeze({
         name: 'rose gold',
-        ribbons: Object.freeze([[1.0, 0.5, 0.36], [1.0, 0.64, 0.22], [1.0, 0.68, 0.54]]),
-        glow: Object.freeze([1.0, 0.48, 0.3]),
+        ribbons: Object.freeze([[1.0, 0.35, 0.27], [1.0, 0.62, 0.19], [1.0, 0.63, 0.6]]),
+        glow: Object.freeze([1.0, 0.36, 0.28]),
     }),
     Object.freeze({
         name: 'white gold',
@@ -193,14 +193,24 @@ export const ALLOYS = Object.freeze([
     }),
     Object.freeze({
         name: 'green gold',
-        ribbons: Object.freeze([[0.9, 0.78, 0.26], [1.0, 0.64, 0.22], [0.84, 0.88, 0.5]]),
+        ribbons: Object.freeze([[0.92, 0.8, 0.24], [1.0, 0.6, 0.18], [0.8, 0.96, 0.67]]),
         glow: Object.freeze([0.9, 0.75, 0.22]),
     }),
     Object.freeze({
         name: 'red gold',
-        ribbons: Object.freeze([[1.0, 0.42, 0.2], [1.0, 0.62, 0.24], [1.0, 0.56, 0.36]]),
+        ribbons: Object.freeze([[1.0, 0.29, 0.12], [1.0, 0.6, 0.17], [1.0, 0.44, 0.26]]),
         glow: Object.freeze([1.0, 0.4, 0.16]),
     }),
+]);
+
+// The lacquer behind each alloy. Reflected in the water and mixed across the same
+// moving pour as the glow. These are linear colours at the brightest folds of the silk.
+export const SILK = Object.freeze([
+    [0.014, 0.03, 0.081], // midnight sapphire
+    [0.076, 0.013, 0.049], // wine
+    [0.023, 0.055, 0.091], // moonlight
+    [0.004, 0.055, 0.052], // malachite
+    [0.062, 0.014, 0.021], // garnet
 ]);
 
 export const alloyForLevel = (level) => ALLOYS[(Math.max(1, Math.round(level || 1)) - 1) % ALLOYS.length];

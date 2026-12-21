@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — the two towers.
+ * Ribbon surfaces, wire cages and travelling lights on the two towers.
  *
  * Each tower is a braid of three broad gold ribbons wound one way round a glowing core, inside a
  * cage of fine wire wound the other way, with beads of gold sliding along the wires. The left
@@ -18,6 +18,8 @@
 
 import * as THREE from 'three/webgpu';
 import {
+    Fn,
+    Loop,
     abs,
     attribute,
     cos,
@@ -25,9 +27,11 @@ import {
     exp,
     float,
     fract,
+    fwidth,
     max,
     min,
     mix,
+    modelWorldMatrix,
     normalLocal,
     normalView,
     normalize,
@@ -42,17 +46,18 @@ import {
     varying,
     vec2,
     vec3,
+    vec4,
     pow2,
 } from 'three/tsl';
 import {
     HELIX,
-    PULSE_FADE,
-    PULSE_SLOTS,
-    PULSE_SPEED,
     PULSE_WIDTH,
     TAU,
     cgBell,
     cgGoldMaterial,
+    cgClip,
+    cgFxMaterial,
+    cgQuadGeometry,
     cgPart,
     helixHeight,
     mulberry32,
@@ -112,7 +117,7 @@ export function buildRibbonGeometry(segments, hand = 1) {
             const radial = norm([out[0] - tangent[0] * along, -tangent[1] * along, out[2] - tangent[2] * along]);
             const around = cross(tangent, radial);
             // The band rolls about its own length: now flat against the tower, now on edge.
-            const roll = TAU * 0.74 * s + k * 1.35;
+            const roll = TAU * 0.74 * s + k * 1.35 + Math.sin(s * TAU * 1.9 + k * 2.4) * 0.25;
             const cr = Math.cos(roll);
             const sr = Math.sin(roll);
             const wide = [
@@ -186,7 +191,7 @@ export function buildWireGeometry(segments, wires, hand = 1) {
     const eps = 0.5 / segments;
     for (let w = 0; w < wires; w++) {
         const base = v;
-        const gauge = 0.009 + rand() * 0.008;
+        const gauge = 0.0105 + rand() * 0.009;
         for (let i = 0; i <= segments; i++) {
             const s = i / segments;
             const c = wirePoint(s, w, wires, 1);
@@ -239,20 +244,19 @@ export function buildWireGeometry(segments, wires, hand = 1) {
  * the tower's side (a node: the per-object `u.hand`).
  */
 function pulseBand(u, hand, y) {
-    let band = float(0.0);
-    for (let i = 0; i < PULSE_SLOTS; i++) {
-        const A = u.pulseA[i];
-        const age = u.time.sub(A.y);
-        // Two fronts leave the struck height, one climbing, one sinking.
-        const d = abs(y.sub(A.x)).sub(age.mul(PULSE_SPEED));
-        const mine = step(-0.5, A.w.mul(hand));
-        const env = exp(age.mul(-PULSE_FADE)).mul(step(0.0, age)).mul(A.z).mul(mine);
-        // A hard leading edge with a soft wake behind it.
-        const front = cgBell(d.div(PULSE_WIDTH)).add(cgBell(d.add(PULSE_WIDTH * 1.6).div(PULSE_WIDTH * 2.6)).mul(0.3));
-        band = band.add(front.mul(env));
-    }
-    // Several pulses crossing do not add up to a white-out.
-    return min(band, 1.5);
+    return Fn(() => {
+        const total = float(0).toVar();
+        const height = y.toVar();
+        Loop(u.pulseCount, ({ i }) => {
+            const a = u.pulses.element(i);
+            const d = abs(height.sub(a.x)).sub(a.y);
+            const mine = step(-0.5, a.w.mul(hand));
+            const front = cgBell(d.div(PULSE_WIDTH));
+            const wake = cgBell(d.add(PULSE_WIDTH * 1.6).div(PULSE_WIDTH * 2.6));
+            total.addAssign(front.add(wake.mul(0.3)).mul(a.z).mul(mine));
+        });
+        return min(total, 1.5);
+    })();
 }
 
 /**
@@ -287,7 +291,7 @@ export function createGoldMaterial(u, { wire = false } = {}) {
     const cloud = u.noise(st.mul(vec2(0.045, 0.31))).g;
     const roughness = wire
         ? float(0.16).add(brush.mul(0.1))
-        : float(0.1).add(brush.mul(0.15)).add(cloud.mul(0.08));
+        : float(0.081).add(brush.mul(0.106)).add(cloud.mul(0.066));
 
     // ── What the gold gives off itself ──
     // The core lights the faces turned toward it; the chain's heat turns it up.
@@ -324,7 +328,29 @@ export function createGoldMaterial(u, { wire = false } = {}) {
     const gold = mix(lit, lit.mul(0.25).add(molten), inside)
         .add(mix(u.glow, vec3(1.0, 0.9, 0.7), 0.45).mul(meniscus).mul(fire).mul(wire ? 1.2 : 2.4)
             .mul(step(-50.0, fillY)));
-    material.colorNode = gold.add(hearth.add(pulse).add(held).mul(u.emit));
+    // A travelling highlight picks out the opposed lay of the two spirals.
+    const chase = sin(st.x.mul(wire ? 1.72 : 0.93).sub(u.time.mul(1.28)).add(braid.mul(2.1)));
+    const shine = smoothstep(0.72, 1, chase).mul(0.67).add(0.13).add(u.heat.mul(0.58));
+    const edgeGold = mix(u.alloyC, vec3(1.0, 0.89, 0.61), 0.38).mul(shine).mul(u.emit);
+    const base = gold.add(hearth.add(pulse).add(held).mul(u.emit));
+    if (wire) {
+        material.colorNode = base.add(edgeGold.mul(0.54));
+    } else {
+        // A polished double border inset into the broad faces, separated by a dark
+        // channel. Integrate the fine reed across a pixel when the band turns edge on.
+        const width = abs(cos(st.y.mul(TAU)));
+        const aa = fwidth(width).clamp(0.009, 0.3);
+        const lineAt = (offset, half) => {
+            const d = abs(width.sub(offset));
+            return float(1).sub(smoothstep(half, aa.add(half), d)).mul(float(half).div(aa.add(half)));
+        };
+        const lip = lineAt(0.805, 0.038);
+        const reed = lineAt(0.66, 0.018);
+        const groove = lineAt(0.745, 0.097);
+        const gilding = lip.mul(1.8).add(reed).add(rim.mul(0.78));
+        const engraving = base.mul(float(1).sub(groove.mul(0.81)));
+        material.colorNode = engraving.add(edgeGold.mul(gilding).mul(1.55));
+    }
 
     // The ribbons swell as a pulse passes.
     const swell = band.mul(wire ? 0.035 : 0.07).add(flare.mul(0.02));
@@ -357,13 +383,22 @@ export function createBeads(u, hand, count, wires) {
     geometry.instanceCount = count;
 
     const part = cgPart(`ChiralGoldBeads${hand < 0 ? 'L' : 'R'}`, geometry, beadMaterial(u, wires), 2, true);
+    // The lens glints see the same beads and the same swell as the metal.
+    // They belong to the main eye only and cost one instanced draw per side.
+    const stars = cgQuadGeometry(count, { aBead: [data, 4] });
+    const flare = cgPart('ChiralGoldBeadLights', stars, beadMaterial(u, wires, true), 43, false);
+    flare.mesh.userData.cgHand = hand;
+    flare.mesh.layers.set(1);
+    part.mesh.add(flare.mesh);
+    part.glints = flare;
     part.dispose = () => sphere.dispose();
     return part;
 }
 
 /** The beads' gold: one material for both towers (`u.hand` per object), made once per hall. */
-function beadMaterial(u, wires) {
-    if (u.shared.beads) return u.shared.beads;
+function beadMaterial(u, wires, glints = false) {
+    const key = glints ? 'beadLights' : 'beads';
+    if (u.shared[key]) return u.shared[key];
     const { hand } = u;
     const bead = attribute('aBead', 'vec4');
     const s = fract(bead.y.add(bead.z.mul(u.time)));
@@ -382,14 +417,40 @@ function beadMaterial(u, wires) {
     const band = varying(pulseBand(u, hand, centre.y), 'cgBeadBand');
     const size = bead.w.mul(ends).mul(band.mul(0.8).add(1.0));
 
-    const material = cgGoldMaterial('ChiralGoldBeads');
-    u.shared.beads = material;
     const flare = mix(u.flare.y, u.flare.x, step(hand, 0.0));
-    const glow = mix(u.glow, vec3(1.0, 0.93, 0.78), 0.5)
-        .mul(band.mul(5.0).add(flare.mul(0.6)).add(u.heat.mul(0.3)))
+    const beat = sin(u.time.mul(1.54).add(bead.y.mul(52)).add(centre.y.mul(1.8)));
+    const fire = smoothstep(0.77, 1.0, beat);
+    const swell = band.mul(0.035).add(flare.mul(0.02));
+    const at = centre.add(vec3(centre.x, 0, centre.z).mul(swell));
+    if (glints) {
+        const star = cgFxMaterial('ChiralGoldBeadLights');
+        u.shared[key] = star;
+        const world = modelWorldMatrix.mul(vec4(at, 1)).xyz;
+        const clip = cgClip(world);
+        const intensity = fire.mul(fire).add(band.mul(0.7)).mul(ends).mul(smoothstep(0.03, 0.25, at.y));
+        const radius = bead.w.mul(6.4).mul(u.helixScale).mul(intensity.add(0.4)).mul(u.lens);
+        const shift = positionGeometry.xy.mul(4).mul(radius).mul(u.viewport.y).div(u.viewport);
+        // Bias past the sphere's front surface while retaining ribbon occlusion.
+        const depth = cgClip(world.add(vec3(0, 0, size.mul(u.helixScale).mul(1.05))));
+        star.vertexNode = vec4(clip.xy.add(shift), depth.z.div(depth.w).mul(clip.w), clip.w);
+        const peak = varying(intensity.mul(u.emit).mul(u.sky.w).mul(u.sparkle), 'cgBeadPower');
+        const p = abs(uv().sub(0.5)).mul(2);
+        const ray = exp(min(p.x, p.y).mul(-58)).mul(exp(max(p.x, p.y).mul(-3.2)));
+        const halo = exp(dot(p, p).mul(-12)).mul(0.19);
+        const core = exp(dot(p, p).mul(-200)).mul(3.2);
+        const tint = mix(u.glow, vec3(1, 0.95, 0.78), 0.5);
+        star.colorNode = vec4(tint.mul(ray.mul(1.85).add(halo).add(core)).mul(peak), 0);
+        return star;
+    }
+    const material = cgGoldMaterial('ChiralGoldBeads');
+    u.shared[key] = material;
+    const jewel = abs(dot(normalView, positionViewDirection)).clamp(0, 1);
+    const lens = pow(jewel, 5).mul(fire.mul(4.5).add(0.2)).add(jewel.oneMinus().mul(0.52));
+    const glow = mix(u.glow, vec3(1.0, 0.93, 0.78), 0.55)
+        .mul(band.mul(4.0).add(flare.mul(0.65)).add(u.heat.mul(0.3)).add(lens))
         .mul(u.emit);
     material.colorNode = u.metal(mix(u.alloyA, u.alloyC, step(0.5, fract(bead.x.mul(0.37)))), float(0.07)).add(glow);
-    material.positionNode = positionGeometry.mul(size).add(centre);
+    material.positionNode = positionGeometry.mul(size).add(at);
     return material;
 }
 
@@ -449,7 +510,7 @@ export function createCore(u, hand) {
     halo.name = `ChiralGoldCoreGlow${hand < 0 ? 'L' : 'R'}`;
     halo.fog = false;
     const square = abs(dot(normalView, positionViewDirection));
-    halo.colorNode = u.glow.mul(pow(square, 3.0)).mul(power).mul(0.032).mul(fadeTop)
+    halo.colorNode = u.glow.mul(pow(square, 3.0)).mul(power).mul(0.048).mul(fadeTop)
         .mul(u.emit);
 
     const parts = [
@@ -504,5 +565,8 @@ export function* createTowerSteps(u, hand, tier) {
         part.mesh.userData.cgHand = hand;
         group.add(part.mesh);
     });
-    return { group, parts, hand };
+    const cage = parts.filter((part) => /Wires|Beads/.test(part.mesh.name));
+    return {
+        group, parts, hand, cage,
+    };
 }
