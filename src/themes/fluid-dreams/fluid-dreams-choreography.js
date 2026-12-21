@@ -46,6 +46,7 @@ import {
     DYE_HOLD,
     DYE_SLOTS,
     FLIGHT_TIME,
+    FLUID_PALETTES,
     GROUP_CAPACITY,
     GROUP_COUNT,
     GROUP_HERO,
@@ -236,7 +237,7 @@ export class FluidChoreography {
         /** A run ended: the sea lets everything go on the next frame (its clock is the frame's). */
         this.exhaleDue = false;
         /** The palette of the frame (the fountains stand up in its glow). */
-        this.palette = null;
+        this.palette = FLUID_PALETTES[0];
         /** How hot play runs (src/themes/shared/gameplay-surge.js), and its last reading. */
         this.play = new GameplaySurge();
         this.heat = {
@@ -442,6 +443,28 @@ export class FluidChoreography {
         this._strike(0.25 + n * 0.12 + deeper * 0.03, 0.2 + n * 0.12 + deeper * 0.04, 0);
         this.filmShift += 0.06 * n + 0.03 * deeper;
         if (fountains && (n === 2 || n === 3)) this._fountains(fountains, n, origin);
+        // A single skips across the open sea. In a cascade, successive pairs
+        // chase the crest, even when the previous wave has folded into this one.
+        if (fountains && !this.reducedMotion && (n === 1 || deeper > 0)) {
+            const count = Math.min(3, (n === 1 ? 1 : 0) + deeper);
+            for (let i = 0; i < count; i += 1) {
+                for (let k = 0; k < fountains.length; k += 1) {
+                    const siteAt = fountains[k];
+                    if (!siteAt) continue;
+                    const side = k === 0 ? -1 : 1;
+                    this.emit?.({
+                        kind: 'skip',
+                        x: siteAt[0] + side * i * 0.94,
+                        y: 0.12,
+                        z: siteAt[1] - i * 0.82,
+                        color: i % 2 ? this.palette.inkA : this.palette.glow,
+                        power: 1 + i * 0.2,
+                        dir: [side, -0.4],
+                        delay: hold + 0.08 + i * 0.16,
+                    });
+                }
+            }
+        }
         if (quad) {
             // From cold the sea holds its breath fully; in a fever it barely pauses for it.
             const p = this.plunge;
@@ -541,17 +564,26 @@ export class FluidChoreography {
         if (this.plunge.active || this.reducedMotion) return;
         const [kx, kz] = this.kinSpots[0];
         const ky = this.kinAt ? this.kinAt[1] : this.scene.kin[1];
-        const T = BRIDGE.flight;
         const { hero } = this;
-        const vel = [(hero.x - kx) / T, (hero.y - ky + 0.5 * GRAVITY * T * T) / T, (hero.z - kz) / T];
         for (let i = 0; i < BRIDGE.beads; i += 1) {
+            // Alternating arcs reunite at the heart, on separate beats.
+            const T = BRIDGE.flight - (i % 2) * 0.33;
+            const vel = [(hero.x - kx) / T, (hero.y - ky + 0.5 * GRAVITY * T * T) / T, (hero.z - kz) / T];
             this.emit?.({
-                kind: 'bridge', x: kx, y: ky, z: kz, color: DREAMFIRE, power: 1, vel, life: T, delay: delay + i * BRIDGE.gap,
+                kind: 'bridge',
+                x: kx,
+                y: ky,
+                z: kz,
+                color: i % 2 ? this.palette.glow : DREAMFIRE,
+                power: 1,
+                vel,
+                life: T,
+                delay: delay + i * BRIDGE.gap,
             });
         }
         // the Drop swallows what arrives
-        this._gulp(this.time + delay + T, 0.3);
-        this._strike(0, 0, 0.2, delay + T);
+        this._gulp(this.time + delay + BRIDGE.flight, 0.3);
+        this._strike(0, 0, 0.2, delay + BRIDGE.flight);
     }
 
     /**
@@ -560,7 +592,7 @@ export class FluidChoreography {
      * little lower. They leave no stain (it is the sea's own liquid).
      */
     _fountains(sides, lines, origin) {
-        const tint = this.palette ? mix3([0, 0, 0], this.palette.glow, this.palette.inkC, 0.3) : WHITE;
+        const tint = mix3([0, 0, 0], this.palette.glow, this.palette.inkC, 0.3);
         for (let s = 0; s < sides.length && s < 2; s += 1) {
             const at = sides[s];
             if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) continue;
@@ -569,9 +601,13 @@ export class FluidChoreography {
             const dz = at[1] - origin[1];
             const len = Math.hypot(dx, dz) || 1;
             if (!this._fountainRoom(at[0])) continue;
-            this._jet(at[0], at[1], lines === 3 ? FOUNTAIN.three : FOUNTAIN.two, tint, 0.05, true);
+            const jet = this._jet(at[0], at[1], lines === 3 ? FOUNTAIN.three : FOUNTAIN.two, tint, 0.05, true);
+            jet.lean = (dx / len) * (lines === 3 ? 1.14 : 0.74);
             if (lines === 3 && this._fountainRoom(at[0])) {
-                this._jet(at[0] + (dx / len) * 3.1, at[1] + (dz / len) * 1.2 - 1.6, FOUNTAIN.outer, tint, 0.2, true);
+                const x = at[0] + (dx / len) * 3.1;
+                const z = at[1] + (dz / len) * 1.2 - 1.6;
+                const outer = this._jet(x, z, FOUNTAIN.outer, this.palette.inkA, 0.2, true);
+                outer.lean = -(dx / len) * 1.36;
             }
         }
     }
@@ -613,6 +649,7 @@ export class FluidChoreography {
         jet.power = power;
         jet.group = this._sideOf(x);
         jet.back = false;
+        jet.lean = 0;
         jet.fountain = fountain;
         jet.spray = false;
         return jet;
@@ -990,7 +1027,8 @@ export class FluidChoreography {
         let stemOn = 1;
         let stemFoot = 0.8;
         // (the thread thickens to carry more as play heats)
-        let stemWaist = 0.1 + this.charge * 0.14 + this.surge * 0.12 + level * 0.04 + fever * 0.07;
+        let stemWaist = 0.125 + (1 - scale) * 0.18 + this.charge * 0.14
+            + this.surge * 0.12 + level * 0.04 + fever * 0.07;
         let crownAge = -1;
 
         if (p.active) {
@@ -1128,19 +1166,19 @@ export class FluidChoreography {
             const k = crownAge / PLUNGE.crown;
             const ring = R * (0.8 + 1.05 * (1 - Math.exp(-crownAge * 3.0)));
             const stand = Math.max(0, Math.sin(Math.PI * Math.min(1, crownAge / 1.3))) ** 0.8;
-            const wall = 3.3 * scale * stand;
+            const wall = 3.75 * scale * stand;
             const c = mix3([0, 0, 0], tint, DREAMFIRE, 0.45);
             const flight = crownAge - 0.2;
             for (let j = 0; j < this.crownSpokes; j += 1) {
                 const a = (j / this.crownSpokes) * TAU + 0.26;
-                const wob = 1 + 0.14 * Math.sin(j * 2.4);
+                const wob = 1 + 0.19 * Math.sin(j * 2.4);
                 const cx0 = Math.cos(a);
                 const cz0 = Math.sin(a) * 0.92;
                 const x = p.at[0] + cx0 * ring * wob;
                 const z = p.at[1] + cz0 * ring * wob;
                 // a point of the crown: a foot in the wall, a waist and a tip that leans out as it stands
                 // (it splays: upright fingers of equal girth read as a ring of chessmen)
-                const lean = 1.25 * stand * scale;
+                const lean = 1.64 * stand * scale;
                 this._put(GROUP_HERO, x, wall * 0.24 - 0.45, z, 0.72 * scale * (1 - k * 0.45), c, 0.4 * (1 - k));
                 this._put(
                     GROUP_HERO,
@@ -1219,6 +1257,26 @@ export class FluidChoreography {
         if (boost > 0) this._ring(x, z, 0.24, 52, fire, 0.7);
         this._wave(x, z, 4, 1.5 + boost * 0.3, 0, { major: true });
         this._burst('crown', x, 0.2, z, fire, R);
+        if (!this.reducedMotion) {
+            // Fan out from the impact in converging strands of beads. Delay the
+            // outer colour so the crown reads before the high spray breaks.
+            for (let j = 0; j < this.crownSpokes; j += 1) {
+                const a = (j / this.crownSpokes) * TAU + 0.26;
+                const dx = Math.cos(a);
+                const dz = Math.sin(a);
+                const speed = 3.6 + Math.sin(j * 3.1 + this.spin) * 1.2;
+                this.emit?.({
+                    kind: 'spire',
+                    x: x + dx * R,
+                    y: 0.24,
+                    z: z + dz * R,
+                    color: j % 2 ? this.palette.glow : fire,
+                    power: 1,
+                    delay: 0.12 + 0.07 * (j % 2),
+                    vel: [dx * speed, 13.5 + 2.1 * Math.cos(j * 2.4), dz * speed],
+                });
+            }
+        }
         this.notify?.('impact', x, z, boost);
         // the crater glows in dreamfire under the crown, and lets go as the Drop comes up
         this._stain(x, z, 1.3, fire);
@@ -1332,10 +1390,10 @@ export class FluidChoreography {
             const lift = Math.sin(Math.PI * Math.min(1, k * 1.15)) * 0.9 * (1 - k * 0.4);
             const y = lerp(f.from[1], -0.1, e) + lift;
             const r = 0.3 * Math.sqrt(f.power) * (0.55 + 0.45 * smooth(0, 0.25, k));
-            this._put(f.group, x, y, z, r, f.color, 3.2);
+            this._put(f.group, x, y, z, r, f.color, f.minor ? 1.85 : 2.25);
             // it sheds a string of fine drops behind it (the two small ones of a hard drop do not:
             // a lock is the commonest thing in play, and three strings a piece was a field of sparks)
-            const shed = Math.floor(age / 0.035);
+            const shed = Math.floor(age / (f.power > 1.5 ? 0.022 : 0.035));
             if (shed !== f.shed && !f.minor) {
                 f.shed = shed;
                 this._burst('trail', x, y, z, f.color, 1);
@@ -1394,17 +1452,19 @@ export class FluidChoreography {
                     const [at, thick] = column[c];
                     // (a fountain is the sea's own liquid: a lens with a little light, not a lamp)
                     const lit = j.fountain ? 0.16 + 0.3 * (1 - ck) : (1 + c * 0.3) * (1 - ck);
-                    this._put(j.group, j.x, -0.3 + height * at, j.z, thick * root * fade, j.color, lit);
+                    const bow = j.lean * at * at * Math.sin(Math.PI * ck);
+                    this._put(j.group, j.x + bow, -0.3 + height * at, j.z, thick * root * fade, j.color, lit);
                 }
             }
             // its tip: carried up with the column, then thrown clear of it (the neck between them
             // thins and parts), a moment's hang, and back into the sea
             const y = -0.25 + v0 * age - 0.5 * GRAVITY * age * age;
             if (y > -0.3) {
-                this._put(j.group, j.x, y, j.z, 0.17 * root, j.color, j.fountain ? 0.9 : 2.2);
+                const offset = j.lean * age * 1.2;
+                this._put(j.group, j.x + offset, y, j.z, 0.17 * root, j.color, j.fountain ? 0.9 : 2.2);
             } else if (!j.back && age > 0.3) {
                 j.back = true;
-                this._ring(j.x, j.z, 0.05 * j.power, 7, j.color, 0, true);
+                this._ring(j.x + j.lean * age * 1.2, j.z, 0.05 * j.power, 7, j.color, 0, true);
             }
         }
     }

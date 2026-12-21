@@ -2199,6 +2199,43 @@ describe('fluid dreams choreography: fountains, coronets and the bridge', () => 
         };
     };
 
+    it('skips outward over open water on a single and sends a bounded chase on cascades', () => {
+        const skips = (cascade, reduced = false, right = true) => {
+            const { choreo, bursts } = make();
+            const sites = beside(choreo);
+            if (!right) sites[1] = null;
+            choreo.setReducedMotion(reduced);
+            choreo.clear({ origin: [...choreo.scene.foot], lines: 1, cascade, fountains: sites });
+            return kinds(bursts, 'skip');
+        };
+        const pair = skips(1);
+        expect(pair.map((b) => b.dir[0])).toEqual([-1, 1]);
+        const chase = skips(4);
+        expect(chase.length).toBeGreaterThan(pair.length);
+        expect(chase[2].delay).toBeGreaterThan(chase[0].delay);
+        expect(chase[2].color).not.toEqual(chase[0].color);
+        expect(skips(255)).toEqual(chase);
+        expect(skips(1, false, false)).toEqual([pair[0]]);
+        expect(skips(4, true)).toEqual([]);
+    });
+
+    it('throws alternating coloured spires once at impact and keeps the reduced crown quiet', () => {
+        for (const reduced of [false, true]) {
+            const { choreo, bursts } = make();
+            choreo.setReducedMotion(reduced);
+            choreo.clear({ origin: [...choreo.scene.foot], lines: 4 });
+            run(choreo, HUSH_HOLD + PLUNGE.fall - 0.05);
+            expect(kinds(bursts, 'spire')).toEqual([]);
+            run(choreo, 2);
+            const spray = kinds(bursts, 'spire');
+            expect(spray).toHaveLength(reduced ? 0 : choreo.crownSpokes);
+            if (!reduced) {
+                expect(spray[0].color).not.toEqual(spray[1].color);
+                expect(spray.every((s) => s.vel[1] > 0 && s.delay > 0)).toBe(true);
+            }
+        }
+    });
+
     it('stands a fountain either side of the card on two lines, more on three, and none on one or four', () => {
         const one = stand(1);
         const two = stand(2);

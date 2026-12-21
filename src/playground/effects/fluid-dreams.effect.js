@@ -15,7 +15,7 @@
  *   locks=<n>                before anything else, play n locks (the sea holding their colours)
  *   quads=<n>                then n four-line clears, 6 s apart: each carries the Great Drop to
  *                            a new home (the sequence is seeded, so a shot reproduces)
- *   event=lock|drop|clear|quad|twist|spin|b2b|perfect|crown|levelUp|over|happen
+ *   event=lock|drop|clear|cascade|quad|twist|spin|b2b|perfect|crown|levelUp|over|happen
  *                            fire a gameplay event (or, with happen, one of the things the sky
  *                            does by itself: kind=star|bubbles|shoal|sink|fountain)...
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
@@ -113,9 +113,13 @@ const DEMO_SCRIPT = [
     [26.0, 'lock', { rows: [19], u: 0.45 }], [27.0, 'lock', { rows: [19, 18], u: 0.7 }],
     [28.0, 'lock', { rows: [18], u: 0.25, hardDrop: true }],
     [28.0, 'clear', {
-        rows: [19, 18], lines: 2, twist: true, combo: 1,
+        rows: [19, 18], lines: 2, twist: true, combo: 1, b2b: true,
     }],
     [31.0, 'lock', { rows: [19], u: 0.5 }],
+    [31.0, 'clear', {
+        rows: [19], lines: 1, perfect: true, combo: 2,
+    }],
+    [34.0, 'level', { level: 2 }],
 ];
 
 export function create({
@@ -215,7 +219,9 @@ export function create({
                 rows: [row, row - 1], u, hardDrop: true, color: eventColor,
             });
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
-        else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
+        else if (eventName === 'cascade') {
+            world.onClear({ rows: bottom(lines), lines, cascade: Math.max(2, holdCombo) });
+        } else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
         else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
         else if (eventName === 'spin') world.onSpin();
         else if (eventName === 'b2b') world.onClear({ rows: bottom(lines), lines, b2b: true });
@@ -280,6 +286,8 @@ export function create({
             if (verb === 'lock') {
                 demoPiece += 1;
                 world.onLock({ ...detail, color: PIECE_COLORS[demoPiece % PIECE_COLORS.length] });
+            } else if (verb === 'level') {
+                world.levelUp(detail.level);
             } else {
                 world.onClear(detail);
                 world.onCombo(detail.combo);
@@ -289,7 +297,7 @@ export function create({
         // A chain that is not continued breaks on the next lock that clears nothing.
         if (local > 11.6 && local < 18.6 && world.combo > 0) world.onCombo(0);
         if (local > 20 && local < 28 && world.combo > 0) world.onCombo(0);
-        if (local > 31 && world.combo > 0) world.onCombo(0);
+        if (local > 32 && world.combo > 0) world.onCombo(0);
     };
 
     return {

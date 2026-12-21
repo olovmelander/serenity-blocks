@@ -559,7 +559,14 @@ describe('fluid dreams world: camera and composition', () => {
             expect(Math.hypot(scene.hero[0], scene.hero[1] - REST_RIG.height, scene.hero[2]), frame)
                 .toBeGreaterThanOrEqual(HERO.distance - 1e-6);
             const kin = onScreen(camera, ...scene.kin);
-            expect(kin.x, frame).toBeCloseTo(anchors.kin.x, 3);
+            // A wide, right-hand score panel takes precedence over the menu anchor.
+            const { hud } = world.layout;
+            if (hud && hud.x1 < 0.86 && hud.x1 + 0.06 > anchors.kin.x) {
+                expect(kin.x, frame).toBeGreaterThan(hud.x1);
+                expect(kin.x, frame).toBeLessThan(0.9);
+            } else {
+                expect(kin.x, frame).toBeCloseTo(anchors.kin.x, 3);
+            }
             expect(kin.y, frame).toBeLessThanOrEqual(anchors.kin.y + 1e-3);
             expect(scene.kin[1], frame).toBeGreaterThan(0);
             // The dream sun: its bearing is the composition's (give or take the sky's small wander,
@@ -612,6 +619,45 @@ describe('fluid dreams world: camera and composition', () => {
             expect(onScreen(camera, ...kin).x, `${width}x${height}`).toBeGreaterThan(board.x1);
             world.dispose();
         }
+    });
+
+    it('keeps the Drop above a tall solo well, then restores the full portrait composition', () => {
+        const width = 390;
+        const height = 844;
+        const card = {
+            x0: 0.09, y0: 0.076, x1: 0.91, y1: 0.89,
+        };
+        const layout = layoutOf([card], [card]);
+        const { camera, world } = makeWorld('High', { width, height, layout });
+        const { scene } = world.choreo;
+        expect(world.pickSite()).toBeNull();
+        atRest(world, camera);
+        const drop = onScreen(camera, ...scene.hero);
+        expect(drop.y).toBeGreaterThan(0);
+        expect(drop.y).toBeLessThan(card.y0);
+        expect(drop.x).toBeLessThan(0.25);
+        const scale = scene.heroScale;
+        world.setLayout(null);
+        expect(scene.heroScale).toBeGreaterThan(scale);
+        expect(onScreen(camera, ...scene.hero).x).toBeCloseTo(0.5, 3);
+        world.dispose();
+    });
+
+    it('leaves room for the kin to orbit outside the live desktop score panel', () => {
+        const card = {
+            x0: 0.39, y0: 0.12, x1: 0.61, y1: 0.89,
+        };
+        const hud = {
+            x0: 0.633, y0: 0.19, x1: 0.783, y1: 0.49,
+        };
+        const layout = layoutOf([card], [card], hud);
+        const { camera, world } = makeWorld('High', { width: 1440, height: 900, layout });
+        atRest(world, camera);
+        const { scene } = world.choreo;
+        expect(onScreen(camera, ...scene.kin).x).toBeGreaterThan(hud.x1 + 0.05);
+        world.setLayout(null);
+        expect(onScreen(camera, ...scene.kin).x).toBeCloseTo(sceneAnchors(1.6).kin.x, 3);
+        world.dispose();
     });
 
     it('recomposes the picture when the frame changes shape', () => {
@@ -976,11 +1022,24 @@ describe('fluid dreams world: clears, combos and levels', () => {
         for (const pour of pours) {
             expect(pour.time).toBe(world.u.time.value);
             expect(pour.power).toBeGreaterThan(0);
-            expect(pour.color).toEqual(world.palette.horizon);
+            expect(pour.color).toEqual(world.palette.glow); // two lines carry the cyan of the inner fountains
         }
         expect(thrown(world.parts.spray)).toBeGreaterThan(0);
         run(world, camera, 0.2);
         expect(world.getState().waves).toBe(1);
+        world.dispose();
+    });
+
+    it('gives each clear size its own colour at the board edge', () => {
+        const { world } = makeWorld('High');
+        const bursts = recordSpray(world);
+        const { inkA, glow, inkC } = world.palette;
+        const colors = [inkA, glow, inkC, DREAMFIRE];
+        for (let lines = 1; lines <= 4; lines++) {
+            bursts.length = 0;
+            world.onClear({ lines });
+            expect(bursts.find((burst) => burst.kind === 'pour').color).toEqual(colors[lines - 1]);
+        }
         world.dispose();
     });
 
@@ -2225,6 +2284,29 @@ describe('fluid dreams world: the sky', () => {
         expect(u.shock.value.w).toBe(0);
         expect(u.sunLook.value.y).toBe(0);
         expect(brokenSky(world)).toBeNull();
+        world.dispose();
+    });
+
+    it('keeps the perfect-clear corona local to its event and scales it with accessibility settings', () => {
+        const { camera, world } = makeWorld('High');
+        expect(world.u.sunLook.value.z).toBe(0);
+        world.onClear({ crown: true });
+        run(world, camera, 1.2);
+        const full = world.u.sunLook.value.z;
+        expect(full).toBeGreaterThan(0);
+        holdFlashing(true);
+        try {
+            run(world, camera, 0, 1);
+            expect(world.u.sunLook.value.z).toBeCloseTo(full * REDUCED_FLASH_SCALE, 9);
+        } finally {
+            holdFlashing(false);
+        }
+        world.setReducedMotion(true);
+        run(world, camera, 0, 1);
+        expect(world.u.sunLook.value.z).toBeLessThan(full);
+        world.resetSession();
+        run(world, camera, 0, 1);
+        expect(world.u.sunLook.value.z).toBe(0);
         world.dispose();
     });
 

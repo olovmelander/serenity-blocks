@@ -23,15 +23,16 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Break, Fn, If, Loop, abs, cameraPosition, clamp, cos, dot, exp, float, int, length,
+    Break, Fn, If, Loop, abs, cameraPosition, clamp, cos, dot, exp, float, floor, int, length,
     log, log2, max, min, mix, normalize, positionWorld, pow, reflect, refract, select, sin, smoothstep,
     sqrt, texture, uniform, uniformArray, vec2, vec3, vec4,
 } from 'three/tsl';
 import {
     FLUID_PALETTES, GROUP_BLEND, GROUP_COUNT, GROUP_HERO, GROUP_MARGIN, GROUP_START, SMOOTH_K, TAU,
 } from './fluid-dreams-core.js';
-import { NOISE_SIZE, fdMax3 } from './fluid-dreams-tsl.js';
+import { NOISE_SIZE, fdHash33, fdMax3 } from './fluid-dreams-tsl.js';
 import { createSkyColour } from './fluid-dreams-sky-tsl.js';
+import { FAR_COUNT } from './fluid-dreams-sky.js';
 
 const INV_K = 1 / SMOOTH_K;
 /** The sea term is a height, not a distance: scale it so a sloped swell stays conservative. */
@@ -52,7 +53,7 @@ const SHADE_WIDTH = 1.0;
  * Air between the camera and what it sees (per metre). Thinner than the 0.0034 it was: the air
  * is now the sky's own colour at the sea line, brighter than the hand-mixed one it replaced.
  */
-const HAZE = 0.0027;
+const HAZE = 0.00185;
 /**
  * The swell: three trains of long waves (wave vector, amplitude, rate), each with its phase
  * bent by a slow sine across the sea (warp: wave vector, amplitude in radians, phase), so the
@@ -77,7 +78,7 @@ const RIPPLE_TURN = (37 * Math.PI) / 180;
  * Light running in the sea itself: threads of the palette's glow under the surface, seen
  * through the ripples (the "liquid light" the sea is meant to be). Gain, and the tile scale.
  */
-const VEINS = Object.freeze({ GAIN: 0.26, SCALE: 0.13 });
+const VEINS = Object.freeze({ GAIN: 0.22, SCALE: 0.11 });
 /**
  * The key light: behind the viewer, up and to the left. Normalised here, not with `.normalize()`:
  * a node built outside any Fn became a WGSL var assigned only in the branch that first built it
@@ -140,9 +141,9 @@ export function createLiquidUniforms(tables, noise, skyRows) {
         skyClock: uniform(0),
         /** The air: (how much ink, the bars on the sea line, mist, the stars). */
         air: uniform(new THREE.Vector4(0.5, 0.35, 0.06, 1)),
-        /** (the light running in the sea, -, -, -). */
+        /** (vein light, tide, water's response to the Drop, dusk at run end). */
         air2: uniform(new THREE.Vector4(1, 0, 0, 0)),
-        /** The sun's rings: (the one it wears in mist, the second a perfect clear opens). */
+        /** The sun's rings: (mist, outer halo, perfect-clear corona, -). */
         sunLook: uniform(new THREE.Vector4(0.02, 0, 0, 0)),
         /** The sun's bearing (unit, x and z), and where it lies in the ink's own plane. */
         sunFlat: uniform(new THREE.Vector2(0.33, -0.94)),
@@ -173,7 +174,7 @@ export function createLiquidUniforms(tables, noise, skyRows) {
         stemTint: uniform(new THREE.Vector4(0.6, 0.3, 1.0, 0)),
         /** A funnel in the sea: (x, z, depth, radius). */
         vortex: uniform(new THREE.Vector4(0, 0, 0, 6)),
-        /** Its spiral arms: (phase, strength, how far the thread over it winds into a corkscrew, -). */
+        /** Its spiral arms: (phase, strength, corkscrew radius, light in the upper spiral). */
         vortexSpin: uniform(new THREE.Vector4(0, 0, 0, 0)),
         /** The Great Drop: centre and radius (its lens, the light it pools on the sea). */
         hero: uniform(new THREE.Vector4(-10, 9.5, -23, 3.3)),
@@ -300,7 +301,8 @@ export function createLiquidMaterial({
             const c = cos(x.mul(S.y)).toVar();
             const dh = A.w.mul(env).mul(x.mul(-2).mul(c).sub(S.y.mul(sin(x.mul(S.y))))).div(S.x);
             slope.addAssign(v.div(rho).mul(dh));
-            light.addAssign(mix(u.horizon, u.glow, 0.5).mul(env.mul(S.z).mul(c.mul(0.5).add(0.5))));
+            const crest = c.mul(0.5).add(0.5);
+            light.addAssign(mix(u.horizon, u.glow, crest).mul(env.mul(S.z).mul(crest.mul(crest).mul(1.7))));
         });
         Loop({
             start: int(0), end: int(u.counts.x), type: 'int', condition: '<', name: 'rg',
@@ -330,6 +332,22 @@ export function createLiquidMaterial({
                 .add(dirR.x.mul(3.0)).add(dirR.y.mul(1.7)); // a cheap winding without atan
             const s = sin(ph).mul(u.vortexSpin.y).mul(wide);
             slope.addAssign(dirR.mul(1.5).add(dirT.mul(float(1.2).div(rho.add(1.0)))).mul(s));
+            const curl = cos(ph).mul(0.5).add(0.5);
+            light.addAssign(mix(u.inkA, u.glow, curl).mul(curl.mul(curl).mul(curl).mul(wide).mul(u.vortexSpin.y)));
+        });
+        // A meniscus at the stem sends out fine paired capillary waves. They only
+        // affect the shading normal, keeping them out of the distance march.
+        const fromFoot = xz.sub(u.stem.xy).toVar();
+        const r2 = dot(fromFoot, fromFoot).toVar();
+        If(r2.lessThan(225.0), () => {
+            const r = sqrt(max(r2, 0.001)).toVar();
+            const phase = r.mul(3.2).sub(u.time.mul(2.35)).add(u.air2.y.mul(1.7)).toVar();
+            const fade = exp(r2.mul(-0.027)).mul(float(1.0).sub(smoothstep(0.17, 0.49, foot)))
+                .mul(u.air2.z).toVar();
+            const capillary = cos(phase).add(cos(phase.mul(1.86).add(1.1)).mul(0.52));
+            slope.addAssign(fromFoot.mul(fade.mul(capillary).mul(0.074).div(r)));
+            light.addAssign(mix(u.inkA, u.glow, smoothstep(0.0, 0.95, sin(phase)))
+                .mul(smoothstep(0.72, 1.48, capillary)).mul(fade).mul(0.66));
         });
         // wind ripple: stored slopes, read at the mip the pixel's footprint asks for
         const lodA = log2(max(foot.mul(NOISE_SIZE * 0.085), 1.0));
@@ -343,7 +361,7 @@ export function createLiquidMaterial({
         const turned = vec2(xz.x.mul(cT).sub(xz.y.mul(sT)), xz.x.mul(sT).add(xz.y.mul(cT)));
         const nBt = noiseAt(turned.mul(0.31).add(vec2(u.time.mul(-0.019), u.time.mul(0.023))), lodB).yz.sub(0.5);
         const nB = vec2(nBt.x.mul(cT).add(nBt.y.mul(sT)), nBt.y.mul(cT).sub(nBt.x.mul(sT)));
-        slope.addAssign(nA.mul(0.26).add(nB.mul(0.13)).mul(u.swell.mul(0.7).add(0.3)));
+        slope.addAssign(nA.mul(0.31).add(nB.mul(0.16)).mul(u.swell.mul(0.78).add(0.22)));
         return { slope, light };
     };
 
@@ -814,13 +832,21 @@ export function createLiquidMaterial({
                 const vField = noiseAt(xz.mul(VEINS.SCALE).add(vDrift).add(vec2(marble, marble).mul(0.45)), vLod).w;
                 const ridge = float(1.0).sub(abs(vField.mul(2.0).sub(1.0))).toVar();
                 const ridge2 = ridge.mul(ridge);
-                const thread = ridge2.mul(ridge2).mul(ridge2).mul(ridge);
+                const ridge8 = ridge2.mul(ridge2).mul(ridge2).mul(ridge2);
+                const thread = ridge8.mul(ridge8).mul(0.85).add(ridge8.mul(0.15));
                 const room = float(1.0).sub(smoothstep(1.8, 3.6, vLod));
-                const veinHue = mix(u.glow, u.inkC, smoothstep(0.3, 0.75, marble));
-                // a shoal of light passing under the surface: the threads it crosses burn, and it
-                // carries a soft glow of its own
-                const sv = xz.sub(u.shoal.xy);
-                const shoal = exp(dot(sv, sv).div(u.shoal.z.mul(u.shoal.z)).negate()).mul(u.shoal.w).toVar();
+                const veinHue = mix(u.glow, u.inkC, smoothstep(0.23, 0.69, marble));
+                // A shoal of light. Thin currents separate and rejoin as they
+                // pass under the ripples. Reuse the vein field for the glints.
+                const shoal = float(0.0).toVar();
+                If(u.shoal.w.greaterThan(0.001), () => {
+                    const sv = xz.sub(u.shoal.xy).div(u.shoal.z).toVar();
+                    const path = sv.y.add(sin(sv.x.mul(3.2).add(u.skyClock.mul(1.35))).mul(0.23))
+                        .add(n.x.mul(0.45)).toVar();
+                    const strands = cos(path.mul(16.0).add(marble.mul(3.2))).mul(0.5).add(0.5).toVar();
+                    const school = exp(sv.x.mul(sv.x).mul(-0.74).sub(path.mul(path).mul(2.4)));
+                    shoal.assign(school.mul(u.shoal.w).mul(strands.mul(strands).mul(1.8).add(0.38)));
+                });
                 const veinLight = veinHue.mul(thread.mul(room).mul(shimmer))
                     .mul(u.charge.mul(1.1).add(u.surge.mul(0.6)).add(1.0)
                         .add(u.heat.x.mul(0.7))
@@ -828,7 +854,7 @@ export function createLiquidMaterial({
                         .mul(u.air2.x)
                         .add(shoal.mul(5.0))
                         .mul(VEINS.GAIN))
-                    .add(u.glow.mul(shoal.mul(shimmer).mul(0.1)));
+                    .add(u.glow.mul(shoal.mul(shimmer).mul(0.24)));
                 seaLocal.assign(u.deep.mul(ndv.mul(0.9).add(0.35))
                     .add(veinLight)
                     .add(stain.mul(veins).mul(shimmer))
@@ -836,6 +862,25 @@ export function createLiquidMaterial({
                         .mul(veins.mul(0.5).add(0.5))
                         .mul(shimmer))
                     .add(seaLight));
+                if (skyLit) {
+                    // Broken trail of gold. The reflected normal opens patches of light,
+                    // and a sparse field in angular coordinates resolves individual facets.
+                    const side = d.z.mul(u.sunFlat.x).sub(d.x.mul(u.sunFlat.y)).toVar();
+                    If(abs(side).lessThan(0.25).and(bn.equal(int(0))), () => {
+                        const dip = max(d.y.negate(), 0.0).toVar();
+                        const across = side.div(dip.mul(0.32).add(0.025)).toVar();
+                        const path = exp(across.mul(across).negate()).mul(smoothstep(0.0, 0.05, dip))
+                            .mul(float(1.0).sub(smoothstep(0.17, 0.25, abs(side)))).toVar();
+                        const lattice = vec2(side, dip).div(max(u.pixelAngle, 0.0006)).div(vec2(12, 6)).add(4096);
+                        const cell = floor(lattice).toVar();
+                        const h = fdHash33(vec3(cell, 17.0)).toVar();
+                        const v = lattice.sub(cell).sub(h.xy.mul(0.56).add(0.22)).mul(vec2(7.5, 8.5));
+                        const flicker = sin(u.time.mul(h.x.mul(2.8).add(1.8)).add(h.z.mul(TAU)));
+                        const facet = exp(dot(v, v).negate()).mul(smoothstep(0.25, 1.0, flicker));
+                        const crest = smoothstep(-0.025, 0.095, n.z.add(n.x.mul(0.42)));
+                        seaLocal.addAssign(u.sun.mul(path.mul(crest).mul(facet.mul(24.0).add(0.33))));
+                    });
+                }
             });
 
             // ── a drop: a lens full of ink ──
@@ -890,11 +935,42 @@ export function createLiquidMaterial({
                 const hd = p.add(r1.mul(chord.mul(0.5))).sub(u.hero.xyz);
                 const heart = exp(dot(hd, hd).div(u.hero.w.mul(u.hero.w).mul(0.2)).negate()).mul(big)
                     .mul(sin(u.time.mul(0.9)).mul(0.12).add(0.88));
-                const seed = mix(u.glow, u.sun, 0.4).mul(heart.mul(u.charge.mul(0.6).add(u.surge.mul(0.5))
+                const seed = mix(u.glow, u.sun, 0.19).mul(heart.mul(u.charge.mul(0.6).add(u.surge.mul(0.5))
                     .add(u.heat.y.mul(0.35))
-                    .add(0.26)));
-                blobLocal.assign(through.mul(float(1.0).sub(lit)).add(scatter).add(ink).add(seed)
+                    .add(0.16)));
+                blobLocal.assign(through.mul(float(1.0).sub(lit)).add(scatter.mul(0.66)).add(ink.mul(0.72)).add(seed)
                     .add(tint.mul(glow).mul(ndv.mul(0.55).add(0.45))));
+                // A pearl of light climbs inside each swell of the stem.
+                const axis = p.xz.sub(u.stem.xy);
+                const heights = vec2(p.y).sub(u.stemBeads.xz);
+                const pulse = dot(exp(heights.mul(heights).mul(-1.85)), u.stemBeads.yw);
+                blobLocal.addAssign(u.glow.add(0.44).mul(pulse.mul(4.0).mul(exp(dot(axis, axis).negate()))));
+
+                // Reflected skylights stretch with the surface, even where a neck
+                // narrows to a thread. Keep the two rims at different temperatures.
+                const rd = reflect(d, n).toVar();
+                const strip = rd.y.sub(0.52).add(rd.x.mul(0.23)).toVar();
+                const window = exp(strip.mul(strip).mul(-540.0)).mul(smoothstep(0.14, 0.82, rd.z))
+                    .mul(smoothstep(-0.1, 0.64, rd.x.negate()));
+                const glint = clamp(dot(rd, KEY_DIR), 0.0, 1.0).toVar();
+                const spark = exp(glint.sub(1.0).mul(415.0));
+                const edge = smoothstep(0.48, 0.94, f1);
+                const lip = mix(u.glow, u.sun, smoothstep(-0.48, 0.65, n.x));
+                blobLocal.addAssign(lip.mul(edge.mul(1.12).add(window.mul(1.8)))
+                    .add(vec3(1.0, 0.95, 0.88).mul(spark.mul(5.5))));
+                if (warp) {
+                    // A caustic folds back on itself inside the lens. The shallow
+                    // and deep strata move in opposite directions as the body turns.
+                    const field = i2.mul(0.62).add(i1.mul(0.38)).toVar();
+                    const fine = noiseAt(q.mul(3.7).add(vec2(field, i1).mul(0.62)).sub(flow.mul(0.8))).w.toVar();
+                    const veil = field.add(fine.sub(0.5).mul(0.14)).toVar();
+                    const curve = veil.sub(0.53).mul(36.0).toVar();
+                    const twin = curve.add(2.8).mul(1.6);
+                    const lace = exp(curve.mul(curve).negate()).add(exp(twin.mul(twin).negate()).mul(0.44));
+                    const thread = mix(u.inkA, u.glow, smoothstep(0.35, 0.63, fine));
+                    blobLocal.addAssign(thread.mul(lace).mul(big.mul(fill).mul(ndv))
+                        .mul(heart.mul(0.58).add(0.36).add(u.charge.mul(0.42))));
+                }
 
                 // the film: interference colours from its thickness and the angle it is seen at
                 const fl = noiseAt(
@@ -908,11 +984,11 @@ export function createLiquidMaterial({
                 // the film mirrors the whole sky at once, not one direction: a sheen of its
                 // colours everywhere, strongest where the surface turns away
                 const sheen = u.horizon.mul(0.5).add(u.mid.mul(0.9)).add(u.sun.mul(0.12));
-                blobLocal.addAssign(ir.mul(sheen).mul(f1.mul(f1).mul(0.85).add(0.1)).mul(u.film.x));
+                blobLocal.addAssign(ir.mul(sheen).mul(f1.mul(f1).mul(1.2).add(0.055)).mul(u.film.x));
             });
 
             const local = mix(seaLocal, blobLocal, blob);
-            const fresSea = f5.mul(0.96).add(0.04);
+            const fresSea = f5.mul(0.91).add(0.09);
             const fresBlob = f5.mul(0.945).add(u.film.x.mul(0.05).add(0.055));
             const F = mix(fresSea, fresBlob, blob).toVar();
             col.addAssign(thr.mul(local).mul(float(1.0).sub(F)));
@@ -943,6 +1019,32 @@ export function createLiquidMaterial({
             // (the sky's ground alone: on the sea line the ink has no say, so this costs no fetch)
             const air = skyColour(normalize(vec3(view.x, 0.0, view.z)), 'air');
             col.assign(mix(col, air, haze));
+            if (farDrops) {
+                // Small reflections broken into strips by the swell, just below the
+                // waterline. Only this narrow band needs the far-form table.
+                If(view.y.lessThan(0.0).and(view.y.greaterThan(-0.044)), () => {
+                    const dip = view.y.negate().toVar();
+                    const chop = sin(dip.mul(1020).add(u.time.mul(1.84)).add(view.x.mul(41)))
+                        .add(sin(dip.mul(1670).sub(u.time.mul(2.21)))).mul(u.swell).toVar();
+                    Loop({
+                        start: int(0), end: int(FAR_COUNT), type: 'int', condition: '<', name: 'echo',
+                    }, ({ echo }) => {
+                        const A = u.sky.element(echo.mul(2));
+                        const across = view.z.mul(A.x).sub(view.x.mul(A.z)).div(A.w).toVar();
+                        If(abs(across).lessThan(2.4), () => {
+                            const x = across.add(chop.mul(0.23));
+                            const y = dip.div(A.w);
+                            const r = x.mul(x).add(y.mul(y).mul(0.65)).toVar();
+                            const pool = exp(r.mul(-2.2)).mul(0.72);
+                            const crest = exp(r.sub(0.86).mul(r.sub(0.86)).mul(-8.0))
+                                .mul(smoothstep(-0.3, 1.0, chop)).mul(0.34);
+                            const fade = float(1.0).sub(smoothstep(0.021, 0.044, dip));
+                            col.assign(mix(col, u.mid, pool.mul(fade)));
+                            col.addAssign(u.glow.mul(crest.mul(fade)));
+                        });
+                    });
+                });
+            }
         });
         return vec4(col, 1.0);
     })();
