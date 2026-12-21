@@ -1391,7 +1391,8 @@ export class BreathingGuide {
         const words = this._words(index, remaining);
         this._text(this.phaseWord, words.phase);
         this._text(this.count, words.count);
-        if ((index === 1 || index === 3) && words.count) {
+        if ((index === 1 || index === 3) && words.count && progress !== this._arcProgressShown) {
+            this._arcProgressShown = progress;
             this._style(this.count, '--remaining-arc', `${((1 - progress) * 360).toFixed(2)}deg`);
         }
         this._text(this.hint, words.hint);
