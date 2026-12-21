@@ -177,7 +177,7 @@ export function createAir(u, stars, { motes, stars: starCount, seed = 0x5a17 }) 
         scale.mul(look.x.mul(16.0).add(9.0)),
         blur,
     );
-    const starPx = clamp(gdLuma(starLight).sqrt().mul(34.0), 0.0, 46.0).add(5.0).mul(scale);
+    const starPx = clamp(max(gdLuma(starLight), 0.0).sqrt().mul(28.0), 0.0, 41.0).add(4.0).mul(scale);
     const px = mix(dustPx, starPx, isStar);
     material.vertexNode = vec4(clip.xy.add(positionGeometry.xy.mul(px.mul(2.0)).div(half).mul(clip.w)), clip.z, clip.w);
     const vLight = varying(vec4(light, isStar), 'gdAir');
@@ -189,9 +189,9 @@ export function createAir(u, stars, { motes, stars: starCount, seed = 0x5a17 }) 
         const ay = abs(q.y);
         const soft = exp(d.mul(d).mul(-6.0));
         // (out of focus: a flat disc, a little brighter at its rim, as a lens draws it)
-        const disc = float(1.0).sub(smoothstep(0.78, 0.98, d)).mul(smoothstep(0.35, 0.9, d).mul(0.5).add(0.5));
-        const rays = exp(ay.mul(-30.0)).mul(exp(ax.mul(-3.4))).add(exp(ax.mul(-30.0)).mul(exp(ay.mul(-3.4))));
-        const star = rays.mul(0.6).add(exp(d.mul(d).mul(-30.0)));
+        const disc = float(1.0).sub(smoothstep(0.65, 0.98, d)).mul(smoothstep(0.35, 0.9, d).mul(0.25).add(0.27));
+        const rays = exp(ay.mul(-50.0)).mul(exp(ax.mul(-3.4))).add(exp(ax.mul(-50.0)).mul(exp(ay.mul(-2.7))));
+        const star = rays.mul(0.94).add(exp(d.mul(d).mul(-72.0)));
         const mote = mix(soft, disc, vBlur);
         const rimAt = mix(float(0.65), float(0.97), vBlur);
         const k = mix(mote, star, vLight.w).mul(float(1.0).sub(smoothstep(rimAt, 1.0, d)));
@@ -267,7 +267,8 @@ export function createWisps(u) {
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
         const d = length(q);
-        const core = exp(d.mul(d).mul(-9.0)).add(exp(d.mul(-5.0)).mul(0.25));
+        const core = exp(d.mul(d).mul(-18.0)).add(exp(d.mul(-4.0)).mul(0.22))
+            .add(exp(abs(q.x).add(abs(q.y)).mul(-6.0)));
         return vec4(vLight.mul(core).mul(float(1.0).sub(smoothstep(0.75, 1.0, d))), 0.0);
     })();
 
@@ -493,7 +494,7 @@ export function createRowBeams(u) {
             .mul(float(1.0).sub(vAlong).mul(float(1.0).sub(vAlong)).mul(0.9)
                 .add(0.1));
         const col = mix(uniforms.color, vec3(1.0), core.mul(0.3));
-        return vec4(col.mul(k).mul(2.4), 0.0);
+        return vec4(col.mul(k).mul(2.4).mul(u.flashScale), 0.0);
     })();
     const part = gdPart('GeodeRowBeams', geometry, material, 60);
     part.uniforms = uniforms;

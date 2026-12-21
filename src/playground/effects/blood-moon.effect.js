@@ -38,7 +38,7 @@ import {
 } from './blood-moon-state.js';
 import { createBloodMoonBursts } from './blood-moon-bursts.js';
 import { createEventTraces } from './blood-moon-event-traces.js';
-import { placeGalacticRift, sampleNightAir } from './blood-moon-sky.js';
+import { placeGalacticRift, sampleNightAir, sampleNightTide } from './blood-moon-sky.js';
 import { sampleEclipse } from './blood-moon-eclipse.js';
 import { BloodMoonRipples, rippleCue } from './blood-moon-ripples.js';
 import { BloodMoonMeteors } from './blood-moon-meteors.js';
@@ -94,17 +94,22 @@ function createCorona(scene, shared, nebula) {
         const direction = p.x.mul(-0.55).add(p.y.mul(0.65)).div(max(r, 0.01));
         const lit = smoothstep(-0.4, 0.85, direction);
         const angle = atan(p.y, p.x.add(0.00001)).toVar();
-        // The fire's tongues turn with the clock, faster as play heats and whirling on a twist.
-        const tongues = sin(angle.mul(19).sub(shared.coronaPhase.x))
-            .mul(sin(angle.mul(31).add(shared.coronaPhase.y))).mul(0.5).add(0.5);
-        const rim = exp(d.mul(-85)).mul(shared.corona.mul(2.8)).mul(lit.mul(0.6).add(0.4));
-        const halo = exp(d.mul(-6)).mul(shared.corona.mul(0.65))
-            .add(exp(d.mul(-3.2)).mul(shared.corona.mul(0.14)));
-        // ... and reach further from the limb.
-        const fire = exp(d.mul(float(-16).add(tongues.mul(8))).div(shared.coronaReach))
-            .mul(tongues.pow(3)).mul(shared.corona).mul(0.9);
-        const hotRim = vec3(1.7, 0.24, 0.31).mul(exp(d.mul(-145)))
-            .mul(shared.corona).mul(0.7);
+        // Wrap two streams round the limb. Whole turns meet at the angle seam.
+        // The fronts bend the hot roots more than the cooling outer filaments.
+        const curl = sin(angle.mul(5).sub(shared.coronaPhase.y)).mul(d).mul(0.35);
+        const flow = vec2(
+            angle.div(Math.PI).add(curl).sub(shared.coronaPhase.x.mul(0.046)),
+            d.mul(1.1).sub(shared.time.mul(0.092)),
+        ).toVar();
+        const plasma = texture(nebula, flow).level(1).r.toVar();
+        const lace = texture(nebula, flow.mul(vec2(1.5, 0.72)).add(vec2(plasma.mul(0.13), 0.37))).level(1).r;
+        const tongues = clamp(plasma.mul(2.9).add(lace.mul(1.7)), 0, 1).toVar();
+        const rim = exp(d.mul(-81)).mul(shared.corona.mul(2.45)).mul(lit.mul(0.55).add(0.45));
+        const halo = exp(d.mul(-6)).mul(shared.corona.mul(0.46))
+            .add(exp(d.mul(-3.2)).mul(shared.corona.mul(0.086)));
+        const fire = exp(d.mul(float(-19).add(tongues.mul(11))).div(shared.coronaReach))
+            .mul(tongues.pow2()).mul(shared.corona).mul(1.9);
+        const hotRim = vec3(1.7, 0.49, 0.16).mul(exp(d.mul(-134))).mul(shared.corona);
         const reaction = vec3(0).toVar();
         // The current Wolfhour sky's diffuse, broken lunar wave, in blood red.
         If(shared.lunarActive.greaterThan(0), () => {
@@ -130,7 +135,8 @@ function createCorona(scene, shared, nebula) {
             reaction.assign(mix(vec3(2.1, 0.006, 0.025), vec3(2.8, 0.018, 0.05), clamp(tint, 0, 1))
                 .mul(rings.mul(0.55)));
         });
-        return vec3(1.6, 0.012, 0.035).mul(rim.add(halo).add(fire)).add(hotRim).add(reaction)
+        const hot = mix(vec3(1.65, 0.026, 0.049), vec3(1.85, 0.66, 0.23), shared.diamond);
+        return hot.mul(rim.add(halo).add(fire)).add(hotRim).add(reaction)
             .mul(outside)
             .mul(float(1).sub(smoothstep(2.1, 2.4, r)));
     })();
@@ -162,10 +168,11 @@ function createWave(scene, shared) {
             const fade = exp(age.mul(-1.5)).mul(smoothstep(0, 0.09, wave.x));
             light.addAssign(edge.add(wake).mul(fade).mul(wave.y));
         }
-        const broken = sin(p.x.mul(78).add(p.y.mul(29))).mul(0.18).add(0.82);
+        const broken = sin(p.x.mul(78).add(p.y.mul(29))).mul(0.22).add(0.78);
         const outside = smoothstep(shared.radius, shared.radius.add(0.008), r);
-        return vec3(0.85, 0.028, 0.052).mul(light).mul(broken)
-            .mul(outside);
+        const edgeTint = mix(vec3(0.8, 0.047, 0.064), vec3(1.32, 0.64, 0.39), shared.diamond);
+        const sky = smoothstep(0.39, 0.49, uv().y).mul(0.74).add(0.26);
+        return edgeTint.mul(light).mul(broken).mul(outside).mul(sky);
     })();
     material.opacityNode = float(1);
     const object = mesh(scene, new THREE.PlaneGeometry(2, 2), material, 'blood-moon-wave', 4);
@@ -239,6 +246,11 @@ export function create({
         moonLight: uniform(new THREE.Vector3()),
         starGain: uniform(1),
         nightAir: uniform(new THREE.Vector4()),
+        tide: uniform(new THREE.Vector4()),
+        curtain: uniform(0),
+        diamond: uniform(0),
+        // Fractured crust, silver counter, level light, ashfall.
+        accents: uniform(new THREE.Vector4()),
         galaxyFoot: uniform(new THREE.Vector3()),
         galaxyPole: uniform(new THREE.Vector3()),
         galaxyAlong: uniform(new THREE.Vector3()),
@@ -385,10 +397,14 @@ export function create({
             .addScaledVector(up, ny * tanY).normalize();
         // A radius in the image plane at the moon's place: round on screen wherever it stands.
         shared.moonTan.value = Math.max(1e-4, layout.radius * 2 * tanY);
-        // The volcano stands four fifths of the way across any frame, sized to the view.
-        shared.volcanoAz.value = Math.atan(0.62 * tanX);
+        // Keep the summit in the clear strip beyond the solo score ledger.
+        // The solo well and its nested canvas can both be reported.
+        const hasLedger = width > height * 1.26 && waterBoards.some(
+            (rect) => rect.left < width * 0.5 && rect.right > width * 0.5,
+        );
+        shared.volcanoAz.value = Math.atan((hasLedger ? 0.738 : 0.62) * tanX);
         shared.volcanoWidth.value = Math.min(0.2, Math.max(0.07, tanX * 0.3));
-        shared.volcanoHeight.value = 0.102 * Math.min(1, Math.max(0.55, shared.volcanoWidth.value / 0.2));
+        shared.volcanoHeight.value = 0.113 * Math.min(1, Math.max(0.55, shared.volcanoWidth.value / 0.2));
         meteors.spread = Math.atan(tanX);
         const m = shared.moonDir.value;
         meteors.avoid = {
@@ -510,11 +526,16 @@ export function create({
         const C = reactions.crescendo;
         shared.time.value = t;
         sampleNightAir(t, shared.nightAir.value);
+        sampleNightTide(t, shared.tide.value);
         moveCamera(t);
         // Settings > Reduce flashing effects (ADR-0021): every flare of event light round the
         // moon keeps only flashScale() of its strength; the rings and showers keep moving.
         const flash = flashScale();
         shared.eventFlash.value = flash;
+        shared.accents.value.set(C.fault, C.frost, C.dawn, C.dusk).multiplyScalar(flash);
+        shared.curtain.value = Math.min(1.35, shared.tide.value.x * 0.78
+            + (reducedMotion ? 0 : (C.dawn + C.fever * 0.38 + C.crown * 0.46) * flash));
+        shared.diamond.value = C.diamond * flash;
         // The eclipse runs on the theme's own clock; reduced motion holds it in totality. A
         // perfect clear's diamond ring steps the shadow aside for a beat: a white sliver burns
         // on the limb and the night stops down round it, while the flat keeps the red moon's
@@ -539,9 +560,9 @@ export function create({
         shared.volcanoHeat.value = enabled ? C.volcano * flash : 0;
         // The iris closes a little as heat adds light, so the reds stay deep.
         renderer.toneMappingExposure = 1.12 * (1 + (C.iris - 1) * flash);
-        const spin = (t * Math.PI * 2) / 86164;
+        const spin = (t * Math.PI * 2) / 86164 + shared.tide.value.z;
         shared.skySpin.value.set(Math.cos(spin), Math.sin(spin));
-        shared.moonRot.value = Math.sin(t * 0.01) * 0.01;
+        shared.moonRot.value = Math.sin(t * 0.036) * 0.014;
         shared.pulse.value = reactions.pulse;
         shared.lunarEnergy.value = reactions.lunarEnergy;
         shared.lunarActive.value = 0;
@@ -709,6 +730,8 @@ export function create({
                 },
                 camera: camera.position.toArray(),
                 nightAir: shared.nightAir.value.toArray(),
+                tide: shared.tide.value.toArray(),
+                accents: shared.accents.value.toArray(),
                 surge: { ...reactions.heat },
                 crescendo: { ...reactions.crescendo },
                 combo: reactions.combo,

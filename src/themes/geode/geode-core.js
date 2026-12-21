@@ -256,19 +256,19 @@ const pal = (name, c) => Object.freeze({
  */
 export const GEODE_PALETTES = Object.freeze([
     pal('amethyst', {
-        heart: 0xffc27a,
-        fill: 0x8a78ff,
-        rock: 0x1a1026,
-        druzy: 0x8a4dff,
-        bands: [0xf2a23a, 0xfff0d2, 0xb5452a, 0xc77ad6],
-        minerals: [0x9a4dff, 0xffb42a, 0xff5a9a, 0x35d4ff, 0xff3a3a, 0x3dff8a],
+        heart: 0xffc186,
+        fill: 0x9284ff,
+        rock: 0x13092b,
+        druzy: 0xae39de,
+        bands: [0xef586e, 0xffd69a, 0x751448, 0x8622a2],
+        minerals: [0x8841f8, 0xff892b, 0xff3896, 0x329dff, 0xee2648, 0x19e89a],
     }),
     pal('citrine', {
         heart: 0xffe2a8,
         fill: 0xffb070,
         rock: 0x1c1208,
         druzy: 0xffa530,
-        bands: [0xffd27a, 0xfff6e0, 0xd9731a, 0x8a4a1a],
+        bands: [0xffab42, 0xfff0c2, 0xab3341, 0x592568],
         minerals: [0xffb42a, 0xff7a2a, 0xfff0b0, 0x9a4dff, 0xff5a9a, 0x35d4ff],
     }),
     pal('rhodochrosite', {
@@ -276,7 +276,7 @@ export const GEODE_PALETTES = Object.freeze([
         fill: 0xff8ac8,
         rock: 0x200c18,
         druzy: 0xff5aa8,
-        bands: [0xff8fb0, 0xffe8ec, 0xc2305a, 0xf2a070],
+        bands: [0xf35592, 0xffdacc, 0x88144e, 0x632688],
         minerals: [0xff5a9a, 0xffa0c8, 0xb04dff, 0xffb42a, 0x35d4ff, 0xff3a3a],
     }),
     pal('celestine', {
@@ -284,7 +284,7 @@ export const GEODE_PALETTES = Object.freeze([
         fill: 0x70a8ff,
         rock: 0x0a1424,
         druzy: 0x4da8ff,
-        bands: [0x8ac4ff, 0xf0f8ff, 0x3a6ab0, 0x7ae0e0],
+        bands: [0x4284f4, 0xc2f8ff, 0x26217b, 0x2fc4c6],
         minerals: [0x35a0ff, 0x7af0ff, 0x8a6dff, 0xe8f4ff, 0x3dff8a, 0xff5a9a],
     }),
     pal('malachite', {
@@ -292,7 +292,7 @@ export const GEODE_PALETTES = Object.freeze([
         fill: 0x40e0a0,
         rock: 0x061a12,
         druzy: 0x25e07a,
-        bands: [0x2ad47a, 0xc8ffd8, 0x0a6a40, 0x40d8c8],
+        bands: [0x20bd89, 0xd0ffc6, 0x043e45, 0x127098],
         minerals: [0x3dff8a, 0x35d4ff, 0xc8ff4a, 0x9a4dff, 0xffb42a, 0xff5a9a],
     }),
     pal('fire-opal', {
@@ -300,7 +300,7 @@ export const GEODE_PALETTES = Object.freeze([
         fill: 0xff6a50,
         rock: 0x1c0a06,
         druzy: 0xff5a2a,
-        bands: [0xff7a2a, 0xffe0a0, 0xc21a1a, 0xffb42a],
+        bands: [0xf25631, 0xffe495, 0xa11537, 0x571944],
         minerals: [0xff3a3a, 0xff8a2a, 0xffd04a, 0xff5a9a, 0x9a4dff, 0x35d4ff],
     }),
 ]);

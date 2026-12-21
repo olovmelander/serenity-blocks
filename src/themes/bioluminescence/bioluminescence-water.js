@@ -115,7 +115,7 @@ export function createWater(u, plan, opts = {}) {
         const w1 = u.noise(st.mul(0.031).add(vec2(u.driftTime.mul(0.0019), u.driftTime.mul(0.0012)))).toVar();
         const w2 = u.noise(st.mul(0.13).sub(vec2(u.driftTime.mul(0.0032), u.driftTime.mul(-0.0021)))).toVar();
         const slope = w1.rg.sub(0.5).mul(0.6).add(w2.ba.sub(0.5).mul(0.22)).mul(u.power.mul(0.6).add(1.0))
-            .mul(0.023)
+            .mul(u.tide.z.mul(0.009).add(0.008))
             .toVar();
         /** How disturbed the water is here: what wakes the plankton. */
         const stir = float(0.0).toVar();
@@ -148,7 +148,8 @@ export function createWater(u, plan, opts = {}) {
                 const d = length(o);
                 const x = d.sub(radius);
                 const env = exp(age.mul(-RING_FADE)).mul(step(0.0, age)).mul(A.w);
-                const front = blBell(x.div(0.4)).mul(0.9).add(blBell(x.add(1.2).div(2.2)).mul(0.06));
+                const front = blBell(x.div(0.31)).mul(1.18).add(blBell(x.add(0.85).div(0.22)).mul(0.42))
+                    .add(blBell(x.add(1.2).div(2.2)).mul(0.06));
                 light.addAssign(u.lockC[i].rgb.mul(front.mul(env)));
                 stir.addAssign(blBell(x.add(1.2).div(4.2)).mul(env).mul(1.3));
                 const wave = sin(x.mul(2.1)).mul(exp(x.mul(x).mul(-0.14))).mul(env);
@@ -194,8 +195,8 @@ export function createWater(u, plan, opts = {}) {
             const mirrorSize = u.viewport.mul(reflectionScale);
             const footprint = fwidth(shift).mul(mirrorSize);
             const rough = clamp(max(footprint.x, footprint.y).mul(0.5).add(stir.mul(0.20)), 0.0, 1.0);
-            const blur = vec2(0.34, 0.58).add(vec2(0.18, 0.72).mul(rough)).div(mirrorSize);
-            const lod = rough.mul(0.72).add(0.38);
+            const blur = vec2(0.18, 0.22).add(vec2(0.29, 0.81).mul(rough)).div(mirrorSize);
+            const lod = rough.mul(0.94).add(0.07);
             mirror.assign(reflection.sample(ruv.sub(blur)).level(lod).rgb
                 .add(reflection.sample(ruv.add(blur)).level(lod).rgb).mul(0.5));
         } else {
@@ -223,7 +224,7 @@ export function createWater(u, plan, opts = {}) {
             .add(light.mul(veins.mul(1.5).add(0.15)))
             .mul(seeThrough);
 
-        const col = bed.add(mirror.mul(fres)).toVar();
+        const col = bed.add(mirror.mul(fres).mul(vec3(0.93, 1.04, 1.12))).toVar();
 
         // ── Plankton: sparks that light where the water is disturbed ──
         const lap = blBell(depth.sub(0.05).div(0.16)).mul(inside);
@@ -236,11 +237,13 @@ export function createWater(u, plan, opts = {}) {
         const along = st.y.sub(head).mul(0.17).toVar();
         const meander = sin(st.y.mul(0.32).add(tide)).mul(1.25).add(w1.b.sub(0.5).mul(2.1));
         const across = abs(st.x).sub(float(5.6).add(meander)).add(along.mul(0.29)).toVar();
-        const shoal = blBell(along.mul(0.55)).mul(blBell(across.mul(0.68)))
+        const shoal = blBell(along.mul(0.39)).mul(blBell(across.mul(0.48)))
             .mul(smoothstep(0.02, 0.45, depth)).toVar();
         const ribbon = blBell(across.add(w2.a.sub(0.5).mul(1.1)).mul(3.1));
-        col.addAssign(mix(u.plankton, u.accent, bank.mul(0.32)).mul(shoal)
-            .mul(w2.g.mul(0.08).add(ribbon.mul(0.15))).mul(u.breath));
+        const shoalHue = mix(u.plankton, u.accent, bank.mul(0.49));
+        const wakeLine = blBell(across.add(w2.a.sub(0.5).mul(1.1)).add(0.27).mul(8));
+        col.addAssign(shoalHue.mul(shoal).mul(u.tide.z.mul(1.1).add(0.5))
+            .mul(w2.g.mul(0.071).add(ribbon.mul(0.27)).add(wakeLine.mul(0.35))).mul(u.breath));
         const awake = stir.add(lap.mul(shimmer).mul(u.power.mul(0.9).add(0.55)))
             .add(shoal.mul(1.35)).add(u.power.mul(0.07)).toVar();
         if (sparkle) {
@@ -251,20 +254,21 @@ export function createWater(u, plan, opts = {}) {
                 const gq = st.mul(scale).add(vec2(u.time.mul(0.004 * scale), u.time.mul(-0.0026 * scale)));
                 const r = blHash22(floor(gq).add(vec2(1024 + salt, 1024 + salt * 7)));
                 const d = length(fract(gq).sub(0.5).sub(r.sub(0.5).mul(0.6)));
-                const size = r.y.mul(0.1).add(0.07);
+                const size = r.y.mul(0.067).add(0.039);
                 const footprint = fwidth(gq).length();
                 const edge = max(size.mul(0.23), footprint.mul(0.52));
                 const point = float(1.0).sub(smoothstep(size.sub(edge), size.add(edge), d))
                     .mul(size.div(max(size, edge)));
                 const wink = sin(u.time.mul(r.x.mul(3.0).add(1.5)).add(r.y.mul(40.0))).mul(0.5).add(0.5);
                 const fine = float(1.0).sub(smoothstep(0.22, 0.76, footprint));
-                return point.mul(wink.mul(wink)).mul(step(0.4, r.x)).mul(fine);
+                return point.mul(wink.mul(wink)).mul(step(0.47, r.x)).mul(fine);
             };
             // They gather in clouds.
             const cloud = u.noise(st.mul(0.11).add(vec2(u.time.mul(0.004), 0.0))).a.mul(1.1).add(0.3);
-            const sparks = layer(0.8, 3.0).mul(1.3).add(layer(2.6, 11.0)).add(layer(6.5, 23.0).mul(0.8))
+            const sparks = layer(1.35, 3.0).mul(0.9).add(layer(3.6, 11.0)).add(layer(6.5, 23.0).mul(1.2))
                 .mul(cloud);
-            col.addAssign(mix(u.plankton, vec3(1.0), 0.3).mul(sparks).mul(awake).mul(3.0)
+            const glimmer = smoothstep(0.48, 0.76, w1.a).mul(u.tide.z.mul(0.38).add(0.11));
+            col.addAssign(mix(u.plankton, u.worm, 0.5).mul(sparks).mul(awake.add(glimmer)).mul(3.0)
                 .mul(u.breath));
         }
         // The glow of the water itself where it is awake, and the line of light at the shore.
@@ -273,7 +277,7 @@ export function createWater(u, plan, opts = {}) {
 
         // ── Gameplay light riding the water itself ──
         col.addAssign(light.mul(1.1));
-        col.addAssign(clear.rgb.mul(0.34));
+        col.addAssign(clear.rgb.mul(0.26));
         col.addAssign(mix(u.plankton, vec3(0.8, 1.0, 0.95), 0.5).mul(shock).mul(0.75));
 
         // ── Mist lying on the water: wisps that drift, lit by the caps above them ──

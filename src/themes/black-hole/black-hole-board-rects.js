@@ -20,7 +20,7 @@ function slotFor(card) {
 }
 
 /**
- * @returns {Array<{slot:number,left:number,right:number,top:number,bottom:number}>} visible
+ * @returns {Array<{slot:number,left:number,right:number,top:number,bottom:number,queueTop?:number}>} visible
  *   boards as fractions of the viewport (top-left origin). Slot 0 is always present when any
  *   board is: the solo board, or else the rectangle covering every multiplayer board.
  */
@@ -49,8 +49,11 @@ export function readBoardRects(doc = globalThis.document, win = globalThis.windo
             top: rect.top / height,
             bottom: rect.bottom / height,
         };
-        if (slot === 0) solo = entry;
-        else rects.push(entry);
+        if (slot === 0) {
+            const queue = card.querySelector?.('.player-next-pieces')?.getBoundingClientRect?.();
+            if (queue?.height > 0 && queue.top > 0 && queue.top < rect.top) entry.queueTop = queue.top / height;
+            solo = entry;
+        } else rects.push(entry);
         cover.left = Math.min(cover.left, entry.left);
         cover.right = Math.max(cover.right, entry.right);
         cover.top = Math.min(cover.top, entry.top);

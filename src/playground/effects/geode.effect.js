@@ -18,9 +18,9 @@
  *   visit=shimmer|chime|fall|cascade|swell|fire   hold one visit...
  *   visitAge=<s>             ...at <s> seconds into it
  *   locks=<n>                before anything else, play n locks (the crystals holding their light)
- *   event=lock|drop|clear|quad|twist|perfect|crown|spin|levelUp   fire a gameplay event (crown: a
- *                            quad crowned by its perfect clear, settled after it as physics sends
- *                            it; spin: a twist that clears nothing)...
+ *   event=<name>             lock, drop, clear, quad, twist, perfect, crown, spin, levelUp, b2b,
+ *                            cascade, step, break or over. Crown plays a quad followed by the
+ *                            late perfect clear. Spin is a twist that clears nothing.
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>)
  *   demo=1                   live only: play a looping gameplay script
@@ -35,6 +35,7 @@
  *                            round it (compose for a small circle: capture a square frame)
  */
 import * as THREE from 'three/webgpu';
+import { GEODE_TETROMINOS } from '../../themes/geode/geode-tetrominos.js';
 import { GeodeWorld } from '../../themes/geode/geode-world.js';
 import { GeodePost, POST_LOOK } from '../../themes/geode/geode-post.js';
 import { readLayoutRects } from '../../themes/geode/geode-composition.js';
@@ -90,7 +91,7 @@ function mountBoardOverlay(withHud) {
 }
 
 /** The game's piece colours (geode-tetrominos.js). */
-const PIECE_COLORS = ['#ffd060', '#e060ff', '#60ff90', '#ff6040', '#ff70ff', '#ffa050', '#60ffff'];
+const PIECE_COLORS = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'].map((shape) => GEODE_TETROMINOS.colors[shape]);
 
 /** A looping script of locks and clears for the live demo (seconds into the loop). */
 const DEMO_LOOP = 34;
@@ -101,19 +102,28 @@ const DEMO_SCRIPT = [
     [5.4, 'clear', { rows: [19], lines: 1, combo: 1 }], [6.6, 'lock', { rows: [19, 18], u: 0.3 }],
     [6.6, 'clear', { rows: [19], lines: 1, combo: 2 }], [7.8, 'lock', { rows: [19, 18, 17], u: 0.8, hardDrop: true }],
     [7.8, 'clear', { rows: [19, 18], lines: 2, combo: 3 }], [9.0, 'lock', { rows: [19], u: 0.1 }],
-    [9.0, 'clear', { rows: [19], lines: 1, combo: 4 }], [10.2, 'lock', { rows: [19, 18], u: 0.6 }],
+    [9.0, 'clear', {
+        rows: [19], lines: 1, combo: 4, cascade: 3,
+    }],
+    [10.2, 'lock', { rows: [19, 18], u: 0.6 }],
     [10.2, 'clear', { rows: [19, 18, 17], lines: 3, combo: 5 }], [11.6, 'lock', { rows: [19], u: 0.5 }],
-    [12.6, 'lock', { rows: [19, 18], u: 0.15 }], [13.6, 'lock', { rows: [18, 17], u: 0.85 }],
-    [14.6, 'lock', { rows: [17, 16], u: 0.35 }], [15.6, 'lock', { rows: [16, 15], u: 0.6, hardDrop: true }],
+    [12.6, 'spin'], [13.6, 'lock', { rows: [18, 17], u: 0.85 }],
+    [14.6, 'lock', { rows: [17, 16], u: 0.35 }],
+    [14.6, 'clear', {
+        rows: [17, 16], lines: 2, twist: true, combo: 1,
+    }],
+    [15.6, 'lock', { rows: [16, 15], u: 0.6, hardDrop: true }],
     [16.6, 'lock', { rows: [15, 14], u: 0.9 }], [17.6, 'lock', { rows: [14, 13], u: 0.05 }],
     [18.6, 'lock', { rows: [19, 18, 17, 16], u: 0.95, hardDrop: true }],
-    [18.6, 'clear', { rows: [19, 18, 17, 16], lines: 4, combo: 1 }],
-    [26.0, 'lock', { rows: [19], u: 0.45 }], [27.0, 'lock', { rows: [19, 18], u: 0.7 }],
-    [28.0, 'lock', { rows: [18], u: 0.25, hardDrop: true }],
-    [28.0, 'clear', {
-        rows: [19, 18], lines: 2, twist: true, combo: 1,
+    [18.6, 'clear', {
+        rows: [19, 18, 17, 16], lines: 4, combo: 1, b2b: true,
     }],
-    [30.0, 'lock', { rows: [19], u: 0.5 }],
+    [22.1, 'level'],
+    [26.0, 'lock', { rows: [19], u: 0.45 }], [27.0, 'lock', { rows: [19, 18], u: 0.7 }],
+    [28.0, 'lock', { rows: [19, 18, 17, 16], u: 0.25, hardDrop: true }],
+    [28.0, 'clear', { rows: [19, 18, 17, 16], lines: 4, combo: 1 }],
+    [28.36, 'perfect'],
+    [31.9, 'over'],
 ];
 
 export function create({
@@ -206,11 +216,16 @@ export function create({
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
         else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
-        else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
-        else if (eventName === 'crown') {
-            world.onClear({ rows: bottom(4), lines: 4 });
-            world.onPerfect();
-        } else if (eventName === 'spin') world.onSpin();
+        else if (eventName === 'b2b') world.onClear({ rows: bottom(4), lines: 4, b2b: true });
+        else if (eventName === 'cascade') world.onClear({ rows: bottom(lines), lines, cascade: 3 });
+        else if (eventName === 'step') world.onCombo(Math.max(2, holdCombo + 1));
+        else if (eventName === 'break') world.onCombo(0);
+        else if (eventName === 'over') {
+            world.resetSession();
+            world.onGameOver();
+        } else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
+        else if (eventName === 'crown') world.onClear({ rows: bottom(4), lines: 4 });
+        else if (eventName === 'spin') world.onSpin();
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));
     };
 
@@ -238,7 +253,12 @@ export function create({
         if (eventTime > cursor) stepTo(cursor, eventTime, 0.1);
         if (eventName) {
             fireEvent();
-            stepTo(eventTime, time, 1 / 120);
+            // The late perfect lands in a second simulation tick.
+            if (eventName === 'crown' && eventAge >= 0.36) {
+                stepTo(eventTime, eventTime + 0.36, 1 / 120);
+                world.onPerfect();
+                stepTo(eventTime + 0.36, time, 1 / 120);
+            } else stepTo(eventTime, time, 1 / 120);
         }
         frame(time, 0);
         pushPost(time);
@@ -261,16 +281,21 @@ export function create({
             if (verb === 'lock') {
                 demoPiece += 1;
                 world.onLock({ ...detail, color: PIECE_COLORS[demoPiece % PIECE_COLORS.length] });
+                // A lock with no clear in the same beat breaks the chain.
+                const next = DEMO_SCRIPT[demoCursor + 1];
+                if (world.combo && (next?.[0] !== DEMO_SCRIPT[demoCursor][0] || next[1] !== 'clear')) world.onCombo(0);
+            } else if (verb === 'spin') world.onSpin();
+            else if (verb === 'level') world.levelUp(2);
+            else if (verb === 'perfect') world.onPerfect();
+            else if (verb === 'over') {
+                world.resetSession();
+                world.onGameOver();
             } else {
                 world.onClear(detail);
                 world.onCombo(detail.combo);
             }
             demoCursor += 1;
         }
-        // A chain that is not continued breaks on the next lock that clears nothing.
-        if (local > 11.6 && local < 18.6 && world.combo > 0) world.onCombo(0);
-        if (local > 20 && local < 28 && world.combo > 0) world.onCombo(0);
-        if (local > 30 && world.combo > 0) world.onCombo(0);
     };
 
     return {

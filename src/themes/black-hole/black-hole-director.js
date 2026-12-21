@@ -258,7 +258,7 @@ const idleRipple = () => ({
     active: false, fromHole: false, x: 0.5, y: 0.5, radius: 0, speed: 0.5, reach: 0.5, strength: 0, peak: 0,
 });
 const idleBurst = () => ({
-    active: false, age: 0, duration: 3, strength: 0, seed: 0, lift: 0, family: EJECTA.STREAK,
+    active: false, age: 0, duration: 3, strength: 0, seed: 0, lift: 0, family: EJECTA.STREAK, clearing: false,
 });
 
 function makeBoard() {
@@ -356,6 +356,7 @@ export class BlackHoleDirector {
         this.streak = 0;
         this.streakBoard = null;
         this.sinceClear = 100;
+        this.touch = { x: 0, y: 0, age: 100 };
         /** Back-to-backs in a row; an easy clear ends the run. */
         this.b2bChain = 0;
         // The surge: punch (momentary), level (the heat of play), fever (sustained), stage (act).
@@ -646,7 +647,7 @@ export class BlackHoleDirector {
         ripple.strength = strength;
     }
 
-    eject(strength, lift = 0, family = EJECTA.STREAK) {
+    eject(strength, lift = 0, family = EJECTA.STREAK, clearing = false) {
         const burst = this.claim(this.bursts, burstLeft);
         burst.active = true;
         burst.age = 0;
@@ -655,6 +656,7 @@ export class BlackHoleDirector {
         burst.seed = this.random() * 1000;
         burst.lift = lift;
         burst.family = family;
+        burst.clearing = clearing;
         this.counts.bursts += 1;
     }
 
@@ -685,6 +687,9 @@ export class BlackHoleDirector {
         let holeRipple = 0;
 
         if (board.touchX !== null) {
+            this.touch.x = board.touchX;
+            this.touch.y = board.touchY;
+            this.touch.age = 0;
             this.ripple(board.touchX, board.touchY, 0.013, { speed: 0.35, reach: 0.3 });
             this.ignite(board.touchX * TAU, 4.3 + board.touchY * 3.5, ICE, 0.5 * scale, 2.6, 0.32);
         }
@@ -774,7 +779,7 @@ export class BlackHoleDirector {
             this.rateBoost = Math.min(RATE_CAP, this.rateBoost + 1.4);
             const tear = this.random() * TAU;
             this.ignite(tear, DISK_INNER + 1.4 + this.random() * 2, VIOLET, 1.1 * scale, 5);
-            this.eject((lines ? 0.68 : 0.46) * scale, 0.24, EJECTA.TWIST);
+            this.eject((lines ? 0.68 : 0.46) * scale, 0.24, EJECTA.TWIST, lines > 0);
             this.ringPulse = Math.min(RING_CAP, this.ringPulse + 0.5);
             this.shake(...SHAKE.TWIST);
         }
@@ -848,6 +853,7 @@ export class BlackHoleDirector {
         this.shakeAmount = 0;
         this.shakeDuration = 0;
         this.sinceClear += step;
+        this.touch.age += step;
         for (const board of this.boards) {
             board.hardDropAge += step;
             if (board.pending) this.resolve(board);

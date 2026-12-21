@@ -68,7 +68,7 @@ const captureThemes = [
         'biolum',
         'Bioluminescence',
         'backdrop, vault, floor, islets, spikes, water, pads, elder, parasols, elderVeil, courtVeils, bells, globes, '
-        + 'crystals, worms, threads, vines, motes, jellies, spores, runners, jets, bloom'],
+        + 'crystals, worms, threads, vines, motes, jellies, spores, runners, jets, bloom, fronds'],
 
     ['chiral-gold',
         'chiralGold',
@@ -92,9 +92,11 @@ const captureThemes = [
     ['galaxy',
         'galaxy',
         'Galaxy',
-        'sky, giants, jetFar, disc, stars, nurseries, novae, jetNear, nucleus, meteors, sparks, seeds, beams'],
+        'sky, giants, jetFar, disc, stars, nurseries, novae, jetNear, nucleus, meteors, sparks, seeds, beams, streams'],
 
-    ['geode', 'geode', 'Geode', 'shell, druzy, crystals, glints, beams, air, glitterFall, shards, wisps, rowBeams'],
+    [
+        'geode', 'geode', 'Geode', 'shell, druzy, crystals, glints, beams, air, glitterFall, shards, wisps, rowBeams, trails',
+    ],
 
     ['grainfields', 'grainfields', 'Grainfields', 'grain, land, lapporten, fort, trees, herd, geese, sky, rays, beams, devils, chaff, motes, lens'],
 

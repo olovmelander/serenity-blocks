@@ -7,7 +7,7 @@ import {
 } from '../../src/themes/galaxy/galaxy-world.js';
 import {
     CLEAR_SLOTS, DEG, GALAXY, GALAXY_HOLD, GALAXY_PALETTES, GALAXY_SECONDS, HUSH_HOLD, LOCK_SLOTS, MAX_RINGS,
-    SEED_SLOTS, SEED_TAIL, STARFIRE, STORE_HOLD, STORE_MAX, WAVE_TRAVEL, galaxyAnchors, galaxyDrift, paletteAt,
+    RIPPLE_FADE, SEED_SLOTS, SEED_TAIL, STARFIRE, STORE_HOLD, STORE_MAX, WAVE_TRAVEL, galaxyAnchors, galaxyDrift, paletteAt,
     pieceColor, powerForCombo, wavePassTime,
 } from '../../src/themes/galaxy/galaxy-core.js';
 import { QUALITY, QUALITY_NAMES } from '../../src/themes/galaxy/galaxy-quality.js';
@@ -426,6 +426,23 @@ describe('galaxy world: the galaxy\'s place, pose and camera', () => {
         }
     });
 
+    it('fits the nucleus above the real phone queue and returns to the full view without a card', () => {
+        const { world, camera } = makeWorld('Low', { width: 390, height: 844 });
+        const card = {
+            x0: 0.1, x1: 0.9, y0: 64 / 844, y1: 751 / 844,
+        };
+        world.setLayout({ ...world.layout, cards: [card], cardCount: 1 });
+        for (const t of [0, 15, 55, 134, 243, 470]) {
+            settle(world, camera, t);
+            expect(world.heart.y).toBeGreaterThan(0.01);
+            expect(world.heart.y).toBeLessThan(card.y0 - 0.01);
+            expect(world.heart.x).toBeLessThan(0.7);
+        }
+        world.setLayout(null);
+        expect(world.anchors).toEqual(galaxyAnchors(390 / 844));
+        world.dispose();
+    });
+
     it('recomposes when the frame changes shape', () => {
         const { world } = makeWorld('Minimal');
         const wide = world.u.centre.value.clone();
@@ -833,6 +850,7 @@ describe('galaxy world: locks', () => {
         expect(softSeeds()).toHaveLength(1);
         expect(hardSeeds().length).toBeGreaterThanOrEqual(1);
         expect(hardSeeds().length).toBeLessThanOrEqual(3);
+        expect(new Set(hardSeeds().map((seed) => seed.index)).size).toBe(hardSeeds().length);
         for (const extra of hardSeeds().slice(1)) {
             expect(extra.index).not.toBe(hardSeeds()[0].index);
             expect(extra.amount).toBeLessThan(hardSeeds()[0].amount);
@@ -967,10 +985,16 @@ describe('galaxy world: locks', () => {
         world.u.lockA.forEach((slot, i) => expect(slot).toBe(slots[i]));
         world.u.lockC.forEach((slot, i) => expect(slot).toBe(colours[i]));
         expect(world.u.lockA.every((slot) => slot.value.w > 0)).toBe(true);
-        // ...holding the last LOCK_SLOTS landings, the earlier ones overwritten.
+        // The latest arrival takes the faintest slot. With the hard drop's
+        // separated landings an older primary can outshine a newer satellite.
+        // At a common time exponential decay preserves the brightness ordering.
         const ascending = (a, b) => a - b;
-        const landings = sent.map((seed) => seed.time).sort(ascending);
-        expect(world.u.lockA.map((slot) => slot.value.z).sort(ascending)).toEqual(landings.slice(-LOCK_SLOTS));
+        const remaining = ({ time, amount }) => (0.5 + 0.5 * amount) * Math.exp((time - world.time) * RIPPLE_FADE);
+        const landings = sent.slice().sort((a, b) => ascending(a.time, b.time));
+        const newest = landings.pop();
+        const keep = landings.sort((a, b) => remaining(b) - remaining(a)).slice(0, LOCK_SLOTS - 1);
+        const expected = [...keep, newest].map((seed) => seed.time).sort(ascending);
+        expect(world.u.lockA.map((slot) => slot.value.z).sort(ascending)).toEqual(expected);
         expect(births.version).toBeGreaterThan(version);
         for (const [part, name, size] of pools) {
             expect(part.geometry.getAttribute(name).count, name).toBe(size);
@@ -2568,6 +2592,48 @@ describe('galaxy world: time', () => {
         expect(world.getState().combo).toBe(0);
         expect(world.getState().power).toBeLessThan(1e-6);
         expect(world.nurseries.pendingCount()).toBe(0);
+        world.dispose();
+    });
+});
+
+describe('galaxy stellar streams', () => {
+    it.each(['High', 'Minimal'])('stages distinct paths and bounds overlapping celebrations on %s', (tier) => {
+        const { world, camera } = makeWorld(tier);
+        const { geometry } = world.parts.streams;
+        const { aOrbit, aLift, aFlight } = geometry.attributes;
+        const count = () => geometry.instanceCount;
+        expect(count()).toBe(0);
+        for (const lines of [1, 2, 3]) {
+            world.onClear({ lines });
+            expect(count()).toBe(lines);
+            expect(aOrbit.getX(0)).toBeLessThan(aOrbit.getY(0));
+            world.resetSession();
+        }
+        world.onSpin();
+        expect(aOrbit.getX(0)).toBeGreaterThan(aOrbit.getY(0));
+        expect(aOrbit.getW(0)).toBeLessThan(0);
+        world.resetSession();
+        world.onClear({ lines: 4, b2b: true });
+        const burst = count();
+        expect(aFlight.getX(0)).toBeCloseTo(world.time + HUSH_HOLD, 4);
+        expect(aLift.getZ(burst - 1)).toBe(1);
+        world.onClear({ crown: true });
+        expect(count()).toBeGreaterThan(burst);
+        const crown = aOrbit.getY(burst);
+        for (let i = 0; i < 80; i++) world.onClear({ lines: 2, cascade: 3 });
+        expect(count()).toBe(aOrbit.count);
+        expect(aOrbit.getY(burst)).toBe(crown);
+        expect(aFlight.array.every(Number.isFinite)).toBe(true);
+        run(world, camera, 5);
+        expect(count()).toBe(0);
+        world.onClear({ lines: 4, perfect: true });
+        const full = count();
+        settle(world, camera, 10);
+        expect(count()).toBe(0);
+        world.setReducedMotion(true);
+        world.onClear({ lines: 4, perfect: true });
+        expect(count()).toBeLessThan(full);
+        expect(count()).toBeGreaterThan(0);
         world.dispose();
     });
 });

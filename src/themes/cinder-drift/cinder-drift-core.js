@@ -87,10 +87,10 @@ export const FALL = Object.freeze({
 
 /** The hole in the roof the night looks in through, and where its shaft meets the rock. */
 export const SKYLIGHT = Object.freeze({
-    top: [36.5, 42, -91],
-    foot: [46, 5, -92],
+    top: [39, 42, -91],
+    foot: [54, 5, -92],
     slitXZ: [-15, -46],
-    radius: 7,
+    radius: 9,
 });
 
 /** The fissure a clear opens across the lake: fountains stand along z = FISSURE_Z. */
@@ -200,7 +200,7 @@ export const CINDER_PALETTES = Object.freeze([
         deep: [0.56, 0.02, 0.003],
         haze: [0.085, 0.014, 0.004],
         rock: [0.04, 0.035, 0.036],
-        cool: [0.09, 0.2, 0.42],
+        cool: [0.083, 0.27, 0.61],
         spark: [1.0, 0.46, 0.1],
     },
     {
@@ -210,7 +210,7 @@ export const CINDER_PALETTES = Object.freeze([
         deep: [0.5, 0.008, 0.02],
         haze: [0.08, 0.007, 0.008],
         rock: [0.036, 0.028, 0.032],
-        cool: [0.3, 0.26, 0.5],
+        cool: [0.31, 0.18, 0.61],
         spark: [1.0, 0.3, 0.12],
     },
     {
@@ -220,7 +220,7 @@ export const CINDER_PALETTES = Object.freeze([
         deep: [0.7, 0.1, 0.004],
         haze: [0.09, 0.03, 0.005],
         rock: [0.036, 0.032, 0.028],
-        cool: [0.16, 0.34, 0.48],
+        cool: [0.058, 0.43, 0.46],
         spark: [1.0, 0.72, 0.2],
     },
     {
@@ -230,7 +230,7 @@ export const CINDER_PALETTES = Object.freeze([
         deep: [0.66, 0.06, 0.012],
         haze: [0.085, 0.022, 0.008],
         rock: [0.03, 0.03, 0.036],
-        cool: [0.24, 0.36, 0.56],
+        cool: [0.19, 0.32, 0.66],
         spark: [1.0, 0.82, 0.5],
     },
     {
@@ -240,7 +240,7 @@ export const CINDER_PALETTES = Object.freeze([
         deep: [0.5, 0.012, 0.06],
         haze: [0.078, 0.01, 0.018],
         rock: [0.034, 0.028, 0.036],
-        cool: [0.22, 0.3, 0.52],
+        cool: [0.12, 0.42, 0.60],
         spark: [1.0, 0.42, 0.3],
     },
 ]);

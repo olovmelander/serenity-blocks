@@ -27,7 +27,7 @@
 import { wheelAt } from '../shared/mood-clock.js';
 
 /** Seconds a mood lasts when only the clock is turning it. */
-export const MOOD_PERIOD = 112;
+export const MOOD_PERIOD = 89;
 /** The share of that time a mood rests, pure, before it melts into the next. */
 export const MOOD_HOLD = 0.35;
 

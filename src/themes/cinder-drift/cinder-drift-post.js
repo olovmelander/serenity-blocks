@@ -207,17 +207,25 @@ export class CinderDriftPost {
                 // (A blurred level of the noise: the air shimmers, it does not saw.)
                 const wobble = texture(noiseTex, vec2(
                     screenUV.x.mul(this.uAspect).mul(0.9),
-                    screenUV.y.mul(1.3).add(this.uTime.mul(0.12)),
+                    screenUV.y.mul(1.3).add(this.uTime.mul(0.10)),
                 )).level(2.0).rg.sub(0.5);
-                st.addAssign(wobble.mul(vec2(0.0044, 0.0029)).mul(max(lakeAir, updraft.mul(1.35)))
-                    .mul(min(this.uHaze, 2.0)).mul(float(1.0).sub(calm)));
+                // Finer eddies climb faster through the broad shimmer. Work in screen
+                // heights so the air moves the same distance at different aspect ratios.
+                const eddy = texture(noiseTex, vec2(
+                    screenUV.x.mul(this.uAspect).mul(2.32).add(wobble.g.mul(0.19)),
+                    screenUV.y.mul(2.74).add(this.uTime.mul(0.29)),
+                )).level(2.0).ba.sub(0.5);
+                st.addAssign(wobble.add(eddy.mul(0.38)).mul(vec2(float(0.0068).div(max(this.uAspect, 0.7)), 0.0024))
+                    .mul(max(lakeAir, updraft.mul(1.42)))
+                    .mul(min(this.uHaze, 2.0))
+                    .mul(float(1.0).sub(calm)));
             }
 
             // ── Lens fringe: wider toward the corners, and on an impact ──
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.004).add(this.uKick.mul(0.005)).mul(float(1.0).sub(calm));
+                const fringe = r2.mul(0.00135).add(this.uKick.mul(0.0025)).mul(float(1.0).sub(calm));
                 If(fringe.greaterThan(2e-4), () => {
                     const spread = fromCentre.mul(fringe);
                     S.assign(vec3(
@@ -231,14 +239,14 @@ export class CinderDriftPost {
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(cdMax3(S), 1e-5);
             const clipped = S.mul(min(m, float(0.22).add(m.mul(0.2))).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            S.assign(mix(S, clipped, calm.mul(0.95)));
 
             // ── Bloom and fall shafts ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
                 const B = vec3(bt.sample(st).rgb);
-                glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
+                glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.81))));
                 if (shaftTaps > 0) {
                     // The bloom dragged out of the great fall: its light, streaming.
                     const toHeart = this.uHeart.sub(st);
@@ -256,9 +264,10 @@ export class CinderDriftPost {
                         glare.addAssign(shafts.mul(1 / total).mul(this.uShafts).mul(reach));
                     });
                 }
-                glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
+                glare.mulAssign(float(1.0).sub(calm.mul(0.92)));
             }
-            const H = S.add(glare);
+            // Keep the ochre haze from filling in the shadows of a dense eruption.
+            const H = S.add(glare.div(cdMax3(glare).mul(0.44).add(1)));
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
@@ -266,8 +275,8 @@ export class CinderDriftPost {
             const L = cdLuma(T);
             // Cool, slightly lifted shadows (smoke in the lens); the fires keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.26, L));
-            T.assign(mix(T, T.mul(vec3(0.86, 0.98, 1.18)), lo.mul(0.65)));
-            T.assign(mix(vec3(cdLuma(T)), T, 1.1));
+            T.assign(mix(T, T.mul(vec3(0.77, 0.96, 1.23)), lo.mul(0.65)));
+            T.assign(mix(vec3(cdLuma(T)), T, 1.12));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.08, length(cv.mul(1.5)));

@@ -77,9 +77,8 @@ export function create({
     let board = null;
     if (params.get('board') === '1') {
         board = document.createElement('div');
-        // Sized like the real single-player playfield: a fifth of the width, most of the height.
-        board.style.cssText = 'position:fixed;left:50%;top:52.5%;transform:translate(-50%,-50%);'
-            + 'width:19.5vw;height:81vh;border:1px solid #c4d1ff44;'
+        board.style.cssText = 'position:fixed;left:50%;top:53%;transform:translate(-50%,-50%);'
+            + 'width:min(80vw,36vh);aspect-ratio:1/2;border:1px solid #c4d1ff44;'
             + 'border-radius:12px;background:#07080fee;pointer-events:none;z-index:3';
         document.body.appendChild(board);
     }
@@ -92,6 +91,7 @@ export function create({
         if (board) {
             const rect = board.getBoundingClientRect();
             world.setBoardRect(0, {
+                queueTop: (rect.top - rect.width * 0.2) / window.innerHeight,
                 left: rect.left / window.innerWidth,
                 right: rect.right / window.innerWidth,
                 top: rect.top / window.innerHeight,

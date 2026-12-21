@@ -33,9 +33,9 @@ const OVERRUN = 0.08;
 const FRINGE = 1.0;
 /** The hair's length is held within these (metres, life size). */
 const FRINGE_MIN = 0.006;
-const FRINGE_MAX = 0.03;
+const FRINGE_MAX = 0.039;
 /** How far the hair at the edge sweeps back toward the brush, for its length. */
-const SWEEP = 0.85;
+const SWEEP = 1.1;
 /** How far the brush runs on past the plume's end, for the hair's length there. */
 const BRUSH = 1.4;
 /** The card planes: their angles round the axis from straight across (radians). */
@@ -302,13 +302,17 @@ function createHairMaterial(light, { root, tip }) {
     // that fills the fringe's root, and longer guard hairs, fewer, that make its edge. Each strand has
     // its own length and tone, and thins to its tip.
     // (Each strand waves a little on its way out.)
-    const wave = sin(out.mul(520).add(along.mul(37)).add(seed)).mul(0.18);
+    // Adjacent guard hairs gather into small swept locks. Keep the coarser
+    // scallops as the individual hairs merge in the game camera.
+    const locks = sin(along.mul(215).add(seed).add(out.mul(45))).mul(0.12)
+        .add(sin(along.mul(387).sub(seed)).mul(0.055));
+    const wave = sin(out.mul(380).add(along.mul(37)).add(seed)).mul(0.23).add(locks.mul(2));
     const coat = (density, offset, shortest, longest, width) => {
         const w = along.mul(density).add(seed.mul(offset)).add(wave).add(4096);
         const strand = floor(w);
         const across = fract(w);
         const key = strand.add(seed.mul(9173)).add(offset * 101);
-        const reach = fringe.mul(hash(key).mul(longest - shortest).add(shortest));
+        const reach = fringe.mul(hash(key).mul(longest - shortest).add(shortest).add(locks));
         const toTip = saturate(out.div(reach));
         // Its half-width (of the strand's slot): full at the root, a hair at the tip.
         const half = mix(float(width), float(width * 0.18), toTip);
@@ -325,7 +329,7 @@ function createHairMaterial(light, { root, tip }) {
     // Strands finer than about a pixel would sparkle as the tail moves: there the fringe fades to what
     // they add up to, a soft band thinning out to their ends.
     const fine = smoothstep(0.35, 0.9, fwidth(along.mul(STRANDS)));
-    const band = smoothstep(fringe.mul(0.9), fringe.mul(0.2), out);
+    const band = smoothstep(fringe.mul(locks.add(1.02)), fringe.mul(0.32), out);
     const strands = mix(combed, band, fine);
     const inside = smoothstep(-0.004, -0.0012, out);
     const world = positionWorld;
@@ -352,8 +356,8 @@ function createHairMaterial(light, { root, tip }) {
     // Hair against the light glows: most out at the ends, where it is thinnest.
     const behind = saturate(dot(V, L).negate());
     const glow = pow(albedo, vec3(0.7)).mul(vec3(1.3, 1.05, 0.7));
-    const shine = glow.mul(light.uSunColor).mul(pow(behind, 1.5).mul(toward.mul(0.9).add(0.45)))
-        .mul(sun.mul(0.85).add(0.15));
+    const shine = glow.mul(light.uSunColor).mul(pow(behind, 1.5).mul(toward.mul(0.76).add(0.22)))
+        .mul(sun.mul(0.76).add(0.19));
     const lit = direct.add(ambient).add(shine).add(glow.mul(light.uSunColor).mul(light.uWarmth.mul(0.03)));
     material.colorNode = light.haze(lit, { world });
     return material;

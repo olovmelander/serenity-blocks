@@ -6,10 +6,10 @@ export const CHROMATIC_IMPASTO_TETROMINOS = {
     colors: {
         I: '#FECE24', // Cadmium yellow
         J: '#F98433', // Cadmium orange
-        L: '#44AE6D', // Viridian with a little white
+        L: '#54C478', // Viridian with a little white
         O: '#2CE0D3', // Turquoise
-        S: '#657DF2', // Ultramarine raised with white
-        T: '#ED4A4A', // Vermilion
+        S: '#748DFF', // Ultramarine raised with white
+        T: '#F14B58', // Vermilion
         Z: '#FFF1C3', // Naples yellow light
         GARBAGE: '#514747', // Burnt umber and charcoal
     },
@@ -18,11 +18,11 @@ export const CHROMATIC_IMPASTO_TETROMINOS = {
     effects: {
         outline: false,
         phaser: {
-            highlight: 0.23,
+            highlight: 0.27,
             shadow: 0.26,
-            rimAlpha: 0.35,
+            rimAlpha: 0.43,
             rimWidthFactor: 0.045,
-            glossAlpha: 0.27,
+            glossAlpha: 0.32,
         },
     },
 };

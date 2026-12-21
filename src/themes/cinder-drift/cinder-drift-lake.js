@@ -79,6 +79,14 @@ export function createLake(u, { fine = true, glint = true } = {}) {
         // The chamber bends the mosaic as it passes (anchored to the world, not to the plates).
         const bend = u.noise(xz.mul(1 / 97)).rg.sub(0.5).mul(7.0);
         const qp = q.add(bend).toVar();
+        // One short parallax step. The near face of a raft hides a sliver of the
+        // seam behind it while the opposite lip exposes a fractured clinker wall.
+        if (fine) {
+            const bed = texture(u.plateTex, qp.div(PLATE_TILE)).rg.toVar();
+            const height = smoothstep(0.018, 0.30, bed.r).mul(bed.g.mul(0.052).add(0.051));
+            const offset = height.mul(float(1).sub(smoothstep(14, 43, dist))).div(max(V.y, 0.27));
+            qp.addAssign(V.xz.mul(offset));
+        }
         const plate = texture(u.plateTex, qp.div(PLATE_TILE)).toVar();
 
         // ── Heat ──
@@ -108,30 +116,41 @@ export function createLake(u, { fine = true, glint = true } = {}) {
         });
         const front = max(wave.x, max(wave.y, wave.z));
 
-        const heat = float(0.16).add(upwell).add(fallHeat).add(nearRock.mul(0.42))
+        // A meandering upwelling travels down the lake on a different clock from
+        // the crust. Heat rises in patches and drains again between hot tides.
+        const current = sin(xz.y.mul(0.28).add(xz.x.mul(0.32)).add(bend.x.mul(1.7)).sub(u.draft.z.mul(0.52)));
+        const bedHeat = smoothstep(0.22, 1, current).mul(u.tide.x.mul(0.33).add(0.13));
+        const heat = float(0.19).add(upwell).add(bedHeat).add(fallHeat)
+            .add(nearRock.mul(0.47))
             .add(memory)
             .add(u.power.mul(0.4))
             .add(u.surge.mul(0.25))
             .add(ringHeat.mul(0.6))
             .add(afterglow.mul(0.22))
             .add(front.mul(0.5))
+            .mul(float(1).sub(u.tide.y.mul(0.66)))
             .toVar();
 
         // ── How much of the lake stands open ──
         // The seam's half-width in the texture's edge units: a hairline cold, a river hot.
-        const hot = max(heat.sub(0.75), 0.0);
+        // Residual heat can stack through many locks. Keep islands of cooling
+        // skin between the newest breaches, even when the memory saturates.
+        const excess = max(heat.sub(0.75), 0);
+        const hot = excess.div(excess.mul(0.57).add(1));
         const fracture = fine ? u.noise(qp.mul(1 / 8.4)).toVar() : null;
         const grit = fine ? u.noise(qp.mul(vec2(1.48, 1.86)).add(fracture.rg.mul(0.17))).rg.toVar() : null;
         const grain = u.noise(qp.mul(1 / 2.9)).rg.sub(0.5).toVar();
         const pinch = fine ? fracture.g.mul(fracture.g).mul(2.6).add(0.47) : float(1.0);
-        const width = float(0.014).add(heat.mul(0.082)).mul(pinch).add(hot.mul(hot).mul(0.5))
+        const width = float(0.021).add(heat.mul(0.095)).mul(pinch).add(hot.mul(hot).mul(0.38))
             .add(front.mul(0.03))
             .toVar();
         const chips = fine ? smoothstep(0.30, 0.69, grit.r.add(grain.y.mul(0.51)))
             .mul(smoothstep(0.29, 0.69, fracture.b)) : float(0.0);
-        const ragged = fine ? fracture.a.sub(0.5).mul(0.11).add(grain.x.mul(0.13)).add(chips.mul(0.042)) : float(0.0);
+        const ragged = fine ? fracture.a.sub(0.5).mul(0.11).add(grain.x.mul(0.13)).add(chips.mul(0.042))
+            : grain.x.mul(0.205).add(grain.y.mul(0.133));
         const edge = plate.r.add(ragged).toVar();
-        const open = float(1.0).sub(smoothstep(width.mul(0.5), width, edge));
+        const footprint = fwidth(plate.r).min(0.042);
+        const open = float(1).sub(smoothstep(width.mul(0.37).sub(footprint), width.add(footprint), edge));
         const closed = float(1.0).sub(clamp(width.div(0.84), 0.0, 1.0));
         const cover = float(1.0).sub(closed.mul(closed));
         const farAway = smoothstep(60.0, 180.0, dist).toVar();
@@ -147,16 +166,16 @@ export function createLake(u, { fine = true, glint = true } = {}) {
         const net = fine ? texture(u.plateTex, qp.add(fracture.rg.sub(0.5).mul(0.95))
             .div(PLATE_TILE / 3.3).add(vec2(0.37, 0.11))).r.toVar() : float(0.0);
         const skinned = fine
-            ? smoothstep(0.07, 0.3, net).mul(smoothstep(0.35, 0.62, skin.add(heat.mul(-0.12)).add(0.22))).mul(float(1.0).sub(farAway))
+            ? smoothstep(0.06, 0.29, net).mul(smoothstep(0.3, 0.64, skin.add(heat.min(1.5).mul(-0.09)).add(0.16))).mul(float(1.0).sub(farAway))
             : float(0.0);
         // A wide seam runs white down its middle; a hairline stays red.
         const core = inSeam.mul(inSeam).mul(smoothstep(0.03, 0.12, width));
-        const temp = float(0.46).add(heat.min(1.25).mul(0.3)).add(inSeam.mul(0.2)).add(core.mul(0.38))
-            .add(skin.sub(0.5).mul(0.7))
-            .sub(skinned.mul(0.42))
+        const temp = float(0.39).add(heat.min(1.25).mul(0.27)).add(inSeam.mul(0.32)).add(core.mul(0.56))
+            .add(skin.sub(0.5).mul(1.06))
+            .sub(skinned.mul(0.84))
             .add(ringHeat.mul(0.4))
             .add(front.mul(0.3));
-        const lava = cdHeatColor(u, temp).add(ringTint.mul(1.2)).add(wave.mul(1.1));
+        const lava = cdHeatColor(u, temp).add(ringTint.mul(0.84)).add(wave.mul(1.03));
 
         // ── The crust ──
         const tilt = vec2(plate.g.sub(0.5), plate.a.sub(0.5));
@@ -170,7 +189,7 @@ export function createLake(u, { fine = true, glint = true } = {}) {
             const h0 = bulge(plate.r);
             const hx = bulge(texture(u.plateTex, qp.add(vec2(eps, 0.0)).div(PLATE_TILE)).r);
             const hz = bulge(texture(u.plateTex, qp.add(vec2(0.0, eps)).div(PLATE_TILE)).r);
-            const lifted = plate.g.mul(0.39).add(0.17);
+            const lifted = plate.g.mul(0.48).add(0.24);
             slope.assign(vec2(hx.sub(h0), hz.sub(h0)).mul(lifted.div(eps)).mul(float(1.0).sub(farAway)));
             // Pāhoehoe folds are squeezes in the skin, drawn into curved ribs as a raft drifts.
             // Preserve the wide smooth centres; folds cluster on one flank and disappear at distance.
@@ -196,14 +215,20 @@ export function createLake(u, { fine = true, glint = true } = {}) {
         )).toVar();
         // Heat soaks into a plate from its seams.
         const soak = exp(max(edge.sub(width), 0.0).mul(hot.mul(70.0).add(19.0)).negate());
-        const glow = cdHeatColor(u, float(0.2).add(heat.min(1.0).mul(0.34)).add(front.mul(0.5))).mul(soak).mul(front.mul(1.5).add(0.95)).toVar();
+        const glow = cdHeatColor(u, float(0.2).add(heat.min(1.0).mul(0.28)).add(front.mul(0.5))).mul(soak).mul(front.mul(1.5).add(0.95)).toVar();
         if (fine) {
             // A finer net of cracks inside every plate, alight where the lake is warm.
             const stress = smoothstep(0.25, 0.64, fracture.b.mul(0.74).add(plate.a.mul(0.28)).sub(edge.mul(0.22)));
-            const hair = float(1.0).sub(smoothstep(0.018, heat.mul(0.03).add(0.080), net))
+            const hair = float(1.0).sub(smoothstep(0.015, heat.mul(0.036).add(0.059), net))
                 .mul(stress)
                 .mul(smoothstep(0.07, 0.22, edge));
-            glow.addAssign(cdHeatColor(u, float(0.29).add(heat.mul(0.53))).mul(hair).mul(0.82));
+            glow.addAssign(cdHeatColor(u, float(0.29).add(heat.mul(0.53))).mul(hair).mul(0.72));
+            // Hot, chipped facets down one wall, a thin carbon lip on the other.
+            const wall = float(1).sub(smoothstep(0.008, 0.122, edge.sub(width)));
+            const hotFace = smoothstep(-0.15, 0.41, slope.y.negate().add(grain.x.mul(0.72)));
+            const gritLight = smoothstep(0.34, 0.70, grit.y.add(grain.x.mul(0.64)));
+            glow.mulAssign(mix(float(1), hotFace.mul(0.91).add(0.25), wall));
+            glow.addAssign(u.mid.mul(wall).mul(gritLight).mul(hotFace).mul(0.45));
         }
         // Basalt: glassy where it skinned over fast, dusted with ash toward the plate's heart.
         // Ash settles on a raft's crown; its rim, quenched fast, stays black glass.
@@ -236,6 +261,13 @@ export function createLake(u, { fine = true, glint = true } = {}) {
                 .add(vec3(0.19, 0.073, 0.026).mul(rubble).mul(smoothstep(0.48, 0.69, grit.g)))
                 .add(vec3(0.035, 0.029, 0.028).mul(scoria))
                 .add(vec3(0.014, 0.014, 0.019).mul(ash).mul(close)));
+        } else {
+            // Recover some relief on the coarse tiers using the existing noise tap.
+            const face = smoothstep(-0.13, 0.23, grain.x.sub(grain.y));
+            const rim = float(1).sub(smoothstep(0.0, 0.11, edge.sub(width)));
+            crust.mulAssign(face.mul(0.68).add(0.57));
+            crust.addAssign(u.mid.mul(rim).mul(face).mul(0.34));
+            crust.addAssign(u.cool.mul(face).mul(ash.add(0.27)).mul(0.112));
         }
 
         // The chamber mirrored in the glassy skin: its glow at a grazing angle, and the fall as a
@@ -252,8 +284,12 @@ export function createLake(u, { fine = true, glint = true } = {}) {
         if (glint) {
             // A dark glass edge can catch a sliver of blue sky between the reflected rock faces.
             const skyRay = normalize(u.skyTop.sub(p));
-            const blueMirror = smoothstep(0.985, 0.9996, dot(R, skyRay)).mul(glassy).mul(fresnel);
-            sheen.addAssign(u.cool.mul(blueMirror.mul(0.74)));
+            const blueMirror = smoothstep(0.978, 0.9996, dot(R, skyRay)).mul(glassy).mul(fresnel);
+            const moonAxis = V.x.negate().add(V.z.mul(-0.49));
+            const path = exp(moonAxis.mul(moonAxis).mul(-23));
+            const fleck = smoothstep(0.37, 0.88, n.y.sub(n.z.mul(0.92)).sub(0.58).add(grain.x));
+            const broken = path.mul(fleck).mul(glassy).mul(fresnel.mul(0.7).add(0.23));
+            sheen.addAssign(u.cool.mul(blueMirror.mul(1.13).add(broken.mul(0.65))).mul(u.night.x));
             const toFoot = u.fallFoot.xz.sub(xz);
             const footDist = length(toFoot);
             const flat = max(length(R.xz), 1e-3);
@@ -272,7 +308,29 @@ export function createLake(u, { fine = true, glint = true } = {}) {
         }
         crust.addAssign(sheen.mul(float(1.0).sub(farAway.mul(0.6))));
 
-        const col = mix(crust, lava, molten).mul(u.breath.mul(0.85).add(0.15));
+        // A tight moving glint resolves the wave even over a hot lake. On a
+        // perfect clear the coolest colour briefly catches the rims of the rafts.
+        const corona = u.tide.z.mul(smoothstep(0.02, 0.09, edge.sub(width)))
+            .mul(float(1).sub(smoothstep(0.09, 0.18, edge.sub(width))));
+        crust.addAssign(u.cool.mul(corona).mul(grain.y.add(0.39)).mul(1.35));
+        const col = mix(crust, lava, molten).add(ringTint.mul(ringHeat.min(1)).mul(0.54))
+            .mul(u.breath.mul(0.85).add(0.15)).toVar();
+        // Wind a broken string of fire through the same eye the grains orbit.
+        // A no-line twist leaves one short arm. A clearing twist winds a second,
+        // blue-hot arm into the exposed lake, with a dark trough between them.
+        If(u.whirl.w.abs().greaterThan(0.035), () => {
+            const delta = wRel.div(u.spiral.x);
+            const radius = length(delta).toVar();
+            const theta = radius.mul(6.7).sub(u.time.sub(u.whirl.z).mul(3.55).mul(u.spiral.z))
+                .add(grain.x.mul(0.82)).mul(u.whirl.w.sign());
+            const phase = dot(delta, vec2(cos(theta), sin(theta))).div(max(radius, 0.001));
+            const weight = smoothstep(0.04, 0.26, radius).mul(float(1).sub(smoothstep(0.91, 1.63, radius)))
+                .mul(smoothstep(0.20, 0.78, u.whirl.w.abs())).mul(u.spiral.z);
+            const primary = smoothstep(0.87, 0.997, phase);
+            const returnArm = smoothstep(0.92, 0.998, phase.negate()).mul(u.spiral.y);
+            const ribbon = u.hot.mul(primary.mul(2.4)).add(u.cool.mul(returnArm.mul(2.55)));
+            col.assign(mix(col, col.mul(0.38).add(ribbon.mul(grain.y.add(0.86))), weight));
+        });
         return cdAtmosphere(u, col, p);
     })();
 

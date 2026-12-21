@@ -74,7 +74,7 @@ const HEROES = Object.freeze([
 
 /** Crystal clusters: (x, z, count, tallest, spread, hue). The first stands lower right. */
 const CRYSTAL_CLUSTERS = Object.freeze([
-    [6.7, -11.4, 12, 4.6, 1.5, 0.1],
+    [6.7, -11.4, 12, 3.92, 1.5, 0.1],
     [-11.4, -27.5, 10, 3.6, 1.4, 0.55],
     [9.5, -51.0, 9, 4.0, 1.6, 0.3],
     [-5.0, -60.5, 8, 3.2, 1.3, 0.8],
@@ -372,7 +372,7 @@ export function buildPlan(noise, size, seed = PLAN_SEED) {
             const x = cx + Math.cos(a) * d;
             const z = cz + Math.sin(a) * d;
             // (Never so short that the point stays under the water.)
-            const height = Math.max(1.5, tallest * (k === 0 ? 1 : 0.28 + 0.6 * rand() ** 1.3));
+            const height = Math.max(1.5, tallest * (k === 0 ? 1 : 0.25 + 0.62 * rand() ** 1.5));
             // They fan outward from the middle of the cluster.
             const out = k === 0 ? 0.04 : 0.1 + rand() * 0.24;
             const ax = Math.cos(a) * out + (rand() - 0.5) * 0.06;
@@ -477,8 +477,8 @@ export function buildPlan(noise, size, seed = PLAN_SEED) {
     // ── Jellies: the first three drift at rest, a chain raises the others ──
     const jellies = [
         { x: -5.6, y: 4.3, z: -13.5 },
-        { x: 7.8, y: 5.8, z: -17.5 },
-        { x: -11.0, y: 7.0, z: -25.0 },
+        { x: 8.6, y: 5.7, z: -16.9 },
+        { x: -4.1, y: 6.35, z: -26.0 },
     ];
     while (jellies.length < JELLY_MAX) {
         const side = jellies.length % 2 ? 1 : -1;

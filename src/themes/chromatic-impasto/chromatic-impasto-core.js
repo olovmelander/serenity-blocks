@@ -137,9 +137,9 @@ const period = (name, spec) => Object.freeze({
 export const IMPASTO_PERIODS = Object.freeze([
     // Nordic: blood red, cadmium yellow, turquoise and ultramarine straight from the tube.
     period('nordic', {
-        ground: '#26190f',
+        ground: '#1a1518',
         darks: ['#123d36', '#172847', '#49212a', '#33261d'],
-        masses: ['#bd2f31', '#284eaa', '#169897', '#e4ae35', '#cf6038', '#38805a'],
+        masses: ['#b71528', '#163d9e', '#089d9a', '#f8b82f', '#ee5221', '#1d9856'],
         accents: ['#efc462', '#d75847', '#4a78c0', '#51b9a3'],
         contour: '#08080a',
         light: '#fff4d2',

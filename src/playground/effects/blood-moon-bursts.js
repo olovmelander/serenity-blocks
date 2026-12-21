@@ -81,7 +81,7 @@ function createSlot(scene, geometry, shared, index) {
     material.name = `blood-moon-fullscreen-burst-${index}`;
     material.vertexNode = Fn(() => {
         const age = localAge.toVar();
-        const bend = sin(flight.w).mul(0.13);
+        const bend = sin(flight.w).mul(0.19).add(0.14);
         const angle = flight.x.add(state.phase).add(age.mul(bend)).toVar();
         const direction = vec2(cos(angle), sin(angle)).toVar();
         const tangent = vec2(direction.y.negate(), direction.x);
@@ -96,13 +96,16 @@ function createSlot(scene, geometry, shared, index) {
             .div(age.mul(0.48).add(1));
         const travel = mix(shellTravel, fastTravel, fast).mul(state.heat.mul(0.55).add(1));
         const launchRadius = state.radius.mul(flight.y.mul(0.13).add(1.035));
+        // Four lobes shear into loose curling sprays. Each shell keeps its
+        // own bearing when a later perfect clear ignites the same particles.
+        const lobe = sin(flight.x.mul(4).add(flight.y.mul(1.65))).mul(0.43).add(1);
         // Bounded eddies use the existing per-particle phase. They build after
         // the initial flash and keep the fading cloud moving without a solver.
         const eddy = vec2(
             sin(age.mul(0.83).add(flight.w)).sub(sin(flight.w)),
             cos(age.mul(0.67).add(flight.w)).sub(cos(flight.w)),
         ).mul(settled).mul(flight.y.mul(0.012).add(0.018)).toVar();
-        const ejecta = state.origin.add(direction.mul(launchRadius.add(travel))
+        const ejecta = state.origin.add(direction.mul(launchRadius.add(travel.mul(lobe)))
             .add(tangent.mul(eddy.x)).add(direction.mul(eddy.y.mul(0.5)))
             .div(vec2(shared.aspect, 1)));
         const seedPosition = scatter.xy.add(vec2(state.phase.mul(0.137), state.phase.mul(0.219))).fract();
@@ -115,11 +118,10 @@ function createSlot(scene, geometry, shared, index) {
         const center = mix(ejecta, distant, glitter);
         const axis = normalize(mix(direction.add(tangent.mul(age.mul(bend))), screenDirection, glitter));
         const normal = vec2(axis.y.negate(), axis.x);
-        // Round incandescent embers retain broad red halos. Only fast ejecta
-        // stretch, and no sprite exceeds a 12 CSS-pixel radius.
-        const shortRadius = mix(flight.z.mul(5.5).add(3.5), flight.z.mul(4).add(2.5), glitter)
+        // Long streaks brake to round drifting coals.
+        const shortRadius = mix(flight.z.mul(5.5).add(2.7), flight.z.mul(3.6).add(2.3), glitter)
             .mul(float(1).sub(settled.mul(0.16))).mul(grainScale);
-        const longRadius = shortRadius.add(fast.mul(flight.z.mul(2).add(1)));
+        const longRadius = shortRadius.add(fast.mul(flight.y.mul(15).add(1)).mul(float(1).sub(settled)));
         const offset = axis.mul(positionGeometry.x.mul(longRadius))
             .add(normal.mul(positionGeometry.y.mul(shortRadius)));
         return vec4(center.mul(2).sub(1).add(offset.mul(2).div(shared.viewport)), 0.72, 1);
@@ -135,11 +137,13 @@ function createSlot(scene, geometry, shared, index) {
         const fade = appear.mul(exp(localAge.mul(mix(float(-0.42), float(-0.27), glitter))))
             .mul(float(1).sub(smoothstep(4.7, LIFETIME, state.ageNode)));
         const twinkle = sin(localAge.mul(8).add(flight.w)).mul(0.15).add(0.85);
-        const crimson = mix(vec3(1.9, 0.024, 0.06), vec3(2.9, 0.23, 0.09), flight.z);
+        const crimson = mix(vec3(1.5, 0.019, 0.04), vec3(2.4, 0.47, 0.08), flight.z);
+        const pearl = mix(vec3(0.46, 0.71, 1.4), vec3(1.9, 1.27, 0.58), flight.y);
+        const colour = mix(crimson, pearl, shared.diamond || float(0));
         const roseGlint = vec3(3.7, 1.7, 1.02).mul(core)
             .mul(mix(float(0.22), float(1.1), smoothstep(0.65, 0.95, flight.z)))
             .mul(state.heat.mul(0.45).add(1));
-        return crimson.mul(ember.mul(0.61).add(halo.mul(0.19)))
+        return colour.mul(ember.mul(0.62).add(halo.mul(0.15)))
             .add(roseGlint).mul(fade).mul(twinkle)
             .mul(state.strength)
             .mul(crowding)

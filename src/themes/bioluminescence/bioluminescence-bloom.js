@@ -69,7 +69,7 @@ export function createGrottoBloom(u, fine) {
                 const a = angle.add(stream.mul(down).mul(0.18)).toVar();
                 const r = root.w.mul(float(0.78).add(seed.mul(0.13)).sub(down.mul(0.16))).toVar();
                 const width = root.w.mul(0.097).mul(float(0.20).add(smoothstep(0, 0.13, s).mul(0.8)));
-                const drop = root.y.mul(seed.mul(0.47).add(0.41)).mul(down);
+                const drop = root.y.mul(seed.mul(0.42).add(0.55)).mul(down);
                 world.assign(root.xyz.add(vec3(cos(a).mul(r).add(side.mul(width)), drop.negate(), sin(a).mul(r))));
             }).Else(() => {
                 const root = mix(sites[0], sites[1], step(0.5, bank)).toVar();
@@ -80,16 +80,17 @@ export function createGrottoBloom(u, fine) {
                 const arch = sin(s.mul(Math.PI)).toVar();
                 const wide = arch.clamp(0, 1).pow(0.58).mul(mix(float(0.28), float(0.22), inner));
                 const bulb = exp(s.sub(0.91).mul(s.sub(0.91)).mul(-190));
-                const width = mix(wide, bulb.mul(0.064).add(0.012), stamen).mul(side).toVar();
-                const radius = s.mul(s).mul(mix(float(1.04), float(0.62), inner)).mul(spread)
+                const width = mix(wide, bulb.mul(0.057).add(0.009), stamen).mul(side).toVar();
+                const radius = s.mul(s).mul(mix(float(1.04), float(0.67), inner)).mul(spread)
                     .mul(mix(float(1), float(0.49), stamen))
                     .add(arch.mul(0.14))
                     .toVar();
                 const fold = side.mul(side).mul(arch).mul(0.14);
-                const height = s.mul(mix(float(1.35), float(1.58), inner))
-                    .sub(s.mul(s).mul(opening).mul(mix(float(0.88), float(0.46), inner)))
-                    .add(arch.mul(0.35)).add(fold)
-                    .add(s.mul(seed.sub(0.5)).mul(0.15));
+                const height = s.mul(mix(float(1.29), float(1.64), inner))
+                    .sub(s.mul(s).mul(opening).mul(mix(float(0.98), float(0.62), inner)))
+                    .add(arch.mul(0.29)).add(fold)
+                    .add(s.mul(seed.sub(0.5)).mul(0.19))
+                    .add(stamen.mul(bulb).mul(0.14));
                 const growth = mix(float(0.14), float(1), opening);
                 world.assign(root.xyz.add(vec3(
                     cos(a).mul(radius).sub(sin(a).mul(width)),
@@ -112,13 +113,13 @@ export function createGrottoBloom(u, fine) {
             const waves = cos(s.mul(random.mul(17).add(23)).sub(t.mul(random.mul(3).add(7))).add(random.mul(15)));
             const meander = sin(s.mul(9).sub(t.mul(1.4)).add(random.mul(7))).mul(2.6);
             const filaments = cos(uv().x.mul(19).add(meander).add(sin(s.mul(18).add(t)).mul(0.7))).toVar();
-            const silk = smoothstep(0.36, 0.99, filaments).mul(0.55).add(0.055);
+            const silk = smoothstep(0.62, 0.99, filaments).mul(0.72).add(0.036);
             const envelope = smoothstep(0, 0.35, phase).mul(float(1).sub(smoothstep(1.7, 3.4, phase)))
                 .mul(float(1).sub(smoothstep(0.59, 1, side))).mul(float(1).sub(smoothstep(0.59, 1, s)))
                 .mul(smoothstep(0, 0.14, s));
             const beads = smoothstep(0.72, 1, waves).mul(smoothstep(0.75, 1, filaments));
-            const glow = silk.mul(waves.mul(0.29).add(0.60)).add(beads.mul(0.38)).mul(envelope).toVar();
-            const tip = mix(vec3(0.11, 1.17, 0.96), vec3(1.22, 0.24, 1.06), random);
+            const glow = silk.mul(waves.mul(0.29).add(0.60)).add(beads.mul(1.86)).mul(envelope).toVar();
+            const tip = mix(vec3(0.04, 1.17, 0.96), vec3(1.32, 0.065, 0.88), random);
             const hue = mix(gill, tip, smoothstep(0.08, 0.75, s).mul(0.8)).toVar();
             result.assign(vec4(hue.mul(glow).mul(1.60), glow.mul(0.23)));
         }).Else(() => {
@@ -132,11 +133,13 @@ export function createGrottoBloom(u, fine) {
                 .mul(env);
             const facing = sin(coords.w).mul(0.5).add(0.5).toVar();
             const lit = facing.mul(0.62).add(random.mul(0.20)).add(0.17).toVar();
-            const tissue = mix(vec3(0.21, 0.018, 0.57), vec3(1.18, 0.12, 0.65), s.mul(lit)).toVar();
-            const vein = mix(vec3(1.0, 0.36, 0.42), vec3(0.18, 1.50, 1.32), s).toVar();
+            const tissue = mix(vec3(0.085, 0.004, 0.32), vec3(1.28, 0.038, 0.36), s.mul(lit)).toVar();
+            const vein = mix(vec3(1.0, 0.22, 0.18), vec3(0.12, 1.70, 1.22), s).toVar();
             const membrane = tissue.mul(density).mul(lit.mul(0.45).add(0.55));
             const pleats = midrib.mul(0.62).add(edge.mul(0.98)).add(lace.mul(0.45));
-            const silk = membrane.add(vein.mul(pleats).mul(env).mul(lit));
+            const nectar = exp(s.sub(phase.mul(0.78)).mul(s.sub(phase.mul(0.78))).mul(-62));
+            const silk = membrane.add(vein.mul(pleats).mul(env).mul(lit).mul(nectar.add(0.79)))
+                .add(vec3(1.8, 0.72, 0.06).mul(exp(s.sub(0.28).mul(s.sub(0.28)).mul(-26)).mul(0.26)).mul(env));
             const gold = mix(vec3(0.56, 0.19, 0.026), vec3(3.3, 1.55, 0.22), smoothstep(0.72, 0.92, s));
             const pollen = mode.greaterThan(1.5).select(1, 0);
             result.assign(vec4(mix(silk, gold.mul(env), pollen), mix(density, env.mul(0.79), pollen)));

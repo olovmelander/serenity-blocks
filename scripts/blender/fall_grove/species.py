@@ -139,6 +139,20 @@ def hero_oak(seed, reach=-1.0, name="oak-hero"):
                                      flex=0.2, sides=10, power=0.9))
     _foliate(tree, limbs, (10, 14), (7, 11), 0.48, (1.1, 1.55), droop=0.2)
     tree.thin_sites(0.46)
+    # A low fork in front of the oak, clear of the high sprays. The two twigs droop
+    # beyond the landing, leaving the space between this bough and the riser open.
+    tree.low_fork = tree.add_branch([
+        [0, 2.48, 0], [-0.12, 2.66, 0.74], [-0.38, 2.84, 1.34],
+        [-0.68, 2.92, 1.94], [-0.86, 2.99, 2.58], [-1.12, 3.13, 3.11],
+        [-1.58, 3.20, 3.60], [-2.04, 3.39, 3.86], [-2.56, 3.51, 4.12],
+    ], 0.30, 0.045, 1, parent=trunk, attach_t=0.61, flex=0.018, sides=12, power=0.78)
+    tree.low_fork.sway0 = 0.0
+    for at, direction in ((0.79, [-0.65, -0.5, 0.42]), (0.95, [-1, 0.23, -0.3])):
+        branch = tree.low_fork
+        origin, _, _ = branch.sample(at)
+        shoot = tree.add_branch(grow_curve(rng, origin, direction, 1.2, 5, wander=0.16),
+                                 0.047, 0.009, 2, parent=branch, attach_t=at, flex=0.28)
+        tree.add_sites(shoot, 5, span=(0.42, 1), scale=(0.72, 1.02), droop=0.55)
     tree.meta = dict(species="oak", role="hero", height=18.5, trunkRadius=radius, foliage="oak_spray", reach=reach)
     tree.trunk_profile = buttress_profile(radius, lobes, flare=0.42, flare_height=1.0, lobe_gain=0.7,
                                           lobe_height=0.9, flute=0.05, seed=seed % 5)

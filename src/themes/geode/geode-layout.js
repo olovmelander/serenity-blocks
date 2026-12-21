@@ -35,11 +35,11 @@ import {
 
 /** Hero clusters: (w°, phi°, size, mineral). phi 0 = right of the board, 90 = above it. */
 export const CLUSTERS = Object.freeze([
-    [78, 8, 1.15, 0], [80, 172, 1.2, 1], [86, 68, 0.95, 2], [84, 250, 0.95, 4],
-    [93, -22, 1.0, 1], [91, 202, 1.0, 0], [84, 112, 0.95, 3], [88, 292, 0.95, 0],
+    [78, -8, 1.15, 0], [80, 172, 1.2, 1], [86, 68, 0.95, 2], [84, 250, 0.95, 4],
+    [93, -24, 0.96, 3], [91, 202, 1.0, 0], [84, 112, 0.95, 3], [88, 292, 0.95, 0],
     [70, 30, 0.85, 3], [72, 150, 0.85, 4], [96, 90, 0.9, 0], [97, 270, 0.9, 1],
-    [99, 36, 1.0, 2], [98, 146, 1.0, 5], [106, 42, 1.1, 5], [106, 138, 1.1, 2],
-    [107, 222, 1.1, 3], [107, 318, 1.1, 4],
+    [99, 36, 1.0, 2], [98, 146, 0.83, 5], [106, 42, 1.1, 5], [106, 138, 1.1, 2],
+    [102, 208, 0.87, 3], [101, 336, 0.95, 4],
 ]);
 
 /** Crystals grown in each hero cluster (a tier draws the first few of each). */
@@ -155,7 +155,7 @@ export function buildPlan(sample, {
             [root[0] - mainAxis[0] * 0.6, root[1] - mainAxis[1] * 0.6, root[2] - mainAxis[2] * 0.6],
             mainAxis,
             tall,
-            tall * (0.085 + rand() * 0.02),
+            tall * (0.108 + rand() * 0.034),
             { main: true, cluster: ci, mineral },
         ));
         for (let k = 1; k < CLUSTER_SIZE; k++) {
@@ -277,7 +277,10 @@ export function buildPlan(sample, {
         }
         surface(w, phi, at);
         const n = wallNormal(w, phi);
-        starPos.set([at[0] + n[0] * 0.7, at[1] + n[1] * 0.7, at[2] + n[2] * 0.7, w], i * 4);
+        // Most of the previous glints were buried below the neighbouring points.
+        // Keep real depth testing so the tallest stones can still occult them.
+        const rise = 1.4 + 0.95 * Math.exp(-Math.max(0, w - bandEdgeAt(sample, w, phi)) * 6);
+        starPos.set([at[0] + n[0] * rise, at[1] + n[1] * rise, at[2] + n[2] * rise, w], i * 4);
         starLook.set([rand(), zoneAt(sample, w, phi), rand(), rand()], i * 4);
     }
 

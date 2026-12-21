@@ -92,7 +92,9 @@ export const lensPoint = (u, point) => {
     const position = cameraPosition.add(axis.mul(depth)).add(off.mul(theta.div(beta)));
     const shadow = u.rs.mul(HOLE.CRITICAL);
     const impact = theta.mul(lensDistance);
-    const hidden = smoothstep(shadow.mul(1.12), shadow.mul(0.98), impact).mul(smoothstep(0, u.rs.mul(0.6), behind));
+    // Let the disk be the only foreground crossing the shadow. A spray of
+    // unoccluded sparks in the void looked like stars shining through it.
+    const hidden = smoothstep(shadow.mul(0.98), shadow.mul(1.12), impact).oneMinus();
     // Dead behind the hole a point smears round the whole Einstein ring. A streak cannot
     // draw that, so the mote fades out as its image stretches.
     const stretched = smoothstep(2.4, 5.5, theta.div(beta));
@@ -215,7 +217,7 @@ export class BlackHoleMatter {
         const centre = toWorld(u, disk);
         const apparent = lensPoint(u, centre);
         const clip = project(apparent.position);
-        const size = min(u.rs.mul(rnd(4).mul(0.135).add(0.094)), max(1, clip.w).mul(6.3).div(u.viewHeight));
+        const size = min(u.rs.mul(rnd(4).mul(0.164).add(0.089)), max(1, clip.w).mul(8.8).div(u.viewHeight));
         const spin = vec3(rnd(5), rnd(6), rnd(7)).mul(0.82).add(0.11).mul(u.time)
             .add(vec3(rnd(6), rnd(7), rnd(8)).mul(TAU));
         const shape = vec3(rnd(7).mul(0.32).add(0.77), rnd(8).mul(0.75).add(0.72), rnd(9).mul(0.41).add(0.86));
@@ -227,8 +229,9 @@ export class BlackHoleMatter {
         const hot = pow(max(0, dot(normal, light)), 1.65).mul(u.heat);
         const rim = pow(max(0, dot(normal, eye)).oneMinus(), 2)
             .mul(max(dot(normal, vec3(-0.41, 0.78, 0.47)), 0).mul(0.76).add(0.24));
-        const colour = varying(vec3(0.005, 0.009, 0.014).add(vec3(0.46, 0.16, 0.035).mul(hot))
-            .add(vec3(0.092, 0.19, 0.35).mul(rim)));
+        const glint = pow(max(0, dot(normal, normalize(light.add(eye.mul(0.88))))), 12);
+        const colour = varying(vec3(0.014, 0.022, 0.042).add(vec3(0.88, 0.26, 0.054).mul(hot))
+            .add(vec3(0.14, 0.36, 0.66).mul(rim)).add(vec3(1.7, 0.95, 0.45).mul(glint)));
         const screen = clip.xy.div(max(1, clip.w)).mul(vec2(0.5, -0.5)).add(0.5);
         const holeClip = project(u.holePosition);
         const separation = length(clip.xy.div(max(clip.w, 1)).sub(holeClip.xy.div(max(1, holeClip.w)))
@@ -341,17 +344,24 @@ export class BlackHoleMatter {
         const pulse = now.life.mul(18).sub(u.turns.mul(Math.PI * 0.5)).add(family.mul(2.37));
         const knot = smoothstep(-0.48, 0.88, sin(pulse.add(sin(pulse.mul(0.5)).mul(0.8)))
             .add(sin(pulse.mul(2)).mul(0.23)));
-        const steam = knot.mul(knot).mul(0.33).add(0.019);
+        // One parcel at a time tears free of the cool outer stream. Its leading
+        // edge lights up, the longer tail lags behind. The wrap is hidden in fade.
+        const passage = fract(u.turns.mul(0.3125).add(family.mul(0.33333)).add(0.16)).mul(1.34).sub(0.17);
+        const delta = now.life.sub(passage);
+        const parcelGlow = exp(delta.mul(delta).mul(-185));
+        const steam = knot.mul(knot).mul(0.52).add(0.058).add(parcelGlow.mul(1.36));
         const streamGlow = streamColour.mul(mix(grainLight, steam, sheet));
-        const glow = varying(mix(diskGlow, streamGlow, stream).mul(fade).mul(head.visible)
+        const glow = varying(mix(diskGlow, streamGlow, stream)
+            .add(vec3(0.42, 0.67, 1).mul(parcelGlow).mul(sheet).mul(0.34))
+            .mul(fade).mul(head.visible)
             .mul(u.surge.mul(0.7).add(1)));
         // Never under a pixel across, or a slow orbit makes the dust shimmer.
         const grainWidth = rnd(6).mul(0.8).add(1.1).add(stream.mul(0.15))
             .add(shard.mul(2.3));
         const headClip = project(head.position);
         const sheetWidth = u.viewHeight.mul(u.rs).div(max(headClip.w, 1))
-            .mul(sin(now.life.mul(Math.PI)).mul(0.28).add(0.17)).mul(knot.mul(0.48).add(0.72))
-            .clamp(2, 26);
+            .mul(sin(now.life.mul(Math.PI)).mul(0.39).add(0.27)).mul(knot.mul(0.48).add(0.72))
+            .clamp(2, 42);
         material.vertexNode = streakClip(
             u,
             headClip,
@@ -369,9 +379,11 @@ export class BlackHoleMatter {
         const parcel = varying(now.life.mul(28).sub(u.turns.mul(Math.PI * 0.5)).add(family));
         const strand = local.y.sub(sin(parcel).mul(0.19)).sub(sin(parcel.mul(0.5)).mul(0.12));
         const flank = local.y.add(cos(parcel.mul(0.5)).mul(0.36));
-        const sheetShape = exp(strand.mul(strand).mul(-4.8)).mul(0.36)
-            .add(exp(strand.mul(strand).mul(-30)).mul(0.64))
-            .add(exp(flank.mul(flank).mul(-42)).mul(0.25))
+        const filament = local.y.add(sin(parcel.mul(1.5)).mul(0.26)).add(0.3);
+        const sheetShape = exp(strand.mul(strand).mul(-4.8)).mul(0.28)
+            .add(exp(strand.mul(strand).mul(-84)).mul(0.76))
+            .add(exp(filament.mul(filament).mul(-144)).mul(0.30))
+            .add(exp(flank.mul(flank).mul(-53)).mul(0.31))
             .mul(smoothstep(0.73, 1, abs(local.y)).oneMinus());
         const gritShape = mix(streakShape(), facet, varying(shard));
         material.outputNode = vec4(glow.mul(mix(gritShape, sheetShape, varying(sheet))), 0);
@@ -417,7 +429,7 @@ export class BlackHoleMatter {
         const age = origin.w;
         const duration = max(right.w, 0.05);
         const drop = smoothstep(0.6, 0.96, down.w);
-        const lag = rnd(0).mul(drop.mul(-0.16).add(0.44));
+        const lag = rnd(0).mul(drop.mul(-0.24).add(0.44));
         const cellPair = select(mod(mote, 4).lessThan(2), at(data.cellsA), at(data.cellsB));
         const cell = select(mod(mote, 2).lessThan(1), cellPair.xy, cellPair.zw);
         const jitter = vec2(rnd(1), rnd(2)).sub(0.5).mul(0.86);
@@ -435,9 +447,9 @@ export class BlackHoleMatter {
                 .add(stray.y.mul(0.6).mul(sin(progress.mul(Math.PI))));
             return vec3(cos(azimuth).mul(radius), height, sin(azimuth).mul(radius));
         };
-        const progress = clamp(age.div(duration).sub(lag).div(drop.mul(0.16).add(0.56)), 0, 1);
+        const progress = clamp(age.div(duration).sub(lag).div(drop.mul(0.24).add(0.56)), 0, 1);
         const head = lensPoint(u, toWorld(u, place(progress)));
-        const trail = drop.mul(0.055).add(0.047);
+        const trail = drop.mul(0.091).add(0.037);
         const tail = lensPoint(u, toWorld(u, place(max(progress.sub(trail), 0))));
         const alive = age.greaterThanEqual(0).and(age.lessThan(duration.mul(1.02)));
         // The piece appears as light, then each mote is drawn out and heats as it falls.
@@ -446,7 +458,7 @@ export class BlackHoleMatter {
         const heat = pow(progress, 1.4);
         // It stays the piece's colour all the way down; only the last stretch whitens.
         const glow = varying(
-            mix(tint.xyz, vec3(1.0, 0.92, 0.78), pow(progress, 3).mul(0.4))
+            mix(tint.xyz, vec3(1.0, 0.92, 0.78), pow(progress, 3).mul(0.4).add(drop.mul(rnd(2)).mul(0.32)))
                 .mul(heat.mul(3.4).add(1.7))
                 .mul(down.w)
                 .mul(appear)
@@ -454,9 +466,10 @@ export class BlackHoleMatter {
                 .mul(head.visible)
                 .mul(rnd(6).mul(0.6).add(0.6)),
         );
-        const width = rnd(7).mul(1.6).add(2.0).mul(drop.mul(-0.13).add(1));
+        const width = rnd(7).mul(1.6).add(2.0).mul(drop.mul(0.23).add(1));
         material.vertexNode = streakClip(u, project(head.position), project(tail.position), width, alive);
-        material.outputNode = vec4(glow.mul(streakShape()), 0);
+        const hotHead = smoothstep(0.64, 0.9, uv().x).mul(varying(drop)).mul(0.85);
+        material.outputNode = vec4(glow.mul(streakShape()).mul(hotHead.add(0.83)), 0);
         const mesh = new THREE.InstancedMesh(this.geometry, material, slots * motes);
         this.infall = this.add(mesh, 'Black Hole — infall', 40);
         this.infall.visible = false;
@@ -548,22 +561,26 @@ export class BlackHoleMatter {
         const toward = varying(dot(axis, normalize(cameraPosition.sub(u.holePosition))).mul(0.55).add(1));
         material.vertexNode = Fn(() => project(point))();
 
-        const along = uv().x;
+        const along = clamp(uv().x, 0, 1);
         const across = uv().y.sub(0.5).mul(2);
         // A collimated flow broadens and pinches where its pressure meets the
         // surrounding gas. The shock cells stand in the jet as the knots travel
         // through them; the changing width gives scale all the way up the axis.
-        const cells = along.mul(31).sub(along.mul(along).mul(6)).add(sign.mul(0.42));
+        // Most of the visible jet is its first few radii. Tie the spacing of
+        // shocks to distance from the throat as the column length changes.
+        const altitude = along.mul(varying(reach));
+        const cells = altitude.mul(2.98).sub(altitude.mul(along).mul(1.21)).add(varying(sign).mul(0.42));
         const pinch = cos(cells);
-        const sweep = sin(along.mul(9).sub(u.time.mul(0.29)).add(sign)).mul(along).mul(0.18);
+        const sweep = sin(altitude.mul(1.54).sub(u.time.mul(0.62)).add(varying(sign)))
+            .mul(smoothstep(0, 7, altitude)).mul(0.12);
         const centred = across.sub(sweep);
         const spread = abs(centred);
-        const flow = along.mul(5.4).sub(u.time.mul(0.67)).add(sign.mul(0.36));
+        const flow = altitude.mul(0.56).sub(u.time.mul(1.12)).add(varying(sign).mul(0.36));
         const knots = smoothstep(0.5, 0.86, texture(this.gasTexture, vec2(0.37, flow.mul(0.19))).r);
         const grain = texture(this.gasTexture, vec2(spread.mul(0.3).add(0.12), flow.mul(0.55))).g;
         const spine2 = exp(spread.mul(spread).mul(-260));
         const core = exp(spread.mul(spread).mul(-16));
-        const shellRadius = pinch.mul(0.091).add(0.175).mul(along.mul(0.65).add(0.82));
+        const shellRadius = pinch.mul(0.115).add(0.20).mul(along.mul(0.62).add(0.89));
         const shockWall = spread.sub(shellRadius);
         const sheath = exp(shockWall.mul(shockWall).mul(-135)).mul(grain.mul(0.84).add(0.20));
         const wind = sin(flow.mul(flare.mul(1.6).add(2.6))).mul(shellRadius.mul(1.3));
@@ -575,7 +592,7 @@ export class BlackHoleMatter {
             .add(core.mul(knots.mul(0.5).add(0.10)).mul(grain.mul(0.9).add(0.4)))
             .add(strands.mul(grain.add(0.20)).mul(flare.mul(0.68).add(0.72)))
             .add(sheath.mul(flare.mul(0.36).add(0.48)));
-        const envelope = smoothstep(0.0, 0.1, along).mul(pow(along.oneMinus(), 1.5));
+        const envelope = smoothstep(0, 1.75, altitude).mul(pow(along.oneMinus(), 1.5));
         // Hide the stretch of the far jet that lies behind the shadow.
         const toHole = u.holePosition.sub(cameraPosition);
         const lensDistance = max(length(toHole), 1);
@@ -593,7 +610,11 @@ export class BlackHoleMatter {
             vec3(0.88, 0.95, 1.0),
             spine2.mul(compression.mul(0.5).add(0.5)).mul(flare.mul(-0.38).add(1)),
         );
-        material.outputNode = vec4(tint.mul(body).mul(envelope).mul(u.jets).mul(toward)
+        const vapour = texture(this.gasTexture, vec2(flow.mul(0.18), centred.mul(0.65).add(wind.mul(0.38))));
+        const plume = smoothstep(0.19, 0.78, vapour.r.mul(0.63).add(vapour.g.mul(0.37)))
+            .mul(smoothstep(0.13, 0.81, spread).oneMinus()).mul(compression.mul(0.72).add(0.35));
+        const plasma = tint.mul(body).add(vec3(0.17, 0.35, 0.99).mul(plume).mul(flare.add(0.44)));
+        material.outputNode = vec4(plasma.mul(envelope).mul(u.jets).mul(toward)
             .mul(clear)
             .mul(flare.mul(-0.7).add(2.6)), 0);
         this.jets = this.add(new THREE.InstancedMesh(this.geometry, material, 2), 'Black Hole — jets', 30);

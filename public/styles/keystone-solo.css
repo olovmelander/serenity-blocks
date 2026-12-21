@@ -108,6 +108,53 @@
     --sp-wall: #ab6adc;
 }
 
+/* Galaxy. The gold of the nucleus picks out the next piece. Keep the blue and
+   pink light on the rim, clear of the ghost and the stack even during a nova. */
+body:has(#galaxy-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda95;
+    --sp-hue-rgb: 255, 218, 149;
+    --sp-wall: #5182ff;
+    --sp-wall-glow: rgb(122 153 255 / 28%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(165deg, #121535dc, #090c21f2 54%, #17102af0);
+        box-shadow: inset 0 0 26px rgb(124 140 255 / 11%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: rgb(166 180 255 / 56%);
+        background: linear-gradient(150deg, #282047, #10132e 78%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffda95;
+        box-shadow: 0 0 13px rgb(255 181 92 / 29%);
+    }
+
+    & .single-player-stats-bar {
+        --sb-world-label: #c8d4ff;
+        border-color: rgb(172 176 255 / 52%);
+        background:
+            linear-gradient(90deg, transparent, #ffca88 24%, #ff95cd 56%, #80bcff 82%, transparent) top / 94% 1px no-repeat,
+            radial-gradient(ellipse at 102% 3%, #a6388954, transparent 53%),
+            linear-gradient(155deg, #20204cfa, #0b1027fa 72%, #151633fa);
+
+        &::before {
+            background: linear-gradient(#ffe1a4, #ff9acf 42%, #aba5ff 75%, #81d8ff);
+        }
+
+        & .stat-score .single-player-stat-value {
+            color: #ffe4ab;
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #7bccff, #b491ff 38%, #ff8ac6 68%, #ffda95);
+        }
+    }
+}
+
 /* Nimbus Veil. Keep the well dark through the changes of daylight.
    The rim and level meter pick up the colors along the horizon. */
 body:has(#nimbus-veil-theme.active) .single-player-stage[data-board='well']:not(:where(
@@ -149,14 +196,29 @@ body:has(#nimbus-veil-theme.active) .single-player-stage[data-board='well']:not(
     }
 }
 
-/* Foxfire glazes the well's rim; the ledger stays deep enough for the score to read. */
-:where(body:has(#bioluminescence-theme.active)) .single-player-stage[data-board='well']:not(:where(
+/* The pool colours the rim, while the cells stay dark beneath the brightest bloom. */
+body:has(#bioluminescence-theme.active) .single-player-stage[data-board='well']:where(:not(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #a4ebd9;
-    --sp-hue-rgb: 164, 235, 217;
-    --sp-wall: #549d89;
-    --sp-wall-glow: rgb(74 174 156 / 25%);
+    --sp-hue: #9af9ee;
+    --sp-hue-rgb: 154, 249, 238;
+    --sp-wall: #31959f;
+    --sp-wall-glow: rgb(85 221 239 / 29%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(165deg, #0b1c32, #090e21 56%, #180e29);
+        box-shadow: inset 0 0 24px rgb(75 176 225 / 11%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: radial-gradient(ellipse at 30% 0, #21355a, #10142c 84%);
+        border-color: rgb(154 208 246 / 44%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #9af9ee;
+        box-shadow: 0 0 14px rgb(74 225 220 / 27%);
+    }
 }
 
 /* Vesper Chrysalis. Pearl edges, a shaded well and amber light in the ledger.
@@ -420,14 +482,56 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
     --sp-wall-glow: rgb(203 115 148 / 23%);
 }
 
-/* Violet glass at the edge of the highway, with cool instrument lights in the ledger. */
-:where(body:has(#chromadelic-highway-theme.active)) .single-player-stage[data-board='well']:not(:where(
+/* The curb colours continue up the well. Danger and alternate boards own their colours. */
+body:has(#chromadelic-highway-theme.active) .single-player-stage[data-board='well']:where(:not(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #ddd7f6;
-    --sp-hue-rgb: 221, 215, 246;
-    --sp-wall: #9381c3;
-    --sp-wall-glow: rgb(127 155 243 / 23%);
+    --sp-hue: #9cecff;
+    --sp-hue-rgb: 156, 236, 255;
+    --sp-wall: #ac9ff9;
+    --sp-wall-glow: rgb(126 136 255 / 28%);
+    --sb-world-key: #9cecff;
+    --sb-world-label: #ded8ff;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(165deg, #0d0a23f5, #080c22ef 60%, #140e2bf7);
+        box-shadow: inset 0 0 24px rgb(137 115 236 / 9%), 0 10px 24px rgb(4 1 23 / 36%);
+    }
+
+    & #single-player-border {
+        border-left-color: #ef89ce;
+        border-right-color: #0792bb;
+        box-shadow: -4px 2px 14px rgb(246 75 180 / 18%), 4px 2px 14px rgb(82 187 255 / 20%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(145deg, #281641f8, #0a1028f8);
+        border-color: rgb(178 165 255 / 48%);
+        opacity: 0.94;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        background: linear-gradient(135deg, #333363, #101733 72%);
+        border-color: var(--sp-hue);
+        box-shadow: inset 0 1px 0 #b5fbff80, 0 0 12px rgb(85 226 253 / 24%);
+        opacity: 1;
+    }
+
+    & .single-player-stats-bar {
+        background:
+            linear-gradient(90deg, transparent, #ff74c5, #ffcc78, #82f4ea, #b590ff, transparent) top / 96% 2px no-repeat,
+            radial-gradient(ellipse at 99% 100%, #302967a8, transparent 70%),
+            linear-gradient(145deg, #211438fa, #0c1128fc 66%);
+        border-color: rgb(175 160 255 / 48%);
+
+        &::before {
+            background: linear-gradient(#fa81c0, #c094ff 46%, #78ebff);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #ff70b6, #ffbf78, #b1f1b3, #66e4ff, #b79bff);
+        }
+    }
 }
 
 /* Spring picks up the globeflowers and blue-green shade under the birches. */
@@ -594,6 +698,48 @@ body:has(#kaleidosonic-theme.active) .single-player-stage[data-board='well']:not
     }
 }
 
+/* Fall. Keep the low sun out of the well, even at the crest of a clear. */
+body:has(#fall-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda95;
+    --sp-hue-rgb: 255, 218, 149;
+    --sp-wall: #d78a56;
+    --sp-wall-glow: rgb(255 148 76 / 23%);
+    --sb-world-label: #ffd3ad;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(165deg, #281926f5, #171321f8 32%, #111322fa 80%, #241721f8);
+        box-shadow: inset 0 0 32px rgb(229 134 79 / 8%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(145deg, #312331f7, #191523fa);
+        border-color: rgb(230 163 106 / 46%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffda95;
+        box-shadow: inset 0 1px 0 #fff0c359, 0 0 14px rgb(255 154 66 / 28%);
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(228 148 98 / 55%);
+        background:
+            linear-gradient(90deg, transparent, #ffaf73 27%, #ffe1a3 68%, transparent) top / 96% 1px no-repeat,
+            radial-gradient(ellipse at 2% 0%, #fb803a29, transparent 56%),
+            linear-gradient(155deg, #30202af7, #181523fa 75%);
+
+        &::before {
+            background: linear-gradient(#ffe49e, #f3985c 46%, #b14c44);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #e76652, #ffab4b 52%, #ffdf97);
+        }
+    }
+}
+
 /* Jade at the waterline and the lantern's paper around the queue and ledger. */
 body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
@@ -652,16 +798,6 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     --sp-hue-rgb: 255, 218, 152;
     --sp-wall: #ad8ad0;
     --sp-wall-glow: rgb(189 130 224 / 25%);
-}
-
-/* Disk gold on the queue and ledger, blue nebula light on the edge of the well. */
-:where(body:has(#black-hole-theme.active)) .single-player-stage[data-board='well']:not(:where(
-    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
-)) {
-    --sp-hue: #efd1a0;
-    --sp-hue-rgb: 239, 209, 160;
-    --sp-wall: #7186a5;
-    --sp-wall-glow: rgb(112 149 200 / 23%);
 }
 
 /* Serenity Warp. A cool edge faces the vortex. Keep its coloured glass
@@ -777,8 +913,13 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
 )) {
     --sp-hue: #f3d8a4;
     --sp-hue-rgb: 243, 216, 164;
-    --sp-wall: #659b89;
-    --sp-wall-glow: rgb(63 130 114 / 22%);
+    --sp-wall: #77baa2;
+    --sp-wall-glow: rgb(55 177 155 / 32%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(177deg, #0b1a21d9, #09131def 30%, #100f19f2);
+        box-shadow: 0 12px 26px rgb(6 7 12 / 42%);
+    }
 }
 
 /* Synthwave Sunset. The pier's lamp glass and a fine neon edge. */
@@ -805,10 +946,29 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
 :where(body:has(#cinder-drift-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #f3cfaa;
-    --sp-hue-rgb: 243, 207, 170;
-    --sp-wall: #bc7554;
-    --sp-wall-glow: rgb(214 112 65 / 20%);
+    --sp-hue: #ffce91;
+    --sp-hue-rgb: 255, 206, 145;
+    --sp-wall: #d98a56;
+    --sp-wall-glow: rgb(247 123 49 / 28%);
+    --sb-world-key: #ffc088;
+    --sb-world-label: #c1dcfa;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(172deg, #0d1629f2, #0c0c1ceb 48%, #190e19f5);
+        box-shadow: inset 0 0 26px rgb(80 151 255 / 8%), 0 12px 32px rgb(6 3 13 / 42%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: rgb(158 196 240 / 30%);
+        background: linear-gradient(160deg, #1d2940f7, #100e1af5);
+        opacity: 0.96;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #efb779;
+        background: linear-gradient(154deg, #412334fa, #170f1cfa 68%);
+        box-shadow: inset 0 -3px 14px #f27b3824, 0 0 12px #ff8f4329;
+    }
 }
 
 /* Rose copper on the glass and pale silver on the score and next piece. */
@@ -842,14 +1002,55 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     --sp-wall-glow: rgb(255 122 67 / 24%);
 }
 
-/* The loom's pearl on the queue, cool silver on the well and a rose selvedge on the ledger. */
-:where(body:has(#astral-weave-theme.active)) .single-player-stage[data-board='well']:not(:where(
+/* Match the dial and its two colours of silk. The well stays dark at the spawn rows. */
+body:has(#astral-weave-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #e5d3f5;
-    --sp-hue-rgb: 229, 211, 245;
-    --sp-wall: #57879a;
-    --sp-wall-glow: rgb(107 199 218 / 19%);
+    --sp-hue: #ffdfb4;
+    --sp-hue-rgb: 255, 223, 180;
+    --sp-wall: #3193b2;
+    --sp-wall-glow: rgb(98 227 252 / 21%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(166deg, #17132def, #0b0c21f5 54%, #10172df5);
+        box-shadow: inset 12px 0 25px -19px #ed649751, inset -12px 0 25px -19px #5be7ff61;
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: #9c92e299;
+        background: linear-gradient(135deg, #261938fa, #0d142cfa 74%);
+        opacity: 0.85;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        opacity: 1;
+        border-color: var(--sp-hue);
+        background: linear-gradient(118deg, #3b1e3c, #19152d 48%, #103347);
+        box-shadow: -4px 0 15px #fd78b635, 4px 0 15px #5be7ff35;
+    }
+
+    & .single-player-stats-bar {
+        --sb-text-faint: #d3cae5;
+        --sb-world-label: #c3e9fa;
+        border-color: rgb(217 175 213 / 56%);
+        background:
+            linear-gradient(90deg, #fa80ba, #ffe2af, #75e6fa) top / calc(100% - 32px) 2px no-repeat,
+            radial-gradient(ellipse at 112% -6%, transparent 26%, #f6bd9447 26.3%, transparent 26.9%),
+            radial-gradient(ellipse at 111% -8%, transparent 29%, #ec80be4d 29.3%, transparent 30%),
+            linear-gradient(151deg, #321d3bf9, #111229fa 56%, #102c3bfa);
+
+        &::before {
+            background: linear-gradient(#fc84b9, #ffdbac 45%, #83e7f7);
+        }
+
+        & .stat-score .single-player-stat-value {
+            color: #ffe2b7;
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #ff7dae, #ceb1ff 49%, #6df3f5);
+        }
+    }
 }
 
 /* Star Cradle keeps the cluster's cool light on the well and the pillar gold on the ledger. */
@@ -948,7 +1149,8 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     padding: 0.44em 0.55em;
     border-radius: 3px;
     color: var(--sb-world-label, #fff0d4);
-    background: rgb(28 30 31 / 91%);
+    border-color: #ba915b;
+    background: rgb(24 26 27 / 97%);
 }
 
 /* The caption crosses the sunlit lip while the queue stays on the well. */
@@ -1069,6 +1271,21 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     .infinity-mode-active, [data-odyssey-board], [data-stillfall]
 )) #single-player-card #phaser-game-container {
     background: linear-gradient(180deg, rgb(18 12 24 / 76%), rgb(16 12 24 / 92%) 21%, rgb(14 12 22 / 94%));
+}
+
+/* Keep the lighter queue pigments distinct from the moving paint. */
+:where(body:has(#chromatic-impasto-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-container .player-next-pieces .player-next-piece {
+    border-color: #63877f;
+    background: linear-gradient(155deg, #203b3af7, #0b151ff7 74%);
+    opacity: 0.96;
+
+    &.highlight {
+        background: linear-gradient(155deg, #463328, #21181b 82%);
+        border-color: #f0c687;
+        opacity: 1;
+    }
 }
 
 /* Keep the sky show out of the spawn rows. */
@@ -1251,12 +1468,22 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
         linear-gradient(155deg, rgb(33 46 64 / 97%), rgb(15 21 35 / 97%) 67%, rgb(44 32 35 / 96%));
 }
 
-:where(body:has(#bioluminescence-theme.active)) .single-player-stage[data-board='well']:not(:where(
+body:has(#bioluminescence-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    --sb-text-faint: #bad3d0;
-    border-color: rgb(146 191 185 / 36%);
-    background: linear-gradient(145deg, #19383afa, #101e2df7 62%, #281e36f7);
+    --sb-text-faint: #b7d6e5;
+    border-color: rgb(142 221 231 / 47%);
+    background:
+        radial-gradient(ellipse at 95% 100%, rgb(175 70 232 / 17%), transparent 58%),
+        linear-gradient(145deg, #123440fc, #0c152bf9 62%, #18102dfc);
+
+    &::before {
+        background: linear-gradient(#a0ffeb, #53cdf6 43%, #c889ff 78%, #ffd495);
+    }
+
+    & .sp-level-fill {
+        background: linear-gradient(90deg, #61fcd7, #62d6ff 44%, #db8dff 79%, #ffd495);
+    }
 }
 
 :where(body:has(#stillwater-theme.active)) .single-player-stage[data-board='well']:not(:where(
@@ -1324,16 +1551,6 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
         linear-gradient(90deg, transparent, #84bcbc 25%, #ffdf97 50%, #84bcbc 75%, transparent) top center / 90% 1px no-repeat,
         radial-gradient(ellipse at 8% 0%, rgb(101 184 173 / 18%), transparent 58%),
         linear-gradient(150deg, #102634fa, #0b1828fa 65%, #0e292ef7);
-}
-
-:where(body:has(#astral-weave-theme.active)) .single-player-stage[data-board='well']:not(:where(
-    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
-)) .single-player-stats-bar {
-    --sb-text-faint: #cbc3da;
-    border-color: rgb(193 150 199 / 41%);
-    background:
-        linear-gradient(90deg, #d693c5, #a1d4de) top center / calc(100% - 32px) 1px no-repeat,
-        linear-gradient(151deg, #302239f5, #151628fa 57%, #16292ff7);
 }
 
 :where(body:has(#waves-theme.active)) .single-player-stage[data-board='well']:not(:where(
@@ -1455,17 +1672,35 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
 :where(body:has(#cinder-drift-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    --sb-text-faint: #d3beb0;
-    border-color: rgb(190 139 103 / 34%);
-    background: linear-gradient(155deg, rgb(53 43 44 / 97%), rgb(22 24 31 / 96%) 76%);
+    --sb-text-faint: #e2cabb;
+    --sb-line: rgb(165 192 233 / 17%);
+    border-color: rgb(212 176 146 / 40%);
+    background:
+        linear-gradient(90deg, transparent, #ffae67 24%, #aedbff 74%, transparent) top / 96% 1px no-repeat,
+        radial-gradient(ellipse at 98% 0%, #274a7566, transparent 56%),
+        radial-gradient(ellipse at 0% 107%, #a638193d, transparent 54%),
+        linear-gradient(150deg, #221b29fa, #101222fa 64%, #1d1018fa);
+
+    &::before {
+        background: linear-gradient(#bfe4ff, #7a9ac5 33%, #f79452 77%, #ffdc92);
+    }
+
+    & .stat-score .single-player-stat-value {
+        color: #ffe2ae;
+        text-shadow: 0 0 12px rgb(255 161 77 / 20%);
+    }
 }
 
 :where(body:has(#chromatic-impasto-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    --sb-text-faint: #cec4ae;
-    border-color: rgb(207 172 115 / 38%);
-    background: linear-gradient(149deg, rgb(45 48 44 / 97%), rgb(23 28 32 / 97%) 66%, rgb(35 29 33 / 97%));
+    --sb-text-faint: #e2d4ba;
+    border-color: rgb(224 182 115 / 48%);
+    background:
+        linear-gradient(95deg, transparent, #59c4ac 15%, #faedbc 33%, #f5ac51 61%, #e45838 84%, transparent)
+            top center / 93% 2px no-repeat,
+        radial-gradient(ellipse at 0 0, #205049a8, transparent 64%),
+        linear-gradient(149deg, #1d2929fc, #111b22fc 56%, #35201efc);
 }
 
 :where(body:has(#blood-moon-theme.active)) .single-player-stage[data-board='well']:not(:where(
@@ -1793,14 +2028,151 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     font: 700 11px / 1.2 var(--sb-font-text);
 }
 
+/* Blood Moon. A copper limb and an obsidian well. The score and queue
+   stay legible through the diamond ring. Danger and special modes own their colours. */
+:where(body:has(#blood-moon-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffce99;
+    --sp-hue-rgb: 255, 206, 153;
+    --sp-wall: #df896c;
+    --sp-wall-glow: rgb(255 87 76 / 30%);
+    --sb-world-key: #ffd9ae;
+    --sb-world-label: #ffbe9d;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(172deg, #1d0c1bf7, #100b19f7 42%, #100918fa 75%, #210d1af7);
+        box-shadow: inset 0 0 32px rgb(255 101 69 / 7%), 0 10px 24px #12020f57;
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(152deg, #361221f7, #140c1dfc 66%);
+        border-color: #ffa68580;
+        opacity: 0.94;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffe0af;
+        box-shadow: inset 0 1px 9px #ff875833, 0 0 14px #ff69374d;
+        opacity: 1;
+    }
+
+    & .single-player-stats-bar {
+        background:
+            linear-gradient(90deg, transparent, #ffdbab 29%, #ff7861 57%, transparent) top / 96% 1px no-repeat,
+            radial-gradient(circle at calc(100% - 39px) 25px, #ffdbae99 1px, transparent 2px),
+            radial-gradient(circle at calc(100% - 21px) 35px, #26101f 12px, transparent 13px),
+            radial-gradient(circle at calc(100% - 25px) 38px, #b436474d 8px, #f8a16bdb 13px, transparent 14px),
+            radial-gradient(circle at calc(100% - 25px) 38px, #fa5c354d, transparent 42px),
+            linear-gradient(148deg, #341021f7, #180c1bfc 52%, #150e20fa);
+        border-color: #f0a1828a;
+
+        &::before {
+            background: linear-gradient(#ffe2ae, #ff794e 39%, #cd4366 75%, #92587c);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #cb3b62, #ff7553 58%, #ffe0a6);
+        }
+    }
+}
+
+/* Disk gold on the queue and ledger, blue nebula light on the edge of the well. */
+:where(body:has(#black-hole-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda98;
+    --sp-hue-rgb: 255, 218, 152;
+    --sp-wall: #478bcb;
+    --sp-wall-glow: rgb(98 171 240 / 25%);
+    --sb-world-label: #c1daff;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(172deg, #0b1429, #060b19f8 36%, #080b19f7 76%, #170f1df8);
+        box-shadow: inset 0 0 26px rgb(65 141 227 / 10%), 0 12px 30px rgb(0 0 0 / 30%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(140deg, #132947fa, #080e21fc 80%);
+        border-color: rgb(123 178 234 / 53%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffcf84;
+        background: radial-gradient(ellipse at 30% 0%, #593525, #101427 76%);
+        box-shadow: inset 0 1px 0 #fff0c973, 0 0 17px #ff8a382f;
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(126 182 231 / 47%);
+        background:
+            linear-gradient(90deg, transparent, #ffae5d 18%, #ffe6b6 34%, #82caff 74%, transparent) top / 100% 1px no-repeat,
+            radial-gradient(ellipse at 0% 0%, #9b481a48, transparent 53%),
+            linear-gradient(152deg, #101931fa, #0a1024fa 70%, #102440f7);
+
+        &::before {
+            background: linear-gradient(#ffe9b0, #ee8b4e 28%, #8098d1 68%, #98ddff);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #e46a29, #ffb74f 68%, #fff2d6);
+        }
+    }
+}
+
+/* Geode. Amethyst glass and a fine seam of chalcedony. Keep the centre
+   opaque enough to read a ghost piece against the brightest clear. */
+:where(body:has(#geode-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffdaac;
+    --sp-hue-rgb: 255, 218, 172;
+    --sp-wall: #bc87ee;
+    --sp-wall-glow: rgb(200 118 255 / 27%);
+    --sb-world-label: #e4c4fc;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(168deg, #1a0e30ed, #100c20f5 34%, #0c0819f7 76%, #180c29f5);
+        box-shadow: inset 0 0 26px rgb(161 104 233 / 9%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(150deg, #31193df5, #150d29f7 70%);
+        border-color: #e5bcff78;
+        opacity: 0.94;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffdaa8;
+        box-shadow: inset 0 0 12px #fb945021, 0 0 13px #ffae633d;
+    }
+
+    & .single-player-stats-bar {
+        border-color: #e8bfff6b;
+        background:
+            linear-gradient(90deg, transparent, #cd92ff 25%, #ffdbab 70%, transparent) top / 96% 1px no-repeat,
+            linear-gradient(118deg, transparent 78%, #c98bff0b 78% 88%, transparent 88%),
+            radial-gradient(ellipse at 100% 0, #ef6caa24, transparent 58%),
+            linear-gradient(147deg, #221237f6, #120e27fa 70%, #271132f5);
+
+        &::before {
+            background: linear-gradient(#ffd7a3, #fa81bf 41%, #a478ed 76%, #815ae2);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #9866f5, #fd80c5 61%, #ffdc9c);
+        }
+    }
+}
+
 /* Fluid Dreams. A dark well inside a thin film of sky and reflected sunset.
    The queue and level gauge keep the same highlight as the waterline. */
-:where(body:has(#fluid-dreams-theme.active)) .single-player-stage[data-board='well']:not(:where(
+:where(body:has(#fluid-dreams-theme.active)) .single-player-stage[data-board='well']:where(:not(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
     --sp-hue: #95effa;
     --sp-hue-rgb: 149, 239, 250;
-    --sp-wall: #8bc6f7;
+    --sp-wall: #0f94a1;
     --sp-wall-glow: rgb(113 198 255 / 28%);
     --sb-world-key: #9af4ff;
     --sb-world-label: #c4d9ff;
@@ -1820,7 +2192,7 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
             inset: 0 -3px -3px;
             border-radius: inherit;
             padding: 0 3px 3px;
-            background: linear-gradient(180deg, #7befff 5%, #9493fc 53%, #fc8ecf 94%, #ffd0d8);
+            background: linear-gradient(180deg, var(--sp-wall) 5%, #9493fc 53%, #fc8ecf 94%, #ffd0d8);
             mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
             mask-composite: exclude;
         }

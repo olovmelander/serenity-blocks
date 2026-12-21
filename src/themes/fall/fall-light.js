@@ -18,7 +18,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    cameraPosition, dot, exp, float, length, max, mix, normalize, positionWorld, pow, saturate, shadow, sin,
+    cameraPosition, dot, exp, float, length, max, mix, normalize, positionWorld, pow, saturate, shadow, sin, smoothstep,
     texture, uniform, vec2, vec3,
 } from 'three/tsl';
 import { gridShadowFilter } from '../shared/grid-shadow-filter.js';
@@ -298,7 +298,10 @@ export class FallLight {
         const sunward = saturate(dot(direction, this.uSunDir));
         const air = this.uHazeCool.add(this.uHazeWarm.mul(pow(sunward, 3).mul(this.uHazeSun)
             .add(this.uWarmth.mul(0.12))));
-        return mix(colour, air, saturate(amount.mul(strength)));
+        // Keep the near bark and animal in clear air. Distance still builds a pale
+        // silhouette between the next two rows of trees.
+        const near = smoothstep(9, 36, range).mul(0.54).add(0.46);
+        return mix(colour, air, saturate(amount.mul(strength).mul(near)));
     }
 
     /** Hemisphere ambient: cool sky from above, warm leaf-litter bounce from below. */

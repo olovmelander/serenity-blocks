@@ -112,7 +112,9 @@ export function createStars(u, plan, count) {
         const isOld = step(1.5, pop);
         const resolved = mix(float(1.0), mix(float(0.6), float(0.25), isOld), step(0.5, pop).sub(isCluster))
             .add(bright.mul(0.75)).min(1.0);
-        const light = tint.mul(mag.mul(1.2).add(0.16).add(bright.mul(bright).mul(3.0))).mul(crossing).mul(twinkle)
+        const cluster = isCluster.mul(sin(radius.mul(0.18).sub(u.flow.mul(0.27))).mul(0.42).add(0.6));
+        const light = tint.mul(mag.mul(1.1).add(0.14).add(bright.mul(bright).mul(3.0))).mul(crossing).mul(twinkle)
+            .mul(cluster.add(1.0))
             .mul(resolved)
             .toVar();
 
@@ -121,7 +123,7 @@ export function createStars(u, plan, count) {
             const wave = gxWaveLight(u, radius).toVar();
             const front = gxMax3(wave.rgb);
             local.y.addAssign(front.mul(WAVE_LIFT).mul(orbit.w.mul(0.8).add(0.6)));
-            light.assign(light.mul(wave.a.mul(0.35).add(1.0)).add(wave.rgb.mul(mag.mul(1.5).add(0.22))));
+            light.assign(light.mul(wave.a.mul(0.22).add(1.0)).add(wave.rgb.mul(mag.mul(1.2).add(0.14))));
         });
         If(u.ripplesLive.greaterThan(0.5), () => {
             light.addAssign(gxRippleLight(u, local.xz).mul(mag.mul(2.0).add(0.45)));
@@ -149,7 +151,8 @@ export function createStars(u, plan, count) {
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
         const d2 = q.dot(q);
-        const core = exp(d2.mul(-6.0)).mul(float(1.0).sub(smoothstep(0.7, 1.0, length(q))));
+        const core = exp(d2.mul(-8.5)).add(exp(d2.mul(-3.2)).mul(0.085))
+            .mul(float(1.0).sub(smoothstep(0.7, 1.0, length(q))));
         return vec4(vLight.mul(core), 0.0);
     })();
 

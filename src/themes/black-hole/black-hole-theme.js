@@ -472,7 +472,10 @@ export default class BlackHoleTheme extends BaseTheme {
 
     readBoards() {
         if (!this.world) return;
-        for (const rect of readBoardRects()) this.world.setBoardRect(rect.slot, rect);
+        const rects = readBoardRects();
+        // Leaving solo play frees the full portrait frame for the orbit again.
+        if (rects.length === 0) this.world.setBoardRect(0, null);
+        for (const rect of rects) this.world.setBoardRect(rect.slot, rect);
     }
 
     update(delta) {

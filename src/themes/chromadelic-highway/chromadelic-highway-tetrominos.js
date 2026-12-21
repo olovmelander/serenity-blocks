@@ -15,11 +15,11 @@ export const CHROMADELIC_HIGHWAY_TETROMINOS = {
     effects: {
         outline: false,
         phaser: {
-            highlight: 0.25,
-            shadow: 0.24,
-            rimAlpha: 0.47,
+            highlight: 0.29,
+            shadow: 0.31,
+            rimAlpha: 0.54,
             rimWidthFactor: 0.048,
-            glossAlpha: 0.24,
+            glossAlpha: 0.19,
         },
     },
 };

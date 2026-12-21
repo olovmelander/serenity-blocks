@@ -29,11 +29,20 @@ def bake(destination):
         a = tau * u
         arc = .012 + t * 1.80
         pleat = cos(12 * a) * .5 + .5
-        r = sin(arc) * (.94 + .055 * pleat * t + .025 * sin(3 * a + .6))
-        z = .87 * cos(arc) + .16 - .092 * t**5 * pleat
+        # A thick crown narrows into twelve overhanging lappets at the lip.
+        r = sin(arc) * (.94 + .065 * pleat * t + .025 * sin(3 * a + .6) + .075 * t**6)
+        z = .91 * cos(arc) + .16 - .15 * t**5 * pleat
         return (r * cos(a), r * sin(a), z), (0, u, t)
 
-    strip(12, 49, bell)
+    strip(15, 49, bell)
+
+    # Turn the lip inward and roll a pleated velum beneath the bell.
+    def velum(u, t):
+        x, y, z = bell(u, 1)[0]
+        r = 1 - .24 * t
+        fold = .072 * sin(u * tau * 24 + 3 * t) * t
+        return (x * r, y * r, z - .12 * sin(pi * t) + fold), (4, u, t)
+    strip(4, 97, velum)
 
     # The four folded gastric pouches sit under the bell as an open rosette.
     for lobe in range(4):
@@ -51,26 +60,28 @@ def bake(destination):
     # Four ruffled oral arms twist independently and taper along the oral axis.
     for arm in range(4):
         def oral(u, t):
-            a = arm * pi / 2 + .52 + t * 3.4
-            r = .10 + .18 * sin(t * pi) + .085 * t
-            wave = sin(t * 31 + arm * 1.31)
-            hem = (u - .5) * (.28 + .11 * wave) * (1 - t)**.48
-            z = .17 - t * (1.65 + .17 * arm) + .09 * wave * abs(2 * u - 1) * (1 - t)
+            a = arm * pi / 2 + .52 + t * 4.6
+            wave = sin(t * 39 + arm * 1.31 + u * 1.7)
+            edge = (2 * u - 1)**2
+            r = .11 + .16 * sin(t * pi) + .11 * t + .12 * edge * wave * (1 - t)
+            hem = (u - .5) * (.46 + .17 * wave) * (1 - t)**.52
+            z = .30 - t * (1.82 + .19 * arm) + .13 * wave * edge * (1 - t)
             return (r * cos(a) - hem * sin(a), r * sin(a) + hem * cos(a), z), (2, u, t)
-        strip(21, 4, oral)
+        strip(29, 5, oral)
 
     # Fine marginal tentacles trace the perimeter. Each tube has its own slack and length.
     for filament in range(12):
         def silk(u, t):
             a = tau * filament / 12
-            reach = 2.25 + .85 * sin(a * 5 + .8)
-            r = .89 + .11 * sin(t * 6.1 + a) * t - .22 * t
-            twist = a + .31 * sin(4.6 * t + a * 2) * t
-            width = .024 * (1 - .90 * t)
+            reach = 2.52 + .85 * sin(a * 5 + .8)
+            x, y, z = bell(filament / 12, 1)[0]
+            r = math.hypot(x, y) + .18 * sin(t * 6.1 + a) * t - .31 * t
+            twist = a + .44 * sin(6.6 * t + a * 2) * t
+            width = .021 * (1 - .84 * t) + .032 * math.exp(-((t - .94) / .037)**2)
             return (r * cos(twist) + width * cos(u * tau),
                     r * sin(twist) + width * sin(u * tau),
-                    -.055 - t * reach), (3, u, t)
-        strip(12, 4, silk)
+                    z - t * reach), (3, u, t)
+        strip(18, 4, silk)
 
     scene = bpy.data.scenes.new('Bioluminescence medusa study')
     mesh = bpy.data.meshes.new('Scalloped bell, gastric rosette and oral arms')

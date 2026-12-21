@@ -46,7 +46,11 @@ def elevation(x, y):
     rib = (1 - np.abs(np.sin(fan * 4 + 1.35 * np.sin(3 * a)))) ** 2
     gullies = (1 - np.abs(np.sin(fan * 11 + 4.2 * radius))) ** 2
     arc = np.clip(r * 6, 0, 1) * flank
-    summit = 1.04 * flank ** 1.65 + arc * (0.084 * rib - 0.043 * gullies)
+    # Split the radial buttresses into narrowing spurs. A wind-scoured
+    # west face leaves long shelves for snow, in contrast to the broken scarp.
+    folds = fan * 19 + 1.8 * np.sin(fan * 6 + radius * 2.8) + radius * 7
+    ravines = (1 - np.abs(np.sin(folds))) ** 3
+    summit = 1.04 * flank ** 1.76 + arc * (0.126 * rib - 0.066 * gullies - 0.054 * ravines)
     summit -= np.maximum(1 - radius / rim, 0) * 0.18
     # A notch on the front rim exposes the caldera. The east shoulder carries
     # an older peak and the collapsed lower flank opens into an amphitheatre.
@@ -61,20 +65,26 @@ def elevation(x, y):
     summit -= np.exp(-((x - branch) / (0.037 + 0.07 * run)) ** 2) * arc * 0.093
     beds = np.sin(summit * 55 + x * 5 + noise(x, y, 4.6, 11) * 2.2)
     summit += np.clip(beds * 2.3, -1, 1) * arc * np.clip(x * 3.2 + 0.38, 0, 1) * 0.024
-    east = np.maximum(1 - np.hypot((x - 0.60) / 0.57, (y - 0.36) / 0.68), 0) ** 1.2 * 0.68
-    west = np.maximum(1 - np.hypot((x + 0.92) / 0.57, (y - 0.43) / 0.48), 0) ** 1.1 * 0.47
+    east = np.maximum(1 - np.hypot((x - 0.71) / 0.76, (y - 0.36) / 0.68), 0) ** 1.2 * 0.79
+    west = np.maximum(1 - np.hypot((x + 0.92) / 0.63, (y - 0.43) / 0.48), 0) ** 1.1 * 0.49
     massif = np.maximum(np.maximum(summit, east), west)
 
     horizon = np.zeros_like(massif)
     # Four overlapping ranges. Saddles and drainages carve each crest; their
     # actual depth in the scene supplies aerial perspective and cast shadows.
-    for index, (cy, height, breadth) in enumerate(((1.72, 0.42, 0.62), (1.02, 0.32, 0.57),
-                                                   (-0.27, 0.17, 0.40), (-1.02, 0.085, 0.23))):
+    for index, (cy, height, breadth) in enumerate(((1.72, 0.48, 0.62), (1.02, 0.36, 0.57),
+                                                   (-0.27, 0.22, 0.40), (-1.02, 0.095, 0.23))):
         crest = cy + 0.18 * np.sin(x * 2.1 + index) + 0.12 * noise(x, 0, 2.4, 3 + index)
         local = 0.56 + 0.23 * np.sin(x * 2.8 + index * 1.88) + 0.17 * noise(x, 0, 2.9, index + 6)
         local += 0.10 * (1 - np.abs(noise(x, 0, 6, index + 9))) + 0.05 * noise(x, 0, 16, index)
         # A high western group, a low pass behind the board, a steep eastern shoulder.
         local *= 0.70 + 0.70 * np.exp(-((x + 4.5) / 1.1) ** 2) + 0.46 * np.exp(-((x - 1.38) / 0.62) ** 2)
+        local += (0.26 * np.exp(-((x + 5.38 - index * 0.16) / 0.44) ** 2)
+                  + 0.16 * np.exp(-((x + 2.36 + index * 0.15) / 0.31) ** 2))
+        # Vary ridges down-slope, or grazing light draws vertical bars all
+        # the way down to the shore. Keep the low pass below the lunar limb.
+        local *= 1 - 0.25 * np.exp(-((x + 4.0) / 1.65) ** 2)
+        local += 0.065 * (0.42 - np.abs(noise(x, y, 22, index + 10)))
         spine = np.maximum(1 - np.abs(y - crest) / breadth, 0)
         horizon = np.maximum(horizon, 0.022 + height * local * spine ** 1.45)
     terrain = np.maximum(massif, horizon)
@@ -84,7 +94,7 @@ def elevation(x, y):
 
 
 def build_relief():
-    nx, ny = 1601, 401
+    nx, ny = 2049, 449
     x, y = np.meshgrid(np.linspace(LEFT - 0.02, RIGHT + 0.02, nx), np.linspace(-1.5, 2.45, ny))
     h = elevation(x, y)
     # Exported UV height is normalized to the volcano. Use a realistic slope
@@ -125,7 +135,7 @@ def save_png(path, rgba):
 
 def bake(path):
     tree = build_relief()
-    sun = Vector((-0.84, -0.41, 0.37)).normalized()
+    sun = Vector((-0.93, -0.23, 0.32)).normalized()
     forward = Vector((0, 1, 0))
     plate = np.zeros((HEIGHT, WIDTH, 4), dtype=np.uint8)
     for row in range(HEIGHT):
@@ -138,8 +148,8 @@ def bake(path):
             diffuse = max(0.0, normal.dot(sun))
             if diffuse > 0.03 and tree.ray_cast(point + normal * 0.0008, sun, 2.0)[2] is not None:
                 diffuse *= 0.20
-            exposure = max(0.0, min(1.0, (height - 0.42 + 0.32 * (normal.z - 0.65)) * 3.8))
-            shelf = max(0.0, min(1.0, (normal.z - 0.51 + normal.x * 0.16) * 2.1))
+            exposure = max(0.0, min(1.0, (height - 0.33 + 0.48 * (normal.z - 0.72)) * 4.2))
+            shelf = max(0.0, min(1.0, (normal.z - 0.44 - normal.x * 0.12) * 2.25))
             snow = exposure * shelf
             distance = max(0.0, min(1.0, (point.y + 1.1) / 3.1))
             plate[row, col] = (round(diffuse * 255), round(snow * 255), round(distance * 255), 255)
@@ -152,7 +162,7 @@ def bake_crust(path):
     # One seamless square of evaporite polygons. Their boundaries buckle
     # together, as a saline film dries. Encode the nearest rim's distance and
     # downhill direction; the shader can light its flanks from the moon.
-    size, period = 768, 12
+    size, period = 1024, 12
     rng = np.random.default_rng(128)
     seeds = rng.uniform(0.10, 0.90, (period, period, 2))
     colours = rng.uniform(0, 1, (period, period))
@@ -186,18 +196,31 @@ def bake_crust(path):
             dx, dy = cx + seed[:, :, 0] - ax, cy + seed[:, :, 1] - ay
             gap = ((ax - x + dx * 0.5) * dx + (ay - y + dy * 0.5) * dy) / np.hypot(dx, dy)
             dist = np.minimum(dist, gap)
+    # Broken salt accumulates in nodules rather than a smooth bevel. Grow
+    # paired lips of differing widths, preserving the continuous central seam.
+    def grains(count):
+        tile = rng.random((count, count))
+        base = np.floor(coords * count / period).astype(int)
+        f = coords * count / period - base
+        lo = base % count
+        hi = (base + 1) % count
+        rows = tile[:, lo] * (1 - f) + tile[:, hi] * f
+        return rows[lo] * (1 - f[:, None]) + rows[hi] * f[:, None]
+
+    grit = grains(126) * 0.45 + grains(364) * 0.34 + grains(792) * 0.21
+    dist = np.maximum(dist * np.clip(1 + (grit - 0.5) * 1.8, 0.5, 1.6), 0)
     gx = np.roll(dist, -1, axis=1) - np.roll(dist, 1, axis=1)
     gy = np.roll(dist, 1, axis=0) - np.roll(dist, -1, axis=0)
     slope = np.maximum(np.hypot(gx, gy), 0.00001)
     mineral = colours[win_y % period, win_x % period] * 0.79 + 0.14
-    mineral += 0.035 * np.sin(phase * (38*x + 21*y)) * np.sin(phase * (96*x - 34*y))
+    mineral += (grit - 0.5) * np.clip(1 - dist * 5, 0, 1)
     def coarse(v, steps):
         return np.round(v * steps) / steps
 
     # Only pixels within a rim width can see its normal. The rest of the plate
     # describes its gently submerged bed and compresses as broad flat colour.
     on_rim = np.clip((0.175 - dist) * 20, 0, 1)
-    channels = np.stack((dist / 0.78, coarse(0.5 - 0.5 * gx / slope * on_rim, 23),
+    channels = np.stack((np.minimum(dist, 0.20) / 0.78, coarse(0.5 - 0.5 * gx / slope * on_rim, 23),
                          coarse(0.5 - 0.5 * gy / slope * on_rim, 23), coarse(mineral, 31)), axis=2)
     save_png(path, (np.clip(channels, 0, 1) * 255 + 0.5).astype(np.uint8))
 
