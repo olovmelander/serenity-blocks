@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Vector4 } from 'three/webgpu';
-import { CIRRUS_WIND, sampleNightAir } from '../../src/playground/effects/blood-moon-sky.js';
+import { CIRRUS_WIND, sampleNightAir, sampleNightTide } from '../../src/playground/effects/blood-moon-sky.js';
 import {
     ECLIPSE, EXPOSURE_FLOOR, eclipseOffset, lunarLight, sampleEclipse,
 } from '../../src/playground/effects/blood-moon-eclipse.js';
@@ -12,6 +12,27 @@ import { BloodMoonMeteors, METEOR } from '../../src/playground/effects/blood-moo
 const luminance = ([r, g, b]) => r * 0.2126 + g * 0.7152 + b * 0.0722;
 
 describe('Blood Moon eclipse', () => {
+    it('replays the sky and salt independently of both the weather and eclipse cycles', () => {
+        const out = new Vector4();
+        const tide = (time) => {
+            sampleNightTide(time, out);
+            return out.toArray();
+        };
+        const initial = tide(0);
+        for (let t = -240; t <= 3600; t += 7) {
+            const [veil, film, angle, wind] = tide(t);
+            for (const value of [veil, film, wind]) {
+                expect(value).toBeGreaterThanOrEqual(0);
+                expect(value).toBeLessThanOrEqual(1);
+            }
+            expect(Math.abs(angle)).toBeLessThanOrEqual(0.156);
+        }
+        expect(tide(188)).not.toEqual(initial);
+        expect(tide(ECLIPSE.period)).not.toEqual(initial);
+        expect(tide(0)).toEqual(initial);
+        expect(tide(NaN)).toEqual(initial);
+    });
+
     it('changes the air between lunar cycles and crosses each weather transition smoothly', () => {
         const air = (t) => {
             const result = new Vector4();

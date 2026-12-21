@@ -16,6 +16,8 @@ const CORAL = [1.7, 0.19, 0.23];
 const GOLD = [2.3, 0.83, 0.33];
 const PEARL = [1.65, 0.95, 0.82];
 const ASH = [0.28, 0.36, 0.57];
+const ICE = [0.42, 1.06, 1.72];
+const LILAC = [0.98, 0.38, 1.47];
 const bounded = (value, low, high) => Math.max(low, Math.min(high, value));
 
 export function createEventTraces(shared, tier) {
@@ -152,21 +154,33 @@ export function createEventTraces(shared, tier) {
         const lines = bounded(Number(payload?.lineCount ?? payload?.lines) || 1, 1, 4);
         const { horizon } = layout;
         writingPriority = 1;
-        reflected = kind === 'clear' && lines > 1;
+        reflected = kind === 'clear' || kind === 'garbage' || kind === 'counter';
         if (kind === 'lock' || kind === 'hardDrop') {
             frame(shore, shoreY, 1);
             if (kind === 'hardDrop') {
                 const distance = bounded(Number(payload?.distance) || 10, 1, 22);
-                const height = 0.075 + distance * 0.0035;
+                const height = 0.081 + distance * 0.005;
                 stroke(
-                    [-0.042, height, -0.025, height * 0.5, -0.005, 0.014, 0, 0],
+                    [-0.026, height, -0.014, height * 0.5, -0.004, 0.014, 0, 0],
                     GOLD,
-                    0.75,
-                    0.003,
+                    1.3,
+                    0.005,
                     0,
                     0.55,
                     3.8,
                 );
+                // The falling shard opens a small crown, then drains back.
+                for (const sign of [-1, 1]) {
+                    stroke(
+                        [0, 0, sign * 0.013, -0.024, sign * 0.056, 0.046, sign * 0.08, 0.039],
+                        CORAL,
+                        0.93,
+                        0.005,
+                        0.14,
+                        0.82,
+                        2.8,
+                    );
+                }
             }
             for (let i = 0; i < (kind === 'hardDrop' ? 5 : 3); i++) {
                 const side = i % 2 ? -1 : 1;
@@ -174,11 +188,11 @@ export function createEventTraces(shared, tier) {
                 const height = 0.011 + (i % 3) * 0.009;
                 stroke(
                     [0, 0, width * 0.2, height, width * 0.7, height, width, -0.003],
-                    i % 2 ? CORAL : GOLD,
-                    kind === 'lock' ? 0.38 : 0.78,
-                    0.0024,
-                    i * 0.026,
-                    0.68,
+                    kind === 'lock' ? PEARL : GOLD,
+                    kind === 'lock' ? 0.68 : 0.86,
+                    0.0036,
+                    i * 0.026 + (kind === 'lock' ? 0 : 0.12),
+                    0.76,
                     2.1,
                 );
             }
@@ -188,14 +202,14 @@ export function createEventTraces(shared, tier) {
             writingPriority = 2;
             const spread = Math.min(aspect * 0.32, lines === 1 ? 0.19 : 0.265);
             const origin = bounded(shore, spread * 0.7, aspect - spread * 0.7);
-            frame(origin, shoreY, spread);
+            frame(origin, shoreY, spread, 0, phase < 0.5 ? -1 : 1);
             if (lines === 1) {
-                stroke([-0.82, 0.04, -0.48, -0.13, 0.34, 0.12, 0.86, 0.035], GOLD, 1.15, 0.006, 0, 1.32, 1.4);
-                stroke([0.08, 0.015, 0.38, 0.06, 0.68, -0.095, 0.96, -0.07], COPPER, 0.85, 0.004, 0.12, 1.1, 1.9);
+                stroke([-0.82, 0.04, -0.48, -0.13, 0.34, 0.12, 0.86, 0.035], GOLD, 1.42, 0.008, 0, 1.32, 1.4);
+                stroke([0.08, 0.015, 0.38, 0.06, 0.68, -0.095, 0.96, -0.07], PEARL, 1, 0.005, 0.12, 1.1, 1.9);
             } else if (lines === 2) {
                 for (const side of [-1, 1]) {
                     frame(origin, shoreY + 0.018, spread, 0, side);
-                    stroke([0, 0, 0.22, 0.09, 0.38, 0.32, 1, 0.34], GOLD, 1.55, 0.011, 0.025, 1.65, 0.9);
+                    stroke([0, 0, 0.22, 0.09, 0.38, 0.32, 1, 0.34], PEARL, 1.55, 0.011, 0.025, 1.65, 0.9);
                     stroke([0, 0, 0.17, -0.13, 0.46, -0.25, 0.91, -0.28], CORAL, 1.42, 0.01, 0.075, 1.5, 1);
                     stroke([0.19, 0.08, 0.47, 0.04, 0.65, 0.12, 0.88, 0.12], COPPER, 1.05, 0.005, 0.14, 1.4, 1.2);
                 }
@@ -207,7 +221,7 @@ export function createEventTraces(shared, tier) {
                         frame(origin, shoreY + depth * spread, spread, 0, side);
                         stroke(
                             [0, -0.12, reach * 0.4, -0.12, reach * 0.82, 0.025, reach, 0.27],
-                            i === 1 ? CORAL : GOLD,
+                            [GOLD, CORAL, PEARL][i],
                             1.52,
                             0.011 - i * 0.001,
                             i * 0.085,
@@ -233,17 +247,17 @@ export function createEventTraces(shared, tier) {
             const fragments = bounded(Number(payload?.comboCount ?? payload?.combo) || 2, 2, 6) + 2;
             const away = shared.center.value.x < 0.5 ? 1 : -1;
             const width = Math.min(aspect * 0.24, 0.39);
-            const x = away > 0 ? aspect * 0.65 : aspect * 0.35;
-            frame(x, horizon + 0.38, 1, 0, away);
+            const x = away > 0 ? aspect * 0.705 : aspect * 0.295;
+            frame(x, horizon + 0.46, 1, 0, away);
             for (let i = 0; i < fragments; i++) {
                 const gap = i * 0.024;
                 const dy = -0.11 - i * 0.017;
                 const sx = width * i * 0.09;
-                const sy = -gap + Math.sin(i * 2.4) * 0.026;
+                const sy = -gap + Math.sin(i * 2.4 + phase * 6) * 0.04;
                 const tipX = Math.min(width, sx + width * 0.41);
                 stroke(
                     [sx, sy, sx + 0.025, sy - 0.017, tipX - 0.032, sy + dy * 0.68, tipX, sy + dy],
-                    i % 3 ? GOLD : PEARL,
+                    i % 3 ? GOLD : ICE,
                     1.65,
                     i % 2 ? 0.007 : 0.009,
                     i * 0.135,
@@ -276,7 +290,7 @@ export function createEventTraces(shared, tier) {
                         const offset = j * 0.085;
                         stroke(
                             [0.22, 0.96, 0.88, 1.47 + offset, 1.76 + offset, 0.76, 1.6 + offset, -0.34],
-                            j === 1 ? GOLD : CORAL,
+                            j === 1 ? PEARL : LILAC,
                             j === 1 ? 1.55 : 1.18,
                             0.012 - j * 0.002,
                             j * 0.027,
@@ -286,7 +300,7 @@ export function createEventTraces(shared, tier) {
                         stroke(
                             [1.6 + offset, -0.34, 1.52 + offset, -0.96, 1.17, -1.19 - offset,
                                 1.06, -Math.min(1.59, (0.98 - my) / r - 0.12)],
-                            j === 1 ? CORAL : COPPER,
+                            j === 1 ? LILAC : CORAL,
                             1.12,
                             0.009 - j * 0.0015,
                             0.23 + j * 0.027,
@@ -294,7 +308,7 @@ export function createEventTraces(shared, tier) {
                             1.12,
                         );
                     } else {
-                        const lift = 1.56 - j * 0.07;
+                        const lift = 1.64 + 0.13 * Math.sin(i * 3.8) - j * 0.087;
                         stroke(
                             [0.98, -0.19, lift + 0.06, -0.67, lift, 0.68, 0.91, 0.4 - j * 0.025],
                             j === 1 ? GOLD : CORAL,
@@ -311,7 +325,7 @@ export function createEventTraces(shared, tier) {
             // Project the live crater through the same camera basis as the world.
             writingPriority = 4;
             const az = shared.volcanoAz.value;
-            const el = shared.volcanoHeight.value * 0.84;
+            const el = Math.atan(shared.volcanoHeight.value);
             const summit = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
             const facing = Math.max(0.01, summit.dot(shared.camFwd.value));
             frame(
@@ -323,7 +337,7 @@ export function createEventTraces(shared, tier) {
             for (let i = 0; i < stones; i++) {
                 const scatter = (i * 0.618034 + phase) % 1;
                 const dx = (scatter - 0.5) * 0.29 + 0.035;
-                const dy = 0.075 + 0.13 * ((i * 0.754878 + phase) % 1);
+                const dy = 0.064 + 0.17 * ((i * 0.754878 + phase) % 1);
                 const lip = Math.sin(i * 4.7) * 0.004;
                 stroke(
                     [lip, 0, dx * 0.21, dy, dx * 0.64, dy * 1.09, dx, -Math.abs(dx) * 0.23],
@@ -340,20 +354,22 @@ export function createEventTraces(shared, tier) {
             // A bank of light pillars rises from the reflection into the sky.
             for (let i = 0; i < 8; i++) {
                 const v = i / 7;
-                const dx = (v - 0.5) * Math.min(aspect * 0.34, 0.35);
-                const dy = (0.115 + Math.sin(v * Math.PI) * 0.12) * (0.78 + 0.22 * Math.sin(i * 8.1 + phase));
+                const dx = (v - 0.5) * Math.min(aspect * 0.4, 0.52);
+                const dy = (0.105 + Math.abs(v - 0.5) * 0.38) * (0.81 + 0.19 * Math.sin(i * 8.1 + phase));
                 frame(mx + dx, horizon + 0.012, 1);
+                reflected = false;
                 stroke(
-                    [0, 0, 0.003, dy * 0.3, 0.002, dy * 0.74, 0, dy],
-                    i % 3 ? CORAL : GOLD,
+                    [0, 0, dx * 0.03, dy * 0.3, dx * 0.21, dy * 0.74, dx * 0.39, dy],
+                    i % 3 ? GOLD : PEARL,
                     0.58,
                     0.009 + (i % 3) * 0.002,
                     i * 0.05,
                     2.9,
                     0.6,
                 );
+                reflected = true;
                 stroke(
-                    [0, -0.01, -0.003, -dy * 0.12, 0.004, -dy * 0.27, 0.002, -dy * 0.4],
+                    [0, -0.01, -0.003, -dy * 0.12, dx * 0.12, -dy * 0.27, dx * 0.22, -dy * 0.67],
                     COPPER,
                     0.44,
                     0.0035,
@@ -411,7 +427,7 @@ export function createEventTraces(shared, tier) {
                 stroke(
                     counter ? [tip, ridge, tip * 0.64, ridge, tip * 0.48, y, 0, y]
                         : [0, y, tip * 0.27, y, tip * 0.35, ridge, tip * 0.58, ridge],
-                    counter ? PEARL : GARNET,
+                    counter ? ICE : GARNET,
                     1.55,
                     0.011,
                     i * 0.05,
@@ -441,7 +457,7 @@ export function createEventTraces(shared, tier) {
                 } else {
                     stroke(
                         [tip * 0.89, ridge + 0.15, tip * 0.71, ridge + 0.02, tip * 0.51, ridge, tip * 0.16, y + 0.015],
-                        GOLD,
+                        PEARL,
                         0.94,
                         0.005,
                         0.09 + i * 0.05,
@@ -458,7 +474,7 @@ export function createEventTraces(shared, tier) {
                 frame(x, y, 1);
                 stroke(
                     [0, 0, -0.005, -0.043, -0.059, -0.09, -0.096 - (i % 3) * 0.02, -0.153],
-                    i % 3 ? ASH : COPPER,
+                    i % 3 ? ASH : PEARL,
                     1.25,
                     0.006 + (i % 3) * 0.0008,
                     ((i * 0.47) % 1) * 0.8,
