@@ -410,3 +410,79 @@ Not verified: an uncapped frame-rate reading; the integrated GPU; physical phone
 multiplayer, Infinity and Odyssey layouts in a capture; how the sky's turn and the airs feel
 watched in motion over many minutes (every judgement here is from stills and strips). The theme
 icon and `docs/theme-screenshots/galaxy.png` still show the earlier passes.
+
+## Spiral light and stellar trails (2026-12-21)
+
+The original composition worked. The oblique disc gave the board a clear place, and the large
+spiral and its small companion gave the eye two distances. The audit found the gold disappearing
+into pale haze, smooth purple clouds with little internal relief, an indistinct companion and
+nearly identical clear effects at a glance. Hard-drop trails sometimes landed on the same spot.
+On a 390 × 844 phone the real queue could hide the nucleus even when the preview looked good.
+
+| Before | After |
+| --- | --- |
+| ![Earlier spiral](galaxy-captures/before.jpg) | ![Golden core and blue and rose clusters at the same time and size](galaxy-captures/spiral.jpg) |
+
+| A later sky | Back-to-back on WebGL2 |
+| --- | --- |
+| ![A later sky in a wide frame](galaxy-captures/later.jpg) | ![A back-to-back clear joins the two galaxies on WebGL2](galaxy-captures/bridge.jpg) |
+
+| Perfect clear | Playing solo |
+| --- | --- |
+| ![A perfect clear opens above and below the disc](galaxy-captures/crown.jpg) | ![Real solo play with the queue and score visible](theme-screenshots/galaxy.png) |
+
+The first pair uses the same High view at eight seconds, 1600 × 900. The next rows show the
+running theme and its responses. [Phone during a perfect clear](galaxy-captures/phone.jpg).
+
+### Depth and motion
+
+The amber bulge falls away sooner so the dark lanes can cross it. Branches in the foreground
+dust, bright cavities in the gas and knots of young stars now move through the spiral. Clouds
+have a torn edge and lit folds. Bigger foreground stars and the companion's own spiral, dust
+and flare hold up beside the new colour. Tighter bloom keeps stars distinct. The moving light
+follows the speed of play across the existing five palettes and five atmospheric states.
+The [theme picker](../src/themes/galaxy/galaxy-theme-icon.png) uses the new render.
+
+### Reading a play
+
+| Play | Sky |
+| --- | --- |
+| Lock and hard drop | One piece-coloured comet or a fan of up to three to separate visible nurseries |
+| One, two and three lines | An ice crescent, two crossing arcs or three high lobes |
+| Spin and clearing twist | A single inward curl or three coils tightening together |
+| Cascade | A staggered fan that grows with depth |
+| Combo and break | Light gathers in the orbit and jets, then stored light rolls away |
+| Four lines | A short hush followed by jets, an expanding shell and a spray of blue-white trails |
+| Back-to-back | Two curved paths carry the companion's answer across the gap |
+| Perfect clear | High gold and pearl arcs fall back through the spiral, including a late award |
+| Level | Five coloured trails follow the palette change from heart to rim |
+| Game over and restart | Cool paths fold inward at dusk, then gold paths open at dawn |
+
+Between plays, a nova lights nearby gas, meteors cross the field, an arm lights up along a
+slow trail, the jets stir or the companion flares. The trail mesh uses a pool of 24 or 48
+instances. Higher priority events keep their slots during bursts. The count returns to zero
+when the trails end. Reduced motion lowers the peaks and slows the trails. The real queue
+sets the headroom on phones, and the solo well stays dark through a flash.
+
+### Verification
+
+In the playground use `?effect=galaxy&maxFps=30&t=20&event=b2b&eventAge=0.85&forceWebGL=1`
+or `?effect=galaxy&maxFps=30&t=20&event=perfect&eventAge=0.94`. Other useful cases are
+`event=cascade`, `event=break&locks=6`, `event=happen&kind=flash` and `demo=1` with no fixed time.
+Checked all quality tiers, both rendering backends, reduced motion, portrait and 21:9.
+In the real solo game, checked keyboard hard drops and a prepared four-line perfect clear
+at desktop and phone sizes in headless Chrome. Headless audio autoplay was blocked.
+The phone check used a desktop viewport. Physical mobile GPUs and multiplayer were untested.
+
+Short WebGPU readings on NVIDIA Blackwell at 1600 × 900 with a 30 fps cap, in milliseconds.
+
+| View | CPU median | CPU p95 | Frame interval median | Renderer memory (MB) |
+| --- | ---: | ---: | ---: | ---: |
+| Original High, idle | 1.2 | 1.6 | 34.3 | 45.08 |
+| Revised High, idle | 1.6 | 2.5 | 34.4 | 45.10 |
+| Revised High, demo excerpt | 1.6 | 2.3 | 34.1 | 45.10 |
+| Revised Low, idle | 1.0 | 1.3 | 34.1 | 35.07 |
+
+These are single 4.8 second samples. CPU time increased in this run. The cap sets the cadence
+and each run returned only four GPU timestamps. These readings cannot establish peak frame
+rates or predict integrated GPU performance.

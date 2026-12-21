@@ -148,9 +148,15 @@ export function createNurseries(u, sites, count) {
             const d = p.sub(vec2(cos(turn), sin(turn)).mul(out));
             hearts = hearts.add(exp(d.dot(d).mul(-46.0)).mul(fract(seed.mul(k * 13.3 + 5.7)).mul(0.4).add(0.22)));
         }
-        const col = own.mul(exp(rho2.mul(-2.4)).mul(torn.mul(0.25).add(wisp.mul(wisp).mul(torn).mul(0.2)))
-            .mul(breathe))
-            .add(own.mul(0.5).add(0.5).mul(hearts))
+        // Bright rims around ragged gas cavities. Stagger the ignition of neighbouring
+        // sites as a pocket of star formation passes through the population.
+        const shell = length(p).add(grain.a.sub(0.5).mul(0.58)).sub(0.64);
+        const rim = exp(shell.mul(shell).mul(-55.0)).mul(torn);
+        const cycle = sin(u.flow.mul(0.31).add(seed.mul(28.0))).mul(0.32).add(0.78);
+        const col = own.mul(exp(rho2.mul(-2.1)).mul(torn.mul(0.26).add(wisp.mul(wisp).mul(torn).mul(0.28)))
+            .add(rim.mul(0.26)).mul(breathe)
+            .mul(cycle))
+            .add(own.mul(0.68).add(0.32).mul(hearts).mul(cycle))
             .toVar();
 
         // The light it holds: a small cloud in the piece's colour, a hot heart, four long spikes.
@@ -178,7 +184,10 @@ export function createNurseries(u, sites, count) {
         col.addAssign(white.mul(nova).mul(exp(t.div(-0.1))).mul(exp(rho2.mul(-6.0)).mul(4.0).add(spikes.mul(2.5))));
         col.addAssign(vTint.rgb.mul(nova).mul(swell.mul(1.1).add(exp(t.div(-0.8)).mul(exp(rho2.mul(-2.5))).mul(0.45))));
 
-        return vec4(col.mul(vShape.y.add(1.0)).mul(edge).mul(u.breath), 0.0);
+        // A front can pass a nova just as an arm pulse hits. Compress only the
+        // combined gain, keeping the colours at the centre of those groups.
+        const boost = vShape.y.div(vShape.y.mul(0.72).add(1.0));
+        return vec4(col.mul(boost.add(1.0)).mul(edge).mul(u.breath), 0.0);
     })();
 
     const part = gxPart('GalaxyNurseries', geometry, material, 10);

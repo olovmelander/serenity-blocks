@@ -106,7 +106,7 @@ const starFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     const shoulder = k.add(float(1.0).sub(k).mul(float(1.0).sub(exp(peak.sub(k).div(float(1.0).sub(k)).negate()))));
     const mapped = select(peak.greaterThan(k), shoulder, peak);
     const toned = c.mul(mapped.div(peak));
-    return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.8, 9.0, peak).mul(0.78));
+    return mix(toned, vec3(mapped, mapped, mapped), smoothstep(2.4, 12.0, peak).mul(0.69));
 }).setLayout({ name: 'gx_starFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
 export class GalaxyPost {
@@ -212,7 +212,7 @@ export class GalaxyPost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.0045).add(this.uKick.mul(0.0045)).add(bend.mul(0.006))
+                const fringe = r2.mul(0.0007).add(this.uKick.mul(0.0015)).add(bend.mul(0.002))
                     .mul(float(1.0).sub(calm));
                 If(fringe.greaterThan(2e-4), () => {
                     const spread = fromCentre.mul(fringe);
@@ -252,7 +252,9 @@ export class GalaxyPost {
                 }
                 glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
             }
-            const H = S.add(glare);
+            // A group of simultaneous novas can fill several bloom mips. Roll off the
+            // low-frequency light separately so the dust stays dark between the sparks.
+            const H = S.add(glare.div(gxMax3(glare).mul(1.8).add(1.0)));
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
@@ -261,7 +263,7 @@ export class GalaxyPost {
             // Cool, slightly lifted shadows (the void is never a flat black); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.28, L));
             T.assign(mix(T, T.mul(vec3(0.94, 0.95, 1.12)).add(vec3(0.0005, 0.0003, 0.0014)), lo.mul(0.5)));
-            T.assign(mix(vec3(gxLuma(T)), T, 1.12));
+            T.assign(mix(vec3(gxLuma(T)), T, 1.16));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.08, length(cv.mul(1.5)));
@@ -272,7 +274,7 @@ export class GalaxyPost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = gxHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.016).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.008).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = gxHash21(pxi).add(gxHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 
