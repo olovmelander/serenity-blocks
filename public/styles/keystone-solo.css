@@ -115,7 +115,7 @@ body:has(#galaxy-theme.active) .single-player-stage[data-board='well']:not(:wher
 )) {
     --sp-hue: #ffda95;
     --sp-hue-rgb: 255, 218, 149;
-    --sp-wall: #8eaeff;
+    --sp-wall: #5182ff;
     --sp-wall-glow: rgb(122 153 255 / 28%);
 
     & #single-player-card #phaser-game-container {
@@ -471,8 +471,8 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 body:has(#chromadelic-highway-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #9cecff;
-    --sp-hue-rgb: 156, 236, 255;
+    --sp-hue: #ac9ff9;
+    --sp-hue-rgb: 172, 159, 249;
     --sp-wall: #ac9ff9;
     --sp-wall-glow: rgb(126 136 255 / 28%);
     --sb-world-key: #9cecff;
@@ -2057,7 +2057,7 @@ body:has(#crystal-cave-theme.active) .single-player-stage[data-board='well']:not
 )) {
     --sp-hue: #ffda98;
     --sp-hue-rgb: 255, 218, 152;
-    --sp-wall: #83b1dc;
+    --sp-wall: #478bcb;
     --sp-wall-glow: rgb(98 171 240 / 25%);
     --sb-world-label: #c1daff;
 
