@@ -88,8 +88,8 @@ const crackWalls = /* @__PURE__ */ Fn(([q0, q1, pixel]) => {
     const b = itVoronoi(q1);
     // The surface line, kept at least a pixel wide so it never crawls.
     const e = a.w.sub(a.z).mul(0.5);
-    const w = max(pixel.mul(0.75), 0.004);
-    const line = float(1.0).sub(smoothstep(w, w.mul(2.2).add(0.004), e));
+    const w = max(pixel.mul(0.43), 0.0016);
+    const line = float(1.0).sub(smoothstep(w.mul(0.5), w.mul(1.95).add(0.002), e));
     // Where the ray crosses the wall between the two cells, as a fraction of its run.
     const sa = a.xy;
     const sb = b.xy;
@@ -171,7 +171,7 @@ export function createFloor(u, opts = {}) {
         const slide = Vd.xz.mul(0.7634).div(cosT).toVar();
 
         // ── Cracks: plates, and the finer cracks inside them ──
-        const warp = nA.rg.sub(0.5).mul(5.0).add(nB.rg.sub(0.5).mul(0.9));
+        const warp = nA.rg.sub(0.5).mul(4.0).add(nB.rg.sub(0.5).mul(1.4)).add(nC.gb.sub(0.5).mul(0.28));
         const base = st.add(warp).toVar();
         // The plates are stretched a little across the nave: long cracks run its length.
         const plateScale = vec2(1 / PLATE_SIZE, 0.72 / PLATE_SIZE);
@@ -183,12 +183,12 @@ export function createFloor(u, opts = {}) {
         if (fineCracks) {
             // Not every plate is shattered: the fine cracks come and go, and far off they are
             // finer than a pixel. Where there are none, the second pair of lookups is skipped.
-            const where = smoothstep(0.42, 0.62, nB.b).mul(float(1.0).sub(smoothstep(0.012, 0.05, pixel))).toVar();
+            const where = smoothstep(0.33, 0.62, nB.b).mul(float(1.0).sub(smoothstep(0.028, 0.097, pixel))).toVar();
             If(where.greaterThan(0.01), () => {
                 const f0 = base.add(vec2(17.3, 5.1)).div(FINE_SIZE);
                 const f1 = base.add(vec2(17.3, 5.1)).add(slide.mul(ICE_DEPTH * 0.3)).div(FINE_SIZE);
                 const fine = crackWalls(f0, f1, pixel.div(FINE_SIZE));
-                cracks.assign(max(cracks, fine.x.mul(where).mul(0.55)));
+                cracks.assign(max(cracks, fine.x.mul(where).mul(0.72)));
                 curtain.assign(max(curtain, fine.y.mul(where).mul(0.35)));
             });
         }
@@ -275,11 +275,11 @@ export function createFloor(u, opts = {}) {
 
         // ── What lies under the surface ──
         const plateTone = plates.z.mul(0.5).add(0.75);
-        const deep = vec3(0.012, 0.085, 0.14).mul(plateTone).mul(nA.b.mul(0.8).add(0.6));
+        const deep = vec3(0.008, 0.034, 0.093).mul(plateTone).mul(nA.b.mul(0.8).add(0.6));
         // The distant fracture lips collapse below one pixel. Let their broad silver
         // underside give way to uninterrupted, dark reflections down the nave.
         const resolved = float(1.0).sub(smoothstep(0.08, 0.64, pixel)).toVar();
-        const walls = curtain.mul(0.68).add(bubble.mul(0.37)).mul(resolved);
+        const walls = curtain.mul(0.42).add(bubble.mul(0.39)).mul(resolved);
         const under = deep.mul(ambient.mul(2.2).add(pulse.mul(0.5)))
             .add(vec3(0.62, 0.86, 1.0).mul(walls).mul(ambient.mul(1.5).add(pulse.mul(2.6))))
             .toVar();
@@ -288,7 +288,7 @@ export function createFloor(u, opts = {}) {
         const combed = u.noise(vec2(st.x.mul(0.034).add(st.y.mul(0.011)), st.y.mul(0.21))).r;
         const drift = smoothstep(0.6, 0.84, combed.mul(0.75).add(nB.g.mul(0.35)).add(nA.a.mul(0.12)))
             .mul(smoothstep(-0.2, 0.25, nA.g.sub(0.35)));
-        const snow = clamp(drift.add(bloom.mul(0.9)), 0.0, 1.0).toVar();
+        const snow = clamp(drift.mul(nC.a.mul(0.64).add(0.06)).add(bloom.mul(0.9)), 0.0, 1.0).toVar();
         const cell = floor(st.mul(55.0));
         const spark = step(0.985, itHash21(cell))
             .mul(pow(sin(dot(Vd.xz, vec2(37.0, 23.0)).add(itHash21(cell.add(5.0))).mul(TAU)).mul(0.5).add(0.5), 8.0))
@@ -319,7 +319,7 @@ export function createFloor(u, opts = {}) {
 
         // ── The mirror ──
         const fres = float(0.02).add(float(0.98).mul(pow(float(1.0).sub(cosI), 5.0)));
-        const ripple = nC.rg.sub(0.5).mul(0.003).add(nB.rg.sub(0.5).mul(0.006));
+        const ripple = nC.rg.sub(0.5).mul(0.002).add(nB.rg.sub(0.5).mul(0.004));
         const mirror = vec3(0.0).toVar();
         if (reflection) {
             const reach = float(1.0).div(dist.mul(0.05).add(1.0));
@@ -331,13 +331,18 @@ export function createFloor(u, opts = {}) {
         }
 
         const col = under.mul(float(1.0).sub(fres))
-            .add(mirror.mul(fres))
+            .add(mirror.mul(fres.mul(0.84).add(0.12)))
             .toVar();
         col.assign(mix(col, snowCol, snow.mul(0.92)));
         col.addAssign(caustic.mul(float(1).sub(snow.mul(0.8))).mul(curtain.mul(0.9).add(0.72)));
         // The crack's lip is white where the light finds it, and burns with every pulse.
-        const seamTint = mix(vec3(0.57, 0.86, 1.0), u.auroraB, nA.r.mul(0.45));
-        col.addAssign(seamTint.mul(lip).mul(ambient.mul(0.90).add(pulse.mul(3.2))));
+        const vein = st.y.mul(0.61).add(st.x.abs().mul(1.42)).add(nB.a.mul(3)).sub(u.auroraClock.mul(0.56));
+        const travelling = smoothstep(0.14, 1, sin(vein)).toVar();
+        const seamTint = mix(u.auroraC, u.auroraB, nA.r.mul(0.65).add(travelling.mul(0.34))).toVar();
+        const enamel = mix(seamTint, u.auroraA, u.tide.z.mul(travelling).mul(0.63));
+        const shine = travelling.mul(0.81).add(0.19).mul(u.ambient);
+        col.addAssign(enamel.mul(lip.add(walls.mul(0.32))).mul(shine));
+        col.addAssign(mix(seamTint, vec3(0.72, 0.94, 1), 0.51).mul(lip).mul(ambient.add(pulse.mul(2.4))));
         col.addAssign(star.mul(float(1.0).sub(snow.mul(0.5))));
         col.addAssign(powder.mul(ambient.mul(1.4).add(0.35)));
         return itAtmosphere(u, col, p);

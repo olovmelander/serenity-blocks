@@ -6,10 +6,6 @@
     "chromaSubsampling": "4:4:4"
   },
   "icons": {
-    "01bcc3ea7d82dd91e6cbf7824442ec8135b1bdba7aa34882d1b94f80775146fe": {
-      "runtime": "22cdf2190eb93e56b6edd4d941dc6155e8566f58fa6c5420e9035f203d354ff2",
-      "bytes": 75060
-    },
     "020f0569a288e1077738b355d4c0af574346f79933656d49f66300036e8882bd": {
       "runtime": "de113f51716ab7bc4618c9f744e570b374cc5c3bf67393667c9a316f3dd5dff0",
       "bytes": 76071
@@ -173,6 +169,10 @@
     "9c07c8e32f3f3d8211be7db4fbf4e19f1332f3867129ae36230ed0eba7e86daa": {
       "runtime": "b970fa4e3b28a090bbb4264a9f2a7c9f0d785908a7a9c451b8b6321ac9cccb71",
       "bytes": 44591
+    },
+    "9e7d154d286ddce84801df93c9277fc736e4e96dbf10a76e9b4ffefe4d926459": {
+      "runtime": "d1447e48ae53cf95b08e91f2d997f6e79a4ba15944e1790abffc3349fab690ff",
+      "bytes": 104959
     },
     "a29b9a51c2166e61483984f15e382dfa73bedaf60ce8156a6021fa17d6ac4011": {
       "runtime": "dd1406572f2c316b8711ad9b0071a7c672f237801def71ddf351b86245215edc",
