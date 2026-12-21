@@ -11,6 +11,10 @@ and whose record is in this file's history.
 
 ## Moving light and crystal rosettes · 21 December 2026
 
+| November build at 12 seconds | December build at 12 seconds |
+| --- | --- |
+| ![Original reflections](crystal-cave-overhaul/december-before.webp) | ![Moving light on the banks and water](crystal-cave-overhaul/december-after.webp) |
+
 The November cave already had a strong silhouette, a real mirror on the higher tiers and a
 Blender bake with separate light channels. Those stay. Screenshots at playing size exposed
 four problems.
@@ -35,6 +39,10 @@ four problems.
 | Perfect clear | Two twelve-point rosettes unfold, turn in opposite directions and release golden spirals. A return wave travels from the island. |
 | Game over | The figures dissolve, fragments sink, the shore withdraws and pending celebrations stop. |
 
+| Solo play | Perfect clear triggered on the same layout |
+| --- | --- |
+| ![Amethyst frame and queue](crystal-cave-overhaul/december-solo.webp) | ![Rosettes outside the board and score](crystal-cave-overhaul/december-clear.webp) |
+
 All figures reuse the existing fixed pool of instanced strips. The tip fans add one instanced
 mesh. The scene keeps its existing pass count. Reduced motion holds the moving plane and
 the rotation of the figures. Reduce flashing attenuates tip glints, sparks and event light.
@@ -43,8 +51,15 @@ For comparison, use `playground.html?effect=crystal-cave&hud=0&maxFps=30&t=12` a
 `&board=1&event=perfect&eventAge=0.81`, `&level=6` or `&quality=Minimal&forceWebGL=1`.
 Checked the individual event previews, WebGPU and WebGL2, portrait at 390 × 844 and the
 live solo board. The 1280 × 720 capped preview showed similar median frame intervals
-before and after (34.6 and 34.4 ms). This is a pacing check at a 30 fps cap. The small
-number of GPU timestamps cannot establish GPU cost. Physical phone performance is unmeasured.
+before and after (34.6 and 34.4 ms). This is a pacing check at a 30 fps cap.
+
+An uncapped High preview with the board visible ran for 20 seconds at rest, then 20 seconds
+with a drop and clear every 650 ms, a back-to-back every third drop and a perfect clear every
+fifth. In headless Chrome on NVIDIA Blackwell with WebGPU at 1280 × 720, the last 1,200
+frame intervals in each run had a median of 5.6 ms. The 95th percentiles were 6.3 and
+6.4 ms respectively. Over the full intervals, 2 of 3,522 and 6 of 3,507 frames took longer
+than 16.67 ms. These timings describe one desktop preview. Physical phone performance
+is unmeasured.
 
 ## Crystal habits and light on water · 26 November 2026
 
