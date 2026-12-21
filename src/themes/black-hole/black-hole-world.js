@@ -17,6 +17,7 @@ import {
     HOLE, createLensMaterial, createLensMesh, createLensUniforms,
 } from './black-hole-lens.js';
 import { BlackHoleMatter } from './black-hole-matter.js';
+import { BlackHoleTrails } from './black-hole-trails.js';
 import { BlackHoleEchoes } from './black-hole-echoes.js';
 import { BlackHoleMagneticArcs } from './black-hole-magnetic-arcs.js';
 import {
@@ -33,7 +34,7 @@ export const BLACK_HOLE_SEED = 20261005;
 const DISK_TEXTURE_SIZE = [512, 256];
 
 /** The camera circles the hole at this distance and elevation before the slow wander. */
-const ORBIT_RADIUS = Math.hypot(105, 1040);
+const ORBIT_RADIUS = Math.hypot(105, 968);
 const ORBIT_ELEVATION = Math.asin(105 / ORBIT_RADIUS);
 /** Never let the camera inside the sphere the lens starts marching from. */
 const MIN_ORBIT_RADIUS = HOLE.BOUND * HOLE.RS_WORLD * 1.12;
@@ -202,6 +203,7 @@ export class BlackHoleWorld {
             parent: this.group, preset: this.preset, lens: this.uniforms, gasTexture: this.diskTexture,
         });
         this.echoes = new BlackHoleEchoes(this.matter.group, this.matter.uniforms);
+        this.trails = new BlackHoleTrails(this.matter, this.preset.diskDetail);
         this.arcs = new BlackHoleMagneticArcs(this.matter, this.preset.diskDetail ? 60 : 32);
         /** Refraction rings for the post chain: centre (uv, y down), radius in screen heights. */
         this.ripples = Array.from({ length: DIRECTOR_LIMITS.ripples }, () => ({
@@ -233,15 +235,12 @@ export class BlackHoleWorld {
         this.hole = new THREE.Vector3();
         this.cameraTarget = new THREE.Vector3();
         this.cameraSmoothed = new THREE.Vector3();
-        this.lookTarget = new THREE.Vector3();
         this.lookSmoothed = new THREE.Vector3();
-        this.forward = new THREE.Vector3();
-        this.right = new THREE.Vector3();
-        this.up = new THREE.Vector3();
-        this.worldUp = new THREE.Vector3(0, 1, 0);
         this.rollAxis = new THREE.Vector3(0, 0, 1);
         this.rollQuaternion = new THREE.Quaternion();
         this.roll = 0;
+        this.framing = new THREE.Vector2();
+        this.queueTop = null;
         this.pointer = { x: 0, y: 0 };
         this.energy = 0;
         /** How close the camera has drawn in as play heats (world units; see orbitTarget). */
@@ -301,6 +300,7 @@ export class BlackHoleWorld {
      */
     setBoardRect(slot, rect) {
         this.director.setBoard(slot, rect);
+        if (slot === 0) this.queueTop = Number.isFinite(rect?.queueTop) ? rect.queueTop : null;
     }
 
     updatePixelAngle() {
@@ -337,17 +337,26 @@ export class BlackHoleWorld {
         const azimuth = pose?.azimuth ?? time * 0.075
             + Math.sin(time * 0.021 + phase.a) * 0.3
             + Math.sin(time * 0.043 + phase.b) * 0.12;
-        const elevation = pose?.elevation ?? ORBIT_ELEVATION + 0.1
-            + Math.sin(time * 0.029 + phase.c) * 0.15
-            + Math.sin(time * 0.017 + phase.d) * 0.06;
+        const elevation = pose?.elevation ?? ORBIT_ELEVATION + 0.026
+            + Math.sin(time * 0.043 + phase.c) * 0.167
+            + Math.sin(time * 0.019 + phase.d) * 0.113;
         const zoom = 1
             + Math.sin(time * 0.038 + phase.d) * 0.15
             + Math.sin(time * 0.013 + phase.a) * 0.06;
         // The hole looms as play heats: the orbit draws in, a tenth of the way at a fever.
         const pushIn = this.reducedMotion ? 0 : this.energy * 24 + this.pull;
-        const radius = Math.max(MIN_ORBIT_RADIUS, pose?.radius ?? ORBIT_RADIUS * zoom - pushIn);
+        // In solo portrait the only clear view is above the queue. Pull back so
+        // the ring still fits there at the nearest point of the orbit.
+        const band = this.portraitBand();
+        const distance = band ? (312 / band) * (1 + (zoom - 0.8) * 0.34) : ORBIT_RADIUS * zoom;
+        const radius = Math.max(MIN_ORBIT_RADIUS, pose?.radius ?? distance - pushIn);
         const flat = Math.cos(elevation) * radius;
         return out.set(Math.sin(azimuth) * flat, Math.sin(elevation) * radius, Math.cos(azimuth) * flat);
+    }
+
+    portraitBand() {
+        return !this.pose && this.camera.aspect < 0.92 && this.queueTop > 0
+            ? THREE.MathUtils.clamp(this.queueTop, 0.068, 0.26) : 0;
     }
 
     updateCamera(time, dt, snap = false) {
@@ -367,37 +376,34 @@ export class BlackHoleWorld {
         if (snap) this.cameraSmoothed.copy(this.cameraTarget);
         else this.cameraSmoothed.lerp(this.cameraTarget, Math.min(1, dt * (1.8 + energy * 0.9)));
 
-        // The board fills the middle of the screen, so the hole is framed off-centre in the
-        // camera's own axes and wanders slowly between the gaps at its sides.
-        this.forward.copy(this.hole).sub(this.cameraSmoothed);
-        const distance = this.forward.length() || 1;
-        this.forward.divideScalar(distance);
-        this.right.crossVectors(this.forward, this.worldUp).normalize();
-        this.up.crossVectors(this.right, this.forward).normalize();
+        // Shift the frustum instead of turning away from the hole. Its silhouette
+        // remains circular even at the edge, and every projected particle, feed
+        // unprojection and refraction centre uses the same camera matrices.
+        const distance = this.hole.distanceTo(this.cameraSmoothed) || 1;
         const frameTime = this.reducedMotion ? this.stillTime : time;
-        // Looking to the right of the hole puts the hole left of centre, hence the sign.
-        const halfWidth = distance * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.aspect;
-        let screenRight = -(pose?.frame ?? this.frameTarget(frameTime)) * halfWidth + this.pointer.x * 30.7;
-        const screenUp = pose?.up ?? -50 + Math.sin(frameTime * 0.023 + phase.c) * 60 - this.pointer.y * 17.3;
-        // A narrow portrait frame needs room for the shadow and its ring.
-        const limit = camera.aspect < 1
-            ? Math.max(0, distance * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.aspect - 160)
-            : Infinity;
-        screenRight = THREE.MathUtils.clamp(screenRight, -limit, limit);
-        this.lookTarget.copy(this.hole).addScaledVector(this.right, screenRight).addScaledVector(this.up, screenUp);
-        if (snap) this.lookSmoothed.copy(this.lookTarget);
-        else this.lookSmoothed.lerp(this.lookTarget, Math.min(1, dt * (2.4 + energy * 1.2)));
-        if (Number.isFinite(limit)) {
-            // Reframe an old landscape target immediately after rotation.
-            const offset = this.scratch.point.copy(this.lookSmoothed).sub(this.hole).dot(this.right);
-            this.lookSmoothed.addScaledVector(this.right, THREE.MathUtils.clamp(offset, -limit, limit) - offset);
-        }
+        const halfHeight = distance * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+        const band = this.portraitBand();
+        const x = band ? -0.33 + 0.12 * Math.sin(frameTime * 0.049)
+            : pose?.frame ?? this.frameTarget(frameTime) - this.pointer.x * 0.022;
+        // The solo score card occupies the upper inside corner of the right gap.
+        const dip = THREE.MathUtils.smoothstep(x, 0.16, 0.59);
+        let y = 0.08 + Math.sin(frameTime * 0.037 + phase.c) * 0.112 + this.pointer.y * 0.026 - dip * 0.43;
+        if (pose) y = -(pose.up ?? 0) / halfHeight;
+        if (band) y = 1 - band;
+        const follow = snap ? 1 : Math.min(1, dt * (2.4 + energy * 1.2));
+        this.lookSmoothed.lerp(this.hole, follow);
+        this.framing.x += (x - this.framing.x) * follow;
+        this.framing.y += (y - this.framing.y) * follow;
+        const limit = Math.max(0, 1 - 158 / (halfHeight * camera.aspect));
+        this.framing.x = THREE.MathUtils.clamp(this.framing.x, -limit, limit);
+        const shiftX = -this.framing.x * camera.aspect * 0.5;
+        camera.setViewOffset(camera.aspect, 1, shiftX, this.framing.y * 0.5, camera.aspect, 1);
 
         this.rig.setFocus(this.lookSmoothed.x, this.lookSmoothed.y, this.lookSmoothed.z);
         this.rig.apply(dt, this.cameraSmoothed);
 
         const rollTarget = pose ? pose.roll ?? 0 : (
-            Math.sin(time * 0.08 + phase.swayY) * 0.0022 + Math.cos(time * 0.13 + phase.swayZ) * 0.0016
+            Math.sin(time * 0.064 + phase.swayY) * 0.108 + Math.cos(time * 0.035 + phase.swayZ) * 0.075
         ) * (1 + energy * 0.3) * still - this.pointer.x * 0.016;
         this.roll = snap ? rollTarget : this.roll + (rollTarget - this.roll) * Math.min(1, dt * 2);
         this.rollQuaternion.setFromAxisAngle(this.rollAxis, this.roll);
@@ -445,6 +451,13 @@ export class BlackHoleWorld {
         // opens and closes as fresh material arrives, even during a long quiet game.
         this.wakeTime += dt * (this.reducedMotion ? 0.45 : 1);
         const t = this.wakeTime;
+        const angle = t * 0.337 + 0.78 * Math.sin(t * 0.14);
+        u.tide.value.set(
+            Math.cos(angle),
+            Math.sin(angle),
+            0.55 + 0.28 * Math.sin(t * 0.31) + 0.17 * Math.cos(t * 0.163),
+            0.5 + 0.32 * Math.sin(t * 0.124) + 0.18 * Math.sin(t * 0.043 + 1.4),
+        );
         u.wake.value.set(
             ((this.diskTurns * 0.23) % 1) * Math.PI * 2,
             4.1 + 1.55 * Math.sin(t * 0.046 + 0.6) + 0.65 * Math.sin(t * 0.077),
@@ -565,6 +578,7 @@ export class BlackHoleWorld {
         });
         this.arcs.update(director.bursts, this.reducedMotion);
         this.echoes.update(director);
+        this.trails.update(director, this.wakeTime);
     }
 
     update(time, dt = 0, pointer = null) {
@@ -628,6 +642,7 @@ export class BlackHoleWorld {
         this.disposed = true;
         this.arcs.dispose();
         this.echoes.dispose();
+        this.trails.dispose();
         this.matter.dispose();
         this.lens.geometry.dispose();
         this.lensMaterial.dispose();

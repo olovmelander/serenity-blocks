@@ -264,6 +264,7 @@ describe('Black Hole world', () => {
                 'Black Hole — ejecta',
                 'Black Hole — jets',
                 'Black Hole — caustic echoes',
+                'Black Hole — light trails',
                 'Black Hole — magnetic arcs',
                 ...(preset.fragmentCount > 0 ? ['Black Hole — fractured debris'] : []),
             ].sort());
@@ -358,6 +359,46 @@ describe('Black Hole world', () => {
 });
 
 describe('Black Hole camera', () => {
+    it('places the shadow beside the well without looking away from its centre', () => {
+        const { world, camera } = create('High', 21 / 9);
+        for (const x of [-0.6, 0.6]) {
+            world.pose = {
+                frame: x, azimuth: 0.7, elevation: 0.14, radius: 985, up: 0,
+            };
+            world.reset();
+            const aim = camera.getWorldDirection(new THREE.Vector3());
+            const centre = world.hole.clone().sub(camera.position).normalize();
+            expect(aim.dot(centre)).toBeCloseTo(1, 6);
+            expect(onScreen(camera, world.hole).x).toBeCloseTo(x, 6);
+        }
+    });
+
+    it('fits the ring between the top edge and the measured portrait queue, even during a clear', () => {
+        const { world, camera } = create('Low', 390 / 844);
+        const queueTop = 64 / 844;
+        world.setBoardRect(0, {
+            left: 0.10, right: 0.90, top: 0.15, bottom: 0.89, queueTop,
+        });
+        world.reset();
+        const up = new THREE.Vector3();
+        for (let frame = 0; frame < 600; frame += 1) {
+            if (frame % 120 === 0) world.director.onLineClear({ lineCount: 4 });
+            world.update(frame / 10, 0.1, { x: 1, y: Math.sin(frame / 80) });
+            up.setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(125);
+            const top = onScreen(camera, world.hole.clone().add(up)).y;
+            const bottom = onScreen(camera, world.hole.clone().sub(up)).y;
+            expect(top).toBeLessThan(1);
+            expect(bottom).toBeGreaterThan(1 - 2 * queueTop);
+        }
+        world.prepareCamera(16 / 9);
+        run(world, 60, 65);
+        expect(Math.abs(onScreen(camera, world.hole).y)).toBeLessThan(0.6);
+        world.prepareCamera(390 / 844);
+        expect(world.portraitBand()).toBe(queueTop);
+        world.setBoardRect(0, null);
+        expect(world.portraitBand()).toBe(0);
+    });
+
     it('rests the hole in the gap beside the board and later glides it to the other side', () => {
         const { world, camera } = create();
         expect(onScreen(camera, world.hole).x).toBeCloseTo(-0.6, 0);
@@ -521,6 +562,52 @@ describe('Black Hole gas clock', () => {
 });
 
 describe('Black Hole event wiring', () => {
+    it.each(['High', 'Minimal'])('layers distinct spin and crown paths within one fixed buffer on %s', (tier) => {
+        const { world } = create(tier);
+        const { trails, director } = world;
+        const storage = trails.buffer.array;
+        const signature = (lines, crown) => {
+            world.reset();
+            director.onPieceLock({ piece: piece() });
+            if (lines) director.onLineClear({ lineCount: lines });
+            director.onTwist({ lineCount: lines });
+            if (crown) {
+                director.onBackToBack({ active: true });
+                director.onPerfectClear({ depth: 1 });
+            }
+            run(world, 0, 0.75);
+            expect(trails.buffer.array).toBe(storage);
+            expect(storage.every(Number.isFinite)).toBe(true);
+            expect(trails.mesh.geometry.instanceCount).toBeLessThan(trails.capacity);
+            return { paths: trails.count, loops: world.arcs.mesh.count };
+        };
+        const small = signature(0, false);
+        const spin = signature(2, false);
+        const apex = signature(4, true);
+        expect(small.loops).toBeLessThan(spin.loops);
+        expect(spin.loops).toBeLessThan(apex.loops);
+        expect(small.paths).toBeLessThan(spin.paths);
+        expect(spin.paths).toBeLessThan(apex.paths);
+        run(world, 0.75, 12);
+        expect(trails.count).toBeLessThan(small.paths);
+        expect(world.arcs.mesh.visible).toBe(false);
+    });
+
+    it('shows a touch at the finger even without post or motion, then retires both arms', () => {
+        const { world } = create('Minimal');
+        world.setReducedMotion(true);
+        world.director.onTouch(0.2, 0.35);
+        run(world, 0, 0.4);
+        const { echoes } = world;
+        expect(world.ripples.every((ripple) => !ripple.strength)).toBe(true);
+        expect(echoes.mesh.geometry.instanceCount).toBe(2);
+        const shape = echoes.mesh.geometry.getAttribute('crestShape');
+        expect(shape.getZ(0)).toBeCloseTo(-0.6);
+        expect(shape.getW(0)).toBeCloseTo(0.3);
+        run(world, 0.4, 2);
+        expect(echoes.mesh.visible).toBe(false);
+    });
+
     it('layers the crown over a twist, then parks both transient draws and clears the disk event rows', () => {
         const { world } = create('Minimal');
         world.director.onLineClear({ lineCount: 2 });
@@ -632,6 +719,8 @@ describe('Black Hole event wiring', () => {
             const u = world.uniforms;
             return JSON.stringify([
                 camera.position.toArray(), camera.quaternion.toArray(), u.holePosition.value.toArray(),
+                camera.projectionMatrix.toArray(), u.tide.value.toArray(),
+                world.trails.buffer.array.slice(0, world.trails.count * world.trails.buffer.stride),
                 u.diskRigid.value, u.flowA.value, u.flowB.value, u.flowMix.value, u.diskHeat.value,
                 u.hotspot.array.map((slot) => slot.toArray()), u.wave.array.map((slot) => slot.toArray()),
                 world.matter.infallData.origin.map((slot) => slot.toArray()), world.ripples,
@@ -843,6 +932,15 @@ describe('Black Hole board rectangles', () => {
         expect(read([card('solo', rect(400, 600))])).toEqual([{
             slot: 0, left: 0.4, right: 0.6, top: 0.1, bottom: 0.9,
         }]);
+    });
+
+    it('measures the visible solo queue separately from the lock origin', () => {
+        const solo = card('solo', rect(400, 600));
+        const queue = rect(400, 600, 36, 80);
+        const board = solo.querySelector;
+        solo.querySelector = (selector) => (selector === '.player-next-pieces'
+            ? { getBoundingClientRect: () => queue } : board());
+        expect(read([solo])[0]).toMatchObject({ top: 0.1, queueTop: 0.04 });
     });
 
     it('gives each multiplayer board its slot and slot 0 the rectangle covering them', () => {

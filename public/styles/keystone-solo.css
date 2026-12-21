@@ -785,16 +785,6 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     --sp-wall-glow: rgb(189 130 224 / 25%);
 }
 
-/* Disk gold on the queue and ledger, blue nebula light on the edge of the well. */
-:where(body:has(#black-hole-theme.active)) .single-player-stage[data-board='well']:not(:where(
-    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
-)) {
-    --sp-hue: #efd1a0;
-    --sp-hue-rgb: 239, 209, 160;
-    --sp-wall: #7186a5;
-    --sp-wall-glow: rgb(112 149 200 / 23%);
-}
-
 /* Serenity Warp. A cool edge faces the vortex. Keep its coloured glass
    behind an opaque spawn area and carry the two rim colours into the HUD. */
 :where(body:has(#serenity-warp-theme.active)) .single-player-stage[data-board='well']:not(:where(
@@ -2027,6 +2017,49 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
 
         & .sp-level-fill {
             background: linear-gradient(90deg, #cb3b62, #ff7553 58%, #ffe0a6);
+        }
+    }
+}
+
+/* Disk gold on the queue and ledger, blue nebula light on the edge of the well. */
+:where(body:has(#black-hole-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda98;
+    --sp-hue-rgb: 255, 218, 152;
+    --sp-wall: #83b1dc;
+    --sp-wall-glow: rgb(98 171 240 / 25%);
+    --sb-world-label: #c1daff;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(172deg, #0b1429, #060b19f8 36%, #080b19f7 76%, #170f1df8);
+        box-shadow: inset 0 0 26px rgb(65 141 227 / 10%), 0 12px 30px rgb(0 0 0 / 30%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(140deg, #132947fa, #080e21fc 80%);
+        border-color: rgb(123 178 234 / 53%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffcf84;
+        background: radial-gradient(ellipse at 30% 0%, #593525, #101427 76%);
+        box-shadow: inset 0 1px 0 #fff0c973, 0 0 17px #ff8a382f;
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(126 182 231 / 47%);
+        background:
+            linear-gradient(90deg, transparent, #ffae5d 18%, #ffe6b6 34%, #82caff 74%, transparent) top / 100% 1px no-repeat,
+            radial-gradient(ellipse at 0% 0%, #9b481a48, transparent 53%),
+            linear-gradient(152deg, #101931fa, #0a1024fa 70%, #102440f7);
+
+        &::before {
+            background: linear-gradient(#ffe9b0, #ee8b4e 28%, #8098d1 68%, #98ddff);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #e46a29, #ffb74f 68%, #fff2d6);
         }
     }
 }
