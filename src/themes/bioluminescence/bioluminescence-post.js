@@ -79,13 +79,13 @@ export const POST_LOOK = Object.freeze({
     },
 });
 
-export const BLOOM_THRESHOLD = 0.9;
+export const BLOOM_THRESHOLD = 0.68;
 export const BLOOM_KNEE = 0.5;
 export const BLOOM_RADIUS = 0.72;
 export const EXPOSURE = 1.0;
 
 /** Light falling from the great caps: the strength per unit of a lamp's colour × gain × metre. */
-export const CAP_LIGHT_GAIN = 0.0011;
+export const CAP_LIGHT_GAIN = 0.00084;
 
 /** Calm rects (board cards + HUD) the output pass evaluates. */
 export const CALM_RECTS_MAX = 5;
@@ -266,7 +266,7 @@ export class BioluminescencePost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.005).add(this.uKick.mul(0.005)).mul(float(1.0).sub(calm));
+                const fringe = r2.mul(0.0013).add(this.uKick.mul(0.0018)).mul(float(1.0).sub(calm));
                 If(fringe.greaterThan(2e-4), () => {
                     const spread = fromCentre.mul(fringe);
                     S.assign(vec3(
@@ -287,7 +287,9 @@ export class BioluminescencePost {
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
                 const B = vec3(bt.sample(st).rgb);
-                glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
+                // A broad flare must leave the folds of a lit gill visible.
+                glare.assign(B.mul(float(1).sub(this.uShafts.mul(0.44)).max(0.42))
+                    .mul(float(1.0).add(this.uBloomBoost.mul(0.5))).div(blMax3(B).mul(1.2).add(1)));
                 if (shaftTaps > 0) {
                     // The bloom dragged out of the elder's cap: its light, streaming.
                     const toHeart = this.uHeart.sub(st);
@@ -301,7 +303,7 @@ export class BioluminescencePost {
                         shafts.addAssign(bt.sample(st.add(toHeart.mul(f))).rgb.mul(w));
                     }
                     const reach = float(1.0).sub(smoothstep(0.0, 1.1, length(toHeart.mul(vec2(this.uAspect, 1.0)))));
-                    glare.addAssign(shafts.mul(1 / total).mul(this.uShafts).mul(reach.mul(0.8).add(0.2)));
+                    glare.addAssign(shafts.mul(0.52 / total).mul(this.uShafts).mul(reach.mul(0.8).add(0.2)));
                 }
                 glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
             }
@@ -314,9 +316,10 @@ export class BioluminescencePost {
             const L = blLuma(T);
             // Cool the shadows without lifting black; the damp air already has the palette's colour.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
-            T.assign(mix(T, T.mul(vec3(0.87, 0.98, 1.10)), lo.mul(0.6)));
+            // Roll low mids into blue-black without crushing the distant gallery.
+            T.mulAssign(mix(vec3(1), vec3(0.55, 0.49, 0.84), lo));
             T.mulAssign(float(1.0).sub(this.uDeepen.mul(lo)));
-            T.assign(mix(vec3(blLuma(T)), T, this.uSaturation.add(1.12)));
+            T.assign(mix(vec3(blLuma(T)), T, this.uSaturation.add(1.17)));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.08, length(cv.mul(1.5)));
@@ -327,7 +330,7 @@ export class BioluminescencePost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = blHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.018).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.007).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = blHash21(pxi).add(blHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 

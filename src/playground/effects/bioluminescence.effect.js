@@ -12,8 +12,8 @@
  *   statsHud=0               with board=1: board only, no HUD mock
  *   combo=<n>                hold a combo of n (how awake the grotto is)
  *   level=<n>                stand on level n's place on the wheel of palettes; the clock turns it
- *                            on from there (t=20 is still that palette, t=67.5 half-way to the
- *                            next, t=100 the next: see PALETTE_PERIOD and PALETTE_HOLD)
+ *                            on from there (t=20 is still that palette, t=51.3 half-way to the
+ *                            next, t=76 the next: see PALETTE_PERIOD and PALETTE_HOLD)
  *   locks=<n>                before anything else, play n locks (the caps holding their colours)
  *   event=lock|drop|clear|quad|twist|spin|cascade|b2b|echo|perfect|crown|combo|release|levelUp|gameOver
  *                            fire gameplay events, including the later waves/crown at 0.36 s

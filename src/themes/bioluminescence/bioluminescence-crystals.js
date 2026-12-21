@@ -177,7 +177,7 @@ export function createCrystals(u, plan, { count }) {
         const facing = dot(face, toCam);
         const N = face.mul(step(0.0, facing).mul(2.0).sub(1.0)).toVar();
         const V = toCam.negate().toVar();
-        const t = facet.y.toVar();
+        const t = facet.y.clamp(0, 1).toVar();
         const ndv = clamp(dot(N, toCam), 0.0, 1.0).toVar();
         const rnd = vLook.y;
         // Each stone leans to the crystal hue, to the caps' or to the accent.
@@ -194,7 +194,7 @@ export function createCrystals(u, plan, { count }) {
         const cut = sin(dot(N, vec3(12.9, 78.2, 37.7)).add(rnd.mul(20.0))).mul(0.5).add(0.5);
         const growth = sin(t.mul(vLook.z).mul(9.0).add(rnd.mul(30.0))).mul(0.09).add(0.95);
         const lit = blLamps(u, p, N).toVar();
-        const front = tint.mul(lit.mul(0.40).add(u.ambient.mul(1.35))).mul(cut.mul(0.90).add(0.20)).mul(growth);
+        const front = tint.mul(lit.mul(0.32).add(u.ambient.mul(1.35))).mul(cut.mul(1.14).add(0.08)).mul(growth);
 
         // ── Within: the far edges seen through the near face, inclusions, a root that glows ──
         const ghost = facet.x.mul(1.6).add(V.x.mul(1.5)).add(V.z.mul(0.9)).add(rnd.mul(6.0));
@@ -208,19 +208,28 @@ export function createCrystals(u, plan, { count }) {
         const upper = t.sub(rnd.mul(0.12).add(0.56)).add(fold.mul(0.23)).add(insetX.mul(0.14));
         const seam = blBell(lower.mul(78)).add(blBell(upper.mul(95))).toVar();
         const window = smoothstep(-0.02, 0.02, lower).mul(smoothstep(-0.025, 0.02, upper).oneMinus());
-        const mineral = mix(tint, u.accent, smoothstep(0.22, 0.88, rnd).mul(0.44).add(0.47));
+        const mineral = mix(u.plankton, u.accent, smoothstep(0.22, 0.88, rnd).mul(0.74).add(0.16));
         const inside = p.mul(0.9).add(V.mul(0.55));
         const grit = u.noise(vec2(inside.x.mul(2.3).add(inside.z), inside.y.mul(2.1)).add(V.xy.mul(0.7))).a;
         const specks = smoothstep(0.72, 0.9, grit).mul(sin(u.time.mul(1.9).add(grit.mul(60.0))).mul(0.5).add(0.5));
         const breathe = sin(u.time.mul(0.55).add(rnd.mul(40.0))).mul(0.18).add(0.82);
         const low = float(1.0).sub(t);
-        const core = tint.mul(mix(tint, vec3(1.0), 0.3)).mul(low.mul(low).mul(low).mul(1.5).add(0.08))
-            .mul(breathe).mul(u.power.mul(1.5).add(1.0));
+        const core = tint.mul(tint).mul(low.mul(low).mul(low).mul(1.3).add(0.032))
+            .mul(breathe).mul(u.power.mul(0.82).add(1.0));
+        // A second, displaced reflection inside the stone breaks across each facet.
+        // The narrow spectral edge moves with the viewer and the passing light.
+        const prism = t.mul(3.2).add(insetX.mul(N.z)).add(insetZ.mul(0.64)).add(N.x.mul(1.4))
+            .add(grit.mul(0.29))
+            .add(u.tide.z.mul(0.23));
+        const fracture = blBell(prism.fract().sub(0.5).mul(7.5)).mul(grit);
+        const fire = mix(u.primary, vec3(1, 0.43, 0.16), smoothstep(0.4, 0.96, cut));
+        const bevel = smoothstep(0.63, 0.85, t).mul(planes).mul(cut);
         const within = tint.mul(planes).mul(lit.mul(0.14).add(u.fogFar.mul(1.45)))
-            .add(core.mul(planes.mul(0.42).add(0.46)))
-            .add(mineral.mul(window).mul(cut.mul(0.6).add(0.23)).mul(breathe))
-            .add(mix(mineral, vec3(0.82, 0.90, 1.0), 0.24).mul(seam).mul(cut.mul(0.62).add(0.20)))
-            .add(mix(tint, vec3(1.0), 0.55).mul(specks).mul(0.3));
+            .add(core.mul(planes.mul(0.37).add(0.34)))
+            .add(mineral.mul(window).mul(cut.mul(0.36).add(0.032)).mul(breathe))
+            .add(mix(mineral, tint, 0.34).mul(seam).mul(cut.mul(1.05).add(0.26)))
+            .add(fire.mul(fracture.mul(cut.mul(0.63).add(0.08)).add(bevel.mul(1.7))))
+            .add(mix(tint, vec3(1.0), 0.55).mul(specks).mul(1.36));
 
         // ── The chime: a front of light root to point, split into colours ──
         const age = u.time.sub(chime.x);
@@ -233,7 +242,8 @@ export function createCrystals(u, plan, { count }) {
             sin(facet.x.mul(2.4).add(t.mul(7.0)).add(rnd.mul(9.0)).add(2.1)),
             sin(facet.x.mul(2.4).add(t.mul(7.0)).add(rnd.mul(9.0)).add(4.2)),
         ).mul(0.5).add(0.5);
-        const ring = mix(tint.add(0.3), split.mul(1.5), 0.26).mul(band.add(planes.mul(0.5))).mul(env).mul(1.7);
+        const ring = mix(tint, split.mul(1.5), 0.52).mul(band.add(planes.mul(0.5))).mul(env)
+            .mul(cut.mul(1.4).add(0.46));
 
         // ── Edges: every arris and the shoulder catch the light ──
         const ew = fwidth(facet.x).mul(1.1).add(0.016);
@@ -242,7 +252,8 @@ export function createCrystals(u, plan, { count }) {
             smoothstep(float(1.0).sub(ew.mul(2.2)), float(1.0).sub(ew.mul(0.5)), abs(facet.x)),
             float(1.0).sub(smoothstep(sw.mul(0.5), sw.mul(2.0), abs(facet.y.sub(SHOULDER)))).mul(0.7),
         );
-        const edge = blFogColor(u, N).mul(5.0).add(lit.mul(0.3)).add(tint.mul(0.1))
+        const edge = blFogColor(u, N).mul(3.0).add(lit.mul(0.26)).add(tint.mul(0.14))
+            .add(fire.mul(blBell(t.sub(u.tide.z).add(rnd.mul(0.3)).mul(7))).mul(2.4))
             .add(ring.mul(0.5));
 
         // An inclusion interrupts a reflected highlight and the bright arris along a shard.
@@ -253,8 +264,8 @@ export function createCrystals(u, plan, { count }) {
         col.addAssign(ring);
         // Gameplay light that travels over the pool lights the stone from below.
         col.addAssign(vRing.mul(mix(tint, vec3(1.0), 0.4)).mul(low.mul(low).mul(1.5).add(0.25)));
-        col.addAssign(vClear.rgb.mul(mix(tint, vec3(1.0), 0.35)).mul(0.8));
-        col.addAssign(tint.mul(vClear.w).mul(0.3).mul(low.add(0.3)));
+        col.addAssign(vClear.rgb.mul(tint).mul(cut.mul(0.59).add(0.12)));
+        col.addAssign(tint.mul(vClear.w).mul(0.18).mul(low.add(0.3)));
         return blAtmosphere(u, col, p);
     })();
 

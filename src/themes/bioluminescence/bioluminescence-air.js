@@ -249,6 +249,9 @@ export function createMotes(u, count, plan, seed = 0x5b0e) {
         aHome.set([x, rand(), z, rand()], i * 4);
         if (i % 3 === 0 && caps.length) {
             aCap.set(caps[(i / 3) % caps.length], i * 4);
+        } else if (i % 4 === 1) {
+            // A stream of gold spores climbs from each bank into the canopy.
+            aCap.set([i % 8 === 1 ? -1 : 1, rand(), rand(), -1], i * 4);
         }
     }
     const geometry = blQuadGeometry(count, { aHome: [aHome, 4], aCap: [aCap, 4] });
@@ -288,11 +291,23 @@ export function createMotes(u, count, plan, seed = 0x5b0e) {
         cap.y.mul(fall.mul(-0.79).add(0.94)),
         cap.z.add(cap.w.mul(0.42)).add(spread.mul(cos(turnInAir))).add(fall.mul(1.7)),
     );
-    const world = mix(drifting, cascade, fromGill);
+    const bank = step(0, cap.x);
+    const fruit = mix(u.tide.x, u.tide.y, bank);
+    const ember = step(cap.w, -0.5);
+    const rise = fract(home.y.add(u.moteLift.mul(0.048)).add(u.driftTime.mul(s).mul(0.023)));
+    const helix = rise.mul(8.7).add(bank.mul(3.2)).add(u.driftTime.mul(0.28));
+    const arc = sin(rise.mul(Math.PI));
+    const eddy = vec3(
+        cap.x.mul(u.squeeze).mul(float(4.5).add(rise.mul(5.5)).add(sin(helix).mul(arc).mul(2.6)))
+            .add(cap.y.sub(0.5).mul(arc.mul(1.7).add(0.65))),
+        rise.mul(8.5).add(0.12),
+        rise.mul(-13).sub(9).add(cos(helix).mul(1.4)).add(cap.z.mul(1.6)),
+    );
+    const world = mix(mix(drifting, cascade, fromGill), eddy, ember);
     const clip = viewProjection(world);
     const half = u.viewport.mul(0.5);
     const pxPerMetre = u.viewport.y.mul(1.05).div(max(clip.w, 0.3));
-    const px = clamp(s.mul(0.035).add(0.022).mul(pxPerMetre), u.viewport.y.mul(0.0015), u.viewport.y.mul(0.011));
+    const px = clamp(s.mul(s).mul(0.078).add(0.032).mul(pxPerMetre), u.viewport.y.mul(0.0026), u.viewport.y.mul(0.014));
     material.vertexNode = vec4(clip.xy.add(positionGeometry.xy.mul(px.mul(2.0)).div(half).mul(clip.w)), clip.z, clip.w);
 
     const twinkle = sin(u.driftTime.mul(s.mul(1.4).add(0.6)).add(s.mul(77.0))).mul(0.5).add(0.5);
@@ -300,22 +315,26 @@ export function createMotes(u, count, plan, seed = 0x5b0e) {
     const pick = fract(s.mul(7.7));
     const tone = mix(mix(u.primary, u.secondary, step(0.45, pick)), u.accent, step(0.85, pick));
     const dist = length(cameraPosition.sub(world));
-    const bloom = smoothstep(-0.26, 0.84, sin(season)).mul(sin(fall.mul(Math.PI))).mul(2.9);
+    const bloom = fruit.mul(0.8).add(0.2).mul(sin(fall.mul(Math.PI))).mul(3.8);
     const gain = mix(twinkle.mul(twinkle).mul(0.9).add(0.1).mul(life), bloom, fromGill)
         .mul(u.power.mul(1.0).add(0.7).add(u.surge.mul(0.8)))
         .mul(float(1.0).sub(blFogAmount(dist, world.y).mul(0.9)))
         .mul(u.breath);
     const sporeColour = mix(tone, u.worm, puff.mul(0.32));
-    const vLight = varying(mix(sporeColour, mix(u.primary, u.accent, 0.55), fromGill).mul(gain)
-        .mul(mix(puff.mul(1.5).add(0.5), 1.0, fromGill)), 'blMote');
+    const dust = mix(sporeColour, mix(u.primary, u.accent, 0.55), fromGill).mul(gain)
+        .mul(mix(puff.mul(1.5).add(0.5), 1.0, fromGill));
+    const fireflies = mix(vec3(1, 0.34, 0.06), vec3(1, 0.89, 0.42), s)
+        .mul(twinkle.mul(twinkle).mul(2.8).add(0.19)).mul(arc).mul(u.breath)
+        .mul(fruit.mul(0.84).add(0.26).add(u.surge.mul(0.58)).add(u.power.mul(0.38)));
+    const vLight = varying(mix(dust, fireflies, ember), 'blMote');
     const tilt = varying(sin(u.driftTime.mul(0.65).add(s.mul(61.0))), 'blSporeTilt');
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
         const d = length(q);
         const husk = vec2(q.x.add(q.y.mul(tilt).mul(0.48)).mul(1.7), q.y);
         const core = exp(dot(husk, husk).mul(-7.0));
-        const light = vLight.mul(exp(d.mul(d).mul(-3.8)).mul(0.33).add(core.mul(1.6)));
-        return vec4(light.mul(smoothstep(1.0, 0.7, d)), 0.0);
+        const light = vLight.mul(exp(d.mul(d).mul(-3.8)).mul(0.32).add(core.mul(2.8)));
+        return vec4(light.mul(smoothstep(0.7, 1, d).oneMinus()), 0.0);
     })();
 
     const part = blPart('BioluminescenceMotes', geometry, material, 18);
@@ -403,9 +422,9 @@ export function createJellies(u, plan, count) {
     const stroke = sin(phase);
     const course = clock.mul(seed.mul(0.017).add(0.048)).add(seed.mul(41.0));
     const drift = vec3(
-        sin(course).mul(2.2).add(sin(course.mul(1.61)).mul(0.65)),
-        cos(course.mul(1.27)).mul(1.12).add(sin(phase.sub(1.1)).mul(0.16)),
-        cos(course).mul(2.65),
+        sin(course).mul(2.6).add(sin(course.mul(1.61)).mul(0.85)).mul(u.squeeze),
+        cos(course.mul(1.27)).mul(1.12).add(sin(phase.sub(1.1)).mul(0.18)).add(u.tide.z.mul(0.46)),
+        cos(course).mul(2.65).add(sin(course.mul(1.83)).mul(1.35)),
     );
     const centre = vec3(home.x.mul(u.squeeze), mix(float(-0.6), home.y, up).sub(sunk.mul(1.2)), home.z)
         .add(drift.mul(up));
@@ -414,7 +433,7 @@ export function createJellies(u, plan, count) {
     const src = positionGeometry;
     const fall = max(src.y.negate(), 0.0);
     const delay = smoothstep(0.0, 2.5, fall);
-    const radius = stroke.mul(-0.13).add(seed.mul(0.22).add(0.96));
+    const radius = sin(phase.sub(fall.mul(1.23))).mul(-0.15).add(seed.mul(0.22).add(0.96));
     const lateral = sin(phase.sub(fall.mul(1.55))).mul(0.105).add(cos(course).mul(-0.19));
     const local = vec3(
         src.x.mul(radius).add(fall.mul(lateral)),
@@ -443,12 +462,13 @@ export function createJellies(u, plan, count) {
 
     material.colorNode = Fn(() => {
         const kind = anatomy.x;
-        const s = anatomy.y;
-        const t = anatomy.z;
+        const s = anatomy.y.clamp(0, 1);
+        const t = anatomy.z.clamp(0, 1);
         const shell = step(0.5, kind).oneMinus();
         const pouch = blBell(kind.sub(1.0));
         const arm = blBell(kind.sub(2.0));
-        const silk = step(2.5, kind);
+        const silk = blBell(kind.sub(3));
+        const velum = step(3.5, kind);
         // Delicate radial canals converge at the apex. A broken necklace follows the scalloped lip.
         const canalAngle = s.mul(75.3982).add(sin(t.mul(7.4).add(s.mul(18.85))).mul(0.32));
         const canals = smoothstep(0.80, 0.995, cos(canalAngle));
@@ -457,16 +477,28 @@ export function createJellies(u, plan, count) {
         const grazing = clamp(vSkin.x, 0.0, 1.0).oneMinus();
         const edge = grazing.mul(grazing);
         const wave = sin(t.mul(14.0).sub(vSkin.y.mul(1.5))).mul(0.5).add(0.5);
-        const membrane = edge.mul(0.48).add(canals.mul(0.35).mul(wave.mul(0.6).add(0.4)))
-            .add(rim.mul(pearls.mul(0.84).add(0.45))).add(0.043);
+        const freckles = smoothstep(0.75, 0.98, cos(canalAngle.mul(3).add(t.mul(7))))
+            .mul(blBell(t.sub(0.67).mul(15)));
+        const membrane = edge.mul(0.62).add(canals.mul(0.56).mul(wave.mul(0.73).add(0.24)))
+            .add(rim.mul(pearls.mul(1.24).add(0.18))).add(0.065)
+            .add(freckles.mul(1.3));
         const frill = sin(t.mul(89.0).sub(s.mul(3.1))).mul(0.5).add(0.5);
-        const warm = mix(vTone, u.accent, arm.mul(0.46).add(shell.mul(rim).mul(0.24)));
-        const pigment = mix(warm, vec3(0.94, 1.0, 1.0), pouch.mul(0.29).add(shell.mul(edge).mul(0.24)));
-        const body = membrane.mul(shell).add(pouch.mul(0.67)).add(arm.mul(frill.mul(0.37).add(0.17)))
-            .add(silk.mul(t.mul(-0.62).add(0.88)));
-        const gain = u.breath.mul(u.power.mul(0.48).add(1.0)).mul(1.18);
-        const flare = mix(pigment, vec3(1.0), 0.38).mul(flash).mul(1.3);
-        const cover = shell.mul(0.13).add(arm.mul(0.30)).add(pouch.mul(0.20)).mul(vSkin.z);
+        // Colour through the tissue gives the near lip, folded arms and distant
+        // side of the bell different values even in front of a bright mushroom.
+        const tip = blBell(t.sub(0.94).mul(12)).mul(silk);
+        const rimTone = mix(u.primary, vec3(1, 0.22, 0.075), smoothstep(0.25, 0.68, vTone.r));
+        const tissue = mix(vTone, rimTone, shell.mul(rim).mul(0.74).add(velum).add(tip));
+        const pigment = mix(tissue, vec3(1, 0.73, 0.36), pouch.mul(0.8))
+            .add(u.crystal.mul(shell.mul(edge).mul(0.31).add(arm.mul(wave).mul(0.77))));
+        const fringe = velum.mul(pearls.mul(0.56).add(0.14)).mul(t.mul(-0.6).add(1));
+        const body = membrane.mul(shell).add(pouch.mul(1.15)).add(arm.mul(frill.mul(0.37).add(0.12)))
+            .add(silk.mul(t.mul(-0.63).add(0.95)).mul(wave.add(0.72)))
+            .add(fringe)
+            .add(tip.mul(2.7));
+        const gain = u.breath.mul(u.power.mul(0.28).add(1.16));
+        const flare = mix(pigment, vec3(1.0), 0.21).mul(flash).mul(wave.mul(0.69).add(0.38));
+        const cover = shell.mul(0.32).add(arm.mul(0.38)).add(pouch.mul(0.28)).add(velum.mul(0.22))
+            .mul(vSkin.z);
         return vec4(pigment.mul(gain).add(flare).mul(body).mul(vSkin.z), cover);
     })();
 
