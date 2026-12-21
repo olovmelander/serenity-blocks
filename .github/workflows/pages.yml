@@ -84,6 +84,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run build
+        # Bundling all theme assets exceeds the runner's default 2 GiB V8 heap.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - name: Include the standalone opponent movement study in Pages
         run: install -D -m 644 reports/gravity-bot-rebuild/blind-review.html dist/playtests/opponent-movement.html
       # Shipped-artifact IP-string gate (the legal review v4.0, P0.7). It
