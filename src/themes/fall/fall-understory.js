@@ -11,6 +11,9 @@ import {
     attribute, cameraPosition, color, dot, float, instancedBufferAttribute, mix, normalize, normalWorld,
     positionGeometry, positionLocal, positionWorld, pow, saturate, sin, smoothstep, vec2, vec3,
 } from 'three/tsl';
+import {
+    BIRCH, MAPLE, OAK, leafColour, ramp,
+} from './fall-leaf-colour.js';
 import { FALL_FEATURE_TREES, FALL_VIEWS } from './fall-composition.js';
 import { createFallCapGlow, createFallMushrooms, layoutFallMushrooms } from './fall-mushrooms.js';
 import { fallWorldTier } from './fall-airs.js';
@@ -20,19 +23,6 @@ import { drainSteps, stepClock } from '../shared/build-steps.js';
 
 const TAU = Math.PI * 2;
 const UP = new THREE.Vector3(0, 1, 0);
-const MAPLE = [0x5c0a08, 0xa8200a, 0xd0560c, 0xdc9416];
-const OAK = [0x4a1c0a, 0x7c3a0c, 0xa8620f, 0xc08a1c];
-const BIRCH = [0xb8780c, 0xd8a012, 0xe8c226, 0xdcd04a];
-
-function ramp(stops, t) {
-    const scaled = t.mul(stops.length - 1);
-    let result = color(stops[0]);
-    for (let i = 1; i < stops.length; i += 1) {
-        result = mix(result, color(stops[i]), smoothstep(i - 1, i, scaled));
-    }
-    return result;
-}
-
 function triangle(arrays, a, b, c) {
     const normal = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
     [a, b, c].forEach((point) => {
@@ -59,7 +49,7 @@ function grassGeometry(rng) {
         const angle = (blade / blades) * TAU + rng() * 0.6;
         const height = 0.26 + rng() ** 0.8 * 0.6;
         const width = 0.007 + rng() * 0.008;
-        const arch = 0.3 + rng() * 0.35;
+        const arch = 0.24 + rng() * 0.62;
         const lean = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
         const across = new THREE.Vector3(-Math.sin(angle), 0, Math.cos(angle));
         const root = lean.clone().multiplyScalar(0.06 * rng());
@@ -77,6 +67,15 @@ function grassGeometry(rng) {
             triangle(arrays, b, d, c);
         }
         triangle(arrays, rows[2][0], rows[2][1], tip);
+        // Alternating oat kernels on the longest panicles, in the same instanced tuft.
+        if (height > 0.72 && blade % 2 === 0) {
+            for (let k = 0; k < 6; k++) {
+                const base = at(0.78 + k * 0.038);
+                const seed = base.clone().addScaledVector(across, k % 2 ? 0.029 : -0.029)
+                    .addScaledVector(lean, 0.059).addScaledVector(UP, 0.057);
+                triangle(arrays, base, seed, base.clone().addScaledVector(UP, 0.027));
+            }
+        }
     }
     return toGeometry(arrays);
 }
@@ -246,14 +245,15 @@ export class FallUnderstory {
                     saturate(look.y.sub(1)),
                 );
                 // Fallen leaves dull and darken; a few stay bright where they landed last.
-                const albedo = leaf.mul(look.w.mul(0.5).add(0.5)).mul(paint.b);
+                const dyed = kind.mesh === 'leaf_maple_far' ? leaf : leafColour(leaf, look.z);
+                const albedo = dyed.mul(look.w.mul(0.54).add(0.39)).mul(paint.b);
                 material.colorNode = this.shade(albedo, normalize(normalWorld.add(vec3(0, 0.6, 0))), { translucent: 0.2 });
                 const mesh = new THREE.InstancedMesh(geometry, material, count);
                 mesh.name = `FallLitter ${kind.mesh}`;
                 const species = {
                     leaf_maple: 0, leaf_maple_far: 0, leaf_oak: 1, leaf_birch: 2,
                 }[kind.mesh];
-                const options = { near: kind.range[0], far: kind.range[1], spread: 30 };
+                const options = { near: kind.range[0], far: kind.range[1], spread: kind.mesh === 'leaf_maple' ? 16 : 30 };
                 mesh.count = yield* this.scatterSteps(count, options, (index, x, y, z) => {
                     dummy.position.set(x, y + 0.03 + rng() * 0.035, z);
                     dummy.rotation.set(-Math.PI / 2 + (rng() - 0.5) * 0.5, 0, rng() * TAU, 'YXZ');
@@ -293,7 +293,7 @@ export class FallUnderstory {
             if (tints) {
                 // Each tuft dried at its own pace: straw, rust, or still a little green. The
                 // tuft's own place (world position less the blade's offset) picks which.
-                const root = positionWorld.sub(positionLocal.sub(positionGeometry));
+                const root = positionWorld.sub(positionGeometry);
                 const kind = fractHash(root.mul(vec3(3.1, 0, 2.3)));
                 tipColour = mix(
                     mix(color(tints[0]), color(tip), smoothstep(0.15, 0.35, kind)),
@@ -303,11 +303,11 @@ export class FallUnderstory {
             }
             // Roots sit dark in the litter; the sun comes through the thin tips.
             const albedo = mix(color(base).mul(0.55), tipColour, height.pow(0.7));
-            material.colorNode = this.shade(albedo, vec3(0, 1, 0), { translucent: height.mul(1.4).add(0.3) });
+            material.colorNode = this.shade(albedo, vec3(0, 1, 0), { translucent: height.mul(1.13).add(0.23) });
             return material;
         };
         const grass = grassGeometry(rng);
-        const grassMaterial = plantMaterial('FallDryGrass', 0x4a3414, 0xc8963a, { tints: [0x7a7a2c, 0xb4561c] });
+        const grassMaterial = plantMaterial('FallDryGrass', 0x442314, 0xe6b659, { tints: [0x98944c, 0xbd5724] });
         yield* this.tuftsSteps(clock, dummy, 'FallDryGrass', grass, grassMaterial, this.tier.grass, {
             near: 15, far: -64, spread: 30, pathClear: 2.6,
         }, [0.55, 1.2]);
@@ -356,7 +356,7 @@ export class FallUnderstory {
         const moss = mix(color(0x1a280a), color(0x5a6a1c), grain.g.mul(0.6).add(speck.g.mul(0.4)));
         const cover = smoothstep(0.45, 0.85, normal.y.add(grain.b.mul(0.5)).sub(0.2));
         const fallen = fallLeafLayer(world.xz.mul(5.6).add(vec2(4096.5, 4096.25)), 47);
-        const leafColour = mix(
+        const litterTint = mix(
             mix(color(0x7a1c0c), color(0xc07a14), smoothstep(0.3, 0.6, fallen.y)),
             color(0x5a3a1a),
             smoothstep(0.75, 0.9, fallen.y),
@@ -365,7 +365,7 @@ export class FallUnderstory {
         const onTop = fallen.x.mul(smoothstep(0.62, 0.66, fallen.z.add(0.5))).mul(smoothstep(0.72, 0.92, normal.y));
         // Darker where the stone meets the ground and the litter is banked against it.
         const foot = smoothstep(-0.55, 0.15, positionGeometry.y).mul(0.6).add(0.4);
-        const albedo = mix(mix(rock, moss, cover), leafColour, onTop).mul(foot);
+        const albedo = mix(mix(rock, moss, cover), litterTint, onTop).mul(foot);
         material.colorNode = this.shade(albedo, normal);
         const mesh = new THREE.InstancedMesh(this.own(rockGeometry()), material, Math.max(1, this.tier.rocks));
         mesh.name = 'FallMossyStones';

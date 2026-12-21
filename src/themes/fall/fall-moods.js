@@ -27,8 +27,8 @@
  */
 import { meltPalettes, moodDrift, wheelAt } from '../shared/mood-clock.js';
 
-/** Seconds from one light to the next: eleven minutes for the day and its night to come round. */
-export const FALL_MOOD_SECONDS = 110;
+/** Seconds from one light to the next: just under nine minutes for the day and its night to come round. */
+export const FALL_MOOD_SECONDS = 89;
 /** The share of its period a light rests, pure, before it melts into the next. */
 export const FALL_MOOD_HOLD = 0.35;
 
@@ -121,8 +121,8 @@ export const FALL_MOODS = Object.freeze([
         // (The "sun" of a night is its moon: a pale amber, a fifth as strong, with the shade deep
         // blue. The air toward it stays dim: a bright one turned the far wood to a white dusk.)
         sun: [0.66, 0.6, 0.5],
-        skyLight: [0.045, 0.08, 0.19],
-        bounce: [0.02, 0.026, 0.05],
+        skyLight: [0.071, 0.125, 0.27],
+        bounce: [0.054, 0.042, 0.078],
         zenith: [0.003, 0.009, 0.036],
         skyCool: [0.009, 0.022, 0.068],
         skyWarm: [0.1, 0.098, 0.11],
@@ -134,7 +134,7 @@ export const FALL_MOODS = Object.freeze([
         cloudBody: [0.01, 0.015, 0.036],
         cloudBodyWarm: [0.04, 0.044, 0.062],
         shaftShade: [0.012, 0.022, 0.052],
-        shaftSun: [0.21, 0.205, 0.2],
+        shaftSun: [0.22, 0.255, 0.36],
         haze: 0.0098,
         exposure: 1.2,
         night: 1,

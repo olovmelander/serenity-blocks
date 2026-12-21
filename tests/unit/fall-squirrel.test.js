@@ -394,6 +394,31 @@ describe('the squirrel mind', () => {
         }
     });
 
+    it('enters around solid bark, then can come close to sniff or jump between two real oak limbs', () => {
+        const treesSeen = new Set();
+        const seen = new Set();
+        for (let seed = 1; seed <= 24; seed++) {
+            const mind = new SquirrelMind({ stage, seed, start: 'visit' });
+            const { from } = mind.act;
+            treesSeen.add(from.on);
+            expect(Math.cos(from.b - stage.facing[from.on])).toBeLessThan(-0.9);
+            expect(mind.cue('drop', 0, 1)).toBe(false);
+            live(mind, 14, 0.05, [], (pose) => {
+                if (pose.clip === 'scent' && pose.position[2] > 6) seen.add('sniff');
+                const { act } = mind;
+                if (act.kind === 'leap' && act.from.on === 'oak.fork' && act.to.on === 'oak.riser') {
+                    seen.add('jump');
+                    expect(act.distance).toBeGreaterThan(1);
+                    const limb = mind.stage.limbs[act.to.on];
+                    expect(act.to.a).toBeGreaterThanOrEqual(limb.low);
+                    expect(act.to.a).toBeLessThanOrEqual(limb.high);
+                }
+            });
+        }
+        expect(treesSeen).toEqual(new Set(['oak', 'maple']));
+        expect(seen).toEqual(new Set(['jump', 'sniff']));
+    });
+
     it('keeps its liked places on the floor the eye sees, beside the board', () => {
         const camera = landscapeCamera();
         const v = new THREE.Vector3();
@@ -808,7 +833,10 @@ describe('the squirrel\'s tail', () => {
         // Measured from the body: the plume is wider than deep, fullest past half way.
         const widest = plume.stations.reduce((best, st) => (st.reach[0] > best.reach[0] ? st : best));
         expect(widest.s / plume.end).toBeGreaterThan(0.45);
-        expect(widest.reach[0]).toBeGreaterThan(widest.reach[2] * 1.3);
+        // The new brush has a deep undercoat even when seen from the side.
+        expect(widest.reach[0]).toBeGreaterThan(0.030);
+        expect(widest.reach[2]).toBeGreaterThan(0.022);
+        expect(widest.reach[0]).toBeGreaterThan(widest.reach[2] * 1.2);
         // Every card vertex is skinned to the tail (or the hips at its root), and its weights sum to one.
         const { skeleton } = hair.mesh;
         const index = hair.mesh.geometry.attributes.skinIndex;
@@ -1659,7 +1687,7 @@ describe('the squirrel in the grove', () => {
             squirrelSeed: 3,
         }).build();
         owned.push(world);
-        expect(Object.keys(world.squirrelStage.limbs)).toEqual(['oak.riser']);
+        expect(Object.keys(world.squirrelStage.limbs)).toEqual(['oak.riser', 'oak.fork']);
         expect(world.squirrelStage.pads).toEqual([]);
         const reactions = new FallReactions({ quality: 'Minimal', rng: () => 0.5 });
         const places = new Set();
@@ -1671,7 +1699,7 @@ describe('the squirrel in the grove', () => {
             expect(from.pad).toBeUndefined();
             expect(world.squirrelPose.position.every(Number.isFinite)).toBe(true);
         }
-        [...places].forEach((on) => expect(['ground', 'maple', 'oak', 'oak.riser']).toContain(on));
+        [...places].forEach((on) => expect(['ground', 'maple', 'oak', 'oak.riser', 'oak.fork']).toContain(on));
         expect(places.has('ground')).toBe(true);
     }, 60_000);
 });

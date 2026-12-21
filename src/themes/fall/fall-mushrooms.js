@@ -424,6 +424,29 @@ export function layoutFallMushrooms({
         (x, z) => tuft(x, z, 4 + Math.floor(random() * 4), random() * TAU),
     );
 
+    // A few large specimens where the far clumps disappear behind the stump and log.
+    // These are in front of the routes, with the ground around the takeoffs left clear.
+    stand('agaric', -4.98, 8.53, 1.37, 1.3, 0.095);
+    stand('agaric', -4.60, 8.70, 0.84, 0.6, 0.18);
+    stand('agaric', -4.31, 8.53, 0.61, 2.8);
+    stand('agaric', 4.65, 8.98, 1.22, 1.7);
+    stand('agaric', 4.32, 9.10, 0.76, 2.5);
+    for (const [x, z] of [[-3.63, 8.31], [3.38, 8.27]]) {
+        for (let i = 0; i < 5; i++) {
+            stand(
+                'bonnet',
+                x + (i - 2) * 0.115,
+                z + Math.sin(i * 2.2) * 0.12,
+                range(0.88, 1.55),
+                random() * TAU,
+                0.24,
+            );
+        }
+        pools.push({
+            x, z, radius: 0.85, kind: 1,
+        });
+    }
+
     // Brackets stepping up the two great trunks, on the side toward the eye and away from the board
     // (the squirrel keeps to the board's side of each trunk).
     if (trees) {
@@ -470,7 +493,7 @@ export function layoutFallMushrooms({
                     x: point.x - normal.x * 0.03,
                     y: point.y,
                     z: point.z - normal.z * 0.03,
-                    scale: range(0.7, 1.25) * (1 - i * 0.07),
+                    scale: range(0.92, 1.48) * (1 - i * 0.06),
                     quaternion: [q.x, q.y, q.z, q.w],
                     tone: random(),
                     phase: random(),
@@ -533,9 +556,9 @@ export function createFallMushrooms({ light, shade, layout }) {
     const cell = floor(cells);
     const id = cell.x.mul(57).add(cell.y.mul(113));
     const speck = fract(cells).sub(0.5).sub(vec2(hash(id), hash(id.add(7))).sub(0.5).mul(0.42));
-    const wart = float(1).sub(smoothstep(0.13, 0.25, length(speck))).mul(step(0.4, hash(id.add(3))))
+    const wart = float(1).sub(smoothstep(0.16, 0.3, length(speck))).mul(step(0.4, hash(id.add(3))))
         .mul(float(1).sub(radial.mul(radial).mul(0.55)));
-    const scarlet = mix(color(0xa30d08), color(0xd8420c), radial.mul(radial).mul(0.8).add(tone.mul(0.2)));
+    const scarlet = mix(color(0xce1109), color(0xfb560a), radial.mul(radial).mul(0.8).add(tone.mul(0.2)));
     const agaricCap = mix(scarlet, color(0xf3ead6), wart.mul(0.92));
     // Bonnet: a pale bell, darker at its crown, lined toward the rim.
     const lines = sin(round.mul(22)).mul(0.5).add(0.5).mul(smoothstep(0.35, 1, radial));
@@ -547,8 +570,8 @@ export function createFallMushrooms({ light, shade, layout }) {
     // Bracket: banded like a turkey's tail, a pale growing rim.
     const bands = sin(radial.mul(19).add(tone.mul(5))).mul(0.5).add(0.5);
     const bracketCap = mix(
-        mix(color(0x33200f), color(0x86603a), bands),
-        color(0xbfa97c),
+        mix(color(0x482519), color(0xb7662a), bands),
+        color(0xe4c38b),
         smoothstep(0.86, 0.99, radial),
     );
     const cap = mix(mix(mix(agaricCap, bonnetCap, isBonnet), honeyCap, isHoney), bracketCap, isBracket);
@@ -558,7 +581,10 @@ export function createFallMushrooms({ light, shade, layout }) {
         isHoney.mul(0.6),
     );
     const gills = mix(mix(color(0xe9dfc6), color(0xd2c4a2), isHoney), color(0xa8966f), isBracket);
-    const albedo = mix(mix(stem, cap, isCap), gills, isGill).mul(part.w);
+    const pleats = sin(round.mul(35)).mul(radial).mul(0.17).add(0.94);
+    const albedo = mix(mix(stem, cap, isCap), gills.mul(pleats), isGill).mul(part.w);
+    const lip = smoothstep(0.79, 1.0, radial).mul(isCap);
+    const scatter = albedo.mul(light.uSunColor).mul(lip.mul(0.092).add(0.038));
     // The low sun shines through a thin cap toward its rim (a bonnet all over).
     const thin = isCap.mul(mix(radial.mul(radial).mul(0.5), float(0.9), isBonnet)).add(isGill.mul(0.4));
     // The lantern light: sea-green under the bonnets (and through their bells), amber under the
@@ -568,7 +594,7 @@ export function createFallMushrooms({ light, shade, layout }) {
     const burning = isGill.add(isCap.mul(isBonnet).mul(radial.mul(0.5).add(0.25)))
         .mul(varying(look.w)).mul(pulse).mul(light.uGlim)
         .mul(1.9);
-    material.colorNode = shade(albedo, normal, { translucent: thin }).add(lamp.mul(burning));
+    material.colorNode = shade(albedo, normal, { translucent: thin }).add(lamp.mul(burning)).add(scatter);
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     mesh.name = 'FallLanternCaps';
     mesh.count = caps.length;

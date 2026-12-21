@@ -206,7 +206,10 @@ export class FallAtmosphere {
             const scroll = light.uTime.mul(0.006 + index * 0.0015);
             const billow = light.noise(vec2(world.x.mul(0.011).add(scroll), st.y.mul(0.5).add(index * 0.37))).r.mul(0.6)
                 .add(light.noise(vec2(world.x.mul(0.034).sub(scroll.mul(1.6)), st.y.mul(1.3))).g.mul(0.4));
-            const band = exp(st.y.sub(0.3).pow2().mul(-9)).mul(smoothstep(0, 0.12, st.y));
+            const eddy = sin(world.x.mul(0.39).add(index * 2.1).sub(scroll.mul(19))).mul(0.046);
+            const band = exp(st.y.sub(0.32).add(eddy).add(billow.sub(0.5).mul(0.18)).pow2()
+                .mul(-15))
+                .mul(smoothstep(0, 0.12, st.y));
             const sides = smoothstep(0, 0.14, st.x).mul(smoothstep(0, 0.14, st.x.oneMinus()));
             material.colorNode = lit(world);
             material.opacityNode = strength(billow).mul(band).mul(sides);
@@ -282,15 +285,15 @@ export class FallAtmosphere {
         );
         // One mote in eight is a soft disc out of focus; the rest are points of dust.
         const soft = step(0.875, fract(mote.w.mul(7.31)));
-        const size = mote.w.mul(0.05).add(0.035).mul(soft.mul(3.2).add(1));
+        const size = mote.w.mul(0.06).add(0.039).mul(soft.mul(3.9).add(1));
         material.positionNode = positionLocal.mul(size).add(mote.xyz).add(drift);
         const disc = saturate(float(1).sub(length(uv().sub(0.5)).mul(2)));
         const twinkle = sin(t.mul(mote.w.mul(2).add(1.3)).add(phase.mul(7))).mul(0.4).add(0.6);
         // Dust between the eye and the sun scatters it forward and shines; side-lit dust is faint.
         const toward = pow(saturate(dot(normalize(positionWorld.sub(cameraPosition)), light.uSunDir)), 6);
         material.colorNode = light.uSunColor.mul(vec3(0.5, 0.46, 0.36)).add(light.uHazeWarm.mul(light.uGlow));
-        material.opacityNode = mix(disc.pow2(), disc.mul(0.24), soft).mul(twinkle).mul(toward.mul(1.4).add(0.45))
-            .mul(light.sunlight().mul(0.95).add(light.uGlow.mul(0.35)))
+        material.opacityNode = mix(disc.pow2().add(disc.pow2().pow2().mul(0.9)), disc.mul(0.27), soft).mul(twinkle).mul(toward.mul(1.4).add(0.45))
+            .mul(light.sunlight().mul(0.97).add(light.uGlow.mul(0.35)).add(0.086))
             .mul(light.uDust);
         const motes = new THREE.InstancedMesh(this.own(new THREE.PlaneGeometry(1, 1)), material, count);
         motes.name = 'FallSunMotes';

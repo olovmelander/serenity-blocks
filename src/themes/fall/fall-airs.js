@@ -3,8 +3,7 @@
  *
  * The lights of fall-moods.js change the grove's colour. The airs change what is IN it and how it
  * moves: the weather. Five follow one another and come round, on a clock of their own beside the
- * lights' (83 s an air against 110 s a light: the two wheels come back to the same pairing only
- * after two and a half hours, so the same light is met in a different air each time):
+ * lights' (61 s an air against 89 s a light, so the air changes between visits to the same light):
  *
  *   still gold        the grove as it was built: a light breeze, a leaf now and then, dust in the shafts
  *   ground mist       the air stands; mist lies thick between the trunks and the shafts are long
@@ -25,10 +24,10 @@
  */
 import { moodDrift, wheelAt } from '../shared/mood-clock.js';
 
-/** Seconds from one air to the next (it does not divide the lights' 110 s). */
-export const FALL_AIR_SECONDS = 83;
+/** Seconds from one air to the next (it does not divide the lights' 89 s). */
+export const FALL_AIR_SECONDS = 61;
 /** The share of its period an air rests, pure, before it melts into the next. */
-export const FALL_AIR_HOLD = 0.42;
+export const FALL_AIR_HOLD = 0.29;
 
 /**
  * What an air sets:

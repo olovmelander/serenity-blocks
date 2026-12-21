@@ -373,6 +373,51 @@ describe('what the events throw (FallEventFx)', () => {
         return { rig, show, stage: landscapeStage() };
     }
 
+    it('draws distinct gusts in the measured margins, reuses one buffer and yields to a perfect clear', () => {
+        const { rig, show, stage } = fx();
+        const { trails } = show;
+        const { points } = trails;
+        const reactions = create();
+        stage.board = {
+            x0: 0.25, x1: 0.72, y0: 0.1, y1: 0.94,
+        };
+        const read = () => {
+            show.play(advance(reactions, 0.48), { stage });
+            expect(trails.points).toBe(points);
+            const size = trails.count * (trails.steps + 1) * 2;
+            expect(size).toBeLessThanOrEqual(points.count);
+            for (let i = 0; i < size; i += 1) {
+                const p = stage.project(points.getX(i), points.getY(i), points.getZ(i));
+                expect(p.x <= stage.board.x0 || p.x >= stage.board.x1).toBe(true);
+            }
+            return trails.count;
+        };
+        let previous = 0;
+        for (let n = 1; n <= 4; n += 1) {
+            reactions.reset();
+            reactions.onLineClear(n, { clearedRows: [20] });
+            const strokes = read();
+            expect(strokes).toBeGreaterThan(previous);
+            previous = strokes;
+        }
+        reactions.onBackToBack();
+        reactions.onPerfectClear();
+        const crown = read();
+        expect(crown).toBeGreaterThan(previous);
+        reactions.reset();
+        reactions.onPerfectClear();
+        expect(read()).toBe(crown);
+        show.play({ ...reactions.frame, motion: 0 }, { stage });
+        expect(trails.count).toBe(0);
+        stage.board.x0 = 0.01;
+        stage.board.x1 = 0.99;
+        expect(read()).toBe(0);
+        show.reset();
+        expect(show.trailMesh.visible).toBe(false);
+        show.dispose();
+        rig.dispose();
+    });
+
     it('throws for each cue once, and only for the cues it has a form for', () => {
         const { rig, show, stage } = fx();
         const reactions = create();

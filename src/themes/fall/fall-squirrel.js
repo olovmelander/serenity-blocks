@@ -108,14 +108,15 @@ function createFurMaterial(light) {
     const wrap = saturate(dot(N, L).add(0.42).div(1.42));
     const direct = albedo.mul(light.uSunColor).mul(wrap.mul(1.25)).mul(sun);
     const occlusion = sky.mul(0.75).add(0.25);
-    const ambient = albedo.mul(light.ambient(N)).mul(occlusion).mul(1.35);
+    const ambient = albedo.mul(light.ambient(N)).mul(occlusion).mul(1.55)
+        .add(albedo.mul(vec3(0.066, 0.048, 0.042)));
     // The outline of its coat, lit through the hair: all round when the sun is behind it.
     const grazing = saturate(dot(N, V)).oneMinus();
     const behind = saturate(dot(V, L).negate());
     const glow = pow(albedo, vec3(0.72)).mul(vec3(1.25, 1.02, 0.7));
     const rim = glow.mul(light.uSunColor).mul(pow(grazing, 3.0)).mul(behind.mul(1.05).add(0.1))
         .mul(fur.mul(0.75).add(0.25))
-        .mul(sun.mul(0.85).add(0.15));
+        .mul(sun.mul(0.58).add(0.42));
     // Thin ears and the plume's locks shine when the sun is behind them.
     const shine = glow.mul(light.uSunColor).mul(through).mul(pow(behind, 2.2).mul(0.6))
         .mul(saturate(dot(N, L).negate()).mul(0.6).add(0.4))
@@ -123,7 +124,9 @@ function createFurMaterial(light) {
     // The eyes: the sun's glint, and a catchlight from the sky over the viewer's shoulder.
     const glint = pow(saturate(dot(reflect(V.negate(), N), L)), 70).mul(light.uSunColor).mul(2.2).mul(sun);
     const catchlight = pow(saturate(dot(N, normalize(V.add(vec3(0, 0.55, 0))))), 64).mul(0.5);
-    const wet = glint.add(vec3(catchlight)).mul(eye);
+    // A soft sky reflection behind a small bright catchlight keeps the eyes legible in shade.
+    const skyGlint = pow(saturate(dot(N, normalize(V.add(vec3(-0.25, 0.35, 0.1))))), 132);
+    const wet = glint.add(vec3(catchlight.mul(0.44))).add(vec3(1.8, 1.56, 1.21).mul(skyGlint)).mul(eye);
     const lit = direct.add(ambient).add(rim).add(shine).add(wet)
         // The grove's warm light on it, in a fever.
         .add(glow.mul(light.uSunColor).mul(light.uWarmth.mul(0.03)));
@@ -159,7 +162,7 @@ function createShade() {
     material.polygonOffsetFactor = -2;
     material.polygonOffsetUnits = -2;
     const d = length(uv().sub(vec2(0.5)).mul(2));
-    const a = float(1).sub(smoothstep(0.25, 1.0, d)).mul(alpha);
+    const a = float(1).sub(smoothstep(0.14, 1.0, d)).mul(alpha);
     material.fragmentNode = vec4(vec3(0.03, 0.018, 0.01), a);
     const geometry = new THREE.PlaneGeometry(1, 1);
     geometry.rotateX(-Math.PI / 2);
@@ -419,7 +422,7 @@ export function* createSquirrelSteps({
             scratch.m.makeBasis(scratch.to, n, scratch.fwd);
             shade.mesh.quaternion.setFromRotationMatrix(scratch.m);
             shade.mesh.scale.set(0.11 * scale, 1, 0.2 * scale);
-            shade.alpha.value = 0.42 * Math.exp(-Math.max(0, pose.lift) * 5);
+            shade.alpha.value = 0.66 * Math.exp(-Math.max(0, pose.lift) * 5);
         },
         dispose() {
             mixer.stopAllAction();
