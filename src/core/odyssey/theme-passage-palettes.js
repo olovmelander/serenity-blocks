@@ -9,7 +9,7 @@
  */
 export const ODYSSEY_THEME_PASSAGE_PALETTES = Object.freeze({
     'aether-tides': ['#9ec4ee', '#688acb', '#b4517a', '#442d5a', 0.41],
-    'astral-weave': ['#a2bce9', '#415776', '#746199', '#23283e', 0.33],
+    'astral-weave': ['#8fcbec', '#6a639d', '#3a7f97', '#282940', 0.35],
     aurora: ['#7cac9b', '#2a565d', '#843f5e', '#0d1d27', 0.3],
     bioluminescence: ['#6be1f4', '#2d9bb5', '#566fa1', '#203d63', 0.46],
     'black-hole': ['#fae9d7', '#c77a3a', '#4d618f', '#16101a', 0.41],

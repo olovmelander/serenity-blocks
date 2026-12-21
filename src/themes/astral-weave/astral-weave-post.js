@@ -171,7 +171,7 @@ export class AstralWeavePost {
             // ── Impact fringe: split the channels radially from the heart, only while it rings ──
             const S0 = sceneColor.sample(st).toVar();
             const S = vec3(S0.rgb).toVar();
-            // The sky wrote its gas density into alpha (every other part adds with alpha 0).
+            // Alpha is gas density plus the coverage of the brightest inlays and cut stone.
             const gas = clamp(S0.a, 0.0, 1.0);
             const fromHeart = st.sub(this.uHeart);
             const fringe = this.uKick.mul(0.007).mul(float(1.0).sub(calm));
@@ -186,7 +186,7 @@ export class AstralWeavePost {
 
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(awMax3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.2).add(m.mul(0.2))).div(m));
+            const clipped = S.mul(min(m, float(0.15).add(m.mul(0.10))).div(m));
             S.assign(mix(S, clipped, calm.mul(0.9)));
 
             // ── Bloom ──
@@ -194,7 +194,7 @@ export class AstralWeavePost {
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
                 B = vec3(bt.sample(st).rgb).mul(float(1.0).add(this.uBloomBoost.mul(0.5)))
-                    .mul(float(1.0).sub(calm.mul(0.86)));
+                    .mul(float(1.0).sub(calm.mul(0.93)));
                 // The weave's light scatters in the gas: the bloom is a glow in empty space and
                 // lights the nebula where the nebula is, so cusps, fronts and the iris light the sky.
                 B = B.mul(gas.mul(GAS_SCATTER).add(1.0));
@@ -212,7 +212,7 @@ export class AstralWeavePost {
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = st.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.5, 1.05, length(cv.mul(1.55)));
-            T.mulAssign(float(1.0).sub(vig.mul(0.34)));
+            T.mulAssign(float(1.0).sub(vig.mul(0.39)));
 
             // ── Encode, then finish in display space ──
             const D = vec3(renderOutput(vec4(clamp(T, 0.0, 1.0), 1.0), THREE.NoToneMapping).rgb).toVar();

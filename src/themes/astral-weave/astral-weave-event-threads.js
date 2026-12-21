@@ -14,6 +14,8 @@ import { uploadUsed } from '../shared/instance-upload.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
 const TAU = Math.PI * 2;
+const STITCH_DEPTH = 0.06;
+const HANDOVER_SECONDS = 0.62;
 const { sin, cos, PI } = Math;
 const bounded = (x, low, high) => Math.max(low, Math.min(high, x));
 const STITCHES = {
@@ -40,6 +42,14 @@ const STITCHES = {
         const angle = a + 0.085 * sin(a * 5);
         return [cos(angle) * radius, sin(angle) * radius];
     },
+    // A hollow lancet, a cut link, a scalloped veil and the swept tip of a flight feather.
+    lancet: (t) => {
+        const a = TAU * t;
+        return [0.5 - 0.5 * cos(a), sin(a) * (0.25 + 0.75 * sin(a) ** 2)];
+    },
+    broken: (t) => [0.08 + 0.8 * sin(PI * t), 0.91 * sin(TAU * t) + 0.43 * (t - 0.5)],
+    veil: (t) => [sin(PI * t) * (0.72 + 0.22 * cos(6 * PI * t)), 2 * t - 1],
+    plume: (t) => [t, sin(PI * t) * (0.65 + 0.24 * sin(PI * t)) + 0.12 * sin(TAU * t)],
     wing: (t) => [2 * t - 1, 0.61 * sin(t * PI) - 0.34 * sin(t * TAU) + 0.36 * t],
 };
 const stitchNames = Object.keys(STITCHES);
@@ -140,15 +150,24 @@ export function createEventThreads(shared, quality = 'High') {
     material.vertexNode = Fn(() => {
         const index = positionGeometry.x.mul(segments).add(0.5).floor().toInt();
         const stitch = textureLoad(atlas, ivec2(index, pose.w.add(0.5).toInt())).toVar();
-        const dir = axis.xy.toVar();
+        // The same spline grows, lifts and settles as it is stitched. A loose end
+        // folds in the opposite direction. With reduced motion all poses are held.
+        const age = clamp(shared.uTime.sub(life.x).mul(life.y), 0, 1).toVar();
+        const rise = smoothstep(0, 0.46, age);
+        const recoil = smoothstep(0.47, 1, age);
+        const loose = clamp(life.w.negate(), 0, 1);
+        const lean = rise.sub(1).mul(0.16).sub(recoil.mul(loose).mul(0.42)).mul(motion);
+        const dir = axis.xy.add(vec2(axis.y.negate(), axis.x).mul(lean)).toVar();
         const up = vec2(dir.y.negate(), dir.x).toVar();
         const xAxis = dir.mul(axis.z).toVar();
-        const yAxis = up.mul(axis.w).toVar();
+        const spread = mix(float(1), rise.mul(0.35).add(0.65).sub(recoil.mul(loose).mul(0.55)), motion);
+        const yAxis = up.mul(axis.w).mul(spread).toVar();
         const point = pose.xy.add(xAxis.mul(stitch.x)).add(yAxis.mul(stitch.y)).toVar();
         const tangent = xAxis.mul(stitch.z).add(yAxis.mul(stitch.w));
-        const width = shared.uPxScale.mul(life.z);
-        const next = vec3(point.add(tangent), pose.z);
-        return awRibbonClip(vec3(point, pose.z), next, positionGeometry.y, width, shared.uViewport);
+        const contour = positionGeometry.x.mul(PI).sin().max(0);
+        const width = shared.uPxScale.mul(life.z).mul(contour.mul(0.72).add(0.77));
+        const next = vec3(point.add(tangent), STITCH_DEPTH);
+        return awRibbonClip(vec3(point, STITCH_DEPTH), next, positionGeometry.y, width, shared.uViewport);
     })();
     material.outputNode = Fn(() => {
         const u = clamp(uv().x, 0, 1).toVar();
@@ -165,7 +184,7 @@ export function createEventThreads(shared, quality = 'High') {
         const coda = clamp(trim.negate(), 0, 1).mul(motion);
         const on = smoothstep(0, 0.105, age).mul(afterglow).mul(taper).mul(mix(float(1), slip, coda))
             .toVar();
-        const core = exp(across.mul(across).mul(-15)).toVar();
+        const core = exp(across.mul(across).mul(-19)).toVar();
         const silk = exp(across.mul(across).mul(-3.2)).sub(0.041).max(0);
         const tip = exp(behind.mul(behind).mul(-260)).mul(motion).toVar();
         const tint = vertexStage(ink).toVar();
@@ -180,9 +199,16 @@ export function createEventThreads(shared, quality = 'High') {
         const glint = u.sub(0.935).mul(72).pow2().negate()
             .exp()
             .mul(couch);
-        const shine = core.mul(0.74).add(silk.mul(0.28)).mul(behind.max(0).mul(-0.34).exp()).mul(stitches);
-        const radiance = tint.rgb.mul(shine).add(vec3(2.3, 1.77, 1.43).mul(core).mul(tip.add(glint)));
-        return vec4(radiance.mul(tint.a).mul(on).mul(light).mul(shared.uFade), 0);
+        const gleam = exp(u.sub(age.mul(1.89)).add(0.53).pow2().mul(-255)).mul(motion);
+        const edge = exp(across.sub(0.49).pow2().mul(-88)).mul(couch).mul(0.35);
+        const shine = core.mul(0.84).add(silk.mul(0.28)).mul(stitches).add(edge)
+            .mul(behind.max(0).mul(-0.27).exp());
+        const radiance = tint.rgb.mul(shine).add(vec3(2.3, 1.77, 1.43).mul(core).mul(tip.add(glint).add(gleam)));
+        // pose.z holds the first instant of the crossfade to a perfect clear.
+        const handover = vertexStage(smoothstep(0, HANDOVER_SECONDS, shared.uTime.sub(pose.z)));
+        const gain = on.mul(light).mul(shared.uFade).mul(handover.oneMinus());
+        // Slight occlusion within the stroke keeps it visible over the hot fans.
+        return vec4(radiance.mul(tint.a).mul(gain), silk.mul(gain).mul(0.49));
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = material.name;
@@ -220,9 +246,9 @@ export function createEventThreads(shared, quality = 'High') {
         const dx = vertical ? s : c * side;
         const dy = vertical ? -c * side : s;
         const off = slot * STRIDE;
-        data.set([px, py, 0.06, stitchNames.indexOf(shape), dx, dy, w * scale, h * scale * side,
-            time + delay, 1 / seconds, thickness, couch, ...hue, power], off);
         ends[slot] = time + delay + seconds;
+        data.set([px, py, ends[slot], stitchNames.indexOf(shape), dx, dy, w * scale, h * scale * side,
+            time + delay, 1 / seconds, thickness, couch, ...hue, power], off);
         priority[slot] = rank;
         dirty = true;
     }
@@ -266,8 +292,9 @@ export function createEventThreads(shared, quality = 'High') {
                 stitch('fall', 0, 0, 0.37, 0.95, -0.19, INK.ice, 1.08, 0, 0.94, 5.2);
                 stitch('fall', 0.13, -0.06, 0.37, 0.73, -0.28, INK.cyan, 0.65, 0.045, 0.96);
                 stitch('petal', -0.05, -0.68, 0.55, 0.26, 0.56, INK.pearl, 0.9, 0.24, 0.78);
+                stitch('arc', 0, -0.62, 0.64, -0.18, 0, INK.cyan, 1.16, 0.22, 0.75, 4.9, 0.36);
             } else {
-                stitch('shuttle', 0, 0, 0.95, 0.28, 0.26, INK.cyan, 0.92, 0, 0.84);
+                stitch('shuttle', 0, 0, 0.95, 0.31, 0.26, side < 0 ? INK.pink : INK.cyan, 1.11, 0, 0.91, 4.8);
             }
         });
     }
@@ -277,6 +304,11 @@ export function createEventThreads(shared, quality = 'High') {
         stage(time, 3, cleared ? 0.03 : -0.17, cleared ? 0.34 : 0.23, cleared ? 0 : side, (stitch) => {
             stitch('spiral', 0, 0, 0.98, 0.74, 0.38, INK.violet, 1.35, 0, 1.75, 5.4);
             stitch('spiral', 0, 0, 0.75, 0.59, 0.83, INK.pink, 0.82, 0.09, 1.72);
+            if (cleared) {
+                for (let i = 0; i < 3; i++) {
+                    stitch('quill', 0, 0, 0.97, 0.88, 2.094 * i, INK.ice, 1.07, 0.06 * i, 1.74, 4.3, 0.53);
+                }
+            } else stitch('arc', 0, 0, 0.81, 0.92, 0.27, INK.ice, 0.88, 0.17, 1.4, 3.5, 0.69);
         });
     }
 
@@ -284,11 +316,29 @@ export function createEventThreads(shared, quality = 'High') {
         stage(time, 4, 0.02, 0.48, 0, (stitch) => {
             stitch('helix', 0, 0, 0.22, 0.99, 0.12, INK.gold, 1.4, 0, 2.15, 5.8);
             stitch('helix', 0, 0, -0.22, 0.99, 0.12, INK.pearl, 0.95, 0.07, 2.15);
+            for (let i = -1; i < 2; i++) {
+                stitch('lancet', -0.35, i * 0.54, 0.7, 0.12, 0.1, INK.cyan, 0.95, 0.33 + i * 0.15, 1.94, 3.9);
+            }
+        });
+    }
+
+    function breakChain(time) {
+        stage(time, 3, 0.09, 0.27, 0, (stitch) => {
+            stitch('broken', 0.05, 0.03, 0.97, 0.55, -0.37, INK.silver, 0.95, 0, 1.45, 4.5, -1);
+            stitch('broken', -0.05, -0.03, -0.97, 0.55, -0.37, INK.mauve, 1.06, 0.06, 1.46, 4.3, -1);
         });
     }
 
     function perfect(time) {
-        stage(time, 6, 0.02, 0.5, 0, (stitch) => {
+        // The verdict can arrive a few frames after the clear. Let the old
+        // fans recede under the compass without speeding up their bright tips.
+        for (let i = 0; i < occupied; i++) {
+            if (priority[i] >= 6 || ends[i] <= time + HANDOVER_SECONDS) continue;
+            data[i * STRIDE + 2] = time;
+            ends[i] = time + HANDOVER_SECONDS;
+            dirty = true;
+        }
+        stage(time, 6, -0.1, 0.455, 0, (stitch) => {
             // Four long, swept compass points, bound with dashed gold thread.
             // Start them clear of the hub; its light belongs to the rim peg.
             for (let i = 0; i < 4; i++) {
@@ -306,6 +356,14 @@ export function createEventThreads(shared, quality = 'High') {
             stitch('arc', 0, 0, 0.66, 0.56, 0.31, INK.gold, 0.87, 0.31, 2.7, 3.5, 0.91);
             stitch('arc', 0, 0, 0.54, 0.46, 3.67, INK.ice, 0.76, 0.45, 2.63, 3.2, 0.78);
             stitch('arc', 0, 0, 0.17, 0.17, 1.31, INK.pearl, 1.05, 0.51, 2.62, 3.8, 0.32);
+            if (capacity >= 48) {
+                // A second, offset compass opens between the four cardinal points.
+                for (let i = 0; i < 4; i++) {
+                    const a = i * (PI / 2) + 1.07;
+                    stitch('lancet', 0, 0, 0.85, 0.11, a, i % 2 ? INK.pink : INK.cyan, 1.16, 0.38, 3.03, 4.6);
+                    stitch('quill', 0, 0, 0.94, 0, a, INK.pearl, 1.12, 0.22, 3.25, 4.2, 0.64);
+                }
+            }
         });
     }
 
@@ -314,7 +372,7 @@ export function createEventThreads(shared, quality = 'High') {
         const y = bounded(meanY, -0.60, 0.58);
         if (cue.perfect) perfect(time);
         else if (count === 4) {
-            stage(time, 4, 0.06, 0.49, 0, (stitch) => {
+            stage(time, 4, -0.125, 0.43, 0, (stitch) => {
                 for (let i = 0; i < 4; i++) {
                     const a = -0.84 + i * 0.55 + sin(i * 2.2) * 0.055;
                     const reach = 1.16 + 0.22 * cos(i * 1.8 + 1.4);
@@ -323,6 +381,9 @@ export function createEventThreads(shared, quality = 'High') {
                     const hue = i % 2 ? INK.gold : INK.pink;
                     stitch('quill', -0.45, peg, reach, 0.39, a, hue, 1.04, delay, 2.24, 4.15, 0.48);
                     stitch('quill', -0.45, peg, reach * 0.96, -0.17, a, INK.pearl, 0.74, 0.12 + delay, 2.05, 3.2, 0.93);
+                    if (capacity >= 48) {
+                        stitch('plume', -0.45, peg, reach * 0.91, 0.12, a, INK.gold, 0.9, 0.08 + delay, 2.18, 5);
+                    }
                 }
             });
         } else if (!cue.twist && !cue.b2b && cue.cascade <= 1) {
@@ -330,7 +391,14 @@ export function createEventThreads(shared, quality = 'High') {
                 for (let i = 0; i < count; i++) {
                     const a = 0.26 + (i - (count - 1) * 0.5) * 0.44;
                     const hue = (i + (side > 0 ? 1 : 0)) % 2 ? INK.pink : INK.cyan;
-                    stitch(i === 1 ? 'feather' : 'whisker', 0, 0, 0.94, 0.32, a, hue, 1.1, i * 0.07, 1.4, 4.8);
+                    // One bow, two crossing blades, or three fanned petals.
+                    const shape = ['whisker', 'feather', 'lancet'][count - 1];
+                    const delay = i * 0.07;
+                    const start = count === 3 ? -0.77 : 0;
+                    const width = count === 3 ? 1.67 : 0.94;
+                    const bend = count === 3 ? 0.13 : 0.34 * (1 - 2 * i);
+                    stitch(shape, start, 0, width, bend, a, hue, 1.25, i * 0.07, 1.45, 5.2);
+                    stitch('quill', -0.77, -0.16, 1.56, bend * 0.61, a, INK.pearl, 0.85, 0.09 + delay, 1.37, 3.3, 0.72);
                 }
             });
         }
@@ -340,8 +408,10 @@ export function createEventThreads(shared, quality = 'High') {
                 for (let i = 0; i < waves; i++) {
                     const x = i * 0.09 - 0.15;
                     const yOffset = 0.52 - i * 0.23;
+                    const delay = 0.19 + i * 0.105;
                     const hue = i % 2 ? INK.ice : INK.cyan;
                     stitch('whisker', x, yOffset, 0.81 - i * 0.045, -0.47, -0.46, hue, 1.13, i * 0.105, 1.64, 4.5);
+                    stitch('fall', x + 0.31, yOffset - 0.31, 0.45, 0.47, 0.16, INK.ice, 0.82, delay, 1.33, 3.6, 0.69);
                 }
             });
         }
@@ -352,9 +422,14 @@ export function createEventThreads(shared, quality = 'High') {
     function combo(time, count) {
         if (count < 2) return;
         const side = count % 2 ? 1 : -1;
-        stage(time, 3, 0.34, 0.26 + Math.min(0.13, count * 0.018), side, (stitch) => {
+        stage(time, 3, 0.07, 0.26 + Math.min(0.13, count * 0.018), side, (stitch) => {
             stitch('chain', 0, 0, 0.97, 0.39, 0.49, INK.gold, 1.3, 0, 1.82, 5.1);
             stitch('chain', 0, 0, 0.83, 0.29, 0.49, INK.pink, 0.73, 0.12, 1.72);
+            const links = Math.min(7, count);
+            for (let i = 0; i < links; i++) {
+                const a = 0.24 + (i * PI) / (links + 1);
+                stitch('petal', 0, 0, 0.87, 0.125, a, INK.pearl, 0.95, 0.09 + i * 0.048, 1.71, 3.7, 0.44);
+            }
         });
     }
 
@@ -363,6 +438,10 @@ export function createEventThreads(shared, quality = 'High') {
             // The spine rises beside the dial. Each barb takes its root from
             // that exact curve and points up the rim as the new level arrives.
             const tilt = 1.43;
+            if (capacity >= 32) {
+                stitch('veil', -0.5, 0, 0.21, 0.82, -0.13, INK.violet, 0.97, 0.08, 2.67, 5.3);
+                stitch('lancet', -0.39, -0.79, 1.69, 0.13, tilt, INK.ice, 1.12, 0.21, 2.57, 3.8, 0.55);
+            }
             const reach = 1.66;
             const bend = 0.43;
             stitch('quill', -0.35, -0.86, reach, bend, tilt, INK.pearl, 1.07, 0, 2.7, 3.95, 0.35);
@@ -389,17 +468,23 @@ export function createEventThreads(shared, quality = 'High') {
             stage(time, 2, -0.21, 0.28 + weight * 0.11, 0, (stitch) => {
                 stitch('quill', 0.82, 0.58, 1.41, 0.26, -2.58, INK.rust, 1.08, 0, 1.39, 4.5);
                 stitch('quill', 0.55, -0.49, 1.14, -0.27, 2.48, INK.gold, 0.83, 0.12, 1.3, 3.4, 0.69);
+                for (let i = 0; i < 3; i++) {
+                    stitch('lancet', 0.88, 0.04, 1.69, 0.11, PI + (i - 1) * 0.41, INK.rust, 1.28, 0.05 * i, 1.32, 4.77);
+                }
             });
         } else if (kind === 'counter') {
             stage(time, 3, -0.15, 0.21 + weight * 0.12, side, (stitch) => {
                 stitch('knot', 0, 0, 0.90, 0.90, 0.64, INK.silver, 1.2, 0, 1.68, 5.1);
                 stitch('knot', 0, 0, 0.74, 0.74, 0.72, INK.cyan, 0.79, 0.11, 1.57, 3.1, 0.65);
+                stitch('arc', 0, 0, 0.93, 0.93, PI / 2, INK.ice, 1.17, 0.06, 1.77, 5, 0.26);
+                stitch('arc', 0, 0, 0.93, 0.93, -PI / 2, INK.gold, 1.13, 0.15, 1.62, 4.1, 0.54);
             });
         } else if (kind === 'outgoing') {
             stage(time, 2, 0.21, 0.33 + weight * 0.13, side, (stitch) => {
                 stitch('quill', -0.77, -0.28, 1.7, -0.32, 0.39, INK.gold, 1.24, 0, 1.07, 4.6);
                 stitch('quill', -0.62, -0.36, 1.62, -0.41, 0.46, INK.pearl, 0.89, 0.06, 1.14, 3.6, 0.64);
                 stitch('quill', -0.44, -0.39, 1.28, -0.39, 0.5, INK.rust, 0.71, 0.1, 1.08, 3.3, 0.48);
+                stitch('lancet', 0.11, -0.09, 0.9, 0.17, 0.51, INK.gold, 1.24, 0.19, 1.2, 4.8);
             });
         }
     }
@@ -414,14 +499,16 @@ export function createEventThreads(shared, quality = 'High') {
                 const y = 0.23 - i * 0.105;
                 const hue = i === 1 ? INK.silver : INK.mauve;
                 const tilt = -0.07 - i * 0.09;
-                stitch('looseEnd', x, y, 0.34 + i * 0.1, 0.71, tilt, hue, 0.71, i * stagger, duration, 3.6, -1);
+                const delay = i * stagger;
+                stitch('looseEnd', x, y, 0.34 + i * 0.1, 0.71, tilt, hue, 0.85, i * stagger, duration, 4.4, -1);
+                stitch('fall', x, y - 0.4, 0.51, 0.59, tilt, INK.violet, 0.51, 0.22 + delay, duration - 0.25, 4, -1);
             }
         });
     }
 
     function milestone(time, kind) {
         if (kind === 'goal') {
-            stage(time, 5, 0.16, 0.35, 0, (stitch) => {
+            stage(time, 5, -0.11, 0.35, 0, (stitch) => {
                 const tilt = 0.25;
                 stitch('blossom', 0, 0, 0.89, 0.89, tilt, INK.pink, 1.03, 0, 2.77, 3.8, 0.36);
                 stitch('blossom', 0, 0, 0.58, 0.58, tilt + 0.11, INK.gold, 0.88, 0.18, 2.64, 3.2, 0.84);
@@ -430,10 +517,11 @@ export function createEventThreads(shared, quality = 'High') {
                     const x = 0.12 * cos(a - 0.25);
                     const y = 0.12 * sin(a - 0.25);
                     stitch('quill', x, y, 0.77, 0.23, a, INK.pearl, 0.77, i * 0.074, 2.47, 3.1, 0.76);
+                    stitch('petal', 0, 0, 0.8, 0.33, a, INK.gold, 0.86, 0.1 + i * 0.067, 2.59, 4.25);
                 }
             });
         } else if (kind === 'victory') {
-            stage(time, 5, 0.28, 0.46, 0, (stitch) => {
+            stage(time, 5, -0.17, 0.51, 0, (stitch) => {
                 // Joined at the innermost root: the crest carries the eye out
                 // and up, with the shorter feathers cooling to violet behind.
                 const hues = [INK.pearl, INK.cyan, INK.ice, INK.violet, INK.pink];
@@ -448,6 +536,13 @@ export function createEventThreads(shared, quality = 'High') {
                     const width = 3.9 - i * 0.16;
                     const couch = i % 2 ? 0.64 : 0.31;
                     stitch('wing', rootX, y, reach, bend, angle, hues[i], power, delay, 3.25, width, couch);
+                    const fan = 0.86 - i * 0.27;
+                    const length = 1.49 + 0.22 * cos(i * 1.22);
+                    stitch('plume', -0.82, -0.15, length, 0.27, fan, hues[i], 1.21, delay * 0.8, 3.6, 5.1);
+                    if (capacity >= 48) {
+                        stitch('lancet', -0.82, -0.15, length, 0.12, fan, INK.gold, 1.12, delay + 0.1, 3.4, 4, 0.25);
+                        stitch('plume', -0.82, -0.15, length, -0.21, fan, INK.pearl, 0.8, delay + 0.2, 3.25, 3.6, 0.66);
+                    }
                 }
             });
         } else if (kind === 'round') {
@@ -459,6 +554,8 @@ export function createEventThreads(shared, quality = 'High') {
                 stitch('quill', 0.12, 0.65, 1.02 - lift, 0.04, -2.19, INK.silver, 0.75, 0.09, 2.14, 3.4, 0.89);
                 stitch('quill', 0.12, 0.65, 1.02 - lift, -0.04, -0.96, INK.silver, 0.75, 0.14, 2.14, 3.4, 0.89);
                 stitch('arc', 0.12, -0.057 + lift * 0.82, 0.65, 0.39, PI, INK.gold, 1.02, 0.25, 2.13, 3.8, 0.27);
+                stitch('arc', 0.12, -0.19 + lift * 0.82, 0.58, 0.105, 0, INK.pearl, 0.97, 0.21, 2.08);
+                stitch('lancet', 0.12, 0.63, 0.64, 0.18, -PI / 2, INK.ice, 0.9, 0.23, 2.15);
             });
         } else if (kind === 'topout') {
             // The host can announce the final knockout after the end of the match.
@@ -470,6 +567,9 @@ export function createEventThreads(shared, quality = 'High') {
                 stitch('quill', 0.94, 0.47, 0.72, -0.07, PI + 0.45, INK.silver, 0.85, 0, 1.56, 3.55, 0.59);
                 stitch('quill', -0.27, -0.13, 0.32, 0.45, -0.79, INK.mauve, 0.96, 0.1, 1.72, 3.75);
                 stitch('quill', 0.40, 0.21, 0.3, -0.40, 2.35, INK.pearl, 0.72, 0.12, 1.68, 3.3, 0.71);
+                for (let i = 0; i < 5; i++) {
+                    stitch('quill', 0.08, 0.03, 0.59, 0.42, (i * TAU) / 5, INK.rust, 1.04, 0.18, 1.17, 4.4, -1);
+                }
             });
         } else if (kind === 'respawn') {
             const side = sequence++ % 2 ? -1 : 1;
@@ -478,6 +578,8 @@ export function createEventThreads(shared, quality = 'High') {
                 stitch('petal', -0.02, -0.09, 0.91, 0.46, 1.30, INK.cyan, 1.08, 0.12, 2.15, 4.25, 0.23);
                 stitch('petal', -0.02, -0.09, 0.58, 0.28, 1.65, INK.gold, 0.83, 0.23, 2.03, 3.3, 0.77);
                 stitch('quill', -0.13, -0.4, 0.61, 0.37, 2.56, INK.ice, 0.89, 0.28, 2.08, 3.35, 0.4);
+                stitch('petal', -0.12, -0.48, 0.95, 0.31, 0.67, INK.ice, 1.17, 0.22, 2.13);
+                stitch('petal', -0.12, -0.48, 0.94, 0.31, 2.41, INK.cyan, 1.17, 0.3, 2.13);
             });
         }
     }
@@ -487,6 +589,7 @@ export function createEventThreads(shared, quality = 'High') {
         lock,
         clear,
         combo,
+        breakChain,
         spin,
         perfect,
         levelUp,

@@ -9,13 +9,13 @@ export const ASTRAL_WEAVE_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#ffe08a',
-        O: '#c792ff',
-        T: '#66e5b0',
-        S: '#fa82b1',
-        Z: '#80a3ff',
-        J: '#ffa272',
-        L: '#7be2f5',
+        I: '#ffda72',
+        O: '#cd99ff',
+        T: '#5aebb0',
+        S: '#ff71ae',
+        Z: '#859aff',
+        J: '#ff965e',
+        L: '#63e8ff',
         GARBAGE: '#3f3f72',
     },
 
@@ -32,15 +32,15 @@ export const ASTRAL_WEAVE_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.034,
-        pulseAmplitude: 0.08,
+        pulseAmplitude: 0.05,
 
         shimmer: true,
         shimmerSpeed: 0.055,
-        shimmerIntensity: 0.13,
+        shimmerIntensity: 0.10,
 
         trails: true,
         trailLength: 0.24,
-        trailOpacity: 0.21,
+        trailOpacity: 0.17,
     },
 
     rendererOverrides: {

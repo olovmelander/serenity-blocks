@@ -201,9 +201,9 @@ export function createDust(shared, count, simulate) {
         const r2 = st.x.mul(st.x).add(st.y.mul(st.y));
         const body = exp(r2.mul(-4.5)).mul(float(1.0).sub(smoothstep(0.7, 1.0, r2)));
         const twinkle = sin(uTime.mul(vN.mul(2.6).add(0.8)).add(vS.mul(TAU))).mul(0.35).add(0.65);
-        const tint = mix(awSpectrum(vU.add(0.04), uHeat), vec3(1.0, 0.96, 0.9), clamp(vHot.mul(0.4), 0.0, 0.7));
+        const tint = mix(awSpectrum(vU.add(0.04), uHeat), vec3(1.0, 0.96, 0.9), clamp(vHot.mul(0.19), 0.0, 0.44));
         // The streak spreads the same light over more pixels.
-        const k = body.mul(twinkle).mul(vHot.mul(0.8).add(0.34)).div(vStretch.mul(0.9).add(1.0))
+        const k = body.mul(twinkle).mul(vHot.mul(0.53).add(0.33)).div(vStretch.mul(0.9).add(1.0))
             .mul(uEnergy.mul(0.5).add(1.0));
         return vec4(tint.mul(k).mul(uFade).mul(uReady), 0.0);
     })();

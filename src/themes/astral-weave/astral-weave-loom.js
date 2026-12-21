@@ -140,9 +140,9 @@ const ROSETTE_HALF_PX = 5.0;
 // violet, and heat gradually reveals a copper ground with pale-gold highlights.
 const silkDye = /* @__PURE__ */ Fn(([angle, heat]) => {
     const side = cos(angle).mul(0.5).add(0.5);
-    const rose = vec3(1.0, 0.12, 0.43);
-    const violet = vec3(0.44, 0.22, 0.94);
-    const cyan = vec3(0.058, 0.91, 0.99);
+    const rose = vec3(1.0, 0.059, 0.36);
+    const violet = vec3(0.40, 0.12, 1.0);
+    const cyan = vec3(0.024, 0.84, 1.0);
     const cool = mix(mix(rose, violet, smoothstep(0.1, 0.55, side)), cyan, smoothstep(0.46, 0.87, side));
     const fire = mix(vec3(1.0, 0.27, 0.115), vec3(1.0, 0.79, 0.30), side);
     return mix(cool, fire, smoothstep(0.1, 0.9, heat));
@@ -155,11 +155,11 @@ const silkDye = /* @__PURE__ */ Fn(([angle, heat]) => {
 /** Cross threads follow fixed fractions along successive chords. At their common tangent the
  *  two families fold into the same cusp. The narrow, three-ply bands give the fabric a stitched edge. */
 function createSelvedges(shared, count, segments) {
-    const rows = count >= 132 ? 15 : 9;
+    const rows = count >= 132 ? 21 : 12;
     const geometry = awThreadGeometry(rows, Math.max(96, segments * 6), 55197);
     const material = awFxMaterial('astral-weave-selvedges');
     const {
-        uViewport, uPxScale, uK, uPhase, uSpin, uHeat, uFlow, uMood, uFade,
+        uViewport, uPxScale, uK, uPhase, uSpin, uHeat, uFlow, uMood, uFade, uDrift,
     } = shared;
     const along = positionGeometry.x;
     const th = attribute('aThread', 'vec4');
@@ -173,35 +173,42 @@ function createSelvedges(shared, count, segments) {
         const b = a.mul(uK).add(uSpin).add(uPhase);
         const first = vec2(cos(a.add(uSpin)), sin(a.add(uSpin)));
         const last = vec2(cos(b), sin(b));
-        const ripple = sin(a.mul(4.0).add(uFlow.mul(0.075)).add(offset.mul(5.0)));
-        const t = tangent.add(offset.mul(0.31)).add(ply.mul(0.006)).add(ripple.mul(0.018)).clamp(0.02, 0.98);
-        const bow = sin(t.mul(PI)).mul(length(last.sub(first))).mul(-0.07);
-        return vec3(mix(first, last, t), bow);
+        // Tilt the braid around its tangent. The plies trade places in projection,
+        // catch a rim of light on the near turn and vanish behind the next fold.
+        const wave = a.mul(5).sub(uFlow.mul(0.21)).add(offset.mul(5));
+        const spacing = uDrift.x.mul(0.082).add(0.33);
+        const t = tangent.add(offset.mul(spacing)).add(ply.mul(0.013).mul(cos(wave)))
+            .add(sin(wave).mul(0.037)).clamp(0.02, 0.98);
+        const bow = sin(t.mul(PI)).mul(length(last.sub(first)));
+        const rise = sin(a.mul(3).add(uFlow.mul(0.15)).add(offset.mul(6)));
+        return vec3(mix(first, last, t), bow.mul(rise.mul(0.093).sub(0.047)));
     };
     material.vertexNode = awRibbonClip(
         curveAt(along),
         curveAt(along.add(0.001)),
         positionGeometry.y,
-        uPxScale.mul(3.2),
+        uPxScale.mul(4.1),
         uViewport,
     );
     material.colorNode = Fn(() => {
         const st = uv().clamp(0.0, 1.0);
         const ang = st.x.mul(TAU);
         const cross = st.y.mul(2.0).sub(1.0);
-        const section = exp(cross.mul(cross).mul(-12.0));
+        const section = exp(cross.mul(cross).mul(-22)).add(exp(cross.mul(cross).mul(-4)).mul(0.14));
         const centre = float(1.0).sub(abs(vertexStage(ply)));
         // Long shifting silk highlights break up the numerical symmetry of the curve.
         const sheen = sin(ang.mul(5.0).add(vertexStage(bundle)).sub(uFlow.mul(0.16))).mul(0.5).add(0.5);
-        const nap = sin(ang.mul(count * 0.5)).mul(0.16).add(0.84);
+        const nap = sin(ang.mul(count * 0.5)).mul(0.15).add(0.85);
+        const glimmer = smoothstep(0.88, 1, cos(ang.mul(3).sub(uFlow.mul(0.32)).add(vertexStage(bundle))));
+        const eye = exp(cross.pow2().mul(-8)).mul(glimmer).mul(centre);
         const open = smoothstep(0.0, 0.015, st.x).mul(smoothstep(0.0, 0.015, float(1.0).sub(st.x)));
-        const gain = section.mul(sheen.mul(sheen).mul(0.85).add(0.20)).mul(centre.mul(0.6).add(0.4))
+        const gain = section.mul(sheen.mul(sheen).mul(0.92).add(0.26)).mul(centre.mul(0.6).add(0.4))
             .mul(nap).mul(open)
             .mul(smoothstep(0.1, 1.75, uK))
             .mul(uMood.weave)
             .mul(uFade);
-        const tint = mix(silkDye(ang, uHeat), vec3(1.0, 0.88, 0.84), centre.mul(sheen).mul(0.23));
-        return vec4(tint.mul(gain), 0.0);
+        const tint = mix(silkDye(ang, uHeat), vec3(1.0, 0.83, 0.67), centre.mul(glimmer).mul(0.64));
+        return vec4(tint.mul(gain).mul(eye.mul(2.4).add(1)), 0.0);
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = material.name;
@@ -214,13 +221,15 @@ export function createRosette(shared, count, segments) {
     const geometry = awThreadGeometry(count, segments, 4242);
     const material = awFxMaterial('astral-weave-rosette');
     const {
-        uTime, uViewport, uPxScale, uLoomPx, uK, uPhase, uSpin, uHeat, uEnergy, uPluck, uFade, uFlow, uMood,
+        uTime, uViewport, uPxScale, uLoomPx, uK, uPhase, uSpin, uHeat, uEnergy, uPluck, uFade, uFlow, uMood, uDrift,
     } = shared;
     const th = attribute('aThread', 'vec4');
     const t = positionGeometry.x;
     const side = positionGeometry.y;
 
-    const base = th.x.mul(TAU);
+    // Vary the spacing within each six-thread ribbon while keeping every peg in order.
+    const ribPhase = th.x.mul((count * TAU) / 6);
+    const base = th.x.mul(TAU).add(sin(ribPhase).mul(uDrift.x.mul(0.25).add(0.42)).mul(TAU / count));
     const a = base.add(uSpin);
     const b = base.mul(uK).add(uSpin).add(uPhase);
     const A = vec2(cos(a), sin(a));
@@ -251,10 +260,10 @@ export function createRosette(shared, count, segments) {
             ring = ring.add(wave.mul(weight).mul(exp(tau.mul(-2.6))));
         }
         // A slow common billow lets each hank lift as one piece of cloth.
-        const billow = sin(base.mul(4.0).sub(uFlow.mul(0.067)).add(tt.mul(3.5)));
+        const billow = sin(base.mul(4.0).sub(uFlow.mul(0.122)).add(tt.mul(3.5)));
         const lift = arch.mul(len).mul(billow);
-        const flat = A.add(chord.mul(tt)).add(nrmC.mul(ring.mul(0.026).add(lift.mul(0.011))));
-        const bow = arch.mul(len).mul(th.y.mul(0.075).add(0.028)).negate().add(lift.mul(0.047));
+        const flat = A.add(chord.mul(tt)).add(nrmC.mul(ring.mul(0.026).add(lift.mul(uDrift.y.mul(0.016).add(0.025)))));
+        const bow = arch.mul(len).mul(th.y.mul(0.037).add(0.048)).negate().add(lift.mul(0.087));
         return vec3(flat, bow.add(ring.mul(0.02)));
     };
     material.vertexNode = awRibbonClip(
@@ -282,15 +291,18 @@ export function createRosette(shared, count, segments) {
         const core = exp(edge.mul(edge).div(-0.69));
         const halo = exp(yPx.mul(yPx).div(-8.5)).mul(0.17);
         const body = core.add(halo).mul(rib.mul(1.20).add(0.93));
-        const shimmer = sin(tt.mul(19.0).add(vTh.z.mul(40.0)).add(uTime.mul(0.5))).mul(0.18).add(0.82);
+        const roll = cos(vTh.x.mul(6 * TAU).add(tt.mul(7)).sub(uFlow.mul(0.36)));
+        const glint = smoothstep(0.61, 1, roll);
+        const shimmer = sin(tt.mul(19.0).add(vTh.z.mul(40.0)).add(uTime.mul(0.5))).mul(0.14).add(0.77)
+            .add(glint.mul(0.39));
         const ends = smoothstep(0.0, 0.02, tt).mul(smoothstep(0.0, 0.02, float(1.0).sub(tt)));
         // Each chord touches the envelope at t = 1 / (1 + k): the thread is brightest there, so the
         // figure reads as luminous petals and the long spans stay quiet silk.
         const touch = tt.sub(clamp(float(1.0).div(max(uK.add(1.0), 1.0)), 0.0, 1.0));
-        const petal = exp(touch.mul(touch).mul(-22.0)).mul(1.05).add(0.26);
-        const k = body.mul(shimmer).mul(petal).mul(0.15).mul(uEnergy.mul(0.45).add(1.0))
+        const petal = exp(touch.mul(touch).mul(-23.0)).mul(1.13).add(0.20);
+        const k = body.mul(shimmer).mul(petal).mul(0.19).mul(uEnergy.mul(0.45).add(1.0))
             .toVar();
-        k.mulAssign(vGlow.mul(7.0).add(1.0));
+        k.mulAssign(vGlow.min(1.5).mul(4.8).add(1.0));
 
         // Beads of light on a third of the threads, two to a thread, drifting along it. uFlow is
         // the world's clock run faster by the weave's energy (integrated, so a change of pace
@@ -311,9 +323,13 @@ export function createRosette(shared, count, segments) {
         }
 
         const dyeAngle = vTh.x.mul(TAU).add(sin(uFlow.mul(0.033)).mul(0.35)).add(tt.sub(0.25).mul(0.65));
-        const tint = silkDye(dyeAngle, uHeat);
+        const dye = silkDye(dyeAngle.add(uDrift.z.mul(0.33)), uHeat);
+        const accent = mix(vec3(1.0, 0.36, 0.095), vec3(0.12, 1, 0.62), smoothstep(-0.2, 0.2, cos(dyeAngle)));
+        const tint = mix(dye, accent, glint.mul(rib.mul(0.41).add(0.16)).mul(uHeat.oneMinus()));
         // The hottest pile-ups (the caustics, the fan) burn toward white.
-        const col = mix(tint, vec3(1.0, 0.97, 0.92), clamp(vGlow.mul(0.5), 0.0, 0.7));
+        const pearl = mix(vec3(0.86, 0.32, 1.0), vec3(0.14, 0.89, 1.0), smoothstep(0.14, 0.85, vTh.x));
+        const silk = mix(tint, pearl, shared.uPearl.mul(smoothstep(0.22, 0.44, tt)).mul(0.92));
+        const col = mix(silk, vec3(1.0, 0.97, 0.92), clamp(vGlow.mul(0.5), 0.0, 0.7));
         // The mood balances the weave's glow against its sky (astral-weave-moods.js).
         return vec4(col.mul(k).mul(ends).mul(uFade).mul(uMood.weave), 0.0);
     })();
@@ -390,7 +406,7 @@ export function createWefts(shared, segments) {
     );
 
     material.colorNode = Fn(() => {
-        const st = uv();
+        const st = uv().clamp(0, 1);
         const tt = st.x;
         const yPx = st.y.mul(2.0).sub(1.0).mul(WEFT_HALF_PX);
         const vWA = vertexStage(WA);
@@ -427,9 +443,16 @@ export function createWefts(shared, segments) {
         const runner = exp(front.mul(front).mul(-160.0)).mul(exp(tc.mul(-1.2))).mul(7.0);
         const flash = exp(tc.mul(-3.4)).mul(4.5);
         const burn = cleared.mul(vWB.y);
-        k.assign(mix(k, k.mul(float(1.0).sub(smoothstep(0.3, 0.95, tc))).add(body.mul(flash.add(runner))), burn));
+        // Cascade gains can exceed one. Amplify the travelling light, never extrapolate the fade.
+        k.mulAssign(float(1).sub(smoothstep(0.3, 0.95, tc).mul(cleared)));
+        k.addAssign(body.mul(flash.add(runner)).mul(burn));
 
-        const tint = awSpectrum(vRow.div(WEFT_ROWS).mul(0.45).add(0.05).add(tt.mul(0.08)), uHeat);
+        const dye = mix(vec3(1, 0.09, 0.37), vec3(0.044, 0.77, 1), smoothstep(0.16, 0.84, tt));
+        const tint = mix(
+            dye,
+            awSpectrum(vRow.div(WEFT_ROWS).mul(0.45).add(0.05), uHeat),
+            uHeat.mul(0.6).add(0.4),
+        );
         const hot = clamp(shuttle.mul(0.2).add(burn.mul(exp(tc.mul(-2.0)))).add(fresh.mul(0.25)), 0.0, 0.85);
         const col = mix(tint, vec3(1.0, 0.95, 0.86), hot);
         return vec4(col.mul(k).mul(vStrength).mul(uFade), 0.0);
@@ -475,7 +498,7 @@ export function createWarp(shared, pairs, segments) {
     const curveAt = (tt) => {
         // Nearby anchor cables sag to opposite sides and rise out of the loom plane.
         const bow = sin(tt.mul(PI)).mul(sgn);
-        const sway = sin(a.mul(3.0).add(uFlow.mul(0.046))).mul(0.052).add(0.13);
+        const sway = sin(a.mul(3.0).add(uFlow.mul(0.087))).mul(0.132).add(0.26);
         return mix(A, B, tt).add(vec3(sin(a).negate().mul(sway), cos(a).mul(sway), 0.14).mul(bow));
     };
     // Nearer the camera the thread is out of focus: wider and softer.
@@ -503,19 +526,23 @@ export function createWarp(shared, pairs, segments) {
         const st = uv().clamp(0.0, 1.0);
         const tt = st.x;
         const vTh = vertexStage(th);
-        const vPair = vertexStage(pair);
+        // An interpolated 4 may arrive as 3.99999. Snap before choosing the braided pairs.
+        const vPair = floor(vertexStage(pair).add(0.5));
         const halfPx = mix(float(3.0), float(WARP_HALF_PX), tt.mul(tt));
         const yPx = st.y.mul(2.0).sub(1.0).mul(halfPx);
         const sigma = mix(float(0.8), float(4.2), tt.mul(tt));
         const body = exp(yPx.mul(yPx).div(sigma.mul(sigma).mul(-1.0))).div(sigma.mul(1.1).add(0.1));
         const reach = pow(float(1.0).sub(tt), float(1.2)).mul(smoothstep(0.0, 0.03, tt));
         const key = float(1.0).sub(step(0.5, vPair.sub(floor(vPair.div(4.0)).mul(4.0))));
-        const braid = exp(abs(abs(yPx).sub(1.7)).mul(-2.9)).mul(key);
-        const k = body.mul(0.066).add(braid.mul(0.13)).mul(reach).mul(uEnergy.mul(0.5).add(1.0))
+        const winding = sin(tt.mul(44).sub(uFlow.mul(0.35)).add(vPair)).mul(0.54);
+        const braid = exp(abs(yPx).sub(winding.add(1.56)).pow2().mul(-1.32)).mul(key);
+        const running = smoothstep(0.48, 1, cos(tt.mul(21).add(uFlow.mul(0.42)).sub(vPair.mul(2))));
+        const k = body.mul(0.079).add(braid.mul(0.14)).mul(running.mul(1.3).add(0.67)).mul(reach)
+            .mul(uEnergy.mul(0.5).add(1.0))
             .toVar();
         // A slow bead drifting in toward the hoop.
         const ph = fract(tt.mul(1.0).add(uTime.mul(mix(float(0.018), float(0.04), vTh.y))).add(vTh.z)).sub(0.5);
-        k.addAssign(body.mul(exp(ph.mul(ph).mul(-5200.0))).mul(reach).mul(0.6));
+        k.addAssign(body.mul(exp(ph.mul(ph).mul(-3800.0))).mul(reach).mul(1.5));
         const vAges = packedAges.map((p) => vertexStage(p));
         for (let i = 0; i < SWEEP_SLOTS; i++) {
             const vAge = vAges[i >> 2][['x', 'y', 'z', 'w'][i & 3]];
@@ -557,13 +584,14 @@ export function createHoop(shared, {
 } = {}) {
     const geometry = new THREE.RingGeometry(0.84 / HOOP_EXTENT, 1, 192);
     const material = awFxMaterial(name);
+    material.premultipliedAlpha = true;
     const {
         uPxScale, uLoomPx, uSpin, uHeat, uEnergy, uCrown, uFade, uRun, uLace,
     } = shared;
     const extent = HOOP_EXTENT * radius;
     material.vertexNode = awLoomClip(vec3(positionGeometry.xy.mul(extent), 0.0));
 
-    material.colorNode = Fn(() => {
+    material.outputNode = Fn(() => {
         const p = uv().sub(0.5).mul(2.0 * extent);
         const r = length(p).div(radius);
         const ang = atan(p.y, p.x);
@@ -584,11 +612,12 @@ export function createHoop(shared, {
         const metal = mix(vec3(0.40, 0.54, 0.86), vec3(1.0, 0.78, 0.55), light);
         const tint = mix(metal, vec3(1.0, 0.72, 0.33), uHeat).toVar();
         const enamel = vec3(0.0).toVar();
+        const backing = float(0).toVar();
         if (main) {
             // Everything the fronts and the crown light lies in the ring's band: the disc inside
             // and the corners outside skip it (a coherent branch).
-            If(abs(r.sub(1.0)).lessThan(0.14), () => {
-                const sweep = sweepGlow(shared, ang);
+            If(abs(r.sub(1.0)).lessThan(0.114), () => {
+                const sweep = sweepGlow(shared, ang).min(1.8).toVar();
                 // Graduations: 180 minor ticks, 36 major, between the hoop and its outer hairline.
                 const arc = (n) => {
                     const f = fract(ang.sub(uSpin).div(TAU).mul(n)).sub(0.5).mul(TAU / n).mul(r);
@@ -596,28 +625,45 @@ export function createHoop(shared, {
                 };
                 const minorBand = smoothstep(1.008, 1.013, r).mul(float(1.0).sub(smoothstep(1.027, 1.032, r)));
                 const majorBand = smoothstep(1.008, 1.013, r).mul(float(1.0).sub(smoothstep(1.043, 1.048, r)));
-                const ticks = arc(180).mul(minorBand).mul(0.22).add(arc(36).mul(majorBand).mul(0.5));
+                const ticks = arc(180).mul(minorBand).mul(0.29).add(arc(36).mul(majorBand).mul(0.79));
                 // Twelve lozenge-shaped setting plates. Their inner and outer tips pass through
                 // the two engraved rails, as on the face of an old astronomical instrument.
                 const sector = ang.sub(uSpin).div(TAU).mul(12.0);
-                const lateral = abs(fract(sector.add(0.5)).sub(0.5)).mul(TAU / 12);
-                const cut = lateral.div(0.018).add(abs(r.sub(0.956)).div(0.037));
-                const outline = exp(abs(cut.sub(1.0)).mul(-7.0));
-                const inset = float(1.0).sub(smoothstep(0.22, 0.68, cut));
-                const rail = line(0.955, 0.75).mul(smoothstep(0.026, 0.042, lateral));
-                const gold = vec3(1.0, 0.60, 0.29);
-                // The width of the twelve-hour rail is fixed in loom space. Tiny diagonal
-                // file cuts catch the slim bevel, with two rivets to either side of the inlay.
-                const shoulder = smoothstep(0.027, 0.038, lateral)
-                    .mul(float(1.0).sub(smoothstep(0.095, 0.113, lateral)));
-                const groove = exp(abs(fract(sector.mul(44.0).add(r.sub(0.951).mul(21.0))).sub(0.5)).mul(-6.0));
-                const tooling = line(0.95, 2.2).mul(groove).mul(shoulder).mul(0.32);
-                const rivet = vec2(lateral.sub(0.025), r.sub(0.956)).div(px.mul(1.2));
-                const setting = exp(dot(rivet, rivet).negate()).mul(0.82);
-                const frieze = outline.mul(0.8).add(rail.mul(0.25)).add(tooling).add(setting);
-                const glass = mix(vec3(0.17, 0.53, 0.58), silkDye(ang.sub(uSpin), uHeat), step(r, 0.957));
-                enamel.assign(gold.mul(frieze).mul(light.mul(0.5).add(0.5))
-                    .add(glass.mul(inset).mul(0.76)).mul(sweep.mul(1.8).add(1.0)));
+                const x = fract(sector.add(0.5)).sub(0.5).mul(TAU / 12).toVar();
+                const lateral = abs(x).toVar();
+                const y = r.sub(0.952).toVar();
+                const cut = lateral.div(0.028).add(abs(y).div(0.054)).toVar();
+                const outline = exp(cut.sub(1.0).pow2().mul(-104));
+                const inset = float(1).sub(smoothstep(0.60, 0.74, cut));
+                const rail = line(0.952, 0.83).mul(smoothstep(0.038, 0.053, lateral));
+                const gold = vec3(1.0, 0.56, 0.23);
+                const silver = vec3(0.46, 0.71, 1.0);
+                const sheen = cos(ang.mul(6).sub(uRun.mul(0.38))).mul(0.5).add(0.5).toVar();
+                // Recessed lapis chapter ring with two opposed bevels and chased shoulders.
+                const brass = mix(silver, gold, light.mul(0.61).add(sheen.mul(0.39))).toVar();
+                const ledge = line(0.995, 1.7).mul(0.31).add(line(1.055, 1.28).mul(0.35));
+                const bed = smoothstep(0.984, 0.995, r).mul(float(1).sub(smoothstep(1.054, 1.064, r)));
+                const shoulder = smoothstep(0.044, 0.053, lateral)
+                    .mul(float(1.0).sub(smoothstep(0.125, 0.15, lateral)));
+                const groove = cos(lateral.mul(344).add(y.mul(151))).mul(0.5).add(0.5);
+                const ribbon = y.sub(sin(lateral.mul(23.6)).mul(0.013));
+                const tooling = exp(ribbon.div(px.mul(1.7)).pow2().negate()).mul(shoulder).mul(groove).mul(0.41);
+                const rivet = vec2(lateral.sub(0.042), y).div(px.mul(1.65));
+                const setting = exp(dot(rivet, rivet).negate()).mul(1.38);
+                const chevron = exp(cut.sub(1.38).pow2().mul(-136)).mul(smoothstep(0.017, 0.031, lateral));
+                const frieze = outline.mul(1.18).add(rail.mul(0.27)).add(tooling).add(setting)
+                    .add(chevron.mul(0.61));
+                // Split lozenges along both axes. Opposite faces catch the passing dial light.
+                const planes = step(0, x).mul(0.33).add(step(0, y).mul(0.55));
+                const facet = mix(planes, planes.oneMinus(), sheen).mul(1.85).add(0.13);
+                const stone = mix(silkDye(ang.sub(uSpin), uHeat), brass, step(0, x.mul(y)).mul(0.51));
+                const gleam = exp(abs(y).mul(-220)).mul(sheen).mul(1.7);
+                const glass = stone.mul(facet).add(vec3(1, 0.93, 0.73).mul(gleam)).mul(inset);
+                backing.assign(max(bed, float(1).sub(smoothstep(0.94, 1.07, cut))).mul(0.79));
+                const base = vec3(0.008, 0.013, 0.049).mul(backing);
+                enamel.assign(brass.mul(frieze.add(ledge)).mul(sheen.mul(0.68).add(0.48))
+                    .add(glass).mul(sweep.mul(1.28).add(1.0))
+                    .add(base));
                 const crown = exp(angDist(ang, uSpin.add(PI * 0.5)).mul(-5.0)).mul(uCrown);
                 k.mulAssign(sweep.mul(6.0).add(crown.mul(5.0)).add(1.0));
                 k.addAssign(line(1.05, 0.8).mul(0.4).add(line(0.966, 0.7).mul(0.2)).add(ticks)
@@ -632,11 +678,17 @@ export function createHoop(shared, {
             const segment = smoothstep(-0.35, -0.16, interval);
             k.addAssign(line(0.992, 1.10).mul(segment).mul(0.61));
             k.addAssign(line(1.008, 1.7).mul(smoothstep(0.80, 0.87, interval)).mul(0.83));
+            const chase = cos(ang.mul(96).sub(uRun.mul(speed * 6)));
+            const pearls = smoothstep(0.76, 0.98, chase).mul(line(1.019, 1.47)).mul(segment);
+            k.addAssign(pearls.mul(1.36).add(line(1.03, 0.84).mul(segment).mul(0.32)));
+            const depth = smoothstep(-1, 1, sin(ang)).mul(0.73).add(0.52);
+            k.mulAssign(depth);
+            tint.assign(mix(tint, silkDye(ang.add(uRun.mul(speed)), uHeat), 0.39));
             // A back-to-back laces the gimbals with gold: they burn brighter while it lasts.
             k.mulAssign(uLace.mul(2.2).add(1.0));
             tint.assign(mix(tint, vec3(1.0, 0.8, 0.42), clamp(uLace, 0.0, 1.0)));
         }
-        return vec4(tint.mul(k).add(enamel).mul(gain).mul(uFade), 0.0);
+        return vec4(tint.mul(k).add(enamel).mul(gain).mul(uFade), backing.mul(uFade));
     })();
 
     const mesh = new THREE.Mesh(geometry, material);
@@ -713,8 +765,11 @@ const heartWire = /* @__PURE__ */ Fn(([p, turn, radius, slim, time, px]) => {
     const width = max(px.mul(0.95), 0.0012);
     const facing = smoothstep(-0.65, 0.9, q.y.div(radius));
     const profile = exp(d.div(width).mul(d.div(width)).negate()).mul(facing.mul(0.85).add(0.15));
-    const lamp = q.sub(vec2(cos(time), sin(time)).mul(radius));
-    return vec2(profile, exp(dot(lamp, lamp).mul(-19000.0)));
+    const lamp = q.sub(vec2(cos(time), sin(time)).mul(radius)).mul(vec2(1, slim));
+    const distance = dot(lamp, lamp);
+    const spark = exp(distance.mul(-15000)).mul(2.1).add(exp(distance.mul(-1200)).mul(0.21));
+    const track = dot(q.div(radius), vec2(cos(time.sub(0.39)), sin(time.sub(0.39))));
+    return vec2(profile.mul(smoothstep(0.65, 1, track).mul(1.9).add(0.65)), spark);
 }).setLayout({
     name: 'aw_heart_wire',
     type: 'vec2',
@@ -730,13 +785,13 @@ export function createFlares(shared) {
     geometry.setAttribute('aKind', new THREE.InstancedBufferAttribute(kinds, 1));
     const material = awFxMaterial('astral-weave-flares');
     const {
-        uTime, uViewport, uLoomPx, uPxScale, uSpin, uHeat, uCore, uCrown, uFade, uRun, uMood, noiseTex,
+        uTime, uViewport, uLoomPx, uPxScale, uSpin, uHeat, uCore, uCrown, uFade, uRun, uMood, uSeat, noiseTex,
     } = shared;
     const kind = attribute('aKind', 'float');
     const crownAng = uSpin.add(PI * 0.5);
     // The heart sits a little behind the weave; the crown is the peg at the top of the hoop.
-    const centre = mix(vec3(0.0, 0.0, -0.22), vec3(cos(crownAng), sin(crownAng), 0.0), kind);
-    const span = mix(float(2.3), float(1.7), kind); // quad edge, in hoop radii
+    const centre = mix(vec3(uSeat.xy, -0.22), vec3(cos(crownAng), sin(crownAng), 0.0), kind);
+    const span = mix(uSeat.z.mul(1.85), float(1.7), kind); // quad edge, in hoop radii
     const emitting = mix(float(1.0), step(0.0001, uCrown), kind);
     material.vertexNode = awSpriteClip(centre, positionGeometry.xy.mul(span).mul(uLoomPx).mul(emitting), uViewport);
     material.colorNode = Fn(() => {
@@ -749,58 +804,29 @@ export function createFlares(shared) {
         const edge = float(1.0).sub(smoothstep(0.6, 1.0, r));
         const color = vec3(0.0).toVar();
         If(vKind.lessThan(0.5), () => {
-            const tint = mix(uMood.glow, vec3(1.0, 0.47, 0.17), uHeat);
-            const halo = exp(r.mul(-7.0)).mul(0.28).add(exp(r.mul(r).mul(-102.0)).mul(0.67));
+            const tint = mix(uMood.glow, vec3(1.0, 0.47, 0.17), uHeat.mul(shared.uPearl.oneMinus()));
+            const halo = exp(r.mul(-7.0)).mul(0.19).add(exp(r.mul(r).mul(-102.0)).mul(0.41));
             color.assign(tint.mul(halo.add(rays.mul(exp(r.mul(-4.8))).mul(0.22))));
-            If(r.lessThan(0.30), () => {
-                const px = uPxScale.div(max(uLoomPx, 1.0));
-                const lean = sin(uRun.mul(0.063)).mul(0.24);
-                const a = heartWire(st, lean.add(0.52), float(0.195), float(0.31), uRun.mul(0.31), px).toVar();
-                const b = heartWire(st, lean.negate().sub(0.67), float(0.148), float(0.49), uRun.mul(-0.22), px)
+            If(r.lessThan(0.47), () => {
+                const px = uPxScale.div(max(uLoomPx.mul(uSeat.z), 1.0));
+                const lean = sin(uRun.mul(0.083)).mul(0.37);
+                const a = heartWire(st, lean.add(0.49), float(0.329), float(0.29), uRun.mul(0.45), px).toVar();
+                const b = heartWire(st, lean.negate().sub(0.72), float(0.261), float(0.52), uRun.mul(-0.37), px)
                     .toVar();
-                const gold = vec3(1.0, 0.68, 0.39);
-                color.addAssign(gold.mul(a.x.mul(0.64).add(a.y.mul(2.6)))
-                    .add(vec3(0.58, 0.88, 1.0).mul(b.x.mul(0.65).add(b.y.mul(2.1)))));
-                If(r.lessThan(0.13), () => {
-                    // A ten-sided bicone. The pavilion ends in a long point. Its facets are
-                    // indexed from the angle around the solid, so their reflected colours
-                    // move across the stone as it rolls. The girdle sits above its middle.
-                    const q = vec2(st.x.mul(1.37).sub(st.y.mul(0.09)), st.y).div(0.078).toVar();
-                    const h = q.y.sub(q.x.mul(0.15)).sub(0.13).toVar();
-                    const upper = step(0.0, h).toVar();
-                    const width = float(1.0).sub(abs(h).div(mix(float(1.24), float(0.84), upper)));
-                    const cut = width.sub(abs(q.x)).toVar();
-                    const face = smoothstep(-0.025, 0.025, cut);
-                    const arc = clamp(q.x.div(max(width, 0.001)), -0.999, 0.999).asin();
-                    const turn = sin(uRun.mul(0.16)).mul(0.53).add(upper.mul(0.23)).add(0.24);
-                    const azimuth = arc.add(turn).mul(10.0 / TAU);
-                    const plane = floor(azimuth).add(0.5).mul(TAU / 10).sub(turn)
-                        .toVar();
-                    const normal = sin(plane).toVar();
-                    const dye = mix(
-                        vec3(0.68, 0.045, 0.25),
-                        vec3(0.01, 0.65, 0.83),
-                        smoothstep(-0.48, 0.35, normal),
-                    );
-                    const faceLight = cos(plane.add(mix(float(-0.76), float(1.0), upper))).mul(0.55).add(0.47).clamp();
-                    const reflection = smoothstep(0.28, 0.56, abs(normal.sub(0.26)));
-                    const fire = exp(abs(h.add(q.x.mul(normal.mul(0.45).add(0.31))).add(0.04)).mul(-13.0));
-                    const ridges = exp(float(0.5).sub(abs(fract(azimuth).sub(0.5))).mul(-25.0)).mul(0.21);
-                    const facet = mix(dye, gold, uHeat.mul(0.75)).mul(faceLight.mul(1.6).add(0.05))
-                        .mul(reflection.mul(0.84).add(0.16));
-                    const seam = exp(abs(h).mul(-43.0)).mul(0.55).add(fire.mul(faceLight).mul(0.72));
-                    const rim = exp(abs(cut).mul(-27.0)).mul(0.42);
-                    color.assign(mix(color, facet.add(vec3(0.85, 0.74, 1.0).mul(seam.add(ridges))), face)
-                        .add(vec3(1.0, 0.82, 0.63).mul(rim).mul(face)));
-                    // A pin of white light on the top corner, with a short diffraction cross.
-                    const tip = q.sub(vec2(0.0, 0.955));
-                    const pin = exp(dot(tip, tip).mul(-185.0)).mul(4.8);
-                    const cross = exp(abs(tip.x).mul(-52.0)).mul(exp(abs(tip.y).mul(-7.0)))
-                        .add(exp(abs(tip.y).mul(-60.0)).mul(exp(abs(tip.x).mul(-6.0))));
-                    color.addAssign(vec3(1.0, 0.95, 0.80).mul(pin.add(cross.mul(0.9))));
-                });
+                const gold = vec3(1.0, 0.62, 0.25);
+                color.addAssign(gold.mul(a.x.mul(1.5).add(a.y.mul(2.6)))
+                    .add(vec3(0.37, 0.84, 1.0).mul(b.x.mul(1.35).add(b.y.mul(2.1)))));
+                // A broken aureole and four tiny compass needles frame the two orbit planes.
+                const rim = exp(r.sub(0.212).div(px).pow2().negate());
+                const glint = cos(ang.mul(4).sub(uRun.mul(0.26)));
+                const points = exp(abs(glint.sub(1)).mul(-72)).mul(exp(abs(r.sub(0.212)).mul(-38)));
+                const studs = smoothstep(0.7, 0.96, cos(ang.mul(32).sub(uRun.mul(2.08))));
+                const dial = smoothstep(-0.36, 0.84, glint).add(studs.mul(0.68));
+                color.addAssign(gold.mul(rim.mul(dial).mul(0.67).add(points.mul(2.1))));
+                const star = exp(abs(st.x).mul(-185)).mul(exp(abs(st.y).mul(-8)));
+                color.addAssign(vec3(0.67, 0.88, 1.0).mul(star).mul(1.4));
             });
-            color.mulAssign(uCore);
+            color.mulAssign(uCore.min(1.45));
         }).Else(() => {
             const arm = (v) => exp(abs(v.y).mul(-150.0)).mul(exp(abs(v.x).mul(-3.2)));
             const crown = exp(r.mul(-11.0)).mul(2.6).add(exp(r.mul(r).mul(-900.0)).mul(9.0))

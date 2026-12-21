@@ -19,6 +19,7 @@ import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
 import { AstralWeaveWorld } from '../../src/themes/astral-weave/astral-weave-world.js';
 import { fallbackLayout } from '../../src/themes/astral-weave/astral-weave-composition.js';
+import { unassignedReads } from './helpers/tsl-node-build.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -107,6 +108,9 @@ function problemsOf({
             problems.push(`${name}, ${label}: no ${stage} stage`);
             continue;
         }
+        if (label === 'WGSL' && unassignedReads(code).length) {
+            problems.push(`${name} ${stage} has unassigned reads: ${JSON.stringify(unassignedReads(code))}`);
+        }
         const bytes = Buffer.byteLength(code);
         if (bytes >= STAGE_BUDGET) problems.push(`${name}, ${label} ${stage}: ${bytes} B, over ${STAGE_BUDGET} B`);
         equalEdges(code).forEach((call) => problems.push(`${name}, ${label} ${stage}: equal edges in ${call}`));
@@ -154,7 +158,7 @@ describe.each(TIERS)('astral weave shaders at %s', (quality) => {
         const names = new Set(built.map((entry) => entry.name));
         const parts = [
             'deep-field', 'jewels', 'rosette', 'selvedges', 'wefts', 'warp', 'hoop', 'pegs', 'flares',
-            'sparks', 'event-threads',
+            'sparks', 'event-threads', 'star-sapphire', 'corona',
         ];
         if (quality !== 'Minimal') parts.push('dust', 'motes');
         for (const part of parts) {
@@ -167,8 +171,7 @@ describe.each(TIERS)('astral weave shaders at %s', (quality) => {
         const field = world.sky.field.material;
         expect(field.blending).toBe(THREE.NoBlending);
         expect(field.transparent).toBe(false);
-        // Every other part adds light with alpha 0 through premultiplied "over" blending, so the
-        // sky's alpha reaches the post untouched.
+        // Premultiplied over keeps the sky alpha outside the enamel, stone and event strokes.
         world.group.traverse((object) => {
             if (!object.material || object === world.sky.field) return;
             expect(object.material.blendSrcAlpha, object.name).toBe(THREE.OneFactor);

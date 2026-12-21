@@ -113,8 +113,8 @@ export function createMotes(shared, count) {
             const d = r.sub(r0).mul(10.0);
             return exp(d.mul(d).negate());
         };
-        const body = vec3(disc(float(1.0)), disc(float(0.97)), disc(float(0.93))).mul(0.8)
-            .add(vec3(rimAt(float(0.86)), rimAt(float(0.83)), rimAt(float(0.79))).mul(0.22));
+        const body = vec3(disc(float(1.0)), disc(float(0.97)), disc(float(0.93))).mul(0.49)
+            .add(vec3(rimAt(float(0.86)), rimAt(float(0.83)), rimAt(float(0.79))).mul(0.13));
         const tint = mix(vec3(0.72, 0.82, 1.0), vec3(1.0, 0.72, 0.42), uHeat);
         const breathe = sin(uTime.mul(0.23).add(vSeed.mul(TAU))).mul(0.25).add(0.75);
         // The nearer, the larger and the dimmer per pixel (the same light spread wider).
