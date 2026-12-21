@@ -76,7 +76,7 @@ function mountBoardOverlay(withHud) {
     board.style.background = 'linear-gradient(172deg,#091a28eb,#05111ff5 36%,#060e1cf7 78%,#0a2130f5)';
     const wall = document.createElement('div');
     wall.id = 'single-player-border';
-    wall.style.cssText = 'border:3px solid #62afac;border-top:0;border-radius:0 0 13px 13px';
+    wall.style.cssText = 'border:3px solid #62ad99;border-top:0;border-radius:0 0 13px 13px';
     wall.style.maskImage = 'linear-gradient(transparent,#000 24%)';
     const hud = document.createElement('div');
     hud.className = 'single-player-stats-bar';
