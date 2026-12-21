@@ -336,7 +336,14 @@ export function createTunnelRings({
 
         // Orbiting light packets (alternating spin direction between neighbouring arches).
         const dir = mix(float(-1.0), float(1.0), vParity);
-        const packets = pow(cos(theta.mul(3.0).sub(uRingPhase.mul(dir))).mul(0.5).add(0.5), 9.0);
+        // Alternating packets leave short, coloured filaments in the outer channel.
+        const phase = theta.mul(3).sub(uRingPhase.mul(dir));
+        const packets = pow(cos(phase).mul(0.5).add(0.5), 12);
+        const runner = pow(cos(phase.add(0.36)).mul(0.5).add(0.5), 5);
+        const track = abs(signedPx.sub(vB.y.mul(0.73)));
+        const filament = float(1).sub(smoothstep(0.25, 1.22, track)).mul(resolveShell);
+        const spark = exp(ferruleDist.mul(ferruleDist).mul(-0.05)).mul(resolveShell)
+            .mul(exp(signedPx.mul(signedPx).mul(-0.012))).mul(runner);
 
         // Gentle feathered optical easing over the hero planet (keeps the planet legible without
         // stamping an artificial dark bruised circle onto the ring!).
@@ -350,14 +357,15 @@ export function createTunnelRings({
         const gain = min(float(1.0).add(uRingEnv.mul(0.52)).mul(float(1.0).add(vFlash.mul(1.25))), 2.6)
             .mul(mix(1.0, 1.25, vAccent))
             .mul(float(1.0).add(ignite));
-        const hot = vFlash.mul(0.45).add(0.28).add(chase.mul(0.32)).mul(float(1.0).sub(burst.mul(0.75)));
-        const col = mix(coreCol, vec3(1.0), min(hot, 0.86)).mul(shapeCore).mul(2.05).mul(gain)
+        const hot = vFlash.mul(0.27).add(0.17).add(chase.mul(0.19)).mul(float(1.0).sub(burst.mul(0.75)));
+        const col = mix(coreCol, vec3(1.0), min(hot, 0.86)).mul(shapeCore).mul(1.95).mul(gain)
             .mul(float(1).sub(ferrule.mul(0.35)))
-            .mul(float(1.0).add(chase.mul(1.65)))
+            .mul(float(1.0).add(chase.mul(0.94)))
             .mul(float(1.0).sub(heroM.mul(0.34)))
-            .add(glowCol.mul(glow.mul(0.46).add(halo.mul(0.15))).mul(glowMask).mul(float(1.0).add(chase.mul(2.2)))
+            .add(glowCol.mul(glow.mul(0.46).add(halo.mul(0.15))).mul(glowMask).mul(float(1.0).add(chase.mul(1.4)))
                 .mul(float(1.0).sub(heroM.mul(0.32))))
-            .mul(packets.mul(0.34).add(0.8))
+            .mul(packets.mul(0.54).add(0.76))
+            .add(mix(glowCol, vec3(1), 0.16).mul(filament.mul(runner.mul(1.4).add(0.18)).add(spark)))
             .add(mix(glowCol, vec3(0.62, 0.73, 0.86), 0.45).mul(glassRim)
                 .mul(resolveShell).mul(glowMask)
                 .mul(0.34));
@@ -365,6 +373,7 @@ export function createTunnelRings({
         const fade = smoothstep(uDEmerge.add(420.0), uDEmerge.sub(40.0), vDepth)
             .mul(smoothstep(145.0, 325.0, vDepth))
             .mul(smoothstep(-16.0, 3.5, vY))
+            .mul(float(1).sub(heroM.mul(0.68)))
             .mul(uIntensity);
         const metalCoverage = shell.mul(glowMask).mul(resolveShell).mul(0.85);
         // Only the narrow housing occludes the background. The halo remains additive.
@@ -543,7 +552,7 @@ export function createSpeedStreaks({
         aData.set([
             spd,
             (peripheral ? 1.1 : 0.8) + random() * 0.85,
-            1.4 + random() * 1.9,
+            1.7 + random() * 2.45,
             (peripheral ? 1.02 : 0.47) + random() * 0.48,
         ], i * 4);
         const palette = side < 0 ? warmColors : coolColors;
@@ -580,7 +589,7 @@ export function createSpeedStreaks({
         const toCam = cameraPosition.sub(center);
         const dist = max(length(toCam), 1.0);
         const side = normalize(cross(vec3(0.0, 0.0, 1.0), toCam));
-        const shown = step(p0.w, uStreakDensity);
+        const shown = smoothstep(p0.w.sub(0.06), p0.w, uStreakDensity);
         const worldPerPx = dist.div(float(0.5).mul(uViewportH).mul(uProjScaleY));
         const q = positionGeometry;
         const along = q.y.add(0.5); // 0 tail -> 1 head
@@ -588,7 +597,7 @@ export function createSpeedStreaks({
         // (never zero width at the nose vertex of a 4-vertex quad!).
         const taper = mix(float(0.28), float(1.05), along);
         const width = max(d.z.mul(1.05), worldPerPx.mul(2.25)).mul(taper).mul(shown);
-        const len = min(uStreakLength.mul(d.y), 380.0).mul(shown);
+        const len = min(min(uStreakLength.mul(d.y), 380.0), toCam.z.mul(1.55)).mul(shown);
         return center.add(side.mul(q.x.mul(width))).add(vec3(0.0, 0.0, q.y.mul(len)));
     })();
 
@@ -620,7 +629,9 @@ export function createSpeedStreaks({
         // leaving the bright heads and a longer exposure for the rush after a clear.
         const depthLight = mix(float(0.45), float(1.0), smoothstep(1600.0, 400.0, D));
         const value = d.w.mul(depthLight).mul(float(1.0).add(uPulse.mul(0.38)).add(uFeverGlow.mul(0.70)));
-        const a = beam.mul(tail.add(head)).mul(noseCap).mul(fade);
+        // Coloured penumbra around a needle core. Keep a little light in the mid-distance.
+        const penumbra = exp(across.mul(across).mul(-0.24)).mul(0.18);
+        const a = beam.add(penumbra).mul(tail.add(head)).mul(noseCap).mul(fade);
         return vec4(min(litCol.mul(value).mul(a), vec3(4.2)), 1.0);
     })();
 

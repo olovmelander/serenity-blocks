@@ -11,7 +11,7 @@ import {
 } from './chromadelic-highway-bake-data.js';
 
 const nebulaKey = (size) => `chromadelic:nebula:v1:${size}`;
-const giantKey = (width, height) => `chromadelic:hero-giant:v2:${width}x${height}`;
+const giantKey = (width, height) => `chromadelic:hero-giant:v3:${width}x${height}`;
 
 export function warmHighwayBakes({ skyTaps }) {
     const jobs = [{ kind: 'giant', args: [512, 256] }];

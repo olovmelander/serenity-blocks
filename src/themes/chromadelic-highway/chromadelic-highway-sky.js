@@ -141,6 +141,7 @@ export function createSkyDome({
     const uSectorA = uniform(new THREE.Vector4(0.96, 0.85, 0.08, 0.85)); // nebulaGain, dustDepth, aurora, milkyWay
     const uSectorB = uniform(new THREE.Vector4(0.25, 0.52, 0.0, 0.0)); // coreWarmth, auroraHue, skyPulse, nova
     const uSectorC = uniform(new THREE.Vector4(0.9, 0.95, 0.14, 0.56)); // ionBoost, warmAccent.rgb
+    const uCoolAccent = uniform(new THREE.Vector3());
     const uSkyShift = uniform(new THREE.Vector3(0, 0, 0));
     const uBoardActive = shared?.uBoardActive ?? uniform(0);
 
@@ -177,6 +178,11 @@ export function createSkyDome({
         base.addAssign(coreCol.mul(coreBroad.add(coreTight.mul(uSectorB.x.add(0.45)))).mul(mix(float(0.35), float(1.0), calm)));
 
         // Subtle luminous horizon ribbon + tunnel air scattering around the vanishing point.
+        // The light at the end of the road has a hot centre and a thin horizon reflection.
+        const pin = d.xy.sub(uVpDir.xy).mul(vec2(7.5, 38));
+        const glow = exp(dot(pin, pin).negate()).mul(calm);
+        base.addAssign(mix(vec3(0.19, 0.41, 1), vec3(1, 0.32, 0.13), uSectorB.x)
+            .mul(glow).mul(float(0.36).add(uSectorB.z.mul(0.32))));
         const he = e.sub(0.008).div(0.055);
         const ha = tx.div(0.42);
         const horizon = exp(he.mul(he).negate()).mul(exp(ha.mul(ha).negate())).toVar();
@@ -187,7 +193,14 @@ export function createSkyDome({
         const mistBand = exp(me.mul(me).negate()).mul(exp(ha.mul(ha).mul(-2))).mul(calm).toVar();
         base.addAssign(uAir.mul(tunnel.add(horizon.mul(0.015)).add(mistBand.mul(0.012))));
 
-        if (useTaps === 0) return base;
+        if (useTaps === 0) {
+            // Minimal has no atlas. Keep the two coloured banks and the sector drift.
+            const west = pow(max(dot(d, uWarmDir), 0), 32);
+            const east = pow(max(dot(d, uCoolDir), 0), 24);
+            return base.add(uSectorC.yzw.mul(west).add(uCoolAccent.mul(east)).mul(0.09)
+                .mul(uSectorA.x)
+                .mul(calm));
+        }
 
         // ── Sculptural astrophysical emission nebula & dark dust rifts ──
         const skyPlane = d.xy.div(tz).toVar();
@@ -196,7 +209,7 @@ export function createSkyDome({
         const bankX = skyPlane.x.sub(warmAnchor.x).mul(flankSign).toVar();
         const bankY = skyPlane.y.sub(warmAnchor.y).toVar();
         const pocket = pocketRadiusSq(bankX, bankY).toVar();
-        const drift = vec2(uTime.mul(0.00042), uTime.mul(-0.00026));
+        const drift = vec2(uTime.mul(0.00115), uTime.mul(-0.00066));
         // Read the atlas across the cloud as well as along it. The flank-local coordinates
         // keep the dust lane beside the hero when the composition mirrors the planets.
         const suv = vec2(bankX, bankY.sub(bankX.mul(0.32))).toVar();
@@ -241,7 +254,18 @@ export function createSkyDome({
         const forkRim = fork.sub(0.48).toVar();
         const rims = exp(litRim.mul(litRim).mul(-7.0)).add(exp(forkRim.mul(forkRim).mul(-5.5)).mul(0.43))
             .mul(warm).toVar();
-        const cool = exp(dot(d, uCoolDir).sub(1.0).div(0.035)).mul(0.74).toVar();
+        // A curved, backlit edge on the ice giant's side. Its dust lane moves
+        // independently of the violet fork, using the same atlas samples.
+        const offset = skyPlane.sub(uCoolDir.xy.div(max(uCoolDir.z.negate(), 0.12)));
+        const curl = offset.x.mul(flankSign).toVar();
+        const roll = sin(uTime.mul(0.158).add(curl.mul(6))).mul(0.056);
+        const fold = offset.y.add(curl.mul(0.46)).add(roll)
+            .add(t1.r.sub(0.5).mul(0.52)).add(wisp.sub(0.5).mul(0.105))
+            .toVar();
+        const cool = exp(dot(d, uCoolDir).sub(1.0).div(0.048)).toVar();
+        const lip = fold.sub(0.06).add(dust.mul(0.047)).toVar();
+        const ice = exp(lip.mul(lip).mul(-380)).mul(cool).toVar();
+        const hollow = exp(fold.mul(fold).mul(-95)).mul(cool);
         const bn = dot(d, uBandNormal).toVar();
         const band = exp(bn.mul(bn).mul(-34.0)).toVar();
         const below = smoothstep(-0.22, -0.02, e).toVar();
@@ -256,23 +280,25 @@ export function createSkyDome({
         const warmTint = uSectorC.yzw;
         const nW = body.mul(cloud.mul(0.82).add(0.18))
             .mul(float(1.0).sub(rift.mul(0.90))).mul(float(1.0).sub(dustAbsorb.mul(0.71))).toVar();
-        const nC = cool.mul(cloud.mul(cloud)).mul(float(1.0).sub(dustAbsorb.mul(0.8))).toVar();
+        const nC = cool.mul(cloud.mul(0.8).add(0.12)).mul(float(1).sub(hollow.mul(0.94)))
+            .mul(float(1.0).sub(dustAbsorb.mul(0.82))).toVar();
         const nB = band.mul(cloud.mul(0.78).add(0.22)).mul(float(1.0).sub(dustAbsorb.mul(0.84))).toVar();
 
         // Luminous ionization edges right where emission meets dark dust rifts (blazes in Ion Corridor!).
         const ionEdge = smoothstep(0.40, 0.88, fil).mul(cloud.mul(0.68).add(0.32)).mul(ionBoost);
         const warmCloud = mix(ramp3(nW, uW0, uW1, uW2), warmTint, clamp(uSectorB.x.mul(0.55), 0.0, 0.55));
-        const neb = warmCloud.mul(0.52).mul(nW)
+        const neb = warmCloud.mul(0.68).mul(nW)
             .add(mix(uWFil, warmTint, 0.38).mul(rims).mul(ionEdge.mul(0.50).add(0.06)))
-            .add(ramp3(nC, uC0, uC1, uC2).mul(0.17).mul(nC))
-            .add(uCFil.mul(ionEdge).mul(nC).mul(0.16))
+            .add(ramp3(nC, uC0, uC1, uC2).mul(0.37).mul(nC))
+            .add(uCFil.mul(ionEdge).mul(nC).mul(0.26))
+            .add(uCoolAccent.mul(ice).mul(fil.mul(0.29).add(threads.mul(0.6))).mul(ionBoost))
             .add(uFringe.mul(0.038).mul(nW).mul(float(1.0).sub(cloud)))
             .mul(nebGain)
             .toVar();
         if (useTaps >= 2) {
             const filaments = rims.mul(0.75).add(nW.mul(0.46)).mul(threads);
             const knots = smoothstep(0.53, 0.85, threads).mul(smoothstep(0.38, 0.69, cloud)).mul(rims);
-            const veins = mix(uWFil, warmTint, 0.6).mul(filaments).mul(0.43);
+            const veins = mix(uWFil, warmTint, 0.45).mul(filaments).mul(0.76);
             const pearls = vec3(1.0, 0.60, 0.78).mul(knots).mul(0.34);
             neb.addAssign(veins.add(pearls).mul(nebGain).mul(ionBoost));
         }
@@ -322,7 +348,7 @@ export function createSkyDome({
             .mul(1.25);
 
         const mwMask = nB.mul(0.78).add(band.mul(0.22)).mul(mwAmount);
-        const mwPowder = mwDust1.add(mwDust2).mul(mwMask).mul(0.39);
+        const mwPowder = mwDust1.add(mwDust2).mul(mwMask).mul(0.56);
         neb.addAssign(mwBand.add(mwPowder));
 
         // Dark dust lanes carve true deep obsidian contrast into the base sky gradient.
@@ -352,7 +378,9 @@ export function createSkyDome({
                     vec2(az.mul(1.15).add(uTime.mul(0.009)), e.mul(0.14).sub(uTime.mul(0.006))),
                 ).level(1.0);
                 const rays = pow(clamp(rayNoise.a.mul(0.78).add(rayNoise.g.mul(0.48)), 0.0, 1.0), 1.6);
-                const curtain = hem.mul(rays.mul(0.90).add(0.28)).add(veil.mul(rays).mul(0.56)).mul(flank).mul(alt);
+                const pleats = sin(az.mul(157).add(wave1.mul(89)).add(rayNoise.a.mul(18)).add(uTime.mul(0.69)));
+                const silk = rays.mul(pleats.mul(0.28).add(0.89));
+                const curtain = hem.mul(silk.mul(0.72).add(0.11)).add(veil.mul(silk).mul(0.85)).mul(flank).mul(alt);
                 // Vertical gradient: vivid emerald/aqua foot -> violet/orchid crown (#1404).
                 const footCol = chdNeonColor(uSectorB.y, float(0.56));
                 const crownCol = chdNeonColor(fract(uSectorB.y.add(0.32)), float(0.48));
@@ -427,6 +455,7 @@ export function createSkyDome({
                 sec.milkyWay,
             );
             uSectorB.value.set(sec.coreWarmth, sec.auroraHue, skyPulse, nova);
+            uCoolAccent.value.fromArray(sec.coolAccent);
             const wa = sec.warmAccent || [0.95, 0.14, 0.56];
             uSectorC.value.set(sec.ionBoost ?? 1.0, wa[0], wa[1], wa[2]);
             uSkyShift.value.set(sec.skyShift[0], sec.skyShift[1], sec.skyShift[2]);
@@ -649,8 +678,8 @@ export function createStarfield({
             isRadiant,
         );
         const haloGain = mix(
-            mix(float(0.18), float(0.34), isMid),
-            mix(float(0.32), float(0.28), isBeacon),
+            mix(float(0.09), float(0.14), isMid),
+            mix(float(0.17), float(0.22), isBeacon),
             isRadiant,
         );
         const coreShape = exp(rho.mul(rho).div(coreSigma.mul(coreSigma).mul(-2.0))).toVar();
@@ -668,7 +697,7 @@ export function createStarfield({
             const crossX = exp(pxv.y.mul(pxv.y).mul(-3.4)).mul(exp(abs(pxv.x).div(spkReach.negate())));
             const crossY = exp(pxv.x.mul(pxv.x).mul(-3.4)).mul(exp(abs(pxv.y).div(spkReach.negate())));
             // Delicate rotated micro-glint on near-mid radiant stars, crisp full cross on beacons!
-            const glintGain = mix(float(0.07), float(0.40), isBeacon)
+            const glintGain = mix(float(0.045), float(0.48), isBeacon)
                 .mul(float(0.85).add(sparkle.mul(0.45)));
             spikeShape.assign(crossX.add(crossY).mul(glintGain).mul(quadFade).mul(isRadiant));
         }
@@ -695,7 +724,7 @@ export function createStarfield({
         const scintTint = mix(vec3(0.75, 0.94, 1.0), vec3(1.0, 0.78, 0.96), oscB.mul(0.5).add(0.5));
         const starBase = mix(c.xyz, scintTint, sparkle.mul(0.28).mul(b.w));
         const fieldCol = mix(starBase, uWaveColor, pulse.mul(0.55).min(0.42));
-        const coreCol = mix(fieldCol, vec3(1.0), clamp(coreShape.mul(0.78), 0.0, 0.88));
+        const coreCol = mix(fieldCol, vec3(1.0), clamp(coreShape.mul(0.56), 0.0, 0.88));
         const field = coreCol.mul(coreShape)
             .add(fieldCol.mul(haloShape))
             .add(mix(fieldCol, vec3(1.0), 0.55).mul(spikeShape))
