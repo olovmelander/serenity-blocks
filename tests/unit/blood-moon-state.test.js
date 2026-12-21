@@ -119,6 +119,38 @@ describe('Blood Moon composition', () => {
     });
 });
 
+describe('Blood Moon environmental reactions', () => {
+    it.each([
+        ['levelUp', 'dawn'], ['gameOver', 'dusk'], ['garbage', 'fault'], ['counter', 'frost'],
+    ])('holds %s to its own light, fades and respects motion changes', (kind, channel) => {
+        const state = new BloodMoonReactions();
+        for (let i = 0; i < 50; i++) state.cue(kind);
+        state.update(0.75);
+        for (const key of ['dawn', 'dusk', 'fault', 'frost']) {
+            const value = state.crescendo[key];
+            if (key !== channel) expect(value).toBe(0);
+            else {
+                expect(value).toBeGreaterThan(0.25);
+                expect(value).toBeLessThanOrEqual(1);
+            }
+        }
+        state.update(45);
+        expect(state.crescendo[channel]).toBeLessThan(0.001);
+        state.cue(kind);
+        state.update(0.4);
+        state.reducedMotion = true;
+        state.cue(kind);
+        state.update(0.25);
+        state.reducedMotion = false;
+        state.update(0.25);
+        expect(state.crescendo[channel]).toBe(0);
+        state.cue(kind);
+        state.reset();
+        state.update(1);
+        expect(state.crescendo[channel]).toBe(0);
+    });
+});
+
 describe('Blood Moon reactions', () => {
     it('gives a piece lock the Wolfhour lunar pulse timing and a smooth light envelope', () => {
         const state = new BloodMoonReactions();

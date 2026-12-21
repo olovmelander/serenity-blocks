@@ -1982,6 +1982,55 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     font: 700 11px / 1.2 var(--sb-font-text);
 }
 
+/* Blood Moon. A copper limb and an obsidian well. The score and queue
+   stay legible through the diamond ring. Danger and special modes own their colours. */
+:where(body:has(#blood-moon-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffce99;
+    --sp-hue-rgb: 255, 206, 153;
+    --sp-wall: #df896c;
+    --sp-wall-glow: rgb(255 87 76 / 30%);
+    --sb-world-key: #ffd9ae;
+    --sb-world-label: #ffbe9d;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(172deg, #1d0c1bf7, #100b19f7 42%, #100918fa 75%, #210d1af7);
+        box-shadow: inset 0 0 32px rgb(255 101 69 / 7%), 0 10px 24px #12020f57;
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(152deg, #361221f7, #140c1dfc 66%);
+        border-color: #ffa68580;
+        opacity: 0.94;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffe0af;
+        box-shadow: inset 0 1px 9px #ff875833, 0 0 14px #ff69374d;
+        opacity: 1;
+    }
+
+    & .single-player-stats-bar {
+        background:
+            linear-gradient(90deg, transparent, #ffdbab 29%, #ff7861 57%, transparent) top / 96% 1px no-repeat,
+            radial-gradient(circle at calc(100% - 39px) 25px, #ffdbae99 1px, transparent 2px),
+            radial-gradient(circle at calc(100% - 21px) 35px, #26101f 12px, transparent 13px),
+            radial-gradient(circle at calc(100% - 25px) 38px, #b436474d 8px, #f8a16bdb 13px, transparent 14px),
+            radial-gradient(circle at calc(100% - 25px) 38px, #fa5c354d, transparent 42px),
+            linear-gradient(148deg, #341021f7, #180c1bfc 52%, #150e20fa);
+        border-color: #f0a1828a;
+
+        &::before {
+            background: linear-gradient(#ffe2ae, #ff794e 39%, #cd4366 75%, #92587c);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #cb3b62, #ff7553 58%, #ffe0a6);
+        }
+    }
+}
+
 /* Geode. Amethyst glass and a fine seam of chalcedony. Keep the centre
    opaque enough to read a ghost piece against the brightest clear. */
 :where(body:has(#geode-theme.active)) .single-player-stage[data-board='well']:not(:where(
