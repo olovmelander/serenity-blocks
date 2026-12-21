@@ -79,7 +79,8 @@ export class BlackHoleMagneticArcs {
         ));
         const tongue = smoothstep(0.29, 0.70, flow.r.mul(0.7).add(flow.b.mul(0.3)));
         const foot = abs(uv().x.mul(2).sub(1));
-        const gleam = tongue.mul(0.92).add(0.08).mul(foot.mul(0.6).add(0.40));
+        const gleam = tongue.mul(0.84).add(0.16).mul(foot.mul(0.46).add(0.54))
+            .mul(smoothstep(0.88, 1, foot).oneMinus());
         const colour = varying(tint.rgb);
         const sparks = exp(abs(fibre.add(flow.g.sub(0.5).mul(1.28))).mul(-11))
             .mul(smoothstep(0.41, 0.73, flow.a)).mul(1.25);
@@ -114,17 +115,22 @@ export class BlackHoleMagneticArcs {
             if (fade <= 0.002) continue;
             const clock = reduced ? 0 : age;
             const az = (seed % TAU) + clock * 0.23;
-            for (let i = 0; i < STRANDS[family]; i += 1) {
+            const smallSpin = family === EJECTA.TWIST && !burst.clearing;
+            for (let i = 0; i < (smallSpin ? 1 : STRANDS[family]); i += 1) {
                 const path = this.paths.array[row];
                 const form = this.forms.array[row];
                 const light = this.light.array[row];
-                if (family === EJECTA.TWIST) {
-                    path.set(az, 2.60, 3.85, 2.3 * opening);
-                    form.set(3.6 * opening, 0.37, i * Math.PI - clock * 2.3, 0.32);
-                    light.set(0.63 + i * 0.14, 0.16 + i * 0.16, 1, fade * 2.6);
+                if (smallSpin) {
+                    path.set(az, 3.85, 3.6, 1.8 * opening);
+                    form.set(-2.2 * opening, 0.22, clock * 2, 0.30);
+                    light.set(0.69, 0.11, 1, fade * 2.4);
+                } else if (family === EJECTA.TWIST) {
+                    path.set(az, 3.06, 3.85, 2.7 * opening);
+                    form.set(5.4 * opening, 0.68, i * Math.PI - clock * 2.3, 0.42);
+                    light.set(0.62 + i * 0.38, 0.13 + i * 0.13, 1, fade * 3.2);
                 } else if (family === EJECTA.B2B) {
-                    path.set(az + i * Math.PI, 1.74, 4.2, 4.5 * opening);
-                    form.set((i ? -1.8 : 1.8) * opening, 0.12, i * 2.2 - clock, 0.42);
+                    path.set(az + i * Math.PI, 2.18, 4.2, 5.2 * opening);
+                    form.set((i ? -3.4 : 3.4) * opening, 0.22, i * 2.2 - clock, 0.54);
                     light.set(0.12, 0.62 + i * 0.13, 1, fade * 2.85);
                 } else {
                     // Unequal neighbouring feet rise in arcades on both faces of the disk.
