@@ -526,3 +526,101 @@ and Infinity layouts in a capture, the theme watched in motion by a person. The 
 ![In the game: real hard drops, the sea holding the pieces' colours](fluid-dreams-overhaul/living/ingame.jpg)
 
 ![In the game: four lines](fluid-dreams-overhaul/living/ingame-four-lines.jpg)
+
+## Fluid Dreams, 21 December 2026
+
+### Visual audit
+
+I compared the scene at fixed times with revision `9344c64d3`, then checked it around
+the game board. The most useful comparison was the first 12 seconds. The silhouette
+of the Great Drop, the pause before a dive, and the way a piece leaves its own colour
+in the sea were already strong. The pale veil over the right half of the sky made
+the low sun, clouds and bubbles blend together. The smaller forms were hard to
+separate from the pink horizon. The face of the Drop had little internal contrast,
+and its connection to the moving water was easy to miss.
+
+Several clears shared a similar spray and bright wash. It was easier to tell them
+apart by counting the lines on the board than by watching the water. In a live game
+the score panel obscured the orbiting group, and a tall phone well covered the Drop.
+The bright sky also competed with the queue. These layout problems were less
+obvious in the playground's mock layout.
+
+![The Drop, the smaller forms and the sunset at 12 seconds](fluid-dreams-overhaul/december/sea.webp)
+
+### Changes to the scene
+
+- Two moving caustic bands fold through the glass. Cool skylight and a warm rim
+  describe the edge, with small glints climbing the slender stem. Small wavelets
+  connect its foot to the reflection. The body, stem, crown and jets still belong
+  to the same liquid field. Keeping these surfaces procedural lets them join,
+  stretch and separate during a dive without swapping in a baked mesh.
+- The distant field now has 18 forms, up from 10. Heights, spacing, beads and
+  proportions vary. A swell travels along the horizon while each form breathes
+  independently. Broken reflections sit just below the waterline.
+- A darker violet foreground gives the reflected pink ridges and the sun's
+  glitter room to show. The solar disc keeps a defined edge. Less bloom and
+  grain leave gaps of deep blue between the teal clouds. Thin-film bubbles,
+  sharp stars and softer drifting motes have different scales and highlights.
+- The five existing colour moods and weather changes carry on. Two overlapping
+  cycles of about 27 and 78 seconds bend a luminous current across the sky
+  within a single mood. Play adds heat to the water and light to the Drop.
+- A shooting star follows a great circle so its tail holds together. Bubble
+  trains rise from the water, a shoal passes below in curved strands, a distant
+  fountain fans into three throws, and a sinking form glows as it returns.
+- The solo well has a dark interior with a cyan to rose rim. The queue, level
+  gauge and score panel pick up the same light. Danger and special board styles
+  retain control. The orbiting forms have space beside the score panel. During
+  tall solo play the Drop shrinks above the queue and stays there through clears.
+  Removing the board restores the large portrait composition.
+
+![Solo game after five hard drops](fluid-dreams-overhaul/december/solo.webp)
+
+### Reading the events
+
+| Moment | What to watch for |
+| --- | --- |
+| Piece lock | A coloured bead trails fine droplets and leaves a stain and a ring. |
+| Hard drop | A faster triplet makes a denser trail and an evenly spaced coronet. |
+| Single | Pink pours from the row and shallow cyan skips run out to both sides. |
+| Double | Two cyan fountains bow away from the board. The tips land beyond their bases. |
+| Triple | A taller pair rises first. Rose outer jets follow and curve back toward the first pair. |
+| Four lines | The Drop pauses, dives and throws up a curling liquid crown. Staggered gold and blue sprays, two twisting columns of light and a split ring carry the impact outward. |
+| Cascade | Alternating skips chase the crest in up to three beats. |
+| Sustained combo | The stem fills, satellites gather and the submerged veins brighten with the chain. |
+| Spin without a clear | A short eddy forms around the Drop. |
+| Twist clear | The sea funnels under the stem and a larger two-colour spiral opens overhead. |
+| Back-to-back | Gold and blue beads arc from the orbiting group on different flight times. During a plunge the surge carries the accent while the target is underwater. |
+| Perfect clear | Light opens in a fan around the sun as the sea stills. A late perfect-clear notification adds the crown without replaying the rows. |
+| Level up | A two-colour front crosses the sky and lights successive distant forms. |
+| Game over | The colour cools toward violet, the water settles and the motes slow before the dusk lifts. |
+
+![The rising crown at 1.6 seconds](fluid-dreams-overhaul/december/crown.webp)
+
+![The sun during a perfect clear](fluid-dreams-overhaul/december/sunburst.webp)
+
+### Verification and limits
+
+Use `playground.html?effect=fluid-dreams&maxFps=30&hud=0&t=12` on the dev server.
+Try `t=120`, `241`, `344` and `421` for later moods. At `t=18` append
+`&event=quad&eventAge=1.6`, `&event=twist&eventAge=0.55`,
+`&event=perfect&eventAge=1.3` or `&event=cascade&lines=1&combo=3&eventAge=0.5`.
+Replace the fixed time with `demo=1` for the 36-second sequence. The four-line
+clear starts at 18.6 seconds, the back-to-back twist at 28, the perfect clear at
+31 and the level change at 34.
+
+Chrome screenshots covered WebGPU and WebGL2, including portrait, Minimal and
+the brightest clears. Live solo checks used 1440 × 900 and a 390 × 844 viewport.
+The phone check used desktop emulation. No TSL warnings or GPU validation errors
+appeared. Reduced motion suppresses extra sprays and travel. Reduced flashing
+scales the large light effects. The preset ray budgets, particle capacities and
+render pass count are unchanged. Minimal keeps its lighter spray-only crown.
+
+In an isolated 38-second High WebGPU playground run at 1440 × 810 on NVIDIA
+Blackwell, 1,057 frame intervals measured 34.3 ms median, 38.1 ms at the 95th
+percentile and 39.2 ms maximum after rendering began. The CPU update and submit
+time was 2.4 ms at the 95th percentile. The 35 sampled GPU timings measured
+0.82 ms at that percentile. The cap was 30 fps. Some earlier headless runs had
+isolated gaps of up to 810 ms between frames. The browser reported no matching
+long JavaScript task in the traced run. The cause remains unconfirmed. These
+measurements exclude initial shader warm-up and do not establish an uncapped
+frame rate or performance on integrated or mobile GPUs.

@@ -190,7 +190,7 @@ export class FluidDreamsPost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.005).add(this.uKick.mul(0.005)).mul(float(1.0).sub(calm));
+                const fringe = r2.mul(0.0015).add(this.uKick.mul(0.003)).mul(float(1.0).sub(calm));
                 If(fringe.greaterThan(2e-4), () => {
                     const spread = fromCentre.mul(fringe);
                     S.assign(vec3(
@@ -211,7 +211,8 @@ export class FluidDreamsPost {
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
                 const B = vec3(bt.sample(st).rgb);
-                glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
+                // Leave room between the disc, its reflection and the light on the kin.
+                glare.assign(B.mul(float(0.68).add(this.uBloomBoost.mul(0.28))));
                 if (shaftTaps > 0) {
                     // The bloom dragged out of the dream sun: its light, streaming.
                     const toHeart = this.uHeart.sub(st);
@@ -232,13 +233,15 @@ export class FluidDreamsPost {
             const H = S.add(glare);
 
             // ── Tone map + grade ──
-            const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
+            const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.26)));
             const T = dreamFilmic(X).toVar();
             const L = fdLuma(T);
             // Cold violet, slightly lifted shadows (night air in the lens); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
             T.assign(mix(T, T.mul(vec3(0.92, 0.94, 1.14)).add(vec3(0.0016, 0.0008, 0.0042)), lo.mul(0.55)));
-            T.assign(mix(vec3(fdLuma(T)), T, 1.14));
+            T.assign(mix(vec3(fdLuma(T)), T, 1.12));
+            // A shallow toe for the violet water and the clear windows between cloud banks.
+            T.mulAssign(smoothstep(0.0, 0.46, fdLuma(T)).mul(0.32).add(0.68));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.08, length(cv.mul(1.5)));
@@ -271,7 +274,7 @@ export class FluidDreamsPost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = fdHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.016));
+            D.addAssign(grain.mul(0.009));
             const dth = fdHash21(pxi).add(fdHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
             return vec4(clamp(D, 0.0, 1.0), 1.0);

@@ -55,7 +55,7 @@ export const AIRS = Object.freeze([
         mist: 0.06,
         calm: 1,
         stars: 1,
-        bubbles: 0.45,
+        bubbles: 0.78,
         motes: 1,
         veins: 1,
         lift: 0.45,
@@ -69,7 +69,7 @@ export const AIRS = Object.freeze([
         mist: 0.2,
         calm: 1.12,
         stars: 0.4,
-        bubbles: 0.25,
+        bubbles: 0.47,
         motes: 0.8,
         veins: 1.15,
         lift: 0.22,
@@ -83,7 +83,7 @@ export const AIRS = Object.freeze([
         mist: 0.4,
         calm: 0.22,
         stars: 1.7,
-        bubbles: 0.6,
+        bubbles: 0.76,
         motes: 0.6,
         veins: 0.8,
         lift: 0.04,
@@ -111,7 +111,7 @@ export const AIRS = Object.freeze([
         mist: 0.3,
         calm: 1.5,
         stars: 0.55,
-        bubbles: 0.3,
+        bubbles: 0.54,
         motes: 1.2,
         veins: 1.25,
         lift: 1,
@@ -175,23 +175,33 @@ export const sunSway = (time) => Math.sin((time * TAU) / SUN.swayPeriod + 0.6) *
 /**
  * Liquid forms far out on the sea, each a body of revolution on its own thread, as
  * (bearing °, elevation ° of its body's centre, radius °, how wide, how tall, a bead above it as
- * a share of its radius). Six stand where a 16:9 frame shows sea beside the solo card and the
- * stats bar (bearings −40°..−10° and 23°..40°; the card and the bar hide the rest), four more
- * for a wider frame; a few stand nearer than the rest, so the sea has a middle distance.
+ * a share of its radius). Staggered families stand in the visible margins of a solo
+ * game. The largest sit close to the eye, the smallest nearly dissolve into the haze.
  */
 export const FAR_FORMS = Object.freeze([
     [-52, 3.1, 0.95, 1, 1, 0],
     [-45, 4.6, 1.5, 0.94, 1.08, 0],
-    [-36.5, 4.0, 1.3, 1, 1, 0.52],
-    [-30.5, 2.3, 0.6, 0.8, 1.3, 0],
-    [-19.5, 2.9, 0.85, 1.2, 0.8, 0],
-    [-13.5, 2.1, 0.55, 1, 1, 0],
-    [12.2, 2.2, 0.55, 1, 1, 0.55],
-    [25.8, 3.6, 1.1, 1.14, 0.84, 0],
-    [37.5, 2.6, 0.75, 0.82, 1.25, 0],
+    [-38.3, 1.6, 0.48, 1, 1.2, 0],
+    [-34.6, 4.7, 1.46, 1, 1.13, 0.44],
+    [-31.2, 1.35, 0.42, 0.96, 1.1, 0],
+    [-28.8, 2.3, 0.6, 0.8, 1.3, 0],
+    [-19.3, 1.6, 0.46, 1.2, 0.94, 0],
+    [-15.5, 3.75, 1.08, 0.97, 1.1, 0],
+    [-12.7, 1.95, 0.49, 1, 1, 0.45],
+    [-8.3, 1.28, 0.35, 0.86, 1.08, 0],
+    [6.8, 1.7, 0.44, 1, 1.05, 0],
+    [14.2, 2.7, 0.7, 0.94, 1.1, 0.48],
+    [20, 1.55, 0.4, 1, 1, 0],
+    [24.4, 4.2, 1.26, 1.04, 1.0, 0],
+    [26.9, 1.4, 0.35, 0.88, 1.18, 0],
+    [35.3, 1.9, 0.48, 1, 1, 0],
+    [38, 3.4, 0.94, 0.88, 1.1, 0.36],
     [50, 3.8, 1.2, 1, 1, 0.5],
 ]);
 export const FAR_COUNT = FAR_FORMS.length;
+// Give the forms visible on most screens triple weight. Wide screens still
+// see the outer families reappear with new beads.
+const SINK_SITES = FAR_FORMS.flatMap(([bearing], i) => (Math.abs(bearing) <= 36 ? [i, i, i] : [i]));
 
 /** Nothing of a far form shows above this height in the sky (sine of its elevation). */
 /** The bead a form wears when it comes up changed from a sink (it had none) and the most any form wears. */
@@ -199,7 +209,10 @@ export const SINK_BEAD = 0.5;
 const BEAD_MOST = Math.max(SINK_BEAD, ...FAR_FORMS.map((form) => form[5]));
 export const FAR_BAND = Math.max(
     // (every form may wear a bead: one that had none comes up from a sink with one)
-    ...FAR_FORMS.map(([, elevation, size, , tall]) => Math.sin((elevation + size * (tall + BEAD_MOST * 2 + 0.4)) * DEG)),
+    ...FAR_FORMS.map(([, elevation, size, , tall]) => {
+        const height = elevation + size * (tall + BEAD_MOST * 2 + 0.72);
+        return Math.sin(height * DEG);
+    }),
 );
 
 // ── The bubbles ─────────────────────────────────────────────────────────────────
@@ -510,15 +523,23 @@ export class FluidSky {
             this.shoalTo = [-side * (20 + rand() * 8), -(8 + rand() * 10)];
             this.shoalT0 = time;
         } else if (kind === 'sink') {
-            this.sink.index = Math.floor(rand() * FAR_COUNT) % FAR_COUNT;
+            this.sink.index = SINK_SITES[Math.floor(rand() * SINK_SITES.length)];
             this.sink.t0 = time;
         } else if (kind === 'fountain') {
             // far out, on the side away from the sun's road
             const x = -(18 + rand() * 40);
             const z = -(58 + rand() * 30);
-            for (let i = 0; i < 3; i += 1) {
+            const fan = [0, -3.2, 3.2];
+            for (let i = 0; i < fan.length; i += 1) {
                 this.emit?.({
-                    kind: 'fountain', x, y: 0.1, z, color: this.fountainTint || [0.7, 0.85, 1], power: 1 - i * 0.2, delay: i * 0.45,
+                    kind: 'fountain',
+                    x,
+                    y: 0.1,
+                    z,
+                    color: this.fountainTint || [0.7, 0.85, 1],
+                    power: 1 - i * 0.2,
+                    vel: [fan[i], 1.6, 0],
+                    delay: i * 0.45,
                 });
             }
         }
@@ -610,7 +631,8 @@ export class FluidSky {
 
         // ── a twist: the ink over the funnel turns with it ──
         if (this.twist > 0.002) {
-            const d = deckOf(this.twistAt[0] - eye[0], this.twistAt[1] + 22 - eye[1], this.twistAt[2] - eye[2], this._deck);
+            const [x, y, z] = this.twistAt;
+            const d = deckOf(x - eye[0], y + 22 - eye[1], z - eye[2], this._deck);
             this.swirl.x = d[0];
             this.swirl.z = d[1];
             this.swirl.angle = this.twist * 1.5 * calm;
@@ -704,7 +726,10 @@ export class FluidSky {
                     }
                 }
             }
-            const bob = Math.sin(time * (0.17 + i * 0.013) + i * 1.7) * 0.1 * calm;
+            // A travelling swell lifts successive families at different times,
+            // out of phase with each body's own stretch.
+            const lift = Math.sin(time * 0.34 - b * 10 + Math.sin(time * 0.09));
+            const bob = (Math.sin(time * (0.17 + i * 0.013) + i * 1.7) * 0.17 + lift * 0.28) * calm;
             const e = (form[1] * (1 - dip * 0.8) + form[2] * bob) * DEG;
             const flat = Math.cos(e);
             const sx = Math.sin(b);
@@ -717,19 +742,24 @@ export class FluidSky {
             // how far this form's bearing is from the sun's, as an angle
             const away = Math.acos(Math.max(-1, Math.min(1, sx * sunFlat[0] + sz * sunFlat[1])));
             let lit = flare * 0.55;
+            if (i === this.sink.index) {
+                const age = time - this.sink.t0;
+                lit += smooth(9, 12, age) * (1 - smooth(12, 15, age)) * calm;
+            }
             if (fAge >= 0 && fAge < 4.5) {
                 const x = (away - (0.08 + fAge * 0.62)) / 0.22;
                 lit += 1.3 * Math.exp(-x * x) * Math.exp(-fAge / 2.2);
             }
             if (sAge >= 0 && sAge < 5) {
                 // the ring from the crater reaches the forms nearest its bearing first
-                const from = Math.acos(Math.max(-1, Math.min(1, sx * this.shockBearing[0] + sz * this.shockBearing[1])));
+                const bearing = sx * this.shockBearing[0] + sz * this.shockBearing[1];
+                const from = Math.acos(Math.max(-1, Math.min(1, bearing)));
                 const x = (from - sAge * 0.6) / 0.24;
                 lit += 1.1 * Math.exp(-x * x) * Math.exp(-sAge / 2.6);
             }
             const B = this.rows[i * 2 + 1];
             // a breath in its shape: taller as it thins, like a drop hanging
-            const breath = Math.sin(time * (0.23 + i * 0.017) + i * 2.3) * 0.05 * calm;
+            const breath = Math.sin(time * (0.23 + i * 0.017) + i * 2.3) * 0.095 * calm;
             B.x = form[3] * (1 - breath);
             B.y = form[4] * (1 + breath);
             B.z = this.farBead[i];
@@ -769,7 +799,7 @@ export class FluidSky {
         const box = BUBBLE_BOX;
         const x0 = train ? this.train.x + (rand() - 0.5) * 3 : (rand() * 2 - 1) * box.halfWidth;
         const z0 = train ? this.train.z + (rand() - 0.5) * 3 : lerp(box.near, box.far, rand() ** 0.8);
-        const size = 1.3 + 2.6 * rand() ** 2;
+        const size = 1.15 + 3.6 * rand() ** 2;
         const rise = 0.55 + rand() * 0.5;
         const driftX = (rand() - 0.5) * 1.1;
         const driftZ = (rand() - 0.5) * 0.5;
@@ -782,7 +812,8 @@ export class FluidSky {
         out.z = z0 + driftZ * age + Math.cos(age * 0.23 + phase * 9) * 1.2;
         const pop = smooth(life - 0.35, life, age);
         // it wobbles a little as it rises, like anything that thin
-        out.r = size * smooth(0, train ? 2.2 : 5, age) * (1 + pop * 0.5) * (1 + 0.04 * Math.sin(age * 2.3 + phase * 20));
+        const wobble = 1 + 0.04 * Math.sin(age * 2.3 + phase * 20);
+        out.r = size * smooth(0, train ? 2.2 : 5, age) * (1 + pop * 0.5) * wobble;
         out.shown = share * smooth(0, train ? 1.2 : 4, age) * (1 - pop);
         out.hue = hue;
         out.phase = phase;

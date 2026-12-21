@@ -1028,6 +1028,21 @@ describe('fluid dreams sky: what happens by itself', () => {
         expect(problem(sky)).toBeNull();
     });
 
+    it('lights just the returning form and lets its light die away again', () => {
+        const { sky } = make();
+        sky.happeningsOn = false;
+        sky.happen('sink', 7);
+        run(sky, 5);
+        const index = farRows(sky).findIndex(([place], i) => place.w < FAR_FORMS[i][2] * DEG * 0.5);
+        expect(index).toBeGreaterThanOrEqual(0);
+        run(sky, 7);
+        const glows = farRows(sky).map(([, shape]) => shape.w);
+        expect(glows[index]).toBeGreaterThan(0);
+        expect(glows.filter(Boolean)).toHaveLength(1);
+        run(sky, 4);
+        expect(farRows(sky).every(([, shape]) => shape.w === 0)).toBe(true);
+    });
+
     it('throws a fountain far out on the sea, in the colour it is handed', () => {
         const { sky, bursts } = make();
         sky.fountainTint = [0.2, 0.9, 0.6];
@@ -1318,6 +1333,11 @@ describe('fluid dreams sky: its share of play', () => {
         sky.answer();
         sky.setTwist(1, -10, 9, -23);
         for (const kind of new Set(HAPPENINGS.kinds)) sky.happen(kind, 5);
+        // A resurfacing form now carries its own light, independent of play.
+        // Compare every form with the same ambient event in an untouched sky.
+        const ambient = make({}, 30).sky;
+        ambient.happeningsOn = false;
+        ambient.happen('sink', 5);
         run(sky, 0.6);
         expect(sky.front.strength).toBeGreaterThan(0);
         expect(sky.pillar.strength).toBeGreaterThan(0);
@@ -1343,6 +1363,7 @@ describe('fluid dreams sky: its share of play', () => {
         let jump = 0;
         sky.update(time + DT, DT, FRAME);
         run(sky, 16, () => {
+            ambient.update(sky.time, DT, FRAME);
             seen = Math.max(
                 seen,
                 sky.front.strength,
@@ -1351,7 +1372,7 @@ describe('fluid dreams sky: its share of play', () => {
                 sky.swirl.angle,
                 sky.halo2,
                 sky.clearing,
-                ...farRows(sky).map(([, shape]) => shape.w),
+                ...farRows(sky).map(([, shape], i) => Math.abs(shape.w - ambient.rows[i * 2 + 1].w)),
             );
             jump = Math.max(jump, Math.abs(sky.star.strength - star), Math.abs(sky.shoal.strength - shoal));
             star = sky.star.strength;
