@@ -124,6 +124,9 @@ export class SummerAtmosphere {
 
         let sky = light.sky(direction);
         let hidden = float(0);
+        // How much of what stands behind the clouds still gets through them: each layer takes its
+        // share. The sun is behind them all, so its light is measured by this at the end.
+        let clear = float(1);
         // -- noctilucent clouds: the white night's own, over the place where the sun rests ---
         if (detail >= 1) {
             const away = azimuth.sub(sunAzimuth);
@@ -139,6 +142,7 @@ export class SummerAtmosphere {
             sky = sky.add(vec3(0.34, 0.62, 1.05).mul(shining.mul(0.5)));
         }
         sky = mix(sky, mix(light.uCirrusAway, light.uCirrusToward, pow(toward, 2)), cirrus.mul(cover.oneMinus()));
+        clear = clear.mul(cirrus.mul(cover.oneMinus()).oneMinus());
         // -- the mackerel field: ripples of high cloud the low sun lights from underneath ----
         if (detail >= 1) {
             // Low, broken rolls of altocumulus close up near the horizon.
@@ -157,9 +161,11 @@ export class SummerAtmosphere {
             const fleece = mix(mix(body, gilt, back.mul(0.38).add(0.16)), shade.mul(0.77), core);
             sky = mix(sky, fleece, mackerel);
             hidden = hidden.max(mackerel.mul(0.45));
+            clear = clear.mul(mackerel.oneMinus());
         }
         sky = mix(sky, streaks.mul(light.uWarmth.mul(0.12).add(1)), cover);
         hidden = hidden.max(cover);
+        clear = clear.mul(cover.oneMinus());
 
         // The two banks share a volume bake. Each texel records how much
         // light reaches the eye from the left, right and zenith, and how
@@ -200,17 +206,19 @@ export class SummerAtmosphere {
             const far = cumulus(CUMULUS_ROWS[0], light.uSky.x);
             sky = mix(sky, far.tone, far.cloud);
             hidden = hidden.max(far.cloud);
+            clear = clear.mul(far.cloud.oneMinus());
             if (detail >= 1) {
                 const near = cumulus(CUMULUS_ROWS[1], light.uSky.z);
                 sky = mix(sky, near.tone, near.cloud);
                 hidden = hidden.max(near.cloud);
+                clear = clear.mul(near.cloud.oneMinus());
             }
         }
 
         // -- the sun --------------------------------------------------------------------------
-        // A clean disc and a soft glare, dimmed where a cloud crosses it; and, when the weather
-        // or the game calls for it, a fan of rays about it: sampled round a circle, so the fan
-        // has no seam, and turning slowly.
+        // A clean disc and a soft glare, behind every cloud that crosses them; and, when the
+        // weather or the game calls for it, a fan of rays about it: sampled round a circle, so the
+        // fan has no seam, and turning slowly.
         const offset = vec2(azimuth.sub(sunAzimuth), elevation.sub(sunElevation));
         const span = length(offset);
         const spoke = light.noise(offset.div(span.max(0.0001)).mul(0.9)
@@ -232,8 +240,12 @@ export class SummerAtmosphere {
         const radius = Math.cos(THREE.MathUtils.degToRad(SUMMER_SUN_RADIUS_DEGREES));
         const disc = smoothstep(radius - 0.00009, radius + 0.00008, sunward);
         const glare = pow(sunward, 1700).mul(0.65).add(pow(sunward, 260).mul(0.17));
-        material.colorNode = sky.add(light.uSunColor.mul(disc.mul(3.4).add(glare))
-            .mul(hidden.mul(0.6).oneMinus()).mul(light.uWarmth.mul(0.25).add(1)))
+        // The disc is many times brighter than any cloud, so a share of it left over a thick bank
+        // reads as a sun in front of the bank. Droplets blur an image faster than they dim it: the
+        // disc fades with the square of what gets through, burns on through a thin edge and is
+        // gone behind a bank, where a trace of the glare still says where the sun stands.
+        const seen = disc.mul(3.4).mul(clear.mul(clear)).add(glare.mul(clear.mul(0.9).add(0.1)));
+        material.colorNode = sky.add(light.uSunColor.mul(seen).mul(light.uWarmth.mul(0.25).add(1)))
             .add(light.uSunColor.mul(rays.mul(0.25)));
         const dome = new THREE.Mesh(this.own(new THREE.SphereGeometry(3200, 48, 24)), material);
         dome.name = 'SummerSky';
