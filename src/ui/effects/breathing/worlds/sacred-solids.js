@@ -47,7 +47,7 @@ const SOLIDS = [
     },
     {
         make: (r) => new THREE.IcosahedronGeometry(r, 0),
-        radius: 0.42,
+        radius: 0.398,
         core: 0.0066,
         glow: 0.024,
         tint: [1.0, 0.72, 0.36],
@@ -59,7 +59,7 @@ const SOLIDS = [
     },
     {
         make: (r) => new THREE.TetrahedronGeometry(r, 0),
-        radius: 0.28,
+        radius: 0.249,
         core: 0.0062,
         glow: 0.022,
         tint: [1.0, 0.7, 0.8],
@@ -140,11 +140,11 @@ function shimmer(u, hold, seed) {
     const wave = sin(q.x.add(q.y.mul(1.31)).sub(q.z.mul(0.73)).add(u.time.mul(0.9)).add(seed)).mul(0.5).add(0.5);
     const w2 = wave.mul(wave);
     const w4 = w2.mul(w2);
-    return w4.mul(w4).mul(hold.mul(0.75).add(0.15));
+    return w4.mul(w4).mul(hold.mul(1.02).add(0.15));
 }
 
 /** Nearer edges burn brighter: the cage reads as a solid, not a flat drawing. */
-const nearness = () => smoothstep(-0.5, 0.5, positionWorld.z).mul(0.68).add(0.32);
+const nearness = () => smoothstep(-0.5, 0.5, positionWorld.z).mul(0.82).add(0.18);
 
 /** The breath's light: dim at empty lungs, bright at full. */
 const breathLight = (u) => u.breathSoft.mul(0.72).add(0.42);
@@ -155,7 +155,7 @@ function coreMaterial(u, look, hold, seed, floorY) {
         const facing = facingNode().toVar();
         const f2 = facing.mul(facing);
         const axis = f2.mul(f2).toVar();
-        const tint = mix(vec3(...look.tint), look.axis ? vec3(...look.axis) : WHITE_GOLD, axis);
+        const tint = mix(vec3(...look.tint), look.axis ? vec3(...look.axis) : WHITE_GOLD, axis.mul(0.44));
         const light = axis.mul(1.25).add(0.16).mul(nearness()).mul(breathLight(u))
             .mul(look.gain)
             .mul(shimmer(u, hold, seed).add(1));
@@ -171,7 +171,7 @@ function glowMaterial(u, look, hold, seed, floorY) {
         const facing = facingNode().toVar();
         // Falls to zero at the silhouette: a soft halo with no visible tube wall.
         const soft = facing.mul(facing).mul(facing);
-        const light = soft.mul(0.18).mul(nearness()).mul(breathLight(u)).mul(look.gain)
+        const light = soft.mul(0.124).mul(nearness()).mul(breathLight(u)).mul(look.gain)
             .mul(shimmer(u, hold, seed).mul(0.6).add(1));
         const colour = vec3(...look.halo).mul(light);
         return floorY === null ? colour : mirrorOf(colour, floorY, look.mirror);

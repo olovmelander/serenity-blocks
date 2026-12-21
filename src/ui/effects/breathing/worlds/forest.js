@@ -437,7 +437,8 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
         // sky, the sun breaks through instead): ramps of several seconds, never a flash.
         const pass = eventWindow(u.time, float(70), float(24), float(0.6), u.seed.mul(17.3).add(4.1));
         const sunPass = mix(float(1), float(m.pass), pass.x.mul(u.life));
-        const glow = breath.mul(0.8).add(0.42).mul(m.light).mul(A.light)
+        const glow = breath.mul(0.74).add(0.435).add(u.radiance.mul(0.42)).mul(m.light)
+            .mul(A.light)
             .mul(sunPass)
             .toVar();
         // Now and then a gust: the canopy stirs and a flurry of leaves tumbles down through the light.
@@ -450,7 +451,9 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
         const top = u.ext.y.sub(u.focus).toVar();
         // The sun hangs in the canopy's clearing, placed from the top of the screen; a low evening
         // sun stands a little above the horizon instead. The airs move it across the clearing.
-        const sunX = A.sun.x.add(SUN[0]).toVar();
+        // The canopy slowly reveals another part of the clearing. Move the
+        // actual light, its ground pools and the post shaft origin together.
+        const sunX = A.sun.x.add(SUN[0]).add(u.season.sub(0.5).mul(0.26)).toVar();
         const sunY = (m.lowSun ? horizon.add(SUN[1]) : top.sub(SUN[1])).add(A.sun.y).toVar();
         const sky = layer(p, u, 0.15).toVar();
         const toSun = sky.sub(vec2(sunX, sunY)).toVar();
@@ -484,12 +487,13 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
         air.addAssign(SUNLIGHT.mul(exp(sunDistance.mul(sunDistance).mul(-2600))).mul(7).mul(glow));
         // Painted beams under the post shafts: they fan down from the sun, broken by slow noise, and
         // reach farther as the lungs fill. (The angle's seam points straight up, where no beam is.)
-        const angle = atan(toSun.x, toSun.y.negate());
+        const angle = atan(toSun.x, toSun.y.negate()).add(u.rise.mul(0.018));
         const beams = cube(gnoise(vec2(angle.mul(7), u.time.mul(0.02)))).mul(2.0)
             .add(cube(gnoise(vec2(angle.mul(19).add(4), u.time.mul(0.03)))).mul(0.8));
         const shafts = beams.mul(exp(sunDistance.mul(mix(float(-1.5), float(-1.0), breath))))
             .mul(smoothstep(0.03, 0.3, sunDistance)).mul(glow)
             .mul(smoothstep(-0.1, 0.4, toSun.y.negate()))
+            .mul(u.crest.mul(0.16).add(1))
             .toVar();
         const col = air.add(SUNLIGHT.mul(shafts).mul(0.11)).toVar();
 
@@ -562,7 +566,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
             // Pools of light: where the canopy lets the sun through, long along its bearing. They
             // swell as the lungs fill and close as they empty.
             const gaps = fbm(vec2(lane.mul(1.5).add(u.seed.mul(5.7)), depth.log().mul(1.7)), 2);
-            const wide = breath.mul(0.09).add(A.dapple.mul(0.05));
+            const wide = breath.mul(0.076).add(A.dapple.mul(0.03));
             // Their edges break into coins of light, as leaves' shadows do.
             const coins = gnoise(growth.mul(5.2).add(3.7)).sub(0.5).mul(0.16);
             const pools = smoothstep(float(0.5).sub(wide), float(0.58).sub(wide.mul(0.5)), gaps.add(coins)).toVar();
@@ -572,7 +576,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
             const facesSun = float(0.6).sub(rise.mul(0.5)).add(crest.mul(0.7)).saturate();
             const sunOnFloor = sunward.mul(pools).mul(lit).mul(facesSun)
                 .mul(glow)
-                .mul((m.dapple ?? 1) * 1.15)
+                .mul((m.dapple ?? 1) * 0.98)
                 .mul(A.dapple)
                 .toVar();
             floorBase.mulAssign(lit.mul(0.3).add(0.7));
@@ -755,7 +759,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
                     const wrap = right.mul(right).mul(right).mul(sunRight)
                         .add(left.mul(left).mul(left).mul(float(1).sub(sunRight)));
                     const sunTint = mix(GOLD, GOLD.mul(vec3(0.8, 1.15, 0.45)), moss);
-                    bark.addAssign(sunTint.mul(rim.mul(near.mul(rimGain).add(0.1)).add(wrap.mul(near).mul(0.12)))
+                    bark.addAssign(sunTint.mul(rim.mul(near.mul(rimGain).add(0.1)).add(wrap.mul(near).mul(0.19)))
                         .mul(glow).mul(plate.mul(0.6).add(0.4)));
                     if (m.wet > 0) {
                         // Rain still runs down the bark: a glossy streak on the sunward shoulder, broken
@@ -772,7 +776,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
             // Mist pooled at the foot of each row, drifting (the haze's two fields, mixed per row).
             const wisp = (index % 2 ? hazeA.mul(0.7).add(hazeB.mul(0.3)) : hazeB.mul(0.7).add(hazeA.mul(0.3))).toVar();
             const pool = exp(q.y.sub(groundLine).abs().mul(-3.2 * Math.min(row.d, 4))).mul(wisp.mul(0.8).add(0.2));
-            col.addAssign(MIST.mul(pool).mul(0.18 / (index + 1)).mul(glow));
+            col.addAssign(MIST.mul(pool).mul(0.21 / (index + 1)).mul(glow.add(u.rest.mul(0.31))));
             // In the sun's lane that low mist is lit gold, and glows as the lungs fill.
             const laneDx = q.x.sub(sunX);
             col.addAssign(GOLD.mul(pool).mul(exp(laneDx.mul(laneDx).mul(-3.5))).mul(0.3 / (index + 2)).mul(glow));
@@ -780,7 +784,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
             if (index > 0 && !row.edges) {
                 const thin = float(-2.6 * Math.min(row.d, 4)).div(A.lift.mul(0.9).add(1.2).max(0.6));
                 const bank = exp(height.mul(thin)).mul(smoothstep(0.42, 0.78, wisp.add(A.lift.mul(0.1))));
-                const bankColor = fogColor.mul(1.25).add(MIST.mul(0.12).mul(glow));
+                const bankColor = fogColor.mul(1.25).add(MIST.mul(u.release.mul(0.23).add(0.14)).mul(glow));
                 col.assign(mix(col, bankColor, bank.mul(0.26 * m.banks).mul(A.lift.mul(0.7).add(1)).min(0.6)));
             }
             if (index < 3) col.addAssign(SUNLIGHT.mul(shafts).mul(0.04 * (3 - index)));
@@ -813,20 +817,21 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
                     // Each plant leans its own way; a slow stir, and a real sway when a gust comes through.
                     const lean = sin(u.time.mul(0.45).add(id.mul(2.3))).mul(0.03)
                         .add(gustOn.mul(sin(u.time.mul(1.3).add(id))).mul(0.08))
-                        .add(pick.y.sub(0.5).mul(0.6));
+                        .add(pick.y.sub(0.5).mul(0.6))
+                        .add(u.release.mul(0.071));
                     const fern = fernRosette(local, id.add(bank.seed), lean, u.px.mul(bank.blur).div(size)).toVar();
                     // A frond never crosses its cell's edge (the next plant's cell): it fades there.
                     const cover = fern.x.mul(fadeOut(0.43, 0.5, wx.fract().sub(0.5).abs())).toVar();
                     If(cover.greaterThan(0), () => {
                         const dx = q.x.sub(sunX).toVar();
                         // Sun through the leaflets, where the plant stands toward the light.
-                        const sunny = exp(dx.mul(dx).mul(-1.3)).mul(glow).mul(bank.lit).toVar();
+                        const sunny = exp(dx.mul(dx).mul(-0.88)).mul(glow).mul(bank.lit).toVar();
                         // Each frond its own green, dark in the crown and lighter toward its tip.
                         const tone = fern.z.mul(0.7).add(0.6);
                         const frond = mix(vec3(...m.fern).mul(1.4), MOSS.mul(1.25), fern.w.mul(0.85).add(0.05))
                             .mul(tone)
                             .mul(shade.mul(5).add(0.55)).mul(A.fill.mul(0.5).add(0.5))
-                            .mul(fern.y.mul(0.55).add(0.45))
+                            .mul(fern.y.mul(0.68).add(0.48))
                             .add(vec3(...m.leafLit).mul(A.warm).mul(sunny).mul(fern.y)
                                 .mul(fern.w.mul(0.7).add(0.3))
                                 .mul(tone)
@@ -885,7 +890,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
                 const mass = fbm(cq.mul(vec2(1.25, 2.7)).add(part.seed * 7.1).add(u.seed.mul(2.3)), 2)
                     .clamp(0.2, 0.8).toVar();
                 const below = cq.y.sub(vault).toVar();
-                const open = breath.mul(0.04).add(0.5).toVar();
+                const open = breath.mul(0.067).add(0.49).toVar();
                 const rough = mass.sub(0.5).mul(3.0).add(0.5).add(below.mul(2.2).min(below.mul(1.1)))
                     .toVar();
                 // Only near a clump's edge does its finer shape matter.
@@ -934,7 +939,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
                     If(mask.greaterThan(0), () => {
                         // One leaf alone glows; two overlapping are deeper green; the mass is shade.
                         const thick = layers.sub(1).max(0).add(body.mul(1.6));
-                        const through = shine.mul(exp(thick.mul(-0.9))).mul(glow).toVar();
+                        const through = shine.mul(exp(thick.mul(-0.75))).mul(glow).toVar();
                         // Each leaf its own green (the mass between them is the darkest).
                         const tone = toneSum.div(layers.max(0.001)).mul(1.1).add(0.45).mul(leaves)
                             .add(float(1).sub(leaves).mul(0.5));
@@ -1030,7 +1035,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
                 dust.addAssign(exp(d.dot(d).div(size.mul(size)).negate()).mul(step(0.78, h.y)).mul(turning));
             });
             // Only where a beam is strong: a speck brightens as it drifts into one and fades as it leaves.
-            col.addAssign(SUNLIGHT.mul(dust).mul(smoothstep(0.1, 0.6, shafts)).mul(shafts.min(1)).mul(0.9));
+            col.addAssign(SUNLIGHT.mul(dust).mul(smoothstep(0.1, 0.6, shafts)).mul(shafts.min(1)).mul(1.22));
         });
 
         // The gust's flurry: a few leaves loosed together, each entering at its own moment, blown
@@ -1128,7 +1133,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
             const top = frame.ext.y - u.focus.value;
             const horizon = -0.14 - (frame.ext.y - 1) * 0.32;
             const sunY = (m.lowSun ? horizon + SUN[1] : top - SUN[1]) + now.sun[1];
-            shafts.source[0] = SUN[0] + now.sun[0];
+            shafts.source[0] = SUN[0] + now.sun[0] + (u.season.value - 0.5) * 0.26;
             shafts.source[1] = sunY;
             // Light streams from the canopy band; a low sun's from the air around it.
             shafts.region = m.lowSun ? sunY - 0.3 : top - RAY_REGION;

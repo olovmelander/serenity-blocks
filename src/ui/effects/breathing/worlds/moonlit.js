@@ -435,7 +435,7 @@ export function createMoonlitWorld({ u, quality, mood }) {
         // a little as the night's airs turn.
         const moonY = (moon.rise ? yh.add(moon.rise) : bottom.add(u.ext.y.mul(2 * moon.at))).add(A.lift);
         const moonC = vec2(moon.x, moonY).toVar();
-        const radius = tall.mul(0.035).add(moon.radius).mul(b.mul(0.03).add(1)).toVar();
+        const radius = tall.mul(0.027).add(moon.radius).mul(b.mul(0.065).add(1.07)).toVar();
         // Tall screens get a longer lens: the sea at the bottom stays far enough away to keep fine
         // ripples (no magnified blobs), and the moon-path runs all the way down the frame.
         const lens = tall.mul(0.5 * LENS).add(LENS).toVar();
@@ -451,7 +451,8 @@ export function createMoonlitWorld({ u, quality, mood }) {
         const dim = passing.mul(exp(dot(passAt, passAt).div(radius.mul(radius).mul(1.3)).negate())).mul(0.6).toVar();
         // The breath is the moonlight: everything the moon lights swells with it. `glow` is its
         // strength, `swell` how far it reaches, `skyLift` what it does to the whole night air.
-        const glow = b.mul(0.88).add(0.62).mul(float(1).sub(dim)).toVar();
+        const glow = b.mul(0.79).add(0.62).add(u.radiance.mul(0.49)).mul(float(1).sub(dim))
+            .toVar();
         const swell = (crescent ? b.mul(1.1).add(0.5) : b.mul(0.55).add(0.75)).toVar();
         const kindle = crescent ? b.mul(0.9).add(0.5).toVar() : null;
         const skyLift = b.mul(0.6).add(0.95).mul(float(1).sub(dim.mul(0.4))).toVar();
@@ -473,7 +474,7 @@ export function createMoonlitWorld({ u, quality, mood }) {
             const soft = blur.div(stature).toVar();
             const c = vec3(color).toVar();
             // No land stands higher than this: the rest of the sky, and of its reflection, skips the work.
-            If(e.lessThan(soft.add(0.13)), () => {
+            If(e.lessThan(soft.add(0.21)), () => {
                 const haze = skyGradient(float(0), x);
                 // Each layer of land is exactly 0 outside its own stretch of the horizon (a smoothstep
                 // at 0 times its noise, or the root of 0): there it keeps that 0 and skips its noise.
@@ -488,14 +489,14 @@ export function createMoonlitWorld({ u, quality, mood }) {
                 const island = float(0).toVar();
                 If(islandX.abs().lessThan(1), () => {
                     island.assign(float(1).sub(islandX.mul(islandX)).max(0).sqrt()
-                        .mul(fbm(vec2(x.mul(4).add(9.2), 3.3), 3).mul(0.05).add(0.02)));
+                        .mul(fbm(vec2(x.mul(4).add(9.2), 3.3), 3).mul(0.116).add(0.027)));
                 });
                 // The headland ends at its tip (`rise` is exactly 0 from a little past it).
                 const tip = u.ext.x.mul(-0.4).sub(0.18).toVar();
                 const headland = float(0).toVar();
                 If(x.lessThan(tip.add(0.01)), () => {
                     const rise = fadeOut(tip.sub(0.5), tip, x).toVar();
-                    headland.assign(rise.sqrt().mul(fbm(vec2(x.mul(2.3).add(4.1), 1.7), 3).mul(0.07).add(0.045))
+                    headland.assign(rise.sqrt().mul(fbm(vec2(x.mul(2.3).add(4.1), 1.7), 3).mul(0.142).add(0.054))
                         .add(gnoise(vec2(x.mul(70), 5.3)).mul(0.006).mul(rise)));
                 });
                 // A far cape behind the headland: layers of land, each paler with distance. It ends at
@@ -504,13 +505,13 @@ export function createMoonlitWorld({ u, quality, mood }) {
                 const cape = float(0).toVar();
                 If(x.lessThan(capeTip.add(0.01)), () => {
                     cape.assign(fadeOut(capeTip.sub(0.7), capeTip, x).sqrt()
-                        .mul(fbm(vec2(x.mul(3.1).add(1.3), 6.6), 2).mul(0.022).add(0.01)));
+                        .mul(fbm(vec2(x.mul(3.1).add(1.3), 6.6), 2).mul(0.056).add(0.016)));
                 });
                 c.assign(mix(c, mix(LAND, haze, 0.84), smoothstep(soft.negate(), soft, ridge.sub(e))));
                 c.assign(mix(c, mix(LAND, haze, 0.74), smoothstep(soft.negate(), soft, cape.sub(e))));
-                c.assign(mix(c, mix(LAND, haze, 0.66), smoothstep(soft.negate(), soft, island.sub(e))));
+                c.assign(mix(c, mix(LAND, haze, 0.46), smoothstep(soft.negate(), soft, island.sub(e))));
                 // The headland's crest catches a little moonlight.
-                const crest = exp(headland.sub(e).max(0).mul(-260)).mul(0.02);
+                const crest = exp(headland.sub(e).max(0).mul(-155)).mul(0.04);
                 const lit = LAND.add(MOONLIGHT.mul(crest).mul(glow));
                 c.assign(mix(c, lit, smoothstep(soft.negate(), soft, headland.sub(e))));
             });
@@ -639,8 +640,9 @@ export function createMoonlitWorld({ u, quality, mood }) {
             // moon wears only a faint one. Both its edges are soft, so the sky inside it never
             // reads as a dark disc.
             {
-                const ringGain = A.veil.mul(0.55 + 0.45 * moon.ring).add(0.34 * moon.ring);
-                const ringR = mix(float(0.42), float(0.55), b).add(tall.mul(0.05)).toVar();
+                const ringGain = A.veil.mul(0.55 + 0.45 * moon.ring).add(0.34 * moon.ring)
+                    .add(u.crest.mul(0.56)).add(u.radiance.mul(0.9));
+                const ringR = mix(float(0.39), float(0.57), b).add(tall.mul(0.05)).add(u.season.mul(0.054)).toVar();
                 const dd = dist.sub(ringR).toVar();
                 const width = mix(float(0.055), float(0.12), smoothstep(-0.04, 0.04, dd));
                 const ring = exp(dd.mul(dd).div(width.mul(width)).negate());
@@ -648,7 +650,7 @@ export function createMoonlitWorld({ u, quality, mood }) {
                 const tint = mix(vec3(1.0, 0.82, 0.68), vec3(0.76, 0.87, 1.0), smoothstep(-0.03, 0.06, dd));
                 const open = smoothstep(0.05, 0.85, b).mul(A.veil.mul(0.25).oneMinus()).add(A.veil.mul(0.25));
                 c.addAssign(tint.mul(MOONLIGHT).mul(ring).mul(broken).mul(ringGain)
-                    .mul(open)
+                    .mul(open.add(u.radiance.mul(0.78)))
                     .mul(aloft)
                     .mul(0.05 * moonGain));
             }
@@ -716,7 +718,7 @@ export function createMoonlitWorld({ u, quality, mood }) {
             // little toward the cloud's own colour, so it sinks below the sky wherever it stands.
             const near = forward.mul(forward).mul(1.1).toVar();
             const lit = silver.mul(corona).mul(near).mul(through.mul(dens).add(thin.mul(0.45)))
-                .add(silver.mul(facing).mul(float(1).sub(heart.mul(0.6))).mul(near).mul(0.03));
+                .add(silver.mul(facing).mul(float(1).sub(heart.mul(0.6))).mul(near).mul(u.rise.mul(0.065).add(0.056)));
             const body = mix(behind.mul(0.5), cloudTone.mul(0.8), 0.22).mul(float(1).sub(heart.mul(0.35))).add(lit);
             c.assign(mix(c, body, float(1).sub(exp(dens.mul(-2.8)))));
             // The cloud that now and then drifts across the moon: ragged, dark-bodied, silver-rimmed.
@@ -887,7 +889,7 @@ export function createMoonlitWorld({ u, quality, mood }) {
             // The path's reach follows the breath: with empty lungs it lies far out, a short column
             // of glints under the moon; the in-breath draws it down the water to the eye.
             // (A long soft front: the glints at its edge come on over seconds, never in a line.)
-            const drawn = b.mul(1.25).add(0.08).toVar();
+            const drawn = b.mul(1.15).add(0.08).add(u.radiance.mul(0.64)).toVar();
             const reached = fadeOut(drawn, drawn.add(0.72), down).toVar();
             const glitter = blurredDisc(dm, moonPath, bx, by).mul(fres).mul(reachDown).mul(reached)
                 .mul((crescent ? b.mul(0.9).add(0.4) : b.mul(0.62).add(0.58)).mul(MOON_GLINT * moon.gain))
@@ -945,6 +947,10 @@ export function createMoonlitWorld({ u, quality, mood }) {
             // A hint of moonlight through the thin crests that face the eye, under the path.
             const wedge = p.x.sub(moonC.x).div(moonC.y.sub(p.y).mul(0.3).add(radius)).toVar();
             const underPath = exp(wedge.mul(wedge).negate());
+            // A last wash of blue travels back up the path as the sparkles recede.
+            const wake = down.sub(b.mul(0.85)).abs().mul(-8).exp()
+                .mul(u.release);
+            water.addAssign(vec3(0.047, 0.122, 0.22).mul(wake.add(u.rest.mul(0.07))).mul(underPath));
             water.addAssign(SUBSURFACE.mul(sz.mul(gain).mul(6).saturate()).mul(underPath).mul(glow).mul(0.6));
             // Wisps of mist lying on the far water.
             If(below.lessThan(0.3), () => {

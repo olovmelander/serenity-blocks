@@ -293,7 +293,9 @@ function petalMaterial(u, light, look, petals, mirror, padField) {
         const body = mix(claw.xyz, attribute('aBody', 'vec3'), smoothstep(0.0, 0.34, along));
         const pigment = mix(body, attribute('aTip', 'vec3'), smoothstep(0.55, 1.0, along)).toVar();
         // Veins fan out from the claw and meet again at the tip: lines of constant `side`.
-        const veinWave = sin(side.mul(Math.PI * 8).add(sin(along.mul(15)).mul(0.1))).abs();
+        // The veins fan out from the claw, bending back in at the petal tip.
+        const veinWave = sin(side.mul(along.mul(3.14).sin().mul(4).add(19))
+            .add(sin(along.mul(11).add(side.mul(7))).mul(0.24))).abs();
         const vein = fadeOut(0.0, 0.22, veinWave).mul(smoothstep(0.06, 0.25, along)).mul(fadeOut(0.85, 1.0, along)).toVar();
         const midrib = exp(side.mul(side).mul(-90)).mul(fadeOut(0.6, 0.95, along)).toVar();
         // The heart's light: softened inverse square, direct on the faces it sees, through the tissue
@@ -310,7 +312,13 @@ function petalMaterial(u, light, look, petals, mirror, padField) {
         const inner = exp(along.mul(-3.0)).mul(0.36).add(0.1).mul(light.glow.mul(ringGlow).mul(0.25).add(0.32));
         col.addAssign(pigment.mul(inner).mul(veil));
         // Thin margins pass the most light.
-        col.addAssign(pigment.mul(smoothstep(0.7, 1.0, across)).mul(reach).mul(0.25));
+        const margin = smoothstep(0.85, 1.0, across.max(along));
+        const silk = margin.mul(0.38).add(vein.mul(0.17)).add(midrib.mul(0.11));
+        const passing = exp(along.sub(u.breathSoft).pow2().mul(-18)).mul(u.rise);
+        const transmitted = mix(pigment, vec3(...look.gold), 0.23).mul(0.21)
+            .mul(passing.mul(1.7).add(u.crest.mul(0.78)).add(1));
+        col.addAssign(transmitted.mul(silk).mul(light.glow.mul(0.45).add(0.62)));
+        col.addAssign(pigment.mul(margin).mul(reach).mul(0.33));
         // The sky's light on whatever faces up (by day it wraps round the whole flower).
         const facingSky = look.wrap > 0 ? mix(normal.y.max(0), normal.y.mul(0.5).add(0.5), look.wrap) : normal.y.max(0);
         col.addAssign(vec3(...look.skylight).mul(facingSky).mul(pigment.add(0.3)));

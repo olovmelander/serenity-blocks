@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+    afterEach, describe, expect, it, vi,
+} from 'vitest';
 import { PerformanceMonitor } from '../../src/utils/performance-monitor.js';
 import { BreathingGuide } from '../../src/ui/effects/breathing/breathing-guide.js';
 import { getBreathWorld } from '../../src/ui/effects/breathing/breath-catalogue.js';
@@ -25,7 +27,9 @@ describe('deferred renderer counter summaries', () => {
         expect(afterRepeatedReading).toBe(2);
         expect(afterNewSample).toBe(4);
         expect(first).toEqual(second);
-        expect(first).toMatchObject({ calls: 239, callsAvg: 209.5, callsP50: 209, callsMax: 239, trianglesP50: 2090 });
+        expect(first).toMatchObject({
+            calls: 239, callsAvg: 209.5, callsP50: 209, callsMax: 239, trianglesP50: 2090,
+        });
         expect(nextMedian).toBe(210);
         expect(monitor._counterSamples.calls).toEqual(Array.from({ length: 60 }, (_, i) => i + 181));
     });
@@ -115,8 +119,17 @@ const everyNode = (guide) => [
 const writeCount = (guide) => everyNode(guide).reduce((sum, el) => sum + el.writes.length, 0);
 
 const progress = {
-    sessionName: 'Sukha Homecoming', phase: 'active', phaseIndex: 2, phaseProgress: 0.3, round: 1, totalRounds: 3,
-    totalBreaths: 20, breathCount: 4, remainingTime: 90, sessionProgress: 0.3, sessionRemaining: 600,
+    sessionName: 'Sukha Homecoming',
+    phase: 'active',
+    phaseIndex: 2,
+    phaseProgress: 0.3,
+    round: 1,
+    totalRounds: 3,
+    totalBreaths: 20,
+    breathCount: 4,
+    remainingTime: 90,
+    sessionProgress: 0.3,
+    sessionRemaining: 600,
 };
 
 describe('breathing presentation retains identical state', () => {
@@ -127,10 +140,16 @@ describe('breathing presentation retains identical state', () => {
         expect(first).toBeGreaterThan(0);
         for (let i = 0; i < 240; i++) guide._render(1, 0.4, 1, 3.2);
         expect(writeCount(guide)).toBe(first);
-        // Only what moved is written: the fill of the current segment.
+        // Only the active fill and the remaining arc move between count changes.
+        const { fill } = guide.segments[1];
+        const fillWrites = fill.writes.length;
+        const countWrites = guide.count.writes.length;
         guide._render(1, 0.45, 1, 3.1);
-        expect(writeCount(guide)).toBe(first + 1);
-        expect(guide.segments[1].fill.style.transform).toBe('scaleX(0.4500)');
+        expect(fill.writes.slice(fillWrites)).toEqual([['transform', 'scaleX(0.4500)']]);
+        expect(guide.count.writes.slice(countWrites)).toEqual([['--remaining-arc', '198.00deg']]);
+        expect(writeCount(guide)).toBe(first + 2);
+        guide._render(1, 0.45, 1, 3.1);
+        expect(writeCount(guide)).toBe(first + 2);
         guide._render(1, 0.9, 1, 2.9);
         expect(guide.count.textContent).toBe('3');
     });

@@ -102,9 +102,9 @@ const HUBBLE = {
 const paletteOf = (colours) => Object.fromEntries(Object.entries(colours).map(([name, c]) => [name, vec3(...c)]));
 
 /** Lung fill → galaxy size (the disc swells on the in-breath). */
-const swellOf = (u) => u.breathSoft.mul(0.27).add(0.86);
+const swellOf = (u) => u.breathSoft.mul(0.26).add(0.86).add(u.radiance.mul(0.13));
 /** Lung fill → arm winding (radians per e-fold of radius): the arms unwind on the in-breath. */
-const windOf = (u) => float(WIND).sub(u.breathSoft.mul(UNWIND));
+const windOf = (u) => float(WIND).sub(u.breathSoft.mul(UNWIND)).sub(u.radiance.mul(0.32));
 /** How far an arm has wound at unswelled radius r0. */
 const woundAt = (r0, u) => windOf(u).mul(log(r0.div(CORE_R).add(1)));
 
@@ -227,7 +227,8 @@ function createStars(u, count, random, pal, air) {
         const sharp = mix(float(11), float(7.5), knot);
         const shape = exp(r.mul(r).mul(sharp).negate()).mul(fadeOut(0.72, 1, r));
         const twinkle = sin(u.time.mul(look.w.mul(0.5).add(0.2)).add(look.w.mul(41))).mul(0.12).add(0.88);
-        const glow = u.breathSoft.mul(0.45).add(0.75);
+        const glow = u.breathSoft.mul(0.45).add(0.75)
+            .add(u.radiance.mul(knot.mul(0.85).add(young.mul(0.45))));
         return tint.mul(air.galaxy).mul(shape).mul(look.y).mul(twinkle)
             .mul(glow)
             .mul(veiled)
@@ -301,9 +302,15 @@ function createDisc(u, pal, air) {
         // The old disc: warm light between the arms too, a little more of it under each arm.
         const oldDisc = exp(r0.mul(-3.6)).mul(0.22)
             .add(exp(r0.mul(-2.1)).mul(between.mul(0.6).add(0.5)).mul(fadeOut(0.8, 1.2, r0)).mul(0.075));
+        // A wave of star formation runs down the actual spiral, from the bulge to
+        // the spurs. During an open hold the front travels much farther than on
+        // an ordinary inhale and leaves a luminous population of pink knots.
+        const radius = u.breathSoft.mul(0.64).add(u.radiance.mul(0.83)).add(0.07);
+        const birth = exp(r0.sub(radius).pow2().mul(-33)).mul(u.rise.mul(0.76)
+            .add(u.crest.mul(0.54)).add(u.radiance.mul(1.85))).toVar();
         const light = pal.old.mul(oldDisc)
-            .add(pal.young.mul(youngArms))
-            .add(pal.hii.mul(knots.mul(0.08)))
+            .add(pal.young.mul(youngArms).mul(birth.add(1)))
+            .add(pal.hii.mul(knots).mul(birth.mul(0.51).add(u.radiance.mul(0.38)).add(0.23)))
             .add(pal.young.mul(fadeOut(0.45, 1.4, r0).mul(0.05)))
             .mul(air.galaxy)
             .mul(glow);
@@ -457,7 +464,10 @@ function farSky(p, u, {
 }) {
     const t = u.time;
     // (The light's reach already carries most of the breath out here: the gas's own glow swings less.)
-    const gasGlow = u.breathSoft.mul(float(1.6).sub(u.breathSoft.mul(0.6))).mul(0.3).add(0.72).toVar();
+    const gasGlow = u.breathSoft.mul(float(1.6).sub(u.breathSoft.mul(0.6))).mul(0.3).add(0.72)
+        .add(u.release.mul(0.14))
+        .add(u.radiance.mul(0.68))
+        .toVar();
     const qS = layer(p, u, 0.02).toVar();
     const deep = starField(qS, u, { density: 1.0 }).mul(0.9).add(farGalaxies(qS, u)).toVar();
     const qA = layer(p, u, 0.12).toVar();
@@ -473,7 +483,7 @@ function farSky(p, u, {
         .toVar();
     const wispA = ridged(qV.mul(2.3).add(warpA.mul(2.4)).add(20.0), Math.max(3, octaves - 1)).toVar();
     const density = coarse.add(wispA.mul(0.16)).sub(0.04).toVar();
-    const hueA = gnoise(qV.mul(0.45).add(40.0)).toVar();
+    const hueA = gnoise(qV.mul(0.45).add(40.0).add(u.season.mul(0.26))).toVar();
     const lightA = keyLight(qA.mul(1.15), spread).toVar();
     const body = smoothstep(0.36, 0.72, density).toVar();
     // Shade: a quarter of the light on the faces turned away, all of it and more on those that look.
@@ -500,7 +510,7 @@ function farSky(p, u, {
         .mul(gold.min(1.5))
         .saturate();
     const tint = mix(mix(cool, pal.hAlpha, rosy), pal.sii, golden.mul(0.8));
-    const threads = wispA.mul(1.15).add(0.3);
+    const threads = wispA.mul(1.52).add(0.26);
     const gas = tint.mul(body.mul(body)).mul(threads).mul(lit).mul(reach)
         .mul(0.34);
     // A bright skin where a billow's edge faces the light.
@@ -848,7 +858,7 @@ export function createNebulaWorld({
         const g = turn(layer(p, u, 1).div(galaxyScale), -mood.roll).toVar();
         const b2 = dot(vec2(g.x, g.y.div(mood.bulge)), vec2(g.x, g.y.div(mood.bulge))).toVar();
         // (Held full, the heart of the galaxy glows a little steadier.)
-        const coreGlow = u.breathSoft.mul(0.6).add(0.7).add(u.hold.mul(u.breathSoft).mul(0.06));
+        const coreGlow = u.breathSoft.mul(0.6).add(0.7).add(u.crest.mul(0.065)).add(u.radiance.mul(0.64));
         col.addAssign(pal.old.mul(air.galaxy).mul(exp(b2.mul(-140)).mul(0.36).add(exp(b2.mul(-22)).mul(0.1))
             .add(float(1).div(b2.mul(60).add(1)).mul(0.045)))
             .mul(coreGlow));
@@ -911,7 +921,9 @@ export function createNebulaWorld({
         // The columns and the ridge behind them, in front of the galaxy.
         const dust = dustBanks(p, u, {
             glow,
-            rimGlow: u.breathSoft.mul(0.4).add(0.8),
+            rimGlow: u.breathSoft.mul(0.4).add(0.94).add(u.release.mul(0.35))
+                .add(u.rest.mul(0.18))
+                .add(u.radiance.mul(0.9)),
             spread,
             bottom,
             top: u.ext.y.sub(u.focus),
@@ -919,7 +931,7 @@ export function createNebulaWorld({
             octaves,
             fine,
             pal,
-            fronts: air.fronts,
+            fronts: air.fronts.mul(mix(vec3(1), vec3(1.18, 1.05, 0.77), u.season)),
         });
         const clearNear = float(1).sub(near.absorption).toVar();
         if (!mood.rift) {
@@ -1017,6 +1029,9 @@ export function createNebulaWorld({
             frame.tune?.(look);
             // Wide screens cap the galaxy; tall ones fit its long axis to the screen's width.
             const scale = Math.min(galaxyFit, (frame.ext?.x ?? 1.78) * mood.scale);
+            // The plane and its stars share the tilt. The foreshortening barely
+            // changes over a breath but shifts visibly across several minutes.
+            galaxy.rotation.x = mood.tilt + (u.season.value - 0.5) * 0.22;
             galaxy.scale.setScalar(scale);
             galaxyScale.value = scale;
         },

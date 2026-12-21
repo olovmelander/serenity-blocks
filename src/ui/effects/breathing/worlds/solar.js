@@ -56,7 +56,7 @@ const AXIS_LEAN = -0.22;
 /** How much the star's own radius grows from empty lungs to full (the camera's lean comes on top). */
 const SWELL = 0.035;
 /** The planet in transit: radius (hero units), parallax depth, seconds to cross the screen. */
-const PLANET = { radius: 0.016, k: 1.12, period: 240 };
+const PLANET = { radius: 0.026, k: 1.12, period: 240 };
 
 /** T = Rz(lean) · Rx(tip): the star's frame as the viewer sees it (row-major). */
 const T = (() => {
@@ -986,7 +986,7 @@ export function createSolarWorld({ u, quality, mood = MOODS[0] }) {
             centre = vec2(0, floorY.add(radius.mul(mix(float(0.8), float(1.25), tall))).sub(radius)).toVar();
         } else {
             // The star itself breathes: it swells a little as the lungs fill.
-            radius = mix(float(0.7), float(0.76), tall).mul(mood.size).mul(breath.mul(SWELL).add(1)).toVar();
+            radius = mix(float(0.668), float(0.742), tall).mul(mood.size).mul(breath.mul(SWELL).add(1)).toVar();
             // Star units: the limb at |q| = 1. Wide screens set the star a little low, so the
             // prominences on its crown have room under the top of the frame.
             centre = vec2(
@@ -1024,11 +1024,11 @@ export function createSolarWorld({ u, quality, mood = MOODS[0] }) {
         // Only off the disc: under it the photosphere paints over whatever stood here.
         If(r.greaterThan(pixel.mul(-2).add(1)), () => {
             // Streamers reach farther on tall screens, which have more sky above and below the star.
-            const reach = mix(float(0.22), float(0.96), breath).mul(tall.mul(0.45).add(1)).mul(air.reach)
+            const reach = mix(float(0.21), float(1.03), breath).add(u.radiance.mul(0.32)).mul(tall.mul(0.45).add(1)).mul(air.reach)
                 .mul(mood.reach)
                 .toVar();
             // Each visit turns the streamers a little (none at the poster's seed, 0.5), and so does each air.
-            const swirl = turn(dir, above.mul(0.1).add(u.time.mul(0.003)).add(u.seed.sub(0.5).mul(2.4)).add(air.turn))
+            const swirl = turn(dir, above.mul(u.season.mul(0.19).sub(0.03)).add(u.time.mul(0.003)).add(u.seed.sub(0.5).mul(2.4)).add(air.turn))
                 .toVar();
             // Helmet streamers: a few broad petals, favouring the equator, that narrow as they climb.
             const broad = gnoise(swirl.mul(1.7).add(vec2(3.1, 7.7)));
@@ -1063,7 +1063,11 @@ export function createSolarWorld({ u, quality, mood = MOODS[0] }) {
             const tint = coronaTint(above).toVar();
             // A pearl air drains the corona's colour toward the white of an eclipse.
             const pearl = dot(tint, vec3(0.3, 0.5, 0.2)).mul(1.36);
-            const coronaLight = mix(tint, vec3(1.0, 0.92, 0.8).mul(pearl), air.pale).mul(air.corona);
+            // The closing wind turns pearly from the outside in, leaving the limb hot.
+            const pearlFront = smoothstep(0.16, 1.4, above).mul(u.release.mul(0.46)
+                .add(u.crest.mul(0.24)).add(u.radiance.mul(0.58)));
+            const coronaLight = mix(tint, vec3(1.0, 0.92, 0.8).mul(pearl), air.pale.add(pearlFront).min(1))
+                .mul(air.corona);
             col.addAssign(INNER_CORONA.mul(inner).mul(rayB.mul(0.5).add(0.75)).mul(u.breath.mul(0.35).add(0.65))
                 .mul(0.18));
             col.addAssign(coronaLight.mul(diffuse.mul(0.16).add(streamers.mul(0.95))).mul(parted)
@@ -1116,7 +1120,8 @@ export function createSolarWorld({ u, quality, mood = MOODS[0] }) {
 
         // Prominences and the chromosphere, in the ring around the limb.
         const plasma = vec3(0).toVar();
-        const rise = breath.mul(0.42).add(0.8).mul(air.rise).toVar();
+        const rise = breath.mul(0.49).add(0.72).add(u.rise.mul(0.075)).mul(air.rise)
+            .toVar();
         const glow = breath.mul(0.7).add(0.55).toVar();
         If(r.greaterThan(0.86).and(r.lessThan(2.4)), () => {
             // Turbulence: every loop and curtain wanders and frays instead of tracing a clean curve.
@@ -1134,11 +1139,11 @@ export function createSolarWorld({ u, quality, mood = MOODS[0] }) {
             const crest = grass.mul(stand).mul(rising ? 0.012 : 0.02).add(1.01).add(breath.mul(0.006));
             const line = r.sub(1.002).div(0.0045);
             const fringe = smoothstep(0.997, 1.004, r).mul(fadeOut(crest.sub(0.012), crest, r)).mul(grass);
-            const chromosphere = exp(line.mul(line).negate()).mul(0.75).add(fringe.mul(0.45));
+            const chromosphere = exp(line.mul(line).negate()).mul(0.78).add(fringe.mul(0.75));
             plasma.addAssign(CHROMOSPHERE.mul(chromosphere).mul(breath.mul(0.3).add(0.85)));
             const flare = {
                 rise,
-                glow: glow.mul(mood.prominence),
+                glow: glow.mul(mood.prominence).mul(1.08),
                 time: u.time,
                 out: plasma,
                 plasmaTint,
@@ -1221,7 +1226,7 @@ export function createSolarWorld({ u, quality, mood = MOODS[0] }) {
             const sharp = smoothstep(1.5, 4.0, mu.max(0.02).div(pixel.mul(granules))).mul(meso.mul(0.8).add(0.6))
                 .toVar();
             const grain = granule.sub(0.62).mul(mood.grain).mul(sharp)
-                .add(meso.sub(0.5).mul(0.34))
+                .add(meso.sub(0.5).mul(0.41))
                 .add(network.sub(0.5).mul(0.36))
                 .toVar();
             // Relief: slopes that face the eye are seen deeper into the fire, so they shine; slopes
@@ -1251,7 +1256,7 @@ export function createSolarWorld({ u, quality, mood = MOODS[0] }) {
             // orange to a deep ember edge that still glows (a ball of fire has no black outline).
             const darkening = mu.mul(0.74).add(0.26).toVar();
             const heat = mu.sqrt().mul(0.52).add(0.3).add(grain.mul(1.0))
-                .add(relief.mul(0.45))
+                .add(relief.mul(0.54))
                 .add(breath.mul(mu.mul(0.06).add(0.05)))
                 .add(faculae.mul(0.3))
                 .add(air.heat)
@@ -1262,7 +1267,8 @@ export function createSolarWorld({ u, quality, mood = MOODS[0] }) {
                 .mul(mix(float(1), filaments.mul(0.5).add(0.22), penumbra))
                 .mul(mix(float(1), float(0.32), umbra))
                 .mul(breath.mul(pulse[1]).add(pulse[0]))
-                .mul(air.glow);
+                .mul(air.glow)
+                .mul(u.rest.mul(0.04).oneMinus());
             // The flare's light lies over the spots rather than under them.
             // The star's own air glows in front of its limb, so the fire runs into the corona with no
             // dark ring between them (a drawn outline, and a flicker as the breath moves the edge).
@@ -1388,9 +1394,11 @@ export function createSolarWorld({ u, quality, mood = MOODS[0] }) {
             const travel = fract(u.time.div(PLANET.period).add(0.43)).mul(2).sub(1).mul(span);
             const toPlanet = length(planetAt.sub(vec2(travel, radius.mul(0.5)).add(centre))).toVar();
             const planet = fadeOut(float(PLANET.radius).sub(u.px), u.px.add(PLANET.radius), toPlanet);
-            const thinAir = toPlanet.sub(PLANET.radius).div(u.px.mul(1.6));
+            const thinAir = toPlanet.sub(PLANET.radius).div(u.px.mul(1.2).add(0.001));
+            const limbLight = exp(toPlanet.sub(PLANET.radius).abs().mul(-104));
             col.assign(mix(col, vec3(0.0015, 0.0006, 0.0005), planet));
-            col.addAssign(vec3(1.0, 0.62, 0.36).mul(exp(thinAir.mul(thinAir).negate())).mul(disc).mul(0.35));
+            col.addAssign(vec3(1.0, 0.62, 0.36).mul(exp(thinAir.mul(thinAir).negate())).mul(disc.add(0.32)).mul(0.44));
+            col.addAssign(vec3(0.28, 0.083, 0.024).mul(limbLight));
         }
 
         if (mood.rings) {

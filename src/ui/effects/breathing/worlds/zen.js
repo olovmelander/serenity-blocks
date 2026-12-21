@@ -315,7 +315,8 @@ export function createZenWorld({ u, quality, mood }) {
         const breath = paced;
         // This air's light: the key (the moon, or a low sun), the sky's fill, the sky and the far air.
         const MOONLIGHT = vec3(...look.light).mul(air.tint).toVar();
-        const MOON_POWER = float(look.power).mul(air.power).toVar();
+        const MOON_POWER = float(look.power).mul(air.power)
+            .mul(u.season.mul(0.17).add(0.9).add(u.radiance.mul(0.17))).toVar();
         const SKYLIGHT = vec3(...look.skylight).mul(air.fill).toVar();
         const SKY_ZENITH = vec3(...look.zenith).mul(air.sky).toVar();
         const SKY_HORIZON = vec3(...look.horizon).mul(air.sky).toVar();
@@ -369,7 +370,7 @@ export function createZenWorld({ u, quality, mood }) {
         const flame = u.time.mul(1.7).sin().mul(0.04).add(u.time.mul(2.9).add(1.3).sin().mul(0.025))
             .add(1)
             .mul(air.lamp.mul(look.lamp))
-            .mul(swell.mul(0.3).add(0.85))
+            .mul(swell.mul(0.2).add(0.92).add(u.release.mul(0.21)).add(u.rest.mul(0.32)))
             .toVar();
         /** Warm light reaching a surface at `at` with normal `n` (inverse square, from the fire box). */
         const lampOn = (at, n) => {
@@ -609,7 +610,11 @@ export function createZenWorld({ u, quality, mood }) {
                     .add(marks.mul(crest.mul(0.8).add(0.6)).mul(0.08)));
             });
             ringLight.mulAssign(ringGain);
-            sand.addAssign(RING_LIGHT.mul(albedo).mul(ringLight));
+            // Cool light travels out over the rake, then picks up the lantern on
+            // the return. The wide pool stays visible at the far turn of the ring.
+            const returnLight = mix(RING_LIGHT, WARM, u.release.mul(0.26));
+            sand.addAssign(returnLight.mul(albedo).mul(ringLight)
+                .mul(u.rise.mul(0.12).add(u.crest.mul(0.25)).add(u.radiance.mul(0.5)).add(1)));
             // (From here on the ring's light is read by the grains and the moss: in its mood's own strength.)
 
             // Grain mirrors: a few sand grains catch the moon. Each sits in its own cell, is a pixel
@@ -657,7 +662,7 @@ export function createZenWorld({ u, quality, mood }) {
                 If(moss.greaterThan(0), () => {
                     const clump = gnoise(ground.mul(8.5)).toVar();
                     const fine = gnoise(ground.mul(29)).sub(0.5).mul(fadeOut(0.004, 0.012, fz));
-                    const mossAlbedo = MOSS.mul(clump.mul(0.9).add(0.55)).mul(fine.add(1)).toVar();
+                    const mossAlbedo = MOSS.mul(clump.mul(1.37).add(0.47)).mul(fine.mul(1.4).add(1)).toVar();
                     if (snow > 0) {
                         // Snow lies on the moss too, the tallest clumps showing through.
                         mossAlbedo.assign(mix(mossAlbedo, SAND.mul(0.95), fadeOut(0.8, 0.97, clump).mul(snow)));
@@ -685,7 +690,9 @@ export function createZenWorld({ u, quality, mood }) {
                     mossColor.addAssign(MOONLIGHT.mul(spot).mul(smoothstep(0.9, 0.94, r2.y)).mul(twinkle).mul(shade)
                         .mul(0.25)
                         .mul(visible));
-                    mossColor.addAssign(RING_LIGHT.mul(ringLight).mul(mossAlbedo).mul(1.4));
+                    mossColor.addAssign(RING_LIGHT.mul(ringLight).mul(mossAlbedo).mul(1.92));
+                    const tufts = smoothstep(0.53, 0.87, clump.add(fine.mul(0.5)));
+                    mossColor.addAssign(vec3(0.034, 0.058, 0.009).mul(tufts).mul(roll.add(0.28)));
                     mossColor.addAssign(mossAlbedo.mul(warmth).mul(1.4));
                     floor.assign(mix(sand, mossColor, moss));
                 });
@@ -1234,7 +1241,8 @@ export function createZenWorld({ u, quality, mood }) {
                 stone.addAssign(MOONLIGHT.mul(power(dot(normal, half).max(0), 32)).mul(wet.mul(0.7).add(0.04)).mul(sun)
                     .mul(MOON_POWER));
                 const facing = float(1).sub(dot(normal, view.negate()).saturate());
-                stone.addAssign(MOONLIGHT.mul(power(facing, 4)).mul(ndl.max(0)).mul(sun).mul(0.2));
+                stone.addAssign(MOONLIGHT.mul(power(facing, 4)).mul(ndl.max(0)).mul(sun).mul(0.32));
+                stone.addAssign(lampOn(at, normal).mul(albedo).mul(0.84).mul(open));
                 // The breath ring lights the foot of a stone as it passes.
                 const near = ringDistance(islandField(at.x, at.z, GROUPS[0].island, spread), ringSqueeze)
                     .sub(ringAt).toVar();
@@ -1283,7 +1291,7 @@ export function createZenWorld({ u, quality, mood }) {
         const sway = u.time.mul(0.42).sin().mul(0.012).add(breath.mul(0.01));
         const mq = turn(layer(p, u, MAPLE_K).sub(corner), sway).toVar();
         If(mq.x.greaterThan(MAPLE.left).and(mq.y.greaterThan(MAPLE.low)), () => {
-            const blur = float(0.016);
+            const blur = float(0.011);
             const bark = float(0).toVar();
             const upper = float(0).toVar();
             Loop(tables.segments.count, ({ i }) => {
@@ -1353,9 +1361,10 @@ export function createZenWorld({ u, quality, mood }) {
                     // (Each leaf its own red; lit through, a leaf glows most toward its thin tips, least
                     // along its veins and where its neighbours shade it.)
                     : mix(MAPLE_LEAF, vec3(...(look.leafB ?? look.leaf)), hue)
-                        .mul(backlit.mul(0.12).add(0.02)).mul(depth).mul(outTo.mul(0.7).add(0.62))
+                        .mul(backlit.mul(0.22).add(u.season.mul(0.07)).add(0.075)).mul(depth).mul(outTo.mul(0.7).add(0.62))
                         .mul(float(1).sub(vein));
-                const maple = mix(twig, glowLeaf, leaf.mul(float(1).sub(bark)));
+                const redEdge = glowLeaf.mul(outTo.mul(outTo).mul(u.crest.mul(0.6).add(0.54)).add(1));
+                const maple = mix(twig, redEdge, leaf.mul(float(1).sub(bark)));
                 col.assign(mix(col, maple, max(leaf, bark).mul(0.97)));
             }
         });

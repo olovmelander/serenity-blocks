@@ -154,11 +154,15 @@ export function inscription(f, u, {
     const surgeFront = surge ? r.sub(surge.x).div(0.26) : null;
     const surgeBand = surge ? exp(surgeFront.mul(surgeFront).negate()).mul(surge.y).toVar() : null;
     const glowing = surge ? lit.add(surgeBand.mul(4.5)) : lit;
-    const lines = whiteGold.mul(flower.mul(0.7))
+    // The return stroke cools to the colour of the vault. Only the engraved
+    // arcs catch it, leaving the obsidian between the petals almost black.
+    const returning = u.release.mul(crest).mul(0.75);
+    const enamel = whiteGold.add(vec3(0.12, 0.48, 1.4).mul(returning));
+    const lines = enamel.mul(flower.mul(0.88).mul(crest.mul(0.7).add(1)))
         .add(gold.mul(rings.add(rosary.mul(0.8)).add(bindus)))
         .add(amber.mul(spokes.mul(0.55).add(ticks.mul(0.6))))
         .mul(glowing)
-        .add(gold.mul(crest).mul(0.07));
+        .add(gold.mul(crest).mul(0.044));
     return surge ? lines.add(whiteGold.mul(surgeBand).mul(0.05)) : lines;
 }
 

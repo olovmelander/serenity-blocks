@@ -1,7 +1,7 @@
 # Aurora Dreams' snow ranges: how `aurora-ranges-data.js` is made
 
 `src/ui/effects/breathing/worlds/aurora-ranges-data.js` is generated: do not edit it by hand.
-`aurora-ranges.js` (beside it) decodes it into one 576 x 64 RGBA8 DataTexture, and `aurora.js`
+`aurora-ranges.js` (beside it) decodes it into one 1152 x 128 RGBA8 DataTexture, and `aurora.js`
 samples it once per range per pixel (`RANGES`, `aur_rangeFace`). The strip holds, per texel:
 
 - R: sqrt(key light / KEYMAX), the snow lit by one soft key from up and to the left (the curtains);
@@ -25,7 +25,7 @@ folder they are given (`<bake>` below): keep it out of the tracked tree, for exa
    strata (snow where the slope lets it lie, rock on ribs and bands, forest in low valleys).
    Writes `height.f32`, `albedo.f32`, `meta.json`, `front.png`, `plan.png`.
 
-   The shipped bake (the eighth trial, seed 7, tilt 4):
+   The higher resolution bake uses the same landform as trial eight (seed 7, tilt 4).
 
    ```bash
    NX=1152 HSCALE=0.8 SNOW0=1.0 SNOW1=1.55 DROPS=900000 ERODE=0.3 CAP=4 MAJOR=12 MINOR=22 \
@@ -43,7 +43,7 @@ folder they are given (`<bake>` below): keep it out of the tracked tree, for exa
    MCP `execute_blender_code`) with its inputs in the namespace:
 
    ```python
-   ns = {'BAKE': r'<abs path of bake>', 'TILT': 4, 'KEY': (-0.8, 0.15, 0.55), 'SOFT': 14,
+   ns = {'BAKE': r'<abs path of bake>', 'TILT': 4, 'KEY': (-0.88, 0.06, 0.50), 'SOFT': 10,
          'SKYBIAS': 0.5, 'RES': 2304, 'RESY': 256}
    exec(open(r'<abs path of this folder>/bake_setup.py').read(), ns)
    ```
@@ -57,24 +57,23 @@ folder they are given (`<bake>` below): keep it out of the tracked tree, for exa
    `r_<pass>.f32` (bottom row first):
 
    ```python
-   ns = {'BAKE': r'<abs path of bake>', 'PASSES': ['key', 'sky', 'depth'], 'SAMPLES': {}}
+   ns = {'BAKE': r'<abs path of bake>', 'PASSES': ['key', 'sky', 'depth'], 'SAMPLES': {'key': 32, 'sky': 48, 'depth': 8}}
    exec(open(r'<abs path of this folder>/bake_render.py').read(), ns)
    ```
 
-   `SAMPLES` maps a pass to its sample count (default 64 each; the shipped bake's counts were not
-   recorded). `raw.mjs <bake>` writes normalised PNG previews of the passes (`raw_key.png`, `raw_sky.png`).
+   `SAMPLES` maps each pass to its sample count. The current bake uses Blender 5.3 with CPU Cycles. `raw.mjs <bake>` writes normalised PNG previews of the passes (`raw_key.png`, `raw_sky.png`).
 
 4. **Pack and write the module** (Node):
 
    ```bash
-   node pack.mjs <bake> 576 64        # strip.bin, strip.json (KEYMAX, SKYMAX), preview.png
+   node pack.mjs <bake> 1152 128        # strip.bin, strip.json (KEYMAX, SKYMAX), preview.png
    node module.mjs <bake> ../../../src/ui/effects/breathing/worlds/aurora-ranges-data.js
    ```
 
    `module.mjs` stores the strip as four planes (R, G, B, A), each row by row from the bottom,
    every byte as its difference from the one before it in the plane (mod 256), then zlib, then
-   base64 (about 40 KB compressed, 53 KB as text). From the shipped bake's strip it writes the
-module in the repo byte for byte (checked 2026-12-03).
+   base64 (about 130 KB compressed, 174 KB as text). The larger strip resolves the gullies
+   against the brighter snow without another texture lookup.
 
 ## Helpers
 

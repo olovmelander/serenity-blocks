@@ -27,7 +27,7 @@ import {
 } from '../stage/breath-tsl.js';
 
 /** Glass radius in hero units: on a landscape screen, and on a tall phone (as wide as it allows). */
-export const RADIUS = [0.69, 0.88];
+export const RADIUS = [0.606, 0.879];
 /** Where the table meets the far wall, in the globe's own units (glass radius 1, centre on the hero). */
 export const HORIZON = -0.6;
 
@@ -485,14 +485,14 @@ export function paintTable(g, charge, foot, K, M) {
     const depth = float(HORIZON - foot).div(below).min(30).toVar();
     const tx = g.x.mul(depth).toVar();
     const tz = depth.sub(1).toVar();
-    const reflect = mix(float(0.42), float(0.9), exp(below.mul(-3))).toVar();
-    const grain = gnoise(vec2(tx.mul(1.3), depth.mul(5.5)));
+    const reflect = mix(float(0.51), float(0.9), exp(below.mul(-3))).toVar();
+    const grain = gnoise(vec2(tx.mul(1.9), depth.mul(16.5)));
     const diffuse = vec3(...M.lacquer).mul(grain.mul(0.5).add(0.75)).toVar();
     // The globe's light lies on the lacquer in a wide soft pool, and far along the table's depth.
     const pool = exp(tx.mul(tx).mul(-0.3).sub(tz.mul(tz).mul(5)));
     // The lacquer's soft gloss lobe: a tighter sheen of the globe's light right round the foot.
     const sheen = exp(tx.mul(tx).mul(-1.4).sub(tz.mul(tz).mul(40)));
-    diffuse.addAssign(VIOLET.mul(pool.mul(0.085)).add(MAGENTA.mul(sheen.mul(0.05))).mul(charge));
+    diffuse.addAssign(VIOLET.mul(pool.mul(0.127)).add(MAGENTA.mul(sheen.mul(0.084))).mul(charge));
     // The table's far edge: a thin dark line where the lacquer turns down, out of the light.
     const lip = below.div(0.014);
     const seam = float(1).sub(exp(lip.mul(lip).negate()).mul(0.7));

@@ -137,6 +137,7 @@ export class BreathingGuide {
         /** Set by a session: receives 'pause', 'resume' or 'end' from the guide's own controls. */
         this.onControl = null;
         this.sessionPhase = null;
+        this.sessionProgress = 0;
         this.sessionId = null;
         this.stage = null;
         this.stageToken = 0;
@@ -664,7 +665,7 @@ export class BreathingGuide {
         const live = () => token === this.stageToken && this.isActive && !this._destroyed;
         const begin = (stage) => {
             stage.setFocus(this.focus);
-            stage.setSessionPhase(this.sessionPhase);
+            stage.setSessionPhase(this.sessionPhase, this.sessionProgress);
             stage.setWorld(this.currentTechnique);
             if (!this._isPaused) stage.start().catch((error) => this._stageFailed(error, stage));
             if (this.nextTechnique) this._prepareNextOn(stage);
@@ -1151,10 +1152,9 @@ export class BreathingGuide {
         // A session reports ten times a second: write the attribute only when the stage changes.
         if (this.root.dataset.sessionPhase !== (type || '')) this.root.dataset.sessionPhase = type || '';
         this._style(this.root, '--session-phase-progress', Math.max(0, Math.min(1, progress)).toFixed(4));
-        if (changed) {
-            this.stage?.setSessionPhase(type);
-            this._renderPattern();
-        }
+        this.sessionProgress = progress;
+        if (changed || type === 'integration') this.stage?.setSessionPhase(type, progress);
+        if (changed) this._renderPattern();
     }
 
     /** A session's stage title and what it asks for. */
@@ -1391,6 +1391,10 @@ export class BreathingGuide {
         const words = this._words(index, remaining);
         this._text(this.phaseWord, words.phase);
         this._text(this.count, words.count);
+        if ((index === 1 || index === 3) && words.count && progress !== this._arcProgressShown) {
+            this._arcProgressShown = progress;
+            this._style(this.count, '--remaining-arc', `${((1 - progress) * 360).toFixed(2)}deg`);
+        }
         this._text(this.hint, words.hint);
         const { segments } = this;
         for (let i = 0; i < segments.length; i++) {

@@ -195,7 +195,7 @@ export function createMotes(u, options, { scale = 1, random = Math.random } = {}
     } else {
         const glow = exp(r.mul(r).mul(-4.5)).mul(fadeOut(0.7, 1, r));
         // Out of focus, a point of light becomes a disc with a faintly brighter rim.
-        const disc = fadeOut(0.8, 0.98, r).mul(smoothstep(0.45, 0.95, r).mul(0.45).add(0.55));
+        const disc = fadeOut(0.53, 1, r).mul(smoothstep(0.26, 0.76, r).mul(0.22).add(0.58));
         mask = mix(glow, disc, lens);
     }
     const twinkle = sin(u.time.mul(seed.z.mul(1.6).add(0.5)).add(seed.x.mul(50))).mul(0.38).add(0.62);
@@ -216,7 +216,8 @@ export function createMotes(u, options, { scale = 1, random = Math.random } = {}
     } else {
         const strength = fade.mul(pulse).mul(near.mul(0.75).add(0.25))
             .mul(mix(1, 0.45, u.calm)).mul(u.breath.mul(0.3).add(0.7))
-            .mul(mix(float(1), float(0.16), lens))
+            .mul(mix(float(1), float(0.1), lens))
+            .mul(u.radiance.mul(0.68).add(1).sub(u.rest.mul(0.21)))
             .mul(gain);
         material.colorNode = tone.mul(mask).mul(shade).mul(strength);
         material.opacityNode = float(1);

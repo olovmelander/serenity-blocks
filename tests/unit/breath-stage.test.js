@@ -229,6 +229,22 @@ describe('breath stage, its frame rate', () => {
         stage.dispose();
     });
 
+    it('backs off WebGL2 resolution only after sustained misses and draws once per frame', async () => {
+        webgpu = false;
+        capAt(60);
+        const stage = await onScreen({ quality: 'Low' });
+        const resize = vi.spyOn(stage, 'resize');
+        for (let i = 0; i < 4; i++) drawnPerSecond(60);
+        expect(stage.bufferScale).toBe(1);
+        drawnPerSecond(15);
+        expect(resize).not.toHaveBeenCalled();
+        for (let i = 0; i < 9; i++) expect(drawnPerSecond(15)).toBeCloseTo(15, 0);
+        expect(stage.bufferScale).toBe(0.72);
+        expect(resize).toHaveBeenCalledTimes(2);
+        expect(resize).toHaveBeenLastCalledWith(false);
+        stage.dispose();
+    });
+
     it('never falls below the target on a display that matches it', async () => {
         capAt(60);
         const stage = await onScreen();
