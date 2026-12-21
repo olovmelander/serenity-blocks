@@ -92,7 +92,7 @@ export function createWisps(u) {
     const a = float(1.0).sub(k).mul(float(1.0).sub(k));
     const b = k.mul(float(1.0).sub(k)).mul(2.0);
     const c = k.mul(k);
-    const flutter = sin(u.time.mul(17.0).add(lag.mul(23.0))).mul(lag).mul(0.16);
+    const flutter = sin(u.time.mul(17.0).add(lag.mul(23.0))).mul(lag).mul(0.086);
     const world = from.xyz.mul(a).add(mid.xyz.mul(b)).add(to.xyz.mul(c)).add(vec3(0.0, flutter, 0.0));
     const alive = step(0.0, raw).mul(step(raw, 0.999));
     const clip = viewProjection(world);
@@ -107,7 +107,9 @@ export function createWisps(u) {
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
         const d = length(q);
-        const core = exp(d.mul(d).mul(-9.0)).add(exp(d.mul(-5.0)).mul(0.25));
+        const star = exp(abs(q.x).mul(-16).sub(abs(q.y).mul(3.2)))
+            .add(exp(abs(q.y).mul(-16).sub(abs(q.x).mul(3.2))));
+        const core = exp(d.mul(d).mul(-12)).add(exp(d.mul(-4.2)).mul(0.29)).add(star.mul(0.27));
         return vec4(vLight.mul(core).mul(smoothstep(1.0, 0.75, d)), 0.0);
     })();
 
@@ -324,10 +326,13 @@ export function createRowBeams(u) {
         // A blade: a hairline core in a soft sheath that widens as it leaves the card.
         const taper = mix(float(2.2), float(0.8), vAlong);
         const core = exp(dy.mul(dy).div(taper.mul(taper)).negate()).mul(float(1.0).sub(vAlong.mul(0.8)));
-        const sheath = exp(abs(dy).mul(-0.17)).mul(0.34);
+        const sheath = exp(abs(dy).mul(-0.19)).mul(0.29);
+        const split = abs(dy).sub(vAlong.mul(7.5));
+        const refraction = exp(split.mul(split).mul(-1.6)).mul(taper).mul(0.21);
         const tip = exp(vAlong.sub(head).mul(vAlong.sub(head)).mul(-150.0)).mul(step(head, 1.25));
         const env = exp(max(age.sub(vAlong.mul(BEAM_TRAVEL)), 0.0).div(-BEAM_FADE)).mul(step(0.0, age));
-        const k = core.add(sheath).mul(reached).mul(env).add(core.add(sheath).mul(tip).mul(2.2))
+        const k = core.add(sheath).add(refraction).mul(reached).mul(env)
+            .add(core.add(sheath).mul(tip).mul(2.2))
             .mul(vFrame.y)
             .mul(float(1.0).sub(vAlong).mul(float(1.0).sub(vAlong)).mul(0.9)
                 .add(0.1));

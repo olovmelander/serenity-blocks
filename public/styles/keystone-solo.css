@@ -710,16 +710,6 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
     --sp-wall: #3a9498;
 }
 
-/* The mint lake lights the ledger and the violet shore frames the ordinary solo well. */
-:where(body:has(#lunara-theme.active)) .single-player-stage[data-board='well']:where(:not(
-    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-danger], [data-still-air]
-)) {
-    --sp-hue: #a0e1df;
-    --sp-hue-rgb: 160, 225, 223;
-    --sp-wall: #967ccb;
-    --sp-wall-glow: rgb(112 120 204 / 28%);
-}
-
 /* Winter borrows the aurora's green foot for the well and moonlit ice for the ledger. */
 :where(body:has(#winter-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
@@ -1665,10 +1655,51 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
     font-size: clamp(24px, 2.2vw, 34px);
 }
 
+/* The mint lake lights the ledger and the violet shore frames the ordinary solo well. */
+:where(body:has(#lunara-theme.active)) .single-player-stage[data-board='well']:where(:not(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-danger], [data-still-air]
+)) {
+    --sp-hue: #a0e1df;
+    --sp-hue-rgb: 160, 225, 223;
+    --sp-wall: #967ccb;
+    --sp-wall-glow: rgb(139 141 255 / 32%);
+    --sb-world-key: #9af4e7;
+    --sb-world-label: #cfcef5;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(180deg, #0d1026f2, #0b0c1fe5 28%, #0c0d22f2);
+        box-shadow: inset 0 0 26px rgb(112 110 223 / 9%), 0 12px 34px rgb(4 3 19 / 45%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(145deg, #211c43f7, #10132efa 74%);
+        border-color: rgb(166 152 240 / 43%);
+        opacity: 0.94;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        background: linear-gradient(132deg, #203e50, #131731 60%, #322042);
+        border-color: #9af4e7;
+        box-shadow: inset 0 1px 0 rgb(206 242 255 / 20%), 0 0 13px rgb(74 210 197 / 19%);
+        opacity: 1;
+    }
+}
+
 :where(body:has(#lunara-theme.active)) .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall])) .single-player-stats-bar {
-    --sb-text-faint: #c3bbd6;
-    border-color: rgb(159 169 212 / 33%);
-    background: linear-gradient(158deg, rgb(39 31 65 / 96%), rgb(13 18 38 / 95%) 72%);
+    --sb-text-faint: #cbc9e5;
+    border-color: rgb(173 172 237 / 45%);
+    background:
+        linear-gradient(90deg, transparent, #96efe4 24%, #eedfff 52%, #ff98ca 80%, transparent) top / 96% 1px no-repeat,
+        radial-gradient(ellipse at 92% -20%, rgb(167 85 211 / 25%), transparent 58%),
+        linear-gradient(158deg, #232044fb, #0d1226fb 72%);
+
+    &::before {
+        background: linear-gradient(#a4efe8, #bba8f4 52%, #f892be);
+    }
+
+    & .sp-level-fill {
+        background: linear-gradient(90deg, #84f3d9, #b4a1ff 65%, #ff9ac4);
+    }
 }
 
 /* The level, its bar toward the next one, the lines left. */

@@ -188,7 +188,7 @@ export class LunaraPost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.0018).add(this.uKick.mul(0.0028)).mul(float(1.0).sub(calm));
+                const fringe = r2.mul(0.0013).add(this.uKick.mul(0.0019)).mul(float(1.0).sub(calm));
                 If(fringe.greaterThan(2e-4), () => {
                     const spread = fromCentre.mul(fringe);
                     S.assign(vec3(
@@ -201,7 +201,7 @@ export class LunaraPost {
 
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(luMax3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.22).add(m.mul(0.2))).div(m));
+            const clipped = S.mul(min(m, float(0.13).add(m.mul(0.12))).div(m));
             S.assign(mix(S, clipped, calm.mul(0.9)));
 
             // ── Bloom and moon shafts ──
@@ -236,7 +236,7 @@ export class LunaraPost {
             // Cold violet, slightly lifted shadows (night air in the lens); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
             T.assign(mix(T, T.mul(vec3(0.92, 0.94, 1.14)).add(vec3(0.0016, 0.0008, 0.0042)), lo.mul(0.55)));
-            T.assign(mix(vec3(luLuma(T)), T, 1.14));
+            T.assign(mix(vec3(luLuma(T)), T, 1.12));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.08, length(cv.mul(1.5)));

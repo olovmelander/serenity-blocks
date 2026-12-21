@@ -14,13 +14,16 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    abs,
     clamp,
     cameraPosition,
     cross,
     dFdx,
     dFdy,
     dot,
+    exp,
     float,
+    fwidth,
     max,
     mix,
     normalize,
@@ -49,11 +52,11 @@ export function lunarSurface(u, N, ndv, packed, fade, companion, relief) {
     if (relief && !companion) {
         const eastAxis = cross(vec3(0, 1, 0), N);
         const east = eastAxis.div(max(eastAxis.length(), 0.001));
-        const slope = packed.gb.sub(0.5).mul(fade).mul(1.65);
+        const slope = packed.gb.sub(0.5).mul(fade).mul(2.08);
         const reliefNormal = normalize(N.sub(east.mul(slope.x)).sub(cross(N, east).mul(slope.y)));
         diffuse = dot(reliefNormal, u.sunDir);
     }
-    const daylight = smoothstep(-0.10, 0.18, sun).mul(max(diffuse, 0).mul(0.82).add(0.18));
+    const daylight = smoothstep(-0.10, 0.18, sun).mul(max(diffuse, 0).mul(0.80).add(0.16));
     let ground;
     if (companion) {
         // Cold skylight colours the limb while iron oxide keeps the plains red in every phase.
@@ -68,10 +71,15 @@ export function lunarSurface(u, N, ndv, packed, fade, companion, relief) {
         ground = mix(basalt, feldspar, smoothstep(0.25, 0.72, elevation)).mul(elevation.mul(0.95).add(0.35));
     }
     const limb = float(1).sub(ndv).toVar();
-    const earthshine = mix(vec3(0.065, 0.074, 0.15), own.mul(0.1), 0.25);
-    const col = ground.mul(daylight.mul(companion ? 1.3 : 1.16).add(earthshine)).toVar();
+    const earthshine = mix(vec3(0.048, 0.068, 0.158), own.mul(0.1), 0.25);
+    const col = ground.mul(daylight.mul(companion ? 1.52 : 1.03).add(earthshine)).toVar();
     const air = pow(limb, companion ? 3.8 : 5.5).mul(smoothstep(-0.46, 0.42, sun));
     col.addAssign(mix(own, companion ? vec3(1.0, 0.32, 0.18) : vec3(0.71, 0.8, 1.0), 0.55).mul(air).mul(0.62));
+    // Powdery highlands give way to a cold, thin limb. Light scattered through
+    // the companion's atmosphere outlines its dark edge during the transit.
+    const scatter = exp(ndv.mul(companion ? -4.5 : -8.5));
+    const rim = companion ? vec3(1.0, 0.24, 0.095) : vec3(0.44, 0.72, 1.0);
+    col.addAssign(rim.mul(scatter).mul(companion ? 0.88 : 0.5));
     return col;
 }
 
@@ -105,18 +113,24 @@ export function createMoon(u, map, mapFade, { companion = false, relief = true }
 
         if (!companion) {
             // Veins of light: iso-lines of the noise, opening from the centre of the face outward.
-            const vst = st.mul(vec2(6.0, 3.0));
+            const vst = st.mul(vec2(2.0, 1.0));
             const n1 = u.noise(vst).r;
-            const n2 = u.noise(vst.mul(2.6).add(vec2(0.37, 0.11))).g;
-            const cracks = luBell(n1.sub(0.5).mul(34.0)).add(luBell(n2.sub(0.5).mul(40.0)).mul(0.55));
-            const open = smoothstep(u.veins.mul(1.25), u.veins.mul(1.25).sub(0.4), float(1.0).sub(ndv));
-            const throb = sin(u.time.mul(2.4).add(n1.mul(18.0))).mul(0.25).add(0.75);
-            const fire = mix(u.auroraLow, u.moonCol, 0.35).mul(cracks).mul(open).mul(throb)
-                .mul(u.veins.mul(4.2));
-            col.addAssign(fire);
-            // The ground beside an open vein is lit by it.
-            col.addAssign(u.moonCol.mul(u.auroraLow).mul(luBell(n1.sub(0.5).mul(7.0))).mul(open).mul(u.veins)
-                .mul(0.28));
+            const n2 = u.noise(vst.mul(3).add(vec2(0.37, 0.11))).g;
+            // Keep the major fissures continuous at board size. Small cracks branch away
+            // from them and disappear before their footprint turns into subpixel glitter.
+            const fault = n1.add(n2.sub(0.5).mul(0.14)).sub(0.5).toVar();
+            const width = clamp(fwidth(fault), 0.012, 0.16);
+            const trunk = luBell(fault.div(width.mul(1.25).add(0.013))).mul(float(0.026).div(width.add(0.014)));
+            const spill = luBell(fault.div(0.115));
+            const branch = luBell(n2.sub(0.5).mul(23)).mul(spill);
+            const open = smoothstep(0, 0.33, u.veins.mul(1.28).sub(float(1).sub(ndv)));
+            const throb = sin(u.weather.y.mul(2.8).add(n2.mul(7))).mul(0.19).add(0.81);
+            const fire = mix(u.auroraLow, vec3(1, 0.62, 0.23), clamp(u.surge, 0, 1));
+            const strength = clamp(u.veins, 0, 1).mul(open).mul(throb);
+            col.addAssign(fire.mul(trunk.mul(2.95).add(branch.mul(0.65)).add(spill.mul(0.29))).mul(strength));
+            // The transit reddens the air just around the silhouette in front.
+            const separation = abs(toCam.negate().sub(u.companionDir).length().sub(u.discs.y));
+            col.addAssign(vec3(1, 0.31, 0.078).mul(exp(separation.mul(-84))).mul(u.discs.w).mul(0.48));
         }
 
         // The air in front of the moon: a little of the sky's colour, so the night side stands
