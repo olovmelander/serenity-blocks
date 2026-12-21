@@ -86,11 +86,13 @@ export function createNucleus(u) {
         const spikes = exp(abs(a.y).mul(-80.0)).mul(exp(abs(a.x).mul(-3.6)))
             .add(exp(abs(a.x).mul(-80.0)).mul(exp(abs(a.y).mul(-3.6))));
         const shimmer = sin(u.time.mul(2.3)).mul(0.04).add(0.96);
-        const flareCol = u.nucleus.mul(point.add(spikes.mul(0.75))).mul(uniforms.glare.x).mul(shimmer);
+        const fan = exp(abs(a.y).mul(-13.0)).mul(exp(abs(a.x).mul(-2.8)));
+        const flareCol = u.nucleus.mul(point.add(spikes.mul(1.8)).add(fan.mul(0.65))).mul(uniforms.glare.x).mul(shimmer);
 
         // The streak: what a lens makes of a light this bright.
         const band = exp(q.y.mul(q.y).mul(-7.0)).mul(exp(abs(q.x).mul(-3.0)));
-        const streakCol = mix(u.jet, u.nucleus, 0.35).mul(band).mul(uniforms.glare.y);
+        const needle = exp(abs(q.y).mul(-14.0)).mul(exp(abs(q.x).mul(-4.3)));
+        const streakCol = mix(u.jet, u.nucleus, 0.64).mul(band.mul(0.44).add(needle.mul(1.4))).mul(uniforms.glare.y);
 
         return vec4(mix(flareCol, streakCol, step(0.5, kind)).mul(fade).mul(u.breath), 0.0);
     })();
@@ -122,7 +124,7 @@ export function createJet(u, side) {
 
     material.colorNode = Fn(() => {
         const st = uv();
-        const a = st.y.toVar();
+        const a = st.y.clamp().toVar();
         const x = st.x.sub(0.5).mul(2.0).toVar();
         const reach = max(u.jets.x, 0.02).toVar();
         const al = a.div(reach).toVar();
@@ -155,7 +157,14 @@ export function createJet(u, side) {
             .add(headAt(u.jetBursts.z, u.jetBursts.w));
         light.addAssign(sheath.mul(0.7).add(spine.mul(2.2)).mul(head).mul(3.0));
 
-        const sheathTone = mix(u.jet, u.armInner, smoothstep(0.35, 1.3, abs(xx)).mul(0.45));
+        // The twisting shock filaments live outside the white spine. Let the moving
+        // head carry them beyond the standing jet for the instant of an eruption.
+        const turn = a.mul(32.0).sub(u.time.mul(3.1)).add(n1.mul(1.4));
+        const winding = sin(turn).mul(0.72);
+        const thread = gxBell(abs(xx.sub(winding)).sub(0.86).div(0.32))
+            .mul(turbulence.mul(0.65).add(0.3)).mul(a.mul(14.0).min(1.0));
+        light.addAssign(thread.mul(u.jets.y.mul(body).mul(0.9).add(head.mul(1.8))));
+        const sheathTone = mix(u.jet, u.armInner, smoothstep(0.35, 1.3, abs(xx)).mul(0.82));
         const tone = mix(sheathTone, vec3(1.0, 0.98, 0.96), spine.mul(0.38));
         // The jet that points away is the dimmer one.
         const facing = mix(float(0.55), float(1.0), step(0.0, sideNode));
