@@ -195,7 +195,7 @@ export class ChromaticImpastoPost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.0028).add(this.uKick.mul(0.004)).mul(float(1.0).sub(calm));
+                const fringe = r2.mul(0.0014).add(this.uKick.mul(0.0022)).mul(float(1.0).sub(calm));
                 If(fringe.greaterThan(2e-4), () => {
                     const spread = fromCentre.mul(fringe);
                     S.assign(vec3(
@@ -209,9 +209,9 @@ export class ChromaticImpastoPost {
             // What shows through the card is dimmed and drained: the pieces are made of the same
             // pigments as the painting behind them.
             const m = max(ciMax3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.16).add(m.mul(0.16))).div(m));
+            const clipped = S.mul(min(m, float(0.12).add(m.mul(0.09))).div(m));
             const drained = mix(vec3(ciLuma(clipped)), clipped, 0.55);
-            S.assign(mix(S, drained, calm.mul(0.92)));
+            S.assign(mix(S, drained, calm.mul(0.965)));
 
             // ── Bloom ──
             const glare = vec3(0.0).toVar();

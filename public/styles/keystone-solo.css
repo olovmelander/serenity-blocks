@@ -824,8 +824,13 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
 )) {
     --sp-hue: #f3d8a4;
     --sp-hue-rgb: 243, 216, 164;
-    --sp-wall: #659b89;
-    --sp-wall-glow: rgb(63 130 114 / 22%);
+    --sp-wall: #77baa2;
+    --sp-wall-glow: rgb(55 177 155 / 32%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(177deg, #0b1a21d9, #09131def 30%, #100f19f2);
+        box-shadow: 0 12px 26px rgb(6 7 12 / 42%);
+    }
 }
 
 /* Synthwave Sunset. The pier's lamp glass and a fine neon edge. */
@@ -995,7 +1000,8 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     padding: 0.44em 0.55em;
     border-radius: 3px;
     color: var(--sb-world-label, #fff0d4);
-    background: rgb(28 30 31 / 91%);
+    border-color: #ba915b;
+    background: rgb(24 26 27 / 97%);
 }
 
 /* The caption crosses the sunlit lip while the queue stays on the well. */
@@ -1116,6 +1122,21 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     .infinity-mode-active, [data-odyssey-board], [data-stillfall]
 )) #single-player-card #phaser-game-container {
     background: linear-gradient(180deg, rgb(18 12 24 / 76%), rgb(16 12 24 / 92%) 21%, rgb(14 12 22 / 94%));
+}
+
+/* Keep the lighter queue pigments distinct from the moving paint. */
+:where(body:has(#chromatic-impasto-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-container .player-next-pieces .player-next-piece {
+    border-color: #63877f;
+    background: linear-gradient(155deg, #203b3af7, #0b151ff7 74%);
+    opacity: 0.96;
+
+    &.highlight {
+        background: linear-gradient(155deg, #463328, #21181b 82%);
+        border-color: #f0c687;
+        opacity: 1;
+    }
 }
 
 /* Keep the sky show out of the spawn rows. */
@@ -1510,9 +1531,13 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
 :where(body:has(#chromatic-impasto-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    --sb-text-faint: #cec4ae;
-    border-color: rgb(207 172 115 / 38%);
-    background: linear-gradient(149deg, rgb(45 48 44 / 97%), rgb(23 28 32 / 97%) 66%, rgb(35 29 33 / 97%));
+    --sb-text-faint: #e2d4ba;
+    border-color: rgb(224 182 115 / 48%);
+    background:
+        linear-gradient(95deg, transparent, #59c4ac 15%, #faedbc 33%, #f5ac51 61%, #e45838 84%, transparent)
+            top center / 93% 2px no-repeat,
+        radial-gradient(ellipse at 0 0, #205049a8, transparent 64%),
+        linear-gradient(149deg, #1d2929fc, #111b22fc 56%, #35201efc);
 }
 
 :where(body:has(#blood-moon-theme.active)) .single-player-stage[data-board='well']:not(:where(

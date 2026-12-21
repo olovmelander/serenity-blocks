@@ -45,7 +45,8 @@ import { createSurface } from './chromatic-impasto-surface.js';
 import { createDroplets, createMotes } from './chromatic-impasto-fx.js';
 import {
     ambientGesture, burstGesture, canvasExtent, cascadeGesture, composeUnderpainting, doubleCutGesture, haloGesture,
-    lockGesture, rosetteGesture, scrapeGesture, signatureGesture, spiralGesture, splatGesture, stripRowY, sweepGesture,
+    lockGesture, marginLeaves, releaseGesture, rosetteGesture, scrapeGesture, signatureGesture, skimStroke,
+    spiralGesture, splatGesture, stripRowY, sweepGesture, wingGesture,
 } from './chromatic-impasto-gestures.js';
 import {
     BOARD_GRID, boardFor, boardPoint, cardUnion, fallbackLayout,
@@ -71,7 +72,7 @@ export function fovForAspect() {
  * lower the further they travel, so the relief rakes harder there.
  */
 export const LAMP = Object.freeze({
-    azimuth: 142 * DEG, elevation: 25 * DEG, distance: 3.9, falloff: 1.6,
+    azimuth: 142 * DEG, elevation: 26 * DEG, distance: 4.4, falloff: 1.4,
 });
 /** Seconds between the painter's own strokes. */
 export const AMBIENT_BEAT = 2.6;
@@ -323,6 +324,7 @@ export class ChromaticImpastoWorld {
             windowGain: uniform(3.4),
             glowGain: uniform(0.8),
             wetLift: uniform(0),
+            focusPaint: uniform(0),
             exposure: uniform(1),
             twist: uniform(new THREE.Vector4(0, 0, 0, TWIST_REACH[0])),
             sheen: uniformArray(sheenSlots, 'vec4'),
@@ -596,6 +598,32 @@ export class ChromaticImpastoWorld {
         this.signed = true;
         const site = this.openCloth(0.72, -0.76, 0.26, 0.6);
         if (site.size < 0.04) return;
+        // A wax-red seal under the last flourish catches a speck of leaf.
+        const stamp = site.x + site.size * 0.71;
+        this.painter.add(createBlob({
+            x: stamp,
+            y: site.y,
+            radius: site.size * 0.19,
+            colorA: pigmentFromHex('#b02224'),
+            t0: this.time + 1.48,
+            height: 1.27,
+            fingers: 0.24,
+            crater: 0.68,
+            seed: this.session,
+            tag: 'seal',
+        }));
+        this.painter.add(createBlob({
+            x: stamp,
+            y: site.y,
+            radius: site.size * 0.085,
+            colorA: GOLD,
+            special: 1,
+            t0: this.time + 1.56,
+            height: 1.41,
+            fingers: 0.56,
+            seed: this.session + 1,
+            tag: 'seal',
+        }));
         this.painter.addAll(signatureGesture({
             x: site.x,
             y: site.y - site.size * 0.37,
@@ -633,7 +661,12 @@ export class ChromaticImpastoWorld {
             if (s.tag === 'under') s.tag = 'past';
         });
         this.painter.addAll(scrapeGesture({
-            field: this.field, aspect: this.aspect, ground: this.period.ground, t0: t, seed: this.session + 3,
+            field: this.field,
+            aspect: this.aspect,
+            ground: this.period.ground,
+            pickup: this.period.darks,
+            t0: t,
+            seed: this.session + 3,
         }));
         this.painter.addAll(composeUnderpainting({
             field: this.field,
@@ -845,9 +878,25 @@ export class ChromaticImpastoWorld {
         x, y, dx, dy, n, color, time, speed = 1, spread = 0.9, size = 1, special = 0, strip = null,
     }) {
         if (!this.droplets || n <= 0) return;
-        const count = Math.round(n * (this.droplets.count / 384));
+        // A radial throw has no row to aim from. On a stacked phone layout
+        // move its origin as well as solving the flight in the exposed band.
+        const band = strip || (this.stackedLedger && this.paintStrips
+            ? this.paintStrips[y > this.heart.y || (y === this.heart.y && dy > 0) ? 0 : 1] : null);
+        const radial = band && !strip;
+        const count = Math.round(n * (this.droplets.count / 384) * (radial ? 0.42 : 1));
         const landings = this.droplets.emit({
-            x, y, dx, dy, n: count, color, time, speed, spread, size, special, strip,
+            x: radial ? clamp(x, -band.halfWidth * 0.8, band.halfWidth * 0.8) : x,
+            y: radial ? band.edge + band.sign * band.depth * 0.39 : y,
+            dx,
+            dy,
+            n: count,
+            color,
+            time,
+            speed,
+            spread,
+            size,
+            special,
+            strip: band,
         });
         for (let i = 0; i < landings.length; i++) {
             const l = landings[i];
@@ -947,7 +996,12 @@ export class ChromaticImpastoWorld {
             });
         }
         this.painter.addAll(gesture.strokes);
+        // A lock carries a fine thread of the previous pigment. A drop
+        // breaks the thread into two bright, unequal cuts along the knife.
+        const stroke = gesture.strokes[0];
         if (hardDrop) {
+            this.painter.add(skimStroke(stroke, this.period.light, -1, 'cut'));
+            this.painter.add(skimStroke(stroke, this.period.light, 1, 'cut', { start: 0.1, end: 0.54 }));
             // The slab is driven out of a splat that stands clear of the card.
             this.painter.addAll(splatGesture({
                 x: x + out[0] * 0.05,
@@ -973,6 +1027,13 @@ export class ChromaticImpastoWorld {
                 strip,
             });
         } else {
+            this.painter.add(skimStroke(
+                stroke,
+                under || this.period.light,
+                index % 2 ? 1 : -1,
+                'thread',
+                { start: 0.13, end: 0.7 },
+            ));
             // A few drops leave the brush as it lifts.
             const [tipX, tipY] = gesture.tip;
             const [dx, dy] = gesture.heading;
@@ -1110,6 +1171,15 @@ export class ChromaticImpastoWorld {
                 strips,
             });
             this.painter.addAll(strokes);
+            if (!quad) {
+                for (const stroke of strokes) {
+                    const side = stroke.left[0] < this.heart.x ? -1 : 1;
+                    const edge = (i % 2 ? -1 : 1) * side;
+                    this.painter.add(skimStroke(stroke, this.period.light, edge, 'crest', {
+                        start: 0.04 + i * 0.055, end: 0.93 - i * 0.06, gold: gilt,
+                    }));
+                }
+            }
             // Paint flies off the brush as it leaves the card.
             for (let side = -1; side <= 1; side += 2) {
                 const strip = strips?.[side < 0 ? 0 : 1];
@@ -1132,6 +1202,11 @@ export class ChromaticImpastoWorld {
                 const room = Math.min(1.2, this.aspect - side * x);
                 if (room < 0.12) continue;
                 const seed = index * 13 + depth * 3 + side + 5;
+                if (quad) {
+                    this.painter.addAll(wingGesture({
+                        x, y, side, room, colors, light: this.period.light, t0: birth + 0.15, seed, strip,
+                    }));
+                }
                 if (depth > 0) {
                     this.painter.addAll(cascadeGesture({
                         x, y, side, room, depth, colors, t0: birth + 0.06, seed, strip,
@@ -1166,7 +1241,7 @@ export class ChromaticImpastoWorld {
                 colors: this.recentColors(5),
                 t0: birth,
                 seed: index + 11,
-                count: perfect ? 22 : 16,
+                count: perfect ? 18 : 16,
                 reach: Math.min(0.85, halfX * 0.4 + 0.2),
             });
             this.painter.addAll(burst.strokes);
@@ -1178,12 +1253,13 @@ export class ChromaticImpastoWorld {
             }
             // Every four-line clear of a game lays its ring outside the last: the board's frame (a
             // back-to-back lays it thicker).
+            const leafWidth = b2b ? 0.05 : 0.034;
             this.painter.addAll(haloGesture({
                 card: this.gildingFrame || card,
                 t0: birth + 0.28,
                 seed: index + 3,
                 ring: this.counts.quads % 4,
-                width: b2b ? 0.05 : 0.034,
+                width: this.stackedLedger ? 0.016 : leafWidth,
             }));
             // Flakes of gold in the air over the board.
             this.throwPaint({
@@ -1219,8 +1295,8 @@ export class ChromaticImpastoWorld {
                 seed: index + 17,
                 arms: 3,
                 sweep: -3.9,
-                width: 0.03,
-                grow: -0.43,
+                width: 0.046,
+                grow: -0.5,
             }));
         }
         this.counts.clears += 1;
@@ -1242,26 +1318,52 @@ export class ChromaticImpastoWorld {
             seed: index + 5,
             arms: 2,
             sweep: 4.6,
-            width: 0.04,
+            width: this.stackedLedger ? 0.014 : 0.04,
             grow: 0.3,
             special: 1,
             dur: 0.8,
             tag: 'gold',
         }));
         this.painter.addAll(haloGesture({
-            card: this.gildingFrame || this.card, t0: at, seed: index + 41, ring: this.counts.quads % 4,
+            card: this.gildingFrame || this.card,
+            t0: at,
+            seed: index + 41,
+            ring: this.counts.quads % 4,
+            width: this.stackedLedger ? 0.015 : 0.034,
         }));
-        const site = this.openCloth(index % 2 === 0 ? -0.62 : 0.62, 0.18, 0.38);
-        if (site.size >= 0.06) {
+        const site = this.openCloth(index % 2 === 0 ? -0.49 : 0.49, 0.32, 0.5);
+        if (this.stackedLedger) {
+            this.painter.addAll(marginLeaves({
+                card: this.card, aspect: this.aspect, colors: this.recentColors(4), t0: at + 0.41, seed: index + 9,
+            }));
+        }
+        if (site.size >= 0.035) {
             this.painter.addAll(rosetteGesture({
                 x: site.x,
                 y: site.y,
                 radius: site.size * 0.9,
                 colors: this.recentColors(4),
                 light: this.period.light,
-                t0: at + 0.16,
+                t0: at + (this.stackedLedger ? 0.31 : 0.16),
                 seed: index + 73,
             }));
+            // The final gilding lands at the flower rather than behind the
+            // well. Reuse the droplet pool once the first throw has settled.
+            this.throwPaint({
+                x: site.x,
+                y: site.y,
+                dx: 0,
+                dy: 1,
+                n: this.stackedLedger ? 8 : 28,
+                color: GOLD,
+                time: at + 0.84,
+                speed: site.size * 2.2,
+                spread: TAU,
+                size: Math.min(1, site.size * 2.4),
+                special: 1,
+                strip: this.stackedLedger ? this.paintStrips?.[0] : null,
+            });
+            this.sendSheen(site.x, site.y, at + 0.94, 0.9);
         }
         this.counts.quads += 1;
         this.throwPaint({
@@ -1312,9 +1414,20 @@ export class ChromaticImpastoWorld {
             seed: this.counts.locks * 7 + 3,
             arms: 3,
             sweep: -3.5,
-            width: Math.max(0.005, site.size * 0.11),
+            width: Math.max(0.005, site.size * 0.18),
             grow: -0.84,
             dur: 0.4,
+        }));
+        this.painter.add(createBlob({
+            x: site.x,
+            y: site.y,
+            t0: t + 0.41,
+            colorA: this.period.light,
+            radius: site.size * 0.114,
+            height: 1.23,
+            fingers: 0.12,
+            seed: this.counts.locks + 17,
+            tag: 'pivot',
         }));
         this.sendSheen(site.x, site.y, t, 0.35);
         this.strike(0.15, 0.03, t);
@@ -1386,6 +1499,27 @@ export class ChromaticImpastoWorld {
             // breathes out: a ring of wet light rolls off the board, as wide as the chain was
             // long, and the lamp sways; the heat of play then eases away by itself.
             this.twistTarget = this.twistAngle;
+            const colors = this.recentColors(3);
+            if (this.combo >= COMBO_GOLD) colors.unshift(GOLD);
+            for (const side of [-1, 1]) {
+                const strip = this.paintStrips?.[side < 0 ? 0 : 1];
+                const y = this.heart.y + 0.26;
+                const x = strip ? -side * this.aspect * 0.74 : this.sideEdge(side, y);
+                const room = Math.min(1.24, this.aspect - side * x);
+                if (room > 0.1) {
+                    this.painter.addAll(releaseGesture({
+                        x,
+                        y,
+                        side,
+                        room,
+                        links: this.combo,
+                        colors,
+                        t0: this.time,
+                        seed: this.counts.clears * 13 + side + 3,
+                        strip,
+                    }));
+                }
+            }
             if (this.combo >= SWIRL_FROM + 2) {
                 this.sendSheen(this.heart.x, this.heart.y, this.time, Math.min(0.9, 0.3 + 0.05 * this.combo));
                 this.swing = Math.max(this.swing, 0.35);
@@ -1623,11 +1757,17 @@ export class ChromaticImpastoWorld {
         const tint = mixRgb(key, GOLD, Math.min(0.55, this.surge * 0.38 + 0.1 * fever + 0.12 * glory));
         u.keyColor.value.set(2.5 * tint[0] * lift, 2.5 * tint[1] * lift, 2.5 * tint[2] * lift);
         // The room falls back round the lamp as it rakes: the darks stay dark.
-        const fill = 0.3 * (0.4 + 0.6 * this.breath) * (1 - 0.2 * rake);
+        const fill = 0.255 * (0.4 + 0.6 * this.breath) * (1 - 0.2 * rake);
         u.fillColor.value.set(fill, fill * 1.1, fill * 1.33);
+        // A second moving reflection traces the opposite shoulder. Its long
+        // cycle falls out of phase with the warm window and the hand.
+        const sky = motion * Math.sin(t * 0.19 + 0.36 * Math.sin(t * 0.046));
+        dirFromAngles(-32 * DEG + sky * 0.53, 31 * DEG + sky * 0.14, u.rimDir.value);
+        u.rimColor.value.set(0.46 + 0.22 * glory, 0.72 + 0.09 * sky, 1.14 - 0.14 * glory);
         // The wet skin: a quick hand keeps the paint wet, and it glistens with the lamp's window.
         u.wetLift.value = clamp01(this.power * 0.35 + this.surge * 0.22 + 0.06 * warm + 0.06 * hot + 0.1 * fever);
-        u.windowGain.value = 3.4 * (1 + this.power * 0.2 + this.surge * 0.22 + 0.12 * hot + 0.22 * fever) * this.breath;
+        u.focusPaint.value = Math.min(0.56, 0.24 * this.surge + flashGain * (0.32 * glory + 0.13 * hot));
+        u.windowGain.value = 3.1 * (1 + this.power * 0.2 + this.surge * 0.22 + 0.12 * hot + 0.22 * fever) * this.breath;
         // The impasto stands thicker (deeper relief, longer shadows), the fluorescents burn.
         u.thickness.value = RELIEF.thickness * (1 + 0.12 * warm + 0.12 * hot + 0.2 * fever);
         u.shadowDepth.value = 0.82 + 0.1 * rake;

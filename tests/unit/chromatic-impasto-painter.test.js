@@ -643,8 +643,9 @@ describe('chromatic impasto gestures', () => {
             }
             return pts;
         };
-        // (The contour is exempt: it is thin anyway.)
-        const wide = strokes.filter((s) => s.colorA.join() !== IMPASTO_PERIODS[0].contour.join());
+        // Only ribbons have shoulders. The contour is already thin.
+        const contour = IMPASTO_PERIODS[0].contour.join();
+        const wide = strokes.filter((s) => s.kind !== KIND.BLOB && s.colorA.join() !== contour);
         wide.forEach((s) => {
             const eye = eyeDistance(field, pathOf(s));
             // The path was resampled, so the fit is to within a node's spacing.
@@ -659,6 +660,7 @@ describe('chromatic impasto gestures', () => {
         }).filter((s) => s.height >= 0.5); // (the dark lay-in covers the whole cloth)
         const { halfX, halfY } = canvasExtent(ASPECT);
         const middle = (s) => {
+            if (s.kind === KIND.BLOB) return [s.x, s.y];
             const i = Math.floor(s.nodes / 2);
             return [(s.left[i * 2] + s.right[i * 2]) / 2, (s.left[i * 2 + 1] + s.right[i * 2 + 1]) / 2];
         };
