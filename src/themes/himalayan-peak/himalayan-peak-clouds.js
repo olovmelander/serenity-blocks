@@ -160,7 +160,12 @@ export function createCloudSea(u, { cloud = [224, 160], billows = 3, air = 4 } =
         const tuft = smoothstep(0.36, 0.67, top.tufts);
         const scallop = tuft.mul(near).mul(crest.mul(0.68).add(0.32)).mul(toward.mul(0.57).add(0.43));
         const curds = u.shade.mul(0.54).add(u.horizon.mul(0.48)).add(u.glow.mul(0.12)).mul(scallop);
-        const col = mix(light.add(curds), fog, float(0.26).sub(crest.mul(0.12))).mul(u.breath.mul(0.85).add(0.15));
+        // A soft peach lining at the edge of a bank, with cool occlusion in the troughs.
+        const silver = u.glow.mul(0.46).add(u.cloudCol.mul(0.36))
+            .mul(crest.mul(shoulder).mul(toward).mul(u.weather.x.mul(0.67).add(0.33)));
+        const rolling = light.mul(crest.mul(0.32).add(0.73)).add(curds).add(silver);
+        const veil = float(0.19).add(u.weather.y.mul(0.24)).sub(crest.mul(0.16));
+        const col = mix(rolling, fog, veil).mul(u.breath.mul(0.85).add(0.15));
         const alpha = shore.mul(0.985);
         return vec4(hpAtmosphere(u, col, P, { steps: air }).mul(alpha), alpha);
     })();
