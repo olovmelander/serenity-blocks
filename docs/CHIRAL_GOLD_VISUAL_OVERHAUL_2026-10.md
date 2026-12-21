@@ -26,6 +26,12 @@ changes, the curtains, horizon lights, glints and wire move at different rates.
 The meshes and shaders follow the measured board margins, tower winding and current
 quality tier. They need no new model or texture downloads.
 
+The picker disc uses a fresh 512 × 512 transparent render of the left tower
+at `t=63&quality=Ultra&icon=1`. Its centred view uses
+`scale(1.235) translate(5%, 0)` with contrast 1.06, saturation 1.09 and brightness
+1.06. The PNG master feeds both the AVIF runtime bake and the generated Odyssey
+passage palette. Only the files under `src` are needed in this revision.
+
 ### Gameplay cues
 
 Several clear sizes previously shared a silhouette, and hard drops mostly amplified
