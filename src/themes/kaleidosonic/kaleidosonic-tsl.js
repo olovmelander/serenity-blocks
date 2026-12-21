@@ -28,7 +28,7 @@ export const HARMONICS = 8;
 export const HARMONIC_ROWS = 2;
 /** A harmonic's signed symmetry order. Negative orders wind back into the motif. */
 export const CHIME = Object.freeze({
-    twist: -3, answer: -2, release: -6, cascade: 5, level: 7, crown: 12,
+    spin: -1, twist: -3, answer: -2, release: -6, cascade: 5, level: 7, crown: 12, perfect: 10,
 });
 
 // ── Small helpers ─────────────────────────────────────────────────────────────────
@@ -282,8 +282,10 @@ export function createUniforms() {
         heartState: uniform(new THREE.Vector4(1, 0, 0, 0)),
         /** (trance 0..1, resonance 0..2 (the whole temple's veins), mandala 0..1, flash 0..1). */
         state: uniform(new THREE.Vector4(0, 0, 0, 0)),
-        /** Fog density per unit and the air's glow gain. */
+        /** Fog density, procession of lights, wire latitude drift and lacquer hue. */
         air: uniform(new THREE.Vector4(0.42, 1, 0, 0)),
+        /** Passage in periods, crown strength, motion scale and dive intensity. */
+        drift: uniform(new THREE.Vector4(0, 1, 1, 0)),
         /**
          * The light map (kaleidosonic-light.js): (drawn yet 0|1, how far the core's own shadows
          * hold (1 at rest; the dive carries the core off its jewel), the light in the air's gain, -).
