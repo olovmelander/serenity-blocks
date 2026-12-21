@@ -19,7 +19,7 @@ import { QUALITY_PRESETS } from './crystal-cave-quality.js';
 import { createCaveAtmosphere } from './crystal-cave-atmosphere.js';
 
 export const CRYSTAL_CAVE_EXPOSURE = 1.06;
-const BLOOM_STRENGTH = 0.34;
+const BLOOM_STRENGTH = 0.41;
 const BLOOM_THRESHOLD = 0.9;
 const bounded = (value) => (Number.isFinite(value) ? THREE.MathUtils.clamp(value, 0, 1) : 0);
 
@@ -110,7 +110,7 @@ export class CrystalCavePost {
         const hour = Number.isFinite(this.hour?.exposure) ? this.hour.exposure : 1;
         this.uExposure.value = CRYSTAL_CAVE_EXPOSURE * (1 + reaction * 0.06) * (1 - bounded(response.dim) * 0.25)
             * iris * hour;
-        if (this.bloomNode) this.bloomNode.strength.value = BLOOM_STRENGTH + reaction * 0.16 + fever * 0.05;
+        if (this.bloomNode) this.bloomNode.strength.value = BLOOM_STRENGTH + reaction * 0.085 + fever * 0.04;
     }
 
     render() {

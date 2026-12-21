@@ -159,14 +159,14 @@ describe.each(TIERS)('crystal cave shaders at %s', (quality) => {
             seen.add(object.material);
             targets.push([object.name || object.type, object, object.material]);
         });
-        for (const [name, object, material] of targets) {
+        targets.forEach(([name, object, material]) => {
             BACKENDS.forEach(([label, Builder]) => {
                 const [out, heard] = listening(() => build(Builder, object, material, postRenderer(), scene, camera));
                 built.push({
                     name, label, out, heard,
                 });
             });
-        }
+        });
     });
 
     afterAll(() => {
@@ -209,6 +209,27 @@ describe.each(TIERS)('crystal cave shaders at %s', (quality) => {
         const violet = world.crystals.findIndex((c) => c.family === 1 && c.height > 5);
         expect(place.getW(rose) / world.crystals[rose].radius).toBeGreaterThan(1.4);
         expect(dims.getX(violet) * dims.getZ(violet)).toBeGreaterThan(world.crystals[violet].tip * 1.3);
+    });
+
+    it('traces two convex cuts with the same fourteen-plane budget', () => {
+        const { geometry } = scene.getObjectByName('Crystal Cave — floating shards');
+        const position = geometry.getAttribute('aPlate');
+        const normals = geometry.getAttribute('aPlateNormal');
+        const pocket = geometry.getAttribute('iPocket');
+        const signs = Array.from({ length: geometry.instanceCount }, (_, i) => Math.sign(pocket.getW(i)));
+        expect(new Set(signs)).toEqual(new Set([-1, 1]));
+        const triangle = new THREE.Triangle();
+        const normal = new THREE.Vector3();
+        let planes = 0;
+        for (let i = 0; i < position.count; i += 3) {
+            [triangle.a, triangle.b, triangle.c].forEach((v, j) => v.fromBufferAttribute(position, i + j));
+            if (triangle.getArea() === 0) continue;
+            planes += 1;
+            triangle.getNormal(normal);
+            expect(normal.dot(triangle.a)).toBeGreaterThan(0);
+            expect(normal.dot(new THREE.Vector3().fromBufferAttribute(normals, i))).toBeGreaterThan(0.999);
+        }
+        expect(planes).toBe(14);
     });
 
     it('lights the outward planes of the suspended shard and omits their triangulation diagonals', () => {

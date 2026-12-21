@@ -6,7 +6,7 @@
 import * as THREE from 'three/webgpu';
 import {
     abs, attribute, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, exp, float, int,
-    length, max, mix, positionGeometry, smoothstep, step, uniformArray, uv, varying, vec2, vec3, vec4,
+    length, max, mix, positionGeometry, sin, smoothstep, step, uniformArray, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 
 const cut = (x, y, endX, endY, hue, width, delay = 0) => [x, y, endX, endY, hue, width, delay];
@@ -43,58 +43,121 @@ function prism(x, y, tipX, tipY, width, hue, delay, light) {
     ];
 }
 
+// The flying spear, crossing pair, trident and four-feather wing build out
+// from the lock. Stagger the strokes so the eye can follow the construction.
 const single = [
-    cut(0, 0, 0.57, 0.045, 0, 1),
-    cut(0.55, 0.045, 0.98, 0.018, 0.035, 0.85, 0.14),
-    cut(0.53, 0.04, 0.82, 0.12, 0.1, 0.45, 0.17),
+    cut(0, 0, 0.81, 0.015, 0, 0.94),
+    ...prism(0.52, 0.01, 1, 0.024, 0.078, 0.045, 0.095, 0.86),
 ];
 const double = [
-    ...needle(0, 0, 0.97, 0.20, 0.05, 0.02, 0),
-    ...needle(0, 0, 0.85, -0.14, -0.07, 0.18, 0.07),
+    ...prism(0, 0.09, 0.92, -0.084, -0.075, 0.13, 0, 0.62),
+    ...prism(0, -0.07, 0.89, 0.23, 0.084, -0.09, 0.085, 0.7),
+    ...needle(0.24, 0.012, 0.71, 0.27, 0.04, -0.14, 0.19),
 ];
 const triple = [
-    ...needle(0, 0, 0.74, 0.38, 0.075, -0.1, 0.06),
-    ...needle(0, 0, 1, 0.085, 0.06, 0.04, 0),
-    ...needle(0, 0, 0.69, -0.19, -0.05, 0.19, 0.11),
+    cut(0, 0, 0.48, 0, 0, 0.81),
+    ...prism(0.41, 0, 0.18, 0.43, 0.082, -0.16, 0.11, 0.68),
+    ...prism(0.41, 0, 0.54, 0.68, 0.113, 0, 0.03, 0.91),
+    ...prism(0.41, 0, 0.98, 0.29, -0.093, 0.16, 0.17, 0.79),
+    ...needle(0.42, 0, 0.92, 0.02, -0.08, 0.20, 0.2),
 ];
 const quad = [
-    ...needle(0, 0, 0.42, 0.60, 0.09, -0.22, 0.14),
-    ...prism(0, 0, 0.76, 0.44, 0.041, -0.09, 0.065, 0.33),
-    ...prism(0, 0, 1, 0.19, 0.054, 0.055, 0, 0.42),
-    ...prism(0, 0, 0.91, -0.065, -0.038, 0.19, 0.095, 0.30),
-    ...needle(0, 0, 0.64, -0.23, -0.08, 0.30, 0.17),
-];
-const crown = [
-    ...prism(0.42, 0, 0.08, 0.62, 0.054, -0.17, 0.13, 0.43),
-    ...prism(0.43, 0, 0.31, 0.96, 0.081, -0.07, 0.04, 0.55),
-    ...prism(0.44, 0, 0.6, 1.14, 0.094, 0.035, 0, 0.74),
-    ...prism(0.45, 0, 0.82, 0.82, 0.079, 0.15, 0.15, 0.57),
-    ...prism(0.46, 0, 0.98, 0.46, 0.052, 0.26, 0.26, 0.43),
-];
-const drop = [
-    cut(0.045, 0.85, 0.045, 0.015, 0, 1.15),
-    cut(0.064, 0.58, 0.061, 0.012, 0.1, 0.5, 0.035),
-    cut(0.045, 0, 0.31, 0.075, 0.035, 0.67, 0.17),
-    cut(0.045, 0, 0.24, -0.045, 0.09, 0.45, 0.20),
+    ...prism(0, 0, 0.54, 0.93, 0.083, -0.23, 0.17, 0.67),
+    ...prism(0, 0, 0.84, 0.78, 0.108, -0.12, 0.09, 0.87),
+    ...prism(0, 0, 1.03, 0.55, 0.097, 0, 0.025, 0.96),
+    ...prism(0, 0, 0.97, 0.22, 0.081, 0.11, 0, 0.76),
+    ...needle(0.04, 0, 0.69, -0.05, -0.067, 0.19, 0.23),
+    ...needle(0.02, 0.02, 0.26, 0.76, 0.08, -0.28, 0.30),
 ];
 
+// Short and long points meet around a dark jewel at the centre.
+function rosette(petals, radius, centreY, stepDelay) {
+    const cuts = [];
+    for (let i = 0; i < petals; i += 1) {
+        const angle = (i / petals) * Math.PI * 2;
+        const x = Math.sin(angle);
+        const y = Math.cos(angle);
+        const reach = i % 2 ? radius * 0.67 : radius;
+        const delay = Math.min(i, petals - i) * stepDelay;
+        cuts.push(...prism(
+            0.5 + x * 0.064,
+            centreY + y * 0.064,
+            0.5 + x * reach,
+            centreY + y * reach,
+            reach * 0.178,
+            i / petals,
+            delay,
+            i % 2 ? 0.68 : 1,
+        ));
+    }
+    return cuts;
+}
+const crown = rosette(12, 0.48, 0.5, 0.056);
+const spin = rosette(5, 0.46, 0, 0.035);
+const mini = rosette(3, 0.43, 0, 0.02);
+const drop = [
+    ...prism(0.064, 1, 0.064, 0.015, 0.042, 0, 0, 0.63),
+    ...needle(0.064, 0, 0.41, 0.14, 0.047, 0.1, 0.15),
+    ...needle(0.064, 0, 0.29, -0.052, -0.046, -0.055, 0.21),
+];
+const skyfall = [
+    ...prism(0.76, 1.05, 0.24, 0.14, 0.052, -0.065, 0, 0.83),
+    ...prism(0.95, 0.91, 0.44, 0, 0.064, 0.04, 0.2, 0.96),
+    ...needle(0.45, 0.09, 0.83, 0.15, 0.039, 0.12, 0.36),
+    ...needle(0.24, 0.14, 0.04, 0.22, 0.046, -0.11, 0.29),
+];
+const chimes = [];
+const farewell = [];
+for (let i = 0; i < 5; i += 1) {
+    const x = 0.12 + i * 0.19;
+    const y = Math.sin(i * 0.83) * 0.43 + 0.15;
+    chimes.push(
+        ...prism(x, y, x, y + 0.32, 0.071, i / 5, i * 0.21, 0.86),
+        cut(x, y - 0.3, x, y, i / 5, 0.39, i * 0.21),
+    );
+    farewell.push(...prism(x, y + 0.31, x - 0.05, y + 0.1, 0.046, i * 0.027, i * 0.098, 0.42));
+}
+
 const CAVE_CAUSTICS = Object.freeze({
-    single, double, triple, quad, crown, drop,
+    single, double, triple, quad, crown, drop, spin, mini, skyfall, chimes, farewell,
 });
+// Direction of travel in bank units per second, rotation and pivot height.
+const TRAVEL = {
+    single: [0.20, 0.012, 0, 0],
+    double: [0.095, 0.04, 0, 0],
+    quad: [0, 0.09, 0, 0],
+    crown: [0, 0.075, 0.48, 0.5],
+    spin: [0, 0, 2.45, 0],
+    mini: [0, 0, 1.6, 0],
+    skyfall: [0, -0.13, 0, 0],
+    chimes: [0, 0.23, 0, 0],
+    farewell: [0, -0.32, 0, 0],
+};
 export const CLEAR_CAUSTIC = Object.freeze(['single', 'single', 'double', 'triple', 'quad']);
 const CAUSTIC_STROKES = Math.max(...Object.values(CAVE_CAUSTICS).map((strokes) => strokes.length));
-const DECAY = 1.85;
+const DECAY = 1.48;
 const PRIORITY = Object.freeze({
-    single: 1, double: 1, triple: 1, quad: 1.5, crown: 3, drop: 0.6,
+    single: 1,
+    double: 1.1,
+    triple: 1.2,
+    quad: 1.55,
+    crown: 5,
+    drop: 0.6,
+    spin: 1.6,
+    mini: 0.9,
+    skyfall: 1.8,
+    chimes: 2,
+    farewell: 1,
 });
 
 /** Each copy holds one composition of optical edges. Birth and reach are per composition;
  * only a strike changes the instance data. Between events the strips collapse to zero area. */
 export function createCaveCaustics({
-    time, count, quadGeometry, additive,
+    time, motion, flashScale, count, quadGeometry, additive,
 }) {
     const place = Array.from({ length: count }, () => new THREE.Vector4(0, 0, 0, -100));
     const look = Array.from({ length: count }, () => new THREE.Vector4());
+    const travel = Array.from({ length: count }, () => new THREE.Vector4());
     const priorities = new Float32Array(count);
     const ids = Float32Array.from({ length: count * CAUSTIC_STROKES }, (_, i) => Math.floor(i / CAUSTIC_STROKES));
     const { geometry, attributes } = quadGeometry(ids.length, {
@@ -106,6 +169,7 @@ export function createCaveCaustics({
     const id = int(attribute('iFan', 'float').add(0.5));
     const birth = uniformArray(place, 'vec4').element(id);
     const style = uniformArray(look, 'vec4').element(id); // signed span, height, strength, hue
+    const path = uniformArray(travel, 'vec4').element(id);
     const line = attribute('iCut', 'vec4');
     const edge = attribute('iEdge', 'vec4'); // hue, width, delay, duration
     const facet = attribute('iFacet', 'vec3'); // shoulder in bank coordinates and light carried
@@ -119,18 +183,26 @@ export function createCaveCaustics({
     const scale = style.xy;
     const vector = line.zw.sub(line.xy).mul(scale);
     const normal = vec2(vector.y.negate(), vector.x).div(max(length(vector), 0.001));
-    const width = edge.y.mul(0.38).mul(clamp(abs(style.x).mul(0.095), 0.6, 1.4)).mul(live);
+    const width = edge.y.mul(0.46).mul(clamp(abs(style.x).mul(0.095), 0.4, 1.4)).mul(live);
     const edgePoint = mix(line.xy, line.zw, along).mul(scale)
         .add(normal.mul(positionGeometry.y.mul(width)));
     const outer = mix(line.zw, facet.xy, uv().y);
     const facePoint = mix(line.xy, outer, along.mul(live)).mul(scale);
-    const pos = mix(edgePoint, facePoint, isFace);
+    // Move the entire composition on a shared clock, independent of stroke
+    // birth. Otherwise the facets tear apart as the rosette turns.
+    const pivot = vec2(0.5, path.w).mul(scale);
+    const delta = mix(edgePoint, facePoint, isFace).sub(pivot);
+    const seconds = clamp(time.sub(birth.w), 0, 3).mul(motion);
+    const angle = seconds.mul(path.z);
+    const pos = delta.mul(cos(angle)).add(vec2(delta.y.negate(), delta.x).mul(sin(angle)))
+        .add(pivot).add(scale.mul(path.xy).mul(seconds));
     const root = cameraViewMatrix.mul(vec4(birth.xyz, 1));
     const material = additive('Crystal Cave — split caustic');
     material.side = THREE.DoubleSide;
     material.vertexNode = cameraProjectionMatrix.mul(vec4(root.xyz.add(vec3(pos, 0)), 1));
     const across = uv().y.sub(0.5).mul(2);
-    const fade = varying(style.z.mul(smoothstep(0, 0.06, age)).mul(exp(age.mul(-DECAY))).mul(live));
+    const fade = varying(style.z.mul(smoothstep(0, 0.11, age)).mul(exp(age.mul(-DECAY)))
+        .mul(flashScale.mul(0.62).add(0.38)).mul(live));
     const band = varying(style.w.add(edge.x));
     // A hair of white where light meets the facet, with separated wavelengths outside it.
     const rgb = cos(vec3(0, -0.333, 0.333).add(band).add(across.mul(0.12)).mul(Math.PI * 2)).mul(0.5).add(0.5);
@@ -139,7 +211,8 @@ export function createCaveCaustics({
     const core = exp(lateral.pow2().mul(-28));
     const body = exp(lateral.pow2().mul(-3.5));
     const tip = smoothstep(0.81, 0.99, uv().x).mul(float(1).sub(varying(head)).add(0.22));
-    const planeLight = varying(facet.z).mul(uv().x.mul(0.43).add(uv().y.mul(0.15)).add(0.49));
+    const glint = exp(uv().x.sub(varying(age).mul(1.34)).pow2().mul(-103));
+    const planeLight = varying(facet.z).mul(uv().x.mul(0.43).add(uv().y.mul(0.15)).add(0.49).add(glint.mul(0.65)));
     material.colorNode = mix(rgb, vec3(1), core.mul(0.32).mul(float(1).sub(varying(isFace)))).mul(1.9);
     material.opacityNode = mix(body.mul(0.46).add(core).mul(tip.add(1)), planeLight, varying(isFace)).mul(fade);
     const mesh = new THREE.Mesh(geometry, material);
@@ -165,10 +238,13 @@ export function createCaveCaustics({
             cursor = (slot + 1) % count;
             place[slot].set(origin.x, origin.y, origin.z, now);
             look[slot].set(side * span, height, strength, hue);
+            const route = TRAVEL[pattern];
+            if (route) travel[slot].set(route[0], route[1], route[2] * side, route[3]);
+            else travel[slot].set(0, 0, 0, 0);
             priorities[slot] = priority;
             const cuts = CAVE_CAUSTICS[pattern];
             const start = slot * CAUSTIC_STROKES;
-            const duration = pattern === 'crown' ? 1.95 : 1.27;
+            const duration = pattern === 'crown' ? 2.45 : 1.32;
             for (let i = 0; i < CAUSTIC_STROKES; i += 1) {
                 const stroke = cuts[i];
                 if (stroke) {

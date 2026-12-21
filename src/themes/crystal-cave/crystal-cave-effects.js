@@ -10,7 +10,7 @@
 import * as THREE from 'three/webgpu';
 import {
     abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, exp,
-    int, length, max, mix, normalize, positionGeometry, pow, sin, smoothstep, step, uniformArray, uv,
+    int, length, max, mix, positionGeometry, pow, sin, smoothstep, step, uniformArray, uv,
     varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { createCaveCaustics } from './crystal-cave-caustics.js';
@@ -139,7 +139,7 @@ export function createCaveEffects({ light, poolLevel, quality }) {
     // ---- fans -------------------------------------------------------------------------
     const fanCount = Math.max(0, Math.floor(quality.fans ?? 0));
     const caustics = fanCount ? createCaveCaustics({
-        time: u.time, count: fanCount, quadGeometry, additive,
+        time: u.time, motion: u.motion, flashScale: u.flashScale, count: fanCount, quadGeometry, additive,
     }) : null;
     if (caustics) {
         owned.push(caustics.mesh);
@@ -164,8 +164,9 @@ export function createCaveEffects({ light, poolLevel, quality }) {
         const tintB = uniformArray(beamTintB, 'color').element(int(id.add(0.5)));
         const along = positionGeometry.x.add(0.5);
         const centre = mix(from.xyz, to.xyz, along);
-        const sideways = normalize(cross(to.xyz.sub(from.xyz), cameraPosition.sub(centre)));
-        const width = from.w.mul(0.9).add(0.7).mul(step(0.002, from.w));
+        const axis = cross(to.xyz.sub(from.xyz), cameraPosition.sub(centre));
+        const sideways = axis.div(max(length(axis), 0.0001));
+        const width = from.w.mul(1.1).add(0.86).mul(step(0.002, from.w));
         const world = centre.add(sideways.mul(positionGeometry.y.mul(width)));
         const material = additive('Crystal Cave — lattice beam');
         material.side = THREE.DoubleSide;
@@ -176,12 +177,17 @@ export function createCaveEffects({ light, poolLevel, quality }) {
         const vSpan = varying(length(to.xyz.sub(from.xyz)));
         const local = uv();
         const offAxis = local.y.sub(0.5).mul(2);
-        const core = exp(offAxis.mul(offAxis).mul(-46));
-        const halo = exp(offAxis.mul(offAxis).mul(-4.5)).mul(0.34);
-        const packets = pow(sin(local.x.mul(vSpan).mul(0.55).sub(u.time.mul(9)).add(vSeed.mul(TAU))).mul(0.5).add(0.5), 5);
+        const core = exp(offAxis.mul(offAxis).mul(-108));
+        const halo = exp(offAxis.mul(offAxis).mul(-4.5)).mul(0.23);
+        const phase = local.x.mul(vSpan).mul(0.88).sub(u.time.mul(5)).add(vSeed.mul(TAU));
+        const packets = pow(sin(phase).mul(0.5).add(0.5), 7);
+        const split = sin(phase.mul(0.5)).mul(0.32).mul(u.motion);
+        const braid = exp(abs(offAxis).sub(abs(split)).pow2().mul(-208));
         const ends = smoothstep(0, 0.03, local.x).mul(smoothstep(1, 0.97, local.x));
         material.colorNode = mix(vTint, vec3(1), core.mul(0.55)).mul(packets.mul(1.8).add(1.6));
-        material.opacityNode = core.mul(packets.mul(0.6).add(0.7)).add(halo.mul(packets.add(0.6))).mul(ends).mul(vLevel);
+        material.opacityNode = core.mul(packets.mul(0.6).add(0.54)).add(halo.mul(packets.add(0.6)))
+            .add(braid.mul(0.32)).mul(ends)
+            .mul(vLevel);
         const mesh = new THREE.Mesh(made.geometry, material);
         mesh.name = 'Crystal Cave — lattice beams';
         mesh.frustumCulled = false;
@@ -243,7 +249,7 @@ export function createCaveEffects({ light, poolLevel, quality }) {
             if (spark.kind === SPARK_KIND.homing) {
                 alpha *= Math.min(1, progress * 8)
                     * (0.7 + 0.3 * (1 - flicker + flicker * Math.sin(spark.age * 30 + spark.phase)));
-                tailScale = 0.07;
+                tailScale = 0.098;
             } else if (spark.kind === SPARK_KIND.flare) {
                 const swell = Math.sin(Math.min(1, progress * 3.2) * Math.PI * 0.5);
                 alpha *= swell * (1 - progress) ** 1.6;
@@ -251,7 +257,7 @@ export function createCaveEffects({ light, poolLevel, quality }) {
                 tailScale = 0;
             } else if (spark.kind === SPARK_KIND.spiral) {
                 alpha *= Math.min(1, progress * 9) * (1 - progress) ** 0.85;
-                tailScale = 0.08;
+                tailScale = 0.13;
             } else {
                 alpha *= Math.min(1, progress * 10) * (1 - progress) ** 1.5
                     * (0.72 + 0.28 * (1 - flicker + flicker * Math.sin(spark.age * 17 + spark.phase)));
@@ -263,7 +269,7 @@ export function createCaveEffects({ light, poolLevel, quality }) {
                 spark.velocity.x * tailScale,
                 spark.velocity.y * tailScale,
                 spark.velocity.z * tailScale,
-                Math.max(0, alpha),
+                Math.max(0, alpha) * (0.32 + 0.68 * u.flashScale.value),
             );
             sparkTint.setXYZW(live, spark.tint.r, spark.tint.g, spark.tint.b, spark.star);
             live += 1;
@@ -462,6 +468,7 @@ export function createCaveEffects({ light, poolLevel, quality }) {
             return live;
         },
         settle() {
+            caustics?.reset();
             for (const spark of sparks) {
                 if (!spark.active || spark.kind !== SPARK_KIND.homing) continue;
                 spark.kind = SPARK_KIND.fall;

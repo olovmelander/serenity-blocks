@@ -9,6 +9,43 @@ and whose record is in this file's history.
 | --- | --- |
 | ![before](crystal-cave-overhaul/before.webp) | ![after](crystal-cave-overhaul/idle.webp) |
 
+## Moving light and crystal rosettes · 21 December 2026
+
+The November cave already had a strong silhouette, a real mirror on the higher tiers and a
+Blender bake with separate light channels. Those stay. Screenshots at playing size exposed
+four problems.
+
+| What the player saw | Revision |
+| --- | --- |
+| Two broad, almost flat turquoise faces and repeated splinters | The far cut now casts a slanted band through the first refracted ray, including on Minimal. Directional colour, bright roots, clear tips and fine needles on the higher tiers give the glass depth. A second Blender cut, a broken plate, shares the original splinter draw and fourteen-plane budget. |
+| A row of white bars under the chimney and little change between levels | Uneven apertures spread out towards the pool. A moving plane picks out inclusions, seams in the rock, dust and the surface of the water together. Large tips cast light along their axes, downward from the vault and outward from the banks. The light changes mineral every 17 seconds. Five hours at 90 seconds and six palettes at 107 seconds drift independently. Watermelon tourmaline brings rose and mint into the rotation. |
+| Reflections stretched across overlapping rings and the foreground net competing with the island | Slick and ruffled patches alternate, a second crest trails the first, the combined slope is bounded and light glitters on the moving crests. The existing baked fallback stays on Low and Minimal. |
+| Clears differed mainly in line count, with some accents hidden by the well and score | A dark well and faceted queue and score keep the board legible. The right rosette measures the live score panel, which includes more rows than the preview. Narrow screens fit both figures in the side strips. |
+
+### Event cues
+
+| Event | Motion |
+| --- | --- |
+| Lock and hard drop | Light of the piece's colour travels to its mineral. A hard drop also drives a point down beside the stack and splits it on impact. |
+| Single, double, triple and four lines | A flying spear, crossing pair, rising trident and four-feather wing with a delayed echo. Each grows the shore and sends a wave through the cave. |
+| Cascade and sustained chain | The colour advances and a braided lattice connects the large tips. When the chain ends, the links fall into the pool as sparks. |
+| Twist | Three short blades turn for a zero-line twist. Five longer blades and a spiral mark a clearing twist. |
+| Back-to-back | Two spears descend in sequence on each bank and the skylight opens. |
+| Level up | Five rising pendants follow the five staggered mineral chimes. |
+| Perfect clear | Two twelve-point rosettes unfold, turn in opposite directions and release golden spirals. A return wave travels from the island. |
+| Game over | The figures dissolve, fragments sink, the shore withdraws and pending celebrations stop. |
+
+All figures reuse the existing fixed pool of instanced strips. The tip fans add one instanced
+mesh. The scene keeps its existing pass count. Reduced motion holds the moving plane and
+the rotation of the figures. Reduce flashing attenuates tip glints, sparks and event light.
+
+For comparison, use `playground.html?effect=crystal-cave&hud=0&maxFps=30&t=12` and add
+`&board=1&event=perfect&eventAge=0.81`, `&level=6` or `&quality=Minimal&forceWebGL=1`.
+Checked the individual event previews, WebGPU and WebGL2, portrait at 390 × 844 and the
+live solo board. The 1280 × 720 capped preview showed similar median frame intervals
+before and after (34.6 and 34.4 ms). This is a pacing check at a 30 fps cap. The small
+number of GPU timestamps cannot establish GPU cost. Physical phone performance is unmeasured.
+
 ## Crystal habits and light on water · 26 November 2026
 
 The cyan bank on the left, the amethyst bank on the right and the amber island at the far end

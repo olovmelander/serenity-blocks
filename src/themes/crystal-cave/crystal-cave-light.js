@@ -154,6 +154,11 @@ export function* createCaveLightSteps() {
         // Sunlight refracted by the shore crystals sweeps a patch of the pool bed.
         poolFocus: uniform(new THREE.Vector3()),
         focusTint: uniform(new THREE.Color()),
+        // A sheet of light refracted by the vault. xyz is its normal, w its moving intercept.
+        sheet: uniform(new THREE.Vector4()),
+        sheetTint: uniform(new THREE.Color()),
+        motion: uniform(1),
+        flashScale: uniform(1),
     };
 
     const lobeDir = ENV_LOBES.map((lobe) => new THREE.Vector3(...lobe.dir).normalize());
@@ -232,6 +237,14 @@ export function* createCaveLightSteps() {
         return vec3(uniforms.focusTint).mul(uniforms.poolFocus.z).mul(exp(dot(delta, delta).negate()));
     };
 
+    // Measure against the same plane on the stone, in the glass and on the water.
+    // The thin central band sits inside a much softer penumbra.
+    const shaftSlice = (point) => {
+        const d = dot(point, uniforms.sheet.xyz).add(uniforms.sheet.w);
+        const falloff = d.mul(d);
+        return exp(falloff.mul(-0.027)).mul(0.55).add(exp(falloff.mul(-0.84)).mul(0.45));
+    };
+
     let disposed = false;
     return {
         uniforms,
@@ -243,6 +256,7 @@ export function* createCaveLightSteps() {
         noise3,
         waterLight,
         focusedLight,
+        shaftSlice,
         familyColors,
         dispose() {
             if (disposed) return;
