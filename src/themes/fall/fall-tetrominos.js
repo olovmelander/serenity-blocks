@@ -9,13 +9,13 @@ export const FALL_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#f6cf72', // Sunlit birch gold
-        O: '#ef9e42', // Harvest amber
-        T: '#8fb89c', // Woodland sage
-        S: '#bc77ac', // Plum twilight
-        Z: '#7faaca', // Blue mist between the trees
-        J: '#edb68b', // Peach light through the canopy
-        L: '#df7052', // Copper maple
+        I: '#ffe680', // Sunlit birch gold
+        O: '#fa9b36', // Harvest amber
+        T: '#79d1a6', // Woodland sage
+        S: '#ca87cc', // Plum twilight
+        Z: '#80b9ea', // Blue mist between the trees
+        J: '#ffbba7', // Peach light through the canopy
+        L: '#e9654a', // Copper maple
         GARBAGE: '#3e2723', // Dark walnut bark - forest floor shadow
     },
 

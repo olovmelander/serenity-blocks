@@ -25,6 +25,7 @@ import {
     normalize, positionGeometry, pow, saturate, select, sin, smoothstep, sqrt, step, uniform, uv, varyingProperty,
     vec2, vec3, vec4,
 } from 'three/tsl';
+import { WindTrails } from './fall-wind-trails.js';
 import { fallEventTier } from './fall-event-light.js';
 import { FALL_STAGE_DEPTH } from './fall-stage.js';
 
@@ -246,6 +247,10 @@ export class FallEventFx {
         const plane = new THREE.PlaneGeometry(1, 1);
         this.owned.push(plane);
         if (tier.lights > 0) {
+            this.trails = new WindTrails(tier.lights);
+            // Compile on a single zero-area triangle. Skip the draw entirely once warm and idle.
+            this.trailMesh = add('FallWindTrails', this.trails, this.trails.material, 33);
+            this.trailMesh.onAfterRender = () => { this.trailsReady = true; };
             this.lightRing = createRing(tier.lights, ['iLightA', 'iLightB', 'iLightC'], plane);
             add('FallEventLights', this.lightRing, this.createLightMaterial(), 34);
         }
@@ -725,6 +730,10 @@ export class FallEventFx {
         this.time = Number.isFinite(time) ? time : this.time;
         const fx = frame && typeof frame === 'object' && frame.fx && typeof frame.fx === 'object' ? frame.fx : null;
         const motion = Number.isFinite(frame?.motion) ? Math.max(0, Math.min(1, frame.motion)) : 1;
+        if (this.trails) {
+            this.trails.draw(frame, stage, motion);
+            this.trailMesh.visible = this.trails.count > 0 || !this.trailsReady;
+        }
         const pace = 0.6 + 0.4 * motion;
         if (fx && fx.epoch !== this.epoch) {
             this.epoch = fx.epoch;
@@ -797,6 +806,7 @@ export class FallEventFx {
         this.serial = -1;
         this.epoch = null;
         this.sparkFeed = 0;
+        if (this.trailMesh) this.trailMesh.visible = false;
         this.uLantern.value = 0;
         this.flush();
     }
@@ -808,6 +818,8 @@ export class FallEventFx {
         this.group.clear();
         this.keyRing = null;
         this.acornRing = null;
+        this.trails = null;
+        this.trailMesh = null;
         this.lightRing = null;
         this.lanternMesh = null;
     }

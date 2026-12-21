@@ -12,8 +12,8 @@
  *   1. The Spectrum (chromadelic-highway-spectrum.js): six ring-colour & form movements every ~90 s
  *      of travel, stepping +1 movement on every level-up.
  *   2. The Cosmic Voyage (chromadelic-highway-voyage.js): five distinct space sectors (Velvet Rift,
- *      Aurora Slipstream, Starlight Crossing, Ion Corridor, Nebula Heart) on an independent 73 s
- *      clock — 30 distinct visual atmospheres that keep evolving for ~45 minutes.
+ *      Aurora Slipstream, Starlight Crossing, Ion Corridor, Nebula Heart) on an independent 49 s
+ *      clock, so the same gate can return under a different sky.
  *
  * Every gameplay event has its own unmistakable visual instrument (piece lock lane ripple, hard
  * drop compression chevron slam, 1/2/3-line escalating chases & twin meteors, Twist 3D chromatic
@@ -34,6 +34,7 @@ import {
 import {
     createMeteors, createMotes, createRingAir, createSpeedStreaks, createTunnelRings, latticeRingCount,
 } from './chromadelic-highway-fx.js';
+import { createPrismSparks } from './chromadelic-highway-sparks.js';
 import { createGatePylons, createRoadChevrons } from './chromadelic-highway-architecture.js';
 import {
     createCosmicPortals, createTwistHelix, createWarpTunnelRibbons, PORTAL_KIND,
@@ -316,7 +317,7 @@ const _losT = new THREE.Vector3();
 const _losR = new THREE.Vector3();
 const _losU = new THREE.Vector3();
 const _worldUp = new THREE.Vector3(0, 1, 0);
-const MOON_TILT = THREE.MathUtils.degToRad(14);
+const MOON_TILT = THREE.MathUtils.degToRad(22);
 const _proj = new THREE.Vector3();
 const _color = new THREE.Color();
 const _rgb2 = { r: 0, g: 0, b: 0 };
@@ -526,6 +527,7 @@ export class ChromadelicWorld {
             uGoldGild: uniform(0.0),
             uFeverGlow: uniform(0.0),
             uLanePulse: uniform(new THREE.Vector4(3, 0, -500, 0)),
+            uLockColor: uniform(new THREE.Color(LANE_COLORS_HEX[3])),
             uSlamWave: uniform(new THREE.Vector4(-5000, 0, 0, 0)),
             uTwistGlass: uniform(new THREE.Vector4(10, 0, 1, 0)),
             uTwistHelix: uniform(new THREE.Vector4(-1e4, 1.35, 1, 0)),
@@ -628,6 +630,7 @@ export class ChromadelicWorld {
             }));
         }
         this.cosmicPortals = this.add(createCosmicPortals({ shared }));
+        this.sparks = this.add(createPrismSparks({ shared, count: 96 + t.motes * 2 }));
 
         if (t.streaks > 0) {
             const lane = (i) => new THREE.Color(LANE_COLORS_HEX[i]);
@@ -657,12 +660,12 @@ export class ChromadelicWorld {
             map: heroMap,
             radius: res.hero.radius,
             quad: 1.32,
-            albedo: 0.78,
-            rimPeak: t.rim ? 1.25 : 0,
+            albedo: 0.94,
+            rimPeak: t.rim ? 1.85 : 0.65,
             envRimColor: PLANET_PALETTE.heroEnvRim,
-            haloGain: t.rim ? 0.14 : 0,
+            haloGain: t.rim ? 0.27 : 0,
             axialTilt: THREE.MathUtils.degToRad(22),
-            axialRoll: THREE.MathUtils.degToRad(-10),
+            axialRoll: THREE.MathUtils.degToRad(-19),
             spinSpeed: 0.012,
             night: 0.24,
             equalize: true,
@@ -688,12 +691,13 @@ export class ChromadelicWorld {
                 map: moonMap,
                 radius: res.moon.radius,
                 quad: 1.22,
-                albedo: 0.96,
-                rimPeak: 0.65,
+                albedo: 1.15,
+                rimPeak: 1.24,
+                haloGain: 0.12,
                 envRimColor: PLANET_PALETTE.heroEnvRim,
                 envRim: 0.38,
                 grade: {
-                    low: new THREE.Color('#342a56'), mid: new THREE.Color('#9888c8'), high: new THREE.Color('#ebe4ff'), amount: 1,
+                    low: new THREE.Color('#41375e'), mid: new THREE.Color('#ebc8ff'), high: new THREE.Color('#fff7e2'), amount: 1, gain: 1.65,
                 },
                 axialTilt: 0.2,
                 spinSpeed: 0.02,
@@ -712,11 +716,11 @@ export class ChromadelicWorld {
                 map: iceMap,
                 radius: res.secondary.radius,
                 quad: 2.3,
-                albedo: 0.62,
-                rimPeak: 0.92,
+                albedo: 0.88,
+                rimPeak: 1.4,
                 envRimColor: PLANET_PALETTE.secondaryEnvRim,
-                veil: 0.06,
-                haloGain: 0.12,
+                veil: 0.015,
+                haloGain: 0.2,
                 grade: {
                     low: new THREE.Color(0.03, 0.08, 0.22),
                     mid: new THREE.Color(0.14, 0.62, 0.88),
@@ -1087,7 +1091,7 @@ export class ChromadelicWorld {
             pylons: [this.pylons, this.chevrons],
             rings: [this.rings],
             air: [this.ringAir],
-            events: [this.twistHelix, this.warpRails, this.cosmicPortals],
+            events: [this.twistHelix, this.warpRails, this.cosmicPortals, this.sparks],
             streaks: [this.streaks],
             motes: [this.motes],
             meteors: [this.meteors],
@@ -1101,6 +1105,7 @@ export class ChromadelicWorld {
         this.stars?.setDensity(0.6 + 0.4 * scale);
         this.streaks?.setDensityScale(scale);
         this.motes?.setDensityScale(scale);
+        this.sparks?.setDensity(scale);
     }
 
     sampleRoadCurve(z, out = { x: 0, y: 0 }) {
@@ -1159,6 +1164,7 @@ export class ChromadelicWorld {
         this.planetFx.reset();
         this.ringFlow = 0;
         this.meteors?.clear();
+        this.sparks?.reset();
         this.meteorTimer = 7;
         this.waveSlots.fill(null);
         this.pendingEvents.length = 0;
@@ -1402,7 +1408,10 @@ export class ChromadelicWorld {
 
     /** Any active play wakes the highway immediately from a game-over coast-down. */
     rekindle() {
-        if (this.gameOverAt > -1e3) this.gameOverAt = -1e4;
+        if (this.gameOverAt > -1e3) {
+            this.gameOverAt = -1e4;
+            this.sparks?.reset();
+        }
     }
 
     onSessionStart() {
@@ -1415,6 +1424,7 @@ export class ChromadelicWorld {
     /** Game Over: graceful hyperspace coast-down that holds ~6.5 s then breathes back by itself (#1722). */
     onGameOver() {
         this.gameOverAt = this.time;
+        this.sparks?.launch('dusk', this.time);
         this.surge.reset();
         this.chain = 0;
         this.b2bRun = 0;
@@ -1445,10 +1455,11 @@ export class ChromadelicWorld {
         this.surge.lock({ hardDrop: hard }, this.time);
 
         // Pick the exact matching tetromino lane if known, else walk rhythmically across the 7 lanes.
-        const typeKey = data?.piece?.type || data?.pieceType || data?.type;
+        const typeKey = data?.piece?.shapeKey || data?.piece?.type || data?.pieceType || data?.type;
         const lane = typeof typeKey === 'string' && PIECE_TO_LANE[typeKey] !== undefined
             ? PIECE_TO_LANE[typeKey]
             : (this.laneSeq++ % 7);
+        this.shared.uLockColor.value.set(LANE_COLORS_HEX[lane]);
         this.lanePulse.lane = lane;
         this.lanePulse.birth = this.time;
         this.lanePulse.amp = hard ? 1.45 : 1.05;
@@ -1460,7 +1471,8 @@ export class ChromadelicWorld {
         if (hard && this.time - this.lastSlamAt >= SLAM_GAP) {
             this.lastSlamAt = this.time;
             this.slamWave.birth = this.time;
-            this.slamWave.amp = 1.25 * (0.55 + 0.45 * flashScale());
+            this.sparks?.launch('drop', this.time);
+            this.slamWave.amp = 1.25;
             this.slamWave.z0 = 135;
         }
 
@@ -1571,7 +1583,8 @@ export class ChromadelicWorld {
      */
     onLineClear(lines, { cascade = 1, combo = 1, chainStep = false } = {}) {
         this.rekindle();
-        const n = Math.max(1, Math.min(4, lines));
+        const n = THREE.MathUtils.clamp(Math.floor(Number(lines) || 1), 1, 4);
+        this.sparks?.launch('clear', this.time, n);
         const wave = Math.max(1, Math.floor(Number(cascade) || 1));
         const s = this.stage(this.time);
         s.lines = Math.max(s.lines, n);
@@ -1654,7 +1667,7 @@ export class ChromadelicWorld {
         this.cam.bank.v += sign * (n > 0 ? 0.055 + 0.014 * n : 0.035) * motion;
 
         // Launch the unmistakable 3D Chromatic Double-Helix Corkscrew!
-        const helixAmp = (n > 0 ? 1.0 + 0.18 * n : 0.72) * (prefersReducedFlashing() ? 0.65 : 1.0);
+        const helixAmp = n > 0 ? 1.0 + 0.18 * n : 0.72;
         const helixDur = n > 0 ? 1.4 : 1.05;
         this.shared.uTwistHelix.value.set(this.time, helixDur, sign, helixAmp);
 
@@ -1713,15 +1726,16 @@ export class ChromadelicWorld {
     onPerfectClear() {
         this.rekindle();
         this.stage(this.time).perfect = true;
+        this.sparks?.launch('perfect', this.time);
         this.launchCascade({ amp: 1.25, speed: 2000, prism: true });
         this.crownRings = this.ringCount;
         this.unlockHiddenRings();
         this.launchWave('levelUp', { rgb: GOLD, amp: 0.88, white: 0.55 });
         this.launchChase({ fronts: 3, duration: 0.95, amp: 0.95 });
 
-        this.env.perfectRail.hit(1.3, this.time);
+        this.env.perfectRail.hit(1.0, this.time);
         this.env.goldGild.hit(0.50, this.time);
-        this.env.nova.hit(0.92, this.time);
+        this.env.nova.hit(0.78, this.time);
         this.env.lens.hit(0.75, this.time);
         this.env.warpRush.hit(1.0, this.time);
         this.starWave(1.15, GOLD);
@@ -1738,8 +1752,8 @@ export class ChromadelicWorld {
         // First the crown opens. The aurora gathers behind it, then the comets
         // carry the two ends of the spectrum away as its facets leave the frame.
         this.schedule(0.26, () => {
-            this.env.aurora.hit(0.98, this.time);
-            this.env.nebula.hit(0.72, this.time);
+            this.env.aurora.hit(0.72, this.time);
+            this.env.nebula.hit(0.48, this.time);
             this.env.flare.hit(1.15, this.time);
         });
         this.schedule(0.49, () => this.spawnComet({ side: -1, color: GOLD }));
@@ -1760,6 +1774,7 @@ export class ChromadelicWorld {
     onLevelUp(level) {
         this.rekindle();
         this.launchWave('levelUp');
+        this.sparks?.launch('level', this.time);
         const next = Number.isFinite(level) ? level : this.level + 1;
         const gained = this.levelsGained(next);
         if (gained > 0) this.stepSpectrum(gained);
@@ -1976,6 +1991,7 @@ export class ChromadelicWorld {
         const motion = this.motion ?? 1;
         const flash = flashScale();
         this.shared.uTwistMotion.value = motion;
+        if (this.twistHelix) this.twistHelix.uniforms.uIntensity.value = flash;
         let first = this.portals.length;
         let last = -1;
         for (let i = 0; i < this.portals.length; i++) {
@@ -1986,12 +2002,19 @@ export class ChromadelicWorld {
                 continue;
             }
             const u = age / p.duration;
-            // Fast punchy launch easing smoothly outward across the sky!
+            // Ease into a legible hold before dissolving. A perfect clear has the
+            // widest points, so leave more room outside its setting.
             const ease = 1 - (1 - u) * (1 - u) * (1 - u);
             // Reduced motion holds the emblem at the shoulder of the road.
-            const r = p.startR + (p.endR - p.startR) * (0.32 + (ease - 0.32) * motion);
-            const env = Math.min(1, u / 0.08) * (1 - u) ** 1.35;
-            uPortalA.array[i].set(r, p.width * (1 + ease * 0.9), p.amp * env * flash, p.kind);
+            const crown = i === PORTAL_KIND.perfect;
+            const limit = crown ? 0.83 : 0.98;
+            const end = Math.min(limit, p.endR);
+            const phase = 0.72 + (ease - 0.72) * motion;
+            const r = p.startR + (end - p.startR) * (0.4 + phase * 0.6);
+            const env = THREE.MathUtils.smoothstep(u, 0, 0.11) * (1 - THREE.MathUtils.smoothstep(u, 0.23, 1));
+            const turn = (crown ? 0.46 : 0) - (i === PORTAL_KIND.chain ? 0.32 : 0);
+            const width = Math.min(p.width, 0.034 * this.aspect);
+            uPortalA.array[i].set(r, width * (1 + phase * 0.6), p.amp * env * flash, turn);
             uPortalB.array[i].set(p.rgb.r, p.rgb.g, p.rgb.b, u * motion);
             if (uPortalA.array[i].z >= 0.004) {
                 first = Math.min(first, i);
@@ -2004,7 +2027,7 @@ export class ChromadelicWorld {
         const lAge = t - this.lanePulse.birth;
         if (this.lanePulse.amp > 0 && lAge >= 0 && lAge < 1.1) {
             const zL = this.lanePulse.z0 - lAge * 760 - 0.5 * 1150 * lAge * lAge;
-            const eL = this.lanePulse.amp * Math.exp(-lAge / 0.42);
+            const eL = this.lanePulse.amp * Math.exp(-lAge / 0.42) * flash;
             uLanePulse.value.set(this.lanePulse.lane, eL, zL, this.lanePulse.hard);
         } else {
             uLanePulse.value.y = 0;
@@ -2014,7 +2037,7 @@ export class ChromadelicWorld {
         const sAge = t - this.slamWave.birth;
         if (this.slamWave.amp > 0 && sAge >= 0 && sAge < 0.95) {
             const zS = this.slamWave.z0 - sAge * 920 - 0.5 * 1650 * sAge * sAge;
-            const eS = this.slamWave.amp * Math.exp(-sAge / 0.34);
+            const eS = this.slamWave.amp * Math.exp(-sAge / 0.34) * flash;
             uSlamWave.value.set(zS, eS, 0, 0);
         } else {
             uSlamWave.value.y = 0;
@@ -2023,7 +2046,7 @@ export class ChromadelicWorld {
         // Twist diagonal stained-glass shear ripple
         const tAge = t - this.twistGlass.birth;
         if (this.twistGlass.amp > 0 && tAge >= 0 && tAge < 1.4) {
-            const eT = this.twistGlass.amp * Math.min(1, tAge / 0.08) * Math.exp(-tAge / 0.45);
+            const eT = this.twistGlass.amp * flash * Math.min(1, tAge / 0.08) * Math.exp(-tAge / 0.45);
             uTwistGlass.value.set(tAge, eT, this.twistGlass.sign, 0);
         } else {
             uTwistGlass.value.y = 0;
@@ -2081,7 +2104,7 @@ export class ChromadelicWorld {
             }
         }
 
-        // Cosmic Voyage clock (independent 73 s sector evolution + eased level-up nudges).
+        // Cosmic Voyage clock (independent 49 s sector evolution + eased level-up nudges).
         const v = this.voyage;
         v.offset += (v.offsetTarget - v.offset) * (delta > 0 ? 1 - Math.exp(-delta / 1.8) : 1);
         const secPhase = v.pinned !== null ? v.pinned + 0.1 : sectorPhase(this.time, v.offset);
@@ -2132,20 +2155,22 @@ export class ChromadelicWorld {
         this.updateSpectacles();
 
         const govern = this.updateWaves(sim, flash) * flash;
+        this.sparks?.update(now, govern);
         const { shared } = this;
-        const liveGain = 1 - 0.56 * coast;
+        // Let the crown read against the near gate when both reach the same part of the sky.
+        const liveGain = (1 - 0.56 * coast) * (1 - 0.38 * fx.nova);
         shared.uTime.value = this.time;
         shared.uTravel.value = this.travel;
         shared.uMoteTravel.value = this.moteTravel;
         shared.uPulse.value = ((sim.pulse ?? 0) + env.roadPulse.valueAt(now) + 0.25 * level + 0.22 * fever) * govern * liveGain;
         shared.uPace.value = sim.pace ?? 1;
         shared.uRingEnv.value = ((sim.ring ?? 0) + 0.45 * level + 0.52 * fever) * govern * liveGain;
-        shared.uRailTick.value = fx.railTick;
+        shared.uRailTick.value = fx.railTick * flash;
         shared.uMoteGain.value = 1 + 0.55 * (sim.ambient ?? 0) + 0.45 * sec.coreWarmth;
         shared.uAirGain.value = this.airGain * (1 + 0.85 * level + 1.05 * fever) * liveGain;
         shared.uRoadSheen.value = sec.roadSheen;
-        shared.uGoldGild.value = fx.goldGild;
-        shared.uFeverGlow.value = Math.min(1, fever * 1.15 + env.quadRail.valueAt(now) * 0.55);
+        shared.uGoldGild.value = fx.goldGild * flash;
+        shared.uFeverGlow.value = Math.min(1, fever * 1.15 + env.quadRail.valueAt(now) * 0.55) * flash;
         shared.uWarpRails.value.set(
             env.tripleRail.valueAt(now),
             Math.min(1.25, env.quadRail.valueAt(now) + fever * 0.72),
@@ -2154,8 +2179,8 @@ export class ChromadelicWorld {
         ).multiplyScalar(flash);
 
         const pace = sim.pace ?? 1;
-        // Sleek exhilarating base streaks (84 u at cruise -> relativistic light-rails up to 360 u in warp!).
-        shared.uStreakLength.value = (84 + 90 * Math.max(pace - 1, 0)) * (1 + 0.75 * (sim.particle ?? 0))
+        // Sleek exhilarating base streaks (106 u at cruise -> relativistic light-rails up to 360 u in warp!).
+        shared.uStreakLength.value = (106 + 98 * Math.max(pace - 1, 0)) * (1 + 0.75 * (sim.particle ?? 0))
             * (1 + 1.8 * fx.streakWarp * motion) * (1 + (1.15 * level + 2.0 * fever) * motion) * (1 - 0.72 * coast);
         shared.uStreakDensity.value = Math.min(1, (0.76 + 0.24 * Math.min(1, sim.particle ?? 0) + 0.2 * (level + fever)) * (1 - 0.65 * coast));
 
@@ -2176,7 +2201,7 @@ export class ChromadelicWorld {
             nova: fx.nova,
         });
         this.stars.uniforms.uTime.value = this.time;
-        this.stars.uniforms.uBinaryFlare.value = fx.flare;
+        this.stars.uniforms.uBinaryFlare.value = fx.flare * flash;
         if (this.stars.uniforms.uBinaryGold) this.stars.uniforms.uBinaryGold.value = Math.min(1, fx.goldGild + fx.nova);
         if (this.stars.uniforms.uStarBoost) this.stars.uniforms.uStarBoost.value = sec.starBoost;
 
@@ -2210,6 +2235,11 @@ export class ChromadelicWorld {
             A.hero.y + Math.sin((t * Math.PI * 2) / 170 + 1.3) * 0.015 * res.hero.scale * Hs * 3600,
             A.hero.z,
         );
+        // The orbit can have only a few pixels of clearance on phones. Preserve
+        // its slow drift, compensating for road banking, pointer and lens changes.
+        if (comp.aspect < 0.85 && res.hero.scale < 0.6) {
+            hero.mesh.position.project(comp.restCamera).unproject(camera);
+        }
         hero.setRadius(A.heroR);
         hero.uniforms.uTime.value = t;
         // Polar auroral ovals breathe gently with the cosmic sector and blaze on gameplay events!
@@ -2220,7 +2250,7 @@ export class ChromadelicWorld {
         fill.copy(res.binary.direction).multiplyScalar(1e7);
 
         if (this.moon) {
-            const r = A.heroR * 1.185;
+            const r = A.heroR * (res.moon.orbitRadius / Math.max(1, res.hero.radius));
             const phi = ((t - 40) / 96) * Math.PI * 2 + Math.PI / 2;
             _losT.subVectors(comp.restCamera.position, hero.mesh.position).normalize();
             _losR.crossVectors(_worldUp, _losT).normalize();

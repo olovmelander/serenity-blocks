@@ -329,7 +329,7 @@ export default class FallTheme extends BaseTheme {
             rng,
             assets: this.assets,
             squirrelSeed,
-            squirrelStart: 'any',
+            squirrelStart: 'visit',
         });
         if (!current) {
             // Keep ownership even if an art module throws halfway through its build.

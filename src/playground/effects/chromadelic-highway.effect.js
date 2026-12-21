@@ -26,7 +26,7 @@
  *   ringForm=<name>          force every ring's form (tube double dashes beads hex hexDouble oct
  *                            octDashes octBeads prism hexPrism)
  *   airGain=<x>              the ring-air band gain (default 0.068)
- *   icon=1                   the theme-icon framing: looks straight down the road at the arches
+ *   icon=1                   picker disc, 1024 square, seed=27&t=22&sector=0, downsample to 512
  */
 import * as THREE from 'three/webgpu';
 import { CAMERA_RIG, ChromadelicWorld } from '../../themes/chromadelic-highway/chromadelic-highway-world.js';
@@ -146,13 +146,17 @@ export function create({
     const aimIcon = () => {
         if (!iconLens) return;
         const live = window.__chromadelic?.iconLens || {};
-        camera.fov = Number.isFinite(live.fov) ? live.fov : num(params, 'iconFov', 40);
+        camera.fov = Number.isFinite(live.fov) ? live.fov : num(params, 'iconFov', 58);
         camera.updateProjectionMatrix();
         camera.up.set(0, 1, 0);
         camera.lookAt(CAMERA_RIG.lookAt);
         camera.rotateY(Number.isFinite(live.yaw) ? live.yaw : num(params, 'iconYaw', 0));
-        camera.rotateX(Number.isFinite(live.pitch) ? live.pitch : num(params, 'iconPitch', 0));
+        camera.rotateX(Number.isFinite(live.pitch) ? live.pitch : num(params, 'iconPitch', 0.07));
         camera.updateMatrixWorld();
+        // The circular mask cuts off the upper corners of a square render.
+        // Keep the planet and moon inside the disc, just above the near arch.
+        const comp = world.composition;
+        comp.anchorToWorld(-0.233, 0.348, 3600, comp.result.hero.position);
         world.setViewport(size.y, camera, size.x, window.innerHeight);
     };
 

@@ -92,6 +92,32 @@ describe('chromadelic highway composition', () => {
         expect(res.rects.card.x0).toBeCloseTo(0.5 + card.u0 / aspect);
     });
 
+    it('keeps the orbit in the exposed phone gutter when the action bar occupies the header', () => {
+        const comp = new ChromadelicComposition();
+        const card = {
+            u0: -0.185, u1: 0.185, v0: -0.39, v1: 0.424,
+        };
+        const res = comp.solve({
+            aspect: 390 / 844, level: 11, layout: { cardCount: 1, card, hud: null },
+        });
+        expect(res.boardClear).toBe(true);
+        const orbit = (res.moon.orbitRadius + res.moon.radius) / (2 * comp.tanHalf * 3600);
+        expect(res.hero.anchor.u + orbit).toBeLessThan(card.u0);
+        expect(res.hero.anchor.u - orbit).toBeGreaterThan(-195 / 844);
+    });
+
+    it('places the ice giant beside the solo ledger below the controls when room permits', () => {
+        const comp = new ChromadelicComposition();
+        const hud = {
+            u0: 0.21, u1: 0.48, v0: -0.05, v1: 0.302,
+        };
+        const res = comp.solve({ aspect: 1366 / 768, layout: { ...LAYOUT_1080, hud } });
+        const extent = (res.secondary.radius / (2 * comp.tanHalf * 5200)) * 2.2;
+        expect(res.secondary.visible).toBe(true);
+        expect(res.secondary.anchor.u - extent).toBeGreaterThan(hud.u1);
+        expect(res.secondary.anchor.v + extent).toBeLessThan(0.5 - 64 / 768);
+    });
+
     it('launches events from where the road slides under the card', () => {
         const comp = new ChromadelicComposition();
         // solve() reuses one result object: read each value before the next solve.

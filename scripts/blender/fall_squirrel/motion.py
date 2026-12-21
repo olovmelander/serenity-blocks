@@ -382,6 +382,20 @@ def idle(t):
     return spec
 
 
+@clip("scent", 1.8)
+def scent(t):
+    """Test the breeze. One ear leads a snap to the side, then two sniffs and a slow release."""
+    p = wrap(t / 1.8)
+    alert = smoother(0.08, 0.21, p) * smoother(0.88, 0.64, p)
+    twitch = bump(p, 0.35, 0.054) + 0.75 * bump(p, 0.47, 0.048)
+    spec = standing(t, 1.8, look=(-19 * alert - 4 * twitch, 26 * alert - 9 * bump(p, 0.6, 0.12)))
+    spec["earL"] = (-9 * alert, 0, -19 * bump(p, 0.12, 0.09))
+    spec["earR"] = (6 * alert, 0, 13 * bump(p, 0.57, 0.07))
+    spec["chest"] = (-4 - 6 * alert, 0, 0)
+    spec["tail"] = tail_pose(TAIL_S, wave=2, sway=4, t=t, length=1.8, flick=0.65 * bump(p, 0.68, 0.12))
+    return spec
+
+
 # Forepaws held to the chest: (wrist, toe) as rest-space points carried by the chest.
 PAWS_CHEST = (P(0.011, 0.060, 0.062), P(0.009, 0.070, 0.070))
 
@@ -547,8 +561,10 @@ PAWS_MOUTH = (P(0.0095, 0.066, 0.113), P(0.0065, 0.077, 0.123))
 def nibble(t):
     """Sitting, an acorn turned in the paws at the mouth, the jaw going like a sewing machine."""
     p = wrap(t / 1.2)
-    chew = math.sin(t * TAU * hz(1.2, 7.5))
-    spec = sitting(t, 1.2, head=(10.0 + 2.0 * chew, 3.0 * math.sin(TAU * p), 0.0), lean=-6.0, held=None)
+    pause = bump(p, 0.73, 0.2)
+    chew = math.sin(t * TAU * hz(1.2, 7.5)) * (1.0 - pause)
+    spec = sitting(t, 1.2, head=(10.0 + 2.0 * chew - 8 * pause, 3.0 * math.sin(TAU * p), 4 * pause),
+                   lean=-6.0, held=None)
     spec["jaw"] = (4.0 + 5.0 * chew, 0.0, 0.0)
     turn = 18.0 * math.sin(p * TAU)
     for sfx in ("L", "R"):

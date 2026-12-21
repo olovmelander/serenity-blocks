@@ -39,7 +39,7 @@ const REFERENCE_SHELLS = 16;
 /** Strands a metre (life size): a hair every 0.8 mm or so. */
 const DENSITY = 1250;
 /** Locks of hair: turns of the grove's value noise a metre of body (life size; its finest lattice is 32 cells a turn). */
-const LOCKS = 15;
+const LOCKS = 23;
 /** How far the coat lies back along the body, of its length (the plume's hair stands straight out). */
 const LEAN = 0.8;
 /** The way the coat lies in the rest pose: back toward the tail and a little down. */
@@ -137,7 +137,7 @@ export function createFurShells({ body, light, quality = 'High' }) {
     const tone = hash(id.add(4)).mul(0.3).add(0.86);
     // A hair is dark at its root and pale gold toward its tip.
     const along = pow(layer, 0.75);
-    const dye = mix(vec3(0.5), vec3(1.16, 1.07, 0.9), along);
+    const dye = mix(vec3(0.64), vec3(1.23, 1.15, 1.03), along);
     const albedo = mix(vec3(dot(paint.rgb, vec3(0.2126, 0.7152, 0.0722))), paint.rgb, 0.84).mul(0.95)
         .mul(dye).mul(mix(tone, float(1), fine))
         .mul(lockTone);
@@ -145,7 +145,8 @@ export function createFurShells({ body, light, quality = 'High' }) {
     // Deep in the coat a hair stands in the shade of the hairs round it.
     const shade = mix(float(0.55), float(1), layer);
     const direct = albedo.mul(light.uSunColor).mul(wrap.mul(1.25)).mul(sun).mul(shade);
-    const ambient = albedo.mul(light.ambient(N)).mul(sky.mul(0.7).add(0.3)).mul(shade.mul(0.6).add(0.4)).mul(1.4);
+    const ambient = albedo.mul(light.ambient(N)).mul(sky.mul(0.7).add(0.3)).mul(shade.mul(0.6).add(0.4)).mul(1.65)
+        .add(albedo.mul(vec3(0.078, 0.059, 0.053)));
     // Against the light the ends of the hair shine: the bright edge all round a backlit squirrel.
     const behind = saturate(dot(V, L).negate());
     const grazing = saturate(dot(N, V)).oneMinus();
@@ -153,9 +154,9 @@ export function createFurShells({ body, light, quality = 'High' }) {
     const shine = glow.mul(light.uSunColor)
         .mul(pow(behind, 1.6).mul(0.85).add(0.06))
         .mul(layer.mul(layer))
-        .mul(grazing.mul(0.75).add(0.25))
+        .mul(grazing.mul(1.25).add(0.18))
         .mul(through.mul(0.6).add(0.4))
-        .mul(sun.mul(0.85).add(0.15));
+        .mul(sun.mul(0.56).add(0.44));
     const lit = direct.add(ambient).add(shine).add(glow.mul(light.uSunColor).mul(light.uWarmth.mul(0.03)));
     material.colorNode = light.haze(lit, { world });
 
