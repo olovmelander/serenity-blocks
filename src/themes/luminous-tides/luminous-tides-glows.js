@@ -19,7 +19,7 @@ import { uploadUsed } from '../shared/instance-upload.js';
 /**
  * The glows: `capacity` quads written every frame.
  * Each: centre (world) and radius (metres; never less than `minPixels` pixels), colour × intensity
- * and a shape (0 a glow with a hot core, 1 a soft disc), velocity (world, m/s) and how many seconds
+ * and a shape (0 a hot core, 1 mist, 2 wake, 3 fish), velocity (world, m/s) and how many seconds
  * of it the streak spans (0: a round point).
  */
 export function createGlows({ capacity, U, minPixels = 2.2 }) {
@@ -52,7 +52,8 @@ export function createGlows({ capacity, U, minPixels = 2.2 }) {
     const len = length(d);
     const ax = select(len.greaterThan(1e-5), d.div(max(len, 1e-5)), vec2(1.0, 0.0));
     const ay = vec2(ax.y.negate(), ax.x);
-    const half = len.mul(0.5);
+    // A fish keeps a legible profile through the slowest part of its turn.
+    const half = select(B.w.greaterThan(2.5), max(len.mul(0.5), radius.mul(1.23)), len.mul(0.5));
     const mid = centre.xyz.add(end.xyz).mul(0.5);
     const lx = positionGeometry.x.mul(half.add(radius));
     const ly = positionGeometry.y.mul(radius);
@@ -74,8 +75,15 @@ export function createGlows({ capacity, U, minPixels = 2.2 }) {
         const tail = vLocal.x.div(vLocal.z.max(0.5).mul(2)).add(0.5).clamp(0, 1);
         const bow = tail.mul(float(1).sub(tail)).mul(1.4);
         const cross = vLocal.y.sub(bow).div(float(1).sub(tail.mul(0.7)));
-        const fish = exp(cross.pow2().add(along.pow2()).mul(-3.4)).mul(float(1).sub(tail).pow2()).mul(2.65);
-        return vec4(vLight.mul(select(vShape.greaterThan(1.5), fish, glow)), 0.0);
+        const wake = exp(cross.pow2().add(along.pow2()).mul(-5.4)).mul(float(1).sub(tail).pow2()).mul(1.75);
+        const u = vLocal.x.div(vLocal.z.add(1)).mul(0.5).add(0.5);
+        const back = vLocal.y.add(u.sub(0.5).mul(u).mul(0.45));
+        const body = exp(u.sub(0.34).mul(4.5).pow2().add(back.mul(3.6).pow2())
+            .negate());
+        const fork = abs(back).sub(u.sub(0.62).mul(1.38));
+        const fins = exp(fork.mul(7).pow2().negate()).mul(smoothstep(0.55, 0.72, u)).mul(smoothstep(1, 0.82, u));
+        const fish = body.mul(4.7).add(fins.mul(1.62)).add(wake.mul(0.36));
+        return vec4(vLight.mul(select(vShape.greaterThan(2.5), fish, select(vShape.greaterThan(1.5), wake, glow))), 0.0);
     })();
 
     const mesh = new THREE.InstancedMesh(geometry, material, capacity);
@@ -157,10 +165,11 @@ export function createRain({ count, U, seed = 7 }) {
     const fall = box.fall * 0.85;
     const drop = fract(U.time.mul(R.z.mul(0.3).add(0.85)).mul(fall / box.height).add(R.w.mul(9.7)));
     const y = float(box.height * 0.7).sub(drop.mul(box.height));
-    const world = vec3(cameraPosition.x.add(x).add(y.mul(0.08)), cameraPosition.y.add(y), cameraPosition.z.add(z));
+    const slant = U.weather.x.mul(0.21).add(0.034);
+    const world = vec3(cameraPosition.x.add(x).add(y.mul(slant)), cameraPosition.y.add(y), cameraPosition.z.add(z));
     const shown = smoothstep(R.w.mul(0.97), R.w.mul(0.97).add(0.03), U.rain);
     const top = cameraViewMatrix.mul(vec4(world, 1.0));
-    const bottom = cameraViewMatrix.mul(vec4(world.add(vec3(-0.06, -1.0, 0.0).mul(box.fall * 0.03)), 1.0));
+    const bottom = cameraViewMatrix.mul(vec4(world.add(vec3(slant.negate(), -1.0, 0.0).mul(box.fall * 0.022)), 1.0));
     const depth = max(top.z.negate(), 0.05);
     const width = depth.mul(U.pixelAngle).mul(0.9).max(0.004).mul(shown);
     const dir = bottom.xy.sub(top.xy);
@@ -178,7 +187,7 @@ export function createRain({ count, U, seed = 7 }) {
         const across = exp(vAcross.mul(vAcross).mul(-3.0));
         const along = float(1.0).sub(smoothstep(0.6, 1.0, abs(vAlong)));
         // The night's light on a falling drop, and the sea's blue from beneath it.
-        const lit = U.light.horizon.mul(0.9).add(U.light.glow.mul(0.05).mul(U.glowPower)).add(U.light.warm.mul(0.05));
+        const lit = U.light.horizon.mul(0.9).add(U.light.glow.mul(U.stir.mul(0.23).add(0.072)).mul(U.glowPower)).add(U.light.warm.mul(0.05));
         return vec4(lit.mul(across.mul(along).mul(vFade).mul(0.55)), 0.0);
     })();
     const mesh = new THREE.InstancedMesh(geometry, material, count);

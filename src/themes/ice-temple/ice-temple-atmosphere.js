@@ -122,8 +122,8 @@ export function createSnow(u, count) {
     // Flakes close to the lens are out of focus: bigger and fainter.
     const near = float(1.0).sub(smoothstep(1.5, 7.0, air.dist));
     const blur = near.mul(1.9).add(1.0);
-    const sizeM = seed.w.mul(seed.w).mul(0.039).add(0.018).mul(blur);
-    const sizePx = max(sizeM.mul(pxPerMetre), 1.5);
+    const sizeM = seed.w.mul(seed.w).mul(0.052).add(0.023).mul(blur);
+    const sizePx = max(sizeM.mul(pxPerMetre), 1.6).min(u.viewport.y.mul(0.024));
     // A plate turns over in the draft. Its silhouette narrows as it catches the moon,
     // and dissolves into round bokeh close to the lens.
     const tumble = seed.y.mul(28).add(u.snowFall.mul(seed.w.mul(0.82).add(0.5)));
@@ -143,7 +143,9 @@ export function createSnow(u, count) {
     const storm = u.polarWeather.x;
     const cohort = fract(seed.z.mul(13).add(seed.w.mul(7)));
     const active = smoothstep(cohort.sub(0.16), cohort.add(0.16), storm.mul(0.51).add(0.55));
-    const vLight = varying(air.light.mul(gain).mul(active).mul(aspect.mul(0.5).add(0.65)), 'itSnowLight');
+    const shine = pow(sin(tumble).mul(0.5).add(0.5), 10).mul(1.8);
+    const vLight = varying(air.light.add(u.auroraB.mul(u.ambient).mul(0.11))
+        .mul(gain).mul(active).mul(aspect.mul(0.42).add(0.76).add(shine)), 'itSnowLight');
     const vNear = varying(near, 'itSnowNear');
     const vResolved = varying(smoothstep(2.7, 7.0, sizePx), 'itSnowResolved');
     material.colorNode = Fn(() => {
@@ -153,7 +155,9 @@ export function createSnow(u, count) {
         const soft = float(1.0).sub(smoothstep(0.25, 1.0, d));
         const hex = max(q.y, dot(q, vec2(0.866, 0.5)));
         const rim = float(1.0).sub(smoothstep(0.05, 0.23, hex.sub(0.7).abs()));
-        const plate = float(1.0).sub(smoothstep(0.72, 0.94, hex)).mul(rim.mul(0.45).add(0.49));
+        const spine = q.x.min(q.x.mul(0.5).sub(q.y.mul(0.866)).abs());
+        const branches = float(1).sub(smoothstep(0.03, 0.15, spine));
+        const plate = float(1.0).sub(smoothstep(0.72, 0.94, hex)).mul(rim.mul(0.38).add(0.25).add(branches.mul(0.78)));
         const bokeh = float(1.0).sub(smoothstep(0.82, 0.95, d)).mul(smoothstep(0.55, 0.9, d).mul(0.55).add(0.45));
         const shape = mix(mix(soft.mul(soft), plate, vResolved), bokeh, smoothstep(0.2, 0.7, vNear));
         return vec4(vLight.mul(shape).mul(vec3(0.9, 0.96, 1.0)).mul(1.15), 0.0);
@@ -181,7 +185,7 @@ export function createDust(u, count) {
     const turn = sin(u.time.mul(seed.w.mul(3.5).add(1.4)).add(seed.x.mul(97.0))).mul(0.5).add(0.5);
     const flash = pow(turn, 22.0);
     const pxPerMetre = u.viewport.y.mul(u.projScale).div(max(clip.w, 0.3));
-    const sizePx = max(float(0.02).mul(pxPerMetre), 1.3).mul(flash.mul(1.6).add(0.6));
+    const sizePx = max(float(0.026).mul(pxPerMetre), 1.45).mul(flash.mul(2.8).add(0.6)).min(12);
     const corner = positionGeometry.xy.mul(sizePx.mul(2.0)).div(half).mul(clip.w);
     material.vertexNode = vec4(clip.xy.add(corner), clip.z, clip.w);
     const hue = itSpectrum(seed.y.add(u.time.mul(0.03)));

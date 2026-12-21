@@ -14,7 +14,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, If, abs, atan, clamp, cos, dot, exp, float, floor, fract, length, max, min, mix, normalize, select, sin, smoothstep, sqrt,
+    Fn, If, Loop, abs, atan, clamp, cos, dot, exp, float, floor, fract, length, max, min, mix, normalize, select, sin, smoothstep, sqrt,
     texture, vec2, vec3,
 } from 'three/tsl';
 import {
@@ -27,17 +27,17 @@ import {
  */
 export const TUNE = {
     // The air: how fast the horizon's band and the belt over it fall away with height.
-    horizonFall: 11,
-    beltFall: 2.8,
+    horizonFall: 14,
+    beltFall: 4.7,
     // The warm glow over the far coast: how wide it spreads along the horizon, how fast it fades up.
     warmLobe: 6.5,
-    warmFall: 10,
+    warmFall: 13,
     // The far coast: where it runs on the horizon (degrees right of the view line) and how high.
     coast: [-60, -4],
     coastHeight: 1.0,
     // Its lamps: how many to a degree, how bright.
-    lampsPerDegree: 1.7,
-    lamps: 3.0,
+    lampsPerDegree: 3.65,
+    lamps: 4.8,
     // The cloud deck.
     deckCurve: 0.11,
     deckAlong: 0.05,
@@ -54,13 +54,13 @@ export const TUNE = {
     // The stars: a spot's radius in buffer pixels, and how bright each layer's stars are (the
     // bright few, the many, the faint dust).
     starSpot: 0.47,
-    starGain: [8.0, 0.50, 0.065],
+    starGain: [8.5, 0.55, 0.080],
     // The lamps' roads on the water (drawn by the water, not mirrored): how far a road follows the
     // resolved ripples sideways (0: straight down from its lamp), how rough the sea is to them
     // beyond what the water resolves, how bright, and how fast a glint comes and goes (per second).
     lampWander: 0.3,
     lampRough: 0.0025,
-    lampRoad: 0.0055,
+    lampRoad: 0.0029,
     glintRate: 4.5,
     // The water.
     glintFloor: 0.0012,
@@ -247,17 +247,22 @@ const bearingOf = (dir) => atan(dir.x, dir.z.negate()).mul(1 / DEG);
  * The far coast's height over the sea at a bearing (degrees of elevation), 0 off its ends: low
  * hills, a bluff where it ends on the right.
  */
+export const BEACON = -16.7;
+const CLIFF = 1.32;
+
 export function coastHeight(bearing, noise) {
     const [from, to] = TUNE.coast;
     const t = bearing.sub(from).div(to - from).toVar();
     const ends = smoothstep(0.0, 0.06, t).mul(float(1.0).sub(smoothstep(0.9, 1.0, t)));
-    const hills = texture(noise, vec2(t.mul(1.7), 0.37), 0.0).r.toVar();
+    const crags = texture(noise, vec2(t.mul(3.14), 0.37), 0.0).toVar();
+    const hills = crags.r;
     // Two eroded volcanic peaks above a low harbour, and a smaller promontory at its mouth.
     const ridge = (at, width) => max(float(1).sub(abs(t.sub(at)).div(width)), 0);
-    const peaks = max(ridge(0.55, 0.235).pow(1.55).mul(3.6), ridge(0.67, 0.16).pow(1.35).mul(2.45));
+    const peaks = max(ridge(0.52, 0.228).pow(1.38).mul(4.5), ridge(0.645, 0.134).pow(1.42).mul(3.25));
     const skyline = hills.mul(0.55).add(0.21).add(peaks.mul(hills.mul(0.32).add(0.83)))
-        .add(ridge(0.842, 0.16).mul(0.9));
-    return mix(skyline, float(1.16), smoothstep(0.95, 0.12, abs(bearing.add(12.8)))).mul(ends).mul(TUNE.coastHeight);
+        .add(ridge(0.78, 0.118).mul(1.02))
+        .add(crags.a.sub(0.5).mul(0.44));
+    return mix(skyline, float(CLIFF), smoothstep(1.65, 0.32, abs(bearing.sub(BEACON)))).mul(ends).mul(TUNE.coastHeight);
 }
 
 /**
@@ -274,19 +279,23 @@ const lampField = /* @__PURE__ */ Fn(([bearing, elevation, height, spread, pix])
     // two neighbours.
     for (let row = 0; row < 2; row += 1) {
         const base = floor(cells);
-        for (let o = -1; o <= 1; o += 1) {
+        Loop({
+            start: -1, end: 2, type: 'int', name: `neighbour${row}`,
+        }, (index) => {
+            const o = float(index[`neighbour${row}`]);
             const cell = base.add(o);
             const h = hash22(vec2(cell, 17.3 + row * 9.1)).toVar();
             const at = cell.add(h.x).div(TUNE.lampsPerDegree).add(from);
-            const up = height.mul(row === 0 ? 0.12 : h.y.mul(0.5).add(0.25));
-            const dx = bearing.sub(at).div(max(pix.mul(0.9), 0.006));
-            const dy = elevation.sub(up).div(max(pix.mul(0.9), spread));
+            const up = height.min(1.4).mul(row === 0 ? h.x.mul(0.12).add(0.05) : h.y.mul(0.48).add(0.15));
+            const dx = bearing.sub(at).div(max(pix.mul(0.56), 0.018));
+            const dy = elevation.sub(up).div(max(pix.mul(0.57), spread));
             const town = smoothstep(0.42, 0.72, sin(cell.mul(0.21).add(1.3)).mul(0.5).add(sin(cell.mul(0.083).add(4.1)).mul(0.5)).mul(0.5)
                 .add(0.5));
-            const on = smoothstep(row === 0 ? 0.5 : 0.74, 1.0, fract(h.y.mul(7.13).add(h.x.mul(3.1)))).mul(town.mul(0.85).add(0.15));
+            const on = smoothstep(row === 0 ? 0.26 : 0.61, 1.0, fract(h.y.mul(7.13).add(h.x.mul(3.1)))).mul(town.mul(0.92).add(0.08));
             const strength = h.x.mul(h.x).mul(1.6).add(0.4).mul(on);
-            lit.addAssign(exp(dx.mul(dx).add(dy.mul(dy)).negate()).mul(strength));
-        }
+            const rr = dx.mul(dx).add(dy.mul(dy)).toVar();
+            lit.addAssign(exp(rr.negate()).add(exp(rr.mul(-0.09)).mul(0.032)).mul(strength));
+        });
     }
     return lit.mul(inside);
 }).setLayout({
@@ -299,7 +308,9 @@ const lampField = /* @__PURE__ */ Fn(([bearing, elevation, height, spread, pix])
 });
 
 export function coastLamps(bearing, elevation, U, height, spread) {
-    return U.light.town.mul(lampField(bearing, elevation, height, spread, U.pixelAngle.mul(1 / DEG))).mul(TUNE.lamps);
+    const lights = lampField(bearing, elevation, height, spread, U.pixelAngle.mul(1 / DEG));
+    const quarter = sin(bearing.mul(2.15).add(U.time.mul(0.18))).mul(0.5).add(0.5);
+    return mix(U.light.town, vec3(1, 0.84, 0.67), quarter.pow(6)).mul(lights).mul(TUNE.lamps);
 }
 
 /**
@@ -348,7 +359,16 @@ export function skyColour(dir, U, noise, o) {
             const bright = h.y.pow(power).mul(smoothstep(chance, chance + 0.1, h.x));
             const twinkle = sin(U.time.mul(h.x.mul(1.7).add(0.6)).add(h.z.mul(40.0))).mul(0.3).add(0.7);
             const tint = mix(vec3(1.0, 0.82, 0.64), vec3(0.72, 0.84, 1.0), fract(h.z.mul(7.31)));
-            return tint.mul(exp(dot(off, off).mul(fall)).mul(bright).mul(twinkle).mul(gain));
+            const radius = dot(off, off).mul(fall).toVar();
+            const point = exp(radius);
+            if (direct && scale === 44) {
+                // A few of the brightest blue and amber stars resolve a diffraction cross.
+                const rays = abs(off.xy).div(spot);
+                const cross = exp(min(rays.x, rays.y).mul(-2.2).sub(max(rays.x, rays.y).mul(0.31)));
+                return tint.mul(point.add(cross.mul(bright).mul(0.26)).add(exp(radius.mul(0.095)).mul(0.034)))
+                    .mul(bright).mul(twinkle).mul(gain);
+            }
+            return tint.mul(point.mul(bright).mul(twinkle).mul(gain));
         };
         // The bright few, the many, and a dust of faint ones that gives the dark its depth.
         const stars = starLayer(44.0, 10.0, TUNE.starGain[0], 0.53).toVar();
@@ -367,8 +387,10 @@ export function skyColour(dir, U, noise, o) {
             const band = exp(ribbon.mul(ribbon).mul(-54)).mul(clot.b.mul(1.05).add(0.25)).toVar();
             const spine = exp(ribbon.add(lane.sub(0.45).mul(0.07)).pow2().mul(-680));
             const rift = float(1).sub(spine.mul(lane.mul(0.65).add(0.33)));
-            const glow = mix(vec3(0.15, 0.24, 0.52), vec3(0.72, 0.41, 0.31), clot.r.mul(core).mul(1.3).min(1));
-            sky.addAssign(glow.mul(band).mul(rift).mul(0.27).mul(dark)
+            const glow = mix(vec3(0.052, 0.17, 0.54), vec3(0.64, 0.22, 0.43), clot.r.mul(core).mul(1.3).min(1));
+            const dust = texture(noise, vec2(along.mul(1.43), ribbon.mul(4.5))).a;
+            const knot = smoothstep(0.36, 0.76, dust.add(clot.g.mul(0.23)));
+            sky.addAssign(glow.mul(band).mul(rift).mul(knot.mul(0.31).add(0.13)).mul(dark)
                 .mul(U.milky));
             stars.mulAssign(band.mul(rift).mul(U.milky).mul(2.8).add(0.8));
         }
@@ -376,29 +398,49 @@ export function skyColour(dir, U, noise, o) {
     }
 
     if (direct) {
+        // A slow fold of upper-atmosphere light, behind the clouds. A perfect clear
+        // spreads the same light from the horizon upwards, even at twilight.
+        const crown = U.weather.z;
+        const activity = U.weather.y.add(crown.mul(1.4)).toVar();
+        If(activity.greaterThan(0.045), () => {
+            const longitude = atan(dir.x, dir.z.negate()).toVar();
+            const wind = U.time.mul(0.017);
+            const phase = longitude.mul(5.1).add(wind);
+            const arc = up.sub(0.125).sub(crown.mul(0.066)).add(sin(phase).mul(0.046))
+                .add(sin(longitude.mul(13).sub(wind.mul(2.2))).mul(0.019));
+            const thread = texture(noise, vec2(longitude.mul(0.58).add(wind.mul(0.16)).add(up.mul(0.17)), wind.mul(0.026)), 0.0).g;
+            const drape = arc.add(thread.sub(0.5).mul(0.028)).toVar();
+            const veil = smoothstep(-0.027, 0.013, drape).mul(exp(max(drape, 0).mul(-13)))
+                .mul(thread.pow2().mul(1.9).add(0.12)).mul(smoothstep(0.045, 0.24, activity));
+            const colour = mix(vec3(0.025, 0.5, 0.55), vec3(0.43, 0.09, 0.82), smoothstep(0.0, 0.105, drape));
+            sky.addAssign(colour.mul(veil).mul(activity).mul(crown.mul(0.94).add(0.23)));
+        });
         const plane = dir.xy.div(max(dir.z.negate(), 0.1)).toVar();
         const moon = plane.sub(U.moon.xy).toVar();
-        const radius = 0.014;
+        const radius = 0.022;
         const d = length(moon).toVar();
-        const aa = U.pixelAngle.mul(0.8).toVar();
+        const aa = U.pixelAngle.mul(0.74).toVar();
         const disc = float(1).sub(smoothstep(float(radius).sub(aa), float(radius).add(aa), d));
-        const bite = smoothstep(
-            float(radius * 0.96).sub(aa),
-            float(radius * 0.96).add(aa),
-            length(moon.sub(vec2(0.0052, 0.0036))),
-        );
-        const limb = disc.mul(bite);
-        const aureole = exp(d.mul(-30)).mul(0.075).add(exp(d.mul(-110)).mul(0.16));
-        sky.addAssign(vec3(1, 0.77, 0.52).mul(limb.mul(3.1).add(aureole)).mul(U.moon.z));
+        const cut = length(moon.sub(vec2(0.0076, 0.0058)));
+        const limb = smoothstep(float(radius * 0.985).sub(aa), float(radius * 0.985).add(aa), cut);
+        const mare = texture(noise, moon.mul(4.6).add(0.56)).b;
+        const silver = vec3(1, 0.81, 0.54).mul(mare.mul(1.65).add(2.65));
+        const earthshine = base.mul(0.5).add(vec3(0.016, 0.026, 0.063).mul(mare));
+        const aureole = exp(d.mul(-17)).mul(0.082).add(exp(abs(d.sub(radius)).mul(-78)).mul(0.13));
+        sky.addAssign(vec3(1, 0.59, 0.36).mul(aureole).mul(U.moon.z));
+        sky.assign(mix(sky, mix(earthshine, silver, limb), disc.mul(U.moon.z)));
         If(U.meteor.w.greaterThan(0.001), () => {
             const offset = plane.sub(U.meteor.xy).toVar();
             const tail = vec2(U.meteor.z, abs(U.meteor.z).mul(0.34)).toVar();
             const k = clamp(dot(offset, tail).div(max(dot(tail, tail), 1e-7)), 0, 1).toVar();
             const miss = offset.sub(tail.mul(k));
-            const width = max(U.pixelAngle.mul(0.68), 0.00055);
+            const width = max(U.pixelAngle.mul(0.88), 0.00065);
             const filament = exp(dot(miss, miss).div(width.mul(width)).negate()).mul(float(1).sub(k).pow2());
             const head = exp(dot(offset, offset).div(width.mul(width).mul(-5))).mul(1.8);
-            sky.addAssign(vec3(0.57, 0.88, 1).mul(filament.mul(1.5)).add(vec3(1, 0.86, 0.65).mul(head)).mul(U.meteor.w));
+            const train = exp(dot(miss, miss).div(width.pow2().mul(-20))).mul(float(1).sub(k));
+            const ice = mix(vec3(0.27, 0.7, 1.4), vec3(1, 0.33, 0.18), k.mul(crown));
+            sky.addAssign(ice.mul(filament.mul(2.9).add(train.mul(0.17)))
+                .add(vec3(1, 0.84, 0.57).mul(head.mul(2.6))).mul(U.meteor.w));
         });
     }
 
@@ -416,7 +458,7 @@ export function skyColour(dir, U, noise, o) {
         const broad = texture(noise, mid.mul(0.47).add(vec2(0.71, 0.29))).r;
         const coverHere = U.cover.add(patch.sub(0.5).mul(TUNE.deckPatch));
         const need = float(TUNE.deckBase).sub(coverHere.mul(TUNE.deckCover)).toVar();
-        const torn = o.fine ? texture(noise, mid.mul(3.3).add(U.drift.mul(1.6))).a.sub(0.5).mul(0.13) : float(0.0);
+        const torn = o.fine ? texture(noise, mid.mul(4.2).add(U.drift.mul(1.6))).a.sub(0.5).mul(0.185) : float(0.0);
         const field = (at) => texture(noise, at).g.mul(0.56).add(broad.mul(0.5)).add(torn);
         // The glow comes from the far coast: a cloud's side toward it is lit.
         const warmFlat = vec2(dot(U.warmDir.xz, street), dot(U.warmDir.xz, cross)).normalize();
@@ -437,7 +479,7 @@ export function skyColour(dir, U, noise, o) {
             // Lit from beneath: the lowest slices take the glow, the tops stand dark.
             const lit = reach.mul(1.0 - 0.7 * f).mul(facing.mul(0.6).add(0.4)).mul(float(1.0).sub(heart.mul(0.45)));
             const lining = float(1).sub(heart).mul(facing).mul(reach)
-                .mul(0.35);
+                .mul(0.42);
             const colour = mix(light.cloudShade, light.cloudLit, clamp(lit, 0.0, 1.4)).add(light.warm.mul(lining));
             cloud.addAssign(colour.mul(a).mul(transmit));
             transmit.mulAssign(float(1.0).sub(a));
@@ -446,7 +488,13 @@ export function skyColour(dir, U, noise, o) {
         const fog = float(1.0).sub(exp(range.mul(-TUNE.deckFog)));
         const slot = smoothstep(TUNE.deckSlot[0], TUNE.deckSlot[1], dir.y);
         const seen = cover.mul(slot).mul(float(1.0).sub(fog.mul(0.45)));
-        const aired = mix(cloud.div(max(cover, 1e-3)), base, fog.mul(0.6));
+        const aired = mix(cloud.div(max(cover, 1e-3)), base, fog.mul(0.54)).toVar();
+        if (direct) {
+            const rim = cover.mul(transmit).mul(3.4);
+            const luna = length(dir.xy.div(max(dir.z.negate(), 0.1)).sub(U.moon.xy));
+            const pearl = exp(luna.mul(-9)).mul(U.moon.z).mul(rim.add(0.34));
+            aired.addAssign(light.warm.mul(rim.mul(reach).mul(0.42)).add(vec3(0.74, 0.56, 0.49).mul(pearl)));
+        }
         sky.assign(mix(sky, aired.mul(U.squallDim), seen));
     }
 
@@ -460,25 +508,40 @@ export function skyColour(dir, U, noise, o) {
         const fold = sin(bearing.mul(0.74).add(height.mul(1.85))).mul(0.5).add(0.5).toVar();
         const foothill = height.mul(fold.mul(0.21).add(0.19)).add(sin(bearing.mul(0.56)).mul(0.18)).add(0.24);
         const slope = smoothstep(foothill.sub(0.22), foothill.add(0.2), elevation);
-        const flank = sin(bearing.mul(1.3).sub(elevation.mul(2.8))).mul(0.5).add(0.5);
-        const shade = mix(air.mul(0.16).add(light.sea), air.mul(flank.mul(0.065).add(0.30)).add(light.mid.mul(0.17)), slope);
+        const gullies = texture(noise, vec2(bearing.add(elevation.mul(0.55)).mul(0.062), elevation.mul(0.035)), 0.0).g;
+        const flank = smoothstep(0.24, 0.7, gullies);
+        const shade = mix(air.mul(0.055).add(light.sea), air.mul(flank.mul(0.102).add(0.115)).add(light.mid.mul(0.36)), slope);
         sky.assign(mix(sky, shade, land));
         if (o.lamps !== false) {
             If(elevation.lessThan(height.add(0.5)), () => {
                 sky.addAssign(coastLamps(bearing, elevation, U, height, float(0.0)).mul(land.mul(0.85).add(0.15)));
             });
-            // A harbour light stands on the low spit. The arc opens out over the water on a level turn.
-            const dx = bearing.add(12.8).toVar();
-            const beamY = elevation.sub(1.16 * TUNE.coastHeight + 0.51).toVar();
-            const tower = smoothstep(0.12, 0.045, abs(dx)).mul(smoothstep(-0.55, -0.46, beamY)).mul(smoothstep(0.05, -0.025, beamY));
-            sky.assign(mix(sky, air.mul(0.27), tower));
-            const sweep = sin(U.time.mul(0.46)).toVar();
+            // The gallery, lantern and roof stay distinct on the low spit, even in silhouette.
+            const dx = bearing.sub(BEACON).toVar();
+            const r = abs(dx).toVar();
+            const y = elevation.sub(CLIFF * TUNE.coastHeight).toVar();
+            const aa = U.pixelAngle.mul(0.68 / DEG).toVar();
+            const slice = (w, low, high) => smoothstep(w.add(aa), w.sub(aa), r)
+                .mul(smoothstep(float(low).sub(aa), float(low).add(aa), y))
+                .mul(smoothstep(float(high).add(aa), float(high).sub(aa), y));
+            const tower = slice(float(0.255).sub(y.mul(0.067)), -0.035, 1.38);
+            const gallery = slice(float(0.28), 1.28, 1.42);
+            const roof = slice(float(1.99).sub(y).mul(0.96), 1.73, 1.99);
+            const masonry = mix(air.mul(0.075), light.town.mul(0.36), smoothstep(-0.08, 0.15, dx));
+            const band = smoothstep(0.145, 0.1, abs(y.sub(0.91)));
+            sky.assign(mix(sky, masonry.mul(float(1).sub(band.mul(0.84))), tower));
+            sky.assign(mix(sky, light.mid.mul(0.32), max(gallery, roof)));
+            const sweep = U.weather.w;
+            const beamY = y.sub(1.575).toVar();
             const range = dx.mul(sweep).toVar();
-            const width = abs(dx).mul(0.045).add(0.085);
-            const shaft = exp(beamY.sub(range.mul(0.036)).div(width).pow2().negate())
-                .mul(smoothstep(0, 0.7, range)).mul(exp(abs(dx).mul(-0.24))).mul(abs(sweep));
-            const source = exp(dx.pow2().add(beamY.pow2()).mul(-120));
-            sky.addAssign(light.town.mul(shaft.mul(U.moon.w.mul(1.25).add(0.10)).add(source.mul(sweep.pow2().mul(1.8).add(0.8)))));
+            const width = r.mul(0.052).add(0.092);
+            const cross = beamY.sub(range.mul(0.046)).div(width).toVar();
+            const shaft = exp(cross.pow2().negate()).mul(smoothstep(0, 0.55, range))
+                .mul(exp(r.mul(-0.135))).mul(abs(sweep));
+            const rr = dx.pow2().add(beamY.pow2()).toVar();
+            const source = exp(rr.mul(-50)).mul(4.6).add(exp(rr.mul(-1.9)).mul(0.21));
+            const beacon = shaft.mul(U.moon.w.mul(1.25).add(0.24)).add(source.mul(sweep.pow2().mul(-0.42).add(1.15)));
+            sky.addAssign(light.town.mul(beacon));
         }
     }
     return sky.mul(U.squallDim.mul(0.4).add(0.6));

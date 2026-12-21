@@ -28,7 +28,7 @@ import {
     BASALT, DEG, SHORE_FRAME, SURF, SWASH, TAU, fromShore, smooth,
 } from './luminous-tides-core.js';
 import {
-    TUNE, breakOf, coastHeight, coastLamps, crestOf, glintLobe, hash22, horizonHaze, sandOf, shoreOf, skyColour,
+    BEACON, TUNE, breakOf, coastLamps, crestOf, glintLobe, hash22, horizonHaze, sandOf, shoreOf, skyColour,
     surfPhaseOf, swashOf,
 } from './luminous-tides-tsl.js';
 
@@ -116,7 +116,9 @@ const waveLift = /* @__PURE__ */ Fn(([a, s, t, ra, rb]) => {
     const standing = smoothstep(rb.z.sub(late).sub(3.0), rb.z.sub(late).add(1.0), sE);
     const reach = rb.w.mul(age);
     const along = smoothstep(reach.add(30.0), reach.sub(10.0), off).mul(smoothstep(60.0, 22.0, off));
-    const wander = sin(a.mul(0.23).add(ra.z.mul(3.1))).mul(0.26).add(sin(a.mul(0.61).add(1.3)).mul(0.12)).add(1.0);
+    const wander = sin(a.mul(0.23).add(ra.z.mul(3.1))).mul(0.26).add(sin(a.mul(0.61).add(1.3)).mul(0.12))
+        .add(sin(a.mul(2.84).add(t.mul(2.2))).mul(0.024))
+        .add(1.0);
     const front = mix(float(0.6), rb.x.mul(0.22).add(0.3), standing);
     const back = mix(float(0.9), rb.x.mul(1.4).add(1.2), standing);
     const w = select(across.lessThan(0.0), front, back).add(smoothstep(16, 52, off).mul(0.9));
@@ -128,7 +130,7 @@ const waveLift = /* @__PURE__ */ Fn(([a, s, t, ra, rb]) => {
     // The great lip pitches ahead of its foot just before the peel reaches this stretch.
     const atBreak = sE.sub(rb.z.sub(late)).toVar();
     const curl = smoothstep(1.3, 2.4, rb.x).mul(smoothstep(6, 0.7, atBreak)).mul(smoothstep(-3, 0, atBreak));
-    const throwLip = amp.mul(curl).mul(-0.47).mul(exp(across.div(0.88).pow2().negate()));
+    const throwLip = amp.mul(curl).mul(-0.59).mul(exp(across.sub(0.06).div(0.84).pow2().negate()));
     return vec3(lift, lift.mul(across.mul(-2.0).div(w.mul(w))), throwLip);
 }).setLayout({
     name: 'lt_waveLift',
@@ -399,6 +401,8 @@ export function createShore({
         // ── The surf ──
         const surf = surfAt(a, s, t, true, seaNoise);
         const slope = surf.slope.toVar();
+        const contact = attribute('aRockContact', 'float').toVar();
+        const breeze = U.weather.x.mul(0.53).add(0.7);
         const variance = float(TUNE.glintFloor).toVar();
         // Ripples from the noise, drifting with the breeze.
         const drifts = [vec2(0.012, -0.018), vec2(-0.025, -0.033), vec2(0.046, -0.051)];
@@ -408,7 +412,7 @@ export function createShore({
             const at = xz.div(tile).add(drifts[i].mul(t)).add(vec2(i * 0.37, i * 0.71));
             const sl = texture(seaNoise, at).rg.sub(0.5).mul(2.0 * strength);
             const seen = float(1.0).sub(smoothstep(tile / 90, tile / 6, foot));
-            slope.addAssign(sl.mul(seen));
+            slope.addAssign(sl.mul(seen).mul(breeze));
             variance.addAssign(float(seaVariance * strength * strength * 0.5).mul(float(1.0).sub(seen)));
         }
 
@@ -434,8 +438,10 @@ export function createShore({
         // The lace: a torn net of foam threads, drifting with the water (up the sand while the swash
         // runs up, back down as it drains), on the sheet and on the foam behind a bore.
         const flow = mix(sw.tau.mul(-0.35), sw.tau.sub(sw.top).mul(0.6).max(0.0).sub(sw.top.mul(0.35)), float(1.0).sub(sw.rising));
-        const laceBase = vec2(a.mul(0.62), s.add(flow.mul(onLand)).add(t.mul(0.05).mul(float(1.0).sub(onLand))).mul(0.9));
-        const warp = texture(seaNoise, laceBase.mul(0.23).add(vec2(0.17, 0.43))).rg.sub(0.5).mul(0.55);
+        // The returning sheet slows at the stones. The flow dies before the phase wraps.
+        const drain = flow.mul(smoothstep(SURF.period, SURF.period - 1.4, sw.tau)).mul(float(1).sub(contact.mul(0.64)));
+        const laceBase = vec2(a.mul(0.49), s.add(drain.mul(onLand)).add(t.mul(0.05).mul(float(1.0).sub(onLand))).mul(0.74));
+        const warp = texture(seaNoise, laceBase.mul(0.23).add(vec2(0.17, 0.43))).rg.sub(0.5).mul(0.74);
         const laceAt = laceBase.add(warp);
         const lace = texture(seaNoise, laceAt).b.toVar();
         const laceFine = texture(seaNoise, laceAt.mul(2.3).add(vec2(0.31, 0.57))).b;
@@ -457,7 +463,7 @@ export function createShore({
             .toVar();
         // The swash: its leading edge, and the lace on the sheet behind it.
         const behindEdge = exp(sw.front.sub(x).max(0.0).div(-1.6));
-        const draining = float(1.0).sub(sw.rising).mul(exp(sw.tau.sub(sw.top).div(-2.4)));
+        const draining = float(1.0).sub(sw.rising).mul(exp(sw.tau.sub(sw.top).div(-2.4).min(0)));
         const sheetLight = sheet.mul(threads).mul(behindEdge.mul(1.25).add(draining.mul(1.08)).add(0.13)).mul(TUNE.lace);
         const fray = threads.mul(1.5).add(patches.mul(0.46)).add(0.20);
         const fringe = exp(x.sub(sw.front).add(warp.x.mul(0.65)).div(0.12).pow2()
@@ -465,19 +471,27 @@ export function createShore({
         agitation.addAssign(edge.mul(TUNE.edge).mul(fray).mul(onLand.mul(0.8).add(0.2))
             .add(fringe.mul(edge).mul(richness))
             .add(sheetLight));
+        // Two ragged seams reveal the undertow even between breakers. The rocks trap
+        // small eddies and scatter the light of the swash around their seaward rims.
+        const seam = x.sub(edgeAt).add(warp.x.mul(1.45)).sub(sin(a.mul(1.26).add(t.mul(0.79))).mul(0.23)).toVar();
+        const froth = exp(seam.div(0.23).pow2().negate()).add(exp(seam.add(0.48).div(0.7).pow2().negate()).mul(0.26));
+        const pool = contact.mul(float(1).sub(contact)).mul(4.0).mul(wet).mul(sheet.add(wet).mul(0.55));
+        agitation.addAssign(froth.mul(threads.mul(2.6).add(0.32)).mul(richness.mul(0.88).add(0.36))
+            .add(pool.mul(threads.mul(2.1).add(0.24))));
         // Calm water keeps a faint fire where its ripples tip; shaken by the play, it sparks.
         const ripple = length(slope).toVar();
         agitation.addAssign(smoothstep(0.06, 0.24, ripple).mul(stirred.mul(TUNE.calm * 4).add(TUNE.calm))
             .mul(float(1.0).sub(onLand)));
         // A perfect clear lights the whole bay; a fever, the open bay.
         const watered = max(float(1.0).sub(onLand), sheet).toVar();
-        agitation.addAssign(U.bayBloom.add(stirred.mul(0.3)).mul(threads.mul(1.2).add(0.8))
+        agitation.addAssign(U.bayBloom.mul(richness.mul(0.32).add(0.11)).add(stirred.mul(0.22)).mul(threads.mul(1.6).add(0.38))
             .mul(max(watered, wet.mul(0.4))));
 
         // ── The board: drops and waves of light ──
         const tint = vec3(0.0).toVar();
         const sparkBoost = float(0.0).toVar();
         const waveGlass = vec3(0).toVar();
+        const waveReflection = float(0).toVar();
         const steepFace = float(0).toVar();
         Loop({
             start: int(0), end: int(U.counts.x), type: 'int', condition: '<', name: 'sp',
@@ -497,7 +511,8 @@ export function createShore({
             const burst = exp(ag.div(-0.18)).mul(1.8).add(exp(ag.div(-1.6)).mul(0.7)).add(exp(ag.div(-5.0)).mul(0.12));
             const ringAt = sqrt(ag).mul(rb.w.mul(1.3)).add(0.06);
             const ring = exp(d.sub(ringAt).div(rb.w.mul(0.1).add(0.02)).pow2().negate()).mul(exp(ag.div(-0.45))).mul(0.6);
-            const pressure = exp(d.sub(ringAt.mul(1.65)).div(rb.w.mul(0.095).add(0.016)).pow2().negate())
+            const pressure = exp(d.add(warp.x.mul(0.18)).sub(ringAt.mul(1.65)).div(rb.w.mul(0.068).add(0.016)).pow2()
+                .negate())
                 .mul(smoothstep(1.36, 1.73, ra.w)).mul(exp(ag.div(-0.9)));
             const splash = patch.mul(burst).add(ring.add(pressure).mul(threads.mul(1.5).min(1.0).mul(0.7).add(0.3))).mul(ra.w)
                 .mul(live)
@@ -506,7 +521,8 @@ export function createShore({
             agitation.addAssign(splash.mul(0.3));
             sparkBoost.addAssign(splash.mul(1.1));
             const core = exp(d.div(rb.w.mul(0.3)).pow2().negate()).mul(exp(ag.div(-0.4)));
-            tint.addAssign(rb.xyz.mul(core.add(pressure.mul(0.48))).mul(ra.w).mul(live));
+            tint.addAssign(rb.xyz.mul(core.add(pressure.mul(0.48))).mul(ra.w).mul(live)
+                .mul(threads.add(0.69)));
         });
         Loop({
             start: int(0), end: int(U.counts.y), type: 'int', condition: '<', name: 'wv',
@@ -535,22 +551,31 @@ export function createShore({
             const wl = waveLift(a, s, U.time, ra, rb).toVar();
             const face = clamp(wl.x.div(max(rb.x, 0.1)), 0.0, 1.0).toVar();
             const great = smoothstep(1.3, 2.4, rb.x).toVar();
-            const crestSkin = mix(float(1), smoothstep(0.54, 0.98, face).mul(0.95).add(0.05), great);
+            const crestSkin = mix(float(1), smoothstep(0.78, 1.08, face).mul(0.65).add(0.016), great);
             const sea = crest.mul(crestSkin).add(burst.mul(crestSkin)).add(trail)
                 .mul(lit.add(front.mul(broken).mul(0.8)))
                 .mul(inSea)
                 .mul(threads.mul(1.6).min(1.0).mul(0.6).add(0.4));
             // Light comes through the thin curling shoulder. Water streaming down the dark
             // face breaks the light into veins; the last centimetres of the lip carry white foam.
-            const faceUV = vec2(a.mul(0.30).add(P.y.mul(0.28)), P.y.mul(0.14).sub(ag.mul(0.16)));
-            const skin = texture(seaNoise, faceUV.add(warp.mul(0.36))).toVar();
+            const faceUV = vec2(a.mul(0.235).add(P.y.mul(0.125)), P.y.mul(0.092).sub(ag.mul(0.17)));
+            const skin = texture(seaNoise, faceUV.add(warp.mul(0.22))).toVar();
             const veins = skin.b.mul(smoothstep(0.27, 0.68, skin.a)).toVar();
             const inside = face.mul(float(1).sub(broken.mul(0.73))).mul(inSea).mul(lit).mul(live)
                 .toVar();
-            const through = mix(vec3(0.002, 0.24, 0.19), light.glow, face.mul(0.55))
-                .mul(face.mul(0.48).add(veins.mul(0.52))).mul(ra.w);
-            const lip = smoothstep(0.68, 1.05, face).mul(veins.mul(1.06).add(0.12));
+            const window = smoothstep(0.18, 1.16, face.add(skin.a.sub(0.5).mul(0.29))).toVar();
+            const jade = mix(vec3(0.002, 0.048, 0.15), vec3(0.0, 0.89, 0.61), window.pow2());
+            const through = mix(jade, light.glow, float(0.24).add(veins.mul(0.64)))
+                .mul(window.mul(0.61).add(veins.mul(0.92))).mul(ra.w);
+            const lip = smoothstep(0.86, 1.16, face.add(skin.a.sub(0.5).mul(0.38)))
+                .mul(veins.mul(1.6).add(threads).add(0.11));
             waveGlass.addAssign(through.add(light.glowHot.mul(lip)).mul(inside));
+            // The dark trough in front of a tall wave catches the light of its lip.
+            const path = across.div(rb.x.max(0.4)).toVar();
+            waveReflection.addAssign(exp(path.add(0.86).div(1.64).pow2().negate())
+                .mul(great).mul(lit).mul(live)
+                .mul(inSea)
+                .mul(smoothstep(0, -0.5, path)));
             steepFace.assign(max(steepFace, smoothstep(0.12, 0.55, wl.x)));
             slope.addAssign(vec2(SEAWARD.x, SEAWARD.z).mul(wl.y));
             const cue = rows.wakes.element(wv);
@@ -611,7 +636,7 @@ export function createShore({
         const m2 = m.mul(m);
         const fresnel = float(0.02).add(m2.mul(m2).mul(m).mul(0.98)).toVar();
         const R0 = V.negate().reflect(N);
-        const R = normalize(vec3(R0.x, max(R0.y, 0.004), R0.z)).toVar();
+        const R = normalize(vec3(R0.x, max(abs(R0.y), 0.004), R0.z)).toVar();
         const mirrored = skyColour(R, U, skyNoise, {
             slices: tier.mirror,
             fine: false,
@@ -631,7 +656,11 @@ export function createShore({
         const brgLevel = atan(level.x, level.z.negate()).toVar();
         const brgRay = atan(R.x, R.z.negate());
         const brg = mix(brgLevel, brgRay, TUNE.lampWander).mul(1 / DEG).toVar();
-        const road = coastLamps(brg, float(0.0), U, coastHeight(brg, skyNoise), float(40.0));
+        const road = vec3(0).toVar();
+        // Lamp glints occupy only a thin band of open sea. Skip the lamp field elsewhere.
+        If(V.y.lessThan(0.16).and(brg.lessThan(TUNE.coast[1])).and(brg.greaterThan(TUNE.coast[0])), () => {
+            road.assign(coastLamps(brg, float(0.0), U, float(0.0), float(40.0)));
+        });
         const toLamp = normalize(vec3(level.x, length(level.xz).mul(0.004), level.z));
         const lobe = glintLobe(vec2(0.0), variance.add(TUNE.lampRough), V, toLamp);
         const pa = max(U.pixelAngle, 1e-5);
@@ -647,7 +676,10 @@ export function createShore({
         const glint = g.pow(6.0).mul(7.0 * 2.6).mul(dash);
         // Torn water and foam mirror nothing: the road breaks off over a breaking wave.
         const mirror = float(1.0).sub(smoothstep(0.15, 1.1, agitation)).mul(float(1.0).sub(surf.foam.min(1.0)));
+        const sweep = smoothstep(0, 0.28, U.moon.w).mul(exp(brg.add(38).sub(U.moon.w.mul(29)).div(4).pow2()
+            .negate()));
         const streaks = road.mul(lobe).mul(glint).mul(TUNE.lampRoad).mul(mirror)
+            .mul(sweep.mul(5).add(1))
             .mul(float(1).sub(steepFace))
             .mul(float(1.0).sub(smoothstep(0.05, 0.16, V.y)));
         const moonOffset = brgLevel.sub(atan(U.moon.x)).toVar();
@@ -655,7 +687,10 @@ export function createShore({
             .mul(exp(V.y.sub(U.moon.y.mul(0.55)).div(0.15).pow2().negate())).mul(mirror).mul(U.moon.z)
             .mul(float(1).sub(steepFace));
         const facet = exp(R.y.sub(U.moon.y).div(0.048).pow2().negate());
-        const moonGlints = vec3(1, 0.79, 0.56).mul(moonPath).mul(facet.mul(glint.mul(0.042).add(0.49)).add(0.008));
+        const moonGlints = vec3(1, 0.81, 0.62).mul(moonPath).mul(facet.mul(glint.mul(0.18).add(0.47)).add(0.018));
+        const beaconPath = exp(brg.sub(BEACON).div(V.y.max(0).mul(5.2).add(0.32)).pow2().negate())
+            .mul(exp(V.y.div(0.132).pow2().negate())).mul(mirror);
+        const beacon = light.town.mul(beaconPath).mul(glint.mul(0.35).add(0.047)).mul(U.moon.w.mul(1.6).add(0.92));
 
         // The sea's fire in its own mirror. A breaking wave stands up out of the water, so the water
         // in front of it mirrors its lit lip and the wall of its bore: the mirror ray from here climbs
@@ -687,8 +722,14 @@ export function createShore({
         const seaBody = light.sea.mul(float(1.0).add(surf.foam.mul(0.4))).toVar();
         const shallow = exp(s.max(0).mul(-0.135)).mul(richness.mul(0.75).add(0.25)).mul(float(1).sub(fresnel));
         const water = seaBody.mul(float(1.0).sub(fresnel)).add(light.glow.mul(shallow).mul(0.035))
-            .add(mirrored.mul(fresnel)).add(streaks)
+            .add(mirrored.mul(fresnel).mul(float(1).sub(steepFace.mul(0.75)))).add(streaks)
             .add(moonGlints)
+            .add(beacon)
+            .add(light.glow.mul(waveReflection).mul(fresnel.add(0.12)).mul(0.63))
+            .add(vec3(0.06, 0.32, 0.48).mul(U.weather.y.add(U.weather.z)).mul(fresnel)
+                .mul(smoothstep(0.01, 0.17, R.y))
+                .mul(mirror)
+                .mul(0.46))
             .add(fireMirror)
             .toVar();
 
@@ -705,12 +746,12 @@ export function createShore({
             .mul(smoothstep(0.45, 0.7, texture(seaNoise, vec2(a.mul(0.41), x.mul(0.9))).b.add(grain.mul(0.3))));
         const ridges = sin(x.mul(5.3).add(a.mul(0.65)).add(broad.mul(5)).add(ripplesDry.mul(1.4)));
         const dry = light.sand.mul(vec3(1.27, 1.03, 0.89)).mul(grainSeen.mul(0.6).add(0.68))
-            .mul(ridges.mul(0.12).mul(float(1).sub(smoothstep(0.08, 0.5, foot))).add(1))
-            .mul(broad.mul(0.5).add(0.75))
+            .mul(ridges.mul(0.19).mul(float(1).sub(smoothstep(0.08, 0.5, foot))).add(1))
+            .mul(broad.mul(0.62).add(0.76))
             .mul(float(1.0).sub(wrack.mul(0.75)));
         const rillUV = vec2(a.mul(0.21).add(x.mul(0.18)), x.mul(0.34).add(a.mul(0.09))).add(warp.mul(0.36));
         const rills = texture(seaNoise, rillUV).b.mul(patches.mul(0.6).add(0.4));
-        const wetSand = light.wetSand.mul(grainSeen.mul(0.3).add(0.75)).mul(float(1.0).sub(rills.mul(0.45)));
+        const wetSand = light.wetSand.mul(grainSeen.mul(0.55).add(0.59)).mul(float(1.0).sub(rills.mul(0.45)));
         const glints = smoothstep(0.38, 0.78, texture(seaNoise, xz.mul(vec2(0.85, 1.7)).add(vec2(0.53, 0.19))).b
             .add(texture(seaNoise, xz.mul(0.31)).a.mul(0.5)));
         const gloss = mix(glints.mul(0.14).add(0.045), float(0.41), sheet).mul(fresnel.mul(4.0).min(1.0))
@@ -726,31 +767,34 @@ export function createShore({
             const age = U.plankton.y;
             const wake = s.add(age.mul(8.5)).sub(29).add(bed.sub(0.5).mul(3.2));
             const bars = exp(wake.div(2.2).pow2().negate()).add(exp(wake.sub(7).div(2.8).pow2().negate()).mul(0.62));
-            agitation.addAssign(bars.mul(watered).mul(U.bayBloom).mul(threads.mul(1.3).add(1.1)));
+            agitation.addAssign(bars.mul(watered).mul(U.bayBloom).mul(threads.mul(2.6).add(1.25)));
         });
         // A passing swell combs through a dense bed between breakers; the troughs stay glassy.
         const slick = exp(s.sub(sin(a.mul(0.23).add(t.mul(0.085))).mul(2.6).add(4.4)).div(1.05).pow2().negate())
-            .mul(richness.pow2()).mul(U.plankton.x).mul(smoothstep(0.035, 0.16, ripple));
+            .mul(richness).mul(U.plankton.x).mul(smoothstep(0.021, 0.117, ripple));
         If(U.plankton.z.greaterThanEqual(0), () => {
             const age = U.plankton.z;
             const retreat = exp(s.sub(age.mul(2.6)).add(2.6).add(bed.mul(0.65)).div(0.8)
                 .pow2()
                 .negate());
-            agitation.addAssign(retreat.mul(threads.mul(0.9).add(0.2)).mul(smoothstep(0, 0.8, age)).mul(smoothstep(6, 3, age)));
+            const last = retreat.mul(threads.mul(1.45).add(0.27)).mul(smoothstep(0, 0.8, age)).mul(smoothstep(6, 3, age));
+            agitation.addAssign(last);
+            tint.addAssign(vec3(0.47, 0.17, 0.16).mul(last));
         });
         const A = agitation.add(slick.mul(threads.mul(0.9).add(0.29))).max(0.0).mul(richness.mul(0.72).add(0.69)).toVar();
         const sparkUV = xz.add(vec2(SEAWARD.x, SEAWARD.z).mul(P.y).mul(steepFace));
         const sparks = sparkField(sparkUV, A.add(sparkBoost), foot, t, tier.sparkle).toVar();
         const hot = smoothstep(2.0, 6.0, A);
-        const hue = mix(light.glow, light.glowHot, hot.mul(0.7));
-        const foamLight = clamp(threads.mul(1.4), 0.0, 1.0).mul(0.65).add(0.35);
+        const bio = mix(light.glow, vec3(0.011, 1.08, 0.61), richness.pow2().mul(0.43));
+        const hue = mix(bio, light.glowHot, hot.mul(0.56));
+        const foamLight = clamp(threads.mul(1.4), 0.0, 1.0).mul(0.77).add(0.23);
         const diffuse = A.mul(foamLight).mul(0.3).div(A.mul(0.1).add(1.0));
         const emission = hue.mul(diffuse.add(sparks.mul(TUNE.sparkle))).add(waveGlass).mul(U.glowPower).toVar();
         emission.addAssign(tint.mul(1.6));
         // The swash's light falls on the sand round it, faintly.
         const lapping = exp(x.div(0.35).pow2().negate()).mul(threads.mul(0.8).add(0.2)).mul(0.06);
         const spill = edge.mul(0.1).add(sheet.mul(0.025)).mul(onLand).add(lapping);
-        const lit = surface.mul(float(1).sub(attribute('aRockContact', 'float').mul(0.66)))
+        const lit = surface.mul(float(1).sub(contact.mul(0.78)))
             .add(light.glow.mul(spill).mul(U.glowPower)).add(emission);
 
         // ── The air over the far sea ──

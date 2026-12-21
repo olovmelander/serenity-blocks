@@ -12,7 +12,7 @@
  *   statsHud=0               with board=1: board only, no HUD mock
  *   combo=<n>                hold a combo of n (the temple's resonance)
  *   level=<n>                level n's step on top of the clock's aurora
- *   event=lock|drop|clear|quad|spin|twist|cascade|b2b|perfect|crown|levelUp|gameOver   fire a gameplay event...
+ *   event=lock|drop|clear|quad|spin|twist|cascade|b2b|echo|perfect|crown|levelUp|gameOver
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>)
  *   demo=1                   live only: play a looping gameplay script
@@ -167,6 +167,7 @@ export function create({
         else if (eventName === 'spin') world.onSpin();
         else if (eventName === 'cascade') world.onClear({ rows: bottom(lines), lines, cascade: 3 });
         else if (eventName === 'b2b') world.onClear({ rows: bottom(lines), lines, b2b: true });
+        else if (eventName === 'echo') world.onEcho();
         else if (eventName === 'crown') world.onCrown();
         else if (eventName === 'gameOver') world.onGameOver();
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });

@@ -35,8 +35,8 @@ PLUMAGE = {
     "body": lin("#563b2b"),
     "belly": lin("#614636"),
     "trousers": lin("#785b43"),
-    "nape": lin("#c48c38"),
-    "crown": lin("#9c7034"),
+    "nape": lin("#e4a857"),
+    "crown": lin("#b67533"),
     "face": lin("#72523a"),
     "cere": lin("#d9a93a"),
     "bill": lin("#3a3c44"),
@@ -46,9 +46,9 @@ PLUMAGE = {
     "flightUp": lin("#33291f"),
     "flightTip": lin("#1f1812"),
     "wingDown": lin("#664b37"),
-    "flightDown": lin("#a28e78"),   # grey, faintly barred flight feathers under the wing
+    "flightDown": lin("#998b7e"),
     "fingerUp": lin("#2a2019"),
-    "fingerDown": lin("#88735f"),
+    "fingerDown": lin("#756658"),
     "tail": lin("#5a4b3e"),
     "tailUnder": lin("#98826c"),
     "tailBand": lin("#261d17"),
@@ -129,11 +129,11 @@ def chain(*pairs):
 
 # z, half width, top, bottom, centre height
 BODY = [
-    (0.252, 0.020, 0.020, 0.018, 0.031),
-    (0.236, 0.031, 0.033, 0.028, 0.035),
-    (0.208, 0.039, 0.042, 0.035, 0.037),
-    (0.174, 0.038, 0.040, 0.036, 0.031),
-    (0.138, 0.039, 0.040, 0.042, 0.019),
+    (0.252, 0.022, 0.023, 0.022, 0.031),
+    (0.236, 0.035, 0.036, 0.032, 0.035),
+    (0.208, 0.042, 0.044, 0.039, 0.037),
+    (0.174, 0.044, 0.045, 0.041, 0.031),
+    (0.138, 0.050, 0.048, 0.052, 0.019),
     (0.094, 0.058, 0.054, 0.063, 0.007),
     (0.045, 0.083, 0.068, 0.083, 0.0),
     (-0.020, 0.094, 0.071, 0.088, 0.0),
@@ -189,11 +189,12 @@ def build_body(b):
 def build_bill(b, face_ring):
     # The bill grows out of the face ring: cere, then a heavy hook.
     sections = [
-        (0.252, 0.017, 0.019, 0.031, "cere"),
-        (0.268, 0.014, 0.016, 0.029, "cere"),
-        (0.282, 0.011, 0.013, 0.024, "bill"),
-        (0.293, 0.007, 0.010, 0.016, "bill"),
-        (0.298, 0.004, 0.006, 0.007, "billTip"),
+        (0.247, 0.022, 0.020, 0.033, "cere"),
+        (0.265, 0.019, 0.019, 0.033, "cere"),
+        (0.273, 0.017, 0.016, 0.034, "bill"),
+        (0.289, 0.012, 0.012, 0.031, "bill"),
+        (0.300, 0.008, 0.009, 0.023, "billTip"),
+        (0.303, 0.005, 0.006, 0.012, "billTip"),
     ]
     n = 10
     rings = []
@@ -203,7 +204,8 @@ def build_bill(b, face_ring):
             a = 2 * math.pi * i / n
             ring.append(b.vert((wx * math.cos(a), cy + h * math.sin(a), z), {"head": 1}, PLUMAGE[key], 0.0))
         rings.append(ring)
-    tip = b.vert((0, -0.004, 0.294), {"head": 1}, PLUMAGE["billTip"], 0.0)
+    tip = b.vert((0, -0.002, 0.294), {"head": 1}, PLUMAGE["billTip"], 0.0)
+    oval(b, (0, 0.015, 0.264), (0.016, 0.007, 0.027), "head", PLUMAGE["bill"], 8)
     b.loft(rings, close_end=tip)
     # Close the back of the bill against the face (it sits inside the head).
     back = b.vert((0, 0.031, 0.246), {"head": 1}, PLUMAGE["cere"], 0.0)
@@ -213,9 +215,9 @@ def build_bill(b, face_ring):
 # ── Wings ─────────────────────────────────────────────────────────────────────
 
 # Semi-span s (m, from the body's midline), leading and trailing edge z.
-LEADING = [(0.04, 0.080), (0.20, 0.112), (0.40, 0.133), (0.55, 0.146), (0.68, 0.132), (0.80, 0.100)]
-TRAILING = [(0.04, -0.170), (0.13, -0.262), (0.28, -0.312), (0.44, -0.312), (0.55, -0.290),
-            (0.66, -0.235), (0.80, -0.120)]
+LEADING = [(0.04, 0.073), (0.20, 0.106), (0.36, 0.098), (0.55, 0.152), (0.68, 0.134), (0.80, 0.078)]
+TRAILING = [(0.04, -0.164), (0.13, -0.231), (0.28, -0.298), (0.44, -0.304), (0.55, -0.277),
+            (0.66, -0.238), (0.80, -0.171)]
 STATIONS = [0.04, 0.09, 0.15, 0.22, 0.29, 0.36, 0.43, 0.50, 0.56, 0.62, 0.68, 0.74, 0.79]
 CHORD = [0.0, 0.035, 0.11, 0.26, 0.48, 0.72, 1.0]      # fractions along the chord, LE → TE
 SHOULDER = (0.055, 0.035, 0.050)
@@ -297,11 +299,11 @@ def build_wing(b, side):
 
 # The seven fingered primaries, leading (0) to trailing (6): angle back from the span axis
 # (degrees) and length (m). Their roots lie on a line across the hand.
-FINGERS = [(-3, 0.307), (0.5, 0.391), (5, 0.440), (12.5, 0.448), (17, 0.422), (26, 0.371), (34, 0.292)]
+FINGERS = [(-1, 0.295), (1, 0.391), (6.2, 0.451), (12, 0.464), (17.5, 0.435), (23, 0.375), (29, 0.302)]
 FINGER_ROOT_A = (0.600, 0.118)   # (s, z) of the leading finger's root, deep in the hand
 FINGER_ROOT_B = (0.580, -0.150)  # and the trailing one's
-FINGER_U = [0.0, 0.20, 0.42, 0.62, 0.80, 0.90, 0.95, 0.982, 0.996, 1.0]
-FINGER_W = [0.080, 0.086, 0.085, 0.076, 0.058, 0.048, 0.039, 0.026, 0.014, 0.0]
+FINGER_U = [0.0, 0.20, 0.42, 0.57, 0.68, 0.80, 0.91, 0.965, 0.992, 1.0]
+FINGER_W = [0.080, 0.097, 0.103, 0.093, 0.060, 0.051, 0.041, 0.026, 0.012, 0.0]
 
 
 def finger_root(j):
@@ -318,27 +320,31 @@ def build_fingers(b, side):
         a = math.radians(deg)
         dx, dz = math.cos(a), -math.sin(a)        # along the feather (span-ward, then back)
         nx, nz = math.sin(a), math.cos(a)         # across it, toward the leading side
-        y0 = wing_centre(s0) + 0.004 + 0.0025 * (j - 3)
+        y0 = wing_centre(s0) + 0.009 + 0.0015 * (j - 3)
         bone = f"f{j}{sfx}"
         rings = []
         for u, w in zip(FINGER_U[:-1], FINGER_W[:-1]):
             cx = s0 + dx * length * u
             cz = z0 + dz * length * u + 0.032 * math.sin(math.pi * u) * (0.5 + j * 0.09)
-            cy = y0 + 0.016 * u * u
-            t = 0.009 * (1 - u) + 0.003
-            weights = {f"hand{sfx}": 1 - smooth(0.0, 0.3, u), bone: smooth(0.0, 0.3, u)}
+            # The outer web narrows abruptly at the slot. The vane twists under load,
+            # with a flexible distal third bending independently of the quill.
+            cy = y0 + (0.026 - 0.004 * j) * u * u
+            t = 0.006 * (1 - u) + 0.0016
+            weights = chain((f"hand{sfx}", smooth(0.0, 0.3, u)),
+                            (bone, smooth(0.45, 0.86, u)), (f"tip{j}{sfx}", 0))
+            twist = (0.09 + 0.23 * u) * (1 - 0.12 * j)
             # The leading vane is narrow, the trailing one wide (as on a real primary).
-            lead, trail = w * 0.32, w * 0.68
+            lead, trail = w * 0.29, w * (0.71 + 0.08 * math.sin(17 * u + j))
             tip_dark = smooth(0.6, 1.0, u)
             up = mix(PLUMAGE["fingerUp"], PLUMAGE["flightTip"], tip_dark)
             down = mix(PLUMAGE["fingerDown"], PLUMAGE["flightTip"], tip_dark * 0.8)
             shaft = mix(up, PLUMAGE["covert"], 0.30 * (1 - 0.7 * tip_dark))
             pts = [
-                (cx + nx * lead, cy, cz + nz * lead, up),
+                (cx + nx * lead, cy + twist * lead, cz + nz * lead, up),
                 (cx + nx * w * 0.1, cy + t * 0.92, cz + nz * w * 0.1, up),
                 (cx, cy + t, cz, shaft),
                 (cx - nx * w * 0.11, cy + t * 0.86, cz - nz * w * 0.11, up),
-                (cx - nx * trail, cy - 0.001, cz - nz * trail, up),
+                (cx - nx * trail, cy - twist * trail, cz - nz * trail, mix(up, down, 0.24)),
                 (cx, cy - t * 0.5, cz, down),
             ]
             ring = [b.vert((side * px, py, pz), weights, col, 1.0, (u, across))
@@ -347,7 +353,8 @@ def build_fingers(b, side):
                 ring.reverse()
             rings.append(ring)
         tipx, tipz = s0 + dx * length, z0 + dz * length
-        tip = b.vert((side * tipx, y0 + 0.016, tipz), {bone: 1}, PLUMAGE["flightTip"], 1.0, (1, 0.5))
+        tip = b.vert((side * tipx, y0 + 0.026 - 0.004 * j, tipz), {f"tip{j}{sfx}": 1},
+                     PLUMAGE["flightTip"], 1.0, (1, 0.5))
         base = b.vert((side * (s0 - dx * 0.01), y0, z0 - dz * 0.01), {f"hand{sfx}": 1},
                       PLUMAGE["fingerUp"], 1.0, (0, 0.5))
         b.loft(rings, close_start=base, close_end=tip)
@@ -372,10 +379,10 @@ def build_fingers(b, side):
                 chord = le - interp(TRAILING, s)
                 camber, top, bottom = airfoil(chord, thickness(s), max(0, min(1, (le - z) / chord)))
                 cy = wing_centre(s) + camber + (-bottom if under else top)
-                feather_y = wing_centre(s0) + 0.004 + 0.0025 * (j - 3) + depth * 0.01
-                hand = smooth(0.66, 0.85, s)
-                cy += (feather_y - cy) * hand + depth * (-0.005 + 0.011 * smooth(0.05, 0.60, u) + h)
-                finger = smooth(0.61, 0.85, s) * smooth(0.32, 0.90, u)
+                feather_y = wing_centre(s0) + 0.009 + 0.0015 * (j - 3) + depth * 0.012
+                hand = smooth(0.69, 0.82, s)
+                cy += (feather_y - cy) * hand + depth * (-0.002 + 0.011 * smooth(0.04, 0.38, u) + h)
+                finger = smooth(0.63, 0.78, s) * smooth(0.27, 0.66, u)
                 weights = {k: w * (1 - finger) for k, w in sided_weights(s, side).items()}
                 weights[f"f{j}{sfx}"] = finger
                 edge = smooth(0.61, 1.0, u) * (0.12 if under else 0.18)
@@ -397,9 +404,10 @@ def build_wing_layers(b, side):
         (15, 0.074, 0.681, 0.30, 1.015, 0.080, 0.0025, False),
         (16, 0.077, 0.720, 0.14, 0.73, 0.079, 0.0048, False),
         (17, 0.082, 0.741, 0.02, 0.49, 0.072, 0.0041, False),
-        (17, 0.080, 0.710, 0.10, 0.62, 0.077, 0.0035, True),
+        (17, 0.080, 0.687, 0.10, 0.62, 0.077, 0.0035, True),
+        (16, 0.087, 0.625, 0.04, 0.39, 0.071, 0.0065, True),
     )
-    profile = [(0.0, 0.06), (0.30, 0.72), (0.63, 1.0), (0.84, 0.94), (0.96, 0.61)]
+    profile = [(0.0, 0.06), (0.38, 0.85), (0.76, 1.0), (0.95, 0.61)]
     for row, (count, first, last, root, end, breadth, relief, under) in enumerate(rows):
         for j in range(count):
             origin = first + (last - first) * j / (count - 1)
@@ -410,7 +418,7 @@ def build_wing_layers(b, side):
             upper = mix(PLUMAGE["wingUp"], PLUMAGE["covert"], tawny + 0.12 * (1 + math.sin(j * 1.9)))
             lower = PLUMAGE["flightDown"]
             if under:
-                upper = mix(PLUMAGE["wingDown"], PLUMAGE["trousers"], 0.32 + 0.15 * math.cos(j * 2.3))
+                upper = mix(PLUMAGE["wingDown"], PLUMAGE["trousers"], 0.45 + 0.30 * math.cos(j * 2.3))
 
             def feather_vertex(u, across, height, colour):
                 s = max(0.036, origin + sweep * u * (0.65 + 0.35 * u) + across)
@@ -428,13 +436,13 @@ def build_wing_layers(b, side):
 
             rings = []
             for u, width in profile:
-                dark_bar = (0.35 + 0.31 * math.cos(u * 20 + origin * 6)) if row == 0 else 0
+                dark_bar = (0.22 + 0.16 * math.cos(u * 15 + origin * 6)) if row == 0 else 0
                 vane = mix(upper, PLUMAGE["flightTip"], dark_bar)
-                edge = mix(vane, PLUMAGE["covert"], 0.10 + 0.14 * u)
+                edging = PLUMAGE["flightDown"] if under else PLUMAGE["covert"]
+                edge = mix(vane, edging, 0.04 + 0.25 * u)
                 shaft = mix(vane, PLUMAGE["covert"], 0.25)
                 w = width * breadth
                 ring = [feather_vertex(u, -0.46 * w, 0, edge),
-                        feather_vertex(u, -0.05 * w, 0.0037, vane),
                         feather_vertex(u, 0, 0.0042, shaft),
                         feather_vertex(u, 0.09 * w, 0.0032, vane),
                         feather_vertex(u, 0.54 * w, -0.0015, vane)]
@@ -443,13 +451,13 @@ def build_wing_layers(b, side):
                     ring.extend([feather_vertex(u, 0.40 * w, -0.0035, underside),
                                  feather_vertex(u, -0.32 * w, -0.0045, underside)])
                 else:
-                    ring.append(feather_vertex(u, 0, -0.005, underside))
+                    ring.append(feather_vertex(u, 0, -0.003, upper))
                 rings.append(ring)
             b.loft(rings, close_start=feather_vertex(-0.018, 0, 0, upper),
                    close_end=feather_vertex(1, 0.001, -0.002, edge))
 
 
-def oval(b, centre, radii, bone, colour, segments=10):
+def oval(b, centre, radii, bone, colour, segments=8):
     cx, cy, cz = centre
     rx, ry, rz = radii
     rings = []
@@ -467,12 +475,13 @@ def build_details(b):
         # Supraorbital ridge, amber iris, pupil and the nares in the cere.
         for x, y, z, radii, key in [
             (0.034, 0.046, 0.218, (0.006, 0.009, 0.012), "face"),
-            (0.039, 0.046, 0.218, (0.0028, 0.0065, 0.0068), "nape"),
-            (0.041, 0.046, 0.219, (0.0019, 0.0042, 0.0045), "billTip"),
-            (0.034, 0.054, 0.218, (0.008, 0.0042, 0.017), "crown"),
-            (0.014, 0.034, 0.265, (0.0016, 0.0021, 0.004), "billTip"),
+            (0.041, 0.046, 0.218, (0.0034, 0.0065, 0.0068), "nape"),
+            (0.043, 0.046, 0.219, (0.0022, 0.0042, 0.0045), "billTip"),
+            (0.039, 0.054, 0.218, (0.008, 0.0042, 0.019), "crown"),
+            (0.019, 0.034, 0.263, (0.0016, 0.0021, 0.004), "billTip"),
         ]:
             oval(b, (side * x, y, z), radii, "head", PLUMAGE[key])
+        oval(b, (side * 0.0448, 0.048, 0.221), (0.001, 0.0012, 0.0012), "head", lin("#fff3c9"), 5)
         # Feathered tarsi lie close to the belly, toes curled back under them.
         oval(b, (side * 0.047, -0.061, -0.113), (0.031, 0.035, 0.081), "root", PLUMAGE["trousers"])
         for i in range(3):
@@ -481,10 +490,10 @@ def build_details(b):
             oval(b, (x, -0.072, -0.199 + i * 0.002), (0.0034, 0.006, 0.009), "root", PLUMAGE["billTip"], 6)
 
     # Pointed golden hackles laid over the nape. The tips part at the neck when the head turns.
-    for row in range(3):
-        for j in range(11):
-            a = (j - 5) * 0.23 + (row % 2) * 0.10
-            z = 0.202 - row * 0.030
+    for row in range(5):
+        for j in range(15):
+            a = (j - 7) * 0.18 + (row % 2) * 0.075
+            z = 0.211 - row * 0.024
             def surface(z_at, angle, raise_by, col):
                 wx, top, cy = [interp(sorted((p[0], p[k]) for p in BODY), z_at) for k in (1, 2, 4)]
                 x = math.copysign(abs(math.sin(angle)) ** 0.85, math.sin(angle)) * (wx + raise_by)
@@ -495,16 +504,16 @@ def build_details(b):
             l = surface(z - 0.018, a - 0.12, 0.0022, gold)
             r = surface(z - 0.018, a + 0.12, 0.0022, PLUMAGE["crown"])
             mid = surface(z - 0.021, a, 0.0046, gold)
-            tip = surface(z - 0.047, a * 1.045, 0.004, PLUMAGE["nape"])
+            tip = surface(z - 0.047 - 0.006 * math.sin(j * 3.7), a * 1.045, 0.007, gold)
             b.faces.extend([(base, mid, l), (mid, tip, l), (base, r, mid), (mid, r, tip)])
 
     # Scapulars cloak the wing roots. Short breast feathers wrap round the breast rather
     # than sitting on a flat card; each follows the same skin weights as the torso below.
     sections = [sorted((p[0], p[k]) for p in BODY) for k in (1, 2, 3, 4)]
-    for row in range(6):
-        z = 0.113 - row * 0.046
-        for j in range(16):
-            a = (j + (row % 2) * 0.5) * math.tau / 16
+    for row in range(9):
+        z = 0.128 - row * 0.037
+        for j in range(22):
+            a = (j + (row % 2) * 0.5) * math.tau / 22
             if abs(math.sin(a)) > 0.90 and row < 3:
                 continue
             base_col = PLUMAGE["belly"] if math.cos(a) < 0 else PLUMAGE["body"]
@@ -514,7 +523,8 @@ def build_details(b):
                 ca, sa = math.cos(angle), math.sin(angle)
                 x = math.copysign(abs(sa) ** 0.85, sa) * (wx + h)
                 y = cy + math.copysign(abs(ca) ** 0.90, ca) * ((top if ca > 0 else bottom) + h)
-                return b.vert((x, y, z_at), body_weights(z_at), col, 0)
+                return b.vert((x, y, z_at), body_weights(z_at), col, 0,
+                              (2 + (z - z_at) / 0.074, 0.5 + (angle - a) * 2.45))
             base = shell(z, a, -0.003, base_col)
             l = shell(z - 0.035, a - 0.20, 0.0009, base_col)
             r = shell(z - 0.035, a + 0.20, 0.0009, base_col)
@@ -554,11 +564,12 @@ def build_tail(b):
                 (cx - nx * w / 2, y0, cz - nz * w / 2, up),
                 (cx, y0 - t, cz, down),
             ]
-            rings.append([b.vert((px, py, pz), weights, col, 1.0) for px, py, pz, col in pts])
+            rings.append([b.vert((px, py, pz), weights, col, 1.0, (u, across))
+                          for (px, py, pz, col), across in zip(pts, (1, 0.5, 0, 0.5))])
         # A round tip: two extra points short of the end, then the end.
         cx, cz = x0 + dx * length, TAIL_BASE[2] + dz * length
-        tip = b.vert((cx, y0, cz), {"tail": 1 - side, bone: side}, PLUMAGE["tailBand"], 1.0)
-        base = b.vert((x0 - dx * 0.01, y0, TAIL_BASE[2] - dz * 0.01), {"tail": 1}, PLUMAGE["tail"], 1.0)
+        tip = b.vert((cx, y0, cz), {"tail": 1 - side, bone: side}, PLUMAGE["tailBand"], 1.0, (1, 0.5))
+        base = b.vert((x0 - dx * 0.01, y0, TAIL_BASE[2] - dz * 0.01), {"tail": 1}, PLUMAGE["tail"], 1.0, (0, 0.5))
         b.loft(rings, close_start=base, close_end=tip)
 
 
@@ -580,6 +591,11 @@ def skeleton():
         for j in range(len(FINGERS)):
             s, z = finger_root(j)
             bones.append((f"f{j}{sfx}", f"hand{sfx}", (side * s, wing_centre(s) + 0.004, z)))
+            angle, length = FINGERS[j]
+            reach = 0.63 * length
+            bones.append((f"tip{j}{sfx}", f"f{j}{sfx}",
+                          (side * (s + reach * math.cos(math.radians(angle))), wing_centre(s) + 0.01,
+                           z - reach * math.sin(math.radians(angle)) + 0.02)))
     return bones
 
 
@@ -734,6 +750,8 @@ def animate(arm):
                 lag = p - 0.10 - j * 0.006
                 angles[f"f{j}{sfx}"] = (recovery * (j - 2), sign * (j - 3) * (1.2 + 1.9 * recovery),
                                         sign * ((8 + j * 0.9) * push - 5 * height(lag)))
+                angles[f"tip{j}{sfx}"] = (3 * push, sign * 2.5 * recovery,
+                                            sign * (12 * push - 17 * recovery - 5 * height(lag - 0.07)))
         pose(arm, angles)
         for name in angles:
             arm.pose.bones[name].keyframe_insert(data_path="rotation_euler", frame=frame, group=name)
@@ -813,4 +831,5 @@ def main():
     print(f"{TAG} wrote {out}")
 
 
-main()
+if __name__ == "__main__":
+    main()

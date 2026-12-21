@@ -114,7 +114,7 @@ export function createSpindrift(u, field, count) {
     // The standing eddy behind the summit curls consecutive filaments into the same wake.
     const rotor = sin(run.mul(8.7).sub(u.windRun.mul(0.005))).mul(0.65)
         .add(sin(run.mul(17.0).add(u.windRun.mul(0.0026))).mul(0.35));
-    const rise = age.mul(banner.mul(56.0).add(30.0))
+    const rise = age.mul(banner.mul(56.0).add(30.0)).mul(u.weather.z.mul(1.3).add(0.65))
         .add(rotor.mul(age).mul(banner.mul(58.0).add(11.0)))
         .add(sin(age.mul(7.0).add(seed.x.mul(30.0))).mul(9.0).mul(age));
     const p = emit.xyz
@@ -137,7 +137,7 @@ export function createSpindrift(u, field, count) {
         const distance = length(vec2(q.x, offset.div(thickness)));
         const outline = smoothstep(1, 0.12, distance);
         const threads = smoothstep(0.25, 0.69, grain.x.add(outline.mul(0.18)));
-        const a = outline.mul(threads).mul(vLight.a);
+        const a = outline.mul(threads).mul(vLight.a).mul(u.weather.z.mul(0.66).add(0.69));
         return vec4(vLight.rgb.mul(a).mul(0.79), a.mul(0.51));
     })();
     const part = hpPart('HimalayanPeakSpindrift', geometry, material, 36);

@@ -100,23 +100,28 @@ export function createSky(u, starClouds = true) {
     material.fog = false;
     material.colorNode = Fn(() => {
         const dir = normalize(positionWorld.sub(cameraPosition)).toVar();
-        const col = itSky(u, dir).toVar();
+        const col = itSky(u, dir, 0.023).toVar();
 
         // ── Stars ──
         const pixel = float(1).div(max(1, u.viewport.y.mul(u.projScale))).toVar();
         const band = dot(dir, vec3(0.46, 0.8, 0.384)).toVar();
         const belt = exp(band.mul(band).mul(-39)).toVar();
-        const a = starLayer(dir, float(48), pixel, u.time, float(0.64));
-        const b = starLayer(dir, float(115), pixel, u.time, float(0.93).sub(belt.mul(0.27)));
+        // Slow sidereal motion against the faster curtains.
+        const turn = u.time.mul(0.0016).mul(u.tide.w);
+        const c = sin(turn.add(Math.PI / 2));
+        const s = sin(turn);
+        const stars = vec3(dir.x.mul(c).sub(dir.z.mul(s)), dir.y, dir.z.mul(c).add(dir.x.mul(s))).toVar();
+        const a = starLayer(stars, float(48), pixel, u.time, float(0.68));
+        const b = starLayer(stars, float(115), pixel, u.time, float(0.94).sub(belt.mul(0.34)));
         const tintA = mix(vec3(0.65, 0.82, 1.0), vec3(1.0, 0.87, 0.72), a.y);
         const above = smoothstep(0.0, 0.14, dir.y).mul(u.ambient).mul(u.polarWeather.w).toVar();
-        col.addAssign(tintA.mul(a.x).mul(2.5).add(vec3(0.79, 0.85, 1.0).mul(b.x).mul(0.6)).mul(above));
+        col.addAssign(tintA.mul(a.x).mul(3.9).add(vec3(0.79, 0.85, 1.0).mul(b.x).mul(0.86)).mul(above));
         if (starClouds) {
             const clouds = u.noise(vec2(dir.x.mul(0.64).sub(dir.z.mul(0.48)), band.mul(1.6))).toVar();
             const rift = band.sub(clouds.g.sub(0.5).mul(0.12));
             const mottling = smoothstep(0.29, 0.77, clouds.r);
             const dust = float(1).sub(exp(rift.mul(rift).mul(-1150)).mul(0.84));
-            col.addAssign(vec3(0.055, 0.076, 0.13).mul(belt).mul(mottling).mul(dust)
+            col.addAssign(mix(vec3(0.08, 0.09, 0.22), u.auroraC.mul(0.28), u.tide.z).mul(belt).mul(mottling).mul(dust)
                 .mul(above));
         }
 
@@ -353,7 +358,9 @@ export function createAurora(u, count = 4) {
     const pleat = detail.mul(fold.mul(0.041).add(0.043)).mul(s.mul(float(1).sub(s)).mul(4));
     const tall = misc.x.mul(sin(s.mul(11.0).add(misc.y.mul(3.0)).add(t.mul(0.05))).mul(0.24).add(0.86));
     // Field lines lean together while the foot of each curtain bends in a different direction.
-    const slope = vec3(v.mul(tall).mul(-0.18), lift.add(v.mul(tall)), v.mul(tall).mul(0.13));
+    const lean = sin(t.mul(0.057).add(misc.y)).mul(0.22).sub(0.16);
+    const ripple = sin(s.mul(37).add(t.mul(0.2))).mul(u.tide.z.mul(12));
+    const slope = vec3(v.mul(tall).mul(lean), lift.add(ripple).add(v.mul(tall)), v.mul(tall).mul(0.13));
     const path = start.add(along.mul(s.add(pleat))).add(across.mul(meander.mul(fold.mul(0.55).add(0.68))));
     material.positionNode = path.add(slope);
 
@@ -392,14 +399,15 @@ export function createAurora(u, count = 4) {
         const body = mix(u.auroraA, u.auroraB, smoothstep(0.0, 0.27, vv).mul(0.75).add(0.16));
         const colour = mix(body, u.auroraC, smoothstep(0.16, 0.64, vv).mul(0.92)).toVar();
         // The hem: a thin line where the curtain is brightest, burning toward white in its knots.
-        const hem = exp(max(vv, 0.0).mul(-70.0)).mul(rise).mul(ray.mul(1.3).add(0.2));
+        const hem = exp(max(vv, 0.0).mul(-43.0)).mul(rise).mul(ray.mul(1.8).add(0.25));
         colour.assign(mix(colour, vec3(0.86, 1.0, 0.94), itSaturate(hem.mul(ray).mul(1.2)).mul(0.45)));
         // Light runs along the border in waves.
         const run = sin(vS.mul(38.0).sub(u.auroraClock.mul(0.9).mul(vMisc.z.add(0.6))).add(vMisc.y.mul(5.0)))
             .mul(0.5)
             .add(0.5);
         const fan = foldPeak.mul(foldPeak).mul(u.polarWeather.z).toVar();
-        const volume = ray.mul(fan.mul(2.3).add(1.75)).add(0.038);
+        const needles = smoothstep(0.42, 0.68, fine).mul(mid).mul(0.76);
+        const volume = ray.mul(fan.mul(2.3).add(1.45)).mul(needles.add(0.7)).add(0.012);
         const border = hem.mul(run.mul(0.48).add(0.7)).mul(fan.add(0.63));
         const k = rise.mul(fall).mul(top).mul(volume).add(border)
             .mul(ends)
@@ -407,7 +415,11 @@ export function createAurora(u, count = 4) {
             .mul(smoothstep(0.06, 0.73, foldPeak).mul(0.64).add(0.36))
             .mul(vMisc.w)
             .mul(u.auroraGain);
-        return vec4(colour.mul(k).mul(0.72), 0.0);
+        // A second colour runs along the folds and draws level with the hem
+        // as a curtain opens. Compress overlapping rays during a long combo.
+        const fringe = exp(vv.sub(u.tide.z.mul(0.2)).abs().mul(-22)).mul(run);
+        const crest = u.auroraC.mul(fringe).mul(0.62);
+        return vec4(colour.add(crest).mul(k.div(k.mul(0.19).add(0.78))).mul(u.tide.z.mul(0.73).add(0.93)), 0);
     })();
     const part = itPart('IceTempleAurora', geometry, material, 5, true);
     part.count = total;
