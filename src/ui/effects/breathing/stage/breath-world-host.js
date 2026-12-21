@@ -150,6 +150,9 @@ export class BreathWorldHost {
         this.lastBreath = null;
         this.calm = 0;
         this.calmTarget = 0;
+        this.sessionPhase = null;
+        this.sessionProgress = 0;
+        this.phaseAge = 0;
         /** 0..1, how held the breath is now (eased), and what it is heading for. */
         this.hold = 0;
         this.holdTarget = 0;
@@ -378,7 +381,12 @@ export class BreathWorldHost {
         this.post?.tune(look);
     }
 
-    setSessionPhase(type) { this.calmTarget = SESSION_CALM[type] ?? 0; }
+    setSessionPhase(type, progress = 0) {
+        if (type !== this.sessionPhase) this.phaseAge = 0;
+        this.sessionPhase = type;
+        this.sessionProgress = Number.isFinite(progress) ? THREE.MathUtils.clamp(progress, 0, 1) : 0;
+        this.calmTarget = SESSION_CALM[type] ?? 0;
+    }
 
     setReducedMotion(reduced) { this.reducedMotion = Boolean(reduced); }
 
@@ -437,6 +445,7 @@ export class BreathWorldHost {
         // (a long retention keeps the slow life it always had).
         const pace = this.reducedMotion ? 0 : 1 - Math.max(this.calm * 0.7, this.hold * this.holdStillness);
         this.time += delta * pace;
+        this.phaseAge += delta;
         if (this.airPin === null) this.air += delta;
         // Occasional events (a meteor, a breaching whale) fade away under stillness and reduced motion.
         this.life += (this._lifeTarget() - this.life) * (1 - Math.exp(-delta * 0.8));
@@ -456,6 +465,7 @@ export class BreathWorldHost {
     /** Pin the scene clocks for a reproducible frame. */
     seek(time, breathIntegral = time * 0.5) {
         this.time = time;
+        this.phaseAge = time;
         this.breathIntegral = breathIntegral;
         this.calm = this.calmTarget;
         this.hold = this.holdTarget;
@@ -464,12 +474,12 @@ export class BreathWorldHost {
         this.breathSoft = this.uniforms.breath.value;
         this.breathVel = 0;
         this.lastBreath = this.uniforms.breath.value;
-        this._push(0);
+        this._push(0, true);
     }
 
     _lifeTarget() { return this.reducedMotion ? 0 : 1 - this.calm * 0.75; }
 
-    _push(delta) {
+    _push(delta, seek = false) {
         const u = this.uniforms;
         u.time.value = this.time;
         u.life.value = this.life;
@@ -479,6 +489,7 @@ export class BreathWorldHost {
         u.air.value = this.air;
         u.breathSoft.value = this.breathSoft;
         u.breathVel.value = this.breathVel;
+        this._lightCycle(delta, seek);
         this._moveCamera();
         if (this.world?.update) {
             const frame = this._frameState;
@@ -508,13 +519,46 @@ export class BreathWorldHost {
         }
     }
 
+    /**
+     * In and out have different light paths even at the same lung volume. Both go to zero
+     * with zero slope at a boundary, including the patterns that skip a hold. Follow the
+     * targets in real time so a manual release or a stage change can't cut the light.
+     */
+    _lightCycle(delta, seek) {
+        const u = this.uniforms;
+        const { smoothstep } = THREE.MathUtils;
+        const b = u.breath.value;
+        const travel = 4 * b * (1 - b);
+        const ease = seek ? 1 : 1 - Math.exp(-delta * 5);
+        u.rise.value += ((u.phase.value === 0 ? travel : 0) - u.rise.value) * ease;
+        u.release.value += ((u.phase.value === 2 ? travel : 0) - u.release.value) * ease;
+        u.crest.value += (smoothstep(b, 0.58, 1) - u.crest.value) * ease;
+        u.rest.value = this.hold * (1 - this.breathSoft);
+        // An open hold's journey segment is always full. Count active seconds instead.
+        // Settle into a plateau without a deadline or an incentive to extend the hold.
+        let light = 0;
+        if (this.sessionPhase === 'retention') light = smoothstep(this.phaseAge, 0, 18);
+        if (this.sessionPhase === 'integration') light = smoothstep(this.sessionProgress, 0.42, 0.96);
+        const follow = seek ? 1 : 1 - Math.exp(-delta * 1.25);
+        u.radiance.value += (light - u.radiance.value) * follow;
+
+        // A slower change of incident light crosses the existing weather cycle. Two
+        // visits to the same air have different depth, direction and colour.
+        if (this.reducedMotion) return;
+        const offset = (u.seed.value - 0.5) * TAU;
+        u.season.value = 0.5 + 0.31 * Math.sin((this.air * TAU) / 373 + offset)
+            + 0.19 * Math.sin((this.air * TAU) / 157 - offset);
+    }
+
     /** Breath-led dolly and a slow Lissajous drift, both held still by reduced motion and calm. */
     _moveCamera() {
         const u = this.uniforms;
         const still = this.reducedMotion ? 0 : 1 - this.calm * 0.85;
         const { dolly, drift, period } = this.rig;
         const phase = (this.time / period) * TAU;
-        u.zoom.value = 1 + dolly * this.breathSoft * still;
+        // Widen out slowly in the last light, opening the frame around the subject.
+        u.zoom.value = 1 + dolly * this.breathSoft * still
+            - (this.reducedMotion ? 0 : 0.032 * u.radiance.value);
         u.pan.value.set(
             drift[0] * Math.sin(phase) * still,
             drift[1] * Math.sin(phase * 1.37 + 1.1) * still,

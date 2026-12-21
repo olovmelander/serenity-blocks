@@ -377,6 +377,9 @@ function paintSky(c) {
     });
     const cdx = mq.x.sub(peakX);
     const cdy = mq.y.sub(summitY);
+    // Scattered light from the distant caldera silhouettes its shoulder.
+    const furnace = exp(cdx.mul(cdx).mul(-5).sub(cdy.mul(cdy).mul(12)));
+    sky.addAssign(EMBER.mul(furnace).mul(u.season.mul(0.048).add(0.037)).mul(fire));
     sky.addAssign(EMBER.mul(exp(cdx.mul(cdx).mul(-260).sub(cdy.mul(cdy).mul(500)))).mul(0.1).mul(fire));
     // Behind the cone, a farther range: low, pale with distance, so the cone stands before something.
     const rq = layer(ps, u, 0.1).toVar();
@@ -398,9 +401,9 @@ function paintSky(c) {
         const gully = gnoise(down).toVar();
         const lee = gnoise(down.add(vec2(0.35, 0))).sub(gully).mul(2.6).add(0.5)
             .saturate();
-        const cold = vec3(0.0035, 0.0034, 0.0052).mul(gully.mul(0.8).add(0.6));
+        const cold = vec3(0.0065, 0.0044, 0.0092).mul(gully.mul(0.8).add(0.6));
         const rock = mix(cold, haze, valley.mul(0.75).add(M.thick).min(0.95))
-            .add(EMBER.mul(lee).mul(fadeOut(0.0, 0.5, fall)).mul(0.016).mul(fire))
+            .add(EMBER.mul(lee).mul(fadeOut(0.0, 0.5, fall)).mul(0.043).mul(fire))
             .add(EMBER.mul(exp(fall.mul(-30))).mul(0.008))
             .toVar();
         const rivers = float(0).toVar();
@@ -439,7 +442,7 @@ function paintSky(c) {
             const wander = gnoise(vec2(fall.mul(6), seed)).sub(0.5).mul(fall.mul(wiggle));
             lavaFlow(u.ext.x.mul(x0).add(fall.mul(lean)).add(wander), seed, 0);
         }
-        const flank = rock.add(heatColor(rivers.mul(0.22).add(0.36).min(0.6)).mul(rivers.min(1.2)).mul(0.5 * M.flows)
+        const flank = rock.add(heatColor(rivers.mul(0.22).add(0.36).min(0.6)).mul(rivers.min(1.2)).mul(0.7 * M.flows)
             .mul(A.flows)
             .mul(fire.mul(0.25).add(0.8)));
         sky.assign(mix(sky, flank, softStep(0, below, u)));
@@ -534,7 +537,7 @@ function paintPlume(c) {
                 const veins = ridged(vec2(across.mul(3.4), climb.mul(5.5)).add(id.mul(31)), 3).toVar();
                 const v2 = veins.mul(veins).toVar();
                 glowing.addAssign(BOLT.mul(lobes).mul(v2.mul(v2).mul(2.2).add(0.1)).mul(billow.mul(0.8).add(0.2))
-                    .mul(M.lightning.gain));
+                    .mul(M.lightning.gain * 0.62));
             });
         }
     });
@@ -589,7 +592,11 @@ function paintLake(c) {
         .toVar();
     // Where the field peaks, a rift has pulled wide open into a molten channel.
     const channel = smoothstep(0.74, 0.92, opening.add(along.sub(0.5).mul(0.3))).toVar();
-    const joint = open.mul(0.024).add(0.007).add(nearVent.mul(0.008)).toVar();
+    // The hot front travels out beneath the cooling plates after the jet falls.
+    const coolingFront = ventDist2.sqrt().sub(float(1).sub(surge).mul(1.75));
+    const underflow = exp(coolingFront.mul(coolingFront).mul(-4)).mul(u.release);
+    const joint = open.mul(0.029).add(0.008).add(nearVent.mul(0.008)).add(underflow.mul(0.018))
+        .toVar();
     const width = joint.add(channel.mul(0.035)).toVar();
     const crack = seamGlow(seam, width, footprint).toVar();
     const ropes = fbm(P.mul(vec2(2.2, 3.4)).add(cells.z.mul(19)), 3).toVar();
@@ -627,7 +634,7 @@ function paintLake(c) {
     const crust = BASALT.mul(ropes.mul(0.9).add(0.45)).mul(tone.x.mul(0.6).add(0.7)).toVar();
     // The ropy skin catches the red light of the rifts beside it.
     const nearRift = exp(seam.mul(seam).mul(-14)).mul(open.mul(0.8).add(0.2));
-    crust.addAssign(EMBER.mul(ropes.mul(ropes)).mul(nearRift).mul(0.06));
+    crust.addAssign(EMBER.mul(ropes.mul(ropes)).mul(nearRift).mul(u.rest.mul(0.04).add(0.1)));
     // Glassy skin: the fountain's light pools on the plates near it, and the lit fume shines on far ones.
     const gloss = ropes.mul(1.3).sub(0.25).saturate().mul(tone.y.mul(0.6).add(0.4))
         .toVar();
@@ -766,7 +773,7 @@ function paintFountain(c) {
     // (Which jet a pixel belongs to is only roughly known before its flight is solved; the
     // reach varies slowly enough for that.)
     const about = x.div(crownHalf.mul(1.5).add(throat)).toVar();
-    const reach = gnoise(vec2(about.mul(1.3).add(7.1), flow.mul(0.05))).mul(0.3).add(0.84)
+    const reach = gnoise(vec2(about.mul(1.3).add(7.1), flow.mul(0.05))).mul(0.42).add(0.75)
         .sub(about.mul(about).mul(0.14))
         .max(0.3)
         .toVar();
@@ -829,13 +836,16 @@ function paintFountain(c) {
         const clotR = dropR.shape.mul(fliesR).toVar();
         // The stream, the clots it breaks into, and the glowing spray between them, each at its own
         // heat (a clot's own heat is its alone: given to the spray round it, it would show its cell).
-        const streamR = stream.mul(float(1).sub(breakUp)).toVar();
+        // Slow, unequal braids of hot lava with darker seams between them.
+        const braid = jetsR.mul(0.7).add(cluster.mul(0.3));
+        const streamR = stream.mul(float(1).sub(breakUp)).mul(braid.mul(0.53).add(0.59)).toVar();
         const lumpsR = clotR.mul(float(1).sub(darkR)).mul(breakUp).toVar();
         const hazeR = shareR.mul(float(0.7).sub(dropR.sharp.mul(0.3))).mul(breakUp).toVar();
         const densR = streamR.add(lumpsR).add(hazeR).mul(ends).toVar();
         const tx = x.div(throat.mul(1.4));
         const core = exp(tx.mul(tx).negate()).mul(fadeOut(0.0, 0.4, yn)).mul(0.1);
-        const heatR = float(0.88).sub(tr.mul(0.42)).sub(sr2.mul(0.1)).add(core)
+        const heatR = float(0.74).add(braid.mul(0.17)).sub(tr.mul(0.49)).sub(sr2.mul(0.1))
+            .add(core)
             .toVar();
         // Each lump is hottest in its heart; the melt between them has cooled a shade.
         const lumpHeat = lumpR.sub(0.5).mul(0.4).sub(float(1).sub(lumps).mul(0.08)).mul(seen);
@@ -868,7 +878,7 @@ function paintFountain(c) {
             .mul(exp(sf2.mul(-1.6)))
             .mul(float(1).sub(fallen.mul(0.6)));
         const lumpsF = clotF.mul(float(1).sub(darkF)).toVar();
-        const hazeF = veilF.mul(0.75).add(shareF.mul(float(1).sub(sharpF)).mul(0.3)).toVar();
+        const hazeF = veilF.mul(0.48).add(shareF.mul(float(1).sub(sharpF)).mul(0.3)).toVar();
         const densF = lumpsF.add(hazeF).mul(ends).toVar();
         const heatF = float(0.6).sub(fallen.mul(0.32)).sub(sf2.mul(0.06)).toVar();
         const glowF = heatColor(heatF.add(dropF.heat.mul(0.18))).mul(lumpsF).add(heatColor(heatF).mul(hazeF)).mul(ends);
@@ -1124,14 +1134,16 @@ export function createVolcanicWorld({
             reach: lay.reach.toVar(),
         };
         const surge = surgeOf().toVar();
-        const fire = u.breathSoft.mul(0.4).add(0.68).mul(M.fire).toVar();
+        const fire = u.breathSoft.mul(0.34).add(0.72).add(u.radiance.mul(0.23)).mul(M.fire)
+            .toVar();
         const height = fountainHeight(surge, L.reach, M.fountain).mul(A.tall).toVar();
         // The fountain's own clock: unhurried, a little quicker while the lungs fill.
         const flow = u.time.mul(0.6).add(u.breathInt.mul(0.45)).toVar();
         const spread = A.spread.toVar();
         // The fountain's vent, and how far its fan of throws opens by the top of their flights.
         const throat = height.mul(0.018).add(0.024).toVar();
-        const crownHalf = height.mul(0.24).add(0.03).mul(spread).toVar();
+        const crownHalf = height.mul(0.29).add(0.032).mul(spread).mul(u.crest.mul(0.09).add(1))
+            .toVar();
         // The mood's colours in this air's light.
         const C = {
             ...palette,
@@ -1173,8 +1185,9 @@ export function createVolcanicWorld({
         const pq = layer(ps, u, 0.62).toVar();
         const climb = pq.y.sub(L.base.add(0.05)).max(0).toVar();
         const plumeWidth = climb.mul(0.58).add(0.24).mul(L.reach.mul(0.5).add(0.5)).mul(M.plume.width)
+            .mul(u.rise.mul(0.09).add(1))
             .toVar();
-        const across = pq.x.sub(climb.mul(climb).mul(0.11).add(PLUME_X)).div(plumeWidth).toVar();
+        const across = pq.x.sub(climb.mul(climb).mul(u.season.mul(0.21).add(0.015)).add(PLUME_X)).div(plumeWidth).toVar();
         // Volcanic lightning in the plume: a rare, slow glow (see paintPlume).
         const bolting = M.lightning;
         const boltSalt = u.seed.mul(29.3).add(1.9);

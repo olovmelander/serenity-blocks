@@ -94,6 +94,20 @@ afterEach(async () => {
 });
 
 describe('breathing guide cadence', () => {
+    it('draws the remaining arc on timed holds and sends each closing update to the stage', async () => {
+        guide.setExternalControl(true);
+        guide.start();
+        await settle();
+        guide.overridePattern([1, 2, 1, 2]);
+        frame(1500);
+        expect(guide.count.style['--remaining-arc']).toBe('270.00deg');
+        frame(3500);
+        expect(guide.count.style['--remaining-arc']).toBe('180.00deg');
+        guide.setSessionPhase('integration', 0.1);
+        guide.setSessionPhase('integration', 0.95);
+        expect(stages[0].setSessionPhase).toHaveBeenLastCalledWith('integration', 0.95);
+    });
+
     it('keeps the fractional overshoot across phase boundaries', () => {
         const changes = [];
         guide.onPhaseChangeCallback = (next, previous) => changes.push([previous, next]);

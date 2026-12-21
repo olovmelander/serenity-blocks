@@ -68,8 +68,8 @@ const GATE_TALL = 0.72;
 /** The square's sides in the order the light walks them: start corner (in gate units), direction. */
 const SIDES = [[-1, -1, 0, 1], [-1, 1, 1, 0], [1, 1, 0, -1], [1, -1, -1, 0]];
 /** The lens at rest: the bloom's and the light shafts' strength (the airs turn both). */
-const BLOOM = 0.36;
-const SHAFTS = 0.42;
+const BLOOM = 0.285;
+const SHAFTS = 0.31;
 /** Sparks: one chance per this much beam (hero units). */
 const SPARK_CELL = 0.028;
 const TAU = Math.PI * 2;
@@ -98,7 +98,7 @@ export const MOODS = Object.freeze([
         mist: { colour: [0.62, 0.42, 1.0], gain: 0.05 },
         meteors: false,
         solids: {
-            tints: [[0.66, 0.5, 1.0], [1.0, 0.72, 0.36], [1.0, 0.86, 0.66]],
+            tints: [[0.35, 0.57, 1.0], [1.0, 0.58, 0.14], [1.0, 0.28, 0.53]],
             halos: [[0.42, 0.24, 1.0], [1.0, 0.52, 0.18], [0.8, 0.46, 1.0]],
             axis: [1.0, 0.9, 0.74],
             mirror: [0.62, 0.55, 1.0],
@@ -893,7 +893,7 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
                 }).mul(clear).mul(aboveHorizon));
             }
             const rosette = roseWindow(layer(p, u, 0.5).sub(vec2(0, centre)), u, Math.min(3, octaves - 1), P);
-            col.addAssign(rosette.mul(0.12).mul(glow.mul(0.4).add(0.7)));
+            col.addAssign(rosette.mul(u.season.mul(0.16).add(0.15)).mul(glow.add(u.radiance)));
             col.addAssign(constellation(p, u, P, gate, centre).mul(aboveHorizon));
         });
 
@@ -907,7 +907,7 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             stone: mood.stones ? vec3(...mood.stones.body) : P.OBSIDIAN.mul(1.6).add(P.VOID_LOW.mul(0.1)),
             air: aired.VOID_LOW.mul(1.1).add(mix(aired.HAZE_A, aired.HAZE_B, 0.35).mul(aired.hazeGain.mul(0.08))),
             mist: vec3(...mood.mist.colour).mul(mood.mist.gain * (mood.stones?.mist ?? 1)).mul(air.mist),
-            lamps: air.lamps,
+            lamps: air.lamps.mul(u.crest.mul(0.6).add(u.rest.mul(0.35)).add(1)),
             flankGain: mood.stones?.flank,
             rimGain: mood.stones?.rim,
         });
@@ -994,14 +994,14 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             // it, as a tide more than a front (near the lens the floor is magnified: a sharp front
             // there crossed the picture faster than anything else in it).
             const reach = u.breathSoft.mul(2.3).add(0.7);
-            const wave = u.breathVel.max(0).mul(2.4).min(1);
+            const wave = u.rise.add(u.release.mul(0.8));
             const distance = exp(depth.sub(focal).max(0).mul(-0.11));
             // Now and then a wave of light runs out along the lines, centre to great circle (~8 s).
             const swell = eventWindow(u.time, float(31), float(8), float(0.6), u.seed.mul(17.3).add(1.1)).toVar();
             const surge = vec2(swell.y.mul(3.6).sub(0.2), swell.x.mul(u.life));
             floorColour.addAssign(inscription(mandala, u, {
                 reach, wave, detail, colors: mood.inscription, surge, frames,
-            }).mul(glow.mul(0.22).add(0.2)).mul(air.floor)
+            }).mul(glow.mul(0.26).add(0.22).add(u.radiance.mul(0.26))).mul(air.floor)
                 .mul(distance));
             col.assign(mix(col, floorColour, floorMask));
         });
@@ -1031,11 +1031,11 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
                 .mul(0.08);
             col.addAssign(auraAt(c2, glow, P).add(WHITE_GOLD.mul(rays)).mul(above));
         });
-        col.addAssign(coreAt(c2, u, glow, P));
+        col.addAssign(coreAt(c2, u, glow, P).mul(0.72));
 
         // ---------- The gate, and its reflection in the floor ----------
-        const gateGain = u.breathSoft.mul(0.3).add(0.85);
-        col.addAssign(gateBeams(hero, light, u, float(0), beams).add(travellingLight(hero, light, P)).mul(gateGain));
+        const gateGain = u.breathSoft.mul(0.18).add(0.93).add(u.rise.mul(0.16));
+        col.addAssign(gateBeams(hero, light, u, float(0), beams).add(travellingLight(hero, light, P).mul(0.82)).mul(gateGain));
         // The reflection is exactly 0 above the floor line (smoothstep(0, 0.02, under) is): skip it there.
         If(under.greaterThan(0), () => {
             const depthBelow = under.max(0).toVar();

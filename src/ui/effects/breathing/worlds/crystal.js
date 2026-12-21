@@ -56,7 +56,7 @@ import {
 
 /** Beam travel angle (radians) on a wide screen and on a tall one; the fan bends further clockwise. */
 const BEAM_ANGLE = [-0.26, -1.3];
-const BEND = [0.2, 0.27];
+const BEND = [0.295, 0.27];
 /** The fan's half-angle and reach (hero units) at empty and at full lungs. */
 const SPREAD = [0.028, 0.47];
 const REACH = [1.0, 4.2];
@@ -585,10 +585,10 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
     /** The light's packed parameters, as fresh nodes for each shader that asks. */
     const light = () => {
         const b = u.breathSoft;
-        const spread = mix(float(SPREAD[0]), float(SPREAD[1]), b).mul(A.spread);
+        const spread = mix(float(SPREAD[0]), float(SPREAD[1]), b).mul(A.spread).add(u.radiance.mul(0.13));
         const reach = mix(float(REACH[0]), float(REACH[1]), b);
         // Brighter as it fans: the in-breath feeds the light, the empty hold rests it.
-        const gain = b.mul(1.05).add(0.32);
+        const gain = b.mul(1.0).add(0.32).add(u.crest.mul(0.095)).add(u.radiance.mul(0.28));
         return {
             fan: packFan(fanDir, spread, reach),
             look: packLook(float(BAND), float(0.012), gain),
@@ -860,7 +860,8 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                     const caustics = a2.mul(a2).mul(1.1).add(b2.mul(b2).mul(0.7)).add(a2.mul(b2).mul(1.4))
                         .add(0.22)
                         .toVar();
-                    fanFloor.assign(fanLight.mul(caustics).mul(landing).mul(1.3));
+                    // The wet facets keep the last colour as the fan withdraws.
+                    fanFloor.assign(fanLight.mul(caustics).mul(landing).mul(u.release.mul(1.25).add(1.66)));
                 });
                 // The crystal lights the stone under it like a lamp: the floor's grain and veins show
                 // round the middle of the grotto and are lost in the dark toward its sides.
@@ -872,7 +873,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                 // The crystal's glow pools on the floor beneath it.
                 const pool = exp(q.x.mul(q.x).mul(-2.5).sub(depth.sub(1).pow2().mul(1.5))).mul(glow.add(after.mul(0.6)))
                     .mul(0.06);
-                const floorColor = floorBase.add(fanFloor).add(ICE.mul(pool))
+                const floorColor = floorBase.add(fanFloor).add(ICE.mul(pool).mul(u.rest.mul(1.65).add(1)))
                     .add(mirrored.add(mirroredAir).mul(shine))
                     .toVar();
                 // Each druse's outcrop stands on the floor: the stone is darker close under it, and
@@ -994,7 +995,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                     rise.mul(5).sub(time.mul(0.012)),
                     time.mul(0.02),
                 ), light2 ? 2 : 3);
-                const mist = smoothstep(0.3, 0.74, roll).mul(bank).mul(A.mist.mul(mood.mist.cover).min(0.95)).toVar();
+                const mist = smoothstep(0.3, 0.74, roll).mul(bank).mul(A.mist.mul(mood.mist.cover).mul(u.season.mul(0.48).add(0.78)).min(0.95)).toVar();
                 const mistLight = c3(mood.mist.colour).mul(glow.mul(0.3).add(0.85)).add(halo.mul(0.25))
                     .add(WHITE.mul(rays.y).mul(0.05));
                 col.assign(mix(col, mistLight, mist));
@@ -1032,7 +1033,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                 const beamAcross = q.y.mul(beamV.x).sub(q.x.mul(beamV.y));
                 const beamDust = gnoise(vec2(beamAlong.mul(2.6).sub(time.mul(0.12)), beamAcross.mul(38))).mul(0.7)
                     .add(0.55);
-                const beamGlow = u.breathSoft.mul(0.35).add(0.75);
+                const beamGlow = u.breathSoft.mul(0.29).add(0.69).add(u.rise.mul(0.27));
                 col.addAssign(WHITE.mul(rays.x.mul(1.3).add(rays.y.mul(0.07))).mul(beamDust).mul(beamGlow));
             });
             // The crystal's own glow on the air behind it (the bloom adds to this on tiers that have it).
@@ -1220,7 +1221,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
             }
             const tall = THREE.MathUtils.smoothstep(ext.y, 1.05, 1.9);
             // The air turns the light's source a little: the beam comes in steeper or flatter.
-            const beam = THREE.MathUtils.lerp(beamAngle[0], beamAngle[1], tall) + airs.now.turn;
+            const beam = THREE.MathUtils.lerp(beamAngle[0], beamAngle[1], tall) + airs.now.turn + (u.season.value - 0.5) * 0.075;
             const out = beam - THREE.MathUtils.lerp(BEND[0], BEND[1], tall);
             beamDir.value.set(Math.cos(beam), Math.sin(beam));
             fanDir.value.set(Math.cos(out), Math.sin(out));
@@ -1228,7 +1229,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
             crystal.rotation.y = time * 0.07;
             // The splinters keep to a ring that is wide on a wide screen and tall on a tall one; it
             // opens a little on the in-breath, as the light fans out, and gathers back on the out-breath.
-            const open = 0.95 + 0.08 * breathSoft;
+            const open = 0.9 + 0.145 * breathSoft;
             const rx = (0.62 + 0.35 * (1 - tall)) * open;
             const ry = (0.5 + 0.55 * tall) * open;
             // A plain loop: this runs every frame, and a forEach with destructuring allocates.
@@ -1237,7 +1238,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                 const row = SHARDS[index];
                 const angle = row[0];
                 const reach = row[1];
-                const a = angle + Math.sin(time * 0.021 + index * 1.7) * 0.05;
+                const a = angle + Math.sin(time * 0.021 + index * 1.7) * 0.092;
                 const bob = Math.sin(time * 0.22 + index * 2) * 0.016;
                 shard.position.set(Math.cos(a) * reach * rx, Math.sin(a) * reach * ry + bob, row[2]);
                 shard.rotation.y = time * row[4] + index;

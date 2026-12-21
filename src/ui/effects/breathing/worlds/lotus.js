@@ -543,7 +543,7 @@ export function createLotusWorld({
         const glow = light.glow.toVar();
         // The sky and its haze as the air has them now, and what else the air turns.
         const NIGHT = pal.night.mul(air.sky).toVar();
-        const HAZE = pal.haze.mul(air.haze).toVar();
+        const HAZE = pal.haze.mul(air.haze).add(vec3(0.007, 0.008, 0.037).mul(u.season)).toVar();
         const ruffle = air.ruffle.toVar();
         const far = air.far.toVar();
         const mistAir = air.mist.toVar();
@@ -624,7 +624,9 @@ export function createLotusWorld({
         // heart, in a wide faint halo. They swell a little with every in-breath.
         const lanterns = vec3(0).toVar();
         if (look.lanterns > 0) {
-            const swellFar = breathLight.mul(0.5).add(0.74).mul(far).toVar();
+            const swellFar = breathLight.mul(0.39).add(0.79).add(u.release.mul(0.38)).add(u.radiance.mul(0.76))
+                .mul(far)
+                .toVar();
             Loop(LANTERNS.length, ({ i }) => {
                 const at = lanternAt.element(i).toVar();
                 const tint = lanternTint.element(i).toVar();
@@ -637,7 +639,7 @@ export function createLotusWorld({
                     const d2 = d.mul(d).toVar();
                     const globe = fadeOut(0.5, 1.05, d).mul(exp(d2.mul(-1.6)).mul(0.75).add(0.5));
                     // (Mist in the air spreads each light into a wider halo.)
-                    const halo = exp(d2.mul(-0.4)).mul(mistAir.mul(0.07).add(0.04));
+                    const halo = exp(d2.mul(-0.27)).mul(mistAir.mul(0.08).add(0.066));
                     const breathe = sin(u.time.mul(0.29).add(tint.w)).mul(0.1).add(0.9);
                     lanterns.addAssign(tint.xyz.mul(globe.add(halo)).mul(at.w).mul(breathe).mul(swellFar));
                 });
@@ -777,14 +779,17 @@ export function createLotusWorld({
             // the flower's light, most on the near side, where it reflects toward us; troughs fall dark.
             const ringAge = r.mul(1 / RING_GAP).sub(u.breathInt.mul(RING_PER_BREATH)).sub(u.time.mul(0.01));
             const f = ringAge.fract().sub(0.5).toVar();
-            const wave = sin(f.mul(TAU * 5)).mul(exp(f.mul(f).mul(-34))).toVar();
+            const wave = sin(f.mul(TAU * 3)).mul(exp(f.mul(f).mul(-26))).toVar();
             const nearSide = fadeOut(-0.8, 0.5, rel.y.div(r.max(1e-3)));
-            const ringFade = smoothstep(0.2, 0.42, r).mul(exp(r.mul(-0.95))).mul(smoothstep(2.0, 5.0, unitPx.mul(RING_GAP / 5)))
+            const ringFade = smoothstep(0.2, 0.42, r).mul(exp(r.mul(-0.95))).mul(smoothstep(2.0, 5.0, unitPx.mul(RING_GAP / 3)))
                 .mul(nearSide.mul(0.65).add(0.35))
                 .mul(swell.mul(0.9).add(0.55))
                 .toVar();
             const crest = wave.max(0).mul(wave.max(0)).mul(ringFade).toVar();
-            const ringLight = WARM.mul(exp(r.mul(r).mul(-1.2))).mul(glow).mul(0.07).toVar();
+            // Pink on the uprush, a wider amber wake once the bloom starts to fold.
+            const ringLight = mix(WARM, GOLD, u.release).mul(exp(r.mul(r).mul(-0.52))).mul(glow)
+                .mul(u.release.mul(0.09).add(0.087))
+                .toVar();
             pond.assign(pond.mul(wave.mul(ringFade).mul(0.45).add(1)).add(ringLight.mul(crest)));
             // The ring from the orb's last touch: a finer wave that runs out all breath long and fades.
             const touch = orb.touch.toVar();
@@ -794,7 +799,7 @@ export function createLotusWorld({
             const touchFade = touch.w.mul(smoothstep(2.0, 5.0, unitPx.mul(TOUCH_WAVE))).toVar();
             const touchCrest = touchWave.max(0).mul(touchWave.max(0)).mul(touchFade);
             // (A crest tips the mirror up: it shows a little more of the sky than the water round it.)
-            const touchLight = ringLight.add(ORB.mul(orbPool).mul(orbGlow).mul(0.3)).add(sky.mul(mirror).mul(0.9));
+            const touchLight = ringLight.mul(0.55).add(ORB.mul(orbPool).mul(orbGlow).mul(0.22)).add(sky.mul(mirror).mul(0.9));
             pond.assign(pond.mul(touchWave.mul(touchFade).mul(0.34).add(1)).add(touchLight.mul(touchCrest).mul(0.7)));
             // (The pads are laid over all of this below, so no ring crosses a leaf.)
 
@@ -949,8 +954,9 @@ export function createLotusWorld({
                 const toward = out.x.mul(turn.y).sub(out.y.mul(turn.x)).toVar();
                 const wall = lip.mul(smoothstep(0.1, 0.9, toward)).toVar();
                 const inner = lip.mul(smoothstep(0.1, 0.9, toward.negate())).toVar();
-                const padLit = leaf.mul(shine.add(dish.mul(0.14).add(0.54)).add(inner.mul(0.55)))
+                const padLit = leaf.mul(shine.add(dish.mul(0.14).add(0.54)).add(inner.mul(0.76)))
                     .mul(float(1).sub(wall.mul(0.42))).toVar();
+                padLit.addAssign(WARM.mul(inner).mul(padWarm).mul(glow).mul(0.15));
                 padLit.addAssign(mix(WARM, vec3(1), 0.5).mul(sheenOf(toFlower, float(0.34), flowerFar)).mul(padWarm)
                     .mul(glow)
                     .mul(gloss)
@@ -1126,7 +1132,8 @@ export function createLotusWorld({
             // both are exactly 0 and every max below keeps its value: skip the reed there.
             const span = rl.x.add(shape.w.abs()).add(k.mul(0.005)).add(0.045);
             If(q.x.sub(foot.x).abs().lessThan(span).and(q.y.lessThan(foot.y.add(shape.z.mul(1.001)))), () => {
-                const lean = sin(u.time.mul(0.35).add(rl.w)).mul(side.mul(0.012)).add(shape.w).toVar();
+                const lean = sin(u.time.mul(0.35).add(rl.w)).mul(side.mul(0.013)).add(side.mul(u.rise).mul(0.013)).add(shape.w)
+                    .toVar();
                 const blade = reedBlade(q, foot, shape.z, lean, rl.x, k.mul(0.005));
                 reeds.assign(max(reeds, blade.mask));
                 // The edge toward the flower catches its light; the other edge, the sky's.
@@ -1139,7 +1146,7 @@ export function createLotusWorld({
                 reeds.assign(max(reeds, fadeOut(0.85, k.mul(0.08).add(1.0), hd).mul(step(0.01, head))));
             });
         });
-        const reedTone = vec3(...look.reed).add(WARM.mul(reedRim).mul(glow).mul(0.05))
+        const reedTone = vec3(...look.reed).add(WARM.mul(reedRim).mul(glow).mul(0.107))
             .add(HAZE.mul(reedSky).mul(0.7));
         col.assign(mix(col, reedTone, reeds.mul(0.98)));
 
@@ -1201,7 +1208,7 @@ export function createLotusWorld({
             pose.elevation = Math.asin(Math.min(slope, 0.95));
             pose.time = time;
             pose.breath = breath;
-            pose.glow = glowRest + lift * glowSwing;
+            pose.glow = glowRest + (lift + 0.38 * u.radiance.value + 0.065 * u.rest.value) * glowSwing;
             lotus.update(pose);
             lotus.heartOnScreen(u.focus.value, CAMERA_DISTANCE);
             shafts.source[0] = light.screen.value.x;

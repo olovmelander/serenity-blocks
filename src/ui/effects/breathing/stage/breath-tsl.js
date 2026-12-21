@@ -54,6 +54,13 @@ export function createBreathUniforms() {
         phaseT: uniform(0),
         calm: uniform(0),
         hold: uniform(0),
+        // Smooth accents, computed once per frame (see BreathWorldHost._lightCycle).
+        rise: uniform(0), // the travelling part of an in-breath
+        release: uniform(0), // the travelling part of an out-breath
+        crest: uniform(0), // last part of the inhale and the full hold
+        rest: uniform(0), // empty stillness
+        radiance: uniform(0), // long open hold or session close
+        season: uniform(0.5), // slow, independent of the repeating weather
         air: uniform(0),
         ext: uniform(new THREE.Vector2(16 / 9, 1)),
         focus: uniform(0.14),

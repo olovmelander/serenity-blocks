@@ -11,6 +11,7 @@
  *   breath=0..1            pin the lung fill instead of following the pattern
  *   pattern=5,2,7,2        seconds for inhale, hold, exhale, hold
  *   session=retention      session phase (stillness) to preview
+ *   sessionProgress=0..1   position in integration for previewing the closing light
  *   quality=High           render tier
  *   focus=0.14             hero height above screen centre
  *   reduce=1               reduced-motion behaviour
@@ -43,7 +44,7 @@ export function create({
     let pinned = params.has('breath')
         ? { breath: number('breath', 0.5), phase: number('phase', 0), progress: number('progress', 0.5) } : null;
     host.setReducedMotion(params.get('reduce') === '1');
-    host.setSessionPhase(params.get('session'));
+    host.setSessionPhase(params.get('session'), number('sessionProgress', 0));
     host.setFocus(number('focus', 0.14));
     if (params.has('air')) host.setAirClock(number('air', 0));
     let seed = number('seed', 0.5);
@@ -70,7 +71,7 @@ export function create({
             return host.setWorld(id, { mood, seed });
         },
         setBreath: (state) => { pinned = state; },
-        setSession: (type) => host.setSessionPhase(type),
+        setSession: (type, progress) => host.setSessionPhase(type, progress),
         // Seconds into the practice (a world's airs turn by it); null lets it follow the clock.
         setAir: (seconds) => host.setAirClock(seconds),
         setFocus: (focus) => host.setFocus(focus),

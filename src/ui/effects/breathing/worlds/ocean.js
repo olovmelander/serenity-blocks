@@ -643,6 +643,7 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         // The light as this air has it. It warms a little as the lungs fill: the in-breath is felt
         // in the colour of the day, not only in the water's reach.
         const SUNLIGHT = vec3(...m.sunlight).mul(air.sunTint)
+            .mul(mix(vec3(1), vec3(1.14, 0.925, 0.81), u.season.mul(0.68).add(u.radiance.mul(0.32))))
             .mul(mix(vec3(0.985, 1.0, 1.02), vec3(1.045, 1.0, 0.94), u.breathSoft))
             .toVar();
         const SKYLIGHT = vec3(...m.skylight).mul(air.skyTint).toVar();
@@ -894,15 +895,16 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 const cloudLight = pal.skyAway.mul(0.62).add(SUNLIGHT.mul(0.3));
                 // The film is thin glass: it mirrors the open sky overhead, blue-white (the glassiest,
                 // freshest part most), and it is sheer, so the sand's ripples show through it.
-                const skyOver = mix(pal.skyHigh, vec3(dot(pal.skyAway, vec3(0.43))), 0.45).mul(1.3);
+                const skyOver = mix(pal.skyHigh, vec3(dot(pal.skyAway, vec3(0.43))), 0.21).mul(1.25);
                 const mirrored = mix(skyRadiance(filmMirror, sun, pal), cloudLight, cloudy);
                 const filmSky = mix(mirrored, skyOver, fresh.mul(0.3).add(0.45));
-                const mirrorGain = float(0.38 * m.film).mul(air.film).add(0.08).min(0.8);
+                const mirrorGain = float(0.47 * m.film).mul(air.film).add(0.08).add(u.release.mul(0.14))
+                    .min(0.87);
                 const sheer = float(1).sub(fresh.mul(0.3));
                 // (The sand seen through the water is a little cooler.)
                 sand.mulAssign(mix(vec3(1), vec3(0.84, 0.92, 1.0), pool.mul(0.7).mul(m.sheen)));
-                sand.assign(mix(sand, filmSky, pool.mul(mirrorGain).mul(sheer).min(0.52).mul(m.sheen)));
-                sand.addAssign(SUNLIGHT.mul(sq(sq(toward)).mul(pool.mul(0.15).add(fresh.mul(0.15))).mul(sunVis)));
+                sand.assign(mix(sand, filmSky, pool.mul(mirrorGain).mul(sheer).min(0.69).mul(m.sheen)));
+                sand.addAssign(SUNLIGHT.mul(sq(sq(toward)).mul(pool.mul(0.24).add(fresh.mul(0.19)).add(pool.mul(u.rest).mul(0.065))).mul(sunVis)));
             });
         });
 
@@ -924,6 +926,7 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 .mul(sunVis)
                 .mul(focus)
                 .mul(m.caustics)
+                .mul(u.rise.mul(0.19).add(u.crest.mul(0.11)).add(0.95))
                 .toVar();
             // High tiers cross two cellular nets; lighter ones wind noise threads (no straight walls).
             // Where their gain is exactly 0 (too shallow, or finer than a pixel) the nets add nothing
@@ -1065,13 +1068,13 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 .add(exp(wet.mul(-2.4)).mul(streamer).mul(uLace))
                 .max(rafts);
             // Lace left on the sand is thinner, mostly in the streamers' lines, and thins as it ages.
-            const left = stranded.mul(streamer.mul(0.4).add(0.12));
+            const left = stranded.mul(streamer.mul(0.47).add(0.15));
             const density = select(onSand, left, afloat).saturate().toVar();
             // Lace is stretched along the flow. Dense foam is a sheet with pin-holes; as it thins it
             // opens into threads, and the threads narrow and tear into ribbons. It drifts on the
             // shoreline's clock, so lace stranded on the sand lies still while the backwash runs.
             const weave = () => {
-                const web = foamLace(drifted.mul(vec2(25, 17)), shoreT.mul(0.1), density, foot.mul(13))
+                const web = foamLace(drifted.mul(vec2(24, 21)), shoreT.mul(0.1), density, foot.mul(13))
                     .mul(smoothstep(0.04, 0.2, density));
                 // (Only the densest foam is pricked: threads are not cut into dashes.)
                 const holes = () => pinholes(
@@ -1137,7 +1140,16 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 .mul(0.85);
             // (The lace is a little sheer: the water shows through it, so it slides under the eye more
             // softly. Left on the sand it is sheerer still: thin bubbles on wet sand.)
-            const afloatFoam = bore.max(lace.mul(laceSeen).mul(0.86)).max(fringe).max(reefSurf);
+            // The following swell breaks in patches behind the leading edge. Its dark
+            // trough and sunlit lip use the same drifting foam and shore coordinates.
+            const swellLine = wet.sub(lobes.mul(0.43)).sub(streams.mul(0.19))
+                .sub(u.season.mul(0.16).add(0.22)).sub(u.breathSoft.mul(0.17))
+                .toVar();
+            const brokenLip = exp(sq(swellLine.mul(16)).negate()).mul(streamer)
+                .mul(u.crest.mul(0.21).add(u.release.mul(0.17)).add(0.38));
+            const trough = exp(sq(swellLine.add(0.077).mul(10)).negate()).mul(water).mul(sunVis);
+            col.mulAssign(vec3(1).sub(vec3(0.21, 0.112, 0.063).mul(trough)));
+            const afloatFoam = bore.max(lace.mul(laceSeen).mul(0.9)).max(fringe).max(reefSurf).max(brokenLip);
             const leftFoam = lace.mul(laceSeen).mul(0.7);
             const foam = afloatFoam.mul(water).max(leftFoam.mul(float(1).sub(water)))
                 .max(bubbles.mul(water.max(stranded).max(markNear)))

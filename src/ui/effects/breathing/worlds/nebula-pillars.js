@@ -179,13 +179,13 @@ export function lightDust({
     const face = facing.mul(exp(inside.mul(-depth))).mul(shade.mul(1.2).add(0.15)).mul(alpha);
     // Deep inside: dark dust, its lumps lit faintly by the sky's own glow and the light through it.
     const body = pal.maroon.mul(lit.mul(bodyGain)).add(pal.deep.mul(sky)).mul(lumps)
-        .add(pal.amber.mul(lit.mul(shade).mul(0.06)))
+        .add(pal.amber.mul(lit.mul(shade).mul(0.095)))
         .mul(alpha);
     // Ionised gas just outside the lit faces, and the wisps evaporating off the heads.
     const clearAir = exp(outside.mul(-6)).mul(float(1).sub(alpha)).toVar();
     const halo = exp(outside.mul(-28)).mul(float(1).sub(alpha)).mul(facing.mul(0.85).add(0.15));
     const emission = tint.mul(skin.mul(light).mul(rimGlow).mul(rim))
-        .add(pal.amber.mul(face.mul(lit).mul(faceGain)))
+        .add(pal.amber.mul(face.mul(lit).mul(faceGain * 1.24)))
         .add(pal.dust.mul(alpha))
         .add(body)
         .add(hazeTint.mul(halo.mul(haze).mul(lit)))

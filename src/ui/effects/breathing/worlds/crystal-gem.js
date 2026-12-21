@@ -520,13 +520,16 @@ export function createQuartzMaterial({
         const surface = mirrored.mul(fresnelIn.mul(1.6).add(0.02)).add(c3(tone.lamp).mul(glint));
         const stone = radiance.mul(float(1).sub(fresnelIn));
         // An edge is a narrow bevel that sees much of the grotto: it lights where the reflection is bright.
-        const edgeLight = c3(tone.edge).mul(coreGain.mul(0.2).add(0.12)).add(mirrored.mul(2.2));
+        const edgeLight = c3(tone.edge).mul(coreGain.mul(0.23).add(0.14)).add(mirrored.mul(2.2));
         let lines = edgeLight.mul(edge.mul(0.9).add(sheen));
         if (edgeGlint) {
             // A rare event: a bead of light climbs the stone's edges from foot to tip, a faint
             // band of it crossing the faces, then fades (six seconds; ramps of about a second; the
             // visit's seed keeps its own timetable).
             const ev = eventWindow(u.time, float(26), float(6), float(0.7), u.seed.mul(23.9).add(6.6)).toVar();
+            // A band of internal reflection climbs even on the first inhale.
+            const catchLight = exp(origin.y.sub(breath.sub(0.5)).pow2().mul(-36)).mul(u.rise);
+            lines = lines.add(c3(tone.sun).mul(edge.add(sheen)).mul(catchLight).mul(0.87));
             const climb = ev.y.mul(1.2).sub(0.6).toVar();
             const rise = origin.y.sub(climb).toVar();
             const bead = exp(rise.div(0.045).pow2().negate()).mul(ev.x).mul(u.life);

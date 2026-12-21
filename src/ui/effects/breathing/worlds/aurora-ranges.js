@@ -21,7 +21,7 @@
  * Above the crest R, G and B repeat the column's top face value, so filtering at the skyline never
  * reads the empty sky. The strip repeats across (u wraps) and is `period` hero units wide when drawn
  * at span 1; its frame is `top` periods tall. The data (aurora-ranges-data.js) is the bytes as four
- * planes, each byte the difference from the one before it in its plane, zlib, base64: 40 KB.
+ * planes, each byte the difference from the one before it in its plane, zlib, base64 (130 KB compressed).
  * The pipeline that makes it: scripts/blender/aurora_ranges/README.md.
  */
 import * as THREE from 'three/webgpu';
@@ -62,8 +62,7 @@ export function rangeStripBytes() {
 
 /**
  * A new texture of the strip for one world (it disposes it with itself): wraps across, clamps at the
- * top and bottom, filtered, no mipmaps (it is drawn at or above its own size; a sample is read at
- * level 0, which is also what lets it sit inside a branch).
+ * top and bottom, filtered, no mipmaps (explicit level 0 also lets us sample inside a branch).
  */
 export function createRangeStrip() {
     const texture = new THREE.DataTexture(

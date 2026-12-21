@@ -503,6 +503,84 @@ describe('breathing world moods', () => {
         host.dispose();
     });
 
+    it('separates travelling light at equal fill, the full crest and empty stillness', () => {
+        const { host } = createHost();
+        const u = host.uniforms;
+        const read = (phase, breath) => {
+            host.setBreath({ phase, breath, progress: 0.5 });
+            host.seek(21);
+            return [u.rise.value, u.crest.value, u.release.value, u.rest.value];
+        };
+        expect(read(0, 0.5)).toEqual([1, 0, 0, 0]);
+        expect(read(2, 0.5)).toEqual([0, 0, 1, 0]);
+        expect(read(1, 1)).toEqual([0, 1, 0, 0]);
+        expect(read(3, 0)).toEqual([0, 0, 0, 1]);
+        expect(read(0, 1)).toEqual(read(2, 1));
+        expect(read(2, 0)).toEqual(read(0, 0));
+        host.dispose();
+    });
+
+    it('lets an open hold dawn once even when the reminder wraps, and eases out on release', () => {
+        const { host } = createHost();
+        host.setWorld('cosmic-breath');
+        host.setBreath({ phase: 3, breath: 0, progress: 0 });
+        const { radiance } = host.uniforms;
+        host.setSessionPhase('retention', 1);
+        host.step(0.1);
+        expect(radiance.value).toBeLessThan(0.001);
+        let last = radiance.value;
+        for (let i = 0; i < 400; i++) {
+            host.setSessionPhase('retention', 1);
+            host.setBreath({ phase: 3, breath: 0, progress: (i % 150) / 150 });
+            host.step(0.1);
+            expect(radiance.value).toBeGreaterThanOrEqual(last);
+            expect(radiance.value - last).toBeLessThan(0.01);
+            last = radiance.value;
+        }
+        expect(last).toBeCloseTo(1, 5);
+        host.setSessionPhase('recovery');
+        host.step(0);
+        expect(radiance.value).toBe(last);
+        host.step(0.1);
+        expect(radiance.value).toBeGreaterThan(0.85);
+        expect(radiance.value).toBeLessThan(last);
+        host.dispose();
+    });
+
+    it('closes on session progress and keeps reduced motion still', () => {
+        const { host } = createHost();
+        host.setReducedMotion(true);
+        host.setSessionPhase('integration', 0.4);
+        host.seek(100);
+        expect(host.uniforms.radiance.value).toBe(0);
+        host.setSessionPhase('integration', 0.99);
+        host.seek(1199);
+        expect(host.uniforms.radiance.value).toBe(1);
+        expect(host.uniforms.zoom.value).toBe(1);
+        expect(host.uniforms.pan.value.length()).toBe(0);
+        const start = host.uniforms.season.value;
+        host.step(100);
+        expect(host.uniforms.season.value).toBe(start);
+        host.dispose();
+    });
+
+    it('keeps light bounded, continuous and distinct on repeated weather cycles for twenty minutes', () => {
+        const { host } = createHost();
+        const { season } = host.uniforms;
+        let last = season.value;
+        const samples = new Set();
+        for (let second = 0; second <= 1200; second++) {
+            host.seek(second);
+            expect(season.value).toBeGreaterThanOrEqual(0);
+            expect(season.value).toBeLessThanOrEqual(1);
+            expect(Math.abs(season.value - last)).toBeLessThan(0.014);
+            if (second % 320 === 0) samples.add(season.value.toFixed(2));
+            last = season.value;
+        }
+        expect(samples.size).toBe(4);
+        host.dispose();
+    });
+
     it('lets a world state how still its holds are', () => {
         const { host } = createHost();
         host.setWorld('box-breathing');

@@ -352,7 +352,7 @@ function paintFilament(rows, forks, ctx) {
     // In an air of fine lace every filament is lit; as the air turns bold, every third all but goes out.
     const gain = motion.z.mul(mix(style.x, float(1), smoothstep(0.12, 0.5, A.lace))).toVar();
     // The bearing wanders slowly: filaments drift round the electrode like smoke.
-    const bearing = shape.x.add(sin(t.mul(motion.x).add(phase)).mul(0.3))
+    const bearing = shape.x.add(u.season.sub(0.5).mul(0.48)).add(sin(t.mul(motion.x).add(phase)).mul(0.3))
         .add(sin(t.mul(motion.x.mul(2.6)).add(phase.mul(1.9))).mul(0.08)).toVar();
     const c = cos(bearing).toVar();
     const s = sin(bearing).toVar();
@@ -365,7 +365,7 @@ function paintFilament(rows, forks, ctx) {
     // ends and never past the glass. Empty lungs: short stubs round the core.
     const stride = breath.sub(build.y).div(0.85).clamp(0, 1).toVar();
     const eased = mix(stride, stride.mul(stride).mul(float(3).sub(stride.mul(2))), 0.6);
-    const raw = mix(float(0.4), float(1.08), eased).add(sin(t.mul(0.37).add(phase)).mul(0.012)).toVar();
+    const raw = mix(float(0.47), float(1.07), eased).add(sin(t.mul(0.37).add(phase)).mul(0.012)).toVar();
     const tip = raw.min(1).toVar();
     // The glass feels the thread coming: a wide soft pool first, the hot point once it has landed,
     // steadying through the hold.
@@ -413,7 +413,9 @@ function paintFilament(rows, forks, ctx) {
             .mul(loose));
         // Charge travels outward along the thread in slow swells (quicker while the lungs fill): about
         // four seconds from bright to dim at any point, so the plasma lives without ever flickering.
-        const swell = sin(k.mul(8).sub(flow.mul(14)).add(phase)).mul(0.15).add(1).toVar();
+        const swell = sin(k.mul(8).sub(flow.mul(14)).add(phase)).mul(0.1).add(1)
+            .add(u.rise.mul(kc).mul(0.18))
+            .toVar();
         const hazeTint = mix(PINK_HAZE, BLUE_HAZE, hue).toVar();
         // Behind the electrode the lens's narrow focus softens the threads (focus > 1 there). Bold
         // streamers are thicker than lace.
@@ -554,7 +556,7 @@ function paintGlass(ctx) {
     const { BLUE, VIOLET } = K;
     const env = studio(gq, nz, charge, K, A).toVar();
     const smudge = smoothstep(0.5, 0.78, fbm(gq.mul(2.8).add(vec2(7.1, 2.3)), 2)).toVar();
-    const shine = env.mul(F).toVar();
+    const shine = env.mul(F).mul(1.19).toVar();
     const surface = shine.mul(smudge.mul(0.9).add(0.7)).toVar();
     // Smudges scatter a little of the discharge's light across the glass.
     surface.addAssign(light.mul(smudge).mul(0.05));
@@ -943,11 +945,11 @@ export function createStormWorld({ u, quality, mood = MOODS[0] }) {
         const R = mix(float(RADIUS[0]), float(RADIUS[1]), smoothstep(1.2, 2.0, u.ext.y)).toVar();
         const pxg = u.px.div(R).toVar();
         const b = u.breathSoft.toVar();
-        const charge = b.mul(0.7).add(0.35).toVar();
+        const charge = b.mul(0.68).add(0.38).add(u.radiance.mul(0.26)).toVar();
         const glow = b.mul(0.45).add(0.75).toVar();
         // The light the globe casts on the room swings wider than its own: the wall, the smoke and
         // the table go from a faint wash to full glow with the breath.
-        const cast = b.mul(0.92).add(0.2).toVar();
+        const cast = b.mul(0.91).add(0.23).add(u.release.mul(0.29)).toVar();
         // Breath-paced crawl: the filaments' shapes evolve a little faster while the lungs fill.
         const flow = u.time.mul(0.06).add(u.breathInt.mul(0.05)).toVar();
 
@@ -955,17 +957,22 @@ export function createStormWorld({ u, quality, mood = MOODS[0] }) {
         const r = length(g).toVar();
         // Table pixels fold about the contact line: the globe is painted once, at the folded point.
         const belowG = step(g.y, MIRROR).toVar();
-        const gq = vec2(g.x, mix(g.y, float(2 * MIRROR).sub(g.y), belowG)).toVar();
+        // Foreshorten the virtual image along the tabletop in a wide frame.
+        // Keep the fold at the foot and shade the reflected glass only once.
+        const depthScale = mix(float(2.12), float(1), smoothstep(1.1, 1.8, u.ext.y));
+        const reflectionY = float(MIRROR).sub(g.y).mul(depthScale).add(MIRROR);
+        const gq = vec2(g.x, mix(g.y, reflectionY, belowG)).toVar();
         const rq = length(gq).toVar();
         const sunk = float(MIRROR).sub(g.y).max(0).toVar();
-        const blur = sunk.mul(1.5).min(1.8).toVar();
+        const blur = sunk.mul(1.08).min(1.8).toVar();
         const nz = sqrt(float(1).sub(rq.mul(rq)).max(0)).toVar();
         const F = fresnel(nz, 0.04).toVar();
         // The base folds about its own front edge.
         const out = g.x.div(FOOT);
         const footFront = float(FOOT_Y).sub(sqrt(float(1).sub(out.mul(out)).max(0)).mul(FOOT * TILT)).toVar();
         const belowB = step(g.y, footFront).toVar();
-        const gb = vec2(g.x, mix(g.y, footFront.mul(2).sub(g.y), belowB)).toVar();
+        const baseY = footFront.sub(g.y).mul(depthScale).add(footFront);
+        const gb = vec2(g.x, mix(g.y, baseY, belowB)).toVar();
 
         // The room: seen directly, through the glass, or in the table. The glass is a hollow ball:
         // through its middle the room is all but undisturbed, and toward its edge, where the
@@ -1034,6 +1041,10 @@ export function createStormWorld({ u, quality, mood = MOODS[0] }) {
             });
             paintFern(ctx);
             surface.assign(paintGlass(ctx));
+            // Ionised gas remains on the shell as the current retreats.
+            const after = exp(rq.sub(0.91).pow2().mul(-72)).mul(wisps);
+            surface.addAssign(K.BLUE.mul(after).mul(u.release.mul(0.18).add(u.rest.mul(0.064))
+                .add(u.crest.mul(0.092))));
         });
 
         const glass = fadeOut(float(1).sub(edge.mul(2)), float(1), rq)

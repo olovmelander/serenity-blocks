@@ -95,9 +95,13 @@ export class BreathStage {
         this.preparing = null;
         this.focus = 0.14;
         this.sessionPhase = null;
+        this.sessionProgress = 0;
         this.breath = { breath: 0, phase: 0, progress: 0 };
         this.initPromise = null;
         this.pacer = createFramePacer();
+        this.bufferScale = 1;
+        this.sampleSeconds = 0;
+        this.sampleFrames = 0;
         // `?noThemeFpsCap=1` lifts the player's cap here too, as for the themes (benches).
         this.fpsCapEnabled = !readFlag('noThemeFpsCap', false);
         this._motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
@@ -146,7 +150,7 @@ export class BreathStage {
         });
         this.host.setReducedMotion(Boolean(this._motionQuery?.matches));
         this.host.setFocus(this.focus);
-        this.host.setSessionPhase(this.sessionPhase);
+        this.host.setSessionPhase(this.sessionPhase, this.sessionProgress);
         this.host.setBreath(this.breath);
         this.resize();
         this.resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => this.resize()) : null;
@@ -282,6 +286,8 @@ export class BreathStage {
             // eslint-disable-next-line no-await-in-loop
             if (this.worldId) await wait(DIP_MS);
             if (this.disposed || !this.host) return;
+            this.sampleSeconds = 0;
+            this.sampleFrames = 0;
             this.worldId = this.host.setWorld(target);
             if (target !== this.worldId) this.wantedWorld = this.worldId;
             // eslint-disable-next-line no-await-in-loop
@@ -313,9 +319,10 @@ export class BreathStage {
         this.host?.setBreath(state);
     }
 
-    setSessionPhase(type) {
+    setSessionPhase(type, progress = 0) {
         this.sessionPhase = type;
-        this.host?.setSessionPhase(type);
+        this.sessionProgress = progress;
+        this.host?.setSessionPhase(type, progress);
     }
 
     setFocus(focus) {
@@ -326,16 +333,16 @@ export class BreathStage {
 
     get quality() { return BREATH_QUALITY[this.qualityName]; }
 
-    resize() {
+    resize(redraw = true) {
         if (!this.renderer || !this.host) return;
         const width = this.container.clientWidth;
         const height = this.container.clientHeight;
         if (!width || !height) return;
-        const ratio = breathPixelRatio(this.quality, width, height, window.devicePixelRatio);
+        const ratio = breathPixelRatio(this.quality, width, height, window.devicePixelRatio) * this.bufferScale;
         this.renderer.setPixelRatio(ratio);
         this.renderer.setSize(width, height, false);
         this.host.setSize(width, height, height * ratio);
-        if (this.running && this.worldId && !this.swapping) this._draw(0);
+        if (redraw && this.running && this.worldId && !this.swapping) this._draw(0);
     }
 
     _requestFrame() {
@@ -369,10 +376,29 @@ export class BreathStage {
         this.frameId = null;
         if (!this.running || this.disposed || document.hidden) return;
         this._requestFrame();
-        if (!shouldRenderAtTargetFps(this.pacer, now, this._targetFps())) return;
+        const fps = this._targetFps();
+        if (!shouldRenderAtTargetFps(this.pacer, now, fps)) return;
         const delta = this.lastFrame === null ? 1 / 60 : Math.min((now - this.lastFrame) / 1000, 0.1);
+        if (this.backend === 'webgl2' && this.quality.frameInterval && this.worldId
+            && this.lastFrame !== null && !this.swapping && fps === SLOW_FPS) this._sampleCadence(delta);
         this.lastFrame = now;
         this._draw(delta);
+    }
+
+    // On slow WebGL2 phones reduce fragment cost only after sustained missed
+    // frames. Keep the scene, optics and native DOM type. Retain the adjustment
+    // for the stage's life to avoid oscillation and repeated target allocation.
+    _sampleCadence(delta) {
+        if (this.bufferScale <= 0.72) return;
+        this.sampleFrames += 1;
+        this.sampleSeconds += delta;
+        if (this.sampleSeconds < 6) return;
+        if (this.sampleFrames < this.sampleSeconds * 24) {
+            this.bufferScale = this.bufferScale === 1 ? 0.85 : 0.72;
+            this.resize(false);
+        }
+        this.sampleFrames = 0;
+        this.sampleSeconds = 0;
     }
 
     _draw(delta) {
@@ -387,7 +413,9 @@ export class BreathStage {
     }
 
     getDiagnostics() {
-        return { backend: this.backend, running: this.running, ...this.host?.getDiagnostics() };
+        return {
+            backend: this.backend, running: this.running, bufferScale: this.bufferScale, ...this.host?.getDiagnostics(),
+        };
     }
 
     dispose() {
