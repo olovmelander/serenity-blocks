@@ -9,10 +9,13 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    attribute, cameraPosition, color, cross, dFdx, dFdy, dot, float, fract, instancedBufferAttribute, mix, normalize,
+    attribute, cameraPosition, color, cross, dFdx, dFdy, dot, float, fract, instancedBufferAttribute, length, mix, normalize,
     normalWorld, positionGeometry,
     positionLocal, positionWorld, pow, saturate, sin, smoothstep, texture, uv, vec2, vec3, vec4,
 } from 'three/tsl';
+import {
+    BIRCH, MAPLE, OAK, leafColour, ramp,
+} from './fall-leaf-colour.js';
 import { FALL_BARK_SHEET_SIZE, fallBarkSheetOnce } from './fall-bark-sheet.js';
 import {
     FALL_FEATURE_TREES, FALL_GROVE_CEILING, createFallVisibilityTest, layoutFallGrove,
@@ -25,24 +28,13 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /** Autumn ramps per species, walked by `tone` from the deepest to the lightest colour. */
 const LEAF_RAMPS = Object.freeze({
-    maple: [0x5c0a08, 0xa8200a, 0xd0560c, 0xdc9416],
-    oak: [0x4a1c0a, 0x7c3a0c, 0xa8620f, 0xc08a1c],
-    birch: [0xb8780c, 0xd8a012, 0xe8c226, 0xdcd04a],
+    maple: MAPLE, oak: OAK, birch: BIRCH,
 });
 /** How far down its ramp the canopy slides at a full turn of play (the leaves in the air go further). */
 const CANOPY_TURN = 0.16;
 const FOLIAGE_SPECIES = Object.freeze({
     maple_spray: 'maple', maple_clump: 'maple', oak_spray: 'oak', birch_strand: 'birch',
 });
-
-function ramp(stops, t) {
-    const scaled = t.mul(stops.length - 1);
-    let result = color(stops[0]);
-    for (let i = 1; i < stops.length; i += 1) {
-        result = mix(result, color(stops[i]), smoothstep(i - 1, i, scaled));
-    }
-    return result;
-}
 
 /** The bark sheet as a texture: it repeats round and along every limb, mip-mapped for the far trees. */
 function barkSheetTexture({ data, width, height }) {
@@ -124,7 +116,7 @@ export class FallForest {
     }
 
     // -- bark ---------------------------------------------------------------------------
-    createBarkMaterial(species) {
+    createBarkMaterial(species, assetName) {
         const { light } = this;
         const material = this.own(new THREE.MeshBasicNodeMaterial({ fog: false }));
         material.name = species === 'birch' ? 'FallBirchBark' : 'FallOldBark';
@@ -186,7 +178,7 @@ export class FallForest {
             const cover = smoothstep(0.52, 0.82, paint.a.mul(1.1).mul(damp.mul(0.6).add(0.4)).add(damp.mul(0.22))
                 .add(here.b.mul(0.12))
                 .mul(here.a.mul(0.9).add(0.45)));
-            const cushion = mix(color(0x18240c), color(0x4a5c1e), here.g.mul(0.55).add(here.r.mul(0.45)));
+            const cushion = mix(color(0x203014), color(0x789030), here.g.mul(0.55).add(here.r.mul(0.45)));
             const crust = texture(sheet, st.mul(vec2(1, 0.37)).add(vec2(0.37, 0.11))).a;
             const lichen = smoothstep(0.66, 0.76, crust).mul(raised).mul(cover.oneMinus())
                 .mul(smoothstep(0.8, 2.4, above))
@@ -210,7 +202,30 @@ export class FallForest {
         const reliefX = dHdu.mul(dFdx(st.x)).add(dHdv.mul(dFdx(st.y)));
         const reliefY = dHdu.mul(dFdy(st.x)).add(dHdv.mul(dFdy(st.y)));
         const slope = r1.mul(reliefX).add(r2.mul(reliefY)).mul(area.sign());
-        const normal = normalize(smooth.mul(area.abs()).sub(slope.mul(depth)));
+        let normal = normalize(smooth.mul(area.abs()).sub(slope.mul(depth)));
+        const nearWood = assetName.startsWith('old-');
+        if (nearWood) {
+            // The bark UVs converge on the top of the stump. Sample across the grain
+            // in object metres here so the cut, moss and lichen all keep their scale.
+            const p = positionGeometry;
+            const grain = light.noise(p.xz.add(p.y.mul(0.74)).mul(0.54));
+            const fleck = light.noise(p.xy.add(p.z.mul(vec2(0.61, 0.84))).mul(2.6));
+            const growth = smoothstep(0.32, 0.85, smooth.y.mul(0.57).add(grain.r.mul(0.5)).add(fleck.b.mul(0.24)))
+                .mul(smoothstep(0.34, 0.79, grain.g.mul(0.48).add(grain.a.mul(0.32)).add(fleck.a.mul(0.35))));
+            const moss = mix(color(0x293918), color(0x97ac3a), grain.b.mul(0.4).add(fleck.a.mul(0.6)));
+            albedo = mix(albedo, moss, growth.mul(0.78)).mul(fleck.a.mul(0.69).add(0.62));
+            const cracked = smoothstep(0.54, 0.79, grain.b.mul(0.65).add(fleck.b.mul(0.35)));
+            albedo = mix(albedo, color(0xadb28a), cracked.mul(fleck.a).mul(0.5));
+            if (assetName === 'old-stump') {
+                const radius = length(p.xz.mul(vec2(1.05, 0.94)));
+                const rings = sin(radius.mul(97).add(grain.r.mul(3.1)).add(p.x.mul(4.2)));
+                const cut = smoothstep(0.36, 0.81, smooth.y).mul(float(1).sub(smoothstep(0.35, 0.62, radius)))
+                    .mul(smoothstep(0.53, 0.62, p.y));
+                const sapwood = mix(color(0x764127), color(0xc9894b), rings.mul(0.27).add(grain.g.mul(0.66)).add(0.1));
+                albedo = mix(albedo, sapwood, cut);
+                normal = normalize(mix(normal, smooth, cut.mul(0.94)));
+            }
+        }
         const view = normalize(cameraPosition.sub(world));
         const sun = light.sunlight();
         const facing = saturate(dot(normal, light.uSunDir));
@@ -219,7 +234,8 @@ export class FallForest {
             .mul(saturate(dot(view, light.uSunDir).negate().mul(0.6).add(0.55)));
         const occlusion = paint.b.mul(0.85).add(0.15).mul(float(1).sub(cavity.mul(0.6)));
         const lit = albedo.mul(light.uSunColor).mul(facing.mul(1.5).add(rim.mul(0.9))).mul(sun)
-            .add(albedo.mul(light.ambient(normal)).mul(occlusion).mul(1.25));
+            .add(albedo.mul(light.ambient(normal)).mul(occlusion).mul(nearWood ? 1.92 : 1.44))
+            .add(albedo.mul(light.uSkyLight).mul(nearWood ? 0.26 : 0.05));
         // fragmentNode, not colorNode: the shadow pass multiplies a caster's alpha by its
         // colorNode, which would sample the shadow map while it is being drawn.
         material.fragmentNode = vec4(light.haze(light.events.onBark(lit, { world, tree }), { world }), 1);
@@ -237,7 +253,7 @@ export class FallForest {
             const asset = this.assets.trees[name];
             const data = new Float32Array(trees.length * 4);
             this.treeAttribute = new THREE.InstancedBufferAttribute(data, 4);
-            const mesh = new THREE.InstancedMesh(asset.bark, this.createBarkMaterial(asset.species), trees.length);
+            const mesh = new THREE.InstancedMesh(asset.bark, this.createBarkMaterial(asset.species, name), trees.length);
             mesh.name = `FallBark ${name}`;
             trees.forEach((tree, index) => {
                 dummy.position.set(tree.x, tree.y, tree.z);
@@ -295,10 +311,12 @@ export class FallForest {
         // turns the whole canopy a little further (FallLight.uTurn): gold deepens toward rust.
         const tone = saturate(bent.w.add(crown.w.sub(0.5).mul(0.34)).add(paint.g.sub(0.5).mul(0.3))
             .add(crown.x.sub(0.5).mul(-0.22)).sub(light.uTurn.mul(CANOPY_TURN)));
-        const leaf = ramp(LEAF_RAMPS[species], tone);
-        const vein = smoothstep(0.02, 0.09, uv().x.sub(0.5).abs()).mul(0.14).add(0.86);
-        const albedo = mix(color(0x20140d), leaf.mul(vein), paint.a).mul(paint.b);
-        const glowing = pow(leaf, vec3(0.78)).mul(vec3(1.3, 1.08, 0.66));
+        // A slow patch of colour travels through the branches between larger changes of light.
+        const drift = sin(t.mul(0.133).add(tree.x.mul(0.45)).add(crown.z.mul(2.5))).mul(0.075);
+        const leaf = ramp(LEAF_RAMPS[species], saturate(tone.add(drift)));
+        const dyed = this.tier.twigs ? leafColour(leaf, paint.g) : leaf;
+        const albedo = mix(color(0x20140d), dyed, paint.a).mul(paint.b);
+        const glowing = pow(dyed.max(0), vec3(0.78)).mul(vec3(1.3, 1.08, 0.66));
 
         const sun = light.sunlight();
         const facing = dot(blade, light.uSunDir);
@@ -313,7 +331,7 @@ export class FallForest {
         const lit = front.add(back).mul(light.uSunColor).mul(sun)
             .add(albedo.mul(light.ambient(normal)).mul(occlusion).mul(1.5))
             // Light that has already passed through the crown warms the leaves it shades.
-            .add(glowing.mul(paint.a).mul(light.uSunColor).mul(crown.x.mul(0.05).add(0.022))
+            .add(glowing.mul(paint.a).mul(light.uSunColor).mul(crown.x.mul(0.074).add(0.018))
                 .mul(light.uWarmth.mul(0.9).add(1)));
         material.fragmentNode = vec4(light.haze(light.events.onFoliage(lit, { world, tree, glowing: glowing.mul(paint.a) }), { world }), 1);
         return material;
@@ -348,7 +366,15 @@ export class FallForest {
                     position.x += tree.x;
                     position.y += tree.y;
                     position.z += tree.z;
-                    const size = sites.scale[i] * tree.scale * grow;
+                    // Keep the low oak fork and the run down to the floor visible
+                    // through the hanging sprays. Feather the opening along the branch.
+                    let size = sites.scale[i] * tree.scale * grow;
+                    if (tree.asset === 'oak-hero' && position.z > -1.6) {
+                        const across = position.x / Math.max(1, 15 - position.z);
+                        const gap = THREE.MathUtils.smoothstep(across, 0.39, 0.59)
+                            * (1 - THREE.MathUtils.smoothstep(position.y, 4.9, 6.5));
+                        size *= 1 - gap * 0.85;
+                    }
                     if (visible(position.x, position.y, position.z, size * 1.2)) {
                         const key = `${asset.foliage}_${sites.variant[i] % variants}`;
                         if (!buckets.has(key)) {

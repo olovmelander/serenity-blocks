@@ -110,6 +110,7 @@ import {
 } from './galaxy-sky.js';
 import { createDisc } from './galaxy-disc.js';
 import { createStars } from './galaxy-stars.js';
+import { createStreams } from './galaxy-streams.js';
 import { createNurseries } from './galaxy-nurseries.js';
 import { JET_BURST_TRAVEL, createJet, createNucleus } from './galaxy-nucleus.js';
 import {
@@ -172,7 +173,7 @@ const TARGET_REFRESH = 2;
 /** The old halo round the galaxy: its core radius (light-units), how flat it is, its light. */
 const HALO_RADIUS = 30;
 const HALO_FLAT = 0.62;
-const HALO_GAIN = 0.06;
+const HALO_GAIN = 0.037;
 /** Seconds a run's end keeps the galaxy dark before it comes back by itself. */
 export const OVER_HOLD = 10;
 /** How much of its light the galaxy keeps through that dusk. */
@@ -182,7 +183,7 @@ const WIPE_KEYS = [['core', 'oldCore'], ['armInner', 'oldArmInner'], ['armOuter'
 
 const PARTS = [
     'sky', 'giants', 'jetFar', 'disc', 'stars', 'nurseries', 'novae', 'jetNear', 'nucleus', 'meteors', 'sparks',
-    'seeds', 'beams',
+    'seeds', 'beams', 'streams',
 ];
 
 export class GalaxyWorld {
@@ -381,6 +382,7 @@ export class GalaxyWorld {
         this.sparks?.reset();
         this.seeds?.reset();
         this.beams?.reset();
+        this.parts.streams?.reset();
         this.meteors?.reset();
         if (this.u) {
             for (let i = 0; i < LOCK_SLOTS; i++) this.u.lockA[i].value.set(0, 0, -100, 0);
@@ -429,6 +431,7 @@ export class GalaxyWorld {
         this.addPart('seeds', this.seeds);
         this.beams = createRowBeams(u);
         this.addPart('beams', this.beams);
+        this.addPart('streams', createStreams(u, tier));
 
         this.applyPalette(1);
         this.compose();
@@ -469,11 +472,12 @@ export class GalaxyWorld {
     setLayout(rects, aspect) {
         if (Number.isFinite(aspect) && aspect > 0 && aspect !== this.aspect) {
             this.aspect = aspect;
-            this.compose();
             this.updatePixelAngle();
         }
         this.layoutLive = Boolean(rects);
         this.layout = rects || fallbackLayout(this.aspect * 1000, 1000);
+        this.compose();
+        this.pose();
         this.targetsAt = -Infinity;
     }
 
@@ -560,7 +564,7 @@ export class GalaxyWorld {
     /** Hang the galaxy and its companion where the composition wants them for this aspect. */
     compose() {
         const { u } = this;
-        this.anchors = galaxyAnchors(this.aspect);
+        this.anchors = galaxyAnchors(this.aspect, this.layout);
         const a = this.anchors;
         const tanV = Math.tan((fovForAspect(this.aspect) * DEG) / 2);
         this.distance = GALAXY.radius / (a.radius * 2 * tanV);
@@ -660,7 +664,8 @@ export class GalaxyWorld {
 
     updateCamera(camera, sim) {
         const t = sim.time;
-        const calm = this.reducedMotion ? 0 : 1;
+        const compact = this.anchors.y < 0.15;
+        const calm = (this.reducedMotion ? 0 : 1) * (compact ? 0.32 : 1);
         // The impact, riding on the punch of play: under rapid locks the lens stays leaned in.
         const kick = this.kick + this.heat.punch * 0.25;
         const fov = fovForAspect(this.aspect) - kick * 0.45 * calm;
@@ -881,7 +886,7 @@ export class GalaxyWorld {
     }
 
     /** Send one seed from a world point into nursery `index`. Returns its landing time. */
-    sendSeed(index, from, rgb, amount) {
+    sendSeed(index, from, rgb, amount, fan = 0) {
         const site = this.plan.nurseries[index];
         if (!site || !this.seeds) return this.time;
         const to = this.nurseryWorld(index);
@@ -889,7 +894,7 @@ export class GalaxyWorld {
         const flight = this.reducedMotion ? 0.12 : SEED_FLIGHT * (0.8 + Math.min(1.1, dist / (this.distance * 1.1)));
         const land = this.time + flight;
         // The arc bows out of the disc's plane, toward the camera's side of it.
-        const bow = dist * 0.16;
+        const bow = dist * (0.16 + fan * (this.reducedMotion ? 0.04 : 0.17));
         this.seeds.launch({
             from,
             site,
@@ -1013,9 +1018,22 @@ export class GalaxyWorld {
             this.sendSeed(target, from, rgb, hardDrop ? 1.3 : 0.85);
             if (hardDrop) {
                 // Two more into its neighbours.
-                for (let k = 1; k <= 2; k++) {
-                    const other = this.pickTarget(side, wy, k);
-                    if (other >= 0 && other !== target) this.sendSeed(other, from, rgb, 0.6);
+                const taken = [target];
+                for (const fan of [-1, 1]) {
+                    // Fan the extra comets out over separate rows. In a narrow view
+                    // use the nearest remaining site, never double up on a landing.
+                    const list = side < 0 ? this.targets.left : this.targets.right;
+                    let best = Infinity;
+                    let other = -1;
+                    for (const site of list) {
+                        if (taken.includes(site.index)) continue;
+                        const miss = Math.abs(site.sy - (wy - fan * 0.19));
+                        if (miss < best) { other = site.index; best = miss; }
+                    }
+                    if (other >= 0) {
+                        taken.push(other);
+                        this.sendSeed(other, from, rgb, 0.6, fan);
+                    }
                 }
             }
         }
@@ -1063,6 +1081,13 @@ export class GalaxyWorld {
         rgb = rgb.map((c) => (c / peak) * 0.9 + 0.1);
         const strength = Math.min(1.9, (0.6 + 0.15 * n + (quad ? 0.25 : 0)) * (1 + 0.15 * deep));
         const birth = quad ? this.time + HUSH_HOLD : this.time;
+        const { streams } = this.parts;
+        const reduced = this.reducedMotion;
+        if (quad) streams.fire('quad', birth, { reduced });
+        else if (!twist && !deep) streams.fire(['single', 'double', 'triple'][n - 1], birth, { reduced });
+        if (twist) streams.fire('twist', birth, { reduced });
+        if (deep) streams.fire('cascade', birth, { step: depth, reduced, hue: rgb });
+        if (perfect) streams.fire('crown', birth, { reduced });
         const { fever } = this.heat;
 
         // ── The wave leaves the nucleus: wider for an eruption, a deeper wave, a fever ──
@@ -1134,7 +1159,7 @@ export class GalaxyWorld {
             // The galaxy holds its breath and winds up; then the nucleus erupts. From cold it
             // holds it fully; the hotter play already runs, the more it only inhales.
             this.hushUntil = this.time + HUSH_HOLD;
-            this.hushDepth = 1 - 0.85 * this.heat.level;
+            this.hushDepth = (1 - 0.85 * this.heat.level) * flashScale();
             const amountSurge = perfect ? 1.3 : 1;
             const pending = this.pendingSurge;
             if (pending.time === Infinity) this.pendingSurge = { time: birth, amount: amountSurge, storm };
@@ -1209,6 +1234,7 @@ export class GalaxyWorld {
      * clear in the row), and two knots chase the clear's own burst up the jets.
      */
     onBackToBack(at) {
+        this.parts.streams.fire('bridge', at, { reduced: this.reducedMotion });
         const run = Math.max(1, this.b2bRun);
         this.wakeSwell.hit(0.7 + 0.25 * Math.min(3, run - 1), at);
         // Its own ring crosses the sky from where it stands, to meet the galaxy's.
@@ -1229,6 +1255,7 @@ export class GalaxyWorld {
         if (!u) return;
         const t = this.time;
         this.crownSwell.hit(1, t);
+        this.parts.streams.fire('crown', t, { reduced: this.reducedMotion });
         this.wakeSwell.hit(1, t);
         this.crownGain = flashScale();
         u.crownWave.value.set(t, this.crownGain);
@@ -1253,6 +1280,7 @@ export class GalaxyWorld {
     /** A twist that cleared nothing: the arms turn a little, a faint ring, a knot up the jets. */
     onSpin() {
         if (!this.u) return;
+        this.parts.streams.fire('spin', this.time, { reduced: this.reducedMotion });
         this.twistVelocity += 1.4;
         this.pulse(this.time, {
             span: -0.9, arm: this.counts.locks % 2 ? 1 : -1, strength: 0.55, rgb: this.twistTone(), width: 0.1,
@@ -1328,6 +1356,9 @@ export class GalaxyWorld {
             if (this.u) {
                 WIPE_KEYS.forEach(([now, old]) => this.u[old].value.copy(this.u[now].value));
                 this.wipeAt = this.time;
+                this.parts.streams.fire('level', this.time, {
+                    reduced: this.reducedMotion, hue: paletteAt(this.palettePhase(), this._target).armOuter,
+                });
                 this.paletteStep = nearestStep(this.paletteStep, this.level - 1, GALAXY_PALETTES.length);
             }
             this.storm = Math.max(this.storm, 0.75);
@@ -1423,6 +1454,7 @@ export class GalaxyWorld {
             nurseryPosition({ radius, offset, y: site.y }, u.winding.value, this._local);
             this.ring(this._local[0], this._local[2], h.time + 0.25, 0.42, rgb, 0.85);
         } else if (h.kind === 'ripple') {
+            if (!this.reducedMotion) this.parts.streams.fire('tide', h.time, { hue: p.nursery });
             // A ripple of star formation runs slowly down one arm.
             this.pulse(h.time, {
                 span: 5.5, arm: h.a < 0.5 ? 1 : -1, strength: 0.5, rgb: p.nursery, width: 0.17,
@@ -1432,8 +1464,8 @@ export class GalaxyWorld {
                 n: Math.min(Math.round(this.meteors.count * 0.5), 4 + Math.floor(h.a * 3)),
                 time: h.time,
                 rgb: p.nucleus,
-                stagger: 3.2,
-                size: 2.1,
+                stagger: 2.25,
+                size: 2.55,
             });
         } else if (h.kind === 'stir') {
             // The nucleus stirs: a knot of light up both jets, its rays swell.
@@ -1442,7 +1474,7 @@ export class GalaxyWorld {
             this.surge = Math.max(this.surge, 0.1);
         } else if (h.kind === 'flash') {
             // A flash in the companion, far off.
-            this.wakeSwell.hit(0.5, h.time);
+            this.wakeSwell.hit((this.reducedMotion ? 0.45 : 0.96) * flashScale(), h.time);
         }
         this.counts.happenings += 1;
     }
@@ -1455,6 +1487,7 @@ export class GalaxyWorld {
     onGameOver() {
         this.over = true;
         this.overAt = this.time;
+        this.parts.streams?.fire('dusk', this.time, { reduced: this.reducedMotion });
     }
 
     /** A new run: if the galaxy was dark it re-ignites, a wave and both arms out from the nucleus. */
@@ -1463,6 +1496,7 @@ export class GalaxyWorld {
         this.over = false;
         if (!this.u || !this.nurseries) return;
         const rgb = [...STARFIRE];
+        this.parts.streams.fire('dawn', this.time, { reduced: this.reducedMotion });
         this.wave(this.time, 2, 1.0, 0.8, rgb);
         this.pulse(this.time, {
             span: 1.3, strength: 1.0, rgb, width: 0.16,
@@ -1603,6 +1637,7 @@ export class GalaxyWorld {
         } else this.meteorDebt = 0;
 
         this.pose();
+        this.parts.streams.update(t, this.reducedMotion);
         if (this.nurseries) {
             const applied = this.nurseries.update(t);
             if (applied.length) this.answer(applied);
@@ -1684,7 +1719,7 @@ export class GalaxyWorld {
             this.nucleus.uniforms.glare.value.set(
                 0.5 + this.power * 1.0 + this.surge * 1.3 + flash * 1.5
                     + 0.1 * warmK + 0.15 * hotK + 0.3 * fever + crown * 1.0,
-                this.power * this.power * 0.4 + this.surge * 0.8 + flash * 0.6
+                0.085 * night + this.power * this.power * 0.38 + this.surge * 0.58 + flash * 0.42
                     + 0.2 * hotK + 0.35 * fever + crown * 0.6,
             );
         }
@@ -1712,7 +1747,7 @@ export class GalaxyWorld {
         const post = this._post;
         post.flash = flash;
         post.kick = this.kick + heat.punch * 0.25;
-        const rays = 0.04 + this.power * 0.14 + this.surge * 0.25 + swell * 0.1
+        const rays = 0.04 + this.power * 0.11 + this.surge * 0.16 + swell * 0.08
             + 0.02 * warmK + 0.04 * hotK + 0.08 * fever + crown * 0.12;
         post.rays = hush ? rays + (0.02 - rays) * this.hushDepth : rays;
         post.bloomBoost = this.surge * 0.12 + swell * 0.1 + 0.04 * fever + crown * 0.1;

@@ -286,10 +286,17 @@ describe('blood moon under Reduce flashing effects', () => {
         runtime.update(2, 1 / 60);
         runtime.cue(kind, { lineCount: 4 });
         for (let i = 1; i <= Math.round(age * 60); i++) runtime.update(2 + i / 60, 1 / 60);
-        const { eventLight, ripples } = runtime.getDiagnostics();
+        const { eventLight, ripples, accents } = runtime.getDiagnostics();
         runtime.dispose();
-        return { ...eventLight, ripples };
+        return { ...eventLight, ripples, accents };
     }
+
+    it.each(['garbage', 'counter', 'levelUp', 'gameOver'])('dims %s under Reduce flashing', async (kind) => {
+        const full = await lightAfter(false, kind, 0.6);
+        const held = await lightAfter(true, kind, 0.6);
+        expect(Math.max(...full.accents)).toBeGreaterThan(0.3);
+        expect(Math.max(...held.accents)).toBeLessThan(Math.max(...full.accents) * 0.1);
+    });
 
     const flareCases = [['quad', 0.05], ['perfectClear', 0.6]];
     it.each(flareCases)('holds the %s flare under a tenth at %ss, with its ripples', async (kind, age) => {

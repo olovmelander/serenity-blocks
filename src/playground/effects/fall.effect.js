@@ -25,7 +25,7 @@ export function create({
     const quality = params.get('quality') || 'High';
     // ?level=<n> sets the level the grove stands on: every level is one light on (quiet afternoon,
     // amber hour, rose dusk, blue mist, bright October, and round again). The clock turns the
-    // lights too, so ?t= past 38 s shows one melting into the next (fall-moods.js).
+    // lights too, so ?t= past 31 s shows one melting into the next (fall-moods.js).
     const rawLevel = Number(params.get('level') ?? 1);
     const level = Number.isFinite(rawLevel) ? Math.max(1, Math.round(rawLevel)) : 1;
     // ?msaa=<n> overrides the scene pass's samples (the theme's own: 4 from High up, else 0 + FXAA).
@@ -40,7 +40,7 @@ export function create({
     const squirrel = params.get('squirrel') !== '0';
     const squirrelSeed = Number(params.get('squirrelSeed') ?? 271);
     // (Also 'any': drawn from the seed, as in the game; and 'crown-oak', 'ground-oak', 'stump', 'windfall', 'bough'.)
-    const squirrelStart = ['ground', 'any', 'crown-oak', 'ground-oak', 'stump', 'windfall', 'bough']
+    const squirrelStart = ['visit', 'ground', 'any', 'crown-oak', 'ground-oak', 'stump', 'windfall', 'bough']
         .includes(params.get('squirrelStart')) ? params.get('squirrelStart') : 'crown';
     // ?squirrelPlan=snack,climb,peek: its routines, in that order, before it chooses for itself.
     const squirrelScript = (params.get('squirrelPlan') || '').split(',').map((bit) => bit.trim()).filter(Boolean);

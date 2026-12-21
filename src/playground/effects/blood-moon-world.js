@@ -43,8 +43,8 @@ const TAU = Math.PI * 2;
 export const WORLD = Object.freeze({
     eyeHeight: 1.15,
     fov: 42,
-    cell: 1.45,
-    ridge: 0.09,
+    cell: 1.23,
+    ridge: 0.068,
     /** Moon radiance per unit of lunarLight at exposure 1 (totality reads at about 1). */
     moonK: 175,
     /** Ground light per unit of the moon's mean light at exposure 1. */
@@ -67,7 +67,7 @@ export const lunarLight = Fn(([s]) => {
     return red.mul(umbral).add(sun.mul(f)).add(c3(LUNAR_COLOURS.turquoise).mul(band));
 }).setLayout({ name: 'bmLunarLight', type: 'vec3', inputs: [{ name: 's', type: 'float' }] });
 
-// The stars wheel about this (tilted) pole: a degree every four minutes.
+// The sky swings about this tilted pole on top of a slow sidereal drift.
 const STAR_POLE = new THREE.Vector3(-0.35, 0.6, 0.72).normalize();
 
 /**
@@ -94,9 +94,11 @@ export function createWorldMaterial(U, maps, tier) {
         const fp = max(length(fwidth(P)), 1e-4).toVar();
         const near = float(1).sub(smoothstep(0.12, 0.3, fp)).toVar();
 
-        const cell = mineralRim(texture(maps.salt, P.div(WORLD.cell * 12))).toVar();
+        const saltAt = P.div(WORLD.cell * 12).toVar();
+        const cell = mineralRim(texture(maps.salt, saltAt)).toVar();
         const rimM = cell.x.mul(WORLD.cell).toVar();
-        const w = float(WORLD.ridge);
+        const w = U.tide.y.mul(-0.38).add(1.18).mul(WORLD.ridge).mul(cell.w.mul(0.55).add(0.72))
+            .toVar();
         // A rim is a low rounded bank of salt that tapers into the water on both sides.
         const sharp = float(1).sub(smoothstep(w.mul(0.3).sub(fp.mul(0.5)), w.add(fp.mul(0.5)), rimM));
         // Far off the rims sink below the film: the flat becomes a perfect mirror at the horizon.
@@ -104,7 +106,7 @@ export function createWorldMaterial(U, maps, tier) {
         // Each polygon holds its own depth of water: some show more salt through it than others.
         const depth = mix(float(1), cell.w.mul(0.9).add(0.55), near).toVar();
         // A rim's flanks face away from its crest, toward each cell's middle.
-        const flank = clamp(rimM.div(w), 0, 1).mul(0.55).mul(near);
+        const flank = clamp(rimM.div(w), 0, 1).mul(0.86).mul(near);
         const crustNormal = normalize(vec3(cell.y.mul(flank).negate(), 1, cell.z.mul(flank).negate())).toVar();
 
         // ── The film of water: a breath of wind, and the rings the game drops on it ──
@@ -143,10 +145,10 @@ export function createWorldMaterial(U, maps, tier) {
         const el = d.y.div(level).toVar();
         const az = atan(d.x, d.z.negate()).toVar();
         const high = clamp(d.y, 0, 1).toVar();
-        const zenith = mix(vec3(0.0058, 0.0027, 0.009), vec3(0.005, 0.009, 0.024), U.nightAir.z);
-        const horizon = mix(vec3(0.067, 0.012, 0.026), vec3(0.032, 0.019, 0.042), U.nightAir.z);
+        const zenith = mix(vec3(0.0025, 0.0016, 0.006), vec3(0.002, 0.004, 0.018), U.nightAir.z);
+        const horizon = mix(vec3(0.068, 0.004, 0.014), vec3(0.018, 0.013, 0.051), U.nightAir.z);
         const toMoon = dot(d, U.moonDir).toVar();
-        const air = mix(horizon, zenith, smoothstep(0, 0.55, high).pow(0.7)).mul(U.exposure).toVar();
+        const air = mix(horizon, zenith, smoothstep(0, 0.46, high).pow(0.62)).mul(U.exposure).toVar();
         const atmosphere = nightAtmosphere(U, maps.clouds, az, el, toMoon, tier.starLayers > 1);
         air.addAssign(atmosphere.light);
         // Moonlit air: the moon's light scattered blue-first, strongest toward it and low down.
@@ -154,14 +156,17 @@ export function createWorldMaterial(U, maps, tier) {
             .mul(exp(toMoon.sub(1).mul(2.2)).mul(0.7).add(0.3))
             .mul(float(1).sub(high.mul(0.55))));
         // A low band of airglow, warmest under the moon; it warms as play heats.
-        air.addAssign(vec3(0.024, 0.006, 0.008).mul(exp(abs(el).mul(-30))).mul(U.exposure)
-            .mul(exp(toMoon.sub(1).mul(1.4)).mul(0.6).add(0.4))
-            .mul(U.bloodSky.mul(1.2).add(1)));
+        const emberBand = exp(abs(el).mul(-17)).mul(U.exposure)
+            .mul(exp(toMoon.sub(1).mul(5.4)).mul(0.77).add(0.23))
+            .mul(U.bloodSky.mul(0.65).add(U.nightAir.x).add(0.52))
+            .toVar();
+        air.addAssign(vec3(0.31, 0.026, 0.021).mul(emberBand));
+        air.addAssign(vec3(0.22, 0.096, 0.043).mul(U.accents.z).mul(exp(high.mul(-8))));
         // The blood-red sky: a crimson glow spreading round the moon and low along the range.
         air.addAssign(vec3(0.06, 0.0026, 0.0052).mul(U.bloodSky).mul(U.exposure)
             .mul(exp(toMoon.sub(1).mul(11)).mul(0.75).add(exp(abs(el).mul(-12)).mul(0.22))));
 
-        const range = mountainRange(U, maps.range, az, el, air);
+        const range = mountainRange(U, maps.range, az, el, air, atmosphere.mist);
         const mountains = range.colour;
         const land = range.coverage.toVar();
 
@@ -175,6 +180,7 @@ export function createWorldMaterial(U, maps, tier) {
         if (tier.starLayers > 1) stars.addAssign(starField(q, U, true));
         stars.addAssign(galacticRift(q, maps.galaxy, U));
         night.addAssign(stars.mul(U.starGain).mul(U.nightAir.w).mul(atmosphere.transmission)
+            .mul(float(1).sub(U.accents.w.mul(0.85)))
             .mul(smoothstep(-0.012, 0.12, el)));
 
         // A meteor (blood-moon-meteors.js): a stretch of a great circle, a hot head and a trail
@@ -225,29 +231,39 @@ export function createWorldMaterial(U, maps, tier) {
             ).toVar();
             const lod = max(pxR.mul(tier.surfaceSize / TAU).div(max(z, 0.12)), 1).log2().toVar();
             const rock = texture(maps.moon, lunarUv).level(lod).r.toVar();
+            // Separate crater ejecta from the broad maria even when a large
+            // moon magnifies the source. Never sharpen the compressed limb.
+            if (tier.surfaceSize >= 1024) {
+                const low = texture(maps.moon, lunarUv).level(lod.add(2.2)).r;
+                rock.addAssign(clamp(rock.sub(low), -0.13, 0.13).mul(z).mul(0.78));
+            }
             const relief = texture(maps.relief, lunarUv).level(lod).xyz.mul(2).sub(1).toVar();
             const tangent = normalize(vec3(n.z.add(0.00001), 0, n.x.negate())).toVar();
             const bitangent = cross(n, tangent);
             const surface = normalize(tangent.mul(relief.x).add(bitangent.mul(relief.y)).add(n.mul(relief.z)));
-            const key = normalize(vec3(-0.56, 0.63, 0.53));
-            const raking = clamp(dot(surface, key).sub(dot(n, key)).mul(1.65).add(1), 0.55, 1.5);
+            const key = normalize(vec3(U.shadow.x.mul(-0.38).sub(0.35), 0.72, 0.46));
+            const raking = clamp(dot(surface, key).sub(dot(n, key)).mul(2.1).add(1), 0.54, 1.63);
             // Preserve the dark basalt seas against brighter ejecta in the highlands.
-            const albedo = max(rock.sub(0.055), 0.015).pow(1.16).mul(2.32).toVar();
+            const albedo = max(rock.sub(0.063), 0.015).pow(1.24).mul(2.66).toVar();
             const lit = lunarLight(length(pc.sub(U.shadow)));
             const limb = float(1).sub(z).toVar();
-            const shade = z.mul(0.25).add(0.79).mul(raking);
-            const red = lit.mul(albedo).mul(shade).mul(U.moonGain);
+            const shade = z.mul(0.45).add(0.64).mul(raking);
+            const basalt = mix(vec3(0.73, 0.38, 0.64), vec3(1.06, 0.92, 0.88), smoothstep(0.20, 0.50, rock));
+            const red = lit.mul(albedo).mul(shade).mul(U.moonGain).mul(basalt);
             const exposed = smoothstep(-0.3, 0.92, pc.y.sub(pc.x.mul(0.45)));
-            const copper = vec3(1.0, 0.36, 0.13).mul(limb.pow(5)).mul(exposed).mul(U.exposure.mul(0.25));
+            const copper = vec3(1.0, 0.33, 0.12).mul(limb.pow(5)).mul(exposed.mul(0.93).add(0.07))
+                .mul(U.exposure.mul(1.25));
             const heat = vec3(0.30, 0.012, 0.018).mul(U.blood.mul(U.exposure)).mul(albedo)
                 .mul(limb.mul(limb).add(0.18));
-            moon.assign(red.add(copper).add(heat).mul(atmosphere.transmission).add(atmosphere.light.mul(0.20)));
+            moon.assign(red.add(copper).add(heat).mul(atmosphere.transmission).add(atmosphere.light.mul(0.42)));
         });
         // The aureole: the moon's light scattered in our own air, close round its limb.
         const rim = max(r.sub(1), 0).toVar();
-        const aureole = U.moonLight.mul(WORLD.moonK).mul(exp(rim.mul(-6.4)).mul(0.12)
-            .add(exp(rim.mul(-1.35)).mul(0.037)).add(exp(rim.mul(-0.43)).mul(0.005)))
-            .mul(U.corona.mul(2.2).add(1))
+        const exposedLimb = smoothstep(-0.48, 1.1, mp.y.sub(mp.x.mul(0.38)));
+        const aureole = U.moonLight.mul(WORLD.moonK).mul(exp(rim.mul(-6.4)).mul(0.27)
+            .add(exp(rim.mul(-1.35)).mul(0.069)).add(exp(rim.mul(-0.43)).mul(0.005))
+            .add(exp(rim.mul(-61)).mul(exposedLimb).mul(0.68)))
+            .mul(U.corona.mul(1.8).add(1))
             .mul(step(0, toMoon));
 
         const sky = mix(night, mountains, land).add(aureole).toVar();
@@ -256,17 +272,36 @@ export function createWorldMaterial(U, maps, tier) {
         If(U.volcanoHeat.greaterThan(0.002), () => {
             const across = az.sub(U.volcanoAz).div(U.volcanoWidth).toVar();
             // The ember sits in the crater's notch, on the lip; the plume rises from it.
-            const crater = exp(across.div(0.045).pow2().negate())
-                .mul(exp(el.sub(U.volcanoHeight.mul(0.99)).div(U.volcanoHeight.mul(0.04)).pow2().negate()));
+            const lip = el.div(U.volcanoHeight).sub(1).toVar();
+            const crater = exp(across.div(0.063).pow2().negate())
+                .mul(exp(lip.div(0.056).pow2().negate()));
+            const spill = exp(across.sub(sin(lip.mul(7)).mul(-0.027)).mul(8).pow2().negate())
+                .mul(exp(abs(lip).mul(-5.3))).mul(land);
             const rise = max(el.sub(U.volcanoHeight.mul(1.01)), 0).div(U.volcanoHeight).toVar();
-            const plume = exp(across.sub(rise.mul(0.5)).div(rise.mul(0.35).add(0.04)).pow2().negate())
-                .mul(exp(rise.mul(-1.6))).mul(smoothstep(0, 0.04, rise));
-            sky.addAssign(vec3(1, 0.08, 0.02).mul(crater.mul(0.9)).add(vec3(0.55, 0.06, 0.035).mul(plume.mul(0.22)))
+            const ash = texture(maps.clouds, vec2(across.mul(0.5), rise.mul(0.64).sub(U.time.mul(0.14)))).level(1).r;
+            const plume = exp(across.sub(rise.mul(0.34)).add(ash.mul(0.19))
+                .div(rise.mul(0.38).add(0.058)).pow2()
+                .negate())
+                .mul(exp(rise.mul(-1.48))).mul(smoothstep(0, 0.04, rise)).mul(ash.mul(4.5).add(0.43));
+            sky.addAssign(vec3(1, 0.18, 0.025).mul(crater.mul(2.8)).add(vec3(0.77, 0.08, 0.032).mul(plume.mul(0.52)))
+                .add(vec3(0.91, 0.045, 0.009).mul(spill))
                 .mul(U.volcanoHeat)
                 .mul(U.exposure.mul(0.6).add(0.4))
                 .mul(step(0, d.y)));
         });
         sky.assign(mix(sky, moon, disc.mul(float(1).sub(land))));
+        // The glancing sun on a perfect clear. Work in the same angular
+        // plane as the disc so its point of light fractures on the waves.
+        If(U.diamond.greaterThan(0.002), () => {
+            const bead = mp.add(U.shadow.div(max(length(U.shadow), 0.01))).toVar();
+            const distance = length(bead).toVar();
+            const rays = exp(abs(bead.y.sub(bead.x.mul(0.23))).mul(-64))
+                .add(exp(abs(bead.x.add(bead.y.mul(0.23))).mul(-106)).mul(0.54));
+            const glint = exp(distance.mul(-5.2)).mul(1.2).add(exp(distance.mul(-23)).mul(9))
+                .add(rays.mul(exp(distance.mul(-2))).mul(1.45));
+            sky.addAssign(vec3(1.0, 0.79, 0.54).mul(glint).mul(U.diamond));
+        });
+        sky.mulAssign(mix(vec3(1), vec3(0.24, 0.32, 0.65), U.accents.w));
 
         // ── The flat: crust lit by the moon, water mirroring the sky ──
         const L = U.moonDir;
@@ -284,23 +319,36 @@ export function createWorldMaterial(U, maps, tier) {
         // Salt shows through the shallow film beside each rim.
         const shallow = exp(rimM.sub(w).div(w.mul(1.4)).pow2().negate()).mul(near).mul(0.9).add(0.45);
         const bed = salt.mul(0.45).mul(shallow).mul(depth).mul(groundLight.mul(L.y.mul(0.7)).add(ambient));
-        const water = sky.mul(fresnel).add(bed.mul(float(1).sub(fresnel)));
+        const water = sky.mul(fresnel).mul(mix(0.81, 1, disc)).add(bed.mul(float(1).sub(fresnel)));
         const crustShare = crust.mul(float(1).sub(min(ringLight, 1).mul(0.3)));
         const flatColour = mix(water, crustLit, crustShare).toVar();
         If(ground, () => {
-            flatColour.addAssign(saltVeins(U, rimM, w, fp, cell, near, groundLight, ringLight));
+            flatColour.addAssign(saltVeins(
+                U,
+                rimM,
+                w,
+                fp,
+                cell,
+                near,
+                groundLight,
+                ringLight,
+                saltAt,
+                maps.salt,
+                tier.waterWaves > 1,
+            ));
             flatColour.addAssign(lunarRoad(U, P, fp, mp, crust, near));
         });
         // A ring's crests catch the moon: red in totality, silver when the sliver shows. Where
         // many rings cross, the crests saturate instead of summing into a sheet of light.
         const crests = ringLight.sub(max(ringLight.sub(0.8), 0).mul(0.75));
-        flatColour.addAssign(U.moonLight.mul(WORLD.moonK * 0.4).add(vec3(0.03, 0.002, 0.003).mul(U.exposure))
+        flatColour.addAssign(U.moonLight.mul(WORLD.moonK * 0.47).add(vec3(0.043, 0.006, 0.005).mul(U.exposure))
             .mul(crests));
         // At the far shore the film and its reflection meet the mountains themselves.
         const haze = float(1).sub(exp(t.mul(-0.00018)));
         flatColour.assign(mix(flatColour, sky, haze.mul(0.5)));
 
-        return select(ground, flatColour, sky);
+        const vignette = float(1).sub(smoothstep(0.56, 2.1, dot(ndc, ndc)).mul(0.36));
+        return select(ground, flatColour, sky).mul(vignette);
     })();
     return material;
 }

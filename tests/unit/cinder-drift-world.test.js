@@ -2,6 +2,7 @@ import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
 import * as THREE from 'three/webgpu';
+import { holdFlashing } from '../../src/utils/photosensitivity.js';
 import {
     CINDER_DRIFT_PARTS, CinderDriftWorld, FOUNTAINS_FOR_LINES, REST_RIG, SURGE_COOL, fovForAspect,
 } from '../../src/themes/cinder-drift/cinder-drift-world.js';
@@ -2098,6 +2099,109 @@ describe('cinder drift world: time', () => {
         // The lake has all but forgotten the run: what is left is its own slow bubbling.
         expect(world.getState().heat).toBeLessThan(heat * 0.5);
         world.dispose();
+    });
+});
+
+describe('cinder drift: moonlight and molten threads', () => {
+    it('changes the sky and the current within a single fire, reproducibly on seek', () => {
+        const { world, camera } = makeWorld();
+        const sample = (t) => {
+            world.seek(t);
+            freeze(world, camera);
+            return [...world.u.night.value.toArray(), ...world.u.tide.value.toArray()];
+        };
+        const first = sample(10);
+        const second = sample(23);
+        expect(second[0]).not.toBeCloseTo(first[0], 2);
+        expect(second[1]).not.toBeCloseTo(first[1], 2);
+        expect(second[4]).not.toBeCloseTo(first[4], 2);
+        expect(sample(10)).toEqual(first);
+        world.dispose();
+    });
+
+    it('uses crossed paths for a double and a staggered outward fan for a triple', () => {
+        const { world } = makeWorld();
+        const pair = vi.spyOn(world.falls, 'fountain');
+        world.onClear({ lines: 2 });
+        const left = pair.mock.calls.map(([spec]) => spec).filter((spec) => spec.x < 0);
+        expect(left).toHaveLength(2);
+        expect(left[0].x).toBeGreaterThan(left[1].x);
+        expect(left[0].x + left[0].travel).toBeLessThan(left[1].x + left[1].travel);
+        pair.mockClear();
+        world.onClear({ lines: 3 });
+        const fan = pair.mock.calls.map(([spec]) => spec).filter((spec) => spec.x < 0);
+        expect(fan).toHaveLength(3);
+        expect(fan[0].travel).toBeLessThan(0);
+        expect(fan[2].travel).toBeLessThan(fan[0].travel);
+        expect(fan[2].time).toBeGreaterThan(fan[0].time);
+        expect(fan[2].height).toBeGreaterThan(fan[0].height);
+        world.dispose();
+    });
+
+    it('keeps the tails in one bounded pool through overlapping volleys and clears it on a new run', () => {
+        const { world, camera } = makeWorld('Low');
+        const { geometry } = world.trails;
+        const buffer = instanced(world.trails, 'aArc');
+        const capacity = buffer.length / 4;
+        expect(geometry.instanceCount).toBe(1);
+        world.onLock({ u: 0.1 });
+        expect(geometry.instanceCount).toBe(1);
+        world.onLock({ u: 0.3, hardDrop: true });
+        expect(geometry.instanceCount).toBeGreaterThan(1);
+        for (let i = 0; i < 6; i++) world.onClear({ lines: 4, perfect: true, cascade: 3 });
+        expect(instanced(world.trails, 'aArc')).toBe(buffer);
+        expect(geometry.instanceCount).toBe(capacity);
+        expect(buffer.every(Number.isFinite)).toBe(true);
+        run(world, camera, 1);
+        expect(world.u.tide.value.z).toBeGreaterThan(0);
+        world.resetSession({ cooling: true });
+        expect(geometry.instanceCount).toBe(1);
+        expect(instanced(world.trails, 'aSpark').every((v) => v === 0)).toBe(true);
+        run(world, camera, 1);
+        expect(world.u.tide.value.y).toBeGreaterThan(0);
+        expect(world.u.tide.value.z).toBe(0);
+        world.cancelResultsLight();
+        freeze(world, camera);
+        expect(world.u.tide.value.y).toBe(0);
+        world.dispose();
+    });
+
+    it('separates silent palette steps, reduced motion and reduced flashes', () => {
+        const { world, camera } = makeWorld('Low');
+        const { geometry } = world.trails;
+        world.levelUp(2, { silent: true });
+        freeze(world, camera);
+        expect(geometry.instanceCount).toBe(1);
+        expect(world.u.tide.value.w).toBe(0);
+        const fire = (still) => {
+            world.setReducedMotion(still);
+            world.seek(10);
+            world.levelUp(2);
+            run(world, camera, 0.6);
+            return {
+                count: geometry.instanceCount,
+                light: world.u.tide.value.w,
+                amplitude: instanced(world.trails, 'aSpark')[2],
+                haze: world.getPostState().haze,
+            };
+        };
+        try {
+            const full = fire(false);
+            expect(full.count).toBeGreaterThan(1);
+            const still = fire(true);
+            expect(still.count).toBeLessThan(full.count);
+            expect(still.haze).toBeLessThan(full.haze);
+            holdFlashing(true);
+            const subdued = fire(false);
+            expect(subdued.count).toBe(full.count);
+            expect(subdued.amplitude).toBeLessThan(full.amplitude);
+            expect(subdued.light).toBeLessThan(full.light);
+            run(world, camera, 3);
+            expect(world.u.tide.value.w).toBe(0);
+        } finally {
+            holdFlashing(false);
+            world.dispose();
+        }
     });
 });
 

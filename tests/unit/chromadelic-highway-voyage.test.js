@@ -58,8 +58,12 @@ describe('chromadelic highway cosmic voyage', () => {
         expect(heart.coreWarmth).toBeGreaterThan(start.coreWarmth + 0.4);
     });
 
-    it('advances smoothly along the independent 73 s clock', () => {
+    it('starts shifting the two cloud banks during the first twenty seconds', () => {
         const s0 = sectorAt(sectorPhase(0));
+        const early = sectorAt(sectorPhase(20));
+        expect(early.blend).toBeGreaterThan(0.1);
+        expect(early.coolAccent).not.toEqual(s0.coolAccent);
+        expect(early.warmAccent).not.toEqual(s0.warmAccent);
         const s1 = sectorAt(sectorPhase(SECTOR_PERIOD + 10));
         expect(s0.name).toBe('velvet-rift');
         expect(s1.name).toBe('aurora-slipstream');
@@ -161,11 +165,70 @@ describe('chromadelic highway distinct event choreography', () => {
         world.update({ time, delta }, camera);
     };
 
+    it('keeps the clear count visible in the number of spark streams, including after a seek', () => {
+        const { world } = makeWorld();
+        try {
+            const { geometry } = world.sparks.mesh;
+            const light = geometry.getAttribute('sparkLight');
+            const paths = geometry.getAttribute('pathStart');
+            for (let n = 1; n <= 4; n++) {
+                world.seek(10);
+                world.onLineClear(n);
+                const streams = [new Set(), new Set()];
+                for (let i = 0; i < geometry.instanceCount; i++) {
+                    if (light.getW(i) > 0) {
+                        const side = paths.getX(i) < 0 ? 0 : 1;
+                        streams[side].add([light.getX(i), light.getY(i), light.getZ(i)].join(','));
+                    }
+                }
+                expect(streams.map((set) => set.size)).toEqual([n, n]);
+            }
+            const sample = light.data.array.slice();
+            world.seek(10);
+            world.onLineClear(4);
+            expect(light.data.array).toEqual(sample);
+        } finally {
+            world.dispose();
+        }
+    });
+
+    it('bounds rapid overlapping effects, protects the finale and clears embers on restart', () => {
+        const { world, camera } = makeWorld();
+        try {
+            const { geometry } = world.sparks.mesh;
+            const { data } = geometry.getAttribute('pathStart');
+            world.onHardDrop();
+            world.onPieceLock(null, { visible: false });
+            expect(geometry.instanceCount).toBe(1);
+            world.onPerfectClear();
+            const last = data.array.slice(-data.stride);
+            expect(last[11]).toBeGreaterThan(0);
+            for (let i = 1; i <= 20; i++) {
+                world.onLineClear((i % 4) + 1);
+                tick(world, camera, 10 + i * 0.02);
+                expect(geometry.instanceCount).toBeLessThanOrEqual(data.count);
+            }
+            expect(data.array.slice(-data.stride)).toEqual(last);
+            expect(data.array.every(Number.isFinite)).toBe(true);
+            tick(world, camera, 14);
+            expect(geometry.instanceCount).toBe(1);
+            world.onGameOver();
+            expect(geometry.instanceCount).toBeGreaterThan(1);
+            world.onSessionStart();
+            expect(geometry.instanceCount).toBe(1);
+            expect(data.array.every((v) => v === 0)).toBe(true);
+        } finally {
+            world.dispose();
+        }
+    });
+
     it('gives every event its own distinct visual signature', () => {
         const { world, camera } = makeWorld();
         try {
-            world.onPieceLock({ piece: { type: 'T' } });
+            world.onPieceLock({ piece: { shapeKey: 'T' } });
             tick(world, camera, 10.06);
+            expect(world.shared.uLanePulse.value.x).toBe(2);
+            expect(world.shared.uLockColor.value.getHexString()).toBe('ffea00');
             expect(world.shared.uLanePulse.value.y).toBeGreaterThan(0.2);
 
             world.onHardDrop();

@@ -181,6 +181,18 @@ export class BloodMoonReactions {
         this.flare = new Swell({
             attack: 0.18, release: 1.8, ceiling: 1.3, knee: 1,
         });
+        this.dawn = new Swell({
+            attack: 0.62, release: 3.2, ceiling: 1, knee: 0.9,
+        });
+        this.dusk = new Swell({
+            attack: 1.15, release: 4.5, ceiling: 1, knee: 0.9,
+        });
+        this.fault = new Swell({
+            attack: 0.12, release: 1.45, ceiling: 1, knee: 0.85,
+        });
+        this.frost = new Swell({
+            attack: 0.22, release: 1.8, ceiling: 1, knee: 0.85,
+        });
         /** A long chain's end: the world breathes out. */
         this.exhale = new Swell({
             attack: 0.35, release: 2.2, ceiling: 1, knee: 0.8,
@@ -196,6 +208,10 @@ export class BloodMoonReactions {
             crown: 0,
             exhale: 0,
             flare: 0,
+            dawn: 0,
+            dusk: 0,
+            fault: 0,
+            frost: 0,
             corona: 0,
             reach: 1,
             blood: 0,
@@ -223,6 +239,9 @@ export class BloodMoonReactions {
             b2b: false,
             perfect: false,
             levelUp: false,
+            gameOver: false,
+            garbage: false,
+            counter: false,
         };
         this.reset();
         this.reducedMotion = options?.reducedMotion === true;
@@ -243,6 +262,10 @@ export class BloodMoonReactions {
             this._hold(this._impact, '_frameImpact', 0);
             this.diamond.reset();
             this.spin.reset();
+            this.dawn.reset();
+            this.dusk.reset();
+            this.fault.reset();
+            this.frost.reset();
         }
     }
 
@@ -294,7 +317,8 @@ export class BloodMoonReactions {
     reset() {
         this.time = 0;
         for (const swell of [this._pulse, this._impact, this._corona, this._stars, this._burst,
-            this.crown, this.diamond, this.spin, this.flare, this.exhale]) swell.reset();
+            this.crown, this.diamond, this.spin, this.flare, this.exhale,
+            this.dawn, this.dusk, this.fault, this.frost]) swell.reset();
         this.surge.reset();
         this.heat.punch = 0;
         this.heat.level = 0;
@@ -424,6 +448,9 @@ export class BloodMoonReactions {
         f.b2b = false;
         f.perfect = false;
         f.levelUp = false;
+        f.gameOver = false;
+        f.garbage = false;
+        f.counter = false;
     }
 
     /** The true combo after a clear (the theme's ComboTracker); 0 when a chain broke. */
@@ -551,6 +578,12 @@ export class BloodMoonReactions {
             pulse = 0.32; corona = 0.5; stars = 0.35; wave = 0.55;
             lunarStrength = 0.9; lunarCombo = 0.25; lunarDuration = 1.4;
             break;
+        case 'gameOver':
+        case 'garbage':
+        case 'counter':
+            // Multiple local notices on the same tick share one afterglow.
+            f[kind] = true;
+            return 0;
         default:
             return 0;
         }
@@ -628,6 +661,12 @@ export class BloodMoonReactions {
             }, t);
         }
         if (f.levelUp) surge.levelUp(t);
+        if (!this.reducedMotion) {
+            if (f.levelUp) this.dawn.hit(1, t);
+            if (f.gameOver) this.dusk.hit(1, t);
+            if (f.garbage) this.fault.hit(0.82, t);
+            if (f.counter) this.frost.hit(1, t);
+        }
         // A lock that cleared nothing ends the chain; a long one ends in a slow breath out.
         if (f.locked && f.lines === 0 && !f.perfect) {
             const chain = Math.max(this.combo, this.chain);
@@ -675,6 +714,10 @@ export class BloodMoonReactions {
         c.crown = crown;
         c.exhale = exhale;
         c.flare = flare;
+        c.dawn = this.dawn.valueAt(t) * motion;
+        c.dusk = this.dusk.valueAt(t) * motion;
+        c.fault = this.fault.valueAt(t) * motion;
+        c.frost = this.frost.valueAt(t) * motion;
         c.corona = Math.min(0.85, 0.2 * warm + 0.12 * hot + 0.3 * fever + 0.3 * crown + 0.12 * exhale) * light;
         c.reach = 1 + (0.3 * warm + 0.25 * hot + 0.55 * fever + 0.45 * crown + 0.3 * exhale) * light;
         c.blood = Math.min(1, 0.3 * warm + 0.25 * hot + 0.45 * fever + 0.2 * crown) * light;

@@ -103,7 +103,8 @@ export class FallPost {
             // A gust front opens the canopy as it crosses: a gap of brighter shafts travels with it.
             const across = screenUV.x.sub(this.uGap.x).div(0.14);
             const gap = exp(min(across.mul(across), 30).negate()).mul(this.uGap.y).mul(POST_GAP).add(1);
-            lit = lit.add(shaftColour.mul(this.shaftsBlur.r).mul(gain).mul(keep).mul(gap));
+            lit = lit.add(shaftColour.mul(this.shaftsBlur.r).mul(gain).mul(keep).mul(gap)
+                .mul(smoothstep(6, 24, distance).mul(0.56).add(0.44)));
             lit = lit.add(this.fan(centred, skyward));
         }
         this.bloomNode = bloom(sceneColor, 0.22, 0.6, 1.05);
@@ -124,7 +125,7 @@ export class FallPost {
             // highlights (an added constant would lift every black into a veil).
             const shade = float(1).sub(smoothstep(0.02, 0.4, luma));
             const highlight = smoothstep(0.5, 0.95, luma);
-            toned.mulAssign(mix(vec3(1), vec3(0.9, 0.98, 1.14), shade.mul(0.55)));
+            toned.mulAssign(mix(vec3(1), vec3(0.84, 1.02, 1.18), shade.mul(0.55)));
             toned.mulAssign(mix(vec3(1), vec3(1.03, 1.0, 0.94), highlight.mul(0.5)));
             toned.assign(mix(vec3(dot(toned, vec3(0.2126, 0.7152, 0.0722))), toned, 1.08));
             const radius = length(screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1)).mul(2));
@@ -161,10 +162,19 @@ export class FallPost {
         const inside = (low, high, at) => smoothstep(low.sub(0.012), low.add(0.012), at)
             .mul(float(1).sub(smoothstep(high.sub(0.012), high.add(0.012), at)));
         const behind = inside(card.x, card.z, screenUV.x).mul(inside(card.y, card.w, screenUV.y));
+        // Slow, narrow fingers through the lower canopy. Use the same angular
+        // samples and shadow march as the burst, with a separate quiet rhythm.
+        const below = smoothstep(0.0, 0.18, centred.y);
+        const dapple = smoothstep(0.43, 0.68, rays).mul(below).mul(fade)
+            .mul(float(1).sub(smoothstep(0.3, 0.82, range)))
+            .mul(mix(float(1), float(0.12), behind))
+            .mul(light.uRain.mul(-0.74).add(1));
+        const quiet = light.uShaftSun.mul(dapple).mul(this.shaftsBlur.r.mul(0.78).add(0.046));
         const strength = this.uFan.x.mul(POST_FAN.gain).mul(mix(float(1), float(POST_FAN.card), behind))
             .mul(mix(float(1), float(0.3), skyward));
         return light.uShaftSun.mul(this.shaftsBlur.r.mul(0.9).add(0.1)).mul(beams).mul(opened).mul(fade)
-            .mul(strength);
+            .mul(strength)
+            .add(quiet);
     }
 
     /**

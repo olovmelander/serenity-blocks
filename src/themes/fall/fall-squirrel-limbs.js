@@ -4,7 +4,7 @@
  * Besides the two great trunks (fall-squirrel-stage.js) the squirrel has limbs: close to the eye a
  * windfall with two dead limbs standing up from it, and a broken stump with a dead bough leaning
  * over it (fall-composition.js places them; scripts/blender/fall_grove/perches.py grows them); and
- * the one bough of the great trees the eye sees past their leaves, the oak's rising one. A limb is known
+ * the oak's rising bough and lower fork, in front of the hanging leaves. A limb is known
  * here as the bark is meshed round it: its centre line and radius, written from the same seeded
  * recipes the GLBs were grown from (assets/squirrel-perches.json), so a squirrel on a bough stands on
  * the bark the eye sees.
@@ -41,6 +41,7 @@ export const LIMB_SPANS = Object.freeze({
     // The oak's rising bough is one of its leaders: it leaves from inside the trunk, and its back is out
     // of the bark from about 2.4 m along; past 4 m the crown's leaves hide it from the game's eye.
     'oak.riser': Object.freeze({ low: 2.4, high: 4.0 }),
+    'oak.fork': Object.freeze({ low: 1.62, high: 3.42 }),
 });
 /** A snapped end this far above the floor (metres) is a perch; one lying on it is not. */
 const TIP_CLEAR = 0.9;

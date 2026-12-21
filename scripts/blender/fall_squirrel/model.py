@@ -55,9 +55,9 @@ TAIL_BONES = 7
 # a broad soft plume, its hairs fanned out to both sides of a slim core (so it is flatter than it is
 # wide: PLUME_DEPTH of its width), bushy from close to the rump, fullest two thirds of the way out,
 # and ending in a rounded brush (BRUSH metres past the last joint).
-PLUME = [0.015, 0.026, 0.033, 0.0385, 0.041, 0.041, 0.038, 0.031]
+PLUME = [0.015, 0.027, 0.037, 0.044, 0.048, 0.050, 0.046, 0.032]
 CORE = [0.0085, 0.0115, 0.0135, 0.014, 0.0135, 0.0125, 0.011, 0.008]
-PLUME_DEPTH = [0.9, 0.74, 0.66, 0.62, 0.6, 0.6, 0.62, 0.7]
+PLUME_DEPTH = [0.9, 0.82, 0.77, 0.76, 0.76, 0.78, 0.80, 0.84]
 BRUSH = 0.024
 # The share of the plume's width that is its body (the rest is the hair drawn over it: a squirrel's
 # tail is a slim core in a great brush of hair).
@@ -177,7 +177,7 @@ def _tufts(x, y, z):
 
 # -- the squirrel -------------------------------------------------------------------------
 EYE = P(0.0176, 0.1068, 0.0925)
-EYE_RADII = (0.0047, 0.0063, 0.0066)
+EYE_RADII = (0.0053, 0.0068, 0.0071)
 EYE_LOOK = _unit((0.80, 0.08, 0.59))
 NOSE = P(0.0, 0.0962, 0.1232)
 
@@ -223,7 +223,7 @@ def design():
         Ellipsoid(P(-0.0062, 0.0925, 0.1130), (0.0062, 0.0052, 0.0075)),
     ], k=0.003).tag(PARTS["head"])
     chin = Ellipsoid(P(0.0, 0.0868, 0.1010), (0.0088, 0.0062, 0.0135)).tag(PARTS["jaw"])
-    nose = Ellipsoid(NOSE, (0.0043, 0.0036, 0.0036)).tag(PARTS["nose"])
+    nose = Ellipsoid(NOSE, (0.0049, 0.0033, 0.0036)).tag(PARTS["nose"])
     head = Union([cranium, (cheeks, 0.012), (muzzle, 0.011), (bridge, 0.009), (pads, 0.005), (chin, 0.006),
                   (nose, 0.003)], k=0.01)
     head = Displace(head, 0.0002, _coat)
@@ -240,8 +240,8 @@ def design():
     ears = []
     for side, part in ((1.0, PARTS["earL"]), (-1.0, PARTS["earR"])):
         base = P(side * 0.0140, 0.1150, 0.0715)
-        top = P(side * 0.0190, 0.1335, 0.0690)
-        leaf = RoundCone(base, top, 0.0086, 0.0058, squash=((0.0, 0.0, 1.0), 0.46))
+        top = P(side * 0.0200, 0.1335, 0.0690)
+        leaf = RoundCone(base, top, 0.0092, 0.0067, squash=((0.0, 0.0, 1.0), 0.49))
         tuft = Tube([top + P(0.0, -0.002, 0.0), P(side * 0.0208, 0.1440, 0.0670), P(side * 0.0226, 0.1545, 0.0640)],
                     [0.0048, 0.0036, 0.0012], squash_axis=(0.0, 0.0, 1.0), squash=0.7, k=0.003)
         ears.append(Union([leaf, (tuft, 0.003)], k=0.003).tag(part))
@@ -255,7 +255,10 @@ def design():
         leg = Tube([shoulder, elbow, wrist], [0.0108, 0.0079, 0.0056], k=0.005)
         paw = Ellipsoid(0.5 * wrist + 0.5 * toes + P(0.0, -0.0018, 0.0), (0.0068, 0.0038, 0.0112),
                         along=_unit(toes - wrist + P(0.0, 0.004, 0.0)))
-        front.append(Union([upper, (leg, 0.008), (paw, 0.004)], k=0.006).tag(part))
+        fingers = [RoundCone(toes + P(i * 0.0025, 0.001, -0.006),
+                             toes + P(i * 0.0033, 0.0, 0.0038 - abs(i) * 0.0015), 0.0021, 0.0013)
+                   for i in (-1.5, -0.5, 0.5, 1.5)]
+        front.append(Union([upper, (leg, 0.008), (paw, 0.004), (Union(fingers), 0.0016)], k=0.006).tag(part))
 
     # Hind legs: the great thigh in the haunch; a shin to the heel, then the long flat foot.
     hind = []
@@ -266,7 +269,10 @@ def design():
         shin = Tube([knee, heel], [0.0098, 0.0063], k=0.004)
         foot = Ellipsoid(0.5 * (heel + toes) + P(0.0, -0.0026, 0.0), (0.0078, 0.0050, 0.0272),
                          along=_unit(toes - heel))
-        hind.append(Union([thigh, (shin, 0.009), (foot, 0.006)], k=0.006).tag(part))
+        digits = [RoundCone(toes + P(i * 0.0027, 0.0006, -0.006),
+                            toes + P(i * 0.0035, -0.0006, 0.005 - i * i * 0.001), 0.0023, 0.0015)
+                  for i in range(-2, 3)]
+        hind.append(Union([thigh, (shin, 0.009), (foot, 0.006), (Union(digits), 0.0016)], k=0.006).tag(part))
 
     # The tail: the plume's soft body, combed. Its hair, the fringe that makes its outline, is drawn
     # over it at runtime as cards on the same bones (src/themes/fall/fall-squirrel-plume.js).
@@ -401,7 +407,7 @@ def srgb(hex_colour):
 
 
 COAT = dict(
-    back=srgb(0x8a3a15), rust=srgb(0xb04f1c), flank=srgb(0xc4672a), cream=srgb(0xf2e9d8), ring=srgb(0xe6d2ae),
+    back=srgb(0x7d3015), rust=srgb(0xb9511d), flank=srgb(0xd8722c), cream=srgb(0xffefd6), ring=srgb(0xffdeab),
     eye=srgb(0x0e0807), nose=srgb(0x3a211d), tuft=srgb(0x54200e), tail=srgb(0x93401a), tailTip=srgb(0xdc9a52),
     paw=srgb(0xb9672f), inner=srgb(0xd9a684),
 )
@@ -443,7 +449,14 @@ def paint(shape, landmarks, positions, normals, parts):
     # The pale ring round each eye, then the eye itself and the nose.
     eye_d = np.min([np.linalg.norm(positions - e, axis=1) for e in landmarks["eyes"]], axis=0)
     radius = landmarks["eyeRadius"]
-    lay(C["ring"], 0.85 * (parts == PARTS["head"]) * _smoothstep(radius + 0.0036, radius + 0.0006, eye_d))
+    # Pale lower lids and honey whisker pads, with a darker stripe from brow to ear.
+    face = parts == PARTS["head"]
+    temple = np.exp(-((y - 0.111) / 0.005)**2 - ((z - 0.082) / 0.013)**2)
+    lay(C["back"], temple * face)
+    whiskers = np.exp(-((y - 0.092) / 0.005)**2 - ((z - 0.111) / 0.010)**2)
+    lay(C["ring"], 0.76 * whiskers * face)
+    lid = _smoothstep(radius + 0.0048, radius + 0.0008, eye_d)
+    lay(C["ring"], face * lid * (0.56 + 0.44 * _smoothstep(0.110, 0.105, y)))
     eye = (parts == PARTS["eye"]).astype(np.float64)
     lay(C["eye"], eye)
     nose = (parts == PARTS["nose"]).astype(np.float64)
@@ -451,7 +464,7 @@ def paint(shape, landmarks, positions, normals, parts):
     # Ears: rust outside, a paler inside; the tufts dark, darkest at their tips.
     ear = np.isin(parts, (PARTS["earL"], PARTS["earR"]))
     tuft = ear * _smoothstep(0.131, 0.140, y)
-    lay(C["inner"], 0.6 * ear * (1.0 - tuft) * _smoothstep(0.1, 0.6, nz))
+    lay(C["inner"], 0.9 * ear * (1.0 - tuft) * _smoothstep(0.48, 0.93, nz))
     lay(C["tuft"] * 0.55, tuft * _smoothstep(0.148, 0.159, y))
     lay(C["tuft"], tuft * (1.0 - _smoothstep(0.148, 0.159, y)))
     # Tail: rust, a little darker down the middle of the plume (where the hair parts), and golden out
@@ -468,7 +481,7 @@ def paint(shape, landmarks, positions, normals, parts):
     middle = (1.0 - _smoothstep(0.06, 0.45, np.abs(u))) * tail
     lay(C["tail"] * (0.9 + 0.1 * _smoothstep(0.02, 0.12, s))[:, None], tail)
     lay(C["back"] * 0.9, 0.5 * middle)
-    lay(C["tailTip"], 0.45 * lock)
+    lay(C["tailTip"], 0.45 * lock + tail * _smoothstep(0.192, 0.255, s) * 0.7)
 
     sky = occlusion(shape, positions, normals)
     # In the plume the hair between the clumps is not shut away from the sky as a crevice in a solid

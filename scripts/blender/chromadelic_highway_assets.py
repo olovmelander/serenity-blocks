@@ -6,8 +6,8 @@ Sculpts sleek, high-precision futuristic architecture worthy of a chromadelic pr
   1. PYLON (paired left/right per neon arch at exact ring-lattice Z):
        - Flush Aero Wing-Root (x = 99..114, y = -2.5..+1.6): razor-sleek low-profile fairing
          gliding seamlessly out from the side edge of the highway deck (zero clunky road bricks).
-       - Monolithic 24-Segment Swept Gull-Wing Blade (x = 100..257): butter-smooth single sculpted
-         aerodynamic foil sweeping gently out and curving cleanly up into the neon arch foot,
+       - Split swept wing (x = 100..257): a cambered upper foil and a deeper return spar
+         framing a row of floating prisms, curving up into the neon arch foot,
          dynamically scaled in the vertex shader via `shapeFactor` so it fits Circle (258),
          Hexagon (241), AND Octagon (250) rings to the exact pixel!
        - Compact Precision Emitter Cradle (x = 250..261, y = -10..+16): sleek magnetic bezel cup
@@ -121,12 +121,12 @@ def add_faceted_prism(bm, center, rx, ry, rz, rot_euler=(0.0, 0.0, 0.0), kind=2)
 def build_pylon():
     """
     Build right-side (+X) Monolithic Sculpted Aero-Wing Pillar.
-    Smooth 24-segment gull-wing foil gliding flush from highway edge (x=99, y=-0.8) out to a
+    Swept foil gliding flush from highway edge (x=99, y=-0.8) out to a
     compact magnetic emitter cradle at the exact neon arch foot (x=258.5, y=0..15).
     """
     bm = bmesh.new()
 
-    # 1. Monolithic 24-segment Swept Gull-Wing Foil (razor-sleek diamond airfoil cross-section)
+    # 1. Swept upper foil. Spend the triangles saved here on a distinct silhouette below it.
     # Profile (u = vertical thickness perpendicular to spine, z = highway depth)
     foil_prof = [
         (-2.2, -5.2), (0.0, -11.5), (2.2, -4.5),
@@ -136,7 +136,7 @@ def build_pylon():
     ]
     wing_spine = []
     wing_scales = []
-    n_seg = 24
+    n_seg = 17
     for i in range(n_seg):
         t = i / (n_seg - 1)
         x = 99.5 + t * 158.0  # 99.5 (flush curb root) -> 257.5 (arch foot)
@@ -150,10 +150,26 @@ def build_pylon():
         # then flaring subtly into the emitter housing at the tip!
         root_flare = math.exp(-((t / 0.14) ** 2))
         tip_flare = math.exp(-(((1.0 - t) / 0.12) ** 2))
-        thick = 0.68 + 0.58 * root_flare + 0.34 * tip_flare
+        thick = 1.12 + 0.78 * root_flare + 0.61 * tip_flare
         chord = 0.62 + 0.85 * root_flare + 0.25 * tip_flare
         wing_scales.append((thick, chord))
     loft_along_spine(bm, wing_spine, foil_prof, wing_scales, kind=0)
+
+    # The return spar sweeps toward the viewer. Keep the centre open to the stars.
+    spine = []
+    scales = []
+    for i in range(13):
+        t = i / 12
+        arch = math.sin(math.pi * t)
+        spine.append(Vector((100 + t * 157, 2 * t - 2 - 30 * arch ** 1.25, 7 * arch - t * 13)))
+        scales.append((1.6 - 0.94 * arch, 1.4 - 0.75 * arch))
+    keel = [(-3, 0), (0, -6), (3, -4), (3, 4), (0, 6)]
+    loft_along_spine(bm, spine, keel, scales)
+    strip = [p + Vector((0, -1.6 * sy, 3.8 * sz)) for p, (sy, sz) in zip(spine, scales)]
+    loft_along_spine(bm, strip, [(-0.7, 0), (0.7, -1), (0.7, 1)], kind=1)
+    for i in range(-2, 3):
+        add_faceted_prism(bm, (178 + i * 18, -18.5 + i * i * 0.78, -2),
+                          3.3 - abs(i) * 0.65, 7.4 - abs(i) * 2, 3.1, kind=2)
 
     # 2. Compact Precision Magnetic Emitter Cradle hugging the lower outer tangent of the arch
     # Strictly compact (theta = -9.5 deg .. +3.5 deg) so it frames the neon foot cleanly without
@@ -180,12 +196,12 @@ def build_pylon():
 
     # 3. Primary Recessed Upper Neon Energy Vein (`kind = 1`) conducting rail light straight into the arch!
     vein_prof = [(-0.75, -1.2), (0.75, -1.2), (0.75, 1.2), (-0.75, 1.2)]
-    upper_vein = [p + Vector((0.0, 2.25 * wing_scales[i][0] * 0.92, 0.0)) for i, p in enumerate(wing_spine)]
+    upper_vein = [p + Vector((0.0, 2.9 * wing_scales[i][0], 0.0)) for i, p in enumerate(wing_spine)]
     upper_scales = [(0.82, 0.65 + 0.35 * (1.0 - i / (n_seg - 1))) for i in range(n_seg)]
     loft_along_spine(bm, upper_vein, vein_prof, upper_scales, kind=1)
 
     # 4. Crisp Leading-Edge Razor Light-Blade (`kind = 1`) facing the camera (+Z) for unmistakable sleek speed!
-    lead_vein = [p + Vector((0.0, 0.0, 10.6 * wing_scales[i][1])) for i, p in enumerate(wing_spine[1:])]
+    lead_vein = [p + Vector((0.0, 0.0, 11.6 * wing_scales[i][1])) for i, p in enumerate(wing_spine[1:], 1)]
     lead_scales = [(0.62, 0.55) for _ in lead_vein]
     loft_along_spine(bm, lead_vein, vein_prof, lead_scales, kind=1)
 
@@ -258,7 +274,8 @@ def extract_arrays(bm):
     nrm = []
     edge = []
     kind = []
-    # Smooth vertex normals per material kind so our curved 24-segment obsidian chrome wing shades like silk!
+    # Refresh the face normals after triangulation before accumulating smooth normals.
+    bm.normal_update()
     bm.verts.ensure_lookup_table()
     for f in bm.faces:
         if len(f.verts) != 3:
@@ -293,7 +310,7 @@ def write_js(out_path, pylon_data, chevron_data):
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("/* eslint-disable */\n")
         f.write("/**\n")
-        f.write(" * Chromadelic Highway — Blender-sculpted Monolithic Aero-Wing Pillars & Curb Winglets.\n")
+        f.write(" * Chromadelic Highway — split wings, suspended prisms and curb winglets.\n")
         f.write(" * Generated by scripts/blender/chromadelic_highway_assets.py (do not hand-edit).\n")
         f.write(f" * PYLON: {p_tris} tris | CHEVRON: {c_tris} tris.\n")
         f.write(" */\n")

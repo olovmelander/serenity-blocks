@@ -346,6 +346,8 @@ export class FallReactions {
         this.fan.reset();
         this.canopy.reset();
         this.hush.reset();
+        this.openedAt = -Infinity;
+        this.closedAt = -Infinity;
         this.lantern = 0;
         this.lanternTarget = 0;
         this.lastThump = -Infinity;
@@ -806,7 +808,10 @@ export class FallReactions {
         this.lanternTarget = 0;
         this.combo.reset();
         for (const front of this.fronts) front.active = false;
-        if (effects && !this.disposed) this.hush.hit(1, this.time);
+        if (effects && !this.disposed) {
+            this.hush.hit(1, this.time);
+            this.closedAt = this.time;
+        }
     }
 
     /**
@@ -829,6 +834,7 @@ export class FallReactions {
         this.combo.reset();
         this.twin.reset();
         if (effects) {
+            this.openedAt = this.time;
             this.excite({ gust: 0.3, glow: 0.2 });
             this.sweep(0.4);
         }
@@ -938,6 +944,8 @@ export class FallReactions {
             light: dawn && { position: (dawn.travel * 2.8 - 1.4) * FRONT_DIRECTION, strength: dawn.strength },
             lantern: this.lantern,
             hush: this.hush.valueAt(time),
+            ...(time > this.openedAt && time - this.openedAt < 2 ? { opening: (time - this.openedAt) / 2 } : {}),
+            ...(time > this.closedAt && time - this.closedAt < 3 ? { closing: (time - this.closedAt) / 3 } : {}),
         };
     }
 

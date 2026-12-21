@@ -14,16 +14,16 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    attribute, cameraPosition, color, cross, dot, faceDirection, float, instancedBufferAttribute, max, mix, normalGeometry,
-    normalize, positionGeometry, positionLocal, positionWorld, pow, saturate, sin, smoothstep, uniform, uv, varying,
+    attribute, cameraPosition, cross, dot, faceDirection, float, instancedBufferAttribute, max, mix, normalGeometry,
+    normalize, positionGeometry, positionLocal, positionWorld, pow, saturate, sin, smoothstep, uniform, varying,
     vec3, vec4,
 } from 'three/tsl';
+import {
+    BIRCH, MAPLE, OAK, leafColour, ramp,
+} from './fall-leaf-colour.js';
 import { FallLeafSim } from './fall-leaf-sim.js';
 import { fallTerrainHeight } from './fall-terrain.js';
 
-const MAPLE = [0x5c0a08, 0xa8200a, 0xd0560c, 0xdc9416];
-const OAK = [0x4a1c0a, 0x7c3a0c, 0xa8620f, 0xc08a1c];
-const BIRCH = [0xb8780c, 0xd8a012, 0xe8c226, 0xdcd04a];
 const RESERVE_SHARE = 0.38;
 /** How far down its colour ramp a leaf slides at a full turn of play (FallLight.uTurn). */
 const TURN_SHIFT = 0.32;
@@ -37,15 +37,6 @@ const EMBER = Object.freeze([2.4, 0.62, 0.07]);
 const EMBER_CHAR = 0.5;
 /** The most light a leaf gives back (its brightest channel): a thrown leaf, and one the grove let fall. */
 const LEAF_CEILING = Object.freeze({ thrown: 2.3, fallen: 3.4 });
-
-function ramp(stops, t) {
-    const scaled = t.mul(stops.length - 1);
-    let result = color(stops[0]);
-    for (let i = 1; i < stops.length; i += 1) {
-        result = mix(result, color(stops[i]), smoothstep(i - 1, i, scaled));
-    }
-    return result;
-}
 
 /** Rotate a vector by a unit quaternion (TSL). */
 function rotate(vector, quaternion) {
@@ -111,10 +102,10 @@ export class FallLeaves {
             ramp(BIRCH, tone),
             saturate(look.y.sub(1)),
         );
-        const vein = smoothstep(0.02, 0.09, uv().x.sub(0.5).abs()).mul(0.14).add(0.86);
-        const albedo = leaf.mul(vein).mul(paint.b);
+        const dyed = leafColour(leaf, look.w);
+        const albedo = dyed.mul(paint.b);
         // Turned leaves burn deeper when the sun is behind them: less gold, more flame.
-        const glowing = pow(leaf, vec3(0.78)).mul(vec3(1.3, 1.08, 0.66))
+        const glowing = pow(dyed.max(0), vec3(0.78)).mul(vec3(1.3, 1.08, 0.66))
             .mul(mix(vec3(1), vec3(...TURN_GLOW), light.uTurn));
         const sun = light.sunlight();
         const facing = dot(blade, light.uSunDir);

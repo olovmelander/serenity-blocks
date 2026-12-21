@@ -54,7 +54,7 @@ const GAIT_START = Object.freeze({
 /** The leap's take-off and landing in its clip (the crouch and the landing are on the ground). */
 const LEAP_MARKS = SQUIRREL_CLIPS.leap.marks;
 /** The cushion between the bark or the litter and the paws (metres, drawn). */
-const CLEARANCE = 0.012;
+const CLEARANCE = 0.004;
 
 /**
  * Places on the floor it likes, by the tree they are near (world x, z). Each was projected through the
@@ -73,7 +73,7 @@ export const SQUIRREL_SPOTS = Object.freeze({
  * and far enough from the eye that the floor there is in the frame).
  */
 export const SQUIRREL_NEAR_SPOTS = Object.freeze({
-    maple: Object.freeze([[-2.6, 6.9], [-3.0, 6.5], [-3.5, 6.2], [-5.9, 6.9], [-2.8, 7.1]]),
+    maple: Object.freeze([[-2.6, 6.9], [-2.5, 6.55], [-2.65, 6.25], [-2.45, 7.25], [-2.6, 7.1]]),
     oak: Object.freeze([[2.3, 7.7], [2.6, 8.0], [2.2, 7.4]]),
 });
 /**
@@ -99,13 +99,13 @@ const LEAP_REACH = Object.freeze({ least: 1.1, most: 4.4 });
 /** The floor nearer the eye than this (metres ahead of it) is under the frame: it is not stood on. */
 const FLOOR_SEEN = 7.0;
 /** A lying limb whose underside is this high off the floor (metres) is run under, not over. */
-const RUN_UNDER = 0.6;
+const RUN_UNDER = 0.72;
 /** How many detours (over a log, round the stump) one run may take before it runs straight. */
 const RUN_DETOURS = 6;
 /** Beside a dead limb standing on the log it walks: half its body clear of the post's bark (metres, drawn). */
-const POST_CLEAR = 0.45;
+const POST_CLEAR = 0.52;
 /** The run of clear limb it needs to stretch out along (metres, drawn: its body and its tail laid behind). */
-const LOAF_ROOM = 1.2;
+const LOAF_ROOM = 1.4;
 /** How far from a limb or a perch it stands on the floor to jump onto it (metres, drawn). */
 const JUMP_OFF = 0.85;
 /**
@@ -114,7 +114,7 @@ const JUMP_OFF = 0.85;
  */
 const SETTLED = 15;
 const RESTLESS = 25;
-const WANDER = 75;
+const WANDER = 58;
 /** Where its attention goes when the board does something (about the board's middle, in the world). */
 export const SQUIRREL_ATTENTION = Object.freeze([0, 3.2, 6.5]);
 
@@ -304,6 +304,9 @@ export class SquirrelMind {
         this.alarm = 0;
         this.alarmTime = time;
         this.lastSnack = -1e9;
+        this.lastAnswer = this.start === 'visit' ? time : -1e9;
+        this.lastNear = time;
+        this.lastChoice = {};
         this.lastCross = time;
         /** The tree it keeps to now, and since when (it grows restless for the other one). */
         this.home = null;
@@ -325,6 +328,37 @@ export class SquirrelMind {
         const bough = Object.values(this.stage.limbs || {}).find((limb) => !limb.dead && !limb.standing);
         const can = { stump: Boolean(stumpTop), windfall: Boolean(windfall), bough: Boolean(bough) };
         let { start } = this;
+        if (start === 'visit') {
+            // Start the run behind the trunk. Come around its shoulder, then go somewhere
+            // the player can see, even if the opening minutes are full of hard drops.
+            const tree = this.random() < 0.5 ? 'oak' : 'maple';
+            const side = tree === 'oak' ? 1 : -1;
+            const face = this.stage.facing[tree];
+            const { high } = this.stage.trunks[tree];
+            const height = this.range(1.3, high - 0.35);
+            this.tail = {
+                time,
+                place: {
+                    on: tree, a: height, b: face + side * 2.98, heading: Math.PI,
+                },
+            };
+            this.goBark({
+                on: tree, a: height - 0.24, b: face + side * 1.1, heading: Math.PI,
+            });
+            this.stay('cling', this.range(0.38, 0.95), { look: 0.7, phase: this.range(0, 3) });
+            if (tree === 'oak' && this.links['oak.fork']?.length && this.random() < 0.4) {
+                this.toBough('oak.fork');
+                this.scripted.unshift('across');
+            } else {
+                this.toGround(tree);
+                if (can.stump || can.windfall) {
+                    const opening = this.pick({ perch: 4, near: 3, bury: 1 });
+                    this.scripted.unshift(opening);
+                }
+            }
+            this.act = this.queue.shift();
+            return this;
+        }
         if (start === 'any') {
             const openings = ['crown', 'crown-oak', 'ground', 'ground-oak'];
             for (const name of Object.keys(can)) if (can[name]) openings.push(name);
@@ -446,7 +480,10 @@ export class SquirrelMind {
             const since = now - (this.done[`${where}:${key}`] ?? -1e9);
             scaled[key] = weight * (0.05 + 0.95 * smooth(0, FRESH, since));
         }
+        const last = this.lastChoice[where];
+        if (last && Object.keys(scaled).some((key) => key !== last && scaled[key] > 0)) scaled[last] = 0;
         const bit = this.pick(scaled);
+        this.lastChoice[where] = bit;
         this.done[`${where}:${bit}`] = now;
         return bit;
     }
@@ -644,8 +681,25 @@ export class SquirrelMind {
             const clip = SQUIRREL_CLIPS[act.clip];
             act.length = length;
             act.heading = heading;
-            act.speed = clip.speed * this.scale * act.rate;
-            act.duration = length / Math.max(act.speed, 1e-3) + RAMP;
+            // Keep the route's speed when the animal is larger. clipAt derives phase from
+            // distance and the new stride length, so the planted paw stays put.
+            act.speed = clip.speed * Math.min(this.scale, 4) * act.rate;
+            // A straight line on an unrolled cylinder can be much longer over the
+            // actual bark, especially where the low fork joins the trunk. Measure
+            // that route once, so both the gait and the root travel in metres.
+            if (this.stage.trunks[from.on] && length > 0.06) {
+                const steps = Math.ceil(length / 0.05);
+                act.distances = new Float32Array(steps + 1);
+                let last = this.frame(from).point;
+                for (let i = 1; i <= steps; i += 1) {
+                    const { point } = this.frame(this.between(from, act.to, i / steps, heading));
+                    const d = Math.hypot(point[0] - last[0], point[1] - last[1], point[2] - last[2]);
+                    act.distances[i] = act.distances[i - 1] + d;
+                    last = point;
+                }
+                act.length = act.distances[steps];
+            }
+            act.duration = act.length / Math.max(act.speed, 1e-3) + RAMP;
             act.to = { ...act.to, heading };
             act.from = { ...from, heading };
         } else if (act.kind === 'leap') {
@@ -1179,7 +1233,9 @@ export class SquirrelMind {
             this.lastSnack = now;
             if (dig) this.stay('dig', this.range(0.5, 0.9));
             this.stay('sit', 0.45);
-            this.stay('nibble', this.range(3.6, 6.4), { acorn: true });
+            this.stay('nibble', this.range(3.6, 6.4), {
+                acorn: true, phase: this.range(0, 1.2), rate: this.range(0.87, 1.14),
+            });
             this.stay('groom', this.range(1.6, 2.4));
             this.stay('sit', this.range(0.8, 1.6), { phase: this.range(0, 4) });
         } else if (bit === 'bury') {
@@ -1235,6 +1291,7 @@ export class SquirrelMind {
         const perches = Boolean(this.stage.pads?.length || Object.keys(this.stage.limbs || {}).length);
         // (Long enough by this tree, its own side's perches and spots lose their pull: it goes across.)
         const stay = now - this.homeSince > WANDER ? 0.15 : 1;
+        const close = now - this.lastNear > 24 ? 2.8 : 1;
         const bit = this.scriptedBit(GROUND_BITS) || this.choose('ground', {
             forage: 2.2 * stay,
             snack: (snacked ? 0.3 : 1.8) * stay,
@@ -1242,16 +1299,16 @@ export class SquirrelMind {
             sit: 1.0 * stay,
             itch: 0.7 * stay,
             dash: 1.0 * stay,
-            climb: 2.0,
+            climb: 3.2,
             cross: 0.1 + 4 * this.restless(now),
             // Close to the eye, where it is seen large: the floor by the board's foot, and its perch.
-            near: perches ? 4.2 * stay : 0,
-            perch: perches ? 4.6 * stay : 0,
+            near: perches ? 4.2 * stay * close : 0,
+            perch: perches ? 4.6 * stay * close : 0,
         }, now);
         this.history.push(bit);
         if (bit === 'forage') {
             this.goGround(this.groundSpot(tree, 0.5, 1.8));
-            this.stay('idle', this.range(0.7, 1.6), { phase: this.range(0, 4) });
+            this.stay('scent', 1.8, { rate: this.range(0.91, 1.08) });
         } else if (bit === 'snack') {
             this.goGround(this.groundSpot(tree, 0.4, 2.0));
             this.onTheSpot('snack', now);
@@ -1273,12 +1330,16 @@ export class SquirrelMind {
         } else if (bit === 'cross') {
             this.crossOver(tree);
         } else if (bit === 'near') {
+            this.lastNear = now;
             this.goGround(this.nearSpot(tree));
-            this.stay('look', this.range(0.6, 1.2), { phase: this.range(0, 3) });
+            // Three-quarter profile leaves both the acorn and the arc of the tail visible.
+            this.turnToward(tree === 'maple' ? this.range(0.08, 0.66) : this.range(2.48, 3.06));
+            this.stay('scent', 1.8, { rate: this.range(0.88, 1.12) });
             this.onTheSpot(this.choose('near', {
                 snack: snacked ? 0.4 : 2.2, bury: 2.2, sit: 1.0, itch: 0.8, wash: 1.0,
             }, now), now);
         } else if (bit === 'perch') {
+            this.lastNear = now;
             this.toPerch(tree);
         }
     }
@@ -1384,7 +1445,7 @@ export class SquirrelMind {
             meal: snacked ? 0.3 : 1.5,
             wash: 0.8,
             loaf: roomy ? 1.3 : 0,
-            across: links.length ? 2.2 : 0,
+            across: links.length ? 4.5 : 0,
             lookout: posts.length ? 4.2 : 0,
             back: 1.1 + 3 * restless,
         }, now);
@@ -1643,7 +1704,7 @@ export class SquirrelMind {
             this.stay('cling', 0.8, { phase: this.range(0, 3.6) });
         } else if (bit === 'crown') {
             this.goBark({
-                on: tree, a: trunk.high + 1.0, b: here.b, heading: 0,
+                on: tree, a: trunk.high + 1.0, b: this.stage.facing[tree] + Math.PI, heading: 0,
             });
             this.push({ kind: 'hidden', duration: this.range(3.5, 9) });
             this.planFromCrown();
@@ -1651,7 +1712,7 @@ export class SquirrelMind {
             // Up into the crown and away through the treetops: it comes down the other tree.
             const other = tree === 'maple' ? 'oak' : 'maple';
             this.goBark({
-                on: tree, a: trunk.high + 1.0, b: here.b, heading: 0,
+                on: tree, a: trunk.high + 1.0, b: this.stage.facing[tree] + Math.PI, heading: 0,
             });
             this.push({
                 kind: 'hidden',
@@ -1689,7 +1750,8 @@ export class SquirrelMind {
         const tree = here.on;
         const trunk = this.stage.trunks[tree];
         const spot = this.barkSpot(tree, trunk.low + 0.9, trunk.high - 0.3, 0.8);
-        this.tail.place = { ...here, b: spot.b };
+        // The canopy can be thin on lower tiers. Reappear behind solid bark.
+        this.tail.place = { ...here, b: this.stage.facing[tree] + Math.PI };
         this.goBark(spot);
         this.stay('cling', this.range(1.6, 3.0), { phase: this.range(0, 3.6) });
     }
@@ -1733,6 +1795,18 @@ export class SquirrelMind {
     placeAt(act, time) {
         if (act.kind === 'move') {
             const s = this.travel(act, time);
+            const { distances } = act;
+            if (distances) {
+                let lo = 0;
+                let hi = distances.length - 1;
+                while (hi > lo + 1) {
+                    const mid = (lo + hi) >> 1;
+                    if (distances[mid] < s) lo = mid;
+                    else hi = mid;
+                }
+                const fraction = (s - distances[lo]) / Math.max(1e-8, distances[hi] - distances[lo]);
+                return this.between(act.from, act.to, (lo + fraction) / (distances.length - 1), act.heading);
+            }
             return this.between(act.from, act.to, act.length > 0 ? s / act.length : 1, act.heading);
         }
         if (act.kind === 'leap') return time >= act.t1 ? act.to : act.from;
@@ -1750,8 +1824,10 @@ export class SquirrelMind {
     travel(act, time) {
         const tau = clamp(time - act.t0, 0, act.duration);
         const v = act.speed;
-        const a = RAMP;
         const run = act.run ?? act.duration;
+        // On very short steps the two ramps otherwise overlap and the paws jump backwards.
+        if (run < 2 * RAMP) return act.length * smoother(0, run, tau);
+        const a = RAMP;
         if (tau < a) return Math.min(act.length, v * a * easedDistance(tau / a));
         if (tau > run - a) return Math.max(0, act.length - v * a * easedDistance((run - tau) / a));
         return v * (tau - a / 2);
@@ -1775,6 +1851,7 @@ export class SquirrelMind {
         this.lastPushed = act;
         // (Whatever errand it was on is forgotten: a nut in its mouth is dropped.)
         this.carrying = false;
+        this.lastAnswer = time;
         return true;
     }
 
@@ -1795,6 +1872,11 @@ export class SquirrelMind {
         const onGround = act.from.on === 'ground' && act.kind !== 'leap';
         const busy = act.kind === 'leap' || act.kind === 'hidden';
         if (busy) return false;
+        // A stream of locks used to restart chatter on the same spot indefinitely.
+        // Leave time to finish a routine, and let a carried nut reach the cache.
+        if (kind !== 'over' && kind !== 'perfect' && kind !== 'four') {
+            if (time - this.lastAnswer < 4.5 || (act.carry && kind !== 'drop')) return false;
+        }
         const calm = this.motion < 1;
         // On a flat perch or a lying limb it has nowhere to bolt to: it answers where it stands. The
         // clip it holds still in: clinging on bark, standing on a limb.

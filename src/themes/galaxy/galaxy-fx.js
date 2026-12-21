@@ -122,8 +122,8 @@ export function createSeeds(u) {
         mix(tailClip.z, c1.z, isHead),
         mix(tailClip.w, c1.w, isHead),
     );
-    const gain = mix(mix(float(1.5), float(0.16), lag), float(3.4), isHead).mul(alive).mul(smoothstep(0.0, 0.06, raw));
-    const vLight = varying(mix(tint.rgb, vec3(1.0), float(0.4).mul(float(1.0).sub(lag))).mul(gain), 'gxSeed');
+    const gain = mix(mix(float(1.65), float(0.12), lag), float(4.0), isHead).mul(alive).mul(smoothstep(0.0, 0.06, raw));
+    const vLight = varying(mix(tint.rgb, vec3(1.0), isHead.mul(0.54).add(0.08)).mul(gain), 'gxSeed');
     const vHead = varying(isHead, 'gxSeedHead');
     material.colorNode = Fn(() => {
         const st = uv();
@@ -131,7 +131,10 @@ export function createSeeds(u) {
         const d = length(q);
         const lantern = exp(d.mul(d).mul(-9.0)).add(exp(d.mul(-5.0)).mul(0.25)).mul(float(1.0).sub(smoothstep(0.75, 1.0, d)));
         const bell = sin(st.x.mul(Math.PI));
-        const ribbon = exp(q.y.mul(q.y).mul(-4.5)).mul(bell.mul(bell)).mul(float(1.0).sub(smoothstep(0.8, 1.0, abs(q.y))));
+        const thread = exp(q.y.mul(q.y).mul(-22.0));
+        const ribbon = exp(q.y.mul(q.y).mul(-4.5)).mul(0.46).add(thread)
+            .mul(bell.mul(bell))
+            .mul(float(1.0).sub(smoothstep(0.8, 1.0, abs(q.y))));
         return vec4(vLight.mul(mix(ribbon, lantern, vHead)), 0.0);
     })();
 
@@ -209,6 +212,7 @@ export function createNovae(u) {
     const ember = smoothstep(0.0, 0.6, t).mul(exp(t.div(-3.2))).mul(0.16);
     const vLight = varying(vec4(tint.rgb, blaze.add(ember).mul(alive)), 'gxNova');
     const vBlaze = varying(blaze, 'gxNovaBlaze');
+    const vShell = varying(float(1).sub(exp(t.mul(-1.25))).mul(0.8), 'gxNovaShell');
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0).toVar();
         const d2 = q.dot(q).toVar();
@@ -221,7 +225,10 @@ export function createNovae(u) {
         });
         const point = exp(d2.mul(-420.0)).mul(10.0).add(exp(d2.mul(-60.0)).mul(1.0)).add(exp(d2.mul(-9.0)).mul(0.1));
         const tone = mix(vLight.rgb, vec3(1.0, 0.98, 0.96), vBlaze.mul(0.6));
-        return vec4(tone.mul(point.add(spikes.mul(vBlaze.mul(1.6).add(0.1)))).mul(vLight.a).mul(fade).mul(u.breath), 0.0);
+        const shell = length(q).sub(vShell);
+        const rim = exp(shell.mul(shell).mul(-840)).mul(vBlaze.mul(0.18));
+        const corona = tone.mul(point.add(spikes.mul(vBlaze.mul(1.9).add(0.1))));
+        return vec4(corona.add(u.jet.mul(rim)).mul(vLight.a).mul(fade).mul(u.breath), 0.0);
     })();
 
     const part = gxPart('GalaxyNovae', geometry, material, 12);

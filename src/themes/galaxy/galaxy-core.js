@@ -237,16 +237,16 @@ export function pieceColor(value, fallback = 0xd050ff) {
 export const GALAXY_PALETTES = Object.freeze([
     {
         name: 'andromeda',
-        core: [1.0, 0.78, 0.58],
-        nucleus: [1.0, 0.9, 0.95],
-        armInner: [0.56, 0.17, 1.0],
-        armOuter: [0.1, 0.32, 1.0],
-        nursery: [1.0, 0.22, 0.6],
+        core: [1.0, 0.49, 0.135],
+        nucleus: [1.0, 0.84, 0.52],
+        armInner: [0.48, 0.105, 1.0],
+        armOuter: [0.048, 0.36, 1.0],
+        nursery: [1.0, 0.078, 0.39],
         dust: [0.5, 0.2, 0.16],
         jet: [0.42, 0.72, 1.0],
-        nebulaA: [0.62, 0.14, 0.78],
-        nebulaB: [0.1, 0.3, 0.95],
-        void: [0.0028, 0.0016, 0.0085],
+        nebulaA: [0.53, 0.062, 0.86],
+        nebulaB: [0.056, 0.19, 0.86],
+        void: [0.0013, 0.0011, 0.0065],
     },
     {
         name: 'whirlpool',
@@ -343,17 +343,33 @@ export const STARFIRE = Object.freeze([1.0, 0.9, 0.72]);
  * runs. Landscape leaves the centre to the board: the nucleus burns left of the card and the arms
  * sweep behind it. Upright phones show sky above and below the card, so the galaxy climbs there.
  */
-export function galaxyAnchors(aspect) {
+export function galaxyAnchors(aspect, layout = null) {
     const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
     const k = smooth(0.75, 1.4, a);
     const wide = smooth(1.5, 2.3, a);
+    // On a phone the queue often begins only 64 CSS pixels down. Frame the
+    // heart in the strip above the actual queue. The upper right holds controls.
+    const solo = layout?.cardCount === 1 ? layout.cards[0] : null;
+    if (solo && a < 0.88 && solo.y0 < 0.27) {
+        const headroom = Math.max(0.055, solo.y0);
+        return {
+            x: 0.365,
+            y: headroom * 0.55,
+            radius: Math.min(0.29, headroom * 2.05),
+            inclination: 66 * DEG,
+            lean: 7 * DEG,
+            companion: { x: 0.675, y: headroom * 0.44, radius: Math.min(0.036, headroom * 0.27) },
+        };
+    }
+    // Tablets and square windows have room alongside the well.
+    const left = solo && a < 1.4 && solo.x0 > 0.08 ? Math.min(solo.x0 * 0.59, 0.29) : null;
     return {
-        x: lerp(0.5, lerp(0.29, 0.31, wide), k),
-        y: lerp(0.185, 0.48, k),
-        radius: lerp(0.3, lerp(0.92, 1.0, wide), k),
+        x: left ?? lerp(0.5, lerp(0.29, 0.31, wide), k),
+        y: left ? 0.44 : lerp(0.185, 0.48, k),
+        radius: left ? Math.min(0.92, left * a * 2.8) : lerp(0.3, lerp(0.92, 1.0, wide), k),
         inclination: lerp(63, 57, k) * DEG,
         lean: lerp(9, 22, k) * DEG,
         /** The companion galaxy, far off on the other side. */
-        companion: { x: lerp(0.82, 0.865, k), y: lerp(0.07, 0.2, k), radius: lerp(0.03, 0.062, k) },
+        companion: { x: lerp(0.8, 0.867, k), y: lerp(0.059, 0.183, k), radius: lerp(0.038, 0.1, k) },
     };
 }

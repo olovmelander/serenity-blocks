@@ -92,9 +92,12 @@ export function resamplePath(points, step) {
  *
  * @param {object} spec
  * @param {ArrayLike<number>} spec.points   the path, xy pairs in canvas units
+ * @param {number} [spec.step]              arc spacing for long curves of known curvature
  * @param {number} spec.width               half-width at the start (canvas units)
  * @param {number} [spec.widthEnd]          half-width at the end (default: the same)
  * @param {number} [spec.pressure]          0..1, the hand rolls onto the brush, then lifts it
+ * @param {number} [spec.touchWidth]        fraction of brush width at touchdown
+ * @param {number} [spec.lift]              fraction of the path before releasing pressure
  * @param {number} spec.t0                  when the brush touches down (world seconds)
  * @param {number} [spec.dur=0.4]           seconds the stroke takes
  * @param {string} [spec.ease='out']
@@ -113,7 +116,7 @@ export function resamplePath(points, step) {
 export function createStroke(spec) {
     const width = Math.max(1e-4, spec.width);
     const widthEnd = Math.max(1e-4, spec.widthEnd ?? width);
-    const step = clamp(Math.min(width, widthEnd) * 0.5, 0.006, 0.03);
+    const step = clamp(spec.step ?? Math.min(width, widthEnd) * 0.5, 0.006, 0.03);
     const pts = resamplePath(spec.points, step);
     const n = pts.length / 2;
     const len = new Float32Array(n);
@@ -127,8 +130,9 @@ export function createStroke(spec) {
     const half = new Float32Array(n);
     const pressure = clamp01(spec.pressure ?? 0);
     const phase = (spec.seed ?? 0) * 1.73;
+    const touchWidth = spec.touchWidth ?? 0.26;
     const touch = 0.09 + 0.07 * Math.sin(phase);
-    const lift = 0.67 + 0.15 * Math.cos(phase);
+    const lift = spec.lift ?? (0.67 + 0.15 * Math.cos(phase));
     for (let i = 0; i < n; i++) {
         const a = Math.max(0, i - 1);
         const b = Math.min(n - 1, i + 1);
@@ -140,7 +144,7 @@ export function createStroke(spec) {
         const t = total > 0 ? len[i] / total : 0;
         let w = width + (widthEnd - width) * t;
         if (pressure > 0) {
-            const press = (0.26 + 0.74 * smooth(0, touch, t)) * (1 - 0.94 * smooth(lift, 1, t));
+            const press = (touchWidth + (1 - touchWidth) * smooth(0, touch, t)) * (1 - 0.94 * smooth(lift, 1, t));
             const roll = 0.88 + 0.12 * Math.sin(phase + t * 7.4);
             w *= 1 - pressure + pressure * press * roll;
         }
@@ -161,6 +165,7 @@ export function createStroke(spec) {
         nodes: n,
         len,
         length: total,
+        brushWidth: width,
         half,
         baseLeft: left,
         baseRight: right,
@@ -262,7 +267,8 @@ function writeVertex(data, o, x, y, u, s, stroke) {
     data[o + 19] = stroke.height;
     data[o + 20] = stroke.special;
     data[o + 21] = stroke.keep;
-    data[o + 22] = 0;
+    // The width at the ferrule stays fixed even as the brush rolls to a point.
+    data[o + 22] = stroke.brushWidth ?? stroke.radius;
 }
 
 /** How far past its radius a blob's quad reaches (its thrown fingers). */

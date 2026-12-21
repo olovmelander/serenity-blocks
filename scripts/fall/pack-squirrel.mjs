@@ -47,7 +47,7 @@ const STILL = 2e-5;
  * The clips keyed at 60 fps that move slowly enough to keep every other key (30 fps): the long
  * standing, sitting and clinging loops are most of the keys and move only in slow turns and breaths.
  */
-const HALF_RATE = new Set(['idle', 'sit', 'cling', 'look', 'loaf']);
+const HALF_RATE = new Set(['idle', 'sit', 'cling', 'look', 'loaf', 'scent']);
 
 /** Every other key (and the last, so a loop still closes). */
 function halve(values, size) {
