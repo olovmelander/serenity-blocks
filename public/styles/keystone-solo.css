@@ -594,6 +594,48 @@ body:has(#kaleidosonic-theme.active) .single-player-stage[data-board='well']:not
     }
 }
 
+/* Fall. Keep the low sun out of the well, even at the crest of a clear. */
+body:has(#fall-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda95;
+    --sp-hue-rgb: 255, 218, 149;
+    --sp-wall: #d78a56;
+    --sp-wall-glow: rgb(255 148 76 / 23%);
+    --sb-world-label: #ffd3ad;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(165deg, #281926f5, #171321f8 32%, #111322fa 80%, #241721f8);
+        box-shadow: inset 0 0 32px rgb(229 134 79 / 8%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(145deg, #312331f7, #191523fa);
+        border-color: rgb(230 163 106 / 46%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffda95;
+        box-shadow: inset 0 1px 0 #fff0c359, 0 0 14px rgb(255 154 66 / 28%);
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(228 148 98 / 55%);
+        background:
+            linear-gradient(90deg, transparent, #ffaf73 27%, #ffe1a3 68%, transparent) top / 96% 1px no-repeat,
+            radial-gradient(ellipse at 2% 0%, #fb803a29, transparent 56%),
+            linear-gradient(155deg, #30202af7, #181523fa 75%);
+
+        &::before {
+            background: linear-gradient(#ffe49e, #f3985c 46%, #b14c44);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #e76652, #ffab4b 52%, #ffdf97);
+        }
+    }
+}
+
 /* Jade at the waterline and the lantern's paper around the queue and ledger. */
 body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

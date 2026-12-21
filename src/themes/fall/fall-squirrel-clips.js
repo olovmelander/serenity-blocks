@@ -11,6 +11,7 @@
 
 export const SQUIRREL_CLIPS = Object.freeze({
     idle: Object.freeze({ length: 4, loop: true, speed: 0 }),
+    scent: Object.freeze({ length: 1.8, loop: true, speed: 0 }),
     sit: Object.freeze({ length: 4, loop: true, speed: 0 }),
     bound: Object.freeze({ length: 17 / 60, loop: true, speed: 1.1 }),
     hop: Object.freeze({ length: 14 / 30, loop: true, speed: 0.32 }),
@@ -42,4 +43,4 @@ export const SQUIRREL_CLIPS = Object.freeze({
  * its perches close to the eye, and still sits small on a trunk two metres across, among leaves the
  * size of its head.
  */
-export const SQUIRREL_SCALE = 4;
+export const SQUIRREL_SCALE = 4.85;

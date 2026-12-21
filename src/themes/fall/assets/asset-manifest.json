@@ -182,13 +182,13 @@
     },
     {
       "file": "oak-hero.glb",
-      "bytes": 923364,
-      "sha256": "44be9f4382e38cb0db8e2a1201b311a155f7c7429d332e8f68eaea6dca47513f",
+      "bytes": 934044,
+      "sha256": "e6c914eae1519551dac1502b801dff89a00c0ca1b8116e932ade37a2eed6e6cc",
       "kind": "tree",
       "species": "oak",
       "role": "hero",
-      "sites": 1205,
-      "barkTriangles": 36960
+      "sites": 1217,
+      "barkTriangles": 37464
     },
     {
       "file": "old-stump.glb",
@@ -212,10 +212,10 @@
     },
     {
       "file": "squirrel.glb",
-      "bytes": 573608,
-      "sha256": "54496044c11b15fb0b56cca9c1bd93d215b4e9ebdf514eb095967616282d7e46",
+      "bytes": 591628,
+      "sha256": "b655d722dc7c94049ffbdbf693f9e2930eabc0c4744a2ba93dd402e11da72698",
       "kind": "squirrel",
-      "triangles": 9914,
+      "triangles": 9904,
       "acornTriangles": 420,
       "bones": 30,
       "clips": [
@@ -234,6 +234,7 @@
         "nibble",
         "pat",
         "pivot",
+        "scent",
         "scratch",
         "shuffle",
         "sit",

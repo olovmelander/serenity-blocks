@@ -326,11 +326,9 @@ PERCH_RECIPES = {
 # The boughs of the two great trees the squirrel runs on: the index of each in its tree's branches
 # (the recipes are seeded, so these are the same boughs every time) and how far along it goes.
 #
-# Measured from the game's eye against the crowns' own sprays, only one of them is seen: a squirrel
-# on any bough of the maple, or on the oak's others, is behind leaves all the way out (the crowns hang
-# lower than their boughs). So the squirrel has the oak's rising bough, to where the leaves take it.
+# The low fork is retained directly by the recipe. It stands in front of the hanging leaves.
 GREAT_BOUGHS = {
-    "oak-hero": dict(riser=(14, 4.4)),
+    "oak-hero": dict(riser=(14, 4.4), fork=("low_fork", 3.9)),
 }
 
 
@@ -356,7 +354,7 @@ def perch_limbs(recipes):
         tree = recipes[asset]()
         limbs = {}
         for name, (index, reach) in boughs.items():
-            branch = tree.branches[index]
+            branch = getattr(tree, index) if isinstance(index, str) else tree.branches[index]
             if branch.level != 1 or branch.kind != "wood":
                 raise ValueError("%s branch %d is not a bough" % (asset, index))
             limbs[name] = _line(branch, reach)
