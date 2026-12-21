@@ -446,7 +446,7 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 )) {
     --sp-hue: #ffda96;
     --sp-hue-rgb: 255, 218, 150;
-    --sp-wall: #4e8dbf;
+    --sp-wall: #9cafc2;
     --sp-wall-glow: rgb(124 193 241 / 28%);
 }
 
@@ -737,8 +737,8 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
 :where(body:has(#luminous-tides-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #93ebd4;
-    --sp-hue-rgb: 147, 235, 212;
+    --sp-hue: #93ebd8;
+    --sp-hue-rgb: 147, 235, 216;
     --sp-wall: #3e949f;
     --sp-wall-glow: rgb(35 206 236 / 32%);
 }
@@ -1746,8 +1746,8 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
 )) {
     --sb-world-key: #9af4ff;
     --sb-world-label: #aeccec;
-    --sp-hue: #dce9ee;
-    --sp-hue-rgb: 220, 233, 238;
+    --sp-hue: #d5e5ea;
+    --sp-hue-rgb: 213, 229, 234;
     --sp-wall: #2294b7;
     --sp-wall-glow: rgb(89 207 255 / 33%);
 
