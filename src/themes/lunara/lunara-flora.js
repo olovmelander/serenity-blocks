@@ -148,14 +148,18 @@ export function createMotes(u, count, seed = 0x10ae) {
     const clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(world, 1.0));
     const half = u.viewport.mul(0.5);
     const pxPerMetre = u.viewport.y.mul(1.05).div(max(clip.w, 0.3));
-    const px = clamp(s.mul(0.074).add(0.036).mul(pxPerMetre), u.viewport.y.mul(0.0017), u.viewport.y.mul(0.012));
+    const px = clamp(s.mul(0.09).add(0.046).mul(pxPerMetre), u.viewport.y.mul(0.0017), u.viewport.y.mul(0.014));
     material.vertexNode = vec4(clip.xy.add(positionGeometry.xy.mul(px.mul(2.0)).div(half).mul(clip.w)), clip.z, clip.w);
 
     const twinkle = sin(u.time.mul(s.mul(2.3).add(0.9)).add(s.mul(77.0))).mul(0.5).add(0.5);
     const life = sin(climb.mul(Math.PI));
     const tone = mix(vec3(0.065, 0.9, 0.77), u.bed, 0.38);
     const dist = length(cameraPosition.sub(world));
-    const gain = twinkle.mul(twinkle).mul(0.9).add(0.12).mul(life)
+    // Low drifts catch the rising light in groups, leaving open air above the peaks.
+    const current = sin(home.x.mul(0.46).add(home.z.mul(0.24)).sub(u.weather.y));
+    const shoal = smoothstep(-0.5, 0.9, current).mul(float(1).sub(climb)).mul(2.1).add(0.64);
+    const gain = twinkle.mul(twinkle).mul(0.95).add(0.18).mul(life)
+        .mul(shoal)
         .mul(u.power.mul(1.4).add(0.75))
         .mul(float(1.0).sub(luFogAmount(dist, world.y).mul(0.9)))
         .mul(u.breath);
@@ -171,7 +175,7 @@ export function createMotes(u, count, seed = 0x10ae) {
         const silk = exp(barb.mul(barb).mul(-95)).mul(smoothstep(-0.06, 0.18, local.y))
             .mul(float(1).sub(smoothstep(0.22, 0.78, local.y)));
         const aura = exp(d.mul(d).mul(-5.4)).mul(0.47);
-        return vec4(vLight.mul(kernel.mul(1.7).add(silk.mul(0.45)).add(aura)).mul(smoothstep(1.0, 0.7, d)), 0.0);
+        return vec4(vLight.mul(kernel.mul(1.7).add(silk.mul(0.87)).add(aura)).mul(smoothstep(1.0, 0.7, d)), 0.0);
     })();
 
     const part = luPart('LunaraMotes', geometry, material, 18);

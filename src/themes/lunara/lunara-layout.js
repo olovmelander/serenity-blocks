@@ -217,7 +217,8 @@ export function buildPlan(noise, noiseSize, seed = 20261005) {
     const hues = [0, 0, 0, 0, 0.5, 0.5, 1, 1, 0.25, 0.75, 0.15, 1.25];
     const addCrystal = (x, z, height, lean, leanDir, cluster, hero, main, hue = null) => {
         const ground = heightAt(x, z);
-        const radius = height * (main ? 0.084 : 0.072 + rand() * 0.054) + 0.03;
+        const girth = main ? 0.094 + Number(hero) * 0.025 : 0.089 + rand() * 0.063;
+        const radius = height * girth + 0.03;
         // Buried in proportion: a small spire must not sink under the water it stands in.
         const y = ground - Math.min(0.25, height * 0.2) - radius * 0.4;
         const tx = Math.sin(leanDir) * Math.sin(lean);
@@ -247,7 +248,7 @@ export function buildPlan(noise, noiseSize, seed = 20261005) {
             } else {
                 const a = (k / (c.count - 1)) * TAU + rand() * 0.9;
                 const r = c.spread * (0.25 + 0.75 * Math.sqrt(rand()));
-                const h = c.height * (0.16 + 0.5 * rand() ** 1.6) * (1 - 0.35 * (r / c.spread));
+                const h = c.height * (0.17 + 0.59 * rand() ** 1.5) * (1 - 0.35 * (r / c.spread));
                 addCrystal(
                     c.x + Math.sin(a) * r,
                     c.z + Math.cos(a) * r * 0.8,

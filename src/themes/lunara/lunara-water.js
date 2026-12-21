@@ -64,7 +64,10 @@ import { lunarSurface } from './lunara-moons.js';
 function reflectMoon(u, sky, ray, radius, direction, turn, face, companion) {
     const facing = dot(ray, direction).toVar();
     const discEdge = radius.cos();
-    If(facing.greaterThan(discEdge), () => {
+    // The front moon was already shaded. The companion may only cover it on the near arc.
+    const visible = facing.greaterThan(discEdge);
+    const inFront = u.discs.w.greaterThan(0.5).or(dot(ray, u.moonDir).lessThan(u.discs.x.cos()));
+    If(companion ? visible.and(inFront) : visible, () => {
         const offset = ray.sub(direction.mul(facing)).div(radius.sin());
         const z = float(1).sub(dot(offset, offset)).max(0).sqrt();
         const normal = normalize(offset.sub(direction.mul(z))).toVar();
@@ -116,7 +119,7 @@ export function createWater(u, opts = {}) {
         const w2 = u.noise(st.mul(0.115).sub(vec2(u.time.mul(0.0105), u.time.mul(-0.0062)))).toVar();
         const wind = u.night.w.mul(0.48).add(0.72).add(u.power.mul(0.4));
         const slope = w1.rg.sub(0.5).mul(0.7).add(w2.ba.sub(0.5).mul(0.2)).mul(wind)
-            .mul(0.024)
+            .mul(0.015)
             .toVar();
 
         // ── Lock rings: a crisp front with a soft wake, and the slope they give the surface ──
@@ -154,6 +157,10 @@ export function createWater(u, opts = {}) {
             }
         });
 
+        // Several impulses can land on one point. Limit their combined slope
+        // continuously so even a deep cascade bends the skyline without tearing it.
+        slope.assign(slope.div(float(1).add(length(slope).mul(18))));
+
         // ── The mirror ──
         const cosT = clamp(V.y.negate(), 0.0, 1.0);
         const fres = mix(float(0.02).add(float(0.98).mul(pow(float(1.0).sub(cosT), 5.0))), float(1.0), 0.3).toVar();
@@ -165,7 +172,7 @@ export function createWater(u, opts = {}) {
             const reach = float(1.0).div(dist.mul(0.035).add(1.0));
             const ruv = screenUV.flipX().add(vec2(slope.x, slope.y.mul(1.7)).mul(reach).mul(0.5));
             // A breath of blur near the eye, where the ripples are larger than a pixel.
-            mirror.assign(reflection.sample(ruv).level(reach.mul(0.76)).rgb);
+            mirror.assign(reflection.sample(ruv).level(reach.mul(0.41)).rgb);
         } else {
             // No second render: the water returns the sky and the moons along its own mirror ray,
             // and the dark of the far shore where that ray runs low.
@@ -185,21 +192,25 @@ export function createWater(u, opts = {}) {
         // ── The bed: veins of light under the water ──
         const down = max(V.y.negate(), 0.14);
         const bedP = st.add(V.xz.div(down).mul(clamp(depth, 0.0, 1.0)).mul(0.7));
-        const veinUV = bedP.mul(vec2(0.036, 0.051));
+        const veinUV = bedP.mul(vec2(0.049, 0.057));
         const v1 = u.noise(veinUV).toVar();
         const v2 = u.noise(veinUV.mul(2.83).add(vec2(0.3, 0.6))).toVar();
         const seam = luSeams(v1, v2).toVar();
-        const veins = seam.x.add(seam.y.mul(0.19));
+        const veins = seam.x.add(seam.y.mul(0.155));
         // A moving bead of colour runs along a stationary fault, also visible in calm water.
-        const phase = bedP.x.mul(0.38).sub(bedP.y.mul(0.22)).add(v1.b.mul(5.0)).sub(u.auroraDrift.mul(2.9));
+        const phase = bedP.x.mul(0.38).sub(bedP.y.mul(0.22)).add(v1.b.mul(5.0)).sub(u.weather.y.mul(1.6))
+            .sub(u.auroraDrift);
         const bead = smoothstep(0.52, 0.99, sin(phase));
-        const throb = bead.mul(0.86).add(0.32);
+        const throb = bead.mul(bead).mul(1.65).add(0.35);
         const wakeUp = u.power.mul(0.45).add(clear.w.mul(0.45)).add(wake.mul(1.4)).add(u.surge.mul(0.25))
-            .add(0.22);
-        const seeThrough = float(1.0).sub(fres).mul(exp(dist.mul(-0.011)));
+            .add(0.51);
+        const lunarGlare = smoothstep(0.968, 0.997, max(dot(Rw, u.moonDir), dot(Rw, u.companionDir)));
+        const seeThrough = float(1.0).sub(fres).mul(exp(dist.mul(-0.011))).mul(float(1).sub(lunarGlare.mul(0.72)));
         const sand = vec3(0.022, 0.015, 0.045).add(u.moonCol.mul(0.012)).mul(shelf);
         const mineral = mix(u.bed, u.crystal, smoothstep(0.31, 0.75, v1.a).mul(0.60));
-        const bed = mineral.mul(veins).mul(throb).mul(wakeUp).mul(u.breath)
+        const peak = smoothstep(0.92, 1, bead).mul(seam.x).mul(seam.x);
+        const veinLight = mineral.mul(veins).mul(throb).add(mix(u.moonCol, mineral, 0.4).mul(peak));
+        const bed = veinLight.mul(wakeUp).mul(u.breath)
             .add(sand)
             .mul(seeThrough);
         // A ring is the piece's colour running through the veins.
@@ -229,6 +240,10 @@ export function createWater(u, opts = {}) {
         col.addAssign(u.bed.mul(shoreLine).mul(u.power.mul(0.8).add(0.32)).mul(u.breath));
 
         // ── Gameplay light riding the water itself ──
+        // Fine caustics along the near shelves tie the reflected gems to their feet.
+        const lace = luBell(w1.b.add(w2.r.mul(0.32)).sub(0.66).mul(12));
+        col.addAssign(u.auroraLow.mul(lace).mul(shelf).mul(seeThrough).mul(0.33)
+            .mul(u.breath));
         col.addAssign(ring.mul(0.94));
         col.addAssign(clear.rgb.mul(seam.x.mul(0.24).add(0.27)));
         return luAtmosphere(u, col, p);

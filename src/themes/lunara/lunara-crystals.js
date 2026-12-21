@@ -95,7 +95,7 @@ const PULSE_KNEE = 1.0;
 const PULSE_MAX = 2.2;
 const PILLAR_MAX = 1.8;
 /** Height (0..1) of the shoulder under the point in the unit crystal. */
-const SHOULDER = 0.78;
+const SHOULDER = 0.72;
 /** Corner radii of the unit crystal's six sides: a slightly irregular hexagon. */
 const CORNERS = [1.0, 0.86, 1.04, 0.9, 1.0, 0.84];
 const NEVER = 1e9;
@@ -117,7 +117,7 @@ function unitCrystal(bevel) {
     }
     // A buried heel, a swollen lower girdle and a sloping termination. The narrow arrises
     // reflect a second plane of sky between the broad faces of the showcase stones.
-    const vertex = ([x, z], y, r) => [x * r, y + (y === SHOULDER ? x * 0.09 - z * 0.035 : 0), z * r];
+    const vertex = ([x, z], y, r) => [x * r, y + (y === SHOULDER ? x * 0.14 - z * 0.068 : -z * y * 0.54), z * r];
     for (let i = 0; i < outline.length; i++) {
         const a = outline[i];
         const b = outline[(i + 1) % outline.length];
@@ -151,7 +151,7 @@ function crystalVertex(root, base, axis, look) {
     // Each spire has its own shoulder height and girth; its point is the gameplay target.
     const s1 = fractHash(look.z, 1.7);
     const s2 = fractHash(look.z, 5.3);
-    const shoulder = s1.mul(0.26).add(0.6);
+    const shoulder = s1.mul(0.20).add(0.54);
     const y = mix(
         g.y.mul(shoulder.div(SHOULDER)),
         shoulder.add(g.y.sub(SHOULDER).div(1 - SHOULDER).mul(float(1.0).sub(shoulder))),
@@ -159,7 +159,7 @@ function crystalVertex(root, base, axis, look) {
     );
     const cy = cos(look.x);
     const sy = sin(look.x);
-    const squash = s2.mul(0.3).add(0.82);
+    const squash = s2.mul(0.3).add(0.86);
     const lx = g.x.mul(cy).sub(g.z.mul(sy)).mul(squash);
     const lz = g.x.mul(sy).add(g.z.mul(cy));
     const up = axis.xyz;
@@ -194,8 +194,11 @@ function stoneTint(u, hue) {
  * @param {number} opts.count     crystals drawn (the plan's first N)
  * @param {boolean} [opts.dispersion=true]  split the refracted moons per channel (two more evaluations)
  * @param {boolean} [opts.pillars=true]
+ * @param {boolean} [opts.waterImage=false]  project spires onto the lake on tiers without a mirror pass
  */
-export function createCrystals(u, plan, { count, dispersion = true, pillars = true }) {
+export function createCrystals(u, plan, {
+    count, dispersion = true, pillars = true, waterImage = false,
+}) {
     const n = Math.min(count, plan.crystals.length);
     const aBase = new Float32Array(n * 4);
     const aAxis = new Float32Array(n * 4);
@@ -343,11 +346,11 @@ export function createCrystals(u, plan, { count, dispersion = true, pillars = tr
         const front = tint.mul(u.moonCol.mul(key.mul(0.85)).add(u.companionCol.mul(kick.mul(0.3)))
             .add(vec3(0.8, 0.72, 1.0).mul(sun.mul(sun).mul(0.24)))
             .add(luSkyBase(u, vec3(N.x, abs(N.y).mul(0.5).add(0.5), N.z)).mul(1.1)))
-            .mul(cut.mul(0.84).add(0.24)).mul(growth);
+            .mul(cut.mul(0.97).add(0.12)).mul(growth);
         const back = pow(max(dot(V, u.moonDir), 0.0), 2.5);
         const thick = mix(float(1.0), float(0.3), t).mul(ndv.mul(0.6).add(0.4));
         const glowThrough = mix(tint, u.moonCol, 0.2).mul(tint.add(0.12)).mul(back).mul(exp(thick.mul(-2.2)))
-            .mul(0.95);
+            .mul(0.47);
 
         // ── Within: fracture planes behind the facet, and a core that glows from the root ──
         const inside = p.mul(0.42).add(V.mul(0.55));
@@ -365,7 +368,7 @@ export function createCrystals(u, plan, { count, dispersion = true, pillars = tr
             .mul(breathe).mul(u.power.mul(1.6).add(1.0));
         // Inclusions that glitter as the eye moves, and the light gathered at the root.
         const grit = u.noise(vec2(inside.x.mul(2.3).add(inside.z), inside.y.mul(2.1)).add(V.xy.mul(0.7))).a;
-        const specks = smoothstep(0.72, 0.9, grit).mul(sin(u.time.mul(1.9).add(grit.mul(60.0))).mul(0.5).add(0.5));
+        const specks = smoothstep(0.68, 0.85, grit).mul(sin(u.time.mul(1.9).add(grit.mul(60.0))).mul(0.5).add(0.5));
         const rootGlow = mix(tint, vec3(1.0), 0.14).mul(exp(t.mul(-8.0))).mul(breathe).mul(0.55);
         // Phantom quartz: older terminations buried inside later growth. Their bright upper
         // faces and dark undersides slide behind the outer face with the refracted ray.
@@ -401,9 +404,30 @@ export function createCrystals(u, plan, { count, dispersion = true, pillars = tr
             .add(u.moonCol.mul(max(dot(N, u.moonDir), 0.0).mul(0.35).add(0.08)))
             .add(vHeld.add(vPulse.rgb).mul(0.9));
 
-        const col = mix(front.add(glowThrough).add(through.mul(0.7)).mul(float(1).sub(cleft.mul(0.38)))
-            .add(within), mirror, fres).toVar();
-        col.addAssign(edgeLight.mul(arris).mul(1.25));
+        // A long internal reflection, split at the shoulder into a second, slanted
+        // point. Grazing planes go dark beside the bright cut, even on a lit spire.
+        const side = clamp(facet.x, -1, 1).toVar();
+        const cutHeight = t.add(side.mul(0.18)).sub(rnd.mul(0.24)).add(Tg.x.mul(0.35));
+        const plane = smoothstep(-0.016, 0.016, cutHeight.sub(0.33));
+        const glass = smoothstep(-0.45, 0.7, N.x.add(N.z.mul(0.36)));
+        const shade = abs(plane.sub(glass)).mul(0.78).add(0.16);
+        const fire = mix(tint.mul(tint), mix(tint, u.moonCol, 0.53), smoothstep(0.6, 1, t));
+        const inner = side.add(Tg.x.mul(1.4)).add(t.mul(0.92)).sub(0.6);
+        const spine = luBell(inner.div(0.32)).add(luBell(inner.add(0.34).div(0.084)));
+        const sweep = sin(u.weather.y.mul(0.8).add(rnd.mul(27))).mul(0.42).add(0.49);
+        const shine = luBell(t.sub(sweep).sub(side.mul(0.045)).div(0.32));
+        const cap = smoothstep(-0.006, 0.008, facet.z);
+        const polished = mix(front.add(glowThrough).add(through.mul(0.55)).mul(float(1).sub(cleft.mul(0.46)))
+            .add(within), mirror, fres);
+        const col = polished.mul(shade).toVar();
+        col.addAssign(fire.mul(spine).mul(shine.mul(0.84).add(0.32)));
+        col.addAssign(mix(tint, u.auroraLow, 0.48).mul(cap).mul(glass).mul(0.56));
+        col.addAssign(tint.mul(exp(t.mul(-6))).mul(1.54).mul(breathe));
+        // A bevel only a pixel wide still catches the moving sky. On distant
+        // spires the glint dies away before it can swallow the whole silhouette.
+        const coverage = float(1).sub(smoothstep(0.12, 1.15, ew));
+        const rim = mix(tint, u.moonCol, 0.48).mul(shine.mul(1.9).add(0.34));
+        col.addAssign(edgeLight.add(rim).mul(arris).mul(coverage.mul(0.88).add(0.12)));
         col.mulAssign(u.breath);
         col.addAssign(heldLight.mul(u.breath).add(flash));
 
@@ -419,6 +443,38 @@ export function createCrystals(u, plan, { count, dispersion = true, pillars = tr
 
     const part = luPart('LunaraCrystals', geometry, material, -30);
 
+    // Low and Minimal have no reflected scene. Project each inverted spire
+    // onto the water slightly above the surface so real banks still occlude it.
+    // Reuse the instance streams and silhouette, with a much cheaper glass shader.
+    let image = null;
+    if (waterImage) {
+        const g = share(new THREE.InstancedBufferGeometry());
+        g.setAttribute('position', geometry.getAttribute('position'));
+        const m = luFxMaterial('LunaraWaterImage');
+        m.side = THREE.BackSide;
+        const stone = crystalVertex(root, base, axis, look);
+        const height = max(stone.y, 0);
+        const reflected = vec3(stone.x, height.negate(), stone.z);
+        const drop = cameraPosition.y.div(max(cameraPosition.y.add(height), 0.001));
+        const water = mix(cameraPosition, reflected, drop.mul(0.998));
+        m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(water, 1));
+        const fade = float(1).sub(luFogAmount(length(stone.sub(cameraPosition)), stone.y));
+        const facetGain = positionGeometry.x.mul(0.22).add(positionGeometry.z.mul(0.16)).add(0.48);
+        const glow = stoneTint(u, look.y).mul(facetGain).mul(u.breath)
+            .add(held().mul(0.4))
+            .add(pulse.rgb.mul(pulseEnv()).mul(0.48));
+        const opacity = fade.mul(drop.mul(0.48).add(0.19));
+        const reflectedLight = varying(vec4(glow.mul(opacity), opacity), 'luReflectedStone');
+        // Break up the long image at grazing angles without another scene pass.
+        m.colorNode = Fn(() => {
+            const waterPoint = varying(water.xz, 'luImageWater');
+            const drift = vec2(u.weather.y.mul(0.021), 0);
+            const ripple = u.noise(waterPoint.mul(vec2(0.08, 0.69)).add(drift)).g;
+            return reflectedLight.mul(ripple.mul(0.59).add(0.67));
+        })();
+        image = luPart('LunaraWaterImage', g, m, -35);
+    }
+
     // ── Tip glints: a four-pointed star on every point that holds or fires light ──
     const glintGeometry = share(luQuadGeometry(n));
     const glintMaterial = luFxMaterial('LunaraGlints');
@@ -430,7 +486,8 @@ export function createCrystals(u, plan, { count, dispersion = true, pillars = tr
         const lightNow = pulse.rgb.mul(env).mul(1.5)
             .add(heldNow.mul(stay.mul(0.35).add(0.3)))
             // A few points always catch the moon.
-            .add(u.moonCol.mul(step(0.8, aux.w)).mul(stay.mul(stay)).mul(0.11).mul(u.breath));
+            .add(u.moonCol.mul(step(0.68, aux.w)).mul(stay.mul(stay)).mul(0.24).mul(u.breath))
+            .add(stoneTint(u, look.y).mul(smoothstep(4, 9, base.w)).mul(stay.mul(0.85).add(0.16)).mul(u.breath));
         const power = max(lightNow.r, max(lightNow.g, lightNow.b));
         const clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(tip, 1.0));
         const half = u.viewport.mul(0.5);
@@ -834,5 +891,7 @@ export function createCrystals(u, plan, { count, dispersion = true, pillars = tr
     part.state = {
         aStore, aPrev, aPulse, aAux,
     };
-    return { crystals: part, glints, pillars: pillarPart };
+    return {
+        crystals: part, glints, pillars: pillarPart, image,
+    };
 }

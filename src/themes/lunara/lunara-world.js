@@ -81,6 +81,7 @@ import { MAX_RINGS, createMeteors, createSky } from './lunara-sky.js';
 import { MOON_DISTANCE, createMoon } from './lunara-moons.js';
 import { createBanks, createRanges } from './lunara-terrain.js';
 import { createCrystals } from './lunara-crystals.js';
+import { createStreams } from './lunara-streams.js';
 import { createWater } from './lunara-water.js';
 import { createFlowers, createMotes } from './lunara-flora.js';
 import { createRowBeams, createShards, createWisps } from './lunara-fx.js';
@@ -146,7 +147,7 @@ const WHEEL = { a: 0, b: 0, melt: 0 };
 
 const PARTS = [
     'sky', 'moon', 'companion', 'meteors', 'ranges', 'banks', 'water', 'crystals', 'glints', 'pillars',
-    'flowers', 'motes', 'shards', 'wisps', 'beams',
+    'flowers', 'motes', 'shards', 'wisps', 'beams', 'waterImage', 'streams',
 ];
 
 export class LunaraWorld {
@@ -323,6 +324,7 @@ export class LunaraWorld {
         this.moteLift = time * motion;
         this.meteorBeat = Math.floor(time / METEOR_BEAT);
         this.crystals?.reset();
+        this.parts.streams?.reset();
         this.shards?.reset();
         this.wisps?.reset();
         this.beams?.reset();
@@ -385,10 +387,13 @@ export class LunaraWorld {
         this.reflection = water.reflection;
         yield 'land and water';
 
-        const stones = createCrystals(u, plan, { count: tier.crystals, dispersion: tier.dispersion });
+        const stones = createCrystals(u, plan, {
+            count: tier.crystals, dispersion: tier.dispersion, waterImage: !tier.reflection,
+        });
         this.crystals = stones.crystals;
         this.addPart('crystals', stones.crystals);
         this.addPart('glints', stones.glints);
+        if (stones.image) this.addPart('waterImage', stones.image);
         if (stones.pillars) this.addPart('pillars', stones.pillars);
 
         if (tier.flowers > 0) this.addPart('flowers', createFlowers(u, plan, tier.flowers));
@@ -398,6 +403,7 @@ export class LunaraWorld {
         // ── Gameplay effects (pools, always drawn) ──
         this.shards = createShards(u, tier.shards);
         this.addPart('shards', this.shards);
+        this.addPart('streams', createStreams(u, plan, Math.min(64, Math.max(28, tier.meteors * 2))));
         this.wisps = createWisps(u);
         this.addPart('wisps', this.wisps, { reflected: false });
         this.beams = createRowBeams(u);
@@ -490,6 +496,7 @@ export class LunaraWorld {
     }
 
     setReducedMotion(reduced) {
+        if (reduced && !this.reducedMotion) this.parts.streams?.reset();
         this.reducedMotion = reduced === true;
     }
 
@@ -590,7 +597,9 @@ export class LunaraWorld {
         const ox = along * Math.cos(lean) - across * Math.sin(lean);
         const oy = along * Math.sin(lean) + across * Math.cos(lean);
         const dir = this._vec.copy(this._moonDir).addScaledVector(this._e1, ox).addScaledVector(this._e2, oy).normalize();
-        const shell = MOON_DISTANCE * (Math.sin(this.orbit) < 0 ? 0.7 : 1.3);
+        const near = Math.sin(this.orbit) < 0;
+        u.discs.value.w = near ? 1 : 0;
+        const shell = MOON_DISTANCE * (near ? 0.7 : 1.3);
         u.companionDir.value.copy(dir);
         this.parts.companion?.place(
             dir.x * shell,
@@ -742,9 +751,9 @@ export class LunaraWorld {
             rgb,
             time: this.time,
             flight,
-            lift: 0.6 + dist * 0.07,
-            size: 0.22 + amount * 0.16,
-            bow: (to[0] < from[0] ? -1 : 1) * dist * 0.05,
+            lift: 0.6 + dist * 0.07 + salt * 0.75,
+            size: 0.19 + amount * 0.14,
+            bow: (to[0] < from[0] ? -1 : 1) * dist * (0.05 + salt * 0.025),
         });
         this.crystals.strike(index, rgb, arrive, amount);
         const share = this.shards.count / 512;
@@ -803,6 +812,13 @@ export class LunaraWorld {
             shock.y = Math.min(1.4 * grow, shock.y + strength * 0.6 * grow);
         } else {
             shock.set(at, strength);
+        }
+    }
+
+    /** Reserve travelling trails for the banks. The underlying light still plays in reduced motion. */
+    stream(cue, at = this.time) {
+        if (!this.reducedMotion) {
+            this.parts.streams?.play(cue, at, this.squeeze, this._palette, this.counts.clears);
         }
     }
 
@@ -1040,7 +1056,11 @@ export class LunaraWorld {
             this.hushUntil = this.time + HUSH_HOLD;
             this.hushDepth = Math.max(0, 1 - 0.8 * level) * flashScale();
             this.env.overdrive.hit(perfect ? 1.3 : 1, this.time);
-            if (perfect) this.env.corona.hit(1, birth);
+            this.stream('quad', birth);
+            if (perfect) {
+                this.env.corona.hit(1, birth);
+                this.stream('crown', birth + 0.3);
+            }
             this.veinsFlare = 1.5;
             this.shockRing(this.reducedMotion ? 0.5 : 1, birth);
             this.meteors?.emit({
@@ -1073,7 +1093,13 @@ export class LunaraWorld {
                 n: 3, time: birth + 0.2, rgb: p.moon, stagger: 0.6,
             });
         }
+        // Keep a clear's signature easy to recognise when modifiers coincide.
+        if (!quad && !twist && !b2b && depth === 0) {
+            if (n === 2) this.stream('double');
+            if (n === 3) this.stream('triple');
+        }
         if (depth > 0) {
+            this.stream('cascade', birth);
             // Each wave of a cascade opens the moon's veins wider and, from the third, rings the sky.
             this.veinsFlare = Math.max(this.veinsFlare, Math.min(1.2, 0.3 + 0.2 * depth));
             if (depth >= 2) this.shockRing(Math.min(0.5, 0.12 * depth), birth);
@@ -1082,11 +1108,13 @@ export class LunaraWorld {
             // The sky itself turns: a small ring from the moon, and the curtains twist.
             this.shockRing(0.42, this.time);
             this.storm = Math.max(this.storm, 0.85);
+            this.stream('twist');
             this.env.twist.hit(1, this.time);
         }
         if (b2b) {
             // The companion answers: the rose moon blazes and lurches on round the great one, and
             // stars fall from it. A second back-to-back adds to the first: it blazes brighter.
+            this.stream('b2b', birth);
             this.env.companion.hit(1, birth);
             this.shockRing(0.25, birth);
             const cd = uniforms.companionDir.value;
@@ -1112,6 +1140,7 @@ export class LunaraWorld {
         const { u } = this;
         // Land on the fire, never before it (a perfect clear inside the hush waits for the breath).
         const at = Math.max(this.time, this.quadBirth);
+        this.stream('crown', at);
         this.env.corona.hit(1, at);
         let live = -1;
         for (let i = 0; i < CLEAR_SLOTS; i++) {
@@ -1143,6 +1172,7 @@ export class LunaraWorld {
 
     /** A twist that cleared nothing: the sky turns a little — the curtains twist, a faint ring leaves the moon. */
     turnSky() {
+        this.stream('turn');
         this.env.twist.hit(0.55, this.time);
         this.storm = Math.max(this.storm, 0.45);
         this.shockRing(0.2, this.time);
@@ -1151,6 +1181,7 @@ export class LunaraWorld {
     }
 
     onGameOver() {
+        this.stream('over');
         this.env.afterglow.hit(1, this.time);
     }
 
@@ -1158,6 +1189,7 @@ export class LunaraWorld {
     onCombo(combo) {
         const n = Math.max(0, Math.round(Number(combo) || 0));
         if (n === 0 && this.combo >= 2) {
+            this.stream('break');
             // The chain broke: the valley lets its breath go. Every spire gives up the light the
             // chain left in it, in a slow front out from the board (light rising off its point),
             // and a breath of dark follows — shallow the hotter play ran: the release is the light.
@@ -1179,6 +1211,7 @@ export class LunaraWorld {
         if (silent) this.applyPalette(1);
         else {
             this.storm = Math.max(this.storm, 0.75);
+            this.stream('dawn');
             this.env.dawn.hit(1, this.time);
             this.env.flash.hit(0.14, this.time);
             this.shockRing(0.36, this.time);
@@ -1272,6 +1305,19 @@ export class LunaraWorld {
             Math.sin(this.siderealAngle),
             0.5 + 0.33 * Math.sin(weatherTime * 0.078) + 0.17 * Math.sin(weatherTime * 0.041 + 0.6),
             0.5 + 0.5 * Math.sin(weatherTime * 0.117 - 1.2),
+        );
+        // The slow change of phase moves the terminator across the relief. All the
+        // reflected and refracted images, the ice and the landscape share this sun.
+        u.sunDir.value.set(
+            SUN.x,
+            SUN.y + 0.19 * Math.sin(weatherTime * 0.067),
+            SUN.z + 0.44 * Math.sin(weatherTime * 0.038 + 0.36),
+        ).normalize();
+        u.weather.value.set(
+            0.5 + 0.5 * Math.sin(weatherTime * 0.151 - 0.4),
+            weatherTime * 0.58,
+            0.35 + 0.101 * Math.sin(weatherTime * 0.049 + 1.6),
+            0.5 + 0.5 * Math.sin(weatherTime * 0.091 + 0.6),
         );
         u.skyEvent.value.set(twist, answer, this.env.corona.valueAt(t), this.env.dawn.valueAt(t));
         u.afterglow.value = this.env.afterglow.valueAt(t);

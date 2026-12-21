@@ -140,6 +140,8 @@ describe('lunara world: build', () => {
             }
             // Every part answers to a name the capture flag can address.
             for (const name of Object.keys(world.parts)) expect(LUNARA_PARTS, name).toContain(name);
+            expect(world.parts.streams).toBeTruthy();
+            expect(Boolean(world.parts.waterImage)).toBe(tier.reflection === 0);
             expect(Boolean(world.reflection), `${quality} mirror`).toBe(tier.reflection > 0);
             expect(Boolean(world.parts.flowers), `${quality} flowers`).toBe(tier.flowers > 0);
             expect(Boolean(world.parts.motes), `${quality} motes`).toBe(tier.motes > 0);
@@ -450,6 +452,8 @@ describe('lunara world: camera and sky', () => {
             // It never strays far from the moon it circles.
             expect(dir.angleTo(moonDir)).toBeLessThan(moonRadius * 4);
             const distance = companion.position.distanceTo(eye);
+            // The analytic lake needs the same occlusion order as the actual meshes.
+            expect(world.u.discs.value.w).toBe(Number(distance < MOON_DISTANCE));
             if (Math.sin(world.orbit) < 0) expect(distance).toBeLessThan(MOON_DISTANCE);
             else expect(distance).toBeGreaterThan(MOON_DISTANCE);
             // The mesh stands along the direction the sky's materials are told.
@@ -1543,6 +1547,62 @@ describe('lunara world: the build-up', () => {
         world.resetSession();
         expect(world.weatherTime).toBeCloseTo(20.3);
         expect(lens(226).slice(0, 2)).toEqual([1, 0]);
+        world.dispose();
+    });
+
+    it('moves the terminator and ring opening independently and restores both on seek', () => {
+        const { world, camera } = makeWorld();
+        const sample = (time) => {
+            world.seek(time);
+            world.update({ time, delta: 0 }, camera);
+            const { sunDir, weather } = world.u;
+            expect(sunDir.value.length()).toBeCloseTo(1, 8);
+            expect(weather.value.z).toBeGreaterThan(0.2);
+            return [sunDir.value.z, weather.value.z, weather.value.x];
+        };
+        const before = sample(10);
+        const later = sample(71);
+        expect(later.every((v, i) => Math.abs(v - before[i]) > 0.01)).toBe(true);
+        expect(sample(10)).toEqual(before);
+        world.dispose();
+    });
+
+    it('gives each clear a distinct trail and reserves the largest fan for a perfect clear', () => {
+        const { world } = makeWorld('High');
+        const { geometry } = world.parts.streams;
+        const end = geometry.getAttribute('luEnd');
+        const live = () => Array.from({ length: end.count }, (_, i) => end.getW(i)).filter((v) => v > 0).length;
+        const strands = (event) => {
+            world.seek(10);
+            expect(live()).toBe(0);
+            world.onClear(event);
+            return live();
+        };
+        expect(strands({ lines: 1 })).toBe(0);
+        expect(strands({ lines: 2 })).toBe(2);
+        expect(strands({ lines: 3 })).toBe(3);
+        expect(strands({ lines: 2, twist: true })).toBeGreaterThan(strands({ lines: 0, twist: true }));
+        const quad = strands({ lines: 4 });
+        expect(quad).toBeGreaterThan(3);
+        world.onClear({ lines: 0, crown: true });
+        expect(live()).toBeGreaterThan(quad);
+        expect(world.counts.clears).toBe(1);
+        for (let i = 0; i < 80; i++) world.onClear({ lines: 4, perfect: true });
+        expect(live()).toBe(geometry.instanceCount);
+        expect(geometry.getAttribute('luEnd')).toBe(end);
+        expect(end.data.array.every(Number.isFinite)).toBe(true);
+        world.setReducedMotion(true);
+        expect(live()).toBe(0);
+        world.onClear({ lines: 4, perfect: true });
+        world.onCombo(4);
+        world.onCombo(0);
+        world.onGameOver();
+        expect(live()).toBe(0);
+        world.setReducedMotion(false);
+        world.levelUp(2);
+        expect(live()).toBeGreaterThan(0);
+        world.resetSession();
+        expect(live()).toBe(0);
         world.dispose();
     });
 

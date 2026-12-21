@@ -317,3 +317,36 @@ The Infinity run registered three keyboard hard drops beside its height ledger a
 The game packaged the moon atlas and new picker icon, and the material tests built the shaders with both the WGSL and GLSL builders. The capture consoles recorded no shader warnings or GPU validation errors. Chrome on Windows reported its standard adapter-preference warning in the High in-game run. Device coverage was a desktop NVIDIA Blackwell GPU and emulated portrait dimensions.
 
 At High, the 1280 × 720 playground ran for 63 seconds with a 30 FPS cap and seed 13. Across the final 1,200 stored frame intervals, the median was **33.3 ms**, the 95th percentile was **34.5 ms** and the longest interval was **47.9 ms**. The 95th percentile for CPU update and render submission was **3.4 ms**. The renderer reported **0.35 ms** at the 95th percentile across 61 resolved GPU timestamp queries. The resting and perfect-clear frames both submitted **40 draws and 198,007 triangles**, including the mirror and post-processing. Fixed-time captures replay their lead-in on the CPU for every sample. The live sequence measures the normal update path. [Profile settings and measurements](lunara-captures/profile-2026-11.json)
+
+## December 2026 visual audit
+
+The original composition still gives the board room. The great moon, red transit, ringed planet and tallest two crystals all stay in their established places in landscape. The changes concentrate on how light travels across those forms. Compare [the valley at eight seconds](lunara-captures/valley-2026-12.webp) with [the peak of a perfect clear](lunara-captures/crown-2026-12.webp).
+
+| Area | Finding and revision |
+| --- | --- |
+| Moon and transit | The fixed sun left the same relief lit throughout a session. Dense luminous noise covered the craters on a quad. The moving sun now grazes different terraces of the Blender atlas. Wider faults with filtered edges branch across the face in mint or molten gold. The red companion has a warm atmospheric rim and colours the nearer edge of the transit. The lean mirror now hides it during the far half of the orbit. |
+| Ringed planet, stars and aurora | The upper ribbon could erase the planet’s bands. The curtain now thins over the disc. Slowly changing ring inclination, cloud motion and icy grooves give the small globe depth. The star colours separate against brighter lanes of dust. A fine second thread lifts off each curtain as knots travel through the folds. |
+| Mountains and lake | Thin seams broke into specks. Both surfaces filter the branches across a pixel. Coloured ice catches light on high planes above drifting banks of low mist. The still lake has less blur and a gentler slope. Overlapping impulses have a bounded effect on the reflection. Travelling beads illuminate the bed and recede under the moon images. |
+| Crystals and spores | Flat, nearly uniform shafts obscured the different cuts. Broader spires have asymmetric shoulders, dark interior planes, slanting caustics and glints travelling up their bevels. The pink, purple and blue stones reflect in the lake even on Low and Minimal, using a single projection of their existing geometry. The teal seeds catch light together in currents near the water. |
+| Readability | The spawn area showed moving ribbons through the well. The solo field and queue now have darker backing, the next piece has a fine mint edge, and the score panel carries the shoreline colours. The post pass limits bright sources under the board and HUD. The picker icon is a circular render of the new world. |
+
+### Playing the shoreline
+
+The two tallest spires anchor a fixed pool of ribbons drawn together and mirrored on Medium and above. Their paths run on the world clock. Seeking, restarting or enabling reduced motion clears them. The sky, wave and stored-colour signals still work with reduced motion. The existing flash setting governs the full-frame hush and exposure pulse.
+
+| Play | What to look for |
+| --- | --- |
+| Lock and hard drop | A star-headed wisp carries the piece colour. A hard drop separates the flight heights and throws a fan from the waterline. |
+| One, two and three lines | One refracted blade and a mint wave. Two low arcs skip to opposite shores in succession. Three streamers rise from one peak, alternating banks between successive triples, and three meteors fall. |
+| Cascade, chain and break | Later waves climb the banks in staggered pairs. A sustained chain builds orbital arcs and opens the moon’s faults. Breaking it returns the light in falling threads. |
+| Turn, twist and back-to-back | A turn winds a single ice strand around each tower. A twist clear braids it with rose. Paired red and gold arcs carry the companion’s answer even when it is hidden. |
+| Quad and perfect | Four rising bows meet the pillars. A perfect clear opens a gold and ice fan at both tips as the corona blooms. A late perfect crowns the wave already in progress. |
+| Level and game over | A procession of gold lights climbs into the new palette. The final curtain falls slowly in blue as the spores settle. |
+
+For a moving preview open `/playground.html?effect=lunara&demo=1&seed=13&hud=0&maxFps=30`. For the icon use a 512 × 512 viewport and `?effect=lunara&quality=Extreme&icon=1&iconFov=54&iconYaw=0.42&iconPitch=0.2&locks=4&combo=2&t=3&hud=0&maxFps=30`. The transparent circular crop is applied at capture.
+
+### Verification
+
+High at 1280 × 720, headless Chrome on NVIDIA Blackwell, WebGPU, 30 FPS cap, live demo with seed 13. Across the final 1,200 intervals the median was 34.6 ms, p95 was 38.0 ms and the longest was 47.9 ms. CPU update and submission p95 was 1.9 ms. The playground reported 1.60 ms at p95 across 55 GPU timestamp samples. High submitted 42 draws and 203,383 triangles including water and post. The two additional draws are the ribbon pool and its reflection. This capped desktop sample does not establish phone or uncapped performance.
+
+Fixed-time captures covered every event, all six tiers, WebGPU, forced WebGL2 and a 390 × 844 viewport. In [the solo game](lunara-captures/game-2026-12.webp), three keyboard hard drops delivered nine wisps. The capture then staged a perfect-clear reaction directly on the running theme to inspect the spawn area, ghost, queue and score at peak brightness. No shader warnings or GPU validation errors appeared.

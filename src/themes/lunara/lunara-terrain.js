@@ -53,7 +53,8 @@ function facetColor(u, { frostLine, glints = true, veins = 0 }) {
         const strata = sin(p.y.mul(0.54).add(p.x.mul(0.13)).add(p.z.mul(0.19)).add(n.g.mul(9))).mul(0.5).add(0.5);
         const rock = mix(vec3(0.013, 0.018, 0.048), vec3(0.074, 0.045, 0.098), n.g.mul(0.62).add(strata.mul(0.38)));
         const snow = mix(vec3(0.17, 0.21, 0.36), vec3(0.47, 0.50, 0.64), n.b.mul(0.63).add(strata.mul(0.37)));
-        const albedo = mix(rock, snow, frost).toVar();
+        const ice = mix(u.moonCol, u.auroraLow, n.g.mul(0.48)).mul(snow).mul(1.32);
+        const albedo = mix(rock.mul(vec3(0.78, 0.88, 1.18)), ice, frost).toVar();
 
         // The great moon is the key, its companion a rose kicker, the sky fills from above.
         const key = max(dot(N, u.moonDir), 0.0);
@@ -67,6 +68,11 @@ function facetColor(u, { frostLine, glints = true, veins = 0 }) {
             .add(fill.mul(1.2))
             .mul(u.breath);
         const col = albedo.mul(light).toVar();
+        // Skylight separates the dark side of a peak from the nearer silhouette.
+        // The tint rises with the ribbons on the opposite side to the moon.
+        const high = smoothstep(frostLine * 0.5, frostLine * 4.2, p.y);
+        const rim = max(dot(N, u.planetDir), 0).mul(high);
+        col.addAssign(mix(u.glow, u.auroraLow, u.weather.x).mul(rim.mul(rim)).mul(0.16).mul(u.breath));
 
         // Facets that face the moon's mirror image flash; so do the frosted ones a little.
         const R = reflect(toCam.negate(), N);
@@ -81,14 +87,14 @@ function facetColor(u, { frostLine, glints = true, veins = 0 }) {
         // Crystal veins in the bare rock: thin seams of the palette's light, as in a split geode.
         // They wake with the valley's charge and burn bright as a clear's wave runs past.
         if (veins) {
-            const rockUV = p.xz.add(vec2(p.y.mul(0.9), p.y.mul(-0.4))).mul(veins);
+            const rockUV = vec2(p.x.add(p.z.mul(0.48)), p.y.add(p.x.mul(0.3))).mul(veins);
             const vn = u.noise(rockUV).toVar();
             const seams = luSeams(vn, n).toVar();
-            const pulse = sin(u.auroraDrift.mul(1.6).sub(p.y.mul(0.074)).add(vn.b.mul(7))).mul(0.5).add(0.5);
+            const pulse = sin(u.weather.y.mul(1.85).sub(p.y.mul(0.041)).add(vn.b.mul(4))).mul(0.5).add(0.5);
             const ore = mix(u.crystal, u.bed, smoothstep(0.33, 0.67, vn.a));
             const bare = float(1).sub(frost.mul(0.82));
-            col.addAssign(ore.mul(seams.x.mul(0.78).add(seams.y.mul(0.11))).mul(pulse.mul(pulse).mul(0.75).add(0.25))
-                .mul(bare).mul(u.power.mul(0.58).add(0.31))
+            col.addAssign(ore.mul(seams.x.mul(1.47).add(seams.y.mul(0.14))).mul(pulse.mul(pulse).mul(0.75).add(0.25))
+                .mul(bare).mul(u.power.mul(0.59).add(0.55))
                 .mul(u.breath));
         }
 
@@ -241,7 +247,7 @@ export function createRanges(u, plan) {
     material.name = 'LunaraRanges';
     material.fog = false;
     material.side = THREE.DoubleSide;
-    material.colorNode = facetColor(u, { frostLine: 46, veins: 0.011 });
+    material.colorNode = facetColor(u, { frostLine: 46, veins: 0.0045 });
     const part = luPart('LunaraRanges', geometry, material, -24);
     part.triangles = index.length / 3;
     return part;

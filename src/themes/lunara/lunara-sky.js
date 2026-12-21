@@ -107,7 +107,7 @@ export function createSky(u, { curtains = 3, nebula = true } = {}) {
                 .add(u.auroraLow.mul(smoothstep(0.6, 0.85, c2.b)).mul(0.5));
             const lit = cloud.mul(0.8).add(filaments.mul(0.55));
             col.addAssign(tint.mul(lit).mul(band).mul(float(1.0).sub(lanes.mul(0.85)))
-                .mul(0.28)
+                .mul(u.weather.w.mul(0.33).add(0.34))
                 .mul(clearSky)
                 .mul(u.breath));
         }
@@ -127,19 +127,20 @@ export function createSky(u, { curtains = 3, nebula = true } = {}) {
             const mag = h.z.mul(h.z).mul(h.z).mul(h.z).mul(0.92)
                 .add(0.08);
             const twinkle = sin(u.time.mul(h.y.mul(3.0).add(0.8)).add(h.x.mul(40.0))).mul(0.22).add(0.78);
-            const warm = mix(vec3(0.72, 0.82, 1.0), vec3(1.0, 0.82, 0.7), smoothstep(0.55, 1.0, h.y));
+            const warm = mix(vec3(0.48, 0.77, 1.0), vec3(1.0, 0.69, 0.41), smoothstep(0.55, 1.0, h.y));
             let shape = core;
             if (scale === 64) {
                 // Only the brightest first-magnitude stars resolve a tiny diffraction cross.
                 const q = offset.xy.div(r);
                 const spike = exp(abs(q.x).mul(-7.0).sub(abs(q.y).mul(1.4)))
                     .add(exp(abs(q.y).mul(-7.0).sub(abs(q.x).mul(1.4))));
-                shape = core.add(spike.mul(smoothstep(0.90, 1.0, h.z)).mul(0.42));
+                shape = core.add(spike.mul(smoothstep(0.90, 1.0, h.z)).mul(0.58))
+                    .add(exp(d.mul(d).div(r.mul(r)).mul(-0.46)).mul(0.042).mul(smoothstep(0.924, 1, h.z)));
             }
             return warm.mul(shape.mul(mag).mul(twinkle).mul(step(h.x, density)).mul(gain));
         };
         const stars = starLayer(64.0, 0.45, 0.034, 6.5)
-            .add(starLayer(170.0, band.mul(0.5).add(0.34), 0.03, 2.4));
+            .add(starLayer(170.0, band.mul(0.51).add(0.35), 0.038, 3.1));
         col.addAssign(stars.mul(clearSky).mul(u.breath.mul(0.5).add(0.5)));
 
         // ── The ringed world, far off in the haze ──
@@ -159,17 +160,25 @@ export function createSky(u, { curtains = 3, nebula = true } = {}) {
             const tilt = 0.38;
             const rx = lx.mul(Math.cos(tilt)).add(ly.mul(Math.sin(tilt))).toVar();
             const lat = ly.mul(Math.cos(tilt)).sub(lx.mul(Math.sin(tilt))).toVar();
-            const ry = lat.div(0.34).toVar();
+            const ry = lat.div(u.weather.z).toVar();
             const rho = length(vec2(rx, ry)).toVar();
-            const belts = lat.add(nz.mul(0.26)).add(sin(rx.mul(6).add(lat.mul(8))).mul(0.035));
-            const bands = sin(belts.mul(19).add(sin(belts.mul(9)))).mul(0.17).add(0.55);
-            const cloud = mix(vec3(0.13, 0.22, 0.4), vec3(1.0, 0.65, 0.39), bands);
-            const ringShade = luBell(lat.add(nz.mul(0.37)).sub(0.12).div(0.17)).mul(0.57);
-            const body = cloud.mul(max(sunlight, 0).mul(0.9).add(0.045)).mul(float(1).sub(ringShade))
-                .add(u.moonCol.mul(float(1).sub(nz)).mul(smoothstep(-0.1, 0.66, sunlight)).mul(0.38));
+            // Differential rotation in the cloud deck, with ice-blue shadows
+            // under the belts. Scattered light from the rings lifts the night side.
+            const curl = sin(rx.mul(5).add(lat.mul(9)).add(u.weather.y.mul(0.23)));
+            const belts = lat.add(nz.mul(u.weather.z)).add(curl.mul(0.036)).toVar();
+            const bands = sin(belts.mul(20).add(sin(belts.mul(9))));
+            const pearl = sin(belts.mul(47).add(curl)).mul(0.09).add(0.9);
+            const cloud = mix(vec3(0.14, 0.24, 0.53), vec3(1.0, 0.56, 0.29), bands.mul(0.21).add(0.57));
+            const ringShade = luBell(belts.sub(0.15).div(0.21)).mul(0.69);
+            const day = smoothstep(-0.14, 0.72, sunlight);
+            const haze = float(1).sub(nz);
+            const body = cloud.mul(pearl).mul(day.mul(0.75).add(0.097)).mul(float(1).sub(ringShade))
+                .add(mix(u.auroraHigh, u.moonCol, day).mul(haze.mul(haze)).mul(day.mul(0.54).add(0.11)));
+            col.addAssign(u.glow.mul(exp(abs(r2.sub(1)).mul(-2.2))).mul(0.13));
             col.assign(mix(col, body.mul(u.breath), disc));
             const gap = smoothstep(0.025, 0.075, abs(rho.sub(1.86)));
-            const grooves = sin(rho.mul(52)).mul(0.10).add(0.9).mul(gap);
+            const grooves = sin(rho.mul(45)).mul(0.135).add(0.83).mul(gap)
+                .mul(smoothstep(0.006, 0.047, abs(rho.sub(1.47))).mul(0.6).add(0.4));
             const opacity = smoothstep(1.18, 1.32, rho).mul(float(1).sub(smoothstep(2.19, 2.32, rho)))
                 .mul(grooves).mul(mix(float(1).sub(disc), float(1), step(ry, 0)));
             // The globe casts a shadow into the far ring; its front arc crosses the opaque globe.
@@ -177,8 +186,9 @@ export function createSky(u, { curtains = 3, nebula = true } = {}) {
             const alongSun = dot(ringPos, u.sunDir);
             const shadow = smoothstep(0.76, 1.03, length(ringPos.sub(u.sunDir.mul(alongSun))));
             const transmission = mix(float(1), shadow.mul(0.88).add(0.12), step(alongSun, 0));
-            const ice = mix(vec3(0.44, 0.31, 0.43), vec3(0.97, 0.78, 0.65), smoothstep(1.28, 1.83, rho))
-                .mul(transmission).mul(u.breath).mul(0.78);
+            const ice = mix(vec3(0.37, 0.26, 0.62), vec3(1.0, 0.68, 0.43), smoothstep(1.35, 1.72, rho))
+                .mul(transmission).mul(u.breath).mul(0.79)
+                .add(u.moonCol.mul(luBell(rho.sub(2.15).div(0.12))).mul(transmission).mul(0.5));
             col.assign(mix(col, ice, opacity.mul(0.88)));
         });
 
@@ -190,7 +200,7 @@ export function createSky(u, { curtains = 3, nebula = true } = {}) {
             const ahead = max(dir.z.negate().div(slope), 0.02).toVar();
             const drift = u.auroraDrift;
             // A storm deepens the folds.
-            const fold = clamp(u.aurora.mul(0.5).add(0.75), 0.8, 1.7).toVar();
+            const fold = clamp(u.aurora.mul(0.4).add(0.7).add(u.weather.x.mul(0.39)), 0.8, 1.58).toVar();
             const acc = vec3(0.0).toVar();
             const CURTAINS = [
                 // distance, lower border, height, wave amplitude, wave frequency, drift speed, seed, gain
@@ -214,10 +224,15 @@ export function createSky(u, { curtains = 3, nebula = true } = {}) {
                 const twistFold = sin(sweep.mul(3.6).add(h.mul(0.18))).mul(u.skyEvent.x).mul(2.0);
                 const foot = gather.mul(u.night.z.mul(2.75).add(2.2)).add(base).add(twistFold)
                     .add(x.mul(i === 1 ? -0.085 : 0.073));
-                const hh = h.sub(foot).div(tall).toVar();
+                const ripple = sin(sweep.mul(5.2).add(drift.mul(1.7))).mul(u.weather.x).mul(0.67);
+                const hh = h.sub(foot).sub(ripple).div(tall).toVar();
                 const above = max(hh, 0.0);
                 // A sharp, bright lower border (the hem), a body that thins upward.
-                const hem = exp(abs(hh.sub(0.015)).mul(-34.0));
+                const hem = exp(abs(hh.sub(0.015)).mul(-58.0));
+                // A second fine filament peels away from the curtain and rejoins it
+                // where a knot of light drifts through the fold.
+                const knot = sin(sweep.mul(3.2).sub(u.weather.y).add(gather)).mul(0.5).add(0.5);
+                const silk = exp(abs(hh.add(knot.mul(0.068))).mul(-104));
                 const profile = smoothstep(-0.035, 0.055, hh).mul(exp(above.mul(-2.6)));
                 // Rays at two scales, with dark sky between them: a curtain, not a veil.
                 const lean = x.add(above.mul(sin(sweep).mul(2.8).add(2.1)));
@@ -229,18 +244,24 @@ export function createSky(u, { curtains = 3, nebula = true } = {}) {
                 const reachUp = exp(above.mul(-1.6).div(strands.mul(1.4).add(0.35)));
                 const patch = smoothstep(0.22, 0.79, patches).mul(0.82).add(0.18);
                 const foldLight = gather.mul(0.26).add(0.73);
-                const fabric = strands.mul(1.55).add(0.23).mul(reachUp);
+                const fabric = strands.mul(1.44).add(0.32).mul(reachUp);
+                const shimmer = knot.mul(knot).mul(0.78).add(0.68);
                 // Low colour in the body; the high colour only in the rays' upper reaches.
                 const lower = i === 1 ? mix(u.auroraLow, u.auroraHigh, 0.57) : u.auroraLow;
-                const tone = mix(lower, u.auroraHigh, smoothstep(0.035, 0.54, hh).mul(0.94));
+                const tone = mix(lower, u.auroraHigh, smoothstep(0.028, 0.38, hh).mul(0.98));
                 const edge = mix(lower, u.moonCol, u.skyEvent.w.mul(0.65).add(0.10));
-                acc.addAssign(tone.mul(profile.mul(fabric)).add(edge.mul(hem).mul(0.7))
-                    .mul(patch).mul(foldLight)
+                acc.addAssign(tone.mul(profile.mul(fabric)).mul(shimmer)
+                    .add(edge.mul(hem).mul(0.85))
+                    .add(mix(lower, u.auroraHigh, 0.63).mul(silk).mul(knot).mul(0.78))
+                    .mul(patch)
+                    .mul(foldLight)
                     .mul(gain));
             }
             // The curtains stand ahead of the viewer, and give way round the great moon.
             const reach = step(0.0, dir.z.negate()).mul(float(1.0).sub(smoothstep(0.9, 0.985, cm).mul(0.75)));
-            col.addAssign(acc.mul(reach).mul(u.aurora).mul(u.breath).mul(1.82));
+            const window = smoothstep(1.02, 4.8, r2).mul(0.97).add(0.03);
+            const energy = u.aurora.mul(1.28).add(0.33).add(u.weather.w.mul(0.24));
+            col.addAssign(acc.mul(reach).mul(window).mul(energy).mul(u.breath));
         }
 
         // ── Halo rings round the great moon: one for every step of the chain ──

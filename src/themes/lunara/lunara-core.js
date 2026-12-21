@@ -300,7 +300,7 @@ export function celestialAnchors(aspect) {
     const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
     const k = smooth(0.75, 1.35, a);
     return {
-        moon: { x: lerp(0.36, 0.235, k), y: lerp(0.125, 0.285, k), radius: lerp(0.105, 0.19, k) },
-        planet: { x: lerp(0.84, 0.8, k), y: lerp(0.06, 0.135, k), radius: lerp(0.026, 0.042, k) },
+        moon: { x: lerp(0.36, 0.235, k), y: lerp(0.148, 0.285, k), radius: lerp(0.093, 0.19, k) },
+        planet: { x: lerp(0.809, 0.8, k), y: lerp(0.076, 0.135, k), radius: lerp(0.026, 0.042, k) },
     };
 }

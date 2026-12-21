@@ -22,6 +22,7 @@ import {
     exp,
     float,
     fract,
+    fwidth,
     length,
     max,
     mix,
@@ -96,13 +97,19 @@ export const luBell = (x) => {
 
 /** Mineral seams in a warped layer of rock. Small fractures join the main seam and peter out. */
 export const luSeams = /* @__PURE__ */ Fn(([coarse, fine]) => {
-    const trunkDist = abs(coarse.r.add(coarse.g.sub(0.5).mul(0.36)).sub(0.5)).toVar();
-    const branchDist = abs(fine.g.add(coarse.b.sub(0.5).mul(0.64)).sub(0.49)).toVar();
-    const trunk = float(1).sub(smoothstep(0.004, 0.030, trunkDist));
-    const branch = float(1).sub(smoothstep(0.004, 0.026, branchDist))
-        .mul(float(1).sub(smoothstep(0.05, 0.16, trunkDist)));
-    const spill = float(1).sub(smoothstep(0.012, 0.105, trunkDist));
-    return vec2(max(trunk, branch.mul(0.72)), spill.mul(spill));
+    const main = coarse.r.add(coarse.g.sub(0.5).mul(0.36)).sub(0.5).toVar();
+    const secondary = fine.g.add(coarse.b.sub(0.5).mul(0.64)).sub(0.49).toVar();
+    // Integrate over the pixel footprint before taking the absolute distance.
+    // Narrow faults now taper away on distant ridges instead of breaking into dots.
+    const fault = (v, width) => {
+        const footprint = clamp(fwidth(v), 0.001, 0.25);
+        const outer = footprint.mul(0.68).add(width);
+        return float(1).sub(smoothstep(0, outer, abs(v))).mul(float(width).div(outer));
+    };
+    const trunk = fault(main, 0.023);
+    const branch = fault(secondary, 0.015).mul(float(1).sub(smoothstep(0.042, 0.17, abs(main))));
+    const spill = float(1).sub(smoothstep(0.008, 0.102, abs(main)));
+    return vec2(max(trunk, branch.mul(0.82)), spill.mul(spill));
 }).setLayout({
     name: 'lu_seams', type: 'vec2', inputs: [{ name: 'coarse', type: 'vec4' }, { name: 'fine', type: 'vec4' }],
 });
@@ -303,7 +310,7 @@ export function createValleyUniforms(textures) {
         companionDir: uniform(new THREE.Vector3(-0.2, 0.45, -0.87).normalize()),
         planetDir: uniform(new THREE.Vector3(0.5, 0.4, -0.77).normalize()),
         sunDir: uniform(new THREE.Vector3(0.75, 0.35, 0.56).normalize()),
-        /** Angular radii (radians): (moon, companion, planet, _). */
+        /** Angular radii (radians): (moon, companion, planet), then 1 when the companion is nearer. */
         discs: uniform(new THREE.Vector4(0.17, 0.05, 0.04, 0)),
         // The palette (scene-linear), eased by the world between levels.
         moonCol: v3(p.moon),
@@ -320,6 +327,8 @@ export function createValleyUniforms(textures) {
         auroraDrift: uniform(0),
         /** Sidereal rotation (cos, sin), curtain lift and tide, each on a separate slow clock. */
         night: uniform(new THREE.Vector4(1, 0, 0.5, 0.5)),
+        /** Independent cycles for curtain structure, travelling light, ring opening and high haze. */
+        weather: uniform(new THREE.Vector4()),
         /** Local sky responses: curtain twist, companion bridge, perfect-clear corona, level dawn. */
         skyEvent: uniform(new THREE.Vector4()),
         /** The last light settling on the flats at the end of a run. */
@@ -385,7 +394,7 @@ export const luSkyBase = (u, dir) => {
     const cm = max(dot(dir, u.moonDir), 0.0);
     const cm2 = cm.mul(cm);
     const cm8 = cm2.mul(cm2).mul(cm2).mul(cm2);
-    const scatter = mix(u.glow, u.moonCol, 0.14).mul(cm8.mul(0.025).add(cm8.mul(cm8).mul(cm8).mul(0.12)));
+    const scatter = mix(u.glow, u.moonCol, 0.14).mul(cm8.mul(0.012).add(cm8.mul(cm8).mul(cm8).mul(0.095)));
     const band = u.horizon.mul(0.76).add(u.bed.mul(0.019)).mul(exp(up.mul(-12))).mul(cm2.mul(1.0).add(0.48));
     return grad.add(scatter).add(band).mul(u.breath.mul(0.6).add(0.4));
 };
@@ -429,7 +438,7 @@ export const luFogAmount = (dist, y) => {
     const k = dist.mul(1 / 1250);
     const air = float(1.0).sub(exp(k.mul(k).mul(thin).negate()));
     // Mist lies on the water and round the feet of the ranges.
-    const mist = float(1.0).sub(exp(dist.mul(-1 / 420))).mul(exp(y.mul(-0.085))).mul(0.42);
+    const mist = float(1.0).sub(exp(dist.mul(-1 / 360))).mul(exp(y.mul(-0.053))).mul(0.58);
     return float(1.0).sub(float(1.0).sub(air).mul(float(1.0).sub(mist)));
 };
 
@@ -453,12 +462,14 @@ export const luAtmosphere = (u, col, p) => {
     const banks = u.noise(p.xz.mul(0.0032).add(drift)).b;
     const wisps = u.noise(p.xz.mul(0.013).sub(drift.mul(2.1))).a;
     const patch = smoothstep(0.36, 0.78, banks.mul(0.72).add(wisps.mul(0.28)));
-    const lying = exp(y.mul(-0.073)).mul(float(1.0).sub(exp(dist.mul(-1 / 300)))).mul(patch).mul(0.94);
+    const heightFalloff = u.weather.w.mul(0.024).add(0.031);
+    const lying = exp(y.mul(heightFalloff.negate())).mul(float(1.0).sub(exp(dist.mul(-1 / 220))))
+        .mul(patch.mul(0.76).add(0.19));
     const toward = max(dot(dir, u.moonDir), 0.0);
     const t2 = toward.mul(toward);
     const mistCol = luSkyBase(u, vec3(dir.x, 0.05, dir.z)).mul(1.35)
         .add(u.moonCol.mul(t2.mul(t2).mul(0.05).add(0.01)))
-        .add(u.bed.mul(u.power.mul(0.9).add(0.6)).mul(0.053))
+        .add(u.bed.mul(u.power.mul(0.63).add(0.82)).mul(0.093))
         .mul(u.breath.mul(0.6).add(0.4));
     return mix(hazed, mistCol, lying);
 };
