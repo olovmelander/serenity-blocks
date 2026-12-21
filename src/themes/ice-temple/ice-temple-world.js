@@ -91,6 +91,7 @@ import {
 import { buildPlan } from './ice-temple-plan.js';
 import { tierFor } from './ice-temple-quality.js';
 import { createArchitecture } from './ice-temple-architecture.js';
+import { createRadiance } from './ice-temple-radiance.js';
 import { createFloor } from './ice-temple-floor.js';
 import {
     createAurora, createMountains, createSky, setPolarWeather,
@@ -158,7 +159,7 @@ const lerp = (a, b, k) => a + (b - a) * k;
 
 const PARTS = [
     'sky', 'mountains', 'aurora', 'architecture', 'floor', 'crown', 'flake',
-    'mist', 'snow', 'dust', 'chips', 'beams', 'ceremony',
+    'mist', 'snow', 'dust', 'chips', 'beams', 'ceremony', 'radiance',
 ];
 
 const paletteRGB = (palette) => ({
@@ -294,6 +295,7 @@ export class IceTempleWorld {
         this.hushAt = -100;
         this.hushUntil = -1;
         this.hushDepth = 1;
+        this.endingAt = -Infinity;
         this.lockCursor = 0;
         this.clearCursor = 0;
         this.lastClearSlot = 0;
@@ -364,6 +366,7 @@ export class IceTempleWorld {
         if (tier.mist > 0) this.addPart('mist', createMist(u, tier.mist), { reflected: false });
         this.addPart('snow', createSnow(u, tier.snow), { reflected: false });
         this.addPart('dust', createDust(u, tier.dust), { reflected: false });
+        this.addPart('radiance', createRadiance(u, plan, tier.veils), { reflected: false });
         this.chips = createChips(u, tier.shards);
         this.addPart('chips', this.chips, { reflected: false });
         this.beams = createRowBeams(u);
@@ -577,7 +580,7 @@ export class IceTempleWorld {
             spread: hardDrop ? [5, 15] : [3.5, 11],
             up: hardDrop ? [2, 7.5] : [1.4, 4.8],
             life: hardDrop ? [0.9, 1.7] : [0.7, 1.3],
-            size: hardDrop ? 0.05 : 0.04,
+            size: hardDrop ? 0.078 : 0.052,
         });
         this.ringColumns(strike, rgb, hardDrop, share);
         if (hardDrop && this.crown) {
@@ -751,8 +754,13 @@ export class IceTempleWorld {
         if (perfect) figure = 'perfect';
         else if (twist) figure = 'twist';
         else if (deeper > 0) figure = 'cascade';
+        else if (b2b) figure = 'echo';
         else if (n === 3) figure = 'triple';
+        else if (n === 2) figure = 'double';
+        else if (n === 1) figure = 'single';
         if (figure) this.ceremony.fire(figure, birth, strength, this.reducedMotion);
+        if (quad) this.sendSparks(birth, rgb, perfect ? 4 : 3);
+        else if (deeper || twist) this.sendSparks(birth, rgb, 1);
         if (b2b) this.echo(birth, fronts, strength, n);
         if (quad) {
             // The temple holds its breath: fully from cold; the hotter play already runs, the
@@ -857,6 +865,7 @@ export class IceTempleWorld {
         const rgb = this._crown;
         for (let k = 0; k < 3; k++) rgb[k] = this._res[k] + (DIAMOND[k] - this._res[k]) * 0.3;
         this.sendWave(leaves, 4, 1.15, rgb, 1);
+        this.sendSparks(leaves, rgb, 4);
         this.flareSwell.hit(0.9, leaves);
         this.overdriveSwell.hit(0.45, at);
         this.kickSwell.hit(0.5, leaves + CLEAR_TRAVEL * 0.93);
@@ -865,10 +874,34 @@ export class IceTempleWorld {
         this.surge.crown(at);
     }
 
+    /** A pair of fountains at each sounding pier. The chips return to the
+     * lake under gravity and borrow from the existing fixed pool. */
+    sendSparks(birth, rgb, pairs) {
+        if (this.reducedMotion) return;
+        const n = Math.round(this.chips.count * 0.061);
+        for (let k = 0; k < pairs; k++) {
+            for (let side = -1; side <= 1; side += 2) {
+                this.chips.emit({
+                    x: side * 8.7,
+                    y: 0.58,
+                    z: NAVE.firstZ - k * NAVE.bay,
+                    n,
+                    rgb,
+                    time: birth + 0.19 * (pairs - k),
+                    stagger: 0.41,
+                    spread: [0.7, 4.9],
+                    up: [4, 9.5 + pairs],
+                    size: 0.094,
+                    life: [1.1, 2.25],
+                });
+            }
+        }
+    }
+
     /** A twist that cleared nothing: the air gives a small turn and the Great Crystal glints. */
     onSpin() {
         if (!this.u) return;
-        this.ceremony.fire('twist', this.time, 0.6, this.reducedMotion);
+        this.ceremony.fire('spin', this.time, 0.82, this.reducedMotion);
         if (!this.reducedMotion) this.swirlRate = Math.max(this.swirlRate, 1.1);
         this.flareSwell.hit(0.3, this.time);
         this.kickSwell.hit(0.12, this.time);
@@ -877,10 +910,13 @@ export class IceTempleWorld {
 
     /** A back-to-back reported without a simultaneous clear, including Serenity's gestures. */
     onEcho() {
-        if (this.u) this.echo(this.time, 2, 0.9, 2);
+        if (!this.u) return;
+        this.ceremony.fire('echo', this.time, 1, this.reducedMotion);
+        this.echo(this.time, 2, 0.9, 2);
     }
 
     onGameOver() {
+        this.endingAt = this.time;
         this.ceremony?.fire('ending', this.time, 0.82, this.reducedMotion);
     }
 
@@ -975,6 +1011,8 @@ export class IceTempleWorld {
             ? smooth(0, 0.04, hushAge) * (1 - smooth(HUSH_HOLD - 0.02, HUSH_HOLD + 0.08, hushAge)) * this.hushDepth
             : 0;
         const hush = breath * flashScale();
+        const endAge = t - this.endingAt;
+        const dusk = smooth(0, 1.75, endAge) * (1 - smooth(2.2, 5.2, endAge)) * flashScale();
         this.applyPalette(approach(0.9, dt));
 
         // ── The snow ──
@@ -1004,8 +1042,17 @@ export class IceTempleWorld {
         // ── Uniforms ──
         u.time.value = t;
         setPolarWeather(u.polarWeather.value, t);
+        // Light sweeps through the bays in long, uneven passes. Width and
+        // colour move independently of the weather and the level palette.
+        const tide = this.auroraClock;
+        u.tide.value.set(
+            -39 + 32 * Math.sin(tide * 0.107) + 10 * Math.sin(tide * 0.217 + 1.2),
+            14 + 5 * Math.sin(tide * 0.082),
+            0.53 + 0.28 * Math.sin(tide * 0.178 - 0.4) + 0.19 * Math.sin(tide * 0.061),
+            calm,
+        );
         u.auroraClock.value = this.auroraClock;
-        u.ambient.value = 1 - hush * 0.84;
+        u.ambient.value = (1 - hush * 0.84) * (1 - dusk * 0.53);
         // The heat is spent on colour, not on white: the aurora blazes, the colonnade's standing
         // glow burns in its colours. The Great Crystal is two things: its own glow (the crystal,
         // and its image in the facets and the lake), which may blaze diamond white; and the light
@@ -1037,6 +1084,9 @@ export class IceTempleWorld {
             0.06,
             hush,
         );
+        u.auroraGain.value *= 1 - dusk * 0.86;
+        u.lightPower.value *= 1 - dusk * 0.78;
+        u.heartPower.value *= 1 - dusk * 0.92;
         // (The overdrive's diamond takes over from the fever's colour: never both at full.)
         const voice = 1 + (hot * 0.3 + F * 0.9) * (1 - 0.8 * Math.min(1, this.overdrive));
         u.resonance.value = this.resonance * voice * (1 - hush);
@@ -1141,7 +1191,7 @@ export class IceTempleWorld {
         const cy = card ? (card.y0 + card.y1) / 2 : 0.5;
         this._ray.set(cx * 2 - 1, 1 - cy * 2, 0.5).unproject(camera).sub(camera.position).normalize();
         const halfHeight = FLAKE_DISTANCE * Math.tan((camera.fov * DEG) / 2);
-        const radius = halfHeight * Math.min(1.5, Math.max(0.9, this.aspect * 0.95));
+        const radius = halfHeight * Math.min(1.21, Math.max(0.82, this.aspect * 0.85));
         this.flake.uniforms.place.value.set(
             camera.position.x + this._ray.x * FLAKE_DISTANCE,
             camera.position.y + this._ray.y * FLAKE_DISTANCE,

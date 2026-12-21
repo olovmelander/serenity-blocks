@@ -289,13 +289,17 @@ export class IceTemplePost {
             H.assign(mix(H, H.mul(0.6).add(this.uFrostTint.mul(itLuma(H).mul(0.9).add(0.03))), rime.mul(0.85)));
 
             // ── Tone map + grade ──
-            const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
+            // Retain blue in the penumbra while separating the luminous cuts
+            // from the body of the ice. One shoulder for both the mirror and sky.
+            const density = smoothstep(0.014, 0.43, itLuma(H));
+            const print = mix(vec3(0.52, 0.46, 0.71), vec3(1.06, 1.02, 1.1), density);
+            const X = H.mul(print).mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
             const T = glacierFilmic(X).toVar();
             const L = itLuma(T);
             // Deep blue shadows, lifted a hair (cold air in the lens); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
             T.assign(mix(T, T.mul(vec3(0.82, 0.96, 1.18)).add(vec3(0.0004, 0.0012, 0.0034)), lo.mul(0.55)));
-            T.assign(mix(vec3(itLuma(T)), T, 1.1));
+            T.assign(mix(vec3(itLuma(T)), T, 1.14));
             // Vignette, measured from the frame.
             const cvv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.42, 1.05, length(cvv.mul(1.5)));

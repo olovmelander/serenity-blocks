@@ -15,7 +15,7 @@ import { QUALITY, QUALITY_NAMES } from '../../src/themes/ice-temple/ice-temple-q
 import { cardUnion, fallbackLayout } from '../../src/themes/ice-temple/ice-temple-composition.js';
 import { CROWN_SLOTS, chipHeight, crownRise } from '../../src/themes/ice-temple/ice-temple-fx.js';
 
-// Every test here builds the whole temple (55,000 triangles and a baked noise texture). Alone
+// Every test here builds the whole temple (63,000 triangles and a baked noise texture). Alone
 // that is a fraction of a second; in the full suite on a loaded machine it can be several.
 vi.setConfig({ testTimeout: 20000 });
 
@@ -72,6 +72,11 @@ describe('ice temple world: build', () => {
             expect(world.parts.snow.mesh.layers.mask).toBe(2);
             expect(world.parts.beams.mesh.layers.mask).toBe(2);
             expect(world.parts.chips.mesh.layers.mask).toBe(2);
+            expect(world.parts.radiance.mesh.layers.mask).toBe(2);
+            const lamps = world.parts.radiance.geometry.getAttribute('aLamp');
+            expect(lamps.count).toBe(world.parts.radiance.geometry.instanceCount);
+            const shafts = Array.from(lamps.array).filter((v, i) => i % 4 === 3 && v === 3);
+            expect(shafts.length > 0).toBe(tier.veils >= 2);
             // What stands in the temple stands in the mirror too — the Great Snowflake included.
             expect(world.parts.architecture.mesh.layers.mask).toBe(1);
             expect(world.parts.aurora.mesh.layers.mask).toBe(1);
@@ -300,27 +305,80 @@ describe('ice temple world: clears, resonance and the four-line hush', () => {
         const now = world.time;
         try {
             world.levelUp(3, { silent: true });
+            expect(fire).not.toHaveBeenCalled();
             world.onClear({ lines: 1 });
             world.onClear({ lines: 2 });
             world.onClear({ lines: 4 });
-            expect(fire).not.toHaveBeenCalled();
+            expect(fire).toHaveBeenCalledTimes(2);
+            world.onClear({ lines: 2, b2b: true });
+            world.onEcho();
 
             world.onClear({ lines: 3 });
             world.onClear({ lines: 3, cascade: 2 });
             world.onClear({ lines: 3, cascade: 2, twist: true });
             world.onSpin();
-            world.onClear({ lines: 3, cascade: 2, twist: true, perfect: true });
+            world.onClear({
+                lines: 3, cascade: 2, twist: true, perfect: true,
+            });
             world.setReducedMotion(true);
             world.onCrown();
             world.levelUp(4);
             world.onGameOver();
             const cues = fire.mock.calls.map(([figure, time, , reducedMotion]) => [figure, time, reducedMotion]);
             expect(cues).toEqual([
-                ['triple', now, false], ['cascade', now, false], ['twist', now, false], ['twist', now, false],
+                ['single', now, false], ['double', now, false], ['echo', now, false], ['echo', now, false],
+                ['triple', now, false], ['cascade', now, false], ['twist', now, false], ['spin', now, false],
                 ['perfect', now + HUSH_HOLD, false], ['perfect', now, true], ['level', now, true], ['ending', now, true],
             ]);
         } finally {
             fire.mockRestore();
+            world.dispose();
+        }
+    });
+
+    it('stages the quad fountains in pairs from the fixed pool and skips them in reduced motion', () => {
+        const { world } = makeWorld();
+        const births = world.chips.geometry.getAttribute('aBirth');
+        try {
+            world.setReducedMotion(true);
+            world.onClear({ lines: 4 });
+            expect(births.getW(0)).toBeLessThan(0);
+            world.setReducedMotion(false);
+            world.onClear({ lines: 4 });
+            const sides = new Set();
+            const depths = new Set();
+            for (let i = 0; i < births.count; i++) {
+                if (births.getW(i) < 0) continue;
+                expect(births.getW(i)).toBeGreaterThan(world.time);
+                sides.add(Math.sign(births.getX(i)));
+                depths.add(births.getZ(i));
+            }
+            expect(sides.size).toBe(2);
+            expect(depths.size).toBe(3);
+            expect(world.chips.geometry.getAttribute('aBirth')).toBe(births);
+        } finally {
+            world.dispose();
+        }
+    });
+
+    it('lets the light return after game over and softens the dip under reduced flashing', () => {
+        const { world, camera } = makeWorld();
+        try {
+            world.onGameOver();
+            run(world, camera, 1.9);
+            const low = world.u.ambient.value;
+            expect(low).toBeLessThan(0.6);
+            run(world, camera, 3.5);
+            expect(world.u.ambient.value).toBeCloseTo(1);
+            holdFlashing(true);
+            world.onGameOver();
+            run(world, camera, 1.9);
+            expect(world.u.ambient.value).toBeGreaterThan(low);
+            world.seek(10);
+            run(world, camera, 0.1);
+            expect(world.u.ambient.value).toBeCloseTo(1);
+        } finally {
+            holdFlashing(false);
             world.dispose();
         }
     });
@@ -609,7 +667,9 @@ describe('ice temple world: the aurora turns by the clock', () => {
         try {
             seekTo(world, camera, 2);
             const early = world.getState();
+            const tide = world.u.tide.value.clone();
             seekTo(world, camera, 30);
+            expect(world.u.tide.value.x).not.toBeCloseTo(tide.x);
             const later = world.getState();
             expect(later.palette).toBe(early.palette);
             expect(distance(later.weather, early.weather)).toBeGreaterThan(0.25);
@@ -618,6 +678,7 @@ describe('ice temple world: the aurora turns by the clock', () => {
             run(world, camera, 2);
             seekTo(world, camera, 2);
             expect(world.getState().weather).toEqual(early.weather);
+            expect(world.u.tide.value).toEqual(tide);
         } finally {
             world.dispose();
         }
