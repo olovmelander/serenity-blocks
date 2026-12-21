@@ -169,8 +169,10 @@ export class LuminousTidesPost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(max3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.105).add(m.mul(0.13))).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.94)));
+            // Cap even the hottest jets behind a ghost piece. Dim detail away from
+            // the edges also stays below the nearest dark-blue blocks.
+            const clipped = S.mul(float(0.076).div(m.add(0.088)));
+            S.assign(mix(S, clipped, calm));
 
             // ── Bloom ──
             const glare = vec3(0.0).toVar();
@@ -179,7 +181,7 @@ export class LuminousTidesPost {
                 const B = vec3(glow.sample(st).rgb);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.7))));
             }
-            glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
+            glare.mulAssign(float(1.0).sub(calm.mul(0.94)));
             const H = S.add(glare);
 
             // ── Tone map + grade ──

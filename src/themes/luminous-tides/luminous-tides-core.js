@@ -73,6 +73,18 @@ export function meteorAt(clock, seed, perfectAge, halfWidth, centre, out) {
     return out;
 }
 
+// The prevailing breeze comes in sets. Integrating its speed gives the clouds a continuous
+// track even when the wind changes or the simulation seeks straight into another night.
+export function weatherAt(t, seed, out) {
+    const phase = hash1(seed + 47) * TAU;
+    const a = t * 0.093 + phase;
+    const b = t * 0.223 + phase * 3;
+    out.wind = 0.5 + 0.33 * Math.sin(a) + 0.17 * Math.sin(b);
+    out.track = t - (0.66 / 0.093) * Math.cos(a) - (0.34 / 0.223) * Math.cos(b);
+    out.airglow = smooth(-0.45, 0.9, Math.sin(0.055 * t + phase) + 0.35 * Math.sin(0.102 * t));
+    return out;
+}
+
 const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 /**
@@ -192,14 +204,18 @@ export function sandHeight(s) {
 /** Where the eye is (world). */
 export const EYE = Object.freeze({ x: 0, y: sandHeight(SHORE.eyeS) + EYE_OVER_SAND, z: 0 });
 
-// Along and across the beach, radius, height scale, rotation. The first two beds sit in the
-// swash; the offshore stones are submerged as each breaker passes.
+// Along and across the beach, radius, height, rotation, Blender shape. Related fragments
+// share the tilt of their parent ledge. Keep the centre of the shallows clear for landings.
 export const BASALT = Object.freeze([
-    [6.2, -2.62, 0.55, 0.48, 1.1], [6.62, -2.43, 0.30, 0.24, 2.7], [5.64, -2.79, 0.19, 0.15, 0.4],
-    [8.9, -3.03, 0.24, 0.20, 0.8], [9.38, -3.20, 0.13, 0.11, 1.7],
-    [13.2, 6.46, 1.02, 0.98, 1.3], [14, 6.73, 0.62, 0.75, 2.9],
-    [20.5, -4.25, 0.69, 0.46, 0.8], [21.3, -4.12, 0.45, 0.37, 2.4],
-    [42.6, -4.8, 1.14, 0.73, 1.4], [43.9, -4.65, 0.75, 0.51, 0.1],
+    [6.45, -2.35, 0.63, 0.52, 0.45, 2], [6.68, -2.68, 0.36, 0.31, 0.82, 3],
+    [5.82, -2.53, 0.21, 0.18, 0.43, 1], [6.04, -1.84, 0.12, 0.085, 2.8, 0],
+    [8.9, -3.03, 0.24, 0.20, 0.8, 1], [9.38, -3.20, 0.13, 0.11, 1.7, 0],
+    [13.2, 6.46, 1.02, 0.98, 1.3, 0], [14, 6.73, 0.62, 0.75, 2.9, 1],
+    [12.4, 12.06, 1.4, 1.51, 2.44, 2], [11.42, 12.24, 1.19, 1.38, 0.34, 0],
+    [13.68, 11.84, 0.68, 1.21, 0.45, 0],
+    [20.5, -4.25, 0.69, 0.46, 0.8, 2], [21.3, -4.12, 0.45, 0.37, 2.4, 1],
+    [24.1, -6.21, 0.88, 0.46, 1.94, 3], [23.36, -6.1, 0.46, 0.34, 2.1, 1],
+    [42.6, -4.8, 1.14, 0.73, 1.4, 0], [43.9, -4.65, 0.75, 0.51, 0.1, 2],
 ]);
 
 // ── The surf ────────────────────────────────────────────────────────────────────────────────
@@ -390,13 +406,13 @@ const night = (values) => Object.freeze(values);
 export const NIGHTS = Object.freeze([
     night({
         name: 'afterglow',
-        zenith: [0.009, 0.014, 0.073],
-        mid: [0.065, 0.048, 0.162],
-        horizon: [0.180, 0.082, 0.143],
-        warm: [0.76, 0.255, 0.070],
-        cloudLit: [0.46, 0.164, 0.086],
-        cloudShade: [0.038, 0.027, 0.078],
-        glow: [0.024, 0.75, 0.95],
+        zenith: [0.004, 0.009, 0.067],
+        mid: [0.045, 0.032, 0.177],
+        horizon: [0.275, 0.086, 0.168],
+        warm: [1.26, 0.422, 0.088],
+        cloudLit: [0.57, 0.136, 0.095],
+        cloudShade: [0.025, 0.018, 0.068],
+        glow: [0.007, 0.78, 1.08],
         glowHot: [0.80, 1.00, 1.00],
         sand: [0.060, 0.050, 0.060],
         wetSand: [0.030, 0.034, 0.050],
@@ -404,7 +420,7 @@ export const NIGHTS = Object.freeze([
         mist: [0.060, 0.060, 0.100],
         town: [1.00, 0.62, 0.28],
         moon: 1,
-        stars: 0.16,
+        stars: 0.32,
         milky: 0,
         cover: 0.55,
         haze: 0.18,
@@ -415,9 +431,9 @@ export const NIGHTS = Object.freeze([
     night({
         name: 'harbour',
         zenith: [0.004, 0.006, 0.020],
-        mid: [0.016, 0.016, 0.034],
-        horizon: [0.036, 0.028, 0.030],
-        warm: [0.30, 0.11, 0.032],
+        mid: [0.013, 0.02, 0.068],
+        horizon: [0.046, 0.055, 0.088],
+        warm: [0.46, 0.15, 0.034],
         cloudLit: [0.20, 0.08, 0.028],
         cloudShade: [0.022, 0.016, 0.022],
         glow: [0.08, 0.58, 1.00],
@@ -427,7 +443,7 @@ export const NIGHTS = Object.freeze([
         sea: [0.004, 0.008, 0.016],
         mist: [0.050, 0.036, 0.040],
         town: [1.00, 0.55, 0.20],
-        moon: 0.34,
+        moon: 0.56,
         stars: 0.22,
         milky: 0,
         cover: 0.82,
@@ -444,7 +460,7 @@ export const NIGHTS = Object.freeze([
         warm: [0.11, 0.055, 0.028],
         cloudLit: [0.07, 0.04, 0.026],
         cloudShade: [0.010, 0.010, 0.018],
-        glow: [0.06, 0.40, 1.00],
+        glow: [0.017, 0.47, 1.17],
         glowHot: [0.62, 0.86, 1.00],
         sand: [0.026, 0.026, 0.034],
         wetSand: [0.012, 0.016, 0.028],
@@ -464,11 +480,11 @@ export const NIGHTS = Object.freeze([
         name: 'deep',
         zenith: [0.002, 0.003, 0.010],
         mid: [0.005, 0.006, 0.016],
-        horizon: [0.018, 0.016, 0.030],
+        horizon: [0.034, 0.022, 0.078],
         warm: [0.16, 0.065, 0.028],
         cloudLit: [0.10, 0.046, 0.022],
         cloudShade: [0.012, 0.010, 0.016],
-        glow: [0.10, 0.30, 1.00],
+        glow: [0.094, 0.29, 1.19],
         glowHot: [0.66, 0.78, 1.00],
         sand: [0.022, 0.020, 0.028],
         wetSand: [0.010, 0.012, 0.024],
@@ -489,7 +505,7 @@ export const NIGHTS = Object.freeze([
         zenith: [0.010, 0.020, 0.075],
         mid: [0.030, 0.050, 0.140],
         horizon: [0.090, 0.110, 0.220],
-        warm: [0.15, 0.09, 0.15],
+        warm: [0.28, 0.115, 0.29],
         cloudLit: [0.13, 0.09, 0.16],
         cloudShade: [0.030, 0.034, 0.080],
         glow: [0.06, 0.92, 0.96],
@@ -512,11 +528,11 @@ export const NIGHTS = Object.freeze([
         name: 'seamist',
         zenith: [0.008, 0.012, 0.030],
         mid: [0.024, 0.032, 0.052],
-        horizon: [0.060, 0.070, 0.090],
+        horizon: [0.065, 0.132, 0.175],
         warm: [0.20, 0.12, 0.05],
         cloudLit: [0.14, 0.10, 0.06],
         cloudShade: [0.026, 0.030, 0.040],
-        glow: [0.08, 1.00, 0.72],
+        glow: [0.015, 0.99, 0.60],
         glowHot: [0.70, 1.00, 0.92],
         sand: [0.050, 0.050, 0.056],
         wetSand: [0.024, 0.032, 0.040],

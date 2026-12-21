@@ -12,6 +12,7 @@ import { fallbackLayout } from '../../src/themes/luminous-tides/luminous-tides-c
 import {
     NIGHT_SECONDS, runup, SURF, toShore,
 } from '../../src/themes/luminous-tides/luminous-tides-core.js';
+import { writeJets } from '../../src/themes/luminous-tides/luminous-tides-spray.js';
 import { buildShoreFan, fanRadius } from '../../src/themes/luminous-tides/luminous-tides-shore.js';
 import { aimLanding, frameFor } from '../../src/themes/luminous-tides/luminous-tides-frame.js';
 
@@ -150,6 +151,52 @@ describe('luminous tides world: the board', () => {
         step(1);
         expect(world.getState().shoal).toBe(true);
         expect(world.getState().waves).toBeGreaterThan(0);
+    });
+
+    it('gives each clear one set of jets and reserves the full fan for a perfect', () => {
+        const { world, step } = makeWorld();
+        const paths = [];
+        const probe = { push: (...args) => paths.push(args) };
+        for (const lines of [1, 2, 3, 4]) {
+            world.resetSession();
+            world.onClear({ lines, rows: [19] });
+            const lead = world.breakers[0];
+            const jets = lines === 4 ? 0 : lines;
+            expect(lead.jets).toBe(jets);
+            expect(world.breakers.slice(1).some((b) => b.jets)).toBe(false);
+            paths.length = 0;
+            writeJets(lead, world.clock + 0.37, 1, world.light.glow, 1, probe);
+            expect(paths).toHaveLength(jets);
+            expect(paths.flat().every(Number.isFinite)).toBe(true);
+        }
+        step(0.36);
+        world.onPerfect();
+        expect(world.breakers).toHaveLength(1);
+        const [crowned] = world.breakers;
+        expect(crowned.jets).toBe(7);
+        writeJets(crowned, world.clock + 1.4, world.tier.fish, world.light.glow, 1, probe);
+        expect(paths.length).toBeLessThanOrEqual(7 * world.tier.fish);
+        expect(paths.length).toBeGreaterThan(world.tier.fish);
+        paths.length = 0;
+        writeJets(crowned, world.clock + 3, world.tier.fish, world.light.glow, 1, probe);
+        expect(paths).toHaveLength(0);
+        world.dispose();
+    });
+
+    it('suppresses jets under reduced motion and clears the lights when a run ends', () => {
+        const { world, step } = makeWorld({ quality: 'Minimal' });
+        world.onClear({ rows: [19], lines: 4, perfect: true });
+        step(1.45);
+        const { glows } = world.parts;
+        const flying = glows.count;
+        expect(world.U.weather.value.z).toBeGreaterThan(0);
+        world.setReducedMotion(true);
+        world.updateGlows();
+        expect(glows.count).toBeLessThan(flying);
+        world.resetSession();
+        expect(world.U.weather.value.z).toBe(0);
+        expect(world.breakers).toHaveLength(0);
+        world.dispose();
     });
 
     it('lights the whole bay on a perfect clear, and lets it fade', () => {
@@ -432,6 +479,24 @@ describe('luminous tides world: determinism and the frame', () => {
     it('hands the post one reused state object', () => {
         const { world } = makeWorld();
         expect(world.getPostState()).toBe(world.getPostState());
+    });
+
+    it('leaves room for the crescent above the queue on a phone', () => {
+        const { world, camera } = makeWorld();
+        world.setViewport(390, 844, 390 / 844);
+        world.setReducedMotion(true);
+        for (const t of [0, 100, 400, 600]) {
+            world.seek(t);
+            world.updateCamera(camera, { time: t, delta: 0 });
+            const { x, y } = world.U.moon.value;
+            const ray = new THREE.Vector3(x, y, -1).multiplyScalar(1000).add(camera.position);
+            const centre = onScreen(camera, ray);
+            expect(centre.x).toBeGreaterThan(0.06);
+            expect(centre.x).toBeLessThan(0.5);
+            expect(centre.y).toBeGreaterThan(0.02);
+            expect(centre.y).toBeLessThan(0.062);
+        }
+        world.dispose();
     });
 
     it('lifts the horizon on a tall screen and aims drops beside the card on both sides', () => {
