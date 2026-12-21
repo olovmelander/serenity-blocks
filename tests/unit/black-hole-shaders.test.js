@@ -193,6 +193,7 @@ describe.each(TIERS)('Black Hole shaders at %s', (quality) => {
         const required = [
             'Black Hole — lens', 'Black Hole — dust', 'Black Hole — infall', 'Black Hole — ejecta',
             'Black Hole — jets', 'Black Hole — caustic echoes', 'Black Hole — magnetic arcs',
+            'Black Hole — light trails',
             ...(quality === 'High' ? ['Black Hole — fractured debris'] : []),
         ].sort();
         for (const [label] of BACKENDS) {

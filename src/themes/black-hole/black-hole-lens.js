@@ -66,7 +66,7 @@ const CORONA = Object.freeze({
     GAIN: 0.055,
 });
 /** The baked galaxy is authored dim; this is the lift that makes the band read across a frame. */
-const SKY_LIFT = 1.55;
+const SKY_LIFT = 1.36;
 /** √π / 2 — the column of a unit Gaussian is √π, half of it is the erf's normalisation. */
 const HALF_ROOT_PI = 0.8862269;
 
@@ -90,10 +90,10 @@ const bendToward = (dir, away, angle) => normalize(dir.mul(cos(angle)).sub(away.
 /** Blackbody-like ramp over a normalised temperature: ember, flame, gold, white, blue-white. */
 const blackbody = (heat) => {
     const ember = vec3(0.55, 0.026, 0.005);
-    const flame = vec3(1.0, 0.205, 0.025);
-    const gold = vec3(1.0, 0.57, 0.16);
-    const white = vec3(1.0, 0.9, 0.74);
-    const blue = vec3(0.68, 0.82, 1.0);
+    const flame = vec3(1.0, 0.158, 0.018);
+    const gold = vec3(1.0, 0.54, 0.105);
+    const white = vec3(1.0, 0.89, 0.68);
+    const blue = vec3(0.65, 0.83, 1.0);
     const a = mix(ember, flame, smoothstep(0.2, 0.5, heat));
     const b = mix(a, gold, smoothstep(0.46, 0.82, heat));
     const c = mix(b, white, smoothstep(0.8, 1.2, heat));
@@ -129,6 +129,8 @@ export function createLensUniforms() {
         flowMix: uniform(0),
         // Slow orientation, winding and strength of the eccentric accretion wakes.
         wake: uniform(new THREE.Vector3(0, 5, 1)),
+        // Precessing compression arm (cos,sin), local heating and illumination of the sky.
+        tide: uniform(new THREE.Vector4(1, 0, 0, 0)),
         diskGain: uniform(1),
         diskHeat: uniform(1),
         doppler: uniform(0.8),
@@ -201,25 +203,41 @@ export function createLensMaterial({
         const centre = normalize(sample).mul(scale).toVar();
         const within = centre.sub(cell).toVar();
         const border = min(within, float(1).sub(within)).toVar();
-        const inCell = smoothstep(0.015, 0.105, min(border.x, min(border.y, border.z)));
+        const margin = min(border.x, min(border.y, border.z));
+        const inCell = smoothstep(0.055, 0.16, margin);
         const offset = p.sub(centre);
         const roll = hash(id.add(3)).toVar();
         const bright = smoothstep(0.89, 1, roll).toVar();
-        const sigma = max(u.pixelAngle.mul(0.88), float(0.00076)).mul(scale).mul(bright.mul(0.42).add(0.89));
+        const sigma = max(u.pixelAngle.mul(0.68), float(0.00065)).mul(scale).mul(bright.mul(0.47).add(0.92));
         const radius2 = dot(offset, offset).div(sigma.mul(sigma)).toVar();
         const core = exp(radius2.negate());
         // Only the few bright sources carry coloured halation. The blue-white cores and tiny
         // amber foreground stars stay distinct against the reflection clouds on bloom-less tiers.
-        const skirt = float(1).div(radius2.mul(0.135).add(1)).toVar();
-        const magnitude = pow(roll, 7).mul(3.3).add(roll.mul(roll).mul(0.53)).add(0.10);
-        const present = smoothstep(0, 0.18, density.mul(0.86).add(0.26).sub(hash(id.add(4)))).mul(inCell);
+        // The entire halation must die before the sampling ray changes lattice cell.
+        const cellEdge = min(fract(p), fract(p).oneMinus());
+        const feather = smoothstep(0, 0.085, min(cellEdge.x, min(cellEdge.y, cellEdge.z)));
+        const skirt = float(1).div(radius2.mul(0.155).add(1)).toVar();
+        const magnitude = pow(roll, 11).mul(3.6).add(roll.mul(roll).mul(0.33)).add(0.052);
+        const present = smoothstep(0, 0.18, density.mul(0.98).add(0.17).sub(hash(id.add(4)))).mul(inCell);
         const temperature = hash(id.add(5));
         const tint = mix(
             mix(vec3(1.0, 0.58, 0.27), vec3(1.0, 0.95, 0.84), smoothstep(0.0, 0.34, temperature)),
             vec3(0.53, 0.76, 1.0),
             smoothstep(0.39, 0.94, temperature),
         );
-        return tint.mul(core.mul(magnitude).add(skirt.mul(skirt).mul(bright).mul(0.29))).mul(present);
+        // The rare foreground suns have long diffraction spikes. Use a tangent basis
+        // on the source sphere, so the lens shears the spikes with their cores.
+        let radiance = core.mul(magnitude).add(skirt.mul(skirt).mul(bright).mul(0.32));
+        if (seedOffset !== 0) {
+            const pole = select(abs(direction.y).lessThan(0.96), vec3(0, 1, 0), vec3(1, 0, 0));
+            const east = normalize(cross(pole, direction)).toVar();
+            const delta = vec2(dot(offset, east), dot(offset, cross(direction, east))).div(sigma);
+            const arms = abs(vec2(delta.x.add(delta.y.mul(0.36)), delta.y.sub(delta.x.mul(0.36))));
+            const beam = exp(min(arms.x, arms.y).mul(-2.6)).div(radius2.mul(0.044).add(1));
+            const sun = smoothstep(0.941, 0.999, roll).mul(smoothstep(0.12, 0.29, margin));
+            radiance = radiance.add(beam.mul(0.89).add(float(0.075).div(radius2.mul(0.048).add(1))).mul(sun));
+        }
+        return tint.mul(radiance).mul(present).mul(feather);
     };
 
     /** 3D value noise, two independent fields in [0, 1], in one fetch; one unit of `at` is one lattice cell. */
@@ -243,22 +261,38 @@ export function createLensMaterial({
         // The large walls and their dark interiors live in the panorama. Three octaves in the
         // sky's direction add grain wherever the lens magnifies a bright cloud, without poles.
         const fine = noise3(d.mul(18.6).add(vec3(1.3, 7.7, -2.1))).toVar();
-        const grain = noise3(d.mul(69).add(vec3(-6.1, 0.4, 3.3))).toVar();
-        const fibres = noise3(d.mul(vec3(168, 107, 193)).add(fine.xyy.mul(3.8))).toVar();
+        const grain = noise3(d.mul(62).add(fine.xyx.mul(2.6))).toVar();
+        const fibres = noise3(d.mul(vec3(168, 107, 193)).add(fine.xyy.mul(3.8)).add(grain.yxx.mul(1.85))).toVar();
         const reflected = smoothstep(0.004, 0.075, galaxy.b.sub(galaxy.r.mul(2.35))).toVar();
         const dust = smoothstep(0.46, 0.76, fine.y.mul(0.60).add(grain.y.mul(0.29)).add(fibres.y.mul(0.11)))
             .mul(reflected).mul(calm).toVar();
         const speck = fine.x.mul(0.40).add(grain.x.mul(0.39)).add(fibres.x.mul(0.21));
-        const mottle = mix(float(0.9), speck.mul(1.68).add(0.22), calm).mul(dust.mul(-0.65).add(1));
+        const mottle = mix(float(0.75), smoothstep(0.18, 0.85, speck).mul(1.62).add(0.12), calm)
+            .mul(dust.mul(-0.84).add(1));
         const clouds = mix(float(1), u.nebulaGain, reflected.mul(0.88));
-        const depth = vec3(0.0015, 0.0024, 0.0055);
+        const depth = vec3(0.0011, 0.0015, 0.0045);
         const stars = starLayer(d, 57, galaxy.a, 0).toVar();
         if (starLayers > 1) stars.addAssign(starLayer(d.zxy, 23, galaxy.a.mul(0.64).add(0.18), 6).mul(1.75));
         // A sharp wall winds into repeated blue hoops on rays just outside capture. Let only a
         // dim image of its colour through there; the resolved stars still trace the bent light.
-        const galaxyLight = mix(galaxy.rgb.mul(0.23).add(depth), galaxy.rgb, calm).mul(mottle);
-        const glow = galaxyLight.mul(clouds).mul(SKY_LIFT).add(depth);
-        return glow.mul(u.skyGain).add(stars.mul(dust.mul(-0.6).add(1)).mul(calm.mul(0.42).add(0.58)).mul(u.starGain));
+        const galaxyLight = mix(galaxy.rgb.mul(0.13).add(depth), galaxy.rgb, calm).mul(mottle);
+        // Backlight the lip of an eroded dust bank. Warping the density at each
+        // scale splits it into fine fingers without another full-screen pass.
+        const wall = fine.y.mul(0.58).add(grain.y.mul(0.27)).add(fibres.y.mul(0.15)).toVar();
+        const seam = smoothstep(0.014, 0.092, abs(wall.sub(0.54))).oneMinus();
+        const edge = seam.mul(smoothstep(0.30, 0.74, speck)).mul(reflected).mul(calm);
+        const ice = mix(vec3(0.034, 0.038, 0.13), vec3(0.043, 0.18, 0.29), u.tide.w);
+        const veil = ice.mul(edge).mul(grain.x.mul(0.9).add(0.35));
+        let lit = galaxyLight.mul(SKY_LIFT).add(veil);
+        if (detail) {
+            const frost = noise3(d.mul(383).add(fibres.yxy.mul(1.7))).toVar();
+            const field = smoothstep(0.17, 0.72, galaxy.a).mul(calm);
+            const cluster = smoothstep(0.77, 0.99, frost.x).mul(frost.y).mul(field);
+            lit = lit.mul(frost.y.sub(0.5).mul(calm).mul(0.44).add(1))
+                .add(vec3(0.14, 0.24, 0.36).mul(cluster));
+        }
+        const glow = lit.mul(clouds).add(depth);
+        return glow.mul(u.skyGain).add(stars.mul(dust.mul(-0.69).add(1)).mul(calm.mul(0.6).add(0.4)).mul(u.starGain));
     };
 
     /** Emission and opacity of the disk where a ray crosses its plane. */
@@ -273,7 +307,7 @@ export function createLensMaterial({
         // Keep the azimuth periodic across atan's seam and through a wrapped rigid turn.
         const azimuth = turn.mul(TAU).sub(u.wake.x);
         const path = azimuth.add(v.mul(u.wake.y)).toVar();
-        const drift = sin(path).mul(0.068).add(sin(path.mul(2).add(v.mul(3.1))).mul(0.028));
+        const drift = sin(path).mul(0.052).add(sin(path.mul(2).add(v.mul(3.1))).mul(0.022));
         const streamV = v.add(drift.mul(u.wake.z)).toVar();
         const uvA = vec2(base.sub(shear.mul(u.flowA)), streamV);
         const uvB = vec2(base.sub(shear.mul(u.flowB)).add(0.37), streamV.add(0.21));
@@ -281,7 +315,7 @@ export function createLensMaterial({
         const grazing = max(abs(towardCamera.y), 0.045);
         const texels = u.pixelAngle.mul(travelled)
             .mul(diskTexture.image.height / (HOLE.DISK_OUTER - HOLE.DISK_INNER)).div(grazing);
-        const lod = max(log2(max(texels, 1)).sub(0.6).add(order.mul(1.2)), 0).toVar();
+        const lod = max(log2(max(texels, 1)).sub(0.94).add(order.mul(0.94)), 0).toVar();
         const gas = mix(texture(diskTexture, uvA).level(lod), texture(diskTexture, uvB).level(lod), u.flowMix).toVar();
         const fine = gas.toVar();
         if (detail) {
@@ -309,12 +343,19 @@ export function createLensMaterial({
         // Filaments: the octaves pushed through a knee so bright threads stand on darker gaps.
         // The broad lanes carry most of it and the ramp is wide: with the fine streaks in charge
         // and a narrow knee the gas read as brushed hair rather than glowing plasma.
-        const weave = lanes.mul(0.66).add(streaks.mul(0.34)).add(lip.mul(0.13));
-        const density = pow(smoothstep(0.2, 0.84, weave), 1.35)
-            .mul(gaps.mul(0.66).add(0.34)).mul(lee.mul(-0.24).add(1))
+        // A slower, independent spiral catches up with the sheared gas. Its
+        // compression front heats a ragged thread and leaves a cooler channel.
+        const winding = streamV.mul(10.3).add(gas.g.mul(1.6)).add(turn.mul(TAU));
+        const arm = dot(vec2(cos(winding), sin(winding)), u.tide.xy).toVar();
+        const compression = smoothstep(0.64, 0.995, arm).mul(u.tide.z).toVar();
+        const weave = lanes.mul(0.55).add(streaks.mul(0.45)).add(lip.mul(0.14));
+        const density = pow(smoothstep(0.23, 0.81, weave), 1.45)
+            .mul(gaps.mul(0.78).add(0.22)).mul(lee.mul(-0.31).add(1))
             .add(clumps)
-            .add(filament.mul(0.14))
-            .add(0.04)
+            .add(filament.mul(0.22))
+            .add(0.029)
+            .mul(arm.mul(0.18).add(0.97))
+            .add(compression.mul(gas.a).mul(0.23))
             .toVar();
 
         const innerEdge = smoothstep(HOLE.DISK_INNER * 0.975, HOLE.DISK_INNER * 1.12, radius);
@@ -322,7 +363,8 @@ export function createLensMaterial({
         // The rim frays: lanes reach further out than the gaps between them.
         const rim = radius.div(HOLE.DISK_OUTER).add(lanes.sub(0.5).mul(0.22)).sub(lip.mul(0.10))
             .add(streaks.sub(0.5).mul(0.08));
-        const envelope = innerEdge.add(plunge).mul(pow(smoothstep(0.52, 1.0, rim).oneMinus(), 1.4)).toVar();
+        const envelope = innerEdge.add(plunge).mul(pow(smoothstep(0.52, 1.0, rim).oneMinus(), 1.4))
+            .mul(smoothstep(HOLE.DISK_OUTER * 0.92, HOLE.DISK_OUTER * 1.08, radius).oneMinus()).toVar();
 
         // Matter the player fed in: arcs of hot gas riding their orbit and shearing out.
         const fed = vec3(0).toVar();
@@ -357,18 +399,19 @@ export function createLensMaterial({
 
         const warmth = pow(float(HOLE.DISK_INNER).div(radius), 0.9);
         const heat = warmth.mul(pow(beaming, 0.9)).mul(u.diskHeat)
-            .mul(density.mul(0.50).add(0.60)).add(lip.mul(0.105))
+            .mul(density.mul(0.56).add(0.58)).add(lip.mul(0.11))
+            .add(compression.mul(0.19))
             .add(shock.mul(0.22))
             .add(fedGain.mul(0.2));
         const fibreLight = mix(float(0.73), float(1.18), smoothstep(0.29, 0.70, streaks));
-        const power = pow(warmth, 2.15).mul(pow(beaming, 1.7)).mul(density.mul(density.add(0.39))).mul(fibreLight)
+        const power = pow(warmth, 1.91).mul(pow(beaming, 1.55)).mul(density.mul(density.add(0.36))).mul(fibreLight)
             .mul(shock.mul(0.95).add(1));
         const raw = blackbody(heat).mul(u.diskTint).mul(power).mul(u.diskGain)
             .mul(2.7);
         // A shoulder on the brightest channel: an excited disk runs hotter and bluer, but its
         // filaments stay filaments instead of clipping into one white plate.
         const peak = max(max(raw.r, raw.g), raw.b);
-        const shoulder = float(1.25).div(peak.div(2.6).add(1));
+        const shoulder = float(1.22).div(peak.div(2.35).add(1));
         // Fed matter keeps the colour of the piece it was: it re-tints the gas it joins and
         // glows on top, rather than adding itself to white.
         const fedTint = fed.div(max(fedGain, 0.001));
@@ -511,9 +554,6 @@ export function createLensMaterial({
             )));
             // A ray still circling when the budget ran out is on the photon ring, not the sky.
             through.mulAssign(escaped);
-            // A ray the hole swallows keeps little of the corona it crossed on the way in: the gas
-            // glows round the shadow and sharpens its edge instead of filling it with a haze.
-            haze.mulAssign(mix(float(0.04), float(1), escaped));
         }).Else(() => {
             asymptote.assign(bendToward(
                 direction,
@@ -522,34 +562,41 @@ export function createLensMaterial({
             ));
         });
 
+        // The shadow's edge is exact: a ray from outside is captured iff b < 3√3/2.
+        const pixel = u.pixelAngle.mul(cameraDistance);
+        const inbound = along.lessThan(0);
+        const outside = smoothstep(pixel.negate(), pixel, impact.sub(HOLE.CRITICAL));
+        const visible = through.mul(inbound.select(outside, 1)).toVar();
+        const bareShadow = inbound.select(outside.oneMinus(), 0).mul(front).toVar();
+
         if (corona) {
             // One colour for the whole column, from its light-weighted temperature: cooler than
             // the sheet, so the body of the disk glows ember to gold round a white-hot heart.
             // The floor keeps the outer haze flame-orange: ember red over the blue sky reads magenta.
             // Capped short of the blue end: a blue-white veil is the one thing the haze must not be.
             const warmth = min(hazeHeat.div(max(haze, 1e-4)).mul(0.72).add(0.16), 1.1).mul(u.diskHeat);
+            // Dim the light only after averaging its temperature. Foreground gas crosses the
+            // shadow continuously even where the ray behind it is swallowed.
             colour.addAssign(blackbody(warmth).mul(u.diskTint).mul(haze).mul(u.diskGain)
+                .mul(bareShadow.mul(0.991).oneMinus())
                 .mul(u.coronaGain)
-                .mul(CORONA.GAIN * 2.7));
+                .mul(CORONA.GAIN * 2.19));
         }
-
-        // The shadow's edge is exact: a ray from outside is captured iff b < 3√3/2.
-        const pixel = u.pixelAngle.mul(cameraDistance);
-        const inbound = along.lessThan(0);
-        const outside = smoothstep(pixel.negate(), pixel, impact.sub(HOLE.CRITICAL));
-        const visible = through.mul(inbound.select(outside, 1)).toVar();
 
         // Light that circled the hole piles up just outside the shadow: the photon ring.
         const beyond = max(impact.sub(HOLE.CRITICAL), 0);
         // A subpixel photon ring still conserves its light as the camera recedes.
-        const ringWidth = max(float(0.035), pixel.mul(0.78));
-        const ring = exp(beyond.div(ringWidth).negate()).mul(float(0.035).div(ringWidth)).mul(1.23)
-            .add(exp(beyond.div(0.18).negate()).mul(0.105))
+        const ringWidth = max(float(0.029), pixel.mul(0.81));
+        const ring = exp(beyond.div(ringWidth).negate()).mul(float(0.039).div(ringWidth)).mul(1.45)
+            .add(exp(beyond.div(0.16).negate()).mul(0.083))
             .mul(inbound.select(outside, 0))
             .mul(front);
         // Brighter where the disk's approaching side feeds it.
         const side = dot(away, vec3(direction.z, 0, direction.x.negate())).mul(0.5).mul(u.doppler).add(1);
-        colour.addAssign(blackbody(u.diskHeat.mul(1.02)).mul(u.ringTint).mul(ring).mul(side)
+        const caustic = dot(vec2(side.sub(1).mul(2.3), away.y), u.tide.xy);
+        const bead = smoothstep(0.65, 0.91, caustic).mul(u.tide.z);
+        colour.addAssign(blackbody(u.diskHeat.mul(1.12).add(bead.mul(0.4))).mul(u.ringTint).mul(ring)
+            .mul(side.add(bead.mul(1.4)))
             .mul(u.ringGain)
             .mul(u.diskGain)
             .mul(2.4));
@@ -562,7 +609,7 @@ export function createLensMaterial({
         });
         // Alpha tells the post chain where the bare shadow is, so glare stays out of it.
         if (!shadowAlpha) return vec4(colour, 1);
-        return vec4(colour, inbound.select(outside.oneMinus(), 0).mul(front).mul(0.82).oneMinus());
+        return vec4(colour, bareShadow.mul(0.82).oneMinus());
     })();
 
     return material;

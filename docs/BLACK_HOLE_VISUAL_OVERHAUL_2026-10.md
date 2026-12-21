@@ -388,3 +388,57 @@ travel a shorter distance and the magnetic arches illuminate in place. [Orbit an
   check, typecheck, theme ESLint, lifecycle audit and dependency boundaries passed. The
   single-theme Electron validator reported zero lifecycle failures, console errors or
   process failures.
+
+## Periapsis · 2026-12-21
+
+[Before](black-hole-overhaul/periapsis/before.jpg) · [Played board](black-hole-overhaul/periapsis/board.jpg) · [Opposite side](black-hole-overhaul/periapsis/right.jpg) · [Portrait](black-hole-overhaul/periapsis/portrait.jpg) · [Perfect-clear response](black-hole-overhaul/periapsis/crown.jpg) · [All 16 cues](black-hole-overhaul/periapsis/events.jpg)
+
+### Audit and changes
+
+The old lens already bent light around both sides of the disk, brightened the approaching
+gas and pulled the colour of each locked piece into the orbit. Those three behaviours give
+the scene its identity. The comparison used the same solo layout, quality tier and viewport,
+with different piece sequences. Fixed-time previews isolated each reaction.
+
+| What showed up in play | Change |
+| --- | --- |
+| The shadow stretched sideways near the edge. On the right it competed with the score. On a tall screen the well hid it almost completely. | Keep the lens on axis and shift the camera crop. The orbit descends under the score on the right. Portrait measures the space above the live queue, then backs away to fit the ring. |
+| The hot side lost structure in the glare. A hard cutoff divided the gas crossing the shadow. | A broken compression front lights fine threads along the shear. A highlight travels around the photon ring. The corona uses its light-weighted temperature before the bare shadow attenuates it. The same mask protects the shadow from bloom. |
+| Evenly bright stars and soft blue haze made depth hard to judge. Streams, debris and the jets kept a regular beat. | Introduce dark channels and backlit walls in the blue clouds, rare diffraction glints, cooler knots moving along the streams, rim light on the existing chipped rock mesh and irregular jet shocks. Faint arcs bend into a fan as a star falls in every 19.7 seconds from a new bearing. |
+| A long quiet game held one composition for too long. | Tilt, distance, gas compression and sky illumination vary at different rates. Each of five lighting states holds for about 31 seconds, then blends into the next over the rest of its 89-second interval. Level progress also shifts the sequence. |
+| A bright disk behind the board competed with the ghost. Shared styles overrode parts of the theme. | A deep navy well, ice-blue rim, gold first preview and warm-to-cool score accent sit after the common rules. Piece colours stay unchanged. Danger and special board modes keep their own styles. |
+
+### Event direction
+
+The preview sheet freezes the same camera at 12 seconds. Use
+`playground.html?effect=black-hole&quality=High&maxFps=30&hud=0&board=1&t=12&event=perfect&eventAge=1.04`
+to reproduce the crown. The ages below are seconds after the featured beat.
+
+| Cues | Distinguishing movement | Ages |
+| --- | --- | --- |
+| Lock and hard drop | A short trail in the piece colour and a longer white-hot plunge | 0.50 / 0.45 |
+| Single, double and triple | One amber bow, two ice-blue countercurves and three staggered copper crests | 0.54 / 0.60 / 0.70 |
+| Quad and back-to-back | Twin polar jets, then crossing blue sweeps over the renewed jets | 0.78 / 0.65 |
+| Twist with and without a clear | A high violet braid and a tight single coil | 0.63 / 0.43 |
+| Combo and chain break | Growing spiral arms and a broken outgoing wave | 0.46 / 0.52 |
+| Cascade and perfect clear | Overlapping lavender shells and a delayed eruption of gold streamers, magnetic loops and jets | 0.48 / 1.04 |
+| Level, touch and game over | A closing mint wave, two small spirals at the finger and a slow red collapse | 0.58 / 0.50 / 1.30 |
+
+### Verification
+
+- All 16 cues drew on High WebGPU and WebGL2. Minimal and reduced-motion Low portrait
+  samples checked the cheaper paths. The final corona adjustment was checked across the
+  full WebGPU sheet and again with the quiet scene, quad and crown on WebGL2.
+- Seven keyboard placements populated the game board. The director then received quad and
+  perfect-clear cues to check readability under peak light. The score and stack in the
+  captures still reflect the placements. The opposite-side capture advances the clock.
+- In desktop Chrome on an NVIDIA Blackwell adapter, 1280 × 720, High, 60 FPS cap, the median
+  interval between theme draws went from 16.1 to 16.3 ms and the 95th percentile from 17.5
+  to 17.6 ms. Render scale stayed at 1 across 852 intervals in the final sample. The 390 × 844
+  check used a desktop viewport. The opening controls can briefly cover the ring before
+  folding away. Physical phones and integrated GPUs were outside this measurement.
+- One new instanced draw shares 88 trail slots on detailed tiers or 44 on lean tiers.
+  It keeps the newest burst per family when several boards clear together. The march budget,
+  full-screen pass count and existing dust and ejecta budgets stay fixed.
+- The 437 focused tests cover the world, events, shader compilation, lifecycle, accessibility,
+  icons and portal colours. TypeScript, theme ESLint, lifecycle audit and dependency boundaries passed.
