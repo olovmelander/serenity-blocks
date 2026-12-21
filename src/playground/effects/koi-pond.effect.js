@@ -73,15 +73,15 @@ function mountBoardOverlay(withHud) {
     board.width = 360;
     board.height = 720;
     board.style.borderRadius = '0 0 10px 10px';
-    board.style.background = 'linear-gradient(rgba(9,8,24,.3),rgba(9,8,24,.84) 16%,rgba(9,8,24,.9))';
+    board.style.background = 'linear-gradient(172deg,#091a28eb,#05111ff5 36%,#060e1cf7 78%,#0a2130f5)';
     const wall = document.createElement('div');
     wall.id = 'single-player-border';
-    wall.style.cssText = 'border:3px solid #72a69b;border-top:0;border-radius:0 0 13px 13px';
+    wall.style.cssText = 'border:3px solid #62afac;border-top:0;border-radius:0 0 13px 13px';
     wall.style.maskImage = 'linear-gradient(transparent,#000 24%)';
     const hud = document.createElement('div');
     hud.className = 'single-player-stats-bar';
     hud.style.cssText = 'border:1px solid #52605e;border-left:3px solid #e8c58b;border-radius:16px';
-    hud.style.background = 'linear-gradient(160deg,rgba(24,39,42,.94),rgba(13,20,29,.94))';
+    hud.style.background = 'linear-gradient(151deg,#0d2b30f5,#071727f9 68%,#081725f9)';
     card.append(queue, board, wall);
     root.append(card);
     if (withHud) root.append(hud);

@@ -282,7 +282,7 @@ export class PondLight {
         const focus = float(1.0).add(curve.mul(lens));
         // A finite-width fold: the focus peaks briefly, then spreads again on its far side.
         // Clamping all negative curvature to the peak painted broad white islands on the bed.
-        const gathered = float(0.42).add(float(0.51).div(focus.abs().add(0.18)));
+        const gathered = float(0.32).add(float(0.56).div(focus.abs().add(0.135)));
         return mix(gathered, float(1.0), smoothstep(1.15, 2.6, depth));
     }
 

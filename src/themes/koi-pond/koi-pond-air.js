@@ -40,7 +40,7 @@ export function createFireflies(light, count, seed = 9431) {
     for (let i = 0; i < count; i += 1) {
         // Most keep to the banks and the iris; a few wander out over the water.
         const bank = rand() < 0.6;
-        const x = -10 + rand() * 20;
+        const x = (rand() - 0.5) * 13.2;
         let z = bank ? shoreZ(x) + (rand() - 0.6) * 1.6 : -3.2 + rand() * 5.6;
         if (!bank && Math.abs(x) < 1.6) z = -3 + rand() * 1.2;
         const overWater = waterDepth(x, z) > 0;
@@ -53,13 +53,22 @@ export function createFireflies(light, count, seed = 9431) {
     /** 0..1: a clear sends them up, brighter and all alight at once. */
     const stir = uniform(0);
 
+    const gathering = uniform(0);
     const aHome = attribute('aFly', 'vec4');
     const aTrait = attribute('aFlyTrait', 'vec4');
     // Where a firefly is: a slow figure of its own around home, lifted when the pond stirs.
     const whereabouts = () => {
         const t = u.time.mul(aTrait.x);
         const p = aHome.w;
-        return aHome.xyz.add(vec3(
+        // In the lulls a few lights leave the reeds together. Their reflections
+        // take the exact same flight before the surface breaks them up.
+        const flock = gathering.mul(smoothstep(0.48, 0.86, aTrait.x));
+        const hover = vec3(
+            sin(u.time.mul(0.124)).mul(3.2).add(sin(p).mul(1.35)),
+            sin(p.mul(1.7)).mul(0.26).add(0.64),
+            cos(u.time.mul(0.156)).mul(1.6).add(cos(p).mul(0.75)),
+        );
+        return mix(aHome.xyz, hover, flock).add(vec3(
             sin(t.add(p)).mul(0.55).add(sin(t.mul(2.3).add(p.mul(1.7))).mul(0.18)),
             sin(t.mul(1.4).add(p.mul(2.1))).mul(0.16).add(stir.mul(aTrait.w).mul(0.5)),
             cos(t.mul(0.8).add(p.mul(1.3))).mul(0.55),
@@ -71,7 +80,8 @@ export function createFireflies(light, count, seed = 9431) {
         // Neighbouring insects answer each other across the bank with a second, softer blink.
         const call = sin(u.time.mul(0.54).sub(aHome.x.mul(0.78)).add(aHome.z.mul(0.5)));
         const answer = smoothstep(0.58, 0.96, call).mul(smoothstep(-0.45, 0.75, beat)).mul(0.42);
-        return max(smoothstep(0.35, 0.96, beat).mul(0.84).add(answer), stir.mul(0.8)).mul(u.breath);
+        return max(smoothstep(0.19, 0.94, beat).mul(0.92).add(answer), stir.mul(0.8))
+            .add(gathering.mul(0.21)).mul(u.breath);
     };
 
     const build = (mirrored) => {
@@ -104,14 +114,14 @@ export function createFireflies(light, count, seed = 9431) {
                 const at = whereabouts();
                 const right = vec3(cameraViewMatrix[0].x, cameraViewMatrix[1].x, cameraViewMatrix[2].x);
                 const up = vec3(cameraViewMatrix[0].y, cameraViewMatrix[1].y, cameraViewMatrix[2].y);
-                const size = aTrait.w.mul(0.052).add(0.049).add(vGlow.mul(0.033));
+                const size = aTrait.w.mul(0.09).add(0.083).add(vGlow.mul(0.062));
                 return at.add(right.mul(positionGeometry.x.mul(size))).add(up.mul(positionGeometry.y.mul(size)));
             })();
         }
         material.outputNode = Fn(() => {
             const d = length(uv().sub(0.5).mul(2.0)).toVar();
-            const core = exp(d.mul(d).mul(-21)).mul(mirrored ? 0.78 : 3.2);
-            const halo = exp(d.mul(d).mul(-5.2)).mul(mirrored ? 0.23 : 0.46);
+            const core = exp(d.mul(d).mul(mirrored ? -21 : -42)).mul(mirrored ? 0.78 : 4.7);
+            const halo = exp(d.mul(d).mul(-5.2)).mul(mirrored ? 0.23 : 0.34);
             const warmCore = mix(u.firefly, vec3(1.0, 0.89, 0.55), aTrait.y.mul(0.30).add(0.25));
             const fade = float(1.0).sub(smoothstep(0.8, 1.0, d));
             return vec4(warmCore.mul(core).add(u.firefly.mul(halo)).mul(fade).mul(vGlow), 0.0);
@@ -127,7 +137,7 @@ export function createFireflies(light, count, seed = 9431) {
     };
 
     return {
-        air: build(false), mirror: build(true), stir, count,
+        air: build(false), mirror: build(true), stir, gathering, count,
     };
 }
 
@@ -204,7 +214,7 @@ export function createMist(light, sheets, rocks = []) {
 
 // ── Pools of light on the water ─────────────────────────────────────────────────────────────
 
-/** Floats per pool: x, z, radius, strength, r, g, b, flicker phase. */
+/** Floats per pool: x, z, radius, strength, r, g, b, stone lantern halo flag. */
 export const POOL_STRIDE = 8;
 
 /**
@@ -226,22 +236,29 @@ export function createLightPools(light, slots) {
     geometry.setAttribute('aPool', new THREE.InterleavedBufferAttribute(buffer, 4, 0));
     geometry.setAttribute('aPoolTint', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
     geometry.instanceCount = slots;
+    data[data.length - 1] = 1;
     const aPool = attribute('aPool', 'vec4');
     const aTint = attribute('aPoolTint', 'vec4');
 
     const material = additive('Koi Pond — light on the water');
-    material.positionNode = Fn(() => vec3(
-        aPool.x.add(positionGeometry.x.mul(aPool.z)),
-        0.02,
-        aPool.y.add(positionGeometry.z.mul(aPool.z)),
-    ))();
+    material.positionNode = Fn(() => {
+        const surface = vec3(aPool.x.add(positionGeometry.x.mul(aPool.z)), 0.02, aPool.y.add(positionGeometry.z.mul(aPool.z)));
+        // The last pool hangs in front of the lantern glass, even on non-bloom tiers.
+        const right = vec3(cameraViewMatrix[0].x, cameraViewMatrix[1].x, cameraViewMatrix[2].x);
+        const up = vec3(cameraViewMatrix[0].y, cameraViewMatrix[1].y, cameraViewMatrix[2].y);
+        const toEye = cameraPosition.sub(u.lantern.xyz).normalize();
+        const glass = u.lantern.xyz.add(toEye.mul(0.58)).add(right.mul(positionGeometry.x)).add(up.mul(positionGeometry.z));
+        return mix(surface, glass, aTint.w);
+    })();
     material.outputNode = Fn(() => {
         const d = length(uv().sub(0.5).mul(2.0));
         // The water's own ripples break the pool into moving flakes.
         const slope = light.surfaceAt(positionWorld.xz).xy;
         const flake = float(1.0).add(slope.x.add(slope.y).mul(9.0)).clamp(0.4, 1.9);
         const fall = exp(d.mul(d).mul(-3.2)).mul(float(1.0).sub(smoothstep(0.75, 1.0, d)));
-        return vec4(aTint.rgb.mul(fall.mul(flake).mul(aPool.w).mul(u.breath)), 0.0);
+        const glow = exp(d.mul(d).mul(-8)).mul(0.12).add(fall.mul(0.042));
+        const pool = aTint.rgb.mul(fall.mul(flake).mul(aPool.w));
+        return vec4(mix(pool, u.lanternColor.mul(glow), aTint.w).mul(u.breath), 0.0);
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'Koi Pond — light on the water';
@@ -255,15 +272,15 @@ export function createLightPools(light, slots) {
         slots,
         data,
         /** Rewrite slot `i` (strength 0 hides it). */
-        set(i, x, z, radius, strength, rgb) {
+        set(i, x, z, radius, strength, rgb, offset = 0) {
             const o = i * POOL_STRIDE;
             data[o] = x;
             data[o + 1] = z;
             data[o + 2] = radius;
             data[o + 3] = strength;
-            data[o + 4] = rgb[0];
-            data[o + 5] = rgb[1];
-            data[o + 6] = rgb[2];
+            data[o + 4] = rgb[offset];
+            data[o + 5] = rgb[offset + 1];
+            data[o + 6] = rgb[offset + 2];
         },
         commit() {
             buffer.needsUpdate = true;

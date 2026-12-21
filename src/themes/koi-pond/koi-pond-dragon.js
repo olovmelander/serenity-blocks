@@ -24,6 +24,8 @@ import { CHAIN_GOLD } from './koi-pond-light.js';
 
 /** Metres between the spine's points. */
 const SPINE_STEP = 0.115;
+// Surface in the open left reach while the tail still spans the right one.
+const ARRIVAL = 1.65;
 const BODY_SIDES = 14;
 const SKIN = 0;
 const FIN = 1;
@@ -207,7 +209,7 @@ export class Dragon {
         this.spineNode = uniformArray(this.spine, 'vec4');
         this.uPresence = uniform(0);
         this.uPulse = uniform(0);
-        this.theta = 0.6;
+        this.theta = ARRIVAL;
         this.presence = 0;
         this.arch = 0;
         this._p = [0, 0, 0];
@@ -259,10 +261,10 @@ export class Dragon {
             const readable = smoothstep(0.28, 0.8, foot).oneMinus().mul(smoothstep(3.6, 6.4, vRib.x));
             const incised = smoothstep(0.035, 0.16, abs(fract(plate.add(0.5)).sub(0.5))).oneMinus().mul(readable);
             const top = sin(around).toVar();
-            const body = mix(vec3(0.045, 0.17, 0.12), vec3(0.076, 0.38, 0.235), top.mul(0.5).add(0.5)).toVar();
+            const body = mix(vec3(0.012, 0.072, 0.085), vec3(0.036, 0.43, 0.27), top.mul(0.5).add(0.5)).toVar();
             const belly = smoothstep(0.08, 0.86, top.negate());
             body.assign(mix(body, vec3(0.38, 0.29, 0.12), belly.mul(0.8)));
-            body.mulAssign(incised.mul(-0.33).add(1.0));
+            body.mulAssign(incised.mul(-0.55).add(1.0));
             const carving = cos(plate.mul(TAU)).mul(0.026).add(0.022).mul(readable);
             body.addAssign(vec3(0.6, 0.79, 0.5).mul(carving));
             const ridge = smoothstep(0.14, 0.92, tip);
@@ -284,7 +286,10 @@ export class Dragon {
             const gloss = pow(max(dot(normal, half), 0.0), 27.0);
             const rim = abs(dot(normal, view)).oneMinus().clamp(0.0, 1.0).pow2();
             const moving = sin(f.mul(17.0).sub(u.time.mul(3.0)).add(this.uPulse)).mul(0.5).add(0.5);
-            const edge = vec3(0.12, 0.32, 0.24).mul(rim.mul(0.35)).add(gold.mul(gloss.mul(0.24)));
+            // A pulse follows the spine, picking out the rim of each scale and the gold mane.
+            const gilded = incised.mul(0.34).add(step(0.5, part).mul(ridge).mul(0.72));
+            const edge = vec3(0.12, 0.69, 0.54).mul(rim.mul(0.68))
+                .add(gold.mul(gloss.mul(0.63).add(gilded.mul(moving.pow2().add(0.15)))));
             const colour = albedo.mul(diffuse.add(u.skyAmbient).add(light.lantern(point, normal)))
                 .add(edge).add(albedo.mul(moving.mul(0.10).add(u.glow.mul(0.095))));
             return vec4(colour.mul(this.uPresence).mul(u.breath.mul(0.45).add(0.55)), 1);
@@ -305,7 +310,7 @@ export class Dragon {
     }
 
     reset() {
-        this.theta = 0.6;
+        this.theta = ARRIVAL;
         this.presence = 0;
         this.arch = 0;
         this.uPresence.value = 0;
@@ -320,6 +325,7 @@ export class Dragon {
      * @param {number} arch     0..1: how high it throws its arches (a four-line clear)
      */
     step(dt, time, wanted, haste = 0, arch = 0) {
+        if (this.presence === 0 && wanted > 0) this.theta = ARRIVAL;
         this.presence += (wanted - this.presence) * (1 - Math.exp(-dt * (wanted > this.presence ? 1.1 : 0.7)));
         if (this.presence < 0.004 && wanted <= 0) {
             this.presence = 0;

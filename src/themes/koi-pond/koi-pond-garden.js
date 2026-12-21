@@ -65,6 +65,8 @@ const FAR_MAPLE = [{
             [-2.03, 2.18, -9.08, 0.065], [-0.8, 2.04, -8.95, 0.035], [0.14, 1.78, -8.58, 0.018]],
         [[-3.15, 2.39, -9.7, 0.06], [-2.4, 2.73, -10.2, 0.045], [-1.22, 2.67, -10.8, 0.022]],
         [[-2.03, 2.18, -9.08, 0.048], [-1.8, 2.06, -8.45, 0.032], [-1.62, 1.8, -8.17, 0.018]],
+        [[-4.2, 2.21, -10.12, 0.095], [-3.34, 1.95, -8.42, 0.065], [-2.32, 1.71, -7.5, 0.05],
+            [-1.17, 1.63, -6.86, 0.02]],
     ],
 }];
 
@@ -319,7 +321,7 @@ export function createStones(light, plan) {
             .toVar();
         const tufts = fine.g.mul(0.6).add(speck.b.mul(0.4));
         // Deep green in the hollows, olive and gold-green where its tips catch the light.
-        const moss = mix(vec3(0.022, 0.055, 0.02), vec3(0.085, 0.15, 0.04), tufts)
+        const moss = mix(vec3(0.009, 0.035, 0.021), vec3(0.15, 0.31, 0.046), smoothstep(0.25, 0.82, tufts))
             .mul(mix(vec3(1.0), vec3(1.15, 1.0, 0.7), smoothstep(0.55, 0.85, grain.a)))
             .mul(hollow.mul(-0.35).add(1.0))
             .mul(smoothstep(0.0, 0.6, mossy).mul(0.35).add(0.7));
@@ -348,14 +350,21 @@ export function createStones(light, plan) {
         const facing = clamp(dot(normal, half), 0.0, 1.0);
         const gloss = pow(facing, 34.0).mul(wet.mul(0.7).add(0.04)).mul(under.oneMinus());
         const mica = pow(facing, 12.0).mul(smoothstep(0.82, 0.9, fine.a)).mul(mossy.oneMinus()).mul(0.5);
-        const fuzz = pow(float(1.0).sub(clamp(dot(normal, view), 0.0, 1.0)), 3.0).mul(mossy).mul(0.08);
+        const fuzz = pow(float(1.0).sub(clamp(dot(normal, view), 0.0, 1.0)), 3.0).mul(mossy).mul(0.16);
+        const tips = smoothstep(0.58, 0.82, fine.g).mul(mossy).mul(lit).mul(ndl)
+            .mul(u.breath);
         const colour = skin.mul(moon.add(ambient).add(light.lantern(point, normal).mul(1.7)).add(light.ringLight(point.xz).mul(0.6)))
-            .add(u.moonColor.mul(gloss.add(fuzz).add(mica)).mul(lit));
+            .add(u.moonColor.mul(gloss.add(fuzz).add(mica)).mul(lit))
+            .add(vec3(0.12, 0.16, 0.02).mul(tips));
         return vec4(colour, 1.0);
     });
 
     const material = new THREE.MeshBasicNodeMaterial({ fog: false });
     material.name = 'Koi Pond — stone';
+    // Only the lantern vertices have aStone.z set. The stonework and its
+    // shadow follow the same flame as the windows when the camera reframes.
+    const [x, y, z] = plan.lantern.flame;
+    material.positionNode = positionGeometry.add(u.lantern.xyz.sub(vec3(x, y, z)).mul(attribute('aStone', 'vec4').z));
     material.fragmentNode = paint();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'Koi Pond — stones and lantern';
@@ -390,9 +399,10 @@ export function createLanternGlow(light, plan) {
         const sway = sin(u.time.mul(2.7)).mul(0.035);
         const distance = vec2(panel.sub(sway).mul(1.5), v.sub(0.38).mul(1.25)).length();
         const core = smoothstep(0.03, 0.68, distance).oneMinus();
-        const crossbar = smoothstep(0.018, 0.047, abs(v.sub(0.72)));
-        const frame = smoothstep(0.005, 0.048, float(0.5).sub(abs(panel))).mul(crossbar);
-        const flame = mix(u.lanternColor.mul(vec3(1.0, 0.58, 0.35)), vec3(1, 0.8, 0.47), core);
+        const crossbar = smoothstep(0.019, 0.052, abs(v.sub(0.76)));
+        const lattice = smoothstep(0.012, 0.048, abs(abs(panel).sub(0.29)));
+        const frame = smoothstep(0.005, 0.048, float(0.5).sub(abs(panel))).mul(crossbar).mul(lattice.mul(0.86).add(0.14));
+        const flame = mix(u.lanternColor.mul(vec3(1.0, 0.58, 0.35)), vec3(1, 0.72, 0.32), core);
         return vec4(flame.mul(core.mul(3.1).add(0.8)).mul(frame.mul(0.94).add(0.06)).mul(flicker)
             .mul(u.breath.mul(0.7).add(0.3)), 1.0);
     })();
@@ -477,7 +487,7 @@ export function growMaples(leafBudget, seed = 613, trees = MAPLES) {
         const n = 3 + Math.floor(rand() * 3);
         for (let k = 0; k < n; k += 1) {
             const yaw = heading + (rand() - 0.5) * 2.4;
-            const size = 0.082 + rand() * 0.062;
+            const size = 0.095 + rand() ** 1.6 * 0.115;
             candidates.push([
                 x + (rand() - 0.5) * 0.05, y + (rand() - 0.5) * 0.06, z + (rand() - 0.5) * 0.05, size,
                 yaw, (rand() - 0.5) * 0.6 - 0.08, (rand() - 0.5) * 0.7, band + Math.min(0.999, rand() ** (band ? 1 : 1.4)),
@@ -650,7 +660,7 @@ export function createMaples(light, grown) {
         // Most leaves wear the night's own colour (crimson on the jade night), a minority the
         // one beside it (old gold); both ramps are the night's, koi-pond-moods.js.
         const leaf = mix(light.leafColour(0, tone, vTurned), light.leafColour(1, tone, vTurned), band)
-            .mul(edge.mul(0.35).add(0.72)).toVar();
+            .mul(edge.mul(0.62).add(0.67)).toVar();
         const normal = normalize(vNormal).toVar();
         const view = normalize(cameraPosition.sub(point)).toVar();
         const ndl = dot(normal, u.moonDir).toVar();
@@ -671,7 +681,8 @@ export function createMaples(light, grown) {
         const lamp = light.lantern(point, facing).mul(2.2);
         const colour = leaf.mul(moon.add(u.skyAmbient.mul(1.25)).add(lamp)).add(glowThrough)
             .add(mix(u.moonColor, leaf.mul(4.0), 0.55).mul(gloss).mul(lit))
-            .add(leaf.mul(u.glow.mul(0.12)));
+            .add(leaf.mul(u.glow.mul(0.12)))
+            .add(leaf.mul(edge.pow2().mul(0.31).add(0.07)).mul(u.breath));
         return vec4(colour, 1.0);
     })();
     const leaves = new THREE.Mesh(leafGeometry, leafMaterial);
@@ -739,6 +750,30 @@ export function createIris(light, plan, seed = 87) {
             );
         }
     });
+    // Low arching sedges grow in pockets between the rocks. Share the iris
+    // draw and its wind, with a much shorter and wider fan of blades.
+    const pockets = light.tier.leaves < 3000 ? 70 : 164;
+    for (let i = 0; i < pockets; i += 1) {
+        const x = (rand() - 0.5) * 13.4;
+        const z = shoreZ(x) - 0.12 - rand() ** 1.6 * 3.8;
+        const height = 0.13 + rand() ** 2 * 0.32;
+        const tone = rand() * 0.7;
+        for (let k = 0; k < 13; k += 1) {
+            const a = rand() * TAU;
+            const px = x + Math.cos(a) * rand() * 0.155;
+            const pz = z + Math.sin(a) * rand() * 0.155;
+            blades.push(
+                px,
+                groundHeight(px, pz) - 0.024,
+                pz,
+                height * (0.56 + rand() * 0.59),
+                a,
+                0.28 + rand() * 0.93,
+                0.018 + rand() * 0.026,
+                tone + rand() * 0.3,
+            );
+        }
+    }
     const count = blades.length / 8;
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setIndex(base.getIndex());
@@ -771,7 +806,7 @@ export function createIris(light, plan, seed = 87) {
     material.fragmentNode = Fn(() => {
         const point = positionWorld.toVar();
         const t = uv().y;
-        const blade = mix(vec3(0.018, 0.06, 0.02), vec3(0.06, 0.15, 0.03), t).mul(aLook.w.mul(0.4).add(0.8));
+        const blade = mix(vec3(0.002, 0.014, 0.013), vec3(0.14, 0.34, 0.062), t.pow2()).mul(aLook.w.add(0.42));
         const lit = light.moonlight();
         const rib = float(1.0).sub(abs(uv().x.sub(0.5)).mul(0.7));
         // A blade is a ribbon: the moon rims it whichever way it turns.
