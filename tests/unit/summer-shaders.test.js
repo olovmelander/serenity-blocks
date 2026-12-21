@@ -70,6 +70,23 @@ describe('Summer shader gate', () => {
         }
     }
 
+    for (const quality of TIERS) {
+        it(`keeps the ${quality} sun behind every layer of its clouds`, () => {
+            const { air } = atmosphere(quality);
+            const { fragment } = build(THREE.WGSLNodeBuilder, air.sky);
+            air.dispose();
+            // The disc (3.4 of the sun's colour) is measured by the square of one number: what the
+            // clouds let through. Any share of it left over a thick bank puts the sun in front.
+            const through = fragment.match(/\* 3\.4 \) \* \( (\w+) \* \1 \)/)?.[1];
+            expect(through, 'the disc fades with the square of what gets through').toBeTruthy();
+            const product = fragment.match(new RegExp(`\\b${through} = (.*);`))?.[1] ?? '';
+            // One factor a layer (cirrus, high deck, far cumulus; mackerel and near cumulus where the
+            // tier draws them), and one more for the cirrus, which gives way to the deck.
+            const factors = product.match(/1\.0 - /g) || [];
+            expect(factors).toHaveLength({ High: 6, Medium: 6, Minimal: 4 }[quality]);
+        });
+    }
+
     it('spends less shader on the sky the lower the tier', () => {
         const size = (quality) => {
             const { air } = atmosphere(quality);
