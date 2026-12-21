@@ -705,9 +705,10 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 :where(body:has(#luminous-tides-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #89dfc7;
-    --sp-hue-rgb: 137, 223, 199;
-    --sp-wall: #3a9498;
+    --sp-hue: #93ebec;
+    --sp-hue-rgb: 147, 235, 236;
+    --sp-wall: #57b2be;
+    --sp-wall-glow: rgb(35 206 236 / 32%);
 }
 
 /* The mint lake lights the ledger and the violet shore frames the ordinary solo well. */
@@ -1612,7 +1613,18 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 :where(body:has(#luminous-tides-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall]
 )) .single-player-stats-bar {
-    background: linear-gradient(160deg, rgba(18, 41, 52, 0.95), rgba(12, 18, 37, 0.95) 74%);
+    --sb-world-label: #addce2;
+    border-color: rgb(134 227 234 / 36%);
+    background:
+        linear-gradient(90deg, transparent, #63dbeb 24%, #ffdfaa 69%, transparent) top / 94% 1px no-repeat,
+        radial-gradient(ellipse at 12% 0%, #12607463, transparent 53%),
+        linear-gradient(154deg, #10243bf7, #10152df7 74%, #191731fa);
+}
+
+:where(body:has(#luminous-tides-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) .single-player-stats-bar .stat-score .single-player-stat-value {
+    color: #ffe2ae;
 }
 
 .single-player-stage[data-board='well'] .single-player-stats-bar .single-player-stat {

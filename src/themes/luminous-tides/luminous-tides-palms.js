@@ -51,7 +51,7 @@ export const PALMS = Object.freeze({
     backTilt: [0, 9],
     /** A frond's length (metres) and its leaflets' half-span at their longest. */
     frond: [3.7, 6.2],
-    span: [1.05, 1.56],
+    span: [1.18, 1.76],
 });
 
 /**
@@ -60,7 +60,7 @@ export const PALMS = Object.freeze({
  */
 const FROND_AGES = Object.freeze({
     young: Object.freeze({ rise: [48, 66], droop: [15, 30], length: 0.72 }),
-    grown: Object.freeze({ rise: [4, 34], droop: [38, 62], length: 1 }),
+    grown: Object.freeze({ rise: [7, 35], droop: [48, 77], length: 1 }),
     old: Object.freeze({ rise: [-38, -12], droop: [40, 60], length: 1 }),
 });
 
@@ -104,7 +104,8 @@ export function planPalms({ density = 1, lineAt, seed = 7 }) {
             const offset = lerp(outRange[0], outRange[1], r[2]);
             const s = lineAt(a) + (front ? offset : -offset);
             fromShore(a, s, at);
-            const height = lerp(heightRange[0], heightRange[1], r[3]);
+            // Leave enough sky above the nearest crowns for the young upright spears.
+            const height = lerp(heightRange[0], heightRange[1], r[3]) * (front ? 0.83 + 0.17 * smooth(44, 75, a) : 1);
             const tilt = lerp(tiltRange[0], tiltRange[1], r[4] ** 0.8) * DEG;
             // Front palms lean out over the sand, toward the light; the back ones every way a little.
             const swing = front ? (r[5] - 0.5) * 1.7 : (r[5] - 0.5) * 6.2;
@@ -256,8 +257,9 @@ export function buildPalmArrays(palms, detail) {
                 if (i > 0) p = add(p, scale(T, ds));
                 // Never narrower than the stalk itself.
                 const w = frond.span * Math.max(frondEnvelope(v), 0.07);
-                const out = Math.cos(frond.hang) * w;
-                const down = Math.sin(frond.hang) * w;
+                const roll = frond.hang + Math.sin(frond.heading * 3 + v * 4.2) * 0.14;
+                const out = Math.cos(roll) * w;
+                const down = Math.sin(roll) * w;
                 const left = add(add(p, scale(side, -out)), [0, -down, 0]);
                 const right = add(add(p, scale(side, out)), [0, -down, 0]);
                 // Each half's facing across its own slope (up the sky's way on all but the steepest
@@ -300,8 +302,8 @@ export function bakePalms({
 // ── The mesh ────────────────────────────────────────────────────────────────────────────────
 
 /** How finely a frond is cut into leaflets (along it, a whole frond), and how much of each step is leaf. */
-const LEAFLETS = 30;
-const LEAF = 0.7;
+const LEAFLETS = 38;
+const LEAF = 0.82;
 /** What the trunk and the fronds keep of the light (scene-linear albedo). */
 const TRUNK = [0.2, 0.17, 0.14];
 const FROND = [0.17, 0.26, 0.13];
@@ -340,7 +342,7 @@ export function createPalms({
         const phase = aPalm.w.mul(6.2832);
         const gust = sin(U.time.mul(0.55).add(phase).add(positionLocal.z.mul(0.031))).mul(0.5).add(0.5)
             .mul(sin(U.time.mul(0.23).add(phase.mul(0.37))).mul(0.3).add(0.7));
-        const bend = mix(v.mul(v), float(1.0), kind).mul(0.22).mul(gust);
+        const bend = mix(v.mul(v), float(1.0), kind).mul(0.22).mul(gust).mul(U.weather.x.add(0.58));
         const tip = v.mul(v).mul(kind);
         const flutter = sin(U.time.mul(2.1).add(phase.mul(3.0)).add(v.mul(4.0))).mul(0.09).mul(tip);
         const lift = sin(U.time.mul(1.3).add(phase.mul(1.7)).add(v.mul(2.0))).mul(0.12).mul(tip);
@@ -361,17 +363,22 @@ export function createPalms({
 
         // The leaflets: a comb swept toward the frond's tip, each its own length; finer than a
         // pixel it fades to its average cover. The rachis is always there.
-        const along = v.mul(LEAFLETS).add(abs(u).mul(0.9)).toVar();
+        const curve = sin(v.mul(19).add(seedP.mul(23))).mul(0.73).add(u.mul(0.7));
+        const along = v.mul(LEAFLETS).sub(abs(u).mul(curve.add(1.56))).add(u.mul(u).mul(1.25)).toVar();
         const leaf = floor(along);
         const f = fract(along);
         const dw = max(fwidth(along), 1e-4).toVar();
         const blade = smoothstep(0.0, dw, f).mul(smoothstep(float(LEAF), float(LEAF).sub(dw), f));
         const comb = mix(blade, float(LEAF), smoothstep(0.35, 0.9, dw));
-        const reach = hash21(vec2(leaf, seedP.mul(91.0))).mul(0.32).add(0.66);
+        const bundle = hash21(vec2(floor(leaf.mul(0.32)), seedP.mul(56.0)));
+        const reach = hash21(vec2(leaf, seedP.mul(91.0))).mul(0.32).add(0.64)
+            .mul(smoothstep(0.01, 0.26, bundle).mul(0.44).add(0.56));
         const du = max(fwidth(u), 1e-4).toVar();
         const leaflets = comb.mul(smoothstep(reach.add(du), reach.sub(du), abs(u)));
         const rib = smoothstep(du.mul(1.5).add(0.06), float(0.06), abs(u));
         const alpha = mix(float(1.0), max(leaflets, rib), kind).toVar();
+        // fragmentNode owns coverage. Openings between blades must not write depth.
+        alpha.lessThan(0.025).discard();
 
         const P = positionWorld;
         const toEye = cameraPosition.sub(P);
@@ -396,7 +403,7 @@ export function createPalms({
         // sight line, so it keeps only a breath of that (the sky shows through it instead).
         const lit = landLight(N, V, albedo, lift, s.negate(), mix(float(0.5), float(0.1), kind), U);
         // Thin leaves let a little of the sky behind them through.
-        const through = skyBase(V.negate(), U).mul(U.squallDim).mul(kind).mul(bladeLight.mul(0.27).add(0.055));
+        const through = skyBase(V.negate(), U).mul(U.squallDim).mul(kind).mul(bladeLight.mul(0.20).add(0.035));
         const air = horizonHaze(V.negate(), U);
         const colour = mix(lit.add(through), air, landHaze(dist, U));
         return vec4(colour.mul(alpha), alpha);
@@ -404,7 +411,6 @@ export function createPalms({
     material.blending = THREE.CustomBlending;
     material.blendSrc = THREE.OneFactor;
     material.blendDst = THREE.OneMinusSrcAlphaFactor;
-    material.alphaTest = 0.02;
 
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'luminous-tides-palms';

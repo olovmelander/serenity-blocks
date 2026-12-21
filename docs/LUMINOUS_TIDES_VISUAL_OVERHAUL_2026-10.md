@@ -9,6 +9,37 @@ bioluminescent plankton, and takes it ashore: the owner's reference photographs 
 surf on a night beach, so that is the picture. This document records the shipped design and what
 was verified. It is a reference, not a backlog.
 
+## Moonlit surf, 21 December 2026
+
+[Compare the old shore on the left with the new shore on the right](luminous-tides-overhaul/shore-2026-12.jpg).
+The top row shows the starfield at `t=200&night=2`. The bottom row shows the same four-line clear at
+`t=8&event=quad&eventAge=1.6`. Both use the Luminous Tides playground at 1280 × 720, High.
+
+The diagonal shore, warm lights across the bay and colour of a piece striking the water are still the
+anchors of the scene. The biggest gaps were between breakers and between events of similar strength.
+
+| What the audit showed | Changes to the scene |
+| --- | --- |
+| At low tide the glow could disappear, leaving a large dark foreground. The great wave looked evenly lit from within. | Two wandering edges of light trace the returning water. Ripples break up the reflection of the lip. The crest pitches over darker jade streaks, with foam streaming down the face and mist lifting from the top. |
+| Wet stones repeated the same profiles. The palms moved in unison. | A split shelf and a shard baked through Blender MCP bring the rock library to four profiles. Seventeen stones form ledges, chips and submerged clusters with wet highlights and foam at the waterline. The fronds twist at different rates in the same breeze that moves the clouds. |
+| Horizon lights looked evenly spaced. The beacon was easy to miss. | Broken ridges frame clusters of windows and a tapered lighthouse with a gallery, lantern and rotating beam. The beam and harbour lights leave different tracks on the water. |
+| The dusk clouds flattened the crescent. The starfield changed little between waves. | Earthshine, cloud rims, dust lanes, brighter star cores and tapering meteor trails carry the eye across the sky. Wind, haze and bands of airglow change on separate cycles within the six lighting phases. Portrait framing keeps the moon above the queue. |
+| Similar clears were hard to distinguish at a glance. | A lock drops a coloured bead. Hard drops bring two converging trails and pressure rings. A single sends up a jet, a double crosses two and a triple opens a fan. Four lines bring the great breaker. Perfect clears add seven gold arcs, meteors, bright airglow and successive lines of incoming light, including when confirmation arrives late. |
+| Secondary events could disappear against the foam. | A cascade skips a pearl. Back-to-back clears draw amber wakes. A spin circles violet fish while a twist clear sends turquoise fish leaping out of the bay. Combos drive squalls and ripples. Levels sweep the beacon across the new sky. Game over draws the light back towards a warm horizon. |
+| The crest could wash out the ghost and score behind glass. | Local limits on bloom and scene brightness follow the actual well and HUD. The solo panel uses deep blue glass, pale blue labels and a warm score. Piece colours and the danger state keep their existing roles. The picker uses a new render from the scene. |
+
+### Verification
+
+The playground ran the fifteen event cases on WebGPU and WebGL2, plus portrait and reduced-motion
+checks. The new jets share the bounded glow buffer. Reduced motion suppresses the jets, fish leaps and
+meteors. The same post passes handle the new light, with the perfect-clear sky scaled by the flashing setting.
+
+In the solo game, the final hard drop on a prepared board cleared four lines and emptied the well.
+On one Windows desktop at High, the median and 95th percentile between theme callbacks were 16.3 and
+17.4 ms on WebGPU at 1280 × 720 (537 intervals), and 16.2 and 17.5 ms on WebGL2 at 390 × 844
+(526 intervals). The portrait check used a desktop window. These are short local samples and do
+not measure mobile hardware or establish a GPU budget.
+
 ## Coast and gameplay revision, 21 November 2026
 
 The original diagonal surf line makes the board feel like a window onto the beach. Its warm harbour lights, dark palm silhouettes and piece-coloured splashes survived the audit particularly well. Comparing the same simulation frames at dusk and on a four-line clear exposed the largest problems in the water and the distant coast. The revision uses Three.js r187. [Before and after at the same time and camera](luminous-tides-overhaul/coast-2026-11.jpg)
