@@ -1,5 +1,48 @@
 # Kaleidosonic — a new theme in Singing Bowl's place (2026-10-13)
 
+## Kaleidosonic in play · 21 December 2026
+
+The November gallery already had a strong silhouette. Chains of pearls lead into the distance, a pink jewel hangs beside the board and a good run folds the view into a kaleidoscope. The review below compares that version with the December revision at the same time and event age. The quiet passage is on top and an eight-link perfect clear is below. The earlier renders are on the left.
+
+![Before and after at ten seconds, at rest and one second into a perfect clear](kaleidosonic-captures/prism-comparison.jpg)
+
+### What changed
+
+* **Journey and colour.** On successive trips through the lattice the same distant arches blended into the magenta fog. Two moving crests of light now separate the cool distance from the warmer foreground. The lens eases on 39 and 67 second cycles, independent of the 84 second passage and the six palettes that advance every 100 seconds or with a level. The pace of the light responds to play. The view settles as a perfect clear holds.
+* **Columns and orbs.** The grid broke up at changes of axis on nearby pearls. Fine green wires now follow the surface continuously. Cool reflections, warm edges and moving bands of light pick out successive spheres and the braids between them. Small glass lights have a crescent and an orbiting spark. Nearer points drift past, soften into discs or stretch along the direction of a dive.
+* **Gem and star.** Bloom hid the cuts at peak brightness. The larger crystal shows split reflections from the far face. Six pink rays alternate long and short blades with fine edges and a softer glow. The facets, star and reflections share the same procedural lens, including through the mirror folds. Tighter colour separation during dives keeps the outlines sharp.
+* **Gameplay.** The real portrait queue occupied the jewel's anchor and the score strip covered impacts. Both effects now use the margins on that layout. The regular solo board has a darker plum well, a rose edge on the next piece and a thin rose-to-jade highlight above the score. The seven piece colours and the danger and still-air treatments keep their own roles. The picker uses a render of the same crystal.
+
+![Keyboard hard drops in the game at 1360 × 850 and in a 390 × 844 browser viewport](kaleidosonic-captures/prism-game.jpg)
+
+### Reading the events
+
+Several clears used similar thin outlines. A zero-line spin and a clearing twist also shared a figure. The new forms can be distinguished by their motion and silhouette when the camera is still. The rows below follow the contact sheet from left to right. The dark rectangles in these isolated replays stand in for the board and score panel.
+
+| First | Second | Third |
+| --- | --- | --- |
+| Single rings a dotted bell with a fine inner rim | Double crosses two orbits | Triple opens a folded trefoil |
+| Four lines dive through square gates | Cascades send scalloped waves across the last clear | A level change opens seven flutes in the incoming colour |
+| A spin winds one tight scroll | A clearing twist opens three arms and turns the view | A broken chain draws six trails back to the gem |
+| Lock blooms in the piece colour with a ring of sparks | Hard drop leaves twin trails and throws shards in arcs | Back-to-back answers with broken, counter-rotating rings |
+| Two links open the first mirror | Five turn the folded view | Eight bring the full set of reflections into play |
+| Perfect clear aligns the mirrors around a ten-point sun | A late crown adds twelve golden points to the ringing clear | Game over draws the star down to a violet ember |
+
+![Eighteen event and combo replays with the board and HUD masks visible](kaleidosonic-captures/prism-events.jpg)
+
+### Rendering checks
+
+The star uses the temple's visibility in the existing colour target's alpha channel. One instanced draw handles both ambient lights and the active strikes. Particle counts vary by quality and each slot uses the same seeds so a change in strike order preserves the current flight. Both layers respect the retained depth mask. A fixed eight-link perfect clear at 960 × 600 matched pixel for pixel with alternating fields enabled and disabled.
+
+The playground ran in Chrome on NVIDIA Blackwell with WebGPU and a forced WebGL2 check. Captures covered all six quality presets, reduced motion and a moving replay. The real game checks used keyboard input on desktop and a portrait browser viewport. The latter checks layout only.
+
+Five-second samples on High at 1280 × 800 used a 30 fps cap. The quiet replay used `t=10`. The busy replay added `combo=8&event=perfect&locks=4&eventAge=1`. Frame intervals include the cap and browser scheduling.
+
+| Frame interval | Earlier median | Revised median | Earlier p95 | Revised p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Quiet passage | 34.3 ms | 34.4 ms | 38.5 ms | 38.0 ms |
+| Eight links and perfect clear | 34.5 ms | 34.3 ms | 36.5 ms | 38.0 ms |
+
 ## The travelling crystal gallery · 21 November 2026
 
 At rest, the old temple held the eye between the same two columns. The palette drifted and the shadows turned, but the player only travelled down the hall on a four-line clear. At normal board size the heart was a small pink disc with bright patches. The other lights were soft dots, and large pearls often took most of their shape from green outlines. An ordinary lock and a hard drop produced much the same flower. Single, double and triple clears shared a shell whose density was difficult to read in peripheral vision.

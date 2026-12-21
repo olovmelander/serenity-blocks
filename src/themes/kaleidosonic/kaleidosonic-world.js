@@ -391,19 +391,26 @@ export class KaleidosonicWorld {
      */
     pose(camera, time, pointerX = 0, pointerY = 0, rest = false) {
         const rig = this.rig();
-        const move = rest || this.reducedMotion ? 0 : 1;
-        let drift = this.reducedMotion ? 0.3 : 1;
+        // A portrait well only leaves a few dozen pixels around the playfield.
+        // Keep the crystal in that margin, even at the crest of a dive.
+        const margin = this.aspect < 0.75 || this.multiCard() ? 0.21 : 1;
+        const room = this.sideRail ? 0.09 : margin;
+        const move = rest || this.reducedMotion ? 0 : room;
+        let drift = (this.reducedMotion ? 0.3 : 1) * room;
         if (rest) drift = 0;
         camera.aspect = this.aspect;
         let { fov } = rig;
-        if (!rest) fov *= 1 + Math.sin(Math.PI * this.diveProgress) * 0.16 * move;
+        if (!rest) {
+            const glide = 0.052 * Math.sin((TAU * time) / 39) + 0.023 * Math.sin((TAU * time) / 67);
+            fov *= 1 + (Math.sin(Math.PI * this.diveProgress) * 0.16 + glide) * move;
+        }
         camera.fov = fov;
         camera.near = RIG.near;
         camera.far = RIG.far;
         const sx = Math.sin((TAU * time) / 47) * 0.035 + Math.sin((TAU * time) / 29) * 0.012;
         const sy = Math.sin((TAU * time) / 37) * 0.02;
         const lateral = drift * sx + move * clamp(pointerX, -1, 1) * 0.04;
-        const kick = rest ? 0 : this.kick.x;
+        const kick = rest ? 0 : this.kick.x * room;
         camera.position.set(
             EYE.x + EYE_RIGHT[0] * lateral - EYE.dir[0] * kick,
             EYE.y + drift * sy - move * clamp(pointerY, -1, 1) * 0.025,
@@ -431,7 +438,9 @@ export class KaleidosonicWorld {
         this.time = Number.isFinite(sim.time) ? sim.time : this.time;
         this.pose(camera, this.time, sim.pointerX || 0, sim.pointerY || 0);
         // The shared breath (shared/camera-breath.js) on top of the drift: off under reduced motion.
-        if (applyCameraBreath(camera, this.time, { scale: this.reducedMotion ? 0 : 1 })) camera.updateMatrixWorld();
+        const room = this.sideRail ? 0.1 : 1;
+        const scale = this.reducedMotion ? 0 : room;
+        if (applyCameraBreath(camera, this.time, { scale })) camera.updateMatrixWorld();
         this._camera = camera;
     }
 
@@ -468,17 +477,25 @@ export class KaleidosonicWorld {
         };
         const tall = this.aspect < 0.75;
         const above = tall || this.multiCard();
-        const sx = above ? clamp((card.x0 + card.x1) / 2, 0.3, 0.7) : clamp(card.x0 * 0.72, 0.14, 0.34);
-        const sy = above ? clamp(card.y0 * 0.55, 0.06, 0.12) : 0.42;
+        // The portrait solo strip occupies the space below the board and
+        // the control tray occupies the space above it. Use both side rails.
+        this.sideRail = tall && this.layoutLive && this.layout.hud?.y0 >= card.y1 - 0.05 && card.x0 > 0.045;
+        let sx = above ? clamp((card.x0 + card.x1) / 2, 0.3, 0.7) : clamp(card.x0 * 0.72, 0.14, 0.34);
+        let sy = above ? clamp(card.y0 * 0.5, 0.05, 0.12) : 0.42;
+        if (this.sideRail) {
+            sx = card.x0 * 0.5;
+            sy = 0.29;
+        }
         // Search round the anchor for the screen point whose ray runs longest through open air
         // before it meets stone; hang the core part-way along it, where it has room on all sides.
         let pickScore = -Infinity;
         let pickX = sx;
         let pickY = sy;
         let free = 3;
+        const spread = this.sideRail ? 0 : 3;
         for (let j = -3; j <= 3; j++) {
-            for (let i = -3; i <= 3; i++) {
-                const x = clamp(sx + i * 0.02, 0.04, 0.96);
+            for (let i = -spread; i <= spread; i++) {
+                const x = this.sideRail ? sx : clamp(sx + i * 0.02, 0.04, 0.96);
                 const y = clamp(sy + j * 0.025, 0.04, 0.96);
                 const [o, d] = this.restRay(x, y);
                 const hit = marchTemple(o, d, {
@@ -511,7 +528,9 @@ export class KaleidosonicWorld {
         }
         this.heartWorld.set(o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best);
         // Above the cards the core hangs in a narrow strip: a smaller heart keeps its corona off them.
-        this.u.heart.value.set(this.heartWorld.x, this.heartWorld.y, this.heartWorld.z, above ? 0.011 : 0.016);
+        let radius = above ? 0.011 : 0.0195;
+        if (this.sideRail) radius = Math.min(radius, best * card.x0 * this.aspect * 0.21);
+        this.u.heart.value.set(this.heartWorld.x, this.heartWorld.y, this.heartWorld.z, radius);
         // The kaleidoscope folds about the core's bearing (the mirror keeps the core's half).
         const tan = Math.tan((this.rig().fov * DEG) / 2);
         const hx = (this.heartScreen.x * 2 - 1) * tan * this.aspect;
@@ -534,7 +553,10 @@ export class KaleidosonicWorld {
         const f = clamp(row, 0, 19) / 19;
         let x;
         let y;
-        if (this.aspect < 0.75) {
+        if (this.sideRail) {
+            x = u < 0.5 ? card.x0 * 0.5 : (card.x1 + 1) * 0.5;
+            y = 0.4 + (card.y1 - 0.46) * f;
+        } else if (this.aspect < 0.75) {
             const top = Math.min(0.94, card.y1 + 0.02);
             x = 0.08 + clamp(u, 0, 1) * 0.84;
             y = top + (0.985 - top) * (0.3 + 0.7 * f);
@@ -791,7 +813,7 @@ export class KaleidosonicWorld {
         let figure = lines;
         if (wave > 1) figure = CHIME.cascade;
         if (context.twist) figure = CHIME.twist;
-        if (perfect) figure = CHIME.crown;
+        if (perfect) figure = CHIME.perfect;
         this.soundHarmonic(mode, (0.8 + lines * 0.25) * (1 + 0.15 * deeper), rgb, time, figure);
         // Back-to-back: the octave answers a beat later in the core's own colour, louder the
         // longer the run (the drone holds under it).
@@ -897,7 +919,7 @@ export class KaleidosonicWorld {
     onSpin() {
         this.counts.twists += 1;
         this.lastEventAt = this.time;
-        this.soundHarmonic(2, 0.55, this.pigment(PIECE_COLORS[pieceCode('T')], this._rgb), this.time, CHIME.twist);
+        this.soundHarmonic(2, 0.55, this.pigment(PIECE_COLORS[pieceCode('T')], this._rgb), this.time, CHIME.spin);
         this.ring.hit(0.4, this.time);
         this.flare.hit(0.35, this.time);
         if (!this.reducedMotion) this.planRoll(0, TWIST);
@@ -1076,10 +1098,10 @@ export class KaleidosonicWorld {
         // integrated phases (their rates follow gameplay; the clock is never multiplied by a rate)
         // the rings flow outward, faster as play heats; as the light sinks (game over) they turn
         // and fall back into the core
-        const flow = (0.32 + this.trance * 0.75 + this.resonance * 0.4 + (warm * 0.3 + fever * 0.35) * motion * still)
+        const flow = motion * (0.32 + this.trance * 0.75 + this.resonance * 0.4 + (warm * 0.3 + fever * 0.35) * still)
             * (1 - this.sink * 1.8);
         this.breath = (((this.breath + dt * flow) % PHASE_WRAP) + PHASE_WRAP) % PHASE_WRAP;
-        const beat = 1.1 + this.trance * 2.2 + this.drone * 0.6 + fever * 0.9 * motion * still;
+        const beat = motion * (1.1 + this.trance * 2.2 + this.drone * 0.6 + fever * 0.9 * still);
         this.pulse = (this.pulse + dt * beat) % PHASE_WRAP;
 
         // the drone: a back-to-back run's rings round the core, and the core's own hum once play
@@ -1156,12 +1178,22 @@ export class KaleidosonicWorld {
             Math.max(this.mandala, 0.45 * fever),
             flash * flashScale(),
         );
-        u.air.value.set(lerp(0.34, 0.26, this.trance), 1, 0, 0);
+        // The glazes and the light travelling up the columns change several times
+        // per hall. All frequencies close on the integrated breath's 80 turns.
+        const tide = Math.sin(this.breath * 0.625);
+        const iris = Math.sin(this.breath * 0.375 + 1.4);
+        u.air.value.set(
+            lerp(0.295, 0.255, this.trance) + 0.032 * tide,
+            0.5 + 0.5 * tide,
+            Math.sin(this.breath * 0.25),
+            0.5 + 0.5 * iris,
+        );
         // the light map is marched from the core's resting place: the dive carries the core off it,
         // so the core's own shadows let go while it flies and hold again as it lands
         // The map belongs to the jewel in lattice space. As the mobile core
         // separates, keep the jewels' cast shadows and ease out its borrowed shadow.
         const offset = (this.passage + this.diveTravel) / DIVE_LENGTH;
+        u.drift.value.set(offset, this.mandala, motion, surge);
         u.light.value.y = 1 - smooth(0.025, 0.22, Math.abs(offset - Math.round(offset)));
         // the gem turns (its facets sweep the beams through the halls), faster in a trance,
         // slowly under reduced motion
@@ -1246,7 +1278,7 @@ export class KaleidosonicWorld {
         post.bloomBoost = Math.min(1.2, aired * 0.45 + this.trance * 0.35 + glow * 0.1);
         const diving = this.diveProgress * (1 - this.diveProgress);
         // every event's punch gives the fringe a kick, riding on a floor under rapid locks
-        post.fringe = Math.min(3, aired * 0.7 + diving * 8 + this.trance * 0.4 + punch * 0.4);
+        post.fringe = Math.min(1.45, aired * 0.35 + diving * 3.2 + this.trance * 0.22 + punch * 0.2) * motion;
         post.flash = flash;
         const hc = mood.heart;
         const mx = Math.max(hc[0], hc[1], hc[2]);

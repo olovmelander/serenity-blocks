@@ -518,14 +518,32 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
     }
 }
 
-/* The pink crystal reflected in the well, with pale rose quartz at the queue. */
-:where(body:has(#kaleidosonic-theme.active)) .single-player-stage[data-board='well']:not(:where(
+/* The crystal's rose and opal highlights stop at the edge of the playing surface. */
+body:has(#kaleidosonic-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #f1b9d9;
-    --sp-hue-rgb: 241, 185, 217;
-    --sp-wall: #b76caa;
-    --sp-wall-glow: rgb(176 78 153 / 25%);
+    --sp-hue: #ffbfdf;
+    --sp-hue-rgb: 255, 191, 223;
+    --sp-wall: #da86c6;
+    --sp-wall-glow: rgb(228 91 185 / 28%);
+    --sb-world-label: #f6bdda;
+    --sb-world-label-rgb: 246, 189, 218;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(172deg, #1a112bee, #0d0b1df2 42%, #100c23f5);
+        box-shadow: inset 0 1px 0 rgb(255 200 227 / 26%), inset 0 0 22px rgb(124 89 208 / 10%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(140deg, #291936f5, #10142cf7);
+        border-color: rgb(167 159 226 / 44%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: var(--sp-hue);
+        background: linear-gradient(144deg, #552945, #2d193a 48%, #192341);
+        box-shadow: 0 0 14px rgb(255 114 193 / 21%), inset 0 1px 0 rgb(255 237 250 / 24%);
+    }
 }
 
 /* Stillwater's lantern warms the queue and ledger. The two dark teal walls
@@ -1391,11 +1409,15 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 }
 
 :where(body:has(#kaleidosonic-theme.active)) .single-player-stage[data-board='well']:not(:where(
-    .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    --sb-text-faint: #cab9d2;
-    border-color: rgb(201 145 188 / 31%);
-    background: linear-gradient(145deg, rgb(43 23 54 / 97%), rgb(18 15 37 / 96%) 65%, rgb(18 27 40 / 96%));
+    --sb-text-faint: #d3c4e0;
+    border-color: rgb(226 161 210 / 44%);
+    background:
+        linear-gradient(90deg, transparent, #ff8ac6 20%, #ffe1bd 37%, #85f1d8 75%, transparent) top center / 89% 1px no-repeat,
+        radial-gradient(ellipse at 9% -12%, #98366452, transparent 53%),
+        radial-gradient(ellipse at 106% 120%, #22696854, transparent 49%),
+        linear-gradient(148deg, #291932fa, #110f27f7 65%, #10172cfa);
 }
 
 :where(body:has(#cinder-drift-theme.active)) .single-player-stage[data-board='well']:not(:where(
