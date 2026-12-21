@@ -55,20 +55,20 @@ const MILKY_NORMAL = new THREE.Vector3(0.64, 0.75, 0.17).normalize();
  * skyline round the sun's bearing (30°), so they never hide the sunrise.
  */
 export const FAR_PEAKS = Object.freeze([
-    Object.freeze([-11.5, 11.9, 0.6]),
+    Object.freeze([-11.5, 13.35, 0.96]),
     Object.freeze([-5.0, 10.1, 0.74]),
     Object.freeze([2.5, 11.1, 0.56]),
     Object.freeze([6.2, 9.4, 0.9]),
     Object.freeze([9.5, 10.2, 0.68]),
     Object.freeze([13.2, 9.0, 0.85]),
-    Object.freeze([17.0, 9.4, 0.64]),
-    Object.freeze([21.5, 8.3, 0.8]),
+    Object.freeze([17.0, 10.1, 0.82]),
+    Object.freeze([21.5, 9.35, 1.03]),
 ]);
 /** The range's own foot (degrees): everything under it is hidden by the headwall. */
 const FAR_FOOT = 5.2;
 
 // Cold summits in a second basin show through the first range's cols.
-const BACK_PEAKS = [[-8.9, 11.6, 0.8], [-2.1, 10.9, 0.64], [5.0, 11.2, 0.73], [14.8, 10.45, 0.72], [20, 8.85, 0.75]];
+const BACK_PEAKS = [[-8.9, 12.2, 0.8], [-2.1, 10.9, 0.64], [5.0, 11.2, 0.73], [14.8, 10.45, 0.72], [20, 8.85, 0.75]];
 const PROFILE_SAMPLES = 2048;
 const RAD = Math.PI / 180;
 let skylineData;
@@ -91,8 +91,8 @@ function ridgeAt(degrees, peaks) {
         }
     });
     const exposure = 0.49 + 0.35 * Math.sin(degrees * 0.74 + 0.86 * Math.sin(degrees * 1.27));
-    const crest = Math.sin(degrees * 2.6 + Math.sin(degrees * 1.3)) * 0.10
-        + exposure * (Math.sin(degrees * 8.2 + Math.sin(degrees * 5.4)) * 0.075 + Math.sin(degrees * 21.7) * 0.03);
+    const crest = Math.sin(degrees * 2.6 + Math.sin(degrees * 1.3)) * 0.15
+        + exposure * (Math.sin(degrees * 8.2 + Math.sin(degrees * 5.4)) * 0.125 + Math.sin(degrees * 21.7) * 0.064);
     return [height + crest, summit];
 }
 
@@ -145,11 +145,11 @@ export function createSky(u, { cirrus = true } = {}) {
         const up = clamp(dir.y, 0.0, 1.0);
         const az = atan(dir.x, dir.z.negate()).toVar();
         const el = atan(dir.y, length(dir.xz)).toVar();
-        const blueHeight = smoothstep(0.14, 0.81, up).mul(0.56);
+        const blueHeight = smoothstep(0.14, 0.55, up).mul(u.weather.x.mul(0.22).add(0.63));
         // Only the air just above the sun's pass turns apricot. Violet dusk survives over the
         // snow peak on the other side of the valley, including while the sun is out of view.
         const lowSun = exp(hpSq(az.sub(0.52).div(0.42)).add(hpSq(el.sub(0.135).div(0.18))).negate());
-        const afterglow = u.glow.mul(vec3(0.80, 1.04, 0.27)).mul(lowSun.mul(0.31)).mul(u.breath);
+        const afterglow = u.glow.mul(vec3(0.97, 1.28, 0.38)).mul(lowSun.mul(0.42)).mul(u.breath);
         const clearAir = mix(hpSky(u, dir), u.zenith.mul(1.3).mul(u.breath), blueHeight).add(afterglow).toVar();
         const col = clearAir.toVar();
         const cs = dot(dir, u.sunDir);
@@ -177,9 +177,17 @@ export function createSky(u, { cirrus = true } = {}) {
         const clusters = band.mul(rift.mul(0.8).add(0.2)).mul(smoothstep(0.28, 0.72, dust.x));
         const stars = layer(112.0, 0.92, 90.0).mul(1.85)
             .add(layer(218.0, float(0.96).sub(clusters.mul(deep).mul(0.42)), 110.0).mul(1.05));
-        col.addAssign(stars.mul(night));
+        col.addAssign(stars.mul(night).mul(u.weather.x.mul(0.62).add(1.12)));
+        If(u.meteor.w.greaterThan(0.001), () => {
+            const dx = az.sub(u.meteor.x).toVar();
+            const dy = el.sub(u.meteor.y).sub(dx.mul(u.meteor.z));
+            const trail = exp(abs(dy).mul(-760)).mul(smoothstep(-0.002, 0.003, dx))
+                .mul(smoothstep(0.16, 0.0, dx));
+            const head = exp(hpSq(dx).add(hpSq(dy)).mul(-89000));
+            col.addAssign(vec3(0.59, 0.85, 1.0).mul(head.mul(3.1).add(trail)).mul(u.meteor.w));
+        });
         col.addAssign(mix(vec3(0.23, 0.27, 0.42), vec3(0.35, 0.27, 0.29), dust.w)
-            .mul(clusters.mul(deep).mul(night).mul(0.27)));
+            .mul(clusters.mul(deep).mul(night).mul(0.48)));
 
         // Moonrise has a separate body above the west shoulder. The night palette both places
         // it in the sky and blends out the low solar disc as the last twilight recedes.
@@ -227,8 +235,10 @@ export function createSky(u, { cirrus = true } = {}) {
             const thin = float(1).sub(wisp.mul(0.69));
             const lit = u.sunCol.mul(forward.mul(0.73).add(0.16)).mul(high).mul(thin);
             const cloud = u.shade.mul(0.73).add(u.horizon.mul(0.42)).add(u.zenith.mul(0.45)).add(lit);
-            const cover = wisp.mul(fade).mul(float(0.69).sub(u.power.mul(0.18)));
-            col.assign(mix(col, cloud.mul(u.breath.mul(0.65).add(0.35)), cover));
+            const cover = wisp.mul(fade).mul(float(0.91).sub(u.weather.x.mul(0.48)).sub(u.power.mul(0.15)));
+            const fringe = smoothstep(0.18, 0.64, threads.w).mul(float(1).sub(wisp)).mul(high);
+            const gold = u.glow.mul(fringe.mul(forward.mul(0.65).add(0.10)));
+            col.assign(mix(col, cloud.add(gold).mul(u.breath.mul(0.65).add(0.35)), cover));
 
             // Two lenticular shelves condense downstream of the eastern ridge. Their underside
             // catches the last light as the thin crowns dissolve into the cirrus.
@@ -267,19 +277,25 @@ export function createSky(u, { cirrus = true } = {}) {
             // The spurs fall diagonally away from a broken snow arête. Its edge comes in and
             // out of shadow independently of the gullies that cut across its lower slopes.
             const flank = smoothstep(-0.006, 0.009, spine);
-            const along = az.add(below.mul(mix(float(-0.85), float(1.05), flank)));
+            // Cut across the projected silhouette. Following the outline exactly
+            // makes the striations collapse into horizontal bands on steep flanks.
+            const along = az.add(below.mul(mix(float(-0.44), float(0.55), flank)))
+                .add(dust.w.sub(0.5).mul(0.034));
             const rib = u.noise(vec2(along.mul(17.0), el.mul(4.3)).add(0.53)).toVar();
             const flute = u.noise(vec2(along.mul(52.0), el.mul(13.0))).toVar();
             const facing = smoothstep(-0.017, 0.011, spine.add(rib.x.sub(0.5).mul(below).mul(1.2)));
-            const spur = smoothstep(0.34, 0.67, rib.w.mul(0.72).add(flute.x.mul(0.28)));
+            const spur = smoothstep(0.33, 0.69, rib.w.mul(0.58).add(flute.x.mul(0.42)));
             const rock = smoothstep(0.48, 0.80, spur.mul(0.48).add(depth.mul(0.45)).add(flute.w.mul(0.21)));
-            const snow = float(1).sub(rock.mul(0.64));
-            const reach = smoothstep(-0.26, 0.24, u.sunTan).mul(1.24).add(0.13);
+            const snow = float(1).sub(rock.mul(0.64)).mul(flute.w.mul(0.31).add(0.84));
+            const reach = smoothstep(-0.26, 0.24, u.sunTan).mul(1.24).add(0.19)
+                .add(u.weather.x.mul(0.14))
+                .add(u.weather.w.mul(az).mul(0.42));
             const edge = depth.add(rib.x.sub(0.5).mul(0.31));
             const lit = smoothstep(edge.sub(0.085), edge.add(0.085), reach)
                 .mul(facing.mul(0.64).add(spur.mul(0.24)).add(0.1));
             const shade = u.shade.mul(0.92).add(u.horizon.mul(0.19)).mul(spur.mul(0.24).add(0.76)).mul(snow);
-            const glow = u.sunCol.mul(lit).mul(snow).mul(0.32);
+            const blaze = smoothstep(0.32, 0.0, depth).mul(snow).mul(facing.mul(0.74).add(0.26));
+            const glow = u.sunCol.mul(lit.mul(snow).mul(0.42).add(blaze.mul(0.24)));
             const front = mix(shade.add(glow).mul(u.breath), clearAir, depth.mul(0.19).add(0.16));
             const backFacing = smoothstep(-0.015, 0.02, az.sub(profiles.a).sub(profiles.b.sub(el).mul(0.7)));
             const back = mix(u.shade.mul(1.45), clearAir, 0.61)

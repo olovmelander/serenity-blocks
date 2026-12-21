@@ -141,7 +141,10 @@ export function createMassif(u, field, { stride = 2, air = 4 } = {}) {
         const glacier = smoothstep(42, -28, abs(acrossIce).sub(width))
             .mul(smoothstep(8, 90, width)).mul(float(1).sub(smoothstep(0.46, 0.79, slope).mul(buttress)))
             .toVar();
-        const snow = max(powder, glacier).toVar();
+        // Ice clings high on the shaded face, broken by the vertical rock ribs.
+        const frost = smoothstep(1430, 2890, P.y).mul(smoothstep(0.79, 0.42, slope))
+            .mul(smoothstep(0.23, 0.73, rib.add(hollow))).mul(float(1).sub(buttress.mul(0.67)));
+        const snow = max(max(powder, glacier), frost.mul(0.79)).toVar();
         // Strata: bands across the rock, tilted, and bent by the grain.
         const bed = P.y.add(P.x.mul(0.21)).sub(P.z.mul(0.09)).add(grain.x.mul(120.0));
         const strata = u.noise(vec2(bed.mul(1 / 1900), 0.31));
@@ -210,7 +213,19 @@ export function createMassif(u, field, { stride = 2, air = 4 } = {}) {
         // (It follows the ground: sooner down the gullies, later over the ribs.)
         const wave = hpWaveLight(u, P.y.add(grain.x.sub(0.5).mul(240.0)).sub(hollow.mul(380.0)));
         const answered = wave.rgb.mul(1.9).add(u.sunCol.mul(wave.a.mul(0.07))).mul(snow.mul(0.75).add(0.25));
-        const lit = albedo.mul(direct.add(ambient).add(answered)).add(u.sunCol.mul(sheen.add(cornice)).mul(opening));
+        // Scattered light reaches over the wall before direct sun. A slow sweep across
+        // the snowfields picks out successive flutes as the high cloud breaks.
+        const rimHeight = P.y.add(ndl.mul(390)).add(stria.w.sub(0.5).mul(320))
+            .add(u.weather.w.mul(205)).add(u.weather.x.mul(235));
+        const highRim = smoothstep(2440, 3300, rimHeight).mul(smoothstep(-0.2, 0.55, ndl))
+            .mul(snow.mul(0.72).add(0.28)).mul(float(1).sub(sun.mul(0.85)));
+        const rose = u.sunCol.mul(highRim.mul(0.47)).mul(rib.mul(0.52).add(0.73));
+        const cloudShade = mix(float(1), opening, smoothstep(400, 1800, P.y).mul(0.77));
+        const faceLight = albedo.mul(direct.add(ambient.mul(cloudShade)).add(answered))
+            .add(u.sunCol.mul(sheen.add(cornice)).mul(opening)).add(rose);
+        const mistHeight = P.y.add(big.w.mul(380)).sub(u.weather.y.mul(520));
+        const mist = smoothstep(1470, 290, mistHeight).mul(u.weather.y.mul(0.29).add(0.14));
+        const lit = mix(faceLight, u.cloudCol.mul(0.55).add(u.glow.mul(0.12)), mist);
         return vec4(hpAtmosphere(u, lit.mul(u.breath.mul(0.85).add(0.15)), P, { steps: air }), 1.0);
     })();
 

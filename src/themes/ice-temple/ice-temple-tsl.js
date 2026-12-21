@@ -15,6 +15,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    If,
     abs,
     atan,
     cameraPosition,
@@ -196,6 +197,8 @@ export function createTempleUniforms(textures) {
          */
         auroraClock: uniform(0),
         polarWeather: uniform(new THREE.Vector4()),
+        // Moving pool of light (z, width), aurora crest and event motion.
+        tide: uniform(new THREE.Vector4(-26, 12, 0.6, 1)),
         /**
          * The Great Crystal: where it stands, and its own glow (the crystal itself, and its image in
          * every facet and in the lake): colour and power (1 at rest).
@@ -216,7 +219,7 @@ export function createTempleUniforms(textures) {
         /** The night: straight up, at the horizon, and the mist over the ice. */
         skyZenith: uniform(new THREE.Vector3(0.0012, 0.0026, 0.009)),
         skyHorizon: uniform(new THREE.Vector3(0.006, 0.017, 0.036)),
-        hazeColor: uniform(new THREE.Vector3(0.006, 0.016, 0.03)),
+        hazeColor: uniform(new THREE.Vector3(0.006, 0.009, 0.032)),
         /** Mist density at the ice (per metre). */
         mist: uniform(0.0042),
         /**
@@ -359,7 +362,7 @@ export function itAtmosphere(u, col, p) {
     const toMoon = itSaturate(dot(dir, MOON_DIR));
     const haze = u.hazeColor.mul(u.ambient)
         .add(u.auroraA.mul(u.auroraGain).mul(0.003))
-        .add(u.moonColor.mul(u.ambient).mul(pow(toMoon, 5.0)).mul(0.02));
+        .add(u.moonColor.mul(u.ambient).mul(pow(toMoon, 5.0)).mul(0.011));
     return mix(col, haze, f).add(itAirlight(u, rel, dist));
 }
 
@@ -368,17 +371,21 @@ export function itAtmosphere(u, col, p) {
  * the piece struck the ice. Returns the summed colour (HDR).
  */
 export function itLockLight(u, p) {
-    let sum = vec3(0.0);
-    for (let i = 0; i < LOCK_SLOTS; i++) {
-        const A = u.lockA[i];
-        const age = u.time.sub(A.z);
-        const radius = float(LOCK_REACH).mul(float(1.0).sub(exp(age.div(-LOCK_TAU))));
-        const d = length(p.sub(vec3(A.x, 0.0, A.y)));
-        const shell = itBell(d.sub(radius).div(LOCK_SHELL_WIDTH));
-        const env = exp(age.mul(-LOCK_FADE)).mul(step(0.0, age)).mul(A.w);
-        sum = sum.add(u.lockC[i].mul(shell.mul(env)));
-    }
-    return sum;
+    return Fn(() => {
+        const sum = vec3(0).toVar();
+        for (let i = 0; i < LOCK_SLOTS; i++) {
+            const A = u.lockA[i];
+            const age = u.time.sub(A.z).toVar();
+            // Once the shell is below 0.0002, skip it across the whole draw.
+            If(age.greaterThanEqual(0).and(age.lessThan(4.8)).and(A.w.greaterThan(0)), () => {
+                const radius = float(LOCK_REACH).mul(float(1).sub(exp(age.div(-LOCK_TAU))));
+                const d = length(p.sub(vec3(A.x, 0, A.y)));
+                const shell = itBell(d.sub(radius).div(LOCK_SHELL_WIDTH));
+                sum.addAssign(u.lockC[i].mul(shell.mul(exp(age.mul(-LOCK_FADE))).mul(A.w)));
+            });
+        }
+        return sum;
+    })();
 }
 
 /**
@@ -387,22 +394,28 @@ export function itLockLight(u, p) {
  * afterglow of everything the wave has already passed.
  */
 export function itClearLight(u, z) {
-    let front = vec3(0.0);
-    let glow = float(0.0);
-    const depth = clamp(z.negate().div(CLEAR_DEPTH), 0.0, 1.0);
-    const pass = float(CLEAR_TRAVEL).mul(float(1.0).sub(pow(depth, 1 / CLEAR_SHAPE)));
-    for (let i = 0; i < CLEAR_SLOTS; i++) {
-        const A = u.clearA[i];
-        const since = u.time.sub(A.x).sub(pass);
-        let f = float(0.0);
-        for (let k = 0; k < 4; k++) {
-            f = f.add(itBell(since.sub(k * CLEAR_FRONT_GAP).div(CLEAR_FRONT_WIDTH)).mul(step(k + 0.5, A.y)));
+    return Fn(() => {
+        const front = vec3(0).toVar();
+        const glow = float(0).toVar();
+        const depth = clamp(z.negate().div(CLEAR_DEPTH), 0, 1);
+        const pass = float(CLEAR_TRAVEL).mul(float(1).sub(pow(depth, 1 / CLEAR_SHAPE))).toVar();
+        for (let i = 0; i < CLEAR_SLOTS; i++) {
+            const A = u.clearA[i];
+            const age = u.time.sub(A.x).toVar();
+            const since = age.sub(pass).toVar();
+            // Only the afterglow outlives the fourth front. Keep the four
+            // bell evaluations out of the idle scene and long tails.
+            If(age.lessThan(CLEAR_TRAVEL + 3 * CLEAR_FRONT_GAP + CLEAR_FRONT_WIDTH).and(A.z.greaterThan(0)), () => {
+                let f = float(0);
+                for (let k = 0; k < 4; k++) {
+                    f = f.add(itBell(since.sub(k * CLEAR_FRONT_GAP).div(CLEAR_FRONT_WIDTH)).mul(step(k + 0.5, A.y)));
+                }
+                front.addAssign(u.clearC[i].mul(f.mul(A.z)));
+            });
+            glow.addAssign(exp(since.div(-CLEAR_AFTERGLOW)).mul(step(0, since)).mul(A.z));
         }
-        const live = step(0.0, since).mul(A.z);
-        front = front.add(u.clearC[i].mul(f.mul(A.z)));
-        glow = glow.add(exp(since.div(-CLEAR_AFTERGLOW)).mul(live));
-    }
-    return vec4(front, glow);
+        return vec4(front, glow);
+    })();
 }
 
 /**

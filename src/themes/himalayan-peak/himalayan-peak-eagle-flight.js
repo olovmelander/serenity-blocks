@@ -1,9 +1,9 @@
 /**
  * Himalayan Peak — how the eagle flies. Three-free (tests and captures ask it directly).
  *
- * The bird works an elliptical thermal whose centre, radius and height change with the air.
- * A strengthening updraft periodically brings the near arc past the shoulder. Each run gets
- * its own air; a seed and clock reproduce the pose exactly for seeking and captures.
+ * The eagle follows the ridge out and rides the lift back to the pass. Each return has its
+ * own radius, crosswind and climb. The far end joins with continuous velocity and bank,
+ * so a seed and a clock reproduce even a long seek without simulating previous turns.
  *
  * The bird's frame: x to its left, y up, z forward (the model's, see
  * scripts/blender/himalayan_eagle.py). Joint angles are radians, applied in the order z, y, x
@@ -17,7 +17,7 @@ import {
 
 const DEG = Math.PI / 180;
 
-export const EAGLE_SPAN = 11;
+export const EAGLE_SPAN = 13;
 
 /** One world owns one route. Its phases and periods are sampled once, away from the frame loop. */
 export function createEagleRoute(seed = 3187) {
@@ -27,36 +27,47 @@ export function createEagleRoute(seed = 3187) {
         lateral: Math.cos(bearing),
         radial: Math.sin(bearing),
         orbit: TAU / (32 + 11 * rand()),
-        surge: TAU / (87 + 32 * rand()),
-        start: TAU * rand(),
+        spacing: 2.1 + 0.6 * rand(),
+        start: 0.12 + 2.45 * rand(),
         air: TAU * rand(),
         lift: TAU * rand(),
         wingClock: 3 + 13 * rand(),
+        hand: rand() < 0.5 ? -1 : 1,
+        breadth: 0.88 + 0.19 * rand(),
     };
 }
 const REST_ROUTE = createEagleRoute();
 const LEAN_GAIN = 2.5;
-const LEAN_MAX = 0.78;
+const LEAN_MAX = 0.68;
 const G = 9.81;
 
 /** Position in metres, in radial and lateral coordinates centred on the open sky beside the board. */
 export function eaglePoint(time, out = { x: 0, y: 0, z: 0 }, route = REST_ROUTE, reduced = false) {
     const {
-        orbit, surge, start, air, lift, radial, lateral,
+        orbit, start, air, lift, radial, lateral, hand, spacing, breadth,
     } = route;
     const angle = time * orbit + start + 0.28 * Math.sin(time * 0.053 + air);
-    const updraft = 0.5 + 0.5 * Math.sin(time * surge + lift + 0.45 * Math.sin(time * 0.035 + air));
-    // A wide thermal offshore, an oblique pass along its near edge, then a climb back out.
-    const near = 207 - (reduced ? 32 : 153) * updraft * updraft;
-    const far = 343 + 38 * Math.sin(time * 0.041 + air);
-    const depth = near + (far - near) * (0.5 + 0.5 * Math.cos(angle));
-    const reach = (40 + 8 * Math.sin(time * 0.072 + lift)) * Math.sqrt(near / 155);
-    // Approach along the strip between the score panel and the skyline at the right edge.
-    // Use a C² curve. A kink in acceleration makes the bank snap at either edge.
-    const nearBias = Math.max(0, Math.min(1, (210 - depth) / 130));
-    const inside = 0.063 * nearBias ** 3 * (10 + nearBias * (6 * nearBias - 15));
-    const cross = reach * Math.sin(angle) + depth * (0.044 * Math.sin(time * 0.065 + start) - inside);
-    const climb = 0.272 + 0.026 * Math.sin(time * 0.047 + start) + 0.018 * Math.sin(angle - 0.8);
+    const leg = Math.floor(angle / TAU);
+    const thermal = 0.5 + 0.5 * Math.cos(leg * spacing + 0.55 * Math.sin(leg * 1.53 + lift));
+    const shear = Math.sin(leg * 2.37 + air);
+    const near = reduced ? 212 - 35 * thermal : 225 - 173 * thermal;
+    const far = 371 + 25 * Math.sin(time * 0.041 + air);
+    // The leg-specific terms vanish to fourth order at each distant turn.
+    const arc = 0.5 - 0.5 * Math.cos(angle);
+    const approach = arc * arc * (2 - arc);
+    const depth = far - (far - near) * approach;
+    const reach = 58 + (breadth * (26 + 0.16 * near) - 58) * approach;
+    const sweep = Math.sin(angle);
+    const bow = shear * sweep * sweep * 27 + near * 0.029 * Math.cos(leg * 1.74 + lift);
+    // At the lip of the pass steer through the opening between the HUD and the high line.
+    const slip = 0.032 * Math.sin(time * 0.052 + start);
+    const align = approach ** 3 * thermal;
+    const corridor = (29.4 * DEG - Math.asin(radial)) * 0.83;
+    const drift = hand * reach * sweep + approach * bow * (1 - 0.55 * align)
+        + depth * (slip + (corridor - slip) * align);
+    const cross = depth * 0.244 * Math.tanh(drift / (depth * 0.244));
+    const climb = 0.275 + 0.021 * Math.sin(time * 0.047 + start)
+        + 0.029 * approach * Math.sin(leg * 1.84 + lift + 0.74) + 0.014 * sweep;
     out.x = EYE.x + depth * radial + cross * lateral;
     out.z = EYE.z - depth * lateral + cross * radial;
     out.y = EYE.y + depth * climb + 1.6 * Math.sin(angle + lift);
@@ -137,10 +148,11 @@ const teeter = (t) => 2.0 * Math.sin(1.13 * t + 0.4) + 1.2 * Math.sin(2.07 * t +
 export const EAGLE_FINGERS = 7;
 const SIDES = [['L', 1], ['R', -1]];
 const FINGER_BONES = SIDES.map(([sfx]) => Array.from({ length: EAGLE_FINGERS }, (_, j) => `f${j}${sfx}`));
+const TIP_BONES = SIDES.map(([sfx]) => Array.from({ length: EAGLE_FINGERS }, (_, j) => `tip${j}${sfx}`));
 /** Every joint the pose sets, in the model's skeleton. */
 export const EAGLE_BONES = Object.freeze([
     'root', 'neck', 'head', 'tail', 'tailL', 'tailR',
-    ...SIDES.flatMap(([sfx], s) => [`arm${sfx}`, `fore${sfx}`, `hand${sfx}`, ...FINGER_BONES[s]]),
+    ...SIDES.flatMap(([sfx], s) => [`arm${sfx}`, `fore${sfx}`, `hand${sfx}`, ...FINGER_BONES[s], ...TIP_BONES[s]]),
 ]);
 
 /** A pose: every joint's [x, y, z] (radians), the body's frame and its heave. */
@@ -221,7 +233,8 @@ export function eagleFlight(time, air = {}, pose = createEaglePose()) {
     pose.heave = -0.05 * beatHeight(p - 0.12) * flap;
 
     // ── The glide: a shallow V, wrists forward, the hand turned up, tucked a little in wind ──
-    const tuck = (0.12 + 0.55 * wind) * calm + (reduced ? 0.12 : 0);
+    const dive = smooth(0.06, 0.32, -path.hy);
+    const tuck = (0.08 + 0.38 * wind + 0.24 * dive) * calm + (reduced ? 0.12 : 0);
     const breathe = Math.sin(time * 0.23 + 0.6) * 2 * calm;
     const load = 0.6 + 0.4 * Math.min(1, Math.abs(path.lean) / 0.35);
     const turn = Math.max(-1, Math.min(1, path.lean / 0.3));
@@ -239,9 +252,17 @@ export function eagleFlight(time, air = {}, pose = createEaglePose()) {
         for (let j = 0; j < EAGLE_FINGERS; j++) {
             const reach = 0.55 + 0.12 * j;
             const flick = Math.sin(time * 5.3 + j * 1.7 + side * 2.1) * 1.5 * wind * calm;
-            const curl = (9 + 6 * load) * reach * (1 - tuck * 0.4) + flick;
+            const curl = (6 + 4 * load) * reach * (1 - tuck * 0.4) + flick;
             const spread = (j - 3) * 0.95 * (1 - tuck * 0.6) + trim * reach;
             setJoint(joints, fingers[j], 0, sign * spread, sign * curl);
+            const flex = Math.sin(time * 3.8 - j * 0.62 + route.air + side) * (1.3 + wind * 2.2);
+            setJoint(
+                joints,
+                TIP_BONES[side][j],
+                trim * 0.65,
+                sign * (spread * 0.35 - dive),
+                sign * (5.5 * load + flex * calm - dive * 4 + trim * 0.8),
+            );
         }
     }
 
@@ -256,7 +277,9 @@ export function eagleFlight(time, air = {}, pose = createEaglePose()) {
     setJoint(pose.joints, 'root', 2.5 * height * flap, 0, 0);
     const look = 14 * turn + (10 * Math.sin(time * 0.31 + 0.5) + 5 * Math.sin(time * 0.83 + 2.2)) * calm;
     const level = -pose.roll / DEG;
-    setJoint(pose.joints, 'neck', 0, look * 0.4, level * 0.35);
-    setJoint(pose.joints, 'head', -3 * flap * height, look * 0.6, level * 0.45);
+    const pitch = Math.asin(hy) / DEG;
+    const scan = smooth(0.55, 0.98, Math.sin(time * 0.44 + route.lift)) * calm;
+    setJoint(pose.joints, 'neck', pitch * 0.32, look * 0.4, level * 0.35);
+    setJoint(pose.joints, 'head', pitch * 0.48 - 3 * flap * height + 12 * scan, look * 0.6, level * 0.45);
     return pose;
 }

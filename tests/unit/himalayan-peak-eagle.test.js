@@ -28,6 +28,25 @@ function seen(at) {
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 describe('himalayan peak eagle: its round', () => {
+    it('makes an early close pass in either direction with smooth joins between thermals', () => {
+        const hands = new Set();
+        for (const seed of [3187, 99, 6, 43, 107, 461]) {
+            const route = createEagleRoute(seed);
+            hands.add(route.hand);
+            let closest = Infinity;
+            let last = eaglePath(0, undefined, route);
+            for (let frame = 1; frame < 60 * 100; frame++) {
+                const t = frame / 60;
+                const at = eaglePath(t, undefined, route);
+                if (t <= 25) closest = Math.min(closest, seen(at).distance);
+                if (Math.abs(at.lean - last.lean) > 3 * DEG) throw new Error(`Bank snapped at ${t} for seed ${seed}`);
+                last = at;
+            }
+            expect(closest).toBeLessThan(69);
+        }
+        expect(hands.size).toBe(2);
+    });
+
     it('reconstructs a seek from its seed while each session and successive pass vary', () => {
         const route = createEagleRoute(43);
         const replay = createEagleRoute(43);
@@ -223,6 +242,13 @@ describe('himalayan peak eagle: the model', () => {
         expect(triangles).toBeLessThan(16000);
         expect(gltf.animations.map((clip) => clip.name)).toEqual(['Ridge Wingbeat']);
         expect(gltf.animations[0].duration).toBeCloseTo(1);
+        const tips = gltf.animations[0].tracks.filter((track) => /^tip\d[LR]\.quaternion$/.test(track.name));
+        expect(tips).toHaveLength(14);
+        for (const tip of tips) {
+            const bone = skinned.skeleton.getBoneByName(tip.name.split('.')[0]);
+            expect(bone.parent.name).toBe(tip.name.split('.')[0].replace('tip', 'f'));
+            expect(new Set(tip.values).size).toBeGreaterThan(10);
+        }
         const names = skinned.skeleton.bones.map((b) => b.name);
         expect([...names].sort()).toEqual([...EAGLE_BONES].sort());
         skinned.skeleton.bones.forEach((bone) => {

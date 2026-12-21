@@ -25,8 +25,8 @@ export const HIMALAYAN_PEAK_TETROMINOS = {
         premium: true,
         phaser: {
             gradient: true,
-            highlight: 0.19,
-            shadow: 0.17,
+            highlight: 0.23,
+            shadow: 0.20,
             rim: true,
             rimAlpha: 0.44,
             rimWidthFactor: 0.055,

@@ -11,7 +11,7 @@
  * the wave was thrown, the later its lip comes over.
  */
 import {
-    DEG, SHORE_FRAME, SURF, TAU, breakLine, clamp01, crestHeight, fract, fromShore, smooth, surfHeight, surfPhase, surfTime,
+    DEG, SHORE_FRAME, SURF, TAU, breakLine, clamp01, crestHeight, fract, fromShore, sandHeight, smooth, surfHeight, surfPhase, surfTime,
 } from './luminous-tides-core.js';
 
 /**
@@ -123,9 +123,12 @@ export function writeSpray(clock, glow, power, waves, limit, push) {
             const a = SPRAY.from + (j + 0.5) * SPRAY.cell;
             const off = Math.abs(a - wave.a0);
             const age = clock - (breakAt + off / Math.max(1, wave.peel));
-            const lead = wave.great ? 0.38 : 0.04;
+            const lead = wave.great ? 0.57 : 0.09;
             if (age < -lead || age > SPRAY.life * 1.3) continue;
-            const drops = SPRAY.drops * 2;
+            // Reserve the spray for the visible part of the curl rather than spending
+            // the entire pool on the far side of the eye.
+            if (a < 6 || a > 55) continue;
+            const drops = SPRAY.drops * (wave.great ? 4 : 2);
             for (let i = 0; i < drops && n < limit; i += 1) {
                 const seed = wave.t0 * 37.1 + j * 17.31 + i * 3.7;
                 const delay = hash(seed + 1.3) * (lead + 0.22) - lead;
@@ -135,25 +138,27 @@ export function writeSpray(clock, glow, power, waves, limit, push) {
                 const birth = clock - t;
                 const crest = wave.s0 - wave.speed * (birth - wave.t0);
                 if (crest < 0.6) continue;
-                const standing = smooth(-3, 1, -wave.speed * delay);
+                const untilBreak = crest - wave.sBreak + (Math.abs(strip - wave.a0) * wave.speed) / Math.max(1, wave.peel);
+                const standing = smooth(-3, 1, untilBreak);
                 const wander = 1 + 0.26 * Math.sin(strip * 0.23 + wave.t0 * 3.1) + 0.12 * Math.sin(strip * 0.61 + 1.3);
                 const lip = wave.H * wander * (0.35 + 0.65 * standing) * smooth(60, 22, off);
-                fromShore(strip, crest - lip * (wave.great ? 0.41 : 0.08), at);
+                const curl = smooth(1.3, 2.4, wave.H) * smooth(6, 0.7, untilBreak) * smooth(-3, 0, untilBreak);
+                fromShore(strip, crest - lip * curl * 0.59, at);
                 const v = SPRAY.speed * (0.7 + 0.9 * hash(seed + 2.9)) * Math.sqrt(scale);
-                const up = (0.65 + 1.25 * hash(seed + 4.1)) * Math.min(1.55, Math.sqrt(scale));
+                const up = (0.38 + 1.29 * hash(seed + 4.1)) * Math.min(1.64, Math.sqrt(scale));
                 const side = (hash(seed + 5.7) - 0.5) * 1.2;
                 const vx = fx * v + along.x * side;
                 const vz = fz * v + along.z * side;
                 const y = surfHeight(strip, crest, birth) + lip + up * t - 0.5 * G * t * t;
                 if (y < -0.05) continue;
                 const fade = (1 - clamp01((t - SPRAY.life * 0.5) / (SPRAY.life * 0.8))) * Math.exp(-t * 1.2);
-                const mist = wave.great && i % 4 === 0;
-                const c = power * (mist ? 0.065 : 0.51) * fade * wave.strength * (wave.fade ?? 1);
+                const mist = wave.great && i % 3 === 0;
+                const c = power * (mist ? 0.073 : 0.58) * fade * wave.strength * (wave.fade ?? 1);
                 push(
                     at.x + vx * t,
                     y,
                     at.z + vz * t,
-                    mist ? 0.10 + t * 0.055 : 0.010 + 0.009 * hash(seed),
+                    mist ? 0.19 + t * 0.49 : 0.009 + 0.013 * hash(seed),
                     (glow[0] * 0.82 + 0.18) * c,
                     (glow[1] * 0.84 + 0.16) * c,
                     glow[2] * c,
@@ -167,4 +172,58 @@ export function writeSpray(clock, glow, power, waves, limit, push) {
         }
     }
     return n;
+}
+
+/**
+ * Bioluminescent jets break free in front of a clear. One small leap, a pair
+ * crossing, or three opening like a fan. On a perfect clear a second, higher
+ * fan follows the crest in gold. Each bead follows its own ballistic arc.
+ * The caller reserves seven trails per live breaker in the existing glow pool.
+ */
+export function writeJets(wave, clock, count, glow, power, glows) {
+    const {
+        jets, jetAt, jetA, jetS,
+    } = wave;
+    if (!jets || clock < jetAt || clock > jetAt + 2.9) return;
+    const medal = jets === 7;
+    const { along, out } = SHORE_FRAME;
+    for (let i = 0; i < jets; i++) {
+        const arm = (i - (jets - 1) * 0.5) / Math.max(1, (jets - 1) * 0.5);
+        const launch = jetAt + (medal ? 0.73 + Math.abs(arm) * 0.34 : i * 0.075);
+        const speed = medal ? 6.35 - arm ** 2 * 1.2 : 2.8 + jets * 0.57 - i * 0.26;
+        const lateral = jets === 2 ? -arm * 2.85 : arm * 2.3 + 0.48;
+        const a = jetA + (jets === 2 ? arm * 0.88 : 0);
+        const s = jetS + arm * 0.27;
+        const base = Math.max(sandHeight(s), surfHeight(a, s, launch));
+        for (let j = 0; j < count; j++) {
+            const lag = j / count;
+            const age = clock - launch - lag * 0.42;
+            if (age <= 0) break;
+            const noise = hash(j * 9.17 + i * 41.3 + jetAt) - 0.5;
+            const vy = speed + noise * lag * 0.72;
+            const y = base + age * (vy - G * 0.5 * age);
+            if (y < 0) continue;
+            const va = lateral + noise * lag * 0.9;
+            const vs = -0.83 + noise * lag;
+            fromShore(a + age * va, s + age * vs, at);
+            const fade = (1 - lag) ** 1.6 * smooth(0, 0.075, age) * smooth(0, 0.34, y) * wave.fade * power;
+            const tip = jets === 3 ? 0.34 * (1 - arm) : 0;
+            const amber = medal ? 1 - lag : tip;
+            const shine = fade * (j === 0 ? 2.9 : 1.12);
+            glows.push(
+                at.x,
+                y,
+                at.z,
+                0.042 * (1 - lag * 0.54),
+                (glow[0] + amber * 1.34) * shine,
+                (glow[1] + 0.28) * shine,
+                (1 - amber * 0.63) * shine,
+                0,
+                along.x * va + out.x * vs,
+                vy - G * age,
+                along.z * va + out.z * vs,
+                -0.024,
+            );
+        }
+    }
 }

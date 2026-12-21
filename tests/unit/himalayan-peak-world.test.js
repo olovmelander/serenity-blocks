@@ -34,6 +34,57 @@ const step = (world, camera, from, to, dt = 1 / 60) => {
 };
 
 describe('HimalayanPeakWorld', () => {
+    it('keeps weather independent of the hour and suppresses meteors with reduced motion', () => {
+        const { world, camera } = makeWorld();
+        const sample = (time) => {
+            world.seek(time);
+            world.update({ time, delta: 0 }, camera);
+            return world.u.weather.value.toArray();
+        };
+        const first = sample(11.6);
+        expect(world.u.meteor.value.w).toBeGreaterThan(0);
+        expect(sample(44)).not.toEqual(first);
+        expect(sample(11.6)).toEqual(first);
+        world.setReducedMotion(true);
+        sample(11.6);
+        expect(world.u.meteor.value.w).toBe(0);
+        world.dispose();
+    });
+
+    it('gives each event a distinct trajectory and bounds a storm of overlapping clears', () => {
+        for (const tier of ['High', 'Minimal']) {
+            const { world } = makeWorld(tier);
+            const { geometry } = world.trails;
+            const start = geometry.getAttribute('aStart');
+            const signatures = new Set();
+            const events = [
+                () => world.onLock(), () => world.onLock({ hardDrop: true }),
+                ...[1, 2, 3, 4].map((lines) => () => world.onClear({ lines })),
+                () => world.onClear({ perfect: true }), () => world.onCrown(),
+                () => world.onSpin(), () => world.onClear({ twist: true }),
+                () => world.onClear({ cascade: 3 }), () => world.onClear({ b2b: true }),
+                () => world.levelUp(2), () => world.onGameOver(), () => world.onCombo(4),
+                () => { world.combo = 4; world.onCombo(0); },
+            ];
+            for (const fire of events) {
+                world.seek(1);
+                expect(geometry.instanceCount).toBe(0);
+                fire();
+                expect(geometry.instanceCount).toBeGreaterThan(0);
+                const data = start.array.slice(0, 4 * geometry.instanceCount);
+                expect(data.every(Number.isFinite)).toBe(true);
+                signatures.add(data.join(','));
+            }
+            expect(signatures.size).toBe(events.length);
+            for (let i = 0; i < 20; i++) world.onClear({ lines: 4, perfect: true, twist: true });
+            expect(geometry.instanceCount).toBe(start.count);
+            expect(geometry.getAttribute('aStart')).toBe(start);
+            world.resetSession();
+            expect(geometry.instanceCount).toBe(0);
+            world.dispose();
+        }
+    });
+
     it('builds every part at every tier and lets go of all of it', () => {
         QUALITY_NAMES.forEach((quality) => {
             const { world, scene } = makeWorld(quality);

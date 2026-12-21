@@ -57,7 +57,7 @@ import { GameplaySurge, Swell } from '../shared/gameplay-surge.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 import {
     DEG, EYE, NIGHTS, NIGHT_COLOURS, NIGHT_SECONDS, SURF, TURN_SECONDS, approach, clamp, clamp01, fromShore, lerp,
-    lightAt, meteorAt, mulberry32, pieceLight, runup, sandHeight, smooth, surfHeight, toShore, turnOffset,
+    lightAt, meteorAt, mulberry32, pieceLight, runup, sandHeight, smooth, surfHeight, toShore, turnOffset, weatherAt,
 } from './luminous-tides-core.js';
 import { tierFor } from './luminous-tides-quality.js';
 import {
@@ -71,7 +71,7 @@ import { createSky } from './luminous-tides-sky.js';
 import { createShore } from './luminous-tides-shore.js';
 import { createLand } from './luminous-tides-land.js';
 import { createGlows, createRain } from './luminous-tides-glows.js';
-import { writeSpray } from './luminous-tides-spray.js';
+import { writeJets, writeSpray } from './luminous-tides-spray.js';
 
 export { REST_RIG, fovForAspect };
 
@@ -86,6 +86,7 @@ const SPLASH_LIFE = 9;
 const DROP_LIFE = 1.3;
 /** Gravity for the droplets (metres a second squared). */
 const GRAVITY = 9.81;
+const HARD_DROP_HEIGHT = 9;
 /** How long a fish shoal takes to cross. */
 const SHOAL_SECONDS = 3.4;
 /** The wet sand the drops may land on reaches this far up the beach (metres from the waterline). */
@@ -179,6 +180,7 @@ export class LuminousTidesWorld {
             from: 0, to: 0, at: -100, seconds: TURN_SECONDS, pin: Number.isFinite(night) ? night : null,
         };
         this.light = lightAt(0);
+        this.weather = {};
         this.lightRows = NIGHT_COLOURS.map(() => new THREE.Vector4(0, 0, 0, 0));
         this.U = {
             time: uniform(0),
@@ -199,6 +201,8 @@ export class LuminousTidesWorld {
             // Strength of the drifting plankton beds, age of the perfect clear's incoming tide.
             plankton: uniform(new THREE.Vector3(0, -1, -1)),
             drift: uniform(new THREE.Vector2(0, 0)),
+            // Breeze, upper air emission, intensity of the perfect clear and the beacon's rotation.
+            weather: uniform(new THREE.Vector4()),
             /** 1 clear; under rain the sky and the air dim. */
             squallDim: uniform(1),
             /** How hard the rain falls (0..1). */
@@ -288,7 +292,7 @@ export class LuminousTidesWorld {
         this._rgb = [0.2, 0.62, 1];
         this._sprayCount = 0;
         this._pushSpray = (x, y, z, r, red, green, blue, vx, vy, vz, mist = false) => {
-            this.parts.glows.push(x, y, z, r, red, green, blue, mist ? 1 : 0, vx, vy, vz, mist ? 0.034 : 0.009);
+            this.parts.glows.push(x, y, z, r, red, green, blue, mist ? 1 : 0, vx, vy, vz, mist ? 0.018 : 0.003);
         };
         this.applyNight();
     }
@@ -303,9 +307,10 @@ export class LuminousTidesWorld {
             tier, U, rows: this.rows, skyNoise: this.skyNoise, seaNoise: this.seaNoise, seaVariance: sea.variance,
         });
         this.parts.land = createLand({ tier, U, skyNoise: this.skyNoise });
-        // Glows: every droplet, a falling drop's streak and flash per splash, the schools (a head and
-        // a tail a fish, each school grown to its fullest), the spray.
-        const glowCapacity = tier.drops + (tier.splashes + SPARE_SPLASHES) * 3 + tier.fish * 2 * SCHOOL_GROWTH * SCHOOLS
+        // Reserve for coincident cues, including the seven jets of each crowned
+        // wave, four marks per hard drop, and the head, reflection and tail of every fish.
+        const glowCapacity = tier.drops + (tier.splashes + SPARE_SPLASHES) * 4 + tier.fish * 3 * SCHOOL_GROWTH * SCHOOLS
+            + (tier.breakers + SPARE_BREAKERS) * 7 * tier.fish
             + tier.spray + (tier.breakers + SPARE_BREAKERS) * 3 * Math.max(6, Math.round(tier.fish * 0.75));
         this.parts.glows = createGlows({ capacity: glowCapacity, U });
         this.parts.rain = createRain({ count: tier.streaks, U, seed: this.seed + 5 });
@@ -382,6 +387,7 @@ export class LuminousTidesWorld {
         s.combo = 0;
         s.level = 1;
         s.rain = 0;
+        s.rainClock = 0;
         s.bloom = 0;
         s.locks = 0;
         s.clears = 0;
@@ -407,6 +413,7 @@ export class LuminousTidesWorld {
         this.signalAt = -Infinity;
         this.ebbAt = -Infinity;
         this.U.meteor.value.w = 0;
+        this.U.weather.value.z = 0;
         this.U.plankton.value.y = -1;
         this.U.plankton.value.z = -1;
         this.parts.rain?.setIntensity(0);
@@ -773,7 +780,7 @@ export class LuminousTidesWorld {
         const { level } = this.heat;
         const strength = (hard ? 1.75 : 1) * (1 + 0.2 * level);
         const radius = (hard ? 0.7 : 0.45) * (1 + 0.2 * level);
-        this.addSplash(hit.x, hit.z, this.clock + FALL_SECONDS, strength, radius, rgb, hard ? 9 : 6);
+        this.addSplash(hit.x, hit.z, this.clock + FALL_SECONDS, strength, radius, rgb, hard ? HARD_DROP_HEIGHT : 6);
         this.surge.lock(c, this.clock);
     }
 
@@ -838,7 +845,8 @@ export class LuminousTidesWorld {
             if (c.perfect) this.lightBay();
         } else {
             for (let i = 0; i < lines; i += 1) {
-                const wave = this.addBreaker(a0 - i * 3, 13 + i * 2.2, clock + (i * 0.5) / pace, strength, {
+                const split = lines === 2 ? 0.71 : 0.42;
+                const wave = this.addBreaker(a0 - i * 3, 13 + i * 2.2, clock + (i * split) / pace, strength, {
                     H: Math.min(WAVE_H_CAP, 0.85 * grow), speed: 4.2 * pace, sBreak: 10.8 + i * 2.2, peel: 22 * peel,
                 });
                 if (i === 0) lead = wave;
@@ -848,6 +856,13 @@ export class LuminousTidesWorld {
         }
         // A back-to-back: the whole bay shimmers, brighter for every one in a row.
         if (c.b2b) s.bloom = Math.max(s.bloom, (0.3 + 0.08 * run) * flashScale());
+        if (lead && !host) {
+            lead.jetA = a0;
+            lead.jetS = clamp(wakeS, 1, 6);
+            lead.jetAt = clock;
+            lead.jets = big || c.twist || c.b2b || depth > 1 ? 0 : lines;
+            if (c.perfect) lead.jets = 7;
+        }
         if (lead && c.b2b) lead.echoAt = clock;
         if (lead && (c.b2b || depth > 1)) lead.wakeS = wakeS;
         if (lead && depth > 1) {
@@ -887,6 +902,10 @@ export class LuminousTidesWorld {
         this.flash.hit(0.22, clock);
         const grow = host.great ? 0.25 : Math.max(0.6, GREAT_H - host.Hto);
         host.great = true;
+        host.jetA = host.jetA ?? host.a0;
+        host.jetS = host.jetS ?? 4;
+        host.jetAt = clock;
+        host.jets = 7;
         this.feedBreaker(host, 0.5, grow);
     }
 
@@ -1022,24 +1041,42 @@ export class LuminousTidesWorld {
         // stars and the whole sea burns brighter.
         this.clearing = clamp01(smooth(0.2, 0.7, level) * 0.75 + fever * 0.4);
         const squall = rain * (1 - this.clearing);
+        const t = this.clock;
+        const { wind, track, airglow } = weatherAt(t, this.seed, this.weather);
+        const breeze = this.reducedMotion ? 0.35 : wind;
+        const horizon = 0.024 * Math.sin(t * 0.046);
+        U.warmDir.value.set(-0.47 + horizon, 0, -0.88).normalize();
+        U.drift.value.set(-track * 0.00118, t * 0.00037 + 0.004 * Math.sin(t * 0.12));
         U.stars.value = light.stars * (1 - squall * 0.8) * (1 + 0.35 * fever);
         U.milky.value = light.milky * (1 - squall);
-        U.cover.value = Math.min(1, light.cover + squall * 0.45) * (1 - 0.3 * fever);
-        U.haze.value = light.haze + squall * 0.2;
-        U.warmth.value = light.warmth * (1 - squall * 0.3);
+        U.cover.value = clamp01(light.cover + squall * 0.45 + 0.18 * (breeze - 0.5)) * (1 - 0.3 * fever);
+        U.haze.value = light.haze * (0.78 + breeze * 0.52) + squall * 0.2;
+        U.warmth.value = light.warmth * (1 - squall * 0.3) * (1 + 0.12 * Math.sin(t * 0.112));
         U.glowPower.value = light.glowPower * (1 + 0.05 * level + 0.1 * fever);
         U.squallDim.value = 1 - squall * 0.32;
-        const t = this.clock;
+        const halfWidth = this.aspect * Math.tan(fovForAspect(this.aspect) * DEG * 0.5);
+        const centre = Math.tan(this.frame.yaw * DEG);
         const signalAge = t - this.signalAt;
         const signal = signalAge < 5 ? Math.sin(Math.PI * (signalAge / 5)) ** 2 : 0;
+        // In portrait the queue covers the middle sky. Keep the moon and the first
+        // part of a meteor's trail in the open band above it, clear of the right controls.
+        const tall = smooth(1.02, 0.68, this.aspect);
+        const lunarArc = Math.cos(t * 0.012);
         U.moon.value.set(
-            -0.39 + 0.09 * Math.sin(t * 0.009),
-            0.145 + 0.055 * Math.cos(t * 0.012),
+            centre - Math.min(halfWidth, 0.89) * (0.54 - 0.105 * Math.sin(t * 0.009)),
+            lerp(0.182 + 0.055 * lunarArc, 0.361 + 0.012 * lunarArc, tall),
             light.moon * (1 - 0.65 * squall),
             signal,
         );
         const perfectAge = t - this.perfectAt;
         const ebbAge = t - this.ebbAt;
+        const crown = perfectAge < 7 ? smooth(0, 1.15, perfectAge) * smooth(7, 3.2, perfectAge) * flashScale() : 0;
+        U.weather.value.set(
+            breeze,
+            (0.22 + 0.78 * airglow) * U.stars.value * (0.28 + 0.72 * U.milky.value),
+            crown,
+            Math.sin(t * 0.46 + signal * 2.6),
+        );
         U.plankton.value.set(
             0.5 + 0.27 * Math.sin(t * 0.058) + 0.23 * Math.sin(t * 0.147 + 1.7),
             perfectAge < 9 ? perfectAge : -1,
@@ -1047,9 +1084,9 @@ export class LuminousTidesWorld {
         );
         if (this.reducedMotion) U.meteor.value.w = 0;
         else {
-            const halfWidth = this.aspect * Math.tan(fovForAspect(this.aspect) * DEG * 0.5);
-            meteorAt(t, this.seed, perfectAge, halfWidth, Math.tan(this.frame.yaw * DEG), U.meteor.value);
-            U.meteor.value.w *= (perfectAge < 5 ? 1 : 0.28 + 0.72 * U.stars.value) * (1 - squall * 0.7);
+            meteorAt(t, this.seed, perfectAge, halfWidth, centre, U.meteor.value);
+            if (U.meteor.value.w > 0) U.meteor.value.y += tall * 0.118;
+            U.meteor.value.w *= (perfectAge < 5 ? 1 : 0.65 + 0.61 * U.stars.value) * (1 - squall * 0.7);
         }
     }
 
@@ -1099,7 +1136,6 @@ export class LuminousTidesWorld {
         this.applyNight();
         // The night sky turns slowly; the cloud drifts in off the sea.
         U.starTurn.value = (this.clock * 0.0016) % (Math.PI * 2);
-        U.drift.value.set(-this.clock * 0.0009, this.clock * 0.0003);
 
         this.writeRows(dt);
         this.updateGlows();
@@ -1169,8 +1205,29 @@ export class LuminousTidesWorld {
             const u = 1 - left / FALL_SECONDS;
             const y = sp.y + sp.height * (1 - u * u);
             const v = (2 * sp.height * u) / FALL_SECONDS;
-            const c = 1.3 * (0.6 + 0.4 * u);
-            glows.push(sp.x, y, sp.z, 0.03, sp.rgb[0] * c, sp.rgb[1] * c, sp.rgb[2] * c, 0, 0, -v, 0, 0.06);
+            const c = 1.5 * (0.6 + 0.4 * u);
+            // The trail points up from the falling bead. On hard drops two
+            // strands of spray converge on the point of impact.
+            glows.push(sp.x, y, sp.z, 0.041, sp.rgb[0] * c, sp.rgb[1] * c, sp.rgb[2] * c, 0, 0, v, 0, 0.028);
+            if (sp.height === HARD_DROP_HEIGHT && !this.reducedMotion) {
+                for (let side = -1; side <= 1; side += 2) {
+                    const offset = side * (1 - u) * 0.58;
+                    glows.push(
+                        sp.x + offset,
+                        y,
+                        sp.z,
+                        0.034,
+                        sp.rgb[0] * 2,
+                        sp.rgb[1] * 2,
+                        sp.rgb[2] * 2,
+                        0,
+                        side * 1.38,
+                        v,
+                        0,
+                        0.044,
+                    );
+                }
+            }
         }
         // The droplets of the crowns, flung up and falling back, streaked by their speed.
         const nd = this.drops.length / 10;
@@ -1201,7 +1258,10 @@ export class LuminousTidesWorld {
         // The spray off every breaking lip, and off the board's waves along their peel.
         const { glow } = this.light;
         this._sprayCount = writeSpray(clock, glow, power, this.breakers, this.tier.spray, this._pushSpray);
-        this.breakers.forEach((wave) => this.drawWakes(wave, glows, power));
+        for (const wave of this.breakers) {
+            this.drawWakes(wave, glows, power);
+            if (!this.reducedMotion) writeJets(wave, clock, this.tier.fish, glow, power, glows);
+        }
         // The schools: each fish a streak of light just under the surface, darting along the
         // shallows from when it set off (fish that joined a running school chase it from its start).
         for (let k = 0; k < this.schools.length; k += 1) this.drawSchool(this.schools[k], glows, power, glow);
@@ -1229,10 +1289,10 @@ export class LuminousTidesWorld {
             const a = wave.a0 + side * (hops ? t * 4.5 : 1.1 + t * 4.0);
             const s = wave.wakeS + Math.sin(t * 2.3) * 0.55;
             fromShore(a, s, worldTmp);
-            const leap = hops ? 0.65 * Math.abs(Math.sin((t / 0.4) * Math.PI)) * (1 - 0.55 * (t / life)) : 0;
+            const leap = hops ? 0.89 * Math.abs(Math.sin((t / 0.4) * Math.PI)) * (1 - 0.55 * (t / life)) : 0;
             const y = Math.max(surfHeight(a, s, this.clock), sandHeight(s)) + 0.08 + leap;
             const f = (1 - lag) ** 1.8 * (1 - smooth(life - 0.3, life, t)) * wave.fade * power;
-            const gold = hops ? 0 : (1 - lag) ** 4;
+            const gold = hops ? 0 : (1 - lag) ** 2;
             glows.push(
                 worldTmp.x,
                 y,
@@ -1255,7 +1315,7 @@ export class LuminousTidesWorld {
                 const v = Math.sin((i + 1) * 12.9898 + k * 78.233 + sh.seed * 37.719) * 43758.5453;
                 return v - Math.floor(v);
             };
-            const lag = r(1) * 0.9;
+            const lag = r(1) * (sh.circle ? 0.45 : 0.9);
             const pace = SHOAL_SECONDS * (0.75 + r(2) * 0.5);
             const u = clamp01((clock - sh.start[i] - lag) / pace);
             if (u <= 0 || u >= 1) continue;
@@ -1266,9 +1326,10 @@ export class LuminousTidesWorld {
             const at = (q) => {
                 const e = q * q * (3 - 2 * q);
                 const turn = e * Math.PI * (sh.circle ? 2 : 1.45);
-                shoalTmp.a = lerp(sh.a0, sh.a1, e) + along + Math.sin(turn) * (sh.circle ? 1.8 : 1.2)
+                const centre = sh.circle ? 0.5 : e;
+                shoalTmp.a = lerp(sh.a0, sh.a1, centre) + along * 0.56 + Math.sin(turn) * (sh.circle ? 1.13 : 1.2)
                     + Math.sin(e * 8 * wiggle + phase) * 0.17;
-                shoalTmp.s = lerp(sh.s0, sh.s1, e) + across + Math.cos(turn) * (sh.circle ? 1.3 : 0.8);
+                shoalTmp.s = lerp(sh.s0, sh.s1, centre) + across * 0.69 + Math.cos(turn) * (sh.circle ? 0.76 : 0.8);
                 return shoalTmp;
             };
             const here = at(u);
@@ -1281,12 +1342,16 @@ export class LuminousTidesWorld {
             fromShore(next.a, Math.max(0.8, next.s), worldTmp);
             const vx = (worldTmp.x - hx) / (0.01 * pace);
             const vz = (worldTmp.z - hz) / (0.01 * pace);
-            const yy = surfHeight(ha, hs, clock) + 0.02;
+            const leap = sh.circle || this.reducedMotion ? 0 : Math.max(0, 1 - ((u - 0.47) / 0.14) ** 2) * (0.34 + 0.38 * r(7));
+            const yy = surfHeight(ha, hs, clock) + 0.037 + leap;
             const fade = smooth(0, 0.06, u) * (1 - smooth(0.8, 1, u));
             const head = 2.2 * fade * bright;
             const tail = 1.0 * fade * bright;
-            glows.push(hx, yy + 0.012, hz, 0.048, 0.20 * head, 0.92 * head, 0.87 * head, 2, vx, 0, vz, -0.065);
-            glows.push(hx, yy, hz, 0.041, glow[0] * tail, glow[1] * tail, glow[2] * tail, 2, vx, 0, vz, -0.24);
+            const violet = sh.circle ? 0.67 : 0.18;
+            const rise = leap > 0 ? ((0.47 - u) * 2 * (0.34 + 0.38 * r(7))) / (0.14 ** 2 * pace) : 0;
+            glows.push(hx, yy + 0.012, hz, 0.046, violet * head, (1 - violet * 0.56) * head, head, 3, vx, rise, vz, -0.115);
+            glows.push(hx, yy - leap, hz, 0.084, violet * fade * 0.15, 0.07 * fade, 0.19 * fade, 1);
+            glows.push(hx, yy, hz, 0.041, glow[0] * tail, glow[1] * tail, glow[2] * tail, 2, vx, rise, vz, -0.26);
         }
     }
 

@@ -444,10 +444,10 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 :where(body:has(#himalayan-peak-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #ecd29b;
-    --sp-hue-rgb: 236, 210, 155;
-    --sp-wall: #8ea2bb;
-    --sp-wall-glow: rgb(135 171 202 / 24%);
+    --sp-hue: #ffda96;
+    --sp-hue-rgb: 255, 218, 150;
+    --sp-wall: #95bbd9;
+    --sp-wall-glow: rgb(124 193 241 / 28%);
 }
 
 /* Pine shadow on the well and the High Coast's low sun on the queue and ledger. */
@@ -705,9 +705,10 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 :where(body:has(#luminous-tides-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #89dfc7;
-    --sp-hue-rgb: 137, 223, 199;
-    --sp-wall: #3a9498;
+    --sp-hue: #93ebec;
+    --sp-hue-rgb: 147, 235, 236;
+    --sp-wall: #57b2be;
+    --sp-wall-glow: rgb(35 206 236 / 32%);
 }
 
 /* Winter borrows the aurora's green foot for the well and moonlit ice for the ledger. */
@@ -718,16 +719,6 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
     --sp-hue-rgb: 180, 235, 221;
     --sp-wall: #69bca6;
     --sp-wall-glow: rgb(107 207 196 / 27%);
-}
-
-/* Cut blue ice on the wall, moon silver on the queue and score ledger. */
-:where(body:has(#ice-temple-theme.active)) .single-player-stage[data-board='well']:not(:where(
-    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
-)) {
-    --sp-hue: #c5d6db;
-    --sp-hue-rgb: 197, 214, 219;
-    --sp-wall: #4f90aa;
-    --sp-wall-glow: rgb(107 183 211 / 24%);
 }
 
 /* Linen highlights on the queue and ledger, with a viridian edge around the dark well. */
@@ -1320,8 +1311,12 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 :where(body:has(#himalayan-peak-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    border-color: rgb(207 182 134 / 33%);
-    background: linear-gradient(148deg, rgb(40 47 65 / 97%), rgb(19 26 42 / 96%) 76%);
+    border-color: rgb(255 216 163 / 38%);
+    background:
+        linear-gradient(90deg, transparent, #77bbf5 18%, #f8edda 34%, #fc8972 50%, #69bb9b 66%, #ffcd78 82%, transparent)
+            top center / 90% 2px no-repeat,
+        radial-gradient(ellipse at 2% 110%, #96624938, transparent 62%),
+        linear-gradient(148deg, #25334dfb, #10182df7 76%);
 }
 
 :where(body:has(#synthwave-sunset-theme.active)) .single-player-stage[data-board='well']:not(:where(
@@ -1602,7 +1597,18 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 :where(body:has(#luminous-tides-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall]
 )) .single-player-stats-bar {
-    background: linear-gradient(160deg, rgba(18, 41, 52, 0.95), rgba(12, 18, 37, 0.95) 74%);
+    --sb-world-label: #addce2;
+    border-color: rgb(134 227 234 / 36%);
+    background:
+        linear-gradient(90deg, transparent, #63dbeb 24%, #ffdfaa 69%, transparent) top / 94% 1px no-repeat,
+        radial-gradient(ellipse at 12% 0%, #12607463, transparent 53%),
+        linear-gradient(154deg, #10243bf7, #10152df7 74%, #191731fa);
+}
+
+:where(body:has(#luminous-tides-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) .single-player-stats-bar .stat-score .single-player-stat-value {
+    color: #ffe2ae;
 }
 
 .single-player-stage[data-board='well'] .single-player-stats-bar .single-player-stat {
@@ -1731,6 +1737,49 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 .single-player-stage[data-board='well'] .single-player-stats-bar .sp-level-caption .single-player-stat-value {
     color: var(--sb-text);
     font: 700 11px / 1.2 var(--sb-font-text);
+}
+
+/* Cut blue ice on the wall, moon silver on the queue and score ledger. */
+:where(body:has(#ice-temple-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sb-world-key: #9af4ff;
+    --sb-world-label: #aeccec;
+    --sp-hue: #b6f3ff;
+    --sp-hue-rgb: 182, 243, 255;
+    --sp-wall: #77cce6;
+    --sp-wall-glow: rgb(89 207 255 / 33%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(168deg, #0d1d39f5, #070e24f5 52%, #111438f5);
+        box-shadow: inset 0 0 24px rgb(75 155 223 / 13%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(144deg, #183858, #0c1935 53%, #172147);
+        opacity: 0.96;
+        border-color: rgb(149 203 255 / 52%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: var(--sp-hue);
+        box-shadow: 0 0 10px var(--sp-wall-glow);
+    }
+
+    & .single-player-stats-bar {
+        background:
+            linear-gradient(125deg, #68f5ff1c 18%, transparent 18% 74%, #ad89ff12 74%),
+            linear-gradient(150deg, #122b49fa, #0a132efa 58%, #1a1b40fa);
+        border-color: rgb(140 206 249 / 51%);
+
+        &::before {
+            background: linear-gradient(#8effe4, #91dfff 45%, #bbadff);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #a59cff, #71d7ff 55%, #aaffdf);
+        }
+    }
 }
 
 /* Voltage Storm. Keep the well dark through the return stroke. The blue conductor

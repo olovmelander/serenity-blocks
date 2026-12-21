@@ -240,14 +240,30 @@ export function createArchitecture(u, plan, opts = {}) {
             .toVar();
         const coldLight = mix(u.auroraC, u.auroraB, smoothstep(-0.56, 0.72, N.x))
             .mul(u.ambient).toVar();
-        col.addAssign(coldLight.mul(fault).mul(rim.mul(0.14).add(0.042)));
+        // The tall cuts catch the passing aurora on alternate faces.
+        const zone = p.z.sub(u.tide.x).add(p.y.mul(0.54)).div(u.tide.y).toVar();
+        const tide = exp(zone.mul(zone).negate()).toVar();
+        const facet = mix(u.auroraC, u.auroraB, smoothstep(-0.4, 0.51, N.x)).toVar();
+        const rimFire = mix(facet, u.auroraA, tide.mul(0.74)).mul(u.ambient).toVar();
+        col.mulAssign(mix(vec3(0.49, 0.57, 0.88), vec3(0.88, 1, 1.18), rim));
+        col.addAssign(rimFire.mul(fault.mul(0.13).add(veil.mul(0.075)).add(arris.mul(0.12)))
+            .mul(tide.mul(1.05).add(0.44)));
+        if (veils >= 2) {
+            // Caustics on the far wall of the ice. Reuse the veils for the
+            // distortions so the line bends with the inclusions on a camera move.
+            const phase = st.x.mul(4.6).add(st.y.mul(0.31)).add(wisp.a.mul(4.2))
+                .add(grainIn.b.mul(0.45))
+                .sub(u.auroraClock.mul(0.26));
+            const net = smoothstep(0.91, 1.0, sin(phase)).mul(smoothstep(0.37, 0.72, wisp.g));
+            col.addAssign(rimFire.mul(net).mul(tide.mul(0.18).add(0.046)));
+        }
 
         // ── Frost at the foot, snow on every ledge ──
         const grain = u.noise(p.xz.mul(0.29).add(vec2(p.y.mul(0.17), p.y.mul(0.11)))).toVar();
         const cap = smoothstep(0.46, 0.8, N.y.add(grain.r.mul(0.3)).sub(0.12));
         const foot = float(1.0).sub(smoothstep(0.1, grain.g.mul(2.6).add(1.3), p.y)).mul(0.7);
         const frost = max(cap, foot).mul(float(1.0).sub(isHeart)).mul(float(1.0).sub(isIcicle.mul(0.7)))
-            .mul(float(1.0).sub(isShard.mul(0.5)));
+            .mul(float(1.0).sub(isShard.mul(0.92)));
         const frostLight = moon.mul(itSaturate(dot(N, moonDir).mul(0.8).add(0.2))).mul(0.6)
             .add(heart.mul(itSaturate(dot(N, heartDir).mul(0.7).add(0.3))).mul(0.55))
             .add(sky.mul(1.6))
@@ -263,8 +279,12 @@ export function createArchitecture(u, plan, opts = {}) {
         // rose and lancets conduct the same wave that lights the ice of the pier.
         const cut = smoothstep(-0.64, 0.7, dot(N, vec3(-0.62, 0.42, 0.64))).toVar();
         const silver = mix(coldLight, u.moonColor.mul(u.ambient), 0.78);
-        col.addAssign(silver.mul(cut.mul(0.18).add(0.035)).add(pulse.mul(0.34)).mul(info.w));
-        col.addAssign(u.moonColor.mul(u.ambient).mul(isIcicle).mul(arris.mul(0.20).add(rim.mul(0.085))));
+        const vein = sin(st.y.mul(0.65).sub(u.auroraClock.mul(0.59)).add(info.y.mul(8))).mul(0.5).add(0.5).toVar();
+        col.addAssign(mix(silver, rimFire, 0.44).mul(cut.mul(0.33).add(0.06))
+            .mul(vein.mul(1.1).add(0.44)).add(pulse.mul(0.42))
+            .mul(info.w));
+        col.addAssign(mix(silver, rimFire, 0.37).mul(isIcicle)
+            .mul(arris.mul(0.46).add(rim.mul(0.23)).add(cut.mul(0.12))));
 
         // Phantom crystals: successive hexagonal growth fronts, trapped inside a gem.
         // The face turned to the moon and the facet behind it transmit different colours.
@@ -276,30 +296,47 @@ export function createArchitecture(u, plan, opts = {}) {
             const band = fract(front).sub(0.5).abs();
             const phantom = float(1.0).sub(smoothstep(0.016, 0.085, band))
                 .mul(grainIn.b.mul(0.56).add(0.28)).toVar();
-            const bodyHue = mix(u.auroraC, u.heartColor, cut.mul(0.68).add(0.14));
-            const brightCut = cut.mul(cut).mul(0.50).add(rim.mul(0.27)).add(inner.mul(0.60))
-                .add(0.035);
+            const bodyHue = mix(u.auroraC, u.auroraB, cut.mul(0.86).add(0.08));
+            const brightCut = cut.mul(cut).mul(0.84).add(rim.mul(0.28)).add(inner.mul(0.40))
+                .add(0.026);
             // Light rises through the individual growth fronts over a thirty-second cycle.
             const rise = sin(st.y.mul(0.37).sub(u.auroraClock.mul(0.21)).add(info.y.mul(5.1))).mul(0.20).add(0.82);
             const core = bodyHue.mul(brightCut).add(u.heartColor.mul(phantom).mul(rise))
                 .mul(u.heartPower).mul(clear.w.mul(0.35).add(1.0));
             // A darker face makes the inclusion legible even as the core flares.
-            col.mulAssign(float(1).sub(isHeart.mul(0.55)));
+            col.mulAssign(float(1).sub(isHeart.mul(0.91)));
             col.addAssign(core.mul(isHeart));
-            col.addAssign(coldLight.mul(cut.mul(0.048).add(phantom.mul(0.13)).add(rim.mul(0.10))).mul(isShard));
+            // Light trapped at the foot of a blade splits into a coloured broad
+            // face and a fine silver edge, with the point left transparent.
+            const pool = exp(max(st.y, 0).mul(-1.35));
+            const blade = mix(u.auroraC, u.auroraB, info.y).mul(u.ambient);
+            const point = smoothstep(0.12, 0.84, Ns.y).toVar();
+            col.mulAssign(float(1).sub(isShard.mul(0.47)));
+            col.addAssign(blade.mul(cut.mul(cut).mul(0.33).add(phantom.mul(0.17)).add(rim.mul(0.24))
+                .add(pool.mul(0.63))).mul(isShard));
+            col.addAssign(silver.mul(arris.mul(0.23).add(point.mul(cut).mul(0.79))).mul(isShard));
             If(isHeart.greaterThan(0.5), () => {
                 const x = p.x.sub(p.y.mul(0.02));
                 const y = p.y.sub(u.heartPos.y);
-                const ember = exp(x.mul(x).mul(-0.78)).mul(exp(y.mul(y).mul(-0.009)).mul(1.9).add(0.13));
+                const ember = exp(x.mul(x).mul(-1.36)).mul(exp(y.mul(y).mul(-0.016)).mul(3.6).add(0.07));
                 const arrisGlow = arris.mul(smoothstep(0.05, 0.57, N.x)).mul(0.80);
                 const source = mix(u.heartColor, vec3(0.9, 0.98, 1.0), 0.25);
-                col.addAssign(source.mul(u.heartPower).mul(ember.add(arrisGlow).add(ndvS.mul(0.18))));
+                const lattice = x.abs().mul(2.9).add(y.abs()).toVar();
+                const arc = exp(lattice.sub(7.7).abs().mul(-3.3)).add(exp(lattice.sub(9.1).abs().mul(-5)).mul(0.6));
+                const pin = exp(lattice.mul(-0.66)).mul(7.5);
+                col.addAssign(source.mul(u.heartPower).mul(ember.add(arrisGlow).add(pin).add(arc.mul(rise))));
             });
-            // The small pier stones are cut silver-blue diamonds. At this scale their
-            // individual facets read better in moonlight than their internal veils.
+            // The index of refraction changes abruptly at the stone's girdle.
             If(info.w.greaterThan(0.95), () => {
-                col.assign(silver.mul(cut.mul(cut).mul(0.52).add(0.08))
-                    .add(moon.mul(rim).mul(0.15)).add(pulse.mul(0.48)));
+                const distance = st.x.abs().add(st.y.sub(0.08).abs()).toVar();
+                const fire = exp(distance.mul(-5.4)).mul(2.8);
+                const bevel = smoothstep(0.86, 1.0, distance);
+                const table = sin(dot(N, vec3(14, 21, 17)).add(vein.mul(1.8))).mul(0.5).add(0.5).toVar();
+                const hue = mix(mix(u.auroraC, facet, table), u.auroraA, tide.mul(0.49)).mul(u.ambient);
+                const light = table.mul(table).mul(1.4).add(0.065).add(fire)
+                    .add(bevel.mul(0.55));
+                col.assign(hue.mul(light).mul(vein.mul(0.46).add(0.77)).add(silver.mul(fire.mul(0.91)))
+                    .add(pulse.mul(light.mul(0.48).add(0.19))));
             });
         });
 
