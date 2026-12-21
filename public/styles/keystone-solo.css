@@ -500,7 +500,7 @@ body:has(#chromadelic-highway-theme.active) .single-player-stage[data-board='wel
 
     & #single-player-border {
         border-left-color: #ef89ce;
-        border-right-color: #74deff;
+        border-right-color: #0792bb;
         box-shadow: -4px 2px 14px rgb(246 75 180 / 18%), 4px 2px 14px rgb(82 187 255 / 20%);
     }
 
