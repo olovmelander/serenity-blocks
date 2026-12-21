@@ -20,10 +20,10 @@
  */
 import { meltPalettes, moodDrift, wheelAt } from '../shared/mood-clock.js';
 
-/** Seconds from one hour to the next: a little over eight minutes for the day to come round. */
-export const CRYSTAL_CAVE_HOUR_SECONDS = 100;
+/** Seconds from one hour to the next, with a seven-and-a-half-minute day. */
+export const CRYSTAL_CAVE_HOUR_SECONDS = 90;
 /** The share of its period an hour rests, pure, before it begins to melt into the next. */
-export const CRYSTAL_CAVE_HOUR_HOLD = 0.35;
+export const CRYSTAL_CAVE_HOUR_HOLD = 0.39;
 /** How quickly the cave takes a level's step, per second: most of the way in four seconds. */
 export const CRYSTAL_CAVE_HOUR_FOLLOW = 0.6;
 

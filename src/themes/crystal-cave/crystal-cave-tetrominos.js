@@ -21,11 +21,11 @@ export const CRYSTAL_CAVE_TETROMINOS = {
         // The Canvas queue draws its own continuous rim in solid mode.
         outline: false,
         phaser: {
-            highlight: 0.21,
-            shadow: 0.23,
-            rimAlpha: 0.48,
-            rimWidthFactor: 0.05,
-            glossAlpha: 0.18,
+            highlight: 0.27,
+            shadow: 0.26,
+            rimAlpha: 0.57,
+            rimWidthFactor: 0.055,
+            glossAlpha: 0.21,
         },
     },
 };

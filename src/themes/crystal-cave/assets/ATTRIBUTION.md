@@ -35,9 +35,11 @@ The same command writes `pool-caustics.png`. Parallel incident rays refract thro
 periodic water waves onto the pool bed. Ray density gives the light intensity at each point.
 The repeating tile stores this intensity divided by four in linear space.
 
-The floating shard is a project-owned specimen modeled in Blender. Its 24 vertex coordinates
-and 14 polygon faces are embedded in `../crystal-cave-shards.js`, where the renderer lights
-the cleaved edges and animates copies above the banks.
+The two floating specimens are project-owned Blender models. The 24-vertex quartz splinter
+and 9-vertex broken plate each have 14 faces. Both are embedded in
+`../crystal-cave-shards.js`. The plate was made with Blender MCP using the convex hull of
+the nine points in `PLATE`, with normals recalculated outward. Coordinates are in thousandths
+of a game unit, Y up. Both use the same instanced draw and ray exit calculation.
 
 The composition is authored in `scripts/blender/crystal_cave/layout.py` (where clusters
 grow and where play may sprout new ones) and `fields.py` (the shape of the hall, its

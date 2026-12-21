@@ -82,7 +82,9 @@ export function createCavePool({
         const ripple = vec2(fineA.r.sub(fineB.r), fineA.a.sub(fineB.a)).mul(0.015).mul(near)
             .add(vec2(train.mul(0.0035), train.mul(0.012)))
             .toVar();
-        slope.addAssign(ripple);
+        // A slow current leaves slick pools between patches of broken reflection.
+        const sheet = light.shaftSlice(point).toVar();
+        slope.addAssign(ripple.mul(smoothstep(0.24, 0.68, swellB.a).mul(1.14).add(0.53)));
         const crest = vec3(0).toVar();
         Loop({
             start: int(0), end: int(slots), type: 'int', condition: '<',
@@ -96,19 +98,24 @@ export function createCavePool({
                 const width = age.mul(0.48).add(0.97);
                 const envelope = ring.w.mul(exp(age.mul(-RING_DECAY))).mul(smoothstep(0, 0.12, age))
                     .mul(exp(front.div(width).pow2().negate())).toVar();
-                const ringPhase = front.mul(3.8);
-                slope.addAssign(offset.div(reach).mul(sin(ringPhase).mul(envelope).mul(0.19)));
+                const ringPhase = front.mul(4.6).sub(age.mul(0.62));
+                slope.addAssign(offset.div(reach).mul(sin(ringPhase).mul(envelope).mul(0.113)));
                 const arc = dot(offset.div(reach), vec2(0.72, -0.69)).mul(0.5).add(0.5);
-                crest.addAssign(vec3(tintNode.element(i)).mul(pow(max(cos(ringPhase), 0), 5))
-                    .mul(arc.mul(0.49).add(0.23)).mul(envelope));
+                const crestLight = pow(max(cos(ringPhase), 0), 8)
+                    .add(pow(max(cos(ringPhase.add(2.7)), 0), 4).mul(0.21));
+                crest.addAssign(vec3(tintNode.element(i)).mul(crestLight)
+                    .mul(arc.mul(0.68).add(0.26)).mul(envelope)
+                    .mul(fineA.a.add(0.48)));
             });
         });
+        // Limit the lookup even when many rings converge at the foot of the well.
+        slope.assign(slope.mul(float(0.084).div(length(slope).add(0.084))));
         const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate())).toVar();
 
         // ---- what lies under the surface --------------------------------------------
         const grazing = clamp(float(1).sub(dot(view, normal)), 0, 0.98).toVar();
         const fresnel = float(0.02).add(float(0.98).mul(grazing.pow2().pow2().mul(grazing))).toVar();
-        const reflectance = max(fresnel, 0.07).toVar();
+        const reflectance = max(fresnel, 0.12).toVar();
         const through = (float(1).sub(reflectance)).toVar();
         const below = vec3(0).toVar();
         const shoreline = float(0).toVar();
@@ -159,7 +166,12 @@ export function createCavePool({
         // A living line where water meets stone, lapping slowly.
         const lap = sin(u.time.mul(0.7).add(point.x.mul(0.6)).add(point.z.mul(0.45))).mul(0.3).add(0.7);
         const rim = vec3(0.12, 0.85, 0.8).mul(shoreline).mul(lap).mul(u.energy.mul(2).add(0.55));
-        const colour = below.mul(through).add(mirrored.mul(reflectance)).add(rim).add(crest.mul(0.9));
+        const glimmer = smoothstep(0.34, 0.69, train).mul(smoothstep(0.41, 0.69, fineB.r));
+        const glints = u.sheetTint.mul(sheet).mul(glimmer.mul(1.45).add(0.045))
+            .add(mirrored.mul(glimmer).mul(0.92));
+        const colour = below.mul(through).add(mirrored.mul(reflectance)).add(rim)
+            .add(crest.mul(1.24))
+            .add(glints);
         // Far water is seen at a glancing angle through a long path: it hides its bed.
         const alpha = refraction ? float(1)
             : max(mix(float(0.74), float(1), smoothstep(0.05, 0.6, reflectance)), smoothstep(14, 40, distance));
