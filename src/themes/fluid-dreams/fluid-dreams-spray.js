@@ -115,7 +115,7 @@ export const SPRAY_KINDS = Object.freeze({
     },
     // a fountain far out on the sea: a slender plume seen from a long way off
     fountain: {
-        n: 26, out: [0.2, 1.7], up: [7.5, 12.5], life: [1.6, 2.6], size: 0.5, ring: 0.3, gain: 2.6,
+        n: 26, out: [0.2, 1.7], up: [9.5, 13.5], life: [1.6, 2.6], size: 0.3, ring: 0.3, gain: 2.6,
     },
     // a bubble bursts: a ring of fine drops where its skin was
     pop: {
@@ -123,7 +123,13 @@ export const SPRAY_KINDS = Object.freeze({
     },
     // a hard drop's coronet: a ring of beads thrown up and out, all to one height
     coronet: {
-        n: 10, out: [1.5, 2.1], up: [4.0, 4.8], life: [0.7, 0.95], size: 0.07, ring: 0.3, gain: 3.0,
+        n: 18, out: [2.4, 2.8], up: [5.1, 5.5], life: [0.85, 1.15], size: 0.082, ring: 0.48, gain: 4.1,
+    },
+    skip: {
+        n: 18, out: [4.9, 6.4], up: [3.8, 4.7], life: [0.68, 0.95], size: 0.07, ring: 0.1, gain: 4.4,
+    },
+    spire: {
+        n: 16, out: [0.0, 0.55], up: [-0.45, 0.45], life: [1.6, 2.8], size: 0.095, ring: 0.05, gain: 5.0,
     },
     // what a fountain throws up with it
     sheaf: {
@@ -211,8 +217,8 @@ export function createSpray(u, count) {
     /**
      * Throw one burst at `time`.
      * @param {object} burst
-     * @param {'splash'|'drip'|'crown'|'pour'|'trail'|'rain'} burst.kind
-     * @param {number[]} [burst.dir] 'pour' only: the horizontal direction (x, z) the row empties in
+     * @param {keyof typeof SPRAY_KINDS} burst.kind
+     * @param {number[]} [burst.dir] horizontal direction (x, z) for a pour or skip
      * @param {number[]} [burst.vel] thrown exactly this way (m/s), the kind's own speeds only a scatter on it
      * @param {number} [burst.life] seconds every droplet of the burst lives (else the kind's range)
      */
@@ -228,13 +234,16 @@ export function createSpray(u, count) {
             const i = cursor % count;
             cursor += 1;
             let a = rand() * TAU;
-            if (aim) a = Math.atan2(aim[0], aim[1]) + (rand() - 0.5) * 0.9;
+            if (kind === 'coronet') a = (k / total) * TAU;
+            if (aim) a = Math.atan2(aim[0], aim[1]) + (rand() - 0.5) * (kind === 'skip' ? 0.16 : 0.9);
             const speed = (spec.out[0] + (spec.out[1] - spec.out[0]) * rand() ** 1.6) * scale;
             const rise = (spec.up[0] + (spec.up[1] - spec.up[0]) * rand()) * scale;
             // a ring the burst starts on, or (rain) anywhere inside it
-            const ring = spec.ring * (kind === 'crown' || kind === 'pop' ? power : 1) * (spec.disc ? Math.sqrt(rand()) : 1);
+            const reach = kind === 'crown' || kind === 'pop' ? power : 1;
+            const ring = spec.ring * reach * (spec.disc ? Math.sqrt(rand()) : 1);
             const b = spec.disc ? rand() * TAU : a;
-            aBirth.set([x + Math.sin(b) * ring, y, z + Math.cos(b) * ring, time + rand() * 0.06], i * 4);
+            const train = kind === 'spire' || kind === 'skip' ? (k / total) * 0.35 : 0;
+            aBirth.set([x + Math.sin(b) * ring, y, z + Math.cos(b) * ring, time + train + rand() * 0.06], i * 4);
             const life = lives ?? spec.life[0] + (spec.life[1] - spec.life[0]) * rand();
             const out = [Math.sin(a) * speed, rise, Math.cos(a) * speed, life];
             if (thrown) for (let c = 0; c < 3; c += 1) out[c] += thrown[c];
@@ -288,8 +297,9 @@ export function createMotes(u, count) {
     // `time × rate` with a changing rate moved every mote at once.
     const y = mod(seed.y.add(u.moteClock.mul(kind.z)), MOTE_BOX.height);
     const world = vec3(
-        seed.x.add(sin(u.time.mul(0.21).add(seed.w)).mul(0.7)),
-        y,
+        seed.x.add(sin(u.time.mul(0.21).add(seed.w)).mul(0.7))
+            .add(sin(y.mul(0.78).add(seed.w)).mul(u.charge.mul(0.85).add(0.24))),
+        y.mul(float(1.0).sub(u.air2.w.mul(0.24))),
         seed.z.add(sin(u.time.mul(0.17).add(seed.w.mul(1.7))).mul(0.7)),
     );
     const clip = viewProjection(world);
@@ -309,7 +319,8 @@ export function createMotes(u, count) {
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
         const d = length(q);
-        const core = exp(d.mul(d).mul(-7.0)).add(exp(d.mul(-4.0)).mul(0.18));
+        const core = exp(d.mul(d).mul(-12.0)).add(exp(d.mul(-4.0)).mul(0.25))
+            .add(exp(d.sub(0.37).mul(d.sub(0.37)).mul(-160.0)).mul(0.16));
         return vec4(vLight.mul(core).mul(smoothstep(1.0, 0.7, d)).mul(u.moteGain), 0.0);
     })();
 

@@ -343,6 +343,10 @@ export class FluidDreamsWorld {
         this.compose();
     }
 
+    get portraitSolo() {
+        return this.layoutLive && this.layout.cardCount === 1 && this.aspect < 0.78;
+    }
+
     /** Stand the picture up for this screen: the Great Drop, its kin, the sun, the board's foot. */
     compose() {
         if (!this.choreo) return;
@@ -350,15 +354,22 @@ export class FluidDreamsWorld {
         const anchors = sceneAnchors(aspect);
         const sc = this.choreo.scene;
         const eyeY = REST_RIG.height;
-        sc.heroScale = anchors.heroScale;
+        // A tall live well fills the middle of the phone almost to its top.
+        // Frame a smaller lens in the open sky to the left of the queue.
+        sc.heroScale = this.portraitSolo ? 0.32 : anchors.heroScale;
         // the Great Drop: where a four-line clear carried it, while that still fits the frame
-        if (this.site && !this.siteFits(this.site)) this.site = null;
+        if (this.site && (this.portraitSolo || !this.siteFits(this.site))) this.site = null;
         this.sitePoint(this.site || this.homeSite(), sc.hero);
         // its kin keep to the other side of the board from it
         const card = cardUnion(this.layout);
         const middle = card ? (card.x0 + card.x1) * 0.5 : 0.5;
         const crowded = this.site && (this.site.x < middle) === (anchors.kin.x < middle);
-        const kin = restRay(crowded ? 1 - anchors.kin.x : anchors.kin.x, anchors.kin.y, aspect, this._tmp);
+        // The live score card can be much wider than the mock. Reserve a margin
+        // for the kin's orbit, but leave the menu and mirrored composition alone.
+        const hud = this.layoutLive && this.layout.hud;
+        const right = hud && hud.x0 > middle && hud.x1 < 0.86
+            ? Math.max(anchors.kin.x, Math.min(0.88, hud.x1 + 0.061)) : anchors.kin.x;
+        const kin = restRay(crowded ? 1 - anchors.kin.x : right, anchors.kin.y, aspect, this._tmp);
         sc.kin[0] = kin[0] * 38;
         sc.kin[1] = Math.max(eyeY + kin[1] * 38, 4.2);
         sc.kin[2] = kin[2] * 38;
@@ -393,13 +404,16 @@ export class FluidDreamsWorld {
     /** Where the composition stands the Great Drop before anything has moved it. */
     homeSite() {
         const { hero } = sceneAnchors(this.aspect);
+        if (this.portraitSolo) {
+            return { x: 0.16, y: Math.min(0.11, Math.max(0.052, this.layout.cards[0].y0 * 0.6)), d: 36 };
+        }
         return { x: hero.x, y: hero.y, d: HERO.distance };
     }
 
     /** A site's place in the world, [x, y, z]: along the rest camera's ray, `d` metres out. */
     sitePoint(site, out = [0, 0, 0]) {
         const ray = restRay(site.x, site.y, this.aspect, this._tmp);
-        const scale = sceneAnchors(this.aspect).heroScale;
+        const scale = this.choreo.scene.heroScale;
         out[0] = ray[0] * site.d;
         // never so low that the thread has no room
         out[1] = Math.max(REST_RIG.height + ray[1] * site.d, HERO.radius * scale * 1.25 + 2.6);
@@ -414,7 +428,7 @@ export class FluidDreamsWorld {
     siteFits(site) {
         const { aspect } = this;
         const p = this.sitePoint(site, this._site);
-        const r = SITE.footprint * HERO.radius * sceneAnchors(aspect).heroScale;
+        const r = SITE.footprint * HERO.radius * this.choreo.scene.heroScale;
         const box = restBounds(p[0], p[1], p[2], r, aspect, this._box);
         if (!box) return false;
         // in screen heights from here on, so a margin is the same both ways
@@ -440,6 +454,7 @@ export class FluidDreamsWorld {
      * the frame has no room for one (a phone, a row of boards).
      */
     pickSite() {
+        if (this.portraitSolo) return null;
         const rand = this.siteRandom;
         const now = this.sitePoint(this.site || this.homeSite(), [0, 0, 0]);
         const nowX = restProject(now[0], now[1], now[2], this.aspect, this._seen)[0];
@@ -459,7 +474,7 @@ export class FluidDreamsWorld {
         const far = open.filter(([a, b]) => ((a + b) * 0.5 < middle) !== (nowX < middle));
         // half the time it looks first on the other side of the board
         const across = far.length > 0 && rand() < 0.5;
-        const least = SITE.move * HERO.radius * sceneAnchors(this.aspect).heroScale;
+        const least = SITE.move * HERO.radius * this.choreo.scene.heroScale;
         for (let i = 0; i < SITE.tries; i += 1) {
             const spans = across && i < SITE.tries / 2 ? far : open;
             // a span by its width, then a place in it
@@ -688,7 +703,7 @@ export class FluidDreamsWorld {
         const reach = Math.hypot(origin[0] - cam.position.x, origin[1] - cam.position.z);
         const depth = Math.max(5, Math.min(14, reach * 0.9));
         this._right.setFromMatrixColumn(cam.matrixWorld, 0);
-        const color = lines >= 4 ? DREAMFIRE : this.palette.horizon;
+        const color = [this.palette.inkA, this.palette.glow, this.palette.inkC, DREAMFIRE][lines - 1];
         for (let i = 0; i < rows.length && i < 4; i += 1) {
             const { y } = boardPoint(board, 0.5, rows[i], this._pt);
             for (let side = -1; side <= 1; side += 2) {
@@ -859,13 +874,16 @@ export class FluidDreamsWorld {
         u.skyCounts.value.set(sky.bubbleLive, 0, 0, 0);
         u.skyClock.value = sky.skyClock;
         u.air.value.set(sky.cover, sky.strata, air.mist, sky.starGain);
-        u.air2.value.set(air.veins, 0, 0, 0);
-        u.sunLook.value.set(sky.halo, sky.halo2, 0, 0);
+        const tide = Math.sin(sim.time * 0.23) * 0.5 + Math.sin(sim.time * 0.081 + 0.8) * 0.5;
+        const wake = Math.min(1.5, choreo.swell + choreo.gulp * 0.65) * (this.reducedMotion ? 0.28 : 1);
+        u.air2.value.set(air.veins, tide * (this.reducedMotion ? 0.25 : 1), wake, choreo.dusk);
         // A level's front lifts the sky behind it, and a four-line clear's pillar lights half the
         // frame: both are frame-wide light, so Reduce flashing scales them here (ADR-0021).
         const flashes = flashScale();
+        const flourish = flashes * (this.reducedMotion ? 0.3 : 1);
+        u.sunLook.value.set(sky.halo, sky.halo2, sky.clearing * flourish, 0);
         u.front.value.set(sky.front.radius, sky.front.strength * flashes, sky.front.width, 0);
-        u.pillar.value.set(sky.pillar.x, sky.pillar.z, sky.pillar.strength * flashes, sky.pillar.width);
+        u.pillar.value.set(sky.pillar.x, sky.pillar.z, sky.pillar.strength * flourish, sky.pillar.width);
         u.shock.value.set(sky.shock.x, sky.shock.z, sky.shock.radius, sky.shock.strength);
         u.swirl.value.set(sky.swirl.x, sky.swirl.z, sky.swirl.angle, sky.swirl.radius);
         u.starHead.value.set(sky.star.head[0], sky.star.head[1], sky.star.head[2], sky.star.strength);
@@ -874,8 +892,9 @@ export class FluidDreamsWorld {
         // the star river leans a little one way and the other over a quarter of an hour
         const lean = 0.42 * Math.sin((sim.time * Math.PI * 2) / 860);
         const tilt = 0.62 + 0.1 * Math.sin((sim.time * Math.PI * 2) / 1130 + 1);
-        u.river.value.set(-0.5 * Math.cos(lean) + 0.6 * Math.sin(lean), tilt, 0.6 * Math.cos(lean) + 0.5 * Math.sin(lean))
-            .normalize();
+        const co = Math.cos(lean);
+        const si = Math.sin(lean);
+        u.river.value.set(-0.5 * co + 0.6 * si, tilt, 0.6 * co + 0.5 * si).normalize();
         u.moteGain.value = air.motes * (1 + sky.moteSurge * 2.2);
 
         u.time.value = sim.time;
@@ -888,7 +907,7 @@ export class FluidDreamsWorld {
         u.stemBeads.value.set(beads[0].y, beads[0].amp, beads[1].y, beads[1].amp);
         u.stemTint.value.set(choreo.heroTint[0], choreo.heroTint[1], choreo.heroTint[2], stem.glow);
         u.vortex.value.set(vortex.x, vortex.z, vortex.depth, vortex.radius);
-        u.vortexSpin.value.set(vortex.phase, vortex.arms, vortex.helix, 0);
+        u.vortexSpin.value.set(vortex.phase, vortex.arms, vortex.helix, choreo.twistEnv * flourish);
         u.hero.value.set(hero.x, hero.y, hero.z, hero.r);
         u.heroBlend.value.set(hero.blend, hero.blend / SMOOTH_K, hero.bias, hero.glow);
         u.swell.value = choreo.swell;
@@ -897,7 +916,7 @@ export class FluidDreamsWorld {
         // The heat of play: the veins in the sea burn with it (a fever sets them alight), the ink
         // in the sky and in the drops and the motes a little.
         u.heat.value.set(level, choreo.heat.fever, 0, 0);
-        u.prism.value.set(prism.radius, prism.strength, prism.width, 0);
+        u.prism.value.set(prism.radius, prism.strength * flourish, prism.width, 0);
         u.film.value.set(1, choreo.filmShift + choreo.sheen, 0, 0);
         // A world-side flash (ADR-0021): Reduce flashing scales it with the post's own.
         u.skyFlash.value = choreo.skyFlash * flashScale();
