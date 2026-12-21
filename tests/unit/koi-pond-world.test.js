@@ -405,6 +405,126 @@ describe('koi pond world: locks', () => {
     });
 });
 
+describe('koi pond world: illuminated crests and paper lanterns', () => {
+    it('sends distinct strokes to open water and reserves the double bloom for a perfect clear', () => {
+        const { world, camera } = makeWorld('High');
+        const strokes = vi.spyOn(world.traces, 'play');
+        const gestures = (clear) => {
+            strokes.mockClear();
+            world.onClear(clear);
+            return strokes.mock.calls.map(([kind]) => kind);
+        };
+        expect(gestures({ lines: 1 })).toEqual(['single']);
+        expect(gestures({ lines: 2 })).toEqual(['double', 'double']);
+        expect(gestures({ lines: 3 })).toEqual(['triple']);
+        expect(gestures({ lines: 0, twist: true })).toEqual(['spin']);
+        expect(gestures({ lines: 2, twist: true })).toEqual(['twist']);
+        expect(gestures({ lines: 2, b2b: true })).toEqual(['b2b', 'b2b']);
+        expect(gestures({ lines: 1, cascade: 3 })).toEqual(['single', 'cascade']);
+        expect(gestures({ lines: 4 })).toEqual(['quad', 'quad']);
+        expect(gestures({ lines: 0, crown: true })).toEqual(['crown', 'crown']);
+        const [, birth] = strokes.mock.calls[0];
+        expect(birth).toBeGreaterThan(world.hushUntil);
+        // Inspect the actual marks. HUD aiming reuses a temporary hit point.
+        world.seek(0);
+        world.onClear({ lines: 4, perfect: true });
+        const { data, geometry, buffer } = world.traces;
+        const { cards: [card] } = world.layout;
+        const sides = [0, 0];
+        const point = new THREE.Vector3();
+        for (let i = 0; i < geometry.instanceCount; i += 1) {
+            const o = i * buffer.stride;
+            point.set(data[o], data[o + 12], data[o + 1]).project(camera);
+            const sx = point.x * 0.5 + 0.5;
+            if (sx > 0 && sx < card.x0) sides[0] += 1;
+            if (sx < 1 && sx > card.x1) sides[1] += 1;
+        }
+        expect(Math.min(...sides)).toBeGreaterThan(geometry.instanceCount * 0.36);
+        expect(geometry.instanceCount).toBeLessThan(world.traces.limit);
+    });
+
+    it('keeps rapid drops bounded, repeatable on seek and dormant after the last glint', () => {
+        const { world, camera } = makeWorld();
+        const { traces } = world;
+        const drop = () => world.onLock({ rows: [18], hardDrop: true, distance: 18 });
+        drop();
+        const n = traces.geometry.instanceCount;
+        const first = traces.data.slice(0, n * traces.buffer.stride);
+        expect(n).toBeGreaterThan(0);
+        for (let i = 0; i < 50; i += 1) drop();
+        expect(traces.geometry.instanceCount).toBe(traces.limit);
+        expect(traces.data.every(Number.isFinite)).toBe(true);
+        world.seek(0);
+        expect(traces.geometry.instanceCount).toBe(0);
+        drop();
+        expect(traces.data.slice(0, first.length)).toEqual(first);
+        run(world, camera, 1.6);
+        expect(traces.geometry.instanceCount).toBe(0);
+        world.onCombo(DRAGON_CHAIN);
+        expect(traces.geometry.instanceCount).toBeGreaterThan(0);
+        world.resetSession();
+        expect(traces.geometry.instanceCount).toBe(0);
+    });
+
+    it('floats a quiet procession between nights, then launches two rows on a level change', () => {
+        const { world, camera } = makeWorld();
+        const { paper, pools } = world;
+        const look = (time) => {
+            world.seek(time);
+            world.update({ time, delta: 0 }, camera);
+            return paper.geometry.instanceCount;
+        };
+        expect(look(12)).toBe(0);
+        expect(look(44)).toBe(3);
+        const first = paper.buffer.array.slice(0, 24);
+        expect(look(117)).toBe(3);
+        expect(Math.sign(paper.buffer.array[0])).toBe(-Math.sign(first[0]));
+        look(44);
+        expect(paper.buffer.array.slice(0, 24)).toEqual(first);
+        world.levelUp(2);
+        run(world, camera, 0.2);
+        expect(paper.geometry.instanceCount).toBe(4);
+        expect(paper.buffer.array[3]).toBeLessThan(first[3]);
+        expect(paper.buffer.array[3]).toBeGreaterThan(0);
+        look(0);
+        world.levelUp(2, { silent: true });
+        run(world, camera, 1);
+        expect(paper.geometry.instanceCount).toBe(0);
+        world.levelUp(3);
+        run(world, camera, 3);
+        expect(paper.geometry.instanceCount).toBe(8);
+        for (let i = 0; i < paper.geometry.instanceCount; i += 1) {
+            const [x, z] = paper.buffer.array.subarray(i * 8);
+            expect(waterDepth(x, z)).toBeGreaterThan(0.1);
+            expect(Math.sign(x)).toBe(i % 2 ? 1 : -1);
+            const slot = (pools.slots - 9 + i) * 8;
+            expect(pools.data[slot]).toBe(x);
+            expect(pools.data[slot + 1]).toBe(z);
+        }
+        world.setReducedMotion(true);
+        world.onClear({ lines: 4, perfect: true });
+        world.onLock({ rows: [18], hardDrop: true });
+        run(world, camera, 1);
+        expect(paper.geometry.instanceCount).toBe(0);
+        expect(world.traces.geometry.instanceCount).toBe(0);
+        expect(world.fireflies.gathering.value).toBe(0);
+        for (let i = pools.slots - 9; i < pools.slots - 1; i += 1) expect(pools.data[i * 8 + 3]).toBe(0);
+    });
+
+    it('keeps the flame, windows and spill together on the far bank and restores them on resize', () => {
+        const { world } = makeWorld();
+        const lamp = world.light.u.lantern.value;
+        const home = lamp.clone();
+        world.setViewport(390, 844, 390 / 844);
+        expect(lamp.z).toBeLessThan(home.z);
+        expect(world.lantern.mesh.position.x).toBe(lamp.x);
+        expect(world.lantern.mesh.position.z).toBe(lamp.z);
+        expect(lamp.y).toBeGreaterThan(groundHeight(lamp.x, lamp.z));
+        world.setViewport(1600, 900, 16 / 9);
+        expect(lamp).toEqual(home);
+    });
+});
+
 describe('koi pond world: clears, chains and the four-line clear', () => {
     it('returns the last ripple to the lantern-side flower and settles without a flash or a delayed cue', () => {
         const { world, camera } = makeWorld();

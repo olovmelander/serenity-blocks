@@ -58,7 +58,7 @@ import { flashScale } from '../../utils/photosensitivity.js';
 import { applyCameraBreath } from '../shared/camera-breath.js';
 import { GameplaySurge, Swell } from '../shared/gameplay-surge.js';
 import {
-    DEG, POND, TAU, approach, clamp, clamp01, hash2, pieceLight, shoreZ, smooth, waterDepth,
+    DEG, POND, TAU, approach, clamp, clamp01, groundHeight, hash2, pieceLight, shoreZ, smooth, waterDepth,
 } from './koi-pond-core.js';
 import { CHAIN_GOLD, PondLight, WAVE_SPEED } from './koi-pond-light.js';
 import {
@@ -80,6 +80,8 @@ import {
 } from './koi-pond-garden.js';
 import { createFireflies, createLightPools, createMist } from './koi-pond-air.js';
 import { DROP_DRAG, DROP_GRAVITY, Spray } from './koi-pond-fx.js';
+import { PAPER_COUNT, PaperLanterns } from './koi-pond-lanterns.js';
+import { PondTraces } from './koi-pond-traces.js';
 import { Dragon } from './koi-pond-dragon.js';
 import { tierFor } from './koi-pond-quality.js';
 import {
@@ -154,7 +156,7 @@ export function reachForAspect(aspect) {
 
 const PARTS = [
     'ground', 'stones', 'lantern', 'wood', 'leaves', 'iris', 'pads', 'lilies', 'floaters', 'koi', 'dragon', 'water', 'pools',
-    'fireflyMirror', 'mist', 'fireflies', 'spray',
+    'fireflyMirror', 'mist', 'fireflies', 'spray', 'traces', 'paper',
 ];
 
 export class KoiPondWorld {
@@ -192,6 +194,8 @@ export class KoiPondWorld {
         this.lilies = null;
         this.pools = null;
         this.spray = null;
+        this.traces = null;
+        this.paper = null;
         this.dragon = null;
         this.fireflies = null;
         this.mist = null;
@@ -282,6 +286,8 @@ export class KoiPondWorld {
         this.light?.resetRings();
         this.surface?.reset(this.renderer, time);
         this.spray?.reset();
+        this.traces?.reset();
+        if (this.paper) this.paper.levelAt = -Infinity;
         this.dragon?.reset();
         if (this.lily) {
             const { lily } = this;
@@ -316,11 +322,11 @@ export class KoiPondWorld {
         this.composeMoon();
         yield 'light';
 
-        this.addPart('ground', createBed(light, tier));
+        const garden = planGarden();
+        this.addPart('ground', createBed(light, tier, garden.rocks));
         yield 'bed';
 
         // ── The garden round the water ──
-        const garden = planGarden();
         this.garden = garden;
         this.rocks = garden.standing;
         this.addPart('stones', createStones(light, garden));
@@ -380,7 +386,7 @@ export class KoiPondWorld {
         this.addPart('water', createWater(light, tier));
 
         // ── Light on the water, and what hangs in the air ──
-        this.pools = createLightPools(light, lilyCount + FLASH_POOLS);
+        this.pools = createLightPools(light, lilyCount + FLASH_POOLS + PAPER_COUNT + 1);
         this.addPart('pools', this.pools);
         this.flash = {
             x: new Float32Array(FLASH_POOLS),
@@ -401,6 +407,10 @@ export class KoiPondWorld {
         }
         this.spray = new Spray(light, tier.droplets);
         this.addPart('spray', this.spray);
+        this.traces = new PondTraces(light, tier);
+        this.addPart('traces', this.traces);
+        this.paper = new PaperLanterns(light);
+        this.addPart('paper', this.paper);
 
         yield 'water and air';
         if (this.renderer) {
@@ -411,8 +421,7 @@ export class KoiPondWorld {
                 this.renderer.shadowMap.type = THREE.PCFShadowMap;
             }
         }
-        const { flame } = garden.lantern;
-        light.u.lantern.value.set(flame[0], flame[1], flame[2], 5.5);
+        this.frameLantern();
         this.resetState(this.time);
         this.school.writeLive(this.koi.live);
         this.koi.commit();
@@ -445,8 +454,24 @@ export class KoiPondWorld {
     reframe(aspect) {
         this.aspect = aspect;
         this.maples?.frameForAspect(aspect);
+        this.frameLantern();
         this.composeMoon();
         this.school?.setReach(reachForAspect(aspect));
+    }
+
+    /** On a tall screen the camera sees the far bank above the queue. */
+    frameLantern() {
+        if (!this.lantern || !this.light) return;
+        const { flame } = this.garden.lantern;
+        const tall = this.aspect < 0.86;
+        const x = tall ? Math.min(3.43, this.aspect * 7.46) : flame[0];
+        const z = tall ? -7.52 : flame[2];
+        const y = tall ? groundHeight(x, z) + 0.7 : flame[1];
+        const lamp = this.light.u.lantern.value;
+        lamp.set(x, y, z, lamp.w);
+        this.lantern.mesh.position.set(x, y - 0.02, z);
+        this.lantern.mesh.updateMatrix();
+        this.lantern.mesh.updateMatrixWorld(true);
     }
 
     /**
@@ -462,6 +487,10 @@ export class KoiPondWorld {
     setReducedMotion(reduced) {
         this.reducedMotion = reduced === true;
         this.drift?.setMotion(this.reducedMotion ? 0 : 1);
+        if (this.reducedMotion) {
+            this.traces?.reset();
+            if (this.paper) this.paper.levelAt = -Infinity;
+        }
     }
 
     /** Jump the clock (captures): drops every event in flight and stills the water. */
@@ -475,6 +504,8 @@ export class KoiPondWorld {
      */
     resetSession() {
         this.cancelRunEnd();
+        this.traces?.reset();
+        if (this.paper) this.paper.levelAt = -Infinity;
         this.level = 1;
         this.combo = 0;
         this.school?.setChain(0);
@@ -486,6 +517,7 @@ export class KoiPondWorld {
     }
 
     cancelRunEnd() {
+        if (this.runEndAt !== null) this.traces?.reset();
         this.runEndAt = null;
         this.runEndLily = -1;
         this.runEndWarmth = 0;
@@ -493,12 +525,12 @@ export class KoiPondWorld {
 
     /** The last ring folds back into the flower nearest the stone lantern, as the school settles. */
     gameOver() {
-        const flame = this.garden?.lantern.flame;
+        const flame = this.light?.u.lantern.value;
         if (!flame || !this.lily?.count) return;
         let nearest = Infinity;
         for (let i = 0; i < this.lily.count; i += 1) {
             const at = this.drift.lilyAt(i, this._lilyAt);
-            const distance = Math.hypot(at.x - flame[0], at.z - flame[2]);
+            const distance = Math.hypot(at.x - flame.x, at.z - flame.z);
             if (distance < nearest) {
                 nearest = distance;
                 this.runEndLily = i;
@@ -506,6 +538,8 @@ export class KoiPondWorld {
         }
         this.surge.reset();
         this.runEndAt = this.time;
+        const flower = this.drift.lilyAt(this.runEndLily, this._lilyAt);
+        if (!this.reducedMotion) this.traces?.play('farewell', this.time, flower, 1);
         this.runEndWarmth = 0;
     }
 
@@ -724,6 +758,7 @@ export class KoiPondWorld {
             size: 0.06,
             rgb: tint,
         });
+        if (hardDrop && !this.reducedMotion) this.traces.rake(this.time, edgeX, edgeZ, side, lit, fall * 1.56);
         const pebbles = hardDrop ? 3 : 1;
         const lift = 0.22;
         for (let k = 0; k < pebbles; k += 1) {
@@ -849,6 +884,18 @@ export class KoiPondWorld {
             return this.screenToWater(0.5 + side * 0.19, y, this._hit2);
         }
         return this.screenToWater(clamp(edge + side * room * 0.52, 0.035, 0.965), sy, this._hit2);
+    }
+
+    /** In a narrow reach fit the whole stroke between the card and the edge.
+     * On the ledger side let the largest waves start below the score. */
+    trace(kind, side, at = this.time, depth = 0) {
+        if (this.reducedMotion || !this.traces) return;
+        const hud = this.layout?.hud;
+        const ledger = hud && (side > 0 ? hud.x0 > 0.5 : hud.x1 < 0.5);
+        const base = kind === 'quad' ? 0.64 : 0.56;
+        const y = ledger ? Math.min(0.79, Math.max(base, hud.y1 + 0.17)) : base;
+        const scale = clamp(this.aspect / 1.37, 0.44, 1) * (ledger ? 0.9 : 1);
+        this.traces.play(kind, at, this.bankWater(side, y), side, scale, depth);
     }
 
     /** A crescent of spray catches the light above a brief disturbance in the water beneath it. */
@@ -981,6 +1028,10 @@ export class KoiPondWorld {
         // ── The koi go over the water ──
         const first = this.counts.clears % 2 ? 1 : -1;
         if (quad) {
+            for (const side of [-1, 1]) {
+                this.trace('quad', side, birth);
+                if (perfect) this.trace('crown', side, birth + 0.86);
+            }
             this.hushUntil = this.time + HUSH_HOLD;
             this.hushDepth = hushDepth;
             school?.holdBreath(HUSH_HOLD, hushDepth);
@@ -1032,6 +1083,11 @@ export class KoiPondWorld {
             });
             this.counts.quads += 1;
         } else {
+            if (!b2b) {
+                this.trace(twist ? 'twist' : ['single', 'double', 'triple'][n - 1], first, birth);
+                if (!twist && n === 2 && !deeper) this.trace('double', -first, birth);
+            }
+            if (deeper) this.trace('cascade', -first, birth + 0.16, deeper);
             this.at(birth, () => this.clearCrests(n, first, twist, deeper));
             // A cascade's later waves leap higher, and from the third on they turn in the air.
             const up = 0.12 * deeper;
@@ -1048,6 +1104,8 @@ export class KoiPondWorld {
      * turning, under a rose ring from the board, and the lantern flares.
      */
     backToBack(x, z, at, side) {
+        this.trace('b2b', side, at + 0.08);
+        this.trace('b2b', -side, at + 0.19);
         this.at(at + 0.08, () => {
             this.light?.ring(x, z, this.time, 1.35, [ROSE[0] * 1.8, ROSE[1] * 1.5, ROSE[2] * 1.7], 22);
             this.sendLeap(side, 1.5, true);
@@ -1071,6 +1129,10 @@ export class KoiPondWorld {
         const { x, z } = this.clearHeart(rows, player, screen);
         const now = this.time;
         this.surge.crown(now);
+        // Let the larger wave break first if this crown follows a quad.
+        const bloom = now + (now < this.rearUntil ? 0.79 : 0.05);
+        this.trace('crown', -1, bloom);
+        this.trace('crown', 1, bloom + 0.13);
         this.plunge(x, z, {
             amp: 0.11, radius: 0.8, rate: 6, foam: 0.5,
         });
@@ -1102,6 +1164,7 @@ export class KoiPondWorld {
         const x = this.lastLockX;
         const z = this.lastLockZ;
         this.surge.spin(this.time);
+        this.trace('spin', x < 0 ? -1 : 1);
         this.plunge(x, z, {
             amp: 0.05, radius: 0.3, rate: 11, foam: 0.3,
         });
@@ -1117,10 +1180,10 @@ export class KoiPondWorld {
 
     /** The lantern flares, and its light crosses the pond. */
     lanternFlare(strength = 1) {
-        const flame = this.garden?.lantern.flame;
+        const flame = this.light?.u.lantern.value;
         if (!flame || !this.light) return;
-        this.light.ring(flame[0], flame[2] + 0.6, this.time, 1.3 * strength, [1.6, 0.9, 0.34], 20);
-        this.flashAt(flame[0], flame[2] + 0.7, 2.2, 1.6 * strength, [1.0, 0.56, 0.2]);
+        this.light.ring(flame.x, flame.z + 0.6, this.time, 1.3 * strength, [1.6, 0.9, 0.34], 20);
+        this.flashAt(flame.x, flame.z + 0.7, 2.2, 1.6 * strength, [1.0, 0.56, 0.2]);
     }
 
     /**
@@ -1141,6 +1204,10 @@ export class KoiPondWorld {
     onCombo(combo) {
         const n = Math.max(0, Math.round(Number(combo) || 0));
         if (n === 0 && this.combo >= 4) this.exhale();
+        if (n > this.combo && (n === 4 || (n >= DRAGON_CHAIN && this.combo < DRAGON_CHAIN))) {
+            this.trace('chain', -1);
+            this.trace('chain', 1, this.time + 0.2);
+        }
         this.combo = n;
         this.school?.setChain(n);
     }
@@ -1152,6 +1219,8 @@ export class KoiPondWorld {
     exhale() {
         if (!this.light) return;
         const heart = this.clearHeart(null, 0, null);
+        this.trace('release', -1);
+        this.trace('release', 1);
         const breath = [CHAIN_GOLD[0] * 1.3, CHAIN_GOLD[1] * 1.3, CHAIN_GOLD[2] * 1.3];
         this.light.ring(heart.x, heart.z, this.time, 0.9, breath, 26);
         this.swell('stir', 0.5);
@@ -1172,6 +1241,7 @@ export class KoiPondWorld {
         this.swell('stir', 1);
         this.swell('gust', 0.8);
         this.surge.levelUp(this.time);
+        if (this.paper && !this.reducedMotion) this.paper.levelAt = this.time;
         if (this.lily) this.wakeLilies(this.lily.count, 1.1);
         this.lanternFlare(1);
     }
@@ -1390,18 +1460,20 @@ export class KoiPondWorld {
         const feverLit = Math.ceil(smooth(0.3, 0.9, fever) * lily.count);
         for (let i = 0; i < lily.count; i += 1) {
             const awake = this.time < lily.until[i] || i < chainLit || i < feverLit;
-            const breathing = this.reducedMotion ? 0 : Math.sin(this.time * 0.047 + i * 2.4) * 0.09;
-            const target = awake ? 1 : lily.rest[i] + breathing;
+            const breathing = this.reducedMotion ? 0 : Math.sin(this.time * 0.119 + i * 2.4) * 0.13;
+            // Each flower catches the travelling wave of firefly light in turn.
+            const visit = this.reducedMotion ? 0 : smooth(0.56, 1, Math.cos(this.time * 0.25 - i * 2.71));
+            const target = awake ? 1 : Math.min(0.78, lily.rest[i] + breathing + visit * 0.25);
             lily.open[i] += (target - lily.open[i]) * (snap ? 1 : approach(target > lily.open[i] ? 2.4 : 0.5, dt));
             const floor = Math.max(i < chainLit ? 0.5 + this.power * 0.4 : 0, i < feverLit ? 0.3 + fever * 0.6 : 0);
             lily.heart[i] = Math.max(floor, lily.heart[i] * Math.exp(-dt / 2.4));
             const warm = i === this.runEndLily ? this.runEndWarmth : 0;
             lilies.openness[i] = lerp(lily.open[i], 1, warm);
-            lilies.heart[i] = Math.max(lily.heart[i], warm * 1.28);
+            lilies.heart[i] = Math.max(lily.heart[i], warm * 1.28, visit * 0.34);
             // (Its pool of light goes where its pad has carried it.)
             const at = this.drift ? this.drift.lilyAt(i, this._lilyAt) : flora.lilies[i];
             const heart = lilies.heart[i];
-            pools?.set(i, at.x, at.z, 0.8 + heart * 0.2, lilies.openness[i] * 0.03 + heart * 0.26, warm ? AMBER : ROSE);
+            pools?.set(i, at.x, at.z, 0.8 + heart * 0.2, lilies.openness[i] * 0.047 + heart * 0.21, warm ? AMBER : LOTUS_PINK);
         }
     }
 
@@ -1446,7 +1518,8 @@ export class KoiPondWorld {
         // The hush: from cold the light sinks to HUSH_LEAST; the hotter play runs, the shallower.
         const hush = this.time < this.hushUntil ? 1 : 0;
         const held = hush * this.hushDepth;
-        const breathTarget = 1 - (1 - HUSH_LEAST) * held * flashScale();
+        const flashGain = flashScale();
+        const breathTarget = 1 - (1 - HUSH_LEAST) * held * flashGain;
         this.breath += (breathTarget - this.breath) * approach(hush ? 12 + 28 * this.hushDepth : 12, dt);
         if (dt === 0) this.breath = breathTarget;
 
@@ -1468,11 +1541,13 @@ export class KoiPondWorld {
         // (What floats is moved by the drift, a step at a time: here it is handed to the GPU.)
         this.writeFloating();
         // The fireflies lift off the banks as play warms, and swarm alight in a fever.
+        const gathering = this.reducedMotion ? 0 : smooth(-0.2, 0.84, Math.sin(this.time * 0.173 - 0.9));
         if (this.fireflies) {
+            this.fireflies.gathering.value = gathering;
             const lift = this.stir + this.power * 0.3 + level * 0.3 + fever * 0.45 + H.punch * 0.15;
             this.fireflies.stir.value = Math.min(1, lift);
         }
-        if (this.mist) this.mist.density.value = 1 - held * 0.6 + haze * 0.2;
+        if (this.mist) this.mist.density.value = 0.82 + gathering * 0.93 - held * 0.6 + haze * 0.2;
         // The flame gutters a little, leaps with the pond and burns higher the hotter play runs.
         const flicker = this.lantern
             ? 1 + Math.sin(this.time * 11.3) * 0.035 + Math.sin(this.time * 4.7 + 1.3) * 0.05 + this.glow * 0.25
@@ -1490,15 +1565,23 @@ export class KoiPondWorld {
         this.writeLilies(dt);
         if (this.flash && this.pools) {
             const { flash, lily } = this;
+            const fade = Math.exp(-dt / 0.3);
             for (let i = 0; i < FLASH_POOLS; i += 1) {
-                flash.strength[i] *= Math.exp(-dt / 0.3);
-                this.pools.set(lily.count + i, flash.x[i], flash.z[i], flash.radius[i], flash.strength[i], [
-                    flash.rgb[i * 3], flash.rgb[i * 3 + 1], flash.rgb[i * 3 + 2],
-                ]);
+                flash.strength[i] *= fade;
+                this.pools.set(lily.count + i, flash.x[i], flash.z[i], flash.radius[i], flash.strength[i], flash.rgb, i * 3);
             }
         }
+        this.paper?.update(
+            this.time,
+            this.pools,
+            this.lily.count + FLASH_POOLS,
+            this.aspect,
+            this.reducedMotion,
+            this.runEndAt !== null,
+        );
         this.pools?.commit();
         this.spray?.commit();
+        this.traces?.update(this.time, flashGain * (1 - 0.38 * level));
         if (this.surface) {
             this.surface.u.still.value = held;
             const wind = 0.91 + Math.sin(this.time * 0.093) * 0.16 + Math.sin(this.time * 0.23 + 0.4) * 0.08;
@@ -1596,6 +1679,8 @@ export class KoiPondWorld {
         this.lilies = null;
         this.pools = null;
         this.spray = null;
+        this.traces = null;
+        this.paper = null;
         this.dragon = null;
         this.fireflies = null;
         this.mist = null;

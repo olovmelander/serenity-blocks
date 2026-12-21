@@ -279,7 +279,7 @@ const BENI = [1, 0.245, 0.027]; // persimmon orange
 const SUMI = [0.01, 0.014, 0.026];
 const GOLD = [0.98, 0.54, 0.075];
 const PLATINUM = [0.82, 0.86, 0.9];
-const SLATE = [0.16, 0.26, 0.4];
+const SLATE = [0.054, 0.21, 0.52];
 const LEMON = [0.95, 0.74, 0.16];
 
 /**
@@ -410,7 +410,9 @@ export function createKoi(light, count) {
         const finX = aFin.x.mul(cos(spread)).add(mirrored.mul(sin(spread)));
         const finZ = mirrored.mul(cos(spread)).sub(aFin.x.mul(sin(spread))).mul(side);
         const lift = cos(stroke).mul(amp.mul(0.025).add(0.021)).mul(isPectoral).toVar();
-        const flap = flex.mul(flex).mul(lift);
+        // The silk at the ends takes a fraction of a beat to follow the tail stock.
+        const lace = sin(phase.sub(flex.mul(2.6)).add(side.mul(0.9))).mul(0.021).mul(isTail);
+        const flap = flex.mul(flex).mul(lift.add(lace));
         const grown = mix(float(1.0), aBuild.x, step(0.5, part).mul(isDorsal.oneMinus()));
         const p = root.add(vec3(finX, aFin.y.add(flap), finZ).mul(grown)).toVar();
         const girth = mix(float(1.0), aBuild.y, isBody);
@@ -477,7 +479,9 @@ export function createKoi(light, count) {
         const broad = light.noise.sample(st);
         const second = light.noise.sample(st.mul(2.3).add(vec2(0.37, 0.61)));
         const flank = float(1.0).sub(smoothstep(0.5, 0.93, abs(around))).mul(isBody).add(isFin.mul(float(1.0).sub(flex.mul(0.75))));
-        const markField = broad.r.mul(0.76).add(second.g.mul(0.24));
+        // Overlapping saddles leave a clean nose and breaks of white at the peduncle.
+        const mask = smoothstep(0.018, 0.086, s).mul(smoothstep(0.67, 0.777, s).oneMinus());
+        const markField = broad.r.mul(0.79).add(second.g.mul(0.21)).mul(mask.mul(0.35).add(0.65));
         const islands = smoothstep(aMark.w.sub(0.03), aMark.w.add(0.03), markField).mul(flank);
         // Tancho: one round sun on the crown of the head.
         const crown = float(1.0).sub(smoothstep(0.042, 0.056, length(vec2(s.sub(0.118), around.mul(0.085))))).mul(isBody);
@@ -489,21 +493,21 @@ export function createKoi(light, count) {
         const skin = mix(mix(aBase.rgb, aMark.rgb, marked), aInk.rgb, inked).toVar();
         // Each row overlaps its neighbour by half a scale. The curved trailing edge catches
         // the moon. Once a plate is smaller than a pixel the scales read as a satin surface.
-        const row = around.mul(8.5).toVar();
+        const row = around.mul(7.5).toVar();
         const across = fract(row).sub(0.5).toVar();
-        const along = s.mul(24.0).add(floor(row).mul(0.5));
+        const along = s.mul(22.0).add(floor(row).mul(0.5));
         const arch = along.sub(across.mul(across).mul(1.65)).toVar();
         const seam = abs(fract(arch.add(0.5)).sub(0.5));
-        const footprint = fwidth(s).mul(24.0).add(fwidth(around).mul(8.5)).toVar();
+        const footprint = fwidth(s).mul(22.0).add(fwidth(around).mul(7.5)).toVar();
         const aa = clamp(footprint.mul(0.42), 0.025, 0.32);
         const lip = smoothstep(0.015, aa.add(0.085), seam).oneMinus();
         const resolved = smoothstep(0.32, 0.86, footprint).oneMinus();
         const scaled = smoothstep(0.15, 0.23, s).mul(isBody).toVar();
         const scallop = resolved.mul(scaled).toVar();
         const plateLight = lip.oneMinus().toVar();
-        skin.mulAssign(float(1.0).sub(lip.mul(scallop).mul(0.22)));
+        skin.mulAssign(float(1.0).sub(lip.mul(scallop).mul(0.31)));
         // Asagi: the net IS the pattern — pale blue plates edged in slate, a red belly.
-        const netted = mix(aBase.rgb.mul(1.4).add(vec3(0.045, 0.07, 0.1)), aBase.rgb.mul(0.37), lip.mul(resolved));
+        const netted = mix(aBase.rgb.mul(1.4).add(vec3(0.028, 0.08, 0.13)), aBase.rgb.mul(0.24), lip.mul(resolved));
         const redBelly = smoothstep(0.52, 0.8, abs(around)).mul(isBody).add(isFin.mul(float(1.0).sub(flex.mul(0.6))));
         skin.assign(mix(skin, mix(netted, aMark.rgb, redBelly), isNetted.mul(scaled.mul(isBody).add(isFin))));
         // Pearly gill covers and a short crease curve away from the eye toward the shoulder.
@@ -526,8 +530,8 @@ export function createKoi(light, count) {
         // tips, where a soft ivory edge shows against the bed even on a white fish.
         const rayWave = cos(around.mul(24.0).add(flex.mul(flex).mul(1.9)));
         const ray = smoothstep(0.57, 0.98, rayWave).mul(smoothstep(0.18, 0.54, flex));
-        const veil = mix(skin.mul(0.71), vec3(0.29, 0.39, 0.37), flex.mul(0.64));
-        const tip = smoothstep(0.71, 0.98, flex).mul(0.26);
+        const veil = mix(skin.mul(0.71), vec3(0.21, 0.39, 0.45), flex.mul(0.68));
+        const tip = smoothstep(0.78, 0.99, flex).mul(0.41);
         const membrane = mix(veil, skin.mul(0.7).add(vec3(0.19, 0.15, 0.09)), ray.mul(0.58).add(tip));
         skin.assign(mix(skin, membrane, isFin.mul(smoothstep(0.02, 0.59, flex))));
 
@@ -550,7 +554,8 @@ export function createKoi(light, count) {
             .mul(sink)
             .mul(1.2)
             .mul(u.breath.mul(0.8).add(0.2));
-        const ambient = mix(u.skyAmbient, u.waterAmbient, under).mul(normal.y.mul(0.3).add(0.7)).mul(1.5);
+        const ambient = mix(u.skyAmbient, u.waterAmbient, under).mul(normal.y.mul(0.3).add(0.7)).mul(1.65)
+            .add(vec3(0.09, 0.047, 0.036).mul(u.breath));
         const lamp = light.lantern(point, normal).mul(1.3);
         const band = light.ringLight(point.xz).mul(1.5);
         // Wet skin: a soft bar of moon along the back, harder on the metallic fish.
@@ -566,14 +571,18 @@ export function createKoi(light, count) {
             .mul(mix(float(1.6), float(1.0), under));
         // A chain of clears: the koi take fire from inside — the markings first, then the rim.
         const rim = float(1.0).sub(clamp(abs(dot(normal, view)), 0.0, 1.0));
-        const fire = vec3(...CHAIN_GOLD).mul(aState.y).mul(marked.mul(0.2).add(rim.mul(rim).mul(1.1)).add(0.03))
-            .add(skin.mul(aState.y).mul(0.28));
+        // A narrow aureole leaves the sumi patches black even at full charge.
+        const fire = vec3(...CHAIN_GOLD).mul(aState.y).mul(rim.pow2().mul(0.82).add(tip.mul(isFin)).add(0.012))
+            .add(skin.mul(aState.y).mul(0.34));
 
         const silver = mix(vec3(0.93, 0.85, 0.7), skin.add(0.07), metal)
-            .mul(scaleFlash).mul(metal.mul(0.4).add(0.085));
+            .mul(scaleFlash).mul(metal.mul(0.48).add(0.28));
+        const silk = ray.mul(0.09).add(tip.mul(0.62)).mul(isFin);
+        const pearl = u.moonColor.mul(silk.add(rim.pow2().mul(0.16).mul(isBody))).mul(lit).mul(u.breath);
         const colour = skin.mul(moon.add(ambient).add(lamp).add(band))
             .add(mix(u.moonColor, skin.add(0.2), metal.mul(0.7)).mul(sheen).mul(sink))
             .add(silver.mul(lit).mul(sink).mul(u.breath))
+            .add(pearl)
             .add(fire);
         return vec4(colour, 1.0);
     });

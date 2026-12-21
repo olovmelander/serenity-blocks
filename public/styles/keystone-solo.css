@@ -595,13 +595,45 @@ body:has(#kaleidosonic-theme.active) .single-player-stage[data-board='well']:not
 }
 
 /* Jade at the waterline and the lantern's paper around the queue and ledger. */
-:where(body:has(#koi-pond-theme.active)) .single-player-stage[data-board='well']:not(:where(
+body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
     --sp-hue: #e8c58b;
     --sp-hue-rgb: 232, 197, 139;
-    --sp-wall: #72a69b;
-    --sp-wall-glow: rgb(71 137 122 / 25%);
+    --sp-wall: #62ad99;
+    --sp-wall-glow: rgb(81 184 155 / 25%);
+    --sb-world-label: #aedbd3;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(172deg, #091a28eb, #05111ff5 36%, #060e1cf7 78%, #0a2130f5);
+        box-shadow: inset 0 0 28px rgb(60 192 172 / 7%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(155deg, #103033f5, #071322fa);
+        border-color: rgb(106 183 171 / 48%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffd48b;
+        box-shadow: inset 0 1px 0 #fff0c359, 0 0 15px rgb(255 174 79 / 23%);
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(139 204 190 / 42%);
+        background:
+            linear-gradient(90deg, transparent, #8bddd2 22%, #ffe1a3 73%, transparent) top / 96% 1px no-repeat,
+            radial-gradient(ellipse at 98% 0%, #ffa65325, transparent 56%),
+            linear-gradient(151deg, #0d2b30f5, #071727f9 68%, #081725f9);
+
+        &::before {
+            background: linear-gradient(#ffd68a, #91daca 46%, #36979a);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #4bc7bc, #9fe2c9 62%, #ffd18a);
+        }
+    }
 }
 
 /* Infinity's walls: its aqua deepened, boardWallColor('#9ee8ed') (src/ui/board-walls.js), so

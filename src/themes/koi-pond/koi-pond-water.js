@@ -21,7 +21,7 @@ import {
 } from 'three/tsl';
 
 /** How far the surface's tilt moves what lies under it, per metre of water (1 = physical). */
-const BEND = 0.42;
+const BEND = 0.32;
 /** The moon in the water: its (generous) angular radius, as cosines of the rim and the core. */
 const MOON_RIM = Math.cos(2.1 * (Math.PI / 180));
 const MOON_CORE = Math.cos(1.55 * (Math.PI / 180));
@@ -83,8 +83,11 @@ export function createWater(light, tier) {
         }
         // What a metre of this water takes out of light and what a depth of it gives back are
         // the night's own (koi-pond-moods.js): jade at first, and five other waters after it.
+        // Colour separates first on the shelf. In the deep bowl most scattered light
+        // is lost again, with just a cold trace of the sky reaching the bottom.
+        const basin = smoothstep(0.84, 3.2, path).toVar();
         const keep = exp(u.absorb.mul(path).negate());
-        const murk = u.scatter.mul(float(1.0).sub(exp(path.mul(-0.42)))).mul(u.breath.mul(0.6).add(0.4));
+        const murk = mix(u.scatter.mul(1.1), vec3(0.0015, 0.006, 0.016), basin).mul(float(1.0).sub(exp(path.mul(-0.56)))).mul(u.breath.mul(0.6).add(0.4));
         // A chain of clears lights the water itself: gold dust hanging in it.
         const charged = vec3(1.0, 0.62, 0.2).mul(u.power.mul(0.035).add(u.glow.mul(0.03)))
             .mul(float(1.0).sub(exp(path.mul(-0.5))));
@@ -108,8 +111,8 @@ export function createWater(light, tier) {
             gathered.divAssign(shaftSteps);
             // Only what stands out of the even glow: a sheet, not a fog.
             const sheets = max(gathered.sub(0.9), 0.0).mul(1.1).add(0.06);
-            beams.assign(u.moonColor.mul(u.scatter.mul(1.9).add(0.003)).mul(sheets)
-                .mul(float(1.0).sub(exp(reach.mul(-0.9))))
+            beams.assign(u.moonColor.mul(u.scatter.mul(2.35).add(vec3(0.0, 0.011, 0.024))).mul(sheets)
+                .mul(float(1.0).sub(exp(reach.mul(-0.9)))).mul(basin.mul(-0.76).add(1.0))
                 .mul(light.moonlight())
                 .mul(u.breath));
         }
@@ -151,9 +154,10 @@ export function createWater(light, tier) {
             .toVar();
         const seed = fract(sin(hashed).mul(43758.5453)).toVar();
         const spot = fract(lattice).sub(seed.xy.mul(0.6).add(0.2));
-        const point2 = exp(dot(spot.mul(vec2(0.72, 1.7)), spot).mul(-50.0));
-        const lit2 = step(seed.z, column.mul(column).mul(0.7));
-        const twinkle = sin(t.mul(seed.x.mul(5.0).add(2.5)).add(seed.y.mul(40.0))).mul(0.5).add(0.5);
+        const point2 = exp(dot(spot.mul(vec2(0.55, 1.65)), spot).mul(-37.0));
+        // A soft threshold keeps individual glints from blinking on and off as a wave crosses.
+        const lit2 = smoothstep(seed.z, seed.z.add(0.22), column.mul(0.98));
+        const twinkle = sin(t.mul(seed.x.mul(2.6).add(1.9)).add(seed.y.mul(40.0))).mul(0.5).add(0.5);
         const sparkle = column.mul(0.03).add(point2.mul(lit2).mul(twinkle.mul(twinkle)).mul(14.0));
         const moon = u.moonColor.mul(disc.mul(11.5).add(halo.mul(20.0)).add(sparkle.mul(moonlight))).mul(u.breath);
 
@@ -163,7 +167,10 @@ export function createWater(light, tier) {
         const lampNear = float(1.0).div(float(1.0).add(lampDist.div(u.lantern.w.mul(0.5)).pow2()));
         const flame = pow(clamp(dot(bounce, lampDir), 0.0, 1.0), 55.0).mul(5.0)
             .add(pow(clamp(dot(wink, lampDir), 0.0, 1.0), 240.0).mul(26.0));
-        const lamp = u.lanternColor.mul(flame.mul(lampNear)).mul(u.breath);
+        // Short slivers of the flame stay visible well past its mirror image.
+        const amberPath = pow(clamp(dot(bounce, lampDir), 0.0, 1.0), 11.0);
+        const slivers = point2.mul(twinkle).mul(19.0).add(smoothstep(0.54, 0.79, g2.a).mul(1.6));
+        const lamp = u.lanternColor.mul(flame.add(amberPath.mul(slivers)).mul(lampNear)).mul(u.breath);
 
         // ── The garden in the water ──
         // The mirrored ray is walked up from the surface through what has been drawn so far: where
@@ -224,7 +231,7 @@ export function createWater(light, tier) {
             .mul(g1.r.mul(0.5).add(0.75));
         const foam = u.moonColor.mul(0.34).add(u.lanternColor.mul(lampNear.mul(0.5))).mul(froth);
         const band = light.ringLight(point.xz).mul(0.22);
-        const meniscus = u.moonColor.mul(edge.mul(0.07));
+        const meniscus = u.moonColor.mul(edge.mul(0.085)).mul(g2.b.add(0.45));
 
         // (Where the garden is mirrored, it takes its share of the window.)
         const colour = below.mul(keep).mul(max(fresnel, held).oneMinus()).add(murk).add(charged)

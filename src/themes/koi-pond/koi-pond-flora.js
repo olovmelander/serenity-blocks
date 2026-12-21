@@ -88,7 +88,7 @@ export function buildPetalGeometry(along = 9, across = 5) {
         const half = 0.244 * Math.sin(Math.PI * t ** 1.13) ** 0.54 + 0.014 * (1 - t);
         for (let i = 0; i <= across; i += 1) {
             const s = (i / across) * 2 - 1;
-            positions.push(t, 0.059 * s * s * (half / 0.244) + 0.05 * Math.sin(t * Math.PI), s * half);
+            positions.push(t, 0.103 * s * s * (half / 0.244) + 0.077 * Math.sin(t * Math.PI), s * half);
             uvs.push(t, s);
         }
     }
@@ -303,7 +303,7 @@ export function planFloaters(count, {
             x,
             z,
             petal: 0,
-            size: 0.13 + rand() * 0.045,
+            size: 0.16 + rand() * 0.064,
             fall: {
                 startX, startZ, height, period, duration: 3.3 + rand() * 1.55, offset: (slot + rand() * 0.6) * (period / falling),
             },
@@ -371,13 +371,14 @@ export function createPads(light, plan) {
         // Veins fan out from where the stalk joins, opposite the notch.
         const fan = f.mul(Math.PI * 10.0).add(sin(r.mul(5).add(f.mul(8))).mul(0.32));
         const veins = pow(abs(cos(fan)), 19.0).mul(smoothstep(0.03, 0.35, r)).mul(smoothstep(0.79, 1.0, r).oneMinus());
-        const fresh = mix(vec3(0.018, 0.104, 0.072), vec3(0.1, 0.22, 0.064), aLook.x);
+        const fresh = mix(vec3(0.008, 0.112, 0.087), vec3(0.115, 0.285, 0.051), aLook.x);
         const old = vec3(0.16, 0.13, 0.035);
         const grain = light.noise.sample(point.xz.mul(0.9)).b;
         const leaf = mix(fresh, old, aLook.y.mul(smoothstep(0.35, 1.0, r.add(grain.mul(0.35))))).toVar();
-        leaf.mulAssign(veins.mul(0.75).add(0.8).add(grain.mul(0.35)));
+        const branches = cos(fan.mul(2).add(r.mul(32))).mul(0.05).mul(r);
+        leaf.mulAssign(veins.mul(0.67).add(0.71).add(grain.mul(0.41)).add(branches));
         // The rim is a shade redder and catches the light.
-        leaf.assign(mix(leaf, vec3(0.13, 0.07, 0.04), smoothstep(0.9, 1.0, r).mul(0.6)));
+        leaf.assign(mix(leaf, vec3(0.38, 0.32, 0.095), smoothstep(0.94, 1.0, r).mul(0.65)));
         // A pad a splash or a koi has just wetted is darker, and glossy with a film of water.
         const wet = clamp(aRock.z, 0.0, 1.0).toVar();
         leaf.mulAssign(float(1.0).sub(wet.mul(0.22)));
@@ -392,8 +393,8 @@ export function createPads(light, plan) {
         // Dew stays on the leaf as it rotates and drifts.
         const theta = f.mul(TAU - 0.3).add(0.15);
         const cell = vec2(cos(theta), sin(theta)).mul(r.mul(aLook.z).mul(30)).add(aLook.x.mul(23)).add(64);
-        const bead = smoothstep(0.955, 1.0, fract(sin(dot(floor(cell), vec2(12.9898, 78.233))).mul(43758.5453)))
-            .mul(float(1.0).sub(smoothstep(0.1, 0.34, fract(cell).sub(0.5).length())));
+        const bead = smoothstep(0.927, 1.0, fract(sin(dot(floor(cell), vec2(12.9898, 78.233))).mul(43758.5453)))
+            .mul(float(1.0).sub(smoothstep(0.14, 0.4, fract(cell).sub(0.5).length())));
         const beads = bead.mul(pow(facing, 6.0)).mul(wet.mul(1.5).add(1.5));
         const band = light.ringLight(point.xz).mul(0.5);
         const colour = leaf.mul(u.moonColor.mul(ndl.mul(lit)).mul(0.8).mul(u.breath.mul(0.8).add(0.2)).add(u.skyAmbient.mul(1.3))
@@ -489,7 +490,7 @@ export function createLilies(light, plan) {
         const moved = motionNode.element(flowerIndex.mul(LILY_MOTION_ROWS));
         const turn = aLily.w.add(moved.z);
         const elevation = mix(aWhorl.y, aWhorl.x, open);
-        const grow = aLily.z.mul(open.mul(0.42).add(0.58)).mul(aWhorl.z);
+        const grow = aLily.z.mul(open.mul(0.46).add(0.65)).mul(aWhorl.z);
         const src = wantNormal ? attribute('normal', 'vec3') : positionGeometry;
         // A petal curls back toward its tip as the flower opens.
         const t = uv().x;
@@ -520,12 +521,14 @@ export function createLilies(light, plan) {
         // White at the base, the night's colour toward the tip (rose on the jade night); the
         // inner whorls are the deepest.
         const rose = mix(u.petal, u.petalPale, aKind.z.mul(0.63));
-        const pigment = rose.mul(mix(vec3(1.0, 0.5, 0.72), vec3(1.0, 0.79, 0.88), aKind.z));
+        const pigment = rose.mul(mix(vec3(1.15, 0.18, 0.52), vec3(1.14, 0.53, 0.78), aKind.z));
         const lip = smoothstep(0.42, 1, abs(across));
-        const mantle = aKind.w.mul(0.48).add(0.64);
-        const petal = mix(vec3(0.99, 0.87, 0.73), pigment, smoothstep(0.18, 0.88, t).mul(mantle).add(lip.mul(0.16)));
+        const mantle = aKind.w.mul(0.37).add(0.79);
+        const tip = smoothstep(0.88, 1.0, t).add(lip.mul(0.6)).toVar();
+        const petal = mix(vec3(1.05, 0.85, 0.69), pigment, smoothstep(0.16, 0.78, t).mul(mantle));
         const striae = cos(across.mul(13.0).add(t.mul(2.3))).mul(0.045).mul(smoothstep(0.03, 0.5, t));
-        const rib = float(1.0).sub(abs(across).mul(0.18)).add(striae);
+        const rib = float(1.0).sub(abs(across).mul(0.36)).add(striae);
+        const rim = mix(rose, vec3(1.0, 0.68, 0.51), 0.38).mul(tip.mul(0.38)).mul(stamen.oneMinus());
         const pollen = mix(vec3(0.92, 0.42, 0.035), vec3(1.0, 0.78, 0.18), smoothstep(0.48, 0.84, t));
         const skin = mix(petal.mul(rib), pollen, stamen).toVar();
         const normal = normalize(vNormal);
@@ -539,7 +542,8 @@ export function createLilies(light, plan) {
         const glow = vec3(1.0, 0.5, 0.3).mul(inner.mul(0.5).add(stamen.mul(1.6)))
             .mul(burn.mul(1.5).add(open.mul(0.16)).add(u.glow.mul(0.25))).mul(u.breath);
         const colour = skin.mul(moon.add(u.skyAmbient.mul(1.6)).add(light.lantern(point, normal).mul(1.4))
-            .add(light.ringLight(point.xz).mul(0.5))).add(skin.mul(glow)).add(pollen.mul(stamen).mul(0.46).mul(u.breath));
+            .add(light.ringLight(point.xz).mul(0.5))).add(skin.mul(glow))
+            .add(pollen.mul(stamen).mul(0.85).add(rim).mul(u.breath));
         return vec4(colour, 1.0);
     });
 
@@ -630,7 +634,7 @@ export function createFloaters(light, leaves) {
             pow(aLook.x, 4.0),
         );
         const backlight = abs(sin(aRock.w));
-        const skin = mix(maple.mul(edge.mul(0.3).add(0.75)).mul(backlight.mul(0.65).add(1)), mix(u.petal, u.petalPale, 0.5).mul(0.76), aLook.y)
+        const skin = mix(maple.mul(edge.mul(0.3).add(0.75)).mul(backlight.mul(1.25).add(1.14)), mix(u.petal, u.petalPale, 0.5).mul(0.76), aLook.y)
             .mul(float(1.0).sub(soaked.mul(0.18)));
         const lit = light.moonlight();
         const normal = normalize(vec3(light.surfaceAt(point.xz).xy.add(aRock.xy).negate(), 1.0).xzy);

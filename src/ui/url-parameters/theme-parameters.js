@@ -126,7 +126,7 @@ const captureThemes = [
         'koi',
         'Koi Pond',
         'ground, stones, lantern, wood, leaves, iris, pads, lilies, floaters, koi, dragon, water, '
-        + 'pools, fireflyMirror, mist, fireflies, spray'],
+        + 'pools, fireflyMirror, mist, fireflies, spray, traces, paper'],
 
     ['luminous-tides',
         'luminousTides',
