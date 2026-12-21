@@ -9,6 +9,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
@@ -22,7 +23,7 @@ import {
 import { SharedEffects } from '../../src/rendering/phaser/shared-effects.js';
 import { SettingsManager } from '../../src/ui/settings.js';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '../..');
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (file) => readFileSync(path.join(ROOT, file), 'utf8');
 
 afterEach(() => {
@@ -170,6 +171,7 @@ describe('every world that writes a frame-wide flash scales it', () => {
 
     it.each([
         ['src/themes/himalayan-peak/himalayan-peak-world.js', /this\.hushDepth \* flashScale\(\)/],
+        ['src/themes/himalayan-peak/himalayan-peak-world.js', /trails\.intensity\(this\.reducedMotion \? 0 : flashScale\(\)\)/],
         ['src/themes/crystal-cave/crystal-cave-world.js', /u\.flash\.value = .*flashScale\(\)/],
         ['src/themes/solar-eclipse/solar-eclipse-world.js', /u\.flash\.value = this\.flash \* flashScale\(\)/],
         ['src/themes/starlight/starlight-world.js', /power \* flashScale\(\)/],

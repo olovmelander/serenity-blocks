@@ -102,6 +102,7 @@ import { createPassSnowSteps, createShrine } from './himalayan-peak-pass.js';
 import { createCords, createFlags } from './himalayan-peak-flags.js';
 import { createWindHorsePrint } from './himalayan-peak-woodcut.js';
 import { createDust, createPapers, createRowBeams } from './himalayan-peak-fx.js';
+import { createTrails } from './himalayan-peak-trails.js';
 import { createAvalanche, createSpindrift } from './himalayan-peak-snow.js';
 import { createEagle, loadEagle } from './himalayan-peak-eagle.js';
 import {
@@ -112,7 +113,7 @@ export { REST_RIG, fovForAspect };
 
 const PARTS = [
     'sky', 'massif', 'clouds', 'pass', 'shrine', 'cords', 'flags', 'spindrift', 'avalanche', 'papers', 'beams', 'dust',
-    'eagle',
+    'eagle', 'trails',
 ];
 
 /** Seconds a clear's lift of the sun takes to settle back to 1/e. */
@@ -203,6 +204,7 @@ export class HimalayanPeakWorld {
         this.renderer = renderer;
         this.capture = capture;
         this.seed = seed;
+        this.airPhase = (seed ?? (capture ? 0 : Math.random() * 65536)) * 0.0137;
         this.massif = massif;
         this.field = null;
         this.root = new THREE.Group();
@@ -315,6 +317,7 @@ export class HimalayanPeakWorld {
         this.flags?.reset();
         this.papers?.reset();
         this.beams?.reset();
+        this.trails?.reset();
         if (this.u) {
             for (let i = 0; i < this.u.waveA.length; i++) this.u.waveA[i].value.set(-100, 1, 0, 3300);
             for (let i = 0; i < this.u.ringA.length; i++) this.u.ringA[i].value.set(0, 0, -100, 0);
@@ -408,6 +411,9 @@ export class HimalayanPeakWorld {
         this.addPart('papers', this.papers, { space: 'near' });
         this.beams = createRowBeams(u);
         this.addPart('beams', this.beams, { space: 'near' });
+        this.trails = createTrails(u, tier.papers < 400);
+        this.trails.layout(this.layout);
+        this.addPart('trails', this.trails, { space: 'near' });
         if (tier.dust > 0) this.addPart('dust', createDust(u, tier.dust), { space: 'near' });
 
         this.applyHour(1, 0);
@@ -467,6 +473,7 @@ export class HimalayanPeakWorld {
             this.compose();
         }
         if (!this.layoutLive) this.layout = fallbackLayout(this.aspect * 1000, 1000);
+        this.trails?.layout(this.layout);
     }
 
     /**
@@ -480,6 +487,7 @@ export class HimalayanPeakWorld {
         }
         this.layoutLive = Boolean(rects);
         this.layout = rects || fallbackLayout(this.aspect * 1000, 1000);
+        this.trails?.layout(this.layout);
     }
 
     setReducedMotion(reduced) {
@@ -861,6 +869,9 @@ export class HimalayanPeakWorld {
         const heat = this.heatNow();
         // ── The ring: the piece lands in the snow under the foot of the board ──
         const strike = this.screenToSnow(fx, fy);
+        this.trails.fire(hardDrop ? 'drop' : 'lock', this.time, {
+            side, rgb, impact: clamp01(distance / 16), y: wy,
+        });
         const slot = this.ringSlot();
         uniforms.ringA[slot].value.set(strike.x, strike.z, this.time, hardDrop ? 1.5 : 1);
         uniforms.ringC[slot].value.set(rgb[0] * 2.2, rgb[1] * 2.2, rgb[2] * 2.2, hardDrop ? 1 : 0.75);
@@ -1001,6 +1012,15 @@ export class HimalayanPeakWorld {
         const list = Array.isArray(rows) && rows.length
             ? rows.slice(0, 4)
             : Array.from({ length: n }, (_, i) => 19 - i);
+        const rowY = board ? boardPoint(board, 0.5, list[0], this._point).y : 0.86;
+        const trailY = Math.min(0.91, screen?.y ?? rowY);
+        if (deeper) this.trails.fire('cascade', birth, { count: depth, y: trailY });
+        else if (quad || (!b2b && !twist)) {
+            this.trails.fire(quad ? 'quad' : ['', 'single', 'double', 'triple'][n], birth, { y: trailY });
+        }
+        if (perfect) this.trails.fire('perfect', birth + 0.29);
+        if (b2b) this.trails.fire('b2b', birth);
+        if (twist) this.trails.fire('twist', birth);
         if (board && card && !screen) {
             const ys = list.map((row) => boardPoint(board, 0.5, row, this._point).y);
             if (this.layoutLive) {
@@ -1181,6 +1201,7 @@ export class HimalayanPeakWorld {
         if (!u || !this.papers) return;
         const t = this.time;
         this.crownAt = t;
+        this.trails.fire('crown', t);
         this.haloSwell.hit(1, t + 0.1);
         this.releaseLines(t, 0, true);
         this.sendPrayers(t, 46, { speed: [3, 10], glow: 1.5, stagger: 0.5 });
@@ -1206,6 +1227,7 @@ export class HimalayanPeakWorld {
         this.gust(-1, 0, t + 0.05, 0.7);
         this.storm = Math.max(this.storm, 0.5);
         this.wheel(t, card, null, 8, 4);
+        this.trails.fire('spin', t);
         this.kickSwell.hit(0.15, t);
         this.play.spin(t);
     }
@@ -1213,7 +1235,9 @@ export class HimalayanPeakWorld {
     /** The true combo changed (0 = the chain broke). */
     onCombo(combo) {
         const n = Math.max(0, Math.round(Number(combo) || 0));
+        if (n >= 2 && n > this.combo) this.trails?.fire('chain', this.time, { count: n });
         if (n === 0 && this.combo >= 2) {
+            this.trails?.fire('break', this.time, { count: this.combo });
             // The chain broke: the mountain lets its breath go. From cold the light sinks a
             // little; once play runs hot it does not dim at all.
             this.dip = Math.max(this.dip, BREAK_DIP * (1 - this.heatNow()));
@@ -1235,6 +1259,7 @@ export class HimalayanPeakWorld {
         this.storm = Math.max(this.storm, 0.9);
         this.flashSwell.hit(0.12, this.time);
         this.play.levelUp(this.time);
+        this.trails?.fire('level', this.time);
         if (!this.u || !this.papers || !this.anchors) return;
         // New prayers from the spire and the pole, and every line snaps.
         this.gust(-1, 0, this.time, 1.1);
@@ -1255,6 +1280,7 @@ export class HimalayanPeakWorld {
     /** The run is over: the light goes back under the wall. */
     onGameOver() {
         this.combo = 0;
+        this.trails?.fire('over', this.time);
         this.dip = Math.max(this.dip, 0.4 * flashScale());
         if (!this.anchors || !this.papers) return;
         // The last sliver of light falls from the spire in a quiet shower as the sun sets.
@@ -1313,6 +1339,7 @@ export class HimalayanPeakWorld {
         this.time = sim.time;
         const t = this.time;
         const motion = this.reducedMotion ? 0.3 : 1;
+        this.trails.intensity(this.reducedMotion ? 0 : flashScale());
 
         // ── The heat of play: what the world wears (copied: the sample object is reused) ──
         const play = this.play.sample(t);
@@ -1427,6 +1454,26 @@ export class HimalayanPeakWorld {
         u.shade.value.set(p.shade[0] * (1 - 0.35 * g), p.shade[1] * (1 - 0.15 * g), p.shade[2] * (1 + 0.2 * g));
         u.cloudCol.value.set(p.cloud[0], p.cloud[1] * (1 - 0.14 * g), p.cloud[2] * (1 - 0.06 * g));
         u.stars.value = this._hourStars;
+        // Weather is independent of the five hours. Two fronts moving at different speeds
+        // open up the sky, then lift the valley fog and push snow off the windward crests.
+        const airTime = t * motion;
+        const phase = this.airPhase;
+        const clear = 0.5 + 0.32 * Math.sin(airTime * 0.091 + phase) + 0.18 * Math.sin(airTime * 0.157);
+        const mist = 0.5 + 0.31 * Math.sin(airTime * 0.061 - phase) + 0.19 * Math.cos(airTime * 0.131);
+        const gust = 0.5 + 0.29 * Math.sin(airTime * 0.37 + phase) + 0.21 * Math.sin(airTime * 0.63);
+        u.weather.value.set(clear, mist, gust, Math.sin(airTime * 0.072 + phase));
+        // A short meteor with a different radiant on each appearance. Keep its tail in
+        // the upper sky, away from the rising sun, and suppress it under reduced motion.
+        const interval = Math.floor(t / 37);
+        const radiant = Math.sin(interval * 4.37 + phase);
+        const progress = (t - interval * 37 - 11 - 7 * radiant) / 1.65;
+        const brightness = this.reducedMotion ? 0 : smooth(0, 0.22, progress) * (1 - smooth(0.55, 1, progress));
+        u.meteor.value.set(
+            0.32 + radiant * 0.19 - progress * 0.39,
+            0.44 - progress * 0.16,
+            0.41 + 0.11 * radiant,
+            brightness * this._hourStars,
+        );
 
         this.eagle?.update(t, this.eagleAir());
         const sky = this.parts.sky?.mesh;
@@ -1521,6 +1568,7 @@ export class HimalayanPeakWorld {
         this.textures = [];
         this.parts = {};
         this.flags = null;
+        this.trails = null;
         this.cords = null;
         this.papers = null;
         this.beams = null;

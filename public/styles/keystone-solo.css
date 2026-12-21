@@ -444,10 +444,10 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 :where(body:has(#himalayan-peak-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #ecd29b;
-    --sp-hue-rgb: 236, 210, 155;
-    --sp-wall: #8ea2bb;
-    --sp-wall-glow: rgb(135 171 202 / 24%);
+    --sp-hue: #ffda96;
+    --sp-hue-rgb: 255, 218, 150;
+    --sp-wall: #95bbd9;
+    --sp-wall-glow: rgb(124 193 241 / 28%);
 }
 
 /* Pine shadow on the well and the High Coast's low sun on the queue and ledger. */
@@ -1320,8 +1320,12 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 :where(body:has(#himalayan-peak-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    border-color: rgb(207 182 134 / 33%);
-    background: linear-gradient(148deg, rgb(40 47 65 / 97%), rgb(19 26 42 / 96%) 76%);
+    border-color: rgb(255 216 163 / 38%);
+    background:
+        linear-gradient(90deg, transparent, #77bbf5 18%, #f8edda 34%, #fc8972 50%, #69bb9b 66%, #ffcd78 82%, transparent)
+            top center / 90% 2px no-repeat,
+        radial-gradient(ellipse at 2% 110%, #96624938, transparent 62%),
+        linear-gradient(148deg, #25334dfb, #10182df7 76%);
 }
 
 :where(body:has(#synthwave-sunset-theme.active)) .single-player-stage[data-board='well']:not(:where(

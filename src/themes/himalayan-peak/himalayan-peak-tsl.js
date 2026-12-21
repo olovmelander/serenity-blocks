@@ -317,6 +317,9 @@ export function createPeakUniforms(textures) {
         shade: v3(hour.shade),
         cloudCol: v3(hour.cloud),
         stars: uniform(hour.stars),
+        // Clearings in the high cloud, low mist, wind on the ridge, drifting shadow.
+        weather: uniform(new THREE.Vector4(0.5, 0.5, 0.5, 0)),
+        meteor: uniform(new THREE.Vector4(0, 0, 0, 0)),
         /** How much of the sun's disc reaches the pass (0 behind the headwall .. 1 clear). */
         nearSun: uniform(0),
         /** Pixels one metre covers at one metre from the eye. */

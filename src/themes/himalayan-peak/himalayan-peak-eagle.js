@@ -64,11 +64,13 @@ function eagleMaterial(u, at) {
         const barb = along.mul(18).sub(across.mul(float(4.6).sub(along.mul(1.7)))).toVar();
         const resolved = float(1).sub(smoothstep(0.20, 0.52, fwidth(barb)));
         const ribs = cos(barb.mul(6.28318)).mul(resolved).mul(0.14);
-        const bars = cos(along.mul(19.4).sub(across.mul(1.2))).mul(0.105)
+        const bars = cos(along.mul(24.4).sub(across.mul(1.7))).mul(0.19)
             .mul(float(1).sub(smoothstep(0.07, 0.20, fwidth(along))));
         const edgeWear = smoothstep(0.68, 1.0, across).mul(smoothstep(0.48, 0.96, along)).mul(0.12);
         const marked = step(0, feather.x).mul(mix(1, 0.60, mantle));
-        const albedo = plumage.rgb.mul(ribs.add(bars).add(edgeWear).mul(marked).add(1))
+        const scallop = smoothstep(0.68, 0.94, along).mul(float(1).sub(across.mul(0.6)));
+        const albedo = plumage.rgb.mul(ribs.add(bars).add(edgeWear).add(scallop.mul(0.18)).mul(marked)
+            .add(1))
             .add(vec3(0.120, 0.083, 0.051).mul(shaft).mul(marked));
         const thin = plumage.a;
         const N = normalize(normalWorld).toVar();
@@ -81,7 +83,7 @@ function eagleMaterial(u, at) {
         const ambient = u.shade.mul(N.y.mul(0.45).add(0.62)).add(u.zenith.mul(max(N.y, 0.0).mul(0.35).add(0.12)))
             // The cloud sea under it throws its light back up.
             .add(u.cloudCol.mul(max(N.y.negate(), 0.0).mul(0.78).add(0.56)))
-            .add(u.glow.mul(0.14));
+            .add(u.glow.mul(0.18));
         const lit = albedo.mul(u.sunCol.mul(ndl.mul(sun)).add(ambient)).toVar();
         // Sun on the far side of a thin vane comes through it, warmer than it went in and more
         // toward the sun (a few per cent of it: the wings glow, the bird stays darker than the
@@ -97,7 +99,8 @@ function eagleMaterial(u, at) {
         // sun's glare) wraps its edges a little, so the shape keeps its wings.
         const behindSky = hpSky(u, V.negate(), 0.0);
         const sheen = behindSky.mul(edge3.mul(thin.mul(0.25).add(0.2)));
-        const col = lit.add(through).add(rim).add(sheen);
+        const vaneLight = through.mul(float(0.52).add(across.mul(0.85)).add(along.mul(0.46)));
+        const col = lit.add(vaneLight).add(rim).add(sheen.mul(0.67));
         // A little of the air between it and the eye.
         const haze = float(1.0).sub(exp(toEye.length().div(-5200)));
         return mix(col, behindSky, haze).mul(u.breath.mul(0.85).add(0.15));
@@ -136,7 +139,7 @@ export function createEagle(u, gltf, seed) {
     const strokes = new Map();
     for (const track of wingbeat?.tracks ?? []) {
         const { nodeName, propertyName } = THREE.PropertyBinding.parseTrackName(track.name);
-        if (propertyName === 'quaternion' && /^(arm|fore|hand|f\d)[LR]$/.test(nodeName)) {
+        if (propertyName === 'quaternion' && /^(arm|fore|hand|f\d|tip\d)[LR]$/.test(nodeName)) {
             strokes.set(nodeName, track.createInterpolant());
         }
     }

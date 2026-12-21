@@ -147,7 +147,8 @@ export function createFlags(u, { flags = 180 } = {}) {
     const across = positionGeometry.x;
     const down = positionGeometry.y;
     const gust = gustAt(u, kind.z, anchor.w);
-    const blow = u.gale.add(gust.mul(1.4));
+    const front = sin(anchor.w.mul(0.55).sub(u.windRun.mul(0.11))).mul(0.5).add(0.5);
+    const blow = u.gale.add(gust.mul(1.4)).add(front.mul(u.weather.z).mul(0.35));
     // The cloth streams: it hangs when the air is still and flies level in a gale.
     const lift = clamp(float(0.2).add(blow.mul(0.72)), 0.0, 1.32);
     const wind = vec3(DOWNWIND.x, DOWNWIND.y, DOWNWIND.z);
@@ -197,10 +198,12 @@ export function createFlags(u, { flags = 180 } = {}) {
     material.colorNode = Fn(() => {
         const st = clamp(uv(), 0, 1);
         const ink = u.windHorse ? texture(u.windHorse, st).r : float(0);
-        const bleached = vWear.mul(vWear).mul(0.23).add(st.y.mul(0.07));
+        const fibre = u.noise(st.mul(vec2(0.64, 1.8)).add(vWear));
+        const bleached = vWear.mul(vWear).mul(0.18).add(st.y.mul(0.07)).add(fibre.x.mul(0.09));
         const dye = mix(vTint, vec3(0.76, 0.68, 0.54), bleached);
         const hem = smoothstep(0.043, 0.024, st.y);
-        const cloth = dye.mul(float(1).sub(ink.mul(0.72)).sub(hem.mul(0.22)));
+        const cloth = dye.mul(float(1).sub(ink.mul(0.84)).sub(hem.mul(0.22)))
+            .mul(fibre.w.mul(0.23).add(0.89));
         const clothNormal = cross(dFdx(vWorld), dFdy(vWorld));
         const N = clothNormal.div(max(dot(clothNormal, clothNormal), 1e-12).sqrt());
         const V = normalize(cameraPosition.sub(vWorld));
@@ -210,7 +213,9 @@ export function createFlags(u, { flags = 180 } = {}) {
         const lit = u.sunCol.mul(abs(dot(N, u.sunDir)).mul(0.56).add(through.mul(0.39)).mul(sun));
         const ambient = u.shade.mul(1.25).add(u.zenith.mul(0.9)).add(u.horizon.mul(0.25));
         const fold = vFold.mul(0.46).add(0.89);
-        const col = cloth.mul(lit.add(ambient)).mul(fold);
+        const rim = smoothstep(0.37, 0.50, abs(st.x.sub(0.5))).add(smoothstep(0.89, 1, st.y));
+        const edge = u.glow.mul(rim.mul(0.36).add(0.17)).mul(through.mul(0.73).add(0.27));
+        const col = cloth.mul(lit.add(ambient).add(edge)).mul(fold);
         // Held light glows from inside the weave, strongest where the print is not.
         const glow = vGlow.rgb.mul(float(1.0).sub(ink.mul(0.35))).mul(mix(float(0.8), float(1.25), st.y));
         return col.add(glow).mul(u.breath.mul(0.85).add(0.15));
