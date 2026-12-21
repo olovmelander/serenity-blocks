@@ -680,6 +680,89 @@ describe('astral weave world: fast play builds instead of popping', () => {
     });
 });
 
+describe('astral weave jewel, motion and celebrations', () => {
+    it('sets the jewel outside a solo card, then restores it in an open centre', () => {
+        const { world } = makeWorld();
+        const layout = fallbackLayout(1920, 1080);
+        const seat = world.shared.uSeat.value;
+        expect(seat.x).toBe(0);
+        world.setLayout({ ...layout, cardCount: 1 });
+        run(world, 0.1);
+        const x = 0.5 + (world.loom.cx + seat.x * world.loom.radius) / world.aspect;
+        expect(x).toBeGreaterThan(0.06);
+        expect(x).toBeLessThan(layout.cards[0].x0 - 0.06);
+        expect(world.heart.mesh.position.x).toBe(seat.x);
+        world.seatHeart(null);
+        expect(seat.toArray()).toEqual([0, 0, 1]);
+        world.dispose();
+    });
+
+    it('turns the two funnels into the long axis of a phone and keeps the reduced-motion pose bounded', () => {
+        const { world } = makeWorld();
+        world.setLayout(null, 390 / 844);
+        world.setReducedMotion(true);
+        run(world, 0.4);
+        const { uSpin, uMotion, uDrift } = world.shared;
+        expect(Math.abs(Math.cos(uSpin.value))).toBeLessThan(0.15);
+        expect(uMotion.value).toBe(0);
+        expect(uDrift.value.toArray().every((n) => Math.abs(n) <= 0.3)).toBe(true);
+        world.setReducedMotion(false);
+        const first = uDrift.value.clone();
+        run(world, 11, 30);
+        expect(first.distanceTo(uDrift.value)).toBeGreaterThan(0.3);
+        expect(uMotion.value).toBe(1);
+        world.dispose();
+    });
+
+    it.each(['Minimal', 'High'])('protects the pearl iris through a simultaneous level-up on %s', (quality) => {
+        const { world } = makeWorld(quality);
+        const { geometry } = world.corona.mesh;
+        expect(geometry.instanceCount).toBe(0);
+        world.clear({ lines: 4, rows: [16, 17, 18, 19] });
+        const quad = geometry.instanceCount;
+        expect(quad).toBeGreaterThan(0);
+        run(world, 0.35);
+        world.crownClear();
+        const crown = geometry.instanceCount;
+        expect(crown).toBeGreaterThan(quad);
+        world.levelUp(2);
+        run(world, 1);
+        expect(geometry.instanceCount).toBe(crown);
+        expect(world.shared.uPearl.value).toBe(1);
+        run(world, 5);
+        expect(world.shared.uPearl.value).toBe(0);
+        expect(geometry.instanceCount).toBe(0);
+        world.milestone('victory');
+        run(world, 0.4);
+        expect(geometry.instanceCount).toBeGreaterThan(crown);
+        expect(geometry.instanceCount).toBeLessThanOrEqual(geometry.getAttribute('aThread').count);
+        world.resetSession();
+        expect(geometry.instanceCount).toBe(0);
+        expect(world.timers.length).toBe(0);
+        world.dispose();
+    });
+
+    it('tears a broken chain once, keeping a session reset silent', () => {
+        const { world } = makeWorld();
+        const { geometry } = world.eventThreads.mesh;
+        world.setCombo(4);
+        run(world, 3);
+        expect(geometry.instanceCount).toBe(0);
+        world.setCombo(0);
+        run(world, 0.2);
+        const broken = geometry.instanceCount;
+        expect(broken).toBeGreaterThan(0);
+        world.setCombo(0);
+        run(world, 0.1);
+        expect(geometry.instanceCount).toBe(broken);
+        world.setCombo(5);
+        world.resetSession();
+        run(world, 0.1);
+        expect(geometry.instanceCount).toBe(0);
+        world.dispose();
+    });
+});
+
 describe('astral weave world: robustness', () => {
     it('saturates under an event storm and stays finite', () => {
         const { world } = makeWorld('High');

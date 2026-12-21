@@ -11,6 +11,9 @@ A second pass (2026-10-21, `feature/astral-weave-atmosphere`) lit the sky: see
 The November audit includes matched frames, the event sheet and two captures from a live
 solo game. [November 26, 2026](#november-26-2026)
 
+The [December 21, 2026 audit](#december-21-2026) covers the new cut stone, the evolving sky,
+the solo layout and all 23 gameplay cues.
+
 ## The picture
 
 A monumental hoop hangs in a river of nebula with the gameplay card at its heart. The hoop is
@@ -302,3 +305,92 @@ All three medians tracked the cap. The longest intervals were 99.8 ms and 37.9 m
 and 233.3 ms on Low. GPU timestamps sampled only 15 and 16 frames in the High runs. The
 interval measurements establish typical pacing on this setup and leave the causes of the long
 frames unresolved.
+
+## December 21, 2026
+
+### What the audit found
+
+The pink and cyan funnels were already distinctive. Their chord geometry also gives the player
+direct control over the figure through level, combo and line clears. The biggest problem showed
+up in solo play. The well covered the jewel, the queue obscured some of the dial and the score
+panel could hide most of the cyan cusp. In portrait, the short axis cropped both funnels.
+
+The cable highlights sometimes broke into specks. The shader was testing an interpolated strand
+number as an exact integer. The dial marks and lozenges also blended into the surrounding
+threads. The background had five palettes, but the folds of the weave, the stars and the cloud
+edges changed little between shifts. The strongest clears shared a gold wash. A broken chain
+had no stroke of its own.
+
+| Before | After |
+| --- | --- |
+| ![Original open loom](astral-weave-captures/december-before.webp) | ![Revised open loom](astral-weave-captures/december-after.webp) |
+
+Both frames use the High playground at 1280 × 720, at 18 seconds. Reproduce the right frame
+with `playground.html?effect=astral-weave&t=18&hud=0&maxFps=30`.
+
+### Light, motion and composition
+
+- The stone is a closed Blender hull of 34 vertices and 64 triangles. The small cut lives in
+  the theme module. Each facet catches two lights, a moving reflection and a bright girdle.
+  The orbit wires and their lights move with the stone. The dial carries the stone to the
+  left when a solo board covers the centre and there is room. Portrait framing turns the
+  funnels upright and uses the free strip above the well where available.
+- Rounded strand indices keep the major cables continuous. Narrow travelling highlights
+  pick out the folded silk against the darker crossings. The gimbals tilt at different rates.
+  Gold and silver rims catch the light around engraved marks and quartered diamonds.
+- Independent clocks vary the fold, twist and sheen within each of the five existing sky
+  moods. The cloud edges curl and brighten, star layers drift at different depths and
+  occasional shooting stars use the existing star draw. Levels still advance the palette
+  and change the number of petals. Chain heat still comes from play.
+- The solo board has a dark indigo ground with cool edges, a brighter first preview and a
+  warm score. Pieces retain their separate colours. The same rendered scene supplies the
+  picker disc and the Odyssey passage colours.
+
+![Solo after three hard drops](astral-weave-captures/december-solo.webp)
+
+### Event choreography
+
+Locks tug a thread and hard drops leave a falling hook. One, two and three lines draw bows,
+crossed blades and a fan of three points. Quads fold the loom into a gold iris. A spin curls
+on one side and a twist clear answers on both. Links build with a combo and part on a break.
+Back-to-back clears add a double helix. Cascades step down the sides in waves.
+
+Levels grow feathered plumes. A goal unfurls five petals, victory opens wings and a perfect
+clear lights a two-colour compass over the gold iris. These large moments share one instanced
+set of outer loops, idle at zero instances. A perfect clear takes priority over smaller
+flourishes. When its verdict arrives late, the earlier fans fade over 0.62 seconds.
+
+Incoming attacks point inward, counters tie a knot and outgoing attacks sweep away. The
+round balance, top-out break, respawn sprout and the loose ends of a finished run have
+separate silhouettes. The same pool serves the whole set. Tests distinguish the 23 shapes
+by position, curve and axes alone on both Minimal and High.
+
+[Open the full event sheet](astral-weave-captures/december-events.webp). The dark masks
+in these playground frames mark the board and score panel.
+
+![All 23 cues at gameplay scale](astral-weave-captures/december-events.webp)
+
+The next frame uses the running solo UI. A test sent a quad cue to the theme director, then
+a perfect-clear cue 360 ms later. This checks overlapping effects without changing the stack
+or score. [Portrait placement](astral-weave-captures/december-portrait.webp) uses the playground.
+
+![Delayed perfect-clear cue in live solo play](astral-weave-captures/december-perfect.webp)
+
+### Verification and timing
+
+The 23 playground cues ran at 848 × 480 on both WebGPU and WebGL2 without console warnings or
+errors. Additional checks included a 390 × 844 phone viewport, Minimal quality, reduced motion,
+all five sky moods and solo play at 1440 × 900 on both renderers. Chrome on Windows warned that
+it ignored the WebGPU adapter power preference in the full game.
+
+The moving playground demo ran in Chrome on NVIDIA Blackwell with WebGPU at 1280 × 720
+for 12.5 seconds per sample, capped at 30 fps. Intervals include the cap.
+
+| Run | Intervals | Median interval | 95th percentile interval | Longest interval | 95th percentile CPU work | Estimated GPU memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original High | 359 | 34.2 ms | 38.1 ms | 73.7 ms | 2.1 ms | 26.40 MB |
+| Revised High | 358 | 34.7 ms | 37.9 ms | 41.8 ms | 3.5 ms | 26.44 MB |
+| Revised Low | 362 | 34.3 ms | 36.9 ms | 38.8 ms | 1.9 ms | 21.80 MB |
+
+Typical intervals stayed close to the cap. CPU work was higher in the revised High sample.
+The profiler returned no GPU timestamps. These short runs establish local capped pacing only.

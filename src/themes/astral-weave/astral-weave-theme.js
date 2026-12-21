@@ -516,7 +516,7 @@ export default class AstralWeaveTheme extends BaseTheme {
         if (rects) {
             ls.applied = rects;
             this.world?.setLayout(rects);
-        }
+        } else this.world?.seatHeart(null);
         ls.live = Boolean(rects);
     }
 

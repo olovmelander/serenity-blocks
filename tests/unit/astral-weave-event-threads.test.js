@@ -47,6 +47,22 @@ describe('astral weave event embroidery', () => {
         threads.dispose();
     });
 
+    it('fades out the old fans as a delayed perfect clear opens', () => {
+        const threads = embroidery();
+        const { geometry } = threads.mesh;
+        threads.perfect(0);
+        threads.update(0, false);
+        const compass = geometry.instanceCount;
+        threads.reset();
+        threads.clear(0, { lines: 4, cascade: 1 }, 0);
+        threads.perfect(0.36);
+        threads.update(0.4, false);
+        expect(geometry.instanceCount).toBeGreaterThan(compass);
+        threads.update(1.48, false);
+        expect(geometry.instanceCount).toBe(compass);
+        threads.dispose();
+    });
+
     it('seats tall-screen ornaments in the uncovered strips above and below the board', () => {
         const threads = embroidery('Low');
         const aspect = 390 / 844;
@@ -81,27 +97,43 @@ describe('astral weave event embroidery', () => {
         threads.dispose();
     });
 
-    it('draws five different milestone silhouettes from the same compact pool, then clears them', () => {
-        const threads = embroidery('Minimal');
+    it.each(['Minimal', 'High'])('distinguishes all 23 event silhouettes without colour on %s', (quality) => {
+        const threads = embroidery(quality);
         const { geometry } = threads.mesh;
         const pose = geometry.getAttribute('aStitchPose');
         const silhouettes = new Set();
-        for (const kind of ['goal', 'victory', 'round', 'topout', 'respawn']) {
-            threads.milestone(0, kind);
-            threads.update(0.8, false);
+        const cues = [
+            () => threads.lock(0, 0.3, 0, false),
+            () => threads.lock(0, 0.3, 0, true),
+            ...[1, 2, 3, 4].map((lines) => () => threads.clear(0, { lines, cascade: 1 }, 0)),
+            () => threads.spin(0),
+            () => threads.clear(0, { lines: 2, twist: true, cascade: 1 }, 0),
+            () => threads.b2b(0),
+            () => threads.combo(0, 4),
+            () => threads.breakChain(0),
+            () => threads.clear(0, { lines: 1, cascade: 3 }, 0),
+            () => threads.perfect(0),
+            () => threads.levelUp(0),
+            ...['incoming', 'counter', 'outgoing'].map((kind) => () => threads.garbage(0, kind, 3)),
+            () => threads.end(0),
+            ...['goal', 'victory', 'round', 'topout', 'respawn'].map((kind) => () => threads.milestone(0, kind)),
+        ];
+        for (const play of cues) {
+            play();
+            threads.update(0.25, false);
             expect(geometry.instanceCount).toBeGreaterThan(0);
             expect(geometry.instanceCount).toBeLessThanOrEqual(pose.count);
             const silhouette = Array.from({ length: geometry.instanceCount }, (_, i) => {
                 const offset = i * pose.data.stride;
                 // Position, curve and axes retain each silhouette even without its colour or light.
-                return Array.from(pose.data.array.slice(offset, offset + 8));
+                return [0, 1, 3, 4, 5, 6, 7].map((k) => pose.data.array[offset + k]);
             });
             silhouettes.add(JSON.stringify(silhouette));
             threads.update(5, false);
             expect(geometry.instanceCount).toBe(0);
             threads.reset();
         }
-        expect(silhouettes.size).toBe(5);
+        expect(silhouettes.size).toBe(23);
         threads.dispose();
     });
 });
