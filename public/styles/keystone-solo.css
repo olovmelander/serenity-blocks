@@ -1793,6 +1793,51 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     font: 700 11px / 1.2 var(--sb-font-text);
 }
 
+/* Geode. Amethyst glass and a fine seam of chalcedony. Keep the centre
+   opaque enough to read a ghost piece against the brightest clear. */
+:where(body:has(#geode-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffdaac;
+    --sp-hue-rgb: 255, 218, 172;
+    --sp-wall: #bc87ee;
+    --sp-wall-glow: rgb(200 118 255 / 27%);
+    --sb-world-label: #e4c4fc;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(168deg, #1a0e30ed, #100c20f5 34%, #0c0819f7 76%, #180c29f5);
+        box-shadow: inset 0 0 26px rgb(161 104 233 / 9%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(150deg, #31193df5, #150d29f7 70%);
+        border-color: #e5bcff78;
+        opacity: 0.94;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffdaa8;
+        box-shadow: inset 0 0 12px #fb945021, 0 0 13px #ffae633d;
+    }
+
+    & .single-player-stats-bar {
+        border-color: #e8bfff6b;
+        background:
+            linear-gradient(90deg, transparent, #cd92ff 25%, #ffdbab 70%, transparent) top / 96% 1px no-repeat,
+            linear-gradient(118deg, transparent 78%, #c98bff0b 78% 88%, transparent 88%),
+            radial-gradient(ellipse at 100% 0, #ef6caa24, transparent 58%),
+            linear-gradient(147deg, #221237f6, #120e27fa 70%, #271132f5);
+
+        &::before {
+            background: linear-gradient(#ffd7a3, #fa81bf 41%, #a478ed 76%, #815ae2);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #9866f5, #fd80c5 61%, #ffdc9c);
+        }
+    }
+}
+
 /* Cut blue ice on the wall, moon silver on the queue and score ledger. */
 :where(body:has(#ice-temple-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

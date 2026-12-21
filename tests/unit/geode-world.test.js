@@ -2648,6 +2648,70 @@ describe('geode world: combos and levels', () => {
     });
 });
 
+describe('geode world: reflected light', () => {
+    it('sweeps the side light independently of the palette and rests under reduced motion', () => {
+        const { world, camera } = makeWorld();
+        const start = world.u.key.value.clone();
+        run(world, camera, 5, 10);
+        expect(world.u.key.value.length()).toBeCloseTo(1, 8);
+        expect(world.u.key.value.distanceTo(start)).toBeGreaterThan(0.2);
+        world.seek(10);
+        world.update({ time: 10, delta: 0 }, camera);
+        expect(world.u.key.value).toEqual(start);
+        world.setReducedMotion(true);
+        run(world, camera, 1, 1);
+        const still = world.u.key.value.clone();
+        run(world, camera, 20, 20);
+        expect(world.u.key.value).toEqual(still);
+        expect(world.u.iris.value).toBe(0);
+        world.dispose();
+    });
+
+    it.each(['Minimal', 'High'])('distinguishes overlapping cues and retires them on %s', (quality) => {
+        const { world, camera } = makeWorld(quality);
+        const { geometry } = world.trails;
+        const buffer = geometry.getAttribute('aArc').data;
+        const cues = [
+            () => world.onLock({ u: 0.3, hardDrop: true }),
+            ...[1, 2, 3, 4].map((lines) => () => world.onClear({ lines })),
+            () => world.onClear({ lines: 2, twist: true }),
+            () => world.onClear({ lines: 1, cascade: 3 }),
+            () => world.onClear({ lines: 4, b2b: true }),
+            () => world.onClear({ lines: 4, perfect: true }),
+            () => world.onPerfect(),
+            () => world.onSpin(),
+            () => world.levelUp(2),
+            () => world.onCombo(4),
+            () => world.onGameOver(),
+        ];
+        const shapes = new Set();
+        for (const fire of cues) {
+            world.seek(10);
+            fire();
+            expect(geometry.instanceCount).toBeGreaterThan(1);
+            const paths = [];
+            for (let i = 0; i < geometry.instanceCount; i++) {
+                paths.push(...buffer.array.slice(i * buffer.stride, i * buffer.stride + 4));
+            }
+            shapes.add(paths.join(','));
+        }
+        expect(shapes.size).toBe(cues.length);
+        for (let i = 0; i < 10; i++) world.onClear({ lines: 4, perfect: true, b2b: true });
+        expect(geometry.instanceCount).toBe(buffer.count);
+        expect(buffer.array.every(Number.isFinite)).toBe(true);
+        run(world, camera, 5, 20);
+        expect(geometry.instanceCount).toBe(1);
+        expect(buffer.array.every((v) => v === 0)).toBe(true);
+        world.onCombo(4);
+        world.onCombo(0);
+        expect(geometry.instanceCount).toBe(12);
+        world.setReducedMotion(true);
+        for (const fire of cues) fire();
+        expect(buffer.array.every((v) => v === 0)).toBe(true);
+        world.dispose();
+    });
+});
+
 describe('geode world: reduced motion', () => {
     it('stills the camera and shortens a spark\'s flight, and keeps the feedback', () => {
         const calm = makeWorld('Low', { reduced: true });
@@ -3160,7 +3224,13 @@ describe('geode world: time', () => {
         expect(world.getState().surge).toBeLessThan(1e-6);
         // Its colours are the clock's and nothing an event left behind.
         expect(mineralDrift(world.time)).toBeGreaterThan(0.2);
-        expectHue(world.u.heart.value, paletteAt(mineralDrift(world.time)).heart);
+        // The air can be mid-transition here. Compare to an unplayed world
+        // at the same instant, including the air's contribution to the heart.
+        const idle = makeWorld('Low');
+        idle.world.seek(world.time);
+        idle.world.update({ time: world.time, delta: 0 }, idle.camera);
+        expectHue(world.u.heart.value, idle.world.u.heart.value.toArray());
+        idle.world.dispose();
         expectPalette(world, mineralDrift(world.time));
         // The dust is back to its resting pace.
         const { drift } = world;
