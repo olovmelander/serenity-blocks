@@ -13,7 +13,7 @@
  *   combo=<n>                hold a combo of n (the nucleus's charge)
  *   level=<n>                level n's step on top of the clock's palette
  *   locks=<n>                before anything else, play n locks (the galaxy holding their light)
- *   event=lock|drop|clear|quad|twist|perfect|levelUp   fire a gameplay event...
+ *   event=lock|drop|clear|quad|twist|perfect|levelUp|cascade|break   fire a gameplay event...
  *   event=spin|b2b|crown|over|dawn|happen              ...a twist that clears nothing, a
  *                            back-to-back four lines, a late perfect clear's crown, a run's end, the
  *                            next run's start after one, or something the galaxy does by itself
@@ -65,6 +65,11 @@ function mountBoardOverlay(withHud) {
         'transform:translate(-50%, -50%)', 'background:rgba(21,26,35,0.866)',
         'border:1px solid rgba(139,92,246,0.45)', 'border-radius:20px',
     ].join(';');
+    if (window.innerWidth / window.innerHeight < 0.88) {
+        // The phone's live queue sits at the top of the card. Leave room below
+        // for its horizontal score strip, as in the actual solo layout.
+        card.style.cssText += ';top:64px;transform:translateX(-50%);width:min(80vw, (100vh - 220px) / 2);height:calc(100vh - 158px)';
+    }
     const board = document.createElement('div');
     board.id = 'single-player-game-canvas';
     board.style.cssText = [
@@ -72,6 +77,9 @@ function mountBoardOverlay(withHud) {
         'transform:translateX(-50%)', 'border:1px solid rgba(255,255,255,0.08)',
     ].join(';');
     card.append(board);
+    if (window.innerWidth / window.innerHeight < 0.88) {
+        board.style.cssText += ';width:100%;height:calc(100% - 62px);bottom:0';
+    }
     root.append(card);
     if (withHud) {
         const hud = document.createElement('div');
@@ -82,6 +90,9 @@ function mountBoardOverlay(withHud) {
             'width:140px',
             'background:rgba(14,11,26,0.8)', 'border:1px solid rgba(150,110,255,0.25)', 'border-radius:10px',
         ].join(';');
+        if (window.innerWidth / window.innerHeight < 0.88) {
+            hud.style.cssText += ';top:auto;bottom:22px;left:10%;width:80%;height:56px';
+        }
         root.append(hud);
     }
     document.body.appendChild(root);
@@ -205,6 +216,8 @@ export function create({
                 rows: [row, row - 1], u, hardDrop: true, color: eventColor,
             });
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
+        else if (eventName === 'cascade') world.onClear({ rows: bottom(lines), lines, cascade: 3 });
+        else if (eventName === 'break') world.onCombo(0);
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
         else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
         else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
@@ -226,6 +239,7 @@ export function create({
         world.seek(start);
         if (level > 1) world.levelUp(level, { silent: true });
         if (holdCombo > 0) world.onCombo(holdCombo);
+        if (eventName === 'break') world.onCombo(4);
         frame(start, 0);
         // Locks played before the event: the galaxy holding their light.
         let cursor = start;
@@ -241,6 +255,11 @@ export function create({
             });
         }
         const eventTime = eventName ? time - eventAge : time;
+        if (eventName === 'break') {
+            stepTo(cursor, eventTime - 2, 0.1);
+            world.onClear({ rows: [19], lines: 1, combo: 4 });
+            cursor = eventTime - 2;
+        }
         if (eventTime > cursor) stepTo(cursor, eventTime, 0.1);
         if (eventName === 'dawn') {
             // A run ended long enough ago for the dusk to settle; the next one starts now.

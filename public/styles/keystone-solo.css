@@ -108,6 +108,53 @@
     --sp-wall: #ab6adc;
 }
 
+/* Galaxy. The gold of the nucleus picks out the next piece. Keep the blue and
+   pink light on the rim, clear of the ghost and the stack even during a nova. */
+body:has(#galaxy-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda95;
+    --sp-hue-rgb: 255, 218, 149;
+    --sp-wall: #8eaeff;
+    --sp-wall-glow: rgb(122 153 255 / 28%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(165deg, #121535dc, #090c21f2 54%, #17102af0);
+        box-shadow: inset 0 0 26px rgb(124 140 255 / 11%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: rgb(166 180 255 / 56%);
+        background: linear-gradient(150deg, #282047, #10132e 78%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffda95;
+        box-shadow: 0 0 13px rgb(255 181 92 / 29%);
+    }
+
+    & .single-player-stats-bar {
+        --sb-world-label: #c8d4ff;
+        border-color: rgb(172 176 255 / 52%);
+        background:
+            linear-gradient(90deg, transparent, #ffca88 24%, #ff95cd 56%, #80bcff 82%, transparent) top / 94% 1px no-repeat,
+            radial-gradient(ellipse at 102% 3%, #a6388954, transparent 53%),
+            linear-gradient(155deg, #20204cfa, #0b1027fa 72%, #151633fa);
+
+        &::before {
+            background: linear-gradient(#ffe1a4, #ff9acf 42%, #aba5ff 75%, #81d8ff);
+        }
+
+        & .stat-score .single-player-stat-value {
+            color: #ffe4ab;
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #7bccff, #b491ff 38%, #ff8ac6 68%, #ffda95);
+        }
+    }
+}
+
 /* Nimbus Veil. Keep the well dark through the changes of daylight.
    The rim and level meter pick up the colors along the horizon. */
 body:has(#nimbus-veil-theme.active) .single-player-stage[data-board='well']:not(:where(

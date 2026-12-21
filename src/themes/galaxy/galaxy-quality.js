@@ -12,7 +12,7 @@
  * meteors      shooting-star pool
  * giants       foreground stars with diffraction spikes
  * skyLayers    lattices of faint stars on the dome
- * skyNebula    lit clouds on the dome (two fetches)
+ * skyNebula    folded, rim-lit clouds on the dome (Minimal has a one-read silhouette)
  * deepField    the far galaxies sprinkled over the dome
  */
 export const QUALITY = Object.freeze({
