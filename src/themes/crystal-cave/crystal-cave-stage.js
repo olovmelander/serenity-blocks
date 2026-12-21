@@ -45,6 +45,12 @@ export function readCrystalCaveBoardRect(doc = globalThis.document, win = global
             y1: Math.max(rect.y1, next.y1),
         } : next;
     });
+    // Measure with the board, never in the render loop. The live score includes
+    // speed and level progress and can be taller than the preview's score.
+    const stats = doc.querySelector?.('.single-player-stats-bar');
+    const box = stats?.getBoundingClientRect?.();
+    if (rect && box?.width > 8 && box.height > 8 && box.left / width >= rect.x1 - 0.002
+        && box.left < width && box.bottom > 0) rect.scoreBottom = clamp01(box.bottom / height);
     return rect;
 }
 
@@ -66,6 +72,7 @@ export class CrystalCaveStage {
         const valid = rect && [rect.x0, rect.x1, rect.y0, rect.y1].every(Number.isFinite)
             && rect.x1 - rect.x0 > 0.04 && rect.y1 - rect.y0 > 0.1;
         const next = valid ? rect : CRYSTAL_CAVE_DEFAULT_BOARD;
+        this.scoreBottom = Number.isFinite(next.scoreBottom) ? clamp01(next.scoreBottom) : 0;
         this.board = {
             x0: clamp01(next.x0), x1: clamp01(next.x1), y0: clamp01(next.y0), y1: clamp01(next.y1),
         };

@@ -88,7 +88,7 @@ export function createCaveRock({
         const depthBelow = max(float(poolLevel).sub(point.y), 0).toVar();
         const damp = smoothstep(poolLevel + 2.6, poolLevel + 0.1, point.y).toVar();
         const steep = float(1).sub(smoothstep(0.5, 0.85, abs(surface.y))).toVar();
-        const slate = mix(vec3(0.2, 0.2, 0.26), vec3(0.36, 0.33, 0.37), coarse.r);
+        const slate = mix(vec3(0.074, 0.092, 0.17), vec3(0.31, 0.3, 0.39), coarse.r);
         const warm = mix(slate, vec3(0.4, 0.31, 0.27), smoothstep(0.55, 0.85, coarse.a).mul(0.55));
         const albedo = warm.mul(bedding.mul(0.5).add(0.62)).mul(fine.g.mul(0.35).add(0.8))
             .mul(mix(float(1), float(0.5), damp)).toVar();
@@ -174,14 +174,22 @@ export function createCaveRock({
         const gloss = pow(max(dot(shaped, halfway), 0), mix(float(22), float(70), damp)).mul(wet);
         const fleck = smoothstep(0.86, 0.97, texture(light.noise, point.xy.add(point.z.mul(0.7)).mul(0.9)
             .add(view.xy.mul(0.55))).b).mul(smoothstep(0.25, 1.2, length(irradiance)));
-        const colour = albedo.mul(lightColour)
+        // Spar beds catch raking light at different heights as the opening turns.
+        // Echo the travelling clear on the same inclusions, including above the player.
+        const sheet = light.shaftSlice(point).toVar();
+        const spar = seam.mul(deposit).add(vein.mul(0.52)).add(apron.mul(deposit).mul(0.16));
+        const mineral = mix(u.sheetTint, u.skyTint, 0.18)
+            .mul(sheet.mul(0.36).add(shell.mul(u.flashScale).mul(0.68)))
+            .mul(spar.add(fleck).add(gloss.mul(0.26))).mul(hollow);
+        const colour = albedo.mul(lightColour).add(mineral)
             .add(irradiance.mul(gloss.mul(0.9).add(fleck.mul(0.5)).add(vein.mul(0.12))).mul(hollow))
-            .add(controls.waveColor.mul(shell).mul(albedo).mul(0.35)).toVar();
+            .add(controls.waveColor.mul(shell).mul(albedo).mul(0.35))
+            .toVar();
 
         // ---- under the pool: water takes the red and the caustics dance -----------
         const sunk = smoothstep(0, 0.35, depthBelow);
         const absorbed = colour.mul(exp(vec3(0.95, 0.3, 0.24).mul(depthBelow).negate()));
-        const bedLight = vec3(0.045, 0.35, 0.38).add(light.focusedLight(point.xz).mul(1.6))
+        const bedLight = vec3(0.022, 0.21, 0.28).add(light.focusedLight(point.xz).mul(1.8))
             .mul(caustic.pow2().mul(0.65).add(0.055))
             .mul(exp(depthBelow.mul(-0.2)))
             .mul(albedo)

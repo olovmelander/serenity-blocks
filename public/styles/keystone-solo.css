@@ -932,14 +932,44 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     --sp-wall-glow: rgb(223 65 153 / 27%);
 }
 
-/* The pool's teal edge runs up the well; pale lilac quartz picks out the queue and score. */
-:where(body:has(#crystal-cave-theme.active)) .single-player-stage[data-board='well']:not(:where(
+/* Crystal Cave. Keep the well dark when the island behind it lights up. */
+body:has(#crystal-cave-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #d9c6ea;
-    --sp-hue-rgb: 217, 198, 234;
-    --sp-wall: #508e97;
-    --sp-wall-glow: rgb(90 187 185 / 24%);
+    --sp-hue: #dfcaff;
+    --sp-hue-rgb: 223, 202, 255;
+    --sp-wall: #ae8add;
+    --sp-wall-glow: rgb(173 116 245 / 22%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(168deg, #0b182cfa, #0b0b20f7 42%, #17102afc);
+        box-shadow: inset 12px 0 22px -18px #42e7f64a, inset -12px 0 22px -18px #d176ff59;
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: #b499e990;
+        background: linear-gradient(135deg, #293357, #111329 42%, #231535);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #95fff6;
+        box-shadow: inset 0 0 12px #61f5ff24, 0 0 10px #5feaff42;
+    }
+
+    & .single-player-stats-bar {
+        border-color: #cca3ff80;
+        background:
+            linear-gradient(119deg, #87fcff10 14%, transparent 14.5% 23%, #bb71ff10 23.5% 40%, transparent 40.5%),
+            linear-gradient(155deg, #12223bf9, #110e27fc 57%, #28133bf9);
+
+        &::before {
+            background: linear-gradient(#95fff6, #a69bff 46%, #ff95cc 75%, #ffcd87);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #5cecea, #ba8aff 50%, #ff91bb 82%, #ffe390);
+        }
+    }
 }
 
 /* Firelight along the basalt well, pale brass on the queue and ledger. */

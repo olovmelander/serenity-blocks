@@ -6,11 +6,11 @@
  * tetromino share a family's index), but the colour each family wears comes from the vein the
  * cave is showing, and the veins turn like a geode's minerals: the rainbow vein the cave opens
  * in, an amethyst heart of violets and rose, an ice hall of blues and pale lavender, an emerald
- * vein with blue topaz and heliodor gold, and a fire opal of rubies, tangerines and citrine.
+ * vein with blue topaz and heliodor gold, fire opal, and a watermelon tourmaline.
  *
  * They turn on a clock of their own, slower than the hours above the cave (crystal-cave-hours.js),
  * so the stones and the light come round in ever new pairings (the two meet again only after
- * twenty-odd minutes); every level is one vein on, as it is one hour on. Each family's colour
+ * many changes of light). Every level is one vein on, as it is one hour on. Each family's colour
  * melts the short way round the colour wheel (shared/mood-clock.js), and the order of the veins
  * keeps every family's walk short: violets go to blues, blues to greens, greens through gold to
  * fire.
@@ -21,10 +21,10 @@
 import { meltColour, moodDrift, wheelAt } from '../shared/mood-clock.js';
 import { srgb } from './crystal-cave-hours.js';
 
-/** Seconds from one vein to the next: slower than the hours (100 s), so their pairings drift. */
-export const CRYSTAL_CAVE_VEIN_SECONDS = 130;
+/** Six mineral palettes move at a different pace to the five hours. */
+export const CRYSTAL_CAVE_VEIN_SECONDS = 107;
 /** The share of its period a vein rests, pure, before its stones begin to turn. */
-export const CRYSTAL_CAVE_VEIN_HOLD = 0.4;
+export const CRYSTAL_CAVE_VEIN_HOLD = 0.34;
 
 /**
  * The veins, in the order the clock turns them: a name and the five families' colours, written
@@ -37,6 +37,7 @@ export const CRYSTAL_CAVE_VEIN_HEX = Object.freeze([
     { name: 'ice hall', gems: [0x7fe6ff, 0xb69eff, 0x478bff, 0xa3d9ff, 0x94e4ff] },
     { name: 'emerald vein', gems: [0x42eb96, 0x66ccff, 0x45e6e0, 0x60f07d, 0xffe561] },
     { name: 'fire opal', gems: [0xffc847, 0xff527d, 0xff7247, 0xffa04d, 0xffdf9e] },
+    { name: 'watermelon tourmaline', gems: [0xff5682, 0x31f4bb, 0xf073dc, 0xffb594, 0x92ffdc] },
 ].map((vein) => Object.freeze({ name: vein.name, gems: Object.freeze(vein.gems) })));
 
 /** The veins in the cave's linear working space. */
