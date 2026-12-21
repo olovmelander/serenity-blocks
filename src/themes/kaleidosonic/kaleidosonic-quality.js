@@ -1,6 +1,7 @@
 /**
  * Kaleidosonic — content tiers. Every tier keeps the whole picture and every event.
  *
+ * motes, fragments   ambient lights and the maximum number of sparks per live strike
  * steps        march budget of a view ray through the temple
  * folds        most inversions the net is drawn through (the trance grows the temple finer up to this)
  * strikes      most locks' wavefronts ringing at once (the newest are kept)
@@ -19,6 +20,8 @@
 export const QUALITY = Object.freeze({
     Minimal: Object.freeze({
         steps: 34,
+        motes: 150,
+        fragments: 14,
         folds: 3,
         strikes: 6,
         jewelCells: 5,
@@ -33,6 +36,8 @@ export const QUALITY = Object.freeze({
     }),
     Low: Object.freeze({
         steps: 46,
+        motes: 230,
+        fragments: 18,
         folds: 4,
         strikes: 8,
         jewelCells: 6,
@@ -47,6 +52,8 @@ export const QUALITY = Object.freeze({
     }),
     Medium: Object.freeze({
         steps: 66,
+        motes: 380,
+        fragments: 24,
         folds: 5,
         strikes: 10,
         jewelCells: 8,
@@ -61,6 +68,8 @@ export const QUALITY = Object.freeze({
     }),
     High: Object.freeze({
         steps: 96,
+        motes: 620,
+        fragments: 32,
         folds: 5,
         strikes: 12,
         jewelCells: 10,
@@ -75,6 +84,8 @@ export const QUALITY = Object.freeze({
     }),
     Ultra: Object.freeze({
         steps: 120,
+        motes: 830,
+        fragments: 40,
         folds: 5,
         strikes: 12,
         jewelCells: 10,
@@ -89,6 +100,8 @@ export const QUALITY = Object.freeze({
     }),
     Extreme: Object.freeze({
         steps: 150,
+        motes: 1080,
+        fragments: 52,
         folds: 5,
         strikes: 12,
         jewelCells: 12,

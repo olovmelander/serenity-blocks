@@ -233,6 +233,39 @@ describe('KaleidosonicWorld build', () => {
         }, quality);
     });
 
+    it.each(['Minimal', 'High', 'Extreme'])('keeps sparks stable within the %s strike budget', (quality) => {
+        withWorld((w) => {
+            const { world } = w;
+            const { glints, mesh } = world.parts.temple;
+            const { geometry } = glints.mesh;
+            const { motes, fragments, strikes } = world.tier;
+            const seeds = geometry.getAttribute('ksSeed');
+            const corona = mesh.getObjectByName('KaleidosonicCorona');
+            expect(seeds.count).toBe(motes + fragments * strikes);
+            expect(geometry.instanceCount).toBe(motes);
+            // Both transparent layers must respect the temple's retained field.
+            expect(corona.material.blendSrc).toBe(THREE.DstAlphaFactor);
+            for (const layer of [corona, glints.mesh]) {
+                expect(layer.material.depthTest).toBe(true);
+                expect(layer.material.depthWrite).toBe(false);
+                expect(layer.renderOrder).toBeGreaterThan(mesh.renderOrder);
+            }
+            begin(w);
+            for (let i = 0; i < STRIKES + 2; i++) world.onLock({ u: i / 16, hardDrop: true });
+            stepTo(w, START + 0.1);
+            glints.update();
+            expect(geometry.instanceCount).toBe(seeds.count);
+            // The same xyz seeds in every slot. The last component addresses the packed table.
+            const last = motes + (strikes - 1) * fragments;
+            expect(new THREE.Vector3().fromBufferAttribute(seeds, last))
+                .toEqual(new THREE.Vector3().fromBufferAttribute(seeds, motes));
+            expect(seeds.getW(last)).toBe(strikes - 1);
+            stepTo(w, START + TIMING.strike + 0.5);
+            glints.update();
+            expect(geometry.instanceCount).toBe(motes);
+        }, quality);
+    });
+
     it('shows only the parts a capture asks for, and all of them again', () => {
         withWorld(({ world }) => {
             world.showOnlyParts([]);
@@ -508,7 +541,8 @@ describe('KaleidosonicWorld: clears sound harmonics and refold the temple', () =
                 expect(figure(() => world.onClear({ lines, combo: 8 }))).toEqual([lines]);
             }
             expect(figure(() => world.onClear({ lines: 2, cascade: 3 }))).toEqual([CHIME.cascade]);
-            expect(figure(() => world.onClear({ lines: 0, twist: true }))).toEqual([CHIME.twist]);
+            expect(figure(() => world.onClear({ lines: 0, twist: true }))).toEqual([CHIME.spin]);
+            expect(figure(() => world.onClear({ lines: 4, perfect: true }))).toEqual([CHIME.perfect]);
             expect(figure(() => world.onClear({ lines: 2, twist: true, b2b: true })))
                 .toEqual([CHIME.twist, CHIME.answer]);
             expect(figure(() => world.onClear({ lines: 0, perfect: true, crown: true }))).toEqual([CHIME.crown]);
@@ -1129,6 +1163,34 @@ describe('KaleidosonicWorld: the composition round the card', () => {
         }, 'Minimal', frame);
     });
 
+    it('uses the margins when the phone tray and the score strip fill the space above and below', () => {
+        withWorld((w) => {
+            const { world, camera } = w;
+            const card = {
+                x0: 0.1, x1: 0.9, y0: 0.076, y1: 0.89,
+            };
+            const hud = { ...card, y0: 0.904, y1: 0.974 };
+            world.setLayout({
+                cards: [card], cardCount: 1, hud, boards: [],
+            }, 390 / 844);
+            for (const column of [0.1, 0.9]) {
+                const site = world.sitePoint(column, 19);
+                expect(site.y).toBeLessThan(hud.y0);
+                expect(column < 0.5 ? site.x < card.x0 : site.x > card.x1).toBe(true);
+            }
+            const point = new THREE.Vector3();
+            for (let time = 0; time <= 84; time += 3) {
+                begin(w, time);
+                point.copy(world.heartWorld).project(camera);
+                const x = point.x * 0.5 + 0.5;
+                expect(x).toBeGreaterThan(0.022);
+                expect(x).toBeLessThan(card.x0 - 0.022);
+            }
+            world.setLayout(null, 390 / 844);
+            expect(world.heartScreen.x).toBeGreaterThan(0.4);
+        }, 'Minimal', [390 / 844, 390, 844]);
+    });
+
     it('draws the core smaller on a tall frame, where it hangs in the narrow strip above the card', () => {
         const radius = (frame) => withWorld(({ world }) => world.u.heart.value.w, 'Minimal', frame);
         expect(radius(FRAMES['phone 9:19.5'])).toBeLessThan(radius(FRAMES['16:9']));
@@ -1343,8 +1405,10 @@ describe('KaleidosonicWorld: determinism and state', () => {
         // Every `breath.mul(k)` / `pulse.mul(k)` in the temple's shader, and the bare phase itself
         // (the world's own sin(pulse)): k · PHASE_WRAP must be a whole number of turns, or the
         // wrap shows as a jump in that pattern.
-        const temple = new URL('../../src/themes/kaleidosonic/kaleidosonic-temple.js', import.meta.url);
-        const source = readFileSync(temple, 'utf8');
+        const source = ['temple', 'corona', 'glints'].map((name) => {
+            const file = new URL(`../../src/themes/kaleidosonic/kaleidosonic-${name}.js`, import.meta.url);
+            return readFileSync(file, 'utf8');
+        }).join('\n');
         const multiples = new Set([1]);
         for (const m of source.matchAll(/(?:breath|pulse)\.mul\(([\d.]+)\)/g)) multiples.add(Number(m[1]));
         expect(multiples.size).toBeGreaterThan(4);
@@ -1809,7 +1873,12 @@ describe('KaleidosonicWorld teardown', () => {
         world.onLock({
             u: 0.3, rows: [12], color: PIECE_COLORS[1], shape: 'T',
         });
-        const { geometry, material, lightMap } = world.parts.temple;
+        const {
+            geometry, material, lightMap, glints, mesh,
+        } = world.parts.temple;
+        const disposeSparks = vi.spyOn(glints.mesh.geometry, 'dispose');
+        const disposeGlints = vi.spyOn(glints.mesh.material, 'dispose');
+        const disposeCorona = vi.spyOn(mesh.getObjectByName('KaleidosonicCorona').material, 'dispose');
         const disposeGeometry = vi.spyOn(geometry, 'dispose');
         const disposeMaterial = vi.spyOn(material, 'dispose');
         const disposeMap = vi.spyOn(lightMap.target, 'dispose');
@@ -1817,6 +1886,9 @@ describe('KaleidosonicWorld teardown', () => {
         expect(() => world.dispose()).not.toThrow();
         expect(disposeGeometry).toHaveBeenCalledOnce();
         expect(disposeMaterial).toHaveBeenCalledOnce();
+        expect(disposeSparks).toHaveBeenCalledOnce();
+        expect(disposeGlints).toHaveBeenCalledOnce();
+        expect(disposeCorona).toHaveBeenCalledOnce();
         expect(disposeMap).toHaveBeenCalledOnce();
         expect(world.disposed).toBe(true);
         expect(world.root.parent).toBeNull();

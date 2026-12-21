@@ -39,7 +39,7 @@
  *             each light; a strike's flash in the mist
  *   air       fog toward the mood's haze
  *
- * Every pixel is opaque (alpha 1); the post tone-maps once.
+ * The march hands visibility to the corona in alpha. The corona restores opaque alpha for the post.
  *
  * The light map (kaleidosonic-light.js): how far the light reaches in every direction from the
  * jewels' place in the lattice (one map serves the core and every jewel), marched again only
@@ -57,9 +57,11 @@ import {
     mod, normalize, positionGeometry, screenCoordinate, screenSize, select, sign, sin, smoothstep, sqrt, tan, texture,
     uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
+import { createCorona } from './kaleidosonic-corona.js';
+import { createGlints } from './kaleidosonic-glints.js';
 import { MarchFields } from './kaleidosonic-fields.js';
 import {
-    BEAM_AXES, CHIME, HARMONIC_ROWS, MOOD_COLOURS, NET, STRIKE_ROWS, TAU, TEMPLE, createTempleField, createTempleTrap,
+    BEAM_AXES, HARMONIC_ROWS, MOOD_COLOURS, STRIKE_ROWS, TAU, TEMPLE, createTempleField, createTempleTrap,
     ksHash31, ksLensFold, moodColour,
 } from './kaleidosonic-tsl.js';
 import {
@@ -76,7 +78,7 @@ const VEIN_REST = 0.17;
  * A knot pearl's nodal figure: its circles' wavenumber (radians per radian from a string's hole) and
  * how far from its source a pearl still shows it (1/e, units).
  */
-const FIGURE_K = 15;
+const FIGURE_K = 9;
 const FIGURE_REACH = 1.1;
 /** The beads of light on a string: radians per unit of its length (five beads from knot to mid-thread). */
 const STRING_K = TAU * 5;
@@ -420,22 +422,26 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
         // Broad bands of coloured air give the far arches depth. Their elevation
         // bends across the hall and through the folded lens. Fog distance already
         // keeps this out of the near pearls' blacks.
-        const vault = rd.y.add(rd.x.mul(rd.z).mul(0.75)).add(sin(breath.mul(0.125)).mul(0.13));
-        const seam = vault.add(0.11).mul(4.3).toVar();
+        // Two crests of coloured mist drift across the far arches.
+        const skyLane = rd.y.add(rd.x.mul(rd.z).mul(0.84)).add(sin(breath.mul(0.125)).mul(0.16)).toVar();
+        const curl = sin(rd.x.mul(5.5).add(breath.mul(0.5)).add(rd.z.mul(2.1))).toVar();
+        const seam = skyLane.add(0.11).add(curl.mul(0.105)).mul(5.4).toVar();
         const afterglow = float(1).div(seam.mul(seam).add(1)).toVar();
-        const coolAir = mix(neonC1, neonC2, mk).mul(0.011);
-        const farColour = haze.mul(1.45).add(mix(coolAir, glowCol.mul(0.083), afterglow));
-        const airGlow = mix(farColour, vec3(0.005, 0.007, 0.024), sink).toVar();
+        const coolAir = mix(neonC1, neonC2, mk).mul(0.021);
+        const farColour = haze.mul(0.48).add(mix(coolAir.mul(0.23), glowCol.mul(0.19), afterglow))
+            .add(coolAir.mul(exp(abs(seam.add(1.75).sub(curl.mul(0.6))).mul(-1.3))));
+        const airGlow = mix(farColour, vec3(0.004, 0.008, 0.031), sink).toVar();
+
         If(hit.greaterThan(0.5), () => {
             const p = ro.add(rd.mul(t)).toVar();
             const e = max(t.mul(u.pixelAngle).mul(0.6), 2e-5);
             const k = vec2(1, -1);
-            const n = normalize(
-                k.xyy.mul(at(p.add(k.xyy.mul(e))))
-                    .add(k.yyx.mul(at(p.add(k.yyx.mul(e)))))
-                    .add(k.yxy.mul(at(p.add(k.yxy.mul(e)))))
-                    .add(k.xxx.mul(at(p.add(k.xxx.mul(e))))),
-            ).toVar();
+            const gradient = k.xyy.mul(at(p.add(k.xyy.mul(e))))
+                .add(k.yyx.mul(at(p.add(k.yyx.mul(e)))))
+                .add(k.yxy.mul(at(p.add(k.yxy.mul(e)))))
+                .add(k.xxx.mul(at(p.add(k.xxx.mul(e)))))
+                .toVar();
+            const n = gradient.div(max(length(gradient), 1e-8)).toVar();
             const occ = float(1).sub(used.div(steps)).toVar();
             const tap = at(p.add(n.mul(AO_TAP)));
             const ao = clamp(tap.div(AO_TAP), 0.0, 1.0).mul(occ).mul(occ).mul(AO_OPEN)
@@ -506,11 +512,11 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
             col.assign(albedo.mul(heartCol.mul(lit.add(litJ).mul(lightK)).add(sky.mul(0.8))).mul(ao));
             // lustre: the pearl's soft broad highlight toward the core and the nearest jewel, in the
             // film's colours (below)
-            const hv = normalize(L.sub(rd));
+            const hv = L.sub(rd).div(max(length(L.sub(rd)), 1e-6));
             const g = clamp(dot(n, hv), 0.0, 1.0);
             const g2 = g.mul(g);
             const g8 = g2.mul(g2).mul(g2).mul(g2);
-            const hvJ = normalize(LJ.sub(rd));
+            const hvJ = LJ.sub(rd).div(max(length(LJ.sub(rd)), 1e-6));
             const gJ = clamp(dot(n, hvJ), 0.0, 1.0);
             const gJ2 = gJ.mul(gJ);
             const gJ8 = gJ2.mul(gJ2).mul(gJ2).mul(gJ2);
@@ -589,13 +595,17 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
             }
             // A wide reflection of the lit vault gives the pearls a curved shoulder, including
             // the ones in the long dark gaps between lights. Its hue follows the nacre.
-            const band = dot(refl, vec3(0.31, 0.83, -0.46)).sub(0.32).toVar();
-            const shoulder = exp(band.mul(band).mul(-10.0)).toVar();
-            const foil = mix(mix(neonC1, neonC2, mk), glowCol, smoothstep(-0.17, 0.16, band));
-            const crest = shoulder.mul(shoulder).mul(shoulder).mul(shoulder);
-            const lacquer = foil.mul(shoulder.mul(0.26)).mul(tint)
-                .add(glowCol.mul(crest.mul(0.14))).add(albedo.mul(0.85));
-            col.addAssign(lacquer.mul(part).mul(ao.add(0.35)).mul(lightK));
+            // A pair of narrow luminous banks reflected in the enamel.
+            const band = dot(refl, vec3(0.31, 0.83, -0.46)).sub(0.29).add(u.air.z.mul(0.14)).toVar();
+            const shoulder = exp(band.mul(band).mul(-12.0)).toVar();
+            const foil = mix(mix(neonC1, neonC2, mk), glowCol, smoothstep(-0.2, 0.16, band));
+            const strip = exp(abs(band.add(0.27)).mul(-45)).mul(0.46).add(exp(abs(band.sub(0.06)).mul(-26)).mul(0.28));
+            const lacquer = foil.mul(shoulder.mul(0.38).add(strip)).mul(tint)
+                .add(glowCol.mul(exp(abs(refl.y.add(0.57)).mul(-12)).mul(0.34))).add(albedo.mul(0.54));
+            const overtone = cos(p.y.mul(4.4).add(depth.mul(1.75)).sub(breath.mul(1.5))).mul(0.5).add(0.5).toVar();
+            const crest = overtone.mul(overtone).mul(overtone).toVar();
+            col.addAssign(lacquer.mul(part).mul(ao.add(0.42)).mul(lightK));
+            col.addAssign(neon.mul(rim.mul(0.13).add(0.028)).mul(part).mul(crest).mul(lightK));
             gloss.addAssign(glowCol.mul(film).mul(GLOSS.edge));
             // (occluded as the old glint was: the net's deep crevices stay dark)
             col.addAssign(gloss.mul(fres).add(lustre).mul(tint).mul(ao)
@@ -639,27 +649,40 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
             // the bright travelling bead have different scales; fine wire resolves as one strand.
             const twist = cos(turn.mul(4.0)).mul(cos(run.mul(0.5))).mul(0.5).add(0.5);
             const braid = twist.mul(twist).mul(0.14).mul(float(1).sub(smoothstep(0.18, 0.8, fwRun)));
-            vein.assign(mix(max(vein, bead.mul(0.85).add(braid)), vein, part));
+            vein.assign(mix(max(vein, bead.mul(1.25).add(braid.mul(1.45))), vein, part));
 
-            // ── on the knots' pearls: each pearl's own nodal figure ──
-            // Each great pearl is set in a double basket of curved wire. The two families of
-            // lines cross where their cosines coincide; eight turns close across the cell mirrors.
-            // Rolled into each setting is a moving highlight, stronger as the light reaches it.
-            const polar = acos(clamp(along.div(NET.pearl), 0.0, 1.0)).toVar();
-            const latitude = polar.mul(FIGURE_K).add(cos(breath.mul(0.25)).mul(0.52)).toVar();
-            const longitude = turn.mul(8.0);
-            const tracks = vec2(latitude.add(longitude), latitude.sub(longitude)).mul(0.5).toVar();
-            const widths = max(fwidth(tracks), vec2(0.012)).toVar();
-            const strands = vec2(1).sub(smoothstep(vec2(0.0), widths.mul(0.86).add(0.012), abs(sin(tracks))))
-                .mul(vec2(1).sub(smoothstep(vec2(0.45), vec2(1.3), widths))).toVar();
-            const wire = max(strands.x, strands.y);
-            const running = cos(latitude.sub(breath)).mul(0.25).add(0.75);
-            const figure = wire.mul(running).mul(exp(dSrc.div(-FIGURE_REACH)).mul(0.77).add(0.33))
-                .mul(float(1.15).add(mandala.mul(2.0)));
+            // Use one polar frame for a whole knot. The trap's turn changes
+            // axes at each thread, leaving broken seams on a large sphere.
+            const knot = p.add(u.dive).mul(0.5).add(0.5).fract()
+                .sub(0.5)
+                .toVar();
+            const polar = acos(clamp(knot.y.div(max(length(knot), 0.001)), -1.0, 1.0)).toVar();
+            const latitude = polar.mul(FIGURE_K).add(u.air.z.mul(0.82)).toVar();
+            const longitude = atan(knot.z, knot.x.add(1e-7)).mul(6.0).add(breath.mul(0.25));
+            // Differentiate the periodic signal so the meridian at ±π closes too.
+            const tracks = sin(vec2(latitude.add(longitude), latitude.sub(longitude))).toVar();
+            const widths = max(fwidth(tracks), vec2(0.025)).toVar();
+            const strands = vec2(1).sub(smoothstep(vec2(0.0), widths.mul(1.05).add(0.023), abs(tracks)))
+                .mul(vec2(1).sub(smoothstep(vec2(0.48), vec2(1.35), widths))).toVar();
+            const wire = max(strands.x, strands.y).add(strands.x.mul(strands.y).mul(1.7));
+            const running = cos(latitude.sub(breath)).mul(0.23).add(0.77);
+            const figure = wire.mul(running).mul(exp(dSrc.div(-FIGURE_REACH)).mul(0.65).add(0.46))
+                .mul(float(1.1).add(mandala.mul(0.42)));
             const bearer = part.mul(float(1).sub(clamp(depth, 0.0, 1.0))).toVar();
             vein.assign(mix(vein, figure.add(vein.mul(0.15)), bearer));
-            veinGain.addAssign(bearer.mul(0.25));
-            col.addAssign(neon.mul(vein).mul(veinGain).mul(ao.mul(0.55).add(0.45)).mul(veinTier));
+            veinGain.addAssign(bearer.mul(0.36).add(crest.mul(0.32)));
+            const enamel = mix(neon, vec3(0.06, 1.46, 0.78), bearer.mul(u.air.w.mul(0.42).add(0.23)));
+            col.addAssign(enamel.mul(vein).mul(veinGain).mul(ao.mul(0.55).add(0.45)).mul(veinTier));
+            // A band of fire climbs the small pearls in each receding
+            // arcade. The height is periodic in the direction of travel.
+            const arc = p.add(u.dive).toVar();
+            const step = arc.x.add(arc.z).mul(Math.PI / 2).add(sin(arc.y.mul(2.4)).mul(0.68));
+            const flame = cos(step.sub(breath.mul(1.25))).mul(0.5).add(0.5).toVar();
+            const flame2 = flame.mul(flame);
+            const procession = flame2.mul(flame2).mul(part.sub(bearer)).mul(lightK);
+            const beadLight = mix(glowCol, neon, u.air.y.mul(0.65)).mul(0.38);
+            const edge = rim.mul(0.7).add(strip.mul(2.85)).add(vein.mul(0.35)).add(0.11);
+            col.addAssign(beadLight.mul(edge).mul(procession));
 
             // ── strikes: each lock's wavefront crossing the stone (their light gathered, then
             // capped softly: many at once must not wash the frame white) ──
@@ -709,7 +732,7 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
                 const reach = H0.x;
                 const mode = H0.z;
                 const strength = H0.w;
-                const inside = smoothstep(reach, reach.sub(0.35), dH);
+                const inside = float(1).sub(smoothstep(reach.sub(0.35), reach, dH));
                 const phase = dH.mul(mode.mul(5.5).add(4.0)).sub(H0.y.mul(2.0));
                 const node = abs(cos(phase.mul(Math.PI)));
                 const shell = exp(node.div(max(fwidth(phase).mul(Math.PI), 0.03)).mul(-1.0));
@@ -828,7 +851,7 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
             // The beams above account for long-range scatter. Only rays close to the
             // light need the glass sphere, its inclined orbit, or an event's colour.
             If(d2.lessThan(0.09).and(seen.greaterThan(0.001)), () => {
-                const size = seed.mul(0.014).add(0.021).toVar();
+                const size = seed.mul(0.019).add(0.024).toVar();
                 const q = rd.mul(tc).sub(oc).div(size).toVar();
                 const px = dot(q, lanternRight).toVar();
                 const py = dot(q, lanternUp).toVar();
@@ -841,10 +864,16 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
                 const ellipse = length(vec2(px, ey));
                 const orbit = float(1).sub(smoothstep(0.035, aa.mul(1.8).add(0.11), abs(ellipse.sub(1.8))))
                     .mul(smoothstep(-1.2, 0.5, ey).mul(0.7).add(0.3));
-                const foil = mix(jewelCol.mul(0.5), lanternGlass, seed.mul(0.55).add(0.35));
-                const light = foil.mul(disc.mul(0.58).add(orbit.mul(1.1)))
-                    .add(jewelCol.mul(exp(r.mul(r).mul(-2.4)).mul(2.5).add(shell.mul(disc).mul(0.9))))
-                    .add(foil.mul(exp(r.mul(-0.82)).mul(0.63))).toVar();
+                const foil = mix(jewelCol.mul(0.55), lanternGlass, seed.mul(0.6).add(0.32));
+                const az = u.pulse.mul(0.875).add(seed.mul(TAU)).toVar();
+                const satellite = length(vec2(px.sub(cos(az).mul(1.8)), ey.sub(sin(az).mul(1.8)).mul(0.385)));
+                const spark = exp(satellite.div(aa.mul(0.45).add(0.16)).negate());
+                const gleam = exp(length(vec2(px.add(0.31), py.sub(0.36))).mul(-4.2));
+                const light = foil.mul(disc.mul(0.34).add(orbit.mul(1.55)).add(shell.mul(disc).mul(1.42)))
+                    .add(jewelCol.mul(exp(r.mul(r).mul(-3.8)).mul(2.5)))
+                    .add(vec3(1.0, 0.9, 0.67).mul(gleam.mul(5.2).add(spark.mul(5.7))))
+                    .add(foil.mul(exp(r.mul(-0.85)).mul(0.88)))
+                    .toVar();
                 const xs = length(image.sub(u.pingStrike.xyz)).sub(u.pingStrike.w).div(0.14);
                 const xh = length(image.sub(heartPos)).sub(u.pingHarm.x).div(0.16);
                 const response = u.pingStrikeCol.xyz.mul(exp(xs.mul(xs).negate()).mul(u.pingStrikeCol.w))
@@ -867,7 +896,7 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
                 tMax.z.addAssign(tDelta.z);
             });
         });
-        col.addAssign(jewels.mul(lightK.mul(0.55)));
+        col.addAssign(jewels.mul(lightK.mul(0.78)));
 
         // ── the core lights the air: its dim even glow and its beams, both in closed form, the
         // beams shadowed by the light map where each crosses the ray (the pearls round the core
@@ -953,39 +982,6 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
         strikeAir.mulAssign(STRIKE_AIR.gain);
         col.addAssign(strikeAir.div(max(strikeAir.x, max(strikeAir.y, strikeAir.z)).mul(STRIKE_AIR.cap).add(1.0)));
 
-        // The gem etches the standing wave in the air. A single clear leaves a clean halo;
-        // larger intervals resolve into paired arcs, a trefoil and a four-petal cross. The
-        // negative orders curl into spirals and a broken chain contracts toward the gem.
-        // Only the small disc around each visible jewel image evaluates these curves.
-        If(u.counts.y.greaterThan(0).and(d2C.lessThan(0.105)).and(tEnd.greaterThan(tcC)), () => {
-            const q = rd.mul(tcC).sub(ocC).toVar();
-            const horizontal = u.camWorld.mul(vec4(1, 0, 0, 0)).xyz;
-            const vertical = u.camWorld.mul(vec4(0, 1, 0, 0)).xyz;
-            const thetaH = atan(dot(q, vertical), dot(q, horizontal).add(1e-7)).toVar();
-            const radiusH = sqrt(d2C).toVar();
-            const ink = vec3(0).toVar();
-            Loop({
-                start: int(0), end: int(u.counts.y), type: 'int', condition: '<', name: 'ha',
-            }, ({ ha }) => {
-                const H0 = u.harmonics.element(ha.mul(HARMONIC_ROWS)).toVar();
-                const H1 = u.harmonics.element(ha.mul(HARMONIC_ROWS).add(1)).toVar();
-                const k = min(H0.y, 1.55).toVar();
-                const outward = float(0.038).add(k.mul(0.103));
-                const outer = select(H1.w.equal(CHIME.release), float(0.19).sub(k.mul(0.093)), outward).toVar();
-                const rr = radiusH.div(outer).toVar();
-                const order = abs(H1.w);
-                const winding = select(H1.w.lessThan(0), rr.mul(3.9), H0.y.mul(-0.65));
-                const lobe = cos(thetaH.mul(order).add(winding).add(H0.y.mul(1.35)));
-                const contour = lobe.mul(smoothstep(1, 2, order).mul(0.30)).add(1);
-                const width = max(tcC.mul(u.pixelAngle).mul(1.2).div(outer), 0.026);
-                const line = exp(abs(rr.sub(contour)).div(width).negate());
-                const lace = exp(abs(rr.mul(1.42).sub(float(2).sub(contour))).div(width).negate());
-                ink.addAssign(H1.xyz.mul(line.add(lace.mul(0.55))).mul(H0.w));
-            });
-            const crest = max(ink.x, max(ink.y, ink.z));
-            col.addAssign(ink.div(crest.mul(0.65).add(0.64)));
-        });
-
         // The heart hangs in a corona of alternating long and short rose petals.
         const tcH = max(tcC, 0.0).toVar();
         const off = rd.mul(tcH).sub(ocC).toVar();
@@ -998,33 +994,9 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
         const pixel = max(u.pixelAngle.mul(tcH).div(radius), 0.005).toVar();
         const halo = exp(dcH.mul(-16.0)).mul(0.055).mul(u.heartState.y.mul(1.5).add(1.0));
         col.addAssign(jewelCol.mul(halo).mul(visible).mul(coreK));
-        If(x.lessThan(12.0).and(visible.greaterThan(0.001)), () => {
-            const right = u.camWorld.mul(vec4(1, 0, 0, 0)).xyz;
-            const up = u.camWorld.mul(vec4(0, 1, 0, 0)).xyz;
-            const angle = atan(dot(off, up), dot(off, right).add(1e-7));
-            const petalPhase = angle.mul(6.0).add(u.pulse.mul(0.25)).toVar();
-            const blade = cos(petalPhase.mul(2.0)).mul(0.5).add(0.5).toVar();
-            const petal = blade.mul(blade).mul(cos(petalPhase).mul(0.5).add(1.55)).add(2.8).toVar();
-            const s = x.div(petal);
-            const veil = exp(s.mul(s).mul(-1.65)).mul(blade.mul(0.3).add(0.14));
-            const lip = abs(x.sub(petal)).div(pixel.mul(0.65).add(0.065));
-            const filigree = exp(lip.mul(lip).negate()).mul(blade.mul(0.25).add(0.11));
-            const ring = cos(x.mul(1.4).sub(u.pulse.mul(1.6))).mul(0.5).add(0.5).toVar();
-            const sound = ring.mul(ring).mul(ring).mul(exp(x.mul(-0.48))).mul(0.24);
-            col.addAssign(jewelCol.mul(veil.add(filigree).add(sound)).mul(visible).mul(coreK));
-            // A held back-to-back note hangs two concentric arcs outside the
-            // petals; the small gaps turn slowly in opposite directions.
-            If(u.heartState.y.greaterThan(0.025), () => {
-                const drone = u.heartState.y;
-                const clock = u.pulse.mul(0.25);
-                const cantor = abs(x.sub(5.3).sub(drone.mul(0.6)))
-                    .add(float(1).sub(smoothstep(-0.7, -0.3, cos(angle.mul(3).add(clock)))).mul(2));
-                const echo = abs(x.sub(6.45))
-                    .add(float(1).sub(smoothstep(-0.45, 0.1, cos(angle.mul(3).sub(clock)))).mul(2));
-                const setting = exp(min(cantor, echo).div(pixel.add(0.07)).negate());
-                col.addAssign(mix(lanternGlass, jewelCol, 0.38).mul(setting).mul(drone).mul(visible));
-            });
-        });
+        // Only the exposed edges catch the star. The same depth mask that
+        // saves a field of the march saves its light too.
+        const open = visible.mul(smoothstep(1.76, 2.26, x)).toVar();
 
         // Intersect six pairs of facet planes. The entry and exit faces make different
         // polygons in the eye, so the stone has a cut silhouette and a pavilion visible through
@@ -1087,18 +1059,29 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
             // bright star inside the table. Sloping crown facets catch champagne and violet.
             const pavilion = dot(shoulderN, key).negate().mul(0.8).add(dot(backN, key).mul(-0.35));
             const fire = smoothstep(0.25, 0.9, pavilion).mul(float(1).sub(star).mul(0.72).add(0.22));
-            const ruby = jewelCol.mul(float(0.05).add(smoothstep(-0.68, 0.50, returnLight).mul(0.30)));
-            const champagne = vec3(1.0, 0.64, 0.28).mul(flame.mul(1.5).add(fire.mul(0.95)));
-            const cool = vec3(0.19, 0.055, 0.82).mul(violet.mul(0.85));
-            const ridgeLight = smoothstep(float(1).sub(footprint.mul(1.6)), 1.0, acrossFace)
-                .mul(smoothstep(-0.15, 0.8, returnLight)).mul(0.42);
-            const gem = ruby.add(champagne).add(cool).add(vec3(1.0, 0.78, 0.85).mul(ridgeLight))
-                .mul(min(coreK, 1.65));
+            // Keep dark garnet facets at peak resonance.
+            const ruby = jewelCol.mul(float(0.014).add(smoothstep(-0.58, 0.65, returnLight).mul(0.31)));
+            const champagne = vec3(1.0, 0.61, 0.24).mul(flame.mul(1.24).add(fire.mul(1.52)));
+            const cool = vec3(0.09, 0.34, 1.0).mul(violet.mul(1.35));
+            const ridgeLight = smoothstep(float(1).sub(footprint.mul(1.65)), 1.0, acrossFace)
+                .mul(smoothstep(-0.65, 0.7, returnLight)).mul(1.2);
+            const caustic = smoothstep(0.73, 1, returnLight).mul(4.4)
+                .add(exp(abs(acrossFace.add(abs(alongEdge).mul(2.5)).sub(0.61)).mul(-32)).mul(0.62));
+            // Split each wedge at its centre. Reflections from the rear
+            // facets travel across the cuts as the crystal turns.
+            const split = smoothstep(-0.022, 0.022, alongEdge).sub(0.5);
+            const facet = dot(backN, mirror).add(split.mul(0.62)).add(acrossFace.mul(0.55)).toVar();
+            const refraction = smoothstep(-0.48, 0.32, facet).mul(0.69).add(0.32);
+            const spectrum = mix(vec3(0.05, 0.95, 1.6), vec3(1.8, 0.09, 0.31), acrossFace);
+            const prism = spectrum.mul(exp(abs(facet.sub(0.18)).mul(-11)).mul(0.96));
+            const gem = ruby.add(champagne).add(cool).mul(refraction).add(prism)
+                .add(vec3(1.0, 0.86, 0.96).mul(ridgeLight.add(caustic)))
+                .mul(min(coreK, 1.38));
             col.assign(mix(col, gem, coverage.mul(visible)));
         });
         // a four-line or perfect flash, coloured by the core
         col.addAssign(heartCol.mul(u.state.w.mul(0.08)));
-        return vec4(max(col, vec3(0.0)).mul(u.exposure), 1.0);
+        return vec4(max(col, vec3(0.0)).mul(u.exposure), open);
     })();
 
     const mesh = new THREE.Mesh(geometry, material);
@@ -1106,7 +1089,9 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
     mesh.frustumCulled = false;
     mesh.renderOrder = 0;
     // (The mask is the temple's child: hidden with it, and drawn before it by its own order.)
-    mesh.add(mask);
+    const corona = createCorona(geometry, u);
+    const glints = createGlints(u, tier);
+    mesh.add(mask, corona, glints.mesh);
     return {
         mesh,
         material,
@@ -1116,6 +1101,7 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
         /** Which pixels a frame marches (kaleidosonic-fields.js); the post chain switches it on. */
         fields,
         mask,
+        glints,
         /** The drawing buffer's size (pixels): the scout's blocks are laid over it. */
         setViewport(width, height) {
             const w = Math.max(1, Math.round(width));
@@ -1132,6 +1118,7 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
                 fields.reset();
                 return;
             }
+            glints.update();
             fields.begin();
             mask.visible = !fields.whole;
             uField.value = fields.field;
@@ -1143,6 +1130,8 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
             geometry.dispose();
             material.dispose();
             mask.material.dispose();
+            corona.material.dispose();
+            glints.dispose();
             scout?.dispose();
             lightMap.dispose();
         },
