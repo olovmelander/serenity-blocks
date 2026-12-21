@@ -175,58 +175,192 @@ function curlPath(eye, radius, turn, squash, tilt, offset, start, end) {
     const points = [];
     const ax = Math.cos(tilt);
     const ay = Math.sin(tilt);
-    for (let i = 0; i <= 72; i++) {
-        const t = lerp(start, end, i / 72);
-        const r = radius * (0.049 + t * (0.28 + 0.67 * t)) + offset * (0.15 + 0.85 * t);
-        const a = eye.spin * (turn * t + 0.14 * Math.sin(t * 8));
-        const x = Math.cos(a) * r + radius * 0.24 * t * t;
-        const y = Math.sin(a) * r * squash;
+    for (let i = 0; i <= 128; i++) {
+        const t = lerp(start, end, i / 128);
+        const wave = 0.042 * Math.sin(t * 15 + tilt) + 0.025 * Math.sin(t * 22);
+        const r = radius * (0.053 + t * (0.39 + 0.63 * t + wave))
+            + offset * (0.16 + 0.84 * t) * (1 + 0.35 * Math.sin(13 * t + offset * 10));
+        // Curl tightly through the eye then open into a long, almost straight pull.
+        const a = eye.spin * (turn * (t + 0.28 * t * (1 - t)) + 0.08 * Math.sin(t * 9));
+        const x = Math.cos(a) * r + 0.08 * radius * Math.sin(t * 6) * t;
+        const y = Math.sin(a) * r * squash + radius * 0.13 * t * t;
         points.push(eye.x + ax * x - ay * y, eye.y + ay * x + ax * y);
     }
     return points;
 }
 
-function layCurls(out, field, aspect, period, seed, t0, span, outside) {
+function layCurls(out, field, aspect, period, seed, t0, span, outside, beyond) {
     const rand = mulberry32(seed * 739 + 381);
     const [turn, squash] = period.curl;
-    const eyes = [field.whorls[1], field.whorls[field.whorls.length - 1]];
-    eyes.forEach((eye, index) => {
-        const radius = (index ? 0.88 : 1.05) * Math.min(1, aspect * 0.88);
-        const tilt = (index ? 3.65 : 0.82) + rand() * 0.9;
-        const width = radius * (index ? 0.104 : 0.13);
-        const deep = period.masses[index ? 0 : 1];
-        const middle = period.masses[index ? 4 : 2];
-        const rim = index ? period.masses[3] : mixRgb(middle, period.light, 0.53);
-        // Deep bed, loaded body, two fingers of light and a hair of the unmixed tube.
+    const [red, blue, teal, yellow, orange, green] = period.masses;
+    const { light } = period;
+    const wide = field.whorls.length === 5;
+    // Two principal, oppositely winding masses. A displaced edge loaded with a
+    // different tube follows each one all the way round, down into the eye.
+    const build = (eye, radius, heading, colors, delay, turns, ratio) => {
+        const [shadow, body, lip, streak] = colors;
+        const tilt = heading - eye.spin * turns;
+        // pigment pair, shoulder, brush size, start and lift along the curl
         const passes = [
-            [deep, middle, 0, 1.21, 1.0, 0.025],
-            [middle, deep, 0.036, 0.86, 0.96, 0.08],
-            [rim, middle, 0.09, 0.47, 0.91, 0.15],
-            [period.light, rim, 0.12, 0.20, 0.83, 0.36],
-            [deep, rim, 0.052, 0.10, 0.69, 0.23],
+            [scaleRgb(shadow, 0.21), shadow, -0.035, 0.206, 1, 0],
+            [shadow, body, -0.082, 0.148, 0.99, 0.035],
+            [body, shadow, 0.024, 0.133, 0.976, 0.018],
+            [lip, body, 0.103, 0.052, 0.937, 0.115],
+            [streak, lip, 0.164, 0.023, 0.856, 0.245],
+            [mixRgb(body, light, 0.43), body, -0.019, 0.018, 0.82, 0.26],
+            [lip, light, -0.145, 0.011, 0.868, 0.28],
         ];
         passes.forEach(([a, b, offset, size, start, end], k) => {
-            const points = outside(curlPath(eye, radius, turn, squash, tilt, offset * radius, start, end));
+            const points = outside(curlPath(eye, radius, turns, ratio, tilt, offset * radius, start, end));
             if (!points) return;
             out.push(createStroke({
                 points,
-                width: width * size,
-                widthEnd: width * size * 0.18,
-                pressure: 0.98,
+                width: radius * size,
+                widthEnd: radius * size * 0.33,
+                step: 0.022 * radius,
+                touchWidth: 0.12,
+                pressure: 1,
+                lift: 0.915 + 0.052 * rand(),
                 colorA: a,
                 colorB: b,
-                mixB: k === 3 ? 0.25 : 0.44,
-                t0: t0 + span * (0.56 + 0.055 * k + index * 0.025),
-                dur: 0.42 + k * 0.025,
-                kind: k === 2 ? KIND.KNIFE : KIND.BRUSH,
-                height: 0.95 + 0.11 * k,
-                dry: 0.24 + 0.09 * k,
+                mixB: k === 0 ? 0.13 : 0.3,
+                t0: t0 + span * (0.49 + delay + 0.06 * k),
+                dur: 0.5 + 0.05 * rand(),
+                kind: k === 3 || k === 6 ? KIND.KNIFE : KIND.BRUSH,
+                height: k === 0 ? 0.63 : 1.12 + k * 0.065,
+                dry: k < 4 ? 0.21 : 0.38 + k * 0.025,
                 load: 1.16,
                 seed: rand() * 4096,
                 tag: 'under',
             }));
         });
-    });
+
+        // Little deposits where the brush skipped. Vary their size together
+        // down each throw and leave gaps, the way a loaded brush spits oil.
+        const flick = mulberry32(seed * 193 + Math.floor(turns * 97));
+        for (let group = 0; group < 5; group++) {
+            const f = 0.36 + group * 0.122 + flick() * 0.036;
+            const side = group % 2 === 0 ? 1 : -1;
+            const arc = curlPath(eye, radius, turns, ratio, tilt, side * 0.23 * radius, f, f - 0.06);
+            for (let j = 0; j < 6; j++) {
+                const i = j * 18;
+                const d = radius * (0.053 + 0.146 * (j / 5));
+                const x = arc[i] + d * (flick() - 0.5);
+                const y = arc[i + 1] + d * (flick() - 0.5);
+                const length = radius * (0.021 + flick() ** 2 * 0.054) * (1 - 0.096 * j);
+                // Short beads keep a domed profile. The longer ones trail
+                // along the tangent of the brush.
+                if (length < 0.041) {
+                    if (Math.abs(x) < beyond - KNIT) continue;
+                    out.push(createBlob({
+                        x,
+                        y,
+                        radius: length * 0.36,
+                        colorA: j % 3 ? streak : lip,
+                        fingers: 0.1,
+                        height: length * 19,
+                        t0: t0 + span * (0.86 + j * 0.012),
+                        seed: flick() * 4096,
+                        tag: 'under',
+                    }));
+                    continue;
+                }
+                const angle = Math.atan2(arc[i + 5] - arc[i + 1], arc[i + 4] - arc[i]);
+                const points = outside(sweepPath(
+                    x,
+                    y,
+                    x + Math.cos(angle) * length,
+                    y + Math.sin(angle) * length,
+                    0.07 * length,
+                    0,
+                    0,
+                    6,
+                ));
+                if (!points) continue;
+                out.push(createStroke({
+                    points,
+                    width: length * (0.12 + flick() * 0.38),
+                    pressure: 0.92,
+                    colorA: j % 3 ? streak : lip,
+                    colorB: body,
+                    mixB: 0.22,
+                    t0: t0 + span * (0.91 - 0.22 * f + delay + j * 0.007),
+                    dur: 0.085,
+                    height: 1.35,
+                    load: 1.22,
+                    dry: 0.23,
+                    seed: flick() * 4096,
+                    tag: 'under',
+                }));
+            }
+        }
+    };
+    const scale = Math.min(1.13, aspect * 0.79);
+    // Let the two eyes migrate on a new painting, as well as turning
+    // through different arcs. Keep their centres out of the solo well.
+    const sway = (rand() - 0.5) * 1.35;
+    const rise = wide ? 0.27 * Math.sin(seed * 1.74 + 1.15) : 0;
+    const left = field.whorls[1];
+    const right = field.whorls[field.whorls.length - 1];
+    const curl = turn * 1.37 + 2.45;
+    build(
+        { ...left, y: left.y * (wide ? 0.56 : 1) + rise },
+        scale,
+        -1.35 + sway,
+        [blue, teal, mixRgb(teal, light, 0.23), light],
+        0,
+        curl,
+        squash,
+    );
+    build(
+        { ...right, y: right.y * (wide ? 0.56 : 1) - rise, spin: -left.spin },
+        scale * 0.97,
+        1.96 - sway,
+        [red, orange, yellow, light],
+        0.035,
+        curl * 0.95,
+        squash * 1.03,
+    );
+
+    // Long counterstrokes at diagonally opposite corners balance the two
+    // eyes. Their broken edges let the scumbled ground show between layers.
+    if (!wide) return;
+    for (const side of [-1, 1]) {
+        const sign = side < 0 ? 1 : -1;
+        const colors = side < 0 ? [red, orange, yellow] : [green, teal, light];
+        const bend = 0.26 + rand() * 0.25;
+        for (let j = 0; j < 3; j++) {
+            const points = outside(sweepPath(
+                side * (aspect + 0.25),
+                -sign * (0.72 + j * 0.08),
+                side * 0.21,
+                -sign * (0.87 + j * 0.06),
+                bend * 0.78 - j * 0.028,
+                0.014,
+                seed,
+                62,
+            ));
+            if (!points) continue;
+            out.push(createStroke({
+                points,
+                step: 0.028,
+                touchWidth: 0.13,
+                width: [0.19, 0.088, 0.029][j],
+                widthEnd: 0.018,
+                colorA: colors[j],
+                colorB: colors[(j + 1) % 3],
+                mixB: 0.35,
+                pressure: 1,
+                t0: t0 + span * (0.41 + j * 0.07),
+                dur: 0.46,
+                height: 1.14,
+                load: 1.14,
+                seed: rand() * 4096,
+                dry: 0.58,
+                tag: 'under',
+            }));
+        }
+    }
 }
 
 /**
@@ -289,7 +423,7 @@ export function composeUnderpainting({
     }
 
     // 2 — the masses: each region of the picture takes one tube colour. Bold, and not many.
-    const masses = Math.round(56 * density * area);
+    const masses = Math.round(44 * density * area);
     for (let i = 0; i < masses; i++) {
         const x = -halfX + radicalInverse(i + 1) * 2 * halfX;
         const y = -halfY + ((i * 0.6180339887 + rand() * 0.02) % 1) * 2 * halfY;
@@ -299,9 +433,9 @@ export function composeUnderpainting({
         const tube = period.masses[index];
         // Worked on the palette: a third of them deep, a few lifted.
         const roll = rand();
-        let value = 0.82 + rand() * 0.22;
-        if (roll < 0.32) value = 0.4 + rand() * 0.25;
-        else if (roll > 0.9) value = 1.15 + rand() * 0.3;
+        let value = 0.32 + rand() * 0.25;
+        if (roll < 0.32) value = 0.13 + rand() * 0.18;
+        else if (roll > 0.9) value = 1.02 + rand() * 0.23;
         const a = worked(tube, value, period.light);
         // The second colour is usually the same tube, a tone away; sometimes a neighbour.
         const second = rand();
@@ -310,14 +444,15 @@ export function composeUnderpainting({
         else if (second > 0.66) b = period.masses[(index + 1 + Math.floor(rand() * 2)) % period.masses.length];
         const knife = rand() < 0.3;
         const wide = rand() < 0.3;
-        const points = outside(flowPath(field, x, y, 0.4 + rand() * 0.75, { turn: across(0.22, 0.7) }));
+        const points = outside(flowPath(field, x, y, 0.56 + rand() * 0.9, { turn: across(0.14, 0.38) }));
         if (!points) continue;
         out.push(createStroke({
             kind: knife ? KIND.KNIFE : KIND.BRUSH,
             points,
             width: fitWidth(field, points, wide ? 0.085 + rand() * 0.045 : 0.042 + rand() * 0.04),
-            pressure: knife ? 0.67 : 0.94,
-            t0: at(0.2, 0.72),
+            step: 0.026,
+            pressure: knife ? 0.82 : 0.97,
+            t0: at(0.2, 0.49),
             dur: 0.25 + rand() * 0.3,
             colorA: a,
             colorB: b,
@@ -342,10 +477,11 @@ export function composeUnderpainting({
         out.push(createStroke({
             kind: KIND.BRUSH,
             points,
+            step: 0.018,
             width: 0.014 + rand() * 0.014,
             widthEnd: 0.008 + rand() * 0.008,
             pressure: 0.93,
-            t0: at(0.5, 0.86),
+            t0: at(0.37, 0.52),
             dur: 0.3 + rand() * 0.3,
             colorA: period.contour,
             load: 1.05,
@@ -357,8 +493,8 @@ export function composeUnderpainting({
     }
 
     // 4 — the lights: short, loaded, laid last, as often across the current as along it.
-    layCurls(out, field, aspect, period, seed, t0, span, outside);
-    const lights = Math.round(29 * density * area);
+    layCurls(out, field, aspect, period, seed, t0, span, outside, beyond);
+    const lights = Math.round(22 * density * area);
     for (let i = 0; i < lights; i++) {
         const x = (rand() * 2 - 1) * halfX;
         const y = (rand() * 2 - 1) * halfY;
@@ -366,14 +502,15 @@ export function composeUnderpainting({
         const bright = rand() < 0.3;
         const a = bright ? period.light : pick(period.accents, rand());
         const knife = rand() < 0.45;
-        const points = outside(flowPath(field, x, y, 0.16 + rand() * 0.42, { turn: across(0.38, 0.9) }));
+        const points = outside(flowPath(field, x, y, 0.23 + rand() * 0.46, { turn: across(0.15, 0.6) }));
         if (!points) continue;
         out.push(createStroke({
             kind: knife ? KIND.KNIFE : KIND.BRUSH,
             points,
-            width: fitWidth(field, points, 0.02 + rand() * 0.03),
+            width: fitWidth(field, points, 0.012 + rand() * 0.025),
+            step: 0.018,
             pressure: 0.98,
-            t0: at(0.68, 0.98),
+            t0: at(0.49, 0.68),
             dur: 0.16 + rand() * 0.18,
             colorA: a,
             colorB: bright ? pick(period.accents, rand()) : worked(a, 1.4, period.light),
@@ -537,16 +674,19 @@ export function sweepGesture({
                 continue;
             }
             let bend = 0;
-            if (rows === 1) bend = 0.15 * Math.sin(Math.PI * f) + 0.1 * f * f;
-            if (rows === 2) bend = 0.16 * Math.sin(TAU * f) * (lane === 0 ? 1 : -1) + 0.09 * f;
-            if (rows === 3) bend = (0.14 + lane * 0.19) * Math.sin(f * 2.15) + f * lane * 0.045;
+            if (rows === 1) bend = 0.12 * Math.sin(Math.PI * f) + 0.33 * f ** 3;
+            if (rows === 2) bend = 0.14 * Math.sin(TAU * f) * (lane === 0 ? 1 : -1) + 0.28 * f;
+            if (rows === 3) bend = (0.11 + lane * 0.23) * Math.sin(f * 2.15) + f * lane * 0.085;
+            if (rows === 4) bend = (0.05 + lane * 0.058) * Math.sin(f * 3.8) + 0.25 * f ** 3;
             points[k + 1] += inward * room * bend;
         }
         out.push(createStroke({
             kind: KIND.BRUSH,
             points,
             width: brushWidth,
-            widthEnd: brushWidth * (rows === 4 ? 0.82 : 0.35),
+            widthEnd: brushWidth * (rows === 4 ? 0.49 : 0.33),
+            pressure: 0.29,
+            lift: 0.64,
             t0: t0 + rand() * 0.03,
             dur,
             ease: 'out',
@@ -564,6 +704,151 @@ export function sweepGesture({
     return out;
 }
 
+/**
+ * Pick out a short section of a brush's shoulder. Use the unturned ribbon:
+ * the painter carries this fresh paint through the same twist at touchdown.
+ */
+export function skimStroke(stroke, color, side, tag, { start = 0.06, end = 0.89, gold = false } = {}) {
+    const points = [];
+    const { baseLeft: left, baseRight: right, nodes } = stroke;
+    const first = Math.floor(start * (nodes - 1));
+    const last = Math.ceil(end * (nodes - 1));
+    let width = 0;
+    for (let k = first; k <= last; k++) {
+        const f = (k - first) / (last - first);
+        const mix = 0.5 + side * (0.32 + 0.11 * Math.sin(f * 6.1));
+        points.push(lerp(left[k * 2], right[k * 2], mix), lerp(left[k * 2 + 1], right[k * 2 + 1], mix));
+        width = Math.max(width, stroke.half[k]);
+    }
+    return createStroke({
+        points,
+        kind: KIND.KNIFE,
+        step: 0.014,
+        width: width * 0.21,
+        widthEnd: width * 0.06,
+        pressure: 0.91,
+        t0: stroke.t0 + 0.07,
+        dur: stroke.dur * 0.94,
+        ease: stroke.ease,
+        colorA: gold ? GOLD : color,
+        colorB: stroke.colorA,
+        mixB: 0.24,
+        special: gold ? 1 : 0,
+        load: 1.14,
+        dry: 0.38,
+        height: 1.38,
+        seed: stroke.seed + 11,
+        tag,
+    });
+}
+
+/** The two fans of a four-line clear unfold from the sides in opposing directions. */
+export function wingGesture({
+    x, y, side, room, colors, light, t0, seed, strip,
+}) {
+    const strokes = [];
+    const rand = mulberry32(seed * 851 + 49);
+    const lift = y < 0 ? 1 : -1;
+    // Leave room inside the curve for the gold frame, and split every tip
+    // into a knife edge and a small broken trail of paint.
+    const span = Math.min(1.34, room * 0.94);
+    for (let i = 0; i < 4; i++) {
+        const points = [];
+        const color = colors[i % colors.length];
+        const rise = span * (0.48 + i * 0.23 + rand() * 0.05);
+        for (let k = 0; k <= 52; k++) {
+            const f = k / 52;
+            const dx = span * (0.075 + (0.91 - 0.11 * i) * Math.sin(f * (strip ? 1.53 : 2.26)));
+            const dy = rise * (f * f * 0.91 + 0.09 * f) + span * 0.1 * Math.sin(f * 4.7);
+            const band = 0.17 + i * 0.176 + (0.1 + i * 0.044) * Math.sin(f * 3.05);
+            points.push(x + side * dx, strip ? strip.edge + strip.sign * strip.depth * band : y + lift * dy);
+        }
+        const width = Math.min(span * 0.071, strip ? strip.depth * 0.059 : Infinity);
+        const blade = createStroke({
+            points,
+            width,
+            widthEnd: width * 0.51,
+            pressure: 0.96,
+            lift: 0.77,
+            t0: t0 + i * 0.072,
+            dur: 0.54,
+            ease: 'inout',
+            colorA: color,
+            colorB: light,
+            mixB: 0.24,
+            load: 1.28,
+            dry: 0.39,
+            height: 1.42,
+            seed: rand() * 4096,
+            tag: 'wing',
+        });
+        strokes.push(blade, skimStroke(blade, light, side * lift, 'quill', { gold: true, end: 0.99 }));
+        const end = points.length - 2;
+        for (let j = 0; j < 3; j++) {
+            strokes.push(createBlob({
+                x: points[end] - side * width * j * 0.32,
+                y: points[end + 1] + (strip ? strip.sign : lift) * width * (0.26 + j * 0.56),
+                radius: width * (0.26 - j * 0.06),
+                t0: blade.t0 + blade.dur + 0.04 * j,
+                colorA: j === 1 ? light : GOLD,
+                special: j === 1 ? 0 : 1,
+                fingers: 0.06,
+                height: 0.82,
+                seed: seed + 5 * i + j,
+                tag: 'quill',
+            }));
+        }
+    }
+    return strokes;
+}
+
+/** The chain gives way, leaving a descending comb of thinning paint. */
+export function releaseGesture({
+    x, y, side, room, links, colors, t0, seed, strip,
+}) {
+    const rand = mulberry32(6151 * seed + 443);
+    const strokes = [];
+    const n = Math.min(links, 7);
+    for (let i = 0; i < n; i++) {
+        const f = i / n;
+        const height = strip ? strip.depth : Math.min(room, 0.85);
+        const length = height * (0.21 + 0.49 * rand()) * (1 - 0.55 * f);
+        const px = x + side * room * (0.14 + 0.78 * f);
+        const py = strip ? strip.edge + strip.sign * height * 0.83 : y + 0.12 * Math.sin(4 * f);
+        const tip = py - (strip ? strip.sign : 1) * length;
+        const width = height * (0.015 + rand() * 0.014);
+        const at = t0 + f * 0.32;
+        const color = colors[i % colors.length];
+        const dur = 0.23 + length * 0.36;
+        strokes.push(createStroke({
+            points: sweepPath(px - width * side * 2, py, px, tip, side * width),
+            width,
+            widthEnd: width * 0.33,
+            t0: at,
+            dur,
+            ease: 'in',
+            colorA: color,
+            colorB: GOLD,
+            mixB: 0.25,
+            height: 1.14,
+            dry: 0.18,
+            seed: seed + i,
+            tag: 'release',
+        }), createBlob({
+            x: px,
+            y: tip,
+            radius: width * 1.13,
+            colorA: color,
+            t0: at + dur,
+            height: 1.12,
+            fingers: 0.04,
+            seed: seed + 271 * i,
+            tag: 'release',
+        }));
+    }
+    return strokes;
+}
+
 /** A wave leaves a descending sequence of paint beads, each strike driving the next. */
 export function cascadeGesture({
     x, y, side, room, depth, colors, t0, seed, strip = null,
@@ -572,6 +857,7 @@ export function cascadeGesture({
     const strikes = Math.min(5, depth + 2);
     const inward = y < 0 ? 1 : -1;
     const strokes = [];
+    let last = null;
     for (let i = 0; i < strikes; i++) {
         const f = i / (strikes - 1);
         const at = t0 + i * 0.1;
@@ -580,6 +866,23 @@ export function cascadeGesture({
             : y + inward * (0.04 + 0.18 * Math.sin(f * 2.8)) + (rand() - 0.5) * 0.035;
         const radius = Math.min(strip ? strip.depth * 0.074 : Infinity, 0.032 + 0.009 * Math.min(depth, 4))
             * (1 - 0.45 * f);
+        if (last) {
+            const arch = strip ? strip.depth * 0.18 : room * (0.21 - 0.104 * f);
+            strokes.push(createStroke({
+                points: sweepPath(last.x, last.y, px, py, side * (strip ? strip.sign : inward) * arch),
+                width: radius * 0.48,
+                widthEnd: radius * 0.12,
+                pressure: 0.7,
+                t0: at - 0.1,
+                dur: 0.13,
+                colorA: colors[i % colors.length],
+                colorB: GOLD,
+                mixB: 0.36,
+                seed: seed + i,
+                tag: 'skip',
+            }));
+        }
+        last = { x: px, y: py };
         strokes.push(...splatGesture({
             x: px,
             y: py,
@@ -600,12 +903,12 @@ export function doubleCutGesture({
 }) {
     const strokes = [];
     const inward = y < 0 ? 1 : -1;
-    const span = Math.min(0.38, room * 0.32);
+    const span = Math.min(0.55, room * 0.39);
     for (let i = 0; i < 2; i++) {
         const points = [];
         for (let k = 0; k <= 24; k++) {
             const f = k / 24;
-            const px = 0.08 + i * span * 0.72 + span * (0.25 * f + Math.sin(f * 2.35));
+            const px = 0.08 + i * span * 0.72 + span * (0.15 * f + Math.sin(f * 2.69));
             const py = strip ? strip.edge + strip.sign * strip.depth * (0.22 + 0.54 * f)
                 : y + inward * (0.024 + span * (1.4 * f - f * f * 0.32));
             points.push(x + side * px, py);
@@ -615,7 +918,7 @@ export function doubleCutGesture({
             points,
             t0: t0 + i * 0.16,
             dur: 0.32,
-            width: Math.min(span * 0.15, strip ? strip.depth * 0.11 : Infinity),
+            width: Math.min(span * 0.17, strip ? strip.depth * 0.11 : Infinity),
             widthEnd: 0.008,
             colorA: GOLD,
             colorB: color,
@@ -631,44 +934,142 @@ export function doubleCutGesture({
     return strokes;
 }
 
-/** A single filbert builds an open rosette, a glint of gold picked up by alternate folds. */
+/** On narrow frames the gold frame can leave the screen. Run its leaves
+ * up the two open margins, curling alternately toward and away from the well. */
+export function marginLeaves({
+    card, aspect, colors, t0, seed,
+}) {
+    const out = [];
+    for (const side of [-1, 1]) {
+        const edge = side === 1 ? card.x1 : card.x0;
+        const space = Math.min(0.18, aspect - side * edge);
+        if (space < 0.045) continue;
+        const centre = edge + side * space * 0.5;
+        for (let i = 0; i < 9; i++) {
+            const dir = (i % 2 ? -1 : 1) * side;
+            const y = lerp(card.y0, card.y1, i / 10);
+            const reach = (card.y1 - card.y0) * 0.157;
+            const points = sweepPath(centre, y, centre + dir * space * 0.26, y + reach, -dir * space * 0.16);
+            const leaf = createStroke({
+                points,
+                width: space * 0.21,
+                widthEnd: space * 0.12,
+                pressure: 1,
+                t0: t0 + i * 0.071,
+                dur: 0.26,
+                colorA: colors[i % colors.length],
+                colorB: GOLD,
+                mixB: 0.24,
+                height: 1.3,
+                dry: 0.22,
+                seed: seed + i * 37 + side,
+                tag: 'leaf',
+            });
+            out.push(leaf, skimStroke(leaf, GOLD, dir, 'leaf', { gold: true }));
+        }
+    }
+    return out;
+}
+
+/** A perfect clear opens like a flower. Lay its deep ground first, then
+ * turn the brush through two ranks of petals and dot the centre with gold. */
 export function rosetteGesture({
     x, y, radius, colors, light, t0, seed,
 }) {
     const rand = mulberry32(seed * 719 + 1);
     const strokes = [];
     const rotation = rand() * TAU;
+    const night = [0.006, 0.015, 0.037];
     for (let i = 0; i < 8; i++) {
-        const points = [];
         const heading = rotation + (i / 8) * TAU;
-        const far = radius * (0.82 + rand() * 0.18);
-        for (let k = 0; k <= 30; k++) {
-            const f = k / 30;
-            const r = far * (0.12 + 0.88 * Math.sin(Math.PI * f) + 0.12 * f);
-            const a = heading + 0.87 * f + 0.34 * Math.sin(Math.PI * f);
-            points.push(x + Math.cos(a) * r, y + Math.sin(a) * r);
-        }
-        strokes.push(createStroke({
+        const far = radius * (0.86 + rand() * 0.12);
+        const color = colors[i % colors.length];
+        // The contour is laid from the centre out, ahead of the colour.
+        // Leave slivers of the old painting between the raised folds.
+        const petal = (reach, angle, bend) => {
+            const points = [];
+            for (let k = 0; k <= 32; k++) {
+                const f = k / 32;
+                const r = reach * (0.065 + f * 0.935);
+                const a = angle + bend * (0.76 * f + 0.33 * Math.sin(Math.PI * f));
+                points.push(x + Math.cos(a) * r, y + Math.sin(a) * r);
+            }
+            return points;
+        };
+        const points = petal(far, heading, 0.75);
+        const at = t0 + i * 0.048;
+        const blade = {
             points,
-            t0: t0 + i * 0.072,
-            dur: 0.37,
-            width: radius * 0.15,
-            widthEnd: radius * 0.036,
-            pressure: 0.88,
-            colorA: colors[i % colors.length],
-            colorB: i % 2 ? light : GOLD,
-            mixB: 0.43,
-            special: i % 4 === 0 ? 1 : 0,
-            load: 1.35,
-            bristle: 0.86,
-            height: 1.65,
-            dry: 0.28,
-            seed: rand() * 4096,
+            width: radius * 0.21,
+            widthEnd: radius * 0.14,
+            pressure: 1,
+            touchWidth: 0.1,
+            step: radius * 0.04,
+            seed: seed + i,
+            dry: 0.22,
             tag: 'rosette',
+        };
+        strokes.push(createStroke({
+            ...blade,
+            width: radius * 0.34,
+            widthEnd: radius * 0.226,
+            lift: 0.78,
+            t0: t0 - 0.14 + 0.013 * i,
+            dur: 0.21,
+            colorA: night,
+            colorB: scaleRgb(color, 0.05),
+            height: 0.54,
+            keep: 0.09,
+            load: 1.3,
         }));
+        const outer = createStroke({
+            ...blade,
+            t0: at,
+            dur: 0.27,
+            lift: 0.69,
+            colorA: mixRgb(color, night, 0.24),
+            colorB: light,
+            mixB: 0.18,
+            load: 1.3,
+            bristle: 0.86,
+            height: 1.56,
+        });
+        strokes.push(outer, skimStroke(outer, light, 1, 'rosette', { gold: true, end: 0.995 }));
+        strokes.push(createStroke({
+            ...blade,
+            points: petal(far * 0.51, heading + 1.16, -0.56),
+            t0: at + 0.25,
+            dur: 0.23,
+            width: radius * 0.14,
+            widthEnd: radius * 0.085,
+            colorA: i % 2 ? light : GOLD,
+            colorB: color,
+            mixB: 0.31,
+            special: i % 2 ? 0 : 1,
+            load: 1.26,
+            height: 1.61,
+            lift: 0.51,
+        }));
+        for (const r of [0.19, 0.87]) {
+            const a = heading + 0.98;
+            strokes.push(createBlob({
+                x: x + radius * r * Math.cos(a),
+                y: y + radius * r * Math.sin(a),
+                t0: at + (r > 0.5 ? 0.27 : 0.48),
+                radius: 0.035 * radius,
+                colorA: GOLD,
+                fingers: 0.05,
+                height: 1.12,
+                special: 1,
+                seed: seed + i,
+                tag: 'rosette',
+            }));
+        }
     }
     strokes.push(createBlob({
-        x, y, t0: t0 + 0.82, radius: 0.085 * radius, colorA: GOLD, height: 1.5, special: 1, seed, tag: 'rosette',
+        x, y, t0: t0 + 0.7, radius: 0.153 * radius, colorA: night, fingers: 0.13, height: 1.3, seed, tag: 'rosette',
+    }), createBlob({
+        x, y, t0: t0 + 0.82, radius: 0.113 * radius, colorA: GOLD, height: 1.6, special: 1, seed, tag: 'rosette',
     }));
     return strokes;
 }
@@ -902,17 +1303,18 @@ export function spiralGesture({
         out.push(createStroke({
             kind: KIND.BRUSH,
             points: spiralPath(cx, cy, r0, r1, a0, a0 + sweep * (0.8 + rand() * 0.4), squash, 56),
-            width: width * (0.8 + rand() * 0.5),
+            width: width * (0.9 + rand() * 0.5),
             widthEnd: width * 0.45,
-            pressure: 0.72,
+            pressure: 0.82,
+            lift: 0.8,
             t0: t0 + i * 0.05,
             dur: dur * (0.85 + rand() * 0.3),
             ease: 'out',
             colorA: colors[i % colors.length],
             colorB: colors[(i + 1) % colors.length],
             mixB: 0.3,
-            load: 1.15,
-            dry: 0.8,
+            load: 1.21,
+            dry: 0.57,
             height: 1.15,
             special: i < specialArms ? special : 0,
             seed: rand() * 4096,
@@ -929,7 +1331,7 @@ export function spiralGesture({
  * @returns {object[]} strokes
  */
 export function scrapeGesture({
-    field, aspect, ground, t0, seed = 1, span = 0.55,
+    field, aspect, ground, pickup = null, t0, seed = 1, span = 0.55,
 }) {
     const rand = mulberry32(seed * 8089 + 43);
     const { halfX, halfY } = canvasExtent(aspect);
@@ -952,6 +1354,8 @@ export function scrapeGesture({
                     dur: 0.3,
                     ease: 'out',
                     colorA: scaleRgb(ground, 0.9 + rand() * 0.5),
+                    colorB: pickup?.[(ix + iy + pass) % pickup.length],
+                    mixB: 0.32,
                     load: 0.9,
                     dry: 0.1,
                     bristle: 0.2,
@@ -987,26 +1391,36 @@ export function ambientGesture({
         const [turn, squash] = period.curl;
         const a = pick(period.masses, choose());
         const b = pick(period.accents, choose());
-        const width = [0.075, 0.043, 0.014][pass] * Math.min(1, aspect + 0.28);
-        const pigments = [a, b, mixRgb(b, period.light, 0.64)];
+        const width = [0.107, 0.057, 0.017][pass] * Math.min(1, aspect + 0.28);
+        // Alternate a coiled accent with a long S and a deep glaze. The
+        // latter restores a quiet patch as the player's lighter marks build up.
+        const glaze = phrase % 3 === 2;
+        const pigments = glaze
+            ? [pick(period.darks, choose()), scaleRgb(a, 0.42), b]
+            : [a, b, mixRgb(b, period.light, 0.64)];
+        const offset = pass * radius * 0.045;
+        let points;
+        if (phrase % 3 === 1) {
+            points = [];
+            const sign = eye.x < 0 ? -1 : 1;
+            for (let k = 0; k <= 60; k++) {
+                const f = k / 60;
+                const wave = Math.sin(f * TAU + tilt) * radius * 0.21;
+                points.push(eye.x + sign * (wave + offset), lerp(-1.06, 1.06, f));
+            }
+        } else {
+            points = curlPath(eye, radius, turn, squash, tilt, offset, 0.99 - pass * 0.046, 0.19 + pass * 0.052);
+        }
         return [createStroke({
-            points: curlPath(
-                eye,
-                radius,
-                turn,
-                squash,
-                tilt,
-                pass * radius * 0.042,
-                0.99 - pass * 0.046,
-                0.34 + pass * 0.052,
-            ),
-            width,
+            points,
+            step: 0.019,
+            width: glaze && !pass ? width * 1.6 : width,
             widthEnd: width * 0.45,
             pressure: 0.91,
             kind: pass === 1 ? KIND.KNIFE : KIND.BRUSH,
             colorA: pigments[pass],
             colorB: pass === 1 ? a : b,
-            mixB: 0.34,
+            mixB: glaze ? 0.14 : 0.34,
             height: 1 + pass * 0.16,
             load: 1.12,
             dry: 0.35 + pass * 0.12,

@@ -58,7 +58,7 @@ import {
  * them, and the bole (the red clay gold leaf is laid on).
  */
 /** How much of the lamp a ridge's shadow keeps, scattered inside the paint (in its colour, squared). */
-const SCATTER = 0.55;
+const SCATTER = 0.38;
 
 /**
  * The canvas under the paint is toned down by this much where it shows bare. It fades out as the
@@ -108,11 +108,11 @@ export function createSurface(u, canvas, tier) {
         const carried = {
             cosA: twCos, sinA: twSin, shear: twShear, radial: twRadial, perp: twPerp,
         };
-        const lean = V.xy.div(max(V.z, 0.25)).mul(thickness);
+        const lean = V.xy.div(max(V.z, 0.25)).mul(thickness.mul(0.43));
         const shift = vec2(0.0).toVar();
         for (let k = 0; k < tier.parallax; k++) {
             const h = relief.sample(toUv(q0.add(ciTwistTap(carried, shift)))).r;
-            shift.assign(lean.mul(h));
+            shift.assign(mix(shift, lean.mul(h), k === 0 ? 1 : 0.55));
         }
         const pDisplay = P.xy.add(shift).toVar();
         const q = q0.add(ciTwistTap(carried, shift)).toVar();
@@ -136,7 +136,7 @@ export function createSurface(u, canvas, tier) {
         const hxm = tap(vec2(e.negate(), 0.0)).toVar();
         const hyp = tap(vec2(0.0, e)).toVar();
         const hym = tap(vec2(0.0, e.negate())).toVar();
-        const grade = thickness.div(e.mul(2.0)).mul(u.reliefGain);
+        const grade = thickness.div(e.mul(2.65)).mul(u.reliefGain);
         const slope = vec2(hxp.sub(hxm), hyp.sub(hym)).mul(grade).toVar();
 
         // Bare and thinly covered cloth shows its weave.
@@ -178,14 +178,14 @@ export function createSurface(u, canvas, tier) {
         // ── Occlusion: crevices between ridges ──
         const hollow = hxp.add(hxm).add(hyp).add(hym).mul(0.25)
             .sub(h);
-        const ao = clamp(float(1.0).sub(hollow.mul(2.2)), 0.35, 1.12).toVar();
+        const ao = clamp(float(1.0).sub(hollow.mul(2.7)), 0.35, 1.12).toVar();
         if (tier.wideAo) {
             const e2 = e.mul(4.0);
             const wide = tap(vec2(e2, e2)).add(tap(vec2(e2.negate(), e2))).add(tap(vec2(e2, e2.negate())))
                 .add(tap(vec2(e2.negate(), e2.negate())))
                 .mul(0.25)
                 .sub(h);
-            ao.mulAssign(clamp(float(1.0).sub(wide.mul(0.9)), 0.45, 1.1));
+            ao.mulAssign(clamp(float(1.0).sub(wide.mul(1.17)), 0.45, 1.1));
         }
 
         // ── The lamp, and the shadows the relief throws ──
@@ -231,17 +231,23 @@ export function createSurface(u, canvas, tier) {
         const wetness = clamp(wet.add(sheen).add(u.wetLift), 0.0, 1.0).toVar();
         // Thick paint is deeper in colour, wet paint deeper still; thin paint lets the ground in.
         const body = smoothstep(0.0, 1.2, h);
-        const albedo = pig.mul(mix(1.06, 0.91, body)).mul(mix(1.0, 0.94, wet)).mul(fresh.mul(0.13).add(1.0)).toVar();
+        // During a flourish the studio recedes behind the newly painted
+        // strokes. Work in pigment space so a glint of leaf stays bright.
+        const ground = float(1.0).sub(u.focusPaint.mul(float(1.0).sub(fresh)));
+        const albedo = pig.mul(mix(0.94, 0.85, body)).mul(mix(1.0, 0.98, wet))
+            .mul(fresh.mul(0.21).add(1.0)).mul(ground)
+            .toVar();
         albedo.assign(mix(vec3(ciLuma(albedo)), albedo, wet.mul(0.035).add(0.975)));
         // The threads of bare cloth take the light differently.
-        albedo.addAssign(vec3(0.053, 0.035, 0.023).mul(cloth.mul(cloth)).mul(weave.mul(0.57).add(0.42)));
+        albedo.addAssign(vec3(0.028, 0.026, 0.027).mul(cloth.mul(cloth)).mul(weave.mul(0.57).add(0.42)));
         albedo.mulAssign(mix(1.0, weave.mul(0.58).add(0.71), cloth.mul(tier.weave ? 1 : 0.6)));
         // A darker canvas to paint on; the paint itself keeps its colour.
         albedo.mulAssign(mix(1.0, CANVAS_TONE, cloth.mul(cloth)));
 
-        const oil = mix(0.42, 1.0, binder).toVar();
-        const rough = mix(mix(0.52, 0.24, wetness.mul(oil)).sub(binder.mul(0.055)), 0.24, metal);
-        const gloss = paint.mul(mix(mix(0.42, 1.04, wetness).mul(oil), 1.0, metal)).mul(fresh.mul(0.34).add(1.0));
+        // Thick ridges retain a skin of varnish after the wet surface sets.
+        const oil = mix(0.28, 1.0, binder).toVar();
+        const rough = mix(mix(0.45, 0.29, wetness.mul(oil)).sub(binder.mul(0.04)), 0.24, metal);
+        const gloss = paint.mul(mix(mix(0.76, 1.16, wetness).mul(oil), 1.0, metal)).mul(fresh.mul(0.34).add(1.0));
         const F0 = mix(vec3(0.045), pig, metal).toVar();
         const ndv = clamp(dot(N, V), 0.0, 1.0);
         const fres = float(1.0).sub(ndv).toVar();
@@ -255,7 +261,10 @@ export function createSurface(u, canvas, tier) {
         // shadow it throws faintly lit in the paint's own colour, deepened (light that has passed
         // through pigment twice), never a grey hole.
         const through = albedo.mul(albedo).mul(u.keyColor).mul(shade.mul(pool).mul(SCATTER).mul(paint));
-        const diffuse = albedo.mul(key.add(fill)).add(through).mul(float(1.0).sub(metal));
+        // Across the room a cool skylight picks out the reverse face of each fold.
+        const edge = max(dot(N, u.rimDir), 0.0).toVar();
+        const bounce = u.rimColor.mul(edge.mul(edge).mul(0.46).mul(paint).mul(ao));
+        const diffuse = albedo.mul(key.add(fill).add(bounce)).add(through).mul(float(1.0).sub(metal));
 
         // The lamp's own highlight (GGX).
         const Hv = normalize(Ld.add(V));
@@ -270,16 +279,20 @@ export function createSurface(u, canvas, tier) {
         const soft = rough.mul(0.5).add(0.03);
         // A facet mirrors the window whole. A flat pool of paint takes a share of it: mirrored
         // whole, it lays one grey veil over the side of the canvas the lamp stands on.
-        const facet = smoothstep(0.04, 0.34, length(slope)).mul(0.82).add(0.18);
+        const facet = smoothstep(0.07, 0.42, length(slope)).mul(0.94).add(0.06);
         // (the window as seen from the canvas's centre: a per-point direction would put its
         // reflection on the flat paint next to the lamp, one grey veil over that corner)
         const window = ciSoftBox(Rv, u.lightDir, vec2(0.62, 0.44), soft, true).mul(facet);
         const cool = ciSoftBox(Rv, u.rimDir, vec2(0.7, 0.5), soft.mul(1.6), false).toVar();
         const room = mix(vec3(0.05, 0.045, 0.04), vec3(0.34, 0.33, 0.32), smoothstep(-0.3, 0.9, Rv.y));
         const mirror = u.keyColor.mul(window.mul(u.windowGain).mul(mix(1.0, 0.3, metal)).mul(lit.mul(0.6).add(0.4)))
-            .add(u.rimColor.mul(cool))
+            .add(u.rimColor.mul(cool).mul(2.25))
             .add(room.mul(ao).mul(mix(0.35, 1.0, metal)));
-        const specular = specKey.add(mirror).mul(F).mul(gloss).mul(float(1.0).sub(metal))
+        // Thin highlights ride the convex shoulder, never the trough.
+        const crest = clamp(hollow.mul(-3.8), 0.0, 1.0);
+        const glaze = crest.mul(0.95).add(0.72).mul(ground);
+        const specular = specKey.add(mirror).mul(F).mul(gloss).mul(glaze)
+            .mul(float(1.0).sub(metal))
             .toVar();
         // Gold mirrors a warm studio. A leaf tipped toward the lamp sees the lit ceiling;
         // a leaf tipped away sees dark umber. This reflection only runs on gilded paint.
