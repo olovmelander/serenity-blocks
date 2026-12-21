@@ -260,7 +260,12 @@ describe('bioluminescence world: build', () => {
             expect(world.mushrooms.list.slice(planned).every((m) => m.kind === 'sprout'), quality).toBe(true);
             const drawn = Object.values(world.mushrooms.draws);
             expect(drawn.reduce((sum, draw) => sum + draw.count, 0), quality).toBe(world.mushrooms.count);
+            expect(drawn.reduce((sum, draw) => sum + draw.geometry.instanceCount, 0), quality).toBe(planned);
+            world.u.sprout.value = 1;
+            world.mushrooms.update(world.time);
             for (const draw of drawn) expect(draw.geometry.instanceCount, draw.mesh.name).toBe(draw.count);
+            world.u.sprout.value = 0;
+            world.mushrooms.update(world.time);
             expect(world.mushrooms.draws.elder.count, quality).toBe(1);
             expect(world.crystals.count, quality).toBe(Math.min(tier.crystals, plan.crystals.length));
             expect(world.parts.crystals.geometry.instanceCount, quality).toBe(world.crystals.count);
@@ -520,7 +525,7 @@ describe('bioluminescence world: the lamps', () => {
 });
 
 describe('bioluminescence world: a lock', () => {
-    it('rings the water under the board, sends a swimmer and blooms a cap on that side in the piece\'s colour', () => {
+    it('rings the visible water beside the board and blooms a cap on that side in the piece\'s colour', () => {
         const made = makeWorld('High');
         const { world } = made;
         const strike = vi.spyOn(world.mushrooms, 'strike');
@@ -531,14 +536,15 @@ describe('bioluminescence world: a lock', () => {
         world.onLock({ u: 0.2, rows: [18, 19], color: PINK });
 
         expect(world.counts).toMatchObject({ locks: 1, swimmers: 1, clears: 0 });
-        // ── The dive: a ring born now, under the foot of the board, in the piece's colour ──
+        // The splash used to land underneath the opaque well.
         const [dive] = ringsBornAt(world, now);
         expect(dive).toBeTruthy();
         expect(dive.place.y).toBeLessThan(0); // ahead of the viewer (the slot holds x, z)
         expect(dive.place.y).toBeGreaterThan(-40);
         const onScreen = new THREE.Vector3(dive.place.x, 0, dive.place.y).project(made.camera);
-        expect(onScreen.x * 0.5 + 0.5).toBeGreaterThan(card.x0);
-        expect(onScreen.x * 0.5 + 0.5).toBeLessThan(0.5); // the left of the board: where the piece locked
+        expect(onScreen.x * 0.5 + 0.5).toBeGreaterThan(0);
+        expect(onScreen.x * 0.5 + 0.5).toBeLessThan(card.x0);
+        expect(Math.abs(onScreen.y)).toBeLessThan(1);
         expect(hue(dive.colour.toArray().slice(0, 3)).map((c) => +c.toFixed(6))).toEqual(rgb.map((c) => +c.toFixed(6)));
 
         // ── The swim: one swimmer leaves the dive for a mushroom on the left of the card ──
@@ -2335,6 +2341,76 @@ describe('bioluminescence world: it builds with play', () => {
             // (What the shader is handed says the same.)
         }
         expect(Math.max(...mushrooms.flashAt(index, second + 1e-3))).toBeGreaterThan(0);
+    });
+});
+
+describe('bioluminescence world: light on the banks', () => {
+    it('roots a hard drop at its splash, keeping a soft landing quiet', () => {
+        const { world } = makeWorld();
+        const plant = vi.spyOn(world.fronds, 'plant');
+        world.onLock({ u: 0.1, color: PINK });
+        expect(plant).not.toHaveBeenCalled();
+        world.onLock({ u: 0.81, color: BLUE, hardDrop: true, distance: 18 });
+        const [drop] = plant.mock.calls[0];
+        expect(drop).toMatchObject({ shape: 'drop', side: 1, power: 1 });
+        expect(ringsBornAt(world, START).some(({ place }) => (
+            place.x === drop.x && place.y === drop.z
+        ))).toBe(true);
+    });
+
+    it('keeps clear counts, cascade waves, late awards and transitions visually distinct', () => {
+        const { world } = makeWorld();
+        const plant = vi.spyOn(world.fronds, 'plant');
+        const shapes = () => plant.mock.calls.map(([spec]) => spec.shape);
+        for (const [i, shape] of ['ripple', 'arch', 'fan', 'quad'].entries()) {
+            plant.mockClear();
+            world.onClear({ lines: i + 1 });
+            expect(shapes()).toContain(shape);
+        }
+        world.onClear({ lines: 2, cascade: 3, twist: true });
+        world.onEcho();
+        world.onCrown();
+        world.onCombo(4);
+        world.onCombo(0);
+        world.levelUp(2);
+        world.onGameOver();
+        expect(new Set(shapes())).toEqual(new Set([
+            'quad', 'coil', 'cascade', 'echo', 'crown', 'chain', 'release', 'level', 'settle',
+        ]));
+    });
+
+    it.each(['Minimal', 'High'])('reuses finite %s ribbon storage through bursts and replay', (tier) => {
+        const made = makeWorld(tier);
+        const { world } = made;
+        const { geometry } = world.fronds;
+        const vertices = geometry.attributes.position.data.array;
+        const idle = geometry.drawRange.count;
+        for (let i = 0; i < 10; i++) {
+            world.onClear({ lines: 4, perfect: true, twist: true, b2b: true });
+            world.onLock({ hardDrop: true, u: i / 10 });
+        }
+        run(made, 0.3, 3);
+        expect(geometry.drawRange.count).toBe(geometry.index.count);
+        expect(geometry.attributes.position.data.array).toBe(vertices);
+        expect(vertices.every(Number.isFinite)).toBe(true);
+        run(made, 10, 30);
+        expect(geometry.drawRange.count).toBe(idle);
+        rest(made);
+        expect(vertices.every((v) => v === 0)).toBe(true);
+    });
+
+    it('replays the independent ambient cycles from the drift clock', () => {
+        const made = makeWorld();
+        const tide = made.world.u.tide.value;
+        const initial = tide.toArray();
+        run(made, 17, 34);
+        const later = tide.toArray();
+        expect(later).not.toEqual(initial);
+        expect(later.every((v) => v >= 0 && v <= 1)).toBe(true);
+        rest(made);
+        expect(tide.toArray()).toEqual(initial);
+        run(made, 17, 34);
+        expect(tide.toArray()).toEqual(later);
     });
 });
 

@@ -370,3 +370,40 @@ The visual checks cover WebGPU High, forced WebGL2, Minimal, a 390 × 844 portra
 During the 16-second solo capture, a 1440 × 810 High session on desktop WebGPU recorded a median theme frame interval of 33.3 ms and a 95th percentile of 33.7 ms at the game's 30 FPS setting. A keyboard hard drop exercised the live input path. The recording then replayed lock, clear and twist events through the gameplay event bus so that the quad and delayed perfect clear could be compared at a known interval. The screenshot above includes the HUD. The recording shows the theme canvas alone.
 
 All 388 tests in the 12-file verification suite passed, including shader compilation for both graphics backends. Type checking, the production build, and its boot dependency check also passed.
+
+## December 2026 · Light on the banks
+
+The original composition already had a strong silhouette. A central elder arches over the well, the two courts leave a dark aisle into the cave, and locked pieces send their own colours into the caps. I kept that arrangement and the pool's mirrored camera. The two captures below use the same camera at 19 seconds on High.
+
+| [Previous lighting](../reports/bioluminescence-depths/december/before.jpg) | [Revised lighting](../reports/bioluminescence-depths/december/after.jpg) |
+| --- | --- |
+| ![Green light flattening the courts and water](../reports/bioluminescence-depths/december/before.jpg) | ![Radiant gills, violet bells and apricot puffballs around the blue pool](../reports/bioluminescence-depths/december/after.jpg) |
+
+### What changed
+
+| Area | Finding | Revision |
+| --- | --- | --- |
+| Canopy | The ribs read as evenly spaced stripes. Thin hanging threads vanished in the haze. | Curved gills have shaded folds, running highlights, fine nectar specks and a brighter collar. Warm drops mark the swinging ends of the veils. |
+| Banks | The small mushrooms blended into the surrounding green. Smooth puffballs and slab-like crystals had little internal detail. | Violet bells, spotted apricot globes and fractured crystal faces separate the planting into recognisable groups. |
+| Jellyfish | A distant bell read as a thin cage, with little weight beneath it. | The Blender source now builds a scalloped skirt, inner lip and folded oral arms. The exported model still swims in a single instanced school. |
+| Water and air | The murky surface lost the reflection. The far cave and spores were hard to distinguish. | A calmer blue mirror carries the court lights. Surface plankton and rising gold eddies give depth cues. Minimal keeps a cheaper approximation of the reflections. |
+| Time | Long holds made quiet play feel static. | Lagoon, abyss, orchid, ember and foxfire each take 76 seconds, including the transition. Four independent currents shift illumination and spore activity underneath the palette. The replay clock drives all four. |
+| Interface | The solo card hid the splash. The right flower could overlap the puffballs. | A solo strike follows its column to the exposed bank. Flower roots sit in the near shallows. The ink-blue well, pearl rim, preview and score panel keep the pieces readable. The picker and Odyssey passage use a fresh render of the left court. |
+
+### Reading a play
+
+An ordinary lock leaves a coloured ring and swimmer. A hard drop grows a spray from the same impact, scaled to the fall. One line skims the water, two send arches across both banks, and three unfold a branching fan. A spin draws a spiral. A clearing twist adds a counter-rotating coil. Each cascade falls from the opposite bank. A combo grows stems and calls up more jellyfish, then sheds gold trails as it breaks.
+
+Four lines light the elder's curtains and raise tall plumes. A back-to-back award adds interlocking loops. Perfect clears open two flowers with rising filaments, including when the award arrives after the clear. Level changes send the next palette up through the banks. At game over, the last curls sink.
+
+[Six event captures](../reports/bioluminescence-depths/december/events.jpg) show the single, double, triple, clearing twist, back-to-back and perfect clear in reading order. The solo capture below follows four keyboard hard drops, then a quad and a delayed perfect-clear signal on the game event bus.
+
+![The two flowers open outside the dark solo board and score panel](../reports/bioluminescence-depths/december/in-play.jpg)
+
+### Cost and verification
+
+One reusable mesh holds up to 36 ribbons. The game samples each curve on the event and animates its growth in the shader. At rest the draw collapses to one strip. Dormant mushrooms stay out of both camera passes until growth reaches their rank. Reduced Motion shortens the growth and disables the moving crest and sway.
+
+On desktop WebGPU at 1280 × 720, High, with the playground capped at 30 FPS, the same nine-second demo measured median frame intervals of 34.2 ms before and 34.4 ms after. The 95th percentiles were 37.8 and 37.9 ms. The revised run covered 259 frame intervals. This is a short desktop comparison. The 390 × 844 check verifies framing only.
+
+The checks covered WebGPU, forced WebGL2, Minimal, portrait, Reduced Motion, the event sequence, and the live solo HUD. All 539 tests across 14 focused files passed, including both shader backends, burst recycling, replay, icons and passage palettes. Type checking, architecture checks, production build and boot closure passed.

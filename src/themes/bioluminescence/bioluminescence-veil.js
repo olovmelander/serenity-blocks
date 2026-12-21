@@ -41,7 +41,7 @@ export function buildVeil(patches) {
     for (let patch = 0; patch < patches; patch++) {
         const angle = ((Math.PI * 2) / patches) * (patch + 0.09 * Math.sin(2.4 * patch));
         const span = Math.min(1, 12 / patches) * (0.82 + 0.21 * Math.sin(1.9 * patch));
-        const reach = 0.45 + 0.42 * (0.5 + 0.5 * Math.cos(patch * 2.56));
+        const reach = 0.49 + 0.66 * (0.5 + 0.5 * Math.cos(patch * 2.56));
         for (const path of VEIL_PATHS) {
             const start = positions.length / 3;
             path.forEach(([arc, offset, drop, thickness], knot) => {
@@ -49,14 +49,16 @@ export function buildVeil(patches) {
                 const ca = Math.cos(theta);
                 const sa = Math.sin(theta);
                 const radius = 0.976 + offset;
-                const width = 0.0052 * thickness;
+                const dew = drop > 0.61 ? Math.max(0, thickness - 0.89) : 0;
+                const width = 0.0044 * thickness + dew * 0.006;
                 const y = -0.047 - drop * reach;
                 for (let edge = 0; edge < 3; edge++) {
                     const azimuth = theta + edge * ((Math.PI * 2) / 3);
                     const dx = Math.cos(azimuth);
                     const dz = Math.sin(azimuth);
                     positions.push(ca * radius + dx * width, y, sa * radius + dz * width);
-                    normals.push(dx, 0, dz);
+                    // The radial normal has no vertical component. Carry the dew mask there.
+                    normals.push(dx, dew, dz);
                     // Varyings use the same azimuth as the cap margin at the attachment.
                     parts.push(3, drop * reach, theta / (Math.PI * 2));
                     if (knot > 0) {

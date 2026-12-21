@@ -137,7 +137,10 @@ function rockColor(u, {
             If(u.clearLive.greaterThan(0.5), () => {
                 clear.assign(blClearLight(u, p));
             });
-            const wake = u.power.mul(0.55).add(clear.w.mul(0.5)).add(u.surge.mul(0.4)).add(0.07);
+            const rootPulse = mix(u.tide.x, u.tide.y, smoothstep(-1, 1, p.x));
+            const wake = u.power.mul(0.38).add(clear.w.mul(0.42)).add(u.surge.mul(0.28))
+                .add(rootPulse.mul(0.42))
+                .add(0.18);
             col.addAssign(u.vein.mul(thread).mul(throb).mul(wake).mul(u.breath)
                 .mul(ao.mul(0.6).add(0.4)));
             col.addAssign(ring.mul(thread.mul(2.2).add(0.12)).add(clear.rgb.mul(thread.mul(1.6).add(0.1))));
@@ -153,9 +156,11 @@ function rockColor(u, {
                 .mul(u.breath));
 
             // ── Specks of glowing moss ──
-            const speck = smoothstep(0.78, 0.9, fine.g).mul(mossy)
+            const speck = smoothstep(0.64, 0.80, fine.g).mul(mossy)
                 .mul(sin(u.time.mul(1.3).add(fine.b.mul(40.0))).mul(0.4).add(0.6));
-            col.addAssign(u.secondary.mul(speck).mul(u.power.add(0.5)).mul(0.5).mul(u.breath));
+            col.addAssign(mix(u.secondary, u.accent, fine.b).mul(speck).mul(u.power.add(0.8))
+                .mul(rootPulse.add(0.7))
+                .mul(u.breath));
         }
         return blAtmosphere(u, col, p);
     })();
@@ -529,10 +534,10 @@ export function createBackdrop(u) {
         const skyline = ridge.x.mul(0.068).add(ridge.y.mul(0.03)).add(0.047);
         const beyond = smoothstep(-0.011, 0.014, ray.y.sub(skyline));
         const lantern = blBell(ray.x.add(0.095).mul(3.1)).mul(blBell(ray.y.sub(0.115).mul(5.2)));
-        const airLight = mix(u.worm, u.plankton, 0.55).mul(lantern);
-        const vista = horizon.mul(0.92).add(airLight.mul(beyond.mul(0.018).add(0.009)));
-        const innerWall = horizon.mul(farArch.face.mul(0.51).add(0.43)).add(airLight.mul(farArch.rim).mul(0.007));
-        const outerWall = horizon.mul(nearArch.face.mul(0.48).add(0.28)).add(airLight.mul(nearArch.rim).mul(0.006));
+        const airLight = mix(u.accent, u.plankton, u.tide.w).mul(lantern).mul(u.breath);
+        const vista = horizon.mul(0.92).add(airLight.mul(beyond.mul(0.21).add(0.048)));
+        const innerWall = horizon.mul(farArch.face.mul(0.51).add(0.43)).add(airLight.mul(farArch.rim).mul(0.046));
+        const outerWall = horizon.mul(nearArch.face.mul(0.48).add(0.16)).add(airLight.mul(nearArch.rim).mul(0.026));
         const galleries = mix(innerWall, vista, farArch.open);
         const retreat = float(1.0).sub(smoothstep(0.025, 0.18, ray.y)).mul(0.22);
         const colour = mix(mix(outerWall, galleries, nearArch.open), horizon, retreat);

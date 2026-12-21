@@ -159,8 +159,8 @@ function parasolProfile(topRings, gillRings) {
     for (let k = 0; k <= gillRings; k++) {
         const w = k / gillRings;
         pts.push({
-            r: 1.0 - w * 0.94,
-            y: -0.049 + 0.066 * w + 0.13 * Math.sin(Math.PI * w) - 0.18 * w ** 9,
+            r: 1.0 - w * 0.962,
+            y: -0.049 + 0.066 * w + 0.13 * Math.sin(Math.PI * w) - 0.23 * w ** 8,
             kind: GILLS,
             v: w,
         });
@@ -194,8 +194,8 @@ function globeProfile(rings) {
         const v = k / rings;
         const phi = v * 0.88 * Math.PI;
         pts.push({
-            r: Math.sin(phi) * (0.80 - 0.16 * Math.cos(phi)),
-            y: 1.08 + 1.08 * Math.cos(phi) - 0.075 * Math.exp(-((v / 0.1) ** 2)),
+            r: Math.sin(phi) * (0.94 - 0.1 * Math.cos(phi)),
+            y: 0.94 + 0.94 * Math.cos(phi) - 0.14 * Math.exp(-((v / 0.13) ** 2)),
             kind: TOP,
             v,
         });
@@ -208,9 +208,9 @@ const SPECIES = {
     elder: {
         profile: () => parasolProfile(14, 12),
         sides: 112,
-        gills: 78,
+        gills: 66,
         spots: [38, 9],
-        gillGain: 2.25,
+        gillGain: 4.1,
         sway: 0.004,
         lantern: false,
         spotCut: 0.3,
@@ -219,9 +219,9 @@ const SPECIES = {
     [PARASOL]: {
         profile: () => parasolProfile(8, 6),
         sides: 44,
-        gills: 34,
+        gills: 38,
         spots: [15, 5],
-        gillGain: 3.1,
+        gillGain: 3.65,
         sway: 0.012,
         lantern: false,
         spotCut: 0.4,
@@ -229,7 +229,7 @@ const SPECIES = {
     },
     [BELL]: {
         profile: () => bellProfile(6, 3),
-        sides: 16,
+        sides: 22,
         gills: 12,
         spots: [9, 4],
         gillGain: 2.8,
@@ -238,8 +238,8 @@ const SPECIES = {
         spotCut: 0.72,
     },
     [GLOBE]: {
-        profile: () => globeProfile(9),
-        sides: 16,
+        profile: () => globeProfile(12),
+        sides: 22,
         gills: 1,
         spots: [11, 5],
         gillGain: 2.0,
@@ -359,12 +359,14 @@ function createDraw(u, name, spec, items, renderOrder) {
     const droop = rim3.mul(sin(rimAngle.mul(3).add(seed.mul(0.7))).mul(0.13)
         .add(sin(rimAngle.mul(5).sub(seed)).mul(0.057)));
     const veilHang = part.y.mul(isVeil);
-    const veilDrift = sin(u.time.mul(0.73).add(rimAngle.mul(2)).add(seed).sub(veilHang.mul(5)))
-        .mul(veilHang).mul(veilHang).mul(0.12);
+    const veilDrift = sin(u.driftTime.mul(0.73).add(rimAngle.mul(2)).add(seed).sub(veilHang.mul(5)))
+        .mul(veilHang).mul(veilHang).mul(u.swirl.mul(0.27).add(0.17));
     const bulbLean = spec.lantern ? lp.y.mul(lp.y).mul(sin(seed).mul(0.084)) : float(0);
+    const skirt = spec === SPECIES[BELL]
+        ? cos(rimAngle.mul(9)).mul(rim3).mul(0.113) : float(0);
     const capPoint = centre
         .add(side.mul(lp.x.add(bulbLean)).add(fwd.mul(lp.z)).mul(capR).mul(wave))
-        .add(axis.mul(lp.y.add(droop).mul(capR)));
+        .add(axis.mul(lp.y.add(droop).add(skirt).mul(capR)));
     // Basal ribs flare into the ground; the narrow stipe spirals and bends back to the gills.
     const fluteAx = rimAngle.mul(6).add(sin(part.y.mul(3.9).add(seed)).mul(0.8)).add(seed);
     const ridge = cos(fluteAx).mul(0.5).add(0.5);
@@ -398,7 +400,8 @@ function createDraw(u, name, spec, items, renderOrder) {
     // Every living light breathes on its own, swells with the grotto's pulse and wakes with a chain.
     const breathe = sin(u.time.mul(0.62).add(seed.mul(0.71))).mul(0.16).add(0.84);
     const beat = blPulseAt(u, base).mul(u.power).mul(0.4);
-    const gain = breathe.mul(u.power.mul(0.4).add(1.0)).add(beat).mul(u.breath).mul(up);
+    const fruit = mix(u.tide.x, u.tide.y, step(0, base.x));
+    const gain = breathe.mul(u.power.mul(0.26).add(fruit.mul(0.34)).add(0.94)).add(beat).mul(u.breath).mul(up);
     const vLook = varying(vec4(leanA.z, gain, tall, fract(seed.mul(0.0731))), 'blShroomLook');
     const vRing = varying(blLockLight(u, base), 'blShroomRing');
     const vClear = varying(blClearLight(u, base), 'blShroomClear');
@@ -420,10 +423,13 @@ function createDraw(u, name, spec, items, renderOrder) {
         const rnd = vLook.w;
 
         // What colour this mushroom is now: its family's, or what it was given to hold.
-        const tint = u.family(vLook.x).toVar();
+        const family = u.family(vLook.x);
+        const tint = (spec === SPECIES[BELL]
+            ? mix(vec3(0.43, 0.022, 1), u.accent, rnd.mul(0.38).add(0.14))
+            : family).toVar();
         const heldMag = blMax3(vHeld).toVar();
         const hue = mix(tint, vHeld.div(max(heldMag, 1e-3)), clamp(heldMag.mul(2.2), 0.0, 0.95)).toVar();
-        const pale = mix(hue, vec3(1.0), 0.55).toVar();
+        const pale = mix(hue, vec3(1.0), 0.36).toVar();
         const flash = vFlash.toVar();
 
         // ── Gills: lines of light, with shorter ones between them toward the rim ──
@@ -440,29 +446,43 @@ function createDraw(u, name, spec, items, renderOrder) {
             .mul(smoothstep(0.24, 0.74, v).oneMinus());
         // Far away the lines are finer than a pixel: they settle to their own average.
         const blur = clamp(fwidth(gc).mul(1.4), 0.0, 1.0);
-        const lines = mix(max(g1, shortRib.mul(grouped.mul(0.47).add(0.30))), float(0.31), blur).toVar();
+        const lines = mix(max(g1, shortRib.mul(grouped.mul(0.52).add(0.34))), float(0.22), blur).toVar();
         // The light is at the heart: the gills burn where they meet the stem and dim to the rim,
         // in faint bands, as a cap grows.
         const vc = clamp(v, 0.0, 1.0);
-        const inward = mix(float(0.22), float(0.96), vc.mul(sqrt(vc)));
-        const bands = sin(v.mul(22.0).add(bend.mul(3.6)).add(rnd.mul(20.0))).mul(0.17).add(0.83);
+        const inward = mix(float(0.27), float(1.07), vc.mul(sqrt(vc)));
+        const bands = sin(v.mul(22.0).add(bend.mul(3.6)).add(rnd.mul(20.0))).mul(0.21).add(0.79);
+        // A leading edge and a shadowed fold. Nutrient pulses split along the forks.
+        const edge = blBell(fract(gc.sub(0.12)).sub(0.5).mul(6.6)).mul(blur.oneMinus());
+        const flow = cos(v.mul(8.7).add(u.driftTime.mul(1.34)).add(bend.mul(1.65))
+            .add(rnd.mul(11))
+            .add(sin(theta.mul(3)).mul(1.3)));
+        const run = smoothstep(0.61, 1, flow).mul(ribsPerSector.mul(0.72).add(0.28));
+        // A sparse dusting of nectar along the lamellae. Fade to the vein colour
+        // when individual pinpricks would be smaller than a pixel.
+        const dust = vec2(th.mul(180), v.mul(26));
+        const nectar = blHash22(floor(dust).add(vec2(floor(rnd.mul(53)), 8))).toVar();
+        const delta = fract(dust).sub(nectar.mul(0.58).add(0.21));
+        const pores = exp(dot(delta, delta).mul(-38)).mul(smoothstep(0.63, 0.96, nectar.y))
+            .mul(blur.oneMinus());
         // Between the gills the cap is in shadow: the light is the lines, not a plate behind them.
         // The heart, where the gills crowd onto the stem, burns pale; the thin margin glows.
-        const heartRing = exp(float(1.0).sub(vc).div(0.1).negate()).mul(0.55);
-        const margin = float(1.0).sub(smoothstep(0.0, 0.045, vc)).mul(0.3)
+        const heartRing = exp(float(1.0).sub(vc).div(0.13).negate()).mul(0.76);
+        const margin = float(1.0).sub(smoothstep(0.0, 0.064, vc)).mul(0.62)
             .mul(sin(th.mul(TAU * 7).add(rnd.mul(20.0))).mul(0.35).add(0.65));
-        const pearl = mix(hue, u.accent, float(1.0).sub(vc).mul(ribsPerSector.mul(0.44).add(0.08)))
-            .add(mix(pale, u.crystal, 0.30).mul(lines).mul(0.16));
-        const gillCol = mix(pearl, vec3(1.0), lines.mul(v).mul(v).mul(0.52))
-            .mul(lines.mul(1.18).add(0.018)).mul(inward).mul(bands)
-            .mul(ribsPerSector.mul(0.39).add(0.68))
-            .add(pale.mul(heartRing.mul(lines.mul(0.6).add(0.4))))
-            .add(pale.mul(margin))
+        const marginHue = mix(u.plankton, u.accent, ribsPerSector.mul(0.76).add(0.12));
+        const pearl = mix(hue, marginHue, float(1.0).sub(vc).mul(0.77));
+        const gillCol = pearl.mul(lines.mul(run.mul(1.4).add(1.02)).add(0.012)).mul(inward).mul(bands)
+            .mul(ribsPerSector.mul(0.52).add(0.59))
+            .add(hue.mul(edge).mul(run.mul(0.85).add(0.3)))
+            .add(mix(hue, pale, 0.38).mul(heartRing.mul(lines.mul(0.69).add(0.42))))
+            .add(mix(pale, marginHue, 0.5).mul(margin))
+            .add(mix(vec3(1, 0.51, 0.16), u.crystal, nectar.x).mul(pores).mul(run.mul(1.7).add(0.57)))
             .mul(G)
             .mul(spec.gillGain)
             // A bloom burns in the gills themselves: the lines stay lines.
             .add(flash.mul(lines.mul(1.5).add(0.1)).mul(inward.mul(0.6).add(0.4)).mul(1.25))
-            .add(vClear.rgb.mul(lines.mul(0.8).add(0.06)).mul(inward.mul(0.5).add(0.5)));
+            .add(vClear.rgb.mul(lines.mul(0.67).add(0.016)).mul(inward.mul(0.5).add(0.5)));
 
         // ── The cap's skin ──
         const thin = spec.lantern ? ndv.mul(ndv).mul(0.5).add(0.05) : v.mul(v).mul(v);
@@ -483,7 +503,7 @@ function createDraw(u, name, spec, items, renderOrder) {
         const velvet = float(1.0).sub(ndv).mul(float(1.0).sub(ndv));
         const lit = blLamps(u, p, N).toVar();
         // The very edge of the cap is thin enough to burn.
-        const edgeGlow = spec.lantern ? float(0.0) : smoothstep(0.955, 1.0, v).mul(0.42);
+        const edgeGlow = spec.lantern ? float(0.0) : smoothstep(0.965, 1.0, v).mul(0.83);
         let topCol = hue.mul(hue).mul(0.008)
             .add(through.mul(G))
             .add(pale.mul(edgeGlow).mul(G))
@@ -496,21 +516,29 @@ function createDraw(u, name, spec, items, renderOrder) {
             // The mature sac glows through mother-of-pearl skin; the younger fruit beside it
             // still has a deep, frosted coat. Isolated pinholes catch the hot interior.
             const mature = smoothstep(0.25, 0.54, vLook.z);
-            const pinhole = blBell(sd.mul(6.5)).mul(step(0.47, jit.x));
+            const pinhole = blBell(sd.mul(4.5)).mul(step(0.31, jit.x));
             const filaments = blBell(fract(th.mul(7).add(sin(v.mul(9).add(rnd.mul(14))).mul(0.16)))
                 .sub(0.5).mul(6));
-            const pearlHue = mix(hue, u.crystal, velvet.mul(0.65));
-            const amber = mix(pale, vec3(1.0, 0.58, 0.33), 0.38);
-            const warmHeart = heart.mul(smoothstep(0.06, 0.48, v).mul(0.73).add(0.27));
-            topCol = topCol.mul(mature.mul(0.51).add(0.20))
-                .add(pearlHue.mul(velvet.mul(0.19).add(filaments.mul(0.095))).mul(G))
-                .add(amber.mul(warmHeart.mul(mature).mul(1.48).add(pinhole.mul(0.39))).mul(G));
+            const pearlHue = mix(hue, u.crystal, velvet.mul(0.76));
+            const amber = mix(vec3(1.0, 0.36, 0.075), hue, rnd.mul(0.44));
+            const warmHeart = heart.mul(smoothstep(0.04, 0.45, v).mul(0.68).add(0.32));
+            const seeds = smoothstep(0.74, 0.97, cos(theta.mul(11).add(v.mul(17))))
+                .mul(blBell(v.sub(0.31).mul(8)));
+            topCol = topCol.mul(mature.mul(0.26).add(0.085))
+                .add(pearlHue.mul(velvet.mul(0.52).add(filaments.mul(0.23))).mul(G))
+                .add(amber.mul(warmHeart.mul(mature.mul(2.35).add(0.34))).mul(G))
+                .add(vec3(1, 0.72, 0.45).mul(pinhole.add(seeds)).mul(G).mul(2.9));
         } else {
             // Fine folded cuticle around the upper edge, and occasional milk-white scales.
             const ribs = mix(g1, float(0.35), blur);
             topCol = topCol.add(mix(hue, u.accent, 0.33).mul(ribs).mul(smoothstep(0.25, 0.78, v))
-                .mul(spec === SPECIES[BELL] ? 0.47 : 0.19)
-                .mul(G));
+                .mul(spec === SPECIES[BELL] ? 0.82 : 0.27)
+                .mul(G))
+                .add(mix(hue, u.accent, 0.6).mul(pores).mul(1.8).mul(G));
+            if (spec === SPECIES[BELL]) {
+                topCol = topCol.add(vec3(0.31, 0.012, 0.9).mul(ndv).mul(G).mul(0.54))
+                    .add(vec3(1.8, 0.58, 1).mul(spot).mul(G));
+            }
         }
 
         // ── The stem: fibres, the gills' light on its top, the mycelium's at its foot ──
@@ -535,14 +563,20 @@ function createDraw(u, name, spec, items, renderOrder) {
         const rib = sin(theta.mul(6).add(sin(v.mul(4).add(rnd.mul(11)))).add(rnd.mul(17))).mul(0.5).add(0.5);
         const neckLine = blBell(fract(th.mul(spec.gills * 0.5).add(sin(v.mul(13).add(theta)).mul(0.24)))
             .sub(0.5).mul(3.4));
-        const neckLight = spec.veils ? mix(pale, vec3(1.0, 0.58, 0.32), 0.23)
-            .mul(smoothstep(0.74, 0.98, v)).mul(neckLine.mul(0.88).add(0.15)).mul(G) : vec3(0);
+        // The elder's cap sits low over its much wider shoulder.
+        const collar = spec === SPECIES.elder ? smoothstep(0.44, 0.80, v) : smoothstep(0.65, 0.91, v);
+        const neckLight = spec.veils ? hue.mul(collar)
+            .mul(neckLine.mul(1.36).add(collar.mul(collar).mul(1.42))).mul(G) : vec3(0);
         const stemCol = mix(pale, hue, 0.45).mul(under.mul(0.62).add(foot.mul(0.2)).add(0.047))
             .mul(fibre).mul(rib.mul(0.94).add(0.32))
             .mul(G)
             .add(neckLight)
-            .add(pale.mul(annulus).mul(G))
-            .add(hue.mul(veinLight).mul(G))
+            .add(pale.mul(annulus).mul(G).mul(1.7))
+            .add(hue.mul(veinLight).mul(G).mul(1.82))
+            .add(mix(hue, u.plankton, v).mul(neckLine).mul(0.17).mul(bead.add(0.25))
+                .mul(G))
+            .add(mix(u.accent, hue, v).mul(velvet).mul(rib.add(0.16)).mul(0.34)
+                .mul(G))
             .add(u.plankton.mul(0.5).add(lit.mul(0.6)).mul(causticNet).mul(u.power.mul(0.6).add(0.45))
                 .mul(u.breath)
                 .mul(0.35))
@@ -558,6 +592,16 @@ function createDraw(u, name, spec, items, renderOrder) {
 
     const draw = blPart(name, geometry, material, renderOrder);
     draw.count = n;
+    // The ranked sprouts are appended in growth order. The hidden suffix costs
+    // no vertices in either the main view or the mirror. Keep slot IDs stable.
+    const first = items.findIndex((m) => m.kind === 'sprout');
+    draw.showGrowth = (level) => {
+        if (first < 0) return;
+        let visible = first;
+        while (visible < n && items[visible].rank - 0.1 < level) visible++;
+        geometry.instanceCount = visible;
+    };
+    draw.showGrowth(0);
     draw.state = {
         aStore, aPrev, aPulse, aCut,
     };
@@ -581,14 +625,16 @@ function createDraw(u, name, spec, items, renderOrder) {
         veilMaterial.side = THREE.DoubleSide;
         veilMaterial.fog = false;
         veilMaterial.positionNode = capPoint.add(side.mul(veilDrift).mul(capR));
+        const dew = varying(nrm.y, 'blDew');
         veilMaterial.colorNode = Fn(() => {
             const p = positionWorld;
             const life = vPart.y.clamp(0, 1);
             const tint = mix(u.family(vLook.x), u.accent, smoothstep(0.08, 0.58, life).mul(0.53));
             const face = abs(dot(normalize(vNormal), normalize(cameraPosition.sub(p))));
-            const bead = blBell(fract(life.mul(4.6).sub(u.time.mul(0.19)).add(vPart.z.mul(3))).sub(0.5).mul(5.5));
-            const silk = tint.mul(bead.mul(0.60).add(face.mul(0.28)).add(0.20))
-                .add(mix(tint, vec3(1), 0.47).mul(smoothstep(0.38, 0.65, life)).mul(0.38));
+            const bead = blBell(fract(life.mul(5.1).sub(u.driftTime.mul(0.32)).add(vPart.z.mul(3))).sub(0.5).mul(3.8));
+            const glint = mix(u.crystal, vec3(1, 0.56, 0.17), smoothstep(0.35, 0.72, life));
+            const silk = tint.mul(bead.mul(2.9).add(face.mul(0.34)).add(0.47))
+                .add(glint.mul(dew).mul(bead.mul(2.5).add(3.5)));
             return blAtmosphere(u, silk.mul(vLook.y).add(vHeld.mul(0.42)).add(vFlash.mul(bead.add(0.3))), p);
         })();
         draw.veil = blPart(veilMaterial.name, veilGeometry, veilMaterial, renderOrder);
@@ -623,6 +669,7 @@ export function createMushrooms(u, plan, { count, sprouts = 0 }) {
         [BELL]: createDraw(u, 'BioluminescenceBells', SPECIES[BELL], buckets[BELL], -30),
         [GLOBE]: createDraw(u, 'BioluminescenceGlobes', SPECIES[GLOBE], buckets[GLOBE], -30),
     };
+    const batches = Object.values(draws);
     const n = list.length;
     const storeT0 = new Float32Array(n);
     const cutAt = new Float32Array(n).fill(NEVER);
@@ -869,6 +916,7 @@ export function createMushrooms(u, plan, { count, sprouts = 0 }) {
          * never goes dark in between. It joins what is left of the flash burning.
          */
         update(now) {
+            for (const batch of batches) batch.showGrowth(u.sprout.value);
             if (pendCount <= 0) return;
             for (let i = 0; i < n; i++) {
                 const base = i * 2;
@@ -893,6 +941,7 @@ export function createMushrooms(u, plan, { count, sprouts = 0 }) {
         },
         reset() {
             Object.keys(draws).forEach((key) => {
+                draws[key].showGrowth(0);
                 const { state } = draws[key];
                 state.aStore.fill(0);
                 state.aPrev.fill(0);

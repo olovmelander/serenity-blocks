@@ -196,14 +196,29 @@ body:has(#nimbus-veil-theme.active) .single-player-stage[data-board='well']:not(
     }
 }
 
-/* Foxfire glazes the well's rim; the ledger stays deep enough for the score to read. */
-:where(body:has(#bioluminescence-theme.active)) .single-player-stage[data-board='well']:not(:where(
+/* The pool colours the rim, while the cells stay dark beneath the brightest bloom. */
+body:has(#bioluminescence-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #a4ebd9;
-    --sp-hue-rgb: 164, 235, 217;
-    --sp-wall: #549d89;
-    --sp-wall-glow: rgb(74 174 156 / 25%);
+    --sp-hue: #9af9ee;
+    --sp-hue-rgb: 154, 249, 238;
+    --sp-wall: #62c5cf;
+    --sp-wall-glow: rgb(85 221 239 / 29%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(165deg, #0b1c32, #090e21 56%, #180e29);
+        box-shadow: inset 0 0 24px rgb(75 176 225 / 11%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: radial-gradient(ellipse at 30% 0, #21355a, #10142c 84%);
+        border-color: rgb(154 208 246 / 44%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #9af9ee;
+        box-shadow: 0 0 14px rgb(74 225 220 / 27%);
+    }
 }
 
 /* Vesper Chrysalis. Pearl edges, a shaded well and amber light in the ledger.
@@ -1412,12 +1427,22 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
         linear-gradient(155deg, rgb(33 46 64 / 97%), rgb(15 21 35 / 97%) 67%, rgb(44 32 35 / 96%));
 }
 
-:where(body:has(#bioluminescence-theme.active)) .single-player-stage[data-board='well']:not(:where(
+body:has(#bioluminescence-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    --sb-text-faint: #bad3d0;
-    border-color: rgb(146 191 185 / 36%);
-    background: linear-gradient(145deg, #19383afa, #101e2df7 62%, #281e36f7);
+    --sb-text-faint: #b7d6e5;
+    border-color: rgb(142 221 231 / 47%);
+    background:
+        radial-gradient(ellipse at 95% 100%, rgb(175 70 232 / 17%), transparent 58%),
+        linear-gradient(145deg, #123440fc, #0c152bf9 62%, #18102dfc);
+
+    &::before {
+        background: linear-gradient(#a0ffeb, #53cdf6 43%, #c889ff 78%, #ffd495);
+    }
+
+    & .sp-level-fill {
+        background: linear-gradient(90deg, #61fcd7, #62d6ff 44%, #db8dff 79%, #ffd495);
+    }
 }
 
 :where(body:has(#stillwater-theme.active)) .single-player-stage[data-board='well']:not(:where(
