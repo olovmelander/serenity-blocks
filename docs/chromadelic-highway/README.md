@@ -13,6 +13,7 @@ The [November pass](../CHROMADELIC_HIGHWAY_MASTERPIECE_2026-11.md) established t
 | An arch often bisected the giant. The moon sat close to its limb and the second planet got lost behind the controls. | The giant sits farther out, with stronger cloud relief and a tilted, wider orbit. The ice giant has warm, thin rings and sits beside the score panel where it fits. On [narrow phones](portrait.jpg) the board takes priority. The small planet and moon fit beside NEXT and the ice giant drops out. |
 | The violet side dominated and long stretches passed without an obvious change in the sky. | Teal filaments, violet dust, changing star brightness and folds of aurora give the sky depth. Each sector holds for about 12 seconds, then blends for 37. The six arch movements run independently. Levelling up advances the sky gradually. |
 | Several bursts originated behind the board or left the screen before their shapes were visible. | The effects fit the viewport and fade near the board and score panel. The well has a dark background, pink and cyan edges and a brighter next piece. Alternate boards and danger styling retain their own colours. |
+| The circular theme picker cut off the giant. | The [new icon](../../src/themes/chromadelic-highway/chromadelic-highway-theme-icon.png) frames the planet and moon between two arches. To reproduce it, render the playground at 1024 × 1024 with `icon=1&seed=27&t=22&sector=0`, mask to a disc, then downsample to 512 × 512. |
 
 ## Event cues
 
