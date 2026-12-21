@@ -263,13 +263,13 @@ export function createPlanetImpostor(opts) {
         let uE = atan(Nl.x, Nl.z).mul(INV_TAU).add(0.5);
         // Rotation is in the body's basis. Let the jets drift a fraction of a turn either way
         // so narrow belts and the storm eye still hold together late in a session.
-        if (f.zonal) uE = uE.add(sin(uTime.mul(0.033).add(lat.mul(14.0))).mul(0.014));
+        if (f.zonal) uE = uE.add(sin(uTime.mul(0.083).add(lat.mul(14.0))).mul(0.014));
         const uvE = vec2(uE, lat.mul(INV_PI).add(0.5)).toVar();
         const T0 = texture(map, uvE).level(uLod).toVar();
         const A0 = T0.rgb;
         let A = A0;
         const Alow = f.detail ? texture(map, uvE).level(uLod.add(2.8)).rgb : A0;
-        if (f.detail) A = max(A.add(A.sub(Alow).mul(0.32)), vec3(0.0));
+        if (f.detail) A = max(A.add(A.sub(Alow).mul(0.52)), vec3(0.0));
         if (equalize) {
             // Balance band luminance cleanly while preserving rich chromadelic jewel saturation.
             A = A.mul(clamp(pow(float(0.34).div(max(chdLuma(Alow), 0.03)), 0.42), 0.65, 1.85));
@@ -317,7 +317,8 @@ export function createPlanetImpostor(opts) {
             const hit = N.add(uL1.mul(s));
             shade = shade.mul(float(1.0).sub(ringSample(length(hit)).a.mul(step(0.0, s)).mul(0.78)));
         }
-        let keyLight = uKeyColor.mul(lit1.mul(0.75).add(litCore.mul(0.35)));
+        // A broad day-side gradient keeps the brightest clouds facing the light.
+        let keyLight = uKeyColor.mul(lit1.mul(0.34).add(litCore.mul(0.23)).add(max(d1, 0).mul(0.83)));
         if (f.fill) keyLight = keyLight.add(uFillColor.mul(uFillStrength).mul(smoothstep(-0.05, 0.45, dot(N, uL2))));
         let day = A.mul(uAlbedo).mul(keyLight).mul(sqrt(mu).mul(0.42).add(0.58)).mul(shade)
             .mul(reliefTerm);
@@ -345,6 +346,12 @@ export function createPlanetImpostor(opts) {
         const surf = night.mul(float(1.0).sub(lit1)).add(day).toVar();
 
         // Lush Rayleigh-Mie twilight scatter along the terminator (rose-crimson -> warm amber).
+        if (f.zonal) {
+            // Jet crests catch the last low-angle light as they turn into night.
+            const grazing = smoothstep(-0.2, 0.1, d1).mul(float(1).sub(smoothstep(0.1, 0.62, d1)));
+            const pearl = smoothstep(0.54, 0.86, T0.a).mul(grazing).mul(shade);
+            surf.addAssign(vec3(1, 0.59, 0.27).mul(pearl).mul(0.31));
+        }
         const termDeep = smoothstep(-0.14, -0.02, d1).mul(smoothstep(0.1, -0.02, d1));
         const termWarm = smoothstep(-0.04, 0.08, d1).mul(smoothstep(0.24, 0.06, d1));
         surf.addAssign(vec3Of(PLANET_PALETTE.terminator).mul(0.11).mul(termDeep).mul(shade));
@@ -357,7 +364,8 @@ export function createPlanetImpostor(opts) {
                 vec3Of(PLANET_PALETTE.rimDay),
                 smoothstep(0.05, 0.58, d1),
             );
-            surf.addAssign(rimCol.mul(pow(limb, 4.2)).mul(lit1.mul(0.85).add(0.15)).mul(uRimPeak));
+            const air = pow(limb, 4.2).add(limb.mul(limb).mul(0.18));
+            surf.addAssign(rimCol.mul(air).mul(lit1.mul(0.85).add(0.15)).mul(uRimPeak));
             surf.addAssign(uEnvRim.mul(pow(limb, 5.2)).mul(float(1.0).sub(lit1)));
         }
 
@@ -367,7 +375,7 @@ export function createPlanetImpostor(opts) {
             const lon = atan(Nl.x, Nl.z);
             const ovalCenter = float(0.78).add(sin(lon.mul(3.0).add(uTime.mul(0.45))).mul(0.032))
                 .add(cos(lon.mul(5.0).sub(uTime.mul(0.32))).mul(0.018));
-            const bandD = absLat.sub(ovalCenter).div(0.055);
+            const bandD = absLat.sub(ovalCenter).div(0.038);
             const curtain = exp(bandD.mul(bandD).negate());
             const rays = sin(lon.mul(14.0).sub(uTime.mul(1.2))).mul(0.35).add(0.65)
                 .mul(cos(lon.mul(9.0).add(uTime.mul(0.85))).mul(0.3).add(0.7));
@@ -407,7 +415,8 @@ export function createPlanetImpostor(opts) {
         if (f.halo) {
             const h = max(r.sub(1.0), 0.0);
             const sunSide = clamp(dot(q.div(max(r, 1e-4)), uLscreen).mul(0.5).add(0.5), 0.0, 1.0);
-            const halo = exp(h.mul(-7.5)).mul(mix(float(0.28), float(1.0), sunSide)).mul(uHaloGain)
+            const halo = exp(h.mul(-10)).add(exp(h.mul(-58)).mul(1.34))
+                .mul(mix(float(0.18), float(1.0), sunSide)).mul(uHaloGain)
                 .mul(float(1.0).sub(disc))
                 .mul(smoothstep(uQuad, uQuad.mul(0.84), r));
             haloRGB = mix(uEnvRim, vec3Of(PLANET_PALETTE.rimDay), sunSide).mul(halo);
@@ -448,9 +457,9 @@ export function createPlanetImpostor(opts) {
             // Opalescent sapphire-lavender icy ringlets at rest; B2B gilds them gold;
             // Quad / Perfect Clear / Fever sweeps full-spectrum iridescence outward through them.
             const restHue = mix(
-                vec3(0.48, 0.68, 0.93),
-                vec3(1.0, 0.85, 0.67),
-                clamp(rd.irid.mul(0.40).add(rd.t.mul(0.43)), 0.0, 1.0),
+                vec3(0.24, 0.72, 1.25),
+                vec3(1.52, 0.91, 0.44),
+                smoothstep(0.22, 0.74, rd.irid.mul(0.35).add(rd.t.mul(0.74))),
             );
             const prismHue = mix(chdNeonHue(fract(rd.t.mul(1.35).sub(uRingFlow))), vec3(1.0), 0.22);
             const ringHue = mix(
@@ -466,6 +475,7 @@ export function createPlanetImpostor(opts) {
             const iceGlint = vec3(0.9, 0.96, 1.0).mul(glintWave).mul(rd.sparkle).mul(0.65);
 
             const ringCol = ringHue.mul(mix(unlitTerm, litTerm, litFace))
+                .add(ringHue.mul(thin).mul(0.28))
                 .add(prismHue.mul(rd.a.mul(uRingPrism).mul(0.72)))
                 .add(vec3Of(PLANET_PALETTE.ringGold).mul(rd.a.mul(uRingGold).mul(0.65)))
                 .add(iceGlint)

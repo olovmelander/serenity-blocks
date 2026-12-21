@@ -37,8 +37,8 @@ const WITNESS_DEPTH = 4500;
 const HERO_BASE_DIAMETER_H = 0.27;
 const HERO_LEVEL_GROWTH_H = 0.004;
 const MOON_DIAMETER_H = 0.05;
-const MOON_ORBIT_FACTOR = 1.185; // × hero radius
-const SECONDARY_DIAMETER_H = 0.11;
+const MOON_ORBIT_FACTOR = 1.37; // leave a sliver of sky at greatest elongation
+const SECONDARY_DIAMETER_H = 0.124;
 const SECONDARY_RING_OUTER = 2.2; // × secondary radius
 const EDGE_MARGIN_H = 0.03;
 const CARD_GAP_H = 0.1;
@@ -288,17 +288,25 @@ export class ChromadelicComposition {
         // A phone's side gutters can be narrower than the moon's orbit. The sky above
         // the queue remains visible even when the board fills almost the entire width.
         const aboveQueue = a < 0.85 && this.mode === 'reduced';
+        const headroom = 0.5 - Math.max(card.v1, hud?.v1 ?? -0.5);
+        // In the compact solo layout the action bar fills the space above NEXT.
+        // Tuck the orbit into the open strip beside the queue instead.
+        const gutter = a / 2 + (mirrored ? -card.u1 : card.u0);
+        const besideQueue = aboveQueue && layout && headroom < 0.095 && gutter > 0.03;
         if (aboveQueue && layout) {
-            const headroom = 0.5 - Math.max(card.v1, hud?.v1 ?? -0.5);
-            heroScale = THREE.MathUtils.clamp((headroom - 0.025) / (2 * heroExtent), 0.18, heroScale);
+            const room = besideQueue ? gutter - 0.009 : headroom - 0.03;
+            heroScale = THREE.MathUtils.clamp(room / (2 * heroExtent), 0.055, heroScale);
         }
         const e = heroExtent * heroScale;
-        let heroU = -Math.min(0.5 + 0.3 * wide, 0.72);
+        let heroU = -Math.min(0.62 + 0.3 * wide, 0.79);
         heroU = THREE.MathUtils.clamp(heroU, heroZone.lo + e, Math.max(heroZone.lo + e, heroZone.hi - e));
-        let heroV = 0.19;
-        if (aboveQueue) {
+        let heroV = 0.224;
+        if (besideQueue) {
+            heroU = (gutter - a) * 0.5;
+            heroV = 0.37;
+        } else if (aboveQueue) {
             heroU = -a / 2 + e + Math.min(0.06, a * 0.1);
-            heroV = 0.5 - e - 0.018;
+            heroV = 0.5 - e - 0.012;
         } else if (this.mode === 'reduced') {
             heroU = (heroZone.lo + heroZone.hi) / 2;
             heroV = 0.3;
@@ -324,9 +332,13 @@ export class ChromadelicComposition {
             hudLo = mirrored ? -hud.u1 : hud.u0;
             hudHi = mirrored ? -hud.u0 : hud.u1;
         }
-        let secU = Math.min(0.63 + 0.3 * wide, 0.9);
+        // Leave the upper-right controls clear. Prefer the sky beside the stats
+        // ledger when the entire ring system fits there.
+        const fitsBesideHud = hud && secZoneHi - hudHi > 2 * secExtent + 0.025;
+        let secU = Math.min(0.65 + 0.3 * wide, 0.9);
+        if (fitsBesideHud) secU = Math.max(secU, hudHi + secExtent + 0.025);
         secU = THREE.MathUtils.clamp(secU, secZoneLo + secExtent, Math.max(secZoneLo + secExtent, secZoneHi - secExtent));
-        let secV = 0.31;
+        let secV = 0.244;
         if (hud && secU - secExtent < hudHi + 0.02 && secU + secExtent > hudLo - 0.02) {
             secV = Math.max(secV, hud.v1 + 0.02 + secExtent * 0.45);
         }
@@ -342,13 +354,13 @@ export class ChromadelicComposition {
         const binU = res.secondary.visible
             ? su - s * 0.2
             : THREE.MathUtils.clamp(hu + s * (e + 0.12), -a / 2 + EDGE_MARGIN_H, a / 2 - EDGE_MARGIN_H);
-        const binV = 0.45;
+        const binV = aboveQueue ? Math.min(0.48, Math.max(0.45, card.v1 + 0.03)) : 0.45;
         this.anchorToWorld(binU, binV, BINARY_DEPTH, res.binary.position);
         this.anchorDirection(binU, binV, res.binary.direction);
         res.binary.anchor = { u: binU, v: binV };
 
         // Sky masks follow the bodies; the band is constant.
-        this.anchorDirection(hu + (mirrored ? 0.12 : -0.12), 0.26, res.sky.warmDir);
+        this.anchorDirection(hu + (mirrored ? 0.035 : -0.035), 0.27, res.sky.warmDir);
         this.anchorDirection(su + s * 0.07, 0.24, res.sky.coolDir);
         res.sky.bandNormal.set(mirrored ? -BAND_NORMAL.x : BAND_NORMAL.x, BAND_NORMAL.y, BAND_NORMAL.z).normalize();
 
@@ -378,7 +390,8 @@ export class ChromadelicComposition {
         }
 
         // Diagnostics: does every footprint clear the card (+24 px at 1080p ≈ 0.022 H)?
-        const pad = 0.022;
+        let pad = aboveQueue ? 0.012 : 0.022;
+        if (besideQueue) pad = 0.004;
         const clearOf = (u, v, r) => (u + r + pad < card.u0 || u - r - pad > card.u1
             || v + r + pad < card.v0 || v - r - pad > card.v1);
         res.boardClear = clearOf(hu, heroV, e) && (!res.secondary.visible || clearOf(su, secV, secExtent))

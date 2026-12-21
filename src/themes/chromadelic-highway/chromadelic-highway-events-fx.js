@@ -64,7 +64,7 @@ export const PORTAL_KIND = Object.freeze({
     level: 0, backToBack: 1, cascade: 2, perfect: 3, chain: 4,
 });
 
-function eventClearance(shared) {
+export function eventClearance(shared) {
     const {
         uViewportPx, uCardRectPx, uCardRadiusPx, uHudRectPx, uBoardActive,
     } = shared;
@@ -186,11 +186,11 @@ export function createTwistHelix({
 
         // Strand 0: electric T-piece violet-magenta-lemon; Strand 1: razor cyan-aqua spiral complement!
         const strandCol = mix(
-            mix(vec3(0.92, 0.24, 1.0), LEMON_COL, 0.45),
+            mix(vec3(0.98, 0.06, 0.69), LEMON_COL, 0.22),
             mix(MAGENTA_CYAN, vec3(0.28, 1.0, 0.72), 0.35),
             strand,
         );
-        const hot = mix(strandCol, vec3(1.0), clamp(core.mul(0.72).add(bead.mul(0.3)), 0.0, 0.92));
+        const hot = mix(strandCol, vec3(1.0), clamp(core.mul(0.35).add(bead.mul(0.24)), 0.0, 0.92));
 
         const col = hot.mul(core.mul(2.45).add(halo.mul(0.72)).add(bead)).mul(trail).mul(fade).mul(alive)
             .mul(eventClearance(shared))
@@ -292,7 +292,7 @@ export function createWarpTunnelRibbons({
 
         // Streaming high-speed plasma packets tearing forward along every tunnel rail!
         const z = mix(float(-1900.0), float(150.0), s);
-        const packetCoord = fract(z.sub(uTravel.mul(2.2)).div(260.0).add(railFrac.mul(1.7)));
+        const packetCoord = fract(z.sub(uTravel.mul(2.2)).div(264.0).add(railFrac.mul(1.7)));
         const packet = exp(packetCoord.sub(0.5).div(0.16).pow2().negate()).mul(0.85).add(0.32);
 
         const core = exp(v.mul(v).mul(-12.0));
@@ -397,6 +397,9 @@ function portalGeometry() {
     // The level marker has eight long flat faces. Detached brackets pick out its corners.
     const octagon = Array.from({ length: 8 }, (_, i) => polar((i + 0.5) / 8));
     stroke(PORTAL_KIND.level, octagon, { closed: true });
+    stroke(PORTAL_KIND.level, octagon.map(([x, y]) => [x * 0.91, y * 0.91]), {
+        closed: true, width: 0.38, gain: 0.62, prism: 0.38,
+    });
     for (let i = 0; i < 8; i++) {
         const angle = (i + 0.5) / 8;
         stroke(
@@ -410,6 +413,11 @@ function portalGeometry() {
     for (const turn of [0, 0.5]) {
         stroke(PORTAL_KIND.backToBack, arc(turn - 0.19, turn + 0.19, 1, 36));
         stroke(PORTAL_KIND.backToBack, arc(turn - 0.14, turn + 0.16, 0.94, 28), { width: 0.43, gain: 0.7 });
+        for (let j = -5; j <= 5; j++) {
+            const tick = turn + j * 0.032;
+            const tickEnds = [polar(tick, 1.015), polar(tick, j % 2 ? 1.047 : 1.095)];
+            stroke(PORTAL_KIND.backToBack, tickEnds, { width: 0.52, gain: 0.82 });
+        }
         const a = turn + 0.225;
         stroke(
             PORTAL_KIND.backToBack,
@@ -434,10 +442,15 @@ function portalGeometry() {
     // A perfect field opens twelve faceted prisms, each with its own hue and a fine internal facet.
     for (let i = 0; i < 12; i++) {
         const a = i / 12;
-        const outer = polar(a, i % 2 ? 1.10 : 1.21);
+        const outer = polar(a, i % 2 ? 1.10 : 1.23);
         const left = polar(a - 0.028, 0.94);
         const right = polar(a + 0.028, 0.94);
         const inner = polar(a, 0.835);
+        // Scalloped arcs between the facets, like the setting of a cut gem.
+        const petal = Array.from({ length: 17 }, (_, j) => (
+            polar(a + j / 192, 1.08 - 0.21 * Math.sin((Math.PI * j) / 16))
+        ));
+        stroke(PORTAL_KIND.perfect, petal, { width: 0.52, gain: 0.72, prism: 0.55 });
         stroke(PORTAL_KIND.perfect, [outer, left, inner, right], { closed: true, width: 0.84, prism: 0.86 });
         stroke(PORTAL_KIND.perfect, [left, polar(a + 0.004, 0.965), outer], { width: 0.46, gain: 0.66, prism: 1 });
         stroke(
@@ -452,7 +465,7 @@ function portalGeometry() {
         const a = i / 12;
         const pts = Array.from({ length: 20 }, (_, j) => {
             const theta = TAU * (j / 20);
-            return polar(a + 0.046 * Math.cos(theta), 0.96 + 0.046 * Math.sin(theta));
+            return polar(a + 0.046 * Math.cos(theta), 0.96 + 0.072 * Math.sin(theta));
         });
         stroke(PORTAL_KIND.chain, pts, {
             closed: true, width: 0.7, gain: i % 2 ? 0.7 : 1, prism: 0.24,
@@ -492,12 +505,20 @@ export function createCosmicPortals({ shared } = {}) {
     material.vertexNode = Fn(() => {
         const alive = step(0.004, state.z);
         const aspect = uViewportPx.y.div(max(uViewportPx.x, 1));
-        const xy = positionGeometry.xy.mul(state.x).add(ink.xy.mul(state.y));
-        // y = 0.458 of the image from the top: the highway's distant vanishing point.
-        return vec4(xy.mul(vec2(aspect, 1)).mul(alive.mul(2)).add(vec2(0, 0.084)), 0.5, 1);
+        // Fit the opening to the viewport. The old radius was in screen heights,
+        // so the entire crown flew past a phone's left and right edges.
+        const turn = palette.w.mul(state.w).toVar();
+        const c = cos(turn);
+        const s = sin(turn);
+        const point = positionGeometry.xy;
+        const axis = vec2(point.x.mul(c).sub(point.y.mul(s)), point.y.mul(c).add(point.x.mul(s)));
+        const normal = vec2(ink.x.mul(c).sub(ink.y.mul(s)), ink.y.mul(c).add(ink.x.mul(s)));
+        const stroke = normal.mul(vec2(aspect, 1)).mul(state.y);
+        const xy = axis.mul(state.x).mul(vec2(0.95, 0.87)).add(stroke);
+        return vec4(xy.mul(alive).add(vec2(0, 0.035)), 0.5, 1);
     })();
     const emission = vertexStage(Fn(() => {
-        const wheel = chdNeonColor(fract(uv().y.add(palette.w.mul(0.12)).add(0.13)), float(0.54));
+        const wheel = chdNeonColor(fract(uv().y.add(palette.w.mul(0.32)).add(0.13)), float(0.62));
         return vec4(mix(palette.xyz, wheel, ink.w), state.z.mul(ink.z));
     })());
     material.outputNode = Fn(() => {
@@ -505,7 +526,7 @@ export function createCosmicPortals({ shared } = {}) {
         const core = exp(across.mul(across).mul(-20)).toVar();
         const shoulder = float(1).sub(smoothstep(0, 1, across));
         const hot = mix(emission.rgb, vec3(1), core.mul(0.32));
-        const light = hot.mul(core.mul(1.5).add(shoulder.mul(0.52)))
+        const light = hot.mul(core.mul(1.72).add(shoulder.mul(0.38)))
             .mul(emission.w).mul(eventClearance(shared)).mul(uIntensity);
         return vec4(light, 0);
     })();

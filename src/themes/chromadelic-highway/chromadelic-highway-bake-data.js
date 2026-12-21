@@ -173,7 +173,7 @@ export function bakeRainbowGiantData(width = 512, height = 256) {
     const invH = 1 / height;
 
     // Great Chromatic Anticyclonic Vortex (positioned so it faces the camera cleanly on rest)
-    const vU = 0.63;
+    const vU = 0.602;
     const vV = 0.53;
     const vRu = 0.071;
     const vRv = 0.049;
@@ -204,12 +204,16 @@ export function bakeRainbowGiantData(width = 512, height = 256) {
             const er = Math.hypot(ex, ey);
             const turn = 3.4 * Math.exp(-0.58 * er * er);
             const deflection = vRv * (Math.sin(turn) * ex + (Math.cos(turn) - 1) * ey);
-            const warpedV = clamp01(v + deflection + (eddy1 * 0.064 + eddy2 * 0.031) * polarFade);
+            const ripples = Math.sin(shearU * Math.PI * 32 + eddy1 * 15 + v * 52);
+            const warpedV = clamp01(v + deflection
+                + (eddy1 * 0.055 + eddy2 * 0.029 + ripples * 0.0038) * polarFade);
             sampleBandPalette(warpedV, col);
 
             // Luminous pearl-gold & rose-white high-altitude cloud deck filaments riding jet crests
             const ribbons = Math.sin(warpedV * 260 + eddy2 * 3.1);
-            const crest = smooth(0.54, 0.82, fineStreak) * 0.70 + smooth(0.55, 1, ribbons) * 0.23;
+            const wisps = Math.sin(warpedV * 492 + fineStreak * 7.5 + eddy2 * 6);
+            const crest = smooth(0.54, 0.82, fineStreak) * 0.62 + smooth(0.55, 1, ribbons) * 0.26
+                + smooth(0.46, 1, wisps) * 0.32 * polarFade;
             const trough = smooth(0.45, 0.17, fineStreak) * 0.26 + smooth(-0.32, -0.96, ribbons) * 0.16;
             col[0] = clamp01(col[0] * (1.0 - trough) + (1.0 - col[0]) * crest * 0.32);
             col[1] = clamp01(col[1] * (1.0 - trough) + (0.95 - col[1]) * crest * 0.26);

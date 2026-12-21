@@ -175,7 +175,7 @@ export function createRoad({ segments = 100, shared, features = {} } = {}) {
         // Lanes + position inside each lane (0 at lane center -> 1 at lane edge).
         const lanePos = X.add(ROAD_HALF_WIDTH).div(LANE_WIDTH); // 0 .. 7
         const laneIdx = clamp(floor(lanePos), 0.0, LANE_COUNT - 1);
-        const inLane = abs(fract(lanePos).sub(0.5)).mul(2.0); // 0 center -> 1 edge
+        const inLane = abs(fract(lanePos).sub(0.5)).mul(2.0).toVar(); // 0 center -> 1 edge
         const tint = uLaneTint.element(int(laneIdx));
         const core = uLaneCore.element(int(laneIdx));
 
@@ -200,6 +200,7 @@ export function createRoad({ segments = 100, shared, features = {} } = {}) {
         let join = float(0.0);
         let cut = float(0.0);
         let facet = float(0.0);
+        let inlay = float(0);
         if (f.dashes) {
             const solid = step(2.5, seamIdx).mul(step(seamIdx, 4.5));
             const dashCoord = s.add(uTravel).div(DASH_PERIOD);
@@ -225,13 +226,23 @@ export function createRoad({ segments = 100, shared, features = {} } = {}) {
             join = chdLineAA(pane, float(0.58), footprint).mul(resolved);
             cut = chdLineAA(pane.sub(1.15), float(0.32), footprint).mul(resolved);
             // Only the angled terminal edge of each slab catches a second, finer bevel.
+            // Recessed paired traces and a cut diamond on alternating panes.
+            // Use the glass coordinates so joints and inlays never slide apart.
+            const flute = abs(across).sub(11.9);
+            const tapered = smoothstep(1.5, 9, abs(pane));
+            const wire = chdLineAA(flute, float(0.16), fwX).mul(tapered);
+            const kite = abs(pane.sub(14)).mul(0.34).add(abs(across)).sub(2.3);
+            const jewel = chdLineAA(kite, float(0.34), fwX.add(footprint.mul(0.34)))
+                .mul(step(0.57, tone));
+            const tracer = exp(pane.sub(10).mul(pane.sub(10)).mul(-0.006));
+            inlay = wire.mul(tracer.mul(0.84).add(0.24)).add(jewel.mul(0.86)).mul(resolved);
             const corner = abs(across).sub(12).mul(1.3).add(pane)
                 .sub(2);
             facet = chdLineAA(corner, float(0.36), footprint.add(fwX))
                 .mul(smoothstep(7, 13.5, abs(across))).mul(resolved);
         }
-        const seamLine = chdLineAA(dSeam, float(0.48), fwX).mul(interior).mul(seamMul).mul(mix(1.0, 0.45, apron));
-        const seamSkirt = exp(abs(dSeam).div(2.2).negate()).mul(0.16).mul(interior);
+        const seamLine = chdLineAA(dSeam, float(0.64), fwX).mul(interior).mul(seamMul).mul(mix(1.0, 0.45, apron));
+        const seamSkirt = exp(abs(dSeam).div(2.4).negate()).mul(0.31).mul(interior);
 
         // Curbs: razor-bright spectral neon rails (gilded liquid-gold on Back-to-Back!).
         const curb = chdLineAA(abs(X).sub(98.0), float(1.35), fwX);
@@ -292,9 +303,10 @@ export function createRoad({ segments = 100, shared, features = {} } = {}) {
 
         // Liquid prism-glass body: deeper rich dark-glass center trough + jewel-bright inner edge bevels
         // + subtle longitudinal harmonic energy pulse that wakes up during Fever!
-        const glassK = mix(mix(float(0.095), float(0.165), prox), float(0.028), behind);
-        const edgeBevel = pow(inLane, 3.2).mul(0.50).add(0.56);
-        const flowWave = sin(s.mul(0.014).add(uTravel.mul(0.014)).add(laneIdx.mul(0.95))).mul(0.14).add(0.86);
+        const glassK = mix(mix(float(0.185), float(0.245), prox), float(0.028), behind);
+        const edgeBevel = pow(inLane, 3.2).mul(0.68).add(0.58);
+        const phase = s.add(uTravel).mul((Math.PI * 2) / 420).add(laneIdx.mul(0.95));
+        const flowWave = sin(phase).mul(0.23).add(0.83);
         const centreDamp = mix(0.68, 1.0, smoothstep(18.0, 66.0, abs(X)));
         const laneColor = mix(
             tint,
@@ -314,12 +326,13 @@ export function createRoad({ segments = 100, shared, features = {} } = {}) {
         const col = body
             .add(seamCol.mul(seamLine).mul(ramp).mul(lineGain))
             .add(tint.mul(seamSkirt))
+            .add(mix(core, vec3(1), 0.18).mul(inlay).mul(lineGain))
             .add(mix(tint, core, 0.35).mul(cut.mul(0.13).add(facet.mul(0.25))).mul(ramp))
             .add(curbCol.mul(curb.add(innerCurb)).mul(ramp).mul(1.22).mul(lineGain))
             .add(ringCol.mul(gate.add(pool)).mul(gateLife))
             .add(w.color.mul(0.24).add(core.mul(uGlassLift)))
             .add(mix(core, vec3(1.0), 0.45).mul(laneRipple).mul(1.15))
-            .add(mix(vec3(1.0, 0.96, 0.90), core, 0.32).mul(slamBand).mul(1.65))
+            .add(mix(vec3(1.0, 0.96, 0.90), core, 0.32).mul(slamBand).mul(1.18))
             .add(vec3(1.0, 0.92, 0.2).mul(twistRipple).mul(0.62))
             .toVar();
 
@@ -354,7 +367,11 @@ export function createRoad({ segments = 100, shared, features = {} } = {}) {
             // Each pane refracts its copy a little differently at its bevel, breaking up
             // what would otherwise read as a second, perfectly sharp arch floating below.
             const refract = paneLight.sub(1).mul(7).add(pow(inLane, 3).mul(1.9));
-            const arcDistance = abs(length(hit).sub(radius).add(refract));
+            // The glass splits twin tubes and catches a second, colder edge.
+            const channel = shared.uRingForm.element(mirrorSlot).y;
+            const twin = step(0.5, channel).mul(step(channel, 1.5));
+            const rawArc = abs(length(hit).sub(radius).add(refract));
+            const arcDistance = abs(rawArc.sub(twin.mul(6)));
             // A wider colored shoulder underlies a fine mirror line. Attenuate unresolved
             // reflections and separate individual panes with their cool leaded joints.
             const shoulder = float(1).sub(smoothstep(2, 16, arcDistance));
@@ -372,21 +389,21 @@ export function createRoad({ segments = 100, shared, features = {} } = {}) {
             const mirrored = mix(reflectedHue, GOLD_COL, clamp(uGoldGild.mul(0.75), 0, 0.85));
             const paneReflectance = paneLight.sub(0.87).mul(1.62).add(0.62);
             const silvering = F.mul(0.6).add(0.34).mul(paneReflectance).mul(float(1).sub(join.mul(0.82)));
-            col.addAssign(mirrored.mul(shoulder.mul(0.22).add(line.mul(0.44))).mul(silvering)
+            col.addAssign(mirrored.mul(shoulder.mul(0.24).add(line.mul(0.68))).mul(silvering)
                 .mul(uRoadSheen).mul(visible));
 
             // Crisp diamond micro-glints skimming across the wet glass at grazing angles.
-            const cellCoord = vec2(X, s.add(uTravel)).div(6.5);
+            const cellCoord = vec2(X.add(104), s.add(uTravel)).div(6);
             const cellRaw = floor(cellCoord);
-            const cell = vec2(cellRaw.x, cellRaw.y.sub(floor(cellRaw.y.div(TRAVEL_WRAP / 6.5)).mul(TRAVEL_WRAP / 6.5)));
+            const cell = vec2(cellRaw.x, cellRaw.y.sub(floor(cellRaw.y.div(TRAVEL_WRAP / 6)).mul(TRAVEL_WRAP / 6)));
             const h = chdHash21(cell);
             const h2 = chdHash21(cell.add(vec2(17.0, 3.0)));
             const h3 = chdHash21(cell.add(vec2(5.0, 29.0)));
-            const pW = fract(cellCoord).sub(0.5).sub(vec2(h2, h3).sub(0.5).mul(0.64)).mul(6.5);
+            const pW = fract(cellCoord).sub(0.5).sub(vec2(h2, h3).sub(0.5).mul(0.64)).mul(6);
             const pp = pW.div(vec2(fwX, fwS));
             const glintShape = exp(pp.x.mul(pp.x).add(pp.y.mul(pp.y)).div(1.75).negate());
             const twinkle = pow(sin(uTime.mul(h2.mul(6.0).add(3.5)).add(h3.mul(40.0))).mul(0.5).add(0.5), 7.0);
-            const glitterFade = smoothstep(5.5, 13.0, float(6.5).div(fwS));
+            const glitterFade = smoothstep(5.5, 13.0, float(6).div(fwS));
             const glitter = step(0.84, h).mul(glintShape).mul(twinkle).mul(glitterFade)
                 .mul(F.mul(0.75).add(0.25));
             col.addAssign(mix(core, vec3(1.0), 0.48).mul(glitter).mul(1.35));
@@ -519,7 +536,11 @@ export function createRails({
             .mul(uIntensity);
         const waveHue = w.color.div(max(w.amount, 0.001));
         const hot = mix(mix(base, waveHue, min(w.amount, 1.0).mul(0.6)), vec3(1.0), tube.mul(0.14).min(0.34));
-        const col = mix(uHaze.mul(0.22).mul(e), hot.mul(e), farFade);
+        // The outer rails repeat the piece colour even when the centre lane is behind the well.
+        const tap = shared.uLanePulse;
+        const echo = exp(z.sub(tap.z).div(105).pow2().negate()).mul(tap.y);
+        const call = shared.uLockColor.mul(tube.mul(2.4).add(upperWire.mul(4))).mul(echo).mul(nearFade);
+        const col = mix(uHaze.mul(0.22).mul(e), hot.mul(e).add(call), farFade);
         return vec4(min(col, vec3(8.0)), 1.0);
     })();
 

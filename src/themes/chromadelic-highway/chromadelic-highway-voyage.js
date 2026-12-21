@@ -2,8 +2,8 @@
  * Chromadelic Highway — the cosmic voyage: five distinct space sectors on a clock of their own.
  *
  * The spectrum (chromadelic-highway-spectrum.js) turns the rings' colours and forms every ~90 s
- * of travel. The five sky sectors advance every 73 seconds of simulation time. A sector
- * holds its palette for 35% of that interval, then blends into the next. Changes of pace
+ * of travel. The five sky sectors advance every 49 seconds of simulation time. A sector
+ * holds its palette for 24% of that interval, then blends into the next. Changes of pace
  * shift where the six road movements meet the five skies.
  *
  * Level-ups gently nudge the voyage offset forward (+0.35 of a sector, eased) so progression feels
@@ -13,9 +13,9 @@
  */
 
 /** Seconds spent in each cosmic sector. */
-export const SECTOR_PERIOD = 73;
+export const SECTOR_PERIOD = 49;
 /** Fraction of each sector spent resting pure before melting into the next. */
-export const SECTOR_REST = 0.35;
+export const SECTOR_REST = 0.24;
 
 const mod = (a, n) => ((a % n) + n) % n;
 const lerp = (a, b, t) => a + (b - a) * t;

@@ -275,9 +275,10 @@ export function createGatePylons({ count = 8, shared } = {}) {
             .mul(float(1.45).add(vFlash.mul(1.15)).add(chase.mul(1.25)).add(uPulse.mul(0.36)));
 
         // Material 2: Glowing diamond prism emitter node igniting the foot of the neon arch!
-        const matPrism = mix(accentCol, vec3(1.0), float(0.52).add(fresnel.mul(0.3)))
-            .mul(float(1.55).add(vFlash.mul(1.25)).add(chase.mul(1.1)))
-            .add(mix(accentCol, vec3(1.0), 0.7).mul(edgeLine).mul(0.85));
+        const facet = clamp(N.y.mul(0.6).add(N.x.mul(0.36)).add(0.44), 0, 1);
+        const matPrism = mix(accentCol.mul(0.38), vec3(1.0), facet.mul(0.7))
+            .mul(float(1.18).add(vFlash.mul(1.25)).add(chase.mul(1.1)))
+            .add(mix(accentCol, vec3(1.0), 0.24).mul(edgeLine).mul(0.48));
 
         const isNeon = step(0.5, kind).mul(step(kind, 1.5));
         const isPrism = step(1.5, kind);
