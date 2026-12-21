@@ -10,7 +10,7 @@
 import {
     NAVE, REST_RIG, TAU, mulberry32,
 } from './ice-temple-core.js';
-import { buildPlan } from './ice-temple-plan.js';
+import { buildPlan, pierStone } from './ice-temple-plan.js';
 import { toHalfFloat } from '../shared/half-float.js';
 
 export const NOISE_SIZE = 256;
@@ -327,13 +327,13 @@ function addCrystal(builder, crystal, rand) {
         slope,
         axis,
     );
-    const shoulder = len * (0.74 + rand() * 0.12);
+    const shoulder = len * ((crystal.kind === 'heart' ? 0.66 : 0.49) + rand() * 0.23);
     // Some shards cleave to a single blade. A widened middle and a slanting shoulder
     // distinguish these from the heavy, regular prisms around the altar.
     // On a straight shard, base to shoulder is one unbroken crystal face.
     const rings = [at(0, r * (blade ? 0.7 : 1.04))];
     if (blade || crystal.kind === 'heart') rings.push(at(len * 0.4, r));
-    rings.push(at(shoulder, r * 0.93));
+    rings.push(at(shoulder, r * (blade ? 0.71 : 0.94)));
     if (blade) {
         for (const [j, ring] of rings.entries()) {
             for (const v of ring) {
@@ -435,6 +435,45 @@ function addArchCusps(builder, arch) {
     });
 }
 
+// Blender cut in local (width, height, depth). The girdle, crown and star facets
+// share vertices here. Only the worker expands them into the temple's flat faces.
+const CUT = [
+    [0, 1, 0], [0.62, 0.44, 0], [1, 0.11, 0], [0.63, -0.31, 0],
+    [0, -1, 0], [-0.63, -0.31, 0], [-1, 0.11, 0], [-0.62, 0.44, 0],
+    [0, 0.92, 0.17], [0.564, 0.405, 0.17], [0.91, 0.101, 0.17], [0.573, -0.285, 0.17],
+    [0, -0.92, 0.17], [-0.573, -0.285, 0.17], [-0.91, 0.101, 0.17], [-0.564, 0.405, 0.17],
+    [0, 0.61, 0.45], [0.46, 0.065, 0.51], [0, -0.55, 0.46], [-0.46, 0.065, 0.51],
+    [0, 0.085, 0.65], [0, 0.05, -0.36],
+];
+const FACETS = [
+    [0, 1, 21], [1, 0, 8], [8, 16, 9], [1, 2, 21], [1, 9, 10], [9, 17, 10],
+    [16, 17, 9], [16, 20, 17], [2, 3, 21], [3, 2, 10], [10, 17, 11], [3, 4, 21],
+    [3, 11, 12], [11, 18, 12], [17, 18, 11], [17, 20, 18], [4, 5, 21], [5, 4, 12],
+    [12, 18, 13], [5, 6, 21], [5, 13, 14], [13, 19, 14], [18, 19, 13], [18, 20, 19],
+    [6, 7, 21], [7, 6, 14], [14, 19, 15], [7, 0, 21], [7, 15, 8], [15, 16, 8],
+    [19, 16, 15], [19, 20, 16], [1, 8, 9], [1, 10, 2], [3, 10, 11], [3, 12, 4],
+    [5, 12, 13], [5, 14, 6], [7, 14, 15], [7, 8, 0],
+];
+
+function setStone(builder, centre, front, size, seed) {
+    const tangent = [front[2], 0, -front[0]];
+    const point = (s, t, d) => centre.map((v, k) => v + size * (s * tangent[k] + t * 2.45 * UP[k] + d * front[k]));
+    const verts = CUT.map(([s, t, d]) => ({
+        p: point(s, t, d), n: norm(sub(point(s, t * 0.41, d), centre)), s, t,
+    }));
+    const jewel = {
+        radius: size, seed, kind: KIND.shard, tracery: 1,
+    };
+    for (const [a, b, c] of FACETS) builder.tri(verts[a], verts[b], verts[c], jewel);
+    // Air between the cut and its fine silver bezel. Two prongs continue the
+    // stone's axis above and below it, like the needle on a compass.
+    const wire = (points) => addRib(builder, {
+        points, radius: size * 0.076, seed, normal: front, tracery: 0.94,
+    });
+    wire([[0, 1.35], [1.32, 0.13], [0, -1.35], [-1.32, 0.13], [0, 1.35]].map(([s, t]) => point(s, t, 0)));
+    for (const sign of [-1, 1]) wire([point(0, sign, 0), point(0, sign * 2.1, -0.26)]);
+}
+
 /** Raised lancets on the four faces of a nave pier. Their folded shoulders catch the
  * side light. The little double-ended stone stands clear of the pier inside each one. */
 function addPierTracery(builder, column) {
@@ -445,7 +484,6 @@ function addPierTracery(builder, column) {
     for (let i = 0; i < 4; i++) {
         const a = twist + (TAU * (i + 0.5)) / 4;
         const front = [Math.cos(a), 0, Math.sin(a)];
-        const tangent = [-front[2], 0, front[0]];
         const place = (s, y, outset = 1.08) => {
             const angle = a + s;
             return [x + r * outset * Math.cos(angle), y, z + r * outset * Math.sin(angle)];
@@ -461,20 +499,24 @@ function addPierTracery(builder, column) {
         addRib(builder, {
             points, radius: r * 0.077, seed, normal: front, tracery: 0.52,
         });
-        // One little votive stone faces the nave on each major pier. The minor
-        // piers carry shorter, empty lancets, leaving their dark ice exposed.
-        if (bay % 2 || i !== (x > 0 ? 1 : 0)) continue;
-        const jewel = {
-            radius: r * (bay % 4 ? 0.16 : 0.20), seed, kind: KIND.shard, tracery: 1,
+    }
+    const stone = pierStone(column);
+    setStone(builder, stone.centre, stone.front, stone.size, seed);
+    // A fluted crown opens into the vault over each colonnade.
+    for (let i = 0; i < 6; i++) {
+        const a = twist + (i * TAU) / 6;
+        const axis = [Math.cos(a), 0, Math.sin(a)];
+        const fin = (radius, y) => [x + r * radius * axis[0], h + y, z + r * radius * axis[2]];
+        const piece = {
+            radius: r * 0.19, kind: KIND.icicle, seed, tracery: 0.48,
         };
-        const waist = place(0, shoulder, 1.18);
-        const middle = builder.ring(waist, tangent, front, jewel.radius, polygon(6), 0, 0, 0);
-        builder.cone(middle, {
-            p: place(0, shoulder + 0.65, 1.1), n: UP, s: 0, t: 0.65,
-        }, jewel);
-        builder.cone(middle, {
-            p: place(0, shoulder - 0.94, 1.08), n: [0, -1, 0], s: 0, t: -0.94,
-        }, jewel);
+        const root = builder.ring(fin(1.45, -0.36), X, Z, piece.radius, polygon(5), a, 0, 0);
+        builder.cone(root, {
+            p: fin(1.75, 1.9), n: UP, s: 0, t: 2.26,
+        }, piece);
+        builder.cone(root, {
+            p: fin(0.94, -4.7), n: [0, -1, 0], s: 0, t: -4.34,
+        }, piece);
     }
 }
 
@@ -515,8 +557,16 @@ export function architectureArrays(plan) {
     addApseRose(builder);
     plan.ribs.forEach((rib) => {
         addRib(builder, rib);
-        if (rib.kind === 'transverse' && Math.round((NAVE.firstZ - rib.points[0][2]) / NAVE.bay) % 2 === 0) {
-            addArchCusps(builder, rib);
+        if (rib.kind === 'transverse') {
+            const bay = Math.round((NAVE.firstZ - rib.points[0][2]) / NAVE.bay);
+            if (bay % 2 === 0) addArchCusps(builder, rib);
+            // A second, finer order and a pendant keystone at the crown.
+            const inset = rib.points.map(([x, y, z]) => [x * 0.917, y - (y - NAVE.springHeight) * 0.087, z + 0.16]);
+            addRib(builder, {
+                ...rib, points: inset, radius: 0.14, tracery: 0.82,
+            });
+            const [, y, z] = inset[(inset.length - 1) / 2];
+            setStone(builder, [0, y - 1.18, z + 0.32], Z, 0.37, rib.seed);
         }
     });
     plan.crystals.forEach((crystal) => addCrystal(builder, crystal, rand));

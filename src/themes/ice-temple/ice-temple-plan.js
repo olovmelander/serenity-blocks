@@ -323,7 +323,55 @@ export function buildPlan(seed = 20261005) {
         }
     });
 
+    // Let the eye find a few close, sharply silhouetted blades before the rows of
+    // piers. Keep the centre of the lake clear, including the lock's impact site.
+    for (const [x, z, h] of [[-8.5, -5.8, 2.1], [8.6, -6.3, 1.72], [-8.7, -13.1, 1.38],
+        [8.2, -15.7, 2.25], [-9, -24, 2.58], [9.4, -26, 1.73]]) {
+        cluster(x, z, 9, 0.48, [0.46, h], [0.085, 0.31]);
+        crystals.push({
+            base: [x, -0.07, z],
+            dir: [-Math.sign(x) * 0.24, 1, 0.08],
+            length: h * 1.29,
+            radius: h * 0.155,
+            seed: rand(),
+            kind: 'shard',
+        });
+    }
+    // A few long teeth with smaller siblings grown at the same drip. Add these
+    // last so the distribution of ruins and the altar remains seed-compatible.
+    const original = icicles.length;
+    for (let i = 0; i < original; i++) {
+        const tooth = icicles[i];
+        if (tooth.y < 21 || tooth.length < 1.65) continue;
+        tooth.radius *= 1.36;
+        tooth.length *= 1.23;
+        for (const side of [-1, 1]) {
+            icicles.push({
+                ...tooth,
+                x: tooth.x + side * tooth.radius * 1.06,
+                z: tooth.z + range(-0.15, 0.15),
+                radius: tooth.radius * 0.54,
+                length: tooth.length * range(0.29, 0.69),
+                seed: rand(),
+            });
+        }
+    }
     return {
         columns, ribs, icicles, crystals,
+    };
+}
+
+/** Mounting points shared by the stone, the setting, and the light it casts in the air. */
+export function pierStone(column) {
+    const {
+        x, z, radius: r, twist, height,
+    } = column;
+    const bay = Math.round((NAVE.firstZ - z) / NAVE.bay);
+    const a = twist + ((x > 0 ? 3 : 1) * Math.PI) / 4;
+    const front = [Math.cos(a), 0, Math.sin(a)];
+    const size = r * (bay % 2 ? 0.235 : 0.32);
+    const y = height * (bay % 2 ? 0.22 : 0.27);
+    return {
+        bay, front, size, centre: [x + r * 1.11 * front[0], y, z + r * 1.11 * front[2]],
     };
 }

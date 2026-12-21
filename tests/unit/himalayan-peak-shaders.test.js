@@ -150,7 +150,7 @@ describe.each(TIERS)('himalayan peak shaders at %s', (quality) => {
     it('has a material to build for every part the tier draws', () => {
         const expected = HIMALAYAN_PEAK_PARTS.filter((name) => name !== 'dust' || QUALITY[quality].dust > 0);
         expect(Object.keys(built).sort()).toEqual([...expected].sort());
-        expect(HIMALAYAN_PEAK_PARTS).toHaveLength(13);
+        expect(HIMALAYAN_PEAK_PARTS).toHaveLength(14);
         Object.keys(world.parts).forEach((name) => {
             const mesh = drawable(world.parts[name]);
             expect(mesh, name).toBeTruthy();

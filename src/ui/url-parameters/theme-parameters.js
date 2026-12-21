@@ -113,7 +113,7 @@ const captureThemes = [
     ['himalayan-peak',
         'himalayan',
         'Himalayan Peak',
-        'sky, massif, clouds, pass, shrine, cords, flags, spindrift, avalanche, papers, beams, dust, eagle'],
+        'sky, massif, clouds, pass, shrine, cords, flags, spindrift, avalanche, papers, beams, dust, eagle, trails'],
 
     ['ice-temple',
         'iceTemple',

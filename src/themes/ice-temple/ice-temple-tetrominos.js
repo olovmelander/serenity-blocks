@@ -8,13 +8,13 @@ export const ICE_TEMPLE_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#67e7b5', // Jade frost
+        I: '#50edac', // Jade frost
         O: '#e8f5ff', // Snow halo
-        T: '#9faaff', // Moonlit indigo
-        S: '#56d8ee', // Glacier vein
-        Z: '#df9edc', // Rose fluorite
-        J: '#f0c28a', // Lantern gold
-        L: '#669ddd', // Deep icewall
+        T: '#b59aff', // Moonlit violet
+        S: '#54e0f6', // Glacier vein
+        Z: '#f58fbf', // Rose fluorite
+        J: '#ffd18a', // Lantern gold
+        L: '#669cff', // Deep icewall
         GARBAGE: '#0f1b27', // Frozen basalt
     },
 

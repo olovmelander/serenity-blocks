@@ -477,15 +477,15 @@ export function createRowBeams(u) {
 // ── The Great Snowflake ─────────────────────────────────────────────────────────
 
 /** Spacing of the side branches along an arm (the flake's radius is 1), and how many there are. */
-const BRANCH_SPACING = 0.078;
-const BRANCH_COUNT = 11;
+const BRANCH_SPACING = 0.104;
+const BRANCH_COUNT = 8;
 const ARM_LENGTH = 0.94;
 const COS60 = 0.5;
 const SIN60 = Math.sqrt(3) / 2;
 /** Half-widths of the arm at its root, of a branch and of a barb (the flake's radius is 1). */
-const ARM_WIDTH = 0.017;
-const BRANCH_WIDTH = 0.0105;
-const BARB_WIDTH = 0.0055;
+const ARM_WIDTH = 0.013;
+const BRANCH_WIDTH = 0.007;
+const BARB_WIDTH = 0.0039;
 
 /** Distance from `p` to the segment a → a + dir · len (dir is unit). */
 const segment = /* @__PURE__ */ Fn(([p, a, dir, len]) => {
@@ -554,7 +554,10 @@ export function createSnowflake(u) {
     const age = u.time.sub(uniforms.state.x);
     const life = uniforms.state.w.add(FLAKE_GROW + FLAKE_HOLD + FLAKE_SHATTER);
     // The halo layer: how far it has faded in (the first layer is always drawn).
-    const halo = clamp(uniforms.state.z.sub(1.0), 0.0, 1.0);
+    // The main flake opens first. The outer ring takes over as the aisle
+    // roses settle. At peak brightness only one set of arms dominates.
+    const crowned = clamp(uniforms.state.z.sub(1.0), 0.0, 1.0);
+    const halo = crowned.mul(smoothstep(1.18, 2.45, age));
     const live = step(0.0, age).mul(step(age, life)).mul(step(0.001, uniforms.state.y))
         .mul(max(float(1.0).sub(layer), step(0.001, halo)));
     const clip = viewProjection(uniforms.place.xyz);
@@ -577,13 +580,13 @@ export function createSnowflake(u) {
         // ── It breaks: every shard keeps its piece of the drawing and falls with it ──
         const shard = floor(q0.mul(13.0).add(vLayer.mul(3.7)));
         const h = itHash22(shard.add(17.0));
-        const fall = shatter.mul(shatter).mul(h.x.mul(0.9).add(0.25));
-        const q = q0.add(vec2(h.y.sub(0.5).mul(shatter).mul(0.2), fall)).toVar();
+        const fall = shatter.mul(shatter).mul(h.x.mul(0.9).add(0.25)).mul(u.tide.w);
+        const q = q0.add(vec2(h.y.sub(0.5).mul(shatter).mul(0.2).mul(u.tide.w), fall)).toVar();
         const gone = smoothstep(h.x.mul(0.5).add(0.25), 1.0, shatter);
 
         // ── Turn slowly; the second flake turns the other way, half a sector on ──
         const dirSign = float(1.0).sub(vLayer.mul(2.0));
-        const turn = age.mul(0.045).mul(dirSign).add(vLayer.mul(TAU / 12));
+        const turn = age.mul(0.082).mul(dirSign).mul(u.tide.w).add(vLayer.mul(TAU / 12));
         const c = cos(turn);
         const s = sin(turn);
         const r = length(q);
@@ -613,7 +616,15 @@ export function createSnowflake(u) {
 
         // ── Light: ice, not a tube of gas. A hard bright edge, a hair of spectrum outside it,
         // a faint glass plate, and a glint on every node ──
-        const texel = float(1.5).div(max(vPx, 1.0));
+        // Spearhead prisms grow in the space between branches. The halo
+        // carries a second row of kites in the gaps between the six arms.
+        const span = max(grown, 0.001).toVar();
+        const width = mix(float(0.056), float(0.094), vLayer);
+        const kite = abs(p.x.sub(span.mul(0.716))).mul(0.29).add(p.y).sub(span.mul(width))
+            .toVar();
+        const inlay = abs(kite).sub(0.0042);
+        d.assign(min(d, inlay));
+        const texel = float(1.22).div(max(vPx, 1.0));
         const core = float(1.0).sub(smoothstep(texel.negate(), texel, d));
         // Inside an arm: how deep in (0 at its edge, 1 down its spine), a spine of white light, a
         // bright edge where the face turns, a darker glass between.
@@ -623,7 +634,7 @@ export function createSnowflake(u) {
         // The plate between: clear ice, faintly lit, with the prism's colours where it thins.
         const pane = core.mul(smoothstep(0.2, 0.5, depth)).mul(float(1.0).sub(spine));
         // Frost grows on the plate along each arm, thinning toward its tip.
-        const wedge = exp(abs(p.y).mul(-22.0)).mul(float(1.0).sub(smoothstep(grown.mul(0.7), grown, p.x)))
+        const wedge = exp(abs(p.y).mul(-22.0)).mul(float(1.0).sub(smoothstep(span.mul(0.7), span, p.x)))
             .mul(smoothstep(0.0, 0.08, p.x)).mul(float(1.0).sub(core))
             .mul(0.06);
         const sheen = exp(max(d, 0.0).mul(-170.0)).mul(0.5).add(exp(max(d, 0.0).mul(-34.0)).mul(0.1));
@@ -639,19 +650,24 @@ export function createSnowflake(u) {
         // A solid crystal absorbs the bright lake behind its body. One bevel faces the moon,
         // the opposite bevel takes the aurora; only an arris stays silver from every angle.
         const face = smoothstep(-0.3, 0.4, sin(a.mul(6.0))).toVar();
-        const glassTint = mix(vec3(0.075, 0.23, 0.48), mix(uniforms.tint, u.auroraB, 0.31), face.mul(0.68));
-        const col = glassTint.mul(core.mul(0.64))
-            .add(prism.mul(pane).mul(0.13))
+        const body = mix(u.auroraC, u.auroraB, face).toVar();
+        const glassTint = mix(body, uniforms.tint, 0.32);
+        const inset = float(1).sub(smoothstep(texel.negate(), texel, kite));
+        const rake = sin(r.mul(28).sub(age.mul(4.5)).add(a.mul(6))).mul(0.32).add(0.57);
+        const jewel = body.mul(rake).mul(inset).mul(face.mul(0.7).add(0.26));
+        const col = glassTint.mul(core.mul(0.74)).add(jewel)
+            .add(prism.mul(pane).mul(0.34))
             .add(vec3(0.46, 0.78, 1.0).mul(spine).mul(0.42))
-            .add(mix(uniforms.tint, vec3(1.0), 0.56).mul(rimBand.mul(1.05)))
-            .add(uniforms.tint.mul(sheen.mul(0.31).add(glass).add(wedge)))
+            .add(mix(glassTint, vec3(1.0), 0.45).mul(rimBand.mul(0.78)))
+            .add(glassTint.mul(sheen.mul(0.28).add(glass).add(wedge)))
             .add(prism.mul(fringe).mul(0.22))
             .add(vec3(1.0).mul(glint.mul(core.mul(0.7).add(0.3))))
             .add(uniforms.tint.mul(tip).mul(core.add(sheen)));
         // The quad's own edge must never show.
-        const level = fade.mul(uniforms.state.y).mul(float(1.0).sub(vLayer.mul(0.68)))
-            .mul(mix(float(1.0), halo, vLayer)).mul(float(1.0).sub(smoothstep(0.94, 1.0, length(q0))));
-        return vec4(col.mul(level), clamp(core.mul(level).mul(0.38), 0, 0.6));
+        const opening = float(1).sub(crowned.mul(smoothstep(0.56, 1.35, age)).mul(0.61));
+        const level = fade.mul(uniforms.state.y).mul(mix(opening, halo.mul(0.41), vLayer))
+            .mul(float(1.0).sub(smoothstep(0.94, 1.0, length(q0))));
+        return vec4(col.mul(level), clamp(core.mul(0.62).add(inset.mul(0.42)).mul(level), 0, 0.82));
     })();
 
     const part = itPart('IceTempleSnowflake', geometry, material, 25, true);

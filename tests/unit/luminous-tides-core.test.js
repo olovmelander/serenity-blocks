@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
     EYE, EYE_OVER_SAND, NIGHTS, NIGHT_COLOURS, NIGHT_REST, NIGHT_SECONDS, SHORE, SHORE_FRAME, SURF, WAVE_LENGTH,
     bakeSeaNoise, bakeSkyNoise, breakLine, crestHeight, fromShore, lightAt, meteorAt, nightAt, pieceLight, runup, runupSeconds,
-    sandHeight, surfAt, surfHeight, surfPhase, swashFront, toShore, turnOffset,
+    sandHeight, surfAt, surfHeight, surfPhase, swashFront, toShore, turnOffset, weatherAt,
 } from '../../src/themes/luminous-tides/luminous-tides-core.js';
 
 describe('luminous tides meteor paths', () => {
@@ -144,6 +144,25 @@ describe('luminous tides core: the swash', () => {
 });
 
 describe('luminous tides core: the six nights', () => {
+    it('never rewinds the clouds when the breeze eases and varies over successive cycles', () => {
+        const out = {};
+        let last = -Infinity;
+        const winds = [];
+        for (let t = 0; t <= NIGHT_SECONDS * 6; t += 0.5) {
+            expect(weatherAt(t, 31, out)).toBe(out);
+            expect(out.wind).toBeGreaterThanOrEqual(0);
+            expect(out.wind).toBeLessThanOrEqual(1);
+            expect(out.airglow).toBeGreaterThanOrEqual(0);
+            expect(out.airglow).toBeLessThanOrEqual(1);
+            expect(out.track).toBeGreaterThan(last);
+            last = out.track;
+            winds.push(out.wind);
+        }
+        expect(Math.max(...winds) - Math.min(...winds)).toBeGreaterThan(0.9);
+        expect(weatherAt(0, 31, {}).wind).not.toEqual(out.wind);
+        expect(weatherAt(NIGHT_SECONDS * 6, 31, {})).toEqual(out);
+    });
+
     it('has six nights, each with every colour row and its scalars', () => {
         expect(NIGHTS).toHaveLength(6);
         NIGHTS.forEach((night) => {
