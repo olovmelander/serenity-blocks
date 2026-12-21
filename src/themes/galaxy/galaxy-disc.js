@@ -83,21 +83,21 @@ const SPUR_REPEAT = 9;
 const SPUR_SHEAR = 2.3;
 const SPUR_ALONG = 1.3;
 /** Emission per light-unit of path. */
-const OLD_GAIN = 0.05;
-const YOUNG_GAIN = 0.15;
-const KNOT_GAIN = 0.42;
+const OLD_GAIN = 0.021;
+const YOUNG_GAIN = 0.205;
+const KNOT_GAIN = 0.52;
 const BAR_GAIN = 0.06;
 /** The ring of star formation where the arms leave the bar: its radius, half-width and light. */
 const NUCLEAR_RING = 9.4;
 const NUCLEAR_RING_WIDTH = 1.5;
-const NUCLEAR_RING_GAIN = 0.2;
+const NUCLEAR_RING_GAIN = 0.138;
 /** Extinction per light-unit at the heart of a lane; blue goes first. */
 const DUST_GAIN = 1.0;
 const DUST_RGB = [0.72, 1.0, 1.34];
 /** The bulge and the cluster at its heart: face-on central brightness. */
-const BULGE_PEAK = 1.5;
-const CLUSTER_PEAK = 2.6;
-const CLUSTER_RADIUS = 1.35;
+const BULGE_PEAK = 1.8;
+const CLUSTER_PEAK = 4.3;
+const CLUSTER_RADIUS = 2.05;
 const SQRT_PI = Math.sqrt(Math.PI);
 
 /**
@@ -188,7 +188,24 @@ export function createDisc(u, { march = 10, detail = 2 } = {}) {
         const small = knotLattice(2.3, 11.0, 0.32);
         // Knots gather in complexes: the arm's clumps hold most of them.
         const gather = coarse.g.mul(0.9).add(fine.b.mul(0.5)).add(0.1);
+        // A second, thinner layer between the eye and the hot face of the arm.
+        // Work in the turning disc, once per ray, so the jagged leading edges
+        // survive the integration through the much thicker star-forming gas.
+        const shear = across.mul(GALAXY.arms).add(coarse.r.sub(0.5).mul(0.85))
+            .add(fine.g.sub(0.5).mul(0.24)).toVar();
+        const lane = cos(shear.sub(0.95)).toVar();
+        const grain = strand.b.mul(0.44).add(spur.g.mul(0.28)).add(fine.a.mul(0.28));
+        const bank = smoothstep(0.22, 0.95, lane).mul(smoothstep(0.26, 0.74, grain));
+        const split = smoothstep(0.89, 0.995, cos(shear.sub(1.58).add(spur.r.mul(0.54))));
+        const screen = bank.mul(1.7).add(split.mul(fine.r))
+            .mul(smoothstep(4.5, 14.0, r)).mul(float(1.0).sub(smoothstep(60.0, 103.0, r)));
+        // Two independent waves of star formation move in opposite directions.
+        const front = sin(along.mul(5.2).sub(u.flow.mul(0.25)).add(coarse.g.mul(2.3)))
+            .mul(0.22).add(sin(along.mul(2.7).add(u.flow.mul(0.17)).add(theta)).mul(0.2)).add(0.93);
         return {
+            screen: screen.mul(u.dustGain).toVar(),
+            front: front.toVar(),
+            blue: smoothstep(0.25, 0.93, cos(shear.sub(0.19))).mul(strand.g).toVar(),
             warp: coarse.r.sub(0.5).mul(1.7).add(fine.g.sub(0.5).mul(0.22)).toVar(),
             /** Clouds of young light: 0..1, soft. */
             clump: swell.mul(swell).toVar(),
@@ -240,7 +257,7 @@ export function createDisc(u, { march = 10, detail = 2 } = {}) {
             .mul(OLD_GAIN));
         // The young light keeps to the ridge: narrower than the old stars' swell, and strung out
         // along it in wisps (the strands' bright side).
-        const young = mix(tone.armInner, tone.armOuter, smoothstep(R * 0.14, R * 0.8, r))
+        const young = tone.young
             .mul(a2.mul(a2).mul(armOn)
                 .mul(grain.clump.mul(1.25).add(0.16).add(grain.wisps.mul(grain.clump.add(0.35)).mul(0.9)))
                 .mul(grain.streak.mul(0.7).add(0.62))
@@ -252,12 +269,12 @@ export function createDisc(u, { march = 10, detail = 2 } = {}) {
             .mul(vGas)
             .toVar();
         // A knot's halo glows in the nursery's colour; its heart burns nearly white.
-        const knots = tone.nursery.mul(grain.knots.mul(edge).mul(KNOT_GAIN))
+        const knots = tone.nursery.mul(grain.knots.mul(edge).mul(KNOT_GAIN).mul(grain.front))
             .add(mix(tone.nursery, vec3(1.0, 0.92, 0.96), 0.6).mul(grain.hearts.mul(edge).mul(KNOT_GAIN * 1.6)));
         const bar = tone.core.mul(exp(p.z.mul(p.z).div(-9.0)).mul(exp(r.mul(r).div(-150.0))).mul(vOld).mul(BAR_GAIN));
         // Where the arms leave the bar the gas piles up and burns: a ring of young light, beaded.
         const ringQ = r.sub(NUCLEAR_RING).div(NUCLEAR_RING_WIDTH);
-        const ring = mix(tone.nursery, tone.armInner, 0.45).add(vec3(0.16))
+        const ring = mix(tone.core, tone.nursery, 0.32)
             .mul(exp(ringQ.mul(ringQ).negate()).mul(grain.clump.mul(1.3).add(grain.wisps.mul(0.8)).add(0.22))
                 .mul(vGas)
                 .mul(NUCLEAR_RING_GAIN));
@@ -319,6 +336,10 @@ export function createDisc(u, { march = 10, detail = 2 } = {}) {
             armOuter: mix(u.armOuter, u.oldArmOuter, worn).toVar(),
             nursery: mix(u.nursery, u.oldNursery, worn).toVar(),
         };
+        // Light on the blue ridge scatters farther than the red knots. Evaluate
+        // its slowly changing spectrum just once for all layers of this ray.
+        const blue = smoothstep(R * 0.12, R * 0.75, rm).add(grain.blue.mul(0.48)).min(1.0);
+        tone.young = mix(tone.armInner, tone.armOuter, blue).mul(grain.front).toVar();
         const acc = vec3(0.0).toVar();
         const T = vec3(1.0).toVar();
         const dustRgb = vec3(DUST_RGB[0], DUST_RGB[1], DUST_RGB[2]);
@@ -352,10 +373,14 @@ export function createDisc(u, { march = 10, detail = 2 } = {}) {
         const bulge = spheroid(ro, rd, tMid, GALAXY.bulge, GALAXY.bulgeFlat).toVar();
         const cluster = spheroid(ro, rd, tMid, CLUSTER_RADIUS, 1.0).toVar();
         const heat = u.power.mul(0.5).add(u.surge.mul(0.6)).add(1.0);
-        const near = tone.core.mul(bulge.x.mul(BULGE_PEAK)).add(u.nucleus.mul(cluster.x.mul(CLUSTER_PEAK)).mul(heat));
-        const far = tone.core.mul(bulge.y.mul(BULGE_PEAK)).add(u.nucleus.mul(cluster.y.mul(CLUSTER_PEAK)).mul(heat));
-        const col = near.add(acc).add(far.mul(T)).toVar();
-        const gas = gxLuma(acc).toVar();
+        // The analytic spheroid has infinite support. Fade it before the square proxy
+        // ends, especially along its upper edge in the most inclined view.
+        const centre = tone.core.mul(float(1.0).sub(smoothstep(42.0, 98.0, rm)).mul(BULGE_PEAK));
+        const near = centre.mul(bulge.x).add(u.nucleus.mul(cluster.x.mul(CLUSTER_PEAK)).mul(heat));
+        const far = centre.mul(bulge.y).add(u.nucleus.mul(cluster.y.mul(CLUSTER_PEAK)).mul(heat));
+        const screen = exp(dustRgb.mul(grain.screen).negate()).toVar();
+        const col = near.add(acc.add(far.mul(T)).mul(screen)).toVar();
+        const gas = gxLuma(acc.mul(screen)).toVar();
         const veil = T.x.add(T.y).add(T.z).div(3.0).toVar();
 
         // ── A chain of clears stands rings round the nucleus, one per step ──
@@ -367,10 +392,12 @@ export function createDisc(u, { march = 10, detail = 2 } = {}) {
                 const at = 12.5 + k * 6.2;
                 const turn = (k % 2 === 0 ? 1 : -1) * (0.5 + k * 0.07);
                 const lobes = k % 3 === 0 ? 2.0 : 3.0;
-                const arcs = sin(round.mul(lobes).add(u.time.mul(turn)).add(k * 1.7)).mul(0.4).add(0.6);
+                const angle = round.mul(lobes).add(u.flow.mul(turn * 0.35)).add(k * 1.7);
+                const arcs = sin(angle).mul(0.45).add(0.55);
                 const line = gxBell(rm.sub(at).div(0.42)).add(gxBell(rm.sub(at).div(2.1)).mul(0.16));
+                const bead = gxBell(rm.sub(at).div(1.18)).mul(smoothstep(0.95, 1.0, sin(angle)));
                 const ringTone = k % 2 === 0 ? u.jet.add(u.nucleus.mul(0.5)) : u.nursery.add(u.nucleus.mul(0.35));
-                halo.addAssign(ringTone.mul(line).mul(arcs).mul(lit).mul(1.0 - k * 0.08));
+                halo.addAssign(ringTone.mul(line.mul(arcs).add(bead.mul(1.8))).mul(lit).mul(1.0 - k * 0.08));
             }
             col.addAssign(halo.mul(veil.mul(0.6).add(0.4)).mul(1.5));
         });
@@ -382,8 +409,8 @@ export function createDisc(u, { march = 10, detail = 2 } = {}) {
         If(u.wavesLive.greaterThan(0.5), () => {
             const wave = gxWaveLight(u, rm).toVar();
             const reach = float(1.0).sub(smoothstep(R * 0.86, R * 1.12, rm));
-            col.addAssign(wave.rgb.mul(gas.mul(3.4).add(0.02)).mul(reach));
-            col.addAssign(acc.mul(wave.a.mul(0.3)));
+            col.addAssign(wave.rgb.mul(gas.mul(2.0).add(0.014)).mul(reach));
+            col.addAssign(acc.mul(screen).mul(wave.a.mul(0.18)));
         });
         // Light running along the arms like a fuse: out from the bar on a clear, in on a twist.
         If(u.pulsesLive.greaterThan(0.5), () => {
@@ -394,7 +421,7 @@ export function createDisc(u, { march = 10, detail = 2 } = {}) {
             const inArm = ridge.mul(ridge).toVar();
             const outer = float(1.0).sub(smoothstep(R * 0.9, R * 1.1, rm));
             col.addAssign(gxPulseLight(u, reach, which)
-                .mul(gas.mul(4.5).add(inArm.mul(0.04)))
+                .mul(gas.mul(2.85).add(inArm.mul(0.028)))
                 .mul(inArm.mul(0.88).add(0.12))
                 .mul(outer));
         });

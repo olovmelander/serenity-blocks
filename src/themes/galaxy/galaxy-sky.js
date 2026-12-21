@@ -165,26 +165,46 @@ export function createSky(u, { layers = 3, nebula = true, deepField = true } = {
                 base.mul(3.0).add(c1.rg.mul(0.42)).add(vec2(u.time.mul(0.0006).add(0.52), u.time.mul(-0.0004).add(0.07))),
                 0.0,
             ).toVar();
-            const dens = c1.r.mul(0.6).add(c2.g.mul(0.4)).toVar();
-            const body = smoothstep(0.36, 0.84, dens).toVar();
+            // Erode the cloud fronts with two scales of folded gas. Whole repeats
+            // in longitude close the seam as the dome turns. The cloud's motion
+            // and its lighting take different paths through the same noise tile.
+            const drift = vec2(sin(u.flow.mul(0.056)), cos(u.flow.mul(0.037))).mul(0.054);
+            const folds = u.noiseLod(base.mul(11.0).add(c2.bg.mul(0.62)).add(c1.gb).add(drift), 0.45).toVar();
+            const lace = deepField
+                ? u.noiseLod(base.mul(38.0).add(folds.gr.mul(0.38)).add(c2.rg).sub(drift), 1.0).toVar()
+                : folds.abgr;
+            const relief = folds.g.mul(0.66).add(lace.b.mul(0.34)).sub(0.5).toVar();
+            const dens = c1.r.mul(0.56).add(c2.g.mul(0.44)).add(relief.mul(0.33)).toVar();
+            const body = smoothstep(0.34, 0.84, dens).toVar();
             const facing = clamp(c1.r.sub(c1L).mul(7.0).add(0.5), 0.0, 1.0).toVar();
             const thread = float(1.0).sub(abs(c2.a.mul(2.0).sub(1.0)));
             const filaments = thread.mul(thread).mul(thread).mul(smoothstep(0.3, 0.7, c1.b));
-            const lanes = smoothstep(0.42, 0.72, c2.r.mul(0.6).add(c1.a.mul(0.4)));
-            const tint = mix(u.nebulaA, u.nebulaB, smoothstep(0.3, 0.72, c1.g)).toVar();
-            // A lit face pales toward the light that falls on it.
-            const litTone = mix(tint, u.core, 0.3).add(vec3(0.06));
+            const lanes = smoothstep(0.42, 0.7, c2.r.mul(0.57).add(c1.a.mul(0.43)).add(relief.mul(0.38)));
+            const tint = mix(u.nebulaA, u.nebulaB, smoothstep(0.24, 0.73, c1.g.add(relief.mul(0.23)))).toVar();
+            const litTone = mix(tint, u.nursery, c1.b.mul(0.56)).add(vec3(0.055, 0.035, 0.09));
             // The band carries most of it; loose clouds stand elsewhere, none over the galaxy itself.
             const where = band.add(smoothstep(0.5, 0.82, c1.b).mul(0.34))
                 .mul(float(1.0).sub(smoothstep(0.9, 0.995, toNucleus).mul(0.7)));
-            const glow = tint.mul(body.mul(body).mul(0.075))
+            const lip = gxBell(dens.sub(0.61).div(0.11)).mul(folds.r.mul(lace.g).mul(3.0));
+            const silver = mix(litTone, vec3(0.58, 0.68, 1.0), facing.mul(0.44));
+            const backlight = sin(u.flow.mul(0.157).add(c1.a.mul(5.0)).add(b.mul(9.0))).mul(0.32).add(0.94);
+            const glow = tint.mul(body.mul(body).mul(0.115))
                 .add(litTone.mul(body.mul(facing.mul(facing)).mul(0.17)
-                    .add(filaments.mul(body).mul(facing.mul(0.9).add(0.35)).mul(0.2))));
-            col.addAssign(glow.mul(where).mul(float(1.0).sub(lanes.mul(0.85))).mul(u.halo.w)
+                    .add(filaments.mul(body).mul(facing.mul(0.9).add(0.35)).mul(0.26))))
+                .add(silver.mul(lip.mul(facing).mul(0.094)));
+            col.addAssign(glow.mul(where).mul(backlight).mul(float(1.0).sub(lanes.mul(0.94))).mul(u.halo.w)
                 .mul(echo.mul(2.4).add(1.0))
                 .mul(breath));
             // And a breath of it everywhere, so the void between is never flat.
             col.addAssign(mix(u.nebulaB, u.nebulaA, c2.b).mul(c1.a.mul(c1.a)).mul(0.004));
+        } else {
+            // A single read keeps a lit violet bank on the leanest tier too.
+            const cloud = u.noiseLod(vec2(atan(q.z, q.x).mul(NEB_REPEAT / TAU), b.mul(NEB_ACROSS))
+                .add(vec2(0.13, 0.31)), 0.0);
+            col.addAssign(mix(u.nebulaA, u.nebulaB, cloud.g).mul(smoothstep(0.34, 0.79, cloud.r))
+                .mul(band).mul(u.halo.w)
+                .mul(0.065)
+                .mul(breath));
         }
 
         // ── The galaxy's own halo: old light far round it, so the disc hangs in its glow ──
@@ -216,7 +236,7 @@ export function createSky(u, { layers = 3, nebula = true, deepField = true } = {
             const warm = mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.8, 0.66), smoothstep(0.55, 1.0, h.y));
             return warm.mul(core.mul(mag).mul(twinkle).mul(step(h.x, density)).mul(gain));
         };
-        const LAYERS = [[58.0, 0.4, 0.03, 5.5], [150.0, 0.4, 0.028, 2.2], [330.0, 0.34, 0.026, 1.0]];
+        const LAYERS = [[58.0, 0.46, 0.033, 6.5], [150.0, 0.41, 0.03, 2.8], [330.0, 0.34, 0.027, 1.3]];
         let stars = vec3(0.0);
         for (let i = 0; i < Math.min(layers, LAYERS.length); i++) {
             const [scale, density, size, gain] = LAYERS[i];
@@ -305,25 +325,36 @@ export function createSky(u, { layers = 3, nebula = true, deepField = true } = {
             const cr = sqrt(lx.mul(lx).add(ly.mul(ly))).toVar();
             const facing = float(1.0).sub(smoothstep(1.0, 1.5, cr));
             const ca = atan(ly, lx);
-            const cPhase = ca.sub(log(max(cr, 0.04).div(0.1)).mul(2.3)).mul(2.0).add(u.companion.y).toVar();
+            const cloud = u.noiseLod(vec2(lx, ly).mul(0.64).add(vec2(0.6, 0.3)), 1.3).toVar();
+            const cPhase = ca.sub(log(max(cr, 0.04).div(0.1)).mul(2.3)).mul(2.0)
+                .add(u.companion.y).add(cloud.r.sub(0.5).mul(1.55))
+                .toVar();
             const cArm = cos(cPhase).mul(0.5).add(0.5).toVar();
             // Its own lanes of dust on the arms' inner edges, and knots of young light along them.
             const cLane = cos(cPhase.sub(1.0)).mul(0.5).add(0.5);
             const cKnots = cos(cPhase.mul(0.5).add(cr.mul(21.0))).mul(0.5).add(0.5);
-            const cDisc = exp(cr.mul(-3.4))
+            const cDisc = exp(cr.mul(-2.95))
                 .mul(cArm.mul(cArm).mul(smoothstep(0.08, 0.3, cr)).mul(cKnots.mul(cKnots).mul(0.9).add(0.75)).add(0.22))
                 .mul(float(1.0).sub(cLane.mul(cLane).mul(cLane).mul(smoothstep(0.1, 0.3, cr)).mul(0.55)));
-            const cCore = exp(cr.mul(cr).mul(-80.0)).mul(1.5).add(exp(cr.mul(cr).mul(-13.0)).mul(0.4));
+            const cCore = exp(cr.mul(cr).mul(-160.0)).mul(2.9).add(exp(cr.mul(cr).mul(-20.0)).mul(0.42));
             // It wakes (companion.w) when the player's run burns hot: a back-to-back, a fever, a
             // perfect clear. Its core takes most of it, its arms a little.
             const wake = u.companion.w;
-            const armsLight = mix(mix(u.nebulaB, u.armOuter, 0.5), u.nursery, cKnots.mul(cArm).mul(0.35)).add(vec3(0.12))
-                .mul(cDisc)
+            const islands = smoothstep(0.38, 0.78, cloud.g.mul(0.66).add(cloud.a.mul(0.34)));
+            const armsLight = mix(mix(u.nebulaB, u.armOuter, 0.5), u.nursery, cKnots.mul(cArm).mul(0.64)).add(vec3(0.12))
+                .mul(cDisc).mul(islands.mul(1.5).add(0.56))
                 .mul(wake.mul(0.9).add(1.0));
             // Awake, its heart burns and a soft glow stands round it, so the small far spiral reads.
-            const beacon = exp(cr.mul(cr).mul(-2.2)).mul(wake).mul(0.12);
-            col.addAssign(armsLight.mul(0.7)
-                .add(u.core.mul(cCore.mul(wake.mul(3.5).add(1.0)).add(beacon)).mul(0.62))
+            const beacon = exp(cr.mul(cr).mul(-2.2)).mul(wake).mul(0.32);
+            const twin = u.nucleus.mul(exp(cr.mul(cr).mul(-750.0)).mul(2.6));
+            // A glint on the distant nucleus. Keep its long ray level with the
+            // lens and inside the halo, including when the disc tilts away.
+            const glint = exp(abs(py).mul(-62).sub(abs(px).mul(2.9)))
+                .add(exp(abs(px).mul(-75).sub(abs(py).mul(6.4))))
+                .mul(wake).mul(2.3);
+            col.mulAssign(float(1.0).sub(facing.mul(smoothstep(0.4, 0.93, cLane)).mul(0.44)));
+            col.addAssign(armsLight.mul(1.28).add(twin).add(u.nucleus.mul(glint))
+                .add(u.core.mul(cCore.mul(wake.mul(3.5).add(1.0)).add(beacon)).mul(0.68))
                 .mul(facing)
                 .mul(breath));
         });
@@ -346,7 +377,7 @@ export function createSky(u, { layers = 3, nebula = true, deepField = true } = {
             col.addAssign(ring(u.shockC, acos(clamp(toCompanion, -1.0, 1.0))).mul(vec3(0.75, 0.9, 1.25)));
         });
         // The crown's own front: a soft gold sheet, the far lights carry the rest.
-        col.addAssign(gold.mul(crown.mul(0.05)));
+        col.addAssign(gold.mul(crown.mul(0.018)));
 
         return vec4(col, 1.0);
     })();
@@ -380,7 +411,7 @@ export function createGiants(u, giants, count) {
     const clip = viewProjection(
         cameraPosition.mul(float(1.0).sub(look.z.mul(GIANT_PARALLAX))).add(dirSize.xyz.mul(SKY_RADIUS * 0.9)),
     );
-    const px = dirSize.w.mul(u.viewport.y).mul(0.026);
+    const px = dirSize.w.mul(u.viewport.y).mul(0.042);
     material.vertexNode = vec4(
         clip.xy.add(positionGeometry.xy.mul(px.mul(2.0)).div(u.viewport.mul(0.5)).mul(clip.w)),
         clip.z,
@@ -394,13 +425,13 @@ export function createGiants(u, giants, count) {
         const d2 = q.dot(q);
         const fade = float(1.0).sub(smoothstep(0.75, 1.0, abs(q.x)))
             .mul(float(1.0).sub(smoothstep(0.75, 1.0, abs(q.y))));
-        const point = exp(d2.mul(-130.0)).mul(3.2).add(exp(d2.mul(-16.0)).mul(0.16));
-        const spikes = exp(abs(q.y).mul(-60.0)).mul(exp(abs(q.x).mul(-4.2)))
-            .add(exp(abs(q.x).mul(-60.0)).mul(exp(abs(q.y).mul(-4.2))));
+        const point = exp(d2.mul(-485.0)).mul(5.2).add(exp(d2.mul(-39.0)).mul(0.19));
+        const spikes = exp(abs(q.y).mul(-94.0)).mul(exp(abs(q.x).mul(-3.2)))
+            .add(exp(abs(q.x).mul(-94.0)).mul(exp(abs(q.y).mul(-3.2))));
         return vec4(vLight.mul(point.add(spikes.mul(0.55))).mul(fade).mul(u.skyPulse.mul(0.6).add(1.0))
             .mul(u.breath.mul(0.5).add(0.5)), 0.0);
     })();
-    const part = gxPart('GalaxyGiants', geometry, material, -20);
+    const part = gxPart('GalaxyGiants', geometry, material, 14);
     part.count = n;
     return part;
 }
@@ -441,7 +472,7 @@ export function createMeteors(u, count) {
     const dirPx = normalize(s1.sub(s0).add(vec2(1e-4, 0.0)));
     const nrm = vec2(dirPx.y.negate(), dirPx.x);
     const clip = mix(c0, c1, along);
-    const widthPx = tint.w.mul(u.viewport.y.div(1080.0)).mul(alive);
+    const widthPx = max(tint.w.mul(u.viewport.y.div(760.0)), 1.8).mul(alive);
     material.vertexNode = vec4(
         clip.xy.add(nrm.mul(positionGeometry.y.mul(2.0).mul(widthPx)).div(half).mul(clip.w)),
         clip.z,
@@ -454,7 +485,10 @@ export function createMeteors(u, count) {
         const st = uv();
         const across = float(1.0).sub(abs(st.y.sub(0.5)).mul(2.0));
         const head = st.x.mul(st.x).mul(st.x);
-        return vec4(vLight.mul(across.mul(across)).mul(head).mul(u.breath), 0.0);
+        const ember = gxBell(st.x.sub(0.965).div(0.055));
+        const hot = mix(vLight.mul(vec3(0.42, 0.66, 1)), vLight, head);
+        const feather = across.mul(across).mul(st.x.mul(0.16).add(head.mul(0.78)));
+        return vec4(hot.mul(feather.add(ember.mul(across).mul(1.3))).mul(u.breath), 0.0);
     })();
 
     const part = gxPart('GalaxyMeteors', geometry, material, 26);
@@ -502,8 +536,12 @@ export function createMeteors(u, count) {
                 sy = ry + hy * lead;
                 sz = rz + hz * lead;
             } else {
-                const az = (rand() - 0.5) * 1.5;
-                const el = 0.12 + rand() * 0.34;
+                // Begin inside the camera cone. The old spread sent most of a
+                // quiet shower above the top edge of the wide lens.
+                const halfV = u.pixelAngle.value * u.viewport.value.y * 0.5;
+                const halfH = u.pixelAngle.value * u.viewport.value.x * 0.5;
+                const az = (rand() * 1.4 - 0.43) * Math.atan(halfH);
+                const el = (0.32 + rand() * 0.68) * Math.atan(halfV);
                 sx = Math.sin(az) * Math.cos(el);
                 sy = Math.sin(el);
                 sz = -Math.cos(az) * Math.cos(el);
@@ -512,7 +550,8 @@ export function createMeteors(u, count) {
                 hz = (rand() - 0.5) * 0.2;
             }
             const speed = R * (radiant ? 0.22 + rand() * 0.3 : 0.4 + rand() * 0.35);
-            const born = time + rand() * stagger;
+            const delay = rand();
+            const born = time + (radiant ? delay : (j + delay) / n) * stagger;
             const burns = 0.5 + rand() * 0.5;
             aStart.set([sx * R, sy * R, sz * R, born], i * 4);
             aRun.set([hx * speed, hy * speed, hz * speed, burns], i * 4);
