@@ -23,6 +23,8 @@ const FALL_DRAG = 2.9;
 const WIND_DRAG = 2.2;
 const FADE_SECONDS = 1.6;
 const GLOW_FADE = 0.42;
+/** A thrown petal grows in over this long (seconds) instead of appearing whole. */
+const GROW_SECONDS = 0.16;
 
 function clamp(value, low, high) {
     return Math.max(low, Math.min(high, value));
@@ -193,7 +195,7 @@ export class SakuraPetalSim {
         this.velocity[o + 1] = vy;
         this.velocity[o + 2] = vz;
         this.state[chosen] = PETAL_AIR;
-        this.scale[chosen] = 1;
+        this.scale[chosen] = 0;
         this.timer[chosen] = 0;
         this.glow[chosen] = clamp(glow, 0, 1);
         this.spin[chosen] = (this.random() - 0.5) * 16;
@@ -302,6 +304,7 @@ export class SakuraPetalSim {
                 }
                 if (state === PETAL_AIR) {
                     airborne += 1;
+                    if (this.scale[i] < 1) this.scale[i] = Math.min(1, this.scale[i] + step / GROW_SECONDS);
                     this.phase[i] += this.rate[i] * step;
                     const swing = Math.sin(this.phase[i]);
                     const heading = this.heading[i] + time * 0.27;

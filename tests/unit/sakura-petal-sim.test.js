@@ -513,16 +513,21 @@ describe('Sakura petal simulation', () => {
                 expect(petal(sim, index)).toMatchObject({
                     state: PETAL_AIR, x: order, y: 5 + order, z: -order, vx: 1 + order, vy: 2, vz: -3, glow: 0.5,
                 });
-                expect(sim.scale[index]).toBe(1);
+                expect(sim.scale[index]).toBe(0);
                 expect(sim.timer[index]).toBe(0);
             });
             expect(sim.counts().idle).toBe(0);
             expect(Array.from(sim.state.subarray(0, 12))).toEqual(ambient.state.slice(0, 12));
             expect(Array.from(sim.position.subarray(0, 36))).toEqual(ambient.position.slice(0, 36));
             expect(Array.from(sim.velocity.subarray(0, 36))).toEqual(ambient.velocity.slice(0, 36));
-            // They are drawn from the next step on.
+            // They are drawn from the next step on, growing in rather than appearing whole.
             sim.step(STEP);
-            for (const index of handed) expect(sim.outPosition[index * 4 + 3]).toBeGreaterThan(0);
+            for (const index of handed) {
+                expect(sim.outPosition[index * 4 + 3]).toBeGreaterThan(0);
+                expect(sim.scale[index]).toBeLessThan(0.25);
+            }
+            for (let step = 0; step < 12; step += 1) sim.step(STEP);
+            for (const index of handed) expect(sim.scale[index]).toBe(1);
         });
 
         it('never steals a petal that is still in the air', () => {
