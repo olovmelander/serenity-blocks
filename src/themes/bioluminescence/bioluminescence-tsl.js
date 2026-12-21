@@ -208,6 +208,8 @@ export function createGrottoUniforms(textures, opts = {}) {
         moteLift: uniform(0),
         /** Slow water currents and animal migration share this reduced-motion-aware clock. */
         driftTime: uniform(0),
+        // Left and right fruiting, a passing shoal and the light beyond the elder.
+        tide: uniform(new THREE.Vector4()),
         /** 0..1: how much of the vault's glow-worms are lit. */
         wake: uniform(0.35),
         /** 0..1: the fairy rings' growth (a sprout of rank r stands once this passes r). */
@@ -300,10 +302,10 @@ export const blFogColor = (u, dir) => {
     const far = far2.mul(far2).mul(0.62).add(far2.mul(0.23));
     const low = exp(abs(dir.y).mul(-5.5));
     // Light entering the gallery from the left reaches the lower chamber and the pool.
-    const opening = blBell(dir.x.add(0.21).mul(2.8)).mul(blBell(dir.y.sub(0.10).mul(4.0))).mul(far2);
+    const opening = blBell(dir.x.add(0.18).mul(2.8)).mul(blBell(dir.y.sub(0.10).mul(4.0))).mul(far2);
     const lift = u.power.mul(0.25).add(u.surge.mul(0.3)).add(1.0);
     return u.fogFar.mul(far.add(0.07)).add(u.fogLow.mul(low).mul(0.38))
-        .add(u.plankton.mul(opening).mul(0.012)).mul(lift)
+        .add(u.plankton.mul(opening).mul(u.tide.w.mul(0.068).add(0.022))).mul(lift)
         .mul(u.breath.mul(0.75).add(0.25));
 };
 
@@ -354,7 +356,7 @@ export const blScatter = (u, dir, dist, origin = cameraPosition) => Fn(() => {
         const through = atan(dist.sub(b).div(h)).add(atan(b.div(h))).div(h).mul(exp(h.mul(-0.12)));
         sum.addAssign(c.rgb.mul(through));
     });
-    return sum.mul(0.0012);
+    return sum.mul(0.00072);
 })();
 
 /**
@@ -377,6 +379,12 @@ export const blLampImage = (u, p, R) => Fn(() => {
         const imageLight = c.rgb.div(r2.mul(3.0).add(1.0)).toVar();
         sum.addAssign(imageLight.mul(halo.mul(halo)).mul(step(0.01, along)).mul(0.52));
         If(c.w.greaterThan(0.0).or(image.equal(0)), () => {
+            // A broken stem, foreshortened into the shallows, anchors each reflected canopy.
+            const plane = toLamp.z.div(R.z.min(-0.02)).toVar();
+            const stemX = abs(R.x.mul(plane).sub(toLamp.x)).div(a.w);
+            const rise = R.y.mul(plane).div(max(a.y, 0.01));
+            const stem = blBell(stemX.mul(3.2)).mul(smoothstep(0, 0.09, rise)).mul(smoothstep(0.82, 1, rise).oneMinus());
+            sum.addAssign(imageLight.mul(stem).mul(0.31));
             const capHit = p.xz.add(R.xz.mul(a.y.sub(p.y).div(up))).sub(a.xz).div(a.w.mul(1.58)).toVar();
             const disk2 = dot(capHit, capHit).toVar();
             If(disk2.lessThan(1.12), () => {

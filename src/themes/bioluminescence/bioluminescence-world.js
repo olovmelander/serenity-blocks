@@ -92,6 +92,7 @@ import {
 import { createMushrooms } from './bioluminescence-mushrooms.js';
 import { createPads, createWater } from './bioluminescence-water.js';
 import { createCrystals } from './bioluminescence-crystals.js';
+import { createFronds } from './bioluminescence-fronds.js';
 import {
     createJellies, createMotes, createVines, createWorms,
 } from './bioluminescence-air.js';
@@ -152,7 +153,7 @@ const SPROUT_FALL = 0.45;
 const PARTS = [
     'backdrop', 'vault', 'floor', 'islets', 'spikes', 'water', 'pads', 'elder', 'parasols',
     'elderVeil', 'courtVeils', 'bells', 'globes', 'crystals',
-    'worms', 'threads', 'vines', 'motes', 'jellies', 'spores', 'runners', 'jets', 'bloom',
+    'worms', 'threads', 'vines', 'motes', 'jellies', 'spores', 'runners', 'jets', 'bloom', 'fronds',
 ];
 
 export class BioluminescenceWorld {
@@ -310,6 +311,7 @@ export class BioluminescenceWorld {
         this.runners?.reset();
         this.jets?.reset();
         this.bloom?.reset();
+        this.fronds?.reset();
         if (this.u) {
             for (let i = 0; i < LOCK_SLOTS; i++) this.u.lockA[i].value.set(0, 0, -100, 0);
             for (let i = 0; i < CLEAR_SLOTS; i++) this.u.clearA[i].value.set(-100, 1, 0, 0);
@@ -383,6 +385,9 @@ export class BioluminescenceWorld {
         this.addPart('jets', this.jets, { reflected: false });
         this.bloom = createGrottoBloom(u, tier.spores >= 420);
         this.addPart('bloom', this.bloom);
+        this.fronds = createFronds(u, tier.spores >= 420);
+        this.addPart('fronds', this.fronds);
+        this.setReducedMotion(this.reducedMotion);
 
         this.applyPalette(1);
         this.compose();
@@ -434,6 +439,7 @@ export class BioluminescenceWorld {
     setReducedMotion(reduced) {
         this.reducedMotion = reduced === true;
         this.bloom?.setReducedMotion(this.reducedMotion);
+        this.fronds?.setReducedMotion(this.reducedMotion);
     }
 
     /** Jump the clock (captures): drops every event in flight. */
@@ -751,12 +757,21 @@ export class BioluminescenceWorld {
                 boardPoint(board, col, row, this._point);
                 fx = this._point.x;
                 fy = Math.max(board.y1, 0.74);
+                // In play the board hides a strike directly beneath the piece.
+                // Send it just past the card, farther out for an outer column.
+                const room = this.bankRoom(side);
+                if (this.layoutLive && this.layout.cardCount <= 1 && room > 0.08) {
+                    const along = room * (0.87 - 0.47 * Math.abs(col - 0.5));
+                    fx = side < 0 ? along : 1 - along;
+                    fy = Math.min(fy, 0.89);
+                }
             }
         }
         const strike = this.screenToWater(fx, fy);
         const sx = strike.x;
         const sz = strike.z;
         const fall = clamp01((Number.isFinite(distance) ? distance : 8) / 16);
+        if (hardDrop) this.grow(side, 'drop', rgb, this.time, 5, 1.28, fall, strike);
         this.ring(sx, sz, this.time, hardDrop ? 1.25 : 0.8, rgb, hardDrop ? 1 : 0.8);
         // A splash of sparks where it goes in.
         if (this.spores) {
@@ -842,6 +857,34 @@ export class BioluminescenceWorld {
         return Math.max(0, side < 0 ? edge : 1 - edge);
     }
 
+    /** Place a fan in the near shallows. Give the scored bank less room when
+     * the ledger is visible. The water and its mirror see the same geometry. */
+    grow(side, shape, rgb, at, count, life, power = 1, origin = null) {
+        if (!this.fronds || !this._camera) return;
+        const room = this.bankRoom(side);
+        if (room < 0.075) return;
+        const position = room * 0.53;
+        const x = side < 0 ? position : 1 - position;
+        const base = origin ?? this.screenToWater(x, 0.91);
+        const span = 2 * Math.abs(base.z) * Math.tan(this._camera.fov * DEG * 0.5);
+        const width = Math.min(0.23, room * this.aspect * 0.41);
+        this.fronds.plant({
+            shape,
+            x: base.x,
+            y: 0.045,
+            z: base.z,
+            side,
+            at,
+            rgb,
+            life,
+            count,
+            power,
+            width: span * width,
+            height: span * Math.min(0.255, width * 2.6) * (this.reducedMotion ? 0.62 : 1),
+            phase: this.counts.clears * 2.4 + side * 0.63,
+        });
+    }
+
     bankFilament(side, shape, rgb, at, amount, strand = 0) {
         if (!this.spores || !this._camera) return;
         const room = this.bankRoom(side);
@@ -866,8 +909,8 @@ export class BioluminescenceWorld {
             up: [0.035, 0.1],
             gravity: -0.035,
             life: [1.65, 2.30],
-            size: nearHeight * (shape === 'ripple' ? 0.008 : 0.012),
-            filament: shape !== 'crown',
+            size: nearHeight * (shape === 'ripple' ? 0.007 : 0.009),
+            filament: shape === 'coil' || shape === 'ripple',
             stagger: this.reducedMotion ? 0.35 : 0.62,
             path: (s, p) => {
                 const arc = Math.sin(Math.PI * s);
@@ -886,14 +929,14 @@ export class BioluminescenceWorld {
                     p[1] = height * arc * 0.10;
                     p[2] = -width * arc * 0.76;
                 } else if (shape === 'settle') {
-                    p[0] = side * width * (s - 0.5);
-                    p[1] = height * (1 - s) ** 2;
+                    p[0] = side * width * Math.sin(s * 5.2) * 0.42;
+                    p[1] = height * (1 - s) ** 2 * 1.7;
                     p[2] = -width * (1 - s) * 0.45;
                 } else {
                     // Paired leaping fish-like wakes for a double; three upright, splayed
                     // gill filaments, each with a slightly different crest, for a triple.
                     const fork = shape === 'fan';
-                    p[0] = width * (fork ? s * strand * 0.73 : side * (s * 2 - 1));
+                    p[0] = width * (fork ? s * strand * 0.73 - arc * 0.17 : side * (s * 2 - 1));
                     p[1] = height * (fork ? s * (1.05 - Math.abs(strand) * 0.28) : arc * 0.8);
                     p[2] = -width * (fork ? s : arc) * 0.56;
                 }
@@ -1018,22 +1061,27 @@ export class BioluminescenceWorld {
         }
 
         if (great) this.greatBloom(birth, player);
-        else if (n === 3) {
+        else if (n === 3 && !twist && !deeper) {
             this.crystals?.chime?.(birth + 0.1, 0.7);
             const side = player % 2 || this.counts.clears % 2 ? 1 : -1;
+            this.grow(side, 'fan', p.accent, birth, 3, 2.45);
             for (let stem = -1; stem <= 1; stem++) {
                 const at = birth + Math.abs(stem) * 0.13;
                 this.bankFilament(side, 'fan', stem === 0 ? p.accent : p.crystal, at, 20, stem);
             }
-        } else if (n === 2 && !twist) {
+        } else if (n === 2 && !twist && !deeper) {
+            this.grow(-1, 'arch', p.primary, birth, 2, 1.85);
+            this.grow(1, 'arch', p.primary, birth + 0.14, 2, 1.85);
             this.bankFilament(-1, 'arch', p.primary, birth, 25);
             this.bankFilament(1, 'arch', p.primary, birth + 0.14, 25);
-        } else if (n === 1 && !twist) {
+        } else if (n === 1 && !twist && !deeper) {
             const side = this.counts.clears % 2 ? 1 : -1;
+            this.grow(side, 'ripple', p.plankton, birth, 2, 1.6);
             this.bankFilament(side, 'ripple', p.plankton, birth, 23);
         }
         // A cascade rings the crystals, a little louder with every wave.
         if (deeper > 0) {
+            this.grow(deeper % 2 ? -1 : 1, 'cascade', p.secondary, birth, 3, 1.57, Math.min(1, deeper / 4));
             this.crystals?.chime?.(birth + 0.08, Math.min(1.1, 0.3 + 0.12 * deeper));
             const i = this.pickTarget(deeper % 2 ? -1 : 1, deeper);
             if (i >= 0) this.mushrooms.fire(i, p.secondary, birth + 0.17, 0.7);
@@ -1075,6 +1123,8 @@ export class BioluminescenceWorld {
 
     /** Four lines (or a perfect clear): the elder erupts. */
     greatBloom(birth, player = 0) {
+        this.grow(-1, 'quad', this._palette.primary, birth, 5, 2.85);
+        this.grow(1, 'quad', this._palette.accent, birth + 0.13, 5, 2.85);
         if (this.bloom) {
             for (const [site, index] of [[2, 1], [3, 2], [4, 0]]) {
                 const m = this.mushrooms.list[index];
@@ -1161,6 +1211,7 @@ export class BioluminescenceWorld {
         // The returning light makes the two courts answer one another.
         for (const side of [-1, 1]) {
             const target = this.pickTarget(side, 3);
+            this.grow(side, 'echo', p.accent, at + (side < 0 ? 0 : 0.27), 2, 2.15);
             if (target >= 0) this.mushrooms.fire(target, flare, at + (side < 0 ? 0.12 : 0.42), 0.8);
         }
     }
@@ -1186,15 +1237,17 @@ export class BioluminescenceWorld {
             for (const side of [-1, 1]) {
                 const room = this.bankRoom(side);
                 const x = side < 0 ? room * 0.55 : 1 - room * 0.55;
-                const site = this.screenToWater(x, 0.86);
+                const site = this.screenToWater(x, 0.934);
                 const height = 2 * Math.abs(site.z) * Math.tan(this._camera.fov * DEG * 0.5);
-                const radius = height * Math.min(0.24, room * this.aspect * 0.39);
+                const radius = height * Math.min(0.24, room * this.aspect * 0.43);
                 this.bloom.sites[side < 0 ? 0 : 1].value.set(site.x, 0.035, site.z, radius);
             }
             this.bloom.crown(at);
         }
         this.bankFilament(-1, 'crown', STARSPORE, at + 0.22, 33);
         this.bankFilament(1, 'crown', this._palette.accent, at + 0.35, 33);
+        this.grow(-1, 'crown', STARSPORE, at + 0.26, 5, 4.27);
+        this.grow(1, 'crown', this._palette.crystal, at + 0.47, 5, 4.27);
         this.swells.overdrive.hit(0.3, at);
         this.jellies?.flash(at + 0.12, 1.1);
         this.crystals?.chime?.(at + 0.15, 0.9);
@@ -1232,8 +1285,12 @@ export class BioluminescenceWorld {
         this.swirl = Math.max(this.swirl, clearing ? 1 : 0.55);
         this.swells.storm.hit(clearing ? 0.55 : 0.25, this.time);
         this.crystals?.chime?.(this.time, clearing ? 1 : 0.45);
-        this.bankFilament(-1, 'coil', this._palette.secondary, birth, clearing ? 28 : 25);
-        if (clearing) this.bankFilament(-1, 'coil', this._palette.accent, birth + 0.08, 23, 1);
+        const side = this.bankRoom(-1) >= this.bankRoom(1) ? -1 : 1;
+        this.bankFilament(side, 'coil', this._palette.secondary, birth, clearing ? 28 : 25);
+        if (clearing) {
+            this.bankFilament(side, 'coil', this._palette.accent, birth + 0.08, 23, 1);
+            this.grow(-side, 'coil', this._palette.primary, birth + 0.18, 2, 2.28);
+        }
     }
 
     /** A twist on its own frame. Its clear may have reached the previous frame. */
@@ -1265,8 +1322,21 @@ export class BioluminescenceWorld {
     onCombo(combo) {
         const n = Math.max(0, Math.round(Number(combo) || 0));
         // The chain broke: the grotto lets its breath go, slowly.
-        if (n === 0 && this.combo >= 2) this.dip = Math.max(this.dip, 0.14);
+        if (n === 0 && this.combo >= 2) {
+            this.dip = Math.max(this.dip, 0.14);
+            const power = Math.min(1, this.combo / 6);
+            for (const side of [-1, 1]) this.grow(side, 'release', this._palette.worm, this.time, 3, 1.72, power);
+        }
         if (this.mushrooms && n >= 2 && n > this.combo) {
+            this.grow(
+                n % 2 ? -1 : 1,
+                'chain',
+                this._palette.secondary,
+                this.time + 0.22,
+                Math.min(7, n + 1),
+                2.1,
+                Math.min(1, n / 7),
+            );
             const target = this.pickTarget(n % 2 ? -1 : 1, n);
             if (target >= 0) {
                 this.mushrooms.fire(target, this._palette.accent, this.time + 0.22, Math.min(1.15, 0.4 + n * 0.07));
@@ -1287,6 +1357,8 @@ export class BioluminescenceWorld {
         else if (react) {
             // The coming palette arrives along the two banks before the cavern changes hue.
             const next = paletteAt(this.palettePhase());
+            this.grow(-1, 'level', next.primary, this.time, 3, 3.18);
+            this.grow(1, 'level', next.secondary, this.time + 0.23, 3, 3.18);
             for (let i = 0; i < Math.min(8, this.plan.heroCount); i++) {
                 const m = this.mushrooms?.list[i];
                 if (m) this.mushrooms.fire(i, familyColor(next, m.family ?? 0), this.time + 0.16 * i, 0.9);
@@ -1301,6 +1373,7 @@ export class BioluminescenceWorld {
 
     /** The last two trails sink into the pool as the score sheet arrives. */
     onGameOver() {
+        for (const side of [-1, 1]) this.grow(side, 'settle', this._palette.plankton, this.time, 3, 3.4);
         this.bankFilament(-1, 'settle', this._palette.plankton, this.time, 32);
         this.bankFilament(1, 'settle', this._palette.secondary, this.time + 0.18, 32);
     }
@@ -1488,6 +1561,15 @@ export class BioluminescenceWorld {
         u.keep.value = smooth(0.3, 0.85, level) * 0.55 + fever * 0.25;
         u.time.value = t;
         u.driftTime.value = this.driftTime;
+        // Independent, smooth cycles. A bank warms, sheds spores and cools while
+        // shoals and the distant opening come and go on much slower tides.
+        const d = this.driftTime;
+        u.tide.value.set(
+            smooth(-0.2, 1, Math.sin(d * 0.21 + 2.1)),
+            smooth(-0.2, 1, Math.sin(d * 0.164 - 1.4)),
+            smooth(-0.6, 1, Math.sin(d * 0.116 - 0.4)),
+            smooth(-0.7, 1, Math.cos(d * 0.083 - 1.4)),
+        );
         u.power.value = this.awake;
         u.surge.value = surge;
         u.breath.value = this.breath;
@@ -1505,6 +1587,7 @@ export class BioluminescenceWorld {
         this.jellies?.update(t);
         this.crystals?.update?.(t);
         this.bloom?.update(t);
+        this.fronds?.update(t);
 
         // ── Post ──
         const swell = this.swells.swell.valueAt(t);
@@ -1583,6 +1666,7 @@ export class BioluminescenceWorld {
         this.jets = null;
         this.u = null;
         this.bloom = null;
+        this.fronds = null;
         this._post.lamps = null;
         this._camera = null;
     }

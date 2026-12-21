@@ -184,16 +184,16 @@ export function pieceColor(value, fallback = 0x3dffd0) {
 export const BIOLUM_PALETTES = Object.freeze([
     {
         name: 'lagoon',
-        primary: [0.06, 0.95, 0.78],
-        secondary: [0.3, 1.0, 0.42],
-        accent: [0.62, 0.3, 1.0],
-        plankton: [0.1, 0.55, 1.0],
+        primary: [0.012, 0.87, 1.0],
+        secondary: [0.06, 1.0, 0.55],
+        accent: [0.77, 0.085, 1.0],
+        plankton: [0.04, 0.46, 1.0],
         worm: [0.4, 0.95, 1.0],
-        crystal: [0.5, 0.95, 1.0],
+        crystal: [0.23, 0.86, 1.0],
         vein: [0.05, 0.9, 0.62],
-        fogFar: [0.002, 0.017, 0.0211],
-        fogLow: [0.0032, 0.024, 0.0256],
-        ambient: [0.0033, 0.0121, 0.0165],
+        fogFar: [0.005, 0.007, 0.035],
+        fogLow: [0.0032, 0.017, 0.051],
+        ambient: [0.0043, 0.0055, 0.022],
     },
     {
         name: 'abyss',
@@ -331,7 +331,7 @@ export function paletteAt(phase, out = {}) {
 }
 
 /** Seconds the grotto spends on each palette when only the clock is turning it. */
-export const PALETTE_PERIOD = 100;
+export const PALETTE_PERIOD = 76;
 /** The share of that time it rests on the palette itself before it starts to melt into the next. */
 export const PALETTE_HOLD = 0.35;
 
