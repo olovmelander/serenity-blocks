@@ -83,20 +83,24 @@ function stampNodes() {
     // ── A ribbon: u across (−1..1), s along (canvas units), L its length, w its half-width ──
     // (The distance across, arc length and half-width arrive exact at every point of a piece:
     // see emitStroke. u is the distance across in half-widths.)
-    const s = uv4.y;
     const L = max(uv4.z, 1e-4);
+    // The chord can project just beyond a bent end. Bound the longitudinal
+    // coordinate before the exponential terms, especially on a fine tip.
+    const s = clamp(uv4.y, 0.0, L).toVar();
     const w = max(uv4.w, 1e-4).toVar();
     const u = uv4.x.div(w).toVar();
     const au = abs(u);
     const bw = float(RELIEF.bristle).mul(mix(2.4, 1.0, bristle));
     // Bristles are not a ruler: they sit unevenly in the ferrule, and the head splays a little
     // one way and the other as it travels.
-    const laid = u.mul(w).div(bw).add(seed.mul(0.37));
-    const uneven = ciTrack(laid.mul(0.31), seed.add(41.0)).sub(0.5).mul(1.7);
-    const pressure = ciTrack(s.div(w.mul(2.8)).add(seed.mul(0.53)), seed.add(9.0)).toVar();
-    // Pressure spreads the outer tufts more than the centre. A filament bows with its
-    // neighbours, then converges as the brush lifts.
-    const splay = pressure.sub(0.5).mul(u.mul(3.8).add(1.35));
+    // Work along a fixed length of bristle. Using the changing width to
+    // measure travel makes every hair jump sideways as the brush lifts.
+    const ferrule = max(par2.w, 0.012).toVar();
+    const travel = s.div(ferrule).toVar();
+    const laid = u.mul(mix(w, ferrule, 0.24)).div(bw).add(seed.mul(0.37));
+    const uneven = ciTrack(laid.mul(0.31), seed.add(41.0)).sub(0.5).mul(1.34);
+    const pressure = ciTrack(travel.mul(0.36).add(seed.mul(0.53)), seed.add(9.0)).toVar();
+    const splay = pressure.sub(0.5).mul(u.mul(2.1).add(1.45));
     const bc = laid.add(uneven.add(splay).mul(bristle)).toVar();
     const bi = floor(bc);
     const bf = fract(bc);
@@ -116,7 +120,7 @@ function stampNodes() {
         .mul(1.3);
     const present = smoothstep(0.02, 0.2, supply.sub(starve));
     // Edges: a bristle brush frays track by track; a knife cuts clean, with a slow wobble.
-    const wobble = ciTrack(s.div(w.mul(1.3)).add(seed.mul(0.71)), step(0.0, u).mul(5.0).add(seed)).sub(0.5);
+    const wobble = ciTrack(travel.mul(0.8).add(seed.mul(0.71)), step(0.0, u).mul(5.0).add(seed)).sub(0.5);
     const edgeAt = float(0.9).add(wobble.mul(0.12));
     const clean = float(1.0).sub(smoothstep(edgeAt.sub(0.05), edgeAt.add(0.03), au));
     const fray = step(au.sub(0.74).div(0.26), h3.mul(0.85).add(0.15));
@@ -142,17 +146,19 @@ function stampNodes() {
     // here and there, a pool where the brush came down and a lip where it pushed the paint to.
     const groove = sin(bf.mul(Math.PI));
     const deep = step(0.8, h1);
-    const ridge = mix(1.0, mix(groove.mul(0.16).add(0.84), groove.mul(0.5).add(0.5), deep), bristle);
-    const body = mix(0.95, clump.mul(0.34).add(0.76), bristle);
+    const ridge = mix(1.0, mix(groove.mul(0.115).add(0.885), groove.mul(0.32).add(0.68), deep), bristle);
+    // A slow roll crosses the load in broad folds under the finer grooves.
+    const fold = ciTrack(bc.mul(0.145).add(pressure.mul(0.67)), seed.add(97.0)).toVar();
+    const body = mix(0.91, clump.mul(0.33).add(0.7), bristle).mul(fold.mul(0.48).add(0.74));
     const rail = smoothstep(0.42, 0.9, au);
     // Only the loaded shoulder rolling off the hand consistently keeps a raised rail.
     const shoulder = clamp(pressure.mul(1.15).add(u.mul(wobble.mul(1.4).add(0.42))), 0.0, 1.0);
-    const railLoad = shoulder.mul(0.75).add(0.36);
-    const cross = mix(rail.mul(rail).mul(railLoad).add(0.52), rail.mul(railLoad).mul(0.48).add(0.68), bristle);
+    const railLoad = shoulder.mul(0.97).add(0.33);
+    const cross = mix(rail.mul(rail).mul(railLoad).add(0.54), rail.mul(railLoad).mul(0.33).add(0.72), bristle);
     const brim = float(1.0).sub(smoothstep(0.9, 1.0, au).mul(0.6));
     const pool = exp(s.div(w.mul(0.9)).negate()).mul(0.3);
     const lip = exp(L.sub(s).div(w.mul(0.5)).negate()).mul(mix(0.9, 0.3, bristle));
-    const chatter = ciTrack(s.div(w.mul(0.42)).add(seed.mul(0.29)), seed.add(3.0)).sub(0.5).mul(0.09)
+    const chatter = ciTrack(travel.mul(2.4).add(seed.mul(0.29)), seed.add(3.0)).sub(0.5).mul(0.09)
         .mul(float(1.0).sub(bristle));
     const hR = supply.mul(0.65).add(0.35).mul(body).mul(ridge)
         .mul(cross)
@@ -162,9 +168,9 @@ function stampNodes() {
         .add(chatter);
 
     // Pigment: the second colour rides on some clumps, in bands that break and rejoin.
-    const carried = clump.mul(0.63).add(h3.mul(0.19)).add(nc.sub(0.5).mul(0.52))
+    const carried = clump.mul(0.52).add(fold.mul(0.25)).add(h3.mul(0.14)).add(nc.sub(0.5).mul(0.35))
         .add(u.mul(pressure.sub(0.5)).mul(0.38))
-        .add(0.13);
+        .add(0.16);
     const mR = smoothstep(float(0.9).sub(mixB), float(1.1).sub(mixB), carried).mul(hasB);
     const tube = mix(colA.rgb, colB.rgb, mR).toVar();
     // Broken colour: paint loaded from the palette is never mixed through. Groups of bristles
@@ -177,16 +183,16 @@ function stampNodes() {
         .mul(0.75)
         .add(h2.mul(0.25))
         .toVar();
-    const lighter = smoothstep(0.6, 0.92, streak).mul(careless).toVar();
+    const lighter = smoothstep(0.54, 0.92, streak).mul(careless).toVar();
     const deeper = float(1.0).sub(smoothstep(0.08, 0.36, streak)).mul(careless).mul(0.38);
     // White goes into the colours, not into the darks: a dark worked lighter is the same dark,
     // lifted (whitened, a navy or a deep green would turn to chalk).
     const tone = tube.x.mul(0.2126).add(tube.y.mul(0.7152)).add(tube.z.mul(0.0722));
-    const whiten = lighter.mul(0.42).mul(smoothstep(0.04, 0.3, tone));
+    const whiten = lighter.mul(0.31).mul(smoothstep(0.04, 0.3, tone));
     const tint = mix(tube, tube.mul(0.45).add(vec3(0.5, 0.48, 0.43)), whiten)
         .mul(lighter.mul(0.55).mul(float(1.0).sub(smoothstep(0.04, 0.3, tone))).add(1.0));
     const colR = tint.mul(float(1.0).sub(deeper)).mul(float(1.0).sub(rail.mul(0.12).mul(bristle)))
-        .mul(clump.mul(0.1).add(h2.mul(0.05)).add(0.93));
+        .mul(clump.mul(0.21).add(h2.mul(0.08)).add(0.84)).mul(fold.mul(0.54).add(0.71));
     // The blade burnishes some passages; stiff bristles leave a more absorbent tooth.
     // Store this with the relief so that overlapping strokes carry their own finish.
     const binder = clamp(nc.mul(0.32).add(clump.mul(0.2)).add(supply.mul(0.27))

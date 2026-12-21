@@ -461,3 +461,74 @@ The theme icon was re-baked to match, from the same frame as before so its compo
 unchanged: `playground.html?effect=chromatic-impasto&maxFps=30&hud=0&t=12` at 1280 × 720, the
 square from (2, 0) to (526, 524), resized to 512 px and given the previous icon's disc alpha.
 The Odyssey passage palette was re-baked from it (`node scripts/bake-odyssey-passage-palettes.mjs`).
+
+## Sculpting the paint and framing play, 21 December 2026
+
+The original painter already had a convincing weave, persistent marks in the piece colours
+and a distinct wet edge. In matched frames, the brightest short strokes competed with each
+other. Several ended in a pinched cap. The lower right curl often disappeared under the
+stats card, the pale drops looked flat, and some clears differed mainly in how much paint
+they threw. A tall phone exposed a second problem. The score bar covered the starting point
+of some of the throws.
+
+![Same seed and time, November above and December below](chromatic-impasto-overhaul/december-comparison.webp)
+
+The two frames use the same camera at 12 seconds. The blue and teal curl on the left now
+turns against a smaller vermilion and gold one on the right. Broken cream strands, green
+sweeps and darker gaps separate the coils. Their centres, direction of travel and colours
+evolve across five periods. Between moves the brush alternates curls, long bends and darker
+glazes, leaving the player's earlier marks visible through the quieter passages.
+
+Brush pressure now controls the contact patch independently of the distance a bristle
+travels. The latter uses the brush's full width, carried in a spare component of the stroke
+geometry. This keeps fine grooves continuous through a taper. A cool reflection moves out
+of phase with the warm window. Rough, dry ridges recede when a fresh mark catches the light.
+The linen keeps its darker tone. The pale drops drift at different depths and carry both
+reflections. This uses the existing surface pass and instanced droplets.
+
+### What the player sees
+
+![A live solo round before a clear](chromatic-impasto-overhaul/december-solo.webp)
+
+The well has a darker backing and a cool edge. The next piece has a gold rim, later pieces
+sit on teal and the score panel picks up the paint colours along its top edge. These rules
+are scoped to the theme's standard solo layout. The bright parts of the painting are placed
+around the actual board and its panels.
+
+| Play | Mark on the canvas |
+| --- | --- |
+| Lock and hard drop | A thread picks up the last pigment. A drop cuts two highlights through the paint and throws a splash scaled by distance. |
+| One, two and three rows | A flick, a crossing braid and a rising fan with ivory crests. |
+| Four rows | A brief pause, a radial throw and two gilded wings with drops at their tips. |
+| Spin and clearing twist | A thumbprint with an ivory centre and a longer counter-spiral that winds inwards. |
+| Cascade and back-to-back | Skipping scallops follow the falling rows. Two gold hooks mark consecutive difficult clears. |
+| Combo and chain break | The coil gathers brighter pigment and gold as the chain grows. When it breaks the paint runs down into beads. |
+| Perfect clear and crown | A flower opens in two layers. Gold and a second throw of drops settle at its centre. On a tall phone, leaves climb the narrow strips beside the well. |
+| Level change | The brush moves into the next palette faster than the gradual turn of the clock. |
+| Game over and restart | A red seal with gold finishes the ivory signature. A knife scrapes a new ground for the next round. |
+
+![A four-row perfect clear in the live game](chromatic-impasto-overhaul/december-perfect.webp)
+
+<img src="chromatic-impasto-overhaul/december-phone.webp" width="290" alt="The same play in a 390 by 844 viewport with gold leaves at the sides">
+
+### Checking the result
+
+Run `npm run dev:playground` and open
+`/playground.html?effect=chromatic-impasto&hud=0&maxFps=30&t=12` to see the canvas.
+Replace `t=12` with `board=1&demo=1` for the live sequence or add
+`&board=1&event=quad&eventAge=0.99` to freeze a four-row clear. For the icon, crop the
+upper left 536 px square from the 1280 × 720 canvas and resize it to the previous master,
+preserving its alpha. Regenerate the AVIF and the Odyssey passage colours from the new PNG.
+
+The visual review covered WebGPU and forced WebGL2, Minimal and Extreme, the five
+periods, all 17 playground events, reduced motion and reduced flashing. The live-game
+captures above used keyboard drops and a prepared four-row stack in Chrome at 1440 × 810
+and 390 × 844. The latter checks the phone layout on a desktop GPU. The portrait tests
+exercise all four clear sizes with a stacked score panel.
+
+In a 63-second High WebGPU playground trace at 1280 × 720 with the 30 fps cap, two
+roughly 0.55 s animation gaps occurred during initial warm-up, before the first lock.
+There were no further animation gaps over 80 ms. The last 1,200 rendered frames had
+a median interval of 34.3 ms and a 95th percentile of 37.8 ms. The earlier baseline
+measured 34.3 and 38.2 ms in a shorter run. Both used 16 render targets, 17 textures
+and about 63 MB of tracked GPU memory. These are local desktop observations.

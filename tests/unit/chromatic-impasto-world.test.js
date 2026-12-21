@@ -563,6 +563,8 @@ describe('chromatic impasto world: the board paints', () => {
             run(world, camera, HUSH_HOLD * 0.5, 4);
             expect(world.getPostState().hush).toBeLessThan(0.09);
             expect(world.breath).toBeGreaterThan(0.93);
+            run(world, camera, 0.4);
+            expect(world.u.focusPaint.value).toBeLessThan(0.06);
             expect(tagged(world, 'gold').length).toBeGreaterThan(0);
         } finally {
             holdFlashing(false);
@@ -816,7 +818,79 @@ describe('chromatic impasto world: the board paints', () => {
         world.dispose();
     });
 
-    it.each([2, 3])('fits %i rows, their paint and the finishing marks around a stacked portrait ledger', (lines) => {
+    it('keeps gilded fans and the flower for the highest clears, even on Minimal', () => {
+        const { world, camera } = makeWorld();
+        world.onLock({ rows: [17], u: 0.1 });
+        world.onLock({
+            rows: [18], u: 0.8, hardDrop: true, distance: 19,
+        });
+        expect(tagged(world, 'thread')).toHaveLength(1);
+        expect(tagged(world, 'cut')).toHaveLength(2);
+        world.onClear({ lines: 3, cascade: 3 });
+        expect(tagged(world, 'crest')).toHaveLength(6);
+        expect(tagged(world, 'skip').length).toBeGreaterThan(0);
+        expect(tagged(world, 'wing')).toHaveLength(0);
+        world.onClear({ lines: 4 });
+        expect(tagged(world, 'wing')).toHaveLength(8);
+        expect(tagged(world, 'quill').some((s) => s.special === 1)).toBe(true);
+        expect(tagged(world, 'rosette')).toHaveLength(0);
+        world.crown();
+        const flower = tagged(world, 'rosette');
+        expect(flower.some((s) => s.kind === KIND.KNIFE && s.special === 1)).toBe(true);
+        expect(flower.some((s) => s.kind === KIND.BLOB)).toBe(true);
+        expect(tagged(world, 'wing')).toHaveLength(8);
+        run(world, camera, 2);
+        expect(flower.every((s) => s.done)).toBe(true);
+        world.dispose();
+    });
+
+    it('releases the chain once, holds the rim light still with reduced motion and signs once', () => {
+        const { world, camera } = makeWorld('High');
+        world.setReducedMotion(true);
+        world.onCombo(8);
+        run(world, camera, 0.6);
+        const light = world.u.rimDir.value.clone();
+        world.onCombo(0);
+        const release = tagged(world, 'release');
+        expect(release.some((s) => s.kind === KIND.BLOB)).toBe(true);
+        world.onCombo(0);
+        run(world, camera, 1);
+        expect(tagged(world, 'release')).toEqual(release);
+        expect(release.every((s) => s.done)).toBe(true);
+        expect(world.u.rimDir.value.equals(light)).toBe(true);
+        world.signPainting();
+        world.signPainting();
+        expect(tagged(world, 'seal')).toHaveLength(2);
+        world.dispose();
+    });
+
+    it('can crown the real tall well even when only one shallow band is free', () => {
+        const { world } = makeWorld('High', { width: 390, height: 844 });
+        const card = {
+            x0: 0.1, x1: 0.9, y0: 64 / 844, y1: 751 / 844,
+        };
+        const hud = {
+            x0: 0.1, x1: 0.9, y0: 763 / 844, y1: 822 / 844,
+        };
+        world.setLayout({
+            cards: [card], boards: [card], hud, cardCount: 1,
+        }, 390 / 844);
+        world.crown();
+        const leaves = tagged(world, 'leaf');
+        expect(leaves.length).toBeGreaterThan(0);
+        const visible = (x) => Math.abs(x) < world.aspect && (x < world.card.x0 || x > world.card.x1);
+        for (const s of leaves) {
+            expect(centres(s).every(([x]) => visible(x))).toBe(true);
+        }
+        const flower = tagged(world, 'rosette');
+        expect(flower.length).toBeGreaterThan(0);
+        for (const s of flower) {
+            expect(centres(s).every(([, y]) => y > world.card.y1 && y < 1)).toBe(true);
+        }
+        world.dispose();
+    });
+
+    it.each([1, 2, 3, 4])('fits a %i-row clear and finishing marks around a stacked ledger', (lines) => {
         const { world } = makeWorld('Low', { width: 390, height: 844 });
         const rect = (left, top, right, bottom) => ({
             x0: left / 390, y0: top / 844, x1: right / 390, y1: bottom / 844,
@@ -830,14 +904,21 @@ describe('chromatic impasto world: the board paints', () => {
         world.setLayout(layout, 390 / 844);
         const above = 1 - 2 * layout.cards[0].y0;
         const below = 1 - 2 * layout.hud.y1;
-        world.onLock({ rows: [18], u: 0.15, hardDrop: true, distance: 18 });
+        world.onLock({
+            rows: [18], u: 0.15, hardDrop: true, distance: 18,
+        });
         world.onLock({ rows: [1], u: 0.86 });
         world.onClear({ lines, cascade: 4, b2b: true });
+        world.onCombo(6);
+        world.onCombo(0);
         world.signPainting();
         const sweeps = tagged(world, 'sweep');
         expect(sweeps.filter((s) => startOf(s)[1] > above)).toHaveLength(lines);
         expect(sweeps.filter((s) => startOf(s)[1] < below)).toHaveLength(lines);
-        const marks = ['lock', 'sweep', 'splat', 'drop', 'gilt-cut', 'signature'];
+        const marks = [
+            'lock', 'sweep', 'splat', 'drop', 'gilt-cut', 'signature', 'seal',
+            'wing', 'quill', 'skip', 'crest', 'cut', 'thread', 'release',
+        ];
         for (const s of world.painter.log.filter((entry) => marks.includes(entry.tag))) {
             if (s.kind === KIND.BLOB) {
                 expect(s.y - s.radius > above || s.y + s.radius < below).toBe(true);

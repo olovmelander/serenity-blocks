@@ -158,7 +158,11 @@ export function createDroplets(u, count) {
         const fres = float(1.0).sub(clamp(N.z, 0.0, 1.0));
         const F0 = mix(vec3(0.05), vTint.rgb, metal);
         const F = F0.add(vec3(1.0).sub(F0).mul(fres.mul(fres).mul(fres)));
-        const mirror = u.keyColor.mul(window.mul(u.windowGain)).add(u.rimColor.mul(cool)).add(vec3(0.2).mul(metal));
+        // A curved bead catches a narrow strip of the window even when
+        // small enough that the glazing bars fall between pixel centres.
+        const catchlight = smoothstep(0.81, 0.99, dot(R, u.lightDir));
+        const mirror = u.keyColor.mul(window.mul(u.windowGain).add(catchlight.mul(2.4)))
+            .add(u.rimColor.mul(cool.mul(2.1))).add(vec3(0.38, 0.27, 0.12).mul(metal));
         return vec4(diffuse.add(mirror.mul(F)).mul(u.exposure).mul(mask), mask);
     })();
     const drops = part('Chromatic Impasto — thrown paint', geometry, material, 4);
@@ -352,18 +356,22 @@ export function createMotes(u, count) {
         seed.y.mul(2.0).sub(1.0).mul(frame.y).mul(narrow),
         z,
     );
-    const pearl = step(0.10, seed.z).mul(step(seed.z, 0.4));
+    const pearl = step(0.085, seed.z).mul(step(seed.z, 0.48));
     // Cream paint suspended a little above the canvas catches the same window as the
     // wet strokes. Only the smaller dust scatters light out of focus near the lens.
-    const pearlZ = seed.w.mul(0.7).add(0.48);
+    const pearlZ = seed.w.mul(0.97).add(0.29);
     const pearlHome = vec3(seed.xy.mul(2.0).sub(1.0).mul(frame).mul(float(1.0).sub(pearlZ.div(focus))), pearlZ);
-    const centre = mix(home, pearlHome, pearl).add(drift).toVar();
+    // Beads ride a slower eddy than the dust. Depth and size are
+    // independent of x, so the far side is not always the heavy side.
+    const phase = tt.mul(seed.y.mul(0.18).add(0.09)).add(seed.z.mul(43.0));
+    const orbit = vec3(sin(phase), sin(phase.add(1.57)), sin(phase.mul(0.6)));
+    const centre = mix(home, pearlHome.add(orbit.mul(0.058)), pearl).add(drift).toVar();
     // The blur disc (world radius), never smaller than a fine point, and never wider on screen
     // than DUST.widest (a narrow phone frame would otherwise hold a few discs as big as coins).
     const depth = focus.sub(centre.z).div(focus);
     const blur = clamp(centre.z.mul(DUST.aperture).div(focus), 0.0016, depth.mul(DUST.widest));
-    const coc = mix(blur, depth.mul(seed.x.mul(seed.x).mul(0.014).add(0.008)), pearl);
-    const squeeze = vec2(seed.y.mul(0.22).add(0.81), 1.0);
+    const coc = mix(blur, depth.mul(seed.w.mul(seed.w).mul(0.024).add(0.007)), pearl);
+    const squeeze = vec2(seed.y.mul(0.21).add(0.78), sin(phase).mul(0.065).add(1.0));
     const extent = positionGeometry.xy.mul(coc.mul(2.0)).mul(mix(vec2(1.0), squeeze, pearl));
     material.positionNode = vec3(centre.xy.add(extent), centre.z);
     // The lamp's light at the mote: its beam (a soft cone toward the canvas's middle) and its
@@ -407,13 +415,14 @@ export function createMotes(u, count) {
             const crown = sqrt(max(float(1.0).sub(d2), 0.0)).toVar();
             const normal = vec3(q, crown);
             const lit = clamp(dot(normal, vToLamp).mul(0.66).add(0.32), 0.0, 1.0);
-            const body = mix(vec3(0.075, 0.088, 0.084), vec3(0.67, 0.52, 0.33), lit);
+            const body = mix(vec3(0.024, 0.055, 0.092), vec3(0.84, 0.68, 0.42), lit);
             const glintOffset = q.sub(vToLamp.xy.mul(0.56));
             const glint = float(1.0).sub(smoothstep(0.07, 0.29, length(glintOffset.mul(vec2(0.78, 1.24)))));
             const rim = float(1.0).sub(crown).mul(max(dot(q, vToLamp.xy.negate()), 0.0));
-            const light = body.mul(u.keyColor).mul(0.61).add(u.keyColor.mul(glint.mul(0.92)))
-                .add(vec3(0.27, 0.44, 0.49).mul(rim));
-            const alpha = float(1.0).sub(smoothstep(0.64, 1.0, d2)).mul(vPearl.y).mul(0.88);
+            const blue = float(1.0).sub(smoothstep(0.06, 0.26, length(q.add(vToLamp.xy.mul(0.84)))));
+            const light = body.mul(u.keyColor).mul(0.65).add(u.keyColor.mul(glint.mul(1.68)))
+                .add(u.rimColor.mul(blue.mul(0.62).add(rim)));
+            const alpha = float(1.0).sub(smoothstep(0.68, 1.0, d2)).mul(vPearl.y).mul(0.96);
             result.assign(vec4(light.mul(alpha).mul(u.exposure), alpha));
         });
         return result;
