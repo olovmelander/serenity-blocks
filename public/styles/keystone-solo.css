@@ -1002,14 +1002,55 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
     --sp-wall-glow: rgb(255 122 67 / 24%);
 }
 
-/* The loom's pearl on the queue, cool silver on the well and a rose selvedge on the ledger. */
-:where(body:has(#astral-weave-theme.active)) .single-player-stage[data-board='well']:not(:where(
+/* Match the dial and its two colours of silk. The well stays dark at the spawn rows. */
+body:has(#astral-weave-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #e5d3f5;
-    --sp-hue-rgb: 229, 211, 245;
-    --sp-wall: #57879a;
-    --sp-wall-glow: rgb(107 199 218 / 19%);
+    --sp-hue: #ffdfb4;
+    --sp-hue-rgb: 255, 223, 180;
+    --sp-wall: #76c1d9;
+    --sp-wall-glow: rgb(98 227 252 / 21%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(166deg, #17132def, #0b0c21f5 54%, #10172df5);
+        box-shadow: inset 12px 0 25px -19px #ed649751, inset -12px 0 25px -19px #5be7ff61;
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: #9c92e299;
+        background: linear-gradient(135deg, #261938fa, #0d142cfa 74%);
+        opacity: 0.85;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        opacity: 1;
+        border-color: var(--sp-hue);
+        background: linear-gradient(118deg, #3b1e3c, #19152d 48%, #103347);
+        box-shadow: -4px 0 15px #fd78b635, 4px 0 15px #5be7ff35;
+    }
+
+    & .single-player-stats-bar {
+        --sb-text-faint: #d3cae5;
+        --sb-world-label: #c3e9fa;
+        border-color: rgb(217 175 213 / 56%);
+        background:
+            linear-gradient(90deg, #fa80ba, #ffe2af, #75e6fa) top / calc(100% - 32px) 2px no-repeat,
+            radial-gradient(ellipse at 112% -6%, transparent 26%, #f6bd9447 26.3%, transparent 26.9%),
+            radial-gradient(ellipse at 111% -8%, transparent 29%, #ec80be4d 29.3%, transparent 30%),
+            linear-gradient(151deg, #321d3bf9, #111229fa 56%, #102c3bfa);
+
+        &::before {
+            background: linear-gradient(#fc84b9, #ffdbac 45%, #83e7f7);
+        }
+
+        & .stat-score .single-player-stat-value {
+            color: #ffe2b7;
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #ff7dae, #ceb1ff 49%, #6df3f5);
+        }
+    }
 }
 
 /* Star Cradle keeps the cluster's cool light on the well and the pillar gold on the ledger. */
@@ -1510,16 +1551,6 @@ body:has(#bioluminescence-theme.active) .single-player-stage[data-board='well']:
         linear-gradient(90deg, transparent, #84bcbc 25%, #ffdf97 50%, #84bcbc 75%, transparent) top center / 90% 1px no-repeat,
         radial-gradient(ellipse at 8% 0%, rgb(101 184 173 / 18%), transparent 58%),
         linear-gradient(150deg, #102634fa, #0b1828fa 65%, #0e292ef7);
-}
-
-:where(body:has(#astral-weave-theme.active)) .single-player-stage[data-board='well']:not(:where(
-    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
-)) .single-player-stats-bar {
-    --sb-text-faint: #cbc3da;
-    border-color: rgb(193 150 199 / 41%);
-    background:
-        linear-gradient(90deg, #d693c5, #a1d4de) top center / calc(100% - 32px) 1px no-repeat,
-        linear-gradient(151deg, #302239f5, #151628fa 57%, #16292ff7);
 }
 
 :where(body:has(#waves-theme.active)) .single-player-stage[data-board='well']:not(:where(

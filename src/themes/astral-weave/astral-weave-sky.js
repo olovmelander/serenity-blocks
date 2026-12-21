@@ -11,8 +11,8 @@
  *    octave, a little toward the light, tells which way each cloud faces: faces turned to the
  *    light take a bright rim, faces turned away fall into their own shadow. Every clear sends a
  *    ring of light out through the gas.
- *    The pass writes the gas density into ALPHA (opaque, NoBlending; every other part adds with
- *    alpha 0), so the post can let the weave's bloom scatter where there is gas to scatter it.
+ *    The pass writes the gas density into ALPHA (opaque, NoBlending; the luminous layers add with
+ *    alpha 0 and the cut stone, metal inlays and event threads partially cover the gas), so the post can let the weave's bloom scatter where there is gas to scatter it.
  *  - The jewels: a few dozen instanced bright stars with diffraction spikes, authored for the
  *    side zones and the strips above and below the card.
  *
@@ -30,6 +30,7 @@ import {
     abs,
     attribute,
     clamp,
+    cos,
     dot,
     exp,
     float,
@@ -45,6 +46,7 @@ import {
     screenUV,
     sin,
     smoothstep,
+    step,
     texture,
     uv,
     vec2,
@@ -139,7 +141,7 @@ export function createSky(shared, quality = 'High') {
     const tier = SKY_TIERS[quality] || SKY_TIERS.High;
     const {
         uTime, uAspect, uViewport, uParallax, uLoom, uLamps, uLampFlare, uHeat, uEnergy, uShockR, uShockG,
-        uCore, noiseTex, uMood,
+        uCore, noiseTex, uMood, uDrift, uMotion,
     } = shared;
 
     const geometry = new THREE.PlaneGeometry(2, 2);
@@ -164,7 +166,8 @@ export function createSky(shared, quality = 'High') {
         // ── The river of nebula ──
         // The same river runs between the two lamps on a tall screen.
         const landscape = smoothstep(0.63, 1.2, uAspect);
-        const wideAxis = vec2(Math.cos(RIVER_ANGLE), Math.sin(RIVER_ANGLE));
+        const baseAxis = vec2(Math.cos(RIVER_ANGLE), Math.sin(RIVER_ANGLE));
+        const wideAxis = baseAxis.add(vec2(-0.035, 0.071).mul(uDrift.y));
         const along = normalize(mix(vec2(0.35, 0.937), wideAxis, landscape)).toVar();
         const across = vec2(along.y.negate(), along.x);
         const a = dot(p, along).toVar();
@@ -181,7 +184,7 @@ export function createSky(shared, quality = 'High') {
         const acrossGas = dot(q, across).sub(bend).toVar();
         const detailUv = vec2(a.mul(0.97), acrossGas.mul(2.8)).add(broad.xy.sub(0.5).mul(0.18));
         const detail = texture(noiseTex, detailUv.sub(drift.mul(1.7)).add(vec2(0.61, 0.05))).level(0).toVar();
-        const width = broad.w.mul(0.09).add(0.168);
+        const width = broad.w.mul(0.112).add(0.178).add(uDrift.z.mul(0.019));
         const band = exp(acrossGas.mul(acrossGas).div(width.mul(width)).negate()).toVar();
         const grain = detail.y.mul(0.58).add(broad.x.mul(0.42)).toVar();
         let fineRidge = float(0.0);
@@ -197,7 +200,7 @@ export function createSky(shared, quality = 'High') {
         // walls. Bright rims survive only on the dense flanks; light leaks into the breaks.
         const laneOffset = sin(a.mul(5.5).add(1.4).sub(tide.mul(0.52))).mul(0.052);
         const signedWall = acrossGas.sub(laneOffset).add(detail.w.sub(0.5).mul(0.059)).toVar();
-        const laneWidth = broad.z.mul(0.06).add(0.009);
+        const laneWidth = broad.z.mul(0.071).add(0.007);
         const wall = abs(signedWall).sub(laneWidth).toVar();
         const lane = float(1.0).sub(smoothstep(-0.014, 0.019, wall))
             .mul(smoothstep(0.24, 0.61, broad.y.add(detail.z.mul(0.12)))).toVar();
@@ -228,7 +231,10 @@ export function createSky(shared, quality = 'High') {
             .toVar();
         // The mood's gas: heart, body and edges (teal, indigo and rose in the first mood).
         const { gasA, gasB, gasC } = uMood;
-        const gas = mix(mix(gasA, gasB, smoothstep(0.34, 0.56, hueT)), gasC, smoothstep(0.56, 0.82, hueT)).toVar();
+        // A cobalt-violet transition out of the cold bank, with a warmer outer rim.
+        const cold = mix(gasA, gasB, smoothstep(0.29, 0.52, hueT));
+        const warm = mix(gasB.mul(vec3(1.45, 0.7, 1.09)), gasC, smoothstep(0.63, 0.94, hueT));
+        const gas = mix(cold, warm, smoothstep(0.42, 0.59, hueT)).toVar();
         // The combo temperature warms the gas a little; it never turns the sky to fire.
         gas.assign(mix(gas, vec3(0.42, 0.17, 0.06), uHeat.mul(0.3).mul(smoothstep(0.3, 0.9, grain))));
 
@@ -270,7 +276,12 @@ export function createSky(shared, quality = 'High') {
             shade = smoothstep(0.0, 0.08, relief.negate());
         }
 
-        const sky = uMood.space.add(uMood.band.mul(band.mul(0.8).add(broad.w.mul(0.12)))).toVar();
+        const sky = uMood.space.mul(0.73).add(uMood.band.mul(band.mul(0.69).add(broad.w.mul(0.12)))).toVar();
+        // Very distant wisps curve away from the luminous bank across the dark diagonal.
+        // Re-use the large octave. The dust silhouette is nearer and cuts through the wisps.
+        const highCloud = acrossGas.add(sin(a.mul(4.6).add(tide)).mul(0.063)).add(broad.y.mul(0.19));
+        const wisp = exp(abs(abs(highCloud).sub(0.42)).mul(-12)).mul(smoothstep(0.32, 0.73, broad.w));
+        sky.addAssign(mix(gasB, uMood.filamentA, 0.14).mul(wisp).mul(0.16));
         // The gas's own glow, darker on the faces turned from the light.
         sky.addAssign(gas.mul(cloud).mul(0.4).mul(float(1.0).sub(shade.mul(0.45))));
         // Lit gas: its own hue, raised and drawn a little toward the light's colour, brightest on
@@ -278,7 +289,7 @@ export function createSky(shared, quality = 'High') {
         // long chain warm the nebula round the loom toward gold.
         // Hues are scaled to the lit gas's own brightness, so warming it never whitens it, and the
         // warming takes the long way round (teal → rose → gold): teal and gold meet in grey-green.
-        const ownGas = gas.mul(2.8).toVar();
+        const ownGas = gas.mul(3.21).toVar();
         const own = awMax3(ownGas).toVar();
         const towardLight = lightHue.mul(own.div(max(awMax3(lightHue), 1e-3))).toVar();
         const warmed = ownGas.toVar();
@@ -294,24 +305,28 @@ export function createSky(shared, quality = 'High') {
             ));
         });
         const litGas = mix(warmed, towardLight, float(0.16).mul(float(1.0).sub(uHeat.mul(0.6))));
-        sky.addAssign(litGas.mul(lightSum).mul(cloud).mul(rim.mul(1.65).add(0.25))
-            .mul(float(1.0).sub(shade.mul(0.65))));
+        sky.addAssign(litGas.mul(lightSum).mul(cloud).mul(rim.mul(1.88).add(0.19))
+            .mul(float(1.0).sub(shade.mul(0.79))));
         sky.addAssign(mix(uMood.filamentA, uMood.filamentB, smoothstep(0.4, 0.8, hueT))
             .mul(filament).mul(lightSum.mul(0.46).add(0.09)));
         if (tier.knots) {
             const rimTint = mix(uMood.highlight, uMood.lampB, 0.24);
             sky.addAssign(rimTint.mul(knotLight).mul(lightSum.mul(0.36).add(0.15)));
         }
-        sky.addAssign(uMood.highlight.mul(pow(cloud, float(3.0))).mul(0.08));
+        // The inner wall glows on the lamp-facing side. Leave the opposite face in silhouette.
+        const lip = exp(abs(wall.sub(0.005)).mul(-161)).mul(band).mul(smoothstep(0.32, 0.61, grain));
+        const silver = lip.mul(rim.mul(0.78).add(0.18)).mul(lightSum);
+        sky.addAssign(uMood.highlight.mul(pow(cloud, float(3.0)).mul(0.16).add(silver)));
+        sky.mulAssign(float(1).sub(lane.mul(0.34)));
 
         // ── Stars ──
         const veil = float(1.0).sub(cloud.mul(0.47)).sub(lane.mul(0.88));
-        const sp = view.add(uParallax.mul(0.22));
+        const sp = view.add(uParallax.mul(0.22)).add(uDrift.xz.mul(0.0016));
         const nursery = smoothstep(0.36, 0.7, broad.y).mul(band).toVar();
-        const stars = starLayer(sp, float(58.0), uPxView, uTime, nursery.mul(1.48).add(0.27)).toVar();
+        const stars = starLayer(sp, float(58.0), uPxView, uTime, nursery.mul(2.2).add(0.35)).toVar();
         if (tier.starLayers > 1) {
             stars.addAssign(starLayer(
-                view.add(uParallax.mul(0.57)).add(vec2(3.7, 1.9)),
+                view.add(uParallax.mul(1.4)).add(vec2(3.7, 1.9)).add(uDrift.zy.mul(0.0037)),
                 float(19.0),
                 uPxView,
                 uTime,
@@ -329,8 +344,12 @@ export function createSky(shared, quality = 'High') {
                 const v = toL.div(uPxView).div(pxScale); // pixels at 1080p
                 const r2 = dot(v, v);
                 const arm = (w) => exp(abs(w.y).mul(-0.9)).mul(exp(abs(w.x).mul(-0.045)));
-                const star = exp(r2.mul(-0.1)).mul(10.0).add(exp(r2.mul(-0.01)).mul(1.1))
-                    .add(arm(v).add(arm(v.yx)).mul(0.6));
+                const rays = vec2(v.x.add(v.y), v.x.sub(v.y)).mul(0.707);
+                const gleam = exp(abs(v.y).mul(-0.54)).mul(exp(abs(v.x).mul(-0.026)));
+                const star = exp(r2.mul(-0.094)).mul(14.0).add(exp(r2.mul(-0.009)).mul(1.64))
+                    .add(arm(v).add(arm(v.yx)).mul(1.42))
+                    .add(gleam.mul(0.68))
+                    .add(arm(rays).add(arm(rays.yx)).mul(0.36));
                 sky.addAssign(tint.mul(star).mul(gain));
             });
         };
@@ -339,7 +358,7 @@ export function createSky(shared, quality = 'High') {
 
         // ── The loom's light in the gas ──
         // The hoop is a lens of darker glass: the weave reads against it.
-        sky.mulAssign(mix(float(0.28), float(1.0), smoothstep(0.32, 1.1, lr)));
+        sky.mulAssign(mix(float(0.24), float(1.0), smoothstep(0.28, 1.14, lr)));
         const wash = exp(lr.mul(-2.3)).mul(0.04).add(exp(lr.mul(lr).mul(-9.0)).mul(0.04));
         sky.addAssign(glowTint.mul(wash).mul(uCore).mul(cloud.mul(1.4).add(0.45)));
         // The clears' shock rings: thin fronts of excited gas travelling out from the hoop's heart,
@@ -359,7 +378,9 @@ export function createSky(shared, quality = 'High') {
     field.renderOrder = -100;
 
     // ── The jewels ──
-    const count = tier.jewels;
+    // Reserve the last slots of the same draw for long, tapered shooting stars.
+    const trails = tier.fine ? 6 : 3;
+    const count = tier.jewels + trails;
     const rand = mulberry32(2718);
     const place = new Float32Array(count * 4);
     // Two sparse open clusters anchor the dark diagonals across from the embedded lamps.
@@ -380,7 +401,7 @@ export function createSky(shared, quality = 'High') {
         place[i * 4] = clusters[i]?.[0] ?? x;
         place[i * 4 + 1] = clusters[i]?.[1] ?? y;
         place[i * 4 + 2] = i === 0 || i === 5 ? 0.92 : rand() ** 2.2 * 0.72 + 0.12;
-        place[i * 4 + 3] = rand();
+        place[i * 4 + 3] = i < tier.jewels ? rand() : -1 - (i - tier.jewels);
     }
     const jewelGeometry = awQuadGeometry(count, 1618, {
         aPlace: new THREE.InstancedBufferAttribute(place, 4),
@@ -388,12 +409,23 @@ export function createSky(shared, quality = 'High') {
     const jewelMaterial = awFxMaterial('astral-weave-jewels');
     const seed = attribute('aSeed', 'vec4');
     const spot = attribute('aPlace', 'vec4');
-    const sizePx = mix(float(8.0), float(52.0), spot.z).mul(uViewport.y.div(1080.0));
+    const sizePx = mix(float(10.0), float(64.0), spot.z).mul(uViewport.y.div(1080.0).max(0.57));
     // Clip-space placement (x spans the frame at any aspect), nudged by the camera's parallax only:
     // the sky's slow time drift would carry these authored stars off the frame in a long session.
     const centre = spot.xy.sub(uParallax.mul(vec2(float(2.0).div(uAspect), 2.0)).mul(0.9));
     const corner = centre.add(positionGeometry.xy.mul(sizePx).mul(2.0).div(uViewport));
-    jewelMaterial.vertexNode = vec4(corner, 0.999, 1.0);
+    const meteor = step(spot.w, -0.5);
+    const cycle = uTime.mul(seed.w.mul(0.018).add(0.045)).sub(spot.w.mul(0.159));
+    const age = fract(cycle).mul(7.5);
+    const live = smoothstep(0, 0.23, age).mul(float(1).sub(smoothstep(0.59, 1, age))).mul(uMotion);
+    const slope = seed.x.mul(0.41).add(0.28);
+    const axis = vec2(cos(slope), sin(slope));
+    const cross = vec2(axis.y.negate(), axis.x);
+    const start = vec2(sin(floor(cycle).mul(2.13).add(seed.z.mul(19))).mul(0.82), seed.y.mul(1.81).sub(0.69));
+    const path = positionGeometry.x.add(0.38).mul(seed.w.mul(0.21).add(0.17)).sub(age.mul(0.55));
+    const trail = axis.mul(path).add(cross.mul(positionGeometry.y).mul(0.031));
+    const streak = start.add(trail.mul(vec2(float(2).div(uAspect), 2)).mul(step(0.001, live)));
+    jewelMaterial.vertexNode = vec4(mix(corner, streak, meteor), 0.999, 1.0);
     jewelMaterial.colorNode = Fn(() => {
         const st = uv().sub(0.5).mul(2.0);
         const vSeed = vertexStage(seed);
@@ -413,7 +445,16 @@ export function createSky(shared, quality = 'High') {
         const edge = float(1.0).sub(smoothstep(0.7, 1.0, r));
         const k = core.add(spikes).mul(edge).mul(tw).mul(vSpot.z.mul(0.9).add(0.25))
             .mul(uEnergy.mul(0.3).add(1.0));
-        return vec4(tint.mul(k), 0.0);
+        const out = tint.mul(k).toVar();
+        If(vSpot.w.lessThan(-0.5), () => {
+            const offset = st.x.add(0.76);
+            const head = exp(offset.pow2().mul(-1360).sub(st.y.pow2().mul(21)));
+            const tail = smoothstep(-0.024, 0.02, offset).mul(exp(offset.max(0).mul(-3.1)));
+            const fibre = exp(st.y.pow2().mul(-125)).add(exp(st.y.pow2().mul(-8)).mul(0.19));
+            const cold = mix(uMood.filamentA, uMood.filamentB, vSeed.x);
+            out.assign(cold.mul(tail).mul(fibre).add(tint.mul(head).mul(5.1)).mul(vertexStage(live)));
+        });
+        return vec4(out, 0.0);
     })();
     const jewels = new THREE.Mesh(jewelGeometry, jewelMaterial);
     jewels.name = 'astral-weave-jewels';

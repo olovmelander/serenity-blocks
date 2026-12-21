@@ -53,6 +53,8 @@ import {
     EMBER_SLOTS, LOOM_TIERS, PLUCK_SLOTS, SHUTTLE_SECONDS, SWEEP_SLOTS, WEFT_ROWS, WEFT_SLOTS,
     createFlares, createHoop, createPegs, createRosette, createSparks, createWarp, createWefts,
 } from './astral-weave-loom.js';
+import { createCorona } from './astral-weave-corona.js';
+import { createHeart } from './astral-weave-heart.js';
 import { createEventThreads } from './astral-weave-event-threads.js';
 import { applyCameraBreath } from '../shared/camera-breath.js';
 import { drainSteps } from '../shared/build-steps.js';
@@ -218,6 +220,7 @@ export class AstralWeaveWorld {
         this.quadHold = QUAD.hold;
         this.irisFrom = IRIS.from;
         this.irisStart = IRIS.to;
+        this.perfectAt = -1000;
         this.shuttleDir = 1;
         this.flowPhase = this.time;
         this.runPhase = this.time;
@@ -258,9 +261,14 @@ export class AstralWeaveWorld {
             uPhase: uniform(phaseForK(K_REST)),
             uSpin: uniform(0),
             uWarpTwist: uniform(0.5),
+            // Two slow folds and a dye shift. Their clocks slip against the five sky moods.
+            uDrift: uniform(new THREE.Vector3()),
+            uMotion: uniform(1),
             uHeat: uniform(0),
             uEnergy: uniform(0),
             uCore: uniform(0.6),
+            uSeat: uniform(new THREE.Vector3(0, 0, 1)),
+            uPearl: uniform(0),
             uCrown: uniform(0),
             uShockLight: uniform(1),
             uFade: uniform(this.fade),
@@ -305,6 +313,8 @@ export class AstralWeaveWorld {
         }
         this.pegs = createPegs(s, tier.pegs);
         this.flares = createFlares(s);
+        this.heart = createHeart(s);
+        this.corona = createCorona(s, tier.segments);
         this.eventThreads = createEventThreads(s, this.quality);
         this.sparks = createSparks(s, tier.sparks);
         yield 'loom';
@@ -324,6 +334,8 @@ export class AstralWeaveWorld {
         if (this.motes) this.group.add(this.motes.mesh);
         this.loomGroup.add(
             this.flares.mesh,
+            this.heart.mesh,
+            this.corona.mesh,
             this.eventThreads.mesh,
             this.warp.mesh,
             ...this.gimbals.map((g) => g.mesh),
@@ -340,8 +352,8 @@ export class AstralWeaveWorld {
             wefts: [this.wefts.mesh],
             warp: [this.warp.mesh],
             hoop: [this.hoop.mesh, this.pegs.mesh, ...this.gimbals.map((g) => g.mesh)],
-            flares: [this.flares.mesh],
-            embroidery: [this.eventThreads.mesh],
+            flares: [this.flares.mesh, this.heart.mesh],
+            embroidery: [this.eventThreads.mesh, this.corona.mesh],
             sparks: [this.sparks.mesh],
             dust: this.dust ? [this.dust.mesh] : [],
             motes: this.motes ? [this.motes.mesh] : [],
@@ -414,6 +426,7 @@ export class AstralWeaveWorld {
         const live = layout || fallbackLayout(this.aspect * 1080, 1080);
         solveLoom(this.aspect, live, this.loom);
         this.eventThreads.setLayout(live, this.aspect, this.loom);
+        this.seatHeart(layout);
         this.hasBoard = false;
         for (let i = 0; i < PLAYER_SLOTS; i++) {
             const rect = live.boards?.[i] ?? null;
@@ -426,6 +439,27 @@ export class AstralWeaveWorld {
             }
         }
         this.applyLoom();
+    }
+
+    // The open loom carries its jewel in the middle. If a board covers that spot,
+    // hang it on the outer gimbal, in the clear strip opposite the score panel.
+    seatHeart(layout) {
+        const seat = this.shared.uSeat.value;
+        seat.set(0, 0, 1);
+        if (!layout?.cardCount) return;
+        const { cx, cy, radius } = this.loom;
+        const mid = 0.5 + cx / this.aspect;
+        const card = layout.cards.find((r) => mid >= r.x0 && mid <= r.x1 && 0.5 - cy >= r.y0 && 0.5 - cy <= r.y1);
+        if (!card) return;
+        const left = Math.min(...layout.cards.map((r) => r.x0), layout.hud?.x0 ?? 1);
+        const room = (left * this.aspect) / radius;
+        if (room > 0.62) {
+            const edge = (this.aspect * 0.5 + cx) / radius;
+            seat.set(-Math.min(1.18, edge - 0.255), 0.485, 0.77);
+        } else if (card.y0 > 0.13) {
+            // Leave the middle of the short strip to event embroidery.
+            seat.set((-0.29 * this.aspect - cx) / radius, (0.5 - cy - card.y0 * 0.5) / radius, 0.43);
+        }
     }
 
     applyLoom() {
@@ -514,10 +548,46 @@ export class AstralWeaveWorld {
 
     garbage(kind, amount) {
         this.eventThreads.garbage(this.time, kind, amount);
+        if (kind === 'counter') this.ring(0.54, 1.42);
+        else if (kind === 'incoming') {
+            this.front(-PI * 0.78, 0.29);
+            this.front(-PI * 0.22, 0.29);
+        } else if (kind === 'outgoing') this.laceSwell.hit(0.37, this.time);
     }
 
     milestone(kind) {
         this.eventThreads.milestone(this.time, kind);
+        if (kind === 'victory' || kind === 'goal') {
+            const victory = kind === 'victory';
+            this.corona.launch(kind, this.time);
+            this.ring(victory ? 1.14 : 0.81, victory ? 0.69 : 1);
+            this.energySwell.hit(victory ? 0.93 : 0.52, this.time);
+            const rays = victory ? 12 : 5;
+            for (let i = 0; i < rays; i++) {
+                const a = (i * 2 * PI) / rays;
+                const x = Math.cos(a);
+                const y = Math.sin(a);
+                this.timers.push({
+                    at: this.time + 0.2 + i * (victory ? 0.082 : 0.125),
+                    kind: 'sparks',
+                    amount: victory ? 22 : 14,
+                    shape: {
+                        x: x * 0.89,
+                        y: y * 0.89,
+                        dirX: x,
+                        dirY: y,
+                        speed: 0.87,
+                        spread: 0.51,
+                        life: 2.26,
+                        size: 15,
+                        hue: i / rays,
+                        swirl: victory ? 0.48 : -0.27,
+                    },
+                });
+            }
+        } else if (kind === 'respawn') this.front(-PI / 2, 0.68);
+        else if (kind === 'topout') this.front(PI / 2, 0.45);
+        else if (kind === 'round') this.laceSwell.hit(0.52, this.time);
     }
 
     endRun() {
@@ -746,6 +816,7 @@ export class AstralWeaveWorld {
     setCombo(combo) {
         const c = Math.max(0, Math.round(Number.isFinite(combo) ? combo : 0));
         if (c >= 2 && c > this.combo) this.eventThreads.combo(this.time, c);
+        if (c < 2 && this.combo >= 2) this.eventThreads.breakChain(this.time);
         this.combo = c;
         // Pearl to gold over the same links that weave the petals (gold with the last petal).
         this.heatTarget = clamp01((c - 1) / K_COMBO_MAX);
@@ -765,6 +836,8 @@ export class AstralWeaveWorld {
 
     startQuad(perfect = false) {
         this.heatFlash = 1;
+        if (perfect) this.perfectAt = this.time;
+        this.corona.launch(perfect ? 'perfect' : 'quad', this.time);
         this.flashSwell.hit(perfect ? 0.85 : 0.65, this.time);
         if (this.reducedMotion) {
             // No re-weave: the crown and the fronts carry it.
@@ -846,6 +919,7 @@ export class AstralWeaveWorld {
         this.moods.levelUp();
         if (!effects) return;
         this.eventThreads.levelUp(this.time);
+        this.corona.launch('level', this.time);
         this.ripple(-PI / 2, 0.9);
         this.energySwell.hit(0.5, this.time);
         this.surge.levelUp(this.time);
@@ -913,6 +987,9 @@ export class AstralWeaveWorld {
     /** A new run: an empty tapestry on the resting weave. */
     resetSession() {
         this.eventThreads.reset();
+        this.corona.reset();
+        this.perfectAt = -1000;
+        this.shared.uPearl.value = 0;
         const { uWeftA, uWeftB } = this.shared;
         for (let i = 0; i < WEFT_SLOTS; i++) {
             uWeftA.array[i].set(-1000, 0, 1, 0);
@@ -920,6 +997,7 @@ export class AstralWeaveWorld {
         }
         this.pendingShift = null;
         this.timers.length = 0;
+        this.combo = 0; // A reset is silent, even mid-chain.
         this.setCombo(0);
         this.kRest = K_REST;
         this.quadAt = -1000;
@@ -1183,15 +1261,29 @@ export class AstralWeaveWorld {
 
         s.uTime.value = t;
         s.uHeat.value = heat;
+        const perfectAge = t - this.perfectAt;
+        s.uPearl.value = smoother(perfectAge / 0.83) * (1 - smoother((perfectAge - 2.7) / 1.67));
+        s.uMotion.value = this.reducedMotion ? 0 : 1;
         s.uEnergy.value = energy;
         const flashGain = flashScale();
         s.uShockLight.value = flashGain;
         s.uCrown.value = crown * flashGain;
         s.uCore.value = 0.62 + heat * 0.45 + (this.energy * 0.5 + crown * 1.2) * flashGain;
         s.uFade.value = this.fade * this.fade * (3 - 2 * this.fade);
-        s.uSpin.value = this.spin + (Math.sin(t * 0.043) * 0.13 + Math.sin(t * 0.079) * 0.065) * calm;
+        const drift = s.uDrift.value;
+        drift.set(
+            Math.sin(t * 0.173 + 0.55) * calm,
+            Math.sin(t * 0.091 + this.moods.phase * ((2 * PI) / ASTRAL_MOODS.length)) * calm,
+            Math.sin(t * 0.127 + 2.8) * calm,
+        );
+        // On a single board put the cyan cusp below the ledger most of the time.
+        const sway = Math.sin(t * 0.052) * 0.22 + Math.sin(t * 0.103) * 0.11;
+        const sideSeat = s.uSeat.value.x < 0 && s.uSeat.value.y < 0.6;
+        // A portrait sky has space for both funnels along its long axis.
+        const portrait = smoother((0.82 - this.aspect) / 0.26);
+        s.uSpin.value = this.spin + (sideSeat ? -0.32 + sway * 0.59 * calm : sway * calm + portrait * PI * 0.5);
         // The warp winds tighter as play heats.
-        s.uWarpTwist.value = 0.52 + Math.sin(t * 0.061) * 0.14 * calm + this.energy * 0.05 + warm * 0.08 + fever * 0.12;
+        s.uWarpTwist.value = 0.68 + Math.sin(t * 0.084) * 0.26 * calm + this.energy * 0.05 + warm * 0.08 + fever * 0.12;
         s.uFlow.value = this.flowPhase;
         s.uRun.value = this.runPhase;
         // The gimbals take up gold in a fever too (a back-to-back laces them brighter).
@@ -1238,12 +1330,15 @@ export class AstralWeaveWorld {
             0,
         );
         if (this.gimbals[0]) {
-            this.gimbals[0].mesh.rotation.set(0.42 + Math.sin(t * 0.07) * 0.18 * calm, 0.18, this.gimbalTurn[0]);
+            const pitch = 0.49 + Math.sin(t * 0.084) * 0.27 * calm;
+            this.gimbals[0].mesh.rotation.set(pitch, 0.22 + drift.z * 0.2, this.gimbalTurn[0]);
         }
         if (this.gimbals[1]) {
-            const tilt = 0.49 + Math.sin(t * 0.05 + 2) * 0.19 * calm;
+            const tilt = 0.5 + Math.sin(t * 0.067 + 2) * 0.24 * calm;
             this.gimbals[1].mesh.rotation.set(-0.16, tilt, this.gimbalTurn[1] + 0.8);
         }
+        this.heart.update(this.runPhase, s.uSeat.value, calm);
+        this.corona.update(t, flashGain);
         this.dust?.step(this.renderer, dt);
     }
 
@@ -1291,7 +1386,7 @@ export class AstralWeaveWorld {
         [
             this.sky, this.rosette, this.wefts, this.warp, this.hoop, this.pegs, this.flares, this.sparks, this.dust,
             // A build stopped between its steps (shared/build-steps.js) may not have made them yet.
-            this.motes, this.eventThreads, ...(this.gimbals ?? []),
+            this.motes, this.heart, this.corona, this.eventThreads, ...(this.gimbals ?? []),
         ].forEach((part) => part?.dispose());
         this.noiseTex?.dispose();
         this.timers.length = 0;
