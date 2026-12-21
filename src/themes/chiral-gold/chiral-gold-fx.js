@@ -88,7 +88,8 @@ function flakeGlint(n, centre) {
 }
 
 /** Rodrigues: rotate `v` about unit `axis` by the angle whose cosine and sine are given. */
-const rotate = (v, axis, c, s) => v.mul(c).add(cross(axis, v).mul(s)).add(axis.mul(dot(axis, v)).mul(float(1.0).sub(c)));
+const rotate = (v, axis, c, s) => v.mul(c).add(cross(axis, v).mul(s))
+    .add(axis.mul(dot(axis, v)).mul(float(1.0).sub(c)));
 
 /** A flake's quad corner and normal for tumble seed `seed` and angle `angle`; `size` in metres. */
 function flakePose(seed, angle, size, centre, u) {
@@ -167,7 +168,11 @@ export function createLeaf(u, count, ambient) {
     const seed = spin.x;
     // Thrown, slowed by the air, then falling at a leaf's pace.
     const h = float(1.0).sub(exp(tau.mul(-LEAF_DRAG))).div(LEAF_DRAG);
-    const thrown = vec3(origin.x.add(vel.x.mul(h)), origin.y.add(vel.y.mul(h)).sub(tau.sub(h).mul(LEAF_FALL)), origin.z.add(vel.z.mul(h)));
+    const thrown = vec3(
+        origin.x.add(vel.x.mul(h)),
+        origin.y.add(vel.y.mul(h)).sub(tau.sub(h).mul(LEAF_FALL)),
+        origin.z.add(vel.z.mul(h)),
+    );
     // Carried round the tower it was torn from, in that tower's hand.
     const ang = spin.w.mul(h);
     const rel = vec2(thrown.x.sub(axis.x), thrown.z.sub(axis.y));
@@ -237,7 +242,8 @@ export function createLeaf(u, count, ambient) {
             }
             const sp = speed[0] + (speed[1] - speed[0]) * rand() ** 1.5;
             aOrigin.set([
-                x + (rand() - 0.5) * jitter, y + (rand() - 0.5) * jitter, z + (rand() - 0.5) * jitter, time + rand() * stagger,
+                x + (rand() - 0.5) * jitter, y + (rand() - 0.5) * jitter, z + (rand() - 0.5) * jitter,
+                time + rand() * stagger,
             ], i * 4);
             aVel.set([vx * sp, vy * sp, vz * sp, life[0] + (life[1] - life[0]) * rand()], i * 4);
             aSpin.set([
@@ -302,7 +308,8 @@ export function createSparks(u, count) {
         const drop = t.sub(h).mul(SPARK_GRAVITY / SPARK_DRAG);
         const yFree = birth.y.add(vel.y.mul(h)).sub(drop);
         // One skip on the water.
-        const free = vec3(birth.x.add(vel.x.mul(h)), abs(yFree).mul(mix(float(0.3), float(1.0), step(0.0, yFree))).add(0.02), birth.z.add(vel.z.mul(h)));
+        const bounce = abs(yFree).mul(mix(float(0.3), float(1.0), step(0.0, yFree))).add(0.02);
+        const free = vec3(birth.x.add(vel.x.mul(h)), bounce, birth.z.add(vel.z.mul(h)));
         // Homing: the same throw without the fall, drawn in to the tower along a corkscrew.
         const k = t.div(max(span, 0.01));
         const w = smoothstep(0.1, 1.0, k);
@@ -310,7 +317,8 @@ export function createSparks(u, count) {
         const thrown = vec3(birth.x.add(vel.x.mul(h)), birth.y.add(vel.y.mul(h)), birth.z.add(vel.z.mul(h)));
         const psi = tint.w.mul(900.0).add(aim.w.mul(7.0).mul(k));
         const coil = float(0.85).mul(sin(k.mul(Math.PI))).mul(float(1.0).sub(pull.mul(0.5)));
-        const home = mix(thrown, aim.xyz, pull).add(vec3(cos(psi).mul(coil), sin(psi.mul(1.3)).mul(coil).mul(0.35), sin(psi).mul(coil)));
+        const offset = vec3(cos(psi).mul(coil), sin(psi.mul(1.3)).mul(coil).mul(0.35), sin(psi).mul(coil));
+        const home = mix(thrown, aim.xyz, pull).add(offset);
         return mix(free, home, homes);
     };
     // A streak from where the spark was a moment ago to where it is.
@@ -377,8 +385,11 @@ export function createSparks(u, count) {
             vy = (vy / l) * sp;
             vz = (vz / l) * sp;
             const flies = rand() < homing;
-            aBirth.set([x + (rand() - 0.5) * jitter, y + (rand() - 0.5) * jitter, z + (rand() - 0.5) * jitter, time], i * 4);
-            aVel.set([vx, vy, vz, flies ? flight * (0.82 + rand() * 0.36) : life[0] + (life[1] - life[0]) * rand()], i * 4);
+            aBirth.set([
+                x + (rand() - 0.5) * jitter, y + (rand() - 0.5) * jitter, z + (rand() - 0.5) * jitter, time,
+            ], i * 4);
+            const spanS = flies ? flight * (0.82 + rand() * 0.36) : life[0] + (life[1] - life[0]) * rand();
+            aVel.set([vx, vy, vz, spanS], i * 4);
             aAim.set([
                 aimX + (rand() - 0.5) * 0.9, aimY + (rand() - 0.5) * 2 * aimSpread, aimZ + (rand() - 0.5) * 0.9,
                 flies ? hand : 0,
@@ -476,6 +487,7 @@ export function createBlades(u) {
         const shiver = u.noise(vec2(vAlong.mul(3.0).sub(u.time.mul(1.3)), age.mul(0.9))).r.mul(0.7).add(0.5);
         const k = core.add(glow).mul(reached).mul(env).mul(shiver)
             .add(core.add(glow.mul(1.6)).mul(tip).mul(2.4))
+            .mul(smoothstep(0, 0.06, vAlong))
             .mul(vStrength);
         const col = mix(u.glow, vec3(1.0, 0.95, 0.82), core.mul(0.85));
         return vec4(col.mul(k).mul(3.0).mul(u.emit), 0.0);
@@ -539,7 +551,8 @@ export function createFlares(u, count = 24) {
     const half = u.viewport.mul(0.5);
     const sizePx = gain.y.mul(u.viewport.y).mul(u.lens).div(max(clip.w, 0.4)).mul(k.mul(0.5).add(0.75))
         .mul(alive);
-    material.vertexNode = vec4(clip.xy.add(positionGeometry.xy.mul(2.0).mul(sizePx).div(half).mul(clip.w)), clip.z, clip.w);
+    const shift = positionGeometry.xy.mul(2.0).mul(sizePx).div(half).mul(clip.w);
+    material.vertexNode = vec4(clip.xy.add(shift), clip.z, clip.w);
     const env = smoothstep(0.0, 0.06, k).mul(float(1.0).sub(k)).mul(float(1.0).sub(k));
     const vLight = varying(mix(u.glow, vec3(1.0, 0.94, 0.8), 0.6).mul(gain.x).mul(env).mul(alive)
         .mul(u.emit), 'cgFlare');
@@ -549,9 +562,10 @@ export function createFlares(u, count = 24) {
         const reach = float(1.0).sub(smoothstep(0.55, 1.0, r));
         const horizontal = exp(abs(p.y).mul(-46.0)).mul(exp(abs(p.x).mul(-2.6)));
         const vertical = exp(abs(p.x).mul(-46.0)).mul(exp(abs(p.y).mul(-3.8))).mul(0.7);
-        const core = exp(r.mul(r).mul(-34.0)).mul(1.6);
+        const diagonal = exp(abs(p.x.abs().sub(p.y.abs())).mul(-64)).mul(exp(r.mul(-5.4)));
+        const core = exp(r.mul(r).mul(-58.0)).mul(1.72).add(diagonal.mul(0.78));
         const halo = exp(r.mul(-5.5)).mul(0.22);
-        return vec4(vLight.mul(horizontal.add(vertical).add(core).add(halo)).mul(reach), 0.0);
+        return vec4(vLight.mul(horizontal.add(vertical).mul(1.52).add(core).add(halo)).mul(reach), 0.0);
     })();
     const part = cgPart('ChiralGoldFlares', geometry, material, 48, false);
     let cursor = 0;
@@ -633,9 +647,10 @@ export function createBraid(u, count) {
     // Climbing, the leaf is still white hot; falling, it is only a mirror again.
     const hot = exp(tau.mul(-0.75));
     const tint = mix(u.alloyA, u.alloyC, a.y);
+    const vein = smoothstep(0.32, 0.66, a.z).mul(0.43).add(0.46);
     const vLight = varying(
         tint.mul(glint.mul(8.0).add(0.05))
-            .add(mix(u.glow, vec3(1.0, 0.92, 0.76), 0.12).mul(hot).mul(1.0))
+            .add(mix(u.glow, vec3(1.0, 0.92, 0.76), 0.12).mul(hot).mul(vein))
             .mul(fade).mul(u.aurum.y)
             .mul(u.emit),
         'cgBraid',
@@ -679,7 +694,8 @@ export function bakeTallyAtlas(doc = globalThis.document) {
         ctx.beginPath?.();
         ctx.rect?.(i * TALLY_CELL.width + 6, 0, TALLY_CELL.width - 12, height);
         ctx.clip?.();
-        ctx.fillText(sign ? '\u00d7' : String(i), (i + 0.5) * TALLY_CELL.width, sign ? 114 : 124, TALLY_CELL.width - 24);
+        const x = (i + 0.5) * TALLY_CELL.width;
+        ctx.fillText(sign ? '\u00d7' : String(i), x, sign ? 114 : 124, TALLY_CELL.width - 24);
         ctx.restore?.();
     }
     const pixels = ctx.getImageData(0, 0, width, height).data;
@@ -740,7 +756,7 @@ export function createTally(u, atlas) {
         const two = step(9.5, count);
         // One digit: "×N" centred in two cells. Two digits: all three.
         const cells = two.add(2.0);
-        const gx = st.x.sub(float(1.0).sub(cells.div(3.0)).mul(0.5)).mul(3.0);
+        const gx = st.x.sub(0.5).mul(3.38).add(cells.mul(0.5));
         const idx = floor(gx);
         const inside = step(0.0, gx).mul(step(gx, cells.sub(0.001)));
         const id = mix(float(TALLY_SIGN), mix(mix(units, tens, two), units, step(1.5, idx)), step(0.5, idx));
@@ -758,7 +774,15 @@ export function createTally(u, atlas) {
             .add(vec3(1.0, 0.9, 0.7).mul(sheen).mul(2.4))
             .add(u.glow.mul(punch).mul(2.2))
             .add(u.glow.mul(u.heat).mul(0.9));
-        return vec4(rgb.mul(cover).mul(shown).mul(u.emit), 0.0);
+        // An inset of dark enamel keeps the digits legible over the moving dial.
+        // Leave the corners transparent and fit the bezel to the number of digits.
+        const p = abs(st.sub(0.5)).mul(vec2(1.87, 1));
+        const dx = p.x.sub(two.mul(0.272).add(0.62));
+        const bevel = max(max(dx, p.y.sub(0.389)), dx.add(p.y).sub(0.271));
+        const enamel = float(1).sub(smoothstep(-0.02, 0.012, bevel));
+        const border = float(1).sub(smoothstep(0.004, 0.027, abs(bevel.add(0.016))));
+        const plate = vec3(0.004, 0.004, 0.012).mul(enamel).add(u.glow.mul(border).mul(0.52));
+        return vec4(rgb.mul(cover).add(plate).mul(shown).mul(u.emit), enamel.mul(shown).mul(0.96));
     })();
     const part = cgPart('ChiralGoldTally', geometry, material, 62, false);
     part.uniforms = uniforms;

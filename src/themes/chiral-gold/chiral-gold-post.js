@@ -105,7 +105,7 @@ const goldFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     const shoulder = k.add(float(1.0).sub(k).mul(float(1.0).sub(exp(peak.sub(k).div(float(1.0).sub(k)).negate()))));
     const mapped = select(peak.greaterThan(k), shoulder, peak);
     const toned = c.mul(mapped.div(peak));
-    return mix(toned, vec3(1.0, 0.975, 0.93).mul(mapped), smoothstep(3.0, 26.0, peak).mul(0.8));
+    return mix(toned, vec3(1.0, 0.975, 0.93).mul(mapped), smoothstep(2.6, 14.0, peak).mul(0.92));
 }).setLayout({ name: 'cg_goldFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
 export class ChiralGoldPost {
@@ -193,7 +193,7 @@ export class ChiralGoldPost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.004).add(this.uKick.mul(0.0022)).mul(float(1.0).sub(calm));
+                const fringe = r2.mul(0.00072).add(this.uKick.mul(0.0009)).mul(float(1.0).sub(calm));
                 If(fringe.greaterThan(2e-4), () => {
                     const spread = fromCentre.mul(fringe);
                     S.assign(vec3(
@@ -206,15 +206,17 @@ export class ChiralGoldPost {
 
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(cgMax3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.2).add(m.mul(0.18))).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            const clipped = S.mul(min(m, float(0.06).add(m.mul(0.055))).div(m));
+            S.assign(mix(S, clipped.mul(0.48), calm));
 
             // ── Bloom, stars, rays ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
                 const B = vec3(bt.sample(st).rgb);
-                glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
+                // Pull the warm tail of the widest mip out of the blacks.
+                const local = smoothstep(0.001, 0.085, cgMax3(B)).mul(0.58).add(0.32);
+                glare.assign(B.mul(local).mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 if (starTaps > 0) {
                     // The bloom dragged along both axes: a small four-pointed star on every glint.
                     const star = vec3(0.0).toVar();
@@ -229,7 +231,8 @@ export class ChiralGoldPost {
                         star.addAssign(bt.sample(st.add(vec2(0.0, oy))).rgb.mul(w));
                         star.addAssign(bt.sample(st.sub(vec2(0.0, oy))).rgb.mul(w));
                     }
-                    glare.addAssign(star.mul(1 / total).mul(vec3(1.0, 0.9, 0.72)).mul(this.uStreak).mul(1.1));
+                    glare.addAssign(star.mul(1 / total).mul(vec3(1.0, 0.9, 0.72)).mul(this.uStreak).mul(0.62)
+                        .mul(local));
                 }
                 if (rayTaps > 0) {
                     // The bloom dragged out from behind the board: light streaming past its edges.
@@ -253,9 +256,9 @@ export class ChiralGoldPost {
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.3)));
             const T = goldFilmic(X).toVar();
             const L = cgLuma(T);
-            // The dark is not grey: what little light there is in the shadows is amber.
+            // Cool the toe of the curve. Highlights retain the metal’s own hue.
             const lo = float(1.0).sub(smoothstep(0.0, 0.28, L));
-            T.assign(mix(T, T.mul(vec3(1.1, 0.98, 0.84)).add(vec3(0.0007, 0.0004, 0.0001)), lo.mul(0.55)));
+            T.assign(mix(T, T.mul(vec3(0.74, 0.84, 1.03)).add(vec3(0.00028, 0.00032, 0.0012)), lo.mul(0.84)));
             T.assign(mix(vec3(cgLuma(T)), T, 1.08));
             // Vignette, measured from the frame.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
@@ -267,7 +270,7 @@ export class ChiralGoldPost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = cgHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.014).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.009).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = cgHash21(pxi).add(cgHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 

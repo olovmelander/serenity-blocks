@@ -158,7 +158,8 @@ export function cardFor(layout, board) {
  */
 export function boardPoint(board, u, row, out = { x: 0.5, y: 0.5 }) {
     out.x = board.x0 + (board.x1 - board.x0) * Math.max(0, Math.min(1, u));
-    out.y = board.y0 + (board.y1 - board.y0) * ((Math.max(0, Math.min(BOARD_GRID.rows - 1, row)) + 0.5) / BOARD_GRID.rows);
+    const visibleRow = Math.max(0, Math.min(BOARD_GRID.rows - 1, row));
+    out.y = board.y0 + (board.y1 - board.y0) * ((visibleRow + 0.5) / BOARD_GRID.rows);
     return out;
 }
 

@@ -13,6 +13,8 @@ import {
     HELIX,
     PULSE_SLOTS,
     RIPPLE_SLOTS,
+    SILK,
+    rippleRadius,
     SPARK_FLIGHT,
     STAGE,
     TAU,
@@ -192,7 +194,8 @@ describe('Chiral Gold world: the hall', () => {
             face.copy(b).sub(a).cross(c.sub(a));
             // Skip the slivers where a ribbon closes to a point.
             if (face.length() < 1e-7) continue;
-            normal.fromArray(n, index[t] * 3).add(b.fromArray(n, index[t + 1] * 3)).add(c.fromArray(n, index[t + 2] * 3));
+            normal.fromArray(n, index[t] * 3).add(b.fromArray(n, index[t + 1] * 3))
+                .add(c.fromArray(n, index[t + 2] * 3));
             expect(face.normalize().dot(normal.normalize())).toBeGreaterThan(0);
             checked += 1;
         }
@@ -240,6 +243,99 @@ describe('Chiral Gold world: the hall', () => {
         expect(world.getState()).toMatchObject({
             time: 123.5, combo: 0, heat: 0, emit: 1, level: 1, counts: { locks: 0, clears: 0, strikes: 0 },
         });
+    });
+});
+
+describe('Chiral Gold world: evolving light and figures', () => {
+    it('synchronises the sky with the pour and repeats even after a seek', () => {
+        const run = createWorld('Low', { time: 12 });
+        const { world } = run;
+        const { sky, silk } = world.u;
+        const night = sky.value.clone();
+        expect(silk.value.toArray()).toEqual(SILK[0]);
+        run.step(12);
+        expect(sky.value.equals(night)).toBe(false);
+        world.levelUp(2);
+        run.step(1);
+        expect(silk.value.toArray()).not.toEqual(SILK[0]);
+        expect(silk.value.toArray()).not.toEqual(SILK[1]);
+        run.step(3);
+        expect(silk.value.toArray()).toEqual(SILK[1]);
+        world.seek(12);
+        world.update({ time: 12, delta: 0 });
+        expect(sky.value.equals(night)).toBe(true);
+        expect(silk.value.toArray()).toEqual(SILK[0]);
+    });
+
+    it('sends only live pulses and ripples to the shaders, with the right tint and radius', () => {
+        const run = createWorld('Minimal');
+        const { world } = run;
+        const { u } = world;
+        world.pulse(1, run.time + 0.3, 0.8, -1);
+        world.ripple(3, -1, run.time + 0.5, 1, [1, 0.55, 0.25]);
+        world.ripple(-2, 1, run.time, 1, [1, 0.9, 0.7]);
+        run.step(0.25);
+        expect(u.pulseCount.value).toBe(0);
+        expect(u.rippleCount.value).toBe(1);
+        expect(u.rings.array[0].z).toBeCloseTo(rippleRadius(0.25));
+        expect(u.tints.array[0].y).toBe(0.9);
+        run.step(0.5);
+        expect(u.pulseCount.value).toBe(1);
+        expect(u.pulses.array[0].w).toBe(-1);
+        expect(u.rippleCount.value).toBe(2);
+        run.step(8);
+        expect(u.pulseCount.value + u.rippleCount.value).toBe(0);
+    });
+
+    it('keeps the light, bead and wire together while the cage slips past the ribbons', () => {
+        const run = createWorld('High');
+        run.step(1);
+        for (const tower of run.world.towers) {
+            const [wire, beads] = tower.cage;
+            expect(wire.mesh.rotation.y).not.toBe(0);
+            expect(beads.mesh.rotation.y).toBe(wire.mesh.rotation.y);
+            expect(beads.glints.mesh.parent).toBe(beads.mesh);
+            expect(beads.glints.mesh.layers.mask).toBe(2);
+            expect(beads.glints.geometry.attributes.aBead.array).toBe(beads.geometry.attributes.aBead.array);
+        }
+    });
+
+    it('keeps the crown prominent under rapid play and clears the pool when a run ends', () => {
+        const { world } = createWorld('High');
+        const { aTiming, aStart, aEnd } = world.tracery.geometry.attributes;
+        const capacity = aTiming.count;
+        world.onClear({ lines: 4, perfect: true });
+        const wings = () => aTiming.array.filter((v, i) => i % 4 === 1 && v > 2.8).length;
+        const initial = wings();
+        expect(initial).toBeGreaterThan(20);
+        for (let n = 0; n < 45; n++) world.onLock({ rows: [19], hardDrop: true });
+        expect(wings()).toBe(initial);
+        expect(aTiming.count).toBe(capacity);
+        for (const attr of [aTiming, aStart, aEnd]) expect(attr.array.every(Number.isFinite)).toBe(true);
+        world.resetSession();
+        expect(aTiming.array.every((value) => value === 0)).toBe(true);
+        world.setReducedMotion(true);
+        world.onClear({ lines: 4, perfect: true });
+        expect(wings()).toBeLessThan(initial);
+        expect(wings()).toBeGreaterThan(0);
+    });
+
+    it('gives a soft lock, hard drop, double, triple, cascade and twist distinct paths', () => {
+        const { world } = createWorld('Minimal');
+        const { aStart, aEnd } = world.tracery.geometry.attributes;
+        const paths = new Set();
+        const fire = (event) => {
+            event();
+            paths.add([...aStart.array.slice(0, 4), ...aEnd.array.slice(0, 4)].join(','));
+            world.resetSession();
+        };
+        fire(() => world.onLock({ rows: [19] }));
+        fire(() => world.onLock({ rows: [19], hardDrop: true }));
+        fire(() => world.onClear({ lines: 2 }));
+        fire(() => world.onClear({ lines: 3 }));
+        fire(() => world.onClear({ lines: 1, cascade: 2 }));
+        fire(() => world.onClear({ lines: 2, twist: true }));
+        expect(paths.size).toBe(6);
     });
 });
 
@@ -299,7 +395,8 @@ describe('Chiral Gold world: gameplay', () => {
         hard.world.onLock({ rows: [12], u: 0.3, hardDrop: true });
         const strength = (run) => live(run.world.u.pulseA, 1, run.time).reduce((s, p) => s + p[2], 0);
         expect(strength(hard)).toBeGreaterThan(strength(soft) * 1.3);
-        expect(live(hard.world.u.rippleA, 2, hard.time)[0][3]).toBeGreaterThan(live(soft.world.u.rippleA, 2, soft.time)[0][3]);
+        const softRing = live(soft.world.u.rippleA, 2, soft.time)[0];
+        expect(live(hard.world.u.rippleA, 2, hard.time)[0][3]).toBeGreaterThan(softRing[3]);
         expect(hard.world.dip).toBeGreaterThan(0);
         expect(soft.world.dip).toBe(0);
     });
@@ -916,6 +1013,21 @@ describe('Chiral Gold world: it builds instead of restarting', () => {
         expect(Math.abs(turned() - before)).toBeLessThan(0.1);
         run.step(2);
         expect(turned()).toBeCloseTo(TAU / 2 + TAU * 2, 6);
+    });
+
+    it('bounds the pending turn when several players twist at once, including under reduced motion', () => {
+        const run = createWorld('High');
+        const { world } = run;
+        for (const reduced of [false, true]) {
+            world.setReducedMotion(reduced);
+            const before = world.pirouetteAt(run.time);
+            for (let i = 0; i < 12; i++) world.onSpin();
+            expect(world.pirouetteAt(run.time)).toBeCloseTo(before, 6);
+            const turn = world.pirouetteAt(run.time + 1) - before;
+            expect(turn).toBeGreaterThan(0);
+            expect(turn).toBeLessThan(reduced ? TAU / 4 : TAU * 2);
+            run.step(1);
+        }
     });
 
     it('pours a level reached mid-pour once the pour is done', () => {

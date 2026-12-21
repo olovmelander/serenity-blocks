@@ -13,9 +13,10 @@
  *   combo=<n>                hold a chain of n (the hall's heat)
  *   level=<n>                rest in level n's alloy (a step on top of the clock's: t=<s> shows
  *                            the alloy the clock has poured by then)
- *   event=lock|drop|clear|quad|twist|perfect|levelUp|break   fire a gameplay event...
+ *   event=lock|drop|clear|cascade|quad|twist|spin|b2b|perfect|crown|levelUp|chain|break   fire a gameplay event...
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>)
+ *   reduced=1                preview reduced motion
  *   demo=1                   live only: play a looping gameplay script
  *   parts=sky,water,...      draw only these parts
  *   falseColor=1             post debug view: band the pre-tone-map max channel
@@ -27,6 +28,7 @@
  *                            reflection (compose for a small circle: capture a square frame)
  */
 import * as THREE from 'three/webgpu';
+import { CHIRAL_GOLD_TETROMINOS } from '../../themes/chiral-gold/chiral-gold-tetrominos.js';
 import { ChiralGoldWorld } from '../../themes/chiral-gold/chiral-gold-world.js';
 import { ChiralGoldPost, POST_LOOK } from '../../themes/chiral-gold/chiral-gold-post.js';
 import { readLayoutRects } from '../../themes/chiral-gold/chiral-gold-composition.js';
@@ -82,7 +84,7 @@ function mountBoardOverlay(withHud) {
 }
 
 /** The game's piece colours (chiral-gold-tetrominos.js). */
-const PIECE_COLORS = ['#FFF6D6', '#FFD700', '#FFAC33', '#FFC857', '#E67E22', '#D35400', '#F39C12'];
+const PIECE_COLORS = 'IOTSZJL'.split('').map((piece) => CHIRAL_GOLD_TETROMINOS.colors[piece]);
 
 /** A looping script of locks and clears for the live demo (seconds into the loop). */
 const DEMO_LOOP = 34;
@@ -99,12 +101,17 @@ const DEMO_SCRIPT = [
     [14.8, 'lock', { rows: [17, 16], u: 0.35 }], [15.8, 'lock', { rows: [16, 15], u: 0.6, hardDrop: true }],
     [16.8, 'lock', { rows: [19, 18, 17, 16], u: 0.95, hardDrop: true }],
     [16.8, 'clear', { rows: [19, 18, 17, 16], lines: 4, combo: 1 }],
+    [23.5, 'level', {}],
     [26.0, 'lock', { rows: [19], u: 0.45 }], [27.0, 'lock', { rows: [19, 18], u: 0.7 }],
     [28.0, 'lock', { rows: [18], u: 0.25, hardDrop: true }],
     [28.0, 'clear', {
         rows: [19, 18], lines: 2, twist: true, combo: 1,
     }],
     [30.5, 'lock', { rows: [19], u: 0.5 }],
+    [31, 'clear', {
+        rows: [19, 18, 17], lines: 3, combo: 1, b2b: true,
+    }],
+    [31.36, 'clear', { crown: true, perfect: true, combo: 1 }],
 ];
 
 export function create({
@@ -112,13 +119,18 @@ export function create({
 }) {
     const quality = params.get('quality') || 'High';
     const saved = {
-        fov: camera.fov, near: camera.near, far: camera.far, toneMapping: renderer.toneMapping, background: scene.background,
+        fov: camera.fov,
+        near: camera.near,
+        far: camera.far,
+        toneMapping: renderer.toneMapping,
+        background: scene.background,
     };
     camera.near = 0.25;
     camera.far = 400;
     scene.background = new THREE.Color(0x000000);
     const world = new ChiralGoldWorld({ scene, quality, capture: true }).build();
     world.bindCamera(camera);
+    world.setReducedMotion(params.get('reduced') === '1');
     const partsParam = params.get('parts');
     if (partsParam) world.showOnlyParts(partsParam.split(',').map((p) => p.trim()));
 
@@ -194,12 +206,23 @@ export function create({
         const lines = Math.max(1, Math.min(4, Math.round(num(params, 'lines', 2))));
         const bottom = (n) => Array.from({ length: n }, (_, i) => 19 - i);
         const combo = Math.max(1, holdCombo);
-        if (eventName === 'lock') world.onLock({ rows: [row, row - 1], u, color: eventColor });
+        if (eventName === 'chain') world.onCombo(Math.max(2, holdCombo + 1));
+        else if (eventName === 'lock') world.onLock({ rows: [row, row - 1], u, color: eventColor });
         else if (eventName === 'drop') {
             world.onLock({
                 rows: [row, row - 1], u, hardDrop: true, color: eventColor,
             });
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines, combo });
+        else if (eventName === 'spin') world.onSpin();
+        else if (eventName === 'b2b') {
+            world.onClear({
+                rows: bottom(lines), lines, combo, b2b: true,
+            });
+        } else if (eventName === 'cascade') {
+            world.onClear({
+                rows: bottom(lines), lines, combo, cascade: 3,
+            });
+        } else if (eventName === 'crown') world.onClear({ crown: true, perfect: true });
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4, combo });
         else if (eventName === 'twist') {
             world.onClear({
@@ -244,7 +267,8 @@ export function create({
         const local = time - loop * DEMO_LOOP;
         while (demoCursor < DEMO_SCRIPT.length && DEMO_SCRIPT[demoCursor][0] <= local) {
             const [, verb, detail] = DEMO_SCRIPT[demoCursor];
-            if (verb === 'lock') {
+            if (verb === 'level') world.levelUp(world.level + 1);
+            else if (verb === 'lock') {
                 demoPiece += 1;
                 world.onLock({ ...detail, color: PIECE_COLORS[demoPiece % PIECE_COLORS.length] });
             } else {

@@ -62,9 +62,11 @@ import {
     HELIX,
     PULSE_FADE,
     PULSE_SLOTS,
+    PULSE_SPEED,
     RIPPLE_FADE,
     RIPPLE_SLOTS,
     SPARK_FLIGHT,
+    SILK,
     STAGE,
     SURGE_FADE,
     SURGE_SLOTS,
@@ -81,11 +83,13 @@ import {
     lerp,
     linRGB,
     pickSlot,
+    rippleRadius,
     smooth,
 } from './chiral-gold-tsl.js';
 import { tierFor } from './chiral-gold-quality.js';
 import { createTowerSteps } from './chiral-gold-helix.js';
 import { BANDS, createRing, poseRing } from './chiral-gold-ring.js';
+import { createTracery, drawFigure } from './chiral-gold-tracery.js';
 import { createWater } from './chiral-gold-water.js';
 import { createBackdrop, createMotes, createShafts } from './chiral-gold-atmosphere.js';
 import {
@@ -253,6 +257,7 @@ export class ChiralGoldWorld {
         /** The alloy's glow, and the glow the last pour began from (it melts as the pour climbs). */
         this.glowBase = [...ALLOYS[0].glow];
         this.glowFrom = [...ALLOYS[0].glow];
+        this.silkFrom = new THREE.Vector3(...SILK[0]);
         this.counts = {
             locks: 0, clears: 0, strikes: 0, crowns: 0, spins: 0, b2b: 0,
         };
@@ -301,7 +306,7 @@ export class ChiralGoldWorld {
             return part;
         };
 
-        add('sky', createBackdrop(u));
+        add('sky', createBackdrop(u, tier.shafts));
         const water = add('water', createWater(u, {
             reflectionScale: tier.reflection, reflectionTaps: tier.reflectionTaps, beams: !!tier.shafts,
         }));
@@ -321,7 +326,10 @@ export class ChiralGoldWorld {
             this.towers.push(tower);
             this.root.add(tower.group);
             this.groups.towers.push(tower.group);
-            tower.parts.forEach((part) => this.parts.push(part));
+            for (const part of tower.parts) {
+                this.parts.push(part);
+                if (part.glints) this.parts.push(part.glints);
+            }
             if (i === 0) yield 'left tower';
         }
 
@@ -330,6 +338,7 @@ export class ChiralGoldWorld {
         this.leaf = add('leaf', createLeaf(u, tier.leaf, tier.ambientLeaf));
         this.sparks = add('sparks', createSparks(u, tier.sparks));
         this.blades = add('blades', createBlades(u));
+        this.tracery = add('tracery', createTracery(u, tier));
         this.flares = add('flares', createFlares(u));
         this.braid = tier.braid > 0 ? add('braid', createBraid(u, tier.braid)) : null;
         yield 'air';
@@ -620,6 +629,7 @@ export class ChiralGoldWorld {
         const w = this.waterAt(lockX, Math.min(0.985, card.y1)) || this._w.set((lockX - 0.5) * 4, 0, STAGE.boardZ);
         this.ripple(w.x, w.z, t, hard ? 1 : 0.55, rgb);
         if (hard) {
+            drawFigure(this, 'drop', t, card, { near });
             this.sparks.emit({
                 x: w.x,
                 y: 0.05,
@@ -756,16 +766,32 @@ export class ChiralGoldWorld {
         if (!this.reducedMotion) this.dolly = Math.min(0.7, this.dolly + 0.1 * lines + 0.05 * deeper);
         this.flash.hit(0.06 + 0.04 * lines + 0.02 * deeper, t);
         this.kick.hit(0.2 + 0.1 * lines, t);
-        if (c.twist) this.turn(t, TAU);
+        // Keep a single clear as a clean row stroke. Give the larger forms
+        // precedence when a cascade, a twist and a clear share one tick.
+        const origin = c.screen ? { x0, x1 } : card;
+        if (deeper) drawFigure(this, 'cascade', t, origin, { count: deeper });
+        if (c.twist) {
+            this.turn(t, TAU);
+            drawFigure(this, 'twist', t, origin);
+        } else if (!deeper && !c.b2b && !c.perfect && (lines === 2 || lines === 3)) {
+            drawFigure(this, lines === 2 ? 'double' : 'triple', t, origin, { y: ends[0] });
+        }
         if (c.b2b) this.backToBack(t);
-        if (strikes) this.strike(t, c.perfect ? 1.25 : 1);
+        if (strikes) {
+            this.strike(t, c.perfect ? 1.25 : 1);
+            if (c.perfect) this.coronation(t + AURUM.hush, origin);
+            else drawFigure(this, 'quad', t + AURUM.hush, origin);
+        }
     }
 
     /** A twist that cleared nothing: half a turn, and a breath of light up both towers. */
-    onSpin() {
+    onSpin(player = 0) {
         const t = this.time;
         this.counts.spins += 1;
         this.surge.spin(t);
+        const layout = this.currentLayout();
+        const card = cardFor(layout, boardFor(layout, player));
+        if (card) drawFigure(this, 'spin', t, card);
         this.turn(t, TAU * 0.5);
         this.pulse(0.1, t + 0.05, 0.45, 0);
         this.holdFlare(0, 0.12);
@@ -779,8 +805,12 @@ export class ChiralGoldWorld {
      */
     turn(t, amount) {
         const now = this.pirouetteAt(t);
+        const scale = this.reducedMotion ? 0.12 : 1;
+        // A second twist halfway through a turn can finish both. Simultaneous
+        // players and fast cascades cannot queue many revolutions into 0.9 s.
+        const remaining = Math.max(0, this.pirouette.to - now);
         this.pirouette.from = now;
-        this.pirouette.to = Math.max(this.pirouette.to, now) + amount;
+        this.pirouette.to = now + Math.min(TAU * 1.55 * scale, remaining + amount * scale);
         this.twistAt = t;
     }
 
@@ -798,6 +828,8 @@ export class ChiralGoldWorld {
      */
     backToBack(t) {
         this.counts.b2b += 1;
+        const card = cardUnion(this.currentLayout());
+        if (card) drawFigure(this, 'b2b', t + 0.18, card);
         this.crownGlow.hit(0.75, t + 0.1);
         this.crownComets(t + 0.12, 1.15);
         const scale = this.ringScale();
@@ -827,7 +859,7 @@ export class ChiralGoldWorld {
             if (hush && !this.reducedMotion) {
                 depth = Math.max(0, 1 - 0.85 * this.play.level);
                 this.hushAt = t;
-                this.hushDepth = depth;
+                this.hushDepth = depth * flashScale();
             }
         }
         this.over.hit(strength, go);
@@ -880,9 +912,7 @@ export class ChiralGoldWorld {
         this.counts.crowns += 1;
         this.surge.crown(t);
         this.ignite(t, 0.8, { hush: false });
-        this.crownGlow.hit(1.2, t + 0.05);
-        this.brim.hit(1, t);
-        this.crownComets(t + 0.08, 1.4);
+        this.coronation(t, cardUnion(this.currentLayout()));
         const scale = this.ringScale();
         this.flares.fire(0, STAGE.ring.y + STAGE.ring.radius * scale, STAGE.ring.z, t + 0.05, 1.3, 3.6, 1.6);
         this.holdFlare(0, 0.4);
@@ -913,6 +943,28 @@ export class ChiralGoldWorld {
         }
     }
 
+    // The delayed perfect clear and a perfect clear delivered with its row share
+    // this finale. Only the original row can launch the braid and the camera pull.
+    coronation(t, card) {
+        if (card) drawFigure(this, 'crown', t, card);
+        this.crownGlow.hit(1.2, t + 0.05);
+        this.brim.hit(1, t);
+        this.crownComets(t + 0.08, 1.4);
+        const radius = STAGE.ring.radius * this.ringScale();
+        for (let i = -4; i <= 4; i++) {
+            const a = i * 0.32;
+            this.flares.fire(
+                Math.sin(a) * radius,
+                STAGE.ring.y + Math.cos(a) * radius,
+                STAGE.ring.z + 0.55,
+                t + 0.38 + Math.abs(i) * 0.115,
+                1.32,
+                1.7,
+                1.42,
+            );
+        }
+    }
+
     /** World height of the towers' crowns, where the molten gold brims over. */
     fillTop() {
         const frameTop = STAGE.camera.y + STAGE.camera.z * Math.tan((this.fov * Math.PI) / 360);
@@ -931,10 +983,14 @@ export class ChiralGoldWorld {
             this.ringKick = Math.min(4, this.ringKick + 0.3);
             this.tallyState.count = Math.min(99, this.combo);
             this.tallyState.punch = 1;
+            const card = cardUnion(this.currentLayout());
+            if (card) drawFigure(this, 'chain', t, card);
         } else if (this.combo === 0 && prev >= 2) {
             // The chain broke: the heat leaves from the top down, the ring sheds a little leaf
             // and the tally falls to pieces.
             this.pulse(10.5, t, 0.45, 0);
+            const card = cardUnion(this.currentLayout());
+            if (card) drawFigure(this, 'break', t, card);
             if (this.tally && this.tallyState.shown > 0.2) {
                 const place = this.tally.uniforms.place.value;
                 this.leaf.emit({
@@ -980,6 +1036,8 @@ export class ChiralGoldWorld {
             return;
         }
         this.surge.levelUp(this.time);
+        const card = cardUnion(this.currentLayout());
+        if (card) drawFigure(this, 'level', this.time, card);
         if (this.time - this.pourAt >= POUR_SPAN) this.pour(this.alloyTarget(this.time), this.time);
         this.comets(this.time, 0.8, 1);
         this.holdFlare(0, 0.4);
@@ -1032,6 +1090,8 @@ export class ChiralGoldWorld {
         }
         // The glow melts from what it shows now (a pour cut short included) as the new one climbs.
         this.glowNow(this.glowFrom);
+        if (instantly) this.silkFrom.fromArray(SILK[this.poured]);
+        else this.silkFrom.copy(u.silk.value);
         u.alloyA.value.set(...alloy.ribbons[0]);
         u.alloyB.value.set(...alloy.ribbons[1]);
         u.alloyC.value.set(...alloy.ribbons[2]);
@@ -1056,6 +1116,8 @@ export class ChiralGoldWorld {
     showGlow() {
         const f = this.play.fever;
         const g = this.glowNow(GLOW);
+        const mix = smooth(0, POUR_SPAN, this.time - this.pourAt);
+        this.u.silk.value.fromArray(SILK[this.poured]).lerp(this.silkFrom, 1 - mix);
         this.u.glow.value.set(g[0], g[1] * (1 - 0.2 * f), g[2] * (1 - 0.55 * f));
     }
 
@@ -1094,11 +1156,14 @@ export class ChiralGoldWorld {
         for (let i = 0; i < RIPPLE_SLOTS; i++) u.rippleA[i].value.set(0, 0, -100, 0);
         for (let i = 0; i < COMET_SLOTS; i++) u.cometA[i].value.set(-100, 0, 0, 0);
         for (let i = 0; i < SURGE_SLOTS; i++) u.surgeA[i].value.set(-100, 0, 1, 1);
+        u.pulseCount.value = 0;
+        u.rippleCount.value = 0;
         u.aurum.value.set(-100, 0, 0, 0);
         u.play.value.set(0, 0, -100, 0);
         this.leaf?.reset();
         this.sparks?.reset();
         this.blades?.reset();
+        this.tracery?.reset();
         this.flares?.reset();
         // Back to level one, in the alloy the clock has reached (it keeps turning between runs).
         this.level = 1;
@@ -1118,7 +1183,8 @@ export class ChiralGoldWorld {
     // ── frame ───────────────────────────────────────────────────────────────────
 
     ringScale() {
-        return Math.min(1.15, Math.max(0.35, this.place.helixX / 6.8));
+        // Leave room for the rays over the arch even on a wide desktop.
+        return Math.min(0.935, Math.max(0.35, this.place.helixX / 7.05));
     }
 
     /** How far into its overdrive the strikes are: 0 before and long after, 1 at one's ignition. */
@@ -1162,15 +1228,41 @@ export class ChiralGoldWorld {
         camera.updateMatrixWorld();
     }
 
-    /**
-     * @param {{ time: number, delta: number }} sim
-     */
+    // The slot arrays keep their birth dates for overlap arbitration and replay.
+    // Upload only active fronts and compute their uniform falloff once per frame.
+    packFronts(t) {
+        const { u } = this;
+        let pulses = 0;
+        for (let i = 0; i < PULSE_SLOTS; i++) {
+            const v = u.pulseA[i].value;
+            const age = t - v.y;
+            if (v.z > 0 && age >= 0 && age < 4) {
+                u.pulses.array[pulses].set(v.x, age * PULSE_SPEED, v.z * Math.exp(-PULSE_FADE * age), v.w);
+                pulses += 1;
+            }
+        }
+        let rings = 0;
+        for (let i = 0; i < RIPPLE_SLOTS; i++) {
+            const v = u.rippleA[i].value;
+            const age = t - v.z;
+            if (v.w > 0 && age >= 0 && age < 8) {
+                u.rings.array[rings].set(v.x, v.y, rippleRadius(age), v.w * Math.exp(-RIPPLE_FADE * age));
+                u.tints.array[rings].copy(u.rippleC[i].value);
+                rings += 1;
+            }
+        }
+        u.pulseCount.value = pulses;
+        u.rippleCount.value = rings;
+    }
+
+    /** @param {{ time: number, delta: number }} sim */
     update(sim) {
         const { u } = this;
         const t = sim.time;
         const dt = Math.max(0, sim.delta || 0);
         this.time = t;
         u.time.value = t;
+        this.packFronts(t);
 
         // How hot play runs: one reading a frame on the hall's own clock.
         const play = this.surge.sample(t);
@@ -1203,7 +1295,9 @@ export class ChiralGoldWorld {
         if (hushAge >= 0 && hushAge < AURUM.hush && this.hushDepth > 0) {
             hush = lerp(1, 0.16, smooth(0, AURUM.hush * 0.55, hushAge) * this.hushDepth);
         }
-        u.emit.value = hush + this.lift.valueAt(t) * flashScale();
+        const flash = flashScale();
+        u.emit.value = hush + this.lift.valueAt(t) * flash;
+        u.sparkle.value = flash;
 
         const fade = Math.exp(-1.45 * dt);
         this.flareStore[0] *= fade;
@@ -1211,14 +1305,25 @@ export class ChiralGoldWorld {
         this.showFlare();
         u.flare.value.set(this.flare[0], this.flare[1]);
 
-        // Turning. A hot hand winds the hall up: its kicks run down slower.
-        const slow = this.reducedMotion ? 0.5 : 1;
+        // Three independent rhythms within a single alloy. Seeking always recovers the
+        // same curtain, crest and horizon, even with no events or music playing.
+        const motion = this.reducedMotion ? 0.18 : 1;
+        u.sky.value.set(
+            (0.18 * Math.sin(t * 0.115) + 0.1 * Math.cos(t * 0.051)) * motion,
+            0.84 + (0.42 * Math.sin(t * 0.146 + 0.65) + 0.24 * Math.sin(t * 0.089)) * motion,
+            (0.24 + 0.056 * Math.sin(0.083 * t) * motion) * Math.min(1.22, place.helixX / 6),
+            motion,
+        );
+        const slow = this.reducedMotion ? 0.33 : 1;
         this.spinKick *= Math.exp(-0.85 * (1 - 0.55 * level) * dt);
         this.ringKick *= Math.exp(-0.6 * (1 - 0.6 * level) * dt);
-        this.spin += (TOWER_TURN * (1 + moving * 2) + (this.spinKick + over * 2.5) * slow) * dt;
-        this.ringSpin += (RING_TURN * (1 + moving * 5) + (this.ringKick + over * 1.8) * slow) * dt;
-        // The ring opens with the chain, with a strike, and with sustained heat: hot play opens a
-        // band, a fever the whole armillary sphere.
+        // Keep the highlights trackable through repeated drops and long cascades.
+        // A twist still adds its own precisely timed turn on top of this motion.
+        const towerSpeed = 3.4 * Math.tanh((this.spinKick + over * 2.5) / 3.4);
+        const ringSpeed = 1.9 * Math.tanh((this.ringKick + over * 1.8) / 1.9);
+        this.spin += (TOWER_TURN * (1 + moving * 2) + towerSpeed * slow) * dt;
+        this.ringSpin += (RING_TURN * (1 + moving * 5) + ringSpeed * slow) * dt;
+
         let bands = 0;
         if (level >= 0.55) bands = 1;
         if (level >= 0.8) bands = 2;
@@ -1272,7 +1377,7 @@ export class ChiralGoldWorld {
         // The studio: its lights drift a little, so the gold is never quite still; the hush takes
         // them down with everything else.
         this.scene.environmentIntensity = hush * (1 + u.heat.value * 0.12);
-        this.scene.environmentRotation.y = Math.sin(t * 0.043) * 0.3 + Math.cos(t * 0.029) * 0.12;
+        this.scene.environmentRotation.y = (Math.sin(t * 0.087) * 0.44 + Math.cos(t * 0.039) * 0.28) * motion;
     }
 
     /** A breath of leaf off both towers' crowns, carried down round each in its own hand. */
@@ -1321,7 +1426,9 @@ export class ChiralGoldWorld {
         const sy = gap > 0.07 ? union.y0 + 0.085 : Math.max(0.035, union.y0 - 0.04);
         const at = this.worldAtDepth(sx, sy, TALLY_Z);
         // A fixed fraction of the frame's height, whatever the lens.
-        const metres = (0.085 * (STAGE.camera.z - TALLY_Z)) / this.u.lens.value;
+        // Leave room for the punch and both digits on small or crowded layouts.
+        const height = gap > 0.07 ? Math.min(0.084, gap * this.aspect * 0.42) : 0.054;
+        const metres = (height * (STAGE.camera.z - TALLY_Z)) / this.u.lens.value;
         tally.uniforms.place.value.set(at.x, at.y, at.z, metres);
     }
 
@@ -1332,18 +1439,25 @@ export class ChiralGoldWorld {
         u.helixScale.value = place.scale;
         // A twist: one whole turn on the spot, eased (turns asked for mid-turn carry on).
         const pirouette = this.pirouetteAt(t);
+        u.reflectedPose.value.set(this.ringScale(), this.spin + pirouette, place.scaleY);
+        const drift = Math.sin(t * 0.138) * 0.57 * u.sky.value.w - this.spin * 0.38;
         for (let i = 0; i < this.towers.length; i++) {
             const tower = this.towers[i];
             tower.group.position.set(tower.hand * place.helixX, 0, 0);
             tower.group.scale.set(place.scale, place.scaleY, place.scale);
             // Mirror images turn in opposite senses: both braids climb.
             tower.group.rotation.y = tower.hand * (this.spin + pirouette);
+            // The wire cage turns more slowly than the braid. Keep the beads on
+            // it, including as the two slip past each other during a twist.
+            for (let j = 0; j < tower.cage.length; j++) {
+                tower.cage[j].mesh.rotation.y = tower.hand * drift;
+            }
         }
         if (this.ring) {
             const scale = this.ringScale();
             this.ring.group.scale.setScalar(scale);
             this.ring.group.position.set(0, STAGE.ring.y, STAGE.ring.z);
-            poseRing(this.ring, this.ringSpin, this.open, t);
+            poseRing(this.ring, this.ringSpin, this.open, t, u.sky.value.w);
         }
     }
 

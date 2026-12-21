@@ -35,6 +35,7 @@ import {
     pow,
     texture,
     uniform,
+    uniformArray,
     vec3,
     vec4,
 } from 'three/tsl';
@@ -143,6 +144,10 @@ export function createHallUniforms(textures) {
     const first = ALLOYS[0];
     const u = {
         time: uniform(0),
+        silk: uniform(new THREE.Vector3()),
+        sparkle: uniform(1),
+        // Curtain tilt, aurora intensity, moving light on the horizon, motion allowance.
+        sky: uniform(new THREE.Vector4(0, 1, 0.24, 1)),
         viewport: uniform(new THREE.Vector2(1920, 1080)),
         /** Pixels a metre covers at one metre's depth, over the buffer's height (0.5 / tan(fov / 2)). */
         lens: uniform(1.37),
@@ -165,10 +170,16 @@ export function createHallUniforms(textures) {
         /** World x of the towers' axes (the right one; the left is its mirror), and their scale. */
         helixX: uniform(6.6),
         helixScale: uniform(1),
+        reflectedPose: uniform(new THREE.Vector3(1, 0, 1)),
         /** Audio: (bass, mid, treble, beat), each 0..1. */
         audio: uniform(new THREE.Vector4(0, 0, 0, 0)),
         /** Pulses along the ribbons: (height, birth, strength, side). */
         pulseA: [],
+        pulseCount: uniform(0, 'int'),
+        rippleCount: uniform(0, 'int'),
+        pulses: uniformArray(Array.from({ length: PULSE_SLOTS }, () => new THREE.Vector4()), 'vec4'),
+        rings: uniformArray(Array.from({ length: RIPPLE_SLOTS }, () => new THREE.Vector4()), 'vec4'),
+        tints: uniformArray(Array.from({ length: RIPPLE_SLOTS }, () => new THREE.Vector4()), 'vec4'),
         /** Rings on the water: (x, z, birth, strength) + colour. */
         rippleA: [],
         rippleC: [],

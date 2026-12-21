@@ -59,34 +59,49 @@ export function hallSky(u, dir) {
     const side = dir.x.div(flat);
     // Looking down the hall (−Z) the towers stand at about ±0.38 across.
     const back = float(1.0).sub(smoothstep(-0.5, 0.1, dir.z.div(flat)));
-    const low = exp(abs(up).mul(-7.5));
-    const haze = low.mul(back.mul(0.75).add(0.25));
-    // The pools are kept narrow and low: wide and bright, they washed a third of the frame brown
-    // and the gold had no dark to stand against.
-    const poolL = exp(side.add(0.38).mul(side.add(0.38)).mul(-55.0));
-    const poolR = exp(side.sub(0.38).mul(side.sub(0.38)).mul(-55.0));
-    const rise = exp(max(up, 0.0).mul(-3.4));
-    const pools = poolL.mul(u.flare.x.mul(0.6).add(1.0)).add(poolR.mul(u.flare.y.mul(0.6).add(1.0)))
-        .mul(rise).mul(back);
-    const warm = u.heat.mul(0.6).add(1.0);
-    // A thin line of warm light along the far waterline: the floor reads as a plane going back
-    // into the dark (the water mirrors it, so it is one line, not a seam).
-    const line = exp(abs(up).mul(-48.0)).mul(back);
-    return vec3(0.0006, 0.0005, 0.0005)
-        .add(u.glow.mul(haze).mul(0.0065).mul(warm))
-        .add(u.glow.mul(vec3(1.0, 0.8, 0.6)).mul(line).mul(0.007).mul(warm))
-        .add(u.glow.mul(vec3(1.0, 0.72, 0.5)).mul(pools).mul(0.0085).mul(warm))
+    const altitude = abs(up);
+    const d = abs(side).sub(u.sky.z);
+    const source = exp(d.mul(d).mul(-170.0));
+    const haze = exp(altitude.mul(-22.0)).mul(source.mul(0.052).add(0.004));
+    const beacon = exp(d.mul(d).mul(-2100.0));
+    const line = exp(altitude.mul(-340.0)).mul(source.mul(0.29).add(beacon.mul(1.38)).add(0.011))
+        .add(beacon.mul(exp(altitude.mul(-48.0))).mul(0.16));
+    const warm = u.glow.mul(vec3(1.0, 0.63, 0.38)).mul(haze.add(line));
+    return vec3(0.00055, 0.00069, 0.0022)
+        .add(warm.mul(back).mul(u.heat.mul(0.65).add(1.0)))
         .mul(u.emit.mul(0.8).add(0.2));
 }
 
+// Strands of light hang in the dark like folds of shot silk. Stretch the noise in
+// angular space so the threads fan out over the horizon as the camera moves.
+function curtains(u, dir, detail) {
+    const h = max(0, dir.y);
+    const x = dir.x.div(max(0.35, dir.z.negate()));
+    const t = u.time;
+    const axis = x.add(h.mul(u.sky.x)).add(sin(x.mul(7).add(t.mul(0.087))).mul(h).mul(0.24));
+    const st = vec2(axis.mul(0.81).add(t.mul(0.006)), h.mul(0.44).sub(t.mul(0.003)));
+    const folds = u.noise(st);
+    const warp = axis.add(folds.g.sub(0.5).mul(0.086));
+    const thread = u.noise(vec2(warp.mul(2.5), h.mul(0.65).add(t.mul(0.005))));
+    const wisp = detail ? u.noise(vec2(warp.mul(8), h.add(t.mul(0.005)))).r : thread.b;
+    const fine = smoothstep(0.42, 0.86, thread.r.mul(0.75).add(wisp.mul(0.25)));
+    const veil = smoothstep(0.035, 0.32, abs(x)).mul(smoothstep(0, 0.12, h))
+        .mul(folds.r.mul(0.75).add(0.25)).mul(fine.mul(0.64).add(0.32));
+    const low = exp(h.mul(-10.0)).mul(smoothstep(0, 0.035, h));
+    const shafts = smoothstep(0.1, 0.25, abs(x)).mul(low).mul(fine.mul(0.78).add(0.08));
+    return u.silk.mul(veil).mul(u.sky.y)
+        .add(u.glow.mul(shafts).mul(0.07)).mul(u.emit);
+}
+
 /** The backdrop: an inside-out sphere wearing hallSky. */
-export function createBackdrop(u) {
+export function createBackdrop(u, detail = true) {
     const geometry = new THREE.SphereGeometry(300, 32, 16);
     const material = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false });
     material.name = 'ChiralGoldBackdrop';
     material.fog = false;
-    material.colorNode = hallSky(u, normalize(positionWorld.sub(cameraPosition)));
-    return cgPart('ChiralGoldBackdrop', geometry, material, -30, true);
+    const dir = normalize(positionWorld.sub(cameraPosition));
+    material.colorNode = hallSky(u, dir).add(curtains(u, dir, detail));
+    return cgPart('ChiralGoldBackdrop', geometry, material, 8, true);
 }
 
 /**
@@ -194,7 +209,7 @@ export function createShafts(u) {
             .mul(haze.mul(0.9).add(0.35))
             .mul(along)
             .mul(power)
-            .mul(0.045)
+            .mul(0.029)
             .mul(u.emit);
     })();
     const part = cgPart('ChiralGoldShafts', geometry, material, 24, false);
@@ -224,13 +239,29 @@ export function createMotes(u, count) {
     const loose = a.x.sub(0.5).mul(2.0 * MOTES.spanX);
     const near = a.x.sub(0.5).sign().mul(u.helixX).add(a.x.mul(37.0).fract().sub(0.5).mul(7.0));
     const x0 = mix(loose, near, smoothstep(0.45, 0.55, a.w.mul(13.0).fract()));
-    const rise = a.w.mul(0.11).add(0.035);
+    const rise = a.w.mul(0.122).add(0.041);
+    const drift = sin(a.y.mul(19).add(t.mul(0.18))).mul(u.sky.w);
     const yy = fract(a.y.add(t.mul(rise).div(MOTES.spanY)));
-    const centre = vec3(
-        x0.add(sin(t.mul(0.13).add(a.w.mul(40.0))).mul(0.45)).add(sin(t.mul(0.071).add(a.y.mul(20.0))).mul(0.35)),
+    const free = vec3(
+        x0.add(sin(t.mul(0.13).add(a.w.mul(40.0))).mul(0.45)).add(drift.mul(0.33))
+            .add(sin(t.mul(0.071).add(a.y.mul(20.0))).mul(0.35)),
         yy.mul(MOTES.spanY).add(0.05),
         mix(float(MOTES.zFar), float(MOTES.zNear), a.z).add(cos(t.mul(0.11).add(a.x.mul(30.0))).mul(0.5)),
     );
+    // Periodically draw the farthest dust into two long, twisting currents.
+    // The ribbons separate and dissolve at different points in each alloy.
+    const braid = float(1).sub(smoothstep(0.18, 0.26, a.z));
+    const across = a.x.mul(2).sub(1);
+    const turn = across.mul(6.6).add(t.mul(0.172)).add(a.w.mul(2));
+    const flow = vec3(
+        across.mul(u.helixX.mul(2.35)).add(drift.mul(0.76)),
+        sin(turn).mul(1.76).add(sin(across.mul(2.4).sub(t.mul(0.11))).mul(1.42))
+            .add(a.y.sub(0.5).mul(1.8))
+            .add(4.7),
+        cos(turn).mul(1.6).sub(5.2),
+    );
+    const gather = smoothstep(-0.74, 0.6, sin(t.mul(0.18).sub(0.85))).mul(braid).mul(u.sky.w);
+    const centre = mix(free, flow, gather);
     const clip = cgClip(centre);
     const half = u.viewport.mul(0.5);
     const pxPerMetre = u.viewport.y.mul(u.lens).div(max(clip.w, 0.4));
@@ -240,8 +271,12 @@ export function createMotes(u, count) {
         abs(clip.w.sub(STAGE.camera.z)).div(max(clip.w, 0.8)).mul(u.viewport.y.mul(0.0105)),
         u.viewport.y.mul(0.024),
     );
-    const radius = max(sharp, 0.9).add(blur);
-    const spread = sharp.mul(sharp).div(radius.mul(radius)).mul(1.0).add(0.015);
+    // Only the nearest motes open into large bokeh. Distant flecks stay in focus.
+    const soft = smoothstep(0.65, 0.96, a.z);
+    const disk = blur.mul(soft.mul(1.45).add(0.09));
+    const grain = sharp.mul(0.72).add(gather.mul(0.33));
+    const radius = max(grain, 1.05).add(disk);
+    const spread = grain.mul(grain).div(radius.mul(radius)).mul(1.4).add(0.007);
     const visible = smoothstep(0.0, 0.05, yy).mul(float(1.0).sub(smoothstep(0.9, 1.0, yy)));
     material.vertexNode = vec4(
         clip.xy.add(positionGeometry.xy.mul(2.0).mul(radius).div(half).mul(clip.w)),
@@ -253,7 +288,7 @@ export function createMotes(u, count) {
     const toTower = abs(abs(centre.x).sub(u.helixX));
     // (The dust fills the whole frame: it takes only a little of the heat, or a long chain would
     // lift the hall's dark to a haze.)
-    const lit = exp(toTower.mul(toTower).mul(-0.07)).mul(1.5).add(0.22)
+    const lit = exp(toTower.mul(toTower).mul(-0.07)).mul(1.25).add(0.14).add(gather.mul(0.67))
         .mul(u.heat.mul(0.3).add(1.0).add(u.flare.x.add(u.flare.y).mul(0.1)));
     const tint = mix(u.glow, vec3(1.0, 0.86, 0.6), a.z.mul(7.0).fract().mul(0.6));
     const vLight = varying(
@@ -262,12 +297,12 @@ export function createMotes(u, count) {
             .mul(u.audio.z.mul(0.6).add(1.0)),
         'cgMote',
     );
-    const vSoft = varying(min(blur.div(max(sharp, 0.9)), 6.0), 'cgMoteSoft');
+    const vSoft = varying(min(disk.div(max(grain, 0.9)), 6.0), 'cgMoteSoft');
     material.colorNode = Fn(() => {
         const r = length(uv().sub(0.5)).mul(2.0);
         // In focus: a soft point. Out of focus: a flat disc with a brighter rim.
         const point = exp(r.mul(r).mul(-3.5));
-        const disc = float(1.0).sub(smoothstep(0.82, 1.0, r)).mul(smoothstep(0.35, 0.95, r).mul(0.45).add(0.75));
+        const disc = float(1.0).sub(smoothstep(0.64, 1.0, r)).mul(smoothstep(0.42, 0.89, r).mul(0.44).add(0.66));
         const shape = mix(point, disc, smoothstep(0.6, 2.2, vSoft));
         return vec4(vLight.mul(shape), 0.0);
     })();
