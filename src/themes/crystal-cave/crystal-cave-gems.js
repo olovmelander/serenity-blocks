@@ -369,7 +369,7 @@ export function createGemField({
         const toSide = min(local.x.sub(inset), float(1).sub(local.x).sub(inset)).div(float(1).sub(inset.mul(2)).max(0.001))
             .mul(faceWidth);
         const toShoulder = mix(float(1).sub(local.y), local.y.mul(shape.x.mul(1.4)), vFace.z).mul(size.y);
-        const hair = max(distance.mul(0.0019), girth.mul(0.01));
+        const hair = max(distance.mul(0.00125), girth.mul(0.007));
         const edge = float(1).sub(smoothstep(hair.mul(0.35), hair, min(toSide, toShoulder))).toVar();
 
         // Reflection off the facet.
@@ -388,7 +388,7 @@ export function createGemField({
         // coloured while the earliest quartz at the foot transmits a cooler, milkier light.
         const height = clamp(origin.y.div(shape.x.add(1)), 0, 1).toVar();
         const body = mix(vec3(1), tint, smoothstep(0.10, 0.83, height).mul(0.22).add(0.73)).toVar();
-        const fire = mix(tint, vec3(1), 0.12).toVar();
+        const fire = mix(tint, vec3(1), 0.085).toVar();
         // The carpet of small points glows less than the stones of size: in the rock they read
         // as glinting mineral, not as lamps (a third of the light at the smallest).
         const small = float(1).sub(smoothstep(0.2, 0.75, girth)).toVar();
@@ -399,7 +399,8 @@ export function createGemField({
         // pulse still rings is carried beside it (vLook.w, kept on the same start and decay), so
         // a wave on its way never puts out a stone that is still ringing.
         const ring = vPulse.y.mul(exp(age.mul(-PULSE_DECAY))).mul(step(vPulse.x, u.time)).toVar();
-        const pulse = ring.add(vLook.w.mul(exp(min(vPulse.x.sub(u.time), 4).mul(PULSE_DECAY)))).toVar();
+        const pulse = ring.add(vLook.w.mul(exp(min(vPulse.x.sub(u.time), 4).mul(PULSE_DECAY))))
+            .mul(u.flashScale.mul(0.7).add(0.3)).toVar();
         const crest = age.mul(1.9).toVar();
         const breath = cos(u.time.mul(0.55).add(seed.mul(TAU))).mul(0.14).add(0.86).toVar();
 
@@ -426,8 +427,8 @@ export function createGemField({
             const filament = exp(miss.mul(-FILAMENT)).mul(chord);
             const middle = start.add(run.mul(reach.mul(0.5)));
             const halo = exp(dot(middle.xz, middle.xz).mul(-2.2)).mul(reach.div(girth)).mul(0.022);
-            return filament.mul(root.add(idle).mul(breath).mul(glow).mul(2.12)
-                .add(band.mul(ring).mul(9))
+            return filament.mul(root.add(idle).mul(breath).mul(glow).mul(1.65)
+                .add(band.mul(ring).mul(7).mul(u.flashScale))
                 .add(pulse.mul(2.6))
                 .add(hum.mul(glow).mul(2.2)))
                 .add(halo.mul(glow.add(pulse.mul(2))));
@@ -445,6 +446,19 @@ export function createGemField({
             const half = pow(body, vec3(min(span, 1.7).mul(0.5)));
             radiance.addAssign(through.mul(half).mul(fire).mul(gather(point, step3, hit.w)));
             if (bounce === 0) {
+                // Seen through the entrance face, the far bevel projects a different
+                // slanted window on each facet. Keep this cut even on single-bounce glass.
+                const back = point.add(step3.mul(hit.w)).toVar();
+                const cut = back.x.mul(0.42).sub(back.z.mul(0.27)).add(back.y.mul(1.36)).add(seed.mul(3.9));
+                const ridge = abs(fract(cut).sub(0.5)).toVar();
+                const blur = clamp(fwidth(cut), 0.004, 0.16);
+                const blade = float(1).sub(smoothstep(0.0, blur.add(0.014), ridge));
+                const window = float(1).sub(smoothstep(0.015, 0.33, ridge)).mul(smoothstep(0.14, 0.97, height));
+                const rimTint = mix(fire, u.sheetTint, 0.32);
+                const slice = light.shaftSlice(vWorld).toVar();
+                const lit = slice.mul(1.33).add(0.37).add(pulse.mul(0.38)).mul(float(1).sub(small.mul(0.82)));
+                radiance.addAssign(half.mul(rimTint).mul(window.mul(0.54).add(blade.mul(0.43))).mul(lit));
+                through.mulAssign(mix(vec3(1), body.mul(0.56), smoothstep(0.22, 0.49, ridge).mul(0.56)));
                 // The far facets' edges, seen through the clear body: fine lines of caught light.
                 const gap = exitEdgeGap(point, step3, shape, hit.w);
                 const line = float(1).sub(smoothstep(hair.mul(0.45), hair.mul(1.5), gap));
@@ -468,8 +482,8 @@ export function createGemField({
                 const width = amethyst.mul(0.023).add(0.024).add(clamp(fwidth(layers), 0.005, 0.10));
                 const border = float(1).sub(smoothstep(0, width, phase));
                 const cloudy = float(1).sub(smoothstep(0, 0.22, phase));
-                const veil = border.mul(amethyst.mul(0.17).add(0.16)).add(cloudy.mul(0.12))
-                    .mul(smoothstep(0.40, 0.65, patch))
+                const veil = border.mul(amethyst.mul(0.22).add(0.34)).add(cloudy.mul(0.21))
+                    .mul(smoothstep(0.32, 0.60, patch))
                     .mul(float(1).sub(small.mul(0.9)));
                 radiance.addAssign(through.mul(mix(tint, vec3(0.82, 0.9, 1), 0.32)).mul(veil)
                     .mul(glow.mul(0.63).add(pulse.mul(0.85)).add(0.17)));
@@ -488,7 +502,7 @@ export function createGemField({
                 const filmPhase = dot(heading, normalize(crack.div(size))).mul(1.6).add(film.mul(1.3));
                 const spectrum = cos(vec3(0, 0.33, 0.67).add(filmPhase).mul(TAU)).mul(0.5).add(0.5);
                 radiance.addAssign(through.mul(spectrum).mul(present)
-                    .mul(glow.mul(0.16).add(pulse.mul(0.5)).add(0.07)));
+                    .mul(glow.mul(0.33).add(pulse.mul(0.5)).add(0.09)));
 
                 // Fluid trapped along a healed plane leaves feather-like traces. Sample at
                 // the ray/plane crossing: inclusions seen through neighbouring faces shift
@@ -502,6 +516,19 @@ export function createGemField({
                 const pearl = mix(fire, vec3(0.76, 0.89, 1.0), 0.53);
                 radiance.addAssign(pearl.mul(through).mul(pocket).mul(threads.mul(0.48).add(0.046))
                     .mul(glow.mul(0.61).add(0.22)));
+                // Rutile needles and flecks lie on a second plane, halfway through
+                // the refracted chord. They taper to nothing below one pixel.
+                const foil = texture(light.noise, vec2(
+                    sample.x.add(sample.z.mul(0.7)).mul(0.37),
+                    sample.y.mul(0.74).add(sample.x.mul(0.14)),
+                ).add(seed.mul(4.7))).toVar();
+                const dust = smoothstep(0.69, 0.97, foil.b);
+                const hairline = abs(foil.g.sub(0.53));
+                const silk = float(1).sub(smoothstep(0.004, 0.026, hairline)).mul(smoothstep(0.46, 0.71, foil.a));
+                const veilLight = light.shaftSlice(vWorld).mul(1.4).add(pulse).add(0.31);
+                radiance.addAssign(pearl.mul(through).mul(silk.mul(0.53).add(dust.mul(1.8)))
+                    .mul(veilLight).mul(float(1).sub(small))
+                    .mul(smoothstep(0.1, 0.42, span)));
             }
 
             through.mulAssign(pow(body, vec3(min(span, 1.7))));
@@ -567,7 +594,19 @@ export function createGemField({
             .add(fire.mul(glow.mul(0.42).add(pulse.mul(0.5)))));
         const worldNormal = rotate(facet, vQuat);
         const skyFace = max(dot(worldNormal, vec3(-0.42, 0.78, -0.46)), 0).toVar();
-        const stone = mix(radiance.mul(skyFace.mul(0.35).add(0.77)), frosted, milk);
+        // Different absorption down and across the long axis (pleochroism).
+        // A pale cap, a darker middle and a luminous foot separate overlapping spears.
+        const crossLight = dot(worldNormal, vec3(-0.84, 0.23, 0.48)).mul(0.5).add(0.5);
+        const cap = smoothstep(0.48, 1, height);
+        const rimColour = mix(tint, u.sheetTint, crossLight.mul(0.42));
+        const depthTint = mix(
+            vec3(0.32, 0.38, 0.61).add(rimColour.mul(0.29)),
+            vec3(1.24),
+            crossLight.mul(0.53).add(cap.mul(0.47)),
+        );
+        const rootGlow = exp(height.sub(0.22).pow2().mul(-19)).mul(glow).mul(0.32);
+        const stone = mix(radiance.mul(depthTint).mul(skyFace.mul(0.54).add(0.78)), frosted, milk)
+            .add(rimColour.mul(rootGlow).mul(breath));
 
         // Crisp glints: a facet that mirrors the skylight (or the far heart) flashes whole,
         // so facets flicker on and off as the view drifts.
@@ -580,9 +619,13 @@ export function createGemField({
         // reflection along its ridge. The termination retains the sharper mirror flash.
         const polish = mix(tint, u.skyTint, 0.62).mul(skyFace).mul(u.skyLevel)
             .mul(edge.mul(0.24).add(pow(toSky, 18).mul(0.43)));
-        const surface = mirrored.mul(fresnelIn.mul(2.4).add(edge.mul(0.3))).add(polish)
-            .add(glintLight.mul(fresnelIn.mul(3).add(0.15)))
-            .add(fire.mul(edge).mul(glow.mul(0.07).add(pulse.mul(0.9))));
+        const facetSky = mix(rimColour, u.skyTint, 0.23).mul(vFace.z).mul(cap)
+            .mul(crossLight.pow2().mul(0.43).add(0.012))
+            .mul(u.skyLevel.mul(0.65).add(0.35))
+            .mul(smoothstep(0.42, 1, local.y).mul(2).add(0.38));
+        const surface = mirrored.mul(fresnelIn.mul(2.4).add(edge.mul(0.3))).add(polish).add(facetSky)
+            .add(glintLight.mul(fresnelIn.mul(2.4).add(0.14)).mul(u.flashScale))
+            .add(fire.mul(edge).mul(glow.mul(0.16).add(pulse.mul(0.75)).add(cap.mul(0.35))));
         const colour = stone.mul(float(1).sub(fresnelIn)).mul(mix(float(1), float(0.6), small)).add(surface);
         return vec4(light.haze(colour, distance, vWorld.y), 1);
     });

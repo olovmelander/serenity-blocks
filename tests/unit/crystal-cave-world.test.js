@@ -71,12 +71,12 @@ describe('Crystal Cave gem geometry and records', () => {
             a.fromBufferAttribute(position, index);
             b.fromBufferAttribute(position, index + 1);
             c.fromBufferAttribute(position, index + 2);
-            [a, b, c].forEach((point) => {
+            for (const point of [a, b, c]) {
                 if (point.y === 2) {
                     apexes += 1;
                     point.y = 1.6;
                 }
-            });
+            }
             normal.copy(b).sub(a).cross(c.clone().sub(a)).normalize();
             // The face's own direction (cos, sin of its side) points the same way.
             const outward = new THREE.Vector3(face.getX(index), 0, face.getY(index));
@@ -97,8 +97,22 @@ describe('Crystal Cave gem geometry and records', () => {
     it('packs a crystal record into its sixteen floats', () => {
         const target = new Float32Array(GEM_STRIDE * 2);
         packCrystal(target, 1, {
-            x: 1, y: 2, z: 3, qx: 0, qy: 0, qz: 0, qw: 1, radius: 2, depth: 1.5, height: 8, tip: 2, apexX: 0.1, apexZ: -0.2,
-            family: 3, glow: 1.2, seed: 0.5,
+            x: 1,
+            y: 2,
+            z: 3,
+            qx: 0,
+            qy: 0,
+            qz: 0,
+            qw: 1,
+            radius: 2,
+            depth: 1.5,
+            height: 8,
+            tip: 2,
+            apexX: 0.1,
+            apexZ: -0.2,
+            family: 3,
+            glow: 1.2,
+            seed: 0.5,
         });
         expect([...target.slice(0, GEM_STRIDE)]).toEqual(new Array(GEM_STRIDE).fill(0));
         const record = [...target.slice(GEM_STRIDE)].map((value) => Math.round(value * 1000) / 1000);
@@ -252,10 +266,86 @@ describe('Crystal Cave world', () => {
             for (const time of [0, 7, 31, 120]) {
                 world.update(time, 0.016, null, { x: 1, y: -1 });
                 expect(camera.position.toArray()).toEqual([0, 4, 30]);
+                expect(world.light.uniforms.motion.value).toBe(0);
+                expect(world.light.uniforms.sheet.value.equals(new THREE.Vector4(0, 0.84, 0.21, -3.4))).toBe(true);
             }
         } finally {
             vi.unstubAllGlobals();
         }
+    });
+
+    it('sweeps the banks during the opening palette and honours a live change to Reduce flashing', () => {
+        const { world } = build('High');
+        const u = world.light.uniforms;
+        const director = new CrystalCaveReactions();
+        world.update(0, 0, director);
+        const first = u.sheet.value.clone();
+        const tint = u.sheetTint.value.clone();
+        world.update(17, 0.05, director);
+        expect(world.veinPhase()).toBe(0);
+        expect(world.hourPhase()).toBe(0);
+        expect(u.sheet.value.equals(first)).toBe(false);
+        expect(u.sheetTint.value.equals(tint)).toBe(false);
+        expect(u.sheetTint.value.equals(world.light.familyColors[1])).toBe(true);
+        const settings = { reduceFlashing: false };
+        vi.stubGlobal('window', { settings, matchMedia: () => ({ matches: false }) });
+        try {
+            director.onPerfectClear();
+            play(world, director, 0.1);
+            const full = u.flash.value;
+            settings.reduceFlashing = true;
+            world.update(world.time, 0, director);
+            expect(u.flashScale.value).toBeLessThan(0.1);
+            expect(u.flash.value).toBeCloseTo(full * u.flashScale.value, 5);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('centres both perfect-clear figures in the available strips and clears the live score', () => {
+        const { world, camera } = build('High');
+        const rect = {
+            x0: 0.4, x1: 0.6, y0: 0.2, y1: 0.88, scoreBottom: 0.55,
+        };
+        world.setBoard(rect);
+        const { stage } = world;
+        for (const side of [-1, 1]) {
+            const span = world.bankSpan(side, 'crown');
+            const root = world.crownRoot(side, span, new THREE.Vector3());
+            const top = root.addScaledVector(stage.right, side * span * 0.5)
+                .addScaledVector(stage.up, span * 1.05).project(camera);
+            expect(top.x).toBeCloseTo(side * 0.6, 5);
+            expect((1 - top.y) / 2).toBeGreaterThan(side > 0 ? rect.scoreBottom : 0);
+        }
+        world.setBoard(null);
+        expect(stage.scoreBottom).toBe(0);
+    });
+
+    it('gives each clear and twist a different cut and cancels a late coronation on game over', () => {
+        const { world } = build('Minimal');
+        const director = new CrystalCaveReactions();
+        const fire = vi.spyOn(world.effects, 'caustic');
+        const cuts = new Set();
+        for (const lines of [1, 2, 3, 4]) {
+            director.onLineClear(lines);
+            play(world, director, 0.05);
+            cuts.add(fire.mock.lastCall[2]);
+        }
+        for (const lineCount of [0, 2]) {
+            director.onTwist({ lineCount });
+            play(world, director, 0.05);
+            cuts.add(fire.mock.lastCall[2]);
+        }
+        expect(cuts.size).toBe(6);
+        director.onPerfectClear();
+        play(world, director, 0.05);
+        expect(fire.mock.lastCall[2]).toBe('crown');
+        expect(world.actions.filter((a) => a.active && a.kind === 'corona')).toHaveLength(2);
+        const spiral = vi.spyOn(world.effects, 'spiral');
+        director.onGameOver();
+        play(world, director, 1);
+        expect(fire.mock.lastCall[2]).toBe('farewell');
+        expect(spiral).not.toHaveBeenCalled();
     });
 
     it('draws crystals nearest first so hidden stones are rejected by depth', () => {
@@ -525,7 +615,7 @@ describe('Crystal Cave world', () => {
         const { scene, world } = build('High');
         const marker = new THREE.Object3D();
         scene.add(marker);
-        const geometry = world.assets.geometry;
+        const { geometry } = world.assets;
         world.dispose();
         expect(scene.children).toEqual([marker]);
         // The cavern belongs to the asset pack, not to the world.

@@ -267,6 +267,7 @@ export class CrystalCaveWorld {
                 z: this.tipOf[index].z,
                 size: crystal.radius,
                 family: crystal.family,
+                axis: this.tipOf[index].clone().sub(this.body[index]).normalize(),
             }));
 
         // The lattice: a tree over the big tips grown outward from the player (Prim),
@@ -500,15 +501,37 @@ export class CrystalCaveWorld {
         }
     }
 
+    /** Reserve the space under the score for the right rosette on short screens. */
+    bankSpan(side, pattern) {
+        const { board, tanH, tanV } = this.stage;
+        const outside = side < 0 ? board.x0 : 1 - board.x1;
+        if (outside < 0.045) return 0;
+        const clearance = board.y1 - this.stage.scoreBottom - 0.05;
+        let limit = 12.6;
+        if (pattern === 'crown' && side > 0 && this.stage.scoreBottom > 0) {
+            limit = CRYSTAL_CAVE_STAGE_DEPTH * 2 * tanV * clamp(clearance, 0.2, 0.63);
+        }
+        return Math.min(limit, outside * CRYSTAL_CAVE_STAGE_DEPTH * 2 * tanH * 0.9);
+    }
+
+    crownRoot(side, span, target) {
+        const { stage } = this;
+        const strip = side < 0 ? stage.board.x0 : 1 - stage.board.x1;
+        const margin = 0.5 * (strip - span / (2 * stage.tanH * CRYSTAL_CAVE_STAGE_DEPTH));
+        return stage.edge(side, 0.015, CRYSTAL_CAVE_STAGE_DEPTH, target, -margin);
+    }
+
     /** Fit a shaft or splay to the visible strip beside this card, including portrait. */
     bankCaustic(side, row, pattern, strength, hue, reach = 1) {
         const { stage } = this;
-        const outside = side < 0 ? stage.board.x0 : 1 - stage.board.x1;
-        if (outside < 0.045) return;
         const depth = CRYSTAL_CAVE_STAGE_DEPTH;
-        const span = Math.min(11, outside * depth * 2 * stage.tanH * 0.92) * reach;
-        const height = pattern === 'drop' ? 2.6 + strength * 4 : Math.min(span, depth * stage.tanV * 0.9);
-        const root = stage.edge(side, row, depth, this.pointB);
+        const span = this.bankSpan(side, pattern) * reach;
+        if (!span) return;
+        const wheel = pattern === 'spin' || pattern === 'mini' || pattern === 'crown';
+        let height = wheel ? span : Math.min(Math.max(span, 5), depth * stage.tanV);
+        if (pattern === 'drop') height = 2.6 + strength * 4;
+        const root = pattern === 'crown' ? this.crownRoot(side, span, this.pointB)
+            : stage.edge(side, row, depth, this.pointB);
         this.effects.caustic(root, side, pattern, span, height, strength, this.time, hue);
     }
 
@@ -579,7 +602,7 @@ export class CrystalCaveWorld {
             for (const side of [-1, 1]) {
                 const edge = stage.edge(side, cue.row, CRYSTAL_CAVE_STAGE_DEPTH, this.pointA);
                 const hue = this.fanHue + deep * 0.17 + side * 0.04;
-                const reach = Math.min(1.04, 0.57 + cue.lines * 0.1 + deep * 0.06);
+                const reach = Math.min(1, 0.55 + cue.lines * 0.11 + deep * 0.055);
                 this.bankCaustic(side, cue.row, CLEAR_CAUSTIC[cue.lines], cue.strength, hue, reach);
                 this.burst(
                     edge,
@@ -589,7 +612,7 @@ export class CrystalCaveWorld {
                     { push: side * (4.5 + deep), strength: 1 },
                 );
                 if (cue.lines >= 4) {
-                    this.schedule(0.36, 'fan', side, clamp(cue.row + 0.085, 0, 1), cue.strength * 0.52);
+                    this.schedule(0.39, 'fan', side, clamp(cue.row + 0.075, 0, 1), cue.strength * 0.64);
                 }
             }
         } else if (cue.type === 'grow') {
@@ -637,15 +660,26 @@ export class CrystalCaveWorld {
             // A full wheel for a twist that cleared, a small turn of light for one that did not.
             const scale = clamp(cue.strength / 0.8, 0.35, 1.5);
             const outside = cue.side < 0 ? stage.board.x0 : 1 - stage.board.x1;
-            const inset = -outside * 0.29;
+            const mini = cue.strength < 0.6;
+            const reach = mini ? 0.39 : 0.57;
+            const span = this.bankSpan(cue.side, 'spin') * reach;
+            const inset = -span / (4 * stage.tanH * CRYSTAL_CAVE_STAGE_DEPTH);
             const edge = stage.edge(cue.side, clamp(cue.row, 0.20, 0.78), CRYSTAL_CAVE_STAGE_DEPTH, this.pointA, inset);
             const radius = Math.min(2.2, outside * stage.tanH * CRYSTAL_CAVE_STAGE_DEPTH * 0.40) * scale;
             const tint = this.tintHold.copy(this.familyTint(cue.family));
-            effects.spiral(edge, radius, cue.side, tint, cue.strength < 0.6);
+            effects.spiral(edge, radius, cue.side, tint, mini);
             effects.spark(SPARK_KIND.flare, edge, this.pointC.set(0, 0, 0), tint, {
                 life: 0.9, size: 2.1 * scale, star: 1,
             });
             this.pool.ring(edge.x, edge.z - 2, this.time, 0.8 * scale, tint);
+            this.bankCaustic(
+                cue.side,
+                clamp(cue.row, 0.2, 0.78),
+                mini ? 'mini' : 'spin',
+                cue.strength,
+                cue.family / FAMILIES,
+                reach,
+            );
         } else if (cue.type === 'release') {
             // The chain broke: its lattice lets go link by link (holdLattice).
             this.releasedAt = this.time;
@@ -655,6 +689,7 @@ export class CrystalCaveWorld {
             // of it, and in every mineral's colour, for each difficult clear in a row. It leaves
             // the shaft where the shaft is seen, between the water and the vault.
             const run = Math.max(1, cue.count);
+            for (const side of [-1, 1]) this.bankCaustic(side, 0.29, 'skyfall', cue.strength, 0.53 + run * 0.06);
             const count = Math.round(8 + cue.strength * 6 + run * 4);
             for (let index = 0; index < count; index += 1) {
                 this.skyAt(this.poolLevel + 2 + this.random() * 24, this.pointA);
@@ -678,7 +713,10 @@ export class CrystalCaveWorld {
                 this.gems.pulse(link.to, this.time + 0.2 + index * 0.03, 0.8 + run * 0.1, this.time);
             });
         } else if (cue.type === 'crown') {
-            for (const side of [-1, 1]) this.bankCaustic(side, 0.15, 'crown', 1.3, 0.07 + side * 0.04);
+            for (const side of [-1, 1]) {
+                this.bankCaustic(side, 0.015, 'crown', 1.35, 0.07 + side * 0.04);
+                this.schedule(0.57, 'corona', side);
+            }
             // A perfect clear: every grown crystal rings in turn, nearest the board first, and
             // every stone the lattice links rings with them.
             let order = 0;
@@ -699,6 +737,7 @@ export class CrystalCaveWorld {
             this.pointA.copy(this.heartTip);
             this.burst(this.pointA, Math.round(16 + cue.strength * 22), 7, tint, { gravity: 2.5, rise: 1.4 });
         } else if (cue.type === 'levelChimes') {
+            for (const side of [-1, 1]) this.bankCaustic(side, 0.12, 'chimes', 0.85, this.level * 0.2);
             for (let family = 0; family < FAMILIES; family += 1) {
                 this.schedule(0.14 + family * 0.21, 'chord', (this.level + family) % FAMILIES, (this.level + family) % 2);
             }
@@ -706,6 +745,7 @@ export class CrystalCaveWorld {
             // A pending shower or a comet arrival would relight the banks after the game ended.
             this.actions.forEach((action) => { action.active = false; });
             this.effects.settle();
+            for (const side of [-1, 1]) this.bankCaustic(side, 0.28, 'farewell', 0.47, 0.53);
             this.sites.forEach((site) => { site.target = 0; });
             this.linksHeld = 0;
             this.latticePeak = 0;
@@ -722,7 +762,19 @@ export class CrystalCaveWorld {
         } else if (action.kind === 'ring') {
             this.pool.ring(action.a, action.b, this.time, action.c, this.tintScratch.setRGB(0.55, 1, 0.94));
         } else if (action.kind === 'fan') {
-            this.bankCaustic(action.a, action.b, 'triple', action.c, this.fanHue + 0.14, 0.82);
+            this.bankCaustic(action.a, action.b, 'double', action.c, this.fanHue + 0.14, 0.87);
+        } else if (action.kind === 'corona') {
+            const side = action.a;
+            const span = this.bankSpan(side, 'crown');
+            if (!span) return;
+            const centre = this.crownRoot(side, span, this.pointA);
+            centre.addScaledVector(this.stage.right, side * span * 0.5).addScaledVector(this.stage.up, span * 0.54);
+            const tint = this.tintHold.setRGB(1, 0.78, 0.38);
+            this.effects.spiral(centre, span * 0.37, side, tint, false);
+            this.effects.spark(SPARK_KIND.flare, centre, this.pointC.set(0, 0, 0), tint, {
+                life: 1.7, size: span * 0.47, strength: 0.83, star: 1,
+            });
+            this.pool.ring(centre.x, centre.z - 2, this.time, 0.91, tint);
         } else if (action.kind === 'shower') {
             this.shower(action.a);
         } else if (action.kind === 'sprout') {
@@ -854,12 +906,26 @@ export class CrystalCaveWorld {
         // sparks stop shimmering.
         this.motionState ??= {};
         const motion = easedMotion(this.motionState, dt);
-        this.shards.motion.value = motion;
         this.effects?.setFlicker?.(motion);
         const u = this.light.uniforms;
         u.time.value = time;
+        u.motion.value = motion;
+        u.flashScale.value = flashScale();
         const hour = this.applyHour(time, dt);
         this.applyVein(time, dt);
+        // Independently of the hour and vein, a sloping band of light catches the
+        // hanging stones, then the banks and finally the pool. Let its hue crossfade
+        // between minerals without changing the pieces or their family assignments.
+        const turn = Math.max(0, time) / 17;
+        const source = Math.floor(turn) % FAMILIES;
+        u.sheetTint.value.copy(this.light.familyColors[source])
+            .lerp(this.light.familyColors[(source + 1) % FAMILIES], smooth01(turn % 1));
+        u.sheet.value.set(
+            0.53 * Math.cos(time * 0.109) * motion,
+            0.84,
+            0.21,
+            -3.4 + (Math.sin(time * 0.236 - 1.4) * 9 + Math.cos(time * 0.093) * 3) * motion,
+        );
         // This sweep has its own clock, so the same day and vein can illuminate
         // different banks. It moves slowly through the patch, fading before changing bank.
         const passage = (Math.max(time, 0) + 5) / 23;
@@ -888,7 +954,7 @@ export class CrystalCaveWorld {
             heat.warm = smooth01((heat.level - 0.15) / 0.6);
             const { warm, fever } = heat;
             // Momentary flares are frame-wide light: Reduce flashing keeps a trace of them (ADR-0021).
-            const flashes = flashScale();
+            const flashes = u.flashScale.value;
             const skylight = Number.isFinite(frame.skylight) ? frame.skylight : 0;
             u.energy.value = frame.energy;
             u.resonance.value = frame.resonance;

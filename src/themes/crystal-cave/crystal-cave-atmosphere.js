@@ -19,7 +19,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, Loop, atan, clamp, cross, dot, exp, float, getViewPosition, int, length, max, min, screenUV,
+    Fn, Loop, atan, clamp, cross, dot, exp, float, getViewPosition, int, length, max, min, mix, screenUV,
     smoothstep,
     sqrt, texture, uniform, uniformArray, vec2, vec3, vec4,
 } from 'three/tsl';
@@ -31,14 +31,18 @@ export const ATMOSPHERE_LAMPS = 16;
 // light rather than around it: a view ray's nearest point has nearly the same
 // azimuth on an entire half of the shaft. The old polar lookup lit each half evenly.
 export const chimneyLight = Fn(([across, clock]) => {
-    const drift = clock.mul(0.095);
-    const x = across.add(drift.sin().mul(0.065));
+    const drift = clock.mul(0.17);
+    const x = across.add(drift.sin().mul(0.126));
     const slit = (offset, sharpness) => exp(x.sub(offset).pow2().mul(-sharpness));
-    return slit(-0.49, 95).mul(drift.mul(0.7).sin().mul(0.21).add(0.61))
-        .add(slit(-0.12, 46).mul(1.02))
-        .add(slit(0.28, 150).mul(drift.mul(1.4).cos().mul(0.28).add(0.8)))
-        .add(slit(0.56, 70).mul(0.32))
-        .add(0.17);
+    const broken = x.mul(58).add(drift).sin().mul(0.11)
+        .add(0.89);
+    return slit(-0.54, 250).mul(drift.mul(0.7).sin().mul(0.24).add(0.48))
+        .add(slit(-0.19, 26).mul(0.58))
+        .add(slit(-0.24, 450).mul(0.78))
+        .add(slit(0.13, 135).mul(drift.mul(1.4).cos().mul(0.37).add(0.61)))
+        .add(slit(0.51, 56).mul(0.22))
+        .mul(broken)
+        .add(0.095);
 }).setLayout({
     name: 'caveChimneyLight',
     type: 'float',
@@ -164,19 +168,21 @@ export function createCaveAirLight({
         const nearest = O.add(D.mul(max(tc, 0.0))).sub(A.add(S.mul(sc))).toVar();
         const h = length(nearest);
         // The cone: about 1.7 m at the chimney's mouth, wider toward the floor.
-        const sigma = sc.mul(spread).add(1.7).mul(0.46).toVar();
+        const sigma = sc.mul(spread).add(1.3).mul(0.63).toVar();
         const profile = exp(h.mul(h).div(sigma.mul(sigma).mul(-2.0)));
         const width = sigma.div(sinT);
         const visible = smoothstep(-1.4, 1.4, T.sub(tc).div(width)).mul(smoothstep(-1.4, 1.4, tc.div(width)));
         const side = cross(S, D).div(sinT);
-        const across = dot(nearest, side).div(sigma.mul(2.17));
+        const progress = sc.div(span).toVar();
+        const across = dot(nearest, side).div(sigma.mul(2.17)).sub(progress.mul(0.46)).toVar();
         const streak = chimneyLight(across, u.time);
-        const along = smoothstep(0.0, 0.065, sc.div(span)).mul(smoothstep(1.02, 0.61, sc.div(span)))
-            .mul(exp(sc.div(span).mul(-2.6)).mul(0.88).add(0.12));
+        const along = smoothstep(0.0, 0.065, progress).mul(float(1).sub(smoothstep(0.56, 1.02, progress)))
+            .mul(exp(progress.mul(-3.9)).mul(1.52).add(0.065));
         const amount = profile.mul(width).mul(2.5066).mul(visible).mul(streak)
             .mul(along);
         // (The hour above the cave tints it; its strength is the shaft's gain.)
-        return vec3(0.69, 0.86, 1.0).mul(u.skyTint).mul(amount).mul(CRYSTAL_CAVE_AIR.haze * 36 * CRYSTAL_CAVE_AIR.shaft)
+        const scattered = mix(vec3(0.57, 0.84, 1.0), u.sheetTint, smoothstep(0.07, 0.69, progress).mul(0.65));
+        return scattered.mul(u.skyTint).mul(amount).mul(CRYSTAL_CAVE_AIR.haze * 36 * CRYSTAL_CAVE_AIR.shaft)
             .mul(shaftGain);
     };
 
