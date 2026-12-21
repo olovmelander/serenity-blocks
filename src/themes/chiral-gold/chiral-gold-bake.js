@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — the CPU bakes (three-free).
+ * CPU texture bakes without a Three.js dependency.
  *
  * The tileable noise and the studio the gold reflects are pure functions of their seed and size,
  * kept in the shared bake cache. A first visit bakes them in a module Worker

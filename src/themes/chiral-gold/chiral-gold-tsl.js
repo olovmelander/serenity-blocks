@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — shared TSL building blocks.
+ * Shared lighting, uniforms and geometry for the TSL materials.
  *
  * Rules (from the fleet's perf sweeps):
  *  - every helper that is called more than once carries `setLayout`, so it is emitted ONCE as a

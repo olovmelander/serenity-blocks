@@ -59,12 +59,12 @@ reflection paths, event shapes, burst limits, wire alignment and clock seeks.
 
 ### Reproducing the review
 
-Start the playground and use the following paths. Keep the 30 fps cap during checks.
+Open `/playground.html?effect=chiral-gold&maxFps=30&hud=0` and append one of the following options.
 
-- `/playground.html?effect=chiral-gold&maxFps=30&hud=0&t=12` gives the reference view.
+- `&t=12` gives the reference view.
   Use 145, 256, 322 or 450 seconds for rose, white, green and red gold.
-- `/playground.html?effect=chiral-gold&maxFps=30&hud=0&demo=1` runs the 34-second event sequence.
-- `/playground.html?effect=chiral-gold&maxFps=30&hud=0&t=12&event=perfect&eventAge=1.55`
+- `&demo=1` runs the 34-second event sequence.
+- `&t=12&event=perfect&eventAge=1.55`
   shows the wing spread. Use `event=crown` for the late signal.
 - Append `&forceWebGL=1`, `&quality=Minimal` or `&reduced=1` for individual comparisons.
 
@@ -135,21 +135,23 @@ lock lands under its own board, and the hall takes the heat of the longest chain
 
 ## How it is built
 
-| File | Role |
+Each module follows the pattern `chiral-gold-<module>.js` in the theme directory.
+
+| Module | Role |
 | --- | --- |
-| `chiral-gold-core.js` | Three-free constants and maths shared by the choreography, the shaders and the tests: the stage, the towers' curves, slot counts and timings, the alloys, heat for a chain. |
-| `chiral-gold-tsl.js` | Hashes, the baked noise texture, the baked studio, the shared uniforms, the additive material and the instanced quad and strip. |
-| `chiral-gold-helix.js` | The towers: ribbon and wire geometry, the gold, the beads, the core. |
-| `chiral-gold-ring.js` | The great ring: three nested torcs, their comets and their tumble. |
-| `chiral-gold-water.js` | The water: the planar mirror, the swell, rings, the clear's front, the gilding. |
-| `chiral-gold-atmosphere.js` | The dark the hall ends in, the shafts of lit air over the towers, the dust. |
-| `chiral-gold-fx.js` | Sparks, leaf, blades, flares, the four-line braid, the tally. |
-| `chiral-gold-world.js` | Owns the uniforms, the parts, the camera rig and the choreography. Shared with the playground effect, so what is iterated there ships. |
-| `chiral-gold-director.js` | Renderer-free: stages bus events per player and resolves one lock and one clear per frame. |
-| `chiral-gold-composition.js` | Three-free: reads the live card, board and HUD rects, maps board columns and rows onto the screen, and places the towers in the room the cards leave. |
-| `chiral-gold-post.js` | One scene pass, bloom, and one output pass. |
-| `chiral-gold-quality.js` | The content tiers. |
-| `chiral-gold-theme.js` | Lifecycle, renderer selection, settings, layout watch, audio levels, GPU-loss recovery, capture flags. |
+| `core` | Three-free constants and maths shared by the choreography, the shaders and the tests: the stage, the towers' curves, slot counts and timings, the alloys, heat for a chain. |
+| `tsl` | Hashes, the baked noise texture, the baked studio, the shared uniforms, the additive material and the instanced quad and strip. |
+| `helix` | The towers: ribbon and wire geometry, the gold, the beads, the core. |
+| `ring` | The great ring: three nested torcs, their comets and their tumble. |
+| `water` | The water: the planar mirror, the swell, rings, the clear's front, the gilding. |
+| `atmosphere` | The dark the hall ends in, the shafts of lit air over the towers, the dust. |
+| `fx` | Sparks, leaf, blades, flares, the four-line braid, the tally. |
+| `world` | Owns the uniforms, the parts, the camera rig and the choreography. Shared with the playground effect, so what is iterated there ships. |
+| `director` | Renderer-free: stages bus events per player and resolves one lock and one clear per frame. |
+| `composition` | Three-free: reads the live card, board and HUD rects, maps board columns and rows onto the screen, and places the towers in the room the cards leave. |
+| `post` | One scene pass, bloom, and one output pass. |
+| `quality` | The content tiers. |
+| `theme` | Lifecycle, renderer selection, settings, layout watch, audio levels, GPU-loss recovery, capture flags. |
 
 Techniques worth knowing before changing it:
 

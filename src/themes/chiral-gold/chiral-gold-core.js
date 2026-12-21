@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — constants and CPU maths shared by the choreography, the shaders and the tests.
+ * Constants and CPU maths shared by the choreography, shaders and tests.
  * Three-free: the director, the composition and their tests import only this.
  *
  * The hall (metres, y up): still black water at y = 0. Two towers of braided gold stand in it,

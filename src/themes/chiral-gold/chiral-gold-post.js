@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — post stack (TSL RenderPipeline, both WebGPURenderer backends).
+ * Post processing with the TSL RenderPipeline on both WebGPURenderer backends.
  *
  * One scene pass (no MRT: the hall is authored in scene-linear HDR, so a max-channel knee selects
  * what blooms), one bloom chain (Medium and up) and ONE full-screen pass:

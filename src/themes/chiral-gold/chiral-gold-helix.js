@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — the two towers.
+ * Ribbon surfaces, wire cages and travelling lights on the two towers.
  *
  * Each tower is a braid of three broad gold ribbons wound one way round a glowing core, inside a
  * cage of fine wire wound the other way, with beads of gold sliding along the wires. The left

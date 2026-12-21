@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — the black water.
+ * The black water, its reflections and incoming waves.
  *
  * The hall's floor is a sheet of still water over black glass. On the showcase tiers everything
  * that stands in it stands in it twice: a planar reflector() renders the hall from the mirrored

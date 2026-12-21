@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — gameplay effects that are their own geometry.
+ * Instanced gameplay effects and the combo counter.
  *
  *  - Sparks: a locking piece strikes gold. Sparks leave the board at the height it landed, and
  *    most of them fly to the nearer tower, corkscrewing in with that tower's hand, to land as the

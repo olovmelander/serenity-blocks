@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — composition (CPU only, three-free).
+ * Board layout and projection in screen space.
  *
  * The gameplay card stands in the middle of the frame and the picture is built round it:
  *

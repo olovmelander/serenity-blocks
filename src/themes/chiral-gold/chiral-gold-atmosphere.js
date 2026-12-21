@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — the air of the hall.
+ * Backlighting, haze and particles in the hall.
  *
  *  - The dark the hall ends in: black, with a low band of warm air along the far waterline and a
  *    pool of amber standing behind each tower. It is what the water mirrors beyond the gold.

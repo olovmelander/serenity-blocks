@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — the world: the hall, its camera and its choreography.
+ * The hall, its camera and its gameplay choreography.
  *
  * Owns the shared uniforms, every part (backdrop, water, the two towers, the great ring, shafts,
  * motes, leaf, sparks, blades, flares, the braid) and the state gameplay drives. Shared with the

@@ -1,5 +1,5 @@
 /**
- * Chiral Gold — the great ring.
+ * Nested gold arches, filigree and crown ornaments.
  *
  * Behind the towers a ring of gold stands half sunk in the water, arching over the board. It is
  * three open bands nested one inside the next (each a torc: an open ring with a bead on either
