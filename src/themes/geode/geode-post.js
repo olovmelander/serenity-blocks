@@ -210,12 +210,13 @@ export class GeodePost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             const fromHeart = st.sub(this.uHeart).mul(vec2(this.uAspect, 1.0)).toVar();
             const reach = length(fromHeart).toVar();
-            const ring = gdBell(reach.sub(this.uPrism.x).div(0.085)).mul(this.uPrism.y).toVar();
+            const ring = gdBell(reach.sub(this.uPrism.x).div(0.085)).mul(this.uPrism.y)
+                .mul(float(1.0).sub(calm)).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.005).add(this.uKick.mul(0.005)).mul(float(1.0).sub(calm));
+                const fringe = r2.mul(0.002).add(this.uKick.mul(0.0025)).mul(float(1.0).sub(calm));
                 const split = fromCentre.mul(fringe)
-                    .add(fromHeart.div(max(reach, 1e-3)).mul(ring.mul(0.02)).div(vec2(this.uAspect, 1.0)))
+                    .add(fromHeart.div(max(reach, 1e-3)).mul(ring.mul(0.009)).div(vec2(this.uAspect, 1.0)))
                     .toVar();
                 If(fringe.add(ring).greaterThan(2e-4), () => {
                     S.assign(vec3(
@@ -230,8 +231,8 @@ export class GeodePost {
 
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(gdMax3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.22).add(m.mul(0.2))).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            const clipped = S.mul(min(m, float(0.095).add(min(m, 1.0).mul(0.08))).div(m));
+            S.assign(mix(S, clipped, calm));
 
             // The heart's light does not fill the air evenly: the crystals that stand before it
             // comb it into rays, which turn slowly against each other.
@@ -242,6 +243,10 @@ export class GeodePost {
             const a2 = combA.mul(combA);
             const b2 = combB.mul(combB);
             const rays = a2.mul(a2).mul(1.1).add(b2.mul(b2).mul(b2).mul(0.7)).toVar();
+            // A few long, fine shafts escape through the gaps between bright
+            // agate layers. They extend beyond the board when the core is hidden.
+            const comb = sin(ang.mul(21.0).add(this.uRays.y.mul(2.9))).mul(0.5).add(0.5);
+            const narrow = smoothstep(0.76, 1.0, comb).mul(a2);
 
             // ── Bloom and heart shafts ──
             const glare = vec3(0.0).toVar();
@@ -267,19 +272,23 @@ export class GeodePost {
                 }
             }
             // The rays themselves, standing in the dust (every tier: they need no bloom).
-            const stand = exp(reach.mul(-1.5)).mul(float(1.0).sub(exp(reach.mul(-9.0))));
-            glare.addAssign(this.uHeartColor.mul(rays.mul(stand).mul(this.uRays.z)));
-            glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
+            const stand = exp(reach.mul(-3.1)).mul(float(1.0).sub(exp(reach.mul(-9.0))));
+            const shaftsGain = rays.add(narrow.mul(3.8)).mul(stand).mul(this.uRays.z);
+            glare.addAssign(this.uHeartColor.mul(shaftsGain));
+            // Long lances and many lit tips contribute to bloom together.
+            const iris = max(0.32, float(0.84).sub(this.uBloomBoost.mul(1.4)));
+            glare.mulAssign(float(1.0).sub(calm.mul(0.96)).mul(iris));
             const H = S.add(glare);
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure.mul(this.uAirExposure)).mul(float(1.0).add(this.uFlash.mul(0.35)));
             const T = gemFilmic(X).toVar();
-            const L = gdLuma(T);
+            const L = gdLuma(T).toVar();
             // Deep violet, slightly lifted shadows (the dark of the lining); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
             T.assign(mix(T, T.mul(vec3(0.96, 0.9, 1.14)).add(vec3(0.002, 0.0008, 0.0046)), lo.mul(0.55)));
-            T.assign(mix(vec3(gdLuma(T)), T, this.uGrade.mul(0.26).add(this.uAirGrade.y).add(1.14)));
+            T.assign(mix(vec3(gdLuma(T)), T, this.uGrade.mul(0.12).add(this.uAirGrade.y).add(1.09)));
+            T.mulAssign(smoothstep(0.015, 0.28, L).mul(0.52).add(0.48));
             // The air's own cast: its lights lean warm or cool, its shadows sink.
             const warmth = this.uAirGrade.x;
             const cast = vec3(warmth.mul(0.07).add(1.0), 1.0, float(1.0).sub(warmth.mul(0.09)));

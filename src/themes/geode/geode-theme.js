@@ -358,7 +358,10 @@ export default class GeodeTheme extends BaseTheme {
             }),
         );
         this.registerEventListener(window, 'settingsChanged', (p) => this.handleSettingsChanged(p));
-        this.registerEventListener(window, 'gameOver', () => this.resetSession());
+        this.registerEventListener(window, 'gameOver', () => {
+            this.resetSession();
+            if (playing() && this.director?.enabled) this.world?.onGameOver();
+        });
 
         const resetPointer = () => {
             this.pointer.x = 0;

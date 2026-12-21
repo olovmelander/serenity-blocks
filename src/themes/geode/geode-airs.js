@@ -2,8 +2,8 @@
  * Geode — its airs, and what happens in it unasked (CPU only, three-free).
  *
  * The minerals turn the geode's colour by the clock (geode-core.js: mineralDrift). The airs turn its
- * LIGHT, on a clock of their own that never falls in step with the minerals' (77 s to their 90, so
- * the same mineral in the same air comes round once in eleven and a half hours): how hard the heart
+ * LIGHT, on a clock of their own that never falls in step with the minerals' (53 s to their 90, so
+ * the same mineral and air cycles realign after almost eight hours): how hard the heart
  * burns and how white, how far its light carries down the wall, how much light comes through the
  * wall's thin places, whether the stones glow from within, how much spectral fire the facets throw,
  * whether a moonstone sheen crosses the lining, how thick the dust hangs and how hard it all
@@ -32,9 +32,9 @@
 import { moodDrift, wheelAt } from '../shared/mood-clock.js';
 
 /** Seconds the geode spends in each air when only the clock is turning it. */
-export const AIR_PERIOD = 77;
+export const AIR_PERIOD = 53;
 /** The share of that time an air rests, pure, before it starts to melt into the next. */
-export const AIR_HOLD = 0.52;
+export const AIR_HOLD = 0.34;
 
 /**
  * heart       gain on the heart's light (it lights everything)

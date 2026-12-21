@@ -125,7 +125,7 @@ const FLARE_HANDOVER = 0.03;
 /** The brightest a lance that carries the next four-line clear's (or a perfect clear's) grows. */
 const LANCE_MAX = 2.2;
 
-function unitCrystal() {
+function unitCrystal(bevel = false) {
     const positions = [];
     const facets = [];
     const corner = (k, y, taper) => {
@@ -141,9 +141,24 @@ function unitCrystal() {
         // The side: two triangles; aFacet.x runs −1..1 across it, aFacet.y is the height.
         positions.push(...a0, ...b0, ...a1, ...a1, ...b0, ...b1);
         facets.push(-1, 0, -1, SHOULDER, 1, 0, 1, 0, -1, SHOULDER, 1, SHOULDER);
-        // The point.
-        positions.push(...b0, 0, 1, 0, ...b1);
-        facets.push(-1, SHOULDER, 0, 1, 1, SHOULDER);
+        if (bevel) {
+            // Stagger the facets of a second cut by half a sector. Each corner of the
+            // long prism meets a kite of three smaller faces below the termination.
+            const cut = (j) => {
+                const a = ((j + 0.5) % 6) * (Math.PI / 3);
+                const r = j % 2 ? 0.57 : 0.68;
+                return [Math.cos(a) * r, 0.865, Math.sin(a) * r];
+            };
+            const next = cut(k + 1);
+            const here = cut(k);
+            positions.push(...b0, ...here, ...b1, ...b1, ...here, ...next, ...here, 0, 1, 0, ...next);
+            facets.push(-1, SHOULDER, 0, 0.865, 1, SHOULDER);
+            facets.push(0, SHOULDER, -1, 0.865, 1, 0.865);
+            facets.push(-1, 0.865, 0, 1, 1, 0.865);
+        } else {
+            positions.push(...b0, 0, 1, 0, ...b1);
+            facets.push(-1, SHOULDER, 0, 1, 1, SHOULDER);
+        }
     }
     return { positions, facets };
 }
@@ -194,7 +209,8 @@ function facetInterior(across, t, V, rnd) {
  */
 function crystalVertex(base, axis, look, grow, shoulderLow = 0.62, shoulderSpan = 0.24) {
     const g = positionGeometry;
-    // Each crystal has its own shoulder height, girth and an off-centre point.
+    // Vary the shoulders and girth, keeping the apex on the exact tip targeted
+    // by the glints, sparks, lances and CPU-side projection.
     const s1 = fractHash(look.z, 1.7);
     const s2 = fractHash(look.z, 5.3);
     const shoulder = s1.mul(shoulderSpan).add(shoulderLow);
@@ -203,12 +219,12 @@ function crystalVertex(base, axis, look, grow, shoulderLow = 0.62, shoulderSpan 
         shoulder.add(g.y.sub(SHOULDER).div(1 - SHOULDER).mul(float(1.0).sub(shoulder))),
         step(SHOULDER, g.y),
     );
-    const apex = step(0.999, g.y);
+    const lean = g.y.mul(float(1.0).sub(g.y)).mul(2.4);
     const cy = cos(look.x);
     const sy = sin(look.x);
     const squash = s2.mul(0.3).add(0.82);
-    const lx = g.x.mul(cy).sub(g.z.mul(sy)).mul(squash).add(apex.mul(s1.sub(0.5)).mul(0.5));
-    const lz = g.x.mul(sy).add(g.z.mul(cy)).add(apex.mul(s2.sub(0.5)).mul(0.5));
+    const lx = g.x.mul(cy).sub(g.z.mul(sy)).mul(squash).add(lean.mul(s1.sub(0.5)));
+    const lz = g.x.mul(sy).add(g.z.mul(cy)).add(lean.mul(s2.sub(0.5)));
     const up = axis.xyz;
     const ref = mix(vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), step(0.9, abs(up.z)));
     const side = normalize(cross(up, ref));
@@ -277,11 +293,16 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
     const touch = () => {
         for (let i = 0; i < n; i++) {
             const o = i * LIVE;
-            liveData.set(aStore.subarray(i * 4, i * 4 + 4), o);
-            liveData.set(aPrev.subarray(i * 3, i * 3 + 3), o + 4);
-            liveData.set(aFlash.subarray(i * 4, i * 4 + 4), o + 7);
-            liveData.set(aRelease.subarray(i * 4, i * 4 + 4), o + 11);
-            liveData.set(aAux.subarray(i * 4, i * 4 + 4), o + 15);
+            // A lock can strike several clusters. Avoid five temporary typed
+            // array views per crystal on every strike.
+            for (let k = 0; k < 4; k++) {
+                const f = i * 4 + k;
+                liveData[o + k] = aStore[f];
+                if (k < 3) liveData[o + 4 + k] = aPrev[i * 3 + k];
+                liveData[o + 7 + k] = aFlash[f];
+                liveData[o + 11 + k] = aRelease[f];
+                liveData[o + 15 + k] = aAux[f];
+            }
         }
         liveBuffer.needsUpdate = true;
     };
@@ -345,7 +366,7 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
     const tipOf = () => base.xyz.add(axis.xyz.mul(base.w.mul(grown())));
 
     // ── The crystals ──
-    const unit = unitCrystal();
+    const unit = unitCrystal(true);
     const geometry = share(new THREE.InstancedBufferGeometry());
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(unit.positions, 3));
     geometry.setAttribute('aFacet', new THREE.Float32BufferAttribute(unit.facets, 2));
@@ -405,7 +426,7 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
         // across the face as the eye moves, and the chevron of an earlier point ──
         const inner = facetInterior(across, t, V, rnd).toVar();
         const planes = inner.x.mul(0.62).add(inner.y.mul(0.38)).toVar();
-        const plates = planes.mul(0.75).add(0.4).toVar();
+        const plates = planes.mul(1.13).add(0.18).toVar();
 
         // ── Through: the refracted ray. A facet whose far side looks at the heart is a window of
         // the stone's own colour; the one beside it is dark. ──
@@ -427,15 +448,21 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
             .mul(planes.mul(0.5).add(0.75))
             .mul(u.power.mul(1.4).add(u.heat.x.mul(0.2)).add(u.heat.y.mul(0.35)).add(u.mood.y.mul(1.5))
                 .add(1.0))
-            .mul(0.42);
-        const amount = through.add(lit).mul(shade).add(core).toVar();
+            .mul(0.25);
+        // A thick, absorbing centre between the reflected planes. A moving source
+        // opens a window in the far face while the near face stays dark.
+        const side = max(dot(T, u.key), 0.0).toVar();
+        const caustic = side.mul(side).mul(side).mul(side).mul(inner.y.add(0.2));
+        const amount = through.add(lit).mul(shade).add(core).mul(cut.mul(0.8).add(0.43))
+            .add(caustic.mul(slim.add(0.25)).mul(1.8))
+            .toVar();
         const gem = gemTone(body, lightIn, amount)
             // (the cool light from the viewer's side, on the faces turned to it)
-            .add(body.mul(u.fill).mul(u.lamp.x).mul(ndv.mul(0.26).add(0.05)).mul(shade))
+            .add(body.mul(u.fill).mul(u.lamp.x).mul(ndv.mul(0.11).add(0.025)).mul(shade))
             .add(mix(body, vec3(1.0), 0.4).mul(lightIn).mul(inner.z).mul(amount.mul(0.3).add(0.04)));
 
         // ── Mirror: the growth lines tilt the face a little, so what it throws back is streaked ──
-        const Ns = normalize(N.add(vAxis.mul(lines.mul(0.06))));
+        const Ns = normalize(N.add(vAxis.mul(lines.mul(0.012))));
         const R = reflect(V, Ns).toVar();
         const om = float(1.0).sub(ndv);
         const fres = om.mul(om).mul(om).mul(0.85).add(0.06);
@@ -462,13 +489,32 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
             .add(vHeld.add(vFlash.rgb).add(vRelease.rgb).mul(0.9));
 
         const col = mix(gem, gdEnv(u, R), fres).toVar();
+        // Long, pale reflections of one opening in the vault, split by growth
+        // plates. Only facets that actually mirror the moving light catch it.
+        const reflected = dot(reflect(V, N), u.key).toVar();
+        const strip = gdBell(reflected.sub(0.68).add(across.mul(0.044)).mul(14.0)).mul(planes.add(0.12));
+        const glint = smoothstep(0.935, 1.0, reflected);
+        const silver = mix(u.fill, vec3(1.0), 0.72);
+        col.addAssign(silver.mul(strip.mul(0.34).add(glint.mul(glint).mul(2.7))).mul(shade));
         if (dispersion) {
+            // Thin internal cleavages meet the prism sides at an angle. They
+            // shift behind the outer cut when the viewer leans into the stone.
+            const cutAt = t.mul(3.2).sub(across.mul(0.23)).add(rnd.mul(3.0)).add(dot(V, vAxis).mul(0.42));
+            const vein = fract(cutAt).toVar();
+            const resolved = float(1).sub(smoothstep(0.04, 0.19, fwidth(cutAt)));
+            const reflection = gdBell(vein.sub(0.56).mul(14)).mul(planes.add(0.1));
+            const inclusion = gdBell(vein.sub(0.46).mul(5.5));
+            col.mulAssign(float(1).sub(inclusion.mul(resolved).mul(0.56)));
+            col.addAssign(mix(body, silver, 0.5).mul(reflection).mul(resolved).mul(shade)
+                .mul(0.56));
             // Fire: the facet bends the heart toward the eye one colour at a time.
             const fx = dot(R, Lh).mul(3.2).add(dot(N, vec3(7.1, 3.3, 5.7))).add(rnd.mul(9.0));
             const gate = gdBell(fract(fx.mul(0.5)).sub(0.5).mul(4.6));
-            col.addAssign(gdSpectrum(fract(fx)).mul(gate).mul(key.mul(0.7).add(0.3)).mul(0.9));
+            col.addAssign(gdSpectrum(fract(fx)).mul(gate).mul(key.mul(0.7).add(0.15))
+                .mul(u.mood.z.mul(0.42).add(0.16))
+                .mul(plates));
         }
-        col.addAssign(edgeLight.mul(mix(body, vec3(1.0), 0.45)).mul(arris).mul(0.8));
+        col.addAssign(edgeLight.mul(mix(body, vec3(1.0), 0.55)).mul(arris).mul(1.25));
         // A perfect clear's opal fire: every facet plays a colour of its own, and they run.
         If(u.live2.y.greaterThan(0.5), () => {
             const hue = dot(N, V).mul(2.7).add(rnd.mul(7.0)).add(u.time.mul(0.35))
@@ -479,7 +525,8 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
         });
         col.assign(gdAir(u, col, p));
         col.mulAssign(u.breath);
-        col.addAssign(heldLight.mul(u.breath).add(flash));
+        const heldGain = mix(float(1), float(0.48), clamp(u.opal, 0, 1));
+        col.addAssign(heldLight.mul(u.breath).add(flash).mul(plates.mul(0.61).add(0.19)).mul(heldGain));
 
         // Light that travels along the wall also lights the stone from its root.
         col.addAssign(vWave.rgb.mul(mix(tint, vec3(1.0), 0.4)).mul(up.mul(1.2).add(0.4)));
@@ -495,7 +542,8 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
     const glintGeometry = share(gdQuadGeometry(n));
     const glintMaterial = gdFxMaterial('GeodeGlints');
     {
-        const tip = tipOf();
+        const apex = tipOf();
+        const tip = apex.add(normalize(cameraPosition.sub(apex)).mul(0.16));
         const heldNow = held();
         const seed = fractHash(look.z, 9.7);
         const stay = sin(u.time.mul(seed.mul(1.5).add(0.7)).add(seed.mul(60.0))).mul(0.5).add(0.5);
@@ -503,7 +551,8 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
             .add(heldNow.mul(stay.mul(0.35).add(0.3)))
             // A few points always catch the heart; in a fever, many more, brighter: the geode is
             // starred with them.
-            .add(u.heart.mul(step(float(0.74).sub(u.heat.y.mul(0.3)), seed)).mul(stay.mul(stay)).mul(0.16)
+            .add(mix(stone(), vec3(1.0), 0.74).mul(step(float(0.66).sub(u.heat.y.mul(0.2)), seed))
+                .mul(stay.mul(stay).mul(stay).mul(stay)).mul(1.35)
                 .mul(u.heat.y.mul(1.4).add(1.0))
                 .mul(u.breath)
                 .mul(float(1.0).sub(isCrown)))
@@ -514,7 +563,7 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
         const half = u.viewport.mul(0.5);
         const pxPerSpan = u.viewport.y.mul(1.05).div(max(clip.w, 0.3));
         const p4 = clamp(power, 0.0, 4.0).sqrt().sqrt();
-        const spans = base.w.mul(0.08).add(0.6).mul(p4).mul(2.2);
+        const spans = base.w.mul(0.11).add(0.8).mul(p4).mul(2.7);
         const px = clamp(spans.mul(pxPerSpan), 0.0, u.viewport.y.mul(0.16)).mul(step(0.004, power));
         glintMaterial.vertexNode = vec4(clip.xy.add(positionGeometry.xy.mul(px).div(half).mul(clip.w)), clip.z, clip.w);
         const vGlint = varying(lightNow, 'gdGlint');
@@ -524,9 +573,10 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
             const ax = abs(q.x);
             const ay = abs(q.y);
             // Two thin rays and a soft heart.
-            const rays = exp(ay.mul(-38.0)).mul(exp(ax.mul(-3.2))).add(exp(ax.mul(-38.0)).mul(exp(ay.mul(-3.2))));
-            const heart = exp(d.mul(d).mul(-26.0));
-            const k = rays.mul(0.55).add(heart).mul(float(1.0).sub(smoothstep(0.6, 1.0, d)));
+            const rays = exp(ay.mul(-56.0)).mul(exp(ax.mul(-3.2))).add(exp(ax.mul(-54.0)).mul(exp(ay.mul(-2.2))));
+            const heart = exp(d.mul(d).mul(-82.0)).add(exp(d.mul(d).mul(-9.0)).mul(0.11));
+            const crossFire = exp(abs(ax.sub(ay)).mul(-56.0)).mul(exp(d.mul(-6.0)));
+            const k = rays.add(crossFire.mul(0.62)).add(heart).mul(float(1.0).sub(smoothstep(0.6, 1.0, d)));
             return vec4(vGlint.mul(k), 0.0);
         })();
     }
@@ -550,10 +600,11 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
             .mul(0.085);
         const aim = normalize(axis.xyz.add(right.mul(swing)));
         const dist = length(cameraPosition.sub(tip));
-        const width = max(axis.w.mul(2.4).add(0.8), dist.mul(0.02)).mul(live);
+        const width = max(axis.w.mul(1.05).add(0.24), dist.mul(0.012)).mul(live);
         const world = tip.add(aim.mul(along.mul(reach))).add(right.mul(positionGeometry.x.mul(width).mul(2.0)));
         beamMaterial.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(world, 1.0));
-        const vBeam = varying(vec4(mix(u.heart, releaseA.rgb.add(0.25), 0.3).mul(aux.z).mul(live), age), 'gdBeam');
+        const beamLight = mix(u.heart, releaseA.rgb.add(0.25), 0.3);
+        const vBeam = varying(vec4(beamLight.mul(aux.z).mul(live).mul(u.flashScale), age), 'gdBeam');
         beamMaterial.colorNode = Fn(() => {
             const st = uv();
             const a = vBeam.w;
@@ -563,15 +614,16 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
             // The lance shoots out of the point, stands, then thins from its root.
             const shot = float(1.0).sub(smoothstep(a.mul(6.0).sub(0.25), a.mul(6.0), st.y))
                 .mul(smoothstep(a.mul(0.42).sub(0.3), a.mul(0.42), st.y));
-            const reachFade = float(1.0).sub(st.y).mul(float(1.0).sub(st.y));
+            // End each lance before all eighteen can stack over the same patch of agate.
+            const reachFade = exp(st.y.mul(-5.3)).mul(float(1).sub(smoothstep(0.45, 0.76, st.y)));
             const env = exp(a.mul(-1.5)).mul(smoothstep(0.0, 0.05, a));
             // White at the core, the spectrum spread across the sheath.
             const prism = gdSpectrum(st.x.mul(0.85).add(st.y.mul(0.25)));
             // (light runs out along it in beads)
             const beads = sin(st.y.mul(34.0).sub(a.mul(26.0))).mul(0.18).add(0.82);
-            const col = vBeam.rgb.mul(core.mul(1.7)).add(prism.mul(across).mul(0.72).mul(vBeam.rgb.r.add(0.2)));
+            const col = vBeam.rgb.mul(core.mul(1.12)).add(prism.mul(across).mul(0.42).mul(vBeam.rgb.r));
             return vec4(col.mul(shot).mul(reachFade).mul(env).mul(beads)
-                .mul(1.6), 0.0);
+                .mul(1.08), 0.0);
         })();
         beamPart = gdPart('GeodeBeams', beamGeometry, beamMaterial, 26);
     }
@@ -1074,10 +1126,12 @@ export function createDruzy(u, druzy, count, { caustics = true, fracture = true,
     const sweep = gdSweep(u, look.w);
     const regrow = float(1.0).sub(gdBell(sweep.y.sub(0.1).div(0.26)).mul(u.sweep.y).mul(0.55));
     const pal = gdPalette(u, sweep.x);
-    const height = base.w.mul(tall).mul(regrow);
+    // Broader formations on sparse tiers keep the lining continuous.
+    const density = Math.min(2.1, Math.max(1, Math.sqrt(7900 / Math.max(1, count))));
+    const height = base.w.mul(tall).mul(regrow).mul(1 + (density - 1) * 0.3);
     material.positionNode = crystalVertex(
         vec4(base.xyz, height),
-        vec4(axis.xyz, axis.w.mul(tall.mul(0.72).add(0.28))),
+        vec4(axis.xyz, axis.w.mul(tall.mul(0.72).add(0.28)).mul(density)),
         look,
         float(1.0),
         0.44,
@@ -1086,7 +1140,7 @@ export function createDruzy(u, druzy, count, { caustics = true, fracture = true,
     // A point leans to its zone's mineral, and no two are quite one hue.
     const hueRnd = fractHash(look.z, 6.1);
     const vTint = varying(
-        mix(pal.druzy, gdMineral(pal, look.y), hueRnd.mul(0.3).add(0.18)).mul(hueRnd.mul(0.35).add(0.82)),
+        mix(pal.druzy, gdMineral(pal, look.y), hueRnd.mul(0.42).add(0.14)).mul(hueRnd.mul(0.54).add(0.68)),
         'gdDruzyTint',
     );
     const waves = gdWaves(u, look.w, base.xyz);
@@ -1113,11 +1167,17 @@ export function createDruzy(u, druzy, count, { caustics = true, fracture = true,
     // borders the agate and sinks into the dark toward the viewer (u.air.w carries it further).
     const past = max(look.w.sub(CAVITY.wBands - 0.1), 0.0);
     const reach = exp(past.mul(float(-3.0).div(u.air.w))).mul(1.15).add(0.08);
-    const gain = fractHash(look.z, 7.1).mul(0.9).add(0.55).mul(reach);
+    // The moving light picks out two ridges at different depths. The first
+    // transmits rose light while its opposite falls into cooler shadow.
+    const facingKey = dot(base.xy, u.key.xy).div(CAVITY.a);
+    const sunlit = smoothstep(0.36, 0.92, facingKey.add(look.w.sub(1.55).mul(0.55)));
+    const gain = fractHash(look.z, 7.1).mul(0.9).add(0.55).mul(reach)
+        .mul(sunlit.mul(0.68).add(0.79));
     // The wall's thin places: light from outside the stone, coming up through the roots.
     // …and in an air that sets the stones burning from within, one point in five is a coal.
     const coal = smoothstep(0.78, 0.9, fractHash(look.z, 9.1)).mul(u.mood.y).mul(0.85);
-    const thin = gdThin(u.noise(gdThinUV(u, turn, look.w)).level(0.0)).mul(u.mood.x).add(coal);
+    const thin = gdThin(u.noise(gdThinUV(u, turn, look.w)).level(0.0)).mul(u.mood.x).add(coal)
+        .add(sunlit.mul(0.25).mul(hueRnd));
     // (a seed for the facets' cut, how bright this point is among its neighbours, the light under
     // its root, and its own slow twinkle)
     const twinkle = sin(u.time.mul(fractHash(look.z, 3.7).mul(1.3).add(0.5)).add(hueRnd.mul(60.0))).mul(0.5).add(0.5);
@@ -1189,7 +1249,8 @@ export function createDruzy(u, druzy, count, { caustics = true, fracture = true,
         // ── Mirror: the growth lines across the face tilt it a little, so the gloss is streaked ──
         const lines = sin(t.mul(vAxis.w).mul(7.0).add(rnd.mul(40.0)));
         const Ns = normalize(N.add(vAxis.xyz.mul(lines.mul(0.085))));
-        const s = max(dot(reflect(V, Ns), Lh), 0.0);
+        const reflection = reflect(V, Ns).toVar();
+        const s = max(dot(reflection, Lh), 0.0);
         const s2 = s.mul(s);
         const s4 = s2.mul(s2);
         const s8 = s4.mul(s4);
@@ -1214,6 +1275,10 @@ export function createDruzy(u, druzy, count, { caustics = true, fracture = true,
             .mul(lightIn.mul(key.mul(0.5).add(s4.mul(0.4)).add(amount.mul(0.3)).add(0.03)).add(fillLit.mul(0.05)))
             .mul(arris);
         stone.addAssign(gloss.add(edgeLight).add(sheen).mul(vRnd.y).mul(shade));
+        // Mirror the same source as the large stones. Thin moving highlights separate
+        // neighbouring faces even on the unlit, near side of the cavity.
+        const mirror = smoothstep(0.925, 1.0, dot(reflect(V, N), u.key));
+        stone.addAssign(mix(tint, vec3(1.0), 0.45).mul(mirror.mul(mirror)).mul(shade).mul(1.35));
         stone.addAssign(glint.add(facing).mul(vRnd.y.mul(0.6).add(0.4)).mul(u.air.x).mul(shade));
         stone.addAssign(mix(body, vec3(1.0), 0.4).mul(lightIn).mul(inner.z).mul(amount)
             .mul(0.3));
@@ -1225,7 +1290,7 @@ export function createDruzy(u, druzy, count, { caustics = true, fracture = true,
                 .add(across.mul(0.3));
             const gate = gdBell(fract(hue.mul(0.5).add(cut)).sub(0.5).mul(2.6));
             stone.addAssign(gdSpectrum(fract(hue)).mul(gate).mul(u.opal).mul(shade.mul(0.6).add(0.4))
-                .mul(0.7));
+                .mul(0.54));
         });
         if (vBroken) {
             // The fracture's fire, up through the root and along the arrises.
@@ -1238,7 +1303,7 @@ export function createDruzy(u, druzy, count, { caustics = true, fracture = true,
         }
 
         const col = gdAir(u, stone, p).mul(u.breath).toVar();
-        col.addAssign(vWave.rgb.mul(tint.add(0.3)).mul(1.1).mul(shade.add(0.3)));
+        col.addAssign(vWave.rgb.mul(tint.add(0.22)).mul(plates).mul(shade.add(0.15)));
         col.addAssign(tint.mul(vWave.w).mul(0.05).mul(shade));
         return col;
     })();

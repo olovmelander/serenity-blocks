@@ -1411,6 +1411,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'twist, spin, b2b, cascade, perfect, crown, levelUp, break, over; '
             + 'Stillwater and Moonlit Greenhouse: lock, drop, clear, '
             + 'quad, twist, perfect, levelUp, break); cue names are case-sensitive in most effects. '
+            + 'Geode accepts lock, drop, clear, quad, twist, spin, perfect, crown, levelUp, cascade, b2b, '
+            + 'step, break and over. '
             + 'Serenity Warp accepts lock, drop, clear, quad, twist, spin, perfect, crown, b2b, step, break, '
             + 'touch, levelUp, over and open. Use combo to set the chain before a step or break. '
             + 'Star Cradle accepts lock, drop, clear, cascade, quad, crown, twist, spin, b2b, tspinb2b, '

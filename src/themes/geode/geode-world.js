@@ -93,6 +93,7 @@ import {
     airAt, airDrift, airName, visitAt, visitHeld,
 } from './geode-airs.js';
 import { createShell } from './geode-shell.js';
+import { createTrails } from './geode-trails.js';
 import { createCrystals, createDruzy } from './geode-crystals.js';
 import {
     createAir, createGlitterFall, createRowBeams, createShards, createWisps,
@@ -160,7 +161,7 @@ export const HEART_WANDER = 5.5;
 const FALL_JOIN = 2.6;
 
 const PARTS = [
-    'shell', 'druzy', 'crystals', 'glints', 'beams', 'air', 'glitterFall', 'shards', 'wisps', 'rowBeams',
+    'shell', 'druzy', 'crystals', 'glints', 'beams', 'air', 'glitterFall', 'shards', 'wisps', 'rowBeams', 'trails',
 ];
 
 export class GeodeWorld {
@@ -334,6 +335,7 @@ export class GeodeWorld {
         this.shards?.reset();
         this.wisps?.reset();
         this.rowBeams?.reset();
+        this.trails?.reset();
         this.glitterFall?.reset();
         if (this.u) {
             this.u.whirl.value.set(-100, 0, 3, 1);
@@ -387,6 +389,8 @@ export class GeodeWorld {
         this.addPart('wisps', this.wisps);
         this.rowBeams = createRowBeams(u);
         this.addPart('rowBeams', this.rowBeams);
+        this.trails = createTrails(u, tier.glitter);
+        this.addPart('trails', this.trails);
 
         this.applyPalette(1);
         this.findTargets();
@@ -431,6 +435,7 @@ export class GeodeWorld {
 
     setReducedMotion(reduced) {
         this.reducedMotion = reduced === true;
+        if (this.reducedMotion) this.trails?.reset();
     }
 
     /** Jump the clock (captures): drops every event in flight. */
@@ -445,6 +450,10 @@ export class GeodeWorld {
         this.resetState(time);
         this.drift = drift;
         this.applyPalette(1);
+    }
+
+    onGameOver() {
+        if (!this.reducedMotion) this.trails?.settle(this.time);
     }
 
     /** The camera that will render the world (kept for symmetry with the other worlds). */
@@ -706,6 +715,11 @@ export class GeodeWorld {
             }
         }
         const from = this.screenToWorld(wx, wy, SPARK_DEPTH);
+        if (hardDrop && !this.reducedMotion) {
+            const dx = (wx - this.heart.x) * this.aspect;
+            const dy = this.heart.y - wy;
+            this.trails.drop(this.time, rgb, side, Math.atan2(dy, dx), Math.hypot(dx, dy));
+        }
         const target = this.pickTarget(side);
         if (target >= 0) {
             this.sendWisp(target, from, rgb, hardDrop ? 1.3 : 0.85);
@@ -812,6 +826,10 @@ export class GeodeWorld {
         const strength = Math.min(1.8, (0.62 + 0.14 * n + (quad ? 0.25 : 0)) * (1 + 0.12 * depth));
         const fronts = perfect ? 4 : Math.min(4, n + depth);
         const birth = quad ? now + HUSH_HOLD : now;
+        if (!this.reducedMotion) {
+            if (quad || !twist) this.trails.clear(birth, quad ? 4 : n, rgb, depth, this.counts.clears);
+            if (perfect) this.trails.perfect(birth);
+        }
         if (quad) {
             // The geode holds its breath — as deep as play was cold: a four in a fever only inhales.
             this.hushDepth = (1 - 0.85 * clamp01(this.heat.level)) * flashScale();
@@ -932,6 +950,7 @@ export class GeodeWorld {
      */
     backToBack(streak) {
         const now = this.time;
+        if (!this.reducedMotion) this.trails.braid(now);
         const k = Math.min(4, Math.max(1, streak));
         this.twistTarget += TWIST_NOTCH * 0.5;
         this.env.band.hit(0.45 + 0.15 * k, now);
@@ -953,6 +972,7 @@ export class GeodeWorld {
         if (!this.u || !this.crystals) return;
         const now = this.time;
         this.play.crown(now);
+        if (!this.reducedMotion) this.trails.perfect(now);
         this.env.crown.hit(1, now);
         // Opal fire: every facet in the geode plays a colour of its own, and dust comes down through it.
         this.env.opal.hit(1, now);
@@ -1015,6 +1035,7 @@ export class GeodeWorld {
     whirlOut(strength, arms, at) {
         if (!this.u) return;
         const W = this.u.whirl.value;
+        if (!this.reducedMotion) this.trails.whirl(at, arms, this.counts.whirls % 2 ? -1 : 1);
         const age = at - W.x;
         const left = age >= 0 && age < WHIRL_LIVE && W.y > 0 ? W.y * Math.exp(-age / WHIRL_FADE) : 0;
         if (left >= strength * 0.5) {
@@ -1059,9 +1080,11 @@ export class GeodeWorld {
             this.env.dip.hit(0.28, this.time);
             this.refresh(this.time);
             this.shatterCrown();
+            if (!this.reducedMotion) this.trails?.combo(this.time, crownForCombo(this.combo), true);
         } else if (n > this.combo && crownForCombo(n) > crownForCombo(this.combo) && this.u) {
             // A new ring of the crown: the heart announces it in the ring's colour.
             this.pulse(this.time, 0.85, CROWN_COLORS[crownForCombo(n) - 1], 1.05);
+            if (!this.reducedMotion) this.trails.combo(this.time, crownForCombo(n), false);
         }
         this.combo = n;
     }
@@ -1113,6 +1136,7 @@ export class GeodeWorld {
             // that brought the level keeps its wave).
             const next = paletteAt(this.mineralPhase(), this._target);
             const pale = next.heart.map((c) => c * 0.7 + 0.3);
+            if (!this.reducedMotion) this.trails?.level(now, next.druzy);
             if (this.u) {
                 const slot = this.clearSlot();
                 const forget = this.u.clearA[slot].value.x;
@@ -1204,6 +1228,8 @@ export class GeodeWorld {
         const target = powerForCombo(this.combo);
         this.power += (target - this.power) * approach(target > this.power ? 2.4 : 0.8, dt);
         this.crystals?.tick(t);
+        this.trails.tick(t);
+        u.flashScale.value = flashScale();
         const hush = t < this.hushUntil ? 1 : 0;
         const breathTarget = hush ? 1 - 0.88 * this.hushDepth : 1 - this.dip;
         this.breath += (breathTarget - this.breath) * approach(hush ? 40 : 14, dt);
@@ -1247,6 +1273,17 @@ export class GeodeWorld {
         u.surge.value = this.surge;
         u.breath.value = this.breath;
         u.drift.value = this.drift;
+        // Two independent orbits. The reflected light sweeps across one side of the
+        // cavity, then dives behind the stones. No integrated phase to reset on a seek.
+        const azimuth = t * 0.235 + 0.56 * Math.sin(t * 0.37);
+        const elevation = 0.4 + 0.52 * Math.sin(t * 0.173);
+        const radial = Math.cos(elevation);
+        u.key.value.set(radial * Math.cos(azimuth), radial * Math.sin(azimuth), Math.sin(elevation));
+        u.iris.value = t * 0.14 + this.twist * 3;
+        if (this.reducedMotion) {
+            u.key.value.set(0.8, 0, 0.6);
+            u.iris.value = 0;
+        }
         u.twist.value = this.twist;
         u.crown.value = this.crown;
         u.heat.value.set(level, fever, blaze, band);
@@ -1354,7 +1391,8 @@ export class GeodeWorld {
         // The iris closes as the geode flares, so its colours survive the surge — and a little as
         // play heats, so the lining's colours stay deep while everything in it burns brighter.
         post.exposure = (1 - level * 0.1 - fever * 0.06)
-            / (1 + this.surge * 1.15 + glow * 0.4 + this.power * 0.12 + Math.min(this.storm, 1.2) * 0.12);
+            / (1 + this.surge * 1.15 + glow * 0.4 + this.power * 0.12 + Math.min(this.storm, 1.2) * 0.12
+                + opal * (0.24 + this.power * 0.45));
         // …and the grade saturates the colours and deepens the dark between them.
         post.grade = clamp01(level * 0.55 + fever * 0.6);
         // The heart's rays stand in the dust and turn slowly; a clear floods them.
@@ -1449,6 +1487,7 @@ export class GeodeWorld {
         this.wisps = null;
         this.rowBeams = null;
         this.glitterFall = null;
+        this.trails = null;
         this.u = null;
         this._camera = null;
     }

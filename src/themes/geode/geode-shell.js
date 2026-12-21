@@ -154,19 +154,32 @@ export function createShell(u, plan, { glitter = true, fracture = true } = {}) {
             .toVar();
         // (no two bands are one width: the band coordinate is laid down in fits and starts)
         const laid = q.add(sin(q.mul(7.0)).mul(0.035)).toVar();
-        const ramp = gdBandRamp(pal, laid.mul(2.6).add(nA.a.mul(0.35))).toVar();
-        const fine = sin(laid.mul(86.0).add(nB.g.mul(5.0))).mul(0.5).add(0.5).toVar();
-        const seam = gdBell(fract(laid.mul(11.0)).sub(0.5).mul(7.0));
+        const deposit = laid.mul(2.85).add(nA.a.mul(0.27)).toVar();
+        const ramp = gdBandRamp(pal, deposit).toVar();
+        const fine = sin(laid.mul(93.0).add(nB.g.mul(3.0))).mul(0.5).add(0.5).toVar();
+        // A jasper inclusion, a rim of translucent quartz and the shadow just
+        // beneath it share a contour. Suppress subpixel laminae in the distance.
+        const strata = deposit.mul(3.0).add(nB.b.mul(0.12)).toVar();
+        const layer = fract(strata).toVar();
+        const resolved = float(1.0).sub(smoothstep(0.045, 0.21, fwidth(strata)));
+        const seam = gdBell(layer.sub(0.53).mul(12.0)).mul(resolved);
+        const lip = gdBell(layer.sub(0.65).mul(4.0));
+        const silk = sin(strata.mul(37.7)).mul(resolved).mul(0.1).add(0.9);
         // A hairline of white chalcedony here and there.
         const hair = gdBell(fract(laid.mul(4.3).add(0.2)).sub(0.5).mul(22.0)).mul(smoothstep(0.35, 0.7, nB.b));
         const deep = max(w.sub(CAVITY.wHeart), 0.0).div(CAVITY.wBands + 0.35 - CAVITY.wHeart);
         // (an air that carries the heart's light further lights the agate's outer bands too)
-        const through = exp(deep.mul(float(-1.7).div(u.air.w))).mul(fine.mul(0.5).add(0.6)).mul(charge).toVar();
+        const through = exp(deep.mul(float(-2.2).div(u.air.w))).mul(fine.mul(0.54).add(0.48)).mul(charge).toVar();
         const lit = mix(u.heart, vec3(1.0), 0.35);
         // (back-to-back clears wind the fortification tighter and set its bands blazing: heat.w)
-        const agate = ramp.mul(lit).mul(through).mul(u.heat.w.mul(0.55).add(1.05))
-            .add(mix(u.heart, vec3(1.0), 0.6).mul(seam.add(hair.mul(1.6))).mul(through).mul(u.heat.w.mul(0.5).add(0.4)))
+        const agate = ramp.mul(lit).mul(through).mul(u.heat.w.mul(0.55).add(1.12))
+            .mul(float(1.0).sub(lip.mul(0.8)))
+            .mul(silk)
+            .add(lit.mul(seam.add(hair.mul(1.8))).mul(through).mul(u.heat.w.mul(0.5).add(1.0)))
             .toVar();
+        // Light travels along selected seams like a reflection in polished gold.
+        const reflection = sin(turn.mul(3 * TAU).add(u.iris).add(deposit.mul(2.5))).mul(0.5).add(0.5);
+        agate.addAssign(lit.mul(seam).mul(reflection.mul(reflection)).mul(nB.a).mul(1.75));
         // The agate is polished stone: it throws the viewer's own cool light back in a soft sheen
         // that slides over the bands as the view drifts.
         const facing = max(dot(N, toCam), 0.0).toVar();
@@ -190,13 +203,22 @@ export function createShell(u, plan, { glitter = true, fracture = true } = {}) {
         const fibre = u.noise(vec2(turn.mul(9.0), w.mul(0.7).add(0.13))).toVar();
         const rays = smoothstep(0.3, 0.75, fibre.r).mul(0.55).add(fibre.b.mul(0.5)).add(0.5);
         const sugar = smoothstep(0.5, 0.9, nB.a).mul(0.6).add(1.0);
-        const hot = exp(off.mul(off).mul(-2.6));
-        const core = mix(u.heart, vec3(1.0), hot.mul(0.55).add(0.12))
-            .mul(hot.mul(2.9).add(exp(hk.mul(hk).mul(-1.6)).mul(0.5)).add(0.3))
+        const hot = exp(off.mul(off).mul(-6.5));
+        const core = mix(u.heart, vec3(1.0), hot.mul(0.68).add(0.07))
+            .mul(hot.mul(4.2).add(exp(hk.mul(hk).mul(-2.5)).mul(0.6)).add(0.14))
             .mul(sugar).mul(rays)
-            .mul(charge);
+            .mul(charge)
+            .toVar();
+        // Two layers of backlit, radiating needles. Their tips follow the
+        // natural outline of the first band and split the light into a corona.
+        const spokes = turn.mul(54.0).add(fibre.g.mul(1.7)).add(sin(u.iris).mul(0.42));
+        const needle = gdBell(fract(spokes).sub(0.5).mul(2.1));
+        const petals = sin(turn.mul(11 * TAU).add(w.mul(9.0)).sub(u.iris)).mul(0.5).add(0.5);
+        const sun = gdBell(hk.sub(0.58).div(0.58)).mul(petals.add(0.25));
+        core.addAssign(lit.mul(needle.mul(3.0).add(0.6)).mul(sun).mul(fibre.b.add(0.2)));
         const pane = smoothstep(CAVITY.wHeart * 0.6, CAVITY.wHeart * 1.15, w.add(nA.g.sub(0.5).mul(0.08)));
-        const inner = mix(core, agate, pane);
+        const aureole = gdBell(q.sub(CAVITY.wHeart).div(0.038));
+        const inner = mix(core, agate, pane).add(lit.mul(aureole).mul(sugar).mul(1.4));
 
         // ── The lining ──
         const edge = float(CAVITY.wBands).add(nA.r.sub(0.5).mul(BAND_EDGE_WANDER)).toVar();
@@ -211,7 +233,7 @@ export function createShell(u, plan, { glitter = true, fracture = true } = {}) {
         const sheen = gdSheen(u, turn, w).toVar();
         const rock = pal.rock.mul(nB.b.mul(1.4).add(0.5))
             .mul(u.heart.mul(ndl.mul(2.2)).add(fillLit.mul(facing.mul(0.5).add(0.12))))
-            .add(gem.mul(0.035).mul(nB.a.add(0.4)))
+            .add(gem.mul(glitter ? 0.035 : 0.083).mul(nB.a.add(0.4)))
             .add(mix(gem, u.heart, 0.45).mul(gem.add(0.3)).mul(thin).mul(nB.b.mul(0.9).add(0.2))
                 .mul(0.4))
             .add(mix(fillLit, vec3(1.0), 0.35).mul(sheen).mul(nB.b.mul(0.6).add(0.25)).mul(0.3));

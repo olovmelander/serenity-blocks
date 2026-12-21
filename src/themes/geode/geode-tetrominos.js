@@ -10,21 +10,21 @@ export const GEODE_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#ffd060', // Citrine
-        O: '#e060ff', // Amethyst
-        T: '#60ff90', // Emerald
-        S: '#ff6040', // Fire Opal
-        Z: '#ff70ff', // Rose Tourmaline
-        J: '#ffa050', // Topaz
-        L: '#60ffff', // Aquamarine
-        GARBAGE: '#0a0608', // Matrix
+        I: '#ffe173', // Citrine
+        O: '#ab90ff', // Amethyst
+        T: '#55f1ad', // Emerald
+        S: '#ff6357', // Fire Opal
+        Z: '#ff77c7', // Rose Tourmaline
+        J: '#ff9c45', // Topaz
+        L: '#59dfff', // Aquamarine
+        GARBAGE: '#716783', // Matrix
     },
 
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 18,
-        glowIntensity: 0.95,
+        glowRadius: 12,
+        glowIntensity: 0.76,
         glowColor: 'auto',
 
         outline: true,
@@ -33,7 +33,7 @@ export const GEODE_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.06,
-        pulseAmplitude: 0.35,
+        pulseAmplitude: 0.15,
 
         shimmer: true,
         shimmerSpeed: 0.1,
@@ -46,13 +46,13 @@ export const GEODE_TETROMINOS = {
 
     rendererOverrides: {
         canvas: {
-            glowRadius: 16,
-            glowIntensity: 0.88,
+            glowRadius: 11,
+            glowIntensity: 0.7,
             outlineWidth: 1.8,
         },
         phaser: {
-            glowRadius: 20,
-            glowIntensity: 0.98,
+            glowRadius: 13,
+            glowIntensity: 0.78,
             outlineWidth: 2.2,
         },
     },

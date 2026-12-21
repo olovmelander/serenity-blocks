@@ -208,6 +208,10 @@ export function createGeodeUniforms(textures) {
         minerals: [],
         /** How far the dust has been carried round the axis and toward the viewer. */
         drift: uniform(0),
+        // Moving side light (unit direction), and the slowly turning inner window.
+        key: uniform(new THREE.Vector3(1, 0, 0)),
+        iris: uniform(0),
+        flashScale: uniform(1),
         /** A twist turns the agate: the bands' phase round the axis. */
         twist: uniform(0),
         /** Rings of the crown grown (0..CROWN_RINGS, eased). */
@@ -565,8 +569,8 @@ export const gdThin = (field) => smoothstep(0.5, 0.74, field.g).mul(smoothstep(0
 
 /** The lit dust between the eye and a point: far things take a little of the heart's warmth. */
 export const gdAir = (u, col, p) => {
-    const haze = float(1.0).sub(exp(length(p.sub(cameraPosition)).div(-170.0))).mul(0.36);
-    return mix(col, u.heart.mul(0.2).add(u.druzy.mul(0.03)).mul(u.breath), haze);
+    const haze = smoothstep(25.0, 87.0, length(p.sub(cameraPosition))).mul(0.17);
+    return mix(col, u.heart.mul(0.13).add(u.druzy.mul(0.08)).mul(u.breath), haze);
 };
 
 // ── Materials and geometry ──────────────────────────────────────────────────────
