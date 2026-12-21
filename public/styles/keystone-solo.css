@@ -115,7 +115,7 @@ body:has(#galaxy-theme.active) .single-player-stage[data-board='well']:not(:wher
 )) {
     --sp-hue: #ffda95;
     --sp-hue-rgb: 255, 218, 149;
-    --sp-wall: #8eaeff;
+    --sp-wall: #5182ff;
     --sp-wall-glow: rgb(122 153 255 / 28%);
 
     & #single-player-card #phaser-game-container {
@@ -197,12 +197,12 @@ body:has(#nimbus-veil-theme.active) .single-player-stage[data-board='well']:not(
 }
 
 /* The pool colours the rim, while the cells stay dark beneath the brightest bloom. */
-body:has(#bioluminescence-theme.active) .single-player-stage[data-board='well']:not(:where(
+body:has(#bioluminescence-theme.active) .single-player-stage[data-board='well']:where(:not(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
     --sp-hue: #9af9ee;
     --sp-hue-rgb: 154, 249, 238;
-    --sp-wall: #62c5cf;
+    --sp-wall: #31959f;
     --sp-wall-glow: rgb(85 221 239 / 29%);
 
     & #single-player-card #phaser-game-container {
@@ -483,7 +483,7 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 }
 
 /* The curb colours continue up the well. Danger and alternate boards own their colours. */
-body:has(#chromadelic-highway-theme.active) .single-player-stage[data-board='well']:not(:where(
+body:has(#chromadelic-highway-theme.active) .single-player-stage[data-board='well']:where(:not(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
     --sp-hue: #9cecff;
@@ -1008,7 +1008,7 @@ body:has(#astral-weave-theme.active) .single-player-stage[data-board='well']:not
 )) {
     --sp-hue: #ffdfb4;
     --sp-hue-rgb: 255, 223, 180;
-    --sp-wall: #76c1d9;
+    --sp-wall: #3193b2;
     --sp-wall-glow: rgb(98 227 252 / 21%);
 
     & #single-player-card #phaser-game-container {
@@ -2083,7 +2083,7 @@ body:has(#bioluminescence-theme.active) .single-player-stage[data-board='well']:
 )) {
     --sp-hue: #ffda98;
     --sp-hue-rgb: 255, 218, 152;
-    --sp-wall: #83b1dc;
+    --sp-wall: #478bcb;
     --sp-wall-glow: rgb(98 171 240 / 25%);
     --sb-world-label: #c1daff;
 
