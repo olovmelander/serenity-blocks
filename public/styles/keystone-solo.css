@@ -486,8 +486,8 @@ body:has(#murmuration-theme.active) .single-player-stage[data-board='well']:not(
 body:has(#chromadelic-highway-theme.active) .single-player-stage[data-board='well']:where(:not(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #ac9ff9;
-    --sp-hue-rgb: 172, 159, 249;
+    --sp-hue: #9cecff;
+    --sp-hue-rgb: 156, 236, 255;
     --sp-wall: #ac9ff9;
     --sp-wall-glow: rgb(126 136 255 / 28%);
     --sb-world-key: #9cecff;
