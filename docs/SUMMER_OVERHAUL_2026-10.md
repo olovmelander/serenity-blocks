@@ -674,6 +674,9 @@ have not been reviewed.
   of sky left of the board, where a real sun of the white nights would travel along the horizon. It
   never goes below five degrees, so the white night is a dusk under an ember sun, not a dark
   sky.
+- Clouds cross in front of the sun (since 2026-12-21; until then its disc was only dimmed under
+  them and shone through the thickest bank). Its light on the land and its path on the lake do not
+  follow that cloud: they have the drifting cloud shadows of the light rig instead.
 - The shadow map covers the meadow and the cove only: when the sun rests on the far hills,
   the hills hide part of its disc but do not shade the meadow.
 - Bark, ground, roof and water detail are procedural in the shader; there are no texture
