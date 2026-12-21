@@ -810,10 +810,29 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
 :where(body:has(#cinder-drift-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #f3cfaa;
-    --sp-hue-rgb: 243, 207, 170;
-    --sp-wall: #bc7554;
-    --sp-wall-glow: rgb(214 112 65 / 20%);
+    --sp-hue: #ffce91;
+    --sp-hue-rgb: 255, 206, 145;
+    --sp-wall: #d98a56;
+    --sp-wall-glow: rgb(247 123 49 / 28%);
+    --sb-world-key: #ffc088;
+    --sb-world-label: #c1dcfa;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(172deg, #0d1629f2, #0c0c1ceb 48%, #190e19f5);
+        box-shadow: inset 0 0 26px rgb(80 151 255 / 8%), 0 12px 32px rgb(6 3 13 / 42%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: rgb(158 196 240 / 30%);
+        background: linear-gradient(160deg, #1d2940f7, #100e1af5);
+        opacity: 0.96;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #efb779;
+        background: linear-gradient(154deg, #412334fa, #170f1cfa 68%);
+        box-shadow: inset 0 -3px 14px #f27b3824, 0 0 12px #ff8f4329;
+    }
 }
 
 /* Rose copper on the glass and pale silver on the score and next piece. */
@@ -1476,9 +1495,23 @@ body:has(#koi-pond-theme.active) .single-player-stage[data-board='well']:not(:wh
 :where(body:has(#cinder-drift-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    --sb-text-faint: #d3beb0;
-    border-color: rgb(190 139 103 / 34%);
-    background: linear-gradient(155deg, rgb(53 43 44 / 97%), rgb(22 24 31 / 96%) 76%);
+    --sb-text-faint: #e2cabb;
+    --sb-line: rgb(165 192 233 / 17%);
+    border-color: rgb(212 176 146 / 40%);
+    background:
+        linear-gradient(90deg, transparent, #ffae67 24%, #aedbff 74%, transparent) top / 96% 1px no-repeat,
+        radial-gradient(ellipse at 98% 0%, #274a7566, transparent 56%),
+        radial-gradient(ellipse at 0% 107%, #a638193d, transparent 54%),
+        linear-gradient(150deg, #221b29fa, #101222fa 64%, #1d1018fa);
+
+    &::before {
+        background: linear-gradient(#bfe4ff, #7a9ac5 33%, #f79452 77%, #ffdc92);
+    }
+
+    & .stat-score .single-player-stat-value {
+        color: #ffe2ae;
+        text-shadow: 0 0 12px rgb(255 161 77 / 20%);
+    }
 }
 
 :where(body:has(#chromatic-impasto-theme.active)) .single-player-stage[data-board='well']:not(:where(

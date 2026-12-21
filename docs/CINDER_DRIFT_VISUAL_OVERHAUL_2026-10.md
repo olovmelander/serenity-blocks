@@ -7,6 +7,8 @@ Drift keeps its identity — underground, magma and black rock, smoke and cinder
 palette — and everything else is new. This document records the shipped design and what was
 verified. It is a reference, not a backlog.
 
+[Latest audit, screenshots and measurements](#december-2026-visual-audit)
+
 ## The picture
 
 The November 2026 pass revisits this composition and the event choreography. The [current audit and captures](#november-2026-chamber-and-gameplay-audit) appear below.
@@ -353,3 +355,47 @@ The isolated captures covered WebGPU, WebGL2, Minimal quality, reduced motion, r
 On NVIDIA Blackwell at 1200 × 720, a production playground run played about 49 seconds of locks, clears, combo buildup, back-to-back and a perfect clear with a 60 fps cap. Across its three sampling windows the median frame interval was 16.7 ms, the 95th percentile was 17.6–17.8 ms, and sampled GPU time at the 95th percentile was 0.59–0.66 ms. This measures the animated background on one desktop GPU. Physical mobile hardware was not profiled.
 
 Four separate fixed-frame samples at a 30 fps cap had median GPU times of 0.33–0.46 ms at rest and during a perfect clear over a seven-clear combo. One idle sample had a 40 ms GPU spike and a 62.6 ms 95th-percentile frame interval. The other three had a 37.5 ms 95th-percentile interval. High submitted 28 draws in both scenes. Minimal submitted 12 for the reduced-motion perfect clear.
+
+## December 2026 visual audit
+
+The original composition already had a strong left-to-right balance. The lava fall anchors one side and the roof opening draws the eye across the lake. I kept the drifting heat map, the five fire palettes, the pressure built by repeated clears and the way each effect finds space around the board. The comparison uses the same camera, High quality and 12 seconds on the playground clock.
+
+![Previous chamber above the new chamber](cinder-drift-captures/december-chamber.webp)
+
+| Area | What was getting lost | What changed |
+| --- | --- | --- |
+| Crust and fissures | Plates had similar, nearly level rims and a broad glow that obscured their depth. | Shallow parallax, chipped hot faces and dark lips break up the seams. A second broken reflection catches the moon. A slow thermal pulse moves through the skin. Minimal and Low reuse a noise sample for rough edges and relief. |
+| Fall and air | From the board the lava looked like a single luminous strip. Steam blended into the back wall. | The sheet splits into ropes, folds and fine strands with crust riding through them. Steam catches hot light at impact and blue light as it rises. Gusts turn cinders edge-on and carry cool ash through the shaft. Vents spit short, windblown arcs from active cracks. |
+| Rock and overhang | The cliff, roof and background shared a brown cast. Repeated column ends made the shore look regular. | Blue rims face the opening. The roof stays in shadow except for chipped edges catching the lake. The [Blender source](../scripts/blender/cinder_drift_basalt.py) builds broken columns, fallen drums and loose wedges. Two or four sites share the same mesh in one draw. |
+| Opening and light | A small moon disappeared into grey cloud and the narrow framing lost the focal point. | A cratered disc waxes and wanes behind passing clouds. Stars, a shifting aurora and fine shafts of blue light have independent rhythms. Portrait uses the nearer opening. Two scales of heat shimmer break up distant silhouettes. |
+| Play space | Glare spread across the hottest pools. Some of the lower-contrast pieces and previews blended together. | Reflections and the brightest bursts stay around the exposed banks. The solo well uses a dark indigo backing, copper edges and blue highlights on the queue and ledger. Seven brighter piece colours share the same bevel in the well and palette in the queue. |
+
+The lunar cycle lasts about 131 seconds at normal speed. The draft, visibility, aurora, heat and fall vary on different clocks, even at a constant level. The level palette and the pressure of play still affect the whole chamber.
+
+![Live solo board after five hard drops](cinder-drift-captures/december-play.webp)
+
+### Reading events
+
+The old double and triple were too close to the same vertical burst. The largest events relied on brightness, which washed out the ground. The new throws change direction, spacing, height and timing. The gallery holds the same board in place. Read across each row.
+
+![Fifteen event captures with the solo well](cinder-drift-captures/december-events.webp)
+
+| First | Second | Third |
+| --- | --- | --- |
+| Lock leaves a small pool in the piece colour. | Hard drop streaks down, then sprays outward with the drop distance. | Single kicks low over the lake. |
+| Double crosses two streams. | Triple steps up in three throws. | Four lines hush the chamber before the fountains and falling bombs. |
+| A no-line spin winds a short amber coil. | A twist clear opens a wider two-armed spiral with a cool edge. | A cascade lights secondary vents between the two wave fronts. |
+| Back-to-back sends a bright tip up the basalt and leaves ruby-red joints. | A perfect clear catches the crest in silver and throws a gold canopy under forked lightning. | A delayed perfect crowns the existing volley without restarting the hush. |
+| Level-up raises cool light on the rock and two blue sprays a beat apart. | Results cool the lava and let the moonlight through. | A growing combo opens successive cliff streams with a new spray from each. |
+
+### Checks and limits
+
+The live solo check used five keyboard hard drops followed by a four-line event and a perfect-clear callback 360 ms later through the game event harness. The world counted five locks, one quad, twelve fountains, fourteen bombs and one crown. The toolbar in this view prompted a final adjustment to keep the moon visible above the ledger. The event gallery predates that small change in moon position.
+
+![Delayed perfect clear in the running solo game](cinder-drift-captures/december-perfect.webp)
+
+The visual check covered all six WebGPU quality tiers, High WebGL2 at rest and at the peak of a perfect clear, reduced motion and layouts from 390 × 844 to 1680 × 720. Two page loads ran out of browser resources during the final batch. Both passed in a fresh session. The live game logged Chromium's Windows adapter preference warning. There were no shader validation errors. The 394 tests across 12 files include shader generation, pool wraparound and reset, motion and flash reduction, timing, layout and lifecycle checks.
+
+The trail pool uses 40 to 256 slots and one additional draw. In these captures High went from 28 to 29 draws, including the perfect clear. Minimal went from 12 to 13. Two 40.5-second playground runs on NVIDIA Blackwell with High quality, a 1280 × 720 board overlay, a 60 fps cap and the event demo yielded a 17.3 ms median frame interval. In the retained 1,200-frame windows the 95th percentile was 21.4–21.6 ms, CPU time was 2.2–2.8 ms at that percentile and sampled GPU time was 0.59–0.83 ms. The longest frame intervals were 214 and 474 ms. These desktop runs encountered heavy system memory pressure, and they do not establish a steady 60 fps or performance on physical mobile hardware.
+
+Reproduce with `playground.html?effect=cinder-drift&board=1&demo=1&maxFps=60&profile=1&trackTimestamp=1`. For the delayed callback still, replace the demo and profiling flags with `t=13&event=crown&eventAge=1.36`.

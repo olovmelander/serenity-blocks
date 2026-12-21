@@ -4,11 +4,11 @@ export const CINDER_DRIFT_TETROMINOS = {
     colors: {
         I: '#ffedc9', // Incandescent ivory
         O: '#f15840', // Vermilion
-        T: '#d980a0', // Rose iron
-        S: '#b7cd72', // Olivine
+        T: '#ef85b2', // Rose iron
+        S: '#c1d872', // Olivine
         Z: '#f4c647', // Sulfur gold
-        J: '#84a6c8', // Tempered steel under the skylight
-        L: '#ff9347', // Copper orange
+        J: '#76bcf4', // Tempered steel under the skylight
+        L: '#ff9648', // Copper orange
         GARBAGE: '#4f505a',
         CLEAN_GARBAGE: '#797783',
     },
@@ -16,11 +16,11 @@ export const CINDER_DRIFT_TETROMINOS = {
     effects: {
         outline: false,
         phaser: {
-            highlight: 0.22,
+            highlight: 0.27,
             shadow: 0.27,
-            rimAlpha: 0.48,
+            rimAlpha: 0.54,
             rimWidthFactor: 0.05,
-            glossAlpha: 0.12,
+            glossAlpha: 0.16,
         },
     },
 };

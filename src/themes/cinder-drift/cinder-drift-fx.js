@@ -52,8 +52,8 @@ const viewProjection = (world) => cameraProjectionMatrix.mul(cameraViewMatrix).m
  */
 export function createAshLightning(u, quality) {
     const lean = quality === 'Minimal' || quality === 'Low';
-    const steps = lean ? 16 : 32;
-    const perBolt = steps * 2;
+    const steps = lean ? 16 : 64;
+    const perBolt = steps * 3;
     const slots = 4; // a second perfect clear can overlap both banks of the first
     const capacity = perBolt * slots;
     const starts = new Float32Array(capacity * 4);
@@ -85,7 +85,7 @@ export function createAshLightning(u, quality) {
         const d = abs(uv().y.mul(2).sub(1)).toVar();
         const d2 = d.mul(d).toVar();
         const core = exp(d2.mul(-37)).mul(vec3(3.85, 3.05, 2.06));
-        const sheath = exp(d2.mul(-7.2)).mul(vec3(0.68, 0.40, 0.95));
+        const sheath = exp(d2.mul(-6.2)).mul(vec3(0.34, 0.45, 1.1));
         return vec4(core.add(sheath).mul(intensity).mul(float(1).sub(smoothstep(0.66, 1.0, d))), 0);
     })();
     const part = cdPart('CinderAshLightning', geometry, material, 35);
@@ -162,10 +162,16 @@ export function createAshLightning(u, quality) {
             const jitter = rng() * 0.04;
             channel(sx(0.19), sy(0.29 + jitter), sx(0.88), sy(0.17 + jitter), steps, 0.0095, 1.23, start, 0.4);
             // Save the later fork before the first branch takes the scratch path.
+            const branches = [0.125, 0.375, 0.5, 0.625].map((f) => [xs[steps * f], ys[steps * f]]);
             const forkX = xs[(steps * 3) / 4];
             const forkY = ys[(steps * 3) / 4];
             channel(xs[steps / 4], ys[steps / 4], sx(0.58), sy(0.49), steps / 2, 0.0063, 0.82, start + 0.13, 0.37);
             channel(forkX, forkY, sx(0.97), sy(0.33), steps / 4, 0.0042, 0.71, start + 0.30, 0.26);
+            branches.forEach(([x, y], i) => {
+                const end = Math.min(xMax, Math.max(xMin, x + (rng() - 0.33) * room * 0.43));
+                const tipY = Math.max(0.06, y + (i % 2 ? 0.14 : -0.084) * height);
+                channel(x, y, end, tipY, steps / 4, 0.0039, 0.68, start + 0.09 + i * 0.06, 0.23);
+            });
             attrs.forEach((attr) => markSpatterSlots(attr, first, perBolt, capacity));
             geometry.instanceCount = Math.max(geometry.instanceCount, index);
         }
@@ -288,7 +294,7 @@ export function createSpatter(u, count) {
         const st = uv();
         const across = float(1.0).sub(abs(st.y.sub(0.5)).mul(2.0));
         // A hot head, a tail that thins behind it.
-        const tail = st.x.mul(st.x).mul(smoothstep(1.0, 0.86, st.x));
+        const tail = st.x.mul(st.x).mul(float(1).sub(smoothstep(0.86, 1, st.x)));
         return vec4(vLight.mul(across.mul(across)).mul(tail), 0.0);
     })();
 
@@ -436,7 +442,7 @@ export function createBombs(u) {
         const q = uv().sub(0.5).mul(2.0);
         const d = length(q);
         const core = exp(d.mul(d).mul(-6.0)).add(exp(d.mul(-3.6)).mul(0.22));
-        return vec4(vLight.mul(core).mul(smoothstep(1.0, 0.72, d)), 0.0);
+        return vec4(vLight.mul(core).mul(float(1).sub(smoothstep(0.72, 1, d))), 0.0);
     })();
 
     const part = cdPart('CinderBombs', geometry, material, 34);
