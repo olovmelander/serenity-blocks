@@ -22,19 +22,21 @@ def build_fan():
     )):
         for k in range(count):
             t = k / (count - 1)
-            angle = -1.11 + t * 1.70 + rng.uniform(-0.07, 0.07)
-            reach = length * (0.76 + 0.37 * math.sin(t * math.pi + 0.35)) * rng.uniform(0.8, 1.14)
-            splay = Vector((math.sin(angle), rng.uniform(-0.10, 0.18), math.cos(angle)))
+            # The cooling front buckles at two faults. Clusters lean together,
+            # with a broken tooth here and there along the skyline.
+            angle = -0.84 + 1.35 * t + 0.22 * math.sin(t * 9 + row) + rng.uniform(-0.11, 0.11)
+            reach = length * (0.76 + 0.37 * math.sin(t * math.pi + 0.35)) * rng.uniform(0.64, 1.18) * (0.66 if (k + row) % 4 == 2 else 1)
+            splay = Vector((math.sin(angle), rng.uniform(-0.31, 0.22), math.cos(angle)))
             across = Vector((math.cos(angle), 0, -math.sin(angle)))
-            base = Vector((-0.40 + t * 1.4, -depth, -0.28 + rng.uniform(-0.13, 0.13)))
+            base = Vector((-1.10 + t * 2.45, -depth, -0.28 + rng.uniform(-0.13, 0.13)))
             corners = rng.choice((5, 6, 6, 7))
             orientation = rng.uniform(0, 1.05)
             corner_angles = [orientation + (j + rng.uniform(-0.14, 0.14)) * math.tau / corners for j in range(corners)]
             corner_radii = [width * rng.uniform(0.85, 1.13) for _ in range(corners)]
-            wear = [rng.uniform(-0.075, 0.075) for _ in range(corners)]
+            wear = [rng.uniform(-0.17, 0.17) for _ in range(corners)]
             split = rng.uniform(0.33, 0.7)
             rings = ((0, 0.7), (split, 1), (split + 0.018, 0.91), (split + 0.036, 1),
-                     (0.94, 1.02), (1, 0.79))
+                     (0.89, 1.02), (1, 0.58))
             first = len(vertices)
             birth = rng.random()
             for j, (fraction, scale) in enumerate(rings):
@@ -78,6 +80,34 @@ def build_fan():
                     j = (i + 1) % 6
                     faces.append((k + i, k + j, k + 6 + j, k + 6 + i))
         faces.extend((tuple(first + i for i in reversed(range(6))), tuple(first + 18 + i for i in range(6))))
+
+    # Spalled, wedge-shaped blocks have sheared off the flow front. Build a
+    # low apron that bridges the upright ribs to the smaller fallen drums.
+    for i in range(32):
+        u = rng.uniform(-1, 1)
+        radius = rng.uniform(0.19, 0.65)
+        centre = Vector((u * 2.62 - 0.52, rng.uniform(-1.75, -0.35), -0.21))
+        height = radius * rng.uniform(0.82, 2.45) * (1.35 - abs(u) * 0.4)
+        shear = Vector((rng.uniform(-0.44, 0.12), rng.uniform(-0.42, 0.08), 0)) * height
+        first = len(vertices)
+        seed = rng.random()
+        corners = rng.choice((4, 5, 6))
+        phase = rng.random() * math.tau
+        rim = []
+        for j in range(corners):
+            a = phase + (j + rng.uniform(-0.19, 0.19)) * math.tau / corners
+            rim.append(Vector((math.cos(a), math.sin(a) * 0.76, rng.uniform(-0.26, 0.26))))
+        for layer, (k, scale) in enumerate(((0, 0.87), (0.54, 1.0), (1, rng.uniform(0.23, 0.78)))):
+            for j, edge in enumerate(rim):
+                v = centre + shear * k + edge * radius * scale
+                v.z += height * k + edge.x * radius * k * 0.5
+                vertices.append(tuple(v))
+                strata.extend((round(height * k, 3), round(seed, 3)))
+                if layer:
+                    a = first + (layer - 1) * corners
+                    b = (j + 1) % corners
+                    faces.append((a + j, a + b, a + b + corners, a + j + corners))
+        faces.append(tuple(first + 2 * corners + j for j in range(corners)))
 
     mesh = bpy.data.meshes.new('Basalt fan')
     mesh.from_pydata(vertices, [], faces)

@@ -113,9 +113,9 @@ export const PLAN_SEED = 0x51cd;
 export function roofOpening(x, z) {
     const dx = x - SKYLIGHT.top[0];
     const dz = z - SKYLIGHT.top[2];
-    const main = Math.hypot((dx + dz * 0.22) / 9.4, dz / 16.5);
+    const main = Math.hypot((dx + dz * 0.22) / 12.7, dz / 19.8);
     const slitZ = z - SKYLIGHT.slitXZ[1];
-    const slit = Math.hypot((x - SKYLIGHT.slitXZ[0] - slitZ * 0.48) / 4.5, slitZ / 10.5);
+    const slit = Math.hypot((x - SKYLIGHT.slitXZ[0] - slitZ * 0.48) / 5.7, slitZ / 11.6);
     const nearest = Math.min(main, slit);
     if (nearest > 2) return nearest - 1;
     return nearest - 1 + Math.sin(x * 0.71 + z * 0.19) * 0.08

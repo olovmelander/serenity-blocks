@@ -94,6 +94,7 @@ import {
     buildPlan, PLAN_SEED, planFromData, SHORE_SIZE,
 } from './cinder-drift-layout.js';
 import { tierFor } from './cinder-drift-quality.js';
+import { createTrails } from './cinder-drift-trails.js';
 import { createLake } from './cinder-drift-lake.js';
 import { createColumns, createShell } from './cinder-drift-rock.js';
 import { createOutcrops } from './cinder-drift-outcrops.js';
@@ -164,7 +165,7 @@ function sampleField(field, size, s, v, channel) {
 
 const PARTS = [
     'columns', 'lake', 'shell', 'fissure', 'falls', 'smoke', 'plume', 'shaft', 'embers', 'spatter', 'bombs', 'flashes',
-    'jets', 'outcrops', 'lightning',
+    'jets', 'outcrops', 'lightning', 'trails',
 ];
 
 export class CinderDriftWorld {
@@ -301,6 +302,7 @@ export class CinderDriftWorld {
     resetState(time) {
         this.time = time;
         this.resultAt = -Infinity;
+        this.levelAt = -Infinity;
         this.combo = 0;
         this.power = 0;
         this.storm = 0;
@@ -350,6 +352,7 @@ export class CinderDriftWorld {
         this.flashes?.reset();
         this.jets?.reset();
         this.lightning?.reset();
+        this.trails?.reset();
         if (this.u) {
             for (let i = 0; i < RING_SLOTS; i++) this.u.ringA[i].value.set(0, 0, -100, 0);
             for (let i = 0; i < CLEAR_SLOTS; i++) {
@@ -359,6 +362,8 @@ export class CinderDriftWorld {
             this.u.shock.value.set(-100, 0);
             this.u.bankPulse.value.set(-100, 0, 1);
             this.u.whirl.value.set(0, 0, -100, 0);
+            this.u.spiral.value.set(1, 0, 1);
+            this.u.tide.value.set(0, 0, 0, 0);
             this.u.rise.value = 0;
             this.u.clearCarry.value = 0;
         }
@@ -395,7 +400,7 @@ export class CinderDriftWorld {
         // Solids, nearest first; then the air, back to front by kind.
         this.addPart('columns', createColumns(u, plan, tier.columnBevel));
         yield 'columns';
-        this.addPart('outcrops', createOutcrops(u));
+        this.addPart('outcrops', createOutcrops(u, tier.columnBevel));
         yield 'outcrops';
         this.addPart('lake', createLake(u, { fine: tier.lakeFine, glint: tier.lakeGlint }));
         yield 'lake';
@@ -439,6 +444,9 @@ export class CinderDriftWorld {
         this.lightning = createAshLightning(u, this.quality);
         this.addPart('lightning', this.lightning);
         yield 'lightning';
+        this.trails = createTrails(u, tier);
+        this.addPart('trails', this.trails);
+        yield 'trails';
 
         this.applyPalette(1);
         this.scene.add(this.root);
@@ -728,30 +736,42 @@ export class CinderDriftWorld {
         const pace = 1 + this.play.level * 0.45 + this.play.fever * 0.25;
 
         // ── The lake takes the piece's heat ──
-        const glowRgb = rgb.map((c, i) => c * 0.2 + [1, 0.4, 0.09][i] * 0.8);
+        const glowRgb = rgb.map((c, i) => c * 0.54 + [1, 0.4, 0.09][i] * 0.46);
         const ringStrength = (hard ? 1.1 + travel * 0.33 : 0.85) * (0.5 + 0.5 * near) * Math.sqrt(pace);
         this.ring(x, z, this.time, ringStrength, glowRgb, hard ? 1 : 0.72);
         this.melt(x, z, (hard ? 2.3 : 1.7) * (0.55 + 0.45 * near), hard ? 1.6 : 1.25);
         // The strike: a burst of light, a jet of lava thrown straight up, and a crown of drops
         // with a breath of the piece's colour in it.
-        const tint = rgb.map((c) => 0.82 + c * 0.18);
+        const tint = rgb.map((c) => 0.28 + c * 0.72);
         if (hard) {
+            this.trails.spray({
+                x,
+                z,
+                time: this.time,
+                height: (0.62 + 1.32 * travel) * near,
+                span: 3.4 * near,
+                seconds: 0.84,
+                count: 11,
+                colour: rgb,
+                delay: 0.07,
+                reduced: this.reducedMotion,
+            });
             // A seam of falling fire breaks into the upward splash. A short placement
             // leaves a stub, a long plunge burns a trail the eye can follow down.
             this.spatter.emit({
                 x,
                 y: 0.28 * near,
                 z,
-                n: this.drops(26 + travel * 34),
+                n: this.drops(16 + travel * 29),
                 rgb: tint,
                 time: this.time,
                 stagger: 0.055,
-                heightSpread: (0.85 + 3.4 * travel) * near,
-                spread: 0.18 * near,
+                heightSpread: (1.3 + 5.8 * travel) * near,
+                spread: 0.27 * near,
                 out: [0.03, 0.28],
                 up: [-14 * near, -8 * near],
                 life: [0.18, 0.36],
-                size: 0.032 * near,
+                size: 0.021 * near,
                 heat: 1.9,
                 drag: 0.18,
             });
@@ -762,8 +782,8 @@ export class CinderDriftWorld {
             z,
             time: this.time,
             rgb: tint.map((c, i) => c * [1, 0.62, 0.3][i]),
-            size: (hard ? 2.6 : 1.7) * near,
-            gain: (hard ? 5 : 3.2) * (0.35 + 0.65 * near),
+            size: (hard ? 2.1 : 1.38) * near,
+            gain: (hard ? 3.4 : 1.75) * (0.35 + 0.65 * near),
         });
         this.falls.jet({
             x,
@@ -906,6 +926,7 @@ export class CinderDriftWorld {
         const range = eye ? Math.hypot(pivot.x - eye.x, pivot.y - eye.z) : 12;
         const radius = range * Math.min(0.15, Math.max(left, right) * this.aspect * 0.43)
             * (amount > 1 ? 1 : 0.75) * (this.reducedMotion ? 0.72 : 1);
+        this.u.spiral.value.set(Math.max(radius, 0.15), amount > 1 ? 1 : 0, this.reducedMotion ? 0.44 : 1);
         this.spatter.emit({
             x: pivot.x,
             y: 0.075,
@@ -1033,16 +1054,39 @@ export class CinderDriftWorld {
             const pair = Math.floor(k / 2);
             const tripleStep = !quad && n === 3 ? pair % 3 : 0;
             const crossed = !quad && n === 2;
+            const side = k % 2 ? 1 : -1;
+            const direction = side * (pair % 2 ? -1 : 1);
+            // Low outward skips, crossed arcs, a rising three-step fan, then
+            // uneven sheaves breaking away from both ends of a full eruption.
+            let travel = side * 4.7;
+            if (quad) travel = side * (pair - 1.6) * (perfect ? 3.25 : 2.45);
+            else if (crossed) travel = direction * 5.2;
+            else if (n === 3) travel = side * (1.3 + tripleStep * 2.65);
+            if (depth) travel *= pair % 2 ? -1 : 1;
+            if (this.reducedMotion) travel *= 0.48;
             const at = birth + clearPassTime(Math.hypot(f.x - hx, f.z - hz))
-                + rand() * 0.06 + tripleStep * 0.19 + (crossed && pair % 2 ? 0.12 : 0);
+                + rand() * 0.06 + tripleStep * 0.15 + (crossed && pair % 2 ? 0.06 : 0)
+                + (quad ? pair * 0.045 : 0);
             const life = quad ? CURTAIN_LIFE * (0.7 + rand() * 0.5) : FOUNTAIN_LIFE * (0.75 + 0.14 * n + rand() * 0.3);
             // (A curtain is never a row of equals: a few stand far taller than their neighbours.)
             const height = (quad ? 9 + rand() ** 1.6 * 19 : 3 + 2.5 * n + 2.8 * tripleStep + rand() * 1.6) * taller;
             this.falls.fountain({
-                x: f.x, z: f.z, time: at, life, height: height * 0.72, width: quad ? 2.0 + rand() : 1.4 - 0.12 * n,
+                x: f.x, z: f.z, time: at, life, height: height * 0.80, width: quad ? 1.81 + rand() : 1.69 - 0.12 * n, travel,
+            });
+            this.trails.spray({
+                x: f.x,
+                z: f.z,
+                time: at,
+                height: height * (quad ? 1.08 : 0.97),
+                travel: travel * 1.43,
+                span: quad ? 9.6 : 5.2,
+                seconds: quad ? 2.92 : 1.62,
+                count: quad ? 8 : 5,
+                colour: k % 3 === 1 ? p.spark : rgb,
+                delay: quad ? 0.48 : 0.22,
+                reduced: this.reducedMotion,
             });
             const top = Math.sqrt(2 * GRAVITY * height);
-            const direction = (k % 2 ? 1 : -1) * (pair % 2 ? -1 : 1);
             this.spatter.emit({
                 x: f.x,
                 y: 0.3,
@@ -1051,7 +1095,7 @@ export class CinderDriftWorld {
                 time: at,
                 stagger: life * 0.86,
                 out: crossed ? [3.6, 7.5] : [0.5, 2.2 + height * 0.16],
-                aim: crossed ? [this._right.x * direction, this._right.z * direction] : null,
+                aim: [this._right.x * Math.sign(travel), this._right.z * Math.sign(travel)],
                 up: [top * 0.5, top * 1.06],
                 life: [1.3, 2.9],
                 size: quad ? 0.075 : 0.055,
@@ -1172,6 +1216,21 @@ export class CinderDriftWorld {
             const range = eye ? Math.hypot(spot.x - eye.x, spot.z - eye.z) : 20;
             const frameHeight = 2 * range * Math.tan((this._camera?.fov ?? 50) * DEG * 0.5);
             const height = frameHeight * (this.reducedMotion ? 0.16 : 0.24);
+            // The late perfect-clear callback crowns the existing volley with the
+            // same high golden canopy as an immediate perfect. Keep both off the well.
+            this.trails.spray({
+                x: spot.x,
+                z: spot.z,
+                time: at + (side < 0 ? 0.16 : 0.29),
+                height: frameHeight * 0.58,
+                span: frameHeight * room * this.aspect * 0.90,
+                seconds: 2.52,
+                count: 45,
+                colour: [1, 0.78, 0.33],
+                delay: 0.58,
+                width: 0.0039,
+                reduced: this.reducedMotion,
+            });
             const speed = Math.sqrt(2 * GRAVITY * height);
             const flight = (2 * speed) / GRAVITY;
             this.spatter.emit({
@@ -1237,6 +1296,21 @@ export class CinderDriftWorld {
         const n = Math.max(0, Math.round(Number(combo) || 0));
         // The chain broke: the chamber lets its breath go, a slow sag, deeper the longer the chain.
         if (n === 0 && this.combo >= 2) this.swells.dip.hit(0.14 + 0.014 * Math.min(this.combo, 10), this.time);
+        if (n > this.combo && n >= 2 && this.trails) {
+            const stream = this.plan.streams[(n - 2) % STREAM_SLOTS];
+            this.trails.spray({
+                x: stream.foot[0],
+                z: stream.foot[2],
+                time: this.time + 0.24,
+                height: Math.min(n, 8) * 1.72 + 2.8,
+                span: 5.9,
+                travel: -stream.side * 8.5,
+                seconds: 2.45,
+                count: 16,
+                colour: [1, 0.36, 0.075],
+                reduced: this.reducedMotion,
+            });
+        }
         this.combo = n;
     }
 
@@ -1245,6 +1319,28 @@ export class CinderDriftWorld {
         this.level = Math.max(1, Math.round(Number(level) || 1));
         if (silent) this.applyPalette(1);
         else {
+            this.levelAt = this.time;
+            // Each bank answers the ascending line of moonlight in turn.
+            for (const side of [-1, 1]) {
+                const room = this.bankRoom(side);
+                if (room < 0.045 || !this.trails) continue;
+                const x = side < 0 ? room * 0.55 : 1 - room * 0.55;
+                const foot = this.screenToLake(x, Math.max(0.74, this.horizon + 0.095));
+                const range = Math.hypot(foot.x, foot.z);
+                const frame = 2 * range * Math.tan((this._camera?.fov ?? 50) * DEG * 0.5);
+                this.trails.spray({
+                    x: foot.x,
+                    z: foot.z,
+                    time: this.time + (side < 0 ? 0.29 : 0),
+                    height: frame * 0.49,
+                    span: frame * this.aspect * room * 0.48,
+                    seconds: 2.35,
+                    count: 19,
+                    colour: [0.26, 0.71, 1],
+                    delay: 0.52,
+                    reduced: this.reducedMotion,
+                });
+            }
             this.storm = Math.max(this.storm, 0.75);
             this.swells.flash.hit(0.14, this.time);
             this.shockAt(this.time, 0.4);
@@ -1310,17 +1406,32 @@ export class CinderDriftWorld {
         if (edge > 0.055) return;
         const vent = this.u.draft.value.y;
         this.melt(x, z, 0.7 + rand() * 0.65, 0.35 + vent * 0.24);
+        if (vent > 0.44 && beat % 3 !== 0) {
+            this.trails.spray({
+                x,
+                z,
+                time: t,
+                height: 0.45 + vent * 1.16,
+                span: 2.07,
+                travel: this.u.draft.value.x,
+                seconds: 1.15,
+                count: 7,
+                colour: this._palette.spark,
+                width: 0.002,
+                reduced: this.reducedMotion,
+            });
+        }
         this.spatter.emit({
             x,
             y: 0.08,
             z,
-            n: this.drops(10 + vent * 16),
+            n: this.drops(13 + vent * 21),
             time: t,
             out: [0.3, 2.1],
             up: [1.8, 4.0 + vent * 1.8],
             life: [0.6, 1.4],
-            size: 0.028,
-            stagger: 0.12,
+            size: 0.034,
+            stagger: 0.18,
             heat: 1.35,
             aim: [this.u.draft.value.x * 0.55, 0.12],
         });
@@ -1337,13 +1448,13 @@ export class CinderDriftWorld {
                     x: foot[0],
                     y: 0.4,
                     z: foot[2],
-                    n: this.drops((10 + 8 * this.u.draft.value.y) * this.fallGain),
+                    n: this.drops((16 + 12 * this.u.draft.value.y) * this.fallGain),
                     time: t,
-                    out: [0.8, 4.6],
-                    up: [2.5, 8.5],
+                    out: [1.4, 7.3],
+                    up: [3.4, 10.1],
                     life: [1.0, 2.2],
-                    size: 0.07,
-                    spread: 3.2,
+                    size: 0.097,
+                    spread: 5.4,
                     stagger: SPRAY_BEAT,
                 });
             }
@@ -1412,6 +1523,7 @@ export class CinderDriftWorld {
         this.time = sim.time;
         const t = this.time;
         this.lightning?.update(t);
+        this.trails?.update(t);
         const motion = this.reducedMotion ? 0.35 : 1;
         if (camera) this._camera = camera;
         if (this.spatter) this.spatter.clock = t;
@@ -1476,7 +1588,7 @@ export class CinderDriftWorld {
         }
         this.fissuresOpen = open;
         // The fall runs harder with the pressure, the overdrive, the heat of play and the rock's answers.
-        const gainTarget = 1 + this.power * 0.55 + surge * 0.8 + warm * 0.12 + fever * 0.25 + b2b * 0.4 + crown * 0.3;
+        const gainTarget = 1 + this.power * 0.55 + surge * 0.58 + warm * 0.12 + fever * 0.24 + b2b * 0.34 + crown * 0.3;
         this.fallGain += (gainTarget - this.fallGain) * approach(1.6, dt);
         if (dt === 0) this.fallGain = gainTarget;
         // The fountains' light, plus the hem of flame that stands along the fissure once play runs
@@ -1562,12 +1674,27 @@ export class CinderDriftWorld {
         u.rock.value.set(p.rock[0], p.rock[1], p.rock[2]);
         u.cool.value.set(p.cool[0], p.cool[1], p.cool[2]);
         u.spark.value.set(p.spark[0], p.spark[1], p.spark[2]);
-        // After top-out the crust skins over, leaving a little more of the blue opening.
-        // Only the light changes, with a slow rise and release behind the results.
+        // The cloud train, lunar terminator and currents have independent periods.
+        // Air time slows under reduced motion. Level and results lights expire in game time.
+        const levelAge = t - this.levelAt;
+        const levelWave = smooth(0, 0.32, levelAge) * (1 - smooth(1.65, 2.65, levelAge));
+        const visibility = 0.55 + 0.45 * Math.cos(air * 0.197 - 1.8) * Math.cos(air * 0.075);
+        const aurora = smooth(-0.3, 0.9, Math.sin(air * 0.102 + 0.45) + 0.27 * Math.sin(air * 0.29));
+        const tide = smooth(-0.6, 0.9, Math.sin(air * 0.253 - 1.7) + 0.38 * Math.sin(air * 0.113));
+        const accent = flashScale() * (this.reducedMotion ? 0.45 : 1);
+        u.tide.value.set(tide, 0, clamp01(crown) * accent, levelWave * accent);
+        u.night.value.set(
+            0.53 + 0.79 * visibility + u.tide.value.w * 0.92 + u.tide.value.z * 0.78,
+            1.07 - 1.01 * Math.cos(air * 0.048),
+            aurora,
+            levelAge < 2.65 ? levelAge * 22 : -20,
+        );
+        // After top-out the lava skins over and the moonlight settles behind the results.
         const sinceResult = t - this.resultAt;
         if (sinceResult >= 0 && sinceResult < 5) {
-            const cooling = smooth(0, 0.8, sinceResult) * (1 - smooth(1.4, 5, sinceResult))
-                * (this.reducedMotion ? 0.45 : 1) * flashScale();
+            const cooling = smooth(0, 0.8, sinceResult) * (1 - smooth(1.4, 5, sinceResult)) * accent;
+            u.tide.value.y = cooling;
+            u.night.value.x += cooling * 0.95;
             u.mid.value.multiplyScalar(1 - cooling * 0.36);
             u.deep.value.multiplyScalar(1 - cooling * 0.31);
             u.hot.value.multiplyScalar(1 - cooling * 0.2);
@@ -1589,7 +1716,8 @@ export class CinderDriftWorld {
         // in the fire itself: the seams, the streams, the rain, the hem, never a brighter haze).
         post.exposure = 1 / (1 + surge * 0.6 + this.curtain * 0.6 + swell * 0.25 + this.power * 0.12
             + this.storm * 0.1 + crown * 0.2);
-        post.haze = 1 + this.power * 0.5 + surge * 0.8 + this.storm * 0.3 + warm * 0.2 + fever * 0.4;
+        post.haze = (1 + this.power * 0.5 + surge * 0.8 + this.storm * 0.3 + warm * 0.2 + fever * 0.4)
+            * (this.reducedMotion ? 0.12 : 1);
         post.horizon = this.horizon;
     }
 
@@ -1652,6 +1780,7 @@ export class CinderDriftWorld {
         this.flashes = null;
         this.jets = null;
         this.lightning = null;
+        this.trails = null;
         this.u = null;
         this._camera = null;
         this.pending = [];

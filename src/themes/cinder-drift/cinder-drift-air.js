@@ -33,6 +33,7 @@ import {
     positionGeometry,
     sin,
     smoothstep,
+    step,
     uv,
     varying,
     vec2,
@@ -97,7 +98,10 @@ export function createEmbers(u, count, plan) {
     const swayX = sin(u.lift.mul(0.33).mul(kind.y).add(phase.mul(TAU))).mul(wide)
         .add(sin(u.lift.mul(0.117).add(phase.mul(17.0))).mul(k).mul(1.6));
     const swayZ = sin(u.lift.mul(0.27).mul(kind.y).add(phase.mul(29.0))).mul(wide.mul(0.7));
-    const drift = u.draft.x.mul(k.mul(k)).mul(kind.w).mul(0.44);
+    // A passing thermal gathers neighbouring cinders into a curling plume.
+    const gust = sin(home.x.mul(0.32).add(home.y.mul(0.18)).sub(u.draft.z.mul(0.75)).add(k.mul(6)));
+    const drift = u.draft.x.mul(k.mul(k)).mul(kind.w).mul(0.44)
+        .add(gust.mul(k).mul(u.tide.x.mul(2.4).add(0.75)));
     const world = vec3(home.x.add(swayX).add(drift), y.add(0.05), home.y.add(swayZ).add(drift.mul(0.17)));
     const clip = viewProjection(world);
     const half = u.viewport.mul(0.5);
@@ -107,7 +111,7 @@ export function createEmbers(u, count, plan) {
     // A large cinder turns its broad scorched face to the lens; the smaller sparks stretch up
     // the thermal. Subpixel cinders retain a round footprint.
     const resolved = smoothstep(0.8, 2.6, apparent);
-    const flake = smoothstep(0.74, 0.87, kind.z).mul(resolved);
+    const flake = smoothstep(0.63, 0.81, kind.z).mul(resolved);
     const turn = u.draft.z.mul(kind.y.mul(0.8).add(0.25)).add(phase.mul(TAU));
     const angle = mix(u.draft.x.mul(-0.43).add(sin(turn).mul(0.25)), turn, flake);
     const face = abs(cos(turn.mul(1.3)));
@@ -123,7 +127,10 @@ export function createEmbers(u, count, plan) {
     const flicker = sin(u.draft.z.mul(phase.mul(7.0).add(3.0)).add(phase.mul(40.0))).mul(0.17).add(0.8);
     const life = smoothstep(0.0, 0.04, k).mul(float(1.0).sub(k)).mul(float(1.0).sub(k.mul(0.5)));
     // Gold as it leaves the lake, red as it dies.
-    const hue = mix(u.spark.add(u.hot.mul(0.6)), u.deep.mul(1.6).add(u.spark.mul(0.25)), smoothstep(0.05, 0.75, k.add(kind.z.mul(0.2))));
+    const fire = mix(u.spark.add(u.hot.mul(0.6)), u.deep.mul(1.6).add(u.spark.mul(0.25)), smoothstep(0.05, 0.75, k.add(kind.z.mul(0.2))));
+    const toMoon = world.xz.sub(u.skyTop.xz);
+    const cold = float(1).sub(smoothstep(5, 28, length(toMoon)));
+    const hue = mix(fire, u.cool.mul(1.67).add(0.21), cold.max(u.tide.y.mul(k)).max(u.tide.w.mul(gust.max(0))));
     // A cinder smaller than its floor in pixels gives the light it has, not the light of the floor.
     const fill = clamp(kind.x.mul(pxPerMetre).div(px), 0.15, 1.0);
     const vLight = varying(hue.mul(life).mul(flicker).mul(fill).mul(u.breath)
@@ -137,7 +144,8 @@ export function createEmbers(u, count, plan) {
         const facet = abs(q.x.add(q.y.mul(0.24))).mul(1.2).add(abs(q.y).mul(0.76));
         const shard = float(1.0).sub(smoothstep(0.44, 0.98, mix(d, facet, 0.56)));
         const litEdge = smoothstep(-0.18, 0.4, q.x.sub(q.y.mul(0.58)));
-        const coal = mix(mote, shard.mul(litEdge.mul(0.86).add(0.1)), vFlake.x);
+        const split = smoothstep(0.18, 0.33, abs(q.x.sub(q.y.mul(0.48)).add(0.056)));
+        const coal = mix(mote, shard.mul(litEdge.mul(1.26).add(0.042)).mul(split.mul(0.76).add(0.24)), vFlake.x);
         return vec4(vLight.mul(coal), shard.mul(vFlake.x).mul(vFlake.y).mul(0.5));
     })();
     const part = cdPart('CinderEmbers', geometry, material, 30);
@@ -234,14 +242,14 @@ export function createPlume(u, count, plan) {
     const climb = float(1.0).sub(out.mul(out));
     const height = Q.y.mul(climb).mul(u.draft.y.mul(0.29).add(0.93)).add(0.6);
     // The impact drives the plume outward first. The crossdraft catches it higher up.
-    const lean = vec2(climb.mul(8.8).add(a.mul(a).mul(u.draft.x.mul(11.0).add(6.0))), a.mul(3.4));
-    const curl = sin(a.mul(6.2).add(Q.w)).mul(a).mul(3.2);
+    const lean = vec2(climb.mul(10.3).add(a.mul(a).mul(u.draft.x.mul(14.0).add(6.0))), a.mul(3.4));
+    const curl = sin(a.mul(7.7).add(Q.w)).mul(a).mul(4.5);
     const centre = vec3(
         float(foot[0] + 2.5).add(P.y).add(lean.x).add(curl),
         height,
         float(foot[2] + 3.0).add(P.z).add(lean.y),
     );
-    const radius = Q.z.mul(climb.mul(7.6).add(1.65)).mul(u.draft.y.mul(0.14).add(0.96));
+    const radius = Q.z.mul(climb.mul(7.65).add(2.14)).mul(u.draft.y.mul(0.21).add(0.98));
     const toCam = normalize(cameraPosition.sub(centre));
     const right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
     const up = cross(toCam, right);
@@ -261,11 +269,13 @@ export function createPlume(u, count, plan) {
         const seed = vAge.y;
         const churn = u.noise(st.mul(0.6).add(vec2(seed.mul(5.0), age.mul(0.35).add(seed.mul(9.0))))).r;
         const wisp = u.noise(st.mul(1.6).add(vec2(seed.mul(13.0).add(churn.mul(0.3)), age.mul(-0.5)))).g;
-        const edge = r.add(churn.sub(0.5).mul(0.62)).add(wisp.sub(0.5).mul(0.21));
+        const froth = u.noise(st.mul(3.2).add(vec2(wisp.mul(0.61), churn.mul(0.32).sub(age.mul(0.62))))).b;
+        const edge = r.add(churn.sub(0.5).mul(0.77)).add(wisp.sub(0.5).mul(0.34)).add(froth.sub(0.5).mul(0.115));
         const shape = float(1.0).sub(smoothstep(0.48, 0.97, edge));
         const life = smoothstep(0.0, 0.09, age).mul(float(1.0).sub(smoothstep(0.57, 1.0, age)));
         const lobes = smoothstep(0.24, 0.76, churn.mul(0.54).add(wisp.mul(0.46))).toVar();
-        const density = shape.mul(lobes.mul(0.54).add(0.46)).mul(life).toVar();
+        const density = shape.mul(lobes.mul(0.69).add(0.31)).mul(life)
+            .mul(float(1).sub(smoothstep(0.76, 1, r))).toVar();
         // The low boil is backlit from the pool. Higher up the glowing fall rakes the left
         // shoulder of each roll, the shaded face holds soot and catches a little of the night.
         const y = max(vWorld.y, 0.0);
@@ -275,13 +285,15 @@ export function createPlume(u, count, plan) {
             .add(churn.sub(0.5).mul(1.1))
             .add(wisp.sub(0.5).mul(0.52)));
         const fromPour = exp(abs(vWorld.x.sub(foot[0])).div(-14.5)).mul(flank.mul(flank));
-        const reflected = u.mid.mul(0.59).add(u.hot.mul(0.19)).mul(fromPour);
+        // A grazing rim on billows facing the fall, with cool ash along the crown.
+        const rim = smoothstep(0.35, 0.77, edge).mul(smoothstep(0.29, 0.68, wisp)).mul(froth);
+        const reflected = u.mid.mul(0.46).add(u.hot.mul(rim.mul(1.61).add(0.13))).mul(fromPour);
         const fire = u.mid.mul(1.35).add(u.hot.mul(0.68)).mul(lower).add(reflected)
             .mul(u.fallGain)
             .mul(cdGlowGain(u));
         const sky = smoothstep(5.0, 18.0, y).mul(lobes.mul(0.32).add(0.68));
-        const soot = u.rock.mul(0.49).add(u.cool.mul(0.18).mul(sky));
-        const opacity = density.mul(float(0.46).add(sky.mul(0.3)));
+        const soot = u.rock.mul(0.46).add(u.cool.mul(rim.mul(1.13).add(0.15)).mul(sky).mul(u.night.x));
+        const opacity = density.mul(float(0.59).add(sky.mul(0.25)));
         return vec4(soot.mul(opacity).add(fire.mul(density)), opacity);
     })();
     const part = cdPart('CinderPlume', geometry, material, 21);
@@ -297,31 +309,44 @@ export function createShaft(u) {
     const material = cdFxMaterial('CinderShaft');
     const s = uv().y;
     // The beam starts above the roof and ends a little under the lake, so neither end shows.
-    const top = u.skyTop.add(u.skyTop.sub(u.skyFoot).mul(0.12));
-    const centre = mix(top, u.skyFoot, s.mul(1.12));
-    const axis = normalize(u.skyFoot.sub(u.skyTop));
+    const portrait = float(1).sub(step(0.94, u.viewport.x.div(u.viewport.y)));
+    const opening = mix(u.skyTop, vec3(-12.6, 39, -41.7), portrait);
+    const foot = mix(u.skyFoot, vec3(-5, 6, -48), portrait);
+    const top = opening.add(opening.sub(foot).mul(0.12));
+    const centre = mix(top, foot, s.mul(1.12));
+    const axis = normalize(foot.sub(opening));
     const side = normalize(cross(axis, cameraPosition.sub(centre)));
-    const width = mix(float(SKYLIGHT.radius * 0.9), float(SKYLIGHT.radius * 2.2), s);
+    const width = mix(float(SKYLIGHT.radius * 1.18), float(SKYLIGHT.radius * 3.45), s)
+        .mul(float(1).sub(portrait.mul(0.43)));
     material.vertexNode = viewProjection(centre.add(side.mul(positionGeometry.x.mul(width))));
+    const beamCoord = varying(vec2(positionGeometry.x.mul(2).mul(width), width), 'cdBeamCoord');
     material.colorNode = Fn(() => {
         const st = uv();
-        const across = abs(st.x.sub(0.5)).mul(2.0);
-        const body = smoothstep(0.0, 0.55, float(1.0).sub(across));
+        // Interpolate metres and local width separately across each trapezoid.
+        const across = beamCoord.x.div(max(beamCoord.y, 0.001)).toVar();
+        const body = float(1).sub(smoothstep(0.05, 0.99, abs(across)));
+        const cloud = u.draft.x.mul(0.054).add(sin(u.draft.z.mul(0.21)).mul(0.046));
+        const cut = across.add(cloud).toVar();
+        const ray = exp(cut.add(0.21).abs().mul(-18)).add(exp(cut.sub(0.38).abs().mul(-26)).mul(0.74))
+            .add(exp(cut.sub(0.07).abs().mul(-8)).mul(0.57));
         // Smoke passing through the light.
         const streak = u.noise(vec2(
-            st.x.mul(0.9).add(u.draft.x.mul(0.12)),
+            across.mul(0.47).add(u.draft.x.mul(0.12)),
             st.y.mul(0.22).add(u.draft.z.mul(0.008)),
         )).r;
         const dust = u.noise(vec2(st.x.mul(2.3).add(u.draft.z.mul(0.01)), st.y.mul(0.9).sub(u.draft.z.mul(0.02)))).b;
         const ends = smoothstep(0.0, 0.14, st.y).mul(float(1.0).sub(smoothstep(0.82, 1.0, st.y)));
-        const k = body.mul(body).mul(ends).mul(streak.mul(0.9).add(0.35)).mul(dust.mul(0.6).add(0.7))
-            .mul(float(1.16).sub(u.draft.y.mul(0.38)));
+        const k = body.mul(ends).mul(streak.mul(1.18).add(0.24)).mul(dust.mul(0.82).add(0.59))
+            .mul(float(1.0).sub(st.y.mul(0.52)))
+            .mul(u.night.x);
         // Motes of ash turning slowly in the cold light.
         const mote = u.noise(vec2(st.x.mul(4.2).add(u.draft.z.mul(0.011)), st.y.mul(2.4).sub(u.draft.z.mul(0.026)))).a;
         const motes = smoothstep(0.84, 0.96, mote).mul(body).mul(ends);
-        const light = u.cool.mul(k.mul(0.62).add(motes.mul(1.6))).mul(u.breath.mul(0.5).add(0.5));
+        const light = u.cool.mul(k.mul(ray.mul(0.43).add(0.33)).add(motes.mul(1.05)))
+            .add(vec3(0.35, 0.62, 0.83).mul(k.mul(ray).mul(0.125)))
+            .mul(u.breath.mul(0.5).add(0.5));
         // (It hides a little of the fire-lit smoke behind it, so it reads cold, not mauve.)
-        return vec4(light, k.mul(0.26));
+        return vec4(light, k.mul(0.22).min(0.65));
     })();
     return cdPart('CinderShaft', geometry, material, 22);
 }

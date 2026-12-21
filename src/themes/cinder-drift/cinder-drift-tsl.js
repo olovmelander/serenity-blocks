@@ -208,6 +208,10 @@ export function createChamberUniforms(textures) {
         lift: uniform(0),
         /** Crossdraft, vent effusion and the reduced-motion clock driving the chamber's air. */
         draft: uniform(new THREE.Vector3(0, 0, 0)),
+        // Strength of the shaft, moon phase angle, auroral light, height of the rising level wave.
+        night: uniform(new THREE.Vector4(1, 0, 0, -1)),
+        // Advancing hot bed, cooling, perfect-clear light, level wave amplitude.
+        tide: uniform(new THREE.Vector4()),
         /** The moment the heat texture is true for. */
         heatRef: uniform(0),
         /**
@@ -215,6 +219,7 @@ export function createChamberUniforms(textures) {
          * world winds it up and lets it go on the CPU, so twists add to a turn already going.
          */
         whirl: uniform(new THREE.Vector4(0, 0, -100, 0)),
+        spiral: uniform(new THREE.Vector3(1, 0, 1)),
         /** Lava standing in the seams between the columns beyond the pressure's own (play, B2B). */
         rise: uniform(0),
         /** The afterglow of clear waves whose slots newer waves took: it fades, never drops. */
@@ -313,7 +318,7 @@ export const cdRings = (u, p) => {
         const live = step(0.0, raw).mul(A.w);
         const radius = C.w.mul(RING_REACH).mul(float(1.0).sub(exp(age.div(-RING_TAU))));
         const d = length(p.xz.sub(A.xy));
-        const shell = cdBell(d.sub(radius).div(C.w.mul(1.5).add(1.1)));
+        const shell = cdBell(d.sub(radius).div(C.w.mul(0.64).add(0.54)));
         const env = exp(age.mul(-RING_FADE)).mul(live);
         heat = heat.add(shell.mul(env));
         tint = tint.add(C.rgb.mul(shell.mul(env)));
@@ -378,7 +383,7 @@ export const cdHaze = (u, dir, y) => {
     const toFall = max(dot(dir, normalize(u.fallPos.sub(cameraPosition))), 0.0);
     const t2 = toFall.mul(toFall);
     const lobe = t2.mul(t2).mul(t2);
-    const fall = u.mid.mul(lobe.mul(0.025).add(lobe.mul(lobe).mul(lobe).mul(0.09))).mul(u.fallGain);
+    const fall = u.mid.mul(lobe.mul(0.012).add(lobe.mul(lobe).mul(lobe).mul(0.067))).mul(u.fallGain);
     return u.haze.mul(low.mul(0.92).add(0.05)).add(u.rock.mul(0.25)).add(fall).mul(cdGlowGain(u));
 };
 
@@ -414,7 +419,7 @@ export const cdFume = (u, p, dist) => {
     const where = u.plateSpace(mix(cameraPosition.xz, p.xz, 0.55));
     const bank = u.noise(where.mul(1 / 61)).r.mul(0.7).add(u.noise(where.mul(1 / 17)).g.mul(0.3));
     const t = exp(path.mul(smoothstep(0.25, 0.75, bank).mul(1.3).add(0.35)).mul(-FUME_DENSITY));
-    const glow = u.mid.mul(0.15).add(u.deep.mul(0.22)).mul(cdGlowGain(u)).mul(float(1.0).sub(t));
+    const glow = u.mid.mul(0.095).add(u.deep.mul(0.17)).mul(cdGlowGain(u)).mul(float(1.0).sub(t));
     return { t, glow };
 };
 
