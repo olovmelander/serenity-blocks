@@ -1038,7 +1038,7 @@ body:has(#thermal-bloom-theme.active) .single-player-stage[data-board='well']:no
 )) {
     --sp-hue: #a7fff0;
     --sp-hue-rgb: 167, 255, 240;
-    --sp-wall: #3299a7;
+    --sp-wall: #3195a3;
     --sp-wall-glow: rgb(63 232 219 / 24%);
 
     & #single-player-card #phaser-game-container {
@@ -1060,7 +1060,6 @@ body:has(#thermal-bloom-theme.active) .single-player-stage[data-board='well']:no
     }
 
     & .single-player-stats-bar {
-        --sb-text-faint: #c0d5e0;
         --sb-world-label: #9af4ed;
         border-color: #70d8dc85;
         background:
