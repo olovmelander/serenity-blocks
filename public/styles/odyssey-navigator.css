@@ -471,8 +471,8 @@
 
 #odyssey-level-select .odyssey-chapter-name {
     min-width: 0;
-    font: 600 0.8125rem / 1.25 var(--sb-font-display);
-    letter-spacing: 0.01em;
+    font: 560 0.8125rem / 1.25 var(--sb-font-title);
+    letter-spacing: -.021em;
 }
 
 #odyssey-level-select .odyssey-chapter__here {
@@ -654,11 +654,12 @@
 
 #odyssey-level-select .odyssey-stage__title {
     margin: 8px 0;
-    font: 700 clamp(2rem, min(3.55vw, 6vh), 4.35rem) / 1.04 var(--sb-font-display);
-    letter-spacing: -0.035em;
+    font: 560 clamp(2rem, min(3.55vw, 6vh), 4.35rem) / 1.04 var(--sb-font-title);
+    letter-spacing: -.021em;
     color: var(--sb-text);
     overflow-wrap: anywhere;
     text-wrap: balance;
+    font-family: var(--sb-font-title);
 }
 
 #odyssey-level-select .odyssey-stage__intro {
@@ -947,8 +948,8 @@
 
 #odyssey-level-select .odyssey-postcard__title {
     margin: 7px 0;
-    font: 700 clamp(1.22rem, 1.95vw, 2rem) / 1.08 var(--sb-font-display);
-    letter-spacing: -0.01em;
+    font: 560 clamp(1.22rem, 1.95vw, 2rem) / 1.08 var(--sb-font-title);
+    letter-spacing: -.021em;
     color: var(--sb-text);
     text-wrap: balance;
 }

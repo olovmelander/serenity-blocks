@@ -8,6 +8,7 @@
  * short one as the next round starts, and a crest over the winner's well before the
  * results. Words, never emoji. Styles: keystone-online.css.
  */
+import { goalIntervals, matchTarget } from './keystone/goal-ruler.js';
 import { applyOnlineLayout, onlineLayout } from './online-versus-layout.js';
 import { readVersusViewport, versusParts } from './local-versus-layout.js';
 import { primaryMetric } from './scoreboard-metrics.js';
@@ -147,11 +148,13 @@ export class OnlineVersusHud {
      * line under the board the other two.
      * @param {{ frags?: number, lines?: number, score?: number }} state
      * @param {string} [endCondition]
+     * @param {unknown} [amount] Target in the match rule's units, when applicable
      */
-    updateStats(state, endCondition) {
+    updateStats(state, endCondition, amount = null) {
         if (!this._statEls) {
             const el = (id) => this._el(id);
             this._statEls = {
+                goal: el('ov-goal'),
                 plateValue: el('ov-plate-value'),
                 plateUnit: el('ov-plate-unit'),
                 aLabel: el('ov-meta-a-label'),
@@ -162,6 +165,21 @@ export class OnlineVersusHud {
         }
         const metric = primaryMetric(endCondition);
         const values = { frags: state.frags || 0, lines: state.lines || 0, score: state.score || 0 };
+        const target = matchTarget(endCondition, amount);
+        const { goal } = this._statEls;
+        if (goal && this._stats.target !== target) {
+            goal.hidden = !target;
+            goal.style.setProperty('--goal-count', String(goalIntervals(target)));
+            this._stats.target = target;
+            this._stats.fraction = null;
+        }
+        if (goal && target) {
+            const fraction = Math.max(0, Math.min(1, values[metric] / target));
+            if (fraction !== this._stats.fraction) {
+                goal.style.setProperty('--lv-goal', String(fraction));
+                this._stats.fraction = fraction;
+            }
+        }
         const others = ['frags', 'lines', 'score'].filter((key) => key !== metric);
         const text = (key) => (key === 'score' ? values.score.toLocaleString() : String(values[key]));
         const label = (key) => (key === 'score' ? 'Score' : UNITS[key]);
@@ -177,6 +195,10 @@ export class OnlineVersusHud {
             const node = this._statEls?.[key];
             if (node && this._stats[key] !== value) {
                 node.textContent = value;
+                if (key === 'aLabel' || key === 'bLabel') {
+                    node.dataset.short = value === 'Score' ? 'Pts' : value.charAt(0);
+                }
+                if (key === 'plateValue') node.style.setProperty('--digits', String(value.length));
                 this._stats[key] = value;
             }
         });

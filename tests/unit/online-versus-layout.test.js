@@ -12,7 +12,7 @@ import { versusStation } from '../../src/ui/local-versus-layout.js';
 
 const SIZES = [
     [1024, 768], [1280, 720], [1366, 768], [1600, 900], [1920, 1080], [2560, 1440], [3840, 2160],
-    [390, 844], [820, 1180],
+    [390, 844], [820, 1180], [800, 500], [768, 480], [844, 390],
 ];
 
 const fieldSize = (layout) => {
@@ -90,6 +90,14 @@ describe('online versus layout', () => {
                 expect(fieldSize(layout).height, `${opponents} at ${width}x${height}`)
                     .toBeLessThanOrEqual(versusStation(layout.block).height);
             }
+        }
+    });
+
+    it('keeps the rail and a playable well in short landscape windows', () => {
+        for (const opponents of [1, 7]) {
+            const layout = onlineLayout({ width: 800, height: 500, opponents });
+            expect(layout.arrangement).toBe('center');
+            expect(layout.block).toBeGreaterThanOrEqual(13);
         }
     });
 

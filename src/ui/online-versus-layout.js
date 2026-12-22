@@ -156,7 +156,10 @@ export function onlineLayout({
 }) {
     const count = clamp(Math.round(Number(opponents)) || 0, 0, 7);
     const top = topRow + VERSUS_CHROME.topGap;
-    const narrow = width < 900 || height > width * 1.15;
+    // On a short landscape screen there is room for the field and the rail.
+    // Stacking here would take almost half the playable height from the well.
+    const shortLandscape = width >= 768 && width >= 1.35 * height;
+    const narrow = (width < 900 && !shortLandscape) || height > width * 1.15;
     const gap = clamp(Math.round(width * 0.022), 14, 44);
     const innerWidth = width - 2 * inset;
     const stageHeight = height - top - inset;

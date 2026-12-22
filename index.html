@@ -128,12 +128,12 @@
         /* Spaced capitals in the game's display face (the system's until it has loaded). */
         #photosensitivity-warning .photosensitivity-warning__title {
             margin: 0;
-            padding-left: 0.3em;
-            font-family: 'Unbounded', 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
-            font-size: 15px;
+            padding-left: 0.12em;
+            font-family: 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            font-size: 17px;
             font-weight: 600;
             line-height: 1.5;
-            letter-spacing: 0.3em;
+            letter-spacing: 0.12em;
             text-transform: uppercase;
         }
         #photosensitivity-warning .photosensitivity-warning__rule {
@@ -187,10 +187,10 @@
             margin: 0 0 16px;
             padding: 15px 38px 15px calc(38px + 0.22em);
             border: 1.5px solid #fff;
-            border-radius: 12px;
+            border-radius: 16px;
             background: transparent;
             color: #fff;
-            font-family: 'Unbounded', 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            font-family: 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
             font-size: 12.5px;
             font-weight: 600;
             line-height: 1;
@@ -343,7 +343,7 @@
 
     <!-- Watching replay: a Keystone chip while a replay plays (keystone-overlays.css); the set's play glyph -->
     <div id="demo-indicator" class="demo-indicator sb-chip" role="status">
-        <svg class="cs-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14l11-7L7 5Z"/></svg>
+        <svg class="cs-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M6 3v18l15-9Z"/></svg>
         <span class="demo-text">Watching replay</span>
     </div>
 
@@ -399,12 +399,12 @@
             <p class="startup-failure__lead">Something went wrong while the game was loading. Restarting usually fixes it.</p>
             <button type="button" class="sb-btn sb-btn--primary startup-failure__restart" id="startup-shell-restart">Restart</button>
             <details class="startup-failure__details">
-                <summary class="startup-failure__summary"><span class="startup-failure__show">Show details</span><span class="startup-failure__hide">Hide details</span><svg class="cs-icon cs-icon--down startup-failure__chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></summary>
+                <summary class="startup-failure__summary"><span class="startup-failure__show">Show details</span><span class="startup-failure__hide">Hide details</span><svg class="cs-icon cs-icon--down startup-failure__chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></summary>
                 <div class="startup-failure__report" id="startup-shell-report">
                     <p class="startup-failure__status" id="startup-shell-status"></p>
                     <pre class="startup-failure__detail" id="startup-shell-detail"></pre>
                 </div>
-                <button type="button" class="sb-btn sb-btn--quiet startup-failure__copy" id="startup-shell-copy"><svg class="cs-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="10.5" height="10.5" rx="2"/><path d="M5.5 14.5V6.5a2 2 0 0 1 2-2h8"/></svg><span class="startup-failure__copy-label">Copy details</span></button>
+                <button type="button" class="sb-btn sb-btn--quiet startup-failure__copy" id="startup-shell-copy"><svg class="cs-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16H3V3h13v3M8 8h13v13H8Z"/></svg><span class="startup-failure__copy-label">Copy details</span></button>
             </details>
         </div>
     </div>
@@ -623,7 +623,7 @@
                 <span class="single-player-stat-label">Level</span>
                 <span class="single-player-stat-value" id="level">1</span>
                 <span class="sp-level-track" aria-hidden="true"><span class="sp-level-fill" id="level-progress"></span></span>
-                <span class="sp-level-caption"><span class="single-player-stat-value" id="next-level">15</span> lines to go</span>
+                <span class="sp-level-caption"><span class="single-player-stat-value" id="next-level">15</span> <span id="level-unit">lines</span> to go</span>
             </div>
             <div class="single-player-stat stat-lines">
                 <span class="single-player-stat-label">Lines</span>
@@ -836,6 +836,7 @@
                     <div class="ov-plate" id="ov-plate">
                         <span class="ov-plate__name" id="ov-plate-name"></span>
                         <span class="ov-plate__tag">You</span>
+                        <span class="ov-plate__goal" id="ov-goal" aria-hidden="true" hidden></span>
                         <span class="ov-plate__score">
                             <span class="ov-plate__value" id="ov-plate-value">0</span>
                             <span class="ov-plate__unit" id="ov-plate-unit">Frags</span>
@@ -874,7 +875,7 @@
                         <span class="ov-meta__stat"><span class="ov-meta__label" id="ov-meta-b-label">Score</span><span
                                 class="ov-meta__value" id="ov-meta-b">0</span></span>
                         <span class="ov-meta__stat ov-meta__stat--incoming"><span
-                                class="ov-meta__label">Incoming</span><span class="ov-meta__value"
+                                class="ov-meta__label" data-short="In">Incoming</span><span class="ov-meta__value"
                                 id="online-garbage-value">0</span></span>
                     </div>
                 </div>
@@ -949,15 +950,15 @@
                     <p class="sb-modes__label" id="sb-modes-stack">Stack</p>
                     <div class="game-mode-card" data-mode="single" id="single-player-card-btn" tabindex="0">
                         <div class="mode-card-icon">
-                            <svg class="cs-icon cs-icon--solo" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3.5H10.5A7 7 0 0 0 3.5 10.5v3a7 7 0 0 0 7 7h3a7 7 0 0 0 7-7V11"/><rect class="cs-tile" x="15.5" y="3.5" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+                            <svg class="cs-icon cs-icon--solo" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v14q0 3 3 3h12q3 0 3-3V4"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M6 13h4V9h4v4h4v5H6ZM10 2h4v4h-4Z"/></svg>
                         </div>
                         <h2 class="mode-card-title">Single Player</h2>
-                        <p class="mode-card-desc">Every level, a little faster. Keep the stack low.</p>
+                        <p class="mode-card-desc">Fit falling pieces. Clear rows and start cascades.</p>
                     </div>
 
                     <div class="game-mode-card" data-mode="infinity" id="infinity-card-btn" tabindex="0">
                         <div class="mode-card-icon">
-                            <svg class="cs-icon cs-icon--infinity" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21.5V10M19 21.5V10M5 21.5h14"/><path d="M5 6.8v-.01M5 3.8v-.01M19 6.8v-.01M19 3.8v-.01"/><path d="M8.6 12.4h6.8" opacity=".5"/><rect class="cs-tile" x="9.5" y="14.8" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+                            <svg class="cs-icon cs-icon--infinity" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3v6m0 4v8M20 3v6m0 4v8M9 17h6M9 7l3-4 3 4"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M8 10h8v4H8Z"/></svg>
                         </div>
                         <h2 class="mode-card-title">Infinity</h2>
                         <p class="mode-card-desc">One thousand rows tall. Build upward and chain cascades.</p>
@@ -965,7 +966,7 @@
 
                     <div class="game-mode-card" data-mode="stillfall" id="stillfall-card-btn" tabindex="0">
                         <div class="mode-card-icon">
-                            <svg class="cs-icon cs-icon--stillfall" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 15.5h7v5h5v-5h7"/><path d="M12 10.8v.01M12 13.2v.01"/><rect class="cs-tile" x="9.5" y="2.8" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+                            <svg class="cs-icon cs-icon--stillfall" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 14h6.5v5h7v-5H22"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M4 3h16v5h-5.5v5h-5V8H4Z"/></svg>
                         </div>
                         <h2 class="mode-card-title">Stillfall</h2>
                         <p class="mode-card-desc">Cascade puzzles. A few pieces, one goal, gravity waits for you.</p>
@@ -973,7 +974,7 @@
 
                     <div class="game-mode-card" data-mode="local-multiplayer" id="local-multiplayer-card-btn" tabindex="0">
                         <div class="mode-card-icon">
-                            <svg class="cs-icon cs-icon--local-mp" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5v14a1.8 1.8 0 0 0 1.8 1.8h4.6a1.8 1.8 0 0 0 1.8-1.8v-14M13.8 4.5v14a1.8 1.8 0 0 0 1.8 1.8h4.6a1.8 1.8 0 0 0 1.8-1.8v-14"/><rect class="cs-tile" x="3.7" y="13.8" width="4.8" height="4.8" rx="1.3" fill="currentColor" stroke="none"/><rect x="16.2" y="9.9" width="3.4" height="3.4" rx="1.03"/></svg>
+                            <svg class="cs-icon cs-icon--local-mp" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3v14q0 3 3 3h2q3 0 3-3V3m4 0v14q0 3 3 3h2q3 0 3-3V3"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M4.5 12q0-1.5 1.5-1.5T7.5 12v5h-3ZM16.5 8q0-1.5 1.5-1.5T19.5 8v9h-3Z"/></svg>
                         </div>
                         <h2 class="mode-card-title">Local Versus</h2>
                         <p class="mode-card-desc">Up to four players on one screen, with friends or bots.</p>
@@ -981,7 +982,7 @@
 
                     <div class="game-mode-card" data-mode="online-multiplayer" id="online-multiplayer-card-btn" tabindex="0">
                         <div class="mode-card-icon">
-                            <svg class="cs-icon cs-icon--online-mp" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6v12.5a1.8 1.8 0 0 0 1.8 1.8h4.4a1.8 1.8 0 0 0 1.8-1.8V6"/><path d="M4.6 8.5a7 7 0 0 0 0 7M19.4 8.5a7 7 0 0 1 0 7M1.8 6.2a10.5 10.5 0 0 0 0 11.6M22.2 6.2a10.5 10.5 0 0 1 0 11.6"/><rect class="cs-tile" x="9.6" y="13.7" width="4.8" height="4.8" rx="1.3" fill="currentColor" stroke="none"/></svg>
+                            <svg class="cs-icon cs-icon--online-mp" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9a9.5 9.5 0 0 1 18 0M3 15a9.5 9.5 0 0 0 18 0M12 3q-7 9 0 18 7-9 0-18M6 12h12"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M1 9h5v6H1ZM18 9h5v6h-5Z"/></svg>
                         </div>
                         <h2 class="mode-card-title">Online Versus</h2>
                         <p class="mode-card-desc">Free-for-all lobbies. Create a match or join one.</p>
@@ -992,7 +993,7 @@
                     <p class="sb-modes__label" id="sb-modes-breath">Breathe</p>
                     <div class="game-mode-card" data-mode="serenity" id="serenity-card-btn" tabindex="0">
                         <div class="mode-card-icon">
-                            <svg class="cs-icon cs-icon--serenity" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 15c2.8-2.2 5.6-2.2 8.4 0s5.6 2.2 8.4 0"/><rect class="cs-tile" x="12.6" y="6.2" width="4.4" height="4.4" rx="1.19" fill="currentColor" stroke="none"/></svg>
+                            <svg class="cs-icon cs-icon--serenity" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 14q4-2 10 0t10 0M4 19q3-2 8 0t8 0"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M5 10a7 7 0 0 1 14 0Q12 8 5 10Z"/></svg>
                         </div>
                         <h2 class="mode-card-title">Serenity</h2>
                         <p class="mode-card-desc">Watch with music, breathe or try theme effects.</p>
@@ -1000,7 +1001,7 @@
 
                     <div class="game-mode-card" data-mode="sukha" id="sukha-card-btn" tabindex="0">
                         <div class="mode-card-icon">
-                            <svg class="cs-icon cs-icon--sukha" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 19c3.6 0 4.8-7.5 10-7.5S18.4 19 22 19"/><rect class="cs-tile" x="9.5" y="3.5" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+                            <svg class="cs-icon cs-icon--sukha" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11q0 9 9 9t9-9M8 6q-3 5 4 10 7-5 4-10"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M12 1q-5 6 0 11 5-5 0-11Z"/></svg>
                         </div>
                         <h2 class="mode-card-title">Sukha Sessions</h2>
                         <p class="mode-card-desc">Guided breathwork. Nine sessions with a voice to follow.</p>
@@ -1011,7 +1012,7 @@
                     <p class="sb-modes__label" id="sb-modes-ascend">Ascend</p>
                     <div class="game-mode-card" data-mode="odyssey" id="odyssey-card-btn" tabindex="0">
                         <div class="mode-card-icon">
-                            <svg class="cs-icon cs-icon--odyssey" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 19.5c5 0 3.5-6 7.5-6s3-5.5 5.5-6.5" stroke-dasharray="0.1 2.7"/><circle cx="4.5" cy="19.5" r="1.7" fill="currentColor"/><circle cx="12" cy="13.5" r="1.7" fill="currentColor"/><rect class="cs-tile" x="16" y="2.5" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+                            <svg class="cs-icon cs-icon--odyssey" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20h6v-5h5v-5h4"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M18 1l1.5 4L23 7l-3.5 1.5L18 13l-2-4.5L12 7l4-2ZM12 21l6-6 4 6Z"/></svg>
                         </div>
                         <h2 class="mode-card-title">Odyssey</h2>
                         <p class="mode-card-desc">A journey from the Earth's core to the edge of a black hole.</p>
@@ -1025,26 +1026,26 @@
             <footer class="sb-menu__footer">
                 <nav class="sb-dock" aria-label="More">
                     <button type="button" class="sb-dock__btn" data-proxy="serenity-hub-icon">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.3c-1.6 1.3-2.5 3.1-2.5 5.2 0 1.2.4 2.4 1 3.3"/><path d="M12 5.3c1.6 1.3 2.5 3.1 2.5 5.2 0 1.2-.4 2.4-1 3.3"/><path d="M7.4 9.6c-1.3.7-2.4 1.8-3 3.4 1.3.3 2.8.1 4.1-.7"/><path d="M16.6 9.6c1.3.7 2.4 1.8 3 3.4-1.3.3-2.8.1-4.1-.7"/><path d="M4.1 16.9c2.4 1.7 5 2.5 7.9 2.5s5.5-.8 7.9-2.5"/></svg>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12q1 9 10 9t10-9M2 12l5 2m15-2-5 2"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M12 2l6 8-6 8-6-8ZM12 7l-2 3 2 3 2-3Z"/></svg>
                         <span>Serenity Hub</span>
                     </button>
                     <button type="button" class="sb-dock__btn" data-proxy="highscores-icon-btn">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 20.5h19M4 20.5v-5h5M15 20.5V17h5v3.5M9 20.5V10.5h6v10"/><rect class="cs-tile" x="9.5" y="3" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 21h20"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M3 19v-6q0-2 2-2h1q2 0 2 2v6Zm6.5 0V6q0-2 2-2h1q2 0 2 2v13Zm6.5 0v-8q0-2 2-2h1q2 0 2 2v8Z"/></svg>
                         <span>Records</span>
                     </button>
                     <button type="button" class="sb-dock__btn" data-proxy="open-replays-btn">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.35-5.65"/><path d="M20 4v5h-5"/><rect class="cs-tile" x="9.5" y="9.5" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7a9 9 0 1 1-1 8M3 3v6h6"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10 7.5v9l7-4.5Z"/></svg>
                         <span>Replays</span>
                     </button>
                     <button type="button" class="sb-dock__btn" data-proxy="settings-btn-global">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5h9.5M17.5 7.5h3.5M3 16.5h3M11.5 16.5H21"/><rect x="6.95" y="14.45" width="4.1" height="4.1" rx="1.2"/><rect class="cs-tile" x="12.5" y="5" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5h9m7 0h4M2 17.5h3m7 0h10"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10.7 6.5a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 0 1-7.6 0ZM4.7 17.5a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 0 1-7.6 0Z"/></svg>
                         <span>Settings</span>
                     </button>
                 </nav>
 
                 <!-- Headphone recommendation badge -->
                 <div class="headphone-badge">
-                    <svg class="headphone-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.5 15.5V13a7.5 7.5 0 0 1 15 0v2.5"/><rect x="3.5" y="14" width="4.5" height="6.5" rx="1.6"/><rect x="16" y="14" width="4.5" height="6.5" rx="1.6"/></svg>
+                    <svg class="headphone-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 13q0-10 9-10t9 10"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M2 12h6v9H5q-3 0-3-3ZM22 12h-6v9h3q3 0 3-3Z"/></svg>
                     <span class="headphone-text">Headphones recommended</span>
                 </div>
 
@@ -1062,26 +1063,26 @@
          dock's lotus. The pulse lights while a breathing session runs (SerenityHub). -->
     <div id="serenity-hub-icon" class="serenity-hub-icon visible" role="button" aria-label="Serenity Hub"
         tabindex="0">
-        <svg class="sb-play-rail__icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5.3c-1.6 1.3-2.5 3.1-2.5 5.2 0 1.2.4 2.4 1 3.3"/><path d="M12 5.3c1.6 1.3 2.5 3.1 2.5 5.2 0 1.2-.4 2.4-1 3.3"/><path d="M7.4 9.6c-1.3.7-2.4 1.8-3 3.4 1.3.3 2.8.1 4.1-.7"/><path d="M16.6 9.6c1.3.7 2.4 1.8 3 3.4-1.3.3-2.8.1-4.1-.7"/><path d="M4.1 16.9c2.4 1.7 5 2.5 7.9 2.5s5.5-.8 7.9-2.5"/></svg>
+        <svg class="sb-play-rail__icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12q1 9 10 9t10-9M2 12l5 2m15-2-5 2"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M12 2l6 8-6 8-6-8ZM12 7l-2 3 2 3 2-3Z"/></svg>
         <div class="hub-icon-pulse"></div>
     </div>
 
     <!-- Replays Icon - Below Serenity Hub -->
     <div id="open-replays-btn" class="replays-icon" role="button" aria-label="Open Replays Browser" tabindex="0">
-        <svg class="replays-icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 12a8 8 0 1 1-2.35-5.65"/><path d="M20 4v5h-5"/><rect class="cs-tile" x="9.5" y="9.5" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+        <svg class="replays-icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7a9 9 0 1 1-1 8M3 3v6h6"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10 7.5v9l7-4.5Z"/></svg>
         <div class="replays-icon-glow"></div>
     </div>
 
     <!-- High Scores Icon - Below Replays Icon -->
     <div id="highscores-icon-btn" class="highscores-icon" role="button" aria-label="Open High Scores" tabindex="0">
-        <svg class="highscores-icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2.5 20.5h19M4 20.5v-5h5M15 20.5V17h5v3.5M9 20.5V10.5h6v10"/><rect class="cs-tile" x="9.5" y="3" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+        <svg class="highscores-icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 21h20"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M3 19v-6q0-2 2-2h1q2 0 2 2v6Zm6.5 0V6q0-2 2-2h1q2 0 2 2v13Zm6.5 0v-8q0-2 2-2h1q2 0 2 2v8Z"/></svg>
         <div class="highscores-icon-glow"></div>
     </div>
 
     <!-- Settings (the pause sheet while a game runs): lives in the play rail
          (src/ui/keystone/play-rail.js), drawn with the dock's gear. -->
     <button id="settings-btn-global" class="floating-settings-btn visible" aria-label="Settings">
-        <svg class="sb-play-rail__icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 7.5h9.5M17.5 7.5h3.5M3 16.5h3M11.5 16.5H21"/><rect x="6.95" y="14.45" width="4.1" height="4.1" rx="1.2"/><rect class="cs-tile" x="12.5" y="5" width="5" height="5" rx="1.35" fill="currentColor" stroke="none"/></svg>
+        <svg class="sb-play-rail__icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 6.5h9m7 0h4M2 17.5h3m7 0h10"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10.7 6.5a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 0 1-7.6 0ZM4.7 17.5a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 0 1-7.6 0Z"/></svg>
     </button>
 
     <div id="game-over-modal" class="modal sb-results" role="dialog" aria-modal="true" aria-labelledby="game-over-title">
@@ -1139,21 +1140,21 @@
          keystone-pause.css (plate). Record: docs/MENU_UI_OVERHAUL_2026-10.md §12. -->
     <div id="settings-modal" class="modal" data-wheel-lock="true" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <svg class="sb-sprite" width="0" height="0" aria-hidden="true" focusable="false">
-            <symbol id="sb-ico-sliders" viewBox="0 0 24 24"><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><rect x="13" y="5.5" width="4" height="4" rx="1.2"/><rect x="7" y="14.5" width="4" height="4" rx="1.2"/></symbol>
-            <symbol id="sb-ico-display" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2.4"/><path d="M9 20h6M12 16v4"/></symbol>
-            <symbol id="sb-ico-audio" viewBox="0 0 24 24"><path d="M11 5 6.5 9H3v6h3.5l4.5 4V5Z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5"/><path d="M18.5 7a7 7 0 0 1 0 10"/></symbol>
-            <symbol id="sb-ico-visual" viewBox="0 0 24 24"><path d="M11 3.5 12.9 8l4.6 1.9-4.6 1.9L11 16.4l-1.9-4.6-4.6-1.9L9.1 8 11 3.5Z"/><path d="M17.8 14.4l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z"/></symbol>
-            <symbol id="sb-ico-pad" viewBox="0 0 24 24"><path d="M7.2 8.6h9.6c2.4 0 3.9 1.7 4.3 4.2l.3 2.4c.2 1.6-.7 2.7-2 2.7-.8 0-1.5-.4-2.2-1.2l-1-1.1H7.8l-1 1.1c-.7.8-1.4 1.2-2.2 1.2-1.3 0-2.2-1.1-2-2.7l.3-2.4c.4-2.5 1.9-4.2 4.3-4.2Z"/><path d="M7.2 11.6v3.1M5.7 13.2h3M15.6 12.7h.01M18.1 14.1h.01"/></symbol>
-            <symbol id="sb-ico-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V9.5"/><path d="M9.8 20.5v-5.5h4.4v5.5"/></symbol>
-            <symbol id="sb-ico-lotus" viewBox="0 0 24 24"><path d="M12 5.3c-1.6 1.3-2.5 3.1-2.5 5.2 0 1.2.4 2.4 1 3.3"/><path d="M12 5.3c1.6 1.3 2.5 3.1 2.5 5.2 0 1.2-.4 2.4-1 3.3"/><path d="M7.4 9.6c-1.3.7-2.4 1.8-3 3.4 1.3.3 2.8.1 4.1-.7"/><path d="M16.6 9.6c1.3.7 2.4 1.8 3 3.4-1.3.3-2.8.1-4.1-.7"/><path d="M4.1 16.9c2.4 1.7 5 2.5 7.9 2.5s5.5-.8 7.9-2.5"/></symbol>
-            <symbol id="sb-ico-code" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5m6-10 5 5-5 5m-2-14-2 18"/></symbol>
-            <symbol id="sb-ico-document" viewBox="0 0 24 24"><path d="M13.5 3.5h-6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8.5Z"/><path d="M13.5 3.5v5h5"/><path d="M9 13h6M9 16.5h4"/></symbol>
-            <symbol id="sb-ico-keyboard" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="11" rx="2.2"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 13.6h.01M10.2 13.6h6.8"/></symbol>
-            <symbol id="sb-ico-tip" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M8.2 14.1a5.2 5.2 0 1 1 7.6 0c-.8.8-1.2 1.5-1.35 2.35h-4.9c-.15-.85-.55-1.55-1.35-2.35Z"/><path d="M12 6.4v3.1"/></symbol>
-            <symbol id="sb-ico-power" viewBox="0 0 24 24"><path d="M12 3.8v7.4"/><path d="M7.1 6.6a7.2 7.2 0 1 0 9.8 0"/></symbol>
-            <symbol id="sb-ico-cycle" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 4.5V10H15"/></symbol>
-            <symbol id="sb-ico-map" viewBox="0 0 24 24"><path d="M9 4.5 3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5l-6-2Z"/><path d="M9 4.5v13M15 6.5v13"/></symbol>
-            <symbol id="sb-ico-chevron" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+            <symbol id="sb-ico-sliders" viewBox="0 0 24 24"><path d="M6.5 2v9m0 7v4M17.5 2v4m0 7v9"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M2.7 14.5a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 0 1-7.6 0ZM13.7 9a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 0 1-7.6 0Z"/></symbol>
+            <symbol id="sb-ico-display" viewBox="0 0 24 24"><path d="M2 3h20v14H2Zm10 14v4m-5 0h10"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M5 6h5v5H5Z"/></symbol>
+            <symbol id="sb-ico-audio" viewBox="0 0 24 24"><path d="M16 9q3 3 0 6m3-10q6 7 0 14"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M2 9h4l7-6v18l-7-6H2Z"/></symbol>
+            <symbol id="sb-ico-visual" viewBox="0 0 24 24"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M12 9h2v2h-2Z"/></symbol>
+            <symbol id="sb-ico-pad" viewBox="0 0 24 24"><path d="M3 9q1-6 6-4h6q5-2 6 4l1 7q0 6-6 0H8q-6 6-6 0Zm3 1h4m-2-2v4"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M14 10h2v2h-2Zm3-2h2v2h-2Z"/></symbol>
+            <symbol id="sb-ico-home" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M1 12 12 2l11 10h-4v9h-5v-7h-4v7H5v-9Z"/></symbol>
+            <symbol id="sb-ico-lotus" viewBox="0 0 24 24"><path d="M2 12q1 9 10 9t10-9M2 12l5 2m15-2-5 2"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M12 2l6 8-6 8-6-8ZM12 7l-2 3 2 3 2-3Z"/></symbol>
+            <symbol id="sb-ico-code" viewBox="0 0 24 24"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6m-2-16-4 20"/></symbol>
+            <symbol id="sb-ico-document" viewBox="0 0 24 24"><path d="M5 2h10l5 5v15H5Zm9 1v5h5M8 12h9m-9 4h6"/></symbol>
+            <symbol id="sb-ico-keyboard" viewBox="0 0 24 24"><path d="M2 5h20v14H2ZM8 15h8"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M5 8h2v3H5Zm4 0h2v3H9Zm4 0h2v3h-2Zm4 0h2v3h-2Z"/></symbol>
+            <symbol id="sb-ico-tip" viewBox="0 0 24 24"><path d="M9 17q-9-10 0-14t9 8l-3 6ZM10 21h4"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M11 8h2v6h-2Z"/></symbol>
+            <symbol id="sb-ico-power" viewBox="0 0 24 24"><path d="M6 5a9 9 0 1 0 12 0"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10.5 1h3v12h-3Z"/></symbol>
+            <symbol id="sb-ico-cycle" viewBox="0 0 24 24"><path d="M20 9A9 9 0 1 0 21 14"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M14 10h8V2Z"/></symbol>
+            <symbol id="sb-ico-map" viewBox="0 0 24 24"><path d="M2 6l6-3 8 3 6-3v15l-6 3-8-3-6 3ZM8 3v15m8-12v15"/></symbol>
+            <symbol id="sb-ico-chevron" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
         </svg>
         <aside class="pb-world" id="pause-world" hidden>
             <span class="pb-world__label">The world</span><span class="pb-world__name" id="pause-world-name"></span>
@@ -1583,6 +1584,29 @@
                 <div class="settings-tab-content" id="settings-visual" role="tabpanel" aria-labelledby="settings-tab-visual">
                     <div class="settings-grid">
                         <div class="settings-section">
+                            <h3 class="settings-section-title">Motion and flashing</h3>
+                            <div class="setting setting--toggle">
+                                <div class="setting-text">
+                                    <label for="reduced-motion">Reduce motion</label>
+                                    <p class="setting-help" id="reduced-motion-help">Calms shakes, flashes and large animations on the board and in the worlds. On by itself when your system asks for reduced motion.</p>
+                                </div>
+                                <label class="cs-toggle">
+                                    <input type="checkbox" class="cs-toggle-input sb-toggle" id="reduced-motion" role="switch" aria-describedby="reduced-motion-help">
+                                    <span class="cs-toggle-state" aria-hidden="true"></span>
+                                </label>
+                            </div>
+                            <div class="setting setting--toggle">
+                                <div class="setting-text">
+                                    <label for="reduce-flashing">Reduce flashing effects</label>
+                                    <p class="setting-help" id="reduce-flashing-help">For photosensitivity. Lightning fires once, strobes hold steady, and frame-wide flashes on the board and in the worlds become a soft glow. The worlds keep moving.</p>
+                                </div>
+                                <label class="cs-toggle">
+                                    <input type="checkbox" class="cs-toggle-input sb-toggle" id="reduce-flashing" role="switch" aria-describedby="reduce-flashing-help">
+                                    <span class="cs-toggle-state" aria-hidden="true"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="settings-section">
                             <h3 class="settings-section-title">Background</h3>
                             <div class="setting">
                                 <div class="setting-text">
@@ -1607,26 +1631,6 @@
                         </div>
                         <div class="settings-section">
                             <h3 class="settings-section-title">Effects</h3>
-                            <div class="setting setting--toggle">
-                                <div class="setting-text">
-                                    <label for="reduced-motion">Reduce motion</label>
-                                    <p class="setting-help" id="reduced-motion-help">Calms shakes, flashes and large animations on the board and in the worlds. On by itself when your system asks for reduced motion.</p>
-                                </div>
-                                <label class="cs-toggle">
-                                    <input type="checkbox" class="cs-toggle-input sb-toggle" id="reduced-motion" role="switch" aria-describedby="reduced-motion-help">
-                                    <span class="cs-toggle-state" aria-hidden="true"></span>
-                                </label>
-                            </div>
-                            <div class="setting setting--toggle">
-                                <div class="setting-text">
-                                    <label for="reduce-flashing">Reduce flashing effects</label>
-                                    <p class="setting-help" id="reduce-flashing-help">For photosensitivity. Lightning fires once, strobes hold steady, and frame-wide flashes on the board and in the worlds become a soft glow. The worlds keep moving.</p>
-                                </div>
-                                <label class="cs-toggle">
-                                    <input type="checkbox" class="cs-toggle-input sb-toggle" id="reduce-flashing" role="switch" aria-describedby="reduce-flashing-help">
-                                    <span class="cs-toggle-state" aria-hidden="true"></span>
-                                </label>
-                            </div>
                             <div class="setting setting--toggle">
                                 <div class="setting-text">
                                     <label for="piece-lock-ripple">Lock ripple</label>
@@ -2340,7 +2344,7 @@
                 </div>
                 <div class="sb-sheet__actions demo-browser-toolbar">
                     <button type="button" id="import-demo-btn" class="sb-btn demo-browser-import">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.5 12.5 6.4 5.5h11.2l1.9 7v5.2a1.8 1.8 0 0 1-1.8 1.8H6.3a1.8 1.8 0 0 1-1.8-1.8v-5.2Z"/><path d="M4.8 12.5h4.1l1.2 2.3h3.8l1.2-2.3h4.1"/><path d="M12 4.2v6.2M9.4 8l2.6 2.6L14.6 8"/></svg>
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 11v6q0 4 4 4h10q4 0 4-4v-6M3 15h5q4 4 8 0h5"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10.5 2h3v6H18l-6 6-6-6h4.5Z"/></svg>
                         <span>Import file</span>
                     </button>
                     <input type="file" id="import-demo-input" accept=".json" hidden>

@@ -24,6 +24,7 @@ describe('keystone UI guards', () => {
             expect(px.every((value) => value === '648px' || value === '649px'), query).toBe(true);
         }
         expect(menu).toContain('grid-template-columns: minmax(17.5rem, 23.75rem) minmax(0, 1fr);');
+        expect(menu).toContain('@media (width < 48em), (height < 23em) {');
         expect(menu).toContain('@media (max-width: 56.25em), (max-height: 33.75em), (max-height: 648px) {');
     });
 
@@ -42,7 +43,7 @@ describe('keystone UI guards', () => {
 
     it('hangs the menu\'s toasts from the top while the stage stands beside the list', () => {
         const toasts = css('keystone-multiplayer.css');
-        const rule = block(toasts, '@media (min-width: 56.3125em) and (min-height: 33.8125em) and (min-height: 649px) {');
+        const rule = block(toasts, '@media (min-width: 48em) and (min-height: 23em) {');
         expect(rule).toContain('body.start-modal-open .sb-toast-region');
         expect(rule).toContain('bottom: auto;');
     });
@@ -53,8 +54,8 @@ const ROOT = path.resolve(__dirname, '../..');
 const source = (file) => readFileSync(path.join(ROOT, file), 'utf8');
 
 describe('keystone UI guards: visible slips (2026-11-30)', () => {
-    it('keeps faint text at AA: cream at 50 %', () => {
-        expect(css('keystone.css')).toContain('--sb-text-faint: rgba(var(--sb-cream-rgb), 0.5);');
+    it('keeps faint text opaque over the darkest and lightest sheet fills', () => {
+        expect(css('keystone.css')).toContain('--sb-text-faint: #abc2bd;');
     });
 
     it('builds Records\' cloud note and its actions as Keystone quiet buttons, never bare buttons', () => {
@@ -78,11 +79,13 @@ describe('keystone UI guards: visible slips (2026-11-30)', () => {
     });
 
     it('puts the queue\'s caption and the versus stats on night plates, legible over any world', () => {
-        const caption = '#single-player-container .single-player-piece-previews::before {';
+        const caption = '#single-player-container .single-player-piece-previews {';
         const solo = block(css('keystone-solo.css'), `.single-player-stage[data-board='well'] ${caption}`);
-        const versusNext = block(css('keystone-versus.css'), '#multiplayer-container .player-card .next-label {');
+        const versusNext = block(css('keystone-versus.css'), '#multiplayer-container .player-card .player-next-section,');
+        expect(versusNext).toContain('#online-multiplayer-container #online-player-card .player-next-section {');
+        const onlineMeta = block(css('keystone-online.css'), '#online-player-card .player-stats-bar.ov-meta {');
         const versusMeta = block(css('keystone-versus.css'), '#multiplayer-container .lv-meta {');
-        for (const rule of [solo, versusNext, versusMeta]) {
+        for (const rule of [solo, versusNext, versusMeta, onlineMeta]) {
             expect(rule).toMatch(/background: (rgba|linear-gradient)\(/);
             expect(rule).not.toContain('var(--sb-text-faint)');
         }
@@ -243,7 +246,7 @@ describe('keystone UI guards: one sheet head, one tab bar (2026-11-30, pass 3)',
         const ks = css('keystone.css');
         const chosen = block(ks, "\n.sb-tab:is([aria-selected='true'], [aria-pressed='true'], [aria-current='true']) {");
         expect(chosen).toContain('background:');
-        expect(chosen).toContain('border-color: var(--sb-line-strong);');
+        expect(chosen).toContain('box-shadow: inset 0 -3px 0 var(--sb-tab-accent, var(--sb-accent));');
         const focus = block(ks, '\n.sb-tab:focus-visible {');
         expect(focus).toContain('outline: 2px solid');
         expect(focus).toContain('outline-offset: 3px;');
@@ -437,21 +440,33 @@ describe('keystone UI guards: tokens that hold (2026-11-30, pass 4)', () => {
         expect(fonts.filter((d) => d.value.includes('var(--sb-fs-')).length).toBeGreaterThan(150);
     });
 
-    it('draws tiles from the radius scale: never a pill, the primitives on the scale', () => {
+    it('uses the same optical corner scale across controls, sheets and HUDs', () => {
         const ks = css('keystone.css');
-        expect(block(ks, '\n.sb-btn {')).toContain('border-radius: var(--sb-r-md);');
+        expect(block(ks, '\n.sb-btn {')).toContain('border-radius: var(--sb-r-sm);');
         expect(block(ks, '\n.sb-chip {')).toContain('border-radius: var(--sb-r-xs);');
         expect(block(ks, "\ninput[type='checkbox'].sb-toggle {")).toContain('border-radius: var(--sb-r-sm);');
         const radii = declarations('border(?:-(?:top|bottom)-(?:left|right))?-radius');
         expect(radii.filter((d) => /\b9{3,4}px\b/.test(d.value)).map((d) => `${d.file}: ${d.value}`)).toEqual([]);
         // A literal equal to a token is written as the token (2 and 3 px hairlines stay literals).
-        const onScale = ['6px', '10px', '14px', '20px', '28px'];
+        const onScale = ['xs', 'sm', 'md', 'lg', 'xl'].map((size) => token('sb-r-' + size));
+        expect(onScale).toEqual(['6px', '10px', '14px', '18px', '24px']);
         expect(radii.filter((d) => d.value.split(/\s+/).some((part) => onScale.includes(part)))
             .map((d) => `${d.file}: ${d.value}`)).toEqual([]);
         // The garbage meters' rounded feet.
         const feet = radii.filter((d) => d.value === '0 0 var(--sb-r-xs) var(--sb-r-xs)').map((d) => d.file);
         expect(feet.sort()).toEqual([
             'keystone-online.css', 'keystone-online.css', 'keystone-online.css', 'keystone-versus.css']);
+    });
+
+    it('keeps the edges of controls and panels continuous, including player plates', () => {
+        expect(declarations('clip-path').filter(({ value }) => /polygon|--sb-(?:foot|notch)/.test(value))).toEqual([]);
+        expect(declarations('border-radius').filter(({ value }) => {
+            const corners = value.trim().split(/\s+/);
+            return corners.length === 4 && new Set(corners).size === 2
+                && corners.filter((c) => c === corners[0]).length % 2 !== 0;
+        })).toEqual([]);
+        expect(css('keystone-menu.css')).toContain("url('../assets/wake.svg')");
+        expect(css('keystone-versus.css')).toContain("url('../assets/seat-shield.svg')");
     });
 
     it('names space, and the layers in the order the game has always stacked them', () => {
@@ -495,7 +510,7 @@ describe('keystone UI guards: tokens that hold (2026-11-30, pass 4)', () => {
         expect((uncommented(css('keystone-versus.css')).match(/@media[^{]*px[^{]*/g) || []).map((q) => q.trim()))
             .toEqual(['@media (max-width: 860px)']);
         // L2: Settings grows with the text. L1: the local setup's options wrap and its labels have room.
-        expect(block(css('keystone-settings.css'), '#settings-modal {')).toContain('--sb-sheet-w: 60rem;');
+        expect(block(css('keystone-settings.css'), '#settings-modal {')).toContain('--sb-sheet-w: 65rem;');
         const mp = css('keystone-multiplayer.css');
         const segmented = block(mp, '\n.sb-mp-screen .cosmic-segmented {');
         expect(segmented).toContain('display: flex;');
@@ -630,10 +645,12 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         const mp = css('keystone-multiplayer.css');
         expect(block(mp, '\n#lobby-waiting-room .lobby-player-grid {')).toContain('var(--seat-cols)');
         // A row stops at 18 rem, centred: two seats are two cards, not two full-height columns.
-        expect(block(mp, '\n#lobby-waiting-room .lobby-player-grid {')).toContain('grid-auto-rows: minmax(auto, 18rem);');
+        expect(block(mp, '\n#lobby-waiting-room .lobby-player-grid {')).toContain('grid-auto-rows: minmax(min-content, 18rem);');
         expect(block(mp, '\n#lobby-waiting-room .lobby-player-grid {')).toContain('align-content: safe center;');
         expect(mp).toContain("#lobby-waiting-room .lobby-player-grid:is([data-seats='2'], [data-seats='4']) { --seat-cols: 2; }");
-        expect(block(mp, '\n#lobby-waiting-room .lobby-player-card.not-ready :is(')).toContain('opacity: 0.55;');
+        expect(block(mp, '\n#lobby-waiting-room .lobby-player-card.not-ready :is(')).toContain('opacity: 0.82;');
+        expect(block(mp, '\n#lobby-waiting-room .lobby-player-card {')).toContain('min-height: min-content;');
+        expect(mp).toContain('.lobby-player-card .player-ready-badge {\n        grid-area: 3 / 1;');
         expect(block(mp, '\n#lobby-waiting-room .lobby-player-card .mp-avatar-card__name {')).toContain('-webkit-line-clamp: 2;');
         // Only a new seat rises in; a roster update no longer fades every card in again.
         expect(block(mp, '\n#lobby-waiting-room .lobby-player-card {')).not.toContain('animation:');
@@ -675,7 +692,7 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         // The online gold line keeps its tile of light; the counts are cells (§11, 2026-12-01).
         expect(block(css('keystone-multiplayer.css'), '\n#multiplayer-countdown.multiplayer-countdown::before {'))
             .toContain('border-radius: var(--sb-r-xl);');
-        expect(block(css('keystone-overlays.css'), '\n.sb-count-cell {')).toContain('border-radius: calc(var(--cd-cell) * 0.18);');
+        expect(block(css('keystone-overlays.css'), '\n.sb-count-cell {')).toContain('border-radius: var(--sb-r-md);');
     });
 
     it("keeps a wrapped star goal's star with its text; the chapter line is a tile with the set's check", () => {
@@ -728,13 +745,14 @@ describe('keystone UI guards: world key and countdown cells (2026-12-01)', () =>
             .toContain('color: var(--sb-world-label, rgb(var(--world-accent)));');
     });
 
-    it('B1: the Next caption is framed in the key and worded in the label colour; the rail rests on the key', () => {
+    it('B1: the queue rim uses the key, Next uses the label colour, the rail rests on the key', () => {
         const solo = css('keystone-solo.css');
         const caption = block(
             solo,
             ".single-player-stage[data-board='well'] #single-player-container .single-player-piece-previews::before {",
         );
-        expect(caption).toContain('border: 1px solid var(--sb-world-key, var(--sb-line));');
+        const shelf = block(solo, ".single-player-stage[data-board='well'] #single-player-container .single-player-piece-previews {");
+        expect(shelf).toContain('box-shadow: inset 0 0 0 1px var(--sb-world-key, var(--sb-line-strong));');
         expect(caption).toContain('color: var(--sb-world-label, var(--sb-text-muted));');
         const rail = block(
             css('keystone-overlays.css'),

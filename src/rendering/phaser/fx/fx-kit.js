@@ -25,14 +25,14 @@ export const FX = {
 
 /** Keystone tones (public/styles/keystone.css). */
 export const TONE = {
-    CREAM: 0xfff6e9,
-    GOLD: 0xf3d28d,
+    CREAM: 0xfff6dd,
+    GOLD: 0xffcd75,
     AQUA: 0x9ee8ed,
-    LAVENDER: 0xb8a4ff,
-    CORAL: 0xffac88,
+    LAVENDER: 0xc4b8ff,
+    CORAL: 0xff987a,
     DANGER: 0xff9cab,
-    NIGHT: 0x090818,
-    SLATE: 0x4a5068,
+    NIGHT: 0x06181e,
+    SLATE: 0x405d63,
 };
 
 /** CSS form of a tone, for text. */

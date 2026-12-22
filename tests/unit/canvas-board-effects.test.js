@@ -176,7 +176,7 @@ describe('opponent tile: the move (its combo of chained waves)', () => {
         const shown = callouts(fx);
         expect(shown).toHaveLength(1);
         expect(calloutText(shown[0])).toEqual(['4', 'Combo']);
-        expect(shown[0].style['--tone']).toBe('#f3d28d');
+        expect(shown[0].style['--tone']).toBe('#ffcd75');
     });
 
     it('a lock\'s own clear starts a new move: the old chain no longer tints it', () => {

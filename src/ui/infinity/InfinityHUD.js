@@ -14,6 +14,7 @@
  * InfinityMinimap.js.
  */
 
+import { csIcon } from '../components/cosmic-icons.js';
 import { calculateBuildHeight } from '../../core/infinity-grid.js';
 
 /** Milestones as shares of the ceiling. */
@@ -47,7 +48,7 @@ export class InfinityHUD {
         this.container.setAttribute('role', 'region');
         this.container.setAttribute('aria-label', 'Infinity: the climb');
         this.container.innerHTML = `
-            <div class="ih-kicker"><span class="ih-kicker__mark" aria-hidden="true"></span>Infinity</div>
+            <div class="ih-kicker">${csIcon('mode-infinity', 18)}Infinity</div>
             <section class="ih-climb">
                 <div class="ih-label">Height</div>
                 <div class="ih-height"><span class="ih-height__value" data-ih="height">0</span>
@@ -75,7 +76,7 @@ export class InfinityHUD {
                 <div class="ih-pair">
                     <div class="ih-stat"><span class="ih-label">Biggest cascade</span>
                         <span class="ih-stat__value" id="stat-max-cascade-score">0</span></div>
-                    <div class="ih-stat"><span class="ih-label">Lines, one piece</span>
+                    <div class="ih-stat"><span class="ih-label">Lines per drop</span>
                         <span class="ih-stat__value" id="stat-max-lines">0</span></div>
                     <div class="ih-stat"><span class="ih-label">Longest chain</span>
                         <span class="ih-stat__value" id="stat-max-cascade">0</span></div>
@@ -159,7 +160,9 @@ export class InfinityHUD {
         if (next) {
             const share = (height - previous) / (next - previous);
             this.progressBar.style.setProperty('--ih-progress', String(Math.min(1, Math.max(0, share))));
-            this.progressText.textContent = `${rows(next - height)} to ${next.toLocaleString()}`;
+            this.progressText.textContent = height === 0
+                ? `First milestone at ${rows(next)}`
+                : `${rows(next - height)} to ${next.toLocaleString()}`;
         } else {
             this.progressBar.style.setProperty('--ih-progress', '1');
             this.progressText.textContent = 'At the ceiling';

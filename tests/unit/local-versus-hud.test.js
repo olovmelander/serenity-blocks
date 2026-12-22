@@ -204,6 +204,7 @@ describe('local versus HUD', () => {
         const rank = (n) => nodes[`p${n}-plate`].parts['.lv-plate__rank'];
         expect([rank(1).textContent, rank(2).textContent, rank(3).textContent]).toEqual(['1st', '3rd', '1st']);
         expect(nodes['p1-plate'].parts['.lv-plate__value'].textContent).toBe('2');
+        expect(nodes['p1-plate'].style['--goal-count']).toBe('4');
         expect(nodes['p1-plate'].parts['.lv-plate__goal-fill'].style['--lv-goal']).toBe('0.5');
         expect(nodes['p3-plate'].classList.contains('is-out')).toBe(true);
         expect(nodes['p1-meta'].innerHTML).toContain('Level');

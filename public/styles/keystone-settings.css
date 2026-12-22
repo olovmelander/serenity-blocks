@@ -18,7 +18,7 @@
 #settings-modal {
     /* rem, so the sheet grows with the browser's text (960 px at 16 px; at 24 or 32 px it
        takes the room the window has instead of wrapping every line). */
-    --sb-sheet-w: 60rem;
+    --sb-sheet-w: 65rem;
     --sb-accent: var(--sb-aqua);
     --sb-accent-rgb: var(--sb-aqua-rgb);
 }
@@ -65,7 +65,6 @@
 #settings-modal .settings-header {
     flex-shrink: 0;
     border-bottom: 0;
-    background: none;
 }
 
 /* ---- Section tabs ---------------------------------------------------------------------- */
@@ -118,11 +117,11 @@
 #settings-modal .settings-section,
 #settings-modal .controls-section {
     position: relative;
-    margin: 0 0 12px;
-    padding: 4px 20px;
-    border: 1px solid var(--sb-line);
+    margin: 0 0 16px;
+    padding: 0 6px;
+    border: 0;
     border-radius: var(--sb-r-lg);
-    background: rgba(var(--sb-cream-rgb), 0.025);
+    background: none;
     box-shadow: none;
 }
 
@@ -134,15 +133,15 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    margin: 16px 0 4px;
-    color: rgba(var(--sb-accent-rgb), 0.92);
-    font: 600 var(--sb-fs-micro) / 1.2 var(--sb-font-display);
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
+    margin: 12px 0 2px;
+    color: var(--sb-aqua);
+    font: 570 1.21rem / 1.18 var(--sb-font-title);
+    letter-spacing: -.015em;
+    text-transform: none;
 }
 
 #settings-modal :is(.settings-section-title, .controls-section-title)::before {
-    content: '';
+    content: none;
     flex: none;
     width: 7px;
     height: 7px;
@@ -161,12 +160,12 @@
     grid-template-columns: minmax(0, 1fr) minmax(200px, 300px);
     align-items: center;
     gap: 10px 28px;
-    min-height: 64px;
+    min-height: 58px;
     box-sizing: border-box;
     margin: 0;
     /* Side padding keeps focus outlines inside the row: main.css gives rows
        content-visibility: auto, whose paint containment clips at the row edge. */
-    padding: 14px 6px;
+    padding: 11px 8px;
     border: 0;
     border-radius: 0;
     background: none;
@@ -184,7 +183,7 @@
 }
 
 #settings-modal .setting:hover {
-    background: none;
+    background: rgba(var(--sb-aqua-rgb), .05);
     border-color: var(--sb-line);
 }
 
@@ -351,9 +350,9 @@
     height: 18px;
     margin-top: -6px;
     border: 0;
-    border-radius: 5px;
-    background: var(--sb-cream);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(var(--sb-cream-rgb), 0.08);
+    border-radius: 50%;
+    background: var(--sb-paper);
+    box-shadow: 0 2px 0 var(--sb-ink);
     transform: none;
     transition: transform var(--sb-dur-1) var(--sb-ease-lock);
 }
@@ -385,7 +384,7 @@
     width: 18px;
     height: 18px;
     border: 0;
-    border-radius: 5px;
+    border-radius: 50%;
     background: var(--sb-cream);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }
@@ -444,7 +443,7 @@
     border-radius: var(--sb-r-sm);
     background-color: rgba(var(--sb-cream-rgb), 0.04);
     /* The set's chevron (cosmic-icons.js `chevron`) turned down, as the combobox draws it. */
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff6e9' stroke-opacity='.7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 6l6 6-6 6' transform='rotate(90 12 12)'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff6e9' stroke-opacity='.7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7' transform='rotate(90 12 12)'/%3E%3C/svg%3E");
     background-position: right 12px center;
     background-repeat: no-repeat;
     background-size: 16px 16px;
@@ -599,7 +598,7 @@
 #settings-modal .controls-status-dot {
     width: 8px;
     height: 8px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: rgba(var(--sb-cream-rgb), 0.18);
     box-shadow: none;
 }
@@ -699,8 +698,8 @@
     padding: 0 14px;
     border: 1px solid var(--sb-line-strong);
     border-radius: var(--sb-r-sm);
-    background: linear-gradient(180deg, rgba(var(--sb-cream-rgb), 0.11), rgba(var(--sb-cream-rgb), 0.04));
-    box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    background: var(--sb-surface-raised);
+    box-shadow: var(--sb-press);
     color: var(--sb-text);
     font: 600 var(--sb-fs-small) / 1 var(--sb-font-display);
     letter-spacing: 0.02em;
@@ -813,7 +812,7 @@
     flex: none;
     width: 8px;
     height: 8px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: rgba(var(--sb-cream-rgb), 0.18);
 }
 
@@ -1088,3 +1087,21 @@
 #settings-modal .legal-doc th { color: var(--sb-text); }
 #settings-modal .legal-doc__link { color: var(--sb-text); text-decoration: underline dotted; }
 #settings-modal .legal-doc__note { color: var(--sb-text-faint); }
+
+#settings-modal .setting:focus-within { background: rgba(var(--sb-aqua-rgb), .075); }
+
+@media (min-width: 57em) {
+    #settings-modal .settings-grid > .settings-section:has(> .settings-section-title):has(> .setting) {
+        display: grid;
+        grid-template-columns: minmax(8rem, 19%) minmax(0, 1fr);
+        column-gap: 22px;
+        border-top: 1px solid var(--sb-line-strong);
+        border-radius: 0;
+        padding: 0;
+    }
+    #settings-modal .settings-section > .settings-section-title { align-self: start; margin-top: 14px; }
+    #settings-modal .settings-grid > .settings-section:has(> .setting) > :not(.settings-section-title) {
+        grid-column: 2;
+    }
+    #settings-modal .settings-grid > .settings-section[hidden] { display: none !important; }
+}

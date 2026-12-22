@@ -85,7 +85,7 @@ function makeDom() {
     const stage = el('div', { id: 'online-multiplayer-container' });
     const card = stage.appendChild(el('div', { id: 'online-player-card', className: 'player-card' }));
     const wrapper = card.appendChild(el('div', { className: 'player-board-wrapper' }));
-    ['ov-plate-name', 'ov-plate-value', 'ov-plate-unit', 'ov-meta-a-label', 'ov-meta-a',
+    ['ov-goal', 'ov-plate-name', 'ov-plate-value', 'ov-plate-unit', 'ov-meta-a-label', 'ov-meta-a',
         'ov-meta-b-label', 'ov-meta-b'].forEach((id) => card.appendChild(el('span', { id })));
     const bar = stage.appendChild(el('div', { id: 'ov-match-bar' }));
     ['ov-match-goal', 'ov-match-round', 'ov-match-alive', 'ov-match-potato']
@@ -156,6 +156,30 @@ describe('online versus HUD: your numbers', () => {
         hud.updateStats(state, 'points');
         expect(byId(dom, 'ov-plate-value').textContent).toBe((4200).toLocaleString());
         expect(byId(dom, 'ov-plate-unit').textContent).toBe('Points');
+    });
+
+    it('counts discrete wins, converts thousands, and clears stale progress between rules', () => {
+        const dom = makeDom();
+        const hud = new OnlineVersusHud(dom.doc);
+        const state = { frags: 3, lines: 12, score: 4200 };
+        const goal = byId(dom, 'ov-goal');
+        hud.updateStats(state, 'frags', 7);
+        expect(goal.hidden).toBe(false);
+        expect(goal.style.props['--goal-count']).toBe('7');
+        expect(goal.style.props['--lv-goal']).toBe(String(3 / 7));
+        hud.updateStats(state, 'points', 10);
+        expect(goal.style.props['--goal-count']).toBe('1');
+        expect(goal.style.props['--lv-goal']).toBe('0.42');
+        hud.updateStats(state, 'lines', 10);
+        expect(goal.style.props['--lv-goal']).toBe('1');
+        hud.updateStats(state, 'time', 3);
+        expect(goal.hidden).toBe(true);
+        hud.updateStats(state, 'frags', 0);
+        expect(goal.hidden).toBe(true);
+        hud.updateStats(state, 'lines', 30);
+        expect(goal.hidden).toBe(false);
+        expect(goal.style.props['--goal-count']).toBe('1');
+        expect(goal.style.props['--lv-goal']).toBe('0.4');
     });
 
     it('tells the goal, the round and who is still in', () => {

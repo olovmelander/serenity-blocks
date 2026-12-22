@@ -140,6 +140,9 @@ export class PlaybackControls {
     show() {
         if (this.container) {
             this.container.style.display = 'flex';
+            // The Murmuration HUD needs one visibility bit. Watching the inline style
+            // from body:has() also invalidates the whole UI on every cursor move.
+            this.container.setAttribute('data-replay-open', '');
             this.startUpdateLoop();
             this.updateUI();
             this.attachPad();
@@ -149,6 +152,7 @@ export class PlaybackControls {
     hide() {
         if (this.container) {
             this.container.style.display = 'none';
+            this.container.removeAttribute('data-replay-open');
             this.stopUpdateLoop();
         }
         this.detachPad();

@@ -1,6 +1,6 @@
 /**
  * Keystone glyphs (src/ui/components/cosmic-icons.js): the icons that name a place in the game
- * are each completed by one solid tile, index.html's static copies are the module's drawings,
+ * have distinct silhouettes, index.html's static copies are the module's drawings,
  * the settings sprite resolves every reference, and no stock icon set creeps back in.
  */
 import { describe, it, expect } from 'vitest';
@@ -56,12 +56,16 @@ function svgAfter(marker) {
 }
 
 describe('Keystone glyphs', () => {
-    it('completes every identity glyph with exactly one solid tile', () => {
-        for (const name of IDENTITY) {
+    it('uses a distinct silhouette for each destination, even without colour', () => {
+        const destinations = [...IDENTITY, 'lotus'];
+        const drawings = destinations.map((name) => {
             expect(COSMIC_ICON_NAMES).toContain(name);
-            expect(csIconInner(name).match(/class="cs-tile"/g), name).toHaveLength(1);
-        }
-        expect(csIconInner('lotus')).not.toContain('cs-tile');
+            const svg = csIconInner(name);
+            expect(svg).toContain('<path');
+            expect(svg).not.toMatch(/cs-tile|#[0-9a-f]{3}/i);
+            return svg;
+        });
+        expect(new Set(drawings).size).toBe(destinations.length);
     });
 
     it('draws each main-menu mode with its module glyph', () => {
@@ -81,6 +85,12 @@ describe('Keystone glyphs', () => {
         expect(svgAfter('<div id="open-replays-btn"').inner).toBe(csIconInner('replays'));
         expect(svgAfter('<div id="highscores-icon-btn"').inner).toBe(csIconInner('records'));
         expect(svgAfter('<div class="headphone-badge">').inner).toBe(csIconInner('headphones'));
+    });
+
+    it('pairs the replay file controls and keeps the static import drawing in sync', () => {
+        expect(svgAfter('id="import-demo-btn"').inner).toBe(csIconInner('import-file'));
+        expect(csIconInner('import-file')).not.toBe(csIconInner('export-file'));
+        expect(csIconInner('export-file')).not.toBe(csIconInner('send'));
     });
 
     it('keeps one settings sprite whose symbols are the module glyphs and resolve every reference', () => {
@@ -135,7 +145,7 @@ describe('Keystone glyphs, pass 5 (2026-11-30): every mark in the set', () => {
     const all = sources.map(({ text }) => text).join('\n');
 
     it('keeps no glyph that nothing draws (names, sprite symbols or index.html static copies)', () => {
-        const staticCopies = new Set([...Object.values(MODES), ...Object.values(DOCK), 'headphones']);
+        const staticCopies = new Set([...Object.values(MODES), ...Object.values(DOCK), 'headphones', 'import-file']);
         const orphans = COSMIC_ICON_NAMES.filter((name) => !staticCopies.has(name)
             && !all.includes(`'${name}'`) && !all.includes(`"${name}"`) && !all.includes(`#sb-ico-${name}"`));
         expect(orphans).toEqual([]);
@@ -145,23 +155,26 @@ describe('Keystone glyphs, pass 5 (2026-11-30): every mark in the set', () => {
         }
     });
 
-    it('draws Local Versus as two wells with a clear gap, each tile clear of its walls', () => {
+    it('separates the two local wells and keeps their stacks clear of both walls', () => {
         const inner = csIconInner('mode-local');
-        // Wall centrelines: [outer, inner] of each well.
-        const walls = [...inner.matchAll(/M([\d.]+) 4\.5v14a1\.8 1\.8 0 0 0 1\.8 1\.8h([\d.]+)a1\.8 1\.8 0 0 0 1\.8-1\.8v-14/g)]
-            .map(([, x, h]) => [Number(x), Number(x) + 3.6 + Number(h)]);
-        expect(walls).toHaveLength(2);
-        expect(walls[1][0] - walls[0][1] - 1.8, 'clear gap between the inner walls').toBeGreaterThanOrEqual(1.6);
-        const half = 0.9;
-        const [solid] = [...inner.matchAll(/class="cs-tile" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/g)]
-            .map((m) => m.slice(1).map(Number));
-        expect(solid[0] - (walls[0][0] + half)).toBeGreaterThanOrEqual(0.6);
-        expect((walls[0][1] - half) - (solid[0] + solid[2])).toBeGreaterThanOrEqual(0.6);
-        expect((4.5 + 14 + 1.8 - half) - (solid[1] + solid[2])).toBeGreaterThanOrEqual(0.6);
-        const [hollow] = [...inner.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/g)].map((m) => m.slice(1).map(Number));
-        // The hollow tile's outer edge is its rectangle plus half the stroke.
-        expect((hollow[0] - half) - (walls[1][0] + half)).toBeGreaterThanOrEqual(0.6 - 1e-9);
-        expect((walls[1][1] - half) - (hollow[0] + hollow[2] + half)).toBeGreaterThanOrEqual(0.6 - 1e-9);
+        const half = 1.8 / 2;
+        // A 3-unit curve at either end of the floor joins the vertical walls.
+        const wells = /M(\d+) 3v14q0 3 3 3h(\d+)q3 0 3-3V3m(\d+) 0v14q0 3 3 3h(\d+)q3 0 3-3V3/.exec(inner);
+        expect(wells).toBeTruthy();
+        const [left, floor, gap, rightFloor] = wells.slice(1).map(Number);
+        const width = floor + 6;
+        expect(gap - half * 2).toBeGreaterThanOrEqual(1.6);
+        const stacks = [...inner.matchAll(/M([\d.]+) (\d+)q0-1\.5 1\.5-1\.5T([\d.]+) (\d+)v(\d+)h-3Z/g)];
+        expect(stacks).toHaveLength(2);
+        [[left, width], [left + width + gap, rightFloor + 6]].forEach(([x, w], i) => {
+            const [, start, y, end, top, height] = stacks[i].map(Number);
+            expect(end - start).toBe(3);
+            expect(top).toBe(y);
+            expect(start - x - half).toBeGreaterThanOrEqual(0.6);
+            expect(x + w - end - half).toBeGreaterThanOrEqual(0.6);
+            expect(20 - y - height - half).toBeGreaterThanOrEqual(0.6);
+            expect(y + height).toBeLessThanOrEqual(17);
+        });
     });
 
     it('marks a charm with the set\'s charm glyph and writes no ◆ ◇ ★ ☆ ✦ ▾ ⏸ ⏹ ♪ as marks', () => {

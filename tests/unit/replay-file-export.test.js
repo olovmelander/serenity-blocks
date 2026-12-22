@@ -115,6 +115,41 @@ describe('importing a replay file', () => {
         expect(new DemoManager().importFromJSON(JSON.stringify({ ...replay(), inputs }))).toBeNull();
     });
 
+    it('rejects a bad file before storage and allows picking the corrected file again', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const demoManager = new DemoManager();
+        demoManager.saveDemo = vi.fn();
+        const browser = { demoManager, refreshList: vi.fn(), setStatus: vi.fn() };
+        const target = { files: [{ text: async () => '{}' }], value: 'local.json' };
+
+        await DemoBrowser.prototype.handleFileImport.call(browser, { target });
+
+        expect(target.value).toBe('');
+        expect(demoManager.saveDemo).not.toHaveBeenCalled();
+        expect(browser.refreshList).not.toHaveBeenCalled();
+        expect(browser.setStatus).toHaveBeenCalledWith(expect.stringContaining('JSON'), 'error');
+
+        target.files[0].text = async () => JSON.stringify(replay());
+        await DemoBrowser.prototype.handleFileImport.call(browser, { target });
+
+        expect(demoManager.saveDemo).toHaveBeenCalledOnce();
+        expect(browser.refreshList).toHaveBeenCalledOnce();
+        expect(browser.setStatus).toHaveBeenLastCalledWith('Replay imported.', 'success');
+    });
+
+    it('identifies a storage failure separately from an unreadable file', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const demoManager = new DemoManager();
+        demoManager.saveDemo = vi.fn().mockRejectedValue(new Error('Quota exceeded'));
+        const browser = { demoManager, refreshList: vi.fn(), setStatus: vi.fn() };
+        const target = { files: [{ text: async () => JSON.stringify(replay()) }], value: 'local.json' };
+
+        await DemoBrowser.prototype.handleFileImport.call(browser, { target });
+
+        expect(browser.refreshList).not.toHaveBeenCalled();
+        expect(browser.setStatus).toHaveBeenCalledWith(expect.stringContaining('saved'), 'error');
+    });
+
     it('ignores an id in the file, so a replay here with that id is not in the way', () => {
         const demo = new DemoManager().importFromJSON(JSON.stringify(replay()));
 

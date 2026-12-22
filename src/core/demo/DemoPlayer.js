@@ -422,6 +422,10 @@ export class DemoPlayer {
     _hasReachedReplayEnd() {
         const duration = this.getDuration();
         if (!Number.isFinite(duration) || duration <= 0) return false;
+        // The end tolerance is for empty time. A hard drop can be stamped on
+        // the very last frame. Let the loop consume it before publishing results.
+        if (this.currentInputIndex < this.demo.inputs.length
+            && this.lastSimulatedTime < duration && !this.gameState?.isGameOver) return false;
         return this.playheadMs >= duration - Math.max(1, this.tickMs);
     }
 

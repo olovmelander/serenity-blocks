@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="180" viewBox="0 0 640 180" fill="none">
+<!-- The same swell carried forward one row at a time. -->
+<defs><path id="swell" d="M-20 54C110 128 157 19 259 54S388 136 470 86 570 20 665 34"/></defs>
+<g stroke="#86d5c7" stroke-width="1.25">
+<use href="#swell"/><use href="#swell" y="6"/><use href="#swell" y="12"/><use href="#swell" y="18"/>
+<use href="#swell" y="24"/><use href="#swell" y="30"/><use href="#swell" y="36"/><use href="#swell" y="42"/>
+<use href="#swell" y="48"/><use href="#swell" y="54"/><use href="#swell" y="60"/><use href="#swell" y="66"/>
+<use href="#swell" y="72"/><use href="#swell" y="78"/><use href="#swell" y="84"/><use href="#swell" y="90"/>
+<use href="#swell" y="96"/><use href="#swell" y="102"/><use href="#swell" y="108"/><use href="#swell" y="114"/>
+<use href="#swell" y="120"/><use href="#swell" y="126"/><use href="#swell" y="132"/>
+</g></svg>

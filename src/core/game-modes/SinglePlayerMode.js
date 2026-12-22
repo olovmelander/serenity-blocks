@@ -1440,6 +1440,7 @@ export class SinglePlayerMode extends BaseGameMode {
                     },
                 },
                 {
+                    recordedScore: currentDemo?.metadata?.finalScore,
                     shouldPresent: () => this._ownsStoppedSessionUi(stoppedSession),
                 },
             );

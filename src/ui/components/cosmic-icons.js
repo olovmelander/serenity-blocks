@@ -6,166 +6,168 @@
  * for the shapes alone when a surface builds its own `<svg>` (mp-sheet.js, the Odyssey orb art).
  * All icons share a 24×24 viewBox, 1.8 stroke, round caps/joins, so they read as one family.
  *
- * Keystone glyphs: the icons that name a place in the game (the modes, the menu dock and play
- * rail, the Hub's sections) are each a line form completed by one solid rounded tile, the coral
- * block that completes the logo's O. The tile (`.cs-tile`) takes the icon's colour; menus may
- * animate it locking in. The lotus stays the Serenity Hub's mark without one. Static copies in
- * index.html must match these (tests/unit/keystone-glyphs.test.js).
+ * The filled mass gives a mark its silhouette. A cut through it exposes the ground
+ * behind the icon. Fine strokes carry the second read (water, trajectory or walls).
+ * Static copies in index.html are checked against these paths by keystone-glyphs.
  */
 
-/** The solid tile: 5 units square on the 24 grid unless a glyph needs it smaller. */
-const tile = (x, y, s = 5) => `<rect class="cs-tile" x="${x}" y="${y}" width="${s}" height="${s}" rx="${Math.round(s * 27) / 100}" fill="currentColor" stroke="none"/>`;
-/** A hollow tile, drawn inside the same square so it lines up with a solid one. */
-const hollowTile = (x, y, s = 5) => `<rect x="${Math.round((x + 0.45) * 100) / 100}" y="${Math.round((y + 0.45) * 100) / 100}" width="${Math.round((s - 0.9) * 100) / 100}" height="${Math.round((s - 0.9) * 100) / 100}" rx="${Math.round(s * 24) / 100}"/>`;
+const ink = (d) => `<path fill="currentColor" fill-rule="evenodd" stroke="none" d="${d}"/>`;
+const line = (d) => `<path d="${d}"/>`;
 
 const PATHS = {
-    /* Keystone glyphs: one solid tile each */
-    'mode-single': `<path d="M13 3.5H10.5A7 7 0 0 0 3.5 10.5v3a7 7 0 0 0 7 7h3a7 7 0 0 0 7-7V11"/>${tile(15.5, 3.5)}`,
-    'mode-infinity': '<path d="M5 21.5V10M19 21.5V10M5 21.5h14"/><path d="M5 6.8v-.01M5 3.8v-.01M19 6.8v-.01M19 3.8v-.01"/>'
-        + `<path d="M8.6 12.4h6.8" opacity=".5"/>${tile(9.5, 14.8)}`,
-    'mode-stillfall': `<path d="M2.5 15.5h7v5h5v-5h7"/><path d="M12 10.8v.01M12 13.2v.01"/>${tile(9.5, 2.8)}`,
-    // Two wells side by side with a clear gap between their inner walls (1.8 units: they merged
-    // at 24 px when the walls stood 2 apart); each tile clears its walls by 0.6 or more.
-    'mode-local': '<path d="M2 4.5v14a1.8 1.8 0 0 0 1.8 1.8h4.6a1.8 1.8 0 0 0 1.8-1.8v-14M13.8 4.5v14a1.8 1.8 0 0 0 1.8 1.8h4.6a1.8 1.8 0 0 0 1.8-1.8v-14"/>'
-        + `${tile(3.7, 13.8, 4.8)}${hollowTile(15.75, 9.45, 4.3)}`,
-    'mode-online': '<path d="M8 6v12.5a1.8 1.8 0 0 0 1.8 1.8h4.4a1.8 1.8 0 0 0 1.8-1.8V6"/>'
-        + '<path d="M4.6 8.5a7 7 0 0 0 0 7M19.4 8.5a7 7 0 0 1 0 7M1.8 6.2a10.5 10.5 0 0 0 0 11.6M22.2 6.2a10.5 10.5 0 0 1 0 11.6"/>'
-        + `${tile(9.6, 13.7, 4.8)}`,
-    'mode-serenity': `<circle cx="12" cy="12" r="9"/><path d="M3.6 15c2.8-2.2 5.6-2.2 8.4 0s5.6 2.2 8.4 0"/>${tile(12.6, 6.2, 4.4)}`,
-    'mode-sukha': `<path d="M2 19c3.6 0 4.8-7.5 10-7.5S18.4 19 22 19"/>${tile(9.5, 3.5)}`,
-    'mode-odyssey': '<path d="M4.5 19.5c5 0 3.5-6 7.5-6s3-5.5 5.5-6.5" stroke-dasharray="0.1 2.7"/>'
-        + `<circle cx="4.5" cy="19.5" r="1.7" fill="currentColor"/><circle cx="12" cy="13.5" r="1.7" fill="currentColor"/>${tile(16, 2.5)}`,
-    records: `<path d="M2.5 20.5h19M4 20.5v-5h5M15 20.5V17h5v3.5M9 20.5V10.5h6v10"/>${tile(9.5, 3)}`,
-    replays: `<path d="M20 12a8 8 0 1 1-2.35-5.65"/><path d="M20 4v5h-5"/>${tile(9.5, 9.5)}`,
-    settings: `<path d="M3 7.5h9.5M17.5 7.5h3.5M3 16.5h3M11.5 16.5H21"/>${hollowTile(6.5, 14)}${tile(12.5, 5)}`,
-    themes: '<path d="M13 4H7.5A3.5 3.5 0 0 0 4 7.5v9A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5V11"/>'
-        + `<path d="M4.6 16.4l4-3.7 3.4 3 2.4-2 5 4"/>${tile(15.5, 3.5)}`,
-    breathing: `<circle cx="12" cy="12" r="6.6"/><circle cx="12" cy="12" r="10" stroke-dasharray="0.1 3.1"/>${tile(9.5, 9.5)}`,
-    note: `<path d="M15.2 15.5V4.2c2.2.4 4 1.7 4.8 3.8"/>${tile(9.4, 13.8, 5.8)}`,
+    // A stack, an open shaft, a waiting socket. Keep at least two units of air between solids.
+    'mode-single': line('M3 4v14q0 3 3 3h12q3 0 3-3V4') + ink('M6 13h4V9h4v4h4v5H6ZM10 2h4v4h-4Z'),
+    'mode-infinity': line('M4 3v6m0 4v8M20 3v6m0 4v8M9 17h6M9 7l3-4 3 4') + ink('M8 10h8v4H8Z'),
+    'mode-stillfall': line('M2 14h6.5v5h7v-5H22') + ink('M4 3h16v5h-5.5v5h-5V8H4Z'),
+    'mode-local': line('M2 3v14q0 3 3 3h2q3 0 3-3V3m4 0v14q0 3 3 3h2q3 0 3-3V3') + ink('M4.5 12q0-1.5 1.5-1.5T7.5 12v5h-3ZM16.5 8q0-1.5 1.5-1.5T19.5 8v9h-3Z'),
+    'mode-online': line('M3 9a9.5 9.5 0 0 1 18 0M3 15a9.5 9.5 0 0 0 18 0M12 3q-7 9 0 18 7-9 0-18M6 12h12') + ink('M1 9h5v6H1ZM18 9h5v6h-5Z'),
+    'mode-serenity': line('M2 14q4-2 10 0t10 0M4 19q3-2 8 0t8 0') + ink('M5 10a7 7 0 0 1 14 0Q12 8 5 10Z'),
+    'mode-sukha': line('M3 11q0 9 9 9t9-9M8 6q-3 5 4 10 7-5 4-10') + ink('M12 1q-5 6 0 11 5-5 0-11Z'),
+    'mode-odyssey': line('M2 20h6v-5h5v-5h4') + ink('M18 1l1.5 4L23 7l-3.5 1.5L18 13l-2-4.5L12 7l4-2ZM12 21l6-6 4 6Z'),
 
-    /* nature / calm */
-    wave: '<path d="M2 9.3c1.8-2.4 3.6-2.4 5.4 0s3.6 2.4 5.4 0 3.6-2.4 5.4 0"/><path d="M2 14.7c1.8-2.4 3.6-2.4 5.4 0s3.6 2.4 5.4 0 3.6-2.4 5.4 0"/>',
-    moon: '<path d="M20.5 14.8A8.5 8.5 0 1 1 9.2 3.5 6.6 6.6 0 0 0 20.5 14.8Z"/>',
-    leaf: '<path d="M5 19c0-8 6.5-14 14.5-14 0 8-6.5 14-14.5 14Z"/><path d="M5.5 18.5C10 14 13.5 11 17 9"/>',
-    tree: '<path d="M12 22v-7"/><path d="M12 15c-3.3 0-5.5-2-5.5-5a5.5 5.5 0 0 1 11 0c0 3-2.2 5-5.5 5Z"/>',
-    flower: '<circle cx="12" cy="12" r="2.4"/><path d="M12 9.6c-1.2-1.7-1.2-3.6 0-5.1 1.2 1.5 1.2 3.4 0 5.1Z"/><path d="M12 14.4c1.2 1.7 1.2 3.6 0 5.1-1.2-1.5-1.2-3.4 0-5.1Z"/><path d="M9.6 12c-1.7-1.2-3.6-1.2-5.1 0 1.5 1.2 3.4 1.2 5.1 0Z"/><path d="M14.4 12c1.7-1.2 3.6-1.2 5.1 0-1.5 1.2-3.4 1.2-5.1 0Z"/>',
-    cloud: '<path d="M7 18h10a3.6 3.6 0 0 0 .3-7.2A5 5 0 0 0 7.6 9.3 3.6 3.6 0 0 0 7 18Z"/>',
+    // Destinations
+    bookmark: ink('M5 2h14v20l-7-5-7 5ZM8 5v3h8V5Z'),
+    records: line('M2 21h20') + ink('M3 19v-6q0-2 2-2h1q2 0 2 2v6Zm6.5 0V6q0-2 2-2h1q2 0 2 2v13Zm6.5 0v-8q0-2 2-2h1q2 0 2 2v8Z'),
+    'import-file': line('M3 11v6q0 4 4 4h10q4 0 4-4v-6M3 15h5q4 4 8 0h5')
+        + ink('M10.5 2h3v6H18l-6 6-6-6h4.5Z'),
+    'export-file': line('M3 11v6q0 4 4 4h10q4 0 4-4v-6M3 15h5q4 4 8 0h5')
+        + ink('M10.5 13h3V7H18l-6-6-6 6h4.5Z'),
+    trash: line('M3 6h18M8.5 5.5V4q0-2 2-2h3q2 0 2 2v1.5')
+        + ink('M5 8h14l-1 11q-.25 3-3 3H9q-2.75 0-3-3Zm4 2 .5 9h1.7L11 10Zm4 0-.2 9h1.7l.5-9Z'),
+    replays: line('M4 7a9 9 0 1 1-1 8M3 3v6h6') + ink('M10 7.5v9l7-4.5Z'),
+    settings: line('M2 6.5h9m7 0h4M2 17.5h3m7 0h10') + ink('M10.7 6.5a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 0 1-7.6 0ZM4.7 17.5a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 0 1-7.6 0Z'),
+    vista: line('M2 11Q12-2 22 11Q12 23 2 11ZM5 19q3-1 7 0t7 0')
+        + ink('M12 6q.4 4.5 4.5 5Q12.4 11.5 12 16q-.4-4.5-4.5-5Q11.6 10.5 12 6Z'),
+    panorama: line('M2 5Q12 8.5 22 5V19Q12 15.5 2 19ZM3 14l5-4 5 5 4-3 5 4')
+        + ink('M14 9a1.6 1.6 0 1 1 3.2 0A1.6 1.6 0 1 1 14 9'),
+    themes: line('M3 19V9a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5v10Z') + ink('M3 18l6-8 4 5 3-3 5 6ZM14 9a2 2 0 1 1 4 0 2 2 0 0 1-4 0'),
+    breathing: line('M3 8c0-6 7-7 8-2 1 6-7 5-7 10 0 4 5 5 7 2M21 16c0 6-7 7-8 2-1-6 7-5 7-10 0-4-5-5-7-2'),
+    note: line('M9 17V6l11-3v12') + ink('M8 6l12-3v4L8 10ZM2 18a4 3.4-20 1 0 8-1 4 3.4-20 1 0-8 1M13 16a4 3.4-20 1 0 8-1 4 3.4-20 1 0-8 1'),
+    lotus: line('M2 12q1 9 10 9t10-9M2 12l5 2m15-2-5 2') + ink('M12 2l6 8-6 8-6-8ZM12 7l-2 3 2 3 2-3Z'),
 
-    /* energy / fire */
-    bolt: '<path d="M13.5 2 4.5 13.5H11l-1 8.5 9-11.5h-6.5l1-8.5Z"/>',
-    flame: '<path d="M12 3C9 6.5 10.5 9 9.4 11c-.6-.6-1-1.6-1-1.6C7 11 7 12.8 7.4 14a5 5 0 0 0 9.6-1.9c0-3.6-2.5-5.6-5-9.1Z"/>',
-    star: '<path d="M12 2.6l2.7 5.6 6.1.8-4.4 4.3 1.1 6.1L12 16.5l-5.5 2.9 1.1-6.1-4.4-4.3 6.1-.8L12 2.6Z"/>',
-    'match-start': '<path class="cs-match-start-body" d="M6 18.7c.5-2.8 1.8-5.3 4-7.5l5.3-5.3c1.1-1.1 2.8-1.8 4.5-1.7.1 1.7-.6 3.4-1.7 4.5L12.8 14c-2.2 2.2-4.7 3.5-6.8 4.7Z"/><path class="cs-match-start-fin" d="M10.1 11.1 6.9 10.4 4 13.3l3.8 1.2"/><path class="cs-match-start-fin" d="M12.9 13.9l.9 3.7-2.9 2.9-1.1-3.6"/><circle class="cs-match-start-window" cx="16.3" cy="7.7" r="1.25"/><path class="cs-match-start-flame" d="M5.3 18.8 3.4 20.7M6.9 20.2l-.6 1.5M3.8 17.2l-1.5.6"/>',
-    crown: '<path class="cs-crown-band" d="M5.2 18.5h13.6l1.1-9.3-4.2 3.2L12 5.2l-3.7 7.2-4.2-3.2 1.1 9.3Z"/><path class="cs-crown-rim" d="M6.1 20.2h11.8"/>',
-    /** The crown's band alone, for surfaces that fill it (the Odyssey orb art). */
-    'crown-solid': '<path d="M5.2 18.5h13.6l1.1-9.3-4.2 3.2L12 5.2l-3.7 7.2-4.2-3.2 1.1 9.3Z"/>',
-    trophy: '<path class="cs-trophy-cup" d="M7 4.5h10v4.2c0 3-2.1 5.4-5 5.4s-5-2.4-5-5.4V4.5Z"/><path class="cs-trophy-handle" d="M7 7H4.8a2.2 2.2 0 0 0 0 4.4H7M17 7h2.2a2.2 2.2 0 0 1 0 4.4H17"/><path class="cs-trophy-base" d="M12 14.1v3.2M8.7 20h6.6M10 17.3h4"/>',
-    'chart-up': '<path class="cs-chart-frame" d="M4.5 19.5h15M4.5 19.5v-15"/><path class="cs-chart-line" d="M6.2 15.5 10 11.7l2.8 2.2 4.9-7.1"/><path class="cs-chart-point" d="M17.7 6.8h-3.1M17.7 6.8v3.1"/>',
-    'crossed-swords': '<path class="cs-sword-a" d="M5 5l14 14M4 8l4-4M3.5 4.5l2-2M16 19l3-3"/><path class="cs-sword-b" d="M19 5 5 19M16 4l4 4M20.5 4.5l-2-2M8 19l-3-3"/>',
-    skull: '<path class="cs-skull-head" d="M7 16.5V19h10v-2.5c1.4-1 2.2-2.6 2.2-4.7 0-4.1-2.9-7.2-7.2-7.2s-7.2 3.1-7.2 7.2c0 2.1.8 3.7 2.2 4.7Z"/><circle class="cs-skull-eye" cx="9.2" cy="12" r="1.1"/><circle class="cs-skull-eye" cx="14.8" cy="12" r="1.1"/><path class="cs-skull-nose" d="M12 14.2 11.2 16h1.6L12 14.2Z"/><path class="cs-skull-teeth" d="M9.5 19v-2M12 19v-2M14.5 19v-2"/>',
-    'line-stack': '<rect class="cs-lines-block cs-lines-block-a" x="4" y="6" width="3.8" height="12" rx="1"/><rect class="cs-lines-block cs-lines-block-b" x="10.1" y="3.5" width="3.8" height="14.5" rx="1"/><rect class="cs-lines-block cs-lines-block-c" x="16.2" y="9" width="3.8" height="9" rx="1"/><path class="cs-lines-base" d="M3.5 20.5h17"/>',
-    burst: '<path class="cs-burst-core" d="M12 8.5 14 11l3.2-.6-1.4 2.9 1.9 2.6-3.2.3-1.6 2.8-1.9-2.6-3.2.5 1.4-2.9-1.9-2.6 3.2-.3L12 8.5Z"/><path class="cs-burst-rays" d="M12 2.8v3M12 18.2v3M3.2 12h3M17.8 12h3M5.7 5.7l2.1 2.1M16.2 16.2l2.1 2.1M18.3 5.7l-2.1 2.1M7.8 16.2l-2.1 2.1"/>',
-    inbox: '<path class="cs-inbox-tray" d="M4.5 12.5 6.4 5.5h11.2l1.9 7v5.2a1.8 1.8 0 0 1-1.8 1.8H6.3a1.8 1.8 0 0 1-1.8-1.8v-5.2Z"/><path class="cs-inbox-slot" d="M4.8 12.5h4.1l1.2 2.3h3.8l1.2-2.3h4.1"/><path class="cs-inbox-arrow" d="M12 4.2v6.2M9.4 8l2.6 2.6L14.6 8"/>',
-    chain: '<path class="cs-chain-a" d="M9.8 7.3 11 6.1a4.1 4.1 0 0 1 5.8 5.8l-1.8 1.8a4.1 4.1 0 0 1-5.8 0"/><path class="cs-chain-b" d="M14.2 16.7 13 17.9a4.1 4.1 0 0 1-5.8-5.8L9 10.3a4.1 4.1 0 0 1 5.8 0"/>',
-    folder: '<path d="M3.5 7.5h6l1.7 2h9.3v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z"/><path d="M3.5 7.5V6a2 2 0 0 1 2-2h4.2l1.7 2h7.1a2 2 0 0 1 2 2v1.5"/>',
-    home: '<path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V9.5"/><path d="M9.8 20.5v-5.5h4.4v5.5"/>',
-    /** Quit the desktop game (src/ui/desktop-quit.js). An action, not a place: no tile. */
-    power: '<path d="M12 3.8v7.4"/><path d="M7.1 6.6a7.2 7.2 0 1 0 9.8 0"/>',
-    /** Odyssey's map, on the pause plate's Back to map and Chapters (a folded sheet: an action's mark, no tile). */
-    map: '<path d="M9 4.5 3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5l-6-2Z"/><path d="M9 4.5v13M15 6.5v13"/>',
-    potato: '<path class="cs-potato-body" d="M8 18.4c-2.6-1.8-3.3-5.8-1.6-9.1s5.3-4.9 8.6-3.9c3.6 1.1 5.3 4.8 3.8 8.3-1.7 4.1-7 6.8-10.8 4.7Z"/><path class="cs-potato-eye" d="M9.2 10.3h.01M13.9 8.5h.01M15.2 13.6h.01M10.8 15.2h.01"/><path class="cs-potato-spark" d="M18 4.2l1.2-1.7M20 6.2l2-.2"/>',
-    /** An Odyssey charm: a rounded tile turned 45°. A line for one not in the bag; `.cs-icon--solid` fills it for one held. */
-    charm: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.6" transform="rotate(45 12 12)"/>',
+    // Living worlds
+    wave: line('M2 17q4 3 10 1t10-5M2 12c6 0 6-9 13-9 4 0 6 3 5 6-2-3-7-2-7 1s4 4 6 2') + ink('M3 15q5-1 8-6-1 6 4 6-6 3-12 0'),
+    moon: line('M19 15A9 9 0 0 1 8 4a9 9 0 1 0 12 11Z') + ink('M17 2l1.5 4L22 7l-3.5 1-1.5 4-1.5-4L12 7l3.5-1Z'),
+    leaf: line('M3 21 15 9') + ink('M4 16Q2 4 21 3q0 18-13 17l8-8-2-2Z'),
+    tree: line('M12 14v8M5 21h14') + ink('M12 1l8 11h-4l5 6H3l5-6H4Z'),
+    flower: ink('M12 5C16-3 25 6 19 11 28 16 17 26 12 19 7 26-4 16 5 11-1 6 8-3 12 5ZM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0'),
+    cloud: line('M6 18a4 4 0 1 1 1-8 6 6 0 0 1 12 1q6 4 0 7Z') + ink('M5 14h9v2H5Z'),
+    bolt: ink('M14 1 3 14h7l-1 9 12-14h-8Z'),
+    flame: ink('M12 1q12 12 7 18Q12 25 5 19q-4-6 2-12l2 5q4-5 3-11ZM12 12q-6 8 0 8t0-8Z'),
+    star: line('M12 2 15 8.5 22 10 17 15l1 7-6-3.5L6 22l1-7-5-5 7-1.5Z'),
 
-    /* mind / structure */
-    lotus: '<path d="M12 5.3c-1.6 1.3-2.5 3.1-2.5 5.2 0 1.2.4 2.4 1 3.3"/><path d="M12 5.3c1.6 1.3 2.5 3.1 2.5 5.2 0 1.2-.4 2.4-1 3.3"/><path d="M7.4 9.6c-1.3.7-2.4 1.8-3 3.4 1.3.3 2.8.1 4.1-.7"/><path d="M16.6 9.6c1.3.7 2.4 1.8 3 3.4-1.3.3-2.8.1-4.1-.7"/><path d="M4.1 16.9c2.4 1.7 5 2.5 7.9 2.5s5.5-.8 7.9-2.5"/>',
-    target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.6"/><circle cx="12" cy="12" r="0.6"/>',
-    gem: '<path d="M6 4h12l3 5-9 11L3 9l3-5Z"/><path d="M3 9h18"/><path d="M9 4 6.5 9 12 20M15 4l2.5 5L12 20"/>',
-    balance: '<path d="M12 4v16"/><path d="M6 7l12-1.6"/><path d="M8.5 20h7"/><path d="M6 7 3.6 12.4a3 3 0 0 0 4.8 0L6 7Z"/><path d="M18 5.4 15.6 10.8a3 3 0 0 0 4.8 0L18 5.4Z"/>',
-    shield: '<path d="M12 3 5.5 5.8v4.7c0 4 2.7 6.7 6.5 8.5 3.8-1.8 6.5-4.5 6.5-8.5V5.8L12 3Z"/>',
-    sprout: '<path d="M12 21v-9"/><path d="M12 13C9 13 7 11 7 8c3 0 5 2 5 5Z"/><path d="M12 11c0-2.8 2-4.8 5-4.8 0 3-2 4.8-5 4.8Z"/>',
+    // Competition
+    'match-start': line('M3 21l4-4M2 16l2-2m4 8 2-2') + ink('M7 12Q12 2 22 2 22 12 12 17l-2-2Zm7-4a2 2 0 1 0 4 0 2 2 0 1 0-4 0M2 10l5-4h2l-3 5ZM13 18l5-3v2l-4 5Z'),
+    crown: line('M4 21h16M2 6l6 5 4-8 4 8 6-5-2 11H4Z'),
+    'crown-solid': ink('M1 5l7 6 4-9 4 9 7-6-3 15H4Z'),
+    trophy: line('M7 5H2q0 7 6 7m9-7h5q0 7-6 7m-4 2v5m-6 2h12') + ink('M6 3h12v5q0 7-6 7T6 8ZM9 6h2v5H9Z'),
+    'chart-up': line('M3 3v18h18M6 15l5-6 4 3 6-8') + ink('M15 3h7v7Z'),
+    'crossed-swords': line('M3 21l7-7m-6 1 5 5m12 1-7-7m1 6 5-5') + ink('M2 2l6 2 10 12-2 2L4 8ZM22 2l-2 6-5 4-3-3 4-5Z'),
+    skull: ink('M5 18q-8-16 7-16t7 16h-2v4h-3v-4h-4v4H7v-4Zm1-9 5 2q-4 7-5-2Zm12 0-5 2q4 7 5-2Zm-6 4-2 3h4Z'),
+    'line-stack': line('M2 21h20') + ink('M3 17h18v2H3Zm0-5h18v3H3Zm0-5h8v3H3Zm10-5h8v8h-8Z'),
+    burst: line('M12 2v2m0 16v2M2 12h2m16 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2') + ink('M12 5l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z'),
+    inbox: line('M6 8l-4 7v5h20v-5l-4-7M3 15h5l2 2h4l2-2h5') + ink('M10 2h4v6h3l-5 5-5-5h3Z'),
+    chain: line('M9 15l6-6M6 11l-2 2a5 5 0 0 0 7 7l3-3M10 7l3-3a5 5 0 0 1 7 7l-2 2'),
+    folder: line('M2 19V5h7l2 3h11v11Z') + ink('M4 12h16v5H4Z'),
+    home: ink('M1 12 12 2l11 10h-4v9h-5v-7h-4v7H5v-9Z'),
+    power: line('M6 5a9 9 0 1 0 12 0') + ink('M10.5 1h3v12h-3Z'),
+    map: line('M2 6l6-3 8 3 6-3v15l-6 3-8-3-6 3ZM8 3v15m8-12v15'),
+    potato: line('M5 10Q13-1 19 9t-6 12Q0 22 5 10ZM18 3l2-2m0 5 2-1') + ink('M8 12h3v3H8Zm5-4h2v2h-2Zm1 7h2v2h-2Z'),
+    charm: '<rect x="5.25" y="5.25" width="13.5" height="13.5" rx="1" transform="rotate(45 12 12)"/><path d="M12 9l3 3-3 3-3-3Z"/>',
+    target: line('M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0') + ink('M10 10h4v4h-4Z'),
+    gem: line('M2 9l5-6h10l5 6-10 12ZM2 9h20M12 3 8 9l4 12 4-12Z'),
+    balance: line('M12 3v18M6 21h12M3 7l18-2M5 8l-3 7h6Zm14-2-3 7h6Z'),
+    shield: line('M12 2 3 5v6q0 6 9 11 9-5 9-11V5Z') + ink('M12 6v12q6-4 6-10Z'),
+    sprout: line('M12 21V11M4 21h16') + ink('M11 15Q1 14 2 5q10 0 9 10ZM13 11Q12 2 22 2q0 9-9 9'),
+    breath: line('M2 8h10a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M4 16h9a3 3 0 1 1-3 3'),
+    cycle: line('M20 9A9 9 0 1 0 21 14') + ink('M14 10h8V2Z'),
+    clock: line('M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0') + ink('M11 5h2v6l4 3-2 2-4-4Z'),
+    'sukha-base': line('M2 13q10 16 20 0M2 9q5-3 10 0t10 0') + ink('M8 12q4 8 8 0ZM10 2h4v4h-4Z'),
 
-    /* breath / motion / time */
-    breath: '<path d="M3 8h10.4a2.5 2.5 0 1 0-2.5-2.6"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h9.4a2.5 2.5 0 1 1-2.5 2.6"/>',
-    cycle: '<path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 4.5V10H15"/>',
-    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    // Transport
+    play: ink('M6 3v18l15-9Z'),
+    pause: ink('M5 6q0-2 2-2h1q2 0 2 2v12q0 2-2 2H7q-2 0-2-2ZM14 6q0-2 2-2h1q2 0 2 2v12q0 2-2 2h-1q-2 0-2-2Z'),
+    stop: ink('M7 4h10q3 0 3 3v10q0 3-3 3H7q-3 0-3-3V7q0-3 3-3Z'),
+    prev: line('M4 4v16') + ink('M20 3 6 12l14 9Z'),
+    next: line('M20 4v16') + ink('M4 3l14 9-14 9Z'),
+    volume: line('M16 9q3 3 0 6m3-10q6 7 0 14') + ink('M2 9h4l7-6v18l-7-6H2Z'),
+    mute: line('M16 9l6 6m-6 0 6-6') + ink('M2 9h4l7-6v18l-7-6H2Z'),
+    equalizer: line('M3 10v4m4-8v12m5-16v20m5-15v10m4-8v6'),
+    gamepad: line('M3 9q1-6 6-4h6q5-2 6 4l1 7q0 6-6 0H8q-6 6-6 0Zm3 1h4m-2-2v4') + ink('M14 10h2v2h-2Zm3-2h2v2h-2Z'),
 
-    /* serenity sessions */
-    'sukha-base': '<circle cx="12" cy="12" r="8.2"/><path d="M6.5 10.2c1.8-1.7 3.6-1.7 5.4 0s3.6 1.7 5.4 0"/><path d="M6.5 14.2c1.8-1.7 3.6-1.7 5.4 0s3.6 1.7 5.4 0"/><path d="M12 6.5v2M12 15.8v1.7"/>',
+    // Collections
+    mountain: line('M2 20l9-16 5 8 2-3 5 11ZM7 11l4 2 3-3') + ink('M10 20l5-7 5 7Z'),
+    snowflake: line('M12 2v20M3 7l18 10M3 17 21 7M8 4l4 3 4-3M8 20l4-3 4 3'),
+    sun: line('M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1') + ink('M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0'),
+    sunrise: line('M3 16h18M7 20h10M12 2v3M4 6l2 2m14-2-2 2') + ink('M6 13a6 6 0 0 1 12 0Z'),
+    droplet: line('M12 2C10 6 5 10 5 15a7 7 0 1 0 14 0c0-5-5-9-7-13Z') + ink('M9 12q0 5 5 6-7 2-5-6'),
+    aurora: line('M2 18Q6 1 12 8t10-5M6 21Q8 9 14 13t8-2M11 21q2-4 6-2t5-1'),
+    galaxy: line('M2 15C6 3 19 1 18 10M22 9C18 21 5 23 6 14') + ink('M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0'),
+    spiral: line('M12 12q-2-3 1-4c6-1 6 8-1 9C1 18 2 3 12 3c13 0 12 18-1 18'),
+    island: line('M2 20q10-8 20 0M10 17Q7 7 13 6') + ink('M11 7Q5 1 2 9l8-1-6 6q6 0 7-6l6 5-2-6 7 1Q18 0 11 7'),
+    temple: line('M12 2v3M3 21h18M7 16v5m10-5v5') + ink('M1 15l11-5 11 5ZM3 9l9-5 9 5Z'),
+    city: line('M2 21V9h6V3h8v10h6v8Z') + ink('M5 13h3v5H5Zm6-7h2v3h-2Zm0 5h2v3h-2Zm0 5h2v3h-2Zm6 0h3v3h-3Z'),
+    bamboo: line('M8 3v18M5 8h6m-6 7h6M16 13v9') + ink('M10 13Q12 4 22 4q-3 8-12 9ZM6 14Q1 13 1 8Z'),
+    'ocean-tide': line('M2 8q5-5 10 0t10 0M2 13q5-5 10 0t10 0M2 18q5-5 10 0t10 0'),
+    wolf: ink('M2 2l7 5h6l7-5-2 13-8 8-8-8Zm4 8 5 2v3Zm12 0-5 2v3Zm-8 7 2 3 2-3Z'),
+    fish: line('M7 12q7-11 15 0-8 11-15 0Z') + ink('M8 12 2 6v12ZM15 10h3v3h-3Z'),
+    jellyfish: line('M5 15q3 1 1 5m5-5q3 1 1 7m5-7q3 1 1 5') + ink('M2 13q0-11 10-11t10 11ZM6 10h2l2-5q-4 1-4 5'),
+    lantern: line('M8 4h8M8 19h8m-4 0v3M5 7h14v9H5Z') + ink('M10 9h4v5h-4Z'),
+    candle: line('M7 11h10v10H7ZM4 21h16') + ink('M12 1q6 8 0 8t0-8Z'),
+    palette: line('M21 10q0 3-5 3t-3 5q2 5-5 2C-1 16 2 3 12 3q8 0 9 7Z') + ink('M6 11h3v3H6Zm3-5h3v3H9Zm6 1h3v3h-3Z'),
+    dice: line('M3 3h18v18H3Z') + ink('M6 6h3v3H6Zm4.5 4.5h3v3h-3ZM15 15h3v3h-3Z'),
 
-    /* media / controls */
-    play: '<path d="M7 5v14l11-7L7 5Z"/>',
-    pause: '<rect x="7" y="5" width="3.4" height="14" rx="1"/><rect x="13.6" y="5" width="3.4" height="14" rx="1"/>',
-    stop: '<rect x="5.5" y="5.5" width="13" height="13" rx="3"/>',
-    prev: '<path d="M18 5v14l-9-7 9-7Z"/><path d="M7 5v14"/>',
-    next: '<path d="M6 5v14l9-7-9-7Z"/><path d="M17 5v14"/>',
-    volume: '<path d="M11 5 6.5 9H3v6h3.5l4.5 4V5Z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5"/><path d="M18.5 7a7 7 0 0 1 0 10"/>',
-    mute: '<path d="M11 5 6.5 9H3v6h3.5l4.5 4V5Z"/><path d="M22 9.5l-5 5"/><path d="M17 9.5l5 5"/>',
-    equalizer: '<path d="M6 19v-7"/><path d="M12 19V5"/><path d="M18 19v-10"/>',
-    gamepad: '<path d="M7.2 8.6h9.6c2.4 0 3.9 1.7 4.3 4.2l.3 2.4c.2 1.6-.7 2.7-2 2.7-.8 0-1.5-.4-2.2-1.2l-1-1.1H7.8l-1 1.1c-.7.8-1.4 1.2-2.2 1.2-1.3 0-2.2-1.1-2-2.7l.3-2.4c.4-2.5 1.9-4.2 4.3-4.2Z"/><path d="M7.2 11.6v3.1M5.7 13.2h3M15.6 12.7h.01M18.1 14.1h.01"/>',
-
-    /* landscape / weather (theme thumbnails) */
-    mountain: '<path d="M2.5 19 9 7.5l3.2 5.8 2.3-3.6L21.5 19H2.5Z"/><path d="M7.4 11 9 8.2l1.6 2.8"/>',
-    snowflake: '<path d="M12 2v20M3.34 7 20.66 17M20.66 7 3.34 17"/><path d="M12 6 9.7 7.6M12 6l2.3 1.6M12 18l-2.3-1.6M12 18l2.3 1.6"/><path d="M5.4 8.3 5 11M5.4 8.3 8 8M18.6 15.7 19 13M18.6 15.7 16 16M5.4 15.7 8 16M5.4 15.7 5 13M18.6 8.3 16 8M18.6 8.3 19 11"/>',
-    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.1 5.1 6.9 6.9M17.1 17.1l1.8 1.8M18.9 5.1 17.1 6.9M6.9 17.1 5.1 18.9"/>',
-    sunrise: '<path d="M3 18.5h18"/><path d="M7.5 18.5a4.5 4.5 0 0 1 9 0"/><path d="M12 3.5V6M4.5 8 6.2 9.7M19.5 8l-1.7 1.7M1.5 13.5H4M20 13.5h2.5"/>',
-    droplet: '<path d="M12 3.5c3.4 4.4 5.4 7.2 5.4 9.8a5.4 5.4 0 0 1-10.8 0c0-2.6 2-5.4 5.4-9.8Z"/><path d="M9.4 13.6a2.6 2.6 0 0 0 1.8 2.4"/>',
-    aurora: '<path d="M3.5 5C5.5 9 5.5 14.5 4 19.5M8.5 3.8C10.5 8.5 10 14 9 20M14 4C16 8.7 15.6 14 14.6 20M19.5 5C21.5 9 21 14.5 19.7 19.5"/>',
-    galaxy: '<ellipse cx="12" cy="12" rx="9" ry="3.4" transform="rotate(-28 12 12)"/><circle cx="12" cy="12" r="1.5"/><path d="M6 8.2h.01M18 15.8h.01M16 7h.01"/>',
-    spiral: '<path d="M12 12a1.6 1.6 0 1 1 1.6 1.6 3.6 3.6 0 1 1-3.6-3.6 5.6 5.6 0 1 1 5.6 5.6 7.6 7.6 0 1 1-7.6-7.6"/>',
-    island: '<path d="M7 17.5c0-2.4 1.2-4.5 5-4.5s5 2.1 5 4.5"/><path d="M12 13V6.5"/><path d="M12 6.5C9.8 6.5 8.4 5.3 8 3.8c2.2.3 3.6 1.3 4 2.7ZM12 6.5c2.2 0 3.6-1.2 4-2.7-2.2.3-3.6 1.3-4 2.7Z"/><path d="M3.5 20.5c2.5 1 14.5 1 17 0"/>',
-    temple: '<path d="M12 3 3.5 8.5h17L12 3Z"/><path d="M5 8.5V14M9 8.5V14M15 8.5V14M19 8.5V14"/><path d="M4 14h16"/><path d="M6 14v4.5M18 14v4.5M12 14v4.5"/><path d="M3 20.5h18"/>',
-    city: '<path d="M3 20.5h18"/><path d="M5 20.5V9.5h5v11M13 20.5V5h6v15.5"/><path d="M6.7 12.5h1.6M6.7 15.5h1.6M14.7 8h2.6M14.7 11h2.6M14.7 14h2.6M14.7 17h2.6"/>',
-    bamboo: '<path d="M9.5 3v18M14.5 3v18"/><path d="M9 8h1M14 8h1M9 13h1M14 13h1"/><path d="M9.5 6C8 6 6.8 4.8 6.5 3.5 8 3.8 9.2 4.7 9.5 6ZM14.5 16c1.5 0 2.7 1.2 3 2.5-1.5-.3-2.7-1.2-3-2.5Z"/>',
-    'ocean-tide': '<path d="M3.6 15.6c2.3-5 7.1-7.2 12-5.3 1.7.7 3 .4 3.9-.6-.4 3.5-3.2 5.5-6.7 4.8"/><path d="M4 19c1.8-1.8 3.6-1.8 5.4 0s3.6 1.8 5.4 0 3.6-1.8 5.4 0"/><path d="M8.8 13c1.5.5 2.5 1.4 3 2.7"/>',
-
-    /* creatures / objects (theme thumbnails) */
-    wolf: '<path d="M5.5 4 8 8.2M18.5 4 16 8.2"/><path d="M8 7.5C6.3 9.7 5.8 12.4 7 15c1 2.3 2.9 3.4 5 3.4s4-1.1 5-3.4c1.2-2.6.7-5.3-1-7.5"/><path d="M9.7 12.3h.01M14.3 12.3h.01"/><path d="M12 14.6 10.8 16M12 14.6 13.2 16"/>',
-    fish: '<path d="M3 12c2.5-4 7.5-5.5 11.5-2.5C16 10.5 17 12 17 12s-1 1.5-2.5 2.5C10.5 17.5 5.5 16 3 12Z"/><path d="M17 12c1.8-1.8 4-2.4 4-2.4s-.6 2.4 0 4.8c0 0-2.2-.6-4-2.4Z"/><path d="M7 11.4h.01"/>',
-    jellyfish: '<path d="M5.5 12a6.5 6.5 0 0 1 13 0v.5h-13V12Z"/><path d="M7.5 13c-.2 2.5-1 4.5-2 6.5M11 13l-.4 7M13 13l.4 7M16.5 13c.2 2.5 1 4.5 2 6.5"/>',
-    lantern: '<path d="M9 3h6M12 3v2.5"/><path d="M7.5 8.5C7.5 6.6 9.5 5.5 12 5.5s4.5 1.1 4.5 3v6c0 1.9-2 3-4.5 3s-4.5-1.1-4.5-3v-6Z"/><path d="M10 5.7v11.6M14 5.7v11.6"/><path d="M12 18.5V21"/>',
-    candle: '<path d="M12 3.2c1.6 1.7 1.6 3.3 0 5-1.6-1.7-1.6-3.3 0-5Z"/><path d="M12 8.2v1.8"/><rect x="9" y="10" width="6" height="10.5" rx="1"/>',
-    palette: '<path d="M12 3.2c-5 0-9 3.6-9 8.3 0 3 2.2 4.8 4.6 4.8 1.4 0 2.2-.8 2.2-2 0-.6-.2-1 .2-1.6.4-.6 1-.8 1.8-.8H15c3 0 5-2 5-4.8 0-2.5-3.5-3.9-8-3.9Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="11" cy="8" r="1"/><circle cx="15.5" cy="9.5" r="1"/>',
-    dice: '<rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><circle cx="9" cy="9" r="1.1"/><circle cx="15" cy="9" r="1.1"/><circle cx="12" cy="12" r="1.1"/><circle cx="9" cy="15" r="1.1"/><circle cx="15" cy="15" r="1.1"/>',
-
-    /* misc */
-    check: '<path d="M20 6 9 17l-5-5"/>',
-
-    /* utilities: conventional on purpose (multiplayer sheets, settings, toasts) */
-    lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
-    headphones: '<path d="M4.5 15.5V13a7.5 7.5 0 0 1 15 0v2.5"/><rect x="3.5" y="14" width="4.5" height="6.5" rx="1.6"/><rect x="16" y="14" width="4.5" height="6.5" rx="1.6"/>',
-    sliders: '<path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><rect x="13" y="5.5" width="4" height="4" rx="1.2"/><rect x="7" y="14.5" width="4" height="4" rx="1.2"/>',
-    display: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2.4"/><path d="M9 20h6M12 16v4"/>',
-    visual: '<path d="M11 3.5 12.9 8l4.6 1.9-4.6 1.9L11 16.4l-1.9-4.6-4.6-1.9L9.1 8 11 3.5Z"/><path d="M17.8 14.4l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z"/>',
-    keyboard: '<rect x="3.5" y="6.5" width="17" height="11" rx="2.2"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 13.6h.01M10.2 13.6h6.8"/>',
-    tip: '<path d="M9 18h6M10 21h4"/><path d="M8.2 14.1a5.2 5.2 0 1 1 7.6 0c-.8.8-1.2 1.5-1.35 2.35h-4.9c-.15-.85-.55-1.55-1.35-2.35Z"/><path d="M12 6.4v3.1"/>',
-    code: '<path d="m9 7-5 5 5 5m6-10 5 5-5 5m-2-14-2 18"/>',
-    /** Credits and legal (Settings): a page with its corner turned. */
-    document: '<path d="M13.5 3.5h-6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8.5Z"/><path d="M13.5 3.5v5h5"/><path d="M9 13h6M9 16.5h4"/>',
-    close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
-    chevron: '<path d="M9.5 6l6 6-6 6"/>',
-    plus: '<path d="M12 5v14M5 12h14"/>',
-    minus: '<path d="M5 12h14"/>',
-    watch: '<path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12Z"/><circle cx="12" cy="12" r="2.7"/>',
-    join: '<path d="M13.5 4.5h4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-4"/><path d="M9.5 16l4-4-4-4"/><path d="M13.5 12h-9"/>',
-    dropin: '<path d="M12 3.5v9"/><path d="M8.2 9l3.8 3.8L15.8 9"/><rect x="4.5" y="16" width="15" height="4.5" rx="1.2"/>',
-    copy: '<rect x="9" y="9" width="10.5" height="10.5" rx="2"/><path d="M5.5 14.5V6.5a2 2 0 0 1 2-2h8"/>',
-    send: '<path d="M20.5 3.5 3.5 10.6l6.8 2.6 2.6 6.8 7.6-16.5Z"/><path d="M10.3 13.2l4.4-4.4"/>',
-    human: '<circle cx="12" cy="8" r="3.5"/><path d="M5 19.8c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/>',
-    bot: '<rect x="5" y="8.2" width="14" height="11" rx="3"/><path d="M12 4.6v3.6"/><circle cx="12" cy="3.7" r=".9"/><path d="M9.4 13.2h.01M14.6 13.2h.01"/><path d="M10 16.3h4"/>',
-    invite: '<circle cx="9.5" cy="8" r="3.4"/><path d="M3.5 19.8c.7-3.4 3.2-5.3 6-5.3 1.4 0 2.7.4 3.8 1.2"/><path d="M18 12.5v6M15 15.5h6"/>',
-    leave: '<path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10"/><path d="M15 16l4-4-4-4"/><path d="M19 12H9.5"/>',
-    remove: '<circle cx="9.5" cy="8" r="3.4"/><path d="M3.5 19.8c.7-3.4 3.2-5.3 6-5.3 1.6 0 3 .5 4.1 1.5"/><path d="M16 13.5l5 5M21 13.5l-5 5"/>',
-    search: '<circle cx="11" cy="11" r="6.3"/><path d="M15.8 15.8 20.5 20.5"/>',
-    people: '<circle cx="9" cy="8.5" r="3.1"/><path d="M3.2 19.5c.6-3.1 2.9-5 5.8-5s5.2 1.9 5.8 5"/><circle cx="16.6" cy="9.4" r="2.5"/><path d="M15.8 14.6c2.6-.3 4.6 1.2 5.2 4"/>',
-    rematch: '<path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/><path d="M19.5 12a7.5 7.5 0 0 1-12.8 5.3L4.5 15"/><path d="M4.5 19.5V15H9"/>',
-    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2"/><path d="M12 7.9h.01"/>',
-    alert: '<path d="M12 4.3 20.6 19.4H3.4L12 4.3Z"/><path d="M12 10.2v4.2"/><path d="M12 16.9h.01"/>',
-    error: '<circle cx="12" cy="12" r="8.5"/><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6"/>',
+    // Actions and states
+    check: line('M3 12l6 6L21 5'),
+    lock: line('M7 10V7a5 5 0 0 1 10 0v3') + ink('M4 10h16v12H4Zm7 3v5h2v-5Z'),
+    headphones: line('M3 13q0-10 9-10t9 10') + ink('M2 12h6v9H5q-3 0-3-3ZM22 12h-6v9h3q3 0 3-3Z'),
+    sliders: line('M6.5 2v9m0 7v4M17.5 2v4m0 7v9') + ink('M2.7 14.5a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 0 1-7.6 0ZM13.7 9a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 0 1-7.6 0Z'),
+    display: line('M2 3h20v14H2Zm10 14v4m-5 0h10') + ink('M5 6h5v5H5Z'),
+    visual: line('M2 12q10-15 20 0-10 15-20 0Z') + ink('M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M12 9h2v2h-2Z'),
+    keyboard: line('M2 5h20v14H2ZM8 15h8') + ink('M5 8h2v3H5Zm4 0h2v3H9Zm4 0h2v3h-2Zm4 0h2v3h-2Z'),
+    tip: line('M9 17q-9-10 0-14t9 8l-3 6ZM10 21h4') + ink('M11 8h2v6h-2Z'),
+    code: line('M8 6l-6 6 6 6m8-12 6 6-6 6m-2-16-4 20'),
+    document: line('M5 2h10l5 5v15H5Zm9 1v5h5M8 12h9m-9 4h6'),
+    close: line('M5 5l14 14M5 19 19 5'),
+    chevron: line('M9 5l7 7-7 7'),
+    plus: line('M3 12h18M12 3v18'),
+    minus: line('M3 12h18'),
+    watch: line('M2 12q10-15 20 0-10 15-20 0Z') + ink('M10 8v8l6-4Z'),
+    join: line('M14 3h7v18h-7M2 12h14m-5-5 5 5-5 5'),
+    dropin: line('M3 15v6h18v-6') + ink('M10 2h4v8h5l-7 7-7-7h5Z'),
+    copy: line('M6 16H3V3h13v3M8 8h13v13H8Z'),
+    send: line('M2 10l20-8-8 20-3-9Zm9 3 6-6'),
+    human: line('M3 21q0-8 9-8t9 8Z') + ink('M7 7a5 5 0 1 0 10 0A5 5 0 1 0 7 7'),
+    bot: line('M3 7h18v13H3Zm9 0V3m-2 0h4') + ink('M6 11h4v4H6Zm8 0h4v4h-4Z'),
+    invite: line('M2 21q0-8 8-8 4 0 5 2m4-6v7m-3.5-3.5h7') + ink('M5 7a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0'),
+    leave: line('M10 3H3v18h7M8 12h14m-5-5 5 5-5 5'),
+    remove: line('M2 21q0-8 8-8 4 0 5 2m2-6 5 5m-5 0 5-5') + ink('M5 7a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0'),
+    search: line('M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0') + ink('M14 16l2-2 6 6-2 2Z'),
+    people: line('M2 21q0-8 7-8t7 8m-1-8q7 0 7 7') + ink('M4 7a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0M14 4q6-1 6 4t-6 3q3-4 0-7'),
+    rematch: line('M2 11q1-7 9-7h9m-4 4 4-4-3-3M22 13q-1 7-9 7H4m4-4-4 4 3 3'),
+    info: line('M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0') + ink('M10.5 6h3v3h-3Zm0 5h3v7h-3Z'),
+    alert: line('M12 2 1 21h22Z') + ink('M11 9h2v5h-2Zm0 7h2v2h-2Z'),
+    error: line('M7 2h10l5 5v10l-5 5H7l-5-5V7ZM8 8l8 8m0-8-8 8'),
 };
 
 /** One drawing per thing: these names are the same glyph under the words other surfaces use. */
 PATHS.refresh = PATHS.cycle;
+
+// At a two-thirds scale, open the counters and drop the internal engraving.
+const SMALL = {
+    'import-file': line('M3 11v6q0 4 4 4h10q4 0 4-4v-6M3 15h5q4 4 8 0h5')
+        + ink('M10.5 2h3v6H18l-6 6-6-6h4.5Z'),
+    'export-file': line('M3 11v6q0 4 4 4h10q4 0 4-4v-6M3 15h5q4 4 8 0h5')
+        + ink('M10.5 13h3V7H18l-6-6-6 6h4.5Z'),
+    trash: line('M3 5.5h18M9 4V2.5h6V4') + ink('M5 8h14l-1 11q-.2 3-3 3H9q-2.8 0-3-3Zm6 2v9h2v-9Z'),
+    gamepad: line('M3 8q1-4 5-3h8q4-1 5 3l1 9q0 5-6-1H8q-6 6-6 1Z') + ink('M6 9h5v4H6Zm9-1h3v3h-3Z'),
+    breathing: line('M10 6C1-3 0 18 10 10M14 18c9 9 10-12 0-4M3 17q2 6 7 2M21 7q-2-6-7-2'),
+    'mode-sukha': line('M2 11q2 10 10 10t10-10') + ink('M12 1q-8 8 0 15 8-7 0-15'),
+    'mode-online': line('M3 7a10 10 0 0 1 18 0M3 17a10 10 0 0 0 18 0M6 12h12')
+        + ink('M1 9h6v6H1ZM17 9h6v6h-6Z'),
+    'match-start': line('M3 21l4-4') + ink('M6 12Q12 2 22 2 22 12 12 18ZM2 10l6-6-3 7ZM13 19l7-3-6 6Z'),
+    bookmark: ink('M5 2h14v20l-7-5-7 5Z'),
+};
 
 /**
  * @param {string} name  icon key (falls back to lotus)
@@ -174,7 +176,7 @@ PATHS.refresh = PATHS.cycle;
  * @returns {string} inline <svg> markup
  */
 export function csIcon(name, size = 22, cls = '') {
-    const inner = PATHS[name] || PATHS.lotus;
+    const inner = (size <= 16 && SMALL[name]) || PATHS[name] || PATHS.lotus;
     return `<svg class="cs-icon${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 }
 

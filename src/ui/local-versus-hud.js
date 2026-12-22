@@ -18,6 +18,7 @@
  * (#lv-match-bar, #p{n}-plate, #p{n}-meta inside .player-card[data-player]).
  */
 import { escapeHtml, sanitizeCssColor } from '../utils/dom-safety.js';
+import { goalIntervals, matchTarget } from './keystone/goal-ruler.js';
 import { versusCoachRows, versusControls } from './local-seat-controls.js';
 import { localMatchRespawns } from '../core/game-modes/local-match-rules.js';
 
@@ -59,12 +60,12 @@ export function versusMetric(config = {}) {
         return { key: 'toRoof', unit: 'To roof', target: null };
     }
     switch (config.endCondition) {
-    case 'points': return { key: 'score', unit: 'Points', target: value > 0 ? value * 1000 : null };
+    case 'points': return { key: 'score', unit: 'Points', target: matchTarget('points', value) };
     case 'never': return { key: 'score', unit: 'Points', target: null };
-    case 'lines': return { key: 'lines', unit: 'Lines', target: value > 0 ? value : null };
+    case 'lines': return { key: 'lines', unit: 'Lines', target: matchTarget('lines', value) };
     // "The highest score when time runs out wins" (the setup sheet).
     case 'time': return { key: 'score', unit: 'Points', target: null };
-    default: return { key: 'frags', unit: 'Frags', target: value > 0 ? value : null };
+    default: return { key: 'frags', unit: 'Frags', target: matchTarget('frags', value) };
     }
 }
 
@@ -119,6 +120,9 @@ export function formatClock(ms) {
     return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
+const SHORT_NAMES = {
+    Deaths: 'D', Frags: 'F', Score: 'Pts', Level: 'Lv', Lines: 'L',
+};
 const STAT_LABELS = {
     level: 'Level', lines: 'Lines', score: 'Score', frags: 'Frags', deaths: 'Deaths',
 };
@@ -253,6 +257,7 @@ export class LocalVersusHud {
                     <span class="lv-plate__unit">${escapeHtml(this.metric.unit)}</span>
                 </span>
                 ${goal}`;
+            plate.style.setProperty('--goal-count', String(goalIntervals(this.metric.target)));
             plate.dataset.kind = slot.kind === 'bot' ? 'bot' : 'human';
             this._lastValues[i] = 0;
             this._danger[i] = false;
@@ -312,7 +317,13 @@ export class LocalVersusHud {
             this._lastValues[i] = value;
 
             const valueEl = plate.querySelector('.lv-plate__value');
-            if (valueEl) valueEl.textContent = key === 'score' ? value.toLocaleString() : String(value);
+            if (valueEl) {
+                const shown = key === 'score' ? value.toLocaleString() : String(value);
+                if (valueEl.textContent !== shown) {
+                    valueEl.textContent = shown;
+                    valueEl.style.setProperty('--digits', String(shown.length));
+                }
+            }
             const rankEl = plate.querySelector('.lv-plate__rank');
             if (rankEl) {
                 rankEl.hidden = !showRanks;
@@ -327,7 +338,7 @@ export class LocalVersusHud {
             const metaEl = this._el(`p${i + 1}-meta`);
             if (metaEl) {
                 metaEl.innerHTML = meta.map(([label, v]) => (
-                    `<span class="lv-meta__stat"><span class="lv-meta__label">${label}</span>`
+                    `<span class="lv-meta__stat"><span class="lv-meta__label" data-short="${SHORT_NAMES[label]}" title="${label}">${label}</span>`
                     + `<span class="lv-meta__value">${escapeHtml(v)}</span></span>`
                 )).join('');
             }

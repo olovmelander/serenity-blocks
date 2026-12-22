@@ -1,7 +1,7 @@
 /* =================================================================================
  * KEYSTONE — sheets: the shared sheet, Records, Replays, game over, replay complete
  * ---------------------------------------------------------------------------------
- * Every menu sheet is one Keystone panel: night fill, cream type, a title in Unbounded
+ * Every menu sheet is one Keystone panel: night fill, cream type, a title in Fraunces
  * with an eyebrow, a labelled Close with its Esc/B keycaps, and input hints in the
  * footer. Settings adds its own layer (keystone-settings.css,
  * loaded after this file); this file holds the shared sheet so Settings inherits it.
@@ -17,7 +17,7 @@
 :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) {
     box-sizing: border-box;
     padding: clamp(10px, 3vh, 32px) clamp(10px, 2.4vw, 32px);
-    background: rgba(5, 4, 14, 0.72);
+    background: rgba(4, 12, 17, 0.72);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     color: var(--sb-text);
@@ -51,7 +51,7 @@
 }
 
 :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal).visible > .modal-content {
-    animation: sb-rise-in 0.42s var(--sb-ease-lock) both;
+    animation: sb-rise-in var(--sb-dur-3) var(--sb-ease-lock) both;
 }
 
 /* Open at once (the fade stays): a sheet that is still visibility:hidden for the
@@ -73,13 +73,11 @@
     z-index: -1;
     box-sizing: border-box;
     padding: 0;
-    border: 1px solid var(--sb-line);
+    border: 0;
     border-radius: inherit;
     /* Solid: at 95 % the menu's stage wordmark, its copy and the game's stat numbers read
        through every sheet as a dark ghost (and the stage's coral Play beside the sheet's own). */
-    background:
-        radial-gradient(80% 55% at 100% 0%, rgba(var(--sb-accent-rgb), 0.11), transparent 62%),
-        linear-gradient(180deg, rgb(28, 24, 62) 0%, rgb(12, 10, 30) 100%);
+    background: linear-gradient(180deg, rgb(15, 45, 50), rgb(8, 29, 35));
     box-shadow: inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.07);
     opacity: 1;
     pointer-events: none;
@@ -140,7 +138,7 @@
 
 :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) :is(.sb-sheet__body, .settings-scroll-container)::-webkit-scrollbar-thumb {
     border: 4px solid transparent;
-    border-radius: 8px;
+    border-radius: 50%;
     background: rgba(var(--sb-cream-rgb), 0.18) padding-box;
 }
 
@@ -248,7 +246,7 @@
     border-color: var(--sb-line-strong);
     background:
         radial-gradient(120% 70% at 0% 0%, rgba(var(--sb-gold-rgb), 0.07), transparent 60%),
-        linear-gradient(180deg, rgb(28, 24, 62) 0%, rgb(12, 10, 30) 100%);
+        linear-gradient(180deg, rgb(20, 53, 62) 0%, rgb(10, 26, 32) 100%);
 }
 
 /* The skyline and its page. The skyline stands still and the page scrolls under it; in a
@@ -404,8 +402,8 @@
 #high-scores-modal .sk__value {
     margin-top: 5px;
     color: var(--sb-text);
-    font: 600 1.1875rem / 1.1 var(--sb-font-display);
-    letter-spacing: -0.01em;
+    font: 560 1.1875rem / 1.1 var(--sb-font-title);
+    letter-spacing: -.021em;
     white-space: nowrap;
 }
 
@@ -546,8 +544,8 @@ body.sb-input-gamepad #high-scores-modal .sk__lot:focus {
 #high-scores-modal .hs-stat-value {
     margin: 7px 0 0;
     color: var(--sb-text);
-    font: 600 1.5rem / 1.05 var(--sb-font-display);
-    letter-spacing: -0.01em;
+    font: 560 1.5rem / 1.05 var(--sb-font-title);
+    letter-spacing: -.021em;
     white-space: nowrap;
 }
 
@@ -681,7 +679,7 @@ body.sb-input-gamepad #high-scores-modal .sk__lot:focus {
 #high-scores-modal .hs-empty__title {
     margin: 0;
     color: var(--sb-text);
-    font: 600 1.25rem / 1.2 var(--sb-font-display);
+    font: 560 1.25rem / 1.2 var(--sb-font-title);
     text-wrap: balance;
 }
 
@@ -790,7 +788,7 @@ body.sb-input-gamepad #high-scores-modal .sk__lot:focus {
     border: 0;
     border-radius: 0;
     background: radial-gradient(closest-side at 50% 42%, rgba(var(--sb-accent-rgb), 0.08), transparent);
-    animation: sb-rise-in 0.42s var(--sb-ease-lock) 0.06s both;
+    animation: sb-rise-in var(--sb-dur-3) var(--sb-ease-lock) 0.06s both;
 }
 
 #demo-browser-modal .demo-empty .sb-empty__icon {
@@ -810,8 +808,8 @@ body.sb-input-gamepad #high-scores-modal .sk__lot:focus {
 }
 
 #demo-browser-modal .demo-empty .sb-empty__title {
-    font: 700 1.25rem / 1.25 var(--sb-font-display);
-    letter-spacing: -0.005em;
+    font: 560 1.25rem / 1.25 var(--sb-font-title);
+    letter-spacing: -.021em;
 }
 
 #demo-browser-modal .demo-empty .sb-btn {
@@ -826,7 +824,7 @@ body.sb-input-gamepad #high-scores-modal .sk__lot:focus {
 
 #demo-browser-modal .demo-browser-status {
     flex: none;
-    margin: -4px var(--sb-sheet-pad) 12px;
+    margin: 4px var(--sb-sheet-pad) 6px;
     padding: 10px 14px;
     border: 1px solid var(--sb-line);
     border-radius: var(--sb-r-sm);
@@ -1045,31 +1043,42 @@ body.sb-input-gamepad #high-scores-modal .sk__lot:focus {
     padding: 6px 9px;
     border: 1px solid var(--sb-line-strong);
     border-radius: 7px;
-    background: #1d1940;
+    background: var(--sb-surface-solid);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
     color: var(--sb-text);
-    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    font: 700 var(--sb-fs-caption) / 1.15 var(--sb-font-text);
+    letter-spacing: 0;
     white-space: nowrap;
     opacity: 0;
     pointer-events: none;
-    transform: translate(-50%, 4px);
+    transform: translate(var(--label-shift, -50%), 4px);
     transition:
         opacity var(--sb-dur-1) linear,
         transform var(--sb-dur-2) var(--sb-ease-lock);
+}
+
+/* The last action borders the scroll clip. Keep the confirmation over its own row. */
+#demo-browser-modal .btn-delete .demo-action__label {
+    --label-shift: 0px;
+    left: auto;
+    right: 0;
+}
+
+#demo-browser-modal .btn-delete.is-confirming .demo-action__label {
+    color: var(--sb-danger);
+    border-color: currentColor;
 }
 
 #demo-browser-modal .demo-action:hover .demo-action__label,
 #demo-browser-modal .demo-action:focus-visible .demo-action__label,
 #demo-browser-modal .demo-action.is-confirming .demo-action__label {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translate(var(--label-shift, -50%), 0);
 }
 
 body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translate(var(--label-shift, -50%), 0);
 }
 
 #demo-browser-modal .loading-spinner,
@@ -1130,6 +1139,8 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     flex-direction: column;
     gap: 12px;
     min-width: 0;
+    color: var(--sb-paper);
+    letter-spacing: -.04em;
 }
 
 :is(#game-over-modal, #demo-complete-modal) .results-score__label {
@@ -1208,7 +1219,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     text-align: left;
     transform: none;
     transition: none;
-    animation: sb-rise-in 0.42s var(--sb-ease-lock) both;
+    animation: sb-rise-in var(--sb-dur-3) var(--sb-ease-lock) both;
 }
 
 :is(#game-over-modal, #demo-complete-modal) .stat-card:hover {
@@ -1243,7 +1254,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     flex: none;
     width: 7px;
     height: 7px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: currentColor;
 }
 
@@ -1365,7 +1376,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     content: '';
     width: 7px;
     height: 7px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: currentColor;
 }
 
@@ -1501,15 +1512,24 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
 
     /* No hover on phones: the action names sit beside their icons. */
     #demo-browser-modal .demo-actions {
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
     #demo-browser-modal .demo-action {
-        display: inline-flex;
-        gap: 7px;
-        width: auto;
-        height: 40px;
-        padding: 0 11px;
+        display: flex;
+        justify-content: center;
+        gap: 5px;
+        width: 100%;
+        min-width: 0;
+        height: auto;
+        min-height: 44px;
+        padding: 4px 2px;
+    }
+
+    /* The second tap stays in the same place as the first. */
+    #demo-browser-modal .demo-action.is-confirming svg {
+        display: none;
     }
 
     #demo-browser-modal .demo-action svg {
@@ -1518,6 +1538,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     }
 
     #demo-browser-modal .demo-action__label {
+        --label-shift: 0px;
         position: static;
         padding: 0;
         border: 0;
@@ -1526,7 +1547,9 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
         opacity: 1;
         transform: none;
         color: inherit;
-        letter-spacing: 0.1em;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        letter-spacing: 0;
     }
 
     :is(#game-over-modal, #demo-complete-modal) .stats-grid {

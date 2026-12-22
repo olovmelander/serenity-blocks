@@ -1,42 +1,275 @@
-/* =================================================================================
- * KEYSTONE — Serenity Hub (#serenity-hub-panel), its controls overlay and the
- * in-game Sukha sessions tile
- * ---------------------------------------------------------------------------------
- * Replaces serenity-hub-aaa.css. The sheet: an eyebrow and title, a labelled close
- * control, a tab strip with a spectrum underline, the scrolling content and an
- * input-hint footer. The fill is drawn on ::before.
- *
- * This layer holds the shell, Themes and Music. Breathing lives in
- * breathing-library.css, Sukha sessions and the full-screen Sukha flow in
- * breathwork-sessions.css, the breathing guide in breathing-guide.css — all in the
- * same language. Behaviour: src/ui/serenity-hub/. Record:
- * docs/MENU_UI_OVERHAUL_2026-10.md.
- *
- * No backdrop-filter anywhere: the Hub opens over live WebGPU scenes. Depth comes
- * from a solid night scrim, layered fills and hairlines.
- * ============================================================================== */
-
+/* Serenity Hub. A single horizon beneath all four collections. The left page stays
+   within reach while the original Hub scroller carries the library and pad focus. */
 #serenity-hub-panel {
-    /* The sheets' side padding (keystone.css), so the head, the strip and the tabs line up. */
-    --hub-pad-x: var(--sb-sheet-pad);
-    --hub-pad-top: 22px;
-    /* One card radius in every tab, one for rows and fields. */
+    --hub-pad-x: clamp(24px, 4vw, 104px);
     --hub-card-r: var(--sb-r-md);
     --hub-row-r: var(--sb-r-sm);
-    /* The sheet's own colour; sticky bars paint it so content slides under cleanly. */
-    --hub-sheet: rgb(19, 16, 44);
-    --hub-card-fill:
-        linear-gradient(180deg, rgba(var(--sb-cream-rgb), 0.04), rgba(var(--sb-cream-rgb), 0.012)),
-        rgba(9, 8, 24, 0.32);
-    /* The Hub's identity is mint; each tab tints its content with one spectrum hue. */
-    --sb-accent-rgb: var(--sb-mint-rgb);
-    --tab-rgb: var(--sb-mint-rgb);
+    --hub-sheet: #081b23;
+    --hub-card-fill: rgb(151 223 218 / 5%);
+    --hub-ink: #05131c;
+    --hub-tint: #a4eadb;
+    --hub-head: clamp(78px, 10.8vh, 118px);
+    --hub-foot: clamp(46px, 6.8vh, 76px);
+    --hub-room: calc(100dvh - var(--hub-head) - var(--hub-foot));
 }
-
-#serenity-hub-panel[data-tab='themes'] { --tab-rgb: var(--sb-lavender-rgb); }
-#serenity-hub-panel[data-tab='music'] { --tab-rgb: var(--sb-aqua-rgb); }
-#serenity-hub-panel[data-tab='breathing'],
-#serenity-hub-panel[data-tab='sessions'] { --tab-rgb: var(--sb-mint-rgb); }
+#serenity-hub-panel[data-tab='music'] { --hub-tint: #a8e1ff; }
+#serenity-hub-panel[data-tab='breathing'] { --hub-tint: #ffc9b1; }
+#serenity-hub-panel[data-tab='sessions'] { --hub-tint: #f9d68e; }
+#serenity-hub-panel.serenity-hub-panel {
+    position: fixed;
+    inset: 0;
+    z-index: var(--sb-z-sheet);
+    display: grid;
+    grid-template-rows: var(--hub-head) minmax(0, 1fr) var(--hub-foot);
+    isolation: isolate;
+    overflow: hidden;
+    background: var(--hub-ink);
+    color: var(--sb-text);
+    font: 550 var(--sb-fs-body)/1.5 var(--sb-font-text);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity .22s ease-out, visibility 0s linear .22s;
+}
+/* Chromium can defer the first raster until a hidden layer becomes visible,
+   losing most of the fade to shader compilation. Paint once below the menu
+   (z-index 1000), after its 300 ms reveal. No visible movement or open state.
+   The browser drops the layer on completion, menu exit, or an early open. */
+body.start-modal-open #serenity-hub-panel.is-preparing[inert]:has(.hub-scenery .is-lit) {
+    animation: hub-prepare .2s step-end .32s;
+    will-change: opacity;
+}
+@keyframes hub-prepare {
+    from, to { z-index: 1; visibility: visible; opacity: 1; }
+}
+#serenity-hub-panel.serenity-hub-panel.open {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transition-delay: 0s;
+    will-change: opacity;
+}
+#serenity-hub-panel {
+    & .hub-scenery, & .hub-scenery i, & .hub-scenery::after {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+    }
+    & .hub-scenery {
+        z-index: -1;
+        overflow: hidden;
+        background: radial-gradient(ellipse at 32% 26%, #265268, transparent 62%);
+    }
+    & .hub-scenery i {
+        right: 33%;
+        background: transparent center / cover no-repeat;
+        opacity: 0;
+        transition: opacity .48s ease-in-out;
+    }
+    & .hub-scenery .is-lit { opacity: 1; }
+    /* A player can arrive while the first images are decoding. Prepared images
+       should already be opaque when the sheet fades in. Keep later crossfades. */
+    &:not(.open) :is(.hub-scenery i, .theme-icon-img) { transition: none; }
+    &.open.is-panoramic .hub-scenery { animation: hub-open-view .46s var(--sb-ease-lock); }
+    &:not(.is-panoramic) .hub-scenery i[data-forest] {
+        top: min(7vh, 85px);
+        mask-image: linear-gradient(transparent, black 10%);
+    }
+    &:is([data-tab=breathing],[data-tab=sessions]) .hub-scenery i {
+        bottom: 24%;
+        mask-image: linear-gradient(black 40%, transparent);
+    }
+    &[data-tab=breathing] .hub-scenery::before {
+        position: absolute;
+        content: "";
+        z-index: 1;
+        inset: 0 42% 0 0;
+        background: linear-gradient(transparent 25%, #03131a8a 46%, transparent 75%);
+    }
+    & .hub-scenery::after {
+        content: "";
+        background:
+            linear-gradient(to right, transparent 28%, rgb(5 19 28 / 22%) 40%, rgb(5 19 28 / 97%) 59%, var(--hub-ink) 67%),
+            linear-gradient(#04111cf5, #04111c75 12%, transparent 25%, transparent 35%, #04131bcc 63%, #04131bfa 100%);
+    }
+    /* The text over a long preview can start higher than the usual horizon. */
+    &[data-tab=themes]:not(.is-panoramic):has(.themes-lib__bar:not([data-state=current])) .hub-scenery::before {
+        position: absolute;
+        content: "";
+        z-index: 1;
+        inset: 0 42% 0 0;
+        background: linear-gradient(transparent 15%, #02121cc2 32%, #02121c9c 48%, transparent 76%);
+        mask-image: linear-gradient(90deg, black 68%, transparent);
+    }
+    & .hub-panel-header {
+        padding: 0 var(--hub-pad-x);
+        display: grid;
+        grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+        gap: 2vw;
+        align-items: center;
+        border-bottom: 1px solid rgb(187 230 232 / 12%);
+    }
+    & .hub-title {
+        display: flex;
+        align-items: center;
+        gap: .45em;
+        font: 560 clamp(1.32rem, 2vw, 2.45rem)/1.1 var(--sb-font-title);
+        margin: 0;
+        color: var(--sb-cream);
+        letter-spacing: -.042em;
+    }
+    & .hub-crest { width: 1.65em; color: var(--hub-tint); }
+    & .hub-actions { justify-self: end; display: flex; align-items: center; gap: .75rem; }
+    & .hub-tabs.sb-tabs {
+        display: flex;
+        flex-flow: row nowrap;
+        gap: clamp(4px, 1.25vw, 32px);
+        background: none;
+        box-shadow: none;
+        border: 0;
+        padding: 6px;
+        overflow: visible;
+    }
+    & .hub-tab.sb-tab {
+        flex: none;
+        background: none;
+        box-shadow: none;
+        border: none;
+        color: var(--sb-text-muted);
+        font-size: clamp(.88rem, 1.15vw, 1.14rem);
+        letter-spacing: 0;
+        padding: 0 clamp(5px, .75vw, 16px);
+        min-height: 46px;
+    }
+    & .hub-tab.sb-tab:is(.active, :hover) { color: var(--sb-cream); }
+    & .hub-tab__icon, & .hub-tab__icon svg { width: 1.45em; height: 1.45em; }
+    & .hub-tab.active .hub-tab__icon { color: var(--hub-tint); }
+    & .hub-wake {
+        position: absolute;
+        bottom: -5px;
+        width: 100%;
+        height: 11px;
+        color: var(--hub-tint);
+        opacity: 0;
+        transform: scaleX(.24);
+        transition: transform .36s var(--sb-ease-lock), opacity .14s linear;
+    }
+    & .hub-tab.active .hub-wake { transform: none; opacity: 1; }
+    & .hub-tab-content {
+        min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: #9dcac35e transparent;
+        scroll-behavior: auto;
+    }
+    /* Keep the scroll surface independent of the sheet fade. Only the short
+       preview rises. Moving the entire collection caused two cold raster stalls. */
+    &:not(.is-panoramic) .hub-tab-content {
+        contain: strict;
+        isolation: isolate;
+        will-change: transform;
+    }
+    & .tab-panel { display: none; }
+    & .tab-panel.active { display: block; }
+    & .tab-loading { padding: var(--hub-pad-x); }
+    &[data-tab=music] .hub-scenery::after {
+        background: linear-gradient(90deg, transparent 26%, #05131c 64%),
+            linear-gradient(#04111ce8, transparent 20%, #04131bbd 54%, #04131bf7 95%);
+    }
+    & .hub-composition {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 46%;
+        gap: 6vw;
+        align-items: start;
+        padding: 0 var(--hub-pad-x) 0 calc(var(--hub-pad-x) * 1.25);
+        min-height: var(--hub-room);
+    }
+    & .hub-lead {
+        position: sticky;
+        top: 0;
+        min-width: 0;
+        height: var(--hub-room);
+        overflow: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #9dcac35e transparent;
+        padding: 16px 12px clamp(22px, 6vh, 90px);
+        display: flex;
+        flex-direction: column;
+        align-items: start;
+        justify-content: safe flex-end;
+        gap: clamp(10px, 1.9vh, 22px);
+        text-shadow: 0 2px 9px #03101a99;
+    }
+    & .hub-library {
+        min-width: 0;
+        padding: clamp(20px, 3.4vh, 52px) 6px 40px;
+    }
+    &.open .active > .hub-composition > .hub-lead { animation: shoreline-rise .38s var(--sb-ease-lock); }
+    & .hub-lead :where(h3, p), & .hub-library :where(h2,h3,p) { margin: 0; }
+    & .hub-lead h3 {
+        max-width: 100%;
+        font: 530 clamp(3rem, min(6.6vw, 11vh), 8rem)/1 var(--sb-font-title);
+        text-wrap: balance;
+        overflow-wrap: anywhere;
+        color: var(--sb-cream);
+        letter-spacing: -.058em;
+    }
+    & .hub-lead :is(.sb-eyebrow, .themes-lib__eyebrow) {
+        font: 820 clamp(.72rem, .93vw, .93rem)/1.4 var(--sb-font-text);
+        color: var(--hub-tint);
+        letter-spacing: .14em;
+        text-transform: uppercase;
+    }
+    & .hub-lead p { max-width: 44ch; color: #d6e6e5; font-size: clamp(.94rem, 1.24vw, 1.24rem); }
+    & .hub-library :is(.themes-lib__heading, #music-playlist-title, .breath-lib__heading, .sukha__intro h2) {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 6px 18px;
+        justify-content: space-between;
+        color: var(--sb-cream);
+        font: 540 clamp(1.62rem, 2.15vw, 2.75rem)/1.12 var(--sb-font-title);
+        letter-spacing: -.035em;
+    }
+    & .hub-library :is(.themes-lib__heading small, .breath-lib__heading small, .track-count) {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        color: var(--hub-tint);
+        font: 650 var(--sb-fs-small)/1.35 var(--sb-font-text);
+        letter-spacing: 0;
+    }
+    & .hub-footer {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        padding: 0 var(--hub-pad-x);
+        border-top: 1px solid var(--sb-line);
+    }
+    & button { text-shadow: none; }
+    & :is(button, input, [role='button']):focus-visible {
+        outline: 2px solid var(--sb-cream);
+        outline-offset: 3px;
+    }
+    & :is(button, [role='button']) { cursor: pointer; }
+    & button:disabled { cursor: default; }
+    & .hub-library :is(button, [role='button'], input) { scroll-margin-block: 10px; }
+}
+#serenity-hub-panel .sb-btn:not(.sb-sheet__close) {
+    --sb-btn-h: 46px;
+    font-size: .9rem;
+    padding-inline: clamp(12px, 1.4vw, 28px);
+}
+@keyframes hub-open-view {
+    from { transform: scale(1.034); }
+    to { transform: scale(1); }
+}
+@keyframes shoreline-rise {
+    from { opacity: .25; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
 
 /* `hidden` always wins inside these surfaces (several components set display). */
 #serenity-hub-panel [hidden],
@@ -50,7 +283,7 @@
     inset: 0;
     z-index: calc(var(--sb-z-sheet) - 1);
     background:
-        radial-gradient(90% 80% at 50% 45%, rgba(var(--sb-night-rgb), 0.62), rgba(5, 4, 14, 0.86) 100%);
+        radial-gradient(90% 80% at 50% 45%, rgba(var(--sb-night-rgb), 0.62), rgba(4, 12, 17, 0.86) 100%);
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--sb-dur-2) linear;
@@ -59,460 +292,6 @@
 .serenity-hub-backdrop.visible {
     opacity: 1;
     pointer-events: auto;
-}
-
-/* ---- The sheet ------------------------------------------------------------------- */
-#serenity-hub-panel.serenity-hub-panel {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    z-index: var(--sb-z-sheet);
-    display: flex;
-    flex-direction: column;
-    width: min(1080px, calc(100vw - 48px));
-    max-width: none;
-    height: min(880px, calc(100vh - 48px));
-    height: min(880px, calc(100dvh - 48px));
-    max-height: none;
-    overflow: visible;
-    isolation: isolate;
-    border: 0;
-    border-radius: var(--sb-r-xl);
-    background: none;
-    box-shadow: none;
-    color: var(--sb-text);
-    font-family: var(--sb-font-text);
-    transform: translate(-50%, -50%);
-    translate: 0 14px;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    /* Closed, the sheet leaves the Tab order and the accessibility tree once it has faded. */
-    transition:
-        opacity var(--sb-dur-2) linear,
-        translate var(--sb-dur-3) var(--sb-ease-lock),
-        visibility 0s linear var(--sb-dur-2);
-}
-
-#serenity-hub-panel.serenity-hub-panel.open {
-    translate: 0 0;
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transition:
-        opacity var(--sb-dur-2) linear,
-        translate var(--sb-dur-3) var(--sb-ease-lock),
-        visibility 0s;
-}
-
-#serenity-hub-panel:focus,
-#serenity-hub-panel .hub-title:focus {
-    outline: none;
-}
-
-/* The fill. */
-#serenity-hub-panel.serenity-hub-panel::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    border: 1px solid var(--sb-line);
-    background:
-        radial-gradient(70% 34% at 100% 0%, rgba(var(--tab-rgb), 0.11), transparent 70%),
-        linear-gradient(180deg, rgb(27, 23, 60) 0%, var(--hub-sheet) 22%, var(--hub-sheet) 100%);
-    box-shadow: inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.07);
-    pointer-events: none;
-}
-
-/* ---- Header: keystone.css's sheet head (.sb-sheet__head: eyebrow, title, Close) ------- */
-#serenity-hub-panel .hub-eyebrow {
-    --sb-accent-rgb: var(--sb-mint-rgb);
-}
-
-/* Eyebrows that wrap (phones, long session facts) keep their lines apart; the tile
-   bullet stays on the first line. */
-#serenity-hub-panel .sb-eyebrow,
-.sukha-flow .sb-eyebrow,
-#gamepad-hints-overlay .sb-eyebrow {
-    align-items: flex-start;
-    line-height: 1.5;
-}
-
-#serenity-hub-panel .sb-eyebrow::before,
-.sukha-flow .sb-eyebrow::before,
-#gamepad-hints-overlay .sb-eyebrow::before {
-    margin-top: calc((1.5em - 7px) / 2);
-}
-
-/* ---- Tab strip: keystone.css's .sb-tabs; a chosen tab's icon lights in its own hue ---- */
-#serenity-hub-panel .hub-tabs {
-    margin: 0 var(--hub-pad-x);
-}
-
-#serenity-hub-panel .hub-tab[data-tab='themes'] { --tab-rgb: var(--sb-lavender-rgb); }
-#serenity-hub-panel .hub-tab[data-tab='music'] { --tab-rgb: var(--sb-aqua-rgb); }
-#serenity-hub-panel .hub-tab[data-tab='breathing'],
-#serenity-hub-panel .hub-tab[data-tab='sessions'] { --tab-rgb: var(--sb-mint-rgb); }
-
-#serenity-hub-panel .hub-tab {
-    --sb-tab-accent: rgb(var(--tab-rgb));
-}
-
-/* ---- Content: one scroll container for every tab ---------------------------------- */
-#serenity-hub-panel .hub-tab-content {
-    position: relative;
-    flex: 1 1 0;
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    contain: layout paint style;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(var(--sb-cream-rgb), 0.2) transparent;
-    scrollbar-gutter: stable;
-}
-
-#serenity-hub-panel .hub-tab-content::-webkit-scrollbar {
-    width: 10px;
-}
-
-#serenity-hub-panel .hub-tab-content::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-#serenity-hub-panel .hub-tab-content::-webkit-scrollbar-thumb {
-    border: 3px solid transparent;
-    border-radius: var(--sb-r-xs);
-    background: rgba(var(--sb-cream-rgb), 0.2) padding-box;
-}
-
-#serenity-hub-panel .hub-tab-content::-webkit-scrollbar-thumb:hover {
-    background: rgba(var(--sb-cream-rgb), 0.34) padding-box;
-}
-
-#serenity-hub-panel .tab-panel {
-    display: none;
-    padding: var(--hub-pad-top) var(--hub-pad-x) 30px;
-}
-
-#serenity-hub-panel .tab-panel.active {
-    display: block;
-    animation: hub-tab-in 0.36s var(--sb-ease-lock) both;
-}
-
-@keyframes hub-tab-in {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: none; }
-}
-
-#serenity-hub-panel .tab-loading {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 240px;
-    color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-body) / 1.5 var(--sb-font-text);
-}
-
-/* ---- Footer: input hints ---------------------------------------------------------- */
-#serenity-hub-panel .hub-footer {
-    position: relative;
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    padding: 14px var(--hub-pad-x) 16px;
-    border-top: 1px solid var(--sb-line);
-}
-
-/* ---- Shared content patterns ---------------------------------------------------- */
-/* Not the head's Close, which keeps the sheets' one size (keystone.css .sb-sheet__close). */
-#serenity-hub-panel .sb-btn:not(.sb-sheet__close) {
-    --sb-btn-h: 44px;
-    padding: 0 18px;
-    font-size: var(--sb-fs-label);
-}
-
-#serenity-hub-panel .sb-btn .cs-icon {
-    flex: none;
-    width: 18px;
-    height: 18px;
-}
-
-/* =================================================================================
- * Themes: the library of worlds (ThemesTab.js, ThemeCollectionView.js)
- * The Breathing tab's shape: one featured world with its action bar, then every world
- * as artwork. A world's category gives it a hue (--tc-rgb); the theme that is on
- * carries a "Current" label.
- * ================================================================================ */
-#serenity-hub-panel .themes-lib {
-    display: flex;
-    flex-direction: column;
-    padding: 0;
-    color: var(--sb-text);
-    font-family: var(--sb-font-text);
-}
-
-/* Category hue: the featured world's eyebrow and bar, a quiet light behind each card. */
-#serenity-hub-panel :is(.theme-card, .themes-lib__hero, .themes-lib__bar) { --tc-rgb: var(--sb-lavender-rgb); }
-#serenity-hub-panel :is(.theme-card, .themes-lib__hero, .themes-lib__bar)[data-group='biomes'] { --tc-rgb: var(--sb-mint-rgb); }
-#serenity-hub-panel :is(.theme-card, .themes-lib__hero, .themes-lib__bar)[data-group='meditation'] { --tc-rgb: var(--sb-gold-rgb); }
-#serenity-hub-panel :is(.theme-card, .themes-lib__hero, .themes-lib__bar)[data-group='fantasy'] { --tc-rgb: var(--sb-rose-rgb); }
-#serenity-hub-panel :is(.theme-card, .themes-lib__hero, .themes-lib__bar):is([data-group='urban'], [data-group='sky']) { --tc-rgb: var(--sb-sky-rgb); }
-#serenity-hub-panel :is(.theme-card, .themes-lib__hero, .themes-lib__bar):is([data-group='abstract'], [data-group='atmospheric']) { --tc-rgb: var(--sb-aqua-rgb); }
-
-/* The bar under the featured world stays at the top while the grid scrolls: focus that moves
-   to a card or a filter must not land beneath it. (A margin on what is scrolled to, not padding
-   on the scroller: padding would count the stuck bar itself as out of view, and focusing its
-   buttons would drag the page back up.) */
-#serenity-hub-panel .themes-lib__browse :is(.theme-card, button, input) {
-    scroll-margin-top: 96px;
-}
-
-/* ---- The featured world --------------------------------------------------------- */
-#serenity-hub-panel .themes-lib__hero {
-    position: relative;
-    display: grid;
-    /* The art's frame is kept close to the icons' own size, so the picture stays sharp. */
-    grid-template-columns: minmax(0, 0.76fr) minmax(0, 1fr);
-    min-height: 232px;
-    overflow: hidden;
-    border-radius: var(--hub-card-r) var(--hub-card-r) 0 0;
-    border: 1px solid var(--sb-line);
-    border-bottom: 0;
-    background: var(--hub-card-fill);
-}
-
-#serenity-hub-panel .themes-lib__hero-art {
-    position: relative;
-    min-height: 200px;
-    overflow: hidden;
-    container-type: size;
-    background-color: rgba(var(--sb-night-rgb), 0.8);
-}
-
-/* Theme icons are round. The picture is as wide as the frame's diagonal, so the frame sits
-   inside the circle and the art fills it edge to edge. */
-#serenity-hub-panel .themes-lib__hero-pic {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 126%;
-    aspect-ratio: 1;
-    background: center / cover no-repeat;
-    translate: -50% -50%;
-}
-
-@supports (width: hypot(1cqw, 1cqh)) {
-    #serenity-hub-panel .themes-lib__hero-pic {
-        width: hypot(100cqw, 100cqh);
-    }
-}
-
-/* The art fades into the panel so the words sit on night, never on the picture. */
-#serenity-hub-panel .themes-lib__hero-art::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, rgba(19, 16, 44, 0) 55%, rgba(19, 16, 44, 0.96) 100%);
-}
-
-#serenity-hub-panel .themes-lib__hero-body {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 12px;
-    padding: 26px 30px 24px 14px;
-}
-
-#serenity-hub-panel .themes-lib__eyebrow {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 10px;
-    color: rgb(var(--tc-rgb));
-    font: 600 var(--sb-fs-small) / 1.45 var(--sb-font-text);
-    letter-spacing: 0.01em;
-}
-
-#serenity-hub-panel .themes-lib__eyebrow::before {
-    content: '';
-    position: relative;
-    top: -1px;
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 2px;
-    background: currentColor;
-}
-
-#serenity-hub-panel .themes-lib__name {
-    margin: 0;
-    color: var(--sb-text);
-    font: 700 var(--sb-fs-title) / 1.1 var(--sb-font-display);
-    letter-spacing: -0.01em;
-    overflow-wrap: anywhere;
-}
-
-#serenity-hub-panel .themes-lib__description {
-    margin: 0;
-    max-width: 44ch;
-    color: var(--sb-text-muted);
-    font: 500 var(--sb-fs-body) / 1.6 var(--sb-font-text);
-    text-wrap: pretty;
-}
-
-#serenity-hub-panel .themes-lib__song {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 2px 0 0;
-    color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
-}
-
-#serenity-hub-panel .themes-lib__song .cs-icon {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    color: rgba(var(--tc-rgb), 0.85);
-}
-
-/* Why its action is closed from here (a game in progress). */
-#serenity-hub-panel .themes-lib__note {
-    max-width: 48ch;
-    margin: 0;
-    padding-left: 12px;
-    border-left: 2px solid var(--sb-line-strong);
-    color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-small) / 1.5 var(--sb-font-text);
-}
-
-/* A world not collected yet: its picture behind glass, the way to it in the words. */
-#serenity-hub-panel .themes-lib__hero-seal {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    z-index: 1;
-    display: none;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border: 1px solid var(--sb-line-strong);
-    border-radius: 9px;
-    background: rgba(13, 11, 30, 0.78);
-    color: var(--sb-text);
-    font: 600 var(--sb-fs-label) / 1.2 var(--sb-font-display);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    translate: -50% -50%;
-}
-
-#serenity-hub-panel .themes-lib__hero-seal svg { width: 15px; height: 15px; }
-#serenity-hub-panel .themes-lib__hero.is-locked .themes-lib__hero-seal { display: inline-flex; }
-#serenity-hub-panel .themes-lib__hero.is-locked .themes-lib__hero-pic { filter: saturate(0.3) brightness(0.72); }
-
-/* ---- Its action bar: sticky, so the action stays in reach while the grid scrolls ---- */
-#serenity-hub-panel .themes-lib__bar {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    gap: 12px 16px;
-    margin: 0 0 26px;
-    padding: 12px 14px;
-    border: 1px solid var(--sb-line);
-    border-radius: 0 0 var(--hub-card-r) var(--hub-card-r);
-    /* Solid: cards slide under it cleanly. */
-    background:
-        linear-gradient(90deg, rgba(var(--tc-rgb), 0.09), rgba(var(--tc-rgb), 0.02) 70%),
-        var(--hub-sheet);
-}
-
-#serenity-hub-panel .themes-lib__use,
-#serenity-hub-panel .themes-lib__explore {
-    flex: none;
-    min-width: 196px;
-}
-
-/* The theme that is on: the button rests as a plain label. */
-#serenity-hub-panel .themes-lib__use.is-current {
-    min-width: 0;
-    padding: 0 6px 0 4px;
-    border-color: transparent;
-    background: transparent;
-    color: var(--sb-text);
-    box-shadow: none;
-    opacity: 1;
-    cursor: default;
-}
-
-#serenity-hub-panel .themes-lib__use.is-current:active {
-    transform: none;
-}
-
-/* Which world the bar acts on, and where it stands. */
-#serenity-hub-panel .themes-lib__line {
-    flex: 1 1 0;
-    min-width: 0;
-    margin: 0;
-    color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
-}
-
-#serenity-hub-panel .themes-lib__line-name {
-    display: block;
-    overflow: hidden;
-    color: var(--sb-text);
-    font: 600 var(--sb-fs-small) / 1.3 var(--sb-font-display);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-/* Where the browser can tell that the bar is stuck, the name shows only then: above it, the
-   featured world already says it. (The bar's height does not change: the button sets it.) */
-@supports (container-type: scroll-state) {
-    @media (min-width: 43.8125em) {
-        #serenity-hub-panel .themes-lib__bar { container-type: scroll-state; }
-
-        /* Out of sight, not out of the status line: a screen reader still hears which world. */
-        #serenity-hub-panel .themes-lib__line-name {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            clip-path: inset(50%);
-        }
-
-        @container scroll-state(stuck: top) {
-            #serenity-hub-panel .themes-lib__line-name {
-                position: static;
-                width: auto;
-                height: auto;
-                clip-path: none;
-            }
-        }
-    }
-}
-
-#serenity-hub-panel .themes-lib__feedback {
-    color: var(--sb-mint);
-}
-
-#serenity-hub-panel .themes-lib__feedback:not(:empty)::before {
-    content: '·';
-    margin: 0 7px 0 3px;
-    color: var(--sb-text-faint);
-}
-
-#serenity-hub-panel .random-theme-btn {
-    flex: none;
-}
-
-#serenity-hub-panel .themes-lib :is(button, input):focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 3px;
 }
 
 /* ---- Live controls (Tornado), under its featured world ------------------------------ */
@@ -597,669 +376,311 @@
     text-align: right;
 }
 
-/* ---- Every world: heading, tools, grid --------------------------------------------- */
-#serenity-hub-panel .themes-lib__heading {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px 14px;
-    margin: 0 0 12px;
-    color: var(--sb-text);
-    font: 600 var(--sb-fs-heading) / 1.2 var(--sb-font-display);
+/* ---- Themes tab: Serenity Mode's drift and rest (src/ui/serenity-hub/serenity-drift-panel.js)
+   Shown only while Serenity Mode runs. The same choices as the world bar's chips, as pills
+   a controller can reach. */
+#serenity-hub-panel .themes-lib__drift {
+    display: grid;
+    gap: 12px;
+    margin: 0 0 26px;
+    padding: 16px 18px;
+    border: 1px solid var(--sb-line);
+    border-radius: var(--hub-card-r, var(--sb-r-md));
+    background: rgba(var(--sb-cream-rgb), 0.02);
 }
 
-#serenity-hub-panel .themes-lib__heading small {
-    color: var(--sb-text-faint);
+#serenity-hub-panel .themes-lib__drift[hidden] { display: none; }
+
+#serenity-hub-panel .themes-lib__drift-eyebrow { margin: 0; }
+
+#serenity-hub-panel .themes-lib__drift-row {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) auto;
+    align-items: center;
+    gap: 10px 18px;
+}
+
+#serenity-hub-panel .themes-lib__drift-label {
+    display: grid;
+    gap: 3px;
+    margin: 0;
+    color: var(--sb-text);
+    font: 600 var(--sb-fs-body) / 1.3 var(--sb-font-text);
+}
+
+#serenity-hub-panel .themes-lib__drift-label small {
+    color: var(--sb-text-muted);
     font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
 }
 
-#serenity-hub-panel .themes-lib__heading small > span + span::before {
-    content: '·';
-    margin: 0 7px 0 4px;
-    color: var(--sb-text-faint);
-}
-
-#serenity-hub-panel .themes-lib__heading strong {
-    color: var(--sb-text-muted);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-}
-
-#serenity-hub-panel .themes-lib__new {
-    color: var(--sb-gold);
-}
-
-/* The collection's progress: one tile for every world, the collected ones lit. */
-#serenity-hub-panel .theme-collection__progress {
-    --sb-accent-rgb: var(--sb-mint-rgb);
-    margin: 0 0 16px;
-}
-
-#serenity-hub-panel .theme-collection__progress > i {
-    height: 7px;
-    transition: background var(--sb-dur-3) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .themes-toolbar {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin: 0 0 18px;
-}
-
-#serenity-hub-panel .themes-control-bar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-#serenity-hub-panel .themes-search-wrap {
-    position: relative;
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-#serenity-hub-panel .search-icon {
-    position: absolute;
-    top: 50%;
-    left: 15px;
-    width: 16px;
-    height: 16px;
-    color: var(--sb-text-faint);
-    transform: translateY(-50%);
-    pointer-events: none;
-    transition: color var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .themes-search-input {
-    width: 100%;
-    height: 44px;
-    margin: 0;
-    padding: 0 44px 0 42px;
-    box-sizing: border-box;
-    border-radius: var(--hub-row-r);
-    border: 1px solid var(--sb-line-strong);
-    background: rgba(var(--sb-night-rgb), 0.45);
-    color: var(--sb-text);
-    font: 500 var(--sb-fs-body) / 1 var(--sb-font-text);
-    letter-spacing: 0;
-    outline: none;
-    box-shadow: none;
-    -webkit-appearance: none;
-    appearance: none;
-    transition:
-        border-color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .themes-search-input::-webkit-search-cancel-button,
-#serenity-hub-panel .themes-search-input::-webkit-search-decoration {
-    -webkit-appearance: none;
-    appearance: none;
-}
-
-#serenity-hub-panel .themes-search-input::placeholder {
-    color: var(--sb-text-faint);
-}
-
-#serenity-hub-panel .themes-search-input:hover {
-    border-color: rgba(var(--sb-cream-rgb), 0.3);
-}
-
-#serenity-hub-panel .themes-search-input:focus {
-    border-color: rgba(var(--sb-cream-rgb), 0.34);
-    background: rgba(var(--sb-night-rgb), 0.6);
-    box-shadow: none;
-}
-
-#serenity-hub-panel .themes-search-wrap:focus-within .search-icon {
-    color: var(--sb-lavender);
-}
-
-#serenity-hub-panel .themes-search-clear {
-    position: absolute;
-    top: 50%;
-    right: 6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--sb-text-faint);
-    cursor: pointer;
-    transform: translateY(-50%);
-    transition: color var(--sb-dur-2) var(--sb-ease-lock), background var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .themes-search-clear:hover {
-    color: var(--sb-text);
-    background: rgba(var(--sb-cream-rgb), 0.08);
-}
-
-#serenity-hub-panel .themes-lib .themes-search-clear:focus-visible {
-    outline-offset: 1px;
-}
-
-/* All worlds, the ones you have, the ones to find: one control, three cells. */
-#serenity-hub-panel .theme-collection__filters {
-    display: inline-flex;
-    flex: none;
-    gap: 2px;
-    padding: 3px;
-    border-radius: var(--hub-row-r);
-    border: 1px solid var(--sb-line-strong);
-    background: rgba(var(--sb-night-rgb), 0.45);
-}
-
-#serenity-hub-panel .collection-filter {
-    min-height: 36px;
-    margin: 0;
-    padding: 0 14px;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--sb-text-muted);
-    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .collection-filter:hover {
-    color: var(--sb-text);
-}
-
-#serenity-hub-panel .collection-filter[aria-pressed='true'] {
-    color: var(--sb-text);
-    background: rgba(var(--sb-cream-rgb), 0.1);
-}
-
-#serenity-hub-panel .themes-lib .collection-filter:focus-visible {
-    outline-offset: 1px;
-}
-
-/* Category chips: rounded squares, the group's name and how many worlds it holds. */
-#serenity-hub-panel .category-filter {
+#serenity-hub-panel .themes-lib__drift-options {
     display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 6px;
-    margin: 0;
-    padding: 0;
-    overflow: visible;
 }
 
-#serenity-hub-panel .category-pill {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 7px;
+#serenity-hub-panel .themes-lib__drift-choice {
     min-height: 34px;
-    margin: 0;
     padding: 0 11px;
     border-radius: 9px;
     border: 1px solid var(--sb-line);
     background: rgba(var(--sb-cream-rgb), 0.025);
     color: var(--sb-text-muted);
-    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.08em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    box-shadow: none;
     cursor: pointer;
-    transform: none;
     transition:
         color var(--sb-dur-2) var(--sb-ease-lock),
         background var(--sb-dur-2) var(--sb-ease-lock),
         border-color var(--sb-dur-2) var(--sb-ease-lock);
 }
 
-#serenity-hub-panel .category-pill:hover {
+#serenity-hub-panel .themes-lib__drift-choice:hover {
     color: var(--sb-text);
     border-color: var(--sb-line-strong);
     background: rgba(var(--sb-cream-rgb), 0.06);
-    transform: none;
-    box-shadow: none;
 }
 
-#serenity-hub-panel .category-pill[aria-pressed='true'] {
+#serenity-hub-panel .themes-lib__drift-choice[aria-pressed='true'] {
     color: var(--sb-text);
-    border-color: rgba(var(--sb-lavender-rgb), 0.55);
-    background: rgba(var(--sb-lavender-rgb), 0.16);
-    box-shadow: none;
+    border-color: rgba(var(--sb-mint-rgb), 0.55);
+    background: rgba(var(--sb-mint-rgb), 0.14);
 }
 
-#serenity-hub-panel .category-pill .pill-count {
-    min-width: 0;
-    padding: 0;
-    border-radius: 0;
-    background: none;
-    color: var(--sb-text-faint);
-    font: inherit;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.06em;
-}
-
-#serenity-hub-panel .category-pill[aria-pressed='true'] .pill-count {
-    color: rgba(var(--sb-cream-rgb), 0.82);
-    background: none;
-}
-
-/* A save that did not go through is said plainly, above the worlds it concerns. */
-#serenity-hub-panel .theme-collection__save-status {
-    margin: 0 0 18px;
-    padding: 2px 0 2px 12px;
-    border-left: 2px solid var(--sb-gold);
-    color: var(--sb-text);
-    font: 500 var(--sb-fs-small) / 1.6 var(--sb-font-text);
-}
-
-/* ---- The worlds ------------------------------------------------------------------ */
-#serenity-hub-panel .themes-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-    grid-auto-rows: auto;
-    gap: 16px 14px;
-}
-
-#serenity-hub-panel .theme-card {
-    --mx: 50%;
-    --my: 40%;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    overflow: visible;
-    border-radius: var(--hub-card-r);
-    border: 1px solid var(--sb-line);
-    background: var(--hub-card-fill);
-    box-shadow: none;
-    cursor: pointer;
-    transform: none;
-    /* Off-screen cards skip layout and paint (the grid holds every theme). */
-    content-visibility: auto;
-    contain-intrinsic-size: auto 176px;
-    transition:
-        border-color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .theme-card.is-filtered-out {
-    display: none !important;
-}
-
-/* A soft light follows the pointer (theme-card-interactions.js writes --mx / --my). */
-#serenity-hub-panel .theme-card::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    border-radius: inherit;
-    background: radial-gradient(160px circle at var(--mx) var(--my), rgba(var(--tc-rgb), 0.14), transparent 70%);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--sb-dur-2) linear;
-}
-
-#serenity-hub-panel .theme-card:hover {
-    border-color: var(--sb-line-strong);
-    background:
-        linear-gradient(180deg, rgba(var(--sb-cream-rgb), 0.06), rgba(var(--sb-cream-rgb), 0.02)),
-        rgba(9, 8, 24, 0.32);
-    box-shadow: none;
-    transform: none;
-}
-
-#serenity-hub-panel .theme-card:hover::before {
-    opacity: 1;
-}
-
-#serenity-hub-panel .theme-card:focus-visible {
+#serenity-hub-panel .themes-lib__drift-choice:focus-visible {
     outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
     outline-offset: 3px;
-    border-color: var(--sb-line-strong);
-    box-shadow: none;
 }
 
-/* The art: the round icon, cropped to the frame (the frame sits inside the circle). */
-#serenity-hub-panel .theme-swatch {
-    position: relative;
-    z-index: 1;
-    aspect-ratio: 16 / 10;
-    overflow: hidden;
-    border-radius: calc(var(--hub-card-r) - 1px) calc(var(--hub-card-r) - 1px) 0 0;
-    /* While a thumbnail decodes: the category's light, never a blank hole. */
-    background:
-        radial-gradient(60% 80% at 50% 50%, rgba(var(--tc-rgb), 0.16), transparent 80%),
-        rgba(var(--sb-night-rgb), 0.8);
+@media (max-width: 45em) {
+    #serenity-hub-panel .themes-lib__drift-row { grid-template-columns: 1fr; }
+    #serenity-hub-panel .themes-lib__drift-options { justify-content: flex-start; }
 }
 
-#serenity-hub-panel .theme-icon-img {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    display: block;
-    width: 118%;
-    max-width: none;
-    height: auto;
-    aspect-ratio: 1;
-    object-fit: cover;
-    opacity: 0;
-    translate: -50% -50%;
-    transition:
-        opacity 0.18s linear,
-        scale var(--sb-dur-3) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .theme-icon-img.is-ready {
-    opacity: 1;
-}
-
-#serenity-hub-panel .theme-icon-emoji {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    color: rgba(var(--tc-rgb), 0.9);
-}
-
-#serenity-hub-panel .theme-card:hover .theme-icon-img {
-    scale: 1.04;
-}
-
-#serenity-hub-panel .theme-info {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 11px 14px 13px;
-    text-align: left;
-}
-
-#serenity-hub-panel .theme-name {
-    margin: 0;
-    overflow: hidden;
-    color: var(--sb-text);
-    font: 600 var(--sb-fs-small) / 1.25 var(--sb-font-display);
-    letter-spacing: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-/* One line under the name: the world's group, or where it is found. */
-#serenity-hub-panel .theme-meta {
-    overflow: hidden;
-    color: rgba(var(--tc-rgb), 0.82);
-    font: 500 var(--sb-fs-caption) / 1.3 var(--sb-font-text);
-    font-variant-numeric: tabular-nums;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-/* The world in the featured spot: its hue on the frame. */
-#serenity-hub-panel .theme-card[aria-pressed='true'] {
-    border-color: rgba(var(--tc-rgb), 0.55);
-    background:
-        linear-gradient(180deg, rgba(var(--tc-rgb), 0.1), rgba(var(--tc-rgb), 0.02)),
-        rgba(9, 8, 24, 0.32);
-}
-
-#serenity-hub-panel .theme-swatch .active-indicator,
-#serenity-hub-panel .theme-new-mark {
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    z-index: 1;
-    display: inline-flex;
-    align-items: center;
-    padding: 5px 7px;
-    border-radius: var(--sb-r-xs);
-    border: 1px solid var(--sb-line-strong);
-    background: rgba(var(--sb-night-rgb), 0.72);
-    color: var(--sb-text);
-    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-}
-
-/* The chosen card, while it can be used: pressing it again is the same as the bar's button
-   (a double click, a second Enter, a second A on a pad). */
-#serenity-hub-panel .theme-use-hint {
-    position: absolute;
-    right: 8px;
-    bottom: 8px;
-    left: 8px;
-    z-index: 1;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    padding: 6px 8px;
-    border-radius: 7px;
-    background: rgba(var(--sb-night-rgb), 0.82);
-    color: var(--sb-text);
-    /* Two lines on the narrowest cards rather than a clipped one. */
-    font: 600 var(--sb-fs-micro) / 1.35 var(--sb-font-display);
-    letter-spacing: 0.14em;
-    text-align: center;
-    text-transform: uppercase;
-}
-
-#serenity-hub-panel .theme-card.is-usable .theme-use-hint { display: flex; }
-
-/* Just collected: gold on its frame, and a word that it is new. */
-#serenity-hub-panel .theme-new-mark {
-    display: none;
-    border-color: transparent;
-    background: var(--sb-gold);
-    color: #1d1608;
-    font-weight: 700;
-}
-
-#serenity-hub-panel .theme-card.is-new:not(.active) .theme-new-mark { display: inline-flex; }
-#serenity-hub-panel .theme-card.is-new:not([aria-pressed='true']) { border-color: rgba(var(--sb-gold-rgb), 0.5); }
-
-/* A world not collected yet: shown, as a promise of where it is found. The same language as
-   a breathing world: the art drained of colour, a lock on its corner, the place for a group. */
-#serenity-hub-panel .theme-card.is-locked .theme-icon-img { filter: saturate(0.3) brightness(0.68); }
-#serenity-hub-panel .theme-card.is-locked .theme-name { color: var(--sb-text-muted); }
-#serenity-hub-panel .theme-card.is-locked .theme-meta { color: var(--sb-text-faint); font-style: italic; }
-#serenity-hub-panel .theme-lock-mark {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    z-index: 1;
-    display: none;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border: 1px solid var(--sb-line-strong);
-    border-radius: 8px;
-    background: var(--hub-sheet);
-    color: var(--sb-text);
-}
-#serenity-hub-panel .theme-card.is-locked .theme-lock-mark { display: grid; }
-#serenity-hub-panel .theme-lock-mark svg { width: 14px; height: 14px; }
-
-/* ---- Nothing found ------------------------------------------------------------- */
-#serenity-hub-panel .no-themes {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    padding: 46px 20px 50px;
-    border-radius: var(--hub-card-r);
-    border: 1px dashed var(--sb-line-strong);
-    color: var(--sb-text-muted);
-    text-align: center;
-}
-
-#serenity-hub-panel .no-themes__title {
-    margin: 0;
-    color: var(--sb-text);
-    font: 600 var(--sb-fs-heading) / 1.3 var(--sb-font-display);
-}
-
-#serenity-hub-panel .no-themes__note {
-    margin: 0 0 8px;
-    color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-small) / 1.5 var(--sb-font-text);
-}
-
-/* =================================================================================
- * Music
- * ================================================================================ */
-#serenity-hub-panel .music-tab {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-    gap: 16px;
-    padding: 0;
-}
-
-#serenity-hub-panel .now-playing-section,
-#serenity-hub-panel .volume-section {
-    min-width: 0;
-}
-
-#serenity-hub-panel .playlist-section {
-    grid-column: 1 / -1;
-}
-
-#serenity-hub-panel .now-playing-card,
-#serenity-hub-panel .volume-section {
-    border-radius: var(--hub-card-r);
-    border: 1px solid var(--sb-line);
-    background: var(--hub-card-fill);
-    box-shadow: none;
-}
-
-#serenity-hub-panel .now-playing-card {
-    display: grid;
-    grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr);
-    align-items: stretch;
-    height: 100%;
-    overflow: hidden;
-    box-sizing: border-box;
-}
-
-/* The playing track's picture: its world's artwork, edge to edge, fading into the panel (the
-   featured world of the Themes tab, at a song's size). Theme icons are round, so the picture
-   is as wide as the frame's diagonal and the frame sits inside the circle. A track without a
-   world keeps the note on a wash of the spectrum. */
-#serenity-hub-panel .album-art {
-    position: relative;
-    min-height: 196px;
-    overflow: hidden;
-    container-type: size;
-    background-color: rgba(var(--sb-night-rgb), 0.8);
-}
-
-#serenity-hub-panel .album-art::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, rgba(19, 16, 44, 0) 50%, rgba(19, 16, 44, 0.96) 100%);
-    pointer-events: none;
-}
-
-#serenity-hub-panel .vinyl-disc {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    background:
-        radial-gradient(70% 70% at 30% 25%, rgba(var(--sb-lavender-rgb), 0.32), transparent 70%),
-        radial-gradient(80% 80% at 75% 80%, rgba(var(--sb-mint-rgb), 0.24), transparent 70%),
-        rgba(var(--sb-aqua-rgb), 0.1);
-    color: var(--sb-cream);
-    animation: none;
-    transition: none;
-}
-
-#serenity-hub-panel .album-art__pic {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 160%;
-    aspect-ratio: 1;
-    background: center / cover no-repeat;
-    translate: -50% -50%;
-}
-
-@supports (width: hypot(1cqw, 1cqh)) {
-    #serenity-hub-panel .album-art__pic {
-        width: hypot(100cqw, 100cqh);
+/* Worlds and breathing share the illustrated spines. No inactive grey veil over locked art. */
+#serenity-hub-panel {
+    & .themes-lib__hero { width: 100%; }
+    & .themes-lib__hero-body { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+    & .themes-lib__status { display: flex; align-items: center; gap: 18px; }
+    & .themes-lib__status::before {
+        content: "";
+        width: 35px;
+        height: 2px;
+        background: var(--hub-tint);
     }
-}
 
-/* It breathes slowly while music plays, and never spins. */
-#serenity-hub-panel .vinyl-disc.spinning .album-art__pic {
-    animation: hub-art-breathe calc(var(--sb-breath) * 2) var(--sb-ease-breathe) infinite;
-}
+    & .themes-lib__note { font-weight: 750; color: var(--sb-warning); }
+    & .theme-bookmark.sb-btn {
+        min-width: 42px;
+        min-height: 42px;
+        padding: 0;
+        color: var(--sb-cream);
+        border-radius: 50%;
+        background: rgb(5 19 28 / 40%);
+    }
+    & .theme-bookmark[aria-pressed=true] { color: var(--sb-keystone); border-color: currentColor; }
+    & .theme-bookmark[aria-pressed=true] svg { fill: currentColor; }
+    & .themes-lib__bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    & .themes-lib__bar[data-state=current] .themes-lib__use:not(:focus) { display: none; }
+    & .themes-lib__line { order: 4; }
+    & .themes-lib__line:has(.themes-lib__line-fact.sb-sr-only):has(.themes-lib__feedback:empty) { position: absolute; }
+    & .themes-lib__feedback { color: var(--sb-warning); }
+    & .world-song, & .random-theme-btn { gap: .6rem; }
+    & .world-song svg { color: var(--hub-tint); }
+    & .themes-lib__heading .is-dev { font-size: var(--sb-fs-caption); }
+    & .themes-lib__new { color: var(--sb-keystone); }
+    & .discovery-line { display: flex; align-items: center; gap: .9rem; }
+    & .hub-discovery {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+        gap: 8px;
+        min-height: 42px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: #ffcf8e;
+        font: 760 var(--sb-fs-small)/1.2 var(--sb-font-text);
+    }
+    & .hub-discovery:hover { color: var(--sb-cream); }
+    & .theme-collection__progress {
+        flex: auto;
+        min-width: 0;
+        overflow: hidden;
+        display: flex;
+        justify-content: space-between;
+        height: 44px;
+        padding-inline: 3px;
+        mask-image: linear-gradient(black 66%, transparent);
+    }
+    & .theme-collection__progress i {
+        margin-top: var(--lift);
+        position: relative;
+        flex: 0 1 2px;
+        background: linear-gradient(#91bfca7d, #91bfca07);
+    }
+    & .theme-collection__progress i::before {
+        content: "";
+        position: absolute;
+        inset: -2px auto auto 50%;
+        translate: -50% 0;
+        width: 3px;
+        height: 3px;
+        border-radius: 50%;
+        background: #79a6b0;
+    }
+    & .theme-collection__progress .is-filled { background: linear-gradient(#ffce89, #ffce8917); }
+    & .theme-collection__progress .is-filled::before {
+        background: #ffe4a8;
+        width: 6px;
+        height: 6px;
+        top: -3px;
+    }
+    & .themes-control-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+    & .themes-search-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        flex: 1 1 11rem;
+        border-bottom: 1px solid #78999eaa;
+        color: var(--sb-text-muted);
+    }
+    & .themes-search-wrap:focus-within { border-color: var(--hub-tint); }
+    & .themes-search-wrap:has(input:focus-visible) {
+        outline: 2px solid var(--sb-cream);
+        outline-offset: 3px;
+        border-radius: var(--sb-r-xs);
+    }
+    & .themes-search-wrap input:focus-visible { outline: none; }
+    & .themes-search-wrap .search-icon { flex-shrink: 0; margin-left: 4px; }
+    & .themes-search-input {
+        width: 100%;
+        min-width: 0;
+        height: 42px;
+        font: 600 .9rem var(--sb-font-text);
+        color: var(--sb-cream);
+        background: transparent;
+        border: 0;
+        padding: 0 8px;
+    }
+    & .themes-search-input::placeholder { color: var(--sb-text-muted); }
+    & .themes-search-input::-webkit-search-cancel-button { display: none; }
+    & .themes-search-clear, & .collection-filter, & .category-pill {
+        padding: 0 4px;
+        min-height: 36px;
+        border: none;
+        color: var(--sb-text-muted);
+        background: none;
+        font: 650 var(--sb-fs-small)/1.2 var(--sb-font-text);
+        text-transform: none;
+        letter-spacing: 0;
+        box-shadow: none;
+    }
+    & .themes-search-clear { flex: 0 0 36px; }
+    & .theme-collection__filters { display: flex; gap: .3rem; }
+    & .collection-filter { border-bottom: 2px solid transparent; }
+    & .collection-filter[aria-pressed=true] { color: var(--hub-tint); border-color: currentColor; }
+    & .category-filter {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 clamp(4px, .75vw, 18px);
+        margin: 10px 0 17px;
+    }
+    & .category-pill { display: inline-flex; gap: 5px; align-items: baseline; padding-block: 8px; }
+    & .pill-count { font-size: var(--sb-fs-label); color: var(--sb-text-faint); font-variant-numeric: tabular-nums; }
+    & .category-pill[aria-pressed=true] { color: var(--sb-keystone); font-weight: 850; }
+    & :is(.category-pill, .collection-filter):hover { color: white; text-decoration: underline; text-underline-offset: 4px; }
+    & .theme-collection__save-status { color: var(--sb-warning); }
+    & .themes-grid, & .breath-lib__grid {
+        display: grid;
+        gap: clamp(12px, 1.24vw, 24px);
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(min(11rem, 182px), 16vw, 18rem)), 1fr));
+    }
+    & :is(.theme-card, .breath-world) {
+        display: grid;
+        position: relative;
+        overflow: hidden;
+        align-content: end;
+        align-items: end;
+        width: 100%;
+        min-width: 0;
+        min-height: 124px;
+        aspect-ratio: 1.78;
+        padding: 14px 16px;
+        border: 0;
+        border-radius: var(--sb-r-md);
+        background: #132d37;
+        color: var(--sb-cream);
+        text-align: left;
+        font: inherit;
+        text-transform: none;
+        isolation: isolate;
+        white-space: normal;
+    }
+    & .theme-card { contain: paint; content-visibility: auto; contain-intrinsic-block-size: auto 144px; }
 
-@keyframes hub-art-breathe {
-    0%, 100% { scale: 1; }
-    50% { scale: 1.05; }
-}
-
-#serenity-hub-panel .vinyl-disc .cs-icon {
-    position: relative;
-    width: 42px;
-    height: 42px;
-    stroke-width: 1.4;
-}
-
-#serenity-hub-panel .album-art.has-art .vinyl-disc .cs-icon {
-    display: none;
-}
-
-#serenity-hub-panel .track-controls-container {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 16px;
-    min-width: 0;
-    padding: 22px 24px 22px 10px;
-}
-
-#serenity-hub-panel .track-info {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    min-width: 0;
-    color: var(--sb-text);
-    text-align: left;
-}
-
-#serenity-hub-panel .track-info .sb-eyebrow {
-    --sb-accent-rgb: var(--sb-aqua-rgb);
-}
-
-#serenity-hub-panel .track-title {
-    margin: 0;
-    overflow: hidden;
-    color: var(--sb-text);
-    font: 700 clamp(1.25rem, 1.8vw, 1.6rem) / 1.15 var(--sb-font-display);
-    letter-spacing: -0.005em;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-#serenity-hub-panel .track-meta {
-    margin: 0;
-    color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-small) / 1.3 var(--sb-font-text);
-    font-variant-numeric: tabular-nums;
+    & :is(.theme-card, .breath-world)::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        border-radius: inherit;
+        border: 1px solid #ffffff20;
+        background: linear-gradient(to top, #020e18fa, #020e18a3 31%, transparent 72%);
+        z-index: -1;
+    }
+    & :is(.theme-card, .breath-world)[aria-pressed=true]::after {
+        border: 2px solid var(--hub-tint);
+        outline: 1px solid #001721c4;
+        outline-offset: -3px;
+    }
+    & .theme-icon-img, & .breath-world__art {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        background: center / cover no-repeat;
+        z-index: -2;
+        transition: transform .48s ease, opacity .28s;
+    }
+    & .theme-icon-img { opacity: 0; scale: 1.21; }
+    & .theme-icon-img.is-ready { opacity: 1; }
+    & :is(.theme-card, .breath-world):hover :is(.theme-icon-img, .breath-world__art) { transform: scale(1.055); }
+    & :is(.theme-card, .breath-world):hover::after { border: 2px solid var(--sb-cream); }
+    & .theme-name, & .breath-world__name {
+        color: #fff9ec;
+        font: 800 clamp(.95rem, 1.22vw, 1.35rem)/1.2 var(--sb-font-display);
+        letter-spacing: -.02em;
+        overflow-wrap: anywhere;
+        text-shadow: 0 1px 5px #021016;
+    }
+    & .theme-meta, & .breath-world__meta { margin-top: 4px; font-size: var(--sb-fs-caption); color: #d7edee; }
+    & .theme-lock-mark, & .theme-new-mark, & .theme-use-hint { display: none; }
+    & :is(.theme-swatch .active-indicator, .theme-new-mark, .theme-lock-mark, .theme-use-hint, .breath-world__lock, .breath-world__new) {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        padding: 5px 8px;
+        border-radius: var(--sb-r-xs);
+        background: #041520ce;
+        color: #fff6db;
+        font: 850 var(--sb-fs-micro)/1.2 var(--sb-font-text);
+        text-transform: uppercase;
+        letter-spacing: .1em;
+    }
+    & .is-locked .theme-lock-mark, & .is-new .theme-new-mark, & .is-usable .theme-use-hint { display: flex; }
+    & :is(.theme-lock-mark,.breath-world__lock) svg { width: 15px; height: 15px; display: block; }
+    & .theme-swatch .active-indicator, & :is(.theme-new-mark,.breath-world__new) {
+        left: 10px;
+        right: auto;
+        color: var(--hub-tint);
+    }
+    & .theme-swatch .theme-new-mark, & .breath-world__new { color: var(--sb-keystone); }
+    & .theme-use-hint { text-align: center; max-width: calc(100% - 20px); }
+    & .no-themes { grid-column: 1 / -1; padding-block: 20px; }
+    & .no-themes__title { font-size: 1.35rem; font-weight: 750; }
+    & .no-themes__note { margin-block: 10px 20px; }
 }
 
 #serenity-hub-panel .playback-controls-section {
@@ -1314,7 +735,7 @@
     left: 0;
     width: 12px;
     height: 12px;
-    border-radius: 3px;
+    border-radius: 50%;
     background: var(--sb-cream);
     box-shadow: 0 0 0 3px rgba(var(--sb-night-rgb), 0.6), 0 0 12px rgba(var(--sb-aqua-rgb), 0.5);
     opacity: 1;
@@ -1375,7 +796,7 @@
 }
 
 #serenity-hub-panel .control-btn.primary:hover {
-    background: #ffbb9c;
+    background: #ffce87;
     color: var(--sb-keystone-ink);
     border-color: transparent;
     box-shadow: 0 14px 40px rgba(var(--sb-coral-rgb), 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.5);
@@ -1396,29 +817,6 @@
 #serenity-hub-panel .control-btn.primary .cs-icon {
     fill: currentColor;
     stroke-width: 1.4;
-}
-
-/* ---- Volume ---------------------------------------------------------------------- */
-#serenity-hub-panel .volume-section {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 20px;
-    padding: 22px 24px;
-    background:
-        radial-gradient(90% 120% at 100% 0%, rgba(var(--sb-lavender-rgb), 0.08), transparent 62%),
-        var(--hub-card-fill);
-}
-
-#serenity-hub-panel .volume-section .sb-eyebrow {
-    --sb-accent-rgb: var(--sb-aqua-rgb);
-}
-
-#serenity-hub-panel .volume-controls-stack {
-    display: grid;
-    gap: 16px;
-    min-width: 0;
 }
 
 #serenity-hub-panel .volume-control {
@@ -1454,7 +852,7 @@
     min-width: 0;
 }
 
-/* Spectrum fill to the value (MusicTab paints --fill), a cream tile as the thumb. */
+/* Spectrum fill to the value (MusicTab paints --fill), a cream disc as the thumb. */
 #serenity-hub-panel .volume-slider {
     width: 100%;
     height: 6px;
@@ -1472,7 +870,7 @@
 #serenity-hub-panel .volume-slider::-webkit-slider-thumb {
     width: 18px;
     height: 18px;
-    border-radius: 5px;
+    border-radius: 50%;
     border: 0;
     background: var(--sb-cream);
     box-shadow: 0 0 0 4px rgba(var(--sb-night-rgb), 0.55), 0 2px 10px rgba(0, 0, 0, 0.4);
@@ -1485,7 +883,7 @@
 #serenity-hub-panel .volume-slider::-moz-range-thumb {
     width: 18px;
     height: 18px;
-    border-radius: 5px;
+    border-radius: 50%;
     border: 0;
     background: var(--sb-cream);
     box-shadow: 0 0 0 4px rgba(var(--sb-night-rgb), 0.55), 0 2px 10px rgba(0, 0, 0, 0.4);
@@ -1580,91 +978,6 @@ body.custom-cursor-active.serenity-volume-dragging * {
     cursor: none !important;
 }
 
-/* ---- Playlist ------------------------------------------------------------------- */
-#serenity-hub-panel .playlist-section {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    margin-top: 12px;
-}
-
-#serenity-hub-panel .playlist-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-#serenity-hub-panel .playlist-header h3 {
-    margin: 0;
-    color: var(--sb-text);
-    font: 600 var(--sb-fs-heading) / 1.2 var(--sb-font-display);
-    letter-spacing: 0;
-}
-
-#serenity-hub-panel .track-count {
-    padding: 6px 9px;
-    border-radius: 7px;
-    border: 1px solid var(--sb-line-strong);
-    background: none;
-    color: var(--sb-text-muted);
-    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-}
-
-#serenity-hub-panel .playlist-container {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 14px;
-}
-
-#serenity-hub-panel .playlist-item {
-    position: relative;
-    display: grid;
-    grid-template-columns: 68px minmax(0, 1fr) 20px;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 56px;
-    margin: 0;
-    padding: 6px 14px 6px 6px;
-    border-radius: var(--hub-row-r);
-    border: 1px solid transparent;
-    background: rgba(var(--sb-cream-rgb), 0.025);
-    color: var(--sb-text-muted);
-    font: inherit;
-    text-align: left;
-    box-shadow: none;
-    cursor: pointer;
-    transform: none;
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .playlist-item:hover {
-    color: var(--sb-text);
-    border-color: transparent;
-    background: rgba(var(--sb-aqua-rgb), 0.07);
-    transform: none;
-}
-
-#serenity-hub-panel .playlist-item:focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 3px;
-    box-shadow: none;
-}
-
-/* The track that is on: aqua light. */
-#serenity-hub-panel .playlist-item.active {
-    color: var(--sb-text);
-    border-color: rgba(var(--sb-aqua-rgb), 0.32);
-    background: linear-gradient(90deg, rgba(var(--sb-aqua-rgb), 0.16) 0%, rgba(var(--sb-aqua-rgb), 0.04) 70%, rgba(var(--sb-aqua-rgb), 0) 100%);
-}
-
 /* A row's picture: its world's artwork, cut as the Themes tab cuts its cards. */
 #serenity-hub-panel .playlist-item-art {
     position: relative;
@@ -1692,47 +1005,6 @@ body.custom-cursor-active.serenity-volume-dragging * {
     translate: -50% -50%;
 }
 
-#serenity-hub-panel .playlist-item.is-locked .playlist-item-art img,
-#serenity-hub-panel .music-collection-detail.is-locked .music-collection-detail__art img {
-    filter: saturate(0.3) brightness(0.68);
-}
-
-#serenity-hub-panel .playlist-item-info {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-}
-
-#serenity-hub-panel .playlist-item-title {
-    overflow: hidden;
-    color: inherit;
-    font: 600 var(--sb-fs-body) / 1.25 var(--sb-font-text);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-#serenity-hub-panel .playlist-item-artist {
-    margin: 0;
-    color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-caption) / 1.2 var(--sb-font-text);
-}
-
-#serenity-hub-panel .playlist-item-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 0;
-}
-
-#serenity-hub-panel .playlist-item-icon svg { width: 17px; height: 17px; }
-#serenity-hub-panel .playlist-item.is-locked { border-color: var(--sb-line); }
-#serenity-hub-panel .playlist-item.is-locked .playlist-item-title { color: var(--sb-text-muted); }
-#serenity-hub-panel .playlist-item-collection {
-    color: var(--sb-text-muted);
-    font: 500 0.72rem / 1.5 var(--sb-font-text);
-    overflow-wrap: anywhere;
-}
 /* A song just brought home: the gold word and frame its world's card wears in Themes. */
 #serenity-hub-panel .playlist-item-new {
     display: inline-block;
@@ -1794,27 +1066,96 @@ body.custom-cursor-active.serenity-volume-dragging * {
     animation: none;
 }
 
-/* ---- Scrolling: the browser only scrolls (SerenityHub toggles .is-scrolling) ------ */
-#serenity-hub-panel.is-scrolling .theme-card,
-#serenity-hub-panel.is-scrolling .breath-world,
-#serenity-hub-panel.is-scrolling .sukha-card,
-#serenity-hub-panel.is-scrolling .playlist-item {
-    pointer-events: none;
-    transition: none !important;
-}
-
-#serenity-hub-panel.is-scrolling .theme-card::before,
-#serenity-hub-panel.is-scrolling .theme-icon-img,
-#serenity-hub-panel.is-scrolling .breath-world__art {
-    transition: none !important;
-}
-
-#serenity-hub-panel.is-scrolling .theme-card::before {
-    opacity: 0;
-}
-
-#serenity-hub-panel.is-scrolling .theme-card:hover .theme-icon-img {
-    scale: none;
+/* Music. The scene and title always follow the audible track during a handoff. */
+#serenity-hub-panel {
+    & .music-lead { gap: 20px; padding-bottom: clamp(18px, 3.8vh, 60px); }
+    & .album-art { display: none; }
+    & .now-playing-section, & .volume-section { width: 100%; max-width: 760px; }
+    & .progress-container {
+        grid-template-columns: 1fr 1fr;
+        row-gap: 0;
+        color: var(--sb-cream);
+        font-size: var(--sb-fs-small);
+    }
+    & #total-time { justify-self: end; }
+    & .progress-container .progress-bar-container {
+        grid-area: 1 / 1 / 2 / -1;
+        padding: 0;
+        height: clamp(58px, 12vh, 156px);
+        display: grid;
+        align-items: center;
+        touch-action: pan-y;
+    }
+    & .progress-bar { height: 2px; background: #d3f0e44a; }
+    & .progress-fill { background: var(--sb-keystone); }
+    & .progress-handle::after {
+        position: absolute;
+        content: "";
+        left: calc(50% - .5px);
+        top: -3vh;
+        width: 1px;
+        height: calc(100% + 6vh);
+        background: linear-gradient(transparent, var(--sb-cream) 26% 74%, transparent);
+    }
+    & .sound-tide { position: absolute; width: 100%; height: 100%; pointer-events: none; }
+    & .song-search { margin: 0 0 14px; }
+    & .no-songs { padding: 20px 0; color: var(--sb-text-muted); }
+    & .sound-tide g { transform-origin: 50% 50%; transition: transform .24s ease-out; }
+    & .track-info { display: grid; gap: 6px; margin-bottom: 10px; }
+    & .hub-lead .track-title { font-size: clamp(2.4rem, min(5vw, 8vh), 6rem); }
+    & .hub-lead .track-meta { font-size: .9rem; }
+    & .main-controls { justify-content: center; gap: 30px; }
+    & .control-btn.secondary { border: 0; background: none; }
+    & .control-btn { border-radius: 50%; }
+    & .control-btn.primary { width: 62px; height: 62px; border-radius: 50%; }
+    & .volume-section {
+        display: flex;
+        align-items: end;
+        gap: clamp(8px, 1.65vw, 30px);
+        border-top: 1px solid var(--sb-line);
+        padding: 18px 0 0;
+    }
+    & .volume-controls-stack {
+        display: grid;
+        flex: 1;
+        min-width: 0;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: clamp(8px, 1.65vw, 30px);
+    }
+    & .volume-section .sb-eyebrow { display: none; }
+    & .volume-slider-container { gap: 5px; grid-template-columns: minmax(0, 1fr) 2.5rem; }
+    & .volume-control { gap: 5px; }
+    & .volume-label { letter-spacing: .07em; font-size: var(--sb-fs-label); }
+    & .volume-actions { padding: 0; border: 0; }
+    & .playlist-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+    & .hub-library .music-collection-note, & .sukha__intro p, & .hub-library .breath-lib__found-note {
+        color: var(--sb-text-muted);
+        margin: 12px 0 20px;
+        font-size: .9rem;
+    }
+    & .playlist-container { display: grid; gap: 2px; }
+    & .playlist-item {
+        display: grid;
+        align-items: center;
+        grid-template-columns: clamp(76px, 7.8vw, 144px) minmax(0, 1fr) 26px;
+        gap: 1vw;
+        padding: 10px;
+        color: var(--sb-text);
+        text-align: left;
+        font: 600 1rem/1.35 var(--sb-font-text);
+        border: 0;
+        border-bottom: 1px solid var(--sb-line);
+        background: none;
+    }
+    & .playlist-item:is(:hover, :focus-visible) { background: #d7eff00d; }
+    & .playlist-item.active { background: linear-gradient(90deg, #7dced926, #7dced906); }
+    & .playlist-item.active .playlist-item-title { color: var(--hub-tint); }
+    & .playlist-item-info { display: grid; gap: 4px; overflow-wrap: anywhere; }
+    & .playlist-item-title { font-size: clamp(1rem, 1.25vw, 1.32rem); font-weight: 780; }
+    & .playlist-item-collection, & .playlist-item-artist { font-size: var(--sb-fs-small); color: var(--sb-text-muted); }
+    & .playlist-item-icon svg { width: 20px; height: 20px; }
+    & .music-collection-detail { margin-bottom: 12px; }
+    & .music-collection-detail__art { width: 26%; }
 }
 
 /* =================================================================================
@@ -1843,7 +1184,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     border-radius: 0;
     background:
         radial-gradient(ellipse 60% 50% at 50% 30%, rgba(var(--hint-accent), 0.08), transparent 70%),
-        radial-gradient(ellipse 80% 80% at 50% 50%, rgba(7, 6, 22, 0.92), rgba(7, 6, 22, 0.84));
+        radial-gradient(ellipse 80% 80% at 50% 50%, rgba(7, 19, 24, 0.92), rgba(7, 19, 24, 0.84));
     box-shadow: none;
     color: rgb(var(--sb-cream-rgb));
     font-family: var(--sb-font-text);
@@ -1917,8 +1258,8 @@ body.custom-cursor-active.serenity-volume-dragging * {
     padding: 0;
     border: 0;
     color: rgba(var(--sb-cream-rgb), 0.5);
-    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
-    letter-spacing: 0.22em;
+    font: 560 var(--sb-fs-micro) / 1 var(--sb-font-title);
+    letter-spacing: -.021em;
     text-align: left;
     text-transform: uppercase;
 }
@@ -2011,354 +1352,196 @@ body.custom-cursor-active.serenity-volume-dragging * {
     display: none;
 }
 
-/* =================================================================================
- * Sukha sessions tab: the opening row (SessionsTab.js; the catalogue itself is styled in
- * breathwork-sessions.css). The title stands beside its lede, or, once you practise,
- * beside your practice, instead of above them; on a shorter sheet the pictures give
- * height back. The first session's Begin is in view as the tab opens, at 1280 x 720 as
- * at 1600 x 900.
- * ================================================================================ */
-@media (min-width: 47.5625em) {
-    #serenity-hub-panel .sukha {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        column-gap: clamp(24px, 3.4vw, 48px);
-        row-gap: 18px;
+/* Full view keeps the same landmark, title and bookmark while the shelves recede. */
+#serenity-hub-panel {
+    & .world-turn, & .world-art { display: none; }
+    & .world-view { gap: 9px; }
+    & .random-theme-btn:disabled { display: none; }
+    & .themes-lib__hero .themes-lib__description { color: #ffdda4; font-size: .92rem; }
+    & .themes-lib__hero .world-line { text-wrap: pretty; }
+    & .theme-bookmark[aria-pressed=false] svg path { fill: none; stroke: currentColor; }
+    &.is-panoramic {
+        --hub-head: 0px;
+        --hub-foot: 0px;
+        grid-template-rows: auto;
     }
-
-    #serenity-hub-panel .sukha > * {
-        grid-column: 1 / -1;
-        min-width: 0;
+    &.is-panoramic :is(.hub-panel-header, .hub-library, .hub-footer, .world-song, .random-theme-btn,
+        .themes-lib__explore, .themes-lib__use, .themes-lib__description, .themes-lib__note) { display: none; }
+    &.is-panoramic .hub-scenery i { right: 0; }
+    &.is-panoramic .world-art { display: inline-flex; gap: 8px; }
+    &.is-art-only .hub-scenery::after { opacity: 0; }
+    &.is-art-only .hub-scenery i { bottom: 0; mask-image: none; }
+    &.is-panoramic.is-art-only :is(.themes-lib__hero, .world-turn, .world-view, .themes-lib__line) { display: none; }
+    &.is-panoramic .hub-scenery::after { transition: opacity .25s ease; }
+    &.is-art-only .world-art {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 1;
+        border: 0;
+        border-radius: 0;
+        padding: 0;
+        background: none;
+        box-shadow: none;
+        outline: none;
+        transform: none;
     }
-
-    /* Eyebrow and title on the left, the lede on the right, on one baseline. */
-    #serenity-hub-panel .sukha > .sukha__intro {
-        display: grid;
-        grid-template-columns: subgrid;
-        align-items: end;
-        max-width: none;
-    }
-
-    #serenity-hub-panel .sukha__intro .sb-eyebrow {
-        grid-column: 1;
-        grid-row: 1;
-        justify-self: start;
-    }
-
-    #serenity-hub-panel .sukha__intro h2 {
-        grid-column: 1;
-        grid-row: 2;
-        max-width: 26ch;
-        margin: 12px 0 0;
-    }
-
-    #serenity-hub-panel .sukha__intro p {
-        grid-column: 2;
-        grid-row: 1 / span 2;
-        max-width: 54ch;
-        margin: 0;
-        padding-bottom: 2px;
-    }
-
-    /* Returning: your practice takes the lede's place (the cards say how the rest open). */
-    #serenity-hub-panel .sukha:has(> .sukha__practice:not([hidden])) > .sukha__intro {
-        grid-column: 1;
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    #serenity-hub-panel .sukha:has(> .sukha__practice:not([hidden])) .sukha__intro p {
+    &.is-art-only .world-art > *, &.is-art-only .world-art::before, &.is-art-only .world-art::after {
         display: none;
     }
-
-    #serenity-hub-panel .sukha > .sukha__practice:not([hidden]) {
-        grid-column: 2;
-        grid-row: 1;
-        align-self: end;
-        gap: 12px 24px;
-        padding: 14px 18px;
+    &.is-panoramic .hub-scenery::after {
+        background: linear-gradient(0deg,#020c14ed, transparent 52%),
+            radial-gradient(ellipse at bottom left, #02131ded, transparent 57%);
     }
-}
-
-/* The session's world as a band: its full 16:7 where the sheet is tall, shorter on a
-   laptop-height sheet. */
-#serenity-hub-panel .sukha-card__art {
-    max-height: max(120px, calc(46vh - 196px));
-}
-
-@media (max-height: 47.5em) and (min-width: 47.5625em), (max-height: 760px) and (min-width: 47.5625em) {
-    #serenity-hub-panel .sukha-card__body { gap: 6px; }
-    #serenity-hub-panel .sukha-card h3 { margin-top: 4px; }
-    #serenity-hub-panel .sukha-card__facts { margin: 6px 0 10px; }
-}
-
-/* Phones: one column; a tighter opening and a lower band keep Begin in view. */
-@media (max-width: 47.5em) {
-    #serenity-hub-panel .sukha { gap: 16px; }
-    #serenity-hub-panel .sukha__intro h2 { margin: 10px 0 8px; font-size: 1.2rem; }
-    #serenity-hub-panel .sukha__intro p { font-size: var(--sb-fs-small); line-height: 1.55; }
-    #serenity-hub-panel .sukha-card__art { max-height: 120px; }
-}
-
-/* =================================================================================
- * Responsive. Breakpoints in em (px / 16), so a larger browser text size takes the
- * narrower layout; a short window still counts in px too, as the menu's do.
- * ================================================================================ */
-@media (max-width: 68.75em) {
-    #serenity-hub-panel .music-tab {
-        grid-template-columns: minmax(0, 1fr);
+    &.is-panoramic .hub-composition {
+        display: block;
+        padding: 0;
+        min-height: 100dvh;
     }
-}
-
-@media (max-height: 47.5em) and (min-width: 43.8125em), (max-height: 760px) and (min-width: 43.8125em) {
-    #serenity-hub-panel { --hub-pad-top: 18px; }
-    /* A short sheet: the featured world gives height back to the grid. */
-    #serenity-hub-panel .themes-lib__hero { min-height: 188px; }
-    #serenity-hub-panel .themes-lib__hero-art { min-height: 160px; }
-    #serenity-hub-panel .themes-lib__hero-body { gap: 9px; padding-top: 18px; padding-bottom: 18px; }
-    #serenity-hub-panel .themes-lib__bar { margin-bottom: 20px; }
-}
-
-/* Phones: the sheet fills the screen, hints fold away (touch has no keys). */
-@media (max-width: 43.75em) {
-    #serenity-hub-panel {
-        --hub-pad-top: 16px;
-    }
-
-    #serenity-hub-panel.serenity-hub-panel {
-        width: calc(100vw - 16px);
-        height: calc(100vh - 16px);
-        height: calc(100dvh - 16px);
-        border-radius: var(--sb-r-lg);
-    }
-
-    /* Some tabs' eyebrows wrap to two lines here. Room for both, filled from the bottom,
-       keeps the title and the tab strip still as the tabs change. */
-    #serenity-hub-panel .hub-heading {
-        gap: 9px;
-        justify-content: flex-end;
-        min-height: calc(var(--sb-fs-label) * 3 + 9px + var(--sb-fs-title) * 1.05);
-    }
-
-    /* The featured world stacks: its art above its words (as the Breathing tab does). */
-    #serenity-hub-panel .themes-lib__hero { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-    #serenity-hub-panel .themes-lib__hero-art { min-height: 150px; }
-    /* A wide, low frame: a little more than its width covers its diagonal. */
-    #serenity-hub-panel .themes-lib__hero-pic { width: 118%; }
-
-    #serenity-hub-panel .themes-lib__hero-art::after {
-        background: linear-gradient(180deg, rgba(19, 16, 44, 0) 50%, rgba(19, 16, 44, 0.96) 100%);
-    }
-
-    #serenity-hub-panel .themes-lib__hero-body { gap: 10px; padding: 4px 18px 18px; }
-
-    /* The bar: which world on top, then its action across the width and Random as a tile. */
-    #serenity-hub-panel .themes-lib__bar { flex-wrap: wrap; gap: 10px; margin-bottom: 20px; padding: 10px 12px 12px; }
-    #serenity-hub-panel .themes-lib__line { order: -1; flex: 1 1 100%; }
-    #serenity-hub-panel .themes-lib__use,
-    #serenity-hub-panel .themes-lib__explore { flex: 1 1 0; min-width: 0; }
-    #serenity-hub-panel .random-theme-btn { width: 44px; padding: 0; }
-    #serenity-hub-panel .random-theme-btn .btn-text { display: none; }
-
-    /* The theme that is on needs no button: one row, its name. */
-    #serenity-hub-panel .themes-lib__bar[data-state='current'] .themes-lib__use { display: none; }
-    #serenity-hub-panel .themes-lib__bar[data-state='current'] .themes-lib__line {
+    &.is-panoramic .hub-lead {
+        padding: 32px var(--hub-pad-x) 7vh;
         position: relative;
-        order: 0;
-        flex: 1 1 0;
+        min-height: 100dvh;
+        height: auto;
+        background: none;
     }
-
-    #serenity-hub-panel .themes-control-bar {
-        flex-wrap: wrap;
-        gap: 10px;
+    &.is-panoramic .themes-lib__hero-body { gap: 10px; }
+    &.is-panoramic h3 { font-size: clamp(2.6rem, 5vw, 6.5rem); }
+    &.is-panoramic .themes-lib__bar { width: 100%; }
+    &.is-panoramic .world-turn {
+        display: inline-flex;
+        gap: 12px;
+        align-items: center;
+        margin-left: auto;
+        font-variant-numeric: tabular-nums;
+        color: var(--sb-cream);
     }
-
-    #serenity-hub-panel .themes-search-wrap {
-        flex: 1 1 100%;
+    & .world-turn .sb-btn { min-width: 46px; border-radius: 50%; padding: 0; }
+}
+@media (max-aspect-ratio: 4/5) {
+    /* Keep the subject above the caption, including on very tall phones. */
+    #serenity-hub-panel.is-panoramic:not(.is-art-only) .hub-scenery i {
+        bottom: min(24dvh, 15rem);
+        mask-image: linear-gradient(black 68%, transparent);
     }
-
-    /* Three equal cells across the width; on the narrowest phones a label takes two lines. */
-    #serenity-hub-panel .theme-collection__filters { display: flex; flex: 1 1 100%; min-width: 0; }
-
-    #serenity-hub-panel .collection-filter {
-        flex: 1 1 0;
-        min-width: 0;
-        padding: 4px 5px;
-        line-height: 1.3;
-        letter-spacing: 0.08em;
-        white-space: normal;
-    }
-
-    /* One scrolling row of chips instead of four wrapped ones. */
-    #serenity-hub-panel .category-filter {
-        flex-wrap: nowrap;
-        margin: 0 calc(-1 * var(--hub-pad-x));
-        padding: 0 var(--hub-pad-x) 2px;
-        overflow-x: auto;
-        scrollbar-width: none;
-    }
-
-    #serenity-hub-panel .category-filter::-webkit-scrollbar { display: none; }
-
-    #serenity-hub-panel .themes-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px 10px;
-    }
-
-    #serenity-hub-panel .theme-info { padding: 10px 12px 12px; }
-
-    /* The playing track stacks: its art above its controls. */
-    #serenity-hub-panel .now-playing-card { grid-template-columns: minmax(0, 1fr); }
-    #serenity-hub-panel .album-art { min-height: 132px; }
-    #serenity-hub-panel .album-art__pic { width: 118%; }
-
-    #serenity-hub-panel .album-art::after {
-        background: linear-gradient(180deg, rgba(19, 16, 44, 0) 45%, rgba(19, 16, 44, 0.96) 100%);
-    }
-
-    #serenity-hub-panel .track-controls-container { padding: 4px 18px 18px; }
-    #serenity-hub-panel .vinyl-disc .cs-icon { width: 30px; height: 30px; }
-    #serenity-hub-panel .main-controls { justify-content: center; }
-    #serenity-hub-panel .music-collection-detail { flex-direction: column; align-items: stretch; padding: 14px; }
-    #serenity-hub-panel .music-collection-detail__art { width: 100%; aspect-ratio: 16 / 7; }
-
-    #serenity-hub-panel .volume-section { padding: 18px; }
-
-    #serenity-hub-panel .playlist-container { grid-template-columns: minmax(0, 1fr); }
-
-    #serenity-hub-panel .theme-param-row { grid-template-columns: minmax(0, 1fr) 4rem; }
-    #serenity-hub-panel .theme-param-row .theme-param-input { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (max-width: 34em) {
+    #serenity-hub-panel.is-panoramic .world-turn { margin: 0; }
+    #serenity-hub-panel.is-panoramic .world-art span { display: none; }
+    #serenity-hub-panel.is-panoramic .hub-scenery::after { background: linear-gradient(0deg, #04111d, #04111dc4 35%, transparent 68%); }
 }
 
-/* A very short sheet (a phone on its side): a stuck bar would take half of what is left, so it
-   leaves with the page. The chosen card's own "Press again to use" still applies a theme. */
-@media (max-height: 30em), (max-height: 480px) {
-    #serenity-hub-panel .themes-lib__bar { position: static; }
+/* A short or narrow screen lets the lead travel with the library. */
+@media (max-width: 70em) {
+    #serenity-hub-panel {
+        --hub-pad-x: 2.6vw;
+        & .hub-composition { gap: 3vw; grid-template-columns: minmax(0,1fr) 49%; }
+        & .hub-panel-header { gap: 8px; }
+        & .hub-controls-btn span, & .hub-controls-btn kbd { display: none; }
+        & .hub-actions { gap: 6px; }
+        & .hub-tabs.sb-tabs { gap: 1px; }
+        & .theme-collection__filters { justify-content: space-between; }
+        & .volume-section { align-items: center; }
+        & .volume-controls-stack { grid-template-columns: 1fr; gap: 5px; }
+        & .volume-control { grid-template-columns: 8rem 1fr; }
+        & .hub-lead { padding-inline: 8px; }
+    }
 }
-
+@media (max-width: 58em) {
+    #serenity-hub-panel {
+        --hub-head: 114px;
+        & .hub-panel-header { grid-template-columns: 1fr auto; grid-template-rows: 56px 1fr; gap: 0; }
+        & .hub-tabs.sb-tabs { grid-area: 2 / 1 / 3 / -1; justify-content: space-between; gap: 4px; overflow: auto hidden; padding: 4px 4px 7px; }
+        & .hub-tab.sb-tab { flex: 1; min-height: 42px; }
+        & .hub-lead h3 { font-size: clamp(2.2rem,6.6vw,4rem); }
+        & .category-filter { gap: 0 4px; }
+        & .themes-grid, & .breath-lib__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        & :is(.theme-card, .breath-world) { aspect-ratio: auto; min-height: clamp(126px, 15vw, 170px); padding: 10px; }
+        & .theme-icon-img { scale: 1.5; }
+        & .volume-control { grid-template-columns: 1fr; }
+        & .playlist-item { gap: 10px; padding-inline: 2px; }
+        & .music-collection-detail { padding: 14px; }
+        & .music-collection-detail__art { display: none; }
+    }
+}
+@media (max-width: 44em), (max-height: 32em) {
+    #serenity-hub-panel {
+        --hub-pad-x: max(14px, 4vw);
+        --hub-foot: 0px;
+        & .hub-footer { display: none; }
+        & .hub-composition { display: block; padding: 0; }
+        & .hub-scenery i { right: 0; }
+        &[data-tab=breathing] .hub-scenery::before { right: 0; }
+        &:not(.is-panoramic) .hub-scenery::after {
+            background: linear-gradient(#04131bef, #04131ba8 14%, transparent 32%, #04131bbd 54%, #04131bf7 82%);
+        }
+        &[data-tab=music] .hub-scenery::after {
+            background: linear-gradient(#04131bef, #04131b80 14%, transparent 25%, #04131bdb 41%, #04131bf7 78%);
+        }
+        & .hub-library {
+            padding: 24px var(--hub-pad-x) 52px;
+            background: var(--hub-ink);
+            border-top: 1px solid var(--sb-line);
+        }
+        & .hub-lead {
+            position: relative;
+            height: auto;
+            padding: clamp(90px, 22vh, 320px) var(--hub-pad-x) 32px;
+            overflow: visible;
+            background: linear-gradient(transparent, #04131bba 56%, var(--hub-ink));
+        }
+        & .themes-lib__hero-body { gap: .45rem; }
+        & .hub-lead h3 { font-size: clamp(2.3rem, 11vw, 4.5rem); }
+        & .hub-tab.sb-tab { font-size: var(--sb-fs-small); }
+        & .theme-collection__filters { flex: 1 1 auto; }
+        & .themes-lib__bar { gap: 8px; }
+        & .themes-lib__bar .sb-btn { padding-inline: 12px; }
+        & .themes-search-wrap { flex: 1 1 100%; }
+        & .theme-params .theme-param-row { grid-template-columns: minmax(0,1fr) 4rem; }
+        & .theme-params .theme-param-row .theme-param-input { grid-area: 2 / 1 / 3 / -1; }
+    }
+}
+@media (max-width: 34em) {
+    #serenity-hub-panel {
+        --hub-head: 127px;
+        & .hub-title { font-size: 1.15rem; }
+        & .hub-discovery { font-size: var(--sb-fs-caption); gap: 4px; }
+        & .hub-tab.sb-tab { min-width: 0; flex: 1 0 auto; flex-direction: column; font-size: var(--sb-fs-caption); gap: 4px; padding: 0 2px 6px; }
+        & .hub-tab__icon, & .hub-tab__icon svg { width: 21px; height: 21px; }
+        & .hub-actions .sb-sheet__close { padding-inline: 9px; }
+        & .mute-text { position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%); }
+    }
+}
+@media (max-height: 32em) and (min-width: 40em) {
+    #serenity-hub-panel {
+        --hub-head: 62px;
+        & .hub-panel-header { grid-template-columns: auto 1fr auto; grid-template-rows: 1fr; }
+        & .hub-tabs.sb-tabs { grid-area: auto; }
+        & .hub-title { font-size: 0; }
+        & .hub-crest { width: 34px; }
+        & .hub-tab.sb-tab { font-size: var(--sb-fs-small); }
+        & .hub-scenery i { background-position-y: 26%; }
+    }
+}
 @media (hover: none) and (pointer: coarse) {
-    #serenity-hub-panel .hub-footer { display: none; }
+    #serenity-hub-panel { --hub-foot: 0px; }
+    #serenity-hub-panel :is(.hub-footer,.hub-close-btn kbd) { display: none; }
+    #serenity-hub-panel :is(.collection-filter,.category-pill) { min-height: 44px; }
 }
-
-/* ---- Reduced motion: keep the lock, drop the travel and the breathing -------------- */
 @media (prefers-reduced-motion: reduce) {
-    #serenity-hub-panel.serenity-hub-panel,
-    #serenity-hub-panel.serenity-hub-panel.open {
-        translate: 0 0;
-    }
-
-    #serenity-hub-panel .tab-panel.active,
-    #serenity-hub-panel .vinyl-disc.spinning .album-art__pic,
-    #gamepad-hints-overlay.gamepad-hints.visible {
+    #serenity-hub-panel *, #gamepad-hints-overlay, .serenity-hub-backdrop, #serenity-hub-panel.serenity-hub-panel {
+        transition: none !important;
         animation: none !important;
     }
-
-    #serenity-hub-panel .theme-card,
-    #serenity-hub-panel .theme-card::before,
-    #serenity-hub-panel .theme-icon-img,
-    #serenity-hub-panel .playlist-item,
-    #serenity-hub-panel .control-btn,
-    #gamepad-hints-overlay.gamepad-hints {
-        transition-duration: 1ms !important;
-    }
-
-    #serenity-hub-panel .theme-card:hover .theme-icon-img {
-        scale: none;
-    }
+    #serenity-hub-panel :is(.breath-world, .theme-card):hover :is(.theme-icon-img, .breath-world__art) { transform: none; }
 }
-
-@media (prefers-contrast: more) {
-    #serenity-hub-panel.serenity-hub-panel::before { border-color: rgba(var(--sb-cream-rgb), 0.6); }
-    #serenity-hub-panel .theme-card,
-    #serenity-hub-panel .category-pill,
-    #serenity-hub-panel .playlist-item { border-color: rgba(var(--sb-cream-rgb), 0.4); }
+html.sb-reduce-flashing #serenity-hub-panel .hub-scenery i { transition-duration: .9s; }
+html.sb-reduce-motion :is(#serenity-hub-panel, #serenity-hub-panel *, .serenity-hub-backdrop) {
+    animation: none !important;
+    transition: none !important;
 }
-
+html.sb-reduce-motion #serenity-hub-panel :is(.breath-world, .theme-card):hover :is(.theme-icon-img, .breath-world__art) { transform: none; }
 @media print {
-    .serenity-hub-backdrop,
-    #serenity-hub-panel,
-    #gamepad-hints-overlay,
-    #sukha-sessions-btn {
-        display: none !important;
-    }
-}
-
-/* ---- Themes tab: Serenity Mode's drift and rest (src/ui/serenity-hub/serenity-drift-panel.js)
-   Shown only while Serenity Mode runs. The same choices as the world bar's chips, as pills
-   a controller can reach. */
-#serenity-hub-panel .themes-lib__drift {
-    display: grid;
-    gap: 12px;
-    margin: 0 0 26px;
-    padding: 16px 18px;
-    border: 1px solid var(--sb-line);
-    border-radius: var(--hub-card-r, var(--sb-r-md));
-    background: rgba(var(--sb-cream-rgb), 0.02);
-}
-
-#serenity-hub-panel .themes-lib__drift[hidden] { display: none; }
-
-#serenity-hub-panel .themes-lib__drift-eyebrow { margin: 0; }
-
-#serenity-hub-panel .themes-lib__drift-row {
-    display: grid;
-    grid-template-columns: minmax(180px, 1fr) auto;
-    align-items: center;
-    gap: 10px 18px;
-}
-
-#serenity-hub-panel .themes-lib__drift-label {
-    display: grid;
-    gap: 3px;
-    margin: 0;
-    color: var(--sb-text);
-    font: 600 var(--sb-fs-body) / 1.3 var(--sb-font-text);
-}
-
-#serenity-hub-panel .themes-lib__drift-label small {
-    color: var(--sb-text-muted);
-    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
-}
-
-#serenity-hub-panel .themes-lib__drift-options {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px;
-}
-
-#serenity-hub-panel .themes-lib__drift-choice {
-    min-height: 34px;
-    padding: 0 11px;
-    border-radius: 9px;
-    border: 1px solid var(--sb-line);
-    background: rgba(var(--sb-cream-rgb), 0.025);
-    color: var(--sb-text-muted);
-    letter-spacing: 0.08em;
-    cursor: pointer;
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .themes-lib__drift-choice:hover {
-    color: var(--sb-text);
-    border-color: var(--sb-line-strong);
-    background: rgba(var(--sb-cream-rgb), 0.06);
-}
-
-#serenity-hub-panel .themes-lib__drift-choice[aria-pressed='true'] {
-    color: var(--sb-text);
-    border-color: rgba(var(--sb-mint-rgb), 0.55);
-    background: rgba(var(--sb-mint-rgb), 0.14);
-}
-
-#serenity-hub-panel .themes-lib__drift-choice:focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 3px;
-}
-
-@media (max-width: 45em) {
-    #serenity-hub-panel .themes-lib__drift-row { grid-template-columns: 1fr; }
-    #serenity-hub-panel .themes-lib__drift-options { justify-content: flex-start; }
+    #serenity-hub-panel, .serenity-hub-backdrop, #gamepad-hints-overlay, #sukha-sessions-btn { display: none !important; }
 }

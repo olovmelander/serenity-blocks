@@ -4069,13 +4069,13 @@ export class FFAGameStateP2P {
         z-index: 99999 !important;
         margin: 0 !important;
         padding: 0 !important;
-        background: radial-gradient(130% 62% at 50% 118%, rgba(9, 53, 66, 0.55) 0%, transparent 72%), rgba(3, 4, 10, 0.86) !important;
+        background: radial-gradient(130% 62% at 50% 118%, rgba(9, 53, 66, 0.55) 0%, transparent 72%), rgba(3, 19, 24, 0.86) !important;
         backdrop-filter: none !important;
-        font-family: var(--sb-font-display, 'Unbounded', 'Orbitron', sans-serif) !important;
+        font-family: var(--sb-font-title, Georgia, serif) !important;
         font-weight: 800 !important;
         text-align: center !important;
         color: #fff6e9 !important;
-        text-shadow: 0 0 28px rgba(255, 246, 233, 0.32), 0 0 72px rgba(184, 164, 255, 0.28) !important;
+        text-shadow: none !important;
         transform: none !important;
         translate: none !important;
         inset: 0 !important;

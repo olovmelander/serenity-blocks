@@ -69,9 +69,7 @@
     scrollbar-color: rgba(var(--sb-cream-rgb), 0.28) transparent;
     border: 1px solid var(--sb-line-strong);
     border-radius: var(--sb-r-xl);
-    background:
-        radial-gradient(120% 64% at 0% 0%, rgba(var(--pb-key-rgb), 0.17), transparent 64%),
-        linear-gradient(180deg, rgba(28, 24, 62, 0.95) 0%, rgba(12, 10, 30, 0.97) 100%);
+    background: linear-gradient(135deg, #12363e, var(--sb-surface-solid) 62%);
     box-shadow: var(--sb-shadow-panel), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.07);
     color: var(--sb-text);
     font-family: var(--sb-font-text);
@@ -156,8 +154,8 @@
 #settings-modal .pb__title {
     margin: 0;
     color: var(--sb-text);
-    font: 600 2.125rem / 1.08 var(--sb-font-display);
-    letter-spacing: -0.01em;
+    font: 560 2.65rem / 1.02 var(--sb-font-title);
+    letter-spacing: -.04em;
     /* main.css gives every .modal h1 a glow and a brightness loop. */
     text-shadow: none;
     animation: none;
@@ -222,7 +220,7 @@
     border-radius: 0;
     background: transparent;
     color: var(--sb-text);
-    font: 500 0.875rem / 1 var(--sb-font-display);
+    font: 700 1rem / 1 var(--sb-font-text);
     letter-spacing: 0.01em;
     text-align: left;
     text-transform: none;
@@ -372,7 +370,7 @@
     border: 1px solid var(--sb-line);
     border-left: 2px solid var(--sb-world-key, var(--sb-mint));
     border-radius: var(--sb-r-md);
-    background: rgba(12, 10, 30, 0.82);
+    background: rgba(10, 26, 32, 0.82);
 }
 
 #settings-modal .pb-world__label {
@@ -384,7 +382,7 @@
 
 #settings-modal .pb-world__name {
     color: var(--sb-text);
-    font: 600 var(--sb-fs-heading) / 1.1 var(--sb-font-display);
+    font: 560 var(--sb-fs-heading) / 1.1 var(--sb-font-title);
 }
 
 /* Odyssey keeps the same actions, breath and focus order, with the Atlas landscape

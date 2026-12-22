@@ -95,7 +95,7 @@ import {
 import { markStartup } from './ui/startup-debug.js';
 import {
     afterStartupShellReveal, applyReduceFlashingClass, markStartupShellShown, tracePhotosensitivityWarning,
-    waitForStartupShellSeen,
+    photosensitivityWarningActive, waitForStartupShellSeen,
 } from './ui/startup-shell-clock.js';
 import { identHoldIsStatic, onIdentHoldWarmPhase, probeWebGPUAdapter } from './ui/startup-ident-hold.js';
 import { DemoManager } from './core/demo/DemoManager.js';
@@ -142,7 +142,9 @@ import {
     setActiveDesktopPerformancePolicy,
 } from './utils/desktop-performance-policy.js';
 import { createBootStageCoordinator } from './utils/boot-stage-coordinator.js';
-import { warmThreeEarly, deferThemeWarmWhileOdysseyLoads, isOdysseyTheCurrentMode } from './utils/startup-warm.js';
+import {
+    warmThreeEarly, deferThemeWarmWhileOdysseyLoads, isOdysseyTheCurrentMode, warmOutsideHub, prepareMenuHub,
+} from './utils/startup-warm.js';
 import { warmWebGpuDevice, warmWebGpuDeviceMs } from './rendering/webgpu-device-warm.js';
 
 import { CustomCursor } from './ui/components/custom-cursor.js';
@@ -155,6 +157,7 @@ import { installThemeKeys } from './ui/theme-keys.js';
 const RIPPLE_BORDER_ALPHA = 0.8;
 const RIPPLE_SHADOW_ALPHA = 0.6;
 
+const loadSerenityHub = () => import('./ui/serenity-hub/SerenityHub.js');
 const sharedSoundManager = new SoundManager();
 if (typeof window !== 'undefined') {
     // Expose for lightweight UI modules that need SFX without importing the app
@@ -777,6 +780,8 @@ class SerenityBlocks {
         this.enableDeferredStartupTasks();
 
         this.scheduleDeferredStartupTask('initial-theme-warmup', async () => {
+            if (this.coveredThemeWarm) await this.coveredThemeWarm;
+            if (this.isCleaningUp) return;
             if (this.themeManager?.activeTheme || this.themeManager?.pendingThemeInstance) {
                 return;
             }
@@ -794,9 +799,7 @@ class SerenityBlocks {
         // first mode entry is an instant ~15ms resume instead of a ~1s cold createScene
         // freeze under the loading overlay. Best-effort — an animated loading cover
         // protects any theme that isn't warm yet. Disable with ?noThemeWarm=1.
-        this.scheduleDeferredStartupTask('initial-theme-prewarm', async () => {
-            await this.warmInitialThemeForFirstEntry();
-        }, {
+        this.scheduleDeferredStartupTask('initial-theme-prewarm', () => this.coveredThemeWarm || warmOutsideHub(this), {
             delayMs: 1800,
             timeout: 12000,
         });
@@ -2073,6 +2076,7 @@ class SerenityBlocks {
         let currentSettings = this.settingsManager.get();
         setPieceLockRippleCss(currentSettings.pieceLockRippleColor);
         applyReduceFlashingClass(currentSettings.reduceFlashing === true);
+        document.documentElement?.classList?.toggle('sb-reduce-motion', currentSettings.reducedMotion === true);
 
         // Display manager (Phase 1)
         this.displayManager = new DisplayManager();
@@ -2271,7 +2275,10 @@ class SerenityBlocks {
                 ? (isBaselineProfile ? 2400 : 1800)
                 : (isBaselineProfile ? 5000 : 3000);
             this.scheduleDeferredStartupTask('global-serenity-hub', async () => {
-                await this.initializeGlobalSerenityHub();
+                const hub = await this.initializeGlobalSerenityHub();
+                if (isBaselineProfile && !this.isCleaningUp && document.body.classList.contains('start-modal-open')) {
+                    hub?.prepareWorlds();
+                }
             }, {
                 delayMs: hubDelayMs,
                 timeout: hubTimeoutMs,
@@ -2299,54 +2306,10 @@ class SerenityBlocks {
 
         console.log('[Main] Initializing global Serenity Hub...');
         this.globalSerenityHubInitPromise = (async () => {
-            const { SerenityHub } = await import('./ui/serenity-hub/SerenityHub.js');
+            const { SerenityHub } = await loadSerenityHub();
             if (this.isCleaningUp) return null;
 
-            const hubWrapper = {
-                deps: {
-                    ...themeCollectionDependencies(this),
-                    soundManager: this.soundManager,
-                    themeManager: this.themeManager,
-                    settingsManager: this.settingsManager,
-                    gamepadController: this.gamepadController,
-                },
-                _toggleBreathingIndicator: () => {
-                    console.log('[SerenityHub] Breathing indicator only available in Serenity Mode');
-                },
-                _randomTheme: () => {
-                    this.switchToRandomTheme();
-                },
-                _toggleFullscreen: () => {
-                    toggleFullScreen();
-                },
-            };
-
-            this.serenityHub = new SerenityHub(hubWrapper);
-            this.serenityHub.setPauseResumeCallbacks(
-                () => {
-                    const currentMode = this.gameModeManager?.getCurrentModeId();
-                    const pausableModes = ['single', 'local-multiplayer', 'infinity', 'odyssey', 'stillfall'];
-
-                    if (pausableModes.includes(currentMode)) {
-                        console.log('[SerenityHub] Pausing game for mode:', currentMode);
-                        this.pauseGameOnly();
-                    } else {
-                        console.log('[SerenityHub] Not pausing - mode does not require pause:', currentMode);
-                    }
-                },
-                () => {
-                    const currentMode = this.gameModeManager?.getCurrentModeId();
-                    const pausableModes = ['single', 'local-multiplayer', 'infinity', 'odyssey', 'stillfall'];
-
-                    if (pausableModes.includes(currentMode)) {
-                        console.log('[SerenityHub] Resuming game for mode:', currentMode);
-                        this.resumeGame();
-                    } else {
-                        console.log('[SerenityHub] Not resuming - mode does not require resume:', currentMode);
-                    }
-                },
-            );
-
+            this.serenityHub = SerenityHub.forGame(this, themeCollectionDependencies(this), toggleFullScreen);
             console.log('✅ Global Serenity Hub initialized');
             return this.serenityHub;
         })();
@@ -2632,7 +2595,7 @@ class SerenityBlocks {
                 : Date.now();
             const warmed = await tm.prewarmTheme(themeName, {
                 isThemeBusy: (theme) => getStartupThemeBusyState(theme).busy,
-                standDown: () => isOdysseyTheCurrentMode(this.gameModeManager), // see startup-warm.js
+                standDown: () => this.serenityHub?.isOpen || isOdysseyTheCurrentMode(this.gameModeManager),
                 onPhase: (phase, payload) => {
                     markStartup(`theme-warm:${phase}`, payload);
                     onIdentHoldWarmPhase(phase, payload);
@@ -3892,6 +3855,9 @@ class SerenityBlocks {
 
         // Reduce flashing effects: the worlds read it live; the stylesheet's hook follows here.
         if (changes.reduceFlashing !== undefined) applyReduceFlashingClass(settings.reduceFlashing === true);
+        if (changes.reducedMotion !== undefined) {
+            document.documentElement?.classList?.toggle('sb-reduce-motion', settings.reducedMotion === true);
+        }
         // Anti-aliasing, from every way in (the switch, Steam Cloud, a preset): the worlds restart at
         // it (BaseTheme.watchAntialiasSetting) once this change's listeners have run.
         if (changes.enableAntialiasing !== undefined) setGlobalAntialias(settings.enableAntialiasing !== false);
@@ -4882,6 +4848,13 @@ async function bootstrap() {
         });
         app?.setBootCoordinator?.(desktopBootCoordinator);
 
+        // A skipped cinematic can still have a real desktop warning. Start the
+        // usual first-world preparation under that cover, without delaying its
+        // dismissal. The old idle timer could begin compiling during the first click.
+        if (app && skipIntro && !useMinimalPackagedStartup && !safeMode && photosensitivityWarningActive()) {
+            app.coveredThemeWarm = app.prepareFirstThemeBeforeIntro();
+        }
+
         if (startupPipeline.snapshot().introStatus !== 'skipped') {
             startupPipeline.markIntroRunning({ mode: 'interactive' });
             const waitForPipelineStep = startupPipeline.waitForStep;
@@ -4990,6 +4963,14 @@ async function bootstrap() {
             }
         }
 
+        // Let the browser fetch the chunk while drawing the menu. A long first
+        // raster can otherwise postpone the request until the player's click.
+        // Leave the actual tab and image work for the first idle slot below.
+        const warmMenuHub = !safeMode && !isPackagedWindowsBaselineProfile();
+        if (warmMenuHub) {
+            loadSerenityHub().catch(() => { /* On-demand initialization handles import errors. */ });
+        }
+
         await onNextPaint();
         const shellDismissalPromise = dismissStartupShell(
             menuPipelineSnapshot.introStatus === 'skipped' ? 'menu-ready' : 'intro-complete',
@@ -5020,6 +5001,14 @@ async function bootstrap() {
             });
             if (typeof window !== 'undefined') {
                 installPageTeardown(startedApp); // pagehide, and the desktop quit's save flush (LIFE-14)
+
+                // Start after the menu is usable. A press during import joins the same promise.
+                if (warmMenuHub) {
+                    startedApp.cleanupHandlers.push(scheduleBrowserIdleTask(
+                        () => prepareMenuHub(startedApp),
+                        { timeout: 80 },
+                    ));
+                }
 
                 startedApp.deferredDesktopServicesTimer = window.setTimeout(() => {
                     void startedApp.startDeferredDesktopServices('menu-idle');

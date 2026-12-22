@@ -12,7 +12,7 @@
 #odyssey-charm-guide.sb-ody-modal--charms {
     --charm-rgb: var(--sb-lavender-rgb);
     --sb-ody-rgb: var(--charm-rgb);
-    --charms-ink: #0c0a22;
+    --charms-ink: var(--sb-surface-solid);
     --charms-gutter: clamp(16px, 2.4vw, 36px);
     /* The page's measure: wide windows centre it, so the card never stretches past 1680 px. */
     --charms-inline: max(var(--charms-gutter), calc((100vw - 1680px) / 2));
@@ -376,8 +376,8 @@
 
 #odyssey-charm-guide .sb-ody-charm-guide__name {
     min-width: 0;
-    font: 600 0.875rem / 1.25 var(--sb-font-display);
-    letter-spacing: 0.01em;
+    font: 560 0.875rem / 1.25 var(--sb-font-title);
+    letter-spacing: -.021em;
 }
 
 #odyssey-charm-guide .sb-ody-charm-guide__head .sb-kbd {
@@ -443,11 +443,11 @@
     align-items: center;
     gap: clamp(24px, 3vw, 48px);
     padding: clamp(24px, 4vh, 40px) clamp(24px, 3vw, 44px);
-    border-radius: var(--sb-r-xl);
+    border-radius: var(--sb-r-lg);
     border: 1px solid rgba(var(--charm-rgb), 0.24);
     background:
         radial-gradient(60% 130% at 0% 50%, rgba(var(--charm-rgb), 0.16), transparent 70%),
-        linear-gradient(180deg, rgba(27, 23, 60, 0.56) 0%, rgba(12, 10, 30, 0.72) 100%);
+        linear-gradient(180deg, rgba(19, 52, 60, 0.56) 0%, rgba(10, 26, 32, 0.72) 100%);
     box-shadow: inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.07), 0 30px 80px rgba(0, 0, 0, 0.36);
 }
 
@@ -501,7 +501,7 @@
     border-radius: 50%;
     background:
         radial-gradient(circle at 50% 38%, rgba(var(--charm-rgb), 0.2), rgba(var(--charm-rgb), 0.04) 62%, transparent 72%),
-        rgba(12, 10, 30, 0.55);
+        rgba(10, 26, 32, 0.55);
     box-shadow: inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.08), 0 22px 60px rgba(0, 0, 0, 0.45);
 }
 
@@ -556,8 +556,8 @@
 #odyssey-charm-guide .sb-ody-charm-card__title {
     margin: 10px 0 14px;
     color: var(--sb-text);
-    font: 700 clamp(1.8rem, 3vw, 2.75rem) / 1.04 var(--sb-font-display);
-    letter-spacing: -0.01em;
+    font: 560 clamp(1.8rem, 3vw, 2.75rem) / 1.04 var(--sb-font-title);
+    letter-spacing: -.021em;
     text-wrap: balance;
 }
 
@@ -714,7 +714,7 @@
     margin: 0;
     padding: 12px var(--charms-inline) max(14px, env(safe-area-inset-bottom));
     border-top: 1px solid var(--sb-line);
-    background: linear-gradient(180deg, rgba(7, 6, 26, 0.2), rgba(5, 4, 15, 0.7));
+    background: linear-gradient(180deg, rgba(8, 22, 28, 0.2), rgba(5, 13, 18, 0.7));
 }
 
 #odyssey-charm-guide .sb-ody-charms__hints .sb-kbd + .sb-kbd {

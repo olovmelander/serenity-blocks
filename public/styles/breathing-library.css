@@ -1,100 +1,3 @@
-/* Breathing tab (Keystone): one featured world with a Begin that begins, the twelve worlds
-   as artwork, the way into Sukha sessions, and two preferences. Each world brings its own
-   accent as --world-accent (r, g, b); the chosen world wears it on its frame.
-   Shell, tokens (--hub-card-r, --hub-card-fill) and shared patterns: keystone-hub.css. */
-#serenity-hub-panel .breath-lib {
-    --world-accent: var(--sb-mint-rgb);
-    display: flex;
-    flex-direction: column;
-    gap: 26px;
-    padding: 0;
-    color: var(--sb-text);
-    font-family: var(--sb-font-text);
-}
-
-#serenity-hub-panel .breath-lib__eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    color: rgb(var(--world-accent));
-    font: 600 var(--sb-fs-label) / 1.45 var(--sb-font-display);
-    letter-spacing: var(--sb-track-label);
-    text-transform: uppercase;
-}
-
-#serenity-hub-panel .breath-lib__eyebrow::before {
-    content: '';
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 2px;
-    background: currentColor;
-}
-
-/* ---- The featured world --------------------------------------------------------- */
-#serenity-hub-panel .breath-lib__hero {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-    min-height: 280px;
-    overflow: hidden;
-    border-radius: var(--hub-card-r);
-    border: 1px solid var(--sb-line);
-    background: var(--hub-card-fill);
-}
-
-#serenity-hub-panel .breath-lib__hero-art {
-    position: relative;
-    min-height: 220px;
-    background-color: rgba(var(--sb-night-rgb), 0.8);
-    background-position: center;
-    background-size: cover;
-}
-
-/* The art fades into the panel so the words sit on night, never on the picture. */
-#serenity-hub-panel .breath-lib__hero-art::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, rgba(19, 16, 44, 0) 55%, rgba(19, 16, 44, 0.96) 100%);
-}
-
-#serenity-hub-panel .breath-lib__hero-body {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 14px;
-    padding: 28px 30px 28px 14px;
-}
-
-/* The featured world's line is a sentence, so it reads in sentence case. */
-#serenity-hub-panel .breath-lib__hero .breath-lib__eyebrow {
-    align-items: baseline;
-    font: 600 0.8125rem / 1.45 var(--sb-font-text);
-    letter-spacing: 0.01em;
-    text-transform: none;
-}
-
-#serenity-hub-panel .breath-lib__hero .breath-lib__eyebrow::before {
-    position: relative;
-    top: -1px;
-}
-
-#serenity-hub-panel .breath-lib__name {
-    margin: 0;
-    color: var(--sb-text);
-    font: 700 var(--sb-fs-title) / 1.1 var(--sb-font-display);
-    letter-spacing: -0.01em;
-}
-
-#serenity-hub-panel .breath-lib__description {
-    margin: 0;
-    max-width: 44ch;
-    color: var(--sb-text-muted);
-    font: 500 var(--sb-fs-body) / 1.6 var(--sb-font-text);
-    text-wrap: pretty;
-}
-
 /* The shape of one breath: each phase a cell as long as it lasts. */
 #serenity-hub-panel .breath-rhythm {
     display: flex;
@@ -112,7 +15,7 @@
     background: linear-gradient(rgba(var(--world-accent), 0.9), rgba(var(--world-accent), 0.9)) 0 0 / 100% 6px no-repeat;
     border-radius: 2px;
     color: var(--sb-text-faint);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.2em;
     text-transform: uppercase;
 }
@@ -315,155 +218,6 @@
     color: var(--sb-mint);
 }
 
-/* ---- The twelve worlds -------------------------------------------------------------- */
-#serenity-hub-panel .breath-lib__heading {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px 14px;
-    margin: 0 0 16px;
-    color: var(--sb-text);
-    font: 600 var(--sb-fs-heading) / 1.2 var(--sb-font-display);
-}
-
-#serenity-hub-panel .breath-lib__heading small {
-    color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
-}
-
-#serenity-hub-panel .breath-lib__grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-    gap: 16px 14px;
-}
-
-#serenity-hub-panel .breath-world {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    overflow: visible;
-    border-radius: var(--hub-card-r);
-    border: 1px solid var(--sb-line);
-    background: var(--hub-card-fill);
-    color: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition:
-        border-color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .breath-world__art {
-    display: block;
-    aspect-ratio: 16 / 10;
-    border-radius: calc(var(--hub-card-r) - 1px) calc(var(--hub-card-r) - 1px) 0 0;
-    background-color: rgba(var(--sb-night-rgb), 0.8);
-    background-position: center;
-    background-size: cover;
-}
-
-#serenity-hub-panel .breath-world__name {
-    padding: 12px 14px 0;
-    color: var(--sb-text);
-    font: 600 0.8125rem / 1.25 var(--sb-font-display);
-}
-
-#serenity-hub-panel .breath-world__meta {
-    padding: 7px 14px 14px;
-    color: var(--sb-text-faint);
-    font: 500 0.75rem / 1.3 var(--sb-font-text);
-    font-variant-numeric: tabular-nums;
-}
-
-#serenity-hub-panel .breath-world:hover:not(:disabled) {
-    border-color: var(--sb-line-strong);
-    background:
-        linear-gradient(180deg, rgba(var(--sb-cream-rgb), 0.06), rgba(var(--sb-cream-rgb), 0.02)),
-        rgba(9, 8, 24, 0.32);
-}
-
-/* The chosen world: its own light on the frame. */
-#serenity-hub-panel .breath-world[aria-pressed='true'] {
-    border-color: rgba(var(--world-accent), 0.55);
-    background:
-        linear-gradient(180deg, rgba(var(--world-accent), 0.1), rgba(var(--world-accent), 0.02)),
-        rgba(9, 8, 24, 0.32);
-    box-shadow: none;
-}
-
-#serenity-hub-panel .breath-world:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
-
-/* A world not found yet: shown, as a promise of where it is found. The same language as a
-   locked theme: the art drained of colour, a lock on its corner, the place instead of the rhythm. */
-#serenity-hub-panel .breath-world.is-locked .breath-world__art { filter: saturate(0.22) brightness(0.72); }
-#serenity-hub-panel .breath-world.is-locked .breath-world__name { color: var(--sb-text-muted); }
-#serenity-hub-panel .breath-world.is-locked .breath-world__meta { color: var(--sb-text-faint); font-style: italic; }
-#serenity-hub-panel .breath-world__lock {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border: 1px solid var(--sb-line-strong);
-    border-radius: 8px;
-    background: var(--hub-sheet);
-    color: var(--sb-text);
-}
-#serenity-hub-panel .breath-world__lock svg { width: 14px; height: 14px; }
-/* Just found: the world's own light on its frame, and a word that it is new. */
-#serenity-hub-panel .breath-world.is-new { border-color: rgba(var(--world-accent), 0.6); }
-#serenity-hub-panel .breath-world__new {
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: rgba(var(--world-accent), 0.9);
-    color: #120f1f;
-    font: 700 0.62rem / 1.4 var(--sb-font-display);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    box-shadow: 0 0 16px rgba(var(--world-accent), 0.45);
-}
-
-#serenity-hub-panel .breath-lib__found-note {
-    max-width: 62ch;
-    margin: 14px 0 0;
-    color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-small) / 1.55 var(--sb-font-text);
-}
-
-/* The hero previews a world not found yet: its picture behind glass, the way to it below. */
-#serenity-hub-panel .breath-lib__hero-seal {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    z-index: 1;
-    display: none;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 14px;
-    border: 1px solid var(--sb-line-strong);
-    border-radius: 999px;
-    background: rgba(13, 11, 30, 0.78);
-    color: var(--sb-text);
-    font: 600 0.72rem / 1.2 var(--sb-font-display);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    transform: translate(-50%, -50%);
-}
-#serenity-hub-panel .breath-lib__hero-seal svg { width: 15px; height: 15px; }
-#serenity-hub-panel .breath-lib__hero.is-locked .breath-lib__hero-seal { display: inline-flex; }
-#serenity-hub-panel .breath-lib__hero.is-locked .breath-lib__hero-art { filter: saturate(0.3) brightness(0.75); }
 #serenity-hub-panel .breath-lib__hero.is-locked .breath-lib__begin:disabled {
     opacity: 1;
     border-color: var(--sb-line-strong);
@@ -553,50 +307,67 @@
     gap: 8px 18px;
 }
 
-@media (max-width: 700px) {
-    #serenity-hub-panel .breath-lib { gap: 20px; }
-    #serenity-hub-panel .breath-lib__hero { grid-template-columns: minmax(0, 1fr); }
-    #serenity-hub-panel .breath-lib__actions { gap: 8px; margin-top: 6px; }
-    #serenity-hub-panel .breath-lib__begin-name { display: none; }
-    #serenity-hub-panel .breath-lib__actions > button {
-        flex: 1 1 8rem;
-        min-width: 0;
-        min-height: 46px;
-        padding: 6px;
-        white-space: normal;
-        text-wrap: balance;
-        line-height: 1.25;
-    }
-    #serenity-hub-panel .breath-lib__actions .breath-lib__begin {
-        font-size: 0.6875rem;
-        letter-spacing: 0.08em;
-    }
-    #serenity-hub-panel .breath-lib__guidance { gap: 4px 14px; margin-top: 4px; padding-top: 4px; }
-    #serenity-hub-panel .breath-lib__guidance .breath-lib__switch { gap: 8px; }
-    #serenity-hub-panel .breath-lib__guidance .breath-lib__switch b { font-size: 0.875rem; }
-    #serenity-hub-panel .breath-lib__description { font-size: 0.9375rem; line-height: 1.45; }
-    #serenity-hub-panel .breath-lib__name { font-size: 1.375rem; }
-    #serenity-hub-panel .breath-lib__hero-art { min-height: 160px; }
-
-    #serenity-hub-panel .breath-lib__hero-art::after {
-        background: linear-gradient(180deg, rgba(19, 16, 44, 0) 50%, rgba(19, 16, 44, 0.96) 100%);
-    }
-
-    #serenity-hub-panel .breath-lib__hero-body { padding: 4px 16px 16px; gap: 8px; }
-    #serenity-hub-panel .breath-rhythm__step { min-width: 46px; letter-spacing: 0.1em; }
-    #serenity-hub-panel .breath-lib__begin { flex: 1 1 auto; }
-    #serenity-hub-panel .breath-lib__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
-    #serenity-hub-panel .breath-lib__sukha { flex-direction: column; align-items: stretch; gap: 16px; padding: 18px; }
-    #serenity-hub-panel .breath-lib__settings { grid-template-columns: minmax(0, 1fr); }
-    #serenity-hub-panel .breath-lib__notice { flex-direction: column; align-items: flex-start; }
-}
-
 @media (hover: none) and (pointer: coarse) {
     #serenity-hub-panel .breath-lib__keys { display: none; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    #serenity-hub-panel .breath-world {
-        transition-duration: 1ms !important;
+/* A living diagram drawn directly from the selected world's four phases. */
+#serenity-hub-panel {
+    & .breath-lib__hero { padding-bottom: clamp(16px, 3.2vh, 60px); }
+    & .breath-lib__hero-body { width: 100%; display: grid; gap: clamp(6px, 1.12vh, 18px); }
+    & .hub-lead .breath-lib__name { font-size: clamp(2.4rem, min(5vw, 8vh), 6rem); }
+    & .breath-lib__hero .breath-lib__eyebrow {
+        color: color-mix(in srgb, rgb(var(--world-accent)) 65%, white);
+        text-transform: none;
+        letter-spacing: .01em;
+        font-size: .96rem;
     }
+    & .breath-rhythm { align-items: center; gap: 8px; }
+    & .breath-bloom { width: clamp(66px, 10vh, 112px); flex: none; margin-right: .55rem; color: rgb(var(--world-accent)); }
+    &.open .tab-panel.active .is-paced .breath-bloom g {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: hub-inhale var(--cycle) linear(0, 1 var(--in), 1 var(--full), 0 var(--out), 0) infinite;
+    }
+    & .breath-rhythm__step { position: relative; font-size: var(--sb-fs-label); min-width: 46px; }
+    &.open .tab-panel.active .is-paced .breath-rhythm__step::after {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto;
+        height: 6px;
+        border-radius: 2px;
+        background: var(--sb-cream);
+        transform-origin: left center;
+        transform: scaleX(0);
+        animation: hub-phase var(--duration) linear(0, 0 var(--start), 1 var(--end), 1) infinite;
+    }
+    & .breath-lib__guidance { margin-top: 2px; padding-top: 4px; }
+    & .breath-lib__grid { margin-top: 18px; }
+    & .breath-lib__settings { margin-top: 22px; grid-template-columns: minmax(0, 1fr); }
+    & .breath-lib__sukha { flex-wrap: wrap; padding-inline: 0; background: none; border: 0; }
+    & .breath-lib__keys .sb-hints { flex-wrap: wrap; }
+    & .breath-lib__notice { margin-bottom: 20px; flex-wrap: wrap; }
+    & .breath-lib__hero:has(.breath-lib__caution:not([hidden])) {
+        background: linear-gradient(0deg,#05131ce8, #05131c99 90%, transparent);
+    }
+}
+@keyframes hub-phase {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+@keyframes hub-inhale {
+    from { transform: scale(.46); }
+    to { transform: scale(1); }
+}
+html.sb-reduce-motion #serenity-hub-panel .is-paced .breath-rhythm__step::after,
+html.sb-reduce-flashing #serenity-hub-panel .is-paced .breath-rhythm__step::after { display: none; }
+@media (prefers-reduced-motion: reduce) {
+    #serenity-hub-panel .is-paced .breath-rhythm__step::after { display: none; }
+}
+@media (max-width: 33em) {
+    #serenity-hub-panel .breath-lib__hero-body { padding: 0; }
+    #serenity-hub-panel .breath-bloom { margin-right: 0; width: 60px; }
+    #serenity-hub-panel .breath-rhythm { gap: 5px; }
+    #serenity-hub-panel .breath-rhythm__step { min-width: 39px; letter-spacing: .08em; }
+    #serenity-hub-panel .breath-lib__guidance { gap: 5px 14px; }
 }

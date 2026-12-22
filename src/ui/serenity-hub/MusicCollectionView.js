@@ -54,7 +54,7 @@ export class MusicCollectionView {
     renderIntro() {
         const note = this.collection.getSummary?.().developmentUnlockAll
             ? 'Temporary development access via unlockAll=1. Remove the URL option to restore song locks.'
-            : 'Each Odyssey world brings a song home. Collect its theme and music together.';
+            : 'Each world you collect in Odyssey brings its song home.';
         return `<p class="music-collection-note">${note}</p>`
             + '<section class="music-collection-detail" aria-labelledby="music-detail-title" hidden></section>'
             + '<p class="sb-sr-only" data-music-collection-status role="status" aria-live="polite"></p>';
@@ -68,7 +68,7 @@ export class MusicCollectionView {
             if (state.developmentAccess) standing = 'Development access';
             // Just brought home by an orb: the gold word its world's card wears in Themes.
             else if (state.isNew) standing = '<span class="playlist-item-new">New</span>';
-            copy = `${escapeHtml(state.themeName)} · ${standing}`;
+            copy = standing;
         }
         return `<span class="playlist-item-collection">${copy}</span>`;
     }
@@ -82,6 +82,7 @@ export class MusicCollectionView {
         const focusedTrack = globalThis.document?.activeElement?.dataset?.track;
         if (playlist) {
             playlist.innerHTML = this.tab.renderPlaylist();
+            if (this.tab.getNode('music-search-input')?.value) this.tab.filterSongs();
             if (focusedTrack) {
                 [...playlist.querySelectorAll('[data-track]')]
                     .find((row) => row.dataset.track === focusedTrack)?.focus({ preventScroll: true });

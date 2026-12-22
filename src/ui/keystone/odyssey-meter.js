@@ -1,7 +1,7 @@
 /**
  * @fileoverview The Odyssey drawn as cells (keystone.css `.sb-meter`): one per level, a gap
- * between chapters, filled once cleared, the keystone on the next level. The main menu's
- * stage and the Records sheet draw the same journey.
+ * between chapters, filled once cleared, the keystone on the next level. Records uses this linear
+ * scale. The menu groups the same orbs by chapter on the route.
  */
 
 /**
