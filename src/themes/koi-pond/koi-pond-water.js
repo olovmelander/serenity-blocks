@@ -89,7 +89,7 @@ export function createWater(light, tier) {
         const keep = exp(u.absorb.mul(path).negate());
         const murk = mix(u.scatter.mul(1.1), vec3(0.0015, 0.006, 0.016), basin).mul(float(1.0).sub(exp(path.mul(-0.56)))).mul(u.breath.mul(0.6).add(0.4));
         // A chain of clears lights the water itself: gold dust hanging in it.
-        const charged = vec3(1.0, 0.62, 0.2).mul(u.power.mul(0.035).add(u.glow.mul(0.03)))
+        const charged = vec3(1.0, 0.62, 0.2).mul(u.power.mul(0.01).add(u.glow.mul(0.01)))
             .mul(float(1.0).sub(exp(path.mul(-0.5))));
 
         // ── Moonbeams in the water ──

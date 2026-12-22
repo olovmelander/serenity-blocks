@@ -256,6 +256,7 @@ export class HimalayanPeakWorld {
             kick: 0,
             shafts: 0.2,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
             glare: 0,
             glareColor: [1, 0.8, 0.6],
@@ -874,7 +875,9 @@ export class HimalayanPeakWorld {
         });
         const slot = this.ringSlot();
         uniforms.ringA[slot].value.set(strike.x, strike.z, this.time, hardDrop ? 1.5 : 1);
-        uniforms.ringC[slot].value.set(rgb[0] * 2.2, rgb[1] * 2.2, rgb[2] * 2.2, hardDrop ? 1 : 0.75);
+        // (Half the piece's own colour, half the snow's: a pure hue on the lit snow is a neon spot.)
+        const lit = rgb.map((c) => 0.95 * c + 0.42);
+        uniforms.ringC[slot].value.set(lit[0], lit[1], lit[2], hardDrop ? 1 : 0.75);
 
         // ── The handful: the piece's colour thrown into the wind ──
         const from = this.screenToWorld(wx, wy, PAPER_DEPTH);
@@ -1444,14 +1447,15 @@ export class HimalayanPeakWorld {
         // Alpenglow: the hotter play runs, the deeper the hour's colours burn: the light warms
         // toward rose gold, the shadows go cobalt, the sky overhead deepens toward the dark blue
         // of altitude and the haze at its foot thins. (Nothing at rest or under casual play.)
-        // (A quad's overdrive keeps it burning while the sun stands high after the chain.)
-        const g = clamp01(fever * 0.85 + Math.max(0, level - 0.45) * 0.4 + this.surge * 0.3);
-        u.sunCol.value.multiply(this._tint.set(1 + 0.06 * g, 1 - 0.1 * g, 1 - 0.3 * g));
+        // (A quad's overdrive keeps it burning while the sun stands high after the chain, and the sun
+        // itself, over the wall, keeps half of it: full light on snow is white light otherwise.)
+        const g = clamp01(Math.max(fever * 0.85, seen * 0.5) + Math.max(0, level - 0.45) * 0.4 + this.surge * 0.3);
+        u.sunCol.value.multiply(this._tint.set(1 + 0.06 * g, 1 - 0.18 * g, 1 - 0.46 * g));
         u.glow.value.set(p.glow[0], p.glow[1] * (1 - 0.12 * g), p.glow[2] * (1 - 0.25 * g));
         u.zenith.value.set(p.zenith[0] * (1 - 0.5 * g), p.zenith[1] * (1 - 0.4 * g), p.zenith[2] * (1 - 0.15 * g));
         const h = p.horizon;
         u.horizon.value.set(h[0] * (1 - 0.15 * g), h[1] * (1 - 0.28 * g), h[2] * (1 - 0.18 * g));
-        u.shade.value.set(p.shade[0] * (1 - 0.35 * g), p.shade[1] * (1 - 0.15 * g), p.shade[2] * (1 + 0.2 * g));
+        u.shade.value.set(p.shade[0] * (1 - 0.35 * g), p.shade[1] * (1 - 0.15 * g), p.shade[2] * (1 + 0.45 * g));
         u.cloudCol.value.set(p.cloud[0], p.cloud[1] * (1 - 0.14 * g), p.cloud[2] * (1 - 0.06 * g));
         u.stars.value = this._hourStars;
         // Weather is independent of the five hours. Two fronts moving at different speeds
@@ -1492,6 +1496,8 @@ export class HimalayanPeakWorld {
         post.kick = this.kick + punch * 0.22 * motion;
         const shafts = 0.1 + heat * 0.12 + lift * 0.12 + this.surge * 0.16;
         post.shafts = shafts + (0.05 - shafts) * hush;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = level * 0.03 + fever * 0.04;
         post.bloomBoost = this.surge * 0.12 + lift * 0.1 + fever * 0.05;
         // The lens's veil thins as play heats: the light stays in the colours, not in a haze.
         post.glare = seen * (0.5 + 0.5 * heat) * this.breath * (1 - 0.35 * level);
@@ -1501,8 +1507,8 @@ export class HimalayanPeakWorld {
         // The iris closes as the sun comes over the wall, so the lit snow keeps its colour, and
         // further as play heats, so a fever burns deep rather than pale.
         post.exposure = (1 - 0.2 * level - 0.1 * fever)
-            / (1 + seen * 0.5 + this.surge * 0.35 + lift * 0.25 + heat * 0.25);
-        post.saturation = level * 0.1 + fever * 0.12;
+            / (1 + seen * 1.15 + this.surge * 0.35 + lift * 0.25 + heat * 0.25);
+        post.saturation = level * 0.1 + fever * 0.12 + seen * 0.1;
     }
 
     /** What the post stack reads each frame (a reused object). */

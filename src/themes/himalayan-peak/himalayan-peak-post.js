@@ -48,6 +48,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { hpHash21, hpLuma, hpMax3 } from './himalayan-peak-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 
 /**
  * Per-tier look. `bloom: false` builds no BloomNode (and so no shafts). `shafts` is a tap count
@@ -108,6 +109,11 @@ const alpineFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(2.2, 9.0, peak).mul(0.8));
 }).setLayout({ name: 'hp_alpineFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the hour's light survives the curve on the snow, which is lit past its shoulder (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.9, deepen: 1.6, pure: 0.06, body: 0.4,
+});
+
 export class HimalayanPeakPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -135,6 +141,7 @@ export class HimalayanPeakPost {
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uShafts = uniform(0.3); // sun shafts, 0..1.5
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** How much of the sun's disc the eye sees (0 behind the wall .. 1 clear), and its colour. */
         this.uGlare = uniform(0);
         this.uGlareColor = uniform(new THREE.Vector3(1, 0.8, 0.6));
@@ -219,7 +226,7 @@ export class HimalayanPeakPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 if (shaftTaps > 0) {
                     // The bloom dragged out of the sun: its light, streaming over the wall.
@@ -252,7 +259,14 @@ export class HimalayanPeakPost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
-            const T = alpineFilmic(X).toVar();
+            const T = keepColour(
+                alpineFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = hpLuma(T);
             // Cold, slightly lifted shadows (thin air); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -298,13 +312,14 @@ export class HimalayanPeakPost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, flash, kick, bloomBoost, exposure, shafts, glare, glareColor, saturation, time,
+        heart, flash, kick, bloomBoost, thin, exposure, shafts, glare, glareColor, saturation, time,
     } = {}) {
         if (saturation !== undefined) this.uSaturation.value = saturation;
         if (heart) this.uHeart.value.set(heart.x, heart.y);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (shafts !== undefined) this.uShafts.value = shafts;
         if (glare !== undefined) this.uGlare.value = glare;

@@ -222,7 +222,7 @@ export class LunaraWorld {
             this._palette[key] = [...LUNARA_PALETTES[0][key]];
         });
         this._post = {
-            heart: this.heart, flash: 0, kick: 0, shafts: 0.25, bloomBoost: 0, exposure: 1,
+            heart: this.heart, flash: 0, kick: 0, shafts: 0.25, bloomBoost: 0, thin: 0, exposure: 1,
         };
         /**
          * Envelopes that ACCUMULATE (src/themes/shared/swell.js): a hit adds to what is still lit
@@ -1435,11 +1435,13 @@ export class LunaraWorld {
         const shafts = 0.24 + drive * 0.12 + swell * 0.2 + level * 0.03 + fever * 0.08;
         const drawn = hush > 0 ? clamp01((1 - this.breath) / 0.88) : 0;
         post.shafts = shafts + (0.05 - shafts) * drawn;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = level * 0.06 + fever * 0.08 + surge * 0.06;
         post.bloomBoost = surge * 0.1 + swell * 0.1 + level * 0.04 + fever * 0.08;
         // The iris closes a little as the valley flares and as play heats, so its colours stay
         // saturated; most of the build-up is let through, so the valley brightens with play.
         post.exposure = 1 / (1 + surge * 0.25 + swell * 0.2 + this.power * 0.14 + this.storm * 0.08
-            + level * 0.06 + fever * 0.05);
+            + level * 0.14 + fever * 0.16);
     }
 
     /** What the post stack reads each frame (a reused object). */

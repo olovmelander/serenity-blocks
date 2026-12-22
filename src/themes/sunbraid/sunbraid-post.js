@@ -126,7 +126,9 @@ const sbFilmic = /* @__PURE__ */ Fn(([cIn]) => {
  * How much of the suns' tints survives the curve (shared/keep-colour.js): the pale crust is lit by
  * whichever suns reach it, and `deepen` shows that tint instead of a near white.
  */
-const KEEP = Object.freeze({ amount: 0.95, deepen: 1.5, pure: 0.06 });
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 1.5, pure: 0.06, body: 0,
+});
 
 /**
  * Where the lens rests (the world's `exposure` is the iris, 1 at rest, on top of it): the floor lit by
@@ -272,7 +274,14 @@ export class SunbraidPost {
             // ── Exposure, flash, tone map, grade ──
             const flash = this.uFlashColour.mul(this.uFlash.mul(0.3)).mul(float(1.0).sub(calm.mul(0.8)));
             const X = H.mul(this.uExposure).add(flash);
-            const T = keepColour(sbFilmic(X), X, float(KEEP.amount), float(KEEP.deepen), float(KEEP.pure)).toVar();
+            const T = keepColour(
+                sbFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             T.mulAssign(mix(vec3(1.0), vec3(...GOLD), this.uGold));
             const L = sbLuma(T);
             // Shadows lean a little cool (scaled, never lifted: an added constant veils the blacks).

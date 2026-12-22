@@ -404,4 +404,4 @@ export function hourAt(level, time, out = {}) {
 }
 
 /** The colour a four-line clear fires in. */
-export const SUNFIRE = Object.freeze([1.0, 0.8, 0.46]);
+export const SUNFIRE = Object.freeze([1.0, 0.68, 0.3]);

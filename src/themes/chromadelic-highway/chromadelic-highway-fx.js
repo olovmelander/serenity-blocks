@@ -354,15 +354,15 @@ export function createTunnelRings({
 
         const ig = vDepth.sub(uDEmerge).div(180.0);
         const ignite = exp(ig.mul(ig).negate()).mul(0.45);
-        const gain = min(float(1.0).add(uRingEnv.mul(0.52)).mul(float(1.0).add(vFlash.mul(1.25))), 2.6)
+        const gain = min(float(1.0).add(uRingEnv.mul(0.52)).mul(float(1.0).add(vFlash.mul(0.8))), 1.9)
             .mul(mix(1.0, 1.25, vAccent))
             .mul(float(1.0).add(ignite));
-        const hot = vFlash.mul(0.27).add(0.17).add(chase.mul(0.19)).mul(float(1.0).sub(burst.mul(0.75)));
+        const hot = vFlash.mul(0.1).add(0.08).add(chase.mul(0.12)).mul(float(1.0).sub(burst.mul(0.75)));
         const col = mix(coreCol, vec3(1.0), min(hot, 0.86)).mul(shapeCore).mul(1.95).mul(gain)
             .mul(float(1).sub(ferrule.mul(0.35)))
             .mul(float(1.0).add(chase.mul(0.94)))
             .mul(float(1.0).sub(heroM.mul(0.34)))
-            .add(glowCol.mul(glow.mul(0.46).add(halo.mul(0.15))).mul(glowMask).mul(float(1.0).add(chase.mul(1.4)))
+            .add(glowCol.mul(glow.mul(0.4).add(halo.mul(0.09))).mul(glowMask).mul(float(1.0).add(chase.mul(0.6)))
                 .mul(float(1.0).sub(heroM.mul(0.32))))
             .mul(packets.mul(0.54).add(0.76))
             .add(mix(glowCol, vec3(1), 0.16).mul(filament.mul(runner.mul(1.4).add(0.18)).add(spark)))
@@ -624,11 +624,11 @@ export function createSpeedStreaks({
             .mul(uIntensity);
         const feverHue = chdNeonColor(fract(p0.w.add(along.mul(0.25)).sub(uTime.mul(0.3))), float(0.6));
         const baseCol = mix(mix(c, feverHue, uFeverGlow.mul(0.55)), GOLD_COL, clamp(uGoldGild.mul(0.7), 0.0, 0.75));
-        const litCol = mix(baseCol, vec3(1.0), clamp(head.mul(0.44), 0.0, 0.70));
+        const litCol = mix(baseCol, vec3(1.0), clamp(head.mul(0.26), 0.0, 0.5));
         // Lower flanks pass the eye fastest. Distant lanes recede to fine coloured traces,
         // leaving the bright heads and a longer exposure for the rush after a clear.
         const depthLight = mix(float(0.45), float(1.0), smoothstep(1600.0, 400.0, D));
-        const value = d.w.mul(depthLight).mul(float(1.0).add(uPulse.mul(0.38)).add(uFeverGlow.mul(0.70)));
+        const value = d.w.mul(depthLight).mul(float(1.0).add(uPulse.mul(0.38)).add(uFeverGlow.mul(0.35)));
         // Coloured penumbra around a needle core. Keep a little light in the mid-distance.
         const penumbra = exp(across.mul(across).mul(-0.24)).mul(0.18);
         const a = beam.add(penumbra).mul(tail.add(head)).mul(noseCap).mul(fade);

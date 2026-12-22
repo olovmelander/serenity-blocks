@@ -289,7 +289,7 @@ export function paletteAt(phase, out = {}) {
 }
 
 /** The colour a four-line clear fires in. */
-export const MOONFIRE = Object.freeze([1.0, 0.86, 0.6]);
+export const MOONFIRE = Object.freeze([1.0, 0.76, 0.4]);
 
 /**
  * Where the celestial bodies sit on screen (fractions, y down; radii in screen heights) for an

@@ -472,7 +472,7 @@ describe('Galaxy theme: one node renderer on both backends', () => {
         expect(update).toHaveBeenCalledTimes(2);
         expect(update.mock.calls[0][0]).toBe(theme.world.getPostState());
         expect(Object.keys(update.mock.calls[0][0]).sort()).toEqual(
-            ['bloomBoost', 'exposure', 'flash', 'heart', 'kick', 'rays', 'ripple'],
+            ['bloomBoost', 'exposure', 'flash', 'heart', 'kick', 'rays', 'ripple', 'thin'],
         );
         expect(update.mock.calls[1][0]).toEqual({ time: theme.time });
         const rest = {

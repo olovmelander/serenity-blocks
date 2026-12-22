@@ -223,7 +223,7 @@ export class KoiPondWorld {
         this._p = [0, 0, 0];
         this._wakes = new Float32Array((this.tier.koi + WAKE_EXTRA) * WAKE_STRIDE);
         this._post = {
-            flash: 0, bloomBoost: 0, exposure: 1, warm: 0, gradeMul: [1, 1, 1], gradeLift: [0, 0, 0],
+            flash: 0, bloomBoost: 0, thin: 0, exposure: 1, warm: 0, gradeMul: [1, 1, 1], gradeLift: [0, 0, 0],
         };
         /** The night the pond stands in (koi-pond-moods.js), and the level's eased place on the wheel. */
         this._mood = moodAt(0);
@@ -1598,8 +1598,10 @@ export class KoiPondWorld {
         post.flash = this.flashLight;
         // No more bloom for heat (it would haze the pond), and the iris closes as heat rises: the
         // gold and the koi's colours stay saturated and the night water stays dark.
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = level * 0.45 + fever * 0.5;
         post.bloomBoost = haze * 0.25 + this.power * 0.15;
-        post.exposure = 1 / (1 + haze * 0.22 + this.power * 0.1 + level * 0.08 + fever * 0.1);
+        post.exposure = 1 / (1 + haze * 0.22 + this.power * 0.14 + level * 0.12 + fever * 0.16);
         post.warm = clamp01(this.power * 0.6 + haze * 0.15 + fever * 0.15);
         for (let c = 0; c < 3; c += 1) {
             post.gradeMul[c] = mood.gradeMul[c];

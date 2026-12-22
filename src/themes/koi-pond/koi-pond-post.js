@@ -24,6 +24,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { flashScale } from '../../utils/photosensitivity.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 
 /** Per-tier look. `bloom: false` builds no BloomNode; `fxaa` smooths the single-sample pass. */
 export const POST_LOOK = Object.freeze({
@@ -85,6 +86,11 @@ const pondFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.6, 7.0, peak).mul(0.8));
 }).setLayout({ name: 'koi_pondFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the koi's, the lilies' and the gold's hue survives the curve; the white koi stay white (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.9, deepen: 0.7, pure: 0.4, body: 0.4,
+});
+
 export class KoiPondPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -108,6 +114,7 @@ export class KoiPondPost {
         this.uExposure = uniform(EXPOSURE);
         this.uFlash = uniform(0); // event flash (a lift), 0..1
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** 0..1: a chain of clears warms the picture toward gold. */
         this.uWarm = uniform(0);
         /** The lens: what the shadows are multiplied by and lifted by (the night's, jade at first). */
@@ -173,21 +180,28 @@ export class KoiPondPost {
             // ── Bloom ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
-                const B = vec3(this.bloomNode.getTextureNode().sample(st).rgb);
+                const B = thinGlow(vec3(this.bloomNode.getTextureNode().sample(st).rgb), this.uThin);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.6))).mul(float(1.0).sub(calm.mul(0.86))));
             }
             const H = S.add(glare);
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.3)));
-            const T = pondFilmic(X).toVar();
+            const T = keepColour(
+                pondFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = luma(T);
             // The night's colour in slightly lifted shadows (deep jade at first: night water in
             // the lens); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
             T.assign(mix(T, T.mul(this.uGradeMul).add(this.uGradeLift), lo.mul(0.6)));
             // A chain of clears warms the whole picture a little.
-            T.mulAssign(mix(vec3(1.0), vec3(1.06, 1.0, 0.9), this.uWarm));
+            T.mulAssign(mix(vec3(1.0), vec3(1.05, 1.0, 0.97), this.uWarm));
             T.assign(mix(vec3(luma(T)), T, 1.12));
             // Vignette, measured from the frame.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
@@ -227,12 +241,13 @@ export class KoiPondPost {
 
     /** Per-frame values (all optional). */
     update({
-        flash, bloomBoost, exposure, warm, time, gradeMul, gradeLift,
+        flash, bloomBoost, thin, exposure, warm, time, gradeMul, gradeLift,
     } = {}) {
         if (gradeMul) this.uGradeMul.value.fromArray(gradeMul);
         if (gradeLift) this.uGradeLift.value.fromArray(gradeLift);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (warm !== undefined) this.uWarm.value = warm;
         if (time !== undefined) this.uTime.value = time;

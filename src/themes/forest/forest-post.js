@@ -83,7 +83,9 @@ const BEAMS = Object.freeze({
 });
 
 /** How the fireflies' gold survives the curve (shared/keep-colour.js); the moon is too near white to be touched. */
-const KEEP = Object.freeze({ amount: 0.95, deepen: 0.7, pure: 0.7 });
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 0.7, pure: 0.7, body: 0,
+});
 
 export class ForestPost {
     constructor({
@@ -220,6 +222,7 @@ export class ForestPost {
                 float(KEEP.amount),
                 float(KEEP.deepen),
                 float(KEEP.pure),
+                float(KEEP.body),
             ).toVar();
             const luma = dot(toned, vec3(0.2126, 0.7152, 0.0722));
             // Shadows lean the way the hour leans (toward deep blue in deep night), so the

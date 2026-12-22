@@ -282,6 +282,7 @@ export class GalaxyWorld {
             kick: 0,
             rays: 0.1,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
             ripple: { radius: 0, strength: 0 },
         };
@@ -1712,7 +1713,7 @@ export class GalaxyWorld {
         u.nebulaB.value.set(soft.nebulaB[0], soft.nebulaB[1], soft.nebulaB[2]);
         u.voidCol.value.set(soft.void[0], soft.void[1], soft.void[2]);
         u.halo.value.z = HALO_GAIN * air.halo * night
-            * (1 + this.power * 0.5 + this.surge * 0.8 + 0.3 * fever + crown * 0.6);
+            * (1 + this.power * 0.15 + this.surge * 0.25 + 0.05 * fever + crown * 0.3);
         u.halo.value.w = air.clouds;
         if (this.nucleus) {
             // The nucleus charges like a quasar: its flare, and (hot) the lens streak through it.
@@ -1748,8 +1749,10 @@ export class GalaxyWorld {
         post.flash = flash;
         post.kick = this.kick + heat.punch * 0.25;
         const rays = 0.04 + this.power * 0.11 + this.surge * 0.16 + swell * 0.08
-            + 0.02 * warmK + 0.04 * hotK + 0.08 * fever + crown * 0.12;
+            + 0.01 * warmK + 0.02 * hotK + 0.03 * fever + crown * 0.12;
         post.rays = hush ? rays + (0.02 - rays) * this.hushDepth : rays;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.02 * warmK + 0.03 * hotK + 0.05 * fever;
         post.bloomBoost = this.surge * 0.12 + swell * 0.1 + 0.04 * fever + crown * 0.1;
         // The iris closes as the galaxy flares and as play heats, so its colours survive.
         post.exposure = 1 / (1 + this.surge * 1.3 + swell * 0.5 + this.power * 0.25 + this.storm * 0.15
