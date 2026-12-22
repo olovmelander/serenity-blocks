@@ -48,10 +48,16 @@ import {
 import * as THREE from 'three';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../../shared/keep-colour.js';
 import { withEmissiveMaterialBlending } from '../../shared/mrt-blend.js';
 
 /** Bloom threshold floor when the bloom has to read the whole frame (no MRT). */
 const NON_SELECTIVE_BLOOM_THRESHOLD = 0.55;
+
+/** How much of the flock's own hue survives where its motes stack up (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 1.6, pure: 0.12, body: 0.5,
+});
 
 export const SWARM_POST_PROFILES = Object.freeze({
     Minimal: Object.freeze({
@@ -208,6 +214,7 @@ export class SwarmPostPipeline {
         this.uBoardHaloGlow = uniform(0.08); // glow falloff distance in UV
         this.uBoardHaloStrength = uniform(params.boardHaloStrength ?? 0);
         this.uBoardHaloColor = uniform(new THREE.Color(0xa86bff)); // soft purple/cyan accent
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
 
         // Build the post graph from the scene + bloom outputs.
         const uvNode = viewportUV;
@@ -227,7 +234,7 @@ export class SwarmPostPipeline {
         const sampleB = lit(uvNode.sub(chromaOffset));
         const chroma = vec4(sampleR.r, sampleG.g, sampleB.b, sampleG.a);
 
-        const withBloom = chroma.add(this.bloomNode);
+        const withBloom = vec4(chroma.rgb.add(thinGlow(vec3(this.bloomNode.rgb), this.uThin)), chroma.a);
 
         // ─── Board-halo: rounded-rect screen-space SDF + soft outer glow ───
         // SDF to a rounded rectangle in UV space:
@@ -273,11 +280,21 @@ export class SwarmPostPipeline {
         const peak = max(max(exposed.r, exposed.g), max(exposed.b, float(0.0001)));
         const mappedPeak = peak.mul(peak.mul(2.51).add(0.03))
             .div(peak.mul(peak.mul(2.43).add(0.59)).add(0.14));
-        const burn = smoothstep(1.5, 9.0, peak).mul(0.64);
-        let graded = clamp(
+        // (What burns white here is brought back to the flock's own hue: a figure in a long chain
+        // is thousands of motes deep, and its colour is what the chain has earned.)
+        const burn = smoothstep(1.5, 9.0, peak).mul(0.5);
+        const toned = clamp(
             mix(exposed.mul(mappedPeak.div(peak)), vec3(mappedPeak), burn),
             0.0,
             1.0,
+        );
+        let graded = keepColour(
+            toned,
+            exposed,
+            float(KEEP.amount),
+            float(KEEP.deepen),
+            float(KEEP.pure),
+            float(KEEP.body),
         );
 
         // Scale the toe by peak. A midpoint contrast offset clipped the colour out
@@ -375,6 +392,7 @@ export class SwarmPostPipeline {
         if (params.exposureDip !== undefined) {
             this.uExposure.value = (params.baseExposure || 0.93) - params.exposureDip;
         }
+        if (params.thin !== undefined) this.uThin.value = params.thin;
     }
 
     render() {

@@ -268,7 +268,8 @@ export function createSky(u, { layers = 3, dust = true, deep = 2 } = {}) {
                 }
                 const fade = smoothstep(0.0, 0.9, tau).mul(exp(tau.div(-NOVA_REMNANT)))
                     .mul(float(1.0).sub(smoothstep(NOVA_SHELL_LIFE - 6.0, NOVA_SHELL_LIFE, tau)));
-                const cooled = mix(u.novaColor, vec3(0.9, 0.1, 0.07), smoothstep(1.5, 11.0, tau).mul(0.8));
+                // (Its fire goes red within a breath: gold thinning over the violet dust turns it brown.)
+                const cooled = mix(u.novaColor, vec3(0.95, 0.08, 0.06), smoothstep(0.2, 3.4, tau).mul(0.88));
                 const k = skin.mul(smoothstep(0.3, 0.62, torn.x).mul(0.85).add(0.15)).mul(layers2).mul(fade).mul(u.novaShell.y);
                 col.addAssign(cooled.mul(k).mul(0.42).mul(u.iris.sqrt()));
                 shells.addAssign(k.mul(0.5));
@@ -278,7 +279,9 @@ export function createSky(u, { layers = 3, dust = true, deep = 2 } = {}) {
         // ── A clear's wave crossing the dust, and lighting each old shell as it passes ──
         If(u.wavesLive.greaterThan(0.5), () => {
             const wave = veWaveLight(u, away);
-            col.addAssign(wave.rgb.mul(density.mul(0.5).add(threads.mul(0.6)).add(shells.mul(0.9)).add(0.04)).mul(0.4));
+            // Dust the colour of wine and violet gives back the red of an amber light.
+            col.addAssign(wave.rgb.mul(vec3(1.0, 0.5, 0.62))
+                .mul(density.mul(0.5).add(threads.mul(0.6)).add(shells.mul(0.9)).add(0.02)).mul(0.4));
             col.addAssign(u.skyLight.mul(wave.w).mul(lit.add(shells.mul(0.5))).mul(reach).mul(0.012));
         });
 

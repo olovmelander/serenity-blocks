@@ -135,7 +135,7 @@ export function skyLight(u, d, footprint, {
         const wake = exp(max(x.negate(), 0.0).mul(-1.4)).mul(smoothstep(0.0, -0.6, x)).mul(0.12);
         const crest = (k) => exp(pow2(x.sub(k).mul(2.2)).negate());
         const edge = vec3(crest(0.24), crest(0.4), crest(0.56));
-        const crestLight = edge.mul(mix(C.rgb, vec3(1.0), 0.17)).mul(1.25);
+        const crestLight = edge.mul(mix(C.rgb, vec3(1.0), 0.06)).mul(1.25);
         waveLit.addAssign(C.rgb.mul(g.mul(0.32).add(wake)).add(crestLight).mul(A.z));
         bend.addAssign(A.z.mul(x).mul(g).mul(A.y).mul(1.1));
     });
@@ -698,7 +698,9 @@ export function skyLight(u, d, footprint, {
                     const crown = r.sub(1.08).sub(crest.mul(0.47).mul(smoothstep(0.0, 0.6, A.y)));
                     const lace = exp(abs(crown).mul(-24.0)).mul(crest.add(0.23));
                     // Its rays carry their own colours: the shape adds them here and stays 0 below.
-                    shapes.addAssign(tinted.mul(hub).mul(1.8).add(B.rgb.mul(glow.add(lace.mul(1.7)))).mul(A.z));
+                    // (Its soft glow is the nebula's: gold laid thin over a blue sky is brown.)
+                    shapes.addAssign(tinted.mul(hub).mul(1.8).add(D.xyz.mul(glow)).add(B.rgb.mul(lace.mul(1.7)))
+                        .mul(A.z));
                 }).Else(() => {
                     // A level: a lotus of the new palette's light opening out of the rim, two rings
                     // of petals, the inner turned half a petal and shorter.
@@ -809,8 +811,11 @@ export function skyLight(u, d, footprint, {
             const ridges = cos(helix.mul(6.0).add(gas.x.mul(4.0))).mul(0.5).add(0.5);
             const fold = smoothstep(0.34, 0.85, gas.y.mul(0.45).add(ridges.mul(0.55)));
             const blue = mix(u.thereGlow, vec3(0.025, 0.38, 1.0), 0.72);
-            const hot = mix(blue, vec3(1.0, 0.34, 0.024), u.crown).toVar();
-            const ice = mix(vec3(0.23, 0.89, 1.0), vec3(1.0, 0.82, 0.29), u.crown).toVar();
+            // A crown turns the walls from blue to gold by way of rose, as a sky goes to sunset:
+            // straight across, the two are opposites and stand grey half way.
+            const toGold = (cold, rose, gold) => mix(mix(cold, rose, u.crown), mix(rose, gold, u.crown), u.crown);
+            const hot = toGold(blue, vec3(0.9, 0.06, 0.62), vec3(1.0, 0.3, 0.02)).toVar();
+            const ice = toGold(vec3(0.23, 0.89, 1.0), vec3(1.0, 0.2, 0.72), vec3(1.0, 0.72, 0.18)).toVar();
             const wallGlow = mix(u.thereDeep, hot, fold).mul(fold.mul(fold).mul(0.53).add(0.03)).toVar();
             if (vortexLight) {
                 const grain = u.fbmLod(wallUV.mul(vec2(3.0, 0.74)).add(gas.xy.mul(0.12)), 0.5);

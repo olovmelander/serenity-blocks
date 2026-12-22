@@ -309,6 +309,7 @@ export class SerenityWarpWorld {
             blur: 0,
             bloomBoost: 0,
             bloomEase: 0,
+            thin: 0,
             exposure: 1,
             jump: 0,
             warp: 0,
@@ -1192,9 +1193,9 @@ export class SerenityWarpWorld {
         const { glow, accent } = this._palette;
         const gp = Math.max(glow[0], glow[1], glow[2], 1e-4);
         const ap = Math.max(accent[0], accent[1], accent[2], 1e-4);
-        const sat = Math.min(0.6, level * 0.45 + fever * 0.2);
+        const sat = Math.min(0.85, level * 0.55 + fever * 0.3);
         const rgb = [0, 1, 2].map((c) => {
-            const pale = WARPLIGHT[c] * 0.35 + g[c] * 0.3 + (glow[c] / gp) * 0.35;
+            const pale = WARPLIGHT[c] * 0.12 + g[c] * 0.33 + (glow[c] / gp) * 0.55;
             const own = (glow[c] / gp) * (1 - fever * 0.5) + (accent[c] / ap) * fever * 0.5;
             return pale + (own - pale) * sat;
         });
@@ -1207,8 +1208,8 @@ export class SerenityWarpWorld {
         const rings = Math.min(5, (perfect ? 4 : n) + (depth > 0 ? 1 : 0));
         const spacing = 0.14 / (1 + 0.2 * depth);
         // The first crest carries the gate light, the second the nebula, the
-        // third a warm glint. Cascades advance through those colours as well.
-        const spectrum = [rgb, this.accentLight(0.09), [1, 0.56, 0.16], [...WARPLIGHT]];
+        // third a warm glint, the fourth a clear blue. Cascades advance through those colours as well.
+        const spectrum = [rgb, this.accentLight(0.06), [1, 0.5, 0.1], [0.24, 0.72, 1]];
         const ray = (i) => spectrum[(i + depth) % spectrum.length];
         for (let i = 0; i < rings; i++) {
             this.schedule(at + i * spacing, 'wave', { rgb: ray(i), strength, slow: 1 });
@@ -1411,7 +1412,11 @@ export class SerenityWarpWorld {
         const gp = Math.max(glow[0], glow[1], glow[2], 1e-4);
         this.tintFlash(0.5, [0, 1, 2].map((c) => gate[c] * 0.5 + (glow[c] / gp) * 0.5));
         this.kick = Math.max(this.kick, 0.6);
-        this.wave(time, { rgb: [...WARPLIGHT], strength: 1.6 + 0.1 * this.jumpMemory, slow: 0.7 });
+        this.wave(time, {
+            rgb: [0, 1, 2].map((c) => gate[c] * 0.25 + (glow[c] / gp) * 0.75),
+            strength: 1.6 + 0.1 * this.jumpMemory,
+            slow: 0.7,
+        });
         if (perfect) {
             // Crowned: a corona of rays bursts out of the gate across the whole sky, in the gate's
             // own light warmed toward gold (a frame-wide light: Reduce flashing keeps a share of it).
@@ -2056,7 +2061,7 @@ export class SerenityWarpWorld {
         // The surge after a jump lasts seconds: a gate held twice as bright that long greyed the sky.
         // The heat of play brightens it a little at a time (the iris below closes to keep the
         // colours), and every event's punch pulses it on a floor that rapid play holds up.
-        u.gateGain.value = (1 + this.warp * 0.8 + this.surge * 0.6 + (this.flash * 1.5 + punch * 0.2) * fs
+        u.gateGain.value = (1 + this.warp * 0.6 + this.surge * 0.4 + (this.flash * 1.1 + punch * 0.2) * fs
             + rim * 0.4 + beat * 0.2 + warm * 0.08 + hot * 0.1 + fever * 0.12) * (1 + (CLOSED_LIGHT - 1) * closed);
         u.rimFlash.value = Math.min(1, Math.max(rim, beat, closed));
         u.rimTint.value.set(this._rim[0], this._rim[1], this._rim[2]);
@@ -2125,12 +2130,14 @@ export class SerenityWarpWorld {
         post.bloomBoost = this.surge * 0.1 + this.flash * 0.3 * fs;
         // The bloom gives way as the fever burns: its wide glow would lay a veil over the gate.
         post.bloomEase = Math.min(0.6, share * 0.38 + this.surge * 0.4 + fever * 0.15);
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = share * 0.03 + this.surge * 0.04 + fever * 0.05;
         post.jump = phase;
         post.warp = this.warp;
         // The iris closes as the gate burns brighter with play, so the colours stay saturated and
         // the deep sky stays deep.
-        post.exposure = 1 / (1 + this.warp * 0.15 + this.surge * 0.4 + this.flash * 0.25 * fs + phase * 0.3
-            + warm * 0.04 + fever * 0.14);
+        post.exposure = 1 / (1 + this.warp * 0.24 + this.surge * 0.5 + this.flash * 0.3 * fs + phase * 0.4
+            + warm * 0.08 + fever * 0.3);
         u.iris.value = (1 / post.exposure) ** 0.8;
 
         // Paint the sky in every direction for the glass.

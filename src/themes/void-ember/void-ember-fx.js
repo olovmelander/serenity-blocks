@@ -133,7 +133,7 @@ export function createEmberWind(u, count) {
     );
     const rise1 = float(1.0).sub(exp(k.mul(-WIND_DRAG))).mul(param.x).mul(uniforms.reach);
     const wave = veWaveLight(u, rise1.add(1.0));
-    const cooling = min(u.heat.mul(0.7).add(0.36), 0.92).sub(k.mul(0.8));
+    const cooling = min(u.heat.mul(0.7).add(0.36), 0.84).sub(k.mul(1.1));
     const fade = smoothstep(0.0, 0.03, k).mul(float(1.0).sub(k)).mul(float(1.0).sub(k));
     const flicker = sin(u.weather.w.mul(param.z.mul(4.0).add(3.0)).add(dir0.w.mul(90.0))).mul(0.25).add(0.75);
     const vLight = varying(
@@ -481,9 +481,9 @@ export function createShells(u) {
         // White-hot as it leaves, its own fire as it crosses the frame, an ember's red as it thins.
         const fire = mix(vec3(1.0, 0.93, 0.8), vB.rgb, smoothstep(0.0, 0.3, since));
         const cooled = mix(fire, vB.rgb.mul(vec3(1.0, 0.5, 0.26)), smoothstep(0.5, 2.4, since));
-        // The front's own edge stays near white-hot; the fingers behind it are the wave's fire.
+        // The front's own edge stays a step hotter; the fingers behind it are the wave's fire.
         const flame = mix(cooled, vec3(1.0, 0.105, 0.036), single.mul(0.62));
-        const hot = mix(flame, flame.mul(0.5).add(vec3(0.5, 0.46, 0.4)), min(edge, 1.0).mul(0.55));
+        const hot = mix(flame, flame.mul(0.5).add(vec3(0.5, 0.3, 0.2)), min(edge, 1.0).mul(0.35));
         return vec4(mix(hot, vec3(0.27, 0.68, 1.0), min(split.mul(pair.add(coronation)).add(cascade.mul(0.67)), 0.9))
             .mul(light.mul(filaments).mul(window).mul(fade).mul(vA.y)
                 .mul(1.12)

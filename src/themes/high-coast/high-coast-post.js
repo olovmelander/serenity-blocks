@@ -55,6 +55,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { sceneSamples } from '../shared/scene-antialias.js';
 import { PacedPasses } from '../shared/paced-passes.js';
 import { hcHash21, hcLuma, hcMax3 } from './high-coast-tsl.js';
@@ -123,6 +124,11 @@ const hcFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), w);
 }).setLayout({ name: 'hc_filmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the low sun's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.2, pure: 0.08, body: 0.3,
+});
+
 export class HighCoastPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -151,6 +157,7 @@ export class HighCoastPost {
         this.uTime = uniform(0);
         this.uExposure = uniform(1);
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** The sun on screen: (x, y in UV, on-screen 0..1, strength). */
         this.uSun = uniform(new THREE.Vector4(0.2, 0.3, 0, 0));
         this.uShaftColour = uniform(new THREE.Vector3(1, 0.8, 0.6));
@@ -255,7 +262,7 @@ export class HighCoastPost {
             // ── Bloom ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
-                const B = vec3(this.bloomNode.getTextureNode().sample(screenUV).rgb);
+                const B = thinGlow(vec3(this.bloomNode.getTextureNode().sample(screenUV).rgb), this.uThin);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.8))));
             }
             glare.addAssign(shafts);
@@ -265,7 +272,14 @@ export class HighCoastPost {
             // ── Exposure, flash, tone map, grade ──
             const flash = this.uFlashColour.mul(this.uFlash.mul(0.35)).mul(float(1.0).sub(calm.mul(0.8)));
             const X = H.mul(this.uExposure).add(flash);
-            const T = hcFilmic(X).toVar();
+            const T = keepColour(
+                hcFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = hcLuma(T);
             // Shadows lean cool, lights warm: the northern summer's light.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -320,10 +334,11 @@ export class HighCoastPost {
 
     /** Per-frame values (all optional). */
     update({
-        exposure, bloomBoost, sun, shaftColour, flash, flashColour, saturation, time,
+        exposure, bloomBoost, thin, sun, shaftColour, flash, flashColour, saturation, time,
     } = {}) {
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (sun) this.uSun.value.set(sun.x, sun.y, sun.onScreen, sun.strength);
         if (shaftColour) this.uShaftColour.value.set(shaftColour[0], shaftColour[1], shaftColour[2]);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();

@@ -403,7 +403,7 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         const wipeAhead = smoothstep(-1.6, 0.0, wipeAt).mul(uWipe.y);
         const wipeCrest = exp(wipeAt.mul(wipeAt).mul(-1.0 / (0.55 * 0.55))).mul(uWipe.z).toVar();
         playLight.addAssign(wipeCrest);
-        playTint.addAssign(vec3(1.0, 0.97, 0.94).mul(wipeCrest));
+        playTint.addAssign(vec3(1.0, 0.86, 0.72).mul(wipeCrest));
         const played = min(playLight, float(FRONT_CEILING)).toVar();
         brightness.mulAssign(float(1.0).add(played.mul(FRONT_LIFT)));
 
@@ -445,7 +445,7 @@ export function createFluidParticlesRenderer(sim, options = {}) {
         const fire = mix(flame, mix(amber, gold, w.mul(0.5).add(0.5)), uCrown).toVar();
         const heated = turnHue(base, fire, max(heatK, uCrown.mul(0.97)));
         const whiten = clamp(flash.mul(0.45).add(youth.mul(0.14).mul(float(1.0).sub(uShapeColor)))
-            .add(crest.mul(0.14)), 0.0, 0.65);
+            .add(crest.mul(0.14)), 0.0, 0.4);
         const lit = mix(
             mix(heated, vec3(1.0, 0.96, 0.92), whiten),
             playTint.div(max(playLight, float(1e-3))),

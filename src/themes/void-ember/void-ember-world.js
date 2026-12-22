@@ -328,6 +328,7 @@ export class VoidEmberWorld {
             streak: 0,
             haze: 0.2,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
             ripple: { radius: 0, strength: 0 },
         };
@@ -1287,8 +1288,10 @@ export class VoidEmberWorld {
         let rgb = [...own];
         if (quad) rgb = [...NOVAFIRE];
         else if (weight > 0.05) {
+            // Several pieces' colours sum toward grey: only what tints the mix is taken.
             const k = Math.min(0.34, weight / 5);
-            rgb = rgb.map((c, i) => c * (1 - k) + (mixRgb[i] / weight) * k);
+            const grey = Math.min(...mixRgb) * 0.8;
+            rgb = rgb.map((c, i) => c * (1 - k) + ((mixRgb[i] - grey) / weight) * k);
         }
         if (b2b && !quad) rgb = rgb.map((c, i) => c * 0.55 + NOVAFIRE[i] * 0.45);
         const peak = Math.max(rgb[0], rgb[1], rgb[2], 1e-4);
@@ -1998,12 +2001,12 @@ export class VoidEmberWorld {
         u.lull.value = weather.lull * (1 - 0.84 * smooth(0.21, 0.86, heat));
         u.loopGrow.value = 0.45 * weather.squall + 0.35 * hotAct + 0.65 * fever + 0.35 * crown;
         u.blaze.value = 0.3 * hotAct + 0.8 * fever + 0.5 * crown;
-        // What the star casts on the belt, the cinder world and the dust (never past gold in
-        // colour: a white-gold star's light would turn the belt and the dust cream).
-        const light = emberColor(Math.min(heat + 0.1, 0.9), this._light);
-        const cast = 2.4 + 6.5 * Math.max(0, heat) ** 1.4 + flash * 4;
+        // What the star casts on the belt, the cinder world and the dust (never past amber in
+        // colour: a gold star's light would turn the belt and the violet dust cream).
+        const light = emberColor(Math.min(heat + 0.1, 0.46), this._light);
+        const cast = 2.4 + 5 * Math.max(0, heat) ** 1.4 + flash * 3;
         u.starLight.value.set(light[0] * cast, light[1] * cast, light[2] * cast);
-        const stain = 2.2 + 1.6 * heat + flash * 2;
+        const stain = 2.2 + 0.7 * heat + flash * 1.2;
         u.skyLight.value.set(light[0] * stain, light[1] * stain, light[2] * stain);
         const p = this._palette;
         u.voidCol.value.set(p.void[0], p.void[1], p.void[2]);
@@ -2025,7 +2028,7 @@ export class VoidEmberWorld {
             const cu = this.corona.uniforms;
             cu.reach.value = Math.min(0.76 + 0.24 * Math.min(1, crown + surge), 0.14 + (heat - REST_HEAT) * 0.62
                 + surge * 0.4 + gust * 0.08 + 0.04 * warmAct + 0.06 * hotAct + 0.14 * fever + 0.3 * crown);
-            cu.gain.value = (0.17 + heat * 0.62 + surge * 0.6 + flash * 0.6 + 0.1 * hotAct + 0.25 * fever + 0.35 * crown
+            cu.gain.value = (0.17 + heat * 0.52 + surge * 0.45 + flash * 0.45 + 0.08 * hotAct + 0.15 * fever + 0.3 * crown
                 + 0.05 * u.mood.value) * (1 - 0.55 * gutter);
             cu.fringe.value = 1 + 2.2 * b2b + 1.5 * crown + 0.5 * fever;
         }
@@ -2072,11 +2075,13 @@ export class VoidEmberWorld {
         post.streak = streak;
         post.haze = (0.35 + warm * 0.9 + surge * 0.6 + fever * 0.35) * (this.reducedMotion ? 0.3 : 1);
         post.bloomBoost = surge * 0.09 + swell * 0.08 + fever * 0.04;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = warm * 0.06 + surge * 0.03 + fever * 0.05;
         // The iris closes as the ember heats, so its colours survive the heat. It follows the heat
         // the star has reached, not the surge that is driving it there: like an eye, it is a beat
         // behind, so a four-line flare is at its brightest the moment it goes off. Hot play
         // closes it a touch more, so the gold stays gold.
-        post.exposure = 1 / (1 + surge * 0.4 + swell * 0.5 + warm * 1.3 + flash * 0.3 + level * 0.3 + fever * 0.4);
+        post.exposure = 1 / (1 + surge * 0.5 + swell * 0.5 + warm * 1.7 + flash * 0.35 + level * 0.4 + fever * 0.6);
         u.iris.value = (1 / post.exposure) ** 0.8;
         const rippleAge = t - this.spaceRipple.birth;
         post.ripple.radius = Math.max(0, rippleAge) * RIPPLE_SPEED;

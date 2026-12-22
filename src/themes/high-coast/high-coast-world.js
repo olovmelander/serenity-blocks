@@ -279,6 +279,7 @@ export class HighCoastWorld {
         this._post = {
             exposure: 1,
             bloomBoost: 0,
+            thin: 0,
             sun: {
                 x: 0.8, y: 0.2, onScreen: 0, strength: 0,
             },
@@ -1524,13 +1525,15 @@ export class HighCoastWorld {
         const { level, fever } = this.heat;
         // An iris: it closes a little as play heats, so the colours the surge brings stay saturated
         // and the clearing air's darks stay dark.
-        post.exposure = L.exposure * (1 - level * 0.06 - fever * 0.05);
+        post.exposure = L.exposure * (1 - level * 0.08 - fever * 0.08);
         post.shaftColour = L.glow;
         post.saturation = 1.16 + level * 0.08 + fever * 0.07;
         // The rebound's light is carried by the wet rock itself; the frame's bloom swells only a
         // little with it (a frame-wide surge: Reduce flashing scales it), and less in a fever.
         post.bloomBoost = Math.min(0.6, this.u.rebound.value * 0.24 * (1 - fever * 0.4) * flashScale()
             + this.u.calm.value * 0.12);
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = level * 0.03 + fever * 0.05;
         post.flash = this.flashSwell.valueAt(this.time);
         post.flashColour = L.glow;
         post.sun.strength = 0;

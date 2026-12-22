@@ -267,8 +267,9 @@ export function createCorona(u, { detail = 2 } = {}) {
             .mul(smoothstep(0.93, 1.0, b))
             .mul(float(1.0).sub(smoothstep(reach * 0.62, reach * 0.98, b)));
         // Hot at the limb, cooling as it thins.
-        // (Gold at the hottest: a corona burning white would wash the frame round the star.)
-        const T = min(heat.mul(0.92).add(0.12), 0.86).sub(out.mul(0.085)).add(stream.mul(0.07));
+        // (Gold at the limb at the hottest, and soon red: gold laid thin over the violet dust is
+        // brown, and one burning white would wash the frame round the star.)
+        const T = min(heat.mul(0.92).add(0.12), 0.82).sub(out.mul(0.34)).add(stream.mul(0.07));
         // Wind combs the spicules into fine, swept-back sprays above active regions.
         // Parameterise on the direction vector so the back of the circle has no seam.
         const gust = wide.y.mul(0.6).add(fine.mul(0.4)).toVar();

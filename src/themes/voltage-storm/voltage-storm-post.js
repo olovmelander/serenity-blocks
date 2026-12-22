@@ -46,6 +46,7 @@ import {
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { vsHash21, vsLuma, vsMax3 } from './voltage-storm-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -109,6 +110,11 @@ const stormFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.6, 8.0, peak).mul(0.82));
 }).setLayout({ name: 'vs_stormFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the cloud's and the arcs' own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.9, deepen: 1.3, pure: 0.1, body: 0.4,
+});
+
 export class VoltageStormPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -134,6 +140,7 @@ export class VoltageStormPost {
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uStreak = uniform(0); // lens streak, 0..1
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** The shock ripple: (centre x, centre y in UV, radius in screen heights, strength 0..1). */
         this.uRipple = uniform(new THREE.Vector4(0.5, 0.5, 0, 0));
 
@@ -229,7 +236,7 @@ export class VoltageStormPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).toVar();
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 if (streakTaps > 0) {
                     // The bloom smeared sideways: a stroke leaves a blue bar across the lens.
@@ -252,7 +259,14 @@ export class VoltageStormPost {
             // A stroke lights the rain between the lens and the storm: a thin veil over everything.
             const veil = vec3(0.42, 0.56, 1.0).mul(this.uFlash.mul(0.005)).mul(float(1.0).sub(calm.mul(0.85)));
             const X = H.mul(this.uExposure).add(veil);
-            const T = stormFilmic(X).toVar();
+            const T = keepColour(
+                stormFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = vsLuma(T);
             // Cold shadows, by scaling only (an added constant turned every black into a blue veil
             // once encoded); the lights keep their hues.
@@ -262,7 +276,7 @@ export class VoltageStormPost {
             // hue kept: the luminance is curved and the colour scaled with it.
             const Lc = max(vsLuma(T), 1e-5);
             T.mulAssign(clamp(Lc.div(0.16), 0.0, 8.0).pow(0.1));
-            T.assign(mix(vec3(vsLuma(T)), T, 1.18));
+            T.assign(mix(vec3(vsLuma(T)), T, 1.32));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.1, length(cv.mul(1.5)));
@@ -301,11 +315,12 @@ export class VoltageStormPost {
 
     /** Per-frame values (all optional). */
     update({
-        flash, kick, bloomBoost, exposure, streak, ripple, time,
+        flash, kick, bloomBoost, thin, exposure, streak, ripple, time,
     } = {}) {
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (streak !== undefined) this.uStreak.value = streak;
         if (ripple) this.uRipple.value.set(ripple.x, ripple.y, ripple.radius, ripple.strength);

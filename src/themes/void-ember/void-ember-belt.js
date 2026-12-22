@@ -697,7 +697,7 @@ export function createDustRing(u, { detail = 2 } = {}) {
             .toVar();
         If(u.wavesLive.greaterThan(0.5), () => {
             const wave = veWaveLight(u, r);
-            light.addAssign(wave.rgb.mul(1.2).add(u.skyLight.mul(wave.w).mul(0.05)));
+            light.addAssign(wave.rgb.mul(vec3(1.2, 0.72, 0.8)).add(u.skyLight.mul(wave.w).mul(0.05)));
         });
         // Two fine shepherded edges. A back-to-back sends a gold chase down
         // each from opposite directions, a cascade lights successive spokes.
@@ -707,7 +707,7 @@ export function createDustRing(u, { detail = 2 } = {}) {
         const streak = exp(outerEdge.mul(-46.0)).add(exp(innerEdge.mul(-66.0)));
         const ledge = streak.mul(broken.mul(0.88).add(0.12)).mul(0.14);
         const dustGrains = smoothstep(0.61, 0.81, dust).mul(body).mul(gaps);
-        const trace = mix(vec3(1.0, 0.41, 0.095), vec3(0.58, 0.69, 1.0), smoothstep(2.35, 3.52, r));
+        const trace = mix(vec3(1.0, 0.3, 0.05), vec3(0.5, 0.45, 1.0), smoothstep(2.35, 3.52, r));
         const sparks = dustGrains.mul(u.weather.z.mul(0.6).add(0.24)).mul(0.65);
         const glow = light.mul(alpha).add(trace.mul(ledge.add(sparks))).toVar();
         If(u.signal.x.greaterThan(0.003), () => {
@@ -716,12 +716,13 @@ export function createDustRing(u, { detail = 2 } = {}) {
             const chase = dot(vLocal.xz.div(r), axis);
             const twin = exp(outerEdge.mul(-25.0)).mul(chase.mul(0.72).add(1.0))
                 .add(exp(innerEdge.mul(-33.0)).mul(float(1.0).sub(chase.mul(0.72))));
-            glow.addAssign(vec3(1.0, 0.62, 0.18).mul(twin).mul(broken.add(0.33)).mul(u.signal.x.mul(2.6)));
+            glow.addAssign(vec3(1.0, 0.44, 0.07).mul(twin).mul(broken.add(0.33)).mul(u.signal.x.mul(2.6)));
         });
         If(u.signal.y.greaterThan(0.003), () => {
             const sweep = track.mul(7.2).add(r.mul(3.2)).sub(u.weather.w.mul(4.5)).add(clump.y.mul(3.2));
             const comb = smoothstep(0.33, 1.0, sin(sweep)).mul(density).mul(fine.x.add(0.45));
-            glow.addAssign(vec3(0.23, 0.73, 1.0).mul(comb.mul(1.58)).mul(u.signal.y));
+            // (Violet-blue: a cyan comb over dust the star lights gold sums to grey.)
+            glow.addAssign(vec3(0.36, 0.3, 1.0).mul(comb.mul(1.58)).mul(u.signal.y));
         });
         return vec4(glow.mul(u.breath.mul(0.75).add(0.25)), alpha.mul(0.42));
     })();
