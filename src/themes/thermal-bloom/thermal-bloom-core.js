@@ -202,8 +202,8 @@ export const SEASONS = Object.freeze([
         name: 'High Summer',
         ramp: Object.freeze([
             [0.00, '#E4DFD4'], [0.08, '#D6CDBA'], [0.14, '#B3A585'], [0.20, '#8E7A58'],
-            [0.27, '#7E6C46'], [0.33, '#727045'], [0.37, '#6C6C42'], [0.42, '#705040'],
-            [0.47, '#94401E'], [0.55, '#CC6A30'], [0.63, '#E8803A'], [0.70, '#F09C3A'],
+            [0.27, '#9E7952'], [0.33, '#855036'], [0.37, '#83371D'], [0.42, '#972E0D'],
+            [0.47, '#C53C08'], [0.55, '#EE5908'], [0.63, '#FF840B'], [0.70, '#FFAF19'],
             [0.72, '#E9CF2C'], [0.765, '#E9CF2C'], [0.79, '#E8E0A8'], [0.83, '#EDE6CF'],
             [0.87, '#8FD3D0'], [0.90, '#14B3C8'], [0.94, '#1A63A8'], [1.00, '#0B3A8C'],
         ]),
@@ -989,14 +989,14 @@ export const ANCHORS = Object.freeze({
     // (the desktop camera looks 15° down: the horizon stands 18% from the top, a band of sky the
     // steam columns climb into; the heroes stand below it at the distances they had at 18°)
     wide169: Object.freeze({
-        eye: [0.16, 0.44],
+        eye: [0.205, 0.442],
         chalice: [0.88, 0.375],
         sleeper: [0.72, 0.21],
         consort: [0.25, 0.29],
         stairNear: [0.99, 0.97],
     }),
     wide219: Object.freeze({
-        eye: [0.13, 0.44],
+        eye: [0.176, 0.456],
         chalice: [0.80, 0.375],
         sleeper: [0.88, 0.21],
         consort: [0.22, 0.29],
@@ -1004,7 +1004,7 @@ export const ANCHORS = Object.freeze({
     }),
     wide43: Object.freeze({
         // (left of the 16:9 eye: a 4:3 card stands wider on the frame, and the pool must clear it)
-        eye: [0.1, 0.47],
+        eye: [0.166, 0.445],
         chalice: [0.93, 0.385],
         sleeper: [0.70, 0.21],
         consort: [0.24, 0.295],
@@ -1474,6 +1474,12 @@ export function vapourDecode(code) {
 }
 
 // ── The bursts: drops thrown up by the events (thermal-bloom-bursts.js) ────────
+
+/** Bounds shared by the vent histories and the water drawn from them. */
+export const BOILS_MAX = 16;
+export const LADDER_MAX = 10;
+/** Seconds for an older boil-over to thin away under a quick succession of locks. */
+export const BOIL_THIN = 0.8;
 
 /** Bursts live at once (two rows each), their kinds, and how a row packs its code. */
 export const BURST_SLOTS = 24;

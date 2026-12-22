@@ -154,7 +154,7 @@ export function createVapourMarch({
         // The sun on steam: its colour a little softened (droplets scatter every colour alike; at
         // full warmth the bright billows read cream, not white).
         const steamSun = tbSteamSun(u).toVar();
-        const sunSteam = mix(vec3(tbLuma(steamSun)), steamSun, 0.52).toVar();
+        const sunSteam = mix(vec3(tbLuma(steamSun)), steamSun, 0.39).toVar();
         const shade = tbSteamShade(u).toVar();
         // The bow is the sun's light (a moonbow by night).
         const bowSun = tbBowLight(u).toVar();
@@ -415,7 +415,7 @@ export function createVapourMarch({
                                         const far = body(pf, false).env;
                                         // (a strong self-shadow: a plume shows a lit flank and a shade flank)
                                         const tau = near.mul(reach).add(far.mul(reach.mul(1.6)))
-                                            .mul(B.z).mul(SIGMA * 2.8);
+                                            .mul(B.z).mul(SIGMA * 3.25);
                                         const sunT = max(exp(tau.negate()), exp(tau.mul(-0.18)).mul(0.16));
                                         // The light from below: the Iris's water and mats under its dome, the
                                         // body's own colour (a lock's piece, the chain's heat) under the rest:
@@ -423,7 +423,7 @@ export function createVapourMarch({
                                         const rr = length(p.xz.sub(u.irisCentre)).div(IRIS_RADIUS);
                                         const waterMats = smoothstep(0.8, 1.15, rr);
                                         const domeUnder = mix(vec3(0.05, 0.5, 0.62), vec3(0.95, 0.45, 0.14), waterMats)
-                                            .mul(exp(s.h.div(-26.0))).mul(0.85).mul(underLight);
+                                            .mul(exp(s.h.div(-26.0))).mul(1.08).mul(underLight);
                                         const foot = float(1.0).sub(smoothstep(0.0, 0.26, s.f));
                                         const footFall = exp(s.h.div(max(H.mul(0.12), 1.0)).negate()).mul(0.6).add(0.4);
                                         const ownUnder = C.xyz.mul(foot.mul(foot)).mul(footFall);
@@ -450,7 +450,13 @@ export function createVapourMarch({
                                         const bowLight = bow.xyz.mul(bowSun).mul(u.bow).mul(sunT).mul(isSpray)
                                             .mul(0.45)
                                             .mul(smoothstep(0.12, 0.5, dens));
-                                        const col = sunLit.add(amb).add(under).add(shade.mul(0.12)).add(bowLight);
+                                        // The scattering skirt picks up the blue of the sky on the
+                                        // shadowed flank. Keep dense spray cooler than the dry plume.
+                                        const silver = sunT.mul(sunT).mul(0.24).add(0.92);
+                                        const cool = vec3(1).sub(vec3(0.34, 0.14, 0).mul(sunT.oneMinus()));
+                                        const col = sunLit.mul(silver).add(amb.mul(cool)).add(under)
+                                            .add(shade.mul(0.1))
+                                            .add(bowLight);
                                         // (a long step through dense steam would be opaque by itself, and the
                                         // pixel's colour would be whichever billow its jittered first step fell
                                         // in: the march's dither. Capped, a few steps share the pixel.)
@@ -487,7 +493,7 @@ export function createVapourMarch({
                     const tm = tA.add(dm.mul(jitter)).toVar();
                     const mistLight = vec3(0.0).toVar();
                     const mistThrough = float(1.0).toVar();
-                    const drift = vec3(u.windDir.x, 0.0, u.windDir.y).mul(u.windSpeed.mul(t).mul(0.35));
+                    const drift = vec3(u.drift.x, 0.0, u.drift.y).mul(0.96);
                     const sunMist = steamSun.mul(phase.mul(0.9)).add(skyAmb.mul(0.9));
                     Loop(n, () => {
                         const p = eye.add(dir.mul(tm)).toVar();

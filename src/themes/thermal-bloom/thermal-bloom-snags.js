@@ -8,9 +8,8 @@
  * wrap and the sky above; frost feathers the stubs in First Frost and snow caps them in Deep Cold.
  * Still: they are dead.
  *
- * Built once on the CPU (trunk and stubs merged into one geometry a tree, the trees into one),
- * placed by the world from screen anchors (`place(points)`, world [x, y, z, height, lean,
- * heading] each), mirrored with the layout. Not drawn upright (the margins there are slivers).
+ * Three Blender skins, one mesh per tree. Place them from the screen anchors
+ * [x, y, z, height, heading] and mirror the grouping with the layout.
  */
 
 import * as THREE from 'three/webgpu';
@@ -34,77 +33,23 @@ import {
     vec4,
 } from 'three/tsl';
 import {
-    mulberry32, tbAerial, tbBounce, tbCloudShade,
+    tbAerial, tbBounce, tbCloudShade,
 } from './thermal-bloom-tsl.js';
 
-/** A tree's geometry in its own frame (y up from its foot), unit height; `seed` shapes it. */
-function snagGeometry(seed, rings = 18, segments = 10) {
-    const rand = mulberry32(seed);
-    const positions = [];
-    const normals = [];
-    const ups = [];
-    const index = [];
-    /** A tapering tube from p0 (radius r0) to p1 (r1) along a straight axis. */
-    const tube = (p0, p1, r0, r1, nRings, snap = false) => {
-        const axis = new THREE.Vector3().subVectors(p1, p0);
-        const len = axis.length();
-        axis.normalize();
-        const side = Math.abs(axis.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-        const b1 = new THREE.Vector3().crossVectors(axis, side).normalize();
-        const b2 = new THREE.Vector3().crossVectors(axis, b1).normalize();
-        const first = positions.length / 3;
-        for (let j = 0; j <= nRings; j++) {
-            const f = j / nRings;
-            // A snapped top: the last ring is torn at a slant and splintered.
-            const tear = snap && j === nRings ? 1 : 0;
-            const r = r0 + (r1 - r0) * f;
-            for (let i = 0; i <= segments; i++) {
-                const a = (i / segments) * Math.PI * 2;
-                const ca = Math.cos(a);
-                const sa = Math.sin(a);
-                const splinter = tear ? (0.5 + 0.5 * Math.sin(a * 3 + seed)) * len * 0.06 * (rand() * 0.6 + 0.4) : 0;
-                const c = p0.clone().addScaledVector(axis, len * f - (tear ? len * 0.03 * ca : 0) + splinter);
-                const n = b1.clone().multiplyScalar(ca).addScaledVector(b2, sa);
-                positions.push(c.x + n.x * r, c.y + n.y * r, c.z + n.z * r);
-                normals.push(n.x, n.y, n.z);
-                ups.push(p0.y + (c.y - p0.y));
-            }
-        }
-        for (let j = 0; j < nRings; j++) {
-            for (let i = 0; i < segments; i++) {
-                const a = first + j * (segments + 1) + i;
-                const b = a + segments + 1;
-                index.push(a, b, a + 1, a + 1, b, b + 1);
-            }
-        }
-    };
-    // The trunk: a slight bow, tapering from about 2.2 % of its height to a third of that.
-    const lean = (rand() - 0.5) * 0.16;
-    const base = new THREE.Vector3(0, -0.02, 0);
-    const mid = new THREE.Vector3(lean * 0.4, 0.5, lean * 0.25);
-    const top = new THREE.Vector3(lean, 1.0, lean * 0.5);
-    const r0 = 0.03 + rand() * 0.008;
-    const flare = new THREE.Vector3(lean * 0.03, 0.05, lean * 0.015);
-    tube(base, flare, r0 * 1.7, r0, 2);
-    tube(flare, mid, r0, r0 * 0.68, Math.round(rings / 2));
-    tube(mid, top, r0 * 0.68, r0 * 0.3, Math.round(rings / 2), true);
-    // Broken branch stubs, up the upper two thirds, angled up and out, short and snapped.
-    const stubs = 13 + Math.floor(rand() * 6);
-    for (let k = 0; k < stubs; k++) {
-        const h = 0.28 + 0.66 * (k / stubs) + (rand() - 0.5) * 0.05;
-        const at = new THREE.Vector3(lean * h, h, lean * 0.5 * h);
-        const az = rand() * Math.PI * 2;
-        const up = -0.15 + rand() * 0.75;
-        const len = (0.08 + rand() * 0.22) * (1.25 - h * 0.85);
-        const dir = new THREE.Vector3(Math.cos(az), up, Math.sin(az)).normalize();
-        const rr = r0 * (0.22 + rand() * 0.12) * (1.1 - h * 0.5);
-        tube(at, at.clone().addScaledVector(dir, len), rr, rr * 0.35, 2, true);
-    }
+import snagShapes from './thermal-bloom-snags.json';
+
+// scripts/blender/thermal_bloom_snags.py bakes the editable skins as indexed
+// meshes in ten-thousandths of their standing height, Y up.
+function snagGeometry(index) {
+    const [xyz, indices] = snagShapes[index % snagShapes.length];
+    const positions = Float32Array.from(xyz, (v) => v / 10000);
+    const ups = new Float32Array(positions.length / 3);
+    for (let i = 0; i < ups.length; i++) ups[i] = positions[3 * i + 1];
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    geometry.setAttribute('aUp', new THREE.Float32BufferAttribute(ups, 1));
-    geometry.setIndex(index);
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('aUp', new THREE.BufferAttribute(ups, 1));
+    geometry.setIndex(new THREE.Uint16BufferAttribute(indices, 1));
+    geometry.computeVertexNormals();
     return geometry;
 }
 
@@ -130,7 +75,7 @@ export function createSnags(u, tex, count = 3) {
         const grain = texture(tex.noise, grainUV.div(4.0)).z;
         const checks = smoothstep(0.62, 0.8, texture(tex.noise, vec2(P.x.add(P.z).mul(3.2), P.y.mul(0.5)).div(8.0)).w);
         // (darker than the floor: the corner's silhouettes, silvered only where the sun catches)
-        const wood = mix(vec3(0.19, 0.18, 0.16), vec3(0.38, 0.36, 0.33), grain).mul(float(1.0).sub(checks.mul(0.4)));
+        const wood = mix(vec3(0.34, 0.29, 0.24), vec3(0.95, 0.91, 0.82), grain).mul(float(1.0).sub(checks.mul(0.63)));
         // The sinter sock: white silica up the first metre and a half, ragged, wet at the foot.
         const sockTop = float(1.4).add(texture(tex.noise, vec2(P.x.add(P.z).mul(0.7), 0.37)).x.mul(0.6));
         // (metres above the ground it stands on: the trees stand on the near floor, near y = 0)
@@ -144,13 +89,16 @@ export function createSnags(u, tex, count = 3) {
         // Light: the low sun with a wrap (a trunk is round), the sky above, the warm ground below.
         const ndl = dot(N, u.sunDir);
         const lit = clamp(ndl.add(0.2).div(1.2), 0.0, 1.0);
-        const sky = mix(u.haze, u.zenith, 0.55).mul(N.y.mul(0.2).add(0.2));
+        const sky = mix(u.haze, u.zenith, 0.55).mul(N.y.mul(0.2).add(0.34));
         // (silvered where the low sun catches the weathered grain: a warm, bright flank)
         const sheen = smoothstep(0.35, 0.9, ndl).mul(0.35);
-        const col = albedo.mul(u.sunColor.mul(lit.mul(1.15).add(sheen).mul(tbCloudShade(u, P))))
+        const col = albedo.mul(u.sunColor.mul(lit.mul(1.22).add(sheen).mul(tbCloudShade(u, P).mul(0.6).add(0.4))))
             .add(albedo.mul(sky.add(tbBounce(u, N))))
             .toVar();
-        // A wet sheen at the foot (it stands in the runoff).
+        // Exposed cambium catches a warm grazing light on the thin limbs.
+        const silver = smoothstep(0.42, 0.91, abs(dot(N, V)).oneMinus());
+        col.addAssign(u.sunColor.mul(silver).mul(grain.mul(0.28).add(0.09)));
+        // A wet sheen at the foot where the roots stand in the runoff.
         const wetFoot = float(1.0).sub(smoothstep(0.1, 0.6, footY));
         col.mulAssign(float(1.0).sub(wetFoot.mul(0.3)));
         col.addAssign(mix(u.haze, u.zenith, 0.5).mul(wetFoot.mul(abs(dot(N, V)).oneMinus().mul(0.4))));
@@ -165,7 +113,7 @@ export function createSnags(u, tex, count = 3) {
     group.name = 'ThermalBloomSnags';
     const meshes = [];
     for (let i = 0; i < count; i++) {
-        const mesh = new THREE.Mesh(snagGeometry(0x5a9 + i * 977), material);
+        const mesh = new THREE.Mesh(snagGeometry(i), material);
         mesh.name = `ThermalBloomSnag${i}`;
         mesh.frustumCulled = false;
         mesh.matrixAutoUpdate = false;

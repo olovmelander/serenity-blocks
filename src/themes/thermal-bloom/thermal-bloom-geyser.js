@@ -567,14 +567,21 @@ export function* createChaliceSteps(u, tier, tex) {
         const sunT = normalize(u.sunDir.sub(N0.mul(dot(u.sunDir, N0))).add(vec3(1e-4, 0.0, 0.0))).mul(0.12);
         const bead = cellularTri(tex, P, N0, 8.4).toVar();
         const beadSun = cellularTri(tex, P.add(sunT), N0, 8.4);
-        const beadFade = fadeBy(0.7).toVar();
+        const beadFade = fadeBy(1.45).toVar();
         const emboss = bead.w.sub(beadSun.w).mul(beadFade);
-        const pores = smoothstep(0.22, 0.0, bead.x).mul(beadFade);
+        const pores = smoothstep(0.0, 0.26, bead.x).oneMinus().mul(beadFade);
         const knob = cellularTri(tex, P.add(vec3(3.1, 0.0, 1.7)), N0, 16.0);
         const coneTone = mix(vec3(0.8, 0.77, 0.69), vec3(0.62, 0.59, 0.53), smoothstep(0.55, 0.85, knob.z).mul(0.7));
-        albedo.assign(mix(albedo, coneTone, cone.mul(0.9)));
+        // Rust gathers in radial crevices. Scalloped deposits catch on
+        // earlier lips as the vent grows upward.
+        const flute = texture(tex.noise, vec2(ang.mul(4 / TAU), L.y.mul(0.047))).y;
+        const seam = smoothstep(0.56, 0.78, flute.add(knob.w.mul(0.11)));
+        const accretion = sin(L.y.mul(6.7).add(flute.mul(3.2)).add(knob.y.mul(1.5)));
+        const stone = mix(coneTone, vec3(0.34, 0.18, 0.09), seam.mul(0.74))
+            .mul(accretion.mul(0.1).add(0.91));
+        albedo.assign(mix(albedo, stone, cone.mul(0.96)));
         const beadZone = cone.add(splash.mul(0.3)).clamp(0.0, 1.0);
-        albedo.mulAssign(float(1.0).add(emboss.mul(0.7).sub(pores.mul(0.35)).mul(beadZone)));
+        albedo.mulAssign(float(1.0).add(emboss.mul(0.88).sub(pores.mul(0.46)).mul(beadZone)));
         // Spicules round the cone's foot: bright and dark specks, fading to their mean by the pixel.
         const sp = P.xz.div(0.35);
         const spCell = floor(sp);
@@ -638,7 +645,7 @@ export function* createChaliceSteps(u, tier, tex) {
 
         // ── Light: the knobs tilt the cone's normal; the foot takes the basin's flat light ──
         const radial = vec3(L.x, 0.0, L.z).div(max(r, 1e-3));
-        const tilt = knob.w.sub(0.5).mul(0.6).mul(cone).add(mott.sub(0.5).mul(0.25).mul(onMound).mul(fadeBy(4.0)));
+        const tilt = knob.w.sub(0.5).mul(0.87).mul(cone).add(mott.sub(0.5).mul(0.25).mul(onMound).mul(fadeBy(4.0)));
         // (the chute is lit nearly as the Stair's head it runs into, so no bright band crowns it)
         const flatten = max(footW.mul(0.8), chute.mul(0.7));
         const Ntilt = normalize(mix(N0.add(radial.mul(tilt)), vec3(0.0, 1.0, 0.0), flatten));
@@ -665,9 +672,15 @@ export function* createChaliceSteps(u, tier, tex) {
         // stays under the bloom's knee, §3.3)
         const sunK = mix(mix(float(1.25), float(1.45), footW), float(1.0), cone);
         const bounce = tbBounce(u, N).mul(float(1.0).sub(footW));
-        const light = u.sunColor.mul(lit.mul(sunK).mul(SURFACE_SUN).mul(shadowT).mul(cloudT)).add(skyAmb.mul(shadowT.mul(0.4).add(0.6))).add(bounce);
+        const light = u.sunColor.mul(lit.mul(sunK).mul(SURFACE_SUN).mul(shadowT).mul(cloudT))
+            .add(skyAmb.mul(shadowT.mul(0.4).add(0.6))).add(bounce);
         const col = albedo.mul(light)
             .toVar();
+        const sulphur = smoothstep(C.lip, C.lip + 1.2, rc).oneMinus().mul(cone);
+        const roil = sin(rc.mul(7).sub(u.weather.w.mul(3.2)).add(streakN.mul(11)));
+        const foam = smoothstep(0.46, 0.96, roil).mul(smoothstep(0.5, 0.75, streakN));
+        const pool = mix(vec3(0.02, 0.24, 0.38), vec3(0.53, 0.87, 0.92), foam);
+        col.addAssign(pool.mul(sulphur).mul(u.glow.add(0.32)));
         // Wet sinter: a faint sky sheen where the view grazes.
         const fres = pow(float(1.0).sub(clamp(dot(N, V), 0.0, 1.0)), 4.0);
         col.addAssign(mix(u.haze, u.zenith, 0.5).mul(fres.mul(wet).mul(0.35)));
@@ -1131,7 +1144,12 @@ export function createColumns(u, tier, tex) {
         const shade = mix(shadeBlue, pearl.mul(0.72), steamy.mul(0.45));
         // Sheets and streaks of water inside the column: darker where it is thin, a little
         // brighter where the streak is dense (texture inside the white, not a flat fill).
-        const body = mix(shade, pearl, lit).mul(streak.mul(0.24).add(0.88)).toVar();
+        const body = mix(shade.mul(vec3(0.57, 0.78, 1.0)), pearl, lit).mul(streak.mul(0.54).add(0.69)).toVar();
+        // Keep a blue core against the backlit veil. Sun catches narrow
+        // rising strands and the fringes that peel away into spray.
+        const filament = smoothstep(0.51, 0.75, streak.add(fine.mul(0.12)));
+        const glass = mix(vec3(0.06, 0.52, 0.76), vec3(1.2, 1.36, 1.5), filament);
+        body.mulAssign(mix(vec3(1), glass, isWater.mul(0.82)));
         // Thin water (the dome's skin, the overflow) shows the pool's milky turquoise.
         const thinWater = domeF.mul(isWater).mul(float(1.0).sub(core)).mul(0.7).add(surgeF.mul(isCollar).mul(0.6));
         body.mulAssign(mix(vec3(1.0), vec3(0.62, 0.86, 0.88), thinWater));
