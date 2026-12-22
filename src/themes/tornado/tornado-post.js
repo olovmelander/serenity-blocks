@@ -44,6 +44,7 @@ import {
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { tnHash21, tnLuma, tnMax3 } from './tornado-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -108,6 +109,11 @@ const stormFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.6, 8.0, peak).mul(0.82));
 }).setLayout({ name: 'tn_stormFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the storm light's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.62, deepen: 0.45, pure: 0.1, body: 0.3,
+});
+
 export class TornadoPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -132,6 +138,7 @@ export class TornadoPost {
         this.uFlash = uniform(0); // lightning at the lens, 0..1.5
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** The shock ripple: (centre x, centre y in UV, radius in screen heights, strength 0..1). */
         this.uRipple = uniform(new THREE.Vector4(0.5, 0.5, 0, 0));
 
@@ -225,7 +232,7 @@ export class TornadoPost {
             // ── Bloom ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
-                const B = vec3(this.bloomNode.getTextureNode().sample(st).rgb);
+                const B = thinGlow(vec3(this.bloomNode.getTextureNode().sample(st).rgb), this.uThin);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
             }
@@ -234,7 +241,14 @@ export class TornadoPost {
             // ── Exposure, the flash's veil, tone map, grade ──
             const veil = vec3(0.66, 0.72, 1.0).mul(this.uFlash.mul(0.016)).mul(float(1.0).sub(calm.mul(0.85)));
             const X = H.mul(this.uExposure).add(veil);
-            const T = stormFilmic(X).toVar();
+            const T = keepColour(
+                stormFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = tnLuma(T).toVar();
             // Slate, slightly lifted shadows under warm lights: the storm is never a flat black.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -245,7 +259,7 @@ export class TornadoPost {
             // open even on the night palette and leave hot cores untouched.
             const toe = smoothstep(0.012, 0.19, L).mul(smoothstep(0.19, 0.65, L).oneMinus());
             T.mulAssign(vec3(0.8, 0.88, 1.02).sub(1.0).mul(toe).add(1.0));
-            T.assign(mix(vec3(tnLuma(T)), T, 1.15));
+            T.assign(mix(vec3(tnLuma(T)), T, 1.22));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.1, length(cv.mul(1.5)));
@@ -284,11 +298,12 @@ export class TornadoPost {
 
     /** Per-frame values (all optional). */
     update({
-        flash, kick, bloomBoost, exposure, ripple, time,
+        flash, kick, bloomBoost, thin, exposure, ripple, time,
     } = {}) {
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (ripple) this.uRipple.value.set(ripple.x, ripple.y, ripple.radius, ripple.strength);
         if (time !== undefined) this.uTime.value = time;

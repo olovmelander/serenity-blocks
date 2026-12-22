@@ -495,7 +495,7 @@ export function createLandMaterial(u, t) {
         // Grain laid over shows its paler sides.
         const isGrain = float(1.0).sub(track).mul(float(1.0).sub(belt)).mul(float(1.0).sub(forest))
             .toVar();
-        albedo.assign(mix(albedo, albedo.mul(1.32).add(vec3(0.05, 0.045, 0.03)), laid.mul(0.42).mul(isGrain)));
+        albedo.assign(mix(albedo, albedo.mul(1.36).add(vec3(0.05, 0.036, 0.012)), laid.mul(0.42).mul(isGrain)));
 
         // ── The vale's meadow along the brook ──
         const valeMeadow = smoothstep(3.6, 1.8, P.y).mul(isGrain);
@@ -548,7 +548,7 @@ export function createLandMaterial(u, t) {
         col.addAssign(albedo.mul(u.sun).mul(ahead).mul(lit.sunlit).mul(isGrain)
             .mul(0.42));
         // A gust's sheen catches the sky a little.
-        col.addAssign(u.fill.mul(laid).mul(isGrain).mul(0.1));
+        col.addAssign(u.fill.mul(vec3(1.0, 0.84, 0.6)).mul(laid).mul(isGrain).mul(0.1));
         // A clear's trail carries its rows' colour as chaff glinting in the lane.
         col.addAssign(trails.tint.mul(0.55).mul(lit.sunlit.mul(0.7).add(0.3)).mul(isGrain));
         // Four lines: the light's front runs out of the gate over the fields toward the eye.

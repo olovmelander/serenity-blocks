@@ -92,7 +92,7 @@ export function createStar(u, { detail = 3, spikes = true } = {}) {
     const ramp = (T) => {
         const a = mix(u.starDeep, u.starMid, smoothstep(0.0, 0.44, T));
         const b = mix(a, u.starHot, smoothstep(0.38, 0.8, T));
-        const c = mix(b, vec3(1.0, 0.97, 0.92), smoothstep(0.78, 1.2, T));
+        const c = mix(b, mix(u.starHot, vec3(1.0, 0.97, 0.92), 0.3), smoothstep(0.78, 1.2, T));
         return mix(c, vec3(...BLUEWHITE), smoothstep(1.15, 1.7, T));
     };
 
@@ -308,7 +308,7 @@ export function createStar(u, { detail = 3, spikes = true } = {}) {
             // near the end every one of them.
             const crack = float(1.0).sub(smoothstep(0.0, 0.09, wall));
             const open = smoothstep(0.42, 0.6, cells.b).add(u.fissure.mul(0.5));
-            surface.addAssign(vec3(1.0, 0.95, 0.85).mul(crack.mul(open)).mul(u.fissure).mul(3.6));
+            surface.addAssign(mix(u.starHot, vec3(1.0, 0.95, 0.85), 0.25).mul(crack.mul(open)).mul(u.fissure).mul(3.2));
             // Limb darkening: the disc falls off toward its edge as a real photosphere does.
             surface.mulAssign(mix(float(1.0), mu.pow(0.9), 0.82));
 
@@ -351,7 +351,7 @@ export function createStar(u, { detail = 3, spikes = true } = {}) {
         const fade = float(1.0).sub(smoothstep(STAR.quad * 0.7, STAR.quad * 0.99, dist)).toVar();
         const glare = float(1.0).div(float(1.0).add(dist.mul(dist).mul(0.55)));
         const lens = vec3(0.0).toVar();
-        lens.addAssign(mix(u.starHot, vec3(1.0), 0.4).mul(glare).mul(u.glare.x).mul(0.22));
+        lens.addAssign(mix(u.starHot, u.corona, 0.6).mul(glare).mul(u.glare.x).mul(0.22));
         if (spikes) {
             const spike = float(0.0).toVar();
             for (let k = 0; k < 3; k++) {
@@ -361,7 +361,7 @@ export function createStar(u, { detail = 3, spikes = true } = {}) {
                 // Each spike narrows and dies along its length: a flare of the lens, not a ruled line.
                 spike.addAssign(exp(across.mul(along.mul(1.6).add(22.0)).negate()).mul(exp(along.mul(-0.95))));
             }
-            lens.addAssign(mix(u.starHot, vec3(1.0), 0.65).mul(spike).mul(u.glare.y));
+            lens.addAssign(mix(u.starHot, vec3(1.0), 0.2).mul(spike).mul(u.glare.y));
         }
         // The lens flares round the star, not across its face.
         out.addAssign(lens.mul(fade).mul(float(1.0).sub(cover.mul(0.9))));

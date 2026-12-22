@@ -49,6 +49,7 @@ import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { gxHash21, gxLuma, gxMax3 } from './galaxy-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 
 /**
  * Per-tier look. `bloom: false` builds no BloomNode (and so no rays). `rays` is a tap count
@@ -109,6 +110,11 @@ const starFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(2.4, 12.0, peak).mul(0.69));
 }).setLayout({ name: 'gx_starFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the arms' and the core's own hue survives the curve in a surge (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 1.2, pure: 0.2, body: 0.4,
+});
+
 export class GalaxyPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -138,6 +144,7 @@ export class GalaxyPost {
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uRays = uniform(0.1); // core rays, 0..1.5
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** The space ripple: (radius in screen heights, strength 0..1). */
         this.uRipple = uniform(new THREE.Vector2(0, 0));
 
@@ -233,7 +240,7 @@ export class GalaxyPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 if (rayTaps > 0) {
                     // The bloom dragged out of the nucleus: its light, streaming.
@@ -258,7 +265,14 @@ export class GalaxyPost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
-            const T = starFilmic(X).toVar();
+            const T = keepColour(
+                starFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = gxLuma(T);
             // Cool, slightly lifted shadows (the void is never a flat black); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.28, L));
@@ -302,12 +316,13 @@ export class GalaxyPost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, flash, kick, bloomBoost, exposure, rays, ripple, time,
+        heart, flash, kick, bloomBoost, thin, exposure, rays, ripple, time,
     } = {}) {
         if (heart) this.uHeart.value.set(heart.x, heart.y);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (rays !== undefined) this.uRays.value = rays;
         if (ripple) this.uRipple.value.set(ripple.radius, ripple.strength);

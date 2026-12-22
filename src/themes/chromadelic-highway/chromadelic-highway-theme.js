@@ -2201,11 +2201,14 @@ export default class ChromadelicHighwayTheme extends BaseTheme {
 
         if (this.postProcessing) {
             const pp = this._postParams || (this._postParams = {
-                time: 0, dip: 0, bloomBoost: 0, warpRush: 0,
+                time: 0, dip: 0, bloomBoost: 0, thin: 0, warpRush: 0,
             });
             pp.time = this.time;
             pp.dip = this.world.fx.dip;
             pp.bloomBoost = Math.min(1, this.bloomBoost);
+            // The bloom's faint veil clears as play heats: space stays black between the arches.
+            const heat = this.world?.heat;
+            pp.thin = heat ? heat.level * 0.09 + heat.fever * 0.11 : 0;
             pp.warpRush = this.world.fx.warpRush ?? 0;
             this.postProcessing.update(pp);
         }

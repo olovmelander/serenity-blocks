@@ -106,6 +106,9 @@ const SQUEEZE = 0.05;
 /** How briskly the kin follow their anchor across the sea (rad/s of a critically damped follow). */
 const KIN_DRIFT = 0.8;
 const WHITE = Object.freeze([1, 1, 1]);
+/** Dreamfire as the water carries it (rings, the crater): a deep gold. As pale as in the air it lay on
+ * the violet sea as cream. */
+const SEAFIRE = Object.freeze([1.0, 0.58, 0.22]);
 /**
  * A packet that leaves the same place (within FOLD_REACH metres) less than FOLD_GAP seconds after
  * another joins it: a burst of clears from one board swells one packet instead of filling the
@@ -549,7 +552,7 @@ export class FluidChoreography {
         this._kinFlare.hit(1, this.time + hold);
         for (let i = 0; i < this.kinSpots.length; i += 1) {
             const [x, z] = this.kinSpots[i];
-            this._ring(x, z, 0.16 - i * 0.03, 15, DREAMFIRE, hold + 0.08 + i * 0.13);
+            this._ring(x, z, 0.16 - i * 0.03, 15, SEAFIRE, hold + 0.08 + i * 0.13);
         }
         this._strike(0, 0.15, 0.25, hold);
         this.notify?.('answer', hold);
@@ -793,8 +796,8 @@ export class FluidChoreography {
             return;
         }
         const [x, z] = p.at;
-        this._ring(x, z, 0.26, 40, DREAMFIRE, HUSH_HOLD);
-        this._ring(x, z, 0.16, 30, DREAMFIRE, HUSH_HOLD + 0.3);
+        this._ring(x, z, 0.26, 40, SEAFIRE, HUSH_HOLD);
+        this._ring(x, z, 0.16, 30, SEAFIRE, HUSH_HOLD + 0.3);
         this.surge = Math.min(1.3, this.surge + 0.45);
         this._strike(0.4, 0.5, 0.3, HUSH_HOLD);
         this._burst('splash', x, 0.2, z, DREAMFIRE, 2.4);
@@ -978,11 +981,18 @@ export class FluidChoreography {
         const { stem } = this;
 
         // the body's colour: pale glass leaning to the palette's third ink, plus what it was fed
-        const base = mix3(this._tmp, palette.inkC, WHITE, 0.3);
+        // (less of the white in the heat of play: lit up, pale glass is milk)
+        const milk = 0.3 - 0.14 * Math.min(1, this.heat.level * 0.5 + this.heat.fever);
+        const base = mix3(this._tmp, palette.inkC, WHITE, milk);
         const fedMix = clamp01(this.fedAmount * 0.75);
         this.heroTint[0] = lerp(base[0], this.fed[0], fedMix);
         this.heroTint[1] = lerp(base[1], this.fed[1], fedMix);
         this.heroTint[2] = lerp(base[2], this.fed[2], fedMix);
+        // Fed on every colour of a cascade it would be the grey of them all: in the heat of play half
+        // of what is grey in it is taken out again, and it stays a drop of colour.
+        const top = Math.max(...this.heroTint);
+        const grey = Math.min(...this.heroTint) * 0.5 * Math.min(1, this.heat.level * 0.5 + this.heat.fever);
+        for (let i = 0; i < 3; i += 1) this.heroTint[i] = (this.heroTint[i] - grey) * (top / Math.max(top - grey, 1e-3));
 
         // beads climbing the thread (a clear's light, or the sea's slow feeding at rest)
         const idle = Math.floor((time + 3.1) / 8.5);
@@ -1154,7 +1164,7 @@ export class FluidChoreography {
             const oy = Math.sin(a) * orbit * Math.sin(tilt) * 0.62;
             const oz = Math.sin(a) * orbit * Math.cos(tilt) * 0.55;
             const hue = [palette.inkA, palette.inkB, palette.sun][j % 3];
-            const c = mix3([0, 0, 0], hue, WHITE, 0.3);
+            const c = mix3([0, 0, 0], hue, WHITE, 0.14);
             const sr = (0.42 + (j % 4) * 0.08) * scale * grow;
             // (a little light of their own: with much they were lamps, flat discs of pastel, not drops)
             this._put(GROUP_HERO, cx + ox, cy + oy, cz + oz, sr, c, 0.2 + this.charge * 0.22 + fever * 0.25);
@@ -1252,9 +1262,9 @@ export class FluidChoreography {
         this._strike(1, 1 + boost * 0.2, 0.7);
         this.prism.t0 = this.time;
         this.prism.on = true;
-        this._ring(x, z, 0.34, 46, fire);
-        this._ring(x, z, 0.2, 34, fire, 0.35);
-        if (boost > 0) this._ring(x, z, 0.24, 52, fire, 0.7);
+        this._ring(x, z, 0.34, 46, SEAFIRE);
+        this._ring(x, z, 0.2, 34, SEAFIRE, 0.35);
+        if (boost > 0) this._ring(x, z, 0.24, 52, SEAFIRE, 0.7);
         this._wave(x, z, 4, 1.5 + boost * 0.3, 0, { major: true });
         this._burst('crown', x, 0.2, z, fire, R);
         if (!this.reducedMotion) {
@@ -1279,7 +1289,7 @@ export class FluidChoreography {
         }
         this.notify?.('impact', x, z, boost);
         // the crater glows in dreamfire under the crown, and lets go as the Drop comes up
-        this._stain(x, z, 1.3, fire);
+        this._stain(x, z, 1.3, SEAFIRE);
         const glow = this.dyePool.find((s) => s.active && s.x === x && s.z === z);
         if (glow) glow.releaseAt = this.time + 1.7;
         // everything the sea was holding goes up with it

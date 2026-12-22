@@ -339,6 +339,7 @@ export function create({
                 + fx.bloomPunch * BLOOM_REACTION.punch * flashScale();
             dyn.baseExposure = profile.exposure;
             dyn.exposureDip = fx.exposureDip;
+            dyn.thin = (fx.stageHeat || 0) * 0.05;
             dyn.baseChromatic = profile.chromaticStrength;
             dyn.chromaticBoost = fx.comboPulse * 0.002 + fx.chromaPunch;
             dyn.baseVignette = profile.vignetteDarkness;

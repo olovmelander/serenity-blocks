@@ -104,7 +104,7 @@ export function createRing(u, { outer = true } = {}) {
         const dusty = float(0.25).add(grain.r.mul(1.2)).mul(band.mul(0.3).add(line));
         const pearls = exp(f.mul(f).mul(-90.0)).mul(exp(off.mul(off).mul(-6.0))).mul(grain.a.mul(1.4).add(0.3));
         const gas = mix(u.gasC, u.rim, grain.g).mul(dusty.add(pearls.mul(1.6))).mul(u.ring.x).mul(0.2);
-        const flare = mix(u.rim, vec3(1.0), 0.35).mul(band).mul(u.ring.y).mul(float(0.6).add(grain.b));
+        const flare = mix(u.rim, vec3(1.0), 0.08).mul(band).mul(u.ring.y).mul(float(0.6).add(grain.b));
         // The current carried by each hot bead thins out on the way to its neighbours.
         // Both strands meet at the bead and return to zero at either end of its segment.
         const arc = sin(f.mul(TAU)).mul(0.86);

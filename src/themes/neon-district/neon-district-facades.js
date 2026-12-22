@@ -58,6 +58,7 @@ import {
     ndHash11,
     ndHash21,
     ndHash23,
+    ndHeated,
     ndLockLight,
     ndWrapZ,
 } from './neon-district-tsl.js';
@@ -311,7 +312,7 @@ export function createFacades(u, boxes, opts = {}) {
         const neonEdge = exp(max(edgeDist, 0.0).mul(-2.2)).mul(trimOn);
         const sillLight = exp(f.y.mul(-6.0)).mul(ledOn).mul(inFloors);
         wall.addAssign(bank.mul(neonEdge.mul(0.13).add(sillLight.mul(0.08))).mul(detail));
-        const trimCol = mix(accent, vec3(1.0, 0.78, 0.3), u.heat.mul(0.65));
+        const trimCol = ndHeated(accent, u.heat.mul(0.75));
         const trimLight = trimCol.mul(trim).mul(u.neon).mul(2.6)
             .add(trimCol.mul(trim).mul(pulse).mul(3.0));
 

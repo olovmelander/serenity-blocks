@@ -46,6 +46,7 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { awHash21, awLuma, awMax3 } from './astral-weave-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 
 /** Per-tier look. `bloom: false` builds no BloomNode. */
 export const POST_LOOK = Object.freeze({
@@ -92,6 +93,11 @@ const silkFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.3, 6.0, peak).mul(0.82));
 }).setLayout({ name: 'aw_silkFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the threads' own hue survives the curve when the weave runs hot (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 2, pure: 0.1, body: 0.7,
+});
+
 export class AstralWeavePost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -118,6 +124,7 @@ export class AstralWeavePost {
         this.uFlash = uniform(0); // event flash (a lift), 0..1
         this.uKick = uniform(0); // impact, 0..1: the radial fringe
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
 
         this.calmRects = Array.from({ length: CALM_RECTS_MAX }, () => new THREE.Vector4(0, 0, 0, 0));
         this.uCalm = this.calmRects.map((v) => uniform(v));
@@ -193,7 +200,7 @@ export class AstralWeavePost {
             let B = vec3(0.0);
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                B = vec3(bt.sample(st).rgb).mul(float(1.0).add(this.uBloomBoost.mul(0.5)))
+                B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).mul(float(1.0).add(this.uBloomBoost.mul(0.5)))
                     .mul(float(1.0).sub(calm.mul(0.93)));
                 // The weave's light scatters in the gas: the bloom is a glow in empty space and
                 // lights the nebula where the nebula is, so cusps, fronts and the iris light the sky.
@@ -203,7 +210,14 @@ export class AstralWeavePost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.2)));
-            const T = silkFilmic(X).toVar();
+            const T = keepColour(
+                silkFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = awLuma(T);
             // Indigo shadows; the lights are left alone (the threads carry their own hues).
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -244,12 +258,13 @@ export class AstralWeavePost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, flash, kick, bloomBoost, exposure,
+        heart, flash, kick, bloomBoost, thin, exposure,
     } = {}) {
         if (heart) this.uHeart.value.set(heart.x, heart.y);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
     }
 

@@ -695,14 +695,23 @@ export const wAurora = (u, dir, { count = 3, fine = true, tint = null } = {}) =>
         // ...and its top the deep red of the highest air, when it burns hard.
         const red = smoothstep(1.3, 3.2, climbed).mul(smoothstep(0.6, 1.5, E)).mul(u.form2.z);
         const colour = mix(mix(tinted.rgb, u.crown, smoothstep(0.18, 1.65, climbed)), vec3(1.0, 0.1, 0.2), red)
-            .add(vec3(1.0, 0.3, 0.62).mul(hem.mul(0.9)));
+            .toVar();
+        // (It takes the green's place: laid on top of it, rose and green add up to white. And it
+        // goes there by way of violet, blue first and red last: straight across is yellow.)
+        const rose = hem.mul(0.66).toVar();
+        colour.assign(mix(colour, vec3(1.0, 0.22, 0.78), vec3(rose.mul(rose).mul(1.35), rose, min(rose.mul(1.5), 1.0))));
         // It sinks into the haze at its ends and is lost behind the fells.
         const fade = smoothstep(0.012, 0.085, dir.y).mul(exp(t.mul(-1 / 1700)));
         sum = sum.add(colour.mul(body.mul(bright).mul(E).mul(c.gain).mul(fade)
             .mul(edgeOn)));
     }
     // The brightest folds saturate toward their own colour, never to white.
-    const lit = sum.mul(lift);
+    // (Sheets of green, violet and rose standing behind one another add up to grey: as the fires
+    // grow, half of what the three channels share is taken out again, at the brightness they had.)
+    const all = sum.mul(lift).toVar();
+    const most = wMax3(all).toVar();
+    const shared = min(all.x, min(all.y, all.z)).mul(u.power.mul(0.25).add(0.4)).toVar();
+    const lit = all.sub(shared).mul(most.div(max(most.sub(shared), 1e-5))).toVar();
     return lit.div(wMax3(lit).div(2.3).add(1.0)).mul(u.breath);
 };
 

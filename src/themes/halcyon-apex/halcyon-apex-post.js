@@ -43,6 +43,7 @@ import {
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import {
     haHash21, haLimitLight, haLuma, haMax3,
 } from './halcyon-apex-tsl.js';
@@ -108,6 +109,11 @@ const dawnFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(3.2, 11.0, peak).mul(0.68));
 }).setLayout({ name: 'ha_dawnFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the crystals' and the dawn's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.3, pure: 0.12, body: 0.4,
+});
+
 export class HalcyonApexPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -135,6 +141,7 @@ export class HalcyonApexPost {
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uShafts = uniform(0.3); // sun shafts, 0..1.5
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
 
         this.calmRects = Array.from({ length: CALM_RECTS_MAX }, () => new THREE.Vector4(0, 0, 0, 0));
         this.uCalm = this.calmRects.map((v) => uniform(v));
@@ -210,7 +217,7 @@ export class HalcyonApexPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).toVar();
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 if (shaftTaps > 0) {
                     // The bloom dragged out of the sun: its light, streaming.
@@ -233,7 +240,14 @@ export class HalcyonApexPost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.14).mul(calm.oneMinus())));
-            const T = dawnFilmic(X).toVar();
+            const T = keepColour(
+                dawnFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = haLuma(T);
             // Cool, slightly lifted shadows and warm lights (dawn air in the lens).
             const lo = float(1.0).sub(smoothstep(0.0, 0.34, L));
@@ -281,12 +295,13 @@ export class HalcyonApexPost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, flash, kick, bloomBoost, exposure, shafts, time,
+        heart, flash, kick, bloomBoost, thin, exposure, shafts, time,
     } = {}) {
         if (heart) this.uHeart.value.set(heart.x, heart.y);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost * flashScale();
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) {
             this.uExposure.value = exposure;
             // Bloom sees scene-linear pixels before the iris. Select the same displayed

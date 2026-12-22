@@ -47,6 +47,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import {
     tbFilmic, tbHash21, tbLuma, tbMax3, tbRoundBoxSdf,
 } from './thermal-bloom-tsl.js';
@@ -156,6 +157,11 @@ export const CALM_RECTS_MAX = 5;
 /** Shimmer ellipses (the Iris's and the Chalice vent's, projected). */
 export const SHIMMER_MAX = 2;
 
+/** How much of the pools' and the hour's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.2, pure: 0.1, body: 0.4,
+});
+
 export class ThermalBloomPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -181,6 +187,7 @@ export class ThermalBloomPost {
         this.uSat = uniform(1);
         this.uVivid = uniform(1);
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         // The season's grade (linear rgb), written by the world each frame.
         this.uGradeShadow = uniform(new THREE.Vector3(0.012, 0.03, 0.06));
         this.uGradeLight = uniform(new THREE.Vector3(1.0, 0.93, 0.84));
@@ -297,14 +304,21 @@ export class ThermalBloomPost {
             // ── Bloom ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
-                const B = vec3(this.bloomNode.getTextureNode().sample(st).rgb);
+                const B = thinGlow(vec3(this.bloomNode.getTextureNode().sample(st).rgb), this.uThin);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))).mul(float(1.0).sub(calm.mul(0.85))));
             }
             const H = S.add(glare);
 
             // ── Exposure, tone map, grade, vivid ──
             const X = H.mul(this.uExposure.mul(this.uIris)).toVar();
-            const T = tbFilmic(X).toVar();
+            const T = keepColour(
+                tbFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L0 = max(tbLuma(T), 1e-5);
             const Lt = mix(L0, L0.mul(L0).mul(1.0 + TOE).div(L0.add(TOE)), TOE_MIX);
             T.mulAssign(Lt.div(L0));
@@ -355,7 +369,7 @@ export class ThermalBloomPost {
 
     /** Per-frame values (all optional). `gradeShadow` and `gradeLight` are linear rgb triples. */
     update({
-        exposure, iris, sat, vivid, bloomBoost, time, gradeShadow, gradeLight, shimmer,
+        exposure, iris, sat, vivid, bloomBoost, thin, time, gradeShadow, gradeLight, shimmer,
     } = {}) {
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (iris !== undefined) this.uIris.value = iris;
@@ -367,6 +381,7 @@ export class ThermalBloomPost {
         if (sat !== undefined) this.uSat.value = sat;
         if (vivid !== undefined) this.uVivid.value = Math.max(1, Math.min(VIVID_MAX, vivid));
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (time !== undefined) this.uTime.value = time;
         if (gradeShadow) this.uGradeShadow.value.set(gradeShadow[0], gradeShadow[1], gradeShadow[2]);
         if (gradeLight) this.uGradeLight.value.set(gradeLight[0], gradeLight[1], gradeLight[2]);

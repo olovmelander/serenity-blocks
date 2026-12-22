@@ -241,7 +241,8 @@ export function createWater(u, opts = {}) {
         const sunOnBed = mix(u.sun, vec3(haLuma(u.sun)), 0.45).mul(lit).mul(net.mul(1.5).add(0.42)).mul(shallowK.mul(0.75).add(0.25))
             .mul(0.31);
         // A ring is the piece's colour running through the net of light; a clear floods it.
-        const eventBed = ring.mul(net.mul(1.1).add(0.18)).add(clear.rgb.mul(net.mul(0.68).add(0.13)))
+        const flood = clear.rgb.mul(net.mul(0.68).add(0.13)).toVar();
+        const eventBed = ring.mul(net.mul(1.1).add(0.18)).add(flood)
             .add(u.ley.mul(min(wake, 1.4).add(clear.w)).mul(net.mul(0.16).add(0.025)));
         const bed = sand.mul(sunOnBed.add(haSkyLight(u, vec3(0.0, 1.0, 0.0)).mul(0.55))).add(sand.mul(eventBed));
         // What the water takes from the light on its way, and what it gives back.
@@ -250,7 +251,9 @@ export function createWater(u, opts = {}) {
             .mul(haSkyLight(u, vec3(0.0, 1.0, 0.0)).g.mul(1.5).add(0.25));
         const murk = float(1.0).sub(exp(path.mul(-0.26)));
         const under = mix(bed.mul(absorb).mul(mix(vec3(1.0), u.shallow.mul(1.5).add(0.25), 0.5)), body, murk)
-            .mul(exp(dist.mul(-0.0016)).mul(0.5).add(0.5));
+            .mul(exp(dist.mul(-0.0016)).mul(0.5).add(0.5)).toVar();
+        // (The water takes the red first, and a gold clear came up olive: its red is given back.)
+        under.addAssign(vec3(1.0, 0.26, 0.0).mul(flood.x).mul(float(1.0).sub(absorb.x)).mul(0.95));
 
         const col = mix(under.mul(vec3(0.67, 0.85, 0.96)), mirror.mul(vec3(0.78, 0.87, 0.98)), fres).toVar();
 

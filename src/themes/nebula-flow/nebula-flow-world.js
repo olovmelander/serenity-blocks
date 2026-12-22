@@ -1607,7 +1607,7 @@ export class NebulaFlowWorld {
         const k = approach(target > this.vortex ? 1.5 : 0.7, dt);
         this.vortex += (target - this.vortex) * k;
         // its glow holds while the chain lives (each step adds to it), burning brighter with the heat
-        this.vortexGlow = Math.min(0.32, this.vortex * 0.09) * (1 + warm * 0.3 + fever * 0.7) + swell.glow.valueAt(t);
+        this.vortexGlow = Math.min(0.32, this.vortex * 0.09) * (1 + warm * 0.15 + fever * 0.25) + swell.glow.valueAt(t);
         // each arm eases to the colour its step was in, and the arms turn with the whirl
         const ease = dt === 0 ? 0 : approach(2.5, dt);
         for (let a = 0; a < VORTEX_ARMS; a += 1) {
@@ -1627,7 +1627,7 @@ export class NebulaFlowWorld {
         // and the chain only (a brighter cluster turns the cavity pale: the heat is spent in colour)
         const boil = 1 + breathOut * 0.5 + warm * 0.35 + fever * 0.35;
         this.flow += dt * FLOW_REST * flowForCombo(this.combo) * boil * calm * W.flow * (1 - dusk * 0.4);
-        this.shine = (1 + breathOut * 0.3 + Math.min(0.3, this.vortex * 0.045)) * W.shine * (1 + 0.3 * flareK)
+        this.shine = (1 + breathOut * 0.12 + Math.min(0.1, this.vortex * 0.015)) * W.shine * (1 + 0.3 * flareK)
             * (1 - dusk * 0.68);
         // the stars a chain keeps in the dust burn brighter clear by clear, and blaze in a fever
         this.emberGain = 1 + kindle * 0.5 + warm * 0.35 + fever * 0.45;
@@ -1649,7 +1649,7 @@ export class NebulaFlowWorld {
         );
         u.shine.value = this.shine;
         // the pillars' rims burn (ionization fronts) and boil hotter with the heat
-        u.burn.value = ((1 + warm * 0.35 + fever * 0.4 + kindle * 0.08) * W.burn + flareK * 0.25) * (1 - dusk * 0.72);
+        u.burn.value = ((1 + warm * 0.08 + fever * 0.1 + kindle * 0.04) * W.burn + flareK * 0.25) * (1 - dusk * 0.72);
         u.streamers.value = W.streamers * (1 + flareK * 0.4) * (1 - dusk * 0.5);
         u.lanes.value = W.lanes;
         u.embers.value = W.embers * (1 + dusk * 1.6);
@@ -1705,15 +1705,15 @@ export class NebulaFlowWorld {
         // the fringe rides on the surge's punch: under rapid locks it holds a floor, never flickers
         post.kick = this.reducedMotion ? 0 : this.kick + heat.punch * 0.18;
         // the bloom's swell is a frame-wide brightening: Reduce flashing holds it back (ADR-0021);
-        // the heat adds only a little (the gas's own emission carries the build, not a haze)
-        post.bloomBoost = swell.bloom.valueAt(t) * flashScale() + this.vortexGlow * 0.1 + warm * 0.03 + fever * 0.05;
+        // the heat adds none (the gas's own emission carries the build, not a haze)
+        post.bloomBoost = swell.bloom.valueAt(t) * 0.4 * flashScale() + this.vortexGlow * 0.1;
         // the iris closes for a flash, and a little with the heat: the gas dims a touch while every
         // light the play sends (fronts, the stars, the vortex's arms, the blades) is lifted by the
         // iris, so the build reads in colour and the deep stays deep
-        post.exposure = 1 / (1 + this.flash * flashScale() * 0.35) - warm * 0.06 - fever * 0.12;
+        post.exposure = 1 / (1 + this.flash * flashScale() * 0.35) - warm * 0.12 - fever * 0.24;
         // the cluster's shafts thicken with its breath, the chain, the heat and a back-to-back
         post.rays = Math.max(0.1, 0.35 + breathOut * 0.35 + Math.min(0.3, this.vortex * 0.04)
-            + warm * 0.25 + fever * 0.25 + twin * 0.3 + W.rays + flareK * 0.35) * (1 - dusk * 0.7);
+            + warm * 0.08 + fever * 0.08 + twin * 0.3 + W.rays + flareK * 0.35) * (1 - dusk * 0.7);
         u.iris.value = (1 / post.exposure) ** 0.8;
         if (camera) this._camera = camera;
     }

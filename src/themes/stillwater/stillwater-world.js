@@ -269,6 +269,7 @@ export class StillwaterWorld {
             kick: 0,
             shafts: 0.3,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
             prism: { radius: 0, strength: 0 },
             shade: [0.012, 0.03, 0.036],
@@ -2469,9 +2470,11 @@ export class StillwaterWorld {
             + 0.1 * hot + 0.22 * fever + 0.15 * this.crown + 0.55 * beams;
         post.shafts = Math.max(0.05, shafts + air.shafts + (0.05 - shafts - air.shafts) * hush);
         post.bloomBoost = this.surge * 0.1 + swell * 0.1 + 0.04 * level + 0.08 * fever + 0.12 * this.crown;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.012 + this.surge * 0.04 + 0.02 * level + 0.05 * fever;
         // The iris closes a little as the night flares and as play runs hot, so its colours
         // survive the surge (a little: the four lines' answer must not darken the night).
-        post.exposure = 1 / (1 + this.surge * 0.25 + swell * 0.15 + this.heartFlash * 0.15 + 0.06 * level + 0.08 * fever
+        post.exposure = 1 / (1 + this.surge * 0.25 + swell * 0.15 + this.heartFlash * 0.15 + 0.08 * level + 0.16 * fever
             + 0.08 * this.crown);
         const ringAge = t - this.shock.time;
         const ringOn = ringAge >= 0 && ringAge < 2.2;

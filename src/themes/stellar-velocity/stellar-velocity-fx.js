@@ -154,7 +154,7 @@ export function createHoops(u) {
     const sheath = exp(q.mul(q).mul(-3.2)).mul(float(1.0).sub(smoothstep(0.75, 1.0, q.abs())));
     const body = core.mul(fibre.mul(0.9).add(0.7).add(knots))
         .add(sheath.mul(vNear.mul(0.13).add(0.08))).add(filament.mul(0.8));
-    const white = core.mul(core).mul(0.38).add(filament.mul(0.1));
+    const white = core.mul(core).mul(0.2).add(filament.mul(0.05));
     material.colorNode = vec4(
         mix(vLight, vec3(svHoopPeak(vLight)), white).mul(body).mul(arcs),
         0.0,
@@ -235,7 +235,8 @@ export function createBolts(u) {
     const arriving = float(1.0).sub(smoothstep(0.86, 1.0, k));
     const hot = step(mote.y, 0.04);
     const vLight = varying(
-        mix(tint.rgb, vec3(1.0), hot.mul(0.6)).mul(tailFade.mul(tailFade).mul(2.4).add(hot.mul(5.0)))
+        // (Its motes lie on one another, so their light adds up: each keeps the comet's own colour.)
+        mix(tint.rgb, vec3(1.0), hot.mul(0.28)).mul(tailFade.mul(tailFade).mul(1.6).add(hot.mul(3.4)))
             .mul(arriving.mul(0.8).add(0.2))
             .mul(flying)
             .mul(u.iris),
@@ -336,7 +337,7 @@ export function createShocks(u) {
     const core = exp(q.mul(q).mul(-1.4));
     const sheath = exp(q.abs().mul(-0.9)).mul(0.35);
     const knots = u.fbmLod(vec2(uv().x.mul(9.0), C.w), 0).g.mul(0.8).add(0.6);
-    const white = mix(vLight, vec3(svHoopPeak(vLight)), core.mul(0.55));
+    const white = mix(vLight, vec3(svHoopPeak(vLight)), core.mul(0.28));
     material.colorNode = vec4(white.mul(core.mul(knots).add(sheath)), 0.0);
     const part = svPart('StellarVelocityShocks', geometry, material, 22);
     part.table = table;

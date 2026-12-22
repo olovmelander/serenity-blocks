@@ -204,7 +204,7 @@ export function createShell(u, plan, { glitter = true, fracture = true } = {}) {
         const rays = smoothstep(0.3, 0.75, fibre.r).mul(0.55).add(fibre.b.mul(0.5)).add(0.5);
         const sugar = smoothstep(0.5, 0.9, nB.a).mul(0.6).add(1.0);
         const hot = exp(off.mul(off).mul(-6.5));
-        const core = mix(u.heart, vec3(1.0), hot.mul(0.68).add(0.07))
+        const core = mix(u.heart, vec3(1.0), hot.mul(float(0.68).sub(u.heat.y.mul(0.28))).add(0.07))
             .mul(hot.mul(4.2).add(exp(hk.mul(hk).mul(-2.5)).mul(0.6)).add(0.14))
             .mul(sugar).mul(rays)
             .mul(charge)
@@ -303,9 +303,10 @@ export function createShell(u, plan, { glitter = true, fracture = true } = {}) {
             const broken = gdFracture(u, turn, w).toVar();
             const crack = float(1.0).sub(smoothstep(0.01, 0.055, broken.x));
             const halo = exp(broken.x.mul(-9.0)).mul(0.2);
-            const fire = vec3(GEODEFIRE[0], GEODEFIRE[1], GEODEFIRE[2]);
+            // (gold: a net of white-gold threads over the whole wall summed to cream)
+            const fire = vec3(GEODEFIRE[0], GEODEFIRE[1] * 0.8, GEODEFIRE[2] * 0.55);
             col.addAssign(fire.mul(crack.add(halo)).mul(broken.y).mul(lining.mul(0.85).add(0.15)).mul(4.0));
-            col.addAssign(mix(fire, gem, 0.4).mul(broken.z).mul(smoothstep(0.015, 0.2, broken.x).mul(0.7).add(0.3))
+            col.addAssign(mix(fire, gem, 0.8).mul(broken.z).mul(smoothstep(0.015, 0.2, broken.x).mul(0.7).add(0.3))
                 .mul(0.9));
         }
         return col;

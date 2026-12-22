@@ -297,7 +297,7 @@ const WAVE_PRESETS = {
         v0: 720, accel: 1850, amp: 0.85, hue: -1, width: 26, white: 0.12, tau: 0.68,
     },
     levelUp: {
-        v0: 540, accel: 680, amp: 0.75, hue: 0.25, width: 64, white: 0.55, tau: 0.95,
+        v0: 540, accel: 680, amp: 0.75, hue: 0.25, width: 64, white: 0.25, tau: 0.95,
     },
 };
 
@@ -1417,7 +1417,7 @@ export class ChromadelicWorld {
     onSessionStart() {
         this.rekindle();
         this.launchWave('lock', {
-            amp: 0.42, rgb: this.leadColor(new THREE.Color()), white: 0.45, width: 32,
+            amp: 0.42, rgb: this.leadColor(new THREE.Color()), white: 0.2, width: 32,
         });
     }
 
@@ -1481,7 +1481,7 @@ export class ChromadelicWorld {
             ...base,
             amp: base.amp * (1 + 1.6 * level) * (hard ? 1.65 : 1),
             rgb: this.leadColor(new THREE.Color()),
-            white: hard ? 0.58 : base.white,
+            white: hard ? 0.24 : base.white,
             v0: hard ? 720 : base.v0,
             accel: hard ? 1350 : base.accel,
         };
@@ -1730,7 +1730,7 @@ export class ChromadelicWorld {
         this.launchCascade({ amp: 1.25, speed: 2000, prism: true });
         this.crownRings = this.ringCount;
         this.unlockHiddenRings();
-        this.launchWave('levelUp', { rgb: GOLD, amp: 0.88, white: 0.55 });
+        this.launchWave('levelUp', { rgb: GOLD, amp: 0.88, white: 0.2 });
         this.launchChase({ fronts: 3, duration: 0.95, amp: 0.95 });
 
         this.env.perfectRail.hit(1.0, this.time);
@@ -2120,7 +2120,7 @@ export class ChromadelicWorld {
         fx.flare = env.flare.valueAt(now) + 0.45 * fever;
         fx.nebula = env.nebula.valueAt(now) * flash;
         fx.railTick = env.railTick.valueAt(now);
-        fx.aurora = env.aurora.valueAt(now) * flash + 0.35 * fever;
+        fx.aurora = env.aurora.valueAt(now) * flash + 0.25 * fever;
         fx.goldGild = env.goldGild.valueAt(now);
         fx.nova = env.nova.valueAt(now) * flash;
         fx.storm = Math.min(1, env.storm.valueAt(now) + 0.3 * Math.max(0, level - 0.4) + 0.3 * fever);
@@ -2136,7 +2136,7 @@ export class ChromadelicWorld {
         fx.ringGold = Math.min(1, env.ringGold.valueAt(now));
         this.ringFlow = (this.ringFlow + delta * (0.08 + 0.3 * fx.ringPrism) * (0.25 + 0.75 * motion)) % 1;
         this.dipEvent *= Math.exp(-delta / 0.3);
-        fx.dip = this.dipEvent * flash + 0.03 * level + 0.05 * fever;
+        fx.dip = this.dipEvent * flash + 0.08 * level + 0.14 * fever;
         _decay(fx, 'combo', 2.5, delta);
 
         // Spectrum + ring phase
@@ -2164,10 +2164,10 @@ export class ChromadelicWorld {
         shared.uMoteTravel.value = this.moteTravel;
         shared.uPulse.value = ((sim.pulse ?? 0) + env.roadPulse.valueAt(now) + 0.25 * level + 0.22 * fever) * govern * liveGain;
         shared.uPace.value = sim.pace ?? 1;
-        shared.uRingEnv.value = ((sim.ring ?? 0) + 0.45 * level + 0.52 * fever) * govern * liveGain;
+        shared.uRingEnv.value = ((sim.ring ?? 0) + 0.3 * level + 0.3 * fever) * govern * liveGain;
         shared.uRailTick.value = fx.railTick * flash;
         shared.uMoteGain.value = 1 + 0.55 * (sim.ambient ?? 0) + 0.45 * sec.coreWarmth;
-        shared.uAirGain.value = this.airGain * (1 + 0.85 * level + 1.05 * fever) * liveGain;
+        shared.uAirGain.value = this.airGain * (1 + 0.35 * level + 0.4 * fever) * liveGain;
         shared.uRoadSheen.value = sec.roadSheen;
         shared.uGoldGild.value = fx.goldGild * flash;
         shared.uFeverGlow.value = Math.min(1, fever * 1.15 + env.quadRail.valueAt(now) * 0.55) * flash;

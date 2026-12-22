@@ -67,6 +67,7 @@ import {
     ndFxMaterial,
     ndHash11,
     ndHash21,
+    ndHeated,
     ndQuadGeometry,
 } from './neon-district-tsl.js';
 import { GLYPH_GRID, GLYPH_RANGE } from './neon-district-glyphs.js';
@@ -338,8 +339,8 @@ export function createCounter(u, glyphTex) {
         const ghost = float(1.0).sub(smoothstep(0.03, 0.06, dGhost));
         const scan = sin(st.y.mul(150.0).sub(u.drift.mul(13))).mul(0.14).add(0.86);
         const flick = sin(u.time.mul(4.0)).mul(0.04).mul(u.activity).add(0.96);
-        const tint = mix(u.accentA, vec3(1.0, 0.72, 0.24), u.heat);
-        const rgb = mix(tint, vec3(1.0), 0.55).mul(core.mul(2.2))
+        const tint = ndHeated(u.accentA, u.heat);
+        const rgb = mix(tint, vec3(1.0), 0.3).mul(core.mul(2.2))
             .add(tint.mul(halo))
             .add(u.accentB.mul(ghost).mul(0.5))
             .mul(scan)

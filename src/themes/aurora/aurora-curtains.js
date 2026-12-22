@@ -331,6 +331,11 @@ export class AuroraCurtains {
                 cloud.assign(max(body.mul(0.61), lowBank.mul(0.71)).mul(smoothstep(0.035, 0.13, rd.y))
                     .mul(mix(0.65, 1.15, threads)));
             });
+            // Curtains of several colours crossing add up to grey: as a storm builds, half of what the
+            // three channels share is taken out again, at the brightness the light had.
+            const most = max(light.x, max(light.y, light.z)).toVar();
+            const shared = min(light.x, min(light.y, light.z)).mul(this.uniforms.tint.a.mul(0.55)).toVar();
+            light.assign(light.sub(shared).mul(most.div(max(most.sub(shared), 1e-5))));
             // Compress highlights along their own hue, so the brightest folds saturate
             // toward their colour instead of clipping to white further down the chain.
             light.divAssign(dot(light, vec3(LUMA[0], LUMA[1], LUMA[2])).mul(this.uniforms.compress).add(1));
@@ -640,7 +645,10 @@ export class AuroraCurtains {
                             // its colour: an emerald wave under a pink hem would sum toward white.
                             const yields = excited.mul(-0.55).add(1);
                             const emission = body.mul(green.mul(excited.mul(0.4).add(1)))
-                                .add(mix(vec3(0.47, 1, 0.48), hue, excited.mul(0.6)).mul(hem.mul(0.74)))
+                                // (The bright foot follows the storm's colour with the body above it: left
+                                // green under a violet curtain, the two add up to grey.)
+                                .add(mix(mix(vec3(0.47, 1, 0.48), u.tint.rgb, u.tint.a.mul(0.85)), hue, excited.mul(0.6))
+                                    .mul(hem.mul(0.74)))
                                 .add(triple(AURORA_COLORS.crown).mul(crown.mul(excited.mul(-0.35).add(1))))
                                 .add(triple(AURORA_COLORS.violet).mul(violet.mul(yields).mul(1.35)))
                                 .add(mix(body, hue, excited.mul(0.5)).mul(flame.mul(FLAME_GAIN)))

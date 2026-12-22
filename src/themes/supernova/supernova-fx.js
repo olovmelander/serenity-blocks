@@ -148,7 +148,7 @@ export function createStreams(u) {
         const tail = float(1.0).sub(l);
         const lantern = exp(l.mul(l).mul(-70.0)).mul(7.0);
         const body = tail.mul(tail).mul(2.4);
-        const white = mix(vTint, vec3(1.0, 0.97, 0.92), core.mul(mix(float(0.55), float(0.85), vKind)));
+        const white = mix(vTint, vec3(1.0, 0.97, 0.92), core.mul(mix(float(0.3), float(0.5), vKind)));
         const light = white.mul(core.add(sheath)).mul(body.add(lantern)).add(vTint.mul(filament).mul(body));
         return vec4(light.mul(vGain).mul(snPastStar(u, vWorld)), 0.0);
     })();
@@ -232,7 +232,7 @@ export function createSparks(u, count) {
     const ageK = clamp(t.div(max(span, 0.01)), 0.0, 1.0);
     const fade = float(1.0).sub(ageK).mul(float(1.0).sub(ageK));
     const glitter = sin(t.mul(tint.w.mul(40.0).add(11.0)).add(birth.x.mul(13.0))).mul(0.3).add(0.7);
-    const hot = mix(vec3(1.0, 0.97, 0.94), tint.rgb, smoothstep(0.0, 0.3, ageK));
+    const hot = mix(mix(vec3(1.0, 0.97, 0.94), tint.rgb, 0.45), tint.rgb, smoothstep(0.0, 0.18, ageK));
     const vLight = varying(hot.mul(fade).mul(glitter).mul(alive).mul(3.2), 'snSpark');
     material.colorNode = Fn(() => {
         const st = uv();

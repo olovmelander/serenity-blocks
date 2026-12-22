@@ -505,7 +505,8 @@ export function createSpace(u, tier) {
                     const reach = exp(radius.mul(-11.0)).mul(flare.mul(1.2).add(0.12));
                     const echo = sin(radius.mul(94.0).sub(u.weather.x.mul(4.0)).add(n3.a.mul(4.2))).mul(0.5).add(0.5);
                     const crest = echo.mul(echo).mul(dens).mul(exp(dd.mul(-18.0)));
-                    const tint = mix(u.accent, vec3(0.65, 0.8, 1.0), 0.58);
+                    // (The cluster's own blue: blended with a gold accent the spokes were grey.)
+                    const tint = mix(vec3(0.13, 0.5, 1.0), u.accent, 0.12);
                     const fade = float(1.0).sub(smoothstep(0.05, 0.18, dd));
                     sky.addAssign(tint.mul(reach.mul(2.4).add(crest.mul(0.82))).mul(u.drive.w).mul(fade));
                 });
@@ -778,7 +779,7 @@ export function createSpace(u, tier) {
                     const stain = exp(d.mul(d).mul(-170.0)).mul(exp(age.mul(-0.12)))
                         .mul(smoothstep(0.0, 0.5, age)).mul(1.1);
                     ringGlow.addAssign(C.rgb.mul(crest.add(stain.mul(grooves).mul(born)))
-                        .add(mix(C.rgb, vec3(1.0), 0.6).mul(flash.add(glint).mul(born))));
+                        .add(mix(C.rgb, vec3(1.0), 0.3).mul(flash.add(glint).mul(born))));
                 });
 
                 // Chimes: a clear's light running out through the whole system, one front per line.
@@ -852,7 +853,7 @@ export function createSpace(u, tier) {
                 crowd.addAssign(crossingA.add(crossingB).mul(0.6));
                 // Many lights at once (a storm, a long chain) must not burn the rings white: the
                 // sum is rolled off on its brightest channel, so each light keeps its colour.
-                ringGlow.mulAssign(body.div(sdMax3(ringGlow).mul(0.42).add(1.0)));
+                ringGlow.mulAssign(body.div(sdMax3(ringGlow).mul(0.6).add(1.0)));
                 ringCol.mulAssign(clamp(crowd.add(1.0), 0.4, 2.4));
 
                 // A back-to-back clear sets the outer strand ablaze: two threads braided round

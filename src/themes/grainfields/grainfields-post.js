@@ -60,6 +60,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { sceneSamples } from '../shared/scene-antialias.js';
 import { PacedPasses } from '../shared/paced-passes.js';
 import { DECK } from './grainfields-core.js';
@@ -153,6 +154,11 @@ const gfFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), w);
 }).setLayout({ name: 'gf_filmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the gold field's and the sky's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1, pure: 0.12, body: 0.4,
+});
+
 export class GrainfieldsPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -186,6 +192,7 @@ export class GrainfieldsPost {
         this.uTime = uniform(0);
         this.uExposure = uniform(1);
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** The air's light: its gain (a chain lifts it). */
         this.uAir = uniform(1);
         /** A flash of light over the whole frame (four lines, perfect clear), 0..1. */
@@ -291,7 +298,7 @@ export class GrainfieldsPost {
             // ── Bloom ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
-                const B = vec3(this.bloomNode.getTextureNode().sample(screenUV).rgb);
+                const B = thinGlow(vec3(this.bloomNode.getTextureNode().sample(screenUV).rgb), this.uThin);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.8))));
             }
             glare.mulAssign(float(1.0).sub(calm.mul(0.85)));
@@ -300,7 +307,14 @@ export class GrainfieldsPost {
             // ── Exposure, flash, tone map, grade ──
             const flash = this.uFlashColour.mul(this.uFlash.mul(0.3)).mul(float(1.0).sub(calm.mul(0.8)));
             const X = H.mul(this.uExposure).add(flash);
-            const T = gfFilmic(X).toVar();
+            const T = keepColour(
+                gfFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = gfLuma(T);
             // Shadows lean a little cool (scaled, never lifted: an added constant veils the blacks).
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -468,10 +482,11 @@ export class GrainfieldsPost {
 
     /** Per-frame values (all optional). */
     update({
-        exposure, bloomBoost, air, flash, flashColour, saturation, time,
+        exposure, bloomBoost, thin, air, flash, flashColour, saturation, time,
     } = {}) {
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (air !== undefined) this.uAir.value = air;
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (flashColour) this.uFlashColour.value.set(flashColour[0], flashColour[1], flashColour[2]);

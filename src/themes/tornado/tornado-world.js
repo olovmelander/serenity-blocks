@@ -195,6 +195,7 @@ export class TornadoWorld {
             flash: 0,
             kick: 0,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
             ripple: {
                 x: 0.5, y: 0.6, radius: 0, strength: 0,
@@ -1764,9 +1765,11 @@ export class TornadoWorld {
         // The bloom swells a little with the storm (the funnel's own light carries most of it).
         post.bloomBoost = Math.min(1, glint) * 0.25 + swell * 0.2 + 0.04 * level + 0.08 * fever
             + 0.12 * this.gapLight;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.03 * level + 0.05 * fever;
         // The iris closes on a stroke (as far as a flash may: Reduce flashing) and a little as the
         // storm heats, so its colours stay deep and its darks dark.
-        post.exposure = 1 - 0.22 * clamp01(lens) * this.flashK - 0.06 * Math.max(0, level - 0.2) - 0.05 * fever
+        post.exposure = 1 - 0.22 * clamp01(lens) * this.flashK - 0.08 * Math.max(0, level - 0.2) - 0.09 * fever
             - 0.1 * this.dim - 0.1 * open;
     }
 

@@ -47,6 +47,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour } from '../shared/keep-colour.js';
 import { PacedPasses } from '../shared/paced-passes.js';
 import { sceneSamples } from '../shared/scene-antialias.js';
 import {
@@ -121,6 +122,23 @@ const sbFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), w);
 }).setLayout({ name: 'sb_filmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/**
+ * How much of the suns' tints survives the curve (shared/keep-colour.js): the pale crust is lit by
+ * whichever suns reach it, and `deepen` shows that tint instead of a near white.
+ */
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 1.5, pure: 0.06, body: 0,
+});
+
+/**
+ * Where the lens rests (the world's `exposure` is the iris, 1 at rest, on top of it): the floor lit by
+ * all three suns sits under the curve's shoulder, where it keeps its tint and the shadows theirs.
+ */
+export const REST_EXPOSURE = 0.76;
+
+/** The colour the one white sun throws on the crust: three suns' light in one is grey on a pale floor. */
+const GOLD = Object.freeze([1.1, 0.9, 0.56]);
+
 export class SunbraidPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -152,7 +170,7 @@ export class SunbraidPost {
         this.uSrcTexel = uniform(new THREE.Vector2(1 / 1920, 1 / 1080));
         this.uViewport = uniform(new THREE.Vector2(1920, 1080));
         this.uTime = uniform(0);
-        this.uExposure = uniform(1);
+        this.uExposure = uniform(REST_EXPOSURE);
         this.uBloomBoost = uniform(0);
         /** The air's light: its gain (a chain lifts it). */
         this.uAir = uniform(1);
@@ -160,6 +178,8 @@ export class SunbraidPost {
         this.uFlash = uniform(0);
         this.uFlashColour = uniform(new THREE.Vector3(1, 0.92, 0.75));
         this.uSaturation = uniform(1.1);
+        /** The one white sun's light turned gold over the whole valley, 0..1. */
+        this.uGold = uniform(0);
         // The scene camera's basis for the march (the pass's own camera is the quad's).
         this.uEye = uniform(new THREE.Vector3());
         this.uForward = uniform(new THREE.Vector3(0, 0, -1));
@@ -254,7 +274,15 @@ export class SunbraidPost {
             // ── Exposure, flash, tone map, grade ──
             const flash = this.uFlashColour.mul(this.uFlash.mul(0.3)).mul(float(1.0).sub(calm.mul(0.8)));
             const X = H.mul(this.uExposure).add(flash);
-            const T = sbFilmic(X).toVar();
+            const T = keepColour(
+                sbFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
+            T.mulAssign(mix(vec3(1.0), vec3(...GOLD), this.uGold));
             const L = sbLuma(T);
             // Shadows lean a little cool (scaled, never lifted: an added constant veils the blacks).
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -265,7 +293,7 @@ export class SunbraidPost {
             T.assign(max(mix(vec3(sbLuma(T)), T, vib), vec3(0.0)));
             // A gentle contrast curve (clamped first: a polynomial folds values above 1 back down).
             const C = clamp(T, 0.0, 1.0);
-            T.assign(mix(C, C.mul(C).mul(float(3.0).sub(C.mul(2.0))), 0.38));
+            T.assign(mix(C, C.mul(C).mul(float(3.0).sub(C.mul(2.0))), 0.62));
             // Vignette, measured from the frame.
             const cv = screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.15, length(cv.mul(1.45)));
@@ -325,18 +353,20 @@ export class SunbraidPost {
 
     /** Per-frame values (all optional). */
     update({
-        exposure, bloomBoost, air, flash, flashColour, saturation, time,
+        exposure, bloomBoost, air, flash, flashColour, saturation, gold, time,
     } = {}) {
-        if (exposure !== undefined) this.uExposure.value = exposure;
+        const open = exposure === undefined ? undefined : exposure * REST_EXPOSURE;
+        if (open !== undefined) this.uExposure.value = open;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
         if (air !== undefined) this.uAir.value = air;
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (flashColour) this.uFlashColour.value.set(flashColour[0], flashColour[1], flashColour[2]);
         if (saturation !== undefined) this.uSaturation.value = saturation;
+        if (gold !== undefined) this.uGold.value = gold;
         if (time !== undefined) this.uTime.value = time;
-        if (this.bloomNode && exposure !== undefined) {
+        if (this.bloomNode && open !== undefined) {
             // The knee follows the iris: bloom selects what is bright AFTER exposure.
-            this.bloomNode.threshold.value = BLOOM_THRESHOLD / Math.max(0.2, exposure);
+            this.bloomNode.threshold.value = BLOOM_THRESHOLD / Math.max(0.2, open);
         }
     }
 

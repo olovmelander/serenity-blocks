@@ -2870,12 +2870,12 @@ describe('supernova world: robustness', () => {
         const { camera, world } = makeWorld('High');
         const post = world.getPostState();
         expect(Object.keys(post).sort()).toEqual(
-            ['bloomBoost', 'exposure', 'fall', 'flash', 'heart', 'kick', 'rays', 'ripple', 'streak'],
+            ['bloomBoost', 'exposure', 'fall', 'flash', 'heart', 'kick', 'rays', 'ripple', 'streak', 'thin'],
         );
         const check = () => {
             expect(world.getPostState()).toBe(post);
             expect(post.heart).toBe(world.heart);
-            for (const key of ['flash', 'kick', 'rays', 'streak', 'bloomBoost', 'exposure', 'fall']) {
+            for (const key of ['flash', 'kick', 'rays', 'streak', 'bloomBoost', 'thin', 'exposure', 'fall']) {
                 expect(Number.isFinite(post[key]), key).toBe(true);
                 expect(post[key], key).toBeGreaterThanOrEqual(0);
             }

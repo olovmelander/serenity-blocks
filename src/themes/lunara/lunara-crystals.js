@@ -433,8 +433,8 @@ export function createCrystals(u, plan, {
 
         // Gameplay light that travels over the flats also lights the stone from below.
         const low = pow(float(1.0).sub(t), 1.4);
-        col.addAssign(vRing.mul(mix(tint, vec3(1.0), 0.4)).mul(low.mul(1.4).add(0.25)));
-        col.addAssign(vClear.rgb.mul(mix(tint, vec3(1.0), 0.35)).mul(0.8));
+        col.addAssign(vRing.mul(mix(tint, vec3(1.0), 0.18)).mul(low.mul(1.4).add(0.25)));
+        col.addAssign(vClear.rgb.mul(mix(tint, vec3(1.0), 0.15)).mul(0.8));
         col.addAssign(tint.mul(vClear.w).mul(0.3).mul(low.add(0.3)));
         // A four-line clear's fire, while it lasts.
         col.addAssign(u.moonCol.mul(tint.add(0.2)).mul(u.surge.mul(u.breath)).mul(planes.add(0.2)).mul(0.22));
@@ -529,7 +529,9 @@ export function createCrystals(u, plan, {
         const world = tip.add(vec3(0.0, 1.0, 0.0).mul(along.mul(tall))).add(right.mul(positionGeometry.x.mul(width).mul(2.0)));
         pillarMaterial.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(world, 1.0));
         const fade = float(1.0).sub(luFogAmount(dist, tip.y).mul(0.8));
-        const tone = mix(u.moonCol.mul(1.2), pulse.rgb.add(0.25), 0.45);
+        // Its own stone's colour, let out: a crowd of moon-white columns bleached the whole valley.
+        const own = stoneTint(u, look.y);
+        const tone = mix(own.mul(1.5), pulse.rgb.add(own.mul(0.4)), 0.4);
         const vPillar = varying(vec4(tone.mul(fade).mul(aux.z).mul(live), age), 'luPillar');
         pillarMaterial.colorNode = Fn(() => {
             const st = uv();

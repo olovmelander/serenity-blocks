@@ -149,7 +149,7 @@ export class AstralWeaveWorld {
         this._heart = { x: 0.5, y: 0.5 };
         this._lamps = [0, 0, 0, 0];
         this._post = {
-            heart: this._heart, flash: 0, kick: 0, bloomBoost: 0, exposure: 1,
+            heart: this._heart, flash: 0, kick: 0, bloomBoost: 0, thin: 0, exposure: 1,
         };
         this._lockCue = { hardDrop: false };
         this._clearCue = {
@@ -1243,7 +1243,7 @@ export class AstralWeaveWorld {
             ? clamp01((quadTau - QUAD.gather * 0.5) / 0.4) * (1 - smoother((quadTau - this.quadHold) / QUAD.relax))
             : 0;
         // Hot play warms the weave and the nebula toward rose; a fever carries them to gold.
-        const surgeHeat = warm * 0.5 + fever * 0.5;
+        const surgeHeat = warm * 0.4 + fever * 0.3;
         const heat = clamp01(Math.max(this.heat, this.heatFlash * 0.9, quadHeat, surgeHeat));
         // The weave hums with the pace: shimmer, flow, warp, hoop, pegs, dust, motes.
         const energy = this.energy + warm * 0.35 + fever * 0.45;
@@ -1268,7 +1268,7 @@ export class AstralWeaveWorld {
         const flashGain = flashScale();
         s.uShockLight.value = flashGain;
         s.uCrown.value = crown * flashGain;
-        s.uCore.value = 0.62 + heat * 0.45 + (this.energy * 0.5 + crown * 1.2) * flashGain;
+        s.uCore.value = 0.62 + heat * 0.12 + (this.energy * 0.5 + crown * 1.2) * flashGain;
         s.uFade.value = this.fade * this.fade * (3 - 2 * this.fade);
         const drift = s.uDrift.value;
         drift.set(
@@ -1354,8 +1354,10 @@ export class AstralWeaveWorld {
         out.heart = this._heart;
         out.flash = this.flash;
         out.kick = this.kick;
-        out.bloomBoost = this.warm * 0.1 + fever * 0.25 + Math.min(1, this.crown) * 0.25 * flashScale();
-        out.exposure = 1 - this.warm * 0.06 - fever * 0.08;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        out.thin = this.warm * 0.1 + fever * 0.14;
+        out.bloomBoost = this.warm * 0.06 + fever * 0.14 + Math.min(1, this.crown) * 0.25 * flashScale();
+        out.exposure = 1 - this.warm * 0.12 - fever * 0.16;
         return out;
     }
 

@@ -720,6 +720,7 @@ export class RainbowTerracesWorld {
             flash: 0,
             iris: 1,
             bloomBoost: 0,
+            thin: 0,
             glow: 0,
             exposure: 1,
             hush: 0,
@@ -4011,7 +4012,9 @@ export class RainbowTerracesWorld {
         U.keyGain.value *= 1 - 0.06 * hot - 0.1 * fever;
         U.cloudGain.value *= 1 - 0.1 * fever;
         U.shadowDepth.value = Math.min(0.85, U.shadowDepth.value + 0.08 * hot + 0.12 * fever);
-        this.post.exposure *= 1 - 0.04 * hot - 0.05 * fever;
+        this.post.exposure *= 1 - 0.05 * hot - 0.1 * fever;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        this.post.thin = 0.01 + 0.02 * hot + 0.05 * fever;
     }
 
     update(sim, camera) {

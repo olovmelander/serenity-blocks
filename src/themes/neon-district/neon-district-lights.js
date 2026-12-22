@@ -50,6 +50,7 @@ import {
     ndFxMaterial,
     ndGlow,
     ndHash11,
+    ndHeated,
     ndLockLight,
     ndQuadGeometry,
     ndWrapZ,
@@ -134,7 +135,7 @@ export function createHalos(u, plan) {
         .mul(pos.w)
         .mul(min(u.neon, 1.1))
         .mul(clear.w.mul(0.35).add(1.0));
-    const vLight = varying(mix(col, vec3(1.0, 0.72, 0.26), u.heat.mul(0.6)).mul(strength), 'ndHalo');
+    const vLight = varying(ndHeated(col, u.heat.mul(0.7)).mul(strength), 'ndHalo');
     material.colorNode = Fn(() => {
         const d = uv().sub(0.5).mul(2.0);
         const r2 = d.dot(d);

@@ -162,6 +162,7 @@ export class ChromaticImpastoWorld {
             kick: 0,
             exposure: 1,
             bloomBoost: 0,
+            thin: 0,
             hush: 0,
             heart: { x: 0.5, y: 0.5 },
             warmth: 0,
@@ -1780,11 +1781,13 @@ export class ChromaticImpastoWorld {
         post.hush = this.hushLevel;
         // (the bloom does not swell with the heat: the build is the paint's own light, not a haze)
         post.bloomBoost = this.surge * 0.2 + this.power * 0.08;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.01 + this.surge * 0.04 + 0.02 * hot + 0.05 * fever;
         post.warmth = Math.min(0.7, this.surge * 0.45 + 0.08 * fever + 0.12 * glory);
         // The iris closes a little as the studio flares, never as far as the light it adds: the
         // build reads brighter where the lamp falls and the colours stay saturated.
         // (and as a crown lifts the lamp over the flats)
-        post.exposure = 1 / (1 + this.surge * 0.2 + this.power * 0.05 + 0.08 * hot + 0.1 * fever + 0.15 * glory);
+        post.exposure = 1 / (1 + this.surge * 0.2 + this.power * 0.05 + 0.1 * hot + 0.16 * fever + 0.17 * glory);
         // The colours fill as play heats, and the corners fall back toward the lamp's pool.
         post.saturation = 1.1 + 0.05 * warm + 0.05 * hot + 0.08 * fever;
         post.vignette = 0.5 + 0.06 * hot + 0.1 * fever;

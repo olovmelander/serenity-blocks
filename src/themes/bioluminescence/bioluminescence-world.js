@@ -220,7 +220,7 @@ export class BioluminescenceWorld {
             this._palette[key] = [...BIOLUM_PALETTES[0][key]];
         });
         this._post = {
-            heart: this.heart, flash: 0, kick: 0, shafts: 0.12, bloomBoost: 0, exposure: 1, saturation: 0, deepen: 0,
+            heart: this.heart, flash: 0, kick: 0, shafts: 0.12, bloomBoost: 0, thin: 0, exposure: 1, saturation: 0, deepen: 0,
         };
         /**
          * Everything an event lights adds to what is still lit (bioluminescence-envelope.js, on
@@ -1450,6 +1450,11 @@ export class BioluminescenceWorld {
                 if (mag > 1e-3) {
                     const k2 = Math.min(0.95, mag * 2.2) * tint;
                     for (let c = 0; c < 3; c++) rgb[c] += (held[c] / mag - rgb[c]) * k2;
+                    // (as in the cap: a mix of two far hues gives up half its grey)
+                    const top = Math.max(rgb[0], rgb[1], rgb[2]);
+                    const grey = Math.min(rgb[0], rgb[1], rgb[2]) * k2 * 0.5;
+                    const lift = top / Math.max(top - grey, 1e-3);
+                    for (let c = 0; c < 3; c++) rgb[c] = (rgb[c] - grey) * lift;
                 }
                 extra = mushrooms.flashAt(e.source, t, this._rgb2);
                 // A bloom flares the lamp; past one bloom's worth (a cap fed on every lock of a
@@ -1599,9 +1604,11 @@ export class BioluminescenceWorld {
         const shafts = 0.1 + this.awake * 0.1 + surge * 0.75 + swell * 0.12 + level * 0.03 + fever * 0.1;
         post.shafts = hush > 0 ? shafts + (0.03 - shafts) * hush : shafts;
         post.bloomBoost = surge * 0.06 + swell * 0.05 + fever * 0.04;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.01 + surge * 0.04 + level * 0.02 + fever * 0.05;
         // The iris closes a little as the grotto flares, so its colours survive the surge — never
         // so much that waking it reads darker: the lights themselves get brighter with play.
-        const iris = surge * 0.45 + swell * 0.2 + storm * 0.05 + this.awake * 0.12 + level * 0.12 + fever * 0.12;
+        const iris = surge * 0.45 + swell * 0.2 + storm * 0.05 + this.awake * 0.12 + level * 0.13 + fever * 0.18;
         post.exposure = 1 / (1 + iris);
         // And the colours deepen the hotter it runs.
         post.saturation = level * 0.16 + fever * 0.14;

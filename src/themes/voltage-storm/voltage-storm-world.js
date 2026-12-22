@@ -261,6 +261,7 @@ export class VoltageStormWorld {
             flash: 0,
             kick: 0,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
             streak: 0,
             ripple: {
@@ -2369,12 +2370,14 @@ export class VoltageStormWorld {
         post.kick = this.reducedMotion ? 0 : this.kick;
         // The bloom swells a little with the heat; the glow of the cloud carries most of it.
         post.bloomBoost = this.surge * 0.2 + drive * 0.1;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = this.power * 0.02 + drive * 0.05;
         post.streak = Math.min(1, strokeVeil * 0.35 + this.surge * 0.2);
         // The iris closes on a stroke, so the cloud it lights keeps its shape, and a little as the
         // storm builds, so its colours stay deep.
         // (Gently: the whole frame follows the iris, and a frame that dips with every bolt is a
         // flash of its own. The cloud and the rain take a stroke's light where it is, not here.)
-        post.exposure = 1 / (1 + Math.min(veil, 3) * 0.11 + this.surge * 0.2 + this.power * 0.12 + drive * 0.1);
+        post.exposure = 1 / (1 + Math.min(veil, 3) * 0.11 + this.surge * 0.2 + this.power * 0.14 + drive * 0.18);
         const rippleAge = t - this.ripple.birth;
         post.ripple.x = this.ripple.x;
         post.ripple.y = this.ripple.y;

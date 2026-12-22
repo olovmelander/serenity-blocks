@@ -48,6 +48,7 @@ import {
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { easeGreen, keepColour, thinGlow } from '../shared/keep-colour.js';
 import {
     gdBell, gdHash21, gdLuma, gdMax3,
 } from './geode-tsl.js';
@@ -112,6 +113,11 @@ const gemFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.8, 8.0, peak).mul(0.75));
 }).setLayout({ name: 'gd_gemFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the gems' own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.1, pure: 0.1, body: 0.45,
+});
+
 export class GeodePost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -141,6 +147,7 @@ export class GeodePost {
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uShafts = uniform(0.3); // heart shafts, 0..1.5
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** The prism ring: (radius in screen heights, strength). */
         this.uPrism = uniform(new THREE.Vector2(0, 0));
         /** The heat of play's grade, 0..1: more saturation, deeper darks. */
@@ -252,7 +259,7 @@ export class GeodePost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).toVar();
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 if (shaftTaps > 0) {
                     // The bloom dragged out of the heart: its light, streaming.
@@ -282,7 +289,16 @@ export class GeodePost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure.mul(this.uAirExposure)).mul(float(1.0).add(this.uFlash.mul(0.35)));
-            const T = gemFilmic(X).toVar();
+            // (malachite is a stone, not neon)
+            const green = easeGreen(X, float(0.6)).toVar();
+            const T = keepColour(
+                gemFilmic(X),
+                X,
+                green.mul(KEEP.amount),
+                green.mul(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = gdLuma(T).toVar();
             // Deep violet, slightly lifted shadows (the dark of the lining); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -334,7 +350,7 @@ export class GeodePost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, flash, kick, bloomBoost, exposure, shafts, time, prism, grade, rays, heartColor, airGrade, airExposure,
+        heart, flash, kick, bloomBoost, thin, exposure, shafts, time, prism, grade, rays, heartColor, airGrade, airExposure,
     } = {}) {
         if (airExposure !== undefined) this.uAirExposure.value = airExposure;
         if (rays) this.uRays.value.set(rays.a, rays.b, rays.gain);
@@ -344,6 +360,7 @@ export class GeodePost {
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (shafts !== undefined) this.uShafts.value = shafts;
         if (time !== undefined) this.uTime.value = time;

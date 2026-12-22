@@ -417,7 +417,7 @@ export function createBeacons(u) {
         const held = mix(u.held.x, u.held.y, vWho);
         // The pillar burns in the ley's own colour (sunfire gold at a payoff), not a near-white.
         const col = u.ley.mul(thread.mul(float(1.0).add(held.mul(0.4))))
-            .add(mix(u.ley, vec3(1.0, 0.68, 0.32), 0.32).mul(pillar).mul(1.6));
+            .add(mix(u.ley, vec3(1.0, 0.6, 0.2), 0.1).mul(pillar).mul(1.6));
         return vec4(col.mul(u.breath.mul(0.8).add(0.2)), 0.0);
     })();
     const part = haPart('HalcyonApexBeacons', geometry, material, 22);

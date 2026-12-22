@@ -102,6 +102,7 @@ import {
     starActivity,
     starAnchors,
     starPulse,
+    takeGrey,
 } from './supernova-tsl.js';
 import { tierFor } from './supernova-quality.js';
 import { createSky } from './supernova-sky.js';
@@ -466,6 +467,7 @@ export class SupernovaWorld {
             rays: 0.1,
             streak: 0.1,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
             fall: 0,
             ripple: { radius: 0, strength: 0 },
@@ -1015,7 +1017,7 @@ export class SupernovaWorld {
 
     /** How white a front of an event flares the shells: less the hotter play runs. */
     whiteness() {
-        return FRONT_WHITE * (1 - 0.65 * Math.max(this.play.level, this.critical));
+        return FRONT_WHITE * (1 - 0.85 * Math.max(this.play.level, this.critical));
     }
 
     // ── The aura sheet: an event's own shape round the star ──────────────────────
@@ -1826,7 +1828,8 @@ export class SupernovaWorld {
         this.throwJets(
             t0 + 0.04,
             1.5 * Math.min(1.5, strength),
-            [0, 1, 2].map((c) => p.rim[c] * 0.6 + STARFIRE[c] * 0.4),
+            // (The rim's colour alone: tempered with the star's gold, blue beams were grey ones.)
+            [p.rim[0], p.rim[1], p.rim[2]],
             15,
             2.4,
         );
@@ -2427,6 +2430,10 @@ export class SupernovaWorld {
             // However many fronts are in it at once, a shell can only flare so far.
             const flare = Math.min(1.5, energy);
             const norm = 1 / (1 + energy * 0.8);
+            // Three fronts in three colours add up to grey: what they share is taken out again.
+            const shared = 0.75 * Math.min(1, energy);
+            takeGrey(colA, shared);
+            takeGrey(colB, shared);
             const gain = shellGain(phase) * 1.5 * lift * (1 + flare * flaring);
             const { seed } = look;
             put(
@@ -2665,8 +2672,8 @@ export class SupernovaWorld {
             );
         }
         u.ring.value.set(
-            1 + this.heat * 1.5 + this.surge * 2 + level * 0.6 + crit * 0.8 + gone * 2.2,
-            this.ringFlare + (lit >= RING.beads ? 0.5 : 0) + this.surge * 0.4 + this.b2bGlow * 0.9 + throb * 0.3
+            1 + this.heat * 1.1 + this.surge * 1.3 + level * 0.4 + crit * 0.6 + gone * 2.2,
+            this.ringFlare + (lit >= RING.beads ? 0.5 : 0) + this.surge * 0.25 + this.b2bGlow * 0.7 + throb * 0.3
                 + this.rekindle * 0.3,
             this.ringTurn + this.ringSpin,
             0,
@@ -2723,7 +2730,8 @@ export class SupernovaWorld {
         );
         u.hole.value = gone;
         u.coronaGain.value *= 1 - 0.8 * gone;
-        u.haze.value = (0.19 + this.heat * 0.1 + this.surge * 0.15 + this.pulse * 0.06)
+        // (A film over the whole nebula: it hardly rises with play, or the deep gas goes to mud.)
+        u.haze.value = (0.14 + this.heat * 0.02 + this.surge * 0.04 + this.pulse * 0.03)
             * (1 - falling * 0.7 * hushDepth);
         u.skyPulse.value = Math.min(1.2, this.storm * 0.7 + this.surge * 0.5 + fever * 0.2);
         u.pulsar.value.set(
@@ -2783,9 +2791,11 @@ export class SupernovaWorld {
         post.rays = (hush ? lerp(rays, 0.03, hushDepth) : rays) * (1 - 0.85 * gone);
         post.streak = 0.08 + this.heat * 0.16 + this.surge * 0.5 + (this.flash * 0.9 + afterglow * 0.8) * fs;
         post.bloomBoost = this.surge * 0.2 + this.pulse * 0.15 + glow * 0.6 + level * 0.05;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = this.heat * 0.05 + this.surge * 0.06 + level * 0.05 + glow * 0.1;
         // The iris closes as the star flares and as play heats, so its colours survive the surge.
-        post.exposure = 1 / (1 + this.surge * 0.6 + this.heat * 0.5 + this.pulse * 0.22 + this.storm * 0.12
-            + glow * 1.6 + level * 0.1 + crit * 0.1);
+        post.exposure = 1 / (1 + this.surge * 0.7 + this.heat * 0.6 + this.pulse * 0.25 + this.storm * 0.12
+            + glow * 1.6 + level * 0.18 + crit * 0.12);
         // A dark star bends the picture toward it a little, and holds it there.
         post.fall = Math.max(falling * falling, gone * 0.13) * (this.reducedMotion ? 0.15 : 1);
         const rippleAge = t - this.spaceRipple.birth;

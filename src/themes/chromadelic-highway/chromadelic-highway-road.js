@@ -331,8 +331,8 @@ export function createRoad({ segments = 100, shared, features = {} } = {}) {
             .add(curbCol.mul(curb.add(innerCurb)).mul(ramp).mul(1.22).mul(lineGain))
             .add(ringCol.mul(gate.add(pool)).mul(gateLife))
             .add(w.color.mul(0.24).add(core.mul(uGlassLift)))
-            .add(mix(core, vec3(1.0), 0.45).mul(laneRipple).mul(1.15))
-            .add(mix(vec3(1.0, 0.96, 0.90), core, 0.32).mul(slamBand).mul(1.18))
+            .add(mix(core, vec3(1.0), 0.16).mul(laneRipple).mul(1.15))
+            .add(mix(vec3(1.0, 0.96, 0.90), core, 0.82).mul(slamBand).mul(1.18))
             .add(vec3(1.0, 0.92, 0.2).mul(twistRipple).mul(0.62))
             .toVar();
 

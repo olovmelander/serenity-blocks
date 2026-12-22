@@ -316,7 +316,9 @@ export function createLiquidMaterial({
             const c = cos(x.mul(RING_CRESTS)).toVar();
             const dh = R.w.mul(env).mul(x.mul(-2).mul(c).sub(sin(x.mul(RING_CRESTS)).mul(RING_CRESTS))).div(C.w);
             slope.addAssign(v.div(rho).mul(dh));
-            light.addAssign(C.xyz.mul(env.mul(R.w).mul(c.mul(0.45).add(0.55)).mul(6.0)));
+            // (dark between its crests: a skirt of thin colour under a whole train was mud)
+            const crest = c.mul(0.5).add(0.5);
+            light.addAssign(C.xyz.mul(env.mul(R.w).mul(crest.mul(crest)).mul(6.0)));
         });
         If(u.vortex.z.greaterThan(0.001), () => {
             const v = xz.sub(u.vortex.xy).toVar();
@@ -808,7 +810,14 @@ export function createLiquidMaterial({
                 });
                 // One stain at full strength reads about as it did (0.6 of its colour, 0.645 before);
                 // a sea full of them reaches 1.05, not white.
-                const stain = stainHue.div(stainCube).mul(stainSum.div(stainSum.add(0.75)).mul(1.05)).toVar();
+                const stainLevel = stainSum.div(stainSum.add(0.75)).toVar();
+                // (pieces of two colours that land in one place mix to a grey: what is grey in the
+                // mix is taken out again)
+                const ink = stainHue.div(stainCube).toVar();
+                const inkGrey = min(min(ink.x, ink.y), ink.z).mul(0.6).toVar();
+                const inkTop = fdMax3(ink).toVar();
+                ink.assign(ink.sub(inkGrey).mul(inkTop.div(max(inkTop.sub(inkGrey), 1e-4))));
+                const stain = ink.mul(stainLevel.mul(1.05)).toVar();
                 // the colours lie in the water as marbled ink, not as discs
                 const foot = travel.mul(u.pixelAngle).div(max(abs(d.y), 0.04));
                 const marble = noiseAt(
@@ -820,6 +829,10 @@ export function createLiquidMaterial({
                     .mul(sqrt(float(1.0).sub(float(1.0).sub(ndv.mul(ndv)).mul(0.5653))));
                 const seaIr = cos(vec3(1 / 0.65, 1 / 0.532, 1 / 0.45).mul(seaOpd).mul(TAU)).mul(0.5).add(0.5);
                 seaFilm.assign(mix(vec3(1.0), seaIr.mul(1.5).add(0.25), u.film.x.mul(0.34)));
+                // Coloured liquid mirrors in its own colour. Gold laid thin over a violet mirror was
+                // brown; now the violet goes where the gold lies.
+                const inked = clamp(stainLevel.mul(veins).mul(1.3), 0.0, 0.86);
+                seaFilm.mulAssign(mix(vec3(1.0), ink.mul(0.9).add(0.04), inked));
                 const hv = xz.sub(u.hero.xz);
                 const pool = exp(dot(hv, hv).div(u.hero.w.mul(u.hero.w).mul(7.0)).negate());
                 // what glows under the surface is seen through its ripples
@@ -855,13 +868,23 @@ export function createLiquidMaterial({
                         .add(shoal.mul(5.0))
                         .mul(VEINS.GAIN))
                     .add(u.glow.mul(shoal.mul(shimmer).mul(0.24)));
+                // The colour play leaves on the water. A dark yellow is olive to the eye: as a gold
+                // thins out it leans to amber and rose, as a sunset does, and never turns khaki.
+                const paint = stain.mul(veins).mul(shimmer).add(seaLight).toVar();
+                const paintTop = fdMax3(paint).toVar();
+                const warm = clamp(paint.x.sub(paint.z).div(max(paintTop, 1e-4)), 0.0, 1.0);
+                const thin = float(1.0).sub(smoothstep(0.15, 0.95, paintTop));
+                const lean = max(paint.y.sub(paint.z), 0.0).mul(warm).mul(thin).mul(0.66);
+                // (and a ring that rolls in under the lens fills it with one crest: held to a colour,
+                // on a phone it was a white floor)
+                const held = float(1.0).div(max(paintTop.sub(0.8), 0.0).mul(0.9).add(1.0));
+                paint.assign(vec3(paint.x, paint.y.sub(lean), paint.z).mul(held));
                 seaLocal.assign(u.deep.mul(ndv.mul(0.9).add(0.35))
                     .add(veinLight)
-                    .add(stain.mul(veins).mul(shimmer))
                     .add(u.glow.mul(pool).mul(u.charge.mul(0.8).add(u.surge.mul(0.4)).add(0.14))
                         .mul(veins.mul(0.5).add(0.5))
                         .mul(shimmer))
-                    .add(seaLight));
+                    .add(paint));
                 if (skyLit) {
                     // Broken trail of gold. The reflected normal opens patches of light,
                     // and a sparse field in angular coordinates resolves individual facets.
@@ -907,7 +930,9 @@ export function createLiquidMaterial({
                 const back3 = back.mul(back).mul(back);
                 const fill = float(1.0).sub(exp(chord.mul(-0.5))).toVar();
                 // Beer–Lambert: the liquid keeps its own colour and drinks the rest, by depth
-                const through = behind.mul(exp(float(1.0).sub(tint).mul(chord.mul(-0.42))));
+                // (deeper in a fever, when the whole sky behind it is alight)
+                const drinks = u.heat.y.mul(0.26).add(0.42);
+                const through = behind.mul(exp(float(1.0).sub(tint).mul(chord.mul(drinks).negate())));
                 const scatter = tint.mul(fill)
                     .mul(u.mid.mul(0.5).add(u.horizon.mul(0.06)).add(u.sun.mul(back3.mul(back3).mul(0.55))));
 

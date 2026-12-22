@@ -335,7 +335,7 @@ export const paletteNear = (phase) => {
 };
 
 /** The colour a four-line clear fires in. */
-export const STARFIRE = Object.freeze([1.0, 0.9, 0.72]);
+export const STARFIRE = Object.freeze([1.0, 0.76, 0.42]);
 
 /**
  * Where the galaxy sits on screen for an aspect ratio: its nucleus (fractions, y down), the

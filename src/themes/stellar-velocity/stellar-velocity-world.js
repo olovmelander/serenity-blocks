@@ -281,6 +281,7 @@ export class StellarVelocityWorld {
             rays: 0.12,
             blur: 0,
             bloomBoost: 0,
+            thin: 0,
             glint: 1,
             glintTint: [0.7, 0.85, 1],
             exposure: 1,
@@ -1797,8 +1798,8 @@ export class StellarVelocityWorld {
         // afterburner swells its corona, a back-to-back and a crown light it gold.
         const flare = this.flareSwell.valueAt(t);
         const flash = this.flash * flashScale();
-        u.sunGain.value = (1 + this.warp * 1.4 + this.surge * 1.04 + flash * 1.2
-            + level * 0.2 + fever * 0.55 + afterburn * 0.6 + gild * 0.35 + crown * 0.8 + flare * 0.9)
+        u.sunGain.value = (1 + this.warp * 1.2 + this.surge * 0.75 + flash * 0.9
+            + level * 0.15 + fever * 0.35 + afterburn * 0.45 + gild * 0.35 + crown * 0.8 + flare * 0.9)
             * (1 - 0.93 * stall);
         const p = this._palette;
         // A back-to-back and a perfect clear's crown turn the sun gold for a while.
@@ -1870,6 +1871,8 @@ export class StellarVelocityWorld {
         post.rays = (rays + (0.03 - rays) * hush) * (1 - 0.55 * stall);
         post.blur = calm ? 0 : Math.min(1, share * 0.55 + phase * 0.9 + kick * 0.12 + hush * 0.5);
         post.bloomBoost = this.surge * 0.13 + flash * 0.3 + fever * 0.12;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = this.warp * 0.05 + this.surge * 0.06 + fever * 0.07;
         // The sun's spikes and streak: brighter at speed, in a fever and after a jump, flaring
         // gold on a back-to-back, gone in the tunnel.
         post.glint = (1 - 0.87 * stall) * (1 - 0.85 * hush)
@@ -1886,8 +1889,8 @@ export class StellarVelocityWorld {
         post.warp = this.warp;
         // The iris closes as the sky piles up ahead and as play heats, so the starbow keeps its
         // colours and the deep sky stays deep.
-        post.exposure = 1 / (1 + this.warp * 0.2 + this.surge * 0.58 + flash * 0.25 + phase * 0.35
-            + level * 0.08 + fever * 0.32);
+        post.exposure = 1 / (1 + this.warp * 0.24 + this.surge * 0.62 + flash * 0.28 + phase * 0.42
+            + level * 0.1 + fever * 0.38);
         u.iris.value = (1 / post.exposure) ** 0.8;
 
         // Paint the canyon for this frame.

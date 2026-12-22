@@ -478,7 +478,9 @@ export function createSkyColour({
                 const aft = x.add(1.25).mul(4.0);
                 const bandP = exp(crest.mul(crest).negate()).add(exp(x.mul(x).negate()).mul(0.28));
                 const spec = mix(u.glow, u.inkA, smoothstep(-0.52, 0.46, x));
-                c.addAssign(spec.add(0.19).mul(bandP).add(u.sun.mul(exp(aft.mul(aft).negate()).mul(0.58)))
+                // (the echo in rose: a thin gold over the violet sky was a brown band)
+                c.addAssign(spec.add(0.08).mul(bandP)
+                    .add(mix(u.sun, u.inkA, 0.62).mul(exp(aft.mul(aft).negate()).mul(0.58)))
                     .mul(u.prism.y));
             });
             If(u.starHead.w.greaterThan(0.002), () => {

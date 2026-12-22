@@ -139,7 +139,8 @@ export function createGround(u, {
         const burning = u.curtains.x.add(u.curtains.y).add(u.curtains.z).add(u.curtains.w);
         const pool = u.noise(P.xz.mul(0.009).add(u.auroraRun.mul(0.004))).r;
         const fireLight = mix(u.fire, u.crown, pool).mul(burning.mul(0.035)).mul(max(N.y, 0.0)).mul(u.breath);
-        const albedo = vec3(0.9, 0.93, 1.0);
+        // (Moonlit snow is blue: near white here, three white lights on it were one grey.)
+        const albedo = vec3(0.77, 0.86, 1.0);
         const snow = albedo.mul(moonLit.add(skyFill.mul(0.75)).add(rose).add(fireLight))
             .mul(mix(float(0.8), float(1.0), shadow)).toVar();
 

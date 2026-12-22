@@ -61,6 +61,8 @@ import {
     swFog,
     swFresnel,
     swHash33,
+    swLuma,
+    swMax3,
     swPart,
 } from './stillwater-tsl.js';
 
@@ -119,6 +121,10 @@ export function createWater(u, opts = {}) {
 
         // ── Rings: a packet of wavelets behind a crisp front, shorter the further behind ──
         const eventLight = vec3(0.0).toVar();
+        // (The hotter play runs, the more rings and swells cross at once: each keeps its bright thread
+        // and lets go of its soft band. The bands together laid pink over gold over green, and the
+        // night-blue tarn between them went brown.)
+        const skirts = float(1.0).sub(u.heat.x.mul(0.4)).sub(u.heat.y.mul(0.45)).toVar();
         Loop({
             start: int(0), end: int(u.counts.x), type: 'int', condition: '<', name: 'rg',
         }, ({ rg }) => {
@@ -136,7 +142,8 @@ export function createWater(u, opts = {}) {
             const phase = back.mul(back.mul(0.42).add(3.4));
             slope.addAssign(o.div(d).mul(sin(phase)).mul(packet).mul(0.2));
             // The colour rides the first crest and the two behind it.
-            const crest = swBell(back.sub(0.08).div(0.17)).add(cos(phase).mul(0.5).add(0.5).mul(0.14)).mul(packet);
+            const crest = swBell(back.sub(0.08).div(0.17)).add(cos(phase).mul(0.5).add(0.5).mul(0.14)
+                .mul(skirts)).mul(packet);
             eventLight.addAssign(C.xyz.mul(crest).mul(1.48));
         });
 
@@ -157,7 +164,7 @@ export function createWater(u, opts = {}) {
             // Each front carries a thread of light on its crest.
             // (A bright thread in a soft band of its light: a swell is seen crossing, not guessed at.)
             const off = phase.fract().sub(0.25);
-            const crest = swBell(off.div(0.11)).add(swBell(off.div(0.42)).mul(0.3))
+            const crest = swBell(off.div(0.11)).add(swBell(off.div(0.42)).mul(0.3).mul(skirts))
                 .mul(fade);
             eventLight.addAssign(C.xyz.mul(crest).mul(A.w.mul(0.35).add(1.08)));
         });
@@ -270,10 +277,15 @@ export function createWater(u, opts = {}) {
             const n1 = u.noise(st.mul(0.11).add(vec2(u.drift.mul(0.006), u.drift.mul(-0.004))).add(slope.mul(1.5)));
             const n2 = u.noise(st.mul(0.23).sub(vec2(u.drift.mul(0.009), u.drift.mul(0.007))).add(slope.mul(2.0)));
             const net = float(1.0).sub(abs(n1.r.mul(2.0).sub(1.0))).mul(float(1.0).sub(abs(n2.g.mul(2.0).sub(1.0))));
-            // (Between the threads the water stays black the wider the net runs.)
-            const threads = net.mul(net).mul(net).mul(3.2).add(u.heat.y.mul(-0.22).add(0.3));
-            col.addAssign(u.heart.mul(u.heartAt.w).mul(spread).mul(threads).mul(float(1.0).sub(fres.mul(0.45)))
-                .mul(0.85));
+            // (Between the threads the water stays black the wider the net runs, and in a fever the
+            // threads draw finer: the tarn keeps its blue between them.)
+            const n3 = net.mul(net).mul(net).toVar();
+            const threads = mix(n3.mul(3.2).add(0.3), n3.mul(n3).mul(4.6), u.heat.y);
+            const gold = threads.mul(u.heartAt.w).mul(spread).toVar();
+            // (A thread covers the mirror's blue before it shines: gold laid thin over blue is brown.
+            // And it is deeper than the heart itself, which over the water came out cream.)
+            col.mulAssign(mix(vec3(1.0), vec3(0.7, 0.4, 0.1), min(gold, 1.0)));
+            col.addAssign(u.heart.mul(vec3(1.0, 0.66, 0.26)).mul(gold).mul(float(1.0).sub(fres.mul(0.45))).mul(0.85));
         });
 
         // ── The lights' long reflections ──
@@ -415,7 +427,8 @@ export function createWater(u, opts = {}) {
             // Where the two meet they braid: where a thread of hers crosses one of his it burns
             // rose gold, and each lends the other's threads a little of its own colour.
             const both = min(envS, envL).mul(u.reach.z).toVar();
-            const rose = mix(pale, u.lantern, 0.5).mul(vec3(1.15, 0.8, 0.9)).toVar();
+            // (A colour of its own: half her cyan and half his amber is grey.)
+            const rose = vec3(1.0, 0.3, 0.34).mul(swLuma(u.lantern).add(0.25)).toVar();
             const braid = laceS.mul(laceL).mul(5.0).add(laceS.add(laceL).mul(0.3));
             // A pulse: its front a soft bright crest, the threads behind it lit a while.
             const lightS = pale.mul(pulseS.x.mul(0.34).add(pulseS.y.mul(laceS).mul(1.2)));
@@ -427,7 +440,14 @@ export function createWater(u, opts = {}) {
         });
 
         // ── Gameplay light riding the water itself ──
-        col.addAssign(eventLight.mul(u.breath).mul(0.9));
+        // (Held back as play runs hot, when many swells cross at once: their colours must not pile up
+        // to cream. What the three channels share where they cross is grey, so most of it is left out,
+        // and a bright thread covers the mirror under it.)
+        const strong = swMax3(eventLight).toVar();
+        eventLight.subAssign(min(eventLight.x, min(eventLight.y, eventLight.z)).mul(0.7));
+        eventLight.mulAssign(strong.div(max(swMax3(eventLight), 1e-4)));
+        col.mulAssign(float(1.0).sub(min(strong.mul(0.9), 0.7)));
+        col.addAssign(eventLight.mul(u.breath).mul(float(0.9).sub(u.heat.x.mul(0.14)).sub(u.heat.y.mul(0.24))));
 
         // A thread of light where the water meets the bank.
         const edge = swBell(shoreM.add(0.05).div(0.09)).mul(0.5);

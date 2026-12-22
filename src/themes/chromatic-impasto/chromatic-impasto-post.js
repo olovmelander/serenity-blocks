@@ -45,6 +45,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { easeGreen, keepColour, thinGlow } from '../shared/keep-colour.js';
 import { ciHash21, ciLuma, ciMax3 } from './chromatic-impasto-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -110,6 +111,11 @@ const galleryFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.6, 7.0, peak).mul(0.8));
 }).setLayout({ name: 'ci_galleryFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the paint's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1, pure: 0.1, body: 0.4,
+});
+
 export class ChromaticImpastoPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -137,6 +143,7 @@ export class ChromaticImpastoPost {
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uHush = uniform(0); // the breath held before a four-line clear
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         this.uWarmth = uniform(0); // gold in the air after a four-line clear
         this.uSaturation = uniform(SATURATION); // the colours' fullness (it rises as play heats)
         this.uVignette = uniform(VIGNETTE); // how far the lamp falls off toward the corners
@@ -216,7 +223,7 @@ export class ChromaticImpastoPost {
             // ── Bloom ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
-                const B = vec3(this.bloomNode.getTextureNode().sample(st).rgb);
+                const B = thinGlow(vec3(this.bloomNode.getTextureNode().sample(st).rgb), this.uThin);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost)).mul(float(1.0).sub(calm.mul(0.9))));
             }
             const H = S.add(glare);
@@ -224,7 +231,16 @@ export class ChromaticImpastoPost {
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.4)))
                 .mul(float(1.0).sub(this.uHush.mul(0.55)));
-            const T = galleryFilmic(X).toVar();
+            // (a green is pigment, not neon)
+            const green = easeGreen(X, float(0.4)).toVar();
+            const T = keepColour(
+                galleryFilmic(X),
+                X,
+                green.mul(KEEP.amount),
+                green.mul(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = ciLuma(T);
             // The darks stay rich (oil never goes to a dead black), the colours a touch fuller.
             const lo = float(1.0).sub(smoothstep(0.0, 0.25, L));
@@ -270,11 +286,12 @@ export class ChromaticImpastoPost {
 
     /** Per-frame values (all optional). */
     update({
-        flash, kick, bloomBoost, exposure, hush, warmth, saturation, vignette, time,
+        flash, kick, bloomBoost, thin, exposure, hush, warmth, saturation, vignette, time,
     } = {}) {
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (hush !== undefined) this.uHush.value = hush;
         if (warmth !== undefined) this.uWarmth.value = warmth;

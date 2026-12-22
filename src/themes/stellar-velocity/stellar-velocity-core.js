@@ -440,11 +440,11 @@ export function paletteName(place) {
 /** The colour a clear's fronts and a jump's flash come in. */
 export const DRIVEFIRE = Object.freeze([0.86, 0.95, 1.0]);
 /** A cascade's deeper waves burn toward this: the drive's light shifted blue, as of a faster ship. */
-export const AFTERBURN = Object.freeze([0.42, 0.68, 1.0]);
+export const AFTERBURN = Object.freeze([0.14, 0.44, 1.0]);
 /** A back-to-back's gold: the sun's spikes, a front, the arrival of a back-to-back jump. */
-export const B2B_GOLD = Object.freeze([1.0, 0.68, 0.24]);
+export const B2B_GOLD = Object.freeze([1.0, 0.58, 0.13]);
 /** A perfect clear's crown: the tunnel's threads and the fronts it arrives with. */
-export const CROWN_FIRE = Object.freeze([1.0, 0.86, 0.56]);
+export const CROWN_FIRE = Object.freeze([1.0, 0.68, 0.24]);
 
 /**
  * Where the sun (the point the course runs to) hangs for an aspect ratio, as screen fractions,

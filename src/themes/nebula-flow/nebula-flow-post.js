@@ -45,6 +45,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour } from '../shared/keep-colour.js';
 import { nfHash21, nfLuma, nfMax3 } from './nebula-flow-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -108,6 +109,11 @@ const nurseryFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     const toned = c.mul(mapped.div(peak));
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.8, 9.0, peak).mul(0.78));
 }).setLayout({ name: 'nf_nurseryFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
+
+/** How much of the gas's own hue survives the curve in a surge (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 1.3, pure: 0.2, body: 0,
+});
 
 export class NebulaFlowPost {
     /**
@@ -252,7 +258,14 @@ export class NebulaFlowPost {
             const edge = smoothstep(0.15, 0.75, length(fromCentre.mul(aspect).mul(vec2(0.62, 1.0))));
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.3)))
                 .add(lift.mul(edge.mul(0.5).add(0.04)));
-            const T = nurseryFilmic(X).toVar();
+            const T = keepColour(
+                nurseryFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = nfLuma(T);
             // Cool, slightly lifted shadows (space is never a flat black); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.24, L));

@@ -162,10 +162,10 @@ export const HEAT_RAMP = Object.freeze([
     [0.0, 0.6, 0.03, 0.004],
     [0.2, 1.0, 0.085, 0.01],
     [0.4, 1.0, 0.19, 0.016],
-    [0.6, 1.0, 0.31, 0.03],
-    [0.8, 1.0, 0.46, 0.075],
-    [1.0, 1.0, 0.64, 0.2],
-    [1.15, 1.0, 0.84, 0.52],
+    [0.6, 1.0, 0.28, 0.022],
+    [0.8, 1.0, 0.39, 0.042],
+    [1.0, 1.0, 0.56, 0.12],
+    [1.15, 1.0, 0.8, 0.44],
     [1.3, 1.0, 0.95, 0.86],
 ]);
 
@@ -350,7 +350,7 @@ export function paletteName(place) {
 }
 
 /** The colour a four-line clear flares in. */
-export const NOVAFIRE = Object.freeze([1.0, 0.58, 0.16]);
+export const NOVAFIRE = Object.freeze([1.0, 0.46, 0.08]);
 
 /**
  * Where the ember hangs for an aspect ratio: its centre (screen fractions, y down), its radius

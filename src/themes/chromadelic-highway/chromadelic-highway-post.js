@@ -45,6 +45,7 @@ import { sceneSamples } from '../shared/scene-antialias.js';
 import {
     chdHash21, chdMax3, chdRoundBoxSdf, chdSoftClip,
 } from './chromadelic-highway-tsl.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 
 /**
  * Per-tier look. High+ now uses 4× MSAA (matching sceneSamples) so the sculpted 3D highway
@@ -122,6 +123,11 @@ export function createPassThroughPipeline(renderer, scene, camera) {
     };
 }
 
+/** How much of the neon's own hue survives the curve when the arches and the road surge (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 1.2, pure: 0.15, body: 0.75,
+});
+
 export class ChromadelicHighwayPost {
     constructor(renderer, scene, camera, params = {}) {
         const look = params.look || POST_LOOK.High;
@@ -135,6 +141,7 @@ export class ChromadelicHighwayPost {
         this.uSrcTexel = uniform(new THREE.Vector2(1 / 1920, 1 / 1080));
         this.uDip = uniform(0);
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         this.uWarpRush = uniform(0); // 0..1 subtle outer radial velocity focus during Quad / Fever / LevelUp
         this.uContrast = uniform(1.15);
         this.uBoardRect = uniform(new THREE.Vector4(0.4, 0.067, 0.6, 0.951));
@@ -212,7 +219,7 @@ export class ChromadelicHighwayPost {
             // ── Bloom composite ──
             let B = vec3(0.0);
             if (this.bloomNode) {
-                let bl = vec3(this.bloomNode.getTextureNode().sample(screenUV).rgb);
+                let bl = thinGlow(vec3(this.bloomNode.getTextureNode().sample(screenUV).rgb), this.uThin);
                 const faint = float(1.0).sub(smoothstep(0.02, 0.35, chdMax3(bl))).mul(0.32);
                 bl = mix(bl, bl.mul(vec3(0.86, 0.74, 1.24)), faint);
                 bl = bl.mul(float(1.0).add(this.uBloomBoost.mul(0.14)));
@@ -226,7 +233,14 @@ export class ChromadelicHighwayPost {
             H.mulAssign(pow(Lh.div(0.18), this.uContrast.sub(1.0).mul(smoothstep(0.015, 0.065, Lh))));
 
             // ── Tone map + grade (scene-linear) ──
-            const T = chdNeonNeutral(H, float(0.72), float(0.32), float(0.25)).toVar();
+            const T = keepColour(
+                chdNeonNeutral(H, float(0.72), float(0.32), float(0.25)),
+                H,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const tl = dot(T, LUMA);
             const tMax = chdMax3(T);
             const sat = tMax.sub(min3(T)).div(max(tMax, 1e-4));
@@ -286,6 +300,7 @@ export class ChromadelicHighwayPost {
         }
         if (params.dip !== undefined) this.uDip.value = params.dip;
         if (params.bloomBoost !== undefined) this.uBloomBoost.value = params.bloomBoost;
+        if (params.thin !== undefined) this.uThin.value = params.thin;
         if (params.warpRush !== undefined) this.uWarpRush.value = params.warpRush;
     }
 

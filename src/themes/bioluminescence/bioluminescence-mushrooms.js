@@ -48,6 +48,7 @@ import {
     fwidth,
     length,
     max,
+    min,
     mix,
     normalize,
     positionGeometry,
@@ -428,8 +429,14 @@ function createDraw(u, name, spec, items, renderOrder) {
             ? mix(vec3(0.43, 0.022, 1), u.accent, rnd.mul(0.38).add(0.14))
             : family).toVar();
         const heldMag = blMax3(vHeld).toVar();
-        const hue = mix(tint, vHeld.div(max(heldMag, 1e-3)), clamp(heldMag.mul(2.2), 0.0, 0.95)).toVar();
-        const pale = mix(hue, vec3(1.0), 0.36).toVar();
+        const holds = clamp(heldMag.mul(2.2), 0.0, 0.95).toVar();
+        const hue = mix(tint, vHeld.div(max(heldMag, 1e-3)), holds).toVar();
+        // Between two far hues (violet taking up amber) the mix is a grey, and lit up it is cream:
+        // half of what is grey in it is taken out again, as far as the cap holds a colour.
+        const hueTop = blMax3(hue).toVar();
+        const hueGrey = min(min(hue.x, hue.y), hue.z).mul(holds).mul(0.5).toVar();
+        hue.assign(hue.sub(hueGrey).mul(hueTop.div(max(hueTop.sub(hueGrey), 1e-3))));
+        const pale = mix(hue, vec3(1.0), float(0.36).sub(holds.mul(0.18))).toVar();
         const flash = vFlash.toVar();
 
         // ── Gills: lines of light, with shorter ones between them toward the rim ──

@@ -48,6 +48,7 @@ import {
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { veHash21, veLuma, veMax3 } from './void-ember-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -113,6 +114,11 @@ const emberFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(2.2, 11.0, peak).mul(0.72));
 }).setLayout({ name: 've_emberFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the ember's red and the dust's violet survives the curve as the star heats (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 1.4, pure: 0.12, body: 0.55,
+});
+
 export class VoidEmberPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -144,6 +150,7 @@ export class VoidEmberPost {
         this.uStreak = uniform(0); // the lens's streak, 0..1.5
         this.uHaze = uniform(0.3); // heat shimmer, 0..2
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** The space ripple: (radius in screen heights, strength 0..1). */
         this.uRipple = uniform(new THREE.Vector2(0, 0));
 
@@ -256,7 +263,7 @@ export class VoidEmberPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).toVar();
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 const jitter = veHash21(floor(screenCoordinate).add(vec2(3.0, 71.0)));
                 if (rayTaps > 0) {
@@ -286,7 +293,7 @@ export class VoidEmberPost {
                     }
                     // Only along the star's own latitude, and tinted the way a lens tints it.
                     const band = exp(abs(st.y.sub(this.uHeart.y)).mul(-30.0));
-                    glare.addAssign(streak.mul(1 / total).mul(vec3(1.0, 0.72, 0.5)).mul(this.uStreak).mul(band));
+                    glare.addAssign(streak.mul(1 / total).mul(vec3(1.0, 0.5, 0.3)).mul(this.uStreak).mul(band));
                 }
                 // Preserve blacks between hot seams. Let light scatter further in the
                 // surrounding dust than over the body of the ember itself.
@@ -298,7 +305,14 @@ export class VoidEmberPost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
-            const T = emberFilmic(X).toVar();
+            const T = keepColour(
+                emberFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = veLuma(T);
             // Cool, slightly lifted shadows (the void is never a flat black); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.26, L));
@@ -342,13 +356,14 @@ export class VoidEmberPost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, heartRadius, flash, kick, bloomBoost, exposure, rays, streak, haze, ripple, time,
+        heart, heartRadius, flash, kick, bloomBoost, thin, exposure, rays, streak, haze, ripple, time,
     } = {}) {
         if (heart) this.uHeart.value.set(heart.x, heart.y);
         if (heartRadius !== undefined) this.uHeartRadius.value = heartRadius;
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) {
             this.uExposure.value = exposure;
             // The bloom's knee follows the iris: a white-hot star must not bloom its whole face.

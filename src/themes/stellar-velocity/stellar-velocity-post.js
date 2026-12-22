@@ -49,6 +49,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { svHash21, svLuma, svMax3 } from './stellar-velocity-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -133,6 +134,11 @@ const starlightFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.8, 9.0, peak).mul(0.78));
 }).setLayout({ name: 'sv_starlightFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the starbow's and the hoops' own hue survives the curve at speed (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 1.3, pure: 0.15, body: 0.55,
+});
+
 export class StellarVelocityPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -164,6 +170,7 @@ export class StellarVelocityPost {
         this.uRays = uniform(0.12); // sun shafts, 0..1
         this.uRush = uniform(0); // the zoom's blur, 0..1
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         this.uGlint = uniform(1); // the sun's spikes and streak, 0..
         this.uGlintTint = uniform(new THREE.Vector3(0.7, 0.85, 1));
 
@@ -270,7 +277,7 @@ export class StellarVelocityPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).toVar();
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 if (rayTaps > 0) {
                     // The bloom dragged out of the sun: where a cloud stands in its way there is
@@ -388,7 +395,14 @@ export class StellarVelocityPost {
             const edge = smoothstep(0.15, 0.75, length(fromCentre.mul(aspect).mul(vec2(0.62, 1.0))));
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.65)))
                 .add(lift.mul(edge.mul(0.5).add(0.02)));
-            const T = starlightFilmic(X).toVar();
+            const T = keepColour(
+                starlightFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = svLuma(T);
             // Cool shadows; the lights keep their hues. Scaled, never lifted: a linear lift of a
             // few thousandths is a veil over every black once encoded.
@@ -433,7 +447,7 @@ export class StellarVelocityPost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, flash, flashTint, kick, bloomBoost, exposure, rays, blur, time, glint, glintTint,
+        heart, flash, flashTint, kick, bloomBoost, thin, exposure, rays, blur, time, glint, glintTint,
     } = {}) {
         if (glint !== undefined) this.uGlint.value = glint;
         if (glintTint) this.uGlintTint.value.set(glintTint[0], glintTint[1], glintTint[2]);
@@ -442,6 +456,7 @@ export class StellarVelocityPost {
         if (flashTint) this.uFlashTint.value.set(flashTint[0], flashTint[1], flashTint[2]);
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) {
             this.uExposure.value = exposure;
             // The bloom's knee follows the iris: at speed the sky must not bloom into a veil.

@@ -132,7 +132,7 @@ export function createAura(u, { detail = 2 } = {}) {
                     .mul(fade)
                     .mul(uniforms.jets.y);
                 // White-gold down its middle, the nova's fire round it.
-                const hot = mix(vec3(1.0, 0.5, 0.12), vec3(1.0, 0.92, 0.76), core.mul(0.85));
+                const hot = mix(vec3(1.0, 0.5, 0.12), vec3(1.0, 0.92, 0.76), core.mul(0.6));
                 const braid = abs(x).sub(coil.mul(0.58).add(1.86));
                 const loops = exp(braid.mul(braid).mul(-8.0)).mul(reached).mul(along).mul(fade);
                 col.addAssign(hot.mul(k).mul(2.9));
@@ -188,7 +188,7 @@ export function createAura(u, { detail = 2 } = {}) {
                     .mul(fade)
                     .mul(uniforms.pinwheel.y)
                     .mul(smoothstep(0.97, 1.14, b));
-                const hot = mix(uniforms.pinwheelColor, vec3(1.0, 0.92, 0.76), arm.mul(0.6));
+                const hot = mix(uniforms.pinwheelColor, vec3(1.0, 0.92, 0.76), arm.mul(0.35));
                 const twin = off.sub(thin.mul(grain.mul(7.0).add(0.42))).div(thin);
                 const thread = exp(twin.mul(twin).mul(-2.2)).mul(knots).mul(reached).mul(fade)
                     .mul(fall);
@@ -224,7 +224,7 @@ export function createAura(u, { detail = 2 } = {}) {
                         fine = u.noise3(vec3(at.mul(3.3), out.mul(0.6).sub(tau.mul(0.22)), salt + 5.0)).x.mul(1.1).add(0.45);
                     }
                     const flame = uniforms.flames.element(int(id.add(salt * 2).mod(6.0)));
-                    const light = mix(flame, vec3(1.0, 0.94, 0.84), petal.mul(petal).mul(0.46));
+                    const light = mix(flame, vec3(1.0, 0.94, 0.84), petal.mul(petal).mul(0.2));
                     return light.mul(petal.mul(run).mul(fine).mul(gain));
                 };
                 const rays = fan(STREAMER_RAYS[0], 0, 1.0).add(fan(STREAMER_RAYS[1], 1, 0.75));

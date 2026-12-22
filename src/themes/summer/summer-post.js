@@ -24,6 +24,7 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
 import { bilateralBlur } from 'three/addons/tsl/display/BilateralBlurNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { PacedPasses } from '../shared/paced-passes.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 import { summerTier } from './summer-quality.js';
@@ -34,6 +35,14 @@ const GODRAYS_DENSITY = 0.057;
 const GODRAYS_MAX = 0.27;
 /** The grade's saturation at rest; play richens it (update()). */
 const SATURATION = 1.16;
+
+/** How much of the evening's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 0.55, pure: 0.12, body: 0.4,
+});
+
+/** How far the sunlit air's hue is lifted from orange toward gold where it burns. */
+const GILD = 0.5;
 
 export class SummerPost {
     constructor({
@@ -53,6 +62,7 @@ export class SummerPost {
         // Resting exposure; events lift it a little from here.
         this.exposure = 0.8;
         this.uExposure = uniform(0.8);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         this.uShafts = uniform(1);
         this.uSaturation = uniform(SATURATION);
         this.uSunScreen = uniform(new THREE.Vector2(0.35, 0.3));
@@ -97,7 +107,25 @@ export class SummerPost {
         this.paced = new PacedPasses().add(this.bloomNode).add(this.godraysNode).add(this.shaftsBlur);
         this.pipeline.outputColorTransform = false;
         const graded = Fn(() => {
-            const toned = acesFilmicToneMapping(lit.add(this.bloomNode.rgb).max(0), this.uExposure).toVar();
+            // (ACES whitens channel by channel: a low sun went to cream. Its gold stays.)
+            const hdr = lit.add(thinGlow(this.bloomNode.rgb.max(0), this.uThin)).max(0).toVar();
+            // A strong orange has no place at a bright sky's brightness: laid back as it is, it comes
+            // out salmon. The sunlit air is lifted toward gold there, by how little blue it holds (so
+            // a rose stays rose); the darks keep their own hue, and so does a red or an orange that
+            // is a colour of its own (a poppy's petals, a silk ribbon), which holds less green than
+            // the air ever does.
+            const sunlit = max(hdr.x.sub(hdr.y), 0).mul(saturate(float(1).sub(hdr.z.div(max(hdr.y, 1e-4)))))
+                .mul(smoothstep(0.35, 0.46, hdr.y.div(max(hdr.x, 1e-4))))
+                .mul(smoothstep(0.5, 1.5, hdr.x))
+                .mul(GILD);
+            const toned = keepColour(
+                acesFilmicToneMapping(hdr, this.uExposure),
+                hdr.add(vec3(0, sunlit, 0)),
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const luma = dot(toned, vec3(0.2126, 0.7152, 0.0722));
             // Shadows lean a little toward blue, so the warm light has something to stand against.
             const shade = float(1).sub(smoothstep(0.02, 0.4, luma));
@@ -169,7 +197,9 @@ export class SummerPost {
         // the colour cools, as the evening does when the play stops.
         const dusk = unit(this.light?.dusk);
         this.uExposure.value = (this.exposure * (this.light?.hour?.exposure ?? 1) + warmth * 0.04 * flash
-            - Math.max(0, level - 0.25) * 0.08 - fever * 0.05) * (1 - 0.16 * dusk);
+            - Math.max(0, level - 0.25) * 0.09 - fever * 0.08) * (1 - 0.16 * dusk);
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        this.uThin.value = 0.01 + level * 0.02 + fever * 0.05;
         // The shafts' floor rises with play; the sunburst floods them for its moment.
         const lit = shafts + (1 - shafts) * (level * 0.2 + fever * 0.35);
         this.uShafts.value = 1 + (lit * 0.6 + sunburst * 0.55) * flash;

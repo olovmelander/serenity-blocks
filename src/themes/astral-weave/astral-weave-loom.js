@@ -137,14 +137,14 @@ const sweepArrival = (dA) => float(1.0).sub(sqrt(float(1.0).sub(clamp(dA.div(PI)
 const ROSETTE_HALF_PX = 5.0;
 
 // Opposite reels feed rose and cyan silk. The crossing between their dyes goes through
-// violet, and heat gradually reveals a copper ground with pale-gold highlights.
+// violet, and heat gradually reveals an ember ground with deep-gold highlights.
 const silkDye = /* @__PURE__ */ Fn(([angle, heat]) => {
     const side = cos(angle).mul(0.5).add(0.5);
     const rose = vec3(1.0, 0.059, 0.36);
     const violet = vec3(0.40, 0.12, 1.0);
     const cyan = vec3(0.024, 0.84, 1.0);
     const cool = mix(mix(rose, violet, smoothstep(0.1, 0.55, side)), cyan, smoothstep(0.46, 0.87, side));
-    const fire = mix(vec3(1.0, 0.27, 0.115), vec3(1.0, 0.79, 0.30), side);
+    const fire = mix(vec3(1.0, 0.1, 0.2), vec3(1.0, 0.56, 0.07), side);
     return mix(cool, fire, smoothstep(0.1, 0.9, heat));
 }).setLayout({
     name: 'aw_silk_dye',
@@ -454,7 +454,7 @@ export function createWefts(shared, segments) {
             uHeat.mul(0.6).add(0.4),
         );
         const hot = clamp(shuttle.mul(0.2).add(burn.mul(exp(tc.mul(-2.0)))).add(fresh.mul(0.25)), 0.0, 0.85);
-        const col = mix(tint, vec3(1.0, 0.95, 0.86), hot);
+        const col = mix(tint, vec3(1.0, 0.78, 0.5), hot.mul(0.6));
         return vec4(col.mul(k).mul(vStrength).mul(uFade), 0.0);
     })();
 
@@ -610,7 +610,7 @@ export function createHoop(shared, {
         const k = line(1.0, 1.10).mul(comets.mul(3.0).add(0.7)).add(bloom).toVar();
         const light = cos(ang.add(uRun.mul(0.037)).sub(0.7)).mul(0.5).add(0.5).toVar();
         const metal = mix(vec3(0.40, 0.54, 0.86), vec3(1.0, 0.78, 0.55), light);
-        const tint = mix(metal, vec3(1.0, 0.72, 0.33), uHeat).toVar();
+        const tint = mix(metal, vec3(1.0, 0.5, 0.12), uHeat).toVar();
         const enamel = vec3(0.0).toVar();
         const backing = float(0).toVar();
         if (main) {
@@ -730,7 +730,7 @@ export function createPegs(shared, count) {
         const gem = exp(r.mul(r).mul(-42.0)).mul(1.5).add(arm(st).add(arm(st.yx)).mul(0.5));
         const tw = sin(uTime.mul(vSeed.x.mul(1.4).add(0.6)).add(vSeed.z.mul(TAU))).mul(0.25).add(0.75);
         const edge = float(1.0).sub(smoothstep(0.75, 1.0, r));
-        const tint = mix(mix(vec3(0.66, 0.84, 1.0), vec3(1.0, 0.8, 0.46), uHeat), vec3(1.0, 0.97, 0.92), 0.35);
+        const tint = mix(mix(vec3(0.66, 0.84, 1.0), vec3(1.0, 0.62, 0.2), uHeat), vec3(1.0, 0.97, 0.92), 0.14);
         const k = gem.mul(edge).mul(tw.add(vFlare.mul(5.0))).mul(uEnergy.mul(0.5).add(0.85));
         return vec4(tint.mul(k).mul(uFade), 0.0);
     })();
@@ -911,7 +911,7 @@ export function createSparks(shared, count) {
         const edge = float(1.0).sub(smoothstep(0.7, 1.0, r));
         const fade = float(1.0).sub(vSpent).mul(float(1.0).sub(vSpent));
         const flicker = sin(uTime.mul(vSeed.x.mul(22.0).add(9.0)).add(vSeed.y.mul(TAU))).mul(0.25).add(0.75);
-        const tint = mix(awSpectrum(vL.y, uHeat), vec3(1.0, 0.96, 0.9), fade.mul(0.6));
+        const tint = mix(awSpectrum(vL.y, uHeat), vec3(1.0, 0.96, 0.9), fade.mul(0.25));
         return vec4(tint.mul(body).mul(edge).mul(fade).mul(flicker)
             .mul(vAlive)
             .mul(3.2)

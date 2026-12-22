@@ -214,14 +214,15 @@ export const HOURS = Object.freeze([
     }),
     // The trade-wind day: a white sun, a blue sky, turquoise water with the light right through it.
     hour('day', {
-        horizonSun: [0.6, 0.7, 0.8],
-        horizonFar: [0.34, 0.5, 0.72],
-        beltSun: [0.3, 0.5, 0.76],
-        beltFar: [0.15, 0.33, 0.6],
-        zenithSun: [0.06, 0.2, 0.5],
-        zenithFar: [0.035, 0.14, 0.42],
-        bloom: [0.3, 0.28, 0.22],
-        aureole: [1, 0.92, 0.72],
+        // (The gold stays close to the sun: its widest glow over a pale sky was one cream disc.)
+        horizonSun: [0.26, 0.48, 0.82],
+        horizonFar: [0.17, 0.42, 0.76],
+        beltSun: [0.1, 0.36, 0.78],
+        beltFar: [0.07, 0.27, 0.62],
+        zenithSun: [0.03, 0.17, 0.54],
+        zenithFar: [0.02, 0.12, 0.45],
+        bloom: [0.17, 0.12, 0.05],
+        aureole: [0.78, 0.6, 0.32],
         disc: [1, 0.95, 0.84],
         glare: [2.4, 2.1, 1.5],
         absorb: [0.55, 0.05, 0.07],

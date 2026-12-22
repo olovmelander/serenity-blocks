@@ -271,7 +271,7 @@ export class HalcyonApexWorld {
             this._palette[key] = [...HALCYON_PALETTES[0][key]];
         });
         this._post = {
-            heart: this.heart, flash: 0, kick: 0, shafts: 0.3, bloomBoost: 0, exposure: 1,
+            heart: this.heart, flash: 0, kick: 0, shafts: 0.3, bloomBoost: 0, thin: 0, exposure: 1,
         };
         this.arrivals = [];
         // ── Envelopes that accumulate (src/themes/shared/swell.js): a new event adds to what is
@@ -1794,10 +1794,12 @@ export class HalcyonApexWorld {
         const open = ((0.42 + this.power * 0.2 + swell * 0.15) * (1 - 0.35 * fever)) / (1 + 0.7 * this.surge);
         post.shafts = open + (0.06 - open) * hush;
         post.bloomBoost = this.surge * 0.04 + swell * 0.1;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.015 + this.surge * 0.05 + fever * 0.05;
         // The iris closes as the sanctuary flares, and further as play runs hot, so its colours
         // survive the surge and the frame keeps its depth.
-        post.exposure = 1 / (1 + this.surge * 0.85 + swell * 0.35 + charge * 0.14 + this.stir * 0.08 + blaze * 0.12
-            + awake * 0.12 + fever * 0.3);
+        post.exposure = 1 / (1 + this.surge * 0.45 + swell * 0.24 + charge * 0.14 + this.stir * 0.08 + blaze * 0.12
+            + awake * 0.12 + fever * 0.2);
     }
 
     /** What the post stack reads each frame (a reused object). */

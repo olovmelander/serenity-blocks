@@ -23,6 +23,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
 /**
@@ -99,6 +100,11 @@ const seaFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.4, 9.0, peak).mul(0.86));
 }).setLayout({ name: 'waves_seaFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the water's and the low sun's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.5, pure: 0.18, body: 0.35,
+});
+
 export class WavesPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -125,6 +131,7 @@ export class WavesPost {
         this.uExposure = uniform(EXPOSURE);
         this.uFlash = uniform(0); // event flash (a lift), 0..1
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** 0..1: a chain of clears warms the picture toward gold. */
         this.uWarm = uniform(0);
         /** The sun on screen (fractions, y down) and how strongly its shafts stand in the air. */
@@ -201,7 +208,7 @@ export class WavesPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const glow = this.bloomNode.getTextureNode();
-                const B = vec3(glow.sample(st).rgb);
+                const B = thinGlow(vec3(glow.sample(st).rgb), this.uThin);
                 glare.assign(B.mul(float(0.77).add(this.uBloomBoost.mul(0.42))));
             }
             if (this.shaftsNode) {
@@ -214,7 +221,14 @@ export class WavesPost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.3)));
-            const T = seaFilmic(X).toVar();
+            const T = keepColour(
+                seaFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = luma(T);
             // The shadows lean to deep sea green; the lights keep their gold.
             const lo = float(1.0).sub(smoothstep(0.0, 0.32, L));
@@ -313,11 +327,12 @@ export class WavesPost {
 
     /** Per-frame values (all optional). */
     update({
-        flash, bloomBoost, exposure, warm, time, sunX, sunY, shafts, shaftTint,
+        flash, bloomBoost, thin, exposure, warm, time, sunX, sunY, shafts, shaftTint,
     } = {}) {
         if (shaftTint) this.uShaftTint.value.set(shaftTint[0], shaftTint[1], shaftTint[2]);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (warm !== undefined) this.uWarm.value = warm;
         if (time !== undefined) this.uTime.value = time;

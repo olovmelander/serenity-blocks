@@ -819,7 +819,7 @@ describe('koi pond world: clears, chains and the four-line clear', () => {
         const post = world.getPostState();
         // At rest: nothing lifted, and the lens of the first night (jade).
         expect(post).toEqual({
-            flash: 0, bloomBoost: 0, exposure: 1, warm: 0, gradeMul: [0.9, 1.02, 1.06], gradeLift: [0.0008, 0.0026, 0.0032],
+            flash: 0, bloomBoost: 0, exposure: 1, warm: 0, thin: 0, gradeMul: [0.9, 1.02, 1.06], gradeLift: [0.0008, 0.0026, 0.0032],
         });
         const { gradeMul, gradeLift } = post;
         world.onLock({ hardDrop: true, u: 0.4 });
@@ -827,7 +827,7 @@ describe('koi pond world: clears, chains and the four-line clear', () => {
         world.onCombo(12);
         run(world, camera, 3, () => {
             expect(world.getPostState()).toBe(post);
-            for (const key of ['flash', 'bloomBoost', 'exposure', 'warm']) {
+            for (const key of ['flash', 'bloomBoost', 'exposure', 'warm', 'thin']) {
                 expect(Number.isFinite(post[key]), key).toBe(true);
                 expect(post[key], key).toBeGreaterThanOrEqual(0);
             }

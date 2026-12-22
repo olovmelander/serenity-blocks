@@ -172,7 +172,7 @@ export function createLoops(u, slots = LOOP_SLOTS) {
         const tint = mix(
             mix(vTint, u.starDeep, rain.mul(0.5)),
             vec3(1.0, 0.96, 0.9),
-            young.mul(0.38).add(footHeat.mul(0.44)).add(smoothstep(0.71, 1.0, current).mul(0.16)),
+            young.mul(0.2).add(footHeat.mul(0.24)).add(smoothstep(0.71, 1.0, current).mul(0.08)),
         );
         const feet = smoothstep(0.0, 0.065, bow);
         const gain = strands.mul(core).mul(beads).mul(fade).mul(feet)

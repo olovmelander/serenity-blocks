@@ -579,6 +579,7 @@ export class ThermalBloomWorld {
             sat: 1,
             vivid: 1,
             bloomBoost: 0,
+            thin: 0,
             gradeShadow: [0.012, 0.03, 0.06],
             gradeLight: [1.0, 0.93, 0.84],
             shimmer: [[0, 0, 0, 0], [0, 0, 0, 0]],
@@ -3057,6 +3058,8 @@ export class ThermalBloomWorld {
             post.gradeLight[i] = hour.gradeLight[i];
         }
         post.vivid = this.vivid;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.01 + 0.02 * this.surgeLevel + 0.05 * this.surgeFever;
         // A perfect clear: the light itself swells for a few seconds (the bloom, never the
         // exposure), as the Sleeper wakes (a second one holds it).
         const pAge = t - p.at;

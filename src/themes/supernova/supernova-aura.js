@@ -144,7 +144,7 @@ export function createAura(u) {
             const bow = exp(cap.mul(cap).negate()).mul(exp(k.mul(k).div(-10.0))).mul(smoothstep(1.2, 2.2, head));
             const cone = abs(k).sub(sin(along.mul(5.1).sub(age.mul(4.2))).mul(0.52).add(1.55));
             const diamonds = exp(cone.mul(cone).mul(-11)).mul(knots.mul(0.32));
-            out.addAssign(mix(u.jetCol, vec3(1.0, 0.97, 0.92), core.mul(0.55))
+            out.addAssign(mix(u.jetCol, vec3(1.0, 0.97, 0.92), core.mul(0.1))
                 .mul(core.mul(knots).add(sheath).add(diamonds).mul(body)
                     .add(bow.mul(2.6))).mul(u.jet.y).mul(2.3));
         });
@@ -157,7 +157,7 @@ export function createAura(u) {
             const orbit = r.sub(1.3).sub(sin(theta.mul(2)).mul(0.22)).sub(smoothstep(0, 0.9, age).mul(0.56));
             const rim = exp(orbit.mul(orbit).mul(-380)).add(exp(orbit.mul(orbit).mul(-27)).mul(0.25));
             const runner = smoothstep(0.38, 0.99, abs(cos(theta)));
-            out.addAssign(mix(u.helixCol, vec3(1), runner.mul(0.48)).mul(rim).mul(runner).mul(u.helix.y)
+            out.addAssign(mix(u.helixCol, vec3(1), runner.mul(0.18)).mul(rim).mul(runner).mul(u.helix.y)
                 .mul(9));
         }).ElseIf(u.helix.y.greaterThan(0.002).and(u.orbit.lessThan(0.5)).and(r.lessThan(u.helix.z.add(2))), () => {
             const age = max(t.sub(u.helix.x), 0.0).toVar();
@@ -177,7 +177,7 @@ export function createAura(u) {
                 const near = cos(phase.add(shift)).mul(0.5).add(0.5);
                 return line.add(glow).mul(near.mul(0.75).add(0.25));
             };
-            const coil = mix(u.helixCol, vec3(1.0), 0.28).mul(strand(0.0))
+            const coil = mix(u.helixCol, vec3(1.0), 0.06).mul(strand(0.0))
                 .add(mix(u.gasB, u.starHot, 0.28).mul(strand(Math.PI)));
             const body = smoothstep(0.92, 1.3, along).mul(float(1.0).sub(smoothstep(head.mul(0.55), head, along)));
             out.addAssign(coil.mul(body).mul(u.helix.y).mul(3.2));
@@ -209,7 +209,7 @@ export function createAura(u) {
                 const fringe = abs(off).sub(flow.a.mul(0.9).add(0.54));
                 const fibres = exp(fringe.mul(fringe).mul(-41)).mul(strands);
                 const body = smoothstep(0.0, 0.08, x).mul(float(1.0).sub(smoothstep(0.5, 1.0, f)));
-                const tint = mix(B.rgb, vec3(1.0, 0.96, 0.9), core.mul(float(1.0).sub(f)).mul(0.8));
+                const tint = mix(B.rgb, vec3(1.0, 0.96, 0.9), core.mul(float(1.0).sub(f)).mul(0.35));
                 out.addAssign(tint.mul(flame.mul(strands.mul(strands).mul(1.1).add(0.4)).add(core.mul(1.6)).add(fibres))
                     .mul(body).mul(A.w).mul(2.4));
             });
@@ -241,7 +241,7 @@ export function createAura(u) {
                 const arc = dot(round, vec3(cos(u.boil), sin(u.boil), 0.2));
                 const caustic = smoothstep(0.66, 0.98, abs(arc)).mul(1.55).add(0.65);
                 const arcLight = lead.add(wake).add(chasing).mul(torn).mul(caustic);
-                out.addAssign(mix(u.discCol, vec3(1.0), lead.mul(0.4)).mul(arcLight)
+                out.addAssign(mix(u.discCol, vec3(1.0), lead.mul(0.12)).mul(arcLight)
                     .mul(seen).mul(u.disc.y)
                     .mul(1.6));
             });
@@ -285,7 +285,7 @@ export function createAura(u) {
             // The element's own colours, bundle by bundle, whiter near the star.
             const cool = mix(u.rim, u.gasB, smoothstep(0.38, 0.62, broad.b));
             const hue = mix(cool, u.gasC, smoothstep(0.52, 0.8, broad.a));
-            const tint = mix(hue, vec3(1.0, 0.97, 0.93), exp(x.mul(-1.4)).mul(0.6));
+            const tint = mix(hue, u.starHot, exp(x.mul(-2.6)).mul(0.4));
             out.addAssign(tint.mul(pattern).mul(fall).mul(u.crown.y).mul(1.15));
         });
 

@@ -169,6 +169,7 @@ export default class MurmurationTheme extends BaseTheme {
             baseVignette: 0,
             exposureDip: 0,
             baseExposure: 0,
+            thin: 0,
         };
     }
 
@@ -950,6 +951,8 @@ export default class MurmurationTheme extends BaseTheme {
                 dp.baseExposure = this.postProfile.exposure;
                 // Hot play closes the iris a little, so its heat deepens colour instead of adding haze.
                 dp.exposureDip = this.fxState.exposureDip || 0;
+                // … and clears the bloom's faint veil: the halos stay, the darks between them do too.
+                dp.thin = (this.fxState.stageHeat || 0) * 0.05;
                 this.postPipeline.updateDynamic(dp);
                 // The board's halo wears the swarm's current hue, and burns in a fever (only
                 // round a board that is there).
