@@ -323,14 +323,14 @@ export function createCanyon(u, {
                     const own = mix(deepS.mul(1.3), glowS, hot).mul(hot.mul(0.055).add(0.009));
                     // The sun's own light, scattered forward by the gas it reaches most, in the
                     // third colour: the canyon is warm round the sun and cool away from it.
-                    const silver = mix(accentS, u.sunCol, 0.3).mul(lit.mul(lit).mul(lit)).mul(toward)
+                    const silver = mix(accentS, u.sunCol, 0.1).mul(lit.mul(lit).mul(lit)).mul(toward)
                         .mul(u.sunGain.mul(0.4).add(0.6))
                         .mul(1.6);
                     // Where the light grazes a dark head, its rim burns in that colour too.
                     const rim = accentS.mul(lit.mul(dusty).mul(toward.mul(1.2).add(0.07)));
                     // The threads glow in the glow, whiter where the sun reaches them.
                     const strands = threads
-                        ? mix(glowS, u.sunCol.mul(0.7), lit.mul(0.35)).mul(threads)
+                        ? mix(glowS, u.sunCol.mul(0.7), lit.mul(0.15)).mul(threads)
                             .mul(lit.mul(0.6).add(0.052))
                             .mul(0.55)
                         : vec3(0.0);
@@ -341,7 +341,7 @@ export function createCanyon(u, {
                     // (Lit by how much of the sun's light reaches it, never by a band of density:
                     // a term that lives in a thin shell of density draws the march's slices as
                     // contours.)
-                    const front = mix(glowS.mul(1.25), u.sunCol, lit.mul(0.3)).mul(lit.mul(lit).mul(lit))
+                    const front = mix(glowS.mul(1.25), u.sunCol, lit.mul(0.13)).mul(lit.mul(lit).mul(lit))
                         .mul(toward.mul(1.6).add(0.05))
                         .mul(u.region2.y.mul(RIM_GAIN));
                     const glowing = sunlit.add(shaded).add(own).add(silver).add(strands)
@@ -394,8 +394,8 @@ export function createCanyon(u, {
                         // The gas answers a hoop in the hoop's colour, a little in its own; a
                         // front excites it, so it answers mostly in its own glow (a white front
                         // answered in white is a grey veil over the canyon).
-                        light.addAssign(cast.mul(mix(vec3(1.0), glowS.add(deepS).mul(1.4), 0.3)).mul(clean).mul(0.6));
-                        light.addAssign(swept.mul(mix(vec3(1.0), glowTone, 0.62)).mul(clean).mul(0.6));
+                        light.addAssign(cast.mul(mix(vec3(1.0), glowS.add(deepS).mul(1.4), 0.5)).mul(clean).mul(0.6));
+                        light.addAssign(swept.mul(mix(vec3(1.0), glowTone, 0.8)).mul(clean).mul(0.6));
                     }
                     light.assign(mix(light, haze, smoothstep(7.0, reach * 0.85, t).mul(clamp(u.region2.z.mul(0.66), 0.0, 0.85))));
                     light.mulAssign(u.breath.mul(0.75).add(0.25));
@@ -493,7 +493,7 @@ export function createCanyon(u, {
         const dye = mix(cool, hot, tint);
         const lit = mix(light, hot.mul(peak), tint.mul(0.93));
         const sparks = fire.mul(fire).mul(fire).mul(fire);
-        const burn = mix(dye, u.sunCol, sparks.mul(0.24));
+        const burn = mix(dye, u.sunCol, sparks.mul(0.12));
         const laceLight = burn.mul(fibre.mul(0.16).add(sparks.mul(0.56))).mul(lamina).mul(u.breath);
         return vec4(lit.mul(shadow).add(laceLight), canyon.a);
     };
@@ -563,8 +563,10 @@ export function createCanyon(u, {
             const fade = float(1.0).sub(smoothstep(0.09, 0.22, off));
             corona.assign(plasma.mul(exp(off.mul(-29.0))).mul(fade).mul(1.75));
         });
-        const sun = u.sunCol.mul(disc.add(halo)).add(mix(u.sunCol, u.glow.mul(2.0), 0.7).mul(corona))
-            .add(mix(u.sunCol, u.glow.mul(2.0), 0.5).mul(air))
+        // (Its disc is white; the light it throws into the gas is the gas's own colour.)
+        const sun = u.sunCol.mul(disc).add(mix(u.sunCol, u.glow.mul(2.0), 0.62).mul(halo))
+            .add(mix(u.sunCol, u.glow.mul(2.0), 0.8).mul(corona))
+            .add(mix(u.sunCol, u.glow.mul(2.0), 0.8).mul(air))
             .mul(u.sunGain);
 
         // Rings of light leaving the sun (a comet taken, a gear, gold, an arrival, a new colour,
@@ -638,7 +640,10 @@ export function createCanyon(u, {
             // nebula's own (laid over its lanes, gold would grey them).
             const streak = smoothstep(mix(float(0.62), float(0.5), crown), mix(float(0.86), float(0.7), crown), a2.b);
             const gold = vec3(1.0, 0.36, 0.045);
-            const tint = mix(lane, mix(u.dust.mul(2.1), gold.mul(3.7), crown), streak);
+            // A blue lane reaches gold by way of rose: straight across, it is grey between.
+            const third = mix(u.dust.mul(2.1), gold.mul(3.7), crown);
+            const way = mix(mix(lane, third, 0.5), vec3(1.0, 0.045, 0.26).mul(1.9), crown);
+            const tint = mix(mix(lane, way, smoothstep(0.0, 0.5, streak)), third, smoothstep(0.5, 1.0, streak));
             const heart = mix(u.glow, gold, crown);
             const eye = float(1).div(float(1).add(off.mul(off).mul(1700)));
             const mouth = mix(u.sunCol, vec3(...CROWN_FIRE), crown).mul(eye.mul(4.5))
@@ -651,7 +656,7 @@ export function createCanyon(u, {
             const edge = exp(seam.sub(1.0).mul(170.0)).mul(a3.g);
             const ribbon = mix(u.glow, gold, crown).mul(silk.mul(1.24))
                 .add(mix(u.accent, vec3(...CROWN_FIRE), crown).mul(edge.mul(2.6)));
-            const thread = mix(tint, mix(u.sunCol, vec3(...CROWN_FIRE), crown), crown.mul(0.37).add(0.44));
+            const thread = mix(tint, mix(u.sunCol, vec3(...CROWN_FIRE), crown), crown.mul(0.3).add(0.16));
             const walls = tint.mul(ropes.mul(1.92)).add(thread.mul(threads.mul(crown.mul(5.0).add(7.0))))
                 .mul(wallness.mul(0.94).add(0.06))
                 .add(ribbon.mul(smoothstep(0.04, 0.32, off)));

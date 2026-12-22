@@ -652,6 +652,8 @@ function createOut(caps) {
         bloomKick: 0,
         /** Post exposure: the iris closes a little as the display heats, so colours stay deep. */
         exposure: 1,
+        /** How much of the bloom's faint veil the heat clears (0 at rest). */
+        thin: 0,
         /** Same value as k1[3]. */
         displayDim: 1,
         warmth: PARHELION_OPTICS_IDLE.warmth,
@@ -1327,7 +1329,9 @@ export class ParhelionOpticsState {
         out.rim = clamp(idle.rim + rimHeat + (quietRim + this._channel(CH_RIM, t)) * flash, 0, RIM_MAX);
         out.bloomKick = clamp((this._channel(CH_KICK, t) + 0.1 * Math.min(1, punch)) * flash, 0, 1);
         // The iris closes a little as the display heats, so the colours stay deep.
-        out.exposure = 1 - 0.04 * heatHot - 0.07 * heatFever;
+        out.exposure = 1 - 0.08 * heatHot - 0.13 * heatFever;
+        // The bloom's faint veil clears with it: the halos stay, the darks between them do too.
+        out.thin = 0.05 * heatHot + 0.08 * heatFever;
 
         // The air's own numbers, the afterglow's mother-of-pearl, the shafts of light round the
         // stone (the air's, a hot hand's, the Sun Cross's, and every burst an event sends).

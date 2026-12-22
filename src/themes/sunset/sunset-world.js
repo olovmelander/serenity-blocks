@@ -1674,6 +1674,8 @@ export class SunsetWorld {
         return {
             flash: this.fx.flash.valueAt(now),
             bloomBoost: fire * 0.4 + this.fx.glint.valueAt(now) * 0.1,
+            // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+            thin: fire * 0.03 + fever * 0.05,
             warm: fire,
             sunX: this.sunScreen.x,
             sunY: this.sunScreen.y,
@@ -1685,7 +1687,7 @@ export class SunsetWorld {
             gradeLight: [L.gradeLight[0], L.gradeLight[1], L.gradeLight[2]],
             // An iris: it closes a little as play heats, so the burning sky stays deep in colour
             // instead of washing toward white.
-            exposure: L.exposure * (1 - 0.07 * level - 0.06 * fever),
+            exposure: L.exposure * (1 - 0.1 * level - 0.1 * fever),
         };
     }
 

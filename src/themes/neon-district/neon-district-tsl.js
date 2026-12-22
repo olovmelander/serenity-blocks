@@ -126,6 +126,18 @@ export const ndWrapZ = /* @__PURE__ */ Fn(([z]) => {
     return z.sub(p.mul(floor(z.sub(STREET.wrapMax).div(p)))).sub(p);
 }).setLayout({ name: 'nd_wrapZ', type: 'float', inputs: [{ name: 'z', type: 'float' }] });
 
+/**
+ * What a light burns in as play heats: a warm one turns deep amber, a cold one keeps its own hue.
+ * (Everything mixed toward one gold, cyan and violet went grey on the way and the street khaki.)
+ */
+export const ndHeated = /* @__PURE__ */ Fn(([rgb, heat]) => {
+    const peak = max(rgb.x, max(rgb.y, rgb.z));
+    const warm = smoothstep(0.1, 0.6, rgb.x.sub(rgb.z).div(max(peak, 1e-4)));
+    return mix(rgb, vec3(1.0, 0.42, 0.045).mul(peak), warm.mul(heat));
+}).setLayout({
+    name: 'nd_heated', type: 'vec3', inputs: [{ name: 'rgb', type: 'vec3' }, { name: 'heat', type: 'float' }],
+});
+
 /** Anti-aliased box mask: 1 inside [lo, hi] on both axes, `aa` wide edges. */
 export const ndBoxAA = (p, lo, hi, aa) => {
     const a = smoothstep(lo.sub(aa), lo.add(aa), p);

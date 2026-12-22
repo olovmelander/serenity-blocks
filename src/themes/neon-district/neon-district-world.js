@@ -274,10 +274,23 @@ export function districtAt(phase, out = {}) {
     return out;
 }
 
-const GOLD = Object.freeze([1.0, 0.72, 0.22]);
+const GOLD = Object.freeze([1.0, 0.56, 0.1]);
 /** What the wave a perfect clear crowns burns toward. */
-const WHITE_GOLD = Object.freeze([1.0, 0.88, 0.64]);
-const HOT_MIST = Object.freeze([0.085, 0.036, 0.014]);
+const WHITE_GOLD = Object.freeze([1.0, 0.76, 0.36]);
+/** The mist in overdrive: rose, the one warm hue that lies over violet without browning it. */
+const HOT_MIST = Object.freeze([0.115, 0.018, 0.052]);
+/** What a warm accent burns in as play heats (the shaders' own: `ndHeated`). */
+const AMBER = Object.freeze([1.0, 0.42, 0.045]);
+/** How far an accent turns to amber with the heat: a warm one all of it, a cold one not at all. */
+const warmth = (rgb) => smooth(0.1, 0.6, (rgb[0] - rgb[2]) / Math.max(rgb[0], rgb[1], rgb[2], 1e-4));
+const heatAccent = (node, c, heat) => {
+    const share = heat * warmth(c);
+    node.value.set(
+        c[0] + (AMBER[0] - c[0]) * share,
+        c[1] + (AMBER[1] - c[1]) * share,
+        c[2] + (AMBER[2] - c[2]) * share,
+    );
+};
 /** What a bank of fog glows with: the city's lamps, scattered warm. */
 const FOG_GLOW = Object.freeze([0.2, 0.105, 0.07]);
 /** The patrol's two colours (its light on the street turns between them, slowly). */
@@ -372,6 +385,7 @@ export class NeonDistrictWorld {
             rays: 0.3,
             streak: 1,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
             rainTime: 0,
             glassMist: 1,
@@ -1613,7 +1627,7 @@ export class NeonDistrictWorld {
         u.glitch.value = still ? 0 : Math.min(1, this.glitch + blackout * 0.5) * fs;
         u.storm.value = storm;
         // Every emitter burns a little hotter as play heats (the iris below keeps the colours).
-        const lit = (1 + charge * 0.22 + this.overdrive * 0.4 + level * 0.04 + fever * 0.06)
+        const lit = (1 + charge * 0.22 + this.overdrive * 0.3 + level * 0.03 + fever * 0.04)
             * (1 - this.dip) * (1 - (steady ? 0.085 : 0.49) * u.flight.value);
         // The blackout takes the light down from wherever it is: a shallow one is an inhale.
         u.neon.value = lit * (1 - 0.95 * blackout);
@@ -1630,8 +1644,8 @@ export class NeonDistrictWorld {
         u.clearGlow.value = this.clearGlow;
         const p = this._palette;
         const h = this.heat;
-        u.accentA.value.set(p.a[0] + (GOLD[0] - p.a[0]) * h * 0.8, p.a[1] + (GOLD[1] - p.a[1]) * h * 0.8, p.a[2] + (GOLD[2] - p.a[2]) * h * 0.8);
-        u.accentB.value.set(p.b[0] + (GOLD[0] - p.b[0]) * h * 0.5, p.b[1] + (GOLD[1] - p.b[1]) * h * 0.5, p.b[2] + (GOLD[2] - p.b[2]) * h * 0.5);
+        heatAccent(u.accentA, p.a, h * 0.8);
+        heatAccent(u.accentB, p.b, h * 0.6);
         // The mist: the district's, warmed by overdrive; a bank of fog glows with the lamps in it,
         // and a clear spell lets it thin. Over the roofs a clear night is a deeper, bluer dark.
         const warm = w.warm * 0.7;
@@ -1686,6 +1700,8 @@ export class NeonDistrictWorld {
         const streak = 1 + this.overdrive * 0.5 + charge * 0.2 + this.flare.valueAt(t);
         post.streak = streak + (0.2 - streak) * blackout;
         post.bloomBoost = (this.overdrive * 0.25 + flood * 0.12) * (1 - blackout);
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = (this.overdrive * 0.06 + flood * 0.04 + level * 0.03 + fever * 0.05) * (1 - blackout);
         // The iris closes as the district flares and as play heats, so its colours survive the
         // surge and its darks stay dark.
         post.exposure = (1 / (1 + this.overdrive * 0.42 + flood * 0.3))

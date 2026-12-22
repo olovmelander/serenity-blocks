@@ -44,6 +44,7 @@ import {
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { sdHash21, sdLuma, sdMax3 } from './stellar-drift-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -106,6 +107,11 @@ const driftFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.6, 9.0, peak).mul(0.8));
 }).setLayout({ name: 'sd_driftFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the giant's and the rings' own hue survives the curve in a chain (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.5, pure: 0.12, body: 0.5,
+});
+
 export class StellarDriftPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -130,6 +136,7 @@ export class StellarDriftPost {
         this.uFlash = uniform(0); // event flash (a lift), 0..1
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
 
         this.calmRects = Array.from({ length: CALM_RECTS_MAX }, () => new THREE.Vector4(0, 0, 0, 0));
         this.uCalm = this.calmRects.map((v) => uniform(v));
@@ -205,14 +212,21 @@ export class StellarDriftPost {
             // ── Bloom ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
-                const B = vec3(this.bloomNode.getTextureNode().sample(st).rgb);
+                const B = thinGlow(vec3(this.bloomNode.getTextureNode().sample(st).rgb), this.uThin);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))).mul(float(1.0).sub(calm.mul(0.95))));
             }
             const H = S.add(glare);
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.3)));
-            const T = driftFilmic(X).toVar();
+            const T = keepColour(
+                driftFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = sdLuma(T);
             // Cool, slightly lifted shadows (space is never a flat black); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.24, L));
@@ -256,11 +270,12 @@ export class StellarDriftPost {
 
     /** Per-frame values (all optional). */
     update({
-        flash, kick, bloomBoost, exposure, time,
+        flash, kick, bloomBoost, thin, exposure, time,
     } = {}) {
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (time !== undefined) this.uTime.value = time;
     }

@@ -47,6 +47,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { snHash21, snLuma, snMax3 } from './supernova-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -138,6 +139,11 @@ const starFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(2.2, 11.0, peak).mul(0.8));
 }).setLayout({ name: 'sn_starFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the star's fire and the nebula's own hue survives the curve in a chain (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 1.7, pure: 0.1, body: 0.65,
+});
+
 export class SupernovaPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -168,6 +174,7 @@ export class SupernovaPost {
         this.uRays = uniform(0.1); // star rays, 0..1.5
         this.uStreak = uniform(0.1); // lens streak, 0..1.5
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** The blast ripple: (radius in screen heights, strength 0..1). */
         this.uRipple = uniform(new THREE.Vector2(0, 0));
         /** The fall: how hard a collapse draws the picture in toward the star, 0..1. */
@@ -276,7 +283,7 @@ export class SupernovaPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).toVar();
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 const jitter = snHash21(floor(screenCoordinate).add(vec2(3.0, 71.0)));
                 if (rayTaps > 0) {
@@ -315,7 +322,14 @@ export class SupernovaPost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.4)));
-            const T = starFilmic(X).toVar();
+            const T = keepColour(
+                starFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = snLuma(T);
             // Cool, slightly lifted shadows (the void is never a flat black); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.26, L));
@@ -359,12 +373,13 @@ export class SupernovaPost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, flash, kick, bloomBoost, exposure, rays, streak, ripple, fall, time,
+        heart, flash, kick, bloomBoost, thin, exposure, rays, streak, ripple, fall, time,
     } = {}) {
         if (heart) this.uHeart.value.set(heart.x, heart.y);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (rays !== undefined) this.uRays.value = rays;
         if (streak !== undefined) this.uStreak.value = streak;

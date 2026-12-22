@@ -5,19 +5,25 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, clamp, dot, float, floor, fract, length, mix, neutralToneMapping, pass, renderOutput,
-    screenCoordinate, screenUV, sin, smoothstep, uniform, vec2, vec3, vec4,
+    Fn, clamp, dot, float, floor, fract, length, min, mix, neutralToneMapping, pass, renderOutput,
+    screenCoordinate, screenUV, select, sin, smoothstep, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 
 const EXPOSURE = 1.0;
 const BLOOM_STRENGTH = 0.26;
 const BLOOM_RADIUS = 0.37;
 const BLOOM_THRESHOLD = 0.45;
 const bounded = (value) => (Number.isFinite(value) ? THREE.MathUtils.clamp(value, 0, 1) : 0);
+
+/** How much of the curtains' own hue survives the curve in a storm (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.5, pure: 0.1, body: 0.5,
+});
 
 export class AuroraPost {
     /**
@@ -39,6 +45,7 @@ export class AuroraPost {
         this.scenePass = null;
         this.bloomNode = null;
         this.uExposure = uniform(EXPOSURE);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         this.uAspect = uniform(16 / 9);
 
         // The cheapest tiers draw the same scene straight to the canvas: no scene target,
@@ -57,8 +64,20 @@ export class AuroraPost {
 
         this.pipeline.outputColorTransform = false;
         const graded = Fn(() => {
-            const combined = sceneColor.rgb.add(this.bloomNode.rgb).max(0);
-            const toned = neutralToneMapping(combined, this.uExposure).toVar();
+            const combined = sceneColor.rgb.add(thinGlow(this.bloomNode.rgb, this.uThin)).max(0).toVar();
+            // The curve takes a grey floor out of the light before it bends it, which is what makes
+            // its darks deep in colour: the hue is read from the light without that floor too.
+            const lit = combined.mul(this.uExposure).toVar();
+            const least = min(lit.r, min(lit.g, lit.b)).toVar();
+            const floorOf = select(least.lessThan(0.08), least.sub(least.mul(least).mul(6.25)), 0.04);
+            const toned = keepColour(
+                neutralToneMapping(combined, this.uExposure),
+                lit.sub(floorOf),
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             // A faint indigo floor keeps the darkest sky from collapsing to pure black,
             // and a touch of chroma restores what the shoulder takes from the greens.
             const luma = dot(toned, vec3(0.2126, 0.7152, 0.0722));
@@ -93,7 +112,9 @@ export class AuroraPost {
         const surge = bounded(frame.surge) * flashScale();
         const heat = bounded(frame.heat);
         const fever = bounded(frame.fever);
-        this.uExposure.value = EXPOSURE + surge * 0.02 - heat * 0.05 - fever * 0.05;
+        this.uExposure.value = EXPOSURE + surge * 0.02 - heat * 0.08 - fever * 0.08;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        this.uThin.value = heat * 0.04 + fever * 0.05;
         if (this.bloomNode) {
             this.bloomNode.strength.value = BLOOM_STRENGTH + activity * 0.07 + surge * 0.05 - fever * 0.04;
         }

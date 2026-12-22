@@ -54,6 +54,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/addons/tsl/display/GaussianBlurNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { ndHash21, ndLuma, ndMax3 } from './neon-district-tsl.js';
 import { ndGlass } from './neon-district-glass.js';
 import { flashScale } from '../../utils/photosensitivity.js';
@@ -131,6 +132,11 @@ const neonFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.6, 7.0, peak).mul(0.8));
 }).setLayout({ name: 'nd_neonFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the neon's own hue survives the curve when the district flares (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.95, deepen: 1.2, pure: 0.15, body: 0.6,
+});
+
 export class NeonDistrictPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -159,6 +165,7 @@ export class NeonDistrictPost {
         this.uRays = uniform(0.3); // canyon rays, 0..1.5
         this.uStreak = uniform(1.0);
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
 
         this.calmRects = Array.from({ length: CALM_RECTS_MAX }, () => new THREE.Vector4(0, 0, 0, 0));
         this.uCalm = this.calmRects.map((v) => uniform(v));
@@ -277,7 +284,7 @@ export class NeonDistrictPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).toVar();
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 if (streakTaps > 0) {
                     // The bloom dragged sideways: a thin horizontal flare through every hot light.
@@ -317,7 +324,14 @@ export class NeonDistrictPost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
-            const T = neonFilmic(X).toVar();
+            const T = keepColour(
+                neonFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = ndLuma(T);
             // Cold, slightly lifted shadows (rain haze in the lens); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.32, L));
@@ -367,7 +381,7 @@ export class NeonDistrictPost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, flash, kick, bloomBoost, exposure, rays, streak, time, rainTime, glassMist, glassWet, tint, sat,
+        heart, flash, kick, bloomBoost, thin, exposure, rays, streak, time, rainTime, glassMist, glassWet, tint, sat,
     } = {}) {
         if (rainTime !== undefined) this.uRainTime.value = rainTime;
         if (glassMist !== undefined) this.uGlassMist.value = glassMist;
@@ -378,6 +392,7 @@ export class NeonDistrictPost {
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (rays !== undefined) this.uRays.value = rays;
         if (streak !== undefined) this.uStreak.value = streak;

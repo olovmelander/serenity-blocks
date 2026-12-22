@@ -39,6 +39,7 @@ import {
     ndClearLight,
     ndGlow,
     ndHash11,
+    ndHeated,
     ndLockLight,
     ndWrapZ,
 } from './neon-district-tsl.js';
@@ -329,7 +330,7 @@ export function createKitMaterial(u) {
         const alongX = step(0.1, fract(pW.x.mul(0.8)));
         const cellsH = mix(alongX, alongZ, step(0.5, abs(vNormal.x)));
         const grid = cellsY.mul(cellsH).mul(0.62).add(0.38);
-        const lamp = mix(tint.rgb, vec3(1.0, 0.74, 0.3), u.heat.mul(0.6))
+        const lamp = ndHeated(tint.rgb, u.heat.mul(0.7))
             .mul(mask.y).mul(grid).mul(u.neon)
             .mul(mix(float(1.0), flick, step(3600.0, seed)))
             .mul(clear.w.mul(0.5).add(1.0))

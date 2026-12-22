@@ -23,6 +23,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
 /**
@@ -103,6 +104,11 @@ const sunsetFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, max(toned, hot), smoothstep(3.0, 14.0, peak).mul(0.85));
 }).setLayout({ name: 'sunset_sunsetFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the burning sky's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.5, pure: 0.2, body: 0.4,
+});
+
 export class SunsetPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -126,6 +132,7 @@ export class SunsetPost {
         this.uExposure = uniform(EXPOSURE);
         this.uFlash = uniform(0); // event flash (a lift), 0..1
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** 0..1: a chain of clears warms the picture toward gold. */
         this.uWarm = uniform(0);
         /** The sun on screen (fractions, y down) and how strongly its shafts stand in the air. */
@@ -201,7 +208,7 @@ export class SunsetPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const glow = this.bloomNode.getTextureNode();
-                const B = vec3(glow.sample(st).rgb);
+                const B = thinGlow(vec3(glow.sample(st).rgb), this.uThin);
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.6))));
             }
             if (this.shaftsNode) {
@@ -216,7 +223,15 @@ export class SunsetPost {
             // Deepen the outer sea without losing coloured reflections or clipping
             // the silhouettes. A smooth toe keeps the darkest sky richly coloured.
             const toe = smoothstep(0.0, 0.52, max3(X));
-            const T = sunsetFilmic(X.mul(toe.mul(0.24).add(0.76))).toVar();
+            const lit = X.mul(toe.mul(0.24).add(0.76)).toVar();
+            const T = keepColour(
+                sunsetFilmic(lit),
+                lit,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = luma(T);
             // The hour's grade: its darks and its lights each lean their own way.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -312,13 +327,14 @@ export class SunsetPost {
 
     /** Per-frame values (all optional). */
     update({
-        flash, bloomBoost, exposure, warm, time, sunX, sunY, shafts, shaftTint, gradeShadow, gradeLight,
+        flash, bloomBoost, thin, exposure, warm, time, sunX, sunY, shafts, shaftTint, gradeShadow, gradeLight,
     } = {}) {
         if (shaftTint) this.uShaftTint.value.set(shaftTint[0], shaftTint[1], shaftTint[2]);
         if (gradeShadow) this.uGradeShadow.value.set(gradeShadow[0], gradeShadow[1], gradeShadow[2]);
         if (gradeLight) this.uGradeLight.value.set(gradeLight[0], gradeLight[1], gradeLight[2]);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) {
             this.uExposure.value = exposure;
             if (this.bloomNode) this.bloomNode.threshold.value = BLOOM_THRESHOLD / Math.max(exposure, 0.1);

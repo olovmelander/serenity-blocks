@@ -505,8 +505,8 @@ export function createDomeMaterial(u, tierIn, { calmDebug = false } = {}) {
             const reach = mix(sin(phi.mul(3.0).add(1.1)).mul(0.12).add(0.4), 0.5, u.uRays.z);
             const shaft = exp(a.div(reach).negate()).mul(smoothstep(0.05, 0.17, a));
             const band = phi.mul(0.3183).add(a.mul(2.0)).mul(6.2832);
-            const prism = cos(vec3(band, band.add(2.094), band.add(4.189))).mul(0.3).add(0.72);
-            const plain = mix(linearColor(0xFFE9C4), linearColor(0xFFD6A0), lowSun);
+            const prism = cos(vec3(band, band.add(2.094), band.add(4.189))).mul(0.46).add(0.5);
+            const plain = mix(linearColor(0xFFC670), linearColor(0xFFAC55), lowSun);
             opt.addAssign(mix(plain, prism, u.uRays.w.mul(0.8)).mul(pattern.mul(shaft).mul(u.uRays.x).mul(2.3)));
         });
 

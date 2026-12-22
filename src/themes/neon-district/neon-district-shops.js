@@ -69,6 +69,7 @@ import {
     ndHash11,
     ndHash21,
     ndHash22,
+    ndHeated,
     ndLockLight,
     ndMax3,
     ndQuadGeometry,
@@ -865,7 +866,7 @@ export function createGeneratedShops(u, shops, opts) {
         const open01 = float(1.0).sub(step(0.999, shutter));
         const lit = mains.mul(open01.mul(0.85).add(0.15)).toVar();
         const inside = light.rgb.mul(lit).toVar();
-        const tint = mix(accent, vec3(1.0, 0.72, 0.26), u.heat.mul(0.6)).toVar();
+        const tint = ndHeated(accent, u.heat.mul(0.7)).toVar();
 
         // ── Fascia: the shop's name ──
         const fy0 = h.mul(float(1.0).sub(col.w));
@@ -895,7 +896,7 @@ export function createGeneratedShops(u, shops, opts) {
         const inset = min(min(uM.sub(b0.x), b1.x.sub(uM)), min(vM.sub(b0.y), b1.y.sub(vM)));
         const frameD = abs(inset.sub(0.07));
         const frameTube = float(1.0).sub(smoothstep(0.012, 0.032, frameD));
-        const white = mix(tint, vec3(1.0), 0.72);
+        const white = mix(tint, vec3(1.0), 0.5);
         const tubeLive = buzz.mul(hum).mul(mains);
         // Now and then the fascia switches itself back on: letter by letter, a lit box all at once.
         const spell = select(

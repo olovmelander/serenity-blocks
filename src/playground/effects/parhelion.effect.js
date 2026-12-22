@@ -860,6 +860,7 @@ export function create(ctx) {
         }
         post?.setBloomKick(out.bloomKick);
         post?.setExposure(out.exposure);
+        post?.setThin(out.thin);
         post?.setGrade(out.grade[0], out.grade[1], out.grade[2], out.grade[3]);
         // Reduced motion: the optics state's camera breath scale (0.3) damps the rig's float.
         cameraRig.breatheScale = CAMERA_RIG.BREATHE_SCALE * out.breathScale;

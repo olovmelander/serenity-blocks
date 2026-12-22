@@ -45,6 +45,7 @@ import {
     ndAtmosphere,
     ndClearLight,
     ndHash21,
+    ndHeated,
     ndLockLight,
     ndMax3,
     ndQuadGeometry,
@@ -269,9 +270,9 @@ export function createSigns(u, signs, glyphTex) {
         const swap = smoothstep(0.42, 0.58, abs(fract(u.time.div(ndHash21(vec2(seed, 32.0)).mul(2.0).add(1.8)).add(seed.mul(0.1))).mul(2.0).sub(1.0)));
         const base = mix(col.rgb, vec3(col.z, col.x, col.y), swap.mul(twoTone));
         const zone = mix(u.west, u.east, step(0.0, pos.x));
-        const tint = mix(base, vec3(1.0, 0.65, 0.16), u.heat.mul(0.48));
+        const tint = ndHeated(base, u.heat.mul(0.6));
         const rim = mix(tint, zone, 0.63);
-        const white = mix(tint, vec3(1.0), 0.49);
+        const white = mix(tint, vec3(1.0), 0.34);
 
         // ── Tubes on a dark panel (style 0) ──
         const core = float(1.0).sub(smoothstep(float(0.03).sub(aa), float(0.03).add(aa), d));
@@ -561,8 +562,8 @@ export function createMarks(u, marks, opts) {
         const st = uv();
         const seed = floor(pos.w.add(0.5));
         const metres = st.mul(vec2(dim.x, dim.y));
-        const tint = mix(col.rgb, vec3(1.0, 0.72, 0.26), u.heat.mul(0.7));
-        const white = mix(tint, vec3(1.0), 0.6);
+        const tint = ndHeated(col.rgb, u.heat.mul(0.7));
+        const white = mix(tint, vec3(1.0), 0.4);
         // The logo: a square over the name strip.
         const side = dim.x.sub(0.12);
         const lc = vec2(metres.x.sub(0.06).div(side), metres.y.sub(dim.y.sub(side).sub(0.06)).div(side));

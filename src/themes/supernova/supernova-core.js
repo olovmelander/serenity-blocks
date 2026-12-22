@@ -372,9 +372,20 @@ export function bandAnchor(aspect) {
     };
 }
 
+/** Take `share` (0..1) of the grey out of a colour, in place; its brightest channel stays as it was. */
+export function takeGrey(rgb, share) {
+    const peak = Math.max(rgb[0], rgb[1], rgb[2]);
+    const grey = Math.min(rgb[0], rgb[1], rgb[2]) * share;
+    if (!(peak - grey > 1e-6)) return rgb;
+    const scale = peak / (peak - grey);
+    for (let c = 0; c < 3; c++) rgb[c] = (rgb[c] - grey) * scale;
+    return rgb;
+}
+
 /** The colour a detonation fires in, and what a star at full heat burns toward. */
-export const STARFIRE = Object.freeze([1.0, 0.9, 0.74]);
-export const BLUEWHITE = Object.freeze([0.62, 0.8, 1.0]);
+// Both deep: gold and sapphire. (Near-white, they turned every hot moment of play to milk.)
+export const STARFIRE = Object.freeze([1.0, 0.7, 0.3]);
+export const BLUEWHITE = Object.freeze([0.26, 0.55, 1.0]);
 
 /**
  * Where the star sits on screen for an aspect ratio: its centre (fractions, y down) and its

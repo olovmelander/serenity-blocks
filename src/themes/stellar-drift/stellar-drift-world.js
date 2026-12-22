@@ -167,7 +167,7 @@ const METEOR_PERIOD = 12.5;
 /** How long a bolt's light lasts. */
 const BOLT_LIFE = 0.62;
 /** The gold a perfect clear gilds the giant with (scene-linear). */
-const GOLD = Object.freeze([1.0, 0.6, 0.16]);
+const GOLD = Object.freeze([1.0, 0.5, 0.08]);
 /** Below this a fed flourish (a cyclone, the strand) is out: the next one starts afresh. */
 const FLOURISH_OUT = 0.06;
 
@@ -313,6 +313,7 @@ export class StellarDriftWorld {
             flash: 0,
             kick: 0,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
         };
         // Each pool gives up the event with least light left (its stain, its fronts, its trail, its
@@ -1578,7 +1579,7 @@ export class StellarDriftWorld {
         // The chain's glow: the rings hum, their spokes stand out, more so under a crown, in hot
         // play and wave by wave through a cascade; a perfect clear gilds every ringlet.
         this.glow = this.hum + this.surge * 0.35 + this.crown * 0.25
-            + warm * 0.1 + hot * 0.2 + fever * 0.35 + gilt * 0.5;
+            + warm * 0.08 + hot * 0.14 + fever * 0.24 + gilt * 0.5;
         u.ringGlow.value.set(
             this.glow,
             0.5 + this.hum * 0.6 + this.crown * 0.4 + hot * 0.25 + fever * 0.35 + deep * 0.5,
@@ -1684,9 +1685,11 @@ export class StellarDriftWorld {
         // The kick rides on the punch of play: under rapid locks it holds a floor, never flickers.
         post.kick = this.reducedMotion ? 0 : this.kick + punch * 0.2;
         post.bloomBoost = clamp01(this.surge * 0.5 + this.hum * 0.3 + hot * 0.06 + fever * 0.12 + gilt * 0.2);
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = this.surge * 0.05 + hot * 0.03 + fever * 0.06 + gilt * 0.05;
         // An iris: it closes a little as the heat of play adds light, so the colours stay
         // saturated and space stays dark.
-        post.exposure = 1 - warm * 0.03 - hot * 0.04 - fever * 0.06;
+        post.exposure = 1 - warm * 0.04 - hot * 0.07 - fever * 0.1;
     }
 
     /** The inner moon at `t`: its centre, its radius, and how much sunlight reaches it. */

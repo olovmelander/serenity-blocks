@@ -43,6 +43,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { hash21 } from '../../rendering/odyssey/chapter-environments/shared/odyssey-tsl-noise.js';
 import { sceneSamples } from '../../themes/shared/scene-antialias.js';
 import { disposeBloomNodeDeep } from '../../themes/shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../../themes/shared/keep-colour.js';
 import {
     linearColor, phCalmBox, phTone, phTriDither,
 } from './parhelion-optics.js';
@@ -60,6 +61,11 @@ export const CALM_RECTS_MAX = 6;
  * Clear Sky reveal lift the card mean to 0.019 (gate: ≤ 0.016 during any beat); 0.12 holds it.
  */
 const BLOOM_ATTEN = 0.12;
+
+/** How much of the hounds' and the rings' own hue survives the curve as the display completes (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.5, pure: 0.08, body: 0.5,
+});
 
 export class ParhelionPost {
     /**
@@ -103,11 +109,12 @@ export class ParhelionPost {
         /** The air's lean: (red ×, green ×, blue ×, saturation ×); neutral at rest. */
         this.uGrade = uniform(new THREE.Vector4(1, 1, 1, 1));
         this.uBloomKick = 0;
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         const uAspect = aspect || uniform(16 / 9);
         const uTime = time || uniform(0);
 
         const {
-            bloomNode, uCalmRects, uCalmParams, uCalmCount, uExposure, uGrade,
+            bloomNode, uCalmRects, uCalmParams, uCalmCount, uExposure, uGrade, uThin,
         } = this;
         this.pipeline.outputColorTransform = false;
         this.pipeline.outputNode = Fn(() => {
@@ -128,16 +135,24 @@ export class ParhelionPost {
             const flat = mix(base, vec3(dot(base, luma)), desat);
             // Keep a hot corona local. Large clears can light both hounds, the
             // crown and every shaft together, so roll off only the bloom term.
-            const glow = bloomNode.rgb.toVar();
+            const glow = thinGlow(bloomNode.rgb, uThin).toVar();
             const scatter = glow.div(dot(glow, luma).mul(1.6).add(1.0));
             const hdr = flat.add(scatter.mul(mix(0.78, BLOOM_ATTEN, calm)));
-            const toned = phTone(hdr.mul(uExposure)).mul(uGrade.rgb).toVar();
+            const lit = hdr.mul(uExposure).toVar();
+            const toned = keepColour(
+                phTone(lit),
+                lit,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).mul(uGrade.rgb).toVar();
             // Grade: a touch of saturation (the air's own on top), split-tone (cobalt shadows /
             // warm highlights), vignette.
             const sat = mix(vec3(dot(toned, luma)), toned, uGrade.w.mul(1.05));
             const l = dot(sat, luma);
             const lo = float(1.0).sub(l);
-            const cool = mix(sat, linearColor(0x1B2A55), lo.mul(lo).mul(0.06));
+            const cool = mix(sat, linearColor(0x1B2A55), lo.mul(lo).mul(0.1));
             const split = mix(cool, linearColor(0xFFF0D2), l.mul(l).mul(0.05));
             const vig = length(uv.sub(0.5).mul(vec2(uAspect, 1.0)).mul(0.9));
             const graded = split.mul(float(1.0).sub(smoothstep(0.45, 1.05, vig).mul(0.2)));
@@ -183,6 +198,12 @@ export class ParhelionPost {
     setExposure(exposure) {
         const value = Number.isFinite(exposure) ? exposure : 1;
         if (Math.abs(this.uExposure.value - value) > WRITE_EPS) this.uExposure.value = value;
+    }
+
+    /** The bloom's faint veil clears as the display heats (0 at rest); writes only when it moves. */
+    setThin(thin) {
+        const value = Number.isFinite(thin) ? thin : 0;
+        if (Math.abs(this.uThin.value - value) > WRITE_EPS) this.uThin.value = value;
     }
 
     /** The air's lean in the grade (neutral 1, 1, 1, 1); writes only when it moves. */
