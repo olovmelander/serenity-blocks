@@ -307,7 +307,8 @@ export function createSteam(u, tier, tex) {
             const rmax = max(B.x, B.y);
             // (a column's sheets are spread to its width at this height: so is their share)
             const reachHere = mix(rmax, radiusAt(B, P.y.sub(A.z).div(max(A.w, 1.0))), float(1.0).sub(isDome));
-            const L = max(reachHere.mul(span / sheets), mix(float(0.0), float(14.0), isThread.mul(float(1.0).sub(swell))));
+            const threadWidth = mix(float(0.0), float(14.0), isThread.mul(float(1.0).sub(swell)));
+            const L = max(reachHere.mul(span / sheets), threadWidth);
             // A far column's steam is densest in its stem (the same flow through a narrower section):
             // without that its thin foot fades out and it seems to rise from the rim, not its vent.
             rho.mulAssign(mix(float(1.0), clamp(rmax.div(max(reachHere, 1.0)), 1.0, 3.0), isColumn));

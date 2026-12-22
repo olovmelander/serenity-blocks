@@ -2,13 +2,9 @@
  * Thermal Bloom — the backdrop: the basin's sky and its far rim, painted along every view ray
  * where nothing stands in front of it.
  *
- * Above the horizon, a high clean band of cerulean that pales through the season's haze only in
- * the last degrees above the rim (tbSky). No sun disc: the sun stands behind the camera's
- * shoulder and is never in frame. At the horizon, the far rim in two silhouettes by azimuth:
- * near, the dark lodgepole forest standing on the far edge of the apron (its base is hidden by
- * the basin's own edge), its crest ragged with tree tops; beyond it a low, flat-topped rhyolite
- * plateau, blue-white with distance. Both are seen through the basin's air (aerial perspective
- * toward the warm pearl), and their edges are anti-aliased by the pixel's angular size.
+ * The high cloud deck advects across a range with snow in the gullies. A lower
+ * plateau and a stand of lodgepoles recede through progressively less air.
+ * The sun is behind the viewer for the rainbows. The moon rises opposite it.
  * Below the rims (where the ground does not cover the frame) the pale apron, through its air.
  *
  * One far-plane triangle (vertexNode at z = w), drawn after the solids with the depth test on, so
@@ -20,6 +16,7 @@ import {
     Fn,
     If,
     Loop,
+    abs,
     atan,
     clamp,
     dot,
@@ -55,11 +52,7 @@ import {
 
 /** The far rim's distances (metres): the forest on the apron's edge, the plateau beyond. */
 const FOREST_DIST = 3800;
-/** The forest's own air: dense lodgepole reads dark, so it is seen through less haze than its distance. */
-const FOREST_AIR = 320;
-const PLATEAU_DIST = 9000;
-/** The far range beyond the plateau (the rim's third, palest layer). */
-const RANGE_DIST = 26000;
+
 /** A falling star's slot (seconds): about every third slot holds one, by night. */
 const METEOR_EVERY = 5.5;
 /** The deepest the rim's forested face reaches under the horizon (radians, about half a degree). */
@@ -78,35 +71,33 @@ export function tbBackdrop(u, dir, tex, ghosts = false) {
     // A radian of the view covers this many pixels: silhouettes anti-alias over one of them.
     const px = max(u.pixelAngle, 1e-5);
     const crestNoise = (scale, row, level) => texture(tex.noise, vec2(az.mul(scale), row)).level(level);
-    // The plateau: low and flat-topped (its crest is clamped into mesas), blue-white with distance.
-    const plateauRaw = crestNoise(0.9, 0.31, 2).x;
-    const plateau = float(0.007).add(min(plateauRaw.mul(0.035), 0.021)).toVar();
-    // The forest: a ragged line of lodgepole tops along a gently rolling rim.
-    const roll = crestNoise(2.2, 0.63, 1).y;
-    const tops = crestNoise(60.0, 0.87, 0).z;
-    const forest = float(0.0045).add(roll.mul(0.01)).add(tops.mul(0.002)).toVar();
-    // The forest stands on the apron's far edge: below its base (a little under the horizon from
-    // this height) the ground shows, not the trees.
-    // From a high camera the rim's hills would fill degrees under the horizon: cap the face we
-    // draw at about half a degree and let the far apron (hazed by its distance) show below it.
-    const base = max(u.camPos.y.div(FOREST_DIST).negate(), FOREST_FACE);
-    const inForest = clamp(forest.sub(el).div(px).add(0.5), 0.0, 1.0)
-        .mul(clamp(el.sub(base).div(px).add(0.5), 0.0, 1.0));
-    const inPlateau = clamp(plateau.sub(el).div(px).add(0.5), 0.0, 1.0);
-    // The far range: peaked, taller than the plateau in places, nearly lost in the haze.
-    const rangeRaw = crestNoise(0.45, 0.07, 2).y;
-    const range = float(0.005).add(rangeRaw.mul(rangeRaw).mul(0.042)).toVar();
-    const inRange = clamp(range.sub(el).div(px).add(0.5), 0.0, 1.0);
-
+    // The deck is long in the wind direction. Warp the fine fibres with the
+    // broader field so the banks pull apart and re-form as the wind shears.
     const sky = tbSky(u, dir).toVar();
-    // Cirrus: slow, thin wisps on a plane far above, stretched along the high wind, sunlit.
-    const cp = dir.xz.div(max(el, 0.045)).mul(0.07).add(vec2(u.time.mul(0.0015), u.time.mul(0.0006)));
-    const cuv = vec2(cp.x.add(cp.y.mul(0.35)), cp.y.mul(3.0).sub(cp.x.mul(0.55)));
-    const wispA = texture(tex.noise, cuv.mul(vec2(0.45, 0.8))).x;
-    const wispB = texture(tex.noise, cuv.mul(1.3).add(0.31)).z;
-    const wisp = smoothstep(0.58, 0.9, wispA).mul(smoothstep(0.4, 0.8, wispB))
-        .mul(smoothstep(0.09, 0.22, el)).mul(float(1.0).sub(smoothstep(0.55, 0.95, el)));
-    sky.assign(mix(sky, u.sunColor.mul(0.92).add(u.zenith.mul(0.22)).add(u.alpen.mul(0.9)), wisp.mul(0.32)));
+    const drift = u.weather.w;
+    const cp = vec2(az.mul(0.54).sub(drift.mul(0.0026)), el.mul(2.4).add(az.mul(0.23)));
+    const shape = texture(tex.noise, cp).level(1);
+    const fibre = texture(tex.noise, cp.mul(vec2(1.7, 3.1)).add(shape.y.mul(0.15))
+        .add(vec2(drift.mul(0.003), 0.53))).level(0);
+    const field = shape.x.mul(0.66).add(shape.z.mul(0.16)).add(fibre.y.mul(0.18))
+        .add(u.weather.x.mul(0.18))
+        .toVar();
+    const wisp = smoothstep(0.565, 0.715, field).mul(smoothstep(0.024, 0.071, el)).toVar();
+    const edge = smoothstep(0.64, 0.79, field);
+    const pearl = u.sunColor.mul(vec3(0.77, 0.86, 1.05)).add(u.alpen.mul(1.35)).add(u.twilight.mul(0.5));
+    const cloud = mix(pearl, u.haze.mul(0.46).add(u.zenith.mul(0.26)), edge);
+    sky.assign(mix(sky, cloud, wisp.mul(0.78)));
+    // A small moon emerges in the gap between the rising columns. Keep the
+    // limb circular along the sphere, with a much wider ice-blue aureole.
+    If(u.stars.greaterThan(0.01), () => {
+        const moonDir = normalize(vec3(-0.2, sin(drift.mul(0.014)).mul(0.009).add(0.109), -1.0));
+        const d = length(dir.sub(moonDir)).toVar();
+        const disc = float(1).sub(smoothstep(float(0.012).sub(px), px.add(0.012), d));
+        const maria = texture(tex.noise, dir.xy.mul(8.0)).level(1).y;
+        const glow = exp(d.mul(-48)).mul(0.22).add(exp(d.mul(-16)).mul(0.044));
+        sky.addAssign(vec3(0.65, 0.84, 1.0).mul(glow.add(disc.mul(maria.add(0.82))))
+            .mul(u.stars.mul(u.stars)).mul(wisp.mul(0.82).oneMinus()));
+    });
     // ── The night sky (thermal-bloom-hours.js): stars and the galaxy's band, only while the
     // hour shows them and only above the rim (a uniform branch: by day it costs nothing) ──
     If(u.stars.greaterThan(0.003).and(el.greaterThan(0.0)), () => {
@@ -165,22 +156,54 @@ export function tbBackdrop(u, dir, tex, ghosts = false) {
         const clear = smoothstep(0.012, 0.085, el).mul(float(1.0).sub(wisp.mul(0.8)));
         sky.addAssign(starLight.add(vec3(0.9, 0.95, 1.0).mul(meteor.mul(2.6))).mul(u.stars).mul(clear));
     });
-    // (the far range's crest catches the sun's last light, or its first: alpenglow)
-    const rangeLit = mix(u.plateau, u.sunColor.mul(0.62), 0.25).add(u.land.mul(0.2).mul(u.snow))
-        .add(u.alpen.mul(smoothstep(0.004, 0.03, el).mul(0.55)));
-    const rangeCol = mix(rangeLit, tbAerial(u, rangeLit, float(RANGE_DIST), dir), 0.8);
-    // The plateau: a distinct blue-grey step behind the forest, paler with its distance.
-    const plateauLit = mix(u.plateau, u.sunColor.mul(0.55), 0.1);
-    const plateauCol = mix(plateauLit, tbAerial(u, plateauLit, float(PLATEAU_DIST), dir), 0.55);
-    // Forest: the lodgepole's dark blue-green, its crowns catching the sun on their left flanks,
-    // seen through ~10% of haze.
-    // Crowns as clumps (they vary with height too, so they never comb into vertical streaks),
-    // stands lighter and darker along the rim, and a haze skirt where the trunks meet the apron.
-    const crowns = texture(tex.noise, vec2(az.mul(140.0), el.mul(900.0).add(0.43))).level(0).w;
-    const stands = crestNoise(7.0, 0.19, 1).x;
-    const forestLit = u.rim.mul(float(0.32).add(smoothstep(0.3, 0.9, crowns).mul(0.3)).add(stands.mul(0.45)))
-        .add(u.sunColor.mul(smoothstep(0.75, 1.0, tops).mul(0.02)))
-        .toVar();
+    // A broken skyline with two dominant summits, a low saddle in the middle
+    // and overlapping spurs. Use the same coordinates on the face so that
+    // snow follows the fluting instead of tracing a line along the top.
+    const summit = max(
+        float(0.089).sub(abs(az.add(0.435)).mul(0.36)),
+        float(0.079).sub(abs(az.sub(0.355)).mul(0.32)),
+    );
+    const ragged = crestNoise(1.7, 0.07, 0).x.sub(0.5).mul(0.042)
+        .add(crestNoise(3.1, 0.33, 0).z.sub(0.5).mul(0.012));
+    const range = max(summit, crestNoise(0.95, 0.76, 1).y.mul(0.047).add(0.022)).add(ragged).toVar();
+    const cover = (height) => clamp(height.sub(el).div(px).add(0.5), 0, 1);
+    const inRange = cover(range);
+    const ridge = vec2(az.add(el.mul(0.65)).mul(3.8), el.mul(2.4));
+    const stone = texture(tex.noise, ridge).level(0);
+    const facets = stone.y.mul(0.64).add(stone.w.mul(0.36)).toVar();
+    const snow = smoothstep(0.069, 0.082, el.add(u.snow.mul(0.026))
+        .add(facets.sub(0.47).mul(0.073)).sub(stone.z.mul(0.007)));
+    const sun = smoothstep(0.36, 0.7, facets);
+    const rock = u.plateau.mul(vec3(0.54, 0.69, 0.95)).mul(sun.mul(0.55).add(0.54));
+    const cap = u.haze.mul(0.61).add(u.sunColor.mul(sun.mul(0.47)));
+    const rangeLit = mix(rock, cap, snow).add(u.alpen.mul(sun.mul(0.75).add(snow.mul(0.7))));
+    const rangeCol = mix(rangeLit, u.haze, smoothstep(0.023, 0.086, el).mul(-0.46).add(0.64));
+    const roll = crestNoise(1.2, 0.63, 1).y;
+    const plateau = crestNoise(0.91, 0.31, 1).x.mul(0.048).add(0.007).add(roll.mul(0.013))
+        .add(ragged.mul(0.34))
+        .add(crestNoise(8.7, 0.63, 0).w.mul(0.0025));
+    const inPlateau = cover(plateau);
+    const plateauCol = mix(
+        u.plateau.mul(facets.mul(0.55).add(0.14)),
+        u.haze,
+        smoothstep(0.005, 0.042, el).mul(-0.26).add(0.32),
+    );
+
+    // Individual tips catch light on one side. Broader stands break up the
+    // silhouette and a low bank of drifting mist hides the roots.
+    const base = max(u.camPos.y.div(FOREST_DIST).negate(), FOREST_FACE);
+    const row = az.add(4).mul(332).add(crestNoise(19, 0.24, 0).y.mul(0.68)).toVar();
+    const tips = tbHash21(vec2(floor(row), 6));
+    const peak = fract(row).sub(tips.mul(0.35).add(0.325));
+    const top = max(float(1).sub(abs(peak).mul(2.4)), 0).mul(tips.mul(0.83).add(0.24));
+    const back = abs(fract(row.mul(1.49)).sub(0.5)).mul(-1.1).add(0.48);
+    const tops = max(top, back).mul(smoothstep(0.002, 0.004, px).mul(-0.75).add(1));
+    const stands = crestNoise(3.4, 0.19, 1).x;
+    const forest = roll.mul(0.026).add(stands.mul(0.012)).add(tops.mul(0.009)).sub(0.007);
+    const inForest = cover(forest).mul(clamp(el.sub(base).div(px).add(0.5), 0.0, 1.0));
+    const crowns = texture(tex.noise, vec2(az.mul(24), el.mul(10).add(0.43))).level(0).z;
+    const forestLit = u.rim.mul(crowns.mul(0.75).add(stands).add(0.16))
+        .add(u.sunColor.mul(tops.mul(0.044)).mul(smoothstep(0.35, 0.75, crowns))).toVar();
     // First Frost: aspens flame gold in a few groves along the rim (a quarter of it or so), each
     // broken into rounded clumps among the dark pines — never a comb of single crowns.
     const clumps = texture(tex.noise, vec2(az.mul(55.0), el.mul(160.0).add(0.29))).level(0).z;
@@ -188,11 +211,10 @@ export function tbBackdrop(u, dir, tex, ghosts = false) {
     const grove = smoothstep(0.55, 0.72, crestNoise(2.6, 0.71, 1).y.add(clumps.sub(0.5).mul(0.3)));
     const aspens = grove.mul(smoothstep(0.38, 0.6, clumps)).mul(u.frost).mul(float(1.0).sub(u.snow));
     forestLit.assign(mix(forestLit, mix(vec3(0.5, 0.31, 0.05), vec3(0.52, 0.2, 0.04), stands).mul(u.land), aspens));
-    const skirt = float(1.0).sub(smoothstep(0.0, 0.0035, el.sub(base)));
-    const forestCol = tbAerial(u, forestLit, mix(float(FOREST_AIR), float(FOREST_DIST), skirt), dir);
-    // Snow on the rim in the cold seasons.
-    const rimSnow = tbAerial(u, vec3(0.75, 0.78, 0.82).mul(u.land), float(FOREST_DIST), dir);
-    const snowy = mix(forestCol, rimSnow, u.snow.mul(0.35));
+    const mist = texture(tex.noise, vec2(az.mul(1.2).sub(drift.mul(0.003)), el.mul(5))).level(1).x;
+    const skirt = float(1).sub(smoothstep(0, mist.mul(0.017).add(0.004), el.sub(base)));
+    const forestCol = mix(forestLit, u.haze, skirt.mul(0.49).add(mist.mul(0.042)));
+    const snowy = mix(forestCol, u.haze, u.snow.mul(crowns).mul(0.39));
     const above = mix(mix(mix(sky, rangeCol, inRange), plateauCol, inPlateau), snowy, inForest);
 
     // Below: the far apron beyond the basin's mesh, seen through its air, up to the forest's foot,

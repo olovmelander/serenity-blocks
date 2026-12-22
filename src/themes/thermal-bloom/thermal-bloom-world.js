@@ -73,6 +73,9 @@ import {
     BLOOM_OUT,
     BURST_KIND,
     BURST_SLOTS,
+    BOILS_MAX,
+    BOIL_THIN,
+    LADDER_MAX,
     VAPOUR_KIND,
     VAPOUR_ROWS_PER,
     VAPOUR_SLOTS,
@@ -141,6 +144,7 @@ import { createPines } from './thermal-bloom-flora.js';
 import { createSnags } from './thermal-bloom-snags.js';
 import { burstCode, createBursts } from './thermal-bloom-bursts.js';
 import { createAura } from './thermal-bloom-aura.js';
+import { createStreams } from './thermal-bloom-streams.js';
 import { createMotes } from './thermal-bloom-motes.js';
 import {
     bakeCellular, bakeNoise, bakeRamp, bakeVapourNoise,
@@ -241,13 +245,13 @@ function buildSteam(world) {
  */
 const NEAR_SNAGS = Object.freeze([
     Object.freeze({
-        x: 0.03, y: 0.97, height: 24, heading: 0.4,
+        x: 0.069, y: 0.958, height: 22, heading: 0.4,
     }),
     Object.freeze({
-        x: 0.075, y: 0.92, height: 19, heading: 2.1,
+        x: 0.118, y: 0.89, height: 16, heading: 2.1,
     }),
     Object.freeze({
-        x: 0.215, y: 0.79, height: 12, heading: 4.4,
+        x: 0.204, y: 0.784, height: 11, heading: 4.4,
     }),
 ]);
 
@@ -346,20 +350,21 @@ function* buildGeyserSteps(world) {
     return geyser;
 }
 
-/** The events' drops (the boil-overs, the jets, the chain's vents) and the great bow, as one part. */
+/** The events’ water jets, drops and great bow share one lifecycle. */
 function buildFx(world) {
     const bursts = createBursts(world.u, world.tier.burstDrops || 48);
     const aura = createAura(world.u, world.tex);
+    const streams = createStreams(world.u, world.tier);
     const group = new THREE.Group();
     group.name = 'ThermalBloomFxGroup';
-    group.add(bursts.mesh);
-    group.add(aura.mesh);
+    group.add(bursts.mesh, aura.mesh, streams.mesh);
     return {
         mesh: group,
         bursts,
         aura,
+        streams,
         dispose: () => {
-            [bursts, aura].forEach((p) => {
+            [bursts, aura, streams].forEach((p) => {
                 p.geometry.dispose();
                 p.material.dispose();
             });
@@ -471,8 +476,6 @@ const CLOCK_WRAP = 4096;
 const LADDER_OUT_STEP = 0.3;
 /** Lock springs that may still be fading into the ground beyond the live ones (bounded GPU). */
 const SPRINGS_FADING = 5;
-/** A boil-over asked to make room thins away over this long instead of vanishing (seconds). */
-const BOIL_THIN = 0.8;
 /**
  * The events' steam bodies share the march's slots (what the basin's own steam and the eruptions
  * leave): newest first, each eased in over `in` seconds and out over `out` when it must give way.
@@ -480,7 +483,6 @@ const BOIL_THIN = 0.8;
 const VAPOUR_ADMIT = Object.freeze({ in: 0.35, out: 0.6, margin: 3 });
 /** Boil-overs in the air at once (the oldest beyond BOILS_SOFT thin away to make room). */
 const BOILS_SOFT = 8;
-const BOILS_MAX = 16;
 /** A back-to-back clear's answer at the Consort: a burst off its pool (§3.5), fed by the next. */
 const CONSORT_KICK = Object.freeze({
     delay: 0.15, rise: 0.45, hold: 0.9, fall: 0.8, steam: 0, height: 9,
@@ -715,6 +717,7 @@ export class ThermalBloomWorld {
         this._retired = new Set();
         this._admitAt = null;
         this.phase = time % CLOCK_WRAP;
+        this.weatherTime = time;
         this.counts = emptyCounts();
     }
 
@@ -828,6 +831,9 @@ export class ThermalBloomWorld {
         if (this.u) {
             if (card) this.u.cardRect.value.set(card.x0, card.y0, card.x1, card.y1);
             else this.u.cardRect.value.set(-1, -1, -1, -1);
+            const hud = this.layoutLive && this.layout.hud;
+            if (hud) this.u.hudRect.value.set(hud.x0, hud.y0, hud.x1, hud.y1);
+            else this.u.hudRect.value.set(-1, -1, -1, -1);
         }
         this.recompose();
     }
@@ -896,10 +902,10 @@ export class ThermalBloomWorld {
             return g ? [g[0], 0, g[2], snag.height, snag.heading] : null;
         }).filter(Boolean) : [];
         this.parts.flora?.snags?.place(snagPoints);
-        // Their shadows on the floor (the trunk's radius at its foot: about 3.4% of its height).
+        // Their shadows on the floor (the trunk's radius at its foot: about 2.3% of its height).
         (u.tables.snags || []).forEach((row, i) => {
             const p = snagPoints[i];
-            if (p) row.set(p[0], p[2], p[3], 0.034 * p[3]);
+            if (p) row.set(p[0], p[2], p[3], 0.023 * p[3]);
             else row.set(0, 0, 0, 0);
         });
         this.parts.geyser?.placeMounds(plan);
@@ -2410,7 +2416,7 @@ export class ThermalBloomWorld {
             rgb,
             toCard: aim.toCard || (left ? 1 : -1),
         });
-        while (this.ladder.length > 10) this.ladder.shift();
+        while (this.ladder.length > LADDER_MAX) this.ladder.shift();
         const slots = this.tier.bloomSlots;
         if (this.blooms.length >= slots) {
             // Full: what is furthest gone gives way (a spring already going out, else the oldest).
@@ -2927,10 +2933,25 @@ export class ThermalBloomWorld {
         const breath = this.held.breath !== null ? clamp01(this.held.breath) : breathAt(t);
         const wind = windAt(t, this._wind);
         u.breath.value = breath;
+        // Two scales of fair-weather cloud, independent of the year and hour. Keep
+        // the textures on a continuous drift through the event clock's wrap.
+        if (!this.reducedMotion) this.weatherTime += dt;
+        const skyTime = this.weatherTime;
+        const cover = 0.5 + 0.32 * Math.sin(skyTime * 0.093 - 0.6) + 0.18 * Math.sin(skyTime * 0.187);
+        const breeze = 0.5 + 0.28 * Math.sin(skyTime * 0.257) + 0.22 * Math.sin(skyTime * 0.143);
+        const light = 0.5 + 0.5 * Math.cos(skyTime * 0.119 - 1.7);
+        u.weather.value.set(cover, breeze, light, skyTime);
+        // Displacement follows the prevailing wind with a slow crosswind.
+        // Multiplying the changing heading by elapsed time made mist and
+        // cloud shadows move ever faster over the course of a long game.
+        u.drift.value.set(
+            skyTime * Math.cos(WIND_HEADING) + 3 * Math.sin(skyTime * 0.11),
+            skyTime * Math.sin(WIND_HEADING) + 4 * Math.sin(skyTime * 0.075),
+        );
         // The basin boils harder under hot play: more steam off every vent and pool. A cold dawn
         // steams hardest of the hours.
         u.steam.value = steamForBreath(breath) * this.seasonValue('steam') * (1 - 0.45 * (this.drained || 0))
-            * (1 + 0.14 * hot + 0.2 * fever) * hour.steam;
+            * (1 + 0.14 * hot + 0.2 * fever) * hour.steam * (0.82 + cover * 0.26);
         const heading = WIND_HEADING + wind.angle; // the breeze leans the steam to the right
         u.windDir.value.set(Math.cos(heading), Math.sin(heading));
         u.windSpeed.value = wind.speed;
@@ -2948,6 +2969,7 @@ export class ThermalBloomWorld {
         this.writeFills(t);
         this.writeDevils(t);
         this.writeBursts(t);
+        this.parts.fx?.streams.update(this, t);
         this.writeSteamOverrides(t);
         // The Chalice drains at a game over and refills with the next run.
         const drainTarget = this.drain.at > this.drain.refillAt ? 1 : 0;
@@ -3350,6 +3372,7 @@ export class ThermalBloomWorld {
             const bank = i % 3 === 1;
             // Each erupts by itself now and then (its own clock): a taller, denser column.
             const own = bank ? 0 : farEruption(i, t);
+            const lift = bank ? 0.42 : 0.65 + 0.26 * Math.sin(i * 5.3 + this.weatherTime * 0.089);
             // By night each is lit from below by its own vent: its pool's pale turquoise (never
             // an orange, which reads as fire under smoke).
             const night = 0.3 * u.glow.value;
@@ -3360,10 +3383,10 @@ export class ThermalBloomWorld {
                 p.x,
                 p.base,
                 p.z,
-                p.height * (bank ? 0.42 : 1) * (1 + 1.2 * sym + boil + 0.85 * own),
+                p.height * lift * (1 + 1.2 * sym + boil + 0.85 * own),
                 p.r0 * (bank ? 2.6 : 0.7 + 0.5 * sym + 0.15 * boil + 0.25 * own),
                 p.r1 * (bank ? 2.0 : 0.9 + 0.6 * sym + 0.3 * boil + 0.35 * own),
-                0.55 * p.density * steam * (bank ? 0.7 : 1) * (1 + 0.6 * sym + 0.35 * boil + 0.7 * own),
+                0.47 * p.density * steam * (bank ? 0.7 : 1) * (1 + 0.6 * sym + 0.35 * boil + 0.7 * own),
                 bank ? lean * 2.5 : lean,
                 glow ? [
                     0.24 * sym + 0.3 * fever + 0.14 * night + 0.2 * own,
@@ -3828,6 +3851,10 @@ export class ThermalBloomWorld {
         u.shadowLong.value = hour.shadowLong;
         // A low sun lights a level floor less: the light is raised to keep the mats in full colour.
         u.sunColor.value.multiplyScalar(SUN_GAIN);
+        // Brief warm breaks between cooler banks, strongest in daylight.
+        const shaft = (u.weather.value.z - 0.5) * hour.shadow * (1 - hour.stars);
+        u.sunColor.value.x *= 1 + 0.17 * shaft;
+        u.sunColor.value.z *= 1 - 0.22 * shaft;
         set(u.streamer, 'streamer');
         u.snow.value = this.seasonValue('snow', k);
         u.frost.value = this.seasonValue('frost', k);

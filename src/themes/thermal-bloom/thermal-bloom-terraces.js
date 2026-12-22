@@ -44,6 +44,7 @@ import {
     positionWorld,
     reflect,
     sign,
+    sin,
     smoothstep,
     step,
     texture,
@@ -163,8 +164,8 @@ const C = Object.freeze({
     apricot: vec3(0.77, 0.36, 0.13),
     chocolate: vec3(0.25, 0.1, 0.045),
     rust: vec3(0.52, 0.12, 0.024),
-    milky: vec3(0.42, 0.76, 0.76),
-    turquoise: vec3(0.1, 0.58, 0.66),
+    milky: vec3(0.16, 0.8, 0.84),
+    turquoise: vec3(0.015, 0.56, 0.68),
     /** The bright milky band behind a lip, where the water is shallowest and most lit. */
     milkyLip: vec3(0.66, 0.9, 0.88),
     sinter: vec3(0.72, 0.68, 0.6),
@@ -182,7 +183,7 @@ const C = Object.freeze({
     lemon: vec3(0.8, 0.6, 0.08),
     olive: vec3(0.17, 0.21, 0.05),
     /** A cool pool's water: milky jade (algae where the water has cooled). */
-    jade: vec3(0.3, 0.58, 0.4),
+    jade: vec3(0.095, 0.62, 0.47),
 });
 
 /**
@@ -252,7 +253,8 @@ export function* createTerracesSteps(u, tier, tex) {
         const freshN = texture(tex.noise, vec2(fanX.mul(0.05 / 4).add(0.5), along.mul(0.005 / 4))).y;
         const fresher = smoothstep(0.62, 0.8, freshN);
         const streakB = texture(tex.noise, vec2(across.mul(0.05 / 4), along.mul(0.3 / 4))).x;
-        const onRiser = float(1.0).sub(water).mul(smoothstep(0.995, 0.97, riser)).mul(smoothstep(0.5, 1.5, tierId))
+        const onRiser = float(1.0).sub(water).mul(smoothstep(0.97, 0.995, riser).oneMinus())
+            .mul(smoothstep(0.5, 1.5, tierId))
             .toVar();
         const lip = exp(riser.div(0.12).mul(riser.div(0.12)).negate()).mul(onRiser).toVar();
         // ── The Seal (§1.5, §3.8), as a fill row's timeline lands on this tier: a fill's index is
@@ -335,7 +337,7 @@ export function* createTerracesSteps(u, tier, tex) {
             .mul(smoothstep(0.05, 0.25, cool).mul(0.75).add(0.25))
             .toVar();
         const riserCol = mix(mix(C.cream, C.white, fresher.mul(0.6)), living, washes.mul(0.95))
-            .mul(float(1.0).add(grooves.mul(0.5)))
+            .mul(float(1.0).add(grooves.mul(1.24)))
             .mul(float(1.0).sub(smoothstep(0.55, 1.0, riser).mul(0.12)));
         const riserLit = mix(riserCol, C.white, lip);
         // Tier tops above the water: wet cream travertine, faintly stained.
@@ -357,7 +359,7 @@ export function* createTerracesSteps(u, tier, tex) {
         const knobsBase = texture(tex.noise, vec2(across, along).mul(0.9 / 16)).w;
         const margin = smoothstep(0.55, 0.85, texture(tex.noise, vec2(across.mul(0.12 / 4), along.mul(0.6 / 4))).y)
             .mul(smoothstep(3.0, 5.5, rimDist));
-        const behindLip = smoothstep(1.4, 0.25, rimDist);
+        const behindLip = smoothstep(0.25, 1.4, rimDist).oneMinus();
         const poolCol = mix(
             mix(mix(C.milky, C.turquoise, depth.mul(0.75)), C.milkyLip, behindLip.mul(0.55)),
             C.rust,
@@ -370,7 +372,7 @@ export function* createTerracesSteps(u, tier, tex) {
         // No two pools alike: along each tier the water runs deeper blue in some, milkier in others.
         const tone = texture(tex.noise, vec2(across.div(160.0), tierId.mul(0.37).add(0.13))).x;
         poolCol.assign(mix(poolCol, vec3(0.03, 0.3, 0.55), smoothstep(0.55, 0.85, tone).mul(depth.mul(0.5).add(0.3))));
-        poolCol.assign(mix(poolCol, C.milky, smoothstep(0.4, 0.15, tone).mul(0.35)));
+        poolCol.assign(mix(poolCol, C.milky, smoothstep(0.15, 0.4, tone).oneMinus().mul(0.35)));
         // The cooler pools down the Stair turn milky jade (algae live where the water has cooled).
         const jadeCol = mix(C.jade, C.milkyLip, behindLip.mul(0.4));
         poolCol.assign(mix(poolCol, jadeCol, smoothstep(0.45, 0.95, cool).mul(0.7)));
@@ -394,7 +396,7 @@ export function* createTerracesSteps(u, tier, tex) {
         // ── Light ──
         // Relief: popcorn knobs over all the stone, and the flutes down the faces, as a bump
         // normal from screen derivatives (fading out where a pixel covers more than the relief).
-        const reliefFade = float(1.0).sub(smoothstep(0.06, 0.3, fwidth(along))).toVar();
+        const reliefFade = smoothstep(0.09, 0.48, fwidth(along)).oneMinus().toVar();
         const knob = texture(tex.cellular, vec2(across, along).div(1.7)).w;
         const bump = knob.mul(0.06).mul(float(1.0).sub(onRiser.mul(0.5)))
             .add(grooves.mul(0.16).mul(onRiser))
@@ -417,10 +419,16 @@ export function* createTerracesSteps(u, tier, tex) {
         // Cavities: the shade under each lip (the crest overhangs its face), the grooves, the foot
         // of each riser.
         const underLip = smoothstep(0.02, 0.07, riser).mul(float(1.0).sub(smoothstep(0.1, 0.32, riser))).mul(onRiser);
-        const ao = float(1.0).sub(smoothstep(0.6, 1.0, riser).mul(onRiser).mul(0.45))
+        const ao = float(1.0).sub(smoothstep(0.32, 0.94, riser).mul(onRiser).mul(0.67))
             .mul(float(1.0).sub(underLip.mul(0.5)))
             .mul(float(1.0).sub(clamp(grooves.negate().mul(1.6), 0.0, 1.0).mul(onRiser).mul(0.4).mul(reliefFade)));
-        const solidLit = solid.mul(u.sunColor.mul(wrapLit.mul(1.12)).add(skyAmb)).mul(ao).toVar();
+        // The damp base is cool in the lip's shade. A dry face takes
+        // narrow bands of colour at earlier water levels.
+        const layer = sin(riser.mul(19).add(streakB.mul(6)).add(grooves.mul(2.4)));
+        const bands = smoothstep(0.34, 0.92, layer).mul(onRiser).mul(0.12);
+        const solidLit = solid.mul(u.sunColor.mul(wrapLit.mul(0.97)).add(skyAmb))
+            .mul(ao).mul(bands.oneMinus()).toVar();
+        solidLit.addAssign(vec3(0.03, 0.14, 0.18).mul(ao.oneMinus()).mul(u.land));
         // The overflow's film on the faces: a wet darkening and a gloss that slides down the fall
         // line in the washes (and a little everywhere just under the lips).
         const filmN = texture(tex.noise, vec2(across.mul(1.2 / 16), along.mul(0.18 / 16).sub(u.time.mul(0.045)))).y;
@@ -434,14 +442,51 @@ export function* createTerracesSteps(u, tier, tex) {
         // the Stair, brightest where the water is deepest, the lips dark against them)
         const poolLit = poolCol.mul(u.sunColor.mul(max(u.sunDir.y, 0.0).mul(1.5).mul(inScatter).add(0.45))
             .add(u.zenith.mul(0.3)).add(u.glow.mul(inScatter.mul(0.34).add(0.07))));
-        const ripDrift = vec2(u.time.mul(0.004), u.time.mul(-0.003));
-        const rip = texture(tex.noise, vec2(across, along).div(5.0).div(16.0).add(ripDrift));
+        const ripDrift = vec2(u.weather.w.mul(0.016), u.weather.w.mul(-0.023));
+        const rip = texture(tex.noise, vec2(across, along.mul(1.7)).div(31.0).add(ripDrift));
         const Nw = normalize(vec3(rip.z.sub(0.5).mul(0.16), 1.0, rip.w.sub(0.5).mul(0.16)));
         const skyR = tbSky(u, reflect(V.negate(), Nw));
         const fres = tbSchlick(max(dot(Nw, V), 0.0), float(0.02)).mul(0.95).add(bloom.front.mul(0.25));
         // (the water's own colour richer; the sky's mirror low, or the pools read matte grey)
         const poolRich = mix(vec3(tbLuma(poolLit)), poolLit, 1.3).max(0.0);
-        const poolOut = mix(poolRich, skyR, clamp(fres, 0.0, 0.4)).toVar();
+        // Sample back up the flow. A higher tier cuts the sky and leaves a
+        // reflection in the pool beneath the overhang. The two penumbrae
+        // move in the ripples while the contact line stays anchored.
+        const upstream = (metres) => {
+            const offset = vec2(0, metres.div((STAIR.sMax - STAIR.sMin) * STAIR.length));
+            const tierAbove = texture(layoutLinear, st.sub(offset)).level(0);
+            return clamp(tierId.sub(tierAbove.y.mul(255 / 16)).add(tierAbove.z.oneMinus()), 0, 1);
+        };
+        const shelter = upstream(rip.y.mul(2.5).add(2.4)).mul(0.48)
+            .add(upstream(float(0.95)).mul(0.52)).toVar();
+        const lagoon = mix(
+            poolRich,
+            vec3(0.005, 0.24, 0.39).mul(u.land),
+            smoothstep(0.32, 0.94, lay.w).mul(behindLip.oneMinus()).mul(0.47),
+        );
+        const poolOut = mix(lagoon, skyR, clamp(fres, 0.0, 0.32))
+            .mul(shelter.mul(0.58).oneMinus()).toVar();
+        const causticUV = vec2(across, along).div(22).add(rip.xy.mul(0.18)).add(ripDrift.mul(0.21));
+        const lace = texture(tex.cellular, causticUV);
+        const caustic = smoothstep(0.12, 0.51, lace.x).oneMinus().mul(rip.w.mul(0.7).add(0.3));
+        const poolLight = u.land.add(u.glow.mul(0.58));
+        const sunFleck = smoothstep(0.63, 0.83, rip.y).mul(u.weather.y.mul(0.26).add(0.13));
+        poolOut.addAssign(vec3(0.18, 0.88, 0.94).mul(shelter.oneMinus()).mul(poolLight)
+            .mul(caustic.mul(0.2).add(sunFleck).add(behindLip.mul(0.19))));
+        // The last shelves drain first as the vent cools. On a fresh
+        // run, water from the cone fills them again from the top down.
+        const shelf = mix(st.y, tierId.div(bake.tiers), 0.72);
+        const depthFront = u.drain.oneMinus().mul(1.34).sub(0.17).sub(shelf);
+        const full = smoothstep(-0.15, 0.15, depthFront).toVar();
+        // The overflowing sheets cling to selected flutes, separating pale
+        // streams with dark wet stone. A filling shelf spills more broadly.
+        const spill = smoothstep(0.51, 0.69, streakA.add(fills.sheet.mul(0.21)))
+            .mul(smoothstep(0.46, 0.77, filmN.add(grooves.mul(0.54)))).mul(onRiser)
+            .mul(full)
+            .toVar();
+        const falls = mix(vec3(0.055, 0.3, 0.39), vec3(0.78, 1.2, 1.28), smoothstep(0.54, 0.77, filmN));
+        solidLit.assign(mix(solidLit, falls.mul(poolLight), spill.mul(0.92)));
+        solidLit.addAssign(poolLight.mul(lip.mul(0.39)));
         // Bubble trains: in some 2 m cells of the pools a bead rises every few seconds — a
         // bright point just before it breaks, then a ring spreading from where it broke — gone
         // where a pixel is wider than a bead.
@@ -458,7 +503,7 @@ export function* createTerracesSteps(u, tier, tex) {
         // A bright crest with a faint dark trough just inside it.
         const ring = exp(ringD.mul(ringD).negate()).sub(exp(ringD.add(1.4).mul(ringD.add(1.4)).negate()).mul(0.4))
             .mul(exp(bAge.mul(-1.8)));
-        const bead = smoothstep(bPx.add(0.06), 0.0, rd).mul(smoothstep(period.sub(0.7), period, bAge));
+        const bead = smoothstep(0.0, bPx.add(0.06), rd).oneMinus().mul(smoothstep(period.sub(0.7), period, bAge));
         const bubbleGate = step(hb, 0.22).mul(smoothstep(0.6, 1.2, rimDist))
             .mul(float(1.0).sub(smoothstep(0.12, 0.35, bPx)));
         // The ring a faint brightening; the bead at its break a glint above the bloom's knee.
@@ -493,11 +538,13 @@ export function* createTerracesSteps(u, tier, tex) {
         const fillLit = poolOut.mul(1.45).add(vec3(0.35, 0.95, 1.0).mul(u.sunColor).mul(0.55));
         poolOut.assign(mix(poolOut, fillLit, fills.pool));
         // A game over drains the Chalice: the pools sink to wet, dull travertine (§1.5).
-        poolOut.assign(mix(poolOut, solidLit.mul(0.78), u.drain.mul(0.8)));
+        poolOut.assign(mix(poolOut, solidLit.mul(0.78), full.oneMinus().mul(0.88)));
+        const brim = full.mul(full.oneMinus()).mul(2.6);
+        poolOut.addAssign(vec3(0.16, 0.86, 0.81).mul(brim).mul(poolLight));
         const col = mix(solidLit, poolOut, water).toVar();
         // Glints where the overflow sheets slide over the lips and down the risers' wet faces.
         // The pools' surfaces glint where a ripple sends the sun back to the eye.
-        col.addAssign(tbGlint(u, P, Nw, V, water.mul(0.7), 0.3, 0.5));
+        col.addAssign(tbGlint(u, P, Nw, V, water.mul(full).mul(0.77), 1.6, 1.0));
         const filmFres = tbSchlick(max(dot(N, V), 0.0), float(0.02));
         col.addAssign(tbSky(u, reflect(V.negate(), N)).mul(filmFres.mul(film).mul(0.9)));
         const sheetWet = lip.add(water.mul(behindLip).mul(0.6)).add(film.mul(0.8))
@@ -517,6 +564,15 @@ export function* createTerracesSteps(u, tier, tex) {
         flankCol.assign(mix(flankCol, vec3(0.6, 0.63, 0.68), u.snow.mul(0.85)));
         const keep = max(smoothstep(0.35, 0.9, low), water.mul(smoothstep(0.03, 0.2, edge)));
         col.assign(mix(flankCol.mul(light), col, keep));
+        const flank = smoothstep(0.23, 0.93, edge).oneMinus().mul(water.oneMinus());
+        const minerals = texture(tex.cellular, P.xz.div(35).add(knobs.mul(0.038)));
+        const strata = smoothstep(0.21, 0.75, minerals.x).mul(0.31).add(knobs.mul(0.45));
+        col.mulAssign(mix(float(1), strata.add(0.49), flank));
+        // The same front that crosses the flats catches the raised lips
+        // in succession as it climbs the Stair.
+        const passage = abs(length(P.xz.sub(u.irisCentre)).sub(u.frontRadius));
+        const gleam = smoothstep(1.2, 9.0, passage).oneMinus().mul(lip.add(water.mul(0.32)));
+        col.addAssign(u.frontTint.mul(gleam).mul(1.15));
         const outCol = tbAerial(u, tbSteamVeil(u, col, P), dist, V.negate());
         return vec4(max(outCol, vec3(0.0)), 1.0);
     });

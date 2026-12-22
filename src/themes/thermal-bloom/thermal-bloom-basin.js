@@ -105,7 +105,7 @@ const LAB = Object.freeze({
     stretch: 0.4,
     fingers: 52,
     fingerLen: 3.3,
-    micro: 0.03,
+    micro: 0.042,
 });
 /**
  * The temperature profile along the (warped, lobed) radius, in pool radii → T: the lemon thin
@@ -113,8 +113,8 @@ const LAB = Object.freeze({
  * cool fringe, then a short grey-brown of dead mats and dry, bleached sinter beyond.
  */
 const PROFILE = Object.freeze([
-    [0, 1.0], [0.5, 0.93], [0.82, 0.87], [1.0, 0.8], [1.2, 0.7], [1.58, 0.55],
-    [1.95, 0.4], [2.45, 0.25], [3.1, 0.14], [4.3, 0.06], [9.0, 0.0],
+    [0, 1.0], [0.5, 0.93], [0.82, 0.87], [1.0, 0.8], [1.24, 0.7], [1.67, 0.55],
+    [1.94, 0.4], [2.24, 0.25], [2.72, 0.14], [4.3, 0.06], [9.0, 0.0],
 ]);
 /** Metres per tile of the noise atlas's low channel (4 cells a tile, ~55 m a cell). */
 const NOISE_TILE = 220;
@@ -318,7 +318,10 @@ export function createBasin(u, tier, tex) {
         // Hot water carries the warmer bands out along the channel (never into the water's colours).
         const runHot = float(1.0).sub(smoothstep(0.5, 1.0, alongF)).toVar();
         const Tpre = T.toVar();
-        const lifted = min(T.add(finger.mul(0.5).mul(runHot)), max(T, 0.66));
+        // The secondary tributaries have their own head of water. Suppressing an
+        // entire angular cell when its main channel runs dry left cut-off streaks.
+        const sideFlow = max(ridgeB.mul(branchOn), ridgeD).mul(runHot).mul(onMats).toVar();
+        const lifted = min(T.add(max(finger.mul(runHot), sideFlow.mul(0.78)).mul(0.59)), max(T, 0.68));
         T.assign(mix(T, lifted, onMats));
         // The snow line follows the smooth field (never the streaks or the micro-texture, which
         // would speckle it), and only the channels at least ~1.5 px across keep it open: snow
@@ -365,9 +368,17 @@ export function createBasin(u, tier, tex) {
         const frontEdge = u.frontRadius.add(noise(P.xz.div(90.0)).y.sub(0.5).mul(R.mul(0.5)))
             .add(finger.mul(R.mul(0.8))).add(streak.mul(R.mul(0.3)));
         const swept = float(1.0).sub(smoothstep(frontEdge.sub(6.0), frontEdge.add(6.0), metres));
-        const frontD = metres.sub(frontEdge).div(10.0);
+        const frontD = metres.sub(frontEdge).div(6.5);
         const fringe = exp(frontD.mul(frontD).negate()).mul(step(u.frontRadius, 1e5)).mul(onMats).toVar();
         const albedo = mix(rampWheel(tex, T, u.seasonFrom), rampWheel(tex, T, u.seasonTo), swept).toVar();
+        // Sulphur-yellow turns through a thin, uneven chartreuse mat into
+        // the submerged green edge. The shelf meets it under the waterline.
+        const marginR = rs.add(micro.mul(0.056)).add(streak.mul(0.024)).toVar();
+        const green = smoothstep(0.94, 0.985, marginR).mul(smoothstep(1.032, 1.115, marginR).oneMinus());
+        albedo.assign(mix(albedo, vec3(0.21, 0.76, 0.042), green.mul(0.95)));
+        const goldR = marginR.add(micro.mul(0.045)).sub(finger.mul(0.14));
+        const gold = smoothstep(1.023, 1.078, goldR).mul(smoothstep(1.1, 1.203, goldR).oneMinus());
+        albedo.assign(mix(albedo, vec3(1, 0.66, 0.014), gold.mul(0.85)));
         albedo.mulAssign(float(1.0).add(fringe.mul(0.2)));
         // In the front's wake the new season flushes vivid for a few tens of metres (the year turning).
         const wake = exp(max(frontEdge.sub(metres), 0.0).div(-28.0)).mul(swept)
@@ -394,27 +405,27 @@ export function createBasin(u, tier, tex) {
         const fw2 = max(fwidth(phase2), 1e-4);
         const f2 = fract(phase2);
         const keep2 = float(1.0).sub(smoothstep(0.18, 0.38, fw2))
-            .mul(smoothstep(0.55, 0.75, noise(vec2(th.mul(R).mul(r).div(17.0), flowR.div(11.0)).div(8.0)).x))
+            .mul(smoothstep(0.44, 0.65, noise(vec2(th.mul(R).mul(r).div(17.0), flowR.div(11.0)).div(8.0)).x))
             .mul(onMats);
         const lipUp = smoothstep(float(0.8).sub(fw2), 0.94, f2).mul(float(1.0).sub(smoothstep(0.94, 1.0, f2)));
         const dropDn = smoothstep(0.0, float(0.03).add(fw2), f2)
             .mul(float(1.0).sub(smoothstep(0.04, float(0.14).add(fw2), f2)));
-        albedo.mulAssign(float(1.0).add(lipUp.mul(0.12).sub(dropDn.mul(0.16)).mul(keep2)));
+        albedo.mulAssign(float(1.0).add(lipUp.mul(0.27).sub(dropDn.mul(0.29)).mul(keep2)));
         // Runoff streaks: a grain stretched along the flow (it runs out from the vent toward the
         // camera), metres across and tens of metres long, strongest under the camera.
         const acrossDir = vec2(u.downhill.y.negate(), u.downhill.x);
         const grainUV = vec2(dot(P.xz, acrossDir).div(2.2), dot(P.xz, u.downhill).div(16.0)).div(16.0);
         const grain = noise(grainUV).z.sub(0.5).add(noise(grainUV.mul(2.7)).w.sub(0.5).mul(0.6));
         const grainFade = float(1.0).sub(smoothstep(0.5, 1.6, foot));
-        albedo.mulAssign(float(1.0).add(grain.mul(0.34).mul(grainFade).mul(onMats)));
+        albedo.mulAssign(float(1.0).add(grain.mul(0.52).mul(grainFade).mul(onMats)));
         // Wrinkles, blisters and tufts at 1–5 m, strongest under the camera, fading to the mean
         // by the pixel's footprint.
         const mottle = noise(P.xz.mul(0.35 / 16)).w.sub(0.5).mul(fade(1.6))
             .add(noise(P.xz.mul(1.1 / 16)).z.sub(0.5).mul(0.6).mul(fade(0.6)));
-        albedo.mulAssign(float(1.0).add(mottle.mul(0.22).mul(onMats)));
+        albedo.mulAssign(float(1.0).add(mottle.mul(0.47).mul(onMats)));
         // Dead mats give way to sinter in patches with ragged edges, not in a smooth gradient.
         const dryN = noise(P.xz.mul(0.05 / 4)).w.add(noise(P.xz.mul(0.21 / 4)).x.mul(0.5)).div(1.5).toVar();
-        const dryAll = smoothstep(0.42, 0.58, clamp(float(0.21).sub(T).div(0.16), 0.0, 1.0).add(dryN.sub(0.5).mul(0.7)))
+        const dryAll = smoothstep(0.32, 0.68, clamp(float(0.37).sub(T).div(0.21), 0.0, 1.0).add(dryN.sub(0.5).mul(0.7)))
             .toVar();
 
         // The far columns' vents and the plumes' shadows (the shadows light the ground below).
@@ -428,7 +439,7 @@ export function createBasin(u, tier, tex) {
             .add(noise(pr.mul(0.09 / 4)).y.sub(0.5).mul(0.25)).toVar();
         const flats = smoothstep(0.3, 0.72, flatsN);
         const dry = dryAll.mul(float(1.0).sub(u.snow));
-        albedo.assign(mix(albedo, mix(vec3(0.53, 0.51, 0.47), vec3(0.68, 0.66, 0.6), flats), dry));
+        albedo.assign(mix(albedo, mix(vec3(0.24, 0.29, 0.32), vec3(0.67, 0.65, 0.55), flats), dry));
         // Every far column rises from a vent whose runoff feeds mats of its own: lemon and orange
         // round the vent, browning outward, lobed (the far apron is not a dead plain).
         const haloN = noise(P.xz.div(38.0).add(0.29)).x.sub(0.5).mul(0.5);
@@ -441,12 +452,13 @@ export function createBasin(u, tier, tex) {
         albedo.assign(mix(albedo, haloCol, smoothstep(0.12, 0.4, halo).mul(0.85).mul(dry)));
         // Wet sheets: thin water spreading over the apron, darker, and silver with the sky where
         // the view grazes.
-        const sheet = smoothstep(0.6, 0.67, noise(pr.mul(0.0071 / 4).add(vec2(0.37, 0.71))).w)
+        const sheet = smoothstep(0.62, 0.77, noise(pr.mul(0.0071 / 4).add(vec2(0.37, 0.71))).w
+            .add(flatsN.sub(0.5).mul(0.28)))
             .mul(dryAll).mul(float(1.0).sub(u.snow))
             .mul(float(1.0).sub(smoothstep(900.0, 2600.0, dist).mul(0.65)))
             .toVar();
         albedo.mulAssign(float(1.0).sub(sheet.mul(0.3)));
-        albedo.mulAssign(float(1.0).add(noise(pq.mul(0.05 / 4)).z.sub(0.5).mul(0.16).mul(dryAll)));
+        albedo.mulAssign(float(1.0).add(noise(pq.mul(0.05 / 4)).z.sub(0.5).mul(0.31).mul(dryAll)));
         // Snow lies on everything but the warm ground (Deep Cold: the bands sit in a white field;
         // the thaw leaves only patches). The fingers' warm water keeps their channels open.
         // (a branch on the season: no snow, no work)
@@ -564,7 +576,7 @@ export function createBasin(u, tier, tex) {
 
         // Wet channels: darker and more saturated, as wet rock is; their margins lighter and drier.
         // Wet where warm water actually runs: a channel that lifts no colour stays dry, not a crack.
-        const wet = smoothstep(0.3, 0.85, finger).mul(smoothstep(0.32, 0.5, T)).mul(onMats)
+        const wet = smoothstep(0.24, 0.81, max(finger, sideFlow)).mul(smoothstep(0.32, 0.5, T)).mul(onMats)
             .mul(float(1.0).sub(snowCover))
             .toVar();
         const luma = tbLuma(albedo);
@@ -574,11 +586,36 @@ export function createBasin(u, tier, tex) {
         const wrinkle = noise(grainUV.mul(4.0)).z.sub(0.5).add(noise(grainUV.mul(9.0)).w.sub(0.5).mul(0.5));
         albedo.mulAssign(float(1.0).add(wrinkle.mul(0.35).mul(finger).mul(grainFade).mul(float(1.0).sub(snowCover))));
 
+        // Thin dams and silica islands. The cell edges peter out into the
+        // orange mat on either side of the current, keeping the channel open.
+        const bank = smoothstep(0.035, 0.26, max(finger, sideFlow)).mul(wet.oneMinus())
+            .mul(snowCover.oneMinus()).mul(grainFade)
+            .toVar();
+        const enamel = float(0).toVar();
+        if (microOctaves > 1) {
+            const crust = texture(tex.cellular, P.xz.div(24).add(warp.xy.mul(0.31)).add(micro.mul(0.052)));
+            const pits = smoothstep(0.22, 0.64, crust.y).mul(dryN);
+            const shell = smoothstep(0.1, 0.44, crust.x).oneMinus();
+            const broken = smoothstep(0.38, 0.61, dryN.add(micro.mul(0.6)));
+            enamel.assign(shell.mul(broken).mul(fade(3.2)).mul(onMats).mul(wet.oneMinus()));
+            albedo.mulAssign(float(1).sub(pits.mul(fade(2.6)).mul(0.28)));
+        }
+        // A broken, bright waterline a little below the dry rim. Reuse
+        // the grain and channel fields to avoid a second normal calculation.
+        const level = max(finger, sideFlow).add(wrinkle.mul(0.15)).toVar();
+        const waterline = smoothstep(0.025, 0.13, abs(level.sub(0.41))).oneMinus()
+            .mul(bank).mul(grain.add(0.63))
+            .toVar();
+        albedo.mulAssign(float(1).sub(smoothstep(0.38, 0.55, level).mul(bank).mul(0.56)));
+        const salt = clamp(bank.mul(grain.add(0.58)).mul(0.47).add(enamel.mul(0.25))
+            .add(waterline.mul(0.71)), 0, 0.85);
+        albedo.assign(mix(albedo, vec3(0.93, 0.75, 0.46), salt.mul(snowCover.oneMinus())));
+
         // ── Light ──
         // Relief: the rim's lip, as a bump normal from screen derivatives, raked by the sun (the
         // channels and terracettes are drawn in the albedo: a bump that thin only aliases).
         const lipR = exp(rs.sub(1.02).div(0.03).mul(rs.sub(1.02).div(0.03)).negate());
-        const bump = lipR.mul(0.25).toVar();
+        const bump = lipR.mul(0.25).add(mottle.mul(0.082)).toVar();
         // The floor's own relief: low sinter mounds and swales tens to hundreds of metres across,
         // metres high, so the side light models the ground instead of lighting a flat map. A sum of
         // long swells at incommensurate headings and wavelengths, its slope ANALYTIC: a slope read
@@ -621,6 +658,9 @@ export function createBasin(u, tier, tex) {
         for (let i = 0; i < SNAG_SHADOWS; i++) {
             const S = u.snags.element(i);
             const sRel = P.xz.sub(S.xy).toVar();
+            // The root flare still shades the ground directly under a trunk.
+            const contact = dot(sRel, sRel).div(max(S.z.mul(S.z).mul(0.009), 0.01));
+            snagT.mulAssign(float(1).sub(exp(contact.negate()).mul(step(0.001, S.z)).mul(0.76)));
             const along = dot(sRel, sdir).toVar();
             const L = S.z.mul(perH);
             const f = along.div(max(L, 1e-3)).toVar();
@@ -661,15 +701,15 @@ export function createBasin(u, tier, tex) {
         // A cloud takes the direct sun only: the shade it casts is lit by the whole blue sky.
         const cloudT = tbCloudShade(u, P).toVar();
         // In a plume's shadow the sky's share dims a little too (the plume hides part of it).
-        const ground = albedo.mul(u.sunColor.mul(lit.mul(1.45 * SURFACE_SUN).mul(shadowT).mul(cloudT)).add(skyAmb.mul(shadowT.mul(0.4).add(0.6))))
-            .mul(cavity)
-            .toVar();
+        const daylight = u.sunColor.mul(lit.mul(1.45 * SURFACE_SUN).mul(shadowT).mul(cloudT))
+            .add(skyAmb.mul(shadowT.mul(0.4).add(0.6)));
+        const ground = albedo.mul(daylight).mul(cavity).toVar();
         // In a cloud's shade the mats keep their colour (lit by the blue sky, never greyed).
         ground.assign(max(mix(vec3(tbLuma(ground)), ground, cloudT.oneMinus().mul(0.3).add(1.0)), vec3(0.0)));
         // A broad, low wet sheen: the channels, the rim, and the season's meltwater, growing
         // toward the far field where the view grazes (a silver-blue sky reflection).
         // The channels' sheen flows outward with the water.
-        const flow = noise(vec2(fa.mul(0.5), lr.mul(6.0).sub(u.time.mul(0.12))).div(4.0)).level(0).z;
+        const flow = noise(vec2(fa.mul(0.5), lr.mul(6.0).sub(u.weather.w.mul(0.12))).div(4.0)).level(0).z;
         // Four lines flood the apron (§3.10): a sheet of water surges out of the Iris over the first
         // second or so (farther down the fingers), its sheen running outward in ripples at 4 m/s
         // behind a bright wet leading edge; it drains from the outside in over 8 s.
@@ -734,6 +774,12 @@ export function createBasin(u, tier, tex) {
             const sheetRefl = sheetSky.mul(vec3(1.0, 0.95, 0.86)).mul(sheetFres.mul(0.6).add(0.05));
             ground.assign(mix(ground, ground.mul(0.62).add(sheetRefl), sheet.mul(0.75)));
         });
+        // A broken moving thread of reflected sky, confined to the wet bed.
+        const run = smoothstep(0.5, 0.72, flow.add(wrinkle.mul(0.32))).mul(wet).mul(fade(4.5));
+        const sparkle = smoothstep(0.52, 0.81, flow.add(wrinkle).add(grain.mul(0.5)))
+            .mul(waterline.add(run.mul(0.61)));
+        ground.addAssign(u.sunColor.mul(sparkle).mul(0.74).mul(shadowT).mul(cloudT));
+        ground.addAssign(mix(u.haze, u.sunColor, 0.45).mul(run.mul(0.21)).mul(shadowT));
         ground.addAssign(sheenCol.mul(floodFront.mul(0.3)));
         // The springs' open water: a little darker than the lit ground.
         // (no sky mirror on them: its blue turned their coloured water mauve; their gloss is
@@ -754,11 +800,16 @@ export function createBasin(u, tier, tex) {
         const ember = albedo.mul(hotBand.mul(0.2).add(wet.mul(emberPulse).mul(veinReach).mul(0.3)))
             .add(haloCol.mul(smoothstep(0.5, 0.95, halo).mul(dry).mul(0.16)));
         const cardClear = tbCardClear(u).toVar();
+        // The damp green band under the rim catches light through the shallow shelf.
+        ground.addAssign(vec3(0.035, 0.28, 0.014).mul(green).mul(tbUnderLight(u, 0.55)));
         ground.addAssign(ember.mul(onMats.max(dry)).mul(float(1.0).sub(snowCover)).mul(u.glow)
             .mul(cardClear.mul(0.85).add(0.15))
             .add(jewelLight.mul(u.glow.mul(0.6))));
         // The succession front glows as it runs out along the fingers (a level's year turning).
-        ground.addAssign(u.frontTint.mul(fringe.mul(0.75)));
+        // The leading edge precipitates into a narrow, irregular seam,
+        // with a softer band of warm (season) or cool (renewal) light behind.
+        const seam = smoothstep(0.04, 0.36, abs(frontD.add(micro.mul(0.4)))).oneMinus();
+        ground.addAssign(u.frontTint.mul(fringe).mul(seam.mul(0.79).add(0.38)).mul(cardClear));
         // ── The Iris blooms (a back-to-back clear; every petal at a perfect clear): a flower of
         // light opens out of the rim, its petals pointed, each with a bright midrib and a hot
         // edge; turquoise-white at the rim, then lemon, orange and rose at the tips, as the bands
@@ -959,10 +1010,10 @@ export function createBasin(u, tier, tex) {
         const water = vec3(0.0).toVar();
         If(rs.lessThan(0.9975), () => {
             const vd = length(vec2(q.x, q.y.add(LAB.vent * 0.6).mul(1.15))).toVar();
-            const shelf = mix(float(0.25), float(2.6), smoothstep(0.98, 0.86, rs));
-            const throat = float(3.0).add(smoothstep(0.86, 0.12, vd).mul(47.0));
-            const breakEdge = smoothstep(0.86, 0.83, rs);
-            const t = u.time;
+            const shelf = mix(float(2.15), float(0.18), smoothstep(0.73, 0.99, rs));
+            const throat = float(2.4).add(smoothstep(0.08, 0.84, vd).oneMinus().mul(47.0));
+            const breakEdge = smoothstep(0.69, 0.805, rs).oneMinus().toVar();
+            const t = u.weather.w;
             const wob = noise(P.xz.div(34.0).add(vec2(t.mul(0.011), t.mul(-0.007)))).y.sub(0.5)
                 .add(noise(P.xz.div(9.0).add(vec2(t.mul(-0.05), t.mul(0.04)))).z.sub(0.5).mul(0.5));
             // Boil domes: one every few seconds on a hashed clock, swelling and relaxing in the eye.
@@ -992,11 +1043,33 @@ export function createBasin(u, tier, tex) {
                 .toVar();
             // What the water itself scatters back: cobalt, darkening to near-ink in the throat.
             // (a luminous azure-cobalt, not navy: the eye is the frame's jewel)
-            const inScatter = vec3(0.004, 0.07, 0.36).mul(exp(depth.div(-18.0)).mul(0.8).add(0.2))
-                .add(vec3(0.0, 0.012, 0.015).mul(boil));
-            const sunIn = u.sunColor.mul(max(u.sunDir.y, 0.0).mul(1.5).add(0.2));
+            const inScatter = vec3(0.002, 0.125, 0.72).mul(exp(depth.div(-16.0)).mul(0.93).add(0.14))
+                .add(vec3(0, 0.07, 0.14).mul(boil));
+            // Skylight reaches the submerged face even in the cone's warm,
+            // low-angle sunlight. Water absorbs the reds before the greens.
+            const sunIn = u.sunColor.mul(max(u.sunDir.y, 0.0).mul(1.1).add(0.14))
+                .add(u.zenith.mul(0.57));
+            const edgeR = rs.add(wob.mul(0.047)).add(warp.w.sub(0.5).mul(0.072));
+            const turquoise = smoothstep(0.56, 0.76, edgeR).mul(smoothstep(0.83, 0.99, edgeR).oneMinus());
+            const emerald = smoothstep(0.84, 0.98, rs);
+            const shelfCol = mix(vec3(0.008, 0.77, 0.88), vec3(0.05, 0.88, 0.16), emerald);
             const waterLit = floorAlb.mul(trans).mul(sunIn)
-                .add(inScatter.mul(float(1.0).sub(trans)).mul(sunIn.add(u.land.mul(0.4))));
+                .add(inScatter.mul(trans.oneMinus()).mul(sunIn.add(u.land.mul(0.54))))
+                .add(shelfCol.mul(turquoise.mul(0.43).add(emerald.mul(0.41))).mul(u.land))
+                .mul(vec3(0.45, 1, 1))
+                .toVar();
+            const ribs = smoothstep(0.38, 0.64, noiseAt(P.xz.div(37).add(wob.mul(0.085)), 0).y);
+            const ledgeShade = smoothstep(0.52, 0.73, edgeR).mul(smoothstep(0.735, 0.87, edgeR).oneMinus());
+            waterLit.mulAssign(float(1).sub(ribs.mul(ledgeShade).mul(0.43)));
+            if (microOctaves > 1) {
+                // Refraction breaks the caustic net round the shelves. Deep
+                // water loses the pattern to absorption.
+                const lace = texture(tex.cellular, P.xz.div(46).add(wob.mul(0.19))
+                    .add(warp.zw.mul(0.23))).grad(gPx.div(46), gPy.div(46));
+                const glimmer = smoothstep(0.08, 0.51, lace.x).oneMinus().mul(ledge.mul(0.7).add(0.35));
+                waterLit.addAssign(vec3(0.18, 0.86, 0.89).mul(glimmer).mul(sunIn).mul(trans.b)
+                    .mul(1.38));
+            }
             // The Iris's own light as the day's falls: the throat lights the water from below, azure
             // out of the deep and white-turquoise over the vent, the ledges standing dark against it
             // (they are between the light and the eye), the shelf a ring of pale turquoise; it
@@ -1026,9 +1099,17 @@ export function createBasin(u, tier, tex) {
             const pawB = noise(P.xz.div(61.0).add(vec2(0.37, 0.71)).add(vec2(t.mul(-0.07), t.mul(0.11))));
             const pawN = pawA.mul(0.55).add(pawB.mul(0.45));
             const paw = gustG.mul(smoothstep(0.25, 0.75, pawN.x).mul(0.6).add(0.4));
+            const corrugation = noise(vec2(P.x.add(P.z.mul(0.28)), P.z.mul(1.5))
+                .div(39).add(vec2(t.mul(0.017), t.mul(0.042))).add(pawN.xy.mul(0.085))).y;
+            const ripple = smoothstep(0.6, 0.79, corrugation).mul(u.weather.y.mul(0.10).add(0.035));
+            const crest = boilR.mul(2.6).sub(boilAge.mul(5.1)).add(wob.mul(0.68));
+            const waveCrests = smoothstep(0.89, 1, cos(crest)).mul(smoothstep(0.2, 0.7, boilAge))
+                .mul(smoothstep(3, 5.3, boilAge).oneMinus()).mul(smoothstep(0, 6, boilR).oneMinus())
+                .mul(smoothstep(-1.0, 1.0, crest.negate()));
+            water.addAssign(mix(u.haze, u.zenith, 0.45).mul(ripple.add(waveCrests.mul(0.21))));
             water.assign(mix(water, mix(u.haze, u.zenith, 0.4), paw.mul(0.4)));
             const Nr = normalize(vec3(pawN.z.sub(0.5).mul(0.3), 1.0, pawN.w.sub(0.5).mul(0.3)));
-            water.addAssign(tbGlint(u, P, Nr, V, gustG.mul(1.4).add(0.6), 1.3, 1.0));
+            water.addAssign(tbGlint(u, P, Nr, V, gustG.mul(1.4).add(0.8), 2.6, 1.0));
         });
 
         // A game over: the springs sigh, and the colours ease 15% toward muted (§1.5).
@@ -1036,7 +1117,12 @@ export function createBasin(u, tier, tex) {
         // (the springs go cold: the living colour bleaches toward pale, cool sinter)
         const coolSinter = vec3(tbLuma(surface)).mul(vec3(0.9, 0.96, 1.04));
         const muted = mix(surface, coolSinter, u.drain.mul(0.15).add(u.cold.mul(0.5)));
-        const col = tbSteamVeil(u, muted, P).toVar();
+        // As the heat dies, pale mineral scales creep in from the shelf.
+        // Leave the deep vent blue until the basin wakes on the next run.
+        const crust = smoothstep(1.05, 1.18, marginR.add(u.cold.mul(0.63)))
+            .mul(smoothstep(0.99, 1.18, rs).oneMinus()).mul(u.cold);
+        const deposit = vec3(0.52, 0.73, 0.8).mul(micro.add(0.76)).mul(u.land.add(0.18));
+        const col = tbSteamVeil(u, mix(muted, deposit, crust.mul(0.72)), P).toVar();
         // Aerial perspective: warm near, cool and pale far. Toward the mesh's far edge the ground
         // settles into the far apron the backdrop paints beyond it, so there is no seam.
         const near = tbAerial(u, col, dist, V.negate());
