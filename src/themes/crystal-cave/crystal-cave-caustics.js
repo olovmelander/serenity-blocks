@@ -213,8 +213,10 @@ export function createCaveCaustics({
     const tip = smoothstep(0.81, 0.99, uv().x).mul(float(1).sub(varying(head)).add(0.22));
     const glint = exp(uv().x.sub(varying(age).mul(1.34)).pow2().mul(-103));
     const planeLight = varying(facet.z).mul(uv().x.mul(0.43).add(uv().y.mul(0.15)).add(0.49).add(glint.mul(0.65)));
-    material.colorNode = mix(rgb, vec3(1), core.mul(0.32).mul(float(1).sub(varying(isFace)))).mul(1.9);
-    material.opacityNode = mix(body.mul(0.46).add(core).mul(tip.add(1)), planeLight, varying(isFace)).mul(fade);
+    // (squared: a plain cosine rainbow is half white, and laid over a lit crystal its planes were milk)
+    const pure = rgb.mul(rgb);
+    material.colorNode = mix(pure, vec3(1), core.mul(0.2).mul(float(1).sub(varying(isFace)))).mul(2.1);
+    material.opacityNode = mix(body.mul(0.46).add(core).mul(tip.add(1)), planeLight.mul(0.76), varying(isFace)).mul(fade);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'Crystal Cave — prismatic fans';
     mesh.frustumCulled = false;

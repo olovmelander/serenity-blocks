@@ -7,7 +7,7 @@ import {
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { float, uniform, vec4 } from 'three/tsl';
-import { keepColour, thinGlow } from '../../src/themes/shared/keep-colour.js';
+import { easeGreen, keepColour, thinGlow } from '../../src/themes/shared/keep-colour.js';
 import { build } from './helpers/tsl-node-build.js';
 
 function shader(Builder) {
@@ -44,6 +44,20 @@ describe('thinGlow', () => {
         const { fragment, heard, thrown } = build(Builder, new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material));
         expect(thrown).toBeUndefined();
         expect(heard).toEqual([]);
+        expect(fragment).toMatch(/0\.00001|1e-0?5/);
+    });
+});
+
+describe('easeGreen', () => {
+    it.each([
+        ['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder],
+    ])('builds clean to %s and divides by no zero where there is no light', (name, Builder) => {
+        const material = new THREE.MeshBasicNodeMaterial();
+        material.fragmentNode = vec4(easeGreen(uniform(new THREE.Vector3()), float(0.6)), 0, 0, 1);
+        const { fragment, heard, thrown } = build(Builder, new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material));
+        expect(thrown).toBeUndefined();
+        expect(heard).toEqual([]);
+        expect(fragment).not.toMatch(/NaN|undefined/);
         expect(fragment).toMatch(/0\.00001|1e-0?5/);
     });
 });

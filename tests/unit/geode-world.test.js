@@ -2890,7 +2890,7 @@ describe('geode world: what the shaders and the post are told', () => {
         expect(world.getPostState()).toBe(post);
         expect(Object.keys(post).sort()).toEqual([
             'airExposure', 'airGrade', 'bloomBoost', 'exposure', 'flash', 'grade', 'heart', 'heartColor', 'kick',
-            'prism', 'rays', 'shafts',
+            'prism', 'rays', 'shafts', 'thin',
         ]);
         // At rest: an open iris, the heart's own shafts, no heat in the grade, nothing else — in
         // the first air, which lays no grade of its own over the picture.

@@ -189,7 +189,7 @@ export class FluidDreamsWorld {
         this.moteClock = 0;
         this.heart = { x: 0.7, y: 0.56 };
         this._post = {
-            heart: this.heart, flash: 0, kick: 0, bloomBoost: 0, exposure: 1, shafts: 0.35,
+            heart: this.heart, flash: 0, kick: 0, bloomBoost: 0, thin: 0, exposure: 1, shafts: 0.35,
         };
         this._camera = null;
         /** Where updateCamera stood the camera's height this frame (the heave rides on it). */
@@ -953,10 +953,12 @@ export class FluidDreamsWorld {
         // shafts out of the dream sun poured a milky veil over the half of the frame the crown
         // stands in, and hid it. The heat of play adds little here: its light is in the sea.
         post.bloomBoost = choreo.charge * 0.5 + choreo.surge * 0.4 + level * 0.08 + choreo.heat.fever * 0.1;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.01 + choreo.surge * 0.04 + level * 0.02 + choreo.heat.fever * 0.05;
         // An iris: it closes a little as play heats and as the overdrive flares, so the colours
         // survive the surge and the deep stays deep.
-        post.exposure = 1 - choreo.hush * 0.2 - Math.max(0, level - 0.2) * 0.1 - choreo.heat.fever * 0.06
-            - choreo.surge * 0.08 - post.flash * flashScale() * 0.1 - choreo.dusk * 0.3;
+        post.exposure = 1 - choreo.hush * 0.2 - Math.max(0, level - 0.2) * 0.12 - choreo.heat.fever * 0.1
+            - choreo.surge * 0.1 - post.flash * flashScale() * 0.1 - choreo.dusk * 0.3;
         post.shafts = 0.35 + choreo.charge * 0.35 + choreo.surge * 0.3;
     }
 

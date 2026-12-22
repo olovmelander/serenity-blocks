@@ -45,6 +45,22 @@ export const thinGlow = /* @__PURE__ */ Fn(([glow, hold]) => {
     inputs: [{ name: 'glow', type: 'vec3' }, { name: 'hold', type: 'float' }],
 });
 
+/**
+ * How much of a green is let through: 1 for every other hue, down to `1 - hold` for a pure green.
+ * A strong green kept at full brightness is the display's own primary, and reads as neon lime where
+ * a world means fern, foxfire or malachite: multiply a `keepColour` amount and deepen by this in a
+ * world that turns green. A turquoise, a teal and a gold are not greens and pass as they are.
+ */
+export const easeGreen = /* @__PURE__ */ Fn(([light, hold]) => {
+    const c = clamp(light, 0.0, 60000.0).toVar();
+    const lead = c.y.sub(max(c.x, c.z)).div(max(c.y, 1e-5));
+    return hold.mul(smoothstep(0.15, 0.6, lead)).oneMinus();
+}).setLayout({
+    name: 'sh_easeGreen',
+    type: 'float',
+    inputs: [{ name: 'light', type: 'vec3' }, { name: 'hold', type: 'float' }],
+});
+
 /** How far out toward the display's edge a hue keeps its full strength before it is eased. */
 const KNEE = 0.7;
 

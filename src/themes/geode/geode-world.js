@@ -238,6 +238,7 @@ export class GeodeWorld {
             kick: 0,
             shafts: 0.3,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
             grade: 0,
             prism: { radius: 0, strength: 0 },
@@ -1388,9 +1389,11 @@ export class GeodeWorld {
         const shafts = 0.3 + this.power * 0.16 + glow * 0.22 + level * 0.06 + fever * 0.1 + flare * 0.3;
         post.shafts = hush ? shafts + (0.05 - shafts) * this.hushDepth : shafts;
         post.bloomBoost = this.surge * 0.1 + glow * 0.1 + flare * 0.12;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.012 + this.surge * 0.04 + level * 0.02 + fever * 0.05;
         // The iris closes as the geode flares, so its colours survive the surge — and a little as
         // play heats, so the lining's colours stay deep while everything in it burns brighter.
-        post.exposure = (1 - level * 0.1 - fever * 0.06)
+        post.exposure = (1 - level * 0.12 - fever * 0.12)
             / (1 + this.surge * 1.15 + glow * 0.4 + this.power * 0.12 + Math.min(this.storm, 1.2) * 0.12
                 + opal * (0.24 + this.power * 0.45));
         // …and the grade saturates the colours and deepens the dark between them.

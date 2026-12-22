@@ -529,10 +529,10 @@ export function createCrystals(u, list, { dispersion = true, beams = true } = {}
         col.addAssign(heldLight.mul(u.breath).add(flash).mul(plates.mul(0.61).add(0.19)).mul(heldGain));
 
         // Light that travels along the wall also lights the stone from its root.
-        col.addAssign(vWave.rgb.mul(mix(tint, vec3(1.0), 0.4)).mul(up.mul(1.2).add(0.4)));
+        col.addAssign(vWave.rgb.mul(mix(tint, vec3(1.0), 0.2)).mul(up.mul(1.2).add(0.4)));
         col.addAssign(tint.mul(vWave.w).mul(0.08));
         // A four-line clear's fire, while it lasts.
-        col.addAssign(u.heart.mul(tint.add(0.2)).mul(u.surge.mul(u.breath)).mul(planes.add(0.2)).mul(0.14));
+        col.addAssign(u.heart.mul(tint.add(0.07)).mul(u.surge.mul(u.breath)).mul(planes.add(0.2)).mul(0.14));
         return col;
     })();
 
@@ -1295,15 +1295,16 @@ export function createDruzy(u, druzy, count, { caustics = true, fracture = true,
         if (vBroken) {
             // The fracture's fire, up through the root and along the arrises.
             stone.addAssign(vec3(GEODEFIRE[0], GEODEFIRE[1], GEODEFIRE[2])
-                .mul(mix(vec3(1.0), body, 0.3))
+                // (through the stone, so in the stone's own colour: laid over it, the lining went cream)
+                .mul(mix(vec3(1.0), body, 0.82))
                 .mul(vBroken)
                 .mul(exp(t.mul(-2.2)).mul(1.1).add(edge.mul(0.45)).add(0.2))
                 .mul(plates)
-                .mul(1.9));
+                .mul(2.3));
         }
 
         const col = gdAir(u, stone, p).mul(u.breath).toVar();
-        col.addAssign(vWave.rgb.mul(tint.add(0.22)).mul(plates).mul(shade.add(0.15)));
+        col.addAssign(vWave.rgb.mul(tint.add(0.1)).mul(plates).mul(shade.add(0.15)));
         col.addAssign(tint.mul(vWave.w).mul(0.05).mul(shade));
         return col;
     })();

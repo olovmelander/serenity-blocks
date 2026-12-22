@@ -50,6 +50,7 @@ import {
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { easeGreen, keepColour, thinGlow } from '../shared/keep-colour.js';
 import { blHash21, blLuma, blMax3 } from './bioluminescence-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 import { EMITTER_MAX } from './bioluminescence-core.js';
@@ -116,6 +117,11 @@ const grottoFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.8, 8.0, peak).mul(0.75));
 }).setLayout({ name: 'bl_grottoFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the grotto's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.1, pure: 0.1, body: 0.45,
+});
+
 export class BioluminescencePost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -143,6 +149,7 @@ export class BioluminescencePost {
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uShafts = uniform(0.2); // spore shafts, 0..1.5
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** How much deeper the colours run than the grade's own (the heat of play), 0..~0.3. */
         this.uSaturation = uniform(0);
         /** How much the shadows sink as play heats (0..~0.4): the glow grows, the dark stays dark. */
@@ -286,7 +293,7 @@ export class BioluminescencePost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).toVar();
                 // A broad flare must leave the folds of a lit gill visible.
                 glare.assign(B.mul(float(1).sub(this.uShafts.mul(0.44)).max(0.42))
                     .mul(float(1.0).add(this.uBloomBoost.mul(0.5))).div(blMax3(B).mul(1.2).add(1)));
@@ -312,7 +319,16 @@ export class BioluminescencePost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
-            const T = grottoFilmic(X).toVar();
+            // (foxfire is a fern green, not neon)
+            const green = easeGreen(X, float(0.6)).toVar();
+            const T = keepColour(
+                grottoFilmic(X),
+                X,
+                green.mul(KEEP.amount),
+                green.mul(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = blLuma(T);
             // Cool the shadows without lifting black; the damp air already has the palette's colour.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -358,7 +374,7 @@ export class BioluminescencePost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, flash, kick, bloomBoost, exposure, shafts, time, lamps, saturation, deepen,
+        heart, flash, kick, bloomBoost, thin, exposure, shafts, time, lamps, saturation, deepen,
     } = {}) {
         if (heart) this.uHeart.value.set(heart.x, heart.y);
         if (lamps) {
@@ -369,6 +385,7 @@ export class BioluminescencePost {
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (shafts !== undefined) this.uShafts.value = shafts;
         if (saturation !== undefined) this.uSaturation.value = saturation;

@@ -9,18 +9,24 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, clamp, convertToTexture, dot, float, floor, fract, length, mix, neutralToneMapping, pass, renderOutput,
-    screenCoordinate, screenUV, sin, smoothstep, uniform, vec2, vec3, vec4,
+    Fn, clamp, convertToTexture, dot, float, floor, fract, length, min, mix, neutralToneMapping, pass,
+    renderOutput, screenCoordinate, screenUV, select, sin, smoothstep, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { QUALITY_PRESETS } from './crystal-cave-quality.js';
 import { createCaveAtmosphere } from './crystal-cave-atmosphere.js';
 
 export const CRYSTAL_CAVE_EXPOSURE = 1.06;
 const BLOOM_STRENGTH = 0.41;
 const BLOOM_THRESHOLD = 0.9;
+/** How much of the crystals' own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1, pure: 0.1, body: 0.5,
+});
+
 const bounded = (value) => (Number.isFinite(value) ? THREE.MathUtils.clamp(value, 0, 1) : 0);
 
 export class CrystalCavePost {
@@ -41,6 +47,7 @@ export class CrystalCavePost {
         this.atmosphere = null;
         this.resolutionScale = this.disabled ? 0 : preset.bloomScale;
         this.uExposure = uniform(CRYSTAL_CAVE_EXPOSURE);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         this.uAspect = uniform(16 / 9);
         this.uReaction = uniform(0);
         /** How hot play runs (0..1): the colours deepen with it instead of the light rising. */
@@ -70,8 +77,19 @@ export class CrystalCavePost {
         this.bloomNode.setResolutionScale(this.resolutionScale);
 
         const graded = Fn(() => {
-            const combined = lit.rgb.add(this.bloomNode.rgb).max(0);
-            const toned = neutralToneMapping(combined, this.uExposure).toVar();
+            const combined = lit.rgb.add(thinGlow(this.bloomNode.rgb.max(0), this.uThin)).max(0).toVar();
+            // (The curve takes a grey floor out of every colour first: the hue is judged without it.)
+            const exposed = combined.mul(this.uExposure).toVar();
+            const least = min(exposed.x, min(exposed.y, exposed.z)).toVar();
+            const floorOf = select(least.lessThan(0.08), least.sub(least.mul(least).mul(6.25)), 0.04);
+            const toned = keepColour(
+                neutralToneMapping(combined, this.uExposure),
+                exposed.sub(floorOf),
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const luma = dot(toned, vec3(0.2126, 0.7152, 0.0722));
             // Cool, slightly violet shadows; the lit stone keeps its own colour.
             const shadow = float(1).sub(smoothstep(0.02, 0.32, luma));
@@ -104,7 +122,9 @@ export class CrystalCavePost {
         // deep and the dark stays dark; a fever lets the bloom spill a touch further.
         const level = bounded(response.level);
         const fever = bounded(response.fever);
-        const iris = 1 - Math.max(0, level - 0.2) * 0.14 - fever * 0.06;
+        const iris = 1 - Math.max(0, level - 0.2) * 0.16 - fever * 0.12;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        this.uThin.value = 0.01 + reaction * 0.03 + level * 0.02 + fever * 0.05;
         this.uVivid.value = (Math.max(0, level - 0.15) / 0.85) * 0.6 + fever * 0.4;
         // The cave brightens a little with play; it never whites out the board.
         const hour = Number.isFinite(this.hour?.exposure) ? this.hour.exposure : 1;
