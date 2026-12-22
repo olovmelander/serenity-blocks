@@ -45,9 +45,9 @@ const CLOTH = Object.freeze(['#D8432C', '#F0C02D', '#EFE6D0', '#3F9E86', '#4C74E
 const WIND = Object.freeze([9.5 / Math.hypot(9.5, 3.2), -3.2 / Math.hypot(9.5, 3.2)]);
 
 /**
- * Where the flags hang. `rail` is the walk's lamp-side line, post by post: `{ x, y, z, lamp }`
- * (y the deck's height). Between each lamp and the next, flags every `pitch` metres along the
- * line itself: `{ x, y, z, ax, az }` (the string's point and its heading on the ground).
+ * Where the flags hang. `rail` is the walk's lamp-side line, post by post: `{ x, y, z, lamp, k }`
+ * (y the deck's height, k how large the walk is built there). Between each lamp and the next, flags every `pitch` metres along the
+ * line itself: `{ x, y, z, ax, az, k }` (the string's point, its heading on the ground, its size).
  */
 export function pennantFlags(rail, pitch = PENNANT.pitch) {
     const flags = [];
@@ -65,7 +65,8 @@ export function pennantFlags(rail, pitch = PENNANT.pitch) {
         }
         const total = lengths[lengths.length - 1];
         if (total < 3) continue;
-        const count = Math.max(1, Math.floor(total / pitch));
+        const size = ((rail[from].k ?? 1) + (rail[to].k ?? 1)) / 2;
+        const count = Math.max(1, Math.floor(total / (pitch * size)));
         let seg = 0;
         for (let k = 0; k < count; k++) {
             const d = ((k + 0.5) / count) * total;
@@ -76,13 +77,16 @@ export function pennantFlags(rail, pitch = PENNANT.pitch) {
             const f = (d - lengths[seg]) / span;
             const t = d / total;
             const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+            const small = a.k ?? 1;
+            const grown = small + ((b.k ?? 1) - small) * f;
             flags.push({
                 x: a.x + (b.x - a.x) * f,
                 // Tied at the lamps' heads, sagging to rail height between them.
-                y: a.y + (b.y - a.y) * f + PENNANT.head - (PENNANT.head - PENNANT.low) * 4 * t * (1 - t),
+                y: a.y + (b.y - a.y) * f + (PENNANT.head - (PENNANT.head - PENNANT.low) * 4 * t * (1 - t)) * grown,
                 z: a.z + (b.z - a.z) * f,
                 ax: (b.x - a.x) / len,
                 az: (b.z - a.z) / len,
+                k: grown,
             });
         }
     }
@@ -99,8 +103,9 @@ export function createPennants(u, t, rail, tier) {
     const index = [];
     flags.forEach((p, n) => {
         const rgb = CLOTH[n % CLOTH.length];
-        const half = PENNANT.width / 2;
-        const corners = [[-half, 0, 0], [half, 0, 0], [half, -PENNANT.drop, 1], [-half, -PENNANT.drop, 1]];
+        const half = (PENNANT.width * p.k) / 2;
+        const drop = PENNANT.drop * p.k;
+        const corners = [[-half, 0, 0], [half, 0, 0], [half, -drop, 1], [-half, -drop, 1]];
         const base = n * 4;
         corners.forEach(([s, dy, free], c) => {
             const o = (base + c) * 3;

@@ -349,9 +349,10 @@ describe('Painted Ages: the parts the living pass added to a built world', () =>
         const lastLamp = Math.max(...lamps.map((lamp) => lamp.on.along));
         for (const flag of flags) {
             const on = nearestOn(crest, lengths, flag.x, flag.z);
-            // Beside the deck on the lamps' side (about a metre from the walk's middle), never out over the slope.
-            expect(on.distance).toBeGreaterThan(0.4);
-            expect(on.distance).toBeLessThan(1.6);
+            // Beside the deck on the lamps' side, at its rail, never out over the slope (the walk is
+            // built larger toward the temple, so that its people can be made out from the eye).
+            expect(on.distance).toBeGreaterThan(0.4 * flag.k);
+            expect(on.distance).toBeLessThan(1.65 * flag.k);
             expect(on.along).toBeGreaterThan(firstLamp - 1.5);
             expect(on.along).toBeLessThan(lastLamp + 1.5);
             // Over the ground at about a rail's to a lamp's height: never in it, never high in the air.
@@ -363,8 +364,8 @@ describe('Painted Ages: the parts the living pass added to a built world', () =>
         for (const lamp of lamps) {
             const away = (flag) => Math.hypot(flag.x - lamp.x, flag.z - lamp.z);
             const nearest = flags.reduce((a, b) => (away(b) < away(a) ? b : a));
-            expect(away(nearest)).toBeLessThan(2 * PENNANT.pitch);
-            expect(Math.abs(nearest.y - lamp.y)).toBeLessThan(0.5);
+            expect(away(nearest)).toBeLessThan(2 * PENNANT.pitch * nearest.k);
+            expect(Math.abs(nearest.y - lamp.y)).toBeLessThan(0.5 * nearest.k);
         }
     });
 

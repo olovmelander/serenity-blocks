@@ -13,6 +13,8 @@
  *                      (painted-ages-life.js POPLAR_COUNT). All tiers share the pavilion mesh.
  *   poplarShade        the poplars' shadow map: its texel (metres; the map's longest edge caps
  *                      it at 2048) and the taps a reader takes (1, or 4 for a soft edge)
+ *   pilgrims           the people drawn on the walk to the temple, whole companies of them
+ *                      (painted-ages-pilgrim-plan.js), and how many are out at once
  *   vultures           the most bearded vultures a thermal has (painted-ages-vultures.js; the
  *                      close pass's one bird is drawn besides)
  */
@@ -108,8 +110,15 @@ const VULTURES = Object.freeze({
     Minimal: 2, Low: 2, Medium: 3, High: 3, Ultra: 4, Extreme: 4,
 });
 
+/** The people on the walk per tier: [drawn, out at once]. */
+const PILGRIMS = Object.freeze({
+    Minimal: [5, 5], Low: [7, 7], Medium: [10, 9], High: [13, 11], Ultra: [16, 13], Extreme: [18, 14],
+});
+
 export const QUALITY = Object.freeze(Object.fromEntries(Object.entries(TIERS)
-    .map(([name, o]) => [name, Object.freeze({ ...o, poplarShade: POPLAR_SHADE[name], vultures: VULTURES[name] })])));
+    .map(([name, o]) => [name, Object.freeze({
+        ...o, poplarShade: POPLAR_SHADE[name], vultures: VULTURES[name], pilgrims: PILGRIMS[name][0], pilgrimsOut: PILGRIMS[name][1],
+    })])));
 
 export const QUALITY_NAMES = Object.freeze(Object.keys(QUALITY));
 

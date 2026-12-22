@@ -75,6 +75,10 @@ import { createPropsSteps } from './painted-ages-props.js';
 import { createCumulus, prepareCumulusSteps } from './painted-ages-cumulus.js';
 import { createPoplars } from './painted-ages-life.js';
 import { createVultures } from './painted-ages-vultures.js';
+import { layPilgrimsSteps, loadPilgrims } from './painted-ages-pilgrim-model.js';
+import { rowsFor } from './painted-ages-pilgrim-plan.js';
+import { createPilgrimShade } from './painted-ages-pilgrim-shade.js';
+import { createPilgrimsSteps } from './painted-ages-pilgrims.js';
 import { EventTables, MOTE_KIND, Motes } from './painted-ages-fx.js';
 import { createFanGeometry, createLandMaterial, fanPositionSteps } from './painted-ages-land.js';
 import { createShadowPass } from './painted-ages-shadow.js';
@@ -85,7 +89,7 @@ import { drainSteps } from '../shared/build-steps.js';
 import { GameplaySurge, Swell } from '../shared/gameplay-surge.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
-export const PAINTED_AGES_PARTS = Object.freeze(['land', 'sky', 'props', 'cumulus', 'poplars', 'devils', 'vultures', 'motes']);
+export const PAINTED_AGES_PARTS = Object.freeze(['land', 'sky', 'props', 'pilgrims', 'cumulus', 'poplars', 'devils', 'vultures', 'motes']);
 export const REST_RIG = Object.freeze({ near: RIG.near, far: RIG.far });
 export const fovForAspect = (aspect) => framedRig(aspect).fov;
 
@@ -115,6 +119,8 @@ const SHIFT_RANGE = 400;
 /** A level-up's flare runs the stair's lamps in this long (s), and is gone by LAMP_RUN_LIFE. */
 const LAMP_RUN = 2.4;
 const LAMP_RUN_LIFE = 3.8;
+/** Where the people on the walk look when the valley, or the sky over it, comes alive. */
+const VALLEY = Object.freeze({ x: 420, z: -900 });
 /** Sky lanterns at a run's end (most; a lean pool sends fewer), and their warm light. */
 const LANTERNS = 34;
 const LANTERN_LIGHT = [1.55, 0.62, 0.16];
@@ -180,8 +186,8 @@ const SURGE_SCALARS = Object.freeze(['shown', 'shownAt', 'fever', 'feverAt', 'st
 /** Rows of a field's texture data prepared per step (a 1024-post field: four steps). */
 const FIELD_ROWS_PER_STEP = 256;
 
-/** Prepare the cloud volumes, terrain mesh and field textures before creating GPU resources. */
-function* prepareSteps(quality, fields) {
+/** Prepare the cloud volumes, terrain mesh, people and field textures before creating GPU resources. */
+function* prepareSteps(quality, fields, people = null) {
     const tier = tierFor(quality);
     const clouds = yield* prepareCumulusSteps(tier.banks);
     const positions = yield* fanPositionSteps(fields, tier.fanCols, tier.fanRows);
@@ -197,8 +203,9 @@ function* prepareSteps(quality, fields) {
         }
         textures[name] = data;
     }
+    const pilgrims = people ? { people, laid: yield* layPilgrimsSteps(people, rowsFor(tier.pilgrims)) } : null;
     return {
-        quality, fields, positions, textures, clouds, source: fields.source,
+        quality, fields, positions, textures, clouds, pilgrims, source: fields.source,
     };
 }
 
@@ -211,12 +218,12 @@ const keptPrepared = new Map();
 /** Read the baked land and prepare it, yielding to the page between slices (abortable). */
 async function prepareData(quality, { signal } = {}) {
     if (keptPrepared.has(quality)) return keptPrepared.get(quality);
-    const fields = await loadBadlands({ signal });
-    const steps = prepareSteps(quality, fields);
+    const [fields, people] = await Promise.all([loadBadlands({ signal }), loadPilgrims({ signal })]);
+    const steps = prepareSteps(quality, fields, people);
     for (;;) {
         const next = steps.next();
         if (next.done) {
-            if (next.value.source === 'asset') keptPrepared.set(quality, next.value);
+            if (next.value.source === 'asset' && people) keptPrepared.set(quality, next.value);
             return next.value;
         }
         // eslint-disable-next-line no-await-in-loop
@@ -225,9 +232,9 @@ async function prepareData(quality, { signal } = {}) {
     }
 }
 
-/** The same from the plan, synchronously (unit tests; no network). */
-function prepareDataSync(quality, fields = planBadlands()) {
-    const steps = prepareSteps(quality, fields);
+/** The same from the plan, synchronously (unit tests; no network, and nobody on the walk unless given). */
+function prepareDataSync(quality, fields = planBadlands(), people = null) {
+    const steps = prepareSteps(quality, fields, people);
     for (;;) {
         const next = steps.next();
         if (next.done) return next.value;
@@ -243,9 +250,9 @@ export class PaintedAgesWorld {
         return prepareData(quality, { signal });
     }
 
-    /** The same, synchronously, from the plan or given fields (unit tests; no network). */
-    static prepareSync(quality = 'High', fields = undefined) {
-        return prepareDataSync(quality, fields);
+    /** The same, synchronously, from the plan or given fields and people (unit tests; no network). */
+    static prepareSync(quality = 'High', fields = undefined, people = null) {
+        return prepareDataSync(quality, fields, people);
     }
 
     constructor({
@@ -447,8 +454,14 @@ export class PaintedAgesWorld {
             },
         });
         yield 'land';
-        this.addPart('props', yield* createPropsSteps(this.u, this.textures, tier, this.fields));
+        // The walk's timber reads the shadows of the people on it, and they stand on its plan.
+        const shade = createPilgrimShade();
+        this.textures.pilgrimShade = shade;
+        const props = yield* createPropsSteps(this.u, this.textures, tier, this.fields);
+        this.addPart('props', props);
         yield 'props';
+        this.addPart('pilgrims', yield* createPilgrimsSteps(this.u, this.textures, tier, prepared.pilgrims, props.walk, props.glows, shade));
+        yield 'pilgrims';
         this.addPart('poplars', poplars);
         this.addPart('sky', createSky(this.u, this.textures, tier));
         this.addPart('cumulus', createCumulus(this.u, this.textures, tier, prepared.clouds));
@@ -923,6 +936,7 @@ export class PaintedAgesWorld {
             this.floodEnd = t + TIMING.floodDrain;
         }
         this.flash.hit(0.5 * this.flashRoom(t), t);
+        this.parts.pilgrims?.notice(VALLEY.x, VALLEY.z, -0.05, { long: 3.4, wave: 0.6 });
     }
 
     /**
@@ -1104,6 +1118,7 @@ export class PaintedAgesWorld {
                 g0: -420 - k * 20, climb: 170, time: this.time + k * 0.22, power: 1.6, rgb: PIECE_LINEAR[k].slice(), half: 3.6, life: 5,
             });
         }
+        this.parts.pilgrims?.notice(VALLEY.x, VALLEY.z, 0.42, { long: 6.5, wave: 1 });
         // Two high, long-lived sprays crest as the sky changes colour.
         for (const side of [0.22, 0.84]) {
             this.micaFan(this.landSite(side, 3), PIECE_LINEAR, {
@@ -1191,6 +1206,7 @@ export class PaintedAgesWorld {
             this.counts.releases++;
             // The shower passes: a rainbow over the valley, doubled after a long chain.
             this.raiseBow(clamp(0.55 + (this.peak - 4) * 0.15, 0.55, 1.1), this.peak >= 7 ? 1 : 0);
+            this.parts.pilgrims?.notice(VALLEY.x, VALLEY.z, 0.3, { long: 5, wave: 0.4 });
         }
         this.combo = n;
         this.peak = n === 0 ? 0 : Math.max(this.peak, n);
@@ -1217,8 +1233,9 @@ export class PaintedAgesWorld {
         this.level = n;
         if (up && !silent) {
             this.counts.levelUps++;
-            // The lamps flare in turn up the stair to the pavilion.
+            // The lamps flare in turn up the stair to the pavilion, and people look up after them.
             this.lampRunAt = time;
+            this.parts.pilgrims?.notice(PAVILION.x, PAVILION.z, 0.16, { long: 3 });
             if (this.fields) {
                 const roof = groundHeight(this.fields, PAVILION.x, PAVILION.z, true) + PAVILION.spire;
                 this.micaFan({
@@ -1282,6 +1299,7 @@ export class PaintedAgesWorld {
         if (this.time - this.lanternsAt > 20) {
             this.lanternsAt = this.time;
             this.releaseLanterns(this.time);
+            this.parts.pilgrims?.notice(PAVILION.x, PAVILION.z, 0.34, { long: 9 });
         }
         this.record.deposit(null, { time: this.time, tuff: true });
         this.deposited(1, this.time);
@@ -1313,6 +1331,7 @@ export class PaintedAgesWorld {
         this.record.seek(this.time);
         this.shadowPass?.invalidate();
         this.parts.poplars?.shade?.invalidate();
+        this.parts.pilgrims?.seek(this.time);
     }
 
     // ── Frame ─────────────────────────────────────────────────────────────────────
@@ -1654,6 +1673,7 @@ export class PaintedAgesWorld {
         // in coarser steps (about a degree) instead of re-marching a field every frame.
         this.shadowPass.render(renderer, this.u.sunDir.value, { threshold: this.spinning ? 0.018 : 0.0018 });
         this.parts.poplars?.prerender?.(renderer, this.u.sunDir.value);
+        this.parts.pilgrims?.prerender(renderer);
     }
 
     getPostState() { return this._post; }

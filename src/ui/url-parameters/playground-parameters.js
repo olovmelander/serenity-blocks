@@ -6455,7 +6455,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'parts',
             'Draw only these parts.',
-            'Comma list of land, sky, props, cumulus, poplars, devils, vultures, motes.',
+            'Comma list of land, sky, props, pilgrims, cumulus, poplars, devils, vultures, motes.',
             'All.',
             'land,sky',
         ],
@@ -6562,6 +6562,13 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['vultureSide', 'The side of the board card the visit flies on.', '-1 (left) or 1 (right).', 'The timetable’s.', '-1'],
         ['vultureVisit', 'Which visit of the timetable to fly (its seeded birds and site).', 'Integer ≥ 0.', '0.', '2'],
         ['vultureWay', 'A pass flown as its route is written or back along it.', '1 or -1.', 'The timetable’s.', '1'],
+        [
+            'pilgrims',
+            'Set the people on the walk by hand: walkers at so many metres along it, or someone at a place of prayer in the middle of an act.',
+            'Comma list of who[.colour]:metres:1 (going up) or -1 (home), or who[.colour]:shrine0:act:share with an act of still, pray, raise, bow, kneel, floor or give; or off (nobody).',
+            'The walk as it runs by itself.',
+            'monk:8:1,lady:14:-1,wayfarer:shrine0:kneel:0.6',
+        ],
     ].map(([name, description, values, defaultValue, value]) => ({
         name,
         category: 'Playground',
