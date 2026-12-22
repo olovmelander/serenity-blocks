@@ -150,6 +150,58 @@ describe('Thermal Bloom hours (three-free)', () => {
 });
 
 describe('Thermal Bloom world: the day beside the year', () => {
+    it('plants the Blender snags below the ground and scales each by its standing height', () => {
+        const { world, scene } = makeWorld('High');
+        const trees = scene.getObjectByName('ThermalBloomSnags').children;
+        expect(trees.length).toBeGreaterThan(1);
+        for (const { geometry } of trees) {
+            const { position, normal, aUp } = geometry.attributes;
+            expect(normal.array.every(Number.isFinite)).toBe(true);
+            expect(aUp.count).toBe(position.count);
+            expect(geometry.index.array.every((i) => i < position.count)).toBe(true);
+            expect(geometry.index.count % 3).toBe(0);
+            geometry.computeBoundingBox();
+            expect(geometry.boundingBox.min.y).toBeLessThan(0);
+            expect(geometry.boundingBox.max.y).toBeCloseTo(1, 1);
+        }
+        world.dispose();
+    });
+
+    it('keeps drifting across a clock wrap, holds for reduced motion and repeats after a seek', () => {
+        const { world, camera } = makeWorld('Minimal', { at: 4095.9 });
+        const start = world.u.weather.value.clone();
+        const before = world.u.drift.value.clone();
+        frame(world, camera, 0.2);
+        const after = world.u.drift.value.clone();
+        expect(after.distanceTo(before)).toBeGreaterThan(0);
+        expect(after.distanceTo(before)).toBeLessThan(1);
+        world.setReducedMotion(true);
+        run(world, camera, 2);
+        expect(world.u.drift.value.equals(after)).toBe(true);
+        world.setReducedMotion(false);
+        frame(world, camera, 0.05);
+        expect(world.u.drift.value.distanceTo(after)).toBeLessThan(0.1);
+        world.seek(4095.9);
+        frame(world, camera, 0);
+        expect(world.u.weather.value.equals(start)).toBe(true);
+        world.dispose();
+    });
+
+    it('moves both masks with the live layout and clears them for a boardless view', () => {
+        const { world } = makeWorld();
+        const { cardRect, hudRect } = world.u;
+        const { hud, cards } = world.layout;
+        expect(cardRect.value.x).toBe(cards[0].x0);
+        expect(hudRect.value.toArray()).toEqual([hud.x0, hud.y0, hud.x1, hud.y1]);
+        world.setLayout({ ...world.layout, hud: { ...hud, x0: 0.05, x1: 0.15 } }, world.aspect);
+        expect(world.mirrored).toBe(true);
+        expect(hudRect.value.x).toBe(0.05);
+        world.setLayout(null, world.aspect);
+        expect(hudRect.value.toArray()).toEqual([-1, -1, -1, -1]);
+        expect(cardRect.value.toArray()).toEqual([-1, -1, -1, -1]);
+        world.dispose();
+    });
+
     it('opens in the morning with no glow, no stars and the full shadows', () => {
         const { world } = makeWorld();
         const s = world.getState();
@@ -253,6 +305,96 @@ describe('Thermal Bloom world: the springs\' own light', () => {
 });
 
 describe('Thermal Bloom world: events with their own shapes', () => {
+    const streamData = (world) => {
+        const g = world.parts.fx.streams.geometry;
+        const { array, count, stride } = g.attributes.tbOrigin.data;
+        expect(g.instanceCount).toBeLessThanOrEqual(count);
+        expect(array.subarray(0, g.instanceCount * stride).every(Number.isFinite)).toBe(true);
+        return g;
+    };
+
+    it('distinguishes a lock, a hard drop and a twist and releases their streams', () => {
+        const { world, camera } = makeWorld();
+        const g = streamData(world);
+        const lock = (hardDrop) => world.onLock({
+            player: 0, rows: [10], color: '#19C2D6', u: 0.23, hardDrop, distance: hardDrop ? 16 : 0,
+        });
+        expect(g.instanceCount).toBe(0);
+        lock(false);
+        run(world, camera, 0.4);
+        expect(streamData(world).instanceCount).toBeGreaterThan(0);
+        const height = g.attributes.tbArc.getY(0);
+        run(world, camera, 2);
+        expect(g.instanceCount).toBe(0);
+        lock(true);
+        run(world, camera, 0.4);
+        expect(streamData(world).attributes.tbArc.getY(0)).toBeGreaterThan(height);
+        clear(world, { twist: true });
+        run(world, camera, 1);
+        const { tbArc } = streamData(world).attributes;
+        expect(Array.from({ length: g.instanceCount }, (_, i) => tbArc.getW(i)).some((r) => r > 0)).toBe(true);
+        run(world, camera, 30);
+        expect(g.instanceCount).toBe(0);
+        world.dispose();
+    });
+
+    it('folds a broken streak inward once, even if the opening flower was still active', () => {
+        const { world, camera } = makeWorld();
+        world.onB2B(2);
+        world.bloomIris(world.time, 2);
+        run(world, camera, 0.5);
+        world.onB2B(0);
+        run(world, camera, 1);
+        const g = streamData(world);
+        const { tbArc, tbOrigin } = g.attributes;
+        const [x, , z] = world.plan.eye;
+        expect(g.instanceCount).toBeGreaterThan(0);
+        for (let i = 0; i < g.instanceCount; i++) {
+            const dx = tbOrigin.getX(i) - x;
+            const dz = tbOrigin.getZ(i) - z;
+            expect(dx * tbArc.getX(i) + dz * tbArc.getZ(i)).toBeLessThan(0);
+        }
+        run(world, camera, 2);
+        expect(g.instanceCount).toBe(0);
+        world.dispose();
+    });
+
+    it('maintains a live crown across feeds and reuses a single buffer under overlapping effects', () => {
+        const { world, camera } = makeWorld();
+        const g = streamData(world);
+        const buffer = g.attributes.tbOrigin.data;
+        clear(world, { lines: 4, rows: [19, 18, 17, 16] });
+        run(world, camera, 3);
+        const fan = streamData(world).instanceCount;
+        expect(fan).toBeGreaterThan(0);
+        perfect(world);
+        run(world, camera, 3);
+        const crown = streamData(world).instanceCount;
+        expect(crown).toBeGreaterThan(fan);
+        perfect(world);
+        frame(world, camera, 0.01);
+        expect(g.instanceCount).toBe(crown);
+        expect(g.attributes.tbFlight.getY(crown - 1)).toBeCloseTo(1);
+        world.setReducedMotion(true);
+        run(world, camera, 0.2);
+        const phase = g.attributes.tbFlight.getZ(0);
+        run(world, camera, 0.2);
+        expect(g.attributes.tbFlight.getZ(0)).toBe(phase);
+        for (let i = 0; i < 24; i++) {
+            world.onLock({
+                player: 0, rows: [10], color: '#E2559A', u: i % 2 ? 0.2 : 0.8, hardDrop: true, distance: 18,
+            });
+            if (i % 5 === 0) clear(world, { twist: true, lines: 2, rows: [18, 19] });
+            world.onCombo(i + 2);
+            frame(world, camera, 0.035);
+            expect(streamData(world).attributes.tbOrigin.data).toBe(buffer);
+        }
+        world.onCombo(0);
+        run(world, camera, 30);
+        expect(g.instanceCount).toBe(0);
+        world.dispose();
+    });
+
     it('opens the Iris\'s flower at a back-to-back clear, and builds one flower from quick ones', () => {
         const { world, camera } = makeWorld();
         const rest = world.u.flowerAt.value;

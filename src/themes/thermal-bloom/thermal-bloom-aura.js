@@ -91,15 +91,15 @@ export function createAura(u, tex) {
         const inside = float(1.0).sub(smoothstep(38.0, 40.8, deg));
         // The shower: falling streaks, thicker in some curtains than others, drifting downwind.
         const az = atan(dir.x, dir.z.negate());
-        const fall = texture(tex.noise, vec2(az.mul(5.0).add(u.time.mul(0.004)), dir.y.mul(1.4).add(u.time.mul(0.11))))
-            .level(0);
-        const banks = texture(tex.noise, vec2(az.mul(0.9).sub(u.time.mul(0.003)), 0.37)).level(0).y;
+        const rainUV = vec2(az.mul(5).add(u.weather.w.mul(0.004)), dir.y.mul(1.4).add(u.weather.w.mul(0.08)));
+        const fall = texture(tex.noise, rainUV).level(0);
+        const banks = texture(tex.noise, vec2(az.mul(0.9).sub(u.weather.w.mul(0.003)), 0.37)).level(0).y;
         const shower = smoothstep(0.2, 0.75, fall.x).mul(0.35).add(0.65)
             .mul(smoothstep(0.2, 0.6, banks).mul(0.45).add(0.55));
         // The sun's light, a little whitened (a moonbow is nearly white).
         const sunTint = mix(vec3(tbLuma(u.sunColor)), u.sunColor, 0.3).mul(0.98);
-        const colours = spectrum(x1).mul(band1.mul(0.8))
-            .add(spectrum(x2).mul(band2.mul(0.62)).mul(second));
+        const colours = spectrum(x1).mul(band1.mul(1.08))
+            .add(spectrum(x2).mul(band2.mul(0.84)).mul(second));
         // (by night the eye sees a moonbow nearly white: its colours pale with the stars)
         const light = mix(colours, vec3(tbLuma(colours).mul(1.6)), u.stars.mul(0.78))
             .add(vec3(0.05, 0.055, 0.06).mul(inside));

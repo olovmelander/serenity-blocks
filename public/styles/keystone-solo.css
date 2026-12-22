@@ -1032,6 +1032,56 @@ body:has(#crystal-cave-theme.active) .single-player-stage[data-board='well']:not
     --sp-wall-glow: rgb(255 122 67 / 24%);
 }
 
+/* Thermal Bloom. Keep the mineral bands at the perimeter and leave the spawn rows dark. */
+body:has(#thermal-bloom-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #a7fff0;
+    --sp-hue-rgb: 167, 255, 240;
+    --sp-wall: #3195a3;
+    --sp-wall-glow: rgb(63 232 219 / 24%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(168deg, #08152df7, #071424f2 54%, #062733f7);
+        box-shadow: inset 12px 0 24px -19px #3cd4df65, inset -12px 0 24px -19px #399bed55;
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: #6cbdc38c;
+        background: linear-gradient(146deg, #123746f7, #09182cfb 74%);
+        opacity: 0.88;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        opacity: 1;
+        border-color: #ffe4a8;
+        background: linear-gradient(146deg, #492e23, #122537 57%, #0c414b);
+        box-shadow: 0 0 14px #ffae5445;
+    }
+
+    & .single-player-stats-bar {
+        --sb-world-label: #9af4ed;
+        border-color: #70d8dc85;
+        background:
+            radial-gradient(ellipse 75% 21% at 91% -8%, #0b3158 66%, #1b7d994d 68%,
+                #38e8e844 72%, transparent 73%, transparent 79%, #c3ec853d 80%, #ffbc654f 84%,
+                transparent 85%, transparent 90%, #ff9a5038 91%, transparent 93%),
+            linear-gradient(165deg, #093749fa, #071830fb 52%, #092533fa);
+
+        &::before {
+            background: linear-gradient(#138de6, #53ebe4 35%, #b1ef8b 64%, #ffcc64 82%, #ff8050);
+        }
+
+        & .stat-score .single-player-stat-value {
+            color: #ffe1a3;
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #3fbaf6, #67f4dc 42%, #d4ef76 72%, #ffac50);
+        }
+    }
+}
+
 /* Match the dial and its two colours of silk. The well stays dark at the spawn rows. */
 body:has(#astral-weave-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

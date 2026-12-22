@@ -48,6 +48,7 @@ import {
     BURST_CODE,
     BURST_KIND,
     BURST_SLOTS,
+    tbCardClear,
     tbFxMaterial,
     tbHash21,
     tbPart,
@@ -168,13 +169,16 @@ export function createBursts(u, perBurst) {
     const burstFn = Fn(() => {
         const r = length(vCorner);
         // A few drops at a time catch the sun and flash (above the bloom's knee).
-        const flash = step(0.93, tbHash21(vec2(vId, floor(u.time.mul(9.0)))));
-        const a = smoothstep(1.0, 0.25, r).mul(vLife).mul(vThin).mul(float(0.62).add(flash.mul(0.38)));
+        const turn = sin(vId.mul(1.76).add(u.weather.w.mul(6.2)));
+        const flash = smoothstep(0.89, 1.0, turn);
+        const a = smoothstep(0.18, 1.0, r).oneMinus().mul(vLife).mul(vThin)
+            .mul(float(0.72).add(flash.mul(0.28)))
+            .mul(tbCardClear(u, 0.025));
         // Hot spring water thrown into the sun: white, a breath of the mats it boiled out of.
-        const water = mix(vec3(1.0), vTint, mix(float(0.2), float(0.08), vJet));
+        const water = mix(vec3(1.0), vTint, mix(float(0.28), float(0.49), vJet));
         // (thrown out of glowing water, they carry its light: turquoise-white, a breath of the piece)
         const lamp = mix(vec3(0.3, 0.85, 1.0), vTint, 0.5).mul(u.glow.mul(0.55));
-        const col = u.sunColor.mul(water).mul(float(1.0).add(flash.mul(3.5))).add(vTint.mul(0.1)).add(lamp);
+        const col = u.sunColor.mul(water).mul(float(1.0).add(flash.mul(2.4))).add(vTint.mul(0.1)).add(lamp);
         return vec4(col.mul(a), a);
     });
     material.colorNode = burstFn();

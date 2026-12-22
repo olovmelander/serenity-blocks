@@ -184,6 +184,9 @@ export function createThermalBloomUniforms() {
     const bloomReach = rows(EVENT_SLOTS.blooms);
     const u = {
         time: uniform(0),
+        // High cloud, wind on water, light under the clouds, drift of the high veil.
+        weather: uniform(new THREE.Vector4(0.5, 0.5, 0.5, 0)),
+        drift: uniform(new THREE.Vector2()),
         viewport: uniform(new THREE.Vector2(1920, 1080)),
         /** Radians of view per pixel of the drawing buffer. */
         pixelAngle: uniform(0.0008),
@@ -267,6 +270,7 @@ export function createThermalBloomUniforms() {
         veil: uniform(1),
         /** The card's union on screen (x0, y0, x1, y1; y down), or all −1: the steam thins over it. */
         cardRect: uniform(new THREE.Vector4(-1, -1, -1, -1)),
+        hudRect: uniform(new THREE.Vector4(-1, -1, -1, -1)),
         /** The post's iris, inverted: event lights are raised by it so they read at any exposure. */
         iris: uniform(1),
         // Composition (world positions solved from the layout, metres).
@@ -347,10 +351,10 @@ export function tbSky(u, dir) {
     const up = clamp(dir.y, 0.0, 1.0);
     // The haze lives in the last few degrees above the rim; above it, a clean cerulean that
     // deepens slowly toward the zenith.
-    const band = smoothstep(0.0, 0.075, up);
+    const band = smoothstep(0.014, 0.118, up);
     const high = smoothstep(0.075, 0.6, up);
     // (a morning sky: the cerulean a little softened, never the saturated blue of noon)
-    const zen = mix(vec3(tbLuma(u.zenith)), u.zenith, 0.75);
+    const zen = u.zenith.mul(vec3(0.68, 0.96, 1.14));
     const base = mix(mix(u.haze, zen.mul(1.15), band), zen.mul(0.74), high);
     const sunward = dot(dir, u.sunDir);
     // The low sun's aureole: a broad warm glow over the sky on its side (it stands out of frame,
@@ -424,7 +428,8 @@ function layerDepth(h0, h1, pathLength, scaleHeight, density) {
     const span = b.sub(a).toVar();
     const ea = exp(a.negate()).toVar();
     const level = abs(span).lessThan(1e-3);
-    const mean = select(level, ea.mul(span.mul(-0.5).add(1.0)), ea.sub(exp(b.negate())).div(select(level, float(1e-3), span)));
+    const integral = ea.sub(exp(b.negate())).div(select(level, float(1e-3), span));
+    const mean = select(level, ea.mul(span.mul(-0.5).add(1.0)), integral);
     return mean.mul(pathLength).mul(density);
 }
 
@@ -441,7 +446,7 @@ export function tbGroundFog(u, col, dist, dir) {
     );
     if (u.cloudTex) {
         // Banks with clear gaps: thick in some swales, nothing over others, drifting downwind.
-        const end = u.camPos.xz.add(dir.xz.mul(L)).sub(u.windDir.mul(u.time.mul(FOG.drift)));
+        const end = u.camPos.xz.add(dir.xz.mul(L)).sub(u.drift.mul(FOG.drift));
         const n = texture(u.cloudTex, end.mul(FOG.scale).add(vec2(0.53, 0.19))).level(0).y;
         const low = exp(max(h1, 0.0).div(-60.0));
         tau = tau.mul(mix(float(1.0), smoothstep(0.4, 0.72, n).mul(2.1), low));
@@ -534,8 +539,11 @@ export const tbSteamShade = (u) => mix(u.haze, u.zenith, 0.5).mul(vec3(0.89, 0.8
  * flush against it. (No card: all −1, and every pixel is clear.)
  */
 export const tbCardClear = (u, margin = 0.05) => {
-    const c = u.cardRect;
-    const out = max(max(c.x.sub(screenUV.x), screenUV.x.sub(c.z)), max(c.y.sub(screenUV.y), screenUV.y.sub(c.w)));
+    const outside = (c) => max(
+        max(c.x.sub(screenUV.x), screenUV.x.sub(c.z)),
+        max(c.y.sub(screenUV.y), screenUV.y.sub(c.w)),
+    );
+    const out = min(outside(u.cardRect), outside(u.hudRect));
     return smoothstep(0.004, margin, out);
 };
 
@@ -618,7 +626,7 @@ export function tbPlumeShade(u, P) {
 }
 
 /**
- * Fair-weather cumulus drifting over the basin, out of frame above it: only their shadows show.
+ * Fair-weather clouds drifting over the basin. These are their shadows on the ground.
  * They are the frame's lighting design (the critics' "flat, even light", answered without moving
  * the sun the bow needs): deep, cool, large shadows that gather over the near floor and part round
  * the Iris, so the spring and most often the Stair stand in a pool of sun against shaded ground.
@@ -662,11 +670,13 @@ export function tbCloudShade(u, P) {
     if (!u.cloudTex) return float(1.0);
     const run = u.sunDir.xz.div(max(u.sunDir.y, 0.12));
     const at = P.xz.add(run.mul(float(CLOUDS.base).sub(P.y)));
-    const q = at.sub(u.windDir.mul(u.time.mul(CLOUDS.speed)));
+    // Advect along a fixed bearing. Multiplying the changing gust direction by the
+    // session clock used to accelerate the shadows indefinitely as the run went on.
+    const q = at.sub(u.drift.mul(CLOUDS.speed));
     const a = texture(u.cloudTex, q.mul(CLOUDS.scale)).level(0);
     const b = texture(u.cloudTex, q.mul(CLOUDS.scale * 2.7).add(vec2(0.37, 0.61))).level(0);
     const nearEye = float(1.0).sub(smoothstep(CLOUDS.near * 0.3, CLOUDS.near, length(P.xz.sub(u.camPos.xz))));
-    const n = a.x.mul(0.72).add(b.y.mul(0.28)).add(nearEye.mul(0.025));
+    const n = a.x.mul(0.72).add(b.y.mul(0.28)).add(nearEye.mul(0.025)).add(u.weather.x.sub(0.5).mul(0.1));
     // Seen from a high eye (the upright phone looks down across the pale apron from 220 m) the
     // shadows are softer and shallower: there they would only add dark blotches to the flats.
     const high = smoothstep(70.0, 180.0, u.camPos.y).toVar();
@@ -677,7 +687,8 @@ export function tbCloudShade(u, P) {
     cover.mulAssign(float(1.0).sub(exp(ds.mul(ds).negate()).mul(CLOUDS.stairHold)));
     // A kilometre or two out the shadows melt into the haze (darker patches on the far flats read
     // as standing water, not as shade).
-    cover.mulAssign(float(1.0).sub(smoothstep(CLOUDS.fadeFrom, CLOUDS.fadeTo, length(P.xz.sub(u.camPos.xz))).mul(0.85)));
+    const distanceFade = smoothstep(CLOUDS.fadeFrom, CLOUDS.fadeTo, length(P.xz.sub(u.camPos.xz)));
+    cover.mulAssign(float(1.0).sub(distanceFade.mul(0.85)));
     // (a sun under the horizon casts no shadows: the hour holds them)
     return float(1.0).sub(cover.mul(CLOUDS.depth).mul(float(1.0).sub(high.mul(0.55))).mul(u.shadowHold));
 }
@@ -811,7 +822,8 @@ export function tbBlooms(u, P, side, tex, { channel = null } = {}) {
                     // Each finger its own meander (two scales along it), width and reach.
                     const wob = texture(tex.noise, vec2(kc.mul(0.31).add(seed), f.mul(1.4)).add(ofs.mul(0.4))).y
                         .sub(0.5)
-                        .add(texture(tex.noise, vec2(kc.mul(0.53).add(seed.mul(1.7)), f.mul(4.0)).add(ofs)).x.sub(0.5).mul(0.4));
+                        .add(texture(tex.noise, vec2(kc.mul(0.53).add(seed.mul(1.7)), f.mul(4.0)).add(ofs)).x
+                            .sub(0.5).mul(0.4));
                     const kHash = fract(sin(kc.mul(12.9898).add(seed.mul(78.233))).mul(43758.5453));
                     const kHash2 = fract(kHash.mul(7.31).add(seed.mul(3.7)));
                     const across = abs(fract(k).sub(0.5).add(wob.mul(0.36)));
@@ -845,7 +857,10 @@ export function tbBlooms(u, P, side, tex, { channel = null } = {}) {
                     let matCol = mix(thermo, B.xyz.mul(0.85), 0.15);
                     let tailCol = mix(B.xyz.mul(0.88), B.xyz.mul(0.5).add(vec3(0.07, 0.035, 0.0)), f);
                     // On the Stair the overflow is a cascade of white foam, edged in the piece's colour.
-                    if (side === 1) tailCol = mix(vec3(0.94, 0.95, 0.92), B.xyz, float(0.25).add(float(1.0).sub(fingerM).mul(0.5)));
+                    if (side === 1) {
+                        const tailTint = float(0.25).add(float(1.0).sub(fingerM).mul(0.5));
+                        tailCol = mix(vec3(0.94, 0.95, 0.92), B.xyz, tailTint);
+                    }
                     let springWater = waterCol;
                     let springM = outer;
                     if (side === 1) {
@@ -907,7 +922,8 @@ export function tbBlooms(u, P, side, tex, { channel = null } = {}) {
                         .mul(smoothstep(0.5, 0.7, d));
                     let cascade = float(0.0);
                     if (side === 1) cascade = tail.max(inWater).mul(hot).mul(1.1);
-                    glow.assign(max(glow, B.xyz.mul(coreGlow.add(halo)).add(mix(vec3(1.0), B.xyz, 0.5).mul(ripple.add(cascade)))));
+                    const spray = mix(vec3(1.0), B.xyz, 0.5).mul(ripple.add(cascade));
+                    glow.assign(max(glow, B.xyz.mul(coreGlow.add(halo)).add(spray)));
                 });
             });
         });

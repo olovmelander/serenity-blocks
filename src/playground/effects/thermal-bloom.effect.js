@@ -23,12 +23,12 @@
  *   hudSide=left             with board=1: the HUD mock left of the card (the mirror rule)
  *   locks=<n>                before anything else, play n locks (alternating sides and pieces)
  *   record=<n>               pre-fill n stripes of the stone record
- *   event=lock|drop|clear|quad|twist|perfect|levelUp|release|b2b|gameOver   fire an event...
+ *   event=lock|drop|clear|quad|twist|perfect|levelUp|release|b2b|b2bBreak|gameOver|refill
  *                            (b2b: a back-to-back clear, a twist of lines=1..3 or four lines with
  *                            lines=4, at the level b2b=1..3 holds)
  *   eventAge=<s>             ...and show it <s> seconds later (default 0.4)
  *   eventLevel=<n>           levelUp: the new level (default level + 1)
- *   lines=<n>                clear/twist: lines (1..4, default 2)
+ *   lines=<n>                clear/twist: lines (1..4, default 2, also 0 for a twist without a clear)
  *   row=<r>                  lock/drop/twist: the piece's lowest row; clear: the lowest cleared
  *                            row (default 9 for a lock, the floor for a clear)
  *   u=<0..1>                 lock/drop/twist: the piece's column as a fraction (default 0.3)
@@ -227,6 +227,7 @@ export function create({
         sink: {
             lock: (c) => world.onLock(c),
             clear: (c) => world.onClear(c),
+            twist: () => world.onTwist(),
             combo: (n) => world.onCombo(Math.max(n, holdCombo)),
             b2b: (level) => world.onB2B(Math.max(level, holdB2B)),
             levelUp: (lv) => world.levelUp(lv),
@@ -337,6 +338,10 @@ export function create({
             const key = verb === 'twist' ? 'T' : (detail.key || 'I');
             // The locking piece sits on the rows it clears.
             director.onPieceLock({ piece: boardPiece(key, { u, row: lowest, turns: verb === 'twist' ? 2 : 0 }) });
+            if (verb === 'twist' && detail.lines === 0) {
+                director.onTwist({ lineCount: 0 });
+                return;
+            }
             const waves = Math.max(1, Math.round(detail.cascade ?? 1));
             for (let wave = 1; wave <= waves; wave++) {
                 if (wave > 1) director.onCombo({ comboCount: wave });
@@ -373,7 +378,7 @@ export function create({
         } else if (eventName === 'quad') {
             play('clear', { u, lines: 4, row: num(params, 'row', BOARD_GRID.rows - 1) });
         } else if (eventName === 'twist') {
-            play('twist', { u, lines, row: num(params, 'row', 9) });
+            play('twist', { u, lines: num(params, 'lines', 2) === 0 ? 0 : lines, row: num(params, 'row', 9) });
         } else if (eventName === 'perfect') {
             play('perfect');
         } else if (eventName === 'levelUp') {
@@ -388,6 +393,10 @@ export function create({
             play(lines >= 4 ? 'clear' : 'twist', {
                 u, lines, row: num(params, 'row', lines >= 4 ? BOARD_GRID.rows - 1 : 9), b2b: true,
             });
+        } else if (eventName === 'b2bBreak') {
+            world.onB2B(0);
+        } else if (eventName === 'refill') {
+            world.onSessionStart();
         } else if (eventName === 'gameOver') {
             // As the theme ends a run: the springs sigh, then a new session.
             director.reset();
@@ -421,7 +430,9 @@ export function create({
         applyHolds();
         if (recordStripes > 0) world.primeRecord(recordStripes);
         if (holdCombo > 0) world.onCombo(holdCombo);
-        if (holdB2B > 0) world.onB2B(holdB2B);
+        if (eventName === 'b2bBreak') world.onB2B(Math.max(1, holdB2B));
+        else if (holdB2B > 0) world.onB2B(holdB2B);
+        if (eventName === 'refill') world.onGameOver();
         frame(start, 0);
         // Locks played before the event: the sides holding their blooms.
         let cursor = start;
