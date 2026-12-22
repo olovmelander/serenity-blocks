@@ -46,6 +46,15 @@
  *   vultureSide=-1|1         left or right of the card, as visit
  *   vultureVisit=<n>         n of the timetable (its seeded birds), a pass flown
  *   vultureWay=-1|1          back along its route or as written
+ *   pilgrims=<list>          set the walk to the temple up by hand (without it people come and go
+ *                            by themselves; off: nobody). Comma list of who:<metres>:<1 up|-1 home>,
+ *                            or who:shrine<0|1>|temple<0..6>:<act>[:<share of it, 0..1>] with act
+ *                            still, pray, raise, bow, kneel, floor or give; who is a name of
+ *                            painted-ages-pilgrim-plan.js MANNER (monk, novice, grandmother, …),
+ *                            with .1 after it for the second colourway
+ *
+ * `window.__PAINTED_AGES__` holds { world, look(x, y, z, fov), stage(list) } for a capture that
+ * wants several views from one page.
  */
 import * as THREE from 'three/webgpu';
 import { PaintedAgesWorld } from '../../themes/painted-ages/painted-ages-world.js';
@@ -98,6 +107,23 @@ export const meta = {
     title: 'Painted Ages (full world)',
     description: 'Rainbow badlands under a turning day; cleared rows become the land’s mineral record.',
 };
+
+/** `pilgrims=` as the plan's stage() takes it. */
+function readWalkers(text) {
+    return text.split(',').map((item) => {
+        const [name, where, how, share] = item.trim().split(':');
+        const [who, colour] = name.split('.');
+        const spot = /^(shrine|temple)(\d)$/.exec(where || '');
+        const person = { who, colour: Number(colour) || 0 };
+        if (spot) {
+            const hold = share === undefined ? 1 : Number(share);
+            return {
+                ...person, [spot[1]]: Number(spot[2]), act: how, hold,
+            };
+        }
+        return { ...person, s: Number(where) || 0, dir: Number(how) < 0 ? -1 : 1 };
+    });
+}
 
 function num(params, key, fallback = 0) {
     const v = Number.parseFloat(params.get(key));
@@ -184,8 +210,9 @@ export function create({
     let demoCursor = 0;
     let demoLoop = -1;
     let demoPiece = 0;
-    const lookAt = (params.get('look') || '').split(',').map(Number);
-    const inspect = lookAt.length >= 3 && lookAt.slice(0, 3).every(Number.isFinite);
+    let lookAt = (params.get('look') || '').split(',').map(Number);
+    let inspect = lookAt.length >= 3 && lookAt.slice(0, 3).every(Number.isFinite);
+    let walkers = params.has('pilgrims') ? readWalkers(params.get('pilgrims') || '') : null;
     const size = new THREE.Vector2(1, 1);
     let lastSeek = null;
     let simTime = 0;
@@ -288,6 +315,7 @@ export function create({
             }
         }
         if (vultures) world.parts.vultures?.stage({ ...vultures, time });
+        if (walkers !== null) world.parts.pilgrims?.stage(walkers);
         const eventTime = eventName ? time - eventAge : time;
         if (eventTime > cursor) stepTo(cursor, eventTime, 0.05);
         if (eventName) {
@@ -349,6 +377,14 @@ export function create({
         syncViewport();
         seekTo(lastSeek ?? simTime);
         assets = 'ready';
+        window.__PAINTED_AGES__ = {
+            world,
+            look(...at) {
+                lookAt = at;
+                inspect = at.length >= 3;
+            },
+            stage(list) { walkers = list; },
+        };
     }).catch((error) => {
         assets = 'failed';
         console.error('[painted-ages effect] prepare failed:', error);
@@ -394,6 +430,7 @@ export function create({
         },
         dispose() {
             disposed = true;
+            if (window.__PAINTED_AGES__?.world === world) delete window.__PAINTED_AGES__;
             overlay?.remove();
             post?.dispose();
             world?.dispose();

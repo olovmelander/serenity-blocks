@@ -28,6 +28,7 @@ import { decodePng } from '../../scripts/painted-ages/png.mjs';
 import { tierFor } from '../../src/themes/painted-ages/painted-ages-quality.js';
 import { createNoiseTexture, createUniforms } from '../../src/themes/painted-ages/painted-ages-tsl.js';
 import { createVultures } from '../../src/themes/painted-ages/painted-ages-vultures.js';
+import { readPilgrims } from '../../src/themes/painted-ages/painted-ages-pilgrim-model.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -120,6 +121,7 @@ function unassignedReads(wgsl) {
 }
 
 let fields;
+let people;
 const renderers = {};
 
 beforeAll(() => {
@@ -130,6 +132,8 @@ beforeAll(() => {
         fields[name] = { ...decodeField(rgba, FIELDS[name]), size: FIELDS[name].size, source: 'asset' };
     }
     fields.source = 'asset';
+    const figures = readFileSync(new URL('../../src/themes/painted-ages/assets/pilgrims.glb', import.meta.url));
+    people = readPilgrims(figures.buffer.slice(figures.byteOffset, figures.byteOffset + figures.byteLength));
     BACKENDS.forEach(([label, forceWebGL]) => { renderers[label] = stubRenderer(forceWebGL); });
 });
 
@@ -146,7 +150,7 @@ describe.each(TIERS)('Painted Ages shaders at %s', (quality) => {
         scene = new THREE.Scene();
         camera = new THREE.PerspectiveCamera(40, 16 / 9, 1.5, 60000);
         world = new PaintedAgesWorld({
-            scene, quality, capture: true, prepared: PaintedAgesWorld.prepareSync(quality, fields),
+            scene, quality, capture: true, prepared: PaintedAgesWorld.prepareSync(quality, fields, people),
         }).build();
         world.bindCamera(camera);
         world.setViewport(1600, 900, 16 / 9);
@@ -168,6 +172,7 @@ describe.each(TIERS)('Painted Ages shaders at %s', (quality) => {
         }
         for (const name of FIELD_ORDER) targets.push([`shadow-${name}`, world.shadowPass.passes[name].quad]);
         targets.push(['poplar-shade', world.parts.poplars.shade.caster]);
+        targets.push(['pilgrim-shade', world.parts.pilgrims.caster]);
 
         const warn = vi.spyOn(console, 'warn');
         const error = vi.spyOn(console, 'error');
@@ -348,7 +353,7 @@ describe.each(['High', 'Minimal'])('Painted Ages vultures at %s', (quality) => {
             expect(heard).toEqual([]);
             for (const stage of [builder.vertexShader, builder.fragmentShader]) {
                 expect(stage.length).toBeGreaterThan(800);
-                expect(stage).not.toMatch(/NaN|Infinity/);
+                expect(stage).not.toMatch(/\bNaN\b|\bInfinity\b/);
                 expect(Buffer.byteLength(stage)).toBeLessThan(FRAGMENT_BUDGET);
             }
             if (label === 'WGSL') {

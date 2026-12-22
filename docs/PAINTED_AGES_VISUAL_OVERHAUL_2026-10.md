@@ -1,6 +1,7 @@
 # Painted Ages — visual rebuild (2026-10-12)
 
-See the [December follow-up](#december-follow-up) for the current landscape, event cues and validation.
+See the [December follow-up](#december-follow-up) for the current landscape, event cues and validation,
+and [the pilgrims](#the-pilgrims-2026-12-22) for the people on the walk to the temple.
 
 The owner asked for a total visual overhaul of Painted Ages ("the mountains, the clouds, the
 colours, the composition, the landscape, the stairs, the flood, the sky, the style, the assets —
@@ -647,3 +648,97 @@ sunward edge against the shaded interior.
   95th percentile. The 17 GPU render timestamps measured 0.75 ms median and 0.94 ms at
   the 95th percentile. The frame intervals include the cap and browser scheduling.
   This measures the isolated theme. Uncapped play and physical mobile hardware remain unmeasured.
+
+## The pilgrims (2026-12-22)
+
+The owner asked for well-modelled people, made in Blender, who walk up to the temple and pray:
+different ones, up and down, moving very naturally. Before this the stair was empty, its treads
+were a texture on a ramp, and the pavilion stood at a scale no one could have used.
+
+[The cast](painted-ages-captures/pilgrims-cast.jpg) ·
+[at prayer](painted-ages-captures/pilgrims-prayers.jpg) ·
+[in a game](painted-ages-captures/pilgrims-ingame.jpg)
+
+### What there is to see
+
+Twelve people: a monk and his novice with a bowl, a mother with a baby on her back and her girl
+with a paper windmill, a grandmother with a staff, a grandfather with a lantern that burns after
+dark, a porter under a full basket, a scholar with incense, a lady under a parasol, a herder, a
+wayfarer with flowers and a pathfinder with a bedroll. Each has colourways and a manner of their
+own (`MANNER`): pace, step, stoop, swing, what the hands do on the way out and on the way home.
+
+They come up from below the picture, alone or in companies. Most climb the whole walk, pray at the
+temple and come home; some go once round it; some only turn in at the wayside shrine near the eye.
+They give what they brought, join their palms, bow, kneel, or bow to the floor. Everyone keeps to
+the right, slows for bends, waits for a free place and lets others by. A four-line clear, a level
+up, a chain's rainbow, a perfect clear and a game over make them look up, and those with a free
+hand wave.
+
+### How it is made
+
+| Part | File |
+| --- | --- |
+| The figures: bodies, clothes, hats, what they carry, one rig of 48 bones, open sky baked per vertex | `scripts/blender/painted_ages_pilgrims.py`, `scripts/blender/pilgrims/` |
+| Their file (3.9 MB, two levels of detail a person) and its manifest | `assets/pilgrims.glb`, `assets/pilgrims-manifest.json` |
+| Reading it and laying the people out in one set of arrays | `painted-ages-pilgrim-model.js` |
+| The walk as numbers: decks, treads, shrine, lanes and every path | `painted-ages-walk.js` |
+| Who is out, where they go, how they make room, what they do | `painted-ages-pilgrim-plan.js` |
+| The body: planted feet, hips, spine, arms, staff, skirt, sleeves, braids | `painted-ages-pilgrim-body.js` |
+| Drawing them, and their shadows | `painted-ages-pilgrims.js`, `painted-ages-pilgrim-shade.js` |
+| The lamps' light on timber and people | `painted-ages-lamps.js` |
+
+- **The timber and the feet share one plan.** `painted-ages-props.js` builds real treads from
+  `painted-ages-walk.js`, and the body plants each foot on the tread that is drawn. A planted foot
+  does not move until it lifts.
+- **The walk grows with distance.** People and deck are life size by the eye and 1.9 times that at
+  the pavilion (`walkScale`), so a person fits the door there and is still a figure from here.
+- **Same moment, same people.** The plan is a function of the clock: it starts afresh every five
+  minutes of theme time and is stepped on from there, so `t=` captures repeat.
+- **Cloth is ten chains of two bones round the waist**, held off the legs. On the knees it is laid
+  rather than simulated (`gather`): over the knees to the boards, over the calves behind, the soles
+  looking out.
+- **Tiers** set how many can be drawn and how many are out: 5/5, 7/7, 10/9, 13/11, 16/13, 18/14
+  from Minimal to Extreme.
+
+### Cost
+
+One mesh, one material, one draw, and one 512 × 512 map for the shadows. The people run on their
+own clock of sixty ticks a second and the far ones are solved every second or fourth tick, so a
+fast display draws most frames without touching them. On NVIDIA Blackwell, 1920 × 1080 High at a
+30 fps cap, six four-second windows with and without the people: GPU median 4.3 to 4.8 ms with and
+4.5 to 4.6 ms without (a sixth window ran at another clock speed and is left out), so their share
+is below what the capped run can resolve. CPU median 1.8 ms a frame with and 1.0 ms without, for
+the two ticks a 30 fps frame holds. An uncapped run was not made.
+
+### To look at it
+
+`&pilgrims=` in the playground sets the walk up by hand, for example
+`&t=10&hour=2&look=-15.4,160.8,-31,8&pilgrims=monk:shrine0:kneel,novice:shrine1:floor:0.5,herder:9:1`;
+`pilgrims=off` empties it. The effect's header lists the acts. Rebuild the file with
+
+```
+blender --background --factory-startup --python scripts/blender/painted_ages_pilgrims.py -- --out src/themes/painted-ages/assets/pilgrims.glb
+```
+
+### Traps
+
+- **Judge a figure in the poses it uses.** The modelling pose shows a parasol at the neck and hides
+  every fault of a bent knee. The long robes were right standing and walking, and folded up inside
+  out on their knees.
+- **A measure can be blind to the fault.** The count of leg points outside the cloth skipped points
+  with no cloth round them, so a robe that had left the legs altogether scored as clean.
+- **Paths joined from two sources need the same end point.** The shrine's lane and the walk's lay
+  four centimetres apart; that is a step sideways for whoever crosses it, and more at the rail.
+- **Slowing down when somebody crosses makes it worse**: both are then in each other's way for
+  longer. People look ahead along the ways the others will take, and wait before they set off.
+
+### Verification
+
+`tests/unit/painted-ages-pilgrims.test.js` checks the file and its manifest, every path for gaps and
+kinks, whole steps on treads, planted feet, legs within reach, robes about kneeling legs, a place of
+one's own to pray, room between strangers, and that the near stretch does not stand empty. Seen on
+WebGPU and WebGL2, on Minimal, High and Extreme, on a phone frame, at every hour, under reduced
+motion, with each event that makes them look up, and in the game itself; the console stayed clean.
+
+Known and left: at the temple, 350 m away, two people now and then brush past each other closer than
+they would in life.

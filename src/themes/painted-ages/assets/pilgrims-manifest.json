@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 1,
+  "author": "Serenity Blocks original procedural Blender authoring",
+  "license": "Proprietary (project-owned)",
+  "glTFUpAxis": "Y",
+  "assets": [
+    {
+      "file": "pilgrims.glb",
+      "bytes": 3866544,
+      "sha256": "cb25788582fdecf67db775ec092383b22b2f3770701ff25ce72cd9d23b7a3aa0",
+      "kind": "people",
+      "generator": "scripts/blender/painted_ages_pilgrims.py",
+      "triangles": 180420,
+      "people": [
+        {
+          "name": "monk",
+          "height": 1.72,
+          "near": {
+            "triangles": 12540,
+            "vertices": 7517
+          },
+          "far": {
+            "triangles": 2710,
+            "vertices": 1798
+          }
+        },
+        {
+          "name": "novice",
+          "height": 1.4,
+          "near": {
+            "triangles": 10506,
+            "vertices": 6239
+          },
+          "far": {
+            "triangles": 2316,
+            "vertices": 1633
+          }
+        },
+        {
+          "name": "grandmother",
+          "height": 1.54,
+          "near": {
+            "triangles": 11636,
+            "vertices": 7114
+          },
+          "far": {
+            "triangles": 2858,
+            "vertices": 2077
+          }
+        },
+        {
+          "name": "wayfarer",
+          "height": 1.64,
+          "near": {
+            "triangles": 13236,
+            "vertices": 8094
+          },
+          "far": {
+            "triangles": 3356,
+            "vertices": 2445
+          }
+        },
+        {
+          "name": "porter",
+          "height": 1.7,
+          "near": {
+            "triangles": 14380,
+            "vertices": 8790
+          },
+          "far": {
+            "triangles": 3368,
+            "vertices": 2567
+          }
+        },
+        {
+          "name": "scholar",
+          "height": 1.78,
+          "near": {
+            "triangles": 12434,
+            "vertices": 7445
+          },
+          "far": {
+            "triangles": 3010,
+            "vertices": 2145
+          }
+        },
+        {
+          "name": "herder",
+          "height": 1.67,
+          "near": {
+            "triangles": 13676,
+            "vertices": 8403
+          },
+          "far": {
+            "triangles": 3106,
+            "vertices": 2381
+          }
+        },
+        {
+          "name": "grandfather",
+          "height": 1.66,
+          "near": {
+            "triangles": 10864,
+            "vertices": 6563
+          },
+          "far": {
+            "triangles": 2598,
+            "vertices": 1860
+          }
+        },
+        {
+          "name": "mother",
+          "height": 1.62,
+          "near": {
+            "triangles": 13036,
+            "vertices": 7983
+          },
+          "far": {
+            "triangles": 3120,
+            "vertices": 2317
+          }
+        },
+        {
+          "name": "girl",
+          "height": 1.1,
+          "near": {
+            "triangles": 9436,
+            "vertices": 5794
+          },
+          "far": {
+            "triangles": 2280,
+            "vertices": 1698
+          }
+        },
+        {
+          "name": "lady",
+          "height": 1.66,
+          "near": {
+            "triangles": 12396,
+            "vertices": 7542
+          },
+          "far": {
+            "triangles": 2872,
+            "vertices": 2064
+          }
+        },
+        {
+          "name": "pathfinder",
+          "height": 1.76,
+          "near": {
+            "triangles": 11830,
+            "vertices": 7253
+          },
+          "far": {
+            "triangles": 2856,
+            "vertices": 2077
+          }
+        }
+      ],
+      "bones": [
+        "pelvis",
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "clavL",
+        "armL",
+        "foreL",
+        "handL",
+        "clavR",
+        "armR",
+        "foreR",
+        "handR",
+        "thighL",
+        "shinL",
+        "footL",
+        "toeL",
+        "thighR",
+        "shinR",
+        "footR",
+        "toeR",
+        "sleeveL",
+        "sleeveR",
+        "skirtA0",
+        "skirtA1",
+        "skirtA2",
+        "skirtA3",
+        "skirtA4",
+        "skirtA5",
+        "skirtA6",
+        "skirtA7",
+        "skirtA8",
+        "skirtA9",
+        "skirtB0",
+        "skirtB1",
+        "skirtB2",
+        "skirtB3",
+        "skirtB4",
+        "skirtB5",
+        "skirtB6",
+        "skirtB7",
+        "skirtB8",
+        "skirtB9",
+        "dangle1",
+        "dangle2",
+        "propA",
+        "propB",
+        "back"
+      ],
+      "slots": [
+        "skin",
+        "hair",
+        "main",
+        "under",
+        "trim",
+        "sash",
+        "shoes",
+        "straw",
+        "wood",
+        "metal",
+        "dark",
+        "lip",
+        "paper",
+        "bloom",
+        "white",
+        "accent"
+      ]
+    }
+  ]
+}

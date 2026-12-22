@@ -33,9 +33,9 @@ describe('Painted Ages vulture model', () => {
         expect(text).toMatch(/blender --background --factory-startup --python scripts\/blender\/painted_ages_vulture\.py/);
         expect(text).toMatch(/--out src\/themes\/painted-ages/);
         expect(source('scripts/blender/painted_ages_vulture.py')).toMatch(/painted-ages-vulture-model\.js/);
-        // No file to load: the theme's asset folder is the baked land's alone.
+        // No file of the bird's to load: the theme's assets are the baked land and the people on the walk.
         const assets = readdirSync(new URL('../../src/themes/painted-ages/assets/', import.meta.url));
-        expect(assets.filter((name) => /vulture|\.glb$/i.test(name))).toEqual([]);
+        expect(assets.filter((name) => /vulture|\.glb$/i.test(name))).toEqual(['pilgrims.glb']);
         // The bird is this theme's own: nothing of another theme's is imported.
         for (const file of ['painted-ages-vultures.js', 'painted-ages-vulture-routes.js']) {
             const imports = [...source(`src/themes/painted-ages/${file}`).matchAll(/from '([^']+)'/g)].map((m) => m[1]);

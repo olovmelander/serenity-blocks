@@ -1,10 +1,11 @@
 /**
- * Painted Ages — the built things: the timber boardwalk along the overlook spur and the pavilion
- * on its knoll (one merged mesh, one material).
+ * Painted Ages — the built things: the timber boardwalk along the overlook spur, the wayside
+ * shrine beside it and the pavilion on its knoll (one merged mesh, one material).
  *
- * The boardwalk follows the spur's real crest (found on the baked land, not on the plan): a deck
- * where the crest is gentle, flights of steps where it climbs, posts down to the ground, two
- * rails, and a lamp every twenty-odd metres. The pavilion stands square on its levelled terrace,
+ * The boardwalk is the walk's plan in timber (painted-ages-walk.js: the pilgrims' feet read the
+ * same numbers): a deck where the crest is gentle, flights of steps where it climbs, posts down
+ * to the ground, two rails, and a lamp every twenty-odd metres. Near the eye the left rail opens
+ * onto a landing with a small roofed shrine. The pavilion stands square on its levelled terrace,
  * turned to the eye: a stone base with steps, red lacquered columns, a beam ring with
  * brackets, a double hip roof with upturned corners in dark tile, a gold finial and four red
  * lanterns under the eaves.
@@ -41,13 +42,18 @@ import {
     vec4,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { EYE, clamp as clampJs, lerp } from './painted-ages-core.js';
+import { clamp as clampJs, lerp } from './painted-ages-core.js';
 import { groundHeight } from './painted-ages-field.js';
 import { BAY_XYZ, BAY_FACES } from './painted-ages-pavilion-model.js';
-import { PAVILION, SPUR } from './painted-ages-plan.js';
+import { PAVILION } from './painted-ages-plan.js';
+import {
+    SHRINE, WALK, findCrest, planWalk, shrinePoint,
+} from './painted-ages-walk.js';
 import { aerial, cloudShadow } from './painted-ages-light.js';
 import { shadowAt } from './painted-ages-shadow.js';
 import { createPennants } from './painted-ages-pennants.js';
+import { ORDER_STEP, lampGlow, lampLight } from './painted-ages-lamps.js';
+import { pilgrimShadeAt } from './painted-ages-pilgrim-shade.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 
 /** Surface kinds (the `aKind` attribute). */
@@ -65,24 +71,6 @@ const KIND_COLOUR = [
     [0.082, 0.031, 0.022], // dark timber (undersides, brackets)
     [0.98, 0.49, 0.17], // amber paper screens
 ];
-
-/**
- * A lamp's ORDER along the walk rides in the fraction of its kind: kind + ORDER_STEP × order
- * (the kinds are told apart within ±0.3, so a quarter never crosses into a neighbour).
- */
-const ORDER_STEP = 0.25;
-
-/**
- * How brightly the lamp standing `order` along the walk (0 by the eye … 1 at the pavilion)
- * burns: lit in turn as the light fails, plus a level-up's flare passing it.
- */
-function lampGlow(u, order) {
-    const lit = smoothstep(order.mul(0.6), order.mul(0.6).add(0.4), u.lamps);
-    const d = order.sub(u.lampRun.x).div(0.11);
-    const flare = exp(d.mul(d).negate()).mul(u.lampRun.y);
-    const dusk = float(1.0).sub(smoothstep(0.07, 0.34, u.sunDir.y));
-    return max(max(lit, dusk.mul(0.32)), flare.mul(1.6));
-}
 
 /** A box between two corners in local space, kind-tagged. */
 function box(w, h, d, x, y, z, kind, rotY = 0) {
@@ -158,171 +146,262 @@ function pavilionParts(glows) {
 
 // ── The boardwalk ─────────────────────────────────────────────────────────────────
 
-/**
- * The spur's crest as found on the land: the plan's crest line, each point moved sideways to the
- * highest ground within 26 m, then smoothed. From the eye's platform out to the pavilion's steps.
- */
-export function findCrest(fields, step = 2.2) {
-    const ground = (x, z) => groundHeight(fields, x, z, true);
-    const pts = [];
-    const posts = SPUR.slice(0, -1);
-    for (let i = 0; i < posts.length - 1; i++) {
-        const a = posts[i];
-        const b = posts[i + 1];
-        const len = Math.hypot(b.x - a.x, b.z - a.z);
-        const n = Math.max(1, Math.round(len / step));
-        const nx = -(b.z - a.z) / len;
-        const nz = (b.x - a.x) / len;
-        for (let k = 0; k < n; k++) {
-            const t = k / n;
-            const cx = a.x + (b.x - a.x) * t;
-            const cz = a.z + (b.z - a.z) * t;
-            let best = -Infinity;
-            let bx = cx;
-            let bz = cz;
-            for (let o = -26; o <= 26; o += 1) {
-                const x = cx + nx * o;
-                const z = cz + nz * o;
-                const h = ground(x, z) - Math.abs(o) * 0.02;
-                if (h > best) {
-                    best = h;
-                    bx = x;
-                    bz = z;
-                }
-            }
-            pts.push({ x: bx, z: bz });
-        }
-    }
-    // Smooth the line (the crest search is jumpy across gullies), then read the ground again.
-    for (let pass = 0; pass < 6; pass++) {
-        for (let i = 1; i < pts.length - 1; i++) {
-            pts[i].x = (pts[i - 1].x + pts[i].x * 2 + pts[i + 1].x) / 4;
-            pts[i].z = (pts[i - 1].z + pts[i].z * 2 + pts[i + 1].z) / 4;
-        }
-    }
-    // Start a few metres out from the eye (the platform is below the frame) and end at the steps.
-    const start = pts.findIndex((p) => Math.hypot(p.x - EYE.x, p.z - EYE.z) > 26);
-    const stop = pts.findIndex((p) => Math.hypot(p.x - PAVILION.x, p.z - PAVILION.z) < 10);
-    const run = pts.slice(Math.max(0, start), stop > 0 ? stop : pts.length);
-    // Ease the last few metres onto the centre of the pavilion's entrance steps.
-    for (const p of run) {
-        const along = (p.z - PAVILION.z) / Math.cos(PAVILION.yaw);
-        const target = PAVILION.x + along * Math.sin(PAVILION.yaw);
-        p.x += (target - p.x) * clampJs((38 - along) / 22, 0, 1);
-        p.y = ground(p.x, p.z);
-    }
-    return run;
-}
-
 /** How long one slice of the props' build runs before it yields to the page (ms). */
 const PROPS_SLICE_MS = 8;
 
-/** The boardwalk's pieces along the crest, as steps: yields between sections once `clock` is due. */
-function* boardwalkPartsSteps(fields, crest, glows = [], clock = stepClock(PROPS_SLICE_MS), rail = []) {
+/** How far apart the walk's lamps stand (metres). */
+const LAMP_EVERY = 18;
+
+/** The boardwalk's pieces along the walk, as steps: yields between sections once `clock` is due. */
+function* boardwalkPartsSteps(fields, walk, glows = [], clock = stepClock(PROPS_SLICE_MS), rail = []) {
     const parts = [];
     const ground = (x, z) => groundHeight(fields, x, z, true);
-    const width = 2.85;
-    const lift = 0.45;
-    // The deck's height runs smoothly along the crest: no lower than the ground under its edges.
-    const deck = crest.map((p, i) => {
-        const prev = crest[Math.max(0, i - 1)];
-        const next = crest[Math.min(crest.length - 1, i + 1)];
-        const dx = next.x - prev.x;
-        const dz = next.z - prev.z;
-        const len = Math.hypot(dx, dz) || 1;
-        const sx = -dz / len;
-        const sz = dx / len;
-        const edge = Math.max(ground(p.x + sx * width * 0.5, p.z + sz * width * 0.5), ground(p.x - sx * width * 0.5, p.z - sz * width * 0.5));
-        return {
-            x: p.x, z: p.z, y: Math.max(p.y, edge) + lift, sx, sz,
-        };
-    });
-    function railing(a, b, post) {
+    const { posts, spans, shrine } = walk;
+    // The rail on the shrine's side is left out along its landing.
+    const open = (i, side) => side < 0 && (i === shrine.i || i === shrine.i + 1);
+    function railing(a, b, i, post) {
         for (const side of [-1, 1]) {
-            const o = side * (width * 0.5 + 0.04);
-            const pa = { x: a.x + a.sx * o, z: a.z + a.sz * o };
-            const pb = { x: b.x + b.sx * o, z: b.z + b.sz * o };
-            if (post) {
+            const at = (p) => {
+                const o = side * (WALK.width * 0.5 + 0.04) * p.k;
+                return { x: p.x + p.sx * o, z: p.z + p.sz * o };
+            };
+            const pa = at(a);
+            const pb = at(b);
+            const { k } = a;
+            if (post && !(open(i, side) && open(i - 1, side))) {
                 const gy = ground(pa.x, pa.z) - 0.3;
-                parts.push(beam({ ...pa, y: gy }, { ...pa, y: a.y + 1.05 }, 0.15, 0.15, KIND.darkWood));
+                parts.push(beam({ ...pa, y: gy }, { ...pa, y: a.y + 1.05 * k }, 0.15 * k, 0.15 * k, KIND.darkWood));
             }
-            parts.push(beam({ ...pa, y: a.y + 1 }, { ...pb, y: b.y + 1 }, 0.12, 0.11, KIND.lacquer));
-            parts.push(beam({ ...pa, y: a.y + 0.55 }, { ...pb, y: b.y + 0.55 }, 0.08, 0.085, KIND.wood));
+            if (open(i, side)) continue;
+            parts.push(beam({ ...pa, y: a.y + a.k }, { ...pb, y: b.y + b.k }, 0.12 * k, 0.11 * k, KIND.lacquer));
+            parts.push(beam({ ...pa, y: a.y + 0.55 * a.k }, { ...pb, y: b.y + 0.55 * b.k }, 0.08 * k, 0.085 * k, KIND.wood));
         }
     }
 
-    // Run the deck and both rails past the lower frame edge, even on a tall display.
-    const first = deck[0];
-    const distance = Math.hypot(first.x, first.z);
-    const approach = {
-        x: first.x * 0.23, z: first.z * 0.23, sx: -first.z / distance, sz: first.x / distance,
-    };
-    approach.y = ground(approach.x, approach.z) + lift;
-    // Divide the long approach into normal spans so the plank spacing matches the walk.
-    let prev = approach;
-    for (let k = 1; k <= 4; k++) {
-        const next = {
-            x: lerp(approach.x, first.x, k / 4),
-            y: lerp(approach.y, first.y, k / 4),
-            z: lerp(approach.z, first.z, k / 4),
-            sx: lerp(approach.sx, first.sx, k / 4),
-            sz: lerp(approach.sz, first.sz, k / 4),
-        };
-        parts.push(beam(prev, next, width, 0.14, KIND.wood));
-        railing(prev, next, true);
-        prev = next;
-    }
-    let sinceLamp = 19;
-    for (let i = 0; i < deck.length - 1; i++) {
+    let sinceLamp = LAMP_EVERY + 1;
+    for (let i = 0; i < spans.length; i++) {
         if (clock.due()) {
             yield 'boardwalk';
             clock.restart();
         }
-        const a = deck[i];
-        const b = deck[i + 1];
-        const run = Math.hypot(b.x - a.x, b.z - a.z);
-        const rise = b.y - a.y;
+        const a = posts[i];
+        const b = posts[i + 1];
+        const { run, rise, steps } = spans[i];
+        const { k } = a;
+        const width = WALK.width * k;
         const yaw = Math.atan2(b.x - a.x, b.z - a.z);
-        if (Math.abs(rise) / run < 0.14) {
+        if (i < walk.approach) {
+            // From under the eye to the crest's first post: past the lower frame edge, even on a tall display.
+            parts.push(beam(a, b, width, 0.14, KIND.wood));
+            railing(a, b, i, true);
+            continue;
+        }
+        if (!steps) {
             // A deck section, sloping with the crest.
-            parts.push(beam({ x: a.x, y: a.y, z: a.z }, { x: b.x, y: b.y, z: b.z }, width, 0.09, KIND.wood));
+            parts.push(beam(a, b, width, WALK.plank * 2, KIND.wood));
         } else {
             // A flight: treads of equal rise.
-            const steps = Math.max(1, Math.ceil(Math.abs(rise) / 0.18));
-            for (let s = 0; s < steps; s++) {
-                const t0 = s / steps;
-                const t1 = (s + 1) / steps;
+            for (let n = 0; n < steps; n++) {
+                const t0 = n / steps;
+                const t1 = (n + 1) / steps;
                 const y = a.y + rise * (rise > 0 ? t1 : t0);
                 const x = a.x + (b.x - a.x) * (t0 + t1) * 0.5;
                 const z = a.z + (b.z - a.z) * (t0 + t1) * 0.5;
-                parts.push(box(width, 0.07, (run / steps) * 1.05, x, y, z, KIND.wood, yaw));
+                parts.push(box(width, WALK.tread * 2, (run / steps) * 1.05, x, y, z, KIND.wood, yaw));
+                // Its riser, a hand back under the nosing (the hill does not show through a flight).
+                const edge = rise > 0 ? t0 : t1;
+                const tall = Math.abs(rise) / steps - WALK.tread * 2;
+                if (tall > 0.02) {
+                    const back = (rise > 0 ? 0.03 : -0.03) / run;
+                    parts.push(box(width * 0.985, tall, 0.022, a.x + (b.x - a.x) * (edge + back), y - WALK.tread - tall / 2, a.z + (b.z - a.z) * (edge + back), KIND.wood, yaw));
+                }
             }
             // Stringers under the flight.
             for (const side of [-1, 1]) {
                 const o = side * width * 0.45;
-                parts.push(beam({ x: a.x + a.sx * o, y: a.y - 0.15, z: a.z + a.sz * o }, { x: b.x + b.sx * o, y: b.y - 0.15, z: b.z + b.sz * o }, 0.08, 0.24, KIND.darkWood));
+                parts.push(beam({ x: a.x + a.sx * o, y: a.y - 0.15 * k, z: a.z + a.sz * o }, { x: b.x + b.sx * o, y: b.y - 0.15 * k, z: b.z + b.sz * o }, 0.08 * k, 0.24 * k, KIND.darkWood));
             }
         }
-        railing(a, b, i % 2 === 0);
+        const n = i - walk.approach;
+        railing(a, b, i, n % 2 === 0);
         sinceLamp += run;
-        const o = width * 0.5 + 0.06;
+        const o = (WALK.width * 0.5 + 0.06) * k;
         const px = a.x + a.sx * o;
         const pz = a.z + a.sz * o;
+        const lamp = sinceLamp > LAMP_EVERY;
         // The line the pennants follow: the walk's lamp side, post by post.
         rail.push({
-            x: px, y: a.y, z: pz, lamp: sinceLamp > 18,
+            x: px, y: a.y, z: pz, lamp, k,
         });
-        if (sinceLamp > 18) {
+        if (lamp) {
             sinceLamp = 0;
-            parts.push(beam({ x: px, y: a.y, z: pz }, { x: px, y: a.y + 1.9, z: pz }, 0.15, 0.15, KIND.lacquer));
+            parts.push(beam({ x: px, y: a.y, z: pz }, { x: px, y: a.y + 1.9 * k, z: pz }, 0.15 * k, 0.15 * k, KIND.lacquer));
             // How far along the walk this lamp stands (0 by the eye … just under 1 at the top).
-            const order = Math.min(0.95, i / Math.max(1, deck.length - 1));
-            parts.push(box(0.42, 0.58, 0.42, px, a.y + 2.18, pz, KIND.lamp + ORDER_STEP * order, yaw));
-            glows.push([px, a.y + 2.18, pz, 2.15, 1, order]);
-            parts.push(box(0.55, 0.12, 0.55, px, a.y + 1.87, pz, KIND.lacquer, yaw));
-            parts.push(box(0.66, 0.09, 0.66, px, a.y + 2.5, pz, KIND.darkWood, yaw));
-            parts.push(box(0.38, 0.13, 0.38, px, a.y + 2.6, pz, KIND.gold, yaw));
+            const order = Math.min(0.95, n / Math.max(1, spans.length - walk.approach));
+            const y = a.y + 2.18 * k;
+            parts.push(box(0.42 * k, 0.58 * k, 0.42 * k, px, y, pz, KIND.lamp + ORDER_STEP * order, yaw));
+            glows.push([px, y, pz, 2.15 * lerp(1, k, 0.5), 1, order]);
+            parts.push(box(0.55 * k, 0.12 * k, 0.55 * k, px, a.y + 1.87 * k, pz, KIND.lacquer, yaw));
+            parts.push(box(0.66 * k, 0.09 * k, 0.66 * k, px, a.y + 2.5 * k, pz, KIND.darkWood, yaw));
+            parts.push(box(0.38 * k, 0.13 * k, 0.38 * k, px, a.y + 2.6 * k, pz, KIND.gold, yaw));
         }
+    }
+    parts.push(...shrineParts(walk, ground, glows));
+    return parts;
+}
+
+// ── The wayside shrine ────────────────────────────────────────────────────────────
+
+/** A four-sided shell round the y axis from rings [half width, half depth, y]; `lift(t)` raises its corners. */
+function shell(rings, kind, lift = null, cuts = 8) {
+    const xyz = [];
+    const ring = ([w, d, y, up = 0]) => {
+        const out = [];
+        for (let side = 0; side < 4; side++) {
+            for (let i = 0; i < cuts; i++) {
+                const t = (i / cuts) * 2 - 1;
+                const p = [[t * w, d], [w, -t * d], [-t * w, -d], [-w, t * d]][side];
+                out.push([p[0], y + (lift ? up * lift(Math.abs(t)) : 0), p[1]]);
+            }
+        }
+        return out;
+    };
+    for (let r = 0; r < rings.length - 1; r++) {
+        const a = ring(rings[r]);
+        const b = ring(rings[r + 1]);
+        for (let i = 0; i < a.length; i++) {
+            const j = (i + 1) % a.length;
+            xyz.push(...a[i], ...a[j], ...b[j], ...a[i], ...b[j], ...b[i]);
+        }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(xyz), 3));
+    g.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(xyz.length / 3).fill(kind), 1));
+    g.computeVertexNormals();
+    return g;
+}
+
+/**
+ * Write on every piece of timber which lamp stands nearest it (its place and order), one for the
+ * whole piece: the lamp's light then falls on it from there, to the pixel, and is gone where the
+ * next lamp's pieces begin.
+ */
+function hangLamps(parts, glows) {
+    const lamps = glows.filter((g) => g[4] === 1 || g[3] < 1);
+    const middle = new THREE.Vector3();
+    for (const g of parts) {
+        g.computeBoundingBox();
+        g.boundingBox.getCenter(middle);
+        let best = null;
+        let least = Infinity;
+        for (const lamp of lamps) {
+            const d = Math.hypot(lamp[0] - middle.x, lamp[1] - middle.y, lamp[2] - middle.z);
+            if (d < least) {
+                least = d;
+                best = lamp;
+            }
+        }
+        const n = g.attributes.position.count;
+        const row = best ? [best[0], best[1], best[2], best[5]] : [0, 0, 0, -1];
+        const data = new Float32Array(n * 4);
+        for (let i = 0; i < n; i++) data.set(row, i * 4);
+        g.setAttribute('aLamp', new THREE.BufferAttribute(data, 4));
+    }
+}
+
+/** A round thing: rings of [radius, y] turned about (x, z). */
+function turned(x, z, rings, kind, sides = 10) {
+    const g = new THREE.LatheGeometry(rings.map(([r, y]) => new THREE.Vector2(r, y)), sides);
+    g.translate(x, 0, z);
+    return tag(g, kind);
+}
+
+/** Who has been here before: flowers laid on the step, by the bowl. */
+const OFFERINGS = Object.freeze([[-0.34, 0.83], [-0.21, 0.90], [0.25, 0.86], [0.38, 0.80], [0.13, 0.93]]);
+
+/**
+ * The landing beside the walk and its shrine: a roofed house of lacquer and amber paper on a
+ * stone foot, an incense bowl before it, a lamp hanging at each front corner.
+ */
+function shrineParts(walk, ground, glows) {
+    const { shrine } = walk;
+    const parts = [];
+    const point = (u, o, y) => ({ ...shrinePoint(shrine, u, o), y });
+    const { edge, far } = shrine;
+    const top = shrine.y;
+    const u0 = -shrine.back;
+    const u1 = shrine.front;
+    const mid = (u0 + u1) / 2;
+    // The boards, from the deck's edge out (they overlap it by a hand, a hair lower).
+    parts.push(beam(point(mid, edge - 0.10, top - 0.046), point(mid, far, top - 0.046), u1 - u0, 0.09, KIND.wood));
+    // Joists and the fascia round it.
+    parts.push(beam(point(u0, far, top - 0.20), point(u1, far, top - 0.20), 0.10, 0.24, KIND.darkWood));
+    for (const u of [u0, u1]) parts.push(beam(point(u, edge, top - 0.20), point(u, far, top - 0.20), 0.10, 0.24, KIND.darkWood));
+    // Its rails: posts at the corners and between them, down to the ground.
+    const corners = [[u0, edge + 0.04], [u0, (edge + far) / 2], [u0, far], [mid, far], [u1, far], [u1, (edge + far) / 2], [u1, edge + 0.04]];
+    corners.forEach(([u, o], i) => {
+        const p = point(u, o, 0);
+        // On the eye's side the balustrade is a low one: whoever kneels there is not hidden.
+        const tall = i === 1 ? 0.40 : 1.04;
+        parts.push(beam({ ...p, y: ground(p.x, p.z) - 0.3 }, { ...p, y: top + tall }, 0.15, 0.15, KIND.darkWood));
+        parts.push(box(0.21, 0.07, 0.21, p.x, top + tall + 0.03, p.z, KIND.gold, Math.atan2(shrine.ox, shrine.oz)));
+        const next = corners[i + 1];
+        if (!next) return;
+        const q = point(next[0], next[1], 0);
+        const low = i < 2;
+        parts.push(beam({ ...p, y: top + (low ? 0.32 : 0.96) }, { ...q, y: top + (low ? 0.32 : 0.96) }, 0.12, 0.11, KIND.lacquer));
+        if (!low) parts.push(beam({ ...p, y: top + 0.51 }, { ...q, y: top + 0.51 }, 0.08, 0.085, KIND.wood));
+    });
+
+    // The house, in its own frame: z toward the people before it.
+    const house = [];
+    house.push(box(1.26, 0.16, 1.02, 0, 0.08, 0, KIND.stone));
+    house.push(box(1.06, 0.16, 0.84, 0, 0.24, 0, KIND.stone));
+    house.push(shell([[0.30, 0.24, 0.32], [0.25, 0.20, 0.40], [0.25, 0.20, 0.62], [0.36, 0.30, 0.74], [0.42, 0.34, 0.76]], KIND.stone, null, 1));
+    house.push(box(0.92, 0.07, 0.76, 0, 0.795, 0, KIND.lacquer));
+    for (const x of [-0.36, 0.36]) for (const z of [-0.28, 0.28]) house.push(box(0.075, 0.68, 0.075, x, 1.17, z, KIND.lacquer));
+    // Amber paper behind a lattice, on all four sides.
+    house.push(shell([[0.315, 0.235, 0.83], [0.315, 0.235, 1.47]], KIND.screen, null, 1));
+    for (const x of [-0.16, 0, 0.16]) house.push(box(0.022, 0.64, 0.02, x, 1.15, 0.246, KIND.darkWood));
+    for (const y of [0.99, 1.16, 1.33]) house.push(box(0.64, 0.02, 0.02, 0, y, 0.247, KIND.darkWood));
+    for (const x of [-0.327, 0.327]) {
+        house.push(box(0.02, 0.64, 0.022, x, 1.15, 0, KIND.darkWood));
+        house.push(box(0.02, 0.02, 0.48, x, 1.16, 0, KIND.darkWood));
+    }
+    house.push(box(0.88, 0.09, 0.72, 0, 1.52, 0, KIND.lacquer));
+    house.push(box(0.98, 0.05, 0.82, 0, 1.585, 0, KIND.gold));
+    // The roof: eaves swept up at the corners, a hipped fall in a slow curve, a ridge and its jewel.
+    const eaves = (t) => t ** 3.2;
+    house.push(shell([[0.60, 0.52, 1.60], [0.98, 0.88, 1.60, 0.17]], KIND.darkWood, eaves));
+    house.push(shell([[0.98, 0.88, 1.60, 0.17], [1.00, 0.90, 1.655, 0.19]], KIND.gold, eaves));
+    house.push(shell([
+        [1.00, 0.90, 1.655, 0.19], [0.80, 0.70, 1.715, 0.10], [0.58, 0.47, 1.84, 0.035], [0.40, 0.27, 2.01], [0.27, 0.115, 2.19], [0.25, 0.09, 2.23],
+    ], KIND.tile, eaves));
+    house.push(box(0.58, 0.10, 0.13, 0, 2.26, 0, KIND.darkWood));
+    for (const x of [-0.30, 0.30]) house.push(box(0.09, 0.17, 0.15, x, 2.30, 0, KIND.gold));
+    house.push(turned(0, 0, [[0.001, 2.58], [0.035, 2.52], [0.075, 2.44], [0.052, 2.37], [0.07, 2.33], [0.05, 2.29]], KIND.gold));
+    // The incense bowl on its foot, and flowers on the step.
+    house.push(turned(0, 0.74, [[0.10, 0.60], [0.135, 0.59], [0.15, 0.52], [0.12, 0.44], [0.055, 0.38], [0.055, 0.14], [0.13, 0.08], [0.14, 0.0]], KIND.stone));
+    house.push(turned(0, 0.74, [[0.001, 0.578], [0.115, 0.572]], KIND.darkWood));
+    for (const [x, z] of [[-0.035, 0.75], [0.02, 0.72], [0.045, 0.76]]) house.push(box(0.009, 0.22, 0.009, x, 0.68, z, KIND.lacquer));
+    OFFERINGS.forEach(([x, z], i) => house.push(turned(x, z, [[0.001, 0.075], [0.045, 0.06], [0.05, 0.035], [0.02, 0.0]], i % 2 ? KIND.gold : KIND.lantern + ORDER_STEP * 0.02, 7)));
+    // A lamp at each front corner of the eaves.
+    for (const x of [-0.80, 0.80]) {
+        house.push(box(0.016, 0.16, 0.016, x, 1.59, 0.68, KIND.darkWood));
+        house.push(turned(x, 0.68, [[0.05, 1.52], [0.105, 1.47], [0.12, 1.38], [0.105, 1.29], [0.05, 1.24]], KIND.lantern, 10));
+        house.push(turned(x, 0.68, [[0.001, 1.545], [0.06, 1.535], [0.06, 1.51]], KIND.gold, 8));
+        house.push(turned(x, 0.68, [[0.06, 1.25], [0.04, 1.22], [0.012, 1.10], [0.001, 1.09]], KIND.gold, 8));
+    }
+    const at = point(0, SHRINE.at, top);
+    const place = new THREE.Matrix4().compose(
+        new THREE.Vector3(at.x, at.y, at.z),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-shrine.ox, -shrine.oz)),
+        new THREE.Vector3(1, 1, 1),
+    );
+    for (const g of house) parts.push(g.applyMatrix4(place));
+    for (const x of [-0.80, 0.80]) {
+        const v = new THREE.Vector3(x, 1.38, 0.68).applyMatrix4(place);
+        glows.push([v.x, v.y, v.z, 0.95, 0, 0]);
     }
     return parts;
 }
@@ -340,10 +419,10 @@ export function createProps(u, t, tier, fields) {
  */
 export function* createPropsSteps(u, t, tier, fields) {
     const clock = stepClock(PROPS_SLICE_MS);
-    const crest = findCrest(fields);
+    const walk = planWalk(fields);
     const glows = [];
     const rail = [];
-    const walk = yield* boardwalkPartsSteps(fields, crest, glows, clock, rail);
+    const timber = yield* boardwalkPartsSteps(fields, walk, glows, clock, rail);
     if (clock.due()) {
         yield 'boardwalk';
         clock.restart();
@@ -363,10 +442,12 @@ export function* createPropsSteps(u, t, tier, fields) {
         v.set(x, y, z).applyMatrix4(place);
         glows.push([v.x, v.y, v.z, size, kind, order]);
     }
+    hangLamps(timber, glows);
+    hangLamps(pav, []);
     yield 'pavilion';
     clock.restart();
-    const geometry = mergeGeometries([...walk, ...pav], false);
-    for (const g of [...walk, ...pav]) g.dispose();
+    const geometry = mergeGeometries([...timber, ...pav], false);
+    for (const g of [...timber, ...pav]) g.dispose();
     geometry.computeBoundingSphere();
 
     const material = new THREE.MeshBasicNodeMaterial();
@@ -395,12 +476,15 @@ export function* createPropsSteps(u, t, tier, fields) {
         const n = normalize(normalWorld);
         const L = u.sunDir;
         const ndl = clamp(dot(n, L), 0.0, 1.0);
-        const shadow = shadowAt(t.shadow, P.xz);
+        // Whoever is on the walk stands in the sun's way, and a little in the sky's.
+        const people = t.pilgrimShade ? pilgrimShadeAt(t.pilgrimShade, u, P, n).toVar() : vec2(1.0, 1.0);
+        const shadow = shadowAt(t.shadow, P.xz).mul(people.x);
         const clouds = cloudShadow(u, t.noise, P);
         const direct = u.sun.mul(ndl).mul(shadow).mul(clouds).mul(u.sunUp);
         const skyLight = u.fill.mul(n.y.mul(0.4).add(0.6));
         const bounce = u.bounce.mul(float(1.0).sub(n.y).mul(0.5).add(0.2));
-        const lit = albedo.mul(direct.add(skyLight).add(bounce)).toVar();
+        const lamps = lampLight(u, attribute('aLamp', 'vec4'), P, n, float(1.0));
+        const lit = albedo.mul(direct.add(skyLight.add(bounce).add(lamps).mul(people.y))).toVar();
         // Gold and lacquer catch the sun.
         const view = normalize(u.eye.sub(P));
         const hv = normalize(view.add(L));
@@ -411,7 +495,9 @@ export function* createPropsSteps(u, t, tier, fields) {
         // Lamps and lanterns glow as the light fails, in turn up the stair; a level-up's flare
         // runs the same line.
         const glowKind = is(KIND.lantern).add(is(KIND.lamp));
-        const burning = lampGlow(u, fract(k).div(ORDER_STEP));
+        // (A hair is added before the fraction is taken: interpolated, a lamp of order 0 would
+        // otherwise come out just under its whole kind here and there, and go dark in speckles.)
+        const burning = lampGlow(u, fract(k.add(0.004)).sub(0.004).max(0.0).div(ORDER_STEP));
         const glow = mix(vec3(1.6, 0.42, 0.12), vec3(2.2, 1.35, 0.6), is(KIND.lamp)).mul(burning).mul(glowKind);
         lit.addAssign(glow.mul(2.45));
         lit.addAssign(vec3(1.3, 0.41, 0.08).mul(is(KIND.screen)).mul(u.lamps.add(0.3)));
@@ -432,7 +518,8 @@ export function* createPropsSteps(u, t, tier, fields) {
         mesh,
         meshes: [mesh, halo.mesh, pennants.mesh],
         pennants,
-        crest,
+        walk,
+        crest: walk.crest,
         glows,
         update() {},
         dispose() {
@@ -511,5 +598,5 @@ function createHalos(u, glows) {
 }
 
 export {
-    clampJs, max, uv, vec2,
+    clampJs, findCrest, max, uv, vec2,
 };
