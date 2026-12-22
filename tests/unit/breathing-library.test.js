@@ -17,6 +17,7 @@ let settings;
 let win;
 
 function createTab({ mode = {}, collection = null } = {}) {
+    hub.scenery = { remember: vi.fn() };
     hub.serenityMode = {
         deps: {
             settingsManager: { get: () => settings, update: vi.fn((patch) => Object.assign(settings, patch)) },
@@ -65,7 +66,7 @@ describe('breathing library', () => {
         expect(hero('.breath-rhythm').getAttribute('aria-label')).toBe('Inhale 4s → Hold 7s → Exhale 8s');
         expect(hero('.breath-lib__cycle').textContent).toBe('19 s per breath · about 3.2 a minute');
         expect(hero('.breath-lib__begin').getAttribute('aria-label')).toBe('Begin Moonlit Waters');
-        expect(hero('.breath-lib__hero-art').style.backgroundImage).toBe("url('./assets/breathing/calm-sleep.webp')");
+        expect(hub.scenery.remember).toHaveBeenCalledWith('breathing', './assets/breathing/calm-sleep.webp');
         expect(cards.filter((card) => card.getAttribute('aria-pressed') === 'true').map((card) => card.dataset.techniqueId))
             .toEqual(['calm-sleep']);
     });
@@ -284,7 +285,7 @@ describe('breathing library', () => {
 
     it('keeps native activation keys away from the mode\'s global shortcuts', () => {
         createTab();
-        const onButton = container.fire('keydown', { key: ' ', target: targetMatching({ 'button': true }) });
+        const onButton = container.fire('keydown', { key: ' ', target: targetMatching({ button: true }) });
         expect(onButton.stopped).toBe(true);
         const elsewhere = container.fire('keydown', { key: ' ', target: targetMatching({}) });
         expect(elsewhere.stopped).toBeUndefined();

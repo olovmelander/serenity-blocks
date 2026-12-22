@@ -680,7 +680,7 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
     width: fit-content;
     max-width: min(45vw, 630px);
     color: var(--sb-text);
-    text-shadow: 0 2px 10px rgba(4, 3, 14, 0.65);
+    text-shadow: 0 2px 10px rgba(4, 12, 17, 0.65);
     opacity: 0;
     transition: opacity 160ms ease;
     pointer-events: none;
@@ -728,9 +728,10 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
 }
 
 #odyssey-board-overlay .odyssey-arrival-title {
-    font: 500 clamp(1.6rem, 3.2vw, 3.35rem) / 1.08 var(--sb-font-display);
-    letter-spacing: -0.045em;
+    font: 560 clamp(1.6rem, 3.2vw, 3.35rem) / 1.08 var(--sb-font-title);
+    letter-spacing: -.021em;
     text-wrap: balance;
+    font-family: var(--sb-font-title);
 }
 
 #odyssey-board-overlay [data-opening='true'] .odyssey-arrival-title {
@@ -795,7 +796,7 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
     min-height: 0;
     margin: auto max(var(--map-edge), 1.6vw) max(3.2vh, var(--map-edge), env(safe-area-inset-bottom)) 0;
     overflow: hidden;
-    border-radius: 22px;
+    border-radius: var(--sb-r-xl);
     box-shadow: 0 22px 54px rgba(var(--panel-night-rgb), 0.34), 0 5px 16px rgba(var(--panel-night-rgb), 0.16);
     color: var(--sb-text);
     text-align: left;
@@ -999,7 +1000,7 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
     color: var(--sb-text);
     font: 700 clamp(1.3rem, 1.95vw, 1.65rem) / 1.16 var(--sb-font-display);
     letter-spacing: -0.035em;
-    text-shadow: 0 2px 8px rgba(12, 8, 26, 0.69);
+    text-shadow: 0 2px 8px rgba(8, 22, 28, 0.69);
     text-wrap: balance;
 }
 
@@ -1027,7 +1028,7 @@ body.sb-input-gamepad #odyssey-board-overlay #odyssey-header-charms::after {
     max-width: 45%;
     min-width: 0;
     color: rgb(var(--panel-hue-rgb));
-    filter: drop-shadow(0 1px 3px rgba(16, 15, 31, 0.74));
+    filter: drop-shadow(0 1px 3px rgba(10, 27, 33, 0.74));
 }
 
 #odyssey-board-overlay #level-panel-horizon svg {

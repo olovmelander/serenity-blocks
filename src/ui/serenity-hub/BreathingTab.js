@@ -10,6 +10,7 @@
  * its card never moves a running practice to it.
  */
 import { PREVIEW_BUTTON, VoicePreview } from './voice-preview.js';
+import { breathBloom } from './hub-score.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import {
     BREATH_WORLDS, breathPosterUrl, formatPattern, getBreathWorld, resolveBreathWorldId,
@@ -73,10 +74,18 @@ export class BreathingTab {
     }
 
     renderRhythm(pattern) {
-        return pattern.map((seconds, index) => (seconds > 0 ? `
-            <span class="breath-rhythm__step" data-phase="${index}" style="flex-grow:${seconds}">
+        const cycle = pattern.reduce((sum, n) => sum + n, 0);
+        const percent = (n) => `${(100 * n) / cycle}%`;
+        let elapsed = 0;
+        return pattern.map((seconds, index) => {
+            if (!seconds) return '';
+            const start = percent(elapsed);
+            elapsed += seconds;
+            return `<span class="breath-rhythm__step" data-phase="${index}"
+                style="flex-grow:${seconds};--duration:${cycle}s;--start:${start};--end:${percent(elapsed)}">
                 <b>${RHYTHM_LABELS[index]}</b><em>${seconds}<small>s</small></em>
-            </span>` : '')).join('');
+            </span>`;
+        }).join('');
     }
 
     get settings() {
@@ -125,11 +134,8 @@ export class BreathingTab {
         const summary = this.collection.summary('worlds');
         const found = summary.open === summary.total ? 'All twelve found' : `${summary.open} of ${summary.total} found`;
         container.innerHTML = `
-            <div class="breath-lib">
-                <section class="breath-lib__hero" aria-label="Chosen world">
-                    <div class="breath-lib__hero-art" aria-hidden="true">
-                        <span class="breath-lib__hero-seal">${THEME_LOCK_ICON}<span>Not found yet</span></span>
-                    </div>
+            <div class="breath-lib hub-composition">
+                <section class="breath-lib__hero hub-lead" aria-label="Chosen world">
                     <div class="breath-lib__hero-body">
                         <span class="breath-lib__eyebrow"></span>
                         <h3 class="breath-lib__name" tabindex="-1" aria-live="polite"></h3>
@@ -161,6 +167,7 @@ export class BreathingTab {
                         </div>
                     </div>
                 </section>
+                <div class="hub-library">
                 <section class="breath-lib__notice" hidden>
                     <p>${csIcon('breath', 16)} Your Sukha session is paused while the Hub is open.</p>
                     <button type="button" class="sb-btn breath-open-sessions">Open Sukha sessions</button>
@@ -202,6 +209,7 @@ export class BreathingTab {
                         </ul>
                     </div>
                 </section>
+                </div>
             </div>`;
         this.refresh();
     }
@@ -220,6 +228,7 @@ export class BreathingTab {
                 this.preview.toggle(preview, `worlds/${this.heroWorldId()}_intro`);
             } else if (card) {
                 this.selectTechnique(card.dataset.techniqueId);
+                this.hub.revealLead?.('.breath-lib__name');
                 const hero = this.container.querySelector('.breath-lib__hero');
                 const scroller = this.hub.getScrollContainer?.();
                 if (scroller && hero.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
@@ -336,7 +345,8 @@ export class BreathingTab {
         hero.style.setProperty('--world-accent', world.accent.join(', '));
         hero.dataset.world = world.id;
         hero.classList.toggle('is-locked', !status.open);
-        hero.querySelector('.breath-lib__hero-art').style.backgroundImage = `url('${breathPosterUrl(world.id)}')`;
+        this.hub?.scenery?.remember('breathing', breathPosterUrl(world.id));
+        hero.classList.toggle('is-paced', status.open && !isStrongPattern(world.pattern) && !guide.isActive);
         hero.querySelector('.breath-lib__eyebrow').textContent = status.open
             ? `${world.intent} · ${world.summary}` : `${world.intent} · ${status.requirement?.short || 'Not found yet'}`;
         const name = hero.querySelector('.breath-lib__name');
@@ -346,7 +356,7 @@ export class BreathingTab {
         if (rhythm.dataset.world !== world.id) {
             rhythm.dataset.world = world.id;
             rhythm.setAttribute('aria-label', this.formatPattern(world.pattern));
-            rhythm.innerHTML = this.renderRhythm(world.pattern);
+            rhythm.innerHTML = breathBloom(world.pattern) + this.renderRhythm(world.pattern);
         }
         const cycle = world.pattern.reduce((total, seconds) => total + seconds, 0);
         const strongWorld = isStrongPattern(world.pattern);

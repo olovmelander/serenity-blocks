@@ -1,57 +1,36 @@
-/* =================================================================================
- * KEYSTONE — the Serenity Blocks interface language
- * ---------------------------------------------------------------------------------
- * The logo has one signature: the coral tile that completes the O of BLOCKS. The
- * interface is built around that gesture — a calm, cool structure completed by one
- * warm block falling into place. Design record: docs/MENU_UI_OVERHAUL_2026-10.md.
- *
- *   1. One warm block.   Night ink, cream type and spectrum light everywhere; coral
- *                        only marks what happens next (the one primary action) and
- *                        where you are in a meter. No coral corner tiles (2026-10-14).
- *   2. Built from tiles. Rounded squares (never pills), the logo's corner ratio,
- *                        separators and meters made of cells.
- *   3. Whole panels.     Panels keep all four corners (the open corner went with the
- *                        corner tile).
- *   4. Breathe, then lock. Ambient light breathes slowly; interactions drop and lock
- *                        (short, crisp ease-out). Reduced motion keeps only the lock.
- *   5. Say it plainly.   Words over icons, every icon labelled, one primary action,
- *                        input hints in the footer.
- *
- * This file holds the tokens and the shared primitives (sb-*). Surface layers
- * (keystone-menu.css, keystone-settings.css, …) apply them to existing markup.
- * ============================================================================== */
-
+/* Keystone • The waterline. The dark well, a warm paper face, an amber action.
+ * New components use the semantic tokens. --sb-coral is the puzzle hue only.
+ * See docs/keystone/ for use, input ownership and presentation limits. */
 :root {
-    /* ---- Brand primitives (sampled from serenity-blocks-logo.svg) ------------ */
-    --sb-cream: #fff6e9;      --sb-cream-rgb: 255, 246, 233;
-    --sb-lavender: #b8a4ff;   --sb-lavender-rgb: 184, 164, 255;
+    --sb-cream: #fff6dd;      --sb-cream-rgb: 255, 246, 221;
+    --sb-lavender: #c4b8ff;   --sb-lavender-rgb: 196, 184, 255;
     --sb-aqua: #9ee8ed;       --sb-aqua-rgb: 158, 232, 237;
-    --sb-mint: #c5f1cf;       --sb-mint-rgb: 197, 241, 207;
-    --sb-coral: #ffac88;      --sb-coral-rgb: 255, 172, 136;
-    /* Supporting hues for per-mode identity — pastel, tuned to sit with the logo. */
-    --sb-gold: #f3d28d;       --sb-gold-rgb: 243, 210, 141;
-    --sb-rose: #f5aed0;       --sb-rose-rgb: 245, 174, 208;
-    --sb-sky: #94c8ff;        --sb-sky-rgb: 148, 200, 255;
-    --sb-night-rgb: 9, 8, 24;
-
-    /* ---- Semantic colour --------------------------------------------------- */
-    --sb-bg: #070616;
-    --sb-surface: rgba(17, 15, 40, 0.78);
-    --sb-surface-raised: rgba(30, 27, 64, 0.66);
-    --sb-surface-hover: rgba(44, 40, 88, 0.6);
-    --sb-surface-solid: #110e29;
-    --sb-scrim: rgba(5, 4, 14, 0.62);
-    --sb-line: rgba(var(--sb-cream-rgb), 0.10);
-    --sb-line-strong: rgba(var(--sb-cream-rgb), 0.20);
+    --sb-mint: #c8eba0;       --sb-mint-rgb: 200, 235, 160;
+    --sb-coral: #ff987a;      --sb-coral-rgb: 255, 152, 122;
+    --sb-gold: #ffcd75;       --sb-gold-rgb: 255, 205, 117;
+    --sb-rose: #ffacae;       --sb-rose-rgb: 255, 172, 174;
+    --sb-sky: #8ad2ff;        --sb-sky-rgb: 138, 210, 255;
+    --sb-night-rgb: 6, 24, 30;
+    --sb-paper: #f5ebd2;
+    --sb-ink: #0c3034;
+    --sb-bg: #06181e;
+    --sb-surface: #102c32;
+    --sb-surface-raised: #1b3c40;
+    --sb-surface-hover: #285056;
+    --sb-surface-solid: #0c252c;
+    --sb-scrim: rgba(3, 14, 19, 0.76);
+    --sb-line: rgba(217, 240, 218, 0.16);
+    --sb-line-strong: rgba(217, 240, 218, 0.32);
     --sb-text: var(--sb-cream);
-    --sb-text-muted: rgba(var(--sb-cream-rgb), 0.70);
-    /* 50 %: 4.8–5.0:1 over the sheets (46 % was 4.3–4.4:1, just under AA). */
-    --sb-text-faint: rgba(var(--sb-cream-rgb), 0.5);
-    --sb-keystone: var(--sb-coral);
-    --sb-keystone-rgb: var(--sb-coral-rgb);
-    --sb-keystone-strong: #ff9670;
-    --sb-keystone-ink: #2b1308;
-    --sb-spectrum: linear-gradient(90deg, #b8a4ff 0%, #9ee8ed 48%, #c5f1cf 100%);
+    --sb-text-muted: #c5d6cd;
+    --sb-text-faint: #abc2bd;
+    --sb-keystone: #ffbe65;
+    --sb-keystone-rgb: 255, 190, 101;
+    --sb-keystone-strong: #ffcf82;
+    --sb-keystone-ink: #162e2c;
+    --sb-spectrum: linear-gradient(90deg, #5fcfc3, #c8eba0);
+    --sb-press: inset 0 -2px 0 rgb(0 12 16 / 18%);
+    --sb-font-title: Fraunces, Georgia, serif;
     --sb-success: #a6f0c6;    --sb-success-rgb: 166, 240, 198;
     --sb-warning: #f6d58a;    --sb-warning-rgb: 246, 213, 138;
     --sb-danger: #ff9cab;     --sb-danger-rgb: 255, 156, 171;
@@ -61,13 +40,13 @@
     --sb-accent-rgb: var(--sb-aqua-rgb);
 
     /* ---- Type ---------------------------------------------------------------- */
-    --sb-font-display: 'Unbounded', 'Orbitron', 'Segoe UI', system-ui, sans-serif;
+    --sb-font-display: 'Manrope', 'Segoe UI', system-ui, sans-serif;
     --sb-font-text: 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
     /* Real code only (a file name, a command in Credits & legal, a stack trace): the system's
        own monospace, nothing vendored. */
     --sb-font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace;
     --sb-fs-hero: clamp(2.2rem, 3.6vw, 3.4rem);
-    --sb-fs-title: clamp(1.45rem, 2.1vw, 1.9rem);
+    --sb-fs-title: clamp(1.8rem, 2.7vw, 2.6rem);
     /* The surfaces use these by name; a size between two of them stays a literal (14 px is
        the owner's call). rem, so the browser's text size reaches them. In-game HUD sizes are
        px on purpose: they are measured against the board, not the reader's text. */
@@ -80,14 +59,14 @@
        capitals under 10 px do not read); a few HUD captions and board-scaled floors still go
        under it (docs/MENU_UI_OVERHAUL_2026-10.md §1.4). */
     --sb-fs-micro: 0.625rem;
-    --sb-track-label: 0.2em;
+    --sb-track-label: 0.14em;
 
-    /* ---- Shape (radii follow the logo: soft corners, never pills) ----------- */
+    /* ---- Shape (corners at optical sizes) ----------- */
     --sb-r-xs: 6px;
     --sb-r-sm: 10px;
     --sb-r-md: 14px;
-    --sb-r-lg: 20px;
-    --sb-r-xl: 28px;
+    --sb-r-lg: 18px;
+    --sb-r-xl: 24px;
     /* A sheet's side padding: its head, tabs, body and foot share it (narrow windows: 18px). */
     --sb-sheet-pad: clamp(20px, 2.6vw, 34px);
 
@@ -120,17 +99,17 @@
     /* ---- Motion ---------------------------------------------------------------- */
     --sb-ease-lock: cubic-bezier(0.2, 0.9, 0.1, 1);      /* drop, then lock */
     --sb-ease-breathe: cubic-bezier(0.45, 0, 0.55, 1);   /* sine in-out */
-    --sb-dur-1: 140ms;
-    --sb-dur-2: 220ms;
-    --sb-dur-3: 420ms;
+    --sb-dur-1: 100ms;
+    --sb-dur-2: 170ms;
+    --sb-dur-3: 290ms;
     --sb-breath: 5.5s;
 
     /* ---- Depth ----------------------------------------------------------------- */
     /* No backdrop blur on menu shells: they sit over live WebGPU scenes and a blur
        re-samples every frame (docs/CORE_UI_PERFORMANCE_FIXES_2026-10.md). Depth
        comes from layered fills, hairlines and shadow instead. */
-    --sb-shadow-panel: 0 40px 100px rgba(0, 0, 0, 0.5);
-    --sb-glow-keystone: 0 0 18px rgba(var(--sb-coral-rgb), 0.5);
+    --sb-shadow-panel: 0 20px 50px rgba(0, 10, 14, 0.42);
+    --sb-glow-keystone: var(--sb-press);
 }
 
 /* ---- The page reads in Manrope ----------------------------------------------------- */
@@ -146,43 +125,31 @@ body {
  * Primitives
  * ================================================================================ */
 
-/* ---- Eyebrow: small spaced capitals with a tile bullet -------------------------- */
+/* ---- Eyebrow: small spaced capitals with a tide mark -------------------------- */
 /* Line height 1.5 so an eyebrow that wraps (phones) never stacks its lines on top of
-   each other; the tile bullet stays centred on the first line. */
+   each other; the tide mark stays centred on the first line. */
 .sb-eyebrow {
     display: inline-flex;
     align-items: flex-start;
     gap: 10px;
     margin: 0;
-    font: 600 var(--sb-fs-label) / 1.5 var(--sb-font-display);
+    font: 800 var(--sb-fs-label) / 1.5 var(--sb-font-text);
     letter-spacing: var(--sb-track-label);
     text-transform: uppercase;
     color: rgba(var(--sb-accent-rgb), 0.92);
-}
-
-.sb-eyebrow::before {
-    content: '';
-    width: 7px;
-    height: 7px;
-    flex: none;
-    margin-top: calc((1.5em - 7px) / 2);
-    border-radius: 2px;
-    background: currentColor;
 }
 
 .sb-eyebrow--quiet {
     color: var(--sb-text-faint);
 }
 
-/* ---- Panel: night glass ----------------------------------------------------------- */
+/* ---- Panel: deep water ----------------------------------------------------------- */
 .sb-panel {
     position: relative;
     border-radius: var(--sb-r-xl);
-    background:
-        radial-gradient(120% 80% at 0% 0%, rgba(var(--sb-accent-rgb), 0.08), transparent 60%),
-        linear-gradient(180deg, rgba(28, 24, 62, 0.90) 0%, rgba(12, 10, 30, 0.94) 100%);
+    background: var(--sb-surface-solid);
     border: 1px solid var(--sb-line);
-    box-shadow: inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.06);
+    box-shadow: var(--sb-shadow-panel);
 }
 
 /* ---- Buttons ------------------------------------------------------------------- */
@@ -195,13 +162,13 @@ body {
     gap: var(--sb-space-3);
     min-height: var(--sb-btn-h);
     padding: 0 22px;
-    border-radius: var(--sb-r-md);
+    border-radius: var(--sb-r-sm);
     border: 1px solid var(--sb-line-strong);
     background: rgba(var(--sb-cream-rgb), 0.04);
     color: var(--sb-text);
-    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    font: 800 var(--sb-fs-body) / 1.15 var(--sb-font-text);
+    letter-spacing: 0.012em;
+    text-transform: none;
     text-decoration: none;
     white-space: nowrap;
     cursor: pointer;
@@ -211,6 +178,7 @@ body {
         color var(--sb-dur-2) var(--sb-ease-lock),
         transform var(--sb-dur-1) var(--sb-ease-lock),
         box-shadow var(--sb-dur-2) var(--sb-ease-lock);
+    box-shadow: var(--sb-press);
 }
 
 .sb-btn:hover {
@@ -219,7 +187,8 @@ body {
 }
 
 .sb-btn:active {
-    transform: translateY(1px);
+    transform: translateY(2px);
+    box-shadow: none;
 }
 
 .sb-btn:focus-visible {
@@ -231,19 +200,20 @@ body {
     background: var(--sb-keystone);
     border-color: transparent;
     color: var(--sb-keystone-ink);
-    box-shadow: 0 12px 32px rgba(var(--sb-coral-rgb), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    box-shadow: var(--sb-press);
 }
 
 .sb-btn--primary:hover {
-    background: #ffbb9c;
+    background: var(--sb-keystone-strong);
     border-color: transparent;
-    box-shadow: 0 14px 40px rgba(var(--sb-coral-rgb), 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    box-shadow: var(--sb-press);
 }
 
 .sb-btn--quiet {
     border-color: transparent;
     background: transparent;
     color: var(--sb-text-muted);
+    box-shadow: none;
 }
 
 .sb-btn--quiet:hover {
@@ -254,7 +224,7 @@ body {
 
 .sb-btn[disabled],
 .sb-btn[aria-disabled='true'] {
-    opacity: 0.45;
+    opacity: 0.64;
     cursor: not-allowed;
     transform: none;
 }
@@ -269,11 +239,12 @@ body {
     padding: 0 6px;
     border-radius: var(--sb-r-xs);
     border: 1px solid var(--sb-line-strong);
-    background: rgba(var(--sb-cream-rgb), 0.07);
-    color: var(--sb-text-muted);
-    font: 700 var(--sb-fs-label) / 1 var(--sb-font-text);
+    background: rgba(var(--sb-cream-rgb), 0.075);
+    color: var(--sb-text);
+    font: 800 var(--sb-fs-label) / 1 var(--sb-font-text);
     letter-spacing: 0;
     text-transform: none;
+    border-bottom-width: 3px;
 }
 
 .sb-btn--primary .sb-kbd {
@@ -409,7 +380,8 @@ body.sb-input-gamepad .sb-hints li.sb-hints__pad-only {
 
 .sb-meter > i.is-current {
     background: var(--sb-keystone);
-    box-shadow: 0 0 10px rgba(var(--sb-coral-rgb), 0.7);
+    box-shadow: none;
+    transform: scaleY(1.5);
 }
 
 .sb-meter > i.is-break {
@@ -418,15 +390,13 @@ body.sb-input-gamepad .sb-hints li.sb-hints__pad-only {
 
 /* ---- Divider: a cleared line of tile dots --------------------------------------- */
 .sb-divider {
-    height: 6px;
+    height: 2px;
     margin: 18px 0;
     border: 0;
-    background: radial-gradient(circle at 3px 3px, rgba(var(--sb-cream-rgb), 0.18) 2.2px, transparent 2.5px) 0 0 / 12px 6px repeat-x;
+    background: repeating-linear-gradient(90deg, var(--sb-line-strong) 0 10px, transparent 10px 13px);
 }
 
-/* ---- Toggle: a switch whose knob is a tile; on = a lit cream tile on the spectrum.
-   Not coral: settings stack many toggles, and coral stays for focus and the one
-   primary action. --------------------------------------------------------------- */
+/* Toggle. An open ring moves across the track to become a checked disc. */
 input[type='checkbox'].sb-toggle {
     -webkit-appearance: none;
     appearance: none;
@@ -449,7 +419,7 @@ input[type='checkbox'].sb-toggle::after {
     left: 4px;
     width: 18px;
     height: 18px;
-    border-radius: 5px;
+    border-radius: 50%;
     border: 1.5px solid var(--sb-text-muted);
     box-sizing: border-box;
     transition:
@@ -460,15 +430,30 @@ input[type='checkbox'].sb-toggle::after {
 }
 
 input[type='checkbox'].sb-toggle:checked {
-    background: linear-gradient(90deg, rgba(var(--sb-lavender-rgb), 0.34), rgba(var(--sb-aqua-rgb), 0.34));
-    border-color: rgba(var(--sb-aqua-rgb), 0.5);
+    background: var(--sb-aqua);
+    border-color: var(--sb-aqua);
 }
 
 input[type='checkbox'].sb-toggle:checked::after {
     transform: translateX(22px);
-    background: var(--sb-cream);
-    border-color: var(--sb-cream);
-    box-shadow: 0 0 10px rgba(var(--sb-aqua-rgb), 0.45);
+    background: var(--sb-ink);
+    border-color: transparent;
+    box-shadow: none;
+}
+
+input[type='checkbox'].sb-toggle:checked::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    top: 8px;
+    right: 8px;
+    box-sizing: content-box;
+    width: 8px;
+    height: 4px;
+    border: solid var(--sb-aqua);
+    border-width: 0 0 2px 2px;
+    transform: rotate(-45deg);
+    pointer-events: none;
 }
 
 input[type='checkbox'].sb-toggle:focus-visible {
@@ -520,13 +505,25 @@ input[type='checkbox'].sb-toggle:focus-visible {
     margin: 0;
     padding: clamp(22px, 3.4vh, 32px) var(--sb-sheet-pad) clamp(14px, 2.2vh, 20px);
     border: 0;
-    background: none;
+    background:
+        var(--sb-engraving, none) var(--sb-engraving-x, 62%) center / auto 94% no-repeat,
+        linear-gradient(100deg, var(--sb-surface-solid), #12353b);
+    border-radius: var(--sb-r-xl) var(--sb-r-xl) 0 0;
+}
+
+/* Leave the lettering clear on narrow sheets. */
+@media (min-width: 56em) {
+    .settings-header.sb-sheet__head { --sb-engraving: url('../assets/tuning.svg'); }
+    #demo-browser-modal .sb-sheet__head {
+        --sb-engraving: url('../assets/retrace.svg');
+        --sb-engraving-x: 42%;
+    }
 }
 
 .sb-sheet__titles {
     display: flex;
     flex-direction: column;
-    gap: var(--sb-space-3);
+    gap: 4px;
     min-width: 0;
 }
 
@@ -539,8 +536,8 @@ input[type='checkbox'].sb-toggle:focus-visible {
     -webkit-background-clip: border-box;
     background-clip: border-box;
     -webkit-text-fill-color: currentColor;
-    font: 700 var(--sb-fs-title) / 1.08 var(--sb-font-display);
-    letter-spacing: -0.005em;
+    font: 560 var(--sb-fs-title) / 1.08 var(--sb-font-title);
+    letter-spacing: -0.032em;
     text-align: left;
     text-transform: none;
     text-shadow: none;
@@ -573,14 +570,14 @@ input[type='checkbox'].sb-toggle:focus-visible {
     min-height: 40px;
     margin: 0;
     padding: 0 9px 0 14px;
-    border-radius: 12px;
+    border-radius: var(--sb-r-sm);
     border: 1px solid var(--sb-line-strong);
-    background: rgba(var(--sb-cream-rgb), 0.04);
+    background: var(--sb-bg);
     box-shadow: none;
     color: var(--sb-text-muted);
-    font: 600 var(--sb-fs-label) / 1 var(--sb-font-display);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    font: 750 var(--sb-fs-small) / 1 var(--sb-font-text);
+    letter-spacing: 0;
+    text-transform: none;
 }
 
 .sb-sheet__close:hover {
@@ -614,16 +611,16 @@ input[type='checkbox'].sb-toggle:focus-visible {
     flex: none;
     flex-wrap: wrap;
     justify-content: flex-start;
-    gap: var(--sb-space-1);
+    gap: 2px;
     margin: 0;
     /* Room for the focus ring (2 px, 3 px out) inside the track. */
     padding: 5px;
     /* A single tab wider than the track (very large text on a phone) still scrolls. */
     overflow-x: auto;
     overflow-y: hidden;
-    border: 1px solid var(--sb-line);
-    border-radius: 15px;
-    background: rgba(var(--sb-night-rgb), 0.45);
+    border: 0;
+    border-radius: var(--sb-r-md);
+    background: var(--sb-bg);
     box-shadow: none;
     scrollbar-width: none;
     list-style: none;
@@ -639,21 +636,21 @@ input[type='checkbox'].sb-toggle:focus-visible {
     flex: 1 1 0;
     align-items: center;
     justify-content: center;
-    gap: 10px;
+    gap: 8px;
     min-width: max-content;
     min-height: 42px;
     margin: 0;
-    padding: 0 var(--sb-space-4);
+    padding: 0 12px;
     overflow: visible;
     border: 1px solid transparent;
     border-radius: var(--sb-r-sm);
     background: transparent;
     box-shadow: none;
     color: var(--sb-text-muted);
-    font: 600 0.65rem / 1 var(--sb-font-display);
-    letter-spacing: 0.16em;
+    font: 750 var(--sb-fs-small) / 1.1 var(--sb-font-text);
+    letter-spacing: 0.01em;
     text-align: center;
-    text-transform: uppercase;
+    text-transform: none;
     white-space: nowrap;
     cursor: pointer;
     filter: none;
@@ -700,11 +697,9 @@ input[type='checkbox'].sb-toggle:focus-visible {
 }
 
 .sb-tab:is([aria-selected='true'], [aria-pressed='true'], [aria-current='true']) {
-    border-color: var(--sb-line-strong);
-    background:
-        linear-gradient(180deg, rgba(var(--sb-cream-rgb), 0.11), rgba(var(--sb-cream-rgb), 0.05)),
-        var(--sb-surface-raised);
-    box-shadow: inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.08);
+    border-color: transparent;
+    background: var(--sb-surface-raised);
+    box-shadow: inset 0 -3px 0 var(--sb-tab-accent, var(--sb-accent));
     color: var(--sb-text);
 }
 
@@ -853,12 +848,13 @@ body.sb-input-gamepad .sb-tab:focus {
     width: 0;
     height: 0;
     box-sizing: border-box;
-    border: 2px solid rgba(var(--sb-cream-rgb), 0.85);
+    border: 2px solid var(--sb-cream);
     pointer-events: none;
     opacity: 0;
     transform: translate3d(-100px, -100px, 0);
     transition: opacity var(--sb-dur-1) linear;
     will-change: transform, opacity;
+    box-shadow: 0 0 0 2px var(--sb-ink), inset 0 0 0 1px var(--sb-ink);
 }
 
 .sb-focus-ring.is-visible {
@@ -868,7 +864,7 @@ body.sb-input-gamepad .sb-tab:focus {
 
 /* ---- Shared motion --------------------------------------------------------------- */
 @keyframes sb-rise-in {
-    from { opacity: 0; transform: translateY(14px); }
+    from { opacity: 0; transform: translateY(-9px); }
     to { opacity: 1; transform: none; }
 }
 
@@ -896,4 +892,41 @@ body.sb-input-gamepad .sb-tab:focus {
     input[type='checkbox'].sb-toggle::after {
         transition-duration: 1ms !important;
     }
+}
+
+.sb-btn[aria-busy='true'] { cursor: progress; }
+.sb-btn[aria-busy='true']::after {
+    content: '';
+    width: 1.1em;
+    height: .4em;
+    background: radial-gradient(circle, currentColor 48%, transparent 55%) left center / 33.333% 100% repeat-x;
+}
+
+:where(.modal, .serenity-hub-panel, .sb-mp-screen, .sb-ody-sheet) {
+    font-variant-numeric: tabular-nums;
+    accent-color: var(--sb-aqua);
+    scrollbar-color: var(--sb-text-faint) var(--sb-bg);
+}
+
+:where(.modal, .serenity-hub-panel, .sb-mp-screen) a {
+    text-underline-offset: .23em;
+    text-decoration-thickness: .1em;
+}
+
+:where(.modal, .serenity-hub-panel, .sb-mp-screen) :is(input, textarea)[aria-invalid='true'] {
+    outline: 2px solid var(--sb-danger);
+}
+
+/* UI travel can be disabled independently of flash protection and game clocks. */
+html.sb-reduce-motion :is(.sb-focus-ring, .sb-btn, .sb-tab, .sb-toggle,
+    .sb-menu *, .sb-sheet__head, .modal-content, .sb-mp-sheet__panel, .serenity-hub-panel, .sb-toast) {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+}
+html.sb-reduce-motion .sb-toggle::after,
+html.sb-reduce-motion :is(.sb-count-cell, .sb-stage__frame,
+    .sb-ody-sheet__panel, .pb, .pb-world, .sb-play-rail__icon) {
+    animation: none !important;
+    transition: none !important;
 }

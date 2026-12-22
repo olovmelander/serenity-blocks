@@ -81,6 +81,7 @@
 
 #online-multiplayer-container > .right-panel {
     grid-area: rail;
+    max-height: none;
     justify-self: end;
     align-self: stretch;
     width: var(--ov-rail, 320px);
@@ -103,7 +104,7 @@
     overflow: hidden;
     border: 1px solid var(--sb-line);
     border-radius: var(--sb-r-md);
-    background: linear-gradient(180deg, rgba(25, 21, 56, 0.9) 0%, rgba(12, 10, 30, 0.92) 100%);
+    background: linear-gradient(180deg, rgba(18, 48, 56, 0.9) 0%, rgba(10, 26, 32, 0.92) 100%);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
     transform: translateX(-50%);
     white-space: nowrap;
@@ -165,6 +166,8 @@
    stats under the board. The first column is the meter and the air to the well. */
 #online-multiplayer-container #online-player-card.player-card {
     --ov-u: var(--ov-unit, 1);
+    --seat-scale: var(--ov-u);
+    --seat-ink: var(--player-primary, var(--sb-aqua));
     max-height: none;
     /* The walls: your hue, a touch lifted and never light blue (--player-wall, board-walls.js). */
     --ov-wall: var(--player-wall, color-mix(in srgb, var(--player-primary, #b8a4ff) 82%, #fff6e9));
@@ -174,7 +177,7 @@
     grid-template-columns: calc(var(--ov-trash, 8px) + var(--ov-meter-gap, 7px)) var(--board-width);
     grid-template-areas:
         "plate plate"
-        ". queue"
+        "queue queue"
         "well well"
         ". meta";
     gap: 0;
@@ -197,136 +200,35 @@
 
 /* The plate: your hue as its left edge, your name, "You", and the number that decides
    the match with its unit. */
+/* Shared race markers and queue in keystone-versus.css. Your badge
+   stays lighter than the opponents' labels across all player hues. */
 #online-multiplayer-container .ov-plate {
-    grid-area: plate;
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: center;
-    column-gap: calc(9px * var(--ov-u));
+    grid-template-columns: auto minmax(0, 1fr) auto;
     height: var(--ov-plate-h, 48px);
-    margin-bottom: 8px;
-    padding: 0 calc(12px * var(--ov-u)) 0 calc(14px * var(--ov-u));
-    overflow: hidden;
-    border: 1px solid var(--sb-line);
-    border-radius: calc(12px * var(--ov-u));
-    background: linear-gradient(180deg, rgba(25, 21, 56, 0.92) 0%, rgba(12, 10, 30, 0.94) 100%);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
-}
-
-#online-multiplayer-container .ov-plate::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 3px;
-    background: var(--player-primary, var(--sb-lavender));
 }
 
 #online-multiplayer-container .ov-plate__name {
     min-width: 0;
     overflow: hidden;
     color: var(--sb-text);
-    font: 700 max(12px, calc(14px * var(--ov-u))) / 1.1 var(--sb-font-text);
+    font: 810 max(13px, calc(15px * var(--ov-u))) / 1.15 var(--sb-font-text);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 #online-multiplayer-container .ov-plate__tag {
-    padding: 3px 6px;
-    border: 1px solid color-mix(in srgb, var(--player-primary, #b8a4ff) 55%, transparent);
+    grid-area: 1 / 1;
+    padding: 6px 8px;
     border-radius: var(--sb-r-xs);
-    color: color-mix(in srgb, var(--player-primary, #b8a4ff) 60%, #fff6e9);
-    font: 700 max(8px, calc(8px * var(--ov-u))) / 1 var(--sb-font-display);
-    letter-spacing: 0.14em;
+    color: var(--sb-ink);
+    font: 850 max(11px, calc(11px * var(--ov-u))) / 1 var(--sb-font-text);
+    letter-spacing: .08em;
     text-transform: uppercase;
+    background: var(--sb-paper);
 }
 
-#online-multiplayer-container .ov-plate__score {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 3px;
-}
-
-#online-multiplayer-container .ov-plate__value {
-    color: var(--sb-text);
-    font: 700 max(15px, calc(19px * var(--ov-u))) / 1 var(--sb-font-display);
-    font-variant-numeric: tabular-nums;
-}
-
-#online-multiplayer-container .ov-plate__unit {
-    color: var(--sb-text-faint);
-    font: 600 max(7px, calc(7.5px * var(--ov-u))) / 1 var(--sb-font-display);
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-}
-
-/* The queue: a row over the well's open top — the next piece in a tile lit with your
-   hue, the two after it smaller and quieter. */
-#online-multiplayer-container #online-player-card .player-next-section {
-    grid-area: queue;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    gap: var(--next-piece-gap, 8px);
-    width: auto;
-    height: var(--ov-next-h, 60px);
-    margin: 0 0 8px;
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-}
-
-#online-multiplayer-container #online-player-card .next-label {
-    display: block;
-    color: var(--sb-text-faint);
-    font: 600 max(8px, calc(8px * var(--ov-u))) / 1 var(--sb-font-display);
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
-}
-
-#online-multiplayer-container #online-player-card .player-next-pieces {
-    display: flex;
-    flex-direction: row;
-    align-items: flex-end;
-    align-self: stretch;
-    gap: var(--next-piece-gap, 8px);
-    width: auto;
-    height: auto;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-}
-
-#online-multiplayer-container #online-player-card .player-next-piece {
-    box-sizing: border-box;
-    width: var(--ov-later-w, 80px);
-    height: var(--ov-later-h, 48px);
-    margin: 0;
-    border: 1px solid var(--sb-line);
-    border-radius: calc(9px * var(--ov-u));
-    background: rgba(12, 10, 30, 0.82);
-    box-shadow: none;
-    opacity: 0.72;
-    transform: none;
-}
-
-#online-multiplayer-container #online-player-card .player-next-piece.highlight {
-    width: var(--ov-next-w, 100px);
-    height: var(--ov-next-h, 60px);
-    border-color: color-mix(in srgb, var(--player-primary, #b8a4ff) 70%, transparent);
-    background:
-        linear-gradient(180deg, color-mix(in srgb, var(--player-primary, #b8a4ff) 12%, transparent), transparent 70%),
-        rgba(12, 10, 30, 0.86);
-    box-shadow: 0 0 14px color-mix(in srgb, var(--player-primary, #b8a4ff) 24%, transparent);
-    opacity: 1;
+@media (prefers-reduced-motion: reduce) {
+    #online-multiplayer-container .ov-plate__goal::before { transition: none; }
 }
 
 /* The well: the meter, a little air, the board between the walls. */
@@ -355,7 +257,7 @@
     overflow: hidden;
     border: 0;
     border-radius: 0 0 calc(10px * var(--ov-u)) calc(10px * var(--ov-u));
-    background: linear-gradient(180deg, rgba(9, 8, 24, 0.3) 0%, rgba(9, 8, 24, 0.84) 16%, rgba(9, 8, 24, 0.9) 100%);
+    background: linear-gradient(180deg, rgba(8, 21, 26, 0.3) 0%, rgba(8, 21, 26, 0.84) 16%, rgba(8, 21, 26, 0.9) 100%);
     box-shadow: none;
 }
 
@@ -427,6 +329,7 @@
 /* One line of stats under the board. */
 #online-multiplayer-container #online-player-card .player-stats-bar.ov-meta {
     grid-area: meta;
+    container: online-results / inline-size;
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
@@ -438,8 +341,8 @@
     padding: 0 calc(4px * var(--ov-u));
     overflow: hidden;
     border: 0;
-    border-radius: 0;
-    background: none;
+    border-radius: var(--sb-r-xs);
+    background: rgba(var(--sb-night-rgb), .88);
     box-shadow: none;
 }
 
@@ -452,20 +355,26 @@
 }
 
 #online-multiplayer-container .ov-meta__label {
-    color: var(--sb-text-faint);
-    font: 600 max(8px, calc(8px * var(--ov-u))) / 1 var(--sb-font-display);
-    letter-spacing: 0.16em;
+    color: var(--sb-text-muted);
+    font: 750 max(10px, calc(10px * var(--ov-u))) / 1 var(--sb-font-display);
+    letter-spacing: .06em;
     text-transform: uppercase;
 }
 
 #online-multiplayer-container .ov-meta__value {
-    color: var(--sb-text-muted);
+    color: var(--sb-text);
     font: 700 max(11px, calc(12px * var(--ov-u))) / 1 var(--sb-font-text);
     font-variant-numeric: tabular-nums;
 }
 
 #online-multiplayer-container .ov-meta__stat--incoming .ov-meta__value {
     color: var(--sb-coral);
+}
+
+@container online-results (max-width: 240px) {
+    #online-multiplayer-container .ov-meta__stat { gap: 3px; }
+    #online-multiplayer-container .ov-meta__label { font-size: 0; }
+    #online-multiplayer-container .ov-meta__label::before { content: attr(data-short); font-size: 10px; }
 }
 
 /* ---- The field: every opponent, each a smaller station --------------------------------- */
@@ -498,7 +407,7 @@
     grid-template-rows: var(--ov-field-plate-h, 24px) var(--ov-field-next-h, 24px) var(--mini-canvas-height-px, 240px);
     grid-template-areas:
         "plate plate"
-        ". queue"
+        "queue queue"
         ". well";
     column-gap: 0;
     row-gap: 4px;
@@ -530,8 +439,8 @@
     padding: 0 calc(8px * var(--ow-u)) 0 calc(10px * var(--ow-u));
     overflow: hidden;
     border: 1px solid var(--sb-line);
-    border-radius: calc(8px * var(--ow-u));
-    background: linear-gradient(180deg, rgba(25, 21, 56, 0.9) 0%, rgba(12, 10, 30, 0.92) 100%);
+    border-radius: var(--sb-r-xs);
+    background: var(--sb-surface-solid);
 }
 
 #online-multiplayer-container .opponent-plate::before {
@@ -565,7 +474,7 @@
     margin: 0;
     padding: 0;
     color: var(--sb-text-muted);
-    font: 600 max(9px, calc(10px * var(--ow-u))) / 1 var(--sb-font-text);
+    font: 740 max(10px, calc(10px * var(--ow-u))) / 1 var(--sb-font-text);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
@@ -606,7 +515,7 @@
     padding: 0;
     border: 1px solid var(--sb-line);
     border-radius: calc(6px * var(--ow-u));
-    background: rgba(12, 10, 30, 0.82);
+    background: rgba(10, 26, 32, 0.82);
     box-shadow: none;
     opacity: 0.7;
 }
@@ -617,7 +526,7 @@
     border-color: color-mix(in srgb, var(--player-primary, #b8a4ff) 65%, transparent);
     background:
         linear-gradient(180deg, color-mix(in srgb, var(--player-primary, #b8a4ff) 12%, transparent), transparent 70%),
-        rgba(12, 10, 30, 0.86);
+        rgba(10, 26, 32, 0.86);
     opacity: 1;
 }
 
@@ -645,7 +554,7 @@
     overflow: visible;
     border: 0;
     border-radius: 0 0 calc(8px * var(--ow-u)) calc(8px * var(--ow-u));
-    background: linear-gradient(180deg, rgba(9, 8, 24, 0.3) 0%, rgba(9, 8, 24, 0.84) 16%, rgba(9, 8, 24, 0.9) 100%);
+    background: linear-gradient(180deg, rgba(8, 21, 26, 0.3) 0%, rgba(8, 21, 26, 0.84) 16%, rgba(8, 21, 26, 0.9) 100%);
     box-shadow: none;
 }
 
@@ -718,7 +627,7 @@
 
 #online-multiplayer-container .opponent-mini-board.spotlighted .opponent-plate {
     border-color: color-mix(in srgb, var(--player-primary, #b8a4ff) 70%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--player-primary, #b8a4ff) 40%, transparent);
+    box-shadow: inset 0 -3px 0 var(--sb-gold);
 }
 
 #online-multiplayer-container.spectating .opponent-mini-board {
@@ -730,7 +639,9 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
 }
 
 #online-multiplayer-container .right-panel .online-scoreboard {
@@ -747,6 +658,22 @@
     min-height: 120px;
 }
 
+/* Keep the standings together on short displays. The rail itself scrolls
+   when a full room and chat cannot both fit beside a small well. */
+@media (max-height: 40em) {
+    #online-multiplayer-container .right-panel { gap: 8px; }
+    #online-multiplayer-container .right-panel .online-scoreboard { padding: 9px; }
+    #online-multiplayer-container .scoreboard-header { padding-bottom: 5px; margin-bottom: 6px; }
+    #online-multiplayer-container .scoreboard-columns-header { min-height: 19px; margin-bottom: 3px; }
+    #online-multiplayer-container .scoreboard-list { row-gap: 2px; }
+    #online-multiplayer-container .scoreboard-row { min-height: 25px; padding-block: 3px; }
+}
+
+#online-multiplayer-container :is(.right-panel, .chat-messages, .kill-feed-list) {
+    scrollbar-width: thin;
+    scrollbar-color: #638583 transparent;
+}
+
 /* The chat's field and send: the lobby's (keystone-multiplayer.css), not an old pill. */
 #online-multiplayer-container .chat-input-area {
     display: flex;
@@ -761,7 +688,7 @@
     padding: 0 12px;
     border: 1px solid var(--sb-line-strong);
     border-radius: var(--sb-r-sm);
-    background: rgba(9, 8, 24, 0.7);
+    background: rgba(8, 21, 26, 0.7);
     color: var(--sb-text);
     font: 500 13px / 1 var(--sb-font-text);
 }
@@ -841,7 +768,7 @@
     overflow: hidden;
     border: 1px solid var(--sb-line);
     border-radius: 12px;
-    background: linear-gradient(180deg, rgba(25, 21, 56, 0.92) 0%, rgba(12, 10, 30, 0.94) 100%);
+    background: linear-gradient(180deg, rgba(18, 48, 56, 0.92) 0%, rgba(10, 26, 32, 0.94) 100%);
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
 }
 
@@ -884,7 +811,7 @@
     border: 3px solid var(--player-wall, color-mix(in srgb, var(--player-primary, #b8a4ff) 82%, #fff6e9));
     border-top: 0;
     border-radius: 0 0 12px 12px;
-    background: rgba(9, 8, 24, 0.9);
+    background: rgba(8, 21, 26, 0.9);
     box-shadow: 0 10px 28px -8px color-mix(in srgb, var(--player-primary, #b8a4ff) 34%, transparent);
 }
 
@@ -952,8 +879,8 @@
     padding: 16px 30px 18px;
     box-sizing: border-box;
     border: 1px solid var(--sb-line-strong);
-    border-radius: 18px;
-    background: linear-gradient(180deg, rgba(25, 21, 56, 0.95) 0%, rgba(12, 10, 30, 0.97) 100%);
+    border-radius: var(--sb-r-lg);
+    background: linear-gradient(180deg, rgba(18, 48, 56, 0.95) 0%, rgba(10, 26, 32, 0.97) 100%);
     box-shadow:
         0 24px 60px rgba(0, 0, 0, 0.5),
         0 0 0 1px color-mix(in srgb, var(--round-color, #ffac88) 30%, transparent),
@@ -973,7 +900,7 @@
     content: '';
     width: 34px;
     height: 3px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: var(--round-color, var(--sb-keystone));
 }
 
@@ -988,7 +915,7 @@
 #online-multiplayer-container .ov-round__title {
     max-width: 100%;
     color: color-mix(in srgb, var(--round-color, #fff6e9) 45%, #fff6e9);
-    font: 700 24px / 1.15 var(--sb-font-display);
+    font: 560 24px / 1.15 var(--sb-font-title);
     text-align: center;
     text-wrap: balance;
     overflow-wrap: anywhere;
@@ -1007,7 +934,7 @@
 #online-multiplayer-container .ov-round.ov-round--start {
     min-width: 0;
     padding: 12px 26px 14px;
-    background: linear-gradient(180deg, rgba(25, 21, 56, 0.88) 0%, rgba(12, 10, 30, 0.9) 100%);
+    background: linear-gradient(180deg, rgba(18, 48, 56, 0.88) 0%, rgba(10, 26, 32, 0.9) 100%);
 }
 
 #online-multiplayer-container .ov-round--start .ov-round__title {
@@ -1061,12 +988,12 @@
     position: absolute;
     inset: -30% -40%;
     z-index: -1;
-    background: radial-gradient(closest-side, rgba(9, 8, 24, 0.66), rgba(9, 8, 24, 0) 100%);
+    background: radial-gradient(closest-side, rgba(8, 21, 26, 0.66), rgba(8, 21, 26, 0) 100%);
 }
 
 #online-multiplayer-container .opponent-mini-board .ov-victory::before {
     inset: -22% -26%;
-    background: radial-gradient(closest-side, rgba(9, 8, 24, 0.88), rgba(9, 8, 24, 0.55) 62%, rgba(9, 8, 24, 0) 100%);
+    background: radial-gradient(closest-side, rgba(8, 21, 26, 0.88), rgba(8, 21, 26, 0.55) 62%, rgba(8, 21, 26, 0) 100%);
 }
 
 /* A tile too small to hold the crest: it stands over the stage, where the round banner
@@ -1088,7 +1015,7 @@
 
 #online-multiplayer-container .ov-victory__kicker {
     color: var(--sb-gold);
-    font: 800 clamp(8px, calc(var(--crest-b) * 0.34), 12px) / 1 var(--sb-font-text);
+    font: 800 clamp(10px, calc(var(--crest-b) * 0.34), 12px) / 1 var(--sb-font-text);
     letter-spacing: 0.24em;
     text-transform: uppercase;
 }
@@ -1100,7 +1027,7 @@
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    font: 800 clamp(16px, calc(var(--crest-b) * 1.25), 44px) / 1 var(--sb-font-display);
+    font: 560 clamp(16px, calc(var(--crest-b) * 1.25), 44px) / 1 var(--sb-font-title);
     filter: drop-shadow(0 0 calc(var(--crest-b) * 0.5) rgba(var(--sb-gold-rgb), 0.55));
 }
 
@@ -1112,7 +1039,7 @@
     left: 10%;
     width: 80%;
     height: 2px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: linear-gradient(90deg, transparent, var(--sb-gold), transparent);
     transform: scaleX(0);
     transition: transform 620ms var(--sb-ease-lock) 160ms;

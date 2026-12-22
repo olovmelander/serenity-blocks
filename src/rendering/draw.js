@@ -24,6 +24,7 @@ const statElements = {
     lines: null,
     level: null,
     nextLevel: null,
+    levelUnit: null,
     levelProgress: null,
     stage: null,
     speed: null,
@@ -669,6 +670,7 @@ export function updateStats(stats) {
         statElements.lines = document.getElementById('lines');
         statElements.level = document.getElementById('level');
         statElements.nextLevel = document.getElementById('next-level');
+        statElements.levelUnit = document.getElementById('level-unit');
         statElements.levelProgress = document.getElementById('level-progress');
         statElements.stage = document.querySelector?.('.single-player-stage') || null;
         statElements.speed = document.getElementById('speed');
@@ -686,7 +688,9 @@ export function updateStats(stats) {
     // PERFORMANCE: Only update if values changed
     if (lastStatValues.score !== score && statElements.score) {
         lastStatValues.score = score;
-        statElements.score.textContent = Number(score || 0).toLocaleString();
+        const printedScore = Number(score || 0).toLocaleString();
+        statElements.score.textContent = printedScore;
+        statElements.score.style?.setProperty?.('--score-length', printedScore.length);
         pulseElement(statElements.score);
     }
 
@@ -709,6 +713,7 @@ export function updateStats(stats) {
     if (lastStatValues.linesUntilNextLevel !== linesUntilNextLevel && statElements.nextLevel) {
         lastStatValues.linesUntilNextLevel = linesUntilNextLevel;
         statElements.nextLevel.textContent = linesUntilNextLevel;
+        if (statElements.levelUnit) statElements.levelUnit.textContent = linesUntilNextLevel === 1 ? 'line' : 'lines';
         // The ledger's bar toward the next level.
         const done = 1 - Math.min(LINES_PER_LEVEL, Math.max(0, linesUntilNextLevel)) / LINES_PER_LEVEL;
         statElements.levelProgress?.style.setProperty('--sp-level', done.toFixed(3));

@@ -12,7 +12,7 @@
  * - Grounded: every effect starts where its event happened (the contact edge, the
  *   cleared rows, the roof, the floor) and escalates with the event (lines, combo,
  *   chain depth) in the same vocabulary.
- * - Keystone callouts: Unbounded words with a Manrope kicker, cream with a tone glow
+ * - Keystone callouts: Fraunces words with a Manrope kicker, cream with a tone glow
  *   and a light underline; tones are cream (impact), gold (achievement), aqua
  *   (chains), lavender (spin, level), coral (danger, loss).
  * - The big moments (knock-out, round and match won) live in fx/fx-moments.js.
@@ -49,9 +49,9 @@ const FOUNTAIN_DENSITY = 0.22;
 const randIn = (min, max) => min + Math.random() * (max - min);
 
 // Keystone type for the board's words (public/styles/fonts.css).
-const DISPLAY_FONT = '"Unbounded", "Orbitron", "Segoe UI", sans-serif';
+const DISPLAY_FONT = '"Fraunces", Georgia, serif';
 const TEXT_FONT = '"Manrope", "Segoe UI", sans-serif';
-const CREAM_CSS = '#fff6e9';
+const CREAM_CSS = '#fff6dd';
 
 // Cleared-cell debris. Square, because in a block game the block IS the shard.
 const SHARD_TEXTURE_KEY = 'line-clear-shard';
@@ -1453,7 +1453,7 @@ export class SharedEffects {
      *
      * Every word the board says uses this one shape: an optional kicker (Manrope,
      * tracked capitals in the tone), an optional oversized lead (a count), the title
-     * (Unbounded, cream with a glow in the tone), an optional subtitle, a light
+     * (Fraunces, cream with a glow in the tone), an optional subtitle, a light
      * underline that wipes out from the middle, and a soft dark scrim behind so the
      * words read over any stack. Each banner has its own lane down the board.
      *
@@ -1633,7 +1633,7 @@ export class SharedEffects {
     /**
      * Combo popup — the chain's depth, called out in its tone.
      *
-     * The number is the payload and leads (Unbounded, cream with a glow in the
+     * The number is the payload and leads (Fraunces, cream with a glow in the
      * chain's tone: aqua, gold, coral, then a hot pink); COMBO is a small tracked
      * caption under it. Timing is snap (50ms) → settle (60) → HOLD (270) → exit
      * (120): the hold is what makes it read as a decided hit. It sits in the upper

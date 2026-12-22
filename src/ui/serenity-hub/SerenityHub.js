@@ -1,10 +1,7 @@
 /**
- * SerenityHub - the sheet that holds themes, music, breathing and Sukha sessions.
- *
- * Keystone layout (public/styles/keystone-hub.css, docs/MENU_UI_OVERHAUL_2026-10.md): an
- * eyebrow and title, a labelled close control, a tab strip, the scrolling content, and an
- * input-hint footer. The sheet's top-right corner is open and holds the keystone.
- * Each tab is its own module and builds its content on first use.
+ * Serenity Hub. Prepare the collection once on menu idle and build the other
+ * sections on demand. A direct open still works without any preparation.
+ * See docs/keystone/guide.md and public/styles/keystone-hub.css.
  */
 
 import { BreathingTab } from './BreathingTab.js';
@@ -22,12 +19,13 @@ import {
 } from './hub-scroll-utils.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import { SerenityControls, serenityPrompts } from '../serenity-mode/serenity-controls.js';
+import { HUB_CREST, TAB_WAKE, HubScenery } from './hub-scenes.js';
 import { hubTabKey } from './hub-tab-keys.js';
 
 /** The Hub's sections in strip order. The eyebrow follows the main menu's "Breathe · …" voice. */
 const HUB_TABS = Object.freeze([
     {
-        id: 'themes', label: 'Themes', eyebrow: 'Breathe · The world you play in', icon: 'themes',
+        id: 'themes', label: 'Worlds', eyebrow: 'Breathe · The world you play in', icon: 'themes',
     },
     {
         id: 'music', label: 'Music', eyebrow: 'Breathe · What you hear', icon: 'note',
@@ -56,6 +54,31 @@ const keycap = (label, kind = '') => `<kbd class="sb-kbd"${kind ? ` data-${kind}
 const PAD_VOLUME_STEP_MS = 60;
 
 export class SerenityHub {
+    /** The shared Hub resolves the active mode on each visit, including after an idle build. */
+    static forGame(app, collection, toggleFullScreen) {
+        const hub = new SerenityHub({
+            deps: {
+                ...collection,
+                soundManager: app.soundManager,
+                themeManager: app.themeManager,
+                settingsManager: app.settingsManager,
+                gamepadController: app.gamepadController,
+            },
+            _toggleBreathingIndicator: () => {
+                console.log('[SerenityHub] Breathing indicator only available in Serenity Mode');
+            },
+            _randomTheme: () => app.switchToRandomTheme(),
+            _toggleFullscreen: () => toggleFullScreen(),
+        });
+        const pausable = ['single', 'local-multiplayer', 'infinity', 'odyssey', 'stillfall'];
+        const pauses = () => pausable.includes(app.gameModeManager?.getCurrentModeId());
+        hub.setPauseResumeCallbacks(
+            () => { if (pauses()) app.pauseGameOnly(); },
+            () => { if (pauses()) app.resumeGame(); },
+        );
+        return hub;
+    }
+
     constructor(serenityMode) {
         this.serenityMode = serenityMode;
         this.originalSerenityMode = serenityMode;
@@ -299,6 +322,7 @@ export class SerenityHub {
         this.panel = document.createElement('div');
         this.panel.id = 'serenity-hub-panel';
         this.panel.className = 'serenity-hub-panel serenity-hub';
+        this.panel.inert = true;
         this.panel.setAttribute('role', 'dialog');
         this.panel.setAttribute('aria-modal', 'true');
         this.panel.setAttribute('aria-labelledby', 'hub-title');
@@ -312,8 +336,8 @@ export class SerenityHub {
             return `<button type="button" id="hub-tab-${tab.id}" class="hub-tab sb-tab${selected ? ' active' : ''}"
                     data-tab="${tab.id}" role="tab" aria-selected="${selected}" aria-controls="tab-${tab.id}"
                     tabindex="${selected ? 0 : -1}"${tab.ariaLabel ? ` aria-label="${escapeHtml(tab.ariaLabel)}"` : ''}>
-                <span class="hub-tab__icon sb-tab__icon" aria-hidden="true">${csIcon(tab.icon, 16)}</span>
-                <span class="hub-tab__label">${escapeHtml(tab.label)}</span>
+                <span class="hub-tab__icon sb-tab__icon" aria-hidden="true">${csIcon(tab.icon, 22)}</span>
+                <span class="hub-tab__label">${escapeHtml(tab.label)}</span>${TAB_WAKE}
             </button>`;
         }).join('');
         const panels = HUB_TABS.map((tab) => `
@@ -323,22 +347,23 @@ export class SerenityHub {
             </div>`).join('');
 
         this.panel.innerHTML = `
-            <header class="hub-panel-header sb-sheet__head">
-                <div class="hub-heading sb-sheet__titles">
-                    <p class="sb-eyebrow hub-eyebrow">${escapeHtml(current.eyebrow)}</p>
-                    <h2 id="hub-title" class="hub-title sb-sheet__title" tabindex="-1"
-                        data-focus-ring="none">Serenity Hub</h2>
+            <div class="hub-scenery" aria-hidden="true"><i></i><i></i></div>
+            <header class="hub-panel-header">
+                <h2 id="hub-title" class="hub-title" tabindex="-1" data-focus-ring="none">
+                    ${HUB_CREST} Serenity Hub
+                </h2>
+                <nav class="hub-tabs sb-tabs" role="tablist" aria-label="Serenity Hub sections">${tabs}</nav>
+                <div class="hub-actions">
+                    <button type="button" class="sb-btn sb-sheet__close hub-controls-btn" hidden
+                        aria-haspopup="dialog" aria-label="Serenity controls">${csIcon('keyboard', 18)}
+                        <span>Controls</span><kbd class="sb-kbd"></kbd></button>
+                    <button type="button" class="sb-btn sb-sheet__close hub-close-btn" aria-label="Close Serenity Hub"
+                        aria-keyshortcuts="Escape">
+                        <span class="hub-close-btn__label">Close</span>
+                        ${keycap('Esc', 'key')}${keycap('B', 'pad')}
+                    </button>
                 </div>
-                <button type="button" class="sb-btn sb-sheet__close hub-controls-btn" hidden
-                    aria-haspopup="dialog" aria-label="Serenity controls">${csIcon('keyboard', 18)}
-                    <span>Controls</span><kbd class="sb-kbd"></kbd></button>
-                <button type="button" class="sb-btn sb-sheet__close hub-close-btn" aria-label="Close Serenity Hub"
-                    aria-keyshortcuts="Escape">
-                    <span class="hub-close-btn__label">Close</span>
-                    ${keycap('Esc', 'key')}${keycap('B', 'pad')}
-                </button>
             </header>
-            <nav class="hub-tabs sb-tabs" role="tablist" aria-label="Serenity Hub sections">${tabs}</nav>
             <div class="hub-tab-content" data-wheel-lock="true">${panels}</div>
             <footer class="hub-footer">
                 <ul class="sb-hints" aria-label="Controls">
@@ -350,7 +375,7 @@ export class SerenityHub {
             </footer>
         `;
 
-        // Store handler references
+        this.scenery = new HubScenery(this.panel);
         this.closeBtnClickHandler = () => this.hide();
         this.panelClickHandler = (e) => {
             e.stopPropagation();
@@ -390,6 +415,10 @@ export class SerenityHub {
                     return;
                 }
 
+                // On enlarged type or a long safety note, the pinned page can itself overflow.
+                const lead = event.target?.closest?.('.hub-lead');
+                if (lead && (event.deltaY < 0 ? lead.scrollTop > 0
+                    : lead.scrollTop + lead.clientHeight < lead.scrollHeight - 1)) return;
                 const didScroll = scrollHubScrollContainerFromWheelEvent(this.panel, event);
                 if (didScroll) {
                     this.tabContentScrollHandler?.();
@@ -480,6 +509,18 @@ export class SerenityHub {
 
         // Document keydown handler (ESC to close)
         this.documentKeydownHandler = (e) => {
+            if (e.key === '/' && this.isOpen && ['themes', 'music'].includes(this.currentTab)
+                && !this.themesTab?.panoramic
+                && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey
+                && !e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) {
+                const search = this.panel.querySelector(`#${this.currentTab}-search-input`);
+                if (search) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    if (!e.repeat) search.select();
+                    return;
+                }
+            }
             if (e.key === 'Tab' && this.isOpen && !e.altKey && !e.ctrlKey && !e.metaKey) {
                 this.trapTab(e);
                 return;
@@ -653,6 +694,7 @@ export class SerenityHub {
    */
     switchTab(tabName) {
         if (this.currentTab === tabName) return;
+        this.themesTab?.setPanorama?.(false, false);
 
         this.breathingTab?.preview?.stop();
         this.musicTab?.setActive(false);
@@ -666,11 +708,6 @@ export class SerenityHub {
         }
         this.currentTab = tabName;
         if (this.panel.dataset) this.panel.dataset.tab = tabName;
-        const eyebrow = this.panel.querySelector?.('.hub-eyebrow');
-        const spec = HUB_TABS.find((tab) => tab.id === tabName);
-        if (eyebrow && spec) eyebrow.textContent = spec.eyebrow;
-
-        // Update tab buttons (roving tabindex: only the selected tab is in the Tab order)
         const tabs = this.panel.querySelectorAll('.hub-tab');
         tabs.forEach((tab) => {
             const isActive = tab.dataset.tab === tabName;
@@ -678,7 +715,6 @@ export class SerenityHub {
             tab.setAttribute('aria-selected', isActive);
             tab.tabIndex = isActive ? 0 : -1;
         });
-        this.revealActiveTab();
 
         // Update tab panels
         const panels = this.panel.querySelectorAll('.tab-panel');
@@ -686,10 +722,10 @@ export class SerenityHub {
             const isActive = panel.id === `tab-${tabName}`;
             panel.classList.toggle('active', isActive);
         });
-        if (scroller) scroller.scrollTop = this.tabScrollPositions.get(tabName) || 0;
-
-        // Load tab content if needed
+        // Populate first. Measuring the strip before the new panel exists forces a second layout.
         this.loadTabContent(tabName);
+        if (scroller) scroller.scrollTop = this.tabScrollPositions.get(tabName) || 0;
+        this.revealActiveTab();
 
         console.log(`Switched to ${tabName} tab`);
     }
@@ -748,6 +784,26 @@ export class SerenityHub {
         const right = left + tab.offsetWidth;
         if (left < nav.scrollLeft) nav.scrollLeft = Math.max(0, left);
         else if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth;
+    }
+
+    /** Do no activation, reconciliation, pause, mode change or focus work on the idle path. */
+    prepareWorlds() {
+        if (this.isOpen || this.themesTab || this.currentTab !== 'themes' || document.hidden
+            || this.abortController.signal.aborted) return;
+        const { themeManager, settingsManager } = this.serenityMode.deps || {};
+        if (!themeManager || !settingsManager) return;
+        this.themesTab = new ThemesTab(this, themeManager, settingsManager);
+        this.scenery.show('themes');
+        this.themesTab.prepareFirstRows();
+        // One initial raster underneath the opaque menu. The inactive dialog
+        // cannot receive focus, events or accessibility navigation.
+        this.panel.classList.add('is-preparing');
+        const finish = (event) => {
+            if (event.target !== this.panel || event.animationName !== 'hub-prepare') return;
+            this.panel.classList.remove('is-preparing');
+        };
+        this.panel.addEventListener('animationend', finish, { signal: this.abortController.signal });
+        this.panel.addEventListener('animationcancel', finish, { signal: this.abortController.signal });
     }
 
     /**
@@ -823,6 +879,7 @@ export class SerenityHub {
         if (tabName === 'music' && this.musicTab) {
             this.musicTab.setActive(this.isOpen && this.currentTab === 'music' && !document.hidden);
         }
+        if (this.isOpen) this.scenery?.show(tabName);
     }
 
     /**
@@ -896,9 +953,10 @@ export class SerenityHub {
 
         // Show backdrop and panel
         this.backdrop.classList.add('visible');
+        this.panel.classList.remove('is-preparing');
+        this.panel.inert = false;
         this.panel.classList.add('open');
         document.body.classList.add('serenity-hub-open');
-        this.revealActiveTab();
 
         // Keep icon visible
         this.showIcon();
@@ -913,6 +971,7 @@ export class SerenityHub {
 
         // Load current tab content if not loaded
         this.loadTabContent(this.currentTab);
+        this.revealActiveTab();
 
         // Focus lands on the open tab, so a controller or keyboard player sees the ring at once
         // and the arrows walk the strip (audit 2026-11-30, N5; it sat on the title, which draws
@@ -945,6 +1004,9 @@ export class SerenityHub {
         }
 
         this.isOpen = false;
+        this.lastClosedAt = performance.now();
+        this.scenery?.stop();
+        this.themesTab?.setPanorama?.(false, false);
         if (this.sukhaSessionsEntry) {
             this.sukhaSessionsEntry.hidden = Boolean(window.breathingIndicator?.isActive);
             this.sukhaSessionsEntry.setAttribute('aria-expanded', 'false');
@@ -963,6 +1025,7 @@ export class SerenityHub {
         // Hide backdrop and panel
         this.backdrop.classList.remove('visible');
         this.panel.classList.remove('open');
+        this.panel.inert = true;
         document.body.classList.remove('serenity-hub-open');
         this.restoreFocus();
 
@@ -1168,7 +1231,18 @@ export class SerenityHub {
         soundManager.setMusicVolume(Math.min(1, Math.max(0, current + Math.sign(direction) * 0.02)));
     }
 
+    revealLead(focusTarget) {
+        const lead = this.panel.querySelector('.tab-panel.active .hub-lead');
+        if (!lead || getComputedStyle(lead).position === 'sticky') return;
+        this.getScrollContainer().scrollTop = 0;
+        lead.querySelector(focusTarget)?.focus({ preventScroll: true });
+    }
+
     closeActiveCollectionDetails() {
+        if (this.themesTab?.panoramic) {
+            this.themesTab.setPanorama(false);
+            return true;
+        }
         const tab = { themes: this.themesTab, music: this.musicTab }[this.currentTab];
         return tab?.closeCollectionDetails?.() || false;
     }
@@ -1183,6 +1257,10 @@ export class SerenityHub {
         const activePanel = this.panel.querySelector('.tab-panel.active');
         if (!activePanel) return;
 
+        if (this.themesTab?.panoramic && ['left', 'right'].includes(direction)) {
+            this.themesTab.turnWorld(direction === 'left' ? -1 : 1);
+            return;
+        }
         const currentElement = document.activeElement;
 
         // If focus is not in panel, focus first element
@@ -1226,6 +1304,7 @@ export class SerenityHub {
    * Destroy the hub and clean up
    */
     destroy() {
+        this.scenery?.stop();
         console.log('[SerenityHub] Starting cleanup...');
 
         // Clear timers

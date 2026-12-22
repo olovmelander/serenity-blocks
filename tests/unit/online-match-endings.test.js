@@ -238,9 +238,18 @@ describe('online versus: the round\'s last word', () => {
         const [rows] = mode.scoreboard.updatePlayers.mock.calls[0];
         expect(rows.find((r) => r.id === 'P2')).toMatchObject({ isAlive: false, frags: 1, color: '#22d3ee' });
         expect(mode.hud.updateMatchBar).toHaveBeenCalledWith(rows, 2, undefined, 2);
-        expect(mode.hud.updateStats).toHaveBeenCalledWith(finalStats[0], undefined);
+        expect(mode.hud.updateStats).toHaveBeenCalledWith(finalStats[0], undefined, undefined);
         // Held against the last frames until the next round starts.
         expect(mode._standingsFinal).toBe(true);
+    });
+
+    it('keeps the configured goal on the final player plate', () => {
+        const mode = makeMode();
+        const matchConfig = { endCondition: 'frags', endConditionValue: 3 };
+        mode.ffaGameState.matchConfig = matchConfig;
+        mode._onRoundOver({ winner: { steamId: 'LOCAL', name: 'Me' }, finalStats });
+        expect(mode.hud.updateStats).toHaveBeenCalledWith(finalStats[0], 'frags', 3);
+        expect(mode.hud.updateMatchBar).toHaveBeenCalledWith(expect.any(Array), 2, matchConfig, 2);
     });
 
     it('does the same as the match is won', () => {

@@ -49,6 +49,21 @@ function harness({
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the theme-linked soundtrack collection', () => {
+    it('keeps the audible title and acknowledges a selected song during a crossfade', () => {
+        const { tab } = harness({ owned: ['forest', 'cinder-drift'] });
+        const title = looseNode();
+        const meta = looseNode();
+        tab.getNode = (id) => (id === 'current-track-title' ? title : meta);
+        tab.currentSong = 'CinderDrift';
+        MusicTab.prototype.updateNowPlaying.call(tab);
+        expect(title.textContent).toBe('Forest');
+        expect(meta.textContent).toBe('Selected · Cinder Drift');
+        tab.audibleSong = 'CinderDrift';
+        MusicTab.prototype.updateNowPlaying.call(tab);
+        expect(title.textContent).toBe('Cinder Drift');
+        expect(meta.textContent).toBe('In your collection');
+    });
+
     it('labels temporary URL access separately from earned songs', () => {
         const { tab, view } = harness({ developmentUnlockAll: true });
         expect(view.countLabel()).toBe('63 / 63 available');
@@ -56,7 +71,7 @@ describe('the theme-linked soundtrack collection', () => {
         expect(view.renderRowCopy('CinderDrift')).toContain('Development access');
         expect(view.renderRowCopy('CinderDrift')).not.toContain('Collected');
         expect(view.renderRowCopy('EchoesOfTheSoul')).toContain('Collected');
-        expect(tab.getTrackMeta('CinderDrift')).toBe('Cinder Drift · Development access');
+        expect(tab.getTrackMeta('CinderDrift')).toBe('Development access');
         view.showDetails('CinderDrift');
         const detail = tab.container.querySelector('.music-collection-detail').innerHTML;
         expect(detail).toContain('Temporarily available through the URL option.');
@@ -210,10 +225,11 @@ describe('the theme-linked soundtrack collection', () => {
         const rowFor = (html, key) => html.split('<button').find((part) => part.includes(`data-track="${key}"`));
         const rows = tab.renderPlaylist();
         expect(rowFor(rows, 'CinderDrift')).toContain('playlist-item is-new');
-        expect(rowFor(rows, 'CinderDrift')).toContain('Cinder Drift · <span class="playlist-item-new">New</span>');
+        expect(rowFor(rows, 'CinderDrift')).toContain('class="playlist-item-title">Cinder Drift</span>');
+        expect(rowFor(rows, 'CinderDrift')).toContain('<span class="playlist-item-new">New</span>');
         expect(rowFor(rows, 'EchoesOfTheSoul')).not.toContain('is-new');
-        expect(rowFor(rows, 'EchoesOfTheSoul')).toContain(' · Collected');
-        expect(tab.getTrackMeta('CinderDrift')).toBe('Cinder Drift · New in your collection');
+        expect(rowFor(rows, 'EchoesOfTheSoul')).toContain('class="playlist-item-collection">Collected</span>');
+        expect(tab.getTrackMeta('CinderDrift')).toBe('New in your collection');
         view.showDetails('CinderDrift', { focus: false });
         const detail = tab.container.querySelector('.music-collection-detail');
         expect(detail.innerHTML).toContain('<p class="sb-eyebrow">New in your collection</p>');
@@ -223,8 +239,9 @@ describe('the theme-linked soundtrack collection', () => {
         notify();
         const playlist = tab.container.querySelector('#playlist-container').innerHTML;
         expect(rowFor(playlist, 'CinderDrift')).not.toContain('is-new');
-        expect(rowFor(playlist, 'CinderDrift')).toContain('Cinder Drift · Collected');
-        expect(tab.getTrackMeta('CinderDrift')).toBe('Cinder Drift · Collected');
+        expect(rowFor(playlist, 'CinderDrift').match(/Cinder Drift/g)).toHaveLength(1);
+        expect(rowFor(playlist, 'CinderDrift')).toContain('class="playlist-item-collection">Collected</span>');
+        expect(tab.getTrackMeta('CinderDrift')).toBe('In your collection');
         expect(detail.innerHTML).toContain('<p class="sb-eyebrow">Collected</p>');
     });
 

@@ -169,7 +169,7 @@
     border-radius: 50%;
     background:
         radial-gradient(circle at 34% 28%, rgba(var(--orb-rgb), 0.38), rgba(var(--orb-rgb), 0.06) 70%),
-        #0c0a22;
+        var(--sb-surface-solid);
     box-shadow: 0 0 0 1px rgba(var(--sb-cream-rgb), 0.16), 0 22px 60px rgba(0, 0, 0, 0.5);
 }
 
@@ -192,7 +192,7 @@
 /* The orb the journey waits on: its orbit is the keystone. */
 .sb-orb-art[data-state='next'] .sb-orb-art__orbit {
     border: 2px solid rgba(var(--sb-coral-rgb), 0.85);
-    box-shadow: 0 0 24px rgba(var(--sb-coral-rgb), 0.35);
+    box-shadow: 0 0 0 2px var(--sb-ink), 0 0 0 4px var(--sb-paper);
 }
 
 /* A fall: the world dims a little and the orbit takes the sheet's lavender. */
@@ -230,7 +230,7 @@
     min-height: 30px;
     border-radius: 28%;
     border: 1px solid rgba(var(--sb-cream-rgb), 0.24);
-    background: rgba(12, 10, 30, 0.82);
+    background: rgba(10, 26, 32, 0.82);
     transform: translate(-50%, -50%);
 }
 
@@ -254,7 +254,7 @@
     min-height: 22px;
     border-radius: 30%;
     border: 1px solid rgba(var(--sb-gold-rgb), 0.55);
-    background: #0c0a22;
+    background: var(--sb-surface-solid);
     color: var(--sb-gold);
 }
 
@@ -279,9 +279,9 @@
     min-width: 26px;
     height: 20px;
     padding: 0 6px;
-    border-radius: 7px;
+    border-radius: var(--sb-r-xs);
     border: 1px solid var(--sb-line-strong);
-    background: #0c0a22;
+    background: var(--sb-surface-solid);
     color: var(--sb-text);
     font: 700 10px / 18px var(--sb-font-display);
     font-variant-numeric: tabular-nums;
@@ -350,4 +350,18 @@
     .sb-orb-art__halo {
         animation: none;
     }
+}
+
+/* One flag beside the objective, from the first look at an orb to the debrief.
+   Inline with text, so compact HUD and translated copy can still wrap. */
+:is(.odyssey-level-panel .level-goal, .ody-flow__goal, #odyssey-hud .objective-text,
+    .sb-ody-debrief__objective, .sb-ody-goals__label):not(:empty)::before {
+    content: '';
+    display: inline-block;
+    width: .9em;
+    height: 1em;
+    margin-inline-end: .45em;
+    vertical-align: -.1em;
+    background: var(--sb-gold);
+    clip-path: polygon(0 0, 60% 0, 60% 16%, 100% 16%, 100% 64%, 48% 64%, 48% 48%, 16% 48%, 16% 100%, 0 100%);
 }

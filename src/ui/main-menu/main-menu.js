@@ -25,17 +25,17 @@ import { sukhaSessionName } from '../effects/breathing/breath-openings.js';
 import { formatPracticeTime, readPracticeLog, summarizePractice } from '../effects/breathwork-practice-log.js';
 import { statisticsForMode } from '../../core/progression/score-statistics.js';
 import { MENU_ART_DIR, StageArt } from './stage-art.js';
+import { landingIllustration } from './landing.js';
 import { MenuLight } from './menu-light.js';
 import { STILLFALL_PUZZLES, openPuzzleIds } from '../../core/stillfall/puzzle-bank.js';
 import { installStillfallHud, readSolvedStillfall } from '../stillfall/stillfall-hud.js';
-import { odysseyMeterHtml } from '../keystone/odyssey-meter.js';
+import { chapterRoute } from './chapter-route.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import { armTwoPressQuit, canQuitDesktop } from '../desktop-quit.js';
 import { dockButtons, dockStep, firstFocusCard } from './menu-walk.js';
 
 const LAST_MODE_KEY = 'serenity.menu.lastMode';
 const ODYSSEY_PROGRESS_KEY = 'serenityBlocks_odysseyProgress';
-const WORDMARK_DIR = './assets/branding/modes/';
 const HOVER_SETTLE_MS = 50;
 
 /**
@@ -48,9 +48,9 @@ const MODES = {
     single: {
         eyebrow: 'Stack · Tempo',
         title: 'Single Player',
-        art: { file: 'single' },
+        art: { file: 'single', focus: '57% 50%' },
         wordmark: { file: 'single-player', tall: true },
-        lede: 'Every level, a little faster. Clear lines to raise the level and quicken the fall. Keep the stack low and chase your best.',
+        lede: 'Fit the falling pieces. Clear a row and watch the blocks above cascade into place.',
         action: 'Play',
     },
     infinity: {
@@ -58,7 +58,7 @@ const MODES = {
         title: 'Infinity',
         art: { file: 'infinity' },
         wordmark: { file: 'infinity' },
-        lede: 'A well one thousand rows tall. Your stack can rise far above the screen, and the run ends only at the roof. Leave few holes and chain cascades as far as one run will carry you.',
+        lede: 'Climb a thousand rows. Leave few holes and set up cascades as deep as your tower.',
         action: 'Play',
     },
     stillfall: {
@@ -66,7 +66,7 @@ const MODES = {
         title: 'Stillfall',
         wordmark: { file: 'stillfall' },
         art: { file: 'stillfall' },
-        lede: 'A structure, a few pieces and one goal. Gravity waits while you choose; then the cascade runs. Each body falls as one, and bodies never glue together.',
+        lede: 'Gravity waits for you. Place a handful of pieces to start a chain reaction.',
         action: 'Play',
     },
     'local-multiplayer': {
@@ -74,7 +74,7 @@ const MODES = {
         title: 'Local Versus',
         art: { file: 'local-versus' },
         wordmark: { file: 'local-versus', tall: true },
-        lede: 'Up to four players on one screen — keyboards, controllers or bots. Clear lines to send garbage across, and win by frags, lines, score or time: you set the rules.',
+        lede: 'Play together on one screen. Send rows across the room or team up against bots.',
         action: 'Set up a match',
     },
     'online-multiplayer': {
@@ -82,7 +82,7 @@ const MODES = {
         title: 'Online Versus',
         art: { file: 'online-versus' },
         wordmark: { file: 'online-versus', tall: true },
-        lede: 'Free-for-all lobbies for two to eight players. Create a match, browse the open ones, or drop into a game already under way.',
+        lede: 'Host a match on Steam, join a lobby or drop into a game in progress.',
         action: 'Find a match',
         unavailableNote: 'Online play runs through Steam. Start Serenity Blocks from Steam to create and join lobbies.',
     },
@@ -91,15 +91,14 @@ const MODES = {
         title: 'Serenity',
         art: { file: 'serenity' },
         wordmark: { file: 'serenity' },
-        lede: 'Nothing to play. Watch the themes drift with their music, breathe with a guide, or try a theme’s effects.',
+        lede: 'Nothing to play. Watch the worlds move to the music, breathe along or explore the effects.',
         action: 'Enter Serenity',
     },
     sukha: {
         eyebrow: 'Breathe · Guided breathwork',
         title: 'Sukha Sessions',
         wordmark: { file: 'sukha-sessions', tall: true },
-        lede: 'Nine voice-guided sessions in the breathing worlds, from the short Sukha First Breath to the strong '
-            + 'rounds of Sukha Phoenix. The Odyssey and your practice open them, one by one.',
+        lede: 'Follow a voice through nine breathing sessions. Practice and Odyssey open new worlds.',
         action: 'Choose a session',
     },
     odyssey: {
@@ -343,6 +342,7 @@ class MainMenu {
         if (!this.stage) return;
         this.stage.innerHTML = '<div class="sb-stage__panel"><div class="sb-stage__content"></div></div>';
         this.panel = this.stage.querySelector('.sb-stage__panel');
+        this.diagrams = new Map();
         this.art = new StageArt(this.panel, { isActive: () => this.isMenuActive() });
     }
 
@@ -575,7 +575,12 @@ class MainMenu {
         const apply = () => {
             if (mode === this.current) return;
             this.current = mode;
-            this.cards.forEach((card) => card.classList.toggle('is-current', card.dataset.mode === mode));
+            this.cards.forEach((card) => {
+                const current = card.dataset.mode === mode;
+                card.classList.toggle('is-current', current);
+                if (current) card.setAttribute('aria-current', 'true');
+                else card.removeAttribute('aria-current');
+            });
             this.root.dataset.current = mode;
             if (this.modal) this.modal.dataset.current = mode;
             this.light?.to(mode);
@@ -617,7 +622,7 @@ class MainMenu {
                 facts.push(['Highest level', formatNumber(stats.highestLevel || 0)]);
                 facts.push(['Games', formatNumber(stats.totalGames)]);
             } else {
-                note = 'Your first game sets the record. Find every score after that in Records.';
+                note = 'Your first game sets the score to beat.';
             }
         } else if (mode === 'infinity') {
             facts.push(['Rows', formatNumber(1000)]);
@@ -669,7 +674,7 @@ class MainMenu {
                 const chapter = this.odysseyChapter(progress);
                 if (chapter?.name) facts.push([`Chapter ${chapter.id}`, chapter.name.split(' & ')[0]]);
             }
-            if (shape) meter = this.odysseyMeter(shape, progress);
+            if (shape) meter = chapterRoute(shape.chapters, this.odysseyChapter(progress)?.id, progress ?? {});
         }
         return {
             facts, note, meter, eyebrow, action,
@@ -698,11 +703,25 @@ class MainMenu {
         return art ? { src: `${MENU_ART_DIR}${art.file}.webp`, focus: art.focus } : null;
     }
 
-    odysseyMeter(shape, progress) {
-        return odysseyMeterHtml(shape.chapters, {
-            completedIds: progress?.completedIds,
-            next: progress?.currentLevel || 1,
-        });
+    // Keep an illustrated position across a stats refresh. Detach it on
+    // mode change, so a hidden illustration never keeps animating.
+    showLanding(mode, chart) {
+        if (this.landingMode === mode && !chart) return;
+        this.landingMode = mode;
+        this.landing?.remove();
+        // The chapter registry arrives asynchronously, and the save can
+        // change between visits. Reuse only the static positions.
+        if (chart || !this.diagrams.has(mode)) {
+            const markup = chart || landingIllustration(mode);
+            const layer = markup ? document.createElement('div') : null;
+            if (layer) {
+                layer.className = chart ? 'sb-landing sb-voyage' : 'sb-landing';
+                layer.innerHTML = markup;
+            }
+            this.diagrams.set(mode, layer);
+        }
+        this.landing = this.diagrams.get(mode);
+        if (this.landing) this.panel.appendChild(this.landing);
     }
 
     renderStage() {
@@ -717,9 +736,7 @@ class MainMenu {
             facts, note, meter, eyebrow, action,
         } = this.factsFor(mode);
         const disabled = mode === 'online-multiplayer' && this.isDisabled(this.cardFor(mode));
-        const title = spec.wordmark
-            ? `<img class="sb-stage__wordmark${spec.wordmark.tall ? ' sb-stage__wordmark--tall' : ''}" src="${WORDMARK_DIR}${spec.wordmark.file}.svg" alt="${escapeHtml(spec.title)}">`
-            : escapeHtml(spec.title);
+        const title = escapeHtml(spec.title);
         const factsHtml = facts.length
             ? `<dl class="sb-stage__facts">${facts.map(([label, value]) => `<div class="sb-stage__fact"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`
             : '';
@@ -731,17 +748,17 @@ class MainMenu {
             <h2 class="sb-stage__title">${title}</h2>
             <p class="sb-stage__lede">${escapeHtml(spec.lede)}</p>
             ${factsHtml}
-            ${meter ? `<div class="sb-stage__progress">${meter}</div>` : ''}
             ${note ? `<p class="sb-stage__note">${escapeHtml(note)}</p>` : ''}
             <div class="sb-stage__actions">
                 <button type="button" class="sb-btn sb-btn--primary" data-action="play"${disabled ? ' aria-disabled="true"' : ''}
                     aria-label="${escapeHtml(`${action} — ${spec.title}`)}">
-                    <span>${escapeHtml(disabled ? 'Unavailable' : action)}</span>
+                    ${disabled ? '' : csIcon('play', 20)}<span>${escapeHtml(disabled ? 'Unavailable' : action)}</span>
                     <kbd class="sb-kbd" data-key aria-hidden="true">Enter</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">A</kbd>
                 </button>
             </div>`;
 
         this.art?.show(this.artFor(mode));
+        this.showLanding(mode, meter);
 
         // Keep focus if it sat on the old stage button.
         const previous = this.panel.querySelector('.sb-stage__content');

@@ -84,8 +84,8 @@ describe('spawnRadialWave', () => {
     it('tints the ring in the chain\'s tone, lit with cream', () => {
         fx.spawnRadialWave(8);
         const { tint } = scene.emitters[0].config;
-        expect(tint).toContain(0xffac88); // coral at 7 and up
-        expect(tint).toContain(0xfff6e9);
+        expect(tint).toContain(0xff987a); // coral at 7 and up
+        expect(tint).toContain(0xfff6dd);
     });
 
     it('warms with the chain: aqua, gold, coral, then a hot pink — never a rainbow', () => {
@@ -94,7 +94,7 @@ describe('spawnRadialWave', () => {
             new SharedEffects(s).spawnRadialWave(combo);
             return s.emitters[0].config.tint;
         };
-        expect([3, 5, 8, 12].map((combo) => toneAt(combo)[0])).toEqual([0x9ee8ed, 0xf3d28d, 0xffac88, 0xff9cab]);
+        expect([3, 5, 8, 12].map((combo) => toneAt(combo)[0])).toEqual([0x9ee8ed, 0xffcd75, 0xff987a, 0xff9cab]);
         expect(new Set(toneAt(12)).size).toBeLessThanOrEqual(3);
     });
 

@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+    afterEach, describe, expect, it, vi,
+} from 'vitest';
 import { CustomCursor, CURSOR_STATES } from '../../src/ui/components/custom-cursor.js';
 
 function classList() {
@@ -17,7 +19,9 @@ function target(kind = 'plain', cursorStyle = '') {
         nodeType: 1,
         parentElement: null,
         style: { cursor: cursorStyle },
-        getBoundingClientRect: vi.fn(() => ({ left: 100, top: 50, width: 300, height: 100 })),
+        getBoundingClientRect: vi.fn(() => ({
+            left: 100, top: 50, width: 300, height: 100,
+        })),
         closest: vi.fn((selector) => {
             if (selector.startsWith('button:disabled')) return kind === 'disabled' ? element : null;
             if (selector.startsWith('input:not(')) return kind === 'text' ? element : null;
@@ -46,19 +50,29 @@ function harness(intensity = 'standard') {
     const dataWrites = vi.fn();
     cursor.container = {
         classList: classList(),
-        dataset: new Proxy({}, { set: (object, key, value) => { dataWrites(key, value); object[key] = value; return true; } }),
+        dataset: new Proxy({}, {
+            set: (object, key, value) => { dataWrites(key, value); object[key] = value; return true; },
+        }),
     };
     cursor.cursor = { style: {} };
     cursor.motionShell = { style: {} };
-    cursor.trailCanvas = {};
+    cursor.trailCanvas = { style: {} };
     cursor.ctx = {
         clearRect: vi.fn(),
+        setTransform: vi.fn(),
+        resetTransform: vi.fn(),
         createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
-        beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(),
+        beginPath: vi.fn(),
+        arc: vi.fn(),
+        fill: vi.fn(),
     };
     cursor.mounted = true;
-    const move = (x, y, element = target()) => cursor.onPointerMove({ clientX: x, clientY: y, pointerType: 'mouse', target: element });
-    return { cursor, move, dataWrites, advance: (delta) => { now += delta; return now; } };
+    const move = (x, y, element = target()) => cursor.onPointerMove({
+        clientX: x, clientY: y, pointerType: 'mouse', target: element,
+    });
+    return {
+        cursor, move, dataWrites, advance: (delta) => { now += delta; return now; },
+    };
 }
 
 afterEach(() => {
@@ -99,11 +113,15 @@ describe('cosmic cursor tracking and effect ownership', () => {
     it('places click particles at the actual click before any following effect frame', () => {
         const h = harness();
         h.move(80, 90);
-        h.cursor.onPointerDown({ clientX: 300, clientY: 210, pointerType: 'mouse', target: target('button') });
+        h.cursor.onPointerDown({
+            clientX: 300, clientY: 210, pointerType: 'mouse', target: target('button'),
+        });
         expect(h.cursor.pos).toEqual({ x: 300, y: 210 });
         expect(h.cursor.burstParticles).toHaveLength(8);
         expect(h.cursor.burstParticles.every((particle) => particle.x === 300 && particle.y === 210)).toBe(true);
-        h.cursor.onPointerUp({ clientX: 310, clientY: 220, pointerType: 'mouse', target: target('button') });
+        h.cursor.onPointerUp({
+            clientX: 310, clientY: 220, pointerType: 'mouse', target: target('button'),
+        });
         expect(h.cursor.pos).toEqual({ x: 310, y: 220 });
         expect(h.cursor.pointerDown).toBe(false);
     });
@@ -127,6 +145,27 @@ describe('cosmic cursor tracking and effect ownership', () => {
         const clearCount = h.cursor.ctx.clearRect.mock.calls.length;
         h.cursor.updateTrail(120);
         expect(h.cursor.ctx.clearRect).toHaveBeenCalledTimes(clearCount);
+    });
+
+    it('keeps distant particles in the wake without scaling or moving the actual pointer', () => {
+        const { cursor, move } = harness();
+        move(3740, 1780);
+        cursor.trailPoints = [{ x: 100, y: 120, life: 0.3 }];
+        cursor.burstParticles = [{
+            x: 25, y: 149, vx: -1, vy: -2, life: 1, decay: 0.04, radius: 3,
+        }];
+        cursor.updateMotion();
+        cursor.updateTrail(16.667);
+        const [scale, , , , left, top] = cursor.ctx.setTransform.mock.calls[0];
+        const [, , width, height] = cursor.ctx.clearRect.mock.calls[0];
+        expect(width).toBeLessThan(512);
+        for (const point of [...cursor.trailPoints, ...cursor.burstParticles]) {
+            expect(point.x * scale + left).toBeGreaterThan(0);
+            expect(point.x * scale + left).toBeLessThan(width);
+            expect(point.y * scale + top).toBeGreaterThan(0);
+            expect(point.y * scale + top).toBeLessThan(height);
+        }
+        expect(cursor.cursor.style.transform).toBe('translate3d(3740px, 1780px, 0)');
     });
 
     it('does not repeat presentation writes during same-state movement', () => {
@@ -192,7 +231,9 @@ describe('cosmic cursor tracking and effect ownership', () => {
         expect(h.cursor.renderState).toBe(CURSOR_STATES.DISABLED);
         h.move(120, 130, target('plain', 'grabbing'));
         expect(h.cursor.renderState).toBe(CURSOR_STATES.GRABBING);
-        h.cursor.onPointerMove({ clientX: 600, clientY: 700, pointerType: 'touch', target: target() });
+        h.cursor.onPointerMove({
+            clientX: 600, clientY: 700, pointerType: 'touch', target: target(),
+        });
         expect(h.cursor.pos).toEqual({ x: 120, y: 130 });
         h.cursor.onPointerLeaveWindow();
         expect(h.cursor.shouldRender()).toBe(false);

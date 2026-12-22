@@ -123,6 +123,9 @@ const INTENSITY_CONFIG = Object.freeze({
     },
 });
 
+// The beam and pointer are DOM elements. Only the soft, short-lived wake needs a canvas.
+const TRAIL_SIZE = 384;
+const TRAIL_PAD = 32; // larger than the most intense glow
 export const CURSOR_IDLE_FADE_DELAY_MS = 1200;
 
 function isElement(value) {
@@ -275,6 +278,7 @@ export class CustomCursor {
         this.motionShell = null;
         this.cursorTransform = null;
         this.motionShellTransform = null;
+        this.trailTransform = null;
         this.trailCanvas = null;
         this.ctx = null;
         this.abortController = null;
@@ -388,6 +392,7 @@ export class CustomCursor {
         this.container = null;
         this.cursor = null;
         this.motionShell = null;
+        this.trailTransform = null;
         this.trailCanvas = null;
         this.ctx = null;
         document.body.classList.remove('custom-cursor-active');
@@ -425,8 +430,10 @@ export class CustomCursor {
         this.container.appendChild(this.cursor);
         document.body.appendChild(this.container);
 
-        this.updateCanvasSize();
-        this.ctx = this.trailCanvas.getContext('2d');
+        this.trailCanvas.width = TRAIL_SIZE;
+        this.trailCanvas.height = TRAIL_SIZE;
+        // A small software surface avoids a new GPU blend pipeline on the first click.
+        this.ctx = this.trailCanvas.getContext('2d', { willReadFrequently: true });
         if (this.ctx) {
             this.ctx.globalCompositeOperation = 'screen';
         }
@@ -446,7 +453,6 @@ export class CustomCursor {
                 this.onPointerLeaveWindow();
             }
         }, { signal, passive: true });
-        window.addEventListener('resize', () => this.updateCanvasSize(), { signal, passive: true });
         window.addEventListener('blur', () => this.onPointerLeaveWindow(), { signal, passive: true });
         window.addEventListener('modalShown', () => this.refreshModalState(), { signal, passive: true });
         window.addEventListener('modalHidden', () => this.refreshModalState(), { signal, passive: true });
@@ -795,23 +801,30 @@ export class CustomCursor {
         if (this.container.dataset[key] !== value) this.container.dataset[key] = value;
     }
 
-    updateCanvasSize() {
-        if (!this.trailCanvas) return;
-        // The trail is a soft blurry glow, so it does NOT need device-pixel supersampling. Cap the
-        // backing store at 1x (was min(dpr, 2)): on a high-DPI display that's a ~4x cut to the
-        // fullscreen canvas that gets clearRect + redrawn + composited EVERY frame — reclaiming
-        // frame-budget headroom in every mode (the frame-tail investigation's open fix #7). The
-        // change is imperceptible for a radial glow and never touches the crisp cursor element.
-        const ratio = Math.min(window.devicePixelRatio || 1, 1);
-        this.trailCanvas.width = Math.floor(window.innerWidth * ratio);
-        this.trailCanvas.height = Math.floor(window.innerHeight * ratio);
-        this.trailCanvas.style.width = `${window.innerWidth}px`;
-        this.trailCanvas.style.height = `${window.innerHeight}px`;
-        this.ctx = this.trailCanvas.getContext('2d');
-        if (this.ctx) {
-            this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-            this.ctx.globalCompositeOperation = 'screen';
+    /** Keep every live point inside one small surface, even on a fast sweep across a 4K screen. */
+    placeTrail(step) {
+        let left = this.pos.x;
+        let right = left;
+        let top = this.pos.y;
+        let bottom = top;
+        const include = (x, y) => {
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+        };
+        for (const point of this.trailPoints) include(point.x, point.y);
+        for (const p of this.burstParticles) include(p.x + p.vx * step, p.y + p.vy * step);
+        const scale = Math.max(1, (Math.max(right - left, bottom - top) + 2 * TRAIL_PAD) / TRAIL_SIZE);
+        const x = Math.floor(left - TRAIL_PAD);
+        const y = Math.floor(top - TRAIL_PAD);
+        const transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+        if (this.trailTransform !== transform) {
+            this.trailCanvas.style.transform = transform;
+            this.trailTransform = transform;
         }
+        // Invert the element transform. The drawing code retains exact viewport coordinates.
+        this.ctx.setTransform(1 / scale, 0, 0, 1 / scale, -x / scale, -y / scale);
     }
 
     spawnBurstParticles(count) {
@@ -839,13 +852,18 @@ export class CustomCursor {
         this.lastMotionPosition.y = this.pos.y;
     }
 
+    clearTrail() {
+        this.ctx.resetTransform();
+        this.ctx.clearRect(0, 0, TRAIL_SIZE, TRAIL_SIZE);
+    }
+
     updateTrail(deltaMs) {
         if (!this.ctx || !this.trailCanvas) return;
 
         const moving = this.velocity.x !== 0 || this.velocity.y !== 0;
         const emitPoint = moving && !this.isPointerInactive();
         if (!this.shouldRender()) {
-            if (this.trailPainted) this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+            if (this.trailPainted) this.clearTrail();
             this.trailPoints.length = 0;
             this.burstParticles.length = 0;
             this.trailPainted = false;
@@ -860,7 +878,7 @@ export class CustomCursor {
         const reducedMotion = this.prefersReducedMotion;
         const trailLifeDecay = reducedMotion ? 0.13 : 0.085;
 
-        this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        this.clearTrail();
         const speed = Math.hypot(this.velocity.x, this.velocity.y);
         const trailBudget = reducedMotion
             ? Math.max(5, Math.floor(intensity.trailPoints * 0.45))
@@ -887,6 +905,7 @@ export class CustomCursor {
             }
         }
 
+        this.placeTrail(deltaMs / 16.667);
         this.trailPoints.forEach((point, index) => {
             const progress = (index + 1) / Math.max(1, this.trailPoints.length);
             const radius = intensity.trailRadius * (0.24 + (progress * 0.76));

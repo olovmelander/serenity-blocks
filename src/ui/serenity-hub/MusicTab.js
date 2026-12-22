@@ -7,6 +7,8 @@
  * the same way, as the Themes tab's cards).
  */
 
+import { landscape } from './hub-scenes.js';
+import { paintTide, soundTide } from './hub-score.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import { THEME_MUSIC_CATALOG, getThemeForMusic } from '../../core/progression/theme-music-catalog.js';
 import { MusicCollectionView } from './MusicCollectionView.js';
@@ -80,7 +82,8 @@ export class MusicTab {
         const muted = Boolean(this.soundManager.isMuted);
         // Now playing (play / pause is the tab's one primary action), volume, the playlist.
         container.innerHTML = `
-            <div class="music-tab">
+            <div class="music-tab hub-composition">
+                <div class="hub-lead music-lead">
                 <section class="now-playing-section" aria-labelledby="music-now-playing-label">
                     <div class="now-playing-card">
                         <div class="album-art" aria-hidden="true">
@@ -93,7 +96,7 @@ export class MusicTab {
                                 <p class="sb-eyebrow" id="music-now-playing-label">Now playing</p>
                                 <h3 class="track-title" id="current-track-title">
                                     ${escapeHtml(this.getCurrentSongName())}</h3>
-                                <p class="track-meta" id="current-track-meta">${escapeHtml(this.getTrackMeta())}</p>
+                                <p class="track-meta" role="status" id="current-track-meta">${escapeHtml(this.getTrackMeta())}</p>
                             </div>
 
                             <div class="playback-controls-section">
@@ -102,6 +105,7 @@ export class MusicTab {
                                     <div class="progress-bar-container" role="slider" tabindex="0"
                                         aria-label="Position in track" aria-valuemin="0" aria-valuemax="0"
                                         aria-valuenow="0" aria-valuetext="0:00">
+                                        ${soundTide()}
                                         <div class="progress-bar">
                                             <div class="progress-fill" id="progress-fill"></div>
                                             <div class="progress-handle" id="progress-handle"></div>
@@ -168,13 +172,21 @@ export class MusicTab {
                     </div>
                 </section>
 
-                <section class="playlist-section" aria-labelledby="music-playlist-title">
+                </div>
+                <section class="playlist-section hub-library" aria-labelledby="music-playlist-title">
                     <div class="playlist-header">
                         <h3 id="music-playlist-title">${this.collectionView ? 'Your soundtrack' : 'Playlist'}</h3>
                         <span class="track-count">${this.collectionView?.countLabel()
         || `${this.songs.length} tracks`}</span>
                     </div>
                     ${this.collectionView?.renderIntro() || ''}
+                    <div class="themes-search-wrap song-search" role="search">
+                        ${csIcon('search', 20, 'search-icon')}
+                        <input type="search" class="themes-search-input" id="music-search-input"
+                            aria-label="Search tracks" placeholder="Search tracks  /" aria-keyshortcuts="/"
+                            autocomplete="off" spellcheck="false">
+                    </div>
+                    <p class="no-songs" role="status" hidden>No tracks match your search.</p>
                     <div class="playlist-container" id="playlist-container">
                         ${this.renderPlaylist()}
                     </div>
@@ -198,6 +210,7 @@ export class MusicTab {
             'current-track-title', 'current-track-meta', 'current-time', 'total-time', 'progress-fill',
             'progress-handle',
         ].forEach((id) => this.getNode(id));
+        this.nodes.bands = this.container?.querySelectorAll?.('[data-band]');
         this.nodes.albumArt = this.container?.querySelector('.album-art');
         this.nodes.albumPicture = this.container?.querySelector('.album-art__pic');
         this.updateNowPlayingArt();
@@ -284,10 +297,10 @@ export class MusicTab {
         if (this.collectionView) {
             const state = this.collectionView.state(trackKey);
             if (state.themeId) {
-                if (state.developmentAccess) return `${state.themeName} · Development access`;
-                return state.owned
-                    ? `${state.themeName} · ${state.isNew ? 'New in your collection' : 'Collected'}`
-                    : 'Playing in Odyssey · Not collected yet';
+                // The recording and the world share their title. Only the receipt goes below it.
+                if (state.developmentAccess) return 'Development access';
+                if (!state.owned) return 'Playing in Odyssey · Not collected yet';
+                return state.isNew ? 'New in your collection' : 'In your collection';
             }
         }
         const sorted = [...this.songs].sort((a, b) => a.name.localeCompare(b.name));
@@ -380,6 +393,18 @@ export class MusicTab {
             this.listen(progressBar, 'keydown', (e) => this.seekByKey(e));
         }
 
+        const search = this.getNode('music-search-input');
+        this.listen(search, 'input', () => {
+            if (this.collectionView?.inspectedTrack) {
+                this.collectionView.closeDetails();
+                search.focus({ preventScroll: true });
+            }
+            this.filterSongs();
+        });
+        this.listen(search, 'keydown', (event) => {
+            if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
+        });
+
         // Playlist items
         this.listen(this.container, 'click', (event) => {
             const { target } = event;
@@ -403,8 +428,27 @@ export class MusicTab {
         else this.soundManager.setSFXVolume(volume);
     }
 
+    filterSongs() {
+        const input = this.getNode('music-search-input');
+        if (typeof input?.value !== 'string') return;
+        const query = input.value.trim().toLowerCase();
+        let count = 0;
+        this.container.querySelectorAll('.playlist-item').forEach((row) => {
+            const match = row.querySelector('.playlist-item-title').textContent.toLowerCase().includes(query);
+            if (row.hidden !== !match) row.hidden = !match;
+            if (match) count += 1;
+        });
+        this.container.querySelector('.no-songs').hidden = count > 0;
+    }
+
     closeCollectionDetails() {
-        return this.collectionView?.closeDetails() || false;
+        if (this.collectionView?.closeDetails()) return true;
+        const input = this.getNode('music-search-input');
+        if (!input?.value) return false;
+        input.value = '';
+        this.filterSongs();
+        input.focus();
+        return true;
     }
 
     scheduleSync() {
@@ -448,14 +492,24 @@ export class MusicTab {
      */
     nextTrack() {
         this.soundManager.nextTrack();
-        // Update UI after a short delay to ensure soundManager has updated
+        this.syncWithAudioState();
         this.scheduleSync();
     }
 
-    /**
-     * Selects and plays a specific track
-     * @param {string} trackKey - Track key to play
-     */
+    /** Reveal the recording without interrupting the current song. */
+    revealSong(trackKey) {
+        this.collectionView?.closeDetails();
+        const search = this.getNode('music-search-input');
+        if (search?.value) {
+            search.value = '';
+            this.filterSongs();
+        }
+        const row = Array.from(this.container.querySelectorAll('.playlist-item'))
+            .find((item) => item.dataset.track === trackKey);
+        row?.focus({ preventScroll: true });
+        row?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
+
     selectTrack(trackKey) {
         if (this.collectionView && !this.collectionView.state(trackKey).owned) {
             this.collectionView.showDetails(trackKey);
@@ -517,7 +571,8 @@ export class MusicTab {
         const progressBar = e.currentTarget;
         const rect = progressBar.getBoundingClientRect();
         const clickX = e.clientX - rect.left;
-        const percentage = clickX / rect.width;
+        if (rect.width <= 0 || !Number.isFinite(audioElement.duration) || audioElement.duration <= 0) return;
+        const percentage = Math.min(1, Math.max(0, clickX / rect.width));
 
         audioElement.currentTime = percentage * audioElement.duration;
         this.updateProgressBar();
@@ -548,7 +603,11 @@ export class MusicTab {
         if (titleElement) {
             this.setLabel(titleElement, this.getCurrentSongName(this.audibleSong || this.currentSong));
         }
-        this.setLabel(this.getNode('current-track-meta'), this.getTrackMeta());
+        // Selection changes before a decode or crossfade finishes. Leave the cover and
+        // title on the audible track, but acknowledge the requested one immediately.
+        const pending = this.audibleSong && this.currentSong && this.currentSong !== this.audibleSong;
+        const meta = pending ? `Selected · ${this.getCurrentSongName(this.currentSong)}` : this.getTrackMeta();
+        this.setLabel(this.getNode('current-track-meta'), meta);
         this.updateNowPlayingArt();
     }
 
@@ -559,6 +618,7 @@ export class MusicTab {
         const trackKey = this.audibleSong || this.currentSong;
         if (albumPicture.dataset.track === trackKey) return;
         albumPicture.dataset.track = trackKey || '';
+        this.hub?.scenery?.remember('music', landscape(getThemeForMusic(trackKey)));
         const art = this.getTrackArt(trackKey);
         albumPicture.style.backgroundImage = art ? `url('${art}')` : '';
         albumArt.classList.toggle('has-art', Boolean(art));
@@ -593,6 +653,7 @@ export class MusicTab {
         const playPauseBtn = this.getNode('play-pause');
         if (playPauseBtn && this.lastPlaying !== isPlaying) {
             this.lastPlaying = isPlaying;
+            this.setLabel(this.getNode('music-now-playing-label'), isPlaying ? 'Now playing' : 'Paused');
             const icon = playPauseBtn.querySelector('.control-icon');
             if (icon) icon.innerHTML = csIcon(isPlaying ? 'pause' : 'play', 22);
             playPauseBtn.setAttribute?.('aria-label', isPlaying ? 'Pause' : 'Play');
@@ -618,10 +679,14 @@ export class MusicTab {
      * Starts tracking playback progress
      */
     setActive(active) {
+        if (this.active && active && !this.destroyed) return;
         this.active = Boolean(active) && !this.destroyed;
         if (this.active) {
             this.collectionView?.activate();
-            this.progressWidth = this.nodes.progressBar?.clientWidth || this.progressWidth || 0;
+            // ResizeObserver supplies the initial measurement before paint as well as future resizes.
+            if (!this.resizeObserver) {
+                this.progressWidth = this.nodes.progressBar?.clientWidth || this.progressWidth || 0;
+            }
             this.lastProgress = null;
             this.syncWithAudioState();
             this.syncVolumeControls();
@@ -677,6 +742,7 @@ export class MusicTab {
             this.stopProgressTracking();
             return;
         }
+        if (!audioElement.paused && !audioElement.ended) paintTide(this.nodes.bands, this.soundManager);
         const { duration } = audioElement;
         const loaded = Number.isFinite(duration) && duration > 0;
         const currentTime = Number.isFinite(audioElement.currentTime) ? audioElement.currentTime : 0;
@@ -789,6 +855,7 @@ export class MusicTab {
             this.currentSong = this.soundManager.musicTrack;
             if (this.active) {
                 this.updatePlaylist();
+                this.updateNowPlaying();
                 this.syncWithAudioState();
             }
         };
@@ -849,7 +916,8 @@ export class MusicTab {
 
         // Selected track is UI state; audible track is derived from the audio source.
         const selectedTrack = this.soundManager.musicTrack;
-        if (selectedTrack && selectedTrack !== this.currentSong) {
+        const selectionChanged = selectedTrack && selectedTrack !== this.currentSong;
+        if (selectionChanged) {
             this.currentSong = selectedTrack;
             this.updatePlaylist();
         }
@@ -858,8 +926,8 @@ export class MusicTab {
         if (audibleTrack && audibleTrack !== this.audibleSong) {
             this.audibleSong = audibleTrack;
             this.updateNowPlaying();
-        } else if (!this.audibleSong) {
-            this.audibleSong = selectedTrack;
+        } else if (!this.audibleSong || selectionChanged) {
+            this.audibleSong = audibleTrack;
             this.updateNowPlaying();
         }
 

@@ -1,7 +1,7 @@
 /**
  * Startup warm helpers (app boot, 2026-08-21) — extracted from main.js so the boot
  * choreography can grow without the god-file (plan §3d line ceiling) growing with it.
- * Both helpers are inert outside a browser and never throw into the boot path.
+ * These helpers are inert outside a browser and never throw into the boot path.
  */
 import { performanceMonitor } from './performance-monitor.js';
 
@@ -71,4 +71,49 @@ export async function deferThemeWarmWhileOdysseyLoads(gameModeManager, maxWaitMs
         // eslint-disable-next-line no-await-in-loop
         await new Promise((resolve) => { setTimeout(resolve, 500); });
     }
+}
+
+// The first idle slot after the usable menu frame. A click during the import shares
+// the same instance and takes priority. Never build the shelf after a mode switch.
+export async function prepareMenuHub(app, doc = document) {
+    const onMenu = () => !app.isCleaningUp && doc.body.classList.contains('start-modal-open');
+    if (!onMenu()) return;
+    const hub = await app.initializeGlobalSerenityHub();
+    if (onMenu() && !hub?.isOpen) hub?.prepareWorlds();
+}
+
+/**
+ * A skipped intro can put the first GPU pipeline build right on top of a Hub visit.
+ * Leave the selected world pending and resume once, after the player returns to the
+ * menu. A mode entered from the Hub owns its own loading cover.
+ */
+export async function warmOutsideHub(app, events = window) {
+    if (app.isCleaningUp) return;
+    // The timer can fire between a quick close and reopen, before we have a listener.
+    const quietMs = 1800;
+    const hub = app.serenityHub;
+    const remaining = hub?.lastClosedAt == null ? 0 : quietMs - (performance.now() - hub.lastClosedAt);
+    if (!hub?.isOpen && remaining <= 0) {
+        await app.warmInitialThemeForFirstEntry();
+        return;
+    }
+
+    let timer;
+    function dispose() {
+        clearTimeout(timer);
+        events.removeEventListener('serenityHubVisibilityChange', onVisibility);
+    }
+    function resume() {
+        if (app.serenityHub?.isOpen) return;
+        dispose();
+        if (app.isCleaningUp || app.gameModeManager?.getCurrentModeId?.()) return;
+        app.warmInitialThemeForFirstEntry();
+    }
+    function onVisibility(event) {
+        clearTimeout(timer);
+        if (!event.detail?.visible) timer = setTimeout(resume, quietMs);
+    }
+    events.addEventListener('serenityHubVisibilityChange', onVisibility);
+    app.cleanupHandlers.push(dispose);
+    if (!hub?.isOpen) timer = setTimeout(resume, remaining);
 }

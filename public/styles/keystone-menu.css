@@ -1,19 +1,4 @@
-/* =================================================================================
- * KEYSTONE — main menu (#start-modal) and the game-wide corner tiles
- * ---------------------------------------------------------------------------------
- * Replaces menu-aaa.css. The modes are a list grouped by the tagline's verbs
- * (Stack · Breathe · Ascend); the stage beside them describes the current mode and
- * holds its one primary action; the dock names every secondary destination.
- * Behaviour: src/ui/main-menu/main-menu.js. Record: docs/MENU_UI_OVERHAUL_2026-10.md.
- *
- * No backdrop-filter anywhere here: the menu floats over the live intro scene
- * (docs/CORE_UI_PERFORMANCE_FIXES_2026-10.md, scripts/windows-menu-visual-validation).
- * ============================================================================== */
-
-/* ---- One logo: the DOM wordmark is the menu's identity on every platform -------
- * The intro title flies into this slot (intro-menu-wordmark-handoff.js targets
- * `.main-menu-logo img` when the shrunken intro title is not displayed), exactly the
- * path packaged Electron builds already take. */
+/* Keystone. The real DOM logo is also the destination of the intro handoff. */
 body.start-modal-open .intro-title-container.shrink-to-logo {
     display: none !important;
 }
@@ -22,46 +7,17 @@ body.start-modal-open #start-modal .main-menu-logo {
     display: block !important;
 }
 
-/* ---- Menu root -------------------------------------------------------------------- */
-/* The widest the menu lays out: its 1080p composition. A wider screen (ultrawide, or QHD
- * and up) centres that frame, so the stage stays beside the list instead of drifting
- * into the middle of the extra width; the scene fills the margins. The wide-screen
- * block under Responsive starts one pixel past this width. */
-:root {
-    --sb-menu-max: 1920px;
-}
-
-#start-modal.modal.game-mode-selection {
-    display: block;
-    background: transparent;
-    overflow: hidden;
-    pointer-events: none;
-}
-
-/* Legibility: a left scrim under the list and a floor under the dock. The mode's own light
-   lies beneath it (.sb-menu-light). */
-#start-modal.game-mode-selection::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-        linear-gradient(90deg, rgba(7, 6, 22, 0.66) 0%, rgba(7, 6, 22, 0.28) 34%, rgba(7, 6, 22, 0) 58%),
-        linear-gradient(0deg, rgba(7, 6, 22, 0.55) 0%, rgba(7, 6, 22, 0) 22%);
-}
-
-/* ---- The page's light: the current mode lends it (main-menu.js, MenuLight) -------------
- * The way a chapter tints the Odyssey navigator's sky: a soft glow around the stage, a
- * wash from the top corner and a floor of light under the stage, in the mode's hue. Two
- * layers hand the light over (opacity only), so a change of mode cross-fades instead of
- * switching; at rest they cost nothing. Gradients only, no blur; above the intro world,
- * which shows through, and beneath the legibility scrim. */
 #start-modal .sb-menu-light {
     position: absolute;
     inset: 0;
     z-index: -1;
     overflow: hidden;
     pointer-events: none;
+}
+
+/* Only displays wider than the composition have visible side margins. */
+@media (max-width: 120em) {
+    #start-modal .sb-menu-light { display: none; }
 }
 
 #start-modal .sb-menu-light__layer {
@@ -91,27 +47,6 @@ body.start-modal-open #start-modal .main-menu-logo {
 #start-modal .sb-menu-light__layer:is([data-light='serenity'], [data-light='sukha']) { --sb-light-rgb: var(--sb-mint-rgb); }
 #start-modal .sb-menu-light__layer[data-light='odyssey'] { --sb-light-rgb: var(--sb-gold-rgb); }
 
-#start-modal .sb-menu {
-    --sb-pad-x: clamp(24px, 5vw, 88px);
-    position: relative;
-    display: grid;
-    /* In rem, with the breakpoints in em: larger text widens the list (and switches to the
-       stacked layout sooner) instead of cutting "Online Versus" to "Onli…". 280-380 px at 16 px. */
-    grid-template-columns: minmax(17.5rem, 23.75rem) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    column-gap: clamp(28px, 6vw, 112px);
-    width: 100%;
-    max-width: var(--sb-menu-max);
-    height: 100%;
-    min-height: 100%;
-    margin-inline: auto;
-    padding: clamp(22px, 4.6vh, 50px) var(--sb-pad-x) clamp(16px, 3vh, 30px);
-    box-sizing: border-box;
-    color: var(--sb-text);
-    font-family: var(--sb-font-text);
-    pointer-events: none;
-}
-
 /* Per-mode hue, shared by the list item, the stage and the aura. */
 #start-modal [data-mode='single'],
 #start-modal .sb-menu[data-current='single'] { --sb-mode-rgb: var(--sb-aqua-rgb); --sb-mode: var(--sb-aqua); }
@@ -132,663 +67,11 @@ body.start-modal-open #start-modal .main-menu-logo {
 #start-modal .sb-menu[data-current='odyssey'] { --sb-mode-rgb: var(--sb-gold-rgb); --sb-mode: var(--sb-gold); }
 
 /* ---- Brand ------------------------------------------------------------------------ */
-#start-modal .sb-menu__brand {
-    grid-column: 1;
-    grid-row: 1;
-    align-self: start;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    pointer-events: none;
-}
-
-#start-modal .main-menu-logo {
-    position: relative;
-    margin: 0;
-    padding: 0;
-    font-size: 0;
-    line-height: 0;
-    text-align: left;
-    background: none;
-    text-shadow: none;
-    filter: none;
-    animation: sb-rise-in 0.7s var(--sb-ease-lock) both;
-}
-
-#start-modal .main-menu-logo::after {
-    content: none;
-}
-
-#start-modal .main-menu-logo img {
-    display: block;
-    width: clamp(168px, 17vw, 252px);
-    height: auto;
-    margin: 0;
-    transform-origin: left center;
-    /* Same pulse name as the intro title so the handoff hands its phase over. */
-    animation: sb-wordmark-pulse var(--sb-logo-pulse-duration) ease-in-out infinite;
-}
-
-#start-modal .sb-menu__tagline {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 0;
-    padding-left: 2px;
-    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
-    letter-spacing: 0.38em;
-    text-transform: uppercase;
-    color: var(--sb-text-faint);
-    animation: sb-fade-in 0.9s ease-out 0.35s both;
-}
-
-#start-modal .sb-menu__tagline i {
-    width: 4px;
-    height: 4px;
-    border-radius: 1px;
-    background: currentColor;
-    opacity: 0.7;
-}
-
-/* ---- Mode list ----------------------------------------------------------------------- */
-#start-modal .game-mode-cards-container.sb-modes {
-    grid-column: 1;
-    grid-row: 2;
-    align-self: center;
-    display: flex;
-    flex-direction: column;
-    gap: clamp(10px, 2.2vh, 22px);
-    width: 100%;
-    max-width: none;
-    margin: 0;
-    padding: clamp(16px, 3vh, 28px) 0;
-    perspective: none;
-    pointer-events: auto;
-    animation: none;
-}
-
-#start-modal .sb-modes__group {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-#start-modal .sb-modes__label {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    margin: 0 0 6px 16px;
-    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
-    letter-spacing: 0.32em;
-    text-transform: uppercase;
-    color: var(--sb-text-faint);
-}
-
-#start-modal .sb-modes__label::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: linear-gradient(90deg, var(--sb-line-strong), transparent);
-}
-
-#start-modal .game-mode-card {
-    position: relative;
-    display: grid;
-    grid-template-columns: 26px minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 14px;
-    min-height: 46px;
-    padding: 9px 16px;
-    border-radius: var(--sb-r-md);
-    border: 1px solid transparent;
-    background: transparent;
-    box-shadow: none;
-    color: var(--sb-text-muted);
-    cursor: pointer;
-    overflow: visible;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    transform: none !important;
-    transition:
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock),
-        color var(--sb-dur-2) var(--sb-ease-lock);
-    animation: sb-rise-in 0.55s var(--sb-ease-lock) both;
-}
-
-/* Stagger the entrance down the list. */
-#start-modal .sb-modes__group:nth-of-type(1) .game-mode-card:nth-of-type(1) { animation-delay: 0.04s; }
-#start-modal .sb-modes__group:nth-of-type(1) .game-mode-card:nth-of-type(2) { animation-delay: 0.08s; }
-#start-modal .sb-modes__group:nth-of-type(1) .game-mode-card:nth-of-type(3) { animation-delay: 0.12s; }
-#start-modal .sb-modes__group:nth-of-type(1) .game-mode-card:nth-of-type(4) { animation-delay: 0.16s; }
-#start-modal .sb-modes__group:nth-of-type(2) .game-mode-card:nth-of-type(1) { animation-delay: 0.22s; }
-#start-modal .sb-modes__group:nth-of-type(2) .game-mode-card:nth-of-type(2) { animation-delay: 0.26s; }
-#start-modal .sb-modes__group:nth-of-type(3) .game-mode-card:nth-of-type(1) { animation-delay: 0.32s; }
-
-#start-modal .mode-card-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 26px;
-    height: 26px;
-    margin: 0;
-    color: var(--sb-mode);
-    opacity: 0.72;
-    filter: none;
-    animation: none;
-    transform: none;
-    transition: opacity var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#start-modal .mode-card-icon svg {
-    width: 24px;
-    height: 24px;
-    stroke: currentColor;
-    filter: none;
-    transform: none;
-    transition: none;
-}
-
-#start-modal .mode-card-title {
-    margin: 0;
-    font: 600 var(--sb-fs-heading) / 1.15 var(--sb-font-display);
-    letter-spacing: 0.005em;
-    text-transform: none;
-    text-align: left;
-    color: inherit;
-    background: none;
-    -webkit-background-clip: border-box;
-    background-clip: border-box;
-    -webkit-text-fill-color: currentColor;
-    text-shadow: none;
-    transform: none;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-/* Desktop: the stage carries the description; keep it for assistive tech. */
-#start-modal .mode-card-desc {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-}
-
-/* A resting pointer only lifts the text; the current item carries the full state. */
-#start-modal .game-mode-card:hover {
-    color: var(--sb-text);
-    background: rgba(var(--sb-mode-rgb), 0.06);
-}
-
-/* Current = hovered, focused, or last chosen (main-menu.js sets .is-current). */
-#start-modal .game-mode-card.is-current,
-#start-modal .game-mode-card:focus-visible,
-#start-modal .game-mode-card.gamepad-focused {
-    color: var(--sb-text);
-    border-color: rgba(var(--sb-mode-rgb), 0.3);
-    background:
-        radial-gradient(160px circle at calc(50% + var(--spotlight-x, 0px)) calc(50% + var(--spotlight-y, 0px)), rgba(var(--sb-mode-rgb), 0.12), transparent 70%),
-        linear-gradient(90deg, rgba(var(--sb-mode-rgb), 0.17) 0%, rgba(var(--sb-mode-rgb), 0.04) 70%, rgba(var(--sb-mode-rgb), 0) 100%);
-    box-shadow: none;
-    transform: none !important;
-}
-
-#start-modal .game-mode-card.is-current .mode-card-icon,
-#start-modal .game-mode-card:hover .mode-card-icon,
-#start-modal .game-mode-card:focus-visible .mode-card-icon {
-    opacity: 1;
-}
-
-#start-modal .game-mode-card:focus-visible,
-#start-modal .game-mode-card.gamepad-focused {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 3px;
-}
-
-#start-modal .game-mode-card:active {
-    background: rgba(var(--sb-mode-rgb), 0.22);
-}
-
-/* Steam-gated online: calm and explicit, never silent. */
-#start-modal .game-mode-card.steam-disabled {
-    opacity: 1;
-    filter: none;
-    cursor: default;
-    color: var(--sb-text-faint);
-    box-shadow: none;
-}
-
-#start-modal .game-mode-card.steam-disabled .mode-card-icon {
-    opacity: 0.4;
-}
-
-#start-modal .game-mode-card.steam-disabled::after {
-    content: attr(data-disabled-label);
-    position: static;
-    grid-column: 3;
-    padding: 5px 7px;
-    border-radius: var(--sb-r-xs);
-    border: 1px solid var(--sb-line-strong);
-    background: transparent;
-    color: var(--sb-text-faint);
-    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    white-space: nowrap;
-}
-
-#start-modal .game-mode-card.steam-disabled:hover,
-#start-modal .game-mode-card.steam-disabled.is-current {
-    color: var(--sb-text-muted);
-    border-color: var(--sb-line);
-    background: rgba(var(--sb-cream-rgb), 0.03);
-}
-
-/* ---- Stage ---------------------------------------------------------------------------- */
-#start-modal .sb-stage {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    align-self: center;
-    justify-self: center;
-    position: relative;
-    width: min(720px, 100%);
-    margin-top: clamp(8px, 4vh, 48px);
-    pointer-events: auto;
-}
-
-#start-modal .sb-stage:empty {
-    display: none;
-}
-
-#start-modal .sb-stage__panel {
-    /* The picture across the top, and how far the eyebrow and wordmark rise into its fade. */
-    --sb-art-h: clamp(176px, 31vh, 300px);
-    --sb-art-rise: clamp(54px, 7.4vh, 70px);
-    /* Room under the picture for the longest copy (Sukha Sessions with its note). */
-    --sb-copy-min: clamp(394px, 57vh, 448px);
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    /* One height for every mode, so the panel never jumps and Play stays put. */
-    min-height: calc(var(--sb-art-h) - var(--sb-art-rise) + var(--sb-copy-min));
-    padding: calc(var(--sb-art-h) - var(--sb-art-rise)) clamp(26px, 3vw, 42px) clamp(26px, 4vh, 36px);
-    overflow: hidden;
-    border-radius: var(--sb-r-xl);
-    border: 1px solid var(--sb-line);
-    background:
-        radial-gradient(90% 70% at 100% 0%, rgba(var(--sb-mode-rgb), 0.13), transparent 62%),
-        linear-gradient(180deg, rgba(27, 23, 60, 0.88) 0%, rgba(12, 10, 30, 0.93) 100%);
-    box-shadow: inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.07);
-    transition: background 0.5s var(--sb-ease-breathe);
-}
-
-#start-modal .sb-stage__content {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    animation: sb-stage-swap 0.42s var(--sb-ease-lock) both;
-}
-
-@keyframes sb-stage-swap {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: none; }
-}
-
-/* ---- Stage art: the mode, captured from the game (src/ui/main-menu/stage-art.js) ----
- * The layer keeps the mode's hue glow under the picture, so a picture still loading (or
- * missing) leaves an intentional panel. The mask fades it into the night glass; the
- * panel's rounded corners clip it (overflow: hidden). */
-#start-modal .sb-stage__art {
-    position: absolute;
-    inset: 0 0 auto;
-    height: var(--sb-art-h);
-    background:
-        radial-gradient(70% 90% at 72% 30%, rgba(var(--sb-mode-rgb), 0.2), transparent 72%);
-    -webkit-mask: linear-gradient(180deg, #000 0%, #000 46%, rgba(0, 0, 0, 0.55) 72%, rgba(0, 0, 0, 0.16) 88%, transparent 100%);
-    mask: linear-gradient(180deg, #000 0%, #000 46%, rgba(0, 0, 0, 0.55) 72%, rgba(0, 0, 0, 0.16) 88%, transparent 100%);
-    pointer-events: none;
-}
-
-/* A night wash from the lower left: the eyebrow and wordmark stand on it. */
-#start-modal .sb-stage__art::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background:
-        radial-gradient(80% 70% at 0% 100%, rgba(10, 8, 26, 0.72), transparent 70%),
-        linear-gradient(180deg, rgba(10, 8, 26, 0.14), rgba(10, 8, 26, 0) 30%);
-}
-
-#start-modal .sb-stage__frame {
-    position: absolute;
-    inset: 0;
-    translate: var(--sb-art-x, 0px) var(--sb-art-y, 0px);
-    transition: translate 1.6s cubic-bezier(0.2, 0.7, 0.2, 1);
-    animation: sb-art-in 0.76s var(--sb-ease-lock) both;
-}
-
-/* Under a newer picture: stays opaque until removed. Without one (no art): fades. */
-#start-modal .sb-stage__frame.is-fading {
-    opacity: 0;
-    transition: opacity 0.4s var(--sb-ease-breathe);
-}
-
-#start-modal .sb-stage__frame img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: var(--sb-art-focus, 50% 45%);
-    animation: sb-art-drift 30s var(--sb-ease-breathe) infinite alternate;
-}
-
-@keyframes sb-art-in {
-    from { opacity: 0; transform: scale(1.045); }
-    to { opacity: 1; transform: none; }
-}
-
-/* Slow enough to read as stillness that is alive, never as motion to follow. */
-@keyframes sb-art-drift {
-    from { transform: scale(1.06) translate3d(-0.7%, 0.4%, 0); }
-    to { transform: scale(1.11) translate3d(0.7%, -0.4%, 0); }
-}
-
-/* What the picture shows, when it is the player's own (their Odyssey chapter). */
-#start-modal .sb-stage__caption {
-    position: absolute;
-    top: clamp(18px, 2.6vh, 24px);
-    left: clamp(26px, 3vw, 42px);
-    z-index: 2;
-    margin: 0;
-    padding: 6px 10px;
-    border-radius: var(--sb-r-xs);
-    background: rgba(10, 8, 26, 0.62);
-    box-shadow: inset 0 0 0 1px rgba(var(--sb-cream-rgb), 0.1);
-    color: var(--sb-text);
-    font: 600 var(--sb-fs-micro) / 1.3 var(--sb-font-display);
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    pointer-events: none;
-}
-
-#start-modal .sb-stage__caption[hidden] {
-    display: none;
-}
-
-#start-modal .sb-stage .sb-eyebrow {
-    --sb-accent-rgb: var(--sb-mode-rgb);
-}
-
-#start-modal .sb-stage__title {
-    display: flex;
-    align-items: center;
-    min-height: 60px;
-    margin: 20px 0 16px;
-    font: 700 var(--sb-fs-hero) / 1 var(--sb-font-display);
-    letter-spacing: -0.01em;
-}
-
-#start-modal .sb-stage__wordmark {
-    display: block;
-    width: auto;
-    max-width: 100%;
-    height: clamp(40px, 6.2vh, 58px);
-    /* Lifts the lettering off the picture's fade; static, so it costs one raster. */
-    filter: drop-shadow(0 2px 14px rgba(7, 6, 22, 0.6));
-}
-
-#start-modal .sb-stage__wordmark--tall {
-    height: clamp(64px, 10vh, 92px);
-}
-
-#start-modal .sb-stage__lede {
-    max-width: 46ch;
-    margin: 0 0 24px;
-    color: var(--sb-text-muted);
-    font: 500 var(--sb-fs-heading) / 1.6 var(--sb-font-text);
-    text-wrap: pretty;
-}
-
-#start-modal .sb-stage__facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 14px clamp(20px, 3vw, 36px);
-    margin: 0 0 24px;
-}
-
-#start-modal .sb-stage__fact {
-    display: flex;
-    flex-direction: column-reverse;
-    gap: 8px;
-    margin: 0;
-    min-width: 0;
-}
-
-#start-modal .sb-stage__fact dt {
-    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
-    color: var(--sb-text-faint);
-}
-
-#start-modal .sb-stage__fact dd {
-    margin: 0;
-    font: 600 1.375rem / 1 var(--sb-font-display);
-    font-variant-numeric: tabular-nums;
-    color: var(--sb-text);
-    white-space: nowrap;
-}
-
-#start-modal .sb-stage__progress {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    margin: 0 0 26px;
-}
-
-#start-modal .sb-stage__progress .sb-meter {
-    --sb-accent-rgb: var(--sb-mode-rgb);
-    flex: 1;
-}
-
-#start-modal .sb-stage__note {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    margin: 0 0 22px;
-    padding: 12px 14px;
-    border-radius: var(--sb-r-sm);
-    border: 1px solid var(--sb-line);
-    background: rgba(var(--sb-cream-rgb), 0.03);
-    color: var(--sb-text-muted);
-    font: 500 0.875rem / 1.5 var(--sb-font-text);
-}
-
-#start-modal .sb-stage__note::before {
-    content: '';
-    flex: none;
-    width: 7px;
-    height: 7px;
-    margin-top: 6px;
-    border-radius: 2px;
-    background: rgba(var(--sb-mode-rgb), 0.9);
-}
-
-#start-modal .sb-stage__actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-    margin-top: auto;
-    padding-top: 6px;
-}
-
-#start-modal .sb-stage__actions .sb-btn--primary {
-    min-width: 168px;
-}
-
-#start-modal .sb-stage__actions .sb-btn[aria-disabled='true'] {
-    background: rgba(var(--sb-cream-rgb), 0.06);
-    color: var(--sb-text-muted);
-    box-shadow: none;
-}
-
-#start-modal .sb-stage__actions .sb-btn[aria-disabled='true'] .sb-kbd {
-    display: none;
-}
-
-/* ---- Footer: dock, headphones, input hints -------------------------------------- */
-#start-modal .sb-menu__footer {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    display: flex;
-    align-items: center;
-    gap: 12px 24px;
-    padding-top: 14px;
-    pointer-events: none;
-    animation: sb-fade-in 0.8s ease-out 0.4s both;
-}
-
-#start-modal .sb-dock {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    pointer-events: auto;
-}
-
-#start-modal .sb-dock__btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding: 0 14px;
-    border-radius: 12px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--sb-text-muted);
-    font: 600 0.65rem / 1 var(--sb-font-display);
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#start-modal .sb-dock__btn svg {
-    flex: none;
-    opacity: 0.85;
-}
-
-#start-modal .sb-dock__btn:hover {
-    color: var(--sb-text);
-    background: rgba(var(--sb-cream-rgb), 0.06);
-    border-color: var(--sb-line);
-}
-
-#start-modal .sb-dock__btn:focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 2px;
-    color: var(--sb-text);
-}
-
-/* Quit (desktop only, main-menu.js) is the way out, not a place: a hairline sets it apart
-   from the places the dock opens. It asks for a second press before it closes the game. */
-#start-modal .sb-dock__btn--quit {
-    position: relative;
-    margin-left: 13px;
-}
-
-#start-modal .sb-dock__btn--quit::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: -9px;
-    width: 1px;
-    height: 18px;
-    background: var(--sb-line-strong);
-    transform: translateY(-50%);
-    pointer-events: none;
-}
-
-#start-modal .sb-dock__btn--quit.is-confirming {
-    color: var(--sb-danger);
-    border-color: rgba(var(--sb-danger-rgb), 0.45);
-    background: rgba(var(--sb-danger-rgb), 0.08);
-}
-
-#start-modal .headphone-badge {
-    position: static;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    opacity: 1;
-    animation: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    pointer-events: none;
-}
-
-#start-modal .headphone-icon {
-    width: 14px;
-    height: 14px;
-    color: var(--sb-text-faint);
-    fill: none;
-    filter: none;
-}
-
-#start-modal .headphone-text {
-    color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-caption) / 1 var(--sb-font-text);
-    letter-spacing: 0.01em;
-    text-transform: none;
-    text-shadow: none;
-}
-
-#start-modal .sb-hints {
-    margin-left: auto;
-}
-
-/* ---- Keystone glyphs (src/ui/components/cosmic-icons.js) ------------------------
- * Each mode icon is a line form completed by one solid tile. The icons rest still; when a
- * mode becomes current its tile locks in once (scale, no fall: the brand guardrails in
- * docs/desktop-icons.md). Reduced motion keeps the tile still. */
-#start-modal .cs-icon * {
-    transform-box: fill-box;
-    transform-origin: center;
-}
-
-#start-modal .game-mode-card.is-current .cs-tile,
-#start-modal .game-mode-card:focus-visible .cs-tile,
-#start-modal .game-mode-card.gamepad-focused .cs-tile {
-    animation: sb-tile-lock var(--sb-dur-3, 0.42s) var(--sb-ease-lock) both;
-}
-
-@keyframes sb-tile-lock {
-    from { transform: scale(0.7); opacity: 0.35; }
-    to { transform: none; opacity: 1; }
-}
-
 /* ---- Main-menu player card (desktop builds: the Steam account, top right) ----------
  * src/ui/components/main-menu-player-card.js builds it only where a Steam client can be
  * reached (Electron); a browser build has no card. A night tile on the menu frame's
- * corner: the avatar as a rounded tile, the name in Unbounded, one status line with a
- * square status cell. It leaves under any sheet that covers the menu. */
+ * corner: the avatar as a rounded tile, the profile name, one status line with a
+ * status light. It leaves under any sheet that covers the menu. */
 .main-menu-player-card {
     position: fixed;
     top: clamp(22px, 4.6vh, 50px);
@@ -803,7 +86,7 @@ body.start-modal-open #start-modal .main-menu-logo {
     box-sizing: border-box;
     border-radius: var(--sb-r-md);
     border: 1px solid var(--sb-line);
-    background: linear-gradient(180deg, rgba(27, 23, 60, 0.86), rgba(12, 10, 30, 0.9));
+    background: linear-gradient(180deg, rgba(19, 52, 60, 0.86), rgba(10, 26, 32, 0.9));
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.06);
     color: var(--sb-text);
     font-family: var(--sb-font-text);
@@ -848,7 +131,7 @@ body.start-modal-covered .main-menu-player-card.visible {
 
 .main-menu-player-card:is([data-state='connected'], [data-state='partial']):hover {
     border-color: var(--sb-line-strong);
-    background: linear-gradient(180deg, rgba(36, 31, 76, 0.9), rgba(16, 13, 38, 0.92));
+    background: linear-gradient(180deg, rgba(24, 65, 75, 0.9), rgba(12, 33, 39, 0.92));
 }
 
 .main-menu-player-card:focus-visible,
@@ -928,12 +211,12 @@ body.sb-input-gamepad .main-menu-player-card:focus {
     white-space: nowrap;
 }
 
-/* The status cell: the eyebrow's square, in the state's light. */
+/* Connection status uses both text and a small signal light. */
 .main-menu-player-card .mmpc-status-dot {
     flex: none;
     width: 7px;
     height: 7px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: var(--sb-text-faint);
 }
 
@@ -1017,7 +300,7 @@ body.sb-input-gamepad .main-menu-player-card:focus {
 #settings-btn-global.floating-settings-btn {
     border-radius: var(--sb-r-md);
     border: 1px solid var(--sb-line-strong);
-    background: linear-gradient(180deg, rgba(27, 23, 60, 0.86), rgba(12, 10, 30, 0.9));
+    background: linear-gradient(180deg, rgba(19, 52, 60, 0.86), rgba(10, 26, 32, 0.9));
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.07);
     color: var(--sb-text-muted);
     -webkit-backdrop-filter: none;
@@ -1064,7 +347,7 @@ body.sb-input-gamepad .main-menu-player-card:focus {
 #settings-btn-global.floating-settings-btn:hover {
     border-color: rgba(var(--sb-cream-rgb), 0.34);
     color: var(--sb-text);
-    background: linear-gradient(180deg, rgba(38, 33, 80, 0.9), rgba(16, 13, 38, 0.92));
+    background: linear-gradient(180deg, rgba(26, 69, 78, 0.9), rgba(12, 33, 39, 0.92));
 }
 
 .serenity-hub-icon:focus-visible,
@@ -1106,356 +389,607 @@ body.start-modal-open #sukha-sessions-btn.sukha-sessions-entry {
     pointer-events: none !important;
 }
 
-/* ---- Responsive -------------------------------------------------------------------- */
-/* Large displays: a roomier stage. */
-@media (min-width: 100em) and (min-height: 56.25em) {
-    #start-modal .sb-stage { width: min(780px, 100%); }
-    #start-modal .sb-stage__lede { font-size: 1.125rem; }
+/* Home. The world fades into the list. A small wake follows the chosen mode. */
+#start-modal.modal.game-mode-selection {
+    display: block;
+    overflow: hidden;
+    background: var(--sb-bg);
+    pointer-events: none;
+    backdrop-filter: none;
 }
 
-/* Wider than the menu frame (one pixel past --sb-menu-max): the ambient light lies on the
- * centred frame as it lies on the whole screen up to that width (left of the frame the
- * scrim keeps its edge tone), and the player card keeps to the frame's corner. Plain
- * calc() only: Chromium rejects min() in a radial-gradient's size, which voids the whole
- * background. */
-@media (min-width: 120.0625em) and (min-height: 33.8125em) and (min-height: 649px) {
-    :root {
-        /* The frame's left edge; 50% resolves against the screen-wide box that uses it. */
-        --sb-frame-x: calc(50% - var(--sb-menu-max) / 2);
-    }
-
-    /* The light keeps to the stage on the centred frame. */
-    #start-modal .sb-menu-light__layer {
-        --sb-light-x: calc(var(--sb-frame-x) + var(--sb-menu-max) * 0.66);
-    }
-
-    #start-modal.game-mode-selection::before {
-        background:
-            linear-gradient(90deg,
-                rgba(7, 6, 22, 0.66) var(--sb-frame-x),
-                rgba(7, 6, 22, 0.28) calc(var(--sb-frame-x) + var(--sb-menu-max) * 0.34),
-                rgba(7, 6, 22, 0) calc(var(--sb-frame-x) + var(--sb-menu-max) * 0.58)),
-            linear-gradient(0deg, rgba(7, 6, 22, 0.55) 0%, rgba(7, 6, 22, 0) 22%);
-    }
-
-    /* The player card keeps to the frame's corner (its right padding, --sb-pad-x). */
-    .main-menu-player-card {
-        right: calc(var(--sb-frame-x) + 88px);
-    }
+#start-modal .sb-menu {
+    --pad: clamp(1.2rem, 3vw, 3.75rem);
+    --list-gutter: clamp(12px, 1.5vw, 28px);
+    --stage-gap: clamp(16px, 2.1vw, 44px);
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(17.5rem, 23.75rem) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    max-width: 1920px;
+    height: 100%;
+    margin: auto;
+    text-align: left;
+    color: var(--sb-text);
+    font-family: var(--sb-font-text);
+    pointer-events: none;
 }
 
-/* Short windows give the copy its room before the picture. */
-@media (max-height: 50em) and (min-width: 56.3125em) and (min-height: 33.8125em) and (min-height: 649px) {
-    #start-modal .sb-stage__panel { --sb-art-h: clamp(160px, 26vh, 210px); }
+#start-modal .sb-menu::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    grid-column: 1 / -1;
+    grid-row: 1 / 3;
+    background: radial-gradient(ellipse 42% 125% at 0% 8%, #173c40, transparent), var(--sb-bg);
+    pointer-events: none;
 }
 
-/* Short windows: the player card keeps to the band above the stage. */
-@media (max-height: 53.75em) and (min-width: 56.3125em) and (min-height: 33.8125em) and (min-height: 649px) {
-    .main-menu-player-card {
-        top: 14px;
-        gap: 10px;
-        min-height: 44px;
-        padding: 5px 12px 5px 5px;
-    }
-
-    .main-menu-player-card .mmpc-avatar-container {
-        width: 32px;
-        height: 32px;
-        border-radius: 9px;
-    }
-
-    .main-menu-player-card .mmpc-info { gap: 4px; }
-    .main-menu-player-card .mmpc-name { font-size: var(--sb-fs-caption); }
-    .main-menu-player-card .mmpc-status { font-size: var(--sb-fs-label); }
+#start-modal .sb-menu__brand {
+    position: relative;
+    z-index: 2;
+    grid-area: 1 / 1;
+    padding: clamp(20px, 4.5vh, 60px) var(--pad) 0;
 }
 
-/* Desktop builds end the dock with Quit; on a laptop-width screen the footer keeps to one
-   line (so the stage keeps its height) by leaving out the headphones note. */
-@media (max-width: 90em) and (min-width: 56.3125em) and (min-height: 33.8125em) and (min-height: 649px) {
-    #start-modal .sb-menu__footer:has(.sb-dock__btn--quit) .headphone-badge {
-        display: none;
-    }
+#start-modal .main-menu-logo {
+    display: block;
+    width: fit-content;
+    margin: 0;
+    padding: 0;
+    line-height: 0;
+    text-shadow: none;
+    background: none;
+    animation: none;
 }
 
-/* Narrower still, the footer wrapped (1024 x 768 left Settings alone on a second row, and
-   the hints under it): the note goes in every build, the dock tightens, and under 1100 px the
-   hints keep Play and Settings (the list shows its own arrows). One line from 901 px up,
-   with or without Quit (measured: the footer's height at every width). */
-@media (max-width: 79.9375em) and (min-width: 56.3125em) and (min-height: 33.8125em) and (min-height: 649px) {
-    #start-modal .sb-menu__footer .headphone-badge {
-        display: none;
-    }
+#start-modal .main-menu-logo::after { content: none; }
+#start-modal .main-menu-logo img {
+    display: block;
+    width: clamp(10.5rem, 26vh, 15.75rem);
+    height: auto;
+    filter: none;
+    transform-origin: left center;
+    animation: sb-wordmark-pulse var(--sb-logo-pulse-duration) ease-in-out infinite;
+}
 
-    #start-modal .sb-dock__btn {
-        gap: 8px;
-        padding: 0 10px;
-        letter-spacing: 0.12em;
+/* Keep the small wordmark on its layer when a sheet pauses the pulse at a
+   fractional scale. Flattening it here stalls the first Hub crossfade. */
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.sb-reduce-motion) #start-modal.visible .main-menu-logo img {
+        will-change: transform, opacity;
     }
 }
 
-@media (max-width: 68.6875em) and (min-width: 56.3125em) and (min-height: 33.8125em) and (min-height: 649px) {
-    #start-modal .sb-menu__footer .sb-hints > li:first-child {
-        display: none;
+#start-modal .sb-menu__tagline,
+#start-modal .mode-card-desc {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+#start-modal .sb-modes {
+    position: relative;
+    grid-area: 2 / 1;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    justify-content: safe center;
+    gap: clamp(9px, 1.8vh, 26px);
+    padding-block: 12px;
+    color: var(--sb-paper);
+    pointer-events: auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--sb-line-strong) transparent;
+}
+
+#start-modal .sb-modes__label {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 0 var(--pad) 4px;
+    font: 800 var(--sb-fs-label) / 1.5 var(--sb-font-text);
+    text-transform: uppercase;
+    color: #aed8d1;
+    letter-spacing: .22em;
+}
+
+#start-modal .sb-modes__label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: #d3ebce38;
+}
+
+#start-modal .game-mode-card {
+    display: grid;
+    position: relative;
+    grid-template-columns: 30px 1fr auto;
+    align-items: center;
+    gap: 14px;
+    min-height: clamp(2.65rem, 6.3vh, 4.25rem);
+    padding: 5px calc(var(--pad) - var(--list-gutter));
+    cursor: pointer;
+    transition: color var(--sb-dur-1), background-color var(--sb-dur-1);
+    margin-inline: var(--list-gutter);
+    border-radius: var(--sb-r-md);
+}
+
+#start-modal .mode-card-title {
+    margin: 0;
+    background: none;
+    color: inherit;
+    -webkit-text-fill-color: currentColor;
+    text-transform: none;
+    text-align: left;
+    font: 730 clamp(1.0625rem, 2.64vh, 1.52rem) / 1.2 var(--sb-font-text);
+    letter-spacing: -.024em;
+    text-shadow: none;
+}
+
+#start-modal .mode-card-title::after { content: none; }
+#start-modal .mode-card-icon { color: var(--sb-mode); display: grid; place-items: center; }
+#start-modal .mode-card-icon svg { width: 1.55rem; height: 1.55rem; }
+#start-modal .game-mode-card:hover { background-color: #e1ffed12; }
+#start-modal .game-mode-card.is-current {
+    color: var(--sb-text);
+    background: linear-gradient(98deg, rgba(var(--sb-mode-rgb), .21), rgba(var(--sb-mode-rgb), .03));
+    box-shadow: inset 0 0 0 1px rgba(var(--sb-mode-rgb), .27);
+}
+
+/* Steam's availability text occupies this column when online play is unavailable. */
+#start-modal .game-mode-card.is-current:not(.steam-disabled)::after {
+    content: '';
+    width: clamp(36px, 5vw, 72px);
+    height: 22px;
+    background-color: var(--sb-mode);
+    mask: url('../assets/wake.svg') center / contain no-repeat;
+    animation: sb-wake var(--sb-dur-3) var(--sb-ease-lock);
+}
+
+@keyframes sb-wake {
+    from { opacity: .35; transform: translate(-9px, -2px); }
+    72% { transform: translate(1px, 1px); }
+}
+
+#start-modal .game-mode-card:active .mode-card-icon { translate: 0 2px; }
+#start-modal .game-mode-card:is(:focus-visible, .gamepad-focused) {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+#start-modal .game-mode-card.steam-disabled:not(.is-current) { color: #a4b9b6; }
+#start-modal .game-mode-card.steam-disabled::after {
+    content: attr(data-disabled-label);
+    font: 800 var(--sb-fs-micro) / 1.2 var(--sb-font-text);
+    text-transform: uppercase;
+    max-width: 7em;
+    letter-spacing: .06em;
+}
+
+#start-modal .sb-stage {
+    grid-area: 1 / 2 / 3 / 3;
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+}
+
+#start-modal .sb-stage__panel {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    container-type: inline-size;
+}
+
+#start-modal .sb-stage__art {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    mask-image: linear-gradient(90deg, transparent, #000 32%);
+}
+
+#start-modal .sb-stage__art::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(90deg, var(--sb-bg), rgba(var(--sb-night-rgb), .77) 23%, rgba(var(--sb-night-rgb), .62) 45%, rgba(var(--sb-night-rgb), .16) 67%, transparent 83%),
+        linear-gradient(0deg, var(--sb-bg), rgba(var(--sb-night-rgb), .4) 25%, transparent 70%);
+}
+
+#start-modal .sb-stage__frame {
+    position: absolute;
+    inset: -6px -9px;
+    translate: var(--sb-art-x, 0) var(--sb-art-y, 0);
+    transition: translate .8s var(--sb-ease-lock);
+    animation: sb-art-in 360ms var(--sb-ease-lock) both;
+}
+
+#start-modal .sb-stage__frame.is-fading { animation: sb-fade-in .2s reverse both; }
+#start-modal .sb-stage__frame img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: var(--sb-art-focus, 45% 45%);
+}
+
+@keyframes sb-art-in {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* The opening in the stack tells the player exactly where the piece will land. */
+#start-modal .sb-landing {
+    position: absolute;
+    inset: 7% 3% 3% 54%;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    animation: sb-rise-in 380ms var(--sb-ease-lock);
+}
+
+#start-modal .landing {
+    width: 100%;
+    height: 100%;
+    max-height: 78vh;
+    min-height: 0;
+    overflow: visible;
+}
+#start-modal .landing__stone { transform: translateY(var(--lift)); }
+#start-modal .landing--pair { overflow: visible; }
+
+/* All motion is declarative. The single-player diagram clears two lines,
+   then the falling banks complete a third. Play once on entry, then rest. */
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.sb-reduce-motion) #start-modal .landing { --fall: sb-settle; }
+    html:not(.sb-reduce-motion) #start-modal[data-current="single"] .landing {
+        --fall: sb-fall;
+        --clear: sb-pair;
+        --base: sb-floor;
+        --banks: sb-banks;
+        --crown: sb-peaks;
+        --trace: sb-trace;
+        --return: sb-return;
     }
 }
 
-@media (max-width: 61.1875em) and (min-width: 56.3125em) and (min-height: 33.8125em) and (min-height: 649px) {
-    #start-modal .sb-menu__footer {
-        column-gap: 16px;
-    }
+#start-modal .landing__stone { animation-name: var(--fall, none); }
+#start-modal .landing__trace { animation-name: var(--trace, none); }
+#start-modal .landing__pair { animation-name: var(--clear, none); }
+#start-modal .landing__floor { animation-name: var(--base, none); }
+#start-modal .landing__banks { animation-name: var(--banks, none); }
+#start-modal .landing__peaks { animation-name: var(--crown, none); }
+#start-modal .landing__position { animation-name: var(--return, none); }
+#start-modal .landing__mirror { animation-name: var(--trace, none); }
 
-    #start-modal .sb-dock__btn {
-        padding: 0 8px;
-        letter-spacing: 0.08em;
-    }
+#start-modal .landing g[class] {
+    animation-duration: 8s;
+    animation-timing-function: linear;
+    animation-play-state: paused;
 }
 
-/* Laptops / short windows: tighter rhythm, smaller stage typography. */
-@media (max-height: 47.5em) and (min-width: 56.3125em) and (min-height: 33.8125em) and (min-height: 649px) {
-    #start-modal .game-mode-card { min-height: 40px; padding-block: 7px; }
-    #start-modal .sb-modes__label { margin-bottom: 4px; }
-    #start-modal .sb-stage__title { margin: 14px 0 12px; min-height: 48px; }
-    #start-modal .sb-stage__lede { margin-bottom: 18px; font-size: 1rem; }
-    #start-modal .sb-stage__facts { margin-bottom: 18px; }
-    #start-modal .sb-stage__progress { margin-bottom: 20px; }
+body.start-modal-open:not(.start-modal-covered) #start-modal.visible .landing g[class] {
+    animation-play-state: running;
+}
+html.sb-reduce-flashing #start-modal .landing :is(.landing__mirror, .landing__stone ellipse) { display: none; }
+
+@keyframes sb-settle {
+    0% { transform: translateY(calc(var(--lift) - 25px)); animation-timing-function: ease-out; }
+    15%, 100% { transform: translateY(var(--lift)); }
+}
+@keyframes sb-fall {
+    0%, 28% { transform: translateY(var(--lift)); }
+    55% { transform: translateY(calc(var(--lift) + 60px)); animation-timing-function: cubic-bezier(.44,0,.82,.53); }
+    61%, 70% { transform: translateY(0); }
+    71%, 79% { transform: translateY(calc(var(--lift) - 32px)); animation-timing-function: ease-out; }
+    97%, 100% { transform: translateY(var(--lift)); }
+    0%, 64%, 94%, 100% { opacity: 1; }
+    69%, 79% { opacity: 0; }
+}
+@keyframes sb-pair { 0%, 64%, 100% { opacity: 1; } 69%, 92% { opacity: 0; } }
+@keyframes sb-floor { 0%, 77%, 100% { opacity: 1; } 82%, 92% { opacity: 0; } }
+@keyframes sb-banks {
+    0%, 69% { transform: translateY(0); animation-timing-function: ease-in; }
+    73%, 91% { transform: translateY(60px); }
+    92%, 100% { transform: translateY(0); }
+}
+@keyframes sb-peaks {
+    0%, 82% { transform: translateY(0); animation-timing-function: ease-in; }
+    85%, 91% { transform: translateY(20px); }
+    92%, 100% { transform: translateY(0); }
+}
+@keyframes sb-trace { 0%, 56%, 100% { opacity: 1; } 61%, 92% { opacity: 0; } }
+@keyframes sb-return { 0%, 86%, 100% { opacity: 1; } 91%, 92% { opacity: 0; } }
+
+body:has(.main-menu-player-card.visible) #start-modal .sb-landing {
+    top: max(7%, 82px);
 }
 
-/* Tablets and narrow windows: one column, the descriptions move into the list. The
-   breakpoints are in em, so a player's larger default text reaches this layout sooner (at
-   32 px text a 1600-wide window, and a 1920 x 1080 one, whose height is 33.75 em, where the
-   two-column menu ran off its own bottom edge). Under 648 px tall the list ran into the
-   footer and the tagline into its first label at any text size. */
+#start-modal .sb-stage__caption {
+    position: absolute;
+    bottom: var(--pad);
+    right: var(--pad);
+    color: var(--sb-paper);
+    background: rgba(var(--sb-night-rgb), .9);
+    padding: 8px 14px;
+    font: 700 var(--sb-fs-small) / 1.3 var(--sb-font-text);
+    border-radius: var(--sb-r-sm);
+    margin: 0;
+}
+
+#start-modal .sb-stage__content {
+    position: relative;
+    width: 54%;
+    z-index: 1;
+    padding: 20px 0 20px var(--stage-gap);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: clamp(12px, 2.2vh, 24px);
+    animation: sb-rise-in var(--sb-dur-2) var(--sb-ease-lock);
+}
+
+#start-modal .sb-stage .sb-eyebrow {
+    color: var(--sb-mode);
+    font-size: var(--sb-fs-caption);
+    letter-spacing: .18em;
+    text-shadow: 0 1px 5px var(--sb-bg);
+}
+
+#start-modal .sb-stage__title {
+    max-width: 100%;
+    color: var(--sb-text);
+    margin: 0;
+    text-transform: none;
+    text-shadow: 0 3px 25px rgba(2, 15, 23, .3);
+    letter-spacing: -.042em;
+    font: 540 clamp(3rem, min(10.6cqi, 12.3vh), 8.5rem) / .99 var(--sb-font-title);
+    font-variation-settings: "SOFT" 45;
+    text-wrap: balance;
+}
+
+#start-modal .sb-stage__title::after { content: none; }
+#start-modal .sb-stage__lede {
+    max-width: 35ch;
+    margin: 0;
+    font: 610 clamp(1rem, 1.3vw, 1.25rem) / 1.5 var(--sb-font-text);
+    color: #f0eee3;
+    text-wrap: pretty;
+    text-shadow: 0 1px 4px var(--sb-bg);
+}
+#start-modal .sb-stage__facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 25px;
+    margin: 8px 0 0;
+}
+#start-modal .sb-stage__fact { display: flex; flex-direction: column; gap: 4px; }
+#start-modal .sb-stage__fact dt {
+    font: 800 var(--sb-fs-caption) / 1.35 var(--sb-font-text);
+    color: var(--sb-text-muted);
+    text-transform: uppercase;
+    letter-spacing: .08em;
+}
+#start-modal .sb-stage__fact dd { font: 600 clamp(1.13rem, 1.4vw, 1.6rem) / 1.2 var(--sb-font-title); margin: 0; }
+#start-modal .sb-stage__note {
+    color: var(--sb-text-muted);
+    font: 630 var(--sb-fs-body) / 1.5 var(--sb-font-text);
+    margin: 0;
+    max-width: 42ch;
+}
+#start-modal .sb-voyage {
+    inset: 9% 5% 13% 56%;
+}
+#start-modal .chapter-route {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-height: 65vh;
+    overflow: visible;
+    font-family: var(--sb-font-title);
+}
+#start-modal .sb-stage__actions {
+    margin-top: clamp(6px, 1.5vh, 20px);
+    pointer-events: auto;
+}
+#start-modal .sb-stage__actions .sb-btn {
+    justify-content: flex-start;
+    font-size: 1.125rem;
+    min-height: clamp(52px, 8vh, 76px);
+    min-width: clamp(12rem, 16vw, 18rem);
+    gap: 12px;
+    padding-inline: 20px;
+    border-radius: var(--sb-r-md);
+}
+#start-modal .sb-stage__actions .sb-btn span { margin-right: auto; }
+#start-modal .sb-stage__actions .sb-kbd { margin-left: 12px; }
+#start-modal .sb-stage__actions [aria-disabled='true'] .sb-kbd { display: none; }
+
+#start-modal .sb-menu__footer {
+    grid-area: 3 / 1 / 4 / 3;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    padding: clamp(10px, 2vh, 24px) var(--pad);
+    border-top: 1px solid var(--sb-line);
+    background: #091f25;
+    pointer-events: auto;
+    container: home-footer / inline-size;
+}
+#start-modal .sb-dock { display: flex; flex-wrap: wrap; gap: clamp(12px, 2vw, 38px); }
+#start-modal .sb-dock__btn {
+    background: none;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: start;
+    color: var(--sb-text);
+    min-height: 42px;
+    font: 720 var(--sb-fs-body) / 1.2 var(--sb-font-text);
+    border: 0;
+    padding: 4px;
+    cursor: pointer;
+    border-radius: var(--sb-r-sm);
+}
+#start-modal .sb-dock__btn svg { color: var(--sb-aqua); }
+#start-modal .sb-dock__btn:is(:hover, :focus-visible) { color: var(--sb-keystone); }
+#start-modal .sb-dock__btn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+#start-modal .sb-dock__btn--quit.is-confirming { color: var(--sb-danger); }
+#start-modal .headphone-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 600 var(--sb-fs-caption) / 1.4 var(--sb-font-text);
+    color: var(--sb-text-faint);
+}
+#start-modal .headphone-icon { width: 16px; height: 16px; }
+#start-modal .sb-hints { gap: 14px; }
+
+@media (min-width: 100em) and (min-height: 50em) {
+    #start-modal .sb-menu { grid-template-columns: minmax(23.75rem, 26vw) minmax(0, 1fr); }
+    #start-modal .mode-card-icon svg { width: 30px; height: 30px; }
+}
+@media (min-width: 120em) {
+    .main-menu-player-card { right: calc(50% - 900px); }
+    #start-modal .sb-menu { grid-template-columns: 31rem minmax(0, 1fr); }
+}
+@container home-footer (max-width: 73rem) {
+    #start-modal .headphone-badge { display: none; }
+}
+@media (max-width: 79.9375em) {
+    #start-modal .headphone-badge { display: none; }
+}
+@container (max-width: 48rem) {
+    #start-modal .sb-stage__content { gap: 10px; padding-left: 15px; width: 58%; }
+    #start-modal .sb-landing { left: 58%; right: 1%; }
+    #start-modal .sb-stage__title { font-size: min(10cqi, 4.5rem); }
+    #start-modal .sb-stage__facts { gap: 10px 16px; }
+    #start-modal .sb-stage__note { font-size: var(--sb-fs-small); }
+    #start-modal .sb-stage__actions .sb-btn { gap: 8px; padding-inline: 12px; }
+}
+@media (max-height: 47.5em) {
+    #start-modal .sb-modes { gap: 8px; padding-block: 8px; }
+    #start-modal .game-mode-card { min-height: clamp(1.9rem, max(42px, 5.89vh), 2.65rem); }
+    #start-modal .sb-stage__facts { gap: 8px 20px; }
+}
+@media (max-height: 43em) {
+    #start-modal .sb-menu__brand { padding-top: 18px; }
+    #start-modal .sb-menu__footer { padding-block: 7px; }
+}
+
+/* The short desktop still has a landscape and a visible action. Keep the
+   full-size touch list for phones and the shortest letterboxed windows. */
 @media (max-width: 56.25em), (max-height: 33.75em), (max-height: 648px) {
-    #start-modal.modal.game-mode-selection {
-        overflow-x: hidden;
+    #start-modal .sb-menu {
+        --pad: 1.1rem;
+        --list-gutter: .5rem;
+        grid-template-columns: minmax(15.75rem, 27vw) minmax(0, 1fr);
+    }
+    #start-modal .sb-menu__brand { padding-block-start: 10px; }
+    #start-modal .main-menu-logo img { width: clamp(6.5rem, 26vh, 10rem); }
+    #start-modal .sb-modes { gap: 5px; padding-block: 4px; }
+    #start-modal .sb-modes__label { display: none; }
+    #start-modal .game-mode-card {
+        grid-template-columns: 24px minmax(0, 1fr) auto;
+        padding-block: 3px;
+        min-height: clamp(32px, 8vh, 46px);
+        gap: 9px;
+    }
+    #start-modal .mode-card-title { font-size: 1rem; }
+    #start-modal .mode-card-icon svg { width: 1.35rem; height: 1.35rem; }
+    #start-modal .game-mode-card.is-current:not(.steam-disabled)::after { width: 34px; }
+    #start-modal .sb-stage__content {
+        max-height: 100%;
         overflow-y: auto;
         pointer-events: auto;
+        scrollbar-width: thin;
+        padding-block: 10px;
+        gap: 9px;
     }
-
-    #start-modal.game-mode-selection::before {
-        position: fixed;
-        background: linear-gradient(180deg, rgba(7, 6, 22, 0.35), rgba(7, 6, 22, 0.7));
-    }
-
-    /* One column: the light falls from above, over the list. */
-    #start-modal .sb-menu-light {
-        position: fixed;
-    }
-
-    #start-modal .sb-menu-light__layer {
-        background:
-            radial-gradient(90% 46% at 50% 22%, rgba(var(--sb-light-rgb), 0.16), transparent 72%),
-            radial-gradient(70% 30% at 100% 0%, rgba(var(--sb-light-rgb), 0.12), transparent 72%);
-    }
-
-    #start-modal .sb-menu {
-        display: flex;
-        flex-direction: column;
-        gap: 18px;
-        height: auto;
-        min-height: 100%;
-        max-width: 38.75rem;
-        margin: 0 auto;
-        padding: max(18px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
-        pointer-events: auto;
-    }
-
-    /* Room for the player card in the top-right corner. */
+    #start-modal .sb-stage__title { font-size: min(9.6cqi, 12vh); }
+    #start-modal .sb-stage__lede { font-size: .96rem; line-height: 1.34; }
+    #start-modal .sb-stage__facts { gap: 6px 14px; margin-top: 2px; }
+    #start-modal .sb-stage__fact dt { font-size: .675rem; }
+    #start-modal .sb-stage__fact dd { font-size: 1rem; }
+    #start-modal .sb-stage__note { font-size: .875rem; line-height: 1.35; }
+    #start-modal .sb-stage__actions .sb-btn { font-size: 1rem; min-height: 45px; min-width: 10.5rem; }
+    #start-modal .sb-menu__footer { padding-block: 4px; }
+    #start-modal .sb-dock { gap: 10px; }
+    #start-modal .sb-dock__btn { gap: 6px; font-size: .875rem; }
+    #start-modal .sb-hints { gap: 9px; }
+    #start-modal .sb-stage__caption { font-size: .8rem; bottom: 10px; }
+}
+@media (width < 48em), (height < 23em) {
+    #start-modal.modal.game-mode-selection { pointer-events: auto; overflow: auto; overscroll-behavior: contain; }
+    body.start-modal-covered #start-modal.modal.game-mode-selection { overflow: hidden; }
+    #start-modal .sb-menu { display: flex; flex-direction: column; height: auto; min-height: 100%; }
+    #start-modal .sb-menu::before, #start-modal .sb-stage__content,
+    #start-modal .sb-stage__caption, #start-modal .sb-stage__panel::after, #start-modal .sb-modes__label { display: none; }
+    #start-modal .sb-stage { position: absolute; inset: 0 0 auto; height: 8rem; }
+    #start-modal .sb-stage__art { inset: 0; mask-image: none; }
+    #start-modal .sb-landing { inset: 0 6% 0 auto; width: 28%; }
+    #start-modal .landing { max-height: 8rem; }
+    #start-modal .sb-voyage { display: none; }
+    body:has(.main-menu-player-card.visible) #start-modal .sb-landing { display: none; }
+    #start-modal .landing g[class] { animation: none; }
+    #start-modal .sb-stage__art::after { background: linear-gradient(0deg, var(--sb-bg), transparent 35%), linear-gradient(90deg, var(--sb-bg), transparent 85%); }
+    #start-modal .game-mode-card { grid-template-columns: 30px 1fr auto; }
+    #start-modal .main-menu-logo img { width: 10.5rem; }
+    #start-modal .sb-menu__brand { min-height: 8rem; display: flex; align-items: center; }
+    #start-modal .main-menu-logo img { filter: none; }
+    #start-modal .game-mode-card.steam-disabled::after { grid-area: 1 / 3; }
     #start-modal .sb-menu__brand {
-        padding-right: 150px;
-        gap: 10px;
+        padding: 15px var(--pad);
     }
-
-    /* The card on the brand's line: avatar, name and the status cell's word. */
-    .main-menu-player-card {
-        top: max(18px, env(safe-area-inset-top));
-        right: 16px;
-        gap: 10px;
-        min-height: 46px;
-        padding: 5px 12px 5px 5px;
-    }
-
-    .main-menu-player-card .mmpc-avatar-container {
-        width: 34px;
-        height: 34px;
-        border-radius: var(--sb-r-sm);
-    }
-
-    .main-menu-player-card .mmpc-name {
-        max-width: 112px;
-    }
-
-    .main-menu-player-card :is(.mmpc-friends-badge, .mmpc-state-pill).visible {
-        display: none;
-    }
-
-    .main-menu-player-card.visible.is-scrolled {
-        opacity: 0;
-        visibility: hidden;
-        transform: translateY(-6px);
-        pointer-events: none;
-        transition:
-            opacity 0.2s ease,
-            transform 0.2s ease,
-            visibility 0s linear 0.2s;
-    }
-
-    #start-modal .main-menu-logo img {
-        width: clamp(140px, 38vw, 200px);
-    }
-
-    #start-modal .game-mode-cards-container.sb-modes {
-        padding: 0;
-        gap: 16px;
-    }
-
-    #start-modal .sb-stage {
-        display: none;
-    }
-
+    #start-modal .sb-modes { flex: 1; overflow: visible; min-height: auto; gap: 4px; background: linear-gradient(0deg, #0b272d, var(--sb-bg)); padding-top: 0; }
+    #start-modal .sb-modes__group { display: contents; }
     #start-modal .game-mode-card {
-        grid-template-columns: 26px minmax(0, 1fr) auto;
-        grid-template-rows: auto auto;
-        row-gap: 3px;
-        min-height: 60px;
-        padding: 11px 14px;
-        border-color: var(--sb-line);
-        background: linear-gradient(180deg, rgba(27, 23, 60, 0.72), rgba(12, 10, 30, 0.78));
+        min-height: 5rem;
+        padding: 12px;
+        gap: 4px 12px;
     }
-
-    #start-modal .mode-card-icon {
-        grid-row: 1 / span 2;
-    }
-
-    #start-modal .mode-card-title {
-        grid-column: 2;
-        font-size: 1rem;
-    }
-
+    #start-modal .game-mode-card.is-current:not(.steam-disabled)::after { display: none; }
     #start-modal .mode-card-desc {
         position: static;
-        grid-column: 2;
+        grid-column: 2 / -1;
         width: auto;
         height: auto;
-        margin: 0;
-        overflow: visible;
-        clip: auto;
         clip-path: none;
         white-space: normal;
-        color: var(--sb-text-faint);
-        font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
-        text-align: left;
+        color: inherit;
+        margin: 0;
+        font: 550 var(--sb-fs-small) / 1.45 var(--sb-font-text);
     }
-
-    #start-modal .game-mode-card.steam-disabled::after {
-        grid-row: 1 / span 2;
-    }
-
-    #start-modal .sb-menu__footer {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 14px;
-        padding-top: 4px;
-    }
-
-    #start-modal .sb-dock {
-        display: grid;
-        grid-auto-columns: minmax(0, 1fr);
-        grid-auto-flow: column;
-        gap: 6px;
-    }
-
-    #start-modal .sb-dock__btn {
-        flex-direction: column;
-        justify-content: center;
-        gap: 6px;
-        min-height: 58px;
-        padding: 8px 4px;
-        border-color: var(--sb-line);
-        background: rgba(var(--sb-night-rgb), 0.5);
-        font-size: 0.55rem;
-        letter-spacing: 0.12em;
-        text-align: center;
-    }
-
-    /* Tiles here: a wider gap, not the hairline, sets Quit apart. */
-    #start-modal .sb-dock__btn--quit {
-        margin-left: 6px;
-    }
-
-    #start-modal .sb-dock__btn--quit::before {
-        content: none;
-    }
-
-    #start-modal .headphone-badge {
-        justify-content: center;
-    }
-
-    #start-modal .sb-hints {
-        display: none;
-    }
+    #start-modal .sb-menu__footer { flex-wrap: wrap; }
+    #start-modal .sb-dock { width: 100%; justify-content: space-between; flex-wrap: wrap; }
+    #start-modal .sb-hints { flex-wrap: wrap; }
+    .main-menu-player-card { top: 12px; right: 12px; max-width: 43vw; }
 }
-
-@media (max-width: 23.75em) {
-    #start-modal .sb-menu__brand { padding-right: 0; }
-    .main-menu-player-card .mmpc-name { max-width: 72px; }
-    .main-menu-player-card .mmpc-retry-btn.visible { display: none; }
-    #start-modal .sb-dock__btn { font-size: 0.5rem; letter-spacing: 0.08em; }
+@media (max-width: 42em) and (min-height: 38em) {
+    #start-modal .sb-menu__footer { position: sticky; bottom: 0; z-index: 3; }
 }
-
-/* Touch-first devices have no keys to hint at. */
+@media (max-width: 42em) {
+    #start-modal .sb-dock__btn { gap: 10px; font-size: 1rem; }
+    #start-modal .game-mode-card { min-height: 4rem; scroll-margin-block-end: 11rem; }
+    #start-modal .mode-card-title { font-size: 1.2rem; }
+    #start-modal .sb-dock { display: grid; grid-template-columns: 1fr 1fr; }
+    #start-modal .main-menu-logo img { width: 43vw; }
+}
 @media (hover: none) and (pointer: coarse) {
     #start-modal .sb-hints { display: none; }
+    #start-modal .game-mode-card { min-height: max(44px, 2.75rem); }
 }
-
-/* ---- Reduced motion -------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
-    #start-modal .game-mode-card,
-    #start-modal .main-menu-logo,
-    #start-modal .main-menu-logo img,
-    #start-modal .sb-menu__tagline,
-    #start-modal .sb-menu__footer,
-    #start-modal .sb-stage__content,
-    #start-modal .sb-stage__frame img,
-    #start-modal .cs-icon *,
-    #start-modal .cs-icon {
-        animation: none !important;
-    }
-
-    /* Pictures still cross-fade (opacity only): no settle, drift or lean. */
-    #start-modal .sb-stage__frame {
-        translate: none;
-        animation-name: sb-art-fade !important;
-    }
-
-    @keyframes sb-art-fade {
-        from { opacity: 0; }
-        to { opacity: 1; }
-    }
-
-    #start-modal .sb-stage__panel {
-        transition: none !important;
-    }
-
-    /* The light still hands over, as a shorter plain fade. */
-    #start-modal .sb-menu-light__layer {
-        transition-duration: 0.5s;
-        transition-timing-function: linear;
-    }
-
-    /* The card fades (opacity only) and never slides; its cells hold still. */
-    .main-menu-player-card,
-    .main-menu-player-card.visible {
-        transform: none !important;
-    }
-
-    .main-menu-player-card .mmpc-avatar-skeleton,
-    .main-menu-player-card .mmpc-status-dot.connecting {
-        animation: none;
-    }
-
-    #start-modal .cs-icon * {
-        transform: none !important;
-        stroke-dashoffset: 0 !important;
-    }
+    #start-modal .sb-menu *, #start-modal .sb-menu *::before,
+    #start-modal .sb-menu *::after { animation: none !important; transition: none !important; }
 }
+html.sb-reduce-motion #start-modal .game-mode-card::after { animation: none; }

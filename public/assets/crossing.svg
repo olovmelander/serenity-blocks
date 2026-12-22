@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 106" fill="none">
+  <defs>
+    <g id="flight" stroke="currentColor" stroke-linecap="round">
+      <path d="M12 86Q88-10 160 50" opacity=".8"/>
+      <path d="M40 89Q88 5 148 47M58 93Q92 20 146 52M83 90Q102 34 136 54" opacity=".34"/>
+      <path d="M127 27 139 33 136 42 124 36Z" fill="currentColor"/>
+      <path d="M147 38 160 49 146 49" stroke-width="2.5"/>
+      <circle cx="86" cy="35" r="2" fill="currentColor"/>
+    </g>
+  </defs>
+  <g opacity=".7">
+    <use href="#flight" color="#8bded7"/>
+    <use href="#flight" transform="translate(380 106) rotate(180)" color="#ffb39a"/>
+    <circle cx="190" cy="53" r="21" stroke="#eec783" stroke-opacity=".4" stroke-dasharray="2 5.33"/>
+    <path d="M190 31Q191 53 203 53Q191 53 190 75Q189 53 177 53Q189 53 190 31" fill="#ffda91"/>
+  </g>
+</svg>

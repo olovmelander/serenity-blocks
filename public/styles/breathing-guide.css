@@ -86,8 +86,8 @@ body.start-modal-open .breath-guide {
 .breath-guide__scrim {
     z-index: 1;
     background:
-        linear-gradient(180deg, rgba(7, 6, 22, 0.48) 0%, rgba(7, 6, 22, 0) 23%),
-        linear-gradient(0deg, rgba(7, 6, 22, 0.8) 0%, rgba(7, 6, 22, 0.27) 22%, rgba(7, 6, 22, 0) 43%);
+        linear-gradient(180deg, rgba(7, 19, 24, 0.48) 0%, rgba(7, 19, 24, 0) 23%),
+        linear-gradient(0deg, rgba(7, 19, 24, 0.8) 0%, rgba(7, 19, 24, 0.27) 22%, rgba(7, 19, 24, 0) 43%);
 }
 
 .breath-guide__header,
@@ -125,7 +125,7 @@ body.start-modal-open .breath-guide {
     flex: none;
     width: 7px;
     height: 7px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: currentColor;
 }
 
@@ -133,8 +133,8 @@ body.start-modal-open .breath-guide {
 
 .breath-guide__title {
     margin: 0;
-    font: 700 clamp(22px, 2.5vw, 32px) / 1.15 var(--sb-font-display);
-    letter-spacing: -0.005em;
+    font: 560 clamp(22px, 2.5vw, 32px) / 1.15 var(--sb-font-title);
+    letter-spacing: -.021em;
     text-shadow: 0 2px 18px rgba(0, 0, 0, 0.75);
 }
 
@@ -164,7 +164,7 @@ body.start-modal-open .breath-guide {
     position: absolute;
     z-index: -1;
     inset: -42% -10%;
-    background: radial-gradient(ellipse closest-side, rgba(5, 6, 19, 0.78), rgba(5, 6, 19, 0.52) 50%, transparent);
+    background: radial-gradient(ellipse closest-side, rgba(6, 16, 22, 0.78), rgba(6, 16, 22, 0.52) 50%, transparent);
     pointer-events: none;
 }
 
@@ -173,8 +173,8 @@ body.start-modal-open .breath-guide {
 
 .breath-guide__phase {
     text-wrap: balance;
-    font: 600 clamp(30px, 4.2vw, 50px) / 1.1 var(--sb-font-display);
-    letter-spacing: -0.01em;
+    font: 560 clamp(30px, 4.2vw, 50px) / 1.1 var(--sb-font-title);
+    letter-spacing: -.021em;
     text-shadow: 0 1px 4px #060616, 0 2px 22px rgba(0, 0, 0, 0.8);
 }
 
@@ -360,7 +360,7 @@ body.start-modal-open .breath-guide {
     padding: 0 16px;
     border-radius: 12px;
     border: 1px solid rgba(var(--breath-ink), 0.22);
-    background: linear-gradient(180deg, rgba(27, 23, 60, 0.78), rgba(12, 10, 30, 0.84));
+    background: linear-gradient(180deg, rgba(19, 52, 60, 0.78), rgba(10, 26, 32, 0.84));
     color: rgba(var(--breath-ink), 0.86);
     font: 600 0.6875rem / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
@@ -374,7 +374,7 @@ body.start-modal-open .breath-guide {
 
 .breath-guide__button:hover {
     border-color: rgba(var(--breath-ink), 0.4);
-    background: linear-gradient(180deg, rgba(38, 33, 80, 0.86), rgba(16, 13, 38, 0.9));
+    background: linear-gradient(180deg, rgba(26, 69, 78, 0.86), rgba(12, 33, 39, 0.9));
     color: rgb(var(--breath-ink));
 }
 
@@ -440,7 +440,7 @@ body.start-modal-open .breath-guide {
     transform: translate(-50%, -50%);
     border-radius: var(--sb-r-lg);
     border: 1px solid var(--sb-line);
-    background: linear-gradient(180deg, rgba(27, 23, 60, 0.96), rgba(12, 10, 30, 0.97));
+    background: linear-gradient(180deg, rgba(19, 52, 60, 0.96), rgba(10, 26, 32, 0.97));
     box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.07);
     text-align: center;
 }
@@ -493,7 +493,7 @@ body.start-modal-open .breath-guide {
     transform: translate(-50%, -50%);
     border-radius: var(--sb-r-md);
     border: 1px solid rgba(var(--breath-ink), 0.22);
-    background: linear-gradient(180deg, rgba(27, 23, 60, 0.82), rgba(12, 10, 30, 0.88));
+    background: linear-gradient(180deg, rgba(19, 52, 60, 0.82), rgba(10, 26, 32, 0.88));
     text-align: center;
 }
 
@@ -549,7 +549,7 @@ body.start-modal-open .breath-guide {
     position: absolute;
     z-index: -1;
     inset: -45% -12%;
-    background: radial-gradient(closest-side, rgba(7, 6, 22, 0.5), rgba(7, 6, 22, 0.22) 55%, transparent);
+    background: radial-gradient(closest-side, rgba(7, 19, 24, 0.5), rgba(7, 19, 24, 0.22) 55%, transparent);
     pointer-events: none;
 }
 
@@ -562,8 +562,8 @@ body.start-modal-open .breath-guide {
 
 .breath-guide__chapter-title {
     margin-top: 14px !important;
-    font: 700 clamp(38px, 6vw, 76px) / 1.04 var(--sb-font-display);
-    letter-spacing: -0.015em;
+    font: 560 clamp(38px, 6vw, 76px) / 1.04 var(--sb-font-title);
+    letter-spacing: -.021em;
 }
 
 .breath-guide__chapter-note {
@@ -734,7 +734,7 @@ body.start-modal-open .breath-guide {
 
 /* The edges darken on the out-breath and open again as the lungs fill. */
 .breath-guide__veil::before {
-    background: radial-gradient(ellipse 78% 72% at 50% 44%, transparent 38%, rgba(5, 4, 14, 0.72) 100%);
+    background: radial-gradient(ellipse 78% 72% at 50% 44%, transparent 38%, rgba(4, 12, 17, 0.72) 100%);
     opacity: calc(0.92 - var(--breath) * 0.52);
 }
 
@@ -746,13 +746,13 @@ body.start-modal-open .breath-guide {
 
 .breath-guide.is-over-theme .breath-guide__scrim {
     background:
-        linear-gradient(180deg, rgba(7, 6, 22, 0.66) 0%, rgba(7, 6, 22, 0) 26%),
-        linear-gradient(0deg, rgba(7, 6, 22, 0.9) 0%, rgba(7, 6, 22, 0.58) 26%, rgba(7, 6, 22, 0) 54%);
+        linear-gradient(180deg, rgba(7, 19, 24, 0.66) 0%, rgba(7, 19, 24, 0) 26%),
+        linear-gradient(0deg, rgba(7, 19, 24, 0.9) 0%, rgba(7, 19, 24, 0.58) 26%, rgba(7, 19, 24, 0) 54%);
 }
 
 .breath-guide.is-over-theme .breath-guide__phase,
 .breath-guide.is-over-theme .breath-guide__title {
-    text-shadow: 0 2px 18px rgba(5, 4, 14, 0.6);
+    text-shadow: 0 2px 18px rgba(4, 12, 17, 0.6);
 }
 
 /* Where to breathe: shown only where it can be chosen (Serenity Mode, a practice of your own). */

@@ -3,7 +3,7 @@
 #settings-modal .url-reference__intro { margin-bottom: 24px; max-width: 72ch; }
 #settings-modal .url-reference__intro h2 {
     margin: 8px 0 16px;
-    font: 600 clamp(1.3rem, 3vw, 1.9rem) / 1.25 var(--sb-font-display);
+    font: 600 clamp(1.3rem, 3vw, 1.9rem) / 1.25 var(--sb-font-title);
     letter-spacing: -0.03em;
 }
 #settings-modal .url-reference__intro > p:not(.sb-eyebrow) {
@@ -30,7 +30,7 @@
 #settings-modal .url-reference__search {
     padding: 10px 12px;
     border: 1px solid var(--sb-line-strong);
-    border-radius: 10px;
+    border-radius: var(--sb-r-xs);
     background: rgba(var(--sb-night-rgb), 0.5);
     color: var(--sb-text);
     font: 500 0.84rem / 1.5 var(--sb-font-text);
@@ -42,7 +42,7 @@
     min-width: 0;
     padding: 18px 20px;
     border: 1px solid var(--sb-line);
-    border-radius: 12px;
+    border-radius: var(--sb-r-xs);
     background: rgba(var(--sb-cream-rgb), 0.025);
     overflow-wrap: anywhere;
 }

@@ -1,4 +1,5 @@
-import { resolveHubThemeThumbnailUrl } from './theme-thumbnail-manifest.js';
+import { WORLD_SCENES } from './world-lines.js';
+import { landscape, ridge } from './hub-scenes.js';
 import { getThemeMusic } from '../../core/progression/theme-music-catalog.js';
 import { csIcon } from '../components/cosmic-icons.js';
 
@@ -61,6 +62,7 @@ export function getCollectionCardPresentation(theme, collection, currentTheme) {
         requirement: status.requirement?.label || 'Continue your Odyssey journey to discover this world.',
         requirementShort: getRequirementShortLabel(status.requirement),
         requirementType: status.requirement?.type || null,
+        orb: status.requirement?.type === 'orb' ? status.requirement.levelId : null,
         accessibleLabel: `${theme.displayName}, ${label.toLowerCase()}. View theme details`,
     };
 }
@@ -98,15 +100,16 @@ export class ThemeCollectionView {
     /** The featured world. updateDetail() fills it in. */
     renderHero() {
         return `<section class="themes-lib__hero" aria-labelledby="theme-detail-title">
-                <div class="themes-lib__hero-art" aria-hidden="true">
-                    <span class="themes-lib__hero-pic"></span>
-                    <span class="themes-lib__hero-seal">${THEME_LOCK_ICON}<span>Not collected yet</span></span>
-                </div>
                 <div class="themes-lib__hero-body">
-                    <span class="themes-lib__eyebrow"></span>
+                    <div class="themes-lib__status">
+                        <span class="themes-lib__eyebrow"></span>
+                        <button class="sb-btn theme-bookmark" type="button" data-favorite-world
+                            aria-label="Favorite world" aria-pressed="false">${csIcon('bookmark', 18)}</button>
+                    </div>
                     <h3 class="themes-lib__name" id="theme-detail-title"></h3>
+                    <p class="world-line"></p>
                     <p class="themes-lib__description"></p>
-                    <p class="themes-lib__song">${csIcon('note', 14)}<span class="themes-lib__song-text"></span></p>
+                    <p class="themes-lib__song sb-sr-only">${csIcon('note', 14)}<span class="themes-lib__song-text"></span></p>
                     <p class="themes-lib__note" id="theme-detail-note" hidden></p>
                 </div>
             </section>`;
@@ -123,10 +126,25 @@ export class ThemeCollectionView {
                     aria-describedby="theme-detail-note" hidden>
                     Continue Odyssey ${csIcon('chevron', 16)}</button>
                 <p class="themes-lib__line" role="status" aria-live="polite">
-                    <b class="themes-lib__line-name"></b>
-                    <span class="themes-lib__line-fact"></span>
+                    <b class="themes-lib__line-name sb-sr-only"></b>
+                    <span class="themes-lib__line-fact sb-sr-only"></span>
                     <span class="themes-lib__feedback"></span>
                 </p>
+                <button type="button" class="sb-btn world-view" aria-expanded="false">
+                    ${csIcon('panorama', 20)}<span>Full view</span>
+                </button>
+                <button type="button" class="sb-btn world-art" aria-label="Hide details">
+                    ${csIcon('vista', 20)}<span>Hide details</span>
+                </button>
+                <div class="world-turn">
+                    <button class="sb-btn" type="button" data-world-turn="-1" aria-label="Previous world preview">
+                        ${csIcon('chevron', 18, 'cs-icon--back')}</button>
+                    <span class="world-number"></span>
+                    <button class="sb-btn" type="button" data-world-turn="1" aria-label="Next world preview">
+                        ${csIcon('chevron', 18)}</button>
+                </div>
+                <button type="button" class="sb-btn world-song" data-world-song hidden>${csIcon('note', 18)}
+                    <span>Soundtrack</span></button>
                 ${trailing}
             </div>`;
     }
@@ -140,19 +158,22 @@ export class ThemeCollectionView {
             owned, total, newCount, developmentUnlockAll,
         } = this.collection.getSummary();
         this.renderedOwned = owned;
-        const cells = Array.from({ length: total }, (_, index) => (
-            `<i${index < owned ? ' class="is-filled"' : ''}></i>`)).join('');
-        return `<h3 class="themes-lib__heading" id="theme-collection-title">Worlds <small>
+        const cells = ridge(total, owned);
+        return `<h3 class="themes-lib__heading" id="theme-collection-title">Collection <small>
                 <span><strong data-collection-owned>${owned}</strong>
                     of ${total} ${developmentUnlockAll ? 'available' : 'collected'}</span>
-                <span data-collection-note>${this.collectionNote()}</span>
+                <span data-collection-note class="${developmentUnlockAll ? 'is-dev' : 'sb-sr-only'}">${this.collectionNote()}</span>
                 <span class="themes-lib__new" data-collection-new ${newCount ? '' : 'hidden'}>
                     ${newCount || 0} new ${newCount === 1 ? 'world' : 'worlds'} to explore</span>
             </small></h3>
-            <div class="sb-meter theme-collection__progress" role="progressbar" data-collection-progress
+            <div class="discovery-line">
+            <div class="theme-collection__progress" role="progressbar" data-collection-progress
                 aria-label="Themes ${developmentUnlockAll ? 'available' : 'collected'}"
                 aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${owned}"
-                aria-valuetext="${owned} of ${total}">${cells}</div>`;
+                aria-valuetext="${owned} of ${total}">${cells}</div>
+            <button type="button" class="hub-discovery" hidden>${csIcon('mode-odyssey', 20)}
+                <span></span>${csIcon('chevron', 14)}</button>
+            </div>`;
     }
 
     renderFilters() {
@@ -209,7 +230,7 @@ export class ThemeCollectionView {
         const { owned, total, newCount } = this.collection.getSummary();
         const container = this.tab.tabContainer;
         const count = container?.querySelector('[data-collection-owned]');
-        if (count) count.textContent = owned;
+        if (count && count.textContent !== String(owned)) count.textContent = owned;
         const progress = container?.querySelector('[data-collection-progress]');
         if (progress && this.renderedOwned !== owned) {
             // One tile for every world; the collected ones are lit.
@@ -220,8 +241,7 @@ export class ThemeCollectionView {
                 cell.classList.toggle('is-filled', index < owned);
             });
         }
-        const note = container?.querySelector('[data-collection-note]');
-        if (note) note.textContent = this.collectionNote();
+        this.write('[data-collection-note]', this.collectionNote());
         const newlyCollected = container?.querySelector('[data-collection-new]');
         if (newlyCollected) {
             newlyCollected.hidden = !newCount;
@@ -233,16 +253,33 @@ export class ThemeCollectionView {
             if (saveStatus.textContent !== message) saveStatus.textContent = message;
             saveStatus.hidden = !message;
         }
+        // Point to the first uncollected orb, including any earlier orb with a new reward.
+        let discovery = null;
         this.tab.themeCardElements.forEach((card, id) => {
             const theme = this.tab.themes.find((entry) => entry.id === id);
             if (!theme) return;
             const state = getCollectionCardPresentation(theme, this.collection, this.tab.currentTheme);
+            if (!state.owned && state.orb && (!discovery || state.orb < discovery.orb)) {
+                discovery = { id, orb: state.orb, title: theme.displayName };
+            }
             card.classList.toggle('is-locked', !state.owned);
             card.classList.toggle('is-new', Boolean(state.isNew));
-            card.setAttribute('aria-label', state.accessibleLabel);
+            if (card.getAttribute('aria-label') !== state.accessibleLabel) {
+                card.setAttribute('aria-label', state.accessibleLabel);
+            }
             const meta = card.querySelector('.theme-meta');
-            if (meta) meta.textContent = this.cardMeta(theme, state);
+            const text = this.cardMeta(theme, state);
+            if (meta && meta.textContent !== text) meta.textContent = text;
         });
+        const hint = container?.querySelector('.hub-discovery');
+        if (hint) {
+            hint.hidden = !discovery;
+            if (discovery) {
+                hint.dataset.preview = discovery.id;
+                hint.setAttribute('aria-label', `Preview ${discovery.title}, Odyssey orb ${discovery.orb}`);
+                hint.querySelector('span').textContent = `Preview orb ${discovery.orb}`;
+            }
+        }
         const random = container?.querySelector('#random-theme-btn');
         if (random) {
             const inOrb = this.tab.themeManager.isOdysseyThemeScopeActive?.() === true;
@@ -323,9 +360,16 @@ export class ThemeCollectionView {
         const held = this.tab.themeManager.isOdysseyThemeScopeActive?.() === true;
         const applying = this.applyingThemeId === theme.id;
         const category = this.tab.getCategoryDisplayName(theme.group);
-        const icon = resolveHubThemeThumbnailUrl(theme.id);
+        this.tab.hub?.scenery?.remember('themes', landscape(theme.id));
         const song = getThemeMusic(theme.id);
 
+        const favorite = container.querySelector('[data-favorite-world]');
+        if (favorite) {
+            const saved = this.tab.favorites?.has(theme.id) || false;
+            favorite.setAttribute('aria-pressed', String(saved));
+            favorite.setAttribute('aria-label', `Favorite ${theme.displayName}`);
+            favorite.title = saved ? 'Remove from Favorites' : 'Add to Favorites';
+        }
         hero.dataset.theme = theme.id;
         hero.dataset.group = theme.group || '';
         hero.classList.toggle('is-locked', !state.owned);
@@ -337,19 +381,24 @@ export class ThemeCollectionView {
             else if (state.owned) standingId = 'owned';
             bar.dataset.state = standingId;
         }
-        const picture = container.querySelector('.themes-lib__hero-pic');
-        if (picture && picture.dataset.theme !== theme.id) {
-            picture.dataset.theme = theme.id;
-            picture.style.backgroundImage = icon ? `url('${icon}')` : '';
+        const listen = container.querySelector('[data-world-song]');
+        if (listen) {
+            listen.hidden = !song || !state.owned;
+            if (song) {
+                listen.dataset.worldSong = song.trackKey;
+                listen.setAttribute('aria-label', `Open ${song.name} in Music`);
+            }
         }
 
-        let standing = 'Collected';
+        let standing = 'Preview';
         if (!state.owned) standing = state.requirementShort;
-        else if (state.developmentAccess) standing = 'Development access';
         else if (state.current) standing = 'Current theme';
+        else if (state.developmentAccess) standing = 'Preview · Development access';
         else if (state.isNew) standing = 'New in your collection';
         this.write('.themes-lib__eyebrow', category ? `${category} · ${standing}` : standing);
         this.write('.themes-lib__name', theme.displayName);
+        this.write('.world-line', WORLD_SCENES[theme.id]?.line || '');
+        this.tab.updatePreviewNumber?.(theme.id);
 
         let copy = state.requirement;
         if (!state.owned && state.requirementType === 'orb') copy += ' Finishing it is enough: no stars required.';
@@ -358,12 +407,11 @@ export class ThemeCollectionView {
         }
         if (state.developmentAccess) {
             copy = `This world is temporarily available through the URL option. ${state.requirement}`;
-        } else if (state.current) {
-            copy = 'The world you are playing in. It stays your background in every mode until you choose another.';
-        } else if (state.owned) {
-            copy = 'This world is yours. Use it and it becomes your background in every mode.';
-        }
+        } else if (state.owned) copy = '';
         this.write('.themes-lib__description', copy);
+        const description = hero.querySelector('.themes-lib__description');
+        if (description) description.hidden = !copy;
+        bar?.querySelector?.('.world-view')?.classList.toggle('sb-btn--primary', state.current);
 
         let songLine = '';
         if (song && state.developmentAccess) songLine = `Song available temporarily · ${song.name}`;
@@ -407,6 +455,7 @@ export class ThemeCollectionView {
         else if (state.owned) fact = state.isNew ? 'New in your collection' : 'Collected';
         this.write('.themes-lib__line-name', theme.displayName);
         this.write('.themes-lib__line-fact', fact);
+        container.querySelector('.themes-lib__line-fact')?.classList.toggle('sb-sr-only', fact !== HELD_IN_ORB);
         this.write('.themes-lib__feedback', this.feedback);
         this.tab.updateThemeSelection?.();
     }
