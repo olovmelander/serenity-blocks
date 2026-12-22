@@ -1950,7 +1950,7 @@ describe('waves world: the lens and what the post is told', () => {
     it('hands the post finite numbers in range, whatever the board does', () => {
         const { camera, world } = makeWorld('Low');
         expect(world.getPostState()).toMatchObject({ flash: 0, bloomBoost: 0, warm: 0 });
-        const keys = ['flash', 'bloomBoost', 'warm', 'sunX', 'sunY', 'shafts', 'exposure'];
+        const keys = ['flash', 'bloomBoost', 'warm', 'sunX', 'sunY', 'shafts', 'exposure', 'thin'];
         expect(Object.keys(world.getPostState()).sort()).toEqual([...keys, 'shaftTint'].sort());
         world.onLock({ hardDrop: true, u: 0.4 });
         world.onClear({ lines: 4, perfect: true });

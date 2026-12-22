@@ -721,7 +721,7 @@ export function createVeil(u, count) {
             .add(glow(u.spiritAt, u.spirit, 0.5).mul(0.9))
             .add(glow(u.orbAt, u.heart, 0.12).mul(1.6))
             // (The tarnfire: in a fever the mist on the water glows with the heart's gold.)
-            .add(glow(u.heartAt, u.heart, 0.012).mul(u.heat.y.mul(0.9)))
+            .add(glow(u.heartAt, u.heart.mul(vec3(1.0, 0.76, 0.46)), 0.012).mul(u.heat.y.mul(0.5)))
             .add(glow(u.poolL, u.poolColL, 0.3).mul(0.5))
             .add(glow(u.poolR, u.poolColR, 0.3).mul(0.5))
             .mul(u.breath));
@@ -739,7 +739,8 @@ export function createVeil(u, count) {
             const band = smoothstep(-1.5, 0.5, back).mul(float(1.0).sub(smoothstep(wide, wide.add(5.0), back)));
             swell.addAssign(C.xyz.mul(band.mul(step(0.0, age)).mul(exp(age.mul(-0.5))).mul(A.z).mul(A.y)));
         });
-        col.addAssign(swell.mul(0.38).mul(u.breath));
+        // (Fainter as play runs hot: wave upon wave of it was a pink haze over the whole tarn.)
+        col.addAssign(swell.mul(float(0.38).sub(u.heat.x.mul(0.1)).sub(u.heat.y.mul(0.14))).mul(u.breath));
         return vec4(col.mul(a), a);
     })();
     const part = swPart('StillwaterVeil', geometry, material, 48);

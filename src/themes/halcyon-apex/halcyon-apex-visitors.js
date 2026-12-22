@@ -782,8 +782,8 @@ export function createVisitors(u) {
                     samples[1][0] = to[0];
                     samples[1][1] = to[1] - 1.5;
                     samples[1][2] = to[2];
-                    mixRgb(own, WHITE, 0.5, pale);
-                    ribbonThrough(nRibbons, 2, eye, 1.2, 4.5, 1, 0, pale, 0.9 * beam * pose.presence);
+                    mixRgb(own, WHITE, 0.16, pale);
+                    ribbonThrough(nRibbons, 2, eye, 1.2, 4.5, 1, 0, pale, 1.15 * beam * pose.presence);
                     nRibbons += 1;
                     // What the beam lays on the crystal, the crystal keeps.
                     if (hooks) {

@@ -288,7 +288,7 @@ export class GrainfieldsWorld {
         this._duskLight = createLight();
         this.light = createLight();
         this._post = {
-            exposure: 1, bloomBoost: 0, air: 1, flash: 0, flashColour: [1, 0.9, 0.75], saturation: 1.1,
+            exposure: 1, bloomBoost: 0, thin: 0, air: 1, flash: 0, flashColour: [1, 0.9, 0.75], saturation: 1.1,
         };
         this.resetState();
         lightAt(2, this._duskLight);
@@ -1192,7 +1192,9 @@ export class GrainfieldsWorld {
         u.bounce.value.set(L.bounce[0], L.bounce[1], L.bounce[2]);
         u.zenith.value.set(L.zenith[0], L.zenith[1], L.zenith[2]);
         u.horizon.value.set(L.horizon[0], L.horizon[1], L.horizon[2]);
-        u.glow.value.set(L.glow[0], L.glow[1], L.glow[2]);
+        // (In a fever the glow round the sun draws in and deepens: spread over the blue at full
+        // strength, with the deck torn open round it, it was one peach veil from the gate to the zenith.)
+        u.glow.value.set(L.glow[0] * (1 - 0.34 * blaze), L.glow[1] * (1 - 0.46 * blaze), L.glow[2] * (1 - 0.6 * blaze));
         u.haze.value.set(L.haze[0], L.haze[1], L.haze[2]);
         u.mist.value.set(L.mist[0], L.mist[1], L.mist[2]);
         // The torn cloud's sunlit edges catch the gold too.
@@ -1353,16 +1355,18 @@ export class GrainfieldsWorld {
         // newly exposed field, and light concentrated in an opening over the gate.
         const sunlight = L.sunUp * smooth(0.6, 3.5, L.sun[0]);
         const opening = 0.06 * fx.breaking + 0.11 * fx.clearSky + 0.055 * fx.tear;
-        const iris = 1 / (1 + sunlight * (0.07 + opening + 0.11 * fever) + 0.025 * fx.flare);
+        const iris = 1 / (1 + sunlight * (0.07 + opening + 0.2 * fever) + 0.07 * fx.flare);
         post.exposure = L.exposure * iris;
         // (A perfect clear's air is rain-washed: crisp, and the colours with it.)
         post.saturation = 1.10 + 0.03 * fx.breaking + 0.025 * level + 0.035 * fever + 0.035 * fx.clearSky;
         // A clear sky lights all the air at once: hold the veil back so the gate stays crisp. The
         // fever's stronger sun is not let into the air (the gold is the land's, not a haze).
-        post.air = (1 - 0.72 * fx.clearSky) / (1 + 0.16 * this.blaze + 0.09 * fx.breaking);
+        post.air = (1 - 0.72 * fx.clearSky) / (1 + 0.6 * this.blaze + 0.25 * fx.breaking + 0.25 * level);
         // Each event's kick rides on the light a moment (on a floor under rapid play); held low, so
         // the glare round the sun never veils the fells.
         post.bloomBoost = (0.085 * fx.breaking + (0.14 * fx.flare + 0.08 * punch) * flashing) * (1 - 0.4 * fx.clearSky);
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.05 * fx.breaking + 0.05 * fx.flare + 0.02 * level + 0.05 * fever;
         // The flash is added after the exposure: scaled with it, it stays the same share of the
         // picture in a darker-exposed hour (the post scales it for Reduce flashing).
         post.flash = 0.095 * kick * Math.min(1, L.exposure / 0.92);

@@ -276,8 +276,10 @@ export function createSky(u, opts = {}) {
                 .mul(exp(max(age, 0).mul(-1.35)));
             return ringLight.mul(1.45).mul(live);
         };
-        const rings = shockRing(u.shock.x, u.shock.y).add(shockRing(u.shock.z, u.shock.w));
-        col.addAssign(mix(u.ley, vec3(1.0, 0.82, 0.47), 0.55).mul(rings).mul(u.flashScale));
+        // (One ring burns gold, the other in the ley's own colour: mixed, cyan and gold were sand.)
+        const rings = vec3(1.25, 0.46, 0.17).mul(shockRing(u.shock.x, u.shock.y))
+            .add(u.ley.mul(shockRing(u.shock.z, u.shock.w)));
+        col.addAssign(rings.mul(u.flashScale));
 
         // ── A perfect clear's crown: rings of the spectrum open from the Apex, each colour a step
         //    behind the last, and a glory of rays stands round the crystal. Skipped outright at rest. ──

@@ -47,6 +47,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import {
     swBell, swHash21, swLuma, swMax3,
 } from './stillwater-tsl.js';
@@ -117,6 +118,11 @@ const nightFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.6, 7.0, peak).mul(0.8));
 }).setLayout({ name: 'sw_nightFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the lanterns' and the night's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.4, pure: 0.1, body: 0.45,
+});
+
 export class StillwaterPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -149,6 +155,7 @@ export class StillwaterPost {
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uShafts = uniform(0.3); // moon shafts, 0..1.5
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** The ring: (radius in screen heights, strength). */
         this.uPrism = uniform(new THREE.Vector2(0, 0));
         /** What the grade leans the shadows toward (the hour's own dark), scene-linear. */
@@ -283,7 +290,7 @@ export class StillwaterPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).toVar();
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 if (shaftTaps > 0) {
                     // The bloom dragged out of the moon: its light, streaming between the trunks.
@@ -307,7 +314,14 @@ export class StillwaterPost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
-            const T = nightFilmic(X).toVar();
+            const T = keepColour(
+                nightFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = swLuma(T);
             // Lifted, tinted shadows: nothing in a watercolour is pure black.
             const lo = float(1.0).sub(smoothstep(0.0, 0.26, L));
@@ -354,13 +368,14 @@ export class StillwaterPost {
 
     /** Per-frame values (all optional). */
     update({
-        moon, heart, flash, kick, bloomBoost, exposure, shafts, time, prism, shade,
+        moon, heart, flash, kick, bloomBoost, thin, exposure, shafts, time, prism, shade,
     } = {}) {
         if (moon) this.uMoon.value.set(moon.x, moon.y);
         if (heart) this.uHeart.value.set(heart.x, heart.y);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (shafts !== undefined) this.uShafts.value = shafts;
         if (time !== undefined) this.uTime.value = time;

@@ -353,7 +353,7 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
         // A clear's trail glints with its rows' colours; a gust's sheen: the laid stand's backs
         // catch the sky.
         const events = trail.tint.mul(0.79).mul(sunlit.mul(0.69).add(0.31)).mul(select(isEar, float(1.0), float(0.2)))
-            .add(u.fill.mul(laid.mul(0.55)).mul(shade).mul(select(isEar, float(1.0), float(0.3))));
+            .add(u.fill.mul(vec3(1.0, 0.74, 0.38)).mul(laid.mul(0.5)).mul(shade).mul(select(isEar, float(1.0), float(0.3))));
         vLit.assign(vec4(events, sunlit));
         // Four lines: the front of light from the gate passing the clump (0..1).
         const fd = length(iA.xz.sub(vec2(PLACES.gate.x, PLACES.gate.z))).sub(u.flareFront).div(700.0);
@@ -427,7 +427,7 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
             : pick(() => float(0.0), () => smoothstep(1 - NECK.tone, 1.0, s)).toVar();
         const earCol = () => mix(
             tone.mul(sin(s.mul(50.0).add(w.mul(2.1))).mul(0.095).add(1.06)),
-            tone.mul(vec3(1.08, 1.13, 1.56)).add(vec3(0.03, 0.025, 0.01)),
+            tone.mul(vec3(1.1, 1.08, 1.22)).add(vec3(0.03, 0.023, 0.005)),
             awn,
         );
         const stemCol = () => {

@@ -107,8 +107,9 @@ export function createBeams(u, t, reactions) {
         const mu = clamp(dot(V, A), 0.0, 1.0);
         const m2 = mu.mul(mu);
         const phase = m2.mul(m2).mul(0.34).add(m2.mul(0.23)).add(0.45);
-        // Sunlight first, the piece's pigment a breath in it (its motes carry the colour).
-        const tint = mix(vec3(1.0, 0.96, 0.88), vLook.xyz.mul(1.3).add(0.15), 0.33);
+        // Sunlight first, the piece's pigment a breath in it (its motes carry the colour): the sun
+        // through chaff is gold. Near white, ten beams in a hot run summed to one pale veil.
+        const tint = mix(vec3(1.0, 0.8, 0.5), vLook.xyz.mul(1.3).add(0.05), 0.33);
         // Looking along a broad beam reveals more dust, but the light scattered by
         // a thick column levels off. At twilight a little afterglow reaches the dust.
         const column = vFoot.w.mul(0.028).add(0.12).min(0.46);
@@ -134,7 +135,11 @@ export function createBeams(u, t, reactions) {
         update(time, dt, world) {
             const { gaps } = reactions;
             // The hotter play runs, the more dust the beams stand in (the world's surge).
-            const glow = Number.isFinite(world?.beamGlow) ? world.beamGlow : 1;
+            // Many beams at once share the air's light: the sum grows, but not beam upon beam to haze.
+            let standing = 0;
+            for (const g of gaps) standing += GrainfieldsReactions.gapStrength(g, time);
+            const glow = (Number.isFinite(world?.beamGlow) ? world.beamGlow : 1)
+                / (1 + 0.14 * Math.max(0, standing - 2));
             let n = 0;
             for (let i = 0; i < gaps.length && n < MAX_GAPS; i++) {
                 const g = gaps[i];

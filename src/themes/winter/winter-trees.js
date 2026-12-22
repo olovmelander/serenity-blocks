@@ -222,7 +222,7 @@ function ghostMaterial(u, { glints }) {
         const rose = u.glow.mul(max(dot(N, toGlow), 0.0).mul(0.6).add(0.06));
         const burning = u.curtains.x.add(u.curtains.y).add(u.curtains.z).add(u.curtains.w);
         const fireLight = mix(u.fire, u.crown, 0.2).mul(burning.mul(0.05)).mul(max(N.y, 0.0).add(0.15)).mul(u.breath);
-        const snow = vec3(0.9, 0.96, 1.0).mul(moonLit.add(through).add(rim)
+        const snow = vec3(0.77, 0.88, 1.0).mul(moonLit.add(through).add(rim)
             .add(skyFill.add(rose).add(fireLight).mul(cavity)))
             .mul(skin.a.mul(0.2).add(0.9));
 

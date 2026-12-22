@@ -337,6 +337,7 @@ export class WinterWorld {
             kick: 0,
             shafts: 0.1,
             bloomBoost: 0,
+            thin: 0,
             exposure: 1,
             glare: 0.3,
             glareColor: [0.2, 0.22, 0.28],
@@ -1968,13 +1969,15 @@ export class WinterWorld {
         // (What lights the frame for a moment is held back under Reduce flashing.)
         post.bloomBoost = this.surge * 0.14 + lift * 0.1 * steady + spiritGlow * 0.1 + hot * 0.03 + fever * 0.06
             + crown * 0.12 * steady;
+        // The bloom's faint veil clears as play heats: the halos stay, the darks between them do too.
+        post.thin = 0.01 + this.surge * 0.04 + hot * 0.02 + fever * 0.05;
         post.glare = (0.3 + this.power * 0.15 + b2b * 0.12 + crown * 0.1) * this.breath;
         post.glareColor[0] = u.moonCol.value.x * 0.2;
         post.glareColor[1] = u.moonCol.value.y * 0.2;
         post.glareColor[2] = u.moonCol.value.z * 0.2;
         // The lens opens as the twilight turns to night, and closes a little on a flash; as play
         // runs hot the iris closes a touch more, so the colours stay deep and the night stays dark.
-        post.exposure = (1 + heat * 0.32) / (1 + this.surge * 0.22 + lift * 0.2) / (1 + hot * 0.1 + fever * 0.15);
+        post.exposure = (1 + heat * 0.32) / (1 + this.surge * 0.22 + lift * 0.2) / (1 + hot * 0.12 + fever * 0.24);
     }
 
     /** Step the fox's mind, press its prints, strike its sparks and pose its body. */

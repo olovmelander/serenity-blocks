@@ -1576,6 +1576,8 @@ export class WavesWorld {
             // The bloom swells only a little with heat (emission carries it: haze would wash the
             // green out); the shafts climb in the spray, and a crown pours gold through the lip.
             bloomBoost: s.glow * 0.5 + s.radiance * 0.3 + fever * 0.12 + crown * 0.25,
+            // (The bloom's faint veil clears as play heats: the halos stay, so do the darks between.)
+            thin: 0.01 + s.glow * 0.03 + s.radiance * 0.03 + warmth * 0.02 + fever * 0.05,
             warm: this.U.warm.value,
             sunX: this.sunScreen.x,
             sunY: this.sunScreen.y,
@@ -1584,7 +1586,7 @@ export class WavesWorld {
             // A copy: the hour's own array is rewritten every frame.
             shaftTint: [shaft[0], shaft[1], shaft[2]],
             // An iris: it closes a little as heat adds light, so the colours stay deep.
-            exposure: this.light.exposure * (1 - Math.min(0.15, warmth * 0.07 + fever * 0.05 + crown * 0.03)),
+            exposure: this.light.exposure * (1 - Math.min(0.22, warmth * 0.08 + fever * 0.1 + crown * 0.04)),
         };
     }
 

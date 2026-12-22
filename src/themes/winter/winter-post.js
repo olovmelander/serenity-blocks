@@ -46,6 +46,7 @@ import {
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { wHash21, wLuma, wMax3 } from './winter-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -109,6 +110,11 @@ const polarFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(3.6, 12.0, peak).mul(0.8));
 }).setLayout({ name: 'w_polarFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the fires' and the moonlit snow's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 2, pure: 0.16, body: 0.45,
+});
+
 export class WinterPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -136,6 +142,7 @@ export class WinterPost {
         this.uKick = uniform(0); // impact, 0..1: widens the fringe
         this.uShafts = uniform(0.1); // moon shafts, 0..1.5
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** How strongly the lens answers the moon (0..1), and in what colour. */
         this.uGlare = uniform(0);
         this.uGlareColor = uniform(new THREE.Vector3(1, 0.8, 0.6));
@@ -217,7 +224,7 @@ export class WinterPost {
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
-                const B = vec3(bt.sample(st).rgb);
+                const B = thinGlow(vec3(bt.sample(st).rgb), this.uThin).toVar();
                 glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
                 if (shaftTaps > 0) {
                     // The bloom dragged out of the moon: its light in the ice haze.
@@ -250,7 +257,14 @@ export class WinterPost {
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
-            const T = polarFilmic(X).toVar();
+            const T = keepColour(
+                polarFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = wLuma(T);
             // Cold, slightly lifted shadows (thin air); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -296,12 +310,13 @@ export class WinterPost {
 
     /** Per-frame values (all optional). */
     update({
-        heart, flash, kick, bloomBoost, exposure, shafts, glare, glareColor, time,
+        heart, flash, kick, bloomBoost, thin, exposure, shafts, glare, glareColor, time,
     } = {}) {
         if (heart) this.uHeart.value.set(heart.x, heart.y);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (shafts !== undefined) this.uShafts.value = shafts;
         if (glare !== undefined) this.uGlare.value = glare;

@@ -26,6 +26,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour, thinGlow } from '../shared/keep-colour.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
 /**
@@ -95,6 +96,11 @@ const scFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     return mix(toned, vec3(mapped, mapped, mapped), smoothstep(3.0, 24.0, peak).mul(0.7));
 }).setLayout({ name: 'sc_filmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
+/** How much of the bow's and the hour's own hue survives the curve (shared/keep-colour.js). */
+const KEEP = Object.freeze({
+    amount: 0.92, deepen: 1.4, pure: 0.1, body: 0.4,
+});
+
 export class RainbowTerracesPost {
     /**
      * @param {THREE.WebGPURenderer} renderer
@@ -122,6 +128,7 @@ export class RainbowTerracesPost {
         /** The iris: closes on surges so colours survive them (1 = open). */
         this.uIris = uniform(1);
         this.uBloomBoost = uniform(0);
+        this.uThin = uniform(0); // how much of the bloom's faint veil the heat clears (thinGlow)
         /** The hour's own glow (Gilded most): the knee opens and the glare lifts; never an event's. */
         this.uGlow = uniform(0);
         /** The flare lift: (x, y) on screen (fractions, y down), radius (frame heights), strength. */
@@ -201,7 +208,7 @@ export class RainbowTerracesPost {
                 } else {
                     glare.assign(vec3(glow.sample(st).rgb));
                 }
-                glare.mulAssign(float(1.0).add(this.uBloomBoost.add(this.uGlow).mul(0.6)));
+                glare.assign(thinGlow(glare, this.uThin).mul(float(1.0).add(this.uBloomBoost.add(this.uGlow).mul(0.6))));
             }
             // The flare lift: an analytic glow where an event flares.
             const fo = st.sub(this.uFlare.xy).mul(vec2(this.uAspect, 1.0));
@@ -214,7 +221,14 @@ export class RainbowTerracesPost {
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(this.uIris).mul(float(1.0).add(this.uFlash.mul(0.3)))
                 .mul(float(1.0).sub(this.uHush.mul(0.3)));
-            const T = scFilmic(X).toVar();
+            const T = keepColour(
+                scFilmic(X),
+                X,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
+                float(KEEP.body),
+            ).toVar();
             const L = luma(T);
             // The hour's grade: darks and lights each lean their own way (Parrish).
             const lo = float(1.0).sub(smoothstep(0.0, 0.32, L));
@@ -271,7 +285,7 @@ export class RainbowTerracesPost {
 
     /** Per-frame values (all optional). */
     update({
-        flash, iris, bloomBoost, glow, exposure, time, gradeShadow, gradeLight, flare, flareTint, hush,
+        flash, iris, bloomBoost, thin, glow, exposure, time, gradeShadow, gradeLight, flare, flareTint, hush,
     } = {}) {
         if (glow !== undefined) {
             this.uGlow.value = glow;
@@ -286,6 +300,7 @@ export class RainbowTerracesPost {
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (iris !== undefined) this.uIris.value = iris;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
+        if (thin !== undefined) this.uThin.value = thin;
         if (exposure !== undefined) this.uExposure.value = exposure;
         if (time !== undefined) this.uTime.value = time;
         if (hush !== undefined) this.uHush.value = hush * flashScale();
