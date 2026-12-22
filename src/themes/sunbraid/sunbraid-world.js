@@ -53,12 +53,13 @@ export const PHASE0 = -100 * DEG;
  * grade's saturation at rest and its lift at a full chain's ribbons.
  */
 export const POST_EVENTS = Object.freeze({
-    whiteGlare: 1.1,
-    whiteFlash: 0.19,
-    whiteIris: 0.2,
+    whiteGlare: 0.8,
+    whiteFlash: 0.08,
+    whiteIris: 0.12,
+    whiteGold: 0.85,
     noonGlare: 0.5,
     noonIris: 0.12,
-    saturation: 1.08,
+    saturation: 1.25,
     chainSaturation: 0.12,
 });
 
@@ -300,7 +301,7 @@ export class SunbraidWorld {
         this._az = [0, 0];
         this._dir = [0, 0, 0];
         this._post = {
-            exposure: 1, bloomBoost: 0, flash: 0, flashColour: [1, 1, 1], saturation: 1.08, air: 1,
+            exposure: 1, bloomBoost: 0, flash: 0, flashColour: [1, 1, 1], saturation: 1.08, gold: 0, air: 1,
         };
         this.resetState();
     }
@@ -1275,6 +1276,7 @@ export class SunbraidWorld {
         // held at full exposure was two seconds of glare round the board.)
         post.exposure = 1 - P.noonIris * noon - P.whiteIris * white - L.iris.level * warm - L.iris.fever * fever;
         post.saturation = P.saturation + P.chainSaturation * ribbon;
+        post.gold = P.whiteGold * white;
         // The mist's light in the air (the towers' coloured wedges) rises with the heat.
         post.air = 1 + L.air.level * warm + L.air.fever * fever + L.air.shine * shine;
     }

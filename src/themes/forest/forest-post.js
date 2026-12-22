@@ -19,13 +19,14 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
 import { bilateralBlur } from 'three/addons/tsl/display/BilateralBlurNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { keepColour } from '../shared/keep-colour.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 import { FOREST_MOON_FEVER, FOREST_MOON_HOT } from './forest-light.js';
 import { forestTier } from './forest-quality.js';
 
 const BLOOM_STRENGTH = 0.3;
 /** The iris closes from this level of play, by so much per unit of level and of fever. */
-const IRIS = Object.freeze({ from: 0.2, level: 0.1, fever: 0.05 });
+const IRIS = Object.freeze({ from: 0.2, level: 0.18, fever: 0.12 });
 /** How strong the rays are ever drawn (past 1, the open ones burn brighter; see the cut below). */
 const RAYS_MAX = 1.8;
 const LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -80,6 +81,9 @@ const RING = Object.freeze({
 const BEAMS = Object.freeze({
     ceiling: 0.16, from: 0.18, to: 0.85, onBright: 0.22,
 });
+
+/** How the fireflies' gold survives the curve (shared/keep-colour.js); the moon is too near white to be touched. */
+const KEEP = Object.freeze({ amount: 0.95, deepen: 0.7, pure: 0.7 });
 
 export class ForestPost {
     constructor({
@@ -208,16 +212,21 @@ export class ForestPost {
         this.pipeline.outputColorTransform = false;
         const graded = Fn(() => {
             const bloomWeight = smoothstep(6, 15, range).mul(0.72).add(0.28);
-            const toned = acesFilmicToneMapping(
-                lit.add(this.bloomNode.rgb.mul(bloomWeight)).max(0),
-                this.uExposure,
+            const hdr = lit.add(this.bloomNode.rgb.mul(bloomWeight)).max(0).toVar();
+            // (ACES whitens channel by channel: a crowd of fireflies went to cream. Their gold stays.)
+            const toned = keepColour(
+                acesFilmicToneMapping(hdr, this.uExposure),
+                hdr,
+                float(KEEP.amount),
+                float(KEEP.deepen),
+                float(KEEP.pure),
             ).toVar();
             const luma = dot(toned, vec3(0.2126, 0.7152, 0.0722));
             // Shadows lean the way the hour leans (toward deep blue in deep night), so the
             // fireflies have something to burn against.
             const shade = float(1).sub(smoothstep(0.02, 0.34, luma));
             toned.mulAssign(mix(vec3(1), light ? light.uShade : vec3(0.9, 1.0, 1.14), shade.mul(0.55)));
-            toned.assign(mix(vec3(dot(toned, vec3(0.2126, 0.7152, 0.0722))), toned, 1.1));
+            toned.assign(mix(vec3(dot(toned, vec3(0.2126, 0.7152, 0.0722))), toned, 1.2));
             const radius = length(screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1)).mul(2));
             toned.mulAssign(float(1).sub(smoothstep(0.7, 1.7, radius).mul(0.3)));
             return renderOutput(vec4(clamp(toned, 0, 1), 1), THREE.NoToneMapping);

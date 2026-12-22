@@ -39,9 +39,11 @@ export const FOREST_MOON_DIRECTION = Object.freeze(new THREE.Vector3(
     Math.sin(MOON_ELEVATION),
     -Math.cos(MOON_AZIMUTH) * Math.cos(MOON_ELEVATION),
 ));
-/** The colour of a firefly's light, and of the white gold a long combo heats it to. */
+/** The colour of a firefly's light, and of the deep gold a long combo heats it to. */
 export const FOREST_FIREFLY_COLOUR = Object.freeze([1.0, 0.85, 0.18]);
-export const FOREST_FIREFLY_HOT = Object.freeze([1.0, 0.92, 0.52]);
+export const FOREST_FIREFLY_HOT = Object.freeze([1.0, 0.66, 0.14]);
+/** The light the hot waves throw on the floor: greener than the gold itself, which on moss goes brown. */
+const FLOOR_HOT = Object.freeze([0.74, 1.0, 0.16]);
 /**
  * How much less the events lift the moon (its face, the air round it, the fill it lends the
  * forest; the lens follows) at a level of play of 1, and how far a full fever draws the moon's
@@ -488,7 +490,7 @@ export class ForestLight {
     glow(world = positionWorld) {
         let total = vec3(0);
         const green = vec3(...FOREST_FIREFLY_COLOUR);
-        const hot = vec3(...FOREST_FIREFLY_HOT);
+        const hot = vec3(...FLOOR_HOT);
         const count = this.tier.pulses > 0 ? this.pulses.count : 0;
         for (let i = 0; i < count; i += 1) {
             const place = this.pulsePlace.element(i); // centre xyz, radius
@@ -525,7 +527,7 @@ export class ForestLight {
             total = total.add(vec3(...FOREST_FOXFIRE_COLOUR).mul(pooled.mul(rise).mul(burning)));
         }
         // A cluster of overlapping waves keeps its colour instead of clipping to white.
-        return total.div(total.g.mul(0.52).add(1));
+        return total.div(total.g.mul(1.5).add(1));
     }
 
     /**
@@ -556,7 +558,7 @@ export class ForestLight {
         let air = this.uHazeCool.add(this.uHazeMoon.mul(this.uMoonGain)
             .mul(pow(moonward, 3).mul(this.uHazeMoonAmount)));
         // Mist near a wave of light carries some of it.
-        if (glow) air = air.add(glow.mul(0.4));
+        if (glow) air = air.add(glow.mul(0.2));
         return mix(colour, air, saturate(amount.mul(strength)));
     }
 
