@@ -101,9 +101,10 @@ describe('Serenity Hub performance helpers', () => {
             { id: 'aurora', displayName: 'Aurora', group: 'sky' },
         ];
         tab.selectedCategory = 'biomes';
+        tab.favorites = new Set(['forest']);
         tab.categories = tab.getCategories();
         expect(tab.categories.map((category) => [category.id, category.name, category.count])).toEqual([
-            ['all', 'All', 3], ['biomes', 'Nature', 2], ['sky', 'Sky', 1],
+            ['all', 'All', 3], ['favorites', 'Favorites', 1], ['biomes', 'Nature', 2], ['sky', 'Sky', 1],
         ]);
         const chips = tab.renderCategoryFilters();
         expect(chips).toContain('<span class="pill-text">Nature</span>');

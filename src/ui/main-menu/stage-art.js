@@ -1,10 +1,7 @@
 /**
- * @fileoverview The stage's key art: a picture of the current mode, captured from the
- * game itself (public/assets/menu-art/, recipe in docs/MENU_UI_OVERHAUL_2026-10.md §3.1).
- * It lies across the top of the stage panel and fades into it, so the copy below stays
- * on the night glass. A new mode's picture drops in over the old one and locks (opacity
- * and scale, the lock ease); at rest it drifts slowly (CSS) and leans a few pixels away
- * from the pointer. Reduced motion keeps the crossfade only.
+ * @fileoverview Live-world prints (docs/keystone/guide.md) sit behind the menu.
+ * Decode the next chapter before releasing the old one. The selected frame drops a few
+ * pixels and settles. Pointer movement can lean it while the menu is active.
  *
  * Only opacity and transforms animate; nothing here blurs the live scene behind the menu.
  */
@@ -12,11 +9,12 @@
 export const MENU_ART_DIR = './assets/menu-art/';
 
 /** Matches `sb-art-in` in keystone-menu.css: the old picture leaves once the new one is in. */
-const SWAP_MS = 760;
+const SWAP_MS = 360;
 const LEAN_PX = { x: 7, y: 4 };
 
 function prefersReducedMotion() {
-    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return globalThis.document?.documentElement?.classList?.contains('sb-reduce-motion')
+        || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
 export class StageArt {
@@ -114,7 +112,7 @@ export class StageArt {
 
     /** The art leans away from the pointer anywhere on the screen, eased by CSS. */
     bindLean() {
-        if (typeof window === 'undefined' || prefersReducedMotion()) return;
+        if (typeof window === 'undefined') return;
         let frame = 0;
         let x = 0;
         let y = 0;
@@ -124,7 +122,8 @@ export class StageArt {
             this.layer.style.setProperty('--sb-art-y', `${(-y * 2 * LEAN_PX.y).toFixed(1)}px`);
         };
         window.addEventListener('pointermove', (event) => {
-            if (event.pointerType !== 'mouse' || !this.isActive()) return;
+            if (event.pointerType !== 'mouse' || !this.isActive()
+                || prefersReducedMotion()) return;
             x = Math.min(Math.max(event.clientX / (window.innerWidth || 1), 0), 1) - 0.5;
             y = Math.min(Math.max(event.clientY / (window.innerHeight || 1), 0), 1) - 0.5;
             if (!frame) frame = requestAnimationFrame(apply);

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" href="data:,">
+<title>Keystone • Forms &amp; figures</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/styles/fonts.css">
+<link rel="stylesheet" href="/styles/keystone.css">
+<link rel="stylesheet" href="/styles/keystone-settings.css">
+<link rel="stylesheet" href="/styles/keystone-menu.css">
+<style>
+body { margin:auto; padding:24px; max-width:1420px; background:var(--sb-night,#081b21); color:var(--sb-paper); font:500 15px/1.5 var(--sb-font-text); }
+h1,h2 {font:560 clamp(2.4rem,5vw,4.75rem)/1.08 var(--sb-font-title); letter-spacing:-.045em; margin:.38em 0}
+h2 {font-size:2rem}
+p{max-width:70ch} .row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:18px 0}
+#marks { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,268px),1fr)); gap:1px; background:var(--sb-line) }
+figure{margin:0;display:grid;align-items:center;grid-template-columns:repeat(5,1fr);justify-items:center;gap:6px;min-height:84px;padding:8px 14px;background:var(--sb-surface-solid)}
+figcaption{grid-column:span 5;justify-self:start;font-size:12px;font-weight:700;letter-spacing:.07em;color:var(--sb-aqua)}
+#marks.nolabel figcaption{visibility:hidden}
+#marks.paper figure {background:var(--sb-paper);color:var(--sb-ink)}#marks.paper figcaption{color:inherit}
+#marks.mono figure {background:#080808;color:white}
+#marks.compact{grid-template-columns:repeat(auto-fill,minmax(78px,1fr))}#marks.compact figure{display:flex;justify-content:center;min-height:64px;padding:4px}
+#marks.compact svg:not([width="48"]),#marks.compact figcaption {display:none}
+#settings-modal{display:flex;position:static;gap:24px;align-items:center;flex-wrap:wrap}
+.sb-tabs{margin-top:24px}
+[data-sample]{display:flex;align-items:center;gap:12px}
+#start-modal{display:flex;align-items:center;gap:clamp(12px,4vw,70px);flex-wrap:wrap;margin-top:30px;padding:20px 4%;border:1px solid var(--sb-line);background:linear-gradient(125deg,#0c2830,#071921);border-radius:var(--sb-r-lg)}
+#start-modal .landing{height:310px;max-height:310px}
+#position{width:min(380px,100%);height:310px;margin:auto}
+#explanation{flex:1 1 270px}#explanation select{font:inherit;background:var(--sb-surface-solid);color:inherit;border:1px solid var(--sb-line);border-radius:8px;padding:10px}
+#explanation input{accent-color:var(--sb-accent);display:block;width:100%;margin-block:14px}
+#marks :focus-visible {outline:3px solid var(--sb-aqua);outline-offset:-3px}
+#hub-sample {margin-top:42px}
+#hub-sample h2 {display:flex;align-items:center;gap:12px}
+#hub-sample .hub-crest {width:52px;color:#a6e5ca}
+#hub-score {display:flex;align-items:center;flex-wrap:wrap;gap:18px}
+#hub-score .sound-tide {width:min(540px,100%)}
+#hub-score .breath-bloom {width:104px;color:#ffaca6}
+#hub-score .sukha-path {width:min(380px,100%);color:#ffd991}
+#hub-score .breath-bloom g {transform-origin:center;transform-box:fill-box}
+</style>
+</head>
+<body>
+<header><span class="sb-eyebrow">Serenity Blocks • Keystone</span><h1>Forms &amp; figures</h1>
+<p>Fit the falling pieces. Clear a row and watch the blocks above cascade into place.</p>
+<div class="row"><button class="sb-btn sb-btn--primary" data-glyph="play">Play <kbd class="sb-kbd">Enter</kbd></button>
+<button class="sb-btn" data-glyph="rematch">Rematch</button><button class="sb-btn sb-btn--quiet" data-glyph="home">Main menu</button>
+<button class="sb-btn" disabled data-glyph="lock">Locked</button>
+<button class="sb-btn" aria-busy="true">Joining</button>
+<span class="sb-meter"><i class="is-filled"></i><i class="is-filled"></i><i class="is-current"></i><i></i><i></i></span>
+<span class="sb-chip">Best</span><kbd class="sb-kbd" data-pad="a">A</kbd></div>
+<div id="settings-modal"><label class="setting" data-sample>Reduce motion <span class="cs-toggle"><input class="sb-toggle cs-toggle-input" type="checkbox" checked><span class="cs-toggle-state"></span></span></label>
+<label data-sample>Volume <input type="range" min="0" max="100" value="65"></label></div>
+</header>
+<section id="start-modal" data-current="single" aria-labelledby="illustrations">
+<div id="explanation">
+<span class="sb-eyebrow">Menu illustrations</span>
+<h2 id="illustrations">The landing</h2>
+<p>Choose a position to inspect the shapes. In Single Player, drag the control to see two rows clear and the next line form.</p>
+<label>Position <select id="position-mode"><option value="single">Single Player</option><option value="infinity">Infinity</option><option value="stillfall">Stillfall</option><option value="local-multiplayer">Local Versus</option><option value="online-multiplayer">Online Versus</option></select></label>
+<div id="sample-time" hidden><label for="timeline">Animation</label> <output id="readout" for="timeline"></output>
+<input id="timeline" type="range" min="0" max="8000" step="10" value="0"></div>
+</div>
+<div id="position" aria-hidden="true"></div>
+</section>
+<section id="hub-sample">
+<h2><span id="crest"></span>Serenity Hub</h2>
+<p>The three music bands respond to different frequencies. Try a sample level, then change the size of the petals that guide Heart Glow. The final drawing maps three rounds and a rest.</p>
+<div id="hub-score"></div>
+<label>Sample level <input type="range" min="0" max="100" value="65" id="energy"></label>
+</section>
+<h2>Ink on the well</h2>
+<p id="sizes">16 · 20 · 24 · 32 · 48 px. Change the ground and hide captions to compare silhouettes.</p>
+<div class="row">
+<div class="sb-tabs" aria-label="Ground" role="group"><button class="sb-tab" aria-pressed="true" data-ground="">Night</button><button class="sb-tab" data-ground="paper" aria-pressed="false">Paper</button><button class="sb-tab" data-ground="mono" aria-pressed="false">Mono</button></div>
+<label><input id="labels" type="checkbox" checked> Names</label><label><input id="compact" type="checkbox"> 48 px only</label></div>
+<main id="marks" aria-describedby="sizes"></main>
+<script type="module">
+import { COSMIC_ICON_NAMES, csIcon } from '/src/ui/components/cosmic-icons.js';
+import { landingIllustration } from '/src/ui/main-menu/landing.js';
+
+import { HUB_CREST } from '/src/ui/serenity-hub/hub-scenes.js';
+import { soundTide, breathBloom, journeyLine } from '/src/ui/serenity-hub/hub-score.js';
+
+document.querySelector('#crest').innerHTML = HUB_CREST;
+const score = document.querySelector('#hub-score');
+score.innerHTML = soundTide() + breathBloom([5,0,5,0]) + journeyLine([
+    {type:'active', seconds:50}, {type:'active', seconds:45},
+    {type:'active', seconds:70}, {type:'rest', seconds:60},
+]);
+const energy = document.querySelector('#energy');
+energy.oninput = () => score.querySelectorAll('g').forEach((group,i) => {
+    const n = .4 + energy.value / 100;
+    group.style.transformOrigin = 'center';
+    group.style.transform = group.dataset.band ? 'scaleY('+(n - .1*i)+')' : 'scale('+Math.min(n,1)+')';
+});
+energy.oninput();
+
+const art = document.querySelector('#position');
+const mode = document.querySelector('#position-mode');
+const timeline = document.querySelector('#timeline');
+const scrub = () => {
+    const ms = Number(timeline.value);
+    for(const animation of art.getAnimations({subtree:true})) animation.currentTime = ms;
+    document.querySelector('#readout').value = (ms / 1000).toFixed(2) + ' s';
+};
+const position = () => {
+    document.querySelector('#start-modal').dataset.current = mode.value;
+    art.innerHTML = landingIllustration(mode.value);
+    timeline.value = 0;
+    document.querySelector('#sample-time').hidden = mode.value !== 'single' || !art.getAnimations({subtree:true}).length;
+    scrub();
+};
+mode.onchange = position;
+timeline.oninput = scrub;
+position();
+
+const marks = document.querySelector('#marks');
+for (const el of document.querySelectorAll('[data-glyph]')) el.insertAdjacentHTML('afterbegin',csIcon(el.dataset.glyph,20));
+for(const name of COSMIC_ICON_NAMES) {
+    const figure = document.createElement('figure');
+    figure.innerHTML = '<figcaption>'+name+'</figcaption>'+[16,20,24,32,48].map(s=>csIcon(name,s)).join('');
+    marks.append(figure);
+}
+const controls = document.querySelectorAll('[data-ground]');
+for(const el of controls) el.onclick = () => {
+    for(const g of controls) g.setAttribute('aria-pressed',String(g === el));
+    for(const g of ['paper','mono']) marks.classList.toggle(g,el.dataset.ground===g);
+};
+document.querySelector('#labels').onchange = e=>marks.classList.toggle('nolabel',!e.target.checked);
+document.querySelector('#compact').onchange = e=>marks.classList.toggle('compact',e.target.checked);
+</script>
+</body></html>

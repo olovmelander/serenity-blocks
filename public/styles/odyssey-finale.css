@@ -165,12 +165,13 @@
 
 .ody-finale__title {
     margin: clamp(6px, 1.4vh, 14px) auto 0;
-    font: 600 clamp(2rem, min(3.92vw, 7vh), 4.25rem) / 1.06 var(--sb-font-display);
+    font: 560 clamp(2rem, min(3.92vw, 7vh), 4.25rem) / 1.06 var(--sb-font-title);
     color: #fff7ea;
     text-shadow: 0 4px 24px #100c23, 0 0 42px rgba(var(--sb-gold-rgb), 0.21);
-    letter-spacing: -0.03em;
+    letter-spacing: -.021em;
     text-wrap: balance;
     animation-delay: 90ms;
+    font-family: var(--sb-font-title);
 }
 
 .ody-finale__title:focus,
@@ -304,8 +305,8 @@
     max-width: 15ch;
     text-shadow: 0 2px 3px #0e071c, 0 0 16px #040015, 0 0 7px #040015;
     color: var(--sb-text);
-    font: 600 clamp(0.6875rem, 1.02vw, 0.91rem) / 1.25 var(--sb-font-display);
-    letter-spacing: 0.01em;
+    font: 560 clamp(0.6875rem, 1.02vw, 0.91rem) / 1.25 var(--sb-font-title);
+    letter-spacing: -.021em;
     overflow-wrap: break-word;
     hyphens: auto;
     text-wrap: balance;

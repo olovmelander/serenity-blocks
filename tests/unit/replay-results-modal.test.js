@@ -43,11 +43,26 @@ describe('replay results sheet', () => {
 
         expect(presented).toBe(true);
         expect(finalStats.innerHTML).not.toContain('Rank #61');
-        expect(finalStats.innerHTML).toContain('New record');
+        expect(finalStats.innerHTML).toContain('Rank #1');
+        expect(finalStats.innerHTML).not.toContain('New record');
         expect(highScoreManager.getRank).toHaveBeenCalledWith(50_000, { mode: 'single' });
         // The career card is Single Player's: no Infinity best, no Infinity lines.
         expect(finalStats.innerHTML).not.toContain('90,059');
         expect(finalStats.innerHTML).not.toContain('9,000');
         expect(modalManager.show).toHaveBeenCalledWith('demoComplete');
+    });
+
+    it('separates the original score from a different playback without ranking either one', async () => {
+        const finalStats = { innerHTML: '' };
+        vi.stubGlobal('document', {
+            getElementById: (id) => (id === 'demo-final-stats' ? finalStats : null),
+        });
+        const records = { getRank: vi.fn(), getStatistics: vi.fn(async () => ({})) };
+        await showDemoCompleteModal({ show: vi.fn() }, { score: 474 }, records, {}, { recordedScore: 472 });
+        expect(finalStats.innerHTML).toContain('Recorded score');
+        expect(finalStats.innerHTML).toContain('>472<');
+        expect(finalStats.innerHTML).toContain('Playback 474');
+        expect(finalStats.innerHTML).not.toContain('New record');
+        expect(records.getRank).not.toHaveBeenCalled();
     });
 });

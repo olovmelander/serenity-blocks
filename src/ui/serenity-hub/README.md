@@ -1,13 +1,12 @@
 # Serenity Hub
 
-The sheet that holds everything around a calm game: the world you play in (themes), what
-you hear (music), rhythms to follow (breathing worlds) and guided journeys (Sukha sessions).
-It opens over Serenity mode (H, Y on a pad, or the lotus tile) and from the main menu.
+The Hub connects the world you play in, its soundtrack, twelve breathing worlds and guided Sukha sessions.
+Open it from the main menu, with H or View, or with the lotus tile in Serenity mode.
 
-The visual language is **Keystone** — see
-[docs/MENU_UI_OVERHAUL_2026-10.md](../../../docs/MENU_UI_OVERHAUL_2026-10.md) for the
-tokens and primitives (`.sb-panel`, `.sb-key`, `.sb-btn`, `.sb-kbd`, `.sb-hints`, `.sb-chip`,
-`.sb-meter`, `.sb-toggle`). Breathing content follows
+See the [Keystone guide](../../../docs/keystone/guide.md) for the visual language,
+the [coverage tracker](../../../docs/keystone/coverage.md) for verification and
+[the component specimen](../../../tools/keystone/index.html) for the Hub artwork and controls.
+Breathing content follows
 [docs/BREATHING_OVERHAUL_2026-10.md](../../../docs/BREATHING_OVERHAUL_2026-10.md) and
 [docs/SUKHA_SESSIONS_2026-10.md](../../../docs/SUKHA_SESSIONS_2026-10.md).
 
@@ -15,97 +14,48 @@ tokens and primitives (`.sb-panel`, `.sb-key`, `.sb-btn`, `.sb-kbd`, `.sb-hints`
 
 | File | Role |
 |------|------|
-| `SerenityHub.js` | The sheet: lotus tile, Sukha sessions tile, backdrop, header, tab strip, footer hints, open/close, keyboard and gamepad routing, the controls overlay (`/` or Select). |
-| `ThemesTab.js` | The library of worlds: the grid of art cards, labelled search, category chips, Random theme, thumbnail hydration, Tornado's live controls. |
-| `ThemeCollectionView.js` | What the collection adds to the Themes tab: the featured world and its action bar, the heading with the count and the progress tiles, the All / Collected / To discover filter. |
+| `SerenityHub.js` | Full-screen dialog, lotus and Sukha tiles, navigation, input routing, footer hints and controls overlay. |
+| `ThemesTab.js` | Worlds grid, search, categories, random selection, thumbnails and live controls for Tornado. |
+| `ThemeCollectionView.js` | Preview, apply, full view, progress ridge, next discovery, soundtrack link and ownership filters. |
 | `theme-card-interactions.js` | Pointer spotlight on theme cards (writes `--mx` / `--my`). |
 | `theme-thumbnail-manifest.js` | Resolves bundled theme thumbnails (the Themes cards, the featured world, the Music tab's artwork). |
 | `MusicTab.js` | Now playing with its world's artwork, seek slider, transport, volume sliders, the soundtrack with a thumbnail on every row. |
 | `MusicCollectionView.js` | Which songs are yours (a song comes with its theme) and the panel for one that is not. |
 | `BreathingTab.js` | The twelve breathing worlds and the guide's settings. |
 | `SessionsTab.js` | The Sukha catalogue and its full-screen flow (prepare, countdown, complete). |
+| `hub-scenes.js` | Shared scenery, crest, active tab and collection progress. |
+| `hub-score.js` | Music response, breath cycle and Sukha stage drawing. |
+| `world-lines.js` | An observation and focal position for each landscape. |
+| `world-favorites.js` | Device-local bookmarks, independent of collection progress. |
 | `hub-scroll-utils.js` | Wheel / gamepad scrolling of the shared `.hub-tab-content` scroller. |
 | `serenity-drift-panel.js` | The Themes tab's "Serenity Mode" panel: Drift and Rest as pills. Shown only while Serenity Mode runs (it asks the mode's `ui`). |
 
-`SerenityMode.js` creates the hub for the mode; `main.js` (`initializeGlobalSerenityHub`)
-creates a shared one for the menu and other modes with a small `deps` wrapper.
+`main.js` creates the shared Hub in `initializeGlobalSerenityHub()`.
+`SerenityMode.js` reuses it and changes the active mode with `setMode()`.
+An isolated Serenity Mode without a global app can create its own instance.
 
 Serenity Mode's own chrome (the world bar with the theme arrows, Drift, Rest, notices, touching
 the world, the wake lock, the media keys) lives beside the Hub in `src/ui/serenity-mode/`; see
 [docs/SERENITY_MODE_DRIFT_2026-10.md](../../../docs/SERENITY_MODE_DRIFT_2026-10.md).
 
-## Sheet structure
+## Full-screen Hub
 
-```
-.serenity-hub-backdrop                 solid night scrim, data-wheel-lock
-#serenity-hub-panel.serenity-hub       role=dialog aria-modal, data-tab=<current tab>
-  header.hub-panel-header
-    .hub-eyebrow                       "Breathe · …", follows the tab
-    h2#hub-title                       "Serenity Hub" (focused on open)
-    button.hub-close-btn               "Close" + Esc / B keycaps
-  nav.hub-tabs[role=tablist]           #hub-tab-<id>, roving tabindex
-  .hub-tab-content                     the one scroller (is-scrolling mode, lazy panels)
-    #tab-<id>.tab-panel[role=tabpanel] aria-labelledby="hub-tab-<id>"
-  footer.hub-footer > ul.sb-hints      input hints (keyboard or pad by body class)
-```
+`#serenity-hub-panel` remains the modal dialog. Keep the `.serenity-hub` class so that the underlying mode ignores its clicks. The header includes the title, controls, close and a roving tablist. The tab IDs are unchanged. The theme tab reads Worlds.
 
-Tab ids are `themes`, `music`, `breathing`, `sessions` (see `HUB_TABS`). Each tab module
-builds its content on first use; `switchTab()` remembers each tab's scroll position.
+`hub-scenes.js` owns the two still layers, the lotus, tab wake and collection ridge. The shell opens with focus on its current tab and gives the active panel a single scroll container. In desktop layouts the left page stays pinned. If enlarged text or a safety note overflows that page, wheel and keyboard input must still reach its final control. The narrow layout returns to the chosen subject on selection.
 
-The `.serenity-hub` class is load-bearing: SerenityMode ignores clicks inside it (the
-sheet, the lotus and Sukha tiles, the controls overlay). Keep it on anything new that floats
-over the game.
+World cards are previews. Only Use this theme or selecting an available preview twice commits it. The Full view button keeps the same lead and lets the player step through the currently filtered worlds. Hide details gives the image the entire window. The same button covers the image for a tap or key press to restore the controls. Escape or B brings the shelves back. The Soundtrack button reveals the matching song without playing it. The icon crops still come from the theme registry. Keep one 2560 × 1440 capture in `public/assets/hub-worlds` per world and a matching focal position in `hub-scenes.js`. A stale decode cannot replace a more recent selection.
 
-## Themes tab
-
-The Breathing tab's shape, for sixty-one worlds:
-
-```
-.themes-lib
-  section.themes-lib__hero            the featured world: the theme that is on, or one you look at
-    .themes-lib__hero-art > __hero-pic   its artwork (and the "Not collected yet" seal)
-    .themes-lib__hero-body               eyebrow, h3#theme-detail-title, words, song, route note
-  .themes-lib__bar                    its actions; sticky, so it stays while the grid scrolls
-    [data-collection-apply]              "Use this theme" / "Current theme"
-    [data-collection-explore]            "Continue Odyssey" for a world not collected yet
-    p.themes-lib__line[role=status]      which world, where it stands, "Theme applied."
-    #random-theme-btn
-  #theme-params                       Tornado's live controls, only while Tornado is on
-  section.themes-lib__browse
-    h3.themes-lib__heading               "Worlds  15 of 61 collected · …"
-    .theme-collection__progress          one tile for every world, collected ones lit
-    .themes-toolbar                      search + collection filter, then the category chips
-    #themes-grid > .theme-card           art, name, one line (its group, or "Odyssey orb 41")
-```
-
-- **Choosing shows, the bar uses.** Pressing a card puts its world in the featured spot and
-  nothing else: no theme is switched and no renderer loads. "Use this theme" applies a
-  collected world; pressing the chosen card again does the same (a double click, a second
-  Enter, a second A), and the card says so ("Press again to use"). A world not collected yet
-  shows the orb that brings it home and "Continue Odyssey".
-- **Nothing moves.** The list keeps its scroll position and focus stays on the card; the
-  bar is the part that stays in reach. Cards and filters carry a `scroll-margin-top` so focus
-  never lands under it (not `scroll-padding` on the scroller: that makes the browser treat
-  the stuck bar as out of view and drag the page up when its buttons take focus).
-  `ThemesTab.holdGridPlace()` takes up a change in the featured world's height while it is
-  scrolled out of sight, for browsers without scroll anchoring.
-- **Card states** are separate: `.active` + `aria-current` is the theme that is on
-  ("Current"), `aria-pressed` is the one in the featured spot, `.is-new` and `.is-locked` come
-  from the collection. `updateThemeSelection()` touches only the cards whose state changed.
-- **Artwork.** Themes have one picture, a round 512 px icon. Cards, the featured world and
-  the Music tab all show it cropped to a rectangle that sits inside the circle (the image is
-  as wide as the frame's diagonal: 118% for a 16:10 frame, `hypot(100cqw, 100cqh)` where the
-  frame's shape varies).
-
-The Music tab uses the same artwork: `MusicTab.getTrackArt()` maps a track to its theme's
-icon for the playing track's panel and for each row's thumbnail.
+`hub-score.js` draws a three-band response using the existing music clock, a flower with the real cycle durations and a map of guided stages. The Music panel follows the audible track and labels any pending track separately. The breathing preview stays still for locked and strong techniques. See `docs/keystone/guide.md` and `tests/unit/hub-scenes.test.js`.
 
 ## Input
 
 | Keyboard | Pad | Action |
 |----------|-----|--------|
 | H | View | Open or close the Hub |
-| / | Y | Serenity controls while in Serenity Mode |
+| / | | Search worlds or music on those tabs |
+| ← → in Full view | D-pad ← → | Browse the visible collection without applying a world |
+| / | Y | Serenity controls when search does not own the shortcut |
 | Q / E anywhere in the Hub; ← → on a tab, Home / End on a tab | LB / RB (whatever Serenity binds there); D-pad ← → on a tab | Switch tabs |
 | Tab | D-pad | Move between controls |
 | Enter / Space | A | Choose |
@@ -133,7 +83,7 @@ dismissed. See the [full table](../../../docs/SERENITY_MODE_DRIFT_2026-10.md#key
 
 | Sheet | Scope |
 |-------|-------|
-| `public/styles/keystone-hub.css` | The sheet, Themes, Music, Sukha tile, controls overlay, responsive, reduced motion. Loaded after `keystone.css` and `keystone-menu.css`. |
+| `public/styles/keystone-hub.css` | Full-screen layout, Worlds, Music, Sukha tile, controls overlay, responsive, reduced motion. Loaded after `keystone.css` and `keystone-menu.css`. |
 | `public/styles/breathing-library.css` | Breathing tab (`.breath-lib`). |
 | `public/styles/breathwork-sessions.css` | Sukha catalogue and `.sukha-flow`. |
 | `public/styles/breathing-guide.css` | The guide's DOM chrome (`#breathing-guide`). |
@@ -149,9 +99,15 @@ on it.
 
 ## Performance
 
-- Panels render lazily; theme thumbnails hydrate through an IntersectionObserver rooted on
-  `.hub-tab-content` (first visible row eagerly). The soundtrack's row thumbnails load lazily
+- When the menu is idle, `prepareWorlds()` can build the inactive collection, decode the selected still
+  and request six small inventory images. A one-shot observer checks the next twelve for any others near the viewport. It must leave the mode, focus, active collection and music alone.
+  Once the still is ready, the inert panel paints briefly beneath the opaque menu. Opening it cancels
+  that step. Keep the menu cover above this layer and keep the closed dialog out of the focus order.
+  Other panels render lazily. Theme thumbnails hydrate through an IntersectionObserver rooted on
+  `.hub-tab-content` in the browser and in packaged Electron. Observe each card because the image inside a skipped card may not have a layout box. The soundtrack's row thumbnails load lazily
   on the web and at once in a packaged build.
+- A pending initial renderer warmup waits while the Hub is open. A short return to the menu
+  leaves it pending. Teardown or entering a mode before the timer expires cancels it.
 - Theme cards use `content-visibility: auto`.
 - While the content scrolls, `.is-scrolling` on the panel pauses hover and spotlight work.
 - Filtering updates existing cards in place (`applyThemeCardFilter`).
@@ -159,7 +115,7 @@ on it.
 ## Tests
 
 `tests/unit/serenity-hub-performance.test.js`, `serenity-hub-hidden-work.test.js`,
-`music-tab-lifecycle.test.js`, `theme-selection-event-isolation.test.js`,
+`hub-entry.test.js`, `hub-scenes.test.js`, `music-tab-lifecycle.test.js`, `theme-selection-event-isolation.test.js`,
 `breathing-library.test.js`, `breathwork-sessions-presentation.test.js`,
 `sukha-session-entry.test.js`, `breathing-guide.test.js`, `menu-coverage.test.js`.
 

@@ -19,6 +19,7 @@
 /* ---- Stage ------------------------------------------------------------------------ */
 #multiplayer-container.multiplayer-container {
     min-width: 0;
+    min-height: 0;
     padding: 0;
     overflow: hidden;
 }
@@ -47,6 +48,8 @@
    stats under the board. The first column is the meter and the air to the well. */
 #multiplayer-container .player-card[data-player] {
     --lv-u: var(--lv-unit, 1);
+    --seat-scale: var(--lv-u);
+    --seat-ink: var(--player-primary, var(--sb-aqua));
     /* The well's walls: the seat's hue, a touch lifted and never light blue (--player-wall,
        src/ui/board-walls.js); danger and knock-out recolour it. */
     --lv-wall: var(--player-wall, color-mix(in srgb, var(--player-primary, #b8a4ff) 82%, #fff6e9));
@@ -56,7 +59,7 @@
     grid-template-columns: calc(var(--lv-trash, 8px) + var(--lv-meter-gap, 7px)) var(--board-width);
     grid-template-areas:
         "plate plate"
-        ". queue"
+        "queue queue"
         "well well"
         ". meta";
     column-gap: 0;
@@ -83,7 +86,7 @@
     grid-template-columns: calc(var(--lv-trash, 8px) + var(--lv-meter-gap, 7px)) var(--board-width) 63px;
     grid-template-areas:
         "plate plate plate"
-        ". queue ."
+        "queue queue queue"
         "well well map"
         ". meta .";
 }
@@ -101,44 +104,51 @@
 
 /* ---- Name plate -------------------------------------------------------------------- */
 #multiplayer-container .lv-plate {
-    grid-area: plate;
-    position: relative;
-    display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto auto;
-    align-items: center;
-    column-gap: calc(9px * var(--lv-u));
     height: var(--lv-plate-h, 48px);
-    margin-bottom: 8px;
-    padding: 0 calc(12px * var(--lv-u)) 0 calc(10px * var(--lv-u));
-    overflow: hidden;
-    border: 1px solid var(--sb-line);
-    border-radius: calc(12px * var(--lv-u));
-    background: linear-gradient(180deg, rgba(25, 21, 56, 0.92) 0%, rgba(12, 10, 30, 0.94) 100%);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
     transition: opacity var(--sb-dur-3) ease;
 }
 
-/* The seat's hue as the plate's left edge. */
-#multiplayer-container .lv-plate::before {
+/* A player's name, the race and the arriving pieces read as a single unit.
+   The 8px gap reserved by versusParts holds the progress marks. */
+#multiplayer-container .lv-plate,
+#online-multiplayer-container .ov-plate {
+    grid-area: plate;
+    container: player / inline-size;
+    position: relative;
+    display: grid;
+    align-items: center;
+    column-gap: clamp(3px, calc(var(--board-width) * .039 - 3px), 12px);
+    margin-bottom: 8px;
+    padding: 0 clamp(4px, calc(var(--board-width) * .04 - 1px), 14px);
+    min-width: 0;
+    border-radius: calc(15px * var(--seat-scale)) calc(15px * var(--seat-scale)) 0 0;
+    background:
+        radial-gradient(ellipse 75% 180% at left, color-mix(in srgb, var(--seat-ink) 32%, transparent), transparent),
+        var(--sb-bg);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--seat-ink) 60%, white 15%);
+}
+#multiplayer-container .lv-plate::before,
+#online-multiplayer-container .ov-plate::before {
     content: '';
     position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 3px;
-    background: var(--player-primary, var(--sb-lavender));
+    top: 100%;
+    height: 8px;
+    width: 100%;
+    background: var(--sb-bg);
+    pointer-events: none;
 }
 
 #multiplayer-container .lv-plate__seat {
     display: grid;
     place-items: center;
-    width: calc(28px * var(--lv-u));
-    height: calc(28px * var(--lv-u));
-    border: 1px solid color-mix(in srgb, var(--player-primary, #b8a4ff) 72%, transparent);
-    border-radius: calc(8px * var(--lv-u));
-    background: color-mix(in srgb, var(--player-primary, #b8a4ff) 22%, transparent);
-    color: var(--player-primary-light, var(--sb-text));
-    font: 700 calc(10px * var(--lv-u)) / 1 var(--sb-font-display);
+    width: calc(36px * var(--lv-u));
+    height: calc(36px * var(--lv-u));
+    border: none;
+    border-radius: var(--sb-r-xs);
+    background: color-mix(in srgb, var(--seat-ink) 42%, white);
+    color: var(--sb-bg);
+    font: 850 max(12px, calc(14px * var(--lv-u))) / 1 var(--sb-font-text);
     letter-spacing: 0.02em;
 }
 
@@ -156,7 +166,7 @@
     gap: calc(6px * var(--lv-u));
     min-width: 0;
     color: var(--sb-text);
-    font: 700 max(12px, calc(13.5px * var(--lv-u))) / 1.15 var(--sb-font-text);
+    font: 820 max(13px, calc(15px * var(--lv-u))) / 1.15 var(--sb-font-text);
 }
 
 #multiplayer-container .lv-plate__name-text,
@@ -173,14 +183,14 @@
     border-radius: 5px;
     background: color-mix(in srgb, var(--player-primary, #b8a4ff) 24%, transparent);
     color: var(--player-primary-light, var(--sb-text));
-    font: 700 calc(8px * var(--lv-u)) / 1 var(--sb-font-display);
+    font: 760 max(10px, calc(9px * var(--lv-u))) / 1 var(--sb-font-display);
     letter-spacing: 0.1em;
     text-transform: uppercase;
 }
 
 #multiplayer-container .lv-plate__controls {
     color: var(--sb-text-muted);
-    font: 600 max(10px, calc(11px * var(--lv-u))) / 1.15 var(--sb-font-text);
+    font: 680 max(10px, calc(11px * var(--lv-u))) / 1.15 var(--sb-font-text);
 }
 
 #multiplayer-container .lv-plate[data-kind='bot'] .lv-plate__controls {
@@ -194,7 +204,7 @@
     border-radius: calc(6px * var(--lv-u));
     background: rgba(var(--sb-cream-rgb), 0.05);
     color: var(--sb-text-muted);
-    font: 700 calc(9.5px * var(--lv-u)) / 1 var(--sb-font-display);
+    font: 790 max(10px, calc(11px * var(--lv-u))) / 1 var(--sb-font-display);
     letter-spacing: 0.04em;
 }
 
@@ -219,44 +229,54 @@
 }
 
 /* The deciding number and what it counts. */
-#multiplayer-container .lv-plate__stat {
+#multiplayer-container .lv-plate__stat,
+#online-multiplayer-container .ov-plate__score {
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
-    gap: calc(3px * var(--lv-u));
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    padding-left: calc(11px * var(--seat-scale));
+    border-left: 1px solid var(--sb-line);
 }
-
-#multiplayer-container .lv-plate__value {
+#multiplayer-container .lv-plate__value,
+#online-multiplayer-container .ov-plate__value {
     color: var(--sb-text);
-    font: 700 calc(19px * var(--lv-u)) / 1 var(--sb-font-display);
+    font: 800 clamp(12px, calc(73cqi / var(--digits, 1)), max(18px, calc(24px * var(--seat-scale)))) / 1.05 var(--sb-font-text);
     font-variant-numeric: tabular-nums;
+    letter-spacing: -.03em;
     white-space: nowrap;
 }
-
-#multiplayer-container .lv-plate__unit {
-    color: var(--sb-text-faint);
-    font: 600 max(8px, calc(7.5px * var(--lv-u))) / 1 var(--sb-font-display);
-    letter-spacing: 0.16em;
+#multiplayer-container .lv-plate__unit,
+#online-multiplayer-container .ov-plate__unit {
+    color: var(--sb-text-muted);
+    font: 810 max(10px, calc(10px * var(--seat-scale))) / 1 var(--sb-font-text);
+    letter-spacing: .1em;
     text-transform: uppercase;
     white-space: nowrap;
 }
 
-/* Progress toward the goal along the plate's foot, in the seat's hue. */
-#multiplayer-container .lv-plate__goal {
+/* A single target shared with the number above. Each filled division is a
+   frag in a short race. Use a continuous rule for a large score target. */
+#multiplayer-container .lv-plate__goal,
+#online-multiplayer-container .ov-plate__goal {
     position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 3px;
-    height: 3px;
-    background: rgba(var(--sb-cream-rgb), 0.06);
+    top: calc(100% + 1px);
+    inset-inline: 8px;
+    height: 4px;
+    background: #d3efe534;
+    mask: linear-gradient(90deg, black calc(100% - 3px), transparent 0) 0 0 / calc(100% / var(--goal-count, 1)) 100% repeat-x;
+    border-radius: 2px;
+    overflow: hidden;
 }
-
-#multiplayer-container .lv-plate__goal-fill {
+#multiplayer-container .lv-plate__goal-fill,
+#online-multiplayer-container .ov-plate__goal::before {
+    content: '';
     display: block;
     width: calc(var(--lv-goal, 0) * 100%);
     height: 100%;
-    background: var(--player-primary, var(--sb-lavender));
-    transition: width 420ms var(--sb-ease-lock);
+    background: color-mix(in srgb, var(--seat-ink) 58%, white);
+    transition: width 340ms var(--sb-ease-lock);
 }
 
 /* Out until the round ends. */
@@ -280,7 +300,7 @@
     overflow: hidden;
     border: 0;
     border-radius: 0 0 calc(10px * var(--lv-u)) calc(10px * var(--lv-u));
-    background: linear-gradient(180deg, rgba(9, 8, 24, 0.3) 0%, rgba(9, 8, 24, 0.84) 16%, rgba(9, 8, 24, 0.9) 100%);
+    background: linear-gradient(180deg, rgba(8, 21, 26, 0.3) 0%, rgba(8, 21, 26, 0.84) 16%, rgba(8, 21, 26, 0.9) 100%);
     box-shadow: none;
 }
 
@@ -309,7 +329,7 @@
     z-index: 4;
     border: 3px solid var(--lv-wall);
     border-top: 0;
-    border-radius: 0 0 calc(13px * var(--lv-u)) calc(13px * var(--lv-u));
+    border-radius: 0 0 calc(10px * var(--lv-u)) calc(10px * var(--lv-u));
     box-shadow:
         0 10px 28px -8px var(--lv-wall-glow),
         inset 0 -1px 0 rgba(var(--sb-cream-rgb), 0.12);
@@ -401,10 +421,9 @@
     display: none;
 }
 
-/* ---- Next queue: a row over the well's open top --------------------------------------- */
-/* The next piece in a tile lit with the seat's hue, the two after it smaller and
-   quieter; the tiles stand in line on the well's mouth. Tiles are wide, as pieces are. */
-#multiplayer-container .player-card .player-next-section {
+/* The first piece rests in the player's colour. Later pieces have no frame. */
+#multiplayer-container .player-card .player-next-section,
+#online-multiplayer-container #online-player-card .player-next-section {
     grid-area: queue;
     display: flex;
     flex-direction: row;
@@ -412,31 +431,34 @@
     justify-content: center;
     gap: var(--next-piece-gap, 8px);
     width: auto;
-    height: var(--lv-next-h, 60px);
-    /* VERSUS_CHROME.queueGap: the air between the queue and the well. */
+    min-width: 0;
+    height: var(--lv-next-h, var(--ov-next-h, 60px));
     margin: 0 0 8px;
+    padding: 0 5px;
+    border: 0;
+    border-radius: 0 0 12px 12px;
+    background: linear-gradient(var(--sb-bg), #0c202aeb);
+    box-shadow: inset 0 -1px 0 var(--sb-line-strong);
 }
-
-/* On a small night plate, as the solo well's caption (keystone-solo.css): it reads over any world. */
-#multiplayer-container .player-card .next-label {
+#multiplayer-container .player-card .next-label,
+#online-multiplayer-container #online-player-card .next-label {
     display: block;
-    padding: 0.44em 0.55em 0.44em 0.77em;
-    border: 1px solid var(--sb-line);
-    border-radius: 4px;
-    background: rgba(12, 10, 30, 0.82);
+    padding: 0;
     color: var(--sb-text-muted);
-    font: 600 max(8px, calc(8px * var(--lv-u))) / 1 var(--sb-font-display);
-    letter-spacing: 0.22em;
+    font: 800 max(10px, calc(10px * var(--seat-scale))) / 1 var(--sb-font-text);
+    letter-spacing: .07em;
     text-transform: uppercase;
 }
-
-#multiplayer-container .player-card .player-next-pieces {
+#multiplayer-container .player-card .player-next-pieces,
+#online-multiplayer-container #online-player-card .player-next-pieces {
     display: flex;
     flex-direction: row;
-    align-items: flex-end;
+    align-items: center;
     align-self: stretch;
     gap: var(--next-piece-gap, 8px);
     width: auto;
+    min-width: 0;
+    height: auto;
     margin: 0;
     padding: 0;
     border: 0;
@@ -444,34 +466,26 @@
     background: none;
     box-shadow: none;
 }
-
-#multiplayer-container .player-card .player-next-piece {
-    width: var(--lv-later-w, 80px);
-    height: var(--lv-later-h, 48px);
-    border: 1px solid var(--sb-line);
-    border-radius: calc(9px * var(--lv-u));
-    background: rgba(12, 10, 30, 0.82);
+#multiplayer-container .player-card .player-next-piece,
+#online-multiplayer-container #online-player-card .player-next-piece {
+    box-sizing: border-box;
+    width: var(--lv-later-w, var(--ov-later-w, 80px));
+    height: var(--lv-later-h, var(--ov-later-h, 48px));
+    margin: 0;
+    border: none;
+    border-radius: calc(9px * var(--seat-scale));
+    background: none;
     box-shadow: none;
+    opacity: .9;
     transform: none;
 }
-
-#multiplayer-container .player-card .player-next-piece.primary {
-    width: var(--lv-next-w, 100px);
-    height: var(--lv-next-h, 60px);
-    border-color: color-mix(in srgb, var(--player-primary, #b8a4ff) 70%, transparent);
-    background:
-        linear-gradient(180deg, color-mix(in srgb, var(--player-primary, #b8a4ff) 12%, transparent), transparent 70%),
-        rgba(12, 10, 30, 0.86);
-    box-shadow: 0 0 14px color-mix(in srgb, var(--player-primary, #b8a4ff) 24%, transparent);
+#multiplayer-container .player-card .player-next-piece.primary,
+#online-multiplayer-container #online-player-card .player-next-piece.highlight {
+    width: var(--lv-next-w, var(--ov-next-w, 100px));
+    height: var(--lv-next-h, var(--ov-next-h, 60px));
+    background: color-mix(in srgb, var(--seat-ink) 22%, #0b1c25);
+    box-shadow: inset 0 -3px color-mix(in srgb, var(--seat-ink) 72%, white);
     opacity: 1;
-}
-
-#multiplayer-container .player-card .player-next-piece.secondary {
-    opacity: 0.8;
-}
-
-#multiplayer-container .player-card .player-next-piece.tertiary {
-    opacity: 0.6;
 }
 
 /* Last Standing's minimap beside the board. */
@@ -495,18 +509,19 @@
    unchanged), so the numbers read over bright worlds (they sat bare on the ground). */
 #multiplayer-container .lv-meta {
     grid-area: meta;
+    container: results / inline-size;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: clamp(2px, calc(var(--board-width) * .04 - 4px), 8px);
     box-sizing: border-box;
     height: var(--lv-meta-h, 20px);
     margin-top: 6px;
     padding: 0 calc(9px * var(--lv-u));
     overflow: hidden;
     border: 1px solid var(--sb-line);
-    border-radius: calc(7px * var(--lv-u));
-    background: linear-gradient(180deg, rgba(25, 21, 56, 0.9) 0%, rgba(12, 10, 30, 0.92) 100%);
+    border-radius: var(--sb-r-xs);
+    background: linear-gradient(180deg, rgba(18, 48, 56, 0.9) 0%, rgba(10, 26, 32, 0.92) 100%);
 }
 
 #multiplayer-container .lv-meta:empty {
@@ -517,15 +532,15 @@
 #multiplayer-container .lv-meta__stat {
     display: inline-flex;
     align-items: baseline;
-    gap: calc(5px * var(--lv-u));
+    gap: calc(4px * var(--lv-u));
     min-width: 0;
     white-space: nowrap;
 }
 
 #multiplayer-container .lv-meta__label {
     color: var(--sb-text-muted);
-    font: 600 max(8px, calc(8px * var(--lv-u))) / 1 var(--sb-font-display);
-    letter-spacing: 0.16em;
+    font: 760 max(10px, calc(10px * var(--lv-u))) / 1 var(--sb-font-display);
+    letter-spacing: .06em;
     text-transform: uppercase;
 }
 
@@ -533,6 +548,38 @@
     color: var(--sb-text);
     font: 700 max(11px, calc(12px * var(--lv-u))) / 1 var(--sb-font-text);
     font-variant-numeric: tabular-nums;
+}
+
+/* Space follows the actual board, including portrait two-row stations. */
+@container player (max-width: 205px) {
+    #multiplayer-container .lv-plate__seat { width: 26px; height: 26px; }
+    #multiplayer-container .lv-plate__name { font-size: 12px; }
+    /* Place rank on the name line. The controls and bot tier can use
+       both columns below it, even when the ordinal is three letters. */
+    #multiplayer-container .lv-plate__who { display: contents; }
+    #multiplayer-container .lv-plate__seat { grid-area: 1 / 1 / 3 / 2; }
+    #multiplayer-container .lv-plate__name { grid-area: 1 / 2; align-self: end; }
+    #multiplayer-container .lv-plate__controls { grid-area: 2 / 2 / 3 / 4; align-self: start; padding-top: 2px; }
+    #multiplayer-container .lv-plate__stat { grid-area: 1 / 4 / 3 / 5; }
+    #multiplayer-container .lv-plate__rank {
+        grid-area: 1 / 3;
+        align-self: end;
+        padding: 1px 3px;
+        letter-spacing: 0;
+    }
+    #multiplayer-container .lv-plate__stat,
+    #online-multiplayer-container .ov-plate__score { padding-left: 4px; }
+    #multiplayer-container .lv-plate__unit { text-transform: none; letter-spacing: 0; }
+    #multiplayer-container .lv-plate__controls { font-weight: 630; }
+}
+@container player (max-width: 145px) {
+    #multiplayer-container .lv-plate__rank { padding: 0; background: none; border: 0; }
+    #multiplayer-container .lv-plate__seat { width: 23px; height: 23px; font-size: 11px; }
+}
+@container results (max-width: 220px) {
+    #multiplayer-container .lv-meta__stat { gap: 3px; }
+    #multiplayer-container .lv-meta__label { font-size: 0; }
+    #multiplayer-container .lv-meta__label::before { content: attr(data-short); font-size: 10px; }
 }
 
 /* ---- Match bar (top row, centred; the tray holds the right) -------------------------- */
@@ -550,8 +597,8 @@
     overflow: hidden;
     border: 1px solid var(--sb-line);
     border-radius: var(--sb-r-md);
-    background: linear-gradient(180deg, rgba(25, 21, 56, 0.9) 0%, rgba(12, 10, 30, 0.92) 100%);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
+    background: linear-gradient(180deg, rgba(18, 48, 56, 0.9) 0%, rgba(10, 26, 32, 0.92) 100%);
+    box-shadow: none;
     transform: translateX(-50%);
     white-space: nowrap;
 }
@@ -641,9 +688,27 @@
    sheets' breakpoints: the bar's type is px, measured against the boards, so the browser's
    text size does not make it any wider. */
 @media (max-width: 860px) {
-    #multiplayer-container .lv-match-bar__mode,
-    #multiplayer-container .lv-match-bar__round {
+    #multiplayer-container .lv-match-bar > .lv-match-bar__mode,
+    #multiplayer-container .lv-match-bar > .lv-match-bar__round {
         display: none;
+    }
+
+    #multiplayer-container .lv-match-bar__goal::before {
+        display: none;
+    }
+}
+
+@media (max-width: 40em) {
+    #multiplayer-container .lv-match-bar {
+        left: max(var(--sb-play-inset), env(safe-area-inset-left, 0px));
+        max-width: calc(100vw - 3 * var(--sb-play-inset) - 2 * var(--sb-play-tile) - 18px);
+        transform: none;
+        flex-wrap: wrap;
+        align-content: space-evenly;
+    }
+
+    #multiplayer-container .lv-match-bar > span {
+        padding: 0 7px;
     }
 }
 
@@ -658,7 +723,7 @@
     justify-content: center;
     gap: calc(8px * var(--lv-u));
     /* The board itself goes dark and grey (shared-effects.js); the card only settles it. */
-    background: radial-gradient(circle at 50% 45%, rgba(9, 8, 24, 0.22) 0%, rgba(9, 8, 24, 0.6) 100%);
+    background: radial-gradient(circle at 50% 45%, rgba(8, 21, 26, 0.22) 0%, rgba(8, 21, 26, 0.6) 100%);
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--sb-dur-3) ease;
@@ -683,7 +748,7 @@
     content: '';
     width: calc(28px * var(--lv-u));
     height: 3px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: var(--player-primary, var(--sb-lavender));
 }
 
@@ -698,7 +763,7 @@
     margin-top: calc(4px * var(--lv-u));
     padding: calc(5px * var(--lv-u)) calc(12px * var(--lv-u));
     border-radius: var(--sb-r-sm);
-    background: color-mix(in srgb, var(--player-primary, var(--sb-lavender)) 22%, rgba(9, 8, 24, 0.55));
+    background: color-mix(in srgb, var(--player-primary, var(--sb-lavender)) 22%, rgba(8, 21, 26, 0.55));
     color: var(--sb-text);
     font: 700 calc(13px * var(--lv-u)) / 1.3 var(--sb-font-text);
     text-align: center;
@@ -741,7 +806,7 @@
     position: absolute;
     inset: -30% -40%;
     z-index: -1;
-    background: radial-gradient(closest-side, rgba(9, 8, 24, 0.66), rgba(9, 8, 24, 0) 100%);
+    background: radial-gradient(closest-side, rgba(8, 21, 26, 0.66), rgba(8, 21, 26, 0) 100%);
 }
 
 #multiplayer-container .lv-victory.is-shown {
@@ -775,7 +840,7 @@
     left: 10%;
     width: 80%;
     height: 2px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: linear-gradient(90deg, transparent, var(--sb-gold), transparent);
     transform: scaleX(0);
     transition: transform 620ms var(--sb-ease-lock) 160ms;
@@ -904,8 +969,8 @@
     min-width: 240px;
     padding: 16px 30px 18px;
     border: 1px solid var(--sb-line-strong);
-    border-radius: 18px;
-    background: linear-gradient(180deg, rgba(25, 21, 56, 0.95) 0%, rgba(12, 10, 30, 0.97) 100%);
+    border-radius: var(--sb-r-lg);
+    background: linear-gradient(180deg, rgba(18, 48, 56, 0.95) 0%, rgba(10, 26, 32, 0.97) 100%);
     box-shadow:
         0 24px 60px rgba(0, 0, 0, 0.5),
         0 0 0 1px color-mix(in srgb, var(--round-color, #ffac88) 30%, transparent),
@@ -925,7 +990,7 @@
     content: '';
     width: 34px;
     height: 3px;
-    border-radius: 2px;
+    border-radius: 50%;
     background: var(--round-color, var(--sb-keystone));
 }
 
@@ -969,7 +1034,7 @@
     padding: calc(3px * var(--lv-u)) calc(10px * var(--lv-u));
     border: 1px solid var(--sb-line-strong);
     border-radius: var(--sb-r-sm);
-    background: rgba(12, 10, 30, 0.88);
+    background: rgba(10, 26, 32, 0.88);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
     white-space: nowrap;
     pointer-events: none;
@@ -1012,8 +1077,8 @@
 
 #multiplayer-container .lv-coach__action {
     color: var(--sb-text-faint);
-    font: 600 max(8px, calc(8px * var(--lv-u))) / 1 var(--sb-font-display);
-    letter-spacing: 0.16em;
+    font: 760 max(10px, calc(10px * var(--lv-u))) / 1 var(--sb-font-display);
+    letter-spacing: .06em;
     text-transform: uppercase;
 }
 
@@ -1033,7 +1098,7 @@
     border-radius: calc(5px * var(--lv-u));
     background: rgba(var(--sb-cream-rgb), 0.06);
     color: var(--sb-text);
-    font: 700 max(9px, calc(10px * var(--lv-u))) / 1 var(--sb-font-text);
+    font: 730 max(10px, calc(10px * var(--lv-u))) / 1 var(--sb-font-text);
 }
 
 /* ---- Hot potato: the holder's plate glows, a chip on its top edge counts its rows ----- */
@@ -1082,4 +1147,17 @@
     #multiplayer-container .lv-plate__goal-fill {
         transition: none;
     }
+}
+
+/* Same seat silhouettes at setup and on the wells. P numbers remain explicit at every size. */
+:is([data-seat='2'], [data-player='2']) :is(.lmc-slot__badge, .lv-plate__seat) { border-radius: 50% !important; }
+:is([data-seat='3'], [data-player='3']) :is(.lmc-slot__badge, .lv-plate__seat) {
+    mask: url('../assets/seat-hex.svg') center / 100% 100% no-repeat;
+}
+:is([data-seat='4'], [data-player='4']) :is(.lmc-slot__badge, .lv-plate__seat) {
+    mask: url('../assets/seat-shield.svg') center / 100% 100% no-repeat;
+}
+#multiplayer-container .lv-plate[data-kind='bot'] .lv-plate__seat {
+    background: color-mix(in srgb, var(--seat-ink) 64%, #fff);
+    color: #06181e;
 }

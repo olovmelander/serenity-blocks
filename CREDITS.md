@@ -84,6 +84,7 @@ Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 The fonts, each with its licence text beside it in `fonts/`:
 
+- Fraunces: Copyright 2020 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces)
 - Manrope: Copyright 2019 The Manrope Project Authors (https://github.com/sharanda/manrope)
 - Orbitron: Copyright 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron)
 - Space Mono: Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)

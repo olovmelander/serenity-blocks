@@ -12,6 +12,7 @@
  * hydration and Tornado's live controls.
  */
 
+import { readFavorites, toggleFavorite } from './world-favorites.js';
 import { THEME_REGISTRY } from '../../themes/theme-registry.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { TORNADO_PARAM_DEFAULTS, TORNADO_PARAM_RANGES } from '../../themes/tornado/params.ts';
@@ -198,6 +199,7 @@ export class ThemesTab {
         this.serenityMode = hubInstance.serenityMode;
 
         this.themes = THEME_REGISTRY;
+        this.favorites = readFavorites(this.themes);
         this.currentTheme = this.themeManager.activeThemeName;
         this.selectedCategory = 'all';
         this.searchQuery = '';
@@ -264,6 +266,7 @@ export class ThemesTab {
 
         const categories = [
             { id: 'all', name: 'All', count: this.themes.length },
+            { id: 'favorites', name: 'Favorites', count: this.favorites.size },
         ];
 
         const label = (cat) => CATEGORY_LABELS[cat] || cat;
@@ -378,27 +381,25 @@ export class ThemesTab {
                     ${csIcon('dice', 18)}<span class="btn-text">Random theme</span>
                 </button>`;
         container.innerHTML = `
-            <div class="themes-lib">
-                ${view?.renderHero() || ''}
-                ${view?.renderBar(random) || ''}
-                <div class="theme-params" id="theme-params" hidden></div>
-                ${renderDriftPanel()}
-                <section class="themes-lib__browse" aria-labelledby="theme-collection-title">
+            <div class="themes-lib hub-composition">
+                <div class="themes-lib__preview hub-lead">
+                    ${view?.renderHero() || ''}
+                    ${view?.renderBar(random) || ''}
+                </div>
+                <section class="themes-lib__browse hub-library" aria-labelledby="theme-collection-title">
+                    <div class="theme-params" id="theme-params" hidden></div>
+                    ${renderDriftPanel()}
                     ${view?.renderHeader() || ''}
                     <div class="themes-toolbar">
                         <div class="themes-control-bar">
                             <div class="themes-search-wrap" role="search">
                                 <label class="sb-sr-only" for="themes-search-input">Search themes</label>
-                                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                    stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                                    <circle cx="11" cy="11" r="7"></circle>
-                                    <path d="m20 20-3.6-3.6"></path>
-                                </svg>
+                                ${csIcon('search', 20, 'search-icon')}
                                 <input
                                     type="search"
                                     class="themes-search-input"
                                     id="themes-search-input"
-                                    placeholder="Search by name or category"
+                                    placeholder="Search worlds  /" aria-keyshortcuts="/"
                                     autocomplete="off"
                                     spellcheck="false"
                                     enterkeyhint="search"
@@ -460,7 +461,9 @@ export class ThemesTab {
     }
 
     getVisibleThemeIds(collectionFilter = null) {
-        const ids = getFilteredThemeIds(this.themes, this.selectedCategory, this.searchQuery);
+        const favoritesOnly = this.selectedCategory === 'favorites';
+        const source = favoritesOnly ? this.themes.filter((theme) => this.favorites.has(theme.id)) : this.themes;
+        const ids = getFilteredThemeIds(source, favoritesOnly ? 'all' : this.selectedCategory, this.searchQuery);
         if (!this.collectionView || collectionFilter === 'all') return ids;
         return this.collectionView.filterIds(ids);
     }
@@ -540,6 +543,12 @@ export class ThemesTab {
         if (!state) return;
         if (empty) {
             const query = this.searchQuery.trim();
+            const note = state.querySelector?.('.no-themes__note');
+            if (note) {
+                note.textContent = this.selectedCategory === 'favorites' && !this.favorites.size
+                    ? 'Select a world and press the bookmark to keep it here.'
+                    : 'Try another name, or show every category.';
+            }
             const title = state.querySelector?.('.no-themes__title');
             if (title) title.textContent = query ? `Nothing matches “${query}”` : 'No themes found';
         }
@@ -690,6 +699,45 @@ export class ThemesTab {
                 return;
             }
 
+            const discovery = target.closest('.hub-discovery');
+            if (discovery?.dataset.preview) {
+                this.collectionView.open(discovery.dataset.preview);
+                this.hub.revealLead('.world-view');
+                return;
+            }
+            if (target.closest('.world-view')) {
+                this.setPanorama(!this.panoramic);
+                return;
+            }
+            if (target.closest('.world-art')) {
+                this.setArtworkOnly(!this.artworkOnly);
+                return;
+            }
+            const turn = target.closest('[data-world-turn]');
+            if (turn) {
+                this.turnWorld(Number(turn.dataset.worldTurn));
+                return;
+            }
+            const track = target.closest('[data-world-song]')?.dataset.worldSong;
+            if (track) {
+                this.hub.switchTab('music');
+                this.hub.musicTab?.revealSong(track);
+                return;
+            }
+
+            if (target.closest('[data-favorite-world]')) {
+                const id = this.collectionView.shownThemeId();
+                if (!this.themes.some((theme) => theme.id === id)) return;
+                const saved = toggleFavorite(this.favorites, id);
+                this.categories.find((entry) => entry.id === 'favorites').count = this.favorites.size;
+                const count = this.tabContainer.querySelector('[data-category="favorites"] .pill-count');
+                if (count?.firstChild) count.firstChild.textContent = String(this.favorites.size);
+                this.collectionView.feedback = saved ? '' : 'Favorites are available for this visit only.';
+                this.collectionView.drawDetail();
+                if (this.selectedCategory === 'favorites') this.refreshThemeGrid();
+                return;
+            }
+
             const categoryPill = target.closest('.category-pill');
             if (categoryPill && this.tabContainer.contains(categoryPill)) {
                 const { category } = categoryPill.dataset;
@@ -730,6 +778,12 @@ export class ThemesTab {
             if (this.active) syncDriftPanel(this.tabContainer, this.hub?.serenityMode);
         }, { signal: this.domAbortController?.signal }));
         this.tabKeydownHandler = (event) => {
+            if (this.panoramic && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.turnWorld(event.key === 'ArrowLeft' ? -1 : 1);
+                return;
+            }
             const search = event.target?.closest?.('#themes-search-input');
             if (search) {
                 if (event.key === 'Escape' && search.value) {
@@ -818,7 +872,72 @@ export class ThemesTab {
             return;
         }
         if (view.detailThemeId === themeId && view.canApply(themeId)) view.apply().catch(failed);
-        else view.open(themeId);
+        else {
+            view.open(themeId);
+            this.hub?.revealLead?.('.world-view');
+        }
+    }
+
+    // Full view follows the order on screen, even for a filtered or bookmarked subset.
+    // Looking never applies a world or changes playback.
+    previewIds() {
+        return Array.from(this.themeCardElements)
+            .filter(([, card]) => !card.hidden)
+            .map(([id]) => id);
+    }
+
+    updatePreviewNumber(id) {
+        if (!this.panoramic) return;
+        const ids = this.previewIds();
+        const index = ids.indexOf(id);
+        if (this.artworkOnly) {
+            const name = this.themes.find((theme) => theme.id === id)?.displayName;
+            const label = name ? `Show details for ${name}` : 'Show details';
+            this.tabContainer.querySelector('.world-art').setAttribute('aria-label', label);
+        }
+        const count = this.tabContainer.querySelector('.world-number');
+        if (count) count.textContent = index < 0 ? '—' : `${index + 1} / ${ids.length}`;
+        const controls = this.tabContainer.querySelector('.world-turn');
+        if (controls) controls.hidden = ids.length < 1 || (ids.length === 1 && index === 0);
+    }
+
+    turnWorld(delta) {
+        const ids = this.previewIds();
+        if (!ids.length) return;
+        const index = ids.indexOf(this.collectionView.shownThemeId());
+        const cursor = index < 0 && delta < 0 ? 0 : index;
+        this.collectionView.open(ids[(cursor + delta + ids.length) % ids.length]);
+    }
+
+    /** In the unobstructed view the same button fills the scene. The arrow keys still turn pages. */
+    setArtworkOnly(enabled) {
+        if (!this.panoramic || Boolean(this.artworkOnly) === enabled) return;
+        this.artworkOnly = enabled;
+        const button = this.tabContainer.querySelector('.world-art');
+        this.hub.panel.classList.toggle('is-art-only', enabled);
+        if (enabled) {
+            button.setAttribute('data-focus-ring', 'none');
+            this.updatePreviewNumber(this.collectionView.shownThemeId());
+        } else {
+            button.setAttribute('aria-label', 'Hide details');
+            button.removeAttribute('data-focus-ring');
+        }
+        this.hub.getScrollContainer().scrollTop = 0;
+    }
+
+    setPanorama(open, restore = true) {
+        if (Boolean(this.panoramic) === open) return;
+        const scroller = this.hub.getScrollContainer();
+        const button = this.tabContainer.querySelector('.world-view');
+        if (open) this.browseOffset = scroller.scrollTop;
+        else this.setArtworkOnly(false);
+        this.panoramic = open;
+        this.hub.panel.classList.toggle('is-panoramic', open);
+        button.setAttribute('aria-expanded', String(open));
+        button.querySelector('span').textContent = open ? 'Back to collection' : 'Full view';
+        this.updatePreviewNumber(this.collectionView.shownThemeId());
+        scroller.scrollTop = open ? 0 : this.browseOffset;
+        if (restore) button.focus({ preventScroll: true });
     }
 
     markThemeIconReady(icon) {
@@ -893,6 +1012,7 @@ export class ThemesTab {
         const panel = this.tabContainer?.querySelector('#theme-params') || document.getElementById('theme-params');
         if (!panel) return;
         const markup = this.renderThemeParams();
+        if (!markup && panel.hidden && !panel.firstChild) return;
         this.holdGridPlace(() => {
             panel.innerHTML = markup;
             panel.hidden = !markup;
@@ -907,13 +1027,18 @@ export class ThemesTab {
      * anchoring has already done that, and the shift measured here is then zero.
      */
     holdGridPlace(change) {
+        // There is no live scroll position while mounting or when this panel is hidden.
+        if (this.active === false) {
+            change();
+            return;
+        }
         const grid = this.tabContainer?.querySelector?.('#themes-grid');
         const bar = this.tabContainer?.querySelector?.('.themes-lib__bar');
         const scroller = this.hub?.getScrollContainer?.();
         const measurable = [grid, bar, scroller].every((node) => typeof node?.getBoundingClientRect === 'function');
         const stuck = measurable
-            && bar.getBoundingClientRect().top <= scroller.getBoundingClientRect().top + 1
-            && scroller.scrollTop > 0;
+            && scroller.scrollTop > 0
+            && bar.getBoundingClientRect().top <= scroller.getBoundingClientRect().top + 1;
         const before = stuck ? grid.getBoundingClientRect().top : 0;
         change();
         if (!stuck) return;
@@ -939,6 +1064,49 @@ export class ThemesTab {
         this.hydrateVisibleThemeCardIcons();
     }
 
+    /** A bounded first page. All remaining art stays behind the visibility observer. */
+    prepareFirstRows() {
+        if (this.active || this.destroyed || this.preparedRows) return;
+        this.preparedRows = true;
+        const cards = Array.from(this.themeCardElements.values()).slice(0, 18);
+        const prepare = (icon) => this.loadCardImage(icon, { prepare: true });
+        cards.slice(0, 6).flatMap(getCardIcons).forEach(prepare);
+
+        // A wide or tall window may expose another row. Use the same margin as
+        // normal browsing, for one layout only, with no synchronous measurement.
+        if (typeof IntersectionObserver !== 'function') return;
+        const options = createThemeIconObserverOptions(this.hub.getScrollContainer());
+        this.iconObserver = new IntersectionObserver((entries, observer) => {
+            if (this.iconObserver !== observer) return;
+            observer.disconnect();
+            this.iconObserver = null;
+            if (this.active || this.destroyed || document.hidden) return;
+            entries.forEach(({ target, isIntersecting }) => { if (isIntersecting) prepare(target); });
+        }, options);
+        cards.slice(6).flatMap(getCardIcons).forEach((icon) => this.iconObserver.observe(icon));
+    }
+
+    loadCardImage(icon, { highPriority = false, prepare = false } = {}) {
+        if (!icon || icon.dataset.iconLoaded === 'true') {
+            return;
+        }
+
+        const { src, source } = resolveThemeIconHydrationSource(icon);
+        if (!src) {
+            return;
+        }
+
+        icon.dataset.iconLoaded = 'true';
+        icon.dataset.iconLoadSource = source;
+        icon.loading = highPriority || prepare ? 'eager' : 'lazy';
+        icon.decoding = 'async';
+        icon.setAttribute('fetchpriority', highPriority ? 'high' : 'low');
+        icon.addEventListener('load', this.iconLoadHandler, { once: true, signal: this.domAbortController?.signal });
+        icon.addEventListener('error', this.iconErrorHandler, { once: true, signal: this.domAbortController?.signal });
+        icon.src = src;
+        this.syncThemeIconReadyState(icon);
+    }
+
     hydrateVisibleThemeCardIcons() {
         this.cancelIconHydration();
         if (!this.active || this.destroyed) return;
@@ -948,47 +1116,11 @@ export class ThemesTab {
             return;
         }
 
-        const icons = cards
-            .flatMap((card) => Array.from(card.querySelectorAll('.theme-icon-img[data-theme-icon-src]')))
-            .filter((icon) => !icon.dataset.iconLoaded);
-
-        if (icons.length === 0) {
-            return;
-        }
+        const icons = cards.flatMap(getCardIcons).filter((icon) => !icon.dataset.iconLoaded);
+        if (!icons.length) return;
 
         const scrollContainer = this.hub.getScrollContainer?.() || null;
-        const hydrationPlan = getThemeIconHydrationPlan(cards, { scrollContainer });
-        const orderedIcons = [
-            ...hydrationPlan.immediateIcons,
-            ...hydrationPlan.deferredIcons,
-        ].filter((icon, index, array) => array.indexOf(icon) === index && !icon.dataset.iconLoaded);
-        if (orderedIcons.length === 0) {
-            return;
-        }
-
-        const loadIcon = (icon, { highPriority = false } = {}) => {
-            if (!icon || icon.dataset.iconLoaded === 'true') {
-                return;
-            }
-
-            const { src, source } = resolveThemeIconHydrationSource(icon);
-            if (!src) {
-                return;
-            }
-
-            icon.dataset.iconLoaded = 'true';
-            icon.dataset.iconLoadSource = source;
-            icon.loading = highPriority ? 'eager' : 'lazy';
-            icon.decoding = highPriority ? 'sync' : 'async';
-            icon.setAttribute('fetchpriority', highPriority ? 'high' : 'low');
-            icon.addEventListener('load', this.iconLoadHandler, { once: true, signal: this.domAbortController?.signal });
-            icon.addEventListener('error', this.iconErrorHandler, { once: true, signal: this.domAbortController?.signal });
-            icon.src = src;
-            this.syncThemeIconReadyState(icon);
-        };
-
-        // Track icon loading performance
-        const totalIcons = orderedIcons.length;
+        const totalIcons = icons.length;
         let loadedCount = 0;
         const countedIcons = new WeakSet();
         const markStart = `theme-icons-hydrate-start-${totalIcons}`;
@@ -1007,18 +1139,11 @@ export class ThemesTab {
             }
         };
 
-        // In Electron packaged builds, icons are local files — load them all eagerly
-        // in small rAF batches. No network bandwidth concern, and IntersectionObserver
-        // can miss icons during the hub open animation or when scroll was misdirected.
-        // Also fallback for environments without IntersectionObserver.
-        const isElectronPackaged = Boolean(
-            globalThis.window?.desktopRuntimeConfig?.isElectron
-            && globalThis.window?.desktopRuntimeConfig?.isPackaged,
-        );
-        if (isElectronPackaged || typeof IntersectionObserver !== 'function') {
+        if (typeof IntersectionObserver !== 'function') {
+            const hydrationPlan = getThemeIconHydrationPlan(cards, { scrollContainer });
             // Load immediate icons first (high priority), then batch the rest
             hydrationPlan.immediateIcons.forEach((icon) => {
-                loadIcon(icon, { highPriority: true });
+                this.loadCardImage(icon, { highPriority: true });
             });
             const deferred = hydrationPlan.deferredIcons.filter((icon) => !icon.dataset.iconLoaded);
             if (deferred.length > 0) {
@@ -1029,7 +1154,7 @@ export class ThemesTab {
                     if (!this.active || this.destroyed) return;
                     const end = Math.min(idx + BATCH_SIZE, deferred.length);
                     for (let i = idx; i < end; i++) {
-                        loadIcon(deferred[i]);
+                        this.loadCardImage(deferred[i]);
                     }
                     idx = end;
                     if (idx < deferred.length) {
@@ -1041,23 +1166,21 @@ export class ThemesTab {
             return;
         }
 
+        // Observe the card itself. Its image can have no layout box while
+        // content-visibility skips offscreen descendants. This also keeps local
+        // Electron files out of the decode queue until they approach the shelf.
         this.iconObserver = new IntersectionObserver((entries, observer) => {
-            entries.forEach((entry) => {
-                if (!entry.isIntersecting) {
-                    return;
-                }
-
-                loadIcon(entry.target);
-                observer.unobserve(entry.target);
-            });
+            if (observer !== this.iconObserver || !this.active || this.destroyed) return;
+            for (const { target, isIntersecting } of entries) {
+                if (!isIntersecting || target.hidden) continue;
+                observer.unobserve(target);
+                getCardIcons(target).forEach((icon) => this.loadCardImage(icon, { prepare: true }));
+            }
         }, createThemeIconObserverOptions(scrollContainer));
 
-        hydrationPlan.immediateIcons.forEach((icon) => {
-            loadIcon(icon, { highPriority: true });
-        });
-        hydrationPlan.deferredIcons.forEach((icon) => {
-            this.iconObserver.observe(icon);
-        });
+        for (const card of cards) {
+            if (getCardIcons(card).some((icon) => !icon.dataset.iconLoaded)) this.iconObserver.observe(card);
+        }
     }
 
     /**
@@ -1254,8 +1377,9 @@ export class ThemesTab {
         if (this.active) {
             this.refreshCurrentTheme();
             syncDriftPanel(this.tabContainer, this.hub?.serenityMode);
-            this.collectionView?.activate();
-            if (this.filterDirty) this.refreshThemeGrid();
+            // Activating the collection already filters the grid and starts thumbnail loading.
+            if (this.collectionView) this.collectionView.activate();
+            else if (this.filterDirty) this.refreshThemeGrid();
             else this.hydrateVisibleThemeCardIcons();
         } else {
             this.cancelIconHydration();

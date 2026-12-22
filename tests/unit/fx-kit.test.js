@@ -141,7 +141,7 @@ describe('colour helpers', () => {
         expect(toColorInt('#3B82F6')).toBe(0x3b82f6);
         expect(toColorInt(0x123456)).toBe(0x123456);
         expect(toColorInt('nope', TONE.AQUA)).toBe(TONE.AQUA);
-        expect(toneCss(TONE.CORAL)).toBe('#ffac88');
+        expect(toneCss(TONE.CORAL)).toBe('#ff987a');
         expect(toneCss(0x0000ff)).toBe('#0000ff');
     });
 });

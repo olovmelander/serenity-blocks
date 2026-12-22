@@ -109,6 +109,37 @@ describe('Demo replay clock', () => {
         expect(player._scheduleLoop).toHaveBeenCalled();
     });
 
+    it('plays the final drop before presenting results even if a frame falls just inside the end tolerance', async () => {
+        let clock = 1000;
+        vi.spyOn(performance, 'now').mockImplementation(() => clock);
+        const player = new DemoPlayer({});
+        player.loadDemo(makeDemo({ inputs: [{ f: 600, a: 'hardDrop' }] }));
+        player.gameState = new GameState();
+        player.isPlaying = true;
+        player.lastWallTime = clock;
+        player.lastSimulatedTime = 9980;
+        player.playheadMs = 9980;
+        player.playbackSpeed = 2;
+        player._scheduleLoop = vi.fn();
+        const results = [];
+        player.onPlaybackEnd = () => results.push(player.gameState.score);
+        player.callbacks = {
+            applyCommand({ type }) {
+                expect(type).toBe('hardDrop');
+                player.gameState.score += 44;
+            },
+        };
+
+        clock += 5;
+        await player._loop();
+        expect(results).toEqual([]);
+        expect(player.isPlaying).toBe(true);
+        clock += 5;
+        await player._loop();
+        expect(results).toEqual([44]);
+        expect(player.isPlaying).toBe(false);
+    });
+
     it('completes replay when the playhead reaches duration', async () => {
         vi.spyOn(performance, 'now').mockImplementation(() => 1000);
 

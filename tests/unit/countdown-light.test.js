@@ -154,15 +154,16 @@ describe('the countdown light', () => {
         const css = readFileSync(path.resolve(__dirname, '../../public/styles/keystone-overlays.css'), 'utf8');
         const rule = (selector) => css.slice(css.indexOf(selector), css.indexOf('\n}', css.indexOf(selector)));
         const past = rule(".sb-count-cell[data-state='past'] {");
-        const fill = Number(past.match(/background: rgba\(var\(--cd-rgb\), ([\d.]+)\)/)[1]);
-        expect(fill).toBeGreaterThanOrEqual(0.3);
-        expect(fill).toBeLessThanOrEqual(0.4);
-        expect(past).toMatch(/border-color: rgba\(var\(--cd-rgb\), 0\.[5-9]\d*\)/);
+        expect(past).toContain('background: rgb(var(--cd-rgb));');
+        expect(past).toContain('transform: scaleY(.16);');
         const cell = rule('\n.sb-count-cell {');
-        expect(cell).toContain('background: none;');
-        expect(rule(".sb-count-cell[data-state='current'] {")).toContain('border: 2px solid rgb(var(--cd-rgb));');
-        // As large as the row allows: 220 px cells, a 141 px numeral at 1707 x 1067.
-        expect(rule('\n.sb-count-meter {')).toContain('24vh), 220px)');
-        expect(cell).toContain('font: 800 calc(var(--cd-cell) * 0.64) / 1 var(--sb-font-display);');
+        expect(cell).toContain('transform-origin: center bottom;');
+        expect(cell).toContain('border: 1px solid rgba(var(--sb-cream-rgb), 0.24);');
+        const current = rule(".sb-count-cell[data-state='current'] {");
+        expect(current).toContain('background: var(--sb-paper);');
+        expect(current).toContain('color: var(--sb-ink);');
+        // At 720p the digit is 64px tall. Keep room to see the wells behind the count.
+        expect(rule('\n.sb-count-meter {')).toContain('14vh), 132px)');
+        expect(cell).toContain('font: 580 calc(var(--cd-cell) * 0.64) / 1 var(--sb-font-title);');
     });
 });

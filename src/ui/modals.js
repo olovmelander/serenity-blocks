@@ -278,12 +278,12 @@ function comparisonRow(label, difference) {
     return resultRow(label, `${sign}${Math.abs(difference).toLocaleString()}`, `stat-comparison ${tone}`);
 }
 
-function rankChips(rank, score, { emptyLabel = '' } = {}) {
+function rankChips(rank, score, { emptyLabel = '', replay = false } = {}) {
     // A game of 0 points tops an empty table, but it is not a record.
     if (!(score > 0)) return emptyLabel ? `<span class="ranking-display sb-chip">${emptyLabel}</span>` : '';
     if (rank === 1) {
         return `<span class="ranking-display sb-chip sb-chip--gold">${csIcon('trophy', 12, 'ranking-icon-svg')}`
-            + '<span>New record</span></span>';
+            + `<span>${replay ? 'Rank #1' : 'New record'}</span></span>`;
     }
     if (rank > 1 && rank <= 10) {
         return `<span class="ranking-display sb-chip sb-chip--accent">Rank #${rank}</span>`
@@ -605,6 +605,7 @@ function presentGameOverModal(modalManager, callbacks, shouldPresent) {
  * @param {Object} gameState - Game state at end of demo
  * @param {Object} callbacks - Navigation callbacks { onWatchAgain, onBrowseReplays, onMainMenu }
  * @param {Object} options - Optional presentation policy
+ * @param {number} [options.recordedScore] - Score in the original recording, if available
  * @param {Function} [options.shouldPresent] - Ownership predicate checked around async work
  * @returns {Promise<boolean>} Whether the modal was presented
  */
@@ -634,6 +635,11 @@ export async function showDemoCompleteModal(
     else if (startTime) duration = Date.now() - startTime;
     const figures = computeResultFigures(state, duration);
 
+    // An imported recording can be older than the current simulation. A replay
+    // never posts a score. Keep the two values visible when playback diverges.
+    const recorded = options.recordedScore;
+    const different = Number.isSafeInteger(recorded) && recorded >= 0 && recorded !== score;
+
     // Fetch stats
     let rank = 0;
     let stats = {
@@ -645,7 +651,7 @@ export async function showDemoCompleteModal(
             // As on the game-over sheet: a replay is measured against its own mode's
             // games, never Infinity runs mixed into a Single Player record.
             const mode = gameState?.isInfinityMode ? 'infinity' : 'single';
-            rank = await highScoreManager.getRank(score, { mode });
+            if (!different) rank = await highScoreManager.getRank(score, { mode });
             stats = statisticsForMode(await highScoreManager.getStatistics(), mode);
         } catch (e) {
             console.warn('[Modal] Failed to load stats', e);
@@ -656,13 +662,16 @@ export async function showDemoCompleteModal(
         return false;
     }
 
+    const hero = different
+        ? resultsHero(recorded, `<span class="sb-chip">Playback ${score.toLocaleString()}</span>`, 'Recorded score')
+        : resultsHero(score, rankChips(rank, score, { replay: true }), 'Replay score');
     document.getElementById('demo-final-stats').innerHTML = `
-        ${resultsHero(score, rankChips(rank, score), 'Replay score')}
+        ${hero}
         <div class="stats-grid">
             ${performanceCard(state, figures)}
             ${paceCard(figures)}
             ${careerCard(stats)}
-            ${sessionCard(`Replay · ${figures.duration}`, score, stats)}
+            ${sessionCard(`Playback · ${figures.duration}`, score, stats)}
         </div>
     `;
 

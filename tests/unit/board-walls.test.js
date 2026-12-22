@@ -380,7 +380,7 @@ describe('board walls: the stylesheets', () => {
         const hue = declared('--sp-hue').find(({ rule }) => rule.selector === solo);
         expect(hue?.value).toBe('var(--sb-lavender)');
         // The lavender lifted toward cream is what the walls no longer wear.
-        expect(plainMix(tokens.get('--sb-lavender'))).toBe('#c5b3fb');
+        expect(plainMix(tokens.get('--sb-lavender'))).toBe('#cfc3fb');
         const own = declared('--sp-wall').filter(({ rule, value }) => plainSelector(rule.selector) === solo
             && !value.includes('--sp-hue'));
         expect(own).toHaveLength(1);
@@ -398,7 +398,7 @@ describe('board walls: the stylesheets', () => {
         expect(wall.r).toBeGreaterThan(wall.g + 40);
         expect(isLightBlue(value)).toBe(false);
         // Deeper than the lavender's mix, and as deep as Infinity's wall.
-        expect(l).toBeLessThan(rgbToHsl(parseCssColor('#c5b3fb')).l - 0.15);
+        expect(l).toBeLessThan(rgbToHsl(parseCssColor('#cfc3fb')).l - 0.15);
         expect(relativeLuminance(wall)).toBeCloseTo(relativeLuminance(parseCssColor('#249597')), 2);
 
         // Still Air borrows the same violet.

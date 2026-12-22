@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 112" fill="none">
+  <defs>
+    <linearGradient id="spine" x2="0" y2="1">
+      <stop stop-color="#ace8df" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#ace8df" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#ace8df" stop-opacity="0"/>
+    </linearGradient>
+    <g id="measure" stroke="url(#spine)">
+      <path d="M0 0v112M0 14h3M0 28h3M0 42h3M0 56h6M0 70h3M0 84h3M0 98h3"/>
+    </g>
+    <g id="pin"><circle r="7" stroke="currentColor"/><circle r="4" fill="currentColor"/></g>
+  </defs>
+  <g opacity=".78">
+    <g opacity=".32"><use href="#measure" x="30"/><use href="#measure" x="310"/></g>
+    <g opacity=".56"><use href="#measure" x="65"/><use href="#measure" x="275"/></g>
+    <use href="#measure" x="100"/><use href="#measure" x="135"/><use href="#measure" x="170"/>
+    <use href="#measure" x="205"/><use href="#measure" x="240"/>
+    <path d="M3 42H30Q47 42 65 70T100 84T135 42T170 28T205 56T240 70T275 28T310 42H337" stroke="#88d5ce" stroke-opacity=".33"/>
+    <g color="#88d5ce"><use href="#pin" x="100" y="84"/><use href="#pin" x="135" y="42"/><use href="#pin" x="205" y="56"/><use href="#pin" x="240" y="70"/></g>
+    <g color="#ffca80"><use href="#pin" x="170" y="28"/></g>
+    <g fill="#88d5ce"><circle cx="65" cy="70" r="3"/><circle cx="275" cy="28" r="3"/><circle cx="30" cy="42" r="1.5"/><circle cx="310" cy="42" r="1.5"/></g>
+  </g>
+</svg>

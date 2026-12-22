@@ -19,10 +19,6 @@ const MODE_NAMES = {
     infinity: 'Infinity',
 };
 
-const TRASH_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">'
-    + '<path d="M4.5 7h15"/><path d="M9.6 7V5.3a1.3 1.3 0 0 1 1.3-1.3h2.2a1.3 1.3 0 0 1 1.3 1.3V7"/>'
-    + '<path d="M6.6 7l.8 11.1a2 2 0 0 0 2 1.9h5.2a2 2 0 0 0 2-1.9L17.4 7"/><path d="M10.3 11v5M13.7 11v5"/></svg>';
-
 function escapeHtml(value) {
     return String(value ?? '')
         .replace(/&/g, '&amp;')
@@ -234,10 +230,10 @@ export class DemoBrowser {
                     ${csIcon('play', 18)}<span class="demo-action__label" aria-hidden="true">Play</span>
                 </button>
                 <button type="button" class="demo-action btn-export" aria-label="Export ${escapeHtml(subject)} as a file">
-                    ${csIcon('send', 18)}<span class="demo-action__label" aria-hidden="true">Export</span>
+                    ${csIcon('export-file', 18)}<span class="demo-action__label" aria-hidden="true">Export</span>
                 </button>
                 <button type="button" class="demo-action btn-delete" aria-label="Delete ${escapeHtml(subject)}">
-                    ${TRASH_ICON}<span class="demo-action__label" aria-hidden="true">Delete</span>
+                    ${csIcon('trash', 18)}<span class="demo-action__label" aria-hidden="true">Delete</span>
                 </button>
             </div>
         `;
@@ -268,7 +264,7 @@ export class DemoBrowser {
         this.clearPendingDelete();
         const label = button.querySelector('.demo-action__label');
         button.classList.add('is-confirming');
-        if (label) label.textContent = 'Press again to delete';
+        if (label) label.textContent = 'Confirm delete';
         button.setAttribute('aria-label', `Press again to delete this ${subject}`);
         this.pendingDelete = {
             button,
@@ -356,18 +352,27 @@ export class DemoBrowser {
         const file = event.target.files[0];
         if (!file) return;
 
+        let demo;
         try {
-            const text = await file.text();
-            const demo = await this.demoManager.importFromJSON(text);
+            demo = await this.demoManager.importFromJSON(await file.text());
+        } catch (err) {
+            console.error('Replay read failed:', err);
+        } finally {
+            // Let the player pick the same file again after a correction.
+            event.target.value = '';
+        }
+        if (!demo) {
+            notify(this, 'Choose a replay JSON file exported from Serenity Blocks.', 'error');
+            return;
+        }
+
+        try {
             await this.demoManager.saveDemo(demo);
             await this.refreshList();
             notify(this, 'Replay imported.', 'success');
         } catch (err) {
-            console.error('Import failed:', err);
-            notify(this, 'That file is not a replay this game can read.', 'error');
+            console.error('Replay save failed:', err);
+            notify(this, 'This replay could not be saved on this device. Try importing it again.', 'error');
         }
-
-        // Reset input
-        event.target.value = '';
     }
 }

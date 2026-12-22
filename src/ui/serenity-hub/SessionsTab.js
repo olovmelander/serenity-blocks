@@ -8,6 +8,7 @@
  * to breathwork-practice-log.js; this file only presents them.
  */
 import { PREVIEW_BUTTON, VoicePreview } from './voice-preview.js';
+import { journeyLine } from './hub-score.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import { breathPosterUrl, getBreathWorld } from '../effects/breathing/breath-catalogue.js';
 import { SESSION_WORLDS } from '../effects/breathwork-session-manager.js';
@@ -320,33 +321,29 @@ export class SessionsTab {
             const status = this.collection.status('sessions', sessionId);
             const begin = status.open ? `<button type="button" class="sb-btn sukha-card__begin" data-session="${sessionId}">
                         Begin ${escapeHtml(info.name)} ${csIcon('chevron', 16)}
-                    </button>` : `<p class="sukha-card__locked">${THEME_LOCK_ICON}<span>${escapeHtml(status.requirement?.label || 'Not found yet')}</span></p>`;
+                    </button>` : `<button type="button" class="sukha-card__locked" data-session="${sessionId}"
+                        aria-label="Discover ${escapeHtml(info.name)}. ${escapeHtml(status.requirement?.label || 'Not found yet')}">
+                        ${THEME_LOCK_ICON}<span>${escapeHtml(status.requirement?.label || 'Not found yet')}</span></button>`;
             return `<article class="sukha-card${status.open ? '' : ' is-locked'}${status.isNew ? ' is-new' : ''}" data-session="${sessionId}">
                 <div class="sukha-card__art" style="background-image:url('${info.poster}')" aria-hidden="true">
                     ${status.isNew ? '<span class="sukha-card__new">New</span>' : ''}
                 </div>
                 <div class="sukha-card__body">
-                    <span class="sb-eyebrow sukha-card__tag">${escapeHtml(info.intensity)} · ${escapeHtml(info.style)}</span>
-                    <h3>${escapeHtml(info.name)}</h3>
+                    <h3>${escapeHtml(info.name.replace(/^Sukha /, ''))}</h3>
                     <p class="sukha-card__promise">${escapeHtml(info.promise)}</p>
-                    <p class="sukha-card__summary">${escapeHtml(info.summary)}</p>
-                    <ul class="sukha-card__facts">
-                        <li>${csIcon('clock', 13)} ${info.hasHolds ? 'About ' : ''}${info.duration}</li>
-                        <li>${info.rounds} rounds</li>
-                        <li>${escapeHtml(info.feature)}</li>
-                    </ul>
+                    <span class="sukha-card__tag">${info.hasHolds ? 'About ' : ''}${info.duration} · ${escapeHtml(info.intensity)}</span>
                     <p class="sukha-card__mine" data-mine="${sessionId}" hidden></p>
                     ${begin}
                 </div>
             </article>`;
         }).join('');
         this.container.innerHTML = `
-            <div class="sukha">
+            <div class="sukha hub-composition">
+                <section class="hub-lead sukha-portrait" aria-label="Session details"></section>
+                <div class="hub-library">
                 <header class="sukha__intro">
-                    <span class="sb-eyebrow sukha__eyebrow">Sukha sessions · guided breathwork</span>
-                    <h2>Find a rhythm for this moment.</h2>
-                    <p>New here? Try First Breath. Each session begins gently and ends with time to rest.
-                        Discover more through practice or the Odyssey.</p>
+                    <h2>Guided journeys</h2>
+                    <p>Start with First Breath. Practice or explore Odyssey to find more sessions.</p>
                 </header>
                 <section class="sukha__practice" aria-label="Your practice" hidden></section>
                 <section class="sukha__live" hidden aria-live="polite">
@@ -361,8 +358,34 @@ export class SessionsTab {
                 <p class="sukha__note">${csIcon('breath', 14)} Fast breathing and breath holds are strong practice.
                     Sit or lie down, never practise in or near water or while driving, and slow down or stop if
                     you feel dizzy or tingling.</p>
+                </div>
             </div>`;
+        this.featureSession(this.featuredId || 'FIRST');
         this.renderPractice();
+    }
+
+    featureSession(id) {
+        const portrait = this.container?.querySelector('.sukha-portrait');
+        const info = this.getSessionDetails(id);
+        if (!portrait || !info) return;
+        this.featuredId = id;
+        const status = this.collection.status('sessions', id);
+        const action = status.open
+            ? `<button class="sb-btn sb-btn--primary sukha-card__begin" type="button" data-session="${id}"
+                    ${this.sessionRunning ? 'disabled' : ''}>Prepare session ${csIcon('chevron', 16)}</button>`
+            : `<p class="sukha-portrait__lock">${THEME_LOCK_ICON}${escapeHtml(status.requirement?.label || 'Not found yet')}</p>`;
+        portrait.innerHTML = `
+            <span class="sb-eyebrow">${escapeHtml(info.intensity)} · ${escapeHtml(info.style)}</span>
+            <h3>${escapeHtml(info.name.replace(/^Sukha /, ''))}</h3>
+            <p>${escapeHtml(info.summary)}</p>
+            ${journeyLine(info.stages)}
+            <p class="sukha-facts">${csIcon('clock', 16)} ${info.hasHolds ? 'About ' : ''}${info.duration}
+                · ${info.rounds} rounds · ${escapeHtml(info.feature)}</p>
+            ${action}`;
+        this.hub?.scenery?.remember('sessions', info.poster);
+        this.container.querySelectorAll('.sukha-card').forEach((row) => {
+            row.classList.toggle('is-featured', row.dataset.session === id);
+        });
     }
 
     /** Your practice: streak, this week, totals, and each session's own line. */
@@ -526,12 +549,28 @@ export class SessionsTab {
     setupEventListeners() {
         if (!this.container) return;
         this.listen(this.container, 'click', (event) => {
+            const locked = event.target.closest?.('.sukha-card__locked');
+            if (locked) {
+                this.featureSession(locked.dataset.session);
+                this.container.querySelector('.sukha-portrait')?.scrollIntoView?.({ block: 'nearest' });
+                return;
+            }
             const begin = event.target.closest?.('.sukha-card__begin');
             if (begin) this.showPrepScreen(begin.dataset.session);
             else if (event.target.closest?.('.sukha__return')) this.hub.hide();
             else if (event.target.closest?.('.sukha__end')) this.requestEndFromHub();
         });
         // Native activation must not also reach a mode's global Space/Enter shortcuts.
+        const reveal = (event) => {
+            const row = event.target.closest?.('.sukha-card');
+            if (row && this.featuredId !== row.dataset.session && !this.sessionRunning) {
+                this.featureSession(row.dataset.session);
+            }
+        };
+        this.listen(this.container, 'focusin', reveal);
+        this.listen(this.container, 'pointerover', (event) => {
+            if (event.pointerType === 'mouse' && !this.hub.panel?.classList.contains('is-scrolling')) reveal(event);
+        });
         const keepKeys = (event) => {
             if ((event.key === ' ' || event.key === 'Enter') && event.target.closest?.('button, input, summary')) {
                 event.stopPropagation();

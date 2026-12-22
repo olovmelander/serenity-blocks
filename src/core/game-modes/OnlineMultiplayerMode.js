@@ -2271,7 +2271,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
     /** Your plate and the line under your board (online-versus-hud.js). */
     _updateLocalStats(state) {
-        this.hud?.updateStats(state, this.ffaGameState?.matchConfig?.endCondition);
+        const config = this.ffaGameState?.matchConfig;
+        this.hud?.updateStats(state, config?.endCondition, config?.endConditionValue);
     }
 
     /**

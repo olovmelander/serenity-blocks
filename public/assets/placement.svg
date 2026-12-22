@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 92" fill="none">
+  <defs><linearGradient id="fall" x2="0" y2="1"><stop stop-color="#ffce91" stop-opacity="0"/><stop offset="1" stop-color="#ffce91" stop-opacity=".8"/></linearGradient></defs>
+  <g stroke="#ffbe92" stroke-linejoin="round" opacity=".65">
+    <path d="M45 25h45v15H75v15H60V40H45Z" fill="#ea9275" fill-opacity=".26"/>
+    <path d="M12 83H60V98M75 98V83H120M60 40V26M75 40V26M60 40H75"/>
+  </g>
+  <path d="M45 25V0M60 25V0M75 25V0M90 25V0" stroke="url(#fall)"/>
+  <path d="M60 60V78M75 60V78" stroke="#ffc384" stroke-dasharray="2 3" opacity=".6"/>
+</svg>
