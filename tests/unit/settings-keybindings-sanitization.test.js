@@ -39,6 +39,21 @@ describe('SettingsManager keybinding sanitization', () => {
         delete globalThis.localStorage;
     });
 
+    it('repairs invalid repeat times from storage and updates while retaining instant repeat', () => {
+        const invalid = { dasDelay: -1, dasInterval: 1e-20, softDropInterval: '0' };
+        const defaults = { dasDelay: 120, dasInterval: 40, softDropInterval: 50 };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(invalid));
+        const manager = new SettingsManager();
+        expect(manager.load()).toMatchObject(defaults);
+        expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toMatchObject(defaults);
+
+        const instant = { dasDelay: 167, dasInterval: 0, softDropInterval: 0 };
+        manager.update(instant);
+        expect(manager.get()).toMatchObject(instant);
+        manager.update({ dasDelay: Infinity, dasInterval: NaN, softDropInterval: 1e-20 });
+        expect(manager.get()).toMatchObject(defaults);
+    });
+
     it('sanitizes legacy Serenity keybind fields on load and persists cleaned settings', () => {
         const seeded = {
             keyBindings: {

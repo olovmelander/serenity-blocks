@@ -72,3 +72,13 @@ when saving is paused. Verified intact three-star data after retry, normal first
 existing future-version protection and backed-up saves. Three red tests then 149 passes
 in 13 files via `npm test -- --maxWorkers=3 tests/unit/odyssey-save tests/unit/odyssey-entry-hold-budget tests/unit/odyssey-v4-migration tests/unit/odyssey-new-journey tests/unit/steam-cloud-`.
 Next checkpoint the input safeguard, then tackle repeated multiplayer rounds.
+
+**00:31** Verified `484211f`. **P0, input hang, fixed and verified.**
+A saved repeat interval of 1e-20 ms made subtracting it from 16 ms a no-op. A test
+interrupted the baseline after 1,000,000 callbacks. In `src/ui/settings.js` validate
+loaded and updated timings while preserving instant repeat and in-range values between
+slider steps. In `src/core/das.js` cap catch-up at 256 per advance plus the initial
+threshold action and discard a nonfinite remainder. At 5 ms, 16 ms still produces three
+drops. At 1e-20 the setting now defaults to 50 ms and produces zero. Five regression
+failures became passes. `npm test -- --maxWorkers=3 tests/unit/das-engine tests/unit/settings- tests/unit/player-input-state tests/unit/gamepad-fixed tests/unit/keyboard- tests/unit/steam-cloud-settings`
+passed 139 tests in 12 files. Next isolate match starts and compare boards at equal locks.

@@ -214,6 +214,21 @@ const SERENITY_GAMEPAD_BINDING_ACTIONS = [
     'navigateRight',
 ];
 
+// Keep instant repeat (zero) and legacy millisecond values between slider steps.
+const INPUT_TIMING_LIMITS = { dasDelay: 300, dasInterval: 100, softDropInterval: 100 };
+
+function normalizeInputTimings(settings) {
+    let changed = false;
+    for (const [key, maximum] of Object.entries(INPUT_TIMING_LIMITS)) {
+        const value = settings[key];
+        if (value !== 0 && !(Number.isFinite(value) && value >= 1 && value <= maximum)) {
+            settings[key] = DEFAULT_CONFIG[key];
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 /**
  * One key per action and one action per key. Letters are held in lower case (Caps Lock
  * at capture time stored `Z`). A key that two actions claim — merged cloud and local
@@ -432,6 +447,7 @@ export class SettingsManager {
         const previousSettings = this.settings;
         const nextSettings = { ...previousSettings, ...newSettings };
         const touchedKeys = new Set(Object.keys(newSettings));
+        normalizeInputTimings(nextSettings);
 
         Object.entries(BINDING_SANITIZERS).forEach(([key, sanitize]) => {
             if (Object.prototype.hasOwnProperty.call(newSettings, key)
@@ -605,6 +621,7 @@ export class SettingsManager {
                     serenityGamepadBindings: sanitizedSerenityGamepadBindings,
                     controllerLayoutVersion: CONTROLLER_LAYOUT_VERSION,
                 };
+                const timingsChanged = normalizeInputTimings(this.settings);
                 // Each controller's buttons too (they were taken as saved).
                 let gamepadBindingsChanged = false;
                 GAMEPAD_BINDING_KEYS.forEach((key, index) => {
@@ -647,7 +664,8 @@ export class SettingsManager {
                 const breathingTechniqueChanged = typeof loaded.breathingTechnique === 'string'
                     && loaded.breathingTechnique !== this.settings.breathingTechnique;
                 if (
-                    keyBindingsChanged
+                    timingsChanged
+                    || keyBindingsChanged
                     || gamepadBindingsChanged
                     || player2BindingsChanged
                     || serenityKeyBindingsChanged
