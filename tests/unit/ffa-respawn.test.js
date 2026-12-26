@@ -483,9 +483,35 @@ describe('the respawn', () => {
         })).toBe(false);
         expect(handleFfaPlayerRespawn(p2, { from: 'H0', data: { ...event, respawnSeq: 'x' } })).toBe(false);
         expect(p2.players.get('P1').isAlive).toBe(false);
+        // Same host, same life, even if the player has since been knocked out again.
+        expect(handleFfaPlayerRespawn(p2, { from: 'H0', data: { ...event } })).toBe(false);
+        expect(p2.players.get('P1').isAlive).toBe(false);
+        expect(seen.score).toBe(77);
         // A new host after a migration may count one short; a player out here still comes back.
-        expect(handleFfaPlayerRespawn(p2, { from: 'H0', data: { ...event } })).toBe(true);
+        p2.network.hostSteamId = 'P1';
+        expect(handleFfaPlayerRespawn(p2, { from: 'P1', data: { ...event } })).toBe(true);
         expect(p2.players.get('P1').isAlive).toBe(true);
+        p2.players.get('P1').isAlive = false;
+        expect(handleFfaPlayerRespawn(p2, { from: 'P1', data: { ...event } })).toBe(false);
+        expect(handleFfaPlayerRespawn(p2, { from: 'P1', data: { ...event, respawnSeq: 2 } })).toBe(true);
+    });
+
+    it.each(['finished', 'waiting', 'survivor'])('ignores a delayed respawn in %s', async (phase) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startSessionMatch(vi, session);
+        knockOut(session, peer, 'H0');
+        const player = peer.players.get('P1');
+        if (phase === 'survivor') peer.matchConfig.gameType = phase;
+        else peer.gamePhase = phase;
+        expect(handleFfaPlayerRespawn(peer, {
+            from: 'H0',
+            data: {
+                playerSteamId: 'P1', respawnSeq: 1, roundGeneration: host.roundGeneration, snapshotSeq: host.snapshotSeq,
+            },
+        })).toBe(false);
+        expect(player.isAlive).toBe(false);
+        expect(player.gameState.isGameOver).toBe(true);
     });
 
     it('lets a player who joined during the match join in at a key, dealing the host copy\'s pieces', async () => {

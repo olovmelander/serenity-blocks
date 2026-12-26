@@ -312,7 +312,8 @@ export function handleFfaRespawnRequest(game, msg) {
  * @returns {boolean} whether the event was applied
  */
 export function handleFfaPlayerRespawn(game, msg) {
-    if (!game || game.isHost) return false;
+    if (!game || game.isHost || game.gamePhase !== 'playing'
+        || readVersusGameType(game.matchConfig) !== 'ffa') return false;
     if (!game._isFromHost?.(msg)) {
         game._rejectSpoof?.('GAME_PLAYER_RESPAWN', msg);
         return false;
@@ -321,16 +322,20 @@ export function handleFfaPlayerRespawn(game, msg) {
     if (!event || event.roundGeneration !== game.roundGeneration) return false;
     const player = game.players?.get?.(event.playerSteamId);
     if (!player?.gameState) return false;
-    // Seen already, unless the player is out here: a new host after a migration counts on
-    // from what it had seen, which can be one short of what the old host told this client.
-    if (event.respawnSeq <= (Number(player._respawnSeq) || 0) && player.isAlive !== false) return false;
+    // Being out again does not make an earlier life new. Only a change of authority
+    // can restart the sequence lower if the successor missed a reliable event.
+    const hostId = game.network?.hostSteamId || msg.from;
+    const previousHost = player._respawnFence?.hostId;
+    const changedHost = hostId && previousHost && previousHost !== hostId;
+    if (event.respawnSeq <= (Number(player._respawnSeq) || 0)
+        && !(changedHost && player.isAlive === false)) return false;
 
     const { gameState } = player;
     respawnVersusBoard(gameState, game.matchConfig);
     if (event.pieces) adoptPieceStream(gameState, event.pieces);
     returnToPlay(player);
-    player._respawnSeq = Math.max(event.respawnSeq, Number(player._respawnSeq) || 0);
-    player._respawnFence = { roundGeneration: event.roundGeneration, snapshotSeq: event.snapshotSeq };
+    player._respawnSeq = event.respawnSeq;
+    player._respawnFence = { hostId, roundGeneration: event.roundGeneration, snapshotSeq: event.snapshotSeq };
     spawnPiece(gameState, null, null);
     if (player.steamId === game.localPlayerId) {
         // Nothing from the last life carries over: consumed garbage, the board hold, held keys.

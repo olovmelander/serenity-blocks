@@ -151,3 +151,13 @@ docs. All four initial failures were missing sparse files. Rerun full baseline w
 fixtures. `timeout 180 node scripts/mp-soak.mjs --chrome=/usr/bin/chromium --base=http://127.0.0.1:5174 --out=../mp-smoke-base --players=2 --seconds=35` at baseline
 timed out waiting for both pages to start during the full suite. Next isolate browser
 startup, then check stale respawns, round boundaries and long FFA histories.
+
+**00:46** Verified `c3cab61`. **P1, duplicate life, fixed and verified.**
+Replaying respawn 1 after the second knockout brought a peer back without a request.
+It also worked in results, the lobby or Survivor. `ffa/respawn.js` now requires active
+FFA and a newer sequence unless authority actually changed while the player was out.
+The migration test now switches host identity, accepts its first matching count,
+then drops a repeat. Also exercised an actual mock crash and election. Four red tests
+became green. `npm test -- --maxWorkers=2 tests/unit/ffa-respawn tests/unit/ffa-resync tests/unit/online-session- tests/unit/host-migration` passed 165 tests in 14 files.
+The instrumented baseline browser pair reached countdown and reported repeated Forest
+restarts and WebGPU page errors. Next trace the restarts and validate browser transport.
