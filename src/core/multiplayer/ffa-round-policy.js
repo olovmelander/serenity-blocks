@@ -130,6 +130,11 @@ export function scheduleFfaRoundRestart(game, delayMs = ROUND_OVER_BEAT_MS) {
  */
 export function handleFfaMatchEnd(game, msg) {
     const data = msg?.data || {};
+    if (game._disposed || game.isHost) return;
+    if (data.roundGeneration !== undefined && data.roundGeneration !== game.roundGeneration) return;
+    // A departure during the Survivor beat can turn a round win into a match win.
+    // Accept that promotion once. Replays must not replace the results or reopen the lobby.
+    if (game.lastMatchResults && (game.lastMatchResults.isGameOver || !data.isGameOver)) return;
     const winnerName = data.winnerName || 'Draw';
     console.log(`🎊 MATCH OVER! Winner: ${winnerName}`);
 
@@ -138,6 +143,20 @@ export function handleFfaMatchEnd(game, msg) {
         ? (game.players.get(data.winner) || { steamId: data.winner, name: winnerName })
         : { steamId: null, name: winnerName };
     game.lastMatchResults = data;
+    // The host stops snapshots before announcing a result. The last playing frame
+    // can predate the final elimination, even on a connection without packet loss.
+    if (Array.isArray(data.finalStats)) {
+        data.finalStats.forEach((stats) => {
+            const player = game.players.get(stats?.steamId);
+            if (!player) return;
+            if (typeof stats.isAlive === 'boolean') player.isAlive = stats.isAlive;
+            if (Number.isSafeInteger(stats.frags)) player.frags = stats.frags;
+            if (player.gameState) {
+                if (Number.isSafeInteger(stats.lines)) player.gameState.lines = stats.lines;
+                if (Number.isSafeInteger(stats.score)) player.gameState.score = stats.score;
+            }
+        });
+    }
 
     game.stopGameLoop();
     game.stopStateSyncLoop();

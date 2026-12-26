@@ -59,7 +59,7 @@ export class FragTracker {
    * Record a player death and award frag to killer
    * (HOST ONLY)
    */
-    recordDeath(deadPlayerSteamId, killerSteamId = null, explicitKillerName = null) {
+    recordDeath(deadPlayerSteamId, killerSteamId = null, explicitKillerName = null, { deferEnd = false } = {}) {
         if (!this.isHost) {
             console.warn('⚠️ Only host can record deaths');
             return;
@@ -145,8 +145,8 @@ export class FragTracker {
             timestamp: this._wallNow(),
         });
 
-        // Check if match should end
-        this.checkMatchEnd();
+        // Hosts polling several boards resolve the whole tick before deciding a winner.
+        if (!deferEnd) this.checkMatchEnd();
     }
 
     /**
@@ -165,7 +165,7 @@ export class FragTracker {
    * Check if match should end based on win conditions
    */
     checkMatchEnd() {
-        if (!this.isHost) return;
+        if (!this.isHost || this.gameState.gamePhase === 'finished') return;
 
         const alivePlayers = Array.from(this.gameState.players.values())
             .filter((p) => p.isAlive);
@@ -308,6 +308,7 @@ export class FragTracker {
         const recordId = `${String(this.gameState.network.matchId)}:${String(this.gameState.network.matchNonce || this.gameState.matchStartTime)}`;
         // Broadcast match end
         this.gameState.network.broadcastToAll(MessageTypes.GAME_MATCH_END, {
+            roundGeneration: this.gameState.roundGeneration,
             winner: winner?.steamId || null,
             winnerName: winner?.name || 'Draw',
             endCondition: config.endCondition,

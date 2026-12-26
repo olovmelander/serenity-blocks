@@ -90,6 +90,20 @@ describe('match end on a peer', () => {
         expect(seen[0].winner).toMatchObject({ steamId: 'A', name: 'Ada' });
     });
 
+    it('accepts a round upgraded to a match win once, including legacy untagged results', () => {
+        const game = peer();
+        const results = [];
+        const rounds = [];
+        unsubs.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.GAME_OVER, (d) => results.push(d)));
+        unsubs.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.ROUND_OVER, (d) => rounds.push(d)));
+        for (const isGameOver of [false, false, true, false, true]) {
+            handleFfaMatchEnd(game, { data: { winner: 'A', isGameOver } });
+        }
+        expect(rounds).toHaveLength(1);
+        expect(results).toHaveLength(1);
+        expect(game.lastMatchResults.isGameOver).toBe(true);
+    });
+
     it('a match over shows the results', () => {
         const game = peer();
         const results = [];

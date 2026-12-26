@@ -130,3 +130,24 @@ boards, next pieces and unlocked input. The ordered control needs zero recoverie
 Added `ffa-garbage-recovery` and history tests. Repeated the 00:33 command, 1,230
 passes across 105 files. Archived catalog assets now present too, 45 baseline catalog
 tests passed in isolation. Next inspect live-browser startup and delayed results.
+
+**00:44** Verified `1065424`. **P0, stale results and double wins, fixed and
+verified.** Withheld one serialized playing frame in FFA and Survivor. On delivery after
+the result the phase became playing with the loop stopped. The final KO had no last
+snapshot and remained alive. Two host updates sent three results for one top-out or four
+for two simultaneous top-outs, including a false winner before the draw. In
+`frag-tracker.js`, `ffa-round-policy.js` and `ffa-p2p-game-state.js`, decide after all
+polled eliminations, stamp results with the existing generation, apply the last totals
+and reject late frames, downloads and duplicate results. Allow a departure between
+rounds to upgrade the outcome. Legacy results without the optional generation remain
+readable and cannot be distinguished across rounds. Four red tests passed. 1,330
+passes in 109 files via the 00:33 command plus `tests/unit/frag-tracker tests/unit/versus-`.
+Added a legacy upgrade case, then 21 passes in `npm test -- tests/unit/ffa-round-over-beat tests/unit/online-session-match-lifecycle`.
+
+First baseline suite completed in 827 s with 1,670 files passing, 4 setup failures
+(31,646 tests passing, 8 failing, 3 skipped and 1 missing suite). The 10 CPU profile
+and 8 skill contract checks both passed separately after including profiles and nested
+docs. All four initial failures were missing sparse files. Rerun full baseline with
+fixtures. `timeout 180 node scripts/mp-soak.mjs --chrome=/usr/bin/chromium --base=http://127.0.0.1:5174 --out=../mp-smoke-base --players=2 --seconds=35` at baseline
+timed out waiting for both pages to start during the full suite. Next isolate browser
+startup, then check stale respawns, round boundaries and long FFA histories.

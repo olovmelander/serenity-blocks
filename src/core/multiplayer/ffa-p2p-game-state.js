@@ -1220,6 +1220,7 @@ export class FFAGameStateP2P {
         });
 
         this.winner = null;
+        this.lastMatchResults = null;
         this.gamePhase = 'waiting';
 
         emitMultiplayerEvent(MULTIPLAYER_EVENTS.ROUND_RESTART, {
@@ -2058,7 +2059,9 @@ export class FFAGameStateP2P {
 
     /** Sync state from the host and render it. @param {StateSnapshot} state */
     syncFromHost(state) {
-        if (this.isHost) return;
+        // Only a new start, restart or a newer authoritative download can leave
+        // results. Playing frames from the finished round can arrive even in the lobby.
+        if (this.isHost || this.lastMatchResults) return;
 
         // Phase 4: Desync detection — the backstop for prediction divergence.
         if (this._desyncCheckEnabled && this._peerLocalSimEnabled) {
@@ -2766,6 +2769,10 @@ export class FFAGameStateP2P {
 
     /** @param {ResyncSnapshotState} state */
     _applyResyncState(state) {
+        if (this.lastMatchResults && !(state.roundGeneration > this.roundGeneration)) {
+            this._recordNetEvent?.('resync_apply_rejected', { reason: 'round_finished' });
+            return false;
+        }
         const carriesSharedSeed = Object.hasOwn(state, 'sharedSeed');
         const resyncSeed = carriesSharedSeed
             ? normalizeFfaRoundSeed(state.sharedSeed)
@@ -2800,6 +2807,7 @@ export class FFAGameStateP2P {
         // forced apply below isn't fenced and future snapshots stay aligned.
         if (typeof state.roundGeneration === 'number' && state.roundGeneration > this.roundGeneration) {
             this.roundGeneration = state.roundGeneration;
+            this.lastMatchResults = null;
         }
 
         state.players.forEach((playerData) => {
@@ -3680,7 +3688,7 @@ export class FFAGameStateP2P {
                     console.log('💀 Death with no attacker tracked (self-kill)');
                 }
 
-                this.fragTracker.recordDeath(steamId, lastAttackerId);
+                this.fragTracker.recordDeath(steamId, lastAttackerId, null, { deferEnd: true });
                 this._recordNetEvent?.('death', {
                     deadSteamId: steamId,
                     deadName: player.name,
@@ -3774,6 +3782,7 @@ export class FFAGameStateP2P {
 
         // Reset match state (but keep matchStartTime for time-based win conditions)
         this.winner = null;
+        this.lastMatchResults = null;
         this.gamePhase = 'waiting';
 
         console.log('🎮 Starting next round...');

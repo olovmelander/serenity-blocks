@@ -189,6 +189,66 @@ describe('work in flight during a restart', () => {
     });
 });
 
+describe('results under delayed delivery', () => {
+    it.each(['ffa', 'survivor'])('holds %s results through a late playing frame and duplicate result', async (gameType) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire, peers: [peer] } = session;
+        Object.assign(host.matchConfig, { gameType, endCondition: 'frags', endConditionValue: gameType === 'ffa' ? 1 : 99 });
+        await startSessionMatch(vi, session);
+        host.broadcastGameState();
+        const late = wire.pending.splice(0);
+        const snapshot = host.buildStateSnapshot();
+        host.fragTracker.recordDeath('P1', 'H0');
+        const result = wire.pending.find((packet) => JSON.parse(packet.serialized).msgType === MessageTypes.GAME_MATCH_END);
+        expect(result).toBeDefined();
+        const stopped = vi.spyOn(peer, 'stopGameLoop');
+        wire.drain();
+        expect(peer.gamePhase).toBe('finished');
+        wire.pending.push(...late);
+        wire.drain();
+        expect(peer.gamePhase).toBe('finished');
+        expect(peer.loopRunning).toBe(false);
+        expect(peer.players.get('P1').isAlive).toBe(false);
+        expect(peer.players.get('H0').frags).toBe(1);
+        expect(peer._applyResyncState(snapshot)).toBe(false);
+        wire.pending.push(result);
+        wire.drain();
+        expect(stopped).toHaveBeenCalledTimes(1);
+
+        if (gameType === 'ffa') {
+            returnToLobby(host);
+            returnToLobby(peer);
+            wire.pending.push(...late, result);
+            wire.drain();
+            expect(peer.gamePhase).toBe('waiting');
+            await startSessionMatch(vi, session);
+        } else {
+            await step(vi, wire, ROUND_OVER_BEAT_MS + 6000);
+        }
+        expect(peer.gamePhase).toBe('playing');
+        wire.pending.push(result);
+        wire.drain();
+        expect(peer.gamePhase).toBe('playing');
+        expect(peer.loopRunning).toBe(true);
+        expect(peer.lastMatchResults).toBeNull();
+    });
+
+    it.each([false, true])('decides once after all top-outs in the same update (both out %s)', async (both) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire, peers: [peer] } = session;
+        Object.assign(host.matchConfig, { gameType: 'survivor', endConditionValue: 99 });
+        await startSessionMatch(vi, session);
+        host.players.get('P1').gameState.isGameOver = true;
+        host.players.get('H0').gameState.isGameOver = both;
+        host.updateAllPlayers();
+        host.updateAllPlayers();
+        wire.drain();
+        expect(wire.count(MessageTypes.GAME_MATCH_END)).toBe(1);
+        expect(peer.lastMatchResults.winner).toBe(both ? null : 'H0');
+        expect(peer.lastMatchResults.finalStats.filter((stat) => !stat.isAlive)).toHaveLength(both ? 2 : 1);
+    });
+});
+
 describe('rematch authority', () => {
     it('keeps the results until the host chooses a rematch even when half the room voted', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
