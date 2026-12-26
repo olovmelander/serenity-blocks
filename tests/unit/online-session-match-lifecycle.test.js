@@ -11,6 +11,8 @@ import {
 } from './helpers/session-wire.js';
 import { ROUND_OVER_BEAT_MS } from '../../src/core/multiplayer/ffa-round-policy.js';
 import { MULTIPLAYER_EVENTS, onMultiplayerEvent } from '../../src/events/multiplayer-events.js';
+import { rebuildBoardGridFromPieces, markBoardDirty } from '../../src/core/board.js';
+import { SHAPES } from '../../src/core/constants.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 
 let session = null;
@@ -138,6 +140,52 @@ describe('the next match from the waiting room', () => {
         expect(peer.sharedSeed).toBe(host.sharedSeed);
         expect(peer.roundGeneration).toBe(host.roundGeneration);
         expect(peer.gamePhase).toBe('playing');
+    });
+});
+
+describe('work in flight during a restart', () => {
+    it('leaves a new match untouched when a perfect clear was still flashing', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire } = session;
+        await startSessionMatch(vi, session);
+        const gs = host.getLocalPlayer().gameState;
+        gs.lockedPieces = [{
+            shapeKey: 'T', type: 'T', shape: [[1, 1, 1, 1, 1, 1]], x: 0, y: 23, pieceId: 900, color: '#ff0000',
+        }];
+        rebuildBoardGridFromPieces(gs.lockedPieces, gs.boardGrid);
+        markBoardDirty(gs);
+        Object.assign(gs.currentPiece, {
+            type: 'I', shapeKey: 'I', shape: SHAPES.I.map((row) => row.slice()), x: 6, y: 3,
+        });
+        host.sendInput('drop', { type: 'hard' });
+        expect(gs.isProcessingPhysics).toBe(true);
+        expect(gs.lines).toBe(1);
+
+        host.restartFullGame();
+        wire.drain();
+        const openingPiece = gs.currentPiece;
+        await step(vi, wire, 800);
+        expect(gs.score).toBe(0);
+        expect(gs.comboState.depth).toBe(0);
+        expect(gs.currentPiece).toBe(openingPiece);
+        expect(host.players.get('P1').garbageQueue.getTotalLines()).toBe(0);
+    });
+
+    it('drops buffered hard drops with the previous round', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire } = session;
+        host.matchConfig.gameType = 'survivor';
+        await startSessionMatch(vi, session);
+        const gs = host.getLocalPlayer().gameState;
+        gs.isProcessingPhysics = true;
+        host.sendInput('drop', { type: 'hard' });
+        expect(gs._deferredHardDrop).toBe(true);
+        host.restartMatch();
+        wire.drain();
+        await step(vi, wire, 1000);
+        host.sendInput('drop', { type: 'hard' });
+        await step(vi, wire, 500);
+        expect(gs.lockedPieces).toHaveLength(1);
     });
 });
 

@@ -824,6 +824,8 @@ export class GameState {
      */
     reset() {
         cancelFixedCascade(this);
+        this.latestPhysicsPromise = null;
+        this._deferredHardDrop = false;
         // A restart mid-physics invalidates in-flight §5.10 shadow samples.
         this.boardMutationEpoch = (this.boardMutationEpoch || 0) + 1;
         this.lockedPieces = [];
@@ -1470,9 +1472,16 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
             }
             return;
         }
-        const complete = () => completePhysicsAndSpawn(gameState, physicsCallbacks, shadowSample);
+        // Each lock and reset creates its own combo. A retired promise must not
+        // clear the next lock's busy flag or deal another piece onto a new board.
+        const complete = () => {
+            if (gameState.comboState === comboState) {
+                completePhysicsAndSpawn(gameState, physicsCallbacks, shadowSample);
+            }
+        };
         const recover = (error) => {
             console.error('[Game] Physics processing failed:', error);
+            if (gameState.comboState !== comboState) return;
             markBoardDirty(gameState);
             completePhysicsAndSpawn(
                 gameState,

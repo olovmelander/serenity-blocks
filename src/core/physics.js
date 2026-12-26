@@ -274,11 +274,13 @@ export async function applyGravity(
     callbacks = {},
     pacer = null,
 ) {
+    const owner = gameState.comboState;
     const animationPacer = resolvePacer(gameState, pacer);
     for (const ms of fallingRows(gameState, drawCallback, placementGrid, callbacks)) {
         // Each next row depends on the previous row and its presentation deadline.
         // eslint-disable-next-line no-await-in-loop
         await animationPacer.wait(ms);
+        if (gameState.comboState !== owner) return;
     }
 }
 
@@ -673,6 +675,9 @@ function getContiguousSpan(columns) {
  * @returns {Promise<void>} Resolves when all physics processing is complete
  */
 export async function processPhysicsLegacy(gameState, callbacks) {
+    // A lock owns one combo object for all waves. Reset, replay seek and the
+    // next lock replace it. Ordinary snapshots can arrive throughout a clear.
+    const owner = gameState.comboState;
     let linesClearedThisTurn = 0;
     let cascadeCount = 0;
     // One timeline for the whole clear→gravity→next-wave sequence so a stalled
@@ -929,6 +934,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
 
         // eslint-disable-next-line no-await-in-loop
         await holdClearedRows(markedBoard, speedMultiplier, callbacks, pacer);
+        if (gameState.comboState !== owner) return;
 
         // --- Remove cleared lines from pieces ---
         gameState.lockedPieces = removeClearedLines(gameState.lockedPieces, fullLines);
@@ -943,14 +949,17 @@ export async function processPhysicsLegacy(gameState, callbacks) {
         // Beat: rows gone, stack still hanging (the connectivity-scan tick)
         // eslint-disable-next-line no-await-in-loop
         await settleLead(gameState, speedMultiplier, callbacks, pacer);
+        if (gameState.comboState !== owner) return;
 
         // Phase 2: Apply gravity to individual blocks and track movement
         // eslint-disable-next-line no-await-in-loop
         await applyGravity(gameState, callbacks.draw, placementGrid, callbacks, pacer);
+        if (gameState.comboState !== owner) return;
 
         // Beat: let the collapse land before the next wave or the next piece
         // eslint-disable-next-line no-await-in-loop
         await pacer.wait(SETTLE_TAIL_MS * speedMultiplier);
+        if (gameState.comboState !== owner) return;
 
         // Phase 3: Recursive cascade - continue the loop to check for new lines
         // The while(true) loop will automatically check for new complete lines
@@ -1171,11 +1180,13 @@ export async function processPhysicsResolved(
 ) {
     assertPreparedPhysicsOrigin(gameState, result);
 
-    // Shared with the legacy path: one animation timeline for every wave.
+    // As in the legacy loop, stop before resuming the generator after a reset.
+    const owner = gameState.comboState;
     const pacer = createAnimationPacer(gameState);
     for (const ms of resolvedWaveSteps(gameState, callbacks, result)) {
         // eslint-disable-next-line no-await-in-loop
         await pacer.wait(ms);
+        if (gameState.comboState !== owner) return;
     }
 }
 

@@ -94,3 +94,15 @@ test now observes a real host, including generation inside reset and the exact c
 passed 1,219 tests in 104 files including online-play-notice with styles present.
 Next verify late clears and same-piece garbage. Scratch reproduction index in
 `/workspace/scratch/queue.md` covers additional candidate defects and mode checks.
+
+**00:36** Verified `6ca78b8`. **P0, stale cascades, fixed and verified.**
+Restarting mid-flash awarded 1,375 points in the next match. A buffered hard drop
+placed two pieces on the next press. Both cascade paths also ran obsolete callbacks.
+`game.js` clears the pending drop on reset and checks the lock's combo object before
+completing or recovering. `physics.js` checks the same ownership after each asynchronous
+wait, including gravity. Normal snapshots preserve that object. Four reproductions
+went green plus a no-clear promise race. 146 tests in 21 files passed via
+`npm test -- --maxWorkers=3 tests/unit/physics- tests/unit/online-session-match-lifecycle tests/unit/ffa-cascade tests/unit/ffa-input-defer tests/unit/cascade- tests/unit/fixed-cascade tests/unit/game- tests/unit/lock-`.
+The baseline suite needed additional bot scripts under reports, now checked out.
+`npm test -- --maxWorkers=1 src/core/ai/gravity-bot.test.js` passed 29 tests at baseline.
+Next check equal-score boards with missed garbage, cancellation and blind attacks.

@@ -27,6 +27,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { processPhysicsLegacy, processPhysicsResolved } from '../../src/core/physics.js';
+import { GameState, hardDrop, spawnPiece } from '../../src/core/game.js';
 import { createBoardGrid } from '../../src/core/board.js';
 import { COLS, ROWS, HIDDEN_ROWS } from '../../src/core/constants.js';
 
@@ -78,6 +79,21 @@ function recorder(log) {
 const gravitySteps = (log) => log.filter(([n]) => n === 'onGravityStep').length;
 const withoutGravity = (log) => log.filter(([n]) => n !== 'onGravityStep');
 
+it('never completes a retired lock on the replacement board, even with no clear delay', async () => {
+    const gs = new GameState();
+    gs.nextPieces = ['O', 'T', 'I', 'J', 'S'];
+    spawnPiece(gs);
+    let spawns = 0;
+    hardDrop(gs, null, { spawnPiece: () => { spawns += 1; } });
+    const firstLock = gs.latestPhysicsPromise;
+    expect(firstLock).toBeInstanceOf(Promise);
+    gs.reset();
+    gs.isProcessingPhysics = true; // new board already resolving its own lock
+    await firstLock;
+    expect(gs.isProcessingPhysics).toBe(true);
+    expect(spawns).toBe(0);
+});
+
 // Both implementations must reproduce the SAME golden schedules: legacy is
 // the recording source; the §5.2 resolver replay (cascadeV2) is certified
 // against the identical pins — this is the cutover's primary behavioral gate.
@@ -85,6 +101,24 @@ describe.each([
     ['legacy', processPhysicsLegacy],
     ['cascadeV2 replay', processPhysicsResolved],
 ])('processPhysics callback schedule — %s (the §5.2 animation-replay contract)', (_impl, processPhysics) => {
+    it('retires an old clear when the same game state starts a different board', async () => {
+        const gs = new GameState();
+        gs.isSeeking = true;
+        gs.lockedPieces = [fullRowPiece(BOTTOM)];
+        const log = [];
+        const pending = processPhysics(gs, recorder(log));
+        expect(log.some(([name]) => name === 'triggerFlash')).toBe(true);
+        const beforeReset = log.slice();
+        gs.reset();
+        const replacement = loneBlock(4, BOTTOM - 1);
+        gs.lockedPieces.push(replacement);
+        await pending;
+        expect(log).toEqual(beforeReset);
+        expect(gs.lockedPieces).toEqual([replacement]);
+        expect(gs.score).toBe(0);
+        expect(gs.comboState.depth).toBe(0);
+    });
+
     it('single clear: full wave sequence, payloads, and gravity-step count', async () => {
         const gs = makeState({ lockedPieces: [fullRowPiece(BOTTOM), loneBlock(0, BOTTOM - 4)] });
         const log = [];
