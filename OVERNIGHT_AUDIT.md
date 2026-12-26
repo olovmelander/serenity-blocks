@@ -106,3 +106,14 @@ went green plus a no-clear promise race. 146 tests in 21 files passed via
 The baseline suite needed additional bot scripts under reports, now checked out.
 `npm test -- --maxWorkers=1 src/core/ai/gravity-bot.test.js` passed 29 tests at baseline.
 Next check equal-score boards with missed garbage, cancellation and blind attacks.
+
+**00:38** Verified `e04421a`. **P0, recovery disconnect after garbage, fixed
+and verified in simulation.** Three captures failed for real normal or clean bodies.
+With a missed attack, all three recovery attempts failed validation and the host
+removed P1. `garbage.js` now puts the existing required type on both joined and single
+garbage pieces. `ffa/resync-sidecar.js` accepts a settled garbage body up to the
+20-row versus queue limit, keeps the old cap for other pieces and rejects 21 rows.
+No wire field or rules change. `tests/unit/ffa-resync-sidecar.test.js` exercises
+capture, JSON round-trip, validation, exact restore and oversize rejection.
+`npm test -- --maxWorkers=3 tests/unit/ffa-resync tests/unit/garbage- tests/unit/ffa-garbage tests/unit/versus- tests/unit/online-session- tests/unit/ffa-two-peer-event-stream`
+passed 274 tests in 21 files. Next complete peer board comparison and verify recovery.

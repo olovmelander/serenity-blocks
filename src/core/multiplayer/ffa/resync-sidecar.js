@@ -6,7 +6,7 @@ import {
 } from '../../demo/demo-state.js';
 import { BLIND_MAX_TICKS, BLIND_TICK_MS, normalizeBlindState } from '../../blind.js';
 import { COLS, HIDDEN_ROWS, ROWS } from '../../constants.js';
-import { createVersusGarbageQueue } from '../versus-rules.js';
+import { createVersusGarbageQueue, VERSUS_MAX_PENDING_LINES } from '../versus-rules.js';
 import { durationMsToTicks } from '../../fixed-tick-clock.js';
 import { PLAYER_INPUT_EDGE_CAPACITY } from '../../player-input-state.js';
 import { normalizeSfc32RandomState, restoreSfc32Random } from '../../rng.js';
@@ -157,10 +157,10 @@ function validatePlainTree(value, label, budget, depth = 0, ancestors = new Set(
     });
 }
 
-/** @param {unknown} shape @param {string} label */
-function validatePieceShape(shape, label) {
+/** @param {unknown} shape @param {string} label @param {number} maxHeight */
+function validatePieceShape(shape, label, maxHeight) {
     invariant(
-        Array.isArray(shape) && shape.length > 0 && shape.length <= 16,
+        Array.isArray(shape) && shape.length > 0 && shape.length <= maxHeight,
         `${label} must be a bounded row array`,
     );
     /** @type {unknown[]} */ (shape).forEach((row, rowIndex) => {
@@ -178,7 +178,11 @@ function validatePieceShape(shape, label) {
 function validatePiece(piece, label, { active = false } = {}) {
     invariant(isRecord(piece), `${label} must be an object`);
     const value = /** @type {Record<string, any>} */ (piece);
-    validatePieceShape(value.shape, `${label}.shape`);
+    // A single settled attack can span the whole pending queue. Keep the
+    // existing bound for active pieces and all other locked bodies.
+    const garbage = !active && value.type === value.shapeKey
+        && (value.type === 'GARBAGE' || value.type === 'CLEAN_GARBAGE');
+    validatePieceShape(value.shape, `${label}.shape`, garbage ? VERSUS_MAX_PENDING_LINES : 16);
     ['x', 'y'].forEach((field) => invariant(
         Number.isInteger(value[field]),
         `${label}.${field} must be an integer`,
