@@ -314,6 +314,13 @@ export class BaseTheme {
                 if ((payloadMatchesSharedRenderer || payloadMatchesThemeRuntime)
                     && this.isActive
                     && typeof this.createScene === 'function') {
+                    // A suspended theme still owns its resources. Only a pause caused
+                    // by the loss itself may restart it without a manager resume.
+                    const retirement = this.renderer && this._contextLostRendererDisposals.get(this.renderer);
+                    if (this.isPaused && !retirement?.pausedForLoss) {
+                        this.rebuildPending = true;
+                        return;
+                    }
                     console.warn(`[BaseTheme] Global Context Restore detected. Rebuilding: ${this.name}`, payload);
                     const sharedRenderer = this.webglRenderer;
                     const recoveryManagers = {
@@ -322,9 +329,7 @@ export class BaseTheme {
                         onRuntimeFailure: this.onRuntimeFailure,
                     };
                     const recoveryGeneration = this.lifecycleGeneration;
-                    const lostRenderer = this.renderer;
                     const recover = async () => {
-                        const retirement = lostRenderer && this._contextLostRendererDisposals.get(lostRenderer);
                         if (retirement?.completion) await retirement.completion;
                         if (recoveryGeneration !== this.lifecycleGeneration
                             || !this.isActive || this.cleanupComplete) return;
@@ -1578,8 +1583,10 @@ export class BaseTheme {
         // GL ignores deletions while lost. Retire Three's caches now, before the
         // restored context makes their old handles invalid. Keep this canvas and
         // its restore monitor until start() replaces the paused, active runtime.
+        const pausedForLoss = !this.isPaused;
         this.pause();
-        this._contextLostRendererDisposals.set(renderer, { releaseStarted: false, completion: undefined });
+        if (!pausedForLoss) this.rebuildPending = true;
+        this._contextLostRendererDisposals.set(renderer, { pausedForLoss, releaseStarted: false, completion: undefined });
         this.disposeRenderer(renderer, { nullInstance: false, preserveCanvas: true });
     }
 

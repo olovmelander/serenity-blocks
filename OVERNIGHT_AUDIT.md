@@ -161,3 +161,28 @@ then drops a repeat. Also exercised an actual mock crash and election. Four red 
 became green. `npm test -- --maxWorkers=2 tests/unit/ffa-respawn tests/unit/ffa-resync tests/unit/online-session- tests/unit/host-migration` passed 165 tests in 14 files.
 The instrumented baseline browser pair reached countdown and reported repeated Forest
 restarts and WebGPU page errors. Next trace the restarts and validate browser transport.
+
+**00:51** Verified `d372eff`. **P1, background restart loop, fixed and verified.**
+The local BroadcastChannel pair reached countdown but started 24 s apart and both
+returned to one-player lobbies. Reproduced the renderer failure in a single idle
+menu. Headless Chromium 156 lost its software GPU on presentation (repo skill
+gotcha #1208). A second issue was in the game. A parked BaseTheme is still active
+and rebuilt on every restore. In `base-theme.js` distinguish pauses already in
+effect from pauses caused by loss. Parked themes mark a rebuild for the next resume.
+Four failing cases in `base-theme-context-loss-retirement` now pass. `npm test -- --maxWorkers=2 tests/unit/base-theme- tests/unit/theme-clean-switch tests/unit/theme-manager- tests/unit/gpu- tests/unit/forest- tests/unit/async-render-pipelines`
+passed 1,067 tests across 25 files.
+
+- 1280×720 High default Forest, 20 s dev menu with skipIntro=1. The broken headless
+  environment still drops the first device. Repeated restarts fell from 3 to 0
+  (one run, 51 vs 31 page errors, unsuitable for performance measurement). The
+  separate forced WebGL pair stalled at startup and was stopped after 105 s.
+- Extracted Debian xvfb 21.1.16 under scratch only. Headed Chromium on an isolated
+  virtual display, SwiftShader WebGPU, 640×360. Inspected Forest at t=8 seed 419,
+  High, 30 fps cap in the playground. Verified actual WEBGL_lose_context on the shared
+  canvas in the game menu. The pending scene remained paused at generation 1, then
+  resumed once at generation 3 with draw calls. No page errors or GPU validation
+  errors. Menu still visible in both menu captures. Commands from repo with Vite
+  on 5173 (5174 is baseline), prefix `PATH=/workspace/scratch/apt/pkg/usr/bin:$PATH xvfb-run -a -s "-screen 0 1600x1000x24"` then
+  `node ../scratch/park-restore.cjs 5173 park-task` or
+  `node ../scratch/play-runtime.cjs 5174 forest-swift-before quality=High`.
+  Next exercise entry after loss, rerun full baseline and fix bounded match stats.
