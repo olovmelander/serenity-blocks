@@ -3,7 +3,7 @@
 /**
  * The peer-owns-board backstop. A peer simulates its own board; the host keeps a copy
  * of it a little behind. The two can only be compared at the same point in the piece
- * sequence, so the peer remembers its own score and lines for each recent piece and
+ * sequence, so the peer remembers score, lines and settled cells for each recent piece and
  * checks the host's copy against its record for the piece that copy is playing.
  *
  * Comparing whenever the host had applied every input instead read a gravity lock the
@@ -33,12 +33,31 @@ export function pieceSequenceKey(board) {
     return `${type}|${queue.slice(0, QUEUE_DEPTH).join('')}`;
 }
 
+/**
+ * Ten occupied/empty bits per row of the versus board. Capture values, since
+ * the live grid is reused and packed snapshots omit local piece identities.
+ * @param {unknown} grid
+ */
+function occupiedRows(grid) {
+    if (!Array.isArray(grid)) return null;
+    let rows = '';
+    for (const row of grid) {
+        if (!Array.isArray(row)) return null;
+        let mask = 0;
+        for (let x = 0; x < row.length; x++) {
+            if (row[x]) mask |= 1 << x;
+        }
+        rows += String.fromCharCode(mask);
+    }
+    return rows;
+}
+
 export class PeerBoardHistory {
     constructor(limit = HISTORY_LIMIT) {
         this.limit = limit;
         /** @type {number|null} the round the records belong to */
         this.roundGeneration = null;
-        /** @type {Map<string, {score: unknown, lines: unknown}>} */
+        /** @type {Map<string, {score: unknown, lines: unknown, rows: string|null, pieceTicks?: number}>} */
         this.byPiece = new Map();
     }
 
@@ -56,7 +75,12 @@ export class PeerBoardHistory {
         const key = pieceSequenceKey(gameState);
         if (!key) return;
         this.byPiece.delete(key);
-        this.byPiece.set(key, { score: gameState.score, lines: gameState.lines });
+        this.byPiece.set(key, {
+            score: gameState.score,
+            lines: gameState.lines,
+            rows: occupiedRows(gameState.boardGrid),
+            pieceTicks: gameState.blind?.pieceTicks,
+        });
         if (this.byPiece.size > this.limit) this.byPiece.delete(this.byPiece.keys().next().value);
     }
 
@@ -69,7 +93,14 @@ export class PeerBoardHistory {
         const key = pieceSequenceKey(hostView);
         const mine = key ? this.byPiece.get(key) : undefined;
         if (!mine || !hostView) return null;
-        return mine.score === hostView.score && mine.lines === hostView.lines ? 'agree' : 'differ';
+        if (mine.score !== hostView.score || mine.lines !== hostView.lines) return 'differ';
+        // The blind assigned at spawn stays constant for this piece. Cell
+        // countdowns and falling-piece positions legitimately vary with latency.
+        const ticks = hostView.blind?.pieceTicks;
+        if (ticks != null && mine.pieceTicks != null && ticks !== mine.pieceTicks) return 'differ';
+        const rows = occupiedRows(hostView.grid);
+        if (rows !== null && mine.rows !== null && rows !== mine.rows) return 'differ';
+        return 'agree';
     }
 
     clear() {
@@ -82,17 +113,21 @@ export class PeerBoardHistory {
  * and after PEER_DIVERGENCE_RUN differing comparisons in a row (no agreeing one between)
  * ask the host for one clean exact resync, at most once per PEER_RESYNC_COOLDOWN_MS.
  * @param {Record<string, any>} game the peer's game state
- * @param {{players?: Array<Record<string, any>>}} state the host's snapshot
+ * @param {{players?: Array<Record<string, any>>, roundGeneration?: number}} state the host's snapshot
  * @param {number} now
  * @returns {'agree'|'differ'|null}
  */
 export function checkPeerBoardAgreement(game, state, now) {
+    const generation = Number(game.roundGeneration) || 0;
+    if (game._pendingRoundStart || (typeof state?.roundGeneration === 'number'
+        && state.roundGeneration !== generation)) return null;
     if (!(game._peerBoardHistory instanceof PeerBoardHistory)) {
         game._peerBoardHistory = new PeerBoardHistory();
     }
     const history = game._peerBoardHistory;
     const own = game.players?.get?.(game.localPlayerId)?.gameState;
-    history.record(own, Number(game.roundGeneration) || 0);
+    if (history.roundGeneration !== generation) game._desyncCount = 0;
+    history.record(own, generation);
     const hostView = state?.players?.find?.((player) => player.steamId === game.localPlayerId);
     const verdict = history.compare(hostView);
     if (verdict === 'agree') game._desyncCount = 0;

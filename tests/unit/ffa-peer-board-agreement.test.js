@@ -91,6 +91,36 @@ describe('the peer-owns-board backstop', () => {
         expect(history.compare(board(0, 0))).toBe('agree');
     });
 
+    it('remembers holes without treating theme colours or cell IDs as gameplay', () => {
+        const history = new PeerBoardHistory();
+        const grid = [[null, { color: 'blue', id: 7 }]];
+        history.record({ ...board(1, 50), boardGrid: grid });
+        grid[0].reverse(); // same cell count, different hole in the live grid
+        expect(history.compare({ ...board(1, 50), grid })).toBe('differ');
+        expect(history.compare({ ...board(1, 50), grid: [[null, { color: 'red' }]] })).toBe('agree');
+    });
+
+    it('compares the blind on the next lock independently of animation clocks', () => {
+        const history = new PeerBoardHistory();
+        history.record({ ...board(0, 0), blind: { pieceTicks: 30, clockMs: 42 } });
+        expect(history.compare({ ...board(0, 0), blind: { pieceTicks: 30, clockMs: 11 } })).toBe('agree');
+        expect(history.compare({ ...board(0, 0), blind: { pieceTicks: 0, clockMs: 42 } })).toBe('differ');
+    });
+
+    it('keeps stale and barrier-blocked frames out of the mismatch threshold', () => {
+        const game = makeGame();
+        const bad = snapshot(board(0, 100));
+        checkPeerBoardAgreement(game, bad, 10_000);
+        checkPeerBoardAgreement(game, bad, 10_001);
+        expect(checkPeerBoardAgreement(game, { ...bad, roundGeneration: 1 }, 10_002)).toBeNull();
+        game._pendingRoundStart = () => {};
+        expect(checkPeerBoardAgreement(game, bad, 10_003)).toBeNull();
+        game._pendingRoundStart = null;
+        game.roundGeneration += 1;
+        expect(checkPeerBoardAgreement(game, bad, 10_004)).toBe('differ');
+        expect(game._requestResync).not.toHaveBeenCalled();
+    });
+
     it('does not record or compare mid-cascade', () => {
         const history = new PeerBoardHistory();
         history.record({ ...board(0, 0), isProcessingPhysics: true }, 0);

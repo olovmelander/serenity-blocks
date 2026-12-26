@@ -117,3 +117,16 @@ No wire field or rules change. `tests/unit/ffa-resync-sidecar.test.js` exercises
 capture, JSON round-trip, validation, exact restore and oversize rejection.
 `npm test -- --maxWorkers=3 tests/unit/ffa-resync tests/unit/garbage- tests/unit/ffa-garbage tests/unit/versus- tests/unit/online-session- tests/unit/ffa-two-peer-event-stream`
 passed 274 tests in 21 files. Next complete peer board comparison and verify recovery.
+
+**00:40** Verified `8a646d4`. **P0, silent divergence, fixed and verified on
+serialized mock clients.** Seed 517564. An attack crossing a hard drop left 22 host
+cells vs 4 peer cells at Z|SJTT, both 50 points, zero lines. The old comparison still
+reported agreement after six frames. Blind piece ticks diverged 30 vs 0. In
+`ffa/peer-board-agreement.js` remember occupied columns by row and the pending blind
+duration per piece. Ignore pose, theme colour, IDs and running blind clocks. Preserve
+the three-mismatch threshold and cooldown. Exclude stale rounds and pending starts.
+Both races now converge by the sixth frame after exactly one recovery with matching
+boards, next pieces and unlocked input. The ordered control needs zero recoveries.
+Added `ffa-garbage-recovery` and history tests. Repeated the 00:33 command, 1,230
+passes across 105 files. Archived catalog assets now present too, 45 baseline catalog
+tests passed in isolation. Next inspect live-browser startup and delayed results.
