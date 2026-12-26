@@ -91,6 +91,33 @@ describe('the next match from the waiting room', () => {
     });
 });
 
+describe('rematch authority', () => {
+    it('keeps the results until the host chooses a rematch even when half the room voted', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire, peers: [peer] } = session;
+        await startSessionMatch(vi, session);
+        winLinesRace(host);
+        wire.drain();
+
+        const generation = host.roundGeneration;
+        peer.sendRematchVote();
+        wire.drain();
+        expect(wire.count(MessageTypes.GAME_REMATCH_VOTE)).toBe(1);
+        await step(vi, wire, 1500);
+        expect(host.roundGeneration).toBe(generation);
+        expect(host.gamePhase).toBe('finished');
+        expect(host.rematchVotes).toEqual(new Set(['P1']));
+
+        host.restartFullGame();
+        wire.drain();
+        await step(vi, wire, 6000);
+        expect(host.rematchVotes.size).toBe(0);
+        expect(peer.roundGeneration).toBeGreaterThan(generation);
+        expect(peer.roundGeneration).toBe(host.roundGeneration);
+        expect(peer.gamePhase).toBe('playing');
+    });
+});
+
 describe('the lobby listing', () => {
     it('stays "playing" through the countdown, every round and the beats, then shows the match over', async () => {
         session = await buildSession(vi, { peerIds: ['P1', 'P2'] });

@@ -79,6 +79,8 @@ describe('A4a — rematch routes through the canonical restart path', () => {
         const restartFullGame = vi.fn();
         const stub = {
             isHost: true,
+            localPlayerId: 'HOST',
+            gamePhase: 'finished',
             players: new Map([['HOST', {}], ['P2', {}]]),
             rematchVotes: new Set(['HOST', 'P2']), // both voted → majority
             restartFullGame,
@@ -90,6 +92,28 @@ describe('A4a — rematch routes through the canonical restart path', () => {
         vi.useRealTimers();
     });
 
+    it.each([
+        { gamePhase: 'waiting' }, { gamePhase: 'playing' }, { roundGeneration: 5 }, { isHost: false },
+    ])('cancels a pending restart when the result loses ownership (%o)', (change) => {
+        vi.useFakeTimers();
+        try {
+            const game = hostStub({
+                gamePhase: 'finished',
+                roundGeneration: 4,
+                players: new Map([['HOST', {}], ['P2', {}]]),
+                rematchVotes: new Set(['HOST', 'P2']),
+                restartFullGame: vi.fn(),
+            });
+            FFAGameStateP2P.prototype.checkRematchThreshold.call(game);
+            expect(vi.getTimerCount()).toBe(1);
+            Object.assign(game, change);
+            vi.advanceTimersByTime(1500);
+            expect(game.restartFullGame).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('startNewMatch was removed from the prototype', () => {
         expect(FFAGameStateP2P.prototype.startNewMatch).toBeUndefined();
     });
@@ -98,6 +122,8 @@ describe('A4a — rematch routes through the canonical restart path', () => {
         const restartFullGame = vi.fn();
         const stub = {
             isHost: true,
+            localPlayerId: 'HOST',
+            gamePhase: 'finished',
             players: new Map([['HOST', {}], ['P2', {}], ['P3', {}]]),
             rematchVotes: new Set(['HOST']), // 1 of 3 → below ceil(3/2)=2
             restartFullGame,

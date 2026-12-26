@@ -38,3 +38,24 @@ Reserve 09:15–10:00 local for verification and handoff. First clock reading
 9V45, four CPU quota, 16 GiB limit, Node 24.22.3, npm 11.19.1, Chromium installed.
 No /dev/dri device. Next restore runtime assets, install locked dependencies, launch
 baseline tests and trace the online round lifecycle. Track pre-existing failures separately.
+
+**00:26** Verified initial log `904aeb3`. Installed 548 locked dependencies with
+`npm ci --ignore-scripts --no-audit --no-fund` per desktop CI. Runtime assets still
+checking out. Initial network subset had 1,211 passes and one setup failure
+(`online-play-notice` could not read public/styles/keystone-multiplayer.css during checkout).
+Repeat with all assets before classifying a baseline defect.
+
+- **P1, rematch authority, fixed and verified in simulation.** The host UI already gates
+  its button, but an admitted peer vote reached ceil(2/2) in a duel. The delayed restart
+  could also fire after a lobby return, new match or host change. Five failures reproduced
+  in `ffa-phase-a-lobby` using real packet dispatch and fake timers. The final two-client
+  test in `online-session-match-lifecycle` also failed against detached baseline
+  `07adf67` (generation 1 became 3 after one peer vote). In
+  `ffa-p2p-game-state.js` require host consent, isolate displayed status from votes and
+  recheck ownership at dispatch. In `ffa/session-teardown.js` exclude inter-round pauses.
+  `npm test -- --maxWorkers=3 tests/unit/ffa- tests/unit/online-peer-hardening tests/unit/online-results tests/unit/steam-networking tests/unit/online-session-match-lifecycle`
+  passed 939 tests across 70 files. Live Steam remains unverified.
+- Staging initially blocked by the active sparse checkout's index lock. Retry after it
+  releases. Isolated detached baseline at /workspace/scratch/baseline for comparison.
+  Next protect Odyssey saves, fix board divergence and fresh lobby starts, then bound
+  input repeats with malformed intervals.

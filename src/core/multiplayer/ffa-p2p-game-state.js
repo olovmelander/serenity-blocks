@@ -976,22 +976,19 @@ export class FFAGameStateP2P {
         // Rematch Voting
         registry.register(MessageTypes.GAME_REMATCH_VOTE, (msg) => {
             const voterId = msg.from;
-            if (!this.players.has(voterId) || this.rematchVotes.has(voterId) || !acceptsRematchVote(this)) return;
+            if (!this.isHost || voterId === this.localPlayerId || !this.players.has(voterId)
+                || this.rematchVotes.has(voterId) || !acceptsRematchVote(this)) return;
 
             console.log(`🗳️ Rematch vote from ${this.players.get(voterId).name}`);
             this.rematchVotes.add(voterId);
 
-            // Broadcast vote update
-            if (this.isHost) {
-                this.broadcastRematchStatus();
-                this.checkRematchThreshold();
-            }
+            this.broadcastRematchStatus();
+            this.checkRematchThreshold();
         });
 
         registry.register(MessageTypes.GAME_REMATCH_STATUS, (msg) => {
-            this.rematchVotes = new Set(msg.data.votes);
-            this.checkRematchThreshold();
-            // Emit event for UI
+            // Display only. A future host must never inherit consent from the old host.
+            if (this.isHost || !this._isFromHost(msg) || !Array.isArray(msg.data?.votes)) return;
             emitMultiplayerEvent('rematch_status', {
                 votes: msg.data.votes,
                 total: this.players.size,
@@ -1280,6 +1277,7 @@ export class FFAGameStateP2P {
     }
 
     sendRematchVote() {
+        if (!acceptsRematchVote(this)) return;
         if (this.isHost) {
             this.rematchVotes.add(this.localPlayerId);
             this.broadcastRematchStatus();
@@ -1303,7 +1301,9 @@ export class FFAGameStateP2P {
     }
 
     checkRematchThreshold() {
-        if (!this.isHost) return;
+        // The results screen promises a host decision. One vote is already half a duel.
+        if (!this.isHost || !this.rematchVotes.has(this.localPlayerId)
+            || this._rematchRestartTimer || !acceptsRematchVote(this)) return;
         const total = this.players.size;
         const votes = this.rematchVotes.size;
 
@@ -1316,7 +1316,13 @@ export class FFAGameStateP2P {
             // startNewMatch() duplicated this but with NO ready-barrier and NO host-stamped
             // roundGeneration (peers incremented it independently → drift), so it's removed.
             this.rematchVotes.clear();
-            this._rematchRestartTimer = setTimeout(() => !this._disposed && this.restartFullGame(), 1000);
+            const generation = this.roundGeneration;
+            this._rematchRestartTimer = setTimeout(() => {
+                this._rematchRestartTimer = null;
+                if (this.isHost && this.roundGeneration === generation && acceptsRematchVote(this)) {
+                    this.restartFullGame();
+                }
+            }, 1000);
         }
     }
 
@@ -1717,6 +1723,9 @@ export class FFAGameStateP2P {
         if ((seedWasProvided && suppliedSeed === null) || (!this.isHost && suppliedSeed === null)) {
             return;
         }
+        this.rematchVotes?.clear();
+        clearTimeout(this._rematchRestartTimer);
+        this._rematchRestartTimer = null;
         this._matchStarting = true; // until the countdown ends (ffa/presence.js matchIsOn)
 
         if (this.isHost) {
