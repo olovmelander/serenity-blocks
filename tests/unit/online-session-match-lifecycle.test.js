@@ -65,6 +65,56 @@ function countPrepared(state) {
 }
 
 describe('the next match from the waiting room', () => {
+    it.each(['lobby', 'rematch'])('starts a clean match after a frag victory via %s', async (route) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire, peers: [peer] } = session;
+        host.matchConfig.endCondition = 'frags';
+        host.matchConfig.endConditionValue = 1;
+        await startSessionMatch(vi, session);
+        const firstGeneration = host.roundGeneration;
+
+        peer.sendInput('move', { direction: -1 });
+        peer.flushInputBatch();
+        wire.drain();
+        host.sendGarbageAttack({ totalLines: 3, depth: 3, comboStages: 1, holeMask: [[0], [9], [1]] });
+        host.fragTracker.recordDeath('P1', 'H0');
+        wire.drain();
+        expect(host.gamePhase).toBe('finished');
+        expect(host.players.get('H0').frags).toBe(1);
+        expect(peer.lastMatchResults?.isGameOver).toBe(true);
+        expect(host.fragTracker.deathLog.length).toBe(1);
+        expect(host.getAttackStats().length).toBeGreaterThan(0);
+
+        if (route === 'lobby') {
+            returnToLobby(host);
+            returnToLobby(peer);
+            wire.drain();
+            await startSessionMatch(vi, session);
+        } else {
+            host.restartFullGame();
+            wire.drain();
+            await step(vi, wire, 6000);
+        }
+        host.updateAllPlayers();
+        wire.drain();
+        for (const game of [host, peer]) {
+            expect(game.gamePhase).toBe('playing');
+            expect(game.roundGeneration).toBe(firstGeneration + 1);
+            expect(game.winner).toBeNull();
+            expect(game.lastMatchResults).toBeNull();
+            expect(game.players.get('H0').frags).toBe(0);
+            expect(game.players.get('P1').lastAttackerId).toBeNull();
+            expect(game.players.get('P1').lastInputSeq).toBe(0);
+            expect(game.players.get('P1').isAlive).toBe(true);
+            expect(game.fragTracker.deathLog).toHaveLength(0);
+            expect(game.getAttackStats()).toHaveLength(0);
+        }
+        peer.sendInput('move', { direction: -1 });
+        peer.flushInputBatch();
+        wire.drain();
+        expect(host.players.get('P1').lastInputSeq).toBe(1);
+    });
+
     it('starts on every peer after a match decided in its first round', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, wire, peers: [peer] } = session;

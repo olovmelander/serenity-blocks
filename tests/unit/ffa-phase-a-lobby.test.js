@@ -12,6 +12,7 @@
 import {
     describe, it, expect, vi,
 } from 'vitest';
+import { buildSession, disposeSession, installSessionDom } from './helpers/session-wire.js';
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
 
 function hostStub(overrides = {}) {
@@ -132,33 +133,34 @@ describe('A4a — rematch routes through the canonical restart path', () => {
         expect(restartFullGame).not.toHaveBeenCalled();
     });
 
-    it('advances the round fence before a full game resets its board clocks', () => {
-        const gameState = { reset: vi.fn(), level: 4 };
-        const stub = hostStub({
-            roundGeneration: 7,
-            players: new Map([['HOST', {
-                isAlive: false,
-                awaitingSpawn: true,
-                frags: 3,
-                garbageQueue: { clear: vi.fn() },
-                lastAttackerId: 'P2',
-                gameState,
-            }]]),
-            stopGameLoop: vi.fn(),
-            stopStateSyncLoop: vi.fn(),
-            startHeartbeatLoop: vi.fn(),
-            fragTracker: { reset: vi.fn() },
-            attackRouter: { clearHistory: vi.fn() },
-            inputJitterBuffer: { clear: vi.fn(), addPlayer: vi.fn() },
-            startMatch: vi.fn(),
-        });
+    it('advances the round fence before a full game resets its board clocks', async () => {
+        vi.useFakeTimers();
+        installSessionDom(vi);
+        const session = await buildSession(vi, { peerIds: ['P2'] });
+        try {
+            const { host } = session;
+            host.roundGeneration = 7;
+            const start = vi.spyOn(host, 'startMatch');
+            const clear = vi.spyOn(host.inputJitterBuffer, 'clear');
+            const { gameState } = host.getLocalPlayer();
+            const resetBoard = gameState.reset.bind(gameState);
+            const reset = vi.spyOn(gameState, 'reset').mockImplementation(() => {
+                expect(host.roundGeneration).toBe(8);
+                resetBoard();
+            });
 
-        FFAGameStateP2P.prototype.restartFullGame.call(stub);
+            host.restartFullGame();
 
-        expect(stub.roundGeneration).toBe(8);
-        expect(stub.inputJitterBuffer.clear).toHaveBeenCalledOnce();
-        expect(gameState.reset).toHaveBeenCalledOnce();
-        expect(stub.startMatch).toHaveBeenCalledOnce();
+            expect(host.roundGeneration).toBe(8);
+            expect(clear).toHaveBeenCalledOnce();
+            expect(reset).toHaveBeenCalledOnce();
+            expect(start).toHaveBeenCalledOnce();
+        } finally {
+            disposeSession(session);
+            vi.restoreAllMocks();
+            vi.unstubAllGlobals();
+            vi.useRealTimers();
+        }
     });
 });
 

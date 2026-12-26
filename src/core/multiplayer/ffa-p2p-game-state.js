@@ -1707,6 +1707,41 @@ export class FFAGameStateP2P {
         return 0;
     }
 
+    // A lobby start and a rematch both begin a new competition. Survivor's
+    // restartMatch / performRoundRestart have their own rules for carrying totals.
+    _resetMatchProgress() {
+        this.winner = null;
+        this.lastMatchResults = null;
+        this.gamePhase = 'waiting';
+        this.fragTracker.reset();
+        this.attackRouter.clearHistory();
+        this._desyncCount = 0;
+        this._peerBoardHistory?.clear();
+        this._peerConsumedBursts.clear();
+        this.lastBroadcastState.clear();
+        if (this.isHost) {
+            resetFfaInputEpoch(this);
+            this.inputValidator?.reset();
+            this.inputJitterBuffer?.clear();
+        }
+        this.players.forEach((player, id) => {
+            this.inputJitterBuffer?.addPlayer(id);
+            player.frags = 0;
+            player._outAt = null;
+            player._respawnSeq = 0;
+            player._respawnFence = null;
+            resetVersusCredit(player);
+            // The host initializes every board. Peers initialize their own and
+            // keep the other boards empty until the first authoritative frame.
+            if (!this.isHost && id !== this.localPlayerId) {
+                player.gameState.reset();
+                player.garbageQueue.clear();
+                player.isAlive = !isDeparted(player);
+                player.awaitingSpawn = false;
+            }
+        });
+    }
+
     /**
     * Start the match (host initiates, peers receive)
     */
@@ -1728,9 +1763,12 @@ export class FFAGameStateP2P {
         this._rematchRestartTimer = null;
         this._matchStarting = true; // until the countdown ends (ffa/presence.js matchIsOn)
 
+        // Retire the last match before any board clocks are reset. The peer
+        // adopted this generation and reset input in _handleLobbyGameStart.
+        if (this.isHost) this.roundGeneration += 1;
+        if (!inProgress) this._resetMatchProgress();
+
         if (this.isHost) {
-            // Every start advances the generation: peers drop a repeated one (NET-01).
-            this.roundGeneration += 1;
             // Hosts own seed selection. An explicit seed (including zero) is
             // preserved; ordinary starts generate the unchanged legacy seed.
             this.sharedSeed = suppliedSeed ?? Math.floor(Math.random() * 1000000);
@@ -3990,42 +4028,6 @@ export class FFAGameStateP2P {
         // Stop current game
         this.stopGameLoop();
         this.stopStateSyncLoop();
-        resetFfaInputEpoch(this);
-        this.roundGeneration += 1;
-
-        // Reset trackers
-        if (this.fragTracker) {
-            this.fragTracker.reset();
-        }
-        if (this.attackRouter) {
-            this.attackRouter.clearHistory();
-        }
-
-        // Reset ALL players including frags/scores (full reset). In-place reset()
-        // (not `new GameState()`) keeps every held reference valid — see restartMatch.
-        this.players.forEach((player) => {
-            player.isAlive = !isDeparted(player);
-            player.awaitingSpawn = false; // a waiting late-joiner spawns this game
-            player.frags = 0; // RESET FRAGS for new game
-            player.garbageQueue.clear();
-            resetVersusCredit(player);
-
-            // Complete reset (startMatch puts every board on the match's level rule)
-            player.gameState.reset();
-        });
-
-        // Clear buffered inputs/ticks from the finished game (host only).
-        if (this.inputJitterBuffer) {
-            this.inputJitterBuffer.clear();
-            this.players.forEach((_p, id) => this.inputJitterBuffer.addPlayer(id));
-        }
-
-        // Reset match state
-        this.winner = null;
-        this.gamePhase = 'waiting';
-
-        console.log('🎮 Starting new game...');
-
         // Dispatch event to clear death visuals
         emitMultiplayerEvent(MULTIPLAYER_EVENTS.ROUND_RESTART, {
             players: Array.from(this.players.keys()),

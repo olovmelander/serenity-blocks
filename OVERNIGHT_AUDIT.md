@@ -82,3 +82,15 @@ threshold action and discard a nonfinite remainder. At 5 ms, 16 ms still produce
 drops. At 1e-20 the setting now defaults to 50 ms and produces zero. Five regression
 failures became passes. `npm test -- --maxWorkers=3 tests/unit/das-engine tests/unit/settings- tests/unit/player-input-state tests/unit/gamepad-fixed tests/unit/keyboard- tests/unit/steam-cloud-settings`
 passed 139 tests in 12 files. Next isolate match starts and compare boards at equal locks.
+
+**00:33** Verified `7ae4148`. **P0, stale lobby match, fixed and verified.**
+A one-frag FFA winner returned to the waiting room and won again on the first update
+without moving. Rematch also advanced the generation twice. Both failures reproduced with
+two serialized mock clients. `ffa-p2p-game-state.js` now resets competition state, credits,
+input and trackers for all fresh starts and advances once before resetting boards.
+In-progress joins and Survivor round carry remain separate. The previous stubbed reset
+test now observes a real host, including generation inside reset and the exact call counts.
+`npm test -- --maxWorkers=3 tests/unit/ffa- tests/unit/online- tests/unit/steam-networking tests/unit/snapshot- tests/unit/network-`
+passed 1,219 tests in 104 files including online-play-notice with styles present.
+Next verify late clears and same-piece garbage. Scratch reproduction index in
+`/workspace/scratch/queue.md` covers additional candidate defects and mode checks.
