@@ -607,6 +607,9 @@ export function captureFfaResyncSidecar(game, joinSyncpoint) {
             rng,
             wrapper: {
                 frags: player.frags ?? 0,
+                deaths: player.deaths ?? 0,
+                attacksSent: player.attacksSent ?? 0,
+                attackLinesSent: player.attackLinesSent ?? 0,
                 isAlive: player.isAlive !== false,
                 awaitingSpawn: player.awaitingSpawn === true,
                 lastInputSeq: player.lastInputSeq ?? 0,
@@ -764,8 +767,8 @@ function validatePlayerPayload(player) {
         assertCounter(player.wrapper[field], `player ${steamId} ${field}`);
     });
     // Checked when present: a host on an older build sends none.
-    if (player.wrapper.respawnSeq !== undefined) {
-        assertCounter(player.wrapper.respawnSeq, `player ${steamId} respawnSeq`);
+    for (const field of ['respawnSeq', 'deaths', 'attacksSent', 'attackLinesSent']) {
+        if (player.wrapper[field] !== undefined) assertCounter(player.wrapper[field], `player ${steamId} ${field}`);
     }
     invariant(
         player.wrapper.lastLockHostTick === null
@@ -1006,6 +1009,9 @@ export function applyFfaResyncSidecar(game, validated, options = {}) {
 
         const { wrapper } = staged.playerState;
         staged.player.frags = wrapper.frags;
+        staged.player.deaths = wrapper.deaths ?? 0;
+        staged.player.attacksSent = wrapper.attacksSent ?? 0;
+        staged.player.attackLinesSent = wrapper.attackLinesSent ?? 0;
         staged.player.isAlive = wrapper.isAlive;
         staged.player.awaitingSpawn = wrapper.awaitingSpawn;
         staged.player.lastInputSeq = wrapper.lastInputSeq;

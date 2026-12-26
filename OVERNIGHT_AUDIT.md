@@ -197,3 +197,27 @@ new digest, and check 1 explicitly. Old rooms stay visible with an update messag
 Both builds must update to play together. No change to envelope or golden rules.
 `npm test -- --maxWorkers=2 tests/unit/match-compatibility tests/unit/ffa-join-handshake tests/unit/online-lobby tests/unit/ffa-resync-sidecar tests/unit/online-session- tests/unit/golden-rule-fixtures` passed 135 tests in 10 files. Include this gate in related edits.
 Next rerun full baseline and bound KO and attack histories while preserving totals.
+
+**00:57** Verified `8aa3f0b`. **P0, FFA downloads after 512 knockouts and P1,
+truncated results, fixed and verified.** Three red scenarios in `ffa-match-totals`.
+The unbounded death log exceeded the reliable download validator's limit and the 50
+recent attacks were used as full-match stats. Survivor also cleared them and the
+spawn count while its match clock continued. Keep the last 64 deaths and 50 attacks
+for diagnostics. Keep cumulative counts on each roster member, copy them through
+host announcements and validated downloads, carry pieces over Survivor rounds,
+and clear totals on a fresh match. Re-pinned the digest only. The optional counters
+do not change gameplay rules or wire decoding. Seed 517564 with 513 simulated lives
+spaced 1.1 s apart, peer and host both recorded 513 before and after the download.
+Seventy triples to two opponents now show 70 attacks and 280 rows (was 50 and 200).
+The test first sent all lives in one instant, exceeding packet limits. The final test
+advances time through each respawn delay without overriding the limits. Piece totals
+include the new spawn, consistent with `game.js`.
+`npm test -- --maxWorkers=3 tests/unit/ffa- tests/unit/online- tests/unit/steam-networking tests/unit/snapshot- tests/unit/network- tests/unit/frag-tracker tests/unit/versus- tests/unit/match-compatibility tests/unit/golden-rule-fixtures` passed 1,377 tests, 112 files. After formatting, 11 passes
+in `ffa-match-totals`, `ffa-round-carry`, `match-compatibility`.
+
+Inspected 960×540 Single Player after context restoration via the 00:51 prefix and
+`node ../scratch/park-entry.cjs 5173 park-entry '' 960 540`. Correct scene and HUD,
+no page or console errors. Full baseline with fixtures running since 00:53.
+Scoped direct ESLint comparison on work since main shows 4 new errors and 6 new
+warnings from earlier checkpoints above the existing 49 errors and 33 warnings.
+Next remove the introduced lint findings, then verify lobby and garbage colours.

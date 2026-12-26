@@ -250,6 +250,9 @@ export class FFAAttackRouter {
         });
 
         const garbagePayload = {
+            attacksSent: attacker.attacksSent,
+            attackLinesSent: attacker.attackLinesSent,
+            roundGeneration: this.gameState.roundGeneration,
             attackId: attackMeta.attackId,
             attackSeq: attackMeta.attackSeq,
             from: attackerSteamId,
@@ -390,6 +393,11 @@ export class FFAAttackRouter {
    * Record attack in history (for debugging/analytics)
    */
     recordAttack(attackData) {
+        const player = this.gameState.players.get(attackData.from);
+        if (player) {
+            player.attacksSent = (player.attacksSent || 0) + 1;
+            player.attackLinesSent = (player.attackLinesSent || 0) + attackData.totalLines * attackData.targetCount;
+        }
         this.attackHistory.unshift(attackData);
 
         // Keep only recent history
@@ -402,24 +410,14 @@ export class FFAAttackRouter {
    * Get attack statistics
    */
     getStats() {
-        const playerStats = new Map();
-
-        this.attackHistory.forEach((attack) => {
-            if (!playerStats.has(attack.from)) {
-                playerStats.set(attack.from, {
-                    steamId: attack.from,
-                    name: attack.fromName,
-                    totalAttacks: 0,
-                    totalLinesSent: 0,
-                });
-            }
-
-            const stats = playerStats.get(attack.from);
-            stats.totalAttacks++;
-            stats.totalLinesSent += attack.totalLines * attack.targetCount;
-        });
-
-        return Array.from(playerStats.values());
+        return Array.from(this.gameState.players.values())
+            .filter((player) => player.attacksSent > 0)
+            .map((player) => ({
+                steamId: player.steamId,
+                name: player.name,
+                totalAttacks: player.attacksSent,
+                totalLinesSent: player.attackLinesSent,
+            }));
     }
 
     /**

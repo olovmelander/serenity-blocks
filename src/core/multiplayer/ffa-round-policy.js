@@ -39,39 +39,46 @@ export function normalizeFfaRoundSeed(value) {
     return Object.is(numeric, -0) ? 0 : numeric;
 }
 
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
 /**
- * Each player's score, lines and level as the host counts them, carried into the next
+ * Each player's score, lines, piece count and level as the host counts them, carried into the next
  * round. A peer's own board can end a round one lock apart from the host's copy of it;
  * keeping its own totals left the two a lock bonus apart for the whole next round.
  * @param {any} game the host's FFA game state
- * @returns {Record<string, {score: number, lines: number, level: number}>}
+ * @returns {Record<string, {score: number, lines: number, level: number, piecesPlaced?: number}>}
  */
 export function roundCarryTotals(game) {
-    /** @type {Record<string, {score: number, lines: number, level: number}>} */
+    /** @type {Record<string, {score: number, lines: number, level: number, piecesPlaced?: number}>} */
     const totals = {};
     game?.players?.forEach?.((player, steamId) => {
         const gs = player?.gameState;
-        if (gs) totals[steamId] = { score: gs.score, lines: gs.lines, level: gs.level };
+        if (gs) {
+            totals[steamId] = { score: gs.score, lines: gs.lines, level: gs.level };
+            if (isCount(gs.piecesPlaced)) totals[steamId].piecesPlaced = gs.piecesPlaced;
+        }
     });
     return totals;
 }
-
-const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 
 /**
  * The totals a player carries into the next round: the host's when it sent valid ones,
  * else this board's own.
  * @param {unknown} totals the restart's `totals`
  * @param {string} steamId
- * @param {{score: number, lines: number, level: number}} gameState
+ * @param {{score: number, lines: number, level: number, piecesPlaced?: number}} gameState
  */
 export function readRoundCarry(totals, steamId, gameState) {
     const own = { score: gameState.score, lines: gameState.lines, level: gameState.level };
+    if (isCount(gameState.piecesPlaced)) own.piecesPlaced = gameState.piecesPlaced;
     const host = totals && typeof totals === 'object' ? totals[steamId] : null;
     if (!host || !isCount(host.score) || !isCount(host.lines) || !isCount(host.level) || host.level < 1) {
         return own;
     }
-    return { score: host.score, lines: host.lines, level: host.level };
+    if (isCount(host.piecesPlaced)) own.piecesPlaced = host.piecesPlaced;
+    return {
+        ...own, score: host.score, lines: host.lines, level: host.level,
+    };
 }
 
 /** Validate and apply one peer-side host restart command. */
@@ -150,7 +157,9 @@ export function handleFfaMatchEnd(game, msg) {
             const player = game.players.get(stats?.steamId);
             if (!player) return;
             if (typeof stats.isAlive === 'boolean') player.isAlive = stats.isAlive;
-            if (Number.isSafeInteger(stats.frags)) player.frags = stats.frags;
+            for (const key of ['frags', 'deaths', 'attacksSent', 'attackLinesSent']) {
+                if (isCount(stats[key])) player[key] = stats[key];
+            }
             if (player.gameState) {
                 if (Number.isSafeInteger(stats.lines)) player.gameState.lines = stats.lines;
                 if (Number.isSafeInteger(stats.score)) player.gameState.score = stats.score;

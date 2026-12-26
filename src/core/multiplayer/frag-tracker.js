@@ -37,7 +37,9 @@ export class FragTracker {
         this.killFeed = [];
         this.MAX_KILL_FEED = 10;
 
-        // Death tracking (who killed who)
+        // Recent deaths for diagnostics. Match totals live on the roster, so a long
+        // free-for-all never grows past the reliable download history budget.
+        this.MAX_DEATH_HISTORY = 64;
         this.deathLog = [];
     }
 
@@ -72,6 +74,7 @@ export class FragTracker {
 
         // Mark player as dead
         deadPlayer.isAlive = false;
+        deadPlayer.deaths = (deadPlayer.deaths || 0) + 1;
         deadPlayer._outAt = this._wallNow(); // free-for-all: their keys bring them back a beat later (ffa/respawn.js)
         console.log(`💀 ${deadPlayer.name} has died`);
         // Free-for-all: the rows waiting for a knocked-out board go with it; it comes back empty.
@@ -131,6 +134,8 @@ export class FragTracker {
         // Broadcast death event
         this.gameState.network.broadcastToAll(MessageTypes.GAME_PLAYER_DIED, {
             player: deadPlayerSteamId,
+            deaths: deadPlayer.deaths,
+            roundGeneration: this.gameState.roundGeneration,
             playerName: deadPlayer.name,
             killer: killerSteamId,
             killerName, // Add explicit killer name
@@ -144,6 +149,8 @@ export class FragTracker {
             killerName,
             timestamp: this._wallNow(),
         });
+
+        if (this.deathLog.length > this.MAX_DEATH_HISTORY) this.deathLog.shift();
 
         // Hosts polling several boards resolve the whole tick before deciding a winner.
         if (!deferEnd) this.checkMatchEnd();
@@ -430,9 +437,8 @@ export class FragTracker {
    */
     getDeathCounts() {
         const counts = new Map();
-        this.deathLog.forEach((entry) => {
-            if (!entry || !entry.victim) return;
-            counts.set(entry.victim, (counts.get(entry.victim) || 0) + 1);
+        this.gameState.players.forEach((player, id) => {
+            if (player.deaths) counts.set(id, player.deaths);
         });
         return counts;
     }
@@ -501,7 +507,7 @@ export class FragTracker {
     }
 
     /**
-   * Clear all tracking data
+   * Clear round history. A fresh match also clears the totals on each player.
    */
     reset() {
         this.killFeed = [];

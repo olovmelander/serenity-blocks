@@ -589,6 +589,9 @@ export class FFAGameStateP2P {
             awaitingSpawn: midMatchJoin,
             isReady: false,
             frags: 0,
+            deaths: 0,
+            attacksSent: 0,
+            attackLinesSent: 0,
             // Who gets the frag if this player dies: the holder of fragCredit (host side,
             // versus-rules.js), mirrored here for the snapshot and the death paths.
             lastAttackerId: null,
@@ -912,7 +915,13 @@ export class FFAGameStateP2P {
 
         // === PHASE 3: FFA COMBAT & HOST MIGRATION ===
 
+        // A successor needs the host's totals even when no download was needed.
+        // The cumulative counts also make duplicates and delayed notices harmless.
         registry.register(MessageTypes.GAME_PLAYER_DIED, (msg) => {
+            const { deaths, player, roundGeneration } = msg.data;
+            const victim = this.players.get(player);
+            if (!this.isHost && victim && roundGeneration === this.roundGeneration
+                && Number.isSafeInteger(deaths) && deaths > victim.deaths) victim.deaths = deaths;
             console.log(`💀 ${msg.data.playerName} died`);
         });
 
@@ -923,6 +932,16 @@ export class FFAGameStateP2P {
         registry.register(MessageTypes.GAME_MATCH_END, (msg) => handleFfaMatchEnd(this, msg));
 
         registry.register(MessageTypes.GAME_GARBAGE_SENT, (msg) => {
+            const {
+                attacksSent, attackLinesSent, from, roundGeneration,
+            } = msg.data;
+            const attacker = this.players.get(from);
+            if (!this.isHost && attacker && roundGeneration === this.roundGeneration
+                && Number.isSafeInteger(attacksSent) && attacksSent > attacker.attacksSent
+                && Number.isSafeInteger(attackLinesSent) && attackLinesSent >= attacker.attackLinesSent) {
+                attacker.attacksSent = attacksSent;
+                attacker.attackLinesSent = attackLinesSent;
+            }
             console.log(`💥 ${msg.data.fromName} sent ${msg.data.totalLines} lines to ${msg.data.targetCount} players`);
         });
 
@@ -1208,6 +1227,9 @@ export class FFAGameStateP2P {
 
             if (isFullReset) {
                 player.frags = 0;
+                player.deaths = 0;
+                player.attacksSent = 0;
+                player.attackLinesSent = 0;
                 player.gameState.reset();
                 applyMatchLevelRule(player.gameState, this.matchConfig);
             } else {
@@ -1728,6 +1750,9 @@ export class FFAGameStateP2P {
         this.players.forEach((player, id) => {
             this.inputJitterBuffer?.addPlayer(id);
             player.frags = 0;
+            player.deaths = 0;
+            player.attacksSent = 0;
+            player.attackLinesSent = 0;
             player._outAt = null;
             player._respawnSeq = 0;
             player._respawnFence = null;
@@ -3766,9 +3791,11 @@ export class FFAGameStateP2P {
 
             // Reset board/pieces/flags in place but keep score and lines across rounds, and the
             // level only when the match levels up (match-level-rule.js), at that level's speed.
-            const { score, lines, level } = player.gameState;
+            const {
+                score, lines, level, piecesPlaced,
+            } = player.gameState;
             player.gameState.reset();
-            Object.assign(player.gameState, { score, lines });
+            Object.assign(player.gameState, { score, lines, piecesPlaced });
             applyMatchLevelRule(player.gameState, this.matchConfig, level);
         });
 
