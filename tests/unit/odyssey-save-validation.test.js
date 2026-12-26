@@ -23,6 +23,44 @@ afterEach(() => {
 });
 
 describe('Odyssey save validation', () => {
+    it('preserves progress after a failed read until a reload recovers it', () => {
+        const original = JSON.stringify({
+            version: ODYSSEY_SAVE_VERSION,
+            completedLevels: { 1: { stars: 3, bestScore: 900 } },
+        });
+        localStorage.setItem(STORAGE_KEY, original);
+        vi.spyOn(localStorage, 'getItem').mockImplementationOnce(() => { throw new Error('Read failed'); });
+
+        const state = new OdysseyStateManager();
+        expect(state.save()).toBe(false);
+        expect(localStorage.getItem(STORAGE_KEY)).toBe(original);
+        expect(state.load()).toBe(true);
+        expect(state.getTotalStars()).toBe(3);
+        expect(state.save()).toBe(true);
+    });
+
+    it('protects the only copy when a backup does not fit, until an explicit reset', () => {
+        const original = '{"version":5,"completedLevels":{' + ' '.repeat(4096);
+        localStorage.setItem(STORAGE_KEY, original);
+        vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+            throw new DOMException('No space', 'QuotaExceededError');
+        });
+
+        const state = new OdysseyStateManager();
+        expect(state.save()).toBe(false);
+        expect(localStorage.getItem(STORAGE_KEY)).toBe(original);
+        expect(state.unreadableSaveKey).toBeFalsy();
+        state.reset();
+        expect(state.save()).toBe(true);
+        expect(JSON.parse(localStorage.getItem(STORAGE_KEY)).completedLevels).toEqual({});
+    });
+
+    it('allows the first save when the storage key was absent', () => {
+        const state = new OdysseyStateManager();
+        expect(state.save()).toBe(true);
+        expect(JSON.parse(localStorage.getItem(STORAGE_KEY)).version).toBe(ODYSSEY_SAVE_VERSION);
+    });
+
     it('preserves the canonical completion when a malformed alias names the same orb', () => {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
             version: ODYSSEY_SAVE_VERSION,

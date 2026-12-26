@@ -159,7 +159,7 @@ export class OdysseyStateManager {
     }
 
     save({ emitEvent = true } = {}) {
-        if (this.unsupportedSaveVersion) return false;
+        if (this.unsupportedSaveVersion || this.saveBlockedByReadError) return false;
         const saveData = this.getSaveData();
 
         try {
@@ -183,9 +183,13 @@ export class OdysseyStateManager {
      */
     load() {
         let savedData = null;
+        this.unreadableSaveKey = null;
+        this.saveBlockedByReadError = false;
+        this.unreadableSaveNoticed = false;
         try {
             savedData = localStorage.getItem(STORAGE_KEY);
-            if (!savedData) {
+            if (savedData === null) {
+                this.unsupportedSaveVersion = false;
                 console.log('[OdysseyState] No saved progress found, starting fresh');
                 return false;
             }
@@ -228,6 +232,9 @@ export class OdysseyStateManager {
         } catch (error) {
             console.error('[OdysseyState] Failed to load progress:', error);
             this._keepUnreadableSave(savedData);
+            // Reading can fail even when writing works. Never let autosave replace the
+            // only copy with an empty journey if we couldn't read or back it up.
+            this.saveBlockedByReadError = !this.unreadableSaveKey;
             return false;
         }
     }
@@ -318,6 +325,8 @@ export class OdysseyStateManager {
      */
     reset() {
         this.unsupportedSaveVersion = false;
+        this.saveBlockedByReadError = false;
+        this.unreadableSaveKey = null;
         this.currentChapter = 1;
         this.currentLevel = 1;
         this.unlockedLevels = new Set([1]);

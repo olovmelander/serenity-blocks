@@ -59,3 +59,16 @@ Repeat with all assets before classifying a baseline defect.
   releases. Isolated detached baseline at /workspace/scratch/baseline for comparison.
   Next protect Odyssey saves, fix board divergence and fresh lobby starts, then bound
   input repeats with malformed intervals.
+
+**00:30** Verified `194acb4` after the checkout released the Git index. No commit
+failed. Full baseline running in the detached worktree with runtime assets restored
+(`npm test -- --maxWorkers=3`, /workspace/scratch/suite-base.log).
+
+**P0, Odyssey save loss, fixed and verified.** A transient storage read error or a
+quota failure copying a damaged save left autosave free to overwrite the only original.
+Both reproduced on a disposable Map store. OdysseyStateManager now blocks saves until a
+successful load or deliberate reset when no backup could be made. The save notice says
+when saving is paused. Verified intact three-star data after retry, normal first saves,
+existing future-version protection and backed-up saves. Three red tests then 149 passes
+in 13 files via `npm test -- --maxWorkers=3 tests/unit/odyssey-save tests/unit/odyssey-entry-hold-budget tests/unit/odyssey-v4-migration tests/unit/odyssey-new-journey tests/unit/steam-cloud-`.
+Next checkpoint the input safeguard, then tackle repeated multiplayer rounds.
