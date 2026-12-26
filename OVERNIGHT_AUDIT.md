@@ -186,3 +186,14 @@ passed 1,067 tests across 25 files.
   `node ../scratch/park-restore.cjs 5173 park-task` or
   `node ../scratch/play-runtime.cjs 5174 forest-swift-before quality=High`.
   Next exercise entry after loss, rerun full baseline and fix bounded match stats.
+
+**00:53** Verified `65a8446`. **P0, mixed-build recovery, fixed and verified.**
+The separate `match-compatibility` test flagged the changed versus digest (the earlier
+network subset omitted this test). Paired a new host capture with the original validator
+and apply path in `cd ../scratch/garbage-review && node_modules/.bin/vitest run mixed.test.js`.
+Normal and clean 2-row cases passed. A legal joined 20-row attack failed on the old
+reader's shape limit. Per ADR-0026 raise MATCH_COMPATIBILITY from 1 to 2, pin the
+new digest, and check 1 explicitly. Old rooms stay visible with an update message.
+Both builds must update to play together. No change to envelope or golden rules.
+`npm test -- --maxWorkers=2 tests/unit/match-compatibility tests/unit/ffa-join-handshake tests/unit/online-lobby tests/unit/ffa-resync-sidecar tests/unit/online-session- tests/unit/golden-rule-fixtures` passed 135 tests in 10 files. Include this gate in related edits.
+Next rerun full baseline and bound KO and attack histories while preserving totals.

@@ -19,7 +19,8 @@
  * carries it both ways (multiplayer/ffa/join-handshake.js), so a join by invite or lobby ID is
  * refused with the update message.
  */
-export const MATCH_COMPATIBILITY = 1;
+// Build 1 rejects a reliable recovery containing a legal 20-row garbage body.
+export const MATCH_COMPATIBILITY = 2;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

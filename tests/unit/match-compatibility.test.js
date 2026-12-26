@@ -102,13 +102,13 @@ function current() {
  *   - Yes (a refactor, a log line, a rename): keep the number and copy the new digests here.
  */
 const PINNED = {
-    compatibility: 1,
+    compatibility: 2,
     bodyFormat: 8,
     envelope: 1,
     protocols: ['1.0.0', '2.0.0'],
     sidecarVersion: 1,
     sidecarFields: '74f258d1d2b88e25',
-    versusRules: '459d8cf0ca872548',
+    versusRules: '380ca92e4a786c34',
     ruleFixtures: '9b08f8be44d04a50',
 };
 
@@ -142,6 +142,7 @@ describe('the match compatibility number', () => {
         expect(compareMatchCompatibility(MATCH_COMPATIBILITY)).toBe('same');
         expect(compareMatchCompatibility(String(MATCH_COMPATIBILITY))).toBe('same');
         expect(compareMatchCompatibility(MATCH_COMPATIBILITY + 1)).toBe('newer');
+        expect(compareMatchCompatibility(1)).toBe('older');
         expect(compareMatchCompatibility(undefined)).toBe('older');
         expect(compareMatchCompatibility('junk')).toBe('older');
         expect(compareMatchCompatibility(4, 5)).toBe('older');
