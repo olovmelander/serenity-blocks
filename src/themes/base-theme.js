@@ -1586,7 +1586,9 @@ export class BaseTheme {
         const pausedForLoss = !this.isPaused;
         this.pause();
         if (!pausedForLoss) this.rebuildPending = true;
-        this._contextLostRendererDisposals.set(renderer, { pausedForLoss, releaseStarted: false, completion: undefined });
+        this._contextLostRendererDisposals.set(renderer, {
+            pausedForLoss, releaseStarted: false, completion: undefined,
+        });
         this.disposeRenderer(renderer, { nullInstance: false, preserveCanvas: true });
     }
 

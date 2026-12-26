@@ -221,3 +221,9 @@ no page or console errors. Full baseline with fixtures running since 00:53.
 Scoped direct ESLint comparison on work since main shows 4 new errors and 6 new
 warnings from earlier checkpoints above the existing 49 errors and 33 warnings.
 Next remove the introduced lint findings, then verify lobby and garbage colours.
+
+**00:58** Verified `ee759ce`. Corrected formatting and serial test frame
+delivery. `node_modules/.bin/eslint -f json` on all 33 changed JS files versus the
+31 pre-existing ones at baseline now shows the same 49 errors and 33 warnings by
+file, rule and message. No new lint issues. 57 passes via `npm test -- --maxWorkers=2 tests/unit/base-theme-context-loss-retirement.test.js tests/unit/ffa-garbage-recovery.test.js tests/unit/ffa-respawn.test.js tests/unit/odyssey-save-validation.test.js tests/unit/online-session-match-lifecycle.test.js`.
+Next cover mixed-colour settled garbage in full and delta snapshots.

@@ -78,7 +78,9 @@ describe('the next match from the waiting room', () => {
         peer.sendInput('move', { direction: -1 });
         peer.flushInputBatch();
         wire.drain();
-        host.sendGarbageAttack({ totalLines: 3, depth: 3, comboStages: 1, holeMask: [[0], [9], [1]] });
+        host.sendGarbageAttack({
+            totalLines: 3, depth: 3, comboStages: 1, holeMask: [[0], [9], [1]],
+        });
         host.fragTracker.recordDeath('P1', 'H0');
         wire.drain();
         expect(host.gamePhase).toBe('finished');
@@ -190,16 +192,20 @@ describe('work in flight during a restart', () => {
 });
 
 describe('results under delayed delivery', () => {
-    it.each(['ffa', 'survivor'])('holds %s results through a late playing frame and duplicate result', async (gameType) => {
+    it.each(['ffa', 'survivor'])('keeps %s results through late and duplicate packets', async (gameType) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, wire, peers: [peer] } = session;
-        Object.assign(host.matchConfig, { gameType, endCondition: 'frags', endConditionValue: gameType === 'ffa' ? 1 : 99 });
+        Object.assign(host.matchConfig, {
+            gameType, endCondition: 'frags', endConditionValue: gameType === 'ffa' ? 1 : 99,
+        });
         await startSessionMatch(vi, session);
         host.broadcastGameState();
         const late = wire.pending.splice(0);
         const snapshot = host.buildStateSnapshot();
         host.fragTracker.recordDeath('P1', 'H0');
-        const result = wire.pending.find((packet) => JSON.parse(packet.serialized).msgType === MessageTypes.GAME_MATCH_END);
+        const result = wire.pending.find(
+            (packet) => JSON.parse(packet.serialized).msgType === MessageTypes.GAME_MATCH_END,
+        );
         expect(result).toBeDefined();
         const stopped = vi.spyOn(peer, 'stopGameLoop');
         wire.drain();

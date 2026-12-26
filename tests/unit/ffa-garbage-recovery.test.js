@@ -31,11 +31,11 @@ const triple = () => ({
 });
 
 async function broadcastFrames(count) {
-    for (let frame = 0; frame < count; frame++) {
-        session.host.broadcastGameState();
-        session.wire.drain();
-        await step(vi, session.wire, 35, 35);
-    }
+    if (count < 1) return;
+    session.host.broadcastGameState();
+    session.wire.drain();
+    await step(vi, session.wire, 35, 35);
+    await broadcastFrames(count - 1);
 }
 
 describe('peer lock and host attack cross in flight', () => {

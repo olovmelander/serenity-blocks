@@ -507,7 +507,10 @@ describe('the respawn', () => {
         expect(handleFfaPlayerRespawn(peer, {
             from: 'H0',
             data: {
-                playerSteamId: 'P1', respawnSeq: 1, roundGeneration: host.roundGeneration, snapshotSeq: host.snapshotSeq,
+                playerSteamId: 'P1',
+                respawnSeq: 1,
+                roundGeneration: host.roundGeneration,
+                snapshotSeq: host.snapshotSeq,
             },
         })).toBe(false);
         expect(player.isAlive).toBe(false);

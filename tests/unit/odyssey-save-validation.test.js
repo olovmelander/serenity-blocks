@@ -40,7 +40,7 @@ describe('Odyssey save validation', () => {
     });
 
     it('protects the only copy when a backup does not fit, until an explicit reset', () => {
-        const original = '{"version":5,"completedLevels":{' + ' '.repeat(4096);
+        const original = `{"version":5,"completedLevels":{${' '.repeat(4096)}`;
         localStorage.setItem(STORAGE_KEY, original);
         vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
             throw new DOMException('No space', 'QuotaExceededError');

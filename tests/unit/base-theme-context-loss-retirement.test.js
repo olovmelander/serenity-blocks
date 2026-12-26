@@ -192,7 +192,7 @@ describe('BaseTheme node WebGL2 loss retirement', () => {
 });
 
 describe('recovery while a theme is parked', () => {
-    it.each(['native', 'node-gl2', 'classic-gl'])('keeps a paused %s theme parked when the shared canvas returns', async (kind) => {
+    it.each(['native', 'node-gl2', 'classic-gl'])('keeps %s parked after shared canvas recovery', async (kind) => {
         const theme = new RecoveryTheme({ kind });
         const shared = { canvas: new EventTarget(), loadTheme: vi.fn() };
         await theme.start(shared);
