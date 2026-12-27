@@ -935,6 +935,7 @@ export class MusicTab {
             selectedTrack
             && audibleTrack
             && selectedTrack !== audibleTrack
+            && !this.soundManager.musicPlaybackPaused
             && !this.soundManager.isMuted
         ) {
             this.reconcileTrackMismatch();
