@@ -941,10 +941,11 @@ export class FFAGameStateP2P {
 
         registry.register(MessageTypes.GAME_MATCH_END, (msg) => handleFfaMatchEnd(this, msg));
 
-        registry.register(MessageTypes.GAME_GARBAGE_SENT, (msg) => {
+        /** @param {Record<string, any>} data */
+        const acceptAttackTotals = (data) => {
             const {
                 attacksSent, attackLinesSent, from, roundGeneration,
-            } = msg.data;
+            } = data;
             const attacker = this.players.get(from);
             if (!this.isHost && attacker && roundGeneration === this.roundGeneration
                 && Number.isSafeInteger(attacksSent) && attacksSent > attacker.attacksSent
@@ -953,6 +954,9 @@ export class FFAGameStateP2P {
                 attacker.attackLinesSent = attackLinesSent;
                 resyncSidecar.rememberConfirmedTotals(this, attacker, { attacksSent, attackLinesSent });
             }
+        };
+        registry.register(MessageTypes.GAME_GARBAGE_SENT, (msg) => {
+            acceptAttackTotals(msg.data);
             console.log(`💥 ${msg.data.fromName} sent ${msg.data.totalLines} lines to ${msg.data.targetCount} players`);
         });
 
@@ -966,6 +970,9 @@ export class FFAGameStateP2P {
             const generation = msg.data?.roundGeneration;
             if (Number.isInteger(generation) && Number.isInteger(this.roundGeneration)
                 && generation !== this.roundGeneration) return;
+            // A newer snapshot may have carried the pass already. It does
+            // not carry totals, which advance independently of the holder.
+            if (msg.data?.from) acceptAttackTotals(msg.data);
             const state = normalizeHotPotatoState(msg.data?.state);
             if (!state || (!this._awaitingPotatoHost && state.generation <= (this.hotPotatoState?.generation ?? -1))) {
                 return;

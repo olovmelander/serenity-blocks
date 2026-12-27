@@ -1516,3 +1516,18 @@ one red before, two green after. `taskset -c 0,1 npx vitest run --maxWorkers=2 t
 1,225 passed. Four additional lab checks passed via `cd ../scratch/join-lab && taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose late-cascade.test.js settle.test.js`.
 New test clean in ESLint, scoped baseline unchanged. Next check reliable
 Hot Potato totals through handoff.
+
+**05:06** Verified `6c86460`. P2 Hot Potato totals. A holder passing
+the potato, or an attacker between holders, got one attack at the host
+and zero on peers. Both paths recorded history without a garbage event.
+Include cumulative counts in the reliable potato update and accept them
+under the same round and monotonicity checks even if the pass already
+arrived via snapshot. No garbage notifications, no change to routing,
+binary layout or rules. Updated the source digest. The previous test
+command plus `tests/unit/{versus-attack-modes,hot-potato*}.test.js` passed
+1,257. New case red before, three parity cases now passed. Typecheck
+and test lint clean, existing lint count unchanged. In the join lab
+`timer.test.js hold-clock.test.js teardown.test.js potato.test.js`
+seven passed, confirming both expired Survivor restart and early cleanup
+fixes in independent scenarios. Next separate repeated-piece comparisons
+and check Survivor progress across rounds.

@@ -84,14 +84,17 @@ export class FFAAttackRouter {
     /**
      * Tell every peer the host's potato (HUD state) and what just happened to it.
      * @param {Object|null} event
+     * @param {string|null} [from] Attacks counted without sending garbage.
      */
-    _broadcastHotPotato(event) {
+    _broadcastHotPotato(event, from = null) {
         const state = this.gameState.hotPotatoState;
         if (!state) return;
+        const attacker = from && this.gameState.players.get(from);
         const copy = { ...state, targets: { ...state.targets }, order: state.order.slice() };
         this.gameState.network?.broadcastToAll?.(MessageTypes.GAME_POTATO_UPDATE, {
             state: copy,
             event,
+            ...(attacker && { from, attacksSent: attacker.attacksSent, attackLinesSent: attacker.attackLinesSent }),
             snapshotSeq: this.gameState.snapshotSeq,
             roundGeneration: this.gameState.roundGeneration,
         });
@@ -142,13 +145,13 @@ export class FFAAttackRouter {
         const state = this._getHotPotatoState();
         const { route, holder } = potatoRoute(state, attackerSteamId);
         if (route === 'holder') return { handled: false, targetId: holder };
+        let event = null;
         if (route === 'count') {
-            const event = countHolderRows(state, attackerSteamId, attack.getTotalLines());
+            event = countHolderRows(state, attackerSteamId, attack.getTotalLines());
             if (event) {
                 this.rebaseHotPotatoClock(now);
                 this._potatoPassed(event);
             }
-            this._broadcastHotPotato(event);
         }
         this.recordAttack({
             from: attackerSteamId,
@@ -158,6 +161,8 @@ export class FFAAttackRouter {
             attackType: 'potato',
             timestamp: Date.now(),
         });
+        // No garbage event carries these totals, even between holders.
+        this._broadcastHotPotato(event, attackerSteamId);
         return { handled: true, targetId: null };
     }
 

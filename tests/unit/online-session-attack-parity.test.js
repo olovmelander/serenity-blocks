@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
+import { MessageTypes } from '../../src/core/network/message-types.js';
 import { seededRandom } from '../../src/utils/helpers.js';
 import {
     buildSession, disposeSession, installSessionDom,
@@ -65,5 +66,32 @@ describe('online attack parity with independent production loops', () => {
             });
         }
         expect(host._attackRequestDrops || 0).toBe(0);
+    });
+
+    it('credits a Hot Potato pass and an attack between holders without announcing garbage', async () => {
+        session = await buildSession(vi);
+        const { host, peers, wire } = session;
+        const config = {
+            endCondition: 'never', maxPlayers: 8, attackStyle: 'hot_potato', hotPotato: true,
+        };
+        await startPlaying(vi, session, config);
+        const send = vi.spyOn(host.network, 'broadcastToAll');
+        const holder = peers.find((game) => game.localPlayerId === 'P2');
+        await dropSequence([holder], [4, 0, 2, 6, 8], 368);
+        await advance(500);
+        expect(host.hotPotatoState).toMatchObject({ holder: null, lastHolder: 'P2' });
+        host.sendGarbageAttack({
+            totalLines: 3, depth: 3, comboStages: 1, holeMask: [[0], [9], [1]],
+        });
+        wire.pending.push(...wire.pending);
+        wire.drain();
+        await advance(2000);
+        expect(send.mock.calls.filter(([type]) => type === MessageTypes.GAME_GARBAGE_SENT)).toHaveLength(0);
+        for (const game of [host, ...peers]) {
+            expect(game.players.get('P2').gameState.score).toBe(3550);
+            for (const id of ['H0', 'P2']) {
+                expect(game.players.get(id)).toMatchObject({ attacksSent: 1, attackLinesSent: 0 });
+            }
+        }
     });
 });
