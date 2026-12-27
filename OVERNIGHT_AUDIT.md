@@ -3168,3 +3168,84 @@ SwiftShader, disposable settings, skipped intro and theme warm-up.
   Inspected landscape and portrait screenshots. Zero page errors.
   Browser fullscreen state changed, the emulated viewport stayed fixed
   until resized explicitly. Native window transitions need hardware QA.
+
+**09:38** Verified `6abdcb8`. Code remains `2040aa6`.
+The final frozen suite launched at 09:15 passed 32,481 tests in 1,698
+files, 3 skipped, 1,355.45 s. Baseline 31,683 passed in 1,674 files
+with 3 skips. Net +798 passing tests. Different worker counts and
+parallel workloads preclude timing comparisons. Confirmed all three
+conditional skips with `taskset -c 0 npx --no-install vitest run --reporter=verbose --maxWorkers=1 tests/unit/{crystal-cave-shaders,three-precompile-live-restore}.test.js`, 20 passed.
+Two target Three without precompile hooks and one is High-only in the
+Minimal Crystal Cave case. No ratchet or check relaxed.
+
+- `taskset -c 0 nice -n 10 bash ../scratch/qa35/replays/physics.sh` then
+  `python3 ../scratch/qa35/replays/verify-physics.py` matched the same
+  build against `07adf67`. Long and variable outputs byte identical.
+  Each build processed 63,475 locks per clear policy, 52/52 canonical
+  comparisons equal. All 52 with asynchronous clears differ in at least
+  one field. The same variable-time inputs also have an existing level
+  40 exception. Seed 8088, 500 ms cadence. The first timing difference
+  occurs at lock 17, command 111 accepted at 60 Hz is refused at 30,
+  lock 24 changes board db8547d9 → ca9c9c7c. Both builds top out after
+  59 vs 51 locks. This is live simulation, distinct from faithful
+  playback of a recorded session. At level 1, two seeds, identical
+  board and random state with 40/30 point spreads. All nine Infinity
+  stress traces per build reached 1,000 rows, 96 expansions, 1,997 locks,
+  digest 16896105 and 7,968 cells after the last double.
+- `(set -eu; p=../scratch/qa35/storage; taskset -c 0 node "$p/ack-matrix.mjs" "$PWD" > "$p/checks.jsonl"; taskset -c 0 node "$p/slot-ack-matrix.mjs" "$PWD"; taskset -c 0 node "$p/legacy-ack-matrix.mjs" "$PWD"; for seed in 73342 329967 1107721 27122026; do STEPS=2000 DEVICES=5 SEED="$seed" taskset -c 0 node "$p/roundtrip.mjs" "$PWD"; done)` passed both binding matrices,
+  2,560 and 1,280 checks. Four 2,000-step histories on five simulated
+  devices, 23,857 edits, 4,708 injected faults and no final mismatch.
+  Separate `(cd ../scratch/qa35 && taskset -c 0 nice -n 5 bash storage/run.sh)`
+  intentionally keeps the unresolved double-failure check red. Exit 1,
+  12/120 fail, six each for profile-and-ack and storage-unavailable with
+  no newer local edit. In-memory stores only.
+- `(cd ../scratch/qa35/soak && V2=1 RATES=33,7,16,32,17,4,10,20 CASES=7 MINUTES=20 MATCHES=3 SEED=271226 LINK=122709 OUT=extended QA_CPU=1 nice -n 8 ./run.sh --testTimeout=780000 natural.test.js)` and
+  `(cd ../scratch/qa35/soak && node verify-extended.cjs)`. Extra raw
+  eight-seat hour, 3×20 minutes, 8% loss plus bursts, 80–240 ms base
+  delays, 15% reorder. All 24 result views agreed, 161,199 applied
+  inputs, 44 routed attacks, 108,696 drops, 8,398 duplicates and 63,052
+  reordered packets. No participant left, zero decode or send failures,
+  one sync_stopped out of 597 starts, four timers drained to zero.
+  Longest observed resync freeze 1,968 ms and live action gap 2,256 ms.
+  Delayed commands can be rejected. 3,105 stale placements and eight
+  expired commands among the rejections. This is simulated time.
+- `(cd ../scratch/qa35/browser && PATH="/workspace/scratch/apt/pkg/usr/bin:$PATH" CPUS=0,4 WATCH=1 MATCHES=8 timeout 165 bash station.sh 5173 eight35 netImpair=badwifi > eight35.log 2>&1)`. Then
+  `(cd ../scratch/qa35/browser && PATH="/workspace/scratch/apt/pkg/usr/bin:$PATH" CPUS=0,4 WATCH=1 TRACE_REJECTS=1 MATCHES=8 timeout 165 bash station.sh 5173 traced35 netImpair=badwifi > traced35.log 2>&1)` and
+  `(cd ../scratch/qa35/browser && PATH="/workspace/scratch/apt/pkg/usr/bin:$PATH" CPUS=0,4 WATCH=1 TRACE_REJECTS=1 MATCHES=4 timeout 165 bash station.sh 5173 seq35 netImpair=badwifi > seq35.log 2>&1)`. All 20 browser matches passed, 17 host
+  rematches, 800×480, Xvfb SwiftShader, paused theme, separate player
+  and spectator pages. Host forced ends, real keyboard and result button.
+  `(cd ../scratch/qa35/browser && python3 inspect-packets.py eight35 traced35 seq35)`.
+  Zero page or decode errors. 16/24/12 rejected packets by run, including
+  late pings and readiness from a different round. Only seven nonce
+  warnings in the uninstrumented first run. The third run captured
+  sequence numbers and classified all 12 as nine delayed or repeated
+  snapshots and three other-round packets. Do not extrapolate those
+  proportions to the partially instrumented runs.
+- Next compare isolated CPU samples and browser pacing, check the QA kit
+  from a fresh extraction and verify the final branch and bundle.
+
+**09:42** Code still `2040aa6`, tree changes confined to this report.
+`bash ../scratch/release-cpu/run.sh v35 v35 && python3 ../scratch/release-cpu/summary.py v35 > ../scratch/release-cpu/v35/summary.log` passed.
+Pinned CPU 2, Node 24.22.3 single threaded on AMD EPYC 9V45, Linux VM
+with four CPUs of quota. High board fixture, seed 0x5EED23, 1920×1080
+layout, staggered 30 Hz motion including squares, simulated 5 s warm-up,
+12 s measured, scheduling 60/120/240/400 updates per second in A B B A
+order. Use the current probe in both checkouts. A is `07adf67`, B is
+`2040aa6`. Per process drop repeat 0 of 4 for each of the 32 scenarios.
+256 samples per build, six retained repeats per scenario. Time per update
+in µs, command generation only. Excludes packet generation, real drawing,
+the game loop, compositor, themes and GPU. No frame-rate inference.
+
+- Eight online with effects, 60 Hz, median thread time 552.8 → 194.4
+  (−358.4, −64.8%, ranges 522–756 and 183–265). Median of run means
+  for elapsed time 555.8 → 194.6, median/p95/p99 537.0/1,067/1,816.9
+  → 187.2/351.6/455.9. Same 1,176 paints, 1,498,260 board commands and
+  587,196 overlay commands, half as many hash computations. 400 Hz
+  thread time 176.7 → 80.8 (−54.2%). At 120–400 Hz about 7% more
+  board paints in active runs with the square repaint fix. A few p99.9
+  values move the other way, e.g. eight-player 120 Hz play without
+  added effects 1,261 → 1,450. Command counts at other rates and full
+  ranges are included in the separate QA kit.
+- Next complete production pacing at 60 Hz and independently rerun the
+  CPU matrix through the portable scripts. Preserve the double-storage
+  failure in the kit. Review handoff and recovery after verification.
