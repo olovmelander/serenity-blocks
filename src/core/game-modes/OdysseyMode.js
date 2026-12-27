@@ -337,7 +337,11 @@ export class OdysseyMode extends BaseGameMode {
      * Called when Odyssey Mode is selected
      */
     async onActivate() {
+        const visit = { startedSession: false };
+        this._mapVisit = visit;
+        const ownsVisit = () => this._mapVisit === visit;
         await super.onActivate();
+        if (!ownsVisit()) return;
         beginOdysseyRestingDevice(this); // no device is made while an orb is played, or under its gate
         // The world's bake needs nothing the entry's prologue does: started here, the board shares it.
         OdysseyBoardController.prestartWorldBake(this.levelRegistry);
@@ -350,6 +354,7 @@ export class OdysseyMode extends BaseGameMode {
 
         this._captureBoardTrack();
         await this._applyBoardAudioPolicy({ restoreTrack: false });
+        if (!ownsVisit()) return;
 
         // Load saved progress
         this.odysseyState.load();
@@ -362,6 +367,7 @@ export class OdysseyMode extends BaseGameMode {
         // clocks stay read-only until results have an explicit sim-version key.
         if (canWriteLegacySimulationResults(this._activationSimulationClock)) {
             this.odysseyState.startSession();
+            visit.startedSession = true;
         }
 
         // Phase 4: Initialize theme transition manager
@@ -393,6 +399,7 @@ export class OdysseyMode extends BaseGameMode {
             // cold WebGPU board build steals the main thread (else the build runs in the
             // same task and the overlay never paints — user sees a frozen menu).
             await waitForCinematicLoadingOverlayPresented();
+            if (!ownsVisit()) return;
             // The map opens on the next orb to play, or sweeps there from orb 1 (odyssey-opening-sweep.js).
             // Selected from the start: an orb left selected on an earlier visit no longer gets its
             // panel (and its theme prefetched) on the way.
@@ -400,6 +407,7 @@ export class OdysseyMode extends BaseGameMode {
             this.boardViewReadyPromise = this._showBoardView(odysseyOpening.prepareOdysseyOpening(this, revealLevelId));
             await this.boardViewReadyPromise;
         } catch (error) {
+            if (!ownsVisit()) throw error;
             console.error('[Odyssey] Failed to prepare board view:', error);
             this.isActive = false;
             endOdysseyRestingDevice(this);
@@ -411,10 +419,10 @@ export class OdysseyMode extends BaseGameMode {
             }
             throw error;
         } finally {
-            this.boardViewReadyPromise = null;
+            if (ownsVisit()) this.boardViewReadyPromise = null;
         }
         // Deactivated while the board built (GPU loss, an invite, a mode switch): wire nothing.
-        if (!this.isActive) return;
+        if (!ownsVisit() || !this.isActive) return;
 
         // Retry orb, Back to map and Chapters arrive from the pause sheet once it has closed.
         this._pauseActionUnsubscribe?.();
@@ -677,6 +685,11 @@ export class OdysseyMode extends BaseGameMode {
      * Called when mode is deselected
      */
     async onDeactivate() {
+        // A cached mode can leave before it reloads progress. Its previous
+        // copy must never overwrite a newer save made between visits.
+        const writesLegacyResults = this._mapVisit?.startedSession === true
+            && canWriteLegacySimulationResults(this._activationSimulationClock);
+        this._mapVisit = null;
         endOdysseyRestingDevice(this);
         this._odysseyAudioActive = false;
         this._pauseActionUnsubscribe?.();
@@ -693,9 +706,6 @@ export class OdysseyMode extends BaseGameMode {
         this._boardReturnOperation = null;
         this.journeyReturnTransition?.abort?.('mode-deactivate');
         cancelOdysseyJourneyFlow(this);
-        const writesLegacyResults = canWriteLegacySimulationResults(
-            this._activationSimulationClock,
-        );
         // Cancel the deferred board-park timer so it can't fire against a torn-down mode (§2 #9).
         this._cancelBoardParkTimer();
         if (this.isRunning || this._activeLevelSession) {

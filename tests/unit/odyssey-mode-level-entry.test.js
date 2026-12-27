@@ -467,6 +467,72 @@ describe('OdysseyMode level entry bootstrap', () => {
         expect(mode._startGameLoop).not.toHaveBeenCalled();
     });
 
+    it('preserves a newer save when a cached map is left before its progress reload', async () => {
+        const { mode } = createMode();
+        const key = 'serenityBlocks_odysseyProgress';
+        const progress = mode.odysseyState.getSaveData();
+        progress.currentLevel = 2;
+        progress.unlockedLevels = [1, 2];
+        progress.statistics.totalScore = 43750;
+        const before = JSON.stringify(progress);
+        let disk = before;
+        localStorage.getItem.mockImplementation((name) => (name === key ? disk : null));
+        localStorage.setItem.mockImplementation((name, value) => {
+            if (name === key) disk = value;
+        });
+        const pending = deferredEntryGate();
+        mode._applyBoardAudioPolicy = vi.fn().mockReturnValue(pending.promise);
+        mode._showOdysseyUI = vi.fn();
+        mode._showBoardView = vi.fn().mockResolvedValue(true);
+        const activation = mode.onActivate();
+        await settleEntryTasks();
+        expect(mode._applyBoardAudioPolicy).toHaveBeenCalledOnce();
+        await mode.onDeactivate();
+        pending.resolve();
+        await activation;
+
+        expect(disk).toBe(before);
+        expect(mode._showOdysseyUI).not.toHaveBeenCalled();
+        expect(mode._showBoardView).not.toHaveBeenCalled();
+        expect(mode.odysseyState.sessionStartTime).toBeNull();
+    });
+
+    it.each(['resolve', 'reject'])('keeps the next map when an old board build ends (%s)', async (result) => {
+        const { mode } = createMode();
+        const first = deferredEntryGate();
+        const next = deferredEntryGate();
+        const failure = new Error('abandoned build');
+        mode._applyBoardAudioPolicy = vi.fn().mockResolvedValue();
+        mode._showOdysseyUI = vi.fn();
+        mode._dismissCinematicLoadingOverlay = vi.fn().mockResolvedValue();
+        mode._offerFirstArrival = vi.fn();
+        mode._showBoardView = vi.fn()
+            .mockImplementationOnce(async () => {
+                await first.promise;
+                if (result === 'reject') throw failure;
+                return false;
+            })
+            .mockReturnValueOnce(next.promise);
+
+        const old = mode.onActivate();
+        await vi.waitFor(() => expect(mode._showBoardView).toHaveBeenCalledOnce());
+        await mode.onDeactivate();
+        const current = mode.onActivate();
+        await vi.waitFor(() => expect(mode._showBoardView).toHaveBeenCalledTimes(2));
+        first.resolve();
+        if (result === 'reject') await expect(old).rejects.toBe(failure);
+        else await old;
+
+        expect(mode.isActive).toBe(true);
+        expect(mode.boardViewReadyPromise).toBe(next.promise);
+        expect(mode._offerFirstArrival).not.toHaveBeenCalled();
+        expect(mode._dismissCinematicLoadingOverlay).not.toHaveBeenCalled();
+        next.resolve(true);
+        await current;
+        expect(mode._offerFirstArrival).toHaveBeenCalledOnce();
+        await mode.onDeactivate();
+    });
+
     it('awaits board view readiness during activation', async () => {
         const { mode } = createMode();
         let resolveBoardView;
