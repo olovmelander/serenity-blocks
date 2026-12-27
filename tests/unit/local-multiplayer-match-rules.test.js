@@ -287,7 +287,7 @@ describe('a pause stops the match', () => {
         mode.isActive = true;
         mode.configuredForStart = true;
         mode.matchConfig = { numPlayers: 2, hotPotato: true };
-        mode.boardScenes = [{}];
+        mode.boardScenes = [{ setPresentationPaused: vi.fn() }];
         mode.roundStartTime = 123; // the previous match's last round
         for (const name of [
             '_activatePhaserMultiplayerUI', '_clearDeathAnimations', '_destroyMinimaps',
@@ -306,6 +306,7 @@ describe('a pause stops the match', () => {
 
         expect(mode._startGameLoop).toHaveBeenCalledOnce();
         expect(mode.multiplayerState.isPaused).toBe(true);
+        expect(mode.boardScenes[0].setPresentationPaused).toHaveBeenLastCalledWith(true);
         expect(mode.roundStartTime).toBeGreaterThanOrEqual(beforeGo);
         expect(mode.matchStartTime).toBe(mode.roundStartTime);
         // The potato's hand-off clock runs on game time in the loop: nobody holds it at "Go".
@@ -674,9 +675,7 @@ describe('the results card', () => {
         expect(effect).not.toHaveBeenCalled();
     });
 
-    it('can start a new bot match while the last result drains a board', async () => {
-        vi.useFakeTimers();
-        const { hardDrop, spawnPiece } = await vi.importActual('../../src/core/game.js');
+    function createBotMatch() {
         vi.stubGlobal('window', { location: { search: '?fixedTick=0' } });
         vi.stubGlobal('document', { getElementById: () => null });
         const mode = new LocalMultiplayerMode({
@@ -686,11 +685,37 @@ describe('the results card', () => {
         mode.isActive = true;
         mode.configuredForStart = true;
         mode.matchConfig = { numPlayers: 2, playerSlots: [{ kind: 'human' }, { kind: 'bot' }] };
-        mode.boardScenes = [{}];
+        mode.boardScenes = [{ setPresentationPaused: vi.fn() }, { setPresentationPaused: vi.fn() }];
         for (const name of [
             '_activatePhaserMultiplayerUI', '_hideMultiplayerBoardsForCountdown',
             '_setupInputWrappers', '_startGameLoop', '_syncBoardScenes', '_updateMultiplayerStats',
         ]) mode[name] = vi.fn();
+        return mode;
+    }
+
+    it('unfreezes both boards on Play Again after a pause during the final result', async () => {
+        vi.useFakeTimers();
+        const mode = createBotMatch();
+        await mode.onStart({ seed: 1 });
+        const ending = mode._endMatchMidRound('draw');
+        mode.onPause();
+        mode.boardScenes.forEach((scene) => expect(scene.setPresentationPaused).toHaveBeenLastCalledWith(true));
+        await vi.runAllTimersAsync();
+        await ending;
+
+        const start = vi.spyOn(mode, 'onStart');
+        moduleMocks.showLocalMatchEnd.mock.calls[0][0].onPlayAgain();
+        await start.mock.results[0].value;
+        expect(mode._startGameLoop).toHaveBeenCalledTimes(2);
+        expect(mode.multiplayerState.isPaused).toBe(false);
+        mode.boardScenes.forEach((scene) => expect(scene.setPresentationPaused).toHaveBeenLastCalledWith(false));
+        await mode.onStop();
+    });
+
+    it('can start a new bot match while the last result drains a board', async () => {
+        vi.useFakeTimers();
+        const { hardDrop, spawnPiece } = await vi.importActual('../../src/core/game.js');
+        const mode = createBotMatch();
         await mode.onStart({ seed: 1 });
         const first = mode.multiplayerState.players[0];
         moduleMocks.spawnPiece.mockImplementationOnce(spawnPiece);

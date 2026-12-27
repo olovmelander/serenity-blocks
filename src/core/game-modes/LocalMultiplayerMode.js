@@ -477,6 +477,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
             throw new Error('Board scenes not initialized. Call onActivate first.');
         }
 
+        // Play Again reuses scenes that may still be paused from the last result.
+        this._setBoardPresentationPaused(this.isPaused === true);
         this._versusCameras().reset();
         this._syncBoardScenes();
         this._destroyMinimaps();
