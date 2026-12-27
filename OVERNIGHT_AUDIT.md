@@ -2177,3 +2177,23 @@ each 3/6→6/6. `(cd ../scratch/overhang-peer && VERSION=new FENCE=checkout ./ru
 tests. No new scoped lint, architecture and tsc passed. Next freeze
 this state for comparison, check clock correction during recovery
 and continue audio and mode lifecycle work.
+
+**07:07** Verified `3440751`. P1. An hour backward with a lost
+READY left an active barrier after 26 s. A clock step also blocked
+the next request or expired an in-flight completion. Use the local
+monotonic clock for recovery deadlines, request cooldowns, transfers
+and download exclusions. Keep wall time in wire metadata. Zero is
+a real start time. Move the old boundary tests to their new clock.
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-recovery.test.js -t 'clock adjustment'` control passed and three failures fixed.
+`taskset -c 3 npx vitest run --maxWorkers=1 tests/unit/{online-session-round-recovery,online-session-clock-adjustment,ffa-download-join,ffa-resync*,ffa-desync*,ffa-clock-warp-recovery,steam-networking-resync-request}.test.js` 182 passed.
+93-file multiplayer command 1,312 passed. No new scoped lint,
+architecture and tsc passed.
+v26 full suite completed 1,096.10 s, 32,287 passed, three skipped
+and one failure. My cloud preferences extraction moved a key list
+out of the file scanned by reduce-flashing.test.js. Verify the
+actual exported payload. v27 soak finished 590.5 s, 530 results
+agree, 152,253 attempts, 3,124/3,126 recoveries, no exhaustion or
+residual timers. Investigate the two interrupted transfers.
+`(cd ../scratch/soak28 && ./red.sh && ./replay.sh)` CPU 1 started 07:07.
+Next fix confirmed recovery starvation after a future input expires,
+verify the cloud export and investigate predicted locks after top-out.

@@ -1,5 +1,6 @@
 // @ts-check
 
+import { sessionTimeMs } from '../../network/session-time.js';
 import { computeFfaJoinSyncpoint } from './join-syncpoint.js';
 import { abortResyncTransfersForPeer } from './resync-coordinator.js';
 import { createFfaResyncContext } from './resync-context.js';
@@ -107,7 +108,7 @@ function isPlayerId(value) {
 /** @param {Record<string, any>} game */
 function now(game) {
     const value = game._resyncInputBarrierNow?.();
-    return isTimestamp(value) ? value : Date.now();
+    return isTimestamp(value) ? value : Math.floor(sessionTimeMs());
 }
 
 /** @param {Record<string, any>} game */

@@ -483,7 +483,7 @@ export function tickResyncTransfer(context, transfer) {
     }
 
     if (transfer.inFlight.size !== 0 || transfer.cursor < transfer.chunks.length) return;
-    if (!transfer.awaitingFinalSince) {
+    if (transfer.awaitingFinalSince == null) {
         transfer.awaitingFinalSince = now;
         return;
     }
@@ -1063,7 +1063,7 @@ export function getDownloadJoinBlockedPeers(state, {
     const currentTime = now();
     const blocked = new Set();
     state.downloadJoinPeers.forEach((download, steamId) => {
-        if (download?.startedAt && currentTime - download.startedAt > timeoutMs) {
+        if (download?.startedAt != null && currentTime - download.startedAt > timeoutMs) {
             state.downloadJoinPeers.delete(steamId);
             recordEvent('download_timeout', {
                 steamId,

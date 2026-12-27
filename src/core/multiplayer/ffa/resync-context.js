@@ -1,5 +1,6 @@
 // @ts-check
 
+import { sessionTimeMs } from '../../network/session-time.js';
 import { getBinaryDecoder } from '../../network/binary-encoding.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { hydrateBinarySnapshot } from '../../network/snapshot-contract.js';
@@ -17,7 +18,7 @@ import { validateFfaResyncSidecar } from './resync-sidecar.js';
 export function createFfaResyncContext(game) {
     return {
         state: game,
-        now: () => Date.now(),
+        now: sessionTimeMs,
         createTransferId: () => `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
         scheduleInterval: (callback, intervalMs) => setInterval(callback, intervalMs),
         clearInterval: (timer) => clearInterval(timer),

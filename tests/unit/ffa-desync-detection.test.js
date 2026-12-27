@@ -21,7 +21,6 @@ function makePeerStub(overrides = {}) {
         _desyncCheckEnabled: true,
         _peerLocalSimEnabled: true,
         _desyncCount: 0,
-        _lastResyncAt: 0,
         players: new Map([
             ['P1', {
                 gameState: {

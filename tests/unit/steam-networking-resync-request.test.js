@@ -26,7 +26,7 @@ afterEach(() => {
 
 describe('SteamNetworking resync request transport boundary', () => {
     it('sends and counts the first request even when the monotonic test clock is zero', () => {
-        vi.spyOn(Date, 'now').mockReturnValue(0);
+        vi.spyOn(performance, 'now').mockReturnValue(0);
         const network = makePeer();
 
         expect(network.requestResync(HOST_ID, 'sim_clock_warp')).toBe(true);
@@ -44,7 +44,7 @@ describe('SteamNetworking resync request transport boundary', () => {
     });
 
     it('suppresses and counts a duplicate inside the keyframe interval', () => {
-        const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+        const now = vi.spyOn(performance, 'now').mockReturnValue(0);
         const network = makePeer();
         expect(network.requestResync(HOST_ID, 'sim_clock_warp')).toBe(true);
 
@@ -58,7 +58,7 @@ describe('SteamNetworking resync request transport boundary', () => {
     });
 
     it('admits a request exactly at the keyframe-interval boundary', () => {
-        const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+        const now = vi.spyOn(performance, 'now').mockReturnValue(0);
         const network = makePeer();
         expect(network.requestResync(HOST_ID, 'sim_clock_warp')).toBe(true);
 
@@ -72,7 +72,7 @@ describe('SteamNetworking resync request transport boundary', () => {
     });
 
     it('fails closed for a host role, stale host ID, and self-targeting peer role', () => {
-        vi.spyOn(Date, 'now').mockReturnValue(0);
+        vi.spyOn(performance, 'now').mockReturnValue(0);
         const network = makePeer();
 
         expect(network.requestResync('OLD_HOST', 'sim_clock_warp')).toBe(false);

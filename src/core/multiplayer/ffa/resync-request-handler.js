@@ -1,5 +1,6 @@
 // @ts-check
 
+import { sessionTimeMs } from '../../network/session-time.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { JOIN_LIFECYCLE_STATES } from './join-lifecycle.js';
 import { prepareHostResyncBarrier } from './resync-input-barrier.js';
@@ -96,7 +97,7 @@ export function handleFfaResyncRequest(game, msg) {
         return true;
     }
 
-    const timestamp = Date.now();
+    const timestamp = sessionTimeMs();
     if (!(game.gamePhase === 'playing' && player?.isAlive === true)) {
         return handlePassiveResyncRequest(game, msg, timestamp);
     }

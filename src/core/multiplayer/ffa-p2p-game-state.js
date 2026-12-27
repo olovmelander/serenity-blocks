@@ -6,6 +6,7 @@
  * The host is authoritative (validates all moves, broadcasts state).
  */
 
+import { sessionTimeMs } from '../network/session-time.js';
 import { replaceActivePiece, retirePieceOwner } from '../active-piece.js';
 import { MessageTypes } from '../network/message-types.js';
 import {
@@ -2065,7 +2066,7 @@ export class FFAGameStateP2P {
             // PEER-OWNS-BOARD backstop: our board against the host's copy at the SAME piece
             // (ffa/peer-board-agreement.js). Three differing comparisons in a row + a 3s
             // rate limit → ONE clean forceLocal resync, not a continuous soft glitch.
-            checkPeerBoardAgreement(this, state, Date.now());
+            checkPeerBoardAgreement(this, state, sessionTimeMs());
         } else if (state.digest && this._lastHostDigest) {
             // Legacy path (peerLocalSim OFF): compare current local digest to host's previous.
             const expectedDigest = this._lastHostDigest;
@@ -2695,14 +2696,14 @@ export class FFAGameStateP2P {
 
     _getDownloadJoinBlockedPeers() {
         return getDownloadJoinBlockedPeers(this, {
-            now: () => Date.now(),
+            now: sessionTimeMs,
             recordEvent: (event, details) => this._recordNetEvent?.(event, details),
         });
     }
 
     _shouldDropLiveSnapshotDuringDownload(state, msg = {}) {
         return shouldDropLiveSnapshotDuringDownload(this, state, msg, {
-            now: () => Date.now(),
+            now: sessionTimeMs,
             recordEvent: (event, details) => this._recordNetEvent?.(event, details),
             onDownloadTimeout: (details) => this._transitionJoin(JOIN_EVENTS.DOWNLOAD_TIMED_OUT, details),
         });

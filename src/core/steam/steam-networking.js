@@ -7,6 +7,7 @@
  * Phase 5: Migrated from greenworks to steamworks.js (via Electron IPC)
  */
 
+import { sessionTimeMs } from '../network/session-time.js';
 import { SteamConfig } from './config.js';
 import { readFlag } from '../flags.js';
 import { LOBBY_TYPE_KEY, createdLobbyType } from '../multiplayer/lobby-type.js';
@@ -2187,7 +2188,7 @@ export class SteamNetworking {
             || hostSteamId !== this.hostSteamId
             || hostSteamId === this.steamId) return false;
 
-        const now = Date.now();
+        const now = sessionTimeMs();
         const last = this.lastResyncRequestAt.get(hostSteamId);
         if (last !== undefined && now - last < this.fullSnapshotIntervalMs) {
             this.packetStats.resyncRequestsSuppressed += 1;

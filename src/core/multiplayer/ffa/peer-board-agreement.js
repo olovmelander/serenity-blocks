@@ -167,7 +167,7 @@ export function checkPeerBoardAgreement(game, state, now) {
 
     game._desyncCount = (game._desyncCount || 0) + 1;
     if (game._desyncCount < PEER_DIVERGENCE_RUN) return verdict;
-    if (now - (game._lastResyncAt || 0) <= PEER_RESYNC_COOLDOWN_MS) return verdict;
+    if (game._lastResyncAt != null && now - game._lastResyncAt <= PEER_RESYNC_COOLDOWN_MS) return verdict;
     console.warn('⚠️ [peerLocalSim] divergence at the same piece '
         + `(score ${own?.score}/${hostView?.score}, lines ${own?.lines}/${hostView?.lines}) → resync`);
     game._lastResyncAt = now;

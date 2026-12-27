@@ -1,7 +1,9 @@
 import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import { cancelResyncInputBarriers } from '../../src/core/multiplayer/ffa/resync-input-barrier.js';
+import {
+    cancelResyncInputBarriers, RESYNC_INPUT_BARRIER_COMPLETION_TIMEOUT_MS,
+} from '../../src/core/multiplayer/ffa/resync-input-barrier.js';
 import { routeFfaResync } from '../../src/core/multiplayer/ffa/resync-request-handler.js';
 import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
@@ -450,5 +452,56 @@ describe('controls during an exact recovery', () => {
         expectRetired(peer);
         expect(peer.inputSequence).toBe(before);
         expect(peer.pendingInputs).toEqual([]);
+    });
+});
+
+describe('clock adjustment during recovery', () => {
+    const hour = 3600000;
+
+    it('releases input on time after a lost READY and an hour backward', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        const original = peer.network.sendP2PMessage.bind(peer.network);
+        const loss = vi.spyOn(peer.network, 'sendP2PMessage').mockImplementation((id, type, ...args) => (
+            type === MessageTypes.GAME_STATE_RESYNC_READY || original(id, type, ...args)
+        ));
+        expect(peer._requestResync()).toBe(true);
+        wire.drain();
+        peer._processPendingResyncInputBarrier();
+        expect(peer.resyncInputFrozen).toBe(true);
+        vi.setSystemTime(Date.now() - hour);
+        await driveSessionRecovery(vi, wire, host, peer, RESYNC_INPUT_BARRIER_COMPLETION_TIMEOUT_MS + 6000);
+        expectRetired(host);
+        expectRetired(peer);
+        loss.mockRestore();
+        expect(peer._requestResync()).toBe(true);
+        await driveSessionRecovery(vi, wire, host, peer);
+        expect(peer.lastAppliedResyncFence).not.toBeNull();
+        expectRetired(peer);
+    });
+
+    it.each([0, -hour, hour])('keeps a live transfer valid after a %i ms jump', async (jump) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        expect(peer._requestResync()).toBe(true);
+        // Deliver only the request and PREPARE. READY stays in flight.
+        for (const game of [host, peer]) {
+            const { endpoint, serialized } = wire.pending.shift();
+            expect(endpoint).toBe(game.network);
+            endpoint.handleMockP2PMessage(JSON.parse(serialized));
+        }
+        expect(peer.resyncInputFrozen).toBe(true);
+        vi.setSystemTime(Date.now() + jump);
+        await driveSessionRecovery(vi, wire, host, peer);
+        expectRetired(host);
+        expectRetired(peer);
+        expect(peer.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+        const first = peer.lastAppliedResyncFence;
+        expect(peer._requestResync()).toBe(true);
+        await driveSessionRecovery(vi, wire, host, peer);
+        expect(peer.lastAppliedResyncFence).not.toBe(first);
+        expectRetired(peer);
     });
 });

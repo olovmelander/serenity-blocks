@@ -96,7 +96,8 @@ function makeWireChunks(payload, resyncId = 'R1') {
 describe('FFA resync transfer characterization', () => {
     beforeEach(() => {
         vi.useFakeTimers();
-        vi.setSystemTime(1000);
+        // The coordinator's deadlines use elapsed time, independent of the wall clock.
+        vi.advanceTimersByTime(1000);
     });
 
     afterEach(() => {
@@ -141,16 +142,16 @@ describe('FFA resync transfer characterization', () => {
         expect(sentResyncChunks(state)).toHaveLength(1);
         expect(state.downloadJoinPeers.get('PEER')?.resyncId).toBe(transfer.resyncId);
 
-        vi.setSystemTime(1099);
+        vi.spyOn(performance, 'now').mockReturnValue(1099);
         state._tickResyncTransfer(transfer);
         expect(sentResyncChunks(state)).toHaveLength(1);
 
-        vi.setSystemTime(1100);
+        vi.spyOn(performance, 'now').mockReturnValue(1100);
         state._tickResyncTransfer(transfer);
         expect(sentResyncChunks(state)).toHaveLength(2);
         expect(transfer.retries.get(0)).toBe(2);
 
-        vi.setSystemTime(1200);
+        vi.spyOn(performance, 'now').mockReturnValue(1200);
         state._tickResyncTransfer(transfer);
 
         expect(sentResyncChunks(state)).toHaveLength(2);
@@ -205,15 +206,15 @@ describe('FFA resync transfer characterization', () => {
             data: { resyncId: transfer.resyncId, chunkIndex: 0, isFinal: false },
         });
 
-        vi.setSystemTime(1100);
+        vi.spyOn(performance, 'now').mockReturnValue(1100);
         state._tickResyncTransfer(transfer);
         expect(transfer.awaitingFinalSince).toBe(1100);
 
-        vi.setSystemTime(1299);
+        vi.spyOn(performance, 'now').mockReturnValue(1299);
         state._tickResyncTransfer(transfer);
         expect(state.resyncTransfers.has(transfer.resyncId)).toBe(true);
 
-        vi.setSystemTime(1300);
+        vi.spyOn(performance, 'now').mockReturnValue(1300);
         state._tickResyncTransfer(transfer);
 
         expect(transfer.timer).toBeNull();
@@ -693,7 +694,7 @@ describe('FFA resync transfer characterization', () => {
             },
         });
         const sendsAfterRejection = sentResyncChunks(state).length;
-        vi.setSystemTime(5000);
+        vi.spyOn(performance, 'now').mockReturnValue(5000);
 
         state._tickResyncTransfer(rejectedTransfer);
 
@@ -840,7 +841,7 @@ describe('FFA resync transfer characterization', () => {
             network: { fullSnapshotIntervalMs: 250, sendP2PMessage: vi.fn() },
         });
         const ask = (at) => {
-            vi.setSystemTime(at);
+            vi.spyOn(performance, 'now').mockReturnValue(at);
             state._handleResyncAck({ from: 'PEER', data: { requestResync: true } });
         };
 
@@ -868,7 +869,7 @@ describe('FFA resync transfer characterization', () => {
             network: { fullSnapshotIntervalMs: 250, sendP2PMessage: vi.fn() },
         });
         const ask = (at, from = 'PEER') => {
-            vi.setSystemTime(at);
+            vi.spyOn(performance, 'now').mockReturnValue(at);
             state._handleResyncAck({ from, data: { requestResync: true } });
         };
 
