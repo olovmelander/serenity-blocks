@@ -84,6 +84,39 @@ describe('Steam P2P polling ownership', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('ignores a pending read across leaving and rejoining the same lobby on the same poller', async () => {
+        const old = deferred();
+        const current = { steamId: 'current' };
+        const read = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValueOnce(current);
+        invoke.mockImplementation((channel) => (channel === 'steam:readP2PPacket' ? read() : Promise.resolve()));
+        network.currentLobbyId = 'lobby';
+        network.startP2PPolling();
+        await vi.advanceTimersByTimeAsync(16);
+        network.leaveLobby();
+        network.currentLobbyId = 'lobby';
+        old.resolve({ steamId: 'retired' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(network.handleP2PPacket).not.toHaveBeenCalled();
+        expect(read).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(16);
+        expect(network.handleP2PPacket).toHaveBeenCalledExactlyOnceWith(current, 0);
+        expect(vi.getTimerCount()).toBe(1);
+    });
+
+    it('leaves the next packet for the next poll if a handler retires the lobby', async () => {
+        const first = { steamId: 'first' };
+        const next = { steamId: 'next' };
+        const read = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(next);
+        invoke.mockImplementation((channel) => (channel === 'steam:readP2PPacket' ? read() : Promise.resolve()));
+        network.currentLobbyId = 'lobby';
+        network.handleP2PPacket.mockImplementationOnce(() => network.leaveLobby());
+        network.startP2PPolling();
+        await vi.advanceTimersByTimeAsync(16);
+        expect(network.handleP2PPacket).toHaveBeenCalledExactlyOnceWith(first, 0);
+        await vi.advanceTimersByTimeAsync(16);
+        expect(network.handleP2PPacket.mock.calls).toEqual([[first, 0], [next, 0]]);
+    });
+
     it('keeps a replacement drain locked when its old response finishes', async () => {
         const oldRead = deferred();
         const replacementRead = deferred();

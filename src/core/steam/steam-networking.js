@@ -149,7 +149,7 @@ export class SteamNetworking {
     constructor() {
         this.initialized = false;
         this.pollInterval = null;
-        /** @type {{ inFlight: boolean } | null} */
+        /** @type {{ inFlight: boolean, lobby: number } | null} */
         this.p2pPollingSession = null;
         this.steamId = null;
         this.playerName = null;
@@ -1108,7 +1108,7 @@ export class SteamNetworking {
     startP2PPolling() {
         if (this.mockMode || this.pollInterval) return;
 
-        const session = { inFlight: false };
+        const session = { inFlight: false, lobby: 0 };
         this.p2pPollingSession = session;
 
         // Poll for P2P packets at 60Hz via steamworks.js preload API.
@@ -1118,13 +1118,14 @@ export class SteamNetworking {
         this.pollInterval = setInterval(async () => {
             if (session.inFlight || this.p2pPollingSession !== session) return;
             session.inFlight = true;
+            const { lobby } = session;
             try {
                 let packet = await ipcRenderer.invoke('steam:readP2PPacket');
-                while (packet && this.p2pPollingSession === session) {
+                while (packet && this.p2pPollingSession === session && session.lobby === lobby) {
                     this.handleP2PPacket(packet, 0);
                     // A packet handler can retire or replace the online mode.
                     // Its former drain must not dispatch or read into that owner.
-                    if (this.p2pPollingSession !== session) return;
+                    if (this.p2pPollingSession !== session || session.lobby !== lobby) return;
                     packet = await ipcRenderer.invoke('steam:readP2PPacket');
                 }
             } catch (err) {
@@ -1911,6 +1912,9 @@ export class SteamNetworking {
     }
 
     _resetLobbySession() {
+        // The online screen can leave and rejoin the same lobby without
+        // replacing its poller. Retire only the outstanding read.
+        if (this.p2pPollingSession) this.p2pPollingSession.lobby++;
         this._hostSuspected = false;
         this._resetProtocolSession();
         this.connectedPeers.clear();
