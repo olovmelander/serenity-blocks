@@ -329,17 +329,20 @@ function occupiedCells(gameState) {
  * Whether a report fits the clears the host's copy of the attacker's board made this
  * round. The copy runs a little behind (it waits for the peer's inputs), so reports may
  * run ahead by a quarter plus ATTACK_LINES_AHEAD lines (two quads); a client reporting
- * clears its board never made gets no further. A perfect-clear bonus needs a copy that is
- * no fuller than the clear itself plus two pieces.
+ * clears its board never made gets no further. For an unconfirmed perfect clear the copy
+ * must be no fuller than the clear itself plus two pieces. A settled lock can already
+ * have received new garbage by the time the report arrives.
  * @param {any} game
  * @param {any} attacker
  * @param {SanitizedCascadeSummary} summary
+ * @param {SettledClear} [settled] the host's record for this exact placement
  */
-export function plausibleAttack(game, attacker, summary) {
+export function plausibleAttack(game, attacker, summary, settled) {
     const ledger = attackLedger(game, attacker.steamId);
     if (ledger.claimed + summary.totalLines > ledger.cleared * 1.25 + ATTACK_LINES_AHEAD) return false;
     ledger.claimed += summary.totalLines;
-    if (summary.sendForPerfectClear && occupiedCells(attacker.gameState) > summary.totalLines * COLS + 8) {
+    if (summary.sendForPerfectClear && !settled?.sendForPerfectClear
+        && occupiedCells(attacker.gameState) > summary.totalLines * COLS + 8) {
         summary.sendForPerfectClear = false;
     }
     return true;
@@ -401,11 +404,16 @@ export function handleFfaAttackRequest(game, msg) {
     // Both physics paths retire the footprint when finalizing the depth.
     const finishedEmpty = placement === board?.piecesPlaced && board?.isProcessingPhysics
         && !board.currentPiece && combo?.sourcePiece && combo.depth === 0 && combo.lockFootprint?.length === 0;
-    if (placement && (placement < board?.piecesPlaced || finishedEmpty)
-        && !awaitingReports(attacker, game.roundGeneration)?.some((clear) => clear.placement === placement)) {
-        return reject('unconfirmed_clear');
+    let settled;
+    if (placement && (placement < board?.piecesPlaced || finishedEmpty)) {
+        settled = awaitingReports(attacker, game.roundGeneration)?.find((clear) => clear.placement === placement);
+        if (!settled) return reject('unconfirmed_clear');
+        // The lock is genuine, but the predicted cascade may have ended
+        // a wave early or used a different hole. Keep only the peer's
+        // sanitized source metadata alongside the host's actual result.
+        Object.assign(sanitized.summary, settledSummary(settled), { comboStages: settled.complexity });
     }
-    if (!plausibleAttack(game, attacker, sanitized.summary)) return reject('implausible_attack');
+    if (!plausibleAttack(game, attacker, sanitized.summary, settled)) return reject('implausible_attack');
 
     if (!game._attackRequestBuckets) game._attackRequestBuckets = new Map();
     if (!consumeAttackRequestToken(game._attackRequestBuckets, attackerSteamId, game.simTick || 0)) {

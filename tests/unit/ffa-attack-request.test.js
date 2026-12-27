@@ -153,6 +153,44 @@ describe('consumeAttackRequestToken', () => {
 });
 
 describe('handleFfaAttackRequest', () => {
+    it('keeps a confirmed perfect clear even if incoming garbage has since filled the board', () => {
+        const game = makeHost();
+        const player = game.players.get('PEER');
+        player.gameState.piecesPlaced = 5;
+        const actual = physicsSummary({ totalLines: 2, depth: 2, sendForPerfectClear: true });
+        noteCopyClear(game, 'PEER', actual);
+        player.gameState.piecesPlaced = 6;
+        player.gameState.boardGrid = Array.from({ length: MAX_ROWS }, (_, y) => (
+            Array.from({ length: COLS }, (__, x) => (y >= MAX_ROWS - 4 && x > 0 ? { type: 'GARBAGE' } : null))
+        ));
+        expect(handleFfaAttackRequest(game, request(actual, { placement: 5 }))).toBe(true);
+        const [, summary] = game.attackRouter.routeAttack.mock.calls[0];
+        expect(calculateGarbage(summary)).toEqual(calculateGarbage(actual));
+    });
+
+    it.each([
+        ['extra wave', { depth: 1, totalLines: 1 }, { depth: 2, totalLines: 2, complexity: 2 }],
+        ['missed wave', { complexity: 2 }, { depth: 1, totalLines: 1 }],
+        ['wrong holes', {}, { holeMask: [[9], [2], [4], [6]] }],
+        ['false perfect clear', {}, { sendForPerfectClear: true }],
+        ['missed perfect clear', { sendForPerfectClear: true }, {}],
+    ])('uses the settled attack for a delayed report (%s)', (_, observed, predicted) => {
+        const game = makeHost();
+        const player = game.players.get('PEER');
+        const actual = physicsSummary(observed);
+        player.gameState.piecesPlaced = 22;
+        noteCopyClear(game, 'PEER', actual);
+        player.gameState.piecesPlaced = 23;
+        const report = request(physicsSummary(predicted), { placement: 22 });
+        expect(handleFfaAttackRequest(game, report)).toBe(true);
+        expect(handleFfaAttackRequest(game, report)).toBe(false);
+        expect(game.attackRouter.routeAttack).toHaveBeenCalledTimes(1);
+        const [, summary] = game.attackRouter.routeAttack.mock.calls[0];
+        expect(calculateGarbage(summary)).toEqual(calculateGarbage(actual));
+        expect(game._attackLedgers.get('PEER').claimed).toBe(actual.depth);
+        expect(awaitingReports(player, 3)).toBeUndefined();
+    });
+
     it.each([
         ['same lock', () => {}, 1],
         ['new lock', (player) => { player.gameState.comboState = {}; }, 0],
