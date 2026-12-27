@@ -2332,3 +2332,51 @@ test again ended without any particles, trail or redraw work.
   current. Retrying as kit8. Next finish full run, verify hashes then
   transfer and recheck timingFrames, liveTiming, lateRevive and clockGoal
   in that order. Investigating board fallback and hot potato clocks.
+
+**20:24** Confirmed db82e2d and 908a8ee, working tree still clean and
+source frozen for suite2G. hashSuiteG queued to verify the original file
+manifest even if one failure remains. kit8Checks passed package checksums,
+setup, 10,000 Stillfall restarts, exact lift ordering and all 12 clock runs.
+
+- clockGoal passed raceGoal (17/20/84/17 as above) and wireGoal (42
+  matches, 186 agreed results, same row and ack differences). longV in
+  progress. For all following candidates the base is the preceding one,
+  including the earlier four candidates identified at 20:12.
+- frameClock, fallback sends with RAF stopped and legacy local lock holds.
+  Four ±1h failures reproduced. First fixture tried to lower a predicted
+  score, corrected to use a higher host value so the test isolates the
+  250 ms hold. All 175 checks passed.
+- potatoTick, five failures. The host could give a player the potato
+  immediately or stall. A tick could also charge the next turn for time
+  before the previous pass. Monotonic timer, keep fractional remainder
+  out of the packet, same 2s wait. Fixed and variable timing, 296 passed.
+- hudClock, peer painted the older grid after receiving both snapshots.
+  The two standings writers also stopped refreshing or ran too often
+  and network stats reported an impossible arrival rate. Five cases
+  reproduced. 161 passed. Two test formatting findings corrected and
+  22 focused passes. localClock, a 45s match read 0 or 3,645s and a
+  knocked-out seat could miss the 1s boundary. Four failures then 229
+  passes, no new lint issues. shiftPrior control with negative host
+  jump passed both rounds and 6/6 boards in a browser. This scenario
+  alone does not establish a fix. Independent standings check queued.
+- loadClock. P0 shared loading cover could hold input for an hour when
+  wall time moved back 1h. Also affected Local Versus and Odyssey
+  pre-reveal waits. Reproduced 4 failures, 2 controls, then all six
+  passed with page elapsed time including zero. Initial test needed the
+  standard board-juice mock for the @utils alias. Related checks running.
+
+Production compare for 9950a30 vs 908a8ee, same conditions as 19:02 but
+12s warm-up, ABBA prodSix then BAAB prodSeven, CPUs 0,4 concurrent with
+full suite. All 144 input observations and signatures agree. Every range
+overlapped. FPS 53.629 → 53.801 (+0.32%), lows 6.952/3.536 → 7.685/3.687
+(+10.55/+4.26%). Frame ms p50/95/99 16.7/25.85/63.1 → 16.7/27.55/67.2
+(0/+6.58/+6.50%). Over 50 ms 29.5 → 36.5 (+23.73%). Key-to-draw p95
+64.55 → 72.7 ms (+12.63%). CPU task time 9,320 → 8,204 ms (−11.98%).
+End PSS 580 → 578.5 MiB. No reliable speedup. Repeat with
+`WARM=12 CPUS=0,4 bash game-browser/pairs.sh prodSix control current`
+and `WARM=12 CPUS=0,4 REVERSE=1 bash game-browser/pairs.sh prodSeven control current`
+then `cd game-browser/browser && python3 compare.py prodSix prodSeven`.
+
+Next integrate the nine isolated changes in order, one local checkpoint
+per passing set. Recheck all multiplayer and build checks on the final tree.
+Regenerate the QA implementation index and kit after the last code commit.
