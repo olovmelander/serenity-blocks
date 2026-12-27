@@ -2290,3 +2290,45 @@ synchronously and when access to a pad was denied. 256 restarts took
 and left none. 10,000 restarts 20,000 reads, one loop, zero after exit.
 Next finish Stillfall checks and transfer. Then freeze for full tests,
 production verification, load and impaired-link follow-ups and QA packaging.
+
+**20:12** Verified c907752 and code 908a8ee. Stillfall restart had
+a second poll queued after the puzzle changed under the first callback.
+Two regressions, 91 related tests, typecheck, fitness and lint comparison
+(13 unchanged). 828 in the earlier trial exposed one new long line in
+lint, corrected. Reproduce in QA with
+`node controls-verify/puzzle.mjs ../current fixed 10000`. Confirmed one
+poll at peak and none after leaving. Clean index and working tree before
+this update. Production scratch build and artifact and IP checks passed
+on 908a8ee, using file traversal in the scratch tree. The idle pointer
+test again ended without any particles, trail or redraw work.
+
+- hbReplayLong, LOAD_STALL_MS=37000, three games on the same connection,
+  8/8 boards and 16 remote paints including watcher, no validation errors.
+  `BRIEF=1 node pairs.cjs da seatsWire newGuard` on 7fb8448, eight seeds
+  and 144 matches, all 720 results agree. Active frozen player ms 1,166,608
+  to 818,304, 2,396 to 1,664 repairs. 1,869 late lifts vs 1,764 in
+  seatsWire. Adaptive bot paths differ, full board parity remains open.
+- suite2G on frozen 908a8ee from 19:57:16 still running. Rainbow Terraces
+  512² bake missed 300 ms under load (415 ms whole test). Three fresh
+  single-worker repeats of that file in loadStable passed all 33 each,
+  bake tests 58/69/83 ms. Leave threshold intact. prodFour/Five
+  comparison rejected, first key landed on J in two runs and I in six.
+  Retrying both orders with 12s warm-up.
+- Isolated branches of the experiment only, not yet in Git. Signed one-hour
+  corrections during play reproduced snapshot starvation, false departures,
+  no elections and early and late respawns. timingFrames 6 failures now pass
+  (25 focused, 488 related), liveTiming 4 fixed (887 related), lateRevive
+  2 fixed (423 related). `bash edge/clock-stream.sh shifted current 2`,
+  seeds 517564 and 8088, two wire versions, 600 updates per case. Control
+  lost freshness in 8/12 cases, 4,112 stale of 14,400 observations. liveTiming
+  all current. First harness counted the initial spawn as a drop, corrected
+  to check 7 pieces, 24 settled cells and exact grids. raceElapsed passed
+  17 offsets, 20 partitions, 84 v2 and 17 regressions. wireElapsed 42 games
+  with 28 rematches, 186/186 outcomes, 41 row and 21 ack differences.
+- clockGoal fixed six timed victory and snapshot failures. 816 related
+  passes, then 9 focused with the added delayed repair and promoted-host
+  rematch tests, typecheck, fitness and lint. Race, wire and extended
+  checks queued. Kit7 failed assembly because puzzle.mjs already accepts
+  current. Retrying as kit8. Next finish full run, verify hashes then
+  transfer and recheck timingFrames, liveTiming, lateRevive and clockGoal
+  in that order. Investigating board fallback and hot potato clocks.
