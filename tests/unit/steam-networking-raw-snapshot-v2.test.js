@@ -152,11 +152,30 @@ describe('SteamNetworking protocol-v2 raw snapshot lane', () => {
         vi.restoreAllMocks();
     });
 
+    it.each([PROTOCOL_V1, PROTOCOL_V2])('keeps keyframes on cadence across clock jumps on %s', (version) => {
+        vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+        const host = makeHost(HOST_ID, version);
+        const send = (tick) => host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, makeSnapshot({ tick }));
+        send(10);
+        vi.mocked(Date.now).mockReturnValue(3601000);
+        vi.advanceTimersByTime(249);
+        send(11);
+        expect(host.lastKeyframeSnapshot.tick).toBe(10);
+        vi.mocked(Date.now).mockReturnValue(900);
+        vi.advanceTimersByTime(1);
+        send(12);
+        expect(host.lastKeyframeSnapshot.tick).toBe(12);
+        expect(host.packetStats.keyframesSent).toBe(2);
+        expect(host.packetStats.deltasSent).toBe(1);
+    });
+
     it.each([PROTOCOL_V1, PROTOCOL_V2])('drops a queued delta superseded by a keyframe on %s', (version) => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         const host = makeHost(HOST_ID, version);
+        const clock = vi.spyOn(performance, 'now');
         const send = (tick, time) => {
             vi.mocked(Date.now).mockReturnValue(time);
+            clock.mockReturnValue(time);
             host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, makeSnapshot({ tick }));
         };
         send(10, 1000);

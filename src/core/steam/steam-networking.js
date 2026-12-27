@@ -929,7 +929,7 @@ export class SteamNetworking {
                 // DELTA ENCODING OPTIMIZATION
                 let binaryBuffer;
                 let usedDelta = false;
-                const now = Date.now();
+                const now = sessionTimeMs();
                 const forceFullSnapshot = now - this.lastFullSnapshotAt >= this.fullSnapshotIntervalMs;
 
                 if (this.lastKeyframeSnapshot && !forceFullSnapshot) {
@@ -2305,10 +2305,10 @@ export class SteamNetworking {
      * - Restore to 30Hz when queue stabilizes
      */
     _queueSnapshot(steamId, messageType, data, options = {}) {
-        const now = Date.now();
+        const now = sessionTimeMs();
         const state = this.outgoingSnapshotState.get(steamId) || {
             pending: null,
-            lastSendAt: 0,
+            lastSendAt: -Infinity,
             minInterval: 1000 / 30, // Start at 30Hz
             dropCount: 0,
             windowStart: now,
@@ -2360,7 +2360,7 @@ export class SteamNetworking {
                                 ...state.pending.options,
                             },
                         );
-                        state.lastSendAt = Date.now();
+                        state.lastSendAt = sessionTimeMs();
                         state.totalSent++;
                         state.sentThisWindow = (state.sentThisWindow || 0) + 1;
                         state.pending = null;
@@ -2556,7 +2556,7 @@ export class SteamNetworking {
         if (!fromSteamId) return true; // nobody to budget (Steam always names one): the role checks refuse it
         const now = Date.now();
         const maxBytes = this.isHost ? MAX_PEER_PACKET_BYTES : MAX_HOST_PACKET_BYTES;
-        if (!this.peerIntake.admit(fromSteamId, now, bytes, maxBytes)) {
+        if (!this.peerIntake.admit(fromSteamId, sessionTimeMs(), bytes, maxBytes)) {
             this.packetStats.intakeDrops += 1;
             return false;
         }

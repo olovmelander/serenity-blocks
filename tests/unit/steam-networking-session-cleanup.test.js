@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { MessageTypes } from '../../src/core/network/message-types.js';
+import { INTAKE_BURST, INTAKE_PER_SECOND } from '../../src/core/network/peer-intake.js';
 
 let network;
 let invoke;
@@ -29,6 +30,35 @@ afterEach(() => {
 });
 
 describe('Steam snapshot queue ownership', () => {
+    it.each([-3600000, 3600000])('preserves the packet budget after a clock correction of %i ms', (jump) => {
+        for (let i = 0; i < INTAKE_BURST; i++) expect(network._admitPacket('P1', 32)).toBe(true);
+        expect(network._admitPacket('P1', 32)).toBe(false);
+        vi.setSystemTime(Date.now() + jump);
+        expect(network._admitPacket('P1', 32)).toBe(false);
+        vi.advanceTimersByTime(1000 / INTAKE_PER_SECOND);
+        expect(network._admitPacket('P1', 32)).toBe(true);
+        expect(network._admitPacket('P1', 32)).toBe(false);
+        expect(network._admitPacket('P2', 32)).toBe(true);
+    });
+
+    it.each([-3600000, 3600000])('sends the newest pending board on time after a clock jump of %i ms', (jump) => {
+        network._sendMessage = vi.fn();
+        const send = (tick) => network._queueSnapshot('P1', MessageTypes.GAME_STATE_FULL, { tick });
+        send(100);
+        expect(network._sendMessage).toHaveBeenCalledOnce();
+        vi.setSystemTime(Date.now() + jump);
+        send(101);
+        send(102);
+        vi.advanceTimersByTime(30);
+        expect(network._sendMessage).toHaveBeenCalledOnce();
+        vi.advanceTimersByTime(5);
+        expect(network._sendMessage.mock.calls.map((call) => call[2].tick)).toEqual([100, 102]);
+        send(103);
+        expect(vi.getTimerCount()).toBe(1);
+        vi.advanceTimersByTime(35);
+        expect(network._sendMessage.mock.calls.map((call) => call[2].tick)).toEqual([100, 102, 103]);
+    });
+
     it('never sends a retired delta into a new session with the same peer', () => {
         network._sendMessage = vi.fn();
         const type = MessageTypes.GAME_STATE_FULL;
