@@ -1,0 +1,119 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import {
+    afterEach, describe, expect, it, vi,
+} from 'vitest';
+import { observePeerRecovery } from '../../scripts/mp-soak-recovery.mjs';
+
+function runReport(results, logs = [], options = {}) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'mp-soak-'));
+    try {
+        writeFileSync(path.join(dir, 'raw.json'), JSON.stringify({
+            players: 2, seconds: 5, startupMs: 2000, results, logs, ...options,
+        }));
+        return spawnSync(process.execPath, ['scripts/mp-soak.mjs', `--report=${dir}`], {
+            encoding: 'utf8',
+        });
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+describe('multiplayer soak reports', () => {
+    const host = {
+        tag: 'host', local: 'H', phase: 'playing', frames: 30, own: [[1, '0:0']],
+    };
+    const peer = { ...host, tag: 'p1', local: 'P1' };
+
+    it('can still read a complete older recording without a browser', () => {
+        const run = runReport([host, peer]);
+        expect(run.status).toBe(0);
+        expect(run.stdout).toContain('host -> p1');
+    });
+
+    it('checks the requested seed even when it is zero', () => {
+        const run = runReport([host, peer], [], { seed: 0, ids: [{ seed: 0 }, { seed: 1 }] });
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain('initial seed mismatch');
+    });
+
+    it('requires an observed completion when the run requests live resync', () => {
+        const run = runReport([host, peer], [], { probeResync: true });
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain('p1 did not complete a live resync');
+    });
+
+    it('counts completed long freezes separately from an interrupted transfer', () => {
+        const recovery = {
+            completed: [{ ms: 1000, wait: 12 }, { ms: 999, wait: 15 }],
+            cancelled: [{ ms: 2000 }],
+            partial: 1,
+            pendingMs: 3600,
+        };
+        const run = runReport([host, { ...peer, recovery }], [], {
+            seed: 0, ids: [{ seed: 0 }, { seed: 0 }], suspendTheme: true, probeResync: true,
+        });
+        expect(run.status).toBe(0);
+        expect(run.stdout).toContain('Theme suspended');
+        expect(run.stdout).toContain('max=1000 >=1s=1 cancelled=1 partial=1 pendingMs=3600');
+        expect(run.stdout).toContain('before READY n=2');
+    });
+
+    it.each([
+        ['missing page', [host]],
+        ['failed join', [host, { tag: 'p1', joinFailed: true }]],
+        ['still in lobby', [host, { ...peer, phase: 'lobby' }]],
+        ['duplicate identity', [host, { ...peer, local: 'H' }]],
+        ['empty board trace', [host, { ...peer, own: [] }]],
+        ['no frames', [host, { ...peer, frames: 0 }]],
+        ['page exception', [host, peer], [{ tag: 'p1', kind: 'pageerror', text: 'lost connection' }]],
+    ])('fails an incomplete run with %s and retains the diagnostics', (_, results, logs) => {
+        const run = runReport(results, logs);
+        expect(run.stdout).toContain('players=2');
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain('Invalid multiplayer soak');
+    });
+});
+
+describe('resync input timing', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
+
+    it('uses the first READY, matches the request and separates incomplete observations', () => {
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const record = vi.fn(function recordEvent() { return this; });
+        const game = { _recordNetEvent: record, peerResyncInputBarrier: { requestId: 'old' } };
+        const probe = {};
+        vi.stubGlobal('window', { __getFfa: () => game, __mpSoak: probe });
+        observePeerRecovery();
+        const emit = (t, type, requestId, role = 'peer') => {
+            now = t;
+            const event = `resync_input_${type}`;
+            const data = { requestId, role };
+            expect(game._recordNetEvent(event, data)).toBe(game);
+            expect(record).toHaveBeenLastCalledWith(event, data);
+        };
+        emit(0, 'completed', 'old');
+        emit(0, 'frozen', 'first');
+        emit(20, 'ready', 'first');
+        emit(200, 'completed', 'unrelated');
+        emit(510, 'ready', 'first');
+        emit(1000, 'completed', 'first');
+        emit(2000, 'frozen', 'second');
+        emit(2200, 'barrier_cancelled', 'second', 'host');
+        emit(2400, 'barrier_cancelled', 'second');
+        emit(3000, 'frozen', 'last');
+        now = 3050;
+        const recovery = probe.recovery();
+        expect(recovery.completed).toEqual([{ ms: 1000, wait: 20 }]);
+        expect(recovery.cancelled).toMatchObject([{ ms: 400 }]);
+        expect(recovery.partial).toBe(1);
+        expect(recovery.pendingMs).toBe(50);
+        expect(record).toHaveBeenCalledTimes(10);
+    });
+});

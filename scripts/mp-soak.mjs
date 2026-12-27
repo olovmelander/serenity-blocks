@@ -9,6 +9,11 @@
 // harness: netImpair=lossy|badwifi|burst|1, netDelay=a-b, netLoss=…; see
 // src/core/network/network-impairment.js), --extra (more URL query, e.g. flags),
 // --base (dev server URL), --chrome (a Chromium binary when Playwright's own is missing).
+// --seed sets the first piece stream and each bot's action stream. Use netSeed
+// in --impair for link randomness. Real frame and delivery times still vary.
+// --suspendTheme isolates board and network work on software-only machines.
+// A suspended run cannot measure full-game rendering performance.
+// --probeResync requests one live recovery per peer after the key checks.
 //
 // Per window it records the own board's changes, every opponent board it displays, 16 probe
 // key presses (applied inside the keydown event or not), frame times, long tasks, packet
@@ -23,6 +28,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { observePeerRecovery } from './mp-soak-recovery.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).filter((arg) => arg.startsWith('--')).map((arg) => {
     const [key, ...value] = arg.slice(2).split('=');
@@ -31,7 +37,7 @@ const args = Object.fromEntries(process.argv.slice(2).filter((arg) => arg.starts
 
 async function loadPlaywright() {
     try {
-        return await import('playwright');
+        return createRequire(import.meta.url)('playwright');
     } catch {
         const root = execSync('npm root -g', { encoding: 'utf8' }).trim();
         return createRequire(path.join(root, '/'))('playwright');
@@ -73,7 +79,7 @@ function instrumentPage() {
         const sig = signature(gs?.boardGrid || gs?.grid);
         if (sig && sig !== lastOwn) {
             lastOwn = sig;
-            M.own.push([Date.now(), sig]);
+            M.own.push([performance.timeOrigin + performance.now(), sig]);
         }
         if (M.pendingKey) {
             const x = gs?.currentPiece?.x;
@@ -93,8 +99,8 @@ function instrumentPage() {
         const owm = window.__getMode?.()?.opponentWatchManager;
         if (!owm || owm.__mpSoakWrapped) return;
         const original = owm.updateFromState.bind(owm);
-        owm.updateFromState = (states) => {
-            const now = Date.now();
+        owm.updateFromState = (states, ...options) => {
+            const now = performance.timeOrigin + performance.now();
             for (const state of states || []) {
                 const id = String(state?.id ?? state?.steamId);
                 const sig = signature(state?.grid || state?.gameState?.boardGrid);
@@ -103,7 +109,7 @@ function instrumentPage() {
                     (M.seen[id] = M.seen[id] || []).push([now, sig]);
                 }
             }
-            return original(states);
+            return original(states, ...options);
         };
         owm.__mpSoakWrapped = true;
     };
@@ -144,6 +150,8 @@ function instrumentPage() {
     // Probe: was a left/right press applied inside its own keydown event?
     document.addEventListener('keydown', (event) => {
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            // Count a superseded probe as missed.
+            if (M.pendingKey) M.lat.push(-1);
             M.pendingKey = { t: performance.now(), x0: ffa.getLocalPlayer?.()?.gameState?.currentPiece?.x };
         }
     }, true);
@@ -152,17 +160,19 @@ function instrumentPage() {
             M.sync.push(ffa.getLocalPlayer?.()?.gameState?.currentPiece?.x !== M.pendingKey.x0);
         }
     }, false);
-    return { local, players: [...ffa.players.keys()] };
+    return { local, players: [...ffa.players.keys()], seed: ffa.sharedSeed };
 }
 
-function startBot() {
+async function startBot(seed) {
+    const helpers = new URL('/src/utils/helpers.js', window.location.href);
+    const random = seed == null ? Math.random : (await import(helpers.href)).seededRandom(seed);
     let n = 0;
     window.__mpSoakBot = setInterval(() => {
         n++;
-        const r = Math.random();
+        const r = random();
         try {
             if (n % 6 === 0) window.hardDrop?.();
-            else if (r < 0.45) window.move?.(Math.random() < 0.5 ? -1 : 1);
+            else if (r < 0.45) window.move?.(random() < 0.5 ? -1 : 1);
             else if (r < 0.7) window.rotate?.('right');
             else window.softDrop?.();
         } catch { /* the board may be between rounds */ }
@@ -181,6 +191,7 @@ function collectPage() {
         seen: M.seen,
         lat: M.lat,
         sync: M.sync,
+        recovery: M.recovery(),
         longTasks: M.longTasks,
         valFails: M.valFails,
         frames: M.frames,
@@ -195,11 +206,6 @@ function collectPage() {
 // Run
 // ---------------------------------------------------------------------------------------
 async function run() {
-    const out = String(args.out || path.join('artifacts', 'mp-soak', 'run'));
-    const players = Math.max(2, Math.min(8, Number(args.players || 2)));
-    const seconds = Number(args.seconds || 45);
-    const base = String(args.base || 'http://localhost:5173');
-    const query = (s) => (typeof s === 'string' && s ? `&${s}` : '');
     const { chromium } = await loadPlaywright();
     const launch = {
         args: [
@@ -210,10 +216,32 @@ async function run() {
     };
     if (args.chrome) launch.executablePath = String(args.chrome);
     const browser = await chromium.launch(launch);
+    try {
+        await runMatch(browser);
+    } finally {
+        await browser.close();
+    }
+}
+
+async function runMatch(browser) {
+    const out = String(args.out || path.join('artifacts', 'mp-soak', 'run'));
+    const players = Number(args.players || 2);
+    const seconds = Number(args.seconds || 45);
+    if (!Number.isInteger(players) || players < 2 || players > 8) throw new Error('--players must be 2–8');
+    if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('--seconds must be positive');
+    const seed = args.seed === undefined ? null : Number(args.seed);
+    const suspendTheme = args.suspendTheme === true;
+    const probeResync = args.probeResync === true;
+    if (seed !== null && (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xFFFFFFFF || args.seed === true)) {
+        throw new Error('--seed requires an unsigned 32-bit integer');
+    }
+    const base = String(args.base || 'http://localhost:5173');
+    const query = (s) => (typeof s === 'string' && s ? `&${s}` : '');
+    const wait = { timeout: 60000, polling: 150 };
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
     const pages = [];
     const logs = [];
-    const open = async (role, index) => {
+    const open = async (index) => {
         const page = await context.newPage();
         const tag = index === 0 ? 'host' : `p${index}`;
         page.on('pageerror', (error) => logs.push({ tag, kind: 'pageerror', text: error.message.slice(0, 300) }));
@@ -226,64 +254,112 @@ async function run() {
                 logs.push({ tag, kind: 'console', text: text.slice(0, 240) });
             }
         });
-        await page.goto(`${base}/?skipIntro=1${role ? `&localMp=${role}` : ''}${query(args.impair)}${query(args.extra)}`,
-            { waitUntil: 'domcontentloaded' });
-        pages.push({ page, tag });
-        return page;
+        await page.goto(
+            `${base}/?skipIntro=1${query(args.impair)}${query(args.extra)}`,
+            { waitUntil: 'domcontentloaded' },
+        );
+        await page.waitForFunction(() => typeof window.localMpHost === 'function'
+            && typeof window.localMpJoin === 'function', null, wait);
+        if (suspendTheme) {
+            await page.evaluate(() => {
+                // This opt-in diagnostic applies from the waiting room onward.
+                window.themeManager.suspendThemes();
+                window.themeManager.resumeThemes = async () => {};
+            });
+        }
+        pages.push({ page, tag, index });
     };
 
-    const host = await open('', 0);
-    await host.waitForTimeout(6000);
-    await host.evaluate((n) => window.localMpHost({ autoStart: false, maxPlayers: n }), players);
-    await host.waitForTimeout(1500);
-    for (let i = 1; i < players; i++) {
-        await open('join', i);
-        await host.waitForTimeout(2500);
-    }
-    for (let i = 0; i < 60; i++) {
-        if ((await host.evaluate(() => window.__getFfa?.()?.players?.size || 0)) >= players) break;
-        await host.waitForTimeout(1000);
-    }
-    const startedAt = Date.now();
+    // Load every client before opening a lobby so later boots do not
+    // consume an earlier player's handshake or heartbeat window.
+    const inOrder = (list, action) => list.reduce((prev, item) => prev.then(() => action(item)), Promise.resolve());
+    await inOrder(Array.from({ length: players }, (_, i) => i), open);
+    const { page: host } = pages[0];
+    const lobby = await host.evaluate((n) => window.localMpHost({ autoStart: false, maxPlayers: n }), players);
+    if (!lobby) throw new Error('Host failed to create a mock lobby');
+    await inOrder(pages.slice(1), async ({ page: peer, tag }) => {
+        if (await peer.evaluate(() => window.localMpJoin()) !== lobby) {
+            throw new Error(`${tag} failed to join the host lobby`);
+        }
+    });
+    const waitForPages = (phase, condition) => Promise.all(pages.map(async ({ page, tag }) => {
+        try {
+            await page.waitForFunction(condition, players, wait);
+        } catch (error) {
+            throw new Error(`${tag} did not reach ${phase}`, { cause: error });
+        }
+    }));
+    await waitForPages('the full lobby roster', (n) => window.__getFfa()?.players?.size === n);
+    const startedAt = performance.now();
     await host.evaluate(() => {
         const mode = window.__getMode();
         const config = mode.ffaGameState.matchConfig;
         config.endCondition = 'frags';
         config.endConditionValue = 99; // rounds end, the match does not
-        mode.ffaGameState?.setReady?.(true);
     });
-    for (const { page, tag } of pages) {
-        if (tag !== 'host') await page.evaluate(() => window.__getFfa?.()?.setReady?.(true)).catch(() => {});
-    }
-    await host.waitForTimeout(1000);
-    await host.evaluate(() => window.__getMode().lobbyWaitingRoom?.startMatch?.());
-    for (let i = 0; i < 60; i++) {
-        const phases = await Promise.all(pages.map(({ page }) => page.evaluate(() => window.__getFfa?.()?.gamePhase || null).catch(() => null)));
-        if (phases.every((phase) => phase === 'playing')) break;
-        await host.waitForTimeout(500);
-    }
-    const startupMs = Date.now() - startedAt;
+    // localMpJoin readies each peer. Sending a second READY here could mask
+    // a lost action or arrive with the waiting room's nonce after GO.
+    await host.evaluate(() => window.__getFfa().setReady(true));
+    await host.waitForFunction(() => window.__getFfa().allPlayersReady(), null, wait);
+    await host.evaluate((firstSeed) => {
+        const game = window.__getFfa();
+        const start = game.startMatch;
+        if (firstSeed !== null) game.startMatch = () => start.call(game, firstSeed);
+        try {
+            window.__getMode().lobbyWaitingRoom.startMatch();
+        } finally {
+            game.startMatch = start;
+        }
+    }, seed);
+    await waitForPages('active play', () => window.__getFfa()?.gamePhase === 'playing');
+    const startupMs = Math.round(performance.now() - startedAt);
     await host.waitForTimeout(1500);
 
-    const ids = [];
-    for (const { page, tag } of pages) ids.push({ tag, ...(await page.evaluate(instrumentPage).catch((e) => ({ error: e.message }))) });
+    const samplePages = (measure) => Promise.all(pages.map(async ({ page, tag }) => ({
+        tag, ...(await page.evaluate(measure).catch((e) => ({ error: e.message }))),
+    })));
+    const ids = await samplePages(instrumentPage);
     const live = pages.filter((_, i) => !ids[i].joinFailed && !ids[i].error);
-    for (let k = 0; k < 16; k++) {
-        for (const { page } of live) await page.keyboard.press(k % 2 ? 'ArrowLeft' : 'ArrowRight');
+    await Promise.all(live.map(({ page }) => page.evaluate(observePeerRecovery)));
+    const keys = Array.from({ length: 16 }, (_, i) => (i % 2 ? 'ArrowLeft' : 'ArrowRight'));
+    await inOrder(keys, async (key) => {
+        await Promise.all(live.map(({ page }) => page.keyboard.press(key)));
         await host.waitForTimeout(260);
+    });
+    if (probeResync) {
+        await Promise.all(live.filter(({ index }) => index > 0).map(async ({ page, tag }) => {
+            const before = await page.evaluate(() => {
+                const count = window.__mpSoak.recovery().completed.length;
+                return window.__getFfa()._requestResync() ? count : null;
+            });
+            if (before === null) throw new Error(`${tag} could not request a live resync`);
+            await page.waitForFunction(
+                (n) => window.__mpSoak.recovery().completed.length > n,
+                before,
+                { timeout: 30000, polling: 100 },
+            );
+        }));
     }
-    for (const { page } of live) await page.evaluate(startBot);
+    await Promise.all(live.map(({ page, index }) => page.evaluate(startBot, seed === null ? null : seed + index)));
     await host.waitForTimeout(seconds * 1000);
-    for (const { page } of live) await page.evaluate(() => clearInterval(window.__mpSoakBot)).catch(() => {});
+    await Promise.all(live.map(({ page }) => page.evaluate(() => clearInterval(window.__mpSoakBot))));
     await host.waitForTimeout(1500);
 
-    const results = [];
-    for (const { page, tag } of pages) results.push({ tag, ...(await page.evaluate(collectPage).catch((e) => ({ error: e.message }))) });
+    const results = await samplePages(collectPage);
     fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(path.join(out, 'raw.json'), JSON.stringify({
-        players, seconds, impair: query(args.impair).slice(1), extra: query(args.extra).slice(1), startupMs, ids, results, logs,
+        players,
+        seconds,
+        seed,
+        suspendTheme,
+        probeResync,
+        impair: query(args.impair).slice(1),
+        extra: query(args.extra).slice(1),
+        startupMs,
+        ids,
+        results,
+        logs,
     }));
-    await browser.close();
     console.log(`wrote ${path.join(out, 'raw.json')} (startup ${startupMs} ms)`);
     report(out);
 }
@@ -299,20 +375,44 @@ function report(dir) {
         return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(p * (sorted.length - 1)))]);
     };
     const fmt = (values) => (values.length
-        ? `n=${values.length} p50=${pct(values, 0.5)} p90=${pct(values, 0.9)} p99=${pct(values, 0.99)} max=${Math.round(Math.max(...values))}`
+        ? `n=${values.length} p50=${pct(values, 0.5)} p90=${pct(values, 0.9)}`
+            + ` p99=${pct(values, 0.99)} max=${Math.round(Math.max(...values))}`
         : 'n=0');
     const results = raw.results.filter((r) => !r.joinFailed && !r.error);
-    console.log(`players=${raw.players} seconds=${raw.seconds} impair="${raw.impair}" extra="${raw.extra}" startup=${raw.startupMs}ms`);
-    raw.results.filter((r) => r.joinFailed || r.error).forEach((r) => console.log(`!! ${r.tag} never reached the match (${r.error || 'no game state'})`));
+    console.log(`players=${raw.players} seconds=${raw.seconds} impair="${raw.impair}"`
+        + ` extra="${raw.extra}" startup=${raw.startupMs}ms`);
+    if (raw.seed != null) console.log(`seed=${raw.seed}`);
+    if (raw.suspendTheme) console.log('Theme suspended for board and network diagnostics');
+    if (raw.probeResync) console.log('Includes a requested live resync on each peer');
+    for (const r of raw.results.filter((row) => row.joinFailed || row.error)) {
+        console.log(`!! ${r.tag} never reached the match (${r.error || 'no game state'})`);
+    }
 
-    console.log('\n# Own input -> own piece moved (ms; -1 = no move within 500 ms), and presses applied inside their keydown');
+    console.log('\n# Own movement latency (ms) and presses applied during keydown');
     for (const r of results) {
         const ok = (r.lat || []).filter((x) => x >= 0);
         const sync = r.sync || [];
-        console.log(`${r.tag}: ${fmt(ok)} missed=${(r.lat || []).length - ok.length} inEvent=${sync.filter(Boolean).length}/${sync.length}`);
+        console.log(`${r.tag}: ${fmt(ok)} missed=${(r.lat || []).length - ok.length}`
+            + ` inEvent=${sync.filter(Boolean).length}/${sync.length}`);
     }
 
-    console.log('\n# How late each board change is first seen (ms), source -> observer; flicker = an older board shown after a newer one');
+    if (results.some((r) => r.recovery)) {
+        console.log('\n# Completed peer resync freezes (ms) and time before the first READY');
+        for (const { tag, recovery } of results) {
+            if (!recovery) continue;
+            const {
+                completed, cancelled, partial, pendingMs,
+            } = recovery;
+            const durations = completed.map((s) => s.ms);
+            const ready = completed.map((s) => s.wait).filter(Number.isFinite);
+            console.log(`${tag}: ${fmt(durations)} >=1s=${durations.filter((ms) => ms >= 1000).length}`
+                + ` cancelled=${cancelled.length} partial=${partial}`
+                + ` pendingMs=${pendingMs == null ? '-' : Math.round(pendingMs)}`
+                + ` | before READY ${fmt(ready)}`);
+        }
+    }
+
+    console.log('\n# First observation of each board change (ms) and returns to older boards');
     for (const src of results) {
         for (const obs of results) {
             if (obs === src) continue;
@@ -336,11 +436,12 @@ function report(dir) {
                 prev = Math.max(prev, index);
                 if (!first.has(index)) { first.set(index, t); lags.push(t - truth[index][0]); }
             }
-            console.log(`${src.tag} -> ${obs.tag}: ${fmt(lags)} flicker=${flicker} unmatched=${unmatched}/${seen.length} neverShown=${truth.length - first.size}`);
+            console.log(`${src.tag} -> ${obs.tag}: ${fmt(lags)} flicker=${flicker}`
+                + ` unmatched=${unmatched}/${seen.length} neverShown=${truth.length - first.size}`);
         }
     }
 
-    console.log('\n# Own board: changes (how much each player got to play) and corrections (returns to an earlier board)');
+    console.log('\n# Own board changes and corrections (returns to an earlier board)');
     for (const r of results) {
         const own = r.own || [];
         const lastIndex = new Map();
@@ -357,7 +458,8 @@ function report(dir) {
     console.log('\n# Frames (ms between animation frames) and long tasks (ms)');
     for (const r of results) {
         const gaps = r.gaps || [];
-        console.log(`${r.tag}: ${fmt(gaps)} >50ms=${gaps.filter((g) => g > 50).length} | longTasks ${fmt(r.longTasks || [])}`);
+        console.log(`${r.tag}: ${fmt(gaps)} >50ms=${gaps.filter((g) => g > 50).length}`
+            + ` | longTasks ${fmt(r.longTasks || [])}`);
         // A window the browser throttled (hidden or starved) plays slow motion: say so.
         if (pct(gaps, 0.9) > 250) console.log(`!! ${r.tag}'s frames were throttled: discard this run`);
     }
@@ -367,7 +469,8 @@ function report(dir) {
         const events = {};
         for (const e of r.netEvents || []) events[e] = (events[e] || 0) + 1;
         const ps = r.packetStats || {};
-        console.log(`${r.tag}: received=${ps.received} decodeFailures=${ps.decodeFailures} validationFailures=${ps.validationFailures}`
+        console.log(`${r.tag}: received=${ps.received} decodeFailures=${ps.decodeFailures}`
+            + ` validationFailures=${ps.validationFailures}`
             + ` resyncRequestsSent=${ps.resyncRequestsSent} aheadOfBaselineDeltas=${ps.aheadOfBaselineDeltas}`);
         if (Object.keys(events).length) console.log(`  events ${JSON.stringify(events)}`);
         if (r.valFails && Object.keys(r.valFails).length) console.log(`  validation ${JSON.stringify(r.valFails)}`);
@@ -380,6 +483,29 @@ function report(dir) {
         counts[key] = (counts[key] || 0) + 1;
     }
     Object.entries(counts).slice(0, 40).forEach(([key, n]) => console.log(`${n}× ${key}`));
+
+    // Keep reporting partial evidence, but never let a failed join or a dead
+    // renderer count as a successful run. Older reports have the same fields.
+    const issues = [];
+    if (results.length !== raw.players || new Set(results.map((r) => r.local)).size !== raw.players) {
+        issues.push(`expected ${raw.players} distinct players`);
+    }
+    for (const r of results) {
+        if (!r.local || !['playing', 'finished'].includes(r.phase) || !r.own?.length || !(r.frames > 0)) {
+            issues.push(`${r.tag} has no usable match trace (phase=${r.phase})`);
+        }
+        if (raw.probeResync && r.tag !== 'host' && !r.recovery?.completed?.length) {
+            issues.push(`${r.tag} did not complete a live resync`);
+        }
+    }
+    if (raw.seed != null && (raw.ids?.length !== raw.players || raw.ids.some((entry) => entry.seed !== raw.seed))) {
+        issues.push('initial seed mismatch');
+    }
+    if (raw.logs.some((entry) => entry.kind === 'pageerror')) issues.push('uncaught page exception');
+    if (issues.length) {
+        console.error('Invalid multiplayer soak —', issues.join(', '));
+        process.exitCode = 1;
+    }
 }
 
 if (args.report) report(String(args.report));
