@@ -150,6 +150,46 @@ describe('online boards follow the active room and authority', () => {
         expect(boards[0]).toMatchObject(expected);
     });
 
+    it.each([false, true])('keeps a spectator seat through respawn (late delta %s)', (late) => {
+        const mode = stage();
+        const watch = mode.opponentWatchManager;
+        mode.ffaGameState.isSpectator = true;
+        const callbacks = [];
+        vi.stubGlobal('requestAnimationFrame', (callback) => callbacks.push(callback));
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const live = { ...seat('B', 4), isAlive: true };
+        mode.ffaGameState.players.set('B', live);
+        const snapshot = {
+            roundGeneration: 1,
+            snapshotSeq: 8,
+            players: [
+                { steamId: 'C', grid: [[1]], isAlive: true },
+                {
+                    steamId: 'B', grid: [[9]], currentPiece: null, isAlive: false,
+                },
+            ],
+        };
+        mode._startSpectatorRenderLoop();
+        if (!late) mode._handleStateUpdate(snapshot);
+        live._respawnFence = { roundGeneration: 1, snapshotSeq: 8 };
+        mode.snapshotInterpolator.reset('B');
+        if (late) mode._handleStateUpdate(snapshot);
+        callbacks.shift()();
+        const [first] = watch.updateFromState.mock.calls.at(-1);
+        expect(first.map((p) => p.steamId)).toEqual(['C', 'B']);
+        expect(first[1]).toMatchObject({ isAlive: true, grid: [[4]], currentPiece: { x: 4 } });
+        expect(mode.snapshotInterpolator.playerBuffers.has('B')).toBe(false);
+        mode._handleStateUpdate({
+            ...snapshot,
+            snapshotSeq: 9,
+            players: [snapshot.players[0], { steamId: 'B', grid: [[5]], isAlive: true }],
+        });
+        callbacks.shift()();
+        expect(watch.updateFromState.mock.calls.at(-1)[0][1].grid).toEqual([[5]]);
+        expect(watch.setPlayers).toHaveBeenCalledOnce();
+        mode._stopSpectatorRenderLoop();
+    });
+
     it('draws live opponent boards after promotion even with an older snapshot buffered', () => {
         const mode = stage();
         mode._handleStateUpdate({ players: [{ steamId: 'B', currentPiece: { x: 1 }, grid: [[1]] }] });

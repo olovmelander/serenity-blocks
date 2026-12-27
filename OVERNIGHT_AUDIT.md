@@ -2576,3 +2576,17 @@ live drawing on a HUD flag. Restricted to actual results. Then 1,199
 passed including 70 focused. Type check, fitness and new-file lint
 passed, existing lint counts unchanged. Next cover reordered spectator
 respawns then repeat the network endurance checks.
+
+**07:58** Verified `399835c`. Independent simulated
+`(cd ../scratch/soak-delta && VERSION=checkout ./run.sh paint-finish-regression.test.js)`
+0/7 on v30 → 7/7 with winning boards across clean, fixed delay, Wi-Fi
+and lossy links and reversal of a predicted clear at the buzzer.
+P1. Spectators could switch spotlight during respawn. A late delta from
+the old life removed the new seat, or a cached snapshot presented it as
+dead after the respawn. Keep the host roster intact. Draw the reliably
+revived seat at its original position while excluding the stale sample
+from interpolation. `(cd ../scratch/paint && VERSION=checkout ./run.sh spectate-reset.test.js)` 0/2 → 2/2 across
+both orders with six 16 ms frames held, correct life and spotlight.
+`taskset -c 0 node_modules/.bin/vitest run tests/unit/online-mp-render-frame-sync.test.js -t 'spectator seat'` 0/2 → 2/2, `taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/online-session-final-boards.test.js tests/unit/online-{mp-render-frame-sync,opponent-board-writer,match-endings,session-round-recovery}.test.js` 72 passed.
+Existing scoped lint counts unchanged. Next freeze v32 and repeat the
+network soak while testing stale media events and Serenity rest.

@@ -1512,7 +1512,14 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // SPECTATOR render driver reads the freshest snapshot each animation frame (a
         // spectator has no game loop / RENDER_FRAME, so this is its only data source). The
         // interpolator below smooths it; this is just the latest authoritative roster+state.
-        this._latestSnapshotPlayers = normalizedPlayers;
+        // A stale seat must stay out of interpolation, but removing it from
+        // the spectator roster would rebuild the field and move the spotlight.
+        if (this.ffaGameState?.isSpectator) {
+            this._latestSnapshotPlayers = state.players;
+            this._spectatorStamp = { roundGeneration: state.roundGeneration, snapshotSeq: state.snapshotSeq };
+        } else {
+            this._latestSnapshotPlayers = normalizedPlayers;
+        }
 
         // Feed snapshot to interpolator
         this.snapshotInterpolator.addSnapshot({
@@ -1653,6 +1660,13 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             const players = new Array(snap.length);
             for (let i = 0; i < snap.length; i++) {
                 const p = snap[i];
+                // The reliable respawn can arrive either before this packet
+                // or between receiving it and drawing the next frame.
+                const seat = this.ffaGameState?.players?.get(p.steamId);
+                if (predatesRespawn(seat, this._spectatorStamp)) {
+                    players[i] = seat;
+                    continue;
+                }
                 players[i] = {
                     steamId: p.id ?? p.steamId,
                     name: p.name,
@@ -1730,6 +1744,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this._renderFrameScheduled = false;
         this._pendingRenderDetail = null;
         this._latestSnapshotPlayers = null;
+        this._spectatorStamp = null;
         this.snapshotInterpolator?.reset?.();
         this._setOpponentCount(0);
         this.lastPlayerSignature = '';
