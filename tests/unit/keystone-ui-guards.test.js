@@ -92,6 +92,13 @@ describe('keystone UI guards: visible slips (2026-11-30)', () => {
         expect(versusMeta).toContain('height: var(--lv-meta-h, 20px);');
     });
 
+    it('keeps player-only stats off the spectator board even with the player card ID rule', () => {
+        const online = css('keystone-online.css');
+        const meta = '#online-player-card .player-stats-bar.ov-meta';
+        expect(block(online, `#online-multiplayer-container ${meta}`)).toContain('display: flex;');
+        expect(block(online, `#online-multiplayer-container.spectating ${meta}`)).toContain('display: none;');
+    });
+
     it('never draws the focus ring round a heading that takes focus only to be read out', () => {
         ['src/ui/odyssey/JourneyFlowOverlay.js', 'src/ui/odyssey/ResultsModal.js', 'src/ui/odyssey/CampaignFinale.js']
             .forEach((file) => {

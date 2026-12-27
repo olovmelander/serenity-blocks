@@ -2742,3 +2742,19 @@ late disposal and re-registration. Previous layout regression command
 185 passed including 120 stable frames without new reads. Reran after
 fixing lint formatting. Scoped ESLint 23 → 21 errors, five warnings.
 Next size the spectator panel to the actual online stage.
+
+**08:23** Verified `3ddf301`. P2 the spectator panel inherited a
+fixed global board width, its card was left-aligned, the empty local
+stats rule won on specificity and the hint pointed left even with the
+field above. Keep the panel between the field and rail, center its
+card, give narrow headers two lines, hide player-only stats and use a
+direction-independent prompt. `(cd ../scratch/browser-pair && CPUS=0,1,2,3 SWEEP=1 WATCH=1 SHOT=1 timeout 160 bash wide.sh 5173 focus-b > focus-b.log 2>&1)`
+and `(cd ../scratch/browser-pair && node verify-screen.cjs focus-b)`.
+50 host / spectator samples, 78 geometry violations in split-a → 0 in
+focus-b. Includes idle and forced tray states, repeat 800×480, actual
+rematch and screenshots at 360×568, 640×360 and 800×480. First check
+at 46/50 samples rejected the incomplete capture. Completed run had
+zero browser errors. The separate tray check with `peek` still found
+17 bar overlaps. `taskset -c 2,3 node_modules/.bin/vitest run --maxWorkers=2 tests/unit/online-versus- tests/unit/opponent-watch- tests/unit/keystone-ui- tests/unit/online-match-board tests/unit/play-rail tests/unit/local-versus-layout tests/unit/board-walls tests/unit/online-lifecycle`
+198 passed. Scoped lint unchanged, one error and 52 warnings. Next
+prevent onboarding labels covering the match bar.

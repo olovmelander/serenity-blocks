@@ -83,7 +83,7 @@ export function showSpectatorBoard(mode) {
                 </div>
             </div>
             <div class="spectator-spotlight-hint">
-                <span class="sb-when-not-pad">Click a board on the left to spotlight a player</span>
+                <span class="sb-when-not-pad">Select a board to follow a player</span>
                 <span class="sb-when-pad">
                     <kbd class="sb-kbd">&larr;</kbd> <kbd class="sb-kbd">&rarr;</kbd>
                     spotlight another player
