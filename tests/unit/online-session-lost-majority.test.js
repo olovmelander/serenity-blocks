@@ -82,6 +82,14 @@ function checkRetired(minority = 1) {
 const goalTimes = [1000, 3200, 4900, 6800, 7500, 7900, 8000, 8100, 8200, 12500];
 const cuts = ['outbound', 'both'].flatMap((link) => goalTimes.map((at) => [link, at]));
 
+// Every possible size of the old host's side in rooms of three to eight.
+// Keep the earliest candidates with H0 to exercise the later election slots.
+const splits = [2, 3, 4, 5, 6, 7].flatMap((count) => (
+    Array.from({ length: count }, (_, kept) => [count, kept])
+));
+// The release can be lost only after enough players received the result.
+const releases = splits.filter(([count, missed]) => missed <= Math.floor(count / 2));
+
 describe('losing an electable majority', () => {
     it.each(cuts)('awards only the successor after %s loss with an original goal at %ims', async (link, at) => {
         const { host, peers: [next, follower], wire } = await begin();
@@ -124,45 +132,57 @@ describe('losing an electable majority', () => {
         expect(follower.lastMatchResults).toEqual(next.lastMatchResults);
     });
 
-    it('never shows the old result to a lone follower when a split interrupts delivery', async () => {
-        const { host, peers: [minority, next, follower], wire } = await begin(3);
+    it.each(splits)('splits during delivery with %i peers and %i still with H0', async (count, kept) => {
+        const { host, peers, wire } = await begin(count);
         scoreGoal(host);
         wire.drain(undefined, MessageTypes.GAME_RESULT_ACK);
-        expect(wire.count(MessageTypes.GAME_RESULT_ACK)).toBe(3);
-        wire.partition = new Set(['H0', 'P1']);
+        expect(wire.count(MessageTypes.GAME_RESULT_ACK)).toBe(count);
+        const original = [host, ...peers.slice(0, kept)];
+        const remote = peers.slice(kept);
+        wire.partition = new Set(original.map((game) => game.localPlayerId));
         wire.drain();
         await step(vi, wire, 18000);
-        expect(next.isHost).toBe(true);
-        scoreGoal(next);
+        const elect = remote.length > count / 2;
+        if (elect) {
+            expect(remote[0].isHost).toBe(true);
+            scoreGoal(remote[0]);
+        }
         await step(vi, wire, 12000);
         wire.partition = null;
         await step(vi, wire, 15000);
-        expect(results.map((result) => result.winner?.steamId)).toEqual(['P2', 'P2']);
-        expect(host.winner).toBeFalsy();
-        expect(minority.winner).toBeFalsy();
-        expect(next.winner.steamId).toBe('P2');
-        expect(follower.lastMatchResults).toEqual(next.lastMatchResults);
+
+        const winners = elect ? remote : original;
+        const expected = winners[0].localPlayerId;
+        expect(results.map((result) => result.winner?.steamId)).toEqual(Array(winners.length).fill(expected));
+        for (const game of winners) {
+            expect(game.winner.steamId).toBe(expected);
+            expect(game.lastMatchResults).toEqual(winners[0].lastMatchResults);
+        }
+        for (const game of elect ? original : remote) expect(game.winner).toBeFalsy();
     });
 
-    it.each([false, true])('inherits results after a lost release (first missed %s)', async (miss) => {
-        const { host, peers: [first, second], wire } = await begin();
+    it.each(releases)('loses the release with %i peers and %i missing the result', async (count, missed) => {
+        const { host, peers, wire } = await begin(count);
         scoreGoal(host);
         wire.drain(undefined, MessageTypes.GAME_MATCH_END);
-        if (miss) wire.pending = wire.pending.filter(({ targetId }) => targetId !== 'P1');
+        const missing = new Set(peers.slice(0, missed).map((game) => game.localPlayerId));
+        wire.pending = wire.pending.filter(({ targetId }) => !missing.has(targetId));
         wire.drain(undefined, MessageTypes.GAME_RESULT_ACK);
         expect(results).toHaveLength(0);
         wire.dropOutgoing = 'H0';
         wire.drain();
         expect(host.winner.steamId).toBe('H0');
         expect(results).toHaveLength(1);
-        await step(vi, wire, 10000);
-        const successor = miss ? second : first;
+        await step(vi, wire, 12000);
+        const successor = peers[missed];
         expect(successor.isHost).toBe(true);
         scoreGoal(successor);
         await step(vi, wire, 15000);
-        expect(results.map((result) => result.winner?.steamId)).toEqual(['H0', 'H0', 'H0']);
-        expect(first.lastMatchResults).toEqual(host.lastMatchResults);
-        expect(second.lastMatchResults).toEqual(host.lastMatchResults);
+        expect(results.map((result) => result.winner?.steamId)).toEqual(Array(count + 1).fill('H0'));
+        for (const peer of peers) {
+            expect(peer.network.hostSteamId).toBe(successor.localPlayerId);
+            expect(peer.lastMatchResults).toEqual(host.lastMatchResults);
+        }
     });
 
     it.each([14800, 19000, 28200])('exits without awarding the isolated host after %ims', async (ms) => {
