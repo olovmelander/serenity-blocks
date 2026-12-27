@@ -71,6 +71,13 @@ describe('FFA countdown lifecycle ownership', () => {
     }) => {
         const transitions = [];
         const element = createCountdownElement(transitions);
+        const layoutReads = [];
+        Object.defineProperty(element, 'offsetHeight', {
+            get() {
+                layoutReads.push([Date.now(), element.style.animation]);
+                return 1;
+            },
+        });
         vi.stubGlobal('document', {
             getElementById: () => element,
         });
@@ -93,6 +100,7 @@ describe('FFA countdown lifecycle ownership', () => {
         await vi.advanceTimersByTimeAsync(duration);
 
         expect(events).toEqual([...expectedEvents, [callbackAt, 'callback']]);
+        expect(layoutReads).toEqual(expectedEvents.map(([time]) => [time, 'none']));
         expect(transitions).toEqual(expectedTransitions);
         expect(callback).toHaveBeenCalledOnce();
     });

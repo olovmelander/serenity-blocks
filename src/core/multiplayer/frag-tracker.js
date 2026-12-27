@@ -280,10 +280,10 @@ export class FragTracker {
             break;
         }
 
-        case 'never': {
-            // Match never ends automatically (manual stop only)
+        case 'never':
+        default:
+            // A manual stop or an unknown goal has no automatic winner.
             return null;
-        }
         }
 
         return null; // No winner yet
@@ -554,9 +554,10 @@ export class FragTracker {
             return winner && winner.gameState && winner.gameState.score >= (config.endConditionValue * 1000);
         case 'lines':
             return winner && winner.gameState && winner.gameState.lines >= config.endConditionValue;
-        case 'time':
+        case 'time': {
             const elapsed = (this._wallNow() - this.gameState.matchStartTime) / 1000 / 60;
             return elapsed >= config.endConditionValue;
+        }
         default:
             return false;
         }

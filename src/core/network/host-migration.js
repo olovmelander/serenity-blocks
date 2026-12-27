@@ -566,11 +566,11 @@ export class HostMigration {
         this.isElectionInProgress = false;
         this.goneHostId = null;
 
-        if (game._migrationEpochEnabled && !Number.isFinite(Number(migrationEpoch))) {
-            migrationEpoch = game.prepareMigrationClaim?.() ?? game.migrationEpoch ?? 0;
-        }
         if (game._migrationEpochEnabled) {
-            game.migrationEpoch = Number(migrationEpoch) || 0;
+            const epoch = Number.isFinite(Number(migrationEpoch))
+                ? migrationEpoch
+                : game.prepareMigrationClaim?.() ?? game.migrationEpoch ?? 0;
+            game.migrationEpoch = Number(epoch) || 0;
         }
 
         // A prior transport contact is not membership. Install just the

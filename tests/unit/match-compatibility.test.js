@@ -109,7 +109,7 @@ const PINNED = {
     protocols: ['1.0.0', '2.0.0'],
     sidecarVersion: 1,
     sidecarFields: '74f258d1d2b88e25',
-    versusRules: '0bd0a71ddffc6a8e',
+    versusRules: '90945687fd01745a',
     ruleFixtures: '9b08f8be44d04a50',
 };
 

@@ -114,26 +114,32 @@ function silenceGameLoop(vi, state) {
     }, 16);
 }
 
-/** Advance fake time in ticks, draining the wire after each. */
-export async function step(vi, wire, ms, tick = 100) {
-    for (let elapsed = 0; elapsed < ms; elapsed += tick) {
+// Each tick must deliver its packets before the next timer or recovery barrier runs.
+async function advanceTicks(vi, wire, duration, tick, beforeTick) {
+    async function advance(elapsed) {
+        beforeTick?.();
         await vi.advanceTimersByTimeAsync(tick);
         wire.drain();
+        if (elapsed + tick < duration) await advance(elapsed + tick);
     }
+    if (duration > 0) await advance(0);
+}
+
+/** Advance fake time in ticks, draining the wire after each. */
+export function step(vi, wire, ms, tick = 100) {
+    return advanceTicks(vi, wire, ms, tick);
 }
 
 /** SessionWire silences the render loop. Pump the production download and input barriers explicitly. */
-export async function driveSessionRecovery(vi, wire, host, peer, duration = 2000) {
-    for (let i = 0; i < duration; i += 100) {
+export function driveSessionRecovery(vi, wire, host, peer, duration = 2000) {
+    return advanceTicks(vi, wire, duration, 100, () => {
         for (const game of [peer, host]) {
             game._updateSyncpoint();
             game._processPendingResyncInputBarrier();
             game._processPendingInboundResyncApply();
             game._processPendingResyncs();
         }
-        // eslint-disable-next-line no-await-in-loop -- Process each packet before the next syncpoint.
-        await step(vi, wire, 100);
-    }
+    });
 }
 
 /**

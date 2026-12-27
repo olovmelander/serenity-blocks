@@ -2306,15 +2306,7 @@ export class FFAGameStateP2P {
         this.players.forEach((player, steamId) => {
             if (steamId === this.localPlayerId) return;
             oppPlayers += 1;
-            const grid = player.gameState && player.gameState.boardGrid;
-            if (Array.isArray(grid)) {
-                for (let r = 0; r < grid.length; r += 1) {
-                    const row = grid[r];
-                    if (Array.isArray(row)) {
-                        for (let c = 0; c < row.length; c += 1) if (row[c]) oppCells += 1;
-                    }
-                }
-            }
+            oppCells += countOccupiedFfaCells(player.gameState?.boardGrid);
         });
 
         const myPlayer = this.players.get(this.localPlayerId);
@@ -2332,39 +2324,42 @@ export class FFAGameStateP2P {
             : 0;
         const queueDropped = backpressurePeers.reduce((sum, s) => sum + Number(s.totalDropped || 0), 0);
         const queueSent = backpressurePeers.reduce((sum, s) => sum + Number(s.totalSent || 0), 0);
-        const queueDropRate = queueSent > 0 ? Math.round((queueDropped / Math.max(1, queueDropped + queueSent)) * 100) : 0;
+        const queueDropRate = queueSent > 0
+            ? Math.round((queueDropped / Math.max(1, queueDropped + queueSent)) * 100) : 0;
         const jitterStats = this.inputJitterBuffer?.getStats?.() || null;
         const heartbeatAge = this.isHost ? 0 : (this.hostMigration?.hostSilenceMs?.(now) ?? 0);
         const resyncInFlight = (this.resyncTransfers?.size || 0) + (this.resyncBuffers?.size || 0);
-        const bytesRxP95 = packetStats.snapshotDeltaWireBytesReceived?.p95 || packetStats.snapshotBytesReceived?.p95 || 0;
+        const bytesRxP95 = packetStats.snapshotDeltaWireBytesReceived?.p95
+            || packetStats.snapshotBytesReceived?.p95 || 0;
         const bytesTxP95 = packetStats.snapshotDeltaWireBytesSent?.p95 || packetStats.snapshotBytesSent?.p95 || 0;
-        const impairmentText = impairmentStats.enabled
-            ? `imp=drop${impairmentDelta('dropped')}/dup${impairmentDelta('duplicated')}/reord${impairmentDelta('reordered')}/delay${impairmentDelta('delayed')} `
-            : '';
-        const lastEvent = Array.isArray(this._netEventLog) && this._netEventLog.length > 0
-            ? this._netEventLog[this._netEventLog.length - 1]
-            : null;
-        const eventText = this._netEventLogEnabled
-            ? `events=${this._netEventLog?.length || 0}${lastEvent ? `:${lastEvent.type}` : ''} `
-            : '';
+        const fields = [
+            `📡 [NET] role=${this.isHost ? 'host' : 'peer'} phase=${this.gamePhase} gen=${this.roundGeneration}`,
+            `tick=${this.hostTick} sim=${this.simTick || 0} snap=${this.snapshotSeq || 0} rx/s=${d.rx}`,
+            `kf=${packetDelta('keyframesReceived')}/${packetDelta('keyframesSent')}`,
+            `del=${packetDelta('deltasReceived')}/${packetDelta('deltasSent')}`,
+            `stale=${packetDelta('staleDeltasDropped')}`,
+            `miss=${packetDelta('missingBaselineDeltas')} ahead=${packetDelta('aheadOfBaselineDeltas')}`,
+            `decErr=${packetDelta('decodeFailures')} resync=${packetDelta('resyncRequestsSent')}/${resyncInFlight}`,
+            `boards=${d.boardsApplied} lockSkips=${d.lockSkips} oppCells=${oppCells}(${oppPlayers}p)`,
+            `rate=${sendRate || '-'}Hz qDrop=${queueDropRate}% bytesP95 rx/tx=${bytesRxP95}/${bytesTxP95}`,
+        ];
+        if (impairmentStats.enabled) {
+            const loss = `drop${impairmentDelta('dropped')}/dup${impairmentDelta('duplicated')}`;
+            fields.push(`imp=${loss}/reord${impairmentDelta('reordered')}/delay${impairmentDelta('delayed')}`);
+        }
+        if (this._netEventLogEnabled) {
+            const lastEvent = Array.isArray(this._netEventLog) ? this._netEventLog.at(-1) : null;
+            fields.push(`events=${this._netEventLog?.length || 0}${lastEvent ? `:${lastEvent.type}` : ''}`);
+        }
+        const offset = jitterStats && this._adaptiveInputJitterEnabled
+            ? `/off${Number(jitterStats.avgOffsetTicks || 0).toFixed(1)}t` : '';
         const jitterText = jitterStats
-            ? `${jitterStats.bufferDepth}t/${Math.round(jitterStats.avgJitterMs || 0)}ms`
-                + (this._adaptiveInputJitterEnabled ? `/off${Number(jitterStats.avgOffsetTicks || 0).toFixed(1)}t` : '')
-            : '-';
-        console.log(
-            `📡 [NET] role=${this.isHost ? 'host' : 'peer'} phase=${this.gamePhase} gen=${this.roundGeneration} `
-            + `tick=${this.hostTick} sim=${this.simTick || 0} snap=${this.snapshotSeq || 0} rx/s=${d.rx} kf=${packetDelta('keyframesReceived')}/${packetDelta('keyframesSent')} `
-            + `del=${packetDelta('deltasReceived')}/${packetDelta('deltasSent')} stale=${packetDelta('staleDeltasDropped')} `
-            + `miss=${packetDelta('missingBaselineDeltas')} ahead=${packetDelta('aheadOfBaselineDeltas')} `
-            + `decErr=${packetDelta('decodeFailures')} resync=${packetDelta('resyncRequestsSent')}/${resyncInFlight} `
-            + `boards=${d.boardsApplied} lockSkips=${d.lockSkips} oppCells=${oppCells}(${oppPlayers}p) `
-            + `rate=${sendRate || '-'}Hz qDrop=${queueDropRate}% bytesP95 rx/tx=${bytesRxP95}/${bytesTxP95} `
-            + impairmentText
-            + eventText
-            + `jit=${jitterText} `
-            + `inDrop=${jitterStats?.inputsDropped ?? 0} future=${jitterStats?.inputsTooFuture ?? 0} `
-            + `hbAge=${heartbeatAge}ms myLastSeq=${mySeq}`,
+            ? `${jitterStats.bufferDepth}t/${Math.round(jitterStats.avgJitterMs || 0)}ms${offset}` : '-';
+        fields.push(
+            `jit=${jitterText} inDrop=${jitterStats?.inputsDropped ?? 0} future=${jitterStats?.inputsTooFuture ?? 0}`,
+            `hbAge=${heartbeatAge}ms myLastSeq=${mySeq}`,
         );
+        console.log(fields.join(' '));
 
         d.lastPacketStats = { ...packetStats };
         d.rx = 0; d.boardsApplied = 0; d.genDrops = 0; d.lockSkips = 0; d.decodeErrors = 0;
@@ -4190,15 +4185,17 @@ export class FFAGameStateP2P {
         }
 
         function startCountdown() {
+            const restartAnimation = (animation) => {
+                countdownElement.style.animation = 'none';
+                // Force layout so consecutive numbers can replay the same CSS animation.
+                Reflect.get(countdownElement, 'offsetHeight');
+                countdownElement.style.animation = animation;
+            };
             const showGo = () => {
                 requestAnimationFrame(runIfCurrent(() => {
                     countdownElement.textContent = 'GO';
                     paintCountdown(countdownElement, 'GO'); // the coral keystone
-                    countdownElement.style.animation = 'none';
-
-                    void countdownElement.offsetHeight;
-
-                    countdownElement.style.animation = 'countdownGo 0.6s ease-out forwards';
+                    restartAnimation('countdownGo 0.6s ease-out forwards');
 
                     emitMultiplayerEvent(MULTIPLAYER_EVENTS.COUNTDOWN, { count: 'GO' });
                 }));
@@ -4228,11 +4225,7 @@ export class FFAGameStateP2P {
                 requestAnimationFrame(runIfCurrent(() => {
                     countdownElement.textContent = String(displayCount);
                     paintCountdown(countdownElement, displayCount); // the spectrum walks down the count
-                    countdownElement.style.animation = 'none'; // Clear previous animation
-
-                    void countdownElement.offsetHeight;
-
-                    countdownElement.style.animation = 'countdownPulse 0.5s ease-out forwards';
+                    restartAnimation('countdownPulse 0.5s ease-out forwards');
 
                     emitMultiplayerEvent(MULTIPLAYER_EVENTS.COUNTDOWN, { count: displayCount });
                 }));
