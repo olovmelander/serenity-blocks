@@ -1020,3 +1020,43 @@ These use in-memory disks and Steam stubs. Next review ongoing-session
 failures. `QA_CPU=4 bash save-review/stress.sh storageXL saveSync`
 and `taskset -c 1,3 npm test -- --maxWorkers=2` running. Isolate further
 experiments from the suite on 3313ecc.
+
+**15:52 CET** Verified 5ec12a8 and all four checkpoints below. Still on
+the task branch, no other pending changes. Use `node save-review/<name>.mjs
+"$PWD/<tree>"` in the scratch kit with a disposable profile. Run unit cases
+with `node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/steam-cloud-preference-receipts.test.js`.
+All Cloud tests here use a local stub. The larger five-seed run at 3313ecc
+passed 100,000 steps on 2, 6, 8, 16 and 20 profiles with 300,470 edits,
+60,125 injected failures, 50,209 expected warnings and no mismatches.
+
+- P1, 5bf2844, src/ui/settings.js. Both local confirmation writes could
+  fail while Steam accepted a choice. The uploader forgot it, but a live
+  settings manager still preferred the old theme and song in a subsequent
+  save. Retire confirmed changes in memory. same-session.mjs went from 3/8
+  failing to all passing. 555 related tests and 72 on the branch passed.
+- P1, 6c199cc, src/core/steam/steam-cloud-sync.js. An exception while
+  hashing the merged copy left the old upload paired with the newer
+  baseline. Drop that candidate before the refresh. retry-hash.mjs
+  previously replaced 0.8 with 0.4 or 0.2 on all three failures.
+  Six cases and 556 related tests passed.
+- P1, ebeb8da, src/core/cloud-preferences.js. Found a regression in
+  5bf2844. With overlapping edits and no disk writes, the second receipt
+  could displace the first before restart. Keep the last ID for each field
+  and action, giving current keys priority within 128 entries per writer.
+  overlap.mjs and overlap-action.mjs went from 4/12 failing to 12/12
+  passing. races.mjs 1,536/1,536, multi.mjs 2,646/2,646, 559 related
+  tests and 76 on the branch passed. New tests and helper lint clean.
+- P2, a8eb56f, steam-cloud-sync.js. A periodic refresh can settle uploads
+  without sending anything, leaving a permanent warning. Clear just that
+  warning when both active and queued uploads are empty. issue.mjs went
+  from 2/9 stale to 0/9, 298 related tests passed. Original storage/run.sh
+  passed on each of 5bf2844, 6c199cc and a8eb56f including 120/120,
+  2,560 action, 1,280 legacy and 8,000 randomized checks per run.
+
+Suite 2B is still running across these saves, so repeat later at a stable
+commit. Independent overlap sweeps running. Next P1, legacy.mjs failed
+4/12 after upgrading a profile with old unacknowledged edits in the
+upload list alone. Reproduce in Vitest and protect unpublished changes.
+P3, manifest.mjs confirmed stale index hashes after delivery without
+response in three of nine cases. Retried command without truncating
+stdout after a pipe closed. Document values remain correct.
