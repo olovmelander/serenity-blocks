@@ -2977,3 +2977,10 @@ assumed which slot was written first. `(set -eu; taskset -c 3 node_modules/.bin/
   on separate cores overlapped part of the run. No live Steam latency.
   Next verify remaining match number changes against the ADR and rehearse
   final hardware checks.
+
+**09:05** Verified `edcd595`. Updated ADR 0012 to describe
+motion-track ordering and ADR 0013 to document compatible result frames
+and versions 12–17. `taskset -c 0,2 npx --no-install vitest run --maxWorkers=2 tests/unit/{demo-*,match-compatibility,ffa-join-handshake,online-lobby-kind,online-session-*,ffa-respawn,frag-tracker*,binary-*,protocol-catalog-default-deny,single-player-result-compatibility}.test.js` 511 passed.
+`(cd ../scratch/mixed17 && taskset -c 4 ../v31/node_modules/.bin/vitest run --maxWorkers=1)` 4 passed again on the installed lockfile.
+Next reproduce an independent report of a pre-pause queued input being
+replayed after the live board dropped it.

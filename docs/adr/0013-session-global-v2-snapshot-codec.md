@@ -194,3 +194,28 @@ baseline plus a two-byte wait. A full turn takes 13 bytes plus one per
 queued seat and two per stored target. Inactive modes add no bytes. The
 first update from a successor establishes its generation even when a
 follower had received a later turn from the lost host.
+
+## Amendment — 2026-12-27, compatibility 17 on packed body 13
+
+The shared match number also covers authority, round transitions and
+reliable messages. [ADR 0026](0026-match-compatibility-number.md) applies
+to players, spectators and returning seats. The envelope, both protocol
+versions and the resync sidecar version remain unchanged.
+
+| Match number | What both ends need to agree on |
+| --- | --- |
+| 12 | A provisional host holds the first winning tick during reversible timeout recovery. |
+| 13 | Round and result receipts travel on pings. A returning producer resumes above the host's input floor. |
+| 14 | A host cut off from an electable majority defers the result and can retire without an award. |
+| 15 | Only the host routes attacks from rows completed by incoming garbage. |
+| 16 | Survivor carries progress towards the next level across rounds. |
+| 17 | A respawn carries the host's lifetime placement and attack totals from before the new deal. |
+
+The optional `boards` field on `GAME_MATCH_END` shows the winning
+position even when a final ordinary snapshot was lost. It contains a
+base64 keyframe of the visible result state, limited to 32 KiB of encoded
+text. The receiver checks the phase and roster and falls back to standings
+when the field is missing or unusable. It never resumes play from this
+frame. Retries use the saved result and record ID. See
+`tests/unit/online-session-final-boards.test.js` and
+`tests/unit/online-session-round-delivery.test.js`.
