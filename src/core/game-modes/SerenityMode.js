@@ -169,6 +169,7 @@ export class SerenityMode extends BaseGameMode {
         super.onPause();
         console.log('[Serenity] Paused');
         this.ui?.drift?.hold('settings');
+        this._showCursor();
 
         // Settings pause the standalone guide. A journey keeps its own timers
         // and rhythm, so stopping/restarting its visual would desynchronize it.
@@ -190,6 +191,7 @@ export class SerenityMode extends BaseGameMode {
         console.log('[Serenity] Resumed');
         this.ui?.drift?.release('settings');
         this.ui?.refresh?.({ announce: true });
+        this._scheduleCursorHide();
 
         // Disable menu navigation mode so Serenity controls work
         if (this.deps.gamepadController) {
@@ -210,6 +212,9 @@ export class SerenityMode extends BaseGameMode {
      */
     async onStop() {
         this._startGeneration += 1;
+        // A restart or a failed start can stop the run without deactivating the mode.
+        this._cleanupEventListeners(this.cleanupHandlers);
+        this._showCursor();
         await super.onStop();
 
         console.log('[Serenity] Stopping Serenity mode...');
@@ -226,9 +231,6 @@ export class SerenityMode extends BaseGameMode {
 
         this.ui?.stop();
         this.ui = null;
-
-        // Show cursor again by removing hidden class
-        document.body.classList.remove('cursor-hidden');
     }
 
     /**
@@ -263,17 +265,8 @@ export class SerenityMode extends BaseGameMode {
         this.ui?.stop();
         this.ui = null;
 
-        // Clear timeouts
-        if (this.cursorTimeout) {
-            clearTimeout(this.cursorTimeout);
-            this.cursorTimeout = null;
-        }
-
-        // Restore UI
+        this._showCursor();
         this._restoreGameUI();
-
-        // Show cursor by removing hidden class
-        document.body.classList.remove('cursor-hidden');
     }
 
     /**
@@ -313,6 +306,7 @@ export class SerenityMode extends BaseGameMode {
      */
     onHubOpen() {
         console.log('[Serenity] Hub opened - reducing background quality');
+        this._showCursor();
         this._setLowQualityMode(true);
     }
 
@@ -322,6 +316,7 @@ export class SerenityMode extends BaseGameMode {
      */
     onHubClose() {
         console.log('[Serenity] Hub closed - restoring background quality');
+        this._scheduleCursorHide();
         this._setLowQualityMode(false);
     }
 
@@ -734,12 +729,14 @@ export class SerenityMode extends BaseGameMode {
      * @private
      */
     _onMouseMove() {
-        // Show cursor by removing the hidden class
-        document.body.classList.remove('cursor-hidden');
         this.ui?.activity();
-
-        // Reset hide timer
         this._scheduleCursorHide();
+    }
+
+    _showCursor() {
+        clearTimeout(this.cursorTimeout);
+        this.cursorTimeout = null;
+        document.body.classList.remove('cursor-hidden');
     }
 
     /**
@@ -747,12 +744,10 @@ export class SerenityMode extends BaseGameMode {
      * @private
      */
     _scheduleCursorHide() {
-        if (this.cursorTimeout) {
-            clearTimeout(this.cursorTimeout);
-        }
-
+        this._showCursor();
+        if (!this.isRunning || this.isPaused || this.serenityHub?.isOpen) return;
         this.cursorTimeout = setTimeout(() => {
-            // Hide cursor by adding the hidden class
+            this.cursorTimeout = null;
             document.body.classList.add('cursor-hidden');
         }, 3000);
     }
