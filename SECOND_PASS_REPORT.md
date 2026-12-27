@@ -1,7 +1,7 @@
 # Serenity Blocks · second pass engineering report
 
 27 December 2026, 12:01:28–22:01:28 CET (Europe/Stockholm).
-Local branch `codex/serenity-overnight-2026-12-27`.
+Task branch `codex/serenity-overnight-2026-12-27`.
 Started clean at `9950a30a98336658de3b04cb523653919b2895e5`.
 The [overnight audit](OVERNIGHT_AUDIT.md) records the first pass, the original
 7/20 partition failures and their fixes, and the eight ESLint fixes.
@@ -16,6 +16,63 @@ The [journal](SECOND_PASS.md) records failed attempts, scope, commands and measu
 `CHANGES.md` in the companion QA kit maps each implementation commit to source and test files.
 Use `git show <hash>` for the individual fix. Evidence below comes from the revision
 named or the corresponding isolated trial, with final reruns listed separately.
+
+## Follow-up after the GitHub backup
+
+The [GitHub task branch](https://github.com/olovmelander/serenity-blocks/tree/codex/serenity-overnight-2026-12-27)
+was backed up at `8293d8b4b9fe784fcaa4f3cefd1ec94f074c8b52`.
+Main stayed at `07adf67062f663e7f3c50d79a8511f5ea3a1430a`.
+The following changes are local. The last game change is
+`102d9b89dc814ce170b8f317424bb370dedf30e7`.
+
+| Priority | What changed and how it was verified | Commits and files |
+| --- | --- | --- |
+| P1 · waiting room | Ready could vanish during negotiation. Keep a press for the current attempt, discard it on cancellation or rejection, echo a changed roster in a duel and show already-ready players to spectators and late joiners. Four reproduced failures, six new tests and an updated packet trace. | `4ba5ac6` · ffa/join-handshake.js, lobby-events.js, presence.js, online-session-round-delivery.test.js and ffa-two-peer-event-stream.test.js |
+| P1 · graphics startup | A missing context left a partial background renderer. Board creation errors were swallowed. Stop initialization, release the background on board failure and show graphics recovery advice with Restart. Two unit failures now pass. Chromium verified missing background and board contexts separately before and after reload. | `102d9b8` · main.js, rendering/renderer.js, ui/startup-error-box.js and startup-error-box.test.js |
+| P2 · browser checks | A fixed delay could start the probe before the lobby existed. Missing clients and unusable traces could pass. Wait for actual readiness, fail incomplete recordings, seed bots and measure peer freezes through completion. 12 tests passed. | `5f3204a` · scripts/mp-soak.mjs, mp-soak-recovery.mjs and mp-soak.test.js |
+| P2 · test reliability | In Node, Three r187 could yield after an 8 ms compile slice without a frame clock or scheduler. Supply a scheduler inside this test and force a 16 ms node build. All 16 cases passed eight consecutive runs, including timeouts and late completion. | `a1555ee` · webgpu-compute-pipeline-async.test.js |
+| P2 · regression limits | Locked in 247 type-checked modules (was 218), nine lower architecture limits and the 286-error source lint ceiling (was 304). No rules disabled. There are still 286 errors and 2,796 warnings in the source scan. | `a551954`, `b871d39`, `6ef9170` · ts-ratchet.json, architecture-fitness.json and lint-ratchet.json |
+
+**Ready before acceptance.** Two Chromium pages over the local mock transport,
+1280×720, DPR 1, themes suspended, link seed 35122 and 900 ms added per
+reliable send. The development join helper presses Ready once after 800 ms.
+On the backup, both players saw the visitor as unready five seconds after
+negotiation. The updated client held the press until acceptance and both
+pages then showed Ready. No second user action or page exception.
+
+**Multiplayer regression.** All 2,514 tests in 160 files passed.
+All 17 attack offsets, 20 partitions, 84 migrations and 17 archived cases
+passed. The 42-game sweep reproduced the backup's 186/186 agreed results,
+290/290 completed recoveries and 996/996 matching render inputs at the
+deciding frame. All 28 rematches ran. The same 530 internal grids differed
+after confirmation. At cutoff 41 row and 21 acknowledgment comparisons
+still differed. Nine freezes lasted at least a second, the longest 1,648 ms.
+Total frozen player time held at 125,104 ms. Four-player mixed-version
+tests against the backup covered both host directions and protocols, 48
+matches, 32 rematches, 192/192 agreed results and 312/312 completed
+recoveries. No timers left, failed sends or decoder failures in these
+simulations. Live Steam remains unverified.
+
+**Browser measurements.** Under concurrent test load, software Chromium
+ran four playing pages for 90 s with the poor Wi-Fi preset and suspended
+themes. All 64 movement probes applied during keydown. No observed returns
+to older remote boards. Some changes were never shown and the longest
+matched observation took 2,188 ms. Frame gaps reached 1,383 ms. The run
+included 277 validation rejections, including replayed snapshots, with
+no decode failures. A separate three-page run applied all 48 probes during
+keydown. Two requested recoveries completed in 624 and 437 ms. These
+are diagnostic samples, unsuitable for estimating hardware FPS or the
+frequency of real-world stalls.
+
+**Packaged desktop.** The unsigned Linux x64 build passed the 1,253-file
+package check. Its native modules resolved 44 client and 11 relay symbols.
+Electron Builder warned about paths for eventemitter3 and @types/node.
+In an isolated Xvfb profile, the WebGL-disabled launch displayed the
+expected advice and reloaded through Restart after the warning cleared.
+With ANGLE SwiftShader, the menu appeared after 68.5 s and play after
+111.7 s. Two hard drops and pause, hold and resume passed. A prior
+single-core trial hit Forest loading timeouts. Neither measurement is
+representative of a desktop GPU. The normal renderer still needs WebGL.
 
 ## Player-facing fixes and coverage
 
@@ -34,10 +91,10 @@ named or the corresponding isolated trial, with final reruns listed separately.
 
 ## Final verification and known gaps
 
-The latest gameplay and test change is `32c683b1a10e83094909aaad11f36d5962342b19`.
-The handoff README records the branch tip. The suite covering the entire game
-still needs a complete run on this revision. Both Cloud outages interrupted
-verification. The latest full run stopped before it could report results.
+The ten-hour pass ended on game and test code `32c683b1a10e83094909aaad11f36d5962342b19`.
+The following table describes that checkpoint. After the two Cloud outages,
+the uninterrupted run on those sources at `8293d8b` passed 33,124 tests
+in 1,714 files, with three conditional skips, in 1,302.04 s.
 
 | Final check on `32c683b` | Result |
 | --- | --- |
@@ -48,7 +105,7 @@ verification. The latest full run stopped before it could report results.
 | Standard release checks | 11/11 passed, 64 palettes checked. Strict store gate failed on missing Steam AppID and privacy contact |
 | Integrity | Matched 5,135 files in the tested copy to Git, and rechecked the 5,128-file suite manifest |
 
-**Final browser check.** Six rounds on the same connection passed 14/14
+**Ten-hour browser check.** Six rounds on the same connection passed 14/14
 remote board checks, plus watcher draws and both standings clocks. With
 opposite one-hour clock changes, mock poor Wi-Fi and concurrent tests,
 the harness recorded 53 drops, 4 duplicates, 48 reordered packets and
@@ -211,13 +268,14 @@ dependencies installed. The original host exposed CPU IDs 0–4. Adapt affinity
 to the machine. Keep source and tests fixed for the entire suite.
 
 ```bash
-taskset -c 1,3,4 npm test -- --maxWorkers=3 --no-cache
+taskset -c 1,3,4 npm test -- --maxWorkers=3 --no-cache --reporter=verbose
 taskset -c 0 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-*,ffa*,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes,*peer-liveness*,*round*,*versus*,*multiplayer*,network*,host-migration*,*result-*}.test.js
 node_modules/.bin/eslint --no-inline-config --report-unused-disable-directives \
   $(git diff --name-only 3bc87fd 1e9bbea -- '*.js') tests/unit/ffa-countdown-lifecycle.test.js
 npm run typecheck
 npm run lint:ci
 npm run check:boundaries
+node scripts/ts-ratchet-check.mjs
 node scripts/architecture-fitness-check.mjs
 npm run build
 npm run check:pages-artifact
@@ -225,6 +283,18 @@ npm run check:ip-strings
 npm run perf:budgets:gate
 npm run check:release-gates
 SERENITY_RELEASE=1 npm run check:release-gates
+```
+
+For the network diagnostics start `npm run dev -- --host 127.0.0.1 --port 5198 --strictPort`.
+Use an installed Playwright and a Chromium binary. Run the following in a
+second shell from the checkout. The follow-up kit also contains the early
+Ready comparison and the independent graphics and packaged startup checks.
+
+```bash
+shared=(--base=http://127.0.0.1:5198 --chrome=/usr/bin/chromium --extra=noThemeWarm=1 --impair="netImpair=badwifi&netSeed=35122")
+node scripts/mp-soak.mjs "${shared[@]}" --players=4 --seconds=90 --seed=517564 --suspendTheme --out=/tmp/serenity-four
+node scripts/mp-soak.mjs "${shared[@]}" --players=3 --seconds=13 --seed=0 --probeResync --suspendTheme --out=/tmp/serenity-recovery
+node scripts/mp-soak.mjs --report=/tmp/serenity-recovery
 ```
 
 In a fresh QA extraction outside the checkout, use two installed checkouts
@@ -276,19 +346,19 @@ copies of those revisions.
 
 ## Recovery
 
-All work is local. For this checkout use `git log -8 --oneline` and
+The GitHub backup contains both earlier passes. For this checkout use
+`git log -12 --oneline` and
 `git status --short --branch`, then inspect both `git diff` and
 `git diff --cached`. The newest commit is authoritative. Read both logs,
 preserve their fixed deadlines and retain any subsequent user edits.
 The timing checkpoint `734a4ea` was completed in `8fc1171`, `3db246f` and
 follow-ups. No history rewrite is needed.
 
-The local recovery bundle includes both passes and the winner and ESLint
-follow-ups. In a separate repository that contains
-`07adf67062f663e7f3c50d79a8511f5ea3a1430a`, use a fresh branch name.
+The incremental recovery bundle contains the local work after the backup.
+In a separate repository containing the backup at `8293d8b`, use a fresh branch name.
 
 ```bash
-bundle=/absolute/path/to/Serenity-Blocks-Complete-2026-12-27.bundle
+bundle=/absolute/path/to/Serenity-Blocks-Lobby-Followup-2026-12-27.bundle
 git bundle verify "$bundle"
 git bundle list-heads "$bundle"
 git fetch "$bundle" refs/heads/codex/serenity-overnight-2026-12-27:refs/heads/review-serenity-2026-12-27

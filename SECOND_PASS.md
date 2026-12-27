@@ -2722,3 +2722,54 @@ commit and verified with git log -1 --oneline and git status --short.
   review the deciding frames and the packaged startup with and without
   WebGL. Scratch at /workspace/scratch/sb-postpush-8293d8b, including
   packaged-smoke.cjs and packed-run.sh. Keep follow-ups local.
+
+**27 December 2026, 23:00 CET.** Last verified gameplay change 102d9b8.
+Follow-up verification after checkpoint 79381d7.
+
+- Local deciding-frame run verified 996/996 with all 42 matches reproduced
+  and 530 later internal differences. No visible stale, missing or wrong
+  piece inputs relative to the frame that decided each result.
+- The 5f3204a suite ended at 22:52:32. 33,141 passed, three skipped, one
+  failed. 1,167.61 s. The failing async compute test invoked yieldToMain,
+  which fell through to requestAnimationFrame in Node. a1555ee provides
+  self.scheduler.yield only in this test file. The forced yield and native
+  dispatch guard now pass. Run the webgpu-compute-pipeline-async,
+  three-r187-compute-pipeline-contract and three-precompile-live-restore
+  test files together. 30 passed, two conditional skips. Strict lint clean
+  on the changed test. No production scheduler or timing changes.
+- 102d9b8 addresses the WebGL startup failure. In Bash run
+  `node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{startup*,phaser-*,keystone-ui-guards,boot-*,gpu-*,electron-gpu-*}.test.js`.
+  374/374 passed in 24 files. Inline-config-free comparison on the four
+  changed files found no new errors or warnings. Existing diagnostics in
+  main.js (24 errors and 27 warnings) and renderer.js (4 and 2) remain.
+  Strict scan clean on the startup error box and test. 6ef9170 lowered
+  the main.js line ceiling to 5,097. Typecheck, architecture checks and
+  dependency checks passed on the checkout.
+- Rebuilt the candidate, 3 m 14 s with concurrent tests. Source, tests,
+  scripts, public and Electron directories matched the integrated branch.
+  Boot, artifact, unsigned Linux package and packaged native checks passed.
+  Chromium confirmed both failure panels and reloads. Two desktop probes
+  attempted Restart under the photosensitivity warning and timed out.
+  After waiting for the warning to clear, two probes verified the entry,
+  actual reload and focused Restart with WebGL unavailable. ANGLE software
+  check passed with the full theme, two drops, pause and resume. Earlier
+  single-core timeouts were absent in this two-core run. No FPS claim.
+  Removed the generated scratch unpacked executable after testing.
+- Additional delayed browser control and candidate, with
+  `CHROME=/usr/bin/chromium taskset -c 2 bash early-run.sh /path/to/checkout`
+  from the follow-up kit. Same two pages and link seed, 900 ms reliable
+  delay. The control recorded the outbound rejection, then both rosters
+  false. The candidate recorded one pre-acceptance call and one after
+  negotiation, then both true. No page errors in either trial.
+- Resolved the three extra scratch ESLint diagnostics. The isolated copy
+  omitted three tracked .mjs fixtures in reports/bot-ai-audit-2026-11
+  and reports/gravity-bot-rebuild. Replayed both importing test files
+  before and after restoring just those files in scratch. Three unresolved
+  imports became zero. No checkout fixture or lint configuration changes.
+- Current verification began 22:53:08 on 102d9b8. Full command from
+  SECOND_PASS_REPORT.md, log complete.log, no cache, same three-worker
+  settings. Root build, lint and standard checks in progress. One more
+  cold browser probe with themes enabled in sw-cold.log. The strict gate
+  again reports the same two store prerequisites. Next collect exits,
+  reconcile the report with all failures, verify Git and prepare the
+  incremental recovery bundle. No further push.
