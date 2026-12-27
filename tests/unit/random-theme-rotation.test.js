@@ -4,6 +4,7 @@ import {
 import {
     applyRandomThemeRotation, shouldRotateRandomTheme, syncRandomThemeRotation,
 } from '../../src/themes/random-theme-rotation.js';
+import { SettingsManager } from '../../src/ui/settings.js';
 import { ThemeManager } from '../../src/themes/theme-manager.js';
 
 class TestThemeManager extends ThemeManager {
@@ -94,6 +95,31 @@ describe('Random background: the timer itself never switches behind the menu or 
         manager.getRandomTheme = () => 'ocean';
         return manager;
     }
+
+    it.each([
+        [1e-20, 60], [1e10, 60], ['0.001', 60], [0, 60], [-10, 60], [Infinity, 60],
+        [10, 10], [32.5, 32.5], ['120', 120], [300, 300],
+    ])('keeps %j seconds safe in preferences and the timer', (value, seconds) => {
+        vi.useFakeTimers();
+        const manager = makeManager();
+        manager.themesSuspended = false;
+        manager.switchTheme = vi.fn();
+        const profile = new SettingsManager();
+        profile.update({ randomThemeInterval: value }, false);
+        expect(profile.get().randomThemeInterval).toBe(seconds);
+        applyRandomThemeRotation({
+            themeManager: manager,
+            mode: running('single'),
+            hidden: false,
+            settings: { ...random, randomThemeInterval: value },
+        });
+        expect(manager.randomThemeIntervalMinutes).toBe(seconds / 60);
+        vi.advanceTimersByTime(seconds * 1000 - 1);
+        expect(manager.switchTheme).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(manager.switchTheme).toHaveBeenCalledOnce();
+        manager.stopRandomThemeInterval();
+    });
 
     it('skips its ticks while the themes are parked for the menu', async () => {
         vi.useFakeTimers();

@@ -12,6 +12,7 @@ import { CONTROLLER_LAYOUT_VERSION, migrateSerenityPadLayout } from '../core/con
 import { eventBus, EVENTS } from '../events/event-bus.js';
 import { normalizeCursorSettings } from './components/custom-cursor.js';
 import { resolveThemeId } from '../themes/theme-registry.js';
+import { randomThemeSeconds } from '../themes/random-theme-rotation.js';
 import { resolveMusicTrackKey } from '../core/progression/theme-music-catalog.js';
 import { resolveBreathWorldId } from './effects/breathing/breath-catalogue.js';
 import { developerSurfacesEnabled } from './developer-surfaces.js';
@@ -560,6 +561,7 @@ export class SettingsManager {
         const nextSettings = { ...previousSettings, ...newSettings };
         const touchedKeys = new Set(Object.keys(newSettings));
         normalizeInputTimings(nextSettings);
+        nextSettings.randomThemeInterval = randomThemeSeconds(nextSettings.randomThemeInterval);
         nextSettings.soundSet = resolveSoundSet(nextSettings.soundSet);
 
         Object.entries(BINDING_SANITIZERS).forEach(([key, sanitize]) => {
@@ -797,6 +799,9 @@ export class SettingsManager {
                     controllerLayoutVersion: CONTROLLER_LAYOUT_VERSION,
                 };
                 const timingsChanged = normalizeInputTimings(this.settings);
+                const seconds = randomThemeSeconds(this.settings.randomThemeInterval);
+                const rotationChanged = seconds !== this.settings.randomThemeInterval;
+                this.settings.randomThemeInterval = seconds;
                 // Each controller's buttons too (they were taken as saved).
                 let gamepadBindingsChanged = false;
                 GAMEPAD_BINDING_KEYS.forEach((key, index) => {
@@ -845,6 +850,7 @@ export class SettingsManager {
                     && loaded.breathingTechnique !== this.settings.breathingTechnique;
                 if (
                     timingsChanged
+                    || rotationChanged
                     || keyBindingsChanged
                     || gamepadBindingsChanged
                     || player2BindingsChanged

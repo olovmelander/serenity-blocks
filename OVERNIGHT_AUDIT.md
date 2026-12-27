@@ -2369,3 +2369,15 @@ without the new commit helper. Give its existing adapter fixture
 the real sync prototype and keep all ownership and silent
 write assertions. 410/410 including the timer changes tested in
 the working tree. Fixture lint clean. Next commit timer fix.
+
+**07:29** Verified `f0ffef8`. P1 excessive theme loads.
+`taskset -c 0 node ../scratch/save-integrity/theme-interval.mjs "$PWD"` showed 98–102 calls to the switch stub
+in 110 ms per malformed interval (1e-20, 1e10 or '0.001' seconds)
+from either profile source. Node made the delay 1 ms. Share the
+10–300 second range between loading, editing and scheduling,
+using 60 seconds for invalid values. All 12 paths now make zero
+early calls. 10 s and 120 s unchanged. `taskset -c 1 npx vitest run --maxWorkers=1 tests/unit/random-theme-rotation.test.js` 8/15
+before, 15/15 in 410 related passes after. Includes first tick
+timing and in-range fractions. No added lint issues. Timing
+evidence uses real Node timers, no draw calls. Next reconcile
+the final level and check repeated profile recovery.
