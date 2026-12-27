@@ -120,6 +120,20 @@ export async function step(vi, wire, ms, tick = 100) {
     }
 }
 
+/** SessionWire silences the render loop. Pump the production download and input barriers explicitly. */
+export async function driveSessionRecovery(vi, wire, host, peer, duration = 2000) {
+    for (let i = 0; i < duration; i += 100) {
+        for (const game of [peer, host]) {
+            game._updateSyncpoint();
+            game._processPendingResyncInputBarrier();
+            game._processPendingInboundResyncApply();
+            game._processPendingResyncs();
+        }
+        // eslint-disable-next-line no-await-in-loop -- Process each packet before the next syncpoint.
+        await step(vi, wire, 100);
+    }
+}
+
 /**
  * A host and peers, joined and handshaken, in the waiting room.
  * @returns {Promise<{wire: SessionWire, host: FFAGameStateP2P, peers: FFAGameStateP2P[]}>}

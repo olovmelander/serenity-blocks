@@ -91,9 +91,10 @@ import {
 } from './ffa/join-syncpoint.js';
 import * as joinLifecycle from './ffa/join-lifecycle.js';
 import {
-    broadcastSessionWelcome, buildJoinProtocolOffer, sendLiveMatchStart,
+    broadcastSessionWelcome, buildJoinProtocolOffer,
     registerJoinHandshakeHandlers, scheduleUnansweredJoinRejection,
 } from './ffa/join-handshake.js';
+import { sendLiveMatchStart } from './ffa/round-delivery.js';
 import { buildFfaResyncPayload } from './ffa/resync-payload.js';
 import * as resyncSidecar from './ffa/resync-sidecar.js';
 import {
@@ -1127,6 +1128,18 @@ export class FFAGameStateP2P {
             || generation < this.roundGeneration
             || generation === this._lastLobbyStartGeneration
         ) return;
+        if (msg.data.inProgress === true && this.roundGeneration > 0 && generation > this.roundGeneration) {
+            // A lost start can strand an existing client on the previous
+            // result or with a live loop. Release both before downloading.
+            this.hideCountdownOverlay();
+            clearTimeout(this._readyBarrierTimer);
+            this._readyBarrierTimer = null;
+            this._pendingRoundStart = null;
+            this.stopGameLoop();
+            this.stopStateSyncLoop();
+            this._resetMatchProgress();
+            this.network.resetSnapshotBaselines?.();
+        }
         resetFfaInputEpoch(this);
         const { inputFloor } = msg.data;
         if (msg.data.inProgress === true && !this.isSpectator
@@ -1204,6 +1217,7 @@ export class FFAGameStateP2P {
         const generation = readFfaRoundAdvance(this.roundGeneration, data?.roundGeneration);
         if (generation === null) return;
         this.roundGeneration = generation;
+        this._lastLobbyStartGeneration = generation; // An in-flight recovery start is now redundant.
         this.hotPotatoState = null;
         this._awaitingPotatoHost = false;
         // `sharedSeed` is the current round's seed. Adopt it before any reset,

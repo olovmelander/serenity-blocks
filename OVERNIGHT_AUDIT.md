@@ -1338,3 +1338,15 @@ test assumption of a single broadcast packet. 1,152 passed with the
 typecheck and boundaries green. Match compatibility 13 covers both
 receipts and relaunch floor. Next handle missed starts without admitting
 old-session play or letting duplicate notifications reset the board.
+
+**04:29** Verified `1066b60`. P0 losing a start within an
+accepted session left a client one round behind. Both a dropped lobby
+start and a 4s interruption through a Survivor restart reproduced with
+`taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/online-session-round-delivery.test.js tests/unit/online-session-relaunch.test.js tests/unit/online-session-match-lifecycle tests/unit/ffa-sender-validation`.
+On a stale receipt send only the affected peer current metadata, then
+the regular authoritative recovery, retiring old results, pending start
+and loop. Fence duplicate repairs after a normal restart. Added losing
+both end and start, first resumed drop, exact score and grid, no replay
+reset. 1,155 green with 04:13's wider command, typecheck and boundaries
+green, no lint increase. Next cover missing or delayed session welcome
+and cross-session stale notices.

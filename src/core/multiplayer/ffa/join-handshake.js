@@ -15,6 +15,7 @@ import {
 } from './join-lifecycle.js';
 import { matchIsOn, welcomeBack } from './presence.js';
 import { retireFfaInputProducer } from '../ffa-input-batching.js';
+import { sendLiveMatchStart } from './round-delivery.js';
 import { retireFfaPeerResync } from './resync-input-barrier-adapter.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
@@ -176,22 +177,6 @@ function noteJoinNonce(game, steamId, nonce) {
     game._joinNonceByPeer.set(steamId, nonce);
     // A successor inherits the roster without the original HELLO nonces.
     return previous !== nonce && (previous !== undefined || matchIsOn(game));
-}
-
-/**
- * Establish the round and host input floor before the first download.
- * @param {any} game
- * @param {string} steamId
- * @param {number} [inputFloor]
- */
-export function sendLiveMatchStart(game, steamId, inputFloor = 0) {
-    game.network.sendP2PMessage?.(steamId, MessageTypes.LOBBY_GAME_START, {
-        sharedSeed: game.sharedSeed,
-        config: game.matchConfig,
-        inProgress: true,
-        roundGeneration: game.roundGeneration,
-        ...(Number.isSafeInteger(inputFloor) && inputFloor > 0 ? { inputFloor } : {}),
-    });
 }
 
 /** A real client restart takes seconds; one sender's rejoins are served at most this often. */

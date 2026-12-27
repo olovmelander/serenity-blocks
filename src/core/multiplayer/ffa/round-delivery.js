@@ -1,5 +1,22 @@
 // @ts-check
 import { MessageTypes } from '../../network/message-types.js';
+import { routeFfaResync } from './resync-request-handler.js';
+
+/**
+ * Establish the round and host input floor before the first download.
+ * @param {any} game
+ * @param {string} steamId
+ * @param {number} [inputFloor]
+ */
+export function sendLiveMatchStart(game, steamId, inputFloor = 0) {
+    game.network.sendP2PMessage?.(steamId, MessageTypes.LOBBY_GAME_START, {
+        sharedSeed: game.sharedSeed,
+        config: game.matchConfig,
+        inProgress: true,
+        roundGeneration: game.roundGeneration,
+        ...(Number.isSafeInteger(inputFloor) && inputFloor > 0 ? { inputFloor } : {}),
+    });
+}
 
 /** @param {any} game */
 function resultStage(game) {
@@ -15,6 +32,26 @@ export function roundReceipt(game) {
 // Each result owns its own rate limit. A Survivor outcome can be promoted
 // to a final result in the same round, which needs a separate acknowledgement.
 const nextRetry = new WeakMap();
+const nextStart = new WeakMap();
+
+/**
+ * A client can miss a whole round transition, including the seed. Re-enter
+ * as a live joiner and download the current board. Replaying the countdown
+ * would start this player several seconds behind the rest of the room.
+ * @param {any} game
+ * @param {string} steamId
+ */
+function repairRoundStart(game, steamId) {
+    if (game.gamePhase !== 'playing') return;
+    if (!nextStart.has(game)) nextStart.set(game, new Map());
+    const retry = nextStart.get(game);
+    const now = Date.now();
+    if (retry.get(steamId) > now) return;
+    retry.forEach((until, id) => { if (until <= now) retry.delete(id); });
+    retry.set(steamId, now + 2000);
+    sendLiveMatchStart(game, steamId, game.players.get(steamId)?.lastInputSeq);
+    routeFfaResync(game, steamId, 'round_recovery');
+}
 
 /**
  * An admitted peer can ask only for itself. Never apply a peer's phase to
@@ -27,10 +64,16 @@ export function checkRoundReceipt(game, steamId, receipt) {
     if (!game.isHost || game._disposed || steamId === game.localPlayerId) return;
     const seat = game.players?.get(steamId);
     if (seat?.isDisconnected || (!seat && !game.spectators?.has(steamId))) return;
+    if (!Number.isSafeInteger(receipt.roundGeneration) || receipt.roundGeneration < 0
+        || ![0, 1, 2].includes(receipt.resultStage)) return;
+    if (receipt.roundGeneration < game.roundGeneration) {
+        repairRoundStart(game, steamId);
+        return;
+    }
     const result = game.lastMatchResults;
     if (!result || result.roundGeneration !== game.roundGeneration
         || receipt.roundGeneration !== game.roundGeneration
-        || ![0, 1].includes(receipt.resultStage) || receipt.resultStage >= resultStage(game)) return;
+        || receipt.resultStage >= resultStage(game)) return;
 
     if (!nextRetry.has(result)) nextRetry.set(result, new Map());
     const retry = nextRetry.get(result);

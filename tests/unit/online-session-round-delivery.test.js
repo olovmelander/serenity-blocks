@@ -2,7 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import {
-    buildSession, disposeSession, installSessionDom, startSessionMatch, step,
+    buildSession, disposeSession, driveSessionRecovery, installSessionDom, startSessionMatch, step,
 } from './helpers/session-wire.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 
@@ -83,5 +83,70 @@ describe('round notices across a temporary link loss', () => {
         expect(watcher.lastMatchResults.isGameOver).toBe(true);
         expect(watcher.lastMatchResults.winner).toBe('H0');
         expect(watcher.loopRunning).toBe(false);
+    });
+});
+
+describe('the first placement after an interrupted start', () => {
+    it.each(['start', 'survivor', 'both'])('repairs a missed %s without resetting anyone else', async (loss) => {
+        session = await buildSession(vi);
+        const { host, wire, peers: [first, second] } = session;
+        if (loss === 'survivor') {
+            host.matchConfig.gameType = 'survivor';
+            host.matchConfig.endConditionValue = 99;
+        }
+        await startSessionMatch(vi, session);
+        if (loss === 'survivor') {
+            host.fragTracker.recordDeath('P1');
+            host.fragTracker.recordDeath('P2');
+        } else host.forceEndMatch();
+        if (loss === 'both') withhold(MessageTypes.GAME_MATCH_END);
+        wire.drain();
+        if (loss === 'both') expect(second.gamePhase).toBe('playing');
+        else expect(second.lastMatchResults).toBeTruthy();
+        const start = vi.spyOn(first, 'startMatch');
+        const restart = vi.spyOn(first, 'performRoundRestart');
+        if (loss === 'survivor') {
+            wire.blackhole('P2');
+            await step(vi, wire, 4000);
+            wire.restore('P2');
+        } else {
+            host.restartFullGame();
+            withhold(MessageTypes.LOBBY_GAME_START);
+            wire.drain();
+        }
+        await driveSessionRecovery(vi, wire, host, second, 8500);
+        expect(host.roundGeneration).toBe(2);
+        expect(second.roundGeneration).toBe(2);
+        expect(second.sharedSeed).toBe(host.sharedSeed);
+        expect(second.network.matchNonce).toBe(host.network.matchNonce);
+        expect(second.lastMatchResults).toBeNull();
+        expect(second.loopRunning).toBe(true);
+        expect(second.getLocalPlayer().isAlive).toBe(true);
+        expect(second.resyncInputFrozen).toBe(false);
+        expect(start.mock.calls.length + restart.mock.calls.length).toBe(1);
+
+        second.sendInput('drop', { type: 'hard' });
+        second.flushInputBatch();
+        wire.drain();
+        await step(vi, wire, 500);
+        expect(host.players.get('P2').lastInputSeq).toBe(1);
+        const visible = second.getLocalPlayer().gameState;
+        const { score } = visible;
+        expect(score).toBeGreaterThan(0);
+        expect(visible.score).toBe(host.players.get('P2').gameState.score);
+        expect(visible.boardGrid).toEqual(host.players.get('P2').gameState.boardGrid);
+
+        // A late authenticated replay of the repair cannot erase that drop.
+        host.network.sendP2PMessage('P2', MessageTypes.LOBBY_GAME_START, {
+            sharedSeed: host.sharedSeed,
+            config: host.matchConfig,
+            roundGeneration: host.roundGeneration,
+            inProgress: true,
+        });
+        wire.drain();
+        await step(vi, wire, 12000);
+        expect(second.getLocalPlayer().isAlive).toBe(true);
+        expect(second.inputSequence).toBe(1);
+        expect(second.getLocalPlayer().gameState.score).toBe(score);
     });
 });
