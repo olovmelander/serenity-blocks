@@ -108,6 +108,45 @@ describe('settings read recovery', () => {
 });
 
 describe('live settings and coalesced persistence', () => {
+    const policy = { renderScale: 0.9, qualityTier: 'Medium', targetFrameRate: 120 };
+
+    it('keeps automatic desktop adjustments local when idle', () => {
+        const manager = managerWithBaseline();
+        const emit = vi.spyOn(eventBus, 'emit');
+        manager.persistDesktopPolicy(policy);
+        expect(emit).not.toHaveBeenCalled();
+        expect(new SettingsManager().load()).toMatchObject({
+            renderScale: 0.9, effectQuality: 'Medium', targetFrameRate: 120,
+        });
+    });
+
+    it('lets the slider finish when resolution stabilizes mid-drag', () => {
+        const manager = managerWithBaseline();
+        manager.update({ musicVolume: 0.1 });
+        manager.scheduleSave();
+        vi.advanceTimersByTime(160);
+        manager.persistDesktopPolicy(policy);
+        expect(localStorage.setItem).not.toHaveBeenCalled();
+        manager.update({ musicVolume: 0.2 });
+        vi.advanceTimersByTime(20);
+        expect(localStorage.setItem).toHaveBeenCalledTimes(1);
+        const next = new SettingsManager();
+        expect(next.load()).toMatchObject({ musicVolume: 0.2, renderScale: 0.9 });
+        expect(next.takeStartupEdits()).toEqual(['musicVolume']);
+    });
+
+    it('retains a failed input timing edit during an automatic display save', () => {
+        const manager = managerWithBaseline();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        localStorage.setItem.mockImplementationOnce(() => { throw new Error('locked'); });
+        manager.update({ dasDelay: 131 });
+        expect(manager.save()).toBe(false);
+        manager.persistDesktopPolicy(policy);
+        const next = new SettingsManager();
+        expect(next.load()).toMatchObject({ dasDelay: 131, renderScale: 0.9 });
+        expect(next.takeStartupEdits()).toEqual(['dasDelay']);
+    });
+
     it('shows the active accessibility, timing and sound settings without replaying input', () => {
         const manager = managerWithBaseline();
         const nodes = Object.fromEntries([

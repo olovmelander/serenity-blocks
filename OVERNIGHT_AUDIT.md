@@ -2483,3 +2483,16 @@ seven affected scenarios through the final standings patch agreed
 on all legacy fields across 18 matches. Next reproduce desktop
 adaptive scale persistence during a slider change and a stale theme
 catalog during a preference upload.
+
+**07:43** Verified `c28bde3`. P1. Persisting a stable desktop render
+scale (also the packaged first-run defaults) silently cleared a volume
+or DAS edit mid-drag or after a failed write. The settings manager
+now joins the pending debounce, or retries a failed edit with its event.
+An isolated automatic adjustment stays silent. `taskset -c 4 node ../scratch/save-integrity/policy-slider.mjs "$PWD"`
+6/12 → 12/12 through restarted profiles, actual policy tick with
+simulated desktop. `taskset -c 0 node_modules/.bin/vitest run tests/unit/settings-persistence-lifecycle.test.js -t 'automatic|resolution'` 1/3 → 3/3.
+`taskset -c 0,2 npx vitest run --maxWorkers=2 tests/unit/{desktop*,main*,settings*,steam-cloud*,performance*,theme-music*}.test.js` 400 passed. Scoped lint unchanged 30 errors /
+32 warnings, `taskset -c 0 node scripts/architecture-fitness-check.mjs` passed. Independent save stress
+repeated on c28bde3 with 6,000 five-device cycles, 17,912 edits,
+3,503 injected faults and no final mismatches. Next protect stored
+theme and music selection while waiting for unlocks to arrive.

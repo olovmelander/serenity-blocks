@@ -993,12 +993,7 @@ class SerenityBlocks {
         }
 
         if (persist && this.settingsManager) {
-            this.settingsManager.update({
-                renderScale: policy.renderScale,
-                effectQuality: policy.qualityTier,
-                targetFrameRate: policy.targetFrameRate,
-            }, false);
-            this.settingsManager.save({ emitEvent: false });
+            this.settingsManager.persistDesktopPolicy(policy);
         }
 
         performanceMonitor.recordEvent('desktop_performance_policy_applied', {
@@ -2043,12 +2038,7 @@ class SerenityBlocks {
             || currentSettings.targetFrameRate !== recommendedSettings.targetFrameRate;
         if (!hasChanges) return;
 
-        this.settingsManager.update({
-            renderScale: recommendedSettings.renderScale,
-            effectQuality: recommendedSettings.qualityTier,
-            targetFrameRate: recommendedSettings.targetFrameRate,
-        }, false);
-        this.settingsManager.save({ emitEvent: false });
+        this.settingsManager.persistDesktopPolicy(recommendedSettings);
         performanceMonitor.recordEvent('desktop_first_run_display_policy_applied', {
             renderScale: recommendedSettings.renderScale,
             qualityTier: recommendedSettings.qualityTier,

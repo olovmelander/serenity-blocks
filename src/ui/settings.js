@@ -651,6 +651,14 @@ export class SettingsManager {
         }
     }
 
+    persistDesktopPolicy({ renderScale, qualityTier, targetFrameRate }) {
+        // A slider owns its debounce. A failed user save still needs a local
+        // change event when this write retries it alongside the device policy.
+        const emitEvent = this.dirtyKeys.size > 0;
+        this.update({ renderScale, effectQuality: qualityTier, targetFrameRate }, false);
+        if (this.saveTimer === null) this.save({ emitEvent });
+    }
+
     /** Publish an imported profile only after the silent write succeeds.
      * A failed import must never become an edit on the next UI save. */
     applyCloudPreferences(preferences) {
