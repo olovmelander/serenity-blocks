@@ -140,6 +140,60 @@ describe('Demo replay clock', () => {
         expect(player.isPlaying).toBe(false);
     });
 
+    it('lets gravity lock a resting piece in the final tick after all inputs are spent', async () => {
+        let clock = 1000;
+        vi.spyOn(performance, 'now').mockImplementation(() => clock);
+        const player = new DemoPlayer({});
+        const board = new GameState();
+        player.loadDemo(makeDemo({
+            sim: { tickMs: DEMO_TICK_MS, durationFrames: 30 },
+            initialState: { seed: 17, level: 1 },
+            inputs: Array.from({ length: 20 }, () => ({ f: 0, a: 'softDrop' })),
+            metadata: { duration: 503 },
+        }));
+        player.gameState = board;
+        player.callbacks = { spawnPiece: () => spawnPiece(board) };
+        player._resetState();
+        player.isPlaying = true;
+        player.lastWallTime = clock;
+        player._scheduleLoop = vi.fn();
+        const results = [];
+        player.onPlaybackEnd = () => results.push(board.score);
+
+        clock += 487.5;
+        await player._loop();
+        expect(player.currentInputIndex).toBe(20);
+        expect(board.isGrounded).toBe(true);
+        expect(results).toEqual([]);
+        clock += 12.5;
+        await player._loop();
+        expect(board.lockedPieces).toHaveLength(1);
+        expect(board.score).toBe(35);
+        expect(results).toEqual([]);
+        clock += 3;
+        await player._loop();
+        expect(results).toEqual([35]);
+    });
+
+    it('plays timestamp-zero commands once and completes an instant demo', async () => {
+        const player = new DemoPlayer({});
+        player.loadDemo(makeDemo({
+            sim: { tickMs: DEMO_TICK_MS, durationFrames: 0 },
+            inputs: [{ f: 0, a: 'hardDrop' }],
+            metadata: { duration: 0 },
+        }));
+        const applyCommand = vi.fn();
+        player.callbacks = { applyCommand };
+        player.gameState = new GameState();
+        player.isPlaying = true;
+        player._scheduleLoop = vi.fn();
+        player.onPlaybackEnd = vi.fn();
+        await player._loop();
+        expect(applyCommand).toHaveBeenCalledTimes(1);
+        expect(player.onPlaybackEnd).toHaveBeenCalledTimes(1);
+        expect(player._scheduleLoop).not.toHaveBeenCalled();
+    });
+
     it('completes replay when the playhead reaches duration', async () => {
         vi.spyOn(performance, 'now').mockImplementation(() => 1000);
 

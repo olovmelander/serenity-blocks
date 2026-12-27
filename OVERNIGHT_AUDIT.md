@@ -2851,3 +2851,14 @@ left 7 moderate and 1 high. Even tar 7.5.24 still affected. Patched
 8.0.2 outside app-builder-lib ^7.5.7. No forced overrides or downgrades.
 Refresh shared installation after v33 suite exits. Next isolate a
 last-frame gravity omission and legacy demo quantization.
+
+**08:45** Verified `50e3fd3`. P1/P2. Legacy playback discarded a final
+gravity lock after the last command and never ended an instant demo.
+`taskset -c 1 node ../scratch/final-replays/last-slice.mjs 1 1 17 400` seed 17 level 1, 20 legal soft drops at zero,
+record at 400 Hz. Formerly 487.5 ms score 0 at 400. Finish at the
+clamped duration after draining inputs. 1/5 → 5/5 final boards match across
+30,60,144,240,400 Hz. Old timing still scores 34 vs 35 at 60 Hz.
+`taskset -c 0 npx --no-install vitest run --maxWorkers=1 tests/unit/demo-replay-clock.test.js` both red. Adjusted the test clock to include the
+actual 500 ms lock (skipping to 503 earns 34) and assert exact bonus
+plus end. `taskset -c 0,1 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-loop*,physics-*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js` 290 passed. Scoped lint unchanged.
+Next preserve gravity timing in new recordings without changing play.
