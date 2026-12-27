@@ -192,7 +192,7 @@ export class SoundManager {
             );
         }
         this.bindRuntimeAudioHooks();
-        if (this.audioContext.state === 'suspended') {
+        if (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted') {
             Promise.resolve(this.audioContext.resume()).catch((error) => {
                 console.warn('[SoundManager] Unable to resume audio context:', error);
             });
@@ -246,16 +246,22 @@ export class SoundManager {
         const open = Math.min(20000, (this.audioContext.sampleRate || 44100) / 2 - 100);
         if (!this.musicMuffleNode) {
             if (!(amount > 0)) return true;
+            let filter;
             try {
-                const filter = this.audioContext.createBiquadFilter();
+                filter = this.audioContext.createBiquadFilter();
                 filter.type = 'lowpass';
                 filter.frequency.value = open;
                 filter.Q.value = 0.5;
-                this.musicGainNode.disconnect(this.audioContext.destination);
-                this.musicGainNode.connect(filter);
+                // Keep the speaker path until both legs of the filter are ready.
                 filter.connect(this.audioContext.destination);
+                this.musicGainNode.connect(filter);
+                this.musicGainNode.disconnect(this.audioContext.destination);
                 this.musicMuffleNode = filter;
             } catch (error) {
+                if (filter) {
+                    try { this.musicGainNode.disconnect(filter); } catch { /* Never connected. */ }
+                    try { filter.disconnect(); } catch { /* Never connected. */ }
+                }
                 console.warn('[SoundManager] Could not muffle the music:', error?.message || error);
                 return false;
             }
@@ -616,7 +622,7 @@ export class SoundManager {
             return this.audioAnalyzer;
         }
 
-        if (this.audioContext?.state === 'suspended') {
+        if (this.audioContext?.state === 'suspended' || this.audioContext?.state === 'interrupted') {
             this.audioContext.resume().catch((error) => {
                 const message = error?.message || String(error);
                 if (this.lastAnalyzerBootstrapError !== message) {
@@ -2202,6 +2208,7 @@ export class SoundManager {
         this.volumeListeners.clear();
         this.collectionUnsubscribe?.();
         this.collectionUnsubscribe = null;
+        this.musicAccess.collection = null;
         this.musicAccess.context = null;
         this.audioResourceToken += 1;
         this.pendingTrackInitialization = null;

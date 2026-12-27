@@ -71,4 +71,25 @@ describe('audio context resume failures', () => {
             vi.unstubAllGlobals();
         }
     });
+
+    it('retries an interrupted context when focus returns', async () => {
+        const manager = new SoundManager();
+        const doc = new EventTarget();
+        doc.hidden = false;
+        vi.stubGlobal('document', doc);
+        const resume = vi.fn(async () => { manager.audioContext.state = 'running'; });
+        manager.audioContext = { state: 'interrupted', resume };
+        try {
+            manager.bindRuntimeAudioHooks();
+            doc.dispatchEvent(new Event('visibilitychange'));
+            await Promise.resolve();
+            expect(resume).toHaveBeenCalledOnce();
+            expect(manager.audioContext.state).toBe('running');
+            manager.cleanup();
+            doc.dispatchEvent(new Event('visibilitychange'));
+            expect(resume).toHaveBeenCalledOnce();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
 });

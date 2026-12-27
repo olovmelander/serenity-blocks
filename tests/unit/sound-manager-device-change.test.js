@@ -185,4 +185,28 @@ describe('music after an audio device change', () => {
         manager.handleAudioDeviceChange();
         expect(reachesSpeakers(source, manager.audioContext.destination)).toBe(true);
     });
+
+    it.each(['gain', 'filter'])('keeps music audible when the Infinity %s link fails', async (failure) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const manager = createManager();
+        manager.setTrack(DEFAULT_MUSIC_TRACK);
+        await manager.trackSwitchPromise;
+        const source = manager.audioAnalyzer.mediaSourceNode;
+        const { destination } = manager.audioContext;
+        const filter = graphNode({ frequency: fakeGainNode().gain, Q: {} });
+        const broken = failure === 'filter' ? filter : manager.musicGainNode;
+        const { connect } = broken;
+        manager.audioContext.createBiquadFilter = () => filter;
+        broken.connect = () => { throw new Error('device busy'); };
+        expect(manager.setMusicMuffle(1)).toBe(false);
+        expect(reachesSpeakers(source, destination)).toBe(true);
+        expect(manager.musicMuffleNode).toBeNull();
+        broken.connect = connect;
+        expect(manager.setMusicMuffle(1)).toBe(true);
+        expect(manager.musicGainNode.outputs).toEqual(new Set([filter]));
+        expect(manager.setMusicMuffle(0)).toBe(true);
+        manager.pauseAudioElement(false);
+        expect(await manager.resumeBackgroundMusic()).toBe(true);
+        expect(reachesSpeakers(source, destination)).toBe(true);
+    });
 });
