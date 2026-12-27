@@ -573,3 +573,11 @@ badwifi rounds and six normal rounds passed, zero page errors, peak summed
 browser PSS 1,204–1,325 MiB. Functional runs only. Three new independent
 read-only checks on frozen worktrees cover mode teardown, rendering costs
 and v11 fault cases. Only the primary agent edits and commits in this branch.
+
+**02:08** Verified `eaf1397`. **P2 Odyssey map selection.** Advancing on
+every later clear skipped earlier open orbs until reload. Advance only when
+clearing the current one. Always open orb 1 in sparse saves. Nine tests went
+red to green. The 02:07 migration probes now match before and after restart
+in all eight chapters (previously zero), all 298 historical profiles pass.
+`taskset -c 0,1 npx vitest run tests/unit/odyssey-{state-manager,save*,charm-save,v4-migration,frontier*,map-input*}.test.js tests/unit/steam-cloud-journey-and-records.test.js --maxWorkers=2` passed 138 with no new lint issues.
+Next resolve same-tick duel top-outs and presentation exceptions.

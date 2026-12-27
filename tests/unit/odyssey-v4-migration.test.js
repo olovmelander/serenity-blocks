@@ -184,6 +184,35 @@ describe('Odyssey v4 challenge identity migration', () => {
         expect(JSON.parse(storage.getItem(ODYSSEY_PROGRESS_STORAGE_KEY)).completedLevels['1']).toBeTruthy();
     });
 
+    it.each([4, 9, 16, 25, 32, 44, 53, 59])('keeps the earlier orb when duel %i clears first', (duel) => {
+        storage.setItem(ODYSSEY_PROGRESS_STORAGE_KEY, JSON.stringify({
+            version: 4,
+            currentLevel: duel,
+            unlockedLevels: Array.from({ length: duel }, (_, i) => i + 1),
+            completedLevels: Object.fromEntries(Array.from({ length: duel - 1 }, (_, i) => [i + 1, { stars: 2 }])),
+        }));
+        const state = new OdysseyStateManager();
+        expect(state.currentLevel).toBe(duel);
+        const last = Math.max(...state.unlockedLevels);
+        expect(last).toBeGreaterThan(duel);
+        state.completeLevel(last, { stars: 2 });
+        expect(state.currentLevel).toBe(duel);
+        const restarted = new OdysseyStateManager();
+        expect(state.currentLevel).toBe(restarted.currentLevel);
+        expect(state.currentChapter).toBe(restarted.currentChapter);
+        expect(restarted.isLevelCompleted(last)).toBe(true);
+    });
+
+    it('always opens the first orb when a sparse save only names later levels', () => {
+        storage.setItem(ODYSSEY_PROGRESS_STORAGE_KEY, JSON.stringify({
+            version: ODYSSEY_SAVE_VERSION, unlockedLevels: [12, 13],
+        }));
+        const state = new OdysseyStateManager();
+        expect(state.isLevelUnlocked(1)).toBe(true);
+        expect(state.isLevelUnlocked(12)).toBe(true);
+        expect(state.currentLevel).toBe(1);
+    });
+
     it('closes an unlock gap a v5 save carries', () => {
         storage.setItem(ODYSSEY_PROGRESS_STORAGE_KEY, JSON.stringify({
             version: ODYSSEY_SAVE_VERSION,

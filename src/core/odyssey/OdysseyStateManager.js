@@ -275,9 +275,8 @@ export class OdysseyStateManager {
                 .map((levelId) => Number(levelId))
                 .filter((levelId) => Number.isInteger(levelId) && levelId >= 1 && levelId <= totalLevels),
         );
-        if (this.unlockedLevels.size === 0) {
-            this.unlockedLevels.add(1);
-        }
+        // The first orb is always playable, including on a sparse save.
+        this.unlockedLevels.add(1);
 
         this.completedLevels = canonicalOdysseyCompletions(this.completedLevels, totalLevels);
 
@@ -464,9 +463,9 @@ export class OdysseyStateManager {
             this.unlockedLevels.add(nextLevel.id);
         }
 
-        // Update current position: on to the next orb still to clear, past any cleared already
-        // (a v4 duel that kept its clear at its chapter's end; load opened the orb after it).
-        if (levelId >= this.currentLevel) {
+        // A v4 migration can open several orbs at once. Beating the relocated
+        // duel first must leave the earlier uncleared orb selected, as on reload.
+        if (Number(levelId) === this.currentLevel) {
             let ahead = nextLevel;
             while (ahead && this.isLevelCompleted(ahead.id)) {
                 const after = this.levelRegistry.getNextLevel(ahead.id);
