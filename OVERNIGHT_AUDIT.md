@@ -1848,3 +1848,12 @@ passed including the unchanged two-client packet sequence. Five UI
 replays passed in the disposable round-gap harness. Scoped lint
 unchanged. Next check roster recovery across a complete outage and
 address the architecture limits.
+
+**06:03** Verified `b03b7fc`. Pre-extraction checkpoint. Two new
+failing regressions in `tests/unit/online-session-round-delivery.test.js`. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-delivery.test.js -t 'entire return|old roster'`
+shows a P2 outage during the return leaves P1 unready on that screen.
+A roster from the prior round can mark a live P2 dead on P1. No
+production edits since `b03b7fc`. Next extract lobby handling, send
+the affected seat the latest roster on return recovery, stamp the
+roster and ignore older generations. Rerun these, network regressions,
+typecheck, boundaries and architecture gates.

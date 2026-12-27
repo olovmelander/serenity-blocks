@@ -156,6 +156,50 @@ describe('round notices across a temporary link loss', () => {
         expect(client.lastMatchResults).toEqual(host.lastMatchResults);
     });
 
+    it('repairs the ready roster after the entire return was lost', async () => {
+        session = await buildSession(vi);
+        const { host, peers: [first, second], wire } = session;
+        await startSessionMatch(vi, session);
+        wire.blackhole('P2');
+        host.forceEndMatch();
+        host.network.broadcastToAll(MessageTypes.RETURN_TO_LOBBY, { roundGeneration: host.roundGeneration });
+        returnFfaToLobby(host);
+        wire.drain();
+        first.setReady(true);
+        wire.drain();
+        expect(first.gamePhase).toBe('waiting');
+        expect(host.players.get('P1').isReady).toBe(true);
+        expect(second.players.get('P1').isReady).toBe(false);
+        const before = (id) => wire.count(MessageTypes.LOBBY_PLAYER_JOINED, (p) => p.to === id);
+        const current = before('P1');
+        const missing = before('P2');
+        wire.restore('P2');
+        await step(vi, wire, 4200);
+        expect(second.gamePhase).toBe('waiting');
+        expect(second.players.get('P1').isReady).toBe(true);
+        expect(before('P2')).toBe(missing + 1);
+        expect(before('P1')).toBe(current);
+    });
+
+    it('ignores an old roster that would mark the rematch opponent dead', async () => {
+        session = await buildSession(vi);
+        const { host, peers: [first], wire } = session;
+        await startSessionMatch(vi, session);
+        host.players.get('P2').isAlive = false;
+        host.broadcastPlayerList();
+        const [delayed] = withhold(MessageTypes.LOBBY_PLAYER_JOINED, 'P1');
+        host.forceEndMatch();
+        wire.drain();
+        host.restartFullGame();
+        wire.drain();
+        await step(vi, wire, 6000);
+        expect(first.players.get('P2').isAlive).toBe(true);
+        const old = JSON.parse(delayed.serialized).payload;
+        host.network.sendP2PMessage('P1', MessageTypes.LOBBY_PLAYER_JOINED, old);
+        wire.drain();
+        expect(first.players.get('P2').isAlive).toBe(true);
+    });
+
     it('shows ready and unready on all lobby seats and watchers once per change', async () => {
         session = await buildSession(vi, { watcherIds: ['W3'] });
         const { host, peers: [first, second, viewer], wire } = session;
