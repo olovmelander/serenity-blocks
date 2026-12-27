@@ -59,6 +59,54 @@ function managerWithBaseline() {
     return manager;
 }
 
+describe('settings read recovery', () => {
+    it('retries before saving, restoring unrelated controls and reporting just the edits made offline', () => {
+        const old = managerWithBaseline();
+        old.update({ reduceFlashing: true, dasDelay: 99, keyBindings: { moveLeft: 'j' } }, false);
+        old.save({ emitEvent: false });
+        const read = vi.spyOn(localStorage, 'getItem');
+        const unavailable = () => { throw new Error('profile temporarily unavailable'); };
+        read.mockImplementationOnce(unavailable).mockImplementationOnce(unavailable);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        localStorage.setItem.mockClear();
+        const current = new SettingsManager();
+        current.load();
+        expect(current.hasPersistedSettings()).toBe(true);
+        current.update({ musicVolume: 0.2 });
+        current.get().keyBindings.moveRight = 'l';
+        expect(current.save()).toBe(false);
+        expect(localStorage.setItem).not.toHaveBeenCalled();
+        const preview = vi.fn();
+        window.addEventListener('settingsChanged', preview);
+        expect(current.flushPendingSave()).toBe(true);
+        expect(preview.mock.calls[0][0].detail.reduceFlashing).toBe(true);
+        expect(current.takeStartupEdits().sort()).toEqual(['keyBindings', 'musicVolume']);
+        expect(new SettingsManager().load()).toMatchObject({
+            reduceFlashing: true,
+            dasDelay: 99,
+            musicVolume: 0.2,
+            keyBindings: { moveLeft: 'j', moveRight: 'l' },
+        });
+    });
+
+    it.each(['{', 'null', '[]', 'false', '{"schemaVersion":99}', '{"controllerLayoutVersion":99}'])(
+        'preserves unsupported storage verbatim through silent and explicit saves (%s)',
+        (raw) => {
+            const manager = new SettingsManager();
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+            localStorage.setItem(manager.STORAGE_KEY, raw);
+            localStorage.setItem.mockClear();
+            manager.load();
+            manager.update({ musicVolume: 0.25 });
+            expect(manager.save({ emitEvent: false })).toBe(false);
+            expect(manager.save()).toBe(false);
+            expect(localStorage.setItem).not.toHaveBeenCalled();
+            expect(localStorage.getItem(manager.STORAGE_KEY)).toBe(raw);
+            expect(manager.takeStartupEdits()).toEqual([]);
+        },
+    );
+});
+
 describe('live settings and coalesced persistence', () => {
     it('shows the active accessibility, timing and sound settings without replaying input', () => {
         const manager = managerWithBaseline();

@@ -425,6 +425,7 @@ export class SettingsManager {
         this.settings = applyCursorSettingDefaults({ ...DEFAULT_CONFIG });
         this.STORAGE_KEY = 'serenityBlocksSettings';
         this.didLoadFromStorage = false;
+        this.storageReadBlocked = false;
         this.dirtyKeys = new Set();
         this.saveTimer = null;
         this.lastSavedJSON = null;
@@ -511,6 +512,21 @@ export class SettingsManager {
         return changes;
     }
 
+    /** An unavailable profile must never turn fallback defaults into saved choices. */
+    ensureStorageReady() {
+        if (this.storageReadBlocked) this.load();
+        return !this.storageReadBlocked;
+    }
+
+    _editsSinceReadFailure() {
+        const edits = this.getChanges(this.lastSavedSettings, this.settings);
+        // Only the individual actions remapped during the outage belong to us.
+        for (const key of Object.keys(BINDING_SANITIZERS)) {
+            if (edits[key]) edits[key] = this.getChanges(this.lastSavedSettings[key] || {}, edits[key]);
+        }
+        return edits;
+    }
+
     /**
      * Saves settings to localStorage
      */
@@ -520,6 +536,7 @@ export class SettingsManager {
             this.saveTimer = null;
         }
         try {
+            if (!this.ensureStorageReady()) return false;
             const json = JSON.stringify(this.settings);
             if (json === this.lastSavedJSON) {
                 this.dirtyKeys.clear();
@@ -574,13 +591,17 @@ export class SettingsManager {
      * @returns {Object} Loaded settings
      */
     load() {
+        const previous = this.settings;
+        const pending = this.storageReadBlocked ? this._editsSinceReadFailure() : null;
         this.didLoadFromStorage = false;
         try {
             const saved = localStorage.getItem(this.STORAGE_KEY);
-            if (saved) {
+            if (saved != null) {
                 const loaded = JSON.parse(saved);
-                this.lastSavedJSON = saved;
-                this.lastSavedSettings = { ...loaded };
+                if (!loaded || typeof loaded !== 'object' || Array.isArray(loaded)
+                    || loaded.schemaVersion > 1 || loaded.controllerLayoutVersion > CONTROLLER_LAYOUT_VERSION) {
+                    throw new Error('Invalid or newer settings profile');
+                }
                 const loadedKeyBindings = loaded.keyBindings || {};
                 const loadedP2KeyBindings = loaded.player2KeyBindings || {};
                 const loadedSerenityKeyBindings = loaded.serenityKeyBindings || {};
@@ -651,6 +672,9 @@ export class SettingsManager {
                 });
                 this.settings = applyCursorSettingDefaults(this.settings);
                 this.didLoadFromStorage = true;
+                this.storageReadBlocked = false;
+                this.lastSavedJSON = saved;
+                this.lastSavedSettings = { ...loaded };
                 this.normalizedBindings = Object.fromEntries(
                     Object.keys(BINDING_SANITIZERS).map((key) => [key, this.settings[key]]),
                 );
@@ -700,19 +724,29 @@ export class SettingsManager {
                 }
             }
         } catch (error) {
+            this.storageReadBlocked = true;
             console.error('Failed to load settings:', error);
+            return this.settings;
         }
+        this.storageReadBlocked = false;
         if (this.didLoadFromStorage) this.lastSavedSettings = snapshotSettings(this.settings);
-        this.dirtyKeys.clear();
+        if (!pending || this.didLoadFromStorage) this.dirtyKeys.clear();
+        if (pending && this.didLoadFromStorage) {
+            this.update(pending, false);
+            const changes = this.getChanges(previous, this.settings);
+            if (typeof window !== 'undefined' && Object.keys(changes).length) {
+                window.dispatchEvent(new CustomEvent('settingsChanged', { detail: changes }));
+            }
+        }
         return this.settings;
     }
 
     /**
-     * Check whether a prior settings payload existed in storage during the most recent load.
+     * Apply first-run defaults only after confirming there is no existing profile.
      * @returns {boolean}
      */
     hasPersistedSettings() {
-        return this.didLoadFromStorage;
+        return this.didLoadFromStorage || this.storageReadBlocked;
     }
 
     /**

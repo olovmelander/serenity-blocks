@@ -66,6 +66,37 @@ function acknowledgeSettings(json) {
 }
 
 describe('settings saved while Steam Cloud starts', () => {
+    it('defers both preference directions until a failed local read can be recovered', async () => {
+        const settings = new SettingsManager();
+        const original = JSON.stringify({ ...settings.get(), musicVolume: 0.22, reduceFlashing: true });
+        localStorage.setItem(settings.STORAGE_KEY, original);
+        const read = localStorage.getItem;
+        let blocked = true;
+        vi.spyOn(localStorage, 'getItem').mockImplementation((key) => {
+            if (blocked && key === settings.STORAGE_KEY) throw new Error('profile locked');
+            return read(key);
+        });
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        settings.load();
+        const manager = new SteamCloudSyncManager({ settingsManager: settings });
+        managers.push(manager);
+        manager.cloudManifestSeen = { files: {} };
+        const name = 'settings.json';
+        const remote = JSON.stringify({ settings: { musicVolume: 0.5, dasDelay: 95 } });
+        acknowledgeSettings(remote);
+        manager.localEdits.set(name, new Set(['musicVolume']));
+        manager.pendingUploads.set(name, { queuedAt: 101 });
+        await manager._syncFile(name, { files: {} });
+        expect(manager.pendingUploads.has(name)).toBe(true);
+        expect(manager.reconciledFiles.has(name)).toBe(false);
+        expect(read(settings.STORAGE_KEY)).toBe(original);
+        expect(settingsWrites()).toHaveLength(0);
+        blocked = false;
+        await manager._syncFile(name, { files: {} });
+        expect(settings.get()).toMatchObject({ musicVolume: 0.22, reduceFlashing: true, dasDelay: 95 });
+        expect(JSON.parse(settingsWrites()[0][1]).settings.musicVolume).toBe(0.22);
+    });
+
     it.each([
         ['fresh', 'before'], ['fresh', 'after'], ['existing', 'before'], ['existing', 'after'],
     ])('keeps only the edited slider (%s profile, %s deferred startup)', async (profile, timing) => {

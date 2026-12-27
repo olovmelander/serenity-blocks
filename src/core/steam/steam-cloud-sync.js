@@ -667,6 +667,8 @@ export class SteamCloudSyncManager {
      */
     async _adoptCloudUnderLocalEdits(fileName, cloudEntry) {
         if (this.backgroundSyncStopped || !this.settingsManager) return;
+        // Defer both adoption and publication while the local profile is unreadable.
+        if (this.settingsManager.ensureStorageReady?.() === false) return;
         const response = await steamService.cloudRead(fileName);
         if (this.backgroundSyncStopped) return;
         const absent = response?.data == null && !cloudEntry
@@ -760,7 +762,8 @@ export class SteamCloudSyncManager {
 
     _mayUpload(fileName) {
         if (this._usesGenerations() && (!this.recovered || !this.recoveryReadDone)) return false;
-        return !WHOLE_DOCUMENTS.has(fileName) || this.reconciledFiles.has(fileName);
+        return !WHOLE_DOCUMENTS.has(fileName)
+            || (!this.settingsManager?.storageReadBlocked && this.reconciledFiles.has(fileName));
     }
 
     _noteLocalEdits(fileName, dirtyKeys, cloudKeys) {
@@ -1370,6 +1373,7 @@ export class SteamCloudSyncManager {
 
     async _buildLocalPayload(fileName, { includeUpdatedAt = true, updatedAt: queuedAt } = {}) {
         let payload = null;
+        if (WHOLE_DOCUMENTS.has(fileName) && this.settingsManager?.storageReadBlocked) return null;
 
         if (fileName === CLOUD_FILES.SETTINGS) {
             payload = this._exportSettings({ includeUpdatedAt });

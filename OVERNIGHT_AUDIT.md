@@ -1125,3 +1125,18 @@ packet decoding, game simulation, GPU and presentation. No FPS inference.
 Task tree clean before benchmark files. Detached comparison trees have
 only mission dependency symlinks. Next P0 settings read failure recovery,
 Odyssey conflicts and staggered host rejoin reported in follow-up QA.
+
+**03:56** Verified `4f6cfbb`. P0 a failed settings read allowed a
+silent desktop policy or a volume edit to replace keys, input timing
+and flashing protection with defaults. Pending cloud edits could then
+overwrite both copies. Defer writes, Windows first-run policy and Cloud
+adoption until the profile can be read. Recover the saved profile and
+overlay only actual live changes, including individual bindings.
+Invalid or future profiles stay untouched and changes remain in memory.
+`taskset -c 2,3 npx vitest run tests/unit/settings-persistence-lifecycle tests/unit/steam-cloud-settings-coalescing --maxWorkers=2` 8 red
+before. `taskset -c 2,3 npx vitest run tests/unit/settings- tests/unit/steam-cloud- tests/unit/controller- tests/unit/keyboard- tests/unit/gamepad- tests/unit/desktop- tests/unit/packaged- tests/unit/*binding* --maxWorkers=2` 400 passed, lint unchanged.
+`taskset -c 0 node ../scratch/settings-audit.mjs "$PWD"` pending reload
+now keeps volume 0.2, DAS 99, Reduce flashing and J/L locally and on mock
+Steam. The original scratch reporter tried parsing a deliberately truncated
+file after the fix preserved it. Updated the reporter in this copy only.
+Next protect Odyssey profile imports, then reset, sync and migration risks.
