@@ -39,6 +39,34 @@ function dropSequence(games, columns, interval) {
 }
 
 describe('online attack parity with independent production loops', () => {
+    it.each([
+        ['future round', (data) => { data.roundGeneration += 1; }],
+        ['malformed round', (data) => { data.roundGeneration = '1'; }],
+        ['malformed placement', (data) => { data.placement = '1'; }],
+        ['invalid placement', (data) => { data.placement = 0; }],
+        ['unreachable placement', (data) => { data.placement = Number.MAX_SAFE_INTEGER; }],
+    ])('rejects a bad report (%s) without losing the next genuine attack', async (_, change) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1630);
+        const seat = host.players.get('P1');
+        const data = {
+            roundGeneration: peer.roundGeneration,
+            placement: seat.gameState.piecesPlaced,
+            cascadeSummary: { depth: 2, complexity: 1, holeMask: [[2], [4]] },
+        };
+        change(data);
+        peer.network.sendP2PMessage(host.localPlayerId, MessageTypes.GAME_ATTACK_REQUEST, data);
+        wire.drain();
+        expect(seat.attacksSent).toBe(0);
+        expect(seat._lastReportedClear).toBeFalsy();
+        expect(host.getLocalPlayer().garbageQueue.getTotalLines()).toBe(0);
+        await dropSequence([peer], [0, 2, 6, 8, 4], 400);
+        expect(seat.attacksSent).toBe(1);
+        expect(seat.attackLinesSent).toBe(2);
+        expect(seat._lastReportedClear.placement).toBe(5);
+    });
+
     it.each([false, true])('credits the second cascade wave when an early report misses it (%s)', async (missed) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer], wire } = session;

@@ -1,6 +1,6 @@
 import { MessageTypes } from '../network/message-types.js';
 import { sessionTimeMs } from '../network/session-time.js';
-import { inputPlacement } from './ffa/input-defer.js';
+import { inputPlacement, MAX_PLACEMENT_LEAD } from './ffa/input-defer.js';
 import { cancelResyncInputBarriers } from './ffa/resync-input-barrier.js';
 import { routeFfaResync } from './ffa/resync-request-handler.js';
 import {
@@ -28,7 +28,6 @@ const hostProgressByGame = new WeakMap();
 const hostLegacyProgressByGame = new WeakMap();
 const hostPendingGroupsByGame = new WeakMap();
 const futureInputsByGame = new WeakMap();
-const MAX_PLACEMENT_LEAD = 4;
 const MAX_PLACEMENT_WAIT_MS = 500;
 
 /** Advance only the contiguous prefix of commands the host has consumed. */

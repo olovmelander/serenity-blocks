@@ -20,6 +20,9 @@
 // a separate one-shot flag, so a time-compressed remote burst's DROP is never queue-capped.
 const MOVE_QUEUE_CAP = 4;
 
+// A peer cannot report a clear farther ahead than it can send a lock.
+export const MAX_PLACEMENT_LEAD = 4;
+
 /** @param {{ inputQueue?: unknown }} gameState */
 export function movementQueueFull(gameState) {
     return Array.isArray(gameState.inputQueue) && gameState.inputQueue.length >= MOVE_QUEUE_CAP;
@@ -85,10 +88,9 @@ export function applyDeferredHardDrop(game, steamId) {
     if (gs._deferredHardDrop !== true) return;
     gs._deferredHardDrop = false;
     if (!player.isAlive || !gs.currentPiece || gs.isProcessingPhysics) return;
-    const callbacks = game.isHost
-        ? (steamId === game.localPlayerId
-            ? game.buildPhysicsCallbacks(steamId)
-            : game.buildRemotePlayerCallbacks(steamId))
-        : game.buildLocalPredictionCallbacks(steamId);
+    let callbacks;
+    if (!game.isHost) callbacks = game.buildLocalPredictionCallbacks(steamId);
+    else if (steamId === game.localPlayerId) callbacks = game.buildPhysicsCallbacks(steamId);
+    else callbacks = game.buildRemotePlayerCallbacks(steamId);
     game._applyInputToPlayer(steamId, 'drop', { type: 'hard' }, callbacks);
 }

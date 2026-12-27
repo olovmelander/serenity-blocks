@@ -26,6 +26,7 @@ import {
     COLS, ROWS, HIDDEN_ROWS, SHAPES,
 } from '../../constants.js';
 import { bitsToColumns, calculateGarbage } from '../../garbage.js';
+import { inputPlacement, MAX_PLACEMENT_LEAD } from './input-defer.js';
 
 /** Burst a peer may send at once (a reliable channel can batch after a stall). */
 export const ATTACK_REQUEST_BUCKET_CAPACITY = 24;
@@ -382,7 +383,7 @@ export function handleFfaAttackRequest(game, msg) {
     };
 
     if (game.gamePhase !== 'playing') return reject('not_playing');
-    if (typeof data.roundGeneration === 'number' && data.roundGeneration < game.roundGeneration) {
+    if (data.roundGeneration !== undefined && data.roundGeneration !== game.roundGeneration) {
         return reject('stale_round');
     }
 
@@ -393,8 +394,13 @@ export function handleFfaAttackRequest(game, msg) {
         maxRows: attacker.gameState?.boardGrid?.length,
     });
     if ('reason' in sanitized) return reject(sanitized.reason);
-    const placement = Number.isSafeInteger(data.placement) && data.placement > 0 ? data.placement : null;
+    // Older builds omit stamps. Invalid stamps must never fall back to
+    // that path or advance the watermark beyond every foreseeable clear.
+    const { placement } = data;
     const board = attacker.gameState;
+    const current = inputPlacement(board);
+    if (placement !== undefined && (!Number.isSafeInteger(placement) || placement < 1
+        || (current !== null && placement > current + MAX_PLACEMENT_LEAD))) return reject('invalid_placement');
     const combo = board?.comboState;
     if (placement && (reportedPlacement(attacker, game.roundGeneration) >= placement
         || earlySingles.get(combo)?.placement === placement)) return reject('duplicate_clear');
