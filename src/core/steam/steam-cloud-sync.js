@@ -211,6 +211,7 @@ export class SteamCloudSyncManager {
         this.manifestWrite = Promise.resolve();
         this.rebuiltManifestSource = undefined;
         this.reconciledFiles = new Set();
+        this.preferenceCopies = new Map();
         this._loadPending();
         if (steamService.records) {
             steamService.records.manager = this.highScoreManager;
@@ -462,6 +463,9 @@ export class SteamCloudSyncManager {
                 payload ||= await this._buildLocalPayload(fileName, {
                     includeUpdatedAt: true, updatedAt: entry.queuedAt,
                 });
+                if (payload && this.preferenceCopies.has(fileName)) {
+                    payload = await this._refreshPreferenceUpload(fileName, payload);
+                }
                 if (!payload) continue;
                 if (this._usesGenerations() && protectedFile(fileName)) {
                     await this.generations.write(fileName, payload.json);
@@ -471,6 +475,7 @@ export class SteamCloudSyncManager {
                 if (result?.supported && result.success !== false && !result.queued) {
                     this._updateManifestEntry(fileName, payload);
                     this.manifestUploads.set(fileName, this.manifest.files[fileName]);
+                    if (WHOLE_DOCUMENTS.has(fileName)) this.preferenceCopies.set(fileName, payload.json);
                     this._forgetLocalEdits(fileName, editsSent);
                     if (fileName === CLOUD_FILES.STATS && this.recovered) this._recordsReady();
                     continue;
@@ -672,6 +677,7 @@ export class SteamCloudSyncManager {
         }
         if (this.cloudIssue === `Cloud read pending for ${fileName}`) this.cloudIssue = null;
         if (absent) {
+            this.preferenceCopies.set(fileName, null);
             this.reconciledFiles.add(fileName);
             await this.queueUpload(fileName, { flush: true });
             return;
@@ -684,6 +690,7 @@ export class SteamCloudSyncManager {
         const hash = await this._computeHash(response.data);
         if (this.backgroundSyncStopped) return;
         if (this.cloudIssue === `Cloud recovery needed for ${fileName}`) this.cloudIssue = null;
+        this.preferenceCopies.set(fileName, response.data);
         this._flushLiveSettingsBeforeCloudApply(fileName);
         const local = this.manifest.files?.[fileName];
         if (!this.pendingUploads.has(fileName) && cloudEntry && local?.hash !== hash
@@ -692,6 +699,23 @@ export class SteamCloudSyncManager {
             await this.queueUpload(fileName, { flush: true });
             return;
         }
+        const edited = this._applyPreferenceEdits(fileName, cloudData);
+        this.reconciledFiles.add(fileName);
+        if (edited.length > 0) {
+            // The union holds the cloud's values, so it is newer than the cloud copy.
+            this.pendingUploads.set(fileName, { queuedAt: this.now() });
+            await this._flushPendingUploads();
+            return;
+        }
+        // Nothing chosen here survives: the cloud copy stands and nothing goes up.
+        this.pendingUploads.delete(fileName);
+        this._savePending();
+        this._updateManifestEntry(fileName, {
+            hash, updatedAt: cloudEntry?.updatedAt ?? cloudData.updatedAt ?? this.now(), json: response.data,
+        });
+    }
+
+    _applyPreferenceEdits(fileName, cloudData) {
         const isSettings = fileName === CLOUD_FILES.SETTINGS;
         let cloudValues = cloudData.settings || cloudData;
         if (!isSettings) cloudValues = cloudData.keyBindings ? cloudData : (cloudData.keybinds || cloudData);
@@ -707,19 +731,31 @@ export class SteamCloudSyncManager {
         } finally {
             this.suppressLocalEvents = false;
         }
-        this.reconciledFiles.add(fileName);
-        if (edited.length > 0) {
-            // The union holds the cloud's values, so it is newer than the cloud copy.
-            this.pendingUploads.set(fileName, { queuedAt: this.now() });
-            await this._flushPendingUploads();
-            return;
+        return edited;
+    }
+
+    /** The next periodic sync may be 15 minutes away. Check the actual
+     * document, including on an exact-payload retry, just before writing. */
+    async _refreshPreferenceUpload(fileName, payload) {
+        const previous = this.preferenceCopies.get(fileName);
+        const remote = await steamService.cloudRead(fileName);
+        if (!remote?.supported || remote.success === false) throw new Error('Preference read unavailable');
+        if (remote.data === previous) return payload;
+        if (remote.data == null) throw new Error('Preference file missing');
+        const data = safeParse(remote.data);
+        if (!validPreferences(fileName, data)) {
+            this._quarantine(fileName, remote.data);
+            throw new Error('Incompatible preferences');
         }
-        // Nothing chosen here survives: the cloud copy stands and nothing goes up.
-        this.pendingUploads.delete(fileName);
-        this._savePending();
-        this._updateManifestEntry(fileName, {
-            hash, updatedAt: cloudEntry?.updatedAt ?? cloudData.updatedAt ?? this.now(), json: response.data,
-        });
+        // Quit can flush an unchanged document. A changed one needs the live
+        // controls to reconcile it, so defer that merge until the next launch.
+        if (this.backgroundSyncStopped) throw new Error('Preferences changed during shutdown');
+        this._flushLiveSettingsBeforeCloudApply(fileName);
+        if (this.pendingUploads.has(fileName)) return null; // newer edits own the next comparison
+        const edits = this._applyPreferenceEdits(fileName, data);
+        this.preferenceCopies.set(fileName, remote.data);
+        if (!edits.length) return null;
+        return this._buildLocalPayload(fileName);
     }
 
     _mayUpload(fileName) {

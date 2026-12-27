@@ -289,6 +289,55 @@ describe.each([
         expect(cloudDoc(file)).toMatchObject(merged);
     });
 
+    it('merges a change from another device between two refreshes', async () => {
+        const a = createDevice();
+        a.listen();
+        await a.sync();
+        a.edit(edit);
+        install(JSON.stringify({ version: 1, ...remote }));
+        await a.flush();
+        expect(cloudDoc(file)).toMatchObject(merged);
+        expect(a.manager.pendingUploads.has(file)).toBe(false);
+    });
+
+    it('keeps unsent edits while another device runs a newer version', async () => {
+        const a = createDevice();
+        a.listen();
+        await a.sync();
+        const raw = JSON.stringify({ version: 3, ...remote });
+        install(raw);
+        a.edit(edit);
+        await a.flush();
+        expect(steam.cloud.get(file)).toBe(raw);
+        expect(a.manager.pendingUploads.has(file)).toBe(true);
+        install(JSON.stringify({ ...remote, version: 1 }));
+        await a.flush();
+        expect(cloudDoc(file)).toMatchObject(merged);
+        expect(a.manager.pendingUploads.has(file)).toBe(false);
+    });
+
+    it('holds a cached retry through a failed comparison and keeps newer edits', async () => {
+        const a = createDevice();
+        a.listen();
+        await a.sync();
+        a.edit(edit);
+        const write = steam.cloudWrite.getMockImplementation();
+        steam.cloudWrite.mockImplementation((name, ...args) => (name === file
+            ? { supported: true, success: false } : write(name, ...args)));
+        await a.flush();
+        expect(a.manager.pendingUploads.get(file).payload).toBeTruthy();
+        steam.cloudWrite.mockImplementation(write);
+        const raw = JSON.stringify({ version: 1, ...remote });
+        install(raw);
+        const read = steam.cloudRead.getMockImplementation();
+        steam.cloudRead.mockImplementation((name) => (name === file ? { supported: false } : read(name)));
+        await a.flush();
+        expect(steam.cloud.get(file)).toBe(raw);
+        steam.cloudRead.mockImplementation(read);
+        await a.flush();
+        expect(cloudDoc(file)).toMatchObject(merged);
+    });
+
     it('leaves a future copy alone after an earlier successful sync', async () => {
         const a = createDevice();
         a.listen();
@@ -416,6 +465,33 @@ describe('Steam Cloud before the session has read the cloud', () => {
         expect(cloudDoc('cloud_manifest.json').files['settings.json']).toEqual(newer);
         await b.sync();
         expect(b.state.settings.reduceFlashing).toBe(true);
+    });
+
+    it('uses the newest local values when editing during a remote comparison', async () => {
+        const a = createDevice();
+        await a.sync();
+        a.listen();
+        const read = steam.cloudRead.getMockImplementation();
+        const blocked = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        steam.cloud.set('settings.json', JSON.stringify({ version: 1, settings: { reduceFlashing: true } }));
+        steam.cloudRead.mockImplementation(async (file) => {
+            if (file === 'settings.json') {
+                blocked.resolve();
+                await release.promise;
+            }
+            return read(file);
+        });
+        a.edit({ musicVolume: 0.21 });
+        const flushing = a.flush();
+        await blocked.promise;
+        a.edit({ musicVolume: 0.34, dasDelay: 99 });
+        release.resolve();
+        await flushing;
+        const chosen = { reduceFlashing: true, musicVolume: 0.34, dasDelay: 99 };
+        expect(a.state.settings).toMatchObject(chosen);
+        expect(cloudDoc('settings.json').settings).toMatchObject(chosen);
+        expect(a.manager.pendingUploads.size).toBe(0);
     });
 
     it('publishes in order when a newer save finishes during the index write', async () => {

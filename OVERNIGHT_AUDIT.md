@@ -855,3 +855,18 @@ including direct binding mutation, restart and no replay after ack.
 03:05 focused command plus tests/unit/{keyboard-,gamepad-,das-,controls-}
 390/390. Scoped lint unchanged errors. Next simulate one open device
 saving after another upgrades or edits settings between refreshes.
+
+**03:12** Verified `b9f1f7c`. P0 overrides between refreshes.
+An open device could erase another's new choices or newer schema
+during the 15-minute refresh interval, even on a cached retry.
+Remember the last reconciled text of each preference document, compare
+again before upload, keep the exact payload if unchanged and re-merge
+the edited keys over a changed compatible copy. Defer on read failures,
+incompatible formats and a changed copy during shutdown. Six new red
+cases and a further edit during the comparison now pass. Two existing
+retry fixtures initially simulated no readable document after a
+successful write. Supplied their acknowledged bytes on read, kept
+the original assertions. 03:05 focused command 227 passed, scoped lint
+no added errors, scratch 03:08 outcomes preserved. Per-key ownership
+for bindings is currently per binding map. No provider-side atomic
+write. Next settings dialog state after a sync.

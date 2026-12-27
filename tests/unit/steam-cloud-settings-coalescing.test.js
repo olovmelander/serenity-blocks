@@ -57,6 +57,13 @@ function createManager() {
 function settingsWrites() {
     return steam.cloudWrite.mock.calls.filter(([file]) => file === 'settings.json');
 }
+function acknowledgeSettings(json) {
+    steam.cloudRead.mockImplementation(async (file) => ({
+        supported: true,
+        success: true,
+        data: file === 'settings.json' ? json : null,
+    }));
+}
 
 describe('settings saved while Steam Cloud starts', () => {
     it.each([
@@ -162,6 +169,7 @@ describe('Steam Cloud coalesced settings saves', () => {
         await manager._flushPendingUploads();
         expect(build).not.toHaveBeenCalled();
         expect(settingsWrites()[1][1]).toBe(firstPayload.json);
+        acknowledgeSettings(firstPayload.json);
         settings.musicVolume = 0.8;
         await manager.queueUpload('settings.json', { flush: true });
         expect(JSON.parse(settingsWrites().at(-1)[1]).settings.musicVolume).toBe(0.8);
@@ -182,6 +190,7 @@ describe('Steam Cloud coalesced settings saves', () => {
         await vi.waitFor(() => expect(release).toBeTypeOf('function'));
         settings.musicVolume = 0.9;
         const second = manager.queueUpload('settings.json', { flush: true });
+        acknowledgeSettings(settingsWrites()[0][1]);
         release({ supported: true, success: true });
         await Promise.all([first, second]);
         expect(settingsWrites()).toHaveLength(2);
