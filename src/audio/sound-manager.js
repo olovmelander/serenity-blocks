@@ -206,7 +206,6 @@ export class SoundManager {
         }
 
         const sfxBus = this.audioContext.createGain();
-        sfxBus.gain.value = 1.0;
 
         const limiter = this.audioContext.createDynamicsCompressor();
         limiter.threshold.value = -8;
@@ -220,7 +219,14 @@ export class SoundManager {
 
         this.sfxBusNode = sfxBus;
         this.sfxLimiterNode = limiter;
+        this.syncSfxBusMute();
         return this.sfxBusNode;
+    }
+
+    // Each voice already has its own gain. Gate the shared bus only for
+    // silence so even a long effect responds to mute without scaling twice.
+    syncSfxBusMute() {
+        if (this.sfxBusNode) this.sfxBusNode.gain.value = this.canPlaySoundEffect() ? 1 : 0;
     }
 
     getToneDestination(isMusic = false) {
@@ -306,7 +312,7 @@ export class SoundManager {
      * @returns {Promise<void>}
      */
     async playOneShotFile(url, options = {}) {
-        if (!url) return;
+        if (!url || this.isMuted || this.getSfxVolume() <= 0) return;
         try {
             this.resumeAudioContext();
             if (!this.audioContext || this.isMuted) return;
@@ -317,7 +323,7 @@ export class SoundManager {
             const buffer = await this.loadOneShotBuffer(resolved, audioContext);
 
             // Re-check after the async load/decode (mute could have flipped meanwhile).
-            if (!buffer || this.isMuted || this.audioContext !== audioContext
+            if (!buffer || !this.canPlaySoundEffect() || this.audioContext !== audioContext
                 || this.audioResourceToken !== resourceToken) return;
 
             this.startOneShotBuffer(buffer, options);
@@ -334,6 +340,7 @@ export class SoundManager {
      * as the intro starts. Without a Worker, or if it fails, a sound renders when first played.
      */
     prewarmLaunchSounds() {
+        if (this.isMuted || this.getSfxVolume() <= 0) return;
         const names = LAUNCH_SOUND_NAMES.filter((name) => !this.launchSoundPcm.has(name));
         if (!names.length || this.launchSoundWorker || typeof Worker === 'undefined') return;
         let worker = null;
@@ -349,6 +356,7 @@ export class SoundManager {
             if (this.launchSoundWorker === worker) this.launchSoundWorker = null;
         };
         worker.onmessage = (event) => {
+            if (this.launchSoundWorker !== worker) return;
             const { name, rendered } = event?.data || {};
             if (rendered && !this.launchSoundPcm.has(name)) this.launchSoundPcm.set(name, rendered);
             left -= 1;
@@ -366,6 +374,7 @@ export class SoundManager {
      * @param {{volume?: number}} [options]
      */
     playLaunchSound(name, options = {}) {
+        if (this.isMuted || this.getSfxVolume() <= 0) return;
         try {
             this.resumeAudioContext();
             if (!this.audioContext || this.isMuted) return;
@@ -2180,6 +2189,7 @@ export class SoundManager {
      */
     toggleMute() {
         this.isMuted = !this.isMuted;
+        this.syncSfxBusMute();
 
         if (this.audioElement) {
             this.audioElement.muted = this.isMuted;
@@ -2206,6 +2216,7 @@ export class SoundManager {
 
     setSFXVolume(volume) {
         this.sfxVolume = clampUnitVolume(volume, 1.0);
+        this.syncSfxBusMute();
         this.volumeListeners.forEach((listener) => listener('sfx'));
     }
 
@@ -2231,6 +2242,7 @@ export class SoundManager {
         this.oneShotBuffers.clear();
         this.launchSoundWorker?.terminate();
         this.launchSoundWorker = null;
+        this.launchSoundPcm.clear();
         this.noiseBuffers.clear();
         for (const voice of this.activeAudioVoices) voice.stop();
         this.activeAudioVoices.clear();
