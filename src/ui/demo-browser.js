@@ -285,11 +285,15 @@ export class DemoBrowser {
     }
 
     async playDemo(id) {
+        // Closing the sheet or choosing a different replay retires this pending read.
+        let generation = ++this.refreshGeneration;
         try {
             const demo = await this.demoManager.loadDemo(id);
+            if (generation !== this.refreshGeneration || !this.isOpen()) return;
             if (!demo) throw new Error('Demo not found');
 
             this.hide();
+            generation = this.refreshGeneration;
 
             // Close all other modals (e.g. Start Modal)
             if (this.gameModeManager.deps && this.gameModeManager.deps.modalManager) {
@@ -303,10 +307,11 @@ export class DemoBrowser {
             // Switch to single player mode and start playback
             // We assume SinglePlayerMode handles 'demo' option in onStart
             await this.gameModeManager.activateMode('single');
+            if (generation !== this.refreshGeneration || !this.gameModeManager.isModeActive('single')) return;
             await this.gameModeManager.startCurrentMode({ demo });
         } catch (err) {
             console.error('Failed to play demo:', err);
-            notify(this, 'This replay could not be played.', 'error');
+            if (generation === this.refreshGeneration) notify(this, 'This replay could not be played.', 'error');
         }
     }
 
