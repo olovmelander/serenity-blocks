@@ -682,6 +682,7 @@ export class MusicTab {
         if (this.active && active && !this.destroyed) return;
         this.active = Boolean(active) && !this.destroyed;
         if (this.active) {
+            this.retryMusicCatalog();
             this.collectionView?.activate();
             // ResizeObserver supplies the initial measurement before paint as well as future resizes.
             if (!this.resizeObserver) {
@@ -698,6 +699,24 @@ export class MusicTab {
             this.pendingTimeouts.clear();
             this.serenityMode.deps?.settingsManager?.flushPendingSave?.();
         }
+    }
+
+    retryMusicCatalog() {
+        const retry = this.soundManager.retryMusicCatalog?.();
+        if (!retry) return;
+        retry.then(() => {
+            // Collection rows already use the bundled catalog. Plain playlists
+            // follow the manifest and delegate clicks to the existing container.
+            const { songsData } = this.soundManager;
+            if (this.destroyed || this.collectionView || this.songs === songsData) return;
+            this.songs = songsData;
+            this.getNode('playlist-container').innerHTML = this.renderPlaylist();
+            this.setLabel(this.container.querySelector('.track-count'), `${this.songs.length} tracks`);
+            this.filterSongs();
+            this.updateNowPlaying();
+        }).catch((error) => {
+            console.warn('[MusicTab] Catalog recovery failed:', error);
+        });
     }
 
     syncVolumeControls() {

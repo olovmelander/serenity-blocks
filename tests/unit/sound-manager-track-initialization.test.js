@@ -90,6 +90,49 @@ describe('shared music manifest and owner initialization', () => {
         expect(manager.trackNames).toEqual(['EchoesOfTheSoul', 'Ocean']);
     });
 
+    it('retries only the failed catalog and preserves owned playback across another outage', async () => {
+        fetch.mockRejectedValueOnce(new Error('offline'))
+            .mockRejectedValueOnce(new Error('still offline'))
+            .mockResolvedValueOnce(manifest(['Forest', 'Ocean', 'Blood Moon']));
+        const manager = new SoundManager();
+        manager.musicAccess.collection = { isUnlocked: (id) => id === 'ocean' };
+        await manager.initializeTracks();
+        manager.musicTrack = 'Ocean';
+        manager.musicVolume = 0.4;
+        const retry = manager.retryMusicCatalog();
+        expect(manager.retryMusicCatalog()).toBe(retry);
+        await retry;
+        expect(manager.musicTrack).toBe('Ocean');
+        expect(manager.trackNames).toEqual(['EchoesOfTheSoul']);
+        await manager.retryMusicCatalog();
+        expect(manager.musicTrack).toBe('Ocean');
+        expect(manager.musicVolume).toBe(0.4);
+        expect(manager.getSelectableSongs().map((song) => song.name)).toEqual(['Forest', 'Ocean']);
+        await manager.retryMusicCatalog();
+        expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it('distinguishes a valid single-song catalog from an offline fallback', async () => {
+        fetch.mockResolvedValue(manifest(['Forest']));
+        const manager = new SoundManager();
+        await manager.initializeTracks();
+        await manager.retryMusicCatalog();
+        expect(fetch).toHaveBeenCalledOnce();
+    });
+
+    it('retires a pending catalog retry on teardown', async () => {
+        const request = deferred();
+        fetch.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(request.promise);
+        const manager = new SoundManager();
+        await manager.initializeTracks();
+        const retry = manager.retryMusicCatalog();
+        manager.cleanup();
+        request.resolve(manifest(['Ocean']));
+        await retry;
+        expect(manager.trackNames).toEqual(['EchoesOfTheSoul']);
+        expect(dropdown.appendChild).toHaveBeenCalledOnce();
+    });
+
     it('shares a failed request fallback and permits a later network retry', async () => {
         const request = deferred();
         fetch.mockReturnValueOnce(request.promise).mockResolvedValueOnce(manifest(['Aurora']));

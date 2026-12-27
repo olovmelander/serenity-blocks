@@ -86,6 +86,37 @@ function harness(options) {
 }
 
 describe('MusicTab UI lifecycle', () => {
+    it('requests recovery once on activation and updates the plain playlist without replacing controls', async () => {
+        const { tab, soundManager, nodes } = harness();
+        const playlist = createNode('playlist-container');
+        nodes.set('playlist-container', playlist);
+        nodes.set('.track-count', createNode('track-count'));
+        const slider = nodes.get('hub-music-volume');
+        soundManager.retryMusicCatalog = vi.fn(async () => {
+            soundManager.songsData = [{ name: 'Forest' }, { name: 'Ocean' }];
+        });
+        tab.setActive(true);
+        tab.setActive(true);
+        await Promise.resolve();
+        expect(soundManager.retryMusicCatalog).toHaveBeenCalledOnce();
+        expect(playlist.innerHTML).toContain('Ocean');
+        expect(nodes.get('.track-count').textContent).toBe('2 tracks');
+        expect(tab.getNode('hub-music-volume')).toBe(slider);
+    });
+
+    it('does not repopulate a destroyed tab after a late catalog retry', async () => {
+        const { tab, soundManager } = harness();
+        const render = vi.spyOn(tab, 'renderPlaylist');
+        soundManager.retryMusicCatalog = vi.fn(async () => {
+            soundManager.songsData = [{ name: 'Ocean' }];
+        });
+        tab.setActive(true);
+        tab.destroy();
+        await Promise.resolve();
+        expect(soundManager.retryMusicCatalog).toHaveBeenCalledOnce();
+        expect(render).not.toHaveBeenCalled();
+    });
+
     it('uses unique scoped sliders and exactly one settings-driven gain update per input', () => {
         const h = harness({ open: true });
         expect(h.container.innerHTML).toContain('id="hub-music-volume"');

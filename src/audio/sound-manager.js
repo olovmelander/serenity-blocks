@@ -4,6 +4,7 @@
  */
 
 import {
+    FALLBACK_SONGS,
     loadSongs,
     nameToKey,
     getSongForTheme,
@@ -943,11 +944,12 @@ export class SoundManager {
             // Teardown retires this owner even if the shared manifest fetch is
             // still useful to another manager or a replacement initialization.
             if (resourceToken !== this.audioResourceToken) return this;
+            const recovering = this.songsData === FALLBACK_SONGS;
             this.songsData = songs;
             this.trackNames = songs.map((song) => song.trackKey || nameToKey(song.name));
 
-            // Set default track if current doesn't exist
-            if (!this.trackNames.includes(this.musicTrack) || !this.isTrackPlayable(this.musicTrack)) {
+            // A retry must not interrupt an owned track playing from its bundled URL.
+            if (!this.isTrackPlayable(this.musicTrack) || (!recovering && !this.trackNames.includes(this.musicTrack))) {
                 this.musicTrack = this.musicAccess.getRestoreTrack();
             }
 
@@ -961,6 +963,10 @@ export class SoundManager {
         });
         this.pendingTrackInitialization = pending;
         return pending;
+    }
+
+    retryMusicCatalog() {
+        return this.songsData === FALLBACK_SONGS ? this.initializeTracks() : null;
     }
 
     setThemeCollection(collection) {

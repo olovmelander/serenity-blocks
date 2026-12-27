@@ -14,6 +14,8 @@ import {
 let availableSongs = [];
 let pendingSongsLoad = null;
 const MANIFEST_TIMEOUT_MS = 5000;
+// A valid catalog can also contain only Forest. Only this list needs a retry.
+export const FALLBACK_SONGS = Object.freeze([Object.freeze({ ...getThemeMusic('forest') })]);
 // By path: placeholder songs share Blood Moon's file, but each has a URL of its own.
 const catalogByPath = new Map(THEME_MUSIC_CATALOG.map((song) => [song.path, song]));
 
@@ -72,8 +74,7 @@ async function loadSongsManifest() {
         return songs;
     } catch (error) {
         console.error('❌ Failed to load songs.json:', error);
-        // Fallback to default songs
-        availableSongs = [{ ...getThemeMusic('forest') }];
+        availableSongs = FALLBACK_SONGS;
         return availableSongs;
     } finally {
         clearTimeout(timer);
