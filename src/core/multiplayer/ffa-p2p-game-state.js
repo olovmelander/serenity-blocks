@@ -1979,7 +1979,7 @@ export class FFAGameStateP2P {
     * Start broadcasting game state at 30Hz (host only)
     */
     startStateSyncLoop() {
-        if (!this.isHost) return;
+        if (!this.isHost || this._disposed || this.gamePhase === 'finished') return;
 
         // Clear any existing interval
         if (this.stateSyncInterval) {
@@ -3757,8 +3757,16 @@ export class FFAGameStateP2P {
             // Competitive online MP must NEVER pause (a pause desyncs the netcode) — latch the
             // loop so no menu / visibility / background-tab path can freeze a live match.
             this.unifiedLoop.setNeverPause?.(true);
-            this.unifiedLoop.start();
+            // start() runs its first tick synchronously. A result on that
+            // tick must be able to stop the driver and release its frame.
             this.loopRunning = true;
+            try {
+                this.unifiedLoop.start();
+            } catch (error) {
+                this.stopGameLoop();
+                throw error;
+            }
+            if (!this.loopRunning) return;
             console.log(`🎮 Unified game loop started (${this.isHost ? 'HOST' : 'PEER'} mode)`);
         }
     }

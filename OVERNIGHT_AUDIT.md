@@ -1467,3 +1467,12 @@ with the 04:13 command, typecheck green. Direct ESLint clean on new test.
 `cd ../scratch/join-lab && taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose race.test.js timer.test.js` timed, immediate, delayed and Survivor
 restarts all live, no lifecycle errors. No live Steam. Next P0 stop
 post-result cascade scoring, then stale counters and peer settle attacks.
+
+**04:56** Verified `d64ab2e`. P1 loop ownership. A synchronous win
+inside UnifiedMultiplayerLoop.start left the host driving RAF and sync
+during results. Mark the loop running before its first tick, unwind failed
+starts, and refuse to re-arm broadcasts after finish. Two red tests,
+86 passed with `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/ffa-p2p-game-state-input-hooks.test.js tests/unit/{ffa-round*,ffa-countdown*,unified-game-loop*,online-session-round*}.test.js`, scoped lint unchanged. In the
+04:55 lab with `late-cascade.test.js` host and peer win cases both now
+leave loopRunning, isRunning, stateSync false. Both score assertions still
+fail, 3,550 vs 800. Next preserve the winning tick through rematch.
