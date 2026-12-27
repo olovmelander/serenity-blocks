@@ -323,6 +323,44 @@ describe('local multiplayer Infinity stacking and roof rules', () => {
         expect(player.isGameOver).toBe(true);
     });
 
+    it.each([0, 1])('waits for the other lock when seat %i reaches the roof this frame', async (first) => {
+        vi.useFakeTimers();
+        try {
+            const match = createMatch(2, 40);
+            const mode = createMode(match);
+            delete mode._handleGameOver;
+            mode._showPlayerDeathAnimation = vi.fn();
+            mode._showVictoryAnimation = vi.fn();
+            mode._showMatchEnd = vi.fn();
+            mode._getPhysicsCallbacks = (num) => ({
+                spawnPiece: () => mode._spawnFirstPiece(num - 1),
+            });
+            setTower(match.players[first], 0, 0);
+            const other = match.players[1 - first];
+            setTower(other, 2);
+            other.nextPieces = ['O', 'O'];
+            expect(mode._spawnFirstPiece(1 - first)).toBeTruthy();
+            other.isGrounded = true;
+            other.lockTimer = other.lockDelay - 1;
+            other.dropCounter = other.dropInterval - 1;
+            const frames = [];
+            vi.stubGlobal('window', {});
+            vi.stubGlobal('requestAnimationFrame', (callback) => frames.push(callback));
+            vi.stubGlobal('cancelAnimationFrame', vi.fn());
+            startLocalMultiplayerModeLoop(mode);
+            frames[0](match.lastTime + 16);
+            await other.latestPhysicsPromise;
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(match.players.map((p) => p.isGameOver)).toEqual([true, true]);
+            expect(match.deaths).toEqual([1, 1]);
+            expect(mode._showPlayerDeathAnimation).toHaveBeenCalledTimes(2);
+            expect(mode._showVictoryAnimation).not.toHaveBeenCalled();
+            expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('draw');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('restores standard board rules when a match switches out of Infinity', () => {
         const match = createMatch();
         match.setMatchConfig({ isInfinityLMS: false });

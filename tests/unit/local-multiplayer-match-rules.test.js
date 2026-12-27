@@ -100,6 +100,21 @@ describe('legacy top-outs in one animation frame', () => {
         }
     });
 
+    it('keeps two survivors playing while a non-terminal Last Standing clear settles', async () => {
+        const mode = matchMode(3, { isInfinityLMS: true, endCondition: 'infinity-lms' });
+        const state = mode.multiplayerState;
+        let settle;
+        state.players[1].isProcessingPhysics = true;
+        state.players[1].latestPhysicsPromise = new Promise((resolve) => { settle = resolve; });
+        const result = mode._handleGameOver(0);
+        await Promise.resolve();
+        expect(state.isPaused).toBe(false);
+        expect(mode._showPlayerDeathAnimation).toHaveBeenCalledOnce();
+        settle();
+        await result;
+        expect(mode._showMatchEnd).not.toHaveBeenCalled();
+    });
+
     it('judges a tied frag goal after both kills have been counted', async () => {
         vi.useFakeTimers();
         const mode = matchMode(2, { endCondition: 'frags', endConditionValue: 1 });

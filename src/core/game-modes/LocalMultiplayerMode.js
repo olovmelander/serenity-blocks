@@ -1095,7 +1095,21 @@ export class LocalMultiplayerMode extends BaseGameMode {
         state.isPaused = true;
         const batch = { owner, indices: [playerIndex], lastAttackers: { [playerIndex]: killer } };
         this._pendingTopOuts = batch;
-        batch.resolution = Promise.resolve().then(() => {
+        batch.resolution = Promise.resolve().then(async () => {
+            if (this._pendingTopOuts !== batch) return false;
+            // A roof check runs in the frame itself, while another seat's
+            // lock in that frame can still be resolving. Only hold a possible
+            // Last Standing result, never unrelated seats in ongoing play.
+            if (this.matchConfig?.isInfinityLMS) {
+                const survivors = state.players.filter((player) => player.isAlive);
+                const terminal = this.matchConfig.isTeamMode
+                    ? this._getTeamRoundOutcome() : survivors.length <= 1;
+                if (terminal) {
+                    const locks = survivors.filter((p) => p.isProcessingPhysics && p.latestPhysicsPromise)
+                        .map((p) => p.latestPhysicsPromise);
+                    if (locks.length) await Promise.allSettled(locks);
+                }
+            }
             if (this._pendingTopOuts !== batch) return false;
             this._pendingTopOuts = null;
             if (!ownsLocalMultiplayerRound(this, owner)) return false;

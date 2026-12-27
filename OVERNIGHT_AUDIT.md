@@ -1775,3 +1775,17 @@ with one game over even with immediate input (formerly 81 and 2,001
 and still playing). Both simultaneous roof locks draw. A stable roof and
 a lock still completing in one frame remain seat dependent. Next resolve
 that tie then revisit the historical Odyssey roof rule and benchmark.
+
+**05:50** Verified `e15dbdc`. P1 Last Standing mixed roof decisions.
+A seat already touching the roof was eliminated in the frame callback.
+The opposing lock ran a promise later and the dead player won. Two
+failures in opposite seat orders. Before awarding a possible last-player
+or last-team result, let its in-flight locks finish. A third seat
+still playing is never held waiting for someone else's clear. 05:46
+command 610 passed, no lint increase. Six main-callback replays draw
+with both deaths counted after draining the promise queue. At 1,000
+rows a legal roof clear still removes its row and deals I. Independent
+ordinary-play comparison found 320 matching locks and matching repeat
+cadence. The earlier hard roof invalidated two survivable J paths on
+one constructed tower and the historical Orb 4 conservation test.
+Next preserve those moves and address the off-board cascade loss at source.
