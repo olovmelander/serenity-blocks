@@ -9,15 +9,31 @@ async function encodePayload(text) {
     if (text.length < 4096 || typeof CompressionStream === 'undefined') return { payload: text };
     const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    const payload = btoa(binary);
+    const payload = encodeBytes(bytes);
     return payload.length < text.length ? { encoding: 'gzip', payload } : { payload: text };
 }
+// The stored wire text stays standard padded base64. Older runtimes can
+// fill a single typed array directly instead of collecting an iterable of
+// millions of one-character strings during each recovery verification.
+function encodeBytes(bytes) {
+    if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(binary);
+}
+
+function decodeBytes(text) {
+    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(text);
+    const binary = atob(text);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+}
+
 async function decodePayload(envelope) {
     if (!envelope.encoding) return envelope.payload;
     if (envelope.encoding !== 'gzip') throw new Error('Unknown Cloud encoding');
-    const bytes = Uint8Array.from(atob(envelope.payload), (c) => c.charCodeAt(0));
+    const bytes = decodeBytes(envelope.payload);
     const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
     const chunks = [];
     let size = 0;

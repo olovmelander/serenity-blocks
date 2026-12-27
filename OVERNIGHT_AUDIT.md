@@ -2951,3 +2951,29 @@ the last actual command, fall and spawn. Three red fractional cases in
 `taskset -c 4 node ../scratch/final-replays/jump.mjs 300 1,40,100 17,8088 60,400` all 12 end times now exact, 0/1,390 intermediate
 differences. `(taskset -c 4 node ../scratch/final-replays/seek-boundary.mjs && taskset -c 4 node ../scratch/final-replays/seek-compare.mjs 120 1,9,20,40,50,80,100 17,8088 30,60,144,240,400)` 70/70 precise end seeks.
 Next cross-check network compatibility documentation and final diagnostics.
+
+**09:04** Verified `92d9391`. P1/P2 large Steam record recovery.
+`taskset -c 2 npm run steam:qa -- size N` two simulated writers and
+7 stats files, N = 10k/50k/100k/200k/300k. 4,820,876 / 24,129,908 /
+48,305,065 / 96,677,371 / 145,042,989 bytes. Last two exit 1 on
+the script's 64 MiB budget, unrelated to live Steam quota. Keep all
+verified copies, review quota before release. Compressed payloads were
+decoded through an iterable of characters on every verification.
+Use typed-array base64 when available and one pre-sized buffer otherwise.
+`taskset -c 4 npx --no-install vitest run --maxWorkers=1 tests/unit/steam-record-compression.test.js` two red after correcting a fixture that
+assumed which slot was written first. `(set -eu; taskset -c 3 node_modules/.bin/eslint tests/unit/steam-record-compression.test.js src/core/steam/cloud-record-generations.js; taskset -c 2,3 npx --no-install vitest run --maxWorkers=2 tests/unit/{steam-*,*cloud*,*statistics*,*records*,settings-*,score-*}.test.js; taskset -c 2 npm run steam:qa -- size 100000)`
+922 passed, 3 existing warnings, 100k size still exact.
+
+- `taskset -c 0,1 node ../scratch/bench-cloud.cjs ABCCBACBAABCBACCAB 30000` Chromium 156 headless CPU 0,1,
+  in-memory store, seed 727565, 30k UTF-8 runs, 3,693,532 JS code units,
+  real gzip, digest and readback. A starting SHA, B native, C forced
+  fallback. Four repeats each block, discard first. 18 measurements per
+  path. Each of 72 trials returned the original text and exactly the
+  same 1,524,479-character envelope. Median read 89.30 → 39.05 ms
+  (−50.25, −56.3%), ranges 78.8–131.5 → 29.8–57.8. Median longest
+  4 ms timer gap 55.0 → 18.85 ms. Fallback 36.25 / 19.35. Two-copy
+  verified writes 280.4 → 150.85 ms (−129.55, −46.2%), fallback
+  175.75. Write gap median still 61 ms, ranges overlap. Cloud tests
+  on separate cores overlapped part of the run. No live Steam latency.
+  Next verify remaining match number changes against the ADR and rehearse
+  final hardware checks.
