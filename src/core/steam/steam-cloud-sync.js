@@ -76,6 +76,7 @@ const CLOUD_KEYBIND_KEYS = [
 // unsent uploads wait in pendingUploads, which is saved, instead.
 const WHOLE_DOCUMENTS = new Set([CLOUD_FILES.SETTINGS, CLOUD_FILES.KEYBINDS]);
 const NO_OFFLINE_QUEUE = { queueIfOffline: false };
+const cloudDisabled = () => steamService.isAvailable?.() && steamService.getCapabilities?.()?.cloud === false;
 
 const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 
@@ -313,15 +314,13 @@ export class SteamCloudSyncManager {
     }
 
     async queueUpload(fileName, { flush = false } = {}) {
-        const capabilities = steamService.getCapabilities ? steamService.getCapabilities() : {};
-        if (steamService.isAvailable?.() && capabilities.cloud === false) {
-            return;
-        }
-
         // Queue only the dirty category. Export, serialization and hashing happen
         // once after the debounce, using the latest settings rather than each input.
         this.pendingUploads.set(fileName, { queuedAt: this.now() });
         this._savePending();
+        // The Cloud switch blocks network access. The next launch still
+        // needs the keys edited here to protect them during reconciliation.
+        if (cloudDisabled()) return;
         if (flush) {
             if (this.flushPromise) await this.flushPromise;
             await this._flushPendingUploads();
@@ -376,8 +375,7 @@ export class SteamCloudSyncManager {
     }
 
     async _flushUploadEntries() {
-        const capabilities = steamService.getCapabilities ? steamService.getCapabilities() : {};
-        if (steamService.isAvailable?.() && capabilities.cloud === false) return;
+        if (cloudDisabled()) return;
 
         const entries = Array.from(this.pendingUploads.entries())
             .filter(([fileName]) => this._mayUpload(fileName));
@@ -1621,6 +1619,7 @@ export class SteamCloudSyncManager {
     }
 
     async _publishManifest() {
+        if (cloudDisabled()) return;
         if (!this.cloudManifestSeen || (this._usesGenerations() && !this.recoveryReadDone)) return;
         if (!this.manifestUploads.size && this.rebuiltManifestSource === undefined) return;
         const sent = new Map(this.manifestUploads);

@@ -352,6 +352,57 @@ describe.each([
     });
 });
 
+describe('preferences while Steam Cloud is switched off', () => {
+    it('retains an unpublished index when cloud storage is turned off just before quit', async () => {
+        const a = createDevice();
+        await a.sync();
+        const entry = { hash: 'unpublished', updatedAt: clock };
+        a.manager.manifestUploads.set('settings.json', entry);
+        steam.cloudRead.mockClear();
+        steam.cloudWrite.mockClear();
+        steam.getCapabilities.mockReturnValue({ cloud: false });
+        try {
+            await a.flush();
+            expect(steam.cloudRead).not.toHaveBeenCalled();
+            expect(steam.cloudWrite).not.toHaveBeenCalled();
+            expect(a.manager.manifestUploads.get('settings.json')).toEqual(entry);
+        } finally {
+            steam.getCapabilities.mockReturnValue({ cloud: true });
+        }
+    });
+
+    it('keeps choices on disk across restart without sending them until re-enabled', async () => {
+        const a = createDevice({ settings: { musicVolume: 0.4, dasDelay: 99 } });
+        await a.sync();
+        a.listen();
+        steam.cloudRead.mockClear();
+        steam.cloudWrite.mockClear();
+        steam.getCapabilities.mockReturnValue({ cloud: false });
+        try {
+            a.edit({ musicVolume: 0.2, keyBindings: { moveRight: 'l' } });
+            expect(a.manager.flushTimer).toBeNull();
+            await a.flush();
+            await a.sync();
+            expect(steam.cloudRead).not.toHaveBeenCalled();
+            expect(steam.cloudWrite).not.toHaveBeenCalled();
+            expect(a.manager.flushTimer).toBeNull();
+            a.restart();
+        } finally {
+            steam.getCapabilities.mockReturnValue({ cloud: true });
+        }
+
+        const edits = { musicVolume: 0.2, dasDelay: 99, keyBindings: { moveRight: 'l' } };
+        await a.sync();
+        expect(a.state.settings).toMatchObject(edits);
+        expect(a.manager.pendingUploads.size).toBe(0);
+        expect(cloudDoc('settings.json').settings.musicVolume).toBe(0.2);
+        expect(cloudDoc('keybinds.json').keyBindings.moveRight).toBe('l');
+        const b = createDevice();
+        await b.sync();
+        expect(b.state.settings).toMatchObject(edits);
+    });
+});
+
 describe('Steam Cloud before the session has read the cloud', () => {
     it('a new device that changes one setting before its first read keeps that change and adopts the rest', async () => {
         const a = createDevice({ settings: { musicVolume: 0.2, dasDelay: 99, keyBindings: { moveLeft: 'a' } } });

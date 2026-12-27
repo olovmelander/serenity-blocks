@@ -1657,3 +1657,13 @@ one red then 22 green including 12 s of total outbound unreliable ping loss
 and recovery. Previous 05:24 wider command 1,231 passed, typecheck green,
 scoped lint unchanged. Next repeat the full soak on this revision
 and challenge preference durability and cross-device accessibility.
+
+**05:30** Verified `d897767`. P1 settings loss with Steam Cloud disabled.
+On quit an unpublished index still triggered Cloud I/O and the early return
+in queueUpload skipped local edit records. Two new tests failed on d897767.
+Record the changed keys locally and suppress the timer, data and index writes
+while disabled. Retained volume 0.2 and Right L across restart and re-enable
+(previously 0.4 and the prior key), replicated to a second disposable profile.
+`taskset -c 0,1 npx vitest run tests/unit/steam-cloud- tests/unit/steam-guest- tests/unit/steam-record- tests/unit/theme-collection-cloud tests/unit/odyssey-save- tests/unit/odyssey-new-journey --maxWorkers=2` passed 273, scoped lint unchanged. Offline fake storage
+and transport only. The 50-session soak is running on frozen d897767.
+Next handle a second device's slow clock reversing Reduce flashing.
