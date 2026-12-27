@@ -16,6 +16,47 @@ function fall(height, pieces) {
 }
 
 describe('cascade gravity steps', () => {
+    it('does not rescan a floor-supported tower for every row of a long fall', async () => {
+        const height = 128;
+        const pieces = Array.from({ length: height - 2 }, (_, index) => ({
+            x: 0, y: index + 2, shape: [[1]], pieceId: index + 1,
+        }));
+        const [top] = pieces;
+        let inspections = 0;
+        Object.defineProperty(top.shape[0], 0, {
+            get() {
+                inspections++;
+                return 1;
+            },
+        });
+        // A separate fragment with the same ID must still fall to the floor.
+        pieces.push({
+            x: 9, y: 1, shape: [[1]], pieceId: top.pieceId,
+        });
+        const { frames, boardGrid } = await fall(height, pieces);
+        expect(frames).toHaveLength(height - 2);
+        expect(boardGrid[2][0].id).toBe(top.pieceId);
+        expect(boardGrid[height - 1][9].id).toBe(top.pieceId);
+        expect(inspections).toBeLessThan(12);
+    });
+
+    it('distinguishes a moving support from a stationary neighbor on a tall board', async () => {
+        const { frames, boardGrid } = await fall(64, [
+            {
+                x: 1, y: 1, shape: [[1, 1], [1, 0]], pieceId: 7,
+            },
+            {
+                x: 2, y: 2, shape: [[1]], pieceId: 8,
+            },
+            {
+                x: 0, y: 0, shape: Array.from({ length: 64 }, () => [1]), pieceId: 7,
+            },
+        ]);
+        expect(frames.slice(0, 2)).toEqual([[1, 3, 0], [2, 4, 0]]);
+        expect(frames.at(-1)).toEqual([62, 63, 0]);
+        expect(boardGrid[63].slice(0, 3).map((cell) => cell.id)).toEqual([7, 7, 8]);
+    });
+
     it('never counts empty fragments as a falling row', async () => {
         const { frames, moved, boardGrid } = await fall(4, [
             {

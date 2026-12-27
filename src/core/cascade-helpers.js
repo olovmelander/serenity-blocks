@@ -12,7 +12,9 @@
  * preserving survivor coordinates while clearing rows, must retain the §5.10
  * differential gate rather than changing only one path.
  */
-import { HIDDEN_ROWS, COLORS } from './constants.js';
+import {
+    COLS, COLORS, HIDDEN_ROWS, ROWS,
+} from './constants.js';
 import { rebuildBoardGridFromPieces, updatePiecePositionInGrid } from './board.js';
 import { isSolidRowId } from './solid-rows.js';
 
@@ -75,6 +77,43 @@ function markFallenCells(piece, placementGrid) {
     }
 }
 
+function occupiedColumns(piece, y) {
+    const row = piece.shape[y];
+    let mask = 0;
+    for (let x = 0; x < row.length; x++) {
+        if (row[x] > 0) mask |= 1 << (piece.x + x);
+    }
+    return mask;
+}
+
+// Only the floor and fragments it permanently supports can be skipped.
+// Being blocked for one step proves nothing about the next. In particular,
+// a shelf's support may move later in this very pass. Column masks track
+// the actual cells, since separate fragments can share a piece ID.
+function skipSupportedFragments(ordered, height) {
+    const fixed = new Uint16Array(height + 1);
+    fixed[height] = (1 << COLS) - 1;
+    let kept = 0;
+    for (const piece of ordered) {
+        let supported = false;
+        for (let y = piece.shape.length - 1; y >= 0; y--) {
+            const below = fixed[piece.y + y + 1];
+            if (below && (below & occupiedColumns(piece, y))) {
+                supported = true;
+                break;
+            }
+        }
+        if (supported) {
+            for (let y = 0; y < piece.shape.length; y++) {
+                if (piece.y + y >= 0) fixed[piece.y + y] |= occupiedColumns(piece, y);
+            }
+        } else {
+            ordered[kept++] = piece;
+        }
+    }
+    ordered.length = kept;
+}
+
 /**
  * Sort once for the whole wave. Later fragments see earlier moves in
  * the same step, even when their relative heights change. The caller
@@ -83,7 +122,12 @@ function markFallenCells(piece, placementGrid) {
  */
 export function createGravityStep(pieces, grid, placementGrid) {
     const ordered = [...pieces].sort((a, b) => b.y + b.shape.length - (a.y + a.shape.length));
+    let steps = 0;
     return () => {
+        // Avoid allocating a support map for short falls or standard wells.
+        if (steps === 3 && grid.length > ROWS + HIDDEN_ROWS && ordered.length > 1) {
+            skipSupportedFragments(ordered, grid.length);
+        }
         let moved = false;
         for (const piece of ordered) {
             if (!canFallOneRow(piece, grid)) continue;
@@ -93,6 +137,7 @@ export function createGravityStep(pieces, grid, placementGrid) {
             updatePiecePositionInGrid(piece, oldY, grid);
             moved = true;
         }
+        steps++;
         return moved;
     };
 }
