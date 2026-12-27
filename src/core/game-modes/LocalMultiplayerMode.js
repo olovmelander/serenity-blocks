@@ -11,7 +11,7 @@ import { createLocalBotActions } from './local-bot-actions.js';
 import { createEmptyMatchMetrics, accumulateMatchMetrics } from '../match-metrics.js';
 import { isBotSlot, LocalBotManager, localBotRoundSeed } from '../ai/local-bot-manager.js';
 
-import { expandGridIfNeeded, calculateBuildHeight } from '../infinity-grid.js';
+import { expandGridIfNeeded } from '../infinity-grid.js';
 import { synchronizeInfinitySimulationCamera } from '../infinity-spawn-policy.js';
 import { bindLegacySessionRng, generateSessionSeed } from '../session-rng.js';
 import { drawNextPieces } from '../../rendering/draw.js';
@@ -852,16 +852,17 @@ export class LocalMultiplayerMode extends BaseGameMode {
         const entries = this._matchTotals().map((totals, i) => {
             const playerState = players[i] || {};
             const board = playerState.boardGrid || playerState.board;
+            // Count occupied height from zero, including after a perfect clear.
+            const height = board ? board.length - this._findHighestBlockRow(board) : 0;
             return {
                 ...totals,
                 level: playerState.level ?? 1,
                 // Filled rows from the floor: the well turns coral near the top.
-                stack: board && !this.matchConfig?.isInfinityLMS ? board.length - this._findHighestBlockRow(board) : 0,
+                stack: this.matchConfig?.isInfinityLMS ? 0 : height,
                 // Garbage waiting to rise: the meter beside the board.
                 incoming: this.multiplayerState.garbageQueues?.[i]?.getTotalLines?.() ?? 0,
                 // Last Standing: rows left before this stack reaches the roof.
-                toRoof: this.matchConfig?.isInfinityLMS
-                    ? Math.max(0, (playerState.maxRows || 100) - calculateBuildHeight(playerState)) : 0,
+                toRoof: this.matchConfig?.isInfinityLMS ? Math.max(0, (playerState.maxRows || 100) - height) : 0,
                 isAlive: playerState.isAlive !== false,
                 team: this._getResolvedTeamId(i),
             };

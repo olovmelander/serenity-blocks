@@ -56,6 +56,20 @@ describe('local multiplayer Infinity stacking and roof rules', () => {
         vi.unstubAllGlobals();
     });
 
+    it('reports the full distance to the roof on an empty board and counts the first filled row', () => {
+        const match = createMatch(4, 150);
+        const mode = createMode(match);
+        mode.versusHud = { update: vi.fn() };
+        const height = match.players[0].boardGrid.length;
+        setTower(match.players[1], height - 1);
+        setTower(match.players[2], height - 2);
+        setTower(match.players[3], 0);
+        mode._updateStandingsHUD();
+        const [seats] = mode.versusHud.update.mock.calls[0];
+        expect(seats.map((seat) => seat.toRoof)).toEqual([150, 149, 148, 150 - height]);
+        expect(seats.every((seat) => seat.stack === 0)).toBe(true);
+    });
+
     it('spawns above a fast-growing tower while the presentation camera lags', () => {
         const match = createMatch(4);
         for (const player of match.players) {
