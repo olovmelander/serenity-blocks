@@ -3408,6 +3408,70 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
     }
 }
 
+/* Keep the solo well and its score panel within the playable area on small screens. */
+@media (orientation: landscape) and (max-height: 460px) {
+    .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall])) {
+        --sp-head: calc(var(--sb-play-inset, 16px) + var(--sb-play-tray, 48px) + 5px);
+        --sp-bottom: 9px;
+        --board-width: max(100px, min(calc(var(--sp-board-h) / 2), var(--sp-board-w-room)));
+
+        & .single-player-stats-bar .single-player-stat {
+            padding-block: 5px;
+        }
+
+        & .single-player-stats-bar .sp-pace .single-player-stat {
+            padding-block: 6px;
+        }
+    }
+}
+
+@media (orientation: landscape) and (max-width: 620px) {
+    .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall])) {
+        --sp-side-gap: 10px;
+        --sp-side: clamp(120px, calc(50vw - 96px), 196px);
+
+        & .single-player-stats-bar .single-player-stat {
+            padding-inline: 9px;
+        }
+
+        & .single-player-stats-bar .sp-pace {
+            grid-template-columns: 1fr .75fr 1.45fr;
+        }
+
+        & .single-player-stats-bar .sp-pace #ppm {
+            font-size: 12px;
+        }
+
+        & .single-player-stats-bar .sp-pace .single-player-stat,
+        & .single-player-stats-bar .sp-pace .single-player-stat + .single-player-stat {
+            padding-inline: 1px;
+            align-items: center;
+        }
+
+        & .single-player-stats-bar .sp-pace .single-player-stat-label {
+            letter-spacing: .04em;
+        }
+    }
+}
+
+@media (max-aspect-ratio: 1/1) and (max-height: 470px) {
+    .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall])) {
+        --sp-bottom: 10px;
+        --board-width: max(94px, min(calc(var(--sp-board-h) / 2), var(--sp-board-w-room)));
+    }
+}
+
+@media (max-aspect-ratio: 1/1) {
+    .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall]))
+        .single-player-stats-bar {
+        width: min(calc(100vw - 32px), max(280px, var(--board-width)));
+
+        & .stat-score .single-player-stat-value {
+            font-size: min(16px, calc(153cqi / var(--score-length, 1)));
+        }
+    }
+}
+
 /* Keep the lower records reachable when the plate is taller than the well. */
 @media (orientation: landscape) {
     #single-player-container.infinity-mode-active #infinity-hud.infinity-hud {
