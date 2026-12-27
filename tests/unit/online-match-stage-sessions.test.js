@@ -48,7 +48,7 @@ function makeMode() {
 function enterLobby(mode) {
     mode.ffaGameState = { cleanup: vi.fn(), players: new Map() };
     mode.lobbyWaitingRoom = {
-        show: vi.fn(), hide: vi.fn(), setLobbyType: vi.fn(), gameState: null,
+        show: vi.fn(), hide: vi.fn(), destroy: vi.fn(), setLobbyType: vi.fn(), gameState: mode.ffaGameState,
     };
     mode.showWaitingRoom();
 }

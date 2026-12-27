@@ -524,16 +524,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             throw new Error('Game state not initialized');
         }
 
-        // Create waiting room UI if not already created
-        if (!this.lobbyWaitingRoom) {
+        // A rematch keeps the same room. Drafts and activity belong to that
+        // session, even if a different session reuses the same Steam lobby ID.
+        if (this.lobbyWaitingRoom?.gameState !== this.ffaGameState) {
+            this.lobbyWaitingRoom?.destroy();
             this.lobbyWaitingRoom = new LobbyWaitingRoom(
                 this.ffaGameState,
                 () => this.handleMatchStart(),
                 () => this.handleLeaveLobby(),
             );
-        } else {
-            // Update game state reference
-            this.lobbyWaitingRoom.gameState = this.ffaGameState;
         }
         // An invite-only room shows no lobby ID to pass on.
         this.lobbyWaitingRoom.setLobbyType(this.lobbyType);
@@ -594,6 +593,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      */
     handleLeaveLobby() {
         this.matchResultsModal?.hide();
+        this.lobbyWaitingRoom?.destroy();
+        this.lobbyWaitingRoom = null;
 
         // Leave current lobby via Steam
         if (this.currentLobbyId && this.steamNetworking) {
@@ -2638,9 +2639,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this.lobbyBrowser.hide();
         }
 
-        if (this.lobbyWaitingRoom) {
-            this.lobbyWaitingRoom.hide();
-        }
+        this.lobbyWaitingRoom?.destroy();
+        this.lobbyWaitingRoom = null;
 
         // Cleanup game state
         if (this.ffaGameState) {

@@ -168,6 +168,9 @@ export class OnlineChat {
         this._moderationUnsub = null;
         this.clear();
         if (this.sendBtn) this.sendBtn.onclick = null;
-        if (this.inputEl) this.inputEl.onkeydown = null;
+        if (this.inputEl) {
+            this.inputEl.onkeydown = null;
+            this.inputEl.value = '';
+        }
     }
 }

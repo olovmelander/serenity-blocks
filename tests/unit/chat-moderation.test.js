@@ -255,6 +255,13 @@ describe('chat-moderation in the match panel and the game state', () => {
         chat.destroy();
     });
 
+    it('clears an unsent in-game draft before another room can use the same input', () => {
+        const { chat, input } = makeMatchChat();
+        input.value = 'private note';
+        chat.destroy();
+        expect(input.value).toBe('');
+    });
+
     it('OnlineChat hides what a muted player said, with a line saying so, and sends nothing with chat off', () => {
         const {
             chat, log, input, onSend,

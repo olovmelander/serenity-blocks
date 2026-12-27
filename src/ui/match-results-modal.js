@@ -170,7 +170,7 @@ export class MatchResultsModal {
 
         const sendChat = () => {
             const text = chatInput.value.trim();
-            if (!text || !isChatOn()) return;
+            if (!this.isVisible || !text || !isChatOn()) return;
 
             const localPlayer = this.gameState?.getLocalPlayer?.()
         || this.gameState?.players?.get(this.gameState?.localPlayerId);
@@ -258,6 +258,10 @@ export class MatchResultsModal {
 
         this.isHost = options.isHost === true;
         this.localPlayerId = options.localPlayerId || null;
+        if (this.gameState !== options.gameState) {
+            const input = this.container.querySelector('#results-chat-input');
+            if (input) input.value = '';
+        }
         this.gameState = options.gameState;
 
         this.updateContent(results);

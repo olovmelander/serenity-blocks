@@ -277,7 +277,6 @@ export class LobbyWaitingRoom {
                 color: detail.color,
             });
         };
-        onMultiplayerEvent(MULTIPLAYER_EVENTS.CHAT_MESSAGE, this.chatHandler);
 
         // Chat input
         const chatInput = this.container.querySelector('#lobby-chat-input');
@@ -285,7 +284,7 @@ export class LobbyWaitingRoom {
 
         const sendChat = () => {
             const text = chatInput.value.trim();
-            if (text && this.gameState && isChatOn()) {
+            if (text && this.isVisible && this.gameState && isChatOn()) {
                 const localPlayer = this.gameState.getLocalPlayer?.() || this.gameState.players?.get(this.gameState.localPlayerId);
                 const playerColor = localPlayer?.color || '#a78bfa';
                 const msgData = {
@@ -332,6 +331,10 @@ export class LobbyWaitingRoom {
         if (this.isVisible) return;
         this.isVisible = true;
         this.leaving = false;
+        this.visibility = new AbortController();
+        if (this.chatHandler) {
+            this.chatUnsub = onMultiplayerEvent(MULTIPLAYER_EVENTS.CHAT_MESSAGE, this.chatHandler);
+        }
 
         if (!this.gameState) {
             console.warn('⚠️ No game state set for waiting room');
@@ -408,6 +411,9 @@ export class LobbyWaitingRoom {
  */
     hide() {
         this.isVisible = false;
+        this.visibility?.abort();
+        this.chatUnsub?.();
+        this.chatUnsub = null;
         this.container?.classList.add('hidden');
         if (this.container) closeLayer(this.container);
 
@@ -636,14 +642,18 @@ export class LobbyWaitingRoom {
                 kickBtn.innerHTML = mpIcon('remove', 16);
                 kickBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
+                    const { signal } = this.visibility;
                     const confirmed = await confirmSheet({
+                        signal,
                         eyebrow: 'Host',
                         title: `Remove ${displayName}?`,
                         message: 'They leave this lobby now.',
                         confirmLabel: 'Remove',
                         cancelLabel: 'Keep',
                     });
-                    if (confirmed) this.gameState.kickPlayer(player.steamId);
+                    if (confirmed && !signal.aborted && this.gameState.isHost) {
+                        this.gameState.kickPlayer(player.steamId);
+                    }
                 });
                 cardEl.appendChild(kickBtn);
                 keepFocus(kickBtn);
@@ -825,9 +835,11 @@ export class LobbyWaitingRoom {
  * Leave the lobby (asks first, in-app)
  */
     async leaveLobby() {
-        if (this.leaving) return;
+        if (this.leaving || !this.isVisible) return;
+        const { signal } = this.visibility;
         this.leaving = true;
         const confirmed = await confirmSheet({
+            signal,
             eyebrow: 'Online versus',
             title: 'Leave this lobby?',
             message: this.gameState?.isHost
@@ -836,6 +848,7 @@ export class LobbyWaitingRoom {
             confirmLabel: 'Leave',
             cancelLabel: 'Stay',
         });
+        if (signal.aborted) return;
         this.leaving = false;
         if (!confirmed || !this.isVisible) return;
 
