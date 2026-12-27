@@ -61,6 +61,8 @@ export function splitClearedBoard(grid, pieces, isInfinityMode) {
     return fragments;
 }
 
+const NEIGHBORS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
 /**
  * Splits the board into connected components (individual blocks or clusters)
  * Uses flood fill algorithm to find connected blocks with the same ID; a solid row's cells are one
@@ -71,79 +73,72 @@ export function splitClearedBoard(grid, pieces, isInfinityMode) {
  * @returns {Array<Object>} Array of piece objects representing connected components
  */
 export function findConnectedComponents(boardData) {
+    if (!boardData.length) return [];
+    const height = boardData.length;
+    const width = boardData[0].length;
     const pieces = [];
-    const visited = Array.from({ length: boardData.length }, () => Array(boardData[0].length).fill(false));
+    // One workspace per split. Retain the visited cell indices in the queue
+    // until the shape is built, then reuse it for the next component.
+    const visited = new Uint8Array(height * width);
+    const queue = new Uint32Array(height * width);
 
-    for (let r = 0; r < boardData.length; r++) {
-        for (let c = 0; c < boardData[0].length; c++) {
-            if (boardData[r][c] !== null && !visited[r][c]) {
-                const cellData = boardData[r][c];
-                const component = [];
-                const queue = [[r, c]];
-                visited[r][c] = true;
+    for (let r = 0; r < height; r++) {
+        for (let c = 0; c < width; c++) {
+            const start = r * width + c;
+            const cellData = boardData[r][c];
+            if (cellData === null || visited[start]) continue;
+            visited[start] = 1;
+            queue[0] = start;
+            let count = 1;
+            let minR = r;
+            let maxR = r;
+            let minC = c;
+            let maxC = c;
 
-                let minR = r;
-                let maxR = r;
-                let minC = c;
-                let maxC = c;
+            for (let head = 0; head < count; head++) {
+                const row = Math.floor(queue[head] / width);
+                const col = queue[head] % width;
+                minR = Math.min(minR, row);
+                maxR = Math.max(maxR, row);
+                minC = Math.min(minC, col);
+                maxC = Math.max(maxC, col);
 
-                // Flood fill to find all connected blocks
-                while (queue.length > 0) {
-                    const [row, col] = queue.shift();
-                    component.push({ r: row, c: col });
-
-                    minR = Math.min(minR, row);
-                    maxR = Math.max(maxR, row);
-                    minC = Math.min(minC, col);
-                    maxC = Math.max(maxC, col);
-
-                    // Check 4 adjacent cells (up, down, left, right)
-                    [
-                        [-1, 0],
-                        [1, 0],
-                        [0, -1],
-                        [0, 1],
-                    ].forEach(([dr, dc]) => {
-                        const nr = row + dr;
-                        const nc = col + dc;
-                        if (
-                            nr >= 0
-                            && nr < boardData.length
-                            && nc >= 0
-                            && nc < boardData[0].length
-                            && !visited[nr][nc]
-                            && boardData[nr][nc] !== null
-                            && boardData[nr][nc].id === cellData.id
-                            && (boardData[nr][nc].blind || 0) === (cellData.blind || 0)
-                        ) {
-                            visited[nr][nc] = true;
-                            queue.push([nr, nc]);
-                        }
-                    });
+                for (const [dr, dc] of NEIGHBORS) {
+                    const nr = row + dr;
+                    const nc = col + dc;
+                    if (nr < 0 || nr >= height || nc < 0 || nc >= width) continue;
+                    const index = nr * width + nc;
+                    if (visited[index]) continue;
+                    const neighbor = boardData[nr][nc];
+                    if (neighbor !== null && neighbor.id === cellData.id
+                        && (neighbor.blind || 0) === (cellData.blind || 0)) {
+                        visited[index] = 1;
+                        queue[count++] = index;
+                    }
                 }
-
-                // Create shape array for this component
-                const shape = Array.from({ length: maxR - minR + 1 }, () => Array(maxC - minC + 1).fill(0));
-                component.forEach(({ r: cellR, c: cellC }) => {
-                    shape[cellR - minR][cellC - minC] = 1;
-                });
-
-                const shapeKey = cellData.type || cellData.color;
-                // Preserve attacker's player color for garbage blocks
-                // Check cellData.color first before falling back to COLORS lookup
-                const baseColor = cellData.color || COLORS[shapeKey] || '#808080';
-                const piece = {
-                    x: minC,
-                    y: minR,
-                    shape,
-                    shapeKey,
-                    type: shapeKey,
-                    color: baseColor,
-                    pieceId: cellData.id,
-                };
-                if (cellData.blind > 0) piece.blindTicks = cellData.blind;
-                pieces.push(piece);
             }
+
+            const shape = new Array(maxR - minR + 1);
+            for (let y = 0; y < shape.length; y++) shape[y] = Array(maxC - minC + 1).fill(0);
+            for (let i = 0; i < count; i++) {
+                shape[Math.floor(queue[i] / width) - minR][(queue[i] % width) - minC] = 1;
+            }
+
+            const shapeKey = cellData.type || cellData.color;
+            // Preserve attacker's player color for garbage blocks
+            // Check cellData.color first before falling back to COLORS lookup
+            const baseColor = cellData.color || COLORS[shapeKey] || '#808080';
+            const piece = {
+                x: minC,
+                y: minR,
+                shape,
+                shapeKey,
+                type: shapeKey,
+                color: baseColor,
+                pieceId: cellData.id,
+            };
+            if (cellData.blind > 0) piece.blindTicks = cellData.blind;
+            pieces.push(piece);
         }
     }
 
