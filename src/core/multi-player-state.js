@@ -708,7 +708,8 @@ export class MultiPlayerState {
         const attackerTeam = this.matchConfig.isTeamMode ? this.matchConfig.playerTeams[attackerIndex] : null;
 
         for (let i = 0; i < this.numPlayers; i++) {
-            if (i !== attackerIndex && this.players[i].isAlive) {
+            // A blocked spawn ends this board before the fixed clock counts the tick's deaths.
+            if (i !== attackerIndex && this.players[i].isAlive && !this.players[i].isGameOver) {
                 // In team mode, skip targets on the same team
                 if (this.matchConfig.isTeamMode && this.matchConfig.playerTeams[i] === attackerTeam) {
                     continue;
