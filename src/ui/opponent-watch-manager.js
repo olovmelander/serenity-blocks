@@ -957,7 +957,18 @@ export class OpponentWatchManager {
         this.animationFrameId = requestAnimationFrame(animate);
     }
 
+    // The countdown starts this field before the match driver. Both schedule
+    // their next frame before rendering, so one reordering at each start keeps
+    // the field reading the current frame instead of the previous one.
+    scheduleAfterRenderDriver(generation) {
+        if (generation == null || this._paintDriver === generation || this.animationFrameId == null) return;
+        this.stopAnimationLoop();
+        this._paintDriver = generation;
+        this.startAnimationLoop();
+    }
+
     stopAnimationLoop() {
+        this._paintDriver = null;
         if (this.animationFrameId != null) {
             cancelAnimationFrame(this.animationFrameId);
             this.animationFrameId = null;

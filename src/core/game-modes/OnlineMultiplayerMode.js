@@ -1684,6 +1684,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this._processRenderFrame({ players, playerCount: players.length });
         };
         this._spectatorRenderId = requestAnimationFrame(tick);
+        this.opponentWatchManager?.scheduleAfterRenderDriver?.(tick);
         console.log('[OnlineMultiplayer] 👁 Spectator render loop started');
     }
 
@@ -1706,6 +1707,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     _handleRenderFrame(detail) {
         if (!detail || !detail.players) return;
         if (detail.fromLoopFrame === true) {
+            this.opponentWatchManager?.scheduleAfterRenderDriver?.(this.ffaGameState?.unifiedLoop?.runGeneration);
             this._processRenderFrame(detail);
             this._pendingRenderDetail = null;
             return;

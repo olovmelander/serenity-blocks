@@ -12,6 +12,8 @@
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
+import { OpponentWatchManager } from '../../src/ui/opponent-watch-manager.js';
+import { UnifiedMultiplayerLoop } from '../../src/core/multiplayer/unified-game-loop.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
 import {
@@ -128,6 +130,60 @@ describe('online boards follow the active room and authority', () => {
             opponentWatchManager: { updateFromState: vi.fn(), setPlayers: vi.fn(), destroy: vi.fn() },
         });
     }
+
+    it.each([false, true])('paints this frame’s sample after each driver start (spectator %s)', (spectator) => {
+        const callbacks = new Map();
+        let id = 0;
+        vi.stubGlobal('requestAnimationFrame', (fn) => {
+            id += 1;
+            callbacks.set(id, fn);
+            return id;
+        });
+        vi.stubGlobal('cancelAnimationFrame', (key) => callbacks.delete(key));
+        const frame = () => {
+            for (const key of [...callbacks.keys()]) {
+                const draw = callbacks.get(key);
+                callbacks.delete(key);
+                draw?.(performance.now());
+            }
+        };
+        const mode = stage();
+        const loop = new UnifiedMultiplayerLoop();
+        Object.assign(mode.ffaGameState, { unifiedLoop: loop, isSpectator: spectator });
+        let sample;
+        const paints = [];
+        const watcher = Object.assign(Object.create(OpponentWatchManager.prototype), mode.opponentWatchManager, {
+            updateFromState: ([board]) => { sample = board.grid[0][0]; },
+            _animate: () => paints.push(sample),
+        });
+        mode.opponentWatchManager = watcher;
+        let x = 1;
+        loop.onRender = () => mode._handleRenderFrame({
+            players: [seat('A'), seat('B', x)], fromLoopFrame: true,
+        });
+        const start = () => (spectator ? mode._startSpectatorRenderLoop() : loop.start());
+        const stop = () => (spectator ? mode._stopSpectatorRenderLoop() : loop.stop());
+        const present = (value) => {
+            x = value;
+            mode._latestSnapshotPlayers = [{ steamId: 'B', grid: [[x]] }];
+            frame();
+            expect(callbacks.size).toBe(2);
+        };
+
+        // MATCH_PREPARING starts the field first, before either render driver.
+        watcher.startAnimationLoop();
+        start();
+        present(1);
+        present(2);
+        stop();
+        start();
+        present(3);
+        present(4);
+        stop();
+        watcher.stopAnimationLoop();
+        expect(callbacks.size).toBe(0);
+        expect(paints).toEqual([1, 2, 3, 4]);
+    });
 
     it('uses the sampled clear and blind cells on the first paint and subsequent draws', () => {
         const mode = stage();
