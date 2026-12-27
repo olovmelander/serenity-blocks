@@ -35,3 +35,33 @@ Node 24.22.3, Vitest 4.1.12, four CPU quota. Next freeze a baseline, reproduce
 the clean and Wi-Fi four-seat pauses and start an extended eight-player run.
 The existing QA kit is `../Serenity-Blocks-QA-2026-12-27.zip`. Scratch evidence
 and commands live under `../scratch/sb-pass2/` outside the repository.
+
+**12:08** Verified `3116d07`. Frozen source in `control` equals starting code.
+Reproduced three independent baselines from clean QA kit extractions linked
+with `bash link-game.sh /path/to/control`.
+
+- `cd soak && QA_CPU=1 bash run.sh natural.test.js && node end-summary.cjs before && node summarize.mjs`
+  passed 14 cases with 42 simulated two-minute matches, 28 rematches,
+  186/186 results. 26 local grids and 17 acknowledgments differed at stop.
+  20 matches reached 500 ms of consecutive input freeze, seven reached 1 s.
+  Timed every 16 ms. Separate passive tracing in `probe0` produced an
+  identical summary. Across 418 sampled freezes, 168,512 of 182,960 total
+  player-ms were alive with a falling piece. Only one of 417 matched
+  transfers exceeded four chunks. The clean four-seat rematch (seed 988906)
+  froze P3 for 544 ms after input 358 was already acknowledged. Capture
+  waited 531 ms. For the first clean case, 14 of 16 requests showed extra
+  garbage rows under the same occupied cells. The 17-offset movement race
+  still passes, but offset 176 buffers two moves through a 160 ms freeze each.
+- `cd soak && QA_CPU=0 bash extended.sh` passed eight seats, protocol v2,
+  three 20-minute games with different frame intervals and simulated poor
+  Wi-Fi. 24/24 agreed, no cleanup timers, 574 resync starts, 402,368
+  player-ms frozen in total, longest 1,968 ms. No live Steam.
+- `bash storage/run.sh` failed as expected on 12/120 double-write cases.
+  3,840 mapping cases and 8,000 five-device history steps passed.
+- `taskset -c 0 bash physics.sh physics0 baseline` from scratch confirms
+  63,475 locks per policy, 0/52 fixed and 52/52 async comparisons differed.
+  Level 40 seed 8088 first rejects command 111 at 30 Hz, changes lock 24
+  and ends after 51 vs 59 locks at 60 Hz.
+
+Next prove when an inserted attack can be verified without a queue snapshot,
+preserving the exact recovery path on ambiguity. No source changes yet.
