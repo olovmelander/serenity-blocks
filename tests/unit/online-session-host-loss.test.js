@@ -196,6 +196,58 @@ describe('host loss in a match', () => {
         expect(p1.players.has('H0')).toBe(false); // gone between rounds: off the roster at once
     });
 
+    it('does not replace a healthy host on a single local Steam session failure', async () => {
+        session = await buildSession(vi);
+        await startSessionMatch(vi, session);
+        const { wire, peers: [first] } = session;
+        first.network._reportPeerGone('H0', 'p2p_failed');
+        await step(vi, wire, HOST_GONE_MS + 2000, 250);
+        expect(view(first)).toEqual({ isHost: false, host: 'H0', phase: 'playing' });
+        expect(first.winner).toBeFalsy();
+    });
+
+    it.each(['P1', 'P2'])('keeps a live host when only %s loses packets past the timeout', async (id) => {
+        session = await buildSession(vi);
+        await startSessionMatch(vi, session);
+        const { host, peers, wire } = session;
+        wire.blackhole(id);
+        await step(vi, wire, HOST_GONE_MS + 3000);
+        wire.restore(id);
+        await step(vi, wire, 3000);
+        expect(peers.map(view)).toEqual(peers.map(() => ({ isHost: false, host: 'H0', phase: 'playing' })));
+        expect(host.players.get(id).isDisconnected).toBe(false);
+        await step(vi, wire, 16000, 250);
+        expect(peers.every((player) => player.gamePhase === 'playing' && !player.winner)).toBe(true);
+    });
+
+    it('lets an isolated first candidate follow the elected second after it reconnects', async () => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3'] });
+        await startSessionMatch(vi, session);
+        const { peers, wire } = session;
+        wire.blackhole('P1');
+        crashHost(session);
+        await step(vi, wire, HOST_GONE_MS + ELECTION_STEP_MS + 700);
+        expect(peers.filter((peer) => peer.isHost).map((peer) => peer.localPlayerId)).toEqual(['P2']);
+        wire.restore('P1');
+        await step(vi, wire, 3000);
+        expect(peers.map((peer) => peer.network.hostSteamId)).toEqual(['P2', 'P2', 'P2']);
+        await step(vi, wire, 12000, 250);
+        expect(peers.every((peer) => peer.gamePhase === 'playing' && !peer.winner)).toBe(true);
+    });
+
+    it('does not crown two duel winners on a transient disconnection', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        await startSessionMatch(vi, session);
+        const { wire, host, peers: [peer] } = session;
+        wire.blackhole('P1');
+        await step(vi, wire, HOST_GONE_MS + 700);
+        wire.restore('P1');
+        await step(vi, wire, 3000);
+        expect(peer.isHost).toBe(false);
+        expect(peer.winner?.steamId).not.toBe('P1');
+        expect(host.isHost).toBe(true);
+    });
+
     it('a host quiet for less than the limit is still the host', async () => {
         session = await buildSession(vi);
         await startSessionMatch(vi, session);

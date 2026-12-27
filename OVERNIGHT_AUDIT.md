@@ -602,3 +602,14 @@ the victory, next rounds and lap controls. Four red tests now pass within
 `taskset -c 0,1 npx vitest run tests/unit/odyssey-{gameplay-objectives,bot-match,*lap*,*showcase*,*announcement*,*presentation*}.test.js --maxWorkers=2` (89), lint delta clean.
 Next reproduce a P0 split after 5.7s of isolated packet loss, with old and
 new hosts still active. Check authority and rematch protections before edits.
+
+**02:13** Verified `3a340f7` (last green checkpoint). **WIP P0 split sessions.**
+Five newly red cases in `npx vitest run tests/unit/online-session-host-loss.test.js`
+(10 passing controls). An isolated client past 5s or a single p2p_failed
+event promotes itself while a healthy host plays on. Two winners in a duel.
+P1 and P2 can also both promote after H0 loss. No production changes yet.
+Next require corroboration from surviving peers before committing timeout
+elections, keep verified departures fast, and handle an isolated host and
+tied partitions separately. Preserve transport sender policy, match binding
+and migration epochs. Run host loss, succession, departures, role policy,
+compatibility and multiplayer suite. More cases in ../scratch/mid-election-11.
