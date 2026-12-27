@@ -1482,7 +1482,9 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
     // Add piece to locked pieces with unique ID
     gameState.lockedPieces.push(lockedPieceSnapshot);
     markBoardDirty(gameState);
-    rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
+    // Each physics path refreshes the grid before its first observable
+    // wave or spawn. Bare locks have no physics driver to do that work.
+    if (!physicsCallbacks) rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
     replaceActivePiece(gameState);
     gameState.dropCounter = 0;
     resetLockState(gameState);
@@ -1493,7 +1495,7 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
         // physics mutates, diff after it completes (pre/post tap points).
         const shadowSample = cascadeShadowEnabled() ? armCascadeShadow(gameState) : null;
         gameState.isProcessingPhysics = true;
-        if ((timing?.fixedTick || gameState.useFixedCascade) && tryProcessNoClearSync(gameState, physicsCallbacks)) {
+        if ((timing?.fixedTick || gameState.useFixedCascade) && tryProcessNoClearSync(gameState)) {
             gameState.latestPhysicsPromise = null;
             completePhysicsAndSpawn(gameState, physicsCallbacks, shadowSample);
             if (timing?.inputPhase === true && gameState.currentPiece) {
@@ -1516,6 +1518,8 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
         const recover = (error) => {
             console.error('[Game] Physics processing failed:', error);
             if (gameState.comboState !== comboState) return;
+            // Preparation can fail before the live grid sees the lock.
+            rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
             markBoardDirty(gameState);
             completePhysicsAndSpawn(
                 gameState,

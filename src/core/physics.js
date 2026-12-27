@@ -676,6 +676,11 @@ function getContiguousSpan(columns) {
  * @returns {Promise<number>} Scheduled animation time, excluding display-frame overshoot.
  */
 export async function processPhysicsLegacy(gameState, callbacks) {
+    // A stable lock needs no animation clock, footprint matrix or cascade
+    // simulation. Keep the async boundary so variable play still deals later.
+    let pendingLines = prepareLock(gameState);
+    if (!pendingLines.length) return 0;
+
     // A lock owns one combo object for all waves. Reset, replay seek and the
     // next lock replace it. Ordinary snapshots can arrive throughout a clear.
     const owner = gameState.comboState;
@@ -689,11 +694,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
         manualColumns: gameState.lastPlacedPieceX || [],
         lockFootprint: [],
     };
-    const manualHoleColumns = comboState.manualColumns && comboState.manualColumns.length > 0
-        ? comboState.manualColumns
-        : gameState.lastPlacedPieceX && gameState.lastPlacedPieceX.length > 0
-            ? gameState.lastPlacedPieceX
-            : [Math.floor(COLS / 2)];
+    const manualHoleColumns = lockColumns(gameState);
 
     let depth = comboState.depth || 0;
     let complexity = comboState.complexity || 0;
@@ -723,16 +724,9 @@ export async function processPhysicsLegacy(gameState, callbacks) {
 
     let preGravityBoard = null;
 
-    while (true) {
-        rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
-        // Phase 1: Line detection and clearing
+    while (pendingLines.length > 0) {
+        const fullLines = pendingLines;
         const boardData = gameState.boardGrid;
-        const fullLines = detectFullLines(boardData, gameState.isInfinityMode ? 0 : HIDDEN_ROWS);
-
-        if (fullLines.length === 0) {
-            break; // No more lines to clear, physics are stable
-        }
-
         if (gameState.lineClearCounts) {
             const count = fullLines.length;
             gameState.lineClearCounts[count] = (gameState.lineClearCounts[count] || 0) + 1;
@@ -966,13 +960,11 @@ export async function processPhysicsLegacy(gameState, callbacks) {
         await pacer.wait(SETTLE_TAIL_MS * speedMultiplier);
         if (gameState.comboState !== owner) return 0;
 
-        // Phase 3: Recursive cascade - continue the loop to check for new lines
-        // The while(true) loop will automatically check for new complete lines
-
         // Track whether the playfield is empty after gravity settles
         if (gameState.lockedPieces.length === 0) {
             sendForPerfectClear = true;
         }
+        pendingLines = rebuildAndFindLines(gameState);
     }
 
     // Notify that cascades have completed and camera may need to update
@@ -1018,26 +1010,9 @@ export async function processPhysicsLegacy(gameState, callbacks) {
         callbacks.onGarbageReady(summary);
     }
 
-    if (gameState.comboState) {
-        gameState.comboState.depth = depth;
-        gameState.comboState.complexity = complexity;
-        gameState.comboState.holeMask = holeMaskMatrix.map((mask) => mask.slice());
-        gameState.comboState.sendForPerfectClear = sendForPerfectClear;
-        gameState.comboState.manualColumns = [...manualHoleColumns];
-        gameState.comboState.lockFootprint = [];
-        gameState.comboState.sourceColor = null;
-    }
-
-    // Odyssey combo-multiplier modifier: maintain the consecutive-clear counter ONCE per lock.
-    // processPhysics runs exactly once per lock (the cascade loop above no-ops on a non-clearing
-    // lock), so this is the correct single anchor: a clearing lock advances the chain, a
-    // non-clearing lock resets it. The multiplier is read by the score-award sites on the NEXT
-    // lock, so the first clear of a chain is neutral (x1) and each consecutive clear escalates
-    // (x1.5, x2, …). Gated so shared single-player physics is unaffected. (masterplan §2 #3 / C2)
-    if (gameState.comboMultiplierEnabled) {
-        gameState.comboCount = linesClearedThisTurn > 0 ? (gameState.comboCount || 0) + 1 : 0;
-        gameState.comboMultiplier = 1 + (gameState.comboCount * 0.5);
-    }
+    commitLockCombo(gameState, manualHoleColumns, {
+        depth, complexity, holeMaskMatrix, sendForPerfectClear, linesClearedThisTurn,
+    });
 
     rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
 
@@ -1162,20 +1137,56 @@ function finalizeResolvedPhysics(gameState, callbacks, result) {
     markBoardDirty(gameState);
 }
 
-/**
- * Canonical-tick fast path for a stable lock. It is intentionally limited to
- * zero-wave results; any full row remains on the certified async replay.
- */
-export function tryProcessNoClearSync(gameState, callbacks = {}) {
-    rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
-    if (detectFullLines(gameState.boardGrid, gameState.isInfinityMode ? 0 : HIDDEN_ROWS).length > 0) return false;
+function lockColumns(state) {
+    const manual = state.comboState?.manualColumns;
+    if (manual?.length) return manual;
+    return state.lastPlacedPieceX?.length ? state.lastPlacedPieceX : [Math.floor(COLS / 2)];
+}
 
-    // This result is finalized immediately, so avoid provenance serialization
-    // reserved for results that cross the prepare/replay seam.
-    const result = resolveCascade(gameState.lockedPieces, createResolverContext(gameState));
-    if (result.waves.length > 0) return false;
-    finalizeResolvedPhysics(gameState, callbacks, result);
-    return true;
+function commitLockCombo(gameState, manualHoleColumns, {
+    depth = gameState.comboState?.depth || 0,
+    complexity = gameState.comboState?.complexity || 0,
+    holeMaskMatrix = [],
+    sendForPerfectClear = false,
+    linesClearedThisTurn = 0,
+} = {}) {
+    if (gameState.comboState) {
+        gameState.comboState.depth = depth;
+        gameState.comboState.complexity = complexity;
+        gameState.comboState.holeMask = holeMaskMatrix.map((mask) => mask.slice());
+        gameState.comboState.sendForPerfectClear = sendForPerfectClear;
+        gameState.comboState.manualColumns = [...manualHoleColumns];
+        gameState.comboState.lockFootprint = [];
+        gameState.comboState.sourceColor = null;
+    }
+
+    // Odyssey awards use the previous multiplier. Advance the chain once
+    // after the last wave, or reset it when the lock clears no lines.
+    if (gameState.comboMultiplierEnabled) {
+        gameState.comboCount = linesClearedThisTurn > 0 ? (gameState.comboCount || 0) + 1 : 0;
+        gameState.comboMultiplier = 1 + (gameState.comboCount * 0.5);
+    }
+}
+
+function rebuildAndFindLines(state) {
+    rebuildBoardGridFromPieces(state.lockedPieces, state.boardGrid);
+    return detectFullLines(state.boardGrid, state.isInfinityMode ? 0 : HIDDEN_ROWS);
+}
+
+// The freshly rebuilt grid already represents the final state when no
+// rows clear. There are no wave callbacks or score changes to replay.
+function prepareLock(state) {
+    const lines = rebuildAndFindLines(state);
+    if (!lines.length) {
+        commitLockCombo(state, lockColumns(state));
+        markBoardDirty(state);
+    }
+    return lines;
+}
+
+/** Fixed-tick zero-wave continuation. A clear still runs the normal animation. */
+export function tryProcessNoClearSync(gameState) {
+    return prepareLock(gameState).length === 0;
 }
 
 /** Replay a prepared result with the certified callback and delay schedule. */
