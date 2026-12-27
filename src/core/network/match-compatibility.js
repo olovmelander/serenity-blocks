@@ -32,7 +32,8 @@
 // Build 11 can finish a split match during a reversible host election.
 // Build 12 lacks round receipts and the returning producer's input floor.
 // Build 13 can award a second result after losing an electable majority.
-export const MATCH_COMPATIBILITY = 14;
+// Build 14 expects a second peer report when incoming garbage completes rows.
+export const MATCH_COMPATIBILITY = 15;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

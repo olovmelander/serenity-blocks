@@ -1502,3 +1502,17 @@ from the same host, migration epoch and round. In the 04:55 lab,
 one attack and 14 rows reverting to zero and one death reverting to zero.
 124 passed with `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/ffa-match-totals.test.js tests/unit/{ffa-resync*,ffa-download-join,online-session-*recovery*}.test.js`, typecheck green and scoped lint
 unchanged. Next reproduce and repair peer garbage-settle parity.
+
+**05:04** Verified `704b526`. P1 online settle parity. Seed 1630, four
+independent production loops on a clean simulated wire. A perfect double
+followed by two lines from settling six incoming rows scored 4,100 and
+four lines at both seats. H0 sent 9 rows, P1 sent 6. P1 reported the
+same placement twice and the host rejected its settle as a duplicate.
+The host now routes every settle at insertion. The peer predicts its
+counter only. Replay checks unchanged. Gate old reporters with match
+compatibility 15 (binary body still 13). Both seats now send two attacks,
+nine rows, zero drops on all four views. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-attack-parity.test.js`
+one red before, two green after. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/versus-rules.test.js`
+1,225 passed. Four additional lab checks passed via `cd ../scratch/join-lab && taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose late-cascade.test.js settle.test.js`.
+New test clean in ESLint, scoped baseline unchanged. Next check reliable
+Hot Potato totals through handoff.

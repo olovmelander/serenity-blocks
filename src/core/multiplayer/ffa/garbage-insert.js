@@ -1,8 +1,8 @@
 // Pending garbage going into a board before its next piece, online (versus-rules.js): on the
 // host for every player, and on a peer for its own predicted board. Blind entries at the head
 // of the queue are taken first (blind.js); the rows go in through the one garbage boundary
-// (applyGarbage) by the versus rules, and the attack of rows a garbage settle completes is sent
-// the way the player's own clears are. Functions take the FFAGameStateP2P.
+// (applyGarbage) by the versus rules, and the host routes any resulting attack.
+// Functions take the FFAGameStateP2P.
 
 import { applyGarbage } from '../../game.js';
 import { calculateGarbage, versusAttackRules } from '../../garbage.js';
@@ -10,7 +10,6 @@ import { isHotPotatoConfig, potatoRoute } from '../hot-potato.js';
 import { clearBlind, takeSpawnBlinds } from '../../blind.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { VERSUS_GARBAGE_OPTIONS } from '../versus-rules.js';
-import { noteCopyClear } from './attack-request.js';
 import { cancelIncomingLines, drainAllLineBursts, garbageBurstKey } from './garbage-helpers.js';
 
 /**
@@ -119,23 +118,18 @@ export function insertPendingGarbage(game, steamId) {
 }
 
 /**
- * Send the attack of rows a garbage settle completed, the way this player's own clears are
- * sent: the host routes its own (and, with authoritative attacks, everyone's); otherwise a
- * peer reports its own and the host's copy only notes the clear it will check that against.
+ * The host inserts every burst and can route the resulting clear directly.
+ * A settle shares a placement with the original clear. Reporting it as a
+ * peer clear would either consume that report or be rejected as its replay.
  * @param {string} steamId
  * @param {Object} summary cascade summary from applyGarbage (settleSummary)
  */
 export function routeSettleAttack(game, steamId, summary) {
     if (game.isHost) {
-        if (steamId === game.localPlayerId || game._authoritativeAttacksEnabled) {
-            game._recordNetEvent?.('attack_ready', { attackerSteamId: steamId, cascadeSummary: summary });
-            game.attackRouter.routeAttack(steamId, summary);
-        } else {
-            noteCopyClear(game, steamId, summary);
-        }
+        game._recordNetEvent?.('attack_ready', { attackerSteamId: steamId, cascadeSummary: summary });
+        game.attackRouter.routeAttack(steamId, summary);
     } else if (steamId === game.localPlayerId) {
         predictLocalCounter(game, steamId, summary);
-        game.sendGarbageAttack(summary);
     }
 }
 
@@ -216,8 +210,8 @@ export function insertLocalGarbagePrediction(game, steamId) {
             }));
 
             // Board mutation + grid/cache repair live in the ONE boundary (§5.1), by the
-            // same versus rules as the host. Death is host-authoritative; the attack of
-            // rows the settle completed is reported like any other clear of ours.
+            // same versus rules as the host. The host decides deaths and routes settle attacks.
+            // Only the counter against our own queue needs prediction.
             const result = applyGarbage(gameState, normalizedBurst, {
                 ...VERSUS_GARBAGE_OPTIONS,
                 debug: game.debugGarbage,
