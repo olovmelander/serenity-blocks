@@ -1504,3 +1504,74 @@ other tests running. Small samples and scheduler noise, no speedup claim.
 
 Next verify opponent rotation kicks and successive same-type pieces.
 The full do and two additional V2 link sweeps are still running in scratch.
+
+**17:27** Clean after `394ee42`. Three verified code checkpoints since
+`1c14e56`. Started suite2D at `394ee42` with
+`taskset -c 1,3 npm test -- --maxWorkers=2 --no-cache`, before/after
+SHA-256 checks and Git diff on src, tests, scripts, electron. Keep code
+fixed in the checkout until it ends, use scratch copies for experiments.
+
+- P2 `08b7e81` in `src/core/network/snapshot-interpolation.js`.
+  Switching shape and grid while still blending coordinates from a
+  previous orientation or piece put active cells through the floor, wall
+  and freshly locked pieces. Require equal rotation, lock sequence and
+  placement count as well as type and short displacement. Four new
+  regressions red, then 198 passed. From each game root run
+  `node ../renderer-review/kicks.mjs` and `node ../renderer-review/consecutive.mjs`
+  for liveQueue → legalKicks. All 234 displaced legal turns on empty boards
+  (30 Hz snapshots / 120 Hz display, 90 ms lag) had a bad frame. Invalid
+  samples 256/702 → 0. Real O lock and respawn through binary encode,
+  decode and hydration at lock 17 → 18, overlaps 2/5 → 0/5.
+- P2 `9b2b76b` in the same file. Two legal poses can also span a ledge.
+  Check the whole-cell path of a short diagonal on the target grid,
+  including ties in the left/down case. Keep smooth paths and use the
+  target for blocked paths. `node ../renderer-review/corners.mjs` over
+  12,821 sequences of real moves and drops beside ledges, 17 samples
+  each, 545 sequences with overlaps → 0, invalid frames 2328/217957 → 0,
+  no reversals. `node ../renderer-review/sweep.mjs`, 64,568 synthetic
+  single obstacles with both endpoints legal, 6066 collisions caught
+  and all clear paths retained. Rejected a bounding-box version that
+  suppressed 6886 extra paths and a version that missed 230 between ties.
+  Three more cases red then the whole related suite green with 201
+  checks (both commits add to `tests/unit/snapshot-interpolation.test.js`).
+  `taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*interpol*,*opponent*,*snapshot*,*watch*,*spotlight*,*lock-event*,*binary*,*rematch*}.test.js`
+  and typecheck passed twice, scoped lint unchanged at two findings.
+- P2 `394ee42` in LocalMultiplayerMode.js and local-versus-hud.js.
+  The holding team glow persisted on elimination/remount. Each frame
+  also rebuilt a holder index list and repeated DOM writes. Delegate to
+  the HUD, cache progress by seat, check liveness directly and clear
+  on mount/teardown. In legalKicks → plates run
+  `taskset -c 1 node --single-threaded ../renderer-review/standings.mjs`,
+  four seats, ten simulated seconds after initial refresh, stub DOM,
+  4 warmups then 13 repeats. At 400 Hz ordinary card reads/write calls
+  16000/32000 → 0/0, hot team match 16000/32000 → 16/32. 59 timed
+  standings updates each. CPU timings below 1 µs on the frag fixture
+  and no browser FPS claim. Three red integration tests in
+  local-multiplayer-match-rules.test.js, extended the HUD DOM double.
+  `taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*local-multiplayer*,local-*match*,local-ffa-*,*hot-potato*,*local*versus*,*fixed*top*,*versus*clock*}.test.js tests/unit/versus-attack-modes.test.js src/core/__tests__/multi-player-handicap.test.js`
+  passed 270, typecheck and architecture fitness passed, scoped lint
+  unchanged at 35 findings.
+
+Additional network mix, `export LINKS="51973 20955 347779 711374 28017 98406 550889 475682" V2=1 CASES=0,4,7,10,13,6` then
+`bash linkwire.sh vga queueIds 0`, `bash linkwire.sh vgb liveQueue 2`,
+`BRIEF=1 node pairs.cjs vga vgb`. Each 144 matches and 720 agreed results,
+1688/1695 → 1698/1710 completed transfers, no leaked timer, missing
+rematch or exhausted retry. Frozen player-ms 879312 → 888912 (+1.1%),
+active 806032 → 821552 (+1.9%), median 464 both, p95 1056 → 1088,
+p99 1376 → 1424, peak 2064 → 1984, matches with ≥1 s hold 48 → 52.
+Predicted row / ack differences at cutoff 223/90 → 213/85. The earlier
+trigger closes a specific gap, with no consistent overall win. A "do"
+scratch probe of the same trigger before `1668ce4` on default seeds
+measured 896592 vs dn 934304 ms, peak 2016 vs 1680. Wait for dp on
+`3852de3` and longU (`QA_CPU=2 bash extended.sh` on straight).
+
+Repeated the unusual tall fixed-input case against silentClear on CPU 0.
+`SCRIPT=heavy MODES=fixed bash engine/block.sh retryD1 silentClear maskFinal 0 450`,
+repeat through retryD4, `python3 engine/pool.py retryD{1,2,3,4}`. All 16
+projections matched. 3600 samples per version, mean of run medians
+2.623 → 2.133 ms thread CPU (−18.7%), p95 11.77 → 9.46, p99 19.72 → 14.81.
+This reverses the earlier result. A profiled ABBA with `node --cpu-prof --cpu-prof-interval=500 --expose-gc --single-threaded ../engine/heavy.mjs 450 fixed`
+had medians 2.36/2.41/2.33/2.43 ms, at least two runs spent 23–25%
+of samples in GC including reload and fixture creation. Treat the
+difference on tall boards as unstable. Next test actual canvas parity
+and opponent redraw work. No working tree WIP.
