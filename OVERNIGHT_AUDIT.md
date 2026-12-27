@@ -4,6 +4,183 @@
 Reserve 09:15–10:00 local for verification and handoff. First clock reading
 2026-12-26 23:21:13 UTC (00:21:13 local). Never roll this window forward.
 
+## Handoff
+
+**Ready for local review. Hold the store release.** The final test target is
+`2040aa635af4e920e100ce29343003c5e7087f8b`. Later commits update this report only.
+The task branch and starting SHA are in [Recovery](#recovery). All changes are local.
+Use `git log -1 --oneline` for the latest report checkpoint and `git rev-parse HEAD`
+for its full ID. No remaining work in progress or failed Git checkpoints.
+
+Players should now see moving opponent boards, consistent garbage rows and colours,
+host-controlled rematches and the host's final boards. Repeated Local sessions no
+longer exhaust the tested WebGL contexts. New solo recordings preserve falls, buffered
+moves and the exact last deal. Progress and remaps survive more interrupted reads and
+writes. The small-screen spectator view keeps the well, score and controls in bounds.
+**Update all online players together.** Match compatibility changed from 1 to 17,
+binary body 8 to 13. The optional final-board field works across the two tested
+compatibility-17 revisions. Old recordings cannot recover timing they never stored.
+
+### What passed
+
+- The frozen suite passed **32,481 tests in 1,698 files**, up from 31,683 in 1,674.
+  Three conditional skips on both builds. The independent packaging installation
+  passed all 2,105 tests in the 115 changed test files. Type, architecture, lifecycle, boot,
+  packaged web and local preflight checks passed. Linux x64 Electron 44.9.3 unpacked
+  successfully. The native check found 44 client and 11 relay symbols. Steam account
+  transitions ran against real browser storage with simulated service responses.
+- The main simulated network campaign yielded **530/530 agreeing result views across
+  117 matches**, including 67 rematches. Of 4,136 owner comparisons, 30 predictions
+  were a piece ahead and 10 grids belonged to eliminated players. All 4,096
+  comparable samples matched.
+  An extra three 20-minute, eight-seat games gave 24/24 agreements. Across both
+  campaigns all cleanup timers drained. No recovery exhausted its retries in the
+  main run. Twenty browser games with simulated poor Wi-Fi passed in
+  three-page sessions with 17 host rematches. No live Steam traffic was tested.
+- All 696 playback checks on 98 new recordings and 1,520 seeks matched. The fixed
+  cascade control matched in 52/52 cross-cadence comparisons. Infinity reached 1,000 rows
+  nine times per build. The browser checks covered mode switching, pause, full screen,
+  minimaps, DPR changes and 54 online layouts. The [coverage table](#coverage-and-fixes)
+  distinguishes automated checks, playthroughs and inspection, with file and commit
+  references. The [journal](#journal-stockholm-time) records individual failures,
+  commands and fixes. Use the 09:15 onward entries for the final code.
+
+### Remaining risks in priority order
+
+1. **P0, disputed winners.** In a separate simulated partition test,
+   conflicting wins fell from **20/20 to 7/20**. The original host can publish a
+   goal before it detects loss. Six failures involved outgoing loss only, up to
+   7.9 s in this fixture. One involved two-way loss at 1 s. These targeted cases
+   do not estimate the failure rate in normal games. A longer split can
+   intentionally end without an award. Before competitive release, require an agreed
+   round and authority record before publishing a win, then test loss of that
+   confirmation. More than four consecutive missing clear reports or a host loss
+   before a matching snapshot remain best effort. Under severe simulated loss one
+   eight-seat resync paused input for 1,968 ms. Predictions still differed on 68
+   final grids in the main campaign before the confirmed result replaced them.
+2. **P0, release prerequisites.** `SERENITY_RELEASE=1 npm run check:release-gates`
+   fails without the game's real AppID and privacy contact. Follow sections 5 and 6 of
+   `docs/STEAM_ONLINE_RELEASE_PLAN_2026-11.md` with two Steam accounts. Test relay
+   interruption during a clear, host exit, reconnect, rematch, Cloud quota and
+   switching accounts on one device. No live backend, Windows, Deck or signing
+   proof here. The simulated 100,000-run record fits the 64 MiB test budget,
+   while 200,000 and 300,000 exceed it. Plan retention before reaching the limit.
+3. **P1, simultaneous local storage failures.** In 12/120 acknowledgment probes,
+   losing both the profile and receipt with no newer edit allowed an older setting
+   to return. Reconcile the remote generation before republishing unconfirmed
+   settings. Do not infer safety from the separate passing 8,000-step, five-device
+   history test or the 3,840 remapping cases.
+4. **P1, pre-existing timing sensitivity.** Both builds diverge at lock 24 for
+   level 40, seed 8088 with live 30 vs 60 Hz updates. All 52 asynchronous clear
+   comparisons differed. Preserve scoring rules while testing ordered simulation
+   events across clear boundaries. On a severely stalled renderer an input after
+   resume can still fall inside the deliberate 30 ms impact pause.
+5. **P2, platform and tooling.** Recheck active High effects, GPU timing,
+   multi-hour memory, audio and physical controllers on hardware. No committed
+   Odyssey idle baseline for the live performance gate. Large chunks, 311 inherited
+   lint errors and 2,808 warnings remain. `50e3fd3` removed two critical development
+   advisories. Production audit was clean. Build tools still had one high and
+   eight moderate findings. Upgrade the packaging chain for patched tar support.
+
+### Performance evidence
+
+Two A B B A comparisons using `scripts/bench-board-frames.mjs` on CPU 2, Node
+24.22.3, Linux VM, AMD EPYC 9V45, four CPUs of quota. High 1920×1080 layout,
+seed 0x5EED23, 30 Hz motion, 5 s warm-up, 12 s observation, simulated time.
+Medians of 12 runs per build per case after dropping repeat zero in each process.
+Values below are **microseconds per board update**. CPU is thread time and
+p50/p95/p99 are elapsed times. The probe records drawing commands. It excludes
+gameplay, packet generation, compositor, actual drawing and GPU work.
+
+| Scenario and scheduled Hz | CPU before → after | Change | p50 before → after | p95 before → after | p99 before → after |
+|---|---:|---:|---:|---:|---:|
+| Solo 60 | 5.6 → 5.6 | 0 | 1.6 → 1.5 | 3.8 → 2.45 | 110.05 → 83.7 |
+| Local four 60 | 22.2 → 16.7 | −5.5 (−24.8%) | 7.35 → 7 | 103.15 → 93.9 | 139 → 107.5 |
+| Online four, effects 60 | 236.1 → 83.15 | −152.95 (−64.8%) | 266.8 → 91.05 | 512.25 → 166.5 | 724.2 → 204.05 |
+| Online eight, play 60 | 408.3 → 152.1 | −256.2 (−62.7%) | 435.75 → 156.95 | 879.95 → 306.1 | 1,085.85 → 364.75 |
+| Online eight, effects 60 | 541.65 → 193.4 | −348.25 (−64.3%) | 534.95 → 187.25 | 1,033.6 → 349.85 | 1,726.45 → 455.9 |
+| Online eight, effects 400 | 176.65 → 78 | −98.65 (−55.8%) | 101 → 50.15 | 601.85 → 213.6 | 998.4 → 329.35 |
+
+Solo and Local ranges overlap. Eight-player 60 Hz effects CPU ranges were
+489–756 → 183–265 µs. Same 1,176 paints, hash calls halved. At 400 Hz
+correct painting of squares raises paints 1,212 → 1,296. These are scheduled
+updates. **400 FPS on High remains unverified.** The 2.5 ms budget must cover
+the entire frame.
+
+**Browser pacing was effectively unchanged at the cap.** Production builds in
+Chromium 156 on Xvfb and SwiftShader, 640×360 DPR 1, Phaser WebGL 400×800, High,
+Forest suspended to isolate the foreground, muted audio, 60 FPS cap. Same seed
+20261227, scripted left/right and drops. Eight seconds warm-up then 48 seconds
+measured, A B B A followed by B A A B. Median of four runs per build. FPS lows
+are reciprocals of the mean of the slowest 1% or 0.1% of postrender intervals.
+
+| Metric | Starting build | Final game | Change |
+|---|---:|---:|---:|
+| Mean FPS | 59.889 | 59.909 | +0.020 (+0.03%) |
+| 1% low FPS | 36.04 | 37.80 | +1.76 (+4.9%) |
+| 0.1% low FPS | 21.49 | 22.26 | +0.77 (+3.6%) |
+| Frame p50 / p95 / p99, ms | 16.70 / 17.75 / 19.85 | 16.70 / 17.95 / 19.70 | 0 / +0.20 / −0.15 |
+| Frame p99.9, ms | 40.15 | 41.55 | +1.40 (+3.5%) |
+| Key to changed postrender p50 / p95, ms | 8.20 / 30.95 | 8.75 / 31.70 | +0.55 / +0.75 |
+| Phaser prestep to postrender p95, ms | 0.95 | 1.30 | +0.35 (+36.8%) |
+| Menu / game entry, ms | 3,132 / 8,194.5 | 2,844 / 8,139 | −288 / −55.5 |
+
+All 144 trusted presses produced a board response. The ranges overlap, including
+Phaser p95 (0.8–1.4 versus 1.2–1.3 ms). Recheck that increase on hardware.
+Across four runs per side, intervals over 33.34 / 50 / 100 ms totalled
+26 / 3 / 0 → 21 / 3 / 0. Draws per postrender stayed at 1.12. Median browser
+process group PSS change −16.5 → −13 MiB, heap +3.19 → +0.13 MiB. Short samples
+include garbage collection and cannot establish long-session growth. No GPU
+timer query or input-to-photon measurement. With the full High Forest theme the
+software renderer stalled badly. Those runs do not represent a desktop GPU.
+
+With in-memory I/O, median recovery of a synthetic 30,000-run Unicode Cloud
+record fell from 89.30 to 39.05 ms (−56.3%), verified write 280.40 to 150.85 ms
+(−46.2%). The envelopes matched byte-for-byte. A synthetic eight-seat full
+snapshot at ten filled rows fell from 1,445 to 1,117 bytes (−22.7%). At 24 rows
+it grew to 1,901 bytes (+31.6%). Movement stayed at 65 bytes. Dense boards and
+retransmits still need live bandwidth checks.
+
+### Reproduction and hardware follow-up
+
+Run on disposable profiles with a clean installation. The precise overnight
+commands and settings appear below. `npm run lint:ci` compares against the
+repository allowance. The separate QA kit includes scripts, small observations
+and screenshots. Run `python3 review.py` inside it to recalculate the comparisons.
+The two failing probes are separate from the passing project suite. After the
+kit's `link-game.sh` step run `bash soak/partition.sh game` and `bash storage/run.sh`
+separately. Use `bash soak/partition.sh baseline` for the original winner comparison.
+
+```bash
+npm ci --ignore-scripts --no-audit --no-fund
+npm test -- --maxWorkers=2
+npm run typecheck
+npm run check:boundaries
+npm run lint:ci
+npm run build
+npm run check:pages-artifact
+npm run check:release-gates
+npm run steam:qa -- size 100000
+node --single-threaded scripts/bench-board-frames.mjs
+```
+
+For GPU measurements install Electron normally on a representative desktop.
+Use a fresh output directory and two terminals. Repeat on each build with the
+same monitor, power profile and driver, then run with vsync on. Use separate tags.
+
+```bash
+VITE_DEV_HARNESS=1 npx --no-install vite build --outDir ../perf
+npx --no-install vite preview --outDir ../perf --host 127.0.0.1 --port 4317 --strictPort
+# Second terminal in the game checkout
+npm run perf:themes:bench -- --base-url=http://127.0.0.1:4317 --themes=forest --quality=High --width=1920 --height=1080 --scale=1 --target-fps=400 --vsync=0 --tag=overnight
+```
+
+Repeat Local → Solo → Infinity ten times with two pads. Hold left, unplug
+one pad, change focus, reconnect, remap and pause. Check for a stuck move,
+a menu action leaking to play, a swapped seat, a silent track or a blank well.
+Repeat a high-DPI resize and fullscreen toggle during a clear. Test background
+switching, context recovery and audio on actual output devices.
+
 ## Recovery
 
 - Work in /workspace/serenity-blocks on local branch `codex/serenity-overnight-2026-12-27`.
@@ -18,6 +195,19 @@ Reserve 09:15–10:00 local for verification and handoff. First clock reading
   `git log -1 --oneline` and `git status --short`. Check unsaved work at least every
   20 minutes and before handoffs or long runs. Commit tested fixes immediately, or
   checkpoint WIP with outstanding checks. Keep traces in /workspace/scratch. No pushes.
+- The handoff bundle is incremental. In a different local copy containing the
+  starting commit, with the task branch name free, verify and restore it with
+  the following commands. This leaves the current branch untouched. The
+  separate `Serenity-Blocks-QA-2026-12-27.zip` contains a README. Use it
+  outside the game checkout. Paths to scratch worktrees in older journal
+  entries are historical. Recreate them at the noted revisions if needed.
+
+```bash
+git bundle verify /path/to/Serenity-Blocks-2026-12-27.bundle
+git fetch /path/to/Serenity-Blocks-2026-12-27.bundle refs/heads/codex/serenity-overnight-2026-12-27:refs/heads/codex/serenity-overnight-2026-12-27
+git log -1 --oneline codex/serenity-overnight-2026-12-27
+git diff --check 07adf67..codex/serenity-overnight-2026-12-27
+```
 
 ## Coverage and fixes
 
@@ -44,7 +234,7 @@ reproductions, seeds, commands, rejected attempts and narrower limitations.
 | P0/P1 multiplayer input | Late drops could lock the next piece. Expired early commands could leave the peer permanently ahead. Match input to the intended deal and recover after expiry in `multiplayer/ffa-input-batching.js` and `multiplayer/ffa/`. | Verified with `online-session-placement` including a 576 → 16 ms lag change. `600d35c 3440751 698bc14 a4bb718 1fa7b50`. |
 | P1 opponent, spectator and rematch | A square canceled its own repaint hash, repeated rounds lost counters and a guest vote sufficed in a duel. Mix cells in order, renew counters, require host consent and draw confirmed final boards. `src/ui/opponent-watch-manager.js`, `game-modes/OnlineMultiplayerMode.js`, `multiplayer/ffa/result-boards.js`. | Verified with `online-session-final-boards`, `ffa-phase-a-lobby` and browser clients. Seed 1630 missed 38/43/42 frames on three O locks, now zero. Simulated wrong final occupancy 155/932 → 0. `194acb4 f0d5e54 9128353 f164d09 399835c 76c18b4`. |
 | P1 solo, timing and replays | Frame bins lost the order of moves, falls, lock bonuses, paused input and final deals. Record precise transitions, validate optional checkpoints, seek in simulation time. `demo/`, `game.js`. | Verified with `demo-motion`, `demo-replay-clock`, seeded JSON round trips. New 1× short scores 2/350 → 350/350. `14407b4 290433c 5cd6312 11c56ea cd90b0f 92d9391 cc27596 4514ca3 2040aa6`. |
-| P1 Local FFA, teams, Infinity, Last Standing and bots | Concurrent knockouts, unfinished roof clears and bot kicks could produce false wins. Settle opposing locks, keep legal escapes, align search and freeze bot reaction during pause. `game-modes/LocalMultiplayerMode.js`, `infinity-grid.js`, `ai/gravity-search.js`. | Verified by `local-ffa-respawn`, `local-multiplayer-infinity`, `infinity-roof-clears`, `infinity-bot-roof`. Nine deep runs per build, 1,997 locks each up to 1,000 rows. `901c155 df08d66 12bcb37 2fd67bb 6bee032 f27c743`. |
+| P1 Local FFA, teams, Infinity, Last Man Standing and bots | Concurrent knockouts, unfinished roof clears and bot kicks could produce false wins. Settle opposing locks, keep legal escapes, align search and freeze bot reaction during pause. `game-modes/LocalMultiplayerMode.js`, `infinity-grid.js`, `ai/gravity-search.js`. | Verified by `local-ffa-respawn`, `local-multiplayer-infinity`, `infinity-roof-clears`, `infinity-bot-roof`. Nine deep runs per build, 1,997 locks each up to 1,000 rows. `901c155 df08d66 12bcb37 2fd67bb 6bee032 f27c743`. |
 | P0/P1 Odyssey (Journey), Stillfall, Serenity | Missing reads and stale migrations could remove clears, puzzle solves and breath history. Keep pending progress, resolve duel KOs together and settle the final cascade before exit. `odyssey/`, `progression/stillfall-storage.js`, `src/ui/effects/`. | Verified using storage faults, `odyssey-state-manager`, `odyssey-bot-match`, `breath-practice-recovery` and mode checks. Individual Odyssey chapters were not all played. `24c79bc 1cc2d6a a0767e4 eaf1397 9a19766 5c4130b 0d7b0c1 c948fc2`. |
 | P1/P2 controls, accessibility and sound | Pre-press stalls counted as DAS, chat and remaps held keys, music gain applied twice. Track the original action, release on focus loss, preserve flash and motion choices, set gain before intro. `src/ui/`, `src/audio/sound-manager.js`, `src/main.js`. | Exercised with browser keyboard, injected pads, remap, `reduce-flashing` and muted audio graph tests. 20% volume measured 0.0405 → 0.2018 relative to unity. `b73d589 e2c31ea 523c2e3 5ac6eaf 43293ff d28d883 391041f`. |
 | P2/P3 rendering and presentation | Parked scenes still drew, opponent canvases repeated layout and grid work, compact fields clipped. Suspend inactive scenes, bound shape caches and fit the entire station. `src/themes/base-theme.js`, `src/rendering/`, `src/ui/online-versus-layout.js`, `public/styles/keystone-online.css`. | Verified with context retirement, frame counts, `online-versus-layout`, resize and visual checks. Height overruns 8,660/75,968 → 0. `65a8446 afa25ae e066ccb 4ec6901 1ed3596 1b257d3 8582be4 8d32aca cfc833a`. |
@@ -3283,3 +3473,41 @@ effects thread medians 527.8 → 193.4 µs (−63.4%). 400 Hz 175.6 → 74.6
   finish reversed pacing, rerun all 115 changed test files with the
   independent install, validate a fresh copy of the QA kit and transfer
   the final local bundle.
+
+**09:54** Verified `63741b3`. Same code `2040aa6`. Reversed pacing
+completed with `(cd ../scratch/qa35/browser && CPUS=0,1,2,3 REVERSE=1 ./isolated.sh reverse && python3 metrics.py reverse*.json)` on the earlier Xvfb path and both previews.
+All eight runs returned the same six dropped shapes ISOLZI and the
+same end state. All 144 trusted presses showed a change at postrender.
+The performance section reports the combined results. Both previews stopped.
+
+- Compared `bash soak/partition.sh game` and `bash soak/partition.sh baseline`
+  in the QA kit using identical transport cuts via the host mock channel
+  because the old helper lacks dropOutgoing. Both commands exit 1.
+  Baseline split all 20 times. Candidate split on outbound loss at 1,000,
+  3,200, 4,900, 6,800, 7,500 and 7,900 ms, and two-way loss at 1,000 ms.
+  No split in 13 other probes. See `results/partition-*.json`.
+- Independent v35p packaging installation, `git diff --name-only 07adf67..HEAD -- 'tests/*.test.js' > ../scratch/changed-files35.txt`
+  followed by `(cd ../scratch/v35p && mapfile -t files < ../changed-files35.txt && taskset -c 0,1 node_modules/.bin/vitest run --maxWorkers=2 "${files[@]}")`.
+  115 files, 2,105/2,105 passed in 34.70 s.
+- Prepared the 115-entry QA zip outside Git including seven screenshots
+  and a checksum manifest. Verified `unzip -t`, extracted into a new
+  directory and ran `sha256sum --quiet -c SHA256SUMS`, `python3 review.py`
+  and shell syntax checks. Linked the local game and original detached
+  checkout using `./link-game.sh`. Reran `QA_CPU=4 ./soak/red.sh`,
+  `bash replays/replay.sh`, `bash replays/physics.sh` and
+  `node wire-size.mjs 10`. 17/17 former failures passed. Same 696
+  viewings and 1,520 seeks. Matched stored physics summary byte for byte,
+  same 1,117,000 full packet bytes over 1,000 synthetic frames.
+  Both partition outcome files reproduced byte for byte. Storage
+  results matched including the 12 failures. Byte comparison of the
+  detailed acknowledgments failed on timestamps. Field comparison
+  found only queuedAt differences, 32 settings and 32 keybinding records.
+- Reran the separate-page browser tests against the dev server
+  from the fresh extraction. `STALL=1 ./station.sh 5173 tap` showed
+  a 240 ms injected pre-press stall, 300 ms tick, x = 4 → 3 on
+  keydown and 3 after the whole tick. `HASH=1 ./station.sh 5173 paint`
+  had zero missed opponent paints at seed 1630. Zero page errors.
+  Stopped the dev server and retired the last four detached test trees
+  after their checks. The 22-case matrix rerun uses the main task checkout.
+- Next compare the matrix with the 09:15 campaign including the result
+  boards and verify the final Git transfer.
