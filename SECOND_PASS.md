@@ -2094,3 +2094,63 @@ twice. Scratch fixes and regressions in progress. Cursor cleanup three
 red then green in isolation. Ledger baseline clips at eight of 18 sizes
 including long scores. One production trace and compact CSS trial queued.
 Keep 21:01:28 for the final hour.
+
+**19:18 CET** — Verified ac2e6df and all eight local changes below.
+Integration checks use `taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1`
+plus the paths below, architecture fitness and an ESLint comparison on
+changed files. No new diagnostics. No rule or assertion relaxations.
+
+- P0 dd460a3 scopes Odyssey map callbacks and writes to the visit that
+  loaded the save. An exit during audio setup no longer rolls the disposable
+  level 2 / 43,750 save back to level 1. Old success or error callbacks
+  cannot replace the next map. Three failing cases to 139 passes.
+  P2 61bb7eb removes the second normal write on departure and preserves
+  a retry on failure. One red case plus a retry control, 141 passes.
+  `tests/unit/{odyssey-mode-level-entry,odyssey-fixed-tick-mode,odyssey-return-cancellation,odyssey-state*,*odyssey*save*,*odyssey*persistence*}.test.js`. Typecheck passed.
+- P1 3614497 stops Serenity cursor timers/listeners on stop and keeps
+  settings and the Hub usable after 3s of inactivity. Three failures, 66
+  targeted passes and 927 in the isolated `tests/unit/{serenity-*,*game-mode-manager*,*drift*,*breathing*}.test.js`.
+  P2 22a9fc5 defers an automatic guide while paused during load and
+  preserves resume intent on duplicate pauses. Two failures, then 68 passes
+  on CPU 1. `tests/unit/{serenity-breathing-session-input,serenity-mode-keys,serenity-mode-drift,*serenity-mode*}.test.js`.
+- P1 48c0624 stops Local time limits from expiring during theme setup
+  and paused countdowns. A 61s pause ended a 1min match. Pausing an
+  animation with 1s left showed Last round and 60,500 ms instead of
+  59,000 ms on team and versus HUDs. Three clock and two HUD regressions
+  red then green. 239 passes and typecheck.
+  `tests/unit/{local-multiplayer-*,local-ffa-respawn,local-match-end-overlay,phaser-core-presentation}.test.js tests/unit/local-versus-hud.test.js`.
+- P1 5f15804 scopes GameModeManager lazy imports to the latest selection
+  and shares teardown of a departing board. Five red tests then 46 passes,
+  typecheck, `tests/unit/{game-mode-manager*,odyssey-board-dispose-lifecycle,main*mode*,*mode-transition*,*mode-switc*}.test.js`. Kept the original
+  undefined return value after a boolean trial broke that contract.
+- P1 1d25029 prevents closing or replacing a replay choice from launching
+  the wrong game. Three red then 21 passes. `tests/unit/{demo-browser*,demo*playback*,*replay*view*,main-legacy-loop-retirement}.test.js`.
+  P1 2a44670 reserves the menu selection before asynchronous preparation.
+  A late activation, load error or startup completion cannot start a
+  replacement or dismiss its loading screen. Only the original DOM cover
+  is retired on cancellation. Four reproduced races plus theme wait and
+  current-error controls. 191 passes and typecheck. New test file clean.
+  `tests/unit/{main*,game-mode-manager*,startup-animation-reliability,cinematic-loading-*,theme-collection-integration,display-settings-apply,play-rail,odyssey-reveal-latency}.test.js`.
+
+Repeated the three-client browser scenario on 3614497. staticJ and staticK
+each passed 18 checks over eight matches. No page errors, browser peak
+1,593 / 1,651 MiB PSS. 122.56 / 106.58s, median view 0.60 / 0.66s.
+`python3 observe-delays.py staticE staticF staticG staticH staticI staticJ staticK`
+in game-browser/browser. Host, peer, watcher delay medians 4/2/1 and
+5/2/1 ms, maxima 14/7/15 and 18/156/10. Peer over 100ms once in the last
+27 observations vs 16/34 previously. These are local mock links.
+
+`bash linkwire.sh seatsWire localTotals 1` then `BRIEF=1 node pairs.cjs da dp seatsWire`.
+144 simulated matches, 720/720 final seats agreed. Summed barriers 905,408 ms
+vs 1,248,496 (−27.48%) and dp 896,592 (+0.98%). Active 830,176 ms,
+p95 1,056, p99 1,376, max 2,016 ms, 50/144 matches reached 1s. Prediction
+differences 211 row / 107 ack vs 212/108, 5,764 stale, 1,711 recoveries.
+`node phase-cost.cjs seatsWire-[0-9]*` matched 1,645/1,652 spans, with
+3/38/13/46% of time in readiness, transport to host, host idle and return
+through application. 111/111 spans ≥1s at 5/30/27/39% rounded. More work
+on late garbage and tail latency. No guessed corrections.
+
+Next check Steam invite teardown. ledgerLongD measured 36/52 sizes failing
+before vs 0/52 with a trial solo layout, including transient expanded controls.
+Building isolated soloD for a high-DPI run. Production trace analysis and a
+stable full suite follow. Last verified code 2a44670, Git clean before log.
