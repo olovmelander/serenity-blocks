@@ -485,7 +485,7 @@ describe('FFA scripted two-peer serialized event golden', () => {
                 channel: 0,
                 type: MessageTypes.GAME_INPUT_BATCH,
                 data: {
-                    inputs: [{ type: 'move', data: { direction: -1 }, seq: 1 }],
+                    inputs: [{ type: 'move', data: { direction: -1, placement: 1 }, seq: 1 }],
                     roundGeneration: 1,
                 },
             },

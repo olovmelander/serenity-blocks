@@ -129,7 +129,7 @@ import {
     calculateStateDigest as calculateFfaStateDigest,
     hasSignificantStateChanges as ffaHasSignificantStateChanges,
 } from './ffa/snapshot-codec.js';
-import { queueInputDuringPhysics, applyDeferredHardDrop } from './ffa/input-defer.js';
+import { queueInputDuringPhysics, applyDeferredHardDrop, inputPlacement } from './ffa/input-defer.js';
 import { checkPeerBoardAgreement } from './ffa/peer-board-agreement.js';
 import { acceptsRematchVote, disposeFfaSessionTimers } from './ffa/session-teardown.js';
 import {
@@ -1477,6 +1477,18 @@ export class FFAGameStateP2P {
         // - Local player (host): full callbacks including garbage routing
         // - Remote player (peer): no garbage routing (peer sends their own game:attack:request)
         const isRemotePlayer = steamId !== this.localPlayerId;
+        // Gravity may have locked the intended piece in transit. Consume
+        // that sequence without moving or dropping its successor.
+        if (isRemotePlayer && !this._fixedTickEnabled && data.placement !== undefined) {
+            const placement = inputPlacement(player.gameState);
+            if (!Number.isSafeInteger(data.placement) || (placement !== null && data.placement < placement)) {
+                acknowledgeFfaInput(player, data.seq);
+                this._recordNetEvent?.('input_rejected', {
+                    steamId, inputType, seq: data.seq, reason: 'stale_placement',
+                });
+                return;
+            }
+        }
         const callbacks = isRemotePlayer
             ? this.buildRemotePlayerCallbacks(steamId)
             : this.buildPhysicsCallbacks(steamId);
@@ -1546,6 +1558,10 @@ export class FFAGameStateP2P {
                 seq,
                 timestamp,
             };
+            if (!this._fixedTickEnabled && this._peerLocalSimEnabled) {
+                const placement = inputPlacement(this.getLocalPlayer()?.gameState);
+                if (placement !== null) queuedInput.data = { ...data, placement };
+            }
             if (fixedStamp) queuedInput.fixedTickOrdinal = fixedStamp.ordinal;
             this.pendingInputs.push(queuedInput);
 

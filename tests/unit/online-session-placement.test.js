@@ -1,0 +1,148 @@
+import {
+    afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
+import { seededRandom } from '../../src/utils/helpers.js';
+import {
+    buildSession, disposeSession, installSessionDom,
+} from './helpers/session-wire.js';
+
+let session;
+beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+    installSessionDom(vi);
+    vi.stubGlobal('requestAnimationFrame', (callback) => setTimeout(() => callback(performance.now()), 16));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(Math, 'random').mockImplementation(seededRandom(5630));
+});
+
+afterEach(() => {
+    if (session) disposeSession(session);
+    session = null;
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+
+const advance = (ms) => advanceFrames(vi, session.wire, ms);
+
+describe('late inputs near a gravity lock', () => {
+    it.each([0, 96])('one hard drop locks exactly one piece at %i ms delay', async (delay) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 7 }, 1);
+        const seat = host.players.get('P1');
+        const boards = [seat.gameState, peer.getLocalPlayer().gameState];
+        await advance(144);
+        for (const board of boards) {
+            expect(board).toMatchObject({ piecesPlaced: 1, currentPiece: { type: 'O', y: 22 }, isGrounded: true });
+        }
+
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: delay, maxDelayMs: delay });
+        peer.sendInput('drop', { type: 'hard' });
+        await advance(608);
+        expect(seat.lastInputSeq).toBe(1);
+        for (const board of boards) {
+            expect(board).toMatchObject({ score: 50, piecesPlaced: 2, currentPiece: { type: 'Z', x: 4 } });
+            expect(board.lockedPieces).toHaveLength(1);
+        }
+    });
+
+    it('accepts an older peer without a stamp and consumes a malformed stamp without moving', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1);
+        const seat = host.players.get('P1');
+        const { x } = seat.gameState.currentPiece;
+        peer.sendInput('move', { direction: -1 });
+        peer.sendInput('move', { direction: 1 });
+        delete peer.pendingInputs[0].data.placement;
+        peer.pendingInputs[1].data.placement = '1';
+        peer.flushInputBatch();
+        wire.drain();
+        expect(seat.lastInputSeq).toBe(2);
+        expect(seat.gameState.currentPiece.x).toBe(x - 1);
+    });
+
+    it('consumes the old drop and moves the new piece from the same batch', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 7 }, 1);
+        await advance(144);
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: 128, maxDelayMs: 128 });
+        const drop = Object.freeze({ type: 'hard' });
+        peer.sendInput('drop', drop);
+        peer.sendInput('move', { direction: -1 });
+        expect(peer.pendingInputs.map((input) => input.data.placement)).toEqual([1, 2]);
+        await advance(320);
+        const seat = host.players.get('P1');
+        expect(seat.lastInputSeq).toBe(2);
+        for (const board of [seat.gameState, peer.getLocalPlayer().gameState]) {
+            expect(board.lockedPieces).toHaveLength(1);
+            expect(board.currentPiece).toMatchObject({ type: 'Z', x: 3 });
+        }
+    });
+
+    it('sends commands buffered through a real clear to the next spawn', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1630);
+        await [0, 2, 6, 8].reduce((previous, x) => previous.then(() => {
+            dropAtColumn(peer, x);
+            return advance(304);
+        }), Promise.resolve());
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: 128, maxDelayMs: 128 });
+        dropAtColumn(peer, 4);
+        expect(peer.getLocalPlayer().gameState.isProcessingPhysics).toBe(true);
+        peer.sendInput('move', { direction: -1 });
+        peer.sendInput('drop', { type: 'hard' });
+        expect(peer.pendingInputs.slice(-3).map((input) => input.data.placement)).toEqual([5, 6, 6]);
+        await advance(1200);
+        const seat = host.players.get('P1');
+        expect(seat.lastInputSeq).toBe(peer.inputSequence);
+        for (const board of [seat.gameState, peer.getLocalPlayer().gameState]) {
+            expect(board.piecesPlaced).toBe(7);
+            expect(board.lines).toBe(2);
+            expect(board.lockedPieces).toMatchObject([{ type: 'O', x: 3 }]);
+        }
+    });
+
+    it.each([
+        [0, true], [128, false], [128, true],
+    ])('prevents a false top-out at %i ms delay, tap %s', async (delay, tap) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, {
+            gameType: 'survivor', endCondition: 'points', endConditionValue: 1, startLevel: 1,
+        }, 1630);
+
+        await Array.from({ length: 9 }).reduce((previous) => previous.then(() => {
+            dropAtColumn(peer, 4);
+            return advance(304);
+        }), Promise.resolve());
+        await advance(2544);
+        const seat = host.players.get('P1');
+        const seats = [seat, peer.getLocalPlayer()];
+        for (const player of seats) {
+            expect(player.gameState).toMatchObject({
+                score: 450, piecesPlaced: 10, currentPiece: { type: 'O', x: 4, y: 5 }, isGrounded: true,
+            });
+        }
+        expect(seat.lastInputSeq).toBe(10);
+
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: delay, maxDelayMs: delay });
+        if (tap) peer.sendInput('drop', { type: 'hard' });
+        await advance(608);
+        expect(seat.lastInputSeq).toBe(tap ? 11 : 10);
+        for (const game of [host, peer]) expect(game.gamePhase).toBe('playing');
+        for (const player of seats) {
+            expect(player.isAlive).toBe(true);
+            expect(player.gameState).toMatchObject({ score: 500, piecesPlaced: 11, currentPiece: { type: 'Z', x: 4 } });
+            expect(player.gameState.lockedPieces).toHaveLength(10);
+        }
+    });
+});

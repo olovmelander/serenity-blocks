@@ -2131,3 +2131,28 @@ plus fade coverage. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/sound
 media devices unverified. Next handle the confirmed Survivor KO
 when a delayed hard drop crosses the host's automatic lock. Also
 revisit immediate A→B→A selection during a fade.
+
+**06:56** Verified `13dbcb3`. P0. A late hard drop could lock
+two pieces in response to one tap and end Survivor incorrectly.
+The peer locked O #10. At 128 ms the host had already locked it
+by gravity, then dropped Z #11 and eliminated P1. Seed 1630 level
+1, nine drops at column 4 every 304 ms, wait 2544 ms, tap once.
+Both now alive on Z with 500 points. Add an optional placement to
+variable-clock predicted inputs before simulation. During physics
+the target is the next spawn. The host consumes and acknowledges
+outdated stamps without touching a new piece. No protocol gate or
+fixed-clock change. Older unstamped peers retain legacy behavior
+including this risk. Adds 14 bytes at one digit, 17 at four, per
+stamped JSON input. Updated the pinned packet test for the one new
+field after inspecting its failure, retained exact comparison and
+added an old-client case. The mixed batch test initially assumed
+x=3 spawn for Z. The clean probe spawns at 4, now asserted, then
+moves left to 3.
+`(cd ../scratch/overhang-peer && VERSION=new SEED=1 LEVEL=7 DELAYS=0,16,32,48,64,80,96,112,128,144,160,224,288,320,400,480,544 ./run.sh drop-race.test.js)` v25→working
+5/17→17/17 at level 7, with all 12 failures from 80 to 544 ms fixed.
+`(cd ../scratch/overhang-peer && VERSION=new FENCE=checkout ./run.sh phase-probe.test.js)` 54/54.
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-placement.test.js tests/unit/{ffa-input-defer,ffa-input-batching,online-session-match-lifecycle,online-session-attack-parity,online-session-round-recovery,ffa-garbage-recovery}.test.js` 131 passed before adding
+compatibility. `taskset -c 0 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js`
+1,297 passed. Scoped lint unchanged, new test clean, architecture
+and tsc passed. Next test a peer one spawn ahead under falling
+latency. v26 full and soak still running.

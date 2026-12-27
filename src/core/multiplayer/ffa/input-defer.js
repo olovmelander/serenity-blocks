@@ -26,6 +26,17 @@ export function movementQueueFull(gameState) {
 }
 
 /**
+ * The count advances at spawn. Commands buffered during settlement
+ * already belong to the following piece, even before it exists.
+ * @param {any} board
+ * @returns {number|null}
+ */
+export function inputPlacement(board) {
+    if (!Number.isSafeInteger(board?.piecesPlaced) || board.piecesPlaced < 0) return null;
+    return board.piecesPlaced + (board.isProcessingPhysics || !board.currentPiece ? 1 : 0);
+}
+
+/**
  * Queue a move/rotate while physics owns the piece, and mark a pending hard drop so it lands
  * on the next spawned piece (dedup: at most one).
  *
