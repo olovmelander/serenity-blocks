@@ -163,6 +163,35 @@ describe('gameplay keys hold up', () => {
         expect(gameActions.requestMoveP2).toHaveBeenCalledTimes(2);
     });
 
+    it('releases each original direction when the layout changes under two held keys', () => {
+        const { controller, settings } = createHarness({ seatTwo: true });
+        controller.handleKeyDown(key('ArrowLeft', 'ArrowLeft'));
+        controller.handleKeyDown(key('ArrowRight', 'ArrowRight'));
+        controller.handleKeyDown(key('s', 'KeyS'));
+        settings.keyBindings = { ...P1, moveLeft: 'ArrowRight', moveRight: 'ArrowLeft' };
+        settings.player2KeyBindings.softDrop = 'u';
+
+        controller.handleKeyUp(key('ArrowLeft', 'ArrowLeft'));
+        expect(controller.dasState.moveLeft.active).toBe(false);
+        expect(controller.dasState.moveRight.active).toBe(true);
+        controller.handleKeyUp(key('s', 'KeyS'));
+        expect(controller.dasState.p2_softDrop.active).toBe(false);
+        expect(controller.keyMap['p2-softDrop']).toBe(false);
+        controller.handleKeyUp(key('ArrowRight', 'ArrowRight'));
+        expect(controller.dasState.moveRight.active).toBe(false);
+        controller.handleKeyDown(key('ArrowLeft', 'ArrowLeft'));
+        expect(controller.dasState.moveRight.active).toBe(true);
+    });
+
+    it('remembers an assignment even on keyboards without a physical code', () => {
+        const { controller, settings, gameActions } = createHarness();
+        controller.handleKeyDown(key('ArrowLeft'));
+        settings.keyBindings.moveLeft = 'k';
+        controller.handleKeyUp(key('ArrowLeft'));
+        controller.handleKeyDown(key('k'));
+        expect(gameActions.requestMove).toHaveBeenCalledTimes(2);
+    });
+
     it('releases a symbol key by its physical key', () => {
         const { controller, settings } = createHarness();
         settings.keyBindings = { ...P1, rotateLeft: '/' };

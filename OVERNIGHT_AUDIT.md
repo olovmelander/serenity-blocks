@@ -963,3 +963,12 @@ dispatch and two forced 600ms repeat advances. x4→3→0 while focused
 became x4→3→3. Enter rebound as Right kept play focused. Unbound Enter
 opened chat and its repeat kept it open. Nothing sent externally.
 Next key releases when a layout changes mid-hold.
+
+**03:29** Verified `6709f84`. P1 mid-hold remapping.
+`node ../scratch/input-review/rebind.mjs` left Left active and stopped
+Right when Left was released after a swap. Releasing a newly unbound
+key also left permanent repeat. Store the original seat assignments on
+press in addition to the logical key. Retest both scenarios clean.
+`npx vitest run tests/unit/keyboard- --maxWorkers=2` 2 red, 79 green before fix. Same related sweep
+as 03:28 now 479 green. Scoped lint clean. Next grounded versus drop and
+fixed-input traffic, then opponent rendering and mode transitions.

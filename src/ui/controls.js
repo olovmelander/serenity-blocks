@@ -143,10 +143,8 @@ export class InputController {
         this.seatPressListener = null;
         this.fixedTickHeldKeys = new Map();
         this.fixedTickTouchedStates = new Set();
-        // The key each physical key (KeyboardEvent.code) gave when it went down. Its keyup
-        // releases that key even when it reads differently: Shift pressed meanwhile turns
-        // `a` into `A`, `/` into `?`, and a release that matched nothing left the piece
-        // shifting on its own.
+        // Keep the key and both actions as pressed. Shift can change the
+        // key on release, and a live settings update can change its binding.
         this.heldKeyCodes = new Map();
 
         // Sound initialization flag
@@ -633,7 +631,6 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
             if (e.repeat) return;
 
             const key = normalizeBindingKey(e.key);
-            if (e.code) inputController.heldKeyCodes.set(e.code, key);
 
             // Performance monitoring: Record input timestamp
             performanceMonitor.recordInput();
@@ -750,6 +747,9 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
                 return;
             }
 
+            if (action || actionP2) {
+                inputController.heldKeyCodes.set(e.code || key, { key, action, actionP2 });
+            }
             // An explicit gameplay binding owns Enter before the chat shortcut.
             if (key === 'Enter' && (action || actionP2)) e.preventDefault();
 
@@ -859,21 +859,16 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
     // Keyup handler
     const handleKeyUp = (e) => {
         try {
-            const pressedAs = e.code ? inputController.heldKeyCodes.get(e.code) : undefined;
-            if (e.code) inputController.heldKeyCodes.delete(e.code);
-            const key = pressedAs ?? normalizeBindingKey(e.key);
+            const code = e.code || normalizeBindingKey(e.key);
+            const press = inputController.heldKeyCodes.get(code);
+            inputController.heldKeyCodes.delete(code);
+            const key = press?.key ?? normalizeBindingKey(e.key);
             inputController.releaseFixedTickKey(key, e);
 
-            // Releases are processed even while Settings is open: they only clear
-            // held state, and a release skipped there left the key latched, so
-            // the first press after closing Settings was dropped (audit INPUT-12).
-
-            // Get current settings dynamically to pick up keybinding changes
-            const currentSettings = getCurrentSettings();
-
-            // A release clears the key for both players, whoever it played for.
-            const action = findBoundAction(currentSettings.keyBindings, key);
-            const actionP2 = findBoundAction(currentSettings.player2KeyBindings, key);
+            // Process releases even while Settings is open. Only fall back to
+            // the current layout if the key went down before these handlers ran.
+            const action = press ? press.action : findBoundAction(getCurrentSettings().keyBindings, key);
+            const actionP2 = press ? press.actionP2 : findBoundAction(getCurrentSettings().player2KeyBindings, key);
 
             if (action) {
                 inputController.keyMap[action] = false;
