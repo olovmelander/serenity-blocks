@@ -1099,3 +1099,48 @@ At 016d19d typecheck passed. Checking dependencies, fitness, portable
 save scripts, raceP migration and partitions. Full suite 2B continues.
 Next investigate automatic lock and scoring across display rates with
 `cd current && node ../engine/idle.mjs`, preserving fixed ticks and replays.
+
+**16:19 CET** Work in progress. Verified f1d0ed9. Last integrated code
+016d19d passed typecheck, boundaries, fitness, portable save-review/verify.py,
+five-seed 100,000-step storage run again and raceP (17 offsets, all 20
+partitions, 84 epoch cases and 17 more regressions). Suite 2B across live
+edits failed 7 tests in one file with 32,794 passing, 3 skipped. Reproduced
+the identical seven failures pairing new tests with the old a8eb56f
+implementation in mixedB. A fresh process on f1d0ed9 passed all 83
+receipt and coalescing tests. Started full suite 2C at 16:04:36 on this
+fixed source with `taskset -c 1,3 npm test -- --maxWorkers=2 --no-cache`.
+Check suite2C.log, .exit and `sha256sum --quiet -c ../scratch/sb-pass2/suite2C.files`
+from the repo. Keep src, scripts, tests and electron unchanged for the run.
+
+Variable clock experiments are outside the tree while those checks run.
+P1. An eight-square stack at level 40, seed 8088, took 170 ms extra at
+20 Hz and scored 211, vs 215 at 400 Hz. Contact discarded a fraction
+of a frame and each next deal lost another. Fall and lock in the same
+display update could also omit the fall from a replay. See engine/idle.mjs
+and engine/gravity.mjs 48 from the control or candidate directory. The
+first prototype passed idle but failed two same-frame and manual drop
+tests, now fixed. Broad fall2 run 2,559 passed, six old 60 Hz recording
+expectations failed and a Git index test could not run outside the repo.
+Pinned the actual earlier recording from 016d19d without checkpoints
+for playback at all five rates. It still scores 123. A fresh run now
+locks at 890 ms (30 impact, 360 gravity, 500 delay), earning 122 on
+a drop at 900 or 123 on an exactly coincident command. No change to
+the bonus formula. 40 focused checks and 153,600 automatic locks passed.
+Fall4 also caught and fixed gravity timing for local versus players.
+The fall4All suite with the Git index available is running.
+
+Remaining work is unintegrated. In ../scratch/sb-pass2, fall4.patch
+contains the tested lock and recording changes. fall5.patch includes
+those plus the natural-clear follow-up. Both passed git apply --check
+against f1d0ed9. SHA256 for the cumulative fall5.patch is
+`dc703c398108ebf079ea3f256c72e6d6250a5858a00ffac43b758c0a006bb44b`.
+After suite2C, check fall5QA and bridgeAF5, apply fall4.patch and
+run the focused tests on branch. Then apply the two-file difference
+from fall4 to fall5 (src/core/game.js and tests/unit/post-clear-clock.test.js).
+Each needs diff review, commit and verification. The clear follow-up
+keeps the stall check relative to when the animation actually began.
+From the tree run `node ../engine/auto-clear.mjs`, repeat with V2=1.
+Before either change 2,456/2,600 timed outcomes differed. 93 still
+differed after the lock fix at 20 to 25 Hz. Both resolvers now have
+zero differences, including both callback orders. 237 tests passed.
+Check stall and reset behavior before calling the work complete.
