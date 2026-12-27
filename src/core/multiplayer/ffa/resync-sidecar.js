@@ -595,6 +595,9 @@ export function captureFfaResyncSidecar(game, joinSyncpoint) {
         const gameState = captureGameStateSnapshot(player.gameState);
         invariant(gameState !== null, `player ${steamId} GameState capture failed`);
         gameState.pieceSpawnTime ??= null;
+        // The live board stores its first deferred move or rotation as a
+        // single object. The recovery format always expects a list.
+        if (isRecord(gameState.inputQueue)) gameState.inputQueue = [gameState.inputQueue];
         if (gameState.currentPiece && !Object.hasOwn(gameState.currentPiece, 'color')) {
             gameState.currentPiece.color = null;
         }

@@ -1620,3 +1620,14 @@ payloads agreed, including both one-hour runs. Across suites 14 timers
 at cleanup, zero after 20 s. Gaps under investigation include one rejected
 recovery in natural-4, one later KO in endurance-3 changing two counters
 and W1 missing both finishes in matrix-4. Next the invalid queue shape.
+
+**05:21** Verified `850df08`. P1 a valid recovery was rejected with
+`player P3 GameState.inputQueue must be a bounded array`. Physics stores
+the first deferred move or turn as one object. Normalize the snapshot
+copy only to the existing wire list. A hand-edited non-list is still
+rejected. `taskset -c 2 npx vitest run --maxWorkers=1 tests/unit/ffa-resync-sidecar.test.js` one red, now 16 passed including one
+move applied at exactly one spawn. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{ffa-resync*,ffa-download-join,ffa-input-defer,ffa-fixed-buffered-input,online-session*,match-compatibility,*input-buffer*}.test.js` 301 passed,
+typecheck clean, no added lint issues. `cd ../scratch/net-active && CASES=4 ./run.sh natural.test.js` repeated the
+three two-minute matches with no errors, 153/153 recoveries and zero
+pending timers, previously one rejection. Next investigate the post-time
+P3 death captured at simulated t=1,214,064 ms.

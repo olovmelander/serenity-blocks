@@ -5,7 +5,10 @@ import { applyFullBlind } from '../../src/core/blind.js';
 import { rebuildBoardGridFromPieces } from '../../src/core/board.js';
 import { resolveCascade } from '../../src/core/cascade-resolver.js';
 import { VERSUS_GARBAGE_OPTIONS, VERSUS_MAX_PENDING_LINES } from '../../src/core/multiplayer/versus-rules.js';
-import { applyGarbage, fillBag, GameState } from '../../src/core/game.js';
+import { queueInputDuringPhysics } from '../../src/core/multiplayer/ffa/input-defer.js';
+import {
+    applyGarbage, fillBag, GameState, spawnPiece,
+} from '../../src/core/game.js';
 import { GarbageQueue } from '../../src/core/garbage.js';
 import { createSfc32Random } from '../../src/core/rng.js';
 import { startDas } from '../../src/core/das.js';
@@ -231,6 +234,26 @@ function configureNonDefaultState(player) {
 }
 
 describe('FFA versioned resync sidecar', () => {
+    it('transfers a single move buffered by physics and consumes it exactly once', () => {
+        const player = makePlayer('A');
+        const source = makeGame([player]);
+        player.gameState.nextPieces = ['O', 'O', 'I', 'Z', 'L', 'J', 'S'];
+        queueInputDuringPhysics(player.gameState, 'move', { direction: -1 });
+        const sidecar = JSON.parse(JSON.stringify(captureFfaResyncSidecar(source, makeSyncpoint(source))));
+        const validated = validateCaptured(sidecar);
+        const target = makePlayer('A');
+        applyFfaResyncSidecar(makeGame([target]), validated, { restorePlayerInput: true });
+        expect(player.gameState.inputQueue).toEqual({ type: 'move', dir: -1 });
+        expect(target.gameState.inputQueue).toEqual([{ type: 'move', dir: -1 }]);
+        spawnPiece(target.gameState);
+        expect(target.gameState.currentPiece.x).toBe(3);
+        expect(target.gameState.inputQueue).toBeNull();
+        spawnPiece(target.gameState);
+        expect(target.gameState.currentPiece.x).toBe(4);
+        sidecar.players[0].gameState.inputQueue = { type: 'move', dir: -1 };
+        expect(() => validateCaptured(sidecar)).toThrow(/inputQueue/);
+    });
+
     it.each([
         ['normal', 2, false], ['clean', 2, true], ['normal', VERSUS_MAX_PENDING_LINES, true],
     ])('restores settled %s garbage (%i rows, joined %s) from actual attacks', (variant, count, joinAttackRows) => {
