@@ -177,6 +177,29 @@ describe('departures mid-match', () => {
         expect(rosterOf(host)).toEqual(['H0', 'P1', 'P2']); // the hold never ran out
     });
 
+    it.each(['leave', 'crash', 'kick'])('retires a watcher and refreshes all counts on %s', async (loss) => {
+        session = await buildSession(vi, { watcherIds: ['W3', 'W4'] });
+        await startSessionMatch(vi, session);
+        const { host, wire, peers: [first, second, watcher, remaining] } = session;
+        const counts = () => [host, first, second, remaining].map((game) => game.getSpectatorCount());
+        expect(counts()).toEqual([2, 2, 2, 2]);
+        host.getLocalPlayer().gameState.isProcessingPhysics = true;
+        host.queueResync('W3');
+        expect(host.pendingResyncs).toContain('W3');
+        if (loss === 'leave') watcher.network.leaveLobby();
+        if (loss === 'kick') host.kickPlayer('W3');
+        wire.drain();
+        watcher.cleanup();
+        wire.cut('W3');
+        if (loss === 'crash') await step(vi, wire, DEPARTED_AFTER_MS + 1500);
+        expect(counts()).toEqual([1, 1, 1, 1]);
+        expect(host.pendingResyncs).not.toContain('W3');
+        expect(host.network.hasNegotiatedProtocol('W3')).toBe(false);
+        expect(host._joinNonceByPeer.has('W3')).toBe(false);
+        expect(host.network.hasNegotiatedProtocol('W4')).toBe(true);
+        expect(host.players.size).toBe(3);
+    });
+
     it('a watcher who crashes is dropped too', async () => {
         session = await buildSession(vi, { watcherIds: ['W9'] });
         const { wire, host } = session;

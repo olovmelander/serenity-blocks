@@ -64,6 +64,13 @@ export function roundReceipt(game) {
 const nextRetry = new WeakMap();
 const nextStart = new WeakMap();
 
+/** @param {any} game @param {string} id */
+export function forgetRoundDelivery(game, id) {
+    pendingWelcomes.get(game)?.delete(id);
+    nextStart.get(game)?.delete(id);
+    nextRetry.get(game.lastMatchResults)?.delete(id);
+}
+
 /**
  * A client can miss a whole round transition, including the seed. Re-enter
  * as a live joiner and download the current board. Replaying the countdown

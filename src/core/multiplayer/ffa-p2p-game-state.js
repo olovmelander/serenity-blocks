@@ -92,7 +92,7 @@ import {
 import * as joinLifecycle from './ffa/join-lifecycle.js';
 import {
     broadcastSessionWelcome, buildJoinProtocolOffer,
-    registerJoinHandshakeHandlers, scheduleUnansweredJoinRejection,
+    registerJoinHandshakeHandlers, removeSpectator, retireJoinedPeer, scheduleUnansweredJoinRejection,
 } from './ffa/join-handshake.js';
 import { sendLiveMatchStart } from './ffa/round-delivery.js';
 import { buildFfaResyncPayload } from './ffa/resync-payload.js';
@@ -676,12 +676,7 @@ export class FFAGameStateP2P {
         if (!this.isHost || !steamId || steamId === this.localPlayerId) return false;
         console.log(`👢 Host kicking ${steamId}`);
         this.network.sendP2PMessage?.(steamId, MessageTypes.PLAYER_KICKED, { reason });
-        if (this.spectators?.has(steamId)) {
-            this.network?.clearNegotiatedProtocol?.(steamId);
-            this.spectators.delete(steamId);
-            this.broadcastPlayerList(); // refresh the spectator count for everyone
-            return true;
-        }
+        if (removeSpectator(this, steamId)) return true;
         if (this.players.has(steamId)) {
             this._finalizeRemovePlayer(steamId); // immediate removal + broadcastPlayerList
             return true;
@@ -693,15 +688,7 @@ export class FFAGameStateP2P {
    * A player or watcher has gone: left, went silent, or Steam says so (ffa/presence.js).
    */
     removePlayer(steamId, reason = 'left') {
-        // Spectators live in a SEPARATE set (never in this.players), so the player-removal
-        // path below would early-return and leak them. Clean them out here on disconnect —
-        // a spectator has no board, so there's no grace period to honour.
-        if (this.spectators && this.spectators.has(steamId)) {
-            this.network?.clearNegotiatedProtocol?.(steamId);
-            this.spectators.delete(steamId);
-            console.log(`👁 Spectator left: ${steamId} — ${this.spectators.size} watching`);
-            return;
-        }
+        if (removeSpectator(this, steamId)) return;
 
         const player = this.players.get(steamId);
         if (!player) return;
@@ -723,12 +710,11 @@ export class FFAGameStateP2P {
     _finalizeRemovePlayer(steamId) {
         const player = this.players.get(steamId);
         if (!player) return;
-        if (this.isHost) resyncInputBarrier.retireFfaPeerResync(this, steamId, 'removed');
+        retireJoinedPeer(this, steamId);
 
         cancelSeatRelease(player);
 
         console.log(`👋 Player permanently removed: ${player.name}`);
-        this.network?.clearNegotiatedProtocol?.(steamId);
         resetFfaInputTransport(this, steamId);
         this.inputJitterBuffer?.removePlayer?.(steamId);
         this.players.delete(steamId);

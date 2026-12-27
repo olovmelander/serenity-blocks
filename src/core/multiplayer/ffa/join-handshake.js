@@ -15,7 +15,7 @@ import {
 } from './join-lifecycle.js';
 import { matchIsOn, welcomeBack } from './presence.js';
 import { retireFfaInputProducer } from '../ffa-input-batching.js';
-import { sendLiveMatchStart, sendSessionWelcome } from './round-delivery.js';
+import { forgetRoundDelivery, sendLiveMatchStart, sendSessionWelcome } from './round-delivery.js';
 import { retireFfaPeerResync } from './resync-input-barrier-adapter.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
@@ -178,6 +178,24 @@ function noteJoinNonce(game, steamId, nonce) {
     game._joinNonceByPeer.set(steamId, nonce);
     // A successor inherits the roster without the original HELLO nonces.
     return previous !== nonce && (previous !== undefined || matchIsOn(game));
+}
+
+/** A permanently removed seat or watcher owns no pending sends. @param {any} game @param {string} id */
+export function retireJoinedPeer(game, id) {
+    if (game.isHost) retireFfaPeerResync(game, id, 'removed');
+    clearTimeout(game._rejoinCooldowns?.get(id)?.timer);
+    game._rejoinCooldowns?.delete(id);
+    game._joinNonceByPeer?.delete(id);
+    forgetRoundDelivery(game, id);
+    game.network?.clearNegotiatedProtocol?.(id);
+}
+
+/** @param {any} game @param {string} id */
+export function removeSpectator(game, id) {
+    if (!game.spectators?.delete(id)) return false;
+    retireJoinedPeer(game, id);
+    if (game.isHost) game.broadcastPlayerList();
+    return true;
 }
 
 /** A real client restart takes seconds; one sender's rejoins are served at most this often. */

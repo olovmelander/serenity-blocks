@@ -1379,3 +1379,12 @@ Typecheck and boundaries passed, no new lint. 19 selected scratch
 rematch/rejoin/goal probes passed. Extra diagnostic matrix and policy
 notes in `../scratch/review-host2/PARTITIONS.md`. Next recover watch-only
 streams after handoff, then return to core and lifecycle coverage.
+
+**04:33** Verified `b91ab6d`. P1/P2 watcher teardown. Leaving and
+crashing showed counts [1,2,2,2] and kicking retained a pending transfer
+while physics held the sync point. Centralize permanent removal, release
+join nonces, pending transfers and retries and broadcast counts on every
+departure. Three red with 04:16 departure command, 1,178 passed with the
+04:13 wider command and eight with `rejoin.test.js` in the 04:16 lab.
+Typecheck green, scoped lint unchanged. Next keep viewers receiving
+boards through election without giving them seats or votes.
