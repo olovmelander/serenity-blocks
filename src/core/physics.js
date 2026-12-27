@@ -78,12 +78,8 @@ const GRAVITY_STEP_MS = 20;
  * the problem — the board collapsed out from under it after only 70ms. Holding
  * 160ms lets the stripe read before the rows vanish.
  *
- * NOTE: the per-cell `alpha` fade this hold used to run was dead code. It wrote
- * onto the `cloneBoardGrid` scratch that only `callbacks.updateBoard` sees, and
- * every definition of that callback is an empty no-op (main.js:3390, :4633),
- * while the renderer draws from `gameState.boardGrid`
- * (rendering/phaser/base-board-scene.js:814). Do not reintroduce a per-cell
- * flash without first giving the renderer a way to read it.
+ * The renderer reads the live board. Only a separate updateBoard
+ * observer needs a private copy during this hold.
  */
 const LINE_CLEAR_HOLD_MS = 160;
 
@@ -113,17 +109,17 @@ const SETTLE_TAIL_MS = 20;
  * Shared by the legacy and resolved paths so the two cannot drift — the §5.10
  * differential gate compares them.
  *
- * @param {Array<Array<Object|null>>} markedBoard scratch clone for updateBoard
+ * @param {Array<Array<Object|null>>} boardGrid live grid before removing cleared rows
  * @param {number} speedClass per-wave multiplier (1.0 / 0.8 / 0.6 / 0.5)
  * @param {Object} callbacks physics callbacks (updateBoard / draw)
  * @param {{wait:(ms:number)=>Promise<boolean>}} pacer shared animation timeline
  */
-async function holdClearedRows(markedBoard, speedClass, callbacks, pacer) {
-    await pacer.wait(beginClearHold(markedBoard, speedClass, callbacks));
+async function holdClearedRows(boardGrid, speedClass, callbacks, pacer) {
+    await pacer.wait(beginClearHold(boardGrid, speedClass, callbacks));
 }
 
-function beginClearHold(markedBoard, speedClass, callbacks) {
-    if (callbacks.updateBoard) callbacks.updateBoard(markedBoard);
+function beginClearHold(boardGrid, speedClass, callbacks) {
+    if (callbacks.updateBoard) callbacks.updateBoard(cloneBoardGrid(boardGrid));
     if (callbacks.draw) callbacks.draw();
     return LINE_CLEAR_HOLD_MS * speedClass;
 }
@@ -300,37 +296,6 @@ function* fallingRows(gameState, drawCallback, placementGrid, callbacks) {
     // We'll use incremental updates during the gravity loop
     const currentBoard = boardGrid;
 
-    // Calculate maximum potential fall distance to determine animation speed
-    // For infinity mode with large grids, we need adaptive timing
-    let maxPotentialFall = 0;
-    visiblePieces.forEach((piece) => {
-        // Check how far this piece could potentially fall
-        let fallDistance = 0;
-        for (let y = piece.y + piece.shape.length; y < boardGrid.length; y++) {
-            let hasBlockBelow = false;
-            piece.shape.forEach((row, localY) => {
-                row.forEach((cell, localX) => {
-                    if (cell > 0) {
-                        const boardX = piece.x + localX;
-                        const checkY = y + (piece.shape.length - 1 - localY);
-                        if (checkY < boardGrid.length && boardGrid[checkY] && boardGrid[checkY][boardX] !== null) {
-                            hasBlockBelow = true;
-                        }
-                    }
-                });
-            });
-            if (hasBlockBelow) break;
-            fallDistance++;
-        }
-        maxPotentialFall = Math.max(maxPotentialFall, fallDistance);
-    });
-
-    // Fixed gravity delay - same speed for all game modes and every cascade
-    // wave: the constant 2-tick-per-row fall. See GRAVITY_STEP_MS.
-    const gravityDelay = GRAVITY_STEP_MS;
-
-    physicsLog(`[Gravity] Max potential fall: ${maxPotentialFall} rows, using fixed ${gravityDelay}ms per step`);
-
     while (blocksStillFalling) {
         blocksStillFalling = false;
 
@@ -406,7 +371,7 @@ function* fallingRows(gameState, drawCallback, placementGrid, callbacks) {
 
             // Paced against the sequence timeline, so a long frame advances
             // several rows instead of costing a whole frame for one row.
-            yield gravityDelay;
+            yield GRAVITY_STEP_MS;
         }
     }
 
@@ -916,7 +881,6 @@ export async function processPhysicsLegacy(gameState, callbacks) {
 
         // --- Line-clear flash (clear rhythm — see LINE_CLEAR_FLASH_BEATS) ---
         rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
-        const markedBoard = cloneBoardGrid(gameState.boardGrid);
 
         // Per-wave speed class. The base rhythm has no cascade speed-up — every
         // wave would get the full 160ms hold — but deep chains are spectacle here
@@ -928,7 +892,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
                 : cascadeCount <= 9 ? 0.6 : 0.5;
 
         // eslint-disable-next-line no-await-in-loop
-        await holdClearedRows(markedBoard, speedMultiplier, callbacks, pacer);
+        await holdClearedRows(gameState.boardGrid, speedMultiplier, callbacks, pacer);
         if (gameState.comboState !== owner) return 0;
 
         // --- Remove cleared lines from pieces ---
@@ -943,7 +907,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
         );
 
         // Snapshot board state before gravity so the next cascade can compare deltas
-        preGravityBoard = cloneBoardGrid(gameState.boardGrid).map((row) => row.map((cell) => cell !== null));
+        preGravityBoard = gameState.boardGrid.map((row) => row.map(Boolean));
 
         // Beat: rows gone, stack still hanging (the connectivity-scan tick)
         // eslint-disable-next-line no-await-in-loop
@@ -1282,8 +1246,7 @@ function* resolvedWaveSteps(gameState, callbacks, result) {
 
         // --- Flash: same shared schedule the legacy path runs ---
         rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
-        const markedBoard = cloneBoardGrid(gameState.boardGrid);
-        yield beginClearHold(markedBoard, wave.speedMultiplierClass, callbacks);
+        yield beginClearHold(gameState.boardGrid, wave.speedMultiplierClass, callbacks);
 
         // --- Clear + split + settle (same deterministic helpers) ---
         gameState.lockedPieces = removeClearedLines(gameState.lockedPieces, fullLines);

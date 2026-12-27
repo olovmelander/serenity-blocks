@@ -30,7 +30,7 @@
 import {
     COLS, ROWS, HIDDEN_ROWS, LEVEL_SPEEDS,
 } from './constants.js';
-import { rebuildBoardGridFromPieces, cloneBoardGrid, updatePiecePositionInGrid } from './board.js';
+import { rebuildBoardGridFromPieces, updatePiecePositionInGrid } from './board.js';
 import {
     detectFullLines, removeClearedLines, splitClearedBoard, isPartOfPiece,
 } from './cascade-helpers.js';
@@ -315,7 +315,7 @@ export function resolveCascade(lockedPieces, context = {}) {
         pieces.current = removeClearedLines(pieces.current, fullLines);
         rebuildBoardGridFromPieces(pieces.current, boardGrid);
         pieces.current = splitClearedBoard(boardGrid, pieces.current, context.isInfinityMode);
-        preGravityBoard = cloneBoardGrid(boardGrid).map((row) => row.map((cell) => cell !== null));
+        preGravityBoard = boardGrid.map((row) => row.map(Boolean));
         const gravitySteps = settleGravity(pieces.current, boardGrid, placementGrid);
 
         if (pieces.current.length === 0) sendForPerfectClear = true;

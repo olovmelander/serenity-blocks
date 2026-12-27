@@ -3186,9 +3186,6 @@ class SerenityBlocks {
                 console.log('[Main] Emitting LINE_CLEAR event, count:', count);
                 emitLineClear({ lineCount: count, clearedRows });
             },
-            updateBoard: (boardData) => {
-                // Board updates handled in draw
-            },
             playLineClear: () => this.soundManager.sfxPlayer.playLineClear(),
             playLevelUp: () => this.soundManager.sfxPlayer.playLevelUp(),
             triggerFlash: (clearedRows) => {
@@ -4366,9 +4363,6 @@ class SerenityBlocks {
                         }
                     },
                 );
-            },
-            updateBoard: (boardData) => {
-                // Board updates handled in draw
             },
             playLineClear: () => this.soundManager.sfxPlayer.playLineClear(),
             playLevelUp: () => this.soundManager.sfxPlayer.playLevelUp(),
