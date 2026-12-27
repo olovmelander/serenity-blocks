@@ -123,6 +123,45 @@ describe('peer lock and host attack cross in flight', () => {
     });
 
     it.each([
+        ['a move and a rotation', null],
+        ['a missing command', (history) => { history.pop(); }],
+        ['a repeated sequence', (history) => { history.at(-1).seq -= 1; }],
+        ['an earlier placement', (history) => { history.at(-1).data.placement -= 1; }],
+        ['a drop', (history) => { history.at(-1).type = 'drop'; }],
+        ['a different move', (history) => { history.at(-1).data.direction = 1; }],
+    ])('verifies a late lift with %s still in flight', async (_, change) => {
+        const {
+            host, peer, local, authoritative, wire,
+        } = await queueCrossing();
+        const state = structuredClone(host.buildStateSnapshot());
+        state.snapshotSeq += 1;
+        const view = state.players.find((p) => p.steamId === 'P1');
+        const remotePose = structuredClone(view.currentPiece);
+        peer.sendInput('rotate', { direction: 'right' });
+        peer.sendInput('move', { direction: -1 });
+        expect(peer.inputSequence - view.lastInputSeq).toBe(2);
+        if (change) change(peer.inputHistory);
+        const pose = structuredClone(local.currentPiece);
+        const history = structuredClone(peer.inputHistory);
+        const before = structuredClone(local.boardGrid);
+        const verdict = checkPeerBoardAgreement(peer, state, Date.now());
+        expect(verdict).toBe(change ? 'differ' : 'agree');
+        expect(local.boardGrid).toEqual(change ? before : authoritative.boardGrid);
+        expect(local.currentPiece).toEqual(pose);
+        expect(view.currentPiece).toEqual(remotePose);
+        expect(peer.inputHistory).toEqual(history);
+        if (!change) {
+            peer.flushInputBatch();
+            wire.drain();
+            await broadcastFrames(6);
+            expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+            expect(local.boardGrid).toEqual(authoritative.boardGrid);
+            expect(authoritative.currentPiece).toMatchObject({ x: pose.x, rotation: pose.rotation });
+            expect(peer.inputHistory).toEqual([]);
+        }
+    });
+
+    it.each([
         ['hole', ({ player }) => { player.garbageQueue.entries[0].holeMask ^= 2; }],
         ['attacker colour', ({ player }) => { player.garbageQueue.entries[0].color = '#337766'; }],
         ['split body', ({ view }) => { view.grid[23].find(Boolean).id = 'split'; }],

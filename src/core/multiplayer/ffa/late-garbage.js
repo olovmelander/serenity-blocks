@@ -1,9 +1,11 @@
 // @ts-check
 
 import { hasBlindCells } from '../../blind.js';
-import { createBoardGrid, markBoardDirty } from '../../board.js';
+import { markBoardDirty } from '../../board.js';
 import { COLS } from '../../constants.js';
-import { applyGarbage, canPlacePiece, restoreBoardState } from '../../game.js';
+import {
+    GameState, applyGarbage, canPlacePiece, move, restoreBoardState, rotate,
+} from '../../game.js';
 import { isHotPotatoConfig } from '../hot-potato.js';
 import { VERSUS_GARBAGE_OPTIONS, VERSUS_MAX_PENDING_LINES } from '../versus-rules.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
@@ -86,6 +88,48 @@ function sameWell(trial, grid) {
 }
 
 /**
+ * Replay only a contiguous suffix of taps for this same piece, on the
+ * detached well. We don't know where gravity interleaved with the taps,
+ * so every intermediate pose must fit at every height, plus one free step.
+ * A blocked move, kick or missing command requires exact recovery.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} view
+ * @param {Record<string, any>} local
+ * @param {GameState} trial
+ */
+function matchesPredictedPose(game, view, local, trial) {
+    const gap = game.inputSequence - view.lastInputSeq;
+    if (!Number.isSafeInteger(view.lastInputSeq) || view.lastInputSeq < 0
+        || !Number.isSafeInteger(gap) || gap < 0 || gap > COLS) return false;
+    const pose = { ...view.currentPiece, shapeKey: view.currentPiece.type };
+    if (!Number.isInteger(pose.x) || !Array.isArray(pose.shape) || !pose.shape.length
+        || !pose.shape.every(Array.isArray)) return false;
+    const clearPath = () => {
+        for (let { y } = pose; y <= local.y + 1; y++) {
+            if (!canPlacePiece(trial, pose, pose.x, y)) return false;
+        }
+        return true;
+    };
+    if (!clearPath()) return false;
+    trial.currentPiece = pose;
+    const { inputHistory: history } = game;
+    for (let i = 0; i < gap; i++) {
+        const input = history?.[history.length - gap + i];
+        if (input?.seq !== view.lastInputSeq + i + 1 || input.data?.placement !== view.piecesPlaced) return false;
+        const { direction } = input.data;
+        if (input.type === 'move' && (direction === -1 || direction === 1)) {
+            if (!move(trial, direction, null, null)) return false;
+        } else if (input.type === 'rotate' && ['left', 'right', 'flip'].includes(direction)) {
+            const { x, y } = pose;
+            if (!rotate(trial, direction, null, null) || pose.x !== x || pose.y !== y) return false;
+        } else return false;
+        if (!clearPath()) return false;
+    }
+    return pose.x === local.x && pose.rotation === local.rotation
+        && JSON.stringify(pose.shape) === JSON.stringify(local.shape);
+}
+
+/**
  * A lock can cross an incoming burst on the wire. The peer has already
  * spawned when the queued rows reach it. On the next frame the host has
  * used those rows for that same spawn. Replay only this known burst on a
@@ -115,31 +159,24 @@ export function tryLateGarbage(game, state, view) {
     if (!rows?.length || rows.length > board.boardGrid.length || view.garbageEntries?.length !== 0
         || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
             || !Number.isInteger(e.holeMask) || !e.color)) return false;
-    if (view.lastInputSeq !== game.inputSequence || !Number.isSafeInteger(view.piecesPlaced)
+    if (!Number.isSafeInteger(view.piecesPlaced)
         || view.piecesPlaced !== board.piecesPlaced || !Number.isInteger(view.pieceCursor)
         || view.pieceCursor !== board.randomGenerator?.getState?.()
         || view.nextPieces?.length !== board.nextPieces.length
         || board.nextPieces.some((type, i) => type !== view.nextPieces[i])
-        || piece.type !== view.currentPiece.type || piece.rotation !== view.currentPiece.rotation
-        || piece.x !== view.currentPiece.x || JSON.stringify(piece.shape) !== JSON.stringify(view.currentPiece.shape)
+        || piece.type !== view.currentPiece.type
         || board.level !== view.level || board.score !== view.score
         || board.lines !== view.lines || board.linesUntilNextLevel !== view.linesUntilNextLevel) return false;
 
     const hostY = view.currentPiece.y;
     if (!Number.isInteger(hostY) || hostY < -piece.shape.length
         || !Number.isInteger(piece.y) || piece.y < hostY || piece.y >= board.boardGrid.length) return false;
-    const trial = {
-        boardGrid: createBoardGrid(),
-        lockedPieces: board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) })),
-    };
+    const trial = new GameState();
+    trial.lockedPieces = board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) }));
     const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: false });
     if (!result?.success || result.topOut || result.overflowCells || result.settleClearedRows.length
         || !sameWell(trial.boardGrid, view.grid)) return false;
-    // A lifted ledge can sit above the peer's predicted pose. Require an
-    // unobstructed fall from the host and at least one free step remaining.
-    for (let y = hostY; y <= piece.y + 1; y++) {
-        if (!canPlacePiece(trial, piece, piece.x, y)) return false;
-    }
+    if (!matchesPredictedPose(game, view, piece, trial)) return false;
 
     restoreBoardState(board, { grid: trial.boardGrid, lockedPieces: trial.lockedPieces }, {
         adoptBoard: true, mirrorGrid: true, keepCurrentPiece: true,
