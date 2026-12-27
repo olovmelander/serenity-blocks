@@ -406,3 +406,25 @@ The frozen `f164d09` worktree at ../scratch/v9 runs the two-worker suite and
 `bash ../scratch/browser-pair/sequence.sh 5176 v9` on separate cores. Host
 win passed. Peer win, respawn, impairment and repeats pending. Next examine
 demo seek hangs and promotion during an unfinished clear.
+
+**01:36** Verified `0cb74ab`. **P0, replay hangs, fixed and verified.**
+A finite coordinate can fail to advance under +1 and a zero matrix never hits
+the floor. Demo checkpoints now require a rectangular occupied active shape,
+bounded integer coordinates and real next keys, retaining the padded Infinity I.
+Ghost and hard-drop searches share a board-height bound even outside the loader.
+`node ../scratch/core-review/damaged.mjs` with seed 17 stopped after 4,096
+reads on empty, zero and -1e21 fixtures before the fix. All now seek from
+the seed, land at 22 and spawn S like the intact control. The unknown next
+piece also recovers. Eleven initial red cases and two added controls covered
+by `npm test -- --maxWorkers=2 tests/unit/demo- tests/unit/game- tests/unit/fixed-tick tests/unit/fixed-cascade tests/unit/ghost tests/unit/hard-drop tests/unit/piece- tests/unit/rotation tests/unit/lock- tests/unit/infinity- tests/unit/match-compatibility` (407 passed). No lint delta.
+
+Both natural one-frag matches passed on `f164d09` (seed 1630, 7 central locks,
+five O placements at x 4, 0, 2, 6, 8). Both pages matched clean mask 72, normal
+mask 3, source colour, 48 occupied cells, bottom masks 951 and 255, final
+scores, deaths and frags, then rematched. Baseline peer had a live victim,
+0 frags and sometimes 450 vs 500 points. Three matches passed with badwifi
+(seed 9001, 80–240 ms plus reordering, 8% configured loss, 5% burst, 2%
+duplicates). Combined counters 17 dropped, 4 reordered, zero actual duplicates.
+Respawn test timed out because the sixth Space landed during 30 ms of hit stop,
+no input sent. Retry with the existing input-ready gate and review buffering
+separately. Next inspect mid-clear host loss and frag attribution.

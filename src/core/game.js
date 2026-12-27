@@ -618,6 +618,16 @@ function creditSettleClears(gameState, waves) {
     };
 }
 
+// Bound both searches even if a damaged state bypasses the replay loader.
+// A nonempty piece must collide by the time its origin reaches the floor.
+function findLandingY(gameState, piece) {
+    const height = ensureBoardCache(gameState).length;
+    let { y } = piece;
+    if (!Number.isSafeInteger(y) || y < -height) return null;
+    while (y < height && canPlacePiece(gameState, piece, piece.x, y + 1)) y++;
+    return y < height ? y : null;
+}
+
 export function getGhostLandingY(gameState) {
     if (!gameState || !gameState.currentPiece) return 0;
 
@@ -631,11 +641,7 @@ export function getGhostLandingY(gameState) {
     }
 
     const piece = gameState.currentPiece;
-    let ghostY = piece.y;
-
-    while (canPlacePiece(gameState, piece, piece.x, ghostY + 1)) {
-        ghostY++;
-    }
+    const ghostY = findLandingY(gameState, piece) ?? 0;
 
     gameState.ghostCache.y = ghostY;
     gameState.ghostCache.piece = piece;
@@ -1295,20 +1301,12 @@ export function hardDrop(gameState, playDropCallback, physicsCallbacks, timing =
 
     // Calculate drop start and end positions for VFX
     const startY = gameState.currentPiece.y;
-    let distance = 0;
-    while (canPlacePiece(
-        gameState,
-        gameState.currentPiece,
-        gameState.currentPiece.x,
-        gameState.currentPiece.y + 1,
-    )) {
-        gameState.currentPiece.y++;
-        distance++;
-    }
-    if (distance > 0) {
+    const endY = findLandingY(gameState, gameState.currentPiece);
+    if (endY === null) return false;
+    gameState.currentPiece.y = endY;
+    if (endY > startY) {
         gameState.lastMoveWasRotation = false;
     }
-    const endY = gameState.currentPiece.y;
 
     if (physicsCallbacks?.onHardDrop) {
         // Pass drop data to callback for VFX rendering

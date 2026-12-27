@@ -1,3 +1,6 @@
+import {
+    COLS, HIDDEN_ROWS, ROWS, SHAPES,
+} from '../constants.js';
 import { createBoardGrid } from '../board.js';
 import { normalizeBlindState } from '../blind.js';
 import { durationMsToTicks, elapsedMsToTicks } from '../fixed-tick-clock.js';
@@ -98,15 +101,26 @@ export function isRestorableDemoCheckpointSnapshot(snapshot) {
     const {
         currentPiece, lockedPieces, nextPieces, boardGrid, board,
     } = snapshot;
-    if (!isAbsent(currentPiece) && !isPieceSnapshot(currentPiece)) return false;
+    if (!isAbsent(boardGrid) && !isGrid(boardGrid)) return false;
+    if (!isAbsent(currentPiece)) {
+        if (!isPieceSnapshot(currentPiece)) return false;
+        const { shape, x, y } = currentPiece;
+        const width = shape[0].length;
+        const height = boardGrid?.length ?? ROWS + HIDDEN_ROWS;
+        // A padded rotation may start outside the board. It must still be a
+        // rectangular matrix with a block that can eventually hit the floor.
+        if (!Number.isInteger(x) || !Number.isInteger(y)
+            || x <= -width || x >= COLS || y < -HIDDEN_ROWS || y >= height
+            || !shape.every((row) => row.length === width && row.every(Number.isFinite))
+            || !shape.some((row) => row.some((cell) => cell > 0))) return false;
+    }
     if (!isAbsent(lockedPieces) && !(Array.isArray(lockedPieces) && lockedPieces.every(isPieceSnapshot))) {
         return false;
     }
     if (!isAbsent(nextPieces) && !(Array.isArray(nextPieces)
-        && nextPieces.every((key) => typeof key === 'string' && key.length > 0))) {
+        && nextPieces.every((key) => typeof key === 'string' && Object.hasOwn(SHAPES, key)))) {
         return false;
     }
-    if (!isAbsent(boardGrid) && !isGrid(boardGrid)) return false;
     if (!snapshot.isInfinityMode && !isAbsent(board) && !isGrid(board)) return false;
     if (!isAbsent(snapshot.lastPlacedPieceX) && !Array.isArray(snapshot.lastPlacedPieceX)) return false;
     return ['pieceCounts', 'lineClearCounts', 'comboState', 'handicaps']
