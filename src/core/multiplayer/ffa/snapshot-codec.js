@@ -35,6 +35,13 @@ export function buildStateSnapshot(game) {
         garbagePending: player.garbageQueue.getTotalLines(),
         lastAttackerId: player.lastAttackerId || null,
         lockSeq: player._lockSeq || 0,
+        seat: player._lockSeq || player._clearSeq || player.lastAttackerId || player.fragCredit?.weights?.size ? {
+            lockSeq: player._lockSeq || 0,
+            clearSeq: player._clearSeq || 0,
+            holder: player.lastAttackerId || null,
+            weights: player.fragCredit?.weights ? [...player.fragCredit.weights] : [],
+        } : undefined,
+        linesUntilNextLevel: player.gameState.linesUntilNextLevel,
         grid: player.gameState.boardGrid,
         currentPiece: player.gameState.currentPiece,
         nextPieces: player.gameState.nextPieces,
@@ -92,6 +99,7 @@ export function buildStateSnapshot(game) {
         simTick: game.simTick,
         snapshotSeq: game.snapshotSeq,
         migrationEpoch: game.migrationEpoch || 0,
+        attackSeq: game._attackSeq || 0,
         // Phase 4: State digest for desync detection
         digest: stateDigest,
     };

@@ -61,8 +61,13 @@ async function drop(actor, x, authority = host, delay = 400) {
     await broadcast(authority, delay);
 }
 
+// The next move uses the piece spawned by its predecessor.
+function play(actor, columns) {
+    return columns.reduce((done, x) => done.then(() => drop(actor, x)), Promise.resolve());
+}
+
 async function prepareDouble(actor) {
-    for (const x of [4, 0, 2, 6]) await drop(actor, x);
+    await play(actor, [4, 0, 2, 6]);
     expect(board(host, actor.localPlayerId).boardGrid.flat().filter(Boolean)).toHaveLength(16);
 }
 
@@ -77,17 +82,23 @@ async function elect() {
 describe('the successor continues the match at the last broadcast', () => {
     it('awards a frag after the incoming rows were already consumed', async () => {
         await prepareDouble(next);
-        for (let i = 0; i < 7; i++) await drop(peer);
+        await play(peer, Array(7).fill(null));
         await drop(next, 8);
         expect(queue(host)).toHaveLength(2);
         await drop(peer);
         expect(queue(host)).toHaveLength(0);
         expect(host.players.get('P2').fragCredit.weights.get('P1')).toBe(3);
+        // Both rivals received this attack. The departure itself is a KO
+        // (presence.js), then the target tops out two pieces later.
+        expect(host.players.get('H0').lastAttackerId).toBe('P1');
         await elect();
+        expect(next.players.get('H0').isAlive).toBe(false);
+        expect(next.players.get('P1').frags).toBe(1);
+        expect(next.players.get('P2').fragCredit.weights.get('P1')).toBe(3);
         await drop(peer, null, next);
         await drop(peer, null, next);
         expect(next.players.get('P2').isAlive).toBe(false);
-        expect(next.players.get('P1').frags).toBe(1);
+        expect(next.players.get('P1').frags).toBe(2);
     });
 
     it('keeps new attacks distinct when the peer has just consumed the last host burst', async () => {
@@ -99,7 +110,8 @@ describe('the successor continues the match at the last broadcast', () => {
         const first = queue(next).map((entry) => entry.attackId);
         expect(first).toHaveLength(2);
         await drop(peer, 4, next, 20);
-        for (let i = 0; i < 2; i++) await broadcast(next, 35);
+        await broadcast(next, 35);
+        await broadcast(next, 35);
         const second = queue(next).map((entry) => entry.attackId);
         expect(second).toHaveLength(2);
         expect(second[0]).not.toBe(first[0]);

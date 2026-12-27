@@ -69,12 +69,70 @@ function appendTrailingByte(buffer, value = 0xa5) {
     return tailed.buffer;
 }
 
-describe('v9 host migration data', () => {
+describe('host migration data', () => {
     const encoder = getBinaryEncoder();
     const decoder = getBinaryDecoder();
     const stream = { pieceCursor: 0, piecesPlaced: 70001, crowdStamps: 9 };
     const encode = (player) => encoder.encodeSnapshot(makeSnapshot([player]));
     const cells = (id) => ({ type: 'T', id });
+
+    it('carries credit, counters and the level clock with sparse independent deltas', () => {
+        const base = makeSnapshot(Array.from({ length: 8 }, (_, i) => makePlayer({
+            ...stream, steamId: String(i), linesUntilNextLevel: 15,
+        })));
+        base.attackSeq = 65537;
+        const seat = {
+            lockSeq: 65538,
+            clearSeq: 15,
+            holder: '7',
+            weights: [['0', 2], ['7', 255]],
+        };
+        base.players[3].seat = seat;
+        const packed = decoder.decodeSnapshot(encoder.encodeSnapshot(base));
+        expect(packed.players[3].seat).toEqual(seat);
+        const quiet = encoder.encodeDeltaSnapshot(base, base);
+        const unchanged = decoder.decodeDeltaSnapshot(quiet, packed);
+        expect(unchanged.players[3].seat).toEqual(seat);
+        expect(unchanged.attackSeq).toBe(65537);
+        const next = structuredClone(base);
+        next.attackSeq++;
+        next.players[3].seat.weights = [];
+        next.players[7].linesUntilNextLevel = 1;
+        const delta = encoder.encodeDeltaSnapshot(next, base);
+        const after = decoder.decodeDeltaSnapshot(delta, packed);
+        expect(after.attackSeq).toBe(65538);
+        expect(after.players[3].seat).toEqual(next.players[3].seat);
+        expect(after.players[7].linesUntilNextLevel).toBe(1);
+        expect(packed.players[3].seat).toEqual(seat);
+        expect(packed.players[7].linesUntilNextLevel).toBe(15);
+        const reset = structuredClone(base);
+        delete reset.players[3].seat;
+        reset.attackSeq = 0;
+        const cleared = decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(reset, base), packed);
+        expect(cleared.players[3].seat).toEqual({
+            lockSeq: 0, clearSeq: 0, holder: null, weights: [],
+        });
+        expect(cleared.attackSeq).toBe(0);
+    });
+
+    it('rejects truncation and references outside the announced roster', () => {
+        const snapshot = makeSnapshot([makePlayer({
+            ...stream,
+            seat: {
+                lockSeq: 0, clearSeq: 0, holder: '1000', weights: [['1000', 1]],
+            },
+        })]);
+        snapshot.attackSeq = 1;
+        const full = encoder.encodeSnapshot(snapshot);
+        const bytes = new Uint8Array(full);
+        for (let n = 1; n <= 8; n++) expect(() => decoder.decodeSnapshot(full.slice(0, -n))).toThrow();
+        bytes[bytes.length - 2] = 2;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/credit roster/);
+        bytes[bytes.length - 3] = 2;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/continuation holder/);
+        bytes[bytes.length - 4] = 2;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/continuation roster/);
+    });
 
     it('keeps neighbouring and split identities across keyframes and identity-only deltas', () => {
         const base = makeSnapshot([makePlayer(stream)]);

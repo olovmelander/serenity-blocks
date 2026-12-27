@@ -1,8 +1,8 @@
 // @ts-check
 
 /**
- * Extra state for a display board that may become the host's simulation (body v9).
- * The round already supplies the seed. Cursor + crowd stamps share one word and
+ * Extra state for a display board that may become the host's simulation.
+ * The round already supplies the seed. Cursor, level clock and stamps share a word and
  * the placement count uses another. With a fresh grid, identify the cells that
  * move together during cascade gravity. A local label suffices for each group.
  *
@@ -28,6 +28,7 @@ function hasCursor(player) {
 export function continuationChanged(current, base, gridChanged) {
     if (!hasCursor(current)) return hasCursor(base);
     return gridChanged || current.pieceCursor !== base.pieceCursor
+        || current.linesUntilNextLevel !== base.linesUntilNextLevel
         || current.piecesPlaced !== base.piecesPlaced || current.crowdStamps !== base.crowdStamps;
 }
 
@@ -45,7 +46,10 @@ export function writeContinuation(view, start, player, withGrid, cellType) {
         return offset + 1;
     }
     view.setUint8(offset++, 1);
-    view.setUint32(offset, player.pieceCursor | ((player.crowdStamps || 0) << 24), true);
+    // Bits 0–17 hold the RNG. The four above it hold the 15-line clock.
+    // Remaining lines reset on a respawn even when the lifetime total stays.
+    const left = player.linesUntilNextLevel || 0;
+    view.setUint32(offset, player.pieceCursor | ((left & 15) << 18) | ((player.crowdStamps || 0) << 24), true);
     view.setUint32(offset + 4, player.piecesPlaced || 0, true);
     offset += 8;
     if (!withGrid) return offset;
@@ -94,7 +98,7 @@ function byte(view, offset) {
  * Rebuild labels only on a newly decoded grid. A shared keyframe is immutable.
  * @param {DataView} view
  * @param {number} start
- * @param {Pick<PackedPlayerSnapshotV7, 'grid'|'pieceCursor'|'piecesPlaced'|'crowdStamps'>} player
+ * @param {Pick<PackedPlayerSnapshotV7, 'grid'|'pieceCursor'|'piecesPlaced'|'crowdStamps'|'linesUntilNextLevel'>} player
  * @param {boolean} withGrid
  */
 export function readContinuation(view, start, player, withGrid) {
@@ -102,6 +106,7 @@ export function readContinuation(view, start, player, withGrid) {
     const tag = byte(view, offset++);
     if (tag === 0) {
         delete player.pieceCursor;
+        delete player.linesUntilNextLevel;
         delete player.piecesPlaced;
         delete player.crowdStamps;
         return offset;
@@ -109,9 +114,11 @@ export function readContinuation(view, start, player, withGrid) {
     if (tag !== 1 || offset + 8 > view.byteLength) {
         throw new Error('Malformed binary snapshot: invalid continuation');
     }
-    const cursor = view.getUint32(offset, true) & 0xFFFFFF;
-    if (cursor >= CURSOR_LIMIT) throw new Error('Malformed binary snapshot: invalid piece cursor');
+    const word = view.getUint32(offset, true);
+    const cursor = word & 0x3FFFF;
+    if ((word & 0xC00000) || cursor >= CURSOR_LIMIT) throw new Error('Malformed binary snapshot: invalid piece cursor');
     player.pieceCursor = cursor;
+    player.linesUntilNextLevel = ((word >>> 18) & 15) || undefined;
     player.crowdStamps = view.getUint8(offset + 3);
     player.piecesPlaced = view.getUint32(offset + 4, true);
     offset += 8;

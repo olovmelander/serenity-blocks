@@ -3,6 +3,7 @@
 import { findConnectedComponents } from '../../cascade-helpers.js';
 import { restoreBoardState } from '../../game.js';
 import { seededRandom } from '../../../utils/helpers.js';
+import { ensureAttackCredit } from '../versus-rules.js';
 import { normalizeFfaRoundSeed } from '../ffa-round-policy.js';
 
 /**
@@ -24,6 +25,7 @@ export function adoptOpponentStream(player, snapshot, roundSeed) {
     }
     board.randomGenerator.setState(pieceCursor);
     board.piecesPlaced = snapshot.piecesPlaced;
+    if (snapshot.linesUntilNextLevel) board.linesUntilNextLevel = snapshot.linesUntilNextLevel;
     player.crowdStamps = snapshot.crowdStamps;
 }
 
@@ -42,4 +44,22 @@ export function promoteOpponentBoard(board) {
     restoreBoardState(board, {
         lockedPieces: findConnectedComponents(board.boardGrid),
     }, { adoptBoard: true });
+}
+
+/**
+ * Leave credit untouched during prediction. Only a host ages it on lock and
+ * the holder can survive a spent weight in a non-respawning match.
+ * @param {any} player
+ * @param {number} generation
+ */
+export function promoteSeat(player, generation) {
+    if (player._seatGeneration !== generation) return;
+    const seat = player._seatContinuation;
+    const credit = ensureAttackCredit(player);
+    credit.reset();
+    credit.holder = seat?.holder ?? null;
+    player.lastAttackerId = credit.holder;
+    for (const [id, weight] of seat?.weights ?? []) credit.weights.set(id, weight);
+    player._clearSeq = seat?.clearSeq || 0;
+    player._lockSeq = seat?.lockSeq || 0;
 }

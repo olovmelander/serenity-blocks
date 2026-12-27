@@ -106,7 +106,7 @@ import { garbageBurstKey, cancelIncomingLines } from './ffa/garbage-helpers.js';
 import {
     insertLocalGarbagePrediction, insertPendingGarbage as insertPendingGarbageFor, predictLocalCounter,
 } from './ffa/garbage-insert.js';
-import { adoptOpponentStream, promoteOpponentBoard } from './ffa/promotion.js';
+import { adoptOpponentStream, promoteOpponentBoard, promoteSeat } from './ffa/promotion.js';
 import { clearEmptiesBoard, serializeBoardGrid } from './ffa/board-helpers.js';
 import {
     DEFAULT_VERSUS_GAME_TYPE, createVersusGarbageQueue, ensureAttackCredit,
@@ -2464,6 +2464,10 @@ export class FFAGameStateP2P {
         // drop the consumed-set so nothing is incorrectly filtered out of the resync.
         if (forceLocal) this._peerConsumedBursts?.clear();
 
+        // Attack IDs survive consumption. Reusing an old number after a host
+        // change makes a peer filter a new burst as one it already inserted.
+        if (Number.isInteger(state.attackSeq)) this._attackSeq = state.attackSeq;
+
         // Update all player states from host
         state.players.forEach((playerData) => {
             const player = this.players.get(playerData.steamId);
@@ -2581,6 +2585,10 @@ export class FFAGameStateP2P {
                 player.gameState.isGameOver = !player.isAlive;
                 if (playerData.lastAttackerId !== undefined) player.lastAttackerId = playerData.lastAttackerId;
                 if (playerData.lockSeq !== undefined) player._lockSeq = playerData.lockSeq;
+                if (state.attackSeq !== undefined) {
+                    player._seatContinuation = playerData.seat;
+                    player._seatGeneration = this.roundGeneration;
+                }
 
                 // Sync the input-ack sequence (drives reconciliation pruning + the hold's
                 // own release). ALWAYS adopted (never held); != null so an explicit 0 is
@@ -3610,6 +3618,7 @@ export class FFAGameStateP2P {
 
         this.players.forEach((player, steamId) => {
             this.inputJitterBuffer?.addPlayer(steamId);
+            promoteSeat(player, this.roundGeneration);
             if (steamId !== this.localPlayerId) promoteOpponentBoard(player.gameState);
         });
 

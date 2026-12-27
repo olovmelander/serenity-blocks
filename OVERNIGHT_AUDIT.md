@@ -444,3 +444,20 @@ and delta packets, enforce ADR 0026 and rerun. No production edits pending
 at this checkpoint. The P0 case of the host quitting mid-clear needs a
 settled board, buffered inputs and pending attack handling. Reproducers
 in ../scratch/mid-election (frozen pre-fix modules).
+
+**01:44** Verified `ecb94cd`. **P0, attack ID reuse and P1, scoring and
+progress after a host crash, fixed and verified.** See ADR 0013 amendment.
+Both protocols carry body 10, compatibility 4. Remaining lines occupy free
+cursor bits. Use byte 7 to signal sparse sequence and credit changes, with
+no payload growth for unchanged motion. The successor restores the holder,
+each active weight and the lock/clear counters when taking authority.
+The test's first target also attacked the old host. The 2 vs 1 intermediate
+result was correct per presence.js. The test now separately verifies the
+departure award and the later top-out award, and weight 3 in between. The
+second burst has a distinct ID and both clients have 40 cells. After 13
+lines the next double reaches level 2 with equal score and fall speed.
+Updated explicit body pins after the stale v9 frame fixtures failed.
+`npm test -- --maxWorkers=2 tests/unit/ffa- tests/unit/online- tests/unit/steam-networking tests/unit/snapshot- tests/unit/network- tests/unit/frag-tracker tests/unit/versus- tests/unit/match-compatibility tests/unit/golden-rule-fixtures tests/unit/steam-p2p-packet-codec tests/unit/repository-review-fixes tests/unit/binary- tests/unit/garbage- tests/unit/host-migration tests/unit/multiplayer- tests/unit/net- tests/unit/protocol-`
+passed 1,536 tests. Typecheck passed, no added lint findings against
+baseline. WIP resolved. Next recover the exact pending clear and acknowledged
+input without replaying an already accepted attack.

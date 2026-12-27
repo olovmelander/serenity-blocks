@@ -95,8 +95,12 @@ export function hydrateBinarySnapshot(snapshot, metadata = {}) {
                 ? { ...player.blind, cells: (player.blind.cells || []).map(([index, ticks]) => /** @type {[number, number]} */ ([index, ticks])) }
                 : player.blind,
             lastInputSeq: acknowledgements[player.steamId],
-            lastAttackerId: undefined,
-            lockSeq: undefined,
+            seat: player.seat && {
+                ...player.seat,
+                weights: player.seat.weights.map(([id, weight]) => /** @type {[string, number]} */ ([id, weight])),
+            },
+            lastAttackerId: player.seat?.holder,
+            lockSeq: player.seat?.lockSeq,
         })),
         roundGeneration: metadata.roundGeneration,
         migrationEpoch: metadata.migrationEpoch,

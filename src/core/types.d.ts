@@ -174,6 +174,14 @@ interface LockedPieceSnapshot {
   blindTicks?: number;
 }
 
+/** Host-only state needed if this client wins the next election. */
+interface SeatContinuation {
+  lockSeq: number;
+  clearSeq: number;
+  holder: string | null;
+  weights: [string, number][];
+}
+
 /**
  * The per-player snapshot. Must stay in sync across:
  *  - ffa-p2p-game-state.js  buildStateSnapshot()  (producer)
@@ -183,6 +191,8 @@ interface LockedPieceSnapshot {
 interface PackedPlayerSnapshotV7 {
   /** Body v9. The host can hand a display board to the elected successor. */
   pieceCursor?: number;
+  linesUntilNextLevel?: number;
+  seat?: SeatContinuation;
   piecesPlaced?: number;
   crowdStamps?: number;
   steamId: string;
@@ -209,7 +219,7 @@ interface PackedPlayerSnapshotV7 {
 interface PlayerSnapshot extends PackedPlayerSnapshotV7 {
   /** Wrapper-carried acknowledgement; undefined on resync/JSON that omits it. */
   lastInputSeq: number | undefined;
-  /** Authoritative/apply fields absent from both packed v7 and its current wrapper. */
+  /** Available with a seat continuation or a recovery download. */
   lastAttackerId: string | null | undefined;
   lockSeq: number | undefined;
 }
@@ -239,6 +249,7 @@ interface SnapshotWinner {
 
 /** Hydrated snapshot accepted by the live consumer. */
 interface StateSnapshot {
+  attackSeq?: number;
   players: PlayerSnapshot[];
   gamePhase: GamePhase;
   winner: SnapshotWinner | null;
@@ -269,6 +280,7 @@ interface AuthoritativeStateSnapshot extends StateSnapshot {
 
 /** Exact v7 packed-body shape before JSON-wrapper metadata is hydrated. */
 interface BinaryStateSnapshotV7 {
+  attackSeq?: number;
   players: PackedPlayerSnapshotV7[];
   gamePhase: GamePhase;
   winner: SnapshotWinner | null;

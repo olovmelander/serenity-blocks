@@ -130,3 +130,22 @@ cannot decode this body and must update before joining.
   remains [ADR-0014](0014-versioned-reliable-resync-sidecar.md). A live snapshot
   lacks in-flight physics, unsent inputs and the full credit history. An election
   during a cascade still needs a safe way to continue.
+
+## Amendment — 2026-12-27, packed body 10 and match compatibility 4
+
+An elected host needs to continue the match even after the victim has consumed
+an attack. Both protocols use body 10. Clients with compatibility 3 or earlier
+must update before playing together.
+
+- In the cursor word, bits 0–17 hold the generator state, 18–21 the remaining
+  lines to the next level (1–15, zero if absent), 22–23 remain zero and 24–31
+  hold crowd stamps. Lifetime lines alone cannot recover the clock after a KO.
+- Header byte 7 signals a continuation after the winner field. Bit 0 enables
+  it, bit 1 adds a little-endian uint32 attack sequence, and bit 2 adds an
+  eight-seat change mask. Each changed seat has a tag, optional lock and clear
+  sequences, a credit mask and one weight byte per set bit. The tag holds the
+  one-based credit holder in the low nibble, then flags for the two sequences.
+  Seat references use the packet's roster. A holder can outlast all weights.
+- A delta inherits omitted fields from its keyframe. The ordinary motion delta
+  has no additional payload. The per-seat data is for promotion. Prediction
+  does not age frag credit. See `online-session-succession.test.js`.

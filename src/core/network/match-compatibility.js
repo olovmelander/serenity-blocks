@@ -21,7 +21,8 @@
  */
 // Build 1 rejects a reliable recovery containing a legal 20-row garbage body.
 // Build 2 cannot decode the v9 board continuation carried by either protocol.
-export const MATCH_COMPATIBILITY = 3;
+// Build 3 cannot resume attack credit and level progress from a v10 body.
+export const MATCH_COMPATIBILITY = 4;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';
