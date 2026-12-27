@@ -31,7 +31,8 @@
 // Build 10 cannot receive a missed turn on the next board snapshot.
 // Build 11 can finish a split match during a reversible host election.
 // Build 12 lacks round receipts and the returning producer's input floor.
-export const MATCH_COMPATIBILITY = 13;
+// Build 13 can award a second result after losing an electable majority.
+export const MATCH_COMPATIBILITY = 14;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

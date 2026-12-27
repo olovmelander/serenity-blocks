@@ -231,6 +231,8 @@ export class FFAGameStateP2P {
             if (this.isHost) {
                 // A membership notice confirms a departure that had only been
                 // inferred by a timeout. One failed relay session cannot.
+                if (reason === 'p2p_failed' && this.gamePhase === 'playing'
+                    && this.players.has(steamId) && presentPlayers(this).length > 2) return;
                 if (reason?.startsWith('lobby_')) this.hostMigration.confirmDeparture(steamId);
                 this.removePlayer(steamId, reason);
             } else if (steamId === this.network.hostSteamId) this.hostMigration.onHostGone(reason);
@@ -3638,6 +3640,7 @@ export class FFAGameStateP2P {
     // The original host proved it still owns the interrupted round. Stop
     // all temporary host work before asking for the authoritative boards.
     restoreAfterPartition(wasHost, simulationClock) {
+        this._hostPartition = null;
         if (wasHost) {
             this.stopGameLoop();
             this.stopStateSyncLoop();
@@ -4344,6 +4347,8 @@ export class FFAGameStateP2P {
     * Clean up (leave match)
     */
     cleanup() {
+        if (this._disposed) return;
+        this._hostPartition = null;
         this._transitionJoin(JOIN_EVENTS.CLOSE, { reason: 'cleanup' });
         this._disposed = true;
         cancelFfaRoundRestart(this);

@@ -1,6 +1,7 @@
 // @ts-check
 
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
+import { ELECTION_STEP_MS, HOST_GONE_MS, SUCCESSOR_ECHO_MS } from '../../network/host-migration.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { peerColor } from '../../network/peer-text.js';
 import { MAX_LOBBY_PLAYERS } from './host-match-config.js';
@@ -113,6 +114,87 @@ export function answerPing(game, msg) {
 }
 
 /**
+ * A majority of the other players can elect a successor. During that loss
+ * the original host must not publish a result or shrink the roster into a
+ * duel it can award itself. A single straggling packet is not a reunion.
+ * @param {Record<string, any>} game
+ * @param {Array<{ player: any, steamId: string, authoritySilence: number }>} peers
+ * @param {number} present
+ * @param {number} now
+ */
+function checkForPartition(game, peers, present, now) {
+    const quietAfter = DEPARTED_AFTER_MS - 2 * SESSION_PULSE_MS;
+    if (game._hostPartition && game._hostPartition.round !== game.roundGeneration) game._hostPartition = null;
+    if (!game._hostPartition) {
+        if (present < 2) return false;
+        const quiet = peers.filter(({ player, authoritySilence }) => (
+            !isDeparted(player) && authoritySilence >= quietAfter
+        ));
+        const quorum = Math.floor(present / 2) + 1;
+        if (quiet.length < quorum) return false;
+        // The highest possible first candidate in a quorum gets its full
+        // election step, proof window and three returning pulses plus jitter.
+        const latestRank = present - quorum;
+        const wait = HOST_GONE_MS + latestRank * ELECTION_STEP_MS + SUCCESSOR_ECHO_MS
+            + 5 * SESSION_PULSE_MS - quietAfter;
+        // Keep this ballot fixed. A later lobby exit can follow an election
+        // on the other side, so it cannot establish who was hosting then.
+        game._hostPartition = {
+            round: game.roundGeneration,
+            quorum,
+            since: now,
+            until: now + wait,
+            checked: now,
+            silent: new Map(quiet.map(({ steamId }) => [steamId, null])),
+        };
+    }
+    const hold = game._hostPartition;
+    game._partitionRound = game.roundGeneration;
+    const catchUp = now + 4 * SESSION_PULSE_MS;
+    if (!hold.extended && now - hold.checked > 2 * SESSION_PULSE_MS && catchUp > hold.until) {
+        // A suspended process may have a full queue of incoming packets.
+        hold.extended = true;
+        hold.until = catchUp;
+    }
+    hold.checked = now;
+    peers.forEach(({ steamId, player, authoritySilence }) => {
+        if (!hold.silent.has(steamId) || isDeparted(player)) return;
+        const heard = now - authoritySilence;
+        if (heard <= hold.since || authoritySilence >= 2 * SESSION_PULSE_MS) return;
+        const proof = hold.silent.get(steamId);
+        if (!proof || heard - proof.start > 4 * SESSION_PULSE_MS) {
+            hold.silent.set(steamId, { start: heard, last: heard, count: 1 });
+        } else if (heard - proof.last >= SESSION_PULSE_MS / 2) {
+            proof.last = heard;
+            proof.count += 1;
+            if (proof.count >= 3) hold.silent.delete(steamId);
+        }
+    });
+    if (hold.silent.size < hold.quorum) {
+        game._hostPartition = null;
+        hold.publish?.();
+        return game.gamePhase !== 'playing';
+    }
+    if (now < hold.until) return true;
+
+    // End only this side. Nobody is asked to follow an unverified claimant.
+    const reason = 'partition_lost';
+    const { network } = game;
+    peers.forEach(({ steamId, player, authoritySilence }) => {
+        if (!isDeparted(player) && !hold.silent.has(steamId) && authoritySilence < SESSION_PULSE_MS * 2) {
+            network.sendP2PMessage(steamId, MessageTypes.PLAYER_KICKED, { reason });
+        }
+    });
+    game.isHost = false;
+    game.attackRouter.isHost = false;
+    network.isHost = false;
+    network.hostSteamId = null;
+    game.cleanup();
+    emitMultiplayerEvent(MULTIPLAYER_EVENTS.KICKED, { reason });
+    return true;
+}
+
+/**
  * Host: players and watchers silent for DEPARTED_AFTER_MS are gone. A player held after
  * a silence whose packets came back (a blip, not a leave) is back.
  * @param {Record<string, any>} game
@@ -129,7 +211,10 @@ export function noteSilentPeers(game, now) {
     game.players.forEach((player, steamId) => {
         if (steamId === game.localPlayerId) return;
         const silence = network.peerSilenceMs(steamId, now);
-        peers.push({ steamId, player, silence });
+        const authoritySilence = network.hostPeerSilenceMs?.(steamId, now) ?? silence;
+        peers.push({
+            steamId, player, silence, authoritySilence,
+        });
         if (isDeparted(player)) return;
         present += 1;
         if (silence > limit - SESSION_PULSE_MS) missing += 1;
@@ -139,6 +224,7 @@ export function noteSilentPeers(game, now) {
     // Keep that grace through staggered reconnects, bounded per silent seat.
     if (missing === 0 || !playing) game._partitionRound = null;
     else if (missing * 2 > present) game._partitionRound = game.roundGeneration;
+    if (playing && checkForPartition(game, peers, present, now)) return;
     const playerLimit = playing && game._partitionRound === game.roundGeneration
         ? DEPARTED_IDLE_AFTER_MS : limit;
     peers.forEach(({ steamId, player, silence }) => {

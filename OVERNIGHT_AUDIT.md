@@ -1361,3 +1361,21 @@ two-match session. Eight out of eight original fault probes pass with
 the 04:16 lab command using just `rematch.test.js` (seven failed earlier).
 1,160 passed with 04:13 wider tests. Typecheck and changed-file lint
 passed. Next test long majority partitions with the new control traffic.
+
+**04:31** Verified `5a31030`. P0 H0 isolation from 14.8s could
+award H0 and P1 different wins. Use traffic validated for this authority
+to distinguish a voter from traffic following a successor. Hold the
+original winning tick after losing an electable majority. Repeated valid
+pulses can release it, otherwise retire this side without a result after
+about 19–25s depending on roster size. No demotion by unproven claims,
+duel change or packet format change. Compatibility 14. Real simultaneous
+multi-peer crashes can now produce no award. An early goal before
+observable loss can still split, e.g. 6.8s into a one-way outbound outage.
+A strong guarantee would need independent result agreement. Native last
+packet delivery on exit unverified. 13 red including the exit message in
+`taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/online-session-lost-majority.test.js tests/unit/online-session-exit.test.js`. 1,305 green with 04:13 plus
+`tests/unit/*peer-liveness* tests/unit/*online-session* tests/unit/*migration*`.
+Typecheck and boundaries passed, no new lint. 19 selected scratch
+rematch/rejoin/goal probes passed. Extra diagnostic matrix and policy
+notes in `../scratch/review-host2/PARTITIONS.md`. Next recover watch-only
+streams after handoff, then return to core and lifecycle coverage.

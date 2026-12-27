@@ -202,6 +202,7 @@ export class SteamNetworking {
         // When each peer was last heard from (any packet), and who to tell when Steam
         // reports a peer gone (multiplayer/ffa/presence.js decides what that means).
         this.peerLiveness = new PeerLiveness();
+        this.authorityLiveness = new PeerLiveness();
         this.peerIntake = new PeerIntake();
         /** @type {Set<(steamId: string, reason: string) => void>} */
         this.peerGoneHandlers = new Set();
@@ -312,6 +313,7 @@ export class SteamNetworking {
     }
 
     set isHost(value) {
+        if (value !== this._isHost) this.authorityLiveness.clear();
         this._isHost = value;
         this._syncP2PPeerPolicy();
     }
@@ -1210,6 +1212,15 @@ export class SteamNetworking {
             return false;
         }
 
+        // During a partition a live peer may be following someone else.
+        // Only accepted, session-bound traffic addressed to this host counts
+        // as evidence a player still follows this host. A ballot cannot.
+        if (this.isHost && this.matchId && this.matchNonce && envelope.hostSteamId === this.steamId
+            && Number.isSafeInteger(envelope.seq) && envelope.seq > 0
+            && !isProtocolBootstrapMessageType(envelope.msgType)
+            && envelope.msgType !== MessageTypes.GAME_HOST_MIGRATION_CLAIM) {
+            this.authorityLiveness.heard(fromSteamId, Date.now());
+        }
         this._dispatchEnvelope(envelope, fromSteamId, decoded.payload);
         return true;
     }
@@ -1860,6 +1871,7 @@ export class SteamNetworking {
     clearNegotiatedProtocol(peerSteamId) {
         this.acceptedProtocolPeers.delete(peerSteamId);
         this.peerLiveness.forget(peerSteamId);
+        this.authorityLiveness.forget(peerSteamId);
         if (!this.isHost && peerSteamId === this.hostSteamId) {
             this.sessionProtocolVersion = null;
         }
@@ -1887,6 +1899,7 @@ export class SteamNetworking {
         this._resetProtocolSession();
         this.connectedPeers.clear();
         this.peerLiveness.clear();
+        this.authorityLiveness.clear();
         this.peerIntake.clear();
         this.matchId = null;
         this.matchNonce = null;
@@ -2542,6 +2555,11 @@ export class SteamNetworking {
      */
     peerSilenceMs(steamId, now) {
         return this.peerLiveness.silenceMs(steamId, now);
+    }
+
+    /** @param {string} steamId @param {number} now */
+    hostPeerSilenceMs(steamId, now) {
+        return this.authorityLiveness.silenceMs(steamId, now);
     }
 
     /**

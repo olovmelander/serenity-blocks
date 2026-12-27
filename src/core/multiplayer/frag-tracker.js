@@ -291,7 +291,8 @@ export class FragTracker {
    * End the match with a winner
    */
     endMatch(winner) {
-        if (!this.isHost || this.gameState.hostMigration?.pendingResult) return;
+        const game = this.gameState;
+        if (!this.isHost || game.hostMigration?.pendingResult || game._hostPartition?.publish) return;
 
         // Capture the winning tick even if a timeout election needs to wait
         // for proof before publishing. Later play cannot change the result.
@@ -303,9 +304,19 @@ export class FragTracker {
             finalStats: this.buildFinalStats(duration, winner?.steamId || null),
             killFeed: this.killFeed.slice(),
         };
-        if (this.gameState.hostMigration?.recovery) {
-            const totals = roundCarryTotals(this.gameState);
-            if (this.gameState.hostMigration.deferResult(() => this._settleResult(result, totals))) return;
+        if (game.hostMigration?.recovery || game._hostPartition) {
+            const totals = roundCarryTotals(game);
+            // A promoted host can lose its own majority before the original
+            // host check completes. Resolve both holds before announcing.
+            const settle = () => {
+                if (game._hostPartition) game._hostPartition.publish = settle;
+                else this._settleResult(result, totals);
+            };
+            if (game.hostMigration?.deferResult(settle)) return;
+            if (game._hostPartition) {
+                settle();
+                return;
+            }
         }
         this._publishResult(result);
     }
