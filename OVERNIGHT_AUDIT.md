@@ -243,3 +243,8 @@ garbage rows with a 1/12 chance per cell to pick another palette entry. Wrong co
 Original decoder read all next queues. Separate `npm run typecheck` found one issue
 from the previous fresh-match reset, undeclared lazy `_peerBoardHistory`. Next fix that
 declaration, then check lobby colours, potato passes and host migration.
+
+**01:01** Verified `cce172f`. Fixed the introduced TS2339 by declaring the peer's
+optional history in the FFA constructor. It is still allocated on demand.
+`npm run typecheck && npm test -- --maxWorkers=2 tests/unit/ffa-peer-board-agreement tests/unit/ffa-garbage-recovery tests/unit/online-session-match-lifecycle`
+passed, including all 27 tests. Next reuse vacated player colours.

@@ -387,6 +387,8 @@ export class FFAGameStateP2P {
         // cannot false-positive.
         this._desyncCheckEnabled = readNetFlag('desyncCheck', true);
         this._desyncCount = 0;
+        /** @type {import('./ffa/peer-board-agreement.js').PeerBoardHistory | null} */
+        this._peerBoardHistory = null;
         // Phase 1+2 (OPPONENT CLEAR FEEDBACK): opponents currently teleport between 30Hz
         // settled grids with ZERO clear feedback. The host (which simulates every player)
         // broadcasts a tiny grid-FREE GAME_LINES_CLEAR event per clear; peers replay it as
