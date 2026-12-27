@@ -1801,3 +1801,22 @@ six, with clean shadow comparisons. `taskset -c 0,1 npx vitest run --maxWorkers=
 Boundary check passed, no lint increase. Full suite in progress on
 frozen `2fd67bb`. Next restore legal roof movement and verify the
 original Orb 4 benchmark and J survival cases.
+
+**05:57** Verified `e23a85c`. P1 correction to `00242fd` and `f27c743`.
+Blocking cells above row zero broke 404 legal Infinity paths. Two
+previously survivable J slides on a supported 40-row tower became
+impossible. Orb 4, seed 42 ended with 60 visible cells instead of 59
+and one overhang. Restored legal kicks and planner transitions as
+documented in LOCAL_MULTIPLAYER_INFINITY_AUDIT_2026-10. Keep the
+tower-aware future spawn and only score representable final poses
+inside the gravity search. Replaced the mission's hard-roof tests with
+conservation and escape assertions. Original benchmark unchanged.
+`taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{infinity-*,odyssey-infinity-*,odyssey-*loop*,local-multiplayer-*,piece-*,game-*,golden-rule-fixtures}.test.js tests/unit/{*rotation*,*spawn*,*collision*,*drop*,*board*,*bot*}.test.js src/core/ai/*.test.js tests/unit/{stillfall-*reach*,stillfall-*mode*,stillfall-*replay*,odyssey-benchmark-authored-construction}.test.js` 1,232 passed. Scoped lint unchanged.
+`taskset -c 4 node --single-threaded ../scratch/regression-core/roof-paths.mjs --paths`
+on 42 layouts × seven pieces, 8,280 Infinity and 5,389 standard paths,
+zero planner disagreements or impossible paths. Infinity paths and
+320 ordinary locks (seeds 42, 1234) byte-identical to baseline. Both
+J routes survive, Orb 4 matches 59+1 again. I at x4 y−2 clears one
+row and retains 306+1 of 307 expected cells. Both 1,000-row controls
+pass. No avoidable blocked spawn found in 756 forecast cases. Next
+rerun the multiplayer endurance matrix and guard delayed lobby returns.

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { LocalBotManager } from '../../src/core/ai/local-bot-manager.js';
 import { findReachablePlacements } from '../../src/core/ai/reachability-pathfinder.js';
 import { gravityLandings } from '../../src/core/ai/gravity-search.js';
-import { canPlacePiece, spawnPiece } from '../../src/core/game.js';
+import {
+    canPlacePiece, hardDrop, move, rotate, spawnPiece,
+} from '../../src/core/game.js';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
 import { rebuildBoardGridFromPieces } from '../../src/core/board.js';
 
@@ -35,15 +37,35 @@ describe('Last Standing bot decisions at the roof', () => {
         const match = lastStanding([[0, 1, 6, 1], [7, 1, 3, 1], [1, 2, 8, 38]]);
         const player = match.players[0];
         const { boardGrid, currentPiece } = player;
-        // The same occupancy can also be queried under standard rules.
-        const standard = gravityLandings(boardGrid, currentPiece);
+        const cached = gravityLandings(boardGrid, currentPiece);
         const reachable = findReachablePlacements(player);
-        const planned = planner === 'reference' ? reachable : gravityLandings(boardGrid, currentPiece, true);
-        expect(planned.length).toBeGreaterThan(0);
+        const planned = planner === 'reference' ? reachable : cached;
+        expect(planned).toHaveLength(34);
         for (const p of planned) expect(canPlacePiece(player, p, p.x, p.y)).toBe(true);
-        expect(planned.length).toBeLessThan(standard.length);
-        expect(planned.map(pose)).toEqual(reachable.map(pose));
-        expect(gravityLandings(boardGrid, currentPiece)).toEqual(standard);
+        expect(cached.map(pose)).toEqual(reachable.map(pose));
+        expect(gravityLandings(boardGrid, currentPiece)).toBe(cached);
+        match.reset();
+    });
+
+    it.each([[0, 1], [-1, 3]])('replays a J roof escape to column %i at rotation %i', async (x, rotation) => {
+        const match = lastStanding([
+            [0, 8, 2, 32], [2, 2, 2, 38], [4, 4, 4, 36], [2, 1, 4, 1], [4, 3, 4, 1], [7, 1, 2, 2],
+        ], 'J');
+        const player = match.players[0];
+        player.isSeeking = true;
+        player.nextPieces[0] = 'I';
+        const route = gravityLandings(player.boardGrid, player.currentPiece)
+            .find((p) => p.x === x && p.y === 5 && p.rotation === rotation);
+        expect(route).toBeDefined();
+        for (const action of route.actions) {
+            const apply = action.type === 'move' ? move : rotate;
+            expect(apply(player, action.dir)).toBe(true);
+        }
+        expect(player.currentPiece).toMatchObject({ x, y: -2, rotation });
+        hardDrop(player, null, {});
+        await player.latestPhysicsPromise;
+        expect(player.lockedPieces.at(-1)).toMatchObject({ x, y: 5, shapeKey: 'J' });
+        expect(spawnPiece(player)).toMatchObject({ shapeKey: 'I', x: 3, y: -1 });
         match.reset();
     });
 

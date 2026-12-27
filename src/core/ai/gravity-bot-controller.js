@@ -69,7 +69,7 @@ function asPlan(moves, actions, tactics) {
 }
 
 function actionsTo(state, target) {
-    return gravityLandings(state.boardGrid || state.board, state.currentPiece, state.isInfinityMode)
+    return gravityLandings(state.boardGrid || state.board, state.currentPiece)
         .find((p) => p.x === target.x && p.y === target.y && p.rotation === target.rotation)?.actions;
 }
 
@@ -274,7 +274,7 @@ export class GravityBotController extends PuzzleBotController {
     reachablePlacements(state) {
         const grid = state.boardGrid || state.board;
         const piece = state.currentPiece;
-        return gravityLandings(grid, piece, state.isInfinityMode).map((p) => ({
+        return gravityLandings(grid, piece).map((p) => ({
             ...p,
             shapeKey: piece.shapeKey,
             type: piece.type || piece.shapeKey,

@@ -299,15 +299,15 @@ function skylineLandings(board, key) {
 }
 
 const landingCache = new Map();
-export function gravityLandings(grid, piece, isInfinityMode = false) {
-    // Movement depends on occupancy and the roof rule. Body identity is still required
+export function gravityLandings(grid, piece) {
+    // Movement depends only on occupied cells. Body identity is still required
     // for every cascade result. The cache contains no board evaluations.
     const masks = grid.map((row) => row.reduce((mask, cell, x) => mask | (cell ? 1 << x : 0), 0));
-    const key = [isInfinityMode, piece.shapeKey, piece.x, piece.y, piece.rotation ?? 0, piece.shape.join('/'),
+    const key = [piece.shapeKey, piece.x, piece.y, piece.rotation ?? 0, piece.shape.join('/'),
         String.fromCharCode(...masks)].join('|');
     let landings = landingCache.get(key);
     if (!landings) {
-        landings = reachableLandings(grid, piece, isInfinityMode);
+        landings = reachableLandings(grid, piece);
         if (landingCache.size >= 48) landingCache.delete(landingCache.keys().next().value);
         landingCache.set(key, landings);
     }
@@ -323,8 +323,11 @@ function footprintPosition(form, x, y) {
 function actualLandings(grid, piece, isInfinityMode) {
     const seen = new Set();
     const result = [];
-    for (const landing of gravityLandings(grid, piece, isInfinityMode)) {
+    for (const landing of gravityLandings(grid, piece)) {
         const form = shapes.get(piece.shapeKey)[landing.rotation];
+        // Kicks can pass above the roof. Only score final positions
+        // representable in the fixed-size search board.
+        if (isInfinityMode && landing.y + form.top < 0) continue;
         const key = footprintPosition(form, landing.x, landing.y);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -410,7 +413,7 @@ function reachableTriggersAtRoof(board, key) {
         visitReachableLandings(movementGrid(board), futurePiece(board, key), (x, y, rotation) => {
             if (targets.delete(footprintPosition(rotations[rotation], x, y))) reached.push({ x, y, rotation });
             return targets.size === 0;
-        }, board.first === 0);
+        });
     }
     if (triggerPositionCache.size >= 48) triggerPositionCache.delete(triggerPositionCache.keys().next().value);
     triggerPositionCache.set(cacheKey, reached);

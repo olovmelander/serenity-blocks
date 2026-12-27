@@ -17,7 +17,7 @@ function createRoofClearState(isInfinityMode, row) {
 }
 
 describe('Infinity has no hidden rows during cascade resolution', () => {
-    it('allows padding above the roof without losing cells to a wall kick', async () => {
+    it('keeps every surviving cell of a wall kick through the roof', async () => {
         const state = new GameState({
             isInfinityMode: true, initialInfinityRows: 40, maxRows: 40,
         });
@@ -25,8 +25,7 @@ describe('Infinity has no hidden rows during cascade resolution', () => {
         const block = (x, y, height, width) => ({
             x, y, shape: Array.from({ length: height }, () => Array(width).fill(1)), pieceId: x + 1, shapeKey: 'I',
         });
-        // A one-cell notch allows a vertical I to lock halfway through the roof
-        // if the kick checks only the bottom and sides of the well.
+        // A one-cell notch allows a vertical I to lock halfway through the roof.
         state.lockedPieces = [block(0, 1, 1, 6), block(7, 1, 1, 3), block(1, 2, 38, 8)];
         state._pieceIdCounter = 10;
         rebuildBoardGridFromPieces(state.lockedPieces, state.boardGrid);
@@ -36,17 +35,28 @@ describe('Infinity has no hidden rows during cascade resolution', () => {
         const first = spawnPiece(state);
         expect(first.y).toBe(-1);
         expect(canPlacePiece(state, first, first.x, -1)).toBe(true);
-        rotate(state, 'right');
+        expect(rotate(state, 'right')).toBe(true);
         hardDrop(state, null, { spawnPiece: () => spawnPiece(state) });
         await state.latestPhysicsPromise;
-        expect(cells()).toBe(before + 4 - state.lines * 10);
+        expect(state.lines).toBe(1);
+        expect(cells()).toBe(306);
+        expect(state.lockedPieces.find((p) => p.pieceId === 11)).toMatchObject({
+            x: 6, y: -1, shape: [[1], [1], [1]],
+        });
+        const count = state.lockedPieces.reduce((sum, p) => sum + p.shape.flat().filter(Boolean).length, 0);
+        expect(count).toBe(before + 4 - state.lines * 10);
+        expect(state.isGameOver).toBe(true);
+        expect(hardDrop(state, null, {})).toBe(false);
+        expect(state.piecesPlaced).toBe(1);
         state.reset();
     });
 
-    it('reserves the hard roof for Infinity boards', () => {
+    it.each([true, false])('allows kicks through the roof with Infinity set to %s', (isInfinityMode) => {
+        const state = new GameState({ isInfinityMode });
         const piece = { shape: [[1], [1], [1], [1]] };
-        expect(canPlacePiece(new GameState(), piece, 0, -2)).toBe(true);
-        expect(canPlacePiece(new GameState({ isInfinityMode: true }), piece, 0, -2)).toBe(false);
+        expect(canPlacePiece(state, piece, 0, -2)).toBe(true);
+        expect(canPlacePiece(state, piece, -1, -2)).toBe(false);
+        state.reset();
     });
 
     for (const resolvePhysics of [processPhysicsLegacy, processPhysicsResolved]) {
