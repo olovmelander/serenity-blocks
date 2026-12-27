@@ -1346,3 +1346,105 @@ the opponent interpolation cases and the isolated hole-mask experiment.
 The latter passed two differentials. One scratch run of the garbage
 boundary tripwire lacked Git metadata, rerunning with the real index
 read-only. No branch WIP. Impaired-link review continues in scratch.
+
+**17:07 CET** Verified 90ed2b0 and five local commits through 66afe3c.
+Index and tree clean. Same branch, fixed deadline unchanged. Checks
+below use the same local Linux VM. No direct Steam or hardware GPU data.
+
+- P2 721bea5. InfinityMinimap.js cached the viewport size while hidden.
+  The canvas stayed at 96×420 and the backing store was wrong even on
+  show. Only cache valid dimensions, refit on show, observe changes
+  through pause, disconnect on hide and destruction. In Chromium with
+  the two real stylesheets, hidden start, five layouts and a re-show,
+  solo and read-only hosts, 1200×800 DPR 1/1.5/2, sizes correct 0/36
+  before, 36/36 after. No page errors, canvases detached. Repeat
+  `taskset -c 0,4 node ../renderer-review/panels.cjs` from the linked app.
+  This measures the panels in isolation. Two new red tests, then 417
+  green on the same Infinity filter. Changed the extra test class to a
+  function after lint, corrected the old wrapping warning, scoped lint
+  and fitness clean.
+- P3 3036ccf. LocalMultiplayerMode.js used the gameplay bottom-row
+  convention for an empty board. Reuse its existing occupied height for
+  display. With a 150-row ceiling, bare and one-row stacks previously
+  both showed 149. Now 150 and 149. No camera or roof logic changes.
+  local-multiplayer-infinity.test.js, same Infinity filter 418 passed,
+  no new lint issues. infinity.mjs now measures [100,100] then [98,100].
+- P1 c177075. An online client stays frozen waiting for all reliable
+  recovery chunks. The fifth packet waits behind a full round trip.
+  resync-coordinator.js fits default live transfers over 64 through
+  88 KiB into four balanced chunks (at most 22 KiB decoded). Join,
+  customized settings and larger transfers unchanged. The protocol,
+  slot count, receipts, CRC and retry limits stay the same. Three new
+  failures before, all eight new cases green. UTF-8 bytes, size limits,
+  reassembly, queue occupancy and eight simulated endpoints. Run
+  `taskset -c 1,4 node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*resync*,*join*,online-session-placement*,*migration*,*host-loss*,*succession*,*rematch*,online-session-attack-parity,*p2p-packet*}.test.js`
+  (41 files, 513 passed). Lint, fitness and typecheck clean.
+  raceW passed 17 late attack offsets, 20 partitions, 84 V2 migration
+  cases and all 17 mixed timing/recovery regressions.
+  From the second-pass kit, `QA_CPU=1 bash edge/window.sh winRoof roof`
+  then `CHECK_WINDOW=1 QA_CPU=1 bash edge/window.sh winNew window22`,
+  using 3036ccf and c177075. 24/24 headless V1/V2 sessions with 8
+  production loops, level 1, seed 1630, 224 ms between legal drops.
+  At 20 and 28 drops (70,637–87,254 bytes) 5 or 6 chunks → 4,
+  frozen 512 → 256 ms at fixed 128 ms each way, 1024 → 512 at
+  256 ms each way (both −50%). 16 drops unchanged at 256/512 ms.
+  Largest measured envelope 29,509 bytes. Host and peer grids and
+  input counts matched, no hung transfers or orphan timers. This
+  isolates one round trip. General jitter/loss results still pending.
+- P2 77ef143. Replaced duplicate whole-board movement matrices and
+  delta copies with a shared two-byte row mask per history in
+  cascade-helpers.js, cascade-resolver.js and physics.js. Keep public
+  boolean arrays and copies at observable boundaries. Legacy and
+  resolved four-line clear row copies 20 → 12 / 24 → 16. All 1024
+  ten-column patterns, ordered fallbacks, malformed columns and
+  callback mutation covered. After fixing the scratch Git context, 556
+  passed. Removed unused ROWS and corrected test and source formatting.
+  Typecheck passed. On branch 324 focused after restoring debug warning,
+  1,872 across 101 files including Stillfall, replay and Infinity.
+  Fitness and boundaries clean, 4 existing lint errors. Reproduce
+  `taskset -c 1 node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/cascade-gravity-step.test.js tests/unit/{cascade-resolver-differential,gameplay-frame-tail-hardening,stable-lock,solid-rows,*cascade*shadow*,*fixed-cascade*,physics-callback-schedule,infinity-roof-clears,cascade-cell-conservation,clear-board-snapshots,cascade-fragments}.test.js tests/unit/cascade-hole-masks.test.js tests/unit/{*garbage*,online-session-attack-parity,*ffa*attack*,*attack*request*,*hole*,*blind*,*line-clear*}.test.js tests/unit/{*physics*,*single-player*,*local-multiplayer*,*lock-delay*,*cascade*,*infinity*,*replay*,*stillfall*}.test.js`.
+  Candidate vs 5e2e12e (silentClear) from the linked app, run
+  `taskset -c 2 node ../engine/diff-gravity.mjs ../silentClear 341184 100000`
+  and seed 517564 with 70000. Identical fall paths and resolver
+  results across 170k boards, 263,242 waves. The first run preceded
+  hardening malformed manual columns. Test inputs use legal columns.
+- P2 66afe3c. Local standings shared the tick divisibility problem.
+  In two seconds the 30 Hz odd render sequence never refreshed and
+  400 Hz refreshed 80 times. Wall-clock slots now refresh 12 times
+  at 30/60/120/400 Hz, forcing an update on setup and pause changes.
+  Minimap updates still run on each render. Four new tests red before.
+  Local filter above plus tests/unit/versus-attack-modes.test.js, 259
+  passed, all 11 drop replays unchanged. Fitness green, fixed test
+  operator grouping and removed a redundant shadowed player count.
+
+### Mask timing on 77ef143
+
+Node CPU time on one pinned core, mean of run quantiles (network
+simulations on other cores). See the same scripts and workloads as
+above. `SCRIPT=compact MODES=legacy,fixed,canonical,resolved bash engine/block.sh packedH3 silentClear holeTwo 2 28`
+then packedH4 and `python3 engine/pool.py packedH3 packedH4`. 44,800
+double clears per version and path. Median and p95 in µs.
+
+| Mode | Median | Change | p95 |
+| --- | ---: | ---: | ---: |
+| legacy | 18.5 → 15.0 | −18.8% | 49.9 → 29.9 |
+| fixed inputs | 17.6 → 15.6 | −11.3% | 38.3 → 31.9 |
+| canonical fixed cascades | 22.9 → 19.0 | −16.9% | 56.4 → 42.2 |
+| resolved | 43.2 → 41.3 | −4.3% | 97.4 → 82.2 |
+
+Resolved p99 161.1 → 170.5 µs (+5.8%). Ordinary fixed locks looked
+7.0% slower, isolated repeat (`MODES=fixed`, 70 repeats, four ABBA
+blocks) 896k per version, median both 3.6 µs (+1.4% before rounding),
+p95 4.9 → 5.4 µs. No clear win for non-clears. `SCRIPT=heavy`, 200
+repeats on CPU 4, two ABBA blocks, same four modes in order,
+1000 rows and 7984 filled cells before the final drop. Median ms
+3.09 → 2.59, 2.60 → 2.81, 6.22 → 5.11, 12.24 → 12.38. Isolated
+fixed on maskFinal, 4 ABBA blocks × 320 repeats, 2560 samples per
+version, median 2.48 → 2.61 (+5.2%), p95 11.97 → 11.67 (−2.5%),
+p99 17.48 → 20.40 (+16.7%). Further profile this adverse case before
+claiming a broad improvement. All projections matched.
+
+Next review gaps between safe resync captures and snapshot publication,
+finish `bash linkwire.sh dm roof 0` / `bash linkwire.sh dn window22 2`,
+then resolve redundant local plate work, interpolation and rendering.
+Only scratch trials pending.
