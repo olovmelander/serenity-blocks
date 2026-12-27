@@ -6,6 +6,7 @@
  * The host is authoritative (validates all moves, broadcasts state).
  */
 
+import { replaceActivePiece } from '../active-piece.js';
 import { MessageTypes } from '../network/message-types.js';
 import {
     GameState,
@@ -2197,13 +2198,9 @@ export class FFAGameStateP2P {
         // Host has no active piece (mid lock / line-clear): keep the local piece — the
         // peer locks its own piece via local prediction and re-bases at the next spawn.
         if (!host) return;
-        if (!local) { gs.currentPiece = host; return; }
-        // Piece identity changed → host advanced to a new piece. Adopt the fresh spawn.
-        if (host.type !== local.type) { gs.currentPiece = host; return; }
-        // Same piece, still falling: trust local x/rotation/y. Only snap if the local
-        // pose no longer fits the new authoritative grid (rare: garbage/line-clear under us).
-        if (!canPlacePiece(gs, local, local.x, local.y)) {
-            gs.currentPiece = host;
+        // Trust a matching predicted pose while it still fits the authoritative grid.
+        if (!local || host.type !== local.type || !canPlacePiece(gs, local, local.x, local.y)) {
+            replaceActivePiece(gs, host);
         }
     }
 

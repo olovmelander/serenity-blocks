@@ -8,6 +8,7 @@
  * a bot comes back on its own after BOT_RESPAWN_MS. The functions take the LocalMultiplayerMode.
  */
 
+import { replaceActivePiece } from '../active-piece.js';
 import { isBotSlot } from '../ai/local-bot-manager.js';
 import { ownsLocalMultiplayerRound } from './local-multiplayer-loop.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
@@ -64,7 +65,7 @@ export async function handleFreeForAllDeaths(mode, playerIndices, creditHolders,
         // then calls _handleGameOver).
         if (!player || player.isAlive || downPlayers(mode).has(playerIndex)) return;
         anyNew = true;
-        if (player.currentPiece) player.currentPiece = null;
+        replaceActivePiece(player);
         state.garbageQueues[playerIndex]?.clear();
         const killer = creditHolders?.[playerIndex];
         mode._showPlayerDeathAnimation(

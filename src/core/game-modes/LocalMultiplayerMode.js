@@ -1,3 +1,4 @@
+import { replaceActivePiece } from '../active-piece.js';
 import { BaseGameMode } from './BaseGameMode.js';
 import { BoardJuice } from '../../rendering/phaser/board-juice.js';
 import { MultiPlayerState, PLAYER_COLORS, TEAM_COLORS } from '../multi-player-state.js';
@@ -1061,7 +1062,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
         }
         eliminated.forEach((playerIndex) => {
             const player = this.multiplayerState.players[playerIndex];
-            if (player?.currentPiece) player.currentPiece = null;
+            if (player) replaceActivePiece(player);
             this._showPlayerDeathAnimation(playerIndex, lastAttackers[playerIndex]);
         });
 
@@ -1143,7 +1144,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
         // Clear the eliminated player's current piece so it stops dropping
         const playerState = this.multiplayerState.players[playerIndex];
         if (playerState && playerState.currentPiece) {
-            playerState.currentPiece = null;
+            replaceActivePiece(playerState);
             console.log(`[LocalMultiplayer] Cleared current piece for eliminated Player ${playerIndex + 1}`);
         }
 

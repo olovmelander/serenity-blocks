@@ -13,6 +13,7 @@ import {
 } from '../../src/core/game-modes/LocalMultiplayerMode.js';
 import { captureLocalMultiplayerRound } from '../../src/core/game-modes/local-multiplayer-loop.js';
 import { localMatchRespawns } from '../../src/core/game-modes/local-match-rules.js';
+import { piecePool } from '../../src/utils/object-pool.js';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
 import { LocalBotManager } from '../../src/core/ai/local-bot-manager.js';
 import { COLS, HIDDEN_ROWS, ROWS } from '../../src/core/constants.js';
@@ -126,6 +127,26 @@ const isEmptyWell = (player) => player.lockedPieces.length === 0
     && player.boardGrid.every((row) => row.every((cell) => cell === null));
 
 describe('shared couch presentation', () => {
+    it('releases each blocked spawn while the other seat keeps playing', async () => {
+        vi.useFakeTimers();
+        const mode = versusMode(2, { gameType: 'ffa', endCondition: 'never' });
+        const [first, second] = mode.multiplayerState.players;
+        const other = second.currentPiece;
+        const baseline = piecePool.active.size;
+        for (let turn = 0; turn < 50; turn += 1) {
+            first.lockedPieces = [solidStack()];
+            first.boardCacheDirty = true;
+            mode._spawnFirstPiece(0);
+            expect(first.isAlive).toBe(false);
+            vi.advanceTimersByTime(RESPAWN_KEY_HOLD_MS);
+            expect(mode._onSeatPress(0)).toBe(true);
+        }
+        expect(piecePool.active.size).toBe(baseline);
+        expect(second.currentPiece).toBe(other);
+        expect(piecePool.active.has(other)).toBe(true);
+        mode.multiplayerState.reset();
+    });
+
     it('shows each human knockout and successful return once, while the bot still respawns', async () => {
         vi.useFakeTimers();
         const mode = versusMode(2, { playerSlots: [{ kind: 'bot' }, { kind: 'human' }] });

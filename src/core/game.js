@@ -22,6 +22,7 @@ import { calculateLineClearScore } from './scoring.js';
 import {
     cancelFixedCascade, processPhysics, startFixedCascade, tryProcessNoClearSync,
 } from './physics.js';
+import { replaceActivePiece } from './active-piece.js';
 import { piecePool } from '../utils/object-pool.js';
 import { performanceMonitor } from '../utils/performance-monitor.js';
 import { createInfinityGrid, expandGridIfNeeded } from './infinity-grid.js';
@@ -472,7 +473,7 @@ export function restoreBoardState(gameState, snapshot = {}, policy = {}) {
             gameState.lockedPieces = snapshot.lockedPieces || [];
         }
         if (!policy.keepCurrentPiece && 'currentPiece' in snapshot) {
-            gameState.currentPiece = snapshot.currentPiece ? { ...snapshot.currentPiece } : null;
+            replaceActivePiece(gameState, snapshot.currentPiece ? { ...snapshot.currentPiece } : null);
         }
         gameState.boardCache = null;
         gameState.boardCacheDirty = true;
@@ -835,10 +836,7 @@ export class GameState {
         // A restart mid-physics invalidates in-flight §5.10 shadow samples.
         this.boardMutationEpoch = (this.boardMutationEpoch || 0) + 1;
         this.lockedPieces = [];
-        if (this.currentPiece) {
-            piecePool.release(this.currentPiece);
-        }
-        this.currentPiece = null;
+        replaceActivePiece(this);
         this.nextPieces = [];
         this.randomGenerator = Math.random;
         this.rngDescriptor = null;
@@ -969,12 +967,7 @@ export function spawnPiece(gameState, drawNextPiecesCallback, gameOverCallback) 
         gameState.pieceCounts[shapeKey] = (gameState.pieceCounts[shapeKey] || 0) + 1;
     }
 
-    if (gameState.currentPiece) {
-        piecePool.release(gameState.currentPiece);
-    }
-
-    gameState.currentPiece = piece;
-    invalidateGhostCache(gameState);
+    replaceActivePiece(gameState, piece);
     resetLockState(gameState);
 
     // Track when the piece spawned for the time-based lock bonus.
@@ -1450,8 +1443,7 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
     gameState.lockedPieces.push(lockedPieceSnapshot);
     markBoardDirty(gameState);
     rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
-    piecePool.release(lockedPiece);
-    gameState.currentPiece = null;
+    replaceActivePiece(gameState);
     invalidateGhostCache(gameState);
     gameState.dropCounter = 0;
     resetLockState(gameState);
