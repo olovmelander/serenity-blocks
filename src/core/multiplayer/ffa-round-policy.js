@@ -163,6 +163,28 @@ export function applyFinalStandings(game, finalStats) {
     }
 }
 
+function retireRoundStart(game) {
+    // A delayed GO or its fallback timer cannot reopen a finished round.
+    game.hideCountdownOverlay?.();
+    clearTimeout(game._readyBarrierTimer);
+    game._readyBarrierTimer = null;
+    game._pendingRoundStart = null;
+}
+
+/** A peer may have missed the host's result and still be simulating. */
+export function returnFfaToLobby(game) {
+    retireRoundStart(game);
+    cancelFfaRoundRestart(game);
+    if (game.gamePhase !== 'finished') {
+        game.gamePhase = 'finished';
+        game.stopGameLoop?.();
+        game.stopStateSyncLoop?.();
+    }
+    game.gamePhase = 'waiting';
+    game.winner = null;
+    game.resetReadyStates?.();
+}
+
 /**
  * Peer: the host ended the match, or only the round (GAME_MATCH_END). Either way the
  * board stops; a match over shows the results, a round over its outcome until the
@@ -191,11 +213,7 @@ export function handleFfaMatchEnd(game, msg) {
     const winnerName = data.winnerName || 'Draw';
     console.log(`🎊 MATCH OVER! Winner: ${winnerName}`);
 
-    // A delayed GO or its fallback timer cannot reopen a finished round.
-    game.hideCountdownOverlay?.();
-    clearTimeout(game._readyBarrierTimer);
-    game._readyBarrierTimer = null;
-    game._pendingRoundStart = null;
+    retireRoundStart(game);
     game.gamePhase = 'finished';
     game.winner = data.winner
         ? (game.players.get(data.winner) || { steamId: data.winner, name: winnerName })

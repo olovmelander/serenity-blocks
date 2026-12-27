@@ -82,6 +82,60 @@ describe('the online match stage across sessions', () => {
         vi.restoreAllMocks();
     });
 
+    it.each(['rematch', 'lobby', 'stop', 'exit'])('cancels a delayed victory after %s', async (action) => {
+        vi.useFakeTimers();
+        const mode = makeMode();
+        enterLobby(mode);
+        mode.matchResultsModal = {
+            isVisible: false, hide: vi.fn(), show: vi.fn(), destroy: vi.fn(),
+        };
+        mode._showVictory = vi.fn();
+        mode._showFinalStandings = vi.fn();
+        mode.hud.victoryBeatMs = () => 2400;
+        const { show } = mode.matchResultsModal;
+        try {
+            await mode._setupMatchUI();
+            mode._activateMatch();
+            const old = mode.mainPhaserGame;
+            mode._recordAndShowResults({ finalStats: [], isGameOver: true });
+            expect(mode._victoryBeatTimer).toBeTruthy();
+            await vi.advanceTimersByTimeAsync(1800);
+            if (action === 'rematch') {
+                await mode._setupMatchUI();
+                mode._activateMatch();
+            } else if (action === 'lobby') mode._returnToLobbyLocal();
+            else if (action === 'stop') await mode.onStop();
+            else await mode.onDeactivate();
+            await vi.advanceTimersByTimeAsync(50000);
+            expect(show).not.toHaveBeenCalled();
+            expect(mode._victoryBeatTimer).toBeNull();
+            expect(old.destroy).toHaveBeenCalledOnce();
+            if (action === 'rematch') {
+                expect(mode.mainPhaserGame.destroy).not.toHaveBeenCalled();
+                expect(mode.isInMatch).toBe(true);
+            }
+        } finally {
+            await mode.onDeactivate();
+            vi.useRealTimers();
+        }
+    });
+
+    it('stops the hidden simulation when Return to lobby overtakes the result', async () => {
+        const mode = makeMode();
+        enterLobby(mode);
+        Object.assign(mode.ffaGameState, {
+            gamePhase: 'playing', stopGameLoop: vi.fn(), stopStateSyncLoop: vi.fn(),
+        });
+        await mode._setupMatchUI();
+        mode._activateMatch();
+        mode._returnToLobbyLocal();
+        expect(mode.ffaGameState.gamePhase).toBe('waiting');
+        expect(mode.ffaGameState.stopGameLoop).toHaveBeenCalledOnce();
+        expect(mode.ffaGameState.stopStateSyncLoop).toHaveBeenCalledOnce();
+        expect(mode.isInMatch).toBe(false);
+        await mode.onDeactivate();
+    });
+
     it('keeps one snapshot listener and fresh stats across six matches in the same room', async () => {
         const mode = makeMode();
         delete mode._registerNetworkHandlers;

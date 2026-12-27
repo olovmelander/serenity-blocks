@@ -14,6 +14,7 @@ import {
     clearDeathState, enterDeadSpectate, exitDeadSpectate, hideDropInWaitingBanner, reconcileDeathOverlay,
     showDeathAnimation, showDropInWaitingBanner,
 } from '../../ui/online-knockout-screens.js';
+import { returnFfaToLobby } from '../multiplayer/ffa-round-policy.js';
 import { predatesRespawn } from '../multiplayer/ffa/respawn.js';
 import { readMinAttackLines } from '../garbage.js';
 import {
@@ -620,6 +621,13 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      */
     async _setupMatchUI() {
         console.log('[OnlineMultiplayer] Setting up match UI...');
+        // The host can be a victory beat ahead of us after result redelivery.
+        // Retire the old stage before a late timer can take down its successor.
+        if (this.isInMatch || this._victoryBeatTimer || this._ownConnectionCheck) {
+            this._cleanupGameRendering();
+            this.isInMatch = false;
+        }
+        this._clearResultsAutoAdvance();
         this.lastNextPieceIds = '';
         this.matchResultsModal?.hide();
 
@@ -876,13 +884,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this._cleanupGameRendering();
         this.isInMatch = false;
 
-        if (this.ffaGameState) {
-            this.ffaGameState.gamePhase = 'waiting';
-            this.ffaGameState.winner = null;
-            if (this.ffaGameState.resetReadyStates) {
-                this.ffaGameState.resetReadyStates();
-            }
-        }
+        if (this.ffaGameState) returnFfaToLobby(this.ffaGameState);
 
         this.showWaitingRoom();
     }
@@ -2564,6 +2566,10 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Clean up game rendering
      */
     _cleanupGameRendering() {
+        clearTimeout(this._victoryBeatTimer);
+        this._victoryBeatTimer = null;
+        this._clearResultsAutoAdvance();
+        this._ownConnectionCheck = null;
         this._resumeThemeAfterMatch();
         this.hud?.reset();
 
@@ -2675,7 +2681,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         console.log('[OnlineMultiplayer] Stopping online game...');
 
-        if (this.isInMatch) {
+        if (this.isInMatch || this._uiSetupComplete || this._victoryBeatTimer || this._resultsAutoAdvanceTimer) {
             // Clean up match rendering
             this._cleanupGameRendering();
             this.isInMatch = false;
@@ -2692,10 +2698,6 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     async onDeactivate() {
         this._onlineActivation = null;
         await super.onDeactivate();
-        if (this._victoryBeatTimer) {
-            clearTimeout(this._victoryBeatTimer);
-            this._victoryBeatTimer = null;
-        }
 
         // Clean up game rendering first, always: the stage goes up before the countdown, while
         // isInMatch is still false, and a player can leave from there.

@@ -1712,3 +1712,15 @@ or 500/2,900 ms outages. Four committed regressions also red then green
 via `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-delivery.test.js`. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js` 1,235 passed, typecheck
 and scoped lint clean. Next close the late victory UI race, stale held-seat
 sequence, simultaneous local deaths and settled Infinity roof regression.
+
+**05:40** Verified `76ef1d9`. P1 repaired results reaching the UI late.
+At 6.2 s drop the first GAME_MATCH_END, recover at 7 s, have the host
+rematch at 8.8 s. The old victory timer at 9.4 s removed the next board
+and reopened the previous modal. Lobby return could leave a peer simulating
+unseen. Retire the previous stage, victory, connection check and automatic
+return before the next stage, retire simulation and ready timers on return.
+Three failing two-client scenarios and two controls all pass with real mode
+lifecycle and drawing doubles. Four new failures then 14 green via
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-match-stage-sessions.test.js`, `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/online- tests/unit/ffa-round- tests/unit/multiplayer- tests/unit/steam-networking tests/unit/steam-lobby` 839 passed, no added lint.
+Next fix the held-seat input sequence. Still to cover out-of-order lobby
+return, asynchronous board creation and the local and Infinity reviews.
