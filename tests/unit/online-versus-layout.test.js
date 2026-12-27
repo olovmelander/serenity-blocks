@@ -1,6 +1,6 @@
 /**
  * Online versus' stage (src/ui/online-versus-layout.js): your station is the hero in the
- * middle of the window, every opponent stays on screen (up to seven) in the column on its
+ * middle of the window, every opponent stays on screen (eight for a spectator) in the column on its
  * left, the rail keeps the column on its right, a duel's opponent stands at your size, and
  * narrow windows stack — nothing past the window at any size.
  */
@@ -12,7 +12,7 @@ import { versusStation } from '../../src/ui/local-versus-layout.js';
 
 const SIZES = [
     [1024, 768], [1280, 720], [1366, 768], [1600, 900], [1920, 1080], [2560, 1440], [3840, 2160],
-    [390, 844], [820, 1180], [800, 500], [768, 480], [844, 390],
+    [390, 844], [820, 1180], [800, 500], [768, 480], [844, 390], [3840, 1080],
 ];
 
 const fieldSize = (layout) => {
@@ -26,7 +26,7 @@ const fieldSize = (layout) => {
 
 describe('online versus layout', () => {
     it.each(SIZES)('fits the window at %ix%i with any number of opponents', (width, height) => {
-        for (let opponents = 0; opponents <= 7; opponents++) {
+        for (let opponents = 0; opponents <= 8; opponents++) {
             const layout = onlineLayout({
                 width, height, opponents, inset: 16, topRow: 64,
             });

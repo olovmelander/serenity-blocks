@@ -2687,3 +2687,23 @@ and three breathing toggles. These are work counts, not a speed estimate.
   three retransmissions. `VERSION=30 CASES=4 OBSERVE=P3 AT=302872 OUT=bursty
   taskset -c 4 nice -n 8 ./run.sh choppy.test.js && node burst-summary.cjs`.
   Keep transport risk open.
+
+**08:16** Verified `80c7d4e`. `(cd ../scratch/mode32 && SETUP=clear ROUND=3 ./sequence.sh v32-reset 5173 LL 2 && node verify.cjs reset v32-reset)` passed.
+All six first clears after 0 → 1, before 1 through 6 in sequence.
+Two players per match, direct seeded round restarts after each clear,
+real hard drops. After GC the tagged local player and match states
+went from 3 to 0. Browser reports are private scratch files.
+
+P2 an eight-player spectator got a seven-board layout from two count
+caps. On 3840×1080 the last board wrapped to an unbudgeted second row.
+Allow eight through both the HUD and layout solver. `taskset -c 1 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/online-versus-{hud,layout}.test.js`
+37/39 → 39/39 with coverage through eight players.
+`taskset -c 2,3 node_modules/.bin/vitest run --maxWorkers=2 tests/unit/online-versus- tests/unit/opponent-watch- tests/unit/keystone-ui- tests/unit/online-match-board tests/unit/play-rail tests/unit/local-versus-layout` 174 passed. Scoped ESLint unchanged at one warning.
+Next address the short landscape crop, spectator stats and tray overlap.
+`(cd ../scratch/browser-pair && CPUS=2,3 SWEEP=1 WATCH=1 SHOT=1 timeout 160 bash watch.sh 5178 peek-v32 > peek-v32.log 2>&1)` plus
+`(cd ../scratch/browser-pair && node summary.cjs peek-v32)` used two
+players and a watcher, private Chromium from 360×700 to 1280×720,
+mock Steam, paused background, DPR 1. At 640×360 the host station ended at
+411 and the spotlight canvas extended above and below its stage. At
+800×480 the first-runs tray obscured 146 px of the match bar and
+the spectator's own empty stats overflowed by 23 px.

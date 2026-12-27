@@ -222,6 +222,19 @@ describe('online versus HUD: your numbers', () => {
 });
 
 describe('online versus HUD: the stage', () => {
+    it('reserves room for the eighth watched player on a wide screen', () => {
+        const dom = makeDom();
+        const hud = new OnlineVersusHud(dom.doc);
+        const field = { setFieldLayout: vi.fn() };
+        window.innerWidth = 3840;
+        window.innerHeight = 1080;
+        hud.layout(7, field);
+        hud.layout(8, field);
+        expect(field.setFieldLayout).toHaveBeenCalledTimes(2);
+        const [size] = field.setFieldLayout.mock.lastCall;
+        expect(size.rows * size.columns).toBeGreaterThanOrEqual(8);
+    });
+
     it('lays the stage out once per window and roster, and hands the field its size', () => {
         const dom = makeDom();
         const hud = new OnlineVersusHud(dom.doc);

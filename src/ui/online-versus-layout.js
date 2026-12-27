@@ -6,7 +6,7 @@
  * anatomy (local-versus-layout.js): a name plate, the next queue over the well's open
  * top, the well with the garbage meter just outside its left wall, one line of stats.
  * Two equal columns stand beside it: on the left the field — every opponent, up to
- * seven, each a smaller station (a plate, the next piece, the well and its meter); a
+ * eight for a spectator, each a smaller station (a plate, the next piece, the well and its meter); a
  * duel's one opponent at your size — and on the right the rail (scoreboard, battle log,
  * chat). Narrow or tall windows stack: the opponents in a row over your station, no rail.
  * Your board stands at its share of the height (BOARD_FILL), the field no taller than your
@@ -122,7 +122,7 @@ function fieldSizeClass(block) {
  * @typedef {object} OnlineLayoutInput
  * @property {number} width viewport width
  * @property {number} height viewport height
- * @property {number} opponents 0–7 (0: alone in the match; a spectator's: everyone, up to 7)
+ * @property {number} opponents 0–8 (a spectator can see all eight players)
  * @property {number} [inset] the window's edge inset
  * @property {number} [topRow] the top row's bottom (the tray's), from the window's top
  * @property {number} [fill] the board's share of the height it could fill (BOARD_FILL)
@@ -154,7 +154,7 @@ export function onlineLayout({
     width, height, opponents, inset = 16, topRow = 64,
     fill = BOARD_FILL.fill, floor = BOARD_FILL.floor,
 }) {
-    const count = clamp(Math.round(Number(opponents)) || 0, 0, 7);
+    const count = clamp(Math.round(Number(opponents)) || 0, 0, 8);
     const top = topRow + VERSUS_CHROME.topGap;
     // On a short landscape screen there is room for the field and the rail.
     // Stacking here would take almost half the playable height from the well.
@@ -203,7 +203,7 @@ export function onlineLayout({
 
     // Your station in the middle of the window; two equal columns beside it.
     const side = (block) => Math.floor((innerWidth - versusStation(block).width - 2 * gap) / 2);
-    // The opponents keep at least `share` of your block, so seven of them still read as
+    // The opponents keep at least `share` of your block, so eight of them still read as
     // boards, and at most `cap`, so yours stays the one you play; a duel's opponent
     // stands at your size when its column allows. The field stands no taller than your station.
     const { share, cap } = fieldShares(count);
