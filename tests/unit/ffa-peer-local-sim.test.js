@@ -30,7 +30,7 @@ function makeStub(peerLocalSim, overrides = {}) {
         _LOCAL_BOARD_HOLD_MAX_FRAMES: 30,
         _LOCAL_BOARD_HOLD_MAX_PHYSICS_FRAMES: 90,
         _holdStatsEnabled: true,
-        _lastLocalLockTime: 0,
+        _lastLocalLockTime: -Infinity,
         _RECENT_LOCK_MS: 250,
         inputSequence: 0,
         _peerLocalSimEnabled: peerLocalSim,

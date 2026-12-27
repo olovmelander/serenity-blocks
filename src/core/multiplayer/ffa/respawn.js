@@ -374,7 +374,7 @@ export function handleFfaPlayerRespawn(game, msg) {
         game._peerBoardHistory?.clear();
         game._desyncCount = 0;
         game._localBoardHoldCount = 0;
-        game._lastLocalLockTime = 0;
+        game._lastLocalLockTime = -Infinity;
         game.localInputHooks?.reset?.();
     }
     announceRespawn(game, player);

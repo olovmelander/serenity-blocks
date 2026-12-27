@@ -611,6 +611,7 @@ describe('the respawn', () => {
         expect(host.players.get('P2')).toMatchObject({ isAlive: true, awaitingSpawn: false });
         const own = late.players.get('P2');
         expect(own).toMatchObject({ isAlive: true, awaitingSpawn: false });
+        expect(late._lastLocalLockTime).toBe(-Infinity);
         expect(boardView(own.gameState)).toEqual(boardView(host.players.get('P2').gameState));
         for (let i = 0; i < 6; i += 1) {
             await hardDrop(session, late, [-4, 3][i % 2]); // eslint-disable-line no-await-in-loop
