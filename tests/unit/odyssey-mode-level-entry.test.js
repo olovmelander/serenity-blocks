@@ -533,6 +533,32 @@ describe('OdysseyMode level entry bootstrap', () => {
         await mode.onDeactivate();
     });
 
+    it.each([false, true])('saves a finished visit once, with a retry after a failed write (%s)', async (fail) => {
+        const { mode } = createMode();
+        mode._applyBoardAudioPolicy = vi.fn().mockResolvedValue();
+        mode._showOdysseyUI = vi.fn();
+        mode._showBoardView = vi.fn().mockResolvedValue(true);
+        const key = 'serenityBlocks_odysseyProgress';
+        let attempts = 0;
+        const writes = [];
+        localStorage.setItem.mockImplementation((name, value) => {
+            if (name !== key) return;
+            attempts += 1;
+            if (fail && attempts === 1) throw new Error('storage temporarily unavailable');
+            writes.push(JSON.parse(value));
+        });
+        await mode.onActivate();
+        mode.odysseyState.statistics.totalScore = 43750;
+        mode.odysseyState.sessionStartTime -= 2000;
+        await mode.onDeactivate();
+
+        expect(attempts).toBe(fail ? 2 : 1);
+        expect(writes).toHaveLength(1);
+        expect(writes[0].statistics.totalScore).toBe(43750);
+        expect(writes[0].statistics.totalPlayTime).toBeGreaterThanOrEqual(2);
+        expect(mode.odysseyState.hasUnsavedProgress).toBe(false);
+    });
+
     it('awaits board view readiness during activation', async () => {
         const { mode } = createMode();
         let resolveBoardView;

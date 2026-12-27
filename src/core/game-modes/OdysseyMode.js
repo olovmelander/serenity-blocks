@@ -719,8 +719,8 @@ export class OdysseyMode extends BaseGameMode {
 
         // Fixed/unknown clocks are presentation-only until §5.8 versions the
         // campaign save and Steam result sinks.
-        if (writesLegacyResults) {
-            this.odysseyState.endSession();
+        // endSession saves the accrued time. Keep the retry for a failed write.
+        if (writesLegacyResults && !this.odysseyState.endSession()) {
             this.odysseyState.save();
         }
 

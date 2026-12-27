@@ -705,15 +705,16 @@ export class OdysseyStateManager {
     }
 
     /**
-     * End session and record time
+     * End the session and report whether the updated play time was persisted.
      */
     endSession() {
         if (this.sessionStartTime) {
             const sessionDuration = (Date.now() - this.sessionStartTime) / 1000;
             this.statistics.totalPlayTime += sessionDuration;
             this.sessionStartTime = null;
-            this.save();
+            return this.save();
         }
+        return false;
     }
 
     /**
