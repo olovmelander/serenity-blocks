@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { InfinityMinimap } from '../../src/ui/infinity/InfinityMinimap.js';
+import { advanceBlindClock, applyFullBlind, BLIND_TICK_MS } from '../../src/core/blind.js';
 
 /** A 2D context that records what is drawn. */
 function recordingContext() {
@@ -119,6 +120,37 @@ function update(map, gameState, cameraRow, visibleRows = 20) {
 }
 
 describe('Infinity tower map', () => {
+    it('hides and reveals cells as a blind attack runs without any board write', () => {
+        const { map } = mounted();
+        const gs = state(4);
+        gs.boardGrid = gs.board;
+        gs.lockedPieces = [{ x: 3, y: 196, shape: [[1], [1], [1], [1]] }];
+        const countCells = () => {
+            update(map, gs, 180);
+            return map._build.image.data.filter((byte, i) => i % 4 === 3 && byte > 0).length;
+        };
+        expect(countCells()).toBe(4);
+        expect(applyFullBlind(gs, 3)).toBe(1);
+        expect(countCells()).toBe(0);
+        advanceBlindClock(gs, BLIND_TICK_MS * 2);
+        expect(countCells()).toBe(0);
+        expect(map._build.ctx.putImageData).toHaveBeenCalledTimes(2);
+        advanceBlindClock(gs, BLIND_TICK_MS);
+        expect(countCells()).toBe(4);
+        expect(map._build.ctx.putImageData).toHaveBeenCalledTimes(3);
+        expect(gs.boardVersion).toBe(1);
+    });
+
+    it('keeps new cells visible above a blinded stack, including on the first paint', () => {
+        const { map } = mounted();
+        const gs = state(2);
+        gs.board[199][3].blind = 3;
+        update(map, gs, 180);
+        const { image } = map._build;
+        const alpha = (row) => image.data[((image.height - row) * 10 + 3) * 4 + 3];
+        expect([alpha(2), alpha(1)]).toEqual([255, 0]);
+    });
+
     it('draws the build one pixel per cell, framing the rows on screen, at its laid-out size', () => {
         const { map, canvas, ctx } = mounted();
         const gs = state(30);
