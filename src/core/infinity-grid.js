@@ -249,6 +249,10 @@ export function checkInfinityGameOver(gameState) {
         return false;
     }
 
+    // The lock can briefly fill the roof before the clearing rows and
+    // unsupported cells fall. A render during that wave must not end a run.
+    if (gameState.isProcessingPhysics) return false;
+
     // Game over condition 1: Hit the absolute top limit (row 0)
     const topRow = calculateTopRow(gameState);
     if (topRow <= 0) {

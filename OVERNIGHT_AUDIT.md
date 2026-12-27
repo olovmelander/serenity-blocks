@@ -1415,3 +1415,12 @@ Single Player +100, Infinity +100 and local +400 → all zero, and
 `node --single-threaded ../scratch/bot-review/duel.mjs` 100 duels +200 → zero.
 These counts are active pool references. Next check roof clears and
 cell conservation in Infinity.
+
+**04:44** Verified `ba18f2a`. P1 Infinity false game-over. With a
+1,000-row grid, rendering during the clear caused a loss even though
+the roof emptied. `node ../scratch/core-review/roof.mjs` with and without
+`--skip` now both clear one line, continue and spawn J. Defer the roof
+test while physics owns the grid. Both new render tests failed before,
+including the still-occupied control, then 380 passed with
+`taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{infinity-*,odyssey-infinity-*,odyssey-*loop*,local-multiplayer-*,piece-*,game-*,golden-rule-fixtures}.test.js`. Scoped lint clean. Next prevent rotations that
+lose cells beyond Infinity's roof and verify the AI pathfinders.
