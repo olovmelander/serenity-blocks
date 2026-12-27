@@ -1128,13 +1128,13 @@ export class FFAGameStateP2P {
             || generation === this._lastLobbyStartGeneration
         ) return;
         resetFfaInputEpoch(this);
-        const { inputAck } = msg.data;
+        const { inputFloor } = msg.data;
         if (msg.data.inProgress === true && !this.isSpectator
-            && Number.isSafeInteger(inputAck) && inputAck > 0 && inputAck < Number.MAX_SAFE_INTEGER) {
+            && Number.isSafeInteger(inputFloor) && inputFloor > 0 && inputFloor < Number.MAX_SAFE_INTEGER) {
             // A returning process starts at zero. Its first READY must cover
-            // the commands that this host already executed before the crash.
-            this.inputSequence = inputAck;
-            this._ffaInputGroupSequence = inputAck;
+            // the commands that this host accepted before the crash.
+            this.inputSequence = inputFloor;
+            this._ffaInputGroupSequence = inputFloor;
         }
         this.roundGeneration = generation;
         this._lastLobbyStartGeneration = generation;

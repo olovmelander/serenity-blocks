@@ -1314,3 +1314,15 @@ and new test lint clean. Seven passed via the 04:16 lab command with
 `live.test.js rejoin.test.js -t 'as-is|fresh P2'`. Default simulation
 only. Next try a fixed-step relaunch with buffered input and check lost
 rematches and spectators.
+
+**04:23** Verified `297057d`. P1 fixed60-v1 relaunch. Both new
+fixed-step tests failed, one from stale client ordinal continuity and
+another from a previously scheduled drop running between HELLO and READY.
+Fence through the last scheduled command, ignore incomplete packets from
+the retired producer and accept a new tick origin only after the old
+commands drain. SessionWire uses real fixed ticks here. A first comparison
+incorrectly sent a new drop during a captured one-tick hit stop. Advance
+the prediction to the host's frame before comparing the next input. All
+seven relaunch tests pass with 04:20's command and all 1,150 with 04:13's
+wider command. Typecheck, boundaries green, lint unchanged. Next repair
+lost results and round starts, including nonce changes during a rematch.

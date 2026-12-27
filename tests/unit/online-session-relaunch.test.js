@@ -6,6 +6,7 @@ import {
 import {
     buildSession, disposeSession, installSessionDom, joinSession, step,
 } from './helpers/session-wire.js';
+import { runFfaFixedTicks } from '../../src/core/multiplayer/ffa-fixed-tick-runner.js';
 import { routeFfaResync } from '../../src/core/multiplayer/ffa/resync-request-handler.js';
 
 let session = null;
@@ -115,4 +116,61 @@ describe('active player relaunch before disconnect detection', () => {
         expect(host.players.get('P2').gameState.score).toBe(100);
         expect(fresh.getLocalPlayer().gameState.score).toBe(100);
     });
+});
+
+function fixedFrame(game) {
+    runFfaFixedTicks(game, game.SIM_TICK_MS, performance.now(), Date.now());
+}
+
+function fixedDrop(host, peer, ordinal = 1) {
+    // The canonical loop tick restarts at one in a new process, while host time advances.
+    peer._activeFixedInputStamp = { simTick: host.simTick + 1, ordinal };
+    peer.sendInput('drop', { type: 'hard' });
+    peer._activeFixedInputStamp = null;
+    peer.flushInputBatch();
+    session.wire.drain();
+}
+
+it.each([false, true])('resumes fixed-step input with a buffered command = %s', async (buffered) => {
+    session = await buildSession(vi);
+    const { host, peers: [, original], wire } = session;
+    host._transitionSimulationClock('fixed60-v1');
+    host.startMatch(1630);
+    wire.drain();
+    await step(vi, wire, 6000);
+    expect(original._fixedTickEnabled).toBe(true);
+    clearInterval(host._sessionFrameTimer);
+    host.syncUnifiedLoopPlayers();
+    fixedDrop(host, original);
+    for (let i = 0; i < 10; i++) fixedFrame(host);
+    await step(vi, wire, 400);
+    expect(host.players.get('P2').lastInputSeq).toBe(1);
+    if (buffered) fixedDrop(host, original, 11);
+    const fresh = relaunch(host, original);
+    for (let i = 0; i < 10; i++) fixedFrame(host);
+    expect(host.players.get('P2').lastInputSeq).toBe(buffered ? 2 : 1);
+    await recover(host, fresh);
+    expect(fresh._fixedTickEnabled).toBe(true);
+    expect(fresh.resyncInputFrozen).toBe(false);
+    const player = host.players.get('P2');
+    const ack = player.lastInputSeq;
+    expect(fresh.inputSequence).toBe(ack);
+    expect(fresh.getLocalPlayer().isAlive).toBe(true);
+    const local = fresh.getLocalPlayer().gameState;
+    expect(local.score).toBe(player.gameState.score);
+    expect(local.piecesPlaced).toBe(player.gameState.piecesPlaced);
+    // A capture can land in the previous drop's hit stop. SessionWire has
+    // no automatic board loop, so tick the prediction to the same frame.
+    fresh.unifiedLoop.clearPlayers();
+    fresh.unifiedLoop.registerPlayer('P2', local, fresh.buildLocalPredictionCallbacks('P2'), null);
+    const lag = player.gameState.simFrame - local.simFrame;
+    for (let i = 0; i < lag; i++) fixedFrame(fresh);
+    expect(local.simFrame).toBe(player.gameState.simFrame);
+    host.syncUnifiedLoopPlayers();
+    const before = player.gameState.piecesPlaced;
+    fixedDrop(host, fresh);
+    for (let i = 0; i < 10; i++) fixedFrame(host);
+    expect(player.lastInputSeq).toBe(ack + 1);
+    expect(player.gameState.piecesPlaced).toBe(before + 1);
+    expect(player.gameState.score).toBe(fresh.getLocalPlayer().gameState.score);
 });

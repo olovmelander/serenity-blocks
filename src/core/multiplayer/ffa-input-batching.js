@@ -205,9 +205,19 @@ function validateFfaFixedInputProgress(game, steamId, fixedGroup) {
     if (!fixedGroup.valid || !fixedGroup.metrics) return fixedGroup;
     const { metrics } = fixedGroup;
     const progressByPeer = getHostProgress(game);
-    const previous = progressByPeer.get(steamId);
+    let previous = progressByPeer.get(steamId);
     if (metrics.roundGeneration !== Math.max(0, Math.floor(Number(game.roundGeneration) || 0))) {
         return { valid: false, reason: 'fixed_input_round' };
+    }
+
+    // A new process has its own fixed tick ordinal and group clock. Its
+    // first sequence still has to follow the last command from the old one.
+    if (previous?.producerRetired) {
+        if (game.players?.get?.(steamId)?.lastInputSeq < previous.lastSequence) {
+            return { valid: false, reason: 'fixed_input_progression', fatal: false };
+        }
+        progressByPeer.delete(steamId);
+        previous = null;
     }
 
     if (!previous) {
@@ -377,6 +387,21 @@ function trimReceivedInputPrefix(game, steamId, inputs, fixedTickEnabled) {
     if (!Number.isSafeInteger(baseline) || baseline < 0) return inputs;
     const firstUnseen = inputs.findIndex((input) => Number(input?.seq) > baseline);
     return firstUnseen < 0 ? [] : inputs.slice(firstUnseen);
+}
+
+/**
+ * An active seat has restarted its client. Retain all validated commands
+ * already in the jitter buffer. READY must cover those too, even if their
+ * ticks fall after HELLO. A partial or unscheduled group is uncommitted.
+ */
+export function retireFfaInputProducer(game, steamId) {
+    const applied = game.players?.get(steamId)?.lastInputSeq ?? 0;
+    hostGroupsByGame.get(game)?.delete(steamId);
+    hostPendingGroupsByGame.get(game)?.delete(steamId);
+    const previous = hostProgressByGame.get(game)?.get(steamId);
+    if (!game._fixedTickEnabled || !previous || previous.roundGeneration !== game.roundGeneration) return applied;
+    previous.producerRetired = true;
+    return Math.max(applied, previous.lastSequence);
 }
 
 /** Clear transport continuity when a peer identity leaves this game object. */

@@ -14,6 +14,7 @@ import {
     transitionFfaJoinState,
 } from './join-lifecycle.js';
 import { matchIsOn, welcomeBack } from './presence.js';
+import { retireFfaInputProducer } from '../ffa-input-batching.js';
 import { retireFfaPeerResync } from './resync-input-barrier-adapter.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
@@ -178,18 +179,18 @@ function noteJoinNonce(game, steamId, nonce) {
 }
 
 /**
- * Establish the round and acknowledged input floor before the first download.
+ * Establish the round and host input floor before the first download.
  * @param {any} game
  * @param {string} steamId
+ * @param {number} [inputFloor]
  */
-export function sendLiveMatchStart(game, steamId) {
-    const ack = game.players.get(steamId)?.lastInputSeq;
+export function sendLiveMatchStart(game, steamId, inputFloor = 0) {
     game.network.sendP2PMessage?.(steamId, MessageTypes.LOBBY_GAME_START, {
         sharedSeed: game.sharedSeed,
         config: game.matchConfig,
         inProgress: true,
         roundGeneration: game.roundGeneration,
-        ...(Number.isSafeInteger(ack) && ack > 0 ? { inputAck: ack } : {}),
+        ...(Number.isSafeInteger(inputFloor) && inputFloor > 0 ? { inputFloor } : {}),
     });
 }
 
@@ -217,7 +218,7 @@ export function serveRejoin(game, steamId) {
         retireFfaPeerResync(game, steamId, 'rejoin');
     }
     game.broadcastPlayerList();
-    if (live) sendLiveMatchStart(game, steamId);
+    if (live) sendLiveMatchStart(game, steamId, retireFfaInputProducer(game, steamId));
     routeFfaResync(game, steamId, 'rejoin');
     const cooldown = { again: false, timer: null };
     cooldown.timer = setTimeout(() => {
