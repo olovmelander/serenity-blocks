@@ -1677,3 +1677,14 @@ probe at +1,000, 0, −1 and −60,000 ms both devices and Cloud now keep
 Reduce flashing on, volume 0.2 and Right L with no echo write. Previous
 05:30 command 275 green, scoped lint unchanged. A legacy client can still
 compare timestamps. Next test for unreadable pending-edit metadata.
+
+**05:33** Verified `6457545`. P1 Steam Cloud restart after an unavailable
+local list of pending edits. One failed read let an empty list replace
+pending volume 0.2 and Right L, reverting both. Retry reads, merge new
+changes with recovered keys, report unresolved storage and defer preference
+sync only. Five red then green including another DAS change during failure,
+malformed and newer formats preserved, scores still syncing.
+`taskset -c 0,1 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=2` 806 passed, scoped lint unchanged. New edits made while
+storage stays blocked are still vulnerable across process exit. Next tackle
+independent reports of a short Survivor round losing results and simultaneous
+local FFA deaths, then resume save-before-registration and concurrent remaps.

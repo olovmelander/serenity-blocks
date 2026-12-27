@@ -378,6 +378,69 @@ describe('cross-device preference clocks', () => {
     });
 });
 
+describe('pending preference storage', () => {
+    const key = STEAM_STORAGE_KEYS.CLOUD_PENDING;
+    async function savedOffline() {
+        const a = createDevice({ settings: { musicVolume: 0.4, dasDelay: 99 } });
+        await a.sync();
+        a.state.settings.musicVolume = 0.2;
+        a.state.settings.keyBindings = { moveRight: 'l' };
+        a.storage.set(key, JSON.stringify({
+            version: 1,
+            files: {
+                'settings.json': { queuedAt: clock, edits: ['musicVolume'] },
+                'keybinds.json': { queuedAt: clock, edits: ['keyBindings'] },
+            },
+        }));
+        return a;
+    }
+
+    it('merges edits made during a disk outage with the recovered list before adopting preferences', async () => {
+        const a = await savedOffline();
+        const previous = a.storage.get(key);
+        const read = a.storage.get.bind(a.storage);
+        const blocked = vi.spyOn(a.storage, 'get').mockImplementation((name) => {
+            if (name === key) throw new Error('disk busy');
+            return read(name);
+        });
+        a.restart();
+        a.listen();
+        a.edit({ dasDelay: 121 });
+        await a.sync();
+        await a.flush();
+        expect(read(key)).toBe(previous);
+        expect(a.manager.cloudIssue).toMatch(/pending/i);
+        expect(cloudDoc('settings.json').settings.musicVolume).toBe(0.4);
+        expect(a.state.settings.musicVolume).toBe(0.2);
+
+        blocked.mockRestore();
+        await a.sync();
+        expect(a.manager.cloudIssue).toBeNull();
+        expect(cloudDoc('settings.json').settings).toMatchObject({ musicVolume: 0.2, dasDelay: 121 });
+        expect(cloudDoc('keybinds.json').keyBindings.moveRight).toBe('l');
+        expect(JSON.parse(a.storage.get(key)).files).toEqual({});
+    });
+
+    it.each([
+        '{',
+        '{"version":2,"files":{}}',
+        '{"schemaVersion":2,"files":{}}',
+        '{"version":1,"files":{"settings.json":{"edits":"musicVolume"}}}',
+    ])('keeps unreadable edit metadata %s and syncs scores', async (raw) => {
+        const a = await savedOffline();
+        a.storage.set(key, raw);
+        a.restart();
+        a.state.scores.push({ score: 234, timestamp: clock });
+        await a.manager.queueUpload('highscores.json');
+        await a.sync();
+        expect(a.storage.get(key)).toBe(raw);
+        expect(a.state.settings.musicVolume).toBe(0.2);
+        expect(cloudDoc('settings.json').settings.musicVolume).toBe(0.4);
+        expect(cloudDoc('highscores.json').highScores[0].score).toBe(234);
+        expect(a.manager.cloudIssue).toMatch(/pending/i);
+    });
+});
+
 describe('preferences while Steam Cloud is switched off', () => {
     it('retains an unpublished index when cloud storage is turned off just before quit', async () => {
         const a = createDevice();

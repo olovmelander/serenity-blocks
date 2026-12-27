@@ -99,6 +99,9 @@ const safeParse = (raw) => {
 };
 
 const isRecord = (value) => value && typeof value === 'object' && !Array.isArray(value);
+const validPendingEntry = (entry) => isRecord(entry)
+    && (entry.edits === undefined
+        || (Array.isArray(entry.edits) && entry.edits.every((key) => typeof key === 'string')));
 const validPreferences = (fileName, doc) => {
     if (!isRecord(doc) || (doc.version !== undefined && doc.version !== 1)
         || (doc.schemaVersion !== undefined && doc.schemaVersion !== 1)) return false;
@@ -214,6 +217,7 @@ export class SteamCloudSyncManager {
         this.rebuiltManifestSource = undefined;
         this.reconciledFiles = new Set();
         this.preferenceCopies = new Map();
+        this.pendingLoaded = false;
         this._loadPending();
         if (steamService.records) {
             steamService.records.manager = this.highScoreManager;
@@ -701,7 +705,7 @@ export class SteamCloudSyncManager {
     async _adoptCloudUnderLocalEdits(fileName, cloudEntry) {
         if (this.backgroundSyncStopped || !this.settingsManager) return;
         // Defer both adoption and publication while the local profile is unreadable.
-        if (this.settingsManager.ensureStorageReady?.() === false) return;
+        if (!this._loadPending() || this.settingsManager.ensureStorageReady?.() === false) return;
         const response = await steamService.cloudRead(fileName);
         if (this.backgroundSyncStopped) return;
         const absent = response?.data == null && !cloudEntry
@@ -789,7 +793,7 @@ export class SteamCloudSyncManager {
     _mayUpload(fileName) {
         if (this._usesGenerations() && (!this.recovered || !this.recoveryReadDone)) return false;
         return !WHOLE_DOCUMENTS.has(fileName)
-            || (!this.settingsManager?.storageReadBlocked && this.reconciledFiles.has(fileName));
+            || (this.pendingLoaded && !this.settingsManager?.storageReadBlocked && this.reconciledFiles.has(fileName));
     }
 
     _noteLocalEdits(fileName, dirtyKeys, cloudKeys) {
@@ -1660,26 +1664,45 @@ export class SteamCloudSyncManager {
     }
 
     _loadPending() {
+        if (this.pendingLoaded) return true;
+        const warning = 'Steam Cloud settings pending. Saved changes could not be read.';
         try {
-            const stored = safeParse(localStorage.getItem(STEAM_STORAGE_KEYS.CLOUD_PENDING));
-            if (!isRecord(stored?.files)) return;
+            const raw = localStorage.getItem(STEAM_STORAGE_KEYS.CLOUD_PENDING);
+            const stored = raw == null ? { files: {} } : safeParse(raw);
+            if (!isRecord(stored?.files)
+                || (stored.version !== undefined && stored.version !== 1)
+                || (stored.schemaVersion !== undefined && stored.schemaVersion !== 1)
+                || !Object.values(stored.files).every(validPendingEntry)) {
+                throw new Error('Unsupported pending upload list');
+            }
             const known = new Set(Object.values(CLOUD_FILES));
             Object.entries(stored.files).forEach(([fileName, entry]) => {
-                if (!known.has(fileName) || fileName === CLOUD_FILES.MANIFEST || !isRecord(entry)) return;
-                this.pendingUploads.set(fileName, {
-                    queuedAt: Number.isFinite(entry.queuedAt) ? entry.queuedAt : this.now(),
-                });
-                if (Array.isArray(entry.edits) && entry.edits.length > 0) {
-                    this.localEdits.set(fileName, new Set(entry.edits.filter((key) => typeof key === 'string')));
+                if (!known.has(fileName) || fileName === CLOUD_FILES.MANIFEST) return;
+                // Edits can arrive while a failed disk read waits for a retry.
+                // Preserve their timestamps and revisions when the disk recovers.
+                if (!this.pendingUploads.has(fileName) && !this.uploadingEntries.has(fileName)) {
+                    this.pendingUploads.set(fileName, {
+                        queuedAt: Number.isFinite(entry.queuedAt) ? entry.queuedAt : this.now(),
+                    });
+                }
+                if (entry.edits?.length) {
+                    const edits = this.localEdits.get(fileName) || new Set();
+                    entry.edits.forEach((key) => edits.add(key));
+                    this.localEdits.set(fileName, edits);
                 }
             });
-        } catch (err) {
-            // Unreadable storage: start with nothing pending.
+            this.pendingLoaded = true;
+            if (this.cloudIssue === warning) this.cloudIssue = null;
+            return true;
+        } catch {
+            this.cloudIssue = warning;
+            return false;
         }
     }
 
     /** Uploads not yet acknowledged survive a restart; the next session's sync sends them. */
     _savePending() {
+        if (!this._loadPending()) return;
         const files = {};
         new Map([...this.uploadingEntries, ...this.pendingUploads]).forEach((entry, fileName) => {
             files[fileName] = { queuedAt: entry.queuedAt, edits: [...(this.localEdits.get(fileName) || [])] };
