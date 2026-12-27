@@ -41,6 +41,62 @@ afterEach(() => {
 
 const rosterOf = (state) => Array.from(state.players.keys()).sort();
 
+describe('a loading stall during the opening countdown', () => {
+    const exits = [];
+
+    beforeEach(async () => {
+        exits.length = 0;
+        unsubscribes.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.KICKED, (event) => exits.push(event)));
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        session.host.startMatch(517564);
+        session.wire.drain();
+        expect(session.host._matchStarting).toBe(true);
+        expect(session.peers[0]._matchStarting).toBe(true);
+        // The real pages blocked in WebGL startup for 37 seconds. Both
+        // clocks advance, but the event loop cannot deliver any traffic.
+        const now = performance.now.bind(performance);
+        vi.spyOn(performance, 'now').mockImplementation(() => now() + 37000);
+        vi.setSystemTime(Date.now() + 37000);
+    });
+
+    it('sends fresh heartbeats and pings before inferring either player left', async () => {
+        const { host, peers: [peer], wire } = session;
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(wire.count(MessageTypes.NET_HEARTBEAT)).toBeGreaterThan(0);
+        expect(wire.count(MessageTypes.NET_PING)).toBeGreaterThan(0);
+        expect(rosterOf(host)).toEqual(['H0', 'P1']);
+        expect(exits).toEqual([]);
+        wire.drain();
+        await step(vi, wire, 6000);
+        expect(exits).toEqual([]);
+        for (const game of [host, peer]) {
+            expect(rosterOf(game)).toEqual(['H0', 'P1']);
+            expect(game.gamePhase).toBe('playing');
+            expect(game.network.hostSteamId).toBe('H0');
+            expect(game.loopRunning).toBe(true);
+        }
+    });
+
+    it('still expires a lost connection on both sides within three seconds of resuming', async () => {
+        const { host, wire } = session;
+        wire.blackhole('P1');
+        await step(vi, wire, 1000);
+        expect(rosterOf(host)).toEqual(['H0', 'P1']);
+        expect(exits).toEqual([]);
+        await step(vi, wire, 2000);
+        expect(rosterOf(host)).toEqual(['H0']);
+        expect(exits).toContainEqual(expect.objectContaining({ reason: 'host_left', hostGone: 'timeout' }));
+    });
+
+    it('never postpones an explicit departure while the countdown recovers', async () => {
+        const { host, peers: [peer], wire } = session;
+        await step(vi, wire, 1000);
+        peer.network.leaveLobby();
+        wire.drain();
+        expect(rosterOf(host)).toEqual(['H0']);
+    });
+});
+
 describe('departures in the waiting room', () => {
     it('a peer who leaves is gone from every roster at once', async () => {
         session = await buildSession(vi);

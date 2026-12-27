@@ -6,7 +6,7 @@
  * The host is authoritative (validates all moves, broadcasts state).
  */
 
-import { sessionTimeMs } from '../network/session-time.js';
+import { createMatchLoadGrace, sessionTimeMs } from '../network/session-time.js';
 import { replaceActivePiece, retirePieceOwner } from '../active-piece.js';
 import { MessageTypes } from '../network/message-types.js';
 import {
@@ -1954,17 +1954,15 @@ export class FFAGameStateP2P {
         }
     }
 
-    /**
-     * The session pulse, on every side, from construction to cleanup (ffa/presence.js):
-     * the host's beat and departure check, a peer's ping. Restarting it is harmless.
-     */
+    /** Restart the session pulse for host presence checks and peer pings (ffa/presence.js). */
     startHeartbeatLoop() {
         this.stopHeartbeatLoop();
+        const loading = createMatchLoadGrace(this);
         this.heartbeatInterval = setInterval(() => {
             if (joinLifecycle.isJoinDownloadActive(this.joinState)) {
                 expireInboundDownload(this._createResyncContext());
             }
-            pulseFfaSession(this, Date.now());
+            pulseFfaSession(this, Date.now(), loading());
         }, SESSION_PULSE_MS);
     }
 

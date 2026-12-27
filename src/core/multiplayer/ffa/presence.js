@@ -103,8 +103,9 @@ export function lobbyStatus(game) {
  * looks for departures; a peer pings the host (which answers, for the round trip).
  * @param {Record<string, any>} game
  * @param {number} now
+ * @param {boolean} [loading] Local countdown stalled. Keep sending during recovery.
  */
-export function pulseFfaSession(game, now) {
+export function pulseFfaSession(game, now, loading = false) {
     const { network } = game;
     if (game._disposed || !network) return;
     if (game.isHost) {
@@ -112,7 +113,7 @@ export function pulseFfaSession(game, now) {
         const elapsed = sessionTimeMs();
         retrySessionWelcomes(game, elapsed);
         game.hostMigration?.repeatContactReply?.(elapsed);
-        noteSilentPeers(game, now);
+        if (!loading) noteSilentPeers(game, now);
     } else if (network.hostSteamId && network.sessionProtocolVersion) {
         // A quiet player or watcher may send nothing except these pings.
         // After two missed replies use the reliable lane for one pulse.

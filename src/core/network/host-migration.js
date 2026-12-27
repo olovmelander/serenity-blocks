@@ -21,7 +21,7 @@
  * had already fired, and the candidate claimed once: survivors hung or split.
  */
 
-import { sessionTimeMs } from './session-time.js';
+import { createMatchLoadGrace, sessionTimeMs } from './session-time.js';
 import { MessageTypes } from './message-types.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 
@@ -81,7 +81,10 @@ export class HostMigration {
     startMonitoring() {
         if (this.gameState.isHost) return;
         this.stopMonitoring();
-        this.monitorInterval = setInterval(() => this.check(Date.now()), MONITOR_EVERY_MS);
+        const loading = createMatchLoadGrace(this.gameState);
+        this.monitorInterval = setInterval(() => {
+            if (!loading()) this.check(Date.now());
+        }, MONITOR_EVERY_MS);
     }
 
     stopMonitoring() {
