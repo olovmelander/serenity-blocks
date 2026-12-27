@@ -15,6 +15,7 @@ import {
     noteCopyClear,
     sanitizePeerCascadeSummary,
 } from '../../src/core/multiplayer/ffa/attack-request.js';
+import { rememberFirstWave } from '../../src/core/multiplayer/ffa/interrupted-clear.js';
 import { calculateGarbage } from '../../src/core/garbage.js';
 import { COLS, ROWS, HIDDEN_ROWS } from '../../src/core/constants.js';
 
@@ -153,6 +154,32 @@ describe('consumeAttackRequestToken', () => {
 });
 
 describe('handleFfaAttackRequest', () => {
+    it.each([
+        [2, 1, 2, true],
+        [2, 2, 1, true],
+        [2, 1, 1, false],
+        [2, 2, 2, false],
+        [2, 1, 3, false],
+    ])('checks older claims of %i lines in %i waves against %i first lines', (depth, complexity, first, immediate) => {
+        const game = makeHost();
+        const { gameState } = game.players.get('PEER');
+        Object.assign(gameState, {
+            piecesPlaced: 5,
+            isProcessingPhysics: true,
+            comboState: { lockFootprint: [{ x: 3, y: 20 }] },
+            boardGrid: Array.from({ length: MAX_ROWS }, () => Array(COLS).fill(null)),
+        });
+        rememberFirstWave(gameState, first);
+        const report = request(physicsSummary({ depth, complexity }), { placement: 5 });
+        expect(handleFfaAttackRequest(game, report)).toBe(true);
+        expect(handleFfaAttackRequest(game, report)).toBe(false);
+        expect(game.attackRouter.routeAttack).toHaveBeenCalledTimes(immediate ? 1 : 0);
+        const lines = immediate ? depth : first;
+        noteCopyClear(game, 'PEER', physicsSummary({ totalLines: lines, depth: lines }));
+        expect(game.attackRouter.routeAttack).toHaveBeenCalledTimes(lines > 1 ? 1 : 0);
+        expect(game._attackLedgers.get('PEER')).toMatchObject({ cleared: lines, claimed: lines });
+    });
+
     it('keeps a confirmed perfect clear even if incoming garbage has since filled the board', () => {
         const game = makeHost();
         const player = game.players.get('PEER');

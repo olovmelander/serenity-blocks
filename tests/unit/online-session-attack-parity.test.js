@@ -67,6 +67,39 @@ describe('online attack parity with independent production loops', () => {
         expect(seat._lastReportedClear.placement).toBe(5);
     });
 
+    it.each([10, 11])('checks a predicted double after a missed move on piece %i', async (placement) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1630);
+        const seat = host.players.get('P1');
+        const local = peer.getLocalPlayer().gameState;
+        const moves = [8, 8, 6, 2, 0, 8, 5, 1, 6, 4, 4];
+        await dropSequence([peer], moves.slice(0, placement - 1), 240);
+        // One lateral move exists only on the host. Suppress corrections
+        // until both boards have locked the same L at column zero.
+        wire.dropOutgoing = host.localPlayerId;
+        host._applyInputToPlayer('P1', 'move', { direction: -1 }, host.buildRemotePlayerCallbacks('P1'));
+        await dropSequence([peer], moves.slice(placement - 1), 240);
+        dropAtColumn(peer, 0);
+        await vi.advanceTimersByTimeAsync(660);
+        expect(local).toMatchObject({ piecesPlaced: 13, lines: 2 });
+        wire.dropOutgoing = null;
+        wire.drain();
+        expect(seat.gameState).toMatchObject({ piecesPlaced: 12, lines: 1, isProcessingPhysics: true });
+        expect(seat.attacksSent).toBe(0);
+        await advance(1600);
+        // The shifted O prevents the second wave. A shifted Z still
+        // produces it, and its one garbage row must arrive exactly once.
+        const lines = placement === 10 ? 1 : 2;
+        expect(seat.gameState.lines).toBe(lines);
+        expect(local.lines).toBe(lines);
+        expect(seat.attacksSent).toBe(lines - 1);
+        expect(wire.count(MessageTypes.GAME_GARBAGE_SENT)).toBe(lines - 1);
+        expect(host.getLocalPlayer().garbageQueue.getTotalLines()).toBe(lines - 1);
+        expect(host._attackLedgers.get('P1')).toMatchObject({ cleared: lines, claimed: lines });
+        expect(seat._lastReportedClear.placement).toBe(12);
+    });
+
     it.each([false, true])('credits the second cascade wave when an early report misses it (%s)', async (missed) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer], wire } = session;

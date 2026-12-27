@@ -115,7 +115,7 @@ import {
     insertLocalGarbagePrediction, insertPendingGarbage as insertPendingGarbageFor, predictLocalCounter,
 } from './ffa/garbage-insert.js';
 import {
-    fenceInterruptedSpawns, insertAtSpawn, rememberFirstWave, resumeInterruptedClear,
+    fenceInterruptedSpawns, insertAtSpawn, predictedWaveDigest, rememberFirstWave, resumeInterruptedClear,
 } from './ffa/interrupted-clear.js';
 import { adoptOpponentStream, promoteOpponentBoard, promoteSeat } from './ffa/promotion.js';
 import { clearEmptiesBoard, serializeBoardGrid } from './ffa/board-helpers.js';
@@ -2952,10 +2952,11 @@ export class FFAGameStateP2P {
     */
     sendGarbageAttack(cascadeSummary) {
         if (!this.isHost) {
-            // Peers send attack info to host
+            const board = this.getLocalPlayer()?.gameState;
             this.network.sendP2PMessage(this.network.hostSteamId, MessageTypes.GAME_ATTACK_REQUEST, {
                 cascadeSummary,
-                placement: this.getLocalPlayer()?.gameState?.piecesPlaced,
+                placement: board?.piecesPlaced,
+                waveDigest: predictedWaveDigest(board, cascadeSummary),
                 roundGeneration: this.roundGeneration, // host drops requests from a finished round
                 timestamp: Date.now(),
             });
@@ -3178,16 +3179,14 @@ export class FFAGameStateP2P {
             // is an opponent to SOME peer (the host included), so broadcast for all and
             // let each peer skip its own clear. Carries rows + cascadeCount (this is the
             // only callback that has BOTH). Grid-FREE + reliable (GAME_LINES_CLEAR is in
-            // HOST_AUTHORITATIVE_MESSAGE_TYPES). On peers this is a no-op (gated by isHost),
-            // so a peer's own local-prediction clear never broadcasts.
+            // HOST_AUTHORITATIVE_MESSAGE_TYPES). Peers remember only their own first wave.
             onLineClear: (linesCleared, holeColumns, waveHoleMasks, fullLines, cascadeCount) => {
-                if (!this.isHost) return;
                 const player = getPlayer();
                 if (!player) return;
-                if (cascadeCount === 1 && steamId !== this.localPlayerId) {
-                    rememberFirstWave(player.gameState, linesCleared);
+                if (cascadeCount === 1 && (this.isHost ? !isLocal() : isLocal())) {
+                    rememberFirstWave(player.gameState, linesCleared, !this.isHost);
                 }
-                if (!this._opponentClearEvents) return;
+                if (!this.isHost || !this._opponentClearEvents) return;
                 const rows = Array.isArray(fullLines) ? fullLines.slice() : [];
                 if (rows.length === 0) return;
                 player._clearSeq = (player._clearSeq || 0) + 1;

@@ -4,16 +4,22 @@ import { captureBlindSnapshot, restoreBlindSnapshot } from '../../blind.js';
 import { cloneBoardGrid } from '../../board.js';
 import { findConnectedComponents } from '../../cascade-helpers.js';
 import { resolveCascade } from '../../cascade-resolver.js';
+import { computeBoardDigest } from '../../demo/demo-state.js';
 import { restoreBoardState } from '../../game.js';
 
 // Each lock owns a new combo object. Keep just its immutable first wave while
 // the displayed grid is flashing, collapsing or already showing the next wave.
 const origins = new WeakMap();
+const predictedDigests = new WeakMap();
 
-/** @param {any} board @param {number} count */
-export function rememberFirstWave(board, count) {
+/** @param {any} board @param {number} count @param {boolean} [prediction] */
+export function rememberFirstWave(board, count, prediction = false) {
     if (!board?.isProcessingPhysics || board.currentPiece || !board.comboState) return;
     const { comboState } = board;
+    if (prediction) {
+        predictedDigests.set(comboState, computeBoardDigest(board.boardGrid));
+        return;
+    }
     origins.set(comboState, {
         grid: cloneBoardGrid(board.boardGrid),
         blind: captureBlindSnapshot(board),
@@ -29,6 +35,26 @@ export function rememberFirstWave(board, count) {
         sourcePiece: comboState.sourcePiece,
         sequence: comboState.sequence,
     });
+}
+
+/** @param {any} board @param {any} summary */
+export function predictedWaveDigest(board, summary) {
+    // Singles already await confirmation, so spend no wire bytes on them.
+    if (summary?.depth > 1 || summary?.sendForPerfectClear) return predictedDigests.get(board?.comboState);
+    return undefined;
+}
+
+/**
+ * A mismatch can delay a report until the host finishes, never authorize one.
+ * Older peers omit the hint. Even then the first wave can contradict a claim.
+ * @param {any} combo @param {{depth:number, complexity:number}} summary @param {unknown} digest
+ */
+export function conflictsWithFirstWave(combo, summary, digest) {
+    const origin = origins.get(combo);
+    if (!origin) return false;
+    if (summary.depth < origin.firstLines || (summary.complexity === 1 && summary.depth !== origin.firstLines)
+        || (summary.complexity > 1 && summary.depth === origin.firstLines)) return true;
+    return digest !== undefined && digest !== computeBoardDigest(origin.grid);
 }
 
 /** @param {any} player @param {number} round */

@@ -27,6 +27,7 @@ import {
 } from '../../constants.js';
 import { bitsToColumns, calculateGarbage } from '../../garbage.js';
 import { inputPlacement, MAX_PLACEMENT_LEAD } from './input-defer.js';
+import { conflictsWithFirstWave } from './interrupted-clear.js';
 
 /** Burst a peer may send at once (a reliable channel can batch after a stall). */
 export const ATTACK_REQUEST_BUCKET_CAPACITY = 24;
@@ -36,9 +37,9 @@ export const ATTACK_LINES_AHEAD = 8;
 export const ATTACK_REQUEST_TICKS_PER_TOKEN = 4;
 
 const MAX_COLOR_LENGTH = 32;
-// Each lock owns a new combo object. An ordinary single sends no rows,
-// so it can wait for the host's remaining waves at no cost to delivery.
-const earlySingles = new WeakMap();
+// A pending report belongs to one lock. A new combo, life or round must
+// never complete a previous prediction.
+const earlyReports = new WeakMap();
 /** CSS colour characters only — no quotes, semicolons, braces or angle brackets. */
 const SAFE_COLOR = /^[#a-zA-Z0-9(),.%\s-]+$/;
 
@@ -215,14 +216,14 @@ export function noteCopyClear(game, steamId, summary) {
     if (!placement || placement <= reportedPlacement(player, game.roundGeneration)) return;
 
     const combo = player.gameState.comboState;
-    const single = earlySingles.get(combo);
-    if (single && single.placement === placement && single.round === game.roundGeneration
-        && single.life === player._respawnSeq && game.isHost && !game._disposed && game.gamePhase === 'playing'
+    const report = earlyReports.get(combo);
+    if (report && report.placement === placement && report.round === game.roundGeneration
+        && report.life === player._respawnSeq && game.isHost && !game._disposed && game.gamePhase === 'playing'
         && player.isAlive && !player.awaitingSpawn && !player.isDisconnected) {
-        earlySingles.delete(combo);
+        earlyReports.delete(combo);
         markReported(player, game.roundGeneration, placement);
-        // The report has already been charged for the first line.
-        ledger.claimed += lines - 1;
+        // Replace the provisional charge with the host's actual result.
+        ledger.claimed += lines - report.depth;
         if (lines > 1 || summary.sendForPerfectClear) game.attackRouter.routeAttack(steamId, summary);
         return;
     }
@@ -403,7 +404,7 @@ export function handleFfaAttackRequest(game, msg) {
         || (current !== null && placement > current + MAX_PLACEMENT_LEAD))) return reject('invalid_placement');
     const combo = board?.comboState;
     if (placement && (reportedPlacement(attacker, game.roundGeneration) >= placement
-        || earlySingles.get(combo)?.placement === placement)) return reject('duplicate_clear');
+        || earlyReports.get(combo)?.placement === placement)) return reject('duplicate_clear');
     // A move may have missed gravity lock on the host. A later spawn
     // proves that lock finished. When a batch and its report drain in
     // one turn we can also be between physics and the spawn microtask.
@@ -430,9 +431,13 @@ export function handleFfaAttackRequest(game, msg) {
         attackerSteamId,
         cascadeSummary: sanitized.summary,
     });
+    const { summary } = sanitized;
     if (placement && placement === board?.piecesPlaced && board.isProcessingPhysics && !board.currentPiece
-        && combo?.lockFootprint?.length && sanitized.summary.depth === 1 && !sanitized.summary.sendForPerfectClear) {
-        earlySingles.set(combo, { placement, round: game.roundGeneration, life: attacker._respawnSeq });
+        && combo?.lockFootprint?.length && ((summary.depth === 1 && !summary.sendForPerfectClear)
+            || conflictsWithFirstWave(combo, summary, data.waveDigest))) {
+        earlyReports.set(combo, {
+            placement, round: game.roundGeneration, life: attacker._respawnSeq, depth: summary.depth,
+        });
         return true;
     }
     if (placement) markReported(attacker, game.roundGeneration, placement);
