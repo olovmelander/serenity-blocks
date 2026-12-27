@@ -2,6 +2,7 @@
 
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { MessageTypes } from '../../network/message-types.js';
+import { sessionTimeMs } from '../../network/session-time.js';
 import {
     capPeerText, MAX_CHAT_CHARS, MAX_NAME_CHARS, peerColor,
 } from '../../network/peer-text.js';
@@ -37,10 +38,10 @@ function takeChatToken(game, steamId, now) {
  * and relays it to everyone else; every side keeps it in the history and shows it.
  * @param {Record<string, any>} game
  * @param {{from?: string, data?: Record<string, any>}} msg
- * @param {number} [now]
+ * @param {number} [now] Local elapsed time for the sender's allowance.
  * @returns {boolean} whether the message was taken
  */
-export function handleFfaChat(game, msg, now = Date.now()) {
+export function handleFfaChat(game, msg, now = sessionTimeMs()) {
     const data = msg?.data || {};
     const message = capPeerText(data.message ?? data.text, MAX_CHAT_CHARS);
     if (!message) return false;
@@ -49,7 +50,7 @@ export function handleFfaChat(game, msg, now = Date.now()) {
         steamId: data.steamId,
         playerName: capPeerText(data.playerName, MAX_NAME_CHARS) || 'Player',
         color: peerColor(data.color) ?? undefined,
-        timestamp: Number.isFinite(data.timestamp) ? data.timestamp : now,
+        timestamp: Number.isFinite(data.timestamp) ? data.timestamp : Date.now(),
     };
     if (game.isHost) {
         const rosterPlayer = game.players?.get(msg.from);

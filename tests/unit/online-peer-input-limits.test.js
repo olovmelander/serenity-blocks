@@ -105,6 +105,24 @@ describe('chat relay', () => {
         expect(excluded).toBe('P1');
     });
 
+    it.each([-3600000, 3600000])('refills chat after a %i ms wall correction without changing dates', (jump) => {
+        vi.useFakeTimers();
+        try {
+            const game = hostGame();
+            const say = () => handleFfaChat(game, { from: 'P1', data: { message: 'hi' } });
+            for (let i = 0; i < CHAT_BURST; i += 1) expect(say()).toBe(true);
+            vi.setSystemTime(Date.now() + jump);
+            vi.advanceTimersByTime(CHAT_REFILL_MS - 1);
+            expect(say()).toBe(false);
+            vi.advanceTimersByTime(1);
+            expect(say()).toBe(true);
+            expect(game.chatHistory.at(-1).timestamp).toBe(Date.now());
+            expect(say()).toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('rate-limits a sender, and refuses strangers and empty messages', () => {
         const game = hostGame();
         const say = (at) => handleFfaChat(game, { from: 'P1', data: { message: 'hi' } }, at);
