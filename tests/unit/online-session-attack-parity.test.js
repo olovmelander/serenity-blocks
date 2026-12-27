@@ -67,6 +67,40 @@ describe('online attack parity with independent production loops', () => {
         expect(seat._lastReportedClear.placement).toBe(5);
     });
 
+    it.each([-1, 0, 1])('keeps consecutive clears separate with a host offset of %i', async (offset) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 6170);
+        const seat = host.players.get('P1');
+        const local = peer.getLocalPlayer().gameState;
+        await dropSequence([peer], [0, 2, 2, 5, 8], 208);
+        if (offset) {
+            wire.dropOutgoing = host.localPlayerId;
+            host._applyInputToPlayer('P1', 'move', { direction: offset }, host.buildRemotePlayerCallbacks('P1'));
+        }
+        await dropSequence([peer], [4], 208);
+        // The peer finishes a single and a double before the host even
+        // sees their inputs. Moving the Z changes which rows fill.
+        dropAtColumn(peer, 7);
+        await vi.advanceTimersByTimeAsync(480);
+        dropAtColumn(peer, 0);
+        await vi.advanceTimersByTimeAsync(660);
+        expect(local).toMatchObject({ piecesPlaced: 9, lines: 3 });
+        wire.dropOutgoing = null;
+        wire.drain();
+        expect(seat.gameState.piecesPlaced).toBe(7);
+        expect(seat.attacksSent).toBe(0);
+        await advance(1960);
+        const lines = { '-1': 1, 0: 3, 1: 0 }[offset];
+        expect(seat.gameState).toMatchObject({ piecesPlaced: 9, lines });
+        expect(local.lines).toBe(lines);
+        expect(seat.attacksSent).toBe(offset ? 0 : 1);
+        expect(wire.count(MessageTypes.GAME_GARBAGE_SENT)).toBe(offset ? 0 : 1);
+        expect(host.getLocalPlayer().garbageQueue.getTotalLines()).toBe(offset ? 0 : 1);
+        expect(host._attackLedgers.get('P1')).toMatchObject({ cleared: lines, claimed: lines });
+        expect(seat._lastReportedClear?.placement || 0).toBe([7, 8, 0][offset + 1]);
+    });
+
     it.each([10, 11])('checks a predicted double after a missed move on piece %i', async (placement) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer], wire } = session;

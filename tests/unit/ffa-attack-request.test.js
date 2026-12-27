@@ -155,6 +155,39 @@ describe('consumeAttackRequestToken', () => {
 
 describe('handleFfaAttackRequest', () => {
     it.each([
+        ['same life', () => {}, 1],
+        ['new board', (p) => { p.gameState = { ...p.gameState }; }, 0],
+        ['respawn', (p) => { p._respawnSeq = 2; }, 0],
+        ['disconnect', (p) => { p.isDisconnected = true; }, 0],
+        ['migration', (_, game) => { game.isHost = false; }, 0],
+        ['results', (_, game) => { game.gamePhase = 'finished'; }, 0],
+        ['new round', (_, game) => { game.roundGeneration++; }, 0],
+    ])('holds future reports until a matching lock in the same game (%s)', (_, interrupt, sent) => {
+        const game = makeHost();
+        const player = game.players.get('PEER');
+        Object.assign(player.gameState, { piecesPlaced: 3, currentPiece: { type: 'I' } });
+        for (const placement of [6, 3, 5]) {
+            const report = request(physicsSummary(), { placement });
+            expect(handleFfaAttackRequest(game, report)).toBe(true);
+            expect(handleFfaAttackRequest(game, report)).toBe(false);
+        }
+        expect(player._lastReportedClear).toBeFalsy();
+        expect(game._attackLedgers.get('PEER').claimed).toBe(0);
+        expect(game.attackRouter.routeAttack).not.toHaveBeenCalled();
+        interrupt(player, game);
+        // Only piece 5 actually cleared. Do not spend the reported quad.
+        player.gameState.piecesPlaced = 5;
+        const actual = physicsSummary({ totalLines: 2, depth: 2 });
+        noteCopyClear(game, 'PEER', actual);
+        expect(game.attackRouter.routeAttack).toHaveBeenCalledTimes(sent);
+        expect(game._attackLedgers.get('PEER').claimed).toBe(2 * sent);
+        if (sent) {
+            expect(game.attackRouter.routeAttack).toHaveBeenCalledWith('PEER', actual);
+            expect(handleFfaAttackRequest(game, request(actual, { placement: 5 }))).toBe(false);
+        }
+    });
+
+    it.each([
         [2, 1, 2, true],
         [2, 2, 1, true],
         [2, 1, 1, false],

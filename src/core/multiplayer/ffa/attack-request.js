@@ -27,7 +27,7 @@ import {
 } from '../../constants.js';
 import { bitsToColumns, calculateGarbage } from '../../garbage.js';
 import { inputPlacement, MAX_PLACEMENT_LEAD } from './input-defer.js';
-import { conflictsWithFirstWave } from './interrupted-clear.js';
+import { conflictsWithFirstWave, matchesQueuedWave } from './interrupted-clear.js';
 
 /** Burst a peer may send at once (a reliable channel can batch after a stall). */
 export const ATTACK_REQUEST_BUCKET_CAPACITY = 24;
@@ -37,8 +37,8 @@ export const ATTACK_LINES_AHEAD = 8;
 export const ATTACK_REQUEST_TICKS_PER_TOKEN = 4;
 
 const MAX_COLOR_LENGTH = 32;
-// A pending report belongs to one lock. A new combo, life or round must
-// never complete a previous prediction.
+// Several consecutive drops and reports may drain in the same turn.
+// Keep only the placement window, never the received payload or grid.
 const earlyReports = new WeakMap();
 /** CSS colour characters only — no quotes, semicolons, braces or angle brackets. */
 const SAFE_COLOR = /^[#a-zA-Z0-9(),.%\s-]+$/;
@@ -199,6 +199,33 @@ function attackLedger(game, steamId) {
     return ledger;
 }
 
+/** @param {any} player @param {number} round @param {number} placement */
+function pendingReport(player, round, placement) {
+    const board = player.gameState;
+    const report = earlyReports.get(board)?.get(placement);
+    if (!report || report.round !== round || report.life !== player._respawnSeq
+        || (report.combo && report.combo !== board.comboState)) return undefined;
+    return report;
+}
+
+/** @param {any} player @param {number} round @param {number} placement @param {number} depth */
+function awaitLock(player, round, placement, depth) {
+    const board = player.gameState;
+    let reports = earlyReports.get(board);
+    if (!reports) {
+        reports = new Map();
+        earlyReports.set(board, reports);
+    }
+    for (const key of reports.keys()) {
+        if (key < board.piecesPlaced || !pendingReport(player, round, key)) reports.delete(key);
+    }
+    // Future reports reserve no lines. An active wave has already been
+    // charged and belongs only to the combo that was running at receipt.
+    reports.set(placement, {
+        round, life: player._respawnSeq, depth, combo: depth ? board.comboState : null,
+    });
+}
+
 /**
  * Host: the host's copy of a peer's board cleared lines (its own cascade summary, which
  * the peer's report is checked against).
@@ -215,12 +242,10 @@ export function noteCopyClear(game, steamId, summary) {
     const placement = player?.gameState?.piecesPlaced;
     if (!placement || placement <= reportedPlacement(player, game.roundGeneration)) return;
 
-    const combo = player.gameState.comboState;
-    const report = earlyReports.get(combo);
-    if (report && report.placement === placement && report.round === game.roundGeneration
-        && report.life === player._respawnSeq && game.isHost && !game._disposed && game.gamePhase === 'playing'
+    const report = pendingReport(player, game.roundGeneration, placement);
+    if (report && game.isHost && !game._disposed && game.gamePhase === 'playing'
         && player.isAlive && !player.awaitingSpawn && !player.isDisconnected) {
-        earlyReports.delete(combo);
+        earlyReports.get(player.gameState).delete(placement);
         markReported(player, game.roundGeneration, placement);
         // Replace the provisional charge with the host's actual result.
         ledger.claimed += lines - report.depth;
@@ -403,7 +428,7 @@ export function handleFfaAttackRequest(game, msg) {
         || (current !== null && placement > current + MAX_PLACEMENT_LEAD))) return reject('invalid_placement');
     const combo = board?.comboState;
     if (placement && (reportedPlacement(attacker, game.roundGeneration) >= placement
-        || earlyReports.get(combo)?.placement === placement)) return reject('duplicate_clear');
+        || pendingReport(attacker, game.roundGeneration, placement))) return reject('duplicate_clear');
     // A move may have missed gravity lock on the host. A later spawn
     // proves that lock finished. When a batch and its report drain in
     // one turn we can also be between physics and the spawn microtask.
@@ -426,20 +451,26 @@ export function handleFfaAttackRequest(game, msg) {
         return reject('rate_limited');
     }
 
-    // Only accepted reports spend the line allowance. A throttled retry
-    // must not make the next real clear appear implausible after refill.
-    attackLedger(game, attackerSteamId).claimed += sanitized.summary.totalLines;
     game._recordNetEvent?.('attack_request', {
         attackerSteamId,
         cascadeSummary: sanitized.summary,
     });
     const { summary } = sanitized;
+    // A report for a later piece must not retire the current cascade or
+    // pay out for a lock the host may never make. A current, piece-less
+    // summary can also represent an immediate pass or counter.
+    if (placement && current !== null && (placement > board.piecesPlaced
+        || (placement === board.piecesPlaced && board.currentPiece && summary.sourcePiece))
+        && (attacker.garbageQueue?.entries?.length || !matchesQueuedWave(board, data, summary.sourcePiece))) {
+        awaitLock(attacker, game.roundGeneration, placement, 0);
+        return true;
+    }
+    // Only accepted reports spend the line allowance, after rate checks.
+    attackLedger(game, attackerSteamId).claimed += summary.totalLines;
     if (placement && placement === board?.piecesPlaced && board.isProcessingPhysics && !board.currentPiece
         && combo?.lockFootprint?.length && ((summary.depth === 1 && !summary.sendForPerfectClear)
             || conflictsWithFirstWave(combo, summary, data.waveDigest))) {
-        earlyReports.set(combo, {
-            placement, round: game.roundGeneration, life: attacker._respawnSeq, depth: summary.depth,
-        });
+        awaitLock(attacker, game.roundGeneration, placement, summary.depth);
         return true;
     }
     if (placement) markReported(attacker, game.roundGeneration, placement);

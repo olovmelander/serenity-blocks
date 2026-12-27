@@ -45,6 +45,30 @@ export function predictedWaveDigest(board, summary) {
 }
 
 /**
+ * A queued hard drop can already have arrived between an empty lock and
+ * its spawn microtask. Preserve immediate delivery only if adding the four
+ * reported cells to this settled grid reproduces the predicted first wave.
+ * The digest is an extra consistency check, never a substitute for validation.
+ * @param {any} board @param {any} data @param {string|null} piece
+ */
+export function matchesQueuedWave(board, data, piece) {
+    if (!board.isProcessingPhysics || !board._deferredHardDrop || board.comboState?.depth !== 0
+        || board.comboState.lockFootprint?.length !== 0 || data.placement !== board.piecesPlaced + 1
+        || !piece || piece !== board.nextPieces?.[0] || typeof data.waveDigest !== 'string') return false;
+    const cells = data.cascadeSummary.lockFootprint;
+    if (!Array.isArray(cells) || cells.length !== 4) return false;
+    const grid = board.boardGrid.slice();
+    for (const cell of cells) {
+        if (!Number.isInteger(cell?.x) || !Number.isInteger(cell?.y)) return false;
+        const { x, y } = cell;
+        if (grid[y]?.[x] !== null) return false;
+        if (grid[y] === board.boardGrid[y]) grid[y] = grid[y].slice();
+        grid[y][x] = { type: piece };
+    }
+    return computeBoardDigest(grid) === data.waveDigest;
+}
+
+/**
  * A mismatch can delay a report until the host finishes, never authorize one.
  * Older peers omit the hint. Even then the first wave can contradict a claim.
  * @param {any} combo @param {{depth:number, complexity:number}} summary @param {unknown} digest
