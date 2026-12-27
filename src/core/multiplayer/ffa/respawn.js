@@ -59,6 +59,7 @@ const MAX_ID_CHARS = 128;
  *   roundGeneration: number,
  *   snapshotSeq: number,
  *   pieces: PieceStream|null,
+ *   totals: ReturnType<typeof lifetimeTotals>,
  * }} RespawnEvent
  */
 
@@ -126,6 +127,30 @@ function ensurePieceStream(game, gameState) {
 }
 
 /**
+ * Only the totals that survive a new life. Capture before spawning, since
+ * dealing the first piece advances both the placement and shape counters.
+ * @param {Record<string, any>|null|undefined} value
+ */
+function lifetimeTotals(value) {
+    if (!value || typeof value !== 'object') return null;
+    const {
+        score, lines, piecesPlaced, garbageAttackSequence, pieceCounts, lineClearCounts,
+    } = value;
+    if (![score, lines, piecesPlaced, garbageAttackSequence].every((n) => isCount(n))
+        || ![...PIECE_KEYS].every((key) => isCount(pieceCounts?.[key]))
+        || ![1, 2, 3, 4].every((n) => isCount(lineClearCounts?.[n]))) return null;
+    return {
+        score,
+        lines,
+        piecesPlaced,
+        garbageAttackSequence,
+        pieceCounts: Object.fromEntries([...PIECE_KEYS].map((key) => [key, pieceCounts[key]])),
+        lineClearCounts: Object.fromEntries(Object.entries(lineClearCounts)
+            .filter(([key, count]) => /^[1-9]\d?$/.test(key) && isCount(count))),
+    };
+}
+
+/**
  * A respawn event from the wire, or null.
  * @param {unknown} data
  * @returns {RespawnEvent|null}
@@ -143,6 +168,7 @@ export function readRespawnEvent(data) {
         roundGeneration: /** @type {number} */ (raw.roundGeneration),
         snapshotSeq: /** @type {number} */ (raw.snapshotSeq),
         pieces: readPieceStream(raw.pieces),
+        totals: lifetimeTotals(raw.totals),
     };
 }
 
@@ -252,6 +278,7 @@ export function performFfaRespawn(game, steamId) {
     ensurePieceStream(game, gameState);
     respawnVersusBoard(gameState, game.matchConfig);
     const pieces = capturePieceStream(gameState);
+    const totals = lifetimeTotals(gameState);
     returnToPlay(player);
     const respawnSeq = (Number(player._respawnSeq) || 0) + 1;
     player._respawnSeq = respawnSeq;
@@ -264,6 +291,7 @@ export function performFfaRespawn(game, steamId) {
         roundGeneration: game.roundGeneration,
         snapshotSeq: Number(game.snapshotSeq) || 0,
         pieces,
+        totals,
     };
     game._recordNetEvent?.('respawn', {
         steamId, respawnSeq, snapshotSeq: event.snapshotSeq, roundGeneration: event.roundGeneration,
@@ -332,6 +360,9 @@ export function handleFfaPlayerRespawn(game, msg) {
 
     const { gameState } = player;
     respawnVersusBoard(gameState, game.matchConfig);
+    // A local prediction just before KO may be a full placement ahead.
+    // Rebase before accepting input, even if fresh snapshots are lost.
+    if (event.totals) Object.assign(gameState, event.totals);
     if (event.pieces) adoptPieceStream(gameState, event.pieces);
     returnToPlay(player);
     player._respawnSeq = event.respawnSeq;
@@ -340,6 +371,8 @@ export function handleFfaPlayerRespawn(game, msg) {
     if (player.steamId === game.localPlayerId) {
         // Nothing from the last life carries over: consumed garbage, the board hold, held keys.
         game._peerConsumedBursts?.clear?.();
+        game._peerBoardHistory?.clear();
+        game._desyncCount = 0;
         game._localBoardHoldCount = 0;
         game._lastLocalLockTime = 0;
         game.localInputHooks?.reset?.();

@@ -34,7 +34,8 @@
 // Build 13 can award a second result after losing an electable majority.
 // Build 14 expects a second peer report when incoming garbage completes rows.
 // Build 15 loses partial level progress when Survivor restarts the board.
-export const MATCH_COMPATIBILITY = 16;
+// Build 16 can carry a predicted extra placement and attack sequence through a KO.
+export const MATCH_COMPATIBILITY = 17;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

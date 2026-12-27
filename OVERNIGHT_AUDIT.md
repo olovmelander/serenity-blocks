@@ -1736,3 +1736,17 @@ The original handshake expectation failed on the required extra start
 notice. Split identical and new process cases and assert both exact packet
 orders. 05:37 multiplayer command 1,237 passed, typecheck and scoped lint
 green. Next fix respawn lifetime counts after a predicted last drop.
+
+**05:44** Verified `90abcf4`. P1 peer ahead by one predicted placement
+when a KO overtook a drop. The placement-specific history from c50882f
+could then miss every comparison. Red with seed 720, fixed link, KO
+32 ms after drop and 200 ms without fresh snapshots. Green late and
+on-time, plus the natural case 15 Wi-Fi replay. At 59,995 ms both copies
+now agree on 81 pieces, 17,590 points and 30 lines (peer had 82, 17,915,
+31). Send pre-deal lifetime totals including the garbage sequence in the
+reliable respawn, import valid fields only and clear previous-life history.
+Compatibility 17 and updated rule pin, since placement and attack order
+must agree. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/ffa-respawn.test.js tests/unit/match-compatibility.test.js` 24 green after the expected failed
+pin and regression at 50 vs 0. 05:37 command 1,239 passed, typecheck and
+scoped lint green. Next prevent local late credit, simultaneous FFA outcome
+and mixed synchronous / asynchronous roof deaths deciding a match twice.
