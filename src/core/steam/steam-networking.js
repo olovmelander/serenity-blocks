@@ -1041,7 +1041,11 @@ export class SteamNetworking {
             : new Set(Array.isArray(options.skipPeers) ? options.skipPeers : []);
 
         this.connectedPeers.forEach((peerInfo, steamId) => {
-            if (skipPeers.has(steamId) || !this.acceptedProtocolPeers.has(steamId)) return;
+            // A throttled delta still refers to the previous keyframe. It
+            // must not follow its replacement or interrupt a resync download.
+            const skip = skipPeers.has(steamId) || !this.acceptedProtocolPeers.has(steamId);
+            if (isKeyframe || skip) this._cancelQueuedSnapshot(steamId);
+            if (skip) return;
             if (isBinary) {
                 if (isKeyframe) this.packetStats.keyframesSent += 1;
                 else this.packetStats.deltasSent += 1;
@@ -1399,14 +1403,17 @@ export class SteamNetworking {
         this.undecodableDeltaRuns.delete(fromSteamId);
     }
 
+    _cancelQueuedSnapshot(steamId) {
+        const state = this.outgoingSnapshotState.get(steamId);
+        if (!state) return;
+        if (state.timer != null) clearTimeout(state.timer);
+        state.pending = null;
+        state.timer = null;
+    }
+
     /** Drop a queued delta and make the next broadcast a reliable full keyframe. */
     forceNextSnapshotKeyframe(steamId) {
-        const state = this.outgoingSnapshotState.get(steamId);
-        if (state?.timer) clearTimeout(state.timer);
-        if (state) {
-            state.pending = null;
-            state.timer = null;
-        }
+        this._cancelQueuedSnapshot(steamId);
         this.lastKeyframeSnapshot = null;
         this.lastFullSnapshotAt = 0;
     }
