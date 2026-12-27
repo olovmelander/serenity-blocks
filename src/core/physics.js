@@ -5,7 +5,7 @@
  */
 
 import {
-    COLS, ROWS, HIDDEN_ROWS, LEVEL_SPEEDS, COLORS,
+    COLS, ROWS, HIDDEN_ROWS, LEVEL_SPEEDS,
 } from './constants.js';
 import {
     cloneBoardGrid, rebuildBoardGridFromPieces, markBoardDirty,
@@ -25,12 +25,6 @@ export {
 };
 
 const PHYSICS_DEBUG = false;
-const physicsLog = (...args) => {
-    if (PHYSICS_DEBUG) console.log(...args);
-};
-const physicsWarn = (...args) => {
-    if (PHYSICS_DEBUG) console.warn(...args);
-};
 
 const perfNow = typeof performance !== 'undefined' && performance?.now
     ? () => performance.now()
@@ -316,14 +310,6 @@ export function calculateCascadeHoleColumns(placementGrid, fullLines) {
         return [Math.floor(COLS / 2)];
     }
 
-    const highestClearedLine = Math.min(...fullLines);
-    const lowestClearedLine = Math.max(...fullLines);
-
-    physicsLog('[calculateCascadeHoleColumns] ========================================');
-    physicsLog(
-        `[calculateCascadeHoleColumns] moved-array method: Analyzing cleared lines [${fullLines.join(', ')}]`,
-    );
-
     // Scan the moved array to find which columns had blocks that moved
     // We'll aggregate across all cleared lines to get the hole pattern
     const movedColumns = new Set();
@@ -338,33 +324,10 @@ export function calculateCascadeHoleColumns(placementGrid, fullLines) {
         }
     });
 
-    // Visualize the moved array for debugging
-    physicsLog(
-        '[calculateCascadeHoleColumns] Moved array visualization (. = not moved, X = moved):',
-    );
-    physicsLog(`  Columns:     ${Array.from({ length: COLS }, (_, i) => i).join('')}`);
-    fullLines.slice(0, 4).forEach((y) => {
-        if (placementGrid[y]) {
-            const viz = Array.from({ length: COLS }, (_, x) => (placementGrid[y][x] ? 'X' : '.')).join(
-                '',
-            );
-            physicsLog(`  Row Y=${String(y).padStart(2)}: ${viz}`);
-        }
-    });
-
     const holeColumns = Array.from(movedColumns).sort((a, b) => a - b);
 
-    if (holeColumns.length === 0) {
-        // Fallback if no movement tracked (shouldn't happen)
-        const mid = Math.floor(COLS / 2);
-        physicsWarn(
-            `[calculateCascadeHoleColumns] WARNING: No moved columns found, using fallback [${mid}]`,
-        );
-        return [mid];
-    }
-
-    physicsLog(`[calculateCascadeHoleColumns] Moved columns (holes): [${holeColumns.join(', ')}]`);
-    physicsLog('[calculateCascadeHoleColumns] ========================================');
+    if (PHYSICS_DEBUG) console.debug('[Physics] Cascade fallback', { fullLines, holeColumns });
+    if (holeColumns.length === 0) return [Math.floor(COLS / 2)];
     return holeColumns;
 }
 
@@ -402,86 +365,6 @@ function calculateHoleColumnsFromBoardDelta(preGravityBoard, currentBoard, fullL
 }
 
 /**
- * Build per-row hole masks for a cascade wave.
- * Returns both the per-row masks and the merged
- * column set that older callbacks expect.
- *
- * @param {Array<number>} fullLines - Y coordinates of lines being cleared
- * @param {Object} options
- * @param {number} options.cascadeCount - Current cascade index (1 = manual clear)
- * @param {Array<Array<boolean>>} options.placementGrid - Movement tracking array
- * @param {Array<Array<boolean>>} options.preGravityBoard - Snapshot before gravity (boolean)
- * @param {Array<Array<Object|null>>} options.currentBoard - Board prior to clearing (object/null)
- * @param {Array<number>} options.manualHoleColumns - Fallback manual hole columns
- * @returns {{rowMasks: Array<Array<number>>, mergedColumns: Array<number>}}
- */
-function buildHoleMaskRows(
-    fullLines,
-    {
-        cascadeCount, placementGrid, preGravityBoard, currentBoard, manualHoleColumns,
-    },
-) {
-    const fallback = manualHoleColumns && manualHoleColumns.length > 0
-        ? manualHoleColumns
-        : [Math.floor(COLS / 2)];
-
-    const rowMasks = [];
-
-    fullLines.forEach((y) => {
-        let columns = [];
-
-        if (cascadeCount === 1) {
-            if (placementGrid && placementGrid[y]) {
-                for (let x = 0; x < COLS; x++) {
-                    if (placementGrid[y][x]) {
-                        columns.push(x);
-                    }
-                }
-            }
-        } else {
-            if (preGravityBoard && preGravityBoard[y] && currentBoard && currentBoard[y]) {
-                for (let x = 0; x < COLS; x++) {
-                    const wasFilled = preGravityBoard[y][x];
-                    const isFilled = currentBoard[y][x] !== null;
-                    if (!wasFilled && isFilled) {
-                        columns.push(x);
-                    }
-                }
-            }
-
-            if (columns.length === 0 && placementGrid && placementGrid[y]) {
-                for (let x = 0; x < COLS; x++) {
-                    if (placementGrid[y][x]) {
-                        columns.push(x);
-                    }
-                }
-            }
-        }
-
-        if (columns.length === 0) {
-            columns = [...fallback];
-        }
-
-        const unique = Array.from(new Set(columns)).sort((a, b) => a - b);
-        rowMasks.push(unique);
-    });
-
-    const mergedSet = new Set();
-    rowMasks.forEach((mask) => {
-        mask.forEach((col) => mergedSet.add(col));
-    });
-
-    if (mergedSet.size === 0) {
-        fallback.forEach((col) => mergedSet.add(col));
-    }
-
-    return {
-        rowMasks,
-        mergedColumns: Array.from(mergedSet).sort((a, b) => a - b),
-    };
-}
-
-/**
  * Reset moved array tracking for the next gravity phase
  * @param {Array<Array<boolean>>} placementGrid - Movement tracking array to clear
  */
@@ -491,50 +374,6 @@ function resetMovedArray(placementGrid) {
         placementGrid[y].fill(false);
     }
 }
-
-/**
- * Helper function to find contiguous regions in an array of column indices
- * @param {Array<number>} columns - Sorted array of column indices
- * @returns {Array<Array<number>>} Array of contiguous regions
- */
-function findContiguousRegions(columns) {
-    if (columns.length === 0) return [];
-
-    const regions = [];
-    let currentRegion = [columns[0]];
-
-    for (let i = 1; i < columns.length; i++) {
-        if (columns[i] === columns[i - 1] + 1) {
-            // Contiguous - add to current region
-            currentRegion.push(columns[i]);
-        } else {
-            // Gap found - start new region
-            regions.push(currentRegion);
-            currentRegion = [columns[i]];
-        }
-    }
-    regions.push(currentRegion);
-
-    return regions;
-}
-
-/**
- * Helper function to get the contiguous span from min to max of an array of columns
- * @param {Array<number>} columns - Array of column indices
- * @returns {Array<number>} Contiguous span from min to max
- */
-function getContiguousSpan(columns) {
-    if (columns.length === 0) return [];
-    const min = Math.min(...columns);
-    const max = Math.max(...columns);
-    const span = [];
-    for (let x = min; x <= max; x++) {
-        span.push(x);
-    }
-    return span;
-}
-
-/* moved to cascade-helpers.js: removeClearedLines */
 
 /**
  * Main physics processing loop
@@ -597,9 +436,6 @@ export async function processPhysicsLegacy(gameState, callbacks) {
                 placementGrid[floorY][floorX] = true;
             }
         });
-        physicsLog(
-            `[Physics] Initial moved[][] tracking: ${comboState.lockFootprint.length} cells marked from placed piece`,
-        );
     }
 
     let preGravityBoard = null;
@@ -629,23 +465,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
         const waveHoleMasks = [];
         const waveHoleColumns = new Set();
 
-        physicsLog(
-            `[Physics] ===== Cascade ${cascadeCount}: Processing ${fullLines.length} cleared lines =====`,
-        );
-        physicsLog('[Physics] Moved[][] array state before line clear:');
-        fullLines.slice(0, Math.min(4, fullLines.length)).forEach((y) => {
-            const movedCols = [];
-            for (let x = 0; x < COLS; x++) {
-                if (placementGrid[y] && placementGrid[y][x]) {
-                    movedCols.push(x);
-                }
-            }
-            physicsLog(
-                `[Physics]   Row ${y}: moved columns = [${movedCols.join(', ')}]${movedCols.length === 0 ? ' (NONE - will use fallback)' : ''}`,
-            );
-        });
-
-        fullLines.forEach((y, localIndex) => {
+        for (const y of fullLines) {
             // Read moved[][] for this row to determine hole pattern
             const mask = Array(COLS).fill(false);
 
@@ -659,7 +479,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
 
             // Fallback if no moved cells found (shouldn't happen in correct implementation)
             if (!mask.some((value) => value)) {
-                physicsWarn(`[Physics]   WARNING: Row ${y} has no moved[] markers, using fallback`);
+                if (PHYSICS_DEBUG) console.warn('[Physics] No movement recorded on row', y);
                 let fallbackColumns = [];
 
                 if (cascadeCount === 1 && manualHoleColumns.length > 0) {
@@ -691,27 +511,18 @@ export async function processPhysicsLegacy(gameState, callbacks) {
 
             holeMaskMatrix.push(mask.slice());
             waveHoleMasks.push(mask.slice());
-        });
+        }
 
         depth += fullLines.length;
         complexity += 1;
 
         const holeColumns = Array.from(waveHoleColumns).sort((a, b) => a - b);
 
-        physicsLog(`[Physics] Cascade ${cascadeCount} result: ${fullLines.length} lines cleared`);
-        physicsLog('[Physics] Hole masks (TRUE = hole in garbage):');
-        waveHoleMasks.forEach((mask, index) => {
-            const holeCols = [];
-            const solidCols = [];
-            mask.forEach((flag, x) => {
-                if (flag) holeCols.push(x);
-                else solidCols.push(x);
+        if (PHYSICS_DEBUG) {
+            console.debug('[Physics] Cascade', {
+                cascadeCount, fullLines, holeColumns, waveHoleMasks,
             });
-            physicsLog(
-                `[Physics]   Line ${index + 1}/${waveHoleMasks.length}: holes=[${holeCols.join(', ')}], solid=[${solidCols.join(', ')}]`,
-            );
-        });
-        physicsLog(`[Physics] Merged hole columns: [${holeColumns.join(', ')}]`);
+        }
 
         // --- Line Clear Animation and Scoring ---
         linesClearedThisTurn += fullLines.length;
@@ -791,7 +602,6 @@ export async function processPhysicsLegacy(gameState, callbacks) {
 
         // Clear moved[][] AFTER reading hole positions
         // This prepares it to track which cells fall during gravity
-        physicsLog('[Physics] Clearing moved[][] array for gravity tracking');
         resetMovedArray(placementGrid);
 
         // --- Line-clear flash (clear rhythm — see LINE_CLEAR_FLASH_BEATS) ---
@@ -861,7 +671,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
             perfectClearBonus = Math.round(perfectClearBonus * gameState.comboMultiplier);
         }
         gameState.score += perfectClearBonus;
-        physicsLog(`[Physics] Clean canvas bonus: +${perfectClearBonus} points (depth=${depth})`);
+        if (PHYSICS_DEBUG) console.debug('[Physics] Clean canvas bonus', { depth, perfectClearBonus });
         if (callbacks.onScoreAdd) callbacks.onScoreAdd(perfectClearBonus);
         if (callbacks.onPerfectClear) callbacks.onPerfectClear(depth, perfectClearBonus);
     }
