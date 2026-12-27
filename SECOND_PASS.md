@@ -1885,3 +1885,54 @@ unaltered tree still running. All candidates below are isolated under
 Next finish isolated browser and multiplayer gates, keep source unchanged
 until suite2E ends, then integrate stableSfx, liveTile, partialSong,
 retrySong and the verified HUD changes as individual commits.
+
+**18:32 CET** — 38ef6af verified, last code cb814f4. Stable source
+and empty index at check. suite2E, wireView/Back and the isolated
+preloadMix production build are in progress. No code copied to Git yet.
+
+- Against controlsA the first accepted-snapshot patch in liveTile passed
+  2,414 tests in 159 files. Added two tests for a smaller accepted repair
+  sequence after a host or epoch change. Both initially showed 100 rather
+  than the new score 200. Scoped comparisons in liveTile2 fixed both,
+  then corrected four ESLint formatting findings in liveTile3. 2,416
+  tests passed, architecture fitness and lint delta clean.
+  `bash fixture.sh raceTile2 liveTile2 && export QA_CPU=0 && bash race.sh raceTile2 && cd raceTile2/soak && bash partition.sh game && V2=1 bash run.sh epoch.test.js && bash red.sh`
+  passed 17 attack offsets, 20 partition cases, 84 migration checks and
+  17 regressions. Independent simulated endpoints, no live Steam.
+- The inverse packet order is also **P1**. A real lock on H0 reached
+  both clients, then an earlier transfer rewound four cells to zero.
+  liveBack on top of liveTile3 retains one accepted live state and
+  reapplies a later playing snapshot only in the same round and tenure
+  after exact restoration. Five extra tests including authority changes.
+  2,421 passed, fitness and lint delta clean. `npm run typecheck && npm run check:boundaries`
+  passed (2,734 modules). Separately watchRecover reproduced a stopped
+  RAF after a transient throw and lost pixels on restored stationary
+  canvases. 178 related tests passed on the isolated patch. This does
+  not establish the cause of the earlier staticF 7 s timeout.
+- retrySong passed 396 checks and no new lint. In dev slowPadB and
+  offlinePadB each went from one entry to 63 (one owned) after opening
+  Music. Two requests each, one expected timeout error in slow and
+  two expected resource/fetch errors in offline, no other errors.
+  A different failure occurs under CPU pressure. With
+  `CPUS=2 BUILT=1 W=800 H=480 Q=Minimal SCALE=0.5 THEME=forest DRIVER_STALL=5400 bash game-browser/run.sh ../earlyPad catalog driverPadA 5178`
+  Chromium finished the local download in 26.2 ms, then the JS handler
+  ran 9,108 ms after fetch and the timeout fired 5 ms later during the
+  body read. Single-track fallback. PRELOAD=1 injection brought the
+  same 63 entries through a 9,318 ms startup long task with just one
+  request and no errors. Verify actual relative preload in preloadMix.
+- portraitTrialC fit all 17 sizes but failed the page-error assertion
+  on the catalog timeout. portraitTrialD passed 18 sizes including
+  895×432, 160 px of stats scrolling at 568×320, 129 s on SwiftShader
+  CPUs 0,4 with no errors. Inspected new screenshots. Trial E tightened
+  vertical gaps for Blocks and Lines, extended assertions, and already
+  logged the catalog error at one CPU. Check the final build in isolation.
+- Rebuilt 237-file standalone kit4, SHA256 checks and shell syntax OK.
+  Linked to liveBack. From controls-verify `node --single-threaded cycle.mjs ../current fixed 160`
+  and variable each passed with zero remaining listeners. stall.mjs
+  reported 0/108 keyboard vs pad mismatches each solo, local and online.
+
+Next integrate after suite2E. Order stableSfx, liveTile3, liveBack,
+watchRecover, partialSong (apply its delta only), retrySong, preload
+and compact HUD once their production and focused checks pass. Keep
+each fix separate. Check wire totals, rerun paired frame comparisons
+when idle CPUs are available and continue opponent timing work.
