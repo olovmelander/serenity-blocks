@@ -732,3 +732,18 @@ and confirmed leave wins separately. Tests use loopback and emulated P2P
 ingress. Partitions outlasting the recovery window, round boundaries and
 live Steam remain risks. Next broader network suite and delayed placement
 reports during host loss.
+
+**02:42** Verified `a115f22`, broader online/network regression
+`taskset -c 0,1 npm test -- --maxWorkers=2 tests/unit/ffa- tests/unit/online- tests/unit/steam-networking tests/unit/snapshot- tests/unit/network- tests/unit/frag-tracker tests/unit/versus- tests/unit/match-compatibility tests/unit/golden-rule-fixtures tests/unit/steam-p2p-packet-codec tests/unit/repository-review-fixes tests/unit/binary- tests/unit/garbage- tests/unit/host-migration tests/unit/multiplayer- tests/unit/net- tests/unit/protocol-` 1,574/1,574. P1 simultaneous
+clears. Two seed-1630 doubles interrupted 20ms in used to insert 16
+occupied garbage cells one piece early on a restored board, force a
+download and award a hit against the departed host. Preserve the last
+attack sequence at the interrupted spawn on each side. Let the usual
+counter rule apply, carry later rows forward, and exclude the retired
+target on recovery. Match compatibility 8 with corresponding source digest.
+Four red cases plus a full-counter control now pass in `taskset -c 0,1 npx vitest run tests/unit/{online-session*,ffa-*,*garbage*,match-compatibility,versus-*,golden-rule-fixtures}.test.js --maxWorkers=2`
+(790). No forced download, 2 rows waiting per participant (0 on full
+counter), 20 occupied cells after one further drop, no unearned frags.
+Typecheck clean. Baseline lint lacked the new clear helper, reran against
+d4215d7 with equal counts. External reports/migration/potato probes now
+18/25 vs 14/25. Next delayed placement reports after a settled frame.

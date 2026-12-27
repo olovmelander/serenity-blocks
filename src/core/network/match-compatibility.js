@@ -25,7 +25,8 @@
 // Build 4 lacks recovery for an election during a line clear.
 // Build 5 cannot witness an election before changing authority.
 // Build 6 cannot reconcile a timeout election with a still-live original.
-export const MATCH_COMPATIBILITY = 7;
+// Build 7 can insert simultaneous attacks on the interrupted placement.
+export const MATCH_COMPATIBILITY = 8;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

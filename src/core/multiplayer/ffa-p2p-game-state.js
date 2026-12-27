@@ -106,7 +106,9 @@ import { garbageBurstKey, cancelIncomingLines } from './ffa/garbage-helpers.js';
 import {
     insertLocalGarbagePrediction, insertPendingGarbage as insertPendingGarbageFor, predictLocalCounter,
 } from './ffa/garbage-insert.js';
-import { rememberFirstWave, resumeInterruptedClear } from './ffa/interrupted-clear.js';
+import {
+    fenceInterruptedSpawns, insertAtSpawn, rememberFirstWave, resumeInterruptedClear,
+} from './ffa/interrupted-clear.js';
 import { adoptOpponentStream, promoteOpponentBoard, promoteSeat } from './ffa/promotion.js';
 import { clearEmptiesBoard, serializeBoardGrid } from './ffa/board-helpers.js';
 import {
@@ -2764,6 +2766,7 @@ export class FFAGameStateP2P {
 
     onHostAuthorityChanged({ previousHostId, newHostId, source }) {
         if (previousHostId === newHostId) return false;
+        if (previousHostId && source !== 'partition_recovered') fenceInterruptedSpawns(this);
         resyncInputBarrier.cancelResyncInputBarriers(this, 'host_changed');
         const retired = resetInboundResyncState(this);
         if (previousHostId) {
@@ -3371,7 +3374,7 @@ export class FFAGameStateP2P {
             }
 
             // Insert local garbage prediction on piece lock
-            this._insertLocalGarbagePrediction(steamId);
+            insertAtSpawn(this, player);
 
             // Check if garbage insertion caused game over
             if (gameState.isGameOver) {
@@ -3417,7 +3420,7 @@ export class FFAGameStateP2P {
 
         // CRITICAL: Insert garbage BEFORE spawning new piece
         // This ensures garbage appears on the board at the same time the meter goes down
-        this.insertPendingGarbage(steamId);
+        insertAtSpawn(this, player);
 
         // Check if garbage insertion caused top-out
         if (gameState.isGameOver) {
@@ -3670,7 +3673,7 @@ export class FFAGameStateP2P {
             promoteSeat(player, this.roundGeneration);
             if (steamId !== this.localPlayerId) promoteOpponentBoard(player.gameState);
         });
-        this.players.forEach((player) => resumeInterruptedClear(this, player));
+        this.players.forEach((player) => resumeInterruptedClear(this, player, previousHostId));
 
         this.syncUnifiedLoopPlayers();
         if (this.gamePhase === 'playing') {

@@ -73,13 +73,53 @@ function resolveTurn(turn, state) {
     });
 }
 
+// When several clears overlap a handoff, the successor resolves them in
+// one call. Rows from those attacks belong to the following lock, even on
+// clients that are still animating the previous clear.
+const spawnCuts = new WeakMap();
+
+/** @param {any} game */
+export function fenceInterruptedSpawns(game) {
+    game.players?.forEach((/** @type {any} */ player) => {
+        const clear = player._interruptedClear;
+        if (!clear || clear.round !== game.roundGeneration || player._seatLife !== player._respawnSeq
+            || clear.placement !== player.gameState?.piecesPlaced || player.gameState.currentPiece) return;
+        spawnCuts.set(player.gameState, {
+            round: clear.round,
+            placement: clear.placement,
+            life: player._respawnSeq,
+            attackSeq: game._attackSeq || 0,
+        });
+    });
+}
+
+/** @param {any} game @param {any} player */
+export function insertAtSpawn(game, player) {
+    const { gameState, garbageQueue, steamId } = player;
+    const cut = spawnCuts.get(gameState);
+    const insert = game.isHost ? game.insertPendingGarbage : game._insertLocalGarbagePrediction;
+    if (!cut) return insert.call(game, steamId);
+    spawnCuts.delete(gameState);
+    if (cut.round !== game.roundGeneration || cut.placement !== gameState.piecesPlaced
+        || cut.life !== player._respawnSeq) return insert.call(game, steamId);
+    const index = garbageQueue.entries.findIndex((/** @type {any} */ entry) => entry.attackSeq > cut.attackSeq);
+    if (index < 0) return insert.call(game, steamId);
+    const later = garbageQueue.entries.splice(index);
+    try {
+        return insert.call(game, steamId);
+    } finally {
+        garbageQueue.enqueue(later);
+    }
+}
+
 /**
  * Called once, with every seat already promoted. Finish the lost authority's
  * remote physics before accepting input. A local prediction already ran it.
  * @param {any} game
  * @param {any} player
+ * @param {string} previousHostId
  */
-export function resumeInterruptedClear(game, player) {
+export function resumeInterruptedClear(game, player, previousHostId) {
     if (game.gamePhase !== 'playing' || !player.isAlive || player.awaitingSpawn || player.isDisconnected) return;
     const { gameState: board, steamId, _interruptedClear: pending } = player;
     if (!pending || pending.round !== game.roundGeneration || board.isGameOver
@@ -123,13 +163,13 @@ export function resumeInterruptedClear(game, player) {
             try {
                 garbageQueue.entries = pending.entries.map((entry) => ({ ...entry }));
                 player.crowdStamps = pending.crowdStamps;
-                game.attackRouter.routeAttack(steamId, result.garbageSummary);
+                game.attackRouter.routeAttack(steamId, result.garbageSummary, previousHostId);
             } finally {
                 garbageQueue.entries = entries;
                 player.crowdStamps = crowdStamps;
             }
         } else {
-            game.attackRouter.routeAttack(steamId, result.garbageSummary);
+            game.attackRouter.routeAttack(steamId, result.garbageSummary, previousHostId);
         }
     }
     if (!local) game._spawnNextPieceForPlayer(steamId);

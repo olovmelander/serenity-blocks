@@ -8,6 +8,7 @@ import {
 import {
     buildSession, disposeSession, installSessionDom, step,
 } from './helpers/session-wire.js';
+import { MessageTypes } from '../../src/core/network/message-types.js';
 import { HOST_GONE_MS } from '../../src/core/network/host-migration.js';
 
 let session;
@@ -49,7 +50,7 @@ async function broadcast(authority, delay = 400) {
     wire.drain();
 }
 
-async function drop(actor, x, authority = host, delay = 400) {
+function sendDrop(actor, x) {
     const piece = actor.getLocalPlayer().gameState.currentPiece;
     const distance = (x ?? piece.x) - piece.x;
     for (let i = 0; i < Math.abs(distance); i++) {
@@ -58,6 +59,10 @@ async function drop(actor, x, authority = host, delay = 400) {
     actor.sendInput('drop', { type: 'hard' });
     actor.flushInputBatch();
     wire.drain();
+}
+
+async function drop(actor, x, authority = host, delay = 400) {
+    sendDrop(actor, x);
     await broadcast(authority, delay);
 }
 
@@ -101,6 +106,69 @@ describe('the successor continues the match at the last broadcast', () => {
         expect(copy.nextPieces).toEqual(board(peer).nextPieces);
         const types = (state) => state.boardGrid.map((row) => row.map((cell) => cell?.type));
         expect(types(copy)).toEqual(types(board(peer)));
+    });
+
+    it.each([
+        ['leave', true], ['crash', true], ['leave', false], ['crash', false],
+    ])('holds simultaneous doubles for the following lock on %s, local %s', async (reason, local) => {
+        if (!local) {
+            disposeSession(session);
+            session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3'] });
+            ({ host, peers: [next, peer], wire } = session);
+            host.startMatch(1630);
+            wire.drain();
+            await step(vi, wire, 6000);
+        }
+        const other = local ? next : session.peers[2];
+        await prepareDouble(other);
+        await prepareDouble(peer);
+        sendDrop(other, 8);
+        sendDrop(peer, 8);
+        await broadcast(host, 20);
+        if (reason === 'leave') {
+            host.network.leaveLobby();
+            wire.drain();
+        }
+        await elect();
+        await broadcast(next);
+        await step(vi, wire, 2000, 100);
+        for (const actor of [other, peer]) {
+            const id = actor.localPlayerId;
+            for (const copy of [actor, next]) {
+                const player = copy.players.get(id);
+                expect(player.gameState.boardGrid.flat().filter(Boolean)).toHaveLength(0);
+                expect(player.garbageQueue.getTotalLines()).toBe(2);
+                expect(player.gameState.score).toBe(3550);
+                expect(player.frags).toBe(0);
+            }
+        }
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+        await drop(peer, 4, next);
+        for (const copy of [peer, next]) {
+            expect(cells(copy)).toBe(20);
+            expect(queue(copy)).toHaveLength(0);
+        }
+    });
+
+    it('keeps full cancellation between interrupted clears without crediting a hit on the gone host', async () => {
+        for (const game of [host, next, peer]) game.matchConfig.garbageCancellation = 'full';
+        await prepareDouble(next);
+        await prepareDouble(peer);
+        sendDrop(next, 8);
+        sendDrop(peer, 8);
+        await broadcast(host, 20);
+        host.network.leaveLobby();
+        wire.drain();
+        await elect();
+        await broadcast(next);
+        for (const id of ['P1', 'P2']) {
+            for (const copy of [next, peer]) {
+                const player = copy.players.get(id);
+                expect(player.frags).toBe(0);
+                expect(player.gameState.boardGrid.flat().filter(Boolean)).toHaveLength(0);
+                expect(player.garbageQueue.getTotalLines()).toBe(0);
+            }
+        }
     });
 
     it('delivers the successor’s own interrupted clear once', async () => {

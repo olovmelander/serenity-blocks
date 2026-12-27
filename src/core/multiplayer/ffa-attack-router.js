@@ -159,7 +159,7 @@ export class FFAAttackRouter {
    * The crowd cut comes off first. Cancelling (matchConfig.garbageCancellation 'full', off
    * by default) lets outgoing lines cancel pending incoming garbage before the rest is sent.
    */
-    routeAttack(attackerSteamId, cascadeSummary) {
+    routeAttack(attackerSteamId, cascadeSummary, departedHost = null) {
         if (!this.isHost) {
             console.warn('⚠️ Only host can route attacks');
             return;
@@ -216,7 +216,9 @@ export class FFAAttackRouter {
         // Get all living opponents (everyone except attacker; only the potato's holder in a
         // hot potato match)
         const opponents = Array.from(this.gameState.players.values())
-            .filter((p) => p.steamId !== attackerSteamId && p.isAlive)
+            // A successor finishes interrupted clears just before the old
+            // host's departure is recorded. That seat cannot take new hits.
+            .filter((p) => p.steamId !== attackerSteamId && p.steamId !== departedHost && p.isAlive)
             .filter((p) => potatoTargetId === null || p.steamId === potatoTargetId);
 
         if (opponents.length === 0) {
