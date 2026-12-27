@@ -249,3 +249,74 @@ packets, 4.1 ms for 32 × 4 KiB. No game parsing, GPU or physical link.
 Esbuild supplies Vite's DEV/PROD values for the isolated poller. Initial
 raw import failed without them. Eight-seed and hour-long simulated
 match runs on `e60db2a` in progress.
+
+**13:10** Verified `e23d994`, `2bd0637`, `f2d0bc9`, `649050b` and
+`98bba6c`. Index and worktree clean. All comparisons below are local.
+
+- P2 `2bd0637` in Electron `steam-integration`, `p2p-packet-codec` and
+  `steam-networking`. One round trip per packet plus an empty read was
+  expensive and a permanently busy transport kept a drain alive. Batch up
+  to eight messages with a stop at 32 KiB and at most 16 calls per tick.
+  Keep the existing single read API, both codecs, order, pump, admission
+  and lobby/session guards. Stopped the initial unbounded mock manually
+  (exit 143), bounded the fixture and reproduced eight failures. New
+  `steam-networking-poll-lifecycle` and `steam-p2p-packet-codec` tests.
+  12:56 suite on CPU 3 passed 555. Typecheck and boundaries passed.
+  Scoped ESLint still fails on legacy Electron and Steam source, one
+  fewer error in each. Tests and packet helper clean.
+- `CPUS=1,4 bash ipc/abba.sh comp2 poll ipc2`, repeat with comp3/4/5,
+  `node ipc/pool.cjs comp2 comp3 comp4 comp5`. Eight processes per build,
+  70 warm and 320 measured drains per case per process, Xvfb, hidden
+  isolated Linux Electron, same 13 payloads. Pooled median/p95/p99 in ms
+  for 4 × 315 B JSON 0.3/0.6/1.5 → 0.1/0.2/0.5. Mean 0.383 → 0.092
+  (−75.9%). 32 × 4 KiB raw 2.9/5.1/16.2 → 0.9/2.6/7.9, mean
+  3.414 → 1.372 (−59.8%), ≥2.5 ms 1,755 → 143 of 2,560.
+  Empty median 0.1 both. 8 × 16 KiB raw p95 increased in comp2 but
+  fell 2.8 → 2.5 pooled with overlapping times. 0.1 ms clock resolution.
+  Transport work only. DBus unavailable. Separately
+  `RUNNER=loop bash ipc/run.sh poll check-poll` and repeat on `ipc2`.
+  Each 3,072 actual snapshots per protocol in 360 bursts, boards, scores
+  and acknowledgments exact. Reads 3,432 → 624 (−81.8%). Main handler and
+  isolated bridge with synthetic relay, no native Steam connection.
+- P2 `f2d0bc9`. Architecture fitness found an extra direct board write
+  introduced by this pass on the temporary garbage trial. Switched to
+  `restoreBoardState`. `node scripts/architecture-fitness-check.mjs` now
+  passes, 18 → 17, no limit changed. 12:22 suite 85/85 and scoped lint
+  passed. `race11` on `trial` repeated all 17+20+84+17 checks successfully.
+- P2 `649050b` uses shared `byte-base64` for Steam snapshots and compressed
+  records. Native typed arrays when available, chunk fallback otherwise.
+  New native-path test failed before. 756/756 via
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{steam-networking-*,steam-base64-*,steam-p2p-*,steam-*cloud*,*cloud-record*,steam-record-*,online-session-*migration*,online-session-*recovery*,match-compatibility,binary-encoding*}.test.js`.
+  After fixing a test lint error 15/15 focused, helper and test lint,
+  typecheck passed. `CPU_PROFILE=large.js bash ipc/abba.sh enc3 trial bytes`
+  and `node ipc/pool.cjs enc3`, following two shorter sweeps. Four warm,
+  24 measured batches of ~8 MB, two processes/build. At 1 KiB median
+  µs per conversion 4.63 → 0.17 encode, 3.65 → 1.01 decode. Large decode
+  times noisy, 4 KiB median 9.93 → 3.94. Equal checksums, 10,000 seeded
+  decoder comparisons including invalid data matched, both protocol
+  loopbacks still exact. Microbenchmark only.
+- Endurance on `e60db2a`: `bash linkwire.sh de retire 0` and
+  `BRIEF=1 node pairs.cjs da dd de` 144 games agreed, total frozen 942,896
+  player-ms (−24.5% vs starting tree), active 879,040, p95 1,056, peak
+  1,760, 54 ≥1 s matches and 5,785 stale commands. Eight receipts pending.
+  `bash fixture.sh long9 retire; cd long9/soak; QA_CPU=2 bash extended.sh`
+  one simulated hour, all 24 agreed, no remaining timers, resync starts
+  574 → 522, frozen 402,368 → 364,640 (−9.4%), peak 1,968 → 1,952 ms,
+  longest live gap 2,096 → 1,888 ms. Inputs 162,928 → 166,257, stale
+  rejections increased 2,846 → 2,926. Two aborted transfers plus one on
+  shutdown. Still significant stalls in this high-loss test.
+- P1 `98bba6c`. Rail and Tab re-ranked official results by live metrics
+  in timed ties, equal stats, last connection and survivor cases.
+  Reproduced all four in `online-session-final-boards` and a shuffled
+  placement case in `online-scoreboard`. Both surfaces use
+  `scoreboard-metrics` for complete valid placement lists and keep live
+  sorting otherwise. 187/187 via
+  `taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-session-final-boards,online-scoreboard,core-menu-lifecycle,online-session-*result*,online-session-*rematch*,online-session-*round*,online-match*,*frag-tracker*,*versus-hud*,*match-result*,online-session-*departures*,online-session-*survivor*}.test.js`,
+  all five files lint clean, four independent fixture cases passed.
+
+Next correct two confirmed match record errors (draw counted as win and
+local line cap overwritten), check final garbage meters, then resume
+encoder profiling. `bash codec/capture.sh capture12 bytes 3` recorded six
+one-minute games, 30 agreed. Initial `RUNS=A1 MODES='enc dec' bash codec/cpu.sh cpustart bytes`
+holds a full minute of states in RAM. GC pauses there exaggerate normal
+play. Use smaller windows and identical-byte comparisons before decisions.
