@@ -209,6 +209,71 @@ describe('OnlineMultiplayerMode keeps the match\'s type', () => {
         expect(setKey.mock.calls.some(([key]) => key === 'connect')).toBe(type === 'public' || type === 'friends');
     });
 
+    function delayFirstLookup() {
+        const started = Promise.withResolvers();
+        const name = Promise.withResolvers();
+        mode.steamNetworking.getLobbyData.mockImplementationOnce(() => {
+            started.resolve();
+            return name.promise;
+        });
+        return { started: started.promise, name };
+    }
+
+    it.each([true, false])('listens for the countdown before announcing a join (spectator %s)', async (asSpectator) => {
+        joinable({ declared: 'friends' });
+        const { FFAGameStateP2P } = await import('../../src/core/multiplayer/ffa-p2p-game-state.js');
+        const announce = vi.spyOn(FFAGameStateP2P.prototype, 'announceJoin');
+        const { started, name } = delayFirstLookup();
+        const join = mode.handleJoinLobby('A', { asSpectator });
+        await started;
+        expect(mode.showWaitingRoom).toHaveBeenCalledBefore(announce);
+        expect(mode.ffaGameState).toMatchObject({ lobbyId: 'A', lobbyName: 'FFA Match' });
+        expect(chat.setChatLobbyType).toHaveBeenLastCalledWith('public');
+        expect(setKey).not.toHaveBeenCalled();
+
+        name.resolve('Night');
+        await join;
+        expect(mode.ffaGameState.lobbyName).toBe('Night');
+        expect(mode.showWaitingRoom).toHaveBeenCalledOnce();
+        expect(chat.setChatLobbyType).toHaveBeenLastCalledWith('friends');
+    });
+
+    it.each(['A', 'B'])('ignores a public lobby response after joining private room %s', async (id) => {
+        joinable({ declared: 'private' });
+        mode.lobbyBrowser.lists.mockReturnValueOnce(true);
+        const { started, name } = delayFirstLookup();
+        const first = mode.handleJoinLobby('A');
+        await started;
+        await mode.handleJoinLobby(id);
+        const room = mode.ffaGameState;
+        expect(mode.lobbyType).toBe('private');
+        mode.showWaitingRoom.mockClear();
+        name.resolve('Old public room');
+        await first;
+        expect(mode.ffaGameState).toBe(room);
+        expect(room).toMatchObject({ lobbyId: id, lobbyName: 'Friday night' });
+        expect(mode.lobbyType).toBe('private');
+        expect(chat.setChatLobbyType).toHaveBeenLastCalledWith('private');
+        expect(setKey).not.toHaveBeenCalled();
+        expect(mode.showWaitingRoom).not.toHaveBeenCalled();
+    });
+
+    it('leaves once even when the name lookup later fails', async () => {
+        joinable({ declared: 'public' });
+        mode.showLobbyBrowser = vi.fn();
+        const { started, name } = delayFirstLookup();
+        const join = mode.handleJoinLobby('A');
+        await started;
+        mode.handleLeaveLobby();
+        name.reject(new Error('offline'));
+        await join;
+        expect(mode.currentLobbyId).toBeNull();
+        expect(mode.lobbyType).toBeNull();
+        expect(chat.setChatLobbyType).toHaveBeenLastCalledWith(null);
+        expect(mode.lobbyBrowser.showError).not.toHaveBeenCalled();
+        expect(mode.showLobbyBrowser).toHaveBeenCalledOnce();
+    });
+
     it('takes the type a new match was created with', async () => {
         joinable();
         mode.steamNetworking.createLobby = vi.fn().mockResolvedValue('109775240000000003');

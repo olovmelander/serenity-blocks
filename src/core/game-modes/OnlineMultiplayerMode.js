@@ -393,34 +393,36 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 this._configureLocalInputHooks(this.ffaGameState);
             }
 
-            // Announce join to host (carries asSpectator so the host won't roster a spectator)
-            this.ffaGameState.announceJoin();
-
-            // Fetch lobby name, and who can join: a match from the public list is public
-            // whatever its host says; chat and "Join game" follow it (multiplayer/lobby-type.js).
-            let lobbyName = 'FFA Match';
-            let declared = null;
-            try {
-                const name = await this.steamNetworking.getLobbyData(lobbyId, 'game_name');
-                if (name) lobbyName = name;
-                declared = await this.steamNetworking.getLobbyData(lobbyId, LOBBY_TYPE_KEY);
-            } catch (err) {
-                console.warn('[OnlineMultiplayer] Failed to fetch lobby name:', err);
-            }
+            // A host can start the countdown in its first reply. Subscribe before the
+            // greeting, even when Steam has not returned the room's name or visibility.
+            const game = this.ffaGameState;
             const listed = !this.steamNetworking.mockMode && this.lobbyBrowser?.lists(lobbyId);
+            game.lobbyId = lobbyId;
+            game.lobbyName = 'FFA Match';
+            this.lobbyType = null;
+            setChatLobbyType(chatLobbyType(null));
+            this.showWaitingRoom();
+            game.announceJoin();
+
+            // Late data must not reopen a match, or publish a private replacement's ID.
+            let name;
+            let declared;
+            try {
+                [name, declared] = await Promise.all([
+                    this.steamNetworking.getLobbyData(lobbyId, 'game_name'),
+                    this.steamNetworking.getLobbyData(lobbyId, LOBBY_TYPE_KEY),
+                ]);
+            } catch (err) {
+                if (this.ffaGameState !== game) return;
+                console.warn('[OnlineMultiplayer] Failed to fetch lobby details:', err);
+            }
+            if (this.ffaGameState !== game || this.currentLobbyId !== lobbyId) return;
+            if (name) game.lobbyName = name;
             this.lobbyType = joinedLobbyType({ declared, listed });
             setChatLobbyType(chatLobbyType(this.lobbyType));
-
-            // Update game state with lobby info
-            if (this.ffaGameState) {
-                this.ffaGameState.lobbyId = lobbyId;
-                this.ffaGameState.lobbyName = lobbyName;
-            }
-
+            this.lobbyWaitingRoom?.setLobbyType(this.lobbyType);
+            if (this.lobbyWaitingRoom?.isVisible) this.lobbyWaitingRoom.updateMatchInfo();
             this._setLobbyRichPresence();
-
-            // Show waiting room
-            this.showWaitingRoom();
         } catch (error) {
             console.error('[OnlineMultiplayer] Failed to join lobby:', error);
             this._clearLobbyRichPresence();
