@@ -1622,30 +1622,6 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         }
     }
 
-    /** Host UI refresh (no own packets); hand-built detail keeps the deferred path. */
-    _updateHostUI() {
-        if (!this.ffaGameState) return;
-
-        // Build a state object similar to what we'd receive from network
-        const players = Array.from(this.ffaGameState.players.values()).map((p) => ({
-            steamId: p.steamId,
-            name: p.name,
-            frags: p.frags || 0,
-            isAlive: p.isAlive,
-            awaitingSpawn: p.awaitingSpawn === true,
-            gameState: {
-                score: p.score || 0,
-                lines: p.lines || 0,
-                boardGrid: p.grid, // Access grid directly from player object in FFA state
-                nextPieces: p.nextPieces,
-                currentPiece: p.currentPiece,
-            },
-            garbageQueue: p.garbageQueue,
-        }));
-
-        this._handleRenderFrame({ players });
-    }
-
     /**
      * Start the spectator render driver (watch-only spectators only). A spectator
      * runs no game loop, so it never emits RENDER_FRAME — without this the
@@ -2468,22 +2444,6 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 this._visibilityHandler = null;
             }
         });
-    }
-
-    // [removed 2026-06-23] _startOnlineGameLoop() was DEAD CODE — never called, and it
-    // called this.ffaGameState.update(delta) which does not exist on FFAGameStateP2P
-    // (the real loop is UnifiedMultiplayerLoop driving FFAGameStateP2P.onUpdate). It was
-    // deleted so nobody "revives" it by wiring it up (it would throw / double-broadcast).
-    // The orphaned _broadcastGameState()/_updateHostUI() helpers below belonged to it.
-
-    /**
-     * Broadcast full game state to all peers (host only)
-     */
-    _broadcastGameState() {
-        if (!this.steamNetworking.isHost || !this.ffaGameState) return;
-
-        const state = this.ffaGameState.getFullState();
-        this.steamNetworking.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, state);
     }
 
     /**

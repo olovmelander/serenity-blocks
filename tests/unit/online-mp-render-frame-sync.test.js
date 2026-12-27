@@ -76,7 +76,7 @@ describe('OnlineMultiplayerMode._handleRenderFrame (§2.2 synchronous loop frame
         expect(mode._renderFrameScheduled).toBe(false);
     });
 
-    it('a hand-built detail without the flag (e.g. _updateHostUI) stays deferred', () => {
+    it('a hand-built detail without the flag stays deferred', () => {
         const { mode } = createMode();
 
         mode._handleRenderFrame({ players: [] }); // no fromLoopFrame at all
