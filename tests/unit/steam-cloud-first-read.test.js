@@ -198,6 +198,111 @@ describe('Stillfall synchronization', () => {
     });
 });
 
+describe.each([
+    ['settings.json', { settings: { reduceFlashing: true } }, { musicVolume: 0.3 }],
+    ['keybinds.json', { keyBindings: { moveLeft: 'j' } }, { player2KeyBindings: { moveLeft: 'f' } }],
+])('first reconciliation of %s', (file, remote, edit) => {
+    const install = (data, indexed = true) => {
+        steam.cloud.set(file, data);
+        const files = indexed ? { [file]: { hash: 'remote', updatedAt: clock } } : {};
+        steam.cloud.set('cloud_manifest.json', JSON.stringify({ schemaVersion: 1, files }));
+    };
+    const merged = file === 'settings.json'
+        ? { settings: { reduceFlashing: true, musicVolume: 0.3 } } : { ...remote, ...edit };
+
+    const incompatible = [
+        JSON.stringify({ ...remote, version: 2 }),
+        JSON.stringify({ ...remote, schemaVersion: 2 }),
+        '{"broken":',
+        '[]',
+        file === 'settings.json' ? '{"settings":[]}' : '{"keyBindings":42}',
+    ];
+    const cases = incompatible.flatMap((raw) => [['before', raw], ['after', raw]]);
+    it.each(cases)('protects against an edit %s sync of %s', async (when, raw) => {
+        const a = createDevice();
+        a.listen();
+        install(raw);
+        if (when === 'before') a.edit(edit);
+        await a.sync();
+        if (when === 'after') a.edit(edit);
+        await a.flush();
+        expect(steam.cloud.get(file)).toBe(raw);
+        expect([...a.storage.values()]).toContain(raw);
+        expect(a.manager.pendingUploads.has(file)).toBe(true);
+        expect(a.manager.reconciledFiles.has(file)).toBe(false);
+        install(JSON.stringify(remote));
+        await a.sync();
+        expect(cloudDoc(file)).toMatchObject(merged);
+        expect(a.manager.pendingUploads.has(file)).toBe(false);
+    });
+
+    it('does not publish an edit while the first read is pending', async () => {
+        const a = createDevice();
+        a.listen();
+        const raw = JSON.stringify(remote);
+        install(raw);
+        const read = steam.cloudRead.getMockImplementation();
+        const waiting = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        steam.cloudRead.mockImplementation(async (name) => {
+            if (name === file) {
+                waiting.resolve();
+                await release.promise;
+            }
+            return read(name);
+        });
+        const sync = a.sync();
+        await waiting.promise;
+        a.edit(edit);
+        await a.flush();
+        const during = steam.cloud.get(file);
+        release.resolve();
+        await sync;
+        expect(during).toBe(raw);
+        expect(cloudDoc(file)).toMatchObject(merged);
+    });
+
+    it('waits for a successful read and preserves queued edits across restart', async () => {
+        const a = createDevice();
+        a.listen();
+        const raw = JSON.stringify(remote);
+        install(raw);
+        const read = steam.cloudRead.getMockImplementation();
+        steam.cloudRead.mockImplementation((name) => (name === file ? { supported: true, success: false } : read(name)));
+        await a.sync();
+        a.edit(edit);
+        await a.flush();
+        expect(steam.cloud.get(file)).toBe(raw);
+        expect(a.manager.pendingUploads.has(file)).toBe(true);
+        steam.cloudRead.mockImplementation(read);
+        a.restart();
+        await a.sync();
+        expect(cloudDoc(file)).toMatchObject(merged);
+    });
+
+    it('checks a file missing from the index before replacing it', async () => {
+        const a = createDevice();
+        a.listen();
+        install(JSON.stringify(remote), false);
+        a.edit(edit);
+        await a.sync();
+        expect(cloudDoc(file)).toMatchObject(merged);
+    });
+
+    it('leaves a future copy alone after an earlier successful sync', async () => {
+        const a = createDevice();
+        a.listen();
+        await a.sync();
+        const raw = JSON.stringify({ version: 2, ...remote });
+        install(raw);
+        await a.sync();
+        a.edit(edit);
+        await a.flush();
+        expect(steam.cloud.get(file)).toBe(raw);
+        expect(a.manager.pendingUploads.has(file)).toBe(true);
+    });
+});
+
 describe('Steam Cloud before the session has read the cloud', () => {
     it('a new device that changes one setting before its first read keeps that change and adopts the rest', async () => {
         const a = createDevice({ settings: { musicVolume: 0.2, dasDelay: 99, keyBindings: { moveLeft: 'a' } } });

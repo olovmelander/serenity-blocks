@@ -97,6 +97,22 @@ const safeParse = (raw) => {
 };
 
 const isRecord = (value) => value && typeof value === 'object' && !Array.isArray(value);
+const validPreferences = (fileName, doc) => {
+    if (!isRecord(doc) || (doc.version !== undefined && doc.version !== 1)
+        || (doc.schemaVersion !== undefined && doc.schemaVersion !== 1)) return false;
+    if (fileName === CLOUD_FILES.SETTINGS) {
+        return doc.settings === undefined ? CLOUD_SETTINGS_KEYS.some((key) => key in doc) : isRecord(doc.settings);
+    }
+    const keys = doc.keybinds === undefined ? doc : doc.keybinds;
+    if (!isRecord(keys) || !CLOUD_KEYBIND_KEYS.some((key) => key in keys)) return false;
+    const version = keys.controllerLayoutVersion;
+    if (version !== undefined && (!Number.isInteger(version) || version < 1 || version > CONTROLLER_LAYOUT_VERSION)) {
+        return false;
+    }
+    return CLOUD_KEYBIND_KEYS.every((key) => key === 'controllerLayoutVersion'
+        || keys[key] === undefined || isRecord(keys[key]));
+};
+
 const scoreKey = (entry) => entry.runId || [
     entry.mode || LEGACY_SCORE_MODE,
     entry.score ?? 0,
@@ -478,6 +494,9 @@ export class SteamCloudSyncManager {
     async syncFromCloud() {
         if (this.backgroundSyncStopped || this.syncInProgress) return;
         this.syncInProgress = true;
+        // A refresh may discover a new file from a different build. A
+        // debounce firing during that read must wait for the verdict.
+        WHOLE_DOCUMENTS.forEach((name) => this.reconciledFiles.delete(name));
 
         try {
             await steamService.waitForInit();
@@ -531,7 +550,6 @@ export class SteamCloudSyncManager {
             if (!cloudManifest || !cloudManifest.files) {
                 // No other device has written anything this device could overwrite.
                 this.cloudManifestSeen = { files: {} };
-                WHOLE_DOCUMENTS.forEach((fileName) => this.reconciledFiles.add(fileName));
                 await this._pushAllLocal();
                 if (this.recovered) this._recordsReady();
                 return;
@@ -565,8 +583,7 @@ export class SteamCloudSyncManager {
         if (this.flushPromise) await this.flushPromise;
         if (this.backgroundSyncStopped) return;
         const cloudEntry = cloudManifest.files?.[fileName] || null;
-        if (WHOLE_DOCUMENTS.has(fileName) && !this.reconciledFiles.has(fileName)
-            && this.pendingUploads.has(fileName) && cloudEntry) {
+        if (WHOLE_DOCUMENTS.has(fileName) && !this.reconciledFiles.has(fileName)) {
             await this._adoptCloudUnderLocalEdits(fileName, cloudEntry);
             return;
         }
@@ -637,23 +654,39 @@ export class SteamCloudSyncManager {
     }
 
     /**
-     * The session's first sight of a whole document's cloud copy, with this device's
-     * edits to it still unsent (made before Steam was online, or in an earlier session).
-     * Uploading the local document would put this device's every value over the
-     * cloud's, defaults included. Take the cloud copy instead, keep only the keys edited
-     * here, and upload that union.
+     * Even a missing index entry can have an intact file. Hold uploads
+     * through the read and hash, then fold in all edits made while waiting.
      */
     async _adoptCloudUnderLocalEdits(fileName, cloudEntry) {
-        if (this.backgroundSyncStopped) return;
+        if (this.backgroundSyncStopped || !this.settingsManager) return;
         const response = await steamService.cloudRead(fileName);
-        if (this.backgroundSyncStopped || !response?.supported || response.success === false) return;
-        // Save live slider edits first, so their keys are noted before they are read.
-        this._flushLiveSettingsBeforeCloudApply(fileName);
-        this.reconciledFiles.add(fileName);
+        if (this.backgroundSyncStopped) return;
+        const absent = response?.data == null && !cloudEntry
+            && (response?.missing === true || response?.success === true);
+        if (!response?.supported || response.success === false || (response.data == null && !absent)) {
+            this.cloudIssue = `Cloud read pending for ${fileName}`;
+            return;
+        }
+        if (this.cloudIssue === `Cloud read pending for ${fileName}`) this.cloudIssue = null;
+        if (absent) {
+            this.reconciledFiles.add(fileName);
+            await this.queueUpload(fileName, { flush: true });
+            return;
+        }
         const cloudData = safeParse(response.data);
-        if (!cloudData || !this.settingsManager) {
-            // Nothing readable to keep: this device's document goes up as it is.
-            await this._flushPendingUploads();
+        if (!validPreferences(fileName, cloudData)) {
+            this._quarantine(fileName, response.data);
+            return;
+        }
+        const hash = await this._computeHash(response.data);
+        if (this.backgroundSyncStopped) return;
+        if (this.cloudIssue === `Cloud recovery needed for ${fileName}`) this.cloudIssue = null;
+        this._flushLiveSettingsBeforeCloudApply(fileName);
+        const local = this.manifest.files?.[fileName];
+        if (!this.pendingUploads.has(fileName) && cloudEntry && local?.hash !== hash
+            && local?.updatedAt > (cloudEntry.updatedAt || 0)) {
+            this.reconciledFiles.add(fileName);
+            await this.queueUpload(fileName, { flush: true });
             return;
         }
         const isSettings = fileName === CLOUD_FILES.SETTINGS;
@@ -671,6 +704,7 @@ export class SteamCloudSyncManager {
         } finally {
             this.suppressLocalEvents = false;
         }
+        this.reconciledFiles.add(fileName);
         if (edited.length > 0) {
             // The union holds the cloud's values, so it is newer than the cloud copy.
             this.pendingUploads.set(fileName, { queuedAt: this.now() });
@@ -680,10 +714,8 @@ export class SteamCloudSyncManager {
         // Nothing chosen here survives: the cloud copy stands and nothing goes up.
         this.pendingUploads.delete(fileName);
         this._savePending();
-        const hash = await this._computeHash(response.data);
-        if (this.backgroundSyncStopped) return;
         this._updateManifestEntry(fileName, {
-            hash, updatedAt: cloudEntry.updatedAt || this.now(), json: response.data,
+            hash, updatedAt: cloudEntry?.updatedAt ?? cloudData.updatedAt ?? this.now(), json: response.data,
         });
     }
 
@@ -1552,7 +1584,9 @@ export class SteamCloudSyncManager {
         const files = Object.values(CLOUD_FILES).filter((file) => file !== CLOUD_FILES.MANIFEST);
         for (const file of files) {
             if (this.backgroundSyncStopped) return;
-            await this.queueUpload(file, { flush: true });
+            await (WHOLE_DOCUMENTS.has(file)
+                ? this._adoptCloudUnderLocalEdits(file, null)
+                : this.queueUpload(file, { flush: true }));
         }
     }
 

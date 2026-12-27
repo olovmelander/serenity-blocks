@@ -822,3 +822,20 @@ serialization `taskset -c 0,1 npx vitest run tests/unit/steam-cloud- tests/unit/
 existing errors. A simultaneous remote change between final index read
 and write still needs provider-side atomicity. Next guard the whole-file
 settings/keybind uploads themselves. No real cloud operations.
+
+**03:08** Verified `bc036dd`. P0 settings and bindings overwrites.
+The read gate opened before validating or even receiving the document.
+Uploads raced slow reads and overwrote invalid, unindexed and newer
+documents. Re-arm on refresh, validate both wrapped and legacy layouts,
+quarantine incompatible data, merge explicit edits after the read and
+hold uploads through hashing. 12 initially failing cases expanded into 28
+separate regressions. First patch blocked valid edits too, corrected
+the success path and verified both halves. 03:05 focused command passed
+215 tests. Scoped lint no additional errors. Real SettingsManager with
+fake Steam via `node ../scratch/audio-review/cloud-conflict.mjs "$PWD"`
+0/8→8/8 originals unchanged, all 8 quarantined and edits pending.
+`node ../scratch/audio-review/cloud-read-failure.mjs "$PWD"` 2/8→8/8
+remote choices preserved, 6 edits applied and 2 transient failures
+correctly pending. Next fresh install marks 51 defaults as edited,
+edits before listener registration, and a second device writing between
+refreshes. Frozen full suite still running.
