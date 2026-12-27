@@ -3,6 +3,7 @@
 import { retirePieceOwner } from '../../active-piece.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { ELECTION_STEP_MS, HOST_GONE_MS, SUCCESSOR_ECHO_MS } from '../../network/host-migration.js';
+import { sessionTimeMs } from '../../network/session-time.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { peerColor } from '../../network/peer-text.js';
 import { MAX_LOBBY_PLAYERS } from './host-match-config.js';
@@ -107,8 +108,9 @@ export function pulseFfaSession(game, now) {
     if (game._disposed || !network) return;
     if (game.isHost) {
         network.broadcastToAll(MessageTypes.NET_HEARTBEAT, { timestamp: now });
-        retrySessionWelcomes(game, now);
-        game.hostMigration?.repeatContactReply?.(now);
+        const elapsed = sessionTimeMs();
+        retrySessionWelcomes(game, elapsed);
+        game.hostMigration?.repeatContactReply?.(elapsed);
         noteSilentPeers(game, now);
     } else if (network.hostSteamId && network.sessionProtocolVersion) {
         // A quiet player or watcher may send nothing except these pings.
@@ -277,7 +279,7 @@ export function noteSilentPeers(game, now) {
 export function holdDepartedSeat(game, player, reason) {
     player.isDisconnected = true;
     player.departedReason = reason;
-    player.heldSince = Date.now();
+    player.heldSince = sessionTimeMs();
     if (!game.isHost) return;
     scheduleSeatRelease(game, player);
     game.broadcastPlayerList();
@@ -325,9 +327,9 @@ export function cancelSeatRelease(player) {
  */
 function scheduleSeatRelease(game, player) {
     cancelSeatRelease(player);
-    const elapsed = player.heldSince == null ? 0 : Math.max(0, Date.now() - player.heldSince);
+    const elapsed = player.heldSince == null ? 0 : Math.max(0, sessionTimeMs() - player.heldSince);
     const remaining = Math.max(0, DEPARTED_SEAT_HOLD_MS - elapsed);
-    player.disconnectTimeout = setTimeout(() => releaseHeldSeat(game, player), remaining);
+    player.disconnectTimeout = setTimeout(() => releaseHeldSeat(game, player), Math.ceil(remaining));
 }
 
 /**
@@ -461,7 +463,7 @@ function adoptRosterEntry(game, entry) {
     const departed = entry.steamId !== game.localPlayerId && entry.isDisconnected === true;
     // Record the first notice on this machine. Repeated rosters and a change
     // of authority cannot restart the full hold or require synchronized clocks.
-    if (departed && !isDeparted(player)) player.heldSince = Date.now();
+    if (departed && !isDeparted(player)) player.heldSince = sessionTimeMs();
     if (!departed) player.heldSince = null;
     player.departedReason = null;
     player.isDisconnected = departed;

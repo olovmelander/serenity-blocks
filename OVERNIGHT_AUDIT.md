@@ -1867,3 +1867,24 @@ the original packet sequence. `taskset -c 0,1 npx vitest run --maxWorkers=2 test
 Typecheck, scoped lint of the extracted module and boundary check
 (2,660 modules) passed. Next consolidate timing for migration and
 resolve the online stage lifecycle and size limit.
+
+**06:08** Verified `f39687c`. P1. Adjust the simulated system clock
+±3,600 seconds after losing a result, beginning a seat hold or electing
+a replacement host. A rollback delayed settlement and retries, a
+forward adjustment let holds expire early. Use local monotonic time
+for these elapsed intervals only. Keep wire clocks and liveness in
+their existing time domain. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-clock-adjustment.test.js` six red, six passed.
+06:05 network command 1,252 passed. Typecheck and new file lint
+clean, one existing host-migration lint error unchanged. Architecture
+recheck leaves the online view file over budget by 35 lines.
+
+`(cd ../scratch/soak22 && ./red.sh && ./replay.sh)` frozen `6bee032`
+completed in 580 s including 17 focused passes. 50 cases, 117 matches,
+152,570 drop attempts, 11,522 routed attacks, 107,165 dropped and
+43,618 duplicated packets. All 530 reported outcomes agreed. Zero
+lost rematches, illegal transitions or exhausted retries, 11 timers at
+cleanup and zero after drain. Investigate the increase from 2,980
+recovery starts on `d897767` to 5,626 (5,618 completed). Independent
+offline review underway. The previous placement counters could drift
+past every matching record after respawn. Next check cancelled board
+loads and Phaser ready listeners.

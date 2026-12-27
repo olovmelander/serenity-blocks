@@ -1,4 +1,5 @@
 // @ts-check
+import { sessionTimeMs } from '../../network/session-time.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { hasFfaReturnedToLobby } from '../ffa-round-policy.js';
 import { routeFfaResync } from './resync-request-handler.js';
@@ -26,7 +27,7 @@ const pendingWelcomes = new WeakMap();
 /** @param {any} game @param {string} id @param {Record<string, any>} welcome */
 export function sendSessionWelcome(game, id, welcome) {
     if (!pendingWelcomes.has(game)) pendingWelcomes.set(game, new Map());
-    const now = Date.now();
+    const now = sessionTimeMs();
     pendingWelcomes.get(game).set(id, { welcome, retryAt: now + 1500, until: now + 15000 });
     game.network.sendP2PMessage(id, MessageTypes.NET_WELCOME, welcome);
 }
@@ -90,7 +91,7 @@ function repairRoundStart(game, steamId) {
     if (game.gamePhase !== 'playing') return;
     if (!nextStart.has(game)) nextStart.set(game, new Map());
     const retry = nextStart.get(game);
-    const now = Date.now();
+    const now = sessionTimeMs();
     if (retry.get(steamId) > now) return;
     retry.forEach((until, id) => { if (until <= now) retry.delete(id); });
     retry.set(steamId, now + 2000);
@@ -131,7 +132,7 @@ export function checkRoundReceipt(game, steamId, receipt) {
     const owner = returned ? game : result;
     if (!nextRetry.has(owner)) nextRetry.set(owner, new Map());
     const retry = nextRetry.get(owner);
-    const now = Date.now();
+    const now = sessionTimeMs();
     if (retry.get(steamId) > now) return;
     retry.set(steamId, now + 2000);
     if (returned) {

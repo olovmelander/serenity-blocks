@@ -21,6 +21,7 @@
  * had already fired, and the candidate claimed once: survivors hung or split.
  */
 
+import { sessionTimeMs } from './session-time.js';
 import { MessageTypes } from './message-types.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 
@@ -384,7 +385,7 @@ export class HostMigration {
         this._cancelResult();
         this.recovery = typeof id === 'string' && id.length > 0 && id.length <= 64
             ? {
-                previous, id, round: this.gameState.roundGeneration, until: Date.now() + SUCCESSOR_ECHO_MS,
+                previous, id, round: this.gameState.roundGeneration, until: sessionTimeMs() + SUCCESSOR_ECHO_MS,
             } : null;
     }
 
@@ -412,7 +413,7 @@ export class HostMigration {
      */
     deferResult(publish) {
         const { gameState: game, recovery } = this;
-        const now = Date.now();
+        const now = sessionTimeMs();
         if (!recovery || !game.isHost || game.gamePhase !== 'playing'
             || game.roundGeneration !== recovery.round || recovery.until < now) return false;
         if (!this.pendingResult) {
@@ -436,7 +437,7 @@ export class HostMigration {
             || from === game.localPlayerId || data.newHostId !== from
             || data.otherHostId !== this.network.hostSteamId || data.roundGeneration !== game.roundGeneration
             || typeof data.recoveryId !== 'string' || !data.recoveryId || data.recoveryId.length > 64) return;
-        const now = Date.now();
+        const now = sessionTimeMs();
         if (data.check === true) {
             const player = game.players.get(from);
             if (!game.isHost || !player || player.isDisconnected
@@ -467,9 +468,9 @@ export class HostMigration {
     /**
      * The successor stops probing as soon as it steps down. Repeat the
      * response on the normal pulse for followers that reconnect later.
-     * @param {number} now
+     * @param {number} [now]
      */
-    repeatContactReply(now) {
+    repeatContactReply(now = sessionTimeMs()) {
         const game = this.gameState;
         const reply = this.contactReply;
         if (!reply || now - this.lastReplyAt < SUCCESSOR_ECHO_EVERY_MS / 2) return;
@@ -605,7 +606,7 @@ export class HostMigration {
             simulationClock: game.matchConfig?.simulationClock,
         });
         const ticket = this.recovery;
-        if (ticket && ticket.round === game.roundGeneration && Date.now() <= ticket.until) {
+        if (ticket && ticket.round === game.roundGeneration && sessionTimeMs() <= ticket.until) {
             this.network.sendUnreliable(ticket.previous, MessageTypes.GAME_HOST_MIGRATION_CONTACT, {
                 check: true,
                 newHostId: game.localPlayerId,
