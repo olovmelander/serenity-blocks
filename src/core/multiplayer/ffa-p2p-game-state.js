@@ -91,7 +91,7 @@ import {
 } from './ffa/join-syncpoint.js';
 import * as joinLifecycle from './ffa/join-lifecycle.js';
 import {
-    broadcastSessionWelcome, buildJoinProtocolOffer,
+    broadcastSessionWelcome, buildJoinProtocolOffer, sendLiveMatchStart,
     registerJoinHandshakeHandlers, scheduleUnansweredJoinRejection,
 } from './ffa/join-handshake.js';
 import { buildFfaResyncPayload } from './ffa/resync-payload.js';
@@ -158,6 +158,8 @@ export class FFAGameStateP2P {
 
         // All player states (Map<steamId, PlayerState>)
         this.players = new Map();
+        this._joinNonceByPeer = new Map();
+        this._rejoinCooldowns = new Map();
 
         // Initialize local player — EXCEPT a spectator, which owns no board.
         if (!this.isSpectator) {
@@ -632,14 +634,7 @@ export class FFAGameStateP2P {
                 this.syncUnifiedLoopPlayers();
             }
             // Mid-match joiners need the live match metadata before their resync baseline.
-            if (midMatchJoin) {
-                this.network.sendP2PMessage?.(steamId, MessageTypes.LOBBY_GAME_START, {
-                    sharedSeed: this.sharedSeed,
-                    config: this.matchConfig,
-                    inProgress: true,
-                    roundGeneration: this.roundGeneration,
-                });
-            }
+            if (midMatchJoin) sendLiveMatchStart(this, steamId);
         }
         return true; // successfully added
     }
@@ -660,17 +655,8 @@ export class FFAGameStateP2P {
         this.spectators.add(steamId);
         console.log(`👁 Spectator joined: ${name || 'Spectator'} (${steamId}) — ${this.spectators.size} watching`);
         this.broadcastPlayerList(); // give the spectator the full player roster to render
-        this.queueResync(steamId); // + a current board baseline; then it rides the live stream
-
-        // A live spectator needs the match metadata before its resync baseline (NET-07).
-        if (matchIsOn(this)) {
-            this.network.sendP2PMessage(steamId, MessageTypes.LOBBY_GAME_START, {
-                sharedSeed: this.sharedSeed,
-                config: this.matchConfig,
-                inProgress: true,
-                roundGeneration: this.roundGeneration,
-            });
-        }
+        if (matchIsOn(this)) sendLiveMatchStart(this, steamId);
+        this.queueResync(steamId);
     }
 
     /** Spectator count for display (host owns the set; peers mirror the broadcast value). */
@@ -1142,6 +1128,14 @@ export class FFAGameStateP2P {
             || generation === this._lastLobbyStartGeneration
         ) return;
         resetFfaInputEpoch(this);
+        const { inputAck } = msg.data;
+        if (msg.data.inProgress === true && !this.isSpectator
+            && Number.isSafeInteger(inputAck) && inputAck > 0 && inputAck < Number.MAX_SAFE_INTEGER) {
+            // A returning process starts at zero. Its first READY must cover
+            // the commands that this host already executed before the crash.
+            this.inputSequence = inputAck;
+            this._ffaInputGroupSequence = inputAck;
+        }
         this.roundGeneration = generation;
         this._lastLobbyStartGeneration = generation;
         this.startMatch(roundSeed, msg.data.config, { inProgress: !!msg.data.inProgress });
@@ -4341,6 +4335,9 @@ export class FFAGameStateP2P {
         cancelFfaRoundRestart(this);
         this._networkHandlerRegistry?.dispose();
         this.hideCountdownOverlay();
+        this._rejoinCooldowns?.forEach(({ timer }) => clearTimeout(timer));
+        this._rejoinCooldowns?.clear();
+        this._joinNonceByPeer?.clear();
         resyncInputBarrier.cancelResyncInputBarriers(this, 'cleanup');
         disposeResyncState(this);
         this.stopGameLoop();

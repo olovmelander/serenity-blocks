@@ -13,7 +13,8 @@ import {
     JOIN_LIFECYCLE_EVENTS,
     transitionFfaJoinState,
 } from './join-lifecycle.js';
-import { welcomeBack } from './presence.js';
+import { matchIsOn, welcomeBack } from './presence.js';
+import { retireFfaPeerResync } from './resync-input-barrier-adapter.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
 const LOBBY_FULL_MESSAGE = 'This lobby is full. Choose another match or try again later.';
@@ -172,7 +173,24 @@ function noteJoinNonce(game, steamId, nonce) {
     if (!game._joinNonceByPeer) game._joinNonceByPeer = new Map();
     const previous = game._joinNonceByPeer.get(steamId);
     game._joinNonceByPeer.set(steamId, nonce);
-    return previous !== undefined && previous !== nonce;
+    // A successor inherits the roster without the original HELLO nonces.
+    return previous !== nonce && (previous !== undefined || matchIsOn(game));
+}
+
+/**
+ * Establish the round and acknowledged input floor before the first download.
+ * @param {any} game
+ * @param {string} steamId
+ */
+export function sendLiveMatchStart(game, steamId) {
+    const ack = game.players.get(steamId)?.lastInputSeq;
+    game.network.sendP2PMessage?.(steamId, MessageTypes.LOBBY_GAME_START, {
+        sharedSeed: game.sharedSeed,
+        config: game.matchConfig,
+        inProgress: true,
+        roundGeneration: game.roundGeneration,
+        ...(Number.isSafeInteger(ack) && ack > 0 ? { inputAck: ack } : {}),
+    });
 }
 
 /** A real client restart takes seconds; one sender's rejoins are served at most this often. */
@@ -193,15 +211,21 @@ export function serveRejoin(game, steamId) {
         cooling.again = true;
         return;
     }
+    const live = matchIsOn(game);
+    if (live) {
+        // A new process cannot answer the previous process's input barrier.
+        retireFfaPeerResync(game, steamId, 'rejoin');
+    }
     game.broadcastPlayerList();
+    if (live) sendLiveMatchStart(game, steamId);
     routeFfaResync(game, steamId, 'rejoin');
-    const cooldown = { again: false };
-    game._rejoinCooldowns.set(steamId, cooldown);
-    setTimeout(() => {
+    const cooldown = { again: false, timer: null };
+    cooldown.timer = setTimeout(() => {
         game._rejoinCooldowns.delete(steamId);
-        if (!cooldown.again || game._disposed) return;
+        if (!cooldown.again || game._disposed || !game.isHost) return;
         if (game.players.has(steamId) || game.spectators.has(steamId)) serveRejoin(game, steamId);
     }, REJOIN_MIN_INTERVAL_MS);
+    game._rejoinCooldowns.set(steamId, cooldown);
 }
 
 /** @param {any} game @param {any} registry */

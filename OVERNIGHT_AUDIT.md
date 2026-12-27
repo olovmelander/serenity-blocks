@@ -1300,3 +1300,17 @@ suite. Typecheck, `npm run check:boundaries` passed and lint unchanged.
 These include deliberately incomplete control implementations. Next
 repair rapid relaunch at positive input acknowledgements, then missing
 round events and spectator continuity.
+
+**04:20** Verified `1ea8433`. P0 a freshly launched P2 ignored
+PREPARE from generation 1, then acknowledged zero commands where H0
+had executed three. The successor also lacked prior HELLO nonces.
+Retire the previous barrier, send the live start with that seat's
+input floor before the new barrier, and clear cooldown timers on disposal.
+Four red with `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/online-session-relaunch.test.js`. After fixing new
+drop-in and spectator fixture failures and type errors, all five including
+rapid relaunch pass. The next drop advances ack 3 → 4 and score 50 → 100
+on both boards. 1,148 green with 04:13's command, typecheck green, join
+and new test lint clean. Seven passed via the 04:16 lab command with
+`live.test.js rejoin.test.js -t 'as-is|fresh P2'`. Default simulation
+only. Next try a fixed-step relaunch with buffered input and check lost
+rematches and spectators.
