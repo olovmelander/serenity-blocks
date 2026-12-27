@@ -17,6 +17,7 @@ vi.mock('../../src/core/steam/steam-service.js', () => ({ default: steam }));
 
 const SETTINGS = 'settings.json';
 const BINDINGS = 'keybinds.json';
+const INDEX = 'cloud_manifest.json';
 const local = { musicVolume: 0.2, keyBindings: { moveRight: 'l' } };
 const newer = { musicVolume: 0.8, keyBindings: { moveRight: 'u' } };
 const remote = new Map();
@@ -159,6 +160,71 @@ describe('old uploads without profile revisions', () => {
 });
 
 describe('lost local confirmation after a preference upload', () => {
+    it('rechecks a deferred index against a second device and retains a still-current binding', async () => {
+        const device = open(new Map());
+        await device.sync();
+        device.cloud.cloudManifestSeen = { files: {} };
+        device.save(local);
+        steam.cloudWrite.mockImplementation((file, json) => (
+            file === INDEX ? { supported: true, success: false } : publish(file, json)
+        ));
+        await device.cloud.flushPendingUploads();
+        expect(device.cloud.cloudIssue).toMatch(/index pending/);
+        expect(device.cloud.manifestUploads.size).toBe(2);
+
+        const changed = JSON.stringify({ settings: { musicVolume: 0.8 }, updatedAt: 12 });
+        const second = { hash: await device.cloud._computeHash(changed), updatedAt: 12 };
+        remote.set(SETTINGS, changed);
+        remote.set(INDEX, JSON.stringify({ files: { [SETTINGS]: second } }));
+        steam.cloudWrite.mockClear().mockImplementation(publish);
+        await device.cloud.flushPendingUploads();
+
+        const { files } = JSON.parse(remote.get(INDEX));
+        expect(files[SETTINGS]).toEqual(second);
+        expect(files[BINDINGS].hash).toBe(await device.cloud._computeHash(remote.get(BINDINGS)));
+        expect(steam.cloudWrite.mock.calls.map(([file]) => file)).toEqual([INDEX]);
+        expect(device.cloud.manifestUploads.size).toBe(0);
+        expect(device.cloud.cloudIssue).toBeNull();
+    });
+
+    it('never overwrites another index update during a deferred file check', async () => {
+        const device = open(new Map());
+        await device.sync();
+        device.cloud.cloudManifestSeen = { files: {} };
+        device.save({ musicVolume: 0.2 });
+        steam.cloudWrite.mockImplementation((file, json) => (
+            file === INDEX ? { supported: true, success: false } : publish(file, json)
+        ));
+        await device.cloud.flushPendingUploads();
+        steam.cloudWrite.mockClear().mockImplementation(publish);
+        const read = steam.cloudRead.getMockImplementation();
+        let stage = 'busy';
+        const other = { hash: 'unrelated-record', updatedAt: 42 };
+        steam.cloudRead.mockImplementation((file) => {
+            if (file === SETTINGS) {
+                if (stage === 'busy') return { supported: true, success: false };
+                if (stage === 'changed') {
+                    remote.set(INDEX, JSON.stringify({ files: { 'stats.json': other } }));
+                    stage = 'finished';
+                }
+            }
+            return read(file);
+        });
+        await device.cloud.flushPendingUploads();
+        expect(device.cloud.manifestUploads.size).toBe(1);
+        expect(steam.cloudWrite).not.toHaveBeenCalled();
+        stage = 'changed';
+        await device.cloud.flushPendingUploads();
+        expect(JSON.parse(remote.get(INDEX)).files['stats.json']).toEqual(other);
+        await device.cloud.flushPendingUploads();
+        expect(device.cloud.manifestUploads.size).toBe(0);
+        const { files } = JSON.parse(remote.get(INDEX));
+        expect(files['stats.json']).toEqual(other);
+        expect(files[SETTINGS].hash).toBe(await device.cloud._computeHash(remote.get(SETTINGS)));
+        expect(steam.cloudWrite.mock.calls.map(([file]) => file)).toEqual([INDEX]);
+        expect(device.cloud.cloudIssue).toBeNull();
+    });
+
     it.each([
         ['published', 0.8, 'u'],
         ['only settings', 0.8, 'l'],

@@ -190,6 +190,7 @@ export class SteamCloudSyncManager {
         // copy it has reconciled with. Null until the first read: no manifest goes up.
         this.cloudManifestSeen = null;
         this.manifestUploads = new Map();
+        this.manifestRetries = new WeakSet();
         this.manifestWrite = Promise.resolve();
         this.rebuiltManifestSource = undefined;
         this.reconciledFiles = new Set();
@@ -1724,6 +1725,34 @@ export class SteamCloudSyncManager {
         return this.manifestWrite;
     }
 
+    // A confirmed file can be replaced while its index write is pending.
+    // Recheck only retries and entries that changed since the last read.
+    async _currentIndexEntries(sent, latest, original) {
+        let recheck = false;
+        const checked = await Promise.all([...sent].map(async ([file, entry]) => {
+            const indexed = latest.files[file]?.hash;
+            if (indexed === entry.hash) return null;
+            if (!this.manifestRetries.has(entry) && indexed === this.cloudManifestSeen.files[file]?.hash) {
+                return [file, entry];
+            }
+            recheck = true;
+            const response = await steamService.cloudRead(file);
+            if (!response?.supported || response.success === false
+                || (response.data == null && !response.missing && !response.success)) {
+                throw new Error('Cannot verify pending index entry');
+            }
+            if (response.data == null || await this._computeHash(response.data) !== entry.hash) return null;
+            return [file, entry];
+        }));
+        if (recheck) {
+            const current = await steamService.cloudRead(CLOUD_FILES.MANIFEST);
+            if (!current?.supported || current.success === false || current.data !== original) {
+                throw new Error('Index changed while verifying files');
+            }
+        }
+        return checked.filter(Boolean);
+    }
+
     async _publishManifest() {
         if (cloudDisabled()) return;
         if (!this.cloudManifestSeen || (this._usesGenerations() && !this.recoveryReadDone)) return;
@@ -1737,26 +1766,29 @@ export class SteamCloudSyncManager {
             if (!remote?.supported || remote.success === false) throw new Error('Index unavailable');
             const latest = remote.data == null || remote.data === this.rebuiltManifestSource
                 ? this.cloudManifestSeen : this._validated(CLOUD_FILES.MANIFEST, remote.data);
-            const files = { ...latest.files, ...Object.fromEntries(sent) };
-            const manifest = {
-                ...latest,
-                ...this.manifest,
-                updatedAt: Math.max(latest.updatedAt || 0, this.manifest.updatedAt || 0),
-                files,
-            };
-            const result = await steamService.cloudWrite(
-                CLOUD_FILES.MANIFEST,
-                JSON.stringify(manifest),
-                NO_OFFLINE_QUEUE,
-            );
-            if (!result?.supported || result.success === false || result.queued) throw new Error('Index not saved');
-            this.cloudManifestSeen = manifest;
+            const entries = await this._currentIndexEntries(sent, latest, remote.data);
+            if (entries.length || this.rebuiltManifestSource !== undefined) {
+                const manifest = {
+                    ...latest,
+                    ...this.manifest,
+                    updatedAt: Math.max(latest.updatedAt || 0, this.manifest.updatedAt || 0),
+                    files: { ...latest.files, ...Object.fromEntries(entries) },
+                };
+                const result = await steamService.cloudWrite(
+                    CLOUD_FILES.MANIFEST,
+                    JSON.stringify(manifest),
+                    NO_OFFLINE_QUEUE,
+                );
+                if (!result?.supported || result.success === false || result.queued) throw new Error('Index not saved');
+                this.cloudManifestSeen = manifest;
+            } else this.cloudManifestSeen = latest;
             this.rebuiltManifestSource = undefined;
             sent.forEach((entry, file) => {
                 if (this.manifestUploads.get(file) === entry) this.manifestUploads.delete(file);
             });
             if (this.cloudIssue?.startsWith('Steam Cloud index pending')) this.cloudIssue = null;
         } catch (error) {
+            sent.forEach((entry) => this.manifestRetries.add(entry));
             this.cloudIssue = `Steam Cloud index pending. ${error.message}`;
         }
     }
