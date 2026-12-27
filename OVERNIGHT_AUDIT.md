@@ -3249,3 +3249,37 @@ the game loop, compositor, themes and GPU. No frame-rate inference.
 - Next complete production pacing at 60 Hz and independently rerun the
   CPU matrix through the portable scripts. Preserve the double-storage
   failure in the kit. Review handoff and recovery after verification.
+
+**09:49** Verified `d87aeb2`. Only report updates since `2040aa6`.
+`(cd ../scratch/qa35 && QA_CPU=2 bash cpu/run.sh game release && python3 cpu/summary.py release > results/board-cpu-repeat.txt)` on the identical CPU as the first run,
+through the kit. 256 samples per side again. 60 Hz online eight with
+effects thread medians 527.8 → 193.4 µs (−63.4%). 400 Hz 175.6 → 74.6
+(−57.5%). Combined 60 Hz median across twelve retained repetitions
+541.65 → 193.4 µs. Ranges do not overlap for this case.
+
+- `(set -eo pipefail; cd ../scratch/qa35/browser && PATH="/workspace/scratch/apt/pkg/usr/bin:$PATH" CPUS=0,1,2,3 bash isolated.sh final && python3 metrics.py final*.json | tee final.txt)`, same production previews as 09:31. Baseline
+  and candidate reached 59.836 and 59.869 FPS, median of two runs each.
+  1% lows 35.43 → 36.39, 0.1% lows 21.49 → 20.80. P99.9 intervals
+  40.45 → 45.55 ms. Median keydown to changed Phaser postrender
+  6.2 → 8.85 ms with ranges 3.8–8.6 and 4.6–13.1. All 72 trusted
+  presses accounted for. Foreground only, see final table for combined
+  results. Stopped both private Vite previews after the first series.
+  Reverse run first exited 126 before launching a browser. Restored
+  executable bits on the QA shell scripts, restarted both previews and
+  repeated in B A A B order with `REVERSE=1 ./isolated.sh reverse`.
+- P0 separate disputed-winner diagnostic on the final game.
+  `(cd ../scratch/qa35/soak && QA_CPU=4 ./run.sh partition.test.js)`. Real serialized session and migration code,
+  fake clock, stopped board loop, three players, seed 1630. Inject a
+  1,300 point goal at H0 after 1,000–12,500 ms, another at P1 after
+  16,000 ms, restore the link at 25,100 ms, then let 20 s elapse.
+  Seven of 20 fail single-winner safety. In the one-way case at
+  7,900 ms H0 awarded itself the round and P1 and P2 awarded P1.
+  At 8,000 ms H0 retired and only P1 won. This boundary depends on
+  packet history. Six such splits outbound, one with both directions
+  lost. The 117-match run tests different failures. No change to
+  authority rules during verification.
+- Initialized a new local repository with just the starting commit and
+  its trees. `git fsck --no-dangling` passed. Next compare partitions across builds,
+  finish reversed pacing, rerun all 115 changed test files with the
+  independent install, validate a fresh copy of the QA kit and transfer
+  the final local bundle.
