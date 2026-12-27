@@ -2380,3 +2380,47 @@ then `cd game-browser/browser && python3 compare.py prodSix prodSeven`.
 Next integrate the nine isolated changes in order, one local checkpoint
 per passing set. Recheck all multiplayer and build checks on the final tree.
 Regenerate the QA implementation index and kit after the last code commit.
+
+**20:34** 57c05d7 and the following code checkpoints verified on the
+task branch with targeted tests, architecture fitness and no added lint
+findings. Clean at be58c8a before this update. No pending WIP.
+
+| Commit | Scope | Passing on branch |
+| --- | --- | ---: |
+| 232a939 | Snapshot, keyframe and intake clocks | 488 |
+| e4924d8 | Disconnects and elections, typecheck | 887 |
+| 6f07f04 | KO and respawn | 423 |
+| 8afd959 | Timed results, age in resync header and rematch, typecheck | 818 |
+| 2676089 | Fallback and prediction clocks | 175 |
+| 1de234f | Hot Potato wait | 296 |
+| aaaac37 | Opponent interpolation, stats and standings, typecheck | 161 |
+| 63b9b24 | Local timers, pause and respawn | 229 |
+| 2d36d8f | Cover dismissal and pre-reveal, typecheck. One long test name corrected | 287 |
+| dd2b533 | Online local time cap. Two minutes could record as 1 or 62, two failures. Typecheck | 122 |
+| ecc76d9 | Chat cooldown. Could stay empty or refill at once, two failures. Keep message dates | 96 |
+| be58c8a | A 65ms ping displayed as −3,599,935 or 3,600,065 ms. Fixed-origin timestamp, no layout change. Test wrapping corrected, 27 rerun, typecheck | 464 |
+
+- suite2G finished at 20:25:51 on 908a8ee. Source manifest and Git diff
+  verified unchanged. 33,060 passed, 3 skipped, 1 timing failure in
+  1,713 files. First bake 388.518 ms >300. All three isolated reruns
+  passed as above. Keep the final full-suite run free of graphics contention.
+- longV (clockGoal) seeds 271226, 782188, 194302, 20:00.012 per match.
+  24/24 agreed, unfrozen and stopped. 477/477 transfers completed,
+  296 respawns, 158,854 applied inputs and no timers after cleanup.
+  Also 3,193 rejected inputs, 268 rejected attack requests and 200
+  respawn refusals across deliberate impairments. See extended.sh.
+- Browser with CLOCK_STATS=1 CLOCK_JUMP_MS=3600000, two players + watcher.
+  shiftPriorHUD on 908a8ee declared a connected peer dead by timeout,
+  38.01s into the run and only 0.16s after the host's GO. Both scores
+  stopped. shiftPlus on potatoTick had 8/8 boards, three games and a
+  correctly discarded old-round ping. shiftWarmHUD on hudClock with
+  reversed shifts passed four games, both score timers, 10/10 boards,
+  no validation failures or errors. Positive shifts repeating in shiftFullHUD.
+- Two attempts in slim test trees, shiftTest and shiftTestHUD, missed
+  gameplay and lobby respectively before any shifts. The scratch copies
+  lacked playground.html used by Vite's dependency scan. Both reloaded
+  during initialization after discovering 5 Three.js addons, and showed
+  expensive software rendering stalls. Corrected the scratch copy script.
+  Cold optimizer check with both HTML files present had all five up front.
+  No Vite configuration change. Next repeat eight network seeds and run
+  further stability and verification checks. Final hour 21:01:28 CET.
