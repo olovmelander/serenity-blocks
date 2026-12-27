@@ -448,7 +448,12 @@ export class SteamCloudSyncManager {
                     includeUpdatedAt: true, updatedAt: entry.queuedAt, forUpload: true,
                 });
                 if (payload && this.preferenceCopies.has(fileName)) {
-                    payload = await this._refreshPreferenceUpload(fileName, payload);
+                    // Refresh may adopt another device's changes before the
+                    // combined upload is ready. Never cache the old snapshot
+                    // for that new baseline if the rebuild throws.
+                    const candidate = payload;
+                    payload = null;
+                    payload = await this._refreshPreferenceUpload(fileName, candidate);
                 }
                 if (!payload) continue;
                 if (this._usesGenerations() && protectedFile(fileName)) {

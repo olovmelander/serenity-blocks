@@ -165,6 +165,32 @@ describe('lost local confirmation after a preference upload', () => {
         expect(device.cloud.pendingUploads.size).toBe(0);
     });
 
+    it('discards the pre-merge upload if hashing the combined choices fails', async () => {
+        const device = open(new Map());
+        await device.sync();
+        device.save({ dasDelay: 177, keyBindings: { moveLeft: 'j' } });
+        remote.set(SETTINGS, JSON.stringify({ settings: { musicVolume: 0.8 } }));
+        remote.set(BINDINGS, JSON.stringify({ keyBindings: { moveRight: 'u' } }));
+        const hash = device.cloud._computeHash.bind(device.cloud);
+        const failMerged = vi.spyOn(device.cloud, '_computeHash').mockImplementation(async (json) => {
+            const doc = JSON.parse(json);
+            if (doc.settings?.musicVolume === 0.8 || doc.keyBindings?.moveRight === 'u') {
+                throw new Error('digest unavailable');
+            }
+            return hash(json);
+        });
+        await device.cloud._flushPendingUploads();
+        expect(device.cloud.pendingUploads.size).toBe(2);
+        expect(device.settings.get()).toMatchObject(newer);
+        expect(steam.cloudWrite).not.toHaveBeenCalled();
+
+        failMerged.mockRestore();
+        await device.cloud.flushPendingUploads();
+        expect(JSON.parse(remote.get(SETTINGS)).settings).toMatchObject({ musicVolume: 0.8, dasDelay: 177 });
+        expect(JSON.parse(remote.get(BINDINGS)).keyBindings).toMatchObject({ moveRight: 'u', moveLeft: 'j' });
+        expect(device.settings.takeStartupEdits()).toEqual([]);
+    });
+
     it('leaves a future receipt format untouched and keeps the local edit', async () => {
         const device = open(new Map());
         device.save({ musicVolume: 0.3 });
