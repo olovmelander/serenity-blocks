@@ -2544,3 +2544,27 @@ objects available. No remote. Check release gates again on the final tree.
   finalLinks, finalStore and finalMatrix remain on bc7b262. Queued rebuild,
   raceI, multiI, heldI and production pairs on corrected code. Next review
   results, lower lint ceiling if independently confirmed and finish handoff.
+
+**21:55 CET.** Reconnected to the original checkout at 21:54:53, after
+a second outage starting near 21:25. Both HEAD and clean status retained
+at df6d7a8. No live jobs survived. The clock kept running. No extension.
+No code edits after 32c683b. No pending index or untracked work on recovery.
+
+- suite2I lost its connection before finishing. No result, no claim of
+  a final full-suite pass. Normal run time of 21–28 minutes exceeded the
+  remaining six. Before interruption finalStore passed 120 acknowledgments,
+  3,840 mapping checks and 8,000 multi-device steps. At 8088 level 40,
+  1,200 simulated seconds per schedule, identical hashes per mode across
+  30/60/144/240/400 Hz and bursts. 5,713 solo, 2,195 local and 5,717
+  Infinity locks per schedule. Only two of the three extended matches
+  finished before disconnect, earlier completed runs above.
+- Restarted targeted tests, lint, production build and gates at 21:55 on
+  32c683b. multiJ reused a scratch label, which released a dependent
+  command early and found an existing raceJ directory. Reran separately
+  in fresh raceClosingZ and checking actual process exit codes. New
+  six-round combined browser run follows. Replaying missing eighth
+  network seed. Follow up full tests after recovery.
+- Verified fresh QA archive, 266 entries including checksums. Extracted
+  without errors, 10,000 restart check passed on latest code. The optional
+  lint ceiling change was interrupted before it ran. No limits changed.
+  Next save report, reconcile final results, verify bundle and handoff.
