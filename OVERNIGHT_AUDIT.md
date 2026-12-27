@@ -2625,3 +2625,16 @@ without extra delay peaked 0.2933 → 0. With 1,400 ms extra on Phaser,
 saved 0 peaked 0.9246 → 0. Saved 0.2 peaked 0.9408 → 0.1879 then
 settled at 0.2. No page errors. Gain observations only. Next inspect
 offscreen Phaser work across Infinity, Serenity and solo menu exits.
+
+**08:07** Verified `391041f`. P2. Infinity cleared its scene pointer
+before deactivation could stop the shared board. Serenity resumed that
+scene for its theme without stopping it on exit. Stop the scene when
+leaving the mode, preserving the results hold and checking ownership in
+case the next game has taken over. `taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/infinity-result-lifecycle.test.js tests/unit/serenity-mode-keys.test.js -t 'hidden board'` 2/4 → 4/4.
+`taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/infinity- tests/unit/serenity- tests/unit/game-mode- tests/unit/phaser- tests/unit/single-player-` 650 passed, scoped lint unchanged at 3 errors /
+5 warnings. Private Chromium v32 `(cd ../scratch/mode32 && TO=380 ./transition.sh v32-before 5178)` confirmed
+the active scene offscreen on all three Infinity exits with updates
+on 16/16 observed Phaser menu frames and 34 GL draws. First attempt
+from mode-soak blocked loopback port 5178. The mode32 copy permits
+the two private Vite origins 5178 and 5173. Check stalled eighth
+transition, release retained grid references and replay after changes.

@@ -62,6 +62,19 @@ const press = (key, extra = {}) => {
     return event;
 };
 
+it.each([false, true])('retires the hidden board resumed for Serenity unless reused (%s)', async (reused) => {
+    const board = { gameState: null, scene: { setVisible: vi.fn(), resume: vi.fn(), stop: vi.fn() } };
+    const phaserGame = { scene: { getScene: (key) => (key === 'BoardScene' ? board : null) } };
+    const owner = new SerenityMode({ phaserGame });
+    owner.isActive = true;
+    owner._showPhaserThemeOnly();
+    expect(board.scene.resume).toHaveBeenCalledOnce();
+    if (reused) board.gameState = {};
+    await owner.onDeactivate();
+    await owner.onDeactivate();
+    expect(board.scene.stop).toHaveBeenCalledTimes(reused ? 0 : 1);
+});
+
 describe('music through rest', () => {
     afterEach(() => { vi.useRealTimers(); });
 

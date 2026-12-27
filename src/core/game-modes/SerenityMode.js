@@ -40,6 +40,7 @@ export class SerenityMode extends BaseGameMode {
         // Serenity mode state
         this.cleanupHandlers = [];
         this.cursorTimeout = null;
+        this._themeBoard = null;
         this.breathingIndicatorActive = false;
         /** @type {SerenityModeUi|null} the world bar, drift, rest, touch, notices (src/ui/serenity-mode) */
         this.ui = null;
@@ -235,6 +236,9 @@ export class SerenityMode extends BaseGameMode {
      */
     async onDeactivate() {
         this._startGeneration += 1;
+        const { board, state } = this._themeBoard || {};
+        this._themeBoard = null;
+        if (board && board.gameState === state) board.scene.stop();
         await super.onDeactivate();
 
         console.log('[Serenity] Deactivating...');
@@ -435,6 +439,8 @@ export class SerenityMode extends BaseGameMode {
         // Get BoardScene (which handles theme rendering)
         const boardScene = phaserGame.scene.getScene('BoardScene');
         if (boardScene) {
+            // Release only the scene we resumed, before returning to the menu.
+            this._themeBoard = { board: boardScene, state: boardScene.gameState };
             // Resume the scene for theme effects
             boardScene.scene.setVisible(true);
             boardScene.scene.resume();
