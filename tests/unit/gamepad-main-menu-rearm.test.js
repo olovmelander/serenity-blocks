@@ -10,6 +10,7 @@ import {
 } from 'vitest';
 import { GamepadController } from '../../src/ui/gamepad-controller.js';
 import { ModalManager } from '../../src/ui/modals.js';
+import { installSheetInput } from '../../src/ui/sheet-input.js';
 
 const BUTTON = { A: 0, B: 1, D_DOWN: 13 };
 
@@ -111,7 +112,7 @@ function createHarness() {
         modalManager.show('start');
     };
     return {
-        controller, modalManager, press, card, boot, startMode, returnToMenu,
+        controller, modalManager, press, card, boot, startMode, returnToMenu, modals, pad,
     };
 }
 
@@ -174,5 +175,89 @@ describe('the main menu pad handler after a game', () => {
         const disable = vi.spyOn(controller, 'disableGameModeSelection');
         modalManager.hideAll(); // as resumeGame does mid-run
         expect(disable).not.toHaveBeenCalled();
+    });
+});
+
+describe('the pause sheet over a match or a late result', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
+
+    function pause() {
+        const game = createHarness();
+        const { modals, modalManager } = game;
+        const settings = modals['settings-modal'];
+        const resume = fakeElement('settings-resume-btn');
+        const restart = fakeElement('game-over-play-again');
+        resume.click.mockImplementation(() => modalManager.hide('settings'));
+        resume.matches = () => false;
+        modals['close-settings'] = resume;
+        modals['game-over-main-menu'] = fakeElement('game-over-main-menu');
+        settings.children.push(resume);
+        settings.querySelectorAll = () => [resume];
+        modals['game-over-modal'].children.push(restart);
+        modals['game-over-modal'].querySelectorAll = () => [restart];
+        window.startGame = vi.fn();
+        modalManager.show('settings');
+        resume.focus();
+        return { ...game, resume, restart };
+    }
+
+    it('lets two simultaneous Back presses resume without hard-dropping player two', () => {
+        const {
+            controller, press, pad, resume,
+        } = pause();
+        const second = { ...structuredClone(pad), index: 1, id: 'other' };
+        navigator.getGamepads = () => [pad, second];
+        controller.assignGamepadToSlot(second);
+        const drop = vi.fn();
+        controller.gameActions.hardDropP2 = drop;
+        press();
+        second.buttons[BUTTON.B].pressed = true;
+        press(BUTTON.B);
+        press(BUTTON.B);
+        expect(resume.click).toHaveBeenCalledOnce();
+        expect(drop).not.toHaveBeenCalled();
+        second.buttons[BUTTON.B].pressed = false;
+        press();
+        second.buttons[BUTTON.B].pressed = true;
+        press();
+        expect(drop).toHaveBeenCalledOnce();
+    });
+
+    it.each([BUTTON.A, BUTTON.B])('keeps button %i on Settings until it uncovers results', (button) => {
+        const {
+            modalManager, press, modals, resume,
+        } = pause();
+        press();
+        modalManager.show('gameOver');
+        press();
+        vi.advanceTimersByTime(900);
+        press(button);
+        press(button);
+        expect(resume.click).toHaveBeenCalledOnce();
+        expect(modals['game-over-main-menu'].click).not.toHaveBeenCalled();
+        expect(window.startGame).not.toHaveBeenCalled();
+        press();
+        press(BUTTON.A);
+        expect(window.startGame).toHaveBeenCalledOnce();
+    });
+
+    it('keeps keyboard focus on the top sheet, then moves it to the result', async () => {
+        const { modalManager, resume, restart } = pause();
+        installSheetInput();
+        modalManager.show('gameOver');
+        await Promise.resolve();
+        expect(document.activeElement.id).toBe(resume.id);
+        modalManager.hide('settings');
+        await Promise.resolve();
+        expect(document.activeElement.id).toBe(restart.id);
     });
 });

@@ -255,7 +255,9 @@ export function installSheetInput(doc = globalThis.document) {
         // After every modalShown listener has run: Settings decides between its pause and
         // menu layouts in its own listener, and that decides which control comes first.
         const placeFocus = (retry) => {
-            if (!isOpen(element, sheet) || element.contains(doc.activeElement)) return;
+            // A late result can open under Settings. Leave Enter and Space on
+            // the visible control even if the sheet below it just appeared.
+            if (hubOwnsInput() || getOpenSheet(doc)?.element !== element || element.contains(doc.activeElement)) return;
             getSheetInitialFocus(sheet, element)?.focus({ preventScroll: true });
             // A sheet still fading in can refuse focus for a frame; try once more.
             if (retry && !element.contains(doc.activeElement) && typeof requestAnimationFrame === 'function') {
@@ -274,8 +276,11 @@ export function installSheetInput(doc = globalThis.document) {
         if (!element) return;
         const active = doc.activeElement;
         const focusLeftBehind = !active || active === doc.body || element.contains(active);
-        if (!focusLeftBehind) return;
-        if (previous?.isConnected && isVisible(previous)) {
+        if (!focusLeftBehind || hubOwnsInput()) return;
+        const uncovered = getOpenSheet(doc);
+        if (uncovered && (!previous || !uncovered.element.contains(previous))) {
+            getSheetInitialFocus(uncovered.sheet, uncovered.element)?.focus({ preventScroll: true });
+        } else if (previous?.isConnected && isVisible(previous)) {
             previous.focus({ preventScroll: true });
         } else if (element.contains(active)) {
             active.blur();

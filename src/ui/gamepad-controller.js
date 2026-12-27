@@ -896,16 +896,14 @@ export class GamepadController {
                     }
                 }
             }
-            // Check for game over modal - any button press restarts (only for player 1)
-            if (slot === 0) {
-                const gameOverModal = document.getElementById('game-over-modal');
-                if (gameOverModal && gameOverModal.classList.contains('visible')) {
-                    this.clearDasTimers(slot);
-                    this.processGameOverInput(freshGamepad, slot);
-                    continue; // Don't process other input while game over modal is visible
-                }
-                this.previousStates[slot].gameOverArmed = false;
+            // Results can arrive underneath Settings. Only the top sheet takes
+            // input, and only the first pad may choose on the results screen.
+            if (!menuSheet && document.getElementById('game-over-modal')?.classList.contains('visible')) {
+                this.suspendGameplayInput(freshGamepad, slot);
+                if (slot === 0) this.processGameOverInput(freshGamepad, slot);
+                continue;
             }
+            this.previousStates[slot].gameOverArmed = false;
 
             // Process game mode selection, menu navigation, or game input. A sheet open
             // over the main menu (Settings, Records, Replays) owns the pad: without this
@@ -1719,9 +1717,10 @@ export class GamepadController {
         // An option list left open closes without choosing.
         getOpenSelectList()?.close();
 
-        // Clear all previous button states to prevent double-triggering
-        // when switching from menu mode back to game mode
+        // The first pad can close the menu before the others get this poll.
+        // A simultaneous Back on another pad must not hard-drop its piece.
         this.forgetHeldInput();
+        this.latchHeldOnConnectedPads();
         console.log('[Gamepad] Cleared previous button states');
     }
 
