@@ -1976,3 +1976,24 @@ no new scoped lint issues. The restart probes preserve 0.2 and L on
 both copies with disposable Map profiles and simulated Steam IPC.
 Independent actions in a binding map still overwrite one another.
 Next resolve those merges and test the 800 ms resync delay boundary.
+
+**06:32** Verified `c783360`. The 33fd09a scratch soak (562.85 s)
+passed 17 controls plus 50 sessions, 117 matches, 151,645 drop attempts,
+628,098 applied inputs, 11,739 attacks and 50,586 target rows. Dropped
+106,223 packets, duplicated 42,413, reordered 113,072. All 530 results
+agreed, no missing rematches, illegal transitions, decode failures or
+players frozen on finish. Fourteen timers at cleanup, zero after +20s.
+Recovery starts fell 5,626 to 3,088 (−2,538, −45.1%) vs 6bee032 with
+the same seeds and profiles. Completed 3,085 with zero retry exhaustion.
+The trajectories and message counts changed, no per-frame speed claim.
+
+P1. Whole-map edit tracking replaced independent controls on another
+device. Reproduced on keyboard and controller in `taskset -c 0 node ../scratch/review-save2/settings.mjs "$PWD"`.
+Track changed actions in the local profile, combine them with current
+remote choices after layout migration and keep explicit local choices
+when two actions claim the same key. Old whole-layout edits still work.
+All eight new tests red on c783360. Now 105 passed via `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/settings-persistence-lifecycle tests/unit/steam-cloud-settings-coalescing tests/unit/steam-cloud-first-read`.
+492 passed with `taskset -c 0,1 npx vitest run tests/unit/settings- tests/unit/steam-cloud- tests/unit/controller- tests/unit/keyboard- tests/unit/gamepad- tests/unit/desktop- tests/unit/packaged- tests/unit/*binding* --maxWorkers=2 tests/unit/steam-guest- tests/unit/steam-record- tests/unit/volcanic-fire-rename-migration`.
+Boundary check passed, no lint increase. After restart both devices
+show Left K + Right L, and pad buttons 4 + 5. Next address the stalled
+recovery window and a second seat waiting behind a duplicate READY.

@@ -721,11 +721,23 @@ export class SteamCloudSyncManager {
         const isSettings = fileName === CLOUD_FILES.SETTINGS;
         let cloudValues = cloudData.settings || cloudData;
         if (!isSettings) cloudValues = cloudData.keyBindings ? cloudData : (cloudData.keybinds || cloudData);
-        const edited = [...(this.localEdits.get(fileName) || [])];
-        const union = {
-            ...pickKeys(cloudValues, isSettings ? CLOUD_SETTINGS_KEYS : CLOUD_KEYBIND_KEYS),
-            ...pickKeys(this.settingsManager.get(), edited),
-        };
+        const fields = isSettings ? CLOUD_SETTINGS_KEYS : CLOUD_KEYBIND_KEYS;
+        const edited = [...(this.localEdits.get(fileName) || [])].filter((key) => fields.includes(key));
+        const union = pickKeys(cloudValues, fields);
+        if (!isSettings) {
+            // Migrate the remote layout before mixing in current-layout choices.
+            union.serenityGamepadBindings = migrateSerenityPadLayout(
+                union.serenityGamepadBindings,
+                union.controllerLayoutVersion,
+            );
+            union.controllerLayoutVersion = CONTROLLER_LAYOUT_VERSION;
+        }
+        const local = this.settingsManager.get();
+        for (const key of edited) {
+            if (!Object.hasOwn(local, key)) continue;
+            union[key] = !isSettings && key.endsWith('Bindings') && this.settingsManager.mergePendingBindings
+                ? this.settingsManager.mergePendingBindings(key, union[key]) : local[key];
+        }
         this.suppressLocalEvents = true;
         try {
             if (isSettings) this._applySettings(union);

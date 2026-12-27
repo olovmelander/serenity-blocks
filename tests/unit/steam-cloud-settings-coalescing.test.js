@@ -233,6 +233,70 @@ describe('settings saved while Steam Cloud starts', () => {
         manager.dispose();
     });
 
+    it.each([
+        ['keyBindings', { moveRight: 'l' }, { moveLeft: 'k' }],
+        ['player2KeyBindings', { rotateLeft: 'v' }, { moveLeft: 'k' }],
+        ['serenityKeyBindings', { previousTrack: 'q' }, { nextTrack: 'j' }],
+        ['gamepadBindings', { moveRight: 5 }, { moveLeft: 4 }],
+        ['player4GamepadBindings', { hardDrop: 6 }, { softDrop: 7 }],
+        ['serenityGamepadBindings', { toggleBreathing: 22 }, { previousTrack: 24 }],
+    ])('preserves edits to separate actions inside %s after a restart', async (key, mine, theirs) => {
+        const first = new SettingsManager();
+        const remote = { controllerLayoutVersion: 2, [key]: { ...first.get()[key], ...theirs } };
+        const original = startPreferences(first);
+        first.update({ [key]: mine });
+        expect(first.get()[key]).toMatchObject(mine);
+        expect(first.save()).toBe(true);
+        original.dispose();
+
+        const second = new SettingsManager();
+        second.load();
+        const manager = startPreferences(second);
+        steam.cloudRead.mockResolvedValue({ supported: true, data: JSON.stringify(remote) });
+        await manager._syncFile('keybinds.json', { files: {} });
+        const expected = { ...mine, ...theirs };
+        expect(second.get()[key]).toMatchObject(expected);
+        const sent = steam.cloudWrite.mock.calls.find(([name]) => name === 'keybinds.json');
+        expect(JSON.parse(sent[1])[key]).toMatchObject(expected);
+        manager.dispose();
+        const third = new SettingsManager();
+        third.load();
+        expect(third.get()[key]).toMatchObject(expected);
+        expect(third.takeStartupEdits()).toEqual([]);
+    });
+
+    it('resolves duplicate buttons in favour of explicit local actions across multiple saves', async () => {
+        const settings = new SettingsManager();
+        settings.update({ gamepadBindings: { moveRight: 5 } });
+        settings.save();
+        settings.get().gamepadBindings.softDrop = 7;
+        settings.save();
+        const manager = startPreferences(settings);
+        const remote = { gamepadBindings: { moveLeft: 5, moveRight: 6, rotateLeft: 4 } };
+        steam.cloudRead.mockResolvedValue({ supported: true, data: JSON.stringify(remote) });
+        await manager._syncFile('keybinds.json', { files: {} });
+        const map = settings.get().gamepadBindings;
+        expect(map).toMatchObject({
+            moveLeft: 14, moveRight: 5, rotateLeft: 4, softDrop: 7,
+        });
+        expect(new Set(Object.values(map)).size).toBe(Object.keys(map).length);
+        manager.dispose();
+    });
+
+    it('migrates the old Serenity controller layout before applying local actions', async () => {
+        const settings = new SettingsManager();
+        settings.update({ serenityGamepadBindings: { toggleHub: 3, toggleControlHints: 8 } });
+        settings.save();
+        const manager = startPreferences(settings);
+        const remote = { serenityGamepadBindings: { toggleHub: 3, toggleControlHints: 8, volumeDown: 21 } };
+        steam.cloudRead.mockResolvedValue({ supported: true, data: JSON.stringify(remote) });
+        await manager._syncFile('keybinds.json', { files: {} });
+        expect(settings.get().serenityGamepadBindings).toMatchObject({
+            toggleHub: 3, toggleControlHints: 8, volumeDown: 21,
+        });
+        manager.dispose();
+    });
+
     it('saves a first direct binding mutation separately and does not replay acknowledged edits', async () => {
         const settings = new SettingsManager();
         settings.get().keyBindings.moveLeft = 'j';

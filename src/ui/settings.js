@@ -235,10 +235,15 @@ function normalizeInputTimings(settings) {
  * later default. Reserve the other actions' free defaults before assigning
  * displaced controls. All layouts have a distinct default for every action.
  */
-function repairBindingConflicts(bindings, defaults, actions) {
+function repairBindingConflicts(bindings, defaults, actions, preferred) {
     const used = new Set();
     const displaced = [];
-    for (const action of actions) {
+    // During Cloud merge, locally edited actions have first claim. Leave
+    // the usual default order untouched for every other settings path.
+    const order = preferred?.length
+        ? [...preferred, ...actions.filter((action) => !preferred.includes(action))]
+        : actions;
+    for (const action of order) {
         const input = bindings[action];
         if (used.has(input)) displaced.push(action);
         else used.add(input);
@@ -261,21 +266,32 @@ function repairBindingConflicts(bindings, defaults, actions) {
     return bindings;
 }
 
-function sanitizeBindings(bindings, fallbackBindings, actions = KEYBOARD_BINDING_ACTIONS) {
+function sanitizeBindings(bindings, fallbackBindings, actions, preferred) {
     const sanitized = {};
     for (const action of actions) {
         const value = normalizeBindingKey(bindings?.[action]);
         sanitized[action] = isBindableKey(value) ? value : fallbackBindings[action];
     }
-    return repairBindingConflicts(sanitized, fallbackBindings, actions);
+    return repairBindingConflicts(sanitized, fallbackBindings, actions, preferred);
 }
 
-const sanitizePlayer1KeyBindings = (bindings) => sanitizeBindings(bindings, DEFAULT_CONFIG.keyBindings);
-const sanitizePlayer2KeyBindings = (bindings) => sanitizeBindings(bindings, DEFAULT_CONFIG.player2KeyBindings);
-const sanitizeSerenityKeyBindings = (bindings) => sanitizeBindings(
+const sanitizePlayer1KeyBindings = (bindings, preferred) => sanitizeBindings(
+    bindings,
+    DEFAULT_CONFIG.keyBindings,
+    KEYBOARD_BINDING_ACTIONS,
+    preferred,
+);
+const sanitizePlayer2KeyBindings = (bindings, preferred) => sanitizeBindings(
+    bindings,
+    DEFAULT_CONFIG.player2KeyBindings,
+    KEYBOARD_BINDING_ACTIONS,
+    preferred,
+);
+const sanitizeSerenityKeyBindings = (bindings, preferred) => sanitizeBindings(
     bindings,
     DEFAULT_CONFIG.serenityKeyBindings,
     SERENITY_KEYBOARD_BINDING_ACTIONS,
+    preferred,
 );
 
 /** Standard-mapping buttons run 0-16; a few pads report a few more. */
@@ -288,7 +304,7 @@ function acceptsGameplayButton(action, index) {
     return (action === 'pause') === MENU_PAD_BUTTONS.has(index);
 }
 
-function sanitizeButtonBindings(bindings, fallbackBindings, actions) {
+function sanitizeButtonBindings(bindings, fallbackBindings, actions, preferred) {
     const sanitized = {};
     for (const action of actions) {
         const value = bindings?.[action];
@@ -297,13 +313,14 @@ function sanitizeButtonBindings(bindings, fallbackBindings, actions) {
             ? value
             : fallbackBindings[action];
     }
-    return repairBindingConflicts(sanitized, fallbackBindings, actions);
+    return repairBindingConflicts(sanitized, fallbackBindings, actions, preferred);
 }
 
-const sanitizeSerenityGamepadBindings = (bindings) => sanitizeButtonBindings(
+const sanitizeSerenityGamepadBindings = (bindings, preferred) => sanitizeButtonBindings(
     bindings,
     DEFAULT_CONFIG.serenityGamepadBindings,
     SERENITY_GAMEPAD_BINDING_ACTIONS,
+    preferred,
 );
 
 const GAMEPAD_BINDING_KEYS = [
@@ -336,7 +353,12 @@ const BINDING_SANITIZERS = {
     serenityGamepadBindings: sanitizeSerenityGamepadBindings,
     ...Object.fromEntries(GAMEPAD_BINDING_KEYS.map((key, index) => [
         key,
-        (bindings) => sanitizeButtonBindings(bindings, DEFAULT_GAMEPAD_BINDINGS[index], GAMEPAD_GAMEPLAY_ACTIONS),
+        (bindings, preferred) => sanitizeButtonBindings(
+            bindings,
+            DEFAULT_GAMEPAD_BINDINGS[index],
+            GAMEPAD_GAMEPLAY_ACTIONS,
+            preferred,
+        ),
     ])),
 };
 
@@ -446,6 +468,31 @@ export class SettingsManager {
     /** Steam Cloud subscribes after the settings screen can already save. */
     takeStartupEdits() {
         return Object.keys(this.pendingPreferences);
+    }
+
+    _withPreferenceEdits(dirtyKeys) {
+        const pending = { ...this.pendingPreferences };
+        for (const key of dirtyKeys.filter(sharedPreference)) {
+            if (pending[key] === true || !Object.hasOwn(BINDING_SANITIZERS, key)) {
+                pending[key] = true;
+                continue;
+            }
+            const changed = this.getChanges(this.lastSavedSettings[key], this.settings[key]);
+            const slots = new Set(pending[key]);
+            Object.keys(changed).forEach((action) => slots.add(action));
+            pending[key] = [...slots];
+        }
+        return pending;
+    }
+
+    mergePendingBindings(key, remote) {
+        const slots = this.pendingPreferences[key];
+        const local = this.settings[key];
+        // Older profiles and ledgers tracked whole layouts only.
+        if (!Array.isArray(slots) || !slots.length) return local;
+        const combined = { ...local, ...remote };
+        slots.forEach((action) => { combined[action] = local[action]; });
+        return BINDING_SANITIZERS[key](combined, slots);
     }
 
     // Cloud starts after the menus become usable. Keep unacknowledged
@@ -560,8 +607,7 @@ export class SettingsManager {
         try {
             if (!this.ensureStorageReady()) return false;
             const dirtyKeys = Object.keys(this.getChanges(this.lastSavedSettings, this.settings));
-            const pending = { ...this.pendingPreferences };
-            if (emitEvent) dirtyKeys.filter(sharedPreference).forEach((key) => { pending[key] = true; });
+            const pending = emitEvent ? this._withPreferenceEdits(dirtyKeys) : this.pendingPreferences;
             const json = this._profileJSON(this.settings, pending);
             if (json === this.lastSavedJSON) {
                 this.dirtyKeys.clear();
@@ -628,7 +674,12 @@ export class SettingsManager {
                 }
                 const pendingPreferences = Object.fromEntries(
                     Object.entries(loaded._pendingPreferences || {}).filter(([key, value]) => (
-                        sharedPreference(key) && value === true
+                        sharedPreference(key) && (value === true || (
+                            Object.hasOwn(BINDING_SANITIZERS, key) && Array.isArray(value)
+                            && value.length > 0 && value.length === new Set(value).size
+                            && value.every((action) => typeof action === 'string'
+                                && Object.hasOwn(DEFAULT_CONFIG[key], action))
+                        ))
                     )),
                 );
                 delete loaded._pendingPreferences;
