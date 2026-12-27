@@ -135,6 +135,8 @@ export function checkRoundReceipt(game, steamId, receipt) {
     if (retry.get(steamId) > now) return;
     retry.set(steamId, now + 2000);
     if (returned) {
+        // A blackout can also lose every ready change since the match ended.
+        game.broadcastPlayerList(steamId);
         game.network.sendP2PMessage(steamId, MessageTypes.RETURN_TO_LOBBY, { roundGeneration: game.roundGeneration });
         return;
     }

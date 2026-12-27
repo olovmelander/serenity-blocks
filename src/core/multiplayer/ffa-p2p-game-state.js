@@ -49,7 +49,6 @@ import {
     handleFfaRoundRestart,
     isFfaRoundClosed,
     normalizeFfaRoundSeed,
-    parseFfaRoundGeneration,
     readFfaRoundAdvance,
     readRoundCarry,
     roundCarryTotals,
@@ -78,6 +77,7 @@ import {
     tickResyncTransfer,
 } from './ffa/resync-coordinator.js';
 import { handleFfaAttackRequest, noteCopyClear, resumeSettledAttacks } from './ffa/attack-request.js';
+import * as lobbyEvents from './ffa/lobby-events.js';
 import { handleFfaChat } from './ffa/chat-relay.js';
 import { capPeerText, MAX_NAME_CHARS, peerColor } from '../network/peer-text.js';
 import { mergeHostMatchConfig } from './ffa/host-match-config.js';
@@ -133,7 +133,7 @@ import { queueInputDuringPhysics, applyDeferredHardDrop } from './ffa/input-defe
 import { checkPeerBoardAgreement } from './ffa/peer-board-agreement.js';
 import { acceptsRematchVote, disposeFfaSessionTimers } from './ffa/session-teardown.js';
 import {
-    adoptHostRoster, answerPing, endMatchIfAlone, holdDepartedSeat, isDeparted, matchIsOn, presentPlayers,
+    answerPing, endMatchIfAlone, holdDepartedSeat, isDeparted, matchIsOn, presentPlayers,
     lobbyStatus, noteSessionPong, pulseFfaSession, SESSION_PULSE_MS, cancelSeatRelease, resumeHeldSeat,
 } from './ffa/presence.js';
 import { seededRandom } from '../../utils/helpers.js';
@@ -1075,129 +1075,19 @@ export class FFAGameStateP2P {
     }
 
     _handleLobbyPlayerJoined(msg) {
-        console.log('📬 LOBBY_PLAYER_JOINED received:', msg);
-
-        // Host receives join announcement from peer — a peer may only announce
-        // ITSELF (§1.3 hole d: forged joins under another id).
-        if (this.isHost && msg.data.steamId && msg.data.name) {
-            if (msg.from && msg.data.steamId !== msg.from) {
-                this._rejectSpoof('LOBBY_PLAYER_JOINED (forged join id)', msg);
-                return;
-            }
-            if (!this.network.hasNegotiatedProtocol?.(msg.from)) {
-                this._rejectSpoof('LOBBY_PLAYER_JOINED (handshake incomplete)', msg);
-                return;
-            }
-            console.log(`📢 Host received join from: ${msg.data.name} (${msg.data.steamId})`);
-            if (msg.data.steamId !== this.localPlayerId) {
-                if (msg.data.asSpectator) {
-                    this._registerSpectator(msg.data.steamId, msg.data.name);
-                } else {
-                    const knownPlayer = this.players.has(msg.data.steamId);
-                    if (this.addPlayer(msg.data.steamId, msg.data.name) && !knownPlayer) {
-                        resyncRequest.routeFfaResync(this, msg.data.steamId, 'join');
-                    }
-                }
-            }
-        }
-
-        // Peers receive player list update — roster adoption is host-authoritative
-        // (§1.3 hole d: any peer could rewrite a peer's roster).
-        if (!this.isHost && msg.data.players) {
-            if (!this._isFromHost(msg)) {
-                this._rejectSpoof('LOBBY_PLAYER_JOINED (roster from non-host)', msg);
-                return;
-            }
-            console.log('📢 Peer received player list update from host:', msg.data.players);
-            if (typeof msg.data.spectatorCount === 'number') {
-                this.spectatorCount = msg.data.spectatorCount; // mirror host's count for display
-            }
-            adoptHostRoster(this, msg.data.players, msg.data.spectatorIds);
-        }
-        // Peer received the host's authoritative roster (joins / ready / color
-        // updates). Emit so the PEER's Activity Log records host/other ready changes
-        // — the host's broadcast updates isReady in place and otherwise never fires
-        // PLAYER_LIST_CHANGED on the peer.
-        emitMultiplayerEvent(MULTIPLAYER_EVENTS.PLAYER_LIST_CHANGED, { players: this.players });
+        lobbyEvents.handlePlayerJoined(this, msg);
     }
 
     _handleLobbyPlayerLeft(msg) {
-        // §1.3 hole c: any peer could evict ANY player (steamId comes from
-        // attacker-controlled data). A peer may only remove itself; the host may
-        // remove anyone.
-        if (!this._isSelfOrHost(msg, msg.data?.steamId)) {
-            this._rejectSpoof('LOBBY_PLAYER_LEFT', msg);
-            return;
-        }
-        if (this.isHost) this.removePlayer(msg.data.steamId, 'left');
-        // Peers follow the roster, except when the host itself says it is leaving.
-        else if (msg.data.steamId === this.network.hostSteamId) this.hostMigration.onHostGone('left');
+        lobbyEvents.handlePlayerLeft(this, msg);
     }
 
     _handleLobbyGameStart(msg) {
-        if (this.isHost) return;
-        // §1.3 hole a: any peer could force every other peer into a match.
-        if (!this._isFromHost(msg)) {
-            this._rejectSpoof('LOBBY_GAME_START', msg);
-            return;
-        }
-        // Seed zero is valid. Missing seed is not: reject before adopting the
-        // generation or clearing retained input for a match that cannot start.
-        const roundSeed = normalizeFfaRoundSeed(msg.data?.sharedSeed);
-        if (roundSeed === null) return;
-        console.log('📬 Peer received game start from host!');
-        const generation = parseFfaRoundGeneration(msg.data?.roundGeneration);
-        if (
-            generation === null
-            || generation < this.roundGeneration
-            || generation === this._lastLobbyStartGeneration
-        ) return;
-        if (generation > this.roundGeneration && this.roundGeneration > 0) this.stopStateSyncLoop();
-        if (msg.data.inProgress === true && this.roundGeneration > 0 && generation > this.roundGeneration) {
-            // A lost start can strand an existing client on the previous
-            // result or with a live loop. Release both before downloading.
-            this.hideCountdownOverlay();
-            clearTimeout(this._readyBarrierTimer);
-            this._readyBarrierTimer = null;
-            this._pendingRoundStart = null;
-            this.stopGameLoop();
-            this._resetMatchProgress();
-            this.network.resetSnapshotBaselines?.();
-        }
-        resetFfaInputEpoch(this);
-        const { inputFloor } = msg.data;
-        if (msg.data.inProgress === true && !this.isSpectator
-            && Number.isSafeInteger(inputFloor) && inputFloor > 0 && inputFloor < Number.MAX_SAFE_INTEGER) {
-            // A returning process starts at zero. Its first READY must cover
-            // the commands that this host accepted before the crash.
-            this.inputSequence = inputFloor;
-            this._ffaInputGroupSequence = inputFloor;
-        }
-        this.roundGeneration = generation;
-        this._lastLobbyStartGeneration = generation;
-        this.startMatch(roundSeed, msg.data.config, { inProgress: !!msg.data.inProgress });
-        // MATCH_STARTED emits after the startMatch countdown completes.
+        lobbyEvents.handleGameStart(this, msg);
     }
 
     _handleLobbyPlayerReady(msg) {
-        // Same class as hole c: ready state may only be toggled by the player
-        // itself (or relayed by the host).
-        if (!this._isSelfOrHost(msg, msg.data?.steamId)) {
-            this._rejectSpoof('LOBBY_PLAYER_READY', msg);
-            return;
-        }
-        const player = this.players.get(msg.data.steamId);
-        const isReady = msg.data.isReady === true; // only a change is news: each rebuilds the waiting room
-        if (player && player.isReady !== isReady) {
-            player.isReady = isReady;
-            console.log(`${player.name} is ${isReady ? 'ready' : 'not ready'}`);
-            // Ready is peer-to-host. Only the sender and the host have
-            // changed their cards so far. Keep other seats and viewers current.
-            if (this.isHost && this.gamePhase === 'waiting' && (this.players.size > 2 || this.spectators.size)) {
-                this.broadcastPlayerList();
-            }
-            emitMultiplayerEvent(MULTIPLAYER_EVENTS.PLAYER_LIST_CHANGED, { players: this.players });
-        }
+        lobbyEvents.handlePlayerReady(this, msg);
     }
 
     _handleNetHeartbeat(msg) {
@@ -2978,31 +2868,8 @@ export class FFAGameStateP2P {
     /**
     * Broadcast player list (host only)
     */
-    broadcastPlayerList() {
-        if (!this.isHost) return;
-
-        const playerList = Array.from(this.players.values()).map((p) => ({
-            steamId: p.steamId,
-            name: p.name,
-            color: p.color, // NEW: Include player color
-            isReady: p.isReady,
-            isAlive: p.isAlive,
-            // Reliable carrier for the late-joiner waiting state so the peer has it the moment it
-            // builds the mini-board (before the first snapshot decodes) — no skull→waiting flicker.
-            awaitingSpawn: p.awaitingSpawn === true,
-            isDisconnected: p.isDisconnected || false, // Broadcast disconnect status
-        }));
-
-        const roster = /** @type {LobbyRosterSnapshot} */ ({
-            players: playerList,
-            spectatorCount: this.spectators?.size || 0,
-            spectatorIds: Array.from(this.spectators || []),
-        });
-        this.network.broadcastToAll(MessageTypes.LOBBY_PLAYER_JOINED, roster);
-
-        // Keep the discoverable lobby entry's player count + status current so the
-        // lobby browser shows Join / "Join (next round)" / Watch correctly for late arrivals.
-        this._advertiseLobbyState();
+    broadcastPlayerList(recipient = null) {
+        lobbyEvents.sendLobbyRoster(this, recipient);
     }
 
     /**
@@ -3021,22 +2888,7 @@ export class FFAGameStateP2P {
     * Set local player ready status
     */
     setReady(isReady) {
-        const localPlayer = this.players.get(this.localPlayerId);
-        if (localPlayer) {
-            localPlayer.isReady = isReady;
-
-            // Broadcast to everyone
-            if (this.isHost) {
-                this.broadcastPlayerList();
-            } else {
-                this.network.sendP2PMessage(this.network.hostSteamId, MessageTypes.LOBBY_PLAYER_READY, {
-                    steamId: this.localPlayerId,
-                    isReady,
-                });
-            }
-            // Reflect the local player's OWN ready toggle in this client's Activity Log.
-            emitMultiplayerEvent(MULTIPLAYER_EVENTS.PLAYER_LIST_CHANGED, { players: this.players });
-        }
+        lobbyEvents.setLobbyReady(this, isReady);
     }
 
     /**

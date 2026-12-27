@@ -1857,3 +1857,13 @@ production edits since `b03b7fc`. Next extract lobby handling, send
 the affected seat the latest roster on return recovery, stamp the
 roster and ignore older generations. Rerun these, network regressions,
 typecheck, boundaries and architecture gates.
+
+**06:05** Verified `c1c4666`. P1 resolved the two pending failures.
+Lobby handlers now share one roster builder in ffa/lobby-events.js.
+Stamp it with the round, reject older rosters, and send a fresh copy
+only to the returning seat on retry. The FFA game state drops to 4,278
+lines against 4,308 allowed. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-delivery.test.js tests/unit/{ffa-two-peer-event-stream,ffa-sender-validation,online-session-departures}.test.js` 67 passed, including
+the original packet sequence. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js` 1,246 passed.
+Typecheck, scoped lint of the extracted module and boundary check
+(2,660 modules) passed. Next consolidate timing for migration and
+resolve the online stage lifecycle and size limit.
