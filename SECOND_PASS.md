@@ -320,3 +320,46 @@ encoder profiling. `bash codec/capture.sh capture12 bytes 3` recorded six
 one-minute games, 30 agreed. Initial `RUNS=A1 MODES='enc dec' bash codec/cpu.sh cpustart bytes`
 holds a full minute of states in RAM. GC pauses there exaggerate normal
 play. Use smaller windows and identical-byte comparisons before decisions.
+
+**13:21** Verified journal `0ff1c24` and four more local fixes. No failed
+checkpoints or pending index entries. Same Linux VM and isolated fixtures.
+
+- P1 `ddf9739` and `2390d3c` in `online-steam-stats`, `ffa-round-policy`
+  and tests. The first seat in a draw received a win. Host lines also
+  replaced the personal cap before recording. Require the local winner
+  when supplied, keep legacy placement fallback, retain pre-result local
+  lines by generation including zero and a delayed round-to-match upgrade.
+  Old records untouched. Three red win cases and three red line cases.
+  186/186 then 198/198 via
+  `taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-steam-stats,online-departure-win,online-peer-input-limits,online-session-*result*,online-session-*surviv*,online-session-*departures*,online-session-*round*,online-session-*final*,*frag-tracker*,*record-book*,*match-result*,*ffa-round*,online-session-*migration*,match-compatibility}.test.js`
+  (first run omits migration and compatibility). In `rank-check/soak`
+  and `lines-repro/soak`, `QA_CPU=1 bash run.sh --no-cache records.test.js`
+  went 0/2 → 2/2. Draw gives no win, local 20 recorded versus official 22.
+- P1 `9a6e85d` in `OnlineMultiplayerMode`, `online-match-endings`.
+  Seed 1630, knock-out between time limit and majority confirmation.
+  Opponent stayed marked dead. Missing or corrupt final boards could
+  leave the owner's Out card and Survivor spectating. Reconcile only
+  explicit live, spawned seats before painting. Both regression tests red
+  first, then 309/309. In `ui-before/soak` and `ui-after/soak` using
+  `final-board-review/soak` scripts, `QA_CPU=1 bash run.sh --no-cache overlay.test.js owner.test.js late.test.js end.test.js records.test.js`
+  went 11/15 → 15/15. Post-confirmation delayed packet already ignored.
+  Direct ESLint on changed files still reports 7+6 existing errors,
+  5+1 warnings, unchanged. Typecheck, boundaries, fitness passed.
+- P2 `595b947` in `ffa/result-boards`, `online-session-final-boards`.
+  Held meters read live queues after the decision. Freeze visible rows
+  and colors in existing packet fields, omit attack history. Two red
+  cases then 343/343 including the prior 309 via
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-session-final-boards,online-scoreboard,core-menu-lifecycle,online-session-*result*,online-session-*rematch*,online-session-*round*,online-match*,*frag-tracker*,*binary-encod*,online-*-confirmation*,online-*-partition*,*opponent*,online-game-type*,online-*render-frame*,online*-death*,online-*-knockout*,online-*-effect*,online-*-garbage*,online-kill-feed*,online-*-life*,online-session-*migration*,*versus-hud*,*match-result*,online-session-*departures*,online-session-*survivor*}.test.js`.
+  Scoped lint and typecheck clean. Eight full colored and blind boards
+  with 160 queued rows fit the 32 KiB limit. In `ui-after/soak`,
+  `ui-meter/soak`, `ui-meter2/soak` run `V2=$v CASES=4,10,7,13,6,0 LINK=14483 OUT=meter$v QA_CPU=1 bash run.sh --no-cache meter.test.js > ../meter$v.log 2>&1`
+  with v=0,0,1. `python3 final-board-review/sum.py ui-{after,meter}/meter0.log ui-meter2/meter1.log`,
+  `node compare-meter.cjs`. 18 matches per run, 90 client views, 540
+  displayed wells. Wrong amounts 46 (10 local) → 0 on both protocols,
+  2 cross-client discrepancies → 0. No winner, score, board, next piece
+  or liveness errors. Base64 boards 13,376 → 13,712 bytes (+2.5% total,
+  peak +224, only three results larger). Simulated wire and DOM stand-ins.
+
+Next verify the Battle Log retains only official deaths while preserving
+earlier rounds, then pursue measured snapshot allocations. Scratch profiling
+now uses `WINDOWS=6 SIZE=16 WARM=35 REPEATS=200` with real keyframes.
