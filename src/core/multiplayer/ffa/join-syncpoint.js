@@ -200,29 +200,25 @@ export function drainFfaPendingResyncs(game, send) {
         || game.pendingResyncs.length === 0) return null;
     const marker = refreshFfaJoinSyncpoint(game);
     if (!marker.safe) return null;
-    let selectedIndex = -1;
-    let inputBarrier = null;
-    for (let index = 0; index < game.pendingResyncs.length; index += 1) {
-        const candidateId = game.pendingResyncs[index];
+    // Checking a fence can expire several requests and replace the queue.
+    // Preserve the original order, but use only IDs that are still pending.
+    for (const steamId of game.pendingResyncs.slice()) {
+        if (!steamId || !game.pendingResyncs.includes(steamId)) continue;
         // At most one transfer per peer. A later request for the same
         // seat must wait, but other players can start their own windows.
-        if (outgoingResyncFor(game, candidateId)) continue;
+        if (outgoingResyncFor(game, steamId)) continue;
         const hasInputBarrier = game.hostResyncInputBarriers instanceof Map
-            && game.hostResyncInputBarriers.has(candidateId);
-        const candidateBarrier = hasInputBarrier
-            ? game._getSatisfiedResyncInputRequirement?.(candidateId) ?? null
+            && game.hostResyncInputBarriers.has(steamId);
+        const inputBarrier = hasInputBarrier
+            ? game._getSatisfiedResyncInputRequirement?.(steamId) ?? null
             : null;
-        if (hasInputBarrier && !candidateBarrier) continue;
-        selectedIndex = index;
-        inputBarrier = candidateBarrier;
-        break;
+        if (hasInputBarrier && !inputBarrier) continue;
+        if (send(steamId, marker, inputBarrier) === false) return null;
+        const index = game.pendingResyncs.indexOf(steamId);
+        if (index >= 0) game.pendingResyncs.splice(index, 1);
+        return { steamId, marker, inputBarrier };
     }
-    if (selectedIndex < 0) return null;
-    const steamId = game.pendingResyncs[selectedIndex];
-    if (!steamId) return null;
-    if (send(steamId, marker, inputBarrier) === false) return null;
-    game.pendingResyncs.splice(selectedIndex, 1);
-    return { steamId, marker, inputBarrier };
+    return null;
 }
 
 /**

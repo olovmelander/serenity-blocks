@@ -27,6 +27,65 @@ function captureRegistry() {
 }
 
 describe('FFA exact-resync input barrier integration', () => {
+    it.each([false, true])('keeps peer and fence together when a prior request expires (in flight %s)', (busy) => {
+        const barrier = (id, expiresAt) => ({
+            steamId: id,
+            requestId: `request-${id}`,
+            status: 'requirement',
+            inputFence: 4,
+            inputFencePlayerId: id,
+            roundGeneration: 3,
+            deadlineAt: expiresAt,
+            expiresAt,
+        });
+        const game = {
+            isHost: true,
+            gamePhase: 'playing',
+            localPlayerId: HOST,
+            roundGeneration: 3,
+            pendingResyncs: ['P1', 'P2', 'spectator'],
+            players: new Map([['P1', { lastInputSeq: 4 }], ['P2', { lastInputSeq: 5 }]]),
+            hostResyncInputBarriers: new Map([['P1', barrier('P1', 1000)], ['P2', barrier('P2', 2000)]]),
+            resyncTransfers: new Map(),
+            _resyncInputBarrierNow: () => 1000,
+            _getSatisfiedResyncInputRequirement: (id) => getFfaSatisfiedResyncInputRequirement(game, id),
+        };
+        if (busy) game.resyncTransfers.set('earlier', { resyncId: 'earlier', steamId: 'P1', timer: null });
+        const send = vi.fn();
+        drainFfaPendingResyncs(game, send);
+        expect(send).toHaveBeenCalledExactlyOnceWith(
+            'P2',
+            expect.objectContaining({ safe: true }),
+            expect.objectContaining({ inputFencePlayerId: 'P2', requestId: 'request-P2', inputAck: 5 }),
+        );
+        expect(game.pendingResyncs).toEqual(['spectator']);
+        expect(game.hostResyncInputBarriers.has('P1')).toBe(false);
+    });
+
+    it('does not remove the next peer if dispatch retires its own request synchronously', () => {
+        const game = { isHost: true, gamePhase: 'playing', pendingResyncs: ['P1', 'P2'] };
+        const send = vi.fn((id) => {
+            game.pendingResyncs = game.pendingResyncs.filter((entry) => entry !== id);
+        });
+        expect(drainFfaPendingResyncs(game, send)?.steamId).toBe('P1');
+        expect(game.pendingResyncs).toEqual(['P2']);
+    });
+
+    it('never sends a second expired request as an unfenced download', () => {
+        const game = {
+            isHost: true,
+            gamePhase: 'playing',
+            pendingResyncs: ['P1', 'P2', 'P3'],
+            hostResyncInputBarriers: new Map(['P1', 'P2', 'P3'].map((id) => [id, { expiresAt: 1000 }])),
+            _resyncInputBarrierNow: () => 1000,
+            _getSatisfiedResyncInputRequirement: (id) => getFfaSatisfiedResyncInputRequirement(game, id),
+        };
+        const send = vi.fn();
+        expect(drainFfaPendingResyncs(game, send)).toBeNull();
+        expect(send).not.toHaveBeenCalled();
+        expect(game.pendingResyncs).toEqual([]);
+    });
+
     it('fences, flushes, waits for authoritative catch-up, and releases only after apply', () => {
         const hostRegistry = captureRegistry();
         const peerRegistry = captureRegistry();
