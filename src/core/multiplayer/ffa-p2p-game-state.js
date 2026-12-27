@@ -1845,7 +1845,7 @@ export class FFAGameStateP2P {
             this._matchStarting = false;
             startMatchClock(this);
             if (this.isHost && this.hotPotatoState?.enabled) {
-                this.attackRouter.rebaseHotPotatoClock(this.matchStartTime);
+                this.attackRouter.rebaseHotPotatoClock();
             }
 
             // Advertise the match as in-progress so the lobby browser shows late arrivals
@@ -3053,14 +3053,14 @@ export class FFAGameStateP2P {
             this._processPendingResyncInputBarrier();
             if (this._processPendingInboundResyncApply()) return;
             if (this.gamePhase !== 'playing') return;
-            const hostWallTime = this.isHost ? Date.now() : 0;
+            const hostTime = this.isHost ? sessionTimeMs() : 0;
 
             if (!this._fixedTickEnabled) this.localInputHooks.advance?.(currentTime, delta);
             if (!this.isHost && !this._fixedTickEnabled) this.flushInputBatch();
 
             if (this._fixedTickEnabled) {
                 const ownership = [this.roundGeneration, this.unifiedLoop.runGeneration];
-                runFfaFixedTicks(this, delta, currentTime, hostWallTime);
+                runFfaFixedTicks(this, delta, currentTime, hostTime);
                 if (
                     this.gamePhase !== 'playing' || !this._fixedTickEnabled
                     || this.roundGeneration !== ownership[0]
@@ -3072,7 +3072,7 @@ export class FFAGameStateP2P {
                 drainFfaPlacementInputs(this);
                 this.processBufferedInputs(delta); // Wall-clock jitter cadence (§2.3)
                 this.updateAllPlayers();
-                this.attackRouter.updateHotPotato(hostWallTime);
+                this.attackRouter.updateHotPotato(hostTime);
             }
             if (this.isHost) {
                 this.maybeBroadcastPostPhysics(delta);

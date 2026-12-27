@@ -449,13 +449,56 @@ it('keeps both attacker colours when two garbage bursts settle onto the same row
 });
 
 describe('hot potato handoff', () => {
+    it('never counts time before the pass when a fixed tick has an older frame sample', async () => {
+        const { host } = session;
+        host.matchConfig.hotPotato = true;
+        await startSessionMatch(vi, session);
+        const router = host.attackRouter;
+        router.rebaseHotPotatoClock(7000.25);
+        expect(router.updateHotPotato(6980.5)).toBeNull();
+        expect(router.updateHotPotato(8999.75)).toBeNull();
+        expect(host.hotPotatoState.waitMs).toBe(1);
+        expect(router.updateHotPotato(9000.25)?.type).toBe('take');
+    });
+
+    it.each([
+        [false, 0], [false, 3600000], [false, -3600000],
+        [true, 0], [true, 3600000], [true, -3600000],
+    ])('holds for two elapsed seconds with fixed ticks %s and a %i ms wall change', async (fixed, jump) => {
+        const { host, peers: [peer], wire } = session;
+        host.matchConfig.hotPotato = true;
+        await startSessionMatch(vi, session);
+        const untilPass = host.matchStartTime + 2000 - Date.now();
+        host.hotPotatoState.order = ['P1', 'H0'];
+        const loop = host.unifiedLoop;
+        try {
+            host.unifiedLoop = { updatePlayersFixedTick: vi.fn() };
+            host._fixedTickEnabled = fixed;
+            host.configureUnifiedLoopCallbacks();
+            vi.setSystemTime(Date.now() + jump);
+            await vi.advanceTimersByTimeAsync(untilPass - 20);
+            host.unifiedLoop.onUpdate(performance.now(), 50);
+            wire.drain();
+            expect(host._fixedTickEnabled).toBe(fixed);
+            expect(host.hotPotatoState.waitMs).toBe(20);
+            expect(host.hotPotatoState.holder).toBeNull();
+            await vi.advanceTimersByTimeAsync(20);
+            host.unifiedLoop.onUpdate(performance.now(), 20);
+            wire.drain();
+            expect(host.hotPotatoState.holder).toBe('P1');
+            expect(peer.hotPotatoState.holder).toBe('P1');
+        } finally {
+            host.unifiedLoop = loop;
+        }
+    });
+
     async function setUpHolder() {
         const { host, peers: [peer], wire } = session;
         Object.assign(host.matchConfig, { attackStyle: 'hot_potato', hotPotato: true });
         await startSessionMatch(vi, session);
         await vi.advanceTimersByTimeAsync(host.matchStartTime + 2000 - Date.now());
         host.hotPotatoState.order = ['P1', 'H0'];
-        host.attackRouter.updateHotPotato(Date.now());
+        host.attackRouter.updateHotPotato();
         wire.drain();
         expect(peer.hotPotatoState.holder).toBe('P1');
         host.sendGarbageAttack(triple());
@@ -470,11 +513,11 @@ describe('hot potato handoff', () => {
         await startSessionMatch(vi, session);
         const first = host.matchStartTime + 2000;
         expect(Date.now()).toBeLessThan(first);
-        expect(host.attackRouter.updateHotPotato(Date.now())).toBeNull();
+        expect(host.attackRouter.updateHotPotato()).toBeNull();
         await vi.advanceTimersByTimeAsync(first - 1 - Date.now());
-        expect(host.attackRouter.updateHotPotato(Date.now())).toBeNull();
+        expect(host.attackRouter.updateHotPotato()).toBeNull();
         await vi.advanceTimersByTimeAsync(1);
-        expect(host.attackRouter.updateHotPotato(Date.now())?.type).toBe('take');
+        expect(host.attackRouter.updateHotPotato()?.type).toBe('take');
         wire.drain();
     });
 
@@ -486,7 +529,7 @@ describe('hot potato handoff', () => {
         await startSessionMatch(vi, session);
         await vi.advanceTimersByTimeAsync(host.matchStartTime + 2000 - Date.now());
         host.hotPotatoState.order = ['P1', 'P2', 'H0'];
-        expect(host.attackRouter.updateHotPotato(Date.now())?.team).toBe('P1');
+        expect(host.attackRouter.updateHotPotato()?.team).toBe('P1');
         wire.drain();
         await vi.advanceTimersByTimeAsync(1800);
         next.sendGarbageAttack(triple());
@@ -499,10 +542,10 @@ describe('hot potato handoff', () => {
         }
         expect(authority.isHost).toBe(true);
         await vi.advanceTimersByTimeAsync(16);
-        expect(authority.attackRouter.updateHotPotato(Date.now())).toBeNull();
+        expect(authority.attackRouter.updateHotPotato()).toBeNull();
         expect(authority.hotPotatoState.waitMs).toBe(1984);
         await vi.advanceTimersByTimeAsync(1984);
-        expect(authority.attackRouter.updateHotPotato(Date.now())?.team).toBe('P2');
+        expect(authority.attackRouter.updateHotPotato()?.team).toBe('P2');
         wire.drain();
         expect(peer.hotPotatoState.holder).toBe('P2');
     });
@@ -614,9 +657,9 @@ describe('hot potato handoff', () => {
         await setUpHolder();
         const { host, peers: [peer], wire } = session;
         host.attackRouter.routeAttack('P1', triple());
-        host.attackRouter.updateHotPotato(Date.now() + 2100);
+        host.attackRouter.updateHotPotato(performance.now() + 2100);
         host.sendGarbageAttack(triple());
-        host.attackRouter.updateHotPotato(Date.now() + 4200);
+        host.attackRouter.updateHotPotato(performance.now() + 4200);
         expect(host.hotPotatoState.holder).toBe('P1');
         host.sendGarbageAttack({ ...triple(), depth: 2, totalLines: 2 });
         const delayed = wire.pending.splice(0);
@@ -679,7 +722,7 @@ describe('the peer clears and spawns before the host reply', () => {
         if (potato) {
             await vi.advanceTimersByTimeAsync(host.matchStartTime + 2000 - Date.now());
             host.hotPotatoState.order = ['P1', 'H0'];
-            host.attackRouter.updateHotPotato(Date.now());
+            host.attackRouter.updateHotPotato();
             wire.drain();
         }
         host.sendGarbageAttack(triple());

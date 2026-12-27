@@ -18,6 +18,7 @@ import {
 import { clearBlind } from '../blind.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { MessageTypes } from '../network/message-types.js';
+import { sessionTimeMs } from '../network/session-time.js';
 import { ensureAttackCredit, takeCrowdCut, VERSUS_MAX_PENDING_LINES } from './versus-rules.js';
 import {
     countHolderRows, createHotPotatoState, isHotPotatoConfig, potatoRoute, stepHotPotato,
@@ -50,7 +51,7 @@ export class FFAAttackRouter {
      * the host's from GAME_POTATO_UPDATE.
      * @param {number} [now]
      */
-    resetHotPotato(now = Date.now()) {
+    resetHotPotato(now = sessionTimeMs()) {
         const enabled = this.isHotPotatoEnabled();
         this.gameState.hotPotatoState = createHotPotatoState(enabled);
         this.rebaseHotPotatoClock(now);
@@ -64,7 +65,7 @@ export class FFAAttackRouter {
     }
 
     /** Do not debit countdown time or time spent following another host. */
-    rebaseHotPotatoClock(now = Date.now()) {
+    rebaseHotPotatoClock(now = sessionTimeMs()) {
         this._potatoClockAt = now;
     }
 
@@ -123,12 +124,15 @@ export class FFAAttackRouter {
      * @param {number} [now]
      * @returns {Object|null} the potato event, if one happened
      */
-    updateHotPotato(now = Date.now()) {
+    updateHotPotato(now = sessionTimeMs()) {
         if (!this.isHost || !this.isHotPotatoEnabled()) return null;
         const state = this._getHotPotatoState();
         const last = Number.isFinite(this._potatoClockAt) ? this._potatoClockAt : now;
-        this._potatoClockAt = now;
-        const event = stepHotPotato(state, Math.max(0, now - last), this._potatoTeams());
+        // A pass during a tick can be newer than the frame's sample. Keep the
+        // fractional remainder here so the wire wait stays in whole milliseconds.
+        const elapsed = Math.max(0, Math.floor(now - last));
+        this._potatoClockAt = last + elapsed;
+        const event = stepHotPotato(state, elapsed, this._potatoTeams());
         if (event?.type === 'pass') this._potatoPassed(event);
         if (event) this._broadcastHotPotato(event);
         return event;
@@ -142,7 +146,7 @@ export class FFAAttackRouter {
      * @param {number} [now]
      * @returns {{ handled: boolean, targetId: string|null }} handled: nothing more to send
      */
-    routeHotPotatoAttack(attackerSteamId, attack, now = Date.now()) {
+    routeHotPotatoAttack(attackerSteamId, attack, now = sessionTimeMs()) {
         const state = this._getHotPotatoState();
         const { route, holder } = potatoRoute(state, attackerSteamId);
         if (route === 'holder') return { handled: false, targetId: holder };

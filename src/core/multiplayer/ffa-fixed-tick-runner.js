@@ -34,7 +34,7 @@ function fixedTickOwnershipContinues(game, ownership) {
 }
 
 /** Run the default-off canonical clock for one FFA render update. */
-export function runFfaFixedTicks(game, frameDelta, currentTime, wallTime = 0) {
+export function runFfaFixedTicks(game, frameDelta, currentTime, hostTime = 0) {
     if (!game?.unifiedLoop) return 0;
     if (game.useJitterBuffer === false) {
         game._recordNetEvent?.('fixed_tick_rollback', {
@@ -133,7 +133,7 @@ export function runFfaFixedTicks(game, frameDelta, currentTime, wallTime = 0) {
             if (game.isHost) {
                 game.updateAllPlayers();
                 if (!fixedTickOwnershipContinues(game, ownership)) break;
-                game.attackRouter?.updateHotPotato?.(wallTime);
+                game.attackRouter?.updateHotPotato?.(hostTime);
             }
             if (!fixedTickOwnershipContinues(game, ownership)) break;
             tickCommitted = true;
