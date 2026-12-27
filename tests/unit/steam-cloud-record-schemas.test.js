@@ -65,7 +65,7 @@ afterEach(() => {
 
 describe.each(documents)('preserving incompatible %s', (file, document) => {
     it.each([
-        ['version', 99], ['schemaVersion', 99], ['schemaVersion', 'unknown'],
+        ['version', 99], ['version', 'unknown'], ['schemaVersion', 99], ['schemaVersion', 'unknown'],
         ['recordSchema', 99], ['recordSchema', 'unknown'],
     ])('leaves %s=%s alone even after restoring an older snapshot', async (key, value) => {
         const raw = JSON.stringify({ ...document, [key]: value, future: 'only copy' });

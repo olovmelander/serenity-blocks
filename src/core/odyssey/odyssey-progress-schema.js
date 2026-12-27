@@ -5,11 +5,19 @@
  */
 export const ODYSSEY_SAVE_VERSION = 5;
 
+// Unversioned v1 saves and historical decimal strings are readable. An explicit
+// unknown version must never be shifted into the current orb numbering as v1.
+export function supportedOdysseySchema({ version = 1, schemaVersion, recordSchema }) {
+    const number = typeof version === 'string' && /^[1-9]\d*$/.test(version) ? Number(version) : version;
+    return Number.isInteger(number) && number >= 1 && number <= ODYSSEY_SAVE_VERSION
+        && (schemaVersion === undefined || schemaVersion === 1)
+        && (recordSchema === undefined || recordSchema === 1);
+}
+
 // Only a reset written by New Journey may supersede a whole campaign.
 // Unstamped saves predate resets. Real stamps are UTC Date.toISOString() values.
 export function supportedOdysseyMetadata(data) {
-    if ((data.schemaVersion !== undefined && data.schemaVersion !== 1)
-        || (data.recordSchema !== undefined && data.recordSchema !== 1)) return false;
+    if (!supportedOdysseySchema(data)) return false;
     const value = data.journeyStartedAt;
     if (value == null) return true;
     if (typeof value !== 'string' || value.length !== 24) return false;

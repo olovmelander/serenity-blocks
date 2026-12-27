@@ -1251,3 +1251,13 @@ the explicit replacement mode that bypasses merging. Seven red with
 `taskset -c 2,3 npx vitest run tests/unit/local-score-save-transaction.test.js tests/unit/steam-record-recovery.test.js --maxWorkers=2`, 300 green with
 `taskset -c 2,3 npx vitest run tests/unit/steam-cloud- tests/unit/steam-guest- tests/unit/steam-record- tests/unit/theme-collection-cloud tests/unit/odyssey-save- tests/unit/odyssey-new-journey --maxWorkers=2 tests/unit/local-score tests/unit/high-score tests/unit/score- tests/unit/record- tests/unit/steam-achievement tests/unit/steam-storage tests/unit/steam-integration`. No lint increase. Next check malformed Odyssey
 versions, then timeout authority and held seats.
+
+**04:12** Verified `282721d`. P0 a malformed explicit Odyssey
+version such as `"unknown"` was migrated as v1, changing orb identity
+and replacing the original. Validate before both local and cloud migration
+and slot rotation, retain unversioned v1 and decimal integer strings.
+Historical orb 42 still moves to 45. Seven reproduced with
+`taskset -c 2,3 npx vitest run tests/unit/steam-cloud-record-schemas.test.js --maxWorkers=2 tests/unit/odyssey-state-manager.test.js tests/unit/odyssey-save-migration.test.js`. 391 passed using 04:11's wider scores
+command plus `tests/unit/odyssey-state-manager tests/unit/odyssey-v4 tests/unit/odyssey-completion-data`.
+Scoped lint no increase. Next exercise split results, staggered host
+recovery and disconnected seats.

@@ -12,7 +12,7 @@ import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { getLevelRegistry } from './LevelRegistry.js';
 import {
     ODYSSEY_SAVE_VERSION, getOdysseyCompletionThemeIds, snapshotLegacyOdysseyThemes, migrateV3OdysseyCampaign,
-    migrateV4OdysseyCampaign, canonicalOdysseyCompletions, supportedOdysseyMetadata,
+    migrateV4OdysseyCampaign, canonicalOdysseyCompletions, supportedOdysseyMetadata, supportedOdysseySchema,
 } from './odyssey-progress-schema.js';
 import {
     claimOdysseyPity, createOdysseyCharmState, dropOdysseyCharms, normalizeOdysseyCharmState, odysseyCharmBagEntries,
@@ -38,7 +38,8 @@ const isRecord = (value) => value && typeof value === 'object' && !Array.isArray
  */
 export function migrateOdysseyProgressData(data) {
     if (!data || typeof data !== 'object') return data;
-    const version = Number(data.version) || 1;
+    if (!supportedOdysseySchema(data)) return data;
+    const version = Number(data.version ?? 1);
     if (version >= ODYSSEY_SAVE_VERSION) return data;
 
     data.completedLevels = Object.fromEntries(canonicalOdysseyCompletions(data.completedLevels));
@@ -204,7 +205,7 @@ export class OdysseyStateManager {
 
             const data = JSON.parse(savedData);
             if (!isRecord(data)) throw new Error('Odyssey save must be an object');
-            if (Number(data.version) > ODYSSEY_SAVE_VERSION || !supportedOdysseyMetadata(data)) {
+            if (!supportedOdysseyMetadata(data)) {
                 this.unsupportedSaveVersion = true;
                 return false;
             }

@@ -8,7 +8,7 @@ import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { migrateOdysseyProgressData } from '../odyssey/OdysseyStateManager.js';
 import {
     ODYSSEY_SAVE_VERSION, canonicalOdysseyCompletions, getOdysseyCompletionThemeIds, normalizeOdysseyCompletion,
-    supportedOdysseyMetadata,
+    supportedOdysseyMetadata, supportedOdysseySchema,
 } from '../odyssey/odyssey-progress-schema.js';
 import { resolveOwnedMusicPreference } from '../progression/music-preference.js';
 import { LEGACY_SCORE_MODE, keepTopScoresPerMode, mergeStatisticsSnapshots } from '../progression/score-statistics.js';
@@ -431,7 +431,7 @@ export class SteamCloudSyncManager {
                         incoming = local;
                     }
                     if (remote.data && incoming) {
-                        if (!supportedOdysseyMetadata(incoming) || this._newerCloudData(fileName, incoming)) {
+                        if (!supportedOdysseyMetadata(incoming)) {
                             this._quarantine(fileName, remote.data);
                             throw new Error('Incompatible Odyssey cloud document');
                         }
@@ -878,9 +878,7 @@ export class SteamCloudSyncManager {
         if (name === CLOUD_FILES.ODYSSEY) {
             // A bad reset stamp can fall back to an older generation. An unknown
             // schema must stop rotation before any slot can be reused.
-            const { schemaVersion, recordSchema } = data;
-            return Number(data.version) > ODYSSEY_SAVE_VERSION
-                || !supportedRecordMetadata({ schemaVersion, recordSchema });
+            return !supportedOdysseySchema(data);
         }
         return Number(data.version) > 1 || Number(data.schemaVersion) > 1
             || Number((data.stats ?? data).recordBook?.version) > 1;
@@ -1152,8 +1150,7 @@ export class SteamCloudSyncManager {
     async importGuestProgress({ odyssey, solved }) {
         if (odyssey != null) {
             const guest = safeParse(odyssey);
-            if (!isRecord(guest) || !supportedOdysseyMetadata(guest)
-                || this._newerCloudData(CLOUD_FILES.ODYSSEY, guest)) return false;
+            if (!isRecord(guest) || !supportedOdysseyMetadata(guest)) return false;
             if (!this._saveOdysseyUnion(guest, { guestImport: true })) return false;
             this.queueUpload(CLOUD_FILES.ODYSSEY);
         }
@@ -1525,8 +1522,7 @@ export class SteamCloudSyncManager {
         try {
             const raw = localStorage.getItem(ODYSSEY_STORAGE_KEY);
             const disk = raw == null ? null : safeParse(raw);
-            if (raw != null && (!isRecord(disk) || !supportedOdysseyMetadata(disk)
-                || this._newerCloudData(CLOUD_FILES.ODYSSEY, disk))) return undefined;
+            if (raw != null && (!isRecord(disk) || !supportedOdysseyMetadata(disk))) return undefined;
             const state = this.getOdysseyState();
             if (!state?.hasUnsavedProgress) return disk;
             const live = state.getSaveData();
