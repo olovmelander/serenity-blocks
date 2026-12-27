@@ -147,15 +147,18 @@ export async function syncFfaSteamStats(detail, {
  */
 export function onlineMatchStatsRecorder(mode, detail) {
     const since = mode._matchActiveSince;
+    const game = mode.ffaGameState;
+    const finish = game?._localLinesAtFinish;
     const local = {
         records: mode.deps?.highScoreManager,
         localSteamId: mode.steamNetworking?.steamId,
         rounds: mode.roundNumber,
-        localLines: mode.ffaGameState?.getLocalPlayer?.()?.gameState?.lines,
+        localLines: finish && finish.roundGeneration === game.roundGeneration
+            ? finish.lines : game?.getLocalPlayer?.()?.gameState?.lines,
         // This computer's own clock for the match, which bounds the duration the host reports.
         localDurationMs: Number.isFinite(since) && since > 0 ? Date.now() - since : undefined,
         // The game type and goal bound the knock-outs a host may report.
-        matchConfig: mode.ffaGameState?.matchConfig,
+        matchConfig: game?.matchConfig,
     };
     return () => syncFfaSteamStats(detail, local).catch((err) => {
         console.warn('[OnlineMultiplayer] Steam stats sync failed:', err.message);

@@ -150,6 +150,14 @@ export function scheduleFfaRoundRestart(game, delayMs = ROUND_OVER_BEAT_MS) {
 // The successor can have advanced past the last winning frame too.
 export function applyFinalStandings(game, finalStats) {
     if (Array.isArray(finalStats)) {
+        // Keep this computer's line count separate from the host's public
+        // standings. The same Survivor round may later become a match result
+        // if everyone else leaves, so capture only the first reconciliation.
+        const lines = game.getLocalPlayer?.()?.gameState?.lines;
+        if (Number.isFinite(lines) && (!game._localLinesAtFinish
+            || game._localLinesAtFinish.roundGeneration !== game.roundGeneration)) {
+            game._localLinesAtFinish = { roundGeneration: game.roundGeneration, lines };
+        }
         finalStats.forEach((stats) => {
             const player = game.players.get(stats?.steamId);
             if (!player) return;
