@@ -2,6 +2,7 @@ import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
 import { SoundManager } from '../../src/audio/sound-manager.js';
+import { GameState, hardDrop, spawnPiece } from '../../src/core/game.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -32,6 +33,22 @@ describe('audio context resume failures', () => {
         expect(resume).toHaveBeenCalledTimes(2);
     });
 
+    it('can hard drop and spawn before the first audio gesture', async () => {
+        const manager = new SoundManager();
+        const state = new GameState();
+        state.nextPieces = ['O', 'T', 'I', 'J', 'S', 'Z', 'L'];
+        spawnPiece(state);
+        const drop = () => manager.sfxPlayer.playDrop();
+        expect(hardDrop(state, drop, {
+            onHardDrop: drop, spawnPiece: () => spawnPiece(state),
+        })).toBe(true);
+        await state.latestPhysicsPromise;
+        expect(state.lockedPieces).toHaveLength(1);
+        expect(state.currentPiece.type).toBe('T');
+        expect(manager.audioContext).toBeNull();
+        expect(manager.soundEffectTimers.size).toBe(0);
+    });
+
     it.each(['missing', 'constructor', 'graph'])('keeps Web Audio optional and retries (%s)', (phase) => {
         const manager = new SoundManager();
         const close = vi.fn().mockResolvedValue(undefined);
@@ -60,11 +77,23 @@ describe('audio context resume failures', () => {
             expect(manager.audioContext).toBeNull();
             expect(close).toHaveBeenCalledTimes(phase === 'graph' ? 1 : 0);
             expect(warn).toHaveBeenCalledOnce();
+            const player = manager.sfxPlayer;
+            manager.setSoundSet('Retro');
+            player.playMove();
+            player.playRotate();
+            player.playDrop();
+            player.playLineClear();
+            player.playPerfectClear();
+            expect(manager.soundEffectTimers.size).toBe(0);
             unavailable = null;
             window.AudioContext = AudioContext;
             manager.resumeAudioContext();
             expect(manager.audioContext).toBeInstanceOf(window.AudioContext);
             expect(manager.sfxPlayer).toBeTruthy();
+            expect(manager.sfxPlayer).toBe(player);
+            expect(player.soundSet).toBe('Retro');
+            player.playPerfectClear();
+            expect(manager.soundEffectTimers.size).toBeGreaterThan(0);
             expect(manager.sfxBusNode).toBeTruthy();
         } finally {
             manager.cleanup();

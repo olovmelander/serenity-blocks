@@ -110,9 +110,14 @@ export class SoundManager {
             beatDetected: false,
         };
 
-        // Initialize sound sets (will be populated after init)
-        this.soundSets = null;
-        this.sfxPlayer = null;
+        // Gameplay can call the player before a gesture or while the device
+        // is unavailable. The shared gate keeps it silent until a context exists.
+        const tone = this.createTone.bind(this);
+        const richTone = this.createRichTone.bind(this);
+        const schedule = this.scheduleSoundEffect.bind(this);
+        const canPlay = this.canPlaySoundEffect.bind(this);
+        this.soundSets = createSoundSets(tone, richTone, schedule, canPlay);
+        this.sfxPlayer = new SoundEffectPlayer(this.soundSets, this.soundSet, tone, richTone, schedule, canPlay);
         this.musicPlaybackPaused = false;
         this.onAudioEnded = (event) => {
             // An ended event can arrive after pause or from the outgoing
@@ -174,22 +179,6 @@ export class SoundManager {
                 }
                 return;
             }
-            const scheduleSfx = this.scheduleSoundEffect.bind(this);
-            const canPlaySfx = this.canPlaySoundEffect.bind(this);
-            this.soundSets = createSoundSets(
-                this.createTone.bind(this),
-                this.createRichTone.bind(this),
-                scheduleSfx,
-                canPlaySfx,
-            );
-            this.sfxPlayer = new SoundEffectPlayer(
-                this.soundSets,
-                this.soundSet,
-                this.createTone.bind(this),
-                this.createRichTone.bind(this),
-                scheduleSfx,
-                canPlaySfx,
-            );
         }
         this.bindRuntimeAudioHooks();
         if (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted') {
