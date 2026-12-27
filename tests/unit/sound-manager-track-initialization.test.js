@@ -174,6 +174,31 @@ describe('shared music manifest and owner initialization', () => {
         expect(manager.pendingTrackInitialization).toBeNull();
     });
 
+    it('can read a delivered catalog after synchronous renderer setup blocked the first turn', async () => {
+        vi.useFakeTimers();
+        try {
+            // Every timer set before the renderer returns is already due. The
+            // headers are ready but the body can only settle on the next turn.
+            const schedule = setTimeout;
+            let blocked = true;
+            vi.spyOn(globalThis, 'setTimeout').mockImplementation((fn, ms) => schedule(fn, blocked ? 0 : ms));
+            const body = deferred();
+            fetch.mockResolvedValue({ ok: true, json: () => body.promise });
+            const manager = new SoundManager();
+            const pending = manager.initializeTracks();
+            blocked = false;
+            await vi.advanceTimersByTimeAsync(0);
+            body.resolve(await manifest(['Forest', 'Ocean']).json());
+            await pending;
+            expect(manager.trackNames).toEqual(['EchoesOfTheSoul', 'Ocean']);
+            expect(fetch.mock.calls[0][1].signal.aborted).toBe(false);
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            vi.restoreAllMocks();
+            vi.useRealTimers();
+        }
+    });
+
     it.each(['fetch', 'json'])('retires a stalled %s for all boot waiters', async (step) => {
         vi.useFakeTimers();
         try {

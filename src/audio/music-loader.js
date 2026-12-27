@@ -45,14 +45,16 @@ export function loadSongs() {
 async function loadSongsManifest() {
     let timer;
     try {
-        // Both boot paths await this shared request. Bound the headers and body
-        // together, even when a pending read ignores cancellation.
+        // Renderer setup runs synchronously just after this request starts.
+        // Arm the shared header/body deadline on the next turn so a slow GPU
+        // cannot expire it before the browser can deliver an already loaded file.
         const controller = new AbortController();
         const timeout = new Promise((_, reject) => {
-            timer = setTimeout(() => {
+            const abort = () => {
                 controller.abort();
                 reject(new Error('Music manifest timed out'));
-            }, MANIFEST_TIMEOUT_MS);
+            };
+            timer = setTimeout(() => { timer = setTimeout(abort, MANIFEST_TIMEOUT_MS); }, 0);
         });
         // Relative path (matches Vite `base: './'`) so the manifest resolves under BOTH
         // http:// dev AND the packaged Electron file:// origin. A leading-slash '/assets/…'
