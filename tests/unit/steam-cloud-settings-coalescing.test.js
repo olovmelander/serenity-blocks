@@ -367,6 +367,33 @@ describe('settings saved while Steam Cloud starts', () => {
         expect(next.takeStartupEdits()).toEqual(['reduceFlashing']);
     });
 
+    it.each(['volume', 'binding'])('queues a separate %s save from a settings observer', async (kind) => {
+        vi.stubGlobal('window', new EventTarget());
+        const settings = new SettingsManager();
+        settings.save({ emitEvent: false });
+        const cloud = startPreferences(settings);
+        cloud.reconciledFiles.add('keybinds.json');
+        cloud.preferenceCopies.set('keybinds.json', null);
+        const changes = kind === 'volume' ? { musicVolume: 0.2 } : { keyBindings: { moveRight: 'l' } };
+        window.addEventListener('settingsChanged', () => {
+            settings.update(changes);
+            settings.save();
+        }, { once: true });
+        acknowledgeSettings(JSON.stringify({ settings: { musicVolume: 0.6, dasDelay: 99 } }));
+        await cloud._syncFile('settings.json', { files: {} });
+        await cloud.flushPendingUploads();
+        expect(settings.get()).toMatchObject({ dasDelay: 99, ...changes });
+        expect(settings.takeStartupEdits()).toEqual([]);
+        if (kind === 'volume') {
+            expect(JSON.parse(settingsWrites()[0][1]).settings).toMatchObject({ musicVolume: 0.2, dasDelay: 99 });
+        } else {
+            const keys = steam.cloudWrite.mock.calls.find(([name]) => name === 'keybinds.json');
+            expect(JSON.parse(keys[1]).keyBindings.moveRight).toBe('l');
+            expect(settingsWrites()).toHaveLength(0);
+        }
+        cloud.dispose();
+    });
+
     it('keeps later edits across an older acknowledgment without persisting a live slider', async () => {
         const first = new SettingsManager();
         first.update({ musicVolume: 0.2, sfxVolume: 0.3 });

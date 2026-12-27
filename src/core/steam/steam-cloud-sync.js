@@ -724,7 +724,7 @@ export class SteamCloudSyncManager {
         let cloudValues = cloudData.settings || cloudData;
         if (!isSettings) cloudValues = cloudData.keyBindings ? cloudData : (cloudData.keybinds || cloudData);
         const fields = isSettings ? CLOUD_SETTINGS_KEYS : CLOUD_KEYBIND_KEYS;
-        const edited = [...(this.localEdits.get(fileName) || [])].filter((key) => fields.includes(key));
+        const editedFields = () => [...(this.localEdits.get(fileName) || [])].filter((key) => fields.includes(key));
         const union = pickKeys(cloudValues, fields);
         if (!isSettings) {
             // Migrate the remote layout before mixing in current-layout choices.
@@ -735,19 +735,15 @@ export class SteamCloudSyncManager {
             union.controllerLayoutVersion = CONTROLLER_LAYOUT_VERSION;
         }
         const local = this.settingsManager.get();
-        for (const key of edited) {
+        for (const key of editedFields()) {
             if (!Object.hasOwn(local, key)) continue;
             union[key] = !isSettings && key.endsWith('Bindings') && this.settingsManager.mergePendingBindings
                 ? this.settingsManager.mergePendingBindings(key, union[key]) : local[key];
         }
-        this.suppressLocalEvents = true;
-        try {
-            const applied = isSettings ? this._applySettings(union) : this._applyKeybinds(union);
-            if (applied === false) return null;
-        } finally {
-            this.suppressLocalEvents = false;
-        }
-        return edited;
+        const applied = isSettings ? this._applySettings(union) : this._applyKeybinds(union);
+        // A listener may have saved another choice while observing the
+        // imported values. Keep its new upload in this reconciliation.
+        return applied === false ? null : editedFields();
     }
 
     /** The next periodic sync may be 15 minutes away. Check the actual
@@ -1076,11 +1072,11 @@ export class SteamCloudSyncManager {
         }
         if (fileName === CLOUD_FILES.HIGHSCORES) return this._applyHighScores(data);
         if (fileName === CLOUD_FILES.STATS) return this._applyStats(data);
+        if (fileName === CLOUD_FILES.SETTINGS) return this._applySettings(data.settings || data);
+        if (fileName === CLOUD_FILES.KEYBINDS) return this._applyKeybinds(data);
         this.suppressLocalEvents = true;
 
         try {
-            if (fileName === CLOUD_FILES.SETTINGS) return this._applySettings(data.settings || data);
-            if (fileName === CLOUD_FILES.KEYBINDS) return this._applyKeybinds(data);
             if (fileName === CLOUD_FILES.ODYSSEY) return this._applyOdyssey(data);
             if (fileName === CLOUD_FILES.UNLOCKS) return this.themeCollection?.applyCloudData(data);
         } finally {
@@ -1091,9 +1087,15 @@ export class SteamCloudSyncManager {
 
     _commitPreferences(merged) {
         if (this.settingsManager.applyCloudPreferences) return this.settingsManager.applyCloudPreferences(merged);
-        this.settingsManager.update(merged, true);
-        this.settingsManager.save({ emitEvent: false });
-        return true;
+        // Older settings adapters notify before the silent save.
+        this.suppressLocalEvents = true;
+        try {
+            this.settingsManager.update(merged, true);
+            this.settingsManager.save({ emitEvent: false });
+            return true;
+        } finally {
+            this.suppressLocalEvents = false;
+        }
     }
 
     _applySettings(cloudSettings) {

@@ -2324,3 +2324,14 @@ partial category confirmation and a damaged receipt. No new lint
 issues. Music re-entry probe `taskset -c 0 node ../scratch/save-integrity/music-reentry.mjs "$PWD"`
 also 3/4→4/4 after import ordering. Next resolve synchronous observer
 saves and final online level agreement.
+
+**07:26** Verified `f0a9b48`. P2. Suppression around the
+entire settings import swallowed an independent synchronous local
+save from an observer. Limit suppression to legacy adapters and
+read edited fields again after notifying the UI. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js -t 'settings observer'`
+0/2→2/2. `taskset -c 0 node ../scratch/save-integrity/ui-concurrent.mjs "$PWD"` 200/208→208/208 immediately,
+208/208 on restart. The original v29 snapshot scored 182 and 196.
+Includes immediate and delayed controls, settings and bindings,
+startup and refresh with and without outstanding local edits.
+`taskset -c 0 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=1 tests/unit/settings- tests/unit/reduce-flashing` 951 passed. Scoped lint unchanged.
+Next preserve an explicit remap during a transient profile outage.
