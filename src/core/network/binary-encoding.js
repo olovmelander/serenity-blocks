@@ -17,7 +17,7 @@ import { BLIND_TICK_MS, sameBlindCells } from '../blind.js';
 // Magic bytes for format identification
 const BINARY_MAGIC = 0x5342_4E45; // "SBNE" - Serenity Blocks Network Encoding
 const DELTA_MAGIC = 0x5342_4E44; // "SBND" - Serenity Blocks Network Delta
-const FORMAT_VERSION = 10; // v10 preserves credit, event sequences and the level clock on election
+const FORMAT_VERSION = 11; // v11 preserves interrupted clears and acknowledged actions on election
 // v8: hidden cells (blind attacks) replace the blind timers, and a blind entry's byte carries blind ticks; v7: per-garbage-ROW attacker color appended after the grid (placed garbage shows attacker color, not grey); v6: per-player awaitingSpawn byte (late-joiner ≠ eliminated); v5: per-garbage-entry attacker color (3-byte RGB); v4: sim/snapshot ids + ordered garbage provenance metadata
 /** The packed body's format, for the match compatibility pin (match-compatibility.js). */
 export const BINARY_BODY_FORMAT_VERSION = FORMAT_VERSION;
@@ -300,7 +300,7 @@ export class BinaryEncoder {
             view.setUint8(offset++, 0); // No winner
         }
 
-        offset = writeMatchContinuation(view, offset, snapshot);
+        offset = writeMatchContinuation(view, offset, this, snapshot);
         // Return trimmed buffer
         return buffer.slice(0, offset);
     }
@@ -359,7 +359,7 @@ export class BinaryEncoder {
             view.setUint8(offset++, 0);
         }
 
-        offset = writeMatchContinuation(view, offset, current, baseline);
+        offset = writeMatchContinuation(view, offset, this, current, baseline);
         return buffer.slice(0, offset);
     }
 
@@ -951,7 +951,7 @@ export class BinaryDecoder {
             winner = { steamId: winnerSteamId.value, name: winnerName.value };
         }
 
-        const continuation = readMatchContinuation(view, offset, players);
+        const continuation = readMatchContinuation(view, offset, this, players);
         ({ offset } = continuation);
         if (offset !== view.byteLength) {
             throw new Error(
@@ -1073,7 +1073,7 @@ export class BinaryDecoder {
             winner = null;
         }
 
-        const continuation = readMatchContinuation(view, offset, players, baseline);
+        const continuation = readMatchContinuation(view, offset, this, players, baseline);
         ({ offset } = continuation);
         if (offset !== view.byteLength) {
             throw new Error(

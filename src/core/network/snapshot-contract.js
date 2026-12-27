@@ -95,6 +95,7 @@ export function hydrateBinarySnapshot(snapshot, metadata = {}) {
                 ? { ...player.blind, cells: (player.blind.cells || []).map(([index, ticks]) => /** @type {[number, number]} */ ([index, ticks])) }
                 : player.blind,
             lastInputSeq: acknowledgements[player.steamId],
+            interruptedClear: player.interruptedClear && structuredClone(player.interruptedClear),
             seat: player.seat && {
                 ...player.seat,
                 weights: player.seat.weights.map(([id, weight]) => /** @type {[string, number]} */ ([id, weight])),

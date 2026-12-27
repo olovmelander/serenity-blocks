@@ -53,7 +53,7 @@ export function promoteOpponentBoard(board) {
  * @param {number} generation
  */
 export function promoteSeat(player, generation) {
-    if (player._seatGeneration !== generation) return;
+    if (player._seatGeneration !== generation || player._seatLife !== player._respawnSeq) return;
     const seat = player._seatContinuation;
     const credit = ensureAttackCredit(player);
     credit.reset();

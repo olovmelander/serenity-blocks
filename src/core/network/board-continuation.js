@@ -52,10 +52,18 @@ export function writeContinuation(view, start, player, withGrid, cellType) {
     view.setUint32(offset, player.pieceCursor | ((left & 15) << 18) | ((player.crowdStamps || 0) << 24), true);
     view.setUint32(offset + 4, player.piecesPlaced || 0, true);
     offset += 8;
-    if (!withGrid) return offset;
+    return withGrid ? writeGroups(view, offset, player.grid, cellType) : offset;
+}
 
+/**
+ * @param {DataView} view
+ * @param {number} start
+ * @param {PackedPlayerSnapshotV7['grid']} grid
+ * @param {(cell: BoardCell) => number} cellType
+ */
+export function writeGroups(view, start, grid, cellType) {
+    let offset = start;
     const first = new Map();
-    const { grid } = player;
     let control = 0;
     let shift = 0;
     for (let y = 0; y < ROWS; y++) {
@@ -122,9 +130,16 @@ export function readContinuation(view, start, player, withGrid) {
     player.crowdStamps = view.getUint8(offset + 3);
     player.piecesPlaced = view.getUint32(offset + 4, true);
     offset += 8;
-    if (!withGrid) return offset;
+    return withGrid ? readGroups(view, offset, player.grid) : offset;
+}
 
-    const { grid } = player;
+/**
+ * @param {DataView} view
+ * @param {number} start
+ * @param {PackedPlayerSnapshotV7['grid']} grid
+ */
+export function readGroups(view, start, grid) {
+    let offset = start;
     let shift = 0;
     let control = 0;
     for (let y = 0; y < ROWS; y++) {

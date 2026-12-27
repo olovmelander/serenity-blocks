@@ -151,6 +151,20 @@ describe('consumeAttackRequestToken', () => {
 });
 
 describe('handleFfaAttackRequest', () => {
+    it('never routes a reported placement twice, including after a newer report', () => {
+        const game = makeHost();
+        const report = (placement) => request(physicsSummary({ depth: 2, totalLines: 2 }), { placement });
+        expect(handleFfaAttackRequest(game, report(8))).toBe(true);
+        expect(handleFfaAttackRequest(game, report(8))).toBe(false);
+        expect(handleFfaAttackRequest(game, report(9))).toBe(true);
+        expect(handleFfaAttackRequest(game, report(8))).toBe(false);
+        expect(game.attackRouter.routeAttack).toHaveBeenCalledTimes(2);
+        game.roundGeneration++;
+        const fresh = report(8);
+        fresh.data.roundGeneration = game.roundGeneration;
+        expect(handleFfaAttackRequest(game, fresh)).toBe(true);
+    });
+
     it('routes a real attack with the sanitized summary', () => {
         const game = makeHost();
 

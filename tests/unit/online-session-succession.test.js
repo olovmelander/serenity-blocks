@@ -103,13 +103,28 @@ describe('the successor continues the match at the last broadcast', () => {
         expect(types(copy)).toEqual(types(board(peer)));
     });
 
-    it('delivers the new host’s own interrupted clear once', async () => {
+    it('delivers the successor’s own interrupted clear once', async () => {
         await prepareDouble(next);
         await drop(next, 8, host, 20);
         await elect();
         expect(next.getLocalPlayer().gameState.score).toBe(3550);
         expect(queue(next)).toHaveLength(2);
         expect(queue(peer)).toHaveLength(2);
+    });
+
+    it('preserves a full counter on a predicted board taking over as host', async () => {
+        for (const game of [host, next, peer]) game.matchConfig.garbageCancellation = 'full';
+        await prepareDouble(next);
+        await prepareDouble(host);
+        await drop(host, 8);
+        expect(next.getLocalPlayer().garbageQueue.getTotalLines()).toBe(2);
+        const first = queue(next).map((e) => e.attackId);
+        expect(first).toHaveLength(2);
+        await drop(next, 8, host, 20);
+        await elect();
+        expect(next.getLocalPlayer().garbageQueue.getTotalLines()).toBe(0);
+        expect(queue(next).map((e) => e.attackId)).toEqual(first);
+        expect(queue(peer).map((e) => e.attackId)).toEqual(first);
     });
 
     it('keeps already acknowledged movement and a hard drop through the clear', async () => {

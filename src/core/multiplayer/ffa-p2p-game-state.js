@@ -106,6 +106,7 @@ import { garbageBurstKey, cancelIncomingLines } from './ffa/garbage-helpers.js';
 import {
     insertLocalGarbagePrediction, insertPendingGarbage as insertPendingGarbageFor, predictLocalCounter,
 } from './ffa/garbage-insert.js';
+import { rememberFirstWave, resumeInterruptedClear } from './ffa/interrupted-clear.js';
 import { adoptOpponentStream, promoteOpponentBoard, promoteSeat } from './ffa/promotion.js';
 import { clearEmptiesBoard, serializeBoardGrid } from './ffa/board-helpers.js';
 import {
@@ -2588,6 +2589,14 @@ export class FFAGameStateP2P {
                 if (state.attackSeq !== undefined) {
                     player._seatContinuation = playerData.seat;
                     player._seatGeneration = this.roundGeneration;
+                    player._seatLife = player._respawnSeq;
+                    player._interruptedClear = playerData.interruptedClear ? {
+                        round: this.roundGeneration,
+                        placement: playerData.piecesPlaced,
+                        turn: playerData.interruptedClear,
+                        entries: isLocalPlayer ? playerData.garbageEntries : null,
+                        crowdStamps: playerData.crowdStamps,
+                    } : null;
                 }
 
                 // Sync the input-ack sequence (drives reconciliation pruning + the hold's
@@ -3002,6 +3011,7 @@ export class FFAGameStateP2P {
             // Peers send attack info to host
             this.network.sendP2PMessage(this.network.hostSteamId, MessageTypes.GAME_ATTACK_REQUEST, {
                 cascadeSummary,
+                placement: this.getLocalPlayer()?.gameState?.piecesPlaced,
                 roundGeneration: this.roundGeneration, // host drops requests from a finished round
                 timestamp: Date.now(),
             });
@@ -3226,9 +3236,13 @@ export class FFAGameStateP2P {
             // HOST_AUTHORITATIVE_MESSAGE_TYPES). On peers this is a no-op (gated by isHost),
             // so a peer's own local-prediction clear never broadcasts.
             onLineClear: (linesCleared, holeColumns, waveHoleMasks, fullLines, cascadeCount) => {
-                if (!this.isHost || !this._opponentClearEvents) return;
+                if (!this.isHost) return;
                 const player = getPlayer();
                 if (!player) return;
+                if (cascadeCount === 1 && steamId !== this.localPlayerId) {
+                    rememberFirstWave(player.gameState, linesCleared);
+                }
+                if (!this._opponentClearEvents) return;
                 const rows = Array.isArray(fullLines) ? fullLines.slice() : [];
                 if (rows.length === 0) return;
                 player._clearSeq = (player._clearSeq || 0) + 1;
@@ -3328,12 +3342,22 @@ export class FFAGameStateP2P {
         const callbacks = this.buildPhysicsCallbacks(steamId);
         // Peers send their attack info to the host for routing
         callbacks.onGarbageReady = (summary) => {
+            // The promotion may already have routed this lock before the
+            // prediction's final animation callback had a chance to run.
+            const seat = this.players.get(steamId);
+            const report = seat?._lastReportedClear;
+            if (this.isHost && report?.round === this.roundGeneration
+                && report?.placement === seat?.gameState?.piecesPlaced) return;
             predictLocalCounter(this, steamId, summary);
             this.sendGarbageAttack(summary);
         };
         // Peers handle their own piece spawning and garbage insertion locally
         // This is necessary because we don't sync board state from host for local player
         callbacks.spawnPiece = () => {
+            if (this.isHost) {
+                this._spawnNextPieceForPlayer(steamId);
+                return;
+            }
             const player = this.players.get(steamId);
             if (!player) return;
 
@@ -3621,6 +3645,7 @@ export class FFAGameStateP2P {
             promoteSeat(player, this.roundGeneration);
             if (steamId !== this.localPlayerId) promoteOpponentBoard(player.gameState);
         });
+        this.players.forEach((player) => resumeInterruptedClear(this, player));
 
         this.syncUnifiedLoopPlayers();
         if (this.gamePhase === 'playing') {

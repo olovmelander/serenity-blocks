@@ -1,0 +1,136 @@
+// @ts-check
+
+import { captureBlindSnapshot, restoreBlindSnapshot } from '../../blind.js';
+import { cloneBoardGrid } from '../../board.js';
+import { findConnectedComponents } from '../../cascade-helpers.js';
+import { resolveCascade } from '../../cascade-resolver.js';
+import { restoreBoardState } from '../../game.js';
+
+// Each lock owns a new combo object. Keep just its immutable first wave while
+// the displayed grid is flashing, collapsing or already showing the next wave.
+const origins = new WeakMap();
+
+/** @param {any} board @param {number} count */
+export function rememberFirstWave(board, count) {
+    if (!board?.isProcessingPhysics || board.currentPiece || !board.comboState) return;
+    const { comboState } = board;
+    origins.set(comboState, {
+        grid: cloneBoardGrid(board.boardGrid),
+        blind: captureBlindSnapshot(board),
+        score: board.score,
+        level: board.level,
+        lines: board.lines,
+        linesUntilNextLevel: board.linesUntilNextLevel,
+        dropInterval: board.dropInterval,
+        firstLines: count,
+        b2bActive: board.b2bActive,
+        twist: comboState.twist,
+        footprint: comboState.lockFootprint.map(({ x, y }) => y * 10 + x),
+        sourcePiece: comboState.sourcePiece,
+        sequence: comboState.sequence,
+    });
+}
+
+/** @param {any} player @param {number} round */
+export function captureInterruptedClear(player, round) {
+    const board = player.gameState;
+    if (!player.isAlive || !board.isProcessingPhysics || board.currentPiece) return undefined;
+    const origin = origins.get(board.comboState);
+    if (!origin) return undefined;
+    const report = player._lastReportedClear;
+    const actions = board.inputQueue;
+    return {
+        ...origin,
+        reported: report?.round === round && report?.placement === board.piecesPlaced,
+        hardDrop: board._deferredHardDrop === true,
+        actions: actions ? [].concat(actions).slice(0, 4) : [],
+    };
+}
+
+/** @param {InterruptedClear} turn @param {any} state */
+function resolveTurn(turn, state) {
+    const pieces = findConnectedComponents(turn.grid);
+    restoreBlindSnapshot({ lockedPieces: pieces }, turn.blind);
+    const lockFootprint = turn.footprint.map((index) => ({ x: index % 10, y: Math.floor(index / 10) }));
+    const manualColumns = [...new Set(lockFootprint.map((c) => c.x))].sort((a, b) => a - b);
+    // onLineClear runs after the first wave scores but before it erases
+    // rows. Keep its level, and back out its lines and points exactly once.
+    return resolveCascade(pieces, {
+        boardHeight: turn.grid.length,
+        level: turn.level,
+        lines: turn.lines - turn.firstLines,
+        linesUntilNextLevel: turn.linesUntilNextLevel + turn.firstLines,
+        dropInterval: turn.dropInterval,
+        disableLevelProgression: state.disableLevelProgression,
+        b2bActive: turn.b2bActive,
+        comboState: {
+            lockFootprint,
+            manualColumns,
+            twist: turn.twist,
+            sourcePiece: turn.sourcePiece,
+            sequence: turn.sequence,
+        },
+    });
+}
+
+/**
+ * Called once, with every seat already promoted. Finish the lost authority's
+ * remote physics before accepting input. A local prediction already ran it.
+ * @param {any} game
+ * @param {any} player
+ */
+export function resumeInterruptedClear(game, player) {
+    if (game.gamePhase !== 'playing' || !player.isAlive || player.awaitingSpawn || player.isDisconnected) return;
+    const { gameState: board, steamId, _interruptedClear: pending } = player;
+    if (!pending || pending.round !== game.roundGeneration || board.isGameOver
+        || player._seatLife !== player._respawnSeq) return;
+    const local = steamId === game.localPlayerId;
+    if (!local && (board.currentPiece || board.piecesPlaced !== pending.placement)) return;
+    player._interruptedClear = null;
+    const { turn } = pending;
+    const result = resolveTurn(turn, board);
+    if (!result.waves.length) return;
+    if (!local) {
+        restoreBoardState(board, {
+            grid: result.boardAfter,
+            lockedPieces: result.lockedPiecesAfter,
+            score: turn.score + result.scoreDelta - result.waves[0].points,
+            level: result.levelAfter,
+            lines: result.linesAfter,
+            dropInterval: result.dropIntervalAfter,
+            nextPieces: board.nextPieces,
+            dropCounter: 0,
+        }, {
+            statsMode: 'adopt',
+            adoptBoard: true,
+            mirrorGrid: true,
+            adoptSpeed: true,
+            adoptDropCounter: true,
+        });
+        board.linesUntilNextLevel = result.linesUntilNextLevelAfter;
+        board.b2bActive = result.b2bActiveAfter;
+        board.garbageAttackSequence = turn.sequence + 1;
+        board.inputQueue = turn.actions.slice();
+        board._deferredHardDrop = turn.hardDrop;
+    }
+    player._lastReportedClear = { round: pending.round, placement: pending.placement };
+    if (!turn.reported) {
+        if (local && board.piecesPlaced !== pending.placement) {
+            // Our prediction already spent these rows and stamps. Route with
+            // the old host's cut, then leave the advanced local queue intact.
+            const { garbageQueue, crowdStamps } = player;
+            const { entries } = garbageQueue;
+            try {
+                garbageQueue.entries = pending.entries.map((entry) => ({ ...entry }));
+                player.crowdStamps = pending.crowdStamps;
+                game.attackRouter.routeAttack(steamId, result.garbageSummary);
+            } finally {
+                garbageQueue.entries = entries;
+                player.crowdStamps = crowdStamps;
+            }
+        } else {
+            game.attackRouter.routeAttack(steamId, result.garbageSummary);
+        }
+    }
+    if (!local) game._spawnNextPieceForPlayer(steamId);
+}

@@ -149,3 +149,24 @@ must update before playing together.
 - A delta inherits omitted fields from its keyframe. The ordinary motion delta
   has no additional payload. The per-seat data is for promotion. Prediction
   does not age frag credit. See `online-session-succession.test.js`.
+
+## Amendment — 2026-12-27, packed body 11 and match compatibility 5
+
+A crash during a line clear left the new host with a display frame and no
+physics scheduled to finish it. Both protocols now use body 11. Compatibility
+4 or earlier cannot decode this continuation.
+
+- Each seat tag reserves bit 6 for an interrupted clear. The section follows
+  its weights and appears only while a remote player's clear is running. It
+  is never inherited from a delta baseline. An absent section retires it.
+- Store the first wave just after its score is added, before rows disappear.
+  Include the level clock, footprint, blind cells, group labels and original
+  grid. The usual snapshot continues to show the current animation. See
+  `clear-continuation.js` for the layout and bounds. Each snapshot also
+  carries up to four buffered actions, a deferred drop and a report flag.
+- A peer's attack report identifies the placement. Reject repeated placements
+  within a round. A new host finishes an interrupted remote board through the
+  pure cascade resolver and the existing spawn path. Its own prediction may
+  already be complete. In either case route only a still-unreported clear.
+  The last delivered snapshot bounds this guarantee. It cannot describe
+  actions and acknowledgements that never reached the successor.

@@ -472,3 +472,21 @@ The settled controls (400/800 ms) pass. Next capture a compact immutable first
 wave plus pending actions only while a clear runs. Recover through the existing
 pure cascade resolver and board restore boundary, guard against rerouting.
 No production edits in this checkpoint.
+
+**01:51** Verified WIP `264bdf6`. **P0, freeze during host loss, fixed and
+verified on serialized loopback.** Body 11, compatibility 5 for both protocols
+(ADR 0013). Every online participant needs the same build. Capture only
+the first wave for an active remote clear. Keep animation separate. Promotion
+finishes the lost physics through resolveCascade and restoreBoardState, then
+the normal spawn path. Preserve up to four moves/turns and one deferred drop.
+Tag accepted reports by placement so an early, repeated or late attack cannot
+be sent again at the handoff. A further red case caught cancellation on the
+successor's own predicted board. Routing now uses the incoming rows and stamps
+seen by the last authority before prediction spent them. That test went from
+4 rows to the correct 2. Interrupted doubles, two-wave clears, full and delta
+frames, malformed action counts and all truncations of the new section passed.
+The 01:44 command passed 1,549 tests, 14 in online-session-succession. Typecheck
+passed, no extra lint findings, 31 binary tests rerun after formatting.
+Scope ends at the last delivered snapshot. No promise of recovering unsent
+inputs or packets lost before the cut. Live Steam remains unverified.
+WIP resolved. Next protect Stillfall, practice history and permanent grants.

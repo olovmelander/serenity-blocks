@@ -76,6 +76,61 @@ describe('host migration data', () => {
     const encode = (player) => encoder.encodeSnapshot(makeSnapshot([player]));
     const cells = (id) => ({ type: 'T', id });
 
+    it('keeps a clear independent of its display frame and retires it on a settled delta', () => {
+        const grid = emptyGrid();
+        grid[23] = Array.from({ length: 10 }, (_, x) => cells(x >> 1));
+        const turn = {
+            grid,
+            score: 125,
+            lines: 1,
+            level: 1,
+            linesUntilNextLevel: 14,
+            dropInterval: 750,
+            firstLines: 1,
+            sourcePiece: 'T',
+            sequence: 49,
+            footprint: [236, 237, 238, 239],
+            blind: { clockMs: 1.5, pieceTicks: 1, cells: [[231, 10]] },
+            twist: true,
+            b2bActive: false,
+            actions: [
+                { type: 'rotate', dir: 'flip' }, { type: 'rotate', dir: 'right' },
+                { type: 'move', dir: -1 }, { type: 'rotate', dir: 'left' },
+            ],
+            hardDrop: true,
+            reported: false,
+        };
+        const before = makeSnapshot([makePlayer(stream)]);
+        before.attackSeq = 0;
+        const during = structuredClone(before);
+        during.players[0].interruptedClear = turn;
+        const full = encoder.encodeSnapshot(during);
+        const packed = decoder.decodeSnapshot(full);
+        const inFlight = decoder.decodeDeltaSnapshot(
+            encoder.encodeDeltaSnapshot(during, before),
+            decoder.decodeSnapshot(encoder.encodeSnapshot(before)),
+        );
+        for (const frame of [packed, inFlight]) {
+            const player = frame.players[0];
+            expect(player.grid[23].every((c) => c === null)).toBe(true);
+            expect(player.interruptedClear).toMatchObject({ ...turn, grid: expect.any(Array) });
+            const row = player.interruptedClear.grid[23];
+            expect(row[0].id).toBe(row[1].id);
+            expect(row[0].id).not.toBe(row[2].id);
+        }
+        const settled = decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(before, during), packed);
+        expect(settled.players[0].interruptedClear).toBeUndefined();
+        expect(packed.players[0].interruptedClear.reported).toBe(false);
+        const start = encoder.encodeSnapshot(before).byteLength + 3;
+        for (let n = start; n < full.byteLength; n++) expect(() => decoder.decodeSnapshot(full.slice(0, n))).toThrow();
+        const bytes = new Uint8Array(full);
+        bytes[start] = 0x50;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/Too many buffered actions/);
+        bytes[start] = 0x10;
+        bytes[start + 1] = 9;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/Invalid buffered action/);
+    });
+
     it('carries credit, counters and the level clock with sparse independent deltas', () => {
         const base = makeSnapshot(Array.from({ length: 8 }, (_, i) => makePlayer({
             ...stream, steamId: String(i), linesUntilNextLevel: 15,

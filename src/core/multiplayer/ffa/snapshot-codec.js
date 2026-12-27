@@ -14,6 +14,7 @@
  * live state and carries more risk than this read-only build side.
  */
 
+import { captureInterruptedClear } from './interrupted-clear.js';
 import { captureBlindSnapshot } from '../../blind.js';
 
 /**
@@ -42,6 +43,7 @@ export function buildStateSnapshot(game) {
             weights: player.fragCredit?.weights ? [...player.fragCredit.weights] : [],
         } : undefined,
         linesUntilNextLevel: player.gameState.linesUntilNextLevel,
+        interruptedClear: captureInterruptedClear(player, game.roundGeneration),
         grid: player.gameState.boardGrid,
         currentPiece: player.gameState.currentPiece,
         nextPieces: player.gameState.nextPieces,

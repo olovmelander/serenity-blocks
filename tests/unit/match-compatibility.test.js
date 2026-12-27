@@ -102,8 +102,8 @@ function current() {
  *   - Yes (a refactor, a log line, a rename): keep the number and copy the new digests here.
  */
 const PINNED = {
-    compatibility: 4,
-    bodyFormat: 10,
+    compatibility: 5,
+    bodyFormat: 11,
     envelope: 1,
     protocols: ['1.0.0', '2.0.0'],
     sidecarVersion: 1,

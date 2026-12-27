@@ -279,6 +279,11 @@ export function handleFfaAttackRequest(game, msg) {
         maxRows: attacker.gameState?.boardGrid?.length,
     });
     if ('reason' in sanitized) return reject(sanitized.reason);
+    const placement = Number.isSafeInteger(data.placement) && data.placement > 0 ? data.placement : null;
+    const prior = attacker._lastReportedClear;
+    if (placement && prior?.round === game.roundGeneration && prior?.placement >= placement) {
+        return reject('duplicate_clear');
+    }
     if (!plausibleAttack(game, attacker, sanitized.summary)) return reject('implausible_attack');
 
     if (!game._attackRequestBuckets) game._attackRequestBuckets = new Map();
@@ -290,6 +295,7 @@ export function handleFfaAttackRequest(game, msg) {
         attackerSteamId,
         cascadeSummary: sanitized.summary,
     });
+    if (placement) attacker._lastReportedClear = { round: game.roundGeneration, placement };
     game.attackRouter.routeAttack(attackerSteamId, sanitized.summary);
     return true;
 }

@@ -174,6 +174,26 @@ interface LockedPieceSnapshot {
   blindTicks?: number;
 }
 
+/** First-wave board, plus the inputs and report accepted before the last snapshot. */
+interface InterruptedClear {
+  grid: Array<Array<BoardCell | null>>;
+  blind: BlindSnapshot | null;
+  score: number;
+  level: number;
+  lines: number;
+  linesUntilNextLevel: number;
+  dropInterval: number;
+  firstLines: number;
+  b2bActive: boolean;
+  twist: boolean;
+  footprint: number[];
+  sourcePiece: string;
+  sequence: number;
+  reported: boolean;
+  hardDrop: boolean;
+  actions: { type: string; dir: string | number }[];
+}
+
 /** Host-only state needed if this client wins the next election. */
 interface SeatContinuation {
   lockSeq: number;
@@ -193,6 +213,7 @@ interface PackedPlayerSnapshotV7 {
   pieceCursor?: number;
   linesUntilNextLevel?: number;
   seat?: SeatContinuation;
+  interruptedClear?: InterruptedClear;
   piecesPlaced?: number;
   crowdStamps?: number;
   steamId: string;
