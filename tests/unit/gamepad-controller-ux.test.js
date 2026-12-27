@@ -69,6 +69,53 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+describe('optional browser gamepad access', () => {
+    it('can boot and retry if a browser exposes the API but denies access', () => {
+        const getGamepads = vi.fn(() => { throw new DOMException('Denied', 'SecurityError'); });
+        vi.stubGlobal('navigator', { getGamepads });
+        vi.stubGlobal('window', new EventTarget());
+        stubDocument();
+        const controller = new GamepadController();
+        expect(controller.initialize()).toBe(false);
+        expect(controller.isInitialized).toBe(false);
+        expect(() => controller.rescan()).not.toThrow();
+        getGamepads.mockReturnValue([]);
+        expect(controller.initialize()).toBe(true);
+        controller.destroy();
+    });
+
+    it('does not probe a device the document policy explicitly blocks', () => {
+        const getGamepads = vi.fn(() => []);
+        vi.stubGlobal('navigator', { getGamepads });
+        vi.stubGlobal('window', new EventTarget());
+        stubDocument().featurePolicy = { allowsFeature: (feature) => feature !== 'gamepad' };
+        const controller = new GamepadController();
+        expect(controller.initialize()).toBe(false);
+        controller.onGamepadConnected({ gamepad: pad() });
+        expect(controller.connected.some(Boolean)).toBe(false);
+        expect(getGamepads).not.toHaveBeenCalled();
+    });
+
+    it('releases the pad and repeat loop when access disappears while playing', () => {
+        const getGamepads = vi.fn(() => [pad()]);
+        vi.stubGlobal('navigator', { getGamepads });
+        vi.stubGlobal('window', new EventTarget());
+        stubDocument();
+        const controller = new GamepadController();
+        controller.initialize();
+        controller.enable();
+        expect(controller.connected[0]).toBe(true);
+        expect(controller.pollInterval).not.toBeNull();
+        getGamepads.mockImplementation(() => { throw new DOMException('Denied', 'SecurityError'); });
+        expect(controller.getGamepad()).toBeNull();
+        controller.latchHeldOnConnectedPads();
+        controller.poll();
+        expect(controller.connected.some(Boolean)).toBe(false);
+        expect(controller.pollInterval).toBeNull();
+        controller.destroy();
+    });
+});
+
 describe('View opens the Serenity Hub in every mode', () => {
     it('in play outside Serenity, once per press', () => {
         vi.stubGlobal('window', {});

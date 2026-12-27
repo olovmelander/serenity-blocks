@@ -5,6 +5,7 @@
  */
 
 import { INTRO_PHASES } from './intro-visual-config.js';
+import { readGamepads } from './gamepad-access.js';
 import { DEFAULT_MUSIC_TRACK } from '../core/progression/theme-music-catalog.js';
 import { ensurePreferredMenuMusic } from './startup-music.js';
 import { performanceMonitor } from '../utils/performance-monitor.js';
@@ -1185,7 +1186,12 @@ export class IntroAnimation {
 
         // Gamepad (check for button press)
         this.gamepadCheckInterval = setInterval(() => {
-            const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+            const gamepads = readGamepads();
+            if (!gamepads) {
+                clearInterval(this.gamepadCheckInterval);
+                this.gamepadCheckInterval = null;
+                return;
+            }
             for (let i = 0; i < gamepads.length; i++) {
                 const gp = gamepads[i];
                 if (gp) {

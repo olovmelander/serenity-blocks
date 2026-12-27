@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, GAME_MODES, resolveSoundSet } from '../core/constants
 import { isPreferenceId, sharedPreference } from '../core/cloud-preferences.js';
 import { CONTROLLER_LAYOUT_VERSION, migrateSerenityPadLayout } from '../core/controller-layout.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
+import { readGamepads } from './gamepad-access.js';
 import { normalizeCursorSettings } from './components/custom-cursor.js';
 import { resolveThemeId } from '../themes/theme-registry.js';
 import { randomThemeSeconds } from '../themes/random-theme-rotation.js';
@@ -1258,9 +1259,8 @@ function renderPadBinding(element, buttonIndex) {
 }
 
 /** Buttons already down when a capture starts (the press that opened it). */
-function readHeldButtons() {
+function readHeldButtons(gamepads) {
     const held = new Set();
-    const gamepads = (typeof navigator !== 'undefined' && navigator.getGamepads?.()) || [];
     Array.from(gamepads).forEach((gamepad) => {
         gamepad?.buttons?.forEach((button, index) => {
             if (button?.pressed || button?.value > 0.3) held.add(`${gamepad.index}:${index}`);
@@ -1311,7 +1311,17 @@ export function handleGamepadBinding(element, settingsManager, updateCallback) {
         return acceptsGameplayButton(action, index);
     };
     // A press that is still held from opening the capture (A on the tile) is not an answer.
-    const heldAtStart = readHeldButtons();
+    const unavailable = () => {
+        globalThis.window?.dispatchEvent?.(new CustomEvent('serenity:toast', {
+            detail: { type: 'error', message: 'Gamepad input is unavailable in this window.' },
+        }));
+    };
+    const initial = readGamepads();
+    if (!initial) {
+        unavailable();
+        return () => {};
+    }
+    const heldAtStart = readHeldButtons(initial);
     let pollInterval = null;
     let timeout = null;
     let onKeydown = null;
@@ -1337,7 +1347,12 @@ export function handleGamepadBinding(element, settingsManager, updateCallback) {
     element.classList.add('listening');
     element.textContent = 'Press a button\u2026';
     pollInterval = setInterval(() => {
-        const gamepads = navigator.getGamepads?.() || [];
+        const gamepads = readGamepads();
+        if (!gamepads) {
+            cancel();
+            unavailable();
+            return;
+        }
         for (const gamepad of gamepads) {
             if (!gamepad) continue;
             for (let index = 0; index < gamepad.buttons.length; index++) {

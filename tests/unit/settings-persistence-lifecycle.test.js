@@ -301,6 +301,25 @@ describe('live settings and coalesced persistence', () => {
 });
 
 describe('single settings capture session', () => {
+    it.each([true, false])('retires binding capture on denied gamepad access (at open %s)', (atOpen) => {
+        const manager = managerWithBaseline();
+        setupDocument();
+        const tile = createNode('gamepad-moveLeft');
+        const initial = manager.get().gamepadBindings.moveLeft;
+        const deny = () => { throw new DOMException('Denied', 'SecurityError'); };
+        if (atOpen) navigator.getGamepads.mockImplementation(deny);
+        const cancel = handleGamepadBinding(tile, manager);
+        if (!atOpen) {
+            expect(tile.classList.contains('listening')).toBe(true);
+            navigator.getGamepads.mockImplementation(deny);
+            vi.advanceTimersByTime(60);
+        }
+        expect(tile.classList.contains('listening')).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(manager.get().gamepadBindings.moveLeft).toBe(initial);
+        expect(() => cancel()).not.toThrow();
+    });
+
     it('cancels replaced gamepad polling and only binds the current control', () => {
         const manager = managerWithBaseline();
         setupDocument();

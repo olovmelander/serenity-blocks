@@ -13,6 +13,7 @@
  */
 
 import { performanceMonitor } from '../utils/performance-monitor.js';
+import { readGamepads } from './gamepad-access.js';
 import { FOCUSABLE_SELECTOR, SpatialNavigation } from './spatial-navigation.js';
 import { getInputMode, hasGamepadActivity, markInputMode } from './keystone/input-mode.js';
 import {
@@ -336,13 +337,15 @@ export class GamepadController {
      * Sets up connection event listeners
      */
     initialize() {
-        if (!navigator.getGamepads) {
-            console.warn('[Gamepad] Gamepad API not supported in this browser');
+        const pads = readGamepads();
+        if (!pads) {
+            if (this.isInitialized) this.checkConnectedGamepads([]);
+            console.warn('[Gamepad] Controller input unavailable in this document');
             return false;
         }
 
         if (this.isInitialized) {
-            this.checkConnectedGamepads();
+            this.checkConnectedGamepads(pads);
             return true;
         }
 
@@ -355,7 +358,7 @@ export class GamepadController {
         document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
         // Check for already connected gamepads
-        this.checkConnectedGamepads();
+        this.checkConnectedGamepads(pads);
 
         this.isInitialized = true;
         console.log('[Gamepad] Gamepad support initialized');
@@ -365,7 +368,7 @@ export class GamepadController {
     /**
      * Check for already connected gamepads on initialization
      */
-    checkConnectedGamepads(gamepads = navigator.getGamepads()) {
+    checkConnectedGamepads(gamepads = readGamepads() ?? []) {
         // Remove stale devices first. A replacement can reuse the same browser
         // index or arrive at a new index when all four seats are occupied.
         for (let slot = 0; slot < this.gamepads.length; slot++) {
@@ -488,7 +491,11 @@ export class GamepadController {
      */
     onGamepadConnected(event) {
         const { gamepad } = event;
-        const pads = navigator.getGamepads();
+        const pads = readGamepads();
+        if (!pads) {
+            this.checkConnectedGamepads([]);
+            return;
+        }
         if (pads[gamepad.index]) this.checkConnectedGamepads(pads);
         else this.assignGamepadToSlot(gamepad);
     }
@@ -779,7 +786,11 @@ export class GamepadController {
         if (!this.enabled) return;
         this.pollCount += 1;
 
-        const gamepads = navigator.getGamepads();
+        const gamepads = readGamepads();
+        if (!gamepads) {
+            this.checkConnectedGamepads([]);
+            return;
+        }
 
         // Chromium keeps reporting pads while the window is in the background: presses
         // made in another app moved pieces and closed the pause sheet. While unfocused
@@ -1240,7 +1251,7 @@ export class GamepadController {
      * latchAllHeld for every connected pad.
      * @param {ArrayLike<Gamepad|null>|null} [pads] this poll's navigator.getGamepads(), else read fresh
      */
-    latchHeldOnConnectedPads(pads = typeof navigator !== 'undefined' ? navigator.getGamepads?.() : null) {
+    latchHeldOnConnectedPads(pads = readGamepads()) {
         if (!pads) return;
         for (let slot = 0; slot < this.gamepads.length; slot++) {
             const fresh = this.connected[slot] && this.gamepads[slot] ? pads[this.gamepads[slot].index] : null;
@@ -2734,8 +2745,7 @@ export class GamepadController {
         if (!gamepad) return null;
 
         // Get fresh gamepad state from the browser API
-        const gamepads = navigator.getGamepads();
-        return gamepads[gamepad.index] || null;
+        return readGamepads()?.[gamepad.index] || null;
     }
 
     /**
