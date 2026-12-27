@@ -130,4 +130,34 @@ describe('shared music manifest and owner initialization', () => {
         expect(manager.trackNames).toEqual(['EchoesOfTheSoul', 'Ocean']);
         expect(manager.pendingTrackInitialization).toBeNull();
     });
+
+    it.each(['fetch', 'json'])('retires a stalled %s for all boot waiters', async (step) => {
+        vi.useFakeTimers();
+        try {
+            const stalled = deferred();
+            const slow = step === 'fetch' ? stalled.promise
+                : Promise.resolve({ ok: true, json: () => stalled.promise });
+            fetch.mockReturnValueOnce(slow).mockResolvedValueOnce(manifest(['Ocean']));
+            const first = new SoundManager();
+            const second = new SoundManager();
+            const ready = vi.fn();
+            const boot = Promise.all([first.initializeTracks(), second.initializeTracks()]).then(ready);
+            await vi.advanceTimersByTimeAsync(5000);
+            expect(ready).toHaveBeenCalledOnce();
+            await boot;
+            expect(fetch).toHaveBeenCalledOnce();
+            expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+            expect(first.trackNames).toEqual(['EchoesOfTheSoul']);
+            expect(second.trackNames).toEqual(first.trackNames);
+            await first.initializeTracks();
+            expect(first.trackNames).toEqual(['EchoesOfTheSoul', 'Ocean']);
+            const late = manifest(['Blood Moon']);
+            stalled.resolve(step === 'fetch' ? late : await late.json());
+            await vi.advanceTimersByTimeAsync(0);
+            expect(getAvailableSongs()).toBe(first.songsData);
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

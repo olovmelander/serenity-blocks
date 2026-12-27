@@ -13,6 +13,7 @@ import {
  */
 let availableSongs = [];
 let pendingSongsLoad = null;
+const MANIFEST_TIMEOUT_MS = 5000;
 // By path: placeholder songs share Blood Moon's file, but each has a URL of its own.
 const catalogByPath = new Map(THEME_MUSIC_CATALOG.map((song) => [song.path, song]));
 
@@ -40,14 +41,26 @@ export function loadSongs() {
 }
 
 async function loadSongsManifest() {
+    let timer;
     try {
+        // Both boot paths await this shared request. Bound the headers and body
+        // together, even when a pending read ignores cancellation.
+        const controller = new AbortController();
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => {
+                controller.abort();
+                reject(new Error('Music manifest timed out'));
+            }, MANIFEST_TIMEOUT_MS);
+        });
         // Relative path (matches Vite `base: './'`) so the manifest resolves under BOTH
         // http:// dev AND the packaged Electron file:// origin. A leading-slash '/assets/…'
         // resolves to the filesystem root under file://, so the fetch fails in the installed
         // app and the catch below falls back to a 1-song list — the "only one track ships" bug.
-        const response = await fetch('./assets/music/songs.json');
+        const response = await Promise.race([
+            fetch('./assets/music/songs.json', { signal: controller.signal }), timeout,
+        ]);
         if (!response.ok) throw new Error(`songs.json HTTP ${response.status}`);
-        const songsManifest = await response.json();
+        const songsManifest = await Promise.race([response.json(), timeout]);
         if (!Array.isArray(songsManifest)) throw new Error('songs.json must contain a song list');
         const songs = [...new Map(songsManifest.map(validateManifestSong).filter(Boolean)
             .map((song) => [song.trackKey, song])).values()];
@@ -62,6 +75,8 @@ async function loadSongsManifest() {
         // Fallback to default songs
         availableSongs = [{ ...getThemeMusic('forest') }];
         return availableSongs;
+    } finally {
+        clearTimeout(timer);
     }
 }
 
