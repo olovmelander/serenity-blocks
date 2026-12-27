@@ -839,3 +839,19 @@ remote choices preserved, 6 edits applied and 2 transient failures
 correctly pending. Next fresh install marks 51 defaults as edited,
 edits before listener registration, and a second device writing between
 refreshes. Frozen full suite still running.
+
+**03:10** Verified `a72ec4c`. P1 first settings save claimed 51
+keys for one slider and overwrote custom controls, DAS and flashing
+protection on a fresh install. Before deferred Cloud startup it lost
+the local change instead. Compare the first save to normalized defaults,
+retain emitted startup keys on SettingsManager until one listener takes
+ownership. This covers the startup gap in memory, the existing pending
+queue persists ownership once registered. Closing before registration
+still risks losing edit attribution on next launch.
+`node ../scratch/audio-review/cloud.mjs "$PWD"` fresh/existing profiles
+before/after startup 1/4→4/4 preserving volume 0.2, reduceFlashing,
+99ms DAS and Left J with one dirty key. Four failing cases now pass
+including direct binding mutation, restart and no replay after ack.
+03:05 focused command plus tests/unit/{keyboard-,gamepad-,das-,controls-}
+390/390. Scoped lint unchanged errors. Next simulate one open device
+saving after another upgrades or edits settings between refreshes.

@@ -58,6 +58,67 @@ function settingsWrites() {
     return steam.cloudWrite.mock.calls.filter(([file]) => file === 'settings.json');
 }
 
+describe('settings saved while Steam Cloud starts', () => {
+    it.each([
+        ['fresh', 'before'], ['fresh', 'after'], ['existing', 'before'], ['existing', 'after'],
+    ])('keeps only the edited slider (%s profile, %s deferred startup)', async (profile, timing) => {
+        vi.stubGlobal('window', new EventTarget());
+        const settings = new SettingsManager();
+        if (profile === 'existing') settings.save({ emitEvent: false });
+        settings.load();
+        const edits = vi.fn();
+        eventBus.on(EVENTS.SETTINGS_CHANGED, edits);
+        const save = () => {
+            settings.update({ musicVolume: 0.2 });
+            settings.save();
+        };
+        if (timing === 'before') save();
+        const manager = new SteamCloudSyncManager({ settingsManager: settings });
+        managers.push(manager);
+        manager.initialize();
+        if (timing === 'after') save();
+        expect(edits.mock.calls[0][0].dirtyKeys).toEqual(['musicVolume']);
+        expect([...manager.pendingUploads.keys()]).toEqual(['settings.json']);
+        const remote = {
+            'settings.json': { settings: { musicVolume: 0.4, reduceFlashing: true, dasDelay: 99 } },
+            'keybinds.json': { keyBindings: { moveLeft: 'j' } },
+        };
+        steam.cloudRead.mockImplementation(async (file) => ({ supported: true, data: JSON.stringify(remote[file]) }));
+        const index = { files: { 'settings.json': { updatedAt: 123 }, 'keybinds.json': { updatedAt: 123 } } };
+        await manager._syncFile('settings.json', index);
+        await manager._syncFile('keybinds.json', index);
+        expect(settings.get()).toMatchObject({
+            musicVolume: 0.2, reduceFlashing: true, dasDelay: 99, keyBindings: { moveLeft: 'j' },
+        });
+        expect(steam.cloudWrite.mock.calls.map(([file]) => file)).toEqual(['settings.json']);
+        expect(JSON.parse(settingsWrites()[0][1]).settings).toMatchObject({
+            musicVolume: 0.2, reduceFlashing: true, dasDelay: 99,
+        });
+        manager.dispose();
+        settings.dispose();
+    });
+
+    it('saves a first direct binding mutation separately and does not replay acknowledged edits', async () => {
+        const settings = new SettingsManager();
+        settings.get().keyBindings.moveLeft = 'j';
+        settings.save();
+        const manager = new SteamCloudSyncManager({ settingsManager: settings });
+        managers.push(manager);
+        manager.initialize();
+        expect([...manager.pendingUploads.keys()]).toEqual(['keybinds.json']);
+        expect([...manager.localEdits.get('keybinds.json')]).toEqual(['keyBindings']);
+        manager.reconciledFiles.add('keybinds.json');
+        await manager.flushPendingUploads();
+        manager.dispose();
+        const again = new SteamCloudSyncManager({ settingsManager: settings });
+        managers.push(again);
+        again.initialize();
+        expect(again.pendingUploads.size).toBe(0);
+        again.dispose();
+        settings.dispose();
+    });
+});
+
 describe('Steam Cloud coalesced settings saves', () => {
     it('exports and hashes once after the debounce, syncing only changed cloud categories', async () => {
         const { manager, settings } = createManager();

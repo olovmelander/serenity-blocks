@@ -231,7 +231,7 @@ export class SteamCloudSyncManager {
             if (this.disposed || this.suppressLocalEvents || event.source === 'cloud') return;
             this.queueUpload(CLOUD_FILES.UNLOCKS);
         }));
-        this.localSubscriptions.push(eventBus.on(EVENTS.SETTINGS_CHANGED, (event) => {
+        const onSettingsSaved = (event) => {
             if (this.disposed || this.suppressLocalEvents) return;
             const dirtyKeys = event?.dirtyKeys;
             // Older save callers omit metadata; keep their full sync behavior.
@@ -243,7 +243,10 @@ export class SteamCloudSyncManager {
                 this._noteLocalEdits(CLOUD_FILES.KEYBINDS, dirtyKeys, CLOUD_KEYBIND_KEYS);
                 this.queueUpload(CLOUD_FILES.KEYBINDS);
             }
-        }));
+        };
+        this.localSubscriptions.push(eventBus.on(EVENTS.SETTINGS_CHANGED, onSettingsSaved));
+        const startupEdits = this.settingsManager?.takeStartupEdits?.();
+        if (startupEdits?.length) onSettingsSaved({ dirtyKeys: startupEdits });
 
         this.localSubscriptions.push(eventBus.on(EVENTS.ODYSSEY_SAVED, () => {
             if (this.disposed || this.suppressLocalEvents) return;

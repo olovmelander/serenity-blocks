@@ -420,14 +420,24 @@ export class SettingsManager {
         this.dirtyKeys = new Set();
         this.saveTimer = null;
         this.lastSavedJSON = null;
-        this.lastSavedSettings = null;
+        this.startupEdits = new Set();
         this.normalizedBindings = Object.fromEntries(
             Object.entries(BINDING_SANITIZERS).map(([key, sanitize]) => {
                 this.settings[key] = sanitize(this.settings[key]);
                 return [key, this.settings[key]];
             }),
         );
+        // A first save must write the initial profile, but only actual
+        // changes to the normalized defaults belong to this device.
+        this.lastSavedSettings = snapshotSettings(this.settings);
         this.uiAbortController = null;
+    }
+
+    /** Steam Cloud subscribes after the settings screen can already save. */
+    takeStartupEdits() {
+        const keys = this.startupEdits ? [...this.startupEdits] : [];
+        this.startupEdits = null;
+        return keys;
     }
 
     /**
@@ -507,14 +517,13 @@ export class SettingsManager {
                 this.dirtyKeys.clear();
                 return false;
             }
-            const dirtyKeys = this.lastSavedSettings
-                ? Object.keys(this.getChanges(this.lastSavedSettings, this.settings))
-                : Object.keys(this.settings);
+            const dirtyKeys = Object.keys(this.getChanges(this.lastSavedSettings, this.settings));
             localStorage.setItem(this.STORAGE_KEY, json);
             this.lastSavedJSON = json;
             this.lastSavedSettings = snapshotSettings(this.settings);
             this.dirtyKeys.clear();
             if (emitEvent) {
+                if (this.startupEdits) dirtyKeys.forEach((key) => this.startupEdits.add(key));
                 eventBus.emit(EVENTS.SETTINGS_CHANGED, {
                     settings: { ...this.settings },
                     dirtyKeys,
