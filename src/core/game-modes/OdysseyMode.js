@@ -685,19 +685,16 @@ export class OdysseyMode extends BaseGameMode {
      * Called when mode is deselected
      */
     async onDeactivate() {
-        // A cached mode can leave before it reloads progress. Its previous
-        // copy must never overwrite a newer save made between visits.
-        const writesLegacyResults = this._mapVisit?.startedSession === true
-            && canWriteLegacySimulationResults(this._activationSimulationClock);
+        const visit = this._mapVisit;
         this._mapVisit = null;
-        endOdysseyRestingDevice(this);
-        this._odysseyAudioActive = false;
-        this._pauseActionUnsubscribe?.();
-        this._pauseActionUnsubscribe = null;
         this._disposeMapInput?.();
         this._disposeMapInput = null;
         this._disposeMapSettings?.();
         this._disposeMapSettings = null;
+        endOdysseyRestingDevice(this);
+        this._odysseyAudioActive = false;
+        this._pauseActionUnsubscribe?.();
+        this._pauseActionUnsubscribe = null;
         this._firstArrival?.cancel();
         releaseOdysseyLevelMusic(this);
         if (this.boardController) releaseOdysseyBoardMusic(this.boardController);
@@ -706,6 +703,10 @@ export class OdysseyMode extends BaseGameMode {
         this._boardReturnOperation = null;
         this.journeyReturnTransition?.abort?.('mode-deactivate');
         cancelOdysseyJourneyFlow(this);
+        // A cached mode can leave before it reloads progress. Its previous
+        // copy must never overwrite a newer save made between visits.
+        const writesLegacyResults = visit?.startedSession === true
+            && canWriteLegacySimulationResults(this._activationSimulationClock);
         // Cancel the deferred board-park timer so it can't fire against a torn-down mode (§2 #9).
         this._cancelBoardParkTimer();
         if (this.isRunning || this._activeLevelSession) {

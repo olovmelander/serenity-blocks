@@ -497,6 +497,30 @@ describe('OdysseyMode level entry bootstrap', () => {
         expect(mode.odysseyState.sessionStartTime).toBeNull();
     });
 
+    it('retires map input and settings synchronously before waiting for a running level', async () => {
+        const { mode } = createMode();
+        const stop = deferredEntryGate();
+        const input = vi.fn();
+        const settings = vi.fn();
+        mode._disposeMapInput = input;
+        mode._disposeMapSettings = settings;
+        mode.isRunning = true;
+        mode.onStop = vi.fn(async () => {
+            await stop.promise;
+            mode.isRunning = false;
+        });
+
+        const leaving = mode.onDeactivate();
+        expect(mode.onStop).toHaveBeenCalledOnce();
+        expect(input).toHaveBeenCalledOnce();
+        expect(settings).toHaveBeenCalledOnce();
+        expect(mode._disposeMapInput).toBeNull();
+        expect(mode._disposeMapSettings).toBeNull();
+        stop.resolve();
+        await leaving;
+        expect(settings).toHaveBeenCalledOnce();
+    });
+
     it.each(['resolve', 'reject'])('keeps the next map when an old board build ends (%s)', async (result) => {
         const { mode } = createMode();
         const first = deferredEntryGate();
