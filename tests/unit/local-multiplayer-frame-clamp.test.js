@@ -8,7 +8,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { startLocalMultiplayerModeLoop } from '../../src/core/game-modes/local-multiplayer-loop.js';
-import { MAX_SIMULATION_DELTA_MS } from '../../src/core/game.js';
+import { GameState, MAX_SIMULATION_DELTA_MS, spawnPiece } from '../../src/core/game.js';
 import { createBoardGrid } from '../../src/core/board.js';
 
 let frame;
@@ -71,6 +71,31 @@ function startLoop(players) {
 }
 
 describe('Local Multiplayer legacy loop frame clamp', () => {
+    it('keeps gravity deadlines independent across active and paused seats', async () => {
+        const players = [0, 5, 10, 0].map((hitStopRemaining) => {
+            const player = new GameState({ lockStyle: 'gravity' });
+            player.isAlive = true;
+            player.hitStopRemaining = hitStopRemaining;
+            player.dropInterval = 20;
+            player.nextPieces = ['O', 'O'];
+            spawnPiece(player);
+            player.currentPiece.y = player.boardGrid.length - 3;
+            return player;
+        });
+        const mode = startLoop(players);
+        mode._getPhysicsCallbacks = (seat) => ({ spawnPiece: () => spawnPiece(players[seat - 1]) });
+        mode.multiplayerState.playerPaused[3] = true;
+        frame(1049);
+        await Promise.all(players.map((player) => player.latestPhysicsPromise));
+        expect(players.map((player) => player.pieceSpawnTime)).toEqual([40, 45, 0, 0]);
+        expect(players.map((player) => player.lockedPieces.length)).toEqual([1, 1, 0, 0]);
+        mode.multiplayerState.playerPaused[3] = false;
+        frame(1061);
+        await Promise.all(players.map((player) => player.latestPhysicsPromise));
+        expect(players.map((player) => player.pieceSpawnTime)).toEqual([40, 45, 50, 0]);
+        expect(players.map((player) => player.dropCounter)).toEqual([1, 16, 0, 12]);
+    });
+
     it('clamps a stalled frame for DAS and gravity, as single player does', () => {
         const player = fallingPlayer();
         startLoop([player]);

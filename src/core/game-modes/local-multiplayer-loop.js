@@ -3,6 +3,7 @@
 import { retirePieceOwner } from '../active-piece.js';
 import {
     advanceVariableHitStop,
+    FRAME_GRAVITY,
     hardDrop as coreHardDrop,
     MAX_SIMULATION_DELTA_MS,
     move as coreMove,
@@ -562,6 +563,7 @@ function startLegacyLoop(mode) {
                     gravityDelta,
                     () => mode.deps.soundManager.sfxPlayer.playDrop(),
                     callbacks,
+                    delta <= MAX_SIMULATION_DELTA_MS ? FRAME_GRAVITY : undefined,
                 );
             }
             if (

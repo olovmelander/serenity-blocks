@@ -252,6 +252,7 @@ function getLockResetLimit(gameState) {
 
 function resetLockState(gameState) {
     if (!gameState) return;
+    gameState._lastPoseInputMs = -1;
     gameState.lockTimer = 0;
     gameState.lockTimerTicks = 0;
     gameState.lockResetCount = 0;
@@ -311,7 +312,9 @@ function updateGroundedState(gameState, delta = 0, elapsedTicks = null) {
 }
 
 function maybeResetLockDelay(gameState, wasGrounded) {
-    if (!gameState?.currentPiece || !wasGrounded) return;
+    if (!gameState?.currentPiece) return;
+    gameState._lastPoseInputMs = gameState.simTimeMs;
+    if (!wasGrounded) return;
 
     if (!isCurrentPieceGrounded(gameState)) {
         gameState.lockTimer = 0;
@@ -354,7 +357,8 @@ function getGameplayTimeMs(gameState) {
 const clearSpawns = new WeakMap();
 
 function scheduleClearSpawn(state, lockedAt, lastFrame, durationMs) {
-    if ((!durationMs && !(state.pieceSpawnTime > lockedAt)) || !Number.isFinite(lockedAt)) return;
+    if (!Number.isFinite(lockedAt)) return;
+    if (!durationMs && lockedAt === state.simTimeMs && !(state.pieceSpawnTime > lockedAt)) return;
     if (state.isReplay || state.isSeeking || state.gravityWaits || state.lockBonusPolicy === 'legacy-max') return;
 
     // Resume reanchors the frame clock without advancing play. Allow
@@ -741,6 +745,7 @@ export class GameState {
         this.simTimeMs = 0;
         this.simFrame = 0;
         this._fixedInputSpawnFrame = null;
+        this._lastPoseInputMs = -1;
         this.startTime = Date.now();
         this.piecesPlaced = 0;
         this.lockBonusPolicy = options.lockBonusPolicy === 'legacy-max' ? 'legacy-max' : 'elapsed';
@@ -1227,6 +1232,8 @@ export function softDrop(gameState, playDropCallback, physicsCallbacks, options 
         // No points for soft drop - only line clears and the time-based lock bonus
         if (!preserveDropCounter) {
             gameState.dropCounter = 0;
+            gameState._lastPoseInputMs = gameState.simTimeMs;
+            clearSpawns.delete(gameState.comboState);
         }
         invalidateGhostCache(gameState);
         updateGroundedState(gameState, 0);
@@ -1243,6 +1250,20 @@ export function softDrop(gameState, playDropCallback, physicsCallbacks, options 
     return false;
 }
 
+export const FRAME_GRAVITY = Object.freeze({ frameClock: true });
+
+// An ordinary display update can straddle the lock deadline. Use the
+// crossing time for the bonus, deal and recording. The simulation clock
+// itself stays at frame end for input, rendering and the next update.
+function lockOnFrame(state, playDropCallback, physicsCallbacks, remainder, rows = 0) {
+    // DAS or a gamepad can move the piece in this same update, before
+    // gravity. Its lock must not precede the pose that made it possible.
+    const lockedAt = Math.max(state._lastPoseInputMs ?? 0, state.simTimeMs - Math.max(0, remainder));
+    const timing = { lockedAt, rows };
+    lockPiece(state, playDropCallback, physicsCallbacks, timing);
+    return timing;
+}
+
 /**
  * Process automatic gravity using a fixed-step accumulator.
  * Preserves elapsed-time remainder so gameplay timing stays stable across FPS.
@@ -1251,16 +1272,17 @@ export function softDrop(gameState, playDropCallback, physicsCallbacks, options 
  * @param {number} delta - Elapsed milliseconds since last update
  * @param {Function} playDropCallback - Callback to play drop sound
  * @param {Object} physicsCallbacks - Callbacks for physics processing
- * @param {{fixedTick?: boolean}} [timing] Set true only from a canonical
- *   one-tick runner. Omit/false to preserve the legacy millisecond behavior.
+ * @param {{fixedTick?: boolean, frameClock?: boolean}} [timing] Set fixedTick only from
+ *   a canonical runner. frameClock requires a variable loop that advances simTimeMs.
+ * @returns {{lockedAt: number, rows: number}|null} Within-frame lock for the motion track
  */
 export function processAutoDrop(gameState, delta, playDropCallback, physicsCallbacks, timing = {}) {
-    if (!gameState || !gameState.currentPiece || gameState.isProcessingPhysics) return;
-    if (gameState.gravityWaits) return;
-    if (!Number.isFinite(delta) || delta <= 0) return;
+    if (!gameState || !gameState.currentPiece || gameState.isProcessingPhysics) return null;
+    if (gameState.gravityWaits) return null;
+    if (!Number.isFinite(delta) || delta <= 0) return null;
 
     const fixedTick = timing?.fixedTick === true;
-    if (fixedTick && gameState._fixedInputSpawnFrame === gameState.simFrame) return;
+    if (fixedTick && gameState._fixedInputSpawnFrame === gameState.simFrame) return null;
     const configuredTickMs = Number(gameState.simTickMs);
     let simulationDelta = delta;
     if (fixedTick) {
@@ -1269,31 +1291,41 @@ export function processAutoDrop(gameState, delta, playDropCallback, physicsCallb
             : (1000 / 60);
     } else if (gameState.dropCounter === 0) {
         simulationDelta = firstGravityDelta(gameState, delta);
-        if (simulationDelta <= 0) return;
+        if (simulationDelta <= 0) return null;
     }
     const elapsedTicks = fixedTick ? 1 : null;
     if (fixedTick) getLockDelayTicks(gameState);
 
     const dropInterval = Math.max(1, Number(gameState.dropInterval) || LEVEL_SPEEDS[0]);
     const MAX_DROP_STEPS_PER_UPDATE = 32;
+    const timed = timing?.frameClock && !fixedTick
+        && !gameState.useFixedCascade && gameState.lockBonusPolicy !== 'legacy-max';
 
     if (updateGroundedState(gameState, simulationDelta, elapsedTicks)) {
         if (gameState.lockStyle === 'gravity') {
             // A resting piece waits for the next gravity step; failing it locks the piece.
             gameState.dropCounter += simulationDelta;
             if (gameState.dropCounter >= dropInterval && !gameState.gravityWaits) {
+                if (timed) {
+                    const extra = Math.min(simulationDelta, gameState.dropCounter - dropInterval);
+                    return lockOnFrame(gameState, playDropCallback, physicsCallbacks, extra);
+                }
                 lockPiece(gameState, playDropCallback, physicsCallbacks, { fixedTick });
                 gameState.dropCounter = 0;
             }
-            return;
+            return null;
         }
         if (shouldLockGroundedPiece(gameState, fixedTick)) {
+            if (timed && gameState.lockResetCount < getLockResetLimit(gameState)) {
+                const extra = Math.min(simulationDelta, gameState.lockTimer - getLockDelay(gameState));
+                return lockOnFrame(gameState, playDropCallback, physicsCallbacks, extra);
+            }
             lockPiece(gameState, playDropCallback, physicsCallbacks, { fixedTick });
             gameState.dropCounter = 0;
         } else {
             gameState.dropCounter = Math.min(gameState.dropCounter + simulationDelta, dropInterval);
         }
-        return;
+        return null;
     }
 
     gameState.dropCounter += simulationDelta;
@@ -1313,17 +1345,36 @@ export function processAutoDrop(gameState, delta, playDropCallback, physicsCallb
         if (!moved) {
             // Piece locked and physics started. Reset counter for the next spawned piece.
             gameState.dropCounter = 0;
-            return;
+            return null;
         }
 
         gameState.dropCounter -= dropInterval;
         steps++;
+        if (timed && gameState.isGrounded) {
+            // The final gravity step may have landed partway through the
+            // frame. Start the lock delay there, even on a multi-row fall.
+            const resting = Math.min(simulationDelta, gameState.dropCounter);
+            if (gameState.lockStyle === 'gravity') {
+                if (resting < dropInterval) return null;
+                return lockOnFrame(gameState, playDropCallback, physicsCallbacks, resting - dropInterval, steps);
+            }
+            gameState.lockGroundedSince -= resting;
+            gameState.lockTimer = resting;
+            gameState.lockTimerTicks = elapsedMsToTicks(resting, gameState.simTickMs);
+            if (resting >= getLockDelay(gameState)) {
+                const extra = resting - getLockDelay(gameState);
+                return lockOnFrame(gameState, playDropCallback, physicsCallbacks, extra, steps);
+            }
+            if (gameState.dropCounter >= dropInterval) gameState.dropCounter = 0;
+            return null;
+        }
     }
 
     // Prevent huge backlog after long stalls without throwing away normal-frame remainder.
     if (steps >= MAX_DROP_STEPS_PER_UPDATE && gameState.dropCounter > dropInterval * 2) {
         gameState.dropCounter = dropInterval * 2;
     }
+    return null;
 }
 
 /**
@@ -1404,7 +1455,7 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
     // Faster piece placements earn more points (up to 50 for instant lock)
     // One frame ≈ 16.67ms at 60fps
     if (Number.isFinite(gameState.pieceSpawnTime)) {
-        const timeHeldMs = getGameplayTimeMs(gameState) - gameState.pieceSpawnTime;
+        const timeHeldMs = (timing?.lockedAt ?? getGameplayTimeMs(gameState)) - gameState.pieceSpawnTime;
         const frameMs = Number(gameState.simTickMs) || (1000 / 60);
         const framesElapsed = Math.max(0, timeHeldMs) / frameMs;
         const lockBonus = gameState.lockBonusPolicy === 'legacy-max'
@@ -1516,7 +1567,7 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
         }
         // Each lock and reset creates its own combo. A retired promise must not
         // clear the next lock's busy flag or deal another piece onto a new board.
-        const lockedAt = gameState.simTimeMs;
+        const lockedAt = timing?.lockedAt ?? gameState.simTimeMs;
         const lastFrame = gameState.lastTime;
         const complete = (durationMs = 0) => {
             if (gameState.comboState === comboState) {
@@ -1703,9 +1754,13 @@ export function updateGame(time, gameState, callbacks = {}, tickDeltaMs = undefi
         if (!gameState.isReplay || !callbacks?.recordedGravity) {
             const piece = gameState.currentPiece;
             const row = piece?.y;
-            processAutoDrop(gameState, gravityDelta, playDropCallback, physicsCallbacks);
-            if (piece && piece !== gameState.currentPiece) recordGravity(gameState, 0);
-            else if (piece && piece.y > row) recordGravity(gameState, piece.y - row);
+            const timing = tickDeltaMs == null && !gameState.isReplay && !gameState.isSeeking
+                && delta <= MAX_SIMULATION_DELTA_MS ? FRAME_GRAVITY : undefined;
+            const lock = processAutoDrop(gameState, gravityDelta, playDropCallback, physicsCallbacks, timing);
+            if (piece && piece !== gameState.currentPiece) {
+                if (lock?.rows) recordGravity(gameState, lock.rows, lock.lockedAt);
+                recordGravity(gameState, 0, lock?.lockedAt);
+            } else if (piece && piece.y > row) recordGravity(gameState, piece.y - row);
         }
 
         if (monitoring) {

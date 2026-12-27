@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
     describe, expect, it, vi,
 } from 'vitest';
@@ -11,6 +12,9 @@ import { LEVEL_SPEEDS } from '../../src/core/constants.js';
 import { seededRandom } from '../../src/utils/helpers.js';
 
 const seed = 17;
+// Recorded before variable-frame locks used their exact deadline. Keep
+// the original 900 ms tie and 123 points playable without checkpoints.
+const legacy = JSON.parse(readFileSync(new URL('../fixtures/demo-frame-end-lock.json', import.meta.url), 'utf8'));
 const snapshot = (state) => ({
     score: state.score,
     count: state.piecesPlaced,
@@ -28,8 +32,8 @@ function callbacks(state) {
     };
 }
 
-// A fast level where gravity locks a piece exactly when a move and drop arrive.
-async function record() {
+// 30 ms of impact, 18 rows at 20 ms, then 500 ms of lock delay.
+async function record(commandTime = 900) {
     const state = new GameState();
     const recorder = new DemoRecorder();
     state.level = 40;
@@ -46,7 +50,7 @@ async function record() {
     }
     await drop();
     for (let i = 1; i <= 60; i++) {
-        updateGame((i * 1000) / 60, state, hooks);
+        updateGame(i === 54 ? commandTime : (i * 1000) / 60, state, hooks);
         // eslint-disable-next-line no-await-in-loop
         await state.latestPhysicsPromise;
         if (i === 54) {
@@ -75,15 +79,27 @@ function playback(demo) {
 describe('single-player recording across display rates', () => {
     it.each([30, 60, 144, 240, 400])('replays the same auto-lock at %i Hz', async (hz) => {
         const { demo, expected } = await record();
+        const tied = await record(890);
+        const original = playback(legacy);
         expect(expected.count).toBe(4);
-        expect(expected.score).toBe(123);
+        // A drop 10 ms after the deal earns 49 points. A drop exactly
+        // at the deal still earns all 50, as in the original recording.
+        expect(expected.score).toBe(122);
+        expect(tied.expected.score).toBe(123);
         const player = playback(demo);
+        const instant = playback(tied.demo);
         for (let i = 1; i <= hz; i++) {
             // eslint-disable-next-line no-await-in-loop
-            await player._advanceTo((i * 1000) / hz);
+            await Promise.all([player, instant, original].map((p) => p._advanceTo((i * 1000) / hz)));
         }
         expect(player.currentInputIndex).toBe(3);
         expect(snapshot(player.gameState)).toEqual(expected);
+        expect(instant.currentInputIndex).toBe(3);
+        expect(snapshot(instant.gameState)).toEqual(tied.expected);
+        expect(original.currentInputIndex).toBe(3);
+        expect(snapshot(original.gameState)).toEqual({
+            score: 123, count: 4, board: 'a3368a86', piece: ['O', 4, 5],
+        });
     });
 
     it('seeks back over automatic falls, then plays the lock and both actions exactly once', async () => {
@@ -103,12 +119,15 @@ describe('single-player recording across display rates', () => {
     });
 
     it('retains order when a command falls on precisely the automatic lock time', async () => {
-        const { demo } = await record();
-        const lock = demo.sim.motion.gravity.find((event) => event[2] === 0);
-        expect(lock).toEqual([1, 900, 0]);
-        expect(demo.inputs.map(({ t }) => t)).toEqual([0, 900, 900]);
-        expect(demo.sim.motion.spawns).toEqual([0, 0, 900, 900]);
-        expect(demo.metadata.inputCount).toBe(3);
+        const { demo } = await record(890);
+        const after = await record();
+        for (const [capture, at, command] of [[legacy, 900, 900], [demo, 890, 890], [after.demo, 890, 900]]) {
+            const lock = capture.sim.motion.gravity.find((event) => event[2] === 0);
+            expect(lock).toEqual([1, at, 0]);
+            expect(capture.inputs.map(({ t }) => t)).toEqual([0, command, command]);
+            expect(capture.sim.motion.spawns).toEqual([0, 0, at, command]);
+            expect(capture.metadata.inputCount).toBe(3);
+        }
     });
 
     it.each([1000.25, 1007.5, 1010.125])('seeks to the recorded end at exactly %s ms', async (end) => {

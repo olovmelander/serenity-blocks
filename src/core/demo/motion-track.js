@@ -38,10 +38,9 @@ export function recordSpawnTime(state) {
 
 // The first field counts accepted commands *before* the event. Zero rows is
 // an automatic lock. A delayed frame may advance more than one row at once.
-export function recordGravity(state, rows) {
+export function recordGravity(state, rows, time = state.simTimeMs) {
     const demo = recordings.get(state);
     if (!demo) return;
-    const time = state.simTimeMs;
     // Most falls are one row before any input at this timestamp. For those
     // the command index is implicit, saving one array allocation per row.
     const simple = rows === 1 && demo.inputs.at(-1)?.t !== time;
