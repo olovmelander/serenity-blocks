@@ -179,6 +179,32 @@ describe('Serenity cursor and input ownership', () => {
         window.serenityBlocks = { serenityHub: mode.serenityHub };
     });
 
+    it('defers an automatic guide until settings opened during entry have closed', async () => {
+        indicator.isExternallyControlled = false;
+        indicator.isActive = false;
+        settingsManager.get.mockReturnValue({ breathingTechnique: 'coherence', breathingGuideAutoStart: true });
+        const starting = mode.onStart();
+        mode.onPause();
+        await starting;
+        expect(indicator.start).not.toHaveBeenCalled();
+        expect(indicator.isActive).toBe(false);
+        mode.onResume();
+        expect(indicator.setTechnique).toHaveBeenLastCalledWith('coherence');
+        expect(indicator.start).toHaveBeenCalledOnce();
+    });
+
+    it('does not lose the standalone guide when settings pause is issued twice', () => {
+        mode.isRunning = true;
+        mode.breathingIndicatorActive = true;
+        indicator.isExternallyControlled = false;
+        // The global Hub reports the stop back to the mode immediately.
+        indicator.stop.mockImplementation(() => mode.onBreathingGuideChange(false));
+        mode.onPause();
+        mode.onPause();
+        mode.onResume();
+        expect(indicator.start).toHaveBeenCalledOnce();
+    });
+
     it('releases the cursor and input hooks on each stop, including without deactivation', async () => {
         const cycle = async () => {
             await mode.onStart();

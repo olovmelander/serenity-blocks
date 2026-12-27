@@ -152,7 +152,10 @@ export class SerenityMode extends BaseGameMode {
         guide?.setOverTheme?.(this.deps.settingsManager.get().breathingOverTheme === true);
 
         // The breathing guide waits for Space unless the player asked for it to begin here.
-        if (this.deps.settingsManager.get().breathingGuideAutoStart) this._showBreathingIndicator();
+        if (this.deps.settingsManager.get().breathingGuideAutoStart) {
+            if (this.isPaused) this._pendingGuideStart = true;
+            else this._showBreathingIndicator();
+        }
         const serenityKeys = this._getSerenityKeyBindings();
         console.log(
             '[Serenity] Serenity mode active - Hub:',
@@ -166,6 +169,7 @@ export class SerenityMode extends BaseGameMode {
      * Called when Serenity mode is paused (settings opened)
      */
     onPause() {
+        if (!this.isRunning || this.isPaused) return;
         super.onPause();
         console.log('[Serenity] Paused');
         this.ui?.drift?.hold('settings');
@@ -187,6 +191,7 @@ export class SerenityMode extends BaseGameMode {
      * Called when resumed from pause
      */
     onResume() {
+        if (!this.isRunning || !this.isPaused) return;
         super.onResume();
         console.log('[Serenity] Resumed');
         this.ui?.drift?.release('settings');
@@ -201,7 +206,10 @@ export class SerenityMode extends BaseGameMode {
 
         // Resume breathing indicator if it was active before pause
         const indicator = this._guide();
-        if (this.breathingIndicatorWasActive && indicator && !indicator.isExternallyControlled) {
+        if (this._pendingGuideStart) {
+            this._pendingGuideStart = false;
+            if (this.deps.settingsManager.get().breathingGuideAutoStart) this._showBreathingIndicator();
+        } else if (this.breathingIndicatorWasActive && indicator && !indicator.isExternallyControlled) {
             indicator.start();
             console.log('[Serenity] Breathing indicator resumed');
         }
@@ -212,6 +220,8 @@ export class SerenityMode extends BaseGameMode {
      */
     async onStop() {
         this._startGeneration += 1;
+        this._pendingGuideStart = false;
+        this.breathingIndicatorWasActive = false;
         // A restart or a failed start can stop the run without deactivating the mode.
         this._cleanupEventListeners(this.cleanupHandlers);
         this._showCursor();
