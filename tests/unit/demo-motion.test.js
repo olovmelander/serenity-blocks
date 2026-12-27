@@ -145,8 +145,8 @@ describe('single-player recording across display rates', () => {
 
     it('retains gravity after same-update input and before the following command', async () => {
         const { demo } = await record();
-        demo.sim.motion.gravity = [100, [2, 900, 1]];
-        expect(playback(demo).demo.sim.motion.gravity).toEqual([[1, 100, 1], [2, 900, 1]]);
+        demo.sim.motion.gravity = [100, [1, 900, 0], [2, 900, 1]];
+        expect(playback(demo).demo.sim.motion.gravity).toEqual([[1, 100, 1], [1, 900, 0], [2, 900, 1]]);
     });
 
     it('refuses damaged clocks, unknown versions and impossible gravity instructions', async () => {
@@ -156,6 +156,8 @@ describe('single-player recording across display rates', () => {
         for (const change of [
             { version: 4242 },
             { spawns: [0, 300, 200] },
+            { spawns: [...motion.spawns, 1000] },
+            { gravity: [[1, 800, 32], [1, 900, 0]] },
             { gravity: [[1, 100, -1]] },
             { gravity: [NaN] },
             { gravity: [800, 200] },
@@ -241,6 +243,9 @@ describe('single-player recording across display rates', () => {
         await player._advanceTo(50);
         expect(computeBoardDigest(player.gameState.boardGrid)).toBe(computeBoardDigest(state.boardGrid));
         expect(player.gameState.score).toBe(state.score);
+        expect(player.gameState.piecesPlaced).toBe(state.piecesPlaced);
+        expect(player.gameState.currentPiece?.type).toBe(state.currentPiece?.type);
+        expect(player.gameState.isGameOver).toBe(state.isGameOver);
     });
 
     it('retires the recorder so a later board cannot mutate a saved game', () => {

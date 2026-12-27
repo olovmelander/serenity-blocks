@@ -1,4 +1,6 @@
 // @ts-check
+import { HIDDEN_ROWS, ROWS } from '../constants.js';
+
 // Optional v2 recording extension. The variable clock can advance gravity before
 // or after an input in the same 60 Hz bin. Store actual transitions, never an
 // entry per display frame. Older players can still read the frame commands.
@@ -59,6 +61,12 @@ export function readMotionTrack(motion, inputs, tickMs) {
         || !inputs.every((input) => input.f === Math.round(input.t / tickMs))) return null;
     let previousTime = 0;
     let previousIndex = 0;
+    // The first deal is free. At most one new piece can follow each drop
+    // command or automatic lock, even when several share a timestamp.
+    let maxDeals = 1;
+    for (const input of inputs) {
+        if (input.a === 'hardDrop' || input.a === 'softDrop') maxDeals++;
+    }
     const gravity = [];
     for (const event of motion.gravity) {
         if (Number.isFinite(event)) {
@@ -73,12 +81,13 @@ export function readMotionTrack(motion, inputs, tickMs) {
         if (!Number.isInteger(index) || index < previousIndex || index > inputs.length
             || !Number.isFinite(time) || time < previousTime
             || time < (inputs[index - 1]?.t ?? 0) || time > (inputs[index]?.t ?? Infinity)
-            || !Number.isInteger(rows) || rows < 0 || rows > 32) return null;
+            || !Number.isInteger(rows) || rows < 0 || rows > ROWS + HIDDEN_ROWS) return null;
+        if (rows === 0) maxDeals++;
         gravity.push(event);
         previousTime = time;
         previousIndex = index;
     }
-    return { ...motion, gravity };
+    return motion.spawns.length <= maxDeals ? { ...motion, gravity } : null;
 }
 
 // A saved cursor must split both ordered streams at the checkpoint time.

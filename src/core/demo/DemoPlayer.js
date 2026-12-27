@@ -589,7 +589,28 @@ export class DemoPlayer {
         else this.currentInputIndex++;
     }
 
-    async _applyInput(input, callbacks, options = {}) {
+    _callbacksForDeal(callbacks) {
+        const { gameState, demo } = this;
+        const motion = demo?.sim?.motion;
+        if (!motion || !demo.metadata.gameOver || gameState.piecesPlaced < motion.spawns.length) {
+            return callbacks;
+        }
+        // Stopping during a clear lets the cascade settle but retires the
+        // deal. Preserve that boundary without drawing another piece or
+        // advancing the randomizer. A normal top-out includes the last deal.
+        return {
+            ...callbacks,
+            physicsCallbacks: {
+                ...callbacks.physicsCallbacks,
+                spawnPiece: () => {
+                    if (gameState.isReplay && this.gameState === gameState) gameState.isGameOver = true;
+                },
+            },
+        };
+    }
+
+    async _applyInput(input, suppliedCallbacks, options = {}) {
+        const callbacks = this._callbacksForDeal(suppliedCallbacks);
         const action = input.a;
         const data = input.d;
 

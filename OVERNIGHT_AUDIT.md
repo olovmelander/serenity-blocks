@@ -3008,3 +3008,17 @@ events beyond an exact duration and clocks that overflow before starting a seek.
 `taskset -c 0,1 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-loop*,physics-*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js` 317 passed and scoped lint clean.
 Both damaged out-of-time variants now refused. Next check teardown
 during a cascade and structurally impossible deals.
+
+**09:12** Verified `4514ca3`. P2 stopped solo replay.
+`taskset -c 3 node ../scratch/final-replays/finalreview-stop.mjs` seed 8, quit during the first clear at 150 ms,
+running and paused. Settling the cascade used to deal an extra O in
+8/8 playbacks. Cap the final deal by recorded spawns and keep score 421,
+three pieces, board 8b162486 and no active piece in all eight. Validate
+spawn counts and row limits. All seven malformed variants rejected,
+clean and legal soft-drop lock accepted. Two red tests in
+`taskset -c 0 npx --no-install vitest run --maxWorkers=1 tests/unit/demo-motion.test.js`, then 426 green in
+`taskset -c 1,2 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-*,fixed-*,physics-*,*gravity*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js`. Scoped lint clean,
+typecheck, fitness and boundaries green. Combined replay run
+`(taskset -c 3 node ../scratch/final-replays/finalreview-stop.mjs && taskset -c 3 node ../scratch/final-replays/finalreview-cadence.mjs 100 1,80 17,8088 60,144 && taskset -c 3 node ../scratch/final-replays/finalreview-damage.mjs && (set -e; taskset -c 3 node ../scratch/final-replays/fullplay.mjs 120 40,80,100,1,9,20,50 && taskset -c 3 node ../scratch/final-replays/progression.mjs 2750 1 17,8088 60,144,240 && taskset -c 3 node ../scratch/final-replays/jump.mjs 300 1,40,100 17,8088 60,400))` matched 696/696 playbacks
+of 98 histories, 1,520/1,520 seeks. Next freeze the working commit for
+the scheduled final suite, network endurance, packaging and measurements.
