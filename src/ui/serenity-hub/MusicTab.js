@@ -702,7 +702,7 @@ export class MusicTab {
     }
 
     retryMusicCatalog() {
-        const retry = this.soundManager.retryMusicCatalog?.();
+        const retry = this.soundManager?.retryMusicCatalog?.();
         if (!retry) return;
         retry.then(() => {
             // Collection rows already use the bundled catalog. Plain playlists
