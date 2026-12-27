@@ -9,6 +9,8 @@ import {
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
 import {
     createResyncChunks,
+    expireInboundDownload,
+    RESYNC_INBOUND_TIMEOUT_MS,
     encodeUtf8,
 } from '../../src/core/multiplayer/ffa/resync-coordinator.js';
 import {
@@ -357,6 +359,16 @@ describe('FFA resync transfer characterization', () => {
             ['downloading', 'applying'],
             ['applying', 'downloading'],
         ]);
+
+        // No partial buffer survives rejection. A sender that disappears
+        // before retrying must still let the peer seek another recovery.
+        expect(state.resyncBuffers.size).toBe(0);
+        vi.advanceTimersByTime(RESYNC_INBOUND_TIMEOUT_MS);
+        expireInboundDownload(state._createResyncContext());
+        expect(state.joinState).toBe(JOIN_LIFECYCLE_STATES.DOWNLOADING);
+        vi.advanceTimersByTime(1);
+        expireInboundDownload(state._createResyncContext());
+        expect(state.joinState).toBe(JOIN_LIFECYCLE_STATES.LIVE);
     });
 
     it('ignores late resync ingress after the owning game state is disposed', () => {

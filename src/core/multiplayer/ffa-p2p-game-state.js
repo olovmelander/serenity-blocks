@@ -62,6 +62,7 @@ import {
 import {
     disposeResyncState,
     drainPendingInboundResyncApply,
+    expireInboundDownload,
     getDownloadJoinBlockedPeers,
     handleResyncChunk,
     RESYNC_CHUNK_SIZE,
@@ -2032,7 +2033,12 @@ export class FFAGameStateP2P {
      */
     startHeartbeatLoop() {
         this.stopHeartbeatLoop();
-        this.heartbeatInterval = setInterval(() => pulseFfaSession(this, Date.now()), SESSION_PULSE_MS);
+        this.heartbeatInterval = setInterval(() => {
+            if (joinLifecycle.isJoinDownloadActive(this.joinState)) {
+                expireInboundDownload(this._createResyncContext());
+            }
+            pulseFfaSession(this, Date.now());
+        }, SESSION_PULSE_MS);
     }
 
     stopHeartbeatLoop() {

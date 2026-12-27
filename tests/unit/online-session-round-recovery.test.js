@@ -3,6 +3,7 @@ import {
 } from 'vitest';
 import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
+import { RESYNC_INBOUND_TIMEOUT_MS } from '../../src/core/multiplayer/ffa/resync-coordinator.js';
 import { seededRandom } from '../../src/utils/helpers.js';
 import {
     buildSession, disposeSession, installSessionDom, startSessionMatch,
@@ -74,6 +75,35 @@ describe('ending a round while a recovery snapshot is in flight', () => {
         expect(peer.roundGeneration).toBe(2);
         peer._handleResyncChunk(stale);
         expectRetired(peer);
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])('can request recovery after an abandoned transfer (downloadJoin %s)', async (enabled) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        host._downloadJoinEnabled = enabled;
+        peer._downloadJoinEnabled = enabled;
+        host.resyncChunkSize = 1024;
+        const original = host.network.sendP2PMessage.bind(host.network);
+        const loss = vi.spyOn(host.network, 'sendP2PMessage').mockImplementation((id, type, data, ...rest) => {
+            if (type === MessageTypes.GAME_STATE_RESYNC && data.chunkIndex > 0) return true;
+            return original(id, type, data, ...rest);
+        });
+        host.queueResync('P1');
+        wire.drain();
+        expect(peer.joinState).toBe('downloading');
+        expect(peer._requestResync()).toBe(false);
+        await advance(3000);
+        expect(host.resyncTransfers.size).toBe(0);
+        loss.mockRestore();
+        await advance(RESYNC_INBOUND_TIMEOUT_MS);
+        expect(peer.gamePhase).toBe('playing');
+        expectRetired(peer);
+        expect(peer._requestResync()).toBe(true);
+        await advance(2000);
+        expectRetired(peer);
+        expect(peer.lastAppliedResyncFence).not.toBeNull();
         expect(console.error).not.toHaveBeenCalled();
     });
 

@@ -1555,3 +1555,22 @@ with 15 total lines and 6,875 score. `taskset -c 0 npx vitest run --maxWorkers=1
 then 21 passed. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/versus-rules.test.js tests/unit/{versus-attack-modes,hot-potato*}.test.js tests/unit/match-level-rule.test.js` 1,270 passed. Typecheck clean,
 new line-length warning fixed and lint rechecked. Next rerun the full
 v18 impairment matrix on this checkpoint and triage rejected inputs.
+
+**05:13** Verified `3aa0468` (frozen v19). Replayed the independent
+v18 probes via `cd ../scratch/soak19 && ./red.sh`, 13 failures and
+four controls became 17 passes. `./replay.sh` running against that
+same commit. The instrumented `cd ../scratch/dbg19 && CASES=4 ./run.sh natural.test.js`
+compared timestamps, sequences, actions and data. All 134 rejected
+legacy batches on v19 were recovery replays of already-applied inputs
+in newer groups. Kept the duplicate check.
+P1 abandoned recovery. Drop every transfer chunk except number zero
+but keep both clients live past sender retry exhaustion. The default
+mode accepted live frames but refused further recovery indefinitely.
+With downloadJoin on the partial buffer leaked. Enforce the 15 s deadline
+from the existing heartbeat even after a rejected assembly. A complete
+snapshot awaiting a safe apply retains its own deadline. `taskset -c 2 npx vitest run --maxWorkers=1 tests/unit/online-session-round-recovery.test.js -t abandoned`
+two red then two green, both able to apply a fresh snapshot. Initial
+multiplayer pass 1,201. Final `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa-resync*,ffa-download-join,ffa-join*}.test.js`
+316 passed. Typecheck green. Scoped lint comparison switched from v18
+(which lacked the test file) to v19, no new issues. Next local
+simultaneous knockouts and pause while an outcome is pending.

@@ -29,6 +29,11 @@ export const RESYNC_MAX_CHUNKS = 256;
 export const RESYNC_INBOUND_TIMEOUT_MS = 15000;
 export const RESYNC_APPLY_RETRY_MS = 16;
 
+// A rejected assembly also waits for another capture, but no longer has
+// a buffer to timestamp. Keep one small receipt until success or timeout.
+/** @type {WeakMap<object, {resyncId: string, startedAt: number}>} */
+const inboundDownloads = new WeakMap();
+
 /**
  * @typedef {Object} ResyncChunkOptions
  * @property {string} resyncId
@@ -633,6 +638,7 @@ function schedulePendingInboundApply(context) {
 
 /** @param {ResyncContext} context @param {PendingInboundResyncApply} pending */
 function rememberCompletedResync(context, pending) {
+    inboundDownloads.delete(context.state);
     const { state: owner } = context;
     if (!owner.completedResyncs) owner.completedResyncs = new Map();
     owner.completedResyncs.set(pending.completionKey, { completedAt: context.now() });
@@ -659,6 +665,7 @@ export function drainPendingInboundResyncApply(context) {
         if (owner.downloadJoinInProgress?.resyncId === pending.resyncId) {
             owner.downloadJoinInProgress = null;
         }
+        inboundDownloads.delete(owner);
         context.recordEvent('resync_apply_timeout', {
             resyncId: pending.resyncId,
             from: pending.from,
@@ -743,6 +750,25 @@ export function drainPendingInboundResyncApply(context) {
     });
     context.sendAck({ resyncId: pending.resyncId, chunkIndex: null, isFinal: true });
     return true;
+}
+
+/**
+ * The session pulse can outlive a sender's retry budget. Release a partial
+ * download even when no more chunks arrive. A complete snapshot queued for
+ * a safe apply owns a separate timeout from the moment assembly finished.
+ * @param {ResyncContext} context
+ */
+export function expireInboundDownload(context) {
+    const { state } = context;
+    const download = inboundDownloads.get(state);
+    if (!download || state.pendingInboundResyncApply
+        || context.now() - download.startedAt <= RESYNC_INBOUND_TIMEOUT_MS) return;
+    inboundDownloads.delete(state);
+    const { resyncId } = download;
+    if (state.resyncBuffers.delete(resyncId)) context.recordEvent('resync_buffer_expired', { resyncId });
+    if (state.downloadJoinInProgress?.resyncId === resyncId) state.downloadJoinInProgress = null;
+    context.recordEvent('download_timeout', { resyncId, peerSide: true });
+    context.transitionJoin?.(JOIN_LIFECYCLE_EVENTS.DOWNLOAD_TIMED_OUT, { resyncId });
 }
 
 /**
@@ -848,6 +874,7 @@ export function handleResyncChunk(context, msg) {
         || existingBuffer.baselineSimTick !== baselineSimTick
         || existingBuffer.roundGeneration !== roundGeneration
     )) return;
+    if (!existingBuffer) inboundDownloads.set(owner, { resyncId, startedAt: now });
     context.transitionJoin?.(JOIN_LIFECYCLE_EVENTS.DOWNLOAD_STARTED, {
         resyncId,
         downloadEpoch: downloadEpoch || null,
@@ -1012,6 +1039,7 @@ export function resetInboundResyncState(state) {
     state.pendingInboundResyncApply = null;
     state.lastAppliedResyncFence = null;
     state.downloadJoinInProgress = null;
+    inboundDownloads.delete(state);
     resetInboundResyncRejections(/** @type {object} */ (state));
     return { discardedBuffers, discardedDownload };
 }
@@ -1047,7 +1075,8 @@ export function getDownloadJoinBlockedPeers(state, {
 
 /**
  * Fence live peer snapshots until the downloaded baseline applies or expires.
- * @param {Pick<ResyncState, '_downloadJoinEnabled'|'downloadJoinInProgress'>} state
+ * @param {Pick<ResyncState, '_downloadJoinEnabled'|'downloadJoinInProgress'> &
+ *     Partial<Pick<ResyncState, 'resyncBuffers'|'pendingInboundResyncApply'>>} state
  * @param {Record<string, any>|null|undefined} snapshot
  * @param {{from?: string}} message
  * @param {{now: () => number, recordEvent: (event: string, details: Record<string, unknown>) => void, onDownloadTimeout?: (details: Record<string, unknown>) => void, timeoutMs?: number}} context
@@ -1061,7 +1090,9 @@ export function shouldDropLiveSnapshotDuringDownload(state, snapshot, message, {
     if (!state._downloadJoinEnabled || !state.downloadJoinInProgress) return false;
 
     const download = state.downloadJoinInProgress;
-    if (download.startedAt && now() - download.startedAt > timeoutMs) {
+    if (!state.pendingInboundResyncApply && now() - download.startedAt > timeoutMs) {
+        state.resyncBuffers?.delete(download.resyncId);
+        inboundDownloads.delete(state);
         recordEvent('download_timeout', {
             resyncId: download.resyncId,
             downloadEpoch: download.downloadEpoch,
@@ -1109,5 +1140,6 @@ export function disposeResyncState(state, clearTimer = clearInterval) {
     state.passiveResyncBackoffByPeer?.clear();
     state.downloadJoinPeers?.clear();
     state.downloadJoinInProgress = null;
+    inboundDownloads.delete(state);
     resetInboundResyncRejections(/** @type {object} */ (state));
 }
