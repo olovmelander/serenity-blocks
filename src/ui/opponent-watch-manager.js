@@ -2172,12 +2172,12 @@ export class OpponentWatchManager {
         const blockSize = canvas.width / 10;
 
         const layer = this._settledLayer(ctx, grid, blind, scan);
-        if (layer) {
+        if (layer?.canvas) {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(layer, 0, 0);
+            ctx.drawImage(layer.canvas, 0, 0);
         } else {
-            this._paintSettledGrid(ctx, grid, blind);
+            this._paintSettledGrid(ctx, grid, blind, layer?.parts);
         }
 
         if (currentPiece && currentPiece.shape) {
@@ -2189,52 +2189,57 @@ export class OpponentWatchManager {
         }
     }
 
-    _paintSettledGrid(ctx, grid, blind) {
+    _paintSettledGrid(ctx, grid, blind, parts) {
         const { width, height } = ctx.canvas;
         ctx.clearRect(0, 0, width, height);
         ctx.imageSmoothingEnabled = false;
         ctx.fillStyle = 'rgba(10, 15, 25, 0.6)';
         ctx.fillRect(0, 0, width, height);
-        this._drawCohesiveGrid(ctx, visibleGrid(grid, blind), width / 10, this._colorCache);
+        const cells = parts?.length ? grid : visibleGrid(grid, blind);
+        this._drawCohesiveGrid(ctx, cells, width / 10, this._colorCache, parts);
     }
 
     // One background per visible tile or spotlight. Keep the ghost, current piece
     // and effects live while the stack is unchanged between locks.
     _settledLayer(ctx, grid, blind, scan) {
         if (!this._opponentDirtyCheck || !scan?.occupied || !ctx.drawImage || !this._getStyleManager()) return null;
-        // The active palette uses the same effects for all seven pieces. Glow
-        // pulses sample the clock in drawPieceSolid and must be redrawn.
+        const { width, height } = ctx.canvas;
+        const key = `${scan.paintHash}|${scan.hiddenSig}|${width}x${height}|${this._paintVersion}`;
+        if (scan.layer?.paint?.isContextLost?.()) return null;
+        if (scan.layer?.key === key) return scan.layer;
+
+        // Pulse opacity samples the clock in drawPieceSolid. Retain just the
+        // shapes and styles for an animated palette, never its pixels.
         const style = this._getStyleConfig('I');
         if (style.renderMode === 'glow' && (style.effects?.pulse || style.rendererOverrides?.canvas?.pulse)) {
-            return null;
+            scan.layer = { key, parts: [] };
+            return scan.layer;
         }
-
-        const { width, height } = ctx.canvas;
-        if (!scan.layer) {
+        if (!scan.layer?.canvas) {
             const canvas = document.createElement('canvas');
             const paint = canvas.getContext?.('2d');
             if (!paint) return null;
-            const layer = { canvas, paint, hash: null };
-            canvas.addEventListener?.('contextlost', () => { layer.hash = null; });
+            const layer = { canvas, paint, key: null };
+            canvas.addEventListener?.('contextlost', () => { layer.key = null; });
             scan.layer = layer;
         }
         const { layer } = scan;
-        if (layer.paint.isContextLost?.()) return null;
         if (layer.canvas.width !== width || layer.canvas.height !== height) {
             layer.canvas.width = width;
             layer.canvas.height = height;
-            layer.hash = null;
         }
-        if (layer.hash !== scan.paintHash || layer.hidden !== scan.hiddenSig || layer.version !== this._paintVersion) {
-            this._paintSettledGrid(layer.paint, grid, blind);
-            layer.hash = scan.paintHash;
-            layer.hidden = scan.hiddenSig;
-            layer.version = this._paintVersion;
-        }
-        return layer.canvas;
+        this._paintSettledGrid(layer.paint, grid, blind);
+        layer.key = key;
+        return layer;
     }
 
-    _drawCohesiveGrid(ctx, grid, blockSize, colorCache) {
+    _drawCohesiveGrid(ctx, grid, blockSize, colorCache, parts) {
+        if (parts?.length) {
+            for (const part of parts) {
+                drawPieceSolid(ctx, part.shape, part.x, part.y, blockSize, part.style);
+            }
+            return;
+        }
         if (!grid || grid.length === 0) return;
 
         const rows = grid.length;
@@ -2343,6 +2348,11 @@ export class OpponentWatchManager {
                 const offsetY = (minY - 4) * blockSize;
 
                 // Draw component cohesively
+                if (parts) {
+                    parts.push({
+                        shape: pieceShape, x: offsetX, y: offsetY, style: styleConfig,
+                    });
+                }
                 drawPieceSolid(ctx, pieceShape, offsetX, offsetY, blockSize, styleConfig);
             }
         }

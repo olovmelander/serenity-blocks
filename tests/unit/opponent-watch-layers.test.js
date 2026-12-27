@@ -121,6 +121,36 @@ describe('opponent settled grid layers', () => {
         expect(ctx.drawImage).not.toHaveBeenCalled();
     });
 
+    it('keeps sampling pulse opacity while reusing the stack geometry between locks', () => {
+        const { player, paint, ctx } = field({
+            renderMode: 'glow',
+            effects: {
+                pulse: true, pulseSpeed: Math.PI / 2, pulseAmplitude: 0.25, glowRadius: 4, glowIntensity: 0.6,
+            },
+        });
+        delete watcher._drawCohesiveGrid; // Use the real connected components and canvas drawing.
+        const group = vi.spyOn(watcher, '_getCellId');
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+        const alphas = [];
+        for (const op of ['save', 'beginPath', 'rect', 'clip', 'restore', 'moveTo', 'lineTo', 'closePath', 'stroke']) {
+            ctx[op] = vi.fn();
+        }
+        ctx.createLinearGradient = () => ({ addColorStop: vi.fn() });
+        ctx.fill = () => alphas.push(ctx.globalAlpha);
+        paint();
+        expect(group).toHaveBeenCalled();
+        group.mockClear();
+        clock.mockReturnValue(1000);
+        player.currentPiece.x++;
+        paint();
+        expect(alphas).toEqual([0.6, 0.75]);
+        expect(group).not.toHaveBeenCalled();
+        player.grid[21][2] = { type: 'I', id: 10 };
+        paint();
+        expect(group).toHaveBeenCalled();
+        expect(alphas).toHaveLength(4);
+    });
+
     it('falls back to direct drawing while a layer is unavailable and restores its contents', () => {
         const {
             player, ctx, paint, createElement,
