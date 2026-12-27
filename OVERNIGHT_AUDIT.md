@@ -1277,3 +1277,14 @@ Compatibility 12, body 13. 1,133 passed across 83 files using
 SessionWire multi-client simulation. Long simultaneous partitions past
 ticket expiry can still split. Next test provisional score carryover
 into the next Survivor round, then held seats and live rejoin.
+
+**04:16** Verified `bff3a50`. P1 follow-up. Mutating P1 during the
+9s result hold left the host displaying 4050 vs result 3550 and one drop
+plus a subsequent death charged Survivor round two 50 points, one death
+and an extra piece. P2 leaving after either KO could restart P1 alone.
+Restore the captured winning standings and carry totals on confirmation
+and promote a sole survivor to match winner. A verified original host
+return still discards that outcome. Four red with the 04:13 focused
+command, then 1,136 passed with its wider command. No lint increase.
+Re-pinned host bookkeeping under compatibility 12. Old and new peers
+already accept authoritative carry totals. Next verify held seat expiry.

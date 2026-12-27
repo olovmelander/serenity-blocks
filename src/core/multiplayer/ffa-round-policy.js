@@ -130,6 +130,24 @@ export function scheduleFfaRoundRestart(game, delayMs = ROUND_OVER_BEAT_MS) {
     return true;
 }
 
+// The successor can have advanced past the last winning frame too.
+export function applyFinalStandings(game, finalStats) {
+    if (Array.isArray(finalStats)) {
+        finalStats.forEach((stats) => {
+            const player = game.players.get(stats?.steamId);
+            if (!player) return;
+            if (typeof stats.isAlive === 'boolean') player.isAlive = stats.isAlive;
+            for (const key of ['frags', 'deaths', 'attacksSent', 'attackLinesSent']) {
+                if (isCount(stats[key])) player[key] = stats[key];
+            }
+            if (player.gameState) {
+                if (Number.isSafeInteger(stats.lines)) player.gameState.lines = stats.lines;
+                if (Number.isSafeInteger(stats.score)) player.gameState.score = stats.score;
+            }
+        });
+    }
+}
+
 /**
  * Peer: the host ended the match, or only the round (GAME_MATCH_END). Either way the
  * board stops; a match over shows the results, a round over its outcome until the
@@ -152,20 +170,7 @@ export function handleFfaMatchEnd(game, msg) {
     game.lastMatchResults = data;
     // The host stops snapshots before announcing a result. The last playing frame
     // can predate the final elimination, even on a connection without packet loss.
-    if (Array.isArray(data.finalStats)) {
-        data.finalStats.forEach((stats) => {
-            const player = game.players.get(stats?.steamId);
-            if (!player) return;
-            if (typeof stats.isAlive === 'boolean') player.isAlive = stats.isAlive;
-            for (const key of ['frags', 'deaths', 'attacksSent', 'attackLinesSent']) {
-                if (isCount(stats[key])) player[key] = stats[key];
-            }
-            if (player.gameState) {
-                if (Number.isSafeInteger(stats.lines)) player.gameState.lines = stats.lines;
-                if (Number.isSafeInteger(stats.score)) player.gameState.score = stats.score;
-            }
-        });
-    }
+    applyFinalStandings(game, data.finalStats);
 
     game.stopGameLoop();
     game.stopStateSyncLoop();

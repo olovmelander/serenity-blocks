@@ -11,7 +11,7 @@
 
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { MessageTypes } from '../network/message-types.js';
-import { scheduleFfaRoundRestart } from './ffa-round-policy.js';
+import { applyFinalStandings, roundCarryTotals, scheduleFfaRoundRestart } from './ffa-round-policy.js';
 import { readVersusGameType } from './versus-rules.js';
 
 /**
@@ -303,7 +303,33 @@ export class FragTracker {
             finalStats: this.buildFinalStats(duration, winner?.steamId || null),
             killFeed: this.killFeed.slice(),
         };
-        if (this.gameState.hostMigration?.deferResult?.(() => this._publishResult(result))) return;
+        if (this.gameState.hostMigration?.recovery) {
+            const totals = roundCarryTotals(this.gameState);
+            if (this.gameState.hostMigration.deferResult(() => this._settleResult(result, totals))) return;
+        }
+        this._publishResult(result);
+    }
+
+    _settleResult(result, totals) {
+        const game = this.gameState;
+        // A Survivor restart reads the live seats. Undo all scoring since
+        // the winning tick, without undoing any actual lobby departures.
+        applyFinalStandings(game, result.finalStats);
+        game.players.forEach((player, id) => {
+            if (player.isDisconnected) player.isAlive = false;
+            if (Object.hasOwn(totals, id) && player.gameState) Object.assign(player.gameState, totals[id]);
+        });
+        this.killFeed = result.killFeed;
+        const present = Array.from(game.players.values()).filter((player) => !player.isDisconnected);
+        if (!result.isGameOver && present.length === 1) {
+            // A departure during the disputed finish is like one between rounds.
+            const [winner] = present;
+            const finalStats = this.buildFinalStats(result.duration, winner.steamId);
+            this._publishResult({
+                ...result, winner, finalStats, isGameOver: true,
+            });
+            return;
+        }
         this._publishResult(result);
     }
 

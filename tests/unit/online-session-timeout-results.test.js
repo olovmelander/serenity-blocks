@@ -127,6 +127,53 @@ describe('timeout succession while the previous host may return', () => {
         expect(results).toHaveLength(2);
         expect(results[0].finalStats).toEqual(results[1].finalStats);
         expect(results[0].finalStats[0]).toMatchObject({ steamId: 'P1', frags: 1, score });
+        expect(first.getLocalPlayer().gameState.score).toBe(score);
+    });
+
+    async function disputedSurvivorRound(knockedOut = 'P2') {
+        const { host, wire, peers: [first, second] } = await begin('survivor');
+        host.fragTracker.recordDeath(knockedOut);
+        host.broadcastGameState();
+        wire.drain();
+        wire.cut('H0');
+        host.cleanup();
+        await step(vi, wire, 6800);
+        expect(first.hostMigration.pendingResult).toBeTruthy();
+        return { first, second, wire };
+    }
+
+    it('carries the winning tick into Survivor round two after a real host crash', async () => {
+        const { first, second, wire } = await disputedSurvivorRound();
+        const local = first.getLocalPlayer();
+        const { score, lines, piecesPlaced } = local.gameState;
+        const { frags, deaths } = local;
+        first.sendInput('drop', { type: 'hard' });
+        await step(vi, wire, 400);
+        expect(local.gameState.piecesPlaced).toBeGreaterThan(piecesPlaced);
+        first.fragTracker.recordDeath('P1', 'P2');
+        await step(vi, wire, 12000);
+        for (const game of [first, second]) {
+            expect(game.roundGeneration).toBe(2);
+            expect(game.players.get('P1')).toMatchObject({
+                frags,
+                deaths,
+                // Spawning the first piece of the new round adds one.
+                gameState: { score, lines, piecesPlaced: piecesPlaced + 1 },
+            });
+            expect(game.players.get('P2').frags).toBe(0);
+        }
+    });
+
+    it.each(['P1', 'P2'])('settles when a second player leaves after %s was knocked out', async (knockedOut) => {
+        const { first, second, wire } = await disputedSurvivorRound(knockedOut);
+        second.network.leaveLobby();
+        wire.drain();
+        await step(vi, wire, 12000);
+        expect(first.gamePhase).toBe('finished');
+        expect(first.roundGeneration).toBe(1);
+        expect(results).toHaveLength(1);
+        expect(results[0].winner.steamId).toBe('P1');
+        expect(results[0].finalStats[0]).toMatchObject({ steamId: 'P1', placement: 1 });
     });
 
     it('honors a late lobby departure, ignoring a transient relay failure', async () => {
