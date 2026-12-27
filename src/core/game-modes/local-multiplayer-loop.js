@@ -416,7 +416,12 @@ function startFixedLoop(mode) {
                         if (!ownsRound()) return;
                         // The hot potato's hand-off clock runs on the match's fixed ticks.
                         multiplayerState.updateHotPotato?.(ownership.players[0]?.simTickMs || FIXED_TICK_MS);
-                        if (pendingTopOuts.size === 0) return;
+                        if (pendingTopOuts.size === 0) {
+                            // Judge all seats together, before another catch-up tick can change the lead.
+                            mode._checkMatchEndMidRound?.();
+                            return;
+                        }
+                        // The top-out batch judges the same goals after crediting every death.
                         const playerIndices = Array.from(pendingTopOuts).sort(
                             (left, right) => left - right,
                         );
@@ -576,6 +581,7 @@ function startLegacyLoop(mode) {
                 mode._handleGameOver(playerIndex);
             }
         }
+        mode._checkMatchEndMidRound?.();
         mode._updateMultiplayerStats(frameCount);
         mode._syncBoardScenes();
         if (generation === mode._gameLoopGeneration) {

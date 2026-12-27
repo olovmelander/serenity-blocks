@@ -776,10 +776,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
     /**
      * Update multiplayer stats display
      * @private
-     */
-    /**
-     * Update multiplayer stats display
-     * @private
      * @param {number} frameCount - Current frame count for throttling
      */
     _updateMultiplayerStats(frameCount = 0) {
@@ -808,10 +804,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
         // But ALWAYS update minimaps for smooth animation
         const shouldUpdateText = frameCount % 10 === 0;
 
-        if (shouldUpdateText) {
-            this._updateStandingsHUD();
-            this._checkMatchEndMidRound();
-        }
+        if (shouldUpdateText) this._updateStandingsHUD();
 
         // Update minimaps for infinity mode
         if (this.matchConfig?.isInfinityLMS && this.playerMinimaps.length > 0) {
@@ -1791,8 +1784,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
     }
 
     /**
-     * Time running out, or a points or lines goal met mid-round, ends the match without a
-     * death (they were judged only when someone died). Checked with the standings. @private
+     * Judge points, lines and time once all seats finish a simulation step.
+     * Rendering can skip steps or show the same step several times. @private
      */
     _checkMatchEndMidRound() {
         const condition = this.matchConfig?.endCondition;

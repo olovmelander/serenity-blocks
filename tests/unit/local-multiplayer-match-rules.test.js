@@ -12,8 +12,13 @@ import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
 import { LocalMultiplayerMode, ROUND_OUTCOME_MS } from '../../src/core/game-modes/LocalMultiplayerMode.js';
-import { startLocalMultiplayerModeLoop } from '../../src/core/game-modes/local-multiplayer-loop.js';
+import {
+    configureLocalMultiplayerSimulationClock,
+    startLocalMultiplayerModeLoop,
+    stopLocalMultiplayerModeLoop,
+} from '../../src/core/game-modes/local-multiplayer-loop.js';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
+import { enqueueInputEdge } from '../../src/core/player-input-state.js';
 
 const moduleMocks = vi.hoisted(() => ({
     spawnPiece: vi.fn(),
@@ -346,6 +351,141 @@ describe('a pause stops the match', () => {
     });
 });
 
+// Exercise the actual clock and outcome delay with the renderer detached.
+function playMatch({ fixed = true, endCondition = 'points', playerTeams } = {}) {
+    vi.useFakeTimers();
+    const seats = playerTeams?.length ?? 2;
+    const mode = matchMode(seats, {
+        endCondition,
+        endConditionValue: 1,
+        isTeamMode: Boolean(playerTeams),
+        playerTeams,
+        playerSlots: Array.from({ length: seats }, (_, slot) => ({
+            kind: fixed && slot === 1 ? 'bot' : 'human', slot,
+        })),
+    });
+    const frames = [];
+    vi.stubGlobal('requestAnimationFrame', (cb) => frames.push(cb));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.stubGlobal('window', { location: { search: '' } });
+    vi.stubGlobal('document', { getElementById: () => null });
+    const controller = () => ({
+        setFixedTickInputAdapter(adapter) { this.fixedTickInputAdapter = adapter; },
+        clearFixedTickInput: vi.fn(),
+    });
+    const frameRateController = {
+        startHybridLoop(updateCallback, renderCallback) {
+            Object.assign(this, { updateCallback, renderCallback, isRunning: true });
+        },
+        stopHybridLoop() { this.isRunning = false; },
+    };
+    mode.deps = {
+        frameRateController,
+        inputController: controller(),
+        gamepadController: controller(),
+        getMultiplayerPhysicsCallbacks: () => ({ spawnPiece: vi.fn() }),
+    };
+    mode._localSimulationLoop = null;
+    mode._syncBoardScenes = vi.fn();
+    mode._updateStandingsHUD = vi.fn();
+    mode.multiplayerState.isPaused = false;
+    mode.multiplayerState.lastTime = 1000;
+    configureLocalMultiplayerSimulationClock(mode);
+    startLocalMultiplayerModeLoop(mode);
+    expect(mode._localSimulationLoop.fixedTickEnabled).toBe(fixed);
+    return {
+        mode,
+        players: mode.multiplayerState.players,
+        update: frameRateController.updateCallback,
+        render: frameRateController.renderCallback,
+        frame: (ms) => frames.at(-1)(1000 + ms),
+    };
+}
+
+describe('match goals are decided after all seats play, independently of rendering', () => {
+    it('holds the first 1K score when only odd simulation ticks render at 30 Hz', async () => {
+        const { fillBag, spawnPiece } = await vi.importActual('../../src/core/game.js');
+        const {
+            mode, players, update, render,
+        } = playMatch();
+        players.forEach((player, index) => {
+            player.score = index ? 980 : 960;
+            player.randomGenerator = () => 0.25;
+            fillBag(player.nextPieces, player.randomGenerator);
+            spawnPiece(player);
+            enqueueInputEdge(player.playerInput, {
+                tick: index ? 7 : 3, subframe: 0, action: 'hardDrop', phase: 'down',
+            });
+        });
+        for (let tick = 1; tick <= 20; tick++) {
+            update(1000 + tick * (1000 / 60), 1000 / 60);
+            if (tick % 2 === 1) render();
+        }
+        expect(players.map((player) => player.score)).toEqual([1008, 980]);
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('player1');
+        stopLocalMultiplayerModeLoop(mode);
+    });
+
+    it.each(['points', 'lines'])('stops a catch-up at the tick reaching %s', async (endCondition) => {
+        const { mode, players, update } = playMatch({ endCondition });
+        const turns = [0, 0];
+        mode.botManager = {
+            isBotPlayer: () => true,
+            advanceFixedInput(index) {
+                turns[index] += 1;
+                if (turns[index] === 2 + index) {
+                    players[index].score = 1000 + index;
+                    players[index].lines = 1 + index;
+                }
+            },
+        };
+        update(1084, 84);
+        expect(turns).toEqual([2, 2]);
+        expect(mode.multiplayerState.isPaused).toBe(true);
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('player1');
+        stopLocalMultiplayerModeLoop(mode);
+    });
+
+    it('counts simultaneous points from both teams before deciding a tie', async () => {
+        const { mode, players, update } = playMatch({ playerTeams: [0, 1, 0, 1] });
+        mode.botManager = {
+            isBotPlayer: () => true,
+            advanceFixedInput(index) { players[index].score += 500; },
+        };
+        update(1017, 17);
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('draw');
+        stopLocalMultiplayerModeLoop(mode);
+    });
+
+    it.each(['points', 'time'])('holds the %s winner between legacy HUD refreshes', async (endCondition) => {
+        const { mode, players, frame } = playMatch({ fixed: false, endCondition });
+        mode.matchStartTime -= 59925;
+        players[0].score = 1000;
+        vi.setSystemTime(Date.now() + 100);
+        frame(100);
+        expect(mode.multiplayerState.isPaused).toBe(true);
+        players[1].score = 1200;
+        frame(134);
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('player1');
+        stopLocalMultiplayerModeLoop(mode);
+    });
+
+    it('drops the pending result when the round retires', async () => {
+        const { mode, players, update } = playMatch();
+        players[1].score = 1000;
+        update(1017, 17);
+        expect(mode.multiplayerState.isPaused).toBe(true);
+        stopLocalMultiplayerModeLoop(mode);
+        mode.multiplayerState.reset();
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        expect(mode._showMatchEnd).not.toHaveBeenCalled();
+    });
+});
+
 describe('the legacy loop advances each player\'s sim clock (the lock bonus)', () => {
     it('counts frame time for living, unpaused players only', () => {
         const frames = [];
@@ -391,8 +531,12 @@ describe('local-match-rules.js', () => {
     it('judges each rule by its own measure and leaves round-win rules alone', async () => {
         const { resolveLocalMatchEnd } = await import('../../src/core/game-modes/local-match-rules.js');
         const standings = [
-            { result: 'player1', frags: 2, score: 4000, lines: 10 },
-            { result: 'player2', frags: 1, score: 5200, lines: 12 },
+            {
+                result: 'player1', frags: 2, score: 4000, lines: 10,
+            },
+            {
+                result: 'player2', frags: 1, score: 5200, lines: 12,
+            },
         ];
         expect(resolveLocalMatchEnd({ endCondition: 'frags', endConditionValue: 2 }, standings, 0)).toBe('player1');
         expect(resolveLocalMatchEnd({ endCondition: 'points', endConditionValue: 5 }, standings, 0)).toBe('player2');
