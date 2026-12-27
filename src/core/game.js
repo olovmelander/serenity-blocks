@@ -84,7 +84,7 @@ const _columnFlags = new Uint8Array(COLS); // boolean flags for occupied columns
 function ensureBoardCache(gameState) {
     if (!gameState) return null;
 
-    if (!gameState.boardCache || gameState.boardCacheDirty) {
+    if (gameState.boardCacheDirty || !(gameState.boardCache instanceof Uint16Array)) {
         const lockedPieces = gameState.lockedPieces || [];
         const { boardGrid } = gameState;
 
@@ -96,9 +96,20 @@ function ensureBoardCache(gameState) {
             gameState.board = boardGrid;
         }
 
-        gameState.boardCache = generateBoard(lockedPieces, {
-            boardGrid,
-        });
+        // Collision only needs occupancy. Snapshot the ten columns in one
+        // mask per row without retaining cells or aliasing the live grid.
+        const grid = boardGrid || generateBoard(lockedPieces);
+        const rows = new Uint16Array(grid.length);
+        for (let y = 0; y < grid.length; y++) {
+            const row = grid[y];
+            if (!row) continue;
+            let mask = 0;
+            for (let x = 0; x < COLS; x++) {
+                if (row[x]) mask |= 1 << x;
+            }
+            rows[y] = mask;
+        }
+        gameState.boardCache = rows;
         gameState.boardCacheDirty = false;
     }
 
@@ -410,7 +421,7 @@ function createActivePiece(gameState, shapeKey) {
 function isValidPositionCached(gameState, piece, checkX, checkY) {
     if (!piece) return false;
 
-    const boardData = ensureBoardCache(gameState);
+    const occupied = ensureBoardCache(gameState);
 
     for (let y = 0; y < piece.shape.length; y++) {
         for (let x = 0; x < piece.shape[y].length; x++) {
@@ -418,11 +429,11 @@ function isValidPositionCached(gameState, piece, checkX, checkY) {
                 const boardX = Math.floor(checkX + x);
                 const boardY = Math.floor(checkY + y);
 
-                if (boardX < 0 || boardX >= COLS || boardY >= boardData.length) {
+                if (!(boardX >= 0 && boardX < COLS) || boardY >= occupied.length) {
                     return false;
                 }
 
-                if (boardY >= 0 && boardData[boardY] && boardData[boardY][boardX] !== null) {
+                if (boardY >= 0 && (occupied[boardY] & (1 << boardX))) {
                     return false;
                 }
             }
