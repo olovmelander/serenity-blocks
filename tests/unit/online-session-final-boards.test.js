@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { captureResultBoards, resultBoardFrame } from '../../src/core/multiplayer/ffa/result-boards.js';
+import { createVersusGarbageQueue } from '../../src/core/multiplayer/versus-rules.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
 import { OnlineScoreboard } from '../../src/ui/online-scoreboard.js';
 import { MultiplayerScoreboardOverlay } from '../../src/ui/multiplayer-scoreboard-overlay.js';
@@ -138,6 +139,30 @@ describe('the board under the victory crest', () => {
 });
 
 describe('optional result frame', () => {
+    it('holds the original pending rows and colours for owners, opponents and watchers', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'], watcherIds: ['W1'] });
+        const { host, peers } = session;
+        const queue = host.players.get('H0').garbageQueue;
+        queue.enqueue([
+            { type: 'line', attackerId: 'P1', color: '#3388ff' },
+            { type: 'blind', ticks: 5 },
+            { type: 'line', attackerId: 'P1', color: '#ffaabb' },
+        ]);
+        const boards = captureResultBoards(host);
+        queue.entries.length = 0;
+        const stats = [{ steamId: 'H0' }, { steamId: 'P1' }];
+        for (const game of [host, ...peers]) {
+            game.lastMatchResults = { boards };
+            const { mode, update } = display(game);
+            mode._showFinalStandings(stats);
+            const shown = game === host ? mode._updateGarbageMeter.mock.calls[0][0]
+                : update.mock.calls[0][0].find((p) => p.steamId === 'H0').garbageQueue;
+            expect(shown.getTotalLines()).toBe(2);
+            expect(shown.entries.map((entry) => entry.color)).toEqual(['#3388ff', '#ffaabb']);
+            expect(game.players.get('H0').garbageQueue.getTotalLines()).toBe(0);
+        }
+    });
+
     it('holds eight full boards, including mixed garbage colours, blind cells and raised pieces', () => {
         const ids = Array.from({ length: 8 }, (_, i) => `P${i}`);
         const makeCell = (x, y) => ({
@@ -177,6 +202,13 @@ describe('optional result frame', () => {
         }
         expect(resultBoardFrame(game, [...stats.slice(1), stats[1]])).toBeNull();
         expect(resultBoardFrame(game, stats.slice(1))).toBeNull();
+        const queue = createVersusGarbageQueue();
+        const row = { type: 'line', color: '#3388ff', attackId: 'a'.repeat(200) };
+        queue.enqueue(Array(20).fill(row));
+        for (const seat of players.values()) seat.garbageQueue = queue;
+        game.lastMatchResults.boards = captureResultBoards(game);
+        expect(game.lastMatchResults.boards.length).toBeLessThan(32 * 1024);
+        expect(resultBoardFrame(game, stats).players[0].garbageQueue.entries[0].attackId).toBeUndefined();
     });
 
     it.each([undefined, '', 'not a board', 'U0JORQ==', 'a'.repeat(33000)])(

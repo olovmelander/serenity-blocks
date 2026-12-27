@@ -5,7 +5,7 @@ import { BINARY_MAGIC, BinaryEncoder, BinaryDecoder } from '../../network/binary
 import { decodeBase64, encodeBase64 } from './resync-coordinator.js';
 
 // Eight full wells, including a colour change and a blind timer on every
-// cell, fit within this bound. No queued attacks or simulation history.
+// cell, fit within this bound along with twenty meter rows per player.
 const MAX_ENCODED_LENGTH = 32 * 1024;
 
 /** Capture now, before an election or a delayed result can move the pieces.
@@ -14,9 +14,14 @@ const MAX_ENCODED_LENGTH = 32 * 1024;
 export function captureResultBoards(game) {
     try {
         const players = [];
-        for (const [steamId, { gameState: state }] of game.players) {
+        for (const [steamId, { gameState: state, garbageQueue }] of game.players) {
             const grid = state?.boardGrid;
             if (grid?.length !== ROWS + HIDDEN_ROWS || !grid.every((row) => row?.length === COLS)) return undefined;
+            // Only the visible segments travel with the well. Omit attack
+            // identifiers, hole masks, timing and other simulation data.
+            const garbageEntries = (garbageQueue?.entries || [])
+                .filter((entry) => entry.type === 'line')
+                .map(({ type, attackerId, color }) => ({ type, attackerId, color }));
             players.push({
                 steamId,
                 grid,
@@ -34,10 +39,10 @@ export function captureResultBoards(game) {
                 frags: 0,
                 isAlive: true,
                 awaitingSpawn: false,
-                garbagePending: 0,
+                garbagePending: garbageEntries.length,
                 dropCounter: 0,
                 dropInterval: 0,
-                garbageEntries: [],
+                garbageEntries,
                 lockedPieces: [],
             });
         }
@@ -82,9 +87,11 @@ export function resultBoardFrame(game, stats) {
                 ...standing, boardGrid: grid, currentPiece, nextPieces, lockedPieces, blind,
             };
             restoreBlindSnapshot(gameState, blind);
-            const seat = game.players.get(p.steamId);
             players.push({
-                ...standing, gameState, garbageQueue: seat?.garbageQueue, isDisconnected: seat?.isDisconnected,
+                ...standing,
+                gameState,
+                garbageQueue: { getTotalLines: () => p.garbagePending, entries: p.garbageEntries },
+                isDisconnected: game.players.get(p.steamId)?.isDisconnected,
             });
         }
         return { players, isResult: true };
