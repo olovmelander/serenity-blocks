@@ -4,6 +4,7 @@ import {
 import { captureResultBoards, resultBoardFrame } from '../../src/core/multiplayer/ffa/result-boards.js';
 import { createVersusGarbageQueue } from '../../src/core/multiplayer/versus-rules.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
+import { OpponentWatchManager } from '../../src/ui/opponent-watch-manager.js';
 import { OnlineScoreboard } from '../../src/ui/online-scoreboard.js';
 import { OnlineKillFeed } from '../../src/ui/online-kill-feed.js';
 import { MultiplayerScoreboardOverlay } from '../../src/ui/multiplayer-scoreboard-overlay.js';
@@ -295,6 +296,42 @@ describe('the opponent field across a restart or download', () => {
         expect(cells(hostTile().grid)).toBe(0);
         return { client, host, wire };
     }
+
+    it('clears the last spectator grid while the next round’s first live frame is delayed', async () => {
+        const { host, wire, client } = await observe(true);
+        const field = Object.assign(Object.create(OpponentWatchManager.prototype), {
+            allPlayers: [{ id: 'H0' }],
+            playerBoards: new Map(),
+            _boardEffects: new Map(),
+            setPlayers: vi.fn(),
+            _updateSelectionList: vi.fn(),
+        });
+        mode.opponentWatchManager = field;
+        dropAtColumn(host, 0);
+        await advance(224);
+        host.broadcastGameState();
+        wire.drain();
+        await advance(224);
+        const watched = () => field._getPlayerById('H0');
+        expect(cells(watched().grid)).toBe(4);
+
+        const loss = vi.spyOn(host.network, 'broadcastSnapshot').mockImplementation(() => {});
+        host.restartMatch();
+        wire.drain();
+        await advance(256);
+        expect(client.roundGeneration).toBe(host.roundGeneration);
+        expect(cells(client.players.get('H0').gameState.boardGrid)).toBe(0);
+        expect(mode._latestSnapshotPlayers).toBeNull();
+        expect(cells(watched().grid)).toBe(0);
+        expect(watched().currentPiece).toBeFalsy();
+
+        loss.mockRestore();
+        host.broadcastGameState();
+        wire.drain();
+        await advance(224);
+        expect(watched().currentPiece.type).toBe(host.getLocalPlayer().gameState.currentPiece.type);
+        expect(console.error).not.toHaveBeenCalled();
+    });
 
     it('keeps new-generation frames out of the UI until the host releases the ready barrier', async () => {
         const { host, wire, client } = await observe();

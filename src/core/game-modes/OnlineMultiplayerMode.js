@@ -1462,6 +1462,12 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 this._clearDeathState();
                 this.opponentWatchManager?.clearOpponentEffectStates?.();
                 this._standingsFinal = false;
+                // Watchers have no game loop to replace the last painted stack while
+                // waiting for the new round's first live packet. The roster just reset.
+                const game = this.ffaGameState;
+                if (this.isInMatch && game?.isSpectator && game.gamePhase === 'waiting') {
+                    this._processRenderFrame({ players: [...game.players.values()] });
+                }
                 this.roundNumber += 1;
                 // Battle Log is transactional/append-only across the WHOLE match: keep
                 // prior rounds' rows (host AND peers see the full history) and just drop in
