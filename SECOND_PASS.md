@@ -2462,3 +2462,29 @@ isolated copies use complete HTML files and separate public/styles copies.
   STATION_DEADLINE_MS=516000 STATION_TO=531, plus the options above.
   reviewBuild and eight-seed clockPairs also in progress. Next check
   results and repeat the production comparison before the final hour.
+
+**21:09 CET** Recovered the same machine and local branch. Shell and
+desktop access failed around 20:45:25, including 502s and failed session
+reconnections. The provider reported a running machine. Retried during
+the interruption, reviewed timings and prepared report text. Shell
+restored at 21:07:59. No reset, branch change or deadline extension.
+No checkout edits over the interval. Confirmed e14960b, the initial
+deadlines, clean index, working tree and untracked list, unchanged code
+since bc7b262 and the complete reviewClock snapshot. The scratch report
+overview survived. No uncommitted code or unresolved Git failures.
+
+- Git diff checks from both 07adf67 and 9950a30 passed. reviewBuild at
+  bc7b262 completed build, artifact and IP checks before the interruption.
+- Interrupted heldRepair reached the 12th countdown after 11 games. The
+  Vite connection was lost at 185.86 s. No final result. eyesClock and
+  clockPairs stopped after 12 profiles and seven link seeds respectively.
+  The queued kit9Sweep and prodEight/Nine never ran. Preserve those
+  incomplete runs separately. Rerunning from fresh names.
+- Frozen tree for verification. Full suite suite2H from 21:08 CET on
+  bc7b262, taskset -c 1,3 npm test -- --maxWorkers=2 --no-cache, SHA256
+  manifest for 5,128 files. Verify it and the Git diff after completion.
+  raceFinal passed 17 attack offsets, 20 partition cases, 84 protocol-v2
+  migration tests and 17 regressions again. CPU 0 gatesH, buildH and
+  finalLinks. CPU 2 finalKitSweep then multiVerified and finalStore.
+  Next resume browser rounds and paired production runs after the suite.
+  Deadline remains 22:01:28 CET.
