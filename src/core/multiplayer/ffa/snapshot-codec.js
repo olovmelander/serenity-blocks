@@ -18,6 +18,15 @@ import { awaitingReports, reportedPlacement } from './attack-request.js';
 import { captureInterruptedClear } from './interrupted-clear.js';
 import { captureBlindSnapshot } from '../../blind.js';
 
+/** @param {HotPotatoStateSnapshot|null} state */
+function capturePotato(state) {
+    if (!state) return null;
+    // The host mutates the next draw and the targets in place. A keyframe
+    // has to retain the draw as it was when the snapshot went on the wire.
+    if (!state.enabled || !Array.isArray(state.order)) return { ...state };
+    return { ...state, targets: { ...state.targets }, order: state.order.slice() };
+}
+
 /** @param {any} player @param {number} round @returns {SeatContinuation|undefined} */
 function captureSeat(player, round) {
     const reported = reportedPlacement(player, round);
@@ -104,7 +113,7 @@ export function buildStateSnapshot(game) {
         players,
         gamePhase: game.gamePhase,
         roundGeneration: game.roundGeneration, // fence: peers drop snapshots from an older round
-        hotPotatoState: game.hotPotatoState ? { ...game.hotPotatoState } : null,
+        hotPotatoState: capturePotato(game.hotPotatoState),
         winner: game.winner ? {
             steamId: game.winner.steamId,
             name: game.winner.name,

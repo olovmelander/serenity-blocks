@@ -28,7 +28,8 @@
 // Build 7 can insert simultaneous attacks on the interrupted placement.
 // Build 8 can forget or repeat a settled attack after the election.
 // Build 9 can choose a holder immediately on the first frame or a handoff.
-export const MATCH_COMPATIBILITY = 10;
+// Build 10 cannot receive a missed turn on the next board snapshot.
+export const MATCH_COMPATIBILITY = 11;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

@@ -170,6 +170,52 @@ describe('host migration data', () => {
         expect(cleared.attackSeq).toBe(0);
     });
 
+    it('encodes an eight-seat Hot Potato turn once and sends a two-byte clock delta', () => {
+        const before = makeSnapshot(Array.from({ length: 8 }, (_, n) => makePlayer({
+            ...stream, steamId: String(n),
+        })));
+        before.attackSeq = 0;
+        const quiet = encoder.encodeDeltaSnapshot(before, before).byteLength;
+        const during = structuredClone(before);
+        during.hotPotatoState = {
+            enabled: true,
+            generation: 70001,
+            holder: null,
+            lastHolder: '7',
+            target: 0,
+            sent: 0,
+            waitMs: 2000,
+            order: ['4', '7', '2', '1', '3', '5', '0', '6'],
+            targets: { 0: 3, 7: 257 },
+        };
+        const full = encoder.encodeSnapshot(during);
+        const packed = decoder.decodeSnapshot(full);
+        expect(packed.hotPotatoState).toEqual(during.hotPotatoState);
+        expect(encoder.encodeDeltaSnapshot(during, during).byteLength).toBe(quiet);
+        const later = structuredClone(during);
+        later.hotPotatoState.waitMs = 5;
+        const clock = encoder.encodeDeltaSnapshot(later, during);
+        expect(clock.byteLength).toBe(quiet + 2);
+        expect(decoder.decodeDeltaSnapshot(clock, packed).hotPotatoState).toEqual(later.hotPotatoState);
+        expect(packed.hotPotatoState.waitMs).toBe(2000);
+        const next = structuredClone(during);
+        Object.assign(next.hotPotatoState, {
+            holder: '0', waitMs: 0, target: 3, sent: 1, generation: 70003, order: ['4'],
+        });
+        const delta = encoder.encodeDeltaSnapshot(next, during);
+        expect(decoder.decodeDeltaSnapshot(delta, packed).hotPotatoState).toEqual(next.hotPotatoState);
+        expect(decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(before, during), packed).hotPotatoState)
+            .toBeUndefined();
+        for (let i = 1; i <= 25; i++) expect(() => decoder.decodeSnapshot(full.slice(0, -i))).toThrow();
+        const bytes = new Uint8Array(full);
+        bytes[bytes.length - 6] = 5; // a second occurrence of the first participant
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/potato order/);
+        bytes[bytes.length - 15] = 9;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/potato roster/);
+        bytes[7] = 17;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/potato baseline/);
+    });
+
     it('retires pending clears independently of the acknowledged placement on a delta', () => {
         const seat = {
             lockSeq: 15,

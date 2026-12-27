@@ -294,7 +294,7 @@ interface StateSnapshot {
   roundGeneration: number | undefined;
   /** Host-migration epoch fence (migrationEpoch flag): stale-host packets are rejected. */
   migrationEpoch: number | undefined;
-  /** Authoritative/apply field; absent from both packed v7 and its current wrapper. */
+  /** Enabled turns travel with the v13 board snapshot. */
   hotPotatoState: HotPotatoStateSnapshot | null | undefined;
 }
 
@@ -311,6 +311,7 @@ interface AuthoritativeStateSnapshot extends StateSnapshot {
 
 /** Exact v7 packed-body shape before JSON-wrapper metadata is hydrated. */
 interface BinaryStateSnapshotV7 {
+  hotPotatoState?: HotPotatoStateSnapshot | null;
   attackSeq?: number;
   players: PackedPlayerSnapshotV7[];
   gamePhase: GamePhase;

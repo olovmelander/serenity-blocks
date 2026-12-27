@@ -182,3 +182,15 @@ The host applies match rules when routing. Player colour comes from the
 seat. An election routes outstanding settled results before resuming the
 next interrupted clear. The queue is scoped to the current life. A new
 round retires the receipt too. A quiet delta retains both from its base.
+
+## Amendment — 2026-12-27, packed body 13 and match compatibility 11
+
+Both protocols include the enabled Hot Potato turn (ADR 0025). The reliable
+update still drives immediate feedback. An ordinary frame can repair a
+missed update and let the next host resume the remaining wait, targets and
+shuffled order. A turn uses one-based indices into this frame's roster.
+Header bits 3 and 4 identify a full turn, an unchanged baseline or the
+baseline plus a two-byte wait. A full turn takes 13 bytes plus one per
+queued seat and two per stored target. Inactive modes add no bytes. The
+first update from a successor establishes its generation even when a
+follower had received a later turn from the lost host.

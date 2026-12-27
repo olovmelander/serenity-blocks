@@ -90,6 +90,19 @@ describe('binary snapshot hydration contract', () => {
         expect(packed.players[0].blind).toEqual({ clockMs: 40, pieceTicks: 30, cells: [[230, 12]] });
     });
 
+    it('isolates turn order and pending hole masks from a retained keyframe', () => {
+        const packed = makePackedSnapshot();
+        packed.hotPotatoState = { enabled: true, order: ['1000'], targets: { 1000: 3 } };
+        packed.players[0].seat = { weights: [], pending: [{ placement: 7, holeMasks: [3] }] };
+        const before = structuredClone(packed);
+        const first = hydrateBinarySnapshot(packed);
+        first.players[0].seat.pending[0].holeMasks.pop();
+        expect(packed.players[0].seat).toEqual(before.players[0].seat);
+        first.hotPotatoState.order.pop();
+        first.hotPotatoState.targets['1000'] = 4;
+        expect(packed).toEqual(before);
+    });
+
     it('keeps a retained baseline intact for a later hydrate after the prior payload is mutated (P0-8)', () => {
         // steam-networking retains the packed snapshot as the delta baseline; a later delta is
         // reconstructed from it and re-hydrated. A consumer mutating an earlier hydrated payload

@@ -6,6 +6,7 @@ import {
 } from './helpers/session-wire.js';
 import { getBinaryDecoder, getBinaryEncoder } from '../../src/core/network/binary-encoding.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
+import { MULTIPLAYER_EVENTS, onMultiplayerEvent } from '../../src/events/multiplayer-events.js';
 import { pieceSequenceKey } from '../../src/core/multiplayer/ffa/peer-board-agreement.js';
 
 let session;
@@ -165,6 +166,92 @@ describe('hot potato handoff', () => {
         expect(authority.attackRouter.updateHotPotato(Date.now())?.team).toBe('P2');
         wire.drain();
         expect(peer.hotPotatoState.holder).toBe('P2');
+    });
+
+    it.each(['a keyframe', 'a delta', 'election'])('repairs a missed holder after %s', async (kind) => {
+        disposeSession(session);
+        session = await buildSession(vi);
+        const { host, peers: [next, peer], wire } = session;
+        for (const game of [host, next, peer]) game.matchConfig.hotPotato = true;
+        await startSessionMatch(vi, session);
+        await vi.advanceTimersByTimeAsync(host.matchStartTime + 1965 - Date.now());
+        host.hotPotatoState.order = ['P2', 'P1', 'H0'];
+        host.attackRouter.updateHotPotato();
+        host.broadcastGameState();
+        wire.drain();
+        await vi.advanceTimersByTimeAsync(35);
+        expect(host.attackRouter.updateHotPotato()?.team).toBe('P2');
+        const lost = wire.pending.find((e) => e.targetId === 'P1'
+            && JSON.parse(e.serialized).msgType === MessageTypes.GAME_POTATO_UPDATE);
+        expect(lost).toBeDefined();
+        wire.pending = wire.pending.filter((e) => e !== lost);
+        wire.drain();
+        expect(next.hotPotatoState.holder).toBeNull();
+        expect(peer.hotPotatoState.holder).toBe('P2');
+        if (kind === 'election') {
+            // The follower sees a newer turn from the lost host than the
+            // successor. The new authority must still settle both clients.
+            host.attackRouter.routeAttack('P2', triple());
+            wire.pending = wire.pending.filter((e) => e.targetId !== 'P1');
+            wire.drain();
+            expect(peer.hotPotatoState.generation).toBe(3);
+        } else {
+            if (kind === 'a keyframe') host.network.lastKeyframeSnapshot = null;
+            const update = vi.fn();
+            const off = onMultiplayerEvent(MULTIPLAYER_EVENTS.HOT_POTATO_UPDATED, update);
+            try {
+                await broadcastFrames(2);
+                expect(next.hotPotatoState).toEqual(host.hotPotatoState);
+                expect(update).toHaveBeenCalledOnce();
+                expect(update.mock.calls[0][0].state.holder).toBe('P2');
+            } finally {
+                off();
+            }
+        }
+        host.network.leaveLobby();
+        wire.drain();
+        expect(next.isHost).toBe(true);
+        await vi.advanceTimersByTimeAsync(50);
+        next.attackRouter.updateHotPotato();
+        next.broadcastGameState();
+        wire.drain();
+        expect(peer.hotPotatoState).toEqual(next.hotPotatoState);
+        expect(peer.hotPotatoState.holder).toBe('P2');
+        next.sendGarbageAttack(triple());
+        await vi.advanceTimersByTimeAsync(50);
+        next.broadcastGameState();
+        wire.drain();
+        expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(2);
+    });
+
+    it('continues a partially spent handoff, target and turn order after promotion', async () => {
+        disposeSession(session);
+        session = await buildSession(vi);
+        const { host, peers: [next, peer], wire } = session;
+        for (const game of [host, next, peer]) game.matchConfig.hotPotato = true;
+        await startSessionMatch(vi, session);
+        await vi.advanceTimersByTimeAsync(host.matchStartTime + 2000 - Date.now());
+        host.hotPotatoState.order = ['P1', 'P2', 'H0'];
+        host.attackRouter.updateHotPotato();
+        wire.drain();
+        next.sendGarbageAttack(triple());
+        wire.drain();
+        host.broadcastGameState();
+        wire.drain();
+        await vi.advanceTimersByTimeAsync(725);
+        host.attackRouter.updateHotPotato();
+        host.broadcastGameState();
+        wire.drain();
+        expect(next.hotPotatoState).toMatchObject({
+            waitMs: 1275, lastHolder: 'P1', targets: { P1: 3 }, order: ['P2', 'H0'],
+        });
+        host.network.leaveLobby();
+        wire.drain();
+        expect(next.isHost).toBe(true);
+        await vi.advanceTimersByTimeAsync(1274);
+        expect(next.attackRouter.updateHotPotato()).toBeNull();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(next.attackRouter.updateHotPotato()?.team).toBe('P2');
     });
 
     it('drops pending rows immediately, even when a pre-pass frame arrives later', async () => {

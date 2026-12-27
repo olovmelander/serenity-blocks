@@ -1,8 +1,9 @@
 // @ts-check
 
+import { POTATO_FLAGS, readPotato, writePotato } from './potato-continuation.js';
 import { readClear, writeClear } from './clear-continuation.js';
 
-// Snapshot body v12. Both headers reserve byte 7. A quiet delta needs no
+// Snapshot body v13. Both headers reserve byte 7. A quiet delta needs no
 // extra bytes. There are at most eight seats and keyframes establish order.
 const HEADER = 7;
 const HAS_STATE = 1;
@@ -97,6 +98,9 @@ export function writeMatchContinuation(view, start, codec, current, base) {
         view.setUint32(offset, current.attackSeq, true);
         offset += 4;
     }
+    const turn = writePotato(view, offset, current, base);
+    flags |= turn.flags;
+    ({ offset } = turn);
     const { players } = current;
     let changed = 0;
     for (let i = 0; i < players.length; i++) {
@@ -144,14 +148,19 @@ export function writeMatchContinuation(view, start, codec, current, base) {
 export function readMatchContinuation(view, start, codec, players, base) {
     let offset = start;
     const flags = view.getUint8(HEADER);
-    if (!flags) return { offset, attackSeq: undefined };
-    if (!(flags & HAS_STATE) || flags > 7) throw new Error('Invalid match continuation');
+    if (!flags) return { offset, attackSeq: undefined, hotPotatoState: undefined };
+    if (!(flags & HAS_STATE) || (flags & ~(HAS_STATE | NEW_ATTACK | SEATS | POTATO_FLAGS))) {
+        throw new Error('Invalid match continuation');
+    }
     let attackSeq = base?.attackSeq ?? 0;
     if (flags & NEW_ATTACK) {
         attackSeq = view.getUint32(offset, true);
         offset += 4;
     }
-    if (!(flags & SEATS)) return { offset, attackSeq };
+    const turn = readPotato(view, offset, flags, players, base);
+    const { hotPotatoState } = turn;
+    ({ offset } = turn);
+    if (!(flags & SEATS)) return { offset, attackSeq, hotPotatoState };
     const changed = view.getUint8(offset++);
     if (changed >> players.length) throw new Error('Invalid continuation roster');
     for (let i = 0; i < players.length; i++) {
@@ -181,5 +190,5 @@ export function readMatchContinuation(view, start, codec, players, base) {
             ({ offset } = decoded);
         }
     }
-    return { offset, attackSeq };
+    return { offset, attackSeq, hotPotatoState };
 }

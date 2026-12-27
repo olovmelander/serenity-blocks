@@ -194,6 +194,7 @@ export class FFAGameStateP2P {
         this.matchStartTime = 0;
         this.lastMatchResults = null;
         this.hotPotatoState = null;
+        this._awaitingPotatoHost = false;
         this.rematchVotes = new Set(); // Track steamIds who voted for rematch
 
         // Input validation (host only)
@@ -965,7 +966,10 @@ export class FFAGameStateP2P {
             if (Number.isInteger(generation) && Number.isInteger(this.roundGeneration)
                 && generation !== this.roundGeneration) return;
             const state = normalizeHotPotatoState(msg.data?.state);
-            if (!state || state.generation <= (this.hotPotatoState?.generation ?? -1)) return;
+            if (!state || (!this._awaitingPotatoHost && state.generation <= (this.hotPotatoState?.generation ?? -1))) {
+                return;
+            }
+            this._awaitingPotatoHost = false;
             this.hotPotatoState = state;
             const event = msg.data?.event;
             if (event?.type === 'pass') {
@@ -1205,6 +1209,7 @@ export class FFAGameStateP2P {
         if (generation === null) return;
         this.roundGeneration = generation;
         this.hotPotatoState = null;
+        this._awaitingPotatoHost = false;
         // `sharedSeed` is the current round's seed. Adopt it before any reset,
         // ready-barrier deferral, or resync-visible download window opens.
         this.sharedSeed = roundSeed;
@@ -1755,6 +1760,7 @@ export class FFAGameStateP2P {
         this.attackRouter.clearHistory();
         this._desyncCount = 0;
         this.hotPotatoState = null;
+        this._awaitingPotatoHost = false;
         this._peerBoardHistory?.clear();
         this._peerConsumedBursts.clear();
         this.lastBroadcastState.clear();
@@ -2730,8 +2736,14 @@ export class FFAGameStateP2P {
         this.gamePhase = state.gamePhase;
         if (state.hotPotatoState !== undefined) {
             const potato = normalizeHotPotatoState(state.hotPotatoState);
-            if (forceLocal || !this.hotPotatoState || potato?.generation >= this.hotPotatoState.generation) {
+            const prior = this.hotPotatoState;
+            if (forceLocal || !prior || this._awaitingPotatoHost || potato?.generation >= prior.generation) {
+                this._awaitingPotatoHost = false;
                 this.hotPotatoState = potato;
+                if (potato?.enabled && (potato.generation !== prior?.generation || potato.holder !== prior?.holder
+                    || potato.sent !== prior?.sent || potato.target !== prior?.target)) {
+                    emitMultiplayerEvent(MULTIPLAYER_EVENTS.HOT_POTATO_UPDATED, { state: potato, event: null });
+                }
             }
         }
         this.winner = state.winner;
@@ -2769,6 +2781,9 @@ export class FFAGameStateP2P {
 
     onHostAuthorityChanged({ previousHostId, newHostId, source }) {
         if (previousHostId === newHostId) return false;
+        // A follower may have seen a turn that the successor missed. Compare
+        // generations only within this authority after its first update.
+        this._awaitingPotatoHost = newHostId !== this.localPlayerId;
         if (previousHostId && source !== 'partition_recovered') fenceInterruptedSpawns(this);
         resyncInputBarrier.cancelResyncInputBarriers(this, 'host_changed');
         const retired = resetInboundResyncState(this);

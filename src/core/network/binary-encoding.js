@@ -17,7 +17,7 @@ import { BLIND_TICK_MS, sameBlindCells } from '../blind.js';
 // Magic bytes for format identification
 const BINARY_MAGIC = 0x5342_4E45; // "SBNE" - Serenity Blocks Network Encoding
 const DELTA_MAGIC = 0x5342_4E44; // "SBND" - Serenity Blocks Network Delta
-const FORMAT_VERSION = 12; // v12 carries settled clear receipts across elections
+const FORMAT_VERSION = 13; // v13 carries Hot Potato turns across elections
 // v8: hidden cells (blind attacks) replace the blind timers, and a blind entry's byte carries blind ticks; v7: per-garbage-ROW attacker color appended after the grid (placed garbage shows attacker color, not grey); v6: per-player awaitingSpawn byte (late-joiner ≠ eliminated); v5: per-garbage-entry attacker color (3-byte RGB); v4: sim/snapshot ids + ordered garbage provenance metadata
 /** The packed body's format, for the match compatibility pin (match-compatibility.js). */
 export const BINARY_BODY_FORMAT_VERSION = FORMAT_VERSION;
@@ -961,6 +961,7 @@ export class BinaryDecoder {
 
         return {
             attackSeq: continuation.attackSeq,
+            ...(continuation.hotPotatoState ? { hotPotatoState: continuation.hotPotatoState } : {}),
             players,
             gamePhase,
             winner,
@@ -1083,6 +1084,7 @@ export class BinaryDecoder {
 
         return {
             attackSeq: continuation.attackSeq,
+            ...(continuation.hotPotatoState ? { hotPotatoState: continuation.hotPotatoState } : {}),
             players,
             gamePhase,
             winner,

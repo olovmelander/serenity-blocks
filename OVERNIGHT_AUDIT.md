@@ -786,3 +786,21 @@ command) first exposed two inactive router doubles with no clock method.
 Scoped to enabled host play, 1,589/1,589. Typecheck and scoped lint clean
 relative to d4215d7. External fault cases 24/25 after aligning setup time.
 Next missed holder update, full and delta snapshots plus host changes.
+
+**03:00** Verified `98c531a`. P1 lost Hot Potato turn. One missing
+reliable update yielded two generation-1 holders after election. Normal
+board frames omitted the state and a follower could also reject an older
+authoritative turn after migration. Body 13, compatibility 11 restores
+holder, target progress, draw order and residual wait. Emit HUD recovery
+only on visible change, isolate nested pending attack masks and turn data
+from mutable live snapshots. New checks in ffa-garbage-recovery,
+snapshot-contract and binary-encoding-roundtrip cover dropped events,
+authority rollback, exact 1275ms remainder, damage and an 8-seat timer
+delta (+2 bytes, +0 for unchanged or disabled). The old timer-bomb
+fixture in ffa-late-joiner-awaiting-spawn exposed an assumption that all
+saved turns have order. Preserved that shape outside the modern codec.
+Reran 02:42 command plus tests/unit/hot-potato, 1,595/1,595. Typecheck
+clean, new helper lint clean, scoped lint unchanged. Scratch network
+fault cases 25/25, simulated. Next full frozen suite alongside P0 Steam
+Cloud work. In-memory read errors and future settings schemas both
+reproduced remote overwrites. No live Steam or user profiles touched.

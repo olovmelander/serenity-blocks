@@ -77,6 +77,7 @@ function copyPiece(piece) {
  */
 export function hydrateBinarySnapshot(snapshot, metadata = {}) {
     const acknowledgements = metadata.acknowledgements || {};
+    const potato = metadata.hotPotatoState === undefined ? snapshot.hotPotatoState : metadata.hotPotatoState;
 
     return {
         ...snapshot,
@@ -98,6 +99,7 @@ export function hydrateBinarySnapshot(snapshot, metadata = {}) {
             interruptedClear: player.interruptedClear && structuredClone(player.interruptedClear),
             seat: player.seat && {
                 ...player.seat,
+                pending: player.seat.pending && structuredClone(player.seat.pending),
                 weights: player.seat.weights.map(([id, weight]) => /** @type {[string, number]} */ ([id, weight])),
             },
             lastAttackerId: player.seat?.holder,
@@ -106,8 +108,6 @@ export function hydrateBinarySnapshot(snapshot, metadata = {}) {
         roundGeneration: metadata.roundGeneration,
         migrationEpoch: metadata.migrationEpoch,
         digest: metadata.digest,
-        hotPotatoState: metadata.hotPotatoState === undefined
-            ? undefined
-            : structuredClone(metadata.hotPotatoState),
+        hotPotatoState: potato && structuredClone(potato),
     };
 }
