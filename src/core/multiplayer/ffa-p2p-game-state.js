@@ -6,7 +6,7 @@
  * The host is authoritative (validates all moves, broadcasts state).
  */
 
-import { replaceActivePiece } from '../active-piece.js';
+import { replaceActivePiece, retirePieceOwner } from '../active-piece.js';
 import { MessageTypes } from '../network/message-types.js';
 import {
     GameState,
@@ -718,6 +718,7 @@ export class FFAGameStateP2P {
         console.log(`👋 Player permanently removed: ${player.name}`);
         resetFfaInputTransport(this, steamId);
         this.inputJitterBuffer?.removePlayer?.(steamId);
+        retirePieceOwner(player.gameState);
         this.players.delete(steamId);
 
         if (this.isHost && this.inputValidator) {
@@ -4351,7 +4352,10 @@ export class FFAGameStateP2P {
         this.inputValidator?.reset();
         this.fragTracker?.reset();
         this.attackRouter?.clearHistory();
-        this.players.forEach(cancelSeatRelease);
+        this.players.forEach((player) => {
+            cancelSeatRelease(player);
+            retirePieceOwner(player.gameState);
+        });
         this.players.clear();
         this.gamePhase = 'waiting';
         this.winner = null;

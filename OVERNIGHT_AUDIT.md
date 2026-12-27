@@ -1401,3 +1401,17 @@ boundaries green, scoped lint unchanged. Next run the full suite on a
 frozen snapshot and verify retained pieces across stops and restarts.
 
 **04:41** Verified `d94279b`. Started `cd ../scratch/v18 && VITE_CACHE_DIR=/workspace/scratch/cache-v18 taskset -c 2,3 npm test -- --maxWorkers=2` on a detached snapshot. P1 active-piece ownership. Local top-outs, online prediction corrections and board restores replaced pooled objects without returning them. Non-pooled host poses also triggered invalid-release warnings. One shared replacement path returns owned pieces and invalidates cached ghosts. Four regression cases failed before, 30 focused and 1,892 passed with `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{piece-ownership,local-*,game-*,fixed-*,demo-*,infinity-*,physics-*,single-player-*,golden-rule-fixtures}.test.js`. Typecheck clean, scoped lint unchanged. `node ../scratch/core-review/pool.mjs 1000` repeated each path 1,000 times. After reset 3,000 retained → 0, 3,000 created → 40 (initial allocation), 1,000 warnings → 0. Next retire final pieces without harming result screens or playback.
+
+**04:43** Verified `b729d15`. P1 final board ownership. Ending a session
+left the last deal per player in the active set. Close the captured board
+before async drains, preserving its final pose for replays and results
+while returning the borrowed object. Handle roster removals, session
+cleanup and the Odyssey goal flourish too. All five retirement cases red
+before, eight focused tests green and 2,095 passed with the 04:41 command
+plus `tests/unit/piece-retirement.test.js tests/unit/odyssey-{level-session*,goal-*,bot-*,duel*,benchmark-runtime*}.test.js src/core/ai/{gravity-bot,bot-ai}.test.js`.
+Typecheck and boundaries green. Direct ESLint still reports seven existing
+errors in game.js and ffa-p2p-game-state.js. In `node ../scratch/core-review/stop.mjs 100`
+Single Player +100, Infinity +100 and local +400 → all zero, and
+`node --single-threaded ../scratch/bot-review/duel.mjs` 100 duels +200 → zero.
+These counts are active pool references. Next check roof clears and
+cell conservation in Infinity.

@@ -1,3 +1,4 @@
+import { retirePieceOwner } from '../active-piece.js';
 import { BaseGameMode } from './BaseGameMode.js';
 import { BoardJuice } from '../../rendering/phaser/board-juice.js';
 import { ComboTracker } from '../combo-tracker.js';
@@ -619,7 +620,7 @@ export class SinglePlayerMode extends BaseGameMode {
         // Mark the captured state over before draining its queued physics.
         // Never read this.gameState after an await in this transaction.
         gameState.isGameOver = true;
-        gameState.isStopped = true;
+        retirePieceOwner(gameState);
         this._stopGameLoop();
         this._fixedTickEnabled = false;
 

@@ -1444,7 +1444,6 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
     markBoardDirty(gameState);
     rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
     replaceActivePiece(gameState);
-    invalidateGhostCache(gameState);
     gameState.dropCounter = 0;
     resetLockState(gameState);
 

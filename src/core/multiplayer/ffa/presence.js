@@ -1,5 +1,6 @@
 // @ts-check
 
+import { retirePieceOwner } from '../../active-piece.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { ELECTION_STEP_MS, HOST_GONE_MS, SUCCESSOR_ECHO_MS } from '../../network/host-migration.js';
 import { MessageTypes } from '../../network/message-types.js';
@@ -399,6 +400,7 @@ export function adoptHostRoster(game, list, watchers) {
     list.forEach((entry) => adoptRosterEntry(game, entry));
     Array.from(game.players.keys()).forEach((steamId) => {
         if (listed.has(steamId) || steamId === game.localPlayerId) return;
+        retirePieceOwner(game.players.get(steamId)?.gameState);
         game.players.delete(steamId);
         game.unifiedLoop?.unregisterPlayer?.(steamId);
     });

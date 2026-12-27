@@ -1,3 +1,5 @@
+import { retirePieceOwner } from '../active-piece.js';
+
 /**
  * Create the immutable ownership bundle for one Odyssey level attempt.
  * Mutable lifecycle fields are kept on the bundle so stale async callbacks can
@@ -44,7 +46,7 @@ export function retireOdysseyLevelSession(session, cancelFrame = globalThis.canc
     const { gameState } = session;
     if (!gameState) return session;
 
-    gameState.isStopped = true;
+    (session.duel?.players || [gameState]).forEach(retirePieceOwner);
     if (gameState.animationId !== null && gameState.animationId !== undefined) {
         cancelFrame?.(gameState.animationId);
         gameState.animationId = null;

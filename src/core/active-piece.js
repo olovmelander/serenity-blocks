@@ -10,3 +10,13 @@ export function replaceActivePiece(state, next = null) {
     state.currentPiece = next;
     invalidateGhostCache(state);
 }
+
+/** Stop future deals but preserve the pose for results, death effects and terminal checkpoints. */
+export function retirePieceOwner(state) {
+    if (!state) return;
+    state.isStopped = true;
+    const piece = state.currentPiece;
+    // Pool reset drops its shape reference. The final board keeps that shape,
+    // and the next borrower gets a fresh one from the spawn or replay path.
+    if (piece && piecePool.active.has(piece)) replaceActivePiece(state, { ...piece });
+}

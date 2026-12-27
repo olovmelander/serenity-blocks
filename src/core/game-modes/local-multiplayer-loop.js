@@ -1,5 +1,6 @@
 // @ts-check
 
+import { retirePieceOwner } from '../active-piece.js';
 import {
     hardDrop as coreHardDrop,
     MAX_SIMULATION_DELTA_MS,
@@ -691,7 +692,7 @@ export function retireLocalMultiplayerRound(mode) {
         .filter(Boolean);
     stopLocalMultiplayerModeLoop(mode);
     if (multiplayerState) multiplayerState.isPaused = true;
-    players.forEach((player) => { player.isStopped = true; });
+    players.forEach(retirePieceOwner);
     players.forEach(retireFixedCascade);
     return Object.freeze({
         clock,

@@ -14,6 +14,7 @@
  * chimes and the theme alone did not tell a player the orb was won.
  * Styles: `.odyssey-goal-flare` and `.odyssey-goal-word` in public/styles/odyssey-flow.css.
  */
+import { replaceActivePiece } from '../../core/active-piece.js';
 import { emitEffectStep } from '../serenity-mode/serenity-effects.js';
 import { buildOdysseyShowpiece, odysseyShowpieceDuration } from './odyssey-showpiece.js';
 import { deepenLightBlue } from '../board-walls.js';
@@ -96,7 +97,7 @@ export function showOdysseyGoalReached(mode, session) {
         if (Number.isFinite(seconds)) hud.updateTime(seconds * 1000);
         hud.markGoalReached({ stars: engine?.calculateStars?.() });
     }
-    if (!session.duel && session.gameState) session.gameState.currentPiece = null;
+    if (!session.duel && session.gameState) replaceActivePiece(session.gameState);
 }
 
 function pulseWell(well) {

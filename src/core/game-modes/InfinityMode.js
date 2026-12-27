@@ -1,3 +1,4 @@
+import { retirePieceOwner } from '../active-piece.js';
 import { SCORE_DETAIL_FLAGS } from '../steam/leaderboard-score-details.js';
 import { BaseGameMode } from './BaseGameMode.js';
 import { BoardJuice } from '../../rendering/phaser/board-juice.js';
@@ -624,7 +625,7 @@ export class InfinityMode extends BaseGameMode {
         // Invalidate simulation ownership before the first await. Never read
         // this.gameState inside the remainder of this transaction.
         gameState.isGameOver = true;
-        gameState.isStopped = true;
+        retirePieceOwner(gameState);
         this._closeRunPause(gameState);
         this._stopGameLoop(gameState);
         this._fixedTickEnabled = false;
