@@ -76,6 +76,12 @@ export async function handleFreeForAllDeaths(mode, playerIndices, creditHolders,
     });
     if (!anyNew) return false;
 
+    // Legacy spawn callbacks arrive one seat at a time. Show each card
+    // immediately, but judge the frag goal after the other seats report.
+    if (!mode._localSimulationLoop?.fixedTickEnabled) {
+        await Promise.resolve();
+        if (!ownsLocalMultiplayerRound(mode, roundOwner) || mode._matchEnding) return true;
+    }
     const matchEnd = mode._resolveMatchEnd();
     if (matchEnd !== null) await mode._endMatchMidRound(matchEnd, roundOwner);
     return true;

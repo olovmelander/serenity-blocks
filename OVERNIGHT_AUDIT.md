@@ -1750,3 +1750,15 @@ must agree. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/ffa-respawn.t
 pin and regression at 50 vs 0. 05:37 command 1,239 passed, typecheck and
 scoped lint green. Next prevent local late credit, simultaneous FFA outcome
 and mixed synchronous / asynchronous roof deaths deciding a match twice.
+
+**05:46** Verified `25c683f`. P1 fallout from 901c155 in the local
+legacy loop. Simultaneous one-frag FFA top-outs showed one card, one
+death and a false Player 2 win. Survivor left a self-KO targetable by
+a settle attack in the same frame, awarding two rows and a winning frag
+after death. Account each knockout synchronously with the credit holder
+at death and defer the legacy decision. The fixed barrier still judges
+immediately. Two red then 605 green via `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{local-*,multiplayer-*,versus-*,infinity-*,fixed-*,match-level-rule,main-*,*mode-pause*,repository-review-fixes}.test.js`, scoped lint
+unchanged. Real main callbacks now give two cards, one death and frag
+each, draw in FFA and zero garbage / zero frags in the self-KO control.
+Next fix remaining mixed-timing deaths in Last Standing and settled
+roof escape in solo Infinity.

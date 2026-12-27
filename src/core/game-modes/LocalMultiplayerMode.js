@@ -1058,9 +1058,13 @@ export class LocalMultiplayerMode extends BaseGameMode {
             !ownsLocalMultiplayerRound(this, roundOwner)
             || !this._localSimulationLoop?.fixedTickEnabled
             || this.matchConfig?.isInfinityLMS
+            || this._matchEnding
+            || ownsLocalMultiplayerRound(this, this._outcomeRound)
         ) return false;
 
-        return this._resolveTopOutBatch(playerIndices, roundOwner);
+        const state = this.multiplayerState;
+        const lastAttackers = state.lastAttackerIds.slice();
+        return this._resolveTopOutBatch(state.handlePlayerDeaths(playerIndices), roundOwner, lastAttackers);
     }
 
     /** Collect legacy spawn and roof callbacks before deciding who survived this frame. */
@@ -1073,11 +1077,15 @@ export class LocalMultiplayerMode extends BaseGameMode {
             state.handlePlayerDeath(playerIndex);
             return handleFreeForAllDeaths(this, [playerIndex], state.lastAttackerIds.slice(), owner);
         }
-        if (!state.players[playerIndex]?.isAlive) return false;
+        // Stop targeting this seat now. A later settle on a different
+        // board in this frame must not change who earned this knockout.
+        const killer = state.lastAttackerIds[playerIndex];
+        if (!state.handlePlayerDeath(playerIndex)) return false;
 
         const pending = this._pendingTopOuts;
         if (pending && ownsLocalMultiplayerRound(this, pending.owner)) {
             pending.indices.push(playerIndex);
+            pending.lastAttackers[playerIndex] = killer;
             return pending.resolution;
         }
 
@@ -1085,24 +1093,21 @@ export class LocalMultiplayerMode extends BaseGameMode {
         // the calls have joined one decision, just like the fixed-tick barrier.
         const wasPaused = state.isPaused;
         state.isPaused = true;
-        const batch = { owner, indices: [playerIndex] };
+        const batch = { owner, indices: [playerIndex], lastAttackers: { [playerIndex]: killer } };
         this._pendingTopOuts = batch;
         batch.resolution = Promise.resolve().then(() => {
             if (this._pendingTopOuts !== batch) return false;
             this._pendingTopOuts = null;
             if (!ownsLocalMultiplayerRound(this, owner)) return false;
             state.isPaused = wasPaused || this.isPaused;
-            return this._resolveTopOutBatch(batch.indices, owner);
+            return this._resolveTopOutBatch(batch.indices, owner, batch.lastAttackers);
         });
         return batch.resolution;
     }
 
-    /** Apply all deaths and frag credit before choosing one match or round result. */
-    async _resolveTopOutBatch(playerIndices, roundOwner) {
-        if (this._matchEnding || ownsLocalMultiplayerRound(this, this._outcomeRound)) return false;
+    /** Choose one result once all deaths and their frag credit have been counted. */
+    async _resolveTopOutBatch(eliminated, roundOwner, lastAttackers) {
         const state = this.multiplayerState;
-        const lastAttackers = state.lastAttackerIds.slice();
-        const eliminated = state.handlePlayerDeaths(playerIndices);
         if (eliminated.length === 0) return false;
         if (localMatchRespawns(this.matchConfig)) {
             await handleFreeForAllDeaths(this, eliminated, lastAttackers, roundOwner);

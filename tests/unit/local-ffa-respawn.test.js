@@ -579,6 +579,36 @@ describe('a bot plays again on its own', () => {
 });
 
 describe('the free-for-all match goal', () => {
+    it('counts both legacy knockouts before judging a tied frag goal', async () => {
+        vi.useFakeTimers();
+        const mode = versusMode(2, { endConditionValue: 1 });
+        const state = mode.multiplayerState;
+        state.lastAttackerIds = [1, 0];
+        const outcomes = [topOut(mode, 0), topOut(mode, 1)];
+        expect(state.players.map((player) => player.isAlive)).toEqual([false, false]);
+        expect(state.deaths).toEqual([1, 1]);
+        expect(state.frags).toEqual([1, 1]);
+        expect(mode._showPlayerDeathAnimation).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        await Promise.all(outcomes);
+        expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('draw');
+    });
+
+    it('cannot send a settle attack to a Survivor who topped out earlier this frame', async () => {
+        vi.useFakeTimers();
+        const mode = versusMode(2, { gameType: 'survivor', endConditionValue: 1 });
+        const state = mode.multiplayerState;
+        const outcome = topOut(mode, 0);
+        state.handleGarbageSummary(1, clear(3), null);
+        expect(state.garbageQueues[0].getTotalLines()).toBe(0);
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        await outcome;
+        expect(state.frags).toEqual([0, 0]);
+        expect(mode._showPlayerDeathAnimation).toHaveBeenCalledExactlyOnceWith(0, null);
+        expect(mode.handleRoundEnd).toHaveBeenCalledExactlyOnceWith('player2', true);
+        expect(mode._showMatchEnd).not.toHaveBeenCalled();
+    });
+
     it('ends the match on the kill that reaches the frag goal, and nobody comes back after it', async () => {
         vi.useFakeTimers();
         const mode = versusMode(3, { endConditionValue: 2, playerSlots: [{ kind: 'human' }, { kind: 'human' }, { kind: 'bot' }] });
