@@ -253,6 +253,8 @@ export class BinaryEncoder {
 
         /** @type {DataView<ArrayBuffer>|null} */
         this._writer = null;
+        /** @type {TextEncoder|null} */
+        this._textEncoder = null;
     }
 
     /** @param {number} playerCount */
@@ -829,14 +831,24 @@ export class BinaryEncoder {
      * Write a length-prefixed string
      */
     _writeString(buffer, view, offset, str) {
-        const bytes = new TextEncoder().encode(str || '');
+        this._textEncoder ??= new TextEncoder();
+        const value = str || '';
+        const target = new Uint8Array(buffer, offset + 1, Math.min(255, buffer.byteLength - offset - 1));
+        if (typeof value === 'string' && this._textEncoder.encodeInto) {
+            const { read, written } = this._textEncoder.encodeInto(value, target);
+            if (read === value.length) {
+                view.setUint8(offset, written);
+                return offset + 1 + written;
+            }
+        }
+
+        // encodeInto stops before a partial code point. Keep the wire's
+        // exact byte prefix for long names and support older text encoders.
+        const bytes = this._textEncoder.encode(value);
         const len = Math.min(bytes.length, 255);
-        view.setUint8(offset++, len);
-
-        const target = new Uint8Array(buffer, offset, len);
-        target.set(bytes.slice(0, len));
-
-        return offset + len;
+        view.setUint8(offset, len);
+        target.set(bytes.subarray(0, len));
+        return offset + 1 + len;
     }
 
     /**
@@ -871,6 +883,8 @@ export class BinaryDecoder {
 
         // Cache for attacker ID reverse lookup
         this._attackerIdCache = new Map();
+        /** @type {TextDecoder|null} */
+        this._textDecoder = null;
     }
 
     _assertAvailable(view, offset, byteCount, label) {
@@ -1557,7 +1571,8 @@ export class BinaryDecoder {
         const len = this._readUint8(view, offset++, 'string length');
         this._assertAvailable(view, offset, len, 'string value');
         const bytes = new Uint8Array(buffer, offset, len);
-        const value = new TextDecoder().decode(bytes);
+        this._textDecoder ??= new TextDecoder();
+        const value = this._textDecoder.decode(bytes);
         return { value, offset: offset + len };
     }
 

@@ -12,6 +12,7 @@ import {
     describe, expect, it, vi,
 } from 'vitest';
 import {
+    BinaryDecoder,
     BinaryEncoder,
     getBinaryEncoder,
     getBinaryDecoder,
@@ -112,6 +113,53 @@ describe('snapshot packet ownership', () => {
         expect(encoder.encodeSnapshot(two)).toEqual(new BinaryEncoder().encodeSnapshot(two));
         expect(encoder.encodeSnapshot(snapshot)).toEqual(expected);
     });
+});
+
+describe('snapshot UTF-8 fields', () => {
+    it('writes short strings in place and decodes each as an independent message', () => {
+        const encoder = new BinaryEncoder();
+        const decoder = new BinaryDecoder();
+        const players = [makePlayer({ name: 'Åsa 🌙' }), makePlayer({ steamId: '2000', name: '\uFEFF李' })];
+        const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+        const decode = vi.spyOn(TextDecoder.prototype, 'decode');
+        try {
+            const packet = encoder.encodeSnapshot(makeSnapshot(players));
+            const restored = decoder.decodeSnapshot(packet);
+            expect(restored.players.map((p) => p.name)).toEqual(['Åsa 🌙', '李']);
+            expect(encode).not.toHaveBeenCalled();
+            expect(new Set(decode.mock.contexts).size).toBe(1);
+        } finally {
+            encode.mockRestore();
+            decode.mockRestore();
+        }
+    });
+
+    it('keeps the same packet when the runtime lacks encodeInto', () => {
+        const state = makeSnapshot([makePlayer({ name: 'Älva 🌙' })]);
+        const expected = new BinaryEncoder().encodeSnapshot(state);
+        const encoder = new BinaryEncoder();
+        const legacy = new TextEncoder();
+        encoder._textEncoder = { encode: legacy.encode.bind(legacy) };
+        expect(encoder.encodeSnapshot(state)).toEqual(expected);
+    });
+
+    it.each(['', 'ø'.repeat(127), `${'a'.repeat(254)}🌙`, '語'.repeat(85), '\uD800', 'b'.repeat(300)])(
+        'preserves the original 255-byte prefix even at a partial code point (%#)',
+        (value) => {
+            const buffer = new ArrayBuffer(300);
+            const view = new DataView(buffer);
+            const encoder = new BinaryEncoder();
+            const expected = new TextEncoder().encode(value).slice(0, 255);
+            const next = encoder._writeString(buffer, view, 12, value);
+            expect(next).toBe(13 + expected.length);
+            expect(view.getUint8(12)).toBe(expected.length);
+            expect(new Uint8Array(buffer, 13, expected.length)).toEqual(expected);
+            expect(encoder._writeString(buffer, view, next, 'OK')).toBe(next + 3);
+            const decoder = new BinaryDecoder();
+            expect(decoder._readString(buffer, view, 12).value).toBe(new TextDecoder().decode(expected));
+            expect(decoder._readString(buffer, view, next).value).toBe('OK');
+        },
+    );
 });
 
 describe('host migration data', () => {
