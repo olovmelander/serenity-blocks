@@ -1166,3 +1166,22 @@ migration, now 125 passed unchanged migration assertions, scoped lint flat.
 `taskset -c 0 node ../scratch/review-save2/journey.mjs "$PWD"` preserved
 each side independently and wrote zero generations on five incompatible
 metadata cases. Wider rerun pending `stamp-broad.log`. Next reset atomicity.
+
+**04:03** Verified `ee3da5f`. P0 New Journey removed the old document
+before saving and could sort behind an already observed reset on another
+clock. `taskset -c 1 node ../scratch/review-save2/reset.mjs "$PWD"`
+before, 0 ms resurrected Orb 2, −1/−10000 ms restored both older results,
+quota returned success after deleting the local copy. Now five offsets
+(−10000, −1, 0, 1, 5000 ms) retain only the new three-star result, and
+quota returns false with old disk and map intact. Advance at least
+1 ms past the observed journey, replace in one write, roll back and
+retain confirmation with a warning if saving fails. First pass delegated
+persistence to UI. `stamp-broad.log` overlapped this edit and reported
+two real regressions (1,056 passed). Direct reset must persist, and an
+explicit reset may replace a damaged profile with no backup space.
+Fixed both in state. Kept all existing assertions and used real state
+spies in the UI test. Initial regression fixture needed a full UI stub
+and a Date constructor clock, then 5 confirmed red. Final
+`taskset -c 0,4 npx vitest run tests/unit/steam-guest-import tests/unit/odyssey-save-migration tests/unit/steam-cloud-journey-and-records tests/unit/odyssey-v4-migration tests/unit/odyssey-completion-data-validation tests/unit/odyssey-new-journey --maxWorkers=2 tests/unit/odyssey-state-manager tests/unit/odyssey-charm- tests/unit/odyssey-save-`
+254 passed including both failed files. Scoped lint unchanged. Next
+exercise unsaved progress during cloud refresh.

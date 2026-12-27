@@ -33,6 +33,7 @@ describe('Odyssey save validation', () => {
 
         const state = new OdysseyStateManager();
         expect(state.save()).toBe(false);
+        expect(state.reset()).toBe(false);
         expect(localStorage.getItem(STORAGE_KEY)).toBe(original);
         expect(state.load()).toBe(true);
         expect(state.getTotalStars()).toBe(3);

@@ -186,6 +186,7 @@ export class OdysseyStateManager {
         let savedData = null;
         this.unreadableSaveKey = null;
         this.saveBlockedByReadError = false;
+        this.readUnavailable = false;
         this.unreadableSaveNoticed = false;
         try {
             savedData = localStorage.getItem(STORAGE_KEY);
@@ -236,6 +237,7 @@ export class OdysseyStateManager {
             // Reading can fail even when writing works. Never let autosave replace the
             // only copy with an empty journey if we couldn't read or back it up.
             this.saveBlockedByReadError = !this.unreadableSaveKey;
+            this.readUnavailable = savedData === null;
             return false;
         }
     }
@@ -309,10 +311,19 @@ export class OdysseyStateManager {
     }
 
     /**
-     * Reset all progress (new game)
+     * Replace the journey in one write. Explicit confirmation allows starting
+     * over from a damaged profile even when there was no room for a backup.
+     * @returns {boolean} Whether the new journey was persisted.
      */
     reset() {
-        this.unsupportedSaveVersion = false;
+        if (this.unsupportedSaveVersion || this.readUnavailable) return false;
+        // A reset must follow the one this device observed, even with clock skew.
+        const previousTime = this.journeyStartedAt ? Date.parse(this.journeyStartedAt) : 0;
+        const start = new Date(Math.max(Date.now(), previousTime + 1));
+        if (!Number.isFinite(start.getTime()) || start.getUTCFullYear() > 9999) return false;
+        // All progress containers below are replaced, preserving their original
+        // references for the map and session if storage is full.
+        const previous = { ...this };
         this.saveBlockedByReadError = false;
         this.unreadableSaveKey = null;
         this.currentChapter = 1;
@@ -320,7 +331,7 @@ export class OdysseyStateManager {
         this.unlockedLevels = new Set([1]);
         this.completedLevels = new Map();
         this.retiredCompletions = {};
-        this.journeyStartedAt = new Date().toISOString();
+        this.journeyStartedAt = start.toISOString();
         this.onboarding = { arrivalSeen: false };
         this.charms = createOdysseyCharmState();
         this._charmsToShow = null;
@@ -335,13 +346,9 @@ export class OdysseyStateManager {
             totalStars: 0,
         };
 
-        // Clear localStorage
-        try {
-            localStorage.removeItem(STORAGE_KEY);
-            console.log('[OdysseyState] Progress reset');
-        } catch (error) {
-            console.error('[OdysseyState] Failed to clear saved progress:', error);
-        }
+        if (this.save()) return true;
+        Object.assign(this, previous);
+        return false;
     }
 
     // =============================
