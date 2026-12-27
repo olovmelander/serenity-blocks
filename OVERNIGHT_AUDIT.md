@@ -2913,3 +2913,17 @@ the missed row. Assert elapsed ms to nine decimal places for accumulated
 `(taskset -c 4 node ../scratch/final-replays/seek-boundary.mjs && taskset -c 4 node ../scratch/final-replays/seek-compare.mjs 120 1,9,20,40,50,80,100 17,8088 30,60,144,240,400)` 70/70 correct end seeks. `((cd ../scratch/baseline && MAKE_FIXTURE=1 taskset -c 4 node ../final-replays/seek-legacy.mjs 120 1,9,20,40,50,80,100 17,8088 30,60,144,240,400) && taskset -c 4 node ../scratch/final-replays/seek-legacy.mjs 120 1,9,20,40,50,80,100 17,8088 30,60,144,240,400)`
 loads 70 old JSON files made by the starting SHA. Terminal chosen
 49 → 70, exact scores 52 → 70, boards 69 → 70. Next compact common falls.
+
+**08:57** Verified `11c56ea`. The frozen v33 full run on `cfc833a`
+ended in 1,180.86s with 32,448 passed, 3 skipped and one mission
+regression. `taskset -c 1 npx --no-install vitest run --maxWorkers=1 tests/unit/match-compatibility.test.js` reproduced the stale
+versus digest after `399835c`. Since the last pin `3fc4297` only
+frag-tracker imports and passes through the optional winning-board image.
+`(cd ../scratch/mixed17 && taskset -c 4 ../v31/node_modules/.bin/vitest run --maxWorkers=1)` 4/4, simulated
+three players and one watcher, v31 vs current with both host directions,
+host and guest wins. Same result ID, standings, winner and phase.
+Older hosts omit the field, older guests ignore it, body 13 unchanged.
+Retain compatibility 17 and update the expected code digest per the test.
+`taskset -c 0,1 npx --no-install vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js` 1,306 passed. Next complete the separate
+replay storage experiment, reinstall the tested development lockfile
+and rerun the full suite during verification.
