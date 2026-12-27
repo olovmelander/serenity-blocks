@@ -1350,3 +1350,14 @@ both end and start, first resumed drop, exact score and grid, no replay
 reset. 1,155 green with 04:13's wider command, typecheck and boundaries
 green, no lint increase. Next cover missing or delayed session welcome
 and cross-session stale notices.
+
+**04:30** Verified `a6b1813`. P0 a 1.1s blackout or dropped
+WELCOME held P2 in the previous session. A fresh envelope could also
+replay the prior session token. Track a receipt for each welcome and
+retry on the pulse after 1.5s then at most every 2s through 15s. Refuse
+an older welcome without accepting out-of-session gameplay. Three red in
+the 04:26 suite, now all ten green with no extra welcomes in a healthy
+two-match session. Eight out of eight original fault probes pass with
+the 04:16 lab command using just `rematch.test.js` (seven failed earlier).
+1,160 passed with 04:13 wider tests. Typecheck and changed-file lint
+passed. Next test long majority partitions with the new control traffic.

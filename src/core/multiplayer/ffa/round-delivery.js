@@ -18,6 +18,36 @@ export function sendLiveMatchStart(game, steamId, inputFloor = 0) {
     });
 }
 
+// Until the session nonce arrives, a peer's pings fail normal envelope
+// validation. Retry only the welcome, never accept old-session gameplay.
+const pendingWelcomes = new WeakMap();
+
+/** @param {any} game @param {string} id @param {Record<string, any>} welcome */
+export function sendSessionWelcome(game, id, welcome) {
+    if (!pendingWelcomes.has(game)) pendingWelcomes.set(game, new Map());
+    const now = Date.now();
+    pendingWelcomes.get(game).set(id, { welcome, retryAt: now + 1500, until: now + 15000 });
+    game.network.sendP2PMessage(id, MessageTypes.NET_WELCOME, welcome);
+}
+
+/** @param {any} game @param {number} now */
+export function retrySessionWelcomes(game, now) {
+    const pending = pendingWelcomes.get(game);
+    if (!pending?.size || !game.isHost || game._disposed) return;
+    const { network } = game;
+    pending.forEach((entry, id) => {
+        if (now > entry.until || entry.welcome.matchNonce !== network.matchNonce
+            || entry.welcome.hostSteamId !== game.localPlayerId
+            || !network.hasNegotiatedProtocol(id)
+            || (!game.players.has(id) && !game.spectators.has(id))) {
+            pending.delete(id);
+        } else if (now >= entry.retryAt) {
+            entry.retryAt = now + 2000;
+            network.sendP2PMessage(id, MessageTypes.NET_WELCOME, entry.welcome);
+        }
+    });
+}
+
 /** @param {any} game */
 function resultStage(game) {
     if (!game.lastMatchResults) return 0;
@@ -66,6 +96,8 @@ export function checkRoundReceipt(game, steamId, receipt) {
     if (seat?.isDisconnected || (!seat && !game.spectators?.has(steamId))) return;
     if (!Number.isSafeInteger(receipt.roundGeneration) || receipt.roundGeneration < 0
         || ![0, 1, 2].includes(receipt.resultStage)) return;
+    // Only a ping in this session can reach the handler.
+    pendingWelcomes.get(game)?.delete(steamId);
     if (receipt.roundGeneration < game.roundGeneration) {
         repairRoundStart(game, steamId);
         return;

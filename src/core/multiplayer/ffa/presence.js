@@ -5,7 +5,7 @@ import { MessageTypes } from '../../network/message-types.js';
 import { peerColor } from '../../network/peer-text.js';
 import { MAX_LOBBY_PLAYERS } from './host-match-config.js';
 import { cancelFfaRoundRestart } from '../ffa-round-policy.js';
-import { checkRoundReceipt, roundReceipt } from './round-delivery.js';
+import { checkRoundReceipt, retrySessionWelcomes, roundReceipt } from './round-delivery.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
 /**
@@ -91,6 +91,7 @@ export function pulseFfaSession(game, now) {
     if (game._disposed || !network) return;
     if (game.isHost) {
         network.broadcastToAll(MessageTypes.NET_HEARTBEAT, { timestamp: now });
+        retrySessionWelcomes(game, now);
         game.hostMigration?.repeatContactReply?.(now);
         noteSilentPeers(game, now);
     } else if (network.hostSteamId && network.sessionProtocolVersion) {

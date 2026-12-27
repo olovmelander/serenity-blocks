@@ -87,7 +87,9 @@ describe('round notices across a temporary link loss', () => {
 });
 
 describe('the first placement after an interrupted start', () => {
-    it.each(['start', 'survivor', 'both'])('repairs a missed %s without resetting anyone else', async (loss) => {
+    it.each([
+        'start', 'survivor', 'both', 'welcome', 'reordered', 'delayed', 'blackout',
+    ])('repairs a missed %s without resetting anyone else', async (loss) => {
         session = await buildSession(vi);
         const { host, wire, peers: [first, second] } = session;
         if (loss === 'survivor') {
@@ -110,9 +112,19 @@ describe('the first placement after an interrupted start', () => {
             await step(vi, wire, 4000);
             wire.restore('P2');
         } else {
+            if (loss === 'blackout') wire.blackhole('P2');
             host.restartFullGame();
-            withhold(MessageTypes.LOBBY_GAME_START);
+            if (['start', 'both'].includes(loss)) withhold(MessageTypes.LOBBY_GAME_START);
+            const held = ['welcome', 'reordered', 'delayed'].includes(loss)
+                ? withhold(MessageTypes.NET_WELCOME) : [];
+            if (loss === 'reordered') wire.pending.push(...held);
             wire.drain();
+            if (loss === 'blackout' || loss === 'delayed') {
+                await step(vi, wire, 1100);
+                wire.restore('P2');
+                wire.pending.push(...held);
+                wire.drain();
+            }
         }
         await driveSessionRecovery(vi, wire, host, second, 8500);
         expect(host.roundGeneration).toBe(2);
@@ -148,5 +160,31 @@ describe('the first placement after an interrupted start', () => {
         expect(second.getLocalPlayer().isAlive).toBe(true);
         expect(second.inputSequence).toBe(1);
         expect(second.getLocalPlayer().gameState.score).toBe(score);
+    });
+
+    it('keeps the active session when an old welcome is sent again after a rematch', async () => {
+        session = await buildSession(vi);
+        const { host, wire, peers: [, second] } = session;
+        host.startMatch(1630);
+        const original = withhold(MessageTypes.NET_WELCOME);
+        wire.pending.unshift(...original);
+        wire.drain();
+        await step(vi, wire, 6000);
+        host.forceEndMatch();
+        wire.drain();
+        host.restartFullGame();
+        wire.drain();
+        await step(vi, wire, 6000);
+        const previous = JSON.parse(original[0].serialized).payload;
+        expect(previous.matchNonce).not.toBe(host.network.matchNonce);
+        expect(wire.count(MessageTypes.NET_WELCOME, (packet) => packet.to === 'P2')).toBe(3);
+
+        // The original transport sequence would be rejected. Use a fresh
+        // envelope so the session check itself has to reject the old data.
+        host.network.sendP2PMessage('P2', MessageTypes.NET_WELCOME, previous);
+        wire.drain();
+        expect(second.network.matchNonce).toBe(host.network.matchNonce);
+        expect(second.roundGeneration).toBe(2);
+        expect(second.loopRunning).toBe(true);
     });
 });

@@ -15,7 +15,7 @@ import {
 } from './join-lifecycle.js';
 import { matchIsOn, welcomeBack } from './presence.js';
 import { retireFfaInputProducer } from '../ffa-input-batching.js';
-import { sendLiveMatchStart } from './round-delivery.js';
+import { sendLiveMatchStart, sendSessionWelcome } from './round-delivery.js';
 import { retireFfaPeerResync } from './resync-input-barrier-adapter.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
@@ -130,6 +130,7 @@ function buildWelcomePayload(game, result, reason, handshakeNonce = null) {
         featureFlags: [],
         matchId: game.network.matchId,
         matchNonce: game.network.matchNonce,
+        roundGeneration: game.roundGeneration,
         hostSteamId: game.network.hostSteamId,
         accepted: result.accepted,
         reason,
@@ -311,6 +312,14 @@ export function registerJoinHandshakeHandlers(game, registry) {
             return;
         }
 
+        const { roundGeneration } = msg.data;
+        // Bootstrap messages can arrive across session boundaries. A fresh
+        // envelope does not give an old welcome permission to roll us back.
+        if (isJoinHandshakeComplete(game.joinState) && game.network.matchNonce
+            && msg.data.matchNonce !== game.network.matchNonce
+            && (!Number.isSafeInteger(roundGeneration)
+                || roundGeneration <= Math.max(game.roundGeneration || 0, game._welcomeRound || 0))) return;
+
         // The host checks the joiner's number; a host that predates the number checks nothing,
         // so the joiner checks the host's too.
         const compatibility = compatibilityRejection(msg.data.matchCompatibility, 'joiner');
@@ -347,6 +356,9 @@ export function registerJoinHandshakeHandlers(game, registry) {
 
         game.network.matchId = msg.data.matchId;
         game.network.matchNonce = msg.data.matchNonce;
+        if (Number.isSafeInteger(roundGeneration)) {
+            game._welcomeRound = Math.max(game._welcomeRound || 0, roundGeneration);
+        }
         game.network.hostSteamId = msg.data.hostSteamId;
         transitionFfaJoinState(game, JOIN_LIFECYCLE_EVENTS.WELCOME_ACCEPTED, {
             hostSteamId: msg.data.hostSteamId,
@@ -367,7 +379,7 @@ export function broadcastSessionWelcome(game, session, reason = 'match_start') {
     const selectedVersion = session.protocolVersion;
     game.network.connectedPeers.forEach((peerInfo, steamId) => {
         if (!game.network.hasNegotiatedProtocol(steamId)) return;
-        game.network.sendP2PMessage(steamId, MessageTypes.NET_WELCOME, {
+        sendSessionWelcome(game, steamId, {
             protocolVersion: selectedVersion,
             selectedVersion,
             minVersion: offer.minVersion,
@@ -377,6 +389,7 @@ export function broadcastSessionWelcome(game, session, reason = 'match_start') {
             featureFlags: [],
             matchId: session.matchId,
             matchNonce: session.matchNonce,
+            roundGeneration: game.roundGeneration,
             hostSteamId: session.hostSteamId,
             accepted: true,
             reason,
