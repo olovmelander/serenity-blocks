@@ -1448,3 +1448,59 @@ Next review gaps between safe resync captures and snapshot publication,
 finish `bash linkwire.sh dm roof 0` / `bash linkwire.sh dn window22 2`,
 then resolve redundant local plate work, interpolation and rendering.
 Only scratch trials pending.
+
+**17:19** Verified local commits through `3852de3`, clean index and
+working tree before logging. All networking below uses the game's real
+sessions on simulated links. No Steam service or desktop GPU measurement.
+
+- P1 `1668ce4` in `ffa/join-syncpoint.js`. Expiring an unrelated input
+  fence can replace the pending queue during a scan. The stale index
+  skipped P2 or dispatched P2's requirement to a spectator after an earlier
+  transfer stalled. Reproduced both in the host integration fixture.
+  Scan by peer ID, validate pending membership and retire by ID after
+  dispatch. Added four cases including synchronous dispatch cleanup in
+  `ffa-resync-input-barrier-integration.test.js`. 516 broader cases then
+  all 16 in that file passed, scoped lint clean and typecheck passed.
+- P1 `3852de3` in `ffa-p2p-game-state.js` and `ffa/join-syncpoint.js`.
+  Broadcasts and the periodic retry missed idle gaps between players'
+  locks. On a playing host with a running legacy loop check queued live
+  fenced requests synchronously after spawn and deferred hard drops.
+  Preserve the entire-room idle check, input barrier, transfer guards,
+  fixed-tick capture boundaries and separate late join flow.
+  Six new checks reproduced missed service. In `online-session-placement`
+  and a separate event trace (3 clients, level 1 seed 1630, P2 locking,
+  P1 waiting, host about to clear two rows), measured PREPARE to COMPLETE
+  240 → 16 ms. For each of queueIds (`1668ce4`) and liveQueue (`3852de3`)
+  use `bash fixture.sh idlerNAME NAME`, copy `edge/idle-fence.test.js` into
+  that kit's soak, run `QA_CPU=3 bash run.sh idle-fence.test.js` there.
+  No pending transfers or barriers afterward. Additional guards in
+  `ffa-join-syncpoint.test.js`. `taskset -c 1,3 node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*resync*,*join*,online-session-placement*,*migration*,*host-loss*,*succession*,*rematch*,online-session-attack-parity,*p2p-packet*}.test.js`
+  passed 529. Typecheck and architecture fitness passed. Scoped lint
+  unchanged at 12 findings. raceLQ passed all 17 attack offsets, 20
+  partitions, 84 V2 migrated outcomes and 17 mixed regressions.
+
+Default network comparison `BRIEF=1 node pairs.cjs dm dn` (`3036ccf`
+and `c177075`, commands above), 8 link seeds × 6 profiles × 3 rounds,
+720/720 results agreed on both. No timer leaks, missed rematches, codec
+errors, send failures or retry exhaustion. Larger packets help specific
+payloads but this mix was close. Frozen ms 925120 → 934304 (+1.0%),
+active ms frozen 853440 → 865088 (+1.36%), median 464 both, p95
+1072 → 1056, p99 1392 → 1328 (−4.6%), max 1808 → 1680 (−7.1%).
+49/144 matches per version had at least a second of continuous pause.
+1762/1772 → 1776/1785 recoveries completed (results can cancel in-flight
+work). Predicted local row / ack differences at cutoff 219/91 → 218/94.
+Inputs adapt after the first changed pause. Never read cutoff predictions
+as the final displayed boards or infer a population effect from one mix.
+
+`QA_CPU=1 bash edge/live.sh idleA queueIds` and similarly idleB liveQueue,
+`node edge/live-stats.cjs idleA idleB`. Link 22671, cases 4 and 7,
+six simulated matches each. Wire and timing traces byte-identical to
+unprobed dn and do respectively. All 36 views agreed per version. Node
+thread CPU including probe overhead, whole successful drains median/p95
+1011/1464 → 976/1296 µs (102 → 89), 2 over 2.5 ms each including a 61 ms
+baseline outlier. New lock checks without send 5/15 µs (81), with send
+997/2313 µs (44), max 2762 µs. Wall p95 all sends 2494 → 2887 µs with
+other tests running. Small samples and scheduler noise, no speedup claim.
+
+Next verify opponent rotation kicks and successive same-type pieces.
+The full do and two additional V2 link sweeps are still running in scratch.
