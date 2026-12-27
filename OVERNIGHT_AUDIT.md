@@ -1957,3 +1957,22 @@ d3345f3). Duplicate prepare, cancellation, 100 repeats, throwing
 renderer, expiry and rotation covered. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js tests/unit/online-input-hooks.test.js`
 1,283 passed. tsc passed, scoped lint unchanged. Next prevent
 loss of settings on early quit and independent control remaps.
+
+**06:29** Verified `6e81ede`. P1. `taskset -c 0 node ../scratch/review-save2/settings.mjs "$PWD"`
+confirmed music volume 0.2 and Right L reverted to 0.4 and Right
+arrow after quitting before deferred registration on both new and
+existing profiles. SettingsManager kept these edits only in memory.
+Persist explicit shared preferences in their local profile write,
+using the same list as Steam export. Recover them even after delayed
+profile access. Clear only the confirmed key revisions on the exact
+saved profile, leaving debounced edits and another window's writes
+alone. Metadata stays off Cloud and out of the live settings API.
+Five red tests on the prior code via `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/settings-persistence-lifecycle tests/unit/steam-cloud-settings-coalescing tests/unit/steam-cloud-first-read -t 'recovers changes after|retains newer slider'`.
+During implementation a missing acknowledgment list caused twelve
+failures, then four new fixtures exposed an extra device-only breathing
+field supplied on load. Corrected the list and supplied that field
+in the fixtures to compare all keys. `taskset -c 0 npx vitest run tests/unit/settings- tests/unit/steam-cloud- tests/unit/controller- tests/unit/keyboard- tests/unit/gamepad- tests/unit/desktop- tests/unit/packaged- tests/unit/*binding* --maxWorkers=1 tests/unit/steam-guest- tests/unit/steam-record- tests/unit/volcanic-fire-rename-migration` 484 passed,
+no new scoped lint issues. The restart probes preserve 0.2 and L on
+both copies with disposable Map profiles and simulated Steam IPC.
+Independent actions in a binding map still overwrite one another.
+Next resolve those merges and test the 800 ms resync delay boundary.

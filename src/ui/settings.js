@@ -7,6 +7,7 @@
  */
 
 import { DEFAULT_SETTINGS, GAME_MODES, resolveSoundSet } from '../core/constants.js';
+import { sharedPreference } from '../core/cloud-preferences.js';
 import { CONTROLLER_LAYOUT_VERSION, migrateSerenityPadLayout } from '../core/controller-layout.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
 import { normalizeCursorSettings } from './components/custom-cursor.js';
@@ -429,7 +430,7 @@ export class SettingsManager {
         this.dirtyKeys = new Set();
         this.saveTimer = null;
         this.lastSavedJSON = null;
-        this.startupEdits = new Set();
+        this.pendingPreferences = {};
         this.normalizedBindings = Object.fromEntries(
             Object.entries(BINDING_SANITIZERS).map(([key, sanitize]) => {
                 this.settings[key] = sanitize(this.settings[key]);
@@ -444,15 +445,36 @@ export class SettingsManager {
 
     /** Steam Cloud subscribes after the settings screen can already save. */
     takeStartupEdits() {
-        const keys = this.startupEdits ? [...this.startupEdits] : [];
-        this.startupEdits = null;
-        return keys;
+        return Object.keys(this.pendingPreferences);
     }
 
-    /**
-     * Gets current settings
-     * @returns {Object} Current settings
-     */
+    // Cloud starts after the menus become usable. Keep unacknowledged
+    // changes in the same write as their values, even on a first launch.
+    _profileJSON(settings, pending) {
+        const profile = Object.keys(pending).length ? { ...settings, _pendingPreferences: pending } : settings;
+        return JSON.stringify(profile);
+    }
+
+    acknowledgePreferenceEdits(keys) {
+        if (!keys.some((key) => Object.hasOwn(this.pendingPreferences, key))) return;
+        try {
+            // Another window might have saved, or a slider may still be
+            // debouncing. Only edit metadata on our last durable snapshot.
+            if (localStorage.getItem(this.STORAGE_KEY) !== this.lastSavedJSON) return;
+            const saved = JSON.parse(this.lastSavedJSON);
+            delete saved._pendingPreferences;
+            const pending = { ...this.pendingPreferences };
+            keys.forEach((key) => { delete pending[key]; });
+            const json = this._profileJSON(saved, pending);
+            localStorage.setItem(this.STORAGE_KEY, json);
+            this.lastSavedJSON = json;
+            this.pendingPreferences = pending;
+        } catch (error) {
+            console.warn('Failed to acknowledge saved preferences:', error);
+        }
+    }
+
+    /** @returns {Object} Current settings */
     get() {
         return this.settings;
     }
@@ -537,18 +559,20 @@ export class SettingsManager {
         }
         try {
             if (!this.ensureStorageReady()) return false;
-            const json = JSON.stringify(this.settings);
+            const dirtyKeys = Object.keys(this.getChanges(this.lastSavedSettings, this.settings));
+            const pending = { ...this.pendingPreferences };
+            if (emitEvent) dirtyKeys.filter(sharedPreference).forEach((key) => { pending[key] = true; });
+            const json = this._profileJSON(this.settings, pending);
             if (json === this.lastSavedJSON) {
                 this.dirtyKeys.clear();
                 return false;
             }
-            const dirtyKeys = Object.keys(this.getChanges(this.lastSavedSettings, this.settings));
             localStorage.setItem(this.STORAGE_KEY, json);
+            this.pendingPreferences = pending;
             this.lastSavedJSON = json;
             this.lastSavedSettings = snapshotSettings(this.settings);
             this.dirtyKeys.clear();
             if (emitEvent) {
-                if (this.startupEdits) dirtyKeys.forEach((key) => this.startupEdits.add(key));
                 eventBus.emit(EVENTS.SETTINGS_CHANGED, {
                     settings: { ...this.settings },
                     dirtyKeys,
@@ -602,6 +626,12 @@ export class SettingsManager {
                     || loaded.schemaVersion > 1 || loaded.controllerLayoutVersion > CONTROLLER_LAYOUT_VERSION) {
                     throw new Error('Invalid or newer settings profile');
                 }
+                const pendingPreferences = Object.fromEntries(
+                    Object.entries(loaded._pendingPreferences || {}).filter(([key, value]) => (
+                        sharedPreference(key) && value === true
+                    )),
+                );
+                delete loaded._pendingPreferences;
                 const loadedKeyBindings = loaded.keyBindings || {};
                 const loadedP2KeyBindings = loaded.player2KeyBindings || {};
                 const loadedSerenityKeyBindings = loaded.serenityKeyBindings || {};
@@ -674,6 +704,7 @@ export class SettingsManager {
                 this.didLoadFromStorage = true;
                 this.storageReadBlocked = false;
                 this.lastSavedJSON = saved;
+                this.pendingPreferences = pendingPreferences;
                 this.lastSavedSettings = { ...loaded };
                 this.normalizedBindings = Object.fromEntries(
                     Object.keys(BINDING_SANITIZERS).map((key) => [key, this.settings[key]]),

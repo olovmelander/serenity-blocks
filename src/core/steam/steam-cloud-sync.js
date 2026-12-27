@@ -1,3 +1,4 @@
+import { CLOUD_KEYBIND_KEYS, CLOUD_SETTINGS_KEYS } from '../cloud-preferences.js';
 import steamService from './steam-service.js';
 import { legacyAwards, supportedRecordMetadata, validRun } from '../progression/record-book.js';
 import { CloudRecordGenerations, protectedFile } from './cloud-record-generations.js';
@@ -31,41 +32,6 @@ const cloudWallClock = () => Date.now();
 const validStillfallSave = (data) => data?.version === 1
     && (data.schemaVersion === undefined || data.schemaVersion === 1)
     && Array.isArray(data.solved) && data.solved.every((id) => typeof id === 'string' && id.length < 100);
-
-const CLOUD_SETTINGS_KEYS = [
-    'gameMode',
-    'dasDelay',
-    'dasInterval',
-    'musicTrack',
-    'soundSet',
-    'musicVolume',
-    'sfxVolume',
-    'backgroundMode',
-    'backgroundTheme',
-    'themeLinkedMode',
-    'themeLinkedSfx',
-    'autoThemeChange',
-    'randomThemeInterval',
-    'reducedMotion',
-    'reduceFlashing',
-    'pieceLockRipple',
-    'pieceLockRippleColor',
-    'comboPopupEffect',
-    'lineClearEffects',
-    'backgroundComboEffects',
-    'themeBasedTetrominos',
-    'controlScheme',
-];
-
-const CLOUD_KEYBIND_KEYS = [
-    'keyBindings',
-    'player2KeyBindings',
-    'gamepadBindings', 'player2GamepadBindings', 'player3GamepadBindings', 'player4GamepadBindings',
-    'serenityKeyBindings',
-    'serenityGamepadBindings',
-    // Which pad layout serenityGamepadBindings is in (core/controller-layout.js).
-    'controllerLayoutVersion',
-];
 
 // The unlocks, Odyssey, score and stats uploads first merge the remote copy, so a
 // write can never erase what another device added. These two are uploaded whole:
@@ -706,6 +672,10 @@ export class SteamCloudSyncManager {
         if (this.backgroundSyncStopped || !this.settingsManager) return;
         // Defer both adoption and publication while the local profile is unreadable.
         if (!this._loadPending() || this.settingsManager.ensureStorageReady?.() === false) return;
+        // The profile may have become readable only after event registration.
+        const recovered = this.settingsManager.takeStartupEdits?.() || [];
+        const fields = fileName === CLOUD_FILES.SETTINGS ? CLOUD_SETTINGS_KEYS : CLOUD_KEYBIND_KEYS;
+        this._noteLocalEdits(fileName, recovered.filter((key) => !this.localEdits.get(fileName)?.has(key)), fields);
         const response = await steamService.cloudRead(fileName);
         if (this.backgroundSyncStopped) return;
         const absent = response?.data == null && !cloudEntry
@@ -817,12 +787,15 @@ export class SteamCloudSyncManager {
         const edits = this.localEdits.get(fileName);
         if (!edits) return;
         const revisions = this.localEditRevisions.get(fileName);
+        const acknowledged = [];
         // An older snapshot cannot acknowledge a subsequent edit to the same key.
         sentEdits.forEach((revision, key) => {
             if (revisions?.get(key) !== revision) return;
             edits.delete(key);
             revisions?.delete(key);
+            acknowledged.push(key);
         });
+        this.settingsManager?.acknowledgePreferenceEdits?.(acknowledged);
         if (edits.size === 0) {
             this.localEdits.delete(fileName);
             this.localEditRevisions.delete(fileName);

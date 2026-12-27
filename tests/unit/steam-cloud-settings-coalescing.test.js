@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STEAM_STORAGE_KEYS } from '../../src/core/steam/steam-config.js';
 import { SteamCloudSyncManager } from '../../src/core/steam/steam-cloud-sync.js';
 import { eventBus, EVENTS } from '../../src/events/event-bus.js';
 import { SettingsManager } from '../../src/ui/settings.js';
@@ -134,6 +135,102 @@ describe('settings saved while Steam Cloud starts', () => {
         });
         manager.dispose();
         settings.dispose();
+    });
+
+    function startPreferences(settings) {
+        const manager = new SteamCloudSyncManager({ settingsManager: settings });
+        managers.push(manager);
+        manager.initialize();
+        return manager;
+    }
+
+    it.each([
+        'fresh profile', 'existing profile', 'ledger write fails', 'profile read delayed',
+    ])('recovers changes after quitting before Cloud can record them (%s)', async (kind) => {
+        const first = new SettingsManager();
+        if (kind !== 'fresh profile') first.save({ emitEvent: false });
+        const write = localStorage.setItem.getMockImplementation();
+        const early = kind === 'ledger write fails' ? startPreferences(first) : null;
+        if (early) {
+            localStorage.setItem.mockImplementation((key, value) => {
+                if (key === STEAM_STORAGE_KEYS.CLOUD_PENDING) throw new Error('unavailable');
+                write(key, value);
+            });
+        }
+        // The loader also supplies this device-only field when absent.
+        first.update({ breathingTechnique: 'coherence', musicVolume: 0.2, keyBindings: { moveRight: 'l' } });
+        expect(first.save()).toBe(true);
+        first.dispose();
+        early?.dispose();
+        localStorage.setItem.mockImplementation(write);
+
+        const second = new SettingsManager();
+        if (kind === 'profile read delayed') {
+            vi.spyOn(localStorage, 'getItem').mockImplementationOnce(() => { throw new Error('busy'); });
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+        }
+        second.load();
+        const manager = startPreferences(second);
+        const cloud = {
+            'settings.json': { settings: { musicVolume: 0.4, reduceFlashing: true } },
+            'keybinds.json': { keyBindings: { moveRight: 'ArrowRight' } },
+        };
+        steam.cloudRead.mockImplementation(async (name) => ({ supported: true, data: JSON.stringify(cloud[name]) }));
+        await manager._syncFile('settings.json', { files: {} });
+        await manager._syncFile('keybinds.json', { files: {} });
+        const expected = { musicVolume: 0.2, reduceFlashing: true, keyBindings: { moveRight: 'l' } };
+        expect(second.get()).toMatchObject(expected);
+        expect(Object.keys(second.get())).toEqual(Object.keys(first.get()));
+        expect(second.get()).not.toHaveProperty('_pendingPreferences');
+        expect(JSON.parse(settingsWrites()[0][1]).settings).not.toHaveProperty('_pendingPreferences');
+        expect(JSON.parse(settingsWrites()[0][1]).settings).toMatchObject({ musicVolume: 0.2, reduceFlashing: true });
+        const keys = steam.cloudWrite.mock.calls.find(([name]) => name === 'keybinds.json');
+        expect(JSON.parse(keys[1]).keyBindings.moveRight).toBe('l');
+        manager.dispose();
+        second.dispose();
+
+        const third = new SettingsManager();
+        third.load();
+        expect(third.get()).toMatchObject(expected);
+        const restarted = startPreferences(third);
+        expect(restarted.pendingUploads.size).toBe(0);
+        restarted.dispose();
+    });
+
+    it('keeps later edits across an older acknowledgment without persisting a live slider', async () => {
+        const first = new SettingsManager();
+        first.update({ musicVolume: 0.2, sfxVolume: 0.3 });
+        first.save();
+        const manager = startPreferences(first);
+        markCloudRead(manager);
+        steam.cloudWrite.mockImplementationOnce(async () => {
+            first.update({ musicVolume: 0.6 });
+            first.save();
+            first.update({ sfxVolume: 0.9 });
+            return { supported: true, success: true };
+        });
+        await manager._flushPendingUploads();
+        manager.dispose();
+        const restarted = new SettingsManager();
+        restarted.load();
+        expect(restarted.get()).toMatchObject({ musicVolume: 0.6, sfxVolume: 0.3 });
+        expect(restarted.takeStartupEdits()).toEqual(['musicVolume']);
+    });
+
+    it('never acknowledges into a newer local profile from a different window', async () => {
+        const first = new SettingsManager();
+        first.update({ musicVolume: 0.2 });
+        first.save();
+        const manager = startPreferences(first);
+        markCloudRead(manager);
+        const newer = JSON.stringify({ schemaVersion: 12, musicVolume: 0.6 });
+        steam.cloudWrite.mockImplementationOnce(async () => {
+            localStorage.setItem(first.STORAGE_KEY, newer);
+            return { supported: true, success: true };
+        });
+        await manager.flushPendingUploads();
+        expect(localStorage.getItem(first.STORAGE_KEY)).toBe(newer);
+        manager.dispose();
     });
 
     it('saves a first direct binding mutation separately and does not replay acknowledged edits', async () => {
