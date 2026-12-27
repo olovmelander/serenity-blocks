@@ -65,3 +65,37 @@ with `bash link-game.sh /path/to/control`.
 
 Next prove when an inserted attack can be verified without a queue snapshot,
 preserving the exact recovery path on ambiguity. No source changes yet.
+
+**12:22** Verified `14988e5`, `34cca5b` and `301f283`. P1 responsive play.
+A reliable attack can arrive after the owner deals but before the next
+snapshot. The host can already have consumed the queue. In
+`ffa-attack-router`, `ffa-p2p-game-state` and `ffa/late-garbage` send
+bounded optional masks, retain a one-piece witness and verify the host
+grid on a detached board before applying it. No delivery from a notice.
+Keep full recovery for missing, stale or ambiguous evidence. Verify
+contiguous unacknowledged taps and rotations with the engine on a copy
+before accepting an otherwise identical lift. Preserve history and pose.
+Updated the compatibility source pin, no wire requirement change.
+
+- `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-session-attack-parity,ffa-garbage-recovery,ffa-peer-board-agreement,online-garbage-event-bridge,match-compatibility}.test.js`
+  reproduced the misses before each fix, then 72/72 and 78/78.
+  Scoped ESLint no errors, `npm run typecheck` passed. Broad
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-*,ffa*,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes,*peer-liveness*,*round*,*versus*,*multiplayer*,network*,host-migration*,*result-*}.test.js`
+  2,211/2,211 and 2,217/2,217 respectively.
+- Scratch `bash fixture.sh race3 taps && QA_CPU=2 bash race.sh race3`
+  passed 17 shifts, 51/51 moves as before, two during recovery → zero.
+  From its soak directory with `export QA_CPU=2`, `bash partition.sh game`,
+  `V2=1 bash run.sh epoch.test.js`, `bash red.sh` all passed (20, 84, 17).
+- Repeated the 42-match baseline against both commits with
+  `python3 instrument.py timed3 && (cd timed3/soak && QA_CPU=0 bash run.sh instrument.test.js && node end-summary.cjs timed3 && node summarize.mjs) && node aggregate.cjs timed3`.
+  Freeze time 182,960 → 174,624 → 149,024 player-ms (−18.5% overall),
+  falling-piece time 168,512 → 160,992 → 138,240 ms.
+  Counts 418 → 377 → 324, p95 976 → 1,040 → 944 ms.
+  Longest 1,616 → 1,984 ms overall. Seven → eight matches at ≥1 s.
+  All 186 result views agree. Local predicted grids/acks at cutoff differ
+  in 41/22 cases vs 26/17 originally. Distinguish from the host frames used
+  for display. Identical seeds and schedules, bots adapt to board changes.
+  These observations alone cannot establish tail improvements.
+
+Next compare eight additional link seeds in parallel and isolate the
+remaining recovery and placement causes. No outstanding checkout edits.
