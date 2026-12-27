@@ -8,7 +8,10 @@ import { disposeOnlineBoard, showSpectatorBoard } from '../../src/rendering/phas
 
 vi.mock('phaser', () => ({
     default: {
-        Game: vi.fn(), WEBGL: 2, Scale: { NONE: 1, NO_CENTER: 0 },
+        Game: vi.fn(),
+        WEBGL: 2,
+        Scale: { NONE: 1, NO_CENTER: 0 },
+        BlendModes: { NORMAL: 0, ADD: 1 },
     },
 }));
 vi.mock('../../src/rendering/phaser/board-juice.js', () => ({ BoardJuice: vi.fn() }));
@@ -69,6 +72,8 @@ describe('online board renderer lifetime', () => {
         });
         function Game(config) {
             game = gameDouble(config, started);
+            const { events } = game;
+            if (started) queueMicrotask(() => events.emit('postrender', {}));
             return game;
         }
         Phaser.Game.mockClear().mockImplementation(Game);
@@ -142,12 +147,37 @@ describe('online board renderer lifetime', () => {
         expect(mode.showLobbyBrowser).not.toHaveBeenCalled();
         game.events.emit('ready');
         game.isRunning = true;
+        await Promise.resolve();
+        expect(mode.showLobbyBrowser).not.toHaveBeenCalled();
+        expect(game.loop.running).toBe(true);
+        game.events.emit('postrender', {});
         await activation;
+        expect(game.events.listenerCount('postrender')).toBe(0);
+        expect(game.scene.remove).toHaveBeenCalledExactlyOnceWith(game.config.scene.key);
         expect(mode.showLobbyBrowser).toHaveBeenCalledOnce();
         expect(game.loop.running).toBe(false);
         await mode.onDeactivate();
         expect(game.destroy).toHaveBeenCalledExactlyOnceWith(true);
         expect(game.loop.running).toBe(true);
+    });
+
+    it('primes the board and effect programs without loading any player state', async () => {
+        await mode.onActivate();
+        const addColorMatrix = vi.fn();
+        const setBlendMode = vi.fn();
+        const image = vi.fn(() => ({ setDisplaySize: () => ({ setBlendMode }) }));
+        const fillRect = vi.fn();
+        const graphics = vi.fn(() => ({ fillStyle: () => ({ fillRect }) }));
+        game.config.scene.create.call({
+            add: { graphics, image },
+            cameras: { main: { filters: { internal: { addColorMatrix } } } },
+        });
+        expect(fillRect).toHaveBeenCalledOnce();
+        expect(image).toHaveBeenCalledTimes(6);
+        expect(new Set(image.mock.calls.map((args) => args[2])).size).toBe(3);
+        expect(setBlendMode.mock.calls.map(([blend]) => blend)).toEqual([0, 1, 1, 0, 0, 0]);
+        expect(addColorMatrix).toHaveBeenCalledOnce();
+        expect(mode.mainBoardScene).toBeNull();
     });
 
     it('lets spectators through after a failed boot and retries when a board is needed', async () => {
@@ -162,6 +192,7 @@ describe('online board renderer lifetime', () => {
             const failed = game;
             expect(failed.destroy).toHaveBeenCalledExactlyOnceWith(true);
             expect(failed.events.listenerCount('ready')).toBe(0);
+            expect(failed.events.listenerCount('postrender')).toBe(0);
             started = true;
             const stage = {};
             mode._matchStage = stage;
@@ -184,12 +215,14 @@ describe('online board renderer lifetime', () => {
         await mode.onDeactivate();
         await activation;
         expect(old.events.listenerCount('ready')).toBe(0);
+        expect(old.events.listenerCount('postrender')).toBe(0);
         expect(old.destroy).toHaveBeenCalledExactlyOnceWith(true);
         expect(mode.showLobbyBrowser).not.toHaveBeenCalled();
         started = true;
         await mode.onActivate();
         await play();
         old.events.emit('ready');
+        old.events.emit('postrender', {});
         expect(mode.mainPhaserGame).not.toBe(old);
         expect(game.loop.running).toBe(true);
         expect(mode.showLobbyBrowser).toHaveBeenCalledOnce();

@@ -28,21 +28,46 @@ function boardGame(mode, container, scene) {
     });
 }
 
-function waitForBoot(game, owner) {
-    if (game.isRunning) return Promise.resolve();
+function waitForBoot(game, owner, event = 'ready') {
+    if (event === 'ready' && game.isRunning) return Promise.resolve();
     return new Promise((resolve, reject) => {
         let timeout;
-        function ready(error) {
+        function cleanup() {
             clearTimeout(timeout);
-            game.events.off('ready', ready);
+            game.events.off(event, owner.cancel);
             owner.cancel = null;
-            if (error) reject(error);
-            else resolve();
         }
-        timeout = setTimeout(() => ready(new Error('Online board renderer did not start')), 10000);
-        owner.cancel = ready;
-        game.events.once('ready', ready);
+        owner.cancel = () => {
+            cleanup();
+            resolve();
+        };
+        timeout = setTimeout(() => {
+            cleanup();
+            reject(new Error('Online board renderer did not start'));
+        }, 10000);
+        game.events.once(event, owner.cancel);
     });
+}
+
+// Phaser links shaders on first draw, even when the game is already ready.
+// Exercise the same flat graphics, sprite batches and game-over colour filter
+// as the board, in one hidden frame before any peers are waiting for us.
+function warmupScene() {
+    return {
+        key: 'OnlineBoardWarmup',
+        create() {
+            this.add.graphics().fillStyle(0xffffff).fillRect(0, 0, 1, 1);
+            // Switching blend mode separates batches. Phaser specializes the
+            // program for each texture count. All three textures are built in.
+            const batch = (blend, textures) => {
+                for (const key of textures) this.add.image(1, 1, key).setDisplaySize(1, 1).setBlendMode(blend);
+            };
+            batch(Phaser.BlendModes.NORMAL, ['__WHITE']);
+            batch(Phaser.BlendModes.ADD, ['__WHITE', '__DEFAULT']);
+            batch(Phaser.BlendModes.NORMAL, ['__WHITE', '__DEFAULT', '__MISSING']);
+            this.cameras.main.filters?.internal?.addColorMatrix?.();
+        },
+    };
 }
 
 export function releaseOnlineRenderer(mode) {
@@ -61,12 +86,14 @@ export async function prepareOnlineRenderer(mode) {
     const container = document.getElementById('online-main-board');
     if (!container) return;
     try {
-        const renderer = { game: boardGame(mode, container, []) };
+        const scene = warmupScene();
+        const renderer = { game: boardGame(mode, container, scene) };
         renderers.set(mode, renderer);
         const { game } = renderer;
-        await waitForBoot(game, renderer);
+        await waitForBoot(game, renderer, 'postrender');
         if (renderers.get(mode) !== renderer) return;
         game.loop.sleep();
+        game.scene.remove(scene.key);
         game.canvas.remove();
     } catch (error) {
         releaseOnlineRenderer(mode);
