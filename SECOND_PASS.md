@@ -2658,3 +2658,67 @@ the upstream. Both earlier fixed deadlines stand. Later fixes stay local.
   peer left before the host received HELLO. The host later released the
   seat. Testing script-only readiness waits, validation, seeds and peer
   resync timing. Finish the browser and test checks before integration.
+
+**27 December 2026, 22:45 CET.** Follow-up on the same local task branch.
+The GitHub backup remains 8293d8b. Each checkpoint was inspected before the
+commit and verified with git log -1 --oneline and git status --short.
+
+- d5261ca saved the push verification and pending trials. The 22:08:09 run
+  ended at 22:29:53 with exit 0. Uninterrupted on the pushed game sources
+  and tests, 1,714 files, 33,124 passed, three skipped, 1,302.04 s.
+- 4ba5ac6 (P1) fixes four observed lobby failures. A Ready pressed before
+  WELCOME was discarded, a stale roster could undo the last press in a
+  duel, and a joining player or spectator saw already-ready seats as idle.
+  Hold a single intent for that handshake, echo accepted changes in duels,
+  and honor readiness on the first roster. Undo, duplicate acceptance and
+  retry covered. Six new tests. The changed two-peer trace now expects the
+  extra reliable acknowledgment. No wire format change. Candidate and
+  integrated files byte-matched. 339/339 focused, 2,514/2,514 in the
+  report's 160-file multiplayer command. No warnings or errors across
+  the five changed files with inline ESLint configuration disabled.
+- 5f3204a (P2) replaces the fixed wait in scripts/mp-soak.mjs with real
+  lobby and play conditions. Validates the seed, client count, render
+  progress, board traces and uncaught exceptions. Reports durations for
+  completed, cancelled and outstanding input freezes separately. Replayed
+  two real recordings with --report. Incomplete fixture now exits 1.
+  12/12 Vitest checks and strict scoped ESLint passed. See the report
+  for the browser commands and the software graphics limitation.
+- 48 mixed-version matches against the pushed sources, 32 rematches,
+  both host directions and protocols. 192/192 player results, 312/312
+  transfers, zero remaining timers, send or decoder errors. For each
+  host direction, 18 row and 14 acknowledgment differences at cutoff.
+  In the QA extraction against 32c683b run bash cross.sh lobbyNew current
+  P1,P3 0 and bash cross.sh lobbyOld current H0,P2 0.
+- QA_CPU=0 bash smoke.sh localChecks again passed 17/20/84/17 cases
+  across the four groups. bash wire.sh localSweep current 0 and
+  node phase-cost.cjs localSweep matched the pushed run, 186/186 results,
+  290/290 transfers, same 274 pauses, 41 row and 21 acknowledgment
+  differences. bash eyes.sh localDeciding current localSweep 0 in progress.
+- a551954 uses the repository --update scripts for ts-ratchet-check and
+  architecture-fitness-check. All 2,943 tracked src paths present. 247
+  checked files (was 218), eight lower limits. Both checks passed again.
+  Typecheck, boundary scan of 2,670 modules, IP and release gates passed.
+  b871d39 reduced the allowed ESLint count using lint-ratchet-check.mjs
+  --update. npm run lint:ci confirmed 286 errors, 2,796 warnings, no
+  fatal errors. The isolated desktop copy with linked dependencies gave
+  289 errors. Used the repeated checkout result. No ESLint rule changes.
+- The 22:33:03 run on the game and tests at 5f3204a uses CPU 1,3,4
+  with npm test -- --maxWorkers=3 --no-cache --reporter=verbose. One
+  intermittent failure so far, missing requestAnimationFrame in r187
+  compute compilation. A forced 16 ms node build reproduces it. A timer
+  substitute interfered with the timeout test. The browser scheduler
+  substitute passed all 16 tests eight times, plus 30 passed and two
+  conditional skips in the related set. Tests only, in scratch desktop.
+- The unsigned Linux executable reproduced a missing WebGL context,
+  a misleading viewport null error and an ineffective generic Restart
+  suggestion. GL=none reproduced with --disable-webgl. Software ANGLE
+  reached both drops with a frozen paused board after a Forest timeout.
+  First runs had Xvfb temporary directory cleanup errors. Isolated the
+  Xauthority path. Two failing startup tests now pass in scratch, 374/374
+  focused tests after removing unmatched shell globs, typecheck clean,
+  no new scoped lint diagnostics. Rebuilding the candidate in desktop.
+- Next keep game and test files unchanged through completion of final.log.
+  Verify both candidate patches, integrate separately, repeat all tests,
+  review the deciding frames and the packaged startup with and without
+  WebGL. Scratch at /workspace/scratch/sb-postpush-8293d8b, including
+  packaged-smoke.cjs and packed-run.sh. Keep follow-ups local.
