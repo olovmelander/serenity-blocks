@@ -1299,7 +1299,14 @@ export class SoundManager {
         const previousTrack = this.musicTrack;
         const didSelectionChange = previousTrack !== trackName;
         const hasPendingSameRequest = this.pendingTrackKey === trackName;
-        const isAlreadyAudible = this.isTrackActuallyPlaying(trackName);
+        const shouldPlay = options.play !== false && !this.isMuted;
+        // Selecting the audible track again needs no play(), but still
+        // supersedes a queued switch or fade away from that track.
+        if (this.pendingTrackKey && !hasPendingSameRequest
+            && (!shouldPlay || this.isTrackActuallyPlaying(trackName))) {
+            this.invalidatePendingMusicRequest();
+            this.setAudioElementVolume(this.getMusicVolume());
+        }
 
         this.pendingThemeLinkedTrack = null;
         this.musicTrack = trackName;
@@ -1318,7 +1325,7 @@ export class SoundManager {
         const dropdown = document.getElementById('music-track');
         if (dropdown) dropdown.value = trackName;
 
-        if (options.play !== false && !this.isMuted && !isAlreadyAudible && !hasPendingSameRequest) {
+        if (shouldPlay && !hasPendingSameRequest && !this.isTrackActuallyPlaying(trackName)) {
             this.startBackgroundMusic({
                 trackKey: trackName,
                 reason: options.reason || 'set-track',

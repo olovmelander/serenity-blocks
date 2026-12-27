@@ -78,6 +78,41 @@ describe('music playback readiness without waiting for fade completion', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it.each(['queued', 'fading', 'element', 'silent'])(
+        'cancels the obsolete switch when the latest selection needs no new playback (%s)',
+        async (phase) => {
+            vi.stubGlobal('document', { getElementById: () => null });
+            const manager = createManager();
+            if (phase === 'element') {
+                manager.musicGainWired = false;
+                vi.stubGlobal('requestAnimationFrame', (fn) => setTimeout(() => fn(performance.now()), 16));
+                vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+            }
+            manager.setMusicVolume(0.6);
+            manager.audioElement.currentTime = 28;
+            expect(manager.setTrack('BloodMoon')).toBe(true);
+            const readiness = manager.ensureTrackPlaybackSynced({ waitForFade: false });
+            if (phase !== 'queued') {
+                await vi.advanceTimersByTimeAsync(128);
+                expect(manager.volumeFadeFrame).not.toBeNull();
+                if (phase === 'element') expect(manager.audioElement.volume).toBeLessThan(0.6);
+                else manager.musicGainNode.gain.value = 0.45;
+            }
+            const name = phase === 'silent' ? 'Aurora' : 'EchoesOfTheSoul';
+            expect(manager.setTrack(name, { play: phase !== 'silent' })).toBe(true);
+            await vi.advanceTimersByTimeAsync(5000);
+            await Promise.all([readiness, manager.trackSwitchPromise]);
+            expect(manager.musicTrack).toBe(name);
+            expect(manager.getActualTrackKey()).toBe('EchoesOfTheSoul');
+            expect(manager.audioElement.play).not.toHaveBeenCalled();
+            expect(manager.audioElement.currentTime).toBe(28);
+            expect(manager._getCurrentMusicVolume()).toBeCloseTo(0.6);
+            expect(manager.pendingTrackKey).toBeNull();
+            expect(manager.volumeFadeFrame).toBeNull();
+            expect(vi.getTimerCount()).toBe(0);
+        },
+    );
+
     it('allows readiness at playback while retaining the complete fade for default callers', async () => {
         const manager = createManager();
         manager.musicTrack = 'BloodMoon';

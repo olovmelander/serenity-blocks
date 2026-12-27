@@ -2248,3 +2248,17 @@ dead player began 131 ms before results. The host retired it at
 results, the peer applied both chunks and the ACK arrived after
 teardown. No leaked barrier. Next freeze this revision, run the
 suite and session matrix, then verify audio transitions.
+
+**07:16** Verified `1fa7b50`. Detached full rerun v29
+started at 07:14 (`(cd ../scratch/v29 && VITE_CACHE_DIR=/workspace/scratch/cache-v29-test taskset -c 2,3 npm test -- --maxWorkers=2)`).
+P2 music selection. `taskset -c 0 node ../scratch/audio-review/switch.mjs "$PWD"`
+in a media stub, immediately and during fade, returning A→B→A
+left B playing with A selected. The skip for already audible tracks
+left the queued switch alive. Invalidate the obsolete request and
+restore the active volume, keeping the playback position. Four
+new failures under `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/sound-manager-playback-readiness.test.js tests/unit/sound-manager-{performance-lifecycle,failed-load-retry,music-collection,device-change}.test.js`, now `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/{sound*,music*,*audio*,*music*,*mode-manager*,serenity-hub*,odyssey-chapter-music-follow,odyssey-music-context}.test.js`
+306 passed including Web Audio, element fallback and silent
+selection. Both stub cases keep A with zero new play() calls.
+No added lint issues. Next run v29 session matrix and verify gain
+continuity, late track endings and rest. Separate read-only check
+of quota and cloud recovery underway.
