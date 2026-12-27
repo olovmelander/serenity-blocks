@@ -2129,14 +2129,20 @@ export class OpponentWatchManager {
     _renderMiniBoard(ctx, grid, currentPiece, blind) {
         if (!ctx || !grid) return;
 
-        // Dynamically get the parent frame's actual dimensions or the element's client dimensions
-        // This ensures the internal canvas resolution exactly matches the CSS display resolution
+        // The online field sets these exact CSS dimensions in _handleResize.
+        // Reading each tile's bounds here can force layout after a HUD write and
+        // includes transient transforms such as a shake. Spotlight sizes separately.
         const canvas = ctx.canvas;
-        const rect = canvas.getBoundingClientRect();
-
-        // Only resize if the dimensions have actually changed to avoid expensive DOM operations
-        const displayWidth = Math.floor(rect.width) || parseFloat(getComputedStyle(canvas).getPropertyValue('--mini-canvas-width-px')) || 80;
-        const displayHeight = Math.floor(rect.height) || parseFloat(getComputedStyle(canvas).getPropertyValue('--mini-canvas-height-px')) || 160;
+        const block = ctx === this.spotlightCtx ? 0 : (this._fieldLayout?.block || 0);
+        let displayWidth = block * 10;
+        let displayHeight = block * 20;
+        if (!block) {
+            const rect = canvas.getBoundingClientRect();
+            displayWidth = Math.floor(rect.width)
+                || parseFloat(getComputedStyle(canvas).getPropertyValue('--mini-canvas-width-px')) || 80;
+            displayHeight = Math.floor(rect.height)
+                || parseFloat(getComputedStyle(canvas).getPropertyValue('--mini-canvas-height-px')) || 160;
+        }
 
         if (canvas.width !== displayWidth || canvas.height !== displayHeight) {
             canvas.width = displayWidth;

@@ -1063,3 +1063,18 @@ one exploratory batch of median thread CPU µs/update ignoring run zero,
 400 Hz 140.8 → 130.8 → 130.0. Idle 400 Hz 34.2 → 24.1 → 21.7.
 Coarse CPU samples and noisy controls, paired verification pending.
 Next avoid measuring known stage dimensions during individual paints.
+
+**03:46** Verified `e066ccb`. P2 field canvas forced browser layout
+during paint despite explicit 10×20 sizing. Use those dimensions directly,
+keep spotlight and free-layout measurements and resize the effect overlay
+with its canvas. Unit test failed against the old bounds (310 vs 170).
+03:44 command 140 passed, scoped lint 0 new errors. 03:43 command matched
+24 digests. Eight seats at 400 Hz with effects over 3 s, 324 → 0 rect reads,
+324 paints both. Two real pages over local mock Steam, seed 1630, two O
+locks, 800×480 → 1067×637 → 680×520 → 960×540 → 800×480, DPR 1.5.
+`DIM=1 DPR=1.5 HASH=1 bash ../scratch/browser-pair/size.sh 5179 size-a`
+against aa22412, repeat on port 5173 with AFTER=1 and label size-b.
+All five host tile RGBA digests identical by viewport. CSS and canvas
+dimensions agreed, one bounds read → zero each. Warm menu theme paused,
+Xvfb Chromium SwiftShader, no console errors. Investigate why the fourth
+sample still has 4px cells on both builds, then profile particle allocation.

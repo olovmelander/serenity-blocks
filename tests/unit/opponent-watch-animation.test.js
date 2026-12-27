@@ -104,6 +104,34 @@ afterEach(() => {
 });
 
 describe('opponent watcher animation quality', () => {
+    it('sizes tiles and overlays from the field while spotlight and flexible layouts measure independently', () => {
+        const watcher = makeWatcher();
+        const ctx = makeCanvasContext();
+        ctx.clearRect = vi.fn();
+        const bounds = vi.fn(() => ({ width: 310, height: 620 }));
+        ctx.canvas.getBoundingClientRect = bounds;
+        const resize = vi.fn();
+        watcher._boardEffects.set('P2', { baseCanvas: ctx.canvas, resize });
+        const paint = () => watcher._renderMiniBoard(ctx, makeGrid());
+        watcher._fieldLayout = { block: 17 };
+        paint();
+        paint();
+        expect(resize).toHaveBeenCalledExactlyOnceWith(170, 340, 17);
+        watcher._fieldLayout.block = 13;
+        paint();
+        expect(resize).toHaveBeenLastCalledWith(130, 260, 13);
+        expect(bounds).not.toHaveBeenCalled();
+        watcher.spotlightCtx = ctx;
+        paint();
+        expect(resize).toHaveBeenLastCalledWith(310, 620, 31);
+        watcher.spotlightCtx = null;
+        watcher._fieldLayout = null;
+        bounds.mockReturnValue({ width: 120.2, height: 240.4 });
+        paint();
+        expect(resize).toHaveBeenLastCalledWith(120, 240, 12);
+        expect(bounds).toHaveBeenCalledTimes(2);
+    });
+
     it('quantizes the render dirty signature to whole cells (P0-7 §2.8)', () => {
         // The opponent piece is snapshot-INTERPOLATED. A tenths-precision signature changed
         // almost every frame, defeating the dirty-check and forcing a full-board repaint plus a
