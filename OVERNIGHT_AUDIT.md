@@ -2518,3 +2518,16 @@ views agreed with 154,294 drops, 636,173 inputs applied, 11,978 attacks,
 cases as v29). No frozen players, leftover timers or result metadata
 disagreements. At cutoff 68 predicted final grids and 37 input sequence
 positions still differ. Separate from the verified standings.
+
+**07:46** Verified `0a64073`. P1 upgrade regression. The previous
+release recorded pending bindings only as entire layouts. Remapping
+a second action before the first sync replaced the old upload marker
+and lost prior offline edits. Preserve the original layout claim until
+its document is confirmed, then resume per-action merging.
+`taskset -c 0 node ../scratch/save-integrity/upgrade.mjs "$PWD"` loads the two actual adapters from starting Git
+with current dependencies and disposable storage. 16/64 → 64/64 across
+eight layouts, offline, restarts and read recovery. Same result with
+`taskset -c 4 node ../scratch/save-integrity/legacy-ledger.mjs "$PWD"`. `taskset -c 0 node_modules/.bin/vitest run tests/unit/steam-cloud-settings-coalescing.test.js -t 'upgrading with a whole'` 0/3 before,
+all passed in `taskset -c 1,2 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=2 tests/unit/settings- tests/unit/reduce-flashing tests/unit/theme-collection- tests/unit/theme-music- tests/unit/development-collection- tests/unit/main-` (1,133 passed).
+`taskset -c 0 node ../scratch/save-integrity/slot-ack-matrix.mjs "$PWD"` still 2,560/2,560, scoped ESLint unchanged.
+Next check unsent selections during a damaged collection recovery.

@@ -175,6 +175,9 @@ export class SteamCloudSyncManager {
         // upload of their document: the only keys it may keep over the cloud copy.
         this.localEdits = new Map();
         this.localEditRevisions = new Map();
+        // Older versions recorded only the layout name in the upload list.
+        // A newer action edit cannot narrow that claim before its first ACK.
+        this.legacyBindingLayouts = new Set();
         // The cloud manifest this session last read, and the whole documents whose cloud
         // copy it has reconciled with. Null until the first read: no manifest goes up.
         this.cloudManifestSeen = null;
@@ -741,7 +744,8 @@ export class SteamCloudSyncManager {
         const local = this.settingsManager.get();
         for (const key of editedFields()) {
             if (!Object.hasOwn(local, key)) continue;
-            union[key] = !isSettings && key.endsWith('Bindings') && this.settingsManager.mergePendingBindings
+            const partial = !isSettings && key.endsWith('Bindings') && !this.legacyBindingLayouts.has(key);
+            union[key] = partial && this.settingsManager.mergePendingBindings
                 ? this.settingsManager.mergePendingBindings(key, union[key]) : local[key];
         }
         const applied = isSettings ? this._applySettings(union) : this._applyKeybinds(union);
@@ -806,6 +810,7 @@ export class SteamCloudSyncManager {
         const partial = new Map();
         // An older snapshot cannot acknowledge a subsequent edit to the same key.
         sentEdits.forEach((revision, key) => {
+            if (fileName === CLOUD_FILES.KEYBINDS) this.legacyBindingLayouts.delete(key);
             if (revisions?.get(key) !== revision) {
                 if (revision instanceof Map) partial.set(key, revision);
                 return;
@@ -1714,7 +1719,12 @@ export class SteamCloudSyncManager {
                 }
                 if (entry.edits?.length) {
                     const edits = this.localEdits.get(fileName) || new Set();
-                    entry.edits.forEach((key) => edits.add(key));
+                    entry.edits.forEach((key) => {
+                        edits.add(key);
+                        if (fileName === CLOUD_FILES.KEYBINDS && key.endsWith('Bindings')) {
+                            this.legacyBindingLayouts.add(key);
+                        }
+                    });
                     this.localEdits.set(fileName, edits);
                 }
             });
@@ -1735,7 +1745,8 @@ export class SteamCloudSyncManager {
         const profile = new Set(this.settingsManager?.takeStartupEdits?.() || []);
         const files = {};
         new Map([...this.uploadingEntries, ...this.pendingUploads]).forEach((entry, fileName) => {
-            const edits = [...(this.localEdits.get(fileName) || [])].filter((key) => !profile.has(key));
+            const edits = [...(this.localEdits.get(fileName) || [])]
+                .filter((key) => !profile.has(key) || this.legacyBindingLayouts.has(key));
             files[fileName] = { queuedAt: entry.queuedAt, edits };
         });
         try {

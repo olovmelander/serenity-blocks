@@ -975,3 +975,53 @@ describe('changes to preferences while waiting for a collection refresh', () => 
         manager.dispose();
     });
 });
+
+describe('upgrading with a whole keyboard layout still awaiting upload', () => {
+    it.each(['before', 'after', 'restart'])('keeps prior edits when remapping %s cloud registration', async (stage) => {
+        const file = 'keybinds.json';
+        const old = new SettingsManager();
+        old.update({ keyBindings: { moveLeft: 'j' } });
+        old.save({ emitEvent: false });
+        localStorage.setItem(STEAM_STORAGE_KEYS.CLOUD_PENDING, JSON.stringify({
+            version: 1, files: { [file]: { queuedAt: 42, edits: ['keyBindings'] } },
+        }));
+        const start = (settings) => {
+            const manager = new SteamCloudSyncManager({ settingsManager: settings });
+            managers.push(manager);
+            manager._registerEventHandlers();
+            return manager;
+        };
+        let remote = JSON.stringify({ keyBindings: { moveLeft: 'ArrowLeft', moveRight: 'ArrowRight' } });
+        steam.cloudRead.mockImplementation(async (name) => ({ supported: true, data: name === file ? remote : null }));
+        steam.cloudWrite.mockImplementation(async (name, data) => {
+            if (name === file) remote = data;
+            return { supported: true, success: true };
+        });
+        let current = new SettingsManager();
+        current.load();
+        let manager = stage === 'before' ? null : start(current);
+        current.update({ keyBindings: { moveRight: 'l' } });
+        current.save();
+        if (stage === 'restart') {
+            manager.dispose();
+            manager = null;
+            current = new SettingsManager();
+            current.load();
+        }
+        manager ||= start(current);
+        await manager._syncFile(file, { files: {} });
+        await manager.flushPendingUploads();
+        const expected = { moveLeft: 'j', moveRight: 'l' };
+        expect(JSON.parse(remote).keyBindings).toMatchObject(expected);
+        expect(new SettingsManager().load().keyBindings).toMatchObject(expected);
+        // Once the older layout is confirmed, a disjoint remote choice is safe again.
+        const next = JSON.parse(remote);
+        next.keyBindings.moveLeft = 'k';
+        remote = JSON.stringify(next);
+        current.update({ keyBindings: { moveRight: 'm' } });
+        current.save();
+        await manager.flushPendingUploads();
+        expect(JSON.parse(remote).keyBindings).toMatchObject({ moveLeft: 'k', moveRight: 'm' });
+        manager.dispose();
+    });
+});
