@@ -119,6 +119,30 @@ describe('peer lock and host attack cross in flight', () => {
         expect(player.garbageQueue.entries).toEqual([]);
     });
 
+    it.each(['before', 'after'])('keeps the attack sequence contiguous for a single clear %s a burst', async (when) => {
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        const single = () => host.sendGarbageAttack({
+            totalLines: 1, depth: 1, comboStages: 1, holeMask: [[2]],
+        });
+        if (when === 'before') single();
+        host.sendGarbageAttack(triple());
+        if (when === 'after') single();
+        wire.drain();
+        expect(wire.count(MessageTypes.GAME_GARBAGE_SENT)).toBe(1);
+        const target = host.players.get('P1');
+        expect(target.garbageQueue.getTotalLines()).toBe(2);
+        peer.sendInput('drop', { type: 'hard' });
+        peer.flushInputBatch();
+        wire.drain();
+        await step(vi, wire, 400);
+        await broadcastFrames(6);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+        expect(host._attackSeq).toBe(1);
+        expect(peer._attackSeq).toBe(1);
+        expect(peer.getLocalPlayer().gameState.boardGrid).toEqual(target.gameState.boardGrid);
+    });
+
     async function queueCrossing() {
         const { host, peers: [peer], wire } = session;
         await startSessionMatch(vi, session);

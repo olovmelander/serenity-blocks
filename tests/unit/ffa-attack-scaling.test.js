@@ -4,7 +4,9 @@
  * the attacker holds, never on a move that empties the board or under boring rules.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import {
+    describe, it, expect, vi,
+} from 'vitest';
 import { FFAAttackRouter } from '../../src/core/multiplayer/ffa-attack-router.js';
 import { GarbageAttack, GarbageQueue } from '../../src/core/garbage.js';
 
@@ -72,6 +74,25 @@ describe('FFAAttackRouter authoritative garbage metadata', () => {
         };
     }
 
+    it.each(['cancelled', 'no living opponents'])('allocates no attack ID when there is no delivery (%s)', (reason) => {
+        const attacker = makePlayer('A', 'Alpha');
+        const target = makePlayer('B', 'Beta');
+        target.isAlive = reason === 'cancelled';
+        const game = {
+            isHost: true,
+            players: new Map([['A', attacker], ['B', target]]),
+            matchConfig: { garbageCancellation: 'full' },
+            applyGarbageCounter: vi.fn(() => (reason === 'cancelled' ? 2 : 0)),
+            _createAttackMetadata: vi.fn(),
+            network: { broadcastToAll: vi.fn() },
+        };
+        new FFAAttackRouter(game).routeAttack('A', { depth: 3, holeMask: [[1], [4], [6]] });
+        expect(game.applyGarbageCounter).toHaveBeenCalledWith('A', 2);
+        expect(game._createAttackMetadata).not.toHaveBeenCalled();
+        expect(game.network.broadcastToAll).not.toHaveBeenCalled();
+        expect(target.garbageQueue.entries).toEqual([]);
+    });
+
     it('stamps every queued garbage line with stable attack provenance and target order metadata', () => {
         const attacker = makePlayer('A', 'Alpha', '#f00');
         const opponents = Array.from({ length: 7 }, (_, index) => makePlayer(`P${index + 1}`, `Peer ${index + 1}`));
@@ -110,7 +131,7 @@ describe('FFAAttackRouter authoritative garbage metadata', () => {
             ],
         });
 
-        const entries = opponents[0].garbageQueue.entries;
+        const { entries } = opponents[0].garbageQueue;
         expect(entries).toHaveLength(2);
         expect(entries.map((entry) => entry.lineIndex)).toEqual([0, 1]);
         expect(entries.map((entry) => entry.isLastInBurst)).toEqual([false, true]);

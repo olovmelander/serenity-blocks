@@ -194,10 +194,6 @@ export class FFAAttackRouter {
         const rawAttack = calculateGarbage(cascadeSummary, rules);
         const rawLines = rawAttack.getTotalLines();
         const attack = this.applyCrowdCut(attacker, rawAttack);
-        const attackMeta = this.gameState._createAttackMetadata?.(attackerSteamId, cascadeSummary) || {};
-        if (attackMeta.attackId) {
-            attack.withId(attackMeta.attackId);
-        }
         const totalLines = attack.getTotalLines();
 
         if (totalLines <= 0) {
@@ -239,6 +235,13 @@ export class FFAAttackRouter {
         if (opponents.length === 0) {
             this._logGarbage('  ⚠️ No opponents alive - attack wasted');
             return;
+        }
+
+        // Only routed attacks have a matching reliable notice. Numbering
+        // an empty or cancelled attack creates a false gap between snapshots.
+        const attackMeta = this.gameState._createAttackMetadata?.(attackerSteamId, cascadeSummary) || {};
+        if (attackMeta.attackId) {
+            attack.withId(attackMeta.attackId);
         }
 
         // Every opponent receives the whole attack (the crowd cut above is the only size rule).
