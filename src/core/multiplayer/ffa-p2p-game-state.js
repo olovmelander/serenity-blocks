@@ -1688,6 +1688,9 @@ export class FFAGameStateP2P {
      * Process a batch of inputs from a peer (HOST ONLY)
      */
     processInputBatch(steamId, batchData, timestamp) {
+        // A batch sent before the buzzer can arrive after the host has
+        // retired every lock. Never start a new lock on the results board.
+        if (this._disposed || this.gamePhase !== 'playing') return;
         processFfaInputBatch(this, steamId, batchData, timestamp);
     }
 

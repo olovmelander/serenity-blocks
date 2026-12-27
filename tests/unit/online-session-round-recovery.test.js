@@ -131,6 +131,41 @@ describe('ending a round while a recovery snapshot is in flight', () => {
         expect(console.error).not.toHaveBeenCalled();
     });
 
+    it('ignores a hard drop already in flight when the host publishes results', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { endCondition: 'never', gameType: 'ffa' });
+        const seat = host.players.get('P1');
+        const board = seat.gameState;
+        const before = { score: board.score, piecesPlaced: board.piecesPlaced };
+        const sent = vi.spyOn(peer.network, 'sendP2PMessage');
+        peer.sendInput('drop', { type: 'hard' });
+        peer.flushInputBatch();
+        const [, , packet] = sent.mock.calls.find(([, type]) => type === MessageTypes.GAME_INPUT_BATCH);
+        expect(packet.inputs).toMatchObject([{ type: 'drop', seq: 1 }]);
+        expect(board).toMatchObject(before);
+
+        host.forceEndMatch();
+        wire.drain();
+        await advance(500);
+        expect(host.gamePhase).toBe('finished');
+        expect(board).toMatchObject(before);
+        expect(seat.lastInputSeq).toBe(0);
+        expect(host.lastMatchResults.finalStats.find((row) => row.steamId === 'P1').score).toBe(board.score);
+
+        host.restartFullGame();
+        wire.drain();
+        await advance(7000);
+        expect(host.roundGeneration).toBe(2);
+        const fresh = { score: board.score, piecesPlaced: board.piecesPlaced };
+        host.processInputBatch('P1', packet, Date.now());
+        await advance(200);
+        expect(board).toMatchObject(fresh);
+        peer.sendInput('drop', { type: 'hard' });
+        await advance(400);
+        expect(board.piecesPlaced).toBe(fresh.piecesPlaced + 1);
+    });
+
     it.each(['H0', 'P1'])('freezes the published score if %s is clearing as Survivor ends', async (id) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer] } = session;

@@ -18,6 +18,7 @@ function makeState(overrides = {}) {
 
     return Object.assign(Object.create(FFAGameStateP2P.prototype), {
         isHost: true,
+        gamePhase: 'playing',
         localPlayerId: 'HOST',
         _adaptiveInputJitterEnabled: true,
         useJitterBuffer: true,

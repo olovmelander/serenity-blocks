@@ -1631,3 +1631,16 @@ typecheck clean, no added lint issues. `cd ../scratch/net-active && CASES=4 ./ru
 three two-minute matches with no errors, 153/153 recoveries and zero
 pending timers, previously one rejection. Next investigate the post-time
 P3 death captured at simulated t=1,214,064 ms.
+
+**05:24** Verified `45fedab`. P1 post-result input. The host could
+retire old physics yet accept another peer command and begin a fresh
+lock after publishing. A delayed hard drop added 50 points in a clean
+duel. On v19, `cd ../scratch/dbg19 && CASES=3 MINUTES=10 MATCHES=2 SEED=129978 LINK=9251 OUT=debug ./run.sh natural.test.js` traced a late spawn after the
+second ten-minute match that added a death and frag. Gate host batch
+processing on active play before scheduling a lock. `taskset -c 2 npx vitest run --maxWorkers=1 tests/unit/online-session-round-recovery.test.js -t 'already in flight'`
+red then green including rematch replay and fresh input. Moved the guard
+from the listener to the processor after one listener ownership failure.
+Two jitter fixtures then lacked the playing phase. Set it explicitly,
+kept all assertions. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js` 1,230 passed, lint unchanged.
+`cd ../scratch/net-active && CASES=3 MINUTES=10 MATCHES=2 SEED=129978 LINK=9251 OUT=debug ./run.sh natural.test.js` all eight final boards' score, lines, frags and deaths
+matched their result. Next spectator loss during missed pings.
