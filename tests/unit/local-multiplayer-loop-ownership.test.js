@@ -7,6 +7,7 @@ import {
     ownsLocalMultiplayerRound,
 } from '../../src/core/game-modes/local-multiplayer-loop.js';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
+import { dismissCinematicLoadingOverlay, showCinematicLoadingOverlay } from '../../src/ui/cinematic-loading-overlay.js';
 
 const moduleMocks = vi.hoisted(() => ({
     spawnPiece: vi.fn(),
@@ -373,6 +374,97 @@ describe('LocalMultiplayerMode loop ownership', () => {
 
         expect(mode._setupMultiplayerUI).not.toHaveBeenCalled();
         expect(mode.onStart).not.toHaveBeenCalled();
+    });
+
+    it('ignores a failed configured start after the same configuration has restarted', async () => {
+        vi.stubGlobal('document', { getElementById: () => null });
+        let rejectLoading;
+        const resumeThemes = vi.fn().mockImplementationOnce(() => new Promise((resolve, reject) => {
+            rejectLoading = reject;
+        }));
+        const mode = new LocalMultiplayerMode({
+            modalManager: { hideAll: vi.fn() },
+            themeManager: { resumeThemes },
+        });
+        mode.isActive = true;
+        mode.boardScenes = [{}, {}];
+        mode.configModal = { show: vi.fn(), showError: vi.fn() };
+        mode._setupMultiplayerUI = vi.fn();
+        mode._activatePhaserMultiplayerUI = vi.fn();
+        mode._hideMultiplayerBoardsForCountdown = vi.fn();
+        mode._syncBoardScenes = vi.fn();
+        mode._updateMultiplayerStats = vi.fn();
+        mode._setupInputWrappers = vi.fn();
+        mode._removeInputWrappers = vi.fn();
+        mode._startGameLoop = vi.fn();
+
+        const original = mode.handleConfigurationComplete({ numPlayers: 2 });
+        await vi.waitFor(() => expect(resumeThemes).toHaveBeenCalledOnce());
+        await mode.onStop();
+        await mode.onStart({ seed: 5 });
+        expect(mode._startGameLoop).toHaveBeenCalledOnce();
+        const current = mode.multiplayerState;
+
+        rejectLoading(new Error('late load failure'));
+        await original;
+
+        expect(mode.isRunning).toBe(true);
+        expect(current.isGameOver).toBe(false);
+        expect(mode._removeInputWrappers).not.toHaveBeenCalled();
+        expect(mode.configModal.showError).not.toHaveBeenCalled();
+        await mode.onStop();
+    });
+
+    it('keeps the next configuration and cover when the previous failure fades out', async () => {
+        const mode = new LocalMultiplayerMode({});
+        mode.isActive = true;
+        mode.configModal = { show: vi.fn(), showError: vi.fn() };
+        mode._setupMultiplayerUI = vi.fn().mockRejectedValueOnce(new Error('board unavailable'));
+        mode.onStart = vi.fn();
+        const cover = { shownAt: 123 };
+        showCinematicLoadingOverlay.mockReturnValueOnce({ shownAt: 1 }).mockReturnValueOnce(cover);
+        let finishFade;
+        dismissCinematicLoadingOverlay.mockImplementationOnce(() => new Promise((resolve) => {
+            finishFade = resolve;
+        }));
+        const original = mode.handleConfigurationComplete({ numPlayers: 2 });
+        await vi.waitFor(() => expect(finishFade).toBeDefined());
+        expect(mode.configuredForStart).toBe(false);
+
+        await mode.handleConfigurationComplete({ numPlayers: 3 });
+        finishFade();
+        await original;
+
+        expect(mode.matchStartLoadingOverlay).toBe(cover);
+        expect(mode.configuredForStart).toBe(true);
+        expect(mode.configModal.show).not.toHaveBeenCalled();
+        expect(mode.configModal.showError).not.toHaveBeenCalled();
+    });
+
+    it('leaves the new boards in place when an old rollback finishes', async () => {
+        const mode = new LocalMultiplayerMode({});
+        mode.isActive = true;
+        mode.configModal = { show: vi.fn(), showError: vi.fn() };
+        mode._setupMultiplayerUI = vi.fn();
+        mode._removeInputWrappers = vi.fn();
+        mode._destroySeparatePhaserGames = vi.fn();
+        mode.onStart = vi.fn().mockRejectedValueOnce(new Error('loop startup failed'));
+        let finishStop;
+        mode.onStop = vi.fn(() => new Promise((resolve) => {
+            finishStop = resolve;
+        }));
+        const config = { numPlayers: 2 };
+        const rollback = mode.handleConfigurationComplete(config);
+        await vi.waitFor(() => expect(finishStop).toBeDefined());
+        await mode.handleConfigurationComplete(config);
+        finishStop();
+        await rollback;
+
+        expect(mode.onStart).toHaveBeenCalledTimes(2);
+        expect(mode.configuredForStart).toBe(true);
+        expect(mode._removeInputWrappers).not.toHaveBeenCalled();
+        expect(mode._destroySeparatePhaserGames).not.toHaveBeenCalled();
+        expect(mode.configModal.showError).not.toHaveBeenCalled();
     });
 
     it('rolls back a partial configured start and restores its input wrappers', async () => {

@@ -160,7 +160,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
     async handleConfigurationComplete(config) {
         console.log('[LocalMultiplayer] Configuration received:', config);
 
-        const configurationGeneration = ++this._startGeneration;
+        let configurationGeneration = ++this._startGeneration;
         const ownsConfiguration = () => (
             configurationGeneration === this._startGeneration
             && this.isActive
@@ -192,23 +192,30 @@ export class LocalMultiplayerMode extends BaseGameMode {
 
             console.log('[LocalMultiplayer] UI setup complete, starting match...');
 
-            // Automatically start the match after configuration.
+            // Starting and stopping each advance the generation before their first await.
+            // A late failure must never roll back a replacement, even with the same config.
             startInvoked = true;
-            await this.onStart();
+            const starting = this.onStart();
+            configurationGeneration = this._startGeneration;
+            await starting;
         } catch (error) {
-            if (!startInvoked && !ownsConfiguration()) return;
+            if (!ownsConfiguration()) return;
             console.error('[LocalMultiplayer] Failed to start configured match:', error);
             if (startInvoked) {
                 try {
-                    await this.onStop();
+                    const stopping = this.onStop();
+                    configurationGeneration = this._startGeneration;
+                    await stopping;
                 } catch (stopError) {
                     console.error('[LocalMultiplayer] Failed to roll back partial start:', stopError);
                 }
+                if (!ownsConfiguration()) return;
                 this._removeInputWrappers();
-                this.configuredForStart = false;
             }
-            if (this.matchConfig === config) this._destroySeparatePhaserGames();
+            this.configuredForStart = false;
+            this._destroySeparatePhaserGames();
             await this._dismissMatchStartLoadingOverlay({ fadeOutMs: 300, minVisibleMs: 0 });
+            if (!ownsConfiguration()) return;
             // Back to the setup sheet, which says what went wrong (no blocking alert).
             this.configModal?.show();
             this.configModal?.showError(`The match could not start. ${error.message}`);
@@ -321,8 +328,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
     } = {}) {
         if (!this.matchStartLoadingOverlay) return;
 
-        await dismissCinematicLoadingOverlay({ fadeOutMs, minVisibleMs });
         this.matchStartLoadingOverlay = null;
+        await dismissCinematicLoadingOverlay({ fadeOutMs, minVisibleMs });
     }
 
     async _waitForMatchStartLoadingOverlayMinVisible(
