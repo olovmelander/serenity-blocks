@@ -181,6 +181,43 @@ describe('single-player recording across display rates', () => {
         expect(snapshot(player.gameState)).toEqual(expected);
     });
 
+    it.each(['paused', 'resumed', 'stopped'])('keeps only buffered actions used by a %s board', async (phase) => {
+        const state = new GameState();
+        state.randomGenerator = seededRandom(seed);
+        fillBag(state.nextPieces, state.randomGenerator);
+        spawnPiece(state);
+        const recorder = new DemoRecorder();
+        recorder.startRecording(state, {}, seed);
+        const hooks = callbacks(state);
+        const drop = () => {
+            expect(hardDrop(state, null, hooks.physicsCallbacks)).toBe(true);
+            recorder.recordCommand('hardDrop', state);
+        };
+        drop();
+        expect(state.isProcessingPhysics).toBe(true);
+        updateGame(50, state, hooks);
+        state.inputQueue = [{ type: 'rotate', dir: 'left' }, { type: 'move', dir: 1 }];
+        for (const action of state.inputQueue) {
+            recorder.recordCommand({ type: action.type, value: action.dir, queued: true }, state);
+        }
+        state.isPaused = true;
+        if (phase === 'resumed') state.isPaused = false;
+        if (phase === 'stopped') state.isGameOver = true;
+        await state.latestPhysicsPromise;
+        if (phase !== 'stopped') {
+            state.isPaused = false;
+            drop();
+            await state.latestPhysicsPromise;
+        }
+        const demo = recorder.stopRecording({ durationMs: 50 }, state);
+        expect(demo.inputs.filter((input) => input.q)).toHaveLength(phase === 'resumed' ? 2 : 0);
+        expect(demo.metadata.inputCount).toBe(demo.inputs.length);
+        const player = playback(demo);
+        await player._advanceTo(50);
+        expect(computeBoardDigest(player.gameState.boardGrid)).toBe(computeBoardDigest(state.boardGrid));
+        expect(player.gameState.score).toBe(state.score);
+    });
+
     it('retires the recorder so a later board cannot mutate a saved game', () => {
         const state = new GameState();
         state.randomGenerator = seededRandom(seed);

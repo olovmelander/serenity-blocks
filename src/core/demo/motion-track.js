@@ -12,9 +12,26 @@ export function beginMotionTrack(state, demo) {
     };
 }
 
+// During a clear only buffered moves and rotations can be accepted. A
+// paused deal drains them without applying them. Stopping before the deal
+// cancels them too. No fall or stable checkpoint can intervene in a clear.
+export function discardPendingCommands(state) {
+    const { inputQueue } = state;
+    const demo = recordings.get(state);
+    if (!inputQueue || !demo) return;
+    const queue = Array.isArray(inputQueue) ? inputQueue : [inputQueue];
+    for (let i = queue.length - 1; i >= 0; i--) {
+        const last = demo.inputs.at(-1);
+        if (!last?.q || last.a !== queue[i].type || last.d !== queue[i].dir) break;
+        demo.inputs.pop();
+    }
+}
+
 export function recordSpawnTime(state) {
     const demo = recordings.get(state);
-    if (demo) demo.sim.motion.spawns.push(state.pieceSpawnTime);
+    if (!demo) return;
+    if (state.isPaused) discardPendingCommands(state);
+    demo.sim.motion.spawns.push(state.pieceSpawnTime);
 }
 
 // The first field counts accepted commands *before* the event. Zero rows is

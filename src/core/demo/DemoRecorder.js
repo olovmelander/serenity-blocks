@@ -3,7 +3,7 @@
  * Captures accepted gameplay commands on the authoritative simulation frame.
  */
 
-import { beginMotionTrack } from './motion-track.js';
+import { beginMotionTrack, discardPendingCommands } from './motion-track.js';
 import {
     captureGameStateSnapshot, isStableDemoCheckpointState, computeBoardDigest,
 } from './demo-state.js';
@@ -208,6 +208,7 @@ export class DemoRecorder {
         if (!this.isRecording || !this.demo) return null;
 
         if (gameState) {
+            if (gameState.isGameOver || gameState.isStopped) discardPendingCommands(gameState);
             this.recordCheckpoint(gameState, true);
         }
 

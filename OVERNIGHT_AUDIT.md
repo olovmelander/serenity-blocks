@@ -2984,3 +2984,18 @@ and versions 12–17. `taskset -c 0,2 npx --no-install vitest run --maxWorkers=2
 `(cd ../scratch/mixed17 && taskset -c 4 ../v31/node_modules/.bin/vitest run --maxWorkers=1)` 4 passed again on the installed lockfile.
 Next reproduce an independent report of a pre-pause queued input being
 replayed after the live board dropped it.
+
+**09:07** Verified `5b1fd4d`. P1 independent pause finding on
+`92d9391`. `taskset -c 1 node ../scratch/final-replays/finalreview-pause.mjs` seed 17, move right buffered at
+4333.33 ms in a clear. `taskset -c 3 node ../scratch/final-replays/finalreview-min.mjs` seed 8, I, flipped L,
+flipped J, queue right for O at 150 ms, pause 500 ms. The live deal
+canceled the move while paused, replay executed it. Remove only the
+matching unconsumed recorded tail on a paused deal or terminal stop.
+Resume before the deal still plays the queue. Two tests red in
+`taskset -c 0 npx --no-install vitest run --maxWorkers=1 tests/unit/demo-motion.test.js`. Both scenarios now match 4/4 paused
+(previously 0/4) and 4/4 uninterrupted. `taskset -c 3 node ../scratch/final-replays/finalreview-das.mjs 100 1,40,80 17,8088 60,144`
+12 sessions with jitter and input polling during gravity. 7,637
+accepted, 1,581 buffered, 1,862 falls coincident with inputs, 48/48
+playbacks and 252/252 seek points exact. `taskset -c 1,2 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-*,fixed-*,physics-*,*gravity*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js`
+424 passed, `(set -eu; taskset -c 0 node_modules/.bin/eslint src/core/demo/motion-track.js tests/unit/demo-motion.test.js; taskset -c 0 node_modules/.bin/tsc --noEmit; taskset -c 0 node scripts/architecture-fitness-check.mjs; taskset -c 0 npm run check:boundaries)` passed. Next prepare final
+verification, reproducible probes and review outstanding gaps.
