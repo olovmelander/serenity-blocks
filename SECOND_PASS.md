@@ -824,3 +824,45 @@ damage cases.
 Next measure repeated board rebuilds on stable locks. CPU baseline
 `bash engine/basic.sh first unpaused 4 3`. Recheck score, grid, shadow,
 lock and callback timing under any optimization.
+
+**15:18** Verified clean checkpoint `2762b39` and code `09f6c6e`. P1
+Infinity CPU. The normal no-clear path rebuilt the grid twice more than
+needed. The fixed-tick path also cloned every piece and simulated a
+zero-wave cascade. The grid already built for detection is now final on
+these locks. Both paths apply the same combo reset. Preserved the
+variable promise vs fixed immediate spawn boundary, actual wave replay
+and bare lock semantics. The first prototype missed the live grid when
+resolved preparation failed. A forced serialization failure now checks
+the grid at recovery spawn. Corrected the new test's initial version
+assumption (unset until first mutation). With the corrected fixture,
+`0329d44` failed the four live rebuild counts (3/2/3/3), passed the two
+behavior controls. New code passed all six and 373/373 in 25 files
+including physics, hard drop, Infinity, cascade, Odyssey, FFA input,
+hit-stop, timing and rule fixtures. Typecheck, boundaries, fitness and
+test lint passed. Two fewer source lint diagnostics, none new.
+
+Node 24.22.3 single-threaded, CPU 4, thread CPU and wall clock around
+drop through spawn and Infinity maintenance. Run twice with distinct tags
+`bash engine/block.sh settle1 unpaused settledLock 4 3`, then
+`python3 engine/pool.py settle1 settle2`. Each block ran control,
+candidate, candidate, control. One warm-up, three measured boards per
+process and path, manual GC between boards. First block predates the
+recovery guard, no injected failures in timings. Seed 17, 1,997 O locks,
+96 expansions, 1,000 rows, 2 lines, score 100400 and digest 16896105
+matched throughout. At lock 1,996 the instrumented build made 23,952
+legacy or 39,920 fixed cell objects versus 7,984 after, excluding clones
+(`node --import ../engine/counts.mjs ../engine/work.mjs 1 legacy,fixed,canonical`).
+Mean of four run quantiles in µs thread CPU at 800–1,000 rows, 5,664
+non-clearing locks per version per path.
+
+| path | median | change | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: |
+| legacy | 641.7 → 233.0 | −63.7% | 1134.0 → 639.4 | 1971.2 → 1312.8 |
+| fixed | 996.5 → 226.8 | −77.2% | 1855.2 → 575.2 | 2693.2 → 1743.2 |
+| canonical | 1012.6 → 227.2 | −77.6% | 1946.7 → 364.9 | 2913.5 → 852.9 |
+
+The last double used 25.21 → 20.52, 10.33 → 8.71 and 19.36 → 21.31 ms
+respectively. Only 12 clears per path per version. Investigate that
+canonical increase and repeat with more samples. No rendering included.
+Started `raceL`, `multiL` and `physics.sh repriseC game` on immutable
+`stable` at 09f6c6e. Next measure removing the per-lock collision clone.
