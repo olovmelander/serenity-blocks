@@ -34,10 +34,11 @@ export class InGameChat {
     setupEventListeners() {
         // Focus right panel chat on Enter key
         this._keydownHandler = (e) => {
+            if (e.repeat || e.isComposing || e.keyCode === 229) return;
             const chatInput = this.getRightPanelChatInput();
 
             // Only handle if chat input exists and we're not already typing in an input
-            if (!chatInput || !chatInput.getClientRects?.().length) return;
+            if (!chatInput || chatInput.disabled || !chatInput.getClientRects?.().length) return;
 
             const activeEl = document.activeElement;
             const isTypingInInput = activeEl && (

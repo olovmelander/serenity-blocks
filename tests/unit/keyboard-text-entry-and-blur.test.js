@@ -12,6 +12,7 @@ import {
     isTextEntryElement,
     setupKeyboardControls,
 } from '../../src/ui/controls.js';
+import { InGameChat } from '../../src/ui/ingame-chat.js';
 import { OnlineChat } from '../../src/ui/online-chat.js';
 
 const baseBindings = {
@@ -141,6 +142,45 @@ describe('isTextEntryElement', () => {
 });
 
 describe('keyboard text-entry guard', () => {
+    it.each([false, true])('releases movement when a field gains focus (fixed %s)', (fixed) => {
+        const state = fixed ? new GameState() : null;
+        const { controller, gameActions } = createHarness({ fixedTickState: state });
+        controller.handleKeyDown(keyEvent('ArrowLeft'));
+        if (fixed) expect(state.playerInput.pendingEdges).toHaveLength(1);
+        else expect(controller.dasState.moveLeft.active).toBe(true);
+        document.dispatch('focusin', { target: field('INPUT') });
+        expect(controller.dasState.moveLeft.active).toBe(false);
+        if (fixed) expect(state.playerInput.pendingEdges).toEqual([]);
+        controller.handleKeyDown(keyEvent('ArrowLeft', { repeat: true }));
+        controller.handleKeyDown(keyEvent('ArrowLeft'));
+        if (fixed) expect(state.playerInput.pendingEdges).toHaveLength(1);
+        else expect(gameActions.requestMove).toHaveBeenCalledTimes(2);
+        controller.cleanup();
+        expect(document.listenerCount('focusin')).toBe(0);
+    });
+
+    it('gives a rebound Enter to play and an unbound Enter to chat once', () => {
+        const { gameActions } = createHarness();
+        window.settings.keyBindings.moveLeft = 'Enter';
+        const chat = new InGameChat({});
+        const input = field('INPUT', { getClientRects: () => [1], focus: vi.fn() });
+        document.getElementById = (id) => (id === 'chat-input' ? input : null);
+        const enter = (repeat = false) => document.dispatch('keydown', keyEvent('Enter', {
+            repeat,
+            preventDefault() { this.defaultPrevented = true; },
+        }));
+        enter();
+        enter(true);
+        document.dispatch('keyup', keyEvent('Enter'));
+        expect(gameActions.requestMove).toHaveBeenCalledExactlyOnceWith(-1);
+        expect(input.focus).not.toHaveBeenCalled();
+        window.settings.keyBindings.moveLeft = 'ArrowLeft';
+        enter();
+        enter(true);
+        expect(input.focus).toHaveBeenCalledOnce();
+        chat.destroy();
+    });
+
     it('does not turn typing in a text field into gameplay input', () => {
         const { controller, gameActions } = createHarness();
         const chat = field('INPUT');
@@ -359,6 +399,17 @@ describe('OnlineChat input isolation', () => {
             expect(event.preventDefault).not.toHaveBeenCalled();
         }
         expect(input.blur).not.toHaveBeenCalled();
+    });
+
+    it('does not send an unfinished draft on the repeat of the key that opened chat', () => {
+        const { input, onSend } = makeChat();
+        input.value = 'draft';
+        const event = { ...chatKey('Enter'), repeat: true };
+        input.onkeydown(event);
+        expect(onSend).not.toHaveBeenCalled();
+        expect(input.value).toBe('draft');
+        expect(input.blur).not.toHaveBeenCalled();
+        expect(event.preventDefault).toHaveBeenCalledOnce();
     });
 
     it('sends on Enter and hands the keyboard back to the game', () => {

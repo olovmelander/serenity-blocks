@@ -946,3 +946,20 @@ when the pad changes owners and track releases on the covering surface.
 Repeat probe passed, including first hold. `npx vitest run tests/unit/gamepad-held-direction-run-boundary.test.js tests/unit/gamepad-fixed-input-adapter.test.js tests/unit/gamepad-hold-up.test.js --maxWorkers=2 tests/unit/gamepad-menu-release-latch.test.js tests/unit/odyssey-gamepad-flow-input.test.js`
 3 failed before patch. Same broad pad command as 03:24 now 751/751
 with unchanged scoped lint. Next keyboard focus and live remapping.
+
+**03:28** Verified `523c2e3`. P1 focus and repeated Enter. Existing
+held movement survived entry into a field. A bound Enter moved and
+opened chat, its repeat could submit an unfinished draft. Release on
+focusin, honor explicit gameplay bindings, ignore composition and
+repeat shortcuts, require a fresh Enter to send. `npx vitest run tests/unit/keyboard-text-entry-and-blur.test.js tests/unit/chat-moderation.test.js tests/unit/online-chat-routing.test.js --maxWorkers=2`
+4 red. After fixing the new test's teardown name (cleanup),
+`taskset -c 0,1 npx vitest run tests/unit/keyboard- tests/unit/gamepad- tests/unit/das- tests/unit/input- tests/unit/online-fixed- tests/unit/ffa-fixed- tests/unit/local-fixed- tests/unit/instant- tests/unit/soft-drop- tests/unit/player-input- tests/unit/single-player- tests/unit/controls- tests/unit/game-loop- tests/unit/local-multiplayer- --maxWorkers=2 tests/unit/ffa-chat- tests/unit/online-chat- tests/unit/chat- tests/unit/ime tests/unit/*keyboard* tests/unit/*chat* tests/unit/focus-pause tests/unit/game-mode-` 477 passed, scoped lint unchanged. First
+browser probe at 800×480 with default settings could not focus a
+hidden input. Matched reruns in local mock lobbies, disposable profiles
+with chat enabled and host resized to 1366×850, seed 517564.
+`cd ../scratch/browser-pair && CHATQA=1 bash keys.sh 5173 chatfixed2`
+vs `CPUS=0,1 CHATQA=1 bash keys.sh 5174 chatold` using real DOM
+dispatch and two forced 600ms repeat advances. x4→3→0 while focused
+became x4→3→3. Enter rebound as Right kept play focused. Unbound Enter
+opened chat and its repeat kept it open. Nothing sent externally.
+Next key releases when a layout changes mid-hold.

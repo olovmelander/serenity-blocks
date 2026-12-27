@@ -64,6 +64,7 @@ export class OnlineChat {
                 if (e.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter') {
                     e.preventDefault();
+                    if (e.repeat) return;
                     this._handleSend();
                     this.inputEl.blur();
                 } else if (e.key === 'Escape') {

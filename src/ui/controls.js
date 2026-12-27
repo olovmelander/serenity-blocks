@@ -133,6 +133,7 @@ export class InputController {
         this.handleKeyDown = null;
         this.handleKeyUp = null;
         this.handleVisibilityChange = null;
+        this.handleFocusIn = null;
         this.handleWindowBlur = null;
         this.handleClick = null;
         this.fixedTickInputAdapter = null;
@@ -470,6 +471,10 @@ export class InputController {
             document.removeEventListener('visibilitychange', this.handleVisibilityChange);
             this.handleVisibilityChange = null;
         }
+        if (this.handleFocusIn) {
+            document.removeEventListener('focusin', this.handleFocusIn);
+            this.handleFocusIn = null;
+        }
         if (this.handleWindowBlur) {
             if (typeof window !== 'undefined') window.removeEventListener?.('blur', this.handleWindowBlur);
             this.handleWindowBlur = null;
@@ -745,6 +750,9 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
                 return;
             }
 
+            // An explicit gameplay binding owns Enter before the chat shortcut.
+            if (key === 'Enter' && (action || actionP2)) e.preventDefault();
+
             // Handle player 2 input first (if applicable)
             if (actionP2 && !inputController.keyMap[`p2-${actionP2}`]) {
                 inputController.keyMap[`p2-${actionP2}`] = true;
@@ -934,6 +942,13 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
     };
     inputController.handleWindowBlur = handleWindowBlur;
     if (typeof window !== 'undefined') window.addEventListener?.('blur', handleWindowBlur);
+
+    // Clicking into chat or a text field transfers an existing hold too.
+    // Keyup may be consumed there, so forget the same latches as on blur.
+    inputController.handleFocusIn = (event) => {
+        if (isTextEntryElement(event.target)) handleWindowBlur();
+    };
+    document.addEventListener('focusin', inputController.handleFocusIn);
 
     console.log('[Keyboard] Keyboard controls initialized');
 }
