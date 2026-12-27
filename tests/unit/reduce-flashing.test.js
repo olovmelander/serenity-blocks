@@ -21,6 +21,7 @@ import {
     prefersReducedFlashing,
 } from '../../src/utils/photosensitivity.js';
 import { SharedEffects } from '../../src/rendering/phaser/shared-effects.js';
+import { SteamCloudSyncManager } from '../../src/core/steam/steam-cloud-sync.js';
 import { SettingsManager } from '../../src/ui/settings.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -82,12 +83,33 @@ describe('prefersReducedFlashing / flashScale', () => {
 
 describe('the setting', () => {
     it('is off by default, persisted with the rest, and synced to the Steam cloud', () => {
-        vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
-        vi.stubGlobal('window', { localStorage: globalThis.localStorage, addEventListener() {}, matchMedia: () => ({ matches: false }) });
-        const settings = new SettingsManager().get();
-        expect(settings.reduceFlashing).toBe(false);
-        expect(settings.reducedMotion).toBe(false);
-        expect(read('src/core/steam/steam-cloud-sync.js')).toMatch(/'reducedMotion',\s*'reduceFlashing',/);
+        const store = new Map();
+        vi.stubGlobal('localStorage', {
+            getItem: (key) => store.get(key) ?? null,
+            setItem: (key, value) => store.set(key, value),
+            removeItem: (key) => store.delete(key),
+        });
+        vi.stubGlobal('window', {
+            localStorage: globalThis.localStorage,
+            addEventListener() {},
+            dispatchEvent() {},
+            matchMedia: () => ({ matches: false }),
+        });
+        const manager = new SettingsManager();
+        const sync = new SteamCloudSyncManager({ settingsManager: manager });
+        const defaults = { reducedMotion: false, reduceFlashing: false };
+        expect(manager.get()).toMatchObject(defaults);
+        expect(sync._exportSettings().settings).toMatchObject(defaults);
+
+        for (const reduceFlashing of [true, false]) {
+            const switches = { reducedMotion: !reduceFlashing, reduceFlashing };
+            manager.update(switches);
+            expect(manager.save()).toBe(true);
+            const restored = new SettingsManager();
+            restored.load();
+            expect(restored.get()).toMatchObject(switches);
+            expect(sync._exportSettings().settings).toMatchObject(switches);
+        }
     });
 });
 

@@ -2216,3 +2216,14 @@ Scoped eslint clean. v27 missing completions are in natural-13
 Neither retained a transfer or timer after cleanup. Next repair the
 cloud test, verify that blocked spawns stay retired through late
 frames and follow up on the second transfer.
+
+**07:12** Verified `a4bb718`. v26 full run (5feb94c)
+32,287 passed, 3 skipped, one failure in 1,694 files, 1,096.10 s.
+The settings list moved in `c783360` and reduce-flashing still
+searched the old file. Reproduced with `taskset -c 3 npx vitest run --maxWorkers=1 tests/unit/reduce-flashing.test.js`
+(92/93). Now exercise both switches independently through default,
+write, reload and the real cloud payload builder using disposable
+storage. Initial fixture lacked dispatchEvent, corrected.
+93/93 and `taskset -c 2,3 npx vitest run tests/unit/settings- tests/unit/steam-cloud- tests/unit/controller- tests/unit/keyboard- tests/unit/gamepad- tests/unit/desktop- tests/unit/packaged- tests/unit/*binding* --maxWorkers=2 tests/unit/reduce-flashing.test.js tests/unit/cloud- tests/unit/theme-collection-cloud` 595/595. No added lint errors or
+warnings. Cloud payload only, no Steam service. Next test delayed
+elimination and incorrect local top-outs, then repeat the suite.
