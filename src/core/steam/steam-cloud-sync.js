@@ -191,6 +191,9 @@ export class SteamCloudSyncManager {
         // The cloud manifest this session last read, and the whole documents whose cloud
         // copy it has reconciled with. Null until the first read: no manifest goes up.
         this.cloudManifestSeen = null;
+        this.manifestUploads = new Map();
+        this.manifestWrite = Promise.resolve();
+        this.rebuiltManifestSource = undefined;
         this.reconciledFiles = new Set();
         this._loadPending();
         if (steamService.records) {
@@ -335,7 +338,10 @@ export class SteamCloudSyncManager {
             await this.flushPromise;
             return;
         }
-        if (this.pendingUploads.size === 0) return;
+        if (this.pendingUploads.size === 0) {
+            await this._uploadManifest();
+            return;
+        }
         this.flushPromise = this._flushUploadEntries();
         try {
             await this.flushPromise;
@@ -445,6 +451,7 @@ export class SteamCloudSyncManager {
                 const result = await steamService.cloudWrite(fileName, payload.json, NO_OFFLINE_QUEUE);
                 if (result?.supported && result.success !== false && !result.queued) {
                     this._updateManifestEntry(fileName, payload);
+                    this.manifestUploads.set(fileName, this.manifest.files[fileName]);
                     this._forgetLocalEdits(fileName, editsSent);
                     if (fileName === CLOUD_FILES.STATS && this.recovered) this._recordsReady();
                     continue;
@@ -492,6 +499,7 @@ export class SteamCloudSyncManager {
             }
 
             let cloudManifest = null;
+            this.rebuiltManifestSource = undefined;
             const remoteNames = (manifestResponse.data == null && this._usesGenerations()) ? (await steamService.cloudList()).map((f) => f.name) : [];
             if (manifestResponse.data != null || remoteNames.some((name) => Object.values(CLOUD_FILES).includes(name))) {
                 try { cloudManifest = this._validated(CLOUD_FILES.MANIFEST, manifestResponse.data); } catch {
@@ -499,6 +507,7 @@ export class SteamCloudSyncManager {
                     // before authorizing any write, including settings and controller bindings.
                     const original = safeParse(manifestResponse.data);
                     if (!this._usesGenerations() || original?.schemaVersion > 1 || original?.version > 1) return;
+                    this.rebuiltManifestSource = manifestResponse.data;
                     cloudManifest = { files: {} };
                     /* eslint-disable no-await-in-loop -- Inspect and hash one save at a time; abort on the first unrecoverable file. */
                     for (const name of Object.values(CLOUD_FILES).filter((n) => n !== CLOUD_FILES.MANIFEST)) {
@@ -1464,16 +1473,47 @@ export class SteamCloudSyncManager {
         this._saveManifest();
     }
 
-    async _uploadManifest() {
-        // Before this session has read the cloud's manifest, this device's would replace
-        // the entries other devices wrote. Entries this device has not adopted yet stay.
+    _uploadManifest() {
+        // A refresh and an explicit flush may finish together. Never let a
+        // slower index write acknowledge or replace the next batch.
+        this.manifestWrite = this.manifestWrite.then(() => this._publishManifest());
+        return this.manifestWrite;
+    }
+
+    async _publishManifest() {
         if (!this.cloudManifestSeen || (this._usesGenerations() && !this.recoveryReadDone)) return;
-        const files = { ...(this.cloudManifestSeen.files || {}), ...(this.manifest.files || {}) };
-        await steamService.cloudWrite(
-            CLOUD_FILES.MANIFEST,
-            JSON.stringify({ ...this.manifest, files }),
-            NO_OFFLINE_QUEUE,
-        );
+        if (!this.manifestUploads.size && this.rebuiltManifestSource === undefined) return;
+        const sent = new Map(this.manifestUploads);
+        try {
+            // A device can stay open for hours after its last sync. Publish
+            // only confirmed writes over the latest index. Local defaults,
+            // failed downloads and cached entries do not own remote files.
+            const remote = await steamService.cloudRead(CLOUD_FILES.MANIFEST);
+            if (!remote?.supported || remote.success === false) throw new Error('Index unavailable');
+            const latest = remote.data == null || remote.data === this.rebuiltManifestSource
+                ? this.cloudManifestSeen : this._validated(CLOUD_FILES.MANIFEST, remote.data);
+            const files = { ...latest.files, ...Object.fromEntries(sent) };
+            const manifest = {
+                ...latest,
+                ...this.manifest,
+                updatedAt: Math.max(latest.updatedAt || 0, this.manifest.updatedAt || 0),
+                files,
+            };
+            const result = await steamService.cloudWrite(
+                CLOUD_FILES.MANIFEST,
+                JSON.stringify(manifest),
+                NO_OFFLINE_QUEUE,
+            );
+            if (!result?.supported || result.success === false || result.queued) throw new Error('Index not saved');
+            this.cloudManifestSeen = manifest;
+            this.rebuiltManifestSource = undefined;
+            sent.forEach((entry, file) => {
+                if (this.manifestUploads.get(file) === entry) this.manifestUploads.delete(file);
+            });
+            if (this.cloudIssue?.startsWith('Steam Cloud index pending')) this.cloudIssue = null;
+        } catch (error) {
+            this.cloudIssue = `Steam Cloud index pending. ${error.message}`;
+        }
     }
 
     _loadPending() {

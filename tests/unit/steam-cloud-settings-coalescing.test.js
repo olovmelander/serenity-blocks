@@ -137,7 +137,8 @@ describe('Steam Cloud coalesced settings saves', () => {
         const manager = new SteamCloudSyncManager({ settingsManager });
         managers.push(manager);
         let release;
-        steam.cloudRead.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+        steam.cloudRead.mockImplementation((name) => (name === 'cloud_manifest.json'
+            ? { supported: true, data: null } : new Promise((resolve) => { release = resolve; })));
         const download = manager._downloadAndApply(fileName, { updatedAt: 1, hash: 'cloud' });
         const update = fileName === 'settings.json'
             ? { musicVolume: 0.73 } : { keyBindings: { moveLeft: 'j' } };
@@ -163,7 +164,8 @@ describe('Steam Cloud coalesced settings saves', () => {
         managers.push(manager);
         manager._registerEventHandlers();
         let release;
-        steam.cloudRead.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+        steam.cloudRead.mockImplementation((name) => (name === 'cloud_manifest.json'
+            ? { supported: true, data: null } : new Promise((resolve) => { release = resolve; })));
         const download = manager._downloadAndApply('keybinds.json', { updatedAt: 1, hash: 'cloud-keys' });
         settingsManager.update({ musicVolume: 0.61 }, false);
         settingsManager.scheduleSave();
@@ -182,7 +184,8 @@ describe('Steam Cloud coalesced settings saves', () => {
     it('ignores a stale cloud response after a concurrent local upload has already completed', async () => {
         const { manager, settings } = createManager();
         let release;
-        steam.cloudRead.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+        steam.cloudRead.mockImplementation((name) => (name === 'cloud_manifest.json'
+            ? { supported: true, data: null } : new Promise((resolve) => { release = resolve; })));
         const apply = vi.spyOn(manager, '_applyCloudData');
         const download = manager._downloadAndApply('settings.json', { updatedAt: 1, hash: 'cloud' });
         settings.musicVolume = 0.82;

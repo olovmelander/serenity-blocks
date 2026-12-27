@@ -276,6 +276,95 @@ describe('Steam Cloud before the session has read the cloud', () => {
         expect(JSON.parse(b.storage.get(STEAM_STORAGE_KEYS.CLOUD_PENDING)).files).toEqual({});
     });
 
+    it.each(['settings.json', 'keybinds.json'])('keeps %s discoverable after a failed first read', async (file) => {
+        const a = createDevice({ settings: { reduceFlashing: true, keyBindings: { moveLeft: 'j' } } });
+        await a.sync();
+        const remote = cloudDoc('cloud_manifest.json').files[file];
+        const b = createDevice();
+        const read = steam.cloudRead.getMockImplementation();
+        let unavailable = true;
+        steam.cloudRead.mockImplementation((name) => (name === file && unavailable
+            ? { supported: true, success: false } : read(name)));
+        await b.sync();
+        b.state.scores.push({ score: 234, timestamp: clock });
+        await b.manager.queueUpload('highscores.json', { flush: true });
+        expect(cloudDoc('cloud_manifest.json').files[file]).toEqual(remote);
+        unavailable = false;
+        await b.sync();
+        expect(b.state.settings).toMatchObject({ reduceFlashing: true, keyBindings: { moveLeft: 'j' } });
+        expect(cloudDoc('highscores.json').highScores.map((item) => item.score)).toContain(234);
+    });
+
+    it('publishes a new score without rolling back another device’s newer settings entry', async () => {
+        const a = createDevice();
+        await a.sync();
+        const b = createDevice();
+        await b.sync();
+        clock += 1000;
+        a.listen();
+        a.edit({ reduceFlashing: true });
+        await a.flush();
+        const newer = cloudDoc('cloud_manifest.json').files['settings.json'];
+        b.state.scores = [{ score: 500, timestamp: clock }];
+        await b.flush();
+        await b.manager.queueUpload('highscores.json', { flush: true });
+        expect(cloudDoc('cloud_manifest.json').files['settings.json']).toEqual(newer);
+        await b.sync();
+        expect(b.state.settings.reduceFlashing).toBe(true);
+    });
+
+    it('publishes in order when a newer save finishes during the index write', async () => {
+        const a = createDevice();
+        await a.sync();
+        const write = steam.cloudWrite.getMockImplementation();
+        const delayed = Promise.withResolvers();
+        const blocked = Promise.withResolvers();
+        let held = false;
+        steam.cloudWrite.mockImplementation(async (name, ...args) => {
+            if (name === 'cloud_manifest.json' && !held) {
+                held = true;
+                blocked.resolve();
+                await delayed.promise;
+            }
+            return write(name, ...args);
+        });
+        // Hold one index write and deliver a second acknowledgment before
+        // the first completes. An earlier batch cannot retire the new entry.
+        const first = { updatedAt: clock + 1, hash: 'first' };
+        const second = { updatedAt: clock + 2, hash: 'second' };
+        a.manager.manifestUploads.set('settings.json', first);
+        const publishing = a.manager._uploadManifest();
+        await blocked.promise;
+        a.manager.manifestUploads.set('settings.json', second);
+        const following = a.manager._uploadManifest();
+        delayed.resolve();
+        await Promise.all([publishing, following]);
+        expect(cloudDoc('cloud_manifest.json').files['settings.json']).toEqual(second);
+        expect(a.manager.manifestUploads.size).toBe(0);
+    });
+
+    it('retries an unconfirmed index without writing the data file twice', async () => {
+        const a = createDevice();
+        await a.sync();
+        a.listen();
+        const initial = cloudDoc('cloud_manifest.json').files['settings.json'];
+        const write = steam.cloudWrite.getMockImplementation();
+        let unavailable = true;
+        steam.cloudWrite.mockImplementation((name, ...args) => (unavailable && name === 'cloud_manifest.json'
+            ? { supported: true, success: false } : write(name, ...args)));
+        clock += 1000;
+        a.edit({ musicVolume: 0.3 });
+        await a.flush();
+        expect(cloudDoc('cloud_manifest.json').files['settings.json']).toEqual(initial);
+        expect(a.manager.cloudIssue).toMatch(/index pending/);
+        unavailable = false;
+        steam.cloudWrite.mockClear();
+        await a.flush();
+        expect(steam.cloudWrite.mock.calls.map(([name]) => name)).toEqual(['cloud_manifest.json']);
+        expect(cloudDoc('cloud_manifest.json').files['settings.json'].updatedAt).toBe(clock);
+        expect(a.manager.cloudIssue).toBeNull();
+    });
+
     it('a manifest uploaded later keeps the entries this device has not adopted yet', async () => {
         const a = createDevice();
         await a.sync();

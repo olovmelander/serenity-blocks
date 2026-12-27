@@ -804,3 +804,21 @@ clean, new helper lint clean, scoped lint unchanged. Scratch network
 fault cases 25/25, simulated. Next full frozen suite alongside P0 Steam
 Cloud work. In-memory read errors and future settings schemas both
 reproduced remote overwrites. No live Steam or user profiles touched.
+
+**03:05** Verified `1d8756a`. Frozen checkout scratch/v13 running
+`taskset -c 2,3 npm test -- --maxWorkers=2` (suite-v13-full.log).
+P0 Steam Cloud file index. An unrelated score save published this
+device's default settings hashes after failed downloads, or stale hashes
+after another device edited controls. The next sync missed the originals.
+Now read the latest index when publishing, merge only confirmed uploads,
+serialize concurrent batches and retry an unacknowledged index in memory.
+No offline replay. Adjusted deferred-read doubles to distinguish the index
+from the delayed document. Three red two-device cases now pass, plus
+unconfirmed and overlapping index writes. In the real manager with a
+mock service `node ../scratch/audio-review/cloud-manifest.mjs "$PWD"`,
+transient attempts 1→2, reduceFlashing false→true and ArrowLeft→j on
+retry. First broad Steam/settings/Stillfall run 934 passed. After write
+serialization `taskset -c 0,1 npx vitest run tests/unit/steam-cloud- tests/unit/cloud-record- tests/unit/theme-collection-cloud tests/unit/settings- tests/unit/steam-service- tests/unit/stillfall-{mode,hud,rename-migration}.test.js tests/unit/controller-layout --maxWorkers=2` 187 passed, scoped lint 16→16
+existing errors. A simultaneous remote change between final index read
+and write still needs provider-side atomicity. Next guard the whole-file
+settings/keybind uploads themselves. No real cloud operations.
