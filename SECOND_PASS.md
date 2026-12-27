@@ -1785,3 +1785,58 @@ and pad timing. Last verified code `ac6db9d`, checkout clean before this update.
 Next trace a round-seven opponent display timeout with per-page frame
 counters, rerun browser checks on production, review menu shortcut input
 and follow up the stalled catalog fallback. No WIP in the checkout.
+
+**18:08** Verified log `60f7765`. P1 `cb814f4` consumes a successful
+Start/View menu toggle before gameplay and latches controls across
+focus or reconnect. Before, a simultaneous B issued a hard drop through
+both online input hooks in addition to opening Settings/Hub. Held shortcut
+buttons could select, close or open the Hub on return. 17 new red tests.
+From controls-verify `taskset -c 3 node --single-threaded simul.mjs /path/to/checkout`,
+repeat view.mjs with earlyPad/current. No more drop on either clock.
+541 passed in 44 suites (previous input command plus
+`tests/unit/{*serenity*session*,*serenity*control*,*serenity*pad*,*serenity*input*,*stillfall*pad*,*serenity*hub*}.test.js`).
+Typecheck, fitness, scoped lint delta clean. Full immutable-input suite2E
+on `cb814f4` started 18:06:15. Do not mix in new code while it runs.
+
+- Repeat the earlier three-page station command with
+  `WATCH=1 TRACE_REJECTS=1 MATCHES=8` and final argument `netImpair=badwifi`,
+  no layout sweep. staticC on pulseFinal/5192 cold gave 504s and a
+  dependency reload followed by 150 s timeout. The snapshot omitted
+  playground.html, one of Vite's two optimizer entries. With both entries
+  the optimizer found all five missing addons at startup, and a cold run
+  did not reload. No Vite change needed. staticD warm missed round 2
+  movement. Peer had the host's playing phase while its local loop was
+  stopped. Keydown 62.088 s, peer activation 62.261 s. Wait for both
+  loops and input bindings in addition to all existing checks from
+  staticF. Preserve countdown input policy.
+- staticE warmGl/5193 (cold, both entries, through `d187eb6`), CPU 2,4,
+  passed eight matches, 18/18 peer locks displayed. Of 752 packets
+  58 dropped, 45 reordered, 3 duplicated, 38 reliable resends.
+  `cd game-browser/browser && python3 inspect-packets.py staticE staticH`
+  classifies all 15 rejects on E as old/reordered/repeated. staticF
+  missed one opponent display in match 7. Host lock 136.58 s, peer
+  first post-lock full snapshot 141.379. At 143.72 peer replica and
+  spectator display had all four cells but peer paint and watcher grid
+  still zero. Keep this failure open. Instrumented RAF, presentation,
+  paint and long tasks in G/H. Keep the 7 s failure even if it recovers.
+- earlyPad (`1bc8c41`), port 5194, staticG at CPU 2,4 displayed all
+  18/18 peer locks in eight matches but failed due to one spectator
+  songs.json timeout. staticH CPU 1,2,4 passed eight with 18/18,
+  820 packets, 81 dropped, 7 duplicated, 54 reordered, 46 reliable
+  resends, 37 rejections explained by nonce or sequence. Zero page
+  errors, peak PSS 1,597 MiB. `python3 timing-summary.py staticE staticG staticH`.
+  Poll-observed median lock-to-peer-view seconds 0.71, 0.68, 0.93.
+  Slowest H 2.37 s with only six receiver RAF callbacks. These times
+  include SwiftShader and automation overhead.
+- Production earlyPad first scratch build missed CREDITS.md. Added the
+  four root legal sources to the fixture and rebuilt. `npm run build && npm run check:pages-artifact && npm run check:ip-strings`
+  passed (tracked walk fallback outside Git, large chunk warnings,
+  main closure 1,385 KB, entry 12 KB). With Xvfb on PATH
+  `CPUS=0,3 BUILT=1 W=800 H=480 Q=Minimal SCALE=0.5 SHOTS=1 TO=460 bash game-browser/run.sh ../earlyPad modes actualPadA 5180`
+  passed single, Infinity, Serenity breathing, local vs bot, single again.
+  Actual keys, resume after hit-stop, five returns, no page errors, peak
+  PSS 950 MiB. Inspected board and Infinity minimap screenshots.
+
+Next check DPR 1.5 displayPadA, slow startup, UI delivery timing and
+build the before/after comparison. Source and index clean at checkpoint.
+Use `../scratch/sb-pass2/controlsA` for current isolated experiments.
