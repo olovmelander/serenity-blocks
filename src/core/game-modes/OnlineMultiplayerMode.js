@@ -1137,11 +1137,24 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this.hud?.updateHotPotato('');
         });
 
-        const snapshotHandler = (msg) => {
-            if (!this.isInMatch || this.steamNetworking?.isHost || !this.snapshotStats) return;
-            const round = this.ffaGameState?.roundGeneration;
-            if (this.ffaGameState?.lastMatchResults || (Number.isInteger(round)
-                && Number.isInteger(msg.data?.roundGeneration) && msg.data.roundGeneration !== round)) return;
+        // The game owns acceptance (round start, download, host epoch). A raw transport
+        // listener could paint rejected frames and never saw successful recoveries.
+        const snapshotHandler = ({ gameState, state, isResync }) => {
+            if (!this.isInMatch || this.steamNetworking?.isHost || !this.snapshotStats
+                || gameState !== this.ffaGameState || gameState.lastMatchResults) return;
+            const round = gameState.roundGeneration;
+            if (Number.isInteger(round) && Number.isInteger(state.roundGeneration)
+                && state.roundGeneration !== round) return;
+            if (isResync) {
+                // A live delta can overtake the transfer on a separate channel.
+                const prior = this._snapshotStamp;
+                if (prior && prior.hostId === this.steamNetworking.hostSteamId
+                    && prior.migrationEpoch === state.migrationEpoch
+                    && prior.roundGeneration === round && prior.snapshotSeq >= state.snapshotSeq) return;
+                this.snapshotInterpolator.reset();
+                this._handleStateUpdate(state);
+                return;
+            }
             const now = Date.now();
             const expectedInterval = 1000 / (this.ffaGameState?.STATE_SYNC_RATE || 30);
 
@@ -1167,8 +1180,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 ? (this.snapshotStats.drops / this.snapshotStats.count) * 100
                 : 0;
 
-            // Critical fix: Actually process the state update!
-            this._handleStateUpdate(msg.data);
+            this._handleStateUpdate(state);
         };
 
         // The session pulse pings the host each second and the host answers
@@ -1179,13 +1191,10 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this.networkStats.rttMs = Date.now() - msg.data.sentAt;
         };
 
-        this.steamNetworking.on(MessageTypes.GAME_STATE_FULL, snapshotHandler);
+        this.cleanupHandlers.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, snapshotHandler));
         this.steamNetworking.on(MessageTypes.NET_PONG, pongHandler);
 
-        this.cleanupHandlers.push(() => {
-            this.steamNetworking.off(MessageTypes.GAME_STATE_FULL, snapshotHandler);
-            this.steamNetworking.off(MessageTypes.NET_PONG, pongHandler);
-        });
+        this.cleanupHandlers.push(() => this.steamNetworking.off(MessageTypes.NET_PONG, pongHandler));
 
         // Register visual effect handlers for local player actions
         this._registerEffectHandlers();
@@ -1516,12 +1525,13 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // interpolator below smooths it; this is just the latest authoritative roster+state.
         // A stale seat must stay out of interpolation, but removing it from
         // the spectator roster would rebuild the field and move the spotlight.
-        if (this.ffaGameState?.isSpectator) {
-            this._latestSnapshotPlayers = state.players;
-            this._spectatorStamp = { roundGeneration: state.roundGeneration, snapshotSeq: state.snapshotSeq };
-        } else {
-            this._latestSnapshotPlayers = normalizedPlayers;
-        }
+        this._latestSnapshotPlayers = this.ffaGameState?.isSpectator ? state.players : normalizedPlayers;
+        this._snapshotStamp = {
+            hostId: this.steamNetworking.hostSteamId,
+            migrationEpoch: state.migrationEpoch,
+            roundGeneration: state.roundGeneration,
+            snapshotSeq: state.snapshotSeq,
+        };
 
         // Feed snapshot to interpolator
         this.snapshotInterpolator.addSnapshot({
@@ -1665,7 +1675,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 // The reliable respawn can arrive either before this packet
                 // or between receiving it and drawing the next frame.
                 const seat = this.ffaGameState?.players?.get(p.steamId);
-                if (predatesRespawn(seat, this._spectatorStamp)) {
+                if (predatesRespawn(seat, this._snapshotStamp)) {
                     players[i] = seat;
                     continue;
                 }
@@ -1746,7 +1756,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this._renderFrameScheduled = false;
         this._pendingRenderDetail = null;
         this._latestSnapshotPlayers = null;
-        this._spectatorStamp = null;
+        this._snapshotStamp = null;
         this.snapshotInterpolator?.reset?.();
         this._setOpponentCount(0);
         this.lastPlayerSignature = '';

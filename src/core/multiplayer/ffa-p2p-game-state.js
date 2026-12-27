@@ -2381,14 +2381,8 @@ export class FFAGameStateP2P {
             this._netDiag.rx += 1;
             this._maybeFlushNetDiag();
         }
-        // A4c RESTART-RACE GUARD (peer): once we've reset for the next round and are
-        // waiting for the host's authoritative GAME_ROUND_START (ready-barrier path),
-        // DROP every snapshot — even one already stamped with the NEW generation. A host
-        // frame that arrives out-of-order BEFORE GAME_ROUND_START would otherwise overwrite
-        // the just-reset board (the verified "stack jumps taller then resets" RTT hole).
-        // The ready-barrier becomes the SOLE resume gate: GAME_ROUND_START (or the peer's
-        // fallback timer) clears _pendingRoundStart, after which snapshots apply normally.
-        // forceLocal (a digest resync) is the one correction path allowed to pass.
+        // A new-generation frame can overtake GAME_ROUND_START and overwrite the reset
+        // board. Until GO or the peer fallback clears the barrier, only a resync may pass.
         if (!this.isHost && this._pendingRoundStart && !forceLocal) {
             if (this._netDiagEnabled) this._netDiag.genDrops += 1;
             return;
@@ -2702,7 +2696,10 @@ export class FFAGameStateP2P {
         }
         this.winner = state.winner;
 
-        if (render) this.renderAllPlayers();
+        if (render) {
+            emitMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, { gameState: this, state });
+            this.renderAllPlayers();
+        }
     }
 
     _getDownloadJoinBlockedPeers() {
@@ -2871,6 +2868,7 @@ export class FFAGameStateP2P {
         }
         if (!clockProjectionReset) resetFfaFixedClockProjection(this);
         resyncInputBarrier.completeFfaResyncInputBarrier(this, inputPreflight.completion);
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, { gameState: this, state, isResync: true });
         try { this.renderAllPlayers(); } catch (error) {
             this._recordNetEvent?.('resync_render_failed', { message: String(error?.message || error) });
         }

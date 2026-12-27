@@ -28,6 +28,7 @@ export const MULTIPLAYER_EVENTS = {
     // The hot potato changed hands or counted rows (host echo + peers on GAME_POTATO_UPDATE).
     HOT_POTATO_UPDATED: 'ffa:hot-potato-updated',
 
+    SNAPSHOT_APPLIED: 'ffa:snapshot-applied',
     RENDER_FRAME: 'ffa:render-frame',
     COUNTDOWN: 'ffa:countdown',
     GAME_OVER: 'ffa:game-over',

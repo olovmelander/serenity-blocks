@@ -16,6 +16,7 @@ vi.mock('../../src/rendering/phaser/board-juice.js', () => ({
 }));
 
 import Phaser from 'phaser';
+import { eventBus } from '../../src/events/event-bus.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../src/events/multiplayer-events.js';
@@ -182,13 +183,16 @@ describe('the online match stage across sessions', () => {
             off: (type) => handlers.delete(type),
         };
         mode.ffaGameState = { players: new Map(), getLocalPlayer: () => null };
-        const frame = (roundGeneration) => handlers.get(MessageTypes.GAME_STATE_FULL)({
-            data: { players: [], roundGeneration },
+        const event = MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED;
+        const previous = eventBus.listenerCount(event);
+        const frame = (roundGeneration, gameState = mode.ffaGameState) => emitMultiplayerEvent(event, {
+            gameState, state: { players: [], roundGeneration },
         });
         const playRound = async (round) => {
             mode.ffaGameState.roundGeneration = round;
             await mode._setupMatchUI();
             mode._activateMatch();
+            frame(round, { roundGeneration: round }); // different room
             frame(round);
             expect(mode.snapshotStats).toMatchObject({ count: 1, drops: 0, avgInterval: null });
             if (round > 1) frame(round - 1);
@@ -204,11 +208,13 @@ describe('the online match stage across sessions', () => {
         try {
             await playRound(1);
             const registrations = mode.steamNetworking.on.mock.calls.map(([type]) => type);
-            expect(registrations.filter((type) => type === MessageTypes.GAME_STATE_FULL)).toHaveLength(1);
+            expect(registrations).not.toContain(MessageTypes.GAME_STATE_FULL);
+            expect(eventBus.listenerCount(event)).toBe(previous + 1);
         } finally {
             mode.cleanupHandlers.forEach((cleanup) => cleanup());
         }
         expect(handlers.size).toBe(0);
+        expect(eventBus.listenerCount(event)).toBe(previous);
     });
 
     it('sets the match up in a session after an exit to the menu', async () => {
