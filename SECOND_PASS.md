@@ -2612,3 +2612,49 @@ entry. Git history and the offline handoff identify the closing commit.
   game suite, then real Steam, release identity and hardware validation.
   Keep both fixed deadlines. Use git log -1 --oneline, git status --short,
   git diff and git diff --cached on recovery. No tests left running.
+
+### GitHub checkpoint and follow-up verification
+
+**27 December 2026, 22:24 CET.** The owner authorized pushing the existing
+task branch before continuing. Started clean at 8293d8b4b9fe784fcaa4f3cefd1ec94f074c8b52
+on codex/serenity-overnight-2026-12-27. Pushed that single branch to origin
+with no tags. Verified its full SHA with git ls-remote. Remote main was
+07adf67062f663e7f3c50d79a8511f5ea3a1430a both before and after the push.
+Added just this branch to the single-branch clone's fetch list and checked
+the upstream. Both earlier fixed deadlines stand. Later fixes stay local.
+
+- The last verified game commit is 32c683b. Full suite in progress on the
+  pushed revision since 22:08:09. Run `taskset -c 1,3 npm test -- --maxWorkers=2 --no-cache`.
+  Preserve source and tests through completion. The first wrapper tried
+  /usr/bin/time, absent here. Bash time started the actual suite.
+- A fresh second-pass QA kit passed checksums, 17 attack offsets, 20
+  partitions, 84 migrations, 17 regressions, 42 games and 28 rematches.
+  186/186 results agreed, 290/290 transfers, no leftover timers, decode
+  failures or failed sends. All 996 displayed board inputs matched the
+  deciding frame. 274 freezes, 125,104 player-ms, nine at least 1 s,
+  max 1,648 ms. Use the report's smoke, wire, phase-cost and eyes commands.
+- Rebuilt with 11 release tests, boot and artifact checks, then packaged
+  unsigned Linux x64 using the desktop-package workflow and the verified
+  Electron 44.9.3 archive. A broad copy glob also selected absent sparse
+  reports. Checked all 5,839 source, test, public, script, desktop and
+  build inputs against the checkout. Generated files matched the previous
+  build except for dependency paths in the manifest. Builder warned about
+  eventemitter3 and @types/node paths. All 1,253 packaged files passed the
+  name check. The copied native modules resolved 44 client and 11 relay
+  symbols. Xvfb steam:qa-renderer passed four disposable profile checks.
+  Strict release still needs an AppID and privacy contact. No live Steam
+  client, signing identity, controller or GPU device.
+- Ongoing trials in /workspace/scratch/sb-postpush-8293d8b/desktop only.
+  Four Ready failures reproduced in online-session-round-delivery.test.js.
+  Candidate changes to ffa/lobby-events, presence and join-handshake plus
+  the two-peer serialized trace passed 337 checks, then all 28 delivery
+  checks including undo and retry. Typecheck and scoped lint passed.
+  Wider multiplayer check in mp.log. Next verify the candidate and copy
+  those five files after the uninterrupted run. Keep scratch trace.mjs,
+  builds and raw logs outside Git.
+- The previous scripts/mp-soak.mjs attempted localMpHost before startup
+  and accepted an incomplete report. Seven failing fixtures. Cold software
+  rendering then blocked the host past the ten-second join timeout. The
+  peer left before the host received HELLO. The host later released the
+  seat. Testing script-only readiness waits, validation, seeds and peer
+  resync timing. Finish the browser and test checks before integration.
