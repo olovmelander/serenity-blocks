@@ -139,6 +139,20 @@ describe('FFAGameStateP2P.renderAllPlayers fromLoopFrame stamping (reused payloa
         });
     }
 
+    it('leaves watch-only pages to the snapshot renderer, including on resync', () => {
+        const state = createRenderState();
+        state.isSpectator = true;
+        const render = vi.fn();
+        const unsubscribe = onMultiplayerEvent(MULTIPLAYER_EVENTS.RENDER_FRAME, render);
+        try {
+            state.renderAllPlayers();
+            state.renderAllPlayers(true);
+        } finally {
+            unsubscribe();
+        }
+        expect(render).not.toHaveBeenCalled();
+    });
+
     it('stamps the flag unconditionally so a stale true cannot leak into an out-of-frame emit', () => {
         const state = createRenderState();
         const seen = [];

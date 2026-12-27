@@ -3626,6 +3626,9 @@ export class FFAGameStateP2P {
     * Start the game loop (runs on both host and peer)
     */
     startGameLoop() {
+        // A watch-only page already draws from snapshots. A download or round
+        // restart must not add a competing render loop for a non-existent seat.
+        if (this.isSpectator) return;
         this.configureUnifiedLoopCallbacks();
         this._setUnifiedLoopExternalPlayerUpdate(this._fixedTickEnabled);
 
@@ -3669,6 +3672,9 @@ export class FFAGameStateP2P {
     * loop's own rAF (onRender); consumers then process synchronously (§2.2).
     */
     renderAllPlayers(fromLoopFrame = false) {
+        // Spectators draw from the interpolated snapshot. A second frame in
+        // lobby order would continuously unseat and recreate the same boards.
+        if (this.isSpectator) return;
         // PERF: Reuse pre-allocated slots instead of creating new objects
         let i = 0;
         this.players.forEach((player, steamId) => {

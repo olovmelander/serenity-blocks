@@ -373,3 +373,19 @@ each watcher animation disagreed with the desired grid for 38, 43 and 42 frames
 (734, 732 and 750 ms) in the baseline. Zero missed paints or errors in the new
 five-lock run. Disabling dirty checking also removed misses on baseline, as a
 control only. Next verify the extra loop on spectator pages and natural wins.
+
+**01:32** Verified `9128353`. **P1, spectator churn, fixed and verified.**
+Two red tests exposed the extra player loop after resync and extra render
+events on every applied snapshot. In ffa-p2p-game-state skip both on watch-only
+pages. The existing spectator driver already consumes interpolated snapshots.
+`npm test -- --maxWorkers=2 tests/unit/ffa-spectator tests/unit/online-session- tests/unit/ffa-resync tests/unit/ffa-download tests/unit/online-opponent tests/unit/online-match tests/unit/opponent-watch- tests/unit/lobby-waiting-room-spectator tests/unit/online-mp-render-frame-sync`
+passed 255 tests. Changed-file lint unchanged. Real three-page check from
+`../scratch/browser-pair` on fresh Vite, `WATCH=1 SHOT=1 ./run.sh 5174 w3`
+vs `WATCH=1 SHOT=1 ./run.sh 5173 spectator-v92` (same settings as 01:18,
+pinned host ID after peer). Roster rebuilds 135 → 2 before results, 157 → 3
+through rematch. With only the loop fixed, 54 before results. Discarded an
+earlier run where Vite reloading bypassed the counter hooks. Both boards
+visible, loop off, host-only rematch, zero errors. Five pool ownership warnings
+on resync/restart remain. Next freeze this revision to check natural wins,
+impairment, repeated matches and the full suite. Reproduce the reported
+startup sound setting lock failure and damaged demo hangs.
