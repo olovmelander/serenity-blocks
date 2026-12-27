@@ -35,7 +35,7 @@ function readNode(steamId, players, deliver) {
             ['host', steamId === 'host'], ['peer', steamId === 'peer'],
         ]);
         expect(mode.killFeed.addGarbageSent.mock.calls).toEqual(['host', 'peer'].map((id) => [{
-            sender: id, target: '1 player', lines: 2, senderColor: players.get(id).color,
+            sender: id, senderId: id, attacksSent: 1, target: '1 player', lines: 2, senderColor: players.get(id).color,
         }]));
     } finally {
         stop();

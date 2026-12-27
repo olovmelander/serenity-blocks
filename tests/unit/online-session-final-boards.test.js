@@ -5,6 +5,7 @@ import { captureResultBoards, resultBoardFrame } from '../../src/core/multiplaye
 import { createVersusGarbageQueue } from '../../src/core/multiplayer/versus-rules.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
 import { OnlineScoreboard } from '../../src/ui/online-scoreboard.js';
+import { OnlineKillFeed } from '../../src/ui/online-kill-feed.js';
 import { MultiplayerScoreboardOverlay } from '../../src/ui/multiplayer-scoreboard-overlay.js';
 import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
 import { seededRandom } from '../../src/utils/helpers.js';
@@ -53,6 +54,48 @@ function display(game) {
 }
 
 describe('the board under the victory crest', () => {
+    it('retracts only the deaths and sends beyond the confirmed totals in this round', async () => {
+        session = await buildSession(vi);
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'time', endConditionValue: 1 });
+        host.matchStartTime = Date.now() - 62000;
+        host.players.get('P1').gameState.score = 500;
+        const send = () => host.attackRouter.routeAttack('P2', { depth: 3, holeMask: [1, 2] });
+        send();
+        host.fragTracker.checkMatchEnd();
+        expect(host._resultConfirmation.result.winner).toBe('P1');
+        send();
+        host.fragTracker.recordDeath('P1');
+
+        // Subscribe after the host's local events. Only the serialized notices reach this peer.
+        const { mode } = display(peer);
+        const list = { innerHTML: '' };
+        const feed = new OnlineKillFeed({ querySelector: () => list });
+        feed.addKill({
+            victimId: 'P1', deaths: 1, victim: 'Prior', eventId: 'prior',
+        });
+        feed.addRoundMarker(2);
+        feed.addKill({ victim: 'Legacy', eventId: 'unknown' });
+        mode.killFeed = feed;
+        mode._showDeathAnimation = vi.fn();
+        mode._registerNetworkHandlers();
+        try {
+            wire.drain();
+            const { finalStats } = peer.lastMatchResults;
+            expect(finalStats.find((s) => s.steamId === 'P1').deaths).toBe(0);
+            expect(finalStats.find((s) => s.steamId === 'P2').attacksSent).toBe(1);
+            expect(feed.items.map((row) => row.type)).toEqual(['kill', 'garbage', 'garbage', 'kill', 'round', 'kill']);
+            expect(list.innerHTML).toContain('P1');
+            mode._showFinalStandings(finalStats);
+            expect(feed.items.map((row) => row.type)).toEqual(['garbage', 'kill', 'round', 'kill']);
+            expect(feed.items[0].attacksSent).toBe(1);
+            expect(list.innerHTML).not.toContain('P1');
+            expect(list.innerHTML).toMatch(/Legacy[\s\S]+Prior/);
+        } finally {
+            mode.cleanupHandlers.forEach((off) => off());
+        }
+    });
+
     it.each(['timed tie', 'equal stats', 'departure', 'survivor'])(
         'keeps the host winner at the top of both scoreboards after a %s',
         async (reason) => {

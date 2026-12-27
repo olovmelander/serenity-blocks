@@ -1434,6 +1434,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                     : `${detail.targetCount || 0} players`;
                 this.killFeed.addGarbageSent({
                     sender: detail.fromName,
+                    senderId: detail.from,
+                    attacksSent: detail.attacksSent,
                     target: targetLabel,
                     lines: detail.totalLines || 0,
                     senderColor: this._getPlayerColor(detail.from),
@@ -1968,6 +1970,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this.killFeed.addKill({
                 killer: killerName,
                 victim: victimName || 'Unknown',
+                victimId,
+                deaths: data.deaths ?? this.ffaGameState?.players?.get?.(victimId)?.deaths,
                 linesCleared: data.linesCleared,
                 killerColor,
                 victimColor,
@@ -2260,6 +2264,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // previous snapshot over the winning move during the victory beat.
         this._latestSnapshotPlayers = null;
         this._pendingRenderDetail = null;
+        this.killFeed?.reconcileRound?.(finalStats);
         // A knock-out can arrive while the deciding frame awaits confirmation.
         // Only explicit liveness overrides it, even without the optional boards.
         for (const seat of finalStats) {

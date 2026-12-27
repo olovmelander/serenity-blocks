@@ -77,6 +77,8 @@ export class OnlineKillFeed {
             type: 'kill',
             killer: event.killer,
             victim: event.victim,
+            victimId: event.victimId,
+            deaths: event.deaths,
             linesCleared: event.linesCleared,
             killerColor: event.killerColor,
             victimColor: event.victimColor,
@@ -105,6 +107,8 @@ export class OnlineKillFeed {
         const item = {
             type: 'garbage',
             sender: event.sender,
+            senderId: event.senderId,
+            attacksSent: event.attacksSent,
             target: event.target,
             lines: event.lines,
             senderColor: event.senderColor,
@@ -176,6 +180,24 @@ export class OnlineKillFeed {
      */
     addRoundMarker(roundNumber) {
         this._addItem({ type: 'round', roundNumber });
+    }
+
+    // While the winning move awaits confirmation, play and its notices can
+    // continue. Retract only rows provably beyond this round's official totals.
+    reconcileRound(finalStats) {
+        const totals = new Map(finalStats.map((row) => [row.steamId, row]));
+        const beyond = (ordinal, total) => Number.isSafeInteger(ordinal)
+            && Number.isSafeInteger(total) && total >= 0 && ordinal > total;
+        const divider = this.items.findIndex((row) => row.type === 'round');
+        const kept = this.items.filter((row, i) => {
+            if (divider >= 0 && i >= divider) return true;
+            if (row.type === 'kill') return !beyond(row.deaths, totals.get(row.victimId)?.deaths);
+            if (row.type === 'garbage') return !beyond(row.attacksSent, totals.get(row.senderId)?.attacksSent);
+            return true;
+        });
+        if (kept.length === this.items.length) return;
+        this.items = kept;
+        this.render();
     }
 
     _addItem(itemData) {
