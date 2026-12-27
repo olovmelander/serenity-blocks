@@ -120,6 +120,34 @@ describe('the online match stage across sessions', () => {
         }
     });
 
+    it('broadcasts the returning round and takes only its own stage down once', async () => {
+        const mode = makeMode();
+        enterLobby(mode);
+        mode.steamNetworking = { isHost: true, broadcastToAll: vi.fn() };
+        mode.ffaGameState.roundGeneration = 7;
+        await mode._setupMatchUI();
+        mode._activateMatch();
+        mode._handleReturnToLobby();
+        expect(mode.steamNetworking.broadcastToAll).toHaveBeenCalledWith(
+            MessageTypes.RETURN_TO_LOBBY,
+            { roundGeneration: 7 },
+        );
+        expect(mode.isInMatch).toBe(false);
+
+        mode.steamNetworking.isHost = false;
+        mode.ffaGameState.roundGeneration = 8;
+        await mode._setupMatchUI();
+        mode._activateMatch();
+        const board = mode.mainPhaserGame;
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.RETURNED_TO_LOBBY, { gameState: {} });
+        expect(mode.isInMatch).toBe(true);
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.RETURNED_TO_LOBBY, { gameState: mode.ffaGameState });
+        expect(mode.isInMatch).toBe(false);
+        expect(board.destroy).toHaveBeenCalledOnce();
+        mode.steamNetworking = null;
+        await mode.onDeactivate();
+    });
+
     it('stops the hidden simulation when Return to lobby overtakes the result', async () => {
         const mode = makeMode();
         enterLobby(mode);

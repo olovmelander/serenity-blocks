@@ -1820,3 +1820,17 @@ J routes survive, Orb 4 matches 59+1 again. I at x4 y−2 clears one
 row and retains 306+1 of 307 expected cells. Both 1,000-row controls
 pass. No avoidable blocked spawn found in 756 forecast cases. Next
 rerun the multiplayer endurance matrix and guard delayed lobby returns.
+
+**05:59** Verified `6bee032`. P1. A delayed result put a peer back
+in the finished match after returning to the lobby. The lobby notice
+had no round, so an old copy could close a new board. Handle the
+host's stamped return in the session even during stage setup. Retire
+that generation for incoming results, snapshots and downloads and
+notify only its view. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-delivery.test.js tests/unit/online-match-stage-sessions.test.js tests/unit/online-session-match-lifecycle.test.js tests/unit/online-session-round-recovery.test.js` three red, 55 passed after.
+`taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/online- tests/unit/ffa-round- tests/unit/multiplayer- tests/unit/steam-networking tests/unit/steam-lobby tests/unit/ffa-*resync* tests/unit/*event*contract*` 953 passed, scoped lint unchanged. First 17
+focused soak checks passed on frozen `6bee032`, long matrix running.
+Full suite on `2fd67bb` confirms Orb 4 failure corrected in `6bee032`.
+Next recover a lost return on the existing presence pulse. Then fix
+three architecture checks identified by `node scripts/architecture-fitness-check.mjs`
+on `6bee032` (FFA 4,422/4,308 lines, online mode 2,806/2,766 and
+188/182 nondeterministic reads, baseline passed).

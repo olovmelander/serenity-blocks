@@ -44,8 +44,10 @@ import {
 import { applyMatchLevelProgression, applyMatchLevelRule } from './match-level-rule.js';
 import {
     cancelFfaRoundRestart,
+    handleFfaLobbyReturn,
     handleFfaMatchEnd,
     handleFfaRoundRestart,
+    isFfaRoundClosed,
     normalizeFfaRoundSeed,
     parseFfaRoundGeneration,
     readFfaRoundAdvance,
@@ -941,6 +943,7 @@ export class FFAGameStateP2P {
             console.log(`🏆 ${msg.data.killerName} fragged ${msg.data.victimName}!`);
         });
 
+        registry.register(MessageTypes.RETURN_TO_LOBBY, (msg) => handleFfaLobbyReturn(this, msg));
         registry.register(MessageTypes.GAME_MATCH_END, (msg) => handleFfaMatchEnd(this, msg));
 
         /** @param {Record<string, any>} data */
@@ -964,7 +967,7 @@ export class FFAGameStateP2P {
 
         // A reliable pass may cross a live board snapshot in either direction.
         registry.register(MessageTypes.GAME_POTATO_UPDATE, (msg) => {
-            if (this._disposed || this.isHost || this.lastMatchResults) return;
+            if (this._disposed || this.isHost || isFfaRoundClosed(this)) return;
             if (!this._isFromHost(msg)) {
                 this._rejectSpoof?.('GAME_POTATO_UPDATE', msg);
                 return;
@@ -2150,7 +2153,7 @@ export class FFAGameStateP2P {
     syncFromHost(state) {
         // Only a new start, restart or a newer authoritative download can leave
         // results. Playing frames from the finished round can arrive even in the lobby.
-        if (this.isHost || this.lastMatchResults) return;
+        if (this.isHost || isFfaRoundClosed(this)) return;
 
         // Phase 4: Desync detection — the backstop for prediction divergence.
         if (this._desyncCheckEnabled && this._peerLocalSimEnabled) {
@@ -2861,7 +2864,7 @@ export class FFAGameStateP2P {
     }
 
     _handleResyncAck(msg) {
-        if (this._disposed || this.lastMatchResults) return;
+        if (this._disposed || isFfaRoundClosed(this)) return;
         resyncInputBarrier.handleFfaResyncAck(this, msg);
     }
 
@@ -2883,7 +2886,7 @@ export class FFAGameStateP2P {
         // acknowledging an obsolete transfer. A newer round may still catch up.
         const generation = msg.data?.roundGeneration;
         if (generation < this.roundGeneration
-            || (this.lastMatchResults && !(generation > this.roundGeneration))) return;
+            || (isFfaRoundClosed(this) && !(generation > this.roundGeneration))) return;
         handleResyncChunk(this._createResyncContext(), msg);
     }
 
@@ -2894,7 +2897,7 @@ export class FFAGameStateP2P {
 
     /** @param {ResyncSnapshotState} state */
     _applyResyncState(state) {
-        if (this.lastMatchResults && !(state.roundGeneration > this.roundGeneration)) {
+        if (isFfaRoundClosed(this) && !(state.roundGeneration > this.roundGeneration)) {
             this._recordNetEvent?.('resync_apply_rejected', { reason: 'round_finished' });
             return false;
         }

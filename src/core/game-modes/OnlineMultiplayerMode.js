@@ -576,6 +576,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 () => this._setupMatchUI(),
             );
             this.cleanupHandlers.push(this.matchPreparingUnsub);
+            this.cleanupHandlers.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.RETURNED_TO_LOBBY, ({ gameState }) => {
+                if (gameState === this.ffaGameState) this._returnToLobbyLocal();
+            }));
         }
 
         // Listen for MATCH_STARTED - game actually starts after countdown
@@ -870,7 +873,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     _handleReturnToLobby() {
         this._clearResultsAutoAdvance();
         if (this.steamNetworking?.isHost) {
-            this.steamNetworking.broadcastToAll?.(MessageTypes.RETURN_TO_LOBBY, {});
+            this.steamNetworking.broadcastToAll?.(MessageTypes.RETURN_TO_LOBBY, {
+                roundGeneration: this.ffaGameState?.roundGeneration,
+            });
         }
         this._returnToLobbyLocal();
     }
@@ -1203,18 +1208,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             ({ state } = {}) => this.hud?.updateHotPotato(this._describeHotPotato(state)),
         );
 
-        // A4d: the host returned everyone to the lobby (manual or idle auto-advance).
-        // Peers follow without re-broadcasting (host is the sole initiator).
-        const returnToLobbyHandler = () => {
-            if (this.steamNetworking?.isHost) return;
-            console.log('[OnlineMultiplayer] Host returned to lobby — following');
-            this._returnToLobbyLocal();
-        };
-
         this.steamNetworking.on(MessageTypes.GAME_PLAYER_FRAG, fragHandler);
         this.steamNetworking.on(MessageTypes.GAME_PLAYER_DIED, deathHandler);
         this.steamNetworking.on(MessageTypes.GAME_GARBAGE_SENT, garbageHandler);
-        this.steamNetworking.on(MessageTypes.RETURN_TO_LOBBY, returnToLobbyHandler);
 
         this.cleanupHandlers.push(() => {
             this.steamNetworking.off(MessageTypes.GAME_PLAYER_FRAG, fragHandler);
@@ -1223,7 +1219,6 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             chatUnsub();
             potatoUnsub();
             this.hud?.updateHotPotato('');
-            this.steamNetworking.off(MessageTypes.RETURN_TO_LOBBY, returnToLobbyHandler);
         });
 
         const snapshotHandler = (msg) => {

@@ -4,6 +4,7 @@ import {
 import {
     buildSession, disposeSession, driveSessionRecovery, installSessionDom, startSessionMatch, step,
 } from './helpers/session-wire.js';
+import { returnFfaToLobby } from '../../src/core/multiplayer/ffa-round-policy.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 
 let session = null;
@@ -121,6 +122,38 @@ describe('round notices across a temporary link loss', () => {
         expect(client.loopRunning).toBe(false);
         expect(client._pendingRoundStart).toBeNull();
         expect(client._readyBarrierTimer).toBeNull();
+    });
+
+    it.each(['local', 'host'])('keeps the waiting room when a result follows a %s return', async (who) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        await startSessionMatch(vi, session);
+        const { host, peers: [client], wire } = session;
+        const { roundGeneration } = host;
+        host.forceEndMatch();
+        const delayed = withhold(MessageTypes.GAME_MATCH_END, 'P1');
+        returnFfaToLobby(host);
+        if (who === 'local') returnFfaToLobby(client);
+        else host.network.broadcastToAll(MessageTypes.RETURN_TO_LOBBY, { roundGeneration });
+        wire.drain();
+        expect(client.gamePhase).toBe('waiting');
+        expect(client.loopRunning).toBe(false);
+        wire.pending.push(...delayed);
+        host.network.sendP2PMessage('P1', MessageTypes.GAME_MATCH_END, host.lastMatchResults);
+        wire.drain();
+        await step(vi, wire, 3000);
+        expect(client.gamePhase).toBe('waiting');
+        expect(client.lastMatchResults).toBeNull();
+        expect(client._applyResyncState({ roundGeneration, players: [] })).toBe(false);
+
+        await startSessionMatch(vi, session);
+        host.network.broadcastToAll(MessageTypes.RETURN_TO_LOBBY, { roundGeneration });
+        wire.drain();
+        expect(client.gamePhase).toBe('playing');
+        expect(client.loopRunning).toBe(true);
+        expect(client.roundGeneration).toBe(roundGeneration + 1);
+        host.forceEndMatch();
+        wire.drain();
+        expect(client.lastMatchResults).toEqual(host.lastMatchResults);
     });
 
     it('stops resending old results once the host returns to the waiting room', async () => {

@@ -171,8 +171,20 @@ function retireRoundStart(game) {
     game._pendingRoundStart = null;
 }
 
+/** A client can leave results without ever receiving the result packet. */
+export function hasFfaReturnedToLobby(game) {
+    return isCount(game._lobbyReturnGeneration) && game._lobbyReturnGeneration === game.roundGeneration;
+}
+
+export function isFfaRoundClosed(game) {
+    return Boolean(game.lastMatchResults) || hasFfaReturnedToLobby(game);
+}
+
 /** A peer may have missed the host's result and still be simulating. */
 export function returnFfaToLobby(game) {
+    if (hasFfaReturnedToLobby(game)) return;
+    game._lobbyReturnGeneration = game.roundGeneration;
+    game._lastLobbyStartGeneration = game.roundGeneration;
     retireRoundStart(game);
     cancelFfaRoundRestart(game);
     if (game.gamePhase !== 'finished') {
@@ -183,6 +195,22 @@ export function returnFfaToLobby(game) {
     game.gamePhase = 'waiting';
     game.winner = null;
     game.resetReadyStates?.();
+}
+
+/** A delayed return must not tear down the next match or reset a ready seat. */
+export function handleFfaLobbyReturn(game, msg) {
+    if (game._disposed || game.isHost || !msg?.from || msg.from !== game.network.hostSteamId) return;
+    const generation = msg.data?.roundGeneration;
+    if (!isCount(generation) || generation < game.roundGeneration) return;
+    if (generation > game.roundGeneration) {
+        // The host can finish a round whose start this client never received.
+        game.roundGeneration = generation;
+        game.lastMatchResults = null;
+        game.network.resetSnapshotBaselines?.();
+    }
+    if (hasFfaReturnedToLobby(game)) return;
+    returnFfaToLobby(game);
+    emitMultiplayerEvent(MULTIPLAYER_EVENTS.RETURNED_TO_LOBBY, { gameState: game });
 }
 
 /**
@@ -207,6 +235,7 @@ export function handleFfaMatchEnd(game, msg) {
         game.network.resetSnapshotBaselines?.();
         game.lastMatchResults = null;
     }
+    if (hasFfaReturnedToLobby(game)) return;
     // A departure during the Survivor beat can turn a round win into a match win.
     // Accept that promotion once. Replays must not replace the results or reopen the lobby.
     if (game.lastMatchResults && (game.lastMatchResults.isGameOver || !data.isGameOver)) return;

@@ -1,6 +1,7 @@
 // @ts-check
 
 import { MessageTypes } from '../../network/message-types.js';
+import { isFfaRoundClosed } from '../ffa-round-policy.js';
 import { stageFfaInputRecovery } from '../ffa-input-batching.js';
 import {
     abortResyncTransfersForPeer,
@@ -56,7 +57,7 @@ export function classifyFfaResyncAck(data) {
 /** @param {Record<string, any>} game @param {{register: Function}} registry */
 export function registerFfaResyncInputBarrierHandlers(game, registry) {
     registry.register(MessageTypes.GAME_STATE_RESYNC_PREPARE, (msg) => {
-        if (game.isHost || game.lastMatchResults || !msg?.from || msg.from !== game.network?.hostSteamId) return;
+        if (game.isHost || isFfaRoundClosed(game) || !msg?.from || msg.from !== game.network?.hostSteamId) return;
         beginPeerResyncBarrier(game, msg.data, {
             flush: () => {
                 stageFfaInputRecovery(game);

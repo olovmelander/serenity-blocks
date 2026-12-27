@@ -9,7 +9,7 @@ import {
 import {
     buildSession, disposeSession, installSessionDom, joinSession, startSessionMatch, step,
 } from './helpers/session-wire.js';
-import { ROUND_OVER_BEAT_MS } from '../../src/core/multiplayer/ffa-round-policy.js';
+import { returnFfaToLobby as returnToLobby, ROUND_OVER_BEAT_MS } from '../../src/core/multiplayer/ffa-round-policy.js';
 import { MULTIPLAYER_EVENTS, onMultiplayerEvent } from '../../src/events/multiplayer-events.js';
 import { rebuildBoardGridFromPieces, markBoardDirty } from '../../src/core/board.js';
 import { SHAPES } from '../../src/core/constants.js';
@@ -48,13 +48,6 @@ function winLinesRace(host) {
     host.matchConfig.endConditionValue = 1;
     host.players.get(host.localPlayerId).gameState.lines = 1;
     host.fragTracker.checkMatchEnd();
-}
-
-/** OnlineMultiplayerMode._returnToLobbyLocal, on one client. */
-function returnToLobby(state) {
-    state.gamePhase = 'waiting';
-    state.winner = null;
-    state.resetReadyStates();
 }
 
 /** Count the match starts a client prepares its match view for. */
