@@ -423,3 +423,43 @@ stale in transit, one ahead. `node turn.cjs moves21 10 P1 22408 23304`,
 sequence 79, local placement 23 → 22 at 22,760 ms while host at 23.
 Next isolate causes and test conservative recovery. `bash why.sh why21 texts 3`
 running in scratch. Transit review read-only in a separate scratch folder.
+
+**13:45** Verified `d7313f6`, `387ed45` and `06b2dca` (last code). P1.
+Multiple players can finish clears together. The original single-attack
+check lost the next event or rejected a partial queue. `ffa/late-garbage`
+now checks a bounded, contiguous run of notices for the same piece,
+including a queued prefix. `online-session-attack-parity.test.js`
+failed both valid cases before, passed after. Gaps, wrong colors and
+wrong holes still trigger exact recovery.
+
+- `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-session-attack-parity,ffa-garbage-recovery,ffa-peer-board-agreement,*peer-board*,*garbage*,online-session-*migration*,online-session-*round*,online-session-*rematch*,online-session-*placement*,match-compatibility}.test.js `
+  passed 199/199 then 203/203. Scoped ESLint, fitness and typecheck
+  passed on both. Broad multiplayer command above passed 2,276/2,276
+  in 159 files on `387ed45`.
+- Scratch `bash lift/run.sh liftA why22-src 3 && bash lift/run.sh liftC burstend 1 && bash lift/run.sh liftE priorDrop 1 && node lift/sum.cjs liftA liftC liftE`.
+  Four seats seed 1630, 65/112/176 ms host and 65/144/224 ms peer delay,
+  one to three attackers, nine offsets 96–400 ms. 243/243 passed across
+  all three, same final cells and attacks, 18 pauses (4,896 player-ms)
+  → 0 → 0. First failing example 65/65 ms, 240 ms, two attackers.
+- `bash wire.sh wire21base texts 3 && bash wire.sh burstwire burstend 4 && node aggregate.cjs wire21base burstwire && node wires.cjs wire21base burstwire`
+  42 simulated games, 186/186 final results on both. Freezes 331 → 320,
+  total 163,232 → 158,896 player-ms (−2.66%), active 148,352 → 143,712,
+  p95 1,056 → 1,008, max 1,504 both. Recovery chunk JSON bytes
+  20,239,854 → 20,500,038 (+1.29%), repeats 2,010,658 → 2,900,923.
+  Bots adapt, so these changes include differences in subsequent play.
+- Initial diagnostic `why21` resolved linked test helpers outside the copy.
+  Repeated as `bash why.sh why22 texts 2` with private helpers. In a Wi-Fi
+  trace `node lift/history.cjs focus24 4 P3 110999 111697`, seed 517564
+  attack 47 landed two drops behind. The intermediate frame had already
+  emptied the queue when the host reached the owner's piece. Added
+  `ffa-garbage-recovery.test.js` cases for this race. Reproduced 1 vs 0
+  recovery. First candidate wrongly accepted a mismatched queued hole.
+  A second missed the transition when the older preview was never seen.
+  Now `ffa/peer-board-agreement` observes that precise one-placement gap
+  before comparison. Require the exact departing queue plus notice,
+  matching sequence and the same piece. Preserve exact recovery on
+  ambiguity. Original and new negative controls pass unchanged.
+
+Current `bash linkwire.sh df burstend 4`, `bash wire.sh lagwire priorDrop 0`
+and `race26` running in scratch. No pending source changes. Next reproduce
+avoidable command latency just before gravity locks with the real loop.
