@@ -46,6 +46,7 @@ function createMode() {
 }
 
 afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
 });
 
@@ -130,6 +131,48 @@ describe('online boards follow the active room and authority', () => {
             opponentWatchManager: { updateFromState: vi.fn(), setPlayers: vi.fn(), destroy: vi.fn() },
         });
     }
+
+    it.each([0, -3600000, 3600000])('paces both standings writers through a %i ms wall jump', (jump) => {
+        vi.useFakeTimers();
+        const mode = stage();
+        mode._standingsFinal = false;
+        const updatePlayers = vi.fn();
+        mode.scoreboard = { updatePlayers };
+        const received = {
+            steamId: 'B', color: '#cf0123', grid: [[1]], score: 50,
+        };
+        const snapshot = { players: [received] };
+        const live = seat('B', 2);
+        live.gameState.score = 200;
+        mode._handleStateUpdate(snapshot);
+        const paint = () => mode._processRenderFrame({ players: [seat('A'), live] });
+        vi.setSystemTime(Date.now() + jump);
+        vi.advanceTimersByTime(100);
+        paint();
+        expect(updatePlayers).toHaveBeenCalledOnce();
+        vi.advanceTimersByTime(151);
+        paint();
+        expect(updatePlayers).toHaveBeenCalledTimes(2);
+        expect(updatePlayers.mock.calls.at(-1)[0].find((player) => player.id === 'B').score).toBe(200);
+        mode._handleStateUpdate(snapshot);
+        expect(updatePlayers).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([0, -3600000, 3600000])('shows the latest settled grid after a %i ms wall jump', (jump) => {
+        vi.useFakeTimers();
+        const mode = stage();
+        const receive = (seq) => mode._handleStateUpdate({
+            snapshotSeq: seq, simTick: 2 * seq, players: [{ steamId: 'B', grid: [[seq]] }],
+        });
+        receive(1);
+        vi.setSystemTime(Date.now() + jump);
+        vi.advanceTimersByTime(35);
+        receive(2);
+        vi.advanceTimersByTime(300);
+        mode._processRenderFrame({ players: [seat('A'), seat('B', 7)] });
+        const [boards] = mode.opponentWatchManager.updateFromState.mock.calls.at(-1);
+        expect(boards[0].grid).toEqual([[2]]);
+    });
 
     it.each([false, true])('paints this frame’s sample after each driver start (spectator %s)', (spectator) => {
         const callbacks = new Map();

@@ -44,6 +44,7 @@ import { createOnlineInputHooks } from './online-input-hooks.js';
 import { recordOnlineMatchStats } from './online-steam-stats.js';
 import { MessageTypes } from '../network/message-types.js';
 import { SnapshotInterpolator } from '../network/snapshot-interpolation.js';
+import { sessionTimeMs } from '../network/session-time.js';
 // Central registry reader (src/core/flags.js, Phase 0.6) — replaces the former
 // local readOnlineNetFlag clone; identical URL → localStorage → default semantics.
 import { readFlag as readOnlineNetFlag } from '../flags.js';
@@ -1155,10 +1156,10 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 this._handleStateUpdate(state);
                 return;
             }
-            const now = Date.now();
+            const now = sessionTimeMs();
             const expectedInterval = 1000 / (this.ffaGameState?.STATE_SYNC_RATE || 30);
 
-            if (this.snapshotStats.lastAt) {
+            if (this.snapshotStats.lastAt != null) {
                 const delta = now - this.snapshotStats.lastAt;
                 if (delta > expectedInterval * 1.5) {
                     this.snapshotStats.drops += 1;
@@ -1509,12 +1510,20 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         return this._standingsFinal && !!this.ffaGameState?.lastMatchResults;
     }
 
+    // Both the snapshot and render paths can refresh the same standings.
+    // Keep them on one 4 Hz schedule, including when a clock starts at zero.
+    _takeStandingsUpdate(now) {
+        if (this._standingsFinal || now - (this._lastScoreboardUpdate ?? -Infinity) <= 250) return false;
+        this._lastScoreboardUpdate = now;
+        return true;
+    }
+
     /**
      * Handle state update from host
      */
     _handleStateUpdate(state) {
         if (this._holdingFinalBoards || !state || !state.players) return;
-        const receivedAt = Date.now();
+        const receivedAt = sessionTimeMs();
 
         // A frame built before a player's free-for-all respawn still shows them out; the game
         // state skips it for them (ffa/respawn.js), and so do the boards drawn from it here.
@@ -1601,13 +1610,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this.opponentWatchManager.updateFromState(opponents, { garbage: false });
         }
 
-        // Update scoreboard — throttled to ~4Hz, sharing the SAME guard as the RAF
-        // render path (_processRenderFrame) so the two feeds don't contend and re-render
-        // the scoreboard ~30Hz (the peer snapshot rate). A 250ms scoreboard lag is
-        // imperceptible; it removes the churn that made tied rows flicker/jump.
-        const sbNow = Date.now();
-        if (!this._standingsFinal && (!this._lastScoreboardUpdate || sbNow - this._lastScoreboardUpdate > 250)) {
-            this._lastScoreboardUpdate = sbNow;
+        if (this._takeStandingsUpdate(receivedAt)) {
             const scoreboardPlayers = normalizedPlayers.map((p) => ({
                 id: p.id,
                 name: p.name,
@@ -1806,8 +1809,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         // Update Opponent Boards with INTERPOLATION
         // PERF: Reuse pre-allocated opponent slots instead of filter().map()
+        const renderTime = sessionTimeMs();
         if (this.opponentWatchManager && players) {
-            const renderTime = Date.now();
             const isHost = this.ffaGameState?.isHost || this.steamNetworking?.isHost;
             let opponentIdx = 0;
 
@@ -1908,10 +1911,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             }
         }
 
-        // PERF: Throttle scoreboard updates (4 times/sec is plenty)
-        const now = Date.now();
-        if (!this._standingsFinal && (!this._lastScoreboardUpdate || now - this._lastScoreboardUpdate > 250)) {
-            this._lastScoreboardUpdate = now;
+        if (this._takeStandingsUpdate(renderTime)) {
             const scoreboardPlayers = [];
             for (let i = 0; i < playerCount; i++) {
                 const p = players[i];

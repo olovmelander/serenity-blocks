@@ -170,6 +170,34 @@ describe('the online match stage across sessions', () => {
         await mode.onDeactivate();
     });
 
+    it.each([-3600000, 3600000])('measures arrival rate across a %i ms wall correction', async (jump) => {
+        vi.useFakeTimers();
+        const mode = makeMode();
+        delete mode._registerNetworkHandlers;
+        mode.hud.updateHotPotato = vi.fn();
+        mode._registerEffectHandlers = vi.fn();
+        mode._handleStateUpdate = vi.fn();
+        mode.steamNetworking = { steamId: 'P1', on: vi.fn(), off: vi.fn() };
+        mode.ffaGameState = { players: new Map(), getLocalPlayer: () => null };
+        const receive = () => emitMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, {
+            gameState: mode.ffaGameState, state: { players: [] },
+        });
+        try {
+            await mode._setupMatchUI();
+            mode._activateMatch();
+            receive();
+            vi.setSystemTime(Date.now() + jump);
+            vi.advanceTimersByTime(35);
+            receive();
+            expect(mode.snapshotStats).toMatchObject({ count: 2, drops: 0, avgInterval: 35 });
+            expect(mode.networkStats.snapshotRate).toBeCloseTo(1000 / 35);
+        } finally {
+            mode._cleanupGameRendering();
+            mode.cleanupHandlers.forEach((cleanup) => cleanup());
+            vi.useRealTimers();
+        }
+    });
+
     it('keeps one snapshot listener and fresh stats across six matches in the same room', async () => {
         const mode = makeMode();
         delete mode._registerNetworkHandlers;
