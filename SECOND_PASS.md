@@ -2154,3 +2154,50 @@ Next check Steam invite teardown. ledgerLongD measured 36/52 sizes failing
 before vs 0/52 with a trial solo layout, including transient expanded controls.
 Building isolated soloD for a high-DPI run. Production trace analysis and a
 stable full suite follow. Last verified code 2a44670, Git clean before log.
+
+**19:28 CET** — 23dc64f verified. Latest verified code 596aed1.
+Two clean checkpoints and no uncommitted source. Vitest running unchanged.
+
+- P1 429a466 in steam-invite-manager.js and its lifecycle tests. Three
+  failing cases on overlapping join and match-end callbacks, double
+  accept and choosing another game before online imports. Guard the
+  active mode and keep later invitations queued during a join. Includes
+  failed-join recovery. `taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*invite*,*steam*,*game-mode-manager*,main-mode-selection,online-multiplayer-*}.test.js`
+  passed 905. Fitness passed, four old lint findings. Mock events only.
+- P2 596aed1 fixes the solo ledger, play rail and preview overlap without
+  changing Infinity, Odyssey or Stillfall rules. In keystone-solo.css the
+  minimum well height clipped short windows and the portrait strip kept
+  the narrow well width. Production soloD with this stylesheet passed
+  build, artifact, IP gate (source-root fallback), 52/52 DPR 2 sizes
+  including scores of 12,345,678 and PPM 123,456. Reviewed screenshots.
+  Also passed all 18 sizes with the background running at DPR 1 and
+  normal pace, 103.09s, peak browser PSS 896 MiB. No page errors.
+  `EDGES=1 CPUS=2,4 BUILT=1 W=800 H=480 Q=Minimal THEME=forest SCALE=0.5 SHOTS=1 TO=345 DPR=2 bash game-browser/run.sh ../soloD ledger ledgerAtScale 5180`
+  or omit EDGES, DPR=1 and use ledgerFull. Earlier trial 36 failed to
+  zero at DPR 1 with the same edge sweep. `taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*infinity*,*keystone*,*single-player*,board-fill-layout,*wheel-routing*}.test.js`
+  passed 368. Fitness passed.
+- suite2F started 19:20:19 on 596aed1, source, tests, scripts, Electron
+  and styles checksummed. `taskset -c 1,3 npm test -- --maxWorkers=2 --no-cache`.
+  Preserve this tree through completion. Frozen steadyPeak, CPU 0,
+  racePeak 17/17 offsets, 20/20 partitions, 84/84 migration outcomes,
+  17/17 regressions with the same fixture commands as raceTile2.
+- `python3 trace-gaps.py framePressures --full` in game-browser/browser.
+  Instrumented 40s, High, 640×360, seed 20261227, cap 60, theme suspended,
+  2,255 board frames, 56.36 FPS, p99 57.5 ms, 28 gaps >50ms, nine >100ms.
+  20/28 overlapped a Chromium GPU process task over 50ms, 11/28 a long
+  renderer task, 1/28 memory sampling. Nine long renderer tasks took
+  596.5 ms wall / 188.4 thread CPU, 22 GPU process tasks 1,671.1 / 118.8.
+  SwiftShader, no GPU timer. Correlation only. No 1.6–2.7s app timer fired
+  during measurement. Do not equate GPU process elapsed time with GPU load.
+
+In scratch, restCursor stops an indefinite 120ms idle timer. Three failures
+then 209 passes, no lint. Browser test queued after the 48-round peakWatch.
+overtook tests a reliable attack overtaken by a delta. A first experiment
+delayed a reliable packet past a reliable keyframe and was rightly rejected
+by transport sequence checks. Within the actual 250ms keyframe interval
+the new seven-case regression failed once before, passed seven afterward.
+Three extra negative controls pass. Broad test 214 green, three new line
+length warnings fixed in scratch. Wider checks underway. aheadPairs runs
+eight link seeds on the fixed candidate. Keep changes isolated until the
+suite finishes. Next assess retained memory, rejected attack cases, package
+the offline tools and continue load testing.
