@@ -4,6 +4,66 @@
 Reserve 09:15–10:00 local for verification and handoff. First clock reading
 2026-12-26 23:21:13 UTC (00:21:13 local). Never roll this window forward.
 
+## Multiplayer ESLint follow-up
+
+**27 December 2026, after the fixed deadline.** Started clean on
+`codex/serenity-overnight-2026-12-27` at `1e9bbea41c134423f7f57175da49cc34d1b2400a`.
+The last verified code commit is `1939a1ca4dfdb7c12c806c2e2d0bc631219274e5`.
+
+The 13 JavaScript files from the winner fix reproduced eight errors and 18
+warnings. Those files plus the expanded countdown test now have zero errors
+and 13 existing line-length warnings. The result is identical with inline
+configuration disallowed. The source-only scan fell from 311 errors to 304
+and from 2,807 warnings to 2,802. The eighth error was in a test helper.
+A partial copy initially showed 317 errors because six imports were missing.
+The CI error ceiling is now 304, down from 409. No rule was relaxed.
+
+- `ffa-p2p-game-state.js` now builds the diagnostic message from fields
+  and shares the countdown animation restart. The lifecycle test checks
+  that every countdown step clears the animation before reading layout.
+- `frag-tracker.js` now handles unknown goals explicitly and scopes the
+  time calculation to its case. The source digest changed per ADR-0026.
+  Match compatibility stays at 19. `host-migration.js` now resolves the
+  migration epoch in a local variable.
+- Both paths in `tests/unit/helpers/session-wire.js` advance fake timers
+  and drain packets before the next tick. Sharing that sequence removed
+  an existing lint suppression in recovery.
+
+**Checks.** Node 24.22.3 and Vitest 4.1.12 on Linux. The full suite
+passed 32,552 tests in 1,698 files in 1,410.60 seconds. A separate verbose
+run confirmed the same three conditional skips in the Crystal Cave and
+Three.js precompile tests.
+The separate multiplayer selection passed 2,203 tests in 159 files.
+Before-and-after comparisons agreed on 1,512 goal cases, 48 diagnostic
+configurations, migration epochs, layout order and simulated packet timing.
+
+The 20 simulated partition outcomes and both match summaries matched the
+previous run exactly. All 17 archived regressions and 84 protocol-v2
+migration cases passed. All 410 result views agreed across
+86 matches including 50 rematches. The only cross-run difference in match
+data was the generated record ID. The same 26 local grid and 17 input
+acknowledgment differences at stop remain. Live Steam testing remains outstanding.
+
+```bash
+node_modules/.bin/eslint --no-inline-config --report-unused-disable-directives \
+  $(git diff --name-only 3bc87fd 1e9bbea -- '*.js') tests/unit/ffa-countdown-lifecycle.test.js
+npm run lint:ci
+npm test -- --maxWorkers=2
+```
+
+Use the multiplayer commands in the next section, replacing `--maxWorkers=2`
+with `--maxWorkers=1 --no-cache` for the 159-file run. For protocol v2,
+copy `epoch.test.js` from the prior
+winner archive into the linked QA kit's `soak` directory and run
+`V2=1 QA_CPU=4 bash run.sh epoch.test.js` there.
+
+`npm run build` passed with a large-chunk warning. Boot closure, artifact,
+type, architecture, lifecycle and import checks passed. The post-build
+`npm run check:ip-strings` caught one historical name in this log. Rewording
+that entry in `d4fe28c` restored the check with the same allowlist. Release checks
+still warn about the missing Steam AppID and privacy contact. Performance
+budget validation skipped its comparison because no idle baselines are tracked.
+
 ## Winner desynchronization follow-up
 
 **27 December 2026, after the fixed deadline.** A separate request reopened the
