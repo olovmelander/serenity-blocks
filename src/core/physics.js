@@ -8,11 +8,11 @@ import {
     COLS, ROWS, HIDDEN_ROWS, LEVEL_SPEEDS, COLORS,
 } from './constants.js';
 import {
-    cloneBoardGrid, rebuildBoardGridFromPieces, updatePiecePositionInGrid, markBoardDirty,
+    cloneBoardGrid, rebuildBoardGridFromPieces, markBoardDirty,
 } from './board.js';
 import { calculateLineClearScore } from './scoring.js';
 import {
-    isPartOfPiece, findConnectedComponents, splitClearedBoard, detectFullLines, removeClearedLines,
+    createGravityStep, isPartOfPiece, findConnectedComponents, splitClearedBoard, detectFullLines, removeClearedLines,
 } from './cascade-helpers.js';
 import { resolveCascade } from './cascade-resolver.js';
 import { readFlag } from './flags.js';
@@ -283,100 +283,15 @@ export async function applyGravity(
 
 function* fallingRows(gameState, drawCallback, placementGrid, callbacks) {
     const { lockedPieces, boardGrid } = gameState;
-    let blocksStillFalling = true;
-
-    // Note: Viewport optimization removed - it was causing stuck pieces
-    // All pieces must be processed for gravity to work correctly
-    // The performance gain wasn't worth the correctness issues
-    const visiblePieces = [...lockedPieces]
-        .sort((a, b) => b.y + b.shape.length - (a.y + a.shape.length));
-
-    // PERFORMANCE: Only rebuild once at the start
-    // The grid is already current from the previous physics phase
-    // We'll use incremental updates during the gravity loop
-    const currentBoard = boardGrid;
-
-    while (blocksStillFalling) {
-        blocksStillFalling = false;
-
-        // PERFORMANCE CRITICAL: NO REBUILD HERE!
-        // Grid is kept up-to-date through incremental updates below
-
-        // Process blocks from bottom to top to prevent double-processing.
-        for (const piece of visiblePieces) {
-            let canFall = true;
-
-            // Check if this entire block cluster can fall one row
-            piece.shape.forEach((row, localY) => {
-                row.forEach((cell, localX) => {
-                    if (cell > 0) {
-                        const boardX = piece.x + localX;
-                        const boardY = piece.y + localY + 1; // Check one row below
-
-                        // Check boundaries
-                        if (boardY >= currentBoard.length) {
-                            canFall = false;
-                            return;
-                        }
-
-                        // Check if there's a block below that's NOT part of this piece
-                        if (
-                            boardY >= 0 && currentBoard[boardY][boardX] !== null
-                            && !isPartOfPiece(boardX, boardY, piece)
-                        ) {
-                            canFall = false;
-                        }
-                    }
-                });
-            });
-
-            if (canFall) {
-                // Mark cells as moved if tracking
-                if (placementGrid) {
-                    piece.shape.forEach((row, localY) => {
-                        row.forEach((cell, localX) => {
-                            if (cell > 0) {
-                                const boardX = piece.x + localX;
-                                const boardY = piece.y + localY + 1; // New position after fall
-                                if (boardY >= 0 && boardY < placementGrid.length && boardX < placementGrid[0].length) {
-                                    placementGrid[boardY][boardX] = true;
-                                }
-                            }
-                        });
-                    });
-                }
-
-                // PERFORMANCE: Use incremental update instead of full rebuild
-                const oldY = piece.y;
-                piece.y++;
-                updatePiecePositionInGrid(piece, oldY, boardGrid);
-
-                blocksStillFalling = true;
-            }
-        }
-
-        // Visual feedback with consistent timing
-        if (blocksStillFalling) {
-            // CRITICAL: Mark board dirty so the dual-canvas renderer redraws the static layer
-            // Without this, the performance optimization skips redrawing falling pieces
-            markBoardDirty(gameState);
-
-            if (drawCallback) {
-                drawCallback();
-            }
-
-            // Update camera to follow falling blocks during cascade
-            // PERFORMANCE: Throttling will be applied in InfinityMode
-            callbacks.onGravityStep?.();
-
-            // Paced against the sequence timeline, so a long frame advances
-            // several rows instead of costing a whole frame for one row.
-            yield GRAVITY_STEP_MS;
-        }
+    const step = createGravityStep(lockedPieces, boardGrid, placementGrid);
+    while (step()) {
+        // Keep every visible row and its callback, even when the pacer
+        // is catching up after a slow display frame.
+        markBoardDirty(gameState);
+        if (drawCallback) drawCallback();
+        callbacks.onGravityStep?.();
+        yield GRAVITY_STEP_MS;
     }
-
-    // PERFORMANCE: Grid is already up-to-date from incremental updates
-    // No need for final rebuild!
 }
 
 /* moved to cascade-helpers.js: detectFullLines */

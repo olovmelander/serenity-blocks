@@ -13,13 +13,13 @@
  *
  * FIDELITY RULES (this must reproduce processPhysics' results exactly):
  *  - Steps with exported legacy implementations are REUSED, not re-written
- *    (detectFullLines, removeClearedLines, findConnectedComponents,
- *    isPartOfPiece, calculateLineClearScore) — reused directly so results match.
+ *    (detectFullLines, removeClearedLines, splitClearedBoard,
+ *    createGravityStep, calculateLineClearScore) — shared so results match.
  *  - The wave loop, hole-mask fallback ladder, placementGrid lifecycle, level
  *    progression, B2B arming, and the gravity settle order replicate
  *    physics.js (comments cite the corresponding physics.js lines).
  *  - The gravity pass iterates a bottom-edge-DESC sort taken ONCE before the
- *    settle loop and never re-sorted (physics.js:197-198) — piece y mutations
+ *    settle loop and never re-sorted (createGravityStep) — piece y mutations
  *    do not re-order iteration mid-settle; changing this changes placementGrid
  *    and therefore competitive hole masks.
  *
@@ -30,9 +30,9 @@
 import {
     COLS, ROWS, HIDDEN_ROWS, LEVEL_SPEEDS,
 } from './constants.js';
-import { rebuildBoardGridFromPieces, updatePiecePositionInGrid } from './board.js';
+import { rebuildBoardGridFromPieces } from './board.js';
 import {
-    detectFullLines, removeClearedLines, splitClearedBoard, isPartOfPiece,
+    detectFullLines, removeClearedLines, splitClearedBoard, createGravityStep,
 } from './cascade-helpers.js';
 import { calculateLineClearScore } from './scoring.js';
 
@@ -84,66 +84,11 @@ function cascadeHoleColumns(placementGrid, fullLines) {
     return holeColumns;
 }
 
-/**
- * Synchronous mirror of applyGravity's settle loop (physics.js:185-323):
- * same once-sorted bottom-edge-DESC iteration, same canFall check with
- * isPartOfPiece self-exclusion, same placementGrid marking at the NEW position,
- * same incremental grid updates. Returns the number of animation steps
- * (passes in which ≥1 block fell) — the onGravityStep/draw replay count.
- * @returns {number} gravity steps
- */
+/** Number of animated rows, including partially obscured falls. */
 function settleGravity(lockedPieces, boardGrid, placementGrid) {
-    const visiblePieces = [...lockedPieces]
-        .sort((a, b) => b.y + b.shape.length - (a.y + a.shape.length));
-    const currentBoard = boardGrid;
+    const step = createGravityStep(lockedPieces, boardGrid, placementGrid);
     let steps = 0;
-    let blocksStillFalling = true;
-
-    while (blocksStillFalling) {
-        blocksStillFalling = false;
-
-        for (const piece of visiblePieces) {
-            let canFall = true;
-            piece.shape.forEach((row, localY) => {
-                row.forEach((cell, localX) => {
-                    if (cell > 0) {
-                        const boardX = piece.x + localX;
-                        const boardY = piece.y + localY + 1;
-                        if (boardY >= currentBoard.length) {
-                            canFall = false;
-                            return;
-                        }
-                        if (boardY >= 0 && currentBoard[boardY][boardX] !== null
-                            && !isPartOfPiece(boardX, boardY, piece)) {
-                            canFall = false;
-                        }
-                    }
-                });
-            });
-
-            if (canFall) {
-                if (placementGrid) {
-                    piece.shape.forEach((row, localY) => {
-                        row.forEach((cell, localX) => {
-                            if (cell > 0) {
-                                const boardX = piece.x + localX;
-                                const boardY = piece.y + localY + 1;
-                                if (boardY >= 0 && boardY < placementGrid.length && boardX < placementGrid[0].length) {
-                                    placementGrid[boardY][boardX] = true;
-                                }
-                            }
-                        });
-                    });
-                }
-                const oldY = piece.y;
-                piece.y += 1;
-                updatePiecePositionInGrid(piece, oldY, boardGrid);
-                blocksStillFalling = true;
-            }
-        }
-
-        if (blocksStillFalling) steps += 1;
-    }
+    while (step()) steps++;
     return steps;
 }
 

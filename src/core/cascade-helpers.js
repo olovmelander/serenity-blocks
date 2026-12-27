@@ -1,7 +1,7 @@
 /**
  * Shared cascade primitives (plan §5.2).
  *
- * These four functions are the deterministic core both cascade paths execute:
+ * These functions are the deterministic core both cascade paths execute:
  * the legacy async processPhysics loop (physics.js) and the pure synchronous
  * resolveCascade (cascade-resolver.js). They live in this leaf module so both
  * can import the SAME implementations — identity by construction for the
@@ -13,7 +13,7 @@
  * differential gate rather than changing only one path.
  */
 import { HIDDEN_ROWS, COLORS } from './constants.js';
-import { rebuildBoardGridFromPieces } from './board.js';
+import { rebuildBoardGridFromPieces, updatePiecePositionInGrid } from './board.js';
 import { isSolidRowId } from './solid-rows.js';
 
 const CASCADE_DEBUG = false;
@@ -42,6 +42,59 @@ export function isPartOfPiece(boardX, boardY, piece) {
         return piece.shape[localY][localX] > 0;
     }
     return false;
+}
+
+function canFallOneRow(piece, grid) {
+    let occupied = false;
+    for (let y = piece.shape.length - 1; y >= 0; y--) {
+        const row = piece.shape[y];
+        const below = piece.y + y + 1;
+        for (let x = 0; x < row.length; x++) {
+            if (!(row[x] > 0)) continue;
+            occupied = true;
+            if (below >= grid.length) return false;
+            const column = piece.x + x;
+            if (below >= 0 && grid[below][column] !== null && !isPartOfPiece(column, below, piece)) {
+                return false;
+            }
+        }
+    }
+    // An empty fragment can never collide with the floor.
+    return occupied;
+}
+
+function markFallenCells(piece, placementGrid) {
+    for (let y = 0; y < piece.shape.length; y++) {
+        const target = placementGrid[piece.y + y];
+        if (!target) continue;
+        const row = piece.shape[y];
+        for (let x = 0; x < row.length; x++) {
+            const column = piece.x + x;
+            if (row[x] > 0 && column >= 0 && column < target.length) target[column] = true;
+        }
+    }
+}
+
+/**
+ * Sort once for the whole wave. Later fragments see earlier moves in
+ * the same step, even when their relative heights change. The caller
+ * owns the pacing and any callbacks between steps.
+ * @returns {() => boolean} Advance one row and report whether anything fell.
+ */
+export function createGravityStep(pieces, grid, placementGrid) {
+    const ordered = [...pieces].sort((a, b) => b.y + b.shape.length - (a.y + a.shape.length));
+    return () => {
+        let moved = false;
+        for (const piece of ordered) {
+            if (!canFallOneRow(piece, grid)) continue;
+            const oldY = piece.y;
+            piece.y++;
+            if (placementGrid) markFallenCells(piece, placementGrid);
+            updatePiecePositionInGrid(piece, oldY, grid);
+            moved = true;
+        }
+        return moved;
+    };
 }
 
 /**
