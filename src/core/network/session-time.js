@@ -9,6 +9,12 @@ export function sessionTimeMs() {
     return performance.now();
 }
 
+// A peer measures its own echo. Keep the existing integer epoch on the
+// wire, but advance it from the page's fixed origin for both readings.
+export function pingTimestampMs() {
+    return Math.floor(performance.timeOrigin + sessionTimeMs());
+}
+
 /**
  * WebGL startup can block both windows longer than the lobby timeout.
  * The first overdue timer can run before queued packets. Give the

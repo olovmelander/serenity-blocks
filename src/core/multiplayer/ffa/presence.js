@@ -3,7 +3,7 @@
 import { retirePieceOwner } from '../../active-piece.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { ELECTION_STEP_MS, HOST_GONE_MS, SUCCESSOR_ECHO_MS } from '../../network/host-migration.js';
-import { sessionTimeMs } from '../../network/session-time.js';
+import { pingTimestampMs, sessionTimeMs } from '../../network/session-time.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { peerColor } from '../../network/peer-text.js';
 import { MAX_LOBBY_PLAYERS } from './host-match-config.js';
@@ -102,14 +102,14 @@ export function lobbyStatus(game) {
  * The session pulse, on every side and in every phase: the host beats to everyone and
  * looks for departures; a peer pings the host (which answers, for the round trip).
  * @param {Record<string, any>} game
- * @param {number} now
+ * @param {number} timestamp Host heartbeat date.
  * @param {boolean} [loading] Local countdown stalled. Keep sending during recovery.
  */
-export function pulseFfaSession(game, now, loading = false) {
+export function pulseFfaSession(game, timestamp, loading = false) {
     const { network } = game;
     if (game._disposed || !network) return;
     if (game.isHost) {
-        network.broadcastToAll(MessageTypes.NET_HEARTBEAT, { timestamp: now });
+        network.broadcastToAll(MessageTypes.NET_HEARTBEAT, { timestamp });
         const elapsed = sessionTimeMs();
         retrySessionWelcomes(game, elapsed);
         game.hostMigration?.repeatContactReply?.(elapsed);
@@ -120,6 +120,7 @@ export function pulseFfaSession(game, now, loading = false) {
         // Keep the same traffic cadence and leave crash detection unchanged.
         const host = network.hostSteamId;
         const pending = pendingPings.get(game);
+        const now = pingTimestampMs();
         const ping = { sentAt: now, ...roundReceipt(game) };
         if (!pending || pending.host !== host || now < pending.since) {
             pendingPings.set(game, { host, since: now });

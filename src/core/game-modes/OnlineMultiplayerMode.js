@@ -44,7 +44,7 @@ import { createOnlineInputHooks } from './online-input-hooks.js';
 import { recordOnlineMatchStats } from './online-steam-stats.js';
 import { MessageTypes } from '../network/message-types.js';
 import { SnapshotInterpolator } from '../network/snapshot-interpolation.js';
-import { sessionTimeMs } from '../network/session-time.js';
+import { pingTimestampMs, sessionTimeMs } from '../network/session-time.js';
 // Central registry reader (src/core/flags.js, Phase 0.6) — replaces the former
 // local readOnlineNetFlag clone; identical URL → localStorage → default semantics.
 import { readFlag as readOnlineNetFlag } from '../flags.js';
@@ -1188,8 +1188,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // (multiplayer/ffa/presence.js); the round trip lands here.
         const pongHandler = (msg) => {
             if (!this.isInMatch || this.steamNetworking?.isHost || !this.networkStats) return;
-            if (!msg?.data?.sentAt) return;
-            this.networkStats.rttMs = Date.now() - msg.data.sentAt;
+            const sentAt = msg?.data?.sentAt;
+            const now = pingTimestampMs();
+            if (Number.isSafeInteger(sentAt) && sentAt >= 0 && sentAt <= now) this.networkStats.rttMs = now - sentAt;
         };
 
         this.cleanupHandlers.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, snapshotHandler));

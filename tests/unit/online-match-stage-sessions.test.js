@@ -18,6 +18,7 @@ vi.mock('../../src/rendering/phaser/board-juice.js', () => ({
 import Phaser from 'phaser';
 import { eventBus } from '../../src/events/event-bus.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
+import { pulseFfaSession } from '../../src/core/multiplayer/ffa/presence.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../src/events/multiplayer-events.js';
 
@@ -168,6 +169,51 @@ describe('the online match stage across sessions', () => {
         expect(mode.ffaGameState.stopStateSyncLoop).toHaveBeenCalledOnce();
         expect(mode.isInMatch).toBe(false);
         await mode.onDeactivate();
+    });
+
+    it.each([-3600000, 0, 3600000])('times pings and missing replies across a %i ms wall jump', async (jump) => {
+        vi.useFakeTimers();
+        const mode = makeMode();
+        delete mode._registerNetworkHandlers;
+        mode.hud.updateHotPotato = vi.fn();
+        mode._registerEffectHandlers = vi.fn();
+        const handlers = new Map();
+        const network = {
+            steamId: 'P1',
+            hostSteamId: 'H0',
+            sessionProtocolVersion: 1,
+            sendP2PMessage: vi.fn(),
+            sendUnreliable: vi.fn(),
+            on: (type, handle) => handlers.set(type, handle),
+            off: (type) => handlers.delete(type),
+        };
+        mode.steamNetworking = network;
+        mode.ffaGameState = { players: new Map(), getLocalPlayer: () => null, network };
+        const pulse = () => pulseFfaSession(mode.ffaGameState, Date.now());
+        try {
+            await mode._setupMatchUI();
+            mode._activateMatch();
+            pulse();
+            const { sentAt } = network.sendUnreliable.mock.calls[0][2];
+            vi.setSystemTime(Date.now() + jump);
+            vi.advanceTimersByTime(65);
+            handlers.get(MessageTypes.NET_PONG)({ from: 'H0', data: { sentAt } });
+            expect(mode.networkStats.rttMs).toBe(65);
+            handlers.get(MessageTypes.NET_PONG)({ from: 'H0', data: { sentAt: sentAt + 500 } });
+            expect(mode.networkStats.rttMs).toBe(65);
+            // Hold back delivery to the session handler for two full intervals.
+            vi.advanceTimersByTime(935);
+            pulse();
+            expect(network.sendP2PMessage).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(1000);
+            pulse();
+            const probe = expect.objectContaining({ presenceOnly: true });
+            expect(network.sendP2PMessage).toHaveBeenCalledExactlyOnceWith('H0', MessageTypes.NET_PING, probe);
+        } finally {
+            mode._cleanupGameRendering();
+            mode.cleanupHandlers.forEach((cleanup) => cleanup());
+            vi.useRealTimers();
+        }
     });
 
     it.each([-3600000, 3600000])('measures arrival rate across a %i ms wall correction', async (jump) => {
