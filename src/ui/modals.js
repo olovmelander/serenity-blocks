@@ -844,11 +844,13 @@ async function renderRecordsTab(mode) {
                     try {
                         const data = await window.electronAPI.invoke('desktop:import-local-records');
                         if (!data) { button.textContent = 'No separate local profile'; return; }
+                        const cloud = window.cloudSyncManager;
+                        if ((data.odyssey != null || data.solved != null)
+                            && !await cloud?.importGuestProgress(data)) throw new Error('Progress import incomplete');
                         await highScoreManager.importHighScores(data.scores || []);
                         if (data.stats) await highScoreManager.importStatistics(asGuestStatistics(data.stats));
-                        if (data.odyssey) window.cloudSyncManager?._applyOdyssey(JSON.parse(data.odyssey));
-                        if (data.solved) await window.cloudSyncManager?._applyCloudData('stillfall.json', { version: 1, solved: JSON.parse(data.solved) });
-                        for (const file of ['stats.json', 'highscores.json', 'odyssey.json', 'stillfall.json']) window.cloudSyncManager?.queueUpload(file);
+                        cloud?.queueUpload('stats.json');
+                        cloud?.queueUpload('highscores.json');
                         recordsData = null;
                         await renderRecordsTab(mode);
                     } catch { button.disabled = false; button.textContent = 'Retry local import'; }

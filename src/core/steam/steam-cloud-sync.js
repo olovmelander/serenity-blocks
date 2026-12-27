@@ -8,6 +8,7 @@ import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { migrateOdysseyProgressData } from '../odyssey/OdysseyStateManager.js';
 import {
     ODYSSEY_SAVE_VERSION, canonicalOdysseyCompletions, getOdysseyCompletionThemeIds, normalizeOdysseyCompletion,
+    validJourneyStamp,
 } from '../odyssey/odyssey-progress-schema.js';
 import { resolveOwnedMusicPreference } from '../progression/music-preference.js';
 import { LEGACY_SCORE_MODE, keepTopScoresPerMode, mergeStatisticsSnapshots } from '../progression/score-statistics.js';
@@ -1114,7 +1115,24 @@ export class SteamCloudSyncManager {
         this.settingsManager.save({ emitEvent: false });
     }
 
-    _applyOdyssey(data) {
+    /** Explicit desktop import. A guest reset has no authority over the account. */
+    async importGuestProgress({ odyssey, solved }) {
+        if (odyssey != null) {
+            const guest = safeParse(odyssey);
+            if (!isRecord(guest) || !validJourneyStamp(guest.journeyStartedAt)
+                || this._newerCloudData(CLOUD_FILES.ODYSSEY, guest)) return false;
+            if (!this._applyOdyssey(guest, { guestImport: true })) return false;
+            this.queueUpload(CLOUD_FILES.ODYSSEY);
+        }
+        if (solved != null) {
+            const data = { version: 1, solved: safeParse(solved) };
+            if (!await this._applyCloudData(CLOUD_FILES.STILLFALL, data)) return false;
+            this.queueUpload(CLOUD_FILES.STILLFALL);
+        }
+        return true;
+    }
+
+    _applyOdyssey(data, { guestImport = false } = {}) {
         if (!isRecord(data)) return false;
         try {
             // Migrate BEFORE writing: this path bypasses OdysseyStateManager.load()
@@ -1123,7 +1141,8 @@ export class SteamCloudSyncManager {
             migrateOdysseyProgressData(data);
             if (Number(data.version) !== ODYSSEY_SAVE_VERSION) return false;
             const rawLocal = localStorage.getItem(ODYSSEY_STORAGE_KEY);
-            const local = rawLocal ? safeParse(rawLocal) : { version: ODYSSEY_SAVE_VERSION };
+            const local = rawLocal == null ? { version: ODYSSEY_SAVE_VERSION } : safeParse(rawLocal);
+            if (guestImport) data.journeyStartedAt = local?.journeyStartedAt ?? null;
             // Validate both sides, including a future local save, before any
             // replacement. Unequal timestamps must preserve completion history.
             const merged = this._mergeOdyssey(local, data);

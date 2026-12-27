@@ -5,6 +5,15 @@
  */
 export const ODYSSEY_SAVE_VERSION = 5;
 
+// Only a reset written by New Journey may supersede a whole campaign.
+// Unstamped saves predate resets. Real stamps are UTC Date.toISOString() values.
+export function validJourneyStamp(value) {
+    if (value == null) return true;
+    if (typeof value !== 'string' || value.length !== 24) return false;
+    const time = Date.parse(value);
+    return Number.isFinite(time) && new Date(time).toISOString() === value;
+}
+
 // Frozen authored challenge identities, indexed by v3 orb ID. The removed reef
 // is archived; Vesper (43) and Warp (55) are new challenges, never old completions.
 const V3_TO_V4_LEVEL_IDS = Object.freeze([

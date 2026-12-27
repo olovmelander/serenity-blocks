@@ -1140,3 +1140,16 @@ now keeps volume 0.2, DAS 99, Reduce flashing and J/L locally and on mock
 Steam. The original scratch reporter tried parsing a deliberately truncated
 file after the fix preserved it. Updated the reporter in this copy only.
 Next protect Odyssey profile imports, then reset, sync and migration risks.
+
+**03:59** Verified `b352aea`. P0 Records → Import local records copied
+a guest reset stamp into a different account. A normal 15-star account
+fell to 1 star locally and in mock Steam after a restart, and a more
+recently reset account ignored new guest clears. Merge into the account's
+journey, validate guest dates and offer Retry when progress cannot be
+applied. Keep the source intact. `taskset -c 2 node ../scratch/review-save2/import.mjs "$PWD"`
+real modal handler with mock desktop and cloud, both valid scenarios now
+15 → 15. Startup, invalid, future and quota cases preserve 15 and offer
+Retry. `taskset -c 2,3 npx vitest run tests/unit/steam-guest-import tests/unit/high-scores-modal-records tests/unit/steam-cloud-journey --maxWorkers=2` seven
+red on b352aea, then 45 passed on CPU 4 with one worker, including new
+guest stars 6 → 8. Scoped lint 0 new errors. Wider suite in
+`../scratch/guest-green.log` pending. Next protect New Journey itself.
