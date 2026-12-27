@@ -1185,3 +1185,18 @@ and a Date constructor clock, then 5 confirmed red. Final
 `taskset -c 0,4 npx vitest run tests/unit/steam-guest-import tests/unit/odyssey-save-migration tests/unit/steam-cloud-journey-and-records tests/unit/odyssey-v4-migration tests/unit/odyssey-completion-data-validation tests/unit/odyssey-new-journey --maxWorkers=2 tests/unit/odyssey-state-manager tests/unit/odyssey-charm- tests/unit/odyssey-save-`
 254 passed including both failed files. Scoped lint unchanged. Next
 exercise unsaved progress during cloud refresh.
+
+**04:06** Verified `f99e744`. 04:01 wider command frozen at f99e744
+with VITE_CACHE_DIR=/workspace/scratch/cache-v16 passed 1,058/1,058.
+P0 Odyssey mode entry and Cloud adoption could erase live clears after
+a quota failure. Track unsaved state, include it alongside disk before
+merging, and only reload it after writing that union. Also distinguish an
+unavailable profile from a missing one so a read error cannot clear the
+upload. `taskset -c 2 node ../scratch/review-save2/journey.mjs "$PWD"`
+now retains orbs 1–4 on both devices and in memory after two failed
+saves. Temporary read failures on read 1 or 4 leave the upload pending
+and succeed next boot. Two red tests first, then 405 passed with
+`taskset -c 0,4 npx vitest run tests/unit/steam-guest-import tests/unit/odyssey-save-migration tests/unit/steam-cloud-journey-and-records tests/unit/odyssey-v4-migration tests/unit/odyssey-completion-data-validation tests/unit/odyssey-new-journey --maxWorkers=2 tests/unit/odyssey-state-manager tests/unit/odyssey-charm- tests/unit/odyssey-save- tests/unit/steam-cloud- tests/unit/theme-collection-cloud`
+and 41 file tests after formatting. Scoped lint unchanged. Permanent
+storage failure still depends on keeping the session open. Next recover
+saves made before subscriptions, then integrate migration fixes.

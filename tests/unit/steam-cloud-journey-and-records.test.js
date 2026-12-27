@@ -409,6 +409,55 @@ describe('New Journey with Steam Cloud on', () => {
         expect(sync._mergeOdyssey(second, first).unlockedLevels).toEqual([1]);
     });
 
+    it('keeps live clears across a failed save, re-entry, a failed merge and a successful retry', async () => {
+        const {
+            state, values, saved, sync,
+        } = device();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        state.completeLevel(1, CLEAR);
+        const remote = odysseyDoc({ completedLevels: { 2: { stars: 1 } } });
+        steam.cloud.set(ODYSSEY, JSON.stringify(remote));
+        const put = localStorage.setItem;
+        let blocked = true;
+        vi.spyOn(localStorage, 'setItem').mockImplementation((name, raw) => {
+            if (blocked && name === 'serenityBlocks_odysseyProgress') throw new Error('quota');
+            put(name, raw);
+        });
+        expect(state.completeLevel(3, CLEAR).persisted).toBe(false);
+        expect(state.completeLevel(4, CLEAR).persisted).toBe(false);
+        state.load();
+        expect(state.getTotalStars()).toBe(9);
+        await upload(sync);
+        expect(Object.keys(saved().completedLevels)).toEqual(['1']);
+        expect(cloudDoc()).toEqual(remote);
+        expect(sync.pendingUploads.has(ODYSSEY)).toBe(true);
+        blocked = false;
+        await sync.flushPendingUploads();
+        expect(state.getTotalStars()).toBe(10);
+        expect(Object.keys(cloudDoc().completedLevels)).toEqual(['1', '2', '3', '4']);
+        expect(device({ values }).state.getTotalStars()).toBe(10);
+        expect(sync.pendingUploads.has(ODYSSEY)).toBe(false);
+    });
+
+    it('retries a failed first local read instead of treating a queued campaign as missing', async () => {
+        const { state, sync } = device();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        state.completeLevel(1, CLEAR);
+        const read = localStorage.getItem;
+        let blocked = true;
+        vi.spyOn(localStorage, 'getItem').mockImplementation((key) => {
+            if (blocked && key === 'serenityBlocks_odysseyProgress') throw new Error('busy');
+            return read(key);
+        });
+        await upload(sync);
+        expect(sync.pendingUploads.has(ODYSSEY)).toBe(true);
+        expect(steam.cloud.has(ODYSSEY)).toBe(false);
+        blocked = false;
+        await sync.flushPendingUploads();
+        expect(cloudDoc().completedLevels[1].stars).toBe(3);
+    });
+
     it('still unions progress within one journey, on both devices', () => {
         const { sync } = device();
         const journeyStartedAt = '2026-11-01T09:00:00.000Z';

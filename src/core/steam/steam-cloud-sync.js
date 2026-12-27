@@ -424,6 +424,7 @@ export class SteamCloudSyncManager {
                         throw new Error('Odyssey cloud read unavailable');
                     }
                     const local = this._exportOdyssey();
+                    if (local === undefined) throw new Error('Local Odyssey progress unavailable');
                     let incoming = remote.data ? safeParse(remote.data) : local;
                     if (remote.data && !incoming && this.generations.restoredFiles.has(fileName)) {
                         this._quarantine(fileName, remote.data);
@@ -1143,8 +1144,9 @@ export class SteamCloudSyncManager {
 
     _saveOdysseyUnion(data, { guestImport = false } = {}) {
         try {
-            const rawLocal = localStorage.getItem(ODYSSEY_STORAGE_KEY);
-            const local = rawLocal == null ? { version: ODYSSEY_SAVE_VERSION } : safeParse(rawLocal);
+            const current = this._exportOdyssey();
+            if (current === undefined) return false;
+            const local = current ?? { version: ODYSSEY_SAVE_VERSION };
             if (guestImport) data.journeyStartedAt = local?.journeyStartedAt ?? null;
             // Validate both sides, including a future local save, before any
             // replacement. Unequal timestamps must preserve completion history.
@@ -1153,7 +1155,7 @@ export class SteamCloudSyncManager {
             localStorage.setItem(ODYSSEY_STORAGE_KEY, JSON.stringify(merged));
             // Refresh progress fields only. load() leaves the active attempt,
             // session clock and current-level attempt counter untouched.
-            this.getOdysseyState()?.load();
+            this.getOdysseyState()?.load({ mergedLiveProgress: true });
             this.themeCollection?.reconcileFromOdyssey(merged, { silent: true });
             // The cloud-apply event suppression must not swallow newly recovered
             // ownership when an older device only uploaded Odyssey progress.
@@ -1401,6 +1403,7 @@ export class SteamCloudSyncManager {
             payload = this._exportKeybinds({ includeUpdatedAt });
         } else if (fileName === CLOUD_FILES.ODYSSEY) {
             payload = this._exportOdyssey();
+            if (payload === undefined && queuedAt !== undefined) throw new Error('Local Odyssey read failed');
             if (payload) payload.recordSchema = 1;
         } else if (fileName === CLOUD_FILES.HIGHSCORES) {
             payload = await this._exportHighScores({ includeUpdatedAt });
@@ -1475,15 +1478,19 @@ export class SteamCloudSyncManager {
         return payload;
     }
 
+    /** null means an absent campaign. An unavailable copy must keep its upload pending. */
     _exportOdyssey() {
         try {
             const raw = localStorage.getItem(ODYSSEY_STORAGE_KEY);
-            if (!raw) return null;
-            const parsed = safeParse(raw);
-            if (!parsed) return null;
-            return parsed;
-        } catch (err) {
-            return null;
+            const disk = raw == null ? null : safeParse(raw);
+            if (raw != null && (!isRecord(disk) || !supportedOdysseyMetadata(disk)
+                || this._newerCloudData(CLOUD_FILES.ODYSSEY, disk))) return undefined;
+            const state = this.getOdysseyState();
+            if (!state?.hasUnsavedProgress) return disk;
+            const live = state.getSaveData();
+            return disk ? (this._mergeOdyssey(disk, live) ?? undefined) : live;
+        } catch {
+            return undefined;
         }
     }
 

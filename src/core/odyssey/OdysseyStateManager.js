@@ -131,6 +131,7 @@ export class OdysseyStateManager {
         this.sessionStartTime = null;
         this.currentLevelAttempts = 0;
         this.unsupportedSaveVersion = false;
+        this.hasUnsavedProgress = false;
 
         // Load saved progress
         this.load();
@@ -165,6 +166,7 @@ export class OdysseyStateManager {
 
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(saveData));
+            this.hasUnsavedProgress = false;
             console.log('[OdysseyState] Progress saved successfully');
             if (emitEvent) {
                 eventBus.emit(EVENTS.ODYSSEY_SAVED, {
@@ -174,6 +176,7 @@ export class OdysseyStateManager {
             }
             return true;
         } catch (error) {
+            this.hasUnsavedProgress = true;
             console.error('[OdysseyState] Failed to save progress:', error);
             return false;
         }
@@ -182,7 +185,10 @@ export class OdysseyStateManager {
     /**
      * Load progress from localStorage
      */
-    load() {
+    load({ mergedLiveProgress = false } = {}) {
+        // Mode re-entry must not reload an older disk copy over a failed save.
+        // A successful Cloud union already includes the live progress.
+        if (this.hasUnsavedProgress && !mergedLiveProgress) return false;
         let savedData = null;
         this.unreadableSaveKey = null;
         this.saveBlockedByReadError = false;
@@ -224,6 +230,7 @@ export class OdysseyStateManager {
             this.onboarding = { arrivalSeen: data.onboarding?.arrivalSeen === true };
             this.charms = normalizeOdysseyCharmState(data.charms);
             this._normalizeProgressState();
+            this.hasUnsavedProgress = false;
 
             console.log('[OdysseyState] Progress loaded successfully');
             console.log(`[OdysseyState] Current: Chapter ${this.currentChapter}, Level ${this.currentLevel}`);
