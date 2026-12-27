@@ -76,6 +76,47 @@ describe('host loss outside a match', () => {
 });
 
 describe('host loss in a match', () => {
+    it('continues the same piece stream, clusters and lock scoring after promotion', async () => {
+        vi.spyOn(Math, 'random').mockReturnValue(0.517564);
+        session = await buildSession(vi);
+        await startSessionMatch(vi, session);
+        const { host, peers: [successor, remaining], wire } = session;
+        const drop = async (authority) => {
+            remaining.sendInput('drop', { type: 'hard' });
+            remaining.flushInputBatch();
+            wire.drain();
+            await vi.advanceTimersByTimeAsync(400);
+            authority.broadcastGameState();
+            wire.drain();
+        };
+        await drop(host);
+        await drop(host);
+        const local = remaining.getLocalPlayer().gameState;
+        expect(local.randomGenerator.getState()).toBe(190145);
+        expect(local.score).toBe(100);
+        crashHost(session);
+        await step(vi, wire, HOST_GONE_MS + 6000, 250);
+        expect(successor.isHost).toBe(true);
+        const copy = successor.players.get('P2').gameState;
+        const compareBoards = () => {
+            expect(copy.randomGenerator?.getState?.()).toBe(local.randomGenerator.getState());
+            expect(copy.piecesPlaced).toBe(local.piecesPlaced);
+            expect(copy.nextPieces).toEqual(local.nextPieces);
+            expect(copy.score).toBe(local.score);
+            expect(copy.lockedPieces).toHaveLength(local.lockedPieces.length);
+            const types = (state) => state.boardGrid.map((row) => row.map((cell) => cell?.type));
+            expect(types(copy)).toEqual(types(local));
+        };
+        compareBoards();
+        await drop(successor);
+        expect(local.score).toBe(150);
+        compareBoards();
+        await drop(successor);
+        await drop(successor);
+        compareBoards();
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+    });
+
     it('the first-ranked survivor takes over and everyone follows; the old host is out', async () => {
         session = await buildSession(vi);
         await startSessionMatch(vi, session);

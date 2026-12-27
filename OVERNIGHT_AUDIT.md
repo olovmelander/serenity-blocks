@@ -300,3 +300,17 @@ full and delta packets, with an explicit compatibility gate. Measure byte costs
 and check both transport formats. Do not promise exact recovery of in-flight actions.
 No pending edits at this pre-change checkpoint. Additional read-only checks in
 scratch have identified a possible Infinity roof loss and stuck audio startup.
+
+**01:16** Verified `65480e9` (last working code `bc3440e`). **WIP checkpoint.**
+A new browser P1 takes precedence. Actual two-page baseline rematch throws
+`snapshotStats.lastAt` on every peer frame, 197 exceptions over about seven
+seconds. Next reproduce the callback in a unit test, repair its lifetime in
+OnlineMultiplayerMode and retest via the private browser pair.
+
+Migration work is intentionally unfinished. `npm test -- --maxWorkers=2 tests/unit/online-session-host-loss tests/unit/ffa-migration-epoch tests/unit/snapshot- tests/unit/binary- tests/unit/steam-networking-binary tests/unit/match-compatibility` has exactly
+one new failure, the P2 cursor missing after election (94 passes). Draft
+`src/core/network/board-continuation.js` is lint clean but unconnected and untested.
+Resume with the codec and snapshot types, match and body gates, two-frame
+delta and full round trips, malformed packets, measured overhead and promoting
+the remote stream and grouped cells in the FFA simulation. Preserve the local
+player's own prediction. Typecheck and related suites pending.
