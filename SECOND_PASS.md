@@ -1060,3 +1060,42 @@ upload list alone. Reproduce in Vitest and protect unpublished changes.
 P3, manifest.mjs confirmed stale index hashes after delivery without
 response in three of nine cases. Retried command without truncating
 stdout after a pipe closed. Document values remain correct.
+
+**16:02 CET** Verified aebcf43, f1f908f, 3fa82c8, 016d19d and clean
+status. The separate simulated profile scripts now run together as
+`taskset -c 4 python3 save-review/verify.py /path/to/checkout` in the
+portable QA kit. Compare a snapshot of 6c199cc against ebeb8da or later.
+Keyboard and pad sweeps each had 24 failures in 648 on 6c199cc, then
+648/648 passed per input. The history test stopped on the old version
+with just 20 paths of an expected 128. It passed 5,000 batches at 16
+writers capped at 128 edits each on the candidate.
+
+- P1, f1f908f, src/ui/settings.js and src/core/steam/steam-cloud-sync.js.
+  A legacy list could reclaim a whole layout or a volume edited on another
+  device. Persist an independent ID for each legacy batch before first
+  upload. Only the matching receipt closes that claim, and a later
+  per-action save retains its own identity. A read-only upgrade keeps its
+  list intact for retry. legacy.mjs 4/12 failing to 12/12 passing, 1,161
+  tests in 70 files, no new lint diagnostics. Architecture script needed
+  a Git index and passed on branch along with 82 targeted tests. Original
+  storage suite passed three times during iteration. Repeated the
+  100,000-step storage run, same counts as at 15:52, 0 failures.
+- P2, 3fa82c8, steam-cloud-sync.js. A delayed index write could roll
+  back a newer hash. Check affected files again on retry or changed
+  entries, then check whether the index changed during verification.
+  index-switch.mjs 3/9 failures to 9/9 passing, 1,037 related tests.
+  Reproduced the mid-check loss of an unrelated stats entry in the first
+  prototype. Added a check for both that and temporarily unreadable files.
+- P3, 016d19d, same module. Confirm the local and remote index from the
+  exact attempted bytes when a write response goes missing and the payload
+  is still in memory. manifest.mjs 3/9 stale to 9/9 current, no repeat
+  file uploads, 1,039 related tests. Added regression cases for all three
+  fixes to steam-cloud-preference-receipts.test.js. Both index fixes also
+  passed storage/run.sh. Steam has no cross-device atomic compare and
+  swap here. A simultaneous remote change after the final check remains
+  possible. Actual Steam, account handoff and concurrent hardware need QA.
+
+At 016d19d typecheck passed. Checking dependencies, fitness, portable
+save scripts, raceP migration and partitions. Full suite 2B continues.
+Next investigate automatic lock and scoring across display rates with
+`cd current && node ../engine/idle.mjs`, preserving fixed ticks and replays.
