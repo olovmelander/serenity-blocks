@@ -15,6 +15,7 @@ import { sessionTimeMs } from '../network/session-time.js';
 import { applyFinalStandings, roundCarryTotals, scheduleFfaRoundRestart } from './ffa-round-policy.js';
 import { confirmResult } from './ffa/result-confirmation.js';
 import { captureResultBoards } from './ffa/result-boards.js';
+import { elapsedMatchMs } from './ffa/match-clock.js';
 import { readVersusGameType } from './versus-rules.js';
 
 /**
@@ -45,7 +46,7 @@ export class FragTracker {
         this.deathLog = [];
     }
 
-    /** The wall clock kill times and the match clock are read by (wallClockNow). */
+    /** Timestamp for the kill feed. */
     _wallNow() {
         return wallClockNow();
     }
@@ -243,7 +244,7 @@ export class FragTracker {
 
         case 'time': {
             // Highest score after X minutes
-            const elapsed = (this._wallNow() - this.gameState.matchStartTime) / 1000 / 60; // minutes
+            const elapsed = elapsedMatchMs(this.gameState) / 60000;
 
             if (elapsed >= config.endConditionValue) {
                 const topPlayer = Array.from(this.gameState.players.values())
@@ -299,7 +300,7 @@ export class FragTracker {
 
         // Capture the winning tick even if a timeout election needs to wait
         // for proof before publishing. Later play cannot change the result.
-        const duration = this._wallNow() - this.gameState.matchStartTime;
+        const duration = elapsedMatchMs(this.gameState);
         const result = {
             winner,
             duration,
@@ -555,7 +556,7 @@ export class FragTracker {
         case 'lines':
             return winner && winner.gameState && winner.gameState.lines >= config.endConditionValue;
         case 'time': {
-            const elapsed = (this._wallNow() - this.gameState.matchStartTime) / 1000 / 60;
+            const elapsed = elapsedMatchMs(this.gameState) / 60000;
             return elapsed >= config.endConditionValue;
         }
         default:

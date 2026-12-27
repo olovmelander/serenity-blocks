@@ -103,6 +103,7 @@ import {
 import { acceptResultAck, answerResultCheck } from './ffa/result-confirmation.js';
 import { sendLiveMatchStart } from './ffa/round-delivery.js';
 import { buildFfaResyncPayload } from './ffa/resync-payload.js';
+import { restoreMatchClock, startMatchClock } from './ffa/match-clock.js';
 import * as resyncSidecar from './ffa/resync-sidecar.js';
 import {
     countOccupiedFfaCells,
@@ -1842,7 +1843,7 @@ export class FFAGameStateP2P {
         const beginPlaying = () => {
             this.gamePhase = 'playing';
             this._matchStarting = false;
-            this.matchStartTime = Date.now();
+            startMatchClock(this);
             if (this.isHost && this.hotPotatoState?.enabled) {
                 this.attackRouter.rebaseHotPotatoClock(this.matchStartTime);
             }
@@ -2839,9 +2840,7 @@ export class FFAGameStateP2P {
         if (carriesSharedSeed) {
             this.sharedSeed = resyncSeed;
         }
-        if (Object.hasOwn(state, 'matchStartTime')) {
-            this.matchStartTime = state.matchStartTime;
-        }
+        restoreMatchClock(this, state);
         // A resync is authoritative current state — adopt its generation so the
         // forced apply below isn't fenced and future snapshots stay aligned.
         if (typeof state.roundGeneration === 'number' && state.roundGeneration > this.roundGeneration) {
