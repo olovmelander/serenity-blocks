@@ -2068,3 +2068,29 @@ and no-lap results. Unranked runs still write nothing.
 `taskset -c 2,3 npx vitest run --maxWorkers=2 tests/unit/odyssey-{gameplay*,level-session*,deferred-finish*,retry*,outcome*,goal*,victory*,bot*,modifier*,cascade*,charm*,objective*,fixed*,tide*,pause*,level-end*}.test.js` 411 passed, both cascade and clock probes above
 green, scoped eslint unchanged. Next verify the new six-player
 overhang repro and preserve clear descents.
+
+**06:46** Verified `c948fc2`. P1 regression in `33fd09a`.
+At seed 1630 level 7, six seats, five rivals clear while P1
+leaves a one-column ledge. With 224/288 ms delays the L fits at
+peer y=8 and y=9, but a five-row lift blocks it at y=5, between
+host and peer. Hard-drop landings y=4 vs 17. Candidate correction
+had checked just the final two positions. Reject invalid heights
+and require a clear path from the host. Five red checks green,
+including malformed coordinates. The ledge goes through normal
+authoritative recovery and agrees on the elimination. Moving the O
+one column left retains the immediate correction. Eight-seat repro
+also green. No obstructed paths among 1,277 prior samples.
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-attack-parity.test.js tests/unit/ffa-garbage-recovery.test.js tests/unit/online-session-round-recovery.test.js` 66 passed.
+`(cd ../scratch/overhang-peer && VERSION=new AUDIT=1 MOTION=1 WARMUP=5000 SEATS=8 CLEANS=0 SUPPORT=2 DELAY=144 ./run.sh overhang.test.js overhang-regression.test.js overhang-control.test.js)` 3 passed.
+`(cd ../scratch/garbage-race && VERSION=new KEY=1 ASSERT_KEYS=1 SHIFTS=0,80,112,144,176,208,240,272,304,320,336,352,368,384,400,432,480 ./run.sh keys.test.js)` 17 passed.
+`taskset -c 2,3 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js` 1,287 passed.
+Scoped eslint, `taskset -c 0 node scripts/architecture-fitness-check.mjs` and `taskset -c 1 node_modules/.bin/tsc --noEmit` passed.
+
+`(cd ../scratch/soak25 && ./red.sh && ./replay.sh)` on `5877c25` ended 06:45 in 570 s.
+17 controls and 50 simulated sessions, 117 matches, 530 results
+agree, 151,997 attempts, 11,674 attacks, 2,920/2,920 recoveries,
+zero stranded rematches or timers after cleanup. Timed v24→v25
+1,084.848→1,002.800 frozen peer-seconds (−7.56%). Ending levels
+agree for 233 peers. Two peers over one placement apart in natural
+case 7 (+4, −3) under review. Next separate the expiry of each
+recovery tap and rerun the input and full suites.

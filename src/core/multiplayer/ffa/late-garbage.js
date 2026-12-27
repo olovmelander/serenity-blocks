@@ -76,14 +76,21 @@ export function tryLateGarbage(game, state, view) {
         || board.level !== view.level || board.score !== view.score
         || board.lines !== view.lines || board.linesUntilNextLevel !== view.linesUntilNextLevel) return false;
 
+    const hostY = view.currentPiece.y;
+    if (!Number.isInteger(hostY) || hostY < -piece.shape.length
+        || !Number.isInteger(piece.y) || piece.y < hostY || piece.y >= board.boardGrid.length) return false;
     const trial = {
         boardGrid: createBoardGrid(),
         lockedPieces: board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) })),
     };
     const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: false });
     if (!result?.success || result.topOut || result.overflowCells || result.settleClearedRows.length
-        || !sameWell(trial.boardGrid, view.grid) || !canPlacePiece(trial, piece, piece.x, piece.y)
-        || !canPlacePiece(trial, piece, piece.x, piece.y + 1)) return false;
+        || !sameWell(trial.boardGrid, view.grid)) return false;
+    // A lifted ledge can sit above the peer's predicted pose. Require an
+    // unobstructed fall from the host and at least one free step remaining.
+    for (let y = hostY; y <= piece.y + 1; y++) {
+        if (!canPlacePiece(trial, piece, piece.x, y)) return false;
+    }
 
     restoreBoardState(board, { grid: trial.boardGrid, lockedPieces: trial.lockedPieces }, {
         adoptBoard: true, mirrorGrid: true, keepCurrentPiece: true,

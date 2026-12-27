@@ -68,6 +68,49 @@ describe('online attack parity with independent production loops', () => {
         expect(host._attackRequestDrops || 0).toBe(0);
     });
 
+    it.each([2, 3])('checks the full fall past a delayed lift with an O at column %i', async (column) => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4', 'P5'] });
+        const { host, peers: [peer, ...others] } = session;
+        await startPlaying(vi, session, {
+            endCondition: 'never', gameType: 'ffa', maxPlayers: 8, startLevel: 7, boringRules: true,
+        }, 1630);
+        const attackers = [host, ...others];
+        await [0, 2, 6, 8, 0].reduce((previous, x) => previous.then(() => {
+            for (const game of attackers) dropAtColumn(game, x);
+            dropAtColumn(peer, 2);
+            return advance(208);
+        }), Promise.resolve());
+
+        host.network.setNetworkImpairment({ enabled: true, minDelayMs: 224, maxDelayMs: 224 });
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: 288, maxDelayMs: 288 });
+        const events = vi.spyOn(peer, '_recordNetEvent');
+        for (const game of attackers) dropAtColumn(game, 4);
+        await advance(208);
+        dropAtColumn(peer, column);
+        await advance(544);
+
+        const remote = host.players.get('P1').gameState;
+        const local = peer.getLocalPlayer().gameState;
+        expect(remote.currentPiece).toMatchObject({ type: 'L', x: 4, y: 4 });
+        expect(local.currentPiece).toMatchObject({ type: 'L', x: 4, y: 8 });
+        expect(remote.boardGrid[7][column + 1]?.type).toBe('O');
+        if (column === 3) {
+            // The lifted O projects one column into the path. The L fits below it
+            // at y=8 and y=9, but cannot reach either from above.
+            expect(events).not.toHaveBeenCalledWith('late_garbage_applied', expect.anything());
+            expect(local.boardGrid[12][4]?.type).toBe('O');
+            await advance(960);
+            const final = peer.getLocalPlayer();
+            expect(host.players.get('P1').isAlive).toBe(false);
+            expect(final.isAlive).toBe(false);
+            expect(final.gameState.piecesPlaced).toBe(host.players.get('P1').gameState.piecesPlaced);
+            expect(final.gameState.boardGrid[7][4]?.type).toBe('O');
+        } else {
+            expect(events).toHaveBeenCalledWith('late_garbage_applied', { lines: 5, placement: 7 });
+            expect(local.boardGrid[7][3]?.type).toBe('O');
+        }
+    });
+
     it('credits a Hot Potato pass and an attack between holders without announcing garbage', async () => {
         session = await buildSession(vi);
         const { host, peers, wire } = session;
