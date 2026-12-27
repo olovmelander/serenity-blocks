@@ -703,13 +703,32 @@ describe('the results card', () => {
         await vi.runAllTimersAsync();
         await ending;
 
-        const start = vi.spyOn(mode, 'onStart');
-        moduleMocks.showLocalMatchEnd.mock.calls[0][0].onPlayAgain();
-        await start.mock.results[0].value;
+        await moduleMocks.showLocalMatchEnd.mock.calls[0][0].onPlayAgain();
         expect(mode._startGameLoop).toHaveBeenCalledTimes(2);
         expect(mode.multiplayerState.isPaused).toBe(false);
         mode.boardScenes.forEach((scene) => expect(scene.setPresentationPaused).toHaveBeenLastCalledWith(false));
         await mode.onStop();
+    });
+
+    it('returns to setup when Play Again cannot start a second loop', async () => {
+        const mode = createBotMatch();
+        mode.configModal = { show: vi.fn(), showError: vi.fn() };
+        mode._removeInputWrappers = vi.fn();
+        await mode.onStart({ seed: 1 });
+        await mode._showMatchEnd('draw');
+        mode._startGameLoop.mockImplementationOnce(() => { throw new Error('rematch failed'); });
+        const start = vi.spyOn(mode, 'onStart');
+        const rematch = moduleMocks.showLocalMatchEnd.mock.calls[0][0].onPlayAgain();
+        await expect(start.mock.results[0].value).rejects.toThrow('rematch failed');
+        await rematch;
+        expect(mode._startGameLoop).toHaveBeenCalledTimes(2);
+
+        expect(mode.isRunning).toBe(false);
+        expect(mode.configuredForStart).toBe(false);
+        expect(mode.botManager).toBeNull();
+        expect(mode._removeInputWrappers).toHaveBeenCalledOnce();
+        expect(mode.configModal.show).toHaveBeenCalledOnce();
+        expect(mode.configModal.showError).toHaveBeenCalledWith('The match could not start. rematch failed');
     });
 
     it('can start a new bot match while the last result drains a board', async () => {

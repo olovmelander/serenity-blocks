@@ -155,9 +155,9 @@ export class LocalMultiplayerMode extends BaseGameMode {
     }
 
     /**
-     * Called when configuration modal is submitted
+     * A new setup builds the boards. Play Again reuses them with the same error recovery.
      */
-    async handleConfigurationComplete(config) {
+    async handleConfigurationComplete(config, { reuseBoards = false } = {}) {
         console.log('[LocalMultiplayer] Configuration received:', config);
 
         let configurationGeneration = ++this._startGeneration;
@@ -170,27 +170,29 @@ export class LocalMultiplayerMode extends BaseGameMode {
 
         this.matchConfig = config;
         this.configuredForStart = true;
-        // Steam Rich Presence: "Local Versus · 3 players" for friends.
-        if (config?.numPlayers && typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('game:localPlayers', { detail: { playerCount: config.numPlayers } }));
-        }
-
-        this.matchStartLoadingOverlay = showCinematicLoadingOverlay(
-            this._getMatchStartLoadingTitle(config),
-            { themeManager: this.deps.themeManager },
-        );
 
         try {
-            // Commit the cover and async theme loading before preparing boards.
-            await waitForCinematicLoadingOverlayPresented();
-            if (!ownsConfiguration()) return;
+            if (!reuseBoards) {
+                // Steam Rich Presence: "Local Versus · 3 players" for friends.
+                if (config?.numPlayers && typeof window !== 'undefined') {
+                    const detail = { playerCount: config.numPlayers };
+                    window.dispatchEvent(new CustomEvent('game:localPlayers', { detail }));
+                }
 
-            // Now setup the UI for the configured number of players.
-            await this._setupMultiplayerUI();
-            if (!ownsConfiguration()) return;
-            setCinematicLoadingProgress('activated');
+                this.matchStartLoadingOverlay = showCinematicLoadingOverlay(
+                    this._getMatchStartLoadingTitle(config),
+                    { themeManager: this.deps.themeManager },
+                );
 
-            console.log('[LocalMultiplayer] UI setup complete, starting match...');
+                // Commit the cover and async theme loading before preparing boards.
+                await waitForCinematicLoadingOverlayPresented();
+                if (!ownsConfiguration()) return;
+
+                // Now setup the UI for the configured number of players.
+                await this._setupMultiplayerUI();
+                if (!ownsConfiguration()) return;
+                setCinematicLoadingProgress('activated');
+            }
 
             // Starting and stopping each advance the generation before their first await.
             // A late failure must never roll back a replacement, even with the same config.
@@ -2079,11 +2081,9 @@ export class LocalMultiplayerMode extends BaseGameMode {
             winCondition: versusGoal(this.matchConfig || {}),
             players,
             potatoPlayed,
-            onPlayAgain: () => {
+            onPlayAgain: async () => {
                 if (!ownsResult()) return;
-                this.onStart().catch((error) => {
-                    console.error('[LocalMultiplayer] Match restart failed:', error);
-                });
+                await this.handleConfigurationComplete(this.matchConfig, { reuseBoards: true });
             },
             onMainMenu: () => {
                 if (!ownsResult()) return;
