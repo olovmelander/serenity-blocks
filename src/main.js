@@ -4579,14 +4579,13 @@ class SerenityBlocks {
         if (multiplayerState.players && typeof multiplayerState.handlePlayerDeath === 'function') {
             // New structure: Convert 1-based losingPlayer to 0-based index
             const losingPlayerIndex = losingPlayer - 1;
-            multiplayerState.handlePlayerDeath(losingPlayerIndex);
-
-            // If using new game mode system, call its handler
-            if (currentMode && typeof currentMode._handleGameOver === 'function') {
-                // Call LocalMultiplayerMode's round-end handler
+            if (currentMode?.multiplayerState === multiplayerState
+                && typeof currentMode._handleGameOver === 'function') {
+                // The active mode counts simultaneous deaths before deciding the outcome.
                 await currentMode._handleGameOver(losingPlayerIndex);
                 return;
             }
+            multiplayerState.handlePlayerDeath(losingPlayerIndex);
         } else if (typeof multiplayerState.setGameOver === 'function') {
             // Old structure
             multiplayerState.setGameOver(losingPlayer);

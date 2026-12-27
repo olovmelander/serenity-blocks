@@ -72,6 +72,78 @@ function matchMode(numPlayers, config) {
     return mode;
 }
 
+describe('legacy top-outs in one animation frame', () => {
+    it.each([
+        [false, false], [false, true], [true, false], [true, true],
+    ])('resolves a double KO once (Infinity %s, teams %s)', async (isInfinityLMS, isTeamMode) => {
+        vi.useFakeTimers();
+        const mode = matchMode(2, {
+            isInfinityLMS,
+            isTeamMode,
+            playerTeams: [0, 1],
+            endCondition: isInfinityLMS ? 'infinity-lms' : 'frags',
+            endConditionValue: 7,
+        });
+        const reports = [1, 0, 1].map((index) => mode._handleGameOver(index));
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        await Promise.all(reports);
+        expect(mode.multiplayerState.deaths).toEqual([1, 1]);
+        expect(mode._showPlayerDeathAnimation).toHaveBeenCalledTimes(2);
+        expect(mode._showVictoryAnimation).not.toHaveBeenCalled();
+        expect(mode.handleRoundEnd).not.toHaveBeenCalled();
+        if (isInfinityLMS) {
+            expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('draw');
+            expect(mode._startNewRound).not.toHaveBeenCalled();
+        } else {
+            expect(mode._showMatchEnd).not.toHaveBeenCalled();
+            expect(mode._startNewRound).toHaveBeenCalledOnce();
+        }
+    });
+
+    it('judges a tied frag goal after both kills have been counted', async () => {
+        vi.useFakeTimers();
+        const mode = matchMode(2, { endCondition: 'frags', endConditionValue: 1 });
+        mode.multiplayerState.lastAttackerIds = [1, 0];
+        const reports = [mode._handleGameOver(0), mode._handleGameOver(1)];
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        await Promise.all(reports);
+        expect(mode.multiplayerState.frags).toEqual([1, 1]);
+        expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('draw');
+        expect(mode.handleRoundEnd).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])('holds a survivor through pause and late callbacks (Infinity %s)', async (isInfinityLMS) => {
+        vi.useFakeTimers();
+        const mode = matchMode(2, { isInfinityLMS, endCondition: 'never' });
+        const outcome = mode._handleGameOver(0);
+        await vi.advanceTimersByTimeAsync(50);
+        expect(mode.multiplayerState.isPaused).toBe(true);
+        mode.onPause();
+        mode.onResume();
+        expect(mode.multiplayerState.isPaused).toBe(true);
+        const late = mode._handleGameOver(1);
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        await Promise.all([outcome, late]);
+        expect(mode.multiplayerState.deaths).toEqual([1, 0]);
+        expect(mode._showVictoryAnimation).toHaveBeenCalledExactlyOnceWith(1);
+        if (isInfinityLMS) expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('player2');
+        else expect(mode.handleRoundEnd).toHaveBeenCalledExactlyOnceWith('player2', true);
+    });
+
+    it('discards a pending decision on a different round', async () => {
+        vi.useFakeTimers();
+        const mode = matchMode(2, { endCondition: 'never' });
+        const outcome = mode._handleGameOver(0);
+        mode._localSimulationLoop.transitionGeneration += 1;
+        mode.multiplayerState.reset();
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        await outcome;
+        expect(mode._showVictoryAnimation).not.toHaveBeenCalled();
+        expect(mode.handleRoundEnd).not.toHaveBeenCalled();
+        expect(mode.multiplayerState.deaths).toEqual([0, 0]);
+    });
+});
+
 describe('a frag goal counts kills, not rounds', () => {
     it('ends a four-player match the moment a kill reaches the goal, with two still alive', async () => {
         vi.useFakeTimers();

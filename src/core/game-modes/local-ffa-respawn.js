@@ -61,8 +61,7 @@ export async function handleFreeForAllDeaths(mode, playerIndices, creditHolders,
     let anyNew = false;
     playerIndices.forEach((playerIndex) => {
         const player = state.players[playerIndex];
-        // One death, one card: the legacy path can report it twice (main.js counts it,
-        // then calls _handleGameOver).
+        // Multiple callbacks for one death must still show a single card.
         if (!player || player.isAlive || downPlayers(mode).has(playerIndex)) return;
         anyNew = true;
         replaceActivePiece(player);

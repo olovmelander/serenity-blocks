@@ -1574,3 +1574,18 @@ multiplayer pass 1,201. Final `taskset -c 0,1 npx vitest run --maxWorkers=2 test
 316 passed. Typecheck green. Scoped lint comparison switched from v18
 (which lacked the test file) to v19, no new issues. Next local
 simultaneous knockouts and pause while an outcome is pending.
+
+**05:16** Verified `b513836`. P1 contradictory local results. In
+`node ../scratch/core-review/ko.mjs` both boards hit the roof on one
+real animation frame. Legacy Survivor announced opposing wins or a
+team win then a restart. Last Standing showed a win and a draw. Count
+deaths once in the mode, collect same-turn callbacks, then judge the
+same batch as fixed ticks. Respawning seats stay immediate. All four
+individual/team scenarios now produce one fresh round or one Last
+Standing draw. Ignore stale callbacks and hold the outcome over pause.
+`node ../scratch/core-review/resume-async.mjs` (flush the decision
+microtask before timers) now holds both y=18 and y=2 instead of dropping
+one row in the result delay. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/local-multiplayer-match-rules.test.js -t 'legacy top-outs'` eight red then eight
+green. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{local-*,multiplayer-*,versus-*,infinity-*,fixed-*,match-level-rule,main-*,*mode-pause*,repository-review-fixes}.test.js` 602 passed twice. Scoped ESLint 51 errors
+to 43, 36 warnings to 35, no new issue. Next bot timing across pause
+and held keys after a knockout.
