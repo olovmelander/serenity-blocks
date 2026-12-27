@@ -2787,3 +2787,55 @@ new 320×568 size. `(cd ../scratch/browser-pair && CPUS=0,1,2,3 SWEEP=1 WATCH=1 
 Both matches and rematch controls passed, no page errors. One transport
 validation failure on the host to trace separately. Freeze for the
 starting SHA comparison and broad suite.
+
+**08:42** Verified `cfc833a`. The one station-e reject was an old-match
+spectator `net:ping` at 44.504s after rematch. Correct nonce rejection.
+Full run `(cd ../scratch/v33 && VITE_CACHE_DIR=/workspace/scratch/cache-v33-test taskset -c 2,3 npm test -- --maxWorkers=2)` active. On this SHA
+`(set -e; cd ../scratch/v33; export VITE_CACHE_DIR=/workspace/scratch/cache-v33-ci; for c in "npm run typecheck" "node scripts/ts-ratchet-check.mjs" "node scripts/architecture-fitness-check.mjs" "npm run check:boundaries" "npm run audit:theme-lifecycle" "npm run perf:budgets:gate" "npm run lint:ci" ; do echo "Checking $c"; taskset -c 1 $c; done)` all passed, 2,665 modules, 10,122 edges.
+Lint gate 311 existing errors vs 409 allowed, 2,808 warnings and no fatal.
+Pragma coverage 242 vs 218. Baselines unchanged.
+
+- `bash ../scratch/release-cpu/run.sh v33 v33 && python3 ../scratch/release-cpu/summary.py v33 > ../scratch/release-cpu/v33/summary.log` against `07adf67` in A B B A order.
+  Same VM, pinned CPU 2, Node --single-threaded, tracked script
+  `scripts/bench-board-frames.mjs` run from each checkout, defaults
+  High, 1920×1080 layout, 0x5EED23, incoming 30 Hz, 5s warm, 12s measurement,
+  four repeats per process. Drop repeat zero, compare six-sample medians.
+  All 256 configurations/repetitions matched per side. Eight-seat FX
+  (two clears and landings per opponent per second) thread µs/frame
+  at 60/120/240/400 Hz 538.8 → 199.9, 295.9 → 133.3, 209.3 → 89.6,
+  161.1 → 74.5 (−62.9/54.9/57.2/53.7%). Wall p50/95/99 at 60 Hz
+  511/1,042/1,917 → 185/361/507 µs. Four seats 60 FX 222.1 → 83.3.
+  Eight idle 22.2 → 22.1, solo 5.6 → 5.6 and four local 16.7 → 16
+  within variation. 96/256 paint counts differ. Eight FX at 60 stays
+  1,176, at 120/240 rises 1,176 → 1,260, at 400 1,212 → 1,296.
+  Six-build isolation `(set -e; root=/workspace/scratch; script=$PWD/scripts/bench-board-frames.mjs; for v in baseline rematch v9 v13 v14 v33; do cd "$root/$v"; echo "$v $(git rev-parse --short HEAD)"; taskset -c 4 node --single-threaded "$script" --seconds 12 --warm 5 --repeats 1 --hz 60,120,400 --cases online8 --scenarios play,fx > "$root/release-cpu/$v-paints.jsonl"; done)`
+  shows 84 extra repaints from the stale O fix `9128353` (7 × 12 locks).
+  See 03:53 for like-for-like work. Commands recorded to buffers. No GPU.
+- `(cd ../scratch/pacing && W=640 H=360 THEME=forest WARM=3 MEASURE=8 SHOT=1 TO=115 ./run.sh fps 5178 pilotA > pilotA.log 2>&1)` and `(cd ../scratch/pacing && W=640 H=360 THEME=forest WARM=3 MEASURE=8 SHOT=1 TO=115 ./run.sh fps 5173 pilotB > pilotB.log 2>&1)` A and B respectively.
+  Dev Vite, Xvfb Chromium 156 SwiftShader, 640×360, DPR 1,
+  High Forest WebGPU, 400×800 Phaser WebGL, 60 Hz cap, muted, seed 20261227.
+  Three and five postrenders in 8.818/8.007s, both one lock, multi-second
+  stalls, no GPU timer. Insufficient for meaningful percentiles or FPS.
+  `(cd ../scratch/pacing && bash isolated.sh control)` then `cd ../scratch/pacing && python3 metrics.py control*.json`
+  isolated foreground by suspending the theme (intentional readiness timeout).
+  Same settings, ABBA, 8s warm and 48s measured, alternating trusted left/right
+  0.8/2.2s, Space 4s every 8s. Each 18/18 actions, 8 locks, ISOLZI drops,
+  11 points, 0 lines, no errors. A1,A2 → B1,B2 average 59.73,59.81 → 59.65,59.86
+  FPS, 1% lows 32.11,33.10 → 30.76,39.27 and 0.1% 18.84,15.36 → 15.81,20.28
+  (reciprocal of mean slowest intervals). p50 all 16.7 ms, p95 17.7,17.6 →
+  18,17.5, p99 20,19.8 → 21.6,18.7, >50 ms 3,2 → 4,1. Keydown to changed
+  postrender median 7.2,5 → 6.1,3.1, p95 24.3,27.1 → 38.9,29.5 ms.
+  GL draws/frame 1.11 → 1.12, heap growth 2.65,0.50 → 3.19,3.48 MiB,
+  PSS fell each run. Menu ready 3962,3286 → 3235,3326 ms. CPU contention
+  possible on A1/B2. Within run variation, too few inputs to claim a change.
+- Disposable Xvfb profile, official Linux Electron 44.9.3 archive matched
+  installed checksums. `npm run steam:qa-renderer` passed file-origin guest
+  import, simulated online/offline and account switch on real IndexedDB.
+  DBus warnings. Fresh npm ci with --ignore-scripts in detached v33p.
+  `(set -e; cd ../scratch/v33p; export VITE_CACHE_DIR=/workspace/scratch/cache-v33-package; taskset -c 0 npm run check:release-gates && taskset -c 0 npm run build && taskset -c 0 npm run check:pages-artifact && taskset -c 0 npx --no-install electron-builder --linux --x64 --dir --publish never --config.electronDist=/workspace/scratch/desktop33/electron-v44.9.3-linux-x64.zip)` passed test gates, build, artifact checks and packaging,
+  1,252 files checked. `(set -eu; cd ../scratch/v33p; test -x release/linux-unpacked/serenity-blocks; d=$(mktemp -d /tmp/serenity-packed.XXXXXX); echo "$d"; cp -R release/linux-unpacked/resources/native_modules "$d/native_modules"; taskset -c 0 npm run steam:qa -- verify-native "$d/native_modules")` passed as did source
+  `npm run steam:qa -- verify-native` (44 client + 11 relay symbols).
+  No live Steam. `SERENITY_RELEASE=1 taskset -c 1 npm run check:release-gates` blocked on missing production AppID
+  and privacy contact. Owner values required. `npm audit --omit=dev`
+  zero, full npm audit 8 moderate, 1 high, 2 critical. Next test compatible
+  development tool updates and investigate playback timing divergence.
