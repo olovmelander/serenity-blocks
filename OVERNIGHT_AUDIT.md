@@ -2280,3 +2280,14 @@ all three copies retained the edit after recovery in 5/20 before,
 20/20 now. `taskset -c 0 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=1 tests/unit/settings- tests/unit/reduce-flashing` 943 passed, no added lint issues.
 Disposable storage and simulated Steam only. Next capture the real
 false top-out sequence and verify gain after device changes.
+
+**07:19** Verified `8333187`. Real wrong top-out on seed 1630,
+level 1. With 96/128 ms outbound delay a Z moves to x3 on the peer
+while the host locks at x1, so the peer thinks the L cannot spawn.
+`(cd ../scratch/overhang-peer && VERSION=28 ./run.sh false-restore-regression.test.js)` 0/2. With `1fa7b50` both reject a stray drop,
+restore the L within 400 ms and land the next drop at column 7 for
+600 points and no deaths. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-placement.test.js tests/unit/{ffa-input-defer,ffa-input-batching,online-session-match-lifecycle,online-session-attack-parity,online-session-round-recovery,ffa-garbage-recovery}.test.js` 154 passed, focused
+5/5 after wrapping a long assertion, test lint clean. Added as a
+real input counterpart to the synthetic blocked-flag test.
+Next address a stale preference replay after a failed disk write
+during cloud import or acknowledgment.

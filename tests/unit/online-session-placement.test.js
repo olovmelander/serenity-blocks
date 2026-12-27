@@ -301,6 +301,49 @@ describe('a blocked local spawn while waiting for the host death event', () => {
         expect(local.gameState.piecesPlaced).toBe(seat.gameState.piecesPlaced);
     });
 
+    it.each([96, 128])('restores a predicted top-out when the host has a legal spawn at %i ms', async (delay) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 1 }, 1630);
+        const seat = host.players.get('P1');
+        const local = peer.getLocalPlayer();
+        await Array.from({ length: 10 }).reduce((previous, _, index) => previous.then(() => {
+            dropAtColumn(peer, index === 9 ? 3 : 4);
+            return advance(304);
+        }), Promise.resolve());
+        for (let i = 0; i < 3; i += 1) peer.sendInput('move', { direction: -1 });
+        await advance(1104);
+        for (const player of [seat, local]) {
+            expect(player.gameState).toMatchObject({ isGrounded: true, currentPiece: { type: 'Z', x: 1, y: 3 } });
+        }
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: delay, maxDelayMs: delay });
+        // Only the peer reaches x3 before gravity locks the Z. This blocks the next L.
+        peer.sendInput('move', { direction: 1 });
+        peer.sendInput('move', { direction: 1 });
+        peer.sendInput('drop', { type: 'hard' });
+        await advance(32);
+        expect(local.gameState.isGameOver).toBe(true);
+        expect(peer.sendInput('drop', { type: 'hard' })).toBe(false);
+        await advance(400);
+        for (const player of [seat, local]) {
+            expect(player.gameState).toMatchObject({
+                piecesPlaced: 12, isGameOver: false, currentPiece: { type: 'L' },
+            });
+            expect(player.deaths).toBe(0);
+        }
+        expect(peer.resyncInputFrozen).toBe(false);
+        dropAtColumn(peer, 7);
+        await advance(560);
+        expect(seat.lastInputSeq).toBe(22);
+        for (const player of [seat, local]) {
+            expect(player.gameState).toMatchObject({
+                score: 600, piecesPlaced: 13, isGameOver: false, currentPiece: { type: 'J' },
+            });
+            expect(player.gameState.lockedPieces.at(-1).x).toBe(7);
+            expect(player.deaths).toBe(0);
+        }
+    });
+
     it.each([0, 160])('does not score extra locks from a live frame delayed by %i ms', async (delay) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer] } = session;
