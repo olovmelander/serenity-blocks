@@ -2839,3 +2839,15 @@ Pragma coverage 242 vs 218. Baselines unchanged.
   and privacy contact. Owner values required. `npm audit --omit=dev`
   zero, full npm audit 8 moderate, 1 high, 2 critical. Next test compatible
   development tool updates and investigate playback timing divergence.
+
+**08:44** Verified `e99a2a9` (code `cfc833a`). P1 development dependency
+maintenance. Vite 7.3.7 → 7.3.8 and cross-spawn 7.0.6 → 7.1.2 in
+the lockfile. Reproduced 2 critical npm advisories → 0. In isolated v34
+with just this manifest and lock change, `(set -eu; cd ../scratch/v34; taskset -c 0 npm ci --ignore-scripts --no-audit --no-fund; taskset -c 0 npm audit --audit-level=critical; taskset -c 0 npm run check:boundaries; taskset -c 0 npm test -- --maxWorkers=1 --bail=1 tests/unit/*replay* tests/unit/*demo*; (set -e; export VITE_CACHE_DIR=/workspace/scratch/cache-v34-package; taskset -c 0 npm run check:release-gates && taskset -c 0 npm run build && taskset -c 0 npm run check:pages-artifact && taskset -c 0 npx --no-install electron-builder --linux --x64 --dir --publish never --config.electronDist=/workspace/scratch/desktop33/electron-v44.9.3-linux-x64.zip); (set -eu; test -x release/linux-unpacked/serenity-blocks; d=$(mktemp -d /tmp/serenity-packed.XXXXXX); echo "$d"; cp -R release/linux-unpacked/resources/native_modules "$d/native_modules"; taskset -c 0 npm run steam:qa -- verify-native "$d/native_modules"))`
+passed including 196 replay tests, 11 gate tests and Linux addon check.
+Build-time advisories remain, 8 moderate and 1 high. Disposable
+`npm audit fix --package-lock-only --ignore-scripts` touched 863 lines,
+left 7 moderate and 1 high. Even tar 7.5.24 still affected. Patched
+8.0.2 outside app-builder-lib ^7.5.7. No forced overrides or downgrades.
+Refresh shared installation after v33 suite exits. Next isolate a
+last-frame gravity omission and legacy demo quantization.
