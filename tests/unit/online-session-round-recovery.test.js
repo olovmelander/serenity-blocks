@@ -1,12 +1,14 @@
 import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import { cancelResyncInputBarriers } from '../../src/core/multiplayer/ffa/resync-input-barrier.js';
+import { routeFfaResync } from '../../src/core/multiplayer/ffa/resync-request-handler.js';
 import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import { RESYNC_INBOUND_TIMEOUT_MS } from '../../src/core/multiplayer/ffa/resync-coordinator.js';
 import { seededRandom } from '../../src/utils/helpers.js';
 import {
-    buildSession, disposeSession, installSessionDom, startSessionMatch,
+    buildSession, disposeSession, driveSessionRecovery, installSessionDom, startSessionMatch,
 } from './helpers/session-wire.js';
 
 let session;
@@ -249,4 +251,116 @@ describe('ending a round while a recovery snapshot is in flight', () => {
         }
         expect(console.error).not.toHaveBeenCalled();
     }, 30000);
+});
+
+describe('controls during an exact recovery', () => {
+    async function begin() {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        expect(routeFfaResync(host, 'P1')).toBe(true);
+        // Deliver PREPARE, hold the reply in flight until after the tap.
+        const { endpoint, serialized } = wire.pending.shift();
+        expect(endpoint).toBe(peer.network);
+        endpoint.handleMockP2PMessage(JSON.parse(serialized));
+        expect(peer.resyncInputFrozen).toBe(true);
+        return {
+            host,
+            peer,
+            wire,
+            finish: () => {
+                wire.drain();
+                return driveSessionRecovery(vi, wire, host, peer, 500);
+            },
+        };
+    }
+
+    it('issues quick taps exactly once after the host acknowledges the fence', async () => {
+        const {
+            host, peer, wire, finish,
+        } = await begin();
+        const before = peer.inputSequence;
+        const piece = peer.getLocalPlayer().gameState.currentPiece;
+        const { x } = piece;
+        peer.sendInput('move', { direction: -1 });
+        peer.sendInput('rotate', { direction: 'right' });
+        expect(peer.inputSequence).toBe(before);
+        expect(peer.pendingInputs).toEqual([]);
+        expect(peer.inputHistory).toEqual([]);
+        expect(piece.x).toBe(x);
+        await finish();
+        expectRetired(peer);
+        expect(peer.pendingInputs.map(({ seq, type }) => [seq, type])).toEqual([
+            [before + 1, 'move'], [before + 2, 'rotate'],
+        ]);
+        peer.flushInputBatch();
+        wire.drain();
+        const remote = host.players.get('P1');
+        expect(remote.lastInputSeq).toBe(before + 2);
+        expect(remote.gameState.currentPiece.x).toBe(x - 1);
+        expect(peer.getLocalPlayer().gameState.currentPiece).toMatchObject({
+            x: x - 1, rotation: remote.gameState.currentPiece.rotation,
+        });
+        await finish();
+        expect(peer.inputSequence).toBe(before + 2);
+    });
+
+    it('caps repeats and ignores a duplicate PREPARE while preserving the original taps', async () => {
+        const {
+            host, peer, wire, finish,
+        } = await begin();
+        const before = peer.inputSequence;
+        for (let i = 0; i < 100; i++) peer.sendInput('move', { direction: i % 2 ? 1 : -1 });
+        expect(routeFfaResync(host, 'P1')).toBe(true);
+        const duplicate = wire.pending.pop();
+        expect(duplicate.endpoint).toBe(peer.network);
+        duplicate.endpoint.handleMockP2PMessage(JSON.parse(duplicate.serialized));
+        expect(peer.inputSequence).toBe(before);
+        await finish();
+        expectRetired(peer);
+        expect(peer.inputSequence).toBe(before + 4);
+        expect(peer.pendingInputs.map((entry) => entry.data.direction)).toEqual([-1, 1, -1, 1]);
+    });
+
+    it('retires taps on a cancelled barrier before a replacement recovery', async () => {
+        const { host, peer, finish } = await begin();
+        const before = peer.inputSequence;
+        peer.sendInput('move', { direction: 1 });
+        cancelResyncInputBarriers(peer, 'host_changed');
+        cancelResyncInputBarriers(host, 'host_changed');
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(routeFfaResync(host, 'P1')).toBe(true);
+        await finish();
+        expectRetired(peer);
+        expect(peer.lastAppliedResyncFence).not.toBeNull();
+        expect(peer.inputSequence).toBe(before);
+    });
+
+    it('acknowledges the accepted recovery even if deferred rendering throws', async () => {
+        const { host, peer, finish } = await begin();
+        peer.sendInput('move', { direction: 1 });
+        vi.spyOn(peer, 'renderAllPlayers').mockImplementation(() => { throw new Error('test renderer'); });
+        await finish();
+        expectRetired(peer);
+        expect(peer.lastAppliedResyncFence).not.toBeNull();
+        expect(host.resyncTransfers.size).toBe(0);
+    });
+
+    it.each([
+        'old tap', 'next piece', 'another life', 'fixed clock', 'drop',
+    ])('does not replay input with %s', async (reason) => {
+        const { peer, finish } = await begin();
+        const before = peer.inputSequence;
+        const own = peer.getLocalPlayer();
+        if (reason === 'fixed clock') peer._fixedTickEnabled = true;
+        if (reason === 'next piece') own.gameState.piecesPlaced += 1;
+        if (reason === 'drop') peer.sendInput('drop', { type: 'hard' });
+        else peer.sendInput('move', { direction: -1 });
+        if (reason === 'another life') own._respawnSeq = 1;
+        if (reason === 'old tap') await vi.advanceTimersByTimeAsync(350);
+        await finish();
+        expectRetired(peer);
+        expect(peer.inputSequence).toBe(before);
+        expect(peer.pendingInputs).toEqual([]);
+    });
 });

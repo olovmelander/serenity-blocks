@@ -1933,3 +1933,27 @@ lost), 7/17 failing shifts down to 1/17. Shift 176 still loses two
 moves when the queue never arrives. All compared grids agree.
 Next replay the larger serialized soak and run the full suite on a
 frozen checkout. Investigate input handling during exact recovery.
+
+**06:25** Verified `33fd09a`. Frozen suite `(cd ../scratch/v24 && VITE_CACHE_DIR=/workspace/scratch/cache-v24-test taskset -c 2,3 npm test -- --maxWorkers=2)`
+and `(cd ../scratch/soak24 && ./red.sh && ./replay.sh)` started 06:20, logs suite-v24-full.log
+and soak24-run.log in scratch. Seventeen focused soak controls passed.
+Additional read-only archive trials found 267/267 late corrections
+matched body geometry, tint and group identity at the captured host
+frame in two ten-minute matches. Nine short openings went from 206
+to 104 transfers, 85,760 to 45,984 ms frozen (−46.4%). Heavy 8-seat
+loss without attack scaling exposed a separate partial transfer
+stalling P7 for 20.2 s in case 7. Diagnosis in progress.
+
+P1. During exact downloads sendInput discarded every tap. Two red
+tests with `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-recovery.test.js tests/unit/online-input-hooks.test.js`. Retain up to four movement or
+rotation taps for 200 ms per live recovery. No sequence number,
+packet or predicted movement while the host captures the board.
+Issue them only after acknowledgment on the same life, piece,
+generator and authority. Cancelled, timed-out and replaced requests
+take their buffer with them. Never replay a delayed drop or fixed-tick
+command. Stop instant auto-repeat and movement feedback while blocked.
+The same 17-shift keys.test.js run now passes 51/51 taps (32/51 at
+d3345f3). Duplicate prepare, cancellation, 100 repeats, throwing
+renderer, expiry and rotation covered. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js tests/unit/online-input-hooks.test.js`
+1,283 passed. tsc passed, scoped lint unchanged. Next prevent
+loss of settings on early quit and independent control remaps.

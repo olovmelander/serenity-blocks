@@ -37,6 +37,14 @@ describe('localMoveOutcome', () => {
 });
 
 describe('online input hooks under instant auto-repeat', () => {
+    it('ends this repeat and skips the nudge when recovery defers movement', () => {
+        const { hooks, send, juice } = makeHooks(boardWithPiece());
+        send.mockReturnValue(false);
+        expect(hooks.move(-1)).toBe(false);
+        expect(juice.nudge).not.toHaveBeenCalled();
+        expect(hooks.softDrop()).toBe(false);
+    });
+
     it('sends only the moves that move the piece, then stops repeating at the wall', () => {
         const gameState = boardWithPiece();
         const { hooks, send } = makeHooks(gameState);

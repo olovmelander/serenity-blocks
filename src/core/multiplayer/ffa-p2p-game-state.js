@@ -1513,13 +1513,16 @@ export class FFAGameStateP2P {
      */
     sendInput(inputType, data) {
         if (this.isSpectator) {
-            return; // Spectators own no board and never send input (authoritative gate).
+            return false; // Spectators own no board and never send input (authoritative gate).
         }
         if (this.gamePhase !== 'playing') {
-            return; // Can't send inputs if game isn't playing
+            return false; // Can't send inputs if game isn't playing
         }
-        if (this.players.get(this.localPlayerId)?.isAlive === false) return;
-        if (this.resyncInputFrozen) return;
+        if (this.players.get(this.localPlayerId)?.isAlive === false) return false;
+        if (this.resyncInputFrozen) {
+            resyncInputBarrier.deferResyncTap(this, inputType, data);
+            return false;
+        }
 
         const timestamp = Date.now();
 
@@ -1554,6 +1557,7 @@ export class FFAGameStateP2P {
 
             this._applyLocalPrediction(inputType, data);
         }
+        return true;
     }
 
     /**

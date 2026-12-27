@@ -17,7 +17,7 @@ export { localMoveOutcome };
  * Out of a free-for-all match, any of these keys asks to play again instead (`respawn`
  * says whether it took the key: ffa/respawn.js), and nothing repeats.
  * @param {{
- *   send: (type: string, data: Record<string, unknown>) => void,
+ *   send: (type: string, data: Record<string, unknown>) => void|boolean,
  *   gameState: () => Record<string, any>|null|undefined,
  *   juice: () => Record<string, any>|null|undefined,
  *   respawn?: () => boolean,
@@ -32,7 +32,7 @@ export function createOnlineInputHooks({
         if (respawn() || inHitStop()) return false;
         const outcome = localMoveOutcome(gameState(), dx, dy);
         if (outcome === 'blocked') return false;
-        send(type, data);
+        if (send(type, data) === false) return false;
         return outcome === 'move';
     };
     return {
@@ -48,13 +48,13 @@ export function createOnlineInputHooks({
         /** @param {string} dir */
         rotate: (dir) => {
             if (respawn() || inHitStop()) return;
-            send('rotate', { direction: dir });
+            if (send('rotate', { direction: dir }) === false) return;
             juice()?.tilt?.(dir === 'left' ? -0.3 : 0.3);
         },
         softDrop: () => step('drop', { type: 'soft' }, 0, 1),
         hardDrop: () => {
             if (respawn() || inHitStop()) return;
-            send('drop', { type: 'hard' });
+            if (send('drop', { type: 'hard' }) === false) return;
             juice()?.dip?.(3);
             juice()?.bounce?.();
         },

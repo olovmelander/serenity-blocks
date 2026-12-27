@@ -1,5 +1,7 @@
 // @ts-check
 
+import { sessionTimeMs } from '../../network/session-time.js';
+import { movementQueueFull } from './input-defer.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { isFfaRoundClosed } from '../ffa-round-policy.js';
 import { stageFfaInputRecovery } from '../ffa-input-batching.js';
@@ -108,10 +110,70 @@ export function preflightFfaResyncInputBarrier(game, state) {
         : { accepted: false, reason: 'local_input_fence_unmet' };
 }
 
+// Hold recent taps outside the command stream. Each PREPARE owns its own
+// buffer so cancellation, a host change or an abandoned transfer retires it.
+const tapsByBarrier = new WeakMap();
+const TAP_LIFETIME_MS = 200;
+
+/** @param {Record<string, any>} game */
+function tapTarget(game) {
+    const player = game.players?.get(game.localPlayerId);
+    const board = player?.gameState;
+    if (game.isHost || game.isSpectator || game._disposed || game.gamePhase !== 'playing'
+        || game._fixedTickEnabled || game._pendingRoundStart || !player?.isAlive
+        || player.awaitingSpawn || player.isDisconnected || board?.isProcessingPhysics
+        || !board?.currentPiece || !Number.isSafeInteger(board.piecesPlaced)) return null;
+    return JSON.stringify([
+        game.network.hostSteamId, game.roundGeneration, game.localPlayerId, player._respawnSeq ?? 0,
+        board.piecesPlaced, board.currentPiece.type, board.randomGenerator?.getState?.(),
+    ]);
+}
+
+/**
+ * A delayed drop could lock on a different stack. Only retain movement
+ * and rotation, up to the same cap as input during a line clear.
+ * @param {Record<string, any>} game
+ * @param {string} type
+ * @param {{direction?: number|string}} data
+ */
+export function deferResyncTap(game, type, data) {
+    const barrier = game.peerResyncInputBarrier;
+    if (!barrier || barrier.wasInputFrozen || barrier.roundGeneration !== game.roundGeneration) return;
+    const direction = data?.direction;
+    const move = type === 'move' && (direction === -1 || direction === 1);
+    const turn = type === 'rotate' && (direction === 'left' || direction === 'right' || direction === 'flip');
+    if (!move && !turn) return;
+    const target = tapTarget(game);
+    if (!target) return;
+    const now = sessionTimeMs();
+    let taps = tapsByBarrier.get(barrier);
+    if (!taps || taps.target !== target || now > taps.expiresAt) {
+        taps = { target, inputQueue: [], expiresAt: now + TAP_LIFETIME_MS };
+        tapsByBarrier.set(barrier, taps);
+    }
+    if (!movementQueueFull(taps)) taps.inputQueue.push({ type, direction });
+}
+
 /** @param {Record<string, any>} game @param {Record<string, any>|null} completion */
 export function completeFfaResyncInputBarrier(game, completion) {
-    return completion
-        ? commitValidatedPeerResyncCompletion(game, /** @type {any} */ (completion)) : null;
+    if (!completion) return null;
+    const barrier = game.peerResyncInputBarrier;
+    const result = commitValidatedPeerResyncCompletion(game, /** @type {any} */ (completion));
+    if (!result) return null;
+    const taps = tapsByBarrier.get(barrier);
+    if (!taps) return result;
+    tapsByBarrier.delete(barrier);
+    // The sidecar is installed and history through inputAck has been pruned.
+    // Only now may prediction and the next outgoing batch see these keys.
+    if (!game.resyncInputFrozen && sessionTimeMs() <= taps.expiresAt && taps.target === tapTarget(game)) {
+        try {
+            for (const { type, direction } of taps.inputQueue) game.sendInput(type, { direction });
+        } catch (error) {
+            // A prediction or render callback cannot undo the committed transfer.
+            game._recordNetEvent?.('resync_tap_failed', { message: String(error?.message || error) });
+        }
+    }
+    return result;
 }
 
 /** @param {Record<string, any>} game @param {string} steamId @param {string} reason */
