@@ -31,6 +31,7 @@ describe('online versus layout', () => {
                 width, height, opponents, inset: 16, topRow: 64,
             });
             const you = versusStation(layout.block);
+            expect(layout.stationWidth).toBeGreaterThanOrEqual(you.width);
             const field = fieldSize(layout);
             const stageHeight = height - layout.top - 16;
             if (layout.arrangement === 'stack') {
@@ -39,7 +40,7 @@ describe('online versus layout', () => {
             } else {
                 // Two equal columns beside your station: the field fits the left one, the rail
                 // the right one, and the three fit the window.
-                expect(2 * layout.side + you.width + 2 * layout.gap).toBeLessThanOrEqual(width - 32);
+                expect(2 * layout.side + layout.stationWidth + 2 * layout.gap).toBeLessThanOrEqual(width - 32);
                 expect(field.width).toBeLessThanOrEqual(layout.side);
                 expect(layout.rail).toBeLessThanOrEqual(layout.side);
                 expect(layout.rail).toBeGreaterThanOrEqual(RAIL.min);
@@ -75,8 +76,21 @@ describe('online versus layout', () => {
                         expect(layout.arrangement).toBe('split');
                         expect(Math.max(station.height, field.height)).toBeLessThanOrEqual(stageHeight);
                         expect(field.width).toBeLessThanOrEqual(layout.side);
-                        expect(layout.side + layout.gap + station.width).toBeLessThanOrEqual(width - 2 * inset);
+                        expect(layout.side + layout.gap + layout.stationWidth).toBeLessThanOrEqual(width - 2 * inset);
                     }
+                }
+            }
+        },
+    );
+
+    it.each([[768, 320], [800, 480], [640, 360], [568, 320]])(
+        'leaves space for the score and queue above short wells at %ix%i',
+        (width, height) => {
+            for (let opponents = 1; opponents <= 8; opponents++) {
+                const layout = onlineLayout({ width, height, opponents });
+                expect(layout.stationWidth).toBeGreaterThanOrEqual(180);
+                if (layout.arrangement === 'center') {
+                    expect(2 * layout.side + layout.stationWidth + 2 * layout.gap).toBeLessThanOrEqual(width - 32);
                 }
             }
         },

@@ -2771,3 +2771,19 @@ The verifier rejected intermediate logs during capture. Full run
 passed, host-only rematch, no browser errors. Inspected 360×568 and
 800×480. Prior layout regression command 198 passed. Next check
 score and queue legibility, then freeze for broader verification.
+
+**08:29** Verified `2e139bb`. P2 short online wells made the
+score plate, stats and preview queue as narrow as 63 px. Reserve
+180 px where possible, center the unchanged well in the wider
+station, and fit the tray at 320 px. `taskset -c 1 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/online-versus-{hud,layout}.test.js`
+four red cases. First pass still failed on 568×320 at seven or
+eight players. Pick a second row there if it preserves a readable
+queue. `taskset -c 2,3 node_modules/.bin/vitest run --maxWorkers=2 tests/unit/online-versus- tests/unit/opponent-watch- tests/unit/keystone-ui- tests/unit/online-match-board tests/unit/play-rail tests/unit/local-versus-layout tests/unit/board-walls tests/unit/online-lifecycle`
+202 passed. ESLint clean and prior 75,968-case sweep still clear.
+`(cd ../scratch/browser-pair && CPUS=0,1,2,3 SWEEP=1 WATCH=1 SHOT=1 timeout 160 bash station.sh 5173 station-d > station-d.log 2>&1)` showed 2 overlaps out of 54 samples at the
+new 320×568 size. `(cd ../scratch/browser-pair && CPUS=0,1,2,3 SWEEP=1 WATCH=1 SHOT=1 timeout 160 bash station.sh 5173 station-e > station-e.log 2>&1)` and
+`(cd ../scratch/browser-pair && node verify-station.cjs station-e top)`
+54 clean. Inspected the phone, 640×360 and 768×320 player screenshots.
+Both matches and rematch controls passed, no page errors. One transport
+validation failure on the host to trace separately. Freeze for the
+starting SHA comparison and broad suite.

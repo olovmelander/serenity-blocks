@@ -32,6 +32,9 @@ export const FIELD_CHROME = Object.freeze({
 /** The rail's width: at least this, and no wider than this when its column is wider. */
 export const RAIL = Object.freeze({ min: 260, max: 400 });
 
+// Space for the player name, score and three-piece queue on short boards.
+const MIN_STATION_WIDTH = 180;
+
 /** Type scale on an opponent's station: 1 at 16 px blocks. */
 export const fieldUnit = (block) => clamp(block / 16, 0.75, 1.5);
 
@@ -171,6 +174,7 @@ export function onlineLayout({
     };
     const result = (arrangement, block, grid, side, rail) => {
         const station = versusStation(block);
+        const available = arrangement === 'split' ? innerWidth - side - gap : innerWidth;
         return {
             arrangement,
             block,
@@ -182,7 +186,7 @@ export function onlineLayout({
             gap,
             top,
             inset,
-            stationWidth: station.width,
+            stationWidth: Math.max(station.width, Math.min(MIN_STATION_WIDTH, available)),
             stationHeight: station.height,
         };
     };
@@ -204,7 +208,10 @@ export function onlineLayout({
             const { cap } = fieldShares(count);
             const fitField = (b) => {
                 const space = room - versusStation(b).width;
-                return fieldGrid(count, space, stageHeight, Math.floor(b * cap), 3);
+                const maxBlock = Math.floor(b * cap);
+                const preferred = Math.min(space, room - MIN_STATION_WIDTH);
+                const grid = fieldGrid(count, preferred, stageHeight, maxBlock, 3);
+                return grid.block || preferred === space ? grid : fieldGrid(count, space, stageHeight, maxBlock, 3);
             };
             const block = largest(4, 64, (b) => versusStation(b).width <= room / 2
                 && fitsHeight(b, stageHeight) && fitField(b).block > 0);
@@ -219,7 +226,10 @@ export function onlineLayout({
     }
 
     // Your station in the middle of the window; two equal columns beside it.
-    const side = (block) => Math.floor((innerWidth - versusStation(block).width - 2 * gap) / 2);
+    const side = (block) => {
+        const widthNeeded = Math.max(versusStation(block).width, MIN_STATION_WIDTH);
+        return Math.floor((innerWidth - widthNeeded - 2 * gap) / 2);
+    };
     // The opponents keep at least `share` of your block, so eight of them still read as
     // boards, and at most `cap`, so yours stays the one you play; a duel's opponent
     // stands at your size when its column allows. The field stands no taller than your station.
@@ -247,6 +257,7 @@ export function applyOnlineLayout(stage, layout) {
     if (!stage) return;
     const fp = fieldParts(layout.fieldBlock || 8);
     const vars = {
+        '--ov-station-width': `${layout.stationWidth}px`,
         '--ov-block': `${layout.block}px`,
         '--ov-field-block': `${layout.fieldBlock}px`,
         '--ov-field-unit': fp.unit.toFixed(3),

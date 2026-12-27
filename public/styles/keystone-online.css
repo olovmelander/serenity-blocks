@@ -192,6 +192,13 @@
     }
 }
 
+@media (max-width: 22em) {
+    #online-multiplayer-container .ov-match-bar > span {
+        padding-inline: 4px;
+        font-size: 12px;
+    }
+}
+
 /* ---- Your station ------------------------------------------------------------------ */
 /* The plate over both columns, the queue over the board, the meter and the well, the
    stats under the board. The first column is the meter and the air to the well. */
@@ -205,7 +212,8 @@
     --ov-wall-glow: color-mix(in srgb, var(--player-primary, #b8a4ff) 34%, transparent);
     position: relative;
     display: grid;
-    grid-template-columns: calc(var(--ov-trash, 8px) + var(--ov-meter-gap, 7px)) var(--board-width);
+    --ov-gutter: calc(var(--ov-trash, 8px) + var(--ov-meter-gap, 7px));
+    grid-template-columns: var(--ov-gutter) max(var(--board-width), calc(var(--ov-station-width, 0px) - var(--ov-gutter)));
     grid-template-areas:
         "plate plate"
         "queue queue"
@@ -269,7 +277,8 @@
     display: flex;
     align-items: stretch;
     gap: var(--ov-meter-gap, 7px);
-    width: auto;
+    justify-self: center;
+    width: max-content;
     height: auto;
     margin: 0;
     padding: 0;
