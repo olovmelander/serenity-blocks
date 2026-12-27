@@ -40,3 +40,48 @@ from 8293d8b to 2980240. No tags. Verified remote branch and upstream at
 2980240 and local and remote main unchanged at 07adf67062f663e7f3c50d79a8511f5ea3a1430a.
 Next reproduce the two-page seeded full-theme failure. Trace graphics,
 handshake and admission timing separately, then test fixes against baseline.
+
+**23:56, 27 December.** Last verified code 784c933. Initial journal
+e5c7061. Task branch only. The checkout remains free of unrelated edits.
+
+- P0 reproduced in the real session code on a simulated wire. A 17 s
+  local block at 4,500 ms of countdown let GO fire before the presence
+  monitor. The host awarded a duel while the peer elected a successor.
+  A blocked waiting room and a second block also dropped healthy peers.
+  Four tests failed initially. A polling-only fix lost a responsive seat
+  after repeated stalls, confirmed in a fifth red test with one silent
+  and one live peer. Keep two seconds for queued traffic if either end
+  of the overdue interval was loading. On consecutive blocks require
+  evidence of contact since the previous wakeup for each seat. Preserve
+  normal mid-round elections, explicit departures and host timeouts.
+- 784c933 changed network/session-time.js, network/host-migration.js and
+  multiplayer/ffa/presence.js. Six new cases in online-session-departures,
+  35/35 passed. In Bash use `shopt -s nullglob` then
+  `node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{online-session*,ffa-countdown*,*host-migration*,*peer-liveness*,ffa-session*,*round-delivery*}.test.js`.
+  436/436 passed in 21 files. Typecheck and ESLint without inline
+  configuration passed on the changes. Previous QA archive verified and
+  set up with current and 2980240 control. `QA_CPU=4 bash smoke.sh arrival3`
+  passed 17 attacks, 20 partitions, 84 migrations and 17 regressions.
+  First combined shell wrappers reported status 1 even on explicit exit
+  zero with login errexit. Reproduced independently, repeated successfully
+  as checked shell commands. No Git failures.
+- P1 full graphics baseline at 2980240. Two Chromium 156 software pages,
+  1280×720 DPR 1, Forest High, local mock, badwifi link 35122, seed 517564.
+  Scratch `bash soak.sh full01 base/trace.mjs` from the checkout using
+  absolute script paths. Host lost the peer at GO, longest reported host
+  task 19,590 ms. `DEBUG=pw:browser bash soak.sh menu01 base/detail.mjs --menu`
+  through startGameWithMode also lost the peer. Two WebGPU device losses,
+  two observed shared WebGL losses and 90 page errors. Chromium reported
+  no backing factory for its WebGPU swap buffer. The same issue reproduced
+  in a minimal two-canvas test with no game. The Vulkan SwiftShader
+  configuration in driver.cjs presented five frames, but vkbase01 timed
+  out booting a second page. Compare separate processes before attributing
+  this to a player GPU. No visual or driver defaults changed.
+- Next address duplicate scene rebuilds on shared canvas restore, then
+  stale join metadata and welcome packets, private lobby presence, invite
+  order and leaving the browser. Reproducers in scratch theme_start and
+  admission. Preserve graphics, retest the two entry paths independently
+  and keep the full suite for unchanged code snapshots. The offline source
+  control was copied before code edits. A sparse archive command attempting
+  to fetch unavailable objects was stopped. Removed only four old scratch
+  dist outputs from my previous builds to make space. No checkout cleanup.
