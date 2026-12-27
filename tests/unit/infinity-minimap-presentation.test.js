@@ -120,6 +120,45 @@ function update(map, gameState, cameraRow, visibleRows = 20) {
 }
 
 describe('Infinity tower map', () => {
+    it('retries the first layout and remeasures on show without a window resize', () => {
+        window.devicePixelRatio = 2;
+        const { map, canvas } = mounted();
+        const gs = state();
+        Object.assign(canvas, { clientWidth: 0, clientHeight: 0 });
+        update(map, gs, 180);
+        Object.assign(canvas, { clientWidth: 80, clientHeight: 400 });
+        update(map, gs, 180);
+        expect([canvas.width, canvas.height]).toEqual([160, 800]);
+        map.hide();
+        canvas.clientWidth = 72;
+        map.show();
+        expect(canvas.width).toBe(144);
+    });
+
+    it('refits a paused map when its panel changes size and retires the observer on teardown', () => {
+        let resize;
+        const observe = vi.fn();
+        const disconnect = vi.fn();
+        vi.stubGlobal('ResizeObserver', function ResizeObserver(callback) {
+            resize = callback;
+            Object.assign(this, { observe, disconnect });
+        });
+        const { map, canvas, ctx } = mounted();
+        update(map, state(), 180);
+        map.onPause();
+        expect(observe).toHaveBeenCalledWith(canvas);
+        canvas.clientHeight = 350;
+        resize();
+        expect(canvas.height).toBe(350);
+        const paints = ctx.drawImage.mock.calls.length;
+        resize();
+        expect(ctx.drawImage).toHaveBeenCalledTimes(paints);
+        map.destroy();
+        expect(disconnect).toHaveBeenCalled();
+        resize();
+        expect(ctx.drawImage).toHaveBeenCalledTimes(paints);
+    });
+
     it('hides and reveals cells as a blind attack runs without any board write', () => {
         const { map } = mounted();
         const gs = state(4);
@@ -326,7 +365,8 @@ describe('Infinity tower map', () => {
             for (let y = 0; y < 100; y++) board[y][3] = { type: 'T', color: '#ff00aa' };
             ctx.calls.length = 0;
             update(map, { board, maxRows, boardVersion: 1 }, 80, 20);
-            return ctx.calls.filter((call) => call.method === 'fillRect' && String(call.fillStyle).startsWith('rgba(255, 156, 171'));
+            return ctx.calls.filter((call) => call.method === 'fillRect'
+                && String(call.fillStyle).startsWith('rgba(255, 156, 171'));
         };
         const atCeiling = roofCalls(100);
         expect(atCeiling).toHaveLength(2);
