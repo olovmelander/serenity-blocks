@@ -155,4 +155,16 @@ describe('a music load that fails once', () => {
         expect(created.filter((element) => element !== music)).toHaveLength(1);
         expect(errors).not.toHaveBeenCalled();
     });
+
+    it('retries a failed media source when the user presses play', async () => {
+        const manager = createManager();
+        const music = manager.audioElement;
+        music.paused = true;
+        music.error = { code: 4, message: 'MEDIA_ELEMENT_ERROR: Format error' };
+        const resumed = manager.resumeBackgroundMusic();
+        await expect(resumed).resolves.toBe(true);
+        expect(music.loads).toEqual(['https://example.test/EchoesOfTheSoul.mp3']);
+        expect(music.error).toBeNull();
+        expect(manager.isMusicPlaying()).toBe(true);
+    });
 });

@@ -1000,7 +1000,9 @@ export class SoundManager {
     setOdysseyMusicContext(options = {}) {
         const token = this.musicAccess.begin(options);
         if (!token) return null;
-        this.invalidatePendingMusicRequest();
+        // On a chapter reversal, setTrack must see the pending switch to
+        // cancel the old fade and restore the still-playing source's level.
+        if (!this.isTrackActuallyPlaying(token.trackKey)) this.invalidatePendingMusicRequest();
         this.setTrack(token.trackKey, { ...options, reason: options.reason || 'odyssey-authored-music' });
         return token;
     }
@@ -1015,7 +1017,8 @@ export class SoundManager {
 
     async resumeBackgroundMusic() {
         if (this.isMuted || !this.isTrackPlayable(this.musicTrack)) return false;
-        if (!this.audioElement || this.getActualTrackKey() !== this.musicTrack) {
+        // A failed source keeps its address, but only a new load can clear the media error.
+        if (!this.audioElement || this.audioElement.error || this.getActualTrackKey() !== this.musicTrack) {
             await this.startBackgroundMusic();
         } else {
             const requestToken = this.trackRequestToken;
@@ -1981,7 +1984,9 @@ export class SoundManager {
             timer = setTimeout(() => {
                 // Invalidate the token so a mode waiting for this same track
                 // cannot immediately start a second unresponsive attempt.
-                this.invalidatePendingMusicRequest();
+                // A new source was set to zero for its fade-in. Restore the chosen
+                // volume on pause so a direct Play retry can actually be heard.
+                this.pauseAudioElement(false);
                 this.emitMusicPlaybackError({
                     reason: 'playback-timeout',
                     trackKey,

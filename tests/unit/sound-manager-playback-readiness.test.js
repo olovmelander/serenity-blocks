@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { SoundManager } from '../../src/audio/sound-manager.js';
+import { applyOdysseyChapterMusic } from '../../src/core/game-modes/odyssey-audio-policy.js';
 
 function deferred() {
     let resolve;
@@ -364,6 +365,49 @@ describe('music playback readiness without waiting for fade completion', () => {
         expect(manager.audioElement.play).toHaveBeenCalledTimes(2);
         expect(manager.isTrackActuallyPlaying('BloodMoon')).toBe(true);
         expect(manager.pendingTrackPlayback).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each([true, false])('restores player gain after timeout and Play (Web Audio=%s)', async (webAudio) => {
+        const manager = createManager();
+        manager.musicGainWired = webAudio;
+        manager.setMusicVolume(0.35);
+        const held = stallPlayback(manager);
+        manager.musicTrack = 'BloodMoon';
+        const first = manager.startBackgroundMusic();
+        await vi.advanceTimersByTimeAsync(5000);
+        await first;
+        expect(manager.isMusicPlaying()).toBe(false);
+        expect(await manager.resumeBackgroundMusic()).toBe(true);
+        held.resolve();
+        await flushMicrotasks();
+        expect(manager.getActualTrackKey()).toBe('BloodMoon');
+        expect(manager._getCurrentMusicVolume()).toBeCloseTo(0.35);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each([true, false])('keeps a chapter audible on bridge reversal (Web Audio=%s)', async (webAudio) => {
+        vi.stubGlobal('document', { getElementById: () => null });
+        vi.stubGlobal('requestAnimationFrame', (fn) => setTimeout(() => fn(performance.now()), 16));
+        vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+        const manager = createManager();
+        const board = { isActive: true, soundManager: manager };
+        manager.musicGainWired = webAudio;
+        manager.setMusicVolume(0.6);
+        manager.audioElement.currentTime = 28;
+        expect(applyOdysseyChapterMusic(board, 'EchoesOfTheSoul')).toBe(true);
+        expect(applyOdysseyChapterMusic(board, 'BloodMoon', { fadeOutMs: 1440 })).toBe(true);
+        await vi.advanceTimersByTimeAsync(1280);
+        // The fake AudioParam records the ramp, without simulating its progress.
+        if (webAudio) manager.musicGainNode.gain.value = 0.0003;
+        expect(manager._getCurrentMusicVolume()).toBeLessThan(0.01);
+        expect(applyOdysseyChapterMusic(board, 'EchoesOfTheSoul')).toBe(true);
+        await vi.advanceTimersByTimeAsync(5000);
+        await manager.trackSwitchPromise;
+        expect(manager.getActualTrackKey()).toBe('EchoesOfTheSoul');
+        expect(manager.audioElement.play).not.toHaveBeenCalled();
+        expect(manager.audioElement.currentTime).toBe(28);
+        expect(manager._getCurrentMusicVolume()).toBeCloseTo(0.6);
         expect(vi.getTimerCount()).toBe(0);
     });
 });
