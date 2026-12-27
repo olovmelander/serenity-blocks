@@ -1144,3 +1144,78 @@ Before either change 2,456/2,600 timed outcomes differed. 93 still
 differed after the lock fix at 20 to 25 Hz. Both resolvers now have
 zero differences, including both callback orders. 237 tests passed.
 Check stall and reset behavior before calling the work complete.
+
+**16:31 CET** Verified 734a4ea and five local code commits, last 223f57f.
+On the unchanged source at f1d0ed9, suite 2C finished in 1,497 seconds.
+1,705 files, 32,801 passed, 3 skipped, 0 failures. File checksums and
+Git comparison passed. The seven mixed-version failures are resolved.
+This result precedes the following clock changes.
+
+- P1 8fc1171, variable automatic locks. game.js, motion-track.js and
+  local-multiplayer-loop.js. Within-frame timing is opt-in. Keep the
+  previous contracts for fixed simulation, online, seeking and old demos.
+  Record lock and fall order and bound by the last successful pose input.
+  Before, 4,763 of 4,800 delay and 2,764 of 4,800 gravity cases drifted
+  against the known schedule. Respectively 4,304 and 2,359 scored wrong.
+  3,177 gravity recordings lost rows. Now zero errors in 12,000 cases of
+  each style, 192,000 locks. `node ../engine/gravity.mjs 120` includes
+  the original 48 trials per level. 2,568/2,568 broad tests with Git
+  metadata in fall4. 242 focused on branch plus typecheck, boundaries
+  and fitness. See variable-lock-clock, demo-motion and local-multiplayer-
+  frame-clamp tests and the preserved demo-frame-end-lock.json.
+- P1 3db246f distinguishes an actual stall from fractional frames around
+  animation in game.js. 246 focused passed, post-clear-clock tests pin
+  ordinary and stalled 20 Hz deals. Repeated all 2,600 auto-clear cases
+  per resolver with no remaining drift.
+- P1 df9935b. Level 30 seed 2135. After sliding right off a ledge,
+  slower displays owed no gravity step, faster displays owed one. This
+  made a later soft drop succeed on only some displays. Retain the same
+  one-step limit used while resting. One-frame case red, two and four
+  frames green before. 214/214 passed after.
+- P2 830a5f3. A one-second stall on a gravity lock recorded zero instead
+  of two fallen rows before locking. Report the steps even when stall
+  clamping bypasses fractional timing. Both ledge and stalled replay
+  cases in variable-lock-clock, 235/235 passed.
+- P1 223f57f. After a perfect clear the same command could be accepted
+  at 60 Hz and rejected at 144. Counting a full display frame before
+  or after settlement left 45 or 75 ms of the same 110 ms freeze with
+  60 due. All four new post-clear-clock tests failed before. Anchor
+  that impact to its deal, leave later impacts alone. 254/254 on branch.
+  All five patches passed staged review and status verification. Final
+  tree matches the tested fall8 file checksums. Focused command was
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/variable-lock-clock.test.js tests/unit/{lock-delay-timing,post-clear-clock,*fixed*lock*,*hit-stop*,*gravity*,demo-replay-clock,gameplay-frame-tail-hardening}.test.js tests/unit/demo-motion.test.js tests/unit/local-multiplayer-frame-clamp.test.js tests/unit/gameplay-event-payloads.test.js`
+  with subsets as above. Scratch runs require a Git index for the
+  event-payload check. One fall7 test failed solely for lack of that
+  index, then all 250 passed with it. No lint regressions.
+
+Additional comparison in `cadence-review/release.mjs`, every third plan
+leaves gravity in charge. Same commands every 500 ms, 20/24/30/60/120/
+144/240/400 Hz, both callback orders and randomized order with uneven
+frames from 30 Hz. Reference is that revision at 60 Hz. From 016d19d
+run `RECORD=1 node ../cadence-review/release.mjs 240 ../releaseTapes`.
+Then use unchanged tapes without RECORD with and without AFTER_FRAME=1,
+summary via count.py. By df9935b, end state
+differences 231 → 0 across 1,152 cases with simulated event delivery
+after microtasks. Synchronous commands injected inside the very same
+JS task still produce six differing boards at level 20 seed 1 at 20/24 Hz
+on both control and candidate. At 79,000 ms the zero-clear promise is
+still busy during a burst of eight commands, exceeding the documented
+buffer for four moves or rotations. Preserve that input contract. Trace
+with `node ../cadence-review/release-trace.mjs 240 ../releaseTapes 20 1 79000`.
+No physical browser timing claim.
+
+For a new sample use `RECORD=1 AFTER_FRAME=1 node ../cadence-review/release.mjs 420 ../release6Tapes`
+from df9935b, and
+`RECORD=1 AFTER_FRAME=1 SEEDS=17,8088,2135,1630,517564,988906,1,22091,413,58,602,549111,14508,98555,21,422,1048575,305,3456,699 LEVELS=6,10,19,30,39,41,75,99 node ../cadence-review/release.mjs 300 ../release7Tapes`
+from 830a5f3. Repeat without RECORD against 016d19d and the candidate.
+End differences 357 → 0 and 844 → 0. Of those 844, 38 persisted until
+223f57f, including seed 22091 level 6 at 38,000 ms and 3456 level 10 at
+113,000 ms. Wide pass on 223f57f matches with and without V2=1 byte
+for byte. Each ran 2,417,904 commands and 457,128 locks. Earlier timing
+can change which piece receives a command versus old releases and when
+a game ends. Compare rates within each version, not absolute run lengths.
+Frozen 223f57f (precise) passed typecheck, boundaries, fitness, raceQ
+and all four recording and playback runs of bridgeAF8 (98 recordings
+each, 696 views, eight validations, 1,520 old and 1,588 new seeks).
+clockAll and mixFinal8 pending. Next profile per-step work on tall
+gravity sequences without changing per-wave commits or callback order.
