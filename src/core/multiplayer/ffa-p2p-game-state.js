@@ -225,8 +225,12 @@ export class FFAGameStateP2P {
         this.startHeartbeatLoop();
         this._offPeerGone = this.network.onPeerGone?.((steamId, reason) => {
             if (this._disposed) return;
-            if (this.isHost) this.removePlayer(steamId, reason);
-            else if (steamId === this.network.hostSteamId) this.hostMigration.onHostGone(reason);
+            if (this.isHost) {
+                // A membership notice confirms a departure that had only been
+                // inferred by a timeout. One failed relay session cannot.
+                if (reason?.startsWith('lobby_')) this.hostMigration.confirmDeparture(steamId);
+                this.removePlayer(steamId, reason);
+            } else if (steamId === this.network.hostSteamId) this.hostMigration.onHostGone(reason);
         }) ?? null;
 
         // Chat UI

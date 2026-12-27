@@ -65,6 +65,8 @@ export class HostMigration {
         this.predecessor = null;
         /** @type {{ id: string, previous: string, round: number, until: number }|null} */
         this.recovery = null;
+        /** @type {{ timer: ReturnType<typeof setTimeout>, publish: () => void }|null} */
+        this.pendingResult = null;
         this.lastReplyAt = -Infinity;
         /** @type {{ id: string, successor: string, round: number, until: number }|null} */
         this.contactReply = null;
@@ -89,6 +91,7 @@ export class HostMigration {
     /** Stop everything this migration runs (the game state is going away). */
     dispose() {
         this.stopMonitoring();
+        this._cancelResult();
         if (this.echoTimer) clearInterval(this.echoTimer);
         this.echoTimer = null;
     }
@@ -378,10 +381,47 @@ export class HostMigration {
      * @param {string} [id]
      */
     _rememberTimeout(previous, id) {
+        this._cancelResult();
         this.recovery = typeof id === 'string' && id.length > 0 && id.length <= 64
             ? {
                 previous, id, round: this.gameState.roundGeneration, until: Date.now() + SUCCESSOR_ECHO_MS,
             } : null;
+    }
+
+    _cancelResult() {
+        if (this.pendingResult) clearTimeout(this.pendingResult.timer);
+        this.pendingResult = null;
+    }
+
+    /** @param {string} steamId */
+    confirmDeparture(steamId) {
+        const { gameState: game, recovery, pendingResult } = this;
+        if (!game.isHost || !recovery || steamId !== recovery.previous) return;
+        this._cancelResult();
+        this.recovery = null;
+        if (!game._disposed && game.gamePhase === 'playing' && game.roundGeneration === recovery.round) {
+            pendingResult?.publish();
+        }
+    }
+
+    /**
+     * A temporary predecessor knockout can decide a match. Publish the first
+     * outcome only after the return check closes. Until then both authorities
+     * must still speak about the same live round to accept a valid answer.
+     * @param {() => void} publish
+     */
+    deferResult(publish) {
+        const { gameState: game, recovery } = this;
+        const now = Date.now();
+        if (!recovery || !game.isHost || game.gamePhase !== 'playing'
+            || game.roundGeneration !== recovery.round || recovery.until < now) return false;
+        if (!this.pendingResult) {
+            const timer = setTimeout(() => {
+                if (this.recovery === recovery) this.confirmDeparture(recovery.previous);
+            }, recovery.until - now + 1);
+            this.pendingResult = { timer, publish };
+        }
+        return true;
     }
 
     /**
@@ -405,7 +445,9 @@ export class HostMigration {
                 id: data.recoveryId,
                 successor: from,
                 round: game.roundGeneration,
-                until: now + 3 * SUCCESSOR_ECHO_EVERY_MS,
+                // A follower can reconnect well after the successor stepped down.
+                // It still checks its own original deadline and ticket before adopting.
+                until: now + SUCCESSOR_ECHO_MS,
             };
             this.repeatContactReply(now);
             return;

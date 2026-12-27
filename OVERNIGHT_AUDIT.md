@@ -1261,3 +1261,19 @@ Historical orb 42 still moves to 45. Seven reproduced with
 command plus `tests/unit/odyssey-state-manager tests/unit/odyssey-v4 tests/unit/odyssey-completion-data`.
 Scoped lint no increase. Next exercise split results, staggered host
 recovery and disconnected seats.
+
+**04:13** Verified `bfbd4c2`. P0 H0 cut for 6.9s after P1's
+seed-1630 perfect clear or a Survivor KO. P1 could commit a win or start
+another round while H0 was alive. A staggered P2 could miss the final proof.
+Six red of seven in `taskset -c 0,2 npx vitest run --maxWorkers=2 tests/unit/online-session-timeout-results.test.js`.
+Capture first winning tick, defer publication only for the existing timeout
+recovery ticket and cancel on verified return or disposal. Keep returning
+proof through that window. Confirmed membership loss ends it early.
+Timeout after a true crash costs up to 9s after promotion and up to six
+additional proofs and roster pulses. No trust or deadline extension.
+Compatibility 12, body 13. 1,133 passed across 83 files using
+`taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js`.
+`taskset -c 2 node_modules/.bin/tsc --noEmit` green, scoped lint unchanged.
+SessionWire multi-client simulation. Long simultaneous partitions past
+ticket expiry can still split. Next test provisional score carryover
+into the next Survivor round, then held seats and live rejoin.

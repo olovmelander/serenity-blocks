@@ -29,7 +29,8 @@
 // Build 8 can forget or repeat a settled attack after the election.
 // Build 9 can choose a holder immediately on the first frame or a handoff.
 // Build 10 cannot receive a missed turn on the next board snapshot.
-export const MATCH_COMPATIBILITY = 11;
+// Build 11 can finish a split match during a reversible host election.
+export const MATCH_COMPATIBILITY = 12;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

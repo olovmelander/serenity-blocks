@@ -291,8 +291,25 @@ export class FragTracker {
    * End the match with a winner
    */
     endMatch(winner) {
-        if (!this.isHost) return;
+        if (!this.isHost || this.gameState.hostMigration?.pendingResult) return;
 
+        // Capture the winning tick even if a timeout election needs to wait
+        // for proof before publishing. Later play cannot change the result.
+        const duration = this._wallNow() - this.gameState.matchStartTime;
+        const result = {
+            winner,
+            duration,
+            isGameOver: this.isFreeForAll() || this.checkIfGameIsOver(winner),
+            finalStats: this.buildFinalStats(duration, winner?.steamId || null),
+            killFeed: this.killFeed.slice(),
+        };
+        if (this.gameState.hostMigration?.deferResult?.(() => this._publishResult(result))) return;
+        this._publishResult(result);
+    }
+
+    _publishResult({
+        winner, duration, isGameOver, finalStats, killFeed,
+    }) {
         this.gameState.gamePhase = 'finished';
         this.gameState.winner = winner;
 
@@ -300,16 +317,8 @@ export class FragTracker {
         console.log(`🏆 WINNER: ${winner?.name || 'Draw'}`);
 
         const config = this.gameState.matchConfig;
-        const duration = this._wallNow() - this.gameState.matchStartTime;
-        // A free-for-all has no rounds: whatever ends it ends the match.
-        const isGameOver = this.isFreeForAll() || this.checkIfGameIsOver(winner);
-
-        // Stop state sync + loop
         this.gameState.stopStateSyncLoop();
         this.gameState.stopGameLoop();
-
-        // Prepare final stats
-        const finalStats = this.buildFinalStats(duration, winner?.steamId || null);
 
         // Carried to every client and stable across results re-delivery and host migration.
         const recordId = `${String(this.gameState.network.matchId)}:${String(this.gameState.network.matchNonce || this.gameState.matchStartTime)}`;
@@ -323,7 +332,7 @@ export class FragTracker {
             finalStats,
             recordId,
             duration,
-            killFeed: this.killFeed,
+            killFeed,
             isGameOver,
         });
 
@@ -344,7 +353,7 @@ export class FragTracker {
                 endCondition: config.endCondition,
                 endConditionValue: config.endConditionValue,
                 duration,
-                killFeed: this.killFeed,
+                killFeed,
                 isGameOver: true,
             });
         } else {
