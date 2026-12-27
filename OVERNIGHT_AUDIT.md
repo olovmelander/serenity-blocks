@@ -2942,3 +2942,12 @@ in play, all 656 final outcomes and 1,390 seek samples matched. Two
 end seeks differed only in the final fractional millisecond after
 `11c56ea` correctly rejected a future nonterminal checkpoint. Next
 use precise recording duration when available. No old data rewritten.
+
+**09:00** Verified `cd90b0f`. P2. For new motion recordings prefer a
+finite live duration that agrees with the rounded display time. Cover
+the last actual command, fall and spawn. Three red fractional cases in
+`taskset -c 0 npx --no-install vitest run --maxWorkers=1 tests/unit/demo-motion.test.js` (1000.25, 1007.5 and 1010.125 ms).
+`taskset -c 0,1 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-loop*,physics-*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js` 312 passed. Scoped ESLint clean.
+`taskset -c 4 node ../scratch/final-replays/jump.mjs 300 1,40,100 17,8088 60,400` all 12 end times now exact, 0/1,390 intermediate
+differences. `(taskset -c 4 node ../scratch/final-replays/seek-boundary.mjs && taskset -c 4 node ../scratch/final-replays/seek-compare.mjs 120 1,9,20,40,50,80,100 17,8088 30,60,144,240,400)` 70/70 precise end seeks.
+Next cross-check network compatibility documentation and final diagnostics.

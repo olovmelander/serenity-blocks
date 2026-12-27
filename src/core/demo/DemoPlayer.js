@@ -902,8 +902,18 @@ export class DemoPlayer {
             ? Math.max(metadataDuration, Math.round(durationFrames * tickMs))
             : Math.round(durationFrames * tickMs);
 
+        // Motion recordings have the live time as well as the rounded display
+        // value. Do not lose part of the last millisecond or add a partial tick.
+        const precise = demoData.metadata?.durationMs;
+        const usePrecise = Number.isFinite(precise) && precise >= 0
+            && Math.round(precise) === metadataDuration;
         const duration = motion
-            ? Math.max(roundedDuration, inputs.at(-1)?.t ?? 0, motion.gravity.at(-1)?.[1] ?? 0)
+            ? Math.max(
+                usePrecise ? precise : roundedDuration,
+                inputs.at(-1)?.t ?? 0,
+                motion.gravity.at(-1)?.[1] ?? 0,
+                motion.spawns.at(-1) ?? 0,
+            )
             : roundedDuration;
 
         const checkpoints = Array.isArray(demoData.checkpoints)

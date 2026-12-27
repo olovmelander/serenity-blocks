@@ -111,6 +111,19 @@ describe('single-player recording across display rates', () => {
         expect(demo.metadata.inputCount).toBe(3);
     });
 
+    it.each([1000.25, 1007.5, 1010.125])('seeks to the recorded end at exactly %s ms', async (end) => {
+        const { demo } = await record();
+        demo.metadata.durationMs = end;
+        demo.metadata.duration = Math.round(end);
+        demo.sim.durationFrames = Math.round(end / demo.sim.tickMs);
+        demo.metadata.durationFrames = demo.sim.durationFrames;
+        const player = playback(demo);
+        expect(player.getDuration()).toBe(end);
+        player.pausePlayback();
+        await player.seek(player.getDuration());
+        expect(player.gameState.simTimeMs).toBe(end);
+    });
+
     it('stores a lone timestamp for a normal fall and expands it without editing the saved file', () => {
         const state = new GameState();
         state.randomGenerator = seededRandom(seed);
