@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
+import { MessageTypes } from '../../src/core/network/message-types.js';
 import { seededRandom } from '../../src/utils/helpers.js';
 import {
     buildSession, disposeSession, installSessionDom,
@@ -31,6 +32,34 @@ afterEach(() => {
 const advance = (ms) => advanceFrames(vi, session.wire, ms);
 
 describe('late inputs near a gravity lock', () => {
+    it.each([[128, 3], [144, 4]])('keeps a move and drop at +%i ms on the intended piece', async (offset, x) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 7 }, 1);
+        const seat = host.players.get('P1');
+        const boards = [seat.gameState, peer.getLocalPlayer().gameState];
+        await advance(offset);
+        for (const board of boards) {
+            expect(board).toMatchObject({ piecesPlaced: 1, currentPiece: { type: 'O', x: 4 } });
+        }
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: 96, maxDelayMs: 96 });
+        const send = vi.spyOn(peer.network, 'sendP2PMessage');
+        peer.sendInput('move', { direction: -1 });
+        peer.sendInput('drop', { type: 'hard' });
+        await advance(320);
+        const batches = send.mock.calls.filter(([, type]) => type === MessageTypes.GAME_INPUT_BATCH);
+        expect(batches.map(([, , data]) => data.inputs.map((i) => [i.seq, i.type, i.data.placement])))
+            .toEqual([[[1, 'move', 1], [2, 'drop', 1]]]);
+        expect(seat.lastInputSeq).toBe(2);
+        for (const board of boards) {
+            expect(board).toMatchObject({ piecesPlaced: 2, currentPiece: { type: 'Z', x: 4 } });
+            expect(board.lockedPieces).toHaveLength(1);
+        }
+        // At +144 ms even immediate delivery to the transport misses the lock.
+        expect(seat.gameState.lockedPieces[0].x).toBe(x);
+        expect(peer.getLocalPlayer().gameState.lockedPieces[0].x).toBe(3);
+    });
+
     it.each([0, 96])('one hard drop locks exactly one piece at %i ms delay', async (delay) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer] } = session;

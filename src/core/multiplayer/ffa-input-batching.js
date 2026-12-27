@@ -577,6 +577,31 @@ export function resetFfaInputEpoch(game) {
     });
 }
 
+/**
+ * Keep synchronous taps in one ordered batch without waiting another
+ * render frame. A manual flush, new round or handoff retires this work.
+ * The fixed clock and resync barrier manage their own flush boundaries.
+ */
+export function scheduleFfaInputFlush(game, first) {
+    const { unifiedLoop: loop, network } = game;
+    if (!loop?.isRunning || game._fixedTickEnabled || game.pendingInputs[0] !== first
+        || !network?.sendP2PMessage) return;
+    const { runGeneration } = loop;
+    const { roundGeneration, migrationEpoch } = game;
+    const { hostSteamId, matchNonce } = network;
+    queueMicrotask(() => {
+        if (game._disposed || game.isHost || game.isSpectator || game.gamePhase !== 'playing'
+            || game._fixedTickEnabled || game.resyncInputFrozen || game._ffaInputRecoveryStaged
+            || game.pendingInboundResyncApply || game._pendingRoundStart
+            || game.pendingInputs?.[0] !== first || game.unifiedLoop !== loop
+            || !loop.isRunning || loop.runGeneration !== runGeneration
+            || game.roundGeneration !== roundGeneration || game.migrationEpoch !== migrationEpoch
+            || game.network !== network || network.hostSteamId !== hostSteamId
+            || network.matchNonce !== matchNonce) return;
+        game.flushInputBatch();
+    });
+}
+
 /** Flush ordered peer inputs without exceeding the host's validation cap. */
 export function flushFfaInputBatches(game) {
     if (!Array.isArray(game?.pendingInputs) || game.pendingInputs.length === 0) return 0;

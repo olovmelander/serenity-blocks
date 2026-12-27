@@ -60,7 +60,7 @@ import { runFfaFixedTicks } from './ffa-fixed-tick-runner.js';
 import { drainFfaBufferedInputs, resolveFfaBufferedInputTick } from './ffa-input-scheduling.js';
 import {
     acknowledgeFfaInput, deferFfaPlacementInput, drainFfaPlacementInputs, flushFfaInputBatches, processFfaInputBatch,
-    resetFfaInputEpoch, resetFfaInputTransport,
+    resetFfaInputEpoch, resetFfaInputTransport, scheduleFfaInputFlush,
 } from './ffa-input-batching.js';
 import {
     disposeResyncState,
@@ -1575,6 +1575,7 @@ export class FFAGameStateP2P {
             }
 
             this._applyLocalPrediction(inputType, data);
+            scheduleFfaInputFlush(this, queuedInput);
         }
         return true;
     }

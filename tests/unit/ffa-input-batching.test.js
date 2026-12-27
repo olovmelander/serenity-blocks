@@ -15,6 +15,7 @@ import {
     processFfaInputBatch,
     resetFfaInputEpoch,
     retireFfaInputProducer,
+    scheduleFfaInputFlush,
     stageFfaInputRecovery,
     validateFfaFixedInputGroup,
 } from '../../src/core/multiplayer/ffa-input-batching.js';
@@ -50,6 +51,50 @@ function createGame(count) {
 }
 
 describe('FFA peer input batching', () => {
+    it.each([
+        ['a manual drain', (game) => flushFfaInputBatches(game)],
+        ['queue replacement', (game) => { game.pendingInputs = [{ ...game.pendingInputs[0] }]; }],
+        ['another round', (game) => { game.roundGeneration += 1; }],
+        ['migration', (game) => { game.migrationEpoch = 5; }],
+        ['another host', (game) => { game.network.hostSteamId = 'NEW'; }],
+        ['a different match', (game) => { game.network.matchNonce = 'next'; }],
+        ['loop restart', (game) => { game.unifiedLoop.runGeneration += 1; }],
+        ['loop stop', (game) => { game.unifiedLoop.isRunning = false; }],
+        ['host promotion', (game) => { game.isHost = true; }],
+        ['spectating', (game) => { game.isSpectator = true; }],
+        ['results', (game) => { game.gamePhase = 'finished'; }],
+        ['resync', (game) => { game.resyncInputFrozen = true; }],
+        ['a pending apply', (game) => { game.pendingInboundResyncApply = {}; }],
+        ['a pending restart', (game) => { game._pendingRoundStart = true; }],
+        ['recovery', (game) => { game._ffaInputRecoveryStaged = true; }],
+        ['disposal', (game) => { game._disposed = true; }],
+    ])('cancels the early flush after %s', async (_, interrupt) => {
+        const game = {
+            ...createGame(1),
+            gamePhase: 'playing',
+            unifiedLoop: { isRunning: true, runGeneration: 1 },
+            flushInputBatch: vi.fn(),
+        };
+        scheduleFfaInputFlush(game, game.pendingInputs[0]);
+        interrupt(game);
+        await Promise.resolve();
+        expect(game.flushInputBatch).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('sends one batch between frames only on the variable clock (fixed %s)', async (fixed) => {
+        const game = {
+            ...createGame(2),
+            gamePhase: 'playing',
+            _fixedTickEnabled: fixed,
+            unifiedLoop: { isRunning: true, runGeneration: 1 },
+            flushInputBatch: vi.fn(),
+        };
+        for (const input of game.pendingInputs) scheduleFfaInputFlush(game, input);
+        expect(game.flushInputBatch).not.toHaveBeenCalled();
+        await Promise.resolve();
+        expect(game.flushInputBatch).toHaveBeenCalledTimes(fixed ? 0 : 1);
+    });
+
     it('rejects input from identities outside the authoritative player roster', () => {
         const host = {
             isHost: true,
