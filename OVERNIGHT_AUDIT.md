@@ -1326,3 +1326,15 @@ the prediction to the host's frame before comparing the next input. All
 seven relaunch tests pass with 04:20's command and all 1,150 with 04:13's
 wider command. Typecheck, boundaries green, lint unchanged. Next repair
 lost results and round starts, including nonce changes during a rematch.
+
+**04:26** Verified `1976ff2`. P0 losing GAME_MATCH_END left P2
+playing indefinitely. W2 could also miss a Survivor win becoming final.
+Piggyback round and outcome receipts on the normal ping. Replay the
+same result and record ID to that peer only (2s rate limit). Two red
+in `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/online-session-round-delivery.test.js`. Verified one original send per player,
+one extra send to P2, none after receipt or to P1. Corrected initial
+test assumption of a single broadcast packet. 1,152 passed with the
+04:13 wider command. New files lint clean, scoped lint no increase,
+typecheck and boundaries green. Match compatibility 13 covers both
+receipts and relaunch floor. Next handle missed starts without admitting
+old-session play or letting duplicate notifications reset the board.

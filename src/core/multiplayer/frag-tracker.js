@@ -348,8 +348,9 @@ export class FragTracker {
 
         // Carried to every client and stable across results re-delivery and host migration.
         const recordId = `${String(this.gameState.network.matchId)}:${String(this.gameState.network.matchNonce || this.gameState.matchStartTime)}`;
-        // Broadcast match end
-        this.gameState.network.broadcastToAll(MessageTypes.GAME_MATCH_END, {
+        // Retain this exact outcome until the next round. A receipt can
+        // trigger redelivery without recomputing the winner or record ID.
+        this.gameState.lastMatchResults = {
             roundGeneration: this.gameState.roundGeneration,
             winner: winner?.steamId || null,
             winnerName: winner?.name || 'Draw',
@@ -360,7 +361,8 @@ export class FragTracker {
             duration,
             killFeed,
             isGameOver,
-        });
+        };
+        this.gameState.network.broadcastToAll(MessageTypes.GAME_MATCH_END, this.gameState.lastMatchResults);
 
         console.log('📊 Final Standings:');
         finalStats.forEach((stats) => {

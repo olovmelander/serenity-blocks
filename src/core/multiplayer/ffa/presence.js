@@ -5,6 +5,7 @@ import { MessageTypes } from '../../network/message-types.js';
 import { peerColor } from '../../network/peer-text.js';
 import { MAX_LOBBY_PLAYERS } from './host-match-config.js';
 import { cancelFfaRoundRestart } from '../ffa-round-policy.js';
+import { checkRoundReceipt, roundReceipt } from './round-delivery.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
 /**
@@ -93,7 +94,7 @@ export function pulseFfaSession(game, now) {
         game.hostMigration?.repeatContactReply?.(now);
         noteSilentPeers(game, now);
     } else if (network.hostSteamId && network.sessionProtocolVersion) {
-        network.sendUnreliable?.(network.hostSteamId, MessageTypes.NET_PING, { sentAt: now });
+        network.sendUnreliable?.(network.hostSteamId, MessageTypes.NET_PING, { sentAt: now, ...roundReceipt(game) });
     }
 }
 
@@ -107,6 +108,7 @@ export function answerPing(game, msg) {
     const sentAt = msg?.data?.sentAt;
     if (!game.isHost || game._disposed || !msg.from || !Number.isFinite(sentAt)) return;
     game.network.sendUnreliable?.(msg.from, MessageTypes.NET_PONG, { sentAt });
+    checkRoundReceipt(game, msg.from, msg.data);
 }
 
 /**
