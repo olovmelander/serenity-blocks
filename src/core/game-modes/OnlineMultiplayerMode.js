@@ -2260,6 +2260,13 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // previous snapshot over the winning move during the victory beat.
         this._latestSnapshotPlayers = null;
         this._pendingRenderDetail = null;
+        // A knock-out can arrive while the deciding frame awaits confirmation.
+        // Only explicit liveness overrides it, even without the optional boards.
+        for (const seat of finalStats) {
+            if (seat.isAlive !== true || seat.awaitingSpawn) continue;
+            if (seat.steamId === this.steamNetworking?.steamId) this._reconcileDeathOverlay(true);
+            else this.opponentWatchManager?.reviveOpponent?.(seat.steamId);
+        }
         const frame = resultBoardFrame(this.ffaGameState, finalStats);
         if (frame) {
             this.snapshotInterpolator.reset();

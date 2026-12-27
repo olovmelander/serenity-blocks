@@ -286,6 +286,35 @@ describe('online versus: the round\'s last word', () => {
         { steamId: 'P2', name: 'Mika', frags: 1, score: 400, lines: 2, isAlive: false },
     ];
 
+    it('undoes only knock-outs contradicted by the confirmed standings', () => {
+        const mode = makeMode();
+        const watcher = makeWatcher(['P2', 'P3', 'P4']);
+        mode.opponentWatchManager = watcher;
+        for (const id of watcher.playerBoards.keys()) watcher.knockOutOpponent(id, null);
+        mode._showFinalStandings([
+            { steamId: 'P2', isAlive: true }, { steamId: 'P3', isAlive: false }, { steamId: 'P4' },
+        ]);
+        expect(watcher.playerBoards.get('P2').element.classList.contains('dead')).toBe(false);
+        expect([...watcher._knockedOut.keys()]).toEqual(['P3', 'P4']);
+        expect(watcher._clearOpponentDeathState).toHaveBeenCalledOnce();
+    });
+
+    it('cancels a late Out card even when the optional final board is missing', () => {
+        const mode = makeMode();
+        const board = makeBoard('LOCAL').element;
+        board.querySelector = () => null;
+        vi.stubGlobal('document', { getElementById: () => board });
+        mode._deathShown = true;
+        const showCard = vi.fn();
+        mode._deathOverlayTimer = setTimeout(showCard, 600);
+        mode._showFinalStandings([{ steamId: 'LOCAL' }]);
+        expect(mode._deathShown).toBe(true);
+        mode._showFinalStandings(finalStats);
+        vi.advanceTimersByTime(1100);
+        expect(showCard).not.toHaveBeenCalled();
+        expect(mode._deathShown).toBe(false);
+    });
+
     it('puts the round\'s final standings on the rail, the bar and your plate', () => {
         const mode = makeMode();
         mode._onRoundOver({ winner: { steamId: 'LOCAL', name: 'Me' }, finalStats });
