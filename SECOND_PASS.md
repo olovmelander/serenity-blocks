@@ -2025,3 +2025,72 @@ Next validate seatGroup, raceSeats on frozen localTotals (777bf1c),
 repeat the production comparison, then run the ordinary score panel
 geometry sweep and three-client observer timing. Input after respawn is
 under separate scratch review. No work in progress in Git.
+
+**19:02 CET** — 1415374 and the four local commits below verified.
+Clean after a10ce08. Three real pages passed all 18 local mock
+observations in staticI (8 matches) with 62 drops, 11 duplicates and
+37 reordered packets. Page errors 0. On 777bf1c, `python3 observe-delays.py staticI`
+shows 9 host / 9 peer / 18 observer samples with receipt-to-paint
+console medians 4 / 2 / 1 ms, maxima 12 / 26 / 20 ms. End-to-end view
+check median 0.8 s. Additional runs pending. This uses BroadcastChannel
+and impaired mock Steam, not a live session. raceSeats passed 17 shifts,
+20 partitions, 84 V2 migrated outcomes and 17 regressions. seatGroup
+1,498/1,498 passed in 87 files.
+
+- 84aed69 P1. A fixed FFA knockout kept the keyboard's exclusive claim
+  across respawn. A gamepad could revive the seat but could not move it.
+  Clear the old holds, latches' effects and claim for just that seat in
+  local-ffa-respawn, local-multiplayer-fixed-tick, local-multiplayer-loop
+  and controls. Four shared-key cases and one two-direction handoff went
+  red then green. 499/499 passed, real controllers simulated at the input
+  boundary. `taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*fixed-input*,*local-multiplayer*,local-*,*keyboard*,*gamepad*,*game-input*,*input-controller*,*controls*}.test.js tests/unit/*showcase-input*.test.js`
+- LocalMultiplayerMode.js P1. 6bdfc6a scopes setup failure, rollback and
+  cover dismissal to their original start. All three new tests failed
+  before, 210/210 green including normal rollback. 6ddba0e fixes boards
+  stuck paused after a pause on the draw screen followed by Play Again
+  (1 red, 218 green). a10ce08 recovers if the new loop fails to start,
+  by reusing the guarded rollback without rebuilding boards on success.
+  Injected a throwing second loop. Previously still running with no loop,
+  now returns to setup with a reason. 219/219 passed. Commands in order,
+  from `taskset -c 0 node_modules/.bin/vitest run --no-cache --maxWorkers=1`,
+  use `tests/unit/{local-multiplayer-*,local-ffa-respawn,local-match-end-overlay,*cinematic-loading*}.test.js` then
+  `tests/unit/{local-multiplayer-*,local-ffa-respawn,local-match-end-overlay,phaser-core-presentation}.test.js` (last run CPU 3).
+  Fitness and scoped ESLint comparisons passed on all four commits.
+  Typecheck passed after 84aed69 and 6bdfc6a.
+
+### Production frame comparison
+
+Disposable Chromium 156.0.8078.79 on Xvfb, ANGLE Vulkan SwiftShader.
+Vite preview of launchRef (9950a30) and activeReady (18:41 notes).
+High, 640×360 DPR 1 scale 1, 400×800 board, 60 FPS cap, isolated Phaser
+with background suspended. Same keyboard schedule and seed 20261227.
+`WARM=10 REVERSE=1 CPUS=0,4 bash game-browser/pairs.sh prodTwo launchRef activeReady`
+then `WARM=10 CPUS=0,4 bash game-browser/pairs.sh prodThree launchRef activeReady`.
+`cd game-browser/browser && python3 compare.py prodTwo prodThree`.
+Four runs each, 48 s measured per run. All 144 inputs observed, same
+piece and action sequence throughout, wall-clock gravity timing varied.
+All reported ranges overlap. No meaningful speed change established.
+
+| Median of runs | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| FPS | 57.089 | 57.492 | +0.71% |
+| Slowest 1% / 0.1% mean interval as FPS | 11.779 / 5.588 | 12.583 / 6.126 | +6.83% / +9.62% |
+| Frame ms p50 / p95 / p99 | 16.7 / 20.05 / 43.95 | 16.7 / 19.30 / 44.75 | 0 / −3.74% / +1.82% |
+| Frames above 33.34 / 50 / 100 ms | 38 / 23.5 / 6.5 | 32.5 / 23 / 8 | −14.47% / −2.13% / +23.08% |
+| Key to rendered update p50 / p95 ms | 11.075 / 56.25 | 9.575 / 55.35 | −13.54% / −1.60% |
+| Board JS p50 / p95 ms | 0.3 / 1.4 | 0.3 / 1.5 | 0 / +7.14% |
+| CDP task duration ms | 6599 | 6731 | +2.01% |
+| Draw calls / frame | 1.123 | 1.124 | +0.08% |
+| Heap delta / end process PSS MiB | 2.013 / 576 | 1.942 / 582 | −3.54% / +1.04% |
+| Menu / selection to active ms | 6522 / 8597 | 6209 / 8792 | −4.78% / +2.26% |
+
+No GPU timer. Background work pinned to other CPUs on a shared VM.
+Worst individual frame 369 ms. No desktop FPS inference.
+
+Next P0 Odyssey. Reproduced a cached level 1 overwriting level 2 and
+43,750 points if deactivated before load. Disposable localStorage in
+odyssey-mode-level-entry, three red checks. A separate real visit writes
+twice. Scratch fixes and regressions in progress. Cursor cleanup three
+red then green in isolation. Ledger baseline clips at eight of 18 sizes
+including long scores. One production trace and compact CSS trial queued.
+Keep 21:01:28 for the final hour.
