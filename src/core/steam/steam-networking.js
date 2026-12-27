@@ -9,6 +9,7 @@
 
 import { sessionTimeMs } from '../network/session-time.js';
 import { SteamConfig } from './config.js';
+import { decodeBytes, encodeBytes } from './byte-base64.js';
 import { readFlag } from '../flags.js';
 import { LOBBY_TYPE_KEY, createdLobbyType } from '../multiplayer/lobby-type.js';
 import { getBinaryEncoder, getBinaryDecoder } from '../network/binary-encoding.js';
@@ -1074,35 +1075,14 @@ export class SteamNetworking {
         });
     }
 
-    /**
-     * Convert ArrayBuffer to base64 string.
-     *
-     * P0-6 (review §2.4): the old loop appended one char per byte, growing the
-     * intermediate string O(n) times per broadcast inside the frame callback.
-     * Build it in 32 KB chunks via `String.fromCharCode.apply` instead — the
-     * chunk bound keeps the apply arg count under the engine's call-stack cap.
-     * Byte-identical output to the per-byte version.
-     */
+    /** @param {ArrayBuffer} buffer */
     _arrayBufferToBase64(buffer) {
-        const bytes = new Uint8Array(buffer);
-        const CHUNK = 0x8000; // 32 KB — bounded arg count for fromCharCode.apply
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += CHUNK) {
-            binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-        }
-        return btoa(binary);
+        return encodeBytes(new Uint8Array(buffer));
     }
 
-    /**
-     * Convert base64 string to ArrayBuffer
-     */
+    /** @param {string} base64 */
     _base64ToArrayBuffer(base64) {
-        const binary = atob(base64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) {
-            bytes[i] = binary.charCodeAt(i);
-        }
-        return bytes.buffer;
+        return decodeBytes(base64).buffer;
     }
 
     /**

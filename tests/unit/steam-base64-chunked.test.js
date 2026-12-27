@@ -7,12 +7,15 @@
  * chunked version must produce BYTE-IDENTICAL output to the naive per-byte reference across
  * empty, sub-chunk, exact-chunk-boundary, and multi-chunk sizes.
  */
-import { describe, it, expect } from 'vitest';
+import {
+    afterEach, describe, it, expect, vi,
+} from 'vitest';
 import { SteamNetworking } from '../../src/core/steam/steam-networking.js';
 
 // The encoder uses no instance state — invoke the prototype method against a bare object so we
 // don't run the (side-effectful) constructor.
 const encode = (buffer) => SteamNetworking.prototype._arrayBufferToBase64.call(null, buffer);
+const decode = (text) => SteamNetworking.prototype._base64ToArrayBuffer.call(null, text);
 
 /** The original one-char-per-byte implementation, kept here as the equivalence oracle. */
 function naiveBase64(buffer) {
@@ -27,6 +30,45 @@ function buildBytes(n) {
     for (let i = 0; i < n; i++) bytes[i] = (i * 31 + 7) & 0xff; // deterministic spread across 0..255
     return bytes.buffer;
 }
+
+describe('Steam snapshot byte conversion', () => {
+    function installByteMethods(write, read) {
+        class TestBytes extends Uint8Array {}
+        TestBytes.prototype.toBase64 = write;
+        TestBytes.fromBase64 = read;
+        vi.stubGlobal('Uint8Array', TestBytes);
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('uses the native typed array methods for both directions when available', () => {
+        const buffer = buildBytes(1025);
+        const expected = naiveBase64(buffer);
+        const write = vi.fn(function writeBytes() {
+            return Buffer.from(this).toString('base64');
+        });
+        const read = vi.fn((text) => new Uint8Array(Buffer.from(text, 'base64')));
+        installByteMethods(write, read);
+        expect(encode(buffer)).toBe(expected);
+        expect(decode(expected)).toEqual(buffer);
+        expect(write).toHaveBeenCalledExactlyOnceWith();
+        expect(read).toHaveBeenCalledExactlyOnceWith(expected);
+    });
+
+    it('round-trips the padded wire text and rejects corrupt data in older browsers', () => {
+        installByteMethods();
+        for (const n of [0, 1, 2, 3, 32767, 32768, 32769, 65536]) {
+            const buffer = buildBytes(n);
+            const text = encode(buffer);
+            expect(text).toBe(naiveBase64(buffer));
+            const result = decode(text);
+            expect(result).toBeInstanceOf(ArrayBuffer);
+            expect(result.byteLength).toBe(n);
+            expect(Buffer.from(result).equals(Buffer.from(buffer))).toBe(true);
+        }
+        expect(() => decode('!invalid!')).toThrow();
+    });
+});
 
 describe('_arrayBufferToBase64 chunked encoding (P0-6 §2.4)', () => {
     // 0x8000 is the chunk size; test the boundaries around it plus a large multi-chunk buffer.

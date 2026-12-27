@@ -1,3 +1,5 @@
+import { decodeBytes, encodeBytes } from './byte-base64.js';
+
 // Recovery slots are disjoint across devices. A legacy client cannot replace them by
 // uploading its old shared snapshot. Read back the new slot before the old one is reused.
 const PREFIX = 'records_v1_';
@@ -11,23 +13,6 @@ async function encodePayload(text) {
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
     const payload = encodeBytes(bytes);
     return payload.length < text.length ? { encoding: 'gzip', payload } : { payload: text };
-}
-// The stored wire text stays standard padded base64. Older runtimes can
-// fill a single typed array directly instead of collecting an iterable of
-// millions of one-character strings during each recovery verification.
-function encodeBytes(bytes) {
-    if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    return btoa(binary);
-}
-
-function decodeBytes(text) {
-    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(text);
-    const binary = atob(text);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return bytes;
 }
 
 async function decodePayload(envelope) {
