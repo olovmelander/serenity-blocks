@@ -2389,6 +2389,7 @@ class SerenityBlocks {
                     // Activate the mode (if not already active)
                     this.startPostMenuRenderer();
                     await this.gameModeManager.activateMode(selectedMode);
+                    if (!this.gameModeManager.isModeActive(selectedMode)) return;
 
                     // Start the game
                     await this.gameModeManager.startCurrentMode();
@@ -2670,7 +2671,14 @@ class SerenityBlocks {
         ]);
 
         const startGameWithModeHandler = async (e) => {
+            const selection = this.gameModeManager.beginSelection();
             let releaseLoadingSurface = () => {};
+            let cover;
+            const retireCover = () => {
+                if (cover && document.getElementById('cinematic-loading-overlay') === cover) {
+                    dismissCinematicLoadingOverlay({ fadeOutMs: 0, minVisibleMs: 0, releaseInput: true });
+                }
+            };
             try {
                 const { mode } = e.detail;
                 console.log('[Main] Starting game with mode from card selection:', mode);
@@ -2692,11 +2700,11 @@ class SerenityBlocks {
                     // Odyssey owns its cover, but builds it only after its chunk has loaded and
                     // its audio has settled: cover the menu now, and it adopts this one.
                     showCinematicLoadingOverlay('ODYSSEY');
-                    await waitForCinematicLoadingOverlayPresented();
                 }
-
-                // Music fade-out is handled by performTrackSwitch when the
-                // theme-linked track change triggers — no separate fade needed here.
+                if (overlayShown || mode === GAME_MODES.ODYSSEY) {
+                    cover = document.getElementById('cinematic-loading-overlay');
+                    selection.signal.addEventListener('abort', retireCover, { once: true });
+                }
 
                 // While the overlay covers the screen, a theme started or resumed below creates
                 // its render pipelines async, so the overlay keeps animating through a cold
@@ -2706,7 +2714,8 @@ class SerenityBlocks {
                     : () => {};
 
                 // Paint and promote the cover before scene/board creation can block JS.
-                if (overlayShown) await waitForCinematicLoadingOverlayPresented();
+                if (overlayShown || mode === GAME_MODES.ODYSSEY) await waitForCinematicLoadingOverlayPresented();
+                if (!selection.isCurrent()) return;
                 // The cover's progress line follows this entry's milestones (never back).
                 const progress = (step) => { if (overlayShown) setCinematicLoadingProgress(step); };
 
@@ -2719,9 +2728,11 @@ class SerenityBlocks {
                 const tm = this.themeManager;
                 if (overlayShown) {
                     await this._withStartupBudget(tm?.preloadAsyncRenderPipelines?.(), 2000, 'mode pipeline preload');
+                    if (!selection.isCurrent()) return;
                 }
                 if (tm?.switchDrainPromise) {
                     await this._withStartupBudget(tm.switchDrainPromise, 3000, 'theme switch drain');
+                    if (!selection.isCurrent()) return;
                 }
                 progress('prepared');
                 const pendingThemeWarm = tm?.pendingThemeInstance?.hasStarted === true;
@@ -2733,12 +2744,15 @@ class SerenityBlocks {
                 if (overlayShown) setCinematicLoadingOverlayBuilding(coldEntry);
 
                 // Activate the mode (sets up UI/DOM elements)
-                await this.gameModeManager.activateMode(mode);
+                await this.gameModeManager.activateMode(mode, selection);
+                if (!selection.isCurrent()) return;
                 progress('activated');
 
                 // Start the game (includes theme resume)
                 await this.gameModeManager.startCurrentMode();
+                if (!selection.isCurrent()) return;
                 await focusThemeCollectionTarget(this, e.detail);
+                if (!selection.isCurrent()) return;
                 progress('started');
                 if (overlayShown) setCinematicLoadingOverlayBuilding(false);
 
@@ -2747,6 +2761,7 @@ class SerenityBlocks {
                     const themeReady = await this.themeManager.waitForThemeReady(
                         asyncFirstEntry && !pendingThemeWarm ? 6000 : 3000,
                     );
+                    if (!selection.isCurrent()) return;
                     console.log('[Main] Theme ready:', themeReady);
                     progress('themeReady');
                     // Lift the overlay onto a complete frame, not objects popping in: first the
@@ -2761,9 +2776,11 @@ class SerenityBlocks {
                         () => this.themeManager?.activeTheme || null,
                         { maxWaitMs: 7500 },
                     );
+                    if (!selection.isCurrent()) return;
                     progress('contentLoaded');
                     const settleBudgetMs = Math.max(1500, 9000 - (performance.now() - settleT0));
                     const settled = await this.themeManager.whenLoadingSurfacePipelinesSettled?.(settleBudgetMs);
+                    if (!selection.isCurrent()) return;
                     progress('settled');
                     performanceMonitor.recordEvent('mode_entry_pipelines_settle', {
                         mode,
@@ -2782,6 +2799,7 @@ class SerenityBlocks {
                         reason: 'card-start',
                         force: true,
                     });
+                    if (!selection.isCurrent()) return;
                 }
 
                 // --- Phase 5: Dismiss cinematic overlay + dismiss intro ---
@@ -2820,11 +2838,14 @@ class SerenityBlocks {
                     introAnimation.dismiss();
                 }
             } catch (error) {
+                if (!selection.isCurrent()) return;
                 console.error('[Main] Failed to start game from card selection:', error);
-                releaseLoadingSurface();
                 dismissCinematicLoadingOverlay(300);
                 this.modalManager.show('start');
                 window.dispatchEvent(new CustomEvent('serenity:toast', { detail: { type: 'error', message: `The game could not start. ${error.message}` } }));
+            } finally {
+                selection.signal.removeEventListener('abort', retireCover);
+                releaseLoadingSurface();
             }
         };
         window.addEventListener('startGameWithMode', startGameWithModeHandler);
@@ -2872,10 +2893,6 @@ class SerenityBlocks {
         window.addEventListener('modalShown', boardModalShownHandler);
         window.addEventListener('modalHidden', boardModalHiddenHandler);
         window.addEventListener('serenityHubVisibilityChange', boardHubVisibilityHandler);
-
-        // REMOVED: "Press any key" auto-start mechanism
-        // Now using explicit "START GAME" button for better UX
-        // No game modes start automatically - user must explicitly click start button
 
         this.cleanupHandlers.push(() => {
             unsubscribeThemeChanged();
@@ -3046,6 +3063,7 @@ class SerenityBlocks {
                 try {
                     console.log(`[Main] Activating new mode: ${targetMode}`);
                     await this.gameModeManager.activateMode(targetMode);
+                    if (!this.gameModeManager.isModeActive(targetMode)) return;
 
                     // Update UI to reflect the new mode
                     this.gameModeUI.setModeFromSettings(mode);
@@ -3063,6 +3081,7 @@ class SerenityBlocks {
                     if (isGameActive) {
                         console.log(`[Main] Auto-starting new mode: ${targetMode}`);
                         await this.gameModeManager.startCurrentMode();
+                        if (!this.gameModeManager.isModeActive(targetMode)) return;
                         this.modalManager.hideAll();
 
                         // Show a brief notification (if the mode has this feature)
@@ -3999,6 +4018,7 @@ class SerenityBlocks {
             // Activate and start the selected mode
             this.startPostMenuRenderer();
             await this.gameModeManager.activateMode(currentMode);
+            if (!this.gameModeManager.isModeActive(currentMode)) return;
             await this.gameModeManager.startCurrentMode();
             if (this.soundManager?.ensureTrackPlaybackSynced) {
                 await this.soundManager.ensureTrackPlaybackSynced({
@@ -4079,6 +4099,7 @@ class SerenityBlocks {
         }
 
         await this.gameModeManager.activateMode('single');
+        if (!this.gameModeManager.isModeActive('single')) return;
         await this.gameModeManager.startCurrentMode({ demo });
     }
 
@@ -4108,7 +4129,7 @@ class SerenityBlocks {
         console.log('[Main] Returning to main menu');
 
         try {
-            // Stop and deactivate current game mode if active
+            this.gameModeManager.cancelSelection();
             const currentMode = this.gameModeManager.getCurrentMode();
             if (currentMode) {
                 console.log('[Main] Deactivating current mode:', currentMode.getModeId());
@@ -4138,10 +4159,6 @@ class SerenityBlocks {
             }
 
             // Show intro animation background
-            // Use the top-level import 'introAnimation' instead of dynamic import if possible,
-            // or stick to dynamic if main.js structure requires it.
-            // Step 448 shows 'import { introAnimation } from ./ui/intro-animation.js' at line 80.
-            // So we can use it directly.
             if (introAnimation) {
                 await introAnimation.showBackgroundOnly(this.soundManager);
                 await introAnimation.waitForMenuBgReady?.(1500);

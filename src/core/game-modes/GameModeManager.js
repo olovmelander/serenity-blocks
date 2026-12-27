@@ -219,9 +219,21 @@ export class GameModeManager {
 
     /** A card can start preparing its loading surface before the mode is imported. */
     beginSelection() {
-        const selection = { isCurrent: () => this.selection === selection };
+        this.cancelSelection();
+        const controller = new AbortController();
+        const selection = {
+            isCurrent: () => this.selection === selection,
+            signal: controller.signal,
+            cancel: () => controller.abort(),
+        };
         this.selection = selection;
         return selection;
+    }
+
+    cancelSelection() {
+        const previous = this.selection;
+        this.selection = null;
+        previous?.cancel();
     }
 
     /**
@@ -441,7 +453,7 @@ export class GameModeManager {
      * @returns {Promise<void>}
      */
     async deactivateCurrentMode() {
-        this.selection = null;
+        this.cancelSelection();
         if (!this.currentMode) {
             console.warn('[GameModeManager] No mode to deactivate');
             return;
@@ -572,7 +584,7 @@ export class GameModeManager {
      */
     async cleanup() {
         console.log('[GameModeManager] Cleaning up...');
-        this.selection = null;
+        this.cancelSelection();
 
         // Deactivate current mode
         if (this.currentMode) {
