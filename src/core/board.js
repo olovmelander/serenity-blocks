@@ -103,7 +103,9 @@ export function rebuildBoardGridFromPieces(pieces, targetGrid = createBoardGrid(
     clearBoardGrid(targetGrid);
 
     for (const piece of pieces) {
-        const pieceId = piece.pieceId || piece.shapeKey;
+        // Zero is a valid ID in restored grids. Falling back to the shape
+        // key would fuse unrelated fragments during the next cascade.
+        const pieceId = piece.pieceId ?? piece.shapeKey;
         const color = piece.color || piece.shapeKey;
         const type = piece.type || piece.shapeKey; // Store piece type for themed rendering
 
@@ -117,7 +119,10 @@ export function rebuildBoardGridFromPieces(pieces, targetGrid = createBoardGrid(
                     if (boardY >= 0 && boardY < targetGrid.length && boardX >= 0 && boardX < COLS) {
                         // Defensive check: ensure row exists
                         if (!targetGrid[boardY]) {
-                            console.warn(`[Board] Row ${boardY} is undefined in targetGrid (length=${targetGrid.length}). Creating row.`);
+                            console.warn(
+                                `[Board] Row ${boardY} is undefined in targetGrid`
+                                + ` (length=${targetGrid.length}). Creating row.`,
+                            );
                             targetGrid[boardY] = Array(COLS).fill(null);
                         }
                         targetGrid[boardY][boardX] = gridCell(piece, pieceId, color, type);
@@ -138,7 +143,7 @@ export function rebuildBoardGridFromPieces(pieces, targetGrid = createBoardGrid(
 export function removePieceFromGrid(piece, targetGrid) {
     if (!piece || !targetGrid) return;
 
-    const pieceId = piece.pieceId || piece.shapeKey;
+    const pieceId = piece.pieceId ?? piece.shapeKey;
 
     piece.shape.forEach((row, y) => {
         row.forEach((cell, x) => {
@@ -165,7 +170,7 @@ export function removePieceFromGrid(piece, targetGrid) {
 export function addPieceToGrid(piece, targetGrid) {
     if (!piece || !targetGrid) return;
 
-    const pieceId = piece.pieceId || piece.shapeKey;
+    const pieceId = piece.pieceId ?? piece.shapeKey;
     const color = piece.color || piece.shapeKey;
     const type = piece.type || piece.shapeKey;
 
@@ -193,7 +198,7 @@ export function addPieceToGrid(piece, targetGrid) {
 export function updatePiecePositionInGrid(piece, oldY, targetGrid) {
     if (!piece || !targetGrid || oldY === piece.y) return;
 
-    const pieceId = piece.pieceId || piece.shapeKey;
+    const pieceId = piece.pieceId ?? piece.shapeKey;
     const color = piece.color || piece.shapeKey;
     const type = piece.type || piece.shapeKey;
 
