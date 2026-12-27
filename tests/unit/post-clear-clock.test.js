@@ -12,7 +12,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-function clearWithSquare(resolved, options = {}, timing = {}, double = false) {
+function clearWithSquare(resolved, options = {}, timing = {}, double = false, auto = false) {
     let now = 1000;
     const frames = [];
     vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -50,8 +50,11 @@ function clearWithSquare(resolved, options = {}, timing = {}, double = false) {
             spawnY = spawnPiece(state).y;
         },
     };
-    hardDrop(state, null, physicsCallbacks, timing);
-    expect(state.lines).toBe(double ? 2 : 1);
+    if (auto) state.hitStopRemaining = 7;
+    else {
+        hardDrop(state, null, physicsCallbacks, timing);
+        expect(state.lines).toBe(double ? 2 : 1);
+    }
     async function frame(ms, updateFirst, afterAnimation) {
         now = 1000 + ms;
         if (updateFirst) updateGame(now, state, { physicsCallbacks });
@@ -68,6 +71,19 @@ function clearWithSquare(resolved, options = {}, timing = {}, double = false) {
 }
 
 describe.each([false, true])('post-clear gravity (cascadeV2=%s)', (resolved) => {
+    it.each([false, true])('preserves both frame fractions around a natural clear (stall=%s)', async (stall) => {
+        const { state, frame, fallen } = clearWithSquare(resolved, {}, {}, false, true);
+        const times = Array.from({ length: 23 }, (_, i) => (i + 1) * 50);
+        await times.reduce((last, ms) => last.then(() => frame(ms, true)), Promise.resolve());
+        // Contact at 407, lock at 907 observed at 950. The clear has a
+        // 220 ms timeline, observed complete at 1200 on a 20 Hz display.
+        await frame(stall ? 1500 : 1200, true);
+        expect(state.lines).toBe(1);
+        expect(state.pieceSpawnTime).toBe(stall ? 1500 : 1127);
+        await frame(stall ? 1550 : 1250, true);
+        expect([fallen(), state.dropCounter]).toEqual(stall ? [2, 10] : [6, 3]);
+    });
+
     it.each([30, 60, 120, 144, 240, 400])('uses the clear timeline at %i Hz', async (hz) => {
         const play = async (updateFirst) => {
             const { state, frame, fallen } = clearWithSquare(resolved);

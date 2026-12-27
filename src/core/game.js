@@ -356,20 +356,22 @@ function getGameplayTimeMs(gameState) {
 // Each lock, reset and retired session has its own combo object.
 const clearSpawns = new WeakMap();
 
-function scheduleClearSpawn(state, lockedAt, lastFrame, durationMs) {
+function scheduleClearSpawn(state, lockedAt, observedAt, lastFrame, durationMs) {
     if (!Number.isFinite(lockedAt)) return;
-    if (!durationMs && lockedAt === state.simTimeMs && !(state.pieceSpawnTime > lockedAt)) return;
+    if (!durationMs && lockedAt === observedAt && !(state.pieceSpawnTime > lockedAt)) return;
     if (state.isReplay || state.isSeeking || state.gravityWaits || state.lockBonusPolicy === 'legacy-max') return;
 
     // Resume reanchors the frame clock without advancing play. Allow
     // sub-millisecond rounding, but never schedule into a paused interval.
-    const played = state.simTimeMs - lockedAt;
+    const played = state.simTimeMs - observedAt;
     if (state.lastTime - lastFrame > played + 1) return;
 
     // A hard drop can arrive between settlement and the very next
     // update. Keep consecutive deals in recording order.
     const time = Math.max(lockedAt + durationMs, state.pieceSpawnTime || 0);
-    clearSpawns.set(state.comboState, { time });
+    // The animation starts on the frame that observed the lock. Separate
+    // its frame rounding from time already earned on the landing frame.
+    clearSpawns.set(state.comboState, { time, readyAt: observedAt + durationMs });
 }
 
 function applyBufferedInputs(gameState) {
@@ -1567,12 +1569,13 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
         }
         // Each lock and reset creates its own combo. A retired promise must not
         // clear the next lock's busy flag or deal another piece onto a new board.
-        const lockedAt = timing?.lockedAt ?? gameState.simTimeMs;
+        const observedAt = gameState.simTimeMs;
+        const lockedAt = timing?.lockedAt ?? observedAt;
         const lastFrame = gameState.lastTime;
         const complete = (durationMs = 0) => {
             if (gameState.comboState === comboState) {
                 if (!timing?.fixedTick && !gameState.useFixedCascade) {
-                    scheduleClearSpawn(gameState, lockedAt, lastFrame, durationMs);
+                    scheduleClearSpawn(gameState, lockedAt, observedAt, lastFrame, durationMs);
                 }
                 completePhysicsAndSpawn(gameState, physicsCallbacks, shadowSample);
             }
@@ -1647,7 +1650,7 @@ function spawnTime(state, piece) {
     if (!clock) return now;
     // Pauses, delayed deals and stalls can separate the two clocks by
     // much more than a frame. Resume from the actual deal in that case.
-    if (clock.piece || state.isPaused || Math.abs(clock.time - now) > MAX_SIMULATION_DELTA_MS) {
+    if (clock.piece || state.isPaused || Math.abs(clock.readyAt - now) > MAX_SIMULATION_DELTA_MS) {
         clearSpawns.delete(state.comboState);
         return now;
     }
