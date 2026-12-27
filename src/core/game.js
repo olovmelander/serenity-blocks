@@ -1643,10 +1643,13 @@ export const MAX_SIMULATION_DELTA_MS = 50;
  * @returns {number} Unpaused milliseconds for gravity
  */
 export function advanceVariableHitStop(state, delta) {
-    const available = Math.max(0, delta) - state.hitStopRemaining;
+    // A perfect clear starts its pause at the deal. Count only the
+    // elapsed time since then, whichever display callback ran first.
+    // A later impact owns its own clock and discards the deal remainder.
+    const clock = clearSpawns.get(state.comboState);
+    const elapsed = clock?.perfectStop === state.hitStopRemaining ? firstGravityDelta(state, delta) : delta;
+    const available = Math.max(0, elapsed) - state.hitStopRemaining;
     state.hitStopRemaining = Math.max(0, -available);
-    // A perfect clear can start hit-stop at the deal itself. Never
-    // restore the paused part of the frame on the first gravity step.
     clearSpawns.delete(state.comboState);
     return Math.max(0, Math.min(MAX_SIMULATION_DELTA_MS, available));
 }
@@ -1663,6 +1666,7 @@ function spawnTime(state, piece) {
     }
     clock.piece = piece;
     clock.dealtAt = now;
+    if (state.comboState.sendForPerfectClear) clock.perfectStop = state.hitStopRemaining;
     return clock.time;
 }
 

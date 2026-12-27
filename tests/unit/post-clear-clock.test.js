@@ -35,17 +35,20 @@ function clearWithSquare(resolved, options = {}, timing = {}, double = false, au
     }];
     if (double) {
         const [bottom] = state.lockedPieces;
-        state.lockedPieces.push(
-            { ...bottom, pieceId: 'upper', y: bottom.y - 1 },
-            {
+        state.lockedPieces.push({ ...bottom, pieceId: 'upper', y: bottom.y - 1 });
+        if (double !== 'perfect') {
+            state.lockedPieces.push({
                 ...bottom, pieceId: 'block', y: bottom.y - 2, shape: [[1]],
-            },
-        );
+            });
+        }
     }
     rebuildBoardGridFromPieces(state.lockedPieces, state.boardGrid);
     spawnPiece(state);
     let spawnY;
     const physicsCallbacks = {
+        onPerfectClear() {
+            state.hitStopRemaining = 110;
+        },
         spawnPiece() {
             spawnY = spawnPiece(state).y;
         },
@@ -71,6 +74,21 @@ function clearWithSquare(resolved, options = {}, timing = {}, double = false, au
 }
 
 describe.each([false, true])('post-clear gravity (cascadeV2=%s)', (resolved) => {
+    it.each([false, true])('starts perfect-clear hit-stop at the deal (update first=%s)', async (updateFirst) => {
+        const { state, frame, fallen } = clearWithSquare(resolved, {}, {}, 'perfect');
+        await frame(160, true);
+        await frame(185, true);
+        await frame(215, updateFirst);
+        expect(state.pieceSpawnTime).toBe(200);
+        expect(state.comboState.sendForPerfectClear).toBe(true);
+        await frame(250, updateFirst);
+        expect(state.hitStopRemaining).toBe(60);
+        await frame(300, updateFirst);
+        expect(state.hitStopRemaining).toBe(10);
+        await frame(331, updateFirst);
+        expect([state.hitStopRemaining, fallen(), state.dropCounter]).toEqual([0, 1, 1]);
+    });
+
     it.each([false, true])('preserves both frame fractions around a natural clear (stall=%s)', async (stall) => {
         const { state, frame, fallen } = clearWithSquare(resolved, {}, {}, false, true);
         const times = Array.from({ length: 23 }, (_, i) => (i + 1) * 50);
