@@ -271,3 +271,15 @@ without another compatibility bump. Two red tests now pass plus an overtaking
 snapshot during the next cycle. `npm test -- --maxWorkers=3 tests/unit/ffa- tests/unit/online- tests/unit/steam-networking tests/unit/snapshot- tests/unit/network- tests/unit/frag-tracker tests/unit/versus- tests/unit/match-compatibility tests/unit/golden-rule-fixtures` passed 1,382 tests.
 Typecheck passed, no added lint findings, 43 checks passed on the focused rerun.
 Next verify prediction before the peer spawns a piece after a counter or pass.
+
+**01:09** Verified `5b3e049`. **P1, counter prediction, fixed and verified.**
+The peer sent the attack but spawned before receiving the host's decision. In the
+clear/spawn callback harness, two pending rows left 18 occupied cells after both
+a full counter and a potato pass (expected 0) and 18 after a partial or five-seat
+crowd cut (expected 9). Predict only local queue effects via the existing crowd
+cut, oldest-first line cancellation and potato target. Remember spent rows to
+ignore pre-clear frames. Host still owns routing and credit. Seven seeded cases
+include disabled, below minimum and a short target. Exact occupied colours and
+holes match with zero resyncs. No change to host rules or formats, updated the
+source digest. `npm test -- --maxWorkers=3 tests/unit/ffa- tests/unit/online- tests/unit/steam-networking tests/unit/snapshot- tests/unit/network- tests/unit/frag-tracker tests/unit/versus- tests/unit/match-compatibility tests/unit/golden-rule-fixtures tests/unit/garbage- tests/unit/host-migration` passed 1,412 tests, typecheck clean and no new lint issues.
+Next baseline production build and verify three-client host departure after play.

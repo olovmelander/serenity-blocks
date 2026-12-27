@@ -183,3 +183,65 @@ describe('hot potato handoff', () => {
         expect(peer.hotPotatoState.generation).toBe(pass.state.generation);
     });
 });
+
+describe('the peer clears and spawns before the host reply', () => {
+    it.each([
+        ['full', 3, 0],
+        ['partial', 2, 1],
+        ['disabled', 3, 2],
+        ['below-minimum', 2, 2],
+        ['pass', 3, 0],
+        ['short-of-target', 2, 2],
+        ['crowd', 3, 1],
+    ])('%s counter keeps the right rows and holes without a resync', async (style, depth, rows) => {
+        if (style === 'crowd') {
+            disposeSession(session);
+            session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4'] });
+        }
+        const { host, peers: [peer], wire } = session;
+        const potato = style === 'pass' || style === 'short-of-target';
+        Object.assign(host.matchConfig, {
+            garbageCancellation: style === 'disabled' ? 'disabled' : 'full',
+            minAttackLines: style === 'below-minimum' ? 3 : 2,
+            hotPotato: potato,
+        });
+        await startSessionMatch(vi, session);
+        if (potato) {
+            host.hotPotatoState.order = ['P1', 'H0'];
+            host.attackRouter.updateHotPotato(Date.now());
+            wire.drain();
+        }
+        host.sendGarbageAttack(triple());
+        await broadcastFrames(1);
+        const local = peer.getLocalPlayer();
+        const copy = host.players.get('P1');
+        expect(local.garbageQueue.getTotalLines()).toBe(2);
+
+        const callbacks = peer.buildLocalPredictionCallbacks('P1');
+        if (style === 'crowd') {
+            const remote = host.buildRemotePlayerCallbacks('P1');
+            for (let i = 0; i < 3; i++) {
+                callbacks.onPieceLock(local.gameState.currentPiece);
+                remote.onPieceLock(copy.gameState.currentPiece);
+            }
+        }
+        // A pre-counter frame can be on the wire when the clear and spawn happen.
+        host.broadcastGameState();
+        callbacks.onGarbageReady({ ...triple(), depth, totalLines: depth });
+        local.gameState.currentPiece = null;
+        callbacks.spawnPiece();
+        expect(local.gameState.boardGrid.flat().filter(Boolean)).toHaveLength(rows * 9);
+        wire.drain();
+        expect(local.garbageQueue.isEmpty()).toBe(true);
+        expect(copy.garbageQueue.getTotalLines()).toBe(rows);
+
+        copy.gameState.currentPiece = null;
+        host._spawnNextPieceForPlayer('P1');
+        await broadcastFrames(6);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+        const cells = (board) => board.boardGrid.map((line) => line.map((cell) => cell?.color ?? null));
+        expect(cells(local.gameState)).toEqual(cells(copy.gameState));
+        expect(local.crowdStamps).toBe(copy.crowdStamps);
+        expect(peer._peerConsumedBursts.size).toBe(0);
+    });
+});

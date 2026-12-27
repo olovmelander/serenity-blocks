@@ -5,11 +5,13 @@
 // the way the player's own clears are. Functions take the FFAGameStateP2P.
 
 import { applyGarbage } from '../../game.js';
-import { takeSpawnBlinds } from '../../blind.js';
+import { calculateGarbage, versusAttackRules } from '../../garbage.js';
+import { isHotPotatoConfig, potatoRoute } from '../hot-potato.js';
+import { clearBlind, takeSpawnBlinds } from '../../blind.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { VERSUS_GARBAGE_OPTIONS } from '../versus-rules.js';
 import { noteCopyClear } from './attack-request.js';
-import { drainAllLineBursts, garbageBurstKey } from './garbage-helpers.js';
+import { cancelIncomingLines, drainAllLineBursts, garbageBurstKey } from './garbage-helpers.js';
 
 /**
 * Insert pending garbage for a player (after piece spawns)
@@ -132,8 +134,45 @@ export function routeSettleAttack(game, steamId, summary) {
             noteCopyClear(game, steamId, summary);
         }
     } else if (steamId === game.localPlayerId) {
+        predictLocalCounter(game, steamId, summary);
         game.sendGarbageAttack(summary);
     }
+}
+
+/**
+ * Local clears can spawn the next piece before the host's reply. Spend the same
+ * rows first, without routing an attack or announcing a counter on the peer.
+ * Keep their identities until the last pre-clear snapshot has gone by.
+ */
+export function predictLocalCounter(game, steamId, summary) {
+    if (game.isHost || steamId !== game.localPlayerId) return;
+    const player = game.players.get(steamId);
+    if (!player?.isAlive) return;
+    const { garbageQueue } = player;
+    const cancel = game.matchConfig?.garbageCancellation === 'full';
+    const potato = isHotPotatoConfig(game.matchConfig);
+    if (!player.crowdStamps && !potato && (!cancel || !garbageQueue.getTotalLines())) return;
+    const rules = versusAttackRules(game.matchConfig);
+    if (rules.disableAttacks) return;
+    const attack = game.attackRouter.applyCrowdCut(player, calculateGarbage(summary, rules));
+    const lines = attack.getTotalLines();
+    if (!lines) return;
+    const remember = (entry) => {
+        if (game._garbageIdempotentEnabled) game._peerConsumedBursts?.add(garbageBurstKey(entry));
+    };
+    if (potato) {
+        const state = game.hotPotatoState;
+        if (!state?.enabled) return;
+        const { route } = potatoRoute(state, steamId);
+        if (route === 'count' && state.sent + lines >= state.target) {
+            garbageQueue.entries.forEach(remember);
+            garbageQueue.clear();
+            clearBlind(player.gameState);
+        }
+        // Only the host advances the potato or awards a new target.
+        if (route !== 'holder') return;
+    }
+    if (cancel) cancelIncomingLines(garbageQueue, lines, remember);
 }
 
 /**

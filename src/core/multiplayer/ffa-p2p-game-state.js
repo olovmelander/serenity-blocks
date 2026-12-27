@@ -103,7 +103,9 @@ import {
     stableFfaRuleHash,
 } from './ffa/net-diagnostics.js';
 import { garbageBurstKey, cancelIncomingLines } from './ffa/garbage-helpers.js';
-import { insertLocalGarbagePrediction, insertPendingGarbage as insertPendingGarbageFor } from './ffa/garbage-insert.js';
+import {
+    insertLocalGarbagePrediction, insertPendingGarbage as insertPendingGarbageFor, predictLocalCounter,
+} from './ffa/garbage-insert.js';
 import { clearEmptiesBoard, serializeBoardGrid } from './ffa/board-helpers.js';
 import {
     DEFAULT_VERSUS_GAME_TYPE, createVersusGarbageQueue, ensureAttackCredit,
@@ -3257,12 +3259,14 @@ export class FFAGameStateP2P {
                     this._lastLocalLockTime = Date.now();
                 }
 
-                // Host: the placement earns a crowd stamp and fades the frag credit of
-                // whoever has attacked this player (versus-rules.js). In free-for-all a
-                // credit that fades out is forgotten: that player now dies uncredited.
-                if (this.isHost) {
-                    const alive = Array.from(this.players.values()).filter((p) => p.isAlive).length;
+                // The peer needs the same crowd cut for its own counter prediction.
+                if (this.isHost || isLocal()) {
+                    let alive = 0;
+                    for (const seat of this.players.values()) if (seat.isAlive) alive += 1;
                     player.crowdStamps = stepCrowdStamps(player.crowdStamps, alive);
+                }
+                // Only the host assigns and fades frag credit.
+                if (this.isHost) {
                     const credit = ensureAttackCredit(player);
                     credit.notePiecePlaced({ forgetSpent: forgetsSpentCredit(this.matchConfig) });
                     player.lastAttackerId = credit.killer;
@@ -3314,6 +3318,7 @@ export class FFAGameStateP2P {
         const callbacks = this.buildPhysicsCallbacks(steamId);
         // Peers send their attack info to the host for routing
         callbacks.onGarbageReady = (summary) => {
+            predictLocalCounter(this, steamId, summary);
             this.sendGarbageAttack(summary);
         };
         // Peers handle their own piece spawning and garbage insertion locally

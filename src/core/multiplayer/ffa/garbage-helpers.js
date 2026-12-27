@@ -46,12 +46,14 @@ export function drainAllLineBursts(garbageQueue) {
  * counter in Blind mode cancelled nothing).
  * @param {{ entries: Array<{ type?: string }> }} garbageQueue
  * @param {number} count
+ * @param {(entry: any) => void} [onCancel] peer can remember the consumed row
  * @returns {number} the lines cancelled
  */
-export function cancelIncomingLines(garbageQueue, count) {
+export function cancelIncomingLines(garbageQueue, count, onCancel) {
     let removed = 0;
     garbageQueue.entries = garbageQueue.entries.filter((entry) => {
         if (removed >= count || entry?.type !== 'line') return true;
+        onCancel?.(entry);
         removed += 1;
         return false;
     });
