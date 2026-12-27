@@ -1436,3 +1436,17 @@ Both cases red before, 1,003 passed with the 04:44 command plus
 13 roof tests and test-file ESLint green after formatting. Next align
 bot reachability and future spawn. Independent QA is stressing repeated
 online rounds on the frozen d94279b checkout, scratch files only.
+
+**04:49** Verified `00242fd`. P1/P2 Last Standing bot legality. On the
+notched roof both finders offered 20 invalid poses in 34, and a tier-10
+bot planned a future O through a tower despite its blocked deal. Mirror
+the hard roof in both movement searches and their cache keys, use the
+tower anchor and shape padding for future deals and constrain fast
+estimates. Four red tests now green with two additional I controls.
+`node ../scratch/roof-ai.mjs` seven legal endpoints each. In
+`node --single-threaded ../scratch/bot-review/forecast.mjs` impossible O
+forecasts 6 → 0. `forecast-risk.mjs` no avoidable KO against the tested
+escape among 756 positions. 1,165 passed with 04:46 plus
+`tests/unit/{stillfall-reach,stillfall-mode,stillfall-replay}.test.js`,
+typecheck and boundaries green, scoped lint zero errors and ten existing
+warnings. Next resolve contradictory outcomes in local simultaneous KOs.

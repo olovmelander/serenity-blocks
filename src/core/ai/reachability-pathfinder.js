@@ -21,7 +21,7 @@ function clonePiece(piece) {
     };
 }
 
-function canPlaceOnBoard(boardGrid, piece, checkX, checkY) {
+function canPlaceOnBoard(boardGrid, piece, checkX, checkY, isInfinityMode = false) {
     if (!piece || !boardGrid) return false;
 
     for (let y = 0; y < piece.shape.length; y++) {
@@ -30,6 +30,7 @@ function canPlaceOnBoard(boardGrid, piece, checkX, checkY) {
 
             const boardX = Math.floor(checkX + x);
             const boardY = Math.floor(checkY + y);
+            if (boardY < 0 && isInfinityMode) return false;
             if (boardX < 0 || boardX >= COLS || boardY >= boardGrid.length) {
                 return false;
             }
@@ -86,7 +87,7 @@ function trySoftDrop(boardGrid, state) {
     };
 }
 
-function tryRotate(boardGrid, state, dir) {
+function tryRotate(boardGrid, state, dir, isInfinityMode) {
     const { piece } = state;
     if (piece.shapeKey === 'O' && dir !== 'flip') return null;
 
@@ -104,7 +105,7 @@ function tryRotate(boardGrid, state, dir) {
 
     if (dir === 'flip') {
         for (const [dx, dy] of LEGACY_WALL_KICKS) {
-            if (canPlaceOnBoard(boardGrid, rotatedPiece, originalX + dx, originalY + dy)) {
+            if (canPlaceOnBoard(boardGrid, rotatedPiece, originalX + dx, originalY + dy, isInfinityMode)) {
                 return {
                     actions: state.actions.concat({ type: 'rotate', dir }),
                     piece: {
@@ -122,7 +123,7 @@ function tryRotate(boardGrid, state, dir) {
     const kicks = piece.shapeKey === 'I' ? I_KICKS[key] : JLSTZ_KICKS[key];
 
     for (const [dx, dy] of kicks || [[0, 0]]) {
-        if (canPlaceOnBoard(boardGrid, rotatedPiece, originalX + dx, originalY - dy)) {
+        if (canPlaceOnBoard(boardGrid, rotatedPiece, originalX + dx, originalY - dy, isInfinityMode)) {
             return {
                 actions: state.actions.concat({ type: 'rotate', dir }),
                 piece: {
@@ -135,7 +136,7 @@ function tryRotate(boardGrid, state, dir) {
     }
 
     for (const [dx, dy] of LEGACY_WALL_KICKS) {
-        if (canPlaceOnBoard(boardGrid, rotatedPiece, originalX + dx, originalY + dy)) {
+        if (canPlaceOnBoard(boardGrid, rotatedPiece, originalX + dx, originalY + dy, isInfinityMode)) {
             return {
                 actions: state.actions.concat({ type: 'rotate', dir }),
                 piece: {
@@ -182,9 +183,11 @@ export function findReachablePlacements(gameState, options = {}) {
     const currentPiece = gameState?.currentPiece;
     if (!boardGrid || !currentPiece) return [];
 
+    // Only the spawn and kicks can introduce cells above the roof.
+    const { isInfinityMode } = gameState;
     const maxStates = options.maxStates || 4096;
     const startPiece = clonePiece(currentPiece);
-    if (!canPlaceOnBoard(boardGrid, startPiece, startPiece.x, startPiece.y)) return [];
+    if (!canPlaceOnBoard(boardGrid, startPiece, startPiece.x, startPiece.y, isInfinityMode)) return [];
 
     const queue = [{
         actions: [],
@@ -201,9 +204,9 @@ export function findReachablePlacements(gameState, options = {}) {
         const transitions = [
             tryMove(boardGrid, state, -1),
             tryMove(boardGrid, state, 1),
-            tryRotate(boardGrid, state, 'left'),
-            tryRotate(boardGrid, state, 'right'),
-            tryRotate(boardGrid, state, 'flip'),
+            tryRotate(boardGrid, state, 'left', isInfinityMode),
+            tryRotate(boardGrid, state, 'right', isInfinityMode),
+            tryRotate(boardGrid, state, 'flip', isInfinityMode),
             trySoftDrop(boardGrid, state),
         ];
 

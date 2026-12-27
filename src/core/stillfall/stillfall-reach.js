@@ -102,10 +102,11 @@ const STATES = {
 /**
  * @param {Array<Array<unknown>>} boardGrid
  * @param {MovingPiece} piece
+ * @param {boolean} [isInfinityMode] Last Standing has a hard roof at row zero.
  * @returns {ReachedLanding[]} one per landing (x, y, rotation), in the order the search first lands there
  */
-export function reachableLandings(boardGrid, piece) {
-    return searchLandings(boardGrid, piece);
+export function reachableLandings(boardGrid, piece, isInfinityMode = false) {
+    return searchLandings(boardGrid, piece, isInfinityMode);
 }
 
 /**
@@ -114,18 +115,20 @@ export function reachableLandings(boardGrid, piece) {
  * @param {Array<Array<unknown>>} boardGrid
  * @param {MovingPiece} piece
  * @param {(x: number, y: number, rotation: number) => boolean} visit
+ * @param {boolean} [isInfinityMode]
  */
-export function visitReachableLandings(boardGrid, piece, visit) {
-    searchLandings(boardGrid, piece, visit);
+export function visitReachableLandings(boardGrid, piece, visit, isInfinityMode = false) {
+    searchLandings(boardGrid, piece, isInfinityMode, visit);
 }
 
 /**
  * @param {Array<Array<unknown>>} boardGrid
  * @param {MovingPiece} piece
+ * @param {boolean} isInfinityMode
  * @param {(x: number, y: number, rotation: number) => boolean} [visit]
  * @returns {ReachedLanding[]}
  */
-function searchLandings(boardGrid, piece, visit) {
+function searchLandings(boardGrid, piece, isInfinityMode, visit) {
     const height = boardGrid.length;
     const capacity = (height + 64) * 128 * 4;
     if (capacity > stamps.length) {
@@ -169,7 +172,7 @@ function searchLandings(boardGrid, piece, visit) {
         for (let i = 0; i < filled.length; i += 2) {
             const bx = x + filled[i];
             const by = y + filled[i + 1];
-            if (bx < 0 || bx >= COLS || by >= height || (by >= 0 && boardGrid[by][bx] !== null)) {
+            if (bx < 0 || bx >= COLS || by >= height || (by < 0 ? isInfinityMode : boardGrid[by][bx] !== null)) {
                 fitStamps[pose] = -stamp;
                 return false;
             }

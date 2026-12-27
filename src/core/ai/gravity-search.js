@@ -1,4 +1,6 @@
 import { COLS, HIDDEN_ROWS, SHAPES } from '../constants.js';
+import { infinitySpawnLiftRows, resolveInfinitySpawnRow } from '../infinity-spawn-policy.js';
+import { canPlaceCandidate } from './reachability-pathfinder.js';
 import { rotateShapeMatrix } from '../game.js';
 import { calculateLineClearScore } from '../scoring.js';
 import { SOLID_ROW_LABEL, settleLabelledBoard } from '../stillfall/stillfall-cascade.js';
@@ -286,7 +288,7 @@ function skylineLandings(board, key) {
         if (!form.distinct) continue;
         for (let x = -form.left; x < COLS - form.right; x++) {
             const y = dropY(board, form, x);
-            if (y + form.top >= board.first - 2) {
+            if (y + form.top >= Math.max(0, board.first - 2)) {
                 placements.push({
                     x, y, rotation: form.rotation, form,
                 });
@@ -297,15 +299,15 @@ function skylineLandings(board, key) {
 }
 
 const landingCache = new Map();
-export function gravityLandings(grid, piece) {
-    // Movement depends only on occupied cells. Body identity is still required
+export function gravityLandings(grid, piece, isInfinityMode = false) {
+    // Movement depends on occupancy and the roof rule. Body identity is still required
     // for every cascade result. The cache contains no board evaluations.
     const masks = grid.map((row) => row.reduce((mask, cell, x) => mask | (cell ? 1 << x : 0), 0));
-    const key = [piece.shapeKey, piece.x, piece.y, piece.rotation ?? 0, piece.shape.join('/'),
+    const key = [isInfinityMode, piece.shapeKey, piece.x, piece.y, piece.rotation ?? 0, piece.shape.join('/'),
         String.fromCharCode(...masks)].join('|');
     let landings = landingCache.get(key);
     if (!landings) {
-        landings = reachableLandings(grid, piece);
+        landings = reachableLandings(grid, piece, isInfinityMode);
         if (landingCache.size >= 48) landingCache.delete(landingCache.keys().next().value);
         landingCache.set(key, landings);
     }
@@ -318,10 +320,10 @@ function footprintPosition(form, x, y) {
     return ((y + form.top) * COLS + x + form.left) * 4 + form.equivalentRotation;
 }
 
-function actualLandings(grid, piece) {
+function actualLandings(grid, piece, isInfinityMode) {
     const seen = new Set();
     const result = [];
-    for (const landing of gravityLandings(grid, piece)) {
+    for (const landing of gravityLandings(grid, piece, isInfinityMode)) {
         const form = shapes.get(piece.shapeKey)[landing.rotation];
         const key = footprintPosition(form, landing.x, landing.y);
         if (seen.has(key)) continue;
@@ -353,13 +355,25 @@ function movementGrid(board) {
 
 function futurePiece(board, key) {
     const shape = SHAPES[key];
-    return {
+    const piece = {
         shape,
         shapeKey: key,
         rotation: 0,
         x: Math.floor(COLS / 2) - Math.floor(shape[0].length / 2),
         y: board.first - 2,
     };
+    if (board.first === 0) {
+        // Last Standing deals at the tower anchor. A blocked piece may
+        // rise by its empty top rows, exactly as on a live board.
+        const boardGrid = movementGrid(board);
+        piece.y = resolveInfinitySpawnRow({ boardGrid, piecesPlaced: 1 }, board.top);
+        const lift = infinitySpawnLiftRows(shape);
+        if (lift && !canPlaceCandidate(boardGrid, piece)
+            && canPlaceCandidate(boardGrid, { ...piece, y: piece.y - lift })) {
+            piece.y -= lift;
+        }
+    }
+    return piece;
 }
 
 /**
@@ -374,7 +388,7 @@ export function nearRoof(board, versus) {
 
 function futureLandings(board, key, versus) {
     if (!nearRoof(board, versus)) return skylineLandings(board, key);
-    return actualLandings(movementGrid(board), futurePiece(board, key));
+    return actualLandings(movementGrid(board), futurePiece(board, key), board.first === 0);
 }
 
 const triggerPositionCache = new Map();
@@ -396,7 +410,7 @@ function reachableTriggersAtRoof(board, key) {
         visitReachableLandings(movementGrid(board), futurePiece(board, key), (x, y, rotation) => {
             if (targets.delete(footprintPosition(rotations[rotation], x, y))) reached.push({ x, y, rotation });
             return targets.size === 0;
-        });
+        }, board.first === 0);
     }
     if (triggerPositionCache.size >= 48) triggerPositionCache.delete(triggerPositionCache.keys().next().value);
     triggerPositionCache.set(cacheKey, reached);
@@ -442,7 +456,7 @@ function* triggerSteps(board, known, weights, allowUnknown, probe, sliced, obser
             key, form, x, dy,
         } of triggerAlignments(missing)) {
             const py = y - dy;
-            if (py + form.top < board.first - 2 || dropY(board, form, x) !== py) continue;
+            if (py + form.top < Math.max(0, board.first - 2) || dropY(board, form, x) !== py) continue;
             let discount = 1;
             if (!known.includes(key)) discount = allowUnknown ? weights.unseen : 0;
             if (!discount) continue;
@@ -542,7 +556,7 @@ function hasReceivingRows(board) {
 /** A yield is one bounded batch. No shared solver buffer survives it. */
 export function* searchGravity(state, config, pending, weights = GRAVITY_WEIGHTS, checkpoint = null, observed = null) {
     const grid = state.boardGrid || state.board;
-    const start = observed || readGravityBoard(grid);
+    const start = observed || readGravityBoard(grid, state.isInfinityMode ? 0 : HIDDEN_ROWS);
     const keys = [state.currentPiece.shapeKey, ...(state.nextPieces || []).slice(0, config.previews)
         .map((p) => (typeof p === 'string' ? p : p?.shapeKey || p?.type)).filter((key) => shapes.has(key))];
     const initial = { board: start, reward: 0, context: state };
@@ -635,7 +649,7 @@ export function* searchGravity(state, config, pending, weights = GRAVITY_WEIGHTS
         for (const parent of beam) {
             let landings;
             if (ply) landings = futureLandings(parent.board, key, Boolean(play));
-            else landings = actualLandings(grid, state.currentPiece);
+            else landings = actualLandings(grid, state.currentPiece, start.first === 0);
             if (!ply && play) landings = steadyLandings(landings, state.currentPiece, start.first, play.dropHere);
             yield;
             const siblings = [];
