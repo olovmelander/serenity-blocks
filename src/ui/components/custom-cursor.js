@@ -512,7 +512,7 @@ export class CustomCursor {
 
         if (typeof MutationObserver === 'function' && document.body) {
             this.bodyObserver = new MutationObserver(() => {
-                this.syncBodyContext();
+                this.gamepadSuppressed = this.shouldSuppressForGamepad(performance.now());
                 this.refreshModalState();
                 this.syncPresentation();
             });
@@ -740,6 +740,12 @@ export class CustomCursor {
             return;
         }
 
+        // The fade runs in CSS. Pointer and visibility events wake us directly.
+        // Finish any outstanding paint before parking the cursor.
+        if (!this.trailPainted && !this.trailPoints.length && !this.burstParticles.length
+            && (this.renderState === CURSOR_STATES.HIDDEN
+                || (this.container?.dataset.pointerActivity === 'inactive' && this.isMotionSettled()))) return;
+
         const requestTick = () => {
             this.animationFrame = requestAnimationFrame((nextTimestamp) => this.animate(nextTimestamp));
         };
@@ -771,7 +777,7 @@ export class CustomCursor {
         return this.semanticState;
     }
 
-    syncPresentation(timestamp = performance.now()) {
+    syncPresentation(timestamp = performance.now(), schedule = true) {
         if (!this.container) return;
 
         this.syncBodyContext();
@@ -792,7 +798,7 @@ export class CustomCursor {
         if (document.body.classList.contains('custom-cursor-active') !== isRenderable) {
             document.body.classList.toggle('custom-cursor-active', isRenderable);
         }
-        if (isRenderable || this.trailPoints.length > 0 || this.burstParticles.length > 0) {
+        if (schedule && (isRenderable || this.trailPoints.length > 0 || this.burstParticles.length > 0)) {
             this.scheduleAnimationFrame();
         }
     }
@@ -992,7 +998,7 @@ export class CustomCursor {
             this.lastSuppressionCheck = timestamp;
         }
 
-        this.syncPresentation(timestamp);
+        this.syncPresentation(timestamp, false);
         this.updateMotion();
         this.updateCursorVisuals();
         this.updateTrail(deltaMs);
