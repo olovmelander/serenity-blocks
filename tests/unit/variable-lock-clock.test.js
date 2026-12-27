@@ -57,17 +57,17 @@ describe('automatic locks on the variable game clock', () => {
         stop();
     });
 
-    it('records all rows before a blocked gravity step in the same frame', async () => {
+    it.each([[49, 45], [1000, 1000]])('records the fall and blocked step after %i ms', async (ms, lockedAt) => {
         const {
             state, frame, demo, stop,
         } = stack({ lockStyle: 'gravity' });
         state.currentPiece.y = state.boardGrid.length - 4;
         state.dropInterval = 15;
-        await frame(49);
+        await frame(ms);
         stop();
         const motion = readMotionTrack(demo.sim.motion, demo.inputs, state.simTickMs);
-        expect(motion.gravity).toEqual([[0, 45, 2], [0, 45, 0]]);
-        expect(motion.spawns).toEqual([0, 45]);
+        expect(motion.gravity).toEqual([[0, lockedAt, 2], [0, lockedAt, 0]]);
+        expect(motion.spawns).toEqual([0, lockedAt]);
     });
 
     it.each([20, 30, 60, 120, 144, 240, 400])('keeps eight deals and bonuses aligned at %i Hz', async (hz) => {

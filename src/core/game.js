@@ -1345,8 +1345,13 @@ export function processAutoDrop(gameState, delta, playDropCallback, physicsCallb
         });
 
         if (!moved) {
-            // Piece locked and physics started. Reset counter for the next spawned piece.
+            // A capped stall can still move and lock in the same frame.
+            // The piece has gone back to the pool, so report its steps
+            // here. Stalls retain the observed lock time.
             gameState.dropCounter = 0;
+            if (steps && !gameState.currentPiece && !fixedTick) {
+                return { lockedAt: gameState.simTimeMs, rows: steps };
+            }
             return null;
         }
 
