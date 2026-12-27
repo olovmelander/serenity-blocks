@@ -283,3 +283,20 @@ include disabled, below minimum and a short target. Exact occupied colours and
 holes match with zero resyncs. No change to host rules or formats, updated the
 source digest. `npm test -- --maxWorkers=3 tests/unit/ffa- tests/unit/online- tests/unit/steam-networking tests/unit/snapshot- tests/unit/network- tests/unit/frag-tracker tests/unit/versus- tests/unit/match-compatibility tests/unit/golden-rule-fixtures tests/unit/garbage- tests/unit/host-migration` passed 1,412 tests, typecheck clean and no new lint issues.
 Next baseline production build and verify three-client host departure after play.
+
+**01:13** Verified `bc3440e`. `cd ../scratch/baseline && npm run build` passed
+in 50.98 s, Vite 7.3.7, boot closure 12 KB entry, 1,364 KB main. Existing chunk-size
+warning includes Shifting Sands 1,971 KB and Odyssey reveal 2,272 KB minified.
+
+**P0, post-election simulation, reproduced.** Before changing the packed format,
+`cd ../scratch/garbage-review && node_modules/.bin/vitest run garbage.test.js -t 'host crash'`
+fails on seed 517564. After two drops by P2, cut H0, elect P1, drop again. The
+successor has no P2 generator (expected cursor 190145), eight one-cell fragments
+instead of two pieces and no time to award the lock bonus. P1 deals Z vs T, scores
+100 vs 150 and recovery overwrites P2 with the unseeded stream. This is absent from
+the existing host-loss tests, which mainly check the election. ADRs 0013/14/26
+reviewed. Next add a regression and test bounded continuation data in the existing
+full and delta packets, with an explicit compatibility gate. Measure byte costs
+and check both transport formats. Do not promise exact recovery of in-flight actions.
+No pending edits at this pre-change checkpoint. Additional read-only checks in
+scratch have identified a possible Infinity roof loss and stuck audio startup.
