@@ -1,5 +1,6 @@
 // @ts-check
 
+import { predatesRespawn } from './respawn.js';
 import { tryLateGarbage } from './late-garbage.js';
 
 /**
@@ -153,11 +154,19 @@ export function checkPeerBoardAgreement(game, state, now) {
         game._peerBoardHistory = new PeerBoardHistory();
     }
     const history = game._peerBoardHistory;
-    const own = game.players?.get?.(game.localPlayerId)?.gameState;
+    const player = game.players?.get?.(game.localPlayerId);
+    if (predatesRespawn(player, state)) return null;
+    const own = player?.gameState;
     if (history.roundGeneration !== generation) game._desyncCount = 0;
     history.record(own, generation);
-    const hostView = state?.players?.find?.((player) => player.steamId === game.localPlayerId);
-    let verdict = history.compare(hostView);
+    const hostView = state?.players?.find?.((candidate) => candidate.steamId === game.localPlayerId);
+    // A blocked spawn stops prediction. Once a live host has reached or
+    // passed that spawn and applied our inputs, the peer needs a fresh
+    // board even if the old score, rows and preview all still match.
+    const falseTopOut = own?.isGameOver && player?.isAlive && hostView?.isAlive
+        && !hostView.awaitingSpawn && hostView.currentPiece && !hostView.interruptedClear
+        && hostView.piecesPlaced >= own.piecesPlaced && hostView.lastInputSeq >= (game.inputSequence || 0);
+    let verdict = falseTopOut ? 'differ' : history.compare(hostView);
     if (verdict === 'differ' && tryLateGarbage(game, state, hostView)) {
         history.record(own, generation);
         verdict = history.compare(hostView);

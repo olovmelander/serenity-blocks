@@ -1525,7 +1525,8 @@ export class FFAGameStateP2P {
         if (this.gamePhase !== 'playing') {
             return false; // Can't send inputs if game isn't playing
         }
-        if (this.players.get(this.localPlayerId)?.isAlive === false) return false;
+        const local = this.players.get(this.localPlayerId);
+        if (local?.isAlive === false || local?.gameState?.isGameOver) return false;
         if (this.resyncInputFrozen) {
             resyncInputBarrier.deferResyncTap(this, inputType, data);
             return false;
@@ -2540,7 +2541,9 @@ export class FFAGameStateP2P {
                 if (playerData.awaitingSpawn !== undefined && !staysOut) {
                     player.awaitingSpawn = playerData.awaitingSpawn === true;
                 }
-                player.gameState.isGameOver = !player.isAlive;
+                // A live frame can predate our blocked spawn. Never wake the overlapping
+                // piece for gravity. Only an exact correction or respawn can restart it.
+                if (!peerOwns || !player.isAlive) player.gameState.isGameOver = !player.isAlive;
                 if (playerData.lastAttackerId !== undefined) player.lastAttackerId = playerData.lastAttackerId;
                 if (playerData.lockSeq !== undefined) player._lockSeq = playerData.lockSeq;
                 if (state.attackSeq !== undefined) {

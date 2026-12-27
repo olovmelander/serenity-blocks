@@ -277,3 +277,55 @@ describe('future placement deadline', () => {
         );
     });
 });
+
+describe('a blocked local spawn while waiting for the host death event', () => {
+    it('restores control when the host can play the piece that the peer thought was blocked', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1630);
+        const local = peer.getLocalPlayer();
+        const seat = host.players.get('P1');
+        const recovery = vi.spyOn(peer, '_requestResync');
+        local.gameState.isGameOver = true;
+        expect(peer.sendInput('drop', { type: 'hard' })).toBe(false);
+        await advance(1600);
+        expect(recovery).toHaveBeenCalledTimes(1);
+        expect(local.isAlive).toBe(true);
+        expect(local.gameState.isGameOver).toBe(false);
+        expect(local.deaths).toBe(0);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(peer.sendInput('drop', { type: 'hard' })).toBe(true);
+        await advance(384);
+        expect(seat.lastInputSeq).toBe(1);
+        expect(local.gameState.score).toBe(50);
+        expect(local.gameState.piecesPlaced).toBe(seat.gameState.piecesPlaced);
+    });
+
+    it.each([0, 160])('does not score extra locks from a live frame delayed by %i ms', async (delay) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 5 }, 1630);
+        const seat = host.players.get('P1');
+        const local = peer.getLocalPlayer();
+        host.network.setNetworkImpairment({ enabled: true, minDelayMs: delay, maxDelayMs: delay });
+        await Array.from({ length: 11 }).reduce((previous) => previous.then(() => {
+            dropAtColumn(peer, 4);
+            return advance(144);
+        }), Promise.resolve());
+        await advance(400);
+        for (const player of [seat, local]) {
+            expect(player.isAlive).toBe(false);
+            expect(player.deaths).toBe(1);
+            expect(player.gameState).toMatchObject({ score: 550, piecesPlaced: 12, isGameOver: true });
+            expect(player.gameState.lockedPieces).toHaveLength(11);
+        }
+        await advance(1200);
+        peer.pressToRespawn();
+        await advance(256);
+        for (const player of [seat, local]) {
+            expect(player.isAlive).toBe(true);
+            expect(player.gameState).toMatchObject({ score: 550, piecesPlaced: 13, isGameOver: false });
+            expect(player.gameState.lockedPieces).toHaveLength(0);
+        }
+    });
+});

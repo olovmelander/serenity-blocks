@@ -2227,3 +2227,24 @@ storage. Initial fixture lacked dispatchEvent, corrected.
 93/93 and `taskset -c 2,3 npx vitest run tests/unit/settings- tests/unit/steam-cloud- tests/unit/controller- tests/unit/keyboard- tests/unit/gamepad- tests/unit/desktop- tests/unit/packaged- tests/unit/*binding* --maxWorkers=2 tests/unit/reduce-flashing.test.js tests/unit/cloud- tests/unit/theme-collection-cloud` 595/595. No added lint errors or
 warnings. Cloud payload only, no Steam service. Next test delayed
 elimination and incorrect local top-outs, then repeat the suite.
+
+**07:14** Verified `3d23b00`. P1 blocked spawn. A delayed
+playing frame cleared the local game-over flag on a blocked piece
+before host elimination. The peer could lock it again. Level 5,
+seed 1630, 11 central hard drops spaced 144 ms, 160 ms host delay
+gave 600 points and 12 locks on the peer vs 550 and 11 on host.
+Preserve the stopped prediction, reject inputs on that piece, and
+use the three-frame recovery if the host has acknowledged the
+inputs and can play that turn or a later one. Ignore snapshots
+before the last respawn. Death and respawn stay host-owned.
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-placement.test.js -t 'blocked local'` 1/3→3/3 including a falsely predicted top-out
+and a real respawn. `(cd ../scratch/overhang-peer && VERSION=new ./run.sh topout.test.js)` levels 1,5,7 × outbound
+0/64/128/192/240/336 × return 0/160 ms, 3/36→36/36. 19 cases with surplus
+placements (1–4 each) across 36 cases before, zero cases now.
+`taskset -c 2,3 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js` 1,318 passed, then 163 focused after fixing
+a lint shadow. No new scoped issues, tsc --noEmit and architecture
+passed. Independent trace found natural-10's passive snapshot to a
+dead player began 131 ms before results. The host retired it at
+results, the peer applied both chunks and the ACK arrived after
+teardown. No leaked barrier. Next freeze this revision, run the
+suite and session matrix, then verify audio transitions.
