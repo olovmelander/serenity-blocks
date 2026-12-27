@@ -363,3 +363,63 @@ checkpoints or pending index entries. Same Linux VM and isolated fixtures.
 Next verify the Battle Log retains only official deaths while preserving
 earlier rounds, then pursue measured snapshot allocations. Scratch profiling
 now uses `WINDOWS=6 SIZE=16 WARM=35 REPEATS=200` with real keyframes.
+
+**13:32** Verified `a7a5069`, `0b3078d`, `281718a` and `eec980b`.
+All checkout edits committed before this update. No failed checkpoints.
+
+- P2 `0b3078d` in `online-kill-feed`, `OnlineMultiplayerMode`,
+  `online-session-final-boards` and `online-garbage-event-bridge`.
+  Live combat can continue during confirmation. Index log rows by
+  participant and cumulative count, retract only provably extra deaths
+  and attacks in the last round. Preserve older history and unknown counts.
+  `python3 feed.py ui-meter` or `ui-log`, then in the corresponding soak,
+  `QA_CPU=0 bash run.sh --no-cache feed.test.js`, 0/7 → 7/7 and 22/22
+  with the five earlier final display tests. Red integration case then
+  351/351 using 13:21 meter command plus `online-battle-log*,*kill-feed*,*attack-router*`.
+  `bash fixture.sh race20 logrows && QA_CPU=4 bash race.sh race20`
+  then 12:22 partition, epoch and red commands, 17/20/84/17 all passed.
+- P2 `281718a` and `eec980b` in `binary-encoding` and
+  `binary-encoding-roundtrip`. At 30 Hz, even tiny deltas allocated up to
+  65,600 bytes per call before trimming. Reuse a single bounded writer.
+  Keep packets independent across errors, roster changes and reentry.
+  Write UTF-8 directly with encodeInto, retain the exact 255-byte prefix
+  fallback, reuse text codecs. Each optimization had a red allocation
+  test first. 342/342 then 350/350 via
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*binary*,*wire*,*continuation*,*snapshot*,*resync*,*host-migration*,online-session-*migration*,online-session-final*,online-session-*round*,online-session-*rematch*,*match-compatibility*}.test.js`.
+  Typecheck initially needed explicit codec property declarations, fixed.
+  Typecheck and fitness passed, no new lint issues (direct source errors
+  102 → 100 → 99 on codec, 16 inherited on tests). Two scratch mistakes
+  (test import path and lint diff helper path) resolved and rerun.
+- Real packets from six simulated minute-long host runs, 2/4/8 seats.
+  `WARM=1 REPEATS=1 RUNS=B1 VERIFY=1 bash codec/cpu.sh verifyTexts bytes texts`
+  and same for `verifyWriter bytes writer`. 10,606/10,606 byte-exact,
+  3,027,197 output bytes. Instrumented ArrayBuffer constructor including
+  output slices 438,259,533 → 3,273,341 bytes (−99.25%). Excludes native
+  and other JS allocations. `node codec/strings.mjs bytes texts` seed
+  20262012, all 10,000 matched including 4,174 at 255 bytes and 3,665
+  expected overflow exceptions.
+- `WINDOWS=6 SIZE=16 WARM=35 REPEATS=200 bash codec/cpu.sh writerAB bytes writer`,
+  `node codec/summary.cjs writerAB`. Node single-threaded CPU per encode
+  36.95 → 24.40 µs (−34.0%), mean run p99 229 → 136 µs. Single-core GC
+  under artificial saturation is not a game frame-time estimate.
+- Electron 44.9.3 isolated renderer on Xvfb, acceleration off, CPUs 1,4,
+  bundled production flags. `node codec/export.mjs`, then
+  `bash codec/electron.sh encwriter1 bytes writer` and encwriter2,
+  `node codec/pool.cjs encwriter1 encwriter2`. ABBA twice, 96 snapshots
+  per batch per case, 40 warm-ups and 180 measured batches. Average
+  µs per packet in a batch 30.89 → 14.23 (−53.9%), median 17.71 → 12.50,
+  p95 120.83 → 26.04, p99 190.63 → 63.54. All six case means improved.
+- Text codecs incrementally, `bash codec/electron.sh enctexts1 writer texts`
+  and `CPU_PROFILE=decode.js bash codec/electron.sh dectexts1 writer texts`,
+  repeat through 5, pool by prefix. First two ABBA sets under load
+  encode 20.06 → 18.77 µs, decode 21.70 → 29.29 (+35%). Next three with
+  competing jobs finished, encode 15.74 → 12.89, decode 21.88 → 17.16.
+  All five together encode 17.47 → 15.24 (−12.8%), decode 21.81 → 22.01
+  (+0.9%, within variation). No reliable decode timing gain claimed.
+
+Current `bash moves.sh moves21 texts 3 && node movestats.cjs moves21`
+reproduces old recovery poses at high level. 229 stale at send, 516 became
+stale in transit, one ahead. `node turn.cjs moves21 10 P1 22408 23304`,
+sequence 79, local placement 23 → 22 at 22,760 ms while host at 23.
+Next isolate causes and test conservative recovery. `bash why.sh why21 texts 3`
+running in scratch. Transit review read-only in a separate scratch folder.
