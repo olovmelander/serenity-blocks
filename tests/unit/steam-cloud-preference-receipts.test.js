@@ -122,6 +122,28 @@ describe('lost local confirmation after a preference upload', () => {
         expect(JSON.parse(remote.get(BINDINGS)).keyBindings).toMatchObject(expected.keyBindings);
     });
 
+    it('keeps a second device’s theme and song across an unrelated live save after storage reopens', async () => {
+        const device = open(new Map());
+        await device.sync();
+        device.save({ musicTrack: 'CinderDrift', backgroundTheme: 'cinder-drift' });
+        const write = localStorage.setItem.getMockImplementation();
+        localStorage.setItem.mockImplementation(() => { throw new Error('device full'); });
+        await device.cloud.flushPendingUploads();
+        localStorage.setItem.mockImplementation(write);
+
+        const doc = JSON.parse(remote.get(SETTINGS));
+        expect(doc.settings.backgroundTheme).toBe('cinder-drift');
+        const choice = { musicTrack: 'BloodMoon', backgroundTheme: 'blood-moon' };
+        Object.assign(doc.settings, choice);
+        remote.set(SETTINGS, JSON.stringify(doc));
+        device.save({ dasDelay: 177 });
+        await device.cloud.flushPendingUploads();
+
+        expect(device.settings.get()).toMatchObject(choice);
+        expect(JSON.parse(remote.get(SETTINGS)).settings).toMatchObject({ ...choice, dasDelay: 177 });
+        expect(device.settings.takeStartupEdits()).toEqual([]);
+    });
+
     it('checks a lost Steam response again before retrying the cached payload', async () => {
         const device = open(new Map());
         await device.sync();

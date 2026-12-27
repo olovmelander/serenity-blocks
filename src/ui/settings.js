@@ -609,22 +609,22 @@ export class SettingsManager {
 
     acknowledgePreferenceEdits(keys, partial = new Map()) {
         if (!partial.size && !keys.some((key) => Object.hasOwn(this.pendingPreferences, key))) return true;
+        const pending = { ...this.pendingPreferences };
+        keys.forEach((key) => { delete pending[key]; });
+        partial.forEach((previous, key) => {
+            const current = this.bindingEditSnapshot(key);
+            if (!current) return;
+            pending[key] = pending[key].filter((slot) => (
+                !previous.has(slot) || previous.get(slot) !== current.get(slot)
+            ));
+            if (!pending[key].length) delete pending[key];
+        });
         try {
             const saved = JSON.parse(this.lastSavedJSON);
             const sent = saved._pendingPreferences || {};
             delete saved._pendingPreferences;
             delete saved._preferenceWriteId;
             delete saved._preferenceRevisions;
-            const pending = { ...this.pendingPreferences };
-            keys.forEach((key) => { delete pending[key]; });
-            partial.forEach((previous, key) => {
-                const current = this.bindingEditSnapshot(key);
-                if (!current) return;
-                pending[key] = pending[key].filter((slot) => (
-                    !previous.has(slot) || previous.get(slot) !== current.get(slot)
-                ));
-                if (!pending[key].length) delete pending[key];
-            });
             const json = this._profileJSON(saved, pending);
             try {
                 // Another window might have saved, or a slider may still be
@@ -646,12 +646,14 @@ export class SettingsManager {
                 const receipt = { id: this.preferenceWriteId, done, actions };
                 localStorage.setItem(`${this.STORAGE_KEY}.ack`, JSON.stringify(receipt));
             }
-            this.pendingPreferences = pending;
-            return true;
         } catch (error) {
             console.warn('Failed to acknowledge saved preferences:', error);
-            return false;
         }
+        // The Cloud write is already confirmed. Keep the live choices in
+        // sync with the uploader even if both local writes failed. A restart
+        // can recover the same acknowledgment from the Cloud document.
+        this.pendingPreferences = pending;
+        return true;
     }
 
     /** Last settled choices, excluding any live slider preview. */
