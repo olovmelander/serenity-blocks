@@ -243,6 +243,7 @@ export class OpponentWatchManager {
         if (stats) {
             stats.occupied = occupied;
             stats.hiddenSig = hiddenSig;
+            stats.paintHash = hash;
         }
         return hash;
     }
@@ -959,6 +960,7 @@ export class OpponentWatchManager {
     }
 
     _invalidateBoardPaint() {
+        this._paintVersion = (this._paintVersion || 0) + 1;
         this._renderSigs?.clear();
         this._lastNextPieces?.clear();
         this._spotlightSig = null;
@@ -989,7 +991,7 @@ export class OpponentWatchManager {
                 this._renderSigs.set(playerId, sig);
             }
 
-            this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind);
+            this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind, board);
         });
 
         // Spectator main board: render the selected player full-size each frame.
@@ -1353,7 +1355,7 @@ export class OpponentWatchManager {
             this._spotlightSig = sig;
         }
 
-        this._renderMiniBoard(this.spotlightCtx, player.grid, player.currentPiece, player.blind);
+        this._renderMiniBoard(this.spotlightCtx, player.grid, player.currentPiece, player.blind, this._spotlightScan);
     }
 
     /**
@@ -2135,13 +2137,13 @@ export class OpponentWatchManager {
      * Render a mini-board to canvas
      * Uses 8px block size for compact display
      */
-    _renderMiniBoard(ctx, grid, currentPiece, blind) {
+    _renderMiniBoard(ctx, grid, currentPiece, blind, scan) {
         if (!ctx || !grid) return;
 
         // The online field sets these exact CSS dimensions in _handleResize.
         // Reading each tile's bounds here can force layout after a HUD write and
         // includes transient transforms such as a shake. Spotlight sizes separately.
-        const canvas = ctx.canvas;
+        const { canvas } = ctx;
         const block = ctx === this.spotlightCtx ? 0 : (this._fieldLayout?.block || 0);
         let displayWidth = block * 10;
         let displayHeight = block * 20;
@@ -2169,15 +2171,14 @@ export class OpponentWatchManager {
         // Calculate dynamic block size based on the new, true canvas width.
         const blockSize = canvas.width / 10;
 
-        // Clear canvas
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.imageSmoothingEnabled = false;
-        ctx.fillStyle = 'rgba(10, 15, 25, 0.6)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        // Render cohesive opponent grid blocks; hidden cells (blind attacks) stay hidden here
-        // too, as on that player's own board.
-        this._drawCohesiveGrid(ctx, visibleGrid(grid, blind), blockSize, this._colorCache);
+        const layer = this._settledLayer(ctx, grid, blind, scan);
+        if (layer) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(layer, 0, 0);
+        } else {
+            this._paintSettledGrid(ctx, grid, blind);
+        }
 
         if (currentPiece && currentPiece.shape) {
             const ghostY = this._calculateGhostY(currentPiece, grid);
@@ -2186,6 +2187,51 @@ export class OpponentWatchManager {
             }
             this._drawCurrentPiece(ctx, currentPiece, blockSize, this._colorCache);
         }
+    }
+
+    _paintSettledGrid(ctx, grid, blind) {
+        const { width, height } = ctx.canvas;
+        ctx.clearRect(0, 0, width, height);
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = 'rgba(10, 15, 25, 0.6)';
+        ctx.fillRect(0, 0, width, height);
+        this._drawCohesiveGrid(ctx, visibleGrid(grid, blind), width / 10, this._colorCache);
+    }
+
+    // One background per visible tile or spotlight. Keep the ghost, current piece
+    // and effects live while the stack is unchanged between locks.
+    _settledLayer(ctx, grid, blind, scan) {
+        if (!this._opponentDirtyCheck || !scan?.occupied || !ctx.drawImage || !this._getStyleManager()) return null;
+        // The active palette uses the same effects for all seven pieces. Glow
+        // pulses sample the clock in drawPieceSolid and must be redrawn.
+        const style = this._getStyleConfig('I');
+        if (style.renderMode === 'glow' && (style.effects?.pulse || style.rendererOverrides?.canvas?.pulse)) {
+            return null;
+        }
+
+        const { width, height } = ctx.canvas;
+        if (!scan.layer) {
+            const canvas = document.createElement('canvas');
+            const paint = canvas.getContext?.('2d');
+            if (!paint) return null;
+            const layer = { canvas, paint, hash: null };
+            canvas.addEventListener?.('contextlost', () => { layer.hash = null; });
+            scan.layer = layer;
+        }
+        const { layer } = scan;
+        if (layer.paint.isContextLost?.()) return null;
+        if (layer.canvas.width !== width || layer.canvas.height !== height) {
+            layer.canvas.width = width;
+            layer.canvas.height = height;
+            layer.hash = null;
+        }
+        if (layer.hash !== scan.paintHash || layer.hidden !== scan.hiddenSig || layer.version !== this._paintVersion) {
+            this._paintSettledGrid(layer.paint, grid, blind);
+            layer.hash = scan.paintHash;
+            layer.hidden = scan.hiddenSig;
+            layer.version = this._paintVersion;
+        }
+        return layer.canvas;
     }
 
     _drawCohesiveGrid(ctx, grid, blockSize, colorCache) {
@@ -2417,6 +2463,7 @@ export class OpponentWatchManager {
         this.allPlayers = [];
         this.spotlightCanvas = null;
         this.spotlightCtx = null;
+        this._spotlightScan = null;
         this.spotlightPlayerId = null;
         this.spotlightMode = false;
         this.onSpotlightChange = null;
