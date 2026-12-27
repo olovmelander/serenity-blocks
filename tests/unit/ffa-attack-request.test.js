@@ -412,9 +412,15 @@ describe('handleFfaAttackRequest', () => {
             reason: 'rate_limited',
         });
 
+        // Retries before refill must not spend any of the next legal
+        // report's line allowance, even if they arrive in one wire drain.
+        for (let i = 0; i < ATTACK_REQUEST_BUCKET_CAPACITY; i++) {
+            expect(handleFfaAttackRequest(game, request(physicsSummary()))).toBe(false);
+        }
         game.simTick += ATTACK_REQUEST_TICKS_PER_TOKEN;
         expect(handleFfaAttackRequest(game, request(physicsSummary()))).toBe(true);
         expect(game.attackRouter.routeAttack).toHaveBeenCalledTimes(ATTACK_REQUEST_BUCKET_CAPACITY + 1);
+        expect(game._attackLedgers.get('PEER').claimed).toBe(4 * (ATTACK_REQUEST_BUCKET_CAPACITY + 1));
     });
 
     it('is inert on a peer and logs — but never routes — under authoritative attacks', () => {

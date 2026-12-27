@@ -342,7 +342,6 @@ function occupiedCells(gameState) {
 export function plausibleAttack(game, attacker, summary, settled) {
     const ledger = attackLedger(game, attacker.steamId);
     if (ledger.claimed + summary.totalLines > ledger.cleared * 1.25 + ATTACK_LINES_AHEAD) return false;
-    ledger.claimed += summary.totalLines;
     if (summary.sendForPerfectClear && !settled?.sendForPerfectClear
         && occupiedCells(attacker.gameState) > summary.totalLines * COLS + 8) {
         summary.sendForPerfectClear = false;
@@ -427,6 +426,9 @@ export function handleFfaAttackRequest(game, msg) {
         return reject('rate_limited');
     }
 
+    // Only accepted reports spend the line allowance. A throttled retry
+    // must not make the next real clear appear implausible after refill.
+    attackLedger(game, attackerSteamId).claimed += sanitized.summary.totalLines;
     game._recordNetEvent?.('attack_request', {
         attackerSteamId,
         cascadeSummary: sanitized.summary,
