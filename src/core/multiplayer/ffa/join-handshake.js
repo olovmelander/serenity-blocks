@@ -9,6 +9,7 @@ import {
 } from '../../network/protocol-version.js';
 import { compareMatchCompatibility, MATCH_COMPATIBILITY } from '../../network/match-compatibility.js';
 import {
+    isJoinDownloadActive,
     isJoinHandshakeComplete,
     JOIN_LIFECYCLE_EVENTS,
     transitionFfaJoinState,
@@ -372,16 +373,23 @@ export function registerJoinHandshakeHandlers(game, registry) {
             return;
         }
 
+        // A rematch can arrive before the previous result. Stop only the
+        // previous round's download. A repeated welcome is harmless.
+        if (isJoinDownloadActive(game.joinState) && roundGeneration > game.roundGeneration) {
+            game.stopStateSyncLoop();
+        }
         game.network.matchId = msg.data.matchId;
         game.network.matchNonce = msg.data.matchNonce;
         if (Number.isSafeInteger(roundGeneration)) {
             game._welcomeRound = Math.max(game._welcomeRound || 0, roundGeneration);
         }
         game.network.hostSteamId = msg.data.hostSteamId;
-        transitionFfaJoinState(game, JOIN_LIFECYCLE_EVENTS.WELCOME_ACCEPTED, {
-            hostSteamId: msg.data.hostSteamId,
-            protocolVersion: selectedVersion,
-        });
+        if (!isJoinDownloadActive(game.joinState)) {
+            transitionFfaJoinState(game, JOIN_LIFECYCLE_EVENTS.WELCOME_ACCEPTED, {
+                hostSteamId: msg.data.hostSteamId,
+                protocolVersion: selectedVersion,
+            });
+        }
         game._lastJoinRejection = null;
         cancelJoinAnnounce(game);
     });

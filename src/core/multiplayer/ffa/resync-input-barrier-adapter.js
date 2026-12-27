@@ -56,7 +56,7 @@ export function classifyFfaResyncAck(data) {
 /** @param {Record<string, any>} game @param {{register: Function}} registry */
 export function registerFfaResyncInputBarrierHandlers(game, registry) {
     registry.register(MessageTypes.GAME_STATE_RESYNC_PREPARE, (msg) => {
-        if (game.isHost || !msg?.from || msg.from !== game.network?.hostSteamId) return;
+        if (game.isHost || game.lastMatchResults || !msg?.from || msg.from !== game.network?.hostSteamId) return;
         beginPeerResyncBarrier(game, msg.data, {
             flush: () => {
                 stageFfaInputRecovery(game);

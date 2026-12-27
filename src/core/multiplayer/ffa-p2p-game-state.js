@@ -136,6 +136,18 @@ import {
 import { seededRandom } from '../../utils/helpers.js';
 
 const JOIN_EVENTS = joinLifecycle.JOIN_LIFECYCLE_EVENTS;
+
+/** A retry after results can exhaust its budget and eject a healthy player. */
+function retireRoundRecovery(game, reason) {
+    resyncInputBarrier.cancelResyncInputBarriers(game, reason);
+    disposeResyncState(game);
+    if (joinLifecycle.isJoinDownloadActive(game.joinState)) {
+        joinLifecycle.transitionFfaJoinState(game, JOIN_EVENTS.DOWNLOAD_CANCELLED, {
+            roundGeneration: game.roundGeneration,
+        });
+    }
+}
+
 // Runtime flags resolve via the central registry reader (src/core/flags.js,
 // Phase 0.6): URL `?name=1`/`?name=0` → localStorage `serenity.<name>` → default.
 // The former local readNetFlag clone was consolidated there.
@@ -810,7 +822,13 @@ export class FFAGameStateP2P {
         registry.register(MessageTypes.GAME_STATE_FULL, (msg) => {
             if (!this.isHost) {
                 if (this._shouldDropLiveSnapshotDuringDownload(msg.data, msg)) return;
-                this._transitionJoin(JOIN_EVENTS.LIVE_STATE_ACCEPTED, { snapshotSeq: msg.data?.snapshotSeq ?? null });
+                // With downloadJoin off, live frames continue during recovery.
+                // They do not complete (or interrupt) the chunked transfer.
+                if (!joinLifecycle.isJoinDownloadActive(this.joinState)) {
+                    this._transitionJoin(JOIN_EVENTS.LIVE_STATE_ACCEPTED, {
+                        snapshotSeq: msg.data?.snapshotSeq ?? null,
+                    });
+                }
                 this.syncFromHost(msg.data);
             }
         });
@@ -1118,6 +1136,7 @@ export class FFAGameStateP2P {
             || generation < this.roundGeneration
             || generation === this._lastLobbyStartGeneration
         ) return;
+        if (generation > this.roundGeneration && this.roundGeneration > 0) this.stopStateSyncLoop();
         if (msg.data.inProgress === true && this.roundGeneration > 0 && generation > this.roundGeneration) {
             // A lost start can strand an existing client on the previous
             // result or with a live loop. Release both before downloading.
@@ -1126,7 +1145,6 @@ export class FFAGameStateP2P {
             this._readyBarrierTimer = null;
             this._pendingRoundStart = null;
             this.stopGameLoop();
-            this.stopStateSyncLoop();
             this._resetMatchProgress();
             this.network.resetSnapshotBaselines?.();
         }
@@ -1987,10 +2005,9 @@ export class FFAGameStateP2P {
         console.log(`📡 State sync started (${this.STATE_SYNC_RATE}Hz with delta optimization)`);
     }
 
-    /**
-    * Stop state sync loop
-    */
+    /** Retire round-owned transfers even on a peer with no broadcast timer. */
     stopStateSyncLoop() {
+        if (!this._disposed) retireRoundRecovery(this, 'sync_stopped');
         if (this.stateSyncInterval) {
             clearInterval(this.stateSyncInterval);
             this.stateSyncInterval = null;
@@ -2763,6 +2780,7 @@ export class FFAGameStateP2P {
     }
 
     queueResync(steamId) {
+        if (this.gamePhase === 'finished') return;
         const send = (id, _marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier);
         queueFfaResync(this, steamId, send);
     }
@@ -2793,7 +2811,7 @@ export class FFAGameStateP2P {
             source,
             ...retired,
         });
-        if (retired.discardedDownload) {
+        if (joinLifecycle.isJoinDownloadActive(this.joinState)) {
             this._transitionJoin(JOIN_EVENTS.HOST_CHANGED, {
                 previousHostId: previousHostId || null,
                 newHostId,
@@ -2822,7 +2840,7 @@ export class FFAGameStateP2P {
     }
 
     _handleResyncAck(msg) {
-        if (this._disposed) return;
+        if (this._disposed || this.lastMatchResults) return;
         resyncInputBarrier.handleFfaResyncAck(this, msg);
     }
 
@@ -2840,6 +2858,11 @@ export class FFAGameStateP2P {
             });
             return;
         }
+        // Fence before allocating a buffer, transitioning join state or
+        // acknowledging an obsolete transfer. A newer round may still catch up.
+        const generation = msg.data?.roundGeneration;
+        if (generation < this.roundGeneration
+            || (this.lastMatchResults && !(generation > this.roundGeneration))) return;
         handleResyncChunk(this._createResyncContext(), msg);
     }
 
@@ -3630,7 +3653,6 @@ export class FFAGameStateP2P {
             this.stopGameLoop();
             this.stopStateSyncLoop();
             cancelFfaRoundRestart(this);
-            disposeResyncState(this);
             this.attackRouter.isHost = false;
             this.inputJitterBuffer?.clear();
             this.players.forEach(cancelSeatRelease);
@@ -4341,8 +4363,7 @@ export class FFAGameStateP2P {
         this._rejoinCooldowns?.forEach(({ timer }) => clearTimeout(timer));
         this._rejoinCooldowns?.clear();
         this._joinNonceByPeer?.clear();
-        resyncInputBarrier.cancelResyncInputBarriers(this, 'cleanup');
-        disposeResyncState(this);
+        retireRoundRecovery(this, 'cleanup');
         this.stopGameLoop();
         this.stopStateSyncLoop();
         this.hostMigration?.dispose?.();

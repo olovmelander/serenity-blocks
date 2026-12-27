@@ -1450,3 +1450,20 @@ escape among 756 positions. 1,165 passed with 04:46 plus
 `tests/unit/{stillfall-reach,stillfall-mode,stillfall-replay}.test.js`,
 typecheck and boundaries green, scoped lint zero errors and ten existing
 warnings. Next resolve contradictory outcomes in local simultaneous KOs.
+
+**04:55** Verified `f27c743`. P0 rematch failure. Reproduced on the
+task branch with eight independent production loops over simulated Steam,
+65 ms each way, no loss, seed 1630. All dropped five O pieces at columns
+4,0,2,6,8, the last at 59.1 s. At the one-minute limit all seven peers
+had 8/9 chunks. Old retries ejected all seven in 3 s. A 96 ms restart
+left peers downloading with stale boards. The round now releases transfer
+timers, barriers and partial captures at stop, retires the download state,
+ignores obsolete chunks and lets non-blocked live snapshots update during
+a download. Handle a lost end before a new welcome and preserve explicit
+cleanup. Three red cases, all four tracked cases green including every
+seat's score and acknowledgment on rematch. Initial integration found
+cleanup and borrowed-method regressions, fixed before commit. 1,185 green
+with the 04:13 command, typecheck green. Direct ESLint clean on new test.
+`cd ../scratch/join-lab && taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose race.test.js timer.test.js` timed, immediate, delayed and Survivor
+restarts all live, no lifecycle errors. No live Steam. Next P0 stop
+post-result cascade scoring, then stale counters and peer settle attacks.
