@@ -99,3 +99,56 @@ Updated the compatibility source pin, no wire requirement change.
 
 Next compare eight additional link seeds in parallel and isolate the
 remaining recovery and placement causes. No outstanding checkout edits.
+
+**12:36** Verified `ccf0401`, `7026d38`, `d75fc9e`. Rechecked the
+original and `301f283` builds with production render callbacks, independent
+simulated sessions. The older five-case display probe initially failed 5/5
+on **both** builds. The host can keep moving after it seals the winning tick
+during confirmation. Updated the scratch probe to take a deep copy at that
+tick and check the pending Survivor result before its confirmed delivery.
+`bash eyes.sh eyes0 control probe0 1` and `bash eyes.sh eyes3 taps timed3 0`
+passed 5/5 each. For each build all 42 matches deep-matched the earlier
+runs (excluding generated ID and display metadata), 186/186 agreed.
+996/996 displayed final boards matched occupancy and pose on each.
+During play peer frame age p50/95/99 stayed 144/336/560 ms. In simulated
+poor Wi-Fi 1,023 of 1,278,141 → 1,403 of 1,281,906 opponent samples
+were older than one second. Renderer inputs only, no pixel or Steam test.
+
+- `bash links.sh da control 4`, `bash links.sh db taps 3`, `node pairs.cjs da db`
+  compared link seeds 14483, 690101, 101371, 22671, 783961, 57361,
+  42139 and 7883. Cases 0/4/7/10/13/6, three two-minute matches each.
+  One control case timed out at 220 s sharing an oversubscribed pinned core.
+  Kept the failed log and reran `LINKS="42139 7883" bash links.sh da control 4`
+  with a dedicated core, unchanged timeout. 720/720 results per build,
+  144 matches each. Total freezes 1,248,496 → 1,059,920 player-ms (−15.1%,
+  lower all eight seeds), falling-piece time 1,166,608 → 969,248 (−16.9%,
+  lower on seven), pending receipts at shutdown 10 → 5, stale placement
+  commands 6,205 → 5,659. p95 1,072 → 1,088 ms, maximum 2,112 → 2,688 ms,
+  61 matches ≥1 s on both. No claim of reduced tail latency.
+- P2 `7026d38` in `ffa/resync-coordinator` and `ffa/resync-input-barrier-adapter`.
+  Live retries often outran reliable ACKs. Use the same host's actual
+  handshake time and shift one wait interval earlier on slow links.
+  No change in retry count or total loss deadline. Three failing cases in
+  `ffa-resync-transfer.test.js` plus a fast control now pass.
+  `taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{ffa-*resync*,ffa-*join*,online-session-*recovery*,*resync*,match-compatibility}.test.js`
+  226/226, scoped ESLint clean, typecheck passed. Scratch
+  `bash wire.sh wire3 taps 2 && bash wire.sh wire5 retry 1 && node wires.cjs wire3 wire5`
+  measured recovery chunk JSON bytes before framing for 42 matches.
+  Total 27,829,698 → 21,484,318 (−22.8%), repeats 9,411,095 → 2,971,870
+  (−68.4%). 346/346 receipts, 186 agreed. Total frozen 149,024 → 152,064 ms,
+  active 138,240 → 133,936 ms, maximum 1,984 → 1,744 ms. History traces
+  `bash moves.sh moves3 taps 2 && node movestats.cjs moves3` show 254 of
+  656 rejected placements already behind at send, 397 caught during transit,
+  five ahead at send. No retargeting commands across spawns.
+- P1 `d75fc9e` in `ffa/late-garbage` and `ffa-garbage-recovery.test.js`.
+  Reproduced a clean-link attack arriving one command before a hard drop.
+  Require the exact acknowledged drop, next ordinal, original preview and
+  unchanged lines, then the existing full board proof. New positive
+  test failed before, and four unsafe history controls still reject.
+  Same five-file command as 12:22 pinned to CPU 1, 83/83 plus scoped
+  ESLint and typecheck passed. `CASES=0,4,1 bash wire.sh wire6 beforeLock 4`
+  reduced case 0 from four sampled freezes / 976 ms to one / 144 ms.
+
+No unsaved code. Next finish the extended seed and broad regression runs,
+isolate stalls waiting for unrelated players' cascades and verify any
+changes against the original input barrier and migration guarantees.
