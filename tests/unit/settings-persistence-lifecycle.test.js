@@ -318,3 +318,30 @@ describe('single settings capture session', () => {
         cancelSettingsCapture(manager);
     });
 });
+
+describe('binding choices during a failed profile read', () => {
+    it.each([
+        ['keyBindings', 'moveLeft', 'moveRight', 'j'],
+        ['keyBindings', 'moveRight', 'moveLeft', 'j'],
+        ['player2KeyBindings', 'moveLeft', 'moveRight', 'j'],
+        ['gamepadBindings', 'moveLeft', 'moveRight', 4],
+        ['player2GamepadBindings', 'moveLeft', 'moveRight', 4],
+        ['serenityKeyBindings', 'toggleHub', 'nextTheme', 'j'],
+    ])('keeps the new %s assignment over the old %s action', (field, oldAction, action, value) => {
+        const old = managerWithBaseline();
+        old.update({ [field]: { [oldAction]: value } }, false);
+        old.save({ emitEvent: false });
+        const read = vi.spyOn(localStorage, 'getItem');
+        const unavailable = () => { throw new Error('busy'); };
+        read.mockImplementationOnce(unavailable).mockImplementationOnce(unavailable);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const settings = new SettingsManager();
+        settings.load();
+        settings.update({ [field]: { [action]: value } });
+        expect(settings.save()).toBe(false);
+        expect(settings.flushPendingSave()).toBe(true);
+        const layout = new SettingsManager().load()[field];
+        expect(layout[action]).toBe(value);
+        expect(Object.values(layout).filter((button) => button === value)).toHaveLength(1);
+    });
+});

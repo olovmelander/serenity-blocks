@@ -869,6 +869,12 @@ export class SettingsManager {
         if (this.didLoadFromStorage) this.lastSavedSettings = snapshotSettings(this.settings);
         if (!pending || this.didLoadFromStorage) this.dirtyKeys.clear();
         if (pending && this.didLoadFromStorage) {
+            // Give actions remapped during the outage first claim on their
+            // controls, just as when merging a newer local choice into Cloud.
+            for (const [key, sanitize] of Object.entries(BINDING_SANITIZERS)) {
+                if (!pending[key]) continue;
+                pending[key] = sanitize({ ...this.settings[key], ...pending[key] }, Object.keys(pending[key]));
+            }
             this.update(pending, false);
             this._notifyChanges(this.getChanges(previous, this.settings));
         }

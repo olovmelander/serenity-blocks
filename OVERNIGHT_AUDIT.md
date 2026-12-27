@@ -2335,3 +2335,17 @@ Includes immediate and delayed controls, settings and bindings,
 startup and refresh with and without outstanding local edits.
 `taskset -c 0 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=1 tests/unit/settings- tests/unit/reduce-flashing` 951 passed. Scoped lint unchanged.
 Next preserve an explicit remap during a transient profile outage.
+
+**07:26** Verified `7dc8b30`. P1. If the profile was unreadable
+and the player reassigned Right to J, the older Left=J could
+claim it back during recovery. Give remapped actions priority
+when normalizing the recovered layout. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/settings-persistence-lifecycle.test.js -t "binding choices"`
+and `taskset -c 0 node ../scratch/save-integrity/late-conflict.mjs "$PWD"` 1/6→6/6 across P1/P2 keyboard, pads
+and Serenity, including simulated cloud copies. `taskset -c 0 npx vitest run tests/unit/settings- tests/unit/steam-cloud- tests/unit/controller- tests/unit/keyboard- tests/unit/gamepad- tests/unit/desktop- tests/unit/packaged- tests/unit/*binding* --maxWorkers=1 tests/unit/reduce-flashing.test.js tests/unit/cloud- tests/unit/theme-collection-cloud`
+612 passed. No new lint issues. v29 `(cd ../scratch/soak29 && ./red.sh && ./replay.sh)` 576.66 s,
+117 matches, 154,294 drops attempted, 636,173 applied inputs,
+11,978 attacks, 51,146 rows, 2,469 deaths, 530/530 results agree.
+103,982 drops, 42,482 duplicates and 112,205 reordered packets.
+No frozen finishes, exhaustion, decode errors or residual timers
+after drain. Checking five missing completions out of 3,079 starts.
+Next verify unreadable profile acknowledgments and the level display.
