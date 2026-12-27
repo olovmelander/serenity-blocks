@@ -2414,3 +2414,16 @@ keyboard, pad and Serenity combinations now preserve both
 choices. 2,196 lost remote actions and 222 lost local actions
 before. `taskset -c 0,1 npx vitest run tests/unit/settings- tests/unit/steam-cloud- tests/unit/controller- tests/unit/keyboard- tests/unit/gamepad- tests/unit/desktop- tests/unit/packaged- tests/unit/*binding* --maxWorkers=2 tests/unit/reduce-flashing.test.js tests/unit/cloud- tests/unit/theme-collection-cloud` 616 passed,
 lint unchanged. Next isolate live slider previews from uploads.
+
+**07:34** Verified `ed7ba81`. P1 volume changed after restart.
+`taskset -c 0 node ../scratch/save-integrity/slider-real.mjs "$PWD"` used a real DAS save then started dragging
+music volume 40→10 at 1,440 ms, held through the 1,500 ms upload
+and released back at 40 around 1,562 ms. The upload included
+the live preview. Disk stayed 40 but simulated Cloud and restart
+were 10. Export settled settings and bindings for queued uploads
+and retries. Leave ordinary exports live. Now 40 throughout except
+the requested preview. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js -t 'live slider drag'` 0/2→2/2 and
+`taskset -c 0 node ../scratch/save-integrity/slider-leak.mjs "$PWD"` 4/6→6/6 on restart. All 208 concurrent
+cases still pass. `taskset -c 1,2 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=2 tests/unit/settings- tests/unit/reduce-flashing` 963 passed. No added lint
+issues. Next align the flashing protection and UI for malformed
+profiles, then retest audio gain and run another full snapshot.

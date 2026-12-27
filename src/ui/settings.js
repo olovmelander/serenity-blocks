@@ -547,6 +547,11 @@ export class SettingsManager {
         }
     }
 
+    /** Last settled choices, excluding any live slider preview. */
+    getSavedSettings() {
+        return snapshotSettings(this.lastSavedSettings);
+    }
+
     /** @returns {Object} Current settings */
     get() {
         return this.settings;

@@ -768,7 +768,7 @@ export class SteamCloudSyncManager {
         if (!edits) throw new Error('Local preference import pending');
         this.preferenceCopies.set(fileName, remote.data);
         if (!edits.length) return null;
-        return this._buildLocalPayload(fileName);
+        return this._buildLocalPayload(fileName, { forUpload: true });
     }
 
     _mayUpload(fileName) {
@@ -1429,9 +1429,9 @@ export class SteamCloudSyncManager {
         if (WHOLE_DOCUMENTS.has(fileName) && this.settingsManager?.storageReadBlocked) return null;
 
         if (fileName === CLOUD_FILES.SETTINGS) {
-            payload = this._exportSettings({ includeUpdatedAt });
+            payload = this._exportSettings({ includeUpdatedAt, forUpload });
         } else if (fileName === CLOUD_FILES.KEYBINDS) {
-            payload = this._exportKeybinds({ includeUpdatedAt });
+            payload = this._exportKeybinds({ includeUpdatedAt, forUpload });
         } else if (fileName === CLOUD_FILES.ODYSSEY) {
             payload = this._exportOdyssey();
             if (payload === undefined) {
@@ -1489,9 +1489,9 @@ export class SteamCloudSyncManager {
         };
     }
 
-    _exportSettings({ includeUpdatedAt = true } = {}) {
+    _exportSettings({ includeUpdatedAt = true, forUpload = false } = {}) {
         if (!this.settingsManager) return null;
-        const settings = this.settingsManager.get();
+        const settings = (forUpload && this.settingsManager.getSavedSettings?.()) || this.settingsManager.get();
         const filtered = pickKeys(settings, CLOUD_SETTINGS_KEYS);
         const payload = {
             version: 1,
@@ -1503,9 +1503,9 @@ export class SteamCloudSyncManager {
         return payload;
     }
 
-    _exportKeybinds({ includeUpdatedAt = true } = {}) {
+    _exportKeybinds({ includeUpdatedAt = true, forUpload = false } = {}) {
         if (!this.settingsManager) return null;
-        const settings = this.settingsManager.get();
+        const settings = (forUpload && this.settingsManager.getSavedSettings?.()) || this.settingsManager.get();
         const filtered = pickKeys(settings, CLOUD_KEYBIND_KEYS);
         const payload = {
             version: 1,

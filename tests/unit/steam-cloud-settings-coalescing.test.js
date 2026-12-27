@@ -216,6 +216,43 @@ describe('Steam Cloud edits made before local storage returns', () => {
     });
 });
 
+describe('Steam Cloud uploads during a live slider drag', () => {
+    it.each([0.4, 0.6])('publishes only settled values when the slider finishes at %s', async (final) => {
+        const settings = new SettingsManager();
+        settings.update({ musicVolume: 0.4 });
+        settings.save({ emitEvent: false });
+        const manager = new SteamCloudSyncManager({ settingsManager: settings });
+        managers.push(manager);
+        markCloudRead(manager);
+        manager._registerEventHandlers();
+        const name = 'settings.json';
+        let remote = JSON.stringify(manager._exportSettings());
+        manager.preferenceCopies.set(name, remote);
+        steam.cloudRead.mockImplementation(async (file) => ({
+            supported: true, data: file === name ? remote : null,
+        }));
+        steam.cloudWrite.mockImplementation(async (file, json) => {
+            if (file === name) remote = json;
+            return { supported: true, success: true };
+        });
+        settings.update({ dasDelay: 132 });
+        settings.save();
+        await vi.advanceTimersByTimeAsync(1440);
+        settings.update({ musicVolume: 0.1 });
+        settings.scheduleSave();
+        await vi.advanceTimersByTimeAsync(120);
+        expect(settings.get().musicVolume).toBe(0.1);
+        expect(JSON.parse(localStorage.getItem(settings.STORAGE_KEY)).musicVolume).toBe(0.4);
+        expect(JSON.parse(remote).settings).toMatchObject({ musicVolume: 0.4, dasDelay: 132 });
+        settings.update({ musicVolume: final });
+        settings.flushPendingSave();
+        await vi.advanceTimersByTimeAsync(1800);
+        expect(JSON.parse(remote).settings.musicVolume).toBe(final);
+        expect(new SettingsManager().load().musicVolume).toBe(final);
+        manager.dispose();
+    });
+});
+
 describe('settings saved while Steam Cloud starts', () => {
     it('defers both preference directions until a failed local read can be recovered', async () => {
         const settings = new SettingsManager();
