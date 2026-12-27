@@ -299,7 +299,7 @@ describe('settings saved while Steam Cloud starts', () => {
         restarted.dispose();
     });
 
-    it.each(['ledger', 'profile'])('keeps a new cloud value after failed %s acknowledgments', async (kind) => {
+    it.each(['ledger', 'profile', 'read'])('keeps a new cloud value after failed %s acknowledgments', async (kind) => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const first = new SettingsManager();
         first.update({ musicVolume: 0.2 });
@@ -309,8 +309,16 @@ describe('settings saved while Steam Cloud starts', () => {
         const write = localStorage.setItem.getMockImplementation();
         const unavailable = kind === 'ledger' ? STEAM_STORAGE_KEYS.CLOUD_PENDING : first.STORAGE_KEY;
         let failures = 0;
+        const read = localStorage.getItem;
+        vi.spyOn(localStorage, 'getItem').mockImplementation((key) => {
+            if (kind === 'read' && key === first.STORAGE_KEY) {
+                failures += 1;
+                throw new Error('unavailable');
+            }
+            return read(key);
+        });
         localStorage.setItem.mockImplementation((key, value) => {
-            if (key === unavailable) {
+            if (kind !== 'read' && key === unavailable) {
                 failures += 1;
                 throw new Error('busy');
             }
@@ -323,6 +331,7 @@ describe('settings saved while Steam Cloud starts', () => {
         first.dispose();
 
         localStorage.setItem.mockImplementation(write);
+        localStorage.getItem.mockRestore();
         const next = new SettingsManager();
         next.load();
         const again = startPreferences(next);

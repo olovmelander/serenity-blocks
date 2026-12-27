@@ -519,9 +519,6 @@ export class SettingsManager {
     acknowledgePreferenceEdits(keys) {
         if (!keys.some((key) => Object.hasOwn(this.pendingPreferences, key))) return;
         try {
-            // Another window might have saved, or a slider may still be
-            // debouncing. Only edit metadata on our last durable snapshot.
-            if (localStorage.getItem(this.STORAGE_KEY) !== this.lastSavedJSON) return;
             const saved = JSON.parse(this.lastSavedJSON);
             const sent = saved._pendingPreferences || {};
             delete saved._pendingPreferences;
@@ -530,6 +527,9 @@ export class SettingsManager {
             keys.forEach((key) => { delete pending[key]; });
             const json = this._profileJSON(saved, pending);
             try {
+                // Another window might have saved, or a slider may still be
+                // debouncing. Only edit metadata on our last durable snapshot.
+                if (localStorage.getItem(this.STORAGE_KEY) !== this.lastSavedJSON) return;
                 localStorage.setItem(this.STORAGE_KEY, json);
                 this.lastSavedJSON = json;
             } catch (error) {

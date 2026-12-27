@@ -2349,3 +2349,15 @@ and Serenity, including simulated cloud copies. `taskset -c 0 npx vitest run tes
 No frozen finishes, exhaustion, decode errors or residual timers
 after drain. Checking five missing completions out of 3,079 starts.
 Next verify unreadable profile acknowledgments and the level display.
+
+**07:27** Verified `0816483`. P1 partial acknowledgment
+follow-up. A failed profile read during confirmation also needs
+the saved revision's receipt. An actual mismatch still leaves a
+newer window's profile untouched. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js -t 'failed read acknowledgments|different window'` 1/2→2/2.
+`taskset -c 0 node ../scratch/save-integrity/ack-matrix.mjs "$PWD"` 96/120→108/120 across live and quit,
+fresh edits, settings and remaps. Both read failure groups fixed.
+The 12 remaining cases cannot write the profile or its receipt
+and have no newer local edit. An older upload can replay at the
+next start in that situation. 152 passed via `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js tests/unit/steam-cloud-lifetime tests/unit/steam-cloud-write-ownership`,
+no added lint issues. Next bound invalid random theme timers
+and finish level correction.
