@@ -2424,3 +2424,41 @@ findings. Clean at be58c8a before this update. No pending WIP.
   Cold optimizer check with both HTML files present had all five up front.
   No Vite configuration change. Next repeat eight network seeds and run
   further stability and verification checks. Final hour 21:01:28 CET.
+
+**20:42** Verified 57801c1, 7e2f98f and bc7b262. No WIP. Tests in
+isolated copies use complete HTML files and separate public/styles copies.
+
+- shiftFullHUD passed four more mock browser games with opposing ±1h clock
+  changes, 10/10 views, 20 remote draws including spectator, both score
+  timers, zero validation failures or page errors. Reproduce in QA with
+  WATCH=1 TRACE_REJECTS=1 TRANSFER=1 CLOCK_STATS=1 CLOCK_JUMP_MS=3600000
+  MATCHES=4 STATION_DEADLINE_MS=292000 STATION_TO=307
+  bash game-browser/run.sh ../current station shiftedBoard 5195.
+- Electron loopback (44.9.3) initially stopped after two of five states in
+  the smoke case. The test advanced only Date.now. Updated the QA simulator
+  to advance both clocks. RUNNER=loop CPUS=0,4 bash ipc/run.sh steadyClock
+  check-chrono-fixed verified 3,072/3,072 snapshots, 624 IPC reads per
+  protocol. With QUICK=1 REALTIME=1 and real clocks, 256/256 per protocol
+  and 52 reads each. Zero drops or errors, mock main relay only.
+- Timing repair payload with a JSON object in sentAt could throw before
+  validation. Reproduced in online-session-match-clock, moved the check
+  ahead of subtraction (7e2f98f). 208 passing, lint destructuring fixed,
+  focused 16 and lint rerun passed. safeClock at 7e2f98f passed production
+  build, artifact and IP checks (file traversal), raceChrono 17 offsets,
+  20/20 partition, 84 v2 elections and 17 regression checks.
+- wireChrono on be58c8a, 42 games, 28 rematches, 186/186 results. Frozen
+  player-ms 182,960→125,104 (−31.6%), active 168,512→116,576 (−30.8%).
+  418→274 pauses, median 416, p95 912, peak 1,648 ms on this candidate.
+  20 games ≥500 ms, three ≥1s. Predicted rows and acks at stop differ
+  in 41/21 cases. Checking the actual presentation in eyesClock.
+- Combined the shifted clocks with netImpair=badwifi on safeClock.
+  heldSweep timed out after the peer dropped once in game 1. Pings
+  continued. The optional reliable impairment queue kept the old epoch
+  deadline for the next send after the clock moved back. Red test missed
+  the second pong at 100 ms. bc7b262 uses the session clock for ordering
+  and timer delays. 526 tests, typecheck, fitness and lint comparison
+  passed (8 inherited). No wire or loss model change. Replaying in
+  heldRepair on reviewClock with MEMORY=1 COLLECT=1, MATCHES=12,
+  STATION_DEADLINE_MS=516000 STATION_TO=531, plus the options above.
+  reviewBuild and eight-seed clockPairs also in progress. Next check
+  results and repeat the production comparison before the final hour.
