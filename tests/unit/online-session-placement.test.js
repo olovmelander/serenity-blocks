@@ -38,6 +38,39 @@ function prepareGap(peer, columns) {
     }), Promise.resolve());
 }
 
+it('releases an eight-player recovery within one round trip after freezing input', async () => {
+    session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'] });
+    const { host, peers } = session;
+    const [peer] = peers;
+    await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 1 }, 1630);
+
+    // Build eight legal stacks large enough to overflow the default four 16 KiB slots.
+    await Array.from({ length: 20 }, (_, i) => (i % 3) * 3).reduce((prior, x) => (
+        prior.then(() => {
+            for (const game of [host, ...peers]) dropAtColumn(game, x);
+            return advance(224);
+        })
+    ), Promise.resolve());
+    expect(peer.getLocalPlayer().gameState.piecesPlaced).toBe(21);
+    const trace = vi.spyOn(host, '_recordNetEvent');
+    for (const game of [host, peer]) {
+        game.network.setNetworkImpairment({ enabled: true, minDelayMs: 256, maxDelayMs: 256 });
+    }
+    expect(peer.network.requestResync(host.localPlayerId, 'desync_detected')).toBe(true);
+    await advance(512); // Request then PREPARE.
+    expect(peer.resyncInputFrozen).toBe(true);
+    await advance(512); // READY then all chunks.
+    const [, capture] = trace.mock.calls.find(([type]) => type === 'resync_started');
+    expect(capture.bytes).toBeGreaterThan(64 * 1024);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(capture.chunkCount).toBe(4);
+    expect(peer.getLocalPlayer().gameState.boardGrid).toEqual(host.players.get('P1').gameState.boardGrid);
+    expect(host.players.get('P1').lastInputSeq).toBe(peer.inputSequence);
+    await advance(512);
+    expect(host.hostResyncInputBarriers.size).toBe(0);
+    expect(host.resyncTransfers.size).toBe(0);
+});
+
 describe('late inputs near a gravity lock', () => {
     it.each([
         ['regular drain', false, true],

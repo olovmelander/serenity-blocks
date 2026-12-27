@@ -19,6 +19,9 @@ import {
 
 export const RESYNC_CHUNK_SIZE = 16 * 1024;
 export const RESYNC_WINDOW = 4;
+// 22 KiB encodes to just under 30 KiB, leaving room for the envelope
+// within a 32 KiB IPC read batch and well below the 64 KiB packet cap.
+const LIVE_WINDOW_CHUNK_LIMIT = 22 * 1024;
 export const RESYNC_TIMEOUT_MS = 300;
 export const RESYNC_MAX_RETRIES = 5;
 export const DOWNLOAD_JOIN_TIMEOUT_MS = 15000;
@@ -341,10 +344,16 @@ export function startResyncTransfer(context, steamId, options = {}) {
     const payload = context.buildPayload({ resyncId, downloadEpoch, inputBarrier });
     const { header } = payload;
     const bytes = encodeUtf8(JSON.stringify(payload));
+    // A fifth chunk costs a full round trip with controls frozen. Balance
+    // live recoveries only when the entire payload fits in one default window.
+    const balancedBytes = Math.ceil(bytes.length / RESYNC_WINDOW);
+    const fitLiveWindow = inputBarrier && owner.resyncWindow === RESYNC_WINDOW
+        && owner.resyncChunkSize === RESYNC_CHUNK_SIZE
+        && balancedBytes > RESYNC_CHUNK_SIZE && balancedBytes <= LIVE_WINDOW_CHUNK_LIMIT;
     const chunks = createResyncChunks(bytes, {
         resyncId,
         downloadEpoch,
-        chunkSize: owner.resyncChunkSize,
+        chunkSize: fitLiveWindow ? balancedBytes : owner.resyncChunkSize,
         baselineSnapshotSeq: header.snapshotSeq,
         baselineSimTick: header.simTick,
         roundGeneration: header.roundGeneration,

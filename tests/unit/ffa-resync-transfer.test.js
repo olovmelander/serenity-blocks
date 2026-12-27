@@ -9,9 +9,14 @@ import {
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
 import {
     createResyncChunks,
+    decodeResyncChunk,
+    decodeUtf8,
     expireInboundDownload,
+    mergeResyncChunks,
+    RESYNC_CHUNK_SIZE,
     RESYNC_INBOUND_TIMEOUT_MS,
     encodeUtf8,
+    startResyncTransfer,
 } from '../../src/core/multiplayer/ffa/resync-coordinator.js';
 import {
     acceptHostResyncReady,
@@ -103,6 +108,34 @@ describe('FFA resync transfer characterization', () => {
     afterEach(() => {
         vi.useRealTimers();
         vi.restoreAllMocks();
+    });
+
+    it.each([
+        [64 * 1024, true, {}, 4],
+        [64 * 1024 + 1, true, {}, 4],
+        [88 * 1024, true, {}, 4],
+        [88 * 1024 + 1, true, {}, 6],
+        [72 * 1024, false, {}, 5],
+        [72 * 1024, true, { resyncWindow: 3 }, 5],
+        [72 * 1024, true, { resyncChunkSize: 8192 }, 9],
+    ])('bounds %i bytes (live recovery %s, overrides %j)', (size, live, overrides, count) => {
+        const state = makeHost({ resyncChunkSize: RESYNC_CHUNK_SIZE, ...overrides });
+        const body = state._buildResyncPayload();
+        body.payload = 'Δ';
+        body.payload += 'x'.repeat(size - encodeUtf8(JSON.stringify(body)).length);
+        state._buildResyncPayload.mockReturnValue(body);
+        const context = state._createResyncContext();
+        expect(startResyncTransfer(context, 'PEER', { inputBarrier: live ? {} : null })).toBe(true);
+        const transfer = getOnlyTransfer(state);
+        expect(transfer.chunks).toHaveLength(count);
+        expect(sentResyncChunks(state)).toHaveLength(state.resyncWindow);
+        expect(transfer.inFlight.size).toBe(state.resyncWindow);
+        const decoded = transfer.chunks.map((chunk) => {
+            expect(encodeUtf8(JSON.stringify(chunk)).length).toBeLessThan(32 * 1024);
+            return { byteOffset: chunk.byteOffset, bytes: decodeResyncChunk(chunk.data, chunk.crc32) };
+        });
+        expect(decodeUtf8(mergeResyncChunks(decoded.reverse()))).toBe(JSON.stringify(body));
+        clearTransferTimers(state);
     });
 
     it('holds a transfer to four chunks until an ACK opens the fifth slot', () => {
