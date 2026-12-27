@@ -2377,7 +2377,7 @@ export class FFAGameStateP2P {
     /** @param {StateSnapshot} state @param {{forceLocal: boolean, reconcileLocal?: boolean, render?: boolean}} options */
     _applySnapshotState(state, options) {
         const { forceLocal, reconcileLocal = false, render = true } = options;
-        if (this._netDiagEnabled) {
+        if (this._netDiagEnabled && (render || forceLocal)) {
             this._netDiag.rx += 1;
             this._maybeFlushNetDiag();
         }
@@ -2387,10 +2387,7 @@ export class FFAGameStateP2P {
             if (this._netDiagEnabled) this._netDiag.genDrops += 1;
             return;
         }
-        // ROUND FENCE: ignore authoritative state from a round we've already left.
-        // After a restart, a stale round-N snapshot (unreliable, deferred) can land
-        // AFTER the reliable round-(N+1) restart; applying it would re-set
-        // isAlive=false / gamePhase='finished' and permanently freeze the next round.
+        // A delayed frame from a finished round must never end the next round.
         if (typeof state.roundGeneration === 'number'
             && state.roundGeneration < this.roundGeneration) {
             if (this._netDiagEnabled) this._netDiag.genDrops += 1;
@@ -2411,9 +2408,7 @@ export class FFAGameStateP2P {
             this.snapshotSeq = Math.max(this.snapshotSeq || 0, state.snapshotSeq);
         }
 
-        // Phase 0: a new round clears stale LOCAL-BOARD HOLD state so a round-1 tail
-        // lock (its recentlyLocked window / hold count) can never bridge into round 2
-        // and spuriously hold round-2's first frames. Robust to every restart path.
+        // A previous round's recent lock must never hold this round's first frames.
         if (this._localBoardHoldRoundGen !== this.roundGeneration) {
             this._localBoardHoldRoundGen = this.roundGeneration;
             this._localBoardHoldCount = 0;
@@ -2697,6 +2692,7 @@ export class FFAGameStateP2P {
         this.winner = state.winner;
 
         if (render) {
+            this._latestLiveSnapshot = state;
             emitMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, { gameState: this, state });
             this.renderAllPlayers();
         }
@@ -2733,6 +2729,7 @@ export class FFAGameStateP2P {
 
     onHostAuthorityChanged({ previousHostId, newHostId, source }) {
         if (previousHostId === newHostId) return false;
+        this._latestLiveSnapshot = null;
         this._resultConfirmation = null;
         if (source !== 'promotion') this._preparedResult = null;
         // A follower may have seen a turn that the successor missed. Compare
@@ -2866,9 +2863,13 @@ export class FFAGameStateP2P {
                 preservePlayerInputFor: this.localPlayerId,
             });
         }
+        const live = !this._pendingRoundStart && resyncSidecar.snapshotAfterRecovery(this._latestLiveSnapshot, state);
+        if (live) this._applySnapshotState(live, { forceLocal: false, reconcileLocal: true, render: false });
         if (!clockProjectionReset) resetFfaFixedClockProjection(this);
         resyncInputBarrier.completeFfaResyncInputBarrier(this, inputPreflight.completion);
-        emitMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, { gameState: this, state, isResync: true });
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, {
+            gameState: this, state: live || state, isResync: true,
+        });
         try { this.renderAllPlayers(); } catch (error) {
             this._recordNetEvent?.('resync_render_failed', { message: String(error?.message || error) });
         }
@@ -4275,6 +4276,7 @@ export class FFAGameStateP2P {
         this._preparedResult = null;
         this._transitionJoin(JOIN_EVENTS.CLOSE, { reason: 'cleanup' });
         this._disposed = true;
+        this._latestLiveSnapshot = null;
         cancelFfaRoundRestart(this);
         this._networkHandlerRegistry?.dispose();
         this.hideCountdownOverlay();

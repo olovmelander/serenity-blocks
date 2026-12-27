@@ -511,3 +511,73 @@ describe('clock adjustment during recovery', () => {
         expectRetired(peer);
     });
 });
+
+describe('live snapshots during a reliable transfer', () => {
+    it.each([false, true])('keeps a lock that overtook an older download (watcher %s)', async (watcher) => {
+        session = await buildSession(vi, { peerIds: ['P1'], watcherIds: watcher ? ['W'] : [] });
+        const { host, peers, wire } = session;
+        const client = peers.at(-1);
+        await startSessionMatch(vi, session);
+        host.stopStateSyncLoop();
+        host.network.resetSnapshotBaselines();
+        host.broadcastGameState();
+        wire.drain();
+
+        if (watcher) host.queueResync(client.localPlayerId);
+        else expect(client._requestResync()).toBe(true);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+        const held = wire.pending.splice(0);
+        expect(held.length).toBeGreaterThan(0);
+        dropAtColumn(host, 0);
+        await vi.advanceTimersByTimeAsync(64);
+        host.broadcastGameState();
+        // Keep reliable notices ordered while a live delta on the other channel arrives.
+        wire.pending = wire.pending.filter((packet) => {
+            if (JSON.parse(packet.serialized).msgType === MessageTypes.GAME_STATE_FULL) return true;
+            held.push(packet);
+            return false;
+        });
+        wire.drain();
+        const board = () => client.players.get('H0').gameState;
+        const cells = () => board().boardGrid.flat().filter(Boolean).length;
+        expect(cells()).toBe(4);
+        const { snapshotSeq } = client;
+        expect(snapshotSeq).toBe(host.snapshotSeq);
+        wire.pending.push(...held);
+        wire.drain();
+        await driveSessionRecovery(vi, wire, host, client, 400);
+
+        expect(client.lastAppliedResyncFence?.snapshotSeq).toBeLessThan(snapshotSeq);
+        expect(cells()).toBe(4);
+        expect(board().score).toBe(host.getLocalPlayer().gameState.score);
+        expect(client.snapshotSeq).toBe(snapshotSeq);
+        expectRetired(client);
+        expect(console.error).not.toHaveBeenCalled();
+    });
+});
+
+it.each(['host', 'epoch', 'round'])('does not replay a live frame across a %s change', async (change) => {
+    session = await buildSession(vi);
+    const { host, peers: [, client], wire } = session;
+    await startSessionMatch(vi, session);
+    host.stopStateSyncLoop();
+    const next = structuredClone(host.buildStateSnapshot());
+    const board = () => client.players.get('H0').gameState;
+    const { x } = host.getLocalPlayer().gameState.currentPiece;
+    host.sendInput('move', { direction: -1 });
+    host.broadcastGameState();
+    wire.drain();
+    expect(board().currentPiece.x).toBe(x - 1);
+
+    if (change === 'host') {
+        // Even a return to the same Steam ID starts a fresh stream.
+        client.hostMigration.adoptHost('P1', 'migration_sync');
+        client.hostMigration.adoptHost('H0', 'migration_sync');
+    }
+    if (change === 'epoch') next.migrationEpoch += 1;
+    if (change === 'round') next.roundGeneration += 1;
+    expect(client._applyResyncState(next)).toBe(true);
+    expect(board().currentPiece.x).toBe(x);
+    expect(client.getLocalPlayer().isAlive).toBe(true);
+    expect(console.error).not.toHaveBeenCalled();
+});

@@ -962,6 +962,20 @@ export function preflightFfaResyncApply(game, state) {
     return { accepted: true };
 }
 
+/**
+ * The reliable transfer may finish after a live delta on the other channel. Keep
+ * the exact download as the baseline, then apply that newer frame as normal.
+ * Host changes retire the saved frame even with migration epochs disabled.
+ * @param {StateSnapshot | null | undefined} live
+ * @param {StateSnapshot} baseline
+ * @returns {StateSnapshot | null}
+ */
+export function snapshotAfterRecovery(live, baseline) {
+    return live && live.gamePhase === 'playing' && baseline.gamePhase === 'playing'
+        && live.roundGeneration === baseline.roundGeneration && live.migrationEpoch === baseline.migrationEpoch
+        && live.snapshotSeq > baseline.snapshotSeq && live.simTick >= baseline.simTick ? live : null;
+}
+
 // Reliable KO and attack notices can overtake the last chunk of their
 // baseline. Only retain counters actually received from this authority,
 // never speculative local state or totals carried over from another match.
