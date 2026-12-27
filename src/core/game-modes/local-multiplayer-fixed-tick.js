@@ -371,14 +371,20 @@ export function createLocalMultiplayerFixedInputBinding(options) {
         releaseSource: (context) => releaseDevice('gamepad', context),
     };
 
-    const clear = () => {
-        activeDevices.fill(null);
-        playerInputs.forEach((playerInput) => clearPlayerInput(playerInput));
+    /** @param {number|null} [slot] a knockout releases only that seat */
+    const clear = (slot = null) => {
+        if (slot !== null) {
+            activeDevices[slot] = null;
+            clearPlayerInput(playerInputs[slot]);
+        } else {
+            activeDevices.fill(null);
+            playerInputs.forEach((playerInput) => clearPlayerInput(playerInput));
+        }
         if (inputController?.fixedTickInputAdapter === keyboardAdapter) {
-            inputController.clearFixedTickInput?.();
+            inputController.clearFixedTickInput?.({ slot });
         }
         if (gamepadController?.fixedTickInputAdapter === gamepadAdapter) {
-            gamepadController.clearFixedTickInput?.();
+            gamepadController.clearFixedTickInput?.({ slot });
         }
     };
     const install = () => {

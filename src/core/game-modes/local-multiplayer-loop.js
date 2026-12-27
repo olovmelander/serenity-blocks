@@ -630,8 +630,8 @@ export function startLocalMultiplayerModeLoop(mode) {
 }
 
 /** Clear canonical holds without releasing fixed timer ownership. */
-export function clearLocalMultiplayerFixedInput(mode) {
-    ensureLoopState(mode).fixedLoop?.inputBinding?.clear?.();
+export function clearLocalMultiplayerFixedInput(mode, slot = null) {
+    ensureLoopState(mode).fixedLoop?.inputBinding?.clear?.(slot);
 }
 
 /** Capture an exact round token for delayed UI/game-over continuations. */

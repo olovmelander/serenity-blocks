@@ -287,11 +287,11 @@ export class InputController {
         }
     }
 
-    releaseFixedTickSource() {
+    releaseFixedTickSource(playerIndex) {
         const { fixedTickInputAdapter: adapter } = this;
         if (typeof adapter?.releaseSource !== 'function') return;
         try {
-            adapter.releaseSource();
+            adapter.releaseSource({ playerIndex });
         } catch (error) {
             console.error('[Keyboard] Fixed-tick source release failed:', error);
         }
@@ -402,21 +402,25 @@ export class InputController {
         return { handled: true, accepted };
     }
 
-    clearFixedTickInput({ dropPhysicalLatches = false } = {}) {
-        this.fixedTickTouchedStates.forEach((state) => clearPlayerInput(state));
-        this.fixedTickTouchedStates.clear();
-        this.releaseFixedTickSource();
-        if (dropPhysicalLatches) {
-            this.fixedTickHeldKeys.forEach((records) => {
-                records.forEach((record) => {
-                    this.keyMap[record.keyMapKey] = false;
-                });
-            });
-            this.fixedTickHeldKeys.clear();
+    clearFixedTickInput({ dropPhysicalLatches = false, slot = null } = {}) {
+        if (slot !== null) {
+            const input = this.resolveFixedTickOwnership(slot).gameState?.playerInput;
+            if (input && this.fixedTickTouchedStates.delete(input)) clearPlayerInput(input);
         } else {
-            this.fixedTickHeldKeys.forEach((records) => {
-                records.forEach((record) => { record.cleared = true; });
-            });
+            this.fixedTickTouchedStates.forEach((state) => clearPlayerInput(state));
+            this.fixedTickTouchedStates.clear();
+        }
+        this.releaseFixedTickSource(slot);
+        for (const [key, records] of this.fixedTickHeldKeys) {
+            for (let i = records.length - 1; i >= 0; i--) {
+                const record = records[i];
+                if (slot !== null && record.playerIndex !== slot) continue;
+                if (dropPhysicalLatches) {
+                    this.keyMap[record.keyMapKey] = false;
+                    records.splice(i, 1);
+                } else record.cleared = true;
+            }
+            if (!records.length) this.fixedTickHeldKeys.delete(key);
         }
     }
 

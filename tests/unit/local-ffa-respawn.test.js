@@ -13,6 +13,7 @@ import {
 } from '../../src/core/game-modes/LocalMultiplayerMode.js';
 import { captureLocalMultiplayerRound } from '../../src/core/game-modes/local-multiplayer-loop.js';
 import { localMatchRespawns } from '../../src/core/game-modes/local-match-rules.js';
+import { createLocalMultiplayerFixedInputBinding } from '../../src/core/game-modes/local-multiplayer-fixed-tick.js';
 import { createBoardEffectHandlers } from '../../src/core/game-modes/board-effect-callbacks.js';
 import { piecePool } from '../../src/utils/object-pool.js';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
@@ -397,6 +398,68 @@ describe('a person plays again', () => {
         expect(mode._onSeatPress(0)).toBe(false);
         expect(mode.multiplayerState.players[0].isAlive).toBe(false);
         expect(mode._downPlayers.size).toBe(0);
+    });
+
+    it('can play with the other device after respawning without disturbing the other seat', () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('window', {});
+        const mode = versusMode(2);
+        const { players } = mode.multiplayerState;
+        const inputController = new InputController();
+        const gamepadController = new GamepadController();
+        gamepadController.setGameActions({});
+        mode.deps = { inputController, gamepadController };
+        const inputBinding = createLocalMultiplayerFixedInputBinding({
+            players, inputController, gamepadController, isEnabled: () => true,
+        });
+        expect(inputBinding.install()).toBe(true);
+        mode._localSimulationLoop.fixedTickEnabled = true;
+        mode._localSimulationLoop.fixedLoop = { inputBinding };
+        mode._setupInputWrappers();
+
+        const left = (playerIndex, physicalKey) => inputController.enqueueFixedTickAction({
+            playerIndex, physicalKey, logicalAction: 'moveLeft', keyMapKey: physicalKey, event: {},
+        });
+        expect(left(0, 'ArrowLeft').accepted).toBe(true);
+        expect(left(1, 'a').accepted).toBe(true);
+        const loseSecondSeat = () => {
+            players[1].lockedPieces = [solidStack()];
+            players[1].boardCacheDirty = true;
+            mode._spawnFirstPiece(1);
+            expect(players[1].isAlive).toBe(false);
+            vi.advanceTimersByTime(RESPAWN_KEY_HOLD_MS);
+        };
+        loseSecondSeat();
+
+        const pad = {
+            buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+            axes: [0, 0, 0, 0],
+        };
+        pad.buttons[0].pressed = true;
+        gamepadController.processGamepadInput(pad, 1);
+        expect(players[1].isAlive).toBe(true);
+        expect(players[1].playerInput.pendingEdges).toEqual([]);
+
+        pad.buttons[0].pressed = false;
+        pad.buttons[14].pressed = true;
+        gamepadController.processGamepadInput(pad, 1);
+        inputController.releaseFixedTickKey('a');
+        expect(players[1].playerInput.pendingEdges).toMatchObject([{ action: 'move', value: -1, phase: 'down' }]);
+        expect(inputBinding.getActiveDevice(1)).toBe('gamepad');
+
+        // The pad is still held at the next knockout. Releasing it must not cancel the fresh key.
+        loseSecondSeat();
+        inputController.notifySeatPress(1, 'rotateRight');
+        expect(left(1, 'a').accepted).toBe(true);
+        pad.buttons[14].pressed = false;
+        gamepadController.processGamepadInput(pad, 1);
+        expect(players[1].playerInput.pendingEdges).toMatchObject([{ action: 'move', value: -1, phase: 'down' }]);
+        expect(inputBinding.getActiveDevice(1)).toBe('keyboard');
+        expect(inputBinding.getActiveDevice(0)).toBe('keyboard');
+        expect(players[0].playerInput.pendingEdges).toHaveLength(1);
+        inputBinding.dispose();
+        mode._removeInputWrappers();
+        mode.multiplayerState.reset();
     });
 
     it('from a real key press, routed by the keyboard controller to its seat', async () => {

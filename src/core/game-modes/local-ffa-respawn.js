@@ -10,7 +10,7 @@
 
 import { replaceActivePiece } from '../active-piece.js';
 import { isBotSlot } from '../ai/local-bot-manager.js';
-import { ownsLocalMultiplayerRound } from './local-multiplayer-loop.js';
+import { clearLocalMultiplayerFixedInput, ownsLocalMultiplayerRound } from './local-multiplayer-loop.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 
 /**
@@ -64,6 +64,8 @@ export async function handleFreeForAllDeaths(mode, playerIndices, creditHolders,
         // Multiple callbacks for one death must still show a single card.
         if (!player || player.isAlive || downPlayers(mode).has(playerIndex)) return;
         anyNew = true;
+        // A fresh well may be played on either device. Discard holds from the old one.
+        clearLocalMultiplayerFixedInput(mode, playerIndex);
         replaceActivePiece(player);
         state.garbageQueues[playerIndex]?.clear();
         const killer = creditHolders?.[playerIndex];
