@@ -13,6 +13,7 @@
  * differential gate rather than changing only one path.
  */
 import { HIDDEN_ROWS, COLORS } from './constants.js';
+import { rebuildBoardGridFromPieces } from './board.js';
 import { isSolidRowId } from './solid-rows.js';
 
 const CASCADE_DEBUG = false;
@@ -41,6 +42,23 @@ export function isPartOfPiece(boardX, boardY, piece) {
         return piece.shape[localY][localX] > 0;
     }
     return false;
+}
+
+/**
+ * An Infinity kick can lock across row zero. Include the overhang in
+ * the flood fill so gravity gets the whole fragment, even if the row
+ * that cleared contained its last visible cell. Never grow the well.
+ */
+export function splitClearedBoard(grid, pieces, isInfinityMode) {
+    if (!isInfinityMode || !pieces.some((p) => p.y < 0)) return findConnectedComponents(grid);
+    const above = pieces.filter((p) => p.y < 0 && p.y >= -p.shape.length);
+    if (!above.length) return findConnectedComponents(grid);
+    const depth = Math.max(...above.map((p) => -p.y));
+    const rows = Array.from({ length: depth }, () => Array(grid[0].length).fill(null));
+    rebuildBoardGridFromPieces(above.map((p) => ({ ...p, y: p.y + depth })), rows);
+    const fragments = findConnectedComponents(rows.concat(grid));
+    fragments.forEach((p) => { p.y -= depth; });
+    return fragments;
 }
 
 /**

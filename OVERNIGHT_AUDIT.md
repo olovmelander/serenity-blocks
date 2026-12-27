@@ -1789,3 +1789,15 @@ ordinary-play comparison found 320 matching locks and matching repeat
 cadence. The earlier hard roof invalidated two survivable J paths on
 one constructed tower and the historical Orb 4 conservation test.
 Next preserve those moves and address the off-board cascade loss at source.
+
+**05:55** Verified `2fd67bb`. P1. Both cascade paths rebuilt falling
+bodies only from cells in the well. A row crossing a vertical I could
+erase every remaining cell of that I. Reproduced six failures at rows
+0 and 1 with and without nearby support. Include overhangs in the
+component search, then return to well coordinates for gravity. Guard
+negative row reads and writes. The well and replay snapshots stay at
+the original height. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/infinity-roof-clears.test.js` 19 passed, including all
+six, with clean shadow comparisons. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{*cascade*,physics-*,infinity-*,local-multiplayer-infinity,game-*,golden-rule-fixtures,board-*,garbage-*,stillfall-physics*}.test.js` 492 passed.
+Boundary check passed, no lint increase. Full suite in progress on
+frozen `2fd67bb`. Next restore legal roof movement and verify the
+original Orb 4 benchmark and J survival cases.

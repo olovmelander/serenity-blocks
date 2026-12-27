@@ -12,7 +12,7 @@ import {
 } from './board.js';
 import { calculateLineClearScore } from './scoring.js';
 import {
-    isPartOfPiece, findConnectedComponents, detectFullLines, removeClearedLines,
+    isPartOfPiece, findConnectedComponents, splitClearedBoard, detectFullLines, removeClearedLines,
 } from './cascade-helpers.js';
 import { resolveCascade } from './cascade-resolver.js';
 import { readFlag } from './flags.js';
@@ -355,7 +355,7 @@ function* fallingRows(gameState, drawCallback, placementGrid, callbacks) {
 
                         // Check if there's a block below that's NOT part of this piece
                         if (
-                            currentBoard[boardY][boardX] !== null
+                            boardY >= 0 && currentBoard[boardY][boardX] !== null
                             && !isPartOfPiece(boardX, boardY, piece)
                         ) {
                             canFall = false;
@@ -372,7 +372,7 @@ function* fallingRows(gameState, drawCallback, placementGrid, callbacks) {
                             if (cell > 0) {
                                 const boardX = piece.x + localX;
                                 const boardY = piece.y + localY + 1; // New position after fall
-                                if (boardY < placementGrid.length && boardX < placementGrid[0].length) {
+                                if (boardY >= 0 && boardY < placementGrid.length && boardX < placementGrid[0].length) {
                                     placementGrid[boardY][boardX] = true;
                                 }
                             }
@@ -941,7 +941,11 @@ export async function processPhysicsLegacy(gameState, callbacks) {
 
         // Split pieces into individual blocks for independent gravity
         rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
-        gameState.lockedPieces = findConnectedComponents(gameState.boardGrid);
+        gameState.lockedPieces = splitClearedBoard(
+            gameState.boardGrid,
+            gameState.lockedPieces,
+            gameState.isInfinityMode,
+        );
 
         // Snapshot board state before gravity so the next cascade can compare deltas
         preGravityBoard = cloneBoardGrid(gameState.boardGrid).map((row) => row.map((cell) => cell !== null));
@@ -1270,7 +1274,11 @@ function* resolvedWaveSteps(gameState, callbacks, result) {
         // --- Clear + split + settle (same deterministic helpers) ---
         gameState.lockedPieces = removeClearedLines(gameState.lockedPieces, fullLines);
         rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
-        gameState.lockedPieces = findConnectedComponents(gameState.boardGrid);
+        gameState.lockedPieces = splitClearedBoard(
+            gameState.boardGrid,
+            gameState.lockedPieces,
+            gameState.isInfinityMode,
+        );
         yield beginSettleLead(gameState, wave.speedMultiplierClass, callbacks);
         yield* fallingRows(gameState, callbacks.draw, null, callbacks);
         yield SETTLE_TAIL_MS * wave.speedMultiplierClass;

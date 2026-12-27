@@ -32,7 +32,7 @@ import {
 } from './constants.js';
 import { rebuildBoardGridFromPieces, cloneBoardGrid, updatePiecePositionInGrid } from './board.js';
 import {
-    detectFullLines, removeClearedLines, findConnectedComponents, isPartOfPiece,
+    detectFullLines, removeClearedLines, splitClearedBoard, isPartOfPiece,
 } from './cascade-helpers.js';
 import { calculateLineClearScore } from './scoring.js';
 
@@ -113,7 +113,7 @@ function settleGravity(lockedPieces, boardGrid, placementGrid) {
                             canFall = false;
                             return;
                         }
-                        if (currentBoard[boardY][boardX] !== null
+                        if (boardY >= 0 && currentBoard[boardY][boardX] !== null
                             && !isPartOfPiece(boardX, boardY, piece)) {
                             canFall = false;
                         }
@@ -128,7 +128,7 @@ function settleGravity(lockedPieces, boardGrid, placementGrid) {
                             if (cell > 0) {
                                 const boardX = piece.x + localX;
                                 const boardY = piece.y + localY + 1;
-                                if (boardY < placementGrid.length && boardX < placementGrid[0].length) {
+                                if (boardY >= 0 && boardY < placementGrid.length && boardX < placementGrid[0].length) {
                                     placementGrid[boardY][boardX] = true;
                                 }
                             }
@@ -314,7 +314,7 @@ export function resolveCascade(lockedPieces, context = {}) {
         // Clear + split + settle (physics.js:920-930).
         pieces.current = removeClearedLines(pieces.current, fullLines);
         rebuildBoardGridFromPieces(pieces.current, boardGrid);
-        pieces.current = findConnectedComponents(boardGrid);
+        pieces.current = splitClearedBoard(boardGrid, pieces.current, context.isInfinityMode);
         preGravityBoard = cloneBoardGrid(boardGrid).map((row) => row.map((cell) => cell !== null));
         const gravitySteps = settleGravity(pieces.current, boardGrid, placementGrid);
 

@@ -50,6 +50,36 @@ describe('Infinity has no hidden rows during cascade resolution', () => {
     });
 
     for (const resolvePhysics of [processPhysicsLegacy, processPhysicsResolved]) {
+        it.each([[0, 1], [1, 2], [1, 100]])(
+            `${resolvePhysics.name} keeps a vertical I across roof clear %i above support %i`,
+            async (line, support) => {
+                const state = createRoofClearState(true, line);
+                state.lockedPieces[0].shape[0][9] = 0;
+                state.lockedPieces.push({
+                    x: 9, y: line - 3, shape: [[1], [1], [1], [1]], pieceId: 2, shapeKey: 'I',
+                });
+                if (support < 100) {
+                    state.lockedPieces.push({
+                        x: 9,
+                        y: support,
+                        shape: Array.from({ length: 100 - support }, () => [1]),
+                        pieceId: 3,
+                        shapeKey: 'I',
+                    });
+                }
+                rebuildBoardGridFromPieces(state.lockedPieces, state.boardGrid);
+                const sample = armCascadeShadow(state);
+                await resolvePhysics(state, {});
+                expect(state.lines).toBe(1);
+                expect(state.lockedPieces.find((p) => p.pieceId === 2)).toMatchObject({
+                    x: 9, y: support - 3, shape: [[1], [1], [1]],
+                });
+                expect(state.boardGrid).toHaveLength(100);
+                expect(state.boardGrid.flat().filter((cell) => cell?.id === 2)).toHaveLength(Math.min(3, support));
+                expect(settleCascadeShadow(sample, state)).toEqual({ status: 'clean' });
+            },
+        );
+
         it.each([0, 1, 2, 3])(`${resolvePhysics.name} clears playable roof row %s`, async (row) => {
             const state = createRoofClearState(true, row);
             const sample = armCascadeShadow(state);
