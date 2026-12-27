@@ -2156,3 +2156,24 @@ compatibility. `taskset -c 0 npx vitest run --maxWorkers=2 tests/unit/{online-se
 1,297 passed. Scoped lint unchanged, new test clean, architecture
 and tsc passed. Next test a peer one spawn ahead under falling
 latency. v26 full and soak still running.
+
+**07:03** Verified `600d35c`. `(cd ../scratch/soak26 && ./red.sh && ./replay.sh)`
+finished at 07:00 in 702.5 s, 17 controls and summary byte-for-byte
+equal to v25 (`cmp ../scratch/soak{25,26}/summary.log`).
+`(cd ../scratch/soak27 && ./red.sh && ./replay.sh)` CPU 1 started 06:57.
+P1 inverse timing. Level 7 seed 1, drop at zero, outbound delay
+128→32 ms at 320 ms, drop T at 1680 ms. The host dropped Z instead,
+leaving it a piece and 50 points behind. A chain 48 ms apart
+reached two pieces ahead. Hold validated early commands at the
+host for their actual piece in order, outside the board, before
+acknowledging. This keeps a recovery from skipping a queued action.
+Bound to 20 per seat, four placements ahead and 500 ms. Never carry
+across death, respawn, replacement, round change or promotion.
+`(cd ../scratch/overhang-peer && VERSION=new FENCE=checkout PAUSE=48 LAST=32 FENCE_TRACE=1 ./run.sh inverse.test.js)`
+and `(cd ../scratch/overhang-peer && VERSION=new FENCE=checkout PAUSE=48 LAST=32 CHAIN=3 SPACE=48 ./run.sh inverse.test.js)`
+each 3/6→6/6. `(cd ../scratch/overhang-peer && VERSION=new FENCE=checkout ./run.sh phase-probe.test.js)` 54/54.
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-placement.test.js tests/unit/{ffa-input-defer,ffa-input-batching,online-session-match-lifecycle,online-session-attack-parity,online-session-round-recovery,ffa-garbage-recovery}.test.js` 142 passed including recovery mid-hold.
+93-file multiplayer pass before the last boundary cases, 1,299
+tests. No new scoped lint, architecture and tsc passed. Next freeze
+this state for comparison, check clock correction during recovery
+and continue audio and mode lifecycle work.

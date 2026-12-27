@@ -57,7 +57,7 @@ import {
 import { runFfaFixedTicks } from './ffa-fixed-tick-runner.js';
 import { drainFfaBufferedInputs, resolveFfaBufferedInputTick } from './ffa-input-scheduling.js';
 import {
-    acknowledgeFfaInput, flushFfaInputBatches, processFfaInputBatch,
+    acknowledgeFfaInput, deferFfaPlacementInput, drainFfaPlacementInputs, flushFfaInputBatches, processFfaInputBatch,
     resetFfaInputEpoch, resetFfaInputTransport,
 } from './ffa-input-batching.js';
 import {
@@ -1476,19 +1476,13 @@ export class FFAGameStateP2P {
         // No jitter buffer, or host-local bypass (§2.1): apply immediately.
         // - Local player (host): full callbacks including garbage routing
         // - Remote player (peer): no garbage routing (peer sends their own game:attack:request)
+        if (steamId !== this.localPlayerId && !this._fixedTickEnabled
+            && deferFfaPlacementInput(this, steamId, player, inputType, data)) return;
+        this._applyValidatedInput(steamId, inputType, data, player);
+    }
+
+    _applyValidatedInput(steamId, inputType, data, player) {
         const isRemotePlayer = steamId !== this.localPlayerId;
-        // Gravity may have locked the intended piece in transit. Consume
-        // that sequence without moving or dropping its successor.
-        if (isRemotePlayer && !this._fixedTickEnabled && data.placement !== undefined) {
-            const placement = inputPlacement(player.gameState);
-            if (!Number.isSafeInteger(data.placement) || (placement !== null && data.placement < placement)) {
-                acknowledgeFfaInput(player, data.seq);
-                this._recordNetEvent?.('input_rejected', {
-                    steamId, inputType, seq: data.seq, reason: 'stale_placement',
-                });
-                return;
-            }
-        }
         const callbacks = isRemotePlayer
             ? this.buildRemotePlayerCallbacks(steamId)
             : this.buildPhysicsCallbacks(steamId);
@@ -3067,6 +3061,7 @@ export class FFAGameStateP2P {
                 if (!this.isHost) this.flushInputBatch();
             } else if (this.isHost) {
                 this.simTick = (Number(this.simTick) || 0) + 1;
+                drainFfaPlacementInputs(this);
                 this.processBufferedInputs(delta); // Wall-clock jitter cadence (§2.3)
                 this.updateAllPlayers();
                 this.attackRouter.updateHotPotato(hostWallTime);

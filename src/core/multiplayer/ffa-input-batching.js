@@ -1,4 +1,6 @@
 import { MessageTypes } from '../network/message-types.js';
+import { sessionTimeMs } from '../network/session-time.js';
+import { inputPlacement } from './ffa/input-defer.js';
 import { cancelResyncInputBarriers } from './ffa/resync-input-barrier.js';
 import { routeFfaResync } from './ffa/resync-request-handler.js';
 import {
@@ -25,6 +27,9 @@ const hostGroupsByGame = new WeakMap();
 const hostProgressByGame = new WeakMap();
 const hostLegacyProgressByGame = new WeakMap();
 const hostPendingGroupsByGame = new WeakMap();
+const futureInputsByGame = new WeakMap();
+const MAX_PLACEMENT_LEAD = 4;
+const MAX_PLACEMENT_WAIT_MS = 500;
 
 /** Advance only the contiguous prefix of commands the host has consumed. */
 export function acknowledgeFfaInput(player, sequenceValue) {
@@ -39,6 +44,83 @@ export function acknowledgeFfaInput(player, sequenceValue) {
     while (player._consumedInputSeqs.delete(next)) next += 1;
     player.lastInputSeq = next - 1;
     return player.lastInputSeq > current;
+}
+
+function rejectPlacement(game, player, steamId, inputType, seq, reason) {
+    acknowledgeFfaInput(player, seq);
+    game._recordNetEvent?.('input_rejected', {
+        steamId, inputType, seq, reason,
+    });
+}
+
+/**
+ * A falling network delay can deliver input for the peer's next spawn
+ * before gravity locks the host's current piece. Hold validated commands
+ * in order, outside the board. A resync must still wait for their ACKs.
+ */
+export function deferFfaPlacementInput(game, steamId, player, inputType, data) {
+    const target = data.placement;
+    if (target === undefined) return false;
+    const placement = inputPlacement(player.gameState);
+    if (placement === null) return false;
+    let pending = futureInputsByGame.get(game);
+    let queue = pending?.get(steamId);
+    if (target === placement && !queue) return false;
+    if (!Number.isSafeInteger(target) || target < placement) {
+        rejectPlacement(game, player, steamId, inputType, data.seq, 'stale_placement');
+        return true;
+    }
+    if (target > placement + MAX_PLACEMENT_LEAD || queue?.length >= FFA_INPUT_BATCH_LIMIT) {
+        rejectPlacement(game, player, steamId, inputType, data.seq, 'placement_limit');
+        return true;
+    }
+    if (!pending) {
+        pending = new Map();
+        futureInputsByGame.set(game, pending);
+    }
+    if (!queue) {
+        queue = [];
+        pending.set(steamId, queue);
+    }
+    queue.push({
+        player,
+        inputType,
+        data,
+        life: player._respawnSeq,
+        round: game.roundGeneration,
+        epoch: game.migrationEpoch,
+        expires: sessionTimeMs() + MAX_PLACEMENT_WAIT_MS,
+    });
+    return true;
+}
+
+/** Drain only on the legacy host loop, never from a timer or inside a spawn callback. */
+export function drainFfaPlacementInputs(game) {
+    const pending = futureInputsByGame.get(game);
+    if (!pending?.size) return;
+    const now = sessionTimeMs();
+    for (const [steamId, queue] of pending) {
+        const player = game.players.get(steamId);
+        while (queue.length) {
+            const command = queue[0];
+            const { inputType, data } = command;
+            if (player !== command.player || command.round !== game.roundGeneration
+                || command.epoch !== game.migrationEpoch) {
+                queue.shift();
+                continue;
+            }
+            const placement = inputPlacement(player.gameState);
+            const expired = now > command.expires || !player.isAlive || player._respawnSeq !== command.life;
+            if (!expired && data.placement > placement) break;
+            queue.shift();
+            if (expired || data.placement !== placement) {
+                rejectPlacement(game, player, steamId, inputType, data.seq, 'placement_expired');
+            } else {
+                game._applyValidatedInput(steamId, inputType, data, player);
+            }
+        }
+        if (!queue.length) pending.delete(steamId);
+    }
 }
 
 function fixedTickBaseOrdinal(inputs) {
@@ -391,13 +473,15 @@ function trimReceivedInputPrefix(game, steamId, inputs, fixedTickEnabled) {
 
 /**
  * An active seat has restarted its client. Retain all validated commands
- * already in the jitter buffer. READY must cover those too, even if their
- * ticks fall after HELLO. A partial or unscheduled group is uncommitted.
+ * already waiting for their tick or piece. READY must cover those too,
+ * even if they run after HELLO. A partial or unscheduled group is uncommitted.
  */
 export function retireFfaInputProducer(game, steamId) {
     const applied = game.players?.get(steamId)?.lastInputSeq ?? 0;
     hostGroupsByGame.get(game)?.delete(steamId);
     hostPendingGroupsByGame.get(game)?.delete(steamId);
+    const held = futureInputsByGame.get(game)?.get(steamId)?.at(-1);
+    if (held) return Math.max(applied, held.data.seq);
     const previous = hostProgressByGame.get(game)?.get(steamId);
     if (!game._fixedTickEnabled || !previous || previous.roundGeneration !== game.roundGeneration) return applied;
     previous.producerRetired = true;
@@ -420,12 +504,14 @@ export function resetFfaInputTransport(game, steamId = null) {
         hostProgressByGame.delete(game);
         hostPendingGroupsByGame.delete(game);
         hostLegacyProgressByGame.delete(game);
+        futureInputsByGame.delete(game);
         return;
     }
     groups?.delete(steamId);
     progress?.delete(steamId);
     pending?.delete(steamId);
     legacy?.delete(steamId);
+    futureInputsByGame.get(game)?.delete(steamId);
     game?.players?.get?.(steamId)?._consumedInputSeqs?.clear?.();
 }
 

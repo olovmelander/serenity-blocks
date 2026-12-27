@@ -5,13 +5,16 @@ import { MessageTypes } from '../../src/core/network/message-types.js';
 import {
     acknowledgeFfaInput,
     assembleFfaInputBatch,
+    deferFfaPlacementInput,
     drainFfaInputBatches,
+    drainFfaPlacementInputs,
     FFA_INPUT_BATCH_LIMIT,
     FFA_INPUT_GROUP_LIMIT,
     FFA_INPUT_PER_ORDINAL_LIMIT,
     flushFfaInputBatches,
     processFfaInputBatch,
     resetFfaInputEpoch,
+    retireFfaInputProducer,
     stageFfaInputRecovery,
     validateFfaFixedInputGroup,
 } from '../../src/core/multiplayer/ffa-input-batching.js';
@@ -997,4 +1000,64 @@ describe('FFA peer input batching', () => {
             expect(game.pendingInputs).toEqual([]);
         },
     );
+});
+
+describe('early variable-clock inputs', () => {
+    function makeHost() {
+        const player = {
+            isAlive: true, lastInputSeq: 0, _respawnSeq: 0, gameState: { piecesPlaced: 3, currentPiece: {} },
+        };
+        const host = {
+            roundGeneration: 1,
+            migrationEpoch: 0,
+            players: new Map([['P1', player]]),
+            _applyValidatedInput: vi.fn((_id, _type, data) => acknowledgeFfaInput(player, data.seq)),
+        };
+        const send = (seq, placement = 4) => deferFfaPlacementInput(host, 'P1', player, 'drop', {
+            seq, placement, type: 'hard',
+        });
+        return { host, player, send };
+    }
+
+    it('bounds held commands and includes them in the input fence on reconnect', () => {
+        const { host, player, send } = makeHost();
+        for (let i = 1; i <= FFA_INPUT_BATCH_LIMIT + 1; i++) send(i);
+        expect(retireFfaInputProducer(host, 'P1')).toBe(FFA_INPUT_BATCH_LIMIT);
+        expect(player.lastInputSeq).toBe(0);
+        player.gameState.piecesPlaced++;
+        drainFfaPlacementInputs(host);
+        expect(host._applyValidatedInput).toHaveBeenCalledTimes(FFA_INPUT_BATCH_LIMIT);
+        expect(player.lastInputSeq).toBe(FFA_INPUT_BATCH_LIMIT + 1);
+    });
+
+    it.each(['respawn', 'restart', 'promotion', 'death'])('drops commands across %s', (boundary) => {
+        const { host, player, send } = makeHost();
+        send(1);
+        if (boundary === 'restart') resetFfaInputEpoch(host);
+        if (boundary === 'respawn') player._respawnSeq++;
+        if (boundary === 'promotion') host.migrationEpoch++;
+        if (boundary === 'death') player.isAlive = false;
+        player.gameState.piecesPlaced++;
+        drainFfaPlacementInputs(host);
+        expect(host._applyValidatedInput).not.toHaveBeenCalled();
+        expect(player.lastInputSeq).toBe(['restart', 'promotion'].includes(boundary) ? 0 : 1);
+    });
+
+    it('consumes unreachable or expired targets without touching the current piece', () => {
+        vi.useFakeTimers();
+        try {
+            const { host, player, send } = makeHost();
+            send(1, 1000);
+            expect(player.lastInputSeq).toBe(1);
+            send(2);
+            vi.advanceTimersByTime(501);
+            drainFfaPlacementInputs(host);
+            expect(player.lastInputSeq).toBe(2);
+            player.gameState.piecesPlaced++;
+            drainFfaPlacementInputs(host);
+            expect(host._applyValidatedInput).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

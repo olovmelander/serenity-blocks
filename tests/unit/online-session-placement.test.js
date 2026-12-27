@@ -146,3 +146,74 @@ describe('late inputs near a gravity lock', () => {
         }
     });
 });
+
+describe('piece input when network delay falls', () => {
+    async function dropOnNewSpawn(delay) {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 7 }, 1);
+        const seat = host.players.get('P1');
+        const local = peer.getLocalPlayer().gameState;
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: delay, maxDelayMs: delay });
+        peer.sendInput('drop', { type: 'hard' });
+        await advance(320);
+        expect(seat.lastInputSeq).toBe(1);
+
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: 32, maxDelayMs: 32 });
+        await advance(1360);
+        expect(local).toMatchObject({ score: 100, piecesPlaced: 3, currentPiece: { type: 'T' } });
+        if (delay >= 128) {
+            expect(seat.gameState).toMatchObject({ score: 50, piecesPlaced: 2, currentPiece: { type: 'Z' } });
+        }
+        peer.sendInput('drop', { type: 'hard' });
+        return {
+            seat, local, host, peer,
+        };
+    }
+
+    it.each([32, 128])('keeps a tap for the next spawn when the first delay was %i ms', async (delay) => {
+        const { seat, local } = await dropOnNewSpawn(delay);
+        await advance(608);
+        expect(seat.lastInputSeq).toBe(2);
+        for (const board of [seat.gameState, local]) {
+            expect(board).toMatchObject({ score: 150, piecesPlaced: 4, currentPiece: { type: 'J' } });
+            expect(board.lockedPieces).toHaveLength(3);
+        }
+    });
+
+    it('drains four rapid drops in order across multiple spawn boundaries', async () => {
+        const { seat, local, peer } = await dropOnNewSpawn(160);
+        await Array.from({ length: 3 }).reduce((previous) => previous.then(async () => {
+            await advance(48);
+            peer.sendInput('drop', { type: 'hard' });
+        }), Promise.resolve());
+        await advance(608);
+        expect(seat.lastInputSeq).toBe(5);
+        for (const board of [seat.gameState, local]) {
+            expect(board).toMatchObject({ score: 300, piecesPlaced: 7, currentPiece: { type: 'J' } });
+            expect(board.lockedPieces).toHaveLength(6);
+        }
+        expect(seat.gameState.boardGrid).toEqual(local.boardGrid);
+    });
+
+    it('holds a recovery until the early drop is consumed', async () => {
+        const {
+            host, peer, seat, local,
+        } = await dropOnNewSpawn(160);
+        await advance(48);
+        expect(seat.lastInputSeq).toBe(1);
+        peer.network.setNetworkImpairment({ enabled: false });
+        expect(peer._requestResync()).toBe(true);
+        await advance(16);
+        expect(peer.resyncInputFrozen).toBe(true);
+        expect(host.resyncTransfers.size).toBe(0);
+        await advance(640);
+        expect(seat.lastInputSeq).toBe(2);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(peer.inputHistory).toHaveLength(0);
+        expect(seat.gameState.piecesPlaced).toBe(4);
+        expect(local.piecesPlaced).toBe(4);
+        expect(local.boardGrid.map((row) => row.map(Boolean)))
+            .toEqual(seat.gameState.boardGrid.map((row) => row.map(Boolean)));
+    });
+});
