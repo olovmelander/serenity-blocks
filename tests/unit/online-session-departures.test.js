@@ -81,6 +81,93 @@ describe('changing the system clock during a session', () => {
     });
 });
 
+describe('overdue presence checks before the first playable frame', () => {
+    let delay;
+    const exits = [];
+
+    beforeEach(async () => {
+        exits.length = 0;
+        unsubscribes.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.KICKED, (event) => exits.push(event)));
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const now = performance.now.bind(performance);
+        let blocked = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => now() + blocked);
+        delay = (ms) => {
+            blocked += ms;
+            vi.setSystemTime(Date.now() + ms);
+        };
+    });
+
+    it.each([
+        ['the waiting room', 0, 0],
+        ['a second hitch after traffic resumes', 2650, 3000],
+        ['GO firing before the overdue monitor', 4500, 0],
+    ])('drains traffic before declaring a departure during %s', async (_label, countdownMs, firstHitch) => {
+        const { host, peers: [peer], wire } = session;
+        if (countdownMs) {
+            host.startMatch(517564);
+            wire.drain();
+            if (firstHitch) delay(firstHitch);
+            await step(vi, wire, countdownMs, 50);
+        }
+        delay(17000);
+        // Browser timers run ahead of transport delivery on the first turn back.
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(exits).toEqual([]);
+        expect(rosterOf(host)).toEqual(['H0', 'P1']);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        wire.drain();
+        await step(vi, wire, 6100);
+        expect(exits).toEqual([]);
+        for (const game of [host, peer]) {
+            expect(rosterOf(game)).toEqual(['H0', 'P1']);
+            expect(game.network.hostSteamId).toBe('H0');
+            expect(game.gamePhase).toBe(countdownMs ? 'playing' : 'waiting');
+        }
+    });
+
+    it('renews only for seats heard from between repeated loading stalls', async () => {
+        const { host, peers: [peer], wire } = session;
+        const lost = joinSession(vi, session, 'P2');
+        wire.blackhole('P2');
+        lost.cleanup();
+        // The clients exchange one pulse between consecutive long tasks.
+        const stall = async (roster) => {
+            delay(17000);
+            await vi.advanceTimersByTimeAsync(1000);
+            wire.drain();
+            expect(rosterOf(host)).toEqual(roster);
+            expect(rosterOf(peer)).toEqual(roster);
+            expect(exits).toEqual([]);
+        };
+        await stall(['H0', 'P1', 'P2']);
+        await stall(['H0', 'P1']);
+        await stall(['H0', 'P1']);
+    });
+
+    it('keeps the normal election deadline once the round is underway', async () => {
+        const { peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        wire.blackhole('H0');
+        delay(17000);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(peer.hostMigration.isElectionInProgress).toBe(true);
+    });
+
+    it('does not renew the timeout indefinitely on consecutive overdue checks', async () => {
+        const { host, wire } = session;
+        wire.blackhole('P1');
+        delay(17000);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(rosterOf(host)).toEqual(['H0', 'P1']);
+        delay(17000);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(rosterOf(host)).toEqual(['H0']);
+        expect(exits).toContainEqual(expect.objectContaining({ reason: 'host_left', hostGone: 'timeout' }));
+    });
+});
+
 describe('a loading stall during the opening countdown', () => {
     const exits = [];
 

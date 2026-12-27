@@ -103,9 +103,9 @@ export function lobbyStatus(game) {
  * looks for departures; a peer pings the host (which answers, for the round trip).
  * @param {Record<string, any>} game
  * @param {number} timestamp Host heartbeat date.
- * @param {boolean} [loading] Local countdown stalled. Keep sending during recovery.
+ * @param {number|null} [graceSince] Local loading stall. Keep sending during recovery.
  */
-export function pulseFfaSession(game, timestamp, loading = false) {
+export function pulseFfaSession(game, timestamp, graceSince = null) {
     const { network } = game;
     if (game._disposed || !network) return;
     if (game.isHost) {
@@ -113,7 +113,10 @@ export function pulseFfaSession(game, timestamp, loading = false) {
         const elapsed = sessionTimeMs();
         retrySessionWelcomes(game, elapsed);
         game.hostMigration?.repeatContactReply?.(elapsed);
-        if (!loading) noteSilentPeers(game, elapsed);
+        // Avoid inferring a partition while the first playable frame is
+        // draining the lobby queue. In the lobby test each seat separately.
+        if (graceSince === null) noteSilentPeers(game, elapsed);
+        else if (game.gamePhase === 'waiting') noteSilentPeers(game, elapsed, elapsed - graceSince);
     } else if (network.hostSteamId && network.sessionProtocolVersion) {
         // A quiet player or watcher may send nothing except these pings.
         // After two missed replies use the reliable lane for one pulse.
@@ -241,12 +244,13 @@ function retireHost(game, peers, silent) {
  * a silence whose packets came back (a blip, not a leave) is back.
  * @param {Record<string, any>} game
  * @param {number} now
+ * @param {number} [loadingMs] Allow this much silence after local loading work.
  */
-export function noteSilentPeers(game, now) {
+export function noteSilentPeers(game, now, loadingMs = 0) {
     const { network } = game;
     if (typeof network?.peerSilenceMs !== 'function') return;
     const playing = game.gamePhase === 'playing';
-    const limit = playing ? DEPARTED_AFTER_MS : DEPARTED_IDLE_AFTER_MS;
+    const limit = playing ? DEPARTED_AFTER_MS : Math.max(DEPARTED_IDLE_AFTER_MS, loadingMs);
     const peers = [];
     let missing = 0;
     let present = 0;

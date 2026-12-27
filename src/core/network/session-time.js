@@ -16,26 +16,30 @@ export function pingTimestampMs() {
 }
 
 /**
- * WebGL startup can block both windows longer than the lobby timeout.
- * The first overdue timer can run before queued packets. Give the
- * countdown one chance to exchange fresh pings, even when the first
- * timer after resuming is immediately followed by another.
- * @param {{ _matchStarting?: boolean }} game
+ * A stalled lobby can wake with both GO and the silence checks overdue.
+ * GO may run first, so sample the phase on both sides of the gap.
+ *
+ * Return the earliest contact eligible for two pulses of catch-up, or
+ * null for the ordinary timeout. Between back-to-back stalls, only seats
+ * that actually spoke since the previous wakeup get another chance.
+ * @param {{ _matchStarting?: boolean, gamePhase?: string }} game
  */
 export function createMatchLoadGrace(game) {
-    const graceMs = 2000; // Two session pulses, once per countdown.
+    const graceMs = 2000;
+    const loading = () => game.gamePhase === 'waiting' || game._matchStarting === true;
+    let wasLoading = loading();
     let last = sessionTimeMs();
-    /** @type {number|null} */
-    let until = null;
+    let since = -Infinity;
+    let until = -Infinity;
     return () => {
         const now = sessionTimeMs();
-        const stalled = now - last >= graceMs;
-        last = now;
-        if (!game._matchStarting) {
-            until = null;
-            return false;
+        const isLoading = loading();
+        if ((wasLoading || isLoading) && now - last >= graceMs) {
+            since = last < until ? until - graceMs : -Infinity;
+            until = now + graceMs;
         }
-        if (stalled && until == null) until = now + graceMs;
-        return until != null && now < until;
+        wasLoading = isLoading;
+        last = now;
+        return now < until ? since : null;
     };
 }

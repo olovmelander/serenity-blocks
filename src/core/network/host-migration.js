@@ -83,7 +83,9 @@ export class HostMigration {
         this.stopMonitoring();
         const loading = createMatchLoadGrace(this.gameState);
         this.monitorInterval = setInterval(() => {
-            if (!loading()) this.check(sessionTimeMs());
+            const since = loading();
+            const now = sessionTimeMs();
+            if (since === null || this.hostSilenceMs(now) > now - since) this.check(now);
         }, MONITOR_EVERY_MS);
     }
 
