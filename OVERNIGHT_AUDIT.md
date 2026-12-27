@@ -2361,3 +2361,11 @@ and have no newer local edit. An older upload can replay at the
 next start in that situation. 152 passed via `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js tests/unit/steam-cloud-lifetime tests/unit/steam-cloud-write-ownership`,
 no added lint issues. Next bound invalid random theme timers
 and finish level correction.
+
+**07:29** Verified `bd51b7e`. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/random-theme-rotation tests/unit/theme-manager tests/unit/theme-unlock-enforcement tests/unit/settings- tests/unit/steam-cloud- tests/unit/main-settings tests/unit/theme-music tests/unit/theme-transition`
+caught a test regression from `e4f3564` (409/410). An isolated
+music ownership test invoked _applySettings on a plain object
+without the new commit helper. Give its existing adapter fixture
+the real sync prototype and keep all ownership and silent
+write assertions. 410/410 including the timer changes tested in
+the working tree. Fixture lint clean. Next commit timer fix.
