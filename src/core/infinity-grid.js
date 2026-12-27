@@ -253,9 +253,10 @@ export function checkInfinityGameOver(gameState) {
     // unsupported cells fall. A render during that wave must not end a run.
     if (gameState.isProcessingPhysics) return false;
 
-    // Game over condition 1: Hit the absolute top limit (row 0)
-    const topRow = calculateTopRow(gameState);
-    if (topRow <= 0) {
+    // Only the roof matters. Avoid traversing the full well again at
+    // spawn and on every frame, especially after a deep cascade.
+    const board = gameState.board || gameState.boardGrid;
+    if (!board || board.length <= 1 || board[0].some((cell) => cell !== null)) {
         console.log('[InfinityGrid] Game Over: Reached absolute top (row 0)');
         return true;
     }

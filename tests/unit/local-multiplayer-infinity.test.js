@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
 import {
-    applyGarbage, spawnPiece, hardDrop, canPlacePiece,
+    applyGarbage, spawnPiece, hardDrop, canPlacePiece, move,
 } from '../../src/core/game.js';
 import { rebuildBoardGridFromPieces } from '../../src/core/board.js';
 import { expandGridIfNeeded } from '../../src/core/infinity-grid.js';
@@ -104,6 +104,32 @@ describe('local multiplayer Infinity stacking and roof rules', () => {
         }
         expect(player.boardGrid.length).toBeGreaterThan(44);
         expect(onDeath).not.toHaveBeenCalled();
+    });
+
+    it.each([40, 1000])('ends a settled roof lock before the next deal at %i rows', async (height) => {
+        const player = createMatch(2, height).players[0];
+        while (player.boardGrid.length < height) expect(expandGridIfNeeded(player, height)).toBe(true);
+        expect(player.boardGrid).toHaveLength(height);
+        setTower(player, 1, 0);
+        // Block the I's ordinary spawn to lift it, leaving room for a centered O.
+        player.lockedPieces.push({
+            x: 6, y: 1, shape: [[1, 1, 1, 1]], pieceId: 2, shapeKey: 'I',
+        });
+        player._pieceIdCounter = 2;
+        rebuildBoardGridFromPieces(player.lockedPieces, player.boardGrid);
+        player.nextPieces = ['I', 'O', 'T'];
+        const onDeath = vi.fn();
+        const deal = () => spawnPiece(player, null, onDeath);
+        expect(deal().y).toBe(-1);
+        for (let i = 0; i < 3; i++) expect(move(player, -1)).toBe(true);
+        expect(hardDrop(player, null, { spawnPiece: deal })).toBe(true);
+        await player.latestPhysicsPromise;
+        expect(player.boardGrid[0].some(Boolean)).toBe(true);
+        expect(player.isGameOver).toBe(true);
+        expect(player.piecesPlaced).toBe(1);
+        expect(player.nextPieces[0]).toBe('O');
+        expect(hardDrop(player, null, { spawnPiece: deal })).toBe(false);
+        expect(onDeath).toHaveBeenCalledOnce();
     });
 
     it('expands before the roof check on the first frame, without a scene or a current piece', () => {

@@ -1762,3 +1762,16 @@ unchanged. Real main callbacks now give two cards, one death and frag
 each, draw in FFA and zero garbage / zero frags in the self-KO control.
 Next fix remaining mixed-timing deaths in Last Standing and settled
 roof escape in solo Infinity.
+
+**05:48** Verified `12bcb37`. P1 capped Infinity and Last Standing.
+Waiting for physics in a90f8fd let the spawn between renders deal an extra
+O and a fast drop clear the losing row. Check settled row zero before
+consuming the next piece or buffered input. This check reads the first
+row only. Uncapped expansion still works. Two failures first. Fixed the
+1,000-row fixture to grow in the engine's ten-row increments and assert
+its actual height. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{infinity-*,odyssey-infinity-*,odyssey-*loop*,local-multiplayer-*,piece-*,game-*,golden-rule-fixtures}.test.js` 399 green. Scoped lint unchanged.
+Standard RAF 40 and 1,000 row probes now stop at 79 and 1,999 deals
+with one game over even with immediate input (formerly 81 and 2,001
+and still playing). Both simultaneous roof locks draw. A stable roof and
+a lock still completing in one frame remain seat dependent. Next resolve
+that tie then revisit the historical Odyssey roof rule and benchmark.

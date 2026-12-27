@@ -25,7 +25,7 @@ import {
 import { replaceActivePiece } from './active-piece.js';
 import { piecePool } from '../utils/object-pool.js';
 import { performanceMonitor } from '../utils/performance-monitor.js';
-import { createInfinityGrid, expandGridIfNeeded } from './infinity-grid.js';
+import { checkInfinityGameOver, createInfinityGrid, expandGridIfNeeded } from './infinity-grid.js';
 import {
     INFINITY_SPAWN_POLICY_BOARD_ANCHOR_V1,
     infinitySpawnLiftRows,
@@ -964,6 +964,15 @@ export function fillBag(nextPieces, rng = Math.random, randomizer = 'bag') {
  */
 export function spawnPiece(gameState, drawNextPiecesCallback, gameOverCallback) {
     if (!gameState || gameState.isGameOver || gameState.isStopped) return null;
+
+    // A legacy lock can settle between renders. Once the well has reached
+    // its cap, check the settled roof before consuming a piece or buffered input.
+    if (gameState.isInfinityMode && gameState.piecesPlaced > 0
+        && gameState.boardGrid.length >= gameState.maxRows && checkInfinityGameOver(gameState)) {
+        gameState.isGameOver = true;
+        gameOverCallback?.();
+        return null;
+    }
 
     const shapeKey = gameState.nextPieces.shift();
     const piece = createActivePiece(gameState, shapeKey);
