@@ -132,7 +132,7 @@ import { checkPeerBoardAgreement } from './ffa/peer-board-agreement.js';
 import { acceptsRematchVote, disposeFfaSessionTimers } from './ffa/session-teardown.js';
 import {
     adoptHostRoster, answerPing, endMatchIfAlone, holdDepartedSeat, isDeparted, matchIsOn, presentPlayers,
-    lobbyStatus, pulseFfaSession, SESSION_PULSE_MS, cancelSeatRelease, resumeHeldSeat,
+    lobbyStatus, noteSessionPong, pulseFfaSession, SESSION_PULSE_MS, cancelSeatRelease, resumeHeldSeat,
 } from './ffa/presence.js';
 import { seededRandom } from '../../utils/helpers.js';
 
@@ -888,6 +888,7 @@ export class FFAGameStateP2P {
 
         registry.register(MessageTypes.NET_HEARTBEAT, (msg) => this._handleNetHeartbeat(msg));
         registry.register(MessageTypes.NET_PING, (msg) => answerPing(this, msg));
+        registry.register(MessageTypes.NET_PONG, (msg) => noteSessionPong(this, msg));
 
         registry.register(MessageTypes.GAME_HOST_MIGRATION_CLAIM, (msg) => {
             if (this._disposed) return;

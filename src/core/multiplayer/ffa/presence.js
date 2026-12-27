@@ -43,6 +43,20 @@ export const DEPARTED_SEAT_HOLD_MS = 10_000;
 /** The session pulse: the host's beat, each peer's ping. */
 export const SESSION_PULSE_MS = 1000;
 
+/** @type {WeakMap<object, {host: string, since: number}>} */
+const pendingPings = new WeakMap();
+
+/** A reply to the current host's first unanswered ping or a later one.
+ * @param {Record<string, any>} game
+ * @param {{from?: string, data?: Record<string, any>}} msg
+ */
+export function noteSessionPong(game, msg) {
+    const pending = pendingPings.get(game);
+    const sentAt = msg.data?.sentAt;
+    if (pending && msg.from === pending.host && pending.host === game.network?.hostSteamId
+        && Number.isFinite(sentAt) && sentAt >= pending.since) pendingPings.delete(game);
+}
+
 /** @param {Record<string, any>|null|undefined} player */
 export const isDeparted = (player) => player?.isDisconnected === true;
 
@@ -97,7 +111,20 @@ export function pulseFfaSession(game, now) {
         game.hostMigration?.repeatContactReply?.(now);
         noteSilentPeers(game, now);
     } else if (network.hostSteamId && network.sessionProtocolVersion) {
-        network.sendUnreliable?.(network.hostSteamId, MessageTypes.NET_PING, { sentAt: now, ...roundReceipt(game) });
+        // A quiet player or watcher may send nothing except these pings.
+        // After two missed replies use the reliable lane for one pulse.
+        // Keep the same traffic cadence and leave crash detection unchanged.
+        const host = network.hostSteamId;
+        const pending = pendingPings.get(game);
+        const ping = { sentAt: now, ...roundReceipt(game) };
+        if (!pending || pending.host !== host || now < pending.since) {
+            pendingPings.set(game, { host, since: now });
+        } else if (now - pending.since >= 2 * SESSION_PULSE_MS && network.sendP2PMessage) {
+            pending.since = now;
+            network.sendP2PMessage(host, MessageTypes.NET_PING, { ...ping, presenceOnly: true });
+            return;
+        }
+        network.sendUnreliable?.(host, MessageTypes.NET_PING, ping);
     }
 }
 
@@ -110,7 +137,7 @@ export function pulseFfaSession(game, now) {
 export function answerPing(game, msg) {
     const sentAt = msg?.data?.sentAt;
     if (!game.isHost || game._disposed || !msg.from || !Number.isFinite(sentAt)) return;
-    game.network.sendUnreliable?.(msg.from, MessageTypes.NET_PONG, { sentAt });
+    if (msg.data?.presenceOnly !== true) game.network.sendUnreliable?.(msg.from, MessageTypes.NET_PONG, { sentAt });
     checkRoundReceipt(game, msg.from, msg.data);
 }
 

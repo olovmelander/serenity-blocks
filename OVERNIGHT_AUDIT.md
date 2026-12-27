@@ -1644,3 +1644,16 @@ Two jitter fixtures then lacked the playing phase. Set it explicitly,
 kept all assertions. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js` 1,230 passed, lint unchanged.
 `cd ../scratch/net-active && CASES=3 MINUTES=10 MATCHES=2 SEED=129978 LINK=9251 OUT=debug ./run.sh natural.test.js` all eight final boards' score, lines, frags and deaths
 matched their result. Next spectator loss during missed pings.
+
+**05:25** Verified `733a8bb`. P1 viewer/idle player timeouts. A
+viewer sent a ping each second. After five missed pings, the host saw
+5,776 ms of silence and removed W1 at simulated second 31. W1 declared
+host loss at 37 and missed both results. After two unanswered probes,
+substitute one reliable presence ping. Keep normal packet count, leave
+reliable probes out of RTT samples and preserve crash timeouts.
+`cd ../scratch/net-active && CASES=4 ./run.sh matrix.test.js` seed 1630, link 1001, three players plus one viewer
+now all eight results agree and W1 is still watching. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-departures.test.js`
+one red then 22 green including 12 s of total outbound unreliable ping loss
+and recovery. Previous 05:24 wider command 1,231 passed, typecheck green,
+scoped lint unchanged. Next repeat the full soak on this revision
+and challenge preference durability and cross-device accessibility.

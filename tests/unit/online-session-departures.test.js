@@ -82,6 +82,46 @@ describe('departures in the waiting room', () => {
 });
 
 describe('departures mid-match', () => {
+    it('keeps quiet players and viewers through missed pings without extending crash timeouts', async () => {
+        session = await buildSession(vi, { watcherIds: ['W1'] });
+        const { host, wire, peers: [peer, , watcher] } = session;
+        await startSessionMatch(vi, session);
+        const reliable = vi.spyOn(watcher.network, 'sendP2PMessage');
+        const sentReliablePings = () => reliable.mock.calls.filter(([, type]) => type === MessageTypes.NET_PING);
+        await step(vi, wire, 6000, 100);
+        expect(sentReliablePings()).toHaveLength(0);
+
+        // Drop every outbound unreliable ping. Normal snapshots still arrive.
+        const losses = [peer, watcher].map(({ network }) => {
+            const send = network.sendUnreliable.bind(network);
+            return vi.spyOn(network, 'sendUnreliable').mockImplementation((id, type, ...args) => (
+                type === MessageTypes.NET_PING ? true : send(id, type, ...args)
+            ));
+        });
+        const replies = () => wire.count(MessageTypes.NET_PONG, (m) => m.to === 'W1');
+        const before = replies();
+        await step(vi, wire, 12000, 100);
+        expect(host.spectators.has('W1')).toBe(true);
+        expect(host.players.get('P1').isAlive).toBe(true);
+        expect(sentReliablePings().length).toBeGreaterThanOrEqual(3);
+        expect(sentReliablePings().length).toBeLessThanOrEqual(6);
+        expect(replies()).toBe(before); // reliable probes never become latency samples
+        losses.forEach((loss) => loss.mockRestore());
+        await step(vi, wire, 3000, 100);
+        const recovered = sentReliablePings().length;
+        await step(vi, wire, 5000, 100);
+        expect(sentReliablePings()).toHaveLength(recovered);
+        expect(replies()).toBeGreaterThan(before);
+        host.forceEndMatch();
+        wire.drain();
+        expect(watcher.lastMatchResults).toEqual(host.lastMatchResults);
+        host.restartFullGame();
+        wire.drain();
+        await step(vi, wire, 7000, 100);
+        expect(watcher.roundGeneration).toBe(host.roundGeneration);
+        expect(watcher.gamePhase).toBe('playing');
+    });
+
     it('a crashed player is knocked out, held, then dropped; never revived or targeted', async () => {
         session = await buildSession(vi);
         const { wire, host, peers: [p1] } = session;
