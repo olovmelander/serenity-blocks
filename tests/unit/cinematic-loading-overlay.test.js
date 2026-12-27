@@ -6,6 +6,8 @@ import {
     it,
     vi,
 } from 'vitest';
+import { LocalMultiplayerMode } from '../../src/core/game-modes/LocalMultiplayerMode.js';
+import { OdysseyMode } from '../../src/core/game-modes/OdysseyMode.js';
 import {
     MODE_LOADING_STEPS,
     showCinematicLoadingOverlay,
@@ -15,6 +17,9 @@ import {
     waitForCinematicLoadingOverlayPresented,
     transitionCinematicLoadingOverlayToCountdown,
 } from '../../src/ui/cinematic-loading-overlay.js';
+
+vi.mock('../../src/rendering/phaser/board-juice.js', () => ({ BoardJuice: vi.fn() }));
+vi.mock('phaser', () => ({ default: {} }));
 
 function matchesSelector(element, selector) {
     if (selector === 'img') return element.tagName === 'IMG';
@@ -373,6 +378,53 @@ describe('cinematic loading overlay countdown', () => {
         animationFrames.flush();
         await vi.advanceTimersByTimeAsync(200);
         await countdown;
+    });
+
+    it.each([-3600000, 0, 3600000])('dismisses the cover on schedule after a %i ms wall jump', async (jump) => {
+        showCinematicLoadingOverlay('INFINITY');
+        vi.advanceTimersByTime(200);
+        vi.setSystemTime(Date.now() + jump);
+        const done = vi.fn();
+        const closed = dismissCinematicLoadingOverlay({ minVisibleMs: 800, fadeOutMs: 100 }).then(done);
+        await vi.advanceTimersByTimeAsync(759); // 600 ms remaining, 100 ms fade and 60 ms grace
+        expect(done).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(done).toHaveBeenCalledOnce();
+        await closed;
+        expect(document.getElementById('cinematic-loading-overlay')).toBeNull();
+    });
+
+    it.each([-3600000, 0, 3600000])('holds Versus and Odyssey covers through a %i ms wall jump', async (jump) => {
+        const cover = showCinematicLoadingOverlay('ODYSSEY');
+        vi.advanceTimersByTime(200);
+        vi.setSystemTime(Date.now() + jump);
+        const local = Object.assign(Object.create(LocalMultiplayerMode.prototype), {
+            matchStartLoadingOverlay: cover,
+        });
+        const odyssey = Object.assign(Object.create(OdysseyMode.prototype), {
+            _overlayShownAt: cover.shownAt,
+            _initializeOdysseyBoard: vi.fn().mockResolvedValue(true),
+            _perfMark: vi.fn(),
+            _perfMeasure: vi.fn(),
+            _dismissCinematicLoadingOverlay: vi.fn(),
+            closeOdysseyNavigator: vi.fn(),
+            _restoreBoardOverlayAfterLaunchAttempt: vi.fn(),
+            _unlockOdysseyBoardAfterLaunchAttempt: vi.fn(),
+            setOdysseyNavigatorButtonVisible: vi.fn(),
+            _stopPhaserBoardScene: vi.fn(),
+            _scheduleDeferredWarpPreinit: vi.fn(),
+        });
+        const localReady = vi.fn();
+        const mapReady = vi.fn();
+        const wait = local._waitForMatchStartLoadingOverlayMinVisible(800).then(localReady);
+        const map = odyssey._showBoardView({ minOverlayDisplayMs: 800 }).then(mapReady);
+        await vi.advanceTimersByTimeAsync(599);
+        expect(localReady).not.toHaveBeenCalled();
+        expect(mapReady).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(localReady).toHaveBeenCalledOnce();
+        expect(mapReady).toHaveBeenCalledWith(true);
+        await Promise.all([wait, map]);
     });
 
     it('lets a mode adopt the cover main put up for it, without restarting it', () => {

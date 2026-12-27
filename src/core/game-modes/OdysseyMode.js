@@ -2919,7 +2919,8 @@ export class OdysseyMode extends BaseGameMode {
 
         if (showLoadingOverlay) {
             this._perfMark(overlayWaitMark);
-            const elapsed = Date.now() - (this._overlayShownAt || 0);
+            const elapsed = this._overlayShownAt == null
+                ? minOverlayDisplayMs : Math.max(0, performance.now() - this._overlayShownAt);
             const remaining = Math.max(0, minOverlayDisplayMs - elapsed);
 
             if (remaining > 0) {
@@ -2933,8 +2934,9 @@ export class OdysseyMode extends BaseGameMode {
             if (!isCurrent()) return false;
             this._perfMeasure('odyssey:mode:overlay-dismiss', overlayDismissMark);
             // Startup trace: the user-perceived "board visible" moment (overlay fully gone).
-            if (this._overlayShownAt) {
-                console.log(`[OdysseyStartup] board visible ${Date.now() - this._overlayShownAt}ms after overlay show`);
+            if (this._overlayShownAt != null) {
+                const visibleMs = Math.round(performance.now() - this._overlayShownAt);
+                console.log(`[OdysseyStartup] board visible ${visibleMs}ms after overlay show`);
             }
         }
         this._perfMeasure('odyssey:mode:board-visible', boardViewMark);

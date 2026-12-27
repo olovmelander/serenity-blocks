@@ -339,7 +339,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
     ) {
         if (!this.matchStartLoadingOverlay) return;
 
-        const elapsedMs = Date.now() - Number(this.matchStartLoadingOverlay.shownAt || Date.now());
+        const now = performance.now();
+        const elapsedMs = Math.max(0, now - (this.matchStartLoadingOverlay.shownAt ?? now));
         const remainingVisibleMs = Math.max(0, minVisibleMs - elapsedMs);
         if (remainingVisibleMs > 0) await new Promise((resolve) => { setTimeout(resolve, remainingVisibleMs); });
     }
