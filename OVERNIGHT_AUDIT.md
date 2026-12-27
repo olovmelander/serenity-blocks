@@ -2427,3 +2427,18 @@ the requested preview. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/st
 cases still pass. `taskset -c 1,2 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=2 tests/unit/settings- tests/unit/reduce-flashing` 963 passed. No added lint
 issues. Next align the flashing protection and UI for malformed
 profiles, then retest audio gain and run another full snapshot.
+
+**07:35** Verified `80e419c`. P1 accessibility on malformed
+profiles. Truthy non-booleans checked Reduce flashing but
+effects still used 1 instead of 0.08. Normalize both visual
+switches from booleans, 0/1 and their string forms and keep the
+previous setting on unreadable values. `taskset -c 0 node ../scratch/save-integrity/flash-ui.mjs "$PWD"`
+8/18→18/18 agree. `taskset -c 3 npx vitest run --maxWorkers=1 tests/unit/reduce-flashing.test.js -t 'normalizes|malformed cloud'` seven red before,
+all pass in `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/random-theme-rotation tests/unit/theme-manager tests/unit/theme-unlock-enforcement tests/unit/settings- tests/unit/steam-cloud- tests/unit/main-settings tests/unit/theme-music tests/unit/theme-transition tests/unit/reduce-flashing tests/unit/reduced-motion tests/unit/*photosens* tests/unit/*motion*` (610). Lint unchanged.
+Separate five-device stress on 80e419c,
+`for seed in 73342 329967 1107721; do STEPS=2000 DEVICES=5 SEED=$seed taskset -c 4 node ../save-integrity/roundtrip.mjs "$PWD"; done`, 6,000 cycles, 17,912 choices,
+3,503 one-shot faults including 1,185 blocked initial reads,
+1,191 temporarily disabled sessions, 2,946 logged warnings
+or errors with injected faults and zero final mismatches
+across 32 fields. Disposable mock only. Next check playback gain,
+device hotplug and track completion.

@@ -216,6 +216,21 @@ const SERENITY_GAMEPAD_BINDING_ACTIONS = [
     'navigateRight',
 ];
 
+// The checkboxes use truthiness while effects require a boolean.
+// An unreadable incoming value must not switch off active protection.
+function normalizeVisualSwitches(settings, previous) {
+    let changed = false;
+    for (const key of ['reduceFlashing', 'reducedMotion']) {
+        const value = settings[key];
+        if (typeof value === 'boolean') continue;
+        if (value === 1 || value === 'true' || value === '1') settings[key] = true;
+        else if (value === 0 || value === 'false' || value === '0') settings[key] = false;
+        else settings[key] = previous[key] === true;
+        changed = true;
+    }
+    return changed;
+}
+
 // Keep instant repeat (zero) and legacy millisecond values between slider steps.
 const INPUT_TIMING_LIMITS = { dasDelay: 300, dasInterval: 100, softDropInterval: 100 };
 
@@ -567,6 +582,7 @@ export class SettingsManager {
         const nextSettings = { ...previousSettings, ...newSettings };
         const touchedKeys = new Set(Object.keys(newSettings));
         normalizeInputTimings(nextSettings);
+        normalizeVisualSwitches(nextSettings, previousSettings);
         nextSettings.randomThemeInterval = randomThemeSeconds(nextSettings.randomThemeInterval);
         nextSettings.soundSet = resolveSoundSet(nextSettings.soundSet);
 
@@ -809,6 +825,7 @@ export class SettingsManager {
                     controllerLayoutVersion: CONTROLLER_LAYOUT_VERSION,
                 };
                 const timingsChanged = normalizeInputTimings(this.settings);
+                const visualSwitchesChanged = normalizeVisualSwitches(this.settings, previous);
                 const seconds = randomThemeSeconds(this.settings.randomThemeInterval);
                 const rotationChanged = seconds !== this.settings.randomThemeInterval;
                 this.settings.randomThemeInterval = seconds;
@@ -860,6 +877,7 @@ export class SettingsManager {
                     && loaded.breathingTechnique !== this.settings.breathingTechnique;
                 if (
                     timingsChanged
+                    || visualSwitchesChanged
                     || rotationChanged
                     || keyBindingsChanged
                     || gamepadBindingsChanged

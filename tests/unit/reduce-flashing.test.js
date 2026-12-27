@@ -82,6 +82,37 @@ describe('prefersReducedFlashing / flashScale', () => {
 });
 
 describe('the setting', () => {
+    it.each([
+        ['true', true], ['false', false], [1, true], [0, false], [null, false], [{}, false],
+    ])('normalizes saved visual switches from %j and keeps the effect in sync', (raw, active) => {
+        const settings = new SettingsManager();
+        let profile = JSON.stringify({ reduceFlashing: raw, reducedMotion: raw });
+        vi.stubGlobal('localStorage', {
+            getItem: () => profile,
+            setItem: (key, value) => { profile = value; },
+        });
+        settings.load();
+        const expected = { reduceFlashing: active, reducedMotion: active };
+        expect(settings.get()).toMatchObject(expected);
+        expect(JSON.parse(profile)).toMatchObject(expected);
+        expect(flashScale(settings.get())).toBe(active ? REDUCED_FLASH_SCALE : 1);
+        expect(settings.takeStartupEdits()).toEqual([]);
+    });
+
+    it('keeps active protection on malformed cloud values until an explicit switch change', () => {
+        vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+        const settings = new SettingsManager();
+        settings.update({ reduceFlashing: true, reducedMotion: true });
+        settings.save({ emitEvent: false });
+        const cloud = new SteamCloudSyncManager({ settingsManager: settings });
+        cloud._applySettings({ reduceFlashing: [], reducedMotion: null });
+        expect(settings.get()).toMatchObject({ reduceFlashing: true, reducedMotion: true });
+        expect(flashScale(settings.get())).toBe(REDUCED_FLASH_SCALE);
+        cloud._applySettings({ reduceFlashing: false });
+        expect(settings.get()).toMatchObject({ reduceFlashing: false, reducedMotion: true });
+        expect(flashScale(settings.get())).toBe(1);
+    });
+
     it('is off by default, persisted with the rest, and synced to the Steam cloud', () => {
         const store = new Map();
         vi.stubGlobal('localStorage', {
