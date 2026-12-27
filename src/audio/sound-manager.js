@@ -522,6 +522,9 @@ export class SoundManager {
             }
         }
         this.audioAnalyzer = null;
+        if (this.musicGainWired && this.audioElement) {
+            this.audioElement.volume = clampUnitVolume(this._getCurrentMusicVolume(), this.getMusicVolume());
+        }
         this.musicGainWired = false;
         this.lastAudioAnalysis = {
             bassEnergy: 0,
@@ -608,13 +611,21 @@ export class SoundManager {
                 // AudioAnalyzer wires: source -> analyser -> destination
                 // We rewire to:        source -> analyser -> musicGainNode -> destination
                 if (this.musicGainNode && !this.musicGainWired && this.audioAnalyzer.analyserNode) {
+                    const { analyserNode } = this.audioAnalyzer;
                     try {
-                        this.audioAnalyzer.analyserNode.disconnect(this.audioContext.destination);
-                        this.audioAnalyzer.analyserNode.connect(this.musicGainNode);
-                        // Through the muffle when one exists (a duplicate connect is a no-op).
+                        // Keep the direct path until the replacement reaches the speakers.
                         this.musicGainNode.connect(this.musicMuffleNode || this.audioContext.destination);
+                        analyserNode.connect(this.musicGainNode);
+                        analyserNode.disconnect(this.audioContext.destination);
                         this.musicGainWired = true;
+                        // Transfer the live element volume, including an unfinished
+                        // frame-based fade. A scheduled gain ramp already owns its level.
+                        if (this.volumeFadeKind === 'timeout') this.audioElement.volume = 1;
+                        else this.setAudioElementVolume(this.audioElement.volume);
                     } catch (e) {
+                        this.musicGainWired = false;
+                        try { analyserNode.disconnect(this.musicGainNode); } catch { /* Never connected. */ }
+                        analyserNode.connect(this.audioContext.destination); // Idempotent if still connected.
                         console.warn('[SoundManager] Could not wire musicGainNode:', e.message);
                     }
                 }
@@ -1786,7 +1797,7 @@ export class SoundManager {
         const resolve = this.volumeFadeResolve;
         this.volumeFadeResolve = null;
         // Cancel any in-progress Web Audio gain ramps
-        if (this.musicGainNode && this.musicGainWired && this.audioContext) {
+        if (this.musicGainNode && this.audioContext) {
             this.musicGainNode.gain.cancelScheduledValues(this.audioContext.currentTime);
         }
         // A switch may be awaiting this fade. Cancelling the scheduler must settle
@@ -1869,7 +1880,7 @@ export class SoundManager {
                     // Snap to exact target when done
                     if (token === this.volumeFadeToken) {
                         gain.cancelScheduledValues(this.audioContext.currentTime);
-                        gain.value = clampedTarget;
+                        this.setAudioElementVolume(clampedTarget);
                         this.volumeFadeFrame = null;
                         this.volumeFadeKind = null;
                         this.volumeFadeResolve = null;

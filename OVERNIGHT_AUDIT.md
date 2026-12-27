@@ -2442,3 +2442,24 @@ Separate five-device stress on 80e419c,
 or errors with injected faults and zero final mismatches
 across 32 fields. Disposable mock only. Next check playback gain,
 device hotplug and track completion.
+
+**07:38** Verified `43293ff`. P2 audio gain. The analyser
+attached after first play left the media element and Web Audio
+both attenuating. Reconnect could also reuse stale gain or
+disconnect the only speaker path. Transfer the live level when
+the graph changes, preserve ramps and keep the direct path if
+wiring fails. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/sound-manager-device-change.test.js` six red. `taskset -c 0,3 npx vitest run --maxWorkers=2 tests/unit/{sound*,music*,*audio*,*music*,*mode-manager*,serenity-hub*,odyssey-chapter-music-follow,odyssey-music-context}.test.js`
+314 passed after including a ramp ending during detachment.
+`taskset -c 0 node ../scratch/audio-review/gain.mjs "$PWD"` simulated device change edits at 30%
+yielded 15%→30% signal. No new lint issues.
+
+Chromium 156 muted calibration noise, five RMS windows on 4,096
+samples every 60 ms, relative to unity in the same run, three
+runs each. Vite frozen v30 port 5178 vs working tree 5173.
+`(for port in 5178 5173 5173 5178 5178 5173; do taskset -c 2,3 timeout 35 node ../scratch/browser-gain.cjs "$port" || exit 1; done)` median ratios for 20%, 50%, 80%
+0.0405→0.2018, 0.2565→0.4980, 0.6430→0.7839. 50% ranges
+0.2521–0.2591 vs 0.4976–0.4985. Unity varied 0.932–0.988
+with the sample windows. No page errors. Graph measurement,
+no physical speaker, loudness or device hardware claim. Next
+protect concurrent independent controls during a binding upload,
+then verify end events and wake from rest.
