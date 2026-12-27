@@ -598,7 +598,18 @@ export class SteamCloudSyncManager {
         if (this.flushPromise) await this.flushPromise;
         if (this.backgroundSyncStopped) return;
         const cloudEntry = cloudManifest.files?.[fileName] || null;
-        if (WHOLE_DOCUMENTS.has(fileName) && !this.reconciledFiles.has(fileName)) {
+        if (WHOLE_DOCUMENTS.has(fileName)) {
+            // Acknowledged preferences are a copy, not a local edit. Re-read a
+            // changed document even when its writer's wall clock runs behind.
+            if (this.reconciledFiles.has(fileName)) {
+                if (this.pendingUploads.has(fileName)) {
+                    await this._flushPendingUploads(); // Re-reads the file before writing.
+                    return;
+                }
+                if (cloudEntry?.hash && cloudEntry.hash === this.manifest.files?.[fileName]?.hash) return;
+                // Hold new edits through the async read just as on first launch.
+                this.reconciledFiles.delete(fileName);
+            }
             await this._adoptCloudUnderLocalEdits(fileName, cloudEntry);
             return;
         }
@@ -716,13 +727,6 @@ export class SteamCloudSyncManager {
         if (this.cloudIssue === `Cloud recovery needed for ${fileName}`) this.cloudIssue = null;
         this.preferenceCopies.set(fileName, response.data);
         this._flushLiveSettingsBeforeCloudApply(fileName);
-        const local = this.manifest.files?.[fileName];
-        if (!this.pendingUploads.has(fileName) && cloudEntry && local?.hash !== hash
-            && local?.updatedAt > (cloudEntry.updatedAt || 0)) {
-            this.reconciledFiles.add(fileName);
-            await this.queueUpload(fileName, { flush: true });
-            return;
-        }
         const edited = this._applyPreferenceEdits(fileName, cloudData);
         this.reconciledFiles.add(fileName);
         if (edited.length > 0) {

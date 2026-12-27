@@ -1667,3 +1667,13 @@ while disabled. Retained volume 0.2 and Right L across restart and re-enable
 `taskset -c 0,1 npx vitest run tests/unit/steam-cloud- tests/unit/steam-guest- tests/unit/steam-record- tests/unit/theme-collection-cloud tests/unit/odyssey-save- tests/unit/odyssey-new-journey --maxWorkers=2` passed 273, scoped lint unchanged. Offline fake storage
 and transport only. The 50-session soak is running on frozen d897767.
 Next handle a second device's slow clock reversing Reduce flashing.
+
+**05:31** Verified `a956c46`. P1 accessibility and controls reverting
+across device clocks. An acknowledged local copy won over actual changes
+on a slower device, both after restart and in periodic sync. Two failures
+at −1 ms before the fix. Re-read changed preferences under the same
+upload hold as first launch and overlay only actual edits. In the two-profile
+probe at +1,000, 0, −1 and −60,000 ms both devices and Cloud now keep
+Reduce flashing on, volume 0.2 and Right L with no echo write. Previous
+05:30 command 275 green, scoped lint unchanged. A legacy client can still
+compare timestamps. Next test for unreadable pending-edit metadata.

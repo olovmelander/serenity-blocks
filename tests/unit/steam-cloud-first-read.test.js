@@ -352,6 +352,32 @@ describe.each([
     });
 });
 
+describe('cross-device preference clocks', () => {
+    it.each([true, false])('honors the last actual edit on a slower device (restart %s)', async (restart) => {
+        const a = createDevice({ settings: { musicVolume: 0.4, reduceFlashing: false } });
+        await a.sync();
+        const start = clock;
+        const b = createDevice();
+        await b.sync();
+        b.listen();
+        clock = start - 1;
+        const changed = {
+            reduceFlashing: true, musicVolume: 0.2, keyBindings: { moveRight: 'l' },
+        };
+        b.edit(changed);
+        await b.flush();
+        expect(cloudDoc('settings.json').settings.reduceFlashing).toBe(true);
+        const snapshot = ['settings.json', 'keybinds.json'].map((name) => steam.cloud.get(name));
+        if (restart) a.restart();
+        steam.cloudWrite.mockClear();
+        await a.sync();
+        expect(a.state.settings).toMatchObject(changed);
+        expect(['settings.json', 'keybinds.json'].map((name) => steam.cloud.get(name))).toEqual(snapshot);
+        expect(steam.cloudWrite.mock.calls.map(([name]) => name)).not.toContain('settings.json');
+        expect(steam.cloudWrite.mock.calls.map(([name]) => name)).not.toContain('keybinds.json');
+    });
+});
+
 describe('preferences while Steam Cloud is switched off', () => {
     it('retains an unpublished index when cloud storage is turned off just before quit', async () => {
         const a = createDevice();
