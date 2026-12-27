@@ -65,6 +65,7 @@ export const MessageTypes = Object.freeze(/** @type {const} */ ({
     // Host Migration
     GAME_HOST_MIGRATION_ELECT: 'game:host:elect', // Peer → All
     GAME_HOST_MIGRATION_CLAIM: 'game:host:claim', // Peer → All
+    GAME_HOST_MIGRATION_CONTACT: 'game:host:contact', // Temporary authority checks a partition
     GAME_HOST_MIGRATION_SYNC: 'game:host:sync', // New Host → All
     LEGACY_HOST_MIGRATED: 'game:host:migrated', // Unsupported legacy alias
     LEGACY_HOST_HANDOFF: 'game:host:handoff', // Unsupported legacy alias
@@ -168,6 +169,10 @@ export const PROTOCOL_CATALOG = Object.freeze({
 
     [MessageTypes.GAME_HOST_MIGRATION_ELECT]: unsupported('Election is local; CLAIM is the wire event'),
     [MessageTypes.GAME_HOST_MIGRATION_CLAIM]: supported(PEER_TO_PEER, 'migration-claim'),
+    [MessageTypes.GAME_HOST_MIGRATION_CONTACT]: supported(Object.freeze([
+        ...SUCCESSOR_TO_PEER,
+        Object.freeze({ sender: 'successor', receiver: 'host' }),
+    ])),
     [MessageTypes.GAME_HOST_MIGRATION_SYNC]: supported(SUCCESSOR_TO_PEER, 'migration-sync'),
     [MessageTypes.LEGACY_HOST_MIGRATED]: unsupported('Dormant alias replaced by migration CLAIM/SYNC'),
     [MessageTypes.LEGACY_HOST_HANDOFF]: unsupported('Dormant unsafe alias with no production sender'),

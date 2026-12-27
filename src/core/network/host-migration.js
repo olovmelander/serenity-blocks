@@ -63,6 +63,11 @@ export class HostMigration {
         this.witnesses = new Set();
         /** @type {string|null} */
         this.predecessor = null;
+        /** @type {{ id: string, previous: string, round: number, until: number }|null} */
+        this.recovery = null;
+        this.lastReplyAt = -Infinity;
+        /** @type {{ id: string, successor: string, round: number, until: number }|null} */
+        this.contactReply = null;
         /** @type {ReturnType<typeof setInterval>|null} */
         this.monitorInterval = null;
         /** @type {ReturnType<typeof setInterval>|null} */
@@ -307,14 +312,16 @@ export class HostMigration {
      * Follow a new host.
      * @param {string} newHostId
      * @param {string} source
+     * @param {string} [recoveryId]
      */
-    adoptHost(newHostId, source) {
+    adoptHost(newHostId, source, recoveryId) {
         const game = this.gameState;
         const previousHostId = this.network.hostSteamId;
         this.isElectionInProgress = false;
         this.goneHostId = null;
         this.votedAt = -Infinity;
         if (previousHostId === newHostId) return;
+        this._rememberTimeout(previousHostId, recoveryId);
         console.log(`🗳️ Following the new host ${newHostId}`);
         this.network.hostSteamId = newHostId;
         this.network.reconcileLobbyOwner?.(newHostId);
@@ -361,13 +368,96 @@ export class HostMigration {
             console.warn(`Ignoring host claim from ${msg.from}: stale migration epoch ${msg.data?.migrationEpoch}`);
             return;
         }
-        this.adoptHost(newHostId, 'migration_claim');
+        this.adoptHost(newHostId, 'migration_claim', msg.data?.recoveryId);
+    }
+
+    /**
+     * Only a timeout can leave two live authorities. A confirmed departure
+     * never opens this short, round-specific return path.
+     * @param {string} previous
+     * @param {string} [id]
+     */
+    _rememberTimeout(previous, id) {
+        this.recovery = typeof id === 'string' && id.length > 0 && id.length <= 64
+            ? {
+                previous, id, round: this.gameState.roundGeneration, until: Date.now() + SUCCESSOR_ECHO_MS,
+            } : null;
+    }
+
+    /**
+     * A self-identifying successor asks the original host if it still runs
+     * this round. Only the original can answer. A heartbeat or a delayed
+     * snapshot alone cannot undo a promotion.
+     * @param {{from?: string, data?: Record<string, any>}} msg
+     */
+    handleContact({ from, data }) {
+        const game = this.gameState;
+        if (!from || !data || game._disposed || !game.handshakeComplete || game.gamePhase !== 'playing'
+            || from === game.localPlayerId || data.newHostId !== from
+            || data.otherHostId !== this.network.hostSteamId || data.roundGeneration !== game.roundGeneration
+            || typeof data.recoveryId !== 'string' || !data.recoveryId || data.recoveryId.length > 64) return;
+        const now = Date.now();
+        if (data.check === true) {
+            const player = game.players.get(from);
+            if (!game.isHost || !player || player.isDisconnected
+                || now - this.lastReplyAt < SUCCESSOR_ECHO_EVERY_MS / 2) return;
+            this.contactReply = {
+                id: data.recoveryId,
+                successor: from,
+                round: game.roundGeneration,
+                until: now + 3 * SUCCESSOR_ECHO_EVERY_MS,
+            };
+            this.repeatContactReply(now);
+            return;
+        }
+        const ticket = this.recovery;
+        if (data.check !== false || !ticket || ticket.id !== data.recoveryId || ticket.previous !== from
+            || ticket.round !== game.roundGeneration || ticket.until < now) return;
+        if (game._migrationEpochEnabled && data.migrationEpoch !== game.migrationEpoch - 1) return;
+        const wasHost = game.isHost;
+        if (this.echoTimer) clearInterval(this.echoTimer);
+        this.echoTimer = null;
+        if (game._migrationEpochEnabled) game.migrationEpoch = data.migrationEpoch;
+        this.adoptHost(from, 'partition_recovered');
+        game.restoreAfterPartition(wasHost, data.simulationClock);
+    }
+
+    /**
+     * The successor stops probing as soon as it steps down. Repeat the
+     * response on the normal pulse for followers that reconnect later.
+     * @param {number} now
+     */
+    repeatContactReply(now) {
+        const game = this.gameState;
+        const reply = this.contactReply;
+        if (!reply || now - this.lastReplyAt < SUCCESSOR_ECHO_EVERY_MS / 2) return;
+        if (now > reply.until || game.gamePhase !== 'playing' || game.roundGeneration !== reply.round
+            || !game.isHost || game._disposed) {
+            this.contactReply = null;
+            return;
+        }
+        this.lastReplyAt = now;
+        this.network.broadcastToAll(MessageTypes.GAME_HOST_MIGRATION_CONTACT, {
+            check: false,
+            newHostId: game.localPlayerId,
+            otherHostId: reply.successor,
+            roundGeneration: reply.round,
+            recoveryId: reply.id,
+            migrationEpoch: game.migrationEpoch || 0,
+            simulationClock: game.matchConfig?.simulationClock,
+        });
+        // The download carries the live boards. Departed flags belong to
+        // the roster and may still mark the original host as gone.
+        game.broadcastPlayerList();
     }
 
     claimHost() {
         const game = this.gameState;
         const migrationEpoch = game.prepareMigrationClaim?.() ?? game.migrationEpoch ?? 0;
         console.log('👑 Claiming host');
+        const recoveryId = this.electionReason === 'timeout' && game.gamePhase === 'playing'
+            ? `${Date.now()}-${this.ballot}` : undefined;
+        this._rememberTimeout(this.goneHostId ?? this.network.hostSteamId, recoveryId);
 
         // A peer normally receives only host traffic, so its transport map may not
         // contain the other roster peers. Seed those known identities before the
@@ -379,6 +469,7 @@ export class HostMigration {
             newHostId: game.localPlayerId,
             previousHostId: this.goneHostId ?? this.network.hostSteamId,
             roundGeneration: game.roundGeneration,
+            recoveryId,
             migrationEpoch,
         });
         this.becomeHost(migrationEpoch);
@@ -458,7 +549,18 @@ export class HostMigration {
             migrationEpoch: game.migrationEpoch || 0,
             previousHostId: this.predecessor,
             roundGeneration: this.electionRound,
+            recoveryId: this.recovery?.id,
             simulationClock: game.matchConfig?.simulationClock,
         });
+        const ticket = this.recovery;
+        if (ticket && ticket.round === game.roundGeneration && Date.now() <= ticket.until) {
+            this.network.sendUnreliable(ticket.previous, MessageTypes.GAME_HOST_MIGRATION_CONTACT, {
+                check: true,
+                newHostId: game.localPlayerId,
+                otherHostId: ticket.previous,
+                roundGeneration: game.roundGeneration,
+                recoveryId: ticket.id,
+            });
+        }
     }
 }

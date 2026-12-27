@@ -90,6 +90,7 @@ export function pulseFfaSession(game, now) {
     if (game._disposed || !network) return;
     if (game.isHost) {
         network.broadcastToAll(MessageTypes.NET_HEARTBEAT, { timestamp: now });
+        game.hostMigration?.repeatContactReply?.(now);
         noteSilentPeers(game, now);
     } else if (network.hostSteamId && network.sessionProtocolVersion) {
         network.sendUnreliable?.(network.hostSteamId, MessageTypes.NET_PING, { sentAt: now });
@@ -117,12 +118,29 @@ export function answerPing(game, msg) {
 export function noteSilentPeers(game, now) {
     const { network } = game;
     if (typeof network?.peerSilenceMs !== 'function') return;
-    const limit = game.gamePhase === 'playing' ? DEPARTED_AFTER_MS : DEPARTED_IDLE_AFTER_MS;
-    Array.from(game.players.entries()).forEach(([steamId, player]) => {
+    const playing = game.gamePhase === 'playing';
+    const limit = playing ? DEPARTED_AFTER_MS : DEPARTED_IDLE_AFTER_MS;
+    const peers = [];
+    let missing = 0;
+    let present = 0;
+    game.players.forEach((player, steamId) => {
         if (steamId === game.localPlayerId) return;
         const silence = network.peerSilenceMs(steamId, now);
+        peers.push({ steamId, player, silence });
+        if (isDeparted(player)) return;
+        present += 1;
+        if (silence > limit - SESSION_PULSE_MS) missing += 1;
+    });
+    // If a majority went quiet together, it may be this host's connection.
+    // Give them the idle grace while the two sides check for a partition.
+    // Keep that grace through staggered reconnects, bounded per silent seat.
+    if (missing === 0 || !playing) game._partitionRound = null;
+    else if (missing * 2 > present) game._partitionRound = game.roundGeneration;
+    const playerLimit = playing && game._partitionRound === game.roundGeneration
+        ? DEPARTED_IDLE_AFTER_MS : limit;
+    peers.forEach(({ steamId, player, silence }) => {
         if (!isDeparted(player)) {
-            if (silence > limit) game.removePlayer(steamId, 'timeout');
+            if (silence > playerLimit) game.removePlayer(steamId, 'timeout');
         } else if (player.departedReason === 'timeout' && silence < SESSION_PULSE_MS * 2) {
             welcomeBack(game, steamId, 'reconnect');
         }

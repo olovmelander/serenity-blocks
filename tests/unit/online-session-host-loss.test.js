@@ -350,15 +350,94 @@ describe('host loss in a match', () => {
                 expect(peer.attackRouter.isHost).toBe(false);
                 expect(peer.players.get('H0')).toMatchObject({ isAlive: true, isDisconnected: false });
                 expect(peer.players.size).toBe(host.players.size);
+                for (const [id, player] of host.players) {
+                    const {
+                        isAlive, isDisconnected, deaths, frags,
+                    } = player;
+                    expect(peer.players.get(id)).toMatchObject({
+                        isAlive, isDisconnected, deaths, frags,
+                    });
+                }
             }
         };
         assertRestored();
+        const board = host.players.get(promoted.localPlayerId).gameState;
+        // piecesPlaced counts spawns, including the initial piece.
+        expect(board.piecesPlaced).toBe(1);
+        expect(board.lockedPieces).toHaveLength(0);
         promoted.sendInput('drop', { type: 'hard' });
         promoted.flushInputBatch();
         wire.drain();
         await step(vi, wire, 14000, 250);
         assertRestored();
-        expect(host.players.get(promoted.localPlayerId).gameState.piecesPlaced).toBe(1);
+        expect(board.piecesPlaced).toBe(2);
+        expect(board.lockedPieces).toHaveLength(1);
+        expect(board.score).toBe(50);
+        expect(promoted.getLocalPlayer().gameState.score).toBe(board.score);
+    });
+
+    it('keeps recovery bound to the exact timeout, host and round', async () => {
+        session = await buildSession(vi);
+        await startSessionMatch(vi, session);
+        const { wire, peers: [first, second] } = session;
+        crashHost(session);
+        await step(vi, wire, HOST_GONE_MS + 800);
+        const { recovery } = first.hostMigration;
+        expect(recovery?.previous).toBe('H0');
+        const send = (target, changes, from = 'H0') => target.hostMigration.handleContact({
+            from,
+            data: {
+                check: false,
+                newHostId: from,
+                otherHostId: 'P1',
+                roundGeneration: target.roundGeneration,
+                recoveryId: recovery.id,
+                ...changes,
+            },
+        });
+        for (const target of [first, second]) {
+            send(target, { roundGeneration: 0 });
+            send(target, { recoveryId: 'old' });
+            send(target, { otherHostId: 'P2' });
+            send(target, {}, 'P2');
+            expect(target.network.hostSteamId).toBe('P1');
+        }
+        await step(vi, wire, 10000);
+        send(first, {});
+        send(second, {});
+        expect(first.isHost).toBe(true);
+        expect(second.network.hostSteamId).toBe('P1');
+    });
+
+    it('reaches a follower that missed the first proof of original authority', async () => {
+        session = await buildSession(vi);
+        const { wire, host, peers: [first, second] } = session;
+        for (const seat of [host, first, second]) seat._migrationEpochEnabled = true;
+        await startSessionMatch(vi, session);
+        wire.blackhole('H0');
+        await step(vi, wire, 6000);
+        expect(first.migrationEpoch).toBe(1);
+        wire.restore('H0');
+        wire.blackhole('P2');
+        await step(vi, wire, 1200);
+        expect(first.network.hostSteamId).toBe('H0');
+        wire.restore('P2');
+        await step(vi, wire, 3000);
+        expect(second.network.hostSteamId).toBe('H0');
+        expect(second.migrationEpoch).toBe(host.migrationEpoch);
+        expect(second.players.get('H0').isDisconnected).toBe(false);
+    });
+
+    it('exits a permanently silent duel without inventing a winner', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        await startSessionMatch(vi, session);
+        const left = exits();
+        const { wire, peers: [peer] } = session;
+        crashHost(session);
+        await step(vi, wire, 18000, 250);
+        expect(left).toEqual(['host_left']);
+        expect(peer.isHost).toBe(false);
+        expect(peer.winner).toBeFalsy();
     });
 
     it('does not crown two duel winners on a transient disconnection', async () => {

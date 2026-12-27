@@ -714,3 +714,21 @@ Next protect a simultaneous majority loss with a bounded grace period.
 Allow a provisional successor to check the original host only in this
 session and round, retire temporary timers and resync on verified return.
 Retest probes including stale messages and real departure controls.
+
+**02:37** Verified `c213b31`. P0 partition recovery. During simultaneous
+majority silence give the host the existing 15s idle grace. For 9s only
+an in-round timeout successor can check whether its predecessor still hosts
+that round. Strict session, protocol, transport peer, ordered sequence,
+both host identities, round and election ID. No gameplay or claim route
+changes. Repeat the proof and roster for stragglers, retire temporary
+loops, transfers and timers, then request the original boards. Match
+compatibility 7. First run left H0 marked disconnected until the roster
+was resent, and one missed reply split off a follower. Both fixed. Corrected
+new test's initial piecesPlaced expectation (counts spawns), adding locked
+piece and score assertions. 571/571 in 30-file election set, lint flat and
+typecheck clean. 38/39 external stress probes, only the previous 10s solo
+duel win expectation differs. Verified a bounded no-winner exit at 18s
+and confirmed leave wins separately. Tests use loopback and emulated P2P
+ingress. Partitions outlasting the recovery window, round boundaries and
+live Steam remain risks. Next broader network suite and delayed placement
+reports during host loss.

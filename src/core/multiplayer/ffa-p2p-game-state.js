@@ -893,6 +893,7 @@ export class FFAGameStateP2P {
             this.hostMigration.handleClaim(msg);
         });
 
+        registry.register(MessageTypes.GAME_HOST_MIGRATION_CONTACT, (msg) => this.hostMigration.handleContact(msg));
         registry.register(MessageTypes.GAME_HOST_MIGRATION_SYNC, (msg) => {
             if (this._disposed) return;
             const newHostId = msg.data?.newHostId;
@@ -909,7 +910,7 @@ export class FFAGameStateP2P {
                 return;
             }
             // The successor is verified; adopt it as host and take its snapshot.
-            this.hostMigration.adoptHost(newHostId, 'migration_sync');
+            this.hostMigration.adoptHost(newHostId, 'migration_sync', msg.data.recoveryId);
             const simulationClock = msg.data?.simulationClock;
             if (['fixed60-v1', 'legacy-variable-v1'].includes(simulationClock)) {
                 this._transitionSimulationClock(simulationClock);
@@ -3601,6 +3602,28 @@ export class FFAGameStateP2P {
             const physicsCallbacks = this.createPhysicsCallbacks(steamId);
             this.unifiedLoop.registerPlayer(steamId, player.gameState, physicsCallbacks, null);
         });
+    }
+
+    // The original host proved it still owns the interrupted round. Stop
+    // all temporary host work before asking for the authoritative boards.
+    restoreAfterPartition(wasHost, simulationClock) {
+        if (wasHost) {
+            this.stopGameLoop();
+            this.stopStateSyncLoop();
+            cancelFfaRoundRestart(this);
+            disposeResyncState(this);
+            this.attackRouter.isHost = false;
+            this.inputJitterBuffer?.clear();
+            this.players.forEach((player) => {
+                clearTimeout(player.disconnectTimeout);
+                player.disconnectTimeout = null;
+            });
+        }
+        if (['fixed60-v1', 'legacy-variable-v1'].includes(simulationClock)) {
+            this._transitionSimulationClock(simulationClock);
+        }
+        if (wasHost) this.startGameLoop();
+        this.network.requestResync(this.network.hostSteamId, 'partition_recovered');
     }
 
     promoteToHost() {

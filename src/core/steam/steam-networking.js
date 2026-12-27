@@ -2045,6 +2045,14 @@ export class SteamNetworking {
             && envelope.payload?.newHostId === fromSteamId
             && envelope.hostSteamId === fromSteamId,
         );
+        // A timeout successor can check whether its immediate predecessor
+        // still hosts the other side of a partition. Only a self-identifying
+        // host can pose or answer this check. Neither direction carries game
+        // state. HostMigration verifies the election and round before acting.
+        const isAuthorityContact = envelope.msgType === MessageTypes.GAME_HOST_MIGRATION_CONTACT
+            && fromSteamId && envelope.hostSteamId === fromSteamId
+            && envelope.payload?.newHostId === fromSteamId
+            && envelope.payload?.otherHostId === this.hostSteamId;
         if (envelope.envelopeVersion !== this.envelopeVersion && !isNegotiationMessage) {
             this._sendNetError(fromSteamId, 'ENVELOPE_MISMATCH', envelope.msgType);
             return false;
@@ -2066,10 +2074,14 @@ export class SteamNetworking {
         }
 
         const hasBoundSession = Boolean(this.matchId && this.matchNonce && this.hostSteamId);
+        if (envelope.msgType === MessageTypes.GAME_HOST_MIGRATION_CONTACT
+            && (!hasBoundSession || !isAuthorityContact || !Number.isSafeInteger(envelope.seq)
+                || envelope.seq < 1 || fromSteamId === this.hostSteamId)) return false;
         if (hasBoundSession && !isNegotiationMessage) {
             if (envelope.matchId !== this.matchId
                 || envelope.matchNonce !== this.matchNonce
-                || (envelope.hostSteamId !== this.hostSteamId && !isSelfIdentifyingSuccessorSync)) {
+                || (envelope.hostSteamId !== this.hostSteamId
+                    && !isSelfIdentifyingSuccessorSync && !isAuthorityContact)) {
                 // Previously a SILENT 100% drop — the root of "lose connection mid-match
                 // with the Steam session still open" (split-brain after a false host
                 // migration: the peer promoted itself and rewrote its own hostSteamId, so
