@@ -230,29 +230,43 @@ function normalizeInputTimings(settings) {
 }
 
 /**
- * One key per action and one action per key. Letters are held in lower case (Caps Lock
- * at capture time stored `Z`). A key that two actions claim — merged cloud and local
- * bindings can do that — stays with the first, and the other action goes back to its
- * default while that is free: the first match took every press, so it never played.
+ * Keep the first claim on each input, including a key claimed again by a
+ * later default. Reserve the other actions' free defaults before assigning
+ * displaced controls. All layouts have a distinct default for every action.
  */
-function sanitizeBindings(bindings, fallbackBindings, actions = KEYBOARD_BINDING_ACTIONS) {
-    const source = (bindings && typeof bindings === 'object') ? bindings : {};
-    const sanitized = {};
+function repairBindingConflicts(bindings, defaults, actions) {
     const used = new Set();
-
-    actions.forEach((action) => {
-        const value = normalizeBindingKey(source[action]);
-        sanitized[action] = isBindableKey(value) ? value : normalizeBindingKey(fallbackBindings[action]);
-    });
-    actions.forEach((action) => {
-        const fallback = normalizeBindingKey(fallbackBindings[action]);
-        if (used.has(sanitized[action]) && !Object.values(sanitized).includes(fallback)) {
-            sanitized[action] = fallback;
+    const displaced = [];
+    for (const action of actions) {
+        const input = bindings[action];
+        if (used.has(input)) displaced.push(action);
+        else used.add(input);
+    }
+    if (!displaced.length) return bindings;
+    const remaining = [];
+    for (const action of displaced) {
+        const fallback = defaults[action];
+        if (used.has(fallback)) remaining.push(action);
+        else {
+            bindings[action] = fallback;
+            used.add(fallback);
         }
-        used.add(sanitized[action]);
-    });
+    }
+    for (const action of remaining) {
+        const available = actions.find((key) => !used.has(defaults[key]));
+        bindings[action] = defaults[available];
+        used.add(bindings[action]);
+    }
+    return bindings;
+}
 
-    return sanitized;
+function sanitizeBindings(bindings, fallbackBindings, actions = KEYBOARD_BINDING_ACTIONS) {
+    const sanitized = {};
+    for (const action of actions) {
+        const value = normalizeBindingKey(bindings?.[action]);
+        sanitized[action] = isBindableKey(value) ? value : fallbackBindings[action];
+    }
+    return repairBindingConflicts(sanitized, fallbackBindings, actions);
 }
 
 const sanitizePlayer1KeyBindings = (bindings) => sanitizeBindings(bindings, DEFAULT_CONFIG.keyBindings);
@@ -266,30 +280,23 @@ const sanitizeSerenityKeyBindings = (bindings) => sanitizeBindings(
 /** Standard-mapping buttons run 0-16; a few pads report a few more. */
 const MAX_PAD_BUTTON = 31;
 
-/**
- * One button per action, as for keys (sanitizeBindings): a negative, fractional or
- * out-of-range index made its action dead, and a button two actions shared played both.
- */
-function sanitizeButtonBindings(bindings, fallbackBindings, actions) {
-    const source = (bindings && typeof bindings === 'object') ? bindings : {};
-    const sanitized = {};
-    const used = new Set();
+/** View, Menu and Home open and leave menus. */
+const MENU_PAD_BUTTONS = new Set([8, 9, 16]);
 
-    actions.forEach((action) => {
-        const value = source[action];
-        sanitized[action] = Number.isInteger(value) && value >= 0 && value <= MAX_PAD_BUTTON
+function acceptsGameplayButton(action, index) {
+    return (action === 'pause') === MENU_PAD_BUTTONS.has(index);
+}
+
+function sanitizeButtonBindings(bindings, fallbackBindings, actions) {
+    const sanitized = {};
+    for (const action of actions) {
+        const value = bindings?.[action];
+        const allowed = actions === SERENITY_GAMEPAD_BINDING_ACTIONS || acceptsGameplayButton(action, value);
+        sanitized[action] = allowed && Number.isInteger(value) && value >= 0 && value <= MAX_PAD_BUTTON
             ? value
             : fallbackBindings[action];
-    });
-    actions.forEach((action) => {
-        const fallback = fallbackBindings[action];
-        if (used.has(sanitized[action]) && !Object.values(sanitized).includes(fallback)) {
-            sanitized[action] = fallback;
-        }
-        used.add(sanitized[action]);
-    });
-
-    return sanitized;
+    }
+    return repairBindingConflicts(sanitized, fallbackBindings, actions);
 }
 
 const sanitizeSerenityGamepadBindings = (bindings) => sanitizeButtonBindings(
@@ -888,9 +895,6 @@ const GAMEPAD_BUTTON_CAPS = Object.freeze([
     'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', '☰', 'L3', 'R3', '▲', '▼', '◀', '▶', 'Home',
 ]);
 
-/** View (Select), Menu (Start) and Home: the buttons that open and leave menus. */
-const MENU_PAD_BUTTONS = new Set([8, 9, 16]);
-
 /**
  * A pad binding tile: the button as a pad keycap, its full name ("A (Cross)") as the tile's
  * accessible name and tooltip. Without a document (tests' stubs) the tile says the name.
@@ -964,7 +968,7 @@ export function handleGamepadBinding(element, settingsManager, updateCallback) {
     // them, or a swap would hand its menu button to a move.
     const accepts = (index) => {
         if (playerIndex === null) return true;
-        return action === 'pause' ? MENU_PAD_BUTTONS.has(index) : !MENU_PAD_BUTTONS.has(index);
+        return acceptsGameplayButton(action, index);
     };
     // A press that is still held from opening the capture (A on the tile) is not an answer.
     const heldAtStart = readHeldButtons();

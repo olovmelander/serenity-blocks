@@ -39,6 +39,52 @@ describe('SettingsManager keybinding sanitization', () => {
         delete globalThis.localStorage;
     });
 
+    it('leaves every action reachable after each possible single binding conflict', () => {
+        for (const [layout, defaults] of Object.entries(new SettingsManager().get())) {
+            if (!layout.endsWith('Bindings')) continue;
+            const actions = Object.keys(defaults);
+            for (const edited of actions) {
+                for (const owner of actions) {
+                    if (edited === owner) continue;
+                    const manager = new SettingsManager();
+                    manager.update({ [layout]: { [edited]: defaults[owner] } }, false);
+                    const values = Object.values(manager.get()[layout]);
+                    const label = [layout, edited, owner].join(' ');
+                    expect(new Set(values), label).toEqual(new Set(Object.values(defaults)));
+                    for (const other of actions) {
+                        if (other !== owner && other !== edited) {
+                            expect(manager.get()[layout][other]).toBe(defaults[other]);
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    it('reserves unaffected assignments and free defaults before filling a chain of collisions', () => {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            keyBindings: {
+                moveLeft: 'ArrowRight', moveRight: ' ', rotateRight: 'Space', flip: 'Z',
+            },
+            gamepadBindings: {
+                moveLeft: 1, moveRight: 9, rotateRight: 8, hardDrop: 1, pause: 0,
+            },
+        }));
+        const settings = new SettingsManager().load();
+        expect(settings.keyBindings).toMatchObject({
+            moveLeft: 'ArrowRight',
+            moveRight: 'Space',
+            rotateRight: 'ArrowUp',
+            rotateLeft: 'z',
+            flip: 'a',
+            hardDrop: 'ArrowLeft',
+        });
+        expect(settings.gamepadBindings).toMatchObject({
+            moveLeft: 1, moveRight: 15, rotateRight: 0, hardDrop: 14, pause: 9,
+        });
+        expect(new SettingsManager().load()).toEqual(settings);
+    });
+
     it('repairs invalid repeat times from storage and updates while retaining instant repeat', () => {
         const invalid = { dasDelay: -1, dasInterval: 1e-20, softDropInterval: '0' };
         const defaults = { dasDelay: 120, dasInterval: 40, softDropInterval: 50 };

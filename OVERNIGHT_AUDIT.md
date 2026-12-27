@@ -886,3 +886,15 @@ One red unit case before patch. An initial syntax error in the listener
 replacement was caught by node --check and fixed. Reran syntax, both
 runtime probes and `taskset -c 0,1 npx vitest run tests/unit/steam-cloud- tests/unit/cloud-record- tests/unit/theme-collection-cloud tests/unit/settings- tests/unit/steam-service- tests/unit/stillfall-{mode,hud,rename-migration}.test.js tests/unit/controller-layout --maxWorkers=2 tests/unit/keyboard- tests/unit/gamepad- tests/unit/das- tests/unit/controls- tests/unit/accessib tests/unit/photosensitiv tests/unit/reduced-motion tests/unit/reduce-flash tests/unit/pause-` 544/544, scoped lint unchanged.
 Next input mapping and first-frame latency. Frozen full suite ongoing.
+
+**03:19** Verified `070c73a` with clean status. The independent detached
+`1d8756a` sweep finished in 1041.87s with 1,680 files, 31,895 passes,
+3 skips, exit 0. P1 binding collisions. `node ../scratch/audio-review/bindings.mjs "$PWD"`
+found 394/788 single conflicts leaving actions with shared inputs across
+all eight layouts, e.g. Space on both Left and Hard Drop. Retain the
+established first match, reserve free defaults, then fill displaced
+actions with unused defaults. Apply the existing gameplay menu-button
+rule to saved layouts too. UI capture still swaps both assignments.
+Rerun 0/788. `npx vitest run tests/unit/settings-keybindings-sanitization.test.js tests/unit/keyboard-bindings-hold-up.test.js tests/unit/gamepad-hold-up.test.js --maxWorkers=2` 2 red → 27 passed including
+chained conflicts and round trip. Same combined run as 03:15 passed
+546 tests, scoped lint unchanged. Next first-frame DAS under stalls.
