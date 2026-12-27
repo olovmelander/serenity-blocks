@@ -530,3 +530,16 @@ presentation in odyssey-charm-use. Hearth still absorbs the top-out through
 an effect failure. All five red tests now pass. `npx vitest run tests/unit/odyssey-{charm*,time-board*,*hearth*,bot-match*,victory-lap*,level-session*} --maxWorkers=3` passed 152,
 typecheck passed, no new lint issues. Reran 30 charm tests after forwarding
 sound promises to the guard. Next protect storage for the breathing collection.
+
+**02:01** Verified `c5f5a9b`. Frozen checkout at ../scratch/v11 passed
+`npm run build` (48.30 s Vite, existing large chunk warnings, boot check OK)
+and `npm run check:boundaries` (2,654 modules). Lint running.
+**P0 breathing grants.** Unreadable state looked like a new user and legacy
+import replaced TIDE. Reconcile only persists against a readable collection,
+merging permanent grants and seen markers, retrying quota failures. All six
+red tests pass. `node ../scratch/campaign-review/breath.mjs "$PWD"` preserves
+all four byte strings (was one), restores TIDE on the next readable visit
+and passed all eight practice steps. The array-shaped chapter still grants
+TIDE and needs a separate fix in the completion reader.
+`npx vitest run tests/unit/breath* tests/unit/sukha* tests/unit/serenity-hub* tests/unit/slumber* --maxWorkers=3` passed 703. Reran 27 collection tests, no new lint issues.
+Next guard both practice logs and legacy migration.

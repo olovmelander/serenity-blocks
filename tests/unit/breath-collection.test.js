@@ -236,6 +236,41 @@ describe('Opening worlds and sessions', () => {
         expect(listener).toHaveBeenCalledTimes(2);
     });
 
+    it('recovers permanent grants after a failed startup read without spending the minutes twice', () => {
+        const { storage } = makeService({ minutes: PRACTICE_MINUTES_PER_STEP });
+        const saved = storage.getItem(BREATH_COLLECTION_STORAGE_KEY);
+        vi.spyOn(storage, 'getItem').mockImplementationOnce(() => { throw new Error('inaccessible'); });
+        const { collection, evidence } = makeService({ storage });
+        expect(storage.getItem(BREATH_COLLECTION_STORAGE_KEY)).toBe(saved);
+        collection.reconcile({ silent: true });
+        expect(collection.isSessionOpen('TIDE')).toBe(true);
+        evidence.seconds = PRACTICE_MINUTES_PER_STEP * 60;
+        collection.reconcile();
+        expect(collection.isSessionOpen('ROOTS')).toBe(false);
+    });
+
+    it.each(['{broken', '{"version":2}', '[]', 'null'])('leaves %s intact even on a new opening', (raw) => {
+        const storage = memoryStorage({ [BREATH_COLLECTION_STORAGE_KEY]: raw });
+        const { collection } = makeService({ storage, chapters: [1] });
+        expect(collection.isSessionOpen('TIDE')).toBe(true);
+        collection.markSeen('sessions', 'TIDE');
+        collection.reconcile();
+        expect(storage.getItem(BREATH_COLLECTION_STORAGE_KEY)).toBe(raw);
+    });
+
+    it('keeps grants and seen markers made by another tab and retries quota failures', () => {
+        const { storage, collection } = makeService({ chapters: [1] });
+        const second = makeService({ storage, chapters: [2] }).collection;
+        collection.markSeen('sessions', 'TIDE');
+        vi.spyOn(storage, 'setItem').mockImplementationOnce(() => { throw new Error('full'); });
+        second.markSeen('sessions', 'ROOTS');
+        second.reconcile();
+        const restored = makeService({ storage }).collection;
+        for (const id of ['TIDE', 'ROOTS']) {
+            expect(restored.status('sessions', id)).toMatchObject({ open: true, isNew: false });
+        }
+    });
+
     it('survives a damaged or foreign save, and evidence it cannot read', () => {
         const damaged = makeService({ storage: memoryStorage({ [BREATH_COLLECTION_STORAGE_KEY]: '{not json' }) }).collection;
         expect(openIds(damaged, 'worlds')).toHaveLength(4);

@@ -189,27 +189,37 @@ export class BreathCollectionService {
         this.known = { worlds: new Set(knownWorlds), sessions: new Set(knownSessions) };
         this.developmentUnlockAll = developmentUnlockAll;
         this.listeners = new Set();
-        this.data = this._load();
+        this.data = emptyData();
+        this.dirty = false;
         this.openings = null;
         this.reconcile({ silent: true });
     }
 
-    _load() {
+    /** Only a missing slot is a fresh start. Retry unreadable saves on the next visit. */
+    _refresh() {
         try {
             const raw = this.storage?.getItem(BREATH_COLLECTION_STORAGE_KEY);
-            return normalizeBreathCollection(raw ? JSON.parse(raw) : null, this.known);
+            if (raw == null) return true;
+            const parsed = JSON.parse(raw);
+            if (!isRecord(parsed) || parsed.version !== BREATH_COLLECTION_VERSION) return false;
+            const saved = normalizeBreathCollection(parsed, this.known);
+            // Grants only accumulate. Keep seen markers from other tabs and unsaved changes here.
+            KINDS.forEach((kind) => {
+                Object.assign(this.data[kind], saved[kind]);
+                this.data.seen[kind] = [...new Set([...this.data.seen[kind], ...saved.seen[kind]])];
+            });
+            this.data.legacyChecked ||= saved.legacyChecked;
+            return KINDS.every((kind) => parsed[kind] === undefined || isRecord(parsed[kind]));
         } catch {
-            return emptyData();
+            return false;
         }
     }
 
     _save() {
         try {
             this.storage?.setItem(BREATH_COLLECTION_STORAGE_KEY, JSON.stringify(this.data));
-            return true;
-        } catch {
-            return false;
-        }
+            this.dirty = false;
+        } catch { /* Retry the pending grants and seen markers on reconciliation. */ }
     }
 
     _derive() {
@@ -227,15 +237,21 @@ export class BreathCollectionService {
      */
     reconcile({ silent = false, source = 'evidence' } = {}) {
         const before = this.openings || { worlds: new Map(), sessions: new Map() };
-        if (!this.data.legacyChecked) this._importLegacy();
+        const writable = this._refresh();
+        if (writable && !this.data.legacyChecked) this._importLegacy();
         const openings = this._derive();
         let changed = false;
-        KINDS.forEach((kind) => openings[kind].forEach((source, id) => {
-            if (source === 'starter' || this.data[kind][id] || !this.known[kind].has(id)) return;
-            this.data[kind][id] = source;
-            changed = true;
-        }));
-        if (changed) this._save();
+        // Evidence can still open a world for this visit. Wait for the previous
+        // grants before permanently spending practice minutes on a new step.
+        if (writable) {
+            KINDS.forEach((kind) => openings[kind].forEach((grant, id) => {
+                if (grant === 'starter' || this.data[kind][id] || !this.known[kind].has(id)) return;
+                this.data[kind][id] = grant;
+                changed = true;
+            }));
+            this.dirty ||= changed;
+            if (this.dirty) this._save();
+        }
         this.openings = openings;
         // The first reconciliation (loading) has nothing before it to announce against.
         const opened = before.worlds.size ? newlyOpened(before, openings) : { worlds: [], sessions: [] };
@@ -247,7 +263,7 @@ export class BreathCollectionService {
     /** An existing player keeps what they had used before worlds could be locked. */
     _importLegacy() {
         let evidence = { worlds: [], sessions: [] };
-        try { evidence = this.readLegacyEvidence() || evidence; } catch { /* nothing to keep */ }
+        try { evidence = this.readLegacyEvidence() || evidence; } catch { return; }
         KINDS.forEach((kind) => (evidence[kind] || []).forEach((id) => {
             if (this.known[kind].has(id) && !STARTERS[kind].includes(id) && !this.data[kind][id]) {
                 this.data[kind][id] = 'legacy';
@@ -256,7 +272,7 @@ export class BreathCollectionService {
             }
         }));
         this.data.legacyChecked = true;
-        this._save();
+        this.dirty = true;
     }
 
     isWorldOpen(id) {
@@ -288,7 +304,8 @@ export class BreathCollectionService {
     markSeen(kind, id) {
         if (!this.known[kind]?.has(id) || this.data.seen[kind].includes(id)) return false;
         this.data.seen[kind].push(id);
-        this._save();
+        this.dirty = true;
+        if (this._refresh()) this._save();
         this._emit({ opened: { worlds: [], sessions: [] }, silent: true });
         return true;
     }
