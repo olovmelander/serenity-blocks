@@ -238,6 +238,69 @@ describe('round notices across a temporary link loss', () => {
         expect(first.players.get('P2').isAlive).toBe(true);
     });
 
+    it('keeps a duel ready when an older host roster crosses the last ready press', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [client], wire } = session;
+        host.setReady(true);
+        client.setReady(true);
+        wire.drain();
+        expect(host.allPlayersReady()).toBe(true);
+        expect(client.allPlayersReady()).toBe(true);
+        host.broadcastPlayerList();
+        client.setReady(false);
+        wire.drain();
+        expect(host.players.get('P1').isReady).toBe(false);
+        expect(client.getLocalPlayer().isReady).toBe(false);
+    });
+
+    it.each([false, true])('shows already ready seats on the first roster (watching=%s)', async (asSpectator) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [first], wire } = session;
+        first.setReady(true);
+        wire.drain();
+        expect(host.players.get('P1').isReady).toBe(true);
+        const late = joinSession(vi, session, 'P2', { asSpectator });
+        expect(late.players.get('P1').isReady).toBe(true);
+    });
+
+    it('sends an early ready press once the host accepts the join', async () => {
+        session = await buildSession(vi, { peerIds: [] });
+        const { host, wire } = session;
+        vi.spyOn(wire, 'drain').mockImplementationOnce(() => {});
+        const client = joinSession(vi, session, 'P1');
+        expect(client.handshakeComplete).toBe(false);
+        client.setReady(true);
+        expect(wire.count(MessageTypes.LOBBY_PLAYER_READY)).toBe(0);
+        wire.drain(undefined, MessageTypes.NET_WELCOME);
+        const welcome = JSON.parse(wire.pending[0].serialized).payload;
+        wire.drain();
+        expect(client.handshakeComplete).toBe(true);
+        expect(host.players.get('P1').isReady).toBe(true);
+        expect(client.getLocalPlayer().isReady).toBe(true);
+        host.network.sendP2PMessage('P1', MessageTypes.NET_WELCOME, welcome);
+        wire.drain();
+        expect(wire.count(MessageTypes.LOBBY_PLAYER_READY)).toBe(1);
+    });
+
+    it.each(['undo', 'retry'])('does not send an abandoned early ready press after %s', async (action) => {
+        session = await buildSession(vi, { peerIds: [] });
+        const { host, wire } = session;
+        vi.spyOn(wire, 'drain').mockImplementationOnce(() => {});
+        const client = joinSession(vi, session, 'P1');
+        client.setReady(true);
+        if (action === 'undo') client.setReady(false);
+        else {
+            // Lose the first HELLO. A fresh join must not inherit its press.
+            withhold(MessageTypes.NET_HELLO, 'H0');
+            client.announceJoin();
+        }
+        wire.drain();
+        expect(client.handshakeComplete).toBe(true);
+        expect(host.players.get('P1').isReady).toBe(false);
+        expect(client.getLocalPlayer().isReady).toBe(false);
+        expect(wire.count(MessageTypes.LOBBY_PLAYER_READY)).toBe(0);
+    });
+
     it('shows ready and unready on all lobby seats and watchers once per change', async () => {
         session = await buildSession(vi, { watcherIds: ['W3'] });
         const { host, peers: [first, second, viewer], wire } = session;

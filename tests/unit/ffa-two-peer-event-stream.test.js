@@ -460,6 +460,12 @@ describe('FFA scripted two-peer serialized event golden', () => {
                 route: 'HOST->PEER',
                 channel: 0,
                 type: MessageTypes.LOBBY_PLAYER_JOINED,
+                data: { players: [waitingRoster[0], readyRoster[1]], spectatorCount: 0 },
+            },
+            {
+                route: 'HOST->PEER',
+                channel: 0,
+                type: MessageTypes.LOBBY_PLAYER_JOINED,
                 data: { players: readyRoster, spectatorCount: 0 },
             },
             {

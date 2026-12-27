@@ -130,9 +130,9 @@ export function handlePlayerReady(game, msg) {
     if (player && player.isReady !== isReady) {
         player.isReady = isReady;
         console.log(`${player.name} is ${isReady ? 'ready' : 'not ready'}`);
-        // Ready is peer-to-host. Only the sender and the host have
-        // changed their cards so far. Keep other seats and viewers current.
-        if (game.isHost && game.gamePhase === 'waiting' && (game.players.size > 2 || game.spectators.size)) {
+        // Even in a duel an earlier host roster can cross the ready press.
+        // Echo the accepted change to the sender as well as other seats.
+        if (game.isHost && game.gamePhase === 'waiting') {
             game.broadcastPlayerList();
         }
         emitMultiplayerEvent(MULTIPLAYER_EVENTS.PLAYER_LIST_CHANGED, { players: game.players });
@@ -185,6 +185,10 @@ export function setLobbyReady(game, isReady) {
         // Broadcast to everyone
         if (game.isHost) {
             game.broadcastPlayerList();
+        } else if (game.handshakeComplete === false) {
+            // The waiting room can appear before WELCOME. No lobby traffic
+            // is allowed yet. Undoing Ready cancels the unsent press.
+            game._readyJoinNonce = isReady ? game._joinHandshakeNonce : null;
         } else {
             game.network.sendP2PMessage(game.network.hostSteamId, MessageTypes.LOBBY_PLAYER_READY, {
                 steamId: game.localPlayerId,

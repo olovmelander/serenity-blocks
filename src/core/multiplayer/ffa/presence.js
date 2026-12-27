@@ -472,9 +472,10 @@ function adoptRosterEntry(game, entry) {
         // shown alive and then knocked out before the first snapshot.
         if (entry.isAlive !== undefined) player.isAlive = entry.isAlive;
     } else {
-        player.isReady = entry.isReady;
         player.isAlive = entry.isAlive;
     }
+    // The first roster may already contain ready players.
+    if (entry.isReady !== undefined) player.isReady = entry.isReady === true;
     if (entry.awaitingSpawn !== undefined) player.awaitingSpawn = entry.awaitingSpawn === true;
     // Never ourselves: if the host is holding our seat, our pings are bringing us back.
     const departed = entry.steamId !== game.localPlayerId && entry.isDisconnected === true;

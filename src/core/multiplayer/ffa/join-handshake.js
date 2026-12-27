@@ -106,6 +106,7 @@ function applyTerminalJoinRejection(game, data = {}) {
     const signature = `${reason}:${data.minVersion ?? ''}:${data.maxVersion ?? ''}`;
     if (game._lastJoinRejection === signature) return;
     game._lastJoinRejection = signature;
+    game._readyJoinNonce = null;
     transitionFfaJoinState(game, JOIN_LIFECYCLE_EVENTS.REJECT, { reason });
     cancelJoinAnnounce(game);
     game.network.clearNegotiatedProtocol?.(game.network.hostSteamId);
@@ -395,6 +396,12 @@ export function registerJoinHandshakeHandlers(game, registry) {
         }
         game._lastJoinRejection = null;
         cancelJoinAnnounce(game);
+        const readyNonce = game._readyJoinNonce;
+        game._readyJoinNonce = null;
+        if (readyNonce && readyNonce === game._joinHandshakeNonce && readyNonce === msg.data.handshakeNonce
+            && game.gamePhase === 'waiting' && !game.isSpectator) {
+            game.setReady(true);
+        }
     });
 
     registry.register(MessageTypes.JOIN_REJECTED, (msg) => {
