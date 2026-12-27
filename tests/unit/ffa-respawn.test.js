@@ -244,6 +244,27 @@ describe('survivor', () => {
 });
 
 describe('asking to play again', () => {
+    it.each([-3600000, 3600000])('waits the same second across a %i ms wall correction', async (jump) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire, peers: [peer] } = session;
+        await startSessionMatch(vi, session);
+        knockOut(session, peer, 'H0');
+        const request = { roundGeneration: host.roundGeneration };
+        vi.setSystemTime(Date.now() + jump);
+        await vi.advanceTimersByTimeAsync(RESPAWN_AFTER_MS - 1);
+        expect(respawnRefusal(host, 'P1', request)).toBe('too_soon');
+        expect(pressKey(peer)).toBe(true);
+        wire.drain();
+        expect(wire.count(MessageTypes.GAME_RESPAWN_REQUEST)).toBe(0);
+        await step(vi, wire, 1, 1);
+        expect(respawnRefusal(host, 'P1', request)).toBeNull();
+        expect(pressKey(peer)).toBe(true);
+        wire.drain();
+        expect(wire.count(MessageTypes.GAME_RESPAWN_REQUEST)).toBe(1);
+        expect(host.players.get('P1').isAlive).toBe(true);
+        expect(peer.getLocalPlayer().isAlive).toBe(true);
+    });
+
     it('is a key a second after the knock-out, sent once, for the peer\'s own player', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, wire, peers: [p1] } = session;

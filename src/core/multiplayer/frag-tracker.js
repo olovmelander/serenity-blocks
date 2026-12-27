@@ -11,14 +11,14 @@
 
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { MessageTypes } from '../network/message-types.js';
+import { sessionTimeMs } from '../network/session-time.js';
 import { applyFinalStandings, roundCarryTotals, scheduleFfaRoundRestart } from './ffa-round-policy.js';
 import { confirmResult } from './ffa/result-confirmation.js';
 import { captureResultBoards } from './ffa/result-boards.js';
 import { readVersusGameType } from './versus-rules.js';
 
 /**
- * The wall clock online versus reads kill times, the match clock and the free-for-all respawn
- * wait by, in one place.
+ * The wall clock for dated kill records and match timestamps.
  */
 export function wallClockNow() {
     return Date.now();
@@ -77,7 +77,7 @@ export class FragTracker {
         // Mark player as dead
         deadPlayer.isAlive = false;
         deadPlayer.deaths = (deadPlayer.deaths || 0) + 1;
-        deadPlayer._outAt = this._wallNow(); // free-for-all: their keys bring them back a beat later (ffa/respawn.js)
+        deadPlayer._outAt = sessionTimeMs(); // Local respawn deadline, independent of the kill feed timestamp.
         console.log(`💀 ${deadPlayer.name} has died`);
         // Free-for-all: the rows waiting for a knocked-out board go with it; it comes back empty.
         if (this.isFreeForAll()) deadPlayer.garbageQueue?.clear?.();
