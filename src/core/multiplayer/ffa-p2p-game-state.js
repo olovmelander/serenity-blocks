@@ -896,6 +896,7 @@ export class FFAGameStateP2P {
         registry.register(MessageTypes.GAME_HOST_MIGRATION_SYNC, (msg) => {
             if (this._disposed) return;
             const newHostId = msg.data?.newHostId;
+            if (!this.hostMigration.matchesElection(msg.from, msg.data)) return;
             if (!this._verifyHostReassignment(msg.from, newHostId)
                 && !this.hostMigration.acceptsLateEcho(msg.from, msg.data)) {
                 console.warn(`🛑 Rejecting migration sync from ${msg.from} (claimed new host: ${newHostId})`);

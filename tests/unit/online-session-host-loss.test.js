@@ -196,6 +196,62 @@ describe('host loss in a match', () => {
         expect(p1.players.has('H0')).toBe(false); // gone between rounds: off the roster at once
     });
 
+    it.each([
+        MessageTypes.GAME_HOST_MIGRATION_CLAIM, MessageTypes.GAME_HOST_MIGRATION_SYNC,
+    ])('ignores a delayed %s from a different round or authority', async (msgType) => {
+        session = await buildSession(vi);
+        await startSessionMatch(vi, session);
+        const { wire, peers: [, recipient] } = session;
+        wire.blackhole('H0');
+        await step(vi, wire, 3500);
+        const { network, roundGeneration } = recipient;
+        const deliver = (data) => network._dispatchEnvelope({ msgType }, 'P1', {
+            newHostId: 'P1', previousHostId: 'H0', roundGeneration, migrationEpoch: 1, ...data,
+        });
+        deliver({ roundGeneration: roundGeneration - 1 });
+        expect(network.hostSteamId).toBe('H0');
+        deliver({ previousHostId: 'retired' });
+        expect(network.hostSteamId).toBe('H0');
+        deliver({ roundGeneration: undefined });
+        expect(network.hostSteamId).toBe('H0');
+        deliver({});
+        expect(network.hostSteamId).toBe('P1');
+    });
+
+    it('counts unique present witnesses from this ballot only', async () => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4'] });
+        await startSessionMatch(vi, session);
+        const { wire, peers: [first] } = session;
+        wire.blackhole('P1');
+        await step(vi, wire, HOST_GONE_MS + 1000);
+        const migration = first.hostMigration;
+        const { ballot } = migration;
+        expect(ballot).toBeGreaterThan(0);
+        const reply = (from, changes = {}) => migration.handleClaim({
+            from,
+            data: {
+                election: 'witness',
+                candidate: 'P1',
+                previousHostId: 'H0',
+                ballot,
+                roundGeneration: first.roundGeneration,
+                migrationEpoch: first.migrationEpoch,
+                ...changes,
+            },
+        });
+        reply('P2');
+        reply('P2');
+        reply('viewer');
+        reply('P3', { migrationEpoch: 100 });
+        reply('P3', { ballot: ballot - 1 });
+        reply('P3', { roundGeneration: first.roundGeneration - 1 });
+        reply('P3', { previousHostId: 'left' });
+        reply('P3', { candidate: 'P4' });
+        expect(first.isHost).toBe(false);
+        reply('P3');
+        expect(first.isHost).toBe(true);
+    });
+
     it('does not replace a healthy host on a single local Steam session failure', async () => {
         session = await buildSession(vi);
         await startSessionMatch(vi, session);

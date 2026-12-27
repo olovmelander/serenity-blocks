@@ -331,6 +331,19 @@ export class HostMigration {
         }
     }
 
+    /**
+     * Match nonces span rematches. Even a correctly ordered envelope may carry
+     * an announcement from an earlier round or about an already retired host.
+     * @param {string|undefined} sender
+     * @param {Record<string, any>|undefined} data
+     */
+    matchesElection(sender, data) {
+        const { roundGeneration } = this.gameState;
+        if (roundGeneration === undefined) return true;
+        return data?.roundGeneration === roundGeneration
+            && (data?.previousHostId === this.network.hostSteamId || sender === this.network.hostSteamId);
+    }
+
     /** @param {{from?: string, data?: Record<string, any>}} msg */
     handleClaim(msg) {
         const game = this.gameState;
@@ -339,7 +352,7 @@ export class HostMigration {
             return;
         }
         const newHostId = msg?.data?.newHostId;
-        if (!this.acceptsSuccessor(msg?.from, newHostId)) {
+        if (!this.matchesElection(msg?.from, msg?.data) || !this.acceptsSuccessor(msg?.from, newHostId)) {
             console.warn(`🗳️ Ignoring host claim from ${msg?.from} (claimed ${newHostId})`);
             return;
         }
@@ -364,6 +377,8 @@ export class HostMigration {
 
         this.network.broadcastToAll(MessageTypes.GAME_HOST_MIGRATION_CLAIM, {
             newHostId: game.localPlayerId,
+            previousHostId: this.goneHostId ?? this.network.hostSteamId,
+            roundGeneration: game.roundGeneration,
             migrationEpoch,
         });
         this.becomeHost(migrationEpoch);
@@ -394,6 +409,7 @@ export class HostMigration {
         const game = this.gameState;
         const goneHostId = this.goneHostId ?? this.network.hostSteamId;
         this.predecessor = goneHostId;
+        this.electionRound = game.roundGeneration;
         this.stopMonitoring();
         this.isElectionInProgress = false;
         this.goneHostId = null;
@@ -441,7 +457,7 @@ export class HostMigration {
             newHostId: game.localPlayerId,
             migrationEpoch: game.migrationEpoch || 0,
             previousHostId: this.predecessor,
-            roundGeneration: game.roundGeneration,
+            roundGeneration: this.electionRound,
             simulationClock: game.matchConfig?.simulationClock,
         });
     }

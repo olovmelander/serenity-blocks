@@ -628,3 +628,11 @@ changed-file lint delta 0. Extra simulated fault probes 31/39 in
 Seven still split with an isolated original host, 2+2 or one-way loss.
 Next bind final election messages to round and predecessor and exercise
 recovery from those partitions. No live Steam coverage.
+
+**02:22** Verified `5fb83d3`. P1 stale final election packets. Delayed
+CLAIM and SYNC from the previous round both still changed the host after
+3.5s of silence. Bind each to the election's original round and retired
+authority. Check duplicate and stale witnesses separately. The same 29
+files plus repository-review-fixes pass 562/562, reran host-loss 20/20,
+lint delta 0. Fault probes still 31/39. Next verify actual drawing after
+promotion and round restart, then recover original-host partitions.
