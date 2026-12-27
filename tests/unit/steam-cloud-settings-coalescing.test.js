@@ -66,6 +66,62 @@ function acknowledgeSettings(json) {
     }));
 }
 
+describe('Steam Cloud with unavailable profile writes', () => {
+    it.each(['settings.json', 'keybinds.json', 'refresh'])('preserves debouncing edits during %s', async (phase) => {
+        vi.stubGlobal('window', new EventTarget());
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const settings = new SettingsManager();
+        settings.save({ emitEvent: false });
+        const manager = new SteamCloudSyncManager({ settingsManager: settings });
+        managers.push(manager);
+        manager._registerEventHandlers();
+        const remote = {
+            'settings.json': JSON.stringify({ settings: { musicVolume: 0.4, reducedMotion: true } }),
+            'keybinds.json': JSON.stringify({ keyBindings: { moveLeft: 'j', moveRight: 'k' } }),
+        };
+        steam.cloudRead.mockImplementation(async (name) => ({ supported: true, data: remote[name] ?? null }));
+        steam.cloudWrite.mockImplementation(async (name, data) => {
+            remote[name] = data;
+            return { supported: true, success: true };
+        });
+        if (phase === 'refresh') {
+            manager.cloudManifestSeen = { files: {} };
+            manager.reconciledFiles.add('settings.json');
+            manager.preferenceCopies.set('settings.json', JSON.stringify({ settings: { musicVolume: 0.6 } }));
+            settings.update({ dasDelay: 99 });
+            expect(settings.save()).toBe(true);
+        }
+        const write = localStorage.setItem.getMockImplementation();
+        localStorage.setItem.mockImplementation((key, value) => {
+            if (key === settings.STORAGE_KEY) throw new Error('quota');
+            write(key, value);
+        });
+        const changes = { musicVolume: 0.2, keyBindings: { moveRight: 'l' } };
+        settings.update(changes);
+        settings.scheduleSave();
+        if (phase === 'refresh') await manager._flushPendingUploads();
+        else await manager._syncFile(phase, { files: {} });
+        expect(settings.get()).toMatchObject(changes);
+        expect(steam.cloudWrite).not.toHaveBeenCalled();
+        if (phase === 'refresh') expect(manager.pendingUploads.has('settings.json')).toBe(true);
+
+        localStorage.setItem.mockImplementation(write);
+        settings.flushPendingSave();
+        await manager._syncFile('settings.json', { files: {} });
+        await manager._syncFile('keybinds.json', { files: {} });
+        await manager.flushPendingUploads();
+        const restored = new SettingsManager();
+        restored.load();
+        expect(restored.get()).toMatchObject(changes);
+        expect(JSON.parse(remote['settings.json']).settings).toMatchObject({
+            musicVolume: 0.2, reducedMotion: true,
+        });
+        expect(JSON.parse(remote['keybinds.json']).keyBindings).toMatchObject({ moveLeft: 'j', moveRight: 'l' });
+        if (phase === 'refresh') expect(JSON.parse(remote['settings.json']).settings.dasDelay).toBe(99);
+    });
+});
+
 describe('settings saved while Steam Cloud starts', () => {
     it('defers both preference directions until a failed local read can be recovered', async () => {
         const settings = new SettingsManager();

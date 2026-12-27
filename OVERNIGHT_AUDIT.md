@@ -2262,3 +2262,21 @@ selection. Both stub cases keep A with zero new play() calls.
 No added lint issues. Next run v29 session matrix and verify gain
 continuity, late track endings and rest. Separate read-only check
 of quota and cloud recovery underway.
+
+**07:18** Verified `a09fcd9`. v28 `(cd ../scratch/soak28 && ./red.sh && ./replay.sh)`
+9 controls plus 50 scenarios / 117 matches, 152,256 attempts,
+11,771 routed attacks, 50,492 rows, 2,482 deaths, 530/530
+final reports agree. No frozen finishes or timers after drain.
+3,043 transfer starts and 3,042 completions, sole exception the
+passive natural-10 retirement above. v29 rerun in progress.
+P1 settings loss. Fail the first live profile write during
+cloud adoption and 0.2 + moveRight 'l' became the older 0.4 +
+ArrowRight even after retry. The silent save absorbed both
+categories. Defer applying either document if a flush leaves
+dirty keys or blocked storage, preserving queued retries when a
+remote copy changed. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js -t 'unavailable profile writes'` 0/3→3/3. With
+`taskset -c 0 node ../scratch/save-integrity/quota.mjs "$PWD"`, four edit sets × five failure patterns,
+all three copies retained the edit after recovery in 5/20 before,
+20/20 now. `taskset -c 0 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=1 tests/unit/settings- tests/unit/reduce-flashing` 943 passed, no added lint issues.
+Disposable storage and simulated Steam only. Next capture the real
+false top-out sequence and verify gain after device changes.

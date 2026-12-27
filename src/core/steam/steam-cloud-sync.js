@@ -686,6 +686,7 @@ export class SteamCloudSyncManager {
         }
         if (this.cloudIssue === `Cloud read pending for ${fileName}`) this.cloudIssue = null;
         if (absent) {
+            if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
             this.preferenceCopies.set(fileName, null);
             this.reconciledFiles.add(fileName);
             await this.queueUpload(fileName, { flush: true });
@@ -699,8 +700,8 @@ export class SteamCloudSyncManager {
         const hash = await this._computeHash(response.data);
         if (this.backgroundSyncStopped) return;
         if (this.cloudIssue === `Cloud recovery needed for ${fileName}`) this.cloudIssue = null;
+        if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
         this.preferenceCopies.set(fileName, response.data);
-        this._flushLiveSettingsBeforeCloudApply(fileName);
         const edited = this._applyPreferenceEdits(fileName, cloudData);
         this.reconciledFiles.add(fileName);
         if (edited.length > 0) {
@@ -764,7 +765,7 @@ export class SteamCloudSyncManager {
         // Quit can flush an unchanged document. A changed one needs the live
         // controls to reconcile it, so defer that merge until the next launch.
         if (this.backgroundSyncStopped) throw new Error('Preferences changed during shutdown');
-        this._flushLiveSettingsBeforeCloudApply(fileName);
+        if (!this._flushLiveSettingsBeforeCloudApply(fileName)) throw new Error('Local preference save pending');
         if (this.pendingUploads.has(fileName)) return null; // newer edits own the next comparison
         const edits = this._applyPreferenceEdits(fileName, data);
         this.preferenceCopies.set(fileName, remote.data);
@@ -973,7 +974,11 @@ export class SteamCloudSyncManager {
             // Even an edit in the OTHER category needs its upload notification;
             // the following emitEvent:false save otherwise absorbs that change.
             this.settingsManager?.flushPendingSave?.();
+            // A no-op and a failed write both return false. Only the
+            // failure leaves local changes waiting for a durable save.
+            return !this.settingsManager?.dirtyKeys?.size && !this.settingsManager?.storageReadBlocked;
         }
+        return true;
     }
 
     _hasLocalChangesSinceRead(fileName, snapshot) {
@@ -997,7 +1002,7 @@ export class SteamCloudSyncManager {
         // upload during this await invalidates the incoming data and manifest.
         const hash = await this._computeHash(response.data);
         if (this.backgroundSyncStopped) return;
-        this._flushLiveSettingsBeforeCloudApply(fileName);
+        if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
         if (this._hasLocalChangesSinceRead(fileName, localSnapshot)) return;
 
         await this._recoverAwards(fileName, parsed);
@@ -1024,14 +1029,14 @@ export class SteamCloudSyncManager {
         if (!response?.supported || response.success === false || !response.data) return;
         const cloudData = await this._readOrRecover(fileName, response.data);
         if (!cloudData) return;
-        this._flushLiveSettingsBeforeCloudApply(fileName);
+        if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
         if (this._hasLocalChangesSinceRead(fileName, localSnapshot)) return;
 
         const localPayload = await this._buildLocalPayload(fileName);
         if (this.backgroundSyncStopped) return;
         const localData = safeParse(localPayload?.json);
         if (!localPayload || !localData) return;
-        this._flushLiveSettingsBeforeCloudApply(fileName);
+        if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
         if (this._hasLocalChangesSinceRead(fileName, localSnapshot)) return;
 
         await this._recoverAwards(fileName, cloudData);
