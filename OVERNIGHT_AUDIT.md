@@ -428,3 +428,19 @@ duplicates). Combined counters 17 dropped, 4 reordered, zero actual duplicates.
 Respawn test timed out because the sixth Space landed during 30 ms of hit stop,
 no input sent. Retry with the existing input-ready gate and review buffering
 separately. Next inspect mid-clear host loss and frag attribution.
+
+**01:40** Verified `4988c9a`. **WIP checkpoint before another network
+format change.** Six consecutive browser rounds passed (five host-only
+rematches, seeds 517564–517569, zero errors). `RESPAWN=1 SHOT=1 ./run.sh 5176 v9-r2`
+with control-ready guard passed two natural knockouts, two key-triggered
+respawns, fresh locks and rematch. No live Steam. Frozen suite still running.
+Three durable cases are intentionally red on `4988c9a`. Run
+`npm test -- tests/unit/online-session-succession` (0/3). With a real host
+cut during a loopback match the successor loses the last attacker's weight
+(0 vs 1 frag after top-out), reuses r1-a1 for the next burst (an actual
+40 vs 24 cell mismatch), and starts from 15 instead of 2 lines to level.
+Next carry the attack sequence, credit and exact level progress across full
+and delta packets, enforce ADR 0026 and rerun. No production edits pending
+at this checkpoint. The P0 case of the host quitting mid-clear needs a
+settled board, buffered inputs and pending attack handling. Reproducers
+in ../scratch/mid-election (frozen pre-fix modules).
