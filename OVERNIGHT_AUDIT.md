@@ -227,3 +227,19 @@ delivery. `node_modules/.bin/eslint -f json` on all 33 changed JS files versus t
 31 pre-existing ones at baseline now shows the same 49 errors and 33 warnings by
 file, rule and message. No new lint issues. 57 passes via `npm test -- --maxWorkers=2 tests/unit/base-theme-context-loss-retirement.test.js tests/unit/ffa-garbage-recovery.test.js tests/unit/ffa-respawn.test.js tests/unit/odyssey-save-validation.test.js tests/unit/online-session-match-lifecycle.test.js`.
 Next cover mixed-colour settled garbage in full and delta snapshots.
+
+**01:00** Verified `098f40e`. **P1, garbage colours, fixed and verified.**
+After real bursts with masks 257 and 513 settled together, one blue cell and eight
+red were decoded as nine blue. The full snapshot used one colour per row and deltas
+ignored colour-only changes. `binary-encoding.js` now writes the same row colour plus
+four bytes per subsequent colour run, directly to the buffer. Indices 24–239 specify
+a change within a row. Older readers ignore these indices and stay aligned. No size
+change on uniform rows or protocol revision. 240 changes fit in the count byte.
+Four failing regressions became green. `npm test -- --maxWorkers=2 tests/unit/binary- tests/unit/steam-networking-binary tests/unit/ffa-garbage tests/unit/ffa-two-peer tests/unit/ffa-resync tests/unit/network- tests/unit/snapshot- tests/unit/match-compatibility` passed 219 tests in
+24 files. Direct lint unchanged versus baseline. `node ../scratch/colors.mjs`,
+seed 517564, 1,000 generated 1–8-player packets, 329,115 occupied cells over eight
+garbage rows with a 1/12 chance per cell to pick another palette entry. Wrong colours
+68,572 → 0. Bytes 912,566 → 985,790 (+73,224, +8.02%) under this artificial mix.
+Original decoder read all next queues. Separate `npm run typecheck` found one issue
+from the previous fresh-match reset, undeclared lazy `_peerBoardHistory`. Next fix that
+declaration, then check lobby colours, potato passes and host migration.

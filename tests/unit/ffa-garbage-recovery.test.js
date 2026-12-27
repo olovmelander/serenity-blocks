@@ -4,6 +4,7 @@ import {
 import {
     buildSession, disposeSession, installSessionDom, startSessionMatch, step,
 } from './helpers/session-wire.js';
+import { getBinaryDecoder, getBinaryEncoder } from '../../src/core/network/binary-encoding.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import { pieceSequenceKey } from '../../src/core/multiplayer/ffa/peer-board-agreement.js';
 
@@ -87,4 +88,22 @@ describe('peer lock and host attack cross in flight', () => {
         const occupied = (state) => state.boardGrid.map((row) => row.map(Boolean));
         expect(occupied(peer.getLocalPlayer().gameState)).toEqual(occupied(host.players.get('P1').gameState));
     });
+});
+
+it('keeps both attacker colours when two garbage bursts settle onto the same row', async () => {
+    const { host } = session;
+    await startSessionMatch(vi, session);
+    const player = host.players.get('P1');
+    for (const [attackId, color, holeMask] of [['a', '#3344ff', 257], ['b', '#ff1122', 513]]) {
+        player.garbageQueue.enqueue({
+            type: 'line', attackId, color, holeMask, isLastInBurst: true,
+        });
+    }
+    host.insertPendingGarbage('P1');
+    const before = player.gameState.boardGrid[23].map((c) => c?.color);
+    expect(before).toContain('#3344ff');
+    expect(before).toContain('#ff1122');
+    const packed = getBinaryEncoder().encodeSnapshot(host.buildStateSnapshot());
+    const after = getBinaryDecoder().decodeSnapshot(packed).players.find((p) => p.steamId === 'P1');
+    expect(after.grid[23].map((c) => c?.color)).toEqual(before);
 });

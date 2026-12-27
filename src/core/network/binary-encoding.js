@@ -60,6 +60,9 @@ const GAME_PHASE_MAP = new Map(GAME_PHASES.map((phase, i) => [phase, i]));
 const GRID_COLS = 10;
 const GRID_ROWS = 24; // Including hidden rows
 const GRID_BYTES = GRID_COLS * GRID_ROWS / 2;
+const DEFAULT_GARBAGE_COLOR = COLORS.GARBAGE || '#808080';
+const isGarbageType = (type) => type === 'GARBAGE' || type === 'CLEAN_GARBAGE'
+    || type === 'garbage' || type === 'clean_garbage';
 const MAX_BINARY_PLAYERS = 8;
 const MAX_NEXT_PIECES = 32;
 const MAX_GARBAGE_ENTRIES = 255;
@@ -505,9 +508,13 @@ export class BinaryEncoder {
             const r2 = g2[y];
             if (!r1 || !r2) return true;
             for (let x = 0; x < GRID_COLS; x++) {
-                const c1 = r1[x]?.type || 'empty';
-                const c2 = r2[x]?.type || 'empty';
-                if (c1 !== c2) return true;
+                const left = r1[x];
+                const right = r2[x];
+                if (left === right) continue;
+                const type = left?.type || left?.shapeKey;
+                if (type !== (right?.type || right?.shapeKey)) return true;
+                if (isGarbageType(type)
+                    && (left.color || DEFAULT_GARBAGE_COLOR) !== (right.color || DEFAULT_GARBAGE_COLOR)) return true;
             }
         }
         return false;
@@ -610,39 +617,35 @@ export class BinaryEncoder {
     }
 
     /**
-     * v7: encode the per-garbage-ROW attacker color appended after the grid. The 4-bit packed
-     * grid carries cell TYPE only, so a garbage row's attacker color (set on its cells by
-     * insertGarbageEntries) is otherwise lost on the wire — opponent mini-boards then render
-     * placed garbage as generic grey instead of the attacker's color. Every cell in a garbage
-     * row shares one color, so we emit one (rowIndex, RGB) per row whose color isn't the default
-     * grey. Format: 1 byte count, then count * (1 byte rowIndex + 3 bytes RGB).
+     * Gravity can mix attackers on one row. Keep v7's four bytes per coloured
+     * row and use previously unused row indices 24..239 for changes from x=1..9.
+     * Each change colours the rest of that row until the next change. Older
+     * readers skip indices beyond the grid, so their next field stays aligned.
+     * At most one record per cell (240), which fits the original count byte.
      */
     _encodeGarbageRowColors(buffer, view, offset, grid) {
-        const rows = [];
-        if (grid && Array.isArray(grid)) {
-            for (let y = 0; y < GRID_ROWS; y++) {
-                const row = grid[y];
-                if (!row) continue;
-                for (let x = 0; x < GRID_COLS; x++) {
-                    const cell = row[x];
-                    if (!cell || typeof cell !== 'object') continue;
-                    const t = cell.type || cell.shapeKey;
-                    if (t === 'GARBAGE' || t === 'CLEAN_GARBAGE') {
-                        // First garbage cell in the row carries the row's color.
-                        if (cell.color && cell.color !== '#808080') {
-                            rows.push({ rowIndex: y, color: cell.color });
-                        }
-                        break;
-                    }
+        const countOffset = offset++;
+        let count = 0;
+        for (let y = 0; y < GRID_ROWS; y++) {
+            const row = grid?.[y];
+            if (!row) continue;
+            let previous = DEFAULT_GARBAGE_COLOR;
+            let first = true;
+            for (let x = 0; x < GRID_COLS; x++) {
+                const cell = row[x];
+                if (!cell || !isGarbageType(cell.type || cell.shapeKey)) continue;
+                const color = cell.color || DEFAULT_GARBAGE_COLOR;
+                if (color !== previous) {
+                    const index = first ? y : GRID_ROWS + y * (GRID_COLS - 1) + x - 1;
+                    view.setUint8(offset++, index);
+                    offset = this._writeColorRGB(view, offset, color);
+                    count++;
+                    previous = color;
                 }
+                first = false;
             }
         }
-        const count = Math.min(rows.length, 255);
-        view.setUint8(offset++, count);
-        for (let i = 0; i < count; i++) {
-            view.setUint8(offset++, rows[i].rowIndex);
-            offset = this._writeColorRGB(view, offset, rows[i].color);
-        }
+        view.setUint8(countOffset, count);
         return offset;
     }
 
@@ -1491,16 +1494,16 @@ export class BinaryDecoder {
     _applyGarbageRowColors(view, offset, grid) {
         const count = this._readUint8(view, offset++, 'garbage-row-color count');
         for (let i = 0; i < count; i++) {
-            const rowIndex = this._readUint8(view, offset++, 'garbage-row index');
+            const index = this._readUint8(view, offset++, 'garbage-row index');
             const color = this._readColorRGB(view, offset); offset += 3;
-            const row = grid && grid[rowIndex];
-            if (row) {
-                for (let x = 0; x < GRID_COLS; x++) {
-                    const cell = row[x];
-                    if (cell && (cell.type === 'GARBAGE' || cell.type === 'CLEAN_GARBAGE')) {
-                        cell.color = color;
-                    }
-                }
+            const change = index - GRID_ROWS;
+            const y = change < 0 ? index : Math.floor(change / (GRID_COLS - 1));
+            const start = change < 0 ? 0 : 1 + (change % (GRID_COLS - 1));
+            const row = grid?.[y];
+            if (!row) continue;
+            for (let x = start; x < GRID_COLS; x++) {
+                const cell = row[x];
+                if (cell && isGarbageType(cell.type)) cell.color = color;
             }
         }
         return offset;

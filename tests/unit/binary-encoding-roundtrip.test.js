@@ -359,6 +359,54 @@ describe('binary snapshot encoding', () => {
         expect(dgrid[23][3]).toBeNull(); // the hole
     });
 
+    it('preserves colour runs across holes, grey and clean cells after a cascade', () => {
+        const grid = emptyGrid();
+        grid[22][1] = { type: 'GARBAGE', color: '#808080' };
+        grid[22][3] = { type: 'CLEAN_GARBAGE', color: '#00e676' };
+        grid[22][4] = { type: 'I' };
+        grid[22][6] = { type: 'garbage', color: '#ff1744' };
+        grid[22][7] = { type: 'GARBAGE', color: '#ff1744' };
+        grid[22][9] = { type: 'GARBAGE', color: '#808080' };
+        const encoder = getBinaryEncoder();
+        const encode = (board) => encoder.encodeSnapshot(makeSnapshot([makePlayer({ grid: board })]));
+        const bytes = encode(grid);
+        const [player] = getBinaryDecoder().decodeSnapshot(bytes).players;
+        expect(player.grid[22][2]).toBeNull();
+        expect(player.grid[22][4].type).toBe('I');
+        const colors = [1, 3, 6, 7, 9].map((x) => grid[22][x].color);
+        expect([1, 3, 6, 7, 9].map((x) => player.grid[22][x].color)).toEqual(colors);
+        expect(player.lockedPieces.filter((piece) => piece.type !== 'I').map((piece) => piece.color)).toEqual(colors);
+        // Three changes including the return to default grey, at four bytes each.
+        expect(bytes.byteLength - encode(emptyGrid()).byteLength).toBe(12);
+    });
+
+    it('sends a delta for a colour-only change without repainting the baseline', () => {
+        const encoder = getBinaryEncoder();
+        const decoder = getBinaryDecoder();
+        const baseline = makeSnapshot([makePlayer()]);
+        baseline.players[0].grid[23][9] = { type: 'GARBAGE', color: '#00e676' };
+        const current = structuredClone(baseline);
+        current.tick++;
+        current.players[0].grid[23][9].color = '#ff1744';
+        const packed = decoder.decodeSnapshot(encoder.encodeSnapshot(baseline));
+        const decoded = decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(current, baseline), packed);
+        expect(decoded.players[0].grid[23][9].color).toBe('#ff1744');
+        expect(packed.players[0].grid[23][9].color).toBe('#00e676');
+    });
+
+    it('fits all 240 colour changes and keeps uniform rows at four bytes each', () => {
+        const encoder = getBinaryEncoder();
+        const encode = (board) => encoder.encodeSnapshot(makeSnapshot([makePlayer({ grid: board })]));
+        const grid = emptyGrid().map((row) => row.map(() => ({ type: 'GARBAGE', color: '#00e676' })));
+        const base = encode(emptyGrid()).byteLength;
+        expect(encode(grid).byteLength - base).toBe(24 * 4);
+        grid.forEach((row) => row.forEach((cell, x) => { if (x % 2) cell.color = '#ff1744'; }));
+        const bytes = encode(grid);
+        expect(bytes.byteLength - base).toBe(240 * 4);
+        const [player] = getBinaryDecoder().decodeSnapshot(bytes).players;
+        expect(player.grid.map((row) => row.map((c) => c.color))).toEqual(grid.map((row) => row.map((c) => c.color)));
+    });
+
     it('round-trips garbage row color through a delta when the grid changes (v7 delta)', () => {
         const encoder = getBinaryEncoder();
         const decoder = getBinaryDecoder();
