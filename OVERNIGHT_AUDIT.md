@@ -2647,3 +2647,43 @@ references at shutdown. `taskset -c 0 node_modules/.bin/vitest run tests/unit/ph
 without exceptions. `(cd ../scratch/mode32 && node verify.cjs hidden v32-before)`
 confirmed hidden updates on 16/16 observed main frames in Infinity,
 1/1 in Serenity and zero in solo across nine 1.2 s samples. Repeat on HEAD.
+
+**08:13** Verified `8582be4`. `(cd ../scratch/mode32 && TO=380 ./transition.sh v32-after 5173)`
+and `(cd ../scratch/mode32 && node verify.cjs stopped v32-after)` passed.
+Nine menu returns, zero hidden updates or draws in 24 Infinity / Serenity
+and four solo main frames. Solo's ninth sample had no main frame and
+still showed an active scene. The 6 s follow-up found it stopped
+(status 8, no state, children or tweens). No exceptions, six placements
+and three breathing toggles. These are work counts, not a speed estimate.
+
+- P2 local effects. Two players, seed 20261227, T over a one-hole
+  bottom row with a real Space drop. `(cd ../scratch/mode32 && SETUP=clear ROUND=3 ./sequence.sh v32-tint 5178 LL 2 && node verify.cjs tint v32-tint)`.
+  In the first match the first clear of three new rounds read 1, 2, 3
+  despite resetting lines. Cached visual callbacks kept old state after
+  deactivation. Clear the map then and reset the tracker and effect
+  counter only for a newly spawning board, including a single FFA return.
+  `taskset -c 1 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/local-ffa-respawn.test.js tests/unit/local-multiplayer-loop-ownership.test.js` 49/51 → 51/51.
+  `taskset -c 1 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/local- tests/unit/board-effect- tests/unit/combo-tracker tests/unit/*shared-effects*` 380 passed. Scoped lint unchanged 17 errors /
+  11 warnings. Next check all six clears after and inspect compact online screens.
+
+- `(cd ../scratch/v31 && VITE_CACHE_DIR=/workspace/scratch/cache-v31-test taskset -c 2,3 npm test -- --maxWorkers=2)` at `37405c9` passed 32,401 tests in 1,695 files,
+  3 skipped, 1,254.82 s. `(cd ../scratch/soak32 && ./red.sh && ./replay.sh)` at `76c18b4`
+  passed 17 controls, 50 scenarios / 117 matches including 67 rematches,
+  530/530 result views agreed. `(cd ../scratch && node equal-soaks.cjs 30 32
+  && cd soak-delta && node end-summary.cjs 32)` reproduced the v30 numbers,
+  including five interrupted receipts at teardown, 68 owner prediction and
+  37 sequence differences. Deep equality except board payload and generated
+  ID, also on a separate two-match trace. The display fix leaves predictions
+  intact. No frozen players, illegal outcomes or timers after teardown.
+- v30 versus `76c18b4` in ../scratch/soak-delta, `taskset -c 4 bash
+  screen-check.sh 30 checkout` (10 red then green), `VERSION=checkout taskset -c 4
+  nice -n 8 ./run.sh look.test.js` (five passed), `bash eye-campaign.sh`,
+  `bash confirm-final.sh && bash confirm-rest.sh && node screen-pair.cjs`.
+  In 53 matches, 35 rematches, 254 result views, 209 observed renderers
+  and 932 displayed boards, wrong occupancy fell 155 → 0 and wrong pose
+  382 → 0. Final boards settled within 16 ms of receipt. Payload 240–1,192
+  bytes (median 732). Roster drops 17 → 0. Simulated renderer arguments,
+  no pixels or Steam. An in-play 1,408 ms stall under 8% WiFi loss followed
+  three retransmissions. `VERSION=30 CASES=4 OBSERVE=P3 AT=302872 OUT=bursty
+  taskset -c 4 nice -n 8 ./run.sh choppy.test.js && node burst-summary.cjs`.
+  Keep transport risk open.

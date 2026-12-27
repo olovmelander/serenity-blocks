@@ -13,6 +13,7 @@ import {
 } from '../../src/core/game-modes/LocalMultiplayerMode.js';
 import { captureLocalMultiplayerRound } from '../../src/core/game-modes/local-multiplayer-loop.js';
 import { localMatchRespawns } from '../../src/core/game-modes/local-match-rules.js';
+import { createBoardEffectHandlers } from '../../src/core/game-modes/board-effect-callbacks.js';
 import { piecePool } from '../../src/utils/object-pool.js';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
 import { LocalBotManager } from '../../src/core/ai/local-bot-manager.js';
@@ -127,6 +128,33 @@ const isEmptyWell = (player) => player.lockedPieces.length === 0
     && player.boardGrid.every((row) => row.every((cell) => cell === null));
 
 describe('shared couch presentation', () => {
+    it('resets combo tint only on the board that respawns', async () => {
+        vi.useFakeTimers();
+        const mode = versusMode(2);
+        await topOut(mode, 1);
+        mode.boardScenes = [1, 2].map(() => ({
+            syncFromGameState: vi.fn(),
+            sharedEffects: { setComboCount: vi.fn() },
+        }));
+        mode._boardEffectHandlers = new Map(mode.boardScenes.map((scene, index) => {
+            const beats = createBoardEffectHandlers({ getScene: () => scene });
+            beats.lockBeat({});
+            beats.clearImpactBeat(1);
+            return [index + 1, beats];
+        }));
+        const counters = () => mode.boardScenes.map((scene) => scene.sharedEffects.setComboCount.mock.lastCall[0]);
+        expect(counters()).toEqual([1, 1]);
+
+        vi.advanceTimersByTime(RESPAWN_KEY_HOLD_MS);
+        expect(mode._onSeatPress(1)).toBe(true);
+        expect(counters()).toEqual([1, 0]);
+        for (const beats of mode._boardEffectHandlers.values()) {
+            beats.lockBeat({});
+            beats.clearImpactBeat(1);
+        }
+        expect(counters()).toEqual([2, 1]);
+    });
+
     it('releases each blocked spawn while the other seat keeps playing', async () => {
         vi.useFakeTimers();
         const mode = versusMode(2, { gameType: 'ffa', endCondition: 'never' });

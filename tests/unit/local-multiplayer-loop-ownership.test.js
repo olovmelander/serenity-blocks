@@ -255,7 +255,9 @@ describe('LocalMultiplayerMode loop ownership', () => {
         expect(stagedState.sharedPieceSeed).toBe(0);
         expect(stagedState.rngDescriptor.seed).toBe(0);
 
+        mode._boardEffectHandlers = new Map([[1, { getState: () => stagedState }]]);
         await mode.onDeactivate();
+        expect(mode._boardEffectHandlers.size).toBe(0);
         const countdownOptions = moduleMocks.transitionCountdown.mock.calls[0][0];
         countdownOptions.onCount();
         countdownOptions.onGo();

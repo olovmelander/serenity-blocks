@@ -691,7 +691,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
         this.versusHud?.destroy();
         this.versusHud = null;
 
-        // Clean up state
+        // Drop per-seat visual callbacks that close over the departing match.
+        this._boardEffectHandlers?.clear();
         this.multiplayerState = null;
         this.boardScenes = [];
 
@@ -1181,6 +1182,9 @@ export class LocalMultiplayerMode extends BaseGameMode {
      * @private
      */
     _spawnFirstPiece(playerIndex) {
+        // A fresh well starts a fresh tint chain. Other seats may still be mid-combo.
+        this._boardEffectHandlers?.get(playerIndex + 1)?.comboTracker.reset();
+        this.boardScenes?.[playerIndex]?.sharedEffects?.setComboCount?.(0);
         const playerState = this.multiplayerState.players[playerIndex];
         const nextCanvases = this.playerNextCanvases?.get(playerIndex + 1);
         return spawnPiece(playerState, () => {
