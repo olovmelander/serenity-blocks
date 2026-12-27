@@ -1575,3 +1575,95 @@ had medians 2.36/2.41/2.33/2.43 ms, at least two runs spent 23–25%
 of samples in GC including reload and fixture creation. Treat the
 difference on tall boards as unstable. Next test actual canvas parity
 and opponent redraw work. No working tree WIP.
+
+**17:43** Recovery checkpoint. `c8ca7d4` verified, last code `394ee42`.
+No source changes in the checkout. suite2D still running. In scratch
+`../scratch/sb-pass2/`, plates is the frozen reference. Two successive
+renderer trials are ready for integration once suite2D completes. Do
+not edit the hard-linked references. Check the latest log and Git first.
+
+- Copy just `src/ui/opponent-watch-manager.js` and the new
+  `tests/unit/opponent-watch-layers.test.js` from layersFinal (SHA-256
+  prefixes f48845df1b2c69 / 8d5f898909de55) after confirming the old
+  source still matches plates and test path is free. Recheck and commit.
+  Then compare layersFinal → pulseField (624c7fc66f1555 / 59fb5924022122)
+  on the same pair. Recheck and commit independently if verified. Run
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*interpol*,*opponent*,*snapshot*,*watch*,*spotlight*,*lock-event*,*binary*,*rematch*}.test.js tests/unit/{*board-frame*,*opponent*,*canvas-board*,*online-versus*,*online-multiplayer*,*tetromino-style*}.test.js`,
+  typecheck, scoped lint and fitness. The initial isolated shell command
+  had a heredoc typo, then lint found a long line. Fixed both. On
+  layersFinal four new tests were red on plates and 276 cases passed
+  including six new. Existing lint 9 → 8, new file clean, typecheck OK.
+  Pulse retained the per-draw clock but still recomputed geometry. Added
+  a red opacity and grouping test, 277 green on pulseField before fixing
+  a curly lint violation. Recheck pulseValid2 and pulseBenchB in progress.
+- `bash linkwire.sh dp liveQueue 4`, `BRIEF=1 node pairs.cjs da dn dp`.
+  Default dp matched do, 720/720 result views. 1691/1699 transfers
+  complete by cutoff. 896592 frozen player-ms vs 1248496 at pass start
+  (−28.2%) and 934304 immediately before the queue fixes (−4.0%).
+  Peak 2016, p99 1376, 49/144 matches ≥1 s. Mixed effects across seeds.
+  longU completed 39,632 placements in three simulated 20-minute
+  8-seat V2 games with 8% loss. 24/24 agreed, no timer or transfer leak.
+  Seeds 271226 / 782188 / 527627, 492/492 recoveries, 312272 frozen ms
+  vs 402368 initial (−22.4%) and 299344 in longS (+4.3%). Longest
+  1712 ms. Rejected 2903 stale, 378 progression and 23 expired inputs,
+  241 unconfirmed attacks, 23 unknown/dead and one out of play.
+  Rematch seeds changed as the games diverged. No live Steam.
+
+Scratch results for the settled canvas trial. `node ../renderer-review/tile-redraw.mjs`
+from plates and layersFinal, eight seats, High at 1920×1080, 0x5EED23,
+1 s warm / 5 s simulated play. 455/490 client settled draws at 60 Hz
+had identical operations to the previous draw on that board. With the
+cache, 35 required, zero duplicates. Same reduction to 35 from 420 host
+at 60 Hz and 525 client at 240 Hz. Preserved piece and effect updates.
+
+- In scratch `bash renderer-review/loop.sh gridBenchA plates layersFinal 0 --cases online4,online8 --hz 60,120,240,400 --warm 5 --seconds 12 --repeats 4 `,
+  repeat as gridBenchB, then separately gridHostA with `--host` and
+  gridSyncA with `--sync`. `python3 renderer-review/loop-stats.py gridBenchA gridBenchB`.
+  Default palette, same seed/layout as above, 30 Hz scripted inputs.
+  Discard rep 0. Median of 12 per client case, six for host/sync.
+  Command buffers in Node. Times in µs per scheduled board update.
+
+| Scenario | Thread CPU | Change | Wall p95 | Wall p99 |
+| --- | ---: | ---: | ---: | ---: |
+| 4 seats FX 60 | 104.45 → 47.20 | −54.8% | 204 → 108 | 339 → 185 |
+| 8 seats idle 60 | 27.8 → 27.8 | 0% | 32 → 44 | 68 → 111 |
+| 8 seats play 60 | 174.90 → 55.55 | −68.2% | 380 → 128 | 553 → 228 |
+| 8 seats FX 60 | 213.25 → 94.35 | −55.8% | 404 → 186 | 666 → 291 |
+| 8 seats play 400 | 59.25 → 35.90 | −39.4% | 239 → 66 | 417 → 175 |
+| 8 seats FX 400 | 97.00 → 79.40 | −18.1% | 276 → 137 | 479 → 272 |
+| Host 8 FX 400 | 79.70 → 65.15 | −18.3% | 277 → 114 | 442 → 284 |
+| Aligned 8 FX 400 | 96.65 → 72.45 | −25.0% | 272 → 140 | 1005 → 458 |
+
+The first 400 Hz FX block alone showed +2.6% CPU. In both blocks
+combined 39 → 57 wall samples exceeded 2.5 ms, aligned 43 → 76, host
+22 → 16. `REPS=7 SECS=30 bash renderer-review/tail.sh tailAB plates layersFinal 0`,
+repeat tailAB2, `python3 renderer-review/tail-stats.py tailAB tailAB2`.
+Linux thread clock per sample, 144k observations per side per block.
+Over-budget wall counts 269 → 138 and 232 → 166. CPU counts 196 → 118
+and 107 → 145, over half even without a tile paint. First instrumentation
+attempt used coarse process counters, replaced by clock_gettime.
+Outlier counts vary under concurrent VM load. No desktop FPS claim.
+
+- From layersFinal and pulseField `SHOTS=../capture node ../renderer-review/tiles.cjs ../plates . parity`
+  with unique screenshot prefixes. Headless Chromium 156 software canvas,
+  DPR 1/1.5/2, 144 comparisons per scale including spotlight, field
+  resizes, in-place changes, blind reveals, glow overrides, gradients and
+  palette changes. Zero differing RGBA bytes over 101,755,188 pixels per
+  pair. Inspected side by side. From plates and layersFinal on CPU 2,
+  `node ../renderer-review/tile-life.cjs` completed 254 8-seat watcher
+  lifecycles per version. After forced GC each sample had 1 document,
+  14 nodes, 14 listeners, zero live weak references to watchers or
+  canvases. Layers at most 3,859,200 raw RGBA bytes in this fixture.
+  JS heap 1.95 → 2.40 MB with instrumentation retaining weak references.
+- `CPUS=2,4 SWEEP=1 WATCH=1 SHOT=1 bash game-browser/run.sh ../layersFinal station staticB 5192`
+  (Xvfb tools on PATH). Dev Vite, 3 Chromium pages in a disposable
+  context, SwiftShader, lobby theme held, BroadcastChannel mock Steam.
+  First staticA failed to enter play. Vite optimized new dependencies
+  and reloaded the pages after the test had installed identities. Forest
+  WebGPU init also hit its 5500 ms timeout and fell back to WebGL2.
+  Same setup with warm dependencies passed both matches and all 54
+  layout checks, 1 watcher loop, no page/validation/decode/send errors.
+  Inspected 320×568, 568×320 and 640×360. Peak browser PSS 1543 MiB.
+
+Next finish pulse profiling, browser timing and the stable full suite.
+Scratch commands and reports are outside Git. Only this journal staged.
