@@ -2201,3 +2201,49 @@ length warnings fixed in scratch. Wider checks underway. aheadPairs runs
 eight link seeds on the fixed candidate. Keep changes isolated until the
 suite finishes. Next assess retained memory, rejected attack cases, package
 the offline tools and continue load testing.
+
+**19:43** Verified 8de99e0, code 596aed1, clean. suite2F still running
+against a frozen source tree. Separate trials outside Git. Two confirmed
+regressions in the suite so far, each reproduced alone. Odyssey map settings
+disposal moved past a source contract in dd460a3. earlyCut moves input
+and settings removal forward and tests the listener state while shutdown
+is pending. 233 passes, same 27 lint findings. Hub activation without a
+sound manager threw on the retry path added in f459e56. safeTab guards
+that call. 571 passes with hub-scenes included, same four lint findings.
+First isolated rerun lacked generate-songs.js. Copied the existing helper
+to the trial and reran all 35 files. Keep the existing assertions.
+
+P0 startup. Chromium 156 production with Permissions-Policy gamepad=()
+exposed getGamepads but threw SecurityError from checkConnectedGamepads.
+noPadBefore hit three console errors and no menu within 65s. Five new test
+failures. padPolicy guards access at initialization, polling, intro and
+binding capture and releases held inputs. gpLarge2 passed 486 plus fitness,
+type and lint comparison. Built with artifact and IP checks in scratch.
+padGateBlocked and padGateAllowed reached menu in 22.10 and 12.88 seconds
+and moved x4 to x3 using keyboard with zero errors. 800×480 Minimal forest
+software graphics under load. No physical device. Resting cursor probe
+pointerWarm still saw 2/1/1 callbacks after fixed wall delays in game, hidden
+and after drag, including a sample taken before the fade. Compare production
+builds after actual fade, motion and particles finish. Keep zero callbacks
+and wake assertions. Portable kit6 storage, controls and 17 offset checks
+passed. New tools pending packaging.
+
+peakWatch dev Chrome localhost badwifi, host/peer/spectator, seed 517564
+incrementing, heavy theme paused, SwiftShader, two cores. 48 rounds in
+745.09s, 98/98 remote updates observed. 5,035 scheduled, 451 dropped, 26
+duplicates, 279 reordered, 238 reliable retries. 128 rejections explained
+by round nonce or late/repeat sequence. No codec or send failures. Driver
+observed median 1.17s, max 4.38s at round 13 with only one animation frame
+at each endpoint. Instrument exact input, snapshot and paint times next.
+Peak PSS 1568 MiB. Collected PSS rounds 2→48 1485→1396 MiB, listeners
+734/720/695 stable, three documents per page, nodes 9104→9104, 9176→9138,
+9176→9219. Collected JS heap MiB 48.405→50.369, 47.532→48.849, 46.450→46.360.
+See game-browser/browser retained.py, timing-summary.py and inspect-packets.py.
+
+overtook passed 217 related checks and type/fitness, scoped lint 1→0.
+bash edge/overtake.sh ctrlPass steadyPeak 0 and EXACT=1 bash edge/overtake.sh
+liftPass overtook 0, protocols 1 and 2, four seeds, 155/190ms delay. Correct
+final wells in both. Barriers 64→32. All 32 matching notices avoided a pause.
+All 32 missing or wrong masks still invoked recovery. Broader aheadPairs
+pending. Next checksum suite2F, integrate the isolated fixes individually,
+rerun multiplayer and the full suite, then continue performance trials.
