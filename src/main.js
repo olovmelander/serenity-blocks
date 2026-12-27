@@ -506,7 +506,7 @@ function dismissStartupShell(reason = 'ready', options = {}) {
  * Main application class that orchestrates all systems
  */
 class SerenityBlocks {
-    constructor(soundManager = null) {
+    constructor(soundManager = null, settingsManager = null) {
         // Core systems (deprecated - will be managed by GameModeManager)
         this.gameState = null;
         this.multiplayerState = null;
@@ -514,7 +514,7 @@ class SerenityBlocks {
 
         // Managers
         this.modalManager = null;
-        this.settingsManager = null;
+        this.settingsManager = settingsManager;
         this.inputController = null;
         this.highScoreManager = null;
         this.soundManager = soundManager;
@@ -2058,8 +2058,12 @@ class SerenityBlocks {
         this.demoManager = new DemoManager();
 
         // Settings
-        this.settingsManager = new SettingsManager();
-        this.settingsManager.load(); // Load from localStorage
+        if (!this.settingsManager) {
+            this.settingsManager = new SettingsManager();
+            this.settingsManager.load();
+        } else {
+            this.settingsManager.ensureStorageReady();
+        }
         if (typeof window !== 'undefined') {
             window.settingsManager = this.settingsManager;
         }
@@ -4758,6 +4762,13 @@ async function bootstrap() {
         document.body.classList.remove('startup-intro-skipped');
         await revealStartupShell();
 
+        // The intro plays in parallel with Phaser startup. Give it the same
+        // profile as the app before it can fade up to the factory volume.
+        const startupSettings = new SettingsManager();
+        const initial = startupSettings.load();
+        sharedSoundManager.setMusicVolume(startupSettings.storageReadBlocked ? 0 : initial.musicVolume);
+        sharedSoundManager.setSFXVolume(startupSettings.storageReadBlocked ? 0 : initial.sfxVolume);
+
         const deferStartupAudio = shouldDeferStartupAudio();
         const deferInitialThemeLoad = shouldDeferInitialThemeLoad();
         const safeMode = isPackagedWindowsSafeMode();
@@ -4788,7 +4799,7 @@ async function bootstrap() {
         });
         const appInitPromise = (async () => {
             try {
-                const nextApp = new SerenityBlocks(sharedSoundManager);
+                const nextApp = new SerenityBlocks(sharedSoundManager, startupSettings);
                 await nextApp.init();
                 performanceMonitor.recordEvent('startup_app_init_completed', {
                     durationMs: (typeof performance !== 'undefined' && performance.now

@@ -2611,3 +2611,17 @@ an actual startup with saved zero volume and delayed renderer startup.
 Independent watcher replay reported all 17 temporary roster removals
 gone in 12 matches over 333,058 live samples. In the first 18 matches,
 336/336 final displays matched host occupancy and pose.
+
+**08:03** Verified `7be606a`. P1. The intro could start on full
+volume before loading the profile behind Phaser. Bootstrap now reads
+it first, including effects volume, and hands the same manager to the
+app. A blocked read keeps the intro at zero until initialization can
+retry. `taskset -c 0 node_modules/.bin/vitest run tests/unit/main-settings-and-results-wiring.test.js -t 'intro audio'` 0/3 → 3/3, `taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{startup*,main-*,sound-manager-*,*intro*,settings-*,desktop-*,theme-music*}.test.js`
+490 passed, scoped lint unchanged. `taskset -c 0 timeout 110 node ../scratch/startup-audio.cjs 5173` Vite
+development, headless Chromium 156, 640×360 Minimal 0.5, disposable
+profile. Stubbed media play, muted browser, measured requested
+element × gain before settings exposure, one run per case. Saved 0
+without extra delay peaked 0.2933 → 0. With 1,400 ms extra on Phaser,
+saved 0 peaked 0.9246 → 0. Saved 0.2 peaked 0.9408 → 0.1879 then
+settled at 0.2. No page errors. Gain observations only. Next inspect
+offscreen Phaser work across Infinity, Serenity and solo menu exits.

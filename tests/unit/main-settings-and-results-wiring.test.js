@@ -30,6 +30,34 @@ function method(name) {
     return new Function(block(at));
 }
 
+describe('intro audio before the renderer finishes', () => {
+    it.each([0, 0.2, 1])('restores music and effect gain before play at volume %s', (volume) => {
+        const start = main.indexOf('await revealStartupShell();') + 'await revealStartupShell();'.length;
+        const end = main.indexOf("updateStartupShellStatus('Loading game systems')", start);
+        expect(end).toBeGreaterThan(start);
+        const heard = [];
+        const levels = {};
+        const scope = {
+            SettingsManager: class {
+                load() { return { musicVolume: volume, sfxVolume: volume / 2 }; }
+            },
+            sharedSoundManager: {
+                setMusicVolume(value) { levels.music = value; },
+                setSFXVolume(value) { levels.sfx = value; },
+            },
+            ensureIntroMusicIsPlaying: async () => { heard.push({ ...levels }); },
+            shouldDeferStartupAudio: () => false,
+            shouldDeferInitialThemeLoad: () => false,
+            isPackagedWindowsSafeMode: () => false,
+            updateStartupShellStatus: vi.fn(),
+        };
+        // eslint-disable-next-line no-new-func -- exercise the actual bootstrap order with a silent player
+        const intro = new Function(...Object.keys(scope), main.slice(start, end));
+        intro(...Object.values(scope));
+        expect(heard).toEqual([{ music: volume, sfx: volume / 2 }]);
+    });
+});
+
 describe('the saved sound set', () => {
     it('is applied at launch, with the volumes', () => {
         const sync = block(main.indexOf('// Sync volume settings immediately after creation/loading'));
