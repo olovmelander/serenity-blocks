@@ -740,3 +740,87 @@ and 10 ms left instead of 3 rows at 300 ms, both physics paths). Second
 candidate 28/28 and new test file lint clean. Scratch gameplay-event-payloads
 requires Git metadata. Repeat the related suite on branch. Next check
 pause, recording and replay boundaries, review wider rate tapes and integrate.
+
+**15:10 CET** Verified `545376f`, `89c376a`, then `0329d44` (current
+code). No pending checkout changes. The longK 8-seat v2 stress passed
+24/24 results, 435/435 recoveries, no timers after cleanup, no decode or
+send failures. Three 20-minute games had 299,344 frozen player-ms vs
+402,368 control (−103,024, −25.60%), peak 1,744 vs 1,968 ms. First
+seed 271226 fell from 142,544 to 87,552 (−38.58%). Rematch seeds changed
+with play to 926015 and 147059, so the aggregate is descriptive. 2,897
+stale, 344 progression and 14 expired inputs rejected. 219 unconfirmed,
+26 dead-attacker and 3 out-of-play attacks rejected. No live Steam.
+
+### Cross-rate gameplay
+
+- P1 `89c376a`, `game.js` and `physics.js`. Seed 8088 level 40.
+  The display callback could deal an I before or after the simulation
+  update. Counting pre-spawn time toward gravity moved it too low at
+  30 Hz, rejecting command 111 and changing lock 24. 12,834 points
+  and 51 locks at 30 Hz vs 16,882 at 60 and 16,884 at 144–400. Use the
+  existing pacer's scheduled duration for the new piece's age and first
+  gravity update. Limit ownership to that lock and piece. A short pause
+  before the deal gave 220 vs 200 ms in two red tests, so fall back to
+  actual deal time on clock rebase. `post-clear-clock.test.js` includes
+  both callback orders, both resolvers, double, resume, large stall,
+  immediate re-drop, fixed and online clocks. 162/162 targeted on branch,
+  and 2,535/2,535 via `taskset -c 2,3 node_modules/.bin/vitest run --no-cache --maxWorkers=2 tests/unit/post-clear-clock.test.js tests/unit/{*cascade*,*physics*,*gameplay*,*input*,*demo*,*fixed-tick*,*rng*,*gravity*,*piece*,*timing*,*replay*,*infinity*,*single-player*,*local-multiplayer*,*lock*,*stillfall*,*ground*,odyssey-objective-fairness}.test.js`.
+  Scratch-only missing Git index failure resolved on branch.
+- P1 `0329d44`, `game.js`, `game-modes/local-multiplayer-loop.js`.
+  Even after clear repair, the 30 ms hard-drop hit-stop consumed an
+  entire extra frame fraction. At level 30 seed 14508, on command 11
+  at 60 Hz the J passed over the T at y19 and locked at x0. At 400 Hz
+  it hit the T at y20 and locked at x3. Only the time beyond the pause
+  now advances gravity, independently by seat. Fixed duels and recorded
+  playback keep whole ticks. No change to impact duration, DAS or the
+  stall cap. In `demo-replay-hit-stop` and `local-multiplayer-frame-clamp`,
+  `-t 'resumes|whole-frame'` reproduced 6 red and 2 controls. All 20 passed,
+  then 411/411 via `taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{demo-replay-hit-stop,post-clear-clock,local-multiplayer-frame-clamp,*fixed-hit*,*hit-stop*,*hitstop*,gameplay-frame-tail-hardening,local-multiplayer-loop-ownership,*odyssey*bot*match*,*fixed-tick-no-clear*,*duel*,demo-replay-clock,*single-player-fixed*,*das*,*lock-delay*,*gamepad*}.test.js`.
+  Both commits passed typecheck, fitness and dependency checks. No new
+  lint errors. Inherited 16 across game and physics plus five in the
+  existing replay and frame-clamp tests. Follow up separately.
+
+From preRate (52596a6), beat (89c376a source) or unpaused (0329d44
+source), `node ../cadence-review/variable.mjs 600` and `reversed.mjs`
+exercise 40 runs. Now all 59 locks, 16,884 points and `55c0dcdb` on
+the 8088 level 40 tape. The expanded run records raw commands at 60 Hz,
+then applies unchanged commands every 500 ms at 30/60/120/144/240/400 Hz.
+Both callback orders and randomized order with uneven frame times.
+Counts include one 60 Hz control per tape. From preRate run
+`RECORD=1 node ../cadence-review/sweep.mjs 240 ../tapes1`, then
+`RECORD=1 SEEDS=17,8088,2135,1630,517564,988906,1,22091,413,58,602,549111,14508,98555,21,422,1048575,305,3456,699 LEVELS=6,10,19,30,39,41,75,99 node ../cadence-review/sweep.mjs 300 ../wideTapes`.
+Use new output directories. Repeat from candidate omitting RECORD, again
+with V2=1. Save stdout and use `python3 ../cadence-review/count.py <logs>`.
+
+| Tapes | Runs | Initial differing end states | Clear fix | Both fixes |
+| --- | ---: | ---: | ---: | ---: |
+| 32 seed and level pairs | 576 | 402 | 0 | 0 |
+| 160 additional combinations | 2,880 | 2,067 | 33 | 0 |
+
+Both fixes together yielded 445,914 locks, 2,219,346 commands per
+resolver. Identical run logs across resolvers, including board, lock,
+input acceptance, RNG, score and spawn timestamps. Initial counts
+include runs that differed solely in score. Separate QA kit `bash physics.sh repriseB game`
+matched all three fixed-clock long runs byte for byte with physics0,
+including the known display dependence of the asynchronous fallback.
+Initial comparison used an empty plain0/replays folder. Rechecked
+against `physics0/replays/baseline-*.log`. Nine 1,997-lock deep-board
+outcomes matched excluding measured costs. Treat the standard kit's
+old variable parity assertion as a historical pin.
+
+Archived `bash replays/replay.sh` passed on beat. On unpaused the
+original verifier failed its exact seek-count pin, 1,588 vs 1,520.
+`node cadence-review/count-check.cjs repriseA repriseB` isolates 3
+changed games. Level 100 seed 8088 at 60 Hz ran 268 deals vs 136
+and produced 65 additional seek probes. Other two games added 2 and
+1. No changed assertions in the original kit. `QA_CPU=1 bash cadence-review/bridge.sh bridgeAB unpaused`
+serialized 98 old and 98 new recordings and replayed each on both
+versions. All four runs passed 696 views, eight validation cases, zero
+refused inputs and zero missed seeks. Both readers passed the original
+1,520 seeks from old games and the separately pinned 1,588 from new
+games. The invalid-track diagnostics are expected from seven intentional
+damage cases.
+
+Next measure repeated board rebuilds on stable locks. CPU baseline
+`bash engine/basic.sh first unpaused 4 3`. Recheck score, grid, shadow,
+lock and callback timing under any optimization.
