@@ -154,6 +154,25 @@ describe('consumeAttackRequestToken', () => {
 });
 
 describe('handleFfaAttackRequest', () => {
+    it('uses the completed clear before the next spawn increments the placement', () => {
+        const game = makeHost();
+        const player = game.players.get('PEER');
+        Object.assign(player.gameState, {
+            piecesPlaced: 9,
+            isProcessingPhysics: true,
+            currentPiece: null,
+            comboState: { sourcePiece: 'I', depth: 2, lockFootprint: [] },
+        });
+        const actual = physicsSummary({ totalLines: 2, depth: 2, holeMask: [[4], [2]] });
+        noteCopyClear(game, 'PEER', actual);
+        const report = request(physicsSummary(), { placement: 9 });
+        expect(handleFfaAttackRequest(game, report)).toBe(true);
+        const [, summary] = game.attackRouter.routeAttack.mock.calls[0];
+        expect(calculateGarbage(summary)).toEqual(calculateGarbage(actual));
+        expect(game._attackLedgers.get('PEER')).toMatchObject({ cleared: 2, claimed: 2 });
+        expect(handleFfaAttackRequest(game, report)).toBe(false);
+    });
+
     it.each([
         ['same life', () => {}, 1],
         ['new board', (p) => { p.gameState = { ...p.gameState }; }, 0],

@@ -433,10 +433,10 @@ export function handleFfaAttackRequest(game, msg) {
     // proves that lock finished. When a batch and its report drain in
     // one turn we can also be between physics and the spawn microtask.
     // Both physics paths retire the footprint when finalizing the depth.
-    const finishedEmpty = placement === board?.piecesPlaced && board?.isProcessingPhysics
-        && !board.currentPiece && combo?.sourcePiece && combo.depth === 0 && combo.lockFootprint?.length === 0;
+    const finished = placement === board?.piecesPlaced && board?.isProcessingPhysics
+        && !board.currentPiece && combo?.sourcePiece && combo.lockFootprint?.length === 0;
     let settled;
-    if (placement && (placement < board?.piecesPlaced || finishedEmpty)) {
+    if (placement && (placement < board?.piecesPlaced || finished)) {
         settled = awaitingReports(attacker, game.roundGeneration)?.find((clear) => clear.placement === placement);
         if (!settled) return reject('unconfirmed_clear');
         // The lock is genuine, but the predicted cascade may have ended
