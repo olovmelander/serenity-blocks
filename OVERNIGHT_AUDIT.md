@@ -255,3 +255,19 @@ size. It now reuses the first free colour, retaining the assignments of held sea
 New failure turned green on H0, P2 and P3. 144 passes via
 `npm test -- --maxWorkers=2 tests/unit/online-session- tests/unit/ffa-join tests/unit/ffa-phase-a tests/unit/online-lobby tests/unit/ffa-garbage`.
 Baseline suite still running. Next check host potato passes and promotion.
+
+**01:06** Verified `30764cc`. **Baseline complete.** With the expanded checkout in
+`../scratch/baseline`, `npm test -- --maxWorkers=3` on 07adf67 passed all 1,674
+files, 31,683 tests, 3 skipped, 714.85 s. The earlier missing fixture failures did
+not recur. No failures on the corrected baseline.
+
+**P1, Hot Potato, fixed and verified.** Two-client seed 517564. Host discarded
+two rows on pass, peer kept both. An older potato message also restored the former
+holder. The router now includes its last snapshot sequence. Peer applies the pass
+once, filters older rows and retains newer attacks even if the snapshot arrives
+first. Generations start fresh each round. Optional sequence metadata preserves the
+existing match rule and old readers ignore it, so refreshed the versus source digest
+without another compatibility bump. Two red tests now pass plus an overtaking
+snapshot during the next cycle. `npm test -- --maxWorkers=3 tests/unit/ffa- tests/unit/online- tests/unit/steam-networking tests/unit/snapshot- tests/unit/network- tests/unit/frag-tracker tests/unit/versus- tests/unit/match-compatibility tests/unit/golden-rule-fixtures` passed 1,382 tests.
+Typecheck passed, no added lint findings, 43 checks passed on the focused rerun.
+Next verify prediction before the peer spawns a piece after a counter or pass.

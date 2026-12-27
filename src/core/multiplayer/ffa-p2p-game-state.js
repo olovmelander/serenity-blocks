@@ -945,11 +945,9 @@ export class FFAGameStateP2P {
             console.log(`💥 ${msg.data.fromName} sent ${msg.data.totalLines} lines to ${msg.data.targetCount} players`);
         });
 
-        // The host's hot potato (hot-potato.js): its holder, target and rows sent. When our own
-        // board got rid of it, its hidden cells show (the host drops its garbage and clears its
-        // copy of our board the same way).
+        // A reliable pass may cross a live board snapshot in either direction.
         registry.register(MessageTypes.GAME_POTATO_UPDATE, (msg) => {
-            if (this._disposed || this.isHost) return;
+            if (this._disposed || this.isHost || this.lastMatchResults) return;
             if (!this._isFromHost(msg)) {
                 this._rejectSpoof?.('GAME_POTATO_UPDATE', msg);
                 return;
@@ -958,12 +956,19 @@ export class FFAGameStateP2P {
             if (Number.isInteger(generation) && Number.isInteger(this.roundGeneration)
                 && generation !== this.roundGeneration) return;
             const state = normalizeHotPotatoState(msg.data?.state);
-            if (!state) return;
+            if (!state || state.generation <= (this.hotPotatoState?.generation ?? -1)) return;
             this.hotPotatoState = state;
             const event = msg.data?.event;
-            if (event?.type === 'pass' && event.team === this.localPlayerId) {
-                const local = this.players.get(this.localPlayerId);
-                if (local?.gameState) clearBlind(local.gameState);
+            if (event?.type === 'pass') {
+                const player = this.players.get(event.team);
+                const { snapshotSeq } = msg.data;
+                if (player && (!Number.isInteger(snapshotSeq) || this.snapshotSeq <= snapshotSeq)) {
+                    player.garbageQueue?.clear();
+                    if (player.gameState) clearBlind(player.gameState);
+                    player._potatoPassFence = {
+                        hostId: msg.from, roundGeneration: this.roundGeneration, snapshotSeq,
+                    };
+                }
             }
             emitMultiplayerEvent(MULTIPLAYER_EVENTS.HOT_POTATO_UPDATED, {
                 state,
@@ -1190,6 +1195,7 @@ export class FFAGameStateP2P {
         const generation = readFfaRoundAdvance(this.roundGeneration, data?.roundGeneration);
         if (generation === null) return;
         this.roundGeneration = generation;
+        this.hotPotatoState = null;
         // `sharedSeed` is the current round's seed. Adopt it before any reset,
         // ready-barrier deferral, or resync-visible download window opens.
         this.sharedSeed = roundSeed;
@@ -1739,6 +1745,7 @@ export class FFAGameStateP2P {
         this.fragTracker.reset();
         this.attackRouter.clearHistory();
         this._desyncCount = 0;
+        this.hotPotatoState = null;
         this._peerBoardHistory?.clear();
         this._peerConsumedBursts.clear();
         this.lastBroadcastState.clear();
@@ -1756,6 +1763,7 @@ export class FFAGameStateP2P {
             player._outAt = null;
             player._respawnSeq = 0;
             player._respawnFence = null;
+            player._potatoPassFence = null;
             resetVersusCredit(player);
             // The host initializes every board. Peers initialize their own and
             // keep the other boards empty until the first authoritative frame.
@@ -2649,7 +2657,11 @@ export class FFAGameStateP2P {
                 // forceLocal, so a genuine re-attack with a fresh attackId still lands.
                 // (Supersedes the Phase-0 `!holdLocalStats` queue freeze: filtering keeps
                 // the meter clean AND lets incoming garbage appear immediately, no hold delay.)
-                if (playerData.garbageEntries && player.garbageQueue && (!isLocalPlayer || reconcileLocal)) {
+                const pass = player._potatoPassFence;
+                const beforePass = pass && pass.hostId === this.network.hostSteamId
+                    && pass.roundGeneration === this.roundGeneration && state.snapshotSeq <= pass.snapshotSeq;
+                if (playerData.garbageEntries && player.garbageQueue && (!isLocalPlayer || reconcileLocal)
+                    && (forceLocal || !beforePass)) {
                     let gbEntries = playerData.garbageEntries;
                     if (isLocalPlayer && this._garbageIdempotentEnabled && this._peerConsumedBursts && this._peerConsumedBursts.size) {
                         const hostKeys = new Set();
@@ -2688,7 +2700,10 @@ export class FFAGameStateP2P {
 
         this.gamePhase = state.gamePhase;
         if (state.hotPotatoState !== undefined) {
-            this.hotPotatoState = normalizeHotPotatoState(state.hotPotatoState);
+            const potato = normalizeHotPotatoState(state.hotPotatoState);
+            if (forceLocal || !this.hotPotatoState || potato?.generation >= this.hotPotatoState.generation) {
+                this.hotPotatoState = potato;
+            }
         }
         this.winner = state.winner;
 

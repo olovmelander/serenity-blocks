@@ -87,6 +87,7 @@ export class FFAAttackRouter {
         this.gameState.network?.broadcastToAll?.(MessageTypes.GAME_POTATO_UPDATE, {
             state: copy,
             event,
+            snapshotSeq: this.gameState.snapshotSeq,
             roundGeneration: this.gameState.roundGeneration,
         });
         // The host never receives its own broadcast: echo it for the host's HUD.

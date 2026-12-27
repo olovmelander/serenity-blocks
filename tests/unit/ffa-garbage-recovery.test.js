@@ -107,3 +107,79 @@ it('keeps both attacker colours when two garbage bursts settle onto the same row
     const after = getBinaryDecoder().decodeSnapshot(packed).players.find((p) => p.steamId === 'P1');
     expect(after.grid[23].map((c) => c?.color)).toEqual(before);
 });
+
+describe('hot potato handoff', () => {
+    async function setUpHolder() {
+        const { host, peers: [peer], wire } = session;
+        Object.assign(host.matchConfig, { attackStyle: 'hot_potato', hotPotato: true });
+        await startSessionMatch(vi, session);
+        host.hotPotatoState.order = ['P1', 'H0'];
+        host.attackRouter.updateHotPotato(Date.now());
+        wire.drain();
+        expect(peer.hotPotatoState.holder).toBe('P1');
+        host.sendGarbageAttack(triple());
+        host.broadcastGameState();
+        wire.drain();
+        expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(2);
+    }
+
+    it('drops pending rows immediately, even when a pre-pass frame arrives later', async () => {
+        await setUpHolder();
+        const { host, peers: [peer], wire } = session;
+        await vi.advanceTimersByTimeAsync(35);
+        host.broadcastGameState();
+        const older = wire.pending.splice(0);
+        expect(older.length).toBeGreaterThan(0);
+        peer.sendGarbageAttack(triple());
+        wire.drain();
+        expect(host.players.get('P1').garbageQueue.isEmpty()).toBe(true);
+        expect(peer.getLocalPlayer().garbageQueue.isEmpty()).toBe(true);
+        wire.pending.push(...older);
+        wire.drain();
+        expect(peer.hotPotatoState.holder).toBeNull();
+        expect(peer.getLocalPlayer().garbageQueue.isEmpty()).toBe(true);
+    });
+
+    it('keeps a later attack if that snapshot overtakes a pass', async () => {
+        await setUpHolder();
+        const { host, peers: [peer], wire } = session;
+        host.attackRouter.routeAttack('P1', triple());
+        host.attackRouter.updateHotPotato(Date.now() + 2100);
+        host.sendGarbageAttack(triple());
+        host.attackRouter.updateHotPotato(Date.now() + 4200);
+        expect(host.hotPotatoState.holder).toBe('P1');
+        host.sendGarbageAttack({ ...triple(), depth: 2, totalLines: 2 });
+        const delayed = wire.pending.splice(0);
+        await vi.advanceTimersByTimeAsync(35);
+        host.broadcastGameState();
+        wire.drain();
+        expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(1);
+        wire.pending.push(...delayed);
+        wire.drain();
+        expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(1);
+        expect(peer.hotPotatoState.generation).toBe(host.hotPotatoState.generation);
+    });
+
+    it('does not clear new attacks or roll back the holder on repeated or delayed passes', async () => {
+        await setUpHolder();
+        const { host, peers: [peer], wire } = session;
+        const older = structuredClone(host.hotPotatoState);
+        const { snapshotSeq } = host;
+        peer.sendGarbageAttack(triple());
+        wire.drain();
+        const pass = {
+            event: { type: 'pass', team: 'P1' },
+            roundGeneration: host.roundGeneration,
+            state: structuredClone(host.hotPotatoState),
+            snapshotSeq,
+        };
+        const local = peer.getLocalPlayer();
+        const clear = vi.spyOn(local.garbageQueue, 'clear');
+        host.network.broadcastToAll(MessageTypes.GAME_POTATO_UPDATE, pass);
+        host.network.broadcastToAll(MessageTypes.GAME_POTATO_UPDATE, { ...pass, event: null, state: older });
+        wire.drain();
+        expect(clear).not.toHaveBeenCalled();
+        expect(peer.hotPotatoState.holder).toBeNull();
+        expect(peer.hotPotatoState.generation).toBe(pass.state.generation);
+    });
+});
