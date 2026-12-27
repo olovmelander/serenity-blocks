@@ -123,3 +123,49 @@ e5c7061. Task branch only. The checkout remains free of unrelated edits.
   creation before joining a timed lobby. Verify rematch and exit lifetimes,
   test identical High effects and recheck delayed lobby metadata and invites.
   Wire sweep early807 complete, eyes807 deciding-board checks in progress.
+
+**00:21, 28 December.** Previous log dd4c880. Last verified code cbce541.
+
+- Network control at 80700c3. In the QA kit `bash wire.sh early807 r807 4`,
+  `node aggregate.cjs early807`, `bash eyes.sh eyes807 r807 early807 4`.
+  14 seeded scenarios, 42 matches, 28 rematches, 1,493 attacks, 367 deaths,
+  186 viewpoints. 996/996 deciding presentations agreed with the host's
+  final grid and piece. 530 underlying actor grids differed after final
+  confirmation. These were excluded from presentation by the existing
+  final-board fix. 290 resync requests. Earlier long-tail recovery remains,
+  longest measured freeze 1,648 ms. No claim of live Steam verification.
+- P1 cbce541 in online-match-board.js and OnlineMultiplayerMode.js prepares
+  one dedicated Phaser renderer before showing the lobby. Detach and sleep
+  it without input listeners, retain only the game and its textures, remove
+  the old scene and create a clean one per player round. Keep board size,
+  sampling, effects and settings. Release on failed entry or deactivation.
+  Three initial failures and a timeout/retry case in online-board-renderer.
+  861/861 passed via Vitest as above with Bash
+  `tests/unit/{online-*,*phaser*,*board-scene*,*frame-rate*,*presentation-clock*,steam-invite*,ffa-countdown*,game-mode-manager*,lobby-type}.test.js`.
+  Typecheck, architecture and scoped ESLint comparison clean.
+- Chromium 156 ANGLE SwiftShader renderer fixture, 400×800 DPR 1, 60 cap,
+  CPU 4, synthetic fixed board, exit during active effects. Five animation
+  frames before effects, two before dispose, four after. Software multiplayer
+  also running on CPUs 0–3. Earlier shots differed only in the pulsing
+  shadow. Set the shadow clock to 5,000 ms in the fixture. All 12 first/last
+  PNGs then matched the control pixel for pixel. No page or GL errors.
+  `bash cycle.sh 41 bench1 r807 rcbce rcbce r807 r807 rcbce` then
+  `python3 summary-cycles.py bench1 r807 rcbce`. Each run used one initial
+  boot then 40 measured rematches. Browser contexts unchanged, WebGL games
+  41 → 1 per run. Pooled setup ms across 120 rematches per revision, not FPS.
+  Mean 54.66 → 5.91 (−89.2%), median 46.05 → 2.15 (−95.3%), p95 123.5 →
+  13.5 (−89.1%), p99 175 → 39.7 (−77.3%). Above 50 ms 52 → 1. Worst 190.7
+  → 226.9. Control medians 23.95–65.65 vs 2.0–2.5. Substantial variance.
+  Dormant game costs four nodes and 18 listeners. Both variants ended with
+  25 nodes and four listeners after exit. All candidate scenes were retired.
+- Still open. Direct two-process baseline direct807 lost a peer, 26,553 ms
+  host task. park01 reached play on both clients but a screenshot exceeded
+  45 s. The guest waited 54,140 ms creating GL before lobby entry. queuePark
+  logged 16 outstanding WebGPU batches on one device, up to 90,978 ms to
+  complete. Blocked WebGL calls eliminated a healthy client and the resync
+  probe found no game. Two-frame queue prototype parkQ2 reduced the backlog
+  but first-use shader program queries still took up to 18,507 ms. The
+  report returned zero after a timeout ended the game. Next validate a
+  stricter report, finish testing bounded queueing and precompile board
+  shaders. Queue tests and independent experiments in progress. No desktop
+  performance inference from these failures.
