@@ -1110,7 +1110,13 @@ export class SoundManager {
         const normalizedUrl = this.normalizeAudioUrl(url);
         if (!normalizedUrl) return null;
 
+        // The selected song can come from the bundled catalog even when a
+        // stalled or partial manifest only listed the starter. Check the same
+        // URL used for playback before scanning the list for an outgoing song.
+        const selected = resolveMusicTrackKey(this.musicTrack);
+        if (selected && this.resolveTrackUrl(selected) === normalizedUrl) return selected;
         for (const trackKey of this.trackNames) {
+            if (trackKey === selected) continue;
             const trackUrl = this.resolveTrackUrl(trackKey);
             if (trackUrl && trackUrl === normalizedUrl) {
                 return trackKey;
