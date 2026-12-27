@@ -82,8 +82,21 @@ export function validPreferenceReceipts(receipts, fields) {
 
 export function withPreferenceReceipt(previous, batch) {
     if (!batch) return previous;
-    const other = (previous?.writers || []).filter(({ writer }) => writer !== batch.writer);
-    return { version: 1, writers: [batch, ...other].slice(0, MAX_WRITERS) };
+    const writers = previous?.writers || [];
+    const prior = writers.find(({ writer }) => writer === batch.writer);
+    // Two uploads can settle while the profile on disk still awaits both.
+    // Keep the latest confirmation for each field, newest edits first.
+    const edits = { ...batch.edits };
+    let remaining = MAX_EDITS - Object.keys(edits).length;
+    for (const [path, id] of Object.entries(prior?.edits || {})) {
+        if (remaining <= 0) break;
+        if (Object.hasOwn(edits, path)) continue;
+        edits[path] = id;
+        remaining -= 1;
+    }
+    const other = writers.filter(({ writer }) => writer !== batch.writer);
+    const current = { writer: batch.writer, edits };
+    return { version: 1, writers: [current, ...other].slice(0, MAX_WRITERS) };
 }
 
 export function confirmedPreferenceEdits(receipts, batch) {

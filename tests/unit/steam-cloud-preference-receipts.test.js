@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { SettingsManager } from '../../src/ui/settings.js';
+import { validPreferenceReceipts, withPreferenceReceipt } from '../../src/core/cloud-preferences.js';
 import { SteamCloudSyncManager } from '../../src/core/steam/steam-cloud-sync.js';
 
 const steam = vi.hoisted(() => ({
@@ -189,6 +190,50 @@ describe('lost local confirmation after a preference upload', () => {
         expect(JSON.parse(remote.get(SETTINGS)).settings).toMatchObject({ musicVolume: 0.8, dasDelay: 177 });
         expect(JSON.parse(remote.get(BINDINGS)).keyBindings).toMatchObject({ moveRight: 'u', moveLeft: 'j' });
         expect(device.settings.takeStartupEdits()).toEqual([]);
+    });
+
+    it.each(['settings', 'bindings'])('retains overlapping %s confirmations on a full disk', async (kind) => {
+        const disk = new Map();
+        const device = open(disk);
+        await device.sync();
+        const write = localStorage.setItem.getMockImplementation();
+        const volume = kind === 'settings';
+        device.save(volume ? { musicVolume: 0.2 } : { keyBindings: local.keyBindings });
+        const secondEdit = volume ? { dasDelay: 177 } : { keyBindings: { moveLeft: 'j' } };
+        const firstFile = volume ? SETTINGS : BINDINGS;
+        steam.cloudWrite.mockImplementationOnce((file, json) => {
+            device.save(secondEdit);
+            localStorage.setItem.mockImplementation(() => { throw new Error('device full'); });
+            return publish(file, json);
+        });
+        await device.cloud.flushPendingUploads();
+        localStorage.setItem.mockImplementation(write);
+        expect(device.cloud.pendingUploads.size).toBe(0);
+        device.close();
+        const doc = JSON.parse(remote.get(firstFile));
+        if (volume) doc.settings.musicVolume = 0.8;
+        else doc.keyBindings.moveRight = 'u';
+        remote.set(firstFile, JSON.stringify(doc));
+
+        const back = open(disk);
+        await back.sync();
+        await back.cloud.flushPendingUploads();
+        const expected = volume
+            ? { musicVolume: 0.8, dasDelay: 177 } : { keyBindings: { moveLeft: 'j', moveRight: 'u' } };
+        expect(back.settings.get()).toMatchObject(expected);
+        const result = JSON.parse(remote.get(firstFile));
+        expect(volume ? result.settings : result).toMatchObject(expected);
+        expect(back.settings.takeStartupEdits()).toEqual([]);
+    });
+
+    it('prioritizes new actions when a previous receipt is at capacity', () => {
+        const old = Object.fromEntries(Array.from({ length: 128 }, (_, i) => [`keyBindings.action${i}`, 'old']));
+        const prior = withPreferenceReceipt(null, { writer: 'device', edits: old });
+        const edits = { 'keyBindings.action1': 'changed', 'keyBindings.moveLeft': 'new' };
+        const next = withPreferenceReceipt(prior, { writer: 'device', edits });
+        expect(validPreferenceReceipts(next, ['keyBindings'])).toBe(true);
+        expect(next.writers[0].edits).toMatchObject({ ...edits, 'keyBindings.action0': 'old' });
+        expect(prior.writers[0].edits).toEqual(old);
     });
 
     it('leaves a future receipt format untouched and keeps the local edit', async () => {
