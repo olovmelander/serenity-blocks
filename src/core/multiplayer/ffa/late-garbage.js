@@ -26,13 +26,29 @@ export function rememberLateAttack(game, msg) {
         || masks.length !== data.totalLines || data.from === game.localPlayerId
         || !Array.isArray(data.targets) || !data.targets.includes(game.localPlayerId)
         || data.roundGeneration !== game.roundGeneration || data.migrationEpoch !== game.migrationEpoch
-        || data.attackSeq !== game._attackSeq + 1
+        || !Number.isSafeInteger(data.attackSeq)
         || data.attackId !== `r${game.roundGeneration}-a${data.attackSeq}`
         || !masks.every((mask) => Number.isInteger(mask) && mask > 0 && mask < (1 << COLS) - 1)) return;
     const player = game.players.get(game.localPlayerId);
     const board = player?.gameState;
     const color = game.players.get(data.from)?.color;
     if (!player?.isAlive || !board?.currentPiece || !color) return;
+    const rows = masks.map((holeMask, i) => ({
+        type: 'line', attackId: data.attackId, color, holeMask, isLastInBurst: i === masks.length - 1,
+    }));
+    // Several opponents can finish clears between consecutive snapshots.
+    // Extend only a gapless sequence witnessed on this very same piece.
+    if (data.attackSeq !== game._attackSeq + 1) {
+        const prior = announcements.get(player);
+        if (!game._garbageDrainAll || !prior || prior.first !== game._attackSeq + 1
+            || prior.sequence + 1 !== data.attackSeq || prior.host !== msg.from
+            || prior.round !== game.roundGeneration || prior.epoch !== game.migrationEpoch
+            || prior.life !== player._respawnSeq || prior.placement !== board.piecesPlaced
+            || prior.piece !== board.currentPiece || prior.rows.length + rows.length > VERSUS_MAX_PENDING_LINES) return;
+        prior.rows.push(...rows);
+        prior.sequence = data.attackSeq;
+        return;
+    }
     announcements.set(player, {
         host: msg.from,
         piece: board.currentPiece,
@@ -43,10 +59,9 @@ export function rememberLateAttack(game, msg) {
         preview: board.nextPieces?.[0],
         lines: board.lines,
         input: game.inputSequence,
+        first: data.attackSeq,
         sequence: data.attackSeq,
-        rows: masks.map((holeMask, i) => ({
-            type: 'line', attackId: data.attackId, color, holeMask, isLastInBurst: i === masks.length - 1,
-        })),
+        rows,
     });
 }
 
@@ -62,7 +77,7 @@ function announcedRows(game, state, player, ack) {
     if (!notice
         || notice.host !== game.network.hostSteamId || notice.round !== game.roundGeneration
         || notice.epoch !== game.migrationEpoch || notice.life !== player._respawnSeq
-        || notice.sequence !== state.attackSeq || notice.sequence !== game._attackSeq + 1) return null;
+        || notice.sequence !== state.attackSeq || notice.first !== game._attackSeq + 1) return null;
     if (notice.placement === board.piecesPlaced) return notice.piece === board.currentPiece ? notice.rows : null;
 
     // The event can beat the owner's drop by one input, with no snapshot
@@ -171,7 +186,13 @@ export function tryLateGarbage(game, state, view) {
         || hasBlindCells(board)) return false;
 
     const queued = player.garbageQueue?.entries;
-    const rows = queued?.length === 0 ? announcedRows(game, state, player, view.lastInputSeq) : queued;
+    // A snapshot can have shown only the first of several consumed bursts.
+    const extra = announcedRows(game, state, player, view.lastInputSeq);
+    let rows = queued?.length === 0 ? extra : queued;
+    if (queued?.length && extra && game._garbageDrainAll && queued.at(-1)?.isLastInBurst
+        && queued.at(-1).attackSeq === game._attackSeq && queued.length + extra.length <= VERSUS_MAX_PENDING_LINES) {
+        rows = queued.concat(extra);
+    }
     if (!rows?.length || rows.length > board.boardGrid.length || view.garbageEntries?.length !== 0
         || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
             || !Number.isInteger(e.holeMask) || !e.color)) return false;
