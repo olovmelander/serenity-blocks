@@ -134,6 +134,7 @@ import {
 } from './ffa/snapshot-codec.js';
 import { queueInputDuringPhysics, applyDeferredHardDrop, inputPlacement } from './ffa/input-defer.js';
 import { checkPeerBoardAgreement } from './ffa/peer-board-agreement.js';
+import { rememberLateAttack } from './ffa/late-garbage.js';
 import { acceptsRematchVote, disposeFfaSessionTimers } from './ffa/session-teardown.js';
 import {
     answerPing, endMatchIfAlone, holdDepartedSeat, isDeparted, matchIsOn, presentPlayers,
@@ -967,6 +968,7 @@ export class FFAGameStateP2P {
             }
         };
         registry.register(MessageTypes.GAME_GARBAGE_SENT, (msg) => {
+            rememberLateAttack(this, msg);
             acceptAttackTotals(msg.data);
             console.log(`💥 ${msg.data.fromName} sent ${msg.data.totalLines} lines to ${msg.data.targetCount} players`);
         });

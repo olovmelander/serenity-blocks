@@ -10,6 +10,7 @@
  */
 
 import {
+    ATTACK_TYPES,
     GarbageAttack,
     calculateGarbage,
     versusAttackRules,
@@ -17,7 +18,7 @@ import {
 import { clearBlind } from '../blind.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { MessageTypes } from '../network/message-types.js';
-import { ensureAttackCredit, takeCrowdCut } from './versus-rules.js';
+import { ensureAttackCredit, takeCrowdCut, VERSUS_MAX_PENDING_LINES } from './versus-rules.js';
 import {
     countHolderRows, createHotPotatoState, isHotPotatoConfig, potatoRoute, stepHotPotato,
 } from './hot-potato.js';
@@ -282,6 +283,14 @@ export class FFAAttackRouter {
             sourceSimTick: attackMeta.sourceSimTick,
             sourceLockSeq: attackMeta.sourceLockSeq,
         };
+
+        // A whole burst can arrive and be consumed between two snapshots.
+        // The notice is only evidence for a later, independently verified lift.
+        if (attack.attackType === ATTACK_TYPES.LINES && !attack.cleanMasks.length
+            && scaledLines <= VERSUS_MAX_PENDING_LINES) {
+            garbagePayload.lineMasks = attack.holeMasks.slice(0, scaledLines);
+            garbagePayload.migrationEpoch = this.gameState.migrationEpoch ?? 0;
+        }
 
         this.gameState._recordNetEvent?.('attack_routed', {
             ...garbagePayload,

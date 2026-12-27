@@ -68,6 +68,58 @@ describe('online attack parity with independent production loops', () => {
         expect(host._attackRequestDrops || 0).toBe(0);
     });
 
+    it.each([
+        ['confirmed', null],
+        ['older host without rows', (data) => { delete data.lineMasks; }],
+        ['wrong hole', (data) => { data.lineMasks = [0]; }],
+        ['other target', (data) => { data.targets = ['P2']; }],
+        ['wrong round', (data) => { data.roundGeneration -= 1; }],
+        ['superseded host', (data) => { data.migrationEpoch += 1; }],
+        ['different sequence', (data) => { data.attackSeq += 1; }],
+        ['different mask', (data) => { data.lineMasks = [3]; }],
+    ])('handles an attack consumed between snapshots (%s)', async (_, change) => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3'] });
+        const { host, peers: [peer, ...others], wire } = session;
+        await startPlaying(vi, session, { endCondition: 'never', maxPlayers: 8 });
+        for (const game of [host, ...session.peers]) {
+            game.network.setNetworkImpairment({ enabled: true, minDelayMs: 65, maxDelayMs: 65 });
+        }
+        await dropSequence([host, ...others], [0, 2, 6, 8, 0], 352);
+        const send = host.network.broadcastToAll.bind(host.network);
+        vi.spyOn(host.network, 'broadcastToAll').mockImplementation((type, payload, ...args) => {
+            if (change && type === MessageTypes.GAME_GARBAGE_SENT) {
+                const copy = structuredClone(payload);
+                change(copy);
+                return send(type, copy, ...args);
+            }
+            return send(type, payload, ...args);
+        });
+        // The peer deals its second piece before the attack arrives. The host
+        // consumes the attack before a single snapshot can show it in the queue.
+        dropAtColumn(host, 4);
+        await advance(176);
+        dropAtColumn(peer, 0);
+        await advance(432);
+        const player = peer.getLocalPlayer();
+        const local = player.gameState;
+        const remote = host.players.get('P1').gameState;
+        expect(player.garbageQueue.entries).toEqual([]);
+        expect(remote.boardGrid.at(-1).filter(Boolean)).toHaveLength(8);
+        expect(peer.resyncInputFrozen).toBe(Boolean(change));
+        if (!change) {
+            expect(local.boardGrid).toEqual(remote.boardGrid);
+            const before = peer.inputSequence;
+            peer.sendInput('move', { direction: -1 });
+            expect(peer.inputSequence).toBe(before + 1);
+            expect(local.currentPiece.x).toBe(3);
+        }
+        await advance(640);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE, (m) => m.to === 'P1')).toBe(change ? 1 : 0);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(local.boardGrid).toEqual(remote.boardGrid);
+        expect(local.currentPiece.x).toBe(remote.currentPiece.x);
+    });
+
     it.each([2, 3])('checks the full fall past a delayed lift with an O at column %i', async (column) => {
         session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4', 'P5'] });
         const { host, peers: [peer, ...others] } = session;

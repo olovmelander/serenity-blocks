@@ -2,12 +2,60 @@
 
 import { hasBlindCells } from '../../blind.js';
 import { createBoardGrid, markBoardDirty } from '../../board.js';
+import { COLS } from '../../constants.js';
 import { applyGarbage, canPlacePiece, restoreBoardState } from '../../game.js';
 import { isHotPotatoConfig } from '../hot-potato.js';
-import { VERSUS_GARBAGE_OPTIONS } from '../versus-rules.js';
+import { VERSUS_GARBAGE_OPTIONS, VERSUS_MAX_PENDING_LINES } from '../versus-rules.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { JOIN_LIFECYCLE_STATES } from './join-lifecycle.js';
 import { predatesRespawn } from './respawn.js';
+
+// The reliable notice is never enqueued. It may explain a difference only
+// for the piece already falling at delivery, under the same authority.
+// Key by seat because the piece pool is shared across games.
+const announcements = new WeakMap();
+
+/** @param {Record<string, any>} game @param {Record<string, any>} msg */
+export function rememberLateAttack(game, msg) {
+    const data = msg?.data;
+    const masks = data?.lineMasks;
+    if (game.isHost || !msg?.from || msg.from !== game.network?.hostSteamId
+        || !Array.isArray(masks) || !masks.length || masks.length > VERSUS_MAX_PENDING_LINES
+        || masks.length !== data.totalLines || data.from === game.localPlayerId
+        || !Array.isArray(data.targets) || !data.targets.includes(game.localPlayerId)
+        || data.roundGeneration !== game.roundGeneration || data.migrationEpoch !== game.migrationEpoch
+        || data.attackSeq !== game._attackSeq + 1
+        || data.attackId !== `r${game.roundGeneration}-a${data.attackSeq}`
+        || !masks.every((mask) => Number.isInteger(mask) && mask > 0 && mask < (1 << COLS) - 1)) return;
+    const player = game.players.get(game.localPlayerId);
+    const board = player?.gameState;
+    const color = game.players.get(data.from)?.color;
+    if (!player?.isAlive || !board?.currentPiece || !color) return;
+    announcements.set(player, {
+        host: msg.from,
+        piece: board.currentPiece,
+        round: game.roundGeneration,
+        epoch: game.migrationEpoch,
+        life: player._respawnSeq,
+        placement: board.piecesPlaced,
+        sequence: data.attackSeq,
+        rows: masks.map((holeMask, i) => ({
+            type: 'line', attackId: data.attackId, color, holeMask, isLastInBurst: i === masks.length - 1,
+        })),
+    });
+}
+
+/** @param {Record<string, any>} game @param {Record<string, any>} state @param {Record<string, any>} player */
+function announcedRows(game, state, player) {
+    const board = player.gameState;
+    const notice = announcements.get(player);
+    if (!notice || notice.piece !== board.currentPiece
+        || notice.host !== game.network.hostSteamId || notice.round !== game.roundGeneration
+        || notice.epoch !== game.migrationEpoch || notice.life !== player._respawnSeq
+        || notice.placement !== board.piecesPlaced || notice.sequence !== state.attackSeq
+        || notice.sequence !== game._attackSeq + 1) return null;
+    return notice.rows;
+}
 
 /**
  * Packed boards rename each body by its first cell. Require a bijection so
@@ -62,7 +110,8 @@ export function tryLateGarbage(game, state, view) {
         || board.blind?.pieceTicks || view.blind?.pieceTicks || view.blind?.cells?.length
         || hasBlindCells(board)) return false;
 
-    const rows = player.garbageQueue?.entries;
+    const queued = player.garbageQueue?.entries;
+    const rows = queued?.length === 0 ? announcedRows(game, state, player) : queued;
     if (!rows?.length || rows.length > board.boardGrid.length || view.garbageEntries?.length !== 0
         || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
             || !Number.isInteger(e.holeMask) || !e.color)) return false;
