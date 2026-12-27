@@ -967,3 +967,56 @@ disposable profiles reproduced 12/120 failed acknowledgments, 6/20
 mixed, 8/18 handovers (handover exits 1 on failure as designed).
 Next isolate receipt handling across multiple writers and failed local
 writes. Combined CPU jobs, raceM, multiM and longM in progress.
+
+**15:42** Verified `18fbdb4`, `837aad7`, `3313ecc`. On 24aeea4 raceM
+passed 17/20/84/17 cases across its four suites. Both winner disagreement
+lists empty. 2,367/2,367 online tests. `QA_CPU=1 bash extended.sh` in
+longM/soak passed three 20-minute V2 rounds at 8% simulated loss,
+duration 1,200,012 ms each, 24/24 clients agreed. Timers zero at teardown,
+summary byte-identical with longK including 3,255 rejected inputs and
+the previously recorded attack rejections. Mock networks only.
+
+`bash engine/combined.sh batch1 unpaused pieces2 4` compares 0329d44 with
+24aeea4 using two blocks each, same fixtures as above. Mean of four
+run quantiles in µs thread CPU. Counts per path per version. Under 200
+rows fixed p95 improved 231.7 → 33.5 in the combined run. The data cover
+the complete drop through next deal, plus movement and ghost on compact
+boards and expansion checks in Infinity. No drawing or animation waits.
+
+| case | n | legacy median | fixed median | canonical median | canonical p95 | canonical p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 rows | 384,000 | 9.3 → 4.0 | 12.6 → 3.8 | 12.5 → 4.3 | 19.6 → 6.2 | 51.2 → 16.0 |
+| 24 double | 96,000 | 24.8 → 17.9 | 24.4 → 18.7 | 29.1 → 24.6 | 61.1 → 45.7 | 192.9 → 113.7 |
+| 800–1,000 rows | 11,328 | 597 → 158 | 925 → 148 | 965 → 145 | 1904 → 251 | 3087 → 669 |
+| 1,000 double | 1,200 | 7698 → 2852 | 7758 → 2638 | 11147 → 5710 | 18471 → 12813 | 50668 → 21033 |
+
+Median reductions across paths were 57–70%, 15–28%, 73–85% and
+49–66% respectively. Large clears still have multi-frame outliers.
+
+P1 cloud preferences. `837aad7` persists per-field and per-action edit
+IDs with the durable profile. Retains the first shared batch ID as the
+profile writer. Ignored for gameplay and UI values. No additional device
+or Steam identifier. The three revision tests and 548/548 settings checks
+passed. The 12/120 double failure cases remained at this local-only step.
+
+`3313ecc` attaches a receipt to each actual settings or bindings payload
+before hashing. Startup and retries consume matching revisions before
+the merge, leaving unpublished choices, later reversals and independent
+bindings pending. Unknown formats are quarantined. Limit 16 recent
+profiles per document, 128 edits per profile. No recovery guarantee if
+an old client rewrites the file without receipts, the document is lost,
+or this profile has been evicted. Four new tests failed on 837aad7, two
+controls passed. All six pass now. Corrected one new lint length warning.
+Typecheck, architecture fitness, dependency boundaries and test lint
+passed, no source lint increase. 1,150/1,150 via
+`taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*steam-cloud*,*settings*,*preference*,*binding*,*controller-layout*,*profiles*,*reduce-flashing*,*cursor*,*debounc*}.test.js tests/unit/{steam-*,*guest*,*record*,*offline*,*storage*}.test.js`.
+
+In the QA fixture, `bash storage/run.sh` twice, 120/120, 2,560 action
+checks, 1,280 legacy checks and 8,000 randomized steps passed per run.
+`node save-review/mixed.mjs "$PWD/saveSync"` and handover.mjs gave
+20/20 and 18/18 with no wrong value or stale pending flag. Includes
+unconfirmed writes, 96 subsequent remote edits and failed uploads.
+These use in-memory disks and Steam stubs. Next review ongoing-session
+failures. `QA_CPU=4 bash save-review/stress.sh storageXL saveSync`
+and `taskset -c 1,3 npm test -- --maxWorkers=2` running. Isolate further
+experiments from the suite on 3313ecc.
