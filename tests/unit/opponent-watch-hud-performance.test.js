@@ -162,6 +162,41 @@ describe('opponent HUD changed-value presentation', () => {
         }
     });
 
+    it.each([true, false])('keeps lock and blind feedback live with dirty checking %s', (dirty) => {
+        const counts = counters();
+        installDocument(counts);
+        const board = makeBoard(counts);
+        const watcher = makeWatcher(board);
+        const grid = Array.from({ length: 24 }, () => Array(10).fill(0));
+        const player = snapshot({ grid });
+        watcher._opponentDirtyCheck = dirty;
+        watcher.watchedPlayers = ['P2'];
+        delete watcher._maybeTriggerSettledBoardPulse;
+        const pulse = vi.spyOn(watcher, 'triggerOpponentPieceLock');
+        const hashes = vi.spyOn(watcher, '_computeBoardHash');
+        const countsOnly = vi.spyOn(watcher, '_countOccupiedCells');
+        const frame = () => {
+            watcher.updateFromState([player]);
+            watcher._animate();
+        };
+        frame();
+        expect(pulse).not.toHaveBeenCalled();
+        // The host can edit its existing grid between paints.
+        grid[23].fill({ type: 'I', id: 5 }, 0, 4);
+        frame();
+        expect(pulse).toHaveBeenCalledExactlyOnceWith('P2', player.color);
+        player.blind = { cells: [[230, 3]] };
+        frame();
+        grid[23][1] = { ...grid[23][1], blind: 1 };
+        frame();
+        player.blind.cells[0][1]--;
+        frame();
+        expect(pulse).toHaveBeenCalledOnce();
+        expect(watcher._renderMiniBoard).toHaveBeenCalledTimes(dirty ? 4 : 5);
+        expect(hashes).toHaveBeenCalledTimes(5);
+        expect(countsOnly).not.toHaveBeenCalled();
+    });
+
     it('performs no selectors or DOM writes for unchanged snapshots after first presentation', () => {
         const counts = counters();
         installDocument(counts);

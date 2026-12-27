@@ -1032,3 +1032,19 @@ paint even if no snapshot arrives. Rerun 1/1/1 each, 0/0/0 unchanged.
 fixture, then two verified missed-paint failures. Combined 03:35 command
 1,062 passed with those regressions, scoped lint unchanged. Next paired
 CPU and drawing comparisons starting from this checkpoint.
+
+**03:43** Verified `aa22412` and saved its A1 baseline (128 samples plus
+24 command digests). P1 repeated online board scans. New five-frame
+regression first counted 10 hashes and five separate counts per tile.
+One visible-row pass at paint now covers occupancy, ordered appearance
+and exact blind masks. Lock feedback compares presented states even if
+multiple updates coalesce. The stock effect is silent. In-place edits,
+dirty checking off and metadata-only updates remain supported.
+`taskset -c 0,1 npx vitest run tests/unit/online- tests/unit/opponent- tests/unit/ffa- tests/unit/garbage- tests/unit/*garbage* tests/unit/match-compatibility tests/unit/spectat tests/unit/versus- --maxWorkers=2` 1,064 passed. Focused
+`npx vitest run tests/unit/opponent-watch- tests/unit/online-opponent- tests/unit/online-versus- --maxWorkers=2` 92 passed after
+isolating spotlight scratch data. Scoped lint delta 0 errors, −2 warnings.
+`DIGEST=1 HZ=60,120,240,400 CASES=online4,online8 SCENARIOS=idle,play,fx SECS=3 WARM=1 REPS=1 taskset -c 2 node --single-threaded ../scratch/frame-review/probe.mjs`
+matched all 24 digests covering 7,438,932 canvas calls in stub contexts.
+8-seat FX at 400 Hz over 3 s dropped 16,800 hashes + 8,400 counts +
+8,400 blind scans to 8,400 combined scans. Next measure perimeter tracing
+and layout reads. No hardware FPS claim.

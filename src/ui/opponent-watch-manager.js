@@ -64,25 +64,6 @@ function mixCellValue(hash, value) {
     return next;
 }
 
-/**
- * A signature of a grid's hidden cells, for the repaint check.
- * @param {Array<Array<any>>} grid
- * @param {{ cells?: Array<[number, number]> }|null|undefined} blind
- */
-function hiddenCellSignature(grid, blind) {
-    if (!Array.isArray(grid)) return '';
-    const hidden = hiddenIndexSet(blind);
-    let signature = '';
-    grid.forEach((row, y) => {
-        let mask = 0;
-        row?.forEach?.((cell, x) => {
-            if (isHiddenCell(cell, y * 10 + x, hidden)) mask |= 1 << x;
-        });
-        if (mask) signature += `${y}:${mask},`;
-    });
-    return signature;
-}
-
 /** A cleared wave's rows hold ~130–160 ms (physics LINE_CLEAR_HOLD_MS); the clean canvas lands as they go. */
 const CLEAN_CANVAS_LAND_MS = 200;
 
@@ -182,9 +163,6 @@ export class OpponentWatchManager {
         // Persistent color cache - reused across all renders (saves ~240 Map allocations/sec)
         this._colorCache = new Map();
         this._styleConfigCache = new Map();
-        // Dirty-checking hashes - only redraw when state changes
-        this._boardHashes = new Map(); // playerId -> board hash
-        this._pieceHashes = new Map(); // playerId -> piece signature
         this._lastNextPieces = new Map(); // playerId -> nextPieces signature
         // Smoothness/perf: only repaint a mini-board when its grid/piece/blind actually
         // changed, instead of an unconditional 60–144fps CPU flood-fill per opponent (which
@@ -229,18 +207,26 @@ export class OpponentWatchManager {
     }
 
     /**
-     * Compute fast hash for board state (for dirty-checking)
+     * Scan the visible rows once for painting and lock feedback. Keep visibility
+     * separate from the settled hash so expiring a blind never looks like a lock.
+     * Reuse the tile as scratch space even when its grid is mutated in place.
      * @private
      */
-    _computeBoardHash(grid) {
+    _computeBoardHash(grid, stats, blind) {
         if (!grid) return 0;
         let hash = 0;
+        const hidden = hiddenIndexSet(blind);
+        let occupied = 0;
+        let hiddenSig = '';
         for (let row = 4; row < 24; row++) {
             const gridRow = grid[row];
             if (!gridRow) continue;
+            let mask = 0;
             for (let col = 0; col < 10; col++) {
                 const cell = gridRow[col];
                 if (!cell) continue;
+                occupied++;
+                if (isHiddenCell(cell, row * 10 + col, hidden)) mask |= 1 << col;
                 // Plain XOR cancels a whole O piece. Mix positions in order and
                 // include what changes a component's appearance even at rest.
                 hash = Math.imul(hash ^ (row * 10 + col), 16777619);
@@ -252,6 +238,11 @@ export class OpponentWatchManager {
                     hash = mixCellValue(hash, cell);
                 }
             }
+            if (mask) hiddenSig += `${row}:${mask},`;
+        }
+        if (stats) {
+            stats.occupied = occupied;
+            stats.hiddenSig = hiddenSig;
         }
         return hash;
     }
@@ -577,10 +568,10 @@ export class OpponentWatchManager {
         fx.triggerPieceLockPulse?.(color);
     }
 
-    _maybeTriggerSettledBoardPulse(playerId, board, state) {
+    _maybeTriggerSettledBoardPulse(playerId, board, state, hash) {
         if (!board || !state?.grid) return;
-        const boardHash = this._computeBoardHash(state.grid);
-        const cellCount = this._countOccupiedCells(state.grid);
+        const boardHash = hash ?? this._computeBoardHash(state.grid, board);
+        const cellCount = board.occupied;
         // First observation for this board: seed the baselines, never pulse on join.
         if (board.settledGridHash === undefined || board.settledGridHash === null) {
             board.settledGridHash = boardHash;
@@ -985,12 +976,15 @@ export class OpponentWatchManager {
             if (refreshPreviews) this._updateNextQueue(playerId, board, player.nextPieces);
             if (!player.grid) return;
 
+            // Compare the same interpolated sample we present, even when several
+            // updates arrived between paints or the host kept the grid reference.
+            const hash = this._computeBoardHash(player.grid, board, player.blind);
+            this._maybeTriggerSettledBoardPulse(playerId, board, player, hash);
             if (this._opponentDirtyCheck) {
                 // Repaint only when the board/piece/hidden cells actually changed; everything
                 // is event-driven (≈30Hz snapshots), not per-frame. The separate clear-FLASH
                 // overlay canvas is unaffected.
-                const blindSig = hiddenCellSignature(player.grid, player.blind);
-                const sig = `${this._computeBoardHash(player.grid)}|${this._computePieceHash(player.currentPiece)}|${blindSig}`;
+                const sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${board.hiddenSig}`;
                 if (this._renderSigs.get(playerId) === sig) return;
                 this._renderSigs.set(playerId, sig);
             }
@@ -1343,8 +1337,9 @@ export class OpponentWatchManager {
         if (!player.grid) return;
 
         if (this._opponentDirtyCheck) {
-            const blindSig = hiddenCellSignature(player.grid, player.blind);
-            const sig = `${this._computeBoardHash(player.grid)}|${this._computePieceHash(player.currentPiece)}|${blindSig}`;
+            this._spotlightScan ??= {};
+            const hash = this._computeBoardHash(player.grid, this._spotlightScan, player.blind);
+            const sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${this._spotlightScan.hiddenSig}`;
             if (this._spotlightSig === sig) return;
             this._spotlightSig = sig;
         }
@@ -1641,24 +1636,6 @@ export class OpponentWatchManager {
             const board = this.playerBoards.get(stateId);
             if (board) {
                 const hud = this._getBoardHudNodes(board);
-                this._maybeTriggerSettledBoardPulse(stateId, board, state);
-
-                // PERF: Dirty-checking - only redraw if state changed
-                // OBSOLETE: _renderMiniBoard is now called in animation loop for smooth ghost pieces
-                /*
-                const boardHash = this._computeBoardHash(state.grid);
-                const pieceHash = this._computePieceHash(state.currentPiece);
-                const prevBoardHash = this._boardHashes.get(stateId);
-                const prevPieceHash = this._pieceHashes.get(stateId);
-
-                // Only redraw canvas if board or piece changed
-                if (boardHash !== prevBoardHash || pieceHash !== prevPieceHash) {
-                    this._renderMiniBoard(board.ctx, state.grid, state.currentPiece);
-                    this._boardHashes.set(stateId, boardHash);
-                    this._pieceHashes.set(stateId, pieceHash);
-                }
-                */
-
                 this._updateNextQueue(stateId, board, state.nextPieces);
 
                 // Update alive status. A late joiner WAITING to spawn next round is isAlive:false
