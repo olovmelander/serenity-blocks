@@ -238,6 +238,23 @@ describe('chat-moderation in the match panel and the game state', () => {
         };
     }
 
+    it('restores only the latest fifty lines and keeps moderation on the restored messages', () => {
+        const { chat, log } = makeMatchChat();
+        const lines = Array.from({ length: 100 }, (_, i) => ({
+            playerName: 'Alice', message: String(i), steamId: ALICE,
+        }));
+        chat.restoreMatch(lines.slice(0, 1));
+        expect(log.children.map(lineText)).toEqual(['Match started. Good luck.', 'Alice: 0']);
+        chat.restoreMatch(lines);
+        expect(log.children.map(lineText)).toEqual(lines.slice(50).map((line) => `Alice: ${line.message}`));
+        expect(lines[99]).not.toHaveProperty('timestamp');
+        mutePlayer(ALICE, 'Alice');
+        expect(log.children.map(lineText)).toEqual([expect.stringMatching(/^Alice is muted/)]);
+        unmutePlayer(ALICE);
+        expect(log.children.map(lineText)).toContain('Alice: 99');
+        chat.destroy();
+    });
+
     it('OnlineChat hides what a muted player said, with a line saying so, and sends nothing with chat off', () => {
         const {
             chat, log, input, onSend,

@@ -1044,9 +1044,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             const localPlayerId = this.ffaGameState?.localPlayerId;
             const colorOf = (steamId) => this._getPlayerColor(steamId);
             this.chat = new OnlineChat(chatContainer, (text) => this._sendChatMessage(text), { localPlayerId, colorOf });
-            this.chat.addSystemMessage('Match started. Good luck.');
-            // Restore chat history from game state (history lines are in a shape OnlineChat draws).
-            (this.ffaGameState?.chatHistory || []).forEach((msg) => this.chat.addMessage(msg));
+            this.chat.restoreMatch(this.ffaGameState?.chatHistory || []);
         }
 
         console.log('[OnlineMultiplayer] Right panel initialized');

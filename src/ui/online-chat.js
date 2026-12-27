@@ -91,6 +91,18 @@ export class OnlineChat {
     }
 
     /**
+     * Restore the same latest lines as repeated addMessage calls, drawing once.
+     * @param {object[]} history
+     */
+    restoreMatch(history) {
+        this.messages = [
+            { author: 'System', text: 'Match started. Good luck.', isSystem: true },
+            ...history.slice(-this.maxMessages),
+        ].slice(-this.maxMessages).map((message) => ({ ...message, timestamp: Date.now() }));
+        this.render();
+    }
+
+    /**
      * Add a received message
      * @param {Object} message - { author: string, text: string, steamId?: string, isSystem?: boolean, color?: string }
      */
