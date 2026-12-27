@@ -2531,3 +2531,16 @@ eight layouts, offline, restarts and read recovery. Same result with
 all passed in `taskset -c 1,2 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=2 tests/unit/settings- tests/unit/reduce-flashing tests/unit/theme-collection- tests/unit/theme-music- tests/unit/development-collection- tests/unit/main-` (1,133 passed).
 `taskset -c 0 node ../scratch/save-integrity/slot-ack-matrix.mjs "$PWD"` still 2,560/2,560, scoped ESLint unchanged.
 Next check unsent selections during a damaged collection recovery.
+
+**07:48** Verified `48622ce`. P2. A pending song or world selected
+before quitting could still be lost if local grants were later missing.
+Save the two pending selections with their values, read older Boolean
+markers and keep the playable fallback separate. Locally unavailable
+music and worlds remain gated. `taskset -c 0 node ../scratch/save-integrity/pending-collection.mjs "$PWD"`
+20/32 → 32/32, startup and stale cases 16/16 and 18/18. Further
+`taskset -c 0 node ../scratch/save-integrity/pending-collection-matrix.mjs "$PWD"` 216/216 including three offline restarts,
+newer choices and recovery. `taskset -c 0 node_modules/.bin/vitest run tests/unit/steam-cloud-settings-coalescing.test.js -t 'collection refresh'` 2 failures before,
+then 1,135 passed in the previous broad command, 155 passed with
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js tests/unit/steam-cloud-write-ownership.test.js`.
+Scoped ESLint unchanged. Next protect upgrade acknowledgments when the
+old upload list is locked. Then broad replay and audio transition probes.

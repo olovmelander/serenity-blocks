@@ -378,6 +378,17 @@ const BINDING_SANITIZERS = {
     ])),
 };
 
+const COLLECTION_CHOICES = ['backgroundTheme', 'musicTrack'];
+
+function validPendingPreference([key, value]) {
+    if (!sharedPreference(key)) return false;
+    if (value === true) return true;
+    if (COLLECTION_CHOICES.includes(key)) return typeof value === 'string';
+    return Object.hasOwn(BINDING_SANITIZERS, key) && Array.isArray(value)
+        && value.length > 0 && value.length === new Set(value).size
+        && value.every((action) => typeof action === 'string' && Object.hasOwn(DEFAULT_CONFIG[key], action));
+}
+
 const CURSOR_SETTING_KEYS = [
     'customCursorEnabled', 'customCursorIntensity',
     'customCursorVisibilityPreset', 'customCursorReducedMotion',
@@ -500,6 +511,12 @@ export class SettingsManager {
     _withPreferenceEdits(dirtyKeys, baseline, revisions) {
         const pending = { ...this.pendingPreferences };
         for (const key of dirtyKeys.filter(sharedPreference)) {
+            // The playable value can fall back to Forest while the local
+            // collection is being restored. Retain the unsent choice itself.
+            if (COLLECTION_CHOICES.includes(key) && typeof this.settings[key] === 'string') {
+                pending[key] = this.settings[key];
+                continue;
+            }
             if (pending[key] === true || !Object.hasOwn(BINDING_SANITIZERS, key)) {
                 pending[key] = true;
                 continue;
@@ -598,7 +615,11 @@ export class SettingsManager {
 
     /** Last settled choices, excluding any live slider preview. */
     getSavedSettings() {
-        return snapshotSettings(this.lastSavedSettings);
+        const saved = snapshotSettings(this.lastSavedSettings);
+        for (const key of COLLECTION_CHOICES) {
+            if (typeof this.pendingPreferences[key] === 'string') saved[key] = this.pendingPreferences[key];
+        }
+        return saved;
     }
 
     /** @returns {Object} Current settings */
@@ -797,14 +818,7 @@ export class SettingsManager {
                     throw new Error('Invalid or newer settings profile');
                 }
                 const pendingPreferences = Object.fromEntries(
-                    Object.entries(loaded._pendingPreferences || {}).filter(([key, value]) => (
-                        sharedPreference(key) && (value === true || (
-                            Object.hasOwn(BINDING_SANITIZERS, key) && Array.isArray(value)
-                            && value.length > 0 && value.length === new Set(value).size
-                            && value.every((action) => typeof action === 'string'
-                                && Object.hasOwn(DEFAULT_CONFIG[key], action))
-                        ))
-                    )),
+                    Object.entries(loaded._pendingPreferences || {}).filter(validPendingPreference),
                 );
                 const writeId = loaded._preferenceWriteId;
                 this._restoreReceipt(writeId, pendingPreferences);
@@ -886,6 +900,9 @@ export class SettingsManager {
                 this.didLoadFromStorage = true;
                 this.storageReadBlocked = false;
                 this.lastSavedJSON = saved;
+                for (const key of COLLECTION_CHOICES) {
+                    if (pendingPreferences[key] === true) pendingPreferences[key] = this.settings[key];
+                }
                 this.pendingPreferences = pendingPreferences;
                 this.bindingRevisions.clear();
                 this.preferenceWriteId = typeof writeId === 'string' ? writeId : null;

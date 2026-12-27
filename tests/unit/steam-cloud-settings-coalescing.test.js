@@ -908,6 +908,36 @@ describe('changes to preferences while waiting for a collection refresh', () => 
         expect(next.takeStartupEdits()).toEqual([]);
     });
 
+    it.each([true, false])('keeps a pending song through offline fallback and restart (owned %s)', async (grant) => {
+        const settings = new SettingsManager();
+        const choice = { musicTrack: 'CinderDrift', backgroundTheme: 'cinder-drift' };
+        settings.update(choice);
+        settings.save();
+        const owned = new Set(['forest']);
+        const themeCollection = {
+            getThemeStatus: (themeId) => ({ themeId }),
+            isUnlocked: (id) => owned.has(id),
+            subscribe: () => () => {},
+        };
+        sanitizeCollectionThemeSetting({ settingsManager: settings, themeCollection });
+        const next = new SettingsManager();
+        const starter = { musicTrack: 'EchoesOfTheSoul', backgroundTheme: 'forest' };
+        expect(next.load()).toMatchObject(starter);
+        next.update({ musicVolume: 0.3 });
+        next.save();
+        if (grant) owned.add(choice.backgroundTheme);
+        const manager = new SteamCloudSyncManager({ settingsManager: next, themeCollection });
+        managers.push(manager);
+        manager._registerEventHandlers();
+        acknowledgeSettings(JSON.stringify({ settings: starter }));
+        await manager._syncFile('settings.json', { files: {} });
+        await manager.flushPendingUploads();
+        expect(JSON.parse(settingsWrites()[0][1]).settings).toMatchObject({ ...choice, musicVolume: 0.3 });
+        expect(next.get()).toMatchObject(grant ? choice : starter);
+        expect(next.takeStartupEdits()).toEqual([]);
+        manager.dispose();
+    });
+
     it('uploads a deliberate music edit without replacing a world still waiting on its grant', async () => {
         const settings = new SettingsManager();
         const themeCollection = {

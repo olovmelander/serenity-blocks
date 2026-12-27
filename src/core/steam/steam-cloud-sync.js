@@ -741,7 +741,7 @@ export class SteamCloudSyncManager {
             );
             union.controllerLayoutVersion = CONTROLLER_LAYOUT_VERSION;
         }
-        const local = this.settingsManager.get();
+        const local = (isSettings && this.settingsManager.getSavedSettings?.()) || this.settingsManager.get();
         for (const key of editedFields()) {
             if (!Object.hasOwn(local, key)) continue;
             const partial = !isSettings && key.endsWith('Bindings') && !this.legacyBindingLayouts.has(key);
