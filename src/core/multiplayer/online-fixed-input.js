@@ -21,7 +21,7 @@ function advanceHeldInput(mode, currentTime, delta) {
     // when the KO delay expires must never ask the host to play again.
     if (mode.ffaGameState?.waitsToRespawn?.()) return;
     mode.deps.inputController?.updateDAS?.(delta);
-    mode.deps.gamepadController?.advanceGameplayInput?.(currentTime);
+    mode.deps.gamepadController?.advanceGameplayInput?.(currentTime, delta);
 }
 
 function resetHeldInput(mode) {

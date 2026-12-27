@@ -537,7 +537,7 @@ function startLegacyLoop(mode) {
         mode.multiplayerState.updateHotPotato?.(steppedDelta);
         const globalWindow = /** @type {any} */ (window);
         globalWindow.inputController?.updateDAS(steppedDelta);
-        globalWindow.gamepadController?.advanceGameplayInput(currentTime);
+        globalWindow.gamepadController?.advanceGameplayInput(currentTime, steppedDelta);
         const botDelta = Math.max(0, delta);
         botTime += botDelta;
         mode.botManager?.update(botDelta, botTime);

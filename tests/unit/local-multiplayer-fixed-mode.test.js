@@ -466,7 +466,7 @@ describe('Local Multiplayer fixed mode integration', () => {
 
         expect(mode.deps.frameRateController.startHybridLoop).not.toHaveBeenCalled();
         expect(window.inputController.updateDAS).toHaveBeenCalledWith(16);
-        expect(window.gamepadController.advanceGameplayInput).toHaveBeenCalledWith(26);
+        expect(window.gamepadController.advanceGameplayInput).toHaveBeenCalledWith(26, 16);
         expect(mode._updateMultiplayerStats).toHaveBeenCalledWith(1);
         expect(mode._syncBoardScenes).toHaveBeenCalledOnce();
         expect(callbacks).toHaveLength(2);

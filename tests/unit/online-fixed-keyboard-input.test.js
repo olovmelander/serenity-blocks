@@ -1,6 +1,7 @@
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
+import { GamepadController } from '../../src/ui/gamepad-controller.js';
 import { GameState, move, spawnPiece } from '../../src/core/game.js';
 import { queueInputDuringPhysics } from '../../src/core/multiplayer/ffa/input-defer.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
@@ -179,7 +180,25 @@ describe('online fixed input binding', () => {
         player.isAlive = true;
         ffa.localInputHooks.advance(2000, 16);
         expect(inputController.updateDAS).toHaveBeenCalledExactlyOnceWith(16);
-        expect(gamepadController.advanceGameplayInput).toHaveBeenCalledExactlyOnceWith(2000);
+        expect(gamepadController.advanceGameplayInput).toHaveBeenCalledExactlyOnceWith(2000, 16);
+    });
+
+    it('uses the online loop elapsed time for legacy pad repeats without a second cap', () => {
+        const { ffa, mode, inputController } = createMode();
+        ffa._fixedTickEnabled = false;
+        const pad = new GamepadController();
+        const down = vi.fn();
+        pad.enabled = true;
+        pad.connected[0] = true;
+        pad.setGameActions({});
+        pad.updateDasSettings(120, 40, 50);
+        mode.deps.gamepadController = pad;
+        ffa.localInputHooks.advance(1000, 0);
+        pad.startDas(0, 'down', down);
+
+        ffa.localInputHooks.advance(1250, 250);
+        expect(inputController.updateDAS).toHaveBeenLastCalledWith(250);
+        expect(down).toHaveBeenCalledTimes(5);
     });
 
     it('drains one keyboard edge through advanceTick into one wire/prediction ingress', () => {

@@ -103,6 +103,8 @@ describe('Local Multiplayer legacy loop frame clamp', () => {
         frame(1500); // a 500 ms hitch
 
         expect(updateDAS).toHaveBeenCalledExactlyOnceWith(MAX_SIMULATION_DELTA_MS);
+        expect(window.gamepadController.advanceGameplayInput)
+            .toHaveBeenCalledExactlyOnceWith(1500, MAX_SIMULATION_DELTA_MS);
         expect(player.dropCounter).toBe(MAX_SIMULATION_DELTA_MS);
         expect(player.currentPiece.y).toBe(0);
     });
@@ -142,7 +144,7 @@ describe('Local Multiplayer legacy loop frame clamp', () => {
         mode.multiplayerState.lastTime = 12032;
         frame(12048);
         expect(mode.botManager.update.mock.calls).toEqual([[16, 1016], [16, 1032], [16, 1048]]);
-        expect(window.gamepadController.advanceGameplayInput).toHaveBeenLastCalledWith(12048);
+        expect(window.gamepadController.advanceGameplayInput).toHaveBeenLastCalledWith(12048, 16);
     });
 
     it('expires wall-clock timers on the real elapsed time', () => {

@@ -1749,7 +1749,7 @@ export function updateGame(time, gameState, callbacks = {}, tickDeltaMs = undefi
             window.inputController.updateDAS(steppedDelta);
         }
         if (shouldPollExternalInput && window.gamepadController) {
-            window.gamepadController.advanceGameplayInput(safeTime);
+            window.gamepadController.advanceGameplayInput(safeTime, steppedDelta);
         }
 
         let gravityDelta = steppedDelta;

@@ -1331,9 +1331,13 @@ export class GamepadController {
         if (!waiting) this.odysseyHeldInputs[slot] = null;
     }
 
-    advanceGameplayInput(timestamp = performance.now()) {
+    advanceGameplayInput(timestamp = performance.now(), frameDelta = undefined) {
         if (this.lastGameplayTime === timestamp) return;
-        const delta = Math.max(0, Math.min(100, timestamp - (this.lastGameplayTime ?? timestamp)));
+        // The loop already chose the keyboard's step. Reconstructing it from wall time
+        // made the pad advance farther after a solo or local hitch, and less online.
+        const delta = Math.max(0, Number.isFinite(frameDelta)
+            ? frameDelta
+            : Math.min(100, timestamp - (this.lastGameplayTime ?? timestamp)));
         this.lastGameplayTime = timestamp;
 
         if (!this.enabled || !this.gameActions) return;
