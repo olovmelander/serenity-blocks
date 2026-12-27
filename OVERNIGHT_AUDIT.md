@@ -3022,3 +3022,52 @@ typecheck, fitness and boundaries green. Combined replay run
 `(taskset -c 3 node ../scratch/final-replays/finalreview-stop.mjs && taskset -c 3 node ../scratch/final-replays/finalreview-cadence.mjs 100 1,80 17,8088 60,144 && taskset -c 3 node ../scratch/final-replays/finalreview-damage.mjs && (set -e; taskset -c 3 node ../scratch/final-replays/fullplay.mjs 120 40,80,100,1,9,20,50 && taskset -c 3 node ../scratch/final-replays/progression.mjs 2750 1 17,8088 60,144,240 && taskset -c 3 node ../scratch/final-replays/jump.mjs 300 1,40,100 17,8088 60,400))` matched 696/696 playbacks
 of 98 histories, 1,520/1,520 seeks. Next freeze the working commit for
 the scheduled final suite, network endurance, packaging and measurements.
+
+**09:15–09:22** Final verification on `2040aa635af4e920e100ce29343003c5e7087f8b`.
+Checked clean local task branch before long runs. No remaining WIP.
+Reviewed the aggregate patch against `07adf67` alongside the per-commit
+reviews. At the code freeze, 244 files changed including 118 under src,
+117 under tests, 47 new files, no removed files or mode changes. Rechecked
+replaced assertions against expanded behavior tests, command validation,
+recording order and the optional victory screen format. No new skip,
+only or todo markers. `git diff --check 07adf67..HEAD` clean. Retired 16
+obsolete detached test checkouts after checking their contents. The
+isolated v34 manifest and lock were identical to the versions committed
+in `50e3fd3`. Frozen v35 has the shared npm dependency symlink,
+v35p its own `npm ci --ignore-scripts --no-audit --no-fund`.
+
+- At 09:15 launched `(cd ../scratch/v35 && VITE_CACHE_DIR=/workspace/scratch/cache-v35-test taskset -c 2,3 npm test -- --maxWorkers=2)` and
+  `(cd ../scratch/soak35 && ./red.sh && ./replay.sh)` in parallel, both in progress.
+  Separately `(cd ../scratch/mixed17 && taskset -c 0 ../v31/node_modules/.bin/vitest run --maxWorkers=1)` passed the four mixed compatibility-17
+  cases against `37405c9`. `taskset -c 0 npx --no-install vitest run --maxWorkers=1 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js` passed 1,306 in 92 files.
+- `(set -e; cd ../scratch/v35; export VITE_CACHE_DIR=/workspace/scratch/cache-v35-ci; for c in "npm run typecheck" "node scripts/ts-ratchet-check.mjs" "node scripts/architecture-fitness-check.mjs" "npm run check:boundaries" "npm run audit:theme-lifecycle" "npm run perf:budgets:gate" "npm run lint:ci" ; do echo "Checking $c"; taskset -c 4 $c; done)` passed. 243 typed files measured by the ratchet
+  against 218, 2,666 modules and 10,126 edges. Existing lint debt unchanged
+  at 311 errors, 2,808 warnings and 0 fatal. No changes to limits.
+  Performance gate self-tests passed but missing Odyssey idle baseline
+  and GPU candidate data skip actual comparisons.
+- `(set -e; cd ../scratch/v35p; export VITE_CACHE_DIR=/workspace/scratch/cache-v35-package; taskset -c 0 npm run check:release-gates && taskset -c 0 npm run build && taskset -c 0 npm run check:pages-artifact && taskset -c 0 npx --no-install electron-builder --linux --x64 --dir --publish never --config.electronDist=/workspace/scratch/desktop33/electron-v44.9.3-linux-x64.zip)` passed 11 preflight cases, production Vite
+  7.3.8 build (2,467 modules, 1m48 under parallel load), boot closure,
+  web artifact and Linux Electron 44.9.3 unpacked build. 1,252 packaged
+  files checked. Large chunk notices remain, including Shifting Sands
+  1,971 kB and Odyssey reveal 2,273 kB. `(set -eu; cd ../scratch/v35p; test -x release/linux-unpacked/serenity-blocks; d=$(mktemp -d /tmp/serenity-packed.XXXXXX); echo "$d"; cp -R release/linux-unpacked/resources/native_modules "$d/native_modules"; taskset -c 0 npm run steam:qa -- verify-native "$d/native_modules")` resolved
+  44 client and 11 relay symbols. With a private profile and Xvfb,
+  `npm run steam:qa-renderer` again passed guest import, online, offline
+  and other-account cases. `SERENITY_RELEASE=1 taskset -c 0 npm run check:release-gates` exited 1 for
+  missing release AppID and privacy contact. No production Steam session.
+- Dev Vite on 127.0.0.1, `VITE_CACHE_DIR=/workspace/scratch/cache-v35-browser taskset -c 0,4 node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort`.
+  `(cd ../scratch/qa35/browser && PATH="/workspace/scratch/apt/pkg/usr/bin:$PATH" CPUS=0,4 SWEEP=1 WATCH=1 SHOT=1 timeout 160 bash station.sh 5173 station35 > station35.log 2>&1 && node verify-station.cjs station35 top)` passed. Chromium 156 under Xvfb, SwiftShader,
+  DPR 1, theme parked for this interface check. Three pages in one
+  disposable context, mock Steam via BroadcastChannel. Both games
+  (517564 and 517565), 54 layout samples, one spectator loop, zero page,
+  send, validation or decode errors. Peak browser PSS 1,604 MiB.
+  Inspected 320×568, 640×360 and 568×320 captures.
+- Recovery rehearsal with a local incremental bundle. Fetching into a
+  checked-out branch was refused. A full local copy of the sparse
+  starting history also required absent historical artifact blobs.
+  A depth-one tree-only starting ref with an independent object store
+  restored all 201 commits. Matching tree ID and `git fsck --no-dangling`
+  clean. Repeat with the final report included.
+- Next investigate the production browser's first post-resume press
+  during remaining impact freeze. Continue monitoring both suites,
+  check display transitions and perform the final CPU comparison in
+  isolation.
