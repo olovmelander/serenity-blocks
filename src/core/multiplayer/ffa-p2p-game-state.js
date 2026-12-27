@@ -231,7 +231,7 @@ export class FFAGameStateP2P {
         // State sync (host broadcasts at 30Hz)
         this.stateSyncInterval = null;
         this.STATE_SYNC_RATE = 30; // Hz
-        this._lastStateBroadcastTime = 0;
+        this._lastStateBroadcastTime = -Infinity;
         this._stateBroadcastAccumulator = 0;
 
         // Track last state for delta detection (reduces network spam)
@@ -378,7 +378,7 @@ export class FFAGameStateP2P {
         // _applySnapshotState. Holds the board over the brief post-lock window before
         // the host's settle for that lock propagates back, even when the lock CLEARED a
         // line (board ends smaller, not larger) and the input was already acked.
-        this._lastLocalLockTime = 0;
+        this._lastLocalLockTime = -Infinity;
         this._RECENT_LOCK_MS = 250;
         // Phase 0 (CLEAR/CASCADE/COMBO consistency): a line clear / cascade / combo is an
         // async, multi-frame ANIMATION (physics.js processPhysics: staged 30/20/20ms fades
@@ -1930,11 +1930,8 @@ export class FFAGameStateP2P {
 
         this.stateSyncInterval = setInterval(() => {
             if (this.gamePhase === 'playing') {
-                const now = Date.now();
-
-                if ((now - this._lastStateBroadcastTime) > 500) {
+                if (sessionTimeMs() - this._lastStateBroadcastTime > 500) {
                     this.broadcastGameState();
-                    this._lastStateBroadcastTime = now;
                 }
 
                 this._updateSyncpoint();
@@ -2041,7 +2038,7 @@ export class FFAGameStateP2P {
         if (!this.isHost) return;
         this.hostTick += 1;
         this.snapshotSeq += 1;
-        this._lastStateBroadcastTime = Date.now();
+        this._lastStateBroadcastTime = sessionTimeMs();
 
         // Update last broadcast state snapshots
         for (const [steamId, player] of this.players) {
@@ -2411,7 +2408,7 @@ export class FFAGameStateP2P {
         if (this._localBoardHoldRoundGen !== this.roundGeneration) {
             this._localBoardHoldRoundGen = this.roundGeneration;
             this._localBoardHoldCount = 0;
-            this._lastLocalLockTime = 0;
+            this._lastLocalLockTime = -Infinity;
             // New round: forget consumed-garbage keys so a fresh round's queue adopts cleanly.
             this._peerConsumedBursts?.clear();
         }
@@ -2471,7 +2468,7 @@ export class FFAGameStateP2P {
                     // Signal 3: we locked very recently — covers clearing locks where the
                     // board ends SMALLER than the host's pre-clear frame (localAhead false)
                     // and the input was already acked at low latency (hostBehindInput false).
-                    const recentlyLocked = (Date.now() - (this._lastLocalLockTime || 0)) < this._RECENT_LOCK_MS;
+                    const recentlyLocked = sessionTimeMs() - this._lastLocalLockTime < this._RECENT_LOCK_MS;
                     // Signal 4 (Phase 0): the local clear/cascade ANIMATION is still running.
                     // processPhysics holds isProcessingPhysics=true for the WHOLE multi-stage
                     // cascade, so this ties the hold to the actual animation length instead
@@ -3225,7 +3222,7 @@ export class FFAGameStateP2P {
                 // that lock propagates back (prevents the post-lock piece revert / grid
                 // flicker — see LOCAL-BOARD HOLD, Signal 3).
                 if (!this.isHost && isLocal()) {
-                    this._lastLocalLockTime = Date.now();
+                    this._lastLocalLockTime = sessionTimeMs();
                 }
 
                 // The peer needs the same crowd cut for its own counter prediction.

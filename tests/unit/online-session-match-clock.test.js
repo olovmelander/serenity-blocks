@@ -33,6 +33,45 @@ afterEach(() => {
 });
 
 describe('the online match clock', () => {
+    it.each([-3600000, 0, 3600000])('keeps sending fallback boards after a %i ms jump', async (jump) => {
+        const { host, peers, wire } = session;
+        host.startStateSyncLoop();
+        host.broadcastGameState();
+        wire.drain();
+        const seq = host.snapshotSeq;
+        vi.setSystemTime(Date.now() + jump);
+        host.getLocalPlayer().gameState.score = 200;
+        // The session harness does not run RAF. A recent frame suppresses
+        // the first 500ms fallback, then both peers need a fresh board.
+        await step(vi, wire, 500);
+        expect(host.snapshotSeq).toBe(seq);
+        await step(vi, wire, 500);
+        expect(host.snapshotSeq).toBe(seq + 1);
+        for (const peer of peers) expect(peer.players.get(host.localPlayerId).gameState.score).toBe(200);
+    });
+
+    it.each([-3600000, 0, 3600000])('bounds legacy prediction holds after a %i ms jump', async (jump) => {
+        const { host, peers: [peer] } = session;
+        peer._peerLocalSimEnabled = false;
+        peer._localBoardHoldEnabled = true;
+        peer._holdStatsEnabled = true;
+        const local = peer.getLocalPlayer().gameState;
+        const reconcile = () => peer._applySnapshotState(host.buildStateSnapshot(), {
+            forceLocal: false, reconcileLocal: true,
+        });
+        reconcile();
+        local.score = 500;
+        host.players.get(peer.localPlayerId).gameState.score = 600;
+        peer.createPhysicsCallbacks(peer.localPlayerId).onPieceLock(local.currentPiece);
+        vi.setSystemTime(Date.now() + jump);
+        await vi.advanceTimersByTimeAsync(249);
+        reconcile();
+        expect(local.score).toBe(500);
+        await vi.advanceTimersByTimeAsync(1);
+        reconcile();
+        expect(local.score).toBe(600);
+    });
+
     it('never rolls a running clock back for a delayed repair', async () => {
         const { host, peers: [peer], wire } = session;
         const sentAt = Date.now() - 3600000;
