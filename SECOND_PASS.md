@@ -2773,3 +2773,41 @@ Follow-up verification after checkpoint 79381d7.
   again reports the same two store prerequisites. Next collect exits,
   reconcile the report with all failures, verify Git and prepare the
   incremental recovery bundle. No further push.
+
+**27 December 2026, 23:14 CET.** Follow-up verification complete after
+cf91c2e. The last game commit is 102d9b89dc814ce170b8f317424bb370dedf30e7.
+6ef9170 changed the architecture limit only. Source and tests stayed fixed
+for the entire run. The GitHub checkpoint is 8293d8b. Later commits are local.
+
+- `taskset -c 1,3,4 npm test -- --maxWorkers=3 --no-cache --reporter=verbose`
+  ran 22:53:08–23:12:49 CET. Exit 0, 1,715/1,715 files, 33,145 passed,
+  none failed, three conditional skips, 1,180.16 s. Two skipped checks
+  require r186 and the third requires a higher Crystal Cave quality setting.
+  All 16 async compute tests passed. In the scratch directory,
+  `python3 verify-results.py . --assert` confirmed 2,514 passes in all 160
+  multiplayer files from complete.log. The report lists the standalone
+  command and matched-seed simulation results.
+- `npm run build` passed during the suite in 7 m 17 s. Matched 1,215
+  files to the package build after normalizing dependency paths in the
+  manifest. Boot closure, Pages artifact, IP, typecheck, architecture,
+  boundaries (2,670 modules) and lint ceiling passed. The source scan
+  still counts 286 errors and 2,796 warnings. All 11 standard gate tests
+  and 64 palettes passed. The performance gate skipped Odyssey measurements
+  without idle baselines. Strict release failed for the missing Steam AppID
+  and privacy contact. See SECOND_PASS_REPORT.md for commands.
+- Running the dev server on port 5198, reproduce the constrained lobby
+  case with `node scripts/mp-soak.mjs --base=http://127.0.0.1:5198 --chrome=/usr/bin/chromium --players=2 --seconds=30 --seed=517564 --probeResync --impair="netImpair=badwifi&netSeed=35122" --out="$(mktemp -d)"`.
+  Software Chromium with the theme enabled timed out before play.
+  The traced repeat saw both players ready, then lost the peer along
+  with graphics context errors. Forcing Forest to WebGL still stalled.
+  With one CPU and `--extra=noThemeWarm=1` the roster timed out. Adding
+  `--suspendTheme` for diagnosis passed with a 388 ms resync. Keep normal
+  graphics defaults. Next trace cold lobby admission with native GPUs on
+  separate machines and verify real Steam accounts, then repeat strict
+  release checks once the store details are available.
+- No pending code edits, unresolved Git checkpoint failure or remaining
+  WIP. The final documentation commit follows this entry. Use
+  `git log -1 --oneline` for its ID and `git status --short --branch` for
+  any later work. The incremental bundle uses the GitHub backup as its
+  prerequisite. Its companion archive includes the recovery commands,
+  tested revisions and QA tools. No merge or additional push.

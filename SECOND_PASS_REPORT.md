@@ -25,6 +25,20 @@ Main stayed at `07adf67062f663e7f3c50d79a8511f5ea3a1430a`.
 The following changes are local. The last game change is
 `102d9b89dc814ce170b8f317424bb370dedf30e7`.
 
+**Final verification.** The uninterrupted suite on these sources passed
+33,145 tests in 1,715 files, with three conditional skips and no failures
+in 1,180.16 s. This adds 21 passing tests to the GitHub checkpoint.
+An earlier run at `5f3204a` exposed one intermittent scheduler failure
+under load. The fix in `a1555ee` is included in the final run.
+
+The checkout production build passed in 7 m 17 s during the full suite.
+All 1,215 files matched the Linux packaging build after normalizing paths
+in the manifest. Boot, Pages artifact, IP, type, architecture, dependency,
+lint ceiling and 11 standard release checks passed. The performance
+gate checked its own logic and configuration. It skipped measured Odyssey
+budgets because the repository lacks idle baselines. The strict store gate
+still requires a Steam AppID and privacy contact.
+
 | Priority | What changed and how it was verified | Commits and files |
 | --- | --- | --- |
 | P1 · waiting room | Ready could vanish during negotiation. Keep a press for the current attempt, discard it on cancellation or rejection, echo a changed roster in a duel and show already-ready players to spectators and late joiners. Four reproduced failures, six new tests and an updated packet trace. | `4ba5ac6` · ffa/join-handshake.js, lobby-events.js, presence.js, online-session-round-delivery.test.js and ffa-two-peer-event-stream.test.js |
@@ -63,6 +77,25 @@ no decode failures. A separate three-page run applied all 48 probes during
 keydown. Two requested recoveries completed in 624 and 437 ms. These
 are diagnostic samples, unsuitable for estimating hardware FPS or the
 frequency of real-world stalls.
+
+**P1 · themed lobby startup remains open.** On the latest sources,
+two software-rendered Chromium pages used the same poor Wi-Fi preset,
+seed 517564 and link seed 35122. On one CPU core with prewarming off,
+the peer failed to receive the roster within 60 s. With themes suspended
+the same check passed, including 32/32 in-event movements and one 388 ms
+resync. The longest matched board delay in that control was 2,917 ms.
+
+On two cores with normal theme warm-up, the host failed to reach active
+play within 60 s. In a traced repeat, both pages showed both players
+ready for round one, then the peer lost the session before play. The trace recorded
+one WebGPU device loss, four WebGL context losses, 112 page errors in
+GPU error scopes and compilation reporting, and a 16,833 ms host task.
+Forcing only Forest to WebGL avoided those errors in one trial but
+produced 42,989 ms host and 44,525 ms peer tasks. The roster timed out.
+This exceeds the roughly ten-second join window in ffa/join-handshake.js.
+No renderer defaults or deadlines were changed. The follow-up kit has
+the trace generator, summary and commands. Reproduce on a native GPU
+with a second machine to separate local renderer stalls from link delays.
 
 **Packaged desktop.** The unsigned Linux x64 build passed the 1,253-file
 package check. Its native modules resolved 44 client and 11 relay symbols.
@@ -269,6 +302,7 @@ to the machine. Keep source and tests fixed for the entire suite.
 
 ```bash
 taskset -c 1,3,4 npm test -- --maxWorkers=3 --no-cache --reporter=verbose
+shopt -s nullglob
 taskset -c 0 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-*,ffa*,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes,*peer-liveness*,*round*,*versus*,*multiplayer*,network*,host-migration*,*result-*}.test.js
 node_modules/.bin/eslint --no-inline-config --report-unused-disable-directives \
   $(git diff --name-only 3bc87fd 1e9bbea -- '*.js') tests/unit/ffa-countdown-lifecycle.test.js
@@ -328,10 +362,10 @@ copies of those revisions.
 
 ## Remaining priorities
 
-1. **P0 for store release** Complete the full-suite rerun on the final revision.
-   Supply the production Steam application ID and approved
+1. **P0 for store release** Supply the production Steam application ID and approved
    privacy contact. Repeat the strict release check and verify a signed package.
-2. **P1** Run real Steam sessions across separate machines and accounts. Verify
+2. **P1** Trace Forest prewarming, context loss and admission to a cold lobby
+   on separate machines with native GPUs. Run real Steam sessions and verify
    both protocols, authority loss, late joins, time corrections, rematches,
    the next lobby, cloud quotas and recovery.
 3. **P1** Investigate the remaining one-second-plus pauses. Record input,
