@@ -235,6 +235,34 @@ describe('host loss in a match', () => {
         expect(peers.every((peer) => peer.gamePhase === 'playing' && !peer.winner)).toBe(true);
     });
 
+    it('elects one successor when two pairs regain contact after losing the host', async () => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4'] });
+        await startSessionMatch(vi, session);
+        const { wire, peers } = session;
+        crashHost(session);
+        wire.partition = new Set(['P1', 'P2']);
+        await step(vi, wire, 9900);
+        expect(peers.some((peer) => peer.isHost)).toBe(false);
+        wire.partition = null;
+        await step(vi, wire, 3000);
+        expect(peers.filter((peer) => peer.isHost)).toHaveLength(1);
+        expect(new Set(peers.map((peer) => peer.network.hostSteamId)).size).toBe(1);
+    });
+
+    it('reaches a candidate that missed the original departure notice', async () => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3'] });
+        await startSessionMatch(vi, session);
+        const { host, peers, wire } = session;
+        host.network.leaveLobby();
+        wire.blackhole('P1');
+        wire.drain();
+        wire.restore('P1');
+        crashHost(session);
+        await step(vi, wire, 9000);
+        expect(peers.filter((peer) => peer.isHost)).toHaveLength(1);
+        expect(new Set(peers.map((peer) => peer.network.hostSteamId)).size).toBe(1);
+    });
+
     it('does not crown two duel winners on a transient disconnection', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         await startSessionMatch(vi, session);

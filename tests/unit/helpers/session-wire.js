@@ -42,6 +42,7 @@ export class SessionWire {
                 this.log.push({ from: record.from, to: record.to, type: record.msgType || record.type });
                 this.endpoints.forEach((endpoint, targetId) => {
                     if (targetId === record.from) return;
+                    if (this.partition?.has(record.from) !== this.partition?.has(targetId)) return;
                     if (record.to !== 'all' && record.to !== targetId) return;
                     this.pending.push({ targetId, endpoint, serialized });
                 });

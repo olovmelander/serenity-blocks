@@ -8,8 +8,8 @@
  *   peer leaves, told the host left;
  * - in a match (a round, or the beat after one) the players still present elect a
  *   successor. Candidates are ranked by Steam id, and candidate r claims once r election
- *   steps pass without a claim from one ranked before it, so a dead candidate costs one
- *   step instead of the match. A claim from a candidate ranked before this peer is taken
+ *   steps and a majority of the remaining roster agrees the host is missing.
+ *   A claim from a candidate ranked before this peer is taken
  *   even before this peer's own monitor fires, once the host has gone quiet here too.
  *   The successor re-announces itself for a few seconds so that late peers follow, and
  *   takes the old host off its roster as departed (multiplayer/ffa/presence.js).
@@ -33,7 +33,7 @@ export const HOST_SUSPECT_MS = 2000;
 /** How long each candidate ranked ahead gets to claim. */
 export const ELECTION_STEP_MS = 2000;
 /** How long, and how often, a successor re-announces itself. */
-export const SUCCESSOR_ECHO_MS = 5000;
+export const SUCCESSOR_ECHO_MS = HOST_GONE_MS + 2 * ELECTION_STEP_MS;
 const SUCCESSOR_ECHO_EVERY_MS = 1000;
 const MONITOR_EVERY_MS = 500;
 
@@ -54,6 +54,15 @@ export class HostMigration {
         this.electionReason = null;
         /** @type {string|null} the host being replaced */
         this.goneHostId = null;
+        this.ballot = 0;
+        this.proposedAt = -Infinity;
+        /** @type {string|null} */
+        this.votedFor = null;
+        this.votedAt = -Infinity;
+        /** @type {Set<string>} other candidates that confirmed this election */
+        this.witnesses = new Set();
+        /** @type {string|null} */
+        this.predecessor = null;
         /** @type {ReturnType<typeof setInterval>|null} */
         this.monitorInterval = null;
         /** @type {ReturnType<typeof setInterval>|null} */
@@ -120,7 +129,17 @@ export class HostMigration {
      */
     onHostGone(reason, now = Date.now()) {
         const game = this.gameState;
-        if (game.isHost || game._disposed || this.isElectionInProgress) return;
+        if (game.isHost || game._disposed) return;
+        // A failed local P2P session says nothing about the other players' links.
+        // Leave the normal silence monitor in charge while the round is live.
+        if (reason === 'p2p_failed' && this.matchInProgress()) return;
+        if (this.isElectionInProgress) {
+            if (reason !== 'timeout' && this.electionReason === 'timeout') {
+                this.electionReason = reason;
+                this._advanceElection(now);
+            }
+            return;
+        }
         game._recordNetEvent?.('host_lost', { hostId: this.network.hostSteamId, reason, phase: game.gamePhase });
         if (!this.matchInProgress()) {
             this._leave(reason);
@@ -128,6 +147,7 @@ export class HostMigration {
         }
         console.warn(`⚠️ Host gone (${reason}): electing a successor`);
         this.isElectionInProgress = true;
+        this.proposedAt = -Infinity;
         this.electionStartedAt = now;
         this.electionReason = reason;
         this.goneHostId = this.network.hostSteamId;
@@ -153,19 +173,104 @@ export class HostMigration {
         const waited = now - this.electionStartedAt;
         // Silence, not a leave: the host speaking again before anyone claimed was a blip.
         if (this.electionReason === 'timeout' && this.goneHostId
-            && this.hostSilenceMs(now, this.goneHostId) < waited) {
+            && this.hostSilenceMs(now, this.goneHostId) < Math.max(waited, HOST_SUSPECT_MS)) {
             this.isElectionInProgress = false;
             this.goneHostId = null;
+            this.network.setHostSuspected?.(false);
             return;
         }
         const candidates = this.candidates();
         const rank = candidates.indexOf(String(this.gameState.localPlayerId));
-        if (rank >= 0 && waited >= rank * ELECTION_STEP_MS) {
-            this.claimHost();
+        if (waited > Math.max(10_000, (candidates.length + 1) * ELECTION_STEP_MS)) {
+            this._leave(this.electionReason);
             return;
         }
-        // Nobody who could host has claimed: the match cannot go on.
-        if (waited > (candidates.length + 1) * ELECTION_STEP_MS) this._leave();
+        if (rank < 0 || waited < rank * ELECTION_STEP_MS) return;
+        if (candidates.length === 1) {
+            // A confirmed exit forfeits a duel. An isolated computer cannot award
+            // itself a win just because it has not heard from the opponent.
+            if (this.electionReason !== 'timeout') this.claimHost();
+            return;
+        }
+        if (now - this.votedAt < ELECTION_STEP_MS) return;
+        if (now - this.proposedAt >= ELECTION_STEP_MS) {
+            this.proposedAt = now;
+            this.ballot += 1;
+            this.witnesses.clear();
+        }
+        this._seedMigrationPeersFromRoster();
+        this.network.broadcastToAll(MessageTypes.GAME_HOST_MIGRATION_CLAIM, {
+            election: 'probe',
+            candidate: this.gameState.localPlayerId,
+            previousHostId: this.goneHostId,
+            roundGeneration: this.gameState.roundGeneration,
+            migrationEpoch: this.gameState.migrationEpoch || 0,
+            ballot: this.ballot,
+        });
+    }
+
+    /**
+     * Probe and witness travel as peer traffic, before any authority changes.
+     * Each side must have missed the same host in the same round. Replies count
+     * only once per sender and cannot carry over to another outage.
+     * @param {string | undefined} sender
+     * @param {Record<string, any>} data
+     */
+    _handleBallot(sender, data) {
+        const game = this.gameState;
+        if (!sender || sender === game.localPlayerId || game.isHost || game._disposed
+            || !game.handshakeComplete || !this.matchInProgress()
+            || data.previousHostId !== this.network.hostSteamId
+            || data.roundGeneration !== game.roundGeneration
+            || data.migrationEpoch !== (game.migrationEpoch || 0)
+            || !Number.isSafeInteger(data.ballot) || data.ballot < 1) return;
+        const candidates = this.candidates();
+        if (!candidates.includes(sender) || !candidates.includes(game.localPlayerId)) return;
+        const now = Date.now();
+        const departed = this.isElectionInProgress && this.electionReason !== 'timeout';
+        if (!departed && this.hostSilenceMs(now) < HOST_SUSPECT_MS) return;
+        if (data.election === 'probe') {
+            if (sender !== data.candidate || !this.acceptsSuccessor(sender, sender, now)) return;
+            // Do not back competing candidates (including ourselves) in one
+            // election step, even when both sets of probes arrive together.
+            if (sender !== this.votedFor && now - this.votedAt < ELECTION_STEP_MS) return;
+            this.votedFor = sender;
+            this.votedAt = now;
+            this.proposedAt = -Infinity;
+            this.network.sendP2PMessage(sender, MessageTypes.GAME_HOST_MIGRATION_CLAIM, {
+                election: 'witness',
+                candidate: sender,
+                previousHostId: this.network.hostSteamId,
+                roundGeneration: game.roundGeneration,
+                migrationEpoch: game.migrationEpoch || 0,
+                ballot: data.ballot,
+            });
+            return;
+        }
+        if (data.election !== 'witness' || data.candidate !== game.localPlayerId
+            || !this.isElectionInProgress || data.ballot !== this.ballot
+            || now - this.proposedAt >= ELECTION_STEP_MS) return;
+        if (!departed && this.hostSilenceMs(now) < now - this.electionStartedAt) return;
+        this.witnesses.add(sender);
+        if (this.witnesses.size + 1 > candidates.length / 2) this.claimHost();
+    }
+
+    /**
+     * An isolated earlier candidate can miss an entire election step. Once its
+     * own slot has expired it can follow a later candidate's same-round echo.
+     * @param {string} sender
+     * @param {Record<string, any>} data
+     */
+    acceptsLateEcho(sender, data) {
+        if (!this.isElectionInProgress || this.gameState.isHost || sender !== data?.newHostId
+            || data.previousHostId !== this.goneHostId || !this.matchInProgress()
+            || data.roundGeneration !== this.gameState.roundGeneration) return false;
+        const candidates = this.candidates();
+        const rank = candidates.indexOf(sender);
+        const own = candidates.indexOf(this.gameState.localPlayerId);
+        const now = Date.now();
+        return own >= 0 && rank > own && now - this.electionStartedAt >= rank * ELECTION_STEP_MS
+            && (this.electionReason !== 'timeout' || this.hostSilenceMs(now) >= HOST_GONE_MS);
     }
 
     /**
@@ -208,6 +313,7 @@ export class HostMigration {
         const previousHostId = this.network.hostSteamId;
         this.isElectionInProgress = false;
         this.goneHostId = null;
+        this.votedAt = -Infinity;
         if (previousHostId === newHostId) return;
         console.log(`🗳️ Following the new host ${newHostId}`);
         this.network.hostSteamId = newHostId;
@@ -228,6 +334,10 @@ export class HostMigration {
     /** @param {{from?: string, data?: Record<string, any>}} msg */
     handleClaim(msg) {
         const game = this.gameState;
+        if (msg?.data?.election !== undefined) {
+            this._handleBallot(msg.from, msg.data);
+            return;
+        }
         const newHostId = msg?.data?.newHostId;
         if (!this.acceptsSuccessor(msg?.from, newHostId)) {
             console.warn(`🗳️ Ignoring host claim from ${msg?.from} (claimed ${newHostId})`);
@@ -283,6 +393,7 @@ export class HostMigration {
     becomeHost(migrationEpoch = null) {
         const game = this.gameState;
         const goneHostId = this.goneHostId ?? this.network.hostSteamId;
+        this.predecessor = goneHostId;
         this.stopMonitoring();
         this.isElectionInProgress = false;
         this.goneHostId = null;
@@ -329,6 +440,8 @@ export class HostMigration {
         this.network.broadcastToAll(MessageTypes.GAME_HOST_MIGRATION_SYNC, {
             newHostId: game.localPlayerId,
             migrationEpoch: game.migrationEpoch || 0,
+            previousHostId: this.predecessor,
+            roundGeneration: game.roundGeneration,
             simulationClock: game.matchConfig?.simulationClock,
         });
     }

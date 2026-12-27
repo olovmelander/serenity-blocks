@@ -23,7 +23,8 @@
 // Build 2 cannot decode the v9 board continuation carried by either protocol.
 // Build 3 cannot resume attack credit and level progress from a v10 body.
 // Build 4 lacks recovery for an election during a line clear.
-export const MATCH_COMPATIBILITY = 5;
+// Build 5 cannot witness an election before changing authority.
+export const MATCH_COMPATIBILITY = 6;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

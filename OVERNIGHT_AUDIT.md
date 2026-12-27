@@ -613,3 +613,18 @@ elections, keep verified departures fast, and handle an isolated host and
 tied partitions separately. Preserve transport sender policy, match binding
 and migration epochs. Run host loss, succession, departures, role policy,
 compatibility and multiplayer suite. More cases in ../scratch/mid-election-11.
+
+**02:20** Verified `0b1c457`. P0 election correction for isolated candidates.
+Require a majority of the remaining roster to witness host silence in the
+same round, epoch and ballot. Wait for the monitor on a lone P2P failure.
+Keep a confirmed duel forfeit, exit an unconfirmed permanent loss after the
+bounded election without a self-awarded win. The first fix still split two
+rejoining pairs and missed a lost departure notice. Added both repros, a
+single-candidate voting interval and longer announcement recovery. Match
+compatibility 6 excludes peers that still claim on first suspicion. Body 11.
+`taskset -c 0,1 npx vitest run tests/unit/{online-session*,ffa-host-authority,ffa-migration-epoch,ffa-respawn,steam-networking*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny}.test.js --maxWorkers=2` 548/548, including the seven new cases, typecheck clean,
+changed-file lint delta 0. Extra simulated fault probes 31/39 in
+../scratch/election-audit. One expects the old self-awarded timeout result.
+Seven still split with an isolated original host, 2+2 or one-way loss.
+Next bind final election messages to round and predecessor and exercise
+recovery from those partitions. No live Steam coverage.
