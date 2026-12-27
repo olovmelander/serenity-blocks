@@ -8,6 +8,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { GamepadController } from '../../src/ui/gamepad-controller.js';
+import { advancePlayerInputTick, createPlayerInputState } from '../../src/core/player-input-state.js';
 import { CONTROLLER_LAYOUT_VERSION, migrateSerenityPadLayout } from '../../src/core/controller-layout.js';
 
 const BUTTON = Object.freeze({
@@ -284,6 +285,96 @@ describe('the open Hub', () => {
         hold(gamepad, BUTTON.D_LEFT);
         controller.processGamepadInput(gamepad, 0);
         expect(callbacks.navigate).toHaveBeenCalledWith('left');
+    });
+});
+
+describe('pad shortcuts across focus and menu changes', () => {
+    it.each([
+        ['play', BUTTON.VIEW, 'toggleHub'],
+        ['play', BUTTON.R3, 'scoreboard'],
+        ['old binding', BUTTON.VIEW, 'toggleHub'],
+        ['hub', BUTTON.A, 'confirmSelection'],
+        ['hub', BUTTON.B, 'closeHub'],
+        ['hub', BUTTON.START, 'closeHub'],
+        ['serenity', BUTTON.A, 'sessionPrimary'],
+        ['serenity', BUTTON.B, 'sessionBack'],
+        ['serenity', BUTTON.D_LEFT, 'stepWorld'],
+        ['serenity', BUTTON.D_RIGHT, 'stepWorld'],
+        ['serenity', BUTTON.Y, 'openSettings'],
+        ['controls', BUTTON.B, 'toggleHints'],
+        ['rest', BUTTON.A, 'wakeFromRest'],
+    ])('waits for release after focus returns (%s, button %i, %s)', (surface, button, action) => {
+        vi.stubGlobal('window', {});
+        const bodyClasses = new Set();
+        if (['serenity', 'rest', 'controls'].includes(surface)) bodyClasses.add('serenity-mode');
+        const doc = stubDocument({ bodyClasses });
+        const gamepad = pad();
+        vi.stubGlobal('navigator', { getGamepads: () => [gamepad] });
+        const controller = new GamepadController();
+        const run = vi.fn();
+        controller.enableSerenityMode({
+            isHubOpen: () => surface === 'hub',
+            controlsOpen: () => surface === 'controls',
+            isResting: () => surface === 'rest',
+            [action]: run,
+        });
+        if (surface === 'old binding') window.settings = { serenityGamepadBindings: { toggleHub: BUTTON.Y } };
+        if (action === 'scoreboard') controller.setInfoButtonHandler(run);
+        if (action === 'openSettings') {
+            window.settings = { serenityGamepadBindings: { openSettings: BUTTON.Y } };
+            vi.spyOn(controller, 'toggleSettings').mockImplementation(run);
+        }
+        controller.gamepads[0] = gamepad;
+        controller.connected[0] = true;
+        controller.enabled = true;
+        doc.hasFocus = () => false;
+        controller.poll();
+
+        hold(gamepad, button);
+        doc.hasFocus = () => true;
+        controller.poll();
+        controller.poll();
+        expect(run).not.toHaveBeenCalled();
+        hold(gamepad);
+        controller.poll();
+        hold(gamepad, button);
+        controller.poll();
+        expect(run).toHaveBeenCalledOnce();
+    });
+
+    describe.each([false, true])('while playing (fixed %s)', (fixed) => {
+        it.each([BUTTON.START, BUTTON.VIEW])('opens the menu with %i plus B without a hard drop', (button) => {
+            vi.stubGlobal('window', {});
+            stubDocument();
+            const gamepad = pad();
+            const controller = new GamepadController();
+            const hardDrop = vi.fn();
+            const open = vi.fn();
+            controller.setGameActions({ hardDrop });
+            vi.spyOn(controller, 'toggleSettings').mockImplementation(() => {
+                controller.menuNavigationEnabled = true;
+                open();
+            });
+            controller.enableSerenityMode({ isHubOpen: () => false, toggleHub: open });
+            const state = { playerInput: createPlayerInputState(), simFrame: 0 };
+            if (fixed) controller.setFixedTickInputAdapter({ isEnabled: () => true, resolveGameState: () => state });
+            const press = (...buttons) => {
+                hold(gamepad, ...buttons);
+                controller.processGamepadInput(gamepad, 0);
+                state.simFrame += 1;
+                advancePlayerInputTick(state.playerInput, { tick: state.simFrame, emit: hardDrop });
+            };
+
+            press(button, BUTTON.B);
+            expect(open).toHaveBeenCalledOnce();
+            expect(hardDrop).not.toHaveBeenCalled();
+            controller.menuNavigationEnabled = false;
+            press(BUTTON.B);
+            expect(hardDrop).not.toHaveBeenCalled();
+            press();
+            press(BUTTON.B);
+            expect(hardDrop).toHaveBeenCalledOnce();
+        });
     });
 });
 

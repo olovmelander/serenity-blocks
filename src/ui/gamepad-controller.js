@@ -1050,14 +1050,19 @@ export class GamepadController {
      * Stillfall, whose View is its puzzle atlas: stillfall-pad-list.js takes it first). A button
      * the player bound to a game control plays that control instead.
      */
-    processHubButton(gamepad, slot) {
-        const previous = this.previousStates[slot];
+    isGameplayHubPressed(gamepad, slot) {
         let button = this.getHubButton();
         // A Hub binding that plays the game here (Y rotates outside Serenity) leaves View the Hub's.
         if (this.isGameplayButton(slot, button)) button = BUTTON_MAP.SELECT;
-        const pressed = !this.isGameplayButton(slot, button) && Boolean(gamepad.buttons[button]?.pressed);
-        if (pressed && !previous.serenityToggleHub && this.toggleSerenityHub()) this.latchHubButtons(gamepad, slot);
+        return !this.isGameplayButton(slot, button) && Boolean(gamepad.buttons[button]?.pressed);
+    }
+
+    processHubButton(gamepad, slot) {
+        const previous = this.previousStates[slot];
+        const pressed = this.isGameplayHubPressed(gamepad, slot);
+        const toggled = pressed && !previous.serenityToggleHub && this.toggleSerenityHub();
         previous.serenityToggleHub = pressed;
+        return toggled;
     }
 
     /**
@@ -1250,10 +1255,20 @@ export class GamepadController {
      */
     latchAllHeld(gamepad, slot) {
         this.latchMenuButtons(gamepad, slot);
+        this.latchHubButtons(gamepad, slot);
         this.suspendGameplayInput(gamepad, slot);
         const previous = this.previousStates[slot];
         const down = (index) => Boolean(gamepad.buttons[index]?.pressed);
         Object.assign(previous, {
+            infoButton: down(BUTTON_MAP.R_STICK),
+            // Serenity uses the same physical buttons under different names
+            // while resting, in a session, and on its controls card.
+            serenitySessionPrimary: previous.serenityConfirmSelection,
+            serenitySessionBack: previous.serenityCloseHub,
+            serenityWorldLeft: previous.serenityNavigateLeft,
+            serenityWorldRight: previous.serenityNavigateRight,
+            serenityCardClose: previous.serenityCloseHub || previous.serenityConfirmSelection,
+            serenityRestWake: Array.from(gamepad.buttons).some((button) => button?.pressed),
             inviteAccept: down(BUTTON_MAP.A),
             inviteDecline: down(BUTTON_MAP.B),
             gameOverButton: [BUTTON_MAP.A, BUTTON_MAP.B, BUTTON_MAP.X, BUTTON_MAP.Y, BUTTON_MAP.START].some(down),
@@ -1266,6 +1281,15 @@ export class GamepadController {
             gameModeLeft: previous.menuLeft,
             gameModeRight: previous.menuRight,
         });
+        if (!this.serenityModeCallbacks?.isHubOpen?.()) {
+            if (this.menuNavigationEnabled || this.gameModeSelectionEnabled) {
+                previous.serenityToggleHub = down(this.getMenuHubButton());
+            } else if (this.serenityShortcutsLive()) {
+                previous.menuStart = previous.serenityHubStart;
+            } else {
+                previous.serenityToggleHub = this.isGameplayHubPressed(gamepad, slot);
+            }
+        }
         if (slot === 0) this.chatStickHeld = down(BUTTON_MAP.L_STICK);
         if (down(BUTTON_MAP.START)) this.waitingForStartRelease[slot] = true;
     }
@@ -2283,6 +2307,12 @@ export class GamepadController {
                 }
             } else if (startPressed && !prevState.menuStart) {
                 this.toggleSettings(slot);
+                // Settings can open synchronously over a running online match.
+                // B sampled alongside Start belongs to neither a drop nor Back.
+                if (this.menuNavigationEnabled || this.getMenuSheet()) {
+                    this.latchAllHeld(gamepad, slot);
+                    return;
+                }
             }
             prevState.menuStart = startPressed;
         }
@@ -2292,8 +2322,10 @@ export class GamepadController {
         // else View (the Hub's binding) opens the Hub, as H does on the keyboard.
         if (this.serenityShortcutsLive()) {
             this.processSerenityModeInput(gamepad, slot);
-        } else if (slot === 0) {
-            this.processHubButton(gamepad, slot);
+        } else if (slot === 0 && this.processHubButton(gamepad, slot)) {
+            // The first Hub open can be asynchronous. Stop play input on this poll.
+            this.latchAllHeld(gamepad, slot);
+            return;
         }
 
         // Infinity's exploration (InfinityAscent): the right stick looks around the tower (a pull
