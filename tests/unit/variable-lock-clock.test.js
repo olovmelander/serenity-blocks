@@ -5,6 +5,7 @@ import {
     GameState, move, softDrop, spawnPiece, updateGame,
 } from '../../src/core/game.js';
 import { LEVEL_SPEEDS } from '../../src/core/constants.js';
+import { markBoardDirty, rebuildBoardGridFromPieces } from '../../src/core/board.js';
 import { beginMotionTrack, readMotionTrack } from '../../src/core/demo/motion-track.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -35,6 +36,27 @@ function stack(options) {
 }
 
 describe('automatic locks on the variable game clock', () => {
+    it.each([1, 2, 4])('retains one gravity step when leaving a ledge after %i frames', async (frames) => {
+        const { state, frame, stop } = stack();
+        const floor = state.boardGrid.length - 1;
+        const { x } = state.currentPiece;
+        state.lockedPieces.push({
+            x, y: floor, pieceId: 99, shape: [[1]], color: '#666',
+        });
+        rebuildBoardGridFromPieces(state.lockedPieces, state.boardGrid);
+        markBoardDirty(state);
+        state.currentPiece.y = floor - 3;
+        await advanceFrames(frames, (i) => frame((i * 48) / frames));
+        expect(state.currentPiece.y).toBe(floor - 2);
+        expect(state.lockTimer).toBe(28);
+        expect(state.dropCounter).toBe(20);
+        expect(move(state, 1)).toBe(true);
+        await frame(49);
+        expect(state.currentPiece.y).toBe(floor - 1);
+        expect(state.lockTimer).toBe(1);
+        stop();
+    });
+
     it('records all rows before a blocked gravity step in the same frame', async () => {
         const {
             state, frame, demo, stop,

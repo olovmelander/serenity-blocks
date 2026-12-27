@@ -1360,14 +1360,16 @@ export function processAutoDrop(gameState, delta, playDropCallback, physicsCallb
                 if (resting < dropInterval) return null;
                 return lockOnFrame(gameState, playDropCallback, physicsCallbacks, resting - dropInterval, steps);
             }
-            gameState.lockGroundedSince -= resting;
+            gameState.lockGroundedSince = Math.max(0, gameState.lockGroundedSince - resting);
             gameState.lockTimer = resting;
             gameState.lockTimerTicks = elapsedMsToTicks(resting, gameState.simTickMs);
             if (resting >= getLockDelay(gameState)) {
                 const extra = resting - getLockDelay(gameState);
                 return lockOnFrame(gameState, playDropCallback, physicsCallbacks, extra, steps);
             }
-            if (gameState.dropCounter >= dropInterval) gameState.dropCounter = 0;
+            // Match the resting branch above. Sliding off a ledge must
+            // retain the same one step whether contact split a frame or not.
+            gameState.dropCounter = Math.min(gameState.dropCounter, dropInterval);
             return null;
         }
     }
