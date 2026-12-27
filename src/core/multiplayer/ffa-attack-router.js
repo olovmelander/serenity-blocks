@@ -52,7 +52,7 @@ export class FFAAttackRouter {
     resetHotPotato(now = Date.now()) {
         const enabled = this.isHotPotatoEnabled();
         this.gameState.hotPotatoState = createHotPotatoState(enabled);
-        this._potatoClockAt = now;
+        this.rebaseHotPotatoClock(now);
         if (!enabled) return;
         if (this.isHost) {
             this._broadcastHotPotato(null);
@@ -60,6 +60,11 @@ export class FFAAttackRouter {
             const state = this.gameState.hotPotatoState;
             emitMultiplayerEvent(MULTIPLAYER_EVENTS.HOT_POTATO_UPDATED, { state, event: null });
         }
+    }
+
+    /** Do not debit countdown time or time spent following another host. */
+    rebaseHotPotatoClock(now = Date.now()) {
+        this._potatoClockAt = now;
     }
 
     _getHotPotatoState() {
@@ -130,15 +135,19 @@ export class FFAAttackRouter {
      * target; anyone else's goes only to the holder; with nobody holding it nothing is sent.
      * @param {string} attackerSteamId
      * @param {GarbageAttack} attack
+     * @param {number} [now]
      * @returns {{ handled: boolean, targetId: string|null }} handled: nothing more to send
      */
-    routeHotPotatoAttack(attackerSteamId, attack) {
+    routeHotPotatoAttack(attackerSteamId, attack, now = Date.now()) {
         const state = this._getHotPotatoState();
         const { route, holder } = potatoRoute(state, attackerSteamId);
         if (route === 'holder') return { handled: false, targetId: holder };
         if (route === 'count') {
             const event = countHolderRows(state, attackerSteamId, attack.getTotalLines());
-            if (event) this._potatoPassed(event);
+            if (event) {
+                this.rebaseHotPotatoClock(now);
+                this._potatoPassed(event);
+            }
             this._broadcastHotPotato(event);
         }
         this.recordAttack({

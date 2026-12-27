@@ -27,7 +27,8 @@
 // Build 6 cannot reconcile a timeout election with a still-live original.
 // Build 7 can insert simultaneous attacks on the interrupted placement.
 // Build 8 can forget or repeat a settled attack after the election.
-export const MATCH_COMPATIBILITY = 9;
+// Build 9 can choose a holder immediately on the first frame or a handoff.
+export const MATCH_COMPATIBILITY = 10;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

@@ -1880,6 +1880,9 @@ export class FFAGameStateP2P {
             this.gamePhase = 'playing';
             this._matchStarting = false;
             this.matchStartTime = Date.now();
+            if (this.isHost && this.hotPotatoState?.enabled) {
+                this.attackRouter.rebaseHotPotatoClock(this.matchStartTime);
+            }
 
             // Advertise the match as in-progress so the lobby browser shows late arrivals
             // "Join (next round)" / Watch instead of a normal Join (host-only, no-op for peers).
@@ -3642,6 +3645,7 @@ export class FFAGameStateP2P {
         });
         this._transitionJoin(JOIN_EVENTS.PROMOTE, { previousHostId: previousHostId || null });
         this.attackRouter.isHost = true;
+        if (this.hotPotatoState?.enabled) this.attackRouter.rebaseHotPotatoClock();
         const fixedTickAfterPromotion = rollbackFixedTickOnPromotion(
             this._fixedTickEnabled,
             this._recordNetEvent?.bind(this),

@@ -772,3 +772,17 @@ before leave. Corrected the expected frag to one for that case, zero
 for undelivered hits. Tested snapshot immutability, truncation and reset.
 `taskset -c 0,1 npx vitest run tests/unit/{online-session*,snapshot-*,repository-review-fixes,steam-p2p-packet-codec,binary-*,ffa-*,*garbage*,match-compatibility,versus-*,golden-rule-fixtures}.test.js --maxWorkers=2` 893/893, typecheck clean, scoped lint unchanged. Scratch
 fault cases 22/25. Next the three Hot Potato timing/holder failures.
+
+**02:55** Verified `ae76e9a`. P1 Hot Potato clock, compatibility 10.
+The opening countdown spent the 2s wait by 9ms into play. A pass 1800ms
+after the last host tick left 184ms after one 16ms tick, or selected the
+next holder immediately on promotion. Rebase at actual play, pass and
+promotion per ADR 0025. All three red session cases pass with the first
+take at exactly 2s and 1984ms remaining after 16ms on either authority.
+Updated two prior setups to advance to first eligibility and supplied the
+turn's virtual time in the nine-draw rotation test. Verified changed
+source digest with no golden changes. Broader network suite (02:42
+command) first exposed two inactive router doubles with no clock method.
+Scoped to enabled host play, 1,589/1,589. Typecheck and scoped lint clean
+relative to d4215d7. External fault cases 24/25 after aligning setup time.
+Next missed holder update, full and delta snapshots plus host changes.

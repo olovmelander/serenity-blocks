@@ -113,6 +113,7 @@ describe('hot potato handoff', () => {
         const { host, peers: [peer], wire } = session;
         Object.assign(host.matchConfig, { attackStyle: 'hot_potato', hotPotato: true });
         await startSessionMatch(vi, session);
+        await vi.advanceTimersByTimeAsync(host.matchStartTime + 2000 - Date.now());
         host.hotPotatoState.order = ['P1', 'H0'];
         host.attackRouter.updateHotPotato(Date.now());
         wire.drain();
@@ -122,6 +123,49 @@ describe('hot potato handoff', () => {
         wire.drain();
         expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(2);
     }
+
+    it('counts the first two seconds from the actual start of play', async () => {
+        const { host, wire } = session;
+        host.matchConfig.hotPotato = true;
+        await startSessionMatch(vi, session);
+        const first = host.matchStartTime + 2000;
+        expect(Date.now()).toBeLessThan(first);
+        expect(host.attackRouter.updateHotPotato(Date.now())).toBeNull();
+        await vi.advanceTimersByTimeAsync(first - 1 - Date.now());
+        expect(host.attackRouter.updateHotPotato(Date.now())).toBeNull();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(host.attackRouter.updateHotPotato(Date.now())?.type).toBe('take');
+        wire.drain();
+    });
+
+    it.each(['same host', 'successor'])('waits two seconds from the pass on the %s', async (owner) => {
+        disposeSession(session);
+        session = await buildSession(vi);
+        const { host, peers: [next, peer], wire } = session;
+        for (const game of [host, next, peer]) game.matchConfig.hotPotato = true;
+        await startSessionMatch(vi, session);
+        await vi.advanceTimersByTimeAsync(host.matchStartTime + 2000 - Date.now());
+        host.hotPotatoState.order = ['P1', 'P2', 'H0'];
+        expect(host.attackRouter.updateHotPotato(Date.now())?.team).toBe('P1');
+        wire.drain();
+        await vi.advanceTimersByTimeAsync(1800);
+        next.sendGarbageAttack(triple());
+        wire.drain();
+        expect(next.hotPotatoState.holder).toBeNull();
+        const authority = owner === 'successor' ? next : host;
+        if (authority === next) {
+            host.network.leaveLobby();
+            wire.drain();
+        }
+        expect(authority.isHost).toBe(true);
+        await vi.advanceTimersByTimeAsync(16);
+        expect(authority.attackRouter.updateHotPotato(Date.now())).toBeNull();
+        expect(authority.hotPotatoState.waitMs).toBe(1984);
+        await vi.advanceTimersByTimeAsync(1984);
+        expect(authority.attackRouter.updateHotPotato(Date.now())?.team).toBe('P2');
+        wire.drain();
+        expect(peer.hotPotatoState.holder).toBe('P2');
+    });
 
     it('drops pending rows immediately, even when a pre-pass frame arrives later', async () => {
         await setUpHolder();
@@ -207,6 +251,7 @@ describe('the peer clears and spawns before the host reply', () => {
         });
         await startSessionMatch(vi, session);
         if (potato) {
+            await vi.advanceTimersByTimeAsync(host.matchStartTime + 2000 - Date.now());
             host.hotPotatoState.order = ['P1', 'H0'];
             host.attackRouter.updateHotPotato(Date.now());
             wire.drain();

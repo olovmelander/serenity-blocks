@@ -81,7 +81,7 @@ describe('Hot potato online', () => {
             router.updateHotPotato(now);
             const { holder } = router.gameState.hotPotatoState;
             holders.push(holder);
-            router.routeHotPotatoAttack(holder, { getTotalLines: () => 10 }); // past any target
+            router.routeHotPotatoAttack(holder, { getTotalLines: () => 10 }, now); // past any target
         }
         holders.slice(1).forEach((holder, index) => expect(holder).not.toBe(holders[index]));
         expect(new Set(holders.slice(0, 3)).size).toBe(3); // a whole shuffle before repeats
