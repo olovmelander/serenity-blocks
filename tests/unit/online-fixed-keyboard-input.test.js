@@ -164,6 +164,24 @@ describe('online fixed input binding', () => {
         expect(keyboardAdapter.acceptSource()).toBe(false);
     });
 
+    it.each([false, true])('does not turn a held direction into a respawn request (host %s)', (isHost) => {
+        const { ffa, inputController, gamepadController } = createMode();
+        ffa.isHost = isHost;
+        ffa._fixedTickEnabled = false;
+        const player = ffa.players.get(ffa.localPlayerId);
+        ffa.waitsToRespawn = () => player.isAlive === false;
+        const request = vi.fn();
+        inputController.updateDAS.mockImplementation(request);
+        gamepadController.advanceGameplayInput.mockImplementation(request);
+        player.isAlive = false;
+        for (let i = 1; i <= 80; i += 1) ffa.localInputHooks.advance(100 + i * 16, 16);
+        expect(request).not.toHaveBeenCalled();
+        player.isAlive = true;
+        ffa.localInputHooks.advance(2000, 16);
+        expect(inputController.updateDAS).toHaveBeenCalledExactlyOnceWith(16);
+        expect(gamepadController.advanceGameplayInput).toHaveBeenCalledExactlyOnceWith(2000);
+    });
+
     it('drains one keyboard edge through advanceTick into one wire/prediction ingress', () => {
         const {
             boardJuice,

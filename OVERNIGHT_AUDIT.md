@@ -1599,3 +1599,24 @@ standard and Last Standing. The first move shifted from frame 7 to 43
 (116.7 to 716.7 active ms), identical to both no-pause controls. One
 new red in `taskset -c 1 npx vitest run --maxWorkers=1 tests/unit/local-multiplayer-frame-clamp.test.js`. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{local-*,multiplayer-*,versus-*,infinity-*,fixed-*,match-level-rule,main-*,*mode-pause*,repository-review-fixes}.test.js tests/unit/*bot*.test.js src/core/ai/{gravity-bot,bot-ai}.test.js`
 683 passed after, scoped lint unchanged. Next held-key respawn.
+
+**05:19** Verified `df08d66`. P1 online Free-for-All. A direction
+pressed 100 ms into a knockout, held for 80 × 16 ms, generated host
+requests at 1,044 and 1,316 ms without another press. Skip keyboard
+and gamepad repeat polling while waiting to respawn. Fresh physical
+presses still reach the respawn hook. `node ../scratch/input-review/respawn.mjs`
+now zero until keyup and a single request at 1,880 ms on the next press.
+Two red in `taskset -c 2 npx vitest run --maxWorkers=1 tests/unit/online-fixed-keyboard-input.test.js` then `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-*,ffa-respawn,ffa-fixed-input*,input-*,gamepad-*,keyboard-*,local-ffa-respawn}.test.js` 647 green,
+scoped lint clean.
+
+**Soak comparison** Local serialized wire, v18 `d94279b` vs v19
+`3aa0468`, via `cd ../scratch/soak19 && ./replay.sh` (same scripts
+as soak-review with frozen imports changed). 50 sessions, 108 → 117
+matches because all timed rematches kept the roster (5 failures → 0).
+143,382 → 153,464 drop attempts, 10,897 → 11,034 routed attacks. On v19
+105,936 messages dropped, 42,383 duplicated, 113,559 reordered. Illegal
+lifecycle errors 3,233 → 0, retry exhaustion 8 → 0. 306 timed result
+payloads agreed, including both one-hour runs. Across suites 14 timers
+at cleanup, zero after 20 s. Gaps under investigation include one rejected
+recovery in natural-4, one later KO in endurance-3 changing two counters
+and W1 missing both finishes in matrix-4. Next the invalid queue shape.

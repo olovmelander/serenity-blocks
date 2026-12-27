@@ -17,6 +17,9 @@ function getLocalState(mode, game = mode.ffaGameState, requireControllable = fal
 }
 
 function advanceHeldInput(mode, currentTime, delta) {
+    // Physical presses still reach the respawn hook. A key already held
+    // when the KO delay expires must never ask the host to play again.
+    if (mode.ffaGameState?.waitsToRespawn?.()) return;
     mode.deps.inputController?.updateDAS?.(delta);
     mode.deps.gamepadController?.advanceGameplayInput?.(currentTime);
 }
