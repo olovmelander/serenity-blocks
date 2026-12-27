@@ -1695,9 +1695,13 @@ export class SteamCloudSyncManager {
     /** Uploads not yet acknowledged survive a restart; the next session's sync sends them. */
     _savePending() {
         if (!this._loadPending()) return;
+        // The profile saves these keys atomically with their values. A second
+        // copy in the upload list could replay them after a failed ledger write.
+        const profile = new Set(this.settingsManager?.takeStartupEdits?.() || []);
         const files = {};
         new Map([...this.uploadingEntries, ...this.pendingUploads]).forEach((entry, fileName) => {
-            files[fileName] = { queuedAt: entry.queuedAt, edits: [...(this.localEdits.get(fileName) || [])] };
+            const edits = [...(this.localEdits.get(fileName) || [])].filter((key) => !profile.has(key));
+            files[fileName] = { queuedAt: entry.queuedAt, edits };
         });
         try {
             localStorage.setItem(STEAM_STORAGE_KEYS.CLOUD_PENDING, JSON.stringify({ version: 1, files }));

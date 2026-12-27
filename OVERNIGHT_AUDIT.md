@@ -2306,3 +2306,21 @@ tests/unit/steam-cloud-records-sync. Architecture passed, scoped
 lint unchanged. The import and two clean controls now retain 0.8.
 Next resolve two other failures when a successful upload's local
 acknowledgment is only partially written.
+
+**07:24** Verified `e4f3564`. P1 acknowledgment replay.
+`taskset -c 0 node ../scratch/save-integrity/two-devices.mjs "$PWD"` now 5/5 keep the newer device's 0.8,
+up from 2/5 before `e4f3564`. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js -t 'failed (ledger|profile)'` two red on
+`e4f3564` when one key stayed unwritable until exit. The upload
+list duplicated field ownership, so clearing only one copy could
+replay the older choice. Keep profile-owned edits only in the
+profile. When a write to that profile fails, keep one small receipt
+of acknowledged keys scoped to that saved revision. No values in
+the receipt or metadata in Cloud. Another edit gets a new revision.
+A device that cannot write either record can still retry an older
+choice after restart. `taskset -c 0 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=1 tests/unit/settings- tests/unit/reduce-flashing` 947 passed, then
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js tests/unit/steam-cloud-write-ownership.test.js tests/unit/steam-cloud-lifetime`
+143 passed including a later offline choice of the same value,
+partial category confirmation and a damaged receipt. No new lint
+issues. Music re-entry probe `taskset -c 0 node ../scratch/save-integrity/music-reentry.mjs "$PWD"`
+also 3/4→4/4 after import ordering. Next resolve synchronous observer
+saves and final online level agreement.

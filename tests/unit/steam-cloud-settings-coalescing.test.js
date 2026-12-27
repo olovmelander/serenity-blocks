@@ -299,6 +299,74 @@ describe('settings saved while Steam Cloud starts', () => {
         restarted.dispose();
     });
 
+    it.each(['ledger', 'profile'])('keeps a new cloud value after failed %s acknowledgments', async (kind) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const first = new SettingsManager();
+        first.update({ musicVolume: 0.2 });
+        first.save();
+        const manager = startPreferences(first);
+        markCloudRead(manager);
+        const write = localStorage.setItem.getMockImplementation();
+        const unavailable = kind === 'ledger' ? STEAM_STORAGE_KEYS.CLOUD_PENDING : first.STORAGE_KEY;
+        let failures = 0;
+        localStorage.setItem.mockImplementation((key, value) => {
+            if (key === unavailable) {
+                failures += 1;
+                throw new Error('busy');
+            }
+            write(key, value);
+        });
+        await manager.flushPendingUploads();
+        expect(failures).toBeGreaterThan(0);
+        expect(JSON.parse(settingsWrites()[0][1]).settings.musicVolume).toBe(0.2);
+        manager.dispose();
+        first.dispose();
+
+        localStorage.setItem.mockImplementation(write);
+        const next = new SettingsManager();
+        next.load();
+        const again = startPreferences(next);
+        acknowledgeSettings(JSON.stringify({ settings: { musicVolume: 0.8 } }));
+        await again._syncFile('settings.json', { files: {} });
+        expect(next.get().musicVolume).toBe(0.8);
+        expect(settingsWrites()).toHaveLength(1);
+        again.dispose();
+    });
+
+    it('scopes a fallback receipt to the confirmed keys in one saved revision', () => {
+        const first = new SettingsManager();
+        first.update({ musicVolume: 0.2, keyBindings: { moveLeft: 'j' } });
+        first.save();
+        localStorage.setItem.mockImplementationOnce(() => { throw new Error('busy'); });
+        first.acknowledgePreferenceEdits(['musicVolume']);
+        const next = new SettingsManager();
+        next.load();
+        expect(next.takeStartupEdits()).toEqual(['keyBindings']);
+        expect(next.get()).not.toHaveProperty('_preferenceWriteId');
+
+        for (const musicVolume of [0.4, 0.2]) {
+            next.update({ musicVolume });
+            expect(next.save()).toBe(true);
+        }
+        const offline = new SettingsManager();
+        offline.load();
+        expect(offline.takeStartupEdits().sort()).toEqual(['keyBindings', 'musicVolume']);
+        expect(offline.get().musicVolume).toBe(0.2);
+    });
+
+    it('keeps a valid profile and its pending edits if a receipt is damaged', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const settings = new SettingsManager();
+        settings.update({ reduceFlashing: true });
+        settings.save();
+        localStorage.setItem(`${settings.STORAGE_KEY}.ack`, '{');
+        const next = new SettingsManager();
+        next.load();
+        expect(next.storageReadBlocked).toBe(false);
+        expect(next.get().reduceFlashing).toBe(true);
+        expect(next.takeStartupEdits()).toEqual(['reduceFlashing']);
+    });
+
     it('keeps later edits across an older acknowledgment without persisting a live slider', async () => {
         const first = new SettingsManager();
         first.update({ musicVolume: 0.2, sfxVolume: 0.3 });

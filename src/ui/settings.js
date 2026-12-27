@@ -453,6 +453,7 @@ export class SettingsManager {
         this.saveTimer = null;
         this.lastSavedJSON = null;
         this.pendingPreferences = {};
+        this.preferenceWriteId = null;
         this.normalizedBindings = Object.fromEntries(
             Object.entries(BINDING_SANITIZERS).map(([key, sanitize]) => {
                 this.settings[key] = sanitize(this.settings[key]);
@@ -497,9 +498,22 @@ export class SettingsManager {
 
     // Cloud starts after the menus become usable. Keep unacknowledged
     // changes in the same write as their values, even on a first launch.
-    _profileJSON(settings, pending) {
-        const profile = Object.keys(pending).length ? { ...settings, _pendingPreferences: pending } : settings;
-        return JSON.stringify(profile);
+    _profileJSON(settings, pending, writeId = this.preferenceWriteId) {
+        if (!Object.keys(pending).length) return JSON.stringify(settings);
+        return JSON.stringify({ ...settings, _pendingPreferences: pending, _preferenceWriteId: writeId });
+    }
+
+    _confirmedPreferenceKeys(writeId) {
+        if (typeof writeId !== 'string' || !writeId) return [];
+        const raw = localStorage.getItem(`${this.STORAGE_KEY}.ack`);
+        if (!raw) return [];
+        try {
+            const receipt = JSON.parse(raw);
+            if (receipt?.id === writeId && Array.isArray(receipt.done)) return receipt.done.filter(sharedPreference);
+        } catch (error) {
+            console.warn('Unreadable preference receipt', error);
+        }
+        return [];
     }
 
     acknowledgePreferenceEdits(keys) {
@@ -509,12 +523,22 @@ export class SettingsManager {
             // debouncing. Only edit metadata on our last durable snapshot.
             if (localStorage.getItem(this.STORAGE_KEY) !== this.lastSavedJSON) return;
             const saved = JSON.parse(this.lastSavedJSON);
+            const sent = saved._pendingPreferences || {};
             delete saved._pendingPreferences;
+            delete saved._preferenceWriteId;
             const pending = { ...this.pendingPreferences };
             keys.forEach((key) => { delete pending[key]; });
             const json = this._profileJSON(saved, pending);
-            localStorage.setItem(this.STORAGE_KEY, json);
-            this.lastSavedJSON = json;
+            try {
+                localStorage.setItem(this.STORAGE_KEY, json);
+                this.lastSavedJSON = json;
+            } catch (error) {
+                // The profile can be locked even when other keys are writable.
+                // Keep one small receipt for this exact batch of local choices.
+                if (!this.preferenceWriteId) throw error;
+                const done = Object.keys(sent).filter((key) => !Object.hasOwn(pending, key));
+                localStorage.setItem(`${this.STORAGE_KEY}.ack`, JSON.stringify({ id: this.preferenceWriteId, done }));
+            }
             this.pendingPreferences = pending;
         } catch (error) {
             console.warn('Failed to acknowledge saved preferences:', error);
@@ -630,13 +654,18 @@ export class SettingsManager {
             if (!this.ensureStorageReady()) return false;
             const dirtyKeys = Object.keys(this.getChanges(this.lastSavedSettings, this.settings));
             const pending = emitEvent ? this._withPreferenceEdits(dirtyKeys) : this.pendingPreferences;
-            const json = this._profileJSON(this.settings, pending);
+            // A receipt for an older upload must never acknowledge a later
+            // edit, even if the user chose the very same value again.
+            const revision = emitEvent && dirtyKeys.some(sharedPreference)
+                ? globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}` : this.preferenceWriteId;
+            const json = this._profileJSON(this.settings, pending, revision);
             if (json === this.lastSavedJSON) {
                 this.dirtyKeys.clear();
                 return false;
             }
             localStorage.setItem(this.STORAGE_KEY, json);
             this.pendingPreferences = pending;
+            this.preferenceWriteId = revision;
             this.lastSavedJSON = json;
             this.lastSavedSettings = snapshotSettings(this.settings);
             this.dirtyKeys.clear();
@@ -704,7 +733,10 @@ export class SettingsManager {
                         ))
                     )),
                 );
+                const writeId = loaded._preferenceWriteId;
+                this._confirmedPreferenceKeys(writeId).forEach((key) => { delete pendingPreferences[key]; });
                 delete loaded._pendingPreferences;
+                delete loaded._preferenceWriteId;
                 const loadedKeyBindings = loaded.keyBindings || {};
                 const loadedP2KeyBindings = loaded.player2KeyBindings || {};
                 const loadedSerenityKeyBindings = loaded.serenityKeyBindings || {};
@@ -778,6 +810,7 @@ export class SettingsManager {
                 this.storageReadBlocked = false;
                 this.lastSavedJSON = saved;
                 this.pendingPreferences = pendingPreferences;
+                this.preferenceWriteId = typeof writeId === 'string' ? writeId : null;
                 this.lastSavedSettings = { ...loaded };
                 this.normalizedBindings = Object.fromEntries(
                     Object.keys(BINDING_SANITIZERS).map((key) => [key, this.settings[key]]),
