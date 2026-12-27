@@ -151,7 +151,7 @@ export class FFAGameStateP2P {
         // (this.players) — so it has no board, sends no input, and is auto-excluded from
         // ready/win/elimination/attack/loop-registration (all of which iterate this.players).
         this.isSpectator = !!options.asSpectator;
-        // Host-side: steamIds that joined as spectators (kept OUT of this.players).
+        // Watchers are kept separate from voting seats and mirrored for succession.
         /** @type {Set<string>} */ this.spectators = new Set();
         // Spectator count for display on EVERY client (host = spectators.size; peers adopt
         // it from the host's player-list broadcast). See broadcastPlayerList / getSpectatorCount.
@@ -1076,7 +1076,7 @@ export class FFAGameStateP2P {
             if (typeof msg.data.spectatorCount === 'number') {
                 this.spectatorCount = msg.data.spectatorCount; // mirror host's count for display
             }
-            adoptHostRoster(this, msg.data.players);
+            adoptHostRoster(this, msg.data.players, msg.data.spectatorIds);
         }
         // Peer received the host's authoritative roster (joins / ready / color
         // updates). Emit so the PEER's Activity Log records host/other ready changes
@@ -2949,7 +2949,8 @@ export class FFAGameStateP2P {
 
         const roster = /** @type {LobbyRosterSnapshot} */ ({
             players: playerList,
-            spectatorCount: this.spectators?.size || 0, // so every client can show "N watching"
+            spectatorCount: this.spectators?.size || 0,
+            spectatorIds: Array.from(this.spectators || []),
         });
         this.network.broadcastToAll(MessageTypes.LOBBY_PLAYER_JOINED, roster);
 
@@ -3648,7 +3649,6 @@ export class FFAGameStateP2P {
         this.isHost = true;
         this.network.isHost = true;
         this.network.hostSteamId = this.localPlayerId;
-        this.network.seedNegotiatedProtocolPeers?.(this.players.keys());
         this.onHostAuthorityChanged({
             previousHostId,
             newHostId: this.localPlayerId,

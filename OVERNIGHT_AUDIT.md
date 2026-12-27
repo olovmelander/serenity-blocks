@@ -1388,3 +1388,14 @@ departure. Three red with 04:16 departure command, 1,178 passed with the
 04:13 wider command and eight with `rejoin.test.js` in the 04:16 lab.
 Typecheck green, scoped lint unchanged. Next keep viewers receiving
 boards through election without giving them seats or votes.
+
+**04:38** Verified `9d17c88`. P1 spectator continuity on host change.
+Viewers were counted but both departure and crash probes found no
+successor stream. Mirror validated viewer IDs from the current host,
+include viewers in migration delivery and restore negotiated recipients
+before promotion. Keep them outside the player roster and vote. Both
+red tests green in `tests/unit/online-session-spectator-migration.test.js`, 62 focused,
+1,181 passed with the 04:13 wider command, 28 passed with the 04:16 lab
+(seats, rejoin, rematch, goal), simulated transport. Typecheck and
+boundaries green, scoped lint unchanged. Next run the full suite on a
+frozen snapshot and verify retained pieces across stops and restarts.

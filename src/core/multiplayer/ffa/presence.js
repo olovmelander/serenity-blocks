@@ -371,8 +371,9 @@ export function endMatchIfAlone(game) {
  * has lost its seat (a silence the host gave up on) and leaves.
  * @param {Record<string, any>} game
  * @param {Array<Record<string, any>>} list
+ * @param {unknown} [watchers]
  */
-export function adoptHostRoster(game, list) {
+export function adoptHostRoster(game, list, watchers) {
     // A lobby seats eight players (spectators are listed apart). A longer list can only
     // come from a modified host, and each entry would build a game state and a board.
     if (!Array.isArray(list) || list.length > MAX_LOBBY_PLAYERS) return;
@@ -384,6 +385,16 @@ export function adoptHostRoster(game, list) {
             emitMultiplayerEvent(MULTIPLAYER_EVENTS.KICKED, { reason: 'connection_lost' });
             return;
         }
+    }
+    // Only this host-authenticated list can seed viewers on promotion.
+    // Bound the fan-out independently of the display count and never allow
+    // a viewer identity to overlap a player or become a voting seat.
+    if (!game.isSpectator) {
+        const viewer = (id) => typeof id === 'string' && /^[a-zA-Z0-9:_-]{1,64}$/.test(id)
+            && id !== 'all' && !listed.has(id) && id !== game.network?.hostSteamId && id !== game.localPlayerId;
+        const valid = Array.isArray(watchers) && watchers.length <= 64
+            && new Set(watchers).size === watchers.length && watchers.every(viewer);
+        game.spectators = new Set(valid ? watchers : []);
     }
     list.forEach((entry) => adoptRosterEntry(game, entry));
     Array.from(game.players.keys()).forEach((steamId) => {

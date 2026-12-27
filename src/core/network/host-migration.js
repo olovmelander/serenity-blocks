@@ -535,6 +535,13 @@ export class HostMigration {
                 migrationSeeded: true,
             });
         });
+        // Viewers need the same announcement and snapshots. They never
+        // appear in candidates(), count towards quorum, or send a vote.
+        this.gameState.spectators?.forEach((steamId) => {
+            if (!this.network.connectedPeers.has(steamId)) {
+                this.network.connectedPeers.set(steamId, { steamId, migrationSeeded: true });
+            }
+        });
     }
 
     /** @param {number|null} [migrationEpoch] */
@@ -554,8 +561,11 @@ export class HostMigration {
             game.migrationEpoch = Number(migrationEpoch) || 0;
         }
 
+        // A prior transport contact is not membership. Install just the
+        // current roster before promotion can resume an interrupted attack.
+        this.network.seedNegotiatedProtocolPeers?.(game.players?.keys?.() || []);
+        this.network.seedNegotiatedProtocolPeers?.(game.spectators?.keys?.() || []);
         game.promoteToHost?.();
-        this.network.seedNegotiatedProtocolPeers?.(this.network.connectedPeers?.keys?.() || []);
         console.log('🚀 Migration complete. I am now the host.');
 
         // Assert authority, then keep saying so for a few seconds: a peer whose monitor

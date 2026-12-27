@@ -375,6 +375,7 @@ interface LobbyPlayerStateSnapshot {
 interface LobbyRosterSnapshot {
   players: LobbyPlayerStateSnapshot[];
   spectatorCount: number;
+  spectatorIds?: string[];
 }
 
 // ---------------------------------------------------------------------------
