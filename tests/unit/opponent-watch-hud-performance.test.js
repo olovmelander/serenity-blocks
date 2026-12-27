@@ -492,7 +492,9 @@ describe('opponent HUD changed-value presentation', () => {
     });
 });
 
-function spotlightFixture({ width = 440, height = 650, viewport = 720 } = {}) {
+function spotlightFixture({
+    width = 440, height = 650, viewport = 720, startWidth = '',
+} = {}) {
     const counts = counters();
     const observers = [];
     const visibilityObservers = [];
@@ -512,6 +514,7 @@ function spotlightFixture({ width = 440, height = 650, viewport = 720 } = {}) {
     const panel = node(counts);
     const card = node(counts);
     const canvas = node(counts);
+    card.style.width = startWidth;
     const layout = { width, height, viewport, card };
     Object.defineProperty(stage, 'clientHeight', { get() { counts.reads++; return layout.height; } });
     Object.defineProperty(panel, 'clientWidth', { get() { counts.reads++; return layout.width; } });
@@ -627,11 +630,14 @@ describe('spectator spotlight layout ownership', () => {
     });
 
     it('rewires a replaced card once and retires the old layout observer', () => {
-        const { watcher, layout, observers, card, counts } = spotlightFixture();
+        const {
+            watcher, layout, observers, card, counts,
+        } = spotlightFixture();
         card.isConnected = false;
         layout.card = node(counts);
         watcher._resizeSpotlight();
         expect(observers[0].disconnect).toHaveBeenCalledTimes(1);
+        expect(card.style.width).toBe('');
         expect(layout.card.style.width).toBe('365px');
         Object.assign(counts, counters());
         watcher._resizeSpotlight();
@@ -648,6 +654,27 @@ describe('spectator spotlight layout ownership', () => {
         expect(watcher._spotlightLayout.dirty).toBe(false);
         observers[1].callback();
         expect(watcher._spotlightLayout.dirty).toBe(true);
+    });
+
+    it.each(['', '240px'])('restores the player card width %j after watching and resizing', (startWidth) => {
+        const {
+            watcher, canvas, card, layout,
+        } = spotlightFixture({ startWidth });
+        expect(card.style.width).toBe('365px');
+        watcher.setSpotlight(canvas);
+        layout.height = 500;
+        watcher._handleResize();
+        watcher._resizeSpotlight();
+        expect(card.style.width).toBe('290px');
+        watcher.destroy();
+        expect(card.style.width).toBe(startWidth);
+    });
+
+    it('leaves a replacement card width alone during late disposal', () => {
+        const { watcher, card } = spotlightFixture();
+        card.style.width = '202px';
+        watcher.destroy();
+        expect(card.style.width).toBe('202px');
     });
 
     it('disconnects the spotlight observer and clears references on disposal', () => {

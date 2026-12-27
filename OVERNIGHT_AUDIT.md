@@ -2732,3 +2732,13 @@ VERSION=checkout taskset -c 4 nice -n 8 ./run.sh scene-window.test.js)`.
 +3,400 ms from the first post-end poll including the 68 divergent
 owner predictions and all 14 affected winners. Graphics doubles passed
 14,946 cells and 268 active / queue and shadow checks.
+
+**08:22** Verified `8d32aca`. P2 retiring the spotlight left a 290 px
+inline width on the reusable online card after resize, overwriting
+both default sizing and a test width of 240 px. Release both observers
+and restore the original width on replacement and disposal while
+respecting a newer width. `taskset -c 2 node_modules/.bin/vitest run tests/unit/opponent-watch-hud-performance.test.js` 28/30 → 30/30 including
+late disposal and re-registration. Previous layout regression command
+185 passed including 120 stable frames without new reads. Reran after
+fixing lint formatting. Scoped ESLint 23 → 21 errors, five warnings.
+Next size the spectator panel to the actual online stage.

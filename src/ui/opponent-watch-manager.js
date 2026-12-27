@@ -1112,11 +1112,7 @@ export class OpponentWatchManager {
      */
     setSpotlight(canvasEl, { onChange, garbage } = {}) {
         if (!canvasEl) return;
-        this._spotlightResizeObserver?.disconnect();
-        this._spotlightResizeObserver = null;
-        this._spotlightVisibilityObserver?.disconnect();
-        this._spotlightVisibilityObserver = null;
-        this._spotlightLayout = null;
+        this._releaseSpotlightLayout();
         this.spotlightCanvas = canvasEl;
         this.spotlightCtx = canvasEl.getContext('2d');
         this.spotlightMode = true;
@@ -1212,6 +1208,19 @@ export class OpponentWatchManager {
         this._spotlightSig = null;
     }
 
+    _releaseSpotlightLayout() {
+        this._spotlightResizeObserver?.disconnect();
+        this._spotlightResizeObserver = null;
+        this._spotlightVisibilityObserver?.disconnect();
+        this._spotlightVisibilityObserver = null;
+        const layout = this._spotlightLayout;
+        this._spotlightLayout = null;
+        // The same card is reused for the next local board. Only undo our own sizing.
+        if (layout?.card && layout.appliedWidth && layout.card.style.width === layout.appliedWidth) {
+            layout.card.style.width = layout.originalWidth;
+        }
+    }
+
     _resizeSpotlight() {
         const canvas = this.spotlightCanvas;
         if (!canvas) return;
@@ -1220,15 +1229,12 @@ export class OpponentWatchManager {
         const moved = (node) => node?.contains && !node.contains(canvas);
         if (!layout || layout.canvas !== canvas || detached(layout.card)
             || moved(layout.stage) || moved(layout.panel)) {
-            this._spotlightResizeObserver?.disconnect();
-            this._spotlightResizeObserver = null;
-            this._spotlightVisibilityObserver?.disconnect();
-            this._spotlightVisibilityObserver = null;
+            this._releaseSpotlightLayout();
             const stage = canvas.closest('.spectator-spotlight-stage') || canvas.parentElement;
             const panel = canvas.closest('.main-board-panel');
             const card = document.getElementById('online-player-card');
             layout = {
-                canvas, stage, panel, card, dirty: true,
+                canvas, stage, panel, card, dirty: true, originalWidth: card?.style.width || '',
             };
             this._spotlightLayout = layout;
             if (typeof ResizeObserver !== 'undefined') {
@@ -1298,7 +1304,10 @@ export class OpponentWatchManager {
         // the frame. +40 ≈ the host/peer board↔frame margin; clamped so it never exceeds the column.
         if (card) {
             const cardW = `${Math.min(w + 40 + garbageCol, fullW)}px`;
-            if (card.style.width !== cardW) card.style.width = cardW;
+            if (card.style.width !== cardW) {
+                card.style.width = cardW;
+                layout.appliedWidth = cardW;
+            }
         }
     }
 
@@ -2397,11 +2406,7 @@ export class OpponentWatchManager {
             this.resizeObserver.disconnect();
             this.resizeObserver = null;
         }
-        this._spotlightResizeObserver?.disconnect();
-        this._spotlightResizeObserver = null;
-        this._spotlightVisibilityObserver?.disconnect();
-        this._spotlightVisibilityObserver = null;
-        this._spotlightLayout = null;
+        this._releaseSpotlightLayout();
 
         this._boardEffects.forEach((fx) => { try { fx.destroy(); } catch (e) { /* noop */ } });
         this._boardEffects.clear();
