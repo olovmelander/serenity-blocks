@@ -463,3 +463,72 @@ wrong holes still trigger exact recovery.
 Current `bash linkwire.sh df burstend 4`, `bash wire.sh lagwire priorDrop 0`
 and `race26` running in scratch. No pending source changes. Next reproduce
 avoidable command latency just before gravity locks with the real loop.
+
+**13:57** Verified `9a613ad`, `a0c7a1b`, `be13d27` and `0861fe8`
+(last code). Three P1 input and attack corrections. Index clean after
+each verified commit. All new network results are independent production
+loops with simulated transport in one process.
+
+- `a0c7a1b` in `ffa-input-batching` and `ffa-p2p-game-state`. Waiting
+  for the frame cost a move at seed 1 level 7, offset 128 ms, 96 ms P1
+  delay. Host locked the O at 4 instead of 3, ACK 2. At 144 ms the
+  commands are truly late. Queue one microtask per synchronous burst
+  in an active variable-clock loop. Check the original producer, first
+  command, transport, host, round, match, migration and recovery before
+  sending. No retargeting. The scratch ungated version broke two synthetic
+  recovery cases. Mirroring packets added ~4 MB and thousands of duplicates
+  per nine games, discarded.
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{ffa-input-batching,online-session-placement,online-session-round-recovery,online-session-attack-parity,*resync*barrier*,*ffa*fixed*,*online*input*,match-compatibility}.test.js`
+  216/216 including 20 new cases. Scoped lint only 12 existing warnings,
+  fitness and typecheck clean. Broad 2,300/2,300.
+- `bash edge/run.sh edgeA priorDrop 3 && bash edge/run.sh edgeC prompt 3 && node edge/report.cjs edgeA edgeC`
+  198 paired runs near gravity lock. Offsets 112–144 ms step 1, delays
+  84/92/96/100/108/112. One ordered batch in every case. Median simulated
+  input to send 8 → 0 ms, range 1–16 → 0. Intended moves 31 → 66, zero
+  reversals. ACK 2, no move or second drop on Z. Independent six-seed
+  exploratory trial in `transit-review/README.md`, 54 games per version,
+  drops stale in transit 694/32,447 → 610/32,721. Total stale commands
+  4,038 → 4,046, freeze time 380,240 → 395,072 player-ms (+3.9%).
+  Production candidate `bash moves.sh moves28 prompt 3 && node movestats.cjs moves21 moves28`
+  stale 746 → 579, including 139 → 91 drops that were current at send.
+- `be13d27` and `0861fe8` in `ffa/attack-request` and
+  `ffa/resync-input-barrier-adapter`. Level 7 seed 1630, four O drops
+  208 ms apart. A stale move at the side gap reported two lines without
+  a host clear (96/164/260 ms, three failed before). After the next spawn
+  require the host's recorded clear at that stamp. In the reverse direction
+  260/344 ms missed the host's perfect double. Two failures reproduced
+  with the attack pending through t=13,560 ms even after successful repair.
+  Associate the host's pending records with the fenced transfer. Only a
+  successful final ACK on the original barrier may spend remaining records,
+  reusing migration's attack reconstruction. Skip ambiguous legacy reports.
+  Verify holes, ordering, duplicates, live claims, identity, death and
+  retirement. No change to wire data or the attack authority flag.
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{ffa*attack*,*attack*request*,*attack*parity*,*garbage*recovery*,online-session-*migration*,online-session-*rematch*,online-session-*round*,online-session-*placement*,*ffa*respawn*,match-compatibility}.test.js`
+  243/243, broad 2,308/2,308 for the first fix. The new polling loop
+  initially failed lint. Replaced with exact observed times 1,344 and
+  1,504 ms. Both focused files 45/45 then 57/57 including final ACK
+  replay, expanded suite adding `tests/unit/{ffa*resync*,*clock-warp*,*barrier*,*host-migration*,*succession*}.test.js`
+  435/435, scoped lint, fitness and typecheck passed.
+- Scratch `race26`, `race27` (before two additional early flush guards)
+  and `race29` passed 17 shifts, 20 partition cases, 84 v2 elections and
+  17 other regressions each. `BRIEF=1 node pairs.cjs da de df` 144 games
+  per build, all 720 views agree. Total freezes 1,248,496 → 942,896 →
+  958,176 player-ms. `df` is `387ed45`, +1.62% vs `de`, −23.25% vs start.
+- Run `node aggregate.cjs NAME` once per directory (only its first name
+  is read), `node wires.cjs burstwire lagwire fastwire`. After
+  `bash wire.sh fastwire prompt 1`, 42 games and 186/186 results each.
+  Burst → two drops → early dispatch freeze counts 320 → 327 → 295,
+  times 158,896 → 162,848 → 149,408 player-ms, p95 1,008 → 992 → 1,120,
+  max 1,504 → 1,504 → 1,840. Chunk bytes 20,500,038 → 21,148,858 →
+  18,942,979. The tail got worse despite lower total time.
+- `bash edge/receipts.sh receiptsA prompt 4 && bash edge/receipts.sh receiptsB settled 3 && node edge/receipts.cjs receiptsA receiptsB`.
+  Passive matching by round, seat, life and placement. Both 42 games
+  agree on 186/186 results. After-spawn reports accepted without a matching
+  clear 70 → 0 (21 affecting 36 calculated rows before cuts). Freeze
+  149,408 → 139,184 player-ms (−6.84%). Still 10 reports unmatched on
+  the current placement, three with different calculated garbage during
+  physics. Adaptive play diverges. No general latency or tail claim.
+
+Running `race30`, broad suite on `reverseAck`, `bash linkwire.sh dg settled 1`
+and `bash edge/proof.sh proofC reverseAck 3`. Next check the remaining
+overlap cases against actual resolution. No pending source work.
