@@ -72,14 +72,15 @@ function mixCellValue(hash, value) {
 function hiddenCellSignature(grid, blind) {
     if (!Array.isArray(grid)) return '';
     const hidden = hiddenIndexSet(blind);
-    let count = 0;
-    let sum = 0;
-    grid.forEach((row, y) => row?.forEach?.((cell, x) => {
-        if (!isHiddenCell(cell, y * 10 + x, hidden)) return;
-        count += 1;
-        sum += y * 10 + x;
-    }));
-    return count ? `${count}:${sum}` : '';
+    let signature = '';
+    grid.forEach((row, y) => {
+        let mask = 0;
+        row?.forEach?.((cell, x) => {
+            if (isHiddenCell(cell, y * 10 + x, hidden)) mask |= 1 << x;
+        });
+        if (mask) signature += `${y}:${mask},`;
+    });
+    return signature;
 }
 
 /** A cleared wave's rows hold ~130–160 ms (physics LINE_CLEAR_HOLD_MS); the clean canvas lands as they go. */

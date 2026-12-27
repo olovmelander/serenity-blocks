@@ -129,6 +129,27 @@ describe('online boards follow the active room and authority', () => {
         });
     }
 
+    it('uses the sampled clear and blind cells on the first paint and subsequent draws', () => {
+        const mode = stage();
+        const watch = mode.opponentWatchManager;
+        const blind = { cells: [[10, 4]] };
+        const frame = {
+            steamId: 'B', currentPiece: null, grid: [[1]], blind,
+        };
+        mode._handleStateUpdate({ players: [frame] });
+        const [metadata] = watch.updateFromState.mock.calls[0];
+        expect(metadata[0]).not.toHaveProperty('blind');
+        const live = seat('B', 5);
+        live.gameState.blind = { cells: [] };
+        mode._processRenderFrame({ players: [seat('A'), live] });
+        const expected = { currentPiece: null, grid: [[1]], blind };
+        const [roster] = watch.setPlayers.mock.calls[0];
+        expect(roster.find((p) => p.id === 'B')).toMatchObject(expected);
+        mode._processRenderFrame({ players: [seat('A'), live] });
+        const [boards] = watch.updateFromState.mock.calls.at(-1);
+        expect(boards[0]).toMatchObject(expected);
+    });
+
     it('draws live opponent boards after promotion even with an older snapshot buffered', () => {
         const mode = stage();
         mode._handleStateUpdate({ players: [{ steamId: 'B', currentPiece: { x: 1 }, grid: [[1]] }] });

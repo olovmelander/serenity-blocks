@@ -247,6 +247,27 @@ describe('opponent watcher animation quality', () => {
         expect(fx.triggerPerfectClear).toHaveBeenCalledWith(0, '#ffffff', 200);
     });
 
+    it('repaints when different hidden cells have the same count and index sum', () => {
+        const watcher = makeWatcher();
+        const grid = makeGrid();
+        grid[21].fill({ type: 'I', id: 2 }, 0, 4);
+        const player = { id: 'P2', grid, blind: { cells: [[210, 2], [213, 2]] } };
+        Object.assign(watcher, {
+            allPlayers: [player],
+            watchedPlayers: ['P2'],
+            playerBoards: new Map([['P2', { ctx: {} }]]),
+            _opponentDirtyCheck: true,
+            _renderSigs: new Map(),
+            _renderMiniBoard: vi.fn(),
+        });
+        watcher._animate();
+        player.blind.cells = [[211, 2], [212, 2]];
+        watcher._animate();
+        player.blind.cells = [[211, 1], [212, 1]];
+        watcher._animate();
+        expect(watcher._renderMiniBoard).toHaveBeenCalledTimes(2);
+    });
+
     it('repaints each consecutive O lock once even if the new O has the same position', () => {
         const watcher = makeWatcher();
         const grid = makeGrid();

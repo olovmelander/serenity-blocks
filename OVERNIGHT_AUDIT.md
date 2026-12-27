@@ -662,3 +662,13 @@ causing a hang. Bound the search to board height plus entry space. Capped
 y=4 in 20 probes (previously exceeded 1,000). Three red regressions now
 pass within `taskset -c 0,1 npx vitest run tests/unit/{*opponent*,*watch*,*spectat*,*ghost*}.test.js --maxWorkers=2` (106/106), lint flat. Next verify
 the opponent clear and blind-cell frame, then test the Phaser fix.
+
+**02:26** Verified `641cbe3`. P1 opponent clears and blind-cell placement.
+Respect an interpolated null piece and its hidden cells, including the
+first draw of a revised roster. Metadata no longer writes a newer mask.
+Distinguish hidden positions exactly by row and bit instead of count and
+sum. The same repro.mjs at 33 ms snapshot spacing / 90 ms playback now
+draws null and the correct two hidden cells rather than the next I piece.
+[210,213]→[211,212] produces 2 paints instead of 1. Two red cases now pass
+in the 43-file render set (442), 34 targeted rerun, lint flat on errors.
+Next tackle P0 context loss on repeated Local starts and partition recovery.

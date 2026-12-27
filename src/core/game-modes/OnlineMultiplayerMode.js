@@ -1647,22 +1647,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         // Update opponent boards
         if (this.opponentWatchManager) {
-            // This is the fallback update for low-rate updates (30Hz)
-            // Real smoothness comes from _handleRenderFrame using interpolation
-
-            // We can skip this update if we are running the render loop,
-            // but keeping it ensures we don't miss updates if render loop pauses.
-            // However, to prevent jitter/fighting, we might relying purely on _handleRenderFrame?
-            // Actually, let's let _handleRenderFrame handle visual updates.
-            // But we need to update stats/metadata here?
-
             // Metadata only: _processRenderFrame draws the board and falling piece from
             // one interpolated moment. A raw piece here snapped it every ~33ms; a raw
             // grid, newer than the interpolated one, flicked each board between two
             // states on every lock and could show a locked piece twice.
             const opponents = normalizedPlayers
                 .filter((p) => p.id !== this.steamNetworking.steamId)
-                .map(({ currentPiece, grid, ...meta }) => meta);
+                .map(({
+                    currentPiece, grid, blind, ...meta
+                }) => meta);
             this.opponentWatchManager.updateFromState(opponents, { garbage: false });
         }
 
@@ -1914,7 +1907,10 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 // Apply interpolation if available
                 const interpolated = !isHost && this.snapshotInterpolator.getInterpolatedState(p.steamId, renderTime);
                 if (interpolated) {
-                    slot.currentPiece = interpolated.currentPiece || slot.currentPiece;
+                    // A clear has an explicit null piece. Mixing the next spawn
+                    // or its blind mask into that sample shows the wrong cells.
+                    slot.currentPiece = interpolated.currentPiece;
+                    slot.blind = interpolated.blind;
                     slot.grid = interpolated.grid || interpolated.gameState?.boardGrid || slot.grid;
                 }
 
@@ -1948,9 +1944,14 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             // Set players on opponentWatchManager, ensuring it gets all players (including local for metadata)
             // Note: setPlayers is only called when players join/leave, so map() here is acceptable
             const watchPlayers = [];
+            let opponentIdx = 0;
             for (let i = 0; i < playerCount; i++) {
                 const p = players[i];
                 if (!p) continue;
+                // setPlayers paints immediately. Give it the same sample the
+                // frame just sent to updateFromState, including a null piece.
+                const slot = p.steamId !== localId && opponentIdx < this._activeOpponentCount
+                    ? this._opponentSlots[opponentIdx++] : null;
                 watchPlayers.push({
                     id: p.steamId,
                     name: p.name,
@@ -1958,8 +1959,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                     isAlive: p.isAlive !== false,
                     awaitingSpawn: p.awaitingSpawn === true,
                     isDisconnected: p.isDisconnected,
-                    grid: p.gameState?.boardGrid || p.gameState?.grid,
-                    currentPiece: p.gameState?.currentPiece,
+                    grid: slot ? slot.grid : p.gameState?.boardGrid || p.gameState?.grid,
+                    currentPiece: slot ? slot.currentPiece : p.gameState?.currentPiece,
+                    blind: slot ? slot.blind : p.gameState?.blind,
                     nextPieces: p.nextPieces || p.gameState?.nextPieces,
                     garbageQueue: p.garbageQueue,
                     garbagePending: p.garbageQueue?.getTotalLines?.() || 0,
