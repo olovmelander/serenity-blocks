@@ -158,6 +158,116 @@ describe('music playback readiness without waiting for fade completion', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    function stallPlayback(manager) {
+        const held = deferred();
+        manager.trackFadeOutMs = 0;
+        manager.trackFadeInMs = 0;
+        const element = manager.audioElement;
+        element.play.mockImplementationOnce(() => {
+            // Browsers can clear paused before play() actually resolves.
+            element.paused = false;
+            return held.promise;
+        });
+        return held;
+    }
+
+    it('starts a new track without waiting for an obsolete play request to settle', async () => {
+        const manager = createManager();
+        const held = stallPlayback(manager);
+        manager.musicTrack = 'BloodMoon';
+        const first = manager.startBackgroundMusic();
+        await flushMicrotasks();
+        const ready = vi.fn();
+        const waiting = manager.ensureTrackPlaybackSynced().then(ready);
+        expect(manager.audioElement.play).toHaveBeenCalledOnce();
+        manager.musicTrack = 'Aurora';
+        const latest = manager.startBackgroundMusic();
+        await flushMicrotasks();
+        expect(ready).toHaveBeenCalledOnce();
+        expect(manager.isTrackActuallyPlaying('Aurora')).toBe(true);
+        held.reject(new Error('Old media failed after the switch'));
+        await Promise.all([first, waiting, latest]);
+        expect(manager.isTrackActuallyPlaying('Aurora')).toBe(true);
+        expect(window.dispatchEvent).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    const interrupts = ['stopBackgroundMusic', 'cleanup', 'toggleMute', 'pauseAudioElement'];
+    it.each(interrupts)('interrupts a stalled play request immediately on %s', async (action) => {
+        const manager = createManager();
+        const held = stallPlayback(manager);
+        const element = manager.audioElement;
+        manager.musicTrack = 'BloodMoon';
+        const done = vi.fn();
+        const switching = manager.startBackgroundMusic().then(done);
+        await flushMicrotasks();
+        expect(element.paused).toBe(false);
+        const stopping = manager[action](false);
+        await flushMicrotasks();
+        expect(done).toHaveBeenCalledOnce();
+        expect(element.paused).toBe(true);
+        expect(manager.pendingTrackKey).toBeNull();
+        expect(manager.playPromise).toBeNull();
+        held.resolve();
+        await Promise.all([switching, stopping]);
+        expect(element.paused).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('keeps an explicit pause in force through a pending selection fade', async () => {
+        const manager = createManager();
+        manager.musicTrack = 'BloodMoon';
+        const switching = manager.startBackgroundMusic();
+        await flushMicrotasks();
+        await manager.pauseAudioElement(false);
+        await vi.advanceTimersByTimeAsync(5000);
+        await switching;
+        expect(manager.audioElement.paused).toBe(true);
+        expect(manager.audioElement.play).not.toHaveBeenCalled();
+        expect(manager.pendingTrackKey).toBeNull();
+        manager.trackFadeInMs = 0;
+        expect(await manager.resumeBackgroundMusic()).toBe(true);
+        expect(manager.getActualTrackKey()).toBe('BloodMoon');
+    });
+
+    it('bounds a stalled mode start, reports once and allows a later retry', async () => {
+        const manager = createManager();
+        const held = stallPlayback(manager);
+        const report = vi.spyOn(manager, 'emitMusicPlaybackError').mockImplementation(() => {});
+        manager.musicTrack = 'BloodMoon';
+        const switching = manager.startBackgroundMusic();
+        await flushMicrotasks();
+        const ready = vi.fn();
+        const start = manager.ensureTrackPlaybackSynced({ reason: 'mode-start', force: true }).then(ready);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(ready).toHaveBeenCalledOnce();
+        expect(manager.audioElement.paused).toBe(true);
+        expect(manager.audioElement.play).toHaveBeenCalledOnce();
+        expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            reason: 'playback-timeout', trackKey: 'BloodMoon',
+        }));
+        await manager.startBackgroundMusic();
+        held.resolve();
+        await Promise.all([switching, start]);
+        expect(manager.isTrackActuallyPlaying('BloodMoon')).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('settles a stalled resume as false when stopped', async () => {
+        const manager = createManager();
+        const held = stallPlayback(manager);
+        const done = vi.fn();
+        const resumed = manager.resumeBackgroundMusic().then(done);
+        await flushMicrotasks();
+        manager.stopBackgroundMusic();
+        await flushMicrotasks();
+        expect(done).toHaveBeenCalledExactlyOnceWith(false);
+        held.resolve();
+        await resumed;
+        expect(manager.isMusicPlaying()).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('settles failed playback and retains the existing recovery and error reporting path', async () => {
         const manager = createManager();
         manager.musicTrack = 'BloodMoon';

@@ -2113,3 +2113,21 @@ inputs in 181 recoveries, 284 turns and moves replayed, no drops,
 order or fence errors. Different actions change subsequent game
 states. Next freeze v26, run the full suite, and check a stalled
 audio start and timeout recovery across clock changes.
+
+**06:51** Verified `5feb94c`. Frozen v26 started at 06:48,
+`(cd ../scratch/v26 && VITE_CACHE_DIR=/workspace/scratch/cache-v26-test taskset -c 2,3 npm test -- --maxWorkers=2)` and `(cd ../scratch/soak26 && ./red.sh && ./replay.sh)` running.
+P0 stuck mode startup. `taskset -c 0 node ../scratch/audio-review/stuck.mjs "$PWD"`
+with silent stub media held play indefinitely. Stop stayed unpaused,
+selection stuck, modeStarted count 0 until the old promise settled.
+Interrupt pending play immediately on replacement or teardown.
+After 5 s without playback invalidate the request, notify once and
+allow a later retry. Actual playback failures retain the normal
+fallback. New selection now active and one modeStarted within the
+150 ms probe, stop immediate, no resurrection on late settlement.
+`node ../scratch/audio-review/pause.mjs "$PWD"` no longer restarts
+music after an explicit pause during fade. Seven new red tests green
+plus fade coverage. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/sound-manager-playback-readiness.test.js tests/unit/sound-manager-{performance-lifecycle,failed-load-retry,music-collection,device-change}.test.js` 63 passed.
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/{sound*,music*,*audio*,*music*,*mode-manager*,serenity-hub*,odyssey-chapter-music-follow,odyssey-music-context}.test.js` 302 passed. Scoped lint unchanged. Actual
+media devices unverified. Next handle the confirmed Survivor KO
+when a delayed hard drop crosses the host's automatic lock. Also
+revisit immediate A→B→A selection during a fade.

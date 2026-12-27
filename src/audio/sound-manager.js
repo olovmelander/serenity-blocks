@@ -25,6 +25,7 @@ const LAUNCH_SOUND_RATE = 24000;
 const NOISE_CACHE_BYTES = 4 * 1024 * 1024;
 const ONE_SHOT_CACHE_BYTES = 16 * 1024 * 1024;
 const AUDIO_CACHE_ENTRIES = 16;
+const MUSIC_PLAY_TIMEOUT_MS = 5000;
 
 function audioBufferBytes(buffer) {
     return buffer.length * buffer.numberOfChannels * Float32Array.BYTES_PER_ELEMENT;
@@ -56,7 +57,8 @@ export class SoundManager {
         this.volumeListeners = new Set();
         this.currentTrackId = null;
         this.audioElement = null; // HTML5 Audio element for MP3 playback
-        this.playPromise = null; // Track pending play promise to avoid AbortError
+        this.playPromise = null;
+        this.cancelPendingPlay = null;
         this.trackNames = [];
         this.songsData = [];
         this.pendingTrackInitialization = null;
@@ -979,10 +981,11 @@ export class SoundManager {
             // Once Web Audio owns the element, the analyser chain is its only way to the
             // speakers, and an audio device change while paused tore it down (AUDIO-01).
             if (this.audioContext) this.ensureAudioAnalysisReady({ force: true });
-            const playback = this.audioElement.play();
-            this.playPromise = playback;
-            try { await playback; } finally {
-                if (this.playPromise === playback) this.playPromise = null;
+            try {
+                await this.playMusicElement(this.musicTrack);
+            } catch (error) {
+                if (error?.name === 'AbortError') return false;
+                throw error;
             }
             if (requestToken !== this.trackRequestToken || !this.isTrackPlayable(this.musicTrack)) return false;
         }
@@ -1238,7 +1241,7 @@ export class SoundManager {
             }
 
             this.assertTrackRequestIsCurrent(requestToken, trackKey);
-            await this.pauseAudioElement(true);
+            await this.pauseAudioElement(true, { switching: true });
             this.assertTrackRequestIsCurrent(requestToken, trackKey);
 
             if (isSourceSwitch) {
@@ -1262,10 +1265,7 @@ export class SoundManager {
                 this.scheduleDeferredAudioAnalysis();
             }
 
-            this.playPromise = this.audioElement.play();
-            if (this.playPromise !== undefined) {
-                await this.playPromise;
-            }
+            await this.playMusicElement(trackKey);
 
             this.assertTrackRequestIsCurrent(requestToken, trackKey);
 
@@ -1912,23 +1912,52 @@ export class SoundManager {
         });
     }
 
-    async pauseAudioElement(resetPosition = true) {
-        if (!this.audioElement) return;
+    // A media element can stay pending indefinitely (including with paused=false).
+    // Release the serialized switch and every readiness waiter on cancellation.
+    playMusicElement(trackKey) {
+        if (this.playPromise) return this.playPromise;
+        const element = this.audioElement;
+        const playback = element.play();
+        if (!playback) return undefined;
 
-        if (this.playPromise) {
-            try {
-                await this.playPromise;
-            } catch {
-                // Ignore aborted play() during rapid switches.
-            } finally {
+        let timer;
+        const interrupted = new Promise((resolve, reject) => {
+            this.cancelPendingPlay = () => {
+                clearTimeout(timer);
+                this.cancelPendingPlay = null;
+                this.playPromise = null;
+                reject(this.createSupersededRequestError());
+                element.pause();
+            };
+            timer = setTimeout(() => {
+                // Invalidate the token so a mode waiting for this same track
+                // cannot immediately start a second unresponsive attempt.
+                this.invalidatePendingMusicRequest();
+                this.emitMusicPlaybackError({
+                    reason: 'playback-timeout',
+                    trackKey,
+                    requestedSrc: element.src,
+                    message: 'Music playback did not start in time',
+                });
+            }, MUSIC_PLAY_TIMEOUT_MS);
+        });
+        const pending = Promise.race([playback, interrupted]).finally(() => {
+            clearTimeout(timer);
+            if (this.playPromise === pending) {
+                this.cancelPendingPlay = null;
                 this.playPromise = null;
             }
-        }
+        });
+        this.playPromise = pending;
+        return pending;
+    }
 
-        this.audioElement.pause();
-        if (resetPosition) {
-            this.audioElement.currentTime = 0;
-        }
+    pauseAudioElement(resetPosition = true, { switching = false } = {}) {
+        if (!switching) this.invalidatePendingMusicRequest();
+        if (!this.audioElement) return;
+        if (!this.audioElement.paused) this.audioElement.pause();
+        if (resetPosition) this.audioElement.currentTime = 0;
+        if (!switching) this.setAudioElementVolume(this.getMusicVolume());
     }
 
     // ==================== Music Playback ====================
@@ -1985,6 +2014,7 @@ export class SoundManager {
 
         this.pendingTrackKey = requestedTrackKey;
         const requestToken = ++this.trackRequestToken;
+        this.cancelPendingPlay?.();
         this.pendingTrackPlayback?.resolve(false);
         const playback = { requestToken, resolve: null, promise: null };
         playback.promise = new Promise((resolve) => { playback.resolve = resolve; });
@@ -2046,7 +2076,6 @@ export class SoundManager {
                     if (this.pendingTrackPlayback === playback) this.pendingTrackPlayback = null;
                     if (requestToken === this.trackRequestToken) {
                         this.pendingTrackKey = null;
-                        this.playPromise = null;
                         if (this.audioElement) this.audioElement.muted = this.isMuted;
                     }
                     // A presentation restore or user volume change can replace a
@@ -2066,34 +2095,15 @@ export class SoundManager {
      */
     stopBackgroundMusic() {
         this.currentTrackId = null;
-        this.invalidatePendingMusicRequest();
-
         if (this.musicInterval) {
             clearInterval(this.musicInterval);
             this.musicInterval = null;
         }
-
-        if (this.audioElement) {
-            const { audioElement } = this;
-            const requestToken = this.trackRequestToken;
-            // A late play() completion cannot pause a replacement context's source.
-            const doPause = () => {
-                if (this.audioElement !== audioElement || requestToken !== this.trackRequestToken) return;
-                audioElement.pause();
-                audioElement.currentTime = 0;
-                this.setAudioElementVolume(this.getMusicVolume());
-            };
-
-            if (this.playPromise) {
-                this.playPromise.then(doPause).catch(doPause);
-                this.playPromise = null;
-            } else {
-                doPause();
-            }
-        }
+        this.pauseAudioElement();
     }
 
     invalidatePendingMusicRequest() {
+        this.cancelPendingPlay?.();
         this.pendingTrackKey = null;
         this.trackRequestToken += 1;
         this.pendingTrackPlayback?.resolve(false);
