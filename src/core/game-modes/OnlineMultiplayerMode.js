@@ -2127,7 +2127,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      */
     _updateGarbageMeter(queueOrAmount) {
         // PERF: Initialize garbage meter element cache on first call
-        if (!this._garbageElements) {
+        if (!this._garbageElements || this._garbageElements.bar?.isConnected === false) {
             const bar = document.getElementById('online-garbage-bar');
             this._garbageElements = {
                 bar,
@@ -2135,37 +2135,50 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 segments: bar?.querySelector('.garbage-segments'),
                 value: document.getElementById('online-garbage-value'),
             };
-            this._lastGarbageAmount = -1;
-            this._lastGarbageQueueSignature = '';
         }
 
         const isQueue = queueOrAmount && typeof queueOrAmount.getTotalLines === 'function';
         const amount = isQueue ? queueOrAmount.getTotalLines() : Number(queueOrAmount || 0);
 
-        // PERF: Skip DOM updates if amount hasn't changed
-        if (amount === this._lastGarbageAmount) {
-            // Still need to check queue signature for segment rendering
-            if (isQueue) {
-                const signature = queueOrAmount.entries?.map((e) => `${e.type}:${e.lines}`).join('|') || '';
-                if (signature === this._lastGarbageQueueSignature) return;
-                this._lastGarbageQueueSignature = signature;
-            } else {
-                return;
-            }
-        }
-        this._lastGarbageAmount = amount;
-
+        const shown = this._garbageElements;
         const {
             bar, fill, segments, value: valueEl,
-        } = this._garbageElements;
+        } = shown;
+
+        // One line can replace another without changing the total. Compare
+        // the same ordered inputs that define a segment, including roster
+        // colors. Retain only scalar values, never the mutable queue entries.
+        const amountChanged = amount !== shown.amount;
+        if (segments && (isQueue || amountChanged)) {
+            shown.inputs ??= [];
+            const { inputs } = shown;
+            let index = 0;
+            let changed = amountChanged;
+            if (isQueue && amount > 0) {
+                for (const entry of queueOrAmount.entries) {
+                    if (entry.type !== 'line') continue;
+                    const { attackerId } = entry;
+                    const color = entry.color || this._getPlayerColor(attackerId);
+                    if (attackerId !== inputs[index] || color !== inputs[index + 1]) {
+                        inputs[index] = attackerId;
+                        inputs[index + 1] = color;
+                        changed = true;
+                    }
+                    index += 2;
+                }
+            }
+            if (index !== inputs.length) {
+                inputs.length = index;
+                changed = true;
+            }
+            if (changed) this._renderGarbageSegments(segments, isQueue ? queueOrAmount : null, amount);
+        }
+        if (!amountChanged) return;
+        shown.amount = amount;
 
         if (fill) {
             const percentage = Math.min(100, (amount / 20) * 100);
             fill.style.height = `${percentage}%`;
-        }
-
-        if (segments) {
-            this._renderGarbageSegments(segments, isQueue ? queueOrAmount : null, amount);
         }
 
         if (bar) {
@@ -2564,6 +2577,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // below, so no queued frame calls _processRenderFrame on a torn-down manager.
         this._stopSpectatorRenderLoop();
         this._resetRenderFrames();
+        this._garbageElements = null;
         this.playerColors.clear();
 
         // Destroy Phaser game

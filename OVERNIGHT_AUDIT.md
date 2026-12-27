@@ -996,3 +996,17 @@ encoding. First 03:31 command 4 red before, combined 03:31 command
 1,143 green now, clean new-file and unchanged scoped lint, npm run
 typecheck and npm run check:boundaries passed (2,657 modules, 10,053
 dependencies). Next local versus remote meter colors at equal totals.
+
+**03:35** Verified `5c1ca20` again after environment restart at
+03:33:44. Branch, journal, installations, scratch and Git worktrees
+survived clean. No running local servers persisted. Deadline unchanged.
+P1 meter. `taskset -c 2 node --single-threaded ../scratch/frame-review/meter.mjs`
+reproduced the local meter staying red for 120 paints after a blue row
+replaced it. The opponent view was correct. The old cache skipped the
+first signature, then ignored identity and color. Compare ordered
+attacker and resolved color scalars on every queue, update number and
+classes only on total changes and release references on exit. Reorder,
+palette change and replacement correct. Two identical paints rebuilt
+twice → once. `npx vitest run tests/unit/online-garbage-event-bridge.test.js tests/unit/opponent-watch-hud-performance.test.js tests/unit/online-mp-render-frame-sync.test.js --maxWorkers=2` 1 red → 38 green.
+`taskset -c 0,1 npx vitest run tests/unit/online- tests/unit/opponent- tests/unit/ffa- tests/unit/garbage- tests/unit/*garbage* tests/unit/match-compatibility tests/unit/spectat tests/unit/versus- --maxWorkers=2` 1,055 green. Scoped lint 7 existing errors,
+warnings 6→5 after fixing a new chained assignment. Next revival race.

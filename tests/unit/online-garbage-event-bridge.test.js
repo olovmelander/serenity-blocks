@@ -43,6 +43,62 @@ function readNode(steamId, players, deliver) {
     }
 }
 
+describe('local garbage meter', () => {
+    it('tracks row order, attacker boundaries and fallback colors across equal totals', () => {
+        const mode = new OnlineMultiplayerMode({});
+        const container = {
+            children: [],
+            set innerHTML(value) { this.children.length = 0; },
+            appendChild(child) { this.children.push(child); },
+        };
+        mode._garbageElements = { segments: container };
+        const queue = new GarbageQueue();
+        const red = { type: 'line', attackerId: 'A', color: '#f00' };
+        const blue = { type: 'line', attackerId: 'B', color: '#00f' };
+        queue.entries = [red, { type: 'blind' }, blue];
+        const render = vi.spyOn(mode, '_renderGarbageSegments');
+        vi.stubGlobal('document', { createElement: () => ({ style: {} }) });
+        const colors = () => container.children.map((child) => child.style.background);
+        const paint = () => mode._updateGarbageMeter(queue);
+        try {
+            paint();
+            queue.entries = queue.entries.map((entry) => ({ ...entry }));
+            paint();
+            expect(render).toHaveBeenCalledOnce();
+            expect(colors()).toEqual(['#f00', '#00f']);
+            queue.entries.reverse();
+            paint();
+            expect(colors()).toEqual(['#00f', '#f00']);
+
+            queue.entries[0].color = null;
+            mode.playerColors.set('B', '#0f0');
+            paint();
+            expect(colors()).toEqual(['#0f0', '#f00']);
+            mode.playerColors.set('B', '#f00');
+            paint();
+            expect(colors()).toEqual(['#f00', '#f00']);
+            mode.playerColors.set('A', '#f00');
+            queue.entries[0].attackerId = 'A';
+            paint();
+            expect(colors()).toEqual(['#f00']);
+            expect(container.children[0].style.height).toBe('10%');
+
+            mode._updateGarbageMeter(1);
+            expect(colors()).toEqual([]);
+            queue.entries = [blue];
+            paint();
+            expect(colors()).toEqual(['#00f']);
+            for (let i = 0; i < 120; i += 1) paint();
+            expect(render).toHaveBeenCalledTimes(7);
+            queue.entries[0].color = 'inherit';
+            paint();
+            expect(colors()).toEqual(['#808080']);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+});
+
 describe('outgoing garbage feedback', () => {
     it('delivers one battle-log entry per attack everywhere and marks only the local sender', () => {
         const players = new Map([['host', '#33f'], ['peer', '#f33']].map(([id, color]) => [
