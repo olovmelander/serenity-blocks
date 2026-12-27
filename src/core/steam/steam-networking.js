@@ -659,7 +659,8 @@ export class SteamNetworking {
     }
 
     _sendEnvelope(targetSteamId, messageType, envelope, options = {}) {
-        const nowMs = Date.now();
+        // Reliable queue deadlines span sends, including wall-clock corrections.
+        const nowMs = sessionTimeMs();
         const impairmentPlan = this.networkImpairment.planDelivery({
             channel: options.channel ?? 0,
             delivery: options.delivery ?? 'reliable',
