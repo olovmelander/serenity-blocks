@@ -85,3 +85,41 @@ e5c7061. Task branch only. The checkout remains free of unrelated edits.
   control was copied before code edits. A sparse archive command attempting
   to fetch unavailable objects was stopped. Removed only four old scratch
   dist outputs from my previous builds to make space. No checkout cleanup.
+
+**00:08, 28 December.** Previous log 42e8c3a. Last verified code 6c7ed98.
+
+- P1 renderer recovery 80700c3. Shared WebGL context loss destroyed
+  particle recipes, reused invalid buffers and restarted unrelated Three
+  scenes. In renderer.js and base-theme.js retire handles on loss, retain
+  CPU state, restore only the owning layer and honor concurrent device loss.
+  Four regressions in shared-renderer-restore.test.js. Two early fixture
+  errors corrected before the red/green check. In Bash run Vitest as above
+  with `tests/unit/{shared-renderer-restore,base-theme*,theme-*,forest*,wolfhour*,gpu-*,webgl-*,performance-render-counter,wait-for-theme*,startup*}.test.js`.
+  2,369/2,369 in 96 files. Typecheck and architecture passed. No additional
+  lint findings. Scratch `node "$d/theme_start/shared.mjs"` exercised both
+  orders of device and canvas loss. Real browser test from each source root
+  `CPUS=4 PORT=5197 CACHEID=check bash "$d/shared.sh" tag "$d/shared.cjs"`.
+  Chromium ANGLE SwiftShader, frozen Wolfhour particles and one quad,
+  720×405. Baseline blank after first loss, error 1282, zero draws and two
+  scene starts. Candidate one start, six particle systems and seven draws,
+  identical pixels and zero GL errors across three restores. Captures inspected.
+- P1 browser cleanup 6c7ed98. Cancelling by flag alone left a 16 ms P2P
+  interval reading in the menu. A subsequent Steam invite saw the cached
+  mode ID and skipped activation. Reuse normal exit in OnlineMultiplayerMode,
+  and in steam-invite-manager check actual activation and notice outcome.
+  Four initially failing cases. Used the real constructor for initial
+  isRunning after the incomplete fixture returned undefined. 125/125 via
+  `tests/unit/{online-networking-init,online-match-stage-sessions,steam-invite*,online-session-exit,game-mode-manager*,online-play-notice*,lobby-type}.test.js`.
+  No additional lint diagnostics. Architecture passed. Scratch
+  `node "$d/theme_start/revisit.mjs"` confirmed no old poll and a new
+  invitation works in the simulated mode. Invite still joins before resume.
+- P1 match preparation still fails. Two Chromium processes through the menu,
+  Vulkan SwiftShader, independent renderers and bridged mock networking.
+  At 2980240, duo01 measured a 26,202 ms task. duo02 traced 54,789 ms in
+  the host's synchronous Phaser WebGL getContext. At 80700c3 duo807 blocked
+  for 76,326 ms in the same call. The responsive peer correctly times out
+  a silent host. No device or context loss or page errors in duo807. These
+  are failure samples, not a speed comparison. Next move the board context
+  creation before joining a timed lobby. Verify rematch and exit lifetimes,
+  test identical High effects and recheck delayed lobby metadata and invites.
+  Wire sweep early807 complete, eyes807 deciding-board checks in progress.
