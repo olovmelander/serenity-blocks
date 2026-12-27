@@ -1888,3 +1888,19 @@ recovery starts on `d897767` to 5,626 (5,618 completed). Independent
 offline review underway. The previous placement counters could drift
 past every matching record after respawn. Next check cancelled board
 loads and Phaser ready listeners.
+
+**06:12** Verified `25d5c2c`. Full suite frozen at `2fd67bb` ended
+with 32,196 passed, three skipped and only the previously identified
+Orb 4 failure, 1,061.81 s. Its original assertion passes on `6bee032`.
+P1. A delayed Phaser import, ready callback or earlier setup could
+mount a second board, orphan a promise or activate controls after
+leaving. Six red cases in `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-match-stage-sessions.test.js`. Tie setup to the room
+and round, share an in-flight load, release the ready listener on
+teardown, and recover to the menu if the active board fails to load.
+The first extraction violated the headless core boundary. Moved board
+creation and spectator markup into rendering/phaser/online-match-board.
+`taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/online- tests/unit/ffa-round- tests/unit/multiplayer- tests/unit/steam-networking tests/unit/steam-lobby tests/unit/{*phaser*,online*,*spectator*,*opponent*,match-results*,*multiplayer-event*,*game-mode-lifecycle*,*game-mode-manager*}.test.js` 1,048 passed incl. seven new cases. Five result
+UI replays passed. No lint increase. Boundaries pass at 2,662 modules.
+All architecture limits pass with the original thresholds. Next
+exercise the revised UI in independent Chromium pages and reproduce
+the extra recovery pauses around incoming garbage.

@@ -1,9 +1,8 @@
-import Phaser from 'phaser';
 import { BaseGameMode } from './BaseGameMode.js';
 import { BoardJuice } from '../../rendering/phaser/board-juice.js';
-import { phaserBoardRuntimeConfig } from '../../rendering/phaser/frame-rate-policy.js';
+import { createOnlineBoard, disposeOnlineBoard, showSpectatorBoard } from '../../rendering/phaser/online-match-board.js';
 import { ComboTracker, noteLockForCombo, announceCombo } from '../combo-tracker.js';
-import { GAME_MODES, COLS, ROWS } from '../constants.js';
+import { GAME_MODES } from '../constants.js';
 import { SteamNetworking } from '../steam/steam-networking.js';
 import steamService from '../steam/steam-service.js';
 import { FFAGameStateP2P } from '../multiplayer/ffa-p2p-game-state.js';
@@ -118,6 +117,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this.renderFrameUnsub = null;
         this.playerListRichPresenceUnsub = null;
         this._kickedUnsub = null; this._joinRejectedUnsub = null; this._handledSessionExit = null;
+        this._matchStage = null;
         this._uiSetupComplete = false;
         this.networkHandlersRegistered = false;
         this.lastPlayerSignature = '';
@@ -573,7 +573,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         if (!this.matchPreparingUnsub) {
             this.matchPreparingUnsub = onMultiplayerEvent(
                 MULTIPLAYER_EVENTS.MATCH_PREPARING,
-                () => this._setupMatchUI(),
+                (event) => {
+                    if (!event?.gameState || event.gameState === this.ffaGameState) this._setupMatchUI();
+                },
             );
             this.cleanupHandlers.push(this.matchPreparingUnsub);
             this.cleanupHandlers.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.RETURNED_TO_LOBBY, ({ gameState }) => {
@@ -585,7 +587,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         if (!this.matchStartedUnsub) {
             this.matchStartedUnsub = onMultiplayerEvent(
                 MULTIPLAYER_EVENTS.MATCH_STARTED,
-                () => this._activateMatch(),
+                (event) => {
+                    if (!event?.gameState || event.gameState === this.ffaGameState) this._activateMatch();
+                },
             );
             this.cleanupHandlers.push(this.matchStartedUnsub);
         }
@@ -615,29 +619,32 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this.showLobbyBrowser();
     }
 
-    /**
-     * Handle match start - Initialize game rendering
-     */
-    /**
-     * Set up match UI - called BEFORE countdown starts
-     * Shows boards, chat, scoreboard behind the countdown overlay
-     */
-    async _setupMatchUI() {
-        console.log('[OnlineMultiplayer] Setting up match UI...');
-        // The host can be a victory beat ahead of us after result redelivery.
-        // Retire the old stage before a late timer can take down its successor.
-        if (this.isInMatch || this._victoryBeatTimer || this._ownConnectionCheck) {
+    /** A countdown or live join owns its board and every continuation of its setup. */
+    _setupMatchUI() {
+        const previous = this._matchStage;
+        const game = this.ffaGameState;
+        const round = game?.roundGeneration;
+        if (previous && previous.game === game && previous.round === round
+            && !this._victoryBeatTimer && !this._ownConnectionCheck) return previous.ready;
+        if (previous || this.isInMatch || this._victoryBeatTimer || this._ownConnectionCheck) {
             this._cleanupGameRendering();
             this.isInMatch = false;
         }
+        const stage = { game, round };
+        this._matchStage = stage;
+        stage.ready = this._prepareMatchUI(stage).catch(async (error) => {
+            if (this._matchStage !== stage) return false;
+            console.error('[OnlineMultiplayer] Unable to prepare the match', error);
+            await handleOnlineSessionExit(this, { reason: 'board_unavailable' });
+            return false;
+        });
+        return stage.ready;
+    }
+
+    async _prepareMatchUI(stage) {
         this._clearResultsAutoAdvance();
         this.lastNextPieceIds = '';
         this.matchResultsModal?.hide();
-
-        if (this._uiSetupComplete) {
-            console.log('[OnlineMultiplayer] UI already set up, skipping');
-            return;
-        }
 
         // Hide waiting room
         if (this.lobbyWaitingRoom) {
@@ -668,7 +675,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         if (this.ffaGameState?.isSpectator) {
             this._showSpectatorMainBoardPlaceholder();
         } else {
-            await this._createMainBoard();
+            await this._createMainBoard(stage);
+            if (this._matchStage !== stage) return false;
         }
 
         // Create opponent watch manager (spectators watch the FULL roster here)
@@ -686,7 +694,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         // A drop-in's match went live during the await on the board: no countdown waits on this.
         this._uiSetupComplete = !this.isInMatch;
-        console.log('[OnlineMultiplayer] ✅ Match UI ready (waiting for countdown)');
+        return true;
     }
 
     /**
@@ -751,8 +759,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * @deprecated Use _setupMatchUI() and _activateMatch() instead
      */
     async handleMatchStart() {
-        await this._setupMatchUI();
-        this._activateMatch();
+        const ready = this._setupMatchUI();
+        if (await ready && this._matchStage?.ready === ready) this._activateMatch();
     }
 
     _handleMatchResults(detail) {
@@ -941,105 +949,12 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         if (statsBar) statsBar.style.display = 'none';
     }
 
-    /**
-     * Create main Phaser board for local player
-     */
-    /**
-     * Spectators have no board — fill the main-board slot with a clear "watching" panel
-     * instead of an empty/broken container or a Phaser game with no gameState.
-     */
     _showSpectatorMainBoardPlaceholder() {
-        const container = document.getElementById('online-main-board');
-        if (!container) return;
-        this.mainBoardScene = null;
-        this.mainPhaserGame = null;
-        // A spectator has no local board → flag the layout so local-only chrome (the
-        // own-stats bar, which would just show zeros) is hidden via CSS.
-        document.getElementById('online-multiplayer-container')?.classList.add('spectating');
-        // A spectator has no board of its own — turn the main board into a "spotlight" that
-        // shows ONE selected player at full size. The OpponentWatchManager drives the canvas
-        // (setSpotlight, wired in _createOpponentBoards); clicking a mini-board picks who.
-        container.innerHTML = `
-            <div class="spectator-spotlight">
-                <div class="spectator-spotlight-header">
-                    <span class="spectator-spotlight-eye">Watching</span>
-                    <span class="spectator-spotlight-name">Pick a board</span>
-                    <span class="spectator-spotlight-frags"></span>
-                </div>
-                <div class="spectator-spotlight-stage">
-                    <div class="spectator-spotlight-board-row">
-                        <div class="garbage-indicator spectator-spotlight-garbage">
-                            <div class="garbage-fill"></div>
-                            <div class="garbage-segments"></div>
-                            <div class="garbage-glow"></div>
-                        </div>
-                        <canvas class="spectator-spotlight-canvas"></canvas>
-                    </div>
-                </div>
-                <div class="spectator-spotlight-hint"><span class="sb-when-not-pad">Click a board on the left to spotlight a player</span><span class="sb-when-pad"><kbd class="sb-kbd">&larr;</kbd> <kbd class="sb-kbd">&rarr;</kbd> spotlight another player</span></div>
-            </div>
-        `;
+        showSpectatorBoard(this);
     }
 
-    async _createMainBoard() {
-        const container = document.getElementById('online-main-board');
-        if (!container) {
-            throw new Error('Main board container not found');
-        }
-        // CRITICAL: dispose any EXISTING board before creating a new one. _setupMatchUI can run
-        // again (it resets _uiSetupComplete in _activateMatch) on a new round / rematch / host
-        // migration — and without this each call mounts ANOTHER position:relative <canvas>.
-        // Stacked canvases push the live board out of the overflow:hidden frame, so the board
-        // renders content but looks EMPTY ("no tetrominos") from round 2 on, and each orphaned
-        // Phaser game leaks a WebGL context. Guarantee exactly one board canvas.
-        if (this.mainPhaserGame) {
-            try { this.mainPhaserGame.destroy(true); } catch (e) { /* best-effort */ }
-            this.mainPhaserGame = null;
-            this.mainBoardScene = null;
-        }
-        // Belt-and-suspenders: clear any leftover/orphaned canvases a prior game didn't remove.
-        container.innerHTML = '';
-        // Playing locally (not spectating) → ensure the spectator layout flag is cleared.
-        document.getElementById('online-multiplayer-container')?.classList.remove('spectating');
-
-        // Import BoardScene dynamically using factory function
-        const { createBoardScene } = await import('../../rendering/phaser/board-scene.js');
-        const BoardScene = createBoardScene(Phaser);
-
-        // Use fixed internal resolution for consistent rendering
-        // This matches how LocalMultiplayerMode handles it
-        const FIXED_BLOCK_SIZE = 40;
-        const internalWidth = COLS * FIXED_BLOCK_SIZE; // 10 * 40 = 400
-        const internalHeight = ROWS * FIXED_BLOCK_SIZE; // 20 * 40 = 800
-
-        // Create Phaser game for local player
-        // Use Scale.NONE and let CSS handle sizing - matches single player approach
-        this.mainPhaserGame = new Phaser.Game({
-            ...phaserBoardRuntimeConfig(this.deps, Phaser.WEBGL),
-            parent: container,
-            width: internalWidth,
-            height: internalHeight,
-            transparent: true,
-            scene: BoardScene,
-            scale: {
-                mode: Phaser.Scale.NONE,
-                autoCenter: Phaser.Scale.NO_CENTER,
-                width: internalWidth,
-                height: internalHeight,
-            },
-            render: {
-                pixelArt: true,
-            },
-        });
-
-        // Wait for scene to be ready
-        return new Promise((resolve) => {
-            this.mainPhaserGame.events.once('ready', () => {
-                this.mainBoardScene = this.mainPhaserGame.scene.getScene('BoardScene');
-                console.log('[OnlineMultiplayer] Main board scene ready');
-                resolve();
-            });
-        });
+    _createMainBoard(stage) {
+        return createOnlineBoard(this, stage);
     }
 
     /**
@@ -2581,12 +2496,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this._garbageElements = null;
         this.playerColors.clear();
 
-        // Destroy Phaser game
-        if (this.mainPhaserGame) {
-            this.mainPhaserGame.destroy(true);
-            this.mainPhaserGame = null;
-            this.mainBoardScene = null;
-        }
+        disposeOnlineBoard(this);
 
         // Clean up BoardJuice
         if (this.boardJuice) {
@@ -2672,11 +2582,11 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Called when game ends
      */
     async onStop() {
-        await super.onStop();
+        const stopping = super.onStop();
 
         console.log('[OnlineMultiplayer] Stopping online game...');
 
-        if (this.isInMatch || this._uiSetupComplete || this._victoryBeatTimer || this._resultsAutoAdvanceTimer) {
+        if (this._matchStage || this.isInMatch || this._victoryBeatTimer || this._resultsAutoAdvanceTimer) {
             // Clean up match rendering
             this._cleanupGameRendering();
             this.isInMatch = false;
@@ -2686,12 +2596,13 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         this.matchResultsModal?.hide();
 
-        console.log('[OnlineMultiplayer] ✅ Game stopped');
+        await stopping;
     }
 
     /** Retire pending activation work before cleaning up the online mode. */
     async onDeactivate() {
         this._onlineActivation = null;
+        if (this._matchStage) disposeOnlineBoard(this);
         await super.onDeactivate();
 
         // Clean up game rendering first, always: the stage goes up before the countdown, while

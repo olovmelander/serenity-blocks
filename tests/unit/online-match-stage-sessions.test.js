@@ -4,15 +4,18 @@
  * meets the next one. Each of these left the next match running with no stage: inputs hooked and
  * the game live, but no boards, the waiting room up and the match container hidden.
  */
+import { EventEmitter } from 'node:events';
 import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
-vi.mock('phaser', () => ({ default: {} }));
+vi.mock('phaser', () => ({ default: { Scale: {}, Game: vi.fn() } }));
+vi.mock('../../src/rendering/phaser/board-scene.js', () => ({ createBoardScene: () => vi.fn() }));
 vi.mock('../../src/rendering/phaser/board-juice.js', () => ({
-    BoardJuice: class BoardJuice {},
+    BoardJuice: vi.fn(),
 }));
 
+import Phaser from 'phaser';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../src/events/multiplayer-events.js';
@@ -73,7 +76,9 @@ describe('the online match stage across sessions', () => {
         vi.stubGlobal('addEventListener', () => {});
         vi.stubGlobal('removeEventListener', () => {});
         vi.stubGlobal('dispatchEvent', () => {});
-        vi.stubGlobal('CustomEvent', class { constructor(type, init) { this.type = type; this.detail = init?.detail; } });
+        vi.stubGlobal('CustomEvent', class {
+            constructor(type, init) { this.type = type; this.detail = init?.detail; }
+        });
         vi.spyOn(console, 'log').mockImplementation(() => {});
     });
 
@@ -258,6 +263,127 @@ describe('the online match stage across sessions', () => {
 
         expect(mode.boards).toBe(2);
         expect(container.style.display).toBe('grid');
+    });
+
+    it.each(['stop', 'lobby', 'exit'])('retires a loading stage on %s before its board resolves', async (action) => {
+        const mode = makeMode();
+        enterLobby(mode);
+        let finish;
+        mode.boardDelay = new Promise((resolve) => { finish = resolve; });
+        const pending = mode.handleMatchStart();
+        const old = mode.mainPhaserGame;
+        if (action === 'stop') await mode.onStop();
+        else if (action === 'lobby') mode._returnToLobbyLocal();
+        else await mode.onDeactivate();
+        finish();
+        await pending;
+        expect(mode.isInMatch).toBe(false);
+        expect(mode._uiSetupComplete).toBe(false);
+        expect(old.destroy).toHaveBeenCalledOnce();
+        expect(mode._initializeRightPanel).not.toHaveBeenCalled();
+        expect(mode._hookInputs).not.toHaveBeenCalled();
+        if (action === 'exit') enterLobby(mode);
+        await mode._setupMatchUI();
+        expect(mode.boards).toBe(2);
+        expect(mode._initializeRightPanel).toHaveBeenCalledOnce();
+        await mode.onDeactivate();
+    });
+
+    it('shares a pending board load and ignores an old completion after a new start', async () => {
+        const mode = makeMode();
+        enterLobby(mode);
+        let finish;
+        mode.ffaGameState.roundGeneration = 1;
+        mode.boardDelay = new Promise((resolve) => { finish = resolve; });
+        const earlier = [mode._setupMatchUI(), mode._setupMatchUI()];
+        const old = mode.mainPhaserGame;
+        expect(mode.boards).toBe(1);
+        mode.ffaGameState.roundGeneration = 2;
+        mode.boardDelay = null;
+        await mode._setupMatchUI();
+        const current = mode.mainPhaserGame;
+        finish();
+        await Promise.all(earlier);
+        expect(mode.boards).toBe(2);
+        expect(mode._initializeRightPanel).toHaveBeenCalledOnce();
+        expect(old.destroy).toHaveBeenCalledOnce();
+        expect(current.destroy).not.toHaveBeenCalled();
+        expect(mode.mainPhaserGame).toBe(current);
+        await mode.onDeactivate();
+    });
+
+    it('detaches Phaser ready listeners, including on cancellation before the import completes', async () => {
+        const mode = makeMode();
+        enterLobby(mode);
+        delete mode._createMainBoard;
+        const boardSlot = { innerHTML: '' };
+        const get = document.getElementById;
+        document.getElementById = (id) => (id === 'online-main-board' ? boardSlot : get(id));
+        Phaser.Game.mockClear().mockImplementation(function Game() {
+            this.events = new EventEmitter();
+            this.scene = { getScene: vi.fn(() => ({})) };
+            this.destroy = vi.fn();
+        });
+        const early = mode._setupMatchUI();
+        mode._returnToLobbyLocal();
+        await early;
+        expect(Phaser.Game).not.toHaveBeenCalled();
+        const second = mode._setupMatchUI();
+        await vi.waitFor(() => expect(mode.mainPhaserGame).toBeTruthy());
+        const old = mode.mainPhaserGame;
+        expect(old.events.listenerCount('ready')).toBe(1);
+        mode._returnToLobbyLocal();
+        expect(old.events.listenerCount('ready')).toBe(0);
+        await second;
+        expect(Phaser.Game).toHaveBeenCalledOnce();
+        const last = mode._setupMatchUI();
+        await vi.waitFor(() => expect(mode.mainPhaserGame).toBeTruthy());
+        const current = mode.mainPhaserGame;
+        old.events.emit('ready');
+        expect(current.scene.getScene).not.toHaveBeenCalled();
+        current.events.emit('ready');
+        await last;
+        expect(current.scene.getScene).toHaveBeenCalledOnce();
+        expect(mode._initializeRightPanel).toHaveBeenCalledOnce();
+        await mode.onDeactivate();
+        expect(current.destroy).toHaveBeenCalledOnce();
+    });
+
+    it('ignores stale preparation, activation and load errors in another room', async () => {
+        const mode = makeMode();
+        enterLobby(mode);
+        const old = mode.ffaGameState;
+        let fail;
+        mode.boardDelay = new Promise((resolve, reject) => { fail = reject; });
+        const pending = mode._setupMatchUI();
+        await mode.onDeactivate();
+        enterLobby(mode);
+        mode._handleExitToMenu = vi.fn();
+        mode.boardDelay = null;
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.MATCH_PREPARING, { gameState: old });
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.MATCH_STARTED, { gameState: old });
+        expect(mode.boards).toBe(1);
+        expect(mode.isInMatch).toBe(false);
+        await mode._setupMatchUI();
+        const current = mode.mainPhaserGame;
+        fail(new Error('Old module failed'));
+        await pending;
+        expect(mode._handleExitToMenu).not.toHaveBeenCalled();
+        expect(current.destroy).not.toHaveBeenCalled();
+        await mode.onDeactivate();
+    });
+
+    it('leaves an unrenderable match once if the board fails to load', async () => {
+        const mode = makeMode();
+        enterLobby(mode);
+        mode._handleExitToMenu = vi.fn(() => mode.onDeactivate());
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        mode._createMainBoard.mockRejectedValueOnce(new Error('Scene module unavailable'));
+        await mode.handleMatchStart();
+        expect(mode._handleExitToMenu).toHaveBeenCalledOnce();
+        expect(mode._hookInputs).not.toHaveBeenCalled();
+        expect(mode.isInMatch).toBe(false);
+        expect(container.style.display).toBe('none');
     });
 
     it('takes the stage down when the player leaves during the countdown', async () => {
