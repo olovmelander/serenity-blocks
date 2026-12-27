@@ -1531,3 +1531,15 @@ and test lint clean, existing lint count unchanged. In the join lab
 seven passed, confirming both expired Survivor restart and early cleanup
 fixes in independent scenarios. Next separate repeated-piece comparisons
 and check Survivor progress across rounds.
+
+**05:07** Verified `04d952d`. P1 avoid false input freezes on repeated
+previews. At 65 ms one way, seed 1630, one P1 column-four hard drop
+made turn two overwrite turn one's O|OOOO history. Three comparisons
+requested recovery even though the boards had converged before transfer.
+With placement-indexed history, frozen input fell from 160 ms to 0.
+Control seed 517564 stayed at 0. Keep a unique-preview fallback for
+unnumbered boards and a 24-record bound. A same-placement wrong score
+still triggers exactly one recovery. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/ffa-peer-board-agreement.test.js tests/unit/ffa-garbage-recovery.test.js` two red
+then 32 green, `taskset -c 1 npx vitest run --maxWorkers=1 tests/unit/{ffa-resync*,online-session*,ffa-snapshot*,ffa-peer*}.test.js`
+272 passed, scoped ESLint clean. Reproduced in
+`cd ../scratch/join-lab && taskset -c 2 node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose alias.test.js`. Next repair the interrupted 15-line clock.

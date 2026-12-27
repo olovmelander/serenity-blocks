@@ -62,6 +62,39 @@ describe('the peer-owns-board backstop', () => {
         expect(game._requestResync).not.toHaveBeenCalled();
     });
 
+    it('compares the correct placement even when six consecutive O pieces repeat the preview', () => {
+        const game = makeGame();
+        const first = {
+            ...board(0, 0), currentPiece: { type: 'O' }, nextPieces: ['O', 'O', 'O', 'O'], piecesPlaced: 1,
+        };
+        const second = { ...first, piecesPlaced: 2, score: 50 };
+        game.own.gameState = first;
+        checkPeerBoardAgreement(game, snapshot(first), 10_000);
+
+        game.own.gameState = second;
+        for (let i = 1; i <= 5; i += 1) {
+            expect(checkPeerBoardAgreement(game, snapshot(first), 10_000 + i * 33)).toBe('agree');
+        }
+        expect(game._requestResync).not.toHaveBeenCalled();
+        expect(checkPeerBoardAgreement(game, snapshot(second), 10_200)).toBe('agree');
+        const wrong = snapshot({ ...second, score: 0 });
+        for (let i = 1; i <= 3; i += 1) {
+            expect(checkPeerBoardAgreement(game, wrong, 10_200 + i * 33)).toBe('differ');
+        }
+        expect(game._requestResync).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses unambiguous previews on snapshots missing the placement count', () => {
+        const history = new PeerBoardHistory(2);
+        history.record({ ...board(1, 50), piecesPlaced: 2 });
+        expect(history.compare(board(1, 50))).toBe('agree');
+        history.record({ ...board(1, 400), piecesPlaced: 9 });
+        expect(history.compare(board(1, 50))).toBeNull();
+        history.record({ ...board(2, 450), piecesPlaced: 10 });
+        expect(history.compare({ ...board(1, 50), piecesPlaced: 2 })).toBeNull();
+        expect(history.compare(board(1, 400))).toBe('agree');
+    });
+
     it('asks for one resync when the host\'s copy differs at the same piece', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const game = makeGame();

@@ -52,12 +52,24 @@ function occupiedRows(grid) {
     return rows;
 }
 
+/**
+ * A run of identical pieces can repeat the entire preview on successive
+ * turns. Include the placement counter when the snapshot carries one.
+ * @param {string} preview
+ * @param {unknown} placement
+ */
+function historyKey(preview, placement) {
+    return Number.isSafeInteger(placement) ? `${placement}:${preview}` : preview;
+}
+
+/** @typedef {{preview: string, score: unknown, lines: unknown, rows: string|null, pieceTicks?: number}} PieceRecord */
+
 export class PeerBoardHistory {
     constructor(limit = HISTORY_LIMIT) {
         this.limit = limit;
         /** @type {number|null} the round the records belong to */
         this.roundGeneration = null;
-        /** @type {Map<string, {score: unknown, lines: unknown, rows: string|null, pieceTicks?: number}>} */
+        /** @type {Map<string, PieceRecord>} */
         this.byPiece = new Map();
     }
 
@@ -72,10 +84,12 @@ export class PeerBoardHistory {
             this.roundGeneration = roundGeneration;
         }
         if (!gameState || gameState.isProcessingPhysics === true) return;
-        const key = pieceSequenceKey(gameState);
-        if (!key) return;
+        const preview = pieceSequenceKey(gameState);
+        if (!preview) return;
+        const key = historyKey(preview, gameState.piecesPlaced);
         this.byPiece.delete(key);
         this.byPiece.set(key, {
+            preview,
             score: gameState.score,
             lines: gameState.lines,
             rows: occupiedRows(gameState.boardGrid),
@@ -90,9 +104,21 @@ export class PeerBoardHistory {
      * @returns {'agree'|'differ'|null} null when we have no record of that piece
      */
     compare(hostView) {
-        const key = pieceSequenceKey(hostView);
-        const mine = key ? this.byPiece.get(key) : undefined;
-        if (!mine || !hostView) return null;
+        const preview = pieceSequenceKey(hostView);
+        if (!preview || !hostView) return null;
+        let mine;
+        if (Number.isSafeInteger(hostView.piecesPlaced)) {
+            mine = this.byPiece.get(historyKey(preview, hostView.piecesPlaced)) ?? this.byPiece.get(preview);
+        } else {
+            // Only compare an unnumbered snapshot if its preview is unique.
+            for (const record of this.byPiece.values()) {
+                if (record.preview === preview) {
+                    if (mine) return null;
+                    mine = record;
+                }
+            }
+        }
+        if (!mine) return null;
         if (mine.score !== hostView.score || mine.lines !== hostView.lines) return 'differ';
         // The blind assigned at spawn stays constant for this piece. Cell
         // countdowns and falling-piece positions legitimately vary with latency.
