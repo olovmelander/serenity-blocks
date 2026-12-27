@@ -2308,12 +2308,15 @@ export class OpponentWatchManager {
     }
 
     _calculateGhostY(piece, grid) {
-        let ghostY = Math.round(Number(piece.y) || 0);
+        const start = Math.round(Number(piece.y) || 0);
         const x = Math.round(Number(piece.x) || 0);
-        while (this._canPlacePiece(piece, grid, x, ghostY + 1)) {
-            ghostY++;
-        }
-        return ghostY;
+        // An empty shape can pass every collision check, even below the
+        // board. Malformed coordinates can also fail to advance on addition.
+        const rows = grid?.length || 0;
+        if (!Number.isSafeInteger(start) || start < -rows || start >= rows) return start;
+        let ghostY = start;
+        while (ghostY < rows && this._canPlacePiece(piece, grid, x, ghostY + 1)) ghostY++;
+        return ghostY < rows ? ghostY : start;
     }
 
     _canPlacePiece(piece, grid, checkX, checkY) {

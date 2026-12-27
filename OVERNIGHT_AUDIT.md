@@ -652,3 +652,13 @@ retained frames during play, 2,580→0 on deactivation, old-room draws
 1→0, post-exit JS heap 30.40→10.34 MiB (−20.06, −66%). Synthetic Node
 relative to c7c2f0a. Next keep blind cells and pieces at the same instant,
 bound ghost work, address original-host isolation and Phaser retention.
+
+**02:25** Verified `8b9ff6a`. Defensive P1 hang in the opponent ghost
+projection. Empty or all-zero shapes never collide, and large negative
+coordinates need not advance. Binary v2 supplies known shapes, so this is
+a renderer repro with malformed state, not evidence of ordinary wire data
+causing a hang. Bound the search to board height plus entry space. Capped
+`node --single-threaded ../scratch/frame-review/repro.mjs` now returns
+y=4 in 20 probes (previously exceeded 1,000). Three red regressions now
+pass within `taskset -c 0,1 npx vitest run tests/unit/{*opponent*,*watch*,*spectat*,*ghost*}.test.js --maxWorkers=2` (106/106), lint flat. Next verify
+the opponent clear and blind-cell frame, then test the Phaser fix.

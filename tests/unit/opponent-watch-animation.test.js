@@ -142,6 +142,23 @@ describe('opponent watcher animation quality', () => {
         expect(ghostY).toBe(23);
     });
 
+    it.each([
+        { shape: [], y: 4 },
+        { shape: [[0, 0]], y: 4 },
+        { shape: [[1]], y: -1e20 },
+    ])('bounds ghost probes for an invalid opponent piece %o', (piece) => {
+        const watcher = makeWatcher();
+        const canPlace = watcher._canPlacePiece.bind(watcher);
+        const grid = makeGrid();
+        let probes = 0;
+        watcher._canPlacePiece = (...args) => {
+            probes += 1;
+            if (probes > grid.length * 2) throw new Error('Unbounded ghost search');
+            return canPlace(...args);
+        };
+        expect(watcher._calculateGhostY({ ...piece, x: 3 }, grid)).toBe(piece.y);
+    });
+
     it('lays a smooth shadow where an opponent piece will land, with no lines', () => {
         const watcher = makeWatcher();
         const ctx = makeCanvasContext();
