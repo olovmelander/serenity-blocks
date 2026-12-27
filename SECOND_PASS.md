@@ -1936,3 +1936,56 @@ watchRecover, partialSong (apply its delta only), retrySong, preload
 and compact HUD once their production and focused checks pass. Keep
 each fix separate. Check wire totals, rerun paired frame comparisons
 when idle CPUs are available and continue opponent timing work.
+
+**18:41 CET** — d1495cd and all checkpoints below verified. Clean at
+599cf99, last verified code. suite2E on cb814f4 completed 18:34:25.
+`taskset -c 1,3 npm test -- --maxWorkers=2 --no-cache` passed 32,957
+with 3 skipped, 1,712 files, 1,687.80 s. Source hashes and Git comparison
+unchanged during the run. The fixes below came after this suite.
+
+| Commit | Severity and result | Integration checks with Vitest --no-cache --maxWorkers=1 |
+| --- | --- | --- |
+| e47af9d | P0 Keep the gated SFX player before the device exists. Drops now lock, spawn and resume audio on recovery. | 390 audio, typecheck |
+| 1b55eab | P1 Apply the same authority, round and GO decisions to the UI and game. Paint reliable recoveries. | 467 online/session/respawn, typecheck |
+| acc9654 | P1 Reapply a later accepted playing frame after exact recovery within that stream. | 353 recovery, migration and sidecar checks |
+| ace6e05 | P1 Re-arm the opponent RAF before drawing, cache a successful paint only, invalidate on context restoration. | 184 opponent and spectator checks |
+| 5dbb9f4 | P2 Removed the uncalled legacy host refresh and broadcast helpers. Only a test name and a comment referenced them. | 70 render loop and session checks |
+| 677adf3 | P1 Put the watcher callback after its existing driver on each start. The four successive samples across a restart had painted 1,1,2,3 as player and blank,1,2,3 as spectator. Both now paint 1,2,3,4 with two RAF handles and none after stop. | 214 render/field, typecheck |
+| 82878ce | P1 Spectator retained four cells on a waiting restart despite an empty reset board. Refresh from the reset roster while waiting. | 215 render/field |
+| c7cdf69 | P1 Recognize a selected bundled URL outside an incomplete catalog. | 391 audio |
+| f459e56 | P1 Retry an offline catalog when opening Music without replaying, replacing controls or changing grants. | 396 audio |
+| ba7374c | P1 Arm the shared 5 s manifest timeout on the next turn. | 397 audio |
+| 599cf99 | P2 Fit Infinity labels, bar and long numbers to the strip. Keep the floor, primary counters and lower records accessible in short landscape windows. | 368 Infinity, Keystone, single-player, sizing and wheel |
+
+Fitness passed after each, no added ESLint findings on the JS scopes.
+The first retrySong patch preflight detected two earlier sound manager
+fixes already present and left Git intact. Verified files against c7cdf69
+and transferred the combined source, reviewing only the new delta.
+
+- `bash wire.sh wireView controlsA 0 && bash wire.sh wireBack liveBack 0 && node wires.cjs wireView wireBack`.
+  Each 42 simulated games with 28 rematches, 186/186 result views agreed,
+  1,528 attacks, 373 deaths, 17,280,153 recovery bytes. Both had
+  127,168 summed player-ms of recovery pauses, 3/42 games over one
+  second. No improvement or regression in that aggregate.
+- The preload experiment in preloadMix passed a synthetic driver stall
+  but failed on another genuine synchronous startup in portraitMix.
+  All 18 geometries passed, page-error gate failed. Discarded the preload
+  approach. activeWait first harness pointed lint at a CPU ID as a
+  directory. Corrected and reran, 397 pass, zero lint on both files.
+  activeReady production (`npm run build && npm run check:pages-artifact && npm run check:ip-strings`
+  using scratch walk) has all audio and compact HUD changes, online
+  through ace6e05. No preload. Same catalog command as driverPadA gave
+  driverPadD/E/F 63 entries with one request each and zero errors through
+  8,198 / 7,531 / 7,900 ms main thread stalls. Four production audio-boot
+  runs on CPUs 2,3 passed slow, offline, denied and missing. Timeout and
+  offline still logged the intentional error and recovered on opening Music.
+- Single-core portraitTrialE reached 8 sizes then timed out at 340 s.
+  `CPUS=0,4 BUILT=1 W=800 H=480 Q=Minimal SCALE=0.5 SHOTS=1 TO=340 bash game-browser/run.sh ../activeReady hud portraitReady 5180`
+  passed all 18 sizes including long labels and a 138 px wheel scroll
+  without pausing. 163.82 s, peak PSS 854 MiB, zero page errors. Inspected
+  the new 480×375 and 568×320 screenshots.
+
+Next compare paired production trials on CPU 0,4, check the fresh
+orderedHUD snapshot in three real pages with impaired mock links and
+rerun adversarial network and device scenarios. Local rounds review
+is scratch only. Keep the 21:01:28 final verification reservation.
