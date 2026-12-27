@@ -363,6 +363,36 @@ describe('controls during an exact recovery', () => {
         expect(peer.inputSequence).toBe(before + 2);
     });
 
+    it.each([1, 3])('retains new taps as %i earlier commands expire during one recovery', async (count) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { endCondition: 'never', gameType: 'ffa' });
+        peer.network.setNetworkImpairment({ enabled: true, reliableDelayMs: 320 });
+        expect(peer._requestResync()).toBe(true);
+        await advance(336);
+        expect(peer.resyncInputFrozen).toBe(true);
+        const { x } = peer.getLocalPlayer().gameState.currentPiece;
+        for (let i = 0; i < count; i++) peer.sendInput('move', { direction: 1 });
+        await advance(160);
+        peer.sendInput('move', { direction: -1 });
+
+        // Only the first group has aged out. Make room for another tap
+        // without losing the one still inside its 200 ms window.
+        if (count === 3) {
+            await advance(48);
+            peer.sendInput('move', { direction: -1 });
+        }
+        expect(peer.inputSequence).toBe(0);
+        await advance(800);
+        expectRetired(peer);
+        expectRetired(host);
+        const accepted = count === 3 ? 2 : 1;
+        expect(host.players.get('P1').lastInputSeq).toBe(accepted);
+        expect(peer.inputSequence).toBe(accepted);
+        expect(peer.getLocalPlayer().gameState.currentPiece.x).toBe(x - accepted);
+        expect(host.players.get('P1').gameState.currentPiece.x).toBe(x - accepted);
+    });
+
     it('caps repeats and ignores a duplicate PREPARE while preserving the original taps', async () => {
         const {
             host, peer, wire, finish,

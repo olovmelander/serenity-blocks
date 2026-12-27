@@ -153,11 +153,16 @@ export function deferResyncTap(game, type, data) {
     if (!target) return;
     const now = sessionTimeMs();
     let taps = tapsByBarrier.get(barrier);
-    if (!taps || taps.target !== target || now > taps.expiresAt) {
-        taps = { target, inputQueue: [], expiresAt: now + TAP_LIFETIME_MS };
+    if (!taps || taps.target !== target) {
+        taps = { target, inputQueue: [] };
         tapsByBarrier.set(barrier, taps);
     }
-    if (!movementQueueFull(taps)) taps.inputQueue.push({ type, direction });
+    // Reclaim only expired slots. A repeat just before the first tap
+    // expires still has its own full input window.
+    while (taps.inputQueue.length && taps.inputQueue[0].expiresAt < now) taps.inputQueue.shift();
+    if (!movementQueueFull(taps)) {
+        taps.inputQueue.push({ type, direction, expiresAt: now + TAP_LIFETIME_MS });
+    }
 }
 
 /** @param {Record<string, any>} game @param {Record<string, any>|null} completion */
@@ -171,9 +176,12 @@ export function completeFfaResyncInputBarrier(game, completion) {
     tapsByBarrier.delete(barrier);
     // The sidecar is installed and history through inputAck has been pruned.
     // Only now may prediction and the next outgoing batch see these keys.
-    if (!game.resyncInputFrozen && sessionTimeMs() <= taps.expiresAt && taps.target === tapTarget(game)) {
+    if (!game.resyncInputFrozen && taps.target === tapTarget(game)) {
         try {
-            for (const { type, direction } of taps.inputQueue) game.sendInput(type, { direction });
+            const now = sessionTimeMs();
+            for (const { type, direction, expiresAt } of taps.inputQueue) {
+                if (now <= expiresAt) game.sendInput(type, { direction });
+            }
         } catch (error) {
             // A prediction or render callback cannot undo the committed transfer.
             game._recordNetEvent?.('resync_tap_failed', { message: String(error?.message || error) });

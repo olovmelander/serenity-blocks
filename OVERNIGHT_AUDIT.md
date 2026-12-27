@@ -2094,3 +2094,22 @@ zero stranded rematches or timers after cleanup. Timed v24→v25
 agree for 233 peers. Two peers over one placement apart in natural
 case 7 (+4, −3) under review. Next separate the expiry of each
 recovery tap and rerun the input and full suites.
+
+**06:48** Verified `84f4f0a`. P1. The first move in a recovery
+expired a whole group. With a 320 ms reply, keys at 336/496 ms
+and completion at 640 ms, the 144 ms old tap disappeared. Expire
+each movement or turn separately at 200 ms and reclaim old slots
+before applying the four-command cap. Two red tests now pass.
+`taskset -c 1 npx vitest run --maxWorkers=1 tests/unit/online-session-round-recovery.test.js tests/unit/{ffa-resync*,online-fixed-input*}.test.js` 128 passed,
+the previous 92-file multiplayer command 1,289 passed. Scoped
+eslint and tsc clean. `(cd ../scratch/overhang-peer && VERSION=new ./run.sh taps.test.js tap-expiry-regression.test.js)`
+7 passed, 496 ms tap now reaches both peers once.
+`(cd ../scratch/overhang-peer && VERSION=new TAPS=64 CASES=3,4,7,13 MATCHES=1 MINUTES=2 NOCUT=1 OUT=tapNew ./run.sh natural.test.js)`
+four seeded two-minute matches, 64 ms repeats during recovery.
+Before, 26/127 candidate groups replayed nothing. After, 3/132.
+All three changed piece after the tap and intentionally cleared
+the old queue (P1 96→97, P5 76→77, P3 99→100). 2,353 synthetic
+inputs in 181 recoveries, 284 turns and moves replayed, no drops,
+order or fence errors. Different actions change subsequent game
+states. Next freeze v26, run the full suite, and check a stalled
+audio start and timeout recovery across clock changes.
