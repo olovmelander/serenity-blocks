@@ -1022,3 +1022,13 @@ card, fresh tile worked. `npx vitest run tests/unit/online-match-endings.test.js
 after isolating the resize calls in the new DOM fixture. Combined 03:35
 command 1,060 passed including two lives 100ms apart, no lint increase.
 Next palette updates, preview canvases and resize invalidation.
+
+**03:39** Verified `bac1795`. P2 static canvases kept a stale palette
+or wrong resolution. `taskset -c 2 node --single-threaded ../scratch/frame-review/invalidation.mjs`
+recorded tile/spotlight/preview draws 1/0/0 on theme and 0/1/0 on resize.
+Invalidate all three on either event and refresh previews at the next
+paint even if no snapshot arrives. Rerun 1/1/1 each, 0/0/0 unchanged.
+`npx vitest run tests/unit/opponent-watch- tests/unit/online-opponent- tests/unit/online-versus- --maxWorkers=2` initially needed a frame selector in the
+fixture, then two verified missed-paint failures. Combined 03:35 command
+1,062 passed with those regressions, scoped lint unchanged. Next paired
+CPU and drawing comparisons starting from this checkpoint.

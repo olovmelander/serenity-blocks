@@ -116,6 +116,52 @@ function snapshot(overrides = {}) {
 }
 
 describe('opponent HUD changed-value presentation', () => {
+    it.each(['palette', 'resize'])('refreshes idle tiles, preview and spotlight once on %s', (change) => {
+        const counts = counters();
+        installDocument(counts);
+        const grid = node(counts);
+        grid.classList.add('watch-grid');
+        const board = makeBoard(counts);
+        board.nextCtxs = [{}];
+        board.frame.querySelector = () => null;
+        vi.spyOn(OpponentWatchManager.prototype, 'startAnimationLoop').mockImplementation(() => {});
+        vi.spyOn(OpponentWatchManager.prototype, 'setupEventListeners').mockImplementation(() => {});
+        const watcher = new OpponentWatchManager(grid);
+        const state = snapshot({ grid: Array.from({ length: 24 }, () => Array(10).fill(null)), nextPieces: ['T'] });
+        watcher.allPlayers = [{ ...state }];
+        watcher.watchedPlayers = ['P2'];
+        watcher.autoWatchEnabled = false;
+        watcher.playerBoards.set('P2', board);
+        watcher.spotlightCtx = { spotlight: true };
+        watcher.spotlightPlayerId = 'P2';
+        watcher._renderMiniBoard = vi.fn();
+        watcher._renderNextQueue = vi.fn();
+        watcher._highlightSpotlightBoard = vi.fn();
+        try {
+            watcher.updateFromState([state]);
+            watcher._animate();
+            expect(watcher._renderMiniBoard).toHaveBeenCalledTimes(2);
+            expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+            watcher._renderMiniBoard.mockClear();
+            watcher._renderNextQueue.mockClear();
+
+            if (change === 'palette') watcher._onThemeOrSettingChange();
+            else {
+                watcher._fieldLayout = { block: 19 };
+                watcher._handleResize();
+            }
+            watcher._animate(); // no new state since the change
+            expect(watcher._renderMiniBoard.mock.calls.map(([ctx]) => ctx)).toEqual([board.ctx, watcher.spotlightCtx]);
+            expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+            watcher.updateFromState([state]);
+            watcher._animate();
+            expect(watcher._renderMiniBoard).toHaveBeenCalledTimes(2);
+            expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+        } finally {
+            watcher.destroy();
+        }
+    });
+
     it('performs no selectors or DOM writes for unchanged snapshots after first presentation', () => {
         const counts = counters();
         installDocument(counts);

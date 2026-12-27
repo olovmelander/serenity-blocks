@@ -214,7 +214,7 @@ export class OpponentWatchManager {
         this._onThemeOrSettingChange = () => {
             this._colorCache.clear();
             this._styleConfigCache.clear();
-            this._renderSigs.clear();
+            this._invalidateBoardPaint();
             this.styleManager?.refresh?.();
         };
         this._themeUnsub = eventBus.on(EVENTS.THEME_CHANGED, this._onThemeOrSettingChange);
@@ -386,6 +386,7 @@ export class OpponentWatchManager {
      */
     _handleResize() {
         this._invalidateSpotlightLayout();
+        this._invalidateBoardPaint();
         if (!this.container) return;
 
         // Container may BE the .watch-grid element or may wrap it
@@ -966,11 +967,23 @@ export class OpponentWatchManager {
         }
     }
 
+    _invalidateBoardPaint() {
+        this._renderSigs?.clear();
+        this._lastNextPieces?.clear();
+        this._spotlightSig = null;
+        this._refreshPreviews = true;
+    }
+
     _animate() {
+        const refreshPreviews = this._refreshPreviews;
+        this._refreshPreviews = false;
         this.watchedPlayers.forEach((playerId) => {
             const player = this._getPlayerById(playerId);
             const board = this.playerBoards.get(playerId);
-            if (!(player && board && player.grid)) return;
+            if (!player || !board) return;
+            // A theme switch or resize can happen with no new snapshot.
+            if (refreshPreviews) this._updateNextQueue(playerId, board, player.nextPieces);
+            if (!player.grid) return;
 
             if (this._opponentDirtyCheck) {
                 // Repaint only when the board/piece/hidden cells actually changed; everything
@@ -1646,15 +1659,7 @@ export class OpponentWatchManager {
                 }
                 */
 
-                // Update next queue only if changed
-                if (state.nextPieces && board.nextCtxs) {
-                    const nextSig = state.nextPieces.slice(0, 3).join(',');
-                    const prevNextSig = this._lastNextPieces.get(stateId);
-                    if (nextSig !== prevNextSig) {
-                        this._renderNextQueue(board.nextCtxs, state.nextPieces);
-                        this._lastNextPieces.set(stateId, nextSig);
-                    }
-                }
+                this._updateNextQueue(stateId, board, state.nextPieces);
 
                 // Update alive status. A late joiner WAITING to spawn next round is isAlive:false
                 // but NOT eliminated — show a distinct "next round" overlay, NEVER the skull.
@@ -1783,6 +1788,14 @@ export class OpponentWatchManager {
         classes[name] = enabled;
         if (enabled) board.element.classList.add(name);
         else board.element.classList.remove(name);
+    }
+
+    _updateNextQueue(playerId, board, nextPieces) {
+        if (!nextPieces || !board.nextCtxs) return;
+        const signature = nextPieces.slice(0, 3).join(',');
+        if (this._lastNextPieces.get(playerId) === signature) return;
+        this._renderNextQueue(board.nextCtxs, nextPieces);
+        this._lastNextPieces.set(playerId, signature);
     }
 
     /**
