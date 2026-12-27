@@ -31,4 +31,44 @@ describe('audio context resume failures', () => {
         await Promise.resolve();
         expect(resume).toHaveBeenCalledTimes(2);
     });
+
+    it.each(['missing', 'constructor', 'graph'])('keeps Web Audio optional and retries (%s)', (phase) => {
+        const manager = new SoundManager();
+        const close = vi.fn().mockResolvedValue(undefined);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        let unavailable = phase;
+        class AudioContext {
+            constructor() {
+                if (unavailable === 'constructor') throw new Error('device unavailable');
+                this.close = close;
+            }
+
+            createGain() {
+                if (unavailable === 'graph') throw new Error('gain unavailable');
+                return { gain: { cancelScheduledValues() {} }, connect() {}, disconnect() {} };
+            }
+
+            createDynamicsCompressor() {
+                return {
+                    threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {}, disconnect() {},
+                };
+            }
+        }
+        vi.stubGlobal('window', { AudioContext: phase === 'missing' ? undefined : AudioContext });
+        try {
+            manager.resumeAudioContext();
+            expect(manager.audioContext).toBeNull();
+            expect(close).toHaveBeenCalledTimes(phase === 'graph' ? 1 : 0);
+            expect(warn).toHaveBeenCalledOnce();
+            unavailable = null;
+            window.AudioContext = AudioContext;
+            manager.resumeAudioContext();
+            expect(manager.audioContext).toBeInstanceOf(window.AudioContext);
+            expect(manager.sfxPlayer).toBeTruthy();
+            expect(manager.sfxBusNode).toBeTruthy();
+        } finally {
+            manager.cleanup();
+            vi.unstubAllGlobals();
+        }
+    });
 });

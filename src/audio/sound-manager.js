@@ -154,10 +154,26 @@ export class SoundManager {
 
     resumeAudioContext() {
         if (!this.audioContext) {
-            this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            this.musicGainNode = this.audioContext.createGain();
-            this.musicGainNode.gain.value = this.getMusicVolume();
-            this.ensureSfxBus();
+            // Mode entry must still work when Web Audio is unavailable. Leave
+            // the media element alone and let a later gesture retry the device.
+            try {
+                this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                this.musicGainNode = this.audioContext.createGain();
+                this.musicGainNode.gain.value = this.getMusicVolume();
+                this.ensureSfxBus();
+            } catch (error) {
+                this.disposeSfxBus();
+                const failed = this.audioContext;
+                this.audioContext = null;
+                this.musicGainNode = null;
+                Promise.resolve(failed?.close?.()).catch(() => {});
+                const message = error?.message || String(error);
+                if (this.lastAnalyzerBootstrapError !== message) {
+                    console.warn('[SoundManager] Web Audio unavailable:', message);
+                    this.lastAnalyzerBootstrapError = message;
+                }
+                return;
+            }
             const scheduleSfx = this.scheduleSoundEffect.bind(this);
             const canPlaySfx = this.canPlaySoundEffect.bind(this);
             this.soundSets = createSoundSets(
