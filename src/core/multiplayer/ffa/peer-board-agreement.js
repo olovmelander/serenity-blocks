@@ -1,7 +1,7 @@
 // @ts-check
 
 import { predatesRespawn } from './respawn.js';
-import { tryLateGarbage } from './late-garbage.js';
+import { observeConsumedBurst, tryLateGarbage } from './late-garbage.js';
 
 /**
  * The peer-owns-board backstop. A peer simulates its own board; the host keeps a copy
@@ -160,6 +160,9 @@ export function checkPeerBoardAgreement(game, state, now) {
     if (history.roundGeneration !== generation) game._desyncCount = 0;
     history.record(own, generation);
     const hostView = state?.players?.find?.((candidate) => candidate.steamId === game.localPlayerId);
+    if (hostView && own && hostView.piecesPlaced + 1 === own.piecesPlaced) {
+        observeConsumedBurst(game, state, player, hostView);
+    }
     // A blocked spawn stops prediction. Once a live host has reached or
     // passed that spawn and applied our inputs, the peer needs a fresh
     // board even if the old score, rows and preview all still match.

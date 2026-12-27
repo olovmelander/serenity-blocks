@@ -66,6 +66,30 @@ export function rememberLateAttack(game, msg) {
 }
 
 /**
+ * Two owner drops may both arrive after a burst. The first can empty the
+ * queue before the host reaches our piece. Remember that transition only
+ * when the outgoing queue agrees with the notice, down to every hole.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {Record<string, any>} player
+ * @param {Record<string, any>} view
+ */
+export function observeConsumedBurst(game, state, player, view) {
+    const queued = player.garbageQueue?.entries;
+    if (!queued?.length || view.garbageEntries?.length !== 0
+        || !Number.isSafeInteger(state.snapshotSeq) || state.snapshotSeq <= game.snapshotSeq
+        || state.roundGeneration !== game.roundGeneration || (state.migrationEpoch ?? 0) !== game.migrationEpoch) return;
+    const notice = announcements.get(player);
+    if (!notice || notice.sequence !== state.attackSeq || notice.sequence !== game._attackSeq
+        || notice.placement !== player.gameState.piecesPlaced || notice.piece !== player.gameState.currentPiece) return;
+    notice.consumedBehind = queued.length === notice.rows.length && queued.every((row, i) => {
+        const seen = notice.rows[i];
+        return row.type === seen.type && row.attackId === seen.attackId && row.holeMask === seen.holeMask
+            && row.color === seen.color && row.isLastInBurst === seen.isLastInBurst;
+    });
+}
+
+/**
  * @param {Record<string, any>} game
  * @param {Record<string, any>} state
  * @param {Record<string, any>} player
@@ -77,7 +101,11 @@ function announcedRows(game, state, player, ack) {
     if (!notice
         || notice.host !== game.network.hostSteamId || notice.round !== game.roundGeneration
         || notice.epoch !== game.migrationEpoch || notice.life !== player._respawnSeq
-        || notice.sequence !== state.attackSeq || notice.first !== game._attackSeq + 1) return null;
+        || notice.sequence !== state.attackSeq) return null;
+    if (notice.first !== game._attackSeq + 1) {
+        if (notice.sequence !== game._attackSeq || notice.placement !== board.piecesPlaced
+            || !notice.consumedBehind || player.garbageQueue?.entries?.length !== 0) return null;
+    }
     if (notice.placement === board.piecesPlaced) return notice.piece === board.currentPiece ? notice.rows : null;
 
     // The event can beat the owner's drop by one input, with no snapshot
@@ -217,6 +245,7 @@ export function tryLateGarbage(game, state, view) {
         || !sameWell(trial.boardGrid, view.grid)) return false;
     if (!matchesPredictedPose(game, view, piece, trial)) return false;
 
+    if (announcements.get(player)?.sequence === state.attackSeq) announcements.delete(player);
     restoreBoardState(board, { grid: trial.boardGrid, lockedPieces: trial.lockedPieces }, {
         adoptBoard: true, mirrorGrid: true, keepCurrentPiece: true,
     });

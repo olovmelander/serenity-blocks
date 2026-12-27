@@ -143,6 +143,55 @@ describe('peer lock and host attack cross in flight', () => {
         expect(peer.getLocalPlayer().gameState.boardGrid).toEqual(target.gameState.boardGrid);
     });
 
+    it.each([
+        ['matching rows', null],
+        ['a changed hole', (row) => { row.holeMask ^= 4; }],
+        ['a changed color', (row) => { row.color = '#ffffff'; }],
+        ['a different burst', (row) => { row.attackId = 'old'; }],
+    ])('checks two drops in flight against %s as the host catches up', async (_, change) => {
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        const local = peer.getLocalPlayer().gameState;
+        const remote = host.players.get('P1').gameState;
+        const drop = async () => {
+            peer.sendInput('drop', { type: 'hard' });
+            peer.flushInputBatch();
+            await vi.advanceTimersByTimeAsync(160);
+            return wire.pending.splice(0);
+        };
+        const first = await drop();
+        const second = await drop();
+        const falling = local.currentPiece;
+        expect(local.piecesPlaced).toBe(remote.piecesPlaced + 2);
+        host.sendGarbageAttack(triple());
+        await broadcastFrames(1);
+        expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(2);
+        if (change) change(peer.getLocalPlayer().garbageQueue.entries[0]);
+        wire.pending.push(...first);
+        wire.drain();
+        await step(vi, wire, 160);
+        await broadcastFrames(1);
+        // The host has consumed the rows, but its frame is still one placement behind.
+        expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(0);
+        expect(local.piecesPlaced).toBe(remote.piecesPlaced + 1);
+        wire.pending.push(...second);
+        wire.drain();
+        await step(vi, wire, 160);
+        expect(remote.piecesPlaced).toBe(local.piecesPlaced);
+        expect(remote.boardGrid.flat().filter(Boolean)).toHaveLength(26);
+        // Even a matching well cannot justify reusing an old notice after another attack.
+        const later = structuredClone(host.buildStateSnapshot());
+        expect(later.attackSeq).toBe(peer._attackSeq);
+        later.snapshotSeq += 1;
+        later.attackSeq += 1;
+        expect(checkPeerBoardAgreement(peer, later, Date.now())).toBe('differ');
+        expect(local.boardGrid.flat().filter(Boolean)).toHaveLength(8);
+        await broadcastFrames(6);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(change ? 1 : 0);
+        if (!change) expect(local.currentPiece).toBe(falling);
+        expect(local.boardGrid).toEqual(remote.boardGrid);
+    });
+
     async function queueCrossing() {
         const { host, peers: [peer], wire } = session;
         await startSessionMatch(vi, session);
