@@ -1305,3 +1305,44 @@ differences are inconclusive. Extreme towers are stress fixtures.
 Next verify the ongoing eight-client longS run on silentClear. Investigate
 duplicated hole capture and remaining core lint. Isolated more detailed
 inspection of render costs and impaired network pauses in parallel.
+
+**16:55** Verified 0fbd84d and the following two local commits. Tree clean.
+The longS V2 run on 5e2e12e (`QA_CPU=0 bash extended.sh` in the
+linked soak kit) passed three 1,200,012 ms matches, 8 simulated endpoints,
+8% loss, seeds 271226 / 926015 / 147059. All 24 views agreed and
+finished, loops stopped, no transport failures, timers returned to zero.
+The initial comparison looked for the wrong filename. A recursive diff of
+longM and longS `extended-7.json` found only three generated record IDs.
+
+- P1 b1ac3c7. The local mode checked goals every tenth *rendered*
+  frame number. Rendering only odd simulation ticks at 30 Hz skipped
+  every decision for 10 s. With real drops at ticks 3 and 7 the
+  scores went from 960/980 to 1008/1026, allowing a later player to take
+  the match at tick 10. Legacy 30/60 Hz and 120/400 Hz disagreed as
+  well. local-multiplayer-loop.js now decides after all seats, leaving
+  simultaneous deaths to the existing batch. Removed winner logic from
+  LocalMultiplayerMode.js presentation. In the linked app run
+  `taskset -c 1 node ../renderer-review/drops.mjs` and repeat with
+  hud.mjs. 11 real-drop and 14 injected cases, all now player 1 in 50–100 ms.
+  Headless loops and fake clocks. Test harness initially failed to
+  bind fixed inputs, corrected the controller doubles, then confirmed
+  seven red tests including the 1008/1026 score. On branch
+  `taskset -c 1,2 node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*local-multiplayer*,local-*match*,local-ffa-*,*hot-potato*,*local*versus*,*fixed*top*,*versus*clock*}.test.js`
+  passed 222 including team draw, interrupted outcome and catch-up.
+  Test lint corrected, loop and tests clean, existing mode debt unchanged.
+  Typecheck and architecture fitness passed.
+- P1 f5af84c. InfinityMinimap.js previously ignored cell blindness and
+  its version. Real full_blind in Infinity Last Standing exposed all four
+  cells of an O on cached and fresh builds. After, the recording context
+  measures 4 → 0 → 0 on forced rebuild → 4 on reveal. No changes to
+  collision, total height or climb. Two red tests now pass including
+  partial and unchanged frames. From the linked app run
+  `taskset -c 4 node ../renderer-review/infinity.mjs` and on branch
+  `taskset -c 4 node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{*infinity*,*blind*,*local-multiplayer*,local-*match*,local-ffa-*,*hot-potato*,*local*versus*}.test.js`
+  (415 passed, one pre-existing test lint warning).
+
+Next address minimap dimensions and empty roof distance, HUD cadence,
+the opponent interpolation cases and the isolated hole-mask experiment.
+The latter passed two differentials. One scratch run of the garbage
+boundary tripwire lacked Git metadata, rerunning with the real index
+read-only. No branch WIP. Impaired-link review continues in scratch.
