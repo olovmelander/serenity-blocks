@@ -1,6 +1,8 @@
 import { BaseGameMode } from './BaseGameMode.js';
 import { BoardJuice } from '../../rendering/phaser/board-juice.js';
-import { createOnlineBoard, disposeOnlineBoard, showSpectatorBoard } from '../../rendering/phaser/online-match-board.js';
+import {
+    createOnlineBoard, disposeOnlineBoard, prepareOnlineRenderer, releaseOnlineRenderer, showSpectatorBoard,
+} from '../../rendering/phaser/online-match-board.js';
 import { ComboTracker, noteLockForCombo, announceCombo } from '../combo-tracker.js';
 import { GAME_MODES } from '../constants.js';
 import { SteamNetworking } from '../steam/steam-networking.js';
@@ -237,9 +239,12 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 await this.handleLobbyBrowserCancelled();
                 return;
             }
+            await prepareOnlineRenderer(this);
+            if (this._onlineActivation !== activation || !this.isActive) return;
             await this.showLobbyBrowser();
         } catch (error) {
             if (this._onlineActivation !== activation || !this.isActive) return;
+            releaseOnlineRenderer(this);
             console.error('[OnlineMultiplayer] Failed to activate:', error);
             window.dispatchEvent(new CustomEvent('serenity:toast', { detail: { message: `Online play could not start. ${error.message}`, type: 'error' } }));
             throw error;
@@ -2609,6 +2614,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     async onDeactivate() {
         this._onlineActivation = null;
         if (this._matchStage) disposeOnlineBoard(this);
+        releaseOnlineRenderer(this);
         await super.onDeactivate();
 
         // Clean up game rendering first, always: the stage goes up before the countdown, while

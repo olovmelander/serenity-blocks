@@ -1,9 +1,80 @@
 import Phaser from 'phaser';
-import { phaserBoardRuntimeConfig } from './frame-rate-policy.js';
+import { applyPhaserFrameRate, phaserBoardRuntimeConfig } from './frame-rate-policy.js';
 import { COLS, ROWS } from '../../core/constants.js';
 
-// One Phaser game per local board. A return or rematch can interrupt
-// either the scene import or the interval between boot and ready.
+// Creating a WebGL context can wait for work queued by a running theme.
+// Boot before joining a timed lobby. Only the renderer and textures span rounds.
+const renderers = new WeakMap();
+
+function boardGame(mode, container, scene) {
+    // Keep the local board resolution fixed and let CSS handle scaling.
+    const width = COLS * 40;
+    const height = ROWS * 40;
+    return new Phaser.Game({
+        ...phaserBoardRuntimeConfig(mode.deps, Phaser.WEBGL),
+        parent: container,
+        width,
+        height,
+        transparent: true,
+        // The mode owns input. A sleeping Phaser loop cannot drain DOM event queues.
+        input: {
+            keyboard: false, mouse: false, touch: false, gamepad: false,
+        },
+        scene,
+        scale: {
+            mode: Phaser.Scale.NONE, autoCenter: Phaser.Scale.NO_CENTER, width, height,
+        },
+        render: { pixelArt: true },
+    });
+}
+
+function waitForBoot(game, owner) {
+    if (game.isRunning) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+        let timeout;
+        function ready(error) {
+            clearTimeout(timeout);
+            game.events.off('ready', ready);
+            owner.cancel = null;
+            if (error) reject(error);
+            else resolve();
+        }
+        timeout = setTimeout(() => ready(new Error('Online board renderer did not start')), 10000);
+        owner.cancel = ready;
+        game.events.once('ready', ready);
+    });
+}
+
+export function releaseOnlineRenderer(mode) {
+    const renderer = renderers.get(mode);
+    if (!renderer) return;
+    renderers.delete(mode);
+    renderer.cancel?.();
+    const { game } = renderer;
+    game.destroy(true);
+    // Phaser defers destruction to its next step.
+    if (game.isRunning) game.loop.wake();
+}
+
+export async function prepareOnlineRenderer(mode) {
+    if (!mode.deps?.phaserGame || renderers.has(mode)) return;
+    const container = document.getElementById('online-main-board');
+    if (!container) return;
+    try {
+        const renderer = { game: boardGame(mode, container, []) };
+        renderers.set(mode, renderer);
+        const { game } = renderer;
+        await waitForBoot(game, renderer);
+        if (renderers.get(mode) !== renderer) return;
+        game.loop.sleep();
+        game.canvas.remove();
+    } catch (error) {
+        releaseOnlineRenderer(mode);
+        // Keep spectating available. Players can retry the regular boot on match entry.
+        console.warn('[OnlineMultiplayer] Could not prepare the board renderer', error);
+    }
+}
+
 export async function createOnlineBoard(mode, stage) {
     const container = document.getElementById('online-main-board');
     if (!container) throw new Error('Main board container not found');
@@ -13,34 +84,20 @@ export async function createOnlineBoard(mode, stage) {
     const { createBoardScene } = await import('./board-scene.js');
     if (mode._matchStage !== stage) return;
 
-    // Keep the local board resolution fixed and let CSS handle scaling.
-    const width = COLS * 40;
-    const height = ROWS * 40;
-    const game = new Phaser.Game({
-        ...phaserBoardRuntimeConfig(mode.deps, Phaser.WEBGL),
-        parent: container,
-        width,
-        height,
-        transparent: true,
-        scene: createBoardScene(Phaser),
-        scale: {
-            mode: Phaser.Scale.NONE, autoCenter: Phaser.Scale.NO_CENTER, width, height,
-        },
-        render: { pixelArt: true },
-    });
+    const scene = createBoardScene(Phaser);
+    const renderer = renderers.get(mode);
+    if (renderer) {
+        const { game } = renderer;
+        mode.mainPhaserGame = game;
+        container.appendChild(game.canvas);
+        applyPhaserFrameRate(game, phaserBoardRuntimeConfig(mode.deps, Phaser.WEBGL).fps.limit);
+        mode.mainBoardScene = game.scene.add('BoardScene', scene, true);
+        game.loop.wake();
+        return;
+    }
+    const game = boardGame(mode, container, scene);
     mode.mainPhaserGame = game;
-    await new Promise((resolve) => {
-        function ready() {
-            stage.cancel = null;
-            resolve();
-        }
-        stage.cancel = () => {
-            game.events.off('ready', ready);
-            ready();
-        };
-        if (game.isRunning) ready();
-        else game.events.once('ready', ready);
-    });
+    await waitForBoot(game, stage);
     if (mode._matchStage === stage) mode.mainBoardScene = game.scene.getScene('BoardScene');
 }
 
@@ -51,7 +108,14 @@ export function disposeOnlineBoard(mode) {
     const game = mode.mainPhaserGame;
     mode.mainPhaserGame = null;
     mode.mainBoardScene = null;
-    game?.destroy(true);
+    if (!game) return;
+    if (game === renderers.get(mode)?.game) {
+        game.loop.sleep();
+        game.scene.remove('BoardScene');
+        game.canvas.remove();
+    } else {
+        game.destroy(true);
+    }
 }
 
 export function showSpectatorBoard(mode) {
