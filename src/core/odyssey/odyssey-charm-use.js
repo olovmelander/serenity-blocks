@@ -17,6 +17,7 @@
  * from a key press is off-tick there. A fixed-tick path would route the use through
  * applyOdysseyFixedCommand; none exists yet.
  */
+import { runFeedback } from '../game-feedback.js';
 import { markBoardDirty, rebuildBoardGridFromPieces } from '../board.js';
 import { restoreBoardState } from '../game.js';
 import { DEMO_FIXED_SIMULATION_CLOCK } from '../demo/DemoRecorder.js';
@@ -246,9 +247,9 @@ export function tryOdysseyHearth(mode, session) {
     if (!revived) return false;
     run.hearthArmed = false;
     run.hearthUsed = true;
-    mode._getBoardScene?.()?.sharedEffects?.playPerfectClear?.(0);
-    mode.deps?.soundManager?.sfxPlayer?.playPerfectClear?.();
-    syncOdysseyCharmHud(mode, session);
+    runFeedback(() => mode._getBoardScene?.()?.sharedEffects?.playPerfectClear?.(0));
+    runFeedback(() => mode.deps?.soundManager?.sfxPlayer?.playPerfectClear?.());
+    runFeedback(() => syncOdysseyCharmHud(mode, session));
     console.log('[Odyssey] Hearth: the well empties and the orb goes on');
     return true;
 }
@@ -314,8 +315,8 @@ export function odysseyCharmRefusal(mode, session, charmId, count) {
 }
 
 /**
- * Use a charm during the current orb: the effect now, its feedback on the well, one less in the
- * bag (saved), and the chip told. Refused presses change nothing and say why.
+ * Apply and spend the charm before notifying the well, sound and HUD. These observers
+ * can fail or trigger another press. Refused presses change nothing and say why.
  * @param {object} mode
  * @param {string} charmId
  * @returns {{ ok: boolean, charmId: string, reason?: string }}
@@ -328,45 +329,49 @@ export function activateOdysseyCharm(mode, charmId) {
     const { gameState } = session;
     const run = session.charms;
     const nowMs = odysseyLevelNowMs(mode, session);
-    const effects = mode._getBoardScene?.()?.sharedEffects;
-    const sfx = mode.deps?.soundManager?.sfxPlayer;
     let applied = false;
+    let feedback;
     if (charmId === 'tide') {
         const floor = odysseyCharmFloor(session);
         const rows = odysseyTideRows(gameState, ODYSSEY_TIDE_ROWS, floor);
         applied = applyOdysseyTide(gameState, ODYSSEY_TIDE_ROWS, floor);
-        if (applied) {
-            // The impact's weight without the "Quad" callout four lines would earn: nothing Tide clears counts.
+        feedback = () => {
+            const effects = mode._getBoardScene?.()?.sharedEffects;
+            // Keep the impact without a four-line callout. Tide scores no lines.
             effects?.playLineClearImpact?.(Math.min(ODYSSEY_TIDE_ROWS, 3), 1);
             effects?.triggerLineClearFlash?.(rows);
             effects?.spawnLineClearParticles?.(rows);
-            sfx?.playLineClear?.();
-        }
+            return mode.deps?.soundManager?.sfxPlayer?.playLineClear?.();
+        };
     } else if (charmId === 'still-air') {
         applied = Boolean(beginOdysseyStillAir(session, nowMs));
-        if (applied) sfx?.playLevelUp?.();
+        feedback = () => mode.deps?.soundManager?.sfxPlayer?.playLevelUp?.();
     } else if (charmId === 'long-breath') {
         const seconds = applyOdysseyLongBreath(session);
         applied = seconds > 0;
-        if (applied) {
+        feedback = () => {
             mode.odysseyHUD?.extendTimeLimit?.(seconds);
-            sfx?.playCascadeChime?.(2);
-        }
+            return mode.deps?.soundManager?.sfxPlayer?.playCascadeChime?.(2);
+        };
     } else if (charmId === 'hearth') {
         run.hearthArmed = true;
         applied = true;
-        const scene = effects?.scene;
-        const width = Number(scene?.cols) * Number(scene?.blockSize);
-        const height = Number(scene?.rows) * Number(scene?.blockSize);
-        if (Number.isFinite(width) && Number.isFinite(height)) {
-            effects.createShockwaveRing?.(width / 2, height * 0.62, HEARTH_RING_TONE, 1);
-        }
-        sfx?.playLevelUp?.();
+        feedback = () => {
+            const effects = mode._getBoardScene?.()?.sharedEffects;
+            const scene = effects?.scene;
+            const width = Number(scene?.cols) * Number(scene?.blockSize);
+            const height = Number(scene?.rows) * Number(scene?.blockSize);
+            if (Number.isFinite(width) && Number.isFinite(height)) {
+                effects.createShockwaveRing?.(width / 2, height * 0.62, HEARTH_RING_TONE, 1);
+            }
+            return mode.deps?.soundManager?.sfxPlayer?.playLevelUp?.();
+        };
     }
     if (!applied) return { ok: false, charmId, reason: 'refused' };
     run.used.push(charmId);
     mode.odysseyState?.spendCharm?.(charmId);
-    syncOdysseyCharmHud(mode, session, nowMs);
+    if (feedback) runFeedback(feedback);
+    runFeedback(() => syncOdysseyCharmHud(mode, session, nowMs));
     console.log(`[Odyssey] Charm used: ${charmId}`);
     return { ok: true, charmId };
 }

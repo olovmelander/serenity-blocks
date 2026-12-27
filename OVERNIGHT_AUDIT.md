@@ -521,3 +521,12 @@ live physics now ends solved with Undo, including the exception. Passed
 138 solves in 12 tiers, 568 locks, 430 hints, 138 undos/re-solves and 138
 restarts. Typecheck and 28 tests in `npx vitest run tests/unit/stillfall-{mode,hud,rename-migration}.test.js`
 passed. Next close the same failure window in Odyssey charm use, then breathing saves.
+
+**01:59** Verified `a4680c4`. **P1 Odyssey charm accounting.** A lost sound
+device left effects applied but unspent. `node ../scratch/campaign-review/charms.mjs "$PWD"`
+went from 90 s, one charm left and ranked after three Long Breath presses to
+30 s, zero left and unranked, matching healthy audio. Commit use before
+presentation in odyssey-charm-use. Hearth still absorbs the top-out through
+an effect failure. All five red tests now pass. `npx vitest run tests/unit/odyssey-{charm*,time-board*,*hearth*,bot-match*,victory-lap*,level-session*} --maxWorkers=3` passed 152,
+typecheck passed, no new lint issues. Reran 30 charm tests after forwarding
+sound promises to the guard. Next protect storage for the breathing collection.
