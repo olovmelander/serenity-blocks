@@ -13,7 +13,7 @@ import { JOIN_LIFECYCLE_STATES } from './join-lifecycle.js';
 import { predatesRespawn } from './respawn.js';
 
 // The reliable notice is never enqueued. It may explain a difference only
-// for the piece already falling at delivery, under the same authority.
+// for the falling piece or its immediately acknowledged hard drop.
 // Key by seat because the piece pool is shared across games.
 const announcements = new WeakMap();
 
@@ -40,6 +40,9 @@ export function rememberLateAttack(game, msg) {
         epoch: game.migrationEpoch,
         life: player._respawnSeq,
         placement: board.piecesPlaced,
+        preview: board.nextPieces?.[0],
+        lines: board.lines,
+        input: game.inputSequence,
         sequence: data.attackSeq,
         rows: masks.map((holeMask, i) => ({
             type: 'line', attackId: data.attackId, color, holeMask, isLastInBurst: i === masks.length - 1,
@@ -47,15 +50,28 @@ export function rememberLateAttack(game, msg) {
     });
 }
 
-/** @param {Record<string, any>} game @param {Record<string, any>} state @param {Record<string, any>} player */
-function announcedRows(game, state, player) {
+/**
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {Record<string, any>} player
+ * @param {number} ack
+ */
+function announcedRows(game, state, player, ack) {
     const board = player.gameState;
     const notice = announcements.get(player);
-    if (!notice || notice.piece !== board.currentPiece
+    if (!notice
         || notice.host !== game.network.hostSteamId || notice.round !== game.roundGeneration
         || notice.epoch !== game.migrationEpoch || notice.life !== player._respawnSeq
-        || notice.placement !== board.piecesPlaced || notice.sequence !== state.attackSeq
-        || notice.sequence !== game._attackSeq + 1) return null;
+        || notice.sequence !== state.attackSeq || notice.sequence !== game._attackSeq + 1) return null;
+    if (notice.placement === board.piecesPlaced) return notice.piece === board.currentPiece ? notice.rows : null;
+
+    // The event can beat the owner's drop by one input, with no snapshot
+    // in between. Require that exact drop and the preview it dealt.
+    const history = game.inputHistory;
+    const drop = history?.[history.length - (game.inputSequence - notice.input)];
+    if (board.piecesPlaced !== notice.placement + 1 || board.lines !== notice.lines
+        || board.currentPiece.type !== notice.preview || drop?.type !== 'drop' || drop.data?.type !== 'hard'
+        || drop.data.placement !== notice.placement || drop.seq !== notice.input + 1 || drop.seq > ack) return null;
     return notice.rows;
 }
 
@@ -155,7 +171,7 @@ export function tryLateGarbage(game, state, view) {
         || hasBlindCells(board)) return false;
 
     const queued = player.garbageQueue?.entries;
-    const rows = queued?.length === 0 ? announcedRows(game, state, player) : queued;
+    const rows = queued?.length === 0 ? announcedRows(game, state, player, view.lastInputSeq) : queued;
     if (!rows?.length || rows.length > board.boardGrid.length || view.garbageEntries?.length !== 0
         || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
             || !Number.isInteger(e.holeMask) || !e.color)) return false;

@@ -75,6 +75,50 @@ describe('peer lock and host attack cross in flight', () => {
         expect(peer.getLocalPlayer().gameState.nextPieces).toEqual(authoritative.nextPieces);
     });
 
+    it.each([
+        ['confirmed drop', null],
+        ['missing input', (history) => { history.length = 0; }],
+        ['old placement', (history) => { history.at(-1).data.placement -= 1; }],
+        ['soft drop', (history) => { history.at(-1).data.type = 'soft'; }],
+        ['wrong sequence', (history) => { history.at(-1).seq -= 1; }],
+    ])('checks a burst announced one input before lock without a queue snapshot (%s)', async (_, change) => {
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        const player = peer.getLocalPlayer();
+        const local = player.gameState;
+        const preview = local.nextPieces[0];
+        const placement = local.piecesPlaced;
+        host.sendGarbageAttack(triple());
+        wire.drain();
+        expect(player.garbageQueue.entries).toEqual([]);
+        expect(local.piecesPlaced).toBe(placement);
+        peer.sendInput('drop', { type: 'hard' });
+        peer.flushInputBatch();
+        wire.drain();
+        await step(vi, wire, 400);
+        const authoritative = host.players.get('P1').gameState;
+        expect(local.boardGrid.flat().filter(Boolean)).toHaveLength(4);
+        expect(authoritative.boardGrid.flat().filter(Boolean)).toHaveLength(22);
+        expect(local.currentPiece.type).toBe(preview);
+        expect(local.piecesPlaced).toBe(placement + 1);
+        const history = structuredClone(peer.inputHistory);
+        if (change) change(peer.inputHistory);
+        const falling = local.currentPiece;
+        const state = structuredClone(host.buildStateSnapshot());
+        state.snapshotSeq += 1;
+        const verdict = checkPeerBoardAgreement(peer, state, Date.now());
+        expect(verdict).toBe(change ? 'differ' : 'agree');
+        if (change) {
+            expect(local.boardGrid.flat().filter(Boolean)).toHaveLength(4);
+            peer.inputHistory = history;
+        }
+        await broadcastFrames(6);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+        expect(local.boardGrid).toEqual(authoritative.boardGrid);
+        expect(local.currentPiece).toBe(falling);
+        expect(player.garbageQueue.entries).toEqual([]);
+    });
+
     async function queueCrossing() {
         const { host, peers: [peer], wire } = session;
         await startSessionMatch(vi, session);
