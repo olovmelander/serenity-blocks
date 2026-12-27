@@ -785,7 +785,7 @@ export class SteamCloudSyncManager {
         dirtyKeys.forEach((key) => {
             if (cloudKeys.includes(key)) {
                 edits.add(key);
-                revisions.set(key, {});
+                revisions.set(key, this.settingsManager?.bindingEditSnapshot?.(key) || {});
             }
         });
         if (edits.size > 0) {
@@ -799,14 +799,18 @@ export class SteamCloudSyncManager {
         if (!edits) return;
         const revisions = this.localEditRevisions.get(fileName);
         const acknowledged = [];
+        const partial = new Map();
         // An older snapshot cannot acknowledge a subsequent edit to the same key.
         sentEdits.forEach((revision, key) => {
-            if (revisions?.get(key) !== revision) return;
+            if (revisions?.get(key) !== revision) {
+                if (revision instanceof Map) partial.set(key, revision);
+                return;
+            }
             edits.delete(key);
             revisions?.delete(key);
             acknowledged.push(key);
         });
-        this.settingsManager?.acknowledgePreferenceEdits?.(acknowledged);
+        this.settingsManager?.acknowledgePreferenceEdits?.(acknowledged, partial);
         if (edits.size === 0) {
             this.localEdits.delete(fileName);
             this.localEditRevisions.delete(fileName);

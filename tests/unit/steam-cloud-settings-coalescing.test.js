@@ -253,6 +253,77 @@ describe('Steam Cloud uploads during a live slider drag', () => {
     });
 });
 
+describe('an acknowledgment for one binding while saving another', () => {
+    it('records a partial confirmation even when the primary profile stays locked at quit', async () => {
+        const settings = new SettingsManager();
+        settings.update({ keyBindings: { moveLeft: 'j', moveRight: 'k', softDrop: 'l' } });
+        settings.save();
+        const cloud = new SteamCloudSyncManager({ settingsManager: settings });
+        managers.push(cloud);
+        cloud._registerEventHandlers();
+        markCloudRead(cloud);
+        const write = localStorage.setItem.getMockImplementation();
+        steam.cloudWrite.mockImplementation(async (file) => {
+            if (file === 'keybinds.json') {
+                for (const moveRight of ['b', 'k']) {
+                    settings.update({ keyBindings: { moveRight } });
+                    settings.save();
+                }
+                localStorage.setItem.mockImplementation((name, json) => {
+                    if (name === settings.STORAGE_KEY) throw new Error('quota');
+                    write(name, json);
+                });
+            }
+            return { supported: true, success: true };
+        });
+        await cloud._flushPendingUploads();
+        cloud.dispose();
+        localStorage.setItem.mockImplementation(write);
+        const next = new SettingsManager();
+        next.load();
+        expect(next.mergePendingBindings('keyBindings', { moveLeft: 'o', moveRight: 'p', softDrop: 'u' }))
+            .toMatchObject({ moveLeft: 'o', moveRight: 'k', softDrop: 'u' });
+    });
+
+    it.each(['moveLeft', 'moveRight'])('keeps a newer local %s, retiring only acknowledged actions', async (action) => {
+        const settings = new SettingsManager();
+        settings.save({ emitEvent: false });
+        const manager = new SteamCloudSyncManager({ settingsManager: settings });
+        managers.push(manager);
+        manager._registerEventHandlers();
+        markCloudRead(manager);
+        const file = 'keybinds.json';
+        let remote = JSON.stringify(manager._exportKeybinds());
+        manager.preferenceCopies.set(file, remote);
+        steam.cloudRead.mockImplementation(async (name) => ({ supported: true, data: name === file ? remote : null }));
+        let first = true;
+        steam.cloudWrite.mockImplementation(async (name, data) => {
+            if (name === file) {
+                remote = data;
+                if (first) {
+                    first = false;
+                    settings.update({ keyBindings: { [action]: 'l' } });
+                    settings.save();
+                }
+            }
+            return { supported: true, success: true };
+        });
+        settings.update({ keyBindings: { moveLeft: 'j' } });
+        settings.save();
+        await manager._flushPendingUploads();
+        const other = JSON.parse(remote);
+        expect(other.keyBindings.moveLeft).toBe('j');
+        other.keyBindings.moveLeft = 'k';
+        remote = JSON.stringify(other);
+        await manager.flushPendingUploads();
+        const expected = action === 'moveRight' ? { moveLeft: 'k', moveRight: 'l' }
+            : { moveLeft: 'l', moveRight: 'ArrowRight' };
+        expect(JSON.parse(remote).keyBindings).toMatchObject(expected);
+        expect(new SettingsManager().load().keyBindings).toMatchObject(expected);
+        manager.dispose();
+    });
+});
+
 describe('settings saved while Steam Cloud starts', () => {
     it('defers both preference directions until a failed local read can be recovered', async () => {
         const settings = new SettingsManager();

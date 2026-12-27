@@ -2463,3 +2463,23 @@ with the sample windows. No page errors. Graph measurement,
 no physical speaker, loudness or device hardware claim. Next
 protect concurrent independent controls during a binding upload,
 then verify end events and wake from rest.
+
+**07:42** Verified `d28d883`. P1. While a Left binding was uploading,
+a newer Right edit prevented acknowledgment of Left. A later upload
+could replace another device's newer Left even after a restart. Track
+individual binding revisions and let a partial receipt clear only
+confirmed actions, including after a locked profile write. A deliberate
+change away and back keeps its newer revision. `taskset -c 0 node ../scratch/save-integrity/slot-ack.mjs "$PWD"`
+8/12 → 12/12, `taskset -c 0 node ../scratch/save-integrity/slot-ack-matrix.mjs "$PWD"` 640/2,560 →
+2,560/2,560 across eight timing points, eight layouts, retries and
+reloads. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js -t 'acknowledgment for one binding'` initially 1/2. Afterward
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js tests/unit/steam-cloud-write-ownership.test.js`
+143 passed including locked receipt and repeat selection.
+`taskset -c 1,2 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=2 tests/unit/settings- tests/unit/reduce-flashing` 972 passed. Scoped ESLint against v30
+unchanged at 14 errors and 20 warnings. Local mock storage only.
+Independent v29 check `../scratch/soak-delta/placement-checks.sh verified`
+750 passed including all 570 eligible buffered taps. Replaying the
+seven affected scenarios through the final standings patch agreed
+on all legacy fields across 18 matches. Next reproduce desktop
+adaptive scale persistence during a slider change and a stale theme
+catalog during a preference upload.

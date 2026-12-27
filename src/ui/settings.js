@@ -470,6 +470,7 @@ export class SettingsManager {
         this.lastSavedJSON = null;
         this.pendingPreferences = {};
         this.preferenceWriteId = null;
+        this.bindingRevisions = new Map();
         this.recoveryBaseline = null;
         this.normalizedBindings = Object.fromEntries(
             Object.entries(BINDING_SANITIZERS).map(([key, sanitize]) => {
@@ -488,7 +489,15 @@ export class SettingsManager {
         return Object.keys(this.pendingPreferences);
     }
 
-    _withPreferenceEdits(dirtyKeys, baseline) {
+    // A second action can change while the first is being uploaded.
+    // Remember revisions per action, including changes back to an old value.
+    bindingEditSnapshot(key) {
+        const slots = this.pendingPreferences[key];
+        if (!Array.isArray(slots)) return null;
+        return new Map(slots.map((action) => [action, this.bindingRevisions.get(key)?.get(action)]));
+    }
+
+    _withPreferenceEdits(dirtyKeys, baseline, revisions) {
         const pending = { ...this.pendingPreferences };
         for (const key of dirtyKeys.filter(sharedPreference)) {
             if (pending[key] === true || !Object.hasOwn(BINDING_SANITIZERS, key)) {
@@ -497,7 +506,12 @@ export class SettingsManager {
             }
             const changed = this.getChanges(baseline[key], this.settings[key]);
             const slots = new Set(pending[key]);
-            Object.keys(changed).forEach((action) => slots.add(action));
+            const layout = new Map(revisions.get(key));
+            for (const action of Object.keys(changed)) {
+                slots.add(action);
+                layout.set(action, {});
+            }
+            revisions.set(key, layout);
             pending[key] = [...slots];
         }
         return pending;
@@ -520,21 +534,26 @@ export class SettingsManager {
         return JSON.stringify({ ...settings, _pendingPreferences: pending, _preferenceWriteId: writeId });
     }
 
-    _confirmedPreferenceKeys(writeId) {
-        if (typeof writeId !== 'string' || !writeId) return [];
+    _restoreReceipt(writeId, pending) {
+        if (typeof writeId !== 'string' || !writeId) return;
         const raw = localStorage.getItem(`${this.STORAGE_KEY}.ack`);
-        if (!raw) return [];
+        if (!raw) return;
         try {
             const receipt = JSON.parse(raw);
-            if (receipt?.id === writeId && Array.isArray(receipt.done)) return receipt.done.filter(sharedPreference);
+            if (receipt?.id !== writeId || !Array.isArray(receipt.done)) return;
+            receipt.done.filter(sharedPreference).forEach((key) => { delete pending[key]; });
+            for (const [key, confirmed] of Object.entries(receipt.actions || {})) {
+                if (!Array.isArray(pending[key]) || !Array.isArray(confirmed)) continue;
+                pending[key] = pending[key].filter((action) => !confirmed.includes(action));
+                if (!pending[key].length) delete pending[key];
+            }
         } catch (error) {
             console.warn('Unreadable preference receipt', error);
         }
-        return [];
     }
 
-    acknowledgePreferenceEdits(keys) {
-        if (!keys.some((key) => Object.hasOwn(this.pendingPreferences, key))) return;
+    acknowledgePreferenceEdits(keys, partial = new Map()) {
+        if (!partial.size && !keys.some((key) => Object.hasOwn(this.pendingPreferences, key))) return;
         try {
             const saved = JSON.parse(this.lastSavedJSON);
             const sent = saved._pendingPreferences || {};
@@ -542,6 +561,14 @@ export class SettingsManager {
             delete saved._preferenceWriteId;
             const pending = { ...this.pendingPreferences };
             keys.forEach((key) => { delete pending[key]; });
+            partial.forEach((previous, key) => {
+                const current = this.bindingEditSnapshot(key);
+                if (!current) return;
+                pending[key] = pending[key].filter((slot) => (
+                    !previous.has(slot) || previous.get(slot) !== current.get(slot)
+                ));
+                if (!pending[key].length) delete pending[key];
+            });
             const json = this._profileJSON(saved, pending);
             try {
                 // Another window might have saved, or a slider may still be
@@ -554,7 +581,14 @@ export class SettingsManager {
                 // Keep one small receipt for this exact batch of local choices.
                 if (!this.preferenceWriteId) throw error;
                 const done = Object.keys(sent).filter((key) => !Object.hasOwn(pending, key));
-                localStorage.setItem(`${this.STORAGE_KEY}.ack`, JSON.stringify({ id: this.preferenceWriteId, done }));
+                const actions = {};
+                for (const [key, slots] of Object.entries(sent)) {
+                    if (Array.isArray(slots) && Array.isArray(pending[key])) {
+                        actions[key] = slots.filter((slot) => !pending[key].includes(slot));
+                    }
+                }
+                const receipt = { id: this.preferenceWriteId, done, actions };
+                localStorage.setItem(`${this.STORAGE_KEY}.ack`, JSON.stringify(receipt));
             }
             this.pendingPreferences = pending;
         } catch (error) {
@@ -678,7 +712,9 @@ export class SettingsManager {
             if (!this.ensureStorageReady()) return false;
             const baseline = this.recoveryBaseline || this.lastSavedSettings;
             const dirtyKeys = Object.keys(this.getChanges(baseline, this.settings));
-            const pending = emitEvent ? this._withPreferenceEdits(dirtyKeys, baseline) : this.pendingPreferences;
+            const revisions = new Map(this.bindingRevisions);
+            const pending = emitEvent
+                ? this._withPreferenceEdits(dirtyKeys, baseline, revisions) : this.pendingPreferences;
             // A receipt for an older upload must never acknowledge a later
             // edit, even if the user chose the very same value again.
             const revision = emitEvent && dirtyKeys.some(sharedPreference)
@@ -691,6 +727,7 @@ export class SettingsManager {
             }
             localStorage.setItem(this.STORAGE_KEY, json);
             this.pendingPreferences = pending;
+            this.bindingRevisions = revisions;
             this.preferenceWriteId = revision;
             this.lastSavedJSON = json;
             this.lastSavedSettings = snapshotSettings(this.settings);
@@ -762,7 +799,7 @@ export class SettingsManager {
                     )),
                 );
                 const writeId = loaded._preferenceWriteId;
-                this._confirmedPreferenceKeys(writeId).forEach((key) => { delete pendingPreferences[key]; });
+                this._restoreReceipt(writeId, pendingPreferences);
                 delete loaded._pendingPreferences;
                 delete loaded._preferenceWriteId;
                 const loadedKeyBindings = loaded.keyBindings || {};
@@ -842,6 +879,7 @@ export class SettingsManager {
                 this.storageReadBlocked = false;
                 this.lastSavedJSON = saved;
                 this.pendingPreferences = pendingPreferences;
+                this.bindingRevisions.clear();
                 this.preferenceWriteId = typeof writeId === 'string' ? writeId : null;
                 this.lastSavedSettings = { ...loaded };
                 this.normalizedBindings = Object.fromEntries(
