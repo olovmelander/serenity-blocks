@@ -1,5 +1,5 @@
 import steamService from './steam-service.js';
-import { legacyAwards, validRun } from '../progression/record-book.js';
+import { legacyAwards, supportedRecordMetadata, validRun } from '../progression/record-book.js';
 import { CloudRecordGenerations, protectedFile } from './cloud-record-generations.js';
 import { mergeStillfallSolves, readStillfallSolves } from '../progression/stillfall-storage.js';
 import { stillfallProgress } from '../stillfall/stillfall-progress.js';
@@ -431,8 +431,14 @@ export class SteamCloudSyncManager {
                         incoming = local;
                     }
                     if (remote.data && incoming) {
+                        if (!supportedOdysseyMetadata(incoming) || this._newerCloudData(fileName, incoming)) {
+                            this._quarantine(fileName, remote.data);
+                            throw new Error('Incompatible Odyssey cloud document');
+                        }
                         migrateOdysseyProgressData(incoming);
-                        if (Number(incoming.version) === ODYSSEY_SAVE_VERSION) await this._recoverAwards(fileName, incoming);
+                        if (Number(incoming.version) === ODYSSEY_SAVE_VERSION) {
+                            await this._recoverAwards(fileName, incoming);
+                        }
                     }
                     // A device that has never opened the Odyssey has nothing to send;
                     // retrying would block every later download of another device's journey.
@@ -866,8 +872,17 @@ export class SteamCloudSyncManager {
 
     _newerCloudData(name, data) {
         if (!data) return false;
-        const version = name === CLOUD_FILES.ODYSSEY ? ODYSSEY_SAVE_VERSION : 1;
-        return Number(data.version) > version || Number(data.schemaVersion) > 1
+        if (name === CLOUD_FILES.HIGHSCORES || name === CLOUD_FILES.STATS) {
+            return !supportedRecordMetadata(data) || !supportedRecordMetadata(data.stats);
+        }
+        if (name === CLOUD_FILES.ODYSSEY) {
+            // A bad reset stamp can fall back to an older generation. An unknown
+            // schema must stop rotation before any slot can be reused.
+            const { schemaVersion, recordSchema } = data;
+            return Number(data.version) > ODYSSEY_SAVE_VERSION
+                || !supportedRecordMetadata({ schemaVersion, recordSchema });
+        }
+        return Number(data.version) > 1 || Number(data.schemaVersion) > 1
             || Number((data.stats ?? data).recordBook?.version) > 1;
     }
 
@@ -889,7 +904,7 @@ export class SteamCloudSyncManager {
     _validated(fileName, raw) {
         if (raw == null) throw new Error('Missing Cloud file');
         const doc = safeParse(raw);
-        let valid = isRecord(doc) && (!doc.version || doc.version === 1);
+        let valid = isRecord(doc) && !this._newerCloudData(fileName, doc) && (!doc.version || doc.version === 1);
         if (fileName === CLOUD_FILES.MANIFEST) valid = valid && (!doc.schemaVersion || doc.schemaVersion === 1) && isRecord(doc.files);
         if (fileName === CLOUD_FILES.HIGHSCORES) {
             const scores = doc?.highScores ?? doc?.scores;
@@ -913,6 +928,7 @@ export class SteamCloudSyncManager {
     async _recoverAwards(fileName, incoming) {
         const owner = steamService.records?.owner;
         if (!owner || !this.highScoreManager) return;
+        if (fileName === CLOUD_FILES.ODYSSEY && !supportedOdysseyMetadata(incoming)) return;
         const ids = legacyAwards(fileName, incoming);
         if (!ids.length) return;
         const stats = await this.highScoreManager.getStatistics();
@@ -1430,6 +1446,11 @@ export class SteamCloudSyncManager {
             payload = await this._exportHighScores({ includeUpdatedAt });
         } else if (fileName === CLOUD_FILES.STATS) {
             payload = await this._exportStats({ includeUpdatedAt });
+            // Do not create a recovery slot that this build cannot reopen.
+            if (this._newerCloudData(fileName, payload)) {
+                if (forUpload) throw new Error('Unsupported local statistics');
+                return null;
+            }
         } else if (fileName === CLOUD_FILES.STILLFALL) {
             const saved = readStillfallSolves();
             if (!saved) {

@@ -1227,3 +1227,16 @@ retry. Two red startup tests with `taskset -c 2,3 npx vitest run tests/unit/stea
 suite via `--exclude tests/unit/steam-cloud-record-schemas.test.js`. Lint unchanged
 from 4348344. Next integrate cloud version checks (17/27 red in untracked
 schema test) followed by local protection.
+
+**04:11** Verified `a6497e0`. P0 older builds could use newer
+formats to grant milestones, overwrite shared scores or contaminate
+recovery slots. At the v15 checkpoint the disposable storage probe
+lost 5/9 files with version 99 and put one incompatible Odyssey save
+in rotation. Validate envelope, record and nested statistics metadata
+before use, keep incompatible files quarantined with the upload pending,
+retain fallback for damaged dates. `node ../scratch/review-save2/records.mjs "$PWD"`
+now leaves all nine intact. `node ../scratch/review-save2/future.mjs "$PWD"`
+leaves zero incompatible slots and unrelated settings sync. 17 of 27
+new tests failed on 4348344 with `taskset -c 2,3 npx vitest run tests/unit/steam-cloud-record-schemas.test.js --maxWorkers=2`, 266 passed
+with the 04:09 command after the fix. Scoped lint no increase. Steam
+and IndexedDB simulated. Next protect local record transactions.
