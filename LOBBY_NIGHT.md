@@ -207,3 +207,44 @@ e5c7061. Task branch only. The checkout remains free of unrelated edits.
   image diagnostics on browser shutdown. Next run the complete suite and
   repeat the two-process cases on frozen 9012855. Check menu latency,
   old protocol replies, invite timing, private lobby races and recovery.
+
+**00:54, 28 December.** Verified 95a426c and 62bb11a. Local only.
+
+- Complete regression on frozen 95a426c (code 9012855). `taskset -c 1,3,4 npm test -- --maxWorkers=3 --no-cache --reporter=verbose` passed 33,174 in
+  1,718 files, including 2,560 in the 163-file multiplayer selection.
+  1,235.65 s. The three conditional skips were two alternate Three versions
+  in three-precompile-live-restore and Crystal Cave Minimal. No failures.
+- Five two-process Chromium trials at High, this time restricted to CPU
+  IDs 0,2 alongside the suite. All linked six programs per seat before
+  joining, no further links. Match startup 5,243–5,802 ms including countdown.
+  Only the lossy link kept both players. Bad Wi-Fi seed 35122 still lost a
+  seat to a 16.6–25.2 s guest task via the menu, direct helpers, simultaneous
+  entry and a diagnostic without hidden theme warm-up. Two scratch tests
+  waiting on the hidden WebGPU queue failed too. One wait hit 45 s. Discarded.
+  Extra trace probes on the unchanged game passed one of two. In cdp901_first1
+  the guest task at +36.2 s was a Canvas2D FinalizeFrame / SharedContextRateLimiter
+  GPU wait of 20,198 ms (50 ms CPU) following an opponent next queue update.
+  Trace canvas submission timing next. No timeout or quality changes.
+- paceB, 3 × 1,800 opportunities per build with 60 warm-up frames, the
+  small 512×256 WebGPU clear microbenchmark. Mean 60.003 → 59.925 Hz
+  (−0.13%), 1% / 0.1% lows 59.524 / 59.524 → 52.781 / 27.688. Both
+  16.7 / 16.7 / 16.8 ms at p50/95/99 and zero frames over 50 ms.
+  Five misses clustered during concurrent compilation in the first
+  candidate run, zero in its next two. Repeat in isolation.
+- P0 62bb11a, OnlineMultiplayerMode.js and tests/unit/lobby-type.test.js.
+  A delayed public match lookup changed the next private game's ID and
+  advertised its join link. A late player or spectator could already be
+  playing while still seeing the waiting room. Register match listeners
+  before the first reply. Keep the ID private and apply public chat rules
+  until metadata belongs to the current game. Five new failures before,
+  495/495 passing across 24 files after (`vitest run --maxWorkers=2 --no-cache tests/unit/{lobby-type,online-play-notice,online-match-stage-sessions,steam-invite*,online-lobby*,lobby-waiting*,ffa-countdown*,online-session*}.test.js`).
+  Simulated wire cases now set up and activate on all three delayed joins
+  and the control. Leaving during lookup cleanly returns to the list.
+  Stale public response writes no presence keys. No live Steam.
+  Scoped strict ESLint still has the same 10 errors and five warnings
+  as 9012855. Address separately. Next check overlapping native joins.
+- Chromium UI baselines, disposable DOM. Switching rooms carried a private
+  draft into public chat in the waiting room, results and play. One chat
+  reached 311 destroyed rooms. After 350 local sends the history still
+  had all 350. Replaying a full 100-line history rebuilt chat 101 times.
+  Next isolate each UI lifetime, cap retained entries and test a batch draw.
