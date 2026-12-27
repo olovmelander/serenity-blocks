@@ -130,6 +130,16 @@ describe.each([false, true])('post-clear gravity (cascadeV2=%s)', (resolved) => 
         expect([fallen(), state.dropCounter]).toEqual([2, 10]);
     });
 
+    it('does not reapply the frozen part of a frame after the deal', async () => {
+        const { state, frame, fallen } = clearWithSquare(resolved);
+        await frame(200, true);
+        await frame(230, true);
+        state.hitStopRemaining = 10;
+        await frame(238, false);
+        await frame(243, false);
+        expect([fallen(), state.dropCounter]).toEqual([0, 3]);
+    });
+
     it('preserves both ordinary frame fragments at 30 Hz after a double', async () => {
         const { state, frame, fallen } = clearWithSquare(resolved, {}, {}, true);
         const times = Array.from({ length: 9 }, (_, i) => (1000 * (i + 1)) / 30);

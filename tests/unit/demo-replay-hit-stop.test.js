@@ -16,6 +16,7 @@ const {
     GameState, updateGame, fillBag, spawnPiece,
 } = await import('../../src/core/game.js');
 const { bindLegacySessionRng } = await import('../../src/core/session-rng.js');
+const { LEVEL_SPEEDS } = await import('../../src/core/constants.js');
 const { computeBoardDigest } = await import('../../src/core/demo/demo-state.js');
 const { DemoPlayer } = await import('../../src/core/demo/DemoPlayer.js');
 const { DEMO_LEGACY_SIMULATION_CLOCK } = await import('../../src/core/demo/DemoRecorder.js');
@@ -119,6 +120,69 @@ async function replay(demo) {
 }
 
 describe('a replay on any display', () => {
+    it.each([30, 60, 120, 144, 240, 400])('resumes gravity exactly 30 ms after each drop at %i Hz', async (hz) => {
+        vi.stubGlobal('document', { getElementById: () => null, querySelector: () => null });
+        try {
+            const mode = makeMode();
+            const { gameState: state } = mode;
+            bindLegacySessionRng(state, 14508);
+            fillBag(state.nextPieces, state.randomGenerator);
+            state.level = 30;
+            state.dropInterval = LEVEL_SPEEDS[29];
+            spawnPiece(state);
+            mode.isRecording = true;
+            mode.demoRecorder.startRecording(state, {}, 14508);
+            const callbacks = { physicsCallbacks: mode._getPhysicsCallbacks() };
+            const press = (type, value) => mode._applyCommand({ type, value });
+            const play = async (start, moves) => {
+                for (let i = 1; i <= hz / 2; i++) updateGame(start + (1000 * i) / hz, state, callbacks);
+                moves();
+                expect(press('hardDrop')).toBe(true);
+                expect(state.hitStopRemaining).toBe(30);
+                await state.latestPhysicsPromise;
+            };
+            const left = () => press('move', -1);
+            await play(0, () => { for (let i = 0; i < 4; i++) left(); });
+            await play(500, () => {
+                press('rotate', 'flip');
+                left();
+                press('softDrop');
+            });
+            await play(1000, () => {
+                // 470 ms at 26 ms per row. One row higher the J
+                // would slide over the T and lock in column zero.
+                expect(state.currentPiece).toMatchObject({ type: 'J', y: 20 });
+                expect(state.dropCounter).toBeCloseTo(2, 8);
+                expect([left(), left(), left(), left()]).toEqual([true, false, false, false]);
+                press('softDrop');
+                press('softDrop');
+            });
+            expect(computeBoardDigest(state.boardGrid)).toBe('fb1e1904');
+            const { score, lines, level } = state;
+            const demo = mode.demoRecorder.stopRecording({ score, lines, level });
+            expect(await replay(demo)).toEqual({ digest: 'fb1e1904', refused: 0 });
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('preserves whole-frame hit-stop for older replays and fixed duels', () => {
+        const replayState = new GameState();
+        const duel = new GameState();
+        for (const state of [replayState, duel]) {
+            state.nextPieces = ['O'];
+            spawnPiece(state);
+            state.hitStopRemaining = 10;
+        }
+        replayState.isReplay = true;
+        updateGame(16, replayState);
+        updateGame(16, duel, {}, 16);
+        for (const state of [replayState, duel]) {
+            expect(state.hitStopRemaining).toBe(0);
+            expect(state.dropCounter).toBe(0);
+        }
+    });
+
     it('keeps live controls out of playback including hit-stop and buffered input', () => {
         vi.stubGlobal('document', { getElementById: () => null, querySelector: () => null });
         vi.stubGlobal('window', {});

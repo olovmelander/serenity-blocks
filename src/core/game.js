@@ -1559,6 +1559,22 @@ const MAX_CONCURRENT_LOOPS = 2; // Allow 1-2 loops max (safety margin)
  */
 export const MAX_SIMULATION_DELTA_MS = 50;
 
+/**
+ * Spend the impact pause on the wall clock. Only the remainder of
+ * the frame can move the piece, subject to the normal stall cap.
+ * @param {GameState} state
+ * @param {number} delta
+ * @returns {number} Unpaused milliseconds for gravity
+ */
+export function advanceVariableHitStop(state, delta) {
+    const available = Math.max(0, delta) - state.hitStopRemaining;
+    state.hitStopRemaining = Math.max(0, -available);
+    // A perfect clear can start hit-stop at the deal itself. Never
+    // restore the paused part of the frame on the first gravity step.
+    clearSpawns.delete(state.comboState);
+    return Math.max(0, Math.min(MAX_SIMULATION_DELTA_MS, available));
+}
+
 function spawnTime(state, piece) {
     const now = getGameplayTimeMs(state);
     const clock = clearSpawns.get(state.comboState);
@@ -1656,21 +1672,23 @@ export function updateGame(time, gameState, callbacks = {}, tickDeltaMs = undefi
             window.gamepadController.advanceGameplayInput(safeTime);
         }
 
+        let gravityDelta = steppedDelta;
         if (gameState.hitStopRemaining > 0) {
-            gameState.hitStopRemaining = Math.max(0, gameState.hitStopRemaining - delta);
-            if (drawCallback) drawCallback();
-            if (updateStatsCallback) updateStatsCallback();
-            if (monitoring) {
-                performanceMonitor.updateEnd();
+            gravityDelta = advanceVariableHitStop(gameState, delta);
+            // Older demos and fixed duels consume the entire impact tick.
+            if (!gravityDelta || gameState.isReplay || gameState.isSeeking || tickDeltaMs != null) {
+                if (drawCallback) drawCallback();
+                if (updateStatsCallback) updateStatsCallback();
+                if (monitoring) performanceMonitor.updateEnd();
+                return;
             }
-            return;
         }
 
         // Auto drop (fixed-step accumulator for frame-rate independent gravity timing)
         if (!gameState.isReplay || !callbacks?.recordedGravity) {
             const piece = gameState.currentPiece;
             const row = piece?.y;
-            processAutoDrop(gameState, steppedDelta, playDropCallback, physicsCallbacks);
+            processAutoDrop(gameState, gravityDelta, playDropCallback, physicsCallbacks);
             if (piece && piece !== gameState.currentPiece) recordGravity(gameState, 0);
             else if (piece && piece.y > row) recordGravity(gameState, piece.y - row);
         }

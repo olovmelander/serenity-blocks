@@ -2,6 +2,7 @@
 
 import { retirePieceOwner } from '../active-piece.js';
 import {
+    advanceVariableHitStop,
     hardDrop as coreHardDrop,
     MAX_SIMULATION_DELTA_MS,
     move as coreMove,
@@ -547,9 +548,10 @@ function startLegacyLoop(mode) {
             if (mode.matchConfig?.isInfinityLMS && !playerState.isProcessingPhysics) {
                 mode._maybeExpandPlayerGrid(playerState, mode.boardScenes[playerIndex]);
             }
+            let gravityDelta = steppedDelta;
             if (playerState.hitStopRemaining > 0) {
-                playerState.hitStopRemaining = Math.max(0, playerState.hitStopRemaining - delta);
-                continue;
+                gravityDelta = advanceVariableHitStop(playerState, delta);
+                if (!gravityDelta) continue;
             }
             if (!playerState.isProcessingPhysics && playerState.currentPiece) {
                 const playerNum = playerIndex + 1;
@@ -557,7 +559,7 @@ function startLegacyLoop(mode) {
                     || mode._getPhysicsCallbacks(playerNum);
                 processAutoDrop(
                     playerState,
-                    steppedDelta,
+                    gravityDelta,
                     () => mode.deps.soundManager.sfxPlayer.playDrop(),
                     callbacks,
                 );

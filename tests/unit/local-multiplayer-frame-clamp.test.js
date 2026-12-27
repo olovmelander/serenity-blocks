@@ -92,6 +92,19 @@ describe('Local Multiplayer legacy loop frame clamp', () => {
         expect(player.dropCounter).toBe(16);
     });
 
+    it('resumes each seat at its own hit-stop boundary without holding DAS', () => {
+        const players = [0, 10, 30, 70].map((hitStopRemaining) => fallingPlayer({ hitStopRemaining }));
+        startLoop(players);
+        frame(1016);
+        expect(players.map((p) => p.dropCounter)).toEqual([16, 6, 0, 0]);
+        frame(1031);
+        expect(players.map((p) => p.dropCounter)).toEqual([31, 21, 1, 0]);
+        expect(players.map((p) => p.hitStopRemaining)).toEqual([0, 0, 0, 39]);
+        expect(updateDAS.mock.calls).toEqual([[16], [15]]);
+        frame(1140);
+        expect(players.map((p) => p.dropCounter)).toEqual([81, 71, 51, 50]);
+    });
+
     it('excludes a menu pause from bot reaction time, including a pause without any frames', () => {
         const mode = startLoop([fallingPlayer()]);
         frame(1016);
