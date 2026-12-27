@@ -21,7 +21,12 @@ export function recordSpawnTime(state) {
 // an automatic lock. A delayed frame may advance more than one row at once.
 export function recordGravity(state, rows) {
     const demo = recordings.get(state);
-    if (demo) demo.sim.motion.gravity.push([demo.inputs.length, state.simTimeMs, rows]);
+    if (!demo) return;
+    const time = state.simTimeMs;
+    // Most falls are one row before any input at this timestamp. For those
+    // the command index is implicit, saving one array allocation per row.
+    const simple = rows === 1 && demo.inputs.at(-1)?.t !== time;
+    demo.sim.motion.gravity.push(simple ? time : [demo.inputs.length, time, rows]);
 }
 
 function orderedTimes(times) {
@@ -30,24 +35,33 @@ function orderedTimes(times) {
     ));
 }
 
-export function validMotionTrack(motion, inputs, tickMs) {
+export function readMotionTrack(motion, inputs, tickMs) {
     if (motion?.version !== 1 || !Array.isArray(motion.gravity)
-        || !orderedTimes(motion.spawns) || motion.spawns[0] !== 0) return false;
+        || !orderedTimes(motion.spawns) || motion.spawns[0] !== 0) return null;
     if (!orderedTimes(inputs.map((input) => input.t))
-        || !inputs.every((input) => input.f === Math.round(input.t / tickMs))) return false;
+        || !inputs.every((input) => input.f === Math.round(input.t / tickMs))) return null;
     let previousTime = 0;
     let previousIndex = 0;
+    const gravity = [];
     for (const event of motion.gravity) {
-        if (!Array.isArray(event) || event.length !== 3) return false;
+        if (Number.isFinite(event)) {
+            if (event < previousTime || inputs[previousIndex - 1]?.t === event) return null;
+            while (previousIndex < inputs.length && inputs[previousIndex].t < event) previousIndex++;
+            gravity.push([previousIndex, event, 1]);
+            previousTime = event;
+            continue;
+        }
+        if (!Array.isArray(event) || event.length !== 3) return null;
         const [index, time, rows] = event;
         if (!Number.isInteger(index) || index < previousIndex || index > inputs.length
             || !Number.isFinite(time) || time < previousTime
             || time < (inputs[index - 1]?.t ?? 0) || time > (inputs[index]?.t ?? Infinity)
-            || !Number.isInteger(rows) || rows < 0 || rows > 32) return false;
+            || !Number.isInteger(rows) || rows < 0 || rows > 32) return null;
+        gravity.push(event);
         previousTime = time;
         previousIndex = index;
     }
-    return true;
+    return { ...motion, gravity };
 }
 
 // A saved cursor must split both ordered streams at the checkpoint time.

@@ -17,7 +17,7 @@ import {
     DEMO_TICK_MS,
     LEGACY_DEMO_HIT_STOP_ENABLED,
 } from './DemoRecorder.js';
-import { validMotionCursor, validMotionTrack } from './motion-track.js';
+import { readMotionTrack, validMotionCursor } from './motion-track.js';
 import { clearPlayerInput } from '../player-input-state.js';
 import {
     captureGameStateSnapshot,
@@ -861,8 +861,9 @@ export class DemoPlayer {
 
     _normalizeDemo(demoData) {
         const tickMs = Number(demoData.sim?.tickMs) || DEMO_TICK_MS;
-        const motion = demoData.sim?.motion;
-        if (motion !== undefined && !validMotionTrack(motion, demoData.inputs, tickMs)) {
+        const rawMotion = demoData.sim?.motion;
+        const motion = rawMotion === undefined ? null : readMotionTrack(rawMotion, demoData.inputs, tickMs);
+        if (rawMotion !== undefined && !motion) {
             throw new TypeError('Invalid replay motion track');
         }
         const declaredSettings = demoData.initialState.settings;

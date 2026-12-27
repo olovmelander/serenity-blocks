@@ -104,11 +104,36 @@ describe('single-player recording across display rates', () => {
 
     it('retains order when a command falls on precisely the automatic lock time', async () => {
         const { demo } = await record();
-        const lock = demo.sim.motion.gravity.find(([, , rows]) => rows === 0);
+        const lock = demo.sim.motion.gravity.find((event) => event[2] === 0);
         expect(lock).toEqual([1, 900, 0]);
         expect(demo.inputs.map(({ t }) => t)).toEqual([0, 900, 900]);
         expect(demo.sim.motion.spawns).toEqual([0, 0, 900, 900]);
         expect(demo.metadata.inputCount).toBe(3);
+    });
+
+    it('stores a lone timestamp for a normal fall and expands it without editing the saved file', () => {
+        const state = new GameState();
+        state.randomGenerator = seededRandom(seed);
+        fillBag(state.nextPieces, state.randomGenerator);
+        spawnPiece(state);
+        const recorder = new DemoRecorder();
+        state.dropInterval = 10;
+        recorder.startRecording(state, {}, seed);
+        updateGame(11.125, state);
+        updateGame(31.5, state);
+        recorder.recordCommand('hardDrop', state);
+        const demo = recorder.stopRecording({ durationMs: 31.5 });
+        const { gravity } = demo.sim.motion;
+        expect(gravity).toEqual([11.125, [0, 31.5, 2]]);
+        const player = playback(demo);
+        expect(player.demo.sim.motion.gravity).toEqual([[0, 11.125, 1], [0, 31.5, 2]]);
+        expect(gravity[0]).toBe(11.125);
+    });
+
+    it('retains gravity after same-update input and before the following command', async () => {
+        const { demo } = await record();
+        demo.sim.motion.gravity = [100, [2, 900, 1]];
+        expect(playback(demo).demo.sim.motion.gravity).toEqual([[1, 100, 1], [2, 900, 1]]);
     });
 
     it('refuses damaged clocks, unknown versions and impossible gravity instructions', async () => {
@@ -119,6 +144,8 @@ describe('single-player recording across display rates', () => {
             { version: 4242 },
             { spawns: [0, 300, 200] },
             { gravity: [[1, 100, -1]] },
+            { gravity: [NaN] },
+            { gravity: [800, 200] },
             { gravity: [[1, 300, 33]] },
             { gravity: [[1, 350, 1], [1, 200, 1]] },
             { gravity: [[1, 912, 1]] },

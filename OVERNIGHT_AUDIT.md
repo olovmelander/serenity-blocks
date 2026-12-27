@@ -2927,3 +2927,18 @@ Retain compatibility 17 and update the expected code digest per the test.
 `taskset -c 0,1 npx --no-install vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js` 1,306 passed. Next complete the separate
 replay storage experiment, reinstall the tested development lockfile
 and rerun the full suite during verification.
+
+**08:59** Verified `265ee1a`. Shared checkout `(set -eu; taskset -c 0,1 npm ci --ignore-scripts --no-audit --no-fund; node -e "console.log(require('vite/package.json').version,require('cross-spawn/package.json').version)"; taskset -c 1 npm audit --omit=dev && taskset -c 1 npm audit --audit-level=critical)`
+clean install passed, Vite 7.3.8, cross-spawn 7.1.2, production audit
+clean, previous dev limitations unchanged. P2 store one timestamp for
+a single-row fall before any command at the same time. Preserve explicit
+tuples for ambiguity, long frames and locks. Two red storage checks.
+`taskset -c 2,3 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-*,fixed-*,physics-*,*gravity*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js` 418 passed. `(set -eu; taskset -c 0 node_modules/.bin/eslint src/core/demo/motion-track.js tests/unit/demo-motion.test.js; taskset -c 0 node_modules/.bin/tsc --noEmit; taskset -c 0 node scripts/architecture-fitness-check.mjs; taskset -c 0 npm run check:boundaries)`
+green. `((taskset -c 4 node ../scratch/final-replays/size.mjs 2750 1 17,8088 60,144,240 && cd ../scratch/v33 && taskset -c 4 node ../final-replays/size.mjs 2750 1 17,8088 60,144,240) && (set -e; taskset -c 4 node ../scratch/final-replays/fullplay.mjs 120 40,80,100,1,9,20,50 && taskset -c 4 node ../scratch/final-replays/progression.mjs 2750 1 17,8088 60,144,240 && taskset -c 4 node ../scratch/final-replays/jump.mjs 300 1,40,100 17,8088 60,400))` six long
+games 8,834,607 → 8,076,130 JSON characters (−758,477, −8.6% vs
+first fix, +31.4% vs baseline). Timing section alone 1,462,502.
+12 jitter sessions 2,608,937 → 2,455,065. All 88 recordings unchanged
+in play, all 656 final outcomes and 1,390 seek samples matched. Two
+end seeks differed only in the final fractional millisecond after
+`11c56ea` correctly rejected a future nonterminal checkpoint. Next
+use precise recording duration when available. No old data rewritten.
