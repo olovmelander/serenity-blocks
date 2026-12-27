@@ -1667,3 +1667,49 @@ Outlier counts vary under concurrent VM load. No desktop FPS claim.
 
 Next finish pulse profiling, browser timing and the stable full suite.
 Scratch commands and reports are outside Git. Only this journal staged.
+
+**17:53** Checkpoint `9ca0f50` verified. Stable `394ee42` (suite2D)
+passed `taskset -c 1,3 npm test -- --maxWorkers=2 --no-cache`, 32,896
+passed, 3 skipped, 1,709 files, 1,428.11 s. Source and test inputs
+unchanged by SHA-256 and Git diff. Integrated and verified both
+`opponent-watch-manager.js` improvements locally.
+
+- P2 `70e0129` caches one settled surface per nonempty visible tile and
+  spotlight. `f5f1838` retains only shapes/styles on pulsing palettes.
+  Confirmed new coverage for opacity, locks, reveals, resize, palettes
+  and context loss. Reran the scoped command above with CPU 1, 276
+  then 277 passed in 23 files. Both passed typecheck and architecture
+  fitness. Lint 9 → 8 → 8 inherited issues, new file clean.
+- `NODE_OPTIONS="--import=$PWD/renderer-review/pulse.mjs" bash renderer-review/loop.sh pulseBenchA layersFinal pulseField 0 --cases online4,online8 --hz 60,120,400 --scenarios play,fx --warm 5 --seconds 12 --repeats 4`,
+  repeat pulseBenchB and `python3 renderer-review/loop-stats.py pulseBenchA pulseBenchB`.
+  Forest palette, command-counting canvas. Eight seats at 60 Hz play
+  median thread CPU 160.60 → 96.70 µs/frame (−39.8%), p95 358 → 192,
+  p99 569 → 335. FX 216.65 → 200.75 (−7.3%), p95 429 → 336,
+  p99 625 → 694. 400 Hz FX 95.35 → 82.55 (−13.4%), p95 249 → 174,
+  p99 454 → 369. With same preload and cases, `node --single-threaded scripts/bench-board-frames.mjs`
+  with `--warm 2 --seconds 6 --repeats 1 --digest`, identical draw
+  digests and 5,328 grid draws in 13,920 frames on all three revisions.
+  `MODE=mix BLOCKS=6 BATCH=60 node ../renderer-review/tile-life.cjs`
+  passed 364 cycles after correcting test instrumentation to accept
+  canvas-free caches. 1 document, 14 nodes, 14 listeners, zero retained
+  objects under test, 3,859,200 maximum raw bytes, JS heap 1.95 → 2.50 MB.
+- `WARM=120 FRAMES=900 ORDER=Trial,Ref,Ref,Trial SCENE=burst taskset -c 4 node ../renderer-review/tiles.cjs ../plates . measure`
+  from pulseField, also play/idle and play with SPOT=1 MODE=glow or
+  pulse. `node renderer-review/tile-stats.cjs abbaPulseFieldB.log`.
+  Chromium 156 software, 1920×1080 DPR 1, seven 14px fields, High,
+  1,800 measured frames per side. Solid play JS mean 1.521 → 0.868 ms
+  (−43%), p95 4.4 → 1.7, burst 3.645 → 0.996 (−73%), p95 7.6 → 1.7,
+  p99 22.3 → 8.2, >2.5 ms 932 → 52. Idle 0.072 → 0.083 and pulse
+  1.080 → 1.089 within noise. Burst rAF 57.27 → 57.33, lows 11.37/5.71
+  → 11.25/5.00, intervals median 16.7 both, p95 16.8 both, p99 50 → 33.4.
+  Concurrent test load and software rasterization. No sustained FPS claim.
+  Preliminary forward run abbaStaticFieldA (earlier static trial) also
+  reduced solid burst JS 4.112 → 0.721 ms. Do not pool the variants.
+
+Next check startup audio fixes in progress (manifest files unstaged),
+recheck simulated Wi-Fi pages, then fixed-clock clears and focus handling.
+In scratch, plates reproduces four missed clear/stop cases and divergent
+replays with `node ../cadence-review/clock-activation.mjs 271226 1200 1 solo,local,inf`;
+fixedClear matches across five rates, awaiting lifecycle checks. Audio
+and controls reviewers own scratch patches only. No pending commits by
+other owners.
