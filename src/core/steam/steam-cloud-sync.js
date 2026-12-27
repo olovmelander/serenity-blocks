@@ -466,8 +466,7 @@ export class SteamCloudSyncManager {
                 }
                 const result = await steamService.cloudWrite(fileName, payload.json, NO_OFFLINE_QUEUE);
                 if (result?.supported && result.success !== false && !result.queued) {
-                    this._updateManifestEntry(fileName, payload);
-                    this.manifestUploads.set(fileName, this.manifest.files[fileName]);
+                    this._indexUpload(fileName, payload);
                     if (WHOLE_DOCUMENTS.has(fileName)) this.preferenceCopies.set(fileName, payload.json);
                     this._forgetLocalEdits(fileName, editsSent);
                     if (fileName === CLOUD_FILES.STATS && this.recovered) this._recordsReady();
@@ -732,8 +731,13 @@ export class SteamCloudSyncManager {
             return;
         }
         // Nothing chosen here survives: the cloud copy stands and nothing goes up.
+        const attempted = this.pendingUploads.get(fileName)?.payload;
         this.pendingUploads.delete(fileName);
         this._savePending();
+        if (attempted?.json === response.data) {
+            this._indexUpload(fileName, attempted);
+            return;
+        }
         this._updateManifestEntry(fileName, {
             hash, updatedAt: cloudEntry?.updatedAt ?? cloudData.updatedAt ?? this.now(), json: response.data,
         });
@@ -825,7 +829,10 @@ export class SteamCloudSyncManager {
         const edits = this._applyPreferenceEdits(fileName, data);
         if (!edits) throw new Error('Local preference import pending');
         this.preferenceCopies.set(fileName, remote.data);
-        if (!edits.length) return null;
+        if (!edits.length) {
+            if (remote.data === payload.json) this._indexUpload(fileName, payload);
+            return null;
+        }
         return this._buildLocalPayload(fileName, { forUpload: true });
     }
 
@@ -1699,6 +1706,13 @@ export class SteamCloudSyncManager {
         } catch (err) {
             console.warn('[SteamCloud] Failed to save manifest:', err.message);
         }
+    }
+
+    // Either an explicit write response or an exact readback of that
+    // upload confirms its own hash and timestamp for both indexes.
+    _indexUpload(fileName, payload) {
+        this._updateManifestEntry(fileName, payload);
+        this.manifestUploads.set(fileName, this.manifest.files[fileName]);
     }
 
     _updateManifestEntry(fileName, payload) {

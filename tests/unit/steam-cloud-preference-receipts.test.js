@@ -160,6 +160,36 @@ describe('old uploads without profile revisions', () => {
 });
 
 describe('lost local confirmation after a preference upload', () => {
+    it.each(['refresh', 'retry'])('indexes a delivered write confirmed by a %s without resending it', async (path) => {
+        const device = open(new Map());
+        await device.sync();
+        const previous = { files: { [SETTINGS]: { hash: 'old', updatedAt: 12 } } };
+        device.cloud.cloudManifestSeen = previous;
+        remote.set(INDEX, JSON.stringify(previous));
+        device.save(local);
+        steam.cloudWrite.mockImplementation((file, json) => {
+            publish(file, json);
+            return { supported: true, success: false };
+        });
+        await device.cloud._flushPendingUploads();
+        expect(JSON.parse(remote.get(INDEX))).toEqual(previous);
+        steam.cloudWrite.mockClear().mockImplementation(publish);
+        if (path === 'refresh') {
+            device.cloud.reconciledFiles.clear();
+            await device.sync();
+        }
+        await device.cloud.flushPendingUploads();
+        const { files } = JSON.parse(remote.get(INDEX));
+        await Promise.all([SETTINGS, BINDINGS].map(async (file) => {
+            const json = remote.get(file);
+            const entry = { hash: await device.cloud._computeHash(json), updatedAt: JSON.parse(json).updatedAt };
+            expect(files[file]).toMatchObject(entry);
+            expect(device.cloud.manifest.files[file]).toMatchObject(entry);
+        }));
+        expect(steam.cloudWrite.mock.calls.map(([file]) => file)).toEqual([INDEX]);
+        expect(device.cloud.pendingUploads.size).toBe(0);
+    });
+
     it('rechecks a deferred index against a second device and retains a still-current binding', async () => {
         const device = open(new Map());
         await device.sync();
