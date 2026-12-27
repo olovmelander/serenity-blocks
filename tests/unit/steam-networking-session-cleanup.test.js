@@ -29,6 +29,39 @@ afterEach(() => {
 });
 
 describe('Steam snapshot queue ownership', () => {
+    it('never sends a retired delta into a new session with the same peer', () => {
+        network._sendMessage = vi.fn();
+        const type = MessageTypes.GAME_STATE_FULL;
+        const version = network.getNegotiatedProtocolVersion();
+        for (const id of ['PEER', 'WATCH']) {
+            network.setNegotiatedProtocol(id, version);
+            network._queueSnapshot(id, type, { tick: 1 });
+            network._queueSnapshot(id, type, { tick: 2 });
+        }
+        expect(vi.getTimerCount()).toBe(2);
+        network._sendMessage.mockClear();
+        network.clearNegotiatedProtocol('PEER');
+        network.setNegotiatedProtocol('PEER', version);
+        vi.advanceTimersByTime(40);
+        expect(network._sendMessage.mock.calls.map(([id]) => id)).toEqual(['WATCH']);
+        expect(network.outgoingSnapshotState.has('PEER')).toBe(false);
+        network._queueSnapshot('PEER', type, { tick: 3 });
+        expect(network._sendMessage).toHaveBeenLastCalledWith('PEER', type, { tick: 3 }, expect.any(Object));
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('clears the baseline and recovery history only for the departing sender', () => {
+        for (const id of ['PEER', 'WATCH']) {
+            network.setIncomingSnapshotBaseline(id, { tick: 5 });
+            network.undecodableDeltaRuns.set(id, 3);
+            network.lastResyncRequestAt.set(id, 987);
+        }
+        network.clearNegotiatedProtocol('PEER');
+        expect([...network.incomingSnapshotBaselines.keys()]).toEqual(['WATCH']);
+        expect([...network.undecodableDeltaRuns]).toEqual([['WATCH', 3]]);
+        expect([...network.lastResyncRequestAt]).toEqual([['WATCH', 987]]);
+    });
+
     it.each(['resetSnapshotBaselines', 'leaveLobby', 'shutdown'])(
         '%s cancels the queued old delta and lets the next stream send immediately',
         (reset) => {
@@ -46,9 +79,8 @@ describe('Steam snapshot queue ownership', () => {
 
             network._queueSnapshot('PEER', MessageTypes.GAME_STATE_FULL, { tick: 3 });
             expect(network._sendMessage).toHaveBeenCalledTimes(2);
-            expect(network._sendMessage).toHaveBeenLastCalledWith(
-                'PEER', MessageTypes.GAME_STATE_FULL, { tick: 3 }, expect.any(Object),
-            );
+            const type = MessageTypes.GAME_STATE_FULL;
+            expect(network._sendMessage).toHaveBeenLastCalledWith('PEER', type, { tick: 3 }, expect.any(Object));
         },
     );
 });

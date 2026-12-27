@@ -1878,6 +1878,14 @@ export class SteamNetworking {
 
     clearNegotiatedProtocol(peerSteamId) {
         this.acceptedProtocolPeers.delete(peerSteamId);
+        this.connectedPeers.delete(peerSteamId);
+        // A rejoin with the same ID starts a fresh snapshot stream. Keep
+        // envelope replay protection and intake limits for the whole lobby.
+        this._cancelQueuedSnapshot(peerSteamId);
+        this.outgoingSnapshotState.delete(peerSteamId);
+        this.incomingSnapshotBaselines.delete(peerSteamId);
+        this.undecodableDeltaRuns.delete(peerSteamId);
+        this.lastResyncRequestAt.delete(peerSteamId);
         this.peerLiveness.forget(peerSteamId);
         this.authorityLiveness.forget(peerSteamId);
         if (!this.isHost && peerSteamId === this.hostSteamId) {

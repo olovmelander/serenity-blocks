@@ -211,6 +211,7 @@ describe('departures mid-match', () => {
         expect(host.players.get('P2')).toMatchObject({ isDisconnected: true, isAlive: false });
 
         wire.restore('P2');
+        expect(host.network.connectedPeers.has('P2')).toBe(true);
         await step(vi, wire, 3000, 500);
         expect(host.players.get('P2')).toMatchObject({ isDisconnected: false, awaitingSpawn: true });
         await step(vi, wire, DEPARTED_SEAT_HOLD_MS, 500);
@@ -235,6 +236,9 @@ describe('departures mid-match', () => {
         expect(counts()).toEqual([1, 1, 1, 1]);
         expect(host.pendingResyncs).not.toContain('W3');
         expect(host.network.hasNegotiatedProtocol('W3')).toBe(false);
+        expect(host.network.connectedPeers.has('W3')).toBe(false);
+        expect(host.network.outgoingSnapshotState.has('W3')).toBe(false);
+        expect(host.network.connectedPeers.has('W4')).toBe(true);
         expect(host._joinNonceByPeer.has('W3')).toBe(false);
         expect(host.network.hasNegotiatedProtocol('W4')).toBe(true);
         expect(host.players.size).toBe(3);
@@ -343,7 +347,9 @@ describe('seat holds during host succession', () => {
 });
 
 describe('the host\'s roster is the roster', () => {
-    const entry = (steamId, extra = {}) => ({ steamId, name: steamId, color: '#88aaff', isReady: false, isAlive: true, ...extra });
+    const entry = (steamId, extra = {}) => ({
+        steamId, name: steamId, color: '#88aaff', isReady: false, isAlive: true, ...extra,
+    });
 
     function peerState(localPlayerId) {
         const players = new Map();
