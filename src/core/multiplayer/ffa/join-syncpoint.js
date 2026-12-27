@@ -194,10 +194,14 @@ export function outgoingResyncFor(game, steamId) {
  * Drain at most one queued peer after recomputing the live eligibility marker.
  * @param {Record<string, any>} game
  * @param {(steamId: string, marker: JoinSyncpointMarker, inputBarrier: Record<string, any>|null) => boolean|void} send
+ * @param {'lock'} [trigger] A legacy lock can briefly leave every board idle between broadcasts.
  */
-export function drainFfaPendingResyncs(game, send) {
+export function drainFfaPendingResyncs(game, send, trigger) {
     if (!game.isHost || !Array.isArray(game.pendingResyncs)
         || game.pendingResyncs.length === 0) return null;
+    const afterLock = trigger === 'lock';
+    if (afterLock && (game._disposed || game._fixedTickEnabled || !game.unifiedLoop?.isRunning
+        || game.gamePhase !== 'playing')) return null;
     const marker = refreshFfaJoinSyncpoint(game);
     if (!marker.safe) return null;
     // Checking a fence can expire several requests and replace the queue.
@@ -209,6 +213,8 @@ export function drainFfaPendingResyncs(game, send) {
         if (outgoingResyncFor(game, steamId)) continue;
         const hasInputBarrier = game.hostResyncInputBarriers instanceof Map
             && game.hostResyncInputBarriers.has(steamId);
+        // Only a player waiting with frozen controls needs this extra opportunity.
+        if (afterLock && !hasInputBarrier) continue;
         const inputBarrier = hasInputBarrier
             ? game._getSatisfiedResyncInputRequirement?.(steamId) ?? null
             : null;

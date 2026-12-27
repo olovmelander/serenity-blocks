@@ -1985,9 +1985,9 @@ export class FFAGameStateP2P {
         return resyncInputBarrier.getFfaSatisfiedResyncInputRequirement(this, steamId);
     }
 
-    _processPendingResyncs() {
+    _processPendingResyncs(trigger) {
         const send = (id, _marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier);
-        drainFfaPendingResyncs(this, send);
+        drainFfaPendingResyncs(this, send, trigger);
     }
 
     /** @returns {AuthoritativeStateSnapshot} */
@@ -3419,6 +3419,8 @@ export class FFAGameStateP2P {
         // local prediction instead of drifting into a resync snap. The lock-event above
         // already reflected the settled spawn; this drop emits its own when it settles.
         applyDeferredHardDrop(this, steamId);
+        // Another lock can close the safe capture window before the next 30 Hz broadcast.
+        if (this.pendingResyncs?.length) this._processPendingResyncs('lock');
     }
 
     /**

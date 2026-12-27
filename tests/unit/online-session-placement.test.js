@@ -38,6 +38,36 @@ function prepareGap(peer, columns) {
     }), Promise.resolve());
 }
 
+it('recovers in the gap between a remote lock and another player starting a clear', async () => {
+    session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
+    const { host, peers: [requester, other], wire } = session;
+    await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 1 }, 1630);
+    await prepareGap(host, [0, 2, 6, 8]);
+
+    // READY has arrived but P2's lock still owns the simulation.
+    const board = host.players.get('P2').gameState;
+    other.sendInput('drop', { type: 'hard' });
+    other.flushInputBatch();
+    expect(requester.network.requestResync(host.localPlayerId, 'desync_detected')).toBe(true);
+    wire.drain();
+    expect(board.isProcessingPhysics).toBe(true);
+    expect(host.pendingResyncs).toContain('P1');
+    expect(host.resyncTransfers.size).toBe(0);
+    expect(requester.resyncInputFrozen).toBe(true);
+
+    await board.latestPhysicsPromise;
+    // The host can lock before the next broadcast, closing the safe window.
+    dropAtColumn(host, 4);
+    expect(host.getLocalPlayer().gameState.isProcessingPhysics).toBe(true);
+    await advance(16);
+    expect(requester.resyncInputFrozen).toBe(false);
+    expect(requester.getLocalPlayer().gameState.boardGrid).toEqual(host.players.get('P1').gameState.boardGrid);
+    await advance(480);
+    expect(host.hostResyncInputBarriers.size).toBe(0);
+    expect(host.resyncTransfers.size).toBe(0);
+    expect(host.getLocalPlayer().gameState.lines).toBe(2);
+});
+
 it('releases an eight-player recovery within one round trip after freezing input', async () => {
     session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'] });
     const { host, peers } = session;
