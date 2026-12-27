@@ -912,3 +912,14 @@ Xvfb functional setup, synthetic DOM tap after 240ms busy time in
 the live online loop. `cd ../scratch/browser-pair && STALL=1 ./run.sh 5174 stall4`
 8.8ms tap x4→3→0 versus `cd ../scratch/browser-pair && STALL=1 ./run.sh 5173 dasfixed` 7.6ms x4→3→3,
 same delta 300ms, no page errors. Next replay input isolation.
+
+**03:22** Verified `b73d589`. P1 replay accepts live controls. With
+`node ../scratch/input-review/replay.mjs`, seed 17 at frame zero, an
+ArrowLeft outside the recording moved the piece 4→3 and erased 10ms
+of hit-stop even with external input suppressed. The dispatcher had
+inferred command origin from the board's replay flag. Gate live input
+before touching the clock or buffer. Only the recorded command callback
+gets the hit-stop exception. Rerun x4 and 10ms unchanged. The new test
+first needed a document stub, then failed as expected before the fix.
+`npm test -- --maxWorkers=2 tests/unit/demo- tests/unit/game- tests/unit/fixed-tick tests/unit/fixed-cascade tests/unit/ghost tests/unit/hard-drop tests/unit/piece- tests/unit/rotation tests/unit/lock- tests/unit/infinity- tests/unit/match-compatibility tests/unit/single-player- tests/unit/keyboard- tests/unit/playback- tests/unit/replay-` 555 passed, scoped lint unchanged. Next
+gamepad rescan, missed releases and chat ownership.

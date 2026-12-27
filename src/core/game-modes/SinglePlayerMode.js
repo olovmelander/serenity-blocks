@@ -859,8 +859,12 @@ export class SinglePlayerMode extends BaseGameMode {
         const { type, value } = this._normalizeCommand(command);
         if (!type || !this.gameState) return false;
 
-        const replayCommand = options.record === false || this.gameState.isReplay;
-        if (this.isPlayingDemo && !replayCommand) return false;
+        // Only DemoPlayer supplies recorded commands. Live controls also reach
+        // this dispatcher during playback, even while the replay owns the board.
+        const replayCommand = options.record === false;
+        if (!replayCommand && (this.isPlayingDemo || this.gameState.isReplay || this.gameState.suppressExternalInput)) {
+            return false;
+        }
         if (replayCommand) this._endHitStopForReplayCommand();
         if (
             this.gameState.isPaused

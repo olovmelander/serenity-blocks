@@ -119,6 +119,43 @@ async function replay(demo) {
 }
 
 describe('a replay on any display', () => {
+    it('keeps live controls out of playback including hit-stop and buffered input', () => {
+        vi.stubGlobal('document', { getElementById: () => null, querySelector: () => null });
+        vi.stubGlobal('window', {});
+        try {
+            const mode = makeMode();
+            const { gameState } = mode;
+            gameState.nextPieces = ['O', 'I', 'J', 'S', 'T', 'L', 'Z'];
+            spawnPiece(gameState);
+            mode._initBoardJuice = () => {};
+            mode._hookInputs();
+            mode.isPlayingDemo = true;
+            gameState.isReplay = true;
+            gameState.suppressExternalInput = true;
+            gameState.hitStopRemaining = 10;
+            const { x, y } = gameState.currentPiece;
+            const move = { type: 'move', value: -1 };
+
+            expect(window.singlePlayerCommandDispatcher(move)).toBe(false);
+            expect(window.move(1)).toBe(false);
+            expect(window.rotate('right')).toBe(false);
+            expect(window.hardDrop()).toBe(false);
+            expect(window.softDrop()).toBe(false);
+            expect(gameState.currentPiece).toMatchObject({ x, y });
+            expect(gameState.hitStopRemaining).toBe(10);
+
+            expect(mode._applyCommand(move, { record: false, muted: true })).toBe(true);
+            expect(gameState.hitStopRemaining).toBe(0);
+            expect(gameState.currentPiece.x).toBe(x - 1);
+            gameState.isProcessingPhysics = true;
+            const before = gameState.inputQueue;
+            expect(window.singlePlayerCommandDispatcher(move)).toBe(false);
+            expect(gameState.inputQueue).toBe(before);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it.each([60, 100, 120, 144, 165, 200, 240])('shows the game that was played at %i Hz', async (hz) => {
         vi.spyOn(console, 'log').mockImplementation(() => {});
         vi.spyOn(console, 'warn').mockImplementation(() => {});
