@@ -633,3 +633,57 @@ Broad multiplayer at `1fa3b1a` 2,344/2,344 and at `cf855ef` 2,351/2,351.
 Running broad `multiJ` and `proofI` on consecutive. `dh` and `proofH` use the
 intermediate overlap snapshot, unsuitable for pass/counter claims. Next
 check admission versus actual delivery, interrupted clears and tail timing.
+
+**14:47 CET** Verified `312bb36` across 2,361 multiplayer tests. Latest
+code `52596a6` covers the gap between completed physics and next spawn.
+In `ffa/attack-request.js` checking only an empty result let the peer
+override an already settled positive clear. The new
+`ffa-attack-request.test.js -t 'before the next spawn increments'` saw
+depth 4 / rows 3 in place of 2 / 1. Prefer any completed result.
+180/180 passed across `tests/unit/{ffa-attack-request,online-session-attack-parity,online-session-succession,ffa-garbage-recovery}.test.js`,
+scoped ESLint, fitness and typecheck clean. Running
+`taskset -c 1,4 npm test -- --maxWorkers=2` on this revision (suite2A).
+
+- `bash edge/proof.sh proofI consecutive 2`, `node edge/charged.cjs proofI`,
+  `node aggregate.cjs proofI` on 312bb36 passed 186/186 views, 42 matches,
+  6,850 compared outcomes with no discrepancy. Two missing reports (zero
+  rows), two interrupted holds never charged. 129,840 frozen player-ms
+  vs 182,960 control, down 53,120 (29.03%). 119,776 active, 274 pauses,
+  median 416, p95 1,072, peak 1,488 ms. 19 matches exceeded 500 ms, 8
+  exceeded 1 s. Intermediate overlap snapshot dh passed 720/720 views,
+  1,012,192 vs dg 1,012,320 ms (−0.013%), 1,816 pauses, p95 1,088,
+  peak 2,240 ms. Its independent Hot Potato/counter regressions rule it out.
+- `CASES=4,13,7 bash edge/pairs.sh pi proofI 0`, then
+  `node edge/charged.cjs pi-*/`, `node edge/measured.cjs pi-*/` and
+  `node edge/table.cjs pi`. 384/384 views in 72 matches. All 14,493
+  comparable outcomes agreed. 22 corrections among 2,167 active positive
+  claims. 94/3,274 positives held, median 88, p95 348, peak 560 ms.
+  10 holds without confirmation, 8 missing reports (2 positive), 3
+  unconfirmed payments. `node edge/missed.cjs pi-*/`, then e.g.
+  `CASES=4 LINK=101371 bash moves.sh inspect-101371 consecutive 1`.
+  P2 topped out before reporting at 156,056 ms on 101371 and 201,792
+  on 22671. Two payments hit the round timer. One real double attack.
+- Rejected a scratch fast path predicting contested clears in a microtask.
+  `node edge/measured.cjs fastProof pf-*/` covered 114 matches, 570/570
+  views, 86 forecasts agreed. Typical saved delay 108 ms, p95 332, peak
+  640, but median callback 597 µs, p95 5,548, peak 24,005 µs, 11 above
+  budget. Scratch cold4 analysis glob caught a log file after 12 matches,
+  corrected with `node edge/charged.cjs bench-*/`. In cold-src,
+  `taskset -c 0 node --single-threaded --expose-gc ../edge/ns.mjs ../bench-*/`
+  using thread CPU clock on 25 samples from 4 links had cold p95 4.08,
+  5.96, 4.54 ms (3–6 above 2.5 ms). Warm 5,000 × 3 median 110–134 µs,
+  p95 251–320, still 6/14/16 over 2.5 ms. Concurrent workloads, no GPU.
+- P1 in isolated spillLab. On link 14483, case 4 round 3, P3 life 2
+  placement 116, the host acknowledged a move it discarded (four buffered
+  moves plus a drop). An accepted attack preceded a board correction that
+  paid again. `bash edge/overflow.sh overflowA preRate 3` vs
+  `bash edge/overflow.sh overflowB spillLab 0` reproduces on seed 1630
+  with 96 and 448 ms backlogs. Before, ACK 19/19 and two attacks totaling
+  three rows. Candidate holds ACK at 16/19 until spawn, then 19/19,
+  one two-row double and no recovery. Two new red tests plus two controls.
+  All 348 related checks, 2,366 multiplayer checks, 17 offset cases,
+  20 partitions, 84 epoch and 17 regression checks passed on candidate.
+
+No pending edits in branch source. Next isolate first changed input in
+the long replay, complete proofK and dk, bring tested spillLab patch to the
+branch once suite2A finishes. First portable kit smoke passed.
