@@ -315,10 +315,14 @@ export class GamepadController {
         this.onResumeCallback = null;
         this.handleGamepadConnected = (event) => this.onGamepadConnected(event);
         this.handleGamepadDisconnected = (event) => this.onGamepadDisconnected(event);
+        // A hidden window can stop animation frames before the first unfocused
+        // poll. Stop repeats now and latch the pads on the first foreground poll.
+        this.handleWindowBlur = () => {
+            this.windowUnfocused = true;
+            this.clearAllDasTimers({ dropPhysicalLatches: true });
+        };
         this.handleVisibilityChange = () => {
-            if (document.hidden) {
-                this.clearAllDasTimers();
-            }
+            if (document.hidden) this.handleWindowBlur();
         };
         this.isInitialized = false;
         // Gate menu toggles until Start is released after a press
@@ -347,6 +351,7 @@ export class GamepadController {
         window.addEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
 
         // Clear DAS timers when tab loses focus (gamepad polling stops but timers persist)
+        window.addEventListener('blur', this.handleWindowBlur);
         document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
         // Check for already connected gamepads
@@ -761,6 +766,12 @@ export class GamepadController {
         }
     }
 
+    /** Electron reports minimize and focus even when the page misses them. */
+    setRuntimeFocused(focused) {
+        this.runtimeUnfocused = !focused;
+        if (!focused) this.handleWindowBlur();
+    }
+
     /**
      * Poll connected gamepads and process input
      */
@@ -774,16 +785,10 @@ export class GamepadController {
         // made in another app moved pieces and closed the pause sheet. While unfocused
         // nothing acts and held input lets go; back in focus, what is still held waits
         // for its release.
-        const focused = typeof document === 'undefined' || typeof document.hasFocus !== 'function'
-            || document.hasFocus();
-        if (!focused) {
-            if (!this.windowUnfocused) {
-                this.windowUnfocused = true;
-                for (let slot = 0; slot < this.gamepads.length; slot++) {
-                    this.clearFixedTickInput({ dropPhysicalLatches: true, slot });
-                    this.clearDasTimers(slot);
-                }
-            }
+        const background = this.runtimeUnfocused || (typeof document !== 'undefined'
+            && (document.hidden || document.hasFocus?.() === false));
+        if (background) {
+            if (!this.windowUnfocused) this.handleWindowBlur();
             return;
         }
         if (this.windowUnfocused) {
@@ -2671,11 +2676,11 @@ export class GamepadController {
     /**
      * Clear all DAS timers for all gamepads
      */
-    clearAllDasTimers() {
+    clearAllDasTimers({ dropPhysicalLatches = false } = {}) {
         this.odysseyShowcaseControls?.reset();
         this.odysseyMapControls?.reset();
         this.odysseyCharmControls?.reset();
-        this.clearFixedTickInput();
+        this.clearFixedTickInput({ dropPhysicalLatches });
         for (let i = 0; i < this.gamepads.length; i++) {
             this.clearDasTimers(i);
         }
@@ -3150,6 +3155,7 @@ export class GamepadController {
         this.serenityBindingCache = null;
         window.removeEventListener('gamepadconnected', this.handleGamepadConnected);
         window.removeEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
+        window.removeEventListener('blur', this.handleWindowBlur);
         document.removeEventListener('visibilitychange', this.handleVisibilityChange);
         this.isInitialized = false;
         console.log('[Gamepad] Controller manager destroyed');
