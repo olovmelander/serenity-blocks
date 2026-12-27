@@ -4,7 +4,92 @@
 Reserve 09:15–10:00 local for verification and handoff. First clock reading
 2026-12-26 23:21:13 UTC (00:21:13 local). Never roll this window forward.
 
-## Handoff
+## Winner desynchronization follow-up
+
+**27 December 2026, after the fixed deadline.** A separate request reopened the
+disputed-winner issue on the same local branch, `codex/serenity-overnight-2026-12-27`.
+The tree was clean at `3bc87fd3020411c8ab6259d00c34a0a1e51d7fdd`.
+The earlier handoff and its measurements remain below for comparison.
+
+**P0 verified in simulation.** The original QA script reproduced the archived
+outcomes exactly on the starting revision. With seed 1630, H0 awarded itself a win
+while P1 and P2 recorded P1 in seven of twenty cases. The failures were outbound
+loss at 1,000, 3,200, 4,900, 6,800, 7,500 and 7,900 ms and two-way loss at 1,000 ms.
+After the changes, all 20 recorded P1 on both connected players. H0 retired
+without an award in every case. The in-repo tests compare the complete result,
+including standings, final boards and record ID.
+
+- `6ca0a24` fixed a race between scoring and silence detection. Pings could still
+  arrive when the host could no longer send. At the winning tick, `frag-tracker.js`
+  freezes the result. `ffa/result-confirmation.js` checks current authority and then
+  delivery to at least half the other present players, rounded up. Fewer replies
+  would leave enough peers to elect another host. Spectators cannot confirm.
+  A second check covers a cut with authority replies already in flight.
+- `08ebad7` fixed an additional four-player split during delivery. One follower
+  displayed H0's result while the other two elected P2 and recorded P2.
+  `ffa-round-policy.js` holds the outcome until the host confirms delivery.
+  If that notice is lost, the regular receipt repairs it. During host loss,
+  `host-migration.js` lets an elected holder carry the original outcome forward.
+  The ballot carries an identifier. Results come from the authenticated host.
+- `d8505f7` expanded coverage to 27 delivery splits and 18 lost confirmations
+  across three to eight seats. All 84 tests in `online-session-lost-majority`
+  passed, including a separate run with protocol v2 and migration epochs enabled.
+  Tests in `online-session-round-delivery` reject stale and unauthorized releases.
+  The eight-player timed recovery test preserved the exact 60,000 ms winning tick
+  with 65 ms delay each way through a rematch.
+
+**Verification.** Last runtime change `08ebad750e77641cee8b22505254c83e71815c76`.
+Last tested checkpoint `d8505f7596f2fd0b764dafe797433faee263fcfc`.
+Linux, Node 24.22.3, Vitest 4.1.12. The selected suite passed 2,203 tests in 159
+files. Type checking, dependency boundaries and architecture checks passed.
+The build, boot closure and artifact checks passed with Vite chunk warnings.
+ESLint reported eight existing errors and 18 warnings in the touched files,
+with no new diagnostics.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=2 tests/unit/{online-*,ffa*,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes,*peer-liveness*,*round*,*versus*,*multiplayer*,network*,host-migration*,*result-*}.test.js
+npm run typecheck
+npm run check:boundaries
+node scripts/architecture-fitness-check.mjs
+npm run build && npm run check:pages-artifact
+```
+
+From the extracted `Serenity-Blocks-QA-2026-12-27.zip`, run sequentially after
+linking the checkout. The partition script pauses the board loop and injects
+goals on a simulated clock. The longer runs use independent game loops and
+serialized mock networking with seeded latency, loss, reordering and duplication.
+
+```bash
+bash link-game.sh /workspace/serenity-blocks
+QA_CPU=2 bash soak/partition.sh game
+cd soak
+QA_CPU=2 bash red.sh
+QA_CPU=2 bash run.sh matrix.test.js
+QA_CPU=1 V2=1 CASES=0,2,3,10,11,15 OUT=raw bash run.sh matrix.test.js
+QA_CPU=4 bash run.sh natural.test.js
+node end-summary.cjs winner
+node summarize.mjs
+```
+
+All 17 archived regressions passed. The three match runs gave 410/410 matching
+result views across 86 matches, including 50 rematches and 28 spectator views.
+All 86 results included boards. All 4,079 comparable board checks agreed
+after excluding 36 one-piece prediction leads and 12 eliminated boards.
+In the timed games, 26 local grids differed from the host at stop and 17
+input acknowledgments differed. These are separate from the confirmed results.
+There were no failed rematches, exhausted recovery retries, decoder or send
+failures, or timers left after the 20-second cleanup check.
+
+**Release limits.** Update all online clients together to match compatibility
+**19**. In rooms with at least three present players a normal finish takes two
+round trips to confirm locally, then a short notice to peers. No extra messages
+are required during normal play. An isolated side may exit without an award.
+These fixtures do not cover every possible sequence of partitions or departures.
+Verify loss during confirmation, host exit and immediate rematch on live Steam
+before competitive release. The other release risks below remain open.
+Use `git log -1 --oneline` for the latest local report commit.
+
+## Original overnight handoff
 
 **Ready for local review. Hold the store release.** The final test target is
 `2040aa635af4e920e100ce29343003c5e7087f8b`. Later commits update this report only.
