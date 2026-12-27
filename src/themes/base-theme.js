@@ -13,6 +13,7 @@ import {
 } from './theme-frame-pacer.js';
 import { readFlag } from '../core/flags.js';
 import { readExplorationSignal } from '../core/exploration-signal.js';
+import { canSubmitThemeFrame } from '../rendering/theme-submission.js';
 import { adoptRendererForTheme } from '../rendering/async-render-pipelines.js';
 import { injectSpareThemeDevice } from '../rendering/theme-device-spare.js';
 import { warmMipmapPipelines } from '../rendering/mipmap-pipeline-warm.js';
@@ -1428,7 +1429,7 @@ export class BaseTheme {
 
             if (now - this._lastReducedFrameTime >= interval) {
                 this._lastReducedFrameTime = now;
-                return true;
+                return canSubmitThemeFrame(this.renderer);
             }
             return false;
         }
@@ -1442,15 +1443,9 @@ export class BaseTheme {
         }
         if (this._themeFpsCapEnabled) {
             if (!this._framePacer) this._framePacer = createFramePacer();
-            return shouldRenderAtTargetFps(
-                this._framePacer,
-                performance.now(),
-                resolveTargetFps(),
-            );
+            if (!shouldRenderAtTargetFps(this._framePacer, performance.now(), resolveTargetFps())) return false;
         }
-
-        // Normal rendering
-        return true;
+        return canSubmitThemeFrame(this.renderer);
     }
 
     /**
