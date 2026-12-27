@@ -515,7 +515,7 @@ export function restoreBoardState(gameState, snapshot = {}, policy = {}) {
  *   joinAttackRows?: boolean}} [options]
  * @returns {{success: boolean, topOut: boolean, garbagePieces: Array,
  *   settledSteps: number, linesAfterInsertion: number[], settleClearedRows: number[],
- *   settleSummary: Object|null, rowsAdded: number} | null}
+ *   settleSummary: Object|null, rowsAdded: number, overflowCells: number} | null}
  */
 export function applyGarbage(gameState, entries, options = {}) {
     if (!gameState || !Array.isArray(gameState.lockedPieces)) return null;

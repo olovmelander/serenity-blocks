@@ -1904,3 +1904,32 @@ UI replays passed. No lint increase. Boundaries pass at 2,662 modules.
 All architecture limits pass with the original thresholds. Next
 exercise the revised UI in independent Chromium pages and reproduce
 the extra recovery pauses around incoming garbage.
+
+**06:20** Verified `d3345f3`. Private Chromium QA on the detached build
+`cd ../scratch/browser-pair && export CPUS=2,3 && bash sequence.sh 5178 v23 && WATCH=1 SHOT=1 bash run.sh 5178 v23-watcher`.
+Both attack directions, revival, bad Wi-Fi, six games and third-page
+spectator passed with zero browser errors. Peak aggregate browser
+PSS 1,207–1,545 MiB. 800×480 DPR 1 Xvfb SwiftShader, paused themes,
+mock Steam. Screenshots show a remaining spectator hub overlap with
+the top match strip and narrow names. No hardware FPS inference.
+
+P1. Reproduced silent lost keys when an attack crossed a lock.
+A sampled 65 ms link dropped all three moves at +432 ms after drops
+at 304/384/384 ms, while 144/224/224 ms lost none. The peer had
+seen the queue after predicting the lock, and the host had inserted
+it at spawn. Three differing grids triggered exact recovery each time.
+The new late-garbage helper runs the real rules on detached locked
+pieces only on disagreement. It checks the complete grid, garbage
+colours and body partition plus life, turn, input, stream and stats
+before replacing the well alone. No change to lock, gravity, scoring
+or wire. Ambiguity still triggers full recovery. One new red case
+before, then 36/36 in `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/ffa-garbage-recovery.test.js`. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js`
+1,267 passed. Type check initially exposed a missing return annotation
+for overflowCells. Corrected it in game.js, tsc and boundaries pass.
+
+In scratch `(cd ../scratch/garbage-race && VERSION=new KEY=1 ASSERT_KEYS=1 SHIFTS=0,80,112,144,176,208,240,272,304,320,336,352,368,384,400,432,480 ./run.sh keys.test.js)` vs VERSION=23, seed 1630, four
+players. Restored 17 of 19 lost moves across 51 presses (89% fewer
+lost), 7/17 failing shifts down to 1/17. Shift 176 still loses two
+moves when the queue never arrives. All compared grids agree.
+Next replay the larger serialized soak and run the full suite on a
+frozen checkout. Investigate input handling during exact recovery.

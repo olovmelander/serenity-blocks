@@ -7,7 +7,7 @@ import {
 import { getBinaryDecoder, getBinaryEncoder } from '../../src/core/network/binary-encoding.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import { MULTIPLAYER_EVENTS, onMultiplayerEvent } from '../../src/events/multiplayer-events.js';
-import { pieceSequenceKey } from '../../src/core/multiplayer/ffa/peer-board-agreement.js';
+import { checkPeerBoardAgreement, pieceSequenceKey } from '../../src/core/multiplayer/ffa/peer-board-agreement.js';
 
 let session;
 
@@ -73,6 +73,91 @@ describe('peer lock and host attack cross in flight', () => {
         expect(peer.getLocalPlayer().gameState.boardGrid).toEqual(authoritative.boardGrid);
         expect(peer.getLocalPlayer().gameState.blind.pieceTicks).toBe(authoritative.blind.pieceTicks);
         expect(peer.getLocalPlayer().gameState.nextPieces).toEqual(authoritative.nextPieces);
+    });
+
+    async function queueCrossing() {
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        host.sendGarbageAttack(triple());
+        host.broadcastGameState();
+        peer.sendInput('drop', { type: 'hard' });
+        peer.flushInputBatch();
+        await vi.advanceTimersByTimeAsync(200);
+        wire.drain();
+        await step(vi, wire, 400);
+        const player = peer.getLocalPlayer();
+        const local = player.gameState;
+        const authoritative = host.players.get('P1').gameState;
+        expect(local.piecesPlaced).toEqual(authoritative.piecesPlaced);
+        expect(local.boardGrid.flat().filter(Boolean)).toHaveLength(4);
+        expect(authoritative.boardGrid.flat().filter(Boolean)).toHaveLength(22);
+        expect(player.garbageQueue.entries).toHaveLength(2);
+        return {
+            host, peer, player, local, authoritative, wire,
+        };
+    }
+
+    it('keeps movement live when the last pending burst exactly accounts for the lifted well', async () => {
+        const {
+            peer, player, local, authoritative, wire,
+        } = await queueCrossing();
+        const { currentPiece, dropCounter, nextPieces } = local;
+        const insert = vi.fn();
+        const off = onMultiplayerEvent(MULTIPLAYER_EVENTS.GARBAGE_INSERTED, insert);
+        try {
+            await broadcastFrames(6);
+            expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+            expect(local.boardGrid).toEqual(authoritative.boardGrid);
+            expect(local.currentPiece).toBe(currentPiece);
+            expect(local.nextPieces).toBe(nextPieces);
+            expect(local.dropCounter).toBe(dropCounter);
+            expect(player.garbageQueue.entries).toEqual([]);
+            expect(insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+                steamId: 'P1', isLocal: true, linesInserted: 2,
+            }));
+            peer.sendInput('move', { direction: -1 });
+            expect(local.currentPiece.x).toBe(authoritative.currentPiece.x - 1);
+        } finally {
+            off();
+        }
+    });
+
+    it.each([
+        ['hole', ({ player }) => { player.garbageQueue.entries[0].holeMask ^= 2; }],
+        ['attacker colour', ({ player }) => { player.garbageQueue.entries[0].color = '#337766'; }],
+        ['split body', ({ view }) => { view.grid[23].find(Boolean).id = 'split'; }],
+        ['joined bodies', ({ view }) => { view.grid[23].find(Boolean).id = view.grid[20].find(Boolean).id; }],
+        ['later input', ({ view }) => { view.lastInputSeq -= 1; }],
+        ['rotation', ({ view }) => { view.currentPiece.rotation += 1; }],
+        ['random cursor', ({ view }) => { view.pieceCursor += 1; }],
+        ['level clock', ({ view }) => { view.linesUntilNextLevel -= 1; }],
+        ['ground contact', ({ local }) => { local.currentPiece.y = 21; }],
+        ['older snapshot', ({ peer, state }) => { state.snapshotSeq = peer.snapshotSeq; }],
+        ['earlier round', ({ state }) => { state.roundGeneration -= 1; }],
+        ['different host epoch', ({ peer }) => { peer.migrationEpoch += 1; }],
+        ['previous life', ({ state, player }) => {
+            player._respawnFence = { roundGeneration: state.roundGeneration, snapshotSeq: state.snapshotSeq };
+        }],
+    ])('leaves prediction untouched on a mismatched %s', async (_, change) => {
+        const crossing = await queueCrossing();
+        const { peer, host, local } = crossing;
+        const state = structuredClone(host.buildStateSnapshot());
+        state.snapshotSeq += 1;
+        const view = state.players.find((p) => p.steamId === 'P1');
+        change({ ...crossing, view, state });
+        const before = structuredClone([local.lockedPieces, local.boardGrid, local.currentPiece]);
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).not.toBe('agree');
+        expect([local.lockedPieces, local.boardGrid, local.currentPiece]).toEqual(before);
+    });
+
+    it('uses exact recovery when the queued holes cannot explain the host board', async () => {
+        const {
+            player, wire, local, authoritative,
+        } = await queueCrossing();
+        player.garbageQueue.entries[0].holeMask ^= 4;
+        await broadcastFrames(6);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(1);
+        expect(local.boardGrid).toEqual(authoritative.boardGrid);
     });
 
     it('plays without a recovery when the pending rows arrive before the lock', async () => {

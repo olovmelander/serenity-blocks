@@ -1,5 +1,7 @@
 // @ts-check
 
+import { tryLateGarbage } from './late-garbage.js';
+
 /**
  * The peer-owns-board backstop. A peer simulates its own board; the host keeps a copy
  * of it a little behind. The two can only be compared at the same point in the piece
@@ -155,7 +157,11 @@ export function checkPeerBoardAgreement(game, state, now) {
     if (history.roundGeneration !== generation) game._desyncCount = 0;
     history.record(own, generation);
     const hostView = state?.players?.find?.((player) => player.steamId === game.localPlayerId);
-    const verdict = history.compare(hostView);
+    let verdict = history.compare(hostView);
+    if (verdict === 'differ' && tryLateGarbage(game, state, hostView)) {
+        history.record(own, generation);
+        verdict = history.compare(hostView);
+    }
     if (verdict === 'agree') game._desyncCount = 0;
     if (verdict !== 'differ') return verdict;
 
