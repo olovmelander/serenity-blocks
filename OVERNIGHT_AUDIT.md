@@ -1215,3 +1215,15 @@ passed, scoped lint unchanged. 237 passed with
 `taskset -c 2,3 npx vitest run tests/unit/steam-cloud- tests/unit/steam-guest- tests/unit/steam-record- tests/unit/theme-collection-cloud tests/unit/odyssey-save- tests/unit/odyssey-new-journey --maxWorkers=2`.
 Next protect unrecognized save versions, check duplicate uploads and
 resume migration testing.
+
+**04:10** Verified `4348344`. P1 failed startup read could defer
+unrelated settings and P2 queued pairs caused a second stats and index
+write. Separate an actual upload from a comparison using an old timestamp,
+and consult the latest acknowledged index every iteration.
+`node ../scratch/review-save2/startup-isolation.mjs "$PWD"` now
+publishes volume 0.09 during an Odyssey outage where 0.4 persisted until
+retry. Two red startup tests with `taskset -c 2,3 npx vitest run tests/unit/steam-cloud-records-sync.test.js tests/unit/steam-cloud-journey-and-records.test.js --maxWorkers=2`.
+239 passed with the same 04:09 wider command excluding the next red
+suite via `--exclude tests/unit/steam-cloud-record-schemas.test.js`. Lint unchanged
+from 4348344. Next integrate cloud version checks (17/27 red in untracked
+schema test) followed by local protection.

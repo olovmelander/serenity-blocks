@@ -458,6 +458,28 @@ describe('New Journey with Steam Cloud on', () => {
         expect(cloudDoc().completedLevels[1].stars).toBe(3);
     });
 
+    it('continues to settings while the local Odyssey startup read is unavailable', async () => {
+        const { sync, values, state } = device();
+        state.completeLevel(1, CLEAR);
+        await sync.syncFromCloud();
+        expect(cloudDoc('cloud_manifest.json').files[ODYSSEY].updatedAt).toBeGreaterThan(0);
+        state.completeLevel(2, CLEAR);
+        const boot = device({ values });
+        boot.sync.settingsManager = { get: () => ({ musicVolume: 0.09, keyBindings: {} }) };
+        const get = localStorage.getItem;
+        localStorage.getItem = (key) => {
+            if (key === 'serenityBlocks_odysseyProgress') throw new Error('local unavailable');
+            return get(key);
+        };
+        await boot.sync.syncFromCloud();
+        expect(cloudDoc('settings.json').settings.musicVolume).toBe(0.09);
+        expect(Object.keys(cloudDoc().completedLevels)).toEqual(['1']);
+
+        localStorage.getItem = get;
+        await boot.sync.syncFromCloud();
+        expect(Object.keys(cloudDoc().completedLevels)).toEqual(['1', '2']);
+    });
+
     it.each(['missing', 'unchanged'])('backfills a clear missed during startup with %s indexes', async (index) => {
         const { sync, values, state } = device();
         if (index === 'unchanged') {

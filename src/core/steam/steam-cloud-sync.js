@@ -463,7 +463,7 @@ export class SteamCloudSyncManager {
                     payload = null;
                 }
                 payload ||= await this._buildLocalPayload(fileName, {
-                    includeUpdatedAt: true, updatedAt: entry.queuedAt,
+                    includeUpdatedAt: true, updatedAt: entry.queuedAt, forUpload: true,
                 });
                 if (payload && this.preferenceCopies.has(fileName)) {
                     payload = await this._refreshPreferenceUpload(fileName, payload);
@@ -571,7 +571,8 @@ export class SteamCloudSyncManager {
 
             const files = Object.values(CLOUD_FILES).filter((file) => file !== CLOUD_FILES.MANIFEST);
             for (const fileName of files) {
-                await this._syncFile(fileName, cloudManifest);
+                // A previous file may have flushed and acknowledged several pending documents.
+                await this._syncFile(fileName, this.cloudManifestSeen);
                 if (this.backgroundSyncStopped) return;
             }
 
@@ -1408,7 +1409,9 @@ export class SteamCloudSyncManager {
         return Object.values(completedLevels || {}).reduce((sum, entry) => sum + (entry?.stars || 0), 0);
     }
 
-    async _buildLocalPayload(fileName, { includeUpdatedAt = true, updatedAt: queuedAt } = {}) {
+    async _buildLocalPayload(fileName, {
+        includeUpdatedAt = true, updatedAt: queuedAt, forUpload = false,
+    } = {}) {
         let payload = null;
         if (WHOLE_DOCUMENTS.has(fileName) && this.settingsManager?.storageReadBlocked) return null;
 
@@ -1419,7 +1422,7 @@ export class SteamCloudSyncManager {
         } else if (fileName === CLOUD_FILES.ODYSSEY) {
             payload = this._exportOdyssey();
             if (payload === undefined) {
-                if (queuedAt !== undefined) throw new Error('Local Odyssey read failed');
+                if (forUpload) throw new Error('Local Odyssey read failed');
                 return undefined;
             }
             if (payload) payload.recordSchema = 1;
@@ -1430,7 +1433,7 @@ export class SteamCloudSyncManager {
         } else if (fileName === CLOUD_FILES.STILLFALL) {
             const saved = readStillfallSolves();
             if (!saved) {
-                if (queuedAt !== undefined) throw new Error('Local solves unavailable');
+                if (forUpload) throw new Error('Local solves unavailable');
                 return null;
             }
             // Stable ordering prevents two devices with different solve orders
@@ -1438,7 +1441,7 @@ export class SteamCloudSyncManager {
             const solved = [...new Set([...saved, ...stillfallProgress.solvedIds()])].sort();
             if (solved.length) payload = { version: 1, solved };
             if (payload && !validStillfallSave(payload)) {
-                if (queuedAt !== undefined) throw new Error('Unsupported local solves');
+                if (forUpload) throw new Error('Unsupported local solves');
                 return null;
             }
         } else if (fileName === CLOUD_FILES.UNLOCKS) {

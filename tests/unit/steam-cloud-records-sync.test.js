@@ -361,6 +361,23 @@ describe('recovered records before Cloud startup', () => {
         expect(cloudDoc('stats.json').stats.totalGames).toBe(2);
     });
 
+    it('acknowledges both queued files after the first batch without uploading statistics twice', async () => {
+        const a = createDevice();
+        a.play(1000);
+        await a.sync();
+        a.play(2000);
+        await a.manager.queueUpload('highscores.json');
+        await a.manager.queueUpload('stats.json');
+        a.manager.dispose();
+        const boot = restart(a);
+        steam.cloudWrite.mockClear();
+        await boot.syncFromCloud();
+        expect(cloudDoc('stats.json').stats.totalGames).toBe(2);
+        expect(cloudDoc('highscores.json').highScores.map((r) => r.score)).toEqual([2000, 1000]);
+        expect(writes()).toEqual(['highscores.json', 'stats.json']);
+        expect(cloudDoc('cloud_manifest.json').files['stats.json']).toEqual(boot.manifest.files['stats.json']);
+    });
+
     it('keeps a local finish committed while the previous book snapshot is being read', async () => {
         const a = createDevice();
         a.play(1000);
