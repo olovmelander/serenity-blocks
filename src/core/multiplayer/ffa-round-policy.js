@@ -1,4 +1,5 @@
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
+import { applyMatchLevelRule } from './match-level-rule.js';
 import { mergeHostMatchConfig } from './ffa/host-match-config.js';
 
 /**
@@ -158,6 +159,17 @@ export function applyFinalStandings(game, finalStats) {
             if (player.gameState) {
                 if (Number.isSafeInteger(stats.lines)) player.gameState.lines = stats.lines;
                 if (Number.isSafeInteger(stats.score)) player.gameState.score = stats.score;
+                // A peer can predict one last lock, level or blocked spawn
+                // while the result travels. Respawns reset level progress,
+                // so lifetime lines alone cannot restore the host's clock.
+                if (typeof stats.isAlive === 'boolean') player.gameState.isGameOver = !stats.isAlive;
+                if (isCount(stats.piecesPlaced)) player.gameState.piecesPlaced = stats.piecesPlaced;
+                if (isCount(stats.level) && stats.level > 0) {
+                    applyMatchLevelRule(player.gameState, game.matchConfig, stats.level);
+                }
+                if (isLineClock(stats.linesUntilNextLevel)) {
+                    player.gameState.linesUntilNextLevel = stats.linesUntilNextLevel;
+                }
             }
         });
     }

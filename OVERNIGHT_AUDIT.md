@@ -2381,3 +2381,20 @@ before, 15/15 in 410 related passes after. Includes first tick
 timing and in-range fractions. No added lint issues. Timing
 evidence uses real Node timers, no draw calls. Next reconcile
 the final level and check repeated profile recovery.
+
+**07:32** Verified `9bffe44`. P2. Results could precede a
+15th-line clear or fly for 160 ms while the peer predicted
+another lock and a blocked spawn. Scores reconciled but level
+2 vs 1, progress 15 vs 1 and gravity 320 vs 720 ms, or 12 vs 11
+pieces and an erroneous game-over flag, persisted on the finished
+board. Report optional host placement, level and progress and
+apply the match rule and alive status on finish. No grid transfer.
+`taskset -c 1 npx vitest run --maxWorkers=1 tests/unit/online-session-placement.test.js -t 'keeps the host level|retires an extra local'` 1/3→3/3. First related run 1,353 passed and
+one expected rule fingerprint change. Updated the pin for frag-tracker.
+Keep compatibility 17, older packets still work, no gameplay change.
+`taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js tests/unit/online-results tests/unit/online-steam-stats tests/unit/team- tests/unit/match-level` 1,356 passed, 12 policy and compatibility
+checks repeated after lint formatting. No new lint issues.
+No lingering sessions in v29. Three active recoveries retired
+at results, two passive ones cleared. Two partial transfers in
+endurance-4 cancelled on result. Next protect independent settings
+during disk recovery and debounced slider writes.

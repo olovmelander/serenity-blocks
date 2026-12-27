@@ -372,3 +372,64 @@ describe('a blocked local spawn while waiting for the host death event', () => {
         }
     });
 });
+
+it.each([false, true])('keeps the host level when the last clear is in flight, arrived %s', async (arrived) => {
+    session = await buildSession(vi, { peerIds: ['P1'] });
+    const { host, peers: [peer], wire } = session;
+    await startPlaying(vi, session, {
+        gameType: 'ffa',
+        endCondition: 'never',
+        startLevel: 1,
+        levelProgression: true,
+        attackRules: { disableAttacks: true },
+    }, 1630);
+    const remote = host.players.get('P1').gameState;
+    const local = peer.getLocalPlayer().gameState;
+    // Real placements up to a single line below level 2, then an I that clears the 15th.
+    const turns = [
+        [0], [2], [4], [6], [8], [0], [2, 'flip'], [5],
+        [2], [0], [4], [7, 'flip'], [0], [5, 'left'], [7, 'flip'], [7, 'left'],
+        [3, 'right'], [0], [0], [2, 'left'], [1, 'left'], [6, 'left'], [2], [8, 'right'],
+        [5], [5, 'left'], [8], [6, 'left'], [8, 'right'], [4, 'left'], [0, 'flip'], [4],
+        [2, 'left'], [0, 'left'], [1], [6, 'flip'], [8, 'left'], [3], [6, 'left'], [5, 'left'],
+        [3], [1], [3, 'left'], [6, 'left'], [7, 'left'],
+    ];
+    await turns.reduce((previous, [column, turn]) => previous.then(() => {
+        if (turn) peer.sendInput('rotate', { direction: turn });
+        dropAtColumn(peer, column);
+        return local.level === 2 ? undefined : advance(1008);
+    }), Promise.resolve());
+    expect(remote).toMatchObject({ level: 1, lines: 14, linesUntilNextLevel: 1 });
+    expect(local).toMatchObject({ level: 2, lines: 15, linesUntilNextLevel: 15 });
+    if (arrived) await advance(1008);
+    host.forceEndMatch();
+    wire.drain();
+    await advance(656);
+    expect(peer.gamePhase).toBe('finished');
+    expect(remote.level).toBe(arrived ? 2 : 1);
+    for (const key of ['score', 'lines', 'level', 'linesUntilNextLevel', 'dropInterval']) {
+        expect(local[key]).toBe(remote[key]);
+    }
+});
+
+it('retires an extra local lock and blocked spawn when the host already ended play', async () => {
+    session = await buildSession(vi, { peerIds: ['P1'] });
+    const { host, peers: [peer] } = session;
+    await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 1 }, 1630);
+    const remote = host.players.get('P1');
+    const local = peer.getLocalPlayer();
+    await Array.from({ length: 10 }).reduce((previous) => previous.then(() => {
+        dropAtColumn(peer, 4);
+        return advance(304);
+    }), Promise.resolve());
+    expect(remote.gameState).toMatchObject({ isGameOver: false, piecesPlaced: 11, score: 500 });
+    host.network.setNetworkImpairment({ enabled: true, minDelayMs: 160, maxDelayMs: 160 });
+    host.forceEndMatch();
+    dropAtColumn(peer, 4);
+    await advance(32);
+    expect(local.gameState).toMatchObject({ isGameOver: true, piecesPlaced: 12, score: 550 });
+    await advance(576);
+    expect(peer.gamePhase).toBe('finished');
+    expect(local.isAlive).toBe(true);
+    expect(local.gameState).toMatchObject({ isGameOver: false, piecesPlaced: 11, score: 500 });
+});
