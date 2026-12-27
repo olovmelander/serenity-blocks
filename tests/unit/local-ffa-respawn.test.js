@@ -95,7 +95,7 @@ function versusMode(numPlayers, config = {}) {
     mode._initializeSharedPieceRng(11);
     state.isPaused = false;
     mode.matchStats = {};
-    mode.matchStartTime = Date.now();
+    mode.matchStartTime = mode._wallNow();
     mode.roundStartTime = mode.matchStartTime;
     mode.boardScenes = [];
     mode._startGeneration = 1;
@@ -328,6 +328,17 @@ describe('a free-for-all death', () => {
 });
 
 describe('a person plays again', () => {
+    it.each([-3600000, 3600000])('holds the knocked-out seat across a %i ms wall correction', async (jump) => {
+        vi.useFakeTimers();
+        const mode = versusMode(2, { playerSlots: [{ kind: 'human' }, { kind: 'human' }] });
+        await topOut(mode, 0);
+        vi.setSystemTime(Date.now() + jump);
+        vi.advanceTimersByTime(RESPAWN_KEY_HOLD_MS - 1);
+        expect(mode._onSeatPress(0)).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(mode._onSeatPress(0)).toBe(true);
+    });
+
     it('only with their own key, and only once the hold after the death has passed', async () => {
         vi.useFakeTimers();
         const mode = versusMode(2, { playerSlots: [{ kind: 'human' }, { kind: 'human' }] });

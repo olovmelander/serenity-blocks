@@ -591,9 +591,9 @@ export class LocalMultiplayerMode extends BaseGameMode {
         return this.multiplayerState || null;
     }
 
-    /** The wall clock the match is timed by, read in one place. @private */
+    /** Real elapsed time, independent of OS clock corrections and simulation rate. @private */
     _wallNow() {
-        return Date.now();
+        return performance.now();
     }
 
     /** The HUD and the deadline both stop before onResume shifts the clock. */

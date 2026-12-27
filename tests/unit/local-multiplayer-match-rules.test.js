@@ -68,7 +68,7 @@ function matchMode(numPlayers, config) {
     mode.multiplayerState.setMatchConfig(mode.matchConfig);
     mode.multiplayerState.reset();
     mode.matchStats = {};
-    mode.matchStartTime = Date.now();
+    mode.matchStartTime = mode._wallNow();
     mode._localSimulationLoop = { fixedTickEnabled: false, transitionGeneration: 1 };
     mode._showPlayerDeathAnimation = vi.fn();
     mode._showVictoryAnimation = vi.fn();
@@ -234,10 +234,28 @@ describe('points, lines and time end a match mid-round, to the leader', () => {
         expect(mode._showMatchEnd).toHaveBeenCalledWith('player2');
     });
 
+    it.each([-3600000, 0, 3600000])('times one minute of play through a %i ms wall correction', (jump) => {
+        vi.useFakeTimers();
+        const mode = matchMode(2, { endCondition: 'time', endConditionValue: 1 });
+        mode.multiplayerState.players[1].score = 750;
+        vi.advanceTimersByTime(45000);
+        vi.setSystemTime(Date.now() + jump);
+        expect(mode._matchElapsedMs()).toBe(45000);
+        expect(mode._resolveMatchEnd()).toBeNull();
+        mode.onPause();
+        vi.advanceTimersByTime(35000);
+        vi.setSystemTime(Date.now() - jump);
+        mode.onResume();
+        vi.advanceTimersByTime(14999);
+        expect(mode._resolveMatchEnd()).toBeNull();
+        vi.advanceTimersByTime(1);
+        expect(mode._resolveMatchEnd()).toBe('player2');
+    });
+
     it('time: the clock runs out with nobody dying, and a tie is a draw', async () => {
         vi.useFakeTimers();
         const mode = matchMode(2, { endCondition: 'time', endConditionValue: 3 });
-        mode.matchStartTime = Date.now() - 3 * 60000;
+        mode.matchStartTime = mode._wallNow() - 3 * 60000;
         mode.multiplayerState.players[0].score = 700;
         mode.multiplayerState.players[1].score = 700;
 
@@ -328,7 +346,7 @@ describe('a pause stops the match', () => {
 
     it('moves the match clock and the round clock on by the pause; the Hot Potato waits on game time', () => {
         vi.useFakeTimers();
-        vi.setSystemTime(100000);
+        vi.advanceTimersByTime(100000);
         const mode = matchMode(2, { endCondition: 'time', endConditionValue: 3, hotPotato: true });
         mode.matchStartTime = 40000;
         mode.roundStartTime = 90000;
@@ -336,7 +354,7 @@ describe('a pause stops the match', () => {
         const { waitMs } = mode.multiplayerState.hotPotato;
 
         mode.onPause();
-        vi.setSystemTime(130000); // 30 s in Settings
+        vi.advanceTimersByTime(30000); // 30 s in Settings
         mode.onResume();
 
         expect(mode.matchStartTime).toBe(70000);
@@ -347,7 +365,7 @@ describe('a pause stops the match', () => {
 
     it.each([false, true])('a paused round outcome cannot expire the match clock (teams %s)', async (teams) => {
         vi.useFakeTimers();
-        vi.setSystemTime(100000);
+        vi.advanceTimersByTime(100000);
         const mode = matchMode(teams ? 3 : 2, {
             endCondition: 'time', endConditionValue: 1, isTeamMode: teams, playerTeams: [0, 1, 0],
         });
@@ -386,12 +404,12 @@ describe('a pause stops the match', () => {
 
     it('a round that began during the pause is timed from the resume', () => {
         vi.useFakeTimers();
-        vi.setSystemTime(100000);
+        vi.advanceTimersByTime(100000);
         const mode = matchMode(2, { endCondition: 'frags', endConditionValue: 7 });
         mode.matchStartTime = 10000;
         mode.onPause();
         mode.roundStartTime = 105000; // the next round began behind the pause sheet
-        vi.setSystemTime(130000);
+        vi.advanceTimersByTime(30000);
         mode.onResume();
 
         expect(mode.roundStartTime).toBe(130000);
@@ -533,9 +551,9 @@ describe('local standings and minimaps have independent refresh rates', () => {
         stopLocalMultiplayerModeLoop(mode);
     });
 
-    it('updates immediately on a reset, a result and a backwards wall clock', () => {
+    it('updates immediately on a reset, a result and a backwards time sample', () => {
         const { mode } = playMatch();
-        vi.setSystemTime(1000);
+        mode._wallNow = () => 1000;
         mode._updateMultiplayerStats();
         mode._updateMultiplayerStats(0);
         mode._updateMultiplayerStats(0);
@@ -545,7 +563,7 @@ describe('local standings and minimaps have independent refresh rates', () => {
         mode.multiplayerState.isPaused = true;
         mode._updateMultiplayerStats(1);
         expect(mode._updateStandingsHUD).toHaveBeenCalledTimes(3);
-        vi.setSystemTime(100);
+        mode._wallNow = () => 100;
         mode._updateMultiplayerStats(1);
         expect(mode._updateStandingsHUD).toHaveBeenCalledTimes(4);
         stopLocalMultiplayerModeLoop(mode);
@@ -614,7 +632,7 @@ describe('match goals are decided after all seats play, independently of renderi
         const { mode, players, frame } = playMatch({ fixed: false, endCondition });
         mode.matchStartTime -= 59925;
         players[0].score = 1000;
-        vi.setSystemTime(Date.now() + 100);
+        vi.advanceTimersByTime(100);
         frame(100);
         expect(mode.multiplayerState.isPaused).toBe(true);
         players[1].score = 1200;
@@ -688,7 +706,7 @@ describe('the results card', () => {
         hardDrop(players[0], null, {});
         const scores = players.map((player) => player.score);
         expect(scores).toEqual([1000, 325]);
-        mode.matchStartTime = Date.now() - 15000;
+        mode.matchStartTime = mode._wallNow() - 15000;
         mode._checkMatchEndMidRound();
         await vi.runAllTimersAsync();
 
