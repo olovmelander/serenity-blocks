@@ -217,3 +217,63 @@ describe('piece input when network delay falls', () => {
             .toEqual(seat.gameState.boardGrid.map((row) => row.map(Boolean)));
     });
 });
+
+describe('future placement deadline', () => {
+    it('recovers once for a batch beyond the placement window', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1);
+        const events = vi.spyOn(host, '_recordNetEvent');
+        const seat = host.players.get('P1');
+        const { x } = seat.gameState.currentPiece;
+        for (let i = 0; i < 3; i++) peer.sendInput('move', { direction: -1 });
+        for (const input of peer.pendingInputs) input.data.placement += 5;
+        await advance(800);
+        const starts = events.mock.calls.filter(([type]) => type === 'resync_input_prepare');
+        expect(starts).toHaveLength(1);
+        expect(seat.lastInputSeq).toBe(3);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(seat.gameState.currentPiece.x).toBe(x);
+        expect(peer.getLocalPlayer().gameState.currentPiece.x).toBe(x);
+    });
+
+    it.each([448, 576])('can play again after a burst when the first input took %i ms', async (delay) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 5 }, 1);
+        const seat = host.players.get('P1');
+        const local = peer.getLocalPlayer().gameState;
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: delay, maxDelayMs: delay });
+        peer.sendInput('drop', { type: 'hard' });
+        await advance(736);
+        expect(seat.lastInputSeq).toBe(1);
+
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: 16, maxDelayMs: 16 });
+        await advance(1584);
+        expect(local.currentPiece.type).toBe('T');
+        expect(seat.gameState.currentPiece.type).toBe('Z');
+        const events = vi.spyOn(host, '_recordNetEvent');
+        await Array.from({ length: 3 }).reduce((previous) => previous.then(() => {
+            peer.sendInput('drop', { type: 'hard' });
+            return advance(224);
+        }), Promise.resolve());
+        await advance(768);
+        expect(seat.lastInputSeq).toBe(4);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(seat.gameState.piecesPlaced).toBe(local.piecesPlaced);
+
+        const starts = events.mock.calls.filter(([type]) => type === 'resync_input_prepare');
+        expect(starts).toHaveLength(delay === 448 ? 0 : 1);
+        const before = seat.gameState.piecesPlaced;
+        peer.sendInput('move', { direction: -1 });
+        peer.sendInput('drop', { type: 'hard' });
+        await advance(672);
+        expect(seat.lastInputSeq).toBe(6);
+        expect(seat.gameState.piecesPlaced).toBe(before + 1);
+        expect(seat.gameState.piecesPlaced).toBe(local.piecesPlaced);
+        expect(seat.gameState.score).toBe(local.score);
+        expect(seat.gameState.boardGrid.map((row) => row.map(Boolean))).toEqual(
+            local.boardGrid.map((row) => row.map(Boolean)),
+        );
+    });
+});

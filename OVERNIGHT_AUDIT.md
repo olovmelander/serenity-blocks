@@ -2197,3 +2197,22 @@ residual timers. Investigate the two interrupted transfers.
 `(cd ../scratch/soak28 && ./red.sh && ./replay.sh)` CPU 1 started 07:07.
 Next fix confirmed recovery starvation after a future input expires,
 verify the cloud export and investigate predicted locks after top-out.
+
+**07:09** Verified `698bc14`. P0 regression in `3440751`.
+After a delay spike a command expiring could leave the peer so far
+ahead that the same-piece check never matched. Seed 1 level 5,
+576→16 ms lag, three drops at 224 ms. Four commands acknowledged
+with host #3 and peer #6. Request a fenced recovery on a live
+expiry or overrun, sharing the existing cooldown and never stacking
+barriers. The 448 ms control still recovers without a freeze.
+`(cd ../scratch/overhang-peer && VERSION=new ./run.sh expiry-regression.test.js)` failing case covered in
+online-session-placement including a fresh move and drop.
+`(cd ../scratch/overhang-peer && VERSION=new ./run.sh expiry-train.test.js)` 10/16→16/16.
+With six taps both now at #4/150 when settled, #9/400 six seconds
+later. The host discards expired commands, so a correction can undo
+predicted locks. `taskset -c 2,3 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js` 1,315 passed.
+Scoped eslint clean. v27 missing completions are in natural-13
+(one sync_stopped) and natural-10 (no abort reason captured).
+Neither retained a transfer or timer after cleanup. Next repair the
+cloud test, verify that blocked spawns stay retired through late
+frames and follow up on the second transfer.

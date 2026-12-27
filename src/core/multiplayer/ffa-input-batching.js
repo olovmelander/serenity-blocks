@@ -46,6 +46,18 @@ export function acknowledgeFfaInput(player, sequenceValue) {
     return player.lastInputSeq > current;
 }
 
+// Once the owner predicts several locks ahead, the two boards may never
+// visit the same piece again for history comparison. Recover once for
+// the whole burst, with the usual input fence and request cooldown.
+function recoverPlacementGap(game, player, steamId, reason) {
+    if (!game.isHost || game.gamePhase !== 'playing' || !player.isAlive || player.awaitingSpawn
+        || player.isDisconnected || game.hostResyncInputBarriers?.has(steamId)) return;
+    const now = sessionTimeMs();
+    const previous = game.resyncRequestAtByPeer.get(steamId);
+    if (previous !== undefined && now - previous < game.network.fullSnapshotIntervalMs) return;
+    if (routeFfaResync(game, steamId, reason)) game.resyncRequestAtByPeer.set(steamId, now);
+}
+
 function rejectPlacement(game, player, steamId, inputType, seq, reason) {
     acknowledgeFfaInput(player, seq);
     game._recordNetEvent?.('input_rejected', {
@@ -72,6 +84,7 @@ export function deferFfaPlacementInput(game, steamId, player, inputType, data) {
     }
     if (target > placement + MAX_PLACEMENT_LEAD || queue?.length >= FFA_INPUT_BATCH_LIMIT) {
         rejectPlacement(game, player, steamId, inputType, data.seq, 'placement_limit');
+        recoverPlacementGap(game, player, steamId, 'placement_limit');
         return true;
     }
     if (!pending) {
@@ -115,6 +128,9 @@ export function drainFfaPlacementInputs(game) {
             queue.shift();
             if (expired || data.placement !== placement) {
                 rejectPlacement(game, player, steamId, inputType, data.seq, 'placement_expired');
+                if (now > command.expires && player._respawnSeq === command.life) {
+                    recoverPlacementGap(game, player, steamId, 'placement_expired');
+                }
             } else {
                 game._applyValidatedInput(steamId, inputType, data, player);
             }
