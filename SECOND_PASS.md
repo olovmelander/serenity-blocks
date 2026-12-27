@@ -2247,3 +2247,46 @@ final wells in both. Barriers 64→32. All 32 matching notices avoided a pause.
 All 32 missing or wrong masks still invoked recovery. Broader aheadPairs
 pending. Next checksum suite2F, integrate the isolated fixes individually,
 rerun multiplayer and the full suite, then continue performance trials.
+
+**19:55** Verified 2edb025 and the following checkpoints. suite2F on
+596aed1 ended 19:47:13, same test command as suite2E. 1,711 green files,
+two failed. 33,029 passes, three skips, two failures in 1,612.68 s.
+Checksums and source diff verified unchanged. Both failures were the ones
+above. Neither test was relaxed. Scoped Vitest runs below used one worker,
+no cache. Each fitness and lint comparison passed, no new findings.
+
+| Commit | Outcome on branch |
+| --- | --- |
+| b7dda62 | P1 retire map callbacks before board teardown, 233 checks including delayed stop |
+| 7bdcf0c | P1 Hub music activation guard, 571 audio/Hub checks |
+| b5606b3 | P0 browser gamepad access, 486 controller/settings, type check and new helper lint |
+| 3da2b0f | P2 cursor fade, 212 tests. Production cursor-sleep after real effect drain observed 6/1/1/0→0/0/0/0 idle callbacks across menu, game, disabled and post-drag. All wake checks passed. |
+| a2d0b4c | P2 8–40ms frame clamp made click effects expire early at high refresh or survive for seconds at low refresh. Use actual age per effect. Five failing cases then 217 passes, 2.5/5/20/100ms frames and 3s pause. Four new test formatting errors fixed. |
+| 7fb8448 | P1 verify delayed attack against both authoritative boards and a detached simulation. Extra injected agreement caught the first candidate reusing an old notice after consensus. Clear pending evidence on agreement or exact repair. 11 focused, 218 related and 2,450 multiplayer checks, type check, all 64 overtake cases passed. |
+| 86fca16 | P0 blocked WebGL startup could disconnect both players or award a false win. One bounded 2s allowance during a locally stalled countdown. Heartbeats still go out. Explicit departures immediate, truly lost link timed out by 3s after resume. Two reproductions then 425 passes including a 37s fake stall and explicit leave. Type check passed. |
+
+raceAfterLift and raceLoad (QA_CPU=1) each passed the 17 offsets, all
+20 partitions, 84 v2 host migration and 17 former failures. aheadPairs
+on the first notice candidate vs seatsWire over 144 games, 720 result
+views agreed for each. Summed pause ms 905,408→886,448, active ms
+830,176→818,304, median 464→496 and p95 1,056→1,072. Different adaptive
+inputs, mixed changes. Repeat dualPairs on the committed fix still running.
+
+TRANSFER=1 MATCHES=8 station, 18 drops per run. phaseViews badwifi H→P
+median key to visible canvas draw 1,467.4 ms, receive to view 684.6 ms,
+view to paint 7.2 ms. phaseDirect2 local unmodified link 661.2, 284.0,
+8.2 ms but one 7,579.8 ms key to paint. Software graphics stalls remain.
+First clean attempt phaseDirect had a 37.2/37.6s task in the two windows
+entering Phaser. Host removed P before its queued ready arrived. Reproduced
+by blocking sync loopback XHR on the first WebGL context of each player
+(LOAD_STALL_MS=17500, MATCHES=2). hbReplayRed removed P and falsely won.
+hbReplayGuard passed both rounds, 6/6 boards and 12 remote draws including
+spectator, zero page or validation errors. 37s real-time repeat underway.
+No inference about one slow remote PC or live Steam.
+
+Stillfall in scratch. Two failures when a restart republished the puzzle
+synchronously and when access to a pad was denied. 256 restarts took
+66,048 pad reads and left 256 callbacks after exit. stillPad4 used 512
+and left none. 10,000 restarts 20,000 reads, one loop, zero after exit.
+Next finish Stillfall checks and transfer. Then freeze for full tests,
+production verification, load and impaired-link follow-ups and QA packaging.
