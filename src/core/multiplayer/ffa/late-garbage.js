@@ -188,7 +188,9 @@ export function tryLateGarbage(game, state, view) {
     if (!Number.isInteger(hostY) || hostY < -piece.shape.length
         || !Number.isInteger(piece.y) || piece.y < hostY || piece.y >= board.boardGrid.length) return false;
     const trial = new GameState();
-    trial.lockedPieces = board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) }));
+    restoreBoardState(trial, {
+        lockedPieces: board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) })),
+    }, { adoptBoard: true });
     const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: false });
     if (!result?.success || result.topOut || result.overflowCells || result.settleClearedRows.length
         || !sameWell(trial.boardGrid, view.grid)) return false;
