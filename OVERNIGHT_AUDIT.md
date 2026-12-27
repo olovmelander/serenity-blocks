@@ -982,3 +982,17 @@ local/host/peer 1/0/0 → 1/1/1. Direct drop already worked on all boards.
 `npx vitest run tests/unit/online-input-hooks.test.js tests/unit/online-game-type.test.js tests/unit/online-fixed-keyboard-input.test.js --maxWorkers=2` one red before. `taskset -c 0,1 npx vitest run tests/unit/online- tests/unit/ffa- tests/unit/das- tests/unit/input- tests/unit/versus- tests/unit/match-compatibility tests/unit/player-input- tests/unit/soft-drop- tests/unit/lock- tests/unit/game- tests/unit/fixed-tick --maxWorkers=2`
 1,138 green, scoped lint unchanged. No wire or rules format changes.
 Next fixed-clock peer input and redundant prediction renders.
+
+**03:33** Verified `82ee93a`. P1 optional fixed-clock peer repeated
+into walls, enqueued and rendered each time. Share the local placement
+test and existing four-move queue limit. Stop useless repeats at the
+wall, during busy soft drop and after queue saturation. Preserve actual
+gravity locks and judge jitter-buffered host moves on their scheduled
+tick. `node ../scratch/input-review/instant.mjs`, 60 ticks, O from
+x4→0, 120ms delay. At 0/5/40ms repeat, commands and prediction render
+calls 531/178/24 → 4/4/4 (−99.2/97.8/83.3%). Serialized pending JSON
+58,782/19,632/2,627 → 429/429/432 bytes, before batching and wire
+encoding. First 03:31 command 4 red before, combined 03:31 command
+1,143 green now, clean new-file and unchanged scoped lint, npm run
+typecheck and npm run check:boundaries passed (2,657 modules, 10,053
+dependencies). Next local versus remote meter colors at equal totals.

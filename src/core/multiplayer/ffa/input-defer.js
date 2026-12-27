@@ -20,6 +20,11 @@
 // a separate one-shot flag, so a time-compressed remote burst's DROP is never queue-capped.
 const MOVE_QUEUE_CAP = 4;
 
+/** @param {{ inputQueue?: unknown }} gameState */
+export function movementQueueFull(gameState) {
+    return Array.isArray(gameState.inputQueue) && gameState.inputQueue.length >= MOVE_QUEUE_CAP;
+}
+
 /**
  * Queue a move/rotate while physics owns the piece, and mark a pending hard drop so it lands
  * on the next spawned piece (dedup: at most one).
@@ -33,9 +38,10 @@ const MOVE_QUEUE_CAP = 4;
  */
 export function queueInputDuringPhysics(gameState, inputType, data) {
     if (inputType === 'move' || inputType === 'rotate') {
+        if (movementQueueFull(gameState)) return;
         const queued = { type: inputType, dir: data.direction };
         if (Array.isArray(gameState.inputQueue)) {
-            if (gameState.inputQueue.length < MOVE_QUEUE_CAP) gameState.inputQueue.push(queued);
+            gameState.inputQueue.push(queued);
         } else if (gameState.inputQueue) {
             gameState.inputQueue = [gameState.inputQueue, queued].slice(0, MOVE_QUEUE_CAP);
         } else {
