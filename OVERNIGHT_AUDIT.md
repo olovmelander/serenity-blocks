@@ -314,3 +314,22 @@ Resume with the codec and snapshot types, match and body gates, two-frame
 delta and full round trips, malformed packets, measured overhead and promoting
 the remote stream and grouped cells in the FFA simulation. Preserve the local
 player's own prediction. Typecheck and related suites pending.
+
+**01:18** Verified WIP `847e01d`. **P1, broken rematch updates, fixed and verified.**
+In OnlineMultiplayerMode the listener belongs to the room, but cleanup nulls both
+sets of match counters. Recreate them on each match before returning for an existing
+listener. Ignore post-cleanup traffic and out-of-round frames at the UI boundary.
+The new six-match test reproduced the null lastAt error and now passes.
+`npm test -- --maxWorkers=2 tests/unit/online-match-stage-sessions tests/unit/online-match-endings tests/unit/online-garbage-event-bridge tests/unit/online-session-match-lifecycle tests/unit/snapshot-interpolation` passed 49 tests. Scoped lint unchanged.
+
+Real Chromium 156, two separate pages in one disposable profile via BroadcastChannel,
+Phaser and opponent mini-board draws, 800×480 each, CPU affinity 3,4, Xvfb, software
+renderer, music muted. Functional isolation only. Dev menu background explicitly
+paused in harness (the normal Forest pair timed out). Seeds 517564 and 517565.
+`cd ../scratch/browser-pair && SHOT=1 ./run.sh 5174 base` (earlier baseline t3) vs
+`SHOT=1 ./run.sh 5173 rematch-first`. Keyboard movement and drop, compare
+authoritative, viewer and mini-board cells, host forced end and clicked rematch,
+repeat play. Rematch generation 3 → 2. Peer errors 14 → 0 through the final shot.
+A longer baseline recorded 752 exceptions in ~25 s, though the separate drawing
+loop still displayed locks. Task peer counted 11 fresh frames. Reviewed both
+screenshots. No live Steam. Migration WIP still outstanding, resume next.

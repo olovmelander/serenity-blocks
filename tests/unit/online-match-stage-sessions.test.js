@@ -13,6 +13,7 @@ vi.mock('../../src/rendering/phaser/board-juice.js', () => ({
     BoardJuice: class BoardJuice {},
 }));
 
+import { MessageTypes } from '../../src/core/network/message-types.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../src/events/multiplayer-events.js';
 
@@ -79,6 +80,48 @@ describe('the online match stage across sessions', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
+    });
+
+    it('keeps one snapshot listener and fresh stats across six matches in the same room', async () => {
+        const mode = makeMode();
+        delete mode._registerNetworkHandlers;
+        mode.hud.updateHotPotato = vi.fn();
+        mode._registerEffectHandlers = vi.fn();
+        mode._handleStateUpdate = vi.fn();
+        const handlers = new Map();
+        mode.steamNetworking = {
+            steamId: 'P1',
+            on: vi.fn((type, fn) => handlers.set(type, fn)),
+            off: (type) => handlers.delete(type),
+        };
+        mode.ffaGameState = { players: new Map(), getLocalPlayer: () => null };
+        const frame = (roundGeneration) => handlers.get(MessageTypes.GAME_STATE_FULL)({
+            data: { players: [], roundGeneration },
+        });
+        const playRound = async (round) => {
+            mode.ffaGameState.roundGeneration = round;
+            await mode._setupMatchUI();
+            mode._activateMatch();
+            frame(round);
+            expect(mode.snapshotStats).toMatchObject({ count: 1, drops: 0, avgInterval: null });
+            if (round > 1) frame(round - 1);
+            expect(mode._handleStateUpdate).toHaveBeenCalledTimes(round);
+            mode._cleanupGameRendering();
+            mode.isInMatch = false;
+            frame(round);
+            handlers.get(MessageTypes.NET_PONG)({ data: { sentAt: Date.now() } });
+            expect(mode.networkStats).toBeNull();
+            expect(mode.snapshotStats).toBeNull();
+            if (round < 6) await playRound(round + 1);
+        };
+        try {
+            await playRound(1);
+            const registrations = mode.steamNetworking.on.mock.calls.map(([type]) => type);
+            expect(registrations.filter((type) => type === MessageTypes.GAME_STATE_FULL)).toHaveLength(1);
+        } finally {
+            mode.cleanupHandlers.forEach((cleanup) => cleanup());
+        }
+        expect(handlers.size).toBe(0);
     });
 
     it('sets the match up in a session after an exit to the menu', async () => {

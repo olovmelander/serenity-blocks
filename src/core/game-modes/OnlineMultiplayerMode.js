@@ -1134,10 +1134,20 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Register network handlers for state sync
      */
     _registerNetworkHandlers() {
-        if (this.networkHandlersRegistered || !this.steamNetworking) {
-            return;
+        if (!this.steamNetworking) return;
+        // Listeners belong to the room, counters to the current match. Rematches
+        // reuse the listeners after _cleanupGameRendering retired both counters.
+        this._ensureNetworkStats();
+        if (!this.snapshotStats) {
+            this.snapshotStats = {
+                count: 0,
+                drops: 0,
+                lastAt: null,
+                avgInterval: null,
+            };
         }
 
+        if (this.networkHandlersRegistered) return;
         this.renderFrameUnsub = onMultiplayerEvent(
             MULTIPLAYER_EVENTS.RENDER_FRAME,
             (detail) => this._handleRenderFrame(detail),
@@ -1209,18 +1219,11 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this.steamNetworking.off(MessageTypes.RETURN_TO_LOBBY, returnToLobbyHandler);
         });
 
-        this._ensureNetworkStats();
-        if (!this.snapshotStats) {
-            this.snapshotStats = {
-                count: 0,
-                drops: 0,
-                lastAt: null,
-                avgInterval: null,
-            };
-        }
-
         const snapshotHandler = (msg) => {
-            if (this.steamNetworking?.isHost) return;
+            if (!this.isInMatch || this.steamNetworking?.isHost || !this.snapshotStats) return;
+            const round = this.ffaGameState?.roundGeneration;
+            if (this.ffaGameState?.lastMatchResults || (Number.isInteger(round)
+                && Number.isInteger(msg.data?.roundGeneration) && msg.data.roundGeneration !== round)) return;
             const now = Date.now();
             const expectedInterval = 1000 / (this.ffaGameState?.STATE_SYNC_RATE || 30);
 
@@ -1237,10 +1240,6 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this.snapshotStats.lastAt = now;
             this.snapshotStats.count += 1;
 
-            // networkStats is nulled by _cleanupGameRendering on return-to-lobby/exit; a
-            // late snapshot/pong that arrives after that would otherwise crash on a null
-            // write. Re-ensure it (also covers stats after a lobby→rematch round-trip).
-            this._ensureNetworkStats();
             if (this.snapshotStats.avgInterval) {
                 this.networkStats.snapshotRate = 1000 / this.snapshotStats.avgInterval;
             }
@@ -1257,9 +1256,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // The session pulse pings the host each second and the host answers
         // (multiplayer/ffa/presence.js); the round trip lands here.
         const pongHandler = (msg) => {
-            if (this.steamNetworking?.isHost) return;
+            if (!this.isInMatch || this.steamNetworking?.isHost || !this.networkStats) return;
             if (!msg?.data?.sentAt) return;
-            this._ensureNetworkStats(); // null-safe after return-to-lobby cleanup
             this.networkStats.rttMs = Date.now() - msg.data.sentAt;
         };
 
