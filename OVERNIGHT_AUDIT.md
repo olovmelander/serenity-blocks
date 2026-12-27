@@ -461,3 +461,14 @@ Updated explicit body pins after the stale v9 frame fixtures failed.
 passed 1,536 tests. Typecheck passed, no added lint findings against
 baseline. WIP resolved. Next recover the exact pending clear and acknowledged
 input without replaying an already accepted attack.
+
+**01:46** Verified `3119619`. **P0, WIP before changing the clear
+handoff.** `npm test -- tests/unit/online-session-succession` has 8 failures
+and 5 passing controls. Tested seed 1630 after a perfect double and a two-wave
+chain, loss at 20/170 and 20/175/300 ms. The peer keeps playing but its
+promoted copy has no piece or physics. Cases include delayed acceptance,
+acknowledged deferred movement and a hard drop, and the successor's own attack.
+The settled controls (400/800 ms) pass. Next capture a compact immutable first
+wave plus pending actions only while a clear runs. Recover through the existing
+pure cascade resolver and board restore boundary, guard against rerouting.
+No production edits in this checkpoint.

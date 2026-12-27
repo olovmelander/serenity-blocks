@@ -80,6 +80,73 @@ async function elect() {
 }
 
 describe('the successor continues the match at the last broadcast', () => {
+    it.each([
+        [20, false], [170, false], [400, false],
+        [20, true], [175, true], [300, true], [800, true],
+    ])('continues a clear interrupted at %i ms, chain %s', async (delay, chain) => {
+        if (chain) await play(peer, [8, 8, 6, 2, 0, 8, 5, 1, 6, 4, 4]);
+        else await prepareDouble(peer);
+        await drop(peer, chain ? 0 : 8, host, delay);
+        const midClear = board(host).isProcessingPhysics;
+        expect(midClear).toBe(delay < (chain ? 800 : 400));
+        await elect();
+        const copy = board(next);
+        expect(copy.currentPiece?.type).toBe(chain ? 'J' : 'O');
+        expect(copy.score).toBe(chain ? 1370 : 3550);
+        expect(cells(next)).toBe(chain ? 28 : 0);
+        expect(copy.linesUntilNextLevel).toBe(board(peer).linesUntilNextLevel);
+        expect(next.getLocalPlayer().garbageQueue.getTotalLines()).toBe(chain ? 1 : 2);
+        await drop(peer, null, next);
+        expect(copy.score).toBe(board(peer).score);
+        expect(copy.nextPieces).toEqual(board(peer).nextPieces);
+        const types = (state) => state.boardGrid.map((row) => row.map((cell) => cell?.type));
+        expect(types(copy)).toEqual(types(board(peer)));
+    });
+
+    it('delivers the new host’s own interrupted clear once', async () => {
+        await prepareDouble(next);
+        await drop(next, 8, host, 20);
+        await elect();
+        expect(next.getLocalPlayer().gameState.score).toBe(3550);
+        expect(queue(next)).toHaveLength(2);
+        expect(queue(peer)).toHaveLength(2);
+    });
+
+    it('keeps already acknowledged movement and a hard drop through the clear', async () => {
+        await prepareDouble(peer);
+        await drop(peer, 8, host, 15);
+        peer.sendInput('move', { direction: 1 });
+        peer.sendInput('drop', { type: 'hard' });
+        peer.flushInputBatch();
+        wire.drain();
+        host.network.lastKeyframeSnapshot = null;
+        await broadcast(host, 75);
+        expect(next.players.get('P2').lastInputSeq).toBe(19);
+        await elect();
+        for (const game of [peer, next]) {
+            expect(board(game).score).toBe(3600);
+            expect(board(game).currentPiece?.type).toBe('L');
+            expect(board(game).boardGrid[23][5]?.type).toBe('O');
+            expect(board(game).boardGrid[23][6]?.type).toBe('O');
+        }
+    });
+
+    it('does not duplicate an attack accepted during the old host’s delayed animation', async () => {
+        await prepareDouble(peer);
+        for (let k = 0; k < 4; k++) peer.sendInput('move', { direction: 1 });
+        peer.sendInput('drop', { type: 'hard' });
+        peer.flushInputBatch();
+        await vi.advanceTimersByTimeAsync(100);
+        wire.drain();
+        host.network.lastKeyframeSnapshot = null;
+        await broadcast(host, 115);
+        expect(board(host).isProcessingPhysics).toBe(true);
+        expect(next.getLocalPlayer().garbageQueue.getTotalLines()).toBe(2);
+        await elect();
+        expect(next.getLocalPlayer().garbageQueue.getTotalLines()).toBe(2);
+        expect(board(next).currentPiece?.type).toBe('O');
+    });
+
     it('awards a frag after the incoming rows were already consumed', async () => {
         await prepareDouble(next);
         await play(peer, Array(7).fill(null));
