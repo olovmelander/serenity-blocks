@@ -273,20 +273,23 @@ describe('points, lines and time end a match mid-round, to the leader', () => {
 });
 
 describe('a pause stops the match', () => {
-    it('a pause taken during the countdown still holds when play starts', async () => {
-        let resolveCountdown;
-        moduleMocks.transitionCountdown.mockImplementation(() => new Promise((resolve) => {
-            resolveCountdown = resolve;
-        }));
+    it.each(['loading', 'countdown'])('a pause during %s holds both clocks through Go', async (stage) => {
+        let resolveStage;
+        const wait = vi.fn(() => new Promise((resolve) => { resolveStage = resolve; }));
+        if (stage === 'countdown') moduleMocks.transitionCountdown.mockImplementation(wait);
         vi.stubGlobal('document', { getElementById: vi.fn(() => null) });
         const mode = new LocalMultiplayerMode({
             modalManager: { hideAll: vi.fn() },
             soundManager: { sfxPlayer: { playDrop: vi.fn(), playMove: vi.fn() } },
-            themeManager: {},
+            themeManager: stage === 'loading' ? { resumeThemes: wait } : {},
         });
+        let now = 100000;
+        mode._wallNow = () => now;
         mode.isActive = true;
         mode.configuredForStart = true;
-        mode.matchConfig = { numPlayers: 2, hotPotato: true };
+        mode.matchConfig = {
+            numPlayers: 2, hotPotato: true, endCondition: 'time', endConditionValue: 1,
+        };
         mode.boardScenes = [{ setPresentationPaused: vi.fn() }];
         mode.roundStartTime = 123; // the previous match's last round
         for (const name of [
@@ -298,16 +301,16 @@ describe('a pause stops the match', () => {
         mode._waitForMatchStartLoadingOverlayMinVisible = vi.fn(() => Promise.resolve());
 
         const started = mode.onStart({ seed: 0 });
-        await vi.waitFor(() => expect(moduleMocks.transitionCountdown).toHaveBeenCalledOnce());
-        mode.onPause(); // Settings opened (or the window lost focus) during the countdown
-        const beforeGo = Date.now();
-        resolveCountdown();
+        await vi.waitFor(() => expect(wait).toHaveBeenCalledOnce());
+        mode.onPause(); // Settings opened or the window lost focus before play.
+        now += 5000;
+        resolveStage();
         await started;
 
         expect(mode._startGameLoop).toHaveBeenCalledOnce();
         expect(mode.multiplayerState.isPaused).toBe(true);
         expect(mode.boardScenes[0].setPresentationPaused).toHaveBeenLastCalledWith(true);
-        expect(mode.roundStartTime).toBeGreaterThanOrEqual(beforeGo);
+        expect(mode.roundStartTime).toBe(now);
         expect(mode.matchStartTime).toBe(mode.roundStartTime);
         // The potato's hand-off clock runs on game time in the loop: nobody holds it at "Go".
         const potato = mode.multiplayerState.hotPotato;
@@ -315,8 +318,12 @@ describe('a pause stops the match', () => {
         expect(potato.holder).toBeNull();
         expect(potato.waitMs).toBe(2000);
 
+        now += 61000;
         mode.onResume();
         expect(mode.multiplayerState.isPaused).toBe(false);
+        expect(mode._resolveMatchEnd()).toBeNull();
+        expect(mode.matchStartTime).toBe(now);
+        expect(mode.roundStartTime).toBe(now);
     });
 
     it('moves the match clock and the round clock on by the pause; the Hot Potato waits on game time', () => {
@@ -336,6 +343,45 @@ describe('a pause stops the match', () => {
         expect(mode.roundStartTime).toBe(120000);
         expect(mode.multiplayerState.hotPotato.waitMs).toBe(waitMs); // a pause never counts
         expect(mode.multiplayerState.hotPotato.holder).toBeNull();
+    });
+
+    it.each([false, true])('a paused round outcome cannot expire the match clock (teams %s)', async (teams) => {
+        vi.useFakeTimers();
+        vi.setSystemTime(100000);
+        const mode = matchMode(teams ? 3 : 2, {
+            endCondition: 'time', endConditionValue: 1, isTeamMode: teams, playerTeams: [0, 1, 0],
+        });
+        mode.matchStartTime = 41000; // one second of play left
+        mode.roundWins = { player1: 0, player2: 0, player3: 0 };
+        mode.teamRoundWins = {};
+        mode.handleRoundEnd = LocalMultiplayerMode.prototype.handleRoundEnd;
+        mode._startNewRound = LocalMultiplayerMode.prototype._startNewRound;
+        mode._startGameLoop = vi.fn();
+        mode._setupLocalBots = vi.fn();
+        mode.boardScenes = [];
+        mode.playerNextCanvases = new Map();
+        mode.deps = { soundManager: { sfxPlayer: {} } };
+        const bar = {};
+        vi.stubGlobal('document', {
+            getElementById: (id) => (id === 'lv-match-bar' ? bar : null),
+            querySelectorAll: () => [],
+        });
+        mode._initStandingsHUD();
+        const outcome = mode._handleGameOver(1);
+        await vi.advanceTimersByTimeAsync(0);
+        mode.onPause();
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        await outcome;
+
+        expect(mode._showMatchEnd).not.toHaveBeenCalled();
+        expect(mode._startGameLoop).toHaveBeenCalledOnce();
+        expect(mode.multiplayerState.isPaused).toBe(true);
+        expect(mode.matchStats.player1.duration).toBe(59000);
+        expect(bar.innerHTML).toContain('Time left 0:01');
+        mode.onResume();
+        expect(mode._resolveMatchEnd()).toBeNull();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(mode._resolveMatchEnd()).toBe('draw');
     });
 
     it('a round that began during the pause is timed from the resume', () => {

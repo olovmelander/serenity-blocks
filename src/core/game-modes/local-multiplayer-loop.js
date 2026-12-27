@@ -681,7 +681,7 @@ export function captureLocalMultiplayerClock(mode) {
         });
     }
 
-    const now = Date.now();
+    const now = mode._pausedAt ?? mode._wallNow?.() ?? Date.now();
     const matchStart = Number.isFinite(mode.matchStartTime) ? mode.matchStartTime : now;
     const roundStart = Number.isFinite(mode.roundStartTime) ? mode.roundStartTime : matchStart;
     return Object.freeze({

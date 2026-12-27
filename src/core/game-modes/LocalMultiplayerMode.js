@@ -391,6 +391,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
         this._startGeneration += 1;
         const startGeneration = this._startGeneration;
         const ownsStart = () => startGeneration === this._startGeneration && this.isActive && this.isRunning;
+        // A pause while loading must still stop the clocks after the countdown.
+        this._pausedAt = null;
         await super.onStart();
         if (!ownsStart()) return;
 
@@ -443,7 +445,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
         this._matchEnding = false;
         this._pendingTopOuts = null;
         this._outcomeRound = null;
-        this._pausedAt = null;
         // The last match's final round must not time this one's first (results, BPM/PPM).
         this.roundStartTime = null;
 
@@ -595,6 +596,12 @@ export class LocalMultiplayerMode extends BaseGameMode {
         return Date.now();
     }
 
+    /** The HUD and the deadline both stop before onResume shifts the clock. */
+    _matchElapsedMs() {
+        const now = this._pausedAt ?? this._wallNow();
+        return Math.max(0, now - (this.matchStartTime ?? now));
+    }
+
     onPause() {
         super.onPause();
         clearLocalMultiplayerFixedInput(this);
@@ -616,10 +623,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
     }
 
     /**
-     * A pause stops the match's wall clocks: the time limit and the round's duration (results,
-     * BPM/PPM).
+     * Resume both the time limit and the round clock used for BPM and PPM.
      * @param {number} pausedMs
-     * @private
      */
     _shiftWallClocks(pausedMs) {
         if (!(pausedMs > 0)) return;
@@ -893,8 +898,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
             ? (Number(this.matchConfig.endConditionValue) || 0) * 60000 : null;
         this.versusHud.update(entries, {
             round: this.versusRound || 1,
-            // The HUD reads the wall clock (as _resolveMatchEnd times the match).
-            clock: limitMs === null ? null : { limitMs, startedAt: this.matchStartTime },
+            clockMs: limitMs === null ? null : limitMs - this._matchElapsedMs(),
             teamTotals,
         });
     }
@@ -1738,7 +1742,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
         // Instant restart; the banner names the round's winner as it begins.
         this._roundOutcome = { winnerIndex, selfKill: isSelfKill };
         console.log(`[LocalMultiplayer] Starting next round... Winner: ${winnerName}, Wins: ${winnerWins}`);
-        // Removed _showRoundEnd delay for instant transition
         await this._startNewRound();
     }
 
@@ -1791,7 +1794,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
             ? [...new Set(this.multiplayerState.players.map((_, i) => this._getResolvedTeamId(i)))]
                 .map((teamId) => ({ ...this._getTeamAggregateStats(teamId), result: { type: 'team', teamId } }))
             : this._matchTotals().map((totals, i) => ({ ...totals, result: `player${i + 1}` }));
-        return resolveLocalMatchEnd(config, standings, this._wallNow() - this.matchStartTime);
+        return resolveLocalMatchEnd(config, standings, this._matchElapsedMs());
     }
 
     /**
@@ -1848,9 +1851,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
 
         // Aggregate current round stats into match totals BEFORE resetting logic
         const { numPlayers } = this.multiplayerState;
-        const roundDuration = retiredRound.clock.usesFixedTiming
-            ? retiredRound.clock.roundMs
-            : this._wallNow() - (this.roundStartTime || this.matchStartTime);
 
         const accumulatedLog = {};
         for (let i = 0; i < numPlayers; i++) {
@@ -1888,7 +1888,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
             this.matchStats[matchKey].lines += playerState.totalLinesCleared || 0;
             this.matchStats[matchKey].frags = (this.matchStats[matchKey].frags || 0) + (this.multiplayerState.frags[i] || 0);
             this.matchStats[matchKey].deaths = (this.matchStats[matchKey].deaths || 0) + (this.multiplayerState.deaths[i] || 0);
-            this.matchStats[matchKey].duration = (this.matchStats[matchKey].duration || 0) + roundDuration;
+            this.matchStats[matchKey].duration = (this.matchStats[matchKey].duration || 0) + retiredRound.clock.roundMs;
 
             // Aggregate pieces
             for (const key in playerState.pieceCounts) {
