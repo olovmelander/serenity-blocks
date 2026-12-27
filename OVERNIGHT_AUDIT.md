@@ -972,3 +972,13 @@ press in addition to the logical key. Retest both scenarios clean.
 `npx vitest run tests/unit/keyboard- --maxWorkers=2` 2 red, 79 green before fix. Same related sweep
 as 03:28 now 479 green. Scoped lint clean. Next grounded versus drop and
 fixed-input traffic, then opponent rendering and mode transitions.
+
+**03:31** Verified `5ac6eaf`. P1 grounded Down ignored online.
+The input shortcut treated a blocked descent as a no-op even under
+gravity locking, contrary to applyVersusFeel. Treat the locking step as
+one meaningful send and end this repeat. Keep waiting and delay rules.
+`node ../scratch/input-review/versus-drop.mjs`, O at y22, locked
+local/host/peer 1/0/0 → 1/1/1. Direct drop already worked on all boards.
+`npx vitest run tests/unit/online-input-hooks.test.js tests/unit/online-game-type.test.js tests/unit/online-fixed-keyboard-input.test.js --maxWorkers=2` one red before. `taskset -c 0,1 npx vitest run tests/unit/online- tests/unit/ffa- tests/unit/das- tests/unit/input- tests/unit/versus- tests/unit/match-compatibility tests/unit/player-input- tests/unit/soft-drop- tests/unit/lock- tests/unit/game- tests/unit/fixed-tick --maxWorkers=2`
+1,138 green, scoped lint unchanged. No wire or rules format changes.
+Next fixed-clock peer input and redundant prediction renders.

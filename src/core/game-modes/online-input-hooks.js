@@ -5,18 +5,21 @@ import { canPlacePiece } from '../game.js';
 /**
  * Can the local piece move by (dx, dy) now?
  * - 'move': it can.
+ * - 'lock': versus soft drop takes a blocked gravity step, locking the piece.
  * - 'blocked': a wall or the stack is in the way, so nothing would change.
  * - 'later': no piece is falling (between pieces, or mid-cascade), so the command waits
  *   for the next one on both sides.
  * @param {Record<string, any>|null|undefined} gameState
  * @param {number} dx
  * @param {number} dy
- * @returns {'move'|'blocked'|'later'}
+ * @returns {'move'|'blocked'|'later'|'lock'}
  */
 export function localMoveOutcome(gameState, dx, dy) {
     const piece = gameState?.currentPiece;
     if (!piece || gameState.isProcessingPhysics) return 'later';
-    return canPlacePiece(gameState, piece, piece.x + dx, piece.y + dy) ? 'move' : 'blocked';
+    if (canPlacePiece(gameState, piece, piece.x + dx, piece.y + dy)) return 'move';
+    if (dy === 1 && dx === 0 && gameState.lockStyle === 'gravity' && !gameState.gravityWaits) return 'lock';
+    return 'blocked';
 }
 
 /**
@@ -26,9 +29,8 @@ export function localMoveOutcome(gameState, dx, dy) {
  * false. These hooks used to return nothing, so at an instant repeat rate a held key
  * sent its whole repeat budget every frame (about 600 moves a second). The host's rate
  * limit then threw inputs away, its own and its peers', and the boards came apart. A move
- * or soft drop the local board cannot make changes nothing, so it is neither sent nor
- * repeated. One made while no piece falls is sent once (both sides defer it) and stops
- * the repeat for that frame.
+ * or soft drop that changes nothing is skipped. Send a grounded gravity lock
+ * once, and stop repeating for this frame when waiting for a new piece.
  *
  * Out of a free-for-all match, any of these keys asks to play again instead (`respawn`
  * says whether it took the key: ffa/respawn.js), and nothing repeats.
