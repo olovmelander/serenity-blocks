@@ -1283,7 +1283,7 @@ export class FFAGameStateP2P {
                 applyMatchLevelRule(player.gameState, this.matchConfig);
             } else {
                 // Totals carry over as the host counts them (ffa-round-policy.js), the level as the match's rule allows.
-                const carried = readRoundCarry(data?.totals, player.steamId, player.gameState);
+                const carried = readRoundCarry(data?.totals, player.steamId, player.gameState, this.matchConfig);
                 player.gameState.reset();
                 Object.assign(player.gameState, carried);
                 applyMatchLevelRule(player.gameState, this.matchConfig, carried.level);
@@ -3945,12 +3945,10 @@ export class FFAGameStateP2P {
 
             // Reset board/pieces/flags in place but keep score and lines across rounds, and the
             // level only when the match levels up (match-level-rule.js), at that level's speed.
-            const {
-                score, lines, level, piecesPlaced,
-            } = player.gameState;
+            const carried = readRoundCarry(null, player.steamId, player.gameState, this.matchConfig);
             player.gameState.reset();
-            Object.assign(player.gameState, { score, lines, piecesPlaced });
-            applyMatchLevelRule(player.gameState, this.matchConfig, level);
+            Object.assign(player.gameState, carried);
+            applyMatchLevelRule(player.gameState, this.matchConfig, carried.level);
         });
 
         // Clear buffered inputs/ticks from the finished round (the jitter buffer is

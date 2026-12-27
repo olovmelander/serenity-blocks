@@ -41,22 +41,26 @@ export function normalizeFfaRoundSeed(value) {
 
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 
+const isLineClock = (value) => Number.isSafeInteger(value) && value > 0 && value <= 15;
+
+/**
+ * @typedef {{score: number, lines: number, level: number, piecesPlaced?: number,
+ *     linesUntilNextLevel?: number}} RoundCarry
+ */
+
 /**
  * Each player's score, lines, piece count and level as the host counts them, carried into the next
  * round. A peer's own board can end a round one lock apart from the host's copy of it;
  * keeping its own totals left the two a lock bonus apart for the whole next round.
  * @param {any} game the host's FFA game state
- * @returns {Record<string, {score: number, lines: number, level: number, piecesPlaced?: number}>}
+ * @returns {Record<string, RoundCarry>}
  */
 export function roundCarryTotals(game) {
-    /** @type {Record<string, {score: number, lines: number, level: number, piecesPlaced?: number}>} */
+    /** @type {Record<string, RoundCarry>} */
     const totals = {};
     game?.players?.forEach?.((player, steamId) => {
         const gs = player?.gameState;
-        if (gs) {
-            totals[steamId] = { score: gs.score, lines: gs.lines, level: gs.level };
-            if (isCount(gs.piecesPlaced)) totals[steamId].piecesPlaced = gs.piecesPlaced;
-        }
+        if (gs) totals[steamId] = readRoundCarry(null, steamId, gs, game.matchConfig);
     });
     return totals;
 }
@@ -66,16 +70,26 @@ export function roundCarryTotals(game) {
  * else this board's own.
  * @param {unknown} totals the restart's `totals`
  * @param {string} steamId
- * @param {{score: number, lines: number, level: number, piecesPlaced?: number}} gameState
+ * @param {RoundCarry} gameState
+ * @param {{gameType?: string, levelProgression?: boolean}} [config]
+ * @returns {RoundCarry}
  */
-export function readRoundCarry(totals, steamId, gameState) {
+export function readRoundCarry(totals, steamId, gameState, config) {
+    // Respawns reset their level. Survivor carries fractional progress as
+    // well as the level, even when the peer was one clear behind at KO.
+    const carryClock = config?.gameType === 'survivor' && config.levelProgression === true;
+    /** @type {RoundCarry} */
     const own = { score: gameState.score, lines: gameState.lines, level: gameState.level };
     if (isCount(gameState.piecesPlaced)) own.piecesPlaced = gameState.piecesPlaced;
+    if (carryClock && isLineClock(gameState.linesUntilNextLevel)) {
+        own.linesUntilNextLevel = gameState.linesUntilNextLevel;
+    }
     const host = totals && typeof totals === 'object' ? totals[steamId] : null;
     if (!host || !isCount(host.score) || !isCount(host.lines) || !isCount(host.level) || host.level < 1) {
         return own;
     }
     if (isCount(host.piecesPlaced)) own.piecesPlaced = host.piecesPlaced;
+    if (carryClock && isLineClock(host.linesUntilNextLevel)) own.linesUntilNextLevel = host.linesUntilNextLevel;
     return {
         ...own, score: host.score, lines: host.lines, level: host.level,
     };

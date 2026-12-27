@@ -169,8 +169,16 @@ describe('online free-for-all', () => {
         expectEvery(simulatedBoards(session), 2, true);
 
         // Both players climbed to level 4 in round 1 (the host's count is the one carried).
-        host.players.forEach((player) => { player.gameState.level = 4; });
+        host.players.forEach((player) => {
+            Object.assign(player.gameState, { level: 4, lines: 43, linesUntilNextLevel: 2 });
+        });
+        // The peer missed the last clear. It must use the host's 15-line clock.
+        session.peers[0].players.get('P1').gameState.linesUntilNextLevel = 3;
         await nextRound(vi, session);
         expectEvery(simulatedBoards(session), 4, true);
+        for (const board of simulatedBoards(session)) {
+            expect(board.lines).toBe(43);
+            expect(board.linesUntilNextLevel).toBe(2);
+        }
     });
 });

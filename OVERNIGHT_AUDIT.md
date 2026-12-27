@@ -1543,3 +1543,15 @@ still triggers exactly one recovery. `taskset -c 0 npx vitest run --maxWorkers=1
 then 32 green, `taskset -c 1 npx vitest run --maxWorkers=1 tests/unit/{ffa-resync*,online-session*,ffa-snapshot*,ffa-peer*}.test.js`
 272 passed, scoped ESLint clean. Reproduced in
 `cd ../scratch/join-lab && taskset -c 2 node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose alias.test.js`. Next repair the interrupted 15-line clock.
+
+**05:08** Verified `c50882f`. P1 Survivor levelling. Starting level two
+with progression, 13 clears before KO and two after restart left both
+clients at level two. The reset restored level but dropped the remaining
+line count. Use the same round carry at host and peer, prefer a valid
+host clock (1–15), leave fixed levels, FFA respawns and full resets alone.
+Compatibility 16 prevents divergent fall speeds. `cd ../scratch/join-lab && taskset -c 2 node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose survivor-level.test.js`
+(seed 517564) red for H0 and P1, now level three on both simulations
+with 15 total lines and 6,875 score. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/ffa-round-carry.test.js tests/unit/match-level-rule.test.js tests/unit/ffa-round-restart-reset.test.js` two red
+then 21 passed. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/versus-rules.test.js tests/unit/{versus-attack-modes,hot-potato*}.test.js tests/unit/match-level-rule.test.js` 1,270 passed. Typecheck clean,
+new line-length warning fixed and lint rechecked. Next rerun the full
+v18 impairment matrix on this checkpoint and triage rejected inputs.

@@ -27,6 +27,22 @@ describe('round carry', () => {
             .toEqual({ score: 1750, lines: 4, level: 2 });
     });
 
+    it('only carries a valid line clock for Survivor with progression enabled', () => {
+        const config = { gameType: 'survivor', levelProgression: true };
+        const own = {
+            score: 1200, lines: 12, level: 2, linesUntilNextLevel: 3,
+        };
+        const carry = (remaining, rules = config) => readRoundCarry({
+            A: { ...own, lines: 13, linesUntilNextLevel: remaining },
+        }, 'A', own, rules);
+        expect(carry(2)).toMatchObject({ lines: 13, linesUntilNextLevel: 2 });
+        for (const bad of [-1, 0, 16, 3.5, '9', undefined]) {
+            expect(carry(bad).linesUntilNextLevel).toBe(3);
+        }
+        expect(carry(1, { ...config, gameType: 'ffa' })).not.toHaveProperty('linesUntilNextLevel');
+        expect(carry(1, { ...config, levelProgression: false })).not.toHaveProperty('linesUntilNextLevel');
+    });
+
     it('keeps its own totals when the host sent none or nonsense', () => {
         const own = { score: 1800, lines: 4, level: 2 };
         expect(readRoundCarry(undefined, 'A', own)).toEqual(own);

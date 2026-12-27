@@ -33,7 +33,8 @@
 // Build 12 lacks round receipts and the returning producer's input floor.
 // Build 13 can award a second result after losing an electable majority.
 // Build 14 expects a second peer report when incoming garbage completes rows.
-export const MATCH_COMPATIBILITY = 15;
+// Build 15 loses partial level progress when Survivor restarts the board.
+export const MATCH_COMPATIBILITY = 16;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';
