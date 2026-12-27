@@ -914,3 +914,56 @@ ordinary locks per path/version improved 5.7 → 4.1, 4.8 → 4.1, 4.9 → 4.2.
 No GPU claims. Portable replay kit check running. Next measure redundant
 work during actual clears. There are no live calls of
 `syncBoardGridForRender` in src, so leave that helper alone.
+
+**15:32** Verified `c1bffa0` and two clean code commits. Cross-reading
+the 57dc45d build with control using the new portable kit passed all 98
+recordings each way, 696 views and eight validation cases per run. Both
+readers passed 1,520 old seeks and 1,588 new. Long and deep gameplay logs
+matched again. Further simulated network checks started from 24aeea4.
+
+- P2 `8976b75` removes a gravity scan that only fed a debug message, two
+  unused callbacks in main.js and both deep copies per actual clear in
+  physics.js and cascade-resolver.js. `clear-board-snapshots.test.js`
+  failed all six clone counts before, preserved all draw events and
+  verified that observers still get a private copy. 810/810 tests in
+  59 files including timing, both resolvers, main, local multiplayer,
+  bots and single player. Typecheck, fitness and boundaries passed.
+  Test lint clean. Two source diagnostics removed. Against 57dc45d,
+  `SCRIPT=compact bash engine/block.sh clearTiny1 masks cleared 3 48`
+  plus clearTiny2 yielded 76,800 clears per path per version. Median CPU
+  in µs, legacy 25.9 → 23.2, fixed 22.2 → 20.3, canonical 26.8 → 26.4.
+  Canonical p95 rose 48.8 → 60.5. At 1,000 rows, 800 clears each
+  (`SCRIPT=heavy bash engine/block.sh clear1 masks cleared 4 200` plus
+  clear2), medians changed −5.7%, +0.4%, −4.2%, legacy p95 +21.2%.
+  Timings inconclusive on their own. Clone counts 2 → 0 consistently.
+- P1 `24aeea4`. 16,603 profile samples, 10.8 s, including fixture setup,
+  25.7% inclusive time in findConnectedComponents and 19.8% in GC.
+  `node --cpu-prof --cpu-prof-interval=500 --expose-gc --single-threaded ../engine/heavy.mjs 400 legacy,canonical`.
+  Replaced allocations per cell and shift with a bounded queue per
+  split. Preserve neighbor order, geometry, blind times, colors and ID
+  types. From candidate run
+  `node ../engine/diff-components.mjs ../clearDone 8088 80000`.
+  20,369,308 occupied cells, 15,147,015 fragments. Exact object matches
+  including above-roof probes, no input mutation. Two earlier prototypes
+  passed 20k and 50k iterations, first 20k overlap. 1,658/1,658 in 87
+  files via the previous collision selection plus
+  `tests/unit/{clear-board-snapshots,*odyssey*mastery*,*settle*,*puzzle-bot*,*connect*,*line-clear*,*stillfall*}.test.js`,
+  including new cascade-fragments tests. Lint, fitness and typecheck clean
+  for this change.
+  `SCRIPT=components MODES=blocks,big,solid,lone,play bash engine/block.sh fill3 clearDone pieces2 4 300`
+  plus fill4. Grouping median CPU improved 57–78% over 1,200 samples
+  each on four tall layouts, 13.4 → 4.3 µs on 48,000 standard boards.
+  Whole double clear (`SCRIPT=heavy bash engine/block.sh fill5 clearDone pieces2 3 200`
+  plus fill6), 800 per version per path, ms CPU. Legacy 5.59 → 2.73
+  (−51.2%), fixed 4.98 → 2.48 (−50.1%), canonical 10.20 → 5.15
+  (−49.5%). P95 17.55 → 16.12, 12.93 → 9.83, 17.92 → 11.15.
+
+`node ../engine/idle.mjs` confirms automatic-lock drift with no input,
+level 40, eight O pieces. The delay path at 20 Hz deals 170 ms later and
+scores 211 vs 215 at 400 Hz. At 60 Hz +70 ms and 213. Same grid e57dd765.
+Keep the fixed clock, previous recording reader and versus rules intact.
+Prioritize the confirmed save issue first. Against 8976b75 fresh
+disposable profiles reproduced 12/120 failed acknowledgments, 6/20
+mixed, 8/18 handovers (handover exits 1 on failure as designed).
+Next isolate receipt handling across multiple writers and failed local
+writes. Combined CPU jobs, raceM, multiM and longM in progress.
