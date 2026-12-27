@@ -330,22 +330,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Called when lobby browser is cancelled
      */
     async handleLobbyBrowserCancelled() {
-        // Manually deactivate this mode since we can't access gameModeManager
-        // (gameModeManager is not in deps to avoid circular dependency)
-        this.isActive = false;
-        this.isRunning = false;
-        this.isPaused = false;
-
-        // Show intro animation background with logo
-        const { introAnimation } = await import('../../ui/intro-animation.js');
-        if (introAnimation && this.deps.soundManager) {
-            introAnimation.showBackgroundOnly(this.deps.soundManager);
-        }
-
-        // Show start modal
-        if (this.deps.modalManager) {
-            this.deps.modalManager.show('start');
-        }
+        return this._handleExitToMenu();
     }
 
     /**
@@ -914,6 +899,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         await this.onDeactivate();
 
         const { introAnimation } = await import('../../ui/intro-animation.js');
+        if (this._onlineActivation) return;
         if (introAnimation && this.deps.soundManager) {
             introAnimation.showBackgroundOnly(this.deps.soundManager);
         }

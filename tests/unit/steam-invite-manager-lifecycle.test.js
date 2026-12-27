@@ -196,6 +196,20 @@ describe('Steam invite manager lifecycle', () => {
         expect(manager.pendingInvites).toEqual([]);
     });
 
+    it.each([true, false])('reactivates a cached mode and respects the notice decision (%s)', async (agreed) => {
+        const online = { isActive: false, isRunning: false };
+        gameModeManager.getCurrentModeId.mockReturnValue(GAME_MODES.ONLINE_MULTIPLAYER);
+        gameModeManager.getCurrentMode.mockReturnValue(online);
+        gameModeManager.activateMode.mockImplementation(async () => { online.isActive = agreed; });
+        await manager._joinLobby('next');
+        expect(gameModeManager.activateMode).toHaveBeenCalledExactlyOnceWith(GAME_MODES.ONLINE_MULTIPLAYER);
+        if (agreed) {
+            expect(gameModeManager.startCurrentMode).toHaveBeenCalledExactlyOnceWith({ lobbyId: 'next', invite: true });
+        } else {
+            expect(gameModeManager.startCurrentMode).not.toHaveBeenCalled();
+        }
+    });
+
     it('allows another invitation after a join fails', async () => {
         gameModeManager.startCurrentMode.mockRejectedValueOnce(new Error('lobby gone'));
         await manager._joinLobby('closed');

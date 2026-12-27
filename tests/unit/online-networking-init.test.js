@@ -5,6 +5,7 @@ import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplay
 
 const mocks = vi.hoisted(() => ({ createNetwork: vi.fn(), ensureNotice: vi.fn(), seenNotice: vi.fn() }));
 vi.mock('phaser', () => ({ default: {} }));
+vi.mock('../../src/ui/intro-animation.js', () => ({ introAnimation: { showBackgroundOnly: vi.fn() } }));
 vi.mock('../../src/ui/online-play-notice.js', async (importOriginal) => ({
     ...await importOriginal(),
     ensureOnlinePlayNotice: mocks.ensureNotice,
@@ -139,6 +140,27 @@ describe('online networking initialization', () => {
         mocks.createNetwork.mockReturnValue(network);
         return network;
     }
+
+    it.each(['browser', 'notice'])('releases the transport and UI when backing out of the %s', async (step) => {
+        mode = new OnlineMultiplayerMode({});
+        prepareActivationHooks();
+        const network = readyNetwork();
+        const show = vi.fn();
+        mode.deps = { modalManager: { show } };
+        mocks.ensureNotice.mockResolvedValue(step === 'browser');
+        await mode.onActivate();
+        if (step === 'browser') {
+            mode.isRunning = true;
+            await mode.handleLobbyBrowserCancelled();
+        }
+        expect(mode.isActive).toBe(false);
+        expect(mode.isRunning).toBe(false);
+        // Initial stop before taking ownership, then the release on exit.
+        expect(network.stopP2PPolling).toHaveBeenCalledTimes(2);
+        expect(mode._cleanupGameRendering).toHaveBeenCalledOnce();
+        expect(mode._cleanupEventListeners).toHaveBeenCalledOnce();
+        expect(show).toHaveBeenCalledExactlyOnceWith('start');
+    });
 
     it('shows the match list only once the online notice has been read', async () => {
         prepareActivationHooks();

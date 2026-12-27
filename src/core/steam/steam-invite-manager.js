@@ -171,9 +171,10 @@ export class SteamInviteManager {
             const modeId = this.gameModeManager.getCurrentModeId();
             const currentMode = this.gameModeManager.getCurrentMode();
 
-            if (modeId !== GAME_MODES.ONLINE_MULTIPLAYER) {
+            if (modeId !== GAME_MODES.ONLINE_MULTIPLAYER || currentMode?.isActive === false) {
                 await this.gameModeManager.activateMode(GAME_MODES.ONLINE_MULTIPLAYER);
-                if (this.destroyed || !this.gameModeManager.isModeActive(GAME_MODES.ONLINE_MULTIPLAYER)) return;
+                if (this.destroyed || !this.gameModeManager.isModeActive(GAME_MODES.ONLINE_MULTIPLAYER)
+                    || this.gameModeManager.getCurrentMode()?.isActive === false) return;
                 await this.gameModeManager.startCurrentMode({ lobbyId, invite: true });
                 return;
             }
