@@ -2758,3 +2758,16 @@ zero browser errors. The separate tray check with `peek` still found
 17 bar overlaps. `taskset -c 2,3 node_modules/.bin/vitest run --maxWorkers=2 tests/unit/online-versus- tests/unit/opponent-watch- tests/unit/keystone-ui- tests/unit/online-match-board tests/unit/play-rail tests/unit/local-versus-layout tests/unit/board-walls tests/unit/online-lifecycle`
 198 passed. Scoped lint unchanged, one error and 52 warnings. Next
 prevent onboarding labels covering the match bar.
+
+**08:25** Verified `3cef4af`. P2 the match bar reserved just the
+collapsed tray width. On smaller windows align the bar to the left
+and keep the shortcuts beside the icons while the tray unfolds on
+phones. Hover and focus names unchanged when folded.
+`(cd ../scratch/browser-pair && CPUS=0,1,2,3 SWEEP=1 WATCH=1 SHOT=1 timeout 160 bash wide.sh 5173 tray-c > tray-c.log 2>&1)` and
+`(cd ../scratch/browser-pair && node verify-screen.cjs tray-c top)`.
+The same 50 samples now had zero overlaps (17 previously) including
+the natural first-run prompt and forced expanded and collapsed states.
+The verifier rejected intermediate logs during capture. Full run
+passed, host-only rematch, no browser errors. Inspected 360×568 and
+800×480. Prior layout regression command 198 passed. Next check
+score and queue legibility, then freeze for broader verification.

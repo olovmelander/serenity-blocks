@@ -161,6 +161,37 @@
     color: var(--sb-coral);
 }
 
+/* The first few matches name the Hub and Settings in the top-right tray.
+   Keep the match rule in sight while the tray unfolds, also during a resize. */
+@media (max-width: 74em) {
+    #online-multiplayer-container[data-arrangement="center"] .ov-match-bar {
+        left: var(--ov-inset, 16px);
+        transform: none;
+    }
+}
+
+@media (max-width: 53em) {
+    #online-multiplayer-container .ov-match-bar > .ov-match-bar__mode {
+        display: none;
+    }
+
+    #online-multiplayer-container .ov-match-bar > span {
+        padding-inline: 8px;
+    }
+}
+
+/* On phones keep just the shortcuts alongside the icons during the intro.
+   Normal hover and focus labels still carry the full names. */
+@media (max-width: 36em) {
+    #sb-play-rail[data-mode="online-multiplayer"]:is(.is-peek, .is-folding) .sb-play-rail__text {
+        display: none;
+    }
+
+    #sb-play-rail[data-mode="online-multiplayer"]:is(.is-peek, .is-folding) > :is(#serenity-hub-icon, #settings-btn-global) {
+        padding-inline: 5px;
+    }
+}
+
 /* ---- Your station ------------------------------------------------------------------ */
 /* The plate over both columns, the queue over the board, the meter and the well, the
    stats under the board. The first column is the meter and the air to the well. */
