@@ -108,6 +108,29 @@ describe('StillfallMode', () => {
         expect(playLevelUp).toHaveBeenCalledOnce();
     });
 
+    it('publishes the solve and enables undo even if the chime fails', async () => {
+        const mode = startMode('second-wave');
+        const fault = new Error('device lost');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        playLevelUp.mockImplementationOnce(() => { throw fault; });
+        await play(mode, solutionOf('second-wave')[0]);
+        expect(states.at(-1)).toMatchObject({ outcome: 'solved', firstSolve: true, canUndo: true });
+        expect(stillfallProgress.solvedIds()).toEqual(['second-wave']);
+        expect(mode.undo()).toBe(true);
+        expect(warn).toHaveBeenCalledWith(expect.any(String), fault);
+    });
+
+    it('handles a rejected miss sound when the next deal is blocked', async () => {
+        const mode = startMode('first-fall');
+        const fault = new Error('device lost');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        playPuzzleMiss.mockRejectedValueOnce(fault);
+        await mode._handleGameOver();
+        expect(states.at(-1)).toMatchObject({ outcome: 'failed', reason: 'blocked' });
+        expect(warn).toHaveBeenCalledWith(expect.any(String), fault);
+        expect(mode.restart()).toBe(true);
+    });
+
     it('undo after the last piece deals it again on the board it fell on', async () => {
         const mode = startMode('first-fall');
         const before = JSON.stringify(mode.gameState.boardGrid);

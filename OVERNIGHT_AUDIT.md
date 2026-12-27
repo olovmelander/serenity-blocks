@@ -511,3 +511,13 @@ Four new failing cases now pass, including invalid and future files. Three
 both IDs after two syncs, previously one remote ID in two cases and loss of
 the in-memory solve. `npx vitest run tests/unit/steam-cloud* tests/unit/cloud-record* tests/unit/stillfall-{mode,hud,rename-migration}.test.js tests/unit/theme-collection-cloud.test.js --maxWorkers=3` passed 158 tests, lint delta clean.
 Next guard Stillfall outcome publication and audit breathing storage.
+
+**01:58** Verified `6e093d4`. **P1 Stillfall end state fixed.** An injected
+chime exception left second-wave internally solved with an open HUD and no
+Undo. Publish before optional feedback. The small game-feedback helper logs
+synchronous and asynchronous failures. Reproduction
+`node ../scratch/campaign-review/stillfall-live.mjs "$PWD"` with accelerated
+live physics now ends solved with Undo, including the exception. Passed
+138 solves in 12 tiers, 568 locks, 430 hints, 138 undos/re-solves and 138
+restarts. Typecheck and 28 tests in `npx vitest run tests/unit/stillfall-{mode,hud,rename-migration}.test.js`
+passed. Next close the same failure window in Odyssey charm use, then breathing saves.
