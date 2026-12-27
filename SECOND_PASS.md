@@ -152,3 +152,56 @@ were older than one second. Renderer inputs only, no pixel or Steam test.
 No unsaved code. Next finish the extended seed and broad regression runs,
 isolate stalls waiting for unrelated players' cascades and verify any
 changes against the original input barrier and migration guarantees.
+
+**12:49** Verified `63b4b79`, `50ae9b3`, `9daa57e`. All code changes saved.
+Local sessions below exercise the actual game and mock transport.
+
+- Broad multiplayer coverage on `d75fc9e` passed 2,226 tests in 159 files.
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-*,ffa*,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes,*peer-liveness*,*round*,*versus*,*multiplayer*,network*,host-migration*,*result-*}.test.js`.
+  Scratch `CASES=7,10,13,6,9,11,2,3,5,8,12 bash wire.sh wire6rest beforeLock 3`,
+  `bash merge.sh all6 wire6 wire6rest && node aggregate.cjs all6` gave 186
+  agreements, 151,232 ms frozen, 133,104 active, p95 976, max 1,744 ms.
+  Rejected a scratch-only experiment waiting for unrelated players'
+  physics to finish before PREPARE. `python3 defer.py waiter` then
+  `bash wire.sh deferA waiter 1 && node recovery.cjs all6 deferA` increased
+  frozen time 8.2% to 163,632 ms and mean recovery from 793 to 891 ms.
+- `bash linkwire.sh dc retry 0 && node pairs.cjs da db dc` on `7026d38`,
+  144 matches per version. All 720 results agreed in each run. Total frozen
+  1,248,496 → 1,059,920 → 978,288 player-ms (−21.6% vs start), active
+  1,166,608 → 969,248 → 905,984. p95 1,072 → 1,088 → 1,056 ms, peak
+  2,112 → 2,688 → 1,760, ≥1 s matches 61 → 61 → 48, stale commands
+  6,205 → 5,659 → 5,907. Same starting seeds, adaptive moves and network
+  draws diverge when a pause changes. Results apply to these scenarios.
+- P1 `50ae9b3` in `ffa-attack-router`. Allocating a number before checking
+  for rows or targets left a gap in genuine attack notices and triggered
+  a false recovery. Reproduced in `ffa-garbage-recovery.test.js`. Added
+  cancellation and no-survivor controls in `ffa-attack-scaling.test.js`.
+  Updated the source digest in match compatibility, preserved rules,
+  version 19 and existing wire format. 143/143 via
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{ffa-*attack*,ffa-*garbage*,online-session-*attack*,online-session-*succession*,online-session-*garbage*,online-session-*migration*,online-session-*potato*,ffa-*potato*,ffa-*migrat*,ffa-*interrupt*,match-compatibility}.test.js`,
+  typecheck passed, scoped lint had one old warning. QA fixture `race7`
+  passed 17 offsets, 20 partitions, 84 migration checks, 17 regressions.
+  `bash wire.sh wire7 numbered 3` 42 games agreed, 157,856 player-ms,
+  140,816 active, p95 1,088 ms, max 1,504, eight ≥1 s, 908 stale commands,
+  20,060,801 recovery bytes. More stalls than all6 despite lower peak.
+  `bash cross.sh cross7new1 numbered P1,P3 1` and
+  `bash cross.sh cross7old numbered H0,P2 2` mixed two original and two
+  current clients, both host directions and protocols. 48 games including
+  32 rematches, 192/192 agreed, 414/418 receipts before teardown, no
+  illegal packets, decoder errors or surviving timers. Corrected scratch
+  fixture extension and summary filename prefix during setup.
+- `bash mtu.sh mtu71 routed 1 0 1` and `bash mtu.sh mtu72 routed 2 1 1`,
+  `node mtu.cjs mtu71 mtu72` modeled reliable promotion above 1,200 bytes.
+  120/120 agreed per version. Four seats clean v1 23.2 vs v2 10.3 kB/s per
+  peer nominal snapshot payload, 1,626 vs 27 oversized deltas. Short IDs,
+  no Steam overhead. V2 stays opt-in pending two-machine validation.
+- P1 `9daa57e` in `steam-networking` cancels a throttled delta overtaken by
+  a reliable keyframe or skipped for a recovery download. Three new
+  regressions in `steam-networking-raw-snapshot-v2` failed before, both
+  protocols and separate spectator control now pass. 499/499 via
+  `taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{steam-networking-*,steam-transport*,network-impair*,snapshot*,binary-encoding*,online-session-*delta*,online-session-*recovery*}.test.js`.
+  `npm run typecheck` passed. ESLint on these files still reports three
+  errors and two warnings, identical to the frozen starting source.
+
+Next check retirement and rejoin with queued packets. Compare the longer-ID
+transport runs and remaining eight-seed data, then profile snapshot overhead.
