@@ -1840,3 +1840,48 @@ on `cb814f4` started 18:06:15. Do not mix in new code while it runs.
 Next check DPR 1.5 displayPadA, slow startup, UI delivery timing and
 build the before/after comparison. Source and index clean at checkpoint.
 Use `../scratch/sb-pass2/controlsA` for current isolated experiments.
+
+**18:20 CET** — 55b20be verified. Last code cb814f4. suite2E on the
+unaltered tree still running. All candidates below are isolated under
+`../scratch/sb-pass2`, not applied to Git yet.
+
+- **P0** Injecting no Web Audio context at startup in production earlyPad
+  now lets you enter Single Player but Space throws on a null
+  `sfxPlayer.playDrop` before lock. Waiting for the first lock timed out
+  at 60 s and gravity also failed. Reproduce in the QA directory with
+  `CPUS=2,4 BUILT=1 W=800 H=480 Q=Minimal SCALE=0.5 SHOTS=1 TO=195 CASE=missing bash game-browser/run.sh ../earlyPad audio-boot absentPadA 5178`.
+  stableSfx puts the sound player behind the existing device gate before
+  any gesture. 4 red → all 7 green in sound-manager-context-resume, 390
+  audio tests passed, fitness and lint delta clean. In the dev build
+  (`BUILT=0`, ../stableSfx), missing and denied both passed the actual
+  lock, Hub and catalog with zero page errors, no audio context.
+- **P1** Held songs.json on first boot (same command CASE=slow).
+  slowPadA showed just Forest after the connection returned and Music
+  opened, one request instead of two. A selected owned track playing via
+  the bundled URL also failed the audible identity check, leading to
+  needless replay attempts. Isolated partialSong reproduced 1/5 failing.
+  First broader run lacked two fixture inputs. Restored generate-songs.js
+  and old-songs link, 390/390 passed and no lint delta. retrySong has a
+  separate on-demand retry for the failed manifest. 5 red → 18 passing
+  in music-tab-lifecycle + sound-manager-track-initialization, wider checks pending.
+- **P1** SessionWire on cb814f4 reproduced a premature render before GO
+  and a stale opponent tile after a reliable repair without a following
+  live frame. The board contained four cells, the tile zero for both
+  player and spectator. Reviewing the isolated liveTile acceptance event
+  patch, plus a separate case where a live delta overtakes a repair.
+- `npm run build && npm run check:pages-artifact && npm run check:ip-strings`
+  passed in launchRef (9950a30 code) and controlsA. 2468 → 2469 modules,
+  12 KB entry closure both, main closure 1,381 → 1,386 KB. Outside Git
+  the IP check uses its file walk. Production
+  `CPUS=0,4 BUILT=1 W=800 H=480 Q=Minimal SCALE=0.5 SHOTS=1 TO=460 DPR=1.5 bash game-browser/run.sh ../earlyPad display displayPadA 5180`
+  passed four fullscreen changes, Infinity minimap backing store checks
+  (800×480 → 430×780 → 960×540 → 800×480), pause, drag, release, input
+  and exit. 129.66 s, peak browser PSS 979 MiB, zero page errors.
+  Screenshots nonetheless revealed clipped Height and progress in portrait.
+  **P2** hud.cjs reproduced at 320×568, 430×780 and other sizes, with an
+  additional score overflow for eight digits. The board itself ran below
+  the viewport at 568×320 and 640×360. Testing compact styles in memory.
+
+Next finish isolated browser and multiplayer gates, keep source unchanged
+until suite2E ends, then integrate stableSfx, liveTile, partialSong,
+retrySong and the verified HUD changes as individual commits.
