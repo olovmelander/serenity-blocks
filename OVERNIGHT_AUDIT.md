@@ -4,6 +4,13 @@
 Reserve 09:15–10:00 local for verification and handoff. First clock reading
 2026-12-26 23:21:13 UTC (00:21:13 local). Never roll this window forward.
 
+## New mission for the night of 27–28 December 2026
+
+**Fixed end for the new request** 2026-12-28 09:00:00 +01:00
+(Europe/Stockholm, CET, 08:00 UTC). First reading 2026-12-27 23:43:24 CET.
+Keep the earlier windows intact. Resume from [the new journal](LOBBY_NIGHT.md)
+and Git history. Final verification begins by 08:15 CET.
+
 ## Multiplayer ESLint follow-up
 
 **27 December 2026, after the fixed deadline.** Started clean on
