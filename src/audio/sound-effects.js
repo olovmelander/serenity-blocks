@@ -1040,7 +1040,7 @@ export class SoundEffectPlayer {
         canPlay = () => true,
     ) {
         this.soundSets = soundSets;
-        this.soundSet = soundSet;
+        this.setSoundSet(soundSet);
         this.lastMoveSoundAt = -Infinity;
         this.moveSoundCooldownMs = 55;
         // Direct tone generators for new procedural effects (cascade, twist, B2B, perfect clear).
@@ -1056,9 +1056,8 @@ export class SoundEffectPlayer {
      * @param {string} setName - Name of the sound set ('Retro', 'Zen', 'Pulse', or 'Nebula')
      */
     setSoundSet(setName) {
-        if (this.soundSets[setName]) {
-            this.soundSet = setName;
-        }
+        this.soundSet = typeof setName === 'string' && Object.hasOwn(this.soundSets, setName)
+            ? setName : 'Zen';
     }
 
     /**

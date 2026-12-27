@@ -6,7 +6,7 @@
  * (src/ui/pause-plate.js). Record: docs/MENU_UI_OVERHAUL_2026-10.md.
  */
 
-import { DEFAULT_SETTINGS, GAME_MODES } from '../core/constants.js';
+import { DEFAULT_SETTINGS, GAME_MODES, resolveSoundSet } from '../core/constants.js';
 import { CONTROLLER_LAYOUT_VERSION, migrateSerenityPadLayout } from '../core/controller-layout.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
 import { normalizeCursorSettings } from './components/custom-cursor.js';
@@ -448,6 +448,7 @@ export class SettingsManager {
         const nextSettings = { ...previousSettings, ...newSettings };
         const touchedKeys = new Set(Object.keys(newSettings));
         normalizeInputTimings(nextSettings);
+        nextSettings.soundSet = resolveSoundSet(nextSettings.soundSet);
 
         Object.entries(BINDING_SANITIZERS).forEach(([key, sanitize]) => {
             if (Object.prototype.hasOwnProperty.call(newSettings, key)
@@ -613,6 +614,7 @@ export class SettingsManager {
                     ...loaded,
                     backgroundTheme: sanitizedBackgroundTheme,
                     musicTrack: sanitizedMusicTrack,
+                    soundSet: resolveSoundSet(loaded.soundSet),
                     breathingTechnique: resolveBreathWorldId(loaded.breathingTechnique ?? DEFAULT_CONFIG.breathingTechnique),
                     gameMode: sanitizedGameMode,
                     keyBindings: sanitizedKeyBindings,
@@ -673,6 +675,7 @@ export class SettingsManager {
                     || cursorSettingsChanged
                     || backgroundThemeChanged
                     || musicTrackChanged
+                    || (loaded.soundSet !== undefined && loaded.soundSet !== this.settings.soundSet)
                     || gameModeChanged
                     || breathingTechniqueChanged
                 ) {

@@ -10,6 +10,7 @@ import {
     getThemeForSong,
 } from './music-loader.js';
 import { createSoundSets, SoundEffectPlayer } from './sound-effects.js';
+import { resolveSoundSet } from '../core/constants.js';
 import { AudioAnalyzer } from './audio-analyzer.js';
 import { MusicPlaybackAccess } from './music-playback-access.js';
 import {
@@ -1368,10 +1369,8 @@ export class SoundManager {
      * @param {string} setName - Sound set name ('Retro', 'Zen', 'Pulse', or 'Nebula')
      */
     setSoundSet(setName) {
-        this.soundSet = setName;
-        if (this.sfxPlayer) {
-            this.sfxPlayer.setSoundSet(setName);
-        }
+        this.soundSet = resolveSoundSet(setName);
+        this.sfxPlayer?.setSoundSet(this.soundSet);
     }
 
     /**

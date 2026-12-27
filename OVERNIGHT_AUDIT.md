@@ -389,3 +389,20 @@ visible, loop off, host-only rematch, zero errors. Five pool ownership warnings
 on resync/restart remain. Next freeze this revision to check natural wins,
 impairment, repeated matches and the full suite. Reproduce the reported
 startup sound setting lock failure and damaged demo hangs.
+
+**01:34** Verified `f164d09`. **P0, sound preference can block every hard
+drop, fixed and verified.** index.html offered BloodMoon with no corresponding
+profile. The audio constructor accepted any value, even inherited property
+names. A throw after the bonus but before lock left the same piece active.
+The menu now lists all 14 working sets, including Chromatic Impasto. Validate
+at settings load/update, in SoundManager and in SoundEffectPlayer with the
+existing Zen fallback. No new audio assets. `node ../scratch/audio-review/lock-sfx.mjs "$PWD"`
+(silent stub) changed five throws and 250 points on one T to one lock,
+50 points, zero errors for BloodMoon, Retired, null and constructor. Zen
+control unchanged. Eight tests failed before, all pass now along with the
+related suites (`npm test -- --maxWorkers=2 tests/unit/sound- tests/unit/settings- tests/unit/main-settings tests/unit/theme-music tests/unit/steam-cloud-`, 261 passed).
+Typecheck and new-test lint clean, no extra lint findings in existing files.
+The frozen `f164d09` worktree at ../scratch/v9 runs the two-worker suite and
+`bash ../scratch/browser-pair/sequence.sh 5176 v9` on separate cores. Host
+win passed. Peer win, respawn, impairment and repeats pending. Next examine
+demo seek hangs and promotion during an unfinished clear.
