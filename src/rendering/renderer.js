@@ -40,15 +40,13 @@ class TexturedQuad {
     constructor(gl, sourceCanvas, zIndex) {
         this.gl = gl;
         this.source = sourceCanvas;
-        this.texture = this.createTexture(sourceCanvas);
         this.zIndex = zIndex;
-        this.sourceWidth = sourceCanvas.width;
-        this.sourceHeight = sourceCanvas.height;
+        this.restoreTexture();
         this._dirty = true;
     }
 
-    createTexture(source) {
-        const { gl } = this;
+    restoreTexture() {
+        const { gl, source } = this;
         const texture = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -61,7 +59,9 @@ class TexturedQuad {
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
 
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-        return texture;
+        this.texture = texture;
+        this.sourceWidth = source.width;
+        this.sourceHeight = source.height;
     }
 
     draw() {
@@ -211,21 +211,22 @@ class ParticleSystem {
             this.spiralInfo = new Float32Array(numParticles * 3); // angle, radius, speed
         }
 
-        this.positionBuffer = gl.createBuffer();
-        this.sizeBuffer = gl.createBuffer();
-        this.alphaBuffer = gl.createBuffer();
-
-        // Cache attribute locations (set during first bindBuffers call)
-        this.attribLocations = null;
-
-        // Performance optimization: Track which buffers need uploading
-        // Most particle behaviors have static sizes after spawn, so we only
-        // upload the size buffer when it actually changes (e.g., crystal-growth)
-        this.sizeBufferDirty = true; // Upload on first frame
+        this.restoreBuffers();
 
         for (let i = 0; i < numParticles; i++) {
             this.spawnParticle(i);
         }
+    }
+
+    restoreBuffers() {
+        const { gl } = this;
+        this.positionBuffer = gl.createBuffer();
+        this.sizeBuffer = gl.createBuffer();
+        this.alphaBuffer = gl.createBuffer();
+        // Locations belong to the linked program. Static sizes need their
+        // first upload again even when the particles themselves did not move.
+        this.attribLocations = null;
+        this.sizeBufferDirty = true;
     }
 
     spawnParticle(i) {
@@ -727,10 +728,20 @@ export class WebGLRenderer {
 
         this._initializeResourceManagers();
 
-        // Monitor WebGL context loss/restore centrally
+        // This canvas restores its own layers. Independent Three scenes
+        // have separate devices and handle their own loss notifications.
+        this.restoresOwnThemeResources = true;
         this._unmonitorContext = gpuResilience.monitorWebGL(this.canvas, {
             label: 'WebGLRenderer',
-            onLost: () => { this._contextLost = true; },
+            onLost: () => {
+                this._contextLost = true;
+                // GL ignores deletes during loss. After restore the old
+                // handles would be invalid in the new context.
+                this.textureManager.cleanup();
+                this.bufferManager.cleanup();
+                this.sharedPositionBuffer = null;
+                this.sharedTexcoordBuffer = null;
+            },
             onRestored: () => {
                 this._contextLost = false;
                 this._rebuildAfterContextRestore();
@@ -803,7 +814,9 @@ export class WebGLRenderer {
         this._initializeProgramsAndState();
         this._initializeResourceManagers();
         this._initializeSharedBuffers();
-        this.clearThemeResources();
+        // Keep the current CPU state, z-order and the running or parked loop.
+        this.texturedQuads.forEach((quad) => quad.restoreTexture());
+        this.particleSystems.forEach((system) => system.restoreBuffers());
         this.resize();
         console.log('[WebGLRenderer] Rebuilt shared state after context restore');
     }

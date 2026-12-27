@@ -308,7 +308,8 @@ export class BaseTheme {
                 const payloadMatchesSharedRenderer = payload?.type === 'webgl'
                     && payload?.canvas
                     && this.webglRenderer
-                    && payload.canvas === this.webglRenderer.canvas;
+                    && payload.canvas === this.webglRenderer.canvas
+                    && !this.webglRenderer.restoresOwnThemeResources;
                 const payloadMatchesThemeRuntime = payload?.label === this.name;
 
                 if ((payloadMatchesSharedRenderer || payloadMatchesThemeRuntime)

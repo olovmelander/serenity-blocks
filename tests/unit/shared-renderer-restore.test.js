@@ -1,0 +1,141 @@
+import {
+    afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+import { WebGLRenderer } from '../../src/rendering/renderer.js';
+import { BaseTheme } from '../../src/themes/base-theme.js';
+
+class IndependentTheme extends BaseTheme {}
+
+let shared;
+let theme;
+let restore;
+let invalidDeletes;
+
+beforeEach(() => {
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 720 }));
+    vi.stubGlobal('document', { getElementById: () => null, querySelectorAll: () => [] });
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const canvas = new EventTarget();
+    let epoch = 0;
+    let lost = false;
+    invalidDeletes = [];
+    const create = () => ({ epoch });
+    const remove = (handle) => {
+        if (!lost && handle.epoch !== epoch) invalidDeletes.push(handle);
+    };
+    const gl = new Proxy({
+        canvas,
+        getParameter: () => 16384,
+        getExtension: () => null,
+        getProgramParameter: () => true,
+        getShaderParameter: () => true,
+        getAttribLocation: () => epoch,
+        createBuffer: create,
+        createTexture: create,
+        createProgram: create,
+        createShader: create,
+        deleteBuffer: remove,
+        deleteTexture: remove,
+        deleteProgram: remove,
+        deleteShader: remove,
+        isContextLost: () => lost,
+        texImage2D: vi.fn(),
+    }, { get: (target, key) => target[key] ?? (() => {}) });
+    canvas.getContext = () => gl;
+    shared = new WebGLRenderer(canvas);
+    restore = () => {
+        lost = true;
+        canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+        lost = false;
+        epoch++;
+        canvas.dispatchEvent(new Event('webglcontextrestored'));
+    };
+});
+
+afterEach(() => {
+    theme?.cleanup();
+    theme = null;
+    shared.cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+});
+
+describe('shared background canvas restoration', () => {
+    it('does not restart an independent scene or detach its own recovery listener', async () => {
+        theme = new IndependentTheme('independent');
+        const ownCanvas = new EventTarget();
+        theme.createScene = vi.fn(() => theme.setupRendererResilience({ domElement: ownCanvas }));
+        await theme.start(shared);
+        restore();
+        await Promise.resolve();
+        expect(theme.createScene).toHaveBeenCalledOnce();
+        expect(shared.animationFrameId).toBeFalsy();
+
+        ownCanvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+        ownCanvas.dispatchEvent(new Event('webglcontextrestored'));
+        await Promise.resolve();
+        expect(theme.createScene).toHaveBeenCalledTimes(2);
+    });
+
+    it('lets a parked scene resume without building it again', async () => {
+        theme = new IndependentTheme('independent');
+        theme.createScene = vi.fn();
+        await theme.start(shared);
+        theme.pause();
+        restore();
+        expect(theme.isPaused).toBe(true);
+        expect(theme.resume()).toBe(true);
+        expect(theme.createScene).toHaveBeenCalledOnce();
+    });
+
+    it('keeps particle state and uploads sizes and source canvases to the restored context', () => {
+        shared.loadTheme('wolfhour');
+        const source = { width: 64, height: 128 };
+        shared.addLayer(source, 1);
+        const systems = shared.particleSystems.slice();
+        expect(systems).toHaveLength(6);
+        const quad = shared.texturedQuads[0];
+        shared.renderFrame();
+        const positions = systems[0].positions.slice();
+        const frame = shared.animationFrameId;
+        source.width = 128;
+        restore();
+        expect(shared.particleSystems).toHaveLength(6);
+        expect(shared.animationFrameId).toBe(frame);
+        expect(shared.particleSystems[0].positions).toEqual(positions);
+        systems.forEach((system, i) => {
+            expect(shared.particleSystems[i]).toBe(system);
+            expect(system.positionBuffer.epoch).toBe(1);
+            expect(system.sizeBuffer.epoch).toBe(1);
+            expect(system.alphaBuffer.epoch).toBe(1);
+            expect(system.sizeBufferDirty).toBe(true);
+            expect(system.attribLocations).toBeNull();
+        });
+        expect(shared.texturedQuads[0]).toBe(quad);
+        expect(quad.texture.epoch).toBe(1);
+        expect(quad.sourceWidth).toBe(128);
+        expect(shared.gl.texImage2D.mock.calls.at(-1).at(-1)).toBe(source);
+        shared.renderFrame();
+        expect(shared.lastFrameDrawCalls).toBe(7);
+        expect(systems[0].attribLocations.size).toBe(1);
+        expect(systems[0].sizeBufferDirty).toBe(false);
+        restore();
+        shared.renderFrame();
+        expect(shared.lastFrameDrawCalls).toBe(7);
+        expect(invalidDeletes).toEqual([]);
+    });
+
+    it('never sends handles from the lost context to the restored one', () => {
+        shared.bufferManager.createBuffer(1, new Float32Array(2));
+        restore();
+        expect(invalidDeletes).toEqual([]);
+        expect(shared.sharedPositionBuffer.epoch).toBe(1);
+        expect(shared.sharedTexcoordBuffer.epoch).toBe(1);
+        expect(shared.textureProgram.epoch).toBe(1);
+        expect(shared.particleProgram.epoch).toBe(1);
+    });
+});
