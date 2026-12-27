@@ -169,3 +169,41 @@ e5c7061. Task branch only. The checkout remains free of unrelated edits.
   stricter report, finish testing bounded queueing and precompile board
   shaders. Queue tests and independent experiments in progress. No desktop
   performance inference from these failures.
+
+**00:31, 28 December.** Previous log bb4c2ff. Last verified code 9012855.
+
+- P1 evidence quality 564ec15. The old soak returned success after both
+  players saw a result caused by a timeout. Record connected seats, check
+  all local identities and reject player timeout logs even after a rejoin.
+  Missing game during the probe goes through the normal live resync error.
+  Four red cases. All 17 passed in tests/unit/mp-soak.test.js. Scoped ESLint
+  clean. `node scripts/mp-soak.mjs --report="$d/parkQ2"` and soloQ2 now
+  return 1, originally 0. With a Vite server on 5197 and Chromium 156,
+  `node scripts/mp-soak.mjs --base=http://127.0.0.1:5197 --chrome=/usr/bin/chromium --players=2 --seconds=30 --seed=517564 --impair="netImpair=badwifi&netSeed=35122" --probeResync --suspendTheme --out="$d/rosterok"`
+  retained both seats, 32/32 keys applied in the input event, one requested
+  recovery completed. Also logged a final ACK timeout during a transfer.
+  Host throttled. Use only as a functional check. No performance inference.
+- P1 26342a2 bounded outstanding frames per WebGPU queue. Mark completion
+  after the draw without awaiting the GPU on the UI thread, share the
+  budget across the same device, tolerate retirement and leave skipped
+  frames and WebGL untouched. Three red cases, 22/22 targeted tests.
+  6,024/6,024 via Vitest with `tests/unit/{*theme*,forest*,wolfhour*,gpu-*,webgl-*,*pipeline*,performance-render-counter,wait-for-theme*,startup*}.test.js`.
+  Typecheck and architecture passed. No added lint findings. A separate
+  512×256 WebGPU clear test showed occasional skips under CPU contention,
+  31 in 2,700 opportunities vs none. Repeat without concurrent load before
+  judging the ordinary frame pacing cost.
+- P1 9012855. A hidden warm-up that drew just flat shapes and one texture
+  reached play and yielded two Forest High screenshots (inspected) but a
+  guest still blocked 17,559 ms and the match ended on timeout. Traced the
+  actual programs for 1, 2 and 3 textures, the flat graphics and the two
+  colour filter passes. Link all six in one hidden frame. Wait for postrender
+  and remove the warm-up scene before the lobby. Two earlier failures, 32
+  focused and 862/862 related tests, scoped ESLint clean. Chromium fixture
+  glwarmcode linked six programs once over 20 boards, pixel-identical first
+  and last shots vs 80700c3. No GL or page errors. First two-process
+  prototype allQ2 kept both clients playing, 5,597 ms startup including
+  countdown and one 319 ms peer resync. Largest measured in-play tasks
+  80 and 89 ms. Frames throttled by software. GPU service emitted shared
+  image diagnostics on browser shutdown. Next run the complete suite and
+  repeat the two-process cases on frozen 9012855. Check menu latency,
+  old protocol replies, invite timing, private lobby races and recovery.
