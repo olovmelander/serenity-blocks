@@ -830,14 +830,22 @@ export class GameState {
     }
 
     /**
-     * Resets the game state to initial values
+     * End the current lock without clearing a results board. Both async
+     * resolvers and the final spawn check the identity of this combo.
      */
-    reset() {
+    retireLock() {
         cancelFixedCascade(this);
+        this.comboState = createComboState();
         this.latestPhysicsPromise = null;
+        this.isProcessingPhysics = false;
         this._deferredHardDrop = false;
         // A restart mid-physics invalidates in-flight §5.10 shadow samples.
         this.boardMutationEpoch = (this.boardMutationEpoch || 0) + 1;
+    }
+
+    /** Reset the game state to initial values. */
+    reset() {
+        this.retireLock();
         this.lockedPieces = [];
         replaceActivePiece(this);
         this.nextPieces = [];
@@ -870,7 +878,6 @@ export class GameState {
         this._hitStopTickSourceMs = 0;
         this._hitStopTickDurationMs = this.simTickMs;
         resetPlayerInputState(this.playerInput);
-        this.isProcessingPhysics = false;
         this.isAlive = true;
         this.isReplay = false;
         this.isSeeking = false;
@@ -893,7 +900,6 @@ export class GameState {
             this.boardGrid = createBoardGrid();
         }
         this.lastPlacedPieceX = [];
-        this.comboState = createComboState();
         this.blind = createBlindState();
         this.garbageAttackSequence = 0;
         this.handicap = 2;

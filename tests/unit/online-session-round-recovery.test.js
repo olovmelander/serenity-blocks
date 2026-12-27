@@ -1,11 +1,11 @@
 import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import { UnifiedMultiplayerLoop } from '../../src/core/multiplayer/unified-game-loop.js';
+import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import { seededRandom } from '../../src/utils/helpers.js';
 import {
-    buildSession, disposeSession, installSessionDom, startSessionMatch, step,
+    buildSession, disposeSession, installSessionDom, startSessionMatch,
 } from './helpers/session-wire.js';
 
 let session;
@@ -29,11 +29,7 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-async function advance(ms) {
-    const remainder = ms % 16;
-    await step(vi, session.wire, ms - remainder, 16);
-    if (remainder) await step(vi, session.wire, remainder, remainder);
-}
+const advance = (ms) => advanceFrames(vi, session.wire, ms);
 
 function expectRetired(game) {
     expect(game.joinState).toBe('live');
@@ -105,22 +101,47 @@ describe('ending a round while a recovery snapshot is in flight', () => {
         expect(console.error).not.toHaveBeenCalled();
     });
 
+    it.each(['H0', 'P1'])('freezes the published score if %s is clearing as Survivor ends', async (id) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        const [winner, loser] = id === 'H0' ? [host, peer] : [peer, host];
+        await startPlaying(vi, session, { gameType: 'survivor', endCondition: 'points', endConditionValue: 1 });
+        const opening = [0, 2, 6, 8];
+        const place = async (i) => {
+            dropAtColumn(loser, 4);
+            if (i >= 6) dropAtColumn(winner, opening[i - 6]);
+            await advance(300);
+        };
+        await Array.from({ length: 10 }).reduce((chain, _, i) => chain.then(() => place(i)), Promise.resolve());
+        dropAtColumn(winner, 4);
+        await advance(50);
+        expect(winner.players.get(id).gameState.isProcessingPhysics).toBe(true);
+        dropAtColumn(loser, 4);
+        await advance(64);
+        const result = host.lastMatchResults.finalStats.find((row) => row.steamId === id);
+        expect(result).toMatchObject({ score: 800, lines: 2 });
+        await advance(420);
+        for (const game of [host, peer]) {
+            expect(game.gamePhase).toBe('finished');
+            expect(game.players.get(id).gameState.score).toBe(result.score);
+            expect(game.players.get(id).gameState.isProcessingPhysics).toBe(false);
+            expect(game.loopRunning).toBe(false);
+        }
+        await advance(2600);
+        for (const game of [host, peer]) {
+            expect(game.roundGeneration).toBe(2);
+            expect(game.gamePhase).toBe('playing');
+            expect(game.players.get(id).gameState.score).toBe(result.score);
+        }
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
     it('keeps all eight players after a last-second simultaneous clear in a timed match', async () => {
         const peerIds = Array.from({ length: 7 }, (_, i) => `P${i + 1}`);
         session = await buildSession(vi, { peerIds });
-        const { host, peers, wire } = session;
+        const { host, peers } = session;
         const games = [host, ...peers];
-        // Use the production update, input, chunk, ACK and presentation clocks.
-        games.forEach((game) => {
-            clearInterval(game._sessionFrameTimer);
-            delete game.startGameLoop;
-            delete game.stopGameLoop;
-            game.unifiedLoop = new UnifiedMultiplayerLoop();
-        });
-        Object.assign(host.matchConfig, { endCondition: 'time', endConditionValue: 1, maxPlayers: 8 });
-        host.startMatch(1630);
-        wire.drain();
-        await advance(6200);
+        await startPlaying(vi, session, { endCondition: 'time', endConditionValue: 1, maxPlayers: 8 });
         games.forEach((game, i) => game.network.setNetworkImpairment({
             enabled: true, minDelayMs: 65, maxDelayMs: 65, seed: 1001 + i * 541,
         }));
@@ -130,9 +151,7 @@ describe('ending a round while a recovery snapshot is in flight', () => {
             for (const game of games) {
                 const { currentPiece } = game.players.get(game.localPlayerId).gameState;
                 expect(currentPiece.type).toBe('O');
-                const dx = column - currentPiece.x;
-                for (let i = 0; i < Math.abs(dx); i += 1) game.sendInput('move', { direction: Math.sign(dx) });
-                game.sendInput('drop', { type: 'hard' });
+                dropAtColumn(game, column);
             }
         };
         await dropAt(11800, 4);

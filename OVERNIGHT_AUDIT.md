@@ -1476,3 +1476,15 @@ starts, and refuse to re-arm broadcasts after finish. Two red tests,
 04:55 lab with `late-cascade.test.js` host and peer win cases both now
 leave loopRunning, isRunning, stateSync false. Both score assertions still
 fail, 3,550 vs 800. Next preserve the winning tick through rematch.
+
+**04:58** Verified `a0e3bec`. Frozen suite from 04:41 (`d94279b`)
+finished 32,115 passed, three skipped in 1,688 files, 1,085.36 s.
+P0 Survivor scoring. Two live simulation loops over mock Steam, seed
+1630, one side topped out 50 ms into the other's perfect double, first
+to 1,000. The delayed bonus and deal changed an already published 800
+to 3,550 and ended round two before input. Reuse the reset's lock
+retirement at results without clearing the visible board. Host and
+peer winner cases now both carry 800 into active play, including
+`late-cascade.test.js` in the 04:55 lab. Two red before, 2,031 passed
+with `taskset -c 0,1,2 npx vitest run --maxWorkers=3 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{piece-ownership,local-*,game-*,fixed-*,demo-*,infinity-*,physics-*,single-player-*,golden-rule-fixtures}.test.js tests/unit/{piece-retirement,odyssey-benchmark-runtime,odyssey-level-session*,*cascade*}.test.js`. Typecheck and both test files' lint clean.
+Next protect same-round totals during recovery and verify settle attacks.

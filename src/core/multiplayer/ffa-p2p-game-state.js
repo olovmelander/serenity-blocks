@@ -3815,6 +3815,13 @@ export class FFAGameStateP2P {
     * Stop the game loop
     */
     stopGameLoop() {
+        if (this._disposed || this.gamePhase === 'finished') {
+            // Publish only the waves committed by the winning tick. An
+            // outstanding animation cannot score or deal into the next round.
+            this.players.forEach(({ gameState }) => {
+                if (gameState?.isProcessingPhysics) gameState.retireLock();
+            });
+        }
         this._setUnifiedLoopExternalPlayerUpdate(false);
         // Release the never-pause latch so the loop can be paused/reused normally once the
         // online match is over (and other modes sharing the loop instance aren't affected).
