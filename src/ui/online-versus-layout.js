@@ -82,9 +82,10 @@ function largest(lo, hi, ok) {
  * @param {number} boxWidth
  * @param {number} boxHeight
  * @param {number} [maxBlock] no larger than this
+ * @param {number} [minBlock] smallest readable block for this arrangement
  * @returns {{ block: number, rows: number, columns: number }}
  */
-export function fieldGrid(count, boxWidth, boxHeight, maxBlock = 48) {
+export function fieldGrid(count, boxWidth, boxHeight, maxBlock = 48, minBlock = 4) {
     let best = { block: 0, rows: 1, columns: count };
     for (let rows = 1; rows <= count; rows++) {
         const columns = Math.ceil(count / rows);
@@ -93,7 +94,7 @@ export function fieldGrid(count, boxWidth, boxHeight, maxBlock = 48) {
             return columns * s.width + (columns - 1) * FIELD_CHROME.gap <= boxWidth
                 && rows * s.height + (rows - 1) * FIELD_CHROME.gap <= boxHeight;
         };
-        const block = largest(4, Math.max(4, maxBlock), fits);
+        const block = largest(minBlock, Math.max(minBlock, maxBlock), fits);
         // A tie keeps fewer rows: a line-up reads better than a stack.
         if (fits(block) && block > best.block) best = { block, rows, columns };
     }
@@ -131,12 +132,12 @@ function fieldSizeClass(block) {
 
 /**
  * @typedef {object} OnlineLayout
- * @property {'center'|'stack'} arrangement
+ * @property {'center'|'stack'|'split'} arrangement
  * @property {number} block your board's block size (px)
  * @property {number} fieldBlock an opponent's block size (px); a duel's is yours
  * @property {number} fieldRows
  * @property {number} fieldColumns
- * @property {number} side the width of each column beside your station (0 when stacked)
+ * @property {number} side field column width (0 when stacked)
  * @property {number} rail the rail's width (0: no rail)
  * @property {number} gap px between your station and the columns beside it
  * @property {number} top px from the window's top to the stage
@@ -196,6 +197,22 @@ export function onlineLayout({
         const fieldBlock = count ? largest(4, 24, (b) => fieldWidth(b) <= innerWidth
             && fieldHeight(b) <= stageHeight * 0.24) : 0;
         const spare = stageHeight - (count ? fieldHeight(fieldBlock) + gap : 0);
+        // A short screen cannot fit the smallest station below the field.
+        // Give them adjacent columns, retaining the rail-free narrow layout.
+        if (count && (spare < versusStation(8).height || fieldWidth(fieldBlock) > innerWidth)) {
+            const room = innerWidth - gap;
+            const { cap } = fieldShares(count);
+            const fitField = (b) => {
+                const space = room - versusStation(b).width;
+                return fieldGrid(count, space, stageHeight, Math.floor(b * cap), 3);
+            };
+            const block = largest(4, 64, (b) => versusStation(b).width <= room / 2
+                && fitsHeight(b, stageHeight) && fitField(b).block > 0);
+            const grid = fitField(block);
+            const field = grid.columns * fieldStation(grid.block).width + (grid.columns - 1) * FIELD_CHROME.gap;
+            const side = Math.max(field, Math.floor(room / 2));
+            return result('split', block, grid, side, 0);
+        }
         const block = largest(8, 64, (b) => versusStation(b).width <= innerWidth && fitsHeight(b, spare));
         const grid = { block: fieldBlock, rows: count ? rows : 0, columns: count ? columns : 0 };
         return result('stack', block, grid, 0, 0);
@@ -207,10 +224,13 @@ export function onlineLayout({
     // boards, and at most `cap`, so yours stays the one you play; a duel's opponent
     // stands at your size when its column allows. The field stands no taller than your station.
     const { share, cap } = fieldShares(count);
-    const fieldFor = (block) => (count
-        ? fieldGrid(count, side(block), versusStation(block).height, Math.floor(block * cap))
-        : { block: 0, rows: 0, columns: 0 });
-    const block = largest(8, 80, (b) => fitsHeight(b, stageHeight)
+    const minimum = largest(4, 8, (b) => fitsHeight(b, stageHeight));
+    const fieldFor = (block) => {
+        if (!count) return { block: 0, rows: 0, columns: 0 };
+        const room = minimum < 8 ? stageHeight : versusStation(block).height;
+        return fieldGrid(count, side(block), room, Math.floor(block * cap), minimum < 8 ? 3 : 4);
+    };
+    const block = largest(minimum, 80, (b) => fitsHeight(b, stageHeight)
         && side(b) >= RAIL.min
         && (!count || fieldFor(b).block >= Math.ceil(b * share)));
     const columnWidth = side(block);

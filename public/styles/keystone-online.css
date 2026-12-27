@@ -840,20 +840,28 @@
     column-gap: 0;
 }
 
-#online-multiplayer-container[data-arrangement="stack"] > .right-panel,
-#online-multiplayer-container[data-arrangement="stack"] > .sb-play-room {
+/* When a stack would crop the well, let the field stand beside it. */
+#online-multiplayer-container.online-game-area[data-arrangement="split"] {
+    grid-template-columns: var(--ov-side) minmax(0, 1fr);
+    grid-template-areas:
+        "room room"
+        "field station";
+}
+
+#online-multiplayer-container:is([data-arrangement="stack"], [data-arrangement="split"]) > .right-panel,
+#online-multiplayer-container:is([data-arrangement="stack"], [data-arrangement="split"]) > .sb-play-room {
     display: none;
 }
 
 /* The bar starts at the left edge, clear of the tray. */
-#online-multiplayer-container[data-arrangement="stack"] .ov-match-bar {
+#online-multiplayer-container:is([data-arrangement="stack"], [data-arrangement="split"]) .ov-match-bar {
     left: var(--ov-inset, 16px);
     max-width: calc(100vw - 2 * var(--ov-inset, 16px) - 2 * var(--sb-play-tile, 40px) - 24px);
     transform: none;
 }
 
-#online-multiplayer-container[data-arrangement="stack"] .ov-match-bar > .ov-match-bar__mode,
-#online-multiplayer-container[data-arrangement="stack"] .ov-match-bar > .ov-match-bar__round {
+#online-multiplayer-container:is([data-arrangement="stack"], [data-arrangement="split"]) .ov-match-bar > .ov-match-bar__mode,
+#online-multiplayer-container:is([data-arrangement="stack"], [data-arrangement="split"]) .ov-match-bar > .ov-match-bar__round {
     display: none;
 }
 

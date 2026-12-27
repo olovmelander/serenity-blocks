@@ -2707,3 +2707,28 @@ mock Steam, paused background, DPR 1. At 640×360 the host station ended at
 411 and the spotlight canvas extended above and below its stage. At
 800×480 the first-runs tray obscured 146 px of the match bar and
 the spectator's own empty stats overflowed by 23 px.
+
+**08:19** Verified `e00ea1d`. P1 the layout always returned at least
+8 px per block even where the field above it left too little height.
+Use adjacent columns there. In very short rooms fit smaller cells to
+the available space. No changes to effects, simulation or quality.
+`bash ../scratch/layout-sweep.sh` and `(cd ../scratch/v32 && bash ../layout-sweep.sh)`.
+In 75,968 computed layouts (16 px steps from 320 to 1920 × 320 to
+1080, long side ≥480, both tile sizes, 1–8 opponents), 5,156 stacked
+and 3,504 centered height overruns → 0. Initial attempt had 79
+oversized opponents, next had 30 empty grids. Corrected both.
+`taskset -c 1 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/online-versus-{hud,layout}.test.js` six red cases, all 47 passed after extending
+to 768×320 and 960×360. `taskset -c 2,3 node_modules/.bin/vitest run --maxWorkers=2 tests/unit/online-versus- tests/unit/opponent-watch- tests/unit/keystone-ui- tests/unit/online-match-board tests/unit/play-rail tests/unit/local-versus-layout` 182 passed.
+Resolved formatting lint and reran scoped ESLint clean.
+`(cd ../scratch/browser-pair && CPUS=2,3 SWEEP=1 WATCH=1 SHOT=1 timeout 160 bash wide.sh 5173 split-a > split-a.log 2>&1)` rematch and 12-size sweep passed with no
+browser errors. At 640×360 the station bottom moved 411 → 345
+and the spotlight fits. Next improve name, score and tray legibility.
+
+Independent timed confirmation `(cd ../scratch/soak-delta && taskset
+-c 4 bash winning-window.sh && taskset -c 4 node window-verify.cjs &&
+VERSION=checkout taskset -c 4 nice -n 8 ./run.sh scene-window.test.js)`.
+28 sessions, 73 matches including 45 rematches, both simulated hours,
+306 outcomes agreed. All 1,468 visible grids matched at +1,600 and
++3,400 ms from the first post-end poll including the 68 divergent
+owner predictions and all 14 affected winners. Graphics doubles passed
+14,946 cells and 268 active / queue and shadow checks.

@@ -12,7 +12,7 @@ import { versusStation } from '../../src/ui/local-versus-layout.js';
 
 const SIZES = [
     [1024, 768], [1280, 720], [1366, 768], [1600, 900], [1920, 1080], [2560, 1440], [3840, 2160],
-    [390, 844], [820, 1180], [800, 500], [768, 480], [844, 390], [3840, 1080],
+    [390, 844], [820, 1180], [800, 500], [768, 480], [844, 390], [3840, 1080], [768, 320], [960, 360],
 ];
 
 const fieldSize = (layout) => {
@@ -45,9 +45,42 @@ describe('online versus layout', () => {
                 expect(layout.rail).toBeGreaterThanOrEqual(RAIL.min);
                 expect(Math.max(you.height, field.height)).toBeLessThanOrEqual(stageHeight);
             }
-            if (opponents) expect(layout.fieldRows * layout.fieldColumns).toBeGreaterThanOrEqual(opponents);
+            if (opponents) {
+                expect(layout.fieldBlock).toBeGreaterThan(0);
+                expect(layout.fieldRows * layout.fieldColumns).toBeGreaterThanOrEqual(opponents);
+            }
         }
     });
+
+    it.each([[640, 360], [720, 480], [568, 320], [360, 568], [320, 568], [480, 480]])(
+        'keeps the board and every opponent in short windows at %ix%i',
+        (width, height) => {
+            const inset = width <= 640 ? 6 : 16;
+            for (const topRow of [inset + 48, inset + 52]) {
+                for (let opponents = 1; opponents <= 8; opponents++) {
+                    const layout = onlineLayout({
+                        width, height, opponents, inset, topRow,
+                    });
+                    const station = versusStation(layout.block);
+                    const field = fieldSize(layout);
+                    const stageHeight = height - layout.top - inset;
+                    expect(layout.fieldBlock).toBeGreaterThan(0);
+                    expect(layout.fieldBlock).toBeLessThanOrEqual(layout.block);
+                    expect(layout.fieldRows * layout.fieldColumns).toBeGreaterThanOrEqual(opponents);
+                    expect(layout.rail).toBe(0);
+                    if (layout.arrangement === 'stack') {
+                        expect(station.height + field.height + layout.gap).toBeLessThanOrEqual(stageHeight);
+                        expect(Math.max(station.width, field.width)).toBeLessThanOrEqual(width - 2 * inset);
+                    } else {
+                        expect(layout.arrangement).toBe('split');
+                        expect(Math.max(station.height, field.height)).toBeLessThanOrEqual(stageHeight);
+                        expect(field.width).toBeLessThanOrEqual(layout.side);
+                        expect(layout.side + layout.gap + station.width).toBeLessThanOrEqual(width - 2 * inset);
+                    }
+                }
+            }
+        },
+    );
 
     it('puts your station in the middle of the window', () => {
         const layout = onlineLayout({ width: 1600, height: 900, opponents: 3 });
