@@ -12,6 +12,7 @@ import {
     describe, expect, it, vi,
 } from 'vitest';
 import {
+    BinaryEncoder,
     getBinaryEncoder,
     getBinaryDecoder,
     compareEncodingSizes,
@@ -68,6 +69,50 @@ function appendTrailingByte(buffer, value = 0xa5) {
     tailed[bytes.byteLength] = value;
     return tailed.buffer;
 }
+
+describe('snapshot packet ownership', () => {
+    it('reuses one scratch buffer across full and delta packets without exposing its contents', () => {
+        const encoder = new BinaryEncoder();
+        const full = vi.spyOn(encoder, '_encodePlayer');
+        const delta = vi.spyOn(encoder, '_encodePlayerDelta');
+        const base = makeSnapshot([makePlayer({ name: '長い名前'.repeat(10), pieceCursor: 5 })]);
+        const later = makeSnapshot([makePlayer({ name: 'B', pieceCursor: 6, score: 9 })]);
+        const first = encoder.encodeSnapshot(base);
+        const scratch = full.mock.calls[0][0];
+        new Uint8Array(scratch).fill(0xff);
+        const change = encoder.encodeDeltaSnapshot(later, base);
+        const next = encoder.encodeSnapshot(later);
+        const reference = () => new BinaryEncoder();
+        expect(first).toEqual(reference().encodeSnapshot(base));
+        expect(change).toEqual(reference().encodeDeltaSnapshot(later, base));
+        expect(next).toEqual(reference().encodeSnapshot(later));
+        expect(delta.mock.calls[0][0]).toBe(scratch);
+        expect(full.mock.calls[1][0]).toBe(scratch);
+        expect(next).not.toBe(scratch);
+    });
+
+    it('keeps nested writes, failed writes and roster changes independent', () => {
+        const encoder = new BinaryEncoder();
+        const snapshot = makeSnapshot([makePlayer()]);
+        const other = { ...makeSnapshot([makePlayer({ name: 'Nested' })]), tick: 5 };
+        const expected = encoder.encodeSnapshot(snapshot);
+        let nested;
+        Object.defineProperty(snapshot.players[0], 'name', {
+            get() {
+                nested = encoder.encodeSnapshot(other);
+                return 'Alpha';
+            },
+        });
+        expect(encoder.encodeSnapshot(snapshot)).toEqual(expected);
+        expect(nested).toEqual(new BinaryEncoder().encodeSnapshot(other));
+        const broken = makePlayer();
+        Object.defineProperty(broken, 'grid', { get() { throw new Error('incomplete board'); } });
+        expect(() => encoder.encodeSnapshot(makeSnapshot([broken]))).toThrow('incomplete board');
+        const two = makeSnapshot([makePlayer(), makePlayer({ steamId: '2000' })]);
+        expect(encoder.encodeSnapshot(two)).toEqual(new BinaryEncoder().encodeSnapshot(two));
+        expect(encoder.encodeSnapshot(snapshot)).toEqual(expected);
+    });
+});
 
 describe('host migration data', () => {
     const encoder = getBinaryEncoder();

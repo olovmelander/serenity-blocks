@@ -68,6 +68,8 @@ const DEFAULT_GARBAGE_COLOR = COLORS.GARBAGE || '#808080';
 const isGarbageType = (type) => type === 'GARBAGE' || type === 'CLEAN_GARBAGE'
     || type === 'garbage' || type === 'clean_garbage';
 const MAX_BINARY_PLAYERS = 8;
+// Header, then room for each well and heavy queues with per-row provenance.
+const snapshotCapacity = (playerCount) => 64 + playerCount * 8192;
 const MAX_NEXT_PIECES = 32;
 const MAX_GARBAGE_ENTRIES = 255;
 const MAX_LOCKED_PIECES = GRID_ROWS * GRID_COLS;
@@ -249,9 +251,25 @@ export class BinaryEncoder {
         this.debugMode = typeof window !== 'undefined'
             && window.__DEBUG_JSON_SNAPSHOTS__ === true;
 
-        // Reusable buffers for encoding
-        this._gridBuffer = new ArrayBuffer(GRID_COLS * GRID_ROWS / 2); // 120 bytes
-        this._gridView = new Uint8Array(this._gridBuffer);
+        /** @type {DataView<ArrayBuffer>|null} */
+        this._writer = null;
+    }
+
+    /** @param {number} playerCount */
+    _takeWriter(playerCount) {
+        const capacity = snapshotCapacity(playerCount);
+        const view = this._writer;
+        // A nested encode needs its own buffer. A failed encode discards its writer.
+        this._writer = null;
+        return view?.byteLength === capacity ? view : new DataView(new ArrayBuffer(capacity));
+    }
+
+    /** @param {DataView<ArrayBuffer>} view @param {number} offset */
+    _finishPacket(view, offset) {
+        // Queued sends own their bytes. Only the scratch space is reusable.
+        const packet = view.buffer.slice(0, offset);
+        if (view.byteLength <= snapshotCapacity(MAX_BINARY_PLAYERS)) this._writer = view;
+        return packet;
     }
 
     /**
@@ -268,15 +286,11 @@ export class BinaryEncoder {
         const players = snapshot.players || [];
         const playerCount = players.length;
 
-        // Calculate required buffer size
-        // Header: 20 bytes (magic + version + playerCount + gamePhase + tick + sim/snapshot ids)
-        // Per player: allow heavy garbage queues with v4 provenance metadata.
-        const estimatedSize = 64 + (playerCount * 8192);
-        const buffer = new ArrayBuffer(estimatedSize);
-        const view = new DataView(buffer);
+        const view = this._takeWriter(playerCount);
+        const { buffer } = view;
         let offset = 0;
 
-        // === HEADER (12 bytes) ===
+        // === HEADER (20 bytes) ===
         view.setUint32(offset, BINARY_MAGIC, false); offset += 4; // Big-endian magic
         view.setUint8(offset++, FORMAT_VERSION);
         view.setUint8(offset++, playerCount);
@@ -301,8 +315,7 @@ export class BinaryEncoder {
         }
 
         offset = writeMatchContinuation(view, offset, this, snapshot);
-        // Return trimmed buffer
-        return buffer.slice(0, offset);
+        return this._finishPacket(view, offset);
     }
 
     /**
@@ -328,12 +341,11 @@ export class BinaryEncoder {
         }
 
         const playerCount = current.players.length;
-        const estimatedSize = 64 + (playerCount * 8192); // Same buffer safety
-        const buffer = new ArrayBuffer(estimatedSize);
-        const view = new DataView(buffer);
+        const view = this._takeWriter(playerCount);
+        const { buffer } = view;
         let offset = 0;
 
-        // === HEADER (16 bytes) ===
+        // === HEADER (24 bytes) ===
         view.setUint32(offset, DELTA_MAGIC, false); offset += 4;
         view.setUint8(offset++, FORMAT_VERSION);
         view.setUint8(offset++, playerCount);
@@ -360,7 +372,7 @@ export class BinaryEncoder {
         }
 
         offset = writeMatchContinuation(view, offset, this, current, baseline);
-        return buffer.slice(0, offset);
+        return this._finishPacket(view, offset);
     }
 
     /**
