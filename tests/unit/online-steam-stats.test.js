@@ -92,6 +92,48 @@ function recordBook() {
     };
 }
 
+describe('the match winner in lifetime Steam stats', () => {
+    it('records a timed Survivor draw without awarding a win to the first row', async () => {
+        const players = new Map(['A', 'B'].map((steamId) => [steamId, {
+            steamId, frags: 0, isAlive: false, gameState: { lines: 5, score: 100 },
+        }]));
+        const game = {
+            players,
+            isHost: true,
+            gamePhase: 'playing',
+            matchStartTime: Date.now() - 62000,
+            matchConfig: { gameType: 'survivor', endCondition: 'time', endConditionValue: 1 },
+            network: { matchId: 'test', matchNonce: 'one', broadcastToAll() {} },
+            stopStateSyncLoop() {},
+            stopGameLoop() {},
+            _advertiseLobbyState() {},
+        };
+        new FragTracker(game).checkMatchEnd();
+        const result = game.lastMatchResults;
+        expect(result).toMatchObject({ isGameOver: true, winner: null, winnerName: 'Draw' });
+        const records = recordBook();
+        await syncFfaSteamStats(result, { localSteamId: result.finalStats[0].steamId, records });
+        const [receipt] = Object.values(records.runs);
+        expect(receipt.win).toBe(false);
+        expect(assessRecords({ runs: records.runs }, receipt.owner).values)
+            .toMatchObject({ ffa_matches: 1, ffa_wins: 0 });
+    });
+
+    it.each([
+        [{ winner: { steamId: null } }, 1, false],
+        [{ winner: 'other' }, 1, false],
+        [{ winner: { steamId: 'me' } }, 1, true],
+        [{ winner: 'me' }, 2, false],
+        [{}, 1, true],
+    ])('requires agreement with an explicit winner and supports older results (%#)', async (result, placement, win) => {
+        const records = recordBook();
+        await syncFfaSteamStats({
+            ...result, recordId: 'test', finalStats: [{ steamId: 'me', placement }],
+        }, { records, localSteamId: 'me' });
+        expect(Object.values(records.runs)[0].win).toBe(win);
+    });
+});
+
 describe('a free-for-all match in lifetime Steam stats', () => {
     it.each([2, 4, 8])('counts every knock-out of a ten-frag win with %i players', async (players) => {
         const {
@@ -174,7 +216,9 @@ describe('match rules this client could not read', () => {
         // The host's result names the goal even when the local rules are gone.
         const { result, winner } = playToTheGoal({ gameType: 'ffa', players: 2, goal: 10 });
         const records = recordBook();
-        await syncFfaSteamStats(result, { records, localSteamId: winner, rounds: 1, localLines: 60 });
+        await syncFfaSteamStats(result, {
+            records, localSteamId: winner, rounds: 1, localLines: 60,
+        });
         expect(Object.values(records.runs)[0]).toMatchObject({ kills: 10 });
     });
 });
@@ -225,7 +269,10 @@ describe('the duration a host reports', () => {
                 steamNetworking: { steamId: winner },
                 roundNumber: 1,
                 _matchActiveSince: Date.now() - 2 * oneMinute,
-                ffaGameState: { matchConfig: { ...matchConfig, endCondition: 'never' }, getLocalPlayer: () => ({ gameState: { lines: 60 } }) },
+                ffaGameState: {
+                    matchConfig: { ...matchConfig, endCondition: 'never' },
+                    getLocalPlayer: () => ({ gameState: { lines: 60 } }),
+                },
             };
             const record = onlineMatchStatsRecorder(mode, { ...result, duration: 600 * oneMinute });
             // The mode lets its match go before the record is written: what it knew was read already.

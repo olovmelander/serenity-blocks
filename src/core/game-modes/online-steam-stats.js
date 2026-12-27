@@ -97,7 +97,7 @@ export function matchStatsForSteam(reported, {
  * Persist one personal match contribution using the host's stable finish ID.
  * @param {{
  *   finalStats?: Array<Record<string, any>>, duration?: number, recordId?: string,
- *   endCondition?: unknown, endConditionValue?: unknown,
+ *   endCondition?: unknown, endConditionValue?: unknown, winner?: string|{ steamId?: string|null }|null,
  * }} detail the match result
  * @param {{
  *   localSteamId?: string|null, rounds?: number, localLines?: number, localDurationMs?: number,
@@ -123,13 +123,17 @@ export async function syncFfaSteamStats(detail, {
             endCondition: detail.endCondition, endConditionValue: detail.endConditionValue,
         },
     });
+    // Even a draw has a first row. Only legacy results without a winner
+    // field can use placement alone. Events carry a player, packets an ID.
+    const winnerId = typeof detail.winner === 'string' ? detail.winner : detail.winner?.steamId;
+    const won = counted.isWinner && (!Object.hasOwn(detail, 'winner') || winnerId === localSteamId);
     await records.saveCompletion(`ffa:${detail.recordId}:${localSteamId}`, {
         mode: 'ffa',
         owner: recordOwner(steamService),
         lines: counted.lines,
         kills: counted.kills,
         duration: counted.minutes * 60,
-        win: counted.isWinner,
+        win: won,
     });
 }
 
