@@ -1010,3 +1010,15 @@ palette change and replacement correct. Two identical paints rebuilt
 twice → once. `npx vitest run tests/unit/online-garbage-event-bridge.test.js tests/unit/opponent-watch-hud-performance.test.js tests/unit/online-mp-render-frame-sync.test.js --maxWorkers=2` 1 red → 38 green.
 `taskset -c 0,1 npx vitest run tests/unit/online- tests/unit/opponent- tests/unit/ffa- tests/unit/garbage- tests/unit/*garbage* tests/unit/match-compatibility tests/unit/spectat tests/unit/versus- --maxWorkers=2` 1,055 green. Scoped lint 7 existing errors,
 warnings 6→5 after fixing a new chained assignment. Next revival race.
+
+**03:37** Verified `c12a156`. P1 opponent Out card race and
+uninitialized HUD. `taskset -c 2 node --single-threaded ../scratch/frame-review/death.mjs`
+delivered knockout and a valid revival 100ms apart after a client stall.
+Previously the 500ms timer covered the live board for all 60 subsequent
+renders across 3s. A revival on a new tile threw on missing HUD classes.
+Initialize the HUD before revival. Cancel both animation timers on
+revival, round reset, board rebuild and disposal. Rerun alive with no
+card, fresh tile worked. `npx vitest run tests/unit/online-match-endings.test.js tests/unit/online-game-type.test.js tests/unit/opponent-watch-hud-performance.test.js --maxWorkers=2` 5 red before fix
+after isolating the resize calls in the new DOM fixture. Combined 03:35
+command 1,060 passed including two lives 100ms apart, no lint increase.
+Next palette updates, preview canvases and resize invalidation.

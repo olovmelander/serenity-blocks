@@ -62,6 +62,60 @@ function makeWatcher(ids = ['P2', 'P3']) {
 
 const snapshot = (id, extra = {}) => ({ id, isAlive: true, frags: 0, ...extra });
 
+describe('the delayed opponent Out card', () => {
+    let watcher;
+    let board;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        watcher = makeWatcher(['P2']);
+        delete watcher._getBoardHudNodes;
+        delete watcher._showOpponentDeathAnimation;
+        delete watcher._clearOpponentDeathState;
+        watcher._createOpponentDeathOverlay = vi.fn();
+        board = watcher.playerBoards.get('P2');
+        delete board._hud;
+        board.element.querySelector = () => null;
+        board.frame = { ...board.element };
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('can revive a tile before its first snapshot', () => {
+        watcher.reviveOpponent('P2');
+        expect(board.element.classList.contains('dead')).toBe(false);
+    });
+
+    it('keeps each animation in its own life even when two events arrive together', () => {
+        watcher.knockOutOpponent('P2', 'First');
+        vi.advanceTimersByTime(100);
+        watcher.reviveOpponent('P2');
+        expect(vi.getTimerCount()).toBe(0);
+        watcher.knockOutOpponent('P2', 'Second');
+        vi.advanceTimersByTime(450);
+        expect(watcher._createOpponentDeathOverlay).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(100);
+        expect(watcher._createOpponentDeathOverlay).toHaveBeenCalledExactlyOnceWith(board.frame, 'Second');
+        expect(board.frame.classList.contains('death-shake')).toBe(true);
+        vi.advanceTimersByTime(100);
+        expect(board.frame.classList.contains('death-shake')).toBe(false);
+    });
+
+    it.each(['clearOpponentEffectStates', 'updateDisplay', 'destroy'])('cancels timers on %s', (reset) => {
+        watcher.container = { innerHTML: '' };
+        watcher._applyGridLayout = vi.fn();
+        watcher._handleResize = vi.fn();
+        watcher.watchedPlayers = [];
+        watcher.knockOutOpponent('P2', 'First');
+        watcher[reset]();
+        expect(vi.getTimerCount()).toBe(0);
+        vi.advanceTimersByTime(3000);
+        expect(watcher._createOpponentDeathOverlay).not.toHaveBeenCalled();
+    });
+});
+
 describe('opponent field: a knock-out', () => {
     it('shows the moment it is announced, once, naming who did it', () => {
         const watcher = makeWatcher();

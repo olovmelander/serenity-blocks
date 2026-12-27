@@ -110,6 +110,14 @@ export function waitingTileWords(freeForAll) {
         : { title: 'Next round', note: 'Joined mid-match' };
 }
 
+function cancelDeathAnimation(board) {
+    if (board.shakeTimer != null) clearTimeout(board.shakeTimer);
+    if (board.outCardTimer != null) clearTimeout(board.outCardTimer);
+    board.shakeTimer = null;
+    board.outCardTimer = null;
+    board.deathAnimationActive = false;
+}
+
 /**
  * OpponentWatchManager - the opponents' field in online versus: every opponent as a small
  * station (a plate with the name and frags, the next piece, the well with its garbage
@@ -706,6 +714,7 @@ export class OpponentWatchManager {
         this._knockedOut?.delete(id);
         const board = this.playerBoards.get(id);
         if (!board) return;
+        this._getBoardHudNodes(board); // the respawn can beat the first snapshot
         if (board.isWaiting) {
             board.isWaiting = false;
             this._setBoardClass(board, 'waiting', false);
@@ -742,6 +751,9 @@ export class OpponentWatchManager {
 
     clearOpponentEffectStates() {
         this._knockedOut?.clear();
+        this.playerBoards.forEach((board, id) => {
+            if (board.isEliminated) this.reviveOpponent(id);
+        });
         this._boardEffects.forEach((fx) => {
             fx.clearDeaths?.();
             fx.clearAll?.();
@@ -1440,6 +1452,7 @@ export class OpponentWatchManager {
 
         // Clear container
         this.container.innerHTML = '';
+        this.playerBoards.forEach(cancelDeathAnimation);
         this.playerBoards.clear();
 
         // Create mini-board for each watched player
@@ -1931,13 +1944,19 @@ export class OpponentWatchManager {
             return;
         }
 
+        cancelDeathAnimation(board);
         board.deathAnimationActive = true;
         container.classList.add('death-shake', 'is-struck');
-        setTimeout(() => container.classList.remove('death-shake', 'is-struck'), 650);
+        board.shakeTimer = setTimeout(() => {
+            board.shakeTimer = null;
+            container.classList.remove('death-shake', 'is-struck');
+        }, 650);
 
-        setTimeout(() => {
-            this._createOpponentDeathOverlay(container, killerName);
+        board.outCardTimer = setTimeout(() => {
+            board.outCardTimer = null;
             board.deathAnimationActive = false;
+            if (!board.isEliminated || this.playerBoards.get(board.playerKey) !== board) return;
+            this._createOpponentDeathOverlay(container, killerName);
         }, 500);
     }
 
@@ -2002,7 +2021,8 @@ export class OpponentWatchManager {
     }
 
     _clearOpponentDeathState(board) {
-        const container = board?.frame || board?.element;
+        cancelDeathAnimation(board);
+        const container = board.frame || board.element;
         if (!container) return;
         if (board?.playerKey) {
             this.setOpponentDeadState(board.playerKey, false);
@@ -2014,7 +2034,6 @@ export class OpponentWatchManager {
         }
 
         container.classList.remove('death-shake', 'is-struck');
-        board.deathAnimationActive = false;
     }
 
     /**
@@ -2391,6 +2410,7 @@ export class OpponentWatchManager {
         this._boardEffects.forEach((fx) => { try { fx.destroy(); } catch (e) { /* noop */ } });
         this._boardEffects.clear();
         this._knockedOut?.clear();
+        this.playerBoards.forEach(cancelDeathAnimation);
         this.playerBoards.clear();
         this.watchedPlayers = [];
         this.allPlayers = [];
