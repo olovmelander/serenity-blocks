@@ -83,6 +83,43 @@ afterEach(() => {
 });
 
 describe('cosmic cursor tracking and effect ownership', () => {
+    it.each([2.5, 5, 20, 100])('ages a click by elapsed time at %d ms per frame', (step) => {
+        const h = harness();
+        h.move(75, 120);
+        h.cursor.animate(h.advance(16));
+        const event = {
+            clientX: 120, clientY: 210, pointerType: 'mouse', target: target(),
+        };
+        h.cursor.onPointerDown(event);
+        h.cursor.onPointerUp(event);
+        const particle = h.cursor.burstParticles[0];
+        const { x, vx, decay } = particle;
+        for (let t = 0; t < 100; t += step) h.cursor.animate(h.advance(step));
+        expect(particle.life).toBeCloseTo(1 - decay * (100 / 16.667), 5);
+        expect(particle.x).toBeCloseTo(x + vx * (100 / 16.667), 5);
+        expect(h.cursor.trailPoints).toHaveLength(1);
+        h.cursor.animate(h.advance(1250));
+        expect(h.cursor.burstParticles).toHaveLength(0);
+        expect(h.cursor.trailPoints).toHaveLength(0);
+        expect(h.cursor.animationFrame).toBeNull();
+    });
+
+    it('never restores stale particles after a blocked frame or charges a new click for the gap', () => {
+        const h = harness();
+        const click = {
+            clientX: 225, clientY: 355, pointerType: 'mouse', target: target(),
+        };
+        h.cursor.onPointerDown(click);
+        h.cursor.onPointerUp(click);
+        h.advance(3000);
+        h.cursor.onPointerDown(click);
+        h.cursor.onPointerUp(click);
+        h.cursor.animate(h.advance(5));
+        expect(h.cursor.burstParticles).toHaveLength(8);
+        const current = h.cursor.burstParticles[0];
+        expect(current.life).toBeCloseTo(1 - current.decay * (5 / 16.667), 5);
+    });
+
     it('sleeps until the first pointer event and after the inactivity fade', () => {
         const h = harness();
         h.cursor.syncPresentation();
