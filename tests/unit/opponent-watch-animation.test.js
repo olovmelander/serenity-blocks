@@ -230,6 +230,60 @@ describe('opponent watcher animation quality', () => {
         expect(fx.triggerPerfectClear).toHaveBeenCalledWith(0, '#ffffff', 200);
     });
 
+    it('repaints each consecutive O lock once even if the new O has the same position', () => {
+        const watcher = makeWatcher();
+        const grid = makeGrid();
+        const board = { ctx: {} };
+        const piece = {
+            type: 'O', x: 4, y: 2, rotation: 0,
+        };
+        const player = { id: 'P2', grid, currentPiece: piece };
+        const pulse = vi.fn();
+        Object.assign(watcher, {
+            allPlayers: [player],
+            watchedPlayers: ['P2'],
+            playerBoards: new Map([['P2', board]]),
+            _opponentDirtyCheck: true,
+            _renderSigs: new Map(),
+            _renderMiniBoard: vi.fn(),
+        });
+        watcher._boardEffects.set('P2', { triggerPieceLockPulse: pulse });
+        const draw = () => {
+            watcher._maybeTriggerSettledBoardPulse('P2', board, player);
+            watcher._animate();
+        };
+        draw();
+        // Seed 1630 starts OOOOOO. All four cells used to cancel in the XOR.
+        for (let lock = 1; lock <= 5; lock++) {
+            for (const y of [24 - lock * 2, 25 - lock * 2]) {
+                grid[y][4] = { type: 'O', id: lock };
+                grid[y][5] = { type: 'O', id: lock };
+            }
+            draw();
+            draw();
+            expect(watcher._renderMiniBoard).toHaveBeenCalledTimes(lock + 1);
+            expect(pulse).toHaveBeenCalledTimes(lock);
+        }
+    });
+
+    it('invalidates the board on changes in colour, piece grouping and cell type', () => {
+        const watcher = makeWatcher();
+        const grid = makeGrid();
+        const cell = { type: 'GARBAGE', color: '#ff1744', id: 'a' };
+        grid[23][2] = cell;
+        grid[23][3] = { ...cell };
+        const hash = () => watcher._computeBoardHash(grid);
+        const distinct = new Set([hash()]);
+        cell.color = '#2979ff';
+        distinct.add(hash());
+        cell.id = 'b';
+        distinct.add(hash());
+        cell.type = 'CLEAN_GARBAGE';
+        distinct.add(hash());
+        expect(distinct.size).toBe(4);
+        expect(hash()).toBe(watcher._computeBoardHash(structuredClone(grid)));
+    });
+
     it('pulses in player color when a streamed opponent grid settles (lock-sized delta)', () => {
         const watcher = makeWatcher();
         const fx = { triggerPieceLockPulse: vi.fn() };

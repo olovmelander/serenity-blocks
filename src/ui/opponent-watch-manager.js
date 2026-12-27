@@ -56,6 +56,14 @@ function visibleGrid(grid, blind) {
         : row));
 }
 
+// Mix without building a string for each occupied cell at display refresh rate.
+function mixCellValue(hash, value) {
+    if (typeof value !== 'string') return Math.imul(hash ^ (value || 0), 16777619);
+    let next = Math.imul(hash ^ value.length, 16777619);
+    for (let i = 0; i < value.length; i++) next = Math.imul(next ^ value.charCodeAt(i), 16777619);
+    return next;
+}
+
 /**
  * A signature of a grid's hidden cells, for the repaint check.
  * @param {Array<Array<any>>} grid
@@ -223,7 +231,17 @@ export class OpponentWatchManager {
             if (!gridRow) continue;
             for (let col = 0; col < 10; col++) {
                 const cell = gridRow[col];
-                if (cell) hash ^= (row << 16) | (col << 8) | (typeof cell === 'number' ? cell : 1);
+                if (!cell) continue;
+                // Plain XOR cancels a whole O piece. Mix positions in order and
+                // include what changes a component's appearance even at rest.
+                hash = Math.imul(hash ^ (row * 10 + col), 16777619);
+                if (typeof cell === 'object') {
+                    hash = mixCellValue(hash, cell.type ?? cell.shapeKey);
+                    hash = mixCellValue(hash, cell.color);
+                    hash = mixCellValue(hash, cell.id ?? cell.pieceId);
+                } else {
+                    hash = mixCellValue(hash, cell);
+                }
             }
         }
         return hash;

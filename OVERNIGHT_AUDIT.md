@@ -360,3 +360,16 @@ cascades, unsent inputs and the full attack credit history remain risk areas.
   passed on the rematch checkpoint. 14 dropped, 5 reordered, 3 host validation
   drops (logs name stale match nonces for resync ACK and ping), 0 decoding or
   console errors. Next fix consecutive O locks not redrawing the opponent board.
+
+**01:27** Verified `22284fe` (migration WIP resolved). **P1, opponent freeze,
+fixed and verified.** In OpponentWatchManager the cell XOR cancelled a whole
+O piece and ignored colour, type and group changes. Mix each in order, keep
+the whole-cell interpolation and dirty check. Both new failing tests now pass.
+`npm test -- --maxWorkers=2 tests/unit/opponent- tests/unit/online-opponent tests/unit/online-match-stage-sessions tests/unit/ffa-opponent tests/unit/online-spectat` passed 60 tests, no new lint issues.
+`cd ../scratch/browser-pair && HASH=1 ./run.sh 5174 h1` then
+`HASH=1 ./run.sh 5173 consecutive-new`. Same Chromium conditions as 01:18.
+Seed 1630 starts with six O pieces. The last visible opponent canvas draw after
+each watcher animation disagreed with the desired grid for 38, 43 and 42 frames
+(734, 732 and 750 ms) in the baseline. Zero missed paints or errors in the new
+five-lock run. Disabling dirty checking also removed misses on baseline, as a
+control only. Next verify the extra loop on spectator pages and natural wins.
