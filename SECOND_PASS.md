@@ -2568,3 +2568,47 @@ No code edits after 32c683b. No pending index or untracked work on recovery.
   without errors, 10,000 restart check passed on latest code. The optional
   lint ceiling change was interrupted before it ran. No limits changed.
   Next save report, reconcile final results, verify bundle and handoff.
+
+**21:59 CET · Final verification.** Verified a82719d, 40d9a7a and
+81f64e4. Report in SECOND_PASS_REPORT.md. Latest game and tests
+32c683b1a10e83094909aaad11f36d5962342b19. Local branch
+codex/serenity-overnight-2026-12-27. No unsaved changes before this
+entry. Git history and the offline handoff identify the closing commit.
+
+- Compared both cumulative diffs, 163 files since 9950a30, 335 since
+  07adf67. Reviewed individual staged patches, removed assertions and
+  replacements, source boundaries and compatibility, checked whitespace,
+  tracked IP scan, hashes and recovery. Main stays at 07adf67. No Git
+  failures, remaining WIP, pushes, deployments or new rule exceptions.
+- On 32c683b the final 160-file multiplayer command in the report passed
+  2,508/2,508 in 168.25 s. Confirmed the real process result at 21:57:53.
+  raceClosingZ 17/17 offsets, 20/20 partitions, 84/84 migrations and
+  17/17 regressions. Confirmed 5,135 files against Git plus suite2I
+  manifest, zero differences. No full-game pass on this final revision.
+- Final production build 2m14, boot closure, artifact, IP, typecheck,
+  architecture, boundaries, CI lint and budget self-test passed. No
+  measured Odyssey baseline. Winner scope zero errors, 13 warnings.
+  Whole source 286 errors, 2,796 warnings. Left the 304 ceiling intact
+  after the interrupted diagnostic comparison. Standard release gate 11
+  passed. Strict release gate failed for AppID and privacy contact.
+- For bc7b262 ran the missing eighth link seed 7883 in completedLink
+  and used seven complete runs on that same frozen revision. In 144
+  games all 720 agreed, 1,657/1,664 repairs complete by cutoff. Active
+  frozen ms 1,166,608→818,304, 61→49 games ≥1s, 215 predicted grid
+  and 108 acknowledgment differences at cutoff. No live Steam.
+- closeClockZ, final six games in 151.16 s. WATCH=1 TRACE_REJECTS=1
+  TRANSFER=1 CLOCK_STATS=1 CLOCK_JUMP_MS=3600000 MEMORY=1 COLLECT=1
+  MATCHES=6 STATION_DEADLINE_MS=348000 STATION_TO=363 CPUS=1,4
+  bash game-browser/run.sh ../current station closeClockZ 5195 netImpair=badwifi.
+  All 14 views, six standings checks and 28 remote draws including
+  watcher. 33 old nonce or sequence rejections accounted for, no page
+  errors. Listeners 735/721/696 stable. Software rendering only.
+- Fresh extraction of Serenity-Blocks-Second-Pass-2026-12-27.zip on the
+  final code repeated 48 mixed-version games, 192/192 agreement, 64
+  overtake and 12 clock-stream checks, 120/120 receipts, 3,840 mapping
+  checks, 8,000 device steps and 10,000 puzzle restarts. CHANGES.md
+  maps 132 implementation checkpoints. See report for commands.
+- Outstanding first step after this window is a complete uninterrupted
+  game suite, then real Steam, release identity and hardware validation.
+  Keep both fixed deadlines. Use git log -1 --oneline, git status --short,
+  git diff and git diff --cached on recovery. No tests left running.
