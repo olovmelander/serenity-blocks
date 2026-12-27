@@ -153,6 +153,29 @@ describe('consumeAttackRequestToken', () => {
 });
 
 describe('handleFfaAttackRequest', () => {
+    it.each([
+        ['same lock', () => {}, 1],
+        ['new lock', (player) => { player.gameState.comboState = {}; }, 0],
+        ['respawn', (player) => { player._respawnSeq = 2; }, 0],
+        ['disconnect', (player) => { player.isDisconnected = true; }, 0],
+        ['migration', (_, game) => { game.isHost = false; }, 0],
+        ['results', (_, game) => { game.gamePhase = 'finished'; }, 0],
+        ['next round', (_, game) => { game.roundGeneration += 1; }, 0],
+    ])('binds a predicted single to the active cascade (%s)', (_, change, sent) => {
+        const game = makeHost();
+        const player = game.players.get('PEER');
+        Object.assign(player.gameState, {
+            piecesPlaced: 5, isProcessingPhysics: true, comboState: { lockFootprint: [{ x: 3, y: 20 }] },
+        });
+        const single = request({ depth: 1, complexity: 1, holeMask: [[3]] }, { placement: 5 });
+        expect(handleFfaAttackRequest(game, single)).toBe(true);
+        expect(handleFfaAttackRequest(game, single)).toBe(false);
+        expect(game.attackRouter.routeAttack).not.toHaveBeenCalled();
+        change(player, game);
+        noteCopyClear(game, 'PEER', physicsSummary());
+        expect(game.attackRouter.routeAttack).toHaveBeenCalledTimes(sent);
+    });
+
     it('confirms only the captured, still pending clears once, preserving holes and newer locks', () => {
         const game = makeHost();
         const player = game.players.get('PEER');

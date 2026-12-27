@@ -39,6 +39,39 @@ function dropSequence(games, columns, interval) {
 }
 
 describe('online attack parity with independent production loops', () => {
+    it.each([false, true])('credits the second cascade wave when an early report misses it (%s)', async (missed) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1630);
+        const seat = host.players.get('P1');
+        await dropSequence([peer], [8, 8, 6, 2, 0, 8, 5, 1, 6, 4, 4], 400);
+        expect(seat.gameState.lines).toBe(0);
+        const send = peer.network.sendP2PMessage.bind(peer.network);
+        vi.spyOn(peer.network, 'sendP2PMessage').mockImplementation((to, type, data, ...rest) => {
+            if (missed && type === MessageTypes.GAME_ATTACK_REQUEST) {
+                // Reproduce a peer that saw only the first line. Repeat
+                // its report while the host is still running the cascade.
+                const single = { ...data, cascadeSummary: { depth: 1, complexity: 1, holeMask: [[0]] } };
+                send(to, type, single, ...rest);
+                return send(to, type, single, ...rest);
+            }
+            return send(to, type, data, ...rest);
+        });
+        dropAtColumn(peer, 0);
+        await vi.advanceTimersByTimeAsync(660);
+        wire.drain();
+        expect(seat.gameState).toMatchObject({ piecesPlaced: 12, lines: 1, isProcessingPhysics: true });
+        expect(seat.attacksSent).toBe(missed ? 0 : 1);
+        await advance(672);
+        expect(seat.gameState).toMatchObject({ piecesPlaced: 13, lines: 2, isProcessingPhysics: false });
+        expect(seat.attacksSent).toBe(1);
+        // Column zero is the high bit of the ten-column mask.
+        expect(host.getLocalPlayer().garbageQueue.entries.map((row) => row.holeMask)).toEqual([512]);
+        expect(host._attackLedgers.get('P1')).toMatchObject({ cleared: 2, claimed: 2 });
+        expect(seat._lastReportedClear.placement).toBe(12);
+        expect(wire.count(MessageTypes.GAME_GARBAGE_SENT)).toBe(1);
+    });
+
     it.each([
         ['before the host starts the lock', 0, false],
         ['during the real clear', 0, true],

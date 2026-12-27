@@ -35,6 +35,9 @@ export const ATTACK_LINES_AHEAD = 8;
 export const ATTACK_REQUEST_TICKS_PER_TOKEN = 4;
 
 const MAX_COLOR_LENGTH = 32;
+// Each lock owns a new combo object. An ordinary single sends no rows,
+// so it can wait for the host's remaining waves at no cost to delivery.
+const earlySingles = new WeakMap();
 /** CSS colour characters only — no quotes, semicolons, braces or angle brackets. */
 const SAFE_COLOR = /^[#a-zA-Z0-9(),.%\s-]+$/;
 
@@ -204,10 +207,24 @@ function attackLedger(game, steamId) {
 export function noteCopyClear(game, steamId, summary) {
     const lines = Number(summary?.totalLines ?? summary?.depth) || 0;
     if (lines <= 0) return;
-    attackLedger(game, steamId).cleared += lines;
+    const ledger = attackLedger(game, steamId);
+    ledger.cleared += lines;
     const player = game.players?.get(steamId);
     const placement = player?.gameState?.piecesPlaced;
     if (!placement || placement <= reportedPlacement(player, game.roundGeneration)) return;
+
+    const combo = player.gameState.comboState;
+    const single = earlySingles.get(combo);
+    if (single && single.placement === placement && single.round === game.roundGeneration
+        && single.life === player._respawnSeq && game.isHost && !game._disposed && game.gamePhase === 'playing'
+        && player.isAlive && !player.awaitingSpawn && !player.isDisconnected) {
+        earlySingles.delete(combo);
+        markReported(player, game.roundGeneration, placement);
+        // The report has already been charged for the first line.
+        ledger.claimed += lines - 1;
+        if (lines > 1 || summary.sendForPerfectClear) game.attackRouter.routeAttack(steamId, summary);
+        return;
+    }
 
     // Reliable reports can arrive after this board has spawned. Retain the
     // host's own result through that gap, bounded even if a peer disappears.
@@ -374,15 +391,14 @@ export function handleFfaAttackRequest(game, msg) {
     });
     if ('reason' in sanitized) return reject(sanitized.reason);
     const placement = Number.isSafeInteger(data.placement) && data.placement > 0 ? data.placement : null;
-    if (placement && reportedPlacement(attacker, game.roundGeneration) >= placement) {
-        return reject('duplicate_clear');
-    }
+    const board = attacker.gameState;
+    const combo = board?.comboState;
+    if (placement && (reportedPlacement(attacker, game.roundGeneration) >= placement
+        || earlySingles.get(combo)?.placement === placement)) return reject('duplicate_clear');
     // A move may have missed gravity lock on the host. A later spawn
     // proves that lock finished. When a batch and its report drain in
     // one turn we can also be between physics and the spawn microtask.
     // Both physics paths retire the footprint when finalizing the depth.
-    const board = attacker.gameState;
-    const combo = board?.comboState;
     const finishedEmpty = placement === board?.piecesPlaced && board?.isProcessingPhysics
         && !board.currentPiece && combo?.sourcePiece && combo.depth === 0 && combo.lockFootprint?.length === 0;
     if (placement && (placement < board?.piecesPlaced || finishedEmpty)
@@ -400,6 +416,11 @@ export function handleFfaAttackRequest(game, msg) {
         attackerSteamId,
         cascadeSummary: sanitized.summary,
     });
+    if (placement && placement === board?.piecesPlaced && board.isProcessingPhysics && !board.currentPiece
+        && combo?.lockFootprint?.length && sanitized.summary.depth === 1 && !sanitized.summary.sendForPerfectClear) {
+        earlySingles.set(combo, { placement, round: game.roundGeneration, life: attacker._respawnSeq });
+        return true;
+    }
     if (placement) markReported(attacker, game.roundGeneration, placement);
     // Legacy reports cannot be matched to a particular pending lock.
     else attackLedger(game, attackerSteamId).unstamped = true;
