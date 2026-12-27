@@ -1,5 +1,6 @@
 import {
-    CLOUD_KEYBIND_KEYS, CLOUD_SETTINGS_KEYS, confirmedPreferenceEdits, validPreferenceReceipts, withPreferenceReceipt,
+    CLOUD_KEYBIND_KEYS, CLOUD_SETTINGS_KEYS, confirmedPreferenceEdits, isPreferenceId,
+    validPreferenceReceipts, withPreferenceReceipt,
 } from '../cloud-preferences.js';
 import steamService from './steam-service.js';
 import { legacyAwards, supportedRecordMetadata, validRun } from '../progression/record-book.js';
@@ -70,6 +71,7 @@ const safeParse = (raw) => {
 
 const isRecord = (value) => value && typeof value === 'object' && !Array.isArray(value);
 const validPendingEntry = (entry) => isRecord(entry)
+    && (entry.preferenceId === undefined || isPreferenceId(entry.preferenceId))
     && (entry.edits === undefined
         || (Array.isArray(entry.edits) && entry.edits.every((key) => typeof key === 'string')));
 const validPreferences = (fileName, doc) => {
@@ -183,6 +185,7 @@ export class SteamCloudSyncManager {
         // Older versions recorded only the layout name in the upload list.
         // A newer action edit cannot narrow that claim before its first ACK.
         this.legacyBindingLayouts = new Set();
+        this.legacyPreferences = new Map();
         // The cloud manifest this session last read, and the whole documents whose cloud
         // copy it has reconciled with. Null until the first read: no manifest goes up.
         this.cloudManifestSeen = null;
@@ -741,16 +744,25 @@ export class SteamCloudSyncManager {
     _retirePublishedEdits(fileName, receipts) {
         const edits = this.localEdits.get(fileName);
         if (!edits || !receipts) return true;
+        // A whole-layout upload and a subsequent remap can share a key.
+        // Only the profile's own receipt may retire that later remap.
+        const legacy = this.legacyPreferences.get(fileName);
+        const published = confirmedPreferenceEdits(receipts, legacy)?.keys || [];
         const fields = preferenceFields(fileName).filter((key) => (
-            edits.has(key) && !this.legacyBindingLayouts.has(key)
+            edits.has(key) && (!this.legacyBindingLayouts.has(key) || published.includes(key))
         ));
         const batch = this.settingsManager.savedPreferenceEdits?.(fields);
         const confirmed = confirmedPreferenceEdits(receipts, batch);
-        if (!confirmed) return true;
-        const { keys, partial } = confirmed;
-        if (!this.settingsManager.acknowledgePreferenceEdits(keys, partial)) return false;
+        if (!confirmed && !published.length) return true;
+        const { keys, partial } = confirmed || { keys: [], partial: new Map() };
+        if (confirmed && !this.settingsManager.acknowledgePreferenceEdits(keys, partial)) return false;
+        for (const key of published) {
+            this.legacyBindingLayouts.delete(key);
+            delete legacy.edits[key];
+        }
+        if (legacy && !Object.keys(legacy.edits).length) this.legacyPreferences.delete(fileName);
         const pending = new Set(this.settingsManager.takeStartupEdits());
-        for (const key of [...keys, ...partial.keys()]) {
+        for (const key of [...published, ...keys, ...partial.keys()]) {
             if (pending.has(key)) continue;
             edits.delete(key);
             this.localEditRevisions.get(fileName)?.delete(key);
@@ -842,6 +854,7 @@ export class SteamCloudSyncManager {
     _forgetLocalEdits(fileName, sentEdits) {
         const edits = this.localEdits.get(fileName);
         if (!edits) return;
+        this.legacyPreferences.delete(fileName);
         const revisions = this.localEditRevisions.get(fileName);
         const acknowledged = [];
         const partial = new Map();
@@ -1531,7 +1544,8 @@ export class SteamCloudSyncManager {
         if (forUpload && WHOLE_DOCUMENTS.has(fileName)) {
             const previous = safeParse(this.preferenceCopies.get(fileName));
             const batch = this.settingsManager.savedPreferenceEdits?.(preferenceFields(fileName));
-            const receipts = withPreferenceReceipt(previous?.preferenceReceipts, batch);
+            const history = withPreferenceReceipt(previous?.preferenceReceipts, this.legacyPreferences.get(fileName));
+            const receipts = withPreferenceReceipt(history, batch);
             if (receipts) payload.preferenceReceipts = receipts;
         }
         if (fileName !== CLOUD_FILES.UNLOCKS && includeUpdatedAt
@@ -1747,9 +1761,32 @@ export class SteamCloudSyncManager {
         }
     }
 
+    // Older builds stored pending keys in the upload list alone. Give each
+    // such batch a durable identity before sending it for the first time.
+    // A restart after a lost response must distinguish it from a new edit.
+    _upgradePreferenceList(stored) {
+        if (!this.settingsManager?.newPreferenceId) return;
+        const batches = new Map();
+        let changed = false;
+        for (const file of WHOLE_DOCUMENTS) {
+            const entry = stored.files[file];
+            const keys = entry?.edits?.filter((key) => preferenceFields(file).includes(key));
+            if (!keys?.length) continue;
+            if (!entry.preferenceId) {
+                entry.preferenceId = this.settingsManager.newPreferenceId();
+                changed = true;
+            }
+            const writer = entry.preferenceId;
+            const edits = Object.fromEntries(keys.map((key) => [key, writer]));
+            batches.set(file, { writer, edits });
+        }
+        if (changed) localStorage.setItem(STEAM_STORAGE_KEYS.CLOUD_PENDING, JSON.stringify(stored));
+        this.legacyPreferences = batches;
+    }
+
     _loadPending() {
         if (this.pendingLoaded) return true;
-        const warning = 'Steam Cloud settings pending. Saved changes could not be read.';
+        const warning = 'Steam Cloud settings pending. Saved changes could not be loaded.';
         try {
             const raw = localStorage.getItem(STEAM_STORAGE_KEYS.CLOUD_PENDING);
             const stored = raw == null ? { files: {} } : safeParse(raw);
@@ -1761,11 +1798,12 @@ export class SteamCloudSyncManager {
             }
             const bindings = stored.files[CLOUD_FILES.KEYBINDS];
             if (bindings?.edits?.some((key) => key.endsWith('Bindings'))) {
-                this.legacyBindingEntry = JSON.stringify(bindings);
-                if (localStorage.getItem(LEGACY_BINDINGS_RECEIPT) === this.legacyBindingEntry) {
+                if (localStorage.getItem(LEGACY_BINDINGS_RECEIPT) === JSON.stringify(bindings)) {
                     bindings.edits = bindings.edits.filter((key) => !key.endsWith('Bindings'));
                 }
             }
+            this._upgradePreferenceList(stored);
+            if (bindings) this.legacyBindingEntry = JSON.stringify(bindings);
             const known = new Set(Object.values(CLOUD_FILES));
             Object.entries(stored.files).forEach(([fileName, entry]) => {
                 if (!known.has(fileName) || fileName === CLOUD_FILES.MANIFEST) return;
@@ -1810,6 +1848,8 @@ export class SteamCloudSyncManager {
             const edits = [...(this.localEdits.get(fileName) || [])]
                 .filter((key) => !profile.has(key) || this.legacyBindingLayouts.has(key));
             files[fileName] = { queuedAt: entry.queuedAt, edits };
+            const legacy = this.legacyPreferences.get(fileName);
+            if (legacy && edits.length) files[fileName].preferenceId = legacy.writer;
         });
         try {
             localStorage.setItem(STEAM_STORAGE_KEYS.CLOUD_PENDING, JSON.stringify({ version: 1, files }));

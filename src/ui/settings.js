@@ -534,6 +534,12 @@ export class SettingsManager {
         return new Map(slots.map((action) => [action, this.preferenceRevisions.get(`${key}.${action}`)]));
     }
 
+    // Legacy Cloud upload lists and current profile saves need independent
+    // identities, even if a player chooses the very same value again.
+    newPreferenceId() {
+        return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+    }
+
     savedPreferenceEdits(fields) {
         const edits = pendingRevisions(this.pendingPreferences, this.preferenceRevisions, fields);
         if (!this.preferenceWriter || !Object.keys(edits).length) return null;
@@ -784,10 +790,8 @@ export class SettingsManager {
             if (!this.ensureStorageReady()) return false;
             const baseline = this.recoveryBaseline || this.lastSavedSettings;
             const dirtyKeys = Object.keys(this.getChanges(baseline, this.settings));
-            // A receipt for an older upload must never acknowledge a later
-            // edit, even if the user chose the very same value again.
             const revision = emitEvent && dirtyKeys.some(sharedPreference)
-                ? globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}` : this.preferenceWriteId;
+                ? this.newPreferenceId() : this.preferenceWriteId;
             const revisions = new Map(this.preferenceRevisions);
             const pending = emitEvent
                 ? this._withPreferenceEdits(dirtyKeys, baseline, revisions, revision) : this.pendingPreferences;

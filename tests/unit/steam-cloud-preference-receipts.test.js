@@ -4,6 +4,7 @@ import {
 import { SettingsManager } from '../../src/ui/settings.js';
 import { validPreferenceReceipts, withPreferenceReceipt } from '../../src/core/cloud-preferences.js';
 import { SteamCloudSyncManager } from '../../src/core/steam/steam-cloud-sync.js';
+import { STEAM_STORAGE_KEYS } from '../../src/core/steam/steam-config.js';
 
 const steam = vi.hoisted(() => ({
     getCapabilities: () => ({ cloud: true }),
@@ -21,10 +22,10 @@ const newer = { musicVolume: 0.8, keyBindings: { moveRight: 'u' } };
 const remote = new Map();
 const devices = new Set();
 
-function open(disk) {
+function open(disk, write = (key, value) => disk.set(key, value)) {
     vi.stubGlobal('localStorage', {
         getItem: (key) => disk.get(key) ?? null,
-        setItem: vi.fn((key, value) => disk.set(key, value)),
+        setItem: vi.fn(write),
     });
     const settings = new SettingsManager();
     settings.load();
@@ -74,6 +75,87 @@ afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+});
+
+describe('old uploads without profile revisions', () => {
+    function legacyDisk() {
+        const disk = new Map();
+        const old = open(disk);
+        old.settings.update(local);
+        old.settings.save({ emitEvent: false });
+        old.close();
+        disk.set(STEAM_STORAGE_KEYS.CLOUD_PENDING, JSON.stringify({
+            version: 1,
+            files: {
+                [SETTINGS]: { queuedAt: 123, edits: ['musicVolume'] },
+                [BINDINGS]: { queuedAt: 123, edits: ['keyBindings'] },
+            },
+        }));
+        return disk;
+    }
+
+    it('keeps an unreadable or read-only upgrade pending until storage recovers', async () => {
+        const disk = legacyDisk();
+        const key = STEAM_STORAGE_KEYS.CLOUD_PENDING;
+        const before = disk.get(key);
+        const device = open(disk, (name, value) => {
+            if (name === key) throw new Error('read only');
+            disk.set(name, value);
+        });
+        await device.sync();
+        expect(steam.cloudWrite).not.toHaveBeenCalled();
+        expect(disk.get(key)).toBe(before);
+        expect(device.cloud.cloudIssue).toMatch(/pending/);
+        localStorage.setItem.mockImplementation((name, value) => disk.set(name, value));
+        await device.sync();
+        expect(JSON.parse(remote.get(SETTINGS)).settings.musicVolume).toBe(0.2);
+        expect(JSON.parse(remote.get(BINDINGS)).keyBindings.moveRight).toBe('l');
+        expect(JSON.parse(disk.get(key)).files).toEqual({});
+        expect(device.cloud.cloudIssue).toBeNull();
+    });
+
+    it.each(['locked', 'lost response', 'offline', 'new edit'])('upgrades old upload lists when %s', async (mode) => {
+        const disk = legacyDisk();
+        const first = open(disk);
+        if (mode === 'locked') {
+            localStorage.setItem.mockImplementation(() => { throw new Error('device full'); });
+        } else {
+            steam.cloudWrite.mockImplementation((file, json) => {
+                if (mode !== 'offline') publish(file, json);
+                return { supported: true, success: false };
+            });
+        }
+        await first.sync();
+        await first.cloud.flushPendingUploads();
+        first.close();
+        if (mode !== 'offline') {
+            expect(JSON.parse(remote.get(SETTINGS)).settings.musicVolume).toBe(0.2);
+            expect(JSON.parse(remote.get(BINDINGS)).keyBindings.moveRight).toBe('l');
+        }
+        steam.cloudWrite.mockImplementation(publish);
+        const second = open(new Map());
+        await second.sync();
+        second.save(newer);
+        await second.cloud.flushPendingUploads();
+        second.close();
+
+        const back = open(disk);
+        back.save({ dasDelay: 177, keyBindings: { moveLeft: 'j' } });
+        if (mode === 'new edit') {
+            back.save({ musicVolume: 0.3, keyBindings: { moveRight: 'z' } });
+            back.save(local);
+        }
+        await back.sync();
+        await back.cloud.flushPendingUploads();
+        const choice = mode === 'new edit' || mode === 'offline' ? local : newer;
+        const expected = { ...choice, dasDelay: 177, keyBindings: { ...choice.keyBindings, moveLeft: 'j' } };
+        expect(back.settings.get()).toMatchObject(expected);
+        expect(back.settings.takeStartupEdits()).toEqual([]);
+        expect(JSON.parse(remote.get(SETTINGS)).settings).toMatchObject({
+            musicVolume: choice.musicVolume, dasDelay: 177,
+        });
+        expect(JSON.parse(remote.get(BINDINGS)).keyBindings).toMatchObject(expected.keyBindings);
+    });
 });
 
 describe('lost local confirmation after a preference upload', () => {
