@@ -48,3 +48,58 @@ export function sharedPreference(key) {
 export function isPreferenceId(value) {
     return typeof value === 'string' && /^[a-zA-Z0-9.-]{1,64}$/.test(value);
 }
+
+// Each Cloud document can outlive a locked local profile and its fallback
+// acknowledgment. Retain one receipt per recent profile, so many uploads
+// from a second device cannot displace the first device's receipt.
+const MAX_WRITERS = 16;
+const MAX_EDITS = 128; // all keyboard and pad actions fit in a single batch
+
+function validPath(path, fields) {
+    if (path.length > 96) return false;
+    const [key, action, extra] = path.split('.');
+    return fields.includes(key) && extra === undefined
+        && (action === undefined || (key.endsWith('Bindings') && /^[a-zA-Z][a-zA-Z0-9]{0,47}$/.test(action)));
+}
+
+export function validPreferenceReceipts(receipts, fields) {
+    if (receipts === undefined) return true;
+    if (receipts?.version !== 1 || Object.keys(receipts).length !== 2
+        || !Array.isArray(receipts.writers) || receipts.writers.length > MAX_WRITERS) {
+        return false;
+    }
+    const seen = new Set();
+    return receipts.writers.every((entry) => {
+        if (!isPreferenceId(entry?.writer) || Object.keys(entry).length !== 2 || seen.has(entry.writer)) return false;
+        seen.add(entry.writer);
+        const { edits } = entry;
+        if (!edits || typeof edits !== 'object' || Array.isArray(edits)) return false;
+        const paths = Object.keys(edits);
+        return paths.length > 0 && paths.length <= MAX_EDITS
+            && paths.every((path) => validPath(path, fields) && isPreferenceId(edits[path]));
+    });
+}
+
+export function withPreferenceReceipt(previous, batch) {
+    if (!batch) return previous;
+    const other = (previous?.writers || []).filter(({ writer }) => writer !== batch.writer);
+    return { version: 1, writers: [batch, ...other].slice(0, MAX_WRITERS) };
+}
+
+export function confirmedPreferenceEdits(receipts, batch) {
+    if (!batch) return null;
+    const receipt = receipts?.writers.find(({ writer }) => writer === batch.writer);
+    if (!receipt) return null;
+    const keys = [];
+    const partial = new Map();
+    for (const [path, id] of Object.entries(batch.edits)) {
+        if (receipt.edits[path] !== id) continue;
+        const [key, action] = path.split('.');
+        if (!action) keys.push(key);
+        else {
+            if (!partial.has(key)) partial.set(key, new Map());
+            partial.get(key).set(action, id);
+        }
+    }
+    return keys.length || partial.size ? { keys, partial } : null;
+}

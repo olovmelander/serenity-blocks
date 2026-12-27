@@ -1,4 +1,6 @@
-import { CLOUD_KEYBIND_KEYS, CLOUD_SETTINGS_KEYS } from '../cloud-preferences.js';
+import {
+    CLOUD_KEYBIND_KEYS, CLOUD_SETTINGS_KEYS, confirmedPreferenceEdits, validPreferenceReceipts, withPreferenceReceipt,
+} from '../cloud-preferences.js';
 import steamService from './steam-service.js';
 import { legacyAwards, supportedRecordMetadata, validRun } from '../progression/record-book.js';
 import { CloudRecordGenerations, protectedFile } from './cloud-record-generations.js';
@@ -42,6 +44,7 @@ const validStillfallSave = (data) => data?.version === 1
 // SteamService's offline queue, which replays blind writes before the first read;
 // unsent uploads wait in pendingUploads, which is saved, instead.
 const WHOLE_DOCUMENTS = new Set([CLOUD_FILES.SETTINGS, CLOUD_FILES.KEYBINDS]);
+const preferenceFields = (file) => (file === CLOUD_FILES.SETTINGS ? CLOUD_SETTINGS_KEYS : CLOUD_KEYBIND_KEYS);
 const NO_OFFLINE_QUEUE = { queueIfOffline: false };
 const cloudDisabled = () => steamService.isAvailable?.() && steamService.getCapabilities?.()?.cloud === false;
 
@@ -72,6 +75,7 @@ const validPendingEntry = (entry) => isRecord(entry)
 const validPreferences = (fileName, doc) => {
     if (!isRecord(doc) || (doc.version !== undefined && doc.version !== 1)
         || (doc.schemaVersion !== undefined && doc.schemaVersion !== 1)) return false;
+    if (!validPreferenceReceipts(doc.preferenceReceipts, preferenceFields(fileName))) return false;
     if (fileName === CLOUD_FILES.SETTINGS) {
         return doc.settings === undefined ? CLOUD_SETTINGS_KEYS.some((key) => key in doc) : isRecord(doc.settings);
     }
@@ -682,7 +686,7 @@ export class SteamCloudSyncManager {
         if (!this._loadPending() || this.settingsManager.ensureStorageReady?.() === false) return;
         // The profile may have become readable only after event registration.
         const recovered = this.settingsManager.takeStartupEdits?.() || [];
-        const fields = fileName === CLOUD_FILES.SETTINGS ? CLOUD_SETTINGS_KEYS : CLOUD_KEYBIND_KEYS;
+        const fields = preferenceFields(fileName);
         this._noteLocalEdits(fileName, recovered.filter((key) => !this.localEdits.get(fileName)?.has(key)), fields);
         const response = await steamService.cloudRead(fileName);
         if (this.backgroundSyncStopped) return;
@@ -727,11 +731,39 @@ export class SteamCloudSyncManager {
         });
     }
 
+    // Both initial adoption and an upload retry read the actual document.
+    // Its receipt can confirm a write even when we lost the local ack or
+    // Steam wrote the file without returning a successful response.
+    _retirePublishedEdits(fileName, receipts) {
+        const edits = this.localEdits.get(fileName);
+        if (!edits || !receipts) return true;
+        const fields = preferenceFields(fileName).filter((key) => (
+            edits.has(key) && !this.legacyBindingLayouts.has(key)
+        ));
+        const batch = this.settingsManager.savedPreferenceEdits?.(fields);
+        const confirmed = confirmedPreferenceEdits(receipts, batch);
+        if (!confirmed) return true;
+        const { keys, partial } = confirmed;
+        if (!this.settingsManager.acknowledgePreferenceEdits(keys, partial)) return false;
+        const pending = new Set(this.settingsManager.takeStartupEdits());
+        for (const key of [...keys, ...partial.keys()]) {
+            if (pending.has(key)) continue;
+            edits.delete(key);
+            this.localEditRevisions.get(fileName)?.delete(key);
+        }
+        if (!edits.size) {
+            this.localEdits.delete(fileName);
+            this.localEditRevisions.delete(fileName);
+        }
+        return true;
+    }
+
     _applyPreferenceEdits(fileName, cloudData) {
+        if (!this._retirePublishedEdits(fileName, cloudData.preferenceReceipts)) return null;
         const isSettings = fileName === CLOUD_FILES.SETTINGS;
         let cloudValues = cloudData.settings || cloudData;
         if (!isSettings) cloudValues = cloudData.keyBindings ? cloudData : (cloudData.keybinds || cloudData);
-        const fields = isSettings ? CLOUD_SETTINGS_KEYS : CLOUD_KEYBIND_KEYS;
+        const fields = preferenceFields(fileName);
         const editedFields = () => [...(this.localEdits.get(fileName) || [])].filter((key) => fields.includes(key));
         const union = pickKeys(cloudValues, fields);
         if (!isSettings) {
@@ -1492,6 +1524,12 @@ export class SteamCloudSyncManager {
         }
 
         if (!payload) return null;
+        if (forUpload && WHOLE_DOCUMENTS.has(fileName)) {
+            const previous = safeParse(this.preferenceCopies.get(fileName));
+            const batch = this.settingsManager.savedPreferenceEdits?.(preferenceFields(fileName));
+            const receipts = withPreferenceReceipt(previous?.preferenceReceipts, batch);
+            if (receipts) payload.preferenceReceipts = receipts;
+        }
         if (fileName !== CLOUD_FILES.UNLOCKS && includeUpdatedAt
             && Number.isFinite(queuedAt) && payload.updatedAt !== undefined) {
             payload.updatedAt = queuedAt;

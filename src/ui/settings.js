@@ -608,7 +608,7 @@ export class SettingsManager {
     }
 
     acknowledgePreferenceEdits(keys, partial = new Map()) {
-        if (!partial.size && !keys.some((key) => Object.hasOwn(this.pendingPreferences, key))) return;
+        if (!partial.size && !keys.some((key) => Object.hasOwn(this.pendingPreferences, key))) return true;
         try {
             const saved = JSON.parse(this.lastSavedJSON);
             const sent = saved._pendingPreferences || {};
@@ -629,7 +629,7 @@ export class SettingsManager {
             try {
                 // Another window might have saved, or a slider may still be
                 // debouncing. Only edit metadata on our last durable snapshot.
-                if (localStorage.getItem(this.STORAGE_KEY) !== this.lastSavedJSON) return;
+                if (localStorage.getItem(this.STORAGE_KEY) !== this.lastSavedJSON) return false;
                 localStorage.setItem(this.STORAGE_KEY, json);
                 this.lastSavedJSON = json;
             } catch (error) {
@@ -647,8 +647,10 @@ export class SettingsManager {
                 localStorage.setItem(`${this.STORAGE_KEY}.ack`, JSON.stringify(receipt));
             }
             this.pendingPreferences = pending;
+            return true;
         } catch (error) {
             console.warn('Failed to acknowledge saved preferences:', error);
+            return false;
         }
     }
 
