@@ -1219,3 +1219,89 @@ and all four recording and playback runs of bridgeAF8 (98 recordings
 each, 696 views, eight validations, 1,520 old and 1,588 new seeks).
 clockAll and mixFinal8 pending. Next profile per-step work on tall
 gravity sequences without changing per-wave commits or callback order.
+
+**16:44 CET** Verified e76ec38 then four local commits. Latest code
+5e2e12e. The 223f57f tree passed clockAll, 4,441 tests in 283 files
+(combined gameplay and multiplayer selections), raceQ 17/20/84/17
+and mixFinal8, both additional 1,152-run logs identical to df9935b.
+No pending branch changes or failed commits.
+
+### Gravity cost and garbage masks
+
+- P1 a90bccb. Long falls revisited every cell of every fragment even
+  after finding a collision. A profile at 1,000 rows showed 75.0%
+  inclusive samples in settleGravity, 12.5% GC including fixture setup.
+  `HEIGHTS=1000 node --single-threaded --expose-gc --cpu-prof --cpu-prof-interval=500 ../engine/shaft.mjs 28 simulate`.
+  Shared the row step through cascade-helpers.js, physics.js and
+  cascade-resolver.js. Preserve one stable bottom-first sort, callbacks,
+  moved cells and incremental grid updates. A malformed empty body would
+  also fall forever in the standalone gravity helper. Reproduced with a
+  guard at six steps on a four-row board. Valid play did not generate
+  this input. 120 targeted and 1,573 related tests passed.
+- P1 fcd5379. After three rows on tall boards only, skip fragments
+  proven stationary through an unbroken support path to the floor.
+  Floor masks are local to the wave. A temporarily blocked piece and
+  another with the same ID remain eligible. The 128-row inspection
+  counter failed at 128 reads before. All 122 targeted and 1,575 related
+  passed, including cascade-gravity-step.test.js. Both commits passed
+  typecheck and architecture checks and introduced no lint errors.
+  `taskset -c 1,3 node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*cascade*,*physics*,*gravity*,*stillfall*,*ground*,gameplay-frame-tail-hardening,stable-lock,solid-rows,*infinity*,*odyssey*mastery*,*settle*,*puzzle-bot*,*connect*,*line-clear*,*hit-stop*,*garbage*,*blind*,golden-rule-fixtures,odyssey-modifiers}.test.js src/core/__tests__/infinity-grid.test.js`
+  and `node ../engine/diff-gravity.mjs ../precise 8088 80000` from
+  footed, against precise (223f57f). Exact positions, moved masks,
+  board, callbacks and full resolver output on 9,979,108 occupied cells,
+  7,441,463 fragments, 981,383 moving steps and 123,104 waves. Includes
+  the first 20k boards checked before the support optimization.
+
+Single CPU, Node, thread CPU milliseconds, eight runs (two ABBA blocks).
+An eight-column tower with one unsupported cell after a clear. No GPU,
+draws or wait time. Even with animation waits omitted the same 125 or 997
+step callbacks fire. Simulate is the synchronous resolver only. Resolved
+adds full wave playback. From scratch root, with precise=223f57f and
+footed=fcd5379, repeat
+`HEIGHTS=128,1000 SCRIPT=shaft MODES=legacy,simulate,resolved bash engine/block.sh shaft6 precise footed 4 40`
+as shaft7. `python3 engine/pool.py shaft6 shaft7` gives µs, means of four
+run quantiles on each version. Isolated from other benchmark jobs.
+
+| Rows / path | n per version | median ms | p95 ms | p99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 128 legacy | 3,200 | 1.421 → 0.217 | 3.520 → 1.534 | 9.927 → 5.639 |
+| 128 simulate | 3,200 | 1.183 → 0.181 | 1.847 → 0.278 | 3.678 → 0.578 |
+| 128 resolved | 3,200 | 3.396 → 0.917 | 5.330 → 3.119 | 7.886 → 6.611 |
+| 1,000 legacy | 160 | 80.111 → 1.724 | 162.965 → 8.866 | 188.876 → 9.073 |
+| 1,000 simulate | 160 | 83.886 → 1.644 | 143.399 → 4.489 | 162.455 → 8.607 |
+| 1,000 resolved | 160 | 166.293 → 11.538 | 222.093 → 15.939 | 283.788 → 18.686 |
+
+Median drops of 73–85% and 93–98%. First ABBA attempt used the wrong
+mode names and stopped before timing. Earlier full comparison shaft4/5
+with competing jobs, same command but HEIGHTS=24,128,1000 and 32 repeats,
+showed similar long falls (100.9 → 1.93 ms simulate), with noisy tails.
+At 128 rows, legacy p99 7.91 → 9.06 and simulation 3.91 → 4.89 ms under
+load. At 1,000 resolved p99 457.7 → 132.3 ms. At 24 rows legacy median
+59.4 → 42.9 µs, simulate 44.8 → 43.0 and resolved 217.1 → 203.3. Small
+differences are inconclusive. Extreme towers are stress fixtures.
+
+- P2 97d61f8. Restoring ID 0 in board.js turned it into a shape key,
+  so it could remove or fuse another body. Three of five new tests
+  failed before. Preserve IDs accepted by resync data during rebuild,
+  addition, removal and movement. First-party ordinary lock IDs start at
+  one. 59 focused and 469 related passed, two conditional skips. See
+  board-piece-identity.test.js and
+  `taskset -c 0 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/board-piece-identity.test.js tests/unit/{board-render-sync,cascade*,ffa-resync*,*snapshot*,*demo*state*,*restore*,*pieces*,*binary*,*blind*,*garbage*,solid-rows,*promotion*}.test.js`.
+  raceR passed 17/20/84/17, typecheck, fitness, boundaries and scoped
+  lint green. The above differential intentionally pins fcd5379, before
+  this change to zero IDs.
+- P2 5e2e12e. Diagnostic arguments in physics.js were built even with
+  debug off. Removed three uncalled private helpers and excessive string
+  formatting. `node ../engine/mask-counts.mjs` shows 13 → 0 joins on
+  a four-line clear, eight → four sampled reads. cascade-hole-masks tests
+  also mutate display and attack callbacks to verify isolation. 247 on
+  branch and 553 related passed. Typecheck and fitness passed. First test
+  lint found five issues, fixed and reran clean. Source errors 12 → 4.
+  `SCRIPT=compact MODES=legacy,fixed bash engine/block.sh labels1 fragmentId silentClear 4 32`,
+  repeat as labels2, pool as above. 51,200 doubles per path and version,
+  median CPU µs legacy 18.5 → 16.3 (−11.6%), fixed 19.7 → 17.3 (−12.1%).
+  p95 45.8 → 35.2, 45.6 → 31.0. Ordinary locks within 1.1%.
+
+Next verify the ongoing eight-client longS run on silentClear. Investigate
+duplicated hole capture and remaining core lint. Isolated more detailed
+inspection of render costs and impaired network pauses in parallel.
