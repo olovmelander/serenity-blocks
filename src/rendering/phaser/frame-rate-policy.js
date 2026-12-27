@@ -73,6 +73,31 @@ export function installPhaserPresentationClock(game) {
     for (const event of ['visible', 'resume', 'focus']) game.events?.on?.(event, reset);
 }
 
+// Phaser 4.2 Game.start installs a permanent document visibility listener
+// and overwrites window.onfocus/onblur. Only the persistent game owns those
+// handlers. Additional boards keep their own clocks and loop, and subscribe
+// to the same four game events for exactly their lifetime.
+function useBoardVisibilityOwner(game, owner) {
+    if (!owner?.events?.on || !owner.events.off || owner === game) return;
+    game.start = () => {
+        game.isRunning = true;
+        game.config.postBoot(game);
+        const step = game.renderer ? game.step : game.headlessStep;
+        game.loop.start(step.bind(game));
+
+        const relay = (event, handler) => {
+            const forward = () => game.events.emit(event);
+            game.events.on(event, handler, game);
+            owner.events.on(event, forward);
+            game.events.once('destroy', () => owner.events.off(event, forward));
+        };
+        relay('hidden', game.onHidden);
+        relay('visible', game.onVisible);
+        relay('blur', game.onBlur);
+        relay('focus', game.onFocus);
+    };
+}
+
 /** Shared board configuration for every independently owned Phaser game. */
 export function phaserBoardRuntimeConfig(dependencies, type) {
     return {
@@ -83,7 +108,10 @@ export function phaserBoardRuntimeConfig(dependencies, type) {
                 ?? dependencies.settingsManager?.get?.().targetFrameRate
                 ?? 60,
         ),
-        callbacks: { postBoot: installPhaserPresentationClock },
+        callbacks: {
+            preBoot: (game) => useBoardVisibilityOwner(game, dependencies.phaserGame),
+            postBoot: installPhaserPresentationClock,
+        },
     };
 }
 

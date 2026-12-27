@@ -408,6 +408,56 @@ describe('Phaser frame-rate policy', () => {
         game.loop.destroy();
     });
 
+    it('shares focus and visibility across live boards and retires every relay on destroy', () => {
+        const owner = { events: new EventEmitter() };
+        const bootChild = () => {
+            const { callbacks } = phaserBoardRuntimeConfig({ phaserGame: owner }, 0);
+            const game = {
+                config: { postBoot: vi.fn(callbacks.postBoot) },
+                events: new EventEmitter(),
+                renderer: {},
+                start: vi.fn(),
+                step: vi.fn(),
+                loop: { start: vi.fn() },
+                onHidden: vi.fn(),
+                onVisible: vi.fn(),
+                onBlur: vi.fn(),
+                onFocus: vi.fn(),
+            };
+            const original = game.start;
+            callbacks.preBoot?.(game);
+            game.start();
+            expect(original).not.toHaveBeenCalled();
+            expect(game.isRunning).toBe(true);
+            expect(game.config.postBoot).toHaveBeenCalledWith(game);
+            expect(game.loop.start).toHaveBeenCalledTimes(1);
+            return game;
+        };
+        const events = ['hidden', 'visible', 'blur', 'focus'];
+        const fire = () => events.forEach((name) => owner.events.emit(name));
+        const first = bootChild();
+        const second = bootChild();
+        fire();
+        first.events.emit('destroy');
+        fire();
+        for (const handler of ['onHidden', 'onVisible', 'onBlur', 'onFocus']) {
+            expect(first[handler]).toHaveBeenCalledTimes(1);
+            expect(second[handler]).toHaveBeenCalledTimes(2);
+        }
+        second.events.emit('destroy');
+        events.forEach((name) => expect(owner.events.listenerCount(name)).toBe(0));
+    });
+
+    it('keeps the normal Phaser startup when there is no separate owner', () => {
+        const game = { events: new EventEmitter(), start: vi.fn() };
+        const original = game.start;
+        for (const phaserGame of [game, null]) {
+            const { callbacks } = phaserBoardRuntimeConfig({ phaserGame }, 0);
+            callbacks.preBoot?.(game);
+            expect(game.start).toBe(original);
+        }
+    });
+
     function initialGame(limit, preBootLimit = null) {
         const config = phaserBoardRuntimeConfig({ settingsManager: { get: () => ({ targetFrameRate: limit }) } }, 0);
         const clock = new Clock({ sys: { events: new EventEmitter() } });

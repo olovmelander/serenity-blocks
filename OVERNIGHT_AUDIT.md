@@ -685,3 +685,17 @@ retained 0 local contexts vs 12. Two new red tests now pass within
 Next run `cd ../scratch/verify-local && ./local.sh cam 5178 && ./sequence.sh
 menu-cam 5178` against this commit, check separate visibility listener
 growth, and continue the authority investigation.
+
+**02:30** Verified `d4215d7`. P1 focus and visibility lifetime. Camera
+fix confirmed on 10×2 real Local board starts (High, 640×360, Chromium
+156 SwiftShader, GC, no context loss). Only the last board got window
+focus, and Phaser added a permanent visibility listener per new board.
+Use the persistent game's events through preBoot on auxiliary games
+(Local, Odyssey duel, Online), retaining postBoot frame pacing. Same
+10×2 test via `cd ../scratch/verify-local && W=640 H=360 Q=High SCALE=1
+TO=220 GL=1 bash ./two.sh boards 5173 vis L 10` now blurs and refocuses
+all three games, document listeners 44→44 through iterations 1–10 vs
+46→64 before. Zero errors. Earlier local harness initially excluded
+5178, reran with loopback port listed. One red test plus owner fallback,
+Phaser set 299/299, presentation rerun 38/38, lint delta 0. d4215d7
+menu sequence running separately. Next original-host partitions.
