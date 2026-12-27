@@ -39,6 +39,41 @@ function dropSequence(games, columns, interval) {
 }
 
 describe('online attack parity with independent production loops', () => {
+    it.each([
+        ['before the host starts the lock', 0, false],
+        ['during the real clear', 0, true],
+        ['after the host missed the clear', 900, false],
+        ['just before the next spawn', 1300, false],
+    ])('drains queued inputs and their attack together %s', async (_, offset, deliverFirst) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 7 }, 1630);
+        const seat = host.players.get('P1');
+        const local = peer.getLocalPlayer().gameState;
+        await dropSequence([peer], [0, 2, 8], 208);
+        if (offset) await advance(offset);
+        dropAtColumn(peer, 6);
+        if (deliverFirst) await advance(160);
+        else await vi.advanceTimersByTimeAsync(160);
+        dropAtColumn(peer, 4);
+        await vi.advanceTimersByTimeAsync(560);
+        expect(local).toMatchObject({ piecesPlaced: 6, lines: 2 });
+        // The entire backlog drains before any spawn continuation runs.
+        wire.drain();
+        expect(seat.gameState).toMatchObject({
+            piecesPlaced: offset || deliverFirst ? 5 : 4,
+            isProcessingPhysics: true,
+            currentPiece: null,
+            lines: deliverFirst ? 2 : 0,
+        });
+        expect(seat.attacksSent).toBe(offset ? 0 : 1);
+        expect(host.getLocalPlayer().garbageQueue.getTotalLines()).toBe(offset ? 0 : 2);
+        await advance(1600);
+        expect(local.lines).toBe(offset ? 0 : 2);
+        expect(local.lines).toBe(seat.gameState.lines);
+        expect(seat.attacksSent).toBe(offset ? 0 : 1);
+    });
+
     it.each([0, 260, 344])('credits a host double once across recovery at %i ms', async (delay) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer], wire } = session;

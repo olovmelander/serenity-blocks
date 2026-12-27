@@ -377,10 +377,15 @@ export function handleFfaAttackRequest(game, msg) {
     if (placement && reportedPlacement(attacker, game.roundGeneration) >= placement) {
         return reject('duplicate_clear');
     }
-    // A later spawn proves the host finished this lock. The peer may
-    // have predicted a clear with a move that arrived after gravity
-    // locked the piece. Only a recorded clear can back a late report.
-    if (placement && placement < attacker.gameState?.piecesPlaced
+    // A move may have missed gravity lock on the host. A later spawn
+    // proves that lock finished. When a batch and its report drain in
+    // one turn we can also be between physics and the spawn microtask.
+    // Both physics paths retire the footprint when finalizing the depth.
+    const board = attacker.gameState;
+    const combo = board?.comboState;
+    const finishedEmpty = placement === board?.piecesPlaced && board?.isProcessingPhysics
+        && !board.currentPiece && combo?.sourcePiece && combo.depth === 0 && combo.lockFootprint?.length === 0;
+    if (placement && (placement < board?.piecesPlaced || finishedEmpty)
         && !awaitingReports(attacker, game.roundGeneration)?.some((clear) => clear.placement === placement)) {
         return reject('unconfirmed_clear');
     }
