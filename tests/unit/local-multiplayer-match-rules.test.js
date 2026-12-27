@@ -19,6 +19,7 @@ import {
 } from '../../src/core/game-modes/local-multiplayer-loop.js';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
 import { enqueueInputEdge } from '../../src/core/player-input-state.js';
+import { prepareSingleLineClear } from './helpers/single-line-clear.js';
 
 const moduleMocks = vi.hoisted(() => ({
     spawnPiece: vi.fn(),
@@ -612,6 +613,107 @@ describe('the legacy loop advances each player\'s sim clock (the lock bonus)', (
 });
 
 describe('the results card', () => {
+    it.each([
+        [false, false], [false, true], [true, false],
+    ])('freezes the scores on the winning step (fixed %s, cascadeV2 %s)', async (fixed, cascadeV2) => {
+        const { hardDrop, spawnPiece } = await vi.importActual('../../src/core/game.js');
+        const { mode, players } = playMatch({ fixed });
+        mode.boardScenes = [];
+        mode.isActive = true;
+        mode._startGeneration = 1;
+        mode._showMatchEnd = LocalMultiplayerMode.prototype._showMatchEnd;
+        mode._playVictoryBeat = vi.fn(() => Promise.resolve(true));
+        window.location.search = cascadeV2 ? '?cascadeV2=1' : '';
+
+        // Player 2 has scored the line, but the well has yet to settle for its clean bonus.
+        moduleMocks.spawnPiece.mockImplementationOnce(spawnPiece);
+        prepareSingleLineClear(players[1]);
+        const effect = vi.fn();
+        hardDrop(players[1], null, {
+            draw: effect, onPerfectClear: effect, onGarbageReady: effect, spawnPiece: effect,
+        });
+        const pending = players[1].latestPhysicsPromise;
+        expect(players[1].isProcessingPhysics).toBe(true);
+        effect.mockClear();
+        players[0].score = 950;
+        players[0].nextPieces = ['O'];
+        spawnPiece(players[0]);
+        hardDrop(players[0], null, {});
+        const scores = players.map((player) => player.score);
+        expect(scores).toEqual([1000, 325]);
+        mode.matchStartTime = Date.now() - 15000;
+        mode._checkMatchEndMidRound();
+        await vi.runAllTimersAsync();
+
+        await pending;
+        const result = moduleMocks.showLocalMatchEnd.mock.calls[0][0];
+        expect(result.title).toBe('Player 1 wins');
+        expect(effect).not.toHaveBeenCalled();
+        expect(result.players.map((player) => player.score)).toEqual(scores);
+        expect(players.map((player) => player.score)).toEqual(scores);
+        if (!fixed) expect(mode.lastMatchResultClock.matchMs).toBe(15000);
+    });
+
+    it.each([false, true])('quitting during a clear stops further effects (fixed %s)', async (fixed) => {
+        const { hardDrop, spawnPiece } = await vi.importActual('../../src/core/game.js');
+        const { mode, players } = playMatch({ fixed });
+        const [player] = players;
+        moduleMocks.spawnPiece.mockImplementationOnce(spawnPiece);
+        prepareSingleLineClear(player);
+        const effect = vi.fn();
+        hardDrop(player, null, { draw: effect, onPerfectClear: effect, onGarbageReady: effect });
+        expect(player.isProcessingPhysics).toBe(true);
+        expect(player.score).toBe(325);
+        effect.mockClear();
+
+        const stopping = mode.onStop();
+        await vi.runAllTimersAsync();
+        await stopping;
+        expect(player.isProcessingPhysics).toBe(false);
+        expect(player.score).toBe(325);
+        expect(effect).not.toHaveBeenCalled();
+    });
+
+    it('can start a new bot match while the last result drains a board', async () => {
+        vi.useFakeTimers();
+        const { hardDrop, spawnPiece } = await vi.importActual('../../src/core/game.js');
+        vi.stubGlobal('window', { location: { search: '?fixedTick=0' } });
+        vi.stubGlobal('document', { getElementById: () => null });
+        const mode = new LocalMultiplayerMode({
+            modalManager: { hideAll: vi.fn() },
+            soundManager: { sfxPlayer: {} },
+        });
+        mode.isActive = true;
+        mode.configuredForStart = true;
+        mode.matchConfig = { numPlayers: 2, playerSlots: [{ kind: 'human' }, { kind: 'bot' }] };
+        mode.boardScenes = [{}];
+        for (const name of [
+            '_activatePhaserMultiplayerUI', '_hideMultiplayerBoardsForCountdown',
+            '_setupInputWrappers', '_startGameLoop', '_syncBoardScenes', '_updateMultiplayerStats',
+        ]) mode[name] = vi.fn();
+        await mode.onStart({ seed: 1 });
+        const first = mode.multiplayerState.players[0];
+        moduleMocks.spawnPiece.mockImplementationOnce(spawnPiece);
+        prepareSingleLineClear(first);
+        const effect = vi.fn();
+        hardDrop(first, null, { draw: effect, onPerfectClear: effect, onGarbageReady: effect });
+        effect.mockClear();
+        const settled = vi.fn();
+        const result = mode._showMatchEnd('draw').then(settled);
+        await mode.onStart({ seed: 2 });
+        expect(settled).not.toHaveBeenCalled();
+        await vi.runAllTimersAsync();
+        await result;
+
+        expect(effect).not.toHaveBeenCalled();
+        expect(mode.isRunning).toBe(true);
+        expect(mode._isBotPlayer(1)).toBe(true);
+        expect(mode.botManager.multiplayerState).toBe(mode.multiplayerState);
+        expect(mode.lastMatchResultClock).toBeNull();
+        expect(moduleMocks.showLocalMatchEnd).not.toHaveBeenCalled();
+        await mode.onStop();
+    });
+
     it('shows the frags of the whole match', async () => {
         const mode = matchMode(2, { endCondition: 'frags', endConditionValue: 3 });
         mode.matchStats.player1 = { frags: 2, score: 0, lines: 0 };

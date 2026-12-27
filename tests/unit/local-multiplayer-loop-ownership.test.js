@@ -561,12 +561,18 @@ describe('LocalMultiplayerMode victory beat', () => {
         expect(mode.versusHud.clearVictory).toHaveBeenCalled();
     });
 
-    it('reports a lost round when the match was left during the beat', async () => {
+    it('keeps the next victory visible when the previous beat ends', async () => {
         vi.useFakeTimers();
         const mode = createBeatMode();
         const beat = mode._playVictoryBeat([1]);
-        mode._startGeneration = 6; // a new match started (or the mode was left)
-        await vi.runAllTimersAsync();
+        await vi.advanceTimersByTimeAsync(500);
+        mode._startGeneration = 6;
+        const next = mode._playVictoryBeat([0, 2]);
+        await vi.advanceTimersByTimeAsync(1900);
         await expect(beat).resolves.toBe(false);
+        expect(mode.versusHud.clearVictory).not.toHaveBeenCalled();
+        await vi.runAllTimersAsync();
+        await expect(next).resolves.toBe(true);
+        expect(mode.versusHud.clearVictory).toHaveBeenCalledOnce();
     });
 });

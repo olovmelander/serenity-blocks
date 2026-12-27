@@ -694,11 +694,24 @@ export function captureLocalMultiplayerClock(mode) {
     });
 }
 
+function retirePendingLock(player) {
+    if (player.isProcessingPhysics) player.retireLock();
+}
+
+/** Hold the scores and clock at the deciding step, before the victory animation. */
+export function holdLocalMultiplayerResult(mode) {
+    mode._matchEnding = true;
+    mode.multiplayerState.isPaused = true;
+    mode.lastMatchResultClock = captureLocalMultiplayerClock(mode);
+    mode.multiplayerState.players.forEach(retirePendingLock);
+}
+
 /**
  * Retire a round synchronously and capture all physics promises before reset.
  * @param {LocalMultiplayerModeLike} mode
+ * @param {{endMatch?: boolean}} [options]
  */
-export function retireLocalMultiplayerRound(mode) {
+export function retireLocalMultiplayerRound(mode, { endMatch = false } = {}) {
     const { multiplayerState } = mode;
     const clock = captureLocalMultiplayerClock(mode);
     const players = multiplayerState?.players?.slice() || [];
@@ -708,7 +721,9 @@ export function retireLocalMultiplayerRound(mode) {
     stopLocalMultiplayerModeLoop(mode);
     if (multiplayerState) multiplayerState.isPaused = true;
     players.forEach(retirePieceOwner);
-    players.forEach(retireFixedCascade);
+    // Round totals include the last clear. On exit, stop both resolvers before
+    // any delayed effects can reach the next match, retaining the drain above.
+    players.forEach(endMatch ? retirePendingLock : retireFixedCascade);
     return Object.freeze({
         clock,
         generation: ensureLoopState(mode).transitionGeneration,

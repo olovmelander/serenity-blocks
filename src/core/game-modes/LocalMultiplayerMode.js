@@ -33,6 +33,7 @@ import {
     clearLocalMultiplayerFixedInput,
     configureLocalMultiplayerSimulationClock,
     drainLocalMultiplayerRound,
+    holdLocalMultiplayerResult,
     ownsLocalMultiplayerRound,
     retireLocalMultiplayerRound,
     startLocalMultiplayerModeLoop,
@@ -411,6 +412,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
         );
 
         this.deps.modalManager.hideAll();
+        this.versusHud?.clearVictory?.();
         forgetDownPlayers(this);
         this._clearDeathAnimations();
 
@@ -620,10 +622,13 @@ export class LocalMultiplayerMode extends BaseGameMode {
      */
     async onStop() {
         this._startGeneration += 1;
-        const retiredRound = retireLocalMultiplayerRound(this);
+        const retiredRound = retireLocalMultiplayerRound(this, { endMatch: true });
         this._pendingTopOuts = null;
         this._outcomeRound = null;
         forgetDownPlayers(this);
+        // A new match can start while this one waits for the last board to settle.
+        this.botManager?.destroy();
+        this.botManager = null;
         await super.onStop();
 
         console.log('[LocalMultiplayer] Stopping game...');
@@ -633,11 +638,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
             retiredRound.multiplayerState.isGameOver = true;
         }
         await drainLocalMultiplayerRound(this, retiredRound);
-
-        if (this.botManager) {
-            this.botManager.destroy();
-            this.botManager = null;
-        }
     }
 
     /**
@@ -1151,7 +1151,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
         }
 
         this._outcomeRound = roundOwner;
-        state.isPaused = true;
+        if (matchResult !== null || lastStanding) holdLocalMultiplayerResult(this);
+        else state.isPaused = true;
         winners.forEach((index) => this._showVictoryAnimation(index));
         await new Promise((resolve) => { setTimeout(resolve, lastStanding ? 1000 : ROUND_OUTCOME_MS); });
         if (!ownsLocalMultiplayerRound(this, roundOwner)) return true;
@@ -1804,8 +1805,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
      */
     async _endMatchMidRound(winner, roundOwner = captureLocalMultiplayerRound(this)) {
         if (!roundOwner || this._matchEnding) return;
-        this._matchEnding = true;
-        this.multiplayerState.isPaused = true;
+        holdLocalMultiplayerResult(this);
         await new Promise((resolve) => { setTimeout(resolve, ROUND_OUTCOME_MS); });
         if (!ownsLocalMultiplayerRound(this, roundOwner)) return;
         await this._showMatchEnd(winner);
@@ -1978,7 +1978,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
 
         console.log(`[LocalMultiplayer] Match ended! Winner: ${winnerName}`);
 
-        const clockBeforeStop = captureLocalMultiplayerClock(this);
+        const resultClock = this.lastMatchResultClock ?? captureLocalMultiplayerClock(this);
         const winners = teamWin
             ? this.multiplayerState.players.map((_, i) => i).filter((i) => this._getResolvedTeamId(i) === winner.teamId)
             : [winnerIndex].filter((i) => i >= 0);
@@ -1988,11 +1988,10 @@ export class LocalMultiplayerMode extends BaseGameMode {
             }));
         }
         if (winners.length && !(await this._playVictoryBeat(winners))) return;
-        await this.onStop();
+        const stopping = this.onStop();
         const resultGeneration = this._startGeneration;
-        // Captured before the victory beat and the teardown, in both lanes: a match's
-        // rates count its play, not the celebration (ADR-0012).
-        const resultClock = clockBeforeStop;
+        await stopping;
+        if (this._startGeneration !== resultGeneration) return;
         this.lastMatchResultClock = resultClock;
 
         const currentDuration = resultClock.roundMs;
@@ -2157,8 +2156,9 @@ export class LocalMultiplayerMode extends BaseGameMode {
         });
         this.versusHud?.showVictory?.(winners);
         await new Promise((resolve) => { setTimeout(resolve, VICTORY_BEAT_MS); });
+        if (!this.isActive || this._startGeneration !== generation) return false;
         this.versusHud?.clearVictory?.();
-        return this.isActive && this._startGeneration === generation;
+        return true;
     }
 
     /**
