@@ -360,24 +360,19 @@ export class GamepadController {
     /**
      * Check for already connected gamepads on initialization
      */
-    checkConnectedGamepads() {
-        const gamepads = navigator.getGamepads();
-        const activeSlots = new Set();
-
-        for (let i = 0; i < gamepads.length; i++) {
-            const gamepad = gamepads[i];
-            if (!gamepad) continue;
-
-            const slot = this.assignGamepadToSlot(gamepad);
-            if (slot !== -1) {
-                activeSlots.add(slot);
-            }
-        }
-
+    checkConnectedGamepads(gamepads = navigator.getGamepads()) {
+        // Remove stale devices first. A replacement can reuse the same browser
+        // index or arrive at a new index when all four seats are occupied.
         for (let slot = 0; slot < this.gamepads.length; slot++) {
-            if (!activeSlots.has(slot) && this.connected[slot]) {
+            const previous = this.gamepads[slot];
+            if (!previous) continue;
+            const current = gamepads[previous.index];
+            if (!current || current.connected === false || current.id !== previous.id) {
                 this.handleSlotDisconnect(slot);
             }
+        }
+        for (const gamepad of gamepads) {
+            if (gamepad && gamepad.connected !== false) this.assignGamepadToSlot(gamepad);
         }
     }
 
@@ -409,6 +404,8 @@ export class GamepadController {
 
         if (!wasConnected) {
             this.clearDasTimers(slot);
+            // The button used to wake the controller belongs to the connection.
+            this.latchAllHeld(gamepad, slot);
             console.log(`[Gamepad] Controller ${slot + 1} connected:`, gamepad.id);
             window.dispatchEvent(new CustomEvent('gamepadStatusChanged', {
                 detail: {
@@ -447,7 +444,9 @@ export class GamepadController {
         this.odysseySheetElements[slot] = null;
         this.odysseyHeldInputs[slot] = null;
         this.menuOwners[slot] = null;
+        this.waitingForStartRelease[slot] = false;
         if (slot === 0) {
+            this.chatStickHeld = false;
             this.odysseyShowcaseControls?.reset();
             this.odysseyMapControls?.reset();
             this.odysseyCharmControls?.reset();
@@ -484,7 +483,9 @@ export class GamepadController {
      */
     onGamepadConnected(event) {
         const { gamepad } = event;
-        this.assignGamepadToSlot(gamepad);
+        const pads = navigator.getGamepads();
+        if (pads[gamepad.index]) this.checkConnectedGamepads(pads);
+        else this.assignGamepadToSlot(gamepad);
     }
 
     /**
@@ -493,8 +494,9 @@ export class GamepadController {
     onGamepadDisconnected(event) {
         const { gamepad } = event;
 
-        // Find which slot this gamepad was in
-        const slot = this.gamepads.findIndex((existing) => existing && existing.index === gamepad.index);
+        // A delayed disconnect may refer to a previous occupant of the index.
+        const slot = this.gamepads.findIndex((existing) => existing
+            && existing.index === gamepad.index && existing.id === gamepad.id);
         if (slot !== -1) {
             this.handleSlotDisconnect(slot);
         }
@@ -798,7 +800,11 @@ export class GamepadController {
 
             // Get fresh gamepad state
             const freshGamepad = gamepads[gamepad.index];
-            if (!freshGamepad) continue;
+            if (!freshGamepad || freshGamepad.connected === false || freshGamepad.id !== gamepad.id) {
+                // A missing event must still stop both repeat clocks.
+                this.checkConnectedGamepads(gamepads);
+                continue;
+            }
             if (getInputMode() !== 'gamepad' && hasGamepadActivity(freshGamepad, this.deadzone)) {
                 markInputMode('gamepad');
             }
@@ -1232,6 +1238,8 @@ export class GamepadController {
         const previous = this.previousStates[slot];
         const down = (index) => Boolean(gamepad.buttons[index]?.pressed);
         Object.assign(previous, {
+            inviteAccept: down(BUTTON_MAP.A),
+            inviteDecline: down(BUTTON_MAP.B),
             gameOverButton: [BUTTON_MAP.A, BUTTON_MAP.B, BUTTON_MAP.X, BUTTON_MAP.Y, BUTTON_MAP.START].some(down),
             gameOverBack: down(BUTTON_MAP.B),
             gameModeSelect: down(BUTTON_MAP.A),
@@ -1242,6 +1250,7 @@ export class GamepadController {
             gameModeLeft: previous.menuLeft,
             gameModeRight: previous.menuRight,
         });
+        if (slot === 0) this.chatStickHeld = down(BUTTON_MAP.L_STICK);
         if (down(BUTTON_MAP.START)) this.waitingForStartRelease[slot] = true;
     }
 

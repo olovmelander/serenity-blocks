@@ -7,6 +7,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { GamepadController } from '../../src/ui/gamepad-controller.js';
+import { advancePlayerInputTick, createPlayerInputState } from '../../src/core/player-input-state.js';
 
 const DPAD_DOWN = 13;
 const DPAD_LEFT = 14;
@@ -50,7 +51,7 @@ function harness() {
             controller.advanceGameplayInput(now);
         }
     };
-    return { actions, controller, hold, play };
+    return { actions, controller, pad, hold, play };
 }
 
 describe('a pad direction across the end of a run', () => {
@@ -114,6 +115,68 @@ describe('a pad direction across the end of a run', () => {
         pad.play(2000);
 
         expect(actions[action]).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])('stops repeating on a missed disconnect (fixed %s)', (fixed) => {
+        const { controller, hold, actions } = harness();
+        const state = { simFrame: 0, playerInput: createPlayerInputState() };
+        if (fixed) {
+            controller.setFixedTickInputAdapter({
+                resolveGameState: () => state,
+                isEnabled: ({ playerIndex }) => playerIndex === 0,
+            });
+        }
+        const advance = (frame) => {
+            controller.advanceGameplayInput(frame * FRAME_MS);
+            advancePlayerInputTick(state.playerInput, { tick: frame, emit: actions.softDrop });
+            state.simFrame = frame;
+        };
+        hold(DPAD_DOWN);
+        advance(1);
+        expect(actions.softDrop).toHaveBeenCalledOnce();
+        vi.stubGlobal('navigator', { getGamepads: () => [null] });
+        for (let frame = 2; frame <= 60; frame += 1) {
+            controller.poll();
+            advance(frame);
+        }
+        expect(actions.softDrop).toHaveBeenCalledOnce();
+        expect(controller.connected[0]).toBe(false);
+    });
+
+    it('frees stale slots before assigning replacements and preserves other seats', () => {
+        const { controller, pad } = harness();
+        const other = { ...pad, index: 1, id: 'other' };
+        const replacement = { ...pad, index: 2, id: 'replacement' };
+        controller.assignGamepadToSlot(other);
+        vi.stubGlobal('navigator', { getGamepads: () => [null, other, replacement] });
+        controller.rescan();
+        expect(controller.gamepads.slice(0, 2)).toEqual([replacement, other]);
+        expect(controller.connected).toEqual([true, true, false, false]);
+    });
+
+    it.each(['event', 'poll'])('waits for held buttons on index reuse via %s', (route) => {
+        const {
+            controller, actions, pad, hold,
+        } = harness();
+        hold(DPAD_LEFT);
+        const replacement = { ...pad, id: 'replacement' };
+        replacement.buttons[1].pressed = true;
+        vi.stubGlobal('navigator', { getGamepads: () => [replacement] });
+        if (route === 'event') {
+            controller.onGamepadDisconnected({ gamepad: pad });
+            controller.onGamepadConnected({ gamepad: replacement });
+        }
+        controller.poll();
+        controller.poll();
+        expect(actions.hardDrop).not.toHaveBeenCalled();
+        expect(controller.dasState[0].left.active).toBe(false);
+        controller.onGamepadDisconnected({ gamepad: pad });
+        expect(controller.gamepads[0]).toBe(replacement);
+        replacement.buttons[1].pressed = false;
+        controller.poll();
+        replacement.buttons[1].pressed = true;
+        controller.poll();
+        expect(actions.hardDrop).toHaveBeenCalledOnce();
     });
 
     it('never applies pre-poll stall time to a newly discovered press', () => {

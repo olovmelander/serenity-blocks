@@ -923,3 +923,15 @@ gets the hit-stop exception. Rerun x4 and 10ms unchanged. The new test
 first needed a document stub, then failed as expected before the fix.
 `npm test -- --maxWorkers=2 tests/unit/demo- tests/unit/game- tests/unit/fixed-tick tests/unit/fixed-cascade tests/unit/ghost tests/unit/hard-drop tests/unit/piece- tests/unit/rotation tests/unit/lock- tests/unit/infinity- tests/unit/match-compatibility tests/unit/single-player- tests/unit/keyboard- tests/unit/playback- tests/unit/replay-` 555 passed, scoped lint unchanged. Next
 gamepad rescan, missed releases and chat ownership.
+
+**03:24** Verified `14407b4`. P1 lost disconnect let a pad keep
+playing. `node ../scratch/input-review/reconnect.mjs`, 60 polls with
+the device gone, previously 20 phantom soft drops per clock. Rescan put
+the replacement in seat two. B held at connect caused an immediate
+drop. Reconcile missing or changed IDs, free old slots before reuse,
+respect late disconnects for a different controller and latch wake
+presses. Rerun 0 phantom inputs, replacement seat one, B held 0, B
+pressed fresh 1 for both paths. `npx vitest run tests/unit/gamepad-held-direction-run-boundary.test.js tests/unit/gamepad-fixed-input-adapter.test.js tests/unit/gamepad-hold-up.test.js --maxWorkers=2` 5 red →
+28 green. `taskset -c 0,1 npx vitest run tests/unit/keyboard- tests/unit/gamepad- tests/unit/das- tests/unit/input- tests/unit/online-fixed- tests/unit/ffa-fixed- tests/unit/local-fixed- tests/unit/instant- tests/unit/soft-drop- tests/unit/player-input- tests/unit/single-player- tests/unit/controls- tests/unit/game-loop- tests/unit/local-multiplayer- --maxWorkers=2 tests/unit/odyssey-gamepad tests/unit/odyssey-*-pad tests/unit/controller- tests/unit/focus-pause tests/unit/*-pad- tests/unit/serenity-` 748/748, scoped lint unchanged. Mocks
+only. Identical models reusing an index without any visible absence
+or browser events cannot be distinguished. Next menu and chat latches.
