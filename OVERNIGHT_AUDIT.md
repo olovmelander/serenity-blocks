@@ -1048,3 +1048,18 @@ matched all 24 digests covering 7,438,932 canvas calls in stub contexts.
 8-seat FX at 400 Hz over 3 s dropped 16,800 hashes + 8,400 counts +
 8,400 blind scans to 8,400 combined scans. Next measure perimeter tracing
 and layout reads. No hardware FPS claim.
+
+**03:44** Verified `afa25ae`. P2 repeated edge graph construction,
+string keys and bounds passes on every component. Cache up to 256
+small binary contours in cell space. Compute bounds during fill.
+`taskset -c 0,1 npx vitest run tests/unit/canvas- tests/unit/next- tests/unit/opponent- tests/unit/online-versus- tests/unit/board-look tests/unit/tetromino-style --maxWorkers=2` 139 passed, including all 512 masks at two scales.
+`taskset -c 0 node ../scratch/frame-review/geometry.mjs` on aa22412 and
+here, seed 0xE121FA, 30,000 draws, 2,241,003 commands, digest 2983136161
+both. 03:43 digest check identical too. Scoped lint unchanged.
+`CPU=1 HZ=60,400 CASES=online4,online8 SCENARIOS=idle,play,fx SECS=12 WARM=5 REPS=4 taskset -c 2 node --single-threaded ../scratch/frame-review/probe.mjs`
+one exploratory batch of median thread CPU µs/update ignoring run zero,
+8 seats aa22412 → scan → rims. Play 60 Hz 244.4 → 237.1 → 188.1,
+400 Hz 69.2 → 57.5 → 44.2. FX 60 Hz 333.3 → 333.3 → 227.7,
+400 Hz 140.8 → 130.8 → 130.0. Idle 400 Hz 34.2 → 24.1 → 21.7.
+Coarse CPU samples and noisy controls, paired verification pending.
+Next avoid measuring known stage dimensions during individual paints.
