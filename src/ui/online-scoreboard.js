@@ -21,6 +21,7 @@ import {
     playerStatus,
     primaryMetric,
     secondaryMetric,
+    sortStandings,
 } from './scoreboard-metrics.js';
 
 export class OnlineScoreboard {
@@ -102,7 +103,7 @@ export class OnlineScoreboard {
         const sortBy = primaryMetric(endCondition);
         if (sortBy !== this.sortBy) {
             this.sortBy = sortBy;
-            this.players.sort((a, b) => compareStandings(a, b, this.sortBy));
+            sortStandings(this.players, (a, b) => compareStandings(a, b, this.sortBy));
             this._renderHeader();
             this.render();
         }
@@ -119,10 +120,7 @@ export class OnlineScoreboard {
     updatePlayers(players) {
         if (!players || !Array.isArray(players)) return;
 
-        // A deterministic total order (scoreboard-metrics.js), so equal primary keys can
-        // never make rows swap on the input order: the host snapshot's player order
-        // wobbles across deltas/resyncs, and early in a match everyone is tied at 0.
-        this.players = [...players].sort((a, b) => compareStandings(a, b, this.sortBy));
+        this.players = sortStandings([...players], (a, b) => compareStandings(a, b, this.sortBy));
 
         this.render();
     }

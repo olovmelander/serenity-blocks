@@ -3,6 +3,8 @@ import {
 } from 'vitest';
 import { captureResultBoards, resultBoardFrame } from '../../src/core/multiplayer/ffa/result-boards.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
+import { OnlineScoreboard } from '../../src/ui/online-scoreboard.js';
+import { MultiplayerScoreboardOverlay } from '../../src/ui/multiplayer-scoreboard-overlay.js';
 import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
 import { seededRandom } from '../../src/utils/helpers.js';
 import { buildSession, disposeSession, installSessionDom } from './helpers/session-wire.js';
@@ -50,6 +52,49 @@ function display(game) {
 }
 
 describe('the board under the victory crest', () => {
+    it.each(['timed tie', 'equal stats', 'departure', 'survivor'])(
+        'keeps the host winner at the top of both scoreboards after a %s',
+        async (reason) => {
+            session = await buildSession(vi, { hostId: 'Z', peerIds: ['A'] });
+            const { host, peers: [peer] } = session;
+            const survivor = reason === 'survivor';
+            const departed = reason === 'departure';
+            host.matchConfig = { gameType: survivor ? 'survivor' : 'ffa', endCondition: 'time', endConditionValue: 1 };
+            host.matchStartTime = Date.now() - 62000;
+            const z = host.players.get('Z');
+            const a = host.players.get('A');
+            z.name = 'Zenith';
+            a.name = 'Aurora';
+            z.gameState.score = 1000;
+            a.gameState.score = departed || survivor ? 1500 : 1000;
+            a.frags = reason === 'equal stats' ? 0 : 1;
+            a.isAlive = !departed && !survivor;
+            a.isDisconnected = departed;
+            const winner = host.fragTracker.checkWinCondition([z, a].filter((p) => p.isAlive));
+            expect(winner.steamId).toBe('Z');
+            const stats = host.fragTracker.buildFinalStats(62000, winner.steamId);
+            expect(stats.map((s) => [s.steamId, s.placement])).toEqual([['Z', 1], ['A', 2]]);
+            peer.lastMatchResults = { winner: winner.steamId, finalStats: stats, boards: captureResultBoards(host) };
+            const { mode } = display(peer);
+            vi.spyOn(MultiplayerScoreboardOverlay.prototype, 'createUI').mockImplementation(() => {});
+            mode.scoreboard = new OnlineScoreboard(null);
+            mode.scoreboardOverlay = new MultiplayerScoreboardOverlay();
+            vi.spyOn(mode.scoreboardOverlay, 'isVisible').mockReturnValue(true);
+            const boards = [mode.scoreboard, mode.scoreboardOverlay];
+            for (const board of boards) {
+                board.listContainer = {};
+                board.setGoal('time', 1);
+            }
+            mode._showFinalStandings(stats);
+            for (const board of boards) {
+                expect(board.players.map((p) => p.id)).toEqual(['Z', 'A']);
+                expect(board.listContainer.innerHTML).toMatch(/Zenith[\s\S]+Aurora/);
+                board.updatePlayers([{ id: 'Z', score: 0 }, { id: 'A', score: 5 }]);
+                expect(board.players.map((p) => p.id)).toEqual(['A', 'Z']);
+            }
+        },
+    );
+
     it.each(['H0', 'P1'])('shows the winning lock from %s even without a last playing snapshot', async (id) => {
         session = await buildSession(vi, { peerIds: ['P1', 'P2'], watcherIds: ['W1'] });
         const { host, peers } = session;

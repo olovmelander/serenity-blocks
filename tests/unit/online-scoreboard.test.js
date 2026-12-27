@@ -107,6 +107,23 @@ describe('online scoreboard', () => {
         expect(dom.header().innerHTML).toContain('aria-label="Score"');
     });
 
+    it('uses only complete final placements, including after a goal change', async () => {
+        const dom = makeScoreboardDom();
+        const { OnlineScoreboard } = await import('../../src/ui/online-scoreboard.js');
+        const board = new OnlineScoreboard(dom.container);
+        const results = players.map((player, i) => ({ ...player, placement: [2, 3, 1][i] }));
+        const ids = () => board.players.map((p) => p.id);
+        board.updatePlayers(results);
+        expect(ids()).toEqual(['late', 'p1', 'me']);
+        board.setGoal('time', 1);
+        expect(ids()).toEqual(['late', 'p1', 'me']);
+        for (const placement of [undefined, 0, '3', 1, 4, 1.5]) {
+            board.updatePlayers([results[0], { ...results[1], placement }, results[2]]);
+            expect(ids()).toEqual(['me', 'p1', 'late']);
+        }
+        expect(results.map((p) => p.placement)).toEqual([2, 3, 1]);
+    });
+
     it('ranks a timed match by score, and relabels its columns', async () => {
         const dom = makeScoreboardDom();
         const { OnlineScoreboard } = await import('../../src/ui/online-scoreboard.js');

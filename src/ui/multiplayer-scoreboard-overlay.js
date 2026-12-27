@@ -13,6 +13,7 @@ import {
     playerStatus,
     primaryMetric,
     secondaryMetric,
+    sortStandings,
 } from './scoreboard-metrics.js';
 
 export class MultiplayerScoreboardOverlay {
@@ -107,7 +108,7 @@ export class MultiplayerScoreboardOverlay {
     render() {
         if (!this.listContainer || !this.isVisible()) return;
         if (this.playersDirty) {
-            this.players.sort((a, b) => this._compare(a, b));
+            sortStandings(this.players, (a, b) => this._compare(a, b));
             this.playersDirty = false;
         }
 
