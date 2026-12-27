@@ -17,6 +17,7 @@ export class SteamInviteManager {
         this.toastManager = getInviteToastManager();
         this.pendingInvites = [];
         this.pendingInviteIds = new Set();
+        this.joiningLobby = null;
         this.pendingMatchUnsub = null;
         this.unsubscribers = [];
         this._gameEndedHandler = null;
@@ -96,7 +97,7 @@ export class SteamInviteManager {
 
     _enqueueInvite(invite) {
         if (this.destroyed || !invite?.lobbyId) return;
-        if (this.pendingInviteIds.has(invite.lobbyId)) return;
+        if (this.joiningLobby === invite.lobbyId || this.pendingInviteIds.has(invite.lobbyId)) return;
 
         this.pendingInvites.push(invite);
         this.pendingInviteIds.add(invite.lobbyId);
@@ -138,6 +139,7 @@ export class SteamInviteManager {
     }
 
     _isBusy() {
+        if (this.joiningLobby) return true;
         const mode = this.gameModeManager.getCurrentMode();
         if (!mode) return false;
 
@@ -161,6 +163,9 @@ export class SteamInviteManager {
     async _joinLobby(lobbyId) {
         if (this.destroyed || !lobbyId) return;
 
+        // A single match exit can emit modeStopped, gameEnded and returnToMenu.
+        // Keep later accepted invitations queued while this lobby opens.
+        this.joiningLobby = lobbyId;
         try {
             this._removePendingInvite(lobbyId);
             const modeId = this.gameModeManager.getCurrentModeId();
@@ -168,7 +173,7 @@ export class SteamInviteManager {
 
             if (modeId !== GAME_MODES.ONLINE_MULTIPLAYER) {
                 await this.gameModeManager.activateMode(GAME_MODES.ONLINE_MULTIPLAYER);
-                if (this.destroyed) return;
+                if (this.destroyed || !this.gameModeManager.isModeActive(GAME_MODES.ONLINE_MULTIPLAYER)) return;
                 await this.gameModeManager.startCurrentMode({ lobbyId, invite: true });
                 return;
             }
@@ -183,6 +188,8 @@ export class SteamInviteManager {
             }
         } catch (err) {
             console.warn('[SteamInviteManager] Failed to join lobby:', err.message);
+        } finally {
+            this.joiningLobby = null;
         }
     }
 

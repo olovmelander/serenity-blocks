@@ -45,6 +45,7 @@ describe('Steam invite manager lifecycle', () => {
             on: vi.fn(() => modeUnsubscribe),
             getCurrentMode: vi.fn(() => null),
             getCurrentModeId: vi.fn(() => GAME_MODES.SINGLE_PLAYER),
+            isModeActive: vi.fn((id) => id === GAME_MODES.ONLINE_MULTIPLAYER),
             activateMode: vi.fn().mockResolvedValue(),
             startCurrentMode: vi.fn().mockResolvedValue(),
         };
@@ -153,6 +154,54 @@ describe('Steam invite manager lifecycle', () => {
 
         expect(manager.pendingInvites).toEqual([]);
         expect(gameModeManager.startCurrentMode).toHaveBeenCalledWith({ lobbyId: 'lobby', invite: true });
+    });
+
+    it('does not pass a lobby invitation into another game selected during import', async () => {
+        const activation = deferred();
+        gameModeManager.activateMode.mockReturnValueOnce(activation.promise);
+        const joining = manager._joinLobby('lobby');
+        gameModeManager.isModeActive.mockReturnValue(false);
+        activation.resolve();
+        await joining;
+        expect(gameModeManager.startCurrentMode).not.toHaveBeenCalled();
+    });
+
+    it('keeps the second queued lobby when multiple exit events overlap a join', async () => {
+        const activation = deferred();
+        gameModeManager.activateMode.mockReturnValueOnce(activation.promise);
+        manager._enqueueInvite({ lobbyId: 'first' });
+        manager._enqueueInvite({ lobbyId: 'next' });
+        const joining = manager._tryJoinPending('modeStopped');
+        window.dispatchEvent(new Event('gameEnded'));
+        window.dispatchEvent(new Event('returnToMenu'));
+        activation.resolve();
+        await joining;
+        expect(gameModeManager.startCurrentMode).toHaveBeenCalledExactlyOnceWith({ lobbyId: 'first', invite: true });
+        expect(manager.pendingInvites).toEqual([{ lobbyId: 'next' }]);
+        await manager._tryJoinPending('modeStopped');
+        expect(gameModeManager.startCurrentMode).toHaveBeenLastCalledWith({ lobbyId: 'next', invite: true });
+    });
+
+    it('accepts a duplicate toast only once while the lobby is opening', async () => {
+        const activation = deferred();
+        gameModeManager.activateMode.mockReturnValueOnce(activation.promise);
+        await manager._handleInvite({ lobbyId: 'lobby' });
+        const { onAccept } = dependencies.showInvite.mock.calls[0][0];
+        onAccept();
+        onAccept();
+        activation.resolve();
+        await Promise.resolve();
+        expect(gameModeManager.activateMode).toHaveBeenCalledOnce();
+        expect(gameModeManager.startCurrentMode).toHaveBeenCalledOnce();
+        expect(manager.pendingInvites).toEqual([]);
+    });
+
+    it('allows another invitation after a join fails', async () => {
+        gameModeManager.startCurrentMode.mockRejectedValueOnce(new Error('lobby gone'));
+        await manager._joinLobby('closed');
+        manager._enqueueInvite({ lobbyId: 'open' });
+        await manager._tryJoinPending('gameEnded');
+        expect(gameModeManager.startCurrentMode).toHaveBeenLastCalledWith({ lobbyId: 'open', invite: true });
     });
 
     it('unsubscribes only once when destroyed repeatedly', () => {
