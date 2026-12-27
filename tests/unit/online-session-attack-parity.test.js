@@ -39,6 +39,50 @@ function dropSequence(games, columns, interval) {
 }
 
 describe('online attack parity with independent production loops', () => {
+    it.each([0, 260, 344])('credits a host double once across recovery at %i ms', async (delay) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 7 }, 1630);
+        const seat = host.players.get('P1');
+        const local = peer.getLocalPlayer().gameState;
+        await dropSequence([peer], [0, 2, 6, 8], 208);
+        await advance(1344);
+        expect(local).toMatchObject({ piecesPlaced: 5, currentPiece: { type: 'O', x: 4, y: 20 } });
+        if (delay) peer.network.setNetworkImpairment({ enabled: true, minDelayMs: delay, maxDelayMs: delay });
+        // The owner misses. If the move arrives too late the host's fifth O
+        // completes both lines, otherwise the sixth O eventually does it.
+        dropAtColumn(peer, 6);
+        await advance(640);
+        expect(local.lines).toBe(0);
+        expect(seat.gameState.lines).toBe(delay ? 2 : 0);
+        expect(seat.attacksSent).toBe(0);
+        if (delay) expect(seat._pendingClears.clears.map((clear) => clear.placement)).toEqual([5]);
+        const handle = host._handleResyncAck.bind(host);
+        const completions = [];
+        vi.spyOn(host, '_handleResyncAck').mockImplementation((msg) => {
+            const before = seat.attacksSent;
+            handle(msg);
+            if (msg.data?.isFinal) completions.push({ msg, before, after: seat.attacksSent });
+        });
+        await advance(2144);
+        expect(local.lines).toBe(2);
+        expect(local.score).toBe(seat.gameState.score);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(seat.attacksSent).toBe(1);
+        expect(seat.attackLinesSent).toBe(delay ? 2 : 1);
+        expect(wire.count(MessageTypes.GAME_GARBAGE_SENT)).toBe(1);
+        expect(seat._lastReportedClear.placement).toBe(delay ? 5 : 6);
+        expect(seat._pendingClears?.clears || []).toEqual([]);
+        expect(host._attackLedgers.get('P1').claimed).toBe(2);
+        if (delay) {
+            expect(completions[0]).toMatchObject({ before: 0, after: 1 });
+            handle(completions[0].msg);
+        }
+        await advance(2400);
+        expect(seat.attacksSent).toBe(1);
+        expect(wire.count(MessageTypes.GAME_GARBAGE_SENT)).toBe(1);
+    });
+
     it.each([
         [6, 0, true],
         [6, 96, false], [6, 164, false], [6, 260, false],

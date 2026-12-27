@@ -238,6 +238,48 @@ export function awaitingReports(player, round) {
     return pending.clears;
 }
 
+/** @param {any} player @param {number} round @param {number} placement */
+function markReported(player, round, placement) {
+    player._lastReportedClear = { round, placement };
+    const pending = player._pendingClears;
+    if (pending) {
+        const clears = pending.clears.filter((/** @type {SettledClear} */ clear) => clear.placement > placement);
+        player._pendingClears = clears.length ? { ...pending, clears } : null;
+    }
+}
+
+/** @param {SettledClear} clear */
+function settledSummary(clear) {
+    return {
+        depth: clear.depth,
+        totalLines: clear.depth,
+        complexity: clear.complexity,
+        sendForPerfectClear: clear.sendForPerfectClear,
+        holeMask: clear.holeMasks.map(bitsToColumns),
+    };
+}
+
+/**
+ * The owner has installed a board that includes these clears. A later
+ * report, new life or new lock may have changed the pending list since
+ * capture. Only the exact entries still awaiting a report are eligible.
+ * @param {any} game @param {string} steamId @param {number} round @param {SettledClear[]} captured
+ */
+export function confirmResyncedClears(game, steamId, round, captured) {
+    const player = game.players?.get(steamId);
+    if (game._disposed || !game.isHost || game.gamePhase !== 'playing' || game.roundGeneration !== round
+        || !player?.isAlive || player.awaitingSpawn || player.isDisconnected) return;
+    const ledger = attackLedger(game, steamId);
+    if (ledger.unstamped) return;
+    for (const clear of captured) {
+        if (clear.placement <= reportedPlacement(player, round)
+            || !awaitingReports(player, round)?.includes(clear)) continue;
+        markReported(player, round, clear.placement);
+        ledger.claimed += clear.depth;
+        game.attackRouter.routeAttack(steamId, settledSummary(clear));
+    }
+}
+
 /**
  * Recover only host-observed, already settled attacks. An in-progress
  * cascade still uses the first-wave resolver after these earlier locks.
@@ -253,13 +295,7 @@ export function resumeSettledAttacks(game, player, previousHostId) {
     player._lastReportedClear = seat?.reported ? { round, placement: seat.reported } : null;
     for (const clear of seat?.pending || []) {
         player._lastReportedClear = { round, placement: clear.placement };
-        game.attackRouter.routeAttack(player.steamId, {
-            depth: clear.depth,
-            totalLines: clear.depth,
-            complexity: clear.complexity,
-            sendForPerfectClear: clear.sendForPerfectClear,
-            holeMask: clear.holeMasks.map(bitsToColumns),
-        }, previousHostId);
+        game.attackRouter.routeAttack(player.steamId, settledSummary(clear), previousHostId);
     }
 }
 
@@ -359,14 +395,9 @@ export function handleFfaAttackRequest(game, msg) {
         attackerSteamId,
         cascadeSummary: sanitized.summary,
     });
-    if (placement) {
-        attacker._lastReportedClear = { round: game.roundGeneration, placement };
-        const pending = attacker._pendingClears;
-        if (pending) {
-            const clears = pending.clears.filter((/** @type {SettledClear} */ clear) => clear.placement > placement);
-            attacker._pendingClears = clears.length ? { ...pending, clears } : null;
-        }
-    }
+    if (placement) markReported(attacker, game.roundGeneration, placement);
+    // Legacy reports cannot be matched to a particular pending lock.
+    else attackLedger(game, attackerSteamId).unstamped = true;
     game.attackRouter.routeAttack(attackerSteamId, sanitized.summary);
     return true;
 }

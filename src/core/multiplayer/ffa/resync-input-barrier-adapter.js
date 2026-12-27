@@ -1,6 +1,7 @@
 // @ts-check
 
 import { outgoingResyncFor } from './join-syncpoint.js';
+import { awaitingReports, confirmResyncedClears } from './attack-request.js';
 import { sessionTimeMs } from '../../network/session-time.js';
 import { movementQueueFull } from './input-defer.js';
 import { MessageTypes } from '../../network/message-types.js';
@@ -225,6 +226,10 @@ export function handleFfaResyncRejection(game, msg) {
     });
 }
 
+// Local references only. The recovery payload and the peer's ACK never
+// supply an attack or a lock number.
+const clearsByTransfer = new WeakMap();
+
 /**
  * Default-deny the overloaded ACK envelope before routing one exclusive
  * request, chunk ACK, final ACK, or terminal rejection variant.
@@ -257,7 +262,9 @@ export function handleFfaResyncAck(game, msg) {
         /** @type {any} */ (msg),
     );
     if (completed && transfer?.steamId === msg.from) {
-        retireFfaTransferBarrier(game, transfer, 'completed');
+        const barrier = retireFfaTransferBarrier(game, transfer, 'completed');
+        const clears = clearsByTransfer.get(transfer);
+        if (barrier && clears) confirmResyncedClears(game, msg.from, barrier.roundGeneration, clears);
     }
     return completed || variant === 'chunk';
 }
@@ -276,7 +283,14 @@ export function startFfaResyncTransfer(game, steamId, barrier) {
     const pending = game.hostResyncInputBarriers?.get(steamId);
     const handshakeMs = pending && pending.requestId === barrier?.requestId && pending.readyAt != null
         ? pending.readyAt - pending.preparedAt : 0;
-    return startResyncTransfer(context, steamId, { inputBarrier: barrier, handshakeMs });
+    const player = barrier && game.players?.get(steamId);
+    const clears = player && awaitingReports(player, game.roundGeneration);
+    const started = startResyncTransfer(context, steamId, { inputBarrier: barrier, handshakeMs });
+    if (started && clears?.length) {
+        const transfer = outgoingResyncFor(game, steamId);
+        if (transfer) clearsByTransfer.set(transfer, clears);
+    }
+    return started;
 }
 
 export { cancelHostResyncBarrier };

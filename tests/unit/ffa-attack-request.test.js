@@ -9,6 +9,7 @@ import {
     ATTACK_REQUEST_BUCKET_CAPACITY,
     ATTACK_REQUEST_TICKS_PER_TOKEN,
     awaitingReports,
+    confirmResyncedClears,
     consumeAttackRequestToken,
     handleFfaAttackRequest,
     noteCopyClear,
@@ -152,6 +153,51 @@ describe('consumeAttackRequestToken', () => {
 });
 
 describe('handleFfaAttackRequest', () => {
+    it('confirms only the captured, still pending clears once, preserving holes and newer locks', () => {
+        const game = makeHost();
+        const player = game.players.get('PEER');
+        const clear = (placement) => {
+            player.gameState.piecesPlaced = placement;
+            noteCopyClear(game, 'PEER', physicsSummary());
+        };
+        clear(3);
+        clear(5);
+        const captured = awaitingReports(player, 3);
+        clear(7);
+        // A genuine report came in before the final ACK.
+        expect(handleFfaAttackRequest(game, request(physicsSummary(), { placement: 3 }))).toBe(true);
+        confirmResyncedClears(game, 'PEER', 3, captured);
+        confirmResyncedClears(game, 'PEER', 3, captured);
+        expect(game.attackRouter.routeAttack).toHaveBeenCalledTimes(2);
+        const [, summary] = game.attackRouter.routeAttack.mock.calls[1];
+        expect(calculateGarbage(summary).holeMasks).toEqual(calculateGarbage(physicsSummary()).holeMasks);
+        expect(game._attackLedgers.get('PEER').claimed).toBe(8);
+        expect(awaitingReports(player, 3).map((c) => c.placement)).toEqual([7]);
+        expect(captured.map((c) => c.placement)).toEqual([3, 5]);
+        expect(handleFfaAttackRequest(game, request(physicsSummary(), { placement: 5 }))).toBe(false);
+    });
+
+    it.each([
+        ['respawn', (_, player) => { player._respawnSeq = 2; }],
+        ['round change', (game) => { game.roundGeneration += 1; }],
+        ['loss of host', (game) => { game.isHost = false; }],
+        ['results', (game) => { game.gamePhase = 'finished'; }],
+        ['disconnect', (_, player) => { player.isDisconnected = true; }],
+        ['elimination', (_, player) => { player.isAlive = false; }],
+        ['replacement', (_, player) => { player._pendingClears = structuredClone(player._pendingClears); }],
+        ['legacy report', (game) => { handleFfaAttackRequest(game, request(physicsSummary())); }],
+    ])('disarms pending attack credit on %s', (_, interrupt) => {
+        const game = makeHost();
+        const player = game.players.get('PEER');
+        player.gameState.piecesPlaced = 7;
+        noteCopyClear(game, 'PEER', physicsSummary());
+        const captured = awaitingReports(player, 3);
+        interrupt(game, player);
+        game.attackRouter.routeAttack.mockClear();
+        confirmResyncedClears(game, 'PEER', 3, captured);
+        expect(game.attackRouter.routeAttack).not.toHaveBeenCalled();
+    });
+
     it('does not spend an earlier clear or the next life on an unconfirmed late placement', () => {
         const game = makeHost();
         const player = game.players.get('PEER');
