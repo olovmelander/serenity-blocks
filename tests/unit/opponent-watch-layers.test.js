@@ -21,12 +21,12 @@ function context() {
     return ctx;
 }
 
-function field(style = { renderMode: 'solid' }) {
+function field(style = { renderMode: 'solid' }, container = null) {
     const createElement = vi.fn(() => context().canvas);
     vi.stubGlobal('document', { createElement });
     vi.spyOn(OpponentWatchManager.prototype, 'startAnimationLoop').mockImplementation(() => {});
     vi.spyOn(OpponentWatchManager.prototype, 'setupEventListeners').mockImplementation(() => {});
-    watcher = new OpponentWatchManager(null);
+    watcher = new OpponentWatchManager(container);
     watcher.styleManager = { getStyleForPiece: () => style, destroy: vi.fn() };
     watcher._drawCohesiveGrid = vi.fn();
     watcher._drawCurrentPiece = vi.fn();
@@ -170,5 +170,76 @@ describe('opponent settled grid layers', () => {
         paint();
         expect(watcher._drawCohesiveGrid.mock.calls.at(-1)[0]).toBe(layer.getContext());
         expect(ctx.drawImage).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('opponent canvas recovery', () => {
+    it('repaints unchanged boards after canvas restoration and detaches old surfaces', () => {
+        const container = new EventTarget();
+        const { ctx, paint } = field(undefined, container);
+        const first = context();
+        const next = context();
+        watcher._resizeSpotlight = vi.fn();
+        watcher._highlightSpotlightBoard = vi.fn();
+        watcher.setSpotlight(first.canvas);
+        const invalidated = vi.spyOn(watcher, '_invalidateBoardPaint');
+        paint();
+        paint();
+        expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+        expect(first.drawImage).toHaveBeenCalledTimes(1);
+
+        // The container captures contextrestored from its dynamically replaced tiles.
+        container.dispatchEvent(new Event('contextrestored'));
+        paint();
+        paint();
+        expect(ctx.drawImage).toHaveBeenCalledTimes(2);
+        watcher.setSpotlight(next.canvas);
+        paint();
+        first.canvas.dispatchEvent(new Event('contextrestored'));
+        paint();
+        expect(next.drawImage).toHaveBeenCalledTimes(1);
+        next.canvas.dispatchEvent(new Event('contextrestored'));
+        paint();
+        paint();
+        expect(next.drawImage).toHaveBeenCalledTimes(2);
+
+        watcher.destroy();
+        watcher = null;
+        container.dispatchEvent(new Event('contextrestored'));
+        next.canvas.dispatchEvent(new Event('contextrestored'));
+        expect(invalidated).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['tile', 'spotlight'])('retries the same %s after one draw throws', (surface) => {
+        const { ctx } = field();
+        const target = surface === 'tile' ? ctx : context();
+        if (surface === 'spotlight') {
+            watcher._resizeSpotlight = vi.fn();
+            watcher._highlightSpotlightBoard = vi.fn();
+            watcher.setSpotlight(target.canvas);
+        }
+        target.drawImage.mockImplementationOnce(() => { throw new Error('one failed draw'); });
+        const frames = new Map();
+        let nextId = 1;
+        vi.stubGlobal('requestAnimationFrame', (draw) => {
+            const id = nextId++;
+            frames.set(id, draw);
+            return id;
+        });
+        vi.stubGlobal('cancelAnimationFrame', (id) => frames.delete(id));
+        const frame = () => {
+            const [[id, draw]] = frames;
+            frames.delete(id);
+            draw();
+        };
+        OpponentWatchManager.prototype.startAnimationLoop.mockRestore();
+        watcher.startAnimationLoop();
+        expect(frame).toThrow('one failed draw');
+        expect(frames.size).toBe(1);
+        frame();
+        frame();
+        expect(target.drawImage).toHaveBeenCalledTimes(2);
+        watcher.stopAnimationLoop();
+        expect(frames.size).toBe(0);
     });
 });

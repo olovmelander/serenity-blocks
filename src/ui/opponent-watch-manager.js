@@ -200,6 +200,10 @@ export class OpponentWatchManager {
             window.addEventListener('settingsChanged', this._onThemeOrSettingChange);
         }
 
+        // A restored 2D canvas has lost its pixels. The board may be stationary.
+        // Capture on the field so replacing tiles and previews needs no rewiring.
+        this._onCanvasRestored = () => this._invalidateBoardPaint();
+        this.container?.addEventListener?.('contextrestored', this._onCanvasRestored, { capture: true });
         this.animationFrameId = null;
         this.startAnimationLoop();
 
@@ -944,16 +948,17 @@ export class OpponentWatchManager {
     }
 
     startAnimationLoop() {
-        if (this.animationFrameId) return;
+        if (this.animationFrameId != null) return;
         const animate = () => {
-            this._animate();
+            // A transient paint failure must not stop all opponents for the rest of the match.
             this.animationFrameId = requestAnimationFrame(animate);
+            this._animate();
         };
         this.animationFrameId = requestAnimationFrame(animate);
     }
 
     stopAnimationLoop() {
-        if (this.animationFrameId) {
+        if (this.animationFrameId != null) {
             cancelAnimationFrame(this.animationFrameId);
             this.animationFrameId = null;
         }
@@ -982,16 +987,17 @@ export class OpponentWatchManager {
             // updates arrived between paints or the host kept the grid reference.
             const hash = this._computeBoardHash(player.grid, board, player.blind);
             this._maybeTriggerSettledBoardPulse(playerId, board, player, hash);
+            let sig;
             if (this._opponentDirtyCheck) {
                 // Repaint only when the board/piece/hidden cells actually changed; everything
                 // is event-driven (≈30Hz snapshots), not per-frame. The separate clear-FLASH
                 // overlay canvas is unaffected.
-                const sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${board.hiddenSig}`;
+                sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${board.hiddenSig}`;
                 if (this._renderSigs.get(playerId) === sig) return;
-                this._renderSigs.set(playerId, sig);
             }
 
             this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind, board);
+            if (sig) this._renderSigs.set(playerId, sig);
         });
 
         // Spectator main board: render the selected player full-size each frame.
@@ -1115,7 +1121,9 @@ export class OpponentWatchManager {
     setSpotlight(canvasEl, { onChange, garbage } = {}) {
         if (!canvasEl) return;
         this._releaseSpotlightLayout();
+        this.spotlightCanvas?.removeEventListener?.('contextrestored', this._onCanvasRestored);
         this.spotlightCanvas = canvasEl;
+        canvasEl.addEventListener?.('contextrestored', this._onCanvasRestored);
         this.spotlightCtx = canvasEl.getContext('2d');
         this.spotlightMode = true;
         if (onChange) this.onSpotlightChange = onChange;
@@ -1347,15 +1355,16 @@ export class OpponentWatchManager {
 
         if (!player.grid) return;
 
+        let sig;
         if (this._opponentDirtyCheck) {
             this._spotlightScan ??= {};
             const hash = this._computeBoardHash(player.grid, this._spotlightScan, player.blind);
-            const sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${this._spotlightScan.hiddenSig}`;
+            sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${this._spotlightScan.hiddenSig}`;
             if (this._spotlightSig === sig) return;
-            this._spotlightSig = sig;
         }
 
         this._renderMiniBoard(this.spotlightCtx, player.grid, player.currentPiece, player.blind, this._spotlightScan);
+        if (sig) this._spotlightSig = sig;
     }
 
     /**
@@ -2442,6 +2451,8 @@ export class OpponentWatchManager {
      */
     destroy() {
         this.stopAnimationLoop();
+        this.container?.removeEventListener?.('contextrestored', this._onCanvasRestored, { capture: true });
+        this.spotlightCanvas?.removeEventListener?.('contextrestored', this._onCanvasRestored);
         this.spectatorPad?.dispose?.();
         this.spectatorPad = null;
 
