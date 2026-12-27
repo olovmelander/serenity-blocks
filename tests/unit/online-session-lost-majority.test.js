@@ -124,6 +124,47 @@ describe('losing an electable majority', () => {
         expect(follower.lastMatchResults).toEqual(next.lastMatchResults);
     });
 
+    it('never shows the old result to a lone follower when a split interrupts delivery', async () => {
+        const { host, peers: [minority, next, follower], wire } = await begin(3);
+        scoreGoal(host);
+        wire.drain(undefined, MessageTypes.GAME_RESULT_ACK);
+        expect(wire.count(MessageTypes.GAME_RESULT_ACK)).toBe(3);
+        wire.partition = new Set(['H0', 'P1']);
+        wire.drain();
+        await step(vi, wire, 18000);
+        expect(next.isHost).toBe(true);
+        scoreGoal(next);
+        await step(vi, wire, 12000);
+        wire.partition = null;
+        await step(vi, wire, 15000);
+        expect(results.map((result) => result.winner?.steamId)).toEqual(['P2', 'P2']);
+        expect(host.winner).toBeFalsy();
+        expect(minority.winner).toBeFalsy();
+        expect(next.winner.steamId).toBe('P2');
+        expect(follower.lastMatchResults).toEqual(next.lastMatchResults);
+    });
+
+    it.each([false, true])('inherits results after a lost release (first missed %s)', async (miss) => {
+        const { host, peers: [first, second], wire } = await begin();
+        scoreGoal(host);
+        wire.drain(undefined, MessageTypes.GAME_MATCH_END);
+        if (miss) wire.pending = wire.pending.filter(({ targetId }) => targetId !== 'P1');
+        wire.drain(undefined, MessageTypes.GAME_RESULT_ACK);
+        expect(results).toHaveLength(0);
+        wire.dropOutgoing = 'H0';
+        wire.drain();
+        expect(host.winner.steamId).toBe('H0');
+        expect(results).toHaveLength(1);
+        await step(vi, wire, 10000);
+        const successor = miss ? second : first;
+        expect(successor.isHost).toBe(true);
+        scoreGoal(successor);
+        await step(vi, wire, 15000);
+        expect(results.map((result) => result.winner?.steamId)).toEqual(['H0', 'H0', 'H0']);
+        expect(first.lastMatchResults).toEqual(host.lastMatchResults);
+        expect(second.lastMatchResults).toEqual(host.lastMatchResults);
+    });
+
     it.each([14800, 19000, 28200])('exits without awarding the isolated host after %ims', async (ms) => {
         const { wire } = await begin();
         wire.blackhole('H0');
@@ -308,13 +349,15 @@ describe('confirmation at the winning tick', () => {
         wire.drain(undefined, MessageTypes.GAME_MATCH_END);
         const delivered = takeAcks(wire);
         expect(delivered.size).toBe(3);
-        expect(results).toHaveLength(4); // Three peers and the watcher.
+        expect(results).toHaveLength(0); // Nobody may display an unconfirmed outcome.
+        expect(wire.count(MessageTypes.GAME_RESULT_COMMIT)).toBe(0);
         reply(first, delivered.get('P1'));
         reply(first, delivered.get('P1'));
         reply(second, ack);
         reply(watcher, delivered.get('P2'));
         wire.drain();
         expect(host.winner).toBeFalsy();
+        expect(results).toHaveLength(0);
         reply(second, delivered.get('P2'));
         wire.drain();
         expect(host.winner.steamId).toBe('H0');
@@ -328,7 +371,8 @@ describe('confirmation at the winning tick', () => {
         wire.drain(undefined, MessageTypes.GAME_MATCH_END);
         const delivered = takeAcks(wire);
         expect(delivered.size).toBe(2);
-        expect(results).toHaveLength(2);
+        expect(results).toHaveLength(0);
+        expect(wire.count(MessageTypes.GAME_RESULT_COMMIT)).toBe(0);
         expect(host.lastMatchResults).toBeNull();
         host.fragTracker.checkMatchEnd();
         await step(vi, wire, 4000);

@@ -295,7 +295,7 @@ export class FragTracker {
     endMatch(winner) {
         const game = this.gameState;
         if (!this.isHost || game.hostMigration?.pendingResult || game._hostPartition?.publish
-            || game._resultConfirmation) return;
+            || game._resultConfirmation || game._preparedResult) return;
 
         // Capture the winning tick even if a timeout election needs to wait
         // for proof before publishing. Later play cannot change the result.
@@ -308,8 +308,26 @@ export class FragTracker {
             boards: captureResultBoards(game),
             killFeed: this.killFeed.slice(),
         };
-        const held = game.hostMigration?.recovery || game._hostPartition;
-        const totals = roundCarryTotals(game);
+        this._confirmOutcome(result, roundCarryTotals(game));
+    }
+
+    /** The previous host may have committed just before losing its link. */
+    inheritPreparedResult() {
+        const game = this.gameState;
+        const prepared = game._preparedResult;
+        game._preparedResult = null;
+        if (!this.isHost || !prepared || prepared.roundGeneration !== game.roundGeneration
+            || game.gamePhase !== 'playing') return;
+        const winner = game.players.get(prepared.winner)
+            || { steamId: prepared.winner, name: prepared.winnerName };
+        // The original finalStats already contain the carried totals. Never
+        // use the successor's later prediction for a disputed finish.
+        this._confirmOutcome({ ...prepared, winner }, {}, prepared);
+    }
+
+    _confirmOutcome(result, totals, inherited = null) {
+        const game = this.gameState;
+        const held = inherited || game.hostMigration?.recovery || game._hostPartition;
         // A promoted host can lose its own majority before the original
         // host check completes. Resolve both holds before confirming.
         const settle = () => {
@@ -317,7 +335,7 @@ export class FragTracker {
                 game._hostPartition.publish = settle;
                 return;
             }
-            confirmResult(game, this._resultPacket(result), (sent) => {
+            confirmResult(game, inherited || this._resultPacket(result), (sent) => {
                 if (sent || held) this._settleResult(result, totals, sent);
                 else this._publishResult(result);
             });
@@ -382,7 +400,13 @@ export class FragTracker {
         const config = game.matchConfig;
         game.lastMatchResults = sent || this._resultPacket(result);
         const { recordId } = game.lastMatchResults;
-        if (!sent) game.network.broadcastToAll(MessageTypes.GAME_MATCH_END, game.lastMatchResults);
+        if (sent) {
+            game.network.broadcastToAll(MessageTypes.GAME_RESULT_COMMIT, {
+                roundGeneration: game.roundGeneration, migrationEpoch: game.migrationEpoch || 0, recordId,
+            });
+        } else {
+            game.network.broadcastToAll(MessageTypes.GAME_MATCH_END, game.lastMatchResults);
+        }
 
         console.log('🎊 MATCH OVER!');
         console.log(`🏆 WINNER: ${winner?.name || 'Draw'}`);
@@ -573,6 +597,7 @@ export class FragTracker {
    */
     reset() {
         this.gameState._resultConfirmation = null;
+        this.gameState._preparedResult = null;
         this.killFeed = [];
         this.deathLog = [];
     }

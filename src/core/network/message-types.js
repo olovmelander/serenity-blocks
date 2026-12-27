@@ -55,6 +55,7 @@ export const MessageTypes = Object.freeze(/** @type {const} */ ({
     GAME_PLAYER_RESPAWN: 'game:player:respawn', // Host → All (free-for-all: a player is back in play on an empty well)
     GAME_RESULT_CHECK: 'game:result:check', // Host → player
     GAME_RESULT_ACK: 'game:result:ack', // Player → host
+    GAME_RESULT_COMMIT: 'game:result:commit', // Host → All
     GAME_MATCH_END: 'game:match:end', // Host → All
     GAME_ROUND_RESTART: 'game:round:restart', // Host → All (restart round with countdown)
     GAME_ROUND_READY: 'game:round:ready', // Peer → Host (peer has reset and is ready for the next round — ready-barrier syncpoint)
@@ -162,6 +163,7 @@ export const PROTOCOL_CATALOG = Object.freeze({
     [MessageTypes.GAME_PLAYER_RESPAWN]: supported(HOST_TO_PEER),
     [MessageTypes.GAME_RESULT_CHECK]: supported(HOST_TO_PEER),
     [MessageTypes.GAME_RESULT_ACK]: supported(PEER_TO_HOST),
+    [MessageTypes.GAME_RESULT_COMMIT]: supported(HOST_TO_PEER),
     [MessageTypes.GAME_MATCH_END]: supported(HOST_TO_PEER),
     [MessageTypes.GAME_ROUND_RESTART]: supported(HOST_TO_PEER),
     [MessageTypes.GAME_ROUND_READY]: supported(PEER_TO_HOST),

@@ -42,6 +42,42 @@ function withhold(type, to = 'P2') {
 }
 
 describe('round notices across a temporary link loss', () => {
+    it('repairs a missed release and ignores a replay during the next finish', async () => {
+        session = await buildSession(vi);
+        await startSessionMatch(vi, session);
+        const { host, peers: [first, second], wire } = session;
+        host.forceEndMatch();
+        wire.drain(undefined, MessageTypes.GAME_RESULT_COMMIT);
+        const [delayed] = withhold(MessageTypes.GAME_RESULT_COMMIT);
+        wire.drain();
+        expect(first.lastMatchResults).toEqual(host.lastMatchResults);
+        expect(second.lastMatchResults).toBeNull();
+        expect(second.winner).toBeFalsy();
+        expect(second._preparedResult).toEqual(host.lastMatchResults);
+        await step(vi, wire, 2000);
+        expect(second.lastMatchResults).toEqual(host.lastMatchResults);
+        expect(second._preparedResult).toBeNull();
+        host.restartFullGame();
+        wire.drain();
+        await step(vi, wire, 6000);
+        host.forceEndMatch();
+        wire.drain(undefined, MessageTypes.GAME_RESULT_COMMIT);
+        const [current] = withhold(MessageTypes.GAME_RESULT_COMMIT);
+        const previous = JSON.parse(delayed.serialized).payload;
+        const commit = JSON.parse(current.serialized).payload;
+        host.network.sendP2PMessage('P2', MessageTypes.GAME_RESULT_COMMIT, previous);
+        host.network.sendP2PMessage('P2', MessageTypes.GAME_RESULT_COMMIT, { ...commit, recordId: 'old' });
+        first.network.sendP2PMessage('P2', MessageTypes.GAME_RESULT_COMMIT, commit);
+        wire.drain();
+        expect(second.gamePhase).toBe('playing');
+        expect(second.lastMatchResults).toBeNull();
+        host.network.sendP2PMessage('P2', MessageTypes.GAME_RESULT_COMMIT, commit);
+        wire.drain();
+        expect(second.gamePhase).toBe('finished');
+        expect(second.lastMatchResults).toEqual(host.lastMatchResults);
+        expect(second._preparedResult).toBeNull();
+    });
+
     it('repairs a lost result once, just for the player who missed it', async () => {
         session = await buildSession(vi);
         await startSessionMatch(vi, session);

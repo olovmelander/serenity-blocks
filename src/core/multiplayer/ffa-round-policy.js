@@ -197,6 +197,7 @@ export function isFfaRoundClosed(game) {
 export function returnFfaToLobby(game) {
     if (hasFfaReturnedToLobby(game)) return;
     game._resultConfirmation = null;
+    game._preparedResult = null;
     game._lobbyReturnGeneration = game.roundGeneration;
     game._lastLobbyStartGeneration = game.roundGeneration;
     retireRoundStart(game);
@@ -230,6 +231,19 @@ export function handleFfaLobbyReturn(game, msg) {
 }
 
 /**
+ * Only the host that delivered this outcome can release it. Missing the
+ * release or the data is repaired by normal result redelivery on a ping.
+ */
+export function handleFfaResultCommit(game, { from, data }) {
+    const prepared = game._preparedResult;
+    if (!prepared || !data || from !== game.network.hostSteamId
+        || data.migrationEpoch !== (game.migrationEpoch || 0)
+        || data.roundGeneration !== game.roundGeneration || prepared.roundGeneration !== game.roundGeneration
+        || data.recordId !== prepared.recordId) return;
+    handleFfaMatchEnd(game, { from, data: prepared });
+}
+
+/**
  * Peer: the host ended the match, or only the round (GAME_MATCH_END). Either way the
  * board stops; a match over shows the results, a round over its outcome until the
  * host's restart arrives.
@@ -237,6 +251,18 @@ export function handleFfaLobbyReturn(game, msg) {
 export function handleFfaMatchEnd(game, msg) {
     if (game._disposed || game.isHost) return;
     const { recovery, confirmationId, ...data } = msg?.data || {};
+    if (confirmationId !== undefined) {
+        // The host may have reached only this follower. Acknowledge receipt
+        // without ending the round, displaying the winner or saving a record.
+        if (!msg.from || msg.from !== game.network.hostSteamId || game.gamePhase !== 'playing'
+            || game.hostMigration?.isElectionInProgress || game.lastMatchResults
+            || !isCount(confirmationId) || !confirmationId || data.roundGeneration !== game.roundGeneration
+            || typeof data.recordId !== 'string' || !Array.isArray(data.finalStats)
+            || typeof data.isGameOver !== 'boolean') return;
+        game._preparedResult = data;
+        acknowledgeResult(game, msg.from, confirmationId);
+        return;
+    }
     if (data.roundGeneration !== undefined && data.roundGeneration !== game.roundGeneration) {
         // Only the current host can repair an entire missed round. The
         // ordinary result path still requires the exact current generation.
@@ -254,12 +280,8 @@ export function handleFfaMatchEnd(game, msg) {
     if (hasFfaReturnedToLobby(game)) return;
     // A departure during the Survivor beat can turn a round win into a match win.
     // Accept that promotion once. Replays must not replace the results or reopen the lobby.
-    if (game.lastMatchResults && (game.lastMatchResults.isGameOver || !data.isGameOver)) {
-        // A reliable retry may be repairing a lost acknowledgement.
-        if (game.lastMatchResults.recordId === data.recordId && game.lastMatchResults.winner === data.winner
-            && game.lastMatchResults.isGameOver === data.isGameOver) acknowledgeResult(game, msg.from, confirmationId);
-        return;
-    }
+    if (game.lastMatchResults && (game.lastMatchResults.isGameOver || !data.isGameOver)) return;
+    game._preparedResult = null;
     const winnerName = data.winnerName || 'Draw';
     console.log(`🎊 MATCH OVER! Winner: ${winnerName}`);
 
@@ -275,7 +297,6 @@ export function handleFfaMatchEnd(game, msg) {
 
     game.stopGameLoop();
     game.stopStateSyncLoop();
-    acknowledgeResult(game, msg.from, confirmationId);
 
     if (data.isGameOver) {
         emitMultiplayerEvent(MULTIPLAYER_EVENTS.GAME_OVER, {

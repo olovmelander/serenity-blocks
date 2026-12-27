@@ -36,7 +36,8 @@
 // Build 15 loses partial level progress when Survivor restarts the board.
 // Build 16 can carry a predicted extra placement and attack sequence through a KO.
 // Build 17 can award an isolated host a win before detecting the partition.
-export const MATCH_COMPATIBILITY = 18;
+// Build 18 displays a result on the first follower before delivery is confirmed.
+export const MATCH_COMPATIBILITY = 19;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

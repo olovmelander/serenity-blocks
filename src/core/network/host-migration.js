@@ -215,6 +215,7 @@ export class HostMigration {
             roundGeneration: this.gameState.roundGeneration,
             migrationEpoch: this.gameState.migrationEpoch || 0,
             ballot: this.ballot,
+            preparedResult: this.gameState._preparedResult?.recordId,
         });
     }
 
@@ -239,7 +240,17 @@ export class HostMigration {
         const departed = this.isElectionInProgress && this.electionReason !== 'timeout';
         if (!departed && this.hostSilenceMs(now) < HOST_SUSPECT_MS) return;
         if (data.election === 'probe') {
-            if (sender !== data.candidate || !this.acceptsSuccessor(sender, sender, now)) return;
+            // Every election quorum intersects a confirmed delivery. A
+            // witness holding that result can only back a candidate who
+            // received it from the host too. No scores travel in ballots.
+            const prepared = game._preparedResult;
+            if (sender !== data.candidate || (prepared && data.preparedResult !== prepared.recordId)) return;
+            if (!this.acceptsSuccessor(sender, sender, now)) {
+                // A higher-ranked candidate missing the result must yield
+                // after its own slot to a holder who can complete the round.
+                if (prepared || typeof data.preparedResult !== 'string'
+                    || !this.acceptsLateEcho(sender, { ...data, newHostId: sender })) return;
+            }
             // Do not back competing candidates (including ourselves) in one
             // election step, even when both sets of probes arrive together.
             if (sender !== this.votedFor && now - this.votedAt < ELECTION_STEP_MS) return;
@@ -589,6 +600,7 @@ export class HostMigration {
 
         // The host replaced is gone: knocked out with its seat held, or off the roster.
         if (goneHostId && goneHostId !== game.localPlayerId) game.removePlayer?.(goneHostId, 'host_lost');
+        if (game._preparedResult) game.fragTracker.inheritPreparedResult();
 
         emitMultiplayerEvent(MULTIPLAYER_EVENTS.HOST_MIGRATED, {
             newHostId: game.localPlayerId,
