@@ -2638,3 +2638,12 @@ on 16/16 observed Phaser menu frames and 34 GL draws. First attempt
 from mode-soak blocked loopback port 5178. The mode32 copy permits
 the two private Vite origins 5178 and 5173. Check stalled eighth
 transition, release retained grid references and replay after changes.
+
+**08:10** Verified `1b257d3`. P2 even after shutdown the base scene
+held the last Infinity board through two rendering caches. Clear both
+references at shutdown. `taskset -c 0 node_modules/.bin/vitest run tests/unit/phaser-core-presentation.test.js -t 'long grid'` failed before the fix.
+`taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/phaser- tests/unit/infinity-result- tests/unit/serenity-mode- tests/unit/*board-scene* tests/unit/odyssey-board-` 263 passed after, scoped lint held at 32 errors and
+3 warnings. Eighth mode entry finished after ~45 s. All nine completed
+without exceptions. `(cd ../scratch/mode32 && node verify.cjs hidden v32-before)`
+confirmed hidden updates on 16/16 observed main frames in Infinity,
+1/1 in Serenity and zero in solo across nine 1.2 s samples. Repeat on HEAD.

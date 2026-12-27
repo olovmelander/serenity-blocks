@@ -135,6 +135,26 @@ describe('Phaser board presentation ownership', () => {
         expect(console.error).not.toHaveBeenCalled();
     });
 
+    it('releases a long grid from both render and camera caches on shutdown', () => {
+        const scene = board();
+        const old = new GameState({ isInfinityMode: true, initialInfinityRows: 1000 });
+        scene.syncFromGameState(old);
+        scene.update(16, 16);
+        expect(scene._cameraSyncBoardGrid).toBe(old.boardGrid);
+        expect(scene._lastBoardGridRef).toBe(old.boardGrid);
+        scene.events.emit('shutdown');
+        expect(scene.gameState).toBeNull();
+        expect(scene._cameraSyncBoardGrid).toBeNull();
+        expect(scene._lastBoardGridRef).toBeNull();
+        scene.create();
+        const next = state();
+        scene.syncFromGameState(next);
+        scene.update(32, 16);
+        expect(scene._lastBoardGridRef).toBe(next.boardGrid);
+        expect(scene._cameraSyncBoardGrid).toBe(next.boardGrid);
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
     it('cleans global listeners on stop, recreates them once on restart, and cleans direct destroy', () => {
         const before = eventBus.listenerCount(EVENTS.THEME_CHANGED);
         const scene = board();
