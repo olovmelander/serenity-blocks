@@ -1834,3 +1834,17 @@ Next recover a lost return on the existing presence pulse. Then fix
 three architecture checks identified by `node scripts/architecture-fitness-check.mjs`
 on `6bee032` (FFA 4,422/4,308 lines, online mode 2,806/2,766 and
 188/182 nondeterministic reads, baseline passed).
+
+**06:02** Verified `4c66f7e`. P1. Withhold RETURN_TO_LOBBY entirely
+and a player missing the result kept playing while a watcher stayed on
+results. The room now repairs that notice using the existing ping and
+a two-second retry limit. An acknowledged return or a fresh arrival in
+the waiting room needs no further notices. Only the host resets ready
+seats. P2. A third player and a viewer missed both ready and unready
+changes because the on-wire toggle only goes to the host. Relay changed
+rosters when there are other observers. Duplicate toggles cause no
+extra broadcasts. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-delivery.test.js tests/unit/{ffa-two-peer-event-stream,ffa-sender-validation,online-session-departures}.test.js` three failures reproduced, 65
+passed including the unchanged two-client packet sequence. Five UI
+replays passed in the disposable round-gap harness. Scoped lint
+unchanged. Next check roster recovery across a complete outage and
+address the architecture limits.

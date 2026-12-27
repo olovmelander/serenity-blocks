@@ -194,7 +194,9 @@ export function returnFfaToLobby(game) {
     }
     game.gamePhase = 'waiting';
     game.winner = null;
-    game.resetReadyStates?.();
+    // The host broadcasts a cleared roster. A late return may arrive
+    // after that roster and even after someone else has become ready.
+    if (game.isHost) game.resetReadyStates?.();
 }
 
 /** A delayed return must not tear down the next match or reset a ready seat. */

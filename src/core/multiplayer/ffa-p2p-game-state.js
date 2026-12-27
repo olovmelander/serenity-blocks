@@ -1191,10 +1191,11 @@ export class FFAGameStateP2P {
         if (player && player.isReady !== isReady) {
             player.isReady = isReady;
             console.log(`${player.name} is ${isReady ? 'ready' : 'not ready'}`);
-            // Notify the lobby UI so the host's Activity Log records the peer's
-            // ready change. (Player cards update via the 1s interval, but
-            // _logRosterChanges only runs on PLAYER_LIST_CHANGED — so without this
-            // the host never logs "<peer> is ready".)
+            // Ready is peer-to-host. Only the sender and the host have
+            // changed their cards so far. Keep other seats and viewers current.
+            if (this.isHost && this.gamePhase === 'waiting' && (this.players.size > 2 || this.spectators.size)) {
+                this.broadcastPlayerList();
+            }
             emitMultiplayerEvent(MULTIPLAYER_EVENTS.PLAYER_LIST_CHANGED, { players: this.players });
         }
     }

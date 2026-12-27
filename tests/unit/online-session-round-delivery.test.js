@@ -2,7 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import {
-    buildSession, disposeSession, driveSessionRecovery, installSessionDom, startSessionMatch, step,
+    buildSession, disposeSession, driveSessionRecovery, installSessionDom, joinSession, startSessionMatch, step,
 } from './helpers/session-wire.js';
 import { returnFfaToLobby } from '../../src/core/multiplayer/ffa-round-policy.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
@@ -154,6 +154,58 @@ describe('round notices across a temporary link loss', () => {
         host.forceEndMatch();
         wire.drain();
         expect(client.lastMatchResults).toEqual(host.lastMatchResults);
+    });
+
+    it('shows ready and unready on all lobby seats and watchers once per change', async () => {
+        session = await buildSession(vi, { watcherIds: ['W3'] });
+        const { host, peers: [first, second, viewer], wire } = session;
+        const roster = vi.spyOn(host, 'broadcastPlayerList');
+        for (const ready of [true, false]) {
+            first.setReady(ready);
+            first.setReady(ready);
+            wire.drain();
+            for (const game of [host, second, viewer]) expect(game.players.get('P1').isReady).toBe(ready);
+        }
+        expect(roster).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['P1', 'W2'])('returns %s after losing the host return without clearing ready seats', async (id) => {
+        session = await buildSession(vi, { peerIds: ['P1'], watcherIds: ['W2'] });
+        await startSessionMatch(vi, session);
+        const { host, peers, wire } = session;
+        const client = peers.find((peer) => peer.localPlayerId === id);
+        host.forceEndMatch();
+        if (id === 'P1') withhold(MessageTypes.GAME_MATCH_END, id);
+        wire.drain();
+        expect(client.gamePhase).toBe(id === 'P1' ? 'playing' : 'finished');
+        const back = { roundGeneration: host.roundGeneration };
+        host.network.broadcastToAll(MessageTypes.RETURN_TO_LOBBY, back);
+        withhold(MessageTypes.RETURN_TO_LOBBY, id);
+        returnFfaToLobby(host);
+        wire.drain();
+        host.setReady(true);
+        wire.drain();
+        await step(vi, wire, 3200);
+        expect(client.gamePhase).toBe('waiting');
+        expect(client.loopRunning).toBe(false);
+        expect(client.players.get('H0').isReady).toBe(true);
+        const sends = () => wire.count(MessageTypes.RETURN_TO_LOBBY);
+        expect(sends()).toBe(3);
+        const late = joinSession(vi, session, 'P3');
+        late.setReady(true);
+        wire.drain();
+        await step(vi, wire, 10000);
+        expect(sends()).toBe(3);
+        expect(late.getLocalPlayer().isReady).toBe(true);
+        expect(client.players.get('P3').isReady).toBe(true);
+        host.network.sendP2PMessage(id, MessageTypes.RETURN_TO_LOBBY, back);
+        wire.drain();
+        expect(client.players.get('H0').isReady).toBe(true);
+        await startSessionMatch(vi, session);
+        for (const game of [host, ...peers]) {
+            expect(game.gamePhase).toBe('playing');
+            expect(game.roundGeneration).toBe(2);
+        }
     });
 
     it('stops resending old results once the host returns to the waiting room', async () => {

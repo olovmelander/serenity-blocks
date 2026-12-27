@@ -1,5 +1,6 @@
 // @ts-check
 import { MessageTypes } from '../../network/message-types.js';
+import { hasFfaReturnedToLobby } from '../ffa-round-policy.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
 /**
@@ -48,8 +49,14 @@ export function retrySessionWelcomes(game, now) {
     });
 }
 
+const IN_LOBBY = 3;
+
 /** @param {any} game */
 function resultStage(game) {
+    // A new arrival can download the lobby at the previous match's
+    // generation without ever having opened its boards.
+    if (hasFfaReturnedToLobby(game)
+        || (game.gamePhase === 'waiting' && !game._lastLobbyStartGeneration && !game._matchStarting)) return IN_LOBBY;
     if (!game.lastMatchResults) return 0;
     return game.lastMatchResults.isGameOver ? 2 : 1;
 }
@@ -69,6 +76,7 @@ export function forgetRoundDelivery(game, id) {
     pendingWelcomes.get(game)?.delete(id);
     nextStart.get(game)?.delete(id);
     nextRetry.get(game.lastMatchResults)?.delete(id);
+    nextRetry.get(game)?.delete(id);
 }
 
 /**
@@ -102,7 +110,7 @@ export function checkRoundReceipt(game, steamId, receipt) {
     const seat = game.players?.get(steamId);
     if (seat?.isDisconnected || (!seat && !game.spectators?.has(steamId))) return;
     if (!Number.isSafeInteger(receipt.roundGeneration) || receipt.roundGeneration < 0
-        || ![0, 1, 2].includes(receipt.resultStage)) return;
+        || ![0, 1, 2, IN_LOBBY].includes(receipt.resultStage)) return;
     // Only a ping in this session can reach the handler.
     pendingWelcomes.get(game)?.delete(steamId);
     const behind = receipt.roundGeneration < game.roundGeneration;
@@ -110,16 +118,26 @@ export function checkRoundReceipt(game, steamId, receipt) {
         repairRoundStart(game, steamId);
         return;
     }
-    const result = game.lastMatchResults;
-    if (game.gamePhase !== 'finished' || !result || result.roundGeneration !== game.roundGeneration
-        || receipt.roundGeneration > game.roundGeneration
+    if (receipt.roundGeneration > game.roundGeneration
         || (!behind && receipt.resultStage >= resultStage(game))) return;
+    const result = game.lastMatchResults;
+    const returned = hasFfaReturnedToLobby(game);
+    if (returned) {
+        // A new arrival in the waiting room has no previous match to leave.
+        if (game.gamePhase !== 'waiting' || receipt.roundGeneration === 0) return;
+    } else if (game.gamePhase !== 'finished' || result?.roundGeneration !== game.roundGeneration) return;
 
-    if (!nextRetry.has(result)) nextRetry.set(result, new Map());
-    const retry = nextRetry.get(result);
+    // Results and the return that follows them need independent retries.
+    const owner = returned ? game : result;
+    if (!nextRetry.has(owner)) nextRetry.set(owner, new Map());
+    const retry = nextRetry.get(owner);
     const now = Date.now();
     if (retry.get(steamId) > now) return;
     retry.set(steamId, now + 2000);
+    if (returned) {
+        game.network.sendP2PMessage(steamId, MessageTypes.RETURN_TO_LOBBY, { roundGeneration: game.roundGeneration });
+        return;
+    }
     // The clock can expire during Survivor's round break. A peer missing
     // that restart needs the new generation but must never start its loop.
     game.network.sendP2PMessage(steamId, MessageTypes.GAME_MATCH_END, behind ? {
