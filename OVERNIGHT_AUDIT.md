@@ -581,3 +581,14 @@ red to green. The 02:07 migration probes now match before and after restart
 in all eight chapters (previously zero), all 298 historical profiles pass.
 `taskset -c 0,1 npx vitest run tests/unit/odyssey-{state-manager,save*,charm-save,v4-migration,frontier*,map-input*}.test.js tests/unit/steam-cloud-journey-and-records.test.js --maxWorkers=2` passed 138 with no new lint issues.
 Next resolve same-tick duel top-outs and presentation exceptions.
+
+**02:09** Verified `9a19766`. **P1 duel result.** A first-seat lock paused
+the second well halfway through a 60 Hz tick. The last-orb seed 17 fixture
+`node --single-threaded ../scratch/bot-review/duel.mjs` now advances both
+wells by 16.67 ms and gives a 3–3 draw (was 2–3 defeat), with single KOs
+unchanged. Defer the pause until both boards have stepped. Suppress further
+bot inputs after a death. Three red tests passed. `taskset -c 0,1 npx vitest run tests/unit/odyssey-{bot*,duel*,charm-use*,*victory*,*versus*,*physics*} --maxWorkers=2`
+passed 60 and `node ../scratch/campaign-review/duels.mjs "$PWD"` passed 24
+matches, 120 rounds and 96 intermissions. Retained pieces +200 in 100
+retired duels still open. Next protect visual callbacks, then revisit the
+v11 host loss window after settling and simultaneous attacks.

@@ -48,6 +48,7 @@ export class OdysseyBotMatch {
         this.transition = null;
         this.intermissionMs = 0;
         this.pendingDeaths = new Set();
+        this.steppingLiveDuel = false;
         this.deathAttackers = new Map();
         this.botTimeMs = 0;
         this.frozenRival = frozenRival;
@@ -233,7 +234,9 @@ export class OdysseyBotMatch {
         }
         this.players[index].isGameOver = true;
         this.pendingDeaths.add(index);
-        // Stop new input immediately. In-flight cascades can still finish at the barrier.
+        // Both gravity updates own this tick. Pausing the second well here would
+        // turn a simultaneous knockout into a win for the last well to update.
+        if (this.steppingLiveDuel) return;
         this.players.forEach((state) => { state.isPaused = true; });
     }
 
@@ -259,7 +262,12 @@ export class OdysseyBotMatch {
             this.duelRemainderMs += delta;
             while (this.duelRemainderMs + 1e-7 >= tick && !this.pendingDeaths.size) {
                 this.duelRemainderMs = Math.max(0, this.duelRemainderMs - tick);
-                this.stepBoards(time - this.duelRemainderMs, tick, humanCallbacks, playDropCallback);
+                this.steppingLiveDuel = true;
+                try {
+                    this.stepBoards(time - this.duelRemainderMs, tick, humanCallbacks, playDropCallback);
+                } finally {
+                    this.steppingLiveDuel = false;
+                }
             }
         }
         if (this.pendingDeaths.size) this._beginRoundBarrier();
@@ -275,7 +283,7 @@ export class OdysseyBotMatch {
         const tickDelta = this.frozenRival ? undefined : delta;
         updateGame(time, this.players[0], { physicsCallbacks: humanCallbacks, playDropCallback }, tickDelta);
         updateGame(time, this.players[1], { physicsCallbacks: this.botCallbacks }, tickDelta);
-        this.bot.update(delta, this.botTimeMs);
+        if (!this.pendingDeaths.size) this.bot.update(delta, this.botTimeMs);
     }
 
     _beginRoundBarrier() {
