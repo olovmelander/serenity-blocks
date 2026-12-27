@@ -29,7 +29,7 @@ function makeSnapshot({
     };
 }
 
-function samplePair(from, to) {
+function samplePair(from, to, elapsed = 10) {
     const interpolator = new SnapshotInterpolator({ interpolationDelay: 90 });
     [from, to].forEach((player, index) => {
         const timestamp = 1000 + index * 40;
@@ -39,7 +39,7 @@ function samplePair(from, to) {
             players: [{ steamId: 'remote', ...player }],
         }, { receivedAt: timestamp });
     });
-    return interpolator.getInterpolatedState('remote', 1100); // 25% through the interval
+    return interpolator.getInterpolatedState('remote', 1090 + elapsed);
 }
 
 describe('SnapshotInterpolator', () => {
@@ -70,11 +70,43 @@ describe('SnapshotInterpolator', () => {
         expect(frame.currentPiece).toEqual(after);
     });
 
-    it('keeps ordinary same-piece motion smooth between locks', () => {
+    it.each([
+        [1, 2, 1],
+        [7, 6, 8],
+    ])('keeps a falling O clear of the ledge it just left at x=%i', (x, toX, ledgeX) => {
+        const before = {
+            type: 'O', shape: SHAPES.O, rotation: 0, x, y: 6,
+        };
+        const after = { ...before, x: toX, y: 8 };
+        const grid = Array.from({ length: 24 }, () => Array(10).fill(0));
+        grid[8][ledgeX] = 1;
+        const frame = samplePair({ currentPiece: before, grid }, { currentPiece: after, grid });
+        const left = Math.round(frame.currentPiece.x);
+        const bottom = Math.round(frame.currentPiece.y) + 1;
+        expect(grid[bottom].slice(left, left + 2)).toEqual([0, 0]);
+    });
+
+    it('checks between half-cell crossings when sliding left under an overhang', () => {
+        const before = {
+            type: 'O', shape: SHAPES.O, rotation: 0, x: 5, y: 8,
+        };
+        const after = { ...before, x: 4, y: 10 };
+        const grid = Array.from({ length: 24 }, () => Array(10).fill(0));
+        grid[9][4] = 1;
+        // The poses at 20 and 30 ms are clear, but (4, 9) at 25 ms is occupied.
+        const frame = samplePair({ currentPiece: before, grid }, { currentPiece: after, grid }, 25);
+        expect(frame.currentPiece).toEqual(after);
+    });
+
+    it('keeps a clear diagonal smooth with an occupied cell outside its path', () => {
         const before = {
             type: 'O', shape: SHAPES.O, rotation: 0, x: 1, y: 6,
         };
-        const state = { lockSeq: 0, piecesPlaced: 1, currentPiece: before };
+        const grid = Array.from({ length: 24 }, () => Array(10).fill(0));
+        grid[8][1] = 1;
+        const state = {
+            lockSeq: 0, piecesPlaced: 1, currentPiece: before, grid,
+        };
         const frame = samplePair(state, { ...state, currentPiece: { ...before, x: 3, y: 7 } });
         expect(frame.currentPiece).toMatchObject({ x: 1.5, y: 6.25 });
     });

@@ -18,6 +18,33 @@
  */
 const STREAM_RESTART_GAP = 90;
 
+function clearDiagonal(from, to, grid) {
+    if (from.x === to.x || from.y === to.y || !grid?.length || !to.shape) return true;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    // The mini board rounds to whole cells. With integer endpoints the
+    // half-cell crossings on both axes occur at multiples of 1 / (2*|dx*dy|).
+    // Also check between crossings, as left and down round in opposite
+    // directions at ties. The short-move limit bounds this at 64 steps.
+    const steps = 4 * Math.abs(dx * dy);
+    let lastX = from.x;
+    let lastY = from.y;
+    for (let i = 1; i < steps; i++) {
+        const x = Math.round(from.x + (dx * i) / steps);
+        const y = Math.round(from.y + (dy * i) / steps);
+        if (x === lastX && y === lastY) continue;
+        lastX = x;
+        lastY = y;
+        for (let row = 0; row < to.shape.length; row++) {
+            const cells = grid[y + row];
+            for (let col = 0; col < to.shape[row].length; col++) {
+                if (to.shape[row][col] && cells?.[x + col]) return false;
+            }
+        }
+    }
+    return true;
+}
+
 export class SnapshotInterpolator {
     constructor(config = {}) {
         // Interpolation delay in ms (must be > packet interval)
@@ -339,7 +366,8 @@ export class SnapshotInterpolator {
             && fromState.lockSeq === toState.lockSeq
             && fromState.piecesPlaced === toState.piecesPlaced
             && Math.abs(toPiece.x - fromPiece.x) < 5
-            && Math.abs(toPiece.y - fromPiece.y) < 5) {
+            && Math.abs(toPiece.y - fromPiece.y) < 5
+            && clearDiagonal(fromPiece, toPiece, toState.grid)) {
             const piece = this._getScratchPiece(steamId);
             piece.type = toPiece.type;
             piece.shape = toPiece.shape;
