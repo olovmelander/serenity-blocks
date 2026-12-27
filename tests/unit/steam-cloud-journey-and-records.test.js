@@ -458,6 +458,26 @@ describe('New Journey with Steam Cloud on', () => {
         expect(cloudDoc().completedLevels[1].stars).toBe(3);
     });
 
+    it.each(['missing', 'unchanged'])('backfills a clear missed during startup with %s indexes', async (index) => {
+        const { sync, values, state } = device();
+        if (index === 'unchanged') {
+            state.completeLevel(1, CLEAR);
+            await upload(sync);
+        }
+        // A different category has already initialized both manifests.
+        sync.settingsManager = { get: () => ({ musicVolume: 0.3, keyBindings: {} }) };
+        await sync.syncFromCloud();
+        expect(cloudDoc('cloud_manifest.json').files['settings.json']).toBeDefined();
+        state.completeLevel(1, CLEAR);
+        state.completeLevel(2, CLEAR);
+        const boot = device({ values });
+        await boot.sync.syncFromCloud();
+        expect(Object.keys(cloudDoc().completedLevels)).toEqual(['1', '2']);
+        steam.cloudWrite.mockClear();
+        await device({ values }).sync.syncFromCloud();
+        expect(steam.cloudWrite.mock.calls.filter(([name]) => name === ODYSSEY)).toEqual([]);
+    });
+
     it('still unions progress within one journey, on both devices', () => {
         const { sync } = device();
         const journeyStartedAt = '2026-11-01T09:00:00.000Z';

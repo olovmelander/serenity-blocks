@@ -12,6 +12,7 @@ import {
 } from 'vitest';
 import { SteamCloudSyncManager } from '../../src/core/steam/steam-cloud-sync.js';
 import { createEmptyStatistics, mergeStatisticsSnapshots } from '../../src/core/progression/score-statistics.js';
+import { eventBus, EVENTS } from '../../src/events/event-bus.js';
 import { CONTROLLER_LAYOUT_VERSION } from '../../src/core/controller-layout.js';
 
 const steam = vi.hoisted(() => ({
@@ -289,6 +290,108 @@ describe('Steam Cloud scores, stats and settings across devices', () => {
             .filter(([file]) => file === 'highscores.json' || file === 'stats.json');
         expect(recordWrites).toHaveLength(2);
         for (const [, , options] of recordWrites) expect(options).toEqual({ queueIfOffline: false });
+    });
+});
+
+describe('recovered records before Cloud startup', () => {
+    // Keep the acknowledged index and IndexedDB, as on a real restart.
+    function restart(device) {
+        const sync = new SteamCloudSyncManager({
+            highScoreManager: device.manager.highScoreManager,
+            now: () => clock,
+        });
+        managers.push(sync);
+        return sync;
+    }
+    const writes = () => steam.cloudWrite.mock.calls.map(([name]) => name)
+        .filter((name) => name === 'stats.json' || name === 'highscores.json');
+
+    it('publishes a receipt recovered before registration even when both indexes still match', async () => {
+        const a = createDevice();
+        a.play(1000);
+        await a.sync();
+        // recoverPendingRuns can commit and remove the local journal before Cloud subscribes.
+        a.play(2000);
+        const boot = restart(a);
+        steam.cloudWrite.mockClear();
+        await boot.syncFromCloud();
+        expect(cloudDoc('highscores.json').highScores.map((r) => r.score)).toEqual([2000, 1000]);
+        expect(cloudDoc('stats.json').stats.totalGames).toBe(2);
+        expect(writes()).toEqual(['highscores.json', 'stats.json']);
+
+        // Unchanged sessions should neither echo the last upload nor hash a large book every refresh.
+        const again = restart(a);
+        const exported = vi.spyOn(again.highScoreManager, 'exportStatistics');
+        steam.cloudWrite.mockClear();
+        await again.syncFromCloud();
+        await again.syncFromCloud();
+        expect(exported).toHaveBeenCalledOnce();
+        expect(writes()).toEqual([]);
+    });
+
+    it('backfills both files for a profile whose existing index contains no record entries', async () => {
+        const a = createDevice();
+        const prefsOnly = new SteamCloudSyncManager({ settingsManager: a.manager.settingsManager });
+        managers.push(prefsOnly);
+        await prefsOnly.syncFromCloud();
+        expect(cloudDoc('cloud_manifest.json').files['settings.json']).toBeDefined();
+        expect(steam.cloud.has('stats.json')).toBe(false);
+        a.play(800);
+        await restart(a).syncFromCloud();
+        expect(cloudDoc('stats.json').stats.totalScore).toBe(800);
+        expect(cloudDoc('highscores.json').highScores[0].score).toBe(800);
+    });
+
+    it('retries an interrupted startup read and retains an unacknowledged replacement', async () => {
+        const a = createDevice();
+        a.play(1000);
+        await a.sync();
+        a.play(2000);
+        const boot = restart(a);
+        vi.spyOn(boot.highScoreManager, 'exportStatistics').mockRejectedValueOnce(new Error('busy'));
+        await boot.syncFromCloud();
+        expect(cloudDoc('stats.json').stats.totalGames).toBe(1);
+        const write = steam.cloudWrite.getMockImplementation();
+        steam.cloudWrite.mockImplementation((name, data) => (name === 'stats.json'
+            ? { success: false, supported: true } : write(name, data)));
+        await boot.syncFromCloud();
+        expect(boot.pendingUploads.has('stats.json')).toBe(true);
+        steam.cloudWrite.mockImplementation(write);
+        await restart(a).syncFromCloud();
+        expect(cloudDoc('stats.json').stats.totalGames).toBe(2);
+    });
+
+    it('keeps a local finish committed while the previous book snapshot is being read', async () => {
+        const a = createDevice();
+        a.play(1000);
+        await a.sync();
+        const boot = restart(a);
+        boot.initialize();
+        try {
+            const store = boot.highScoreManager;
+            const read = store.exportStatistics;
+            const entered = Promise.withResolvers();
+            const release = Promise.withResolvers();
+            vi.spyOn(store, 'exportStatistics').mockImplementationOnce(async () => {
+                const snapshot = await read();
+                entered.resolve();
+                await release.promise;
+                return snapshot;
+            });
+            const syncing = boot.syncFromCloud();
+            await Promise.race([entered.promise, syncing]);
+            expect(store.exportStatistics).toHaveBeenCalledOnce();
+            a.play(3000);
+            eventBus.emit(EVENTS.HIGH_SCORE_SAVED, { source: 'local' });
+            release.resolve();
+            await syncing;
+            await boot.flushPendingUploads();
+            expect(cloudDoc('stats.json').stats).toMatchObject({ totalGames: 2, totalScore: 4000 });
+            expect(cloudDoc('highscores.json').highScores.map((r) => r.score)).toEqual([3000, 1000]);
+            expect(boot.pendingUploads.size).toBe(0);
+        } finally {
+            boot.dispose();
+        }
     });
 });
 

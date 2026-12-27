@@ -1200,3 +1200,18 @@ and succeed next boot. Two red tests first, then 405 passed with
 and 41 file tests after formatting. Scoped lint unchanged. Permanent
 storage failure still depends on keeping the session open. Next recover
 saves made before subscriptions, then integrate migration fixes.
+
+**04:09** Verified `6705853`. P1 Steam startup loss reproduced for
+early writes, recovered run receipts and offline play. Even after two
+boots the remote still had score 1000, one run and orb 1. Matching or
+missing manifest entries bypassed the real data. Check scores, stats and
+Odyssey once per launch, including edits during slow reads, keeping
+unchanged profiles free of uploads. Recheck with
+`taskset -c 4 node ../scratch/review-save2/records.mjs "$PWD"` and
+`taskset -c 4 node ../scratch/review-save2/journey.mjs "$PWD"`.
+Now both copies hold scores 2000 and 1000, two runs and orbs 1–2, or the
+fresh New Journey when reset. Six failures reproduced, 58 targeted
+passed, scoped lint unchanged. 237 passed with
+`taskset -c 2,3 npx vitest run tests/unit/steam-cloud- tests/unit/steam-guest- tests/unit/steam-record- tests/unit/theme-collection-cloud tests/unit/odyssey-save- tests/unit/odyssey-new-journey --maxWorkers=2`.
+Next protect unrecognized save versions, check duplicate uploads and
+resume migration testing.

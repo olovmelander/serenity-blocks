@@ -597,11 +597,26 @@ export class SteamCloudSyncManager {
             await this._adoptCloudUnderLocalEdits(fileName, cloudEntry);
             return;
         }
+        const records = fileName === CLOUD_FILES.ODYSSEY || (this.highScoreManager
+            && (fileName === CLOUD_FILES.HIGHSCORES || fileName === CLOUD_FILES.STATS));
+        if (records && !this.reconciledFiles.has(fileName) && !this.pendingUploads.has(fileName)
+            && this.manifest.files?.[fileName]?.hash === cloudEntry?.hash) {
+            // Receipt recovery or a cleared orb can precede the Cloud listeners.
+            // Check actual data once on startup, reusing the acknowledged timestamp
+            // so unchanged records still match. Two missing entries count as equal.
+            const snapshot = this._captureLocalReadState(fileName);
+            const live = await this._buildLocalPayload(fileName, { updatedAt: cloudEntry?.updatedAt });
+            if (this.backgroundSyncStopped || this._hasLocalChangesSinceRead(fileName, snapshot)) return;
+            if (live === undefined) return; // Retry an unreadable local profile on the next sync.
+            if (live?.hash !== cloudEntry?.hash) await this.queueUpload(fileName, { flush: true });
+            this.reconciledFiles.add(fileName);
+            return;
+        }
         this.reconciledFiles.add(fileName);
         if (this.pendingUploads.has(fileName)) {
             await this._flushPendingUploads();
             if (this.backgroundSyncStopped || this.pendingUploads.has(fileName)) return;
-            if (fileName === CLOUD_FILES.STILLFALL) return; // The flush just read and merged both lists.
+            if (records || fileName === CLOUD_FILES.STILLFALL) return; // The flush just merged both copies.
         }
         const localEntry = this.manifest.files?.[fileName] || null;
 
@@ -1403,7 +1418,10 @@ export class SteamCloudSyncManager {
             payload = this._exportKeybinds({ includeUpdatedAt });
         } else if (fileName === CLOUD_FILES.ODYSSEY) {
             payload = this._exportOdyssey();
-            if (payload === undefined && queuedAt !== undefined) throw new Error('Local Odyssey read failed');
+            if (payload === undefined) {
+                if (queuedAt !== undefined) throw new Error('Local Odyssey read failed');
+                return undefined;
+            }
             if (payload) payload.recordSchema = 1;
         } else if (fileName === CLOUD_FILES.HIGHSCORES) {
             payload = await this._exportHighScores({ includeUpdatedAt });
