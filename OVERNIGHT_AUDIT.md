@@ -1288,3 +1288,15 @@ return still discards that outcome. Four red with the 04:13 focused
 command, then 1,136 passed with its wider command. No lint increase.
 Re-pinned host bookkeeping under compatibility 12. Old and new peers
 already accept authoritative carry totals. Next verify held seat expiry.
+
+**04:16** Verified `b52ba26`. P1 a held P3 seat remained occupied
+after 25s and two successions. Inherit the remaining 10s hold from the
+first roster notice, cancel all timers on demotion, disposal or seat change,
+avoid a second knockout. Delivery lag can extend the observed hold. Six
+red in `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/online-session-departures.test.js`. 1,143 passed in the 04:13 wider
+suite. Typecheck, `npm run check:boundaries` passed and lint unchanged.
+17 of 33 additional exploratory probes still red
+(`cd ../scratch/review-host2 && taskset -c 4 node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose live.test.js rejoin.test.js rematch.test.js seats.test.js goal.test.js`).
+These include deliberately incomplete control implementations. Next
+repair rapid relaunch at positive input acknowledgements, then missing
+round events and spectator continuity.

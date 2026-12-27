@@ -129,7 +129,7 @@ import { checkPeerBoardAgreement } from './ffa/peer-board-agreement.js';
 import { acceptsRematchVote, disposeFfaSessionTimers } from './ffa/session-teardown.js';
 import {
     adoptHostRoster, answerPing, endMatchIfAlone, holdDepartedSeat, isDeparted, matchIsOn, presentPlayers,
-    lobbyStatus, pulseFfaSession, SESSION_PULSE_MS,
+    lobbyStatus, pulseFfaSession, SESSION_PULSE_MS, cancelSeatRelease, resumeHeldSeat,
 } from './ffa/presence.js';
 import { seededRandom } from '../../utils/helpers.js';
 
@@ -533,9 +533,9 @@ export class FFAGameStateP2P {
             // RECONNECTION LOGIC: Revive player if they are in grace period
             if (existing.isDisconnected) {
                 console.log(`♻️ Player reconnected during grace period: ${name}`);
-                clearTimeout(existing.disconnectTimeout);
+                cancelSeatRelease(existing);
+                existing.heldSince = null;
                 existing.isDisconnected = false;
-                existing.disconnectTimeout = null;
 
                 // Broadcast update so everyone knows they are back
                 if (this.isHost) {
@@ -736,9 +736,7 @@ export class FFAGameStateP2P {
         if (!player) return;
         if (this.isHost) resyncInputBarrier.retireFfaPeerResync(this, steamId, 'removed');
 
-        if (player.disconnectTimeout) {
-            clearTimeout(player.disconnectTimeout);
-        }
+        cancelSeatRelease(player);
 
         console.log(`👋 Player permanently removed: ${player.name}`);
         this.network?.clearNegotiatedProtocol?.(steamId);
@@ -3639,10 +3637,7 @@ export class FFAGameStateP2P {
             disposeResyncState(this);
             this.attackRouter.isHost = false;
             this.inputJitterBuffer?.clear();
-            this.players.forEach((player) => {
-                clearTimeout(player.disconnectTimeout);
-                player.disconnectTimeout = null;
-            });
+            this.players.forEach(cancelSeatRelease);
         }
         if (['fixed60-v1', 'legacy-variable-v1'].includes(simulationClock)) {
             this._transitionSimulationClock(simulationClock);
@@ -3693,6 +3688,7 @@ export class FFAGameStateP2P {
 
         this.players.forEach((player, steamId) => {
             this.inputJitterBuffer?.addPlayer(steamId);
+            resumeHeldSeat(this, player);
             promoteSeat(player, this.roundGeneration);
             if (steamId !== this.localPlayerId) promoteOpponentBoard(player.gameState);
         });
@@ -4356,6 +4352,7 @@ export class FFAGameStateP2P {
         this.inputValidator?.reset();
         this.fragTracker?.reset();
         this.attackRouter?.clearHistory();
+        this.players.forEach(cancelSeatRelease);
         this.players.clear();
         this.gamePhase = 'waiting';
         this.winner = null;

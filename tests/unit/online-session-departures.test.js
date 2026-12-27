@@ -9,7 +9,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import {
-    buildSession, disposeSession, installSessionDom, startSessionMatch, step,
+    buildSession, disposeSession, installSessionDom, joinSession, startSessionMatch, step,
 } from './helpers/session-wire.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import {
@@ -186,6 +186,96 @@ describe('departures mid-match', () => {
         wire.cut('W9');
         await step(vi, wire, DEPARTED_IDLE_AFTER_MS + 1500, 500);
         expect(host.spectators.has('W9')).toBe(false);
+    });
+});
+
+describe('seat holds during host succession', () => {
+    async function loseSeatThenHost(departure, hostLoss) {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3'] });
+        await startSessionMatch(vi, session);
+        const { host, peers: [first, second, third], wire } = session;
+        const knockouts = [];
+        unsubscribes.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.PLAYER_TOPPED_OUT, (event) => {
+            if (event.steamId === 'P3') knockouts.push(Date.now());
+        }));
+        if (departure === 'leave') third.network.leaveLobby();
+        wire.cut('P3');
+        third.cleanup();
+        wire.drain();
+        if (departure === 'timeout') await step(vi, wire, DEPARTED_AFTER_MS + 1200);
+        expect(first.players.get('P3')?.isDisconnected).toBe(true);
+        expect(knockouts).toHaveLength(1);
+
+        // Repeating a disconnected roster must not extend the seat's life.
+        await step(vi, wire, 1500);
+        host.broadcastPlayerList();
+        if (hostLoss === 'leave') host.network.leaveLobby();
+        wire.drain();
+        wire.cut('H0');
+        host.cleanup();
+        if (hostLoss === 'crash') await step(vi, wire, 6200);
+        expect(first.isHost).toBe(true);
+        expect(second.network.hostSteamId).toBe('P1');
+        expect(first.players.get('P3')).toMatchObject({ isDisconnected: true, isAlive: false });
+        return {
+            first, second, wire, knockouts,
+        };
+    }
+
+    it.each([
+        ['leave', 'leave'], ['timeout', 'leave'], ['leave', 'crash'], ['timeout', 'crash'],
+    ])('releases the original seat after a %s and host %s', async (departure, hostLoss) => {
+        const {
+            first, second, wire, knockouts,
+        } = await loseSeatThenHost(departure, hostLoss);
+        await step(vi, wire, knockouts[0] + DEPARTED_SEAT_HOLD_MS - Date.now() - 500);
+        expect(first.players.get('P3')?.isDisconnected).toBe(true);
+        await step(vi, wire, 1000);
+        expect(first.players.has('P3')).toBe(false);
+        expect(second.players.has('P3')).toBe(false);
+        expect(knockouts).toHaveLength(1);
+    });
+
+    it('keeps a player who rejoins the successor during the hold', async () => {
+        const { first, second, wire } = await loseSeatThenHost('timeout', 'leave');
+        const returned = joinSession(vi, { ...session, host: first }, 'P3');
+        expect(returned.handshakeComplete).toBe(true);
+        expect(first.players.get('P3')).toMatchObject({ isDisconnected: false, awaitingSpawn: true });
+        await step(vi, wire, DEPARTED_SEAT_HOLD_MS + 2000);
+        expect(first.players.get('P3')?.isDisconnected).toBe(false);
+        expect(second.players.get('P3')?.isDisconnected).toBe(false);
+    });
+
+    it('keeps one deadline across two changes of host', async () => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4'] });
+        await startSessionMatch(vi, session);
+        const { host, peers: [first, second, third, fourth], wire } = session;
+        const leave = (game) => {
+            game.network.leaveLobby();
+            wire.drain();
+            game.cleanup();
+            wire.cut(game.localPlayerId);
+        };
+        leave(fourth);
+        await step(vi, wire, 2000);
+        leave(host);
+        expect(first.isHost).toBe(true);
+        await step(vi, wire, 2000);
+        leave(first);
+        expect(second.isHost).toBe(true);
+        await step(vi, wire, DEPARTED_SEAT_HOLD_MS - 4500);
+        expect(second.players.get('P4')?.isDisconnected).toBe(true);
+        await step(vi, wire, 1000);
+        expect(rosterOf(second)).toEqual(['H0', 'P1', 'P2', 'P3']);
+        expect(rosterOf(third)).toEqual(rosterOf(second));
+    });
+
+    it('cancels held seat timers on teardown', async () => {
+        const { first } = await loseSeatThenHost('leave', 'leave');
+        const held = ['H0', 'P3'].map((id) => first.players.get(id));
+        held.forEach((player) => expect(player.disconnectTimeout).toBeTruthy());
+        first.cleanup();
+        held.forEach((player) => expect(player.disconnectTimeout).toBeNull());
     });
 });
 

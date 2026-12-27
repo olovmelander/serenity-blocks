@@ -160,10 +160,9 @@ export function noteSilentPeers(game, now) {
 export function holdDepartedSeat(game, player, reason) {
     player.isDisconnected = true;
     player.departedReason = reason;
+    player.heldSince = Date.now();
     if (!game.isHost) return;
-    const { steamId } = player;
-    clearTimeout(player.disconnectTimeout);
-    player.disconnectTimeout = setTimeout(() => releaseHeldSeat(game, steamId), DEPARTED_SEAT_HOLD_MS);
+    scheduleSeatRelease(game, player);
     game.broadcastPlayerList();
     if (player.isAlive) knockOutDeparted(game, player);
 }
@@ -197,15 +196,45 @@ function knockOutDeparted(game, player) {
     });
 }
 
+/** @param {Record<string, any>} player */
+export function cancelSeatRelease(player) {
+    clearTimeout(player.disconnectTimeout);
+    player.disconnectTimeout = null;
+}
+
+/**
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} player
+ */
+function scheduleSeatRelease(game, player) {
+    cancelSeatRelease(player);
+    const elapsed = player.heldSince == null ? 0 : Math.max(0, Date.now() - player.heldSince);
+    const remaining = Math.max(0, DEPARTED_SEAT_HOLD_MS - elapsed);
+    player.disconnectTimeout = setTimeout(() => releaseHeldSeat(game, player), remaining);
+}
+
+/**
+ * Only the host owns a timer. On promotion inherit existing holds without
+ * awarding the departure again, even if the last snapshot predates the KO.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} player
+ */
+export function resumeHeldSeat(game, player) {
+    if (!game.isHost || !isDeparted(player) || player.steamId === game.localPlayerId) return;
+    player.isAlive = false;
+    if (player.gameState) player.gameState.isGameOver = true;
+    scheduleSeatRelease(game, player);
+}
+
 /**
  * The hold ran out: free the seat. One who went silent may still be running, so they
  * are told, before their session closes, rather than left talking to nobody.
  * @param {Record<string, any>} game
- * @param {string} steamId
+ * @param {Record<string, any>} player
  */
-function releaseHeldSeat(game, steamId) {
-    const player = game.players.get(steamId);
-    if (game._disposed || !isDeparted(player)) return;
+function releaseHeldSeat(game, player) {
+    const { steamId } = player;
+    if (game._disposed || !game.isHost || game.players.get(steamId) !== player || !isDeparted(player)) return;
     player.disconnectTimeout = null;
     if (player.departedReason === 'timeout' || player.departedReason === 'p2p_failed') {
         game.network?.sendP2PMessage?.(steamId, MessageTypes.PLAYER_KICKED, { reason: 'connection_lost' });
@@ -223,8 +252,8 @@ function releaseHeldSeat(game, steamId) {
 export function welcomeBack(game, steamId, reason) {
     const player = game.players.get(steamId);
     if (!isDeparted(player)) return false;
-    clearTimeout(player.disconnectTimeout);
-    player.disconnectTimeout = null;
+    cancelSeatRelease(player);
+    player.heldSince = null;
     player.isDisconnected = false;
     player.departedReason = null;
     if (!player.isAlive) player.awaitingSpawn = true;
@@ -295,7 +324,13 @@ function adoptRosterEntry(game, entry) {
     }
     if (entry.awaitingSpawn !== undefined) player.awaitingSpawn = entry.awaitingSpawn === true;
     // Never ourselves: if the host is holding our seat, our pings are bringing us back.
-    player.isDisconnected = entry.steamId !== game.localPlayerId && entry.isDisconnected === true;
+    const departed = entry.steamId !== game.localPlayerId && entry.isDisconnected === true;
+    // Record the first notice on this machine. Repeated rosters and a change
+    // of authority cannot restart the full hold or require synchronized clocks.
+    if (departed && !isDeparted(player)) player.heldSince = Date.now();
+    if (!departed) player.heldSince = null;
+    player.departedReason = null;
+    player.isDisconnected = departed;
     const color = peerColor(entry.color);
     if (color) player.color = color;
 }
