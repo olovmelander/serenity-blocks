@@ -105,19 +105,25 @@ export function checkRoundReceipt(game, steamId, receipt) {
         || ![0, 1, 2].includes(receipt.resultStage)) return;
     // Only a ping in this session can reach the handler.
     pendingWelcomes.get(game)?.delete(steamId);
-    if (receipt.roundGeneration < game.roundGeneration) {
+    const behind = receipt.roundGeneration < game.roundGeneration;
+    if (behind && game.gamePhase === 'playing') {
         repairRoundStart(game, steamId);
         return;
     }
     const result = game.lastMatchResults;
-    if (!result || result.roundGeneration !== game.roundGeneration
-        || receipt.roundGeneration !== game.roundGeneration
-        || receipt.resultStage >= resultStage(game)) return;
+    if (game.gamePhase !== 'finished' || !result || result.roundGeneration !== game.roundGeneration
+        || receipt.roundGeneration > game.roundGeneration
+        || (!behind && receipt.resultStage >= resultStage(game))) return;
 
     if (!nextRetry.has(result)) nextRetry.set(result, new Map());
     const retry = nextRetry.get(result);
     const now = Date.now();
     if (retry.get(steamId) > now) return;
     retry.set(steamId, now + 2000);
-    game.network.sendP2PMessage(steamId, MessageTypes.GAME_MATCH_END, result);
+    // The clock can expire during Survivor's round break. A peer missing
+    // that restart needs the new generation but must never start its loop.
+    game.network.sendP2PMessage(steamId, MessageTypes.GAME_MATCH_END, behind ? {
+        ...result,
+        recovery: { sharedSeed: game.sharedSeed, config: game.matchConfig },
+    } : result);
 }

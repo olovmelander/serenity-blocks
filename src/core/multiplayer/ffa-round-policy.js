@@ -1,4 +1,5 @@
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
+import { mergeHostMatchConfig } from './ffa/host-match-config.js';
 
 /**
  * A round that a knock-out ends holds this long before the next one starts, so the
@@ -168,15 +169,33 @@ export function applyFinalStandings(game, finalStats) {
  * host's restart arrives.
  */
 export function handleFfaMatchEnd(game, msg) {
-    const data = msg?.data || {};
     if (game._disposed || game.isHost) return;
-    if (data.roundGeneration !== undefined && data.roundGeneration !== game.roundGeneration) return;
+    const { recovery, ...data } = msg?.data || {};
+    if (data.roundGeneration !== undefined && data.roundGeneration !== game.roundGeneration) {
+        // Only the current host can repair an entire missed round. The
+        // ordinary result path still requires the exact current generation.
+        const seed = normalizeFfaRoundSeed(recovery?.sharedSeed);
+        if (!msg.from || msg.from !== game.network.hostSteamId || seed === null
+            || !isCount(data.roundGeneration) || data.roundGeneration <= game.roundGeneration
+            || !Array.isArray(data.finalStats) || typeof data.isGameOver !== 'boolean') return;
+        game.roundGeneration = data.roundGeneration;
+        game._lastLobbyStartGeneration = data.roundGeneration;
+        game.sharedSeed = seed;
+        game.matchConfig = mergeHostMatchConfig(game.matchConfig, recovery.config);
+        game.network.resetSnapshotBaselines?.();
+        game.lastMatchResults = null;
+    }
     // A departure during the Survivor beat can turn a round win into a match win.
     // Accept that promotion once. Replays must not replace the results or reopen the lobby.
     if (game.lastMatchResults && (game.lastMatchResults.isGameOver || !data.isGameOver)) return;
     const winnerName = data.winnerName || 'Draw';
     console.log(`🎊 MATCH OVER! Winner: ${winnerName}`);
 
+    // A delayed GO or its fallback timer cannot reopen a finished round.
+    game.hideCountdownOverlay?.();
+    clearTimeout(game._readyBarrierTimer);
+    game._readyBarrierTimer = null;
+    game._pendingRoundStart = null;
     game.gamePhase = 'finished';
     game.winner = data.winner
         ? (game.players.get(data.winner) || { steamId: data.winner, name: winnerName })

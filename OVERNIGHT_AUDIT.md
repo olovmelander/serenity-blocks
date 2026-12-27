@@ -1688,3 +1688,27 @@ malformed and newer formats preserved, scores still syncing.
 storage stays blocked are still vulnerable across process exit. Next tackle
 independent reports of a short Survivor round losing results and simultaneous
 local FFA deaths, then resume save-before-registration and concurrent remaps.
+
+**05:37** Verified `00be1f4`. Frozen `d897767` full simulated soak
+`cd ../scratch/soak20 && ./red.sh && ./replay.sh` passed 17 focused cases
+and 50 sessions / 117 matches, 153,090 hard-drop attempts, 631,964 applied
+inputs, 10,877 attacks, 46,650 target rows, 2,531 deaths. 104,272 drops,
+42,592 duplicates, 112,998 reorderings and 36,062 reliable replays in the
+impairment harness. All 530 sampled results agree, no missing seats,
+late totals, frozen finishes, illegal lifecycle transitions, exhausted
+recoveries, decoder failures or failed rematches. 2,976 of 2,980 transfers
+completed. 14 timers at disposal drained to zero within 20 s. Duplicate
+inputs and late attack reports were still rejected. Includes two one-hour
+simulated sessions. Wall time 512.8 s. See earlier frozen failures for comparison.
+
+**P1 Survivor missing the last restart** found in independent review after
+the soak. A host finishing at 60,360 ms after a KO at 57,960 could not
+repair a player or spectator stranded on round 1. The strict stale fence
+also regressed the case where only the restart was lost. Receipt repair
+now sends the result with seed and clamped host config to that peer only.
+Fence late starts, cancel GO fallback and stop retries in the waiting room.
+Five red plus two controls to seven green, seed 1630, isolated reliable loss
+or 500/2,900 ms outages. Four committed regressions also red then green
+via `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-delivery.test.js`. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{multiplayer*,online-fixed*,online-game-type}.test.js` 1,235 passed, typecheck
+and scoped lint clean. Next close the late victory UI race, stale held-seat
+sequence, simultaneous local deaths and settled Infinity roof regression.

@@ -65,6 +65,78 @@ describe('round notices across a temporary link loss', () => {
         expect(sendsTo('P2')).toBe(2);
     });
 
+    it.each(['P1', 'W2'])('recovers the final result when %s missed the entire last round', async (id) => {
+        session = await buildSession(vi, { peerIds: ['P1'], watcherIds: ['W2'] });
+        const { host, peers, wire } = session;
+        host.matchConfig.gameType = 'survivor';
+        host.matchConfig.endCondition = 'time';
+        host.matchConfig.endConditionValue = 1;
+        await startSessionMatch(vi, session);
+        host.matchStartTime = Date.now() - 58000;
+        host.fragTracker.recordDeath('P1');
+        wire.drain();
+        const client = peers.find((peer) => peer.localPlayerId === id);
+        expect(client.lastMatchResults.isGameOver).toBe(false);
+        const start = client.startGameLoop.mockClear();
+        await step(vi, wire, 2300);
+        await vi.advanceTimersByTimeAsync(100); // Round two starts after the time limit.
+        const late = withhold(MessageTypes.GAME_ROUND_RESTART, id);
+        wire.drain();
+        host.forceEndMatch();
+        wire.drain();
+        const final = host.lastMatchResults;
+        expect(final.isGameOver).toBe(true);
+        await step(vi, wire, 3200);
+        expect(client.roundGeneration).toBe(host.roundGeneration);
+        expect(client.sharedSeed).toBe(host.sharedSeed);
+        expect(client.lastMatchResults).toEqual(final);
+        const received = client.lastMatchResults;
+        const sends = wire.count(MessageTypes.GAME_MATCH_END);
+        wire.pending.push(...late);
+        wire.drain();
+        await step(vi, wire, 6000);
+        expect(client.lastMatchResults).toBe(received);
+        expect(client.gamePhase).toBe('finished');
+        expect(start).not.toHaveBeenCalled();
+        expect(wire.count(MessageTypes.GAME_MATCH_END)).toBe(sends);
+    });
+
+    it('retires the ready fallback if the result gets through before GO', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [client], wire } = session;
+        await startSessionMatch(vi, session);
+        host._readyBarrierEnabled = true;
+        const broadcast = host.network.broadcastToAll.bind(host.network);
+        vi.spyOn(host.network, 'broadcastToAll').mockImplementation((type, ...args) => (
+            type === MessageTypes.GAME_ROUND_START ? true : broadcast(type, ...args)
+        ));
+        host.restartMatch();
+        wire.drain();
+        expect(client._pendingRoundStart).toBeTypeOf('function');
+        host.forceEndMatch();
+        wire.drain();
+        expect(client.lastMatchResults.isGameOver).toBe(true);
+        await step(vi, wire, client.READY_BARRIER_TIMEOUT_MS + 2000);
+        expect(client.gamePhase).toBe('finished');
+        expect(client.loopRunning).toBe(false);
+        expect(client._pendingRoundStart).toBeNull();
+        expect(client._readyBarrierTimer).toBeNull();
+    });
+
+    it('stops resending old results once the host returns to the waiting room', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [client], wire } = session;
+        await startSessionMatch(vi, session);
+        host.forceEndMatch();
+        withhold(MessageTypes.GAME_MATCH_END, 'P1');
+        host.gamePhase = 'waiting';
+        client.gamePhase = 'waiting';
+        await step(vi, wire, 4000);
+        expect(wire.count(MessageTypes.GAME_MATCH_END)).toBe(1);
+        expect(client.lastMatchResults).toBeNull();
+        expect(client.gamePhase).toBe('waiting');
+    });
+
     it('repairs a missed promotion from round win to match win', async () => {
         session = await buildSession(vi, { peerIds: ['P1'], watcherIds: ['W2'] });
         const { host, peers: [first, watcher], wire } = session;
