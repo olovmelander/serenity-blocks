@@ -20,7 +20,8 @@
  * refused with the update message.
  */
 // Build 1 rejects a reliable recovery containing a legal 20-row garbage body.
-export const MATCH_COMPATIBILITY = 2;
+// Build 2 cannot decode the v9 board continuation carried by either protocol.
+export const MATCH_COMPATIBILITY = 3;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

@@ -36,8 +36,9 @@ export function continuationChanged(current, base, gridChanged) {
  * @param {number} start
  * @param {PackedPlayerSnapshotV7} player
  * @param {boolean} withGrid
+ * @param {(cell: BoardCell) => number} cellType Occupancy must match the packed grid.
  */
-export function writeContinuation(view, start, player, withGrid) {
+export function writeContinuation(view, start, player, withGrid, cellType) {
     let offset = start;
     if (!hasCursor(player)) {
         view.setUint8(offset, 0);
@@ -57,7 +58,7 @@ export function writeContinuation(view, start, player, withGrid) {
         const row = grid[y];
         for (let x = 0; x < COLS; x++) {
             const cell = row[x];
-            if (!cell) continue;
+            if (!cell || !cellType(cell)) continue;
             if (shift === 0) {
                 control = offset++;
                 view.setUint8(control, 0);
@@ -65,9 +66,14 @@ export function writeContinuation(view, start, player, withGrid) {
             const { id } = cell;
             if (id != null && first.has(id)) {
                 let code = 3;
-                if (row[x - 1]?.id === id) code = 1;
-                else if (grid[y - 1]?.[x]?.id === id) code = 2;
-                else view.setUint8(offset++, first.get(id));
+                if (row[x - 1]?.id === id && row[x - 1].type === cell.type) code = 1;
+                else if (grid[y - 1]?.[x]?.id === id && grid[y - 1][x].type === cell.type) code = 2;
+                else {
+                    const index = first.get(id);
+                    const source = grid[Math.floor(index / COLS)][index % COLS];
+                    if (source.type === cell.type) view.setUint8(offset++, index);
+                    else code = 0;
+                }
                 view.setUint8(control, view.getUint8(control) | (code << shift));
             } else if (id != null) {
                 first.set(id, y * COLS + x);
@@ -88,7 +94,7 @@ function byte(view, offset) {
  * Rebuild labels only on a newly decoded grid. A shared keyframe is immutable.
  * @param {DataView} view
  * @param {number} start
- * @param {PackedPlayerSnapshotV7} player
+ * @param {Pick<PackedPlayerSnapshotV7, 'grid'|'pieceCursor'|'piecesPlaced'|'crowdStamps'>} player
  * @param {boolean} withGrid
  */
 export function readContinuation(view, start, player, withGrid) {

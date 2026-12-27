@@ -69,6 +69,86 @@ function appendTrailingByte(buffer, value = 0xa5) {
     return tailed.buffer;
 }
 
+describe('v9 host migration data', () => {
+    const encoder = getBinaryEncoder();
+    const decoder = getBinaryDecoder();
+    const stream = { pieceCursor: 0, piecesPlaced: 70001, crowdStamps: 9 };
+    const encode = (player) => encoder.encodeSnapshot(makeSnapshot([player]));
+    const cells = (id) => ({ type: 'T', id });
+
+    it('keeps neighbouring and split identities across keyframes and identity-only deltas', () => {
+        const base = makeSnapshot([makePlayer(stream)]);
+        const { grid } = base.players[0];
+        grid[20][2] = cells(1);
+        grid[20][3] = cells(2);
+        grid[21][2] = cells(1);
+        grid[21][3] = cells(1);
+        grid[23][9] = cells(1);
+        const packed = decoder.decodeSnapshot(encoder.encodeSnapshot(base));
+        const first = packed.players[0];
+        expect(first).toMatchObject(stream);
+        const ids = (player) => player.lockedPieces.map((piece) => piece.pieceId);
+        const [a, b] = ids(first);
+        expect(a).not.toBe(b);
+        expect(ids(first)).toEqual([a, b, a, a, a]);
+        const changed = structuredClone(base);
+        changed.players[0].grid[20][3].id = 1;
+        const decoded = decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(changed, base), packed);
+        expect(ids(decoded.players[0])).toEqual([a, a, a, a, a]);
+        expect(ids(first)).toEqual([a, b, a, a, a]);
+    });
+
+    it('changes the cursor independently of the preview and pays nothing on motion-only deltas', () => {
+        const base = makeSnapshot([makePlayer(stream)]);
+        const baseline = decoder.decodeSnapshot(encoder.encodeSnapshot(base));
+        const current = structuredClone(base);
+        current.players[0].dropCounter++;
+        const motion = encoder.encodeDeltaSnapshot(current, base);
+        const quiet = decoder.decodeDeltaSnapshot(motion, baseline);
+        expect(quiet.players[0]).toMatchObject(stream);
+        current.players[0].pieceCursor = 233279;
+        const advance = encoder.encodeDeltaSnapshot(current, base);
+        expect(advance.byteLength - motion.byteLength).toBe(9);
+        const decoded = decoder.decodeDeltaSnapshot(advance, baseline);
+        expect(decoded.players[0].pieceCursor).toBe(233279);
+        expect(baseline.players[0].pieceCursor).toBe(0);
+        expect(encode(makePlayer(stream)).byteLength - encode(makePlayer()).byteLength).toBe(8);
+    });
+
+    it('omits only the empty prefix and rejects an out-of-range first row', () => {
+        const player = makePlayer();
+        const emptySize = encode(player).byteLength;
+        for (let y = GRID_ROWS - 1; y >= 0; y--) {
+            player.grid[y][9] = cells(1);
+            const bytes = encode(player);
+            expect(bytes.byteLength).toBe(emptySize + (GRID_ROWS - y) * 5);
+            const [decoded] = decoder.decodeSnapshot(bytes).players;
+            expect(decoded.grid).toHaveLength(GRID_ROWS);
+            expect(decoded.grid.flat().filter(Boolean)).toHaveLength(GRID_ROWS - y);
+            expect(decoded.grid[y][9].type).toBe('T');
+        }
+        const invalid = new DataView(Uint8Array.of(25).buffer);
+        expect(() => decoder._decodeGrid(invalid, 0)).toThrow(/invalid first occupied row/);
+    });
+
+    it('rejects invalid continuation tags, invalid cursors, bad references and truncated data', () => {
+        const player = makePlayer(stream);
+        player.grid[23][9] = cells(1);
+        const bytes = new Uint8Array(encode(player));
+        // Last group byte precedes four blind bytes and the winner flag.
+        const group = bytes.length - 6;
+        const tag = group - 9;
+        for (const [index, value] of [[tag, 2], [tag + 3, 255], [group, 1], [group, 2], [group, 3]]) {
+            const bad = bytes.slice();
+            bad[index] = value;
+            expect(() => decoder.decodeSnapshot(bad.buffer)).toThrow(/Malformed binary snapshot/);
+        }
+        for (let length = tag; length <= group; length++) {
+            expect(() => decoder.decodeSnapshot(bytes.slice(0, length).buffer)).toThrow(/continuation/);
+        }
+    });
+});
+
 describe('binary snapshot encoding', () => {
     it('round-trips a full snapshot preserving identity, stats, phase and tick', () => {
         const encoder = getBinaryEncoder();
@@ -377,7 +457,9 @@ describe('binary snapshot encoding', () => {
         expect([1, 3, 6, 7, 9].map((x) => player.grid[22][x].color)).toEqual(colors);
         expect(player.lockedPieces.filter((piece) => piece.type !== 'I').map((piece) => piece.color)).toEqual(colors);
         // Three changes including the return to default grey, at four bytes each.
-        expect(bytes.byteLength - encode(emptyGrid()).byteLength).toBe(12);
+        const uncoloured = emptyGrid();
+        uncoloured[22][4] = { type: 'I' };
+        expect(bytes.byteLength - encode(uncoloured).byteLength).toBe(12);
     });
 
     it('sends a delta for a colour-only change without repainting the baseline', () => {
@@ -398,7 +480,9 @@ describe('binary snapshot encoding', () => {
         const encoder = getBinaryEncoder();
         const encode = (board) => encoder.encodeSnapshot(makeSnapshot([makePlayer({ grid: board })]));
         const grid = emptyGrid().map((row) => row.map(() => ({ type: 'GARBAGE', color: '#00e676' })));
-        const base = encode(emptyGrid()).byteLength;
+        const uncoloured = emptyGrid();
+        uncoloured[0][0] = { type: 'O' };
+        const base = encode(uncoloured).byteLength;
         expect(encode(grid).byteLength - base).toBe(24 * 4);
         grid.forEach((row) => row.forEach((cell, x) => { if (x % 2) cell.color = '#ff1744'; }));
         const bytes = encode(grid);

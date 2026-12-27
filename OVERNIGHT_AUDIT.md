@@ -333,3 +333,30 @@ repeat play. Rematch generation 3 → 2. Peer errors 14 → 0 through the final 
 A longer baseline recorded 752 exceptions in ~25 s, though the separate drawing
 loop still displayed locks. Task peer counted 11 fresh frames. Reviewed both
 screenshots. No live Steam. Migration WIP still outstanding, resume next.
+
+**01:25** Verified `f0d5e54`. **P0, post-election simulation, fixed for
+settled boards.** Completes WIP `847e01d`. Body v9, both protocols,
+**match compatibility 3** (supersedes 2). New and older builds must update to
+play together. See ADR-0013 amendment. A promoted remote board resumes from
+the cursor at its preview, rebuilds connected pieces by group and blind ticks,
+and earns the same lock bonus. Counts and crowd stamps follow the host. Peer
+retains its own simulation. No new reliable packet per lock. Tested through
+three more placements at seed 517564 with no corrective download. In-flight
+cascades, unsent inputs and the full attack credit history remain risk areas.
+
+- `npm test -- --maxWorkers=3 tests/unit/ffa- tests/unit/online- tests/unit/steam-networking tests/unit/snapshot- tests/unit/network- tests/unit/frag-tracker tests/unit/versus- tests/unit/match-compatibility tests/unit/golden-rule-fixtures tests/unit/steam-p2p-packet-codec tests/unit/repository-review-fixes tests/unit/binary- tests/unit/garbage- tests/unit/host-migration tests/unit/multiplayer- tests/unit/net- tests/unit/protocol-` passed 1,529 tests. Initially adjusted two pins
+  after inspecting the changed wire trace (375 → 153 bytes) and the newly
+  transmitted opponent deals (both sides now see one piece at start). Corrected
+  an offset return type typo flagged by tsc. Focused 127 rerun plus
+  `npm run typecheck` passed. No added lint violations.
+- `node ../scratch/migration-cost.mjs 10` vs `24`, 1,000 packets each, seed
+  517564, eight 10×24 grids with eight occupied columns and 2×2 labelled groups,
+  change four cells on one board. Compared with detached v8 `f0d5e54`, no wrapper.
+  10 rows full 1,445 → 1,117 B (−22.7%), lock delta 186 → 147 B (−21.0%).
+  At 24 rows full 1,445 → 1,901 B (+31.6%), lock delta 186 → 245 B (+31.7%).
+  Movement alone 65 → 65 B in both. All 546,000 groups preserved. These cases
+  exclude pending garbage and blind cells. No inference about Steam throughput.
+- `cd ../scratch/browser-pair && ./run.sh 5175 rem-wifi netImpair=badwifi`
+  passed on the rematch checkpoint. 14 dropped, 5 reordered, 3 host validation
+  drops (logs name stale match nonces for resync ACK and ping), 0 decoding or
+  console errors. Next fix consecutive O locks not redrawing the opponent board.

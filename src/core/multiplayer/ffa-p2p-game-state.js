@@ -106,6 +106,7 @@ import { garbageBurstKey, cancelIncomingLines } from './ffa/garbage-helpers.js';
 import {
     insertLocalGarbagePrediction, insertPendingGarbage as insertPendingGarbageFor, predictLocalCounter,
 } from './ffa/garbage-insert.js';
+import { adoptOpponentStream, promoteOpponentBoard } from './ffa/promotion.js';
 import { clearEmptiesBoard, serializeBoardGrid } from './ffa/board-helpers.js';
 import {
     DEFAULT_VERSUS_GAME_TYPE, createVersusGarbageQueue, ensureAttackCredit,
@@ -2630,6 +2631,7 @@ export class FFAGameStateP2P {
                     adoptSpeed: adoptBoard,
                     adoptDropCounter: !ownsLocalPiece,
                 });
+                if (adoptBoard && !isLocalPlayer) adoptOpponentStream(player, playerData, this.sharedSeed);
                 if (adoptBoard && ownsLocalPiece) {
                     this._reconcileLocalPiece(player.gameState, playerData.currentPiece);
                 }
@@ -3606,8 +3608,9 @@ export class FFAGameStateP2P {
             this.inputJitterBuffer.clear();
         }
 
-        this.players.forEach((_player, steamId) => {
+        this.players.forEach((player, steamId) => {
             this.inputJitterBuffer?.addPlayer(steamId);
+            if (steamId !== this.localPlayerId) promoteOpponentBoard(player.gameState);
         });
 
         this.syncUnifiedLoopPlayers();

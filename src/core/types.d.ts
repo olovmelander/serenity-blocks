@@ -181,6 +181,10 @@ interface LockedPieceSnapshot {
  *  - ffa-p2p-game-state.js  _applySnapshotState()  (consumer)
  */
 interface PackedPlayerSnapshotV7 {
+  /** Body v9. The host can hand a display board to the elected successor. */
+  pieceCursor?: number;
+  piecesPlaced?: number;
+  crowdStamps?: number;
   steamId: string;
   name: string;
   color: string;

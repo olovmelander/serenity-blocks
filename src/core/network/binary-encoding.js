@@ -9,13 +9,15 @@
  * Compared to JSON: ~12KB → ~1.2KB
  */
 
+import { continuationChanged, readContinuation, writeContinuation } from './board-continuation.js';
 import { COLORS, SHAPES } from '../constants.js';
 import { BLIND_TICK_MS, sameBlindCells } from '../blind.js';
 
 // Magic bytes for format identification
 const BINARY_MAGIC = 0x5342_4E45; // "SBNE" - Serenity Blocks Network Encoding
 const DELTA_MAGIC = 0x5342_4E44; // "SBND" - Serenity Blocks Network Delta
-const FORMAT_VERSION = 8; // v8: hidden cells (blind attacks) replace the blind timers, and a blind entry's byte carries blind ticks; v7: per-garbage-ROW attacker color appended after the grid (placed garbage shows attacker color, not grey); v6: per-player awaitingSpawn byte (late-joiner ≠ eliminated); v5: per-garbage-entry attacker color (3-byte RGB); v4: sim/snapshot ids + ordered garbage provenance metadata
+const FORMAT_VERSION = 9; // v9: omit empty top rows and preserve continuation state for host migration
+// v8: hidden cells (blind attacks) replace the blind timers, and a blind entry's byte carries blind ticks; v7: per-garbage-ROW attacker color appended after the grid (placed garbage shows attacker color, not grey); v6: per-player awaitingSpawn byte (late-joiner ≠ eliminated); v5: per-garbage-entry attacker color (3-byte RGB); v4: sim/snapshot ids + ordered garbage provenance metadata
 /** The packed body's format, for the match compatibility pin (match-compatibility.js). */
 export const BINARY_BODY_FORMAT_VERSION = FORMAT_VERSION;
 
@@ -28,6 +30,7 @@ const DELTA_FLAGS = {
     GARBAGE: 1 << 4, // Garbage queue
     DROPS: 1 << 5, // Drop counters
     BLIND: 1 << 6, // Hidden cells (blind attacks)
+    CONTINUATION: 1 << 7, // Simulation state for a successor
 };
 
 // Cell types mapping (4 bits = 16 values)
@@ -59,7 +62,7 @@ const GAME_PHASE_MAP = new Map(GAME_PHASES.map((phase, i) => [phase, i]));
 // Grid dimensions
 const GRID_COLS = 10;
 const GRID_ROWS = 24; // Including hidden rows
-const GRID_BYTES = GRID_COLS * GRID_ROWS / 2;
+const ROW_BYTES = GRID_COLS / 2;
 const DEFAULT_GARBAGE_COLOR = COLORS.GARBAGE || '#808080';
 const isGarbageType = (type) => type === 'GARBAGE' || type === 'CLEAN_GARBAGE'
     || type === 'garbage' || type === 'clean_garbage';
@@ -229,6 +232,9 @@ function copyPackedPlayerSnapshot(player) {
         garbageEntries: player.garbageEntries,
         lockedPieces: player.lockedPieces,
         blind: player.blind,
+        pieceCursor: player.pieceCursor,
+        piecesPlaced: player.piecesPlaced,
+        crowdStamps: player.crowdStamps,
     };
 }
 
@@ -356,12 +362,13 @@ export class BinaryEncoder {
      * Encode a single player's delta.
      * @param {ArrayBuffer} buffer
      * @param {DataView} view
-     * @param {number} offset
+     * @param {number} start
      * @param {PackedPlayerSnapshotV7} current
      * @param {PackedPlayerSnapshotV7} baseline
      * @returns {number}
      */
-    _encodePlayerDelta(buffer, view, offset, current, baseline) {
+    _encodePlayerDelta(buffer, view, start, current, baseline) {
+        let offset = start;
         // Calculate Change Mask
         let mask = 0;
 
@@ -426,6 +433,10 @@ export class BinaryEncoder {
             mask |= DELTA_FLAGS.BLIND;
         }
 
+        if (continuationChanged(current, baseline, Boolean(mask & DELTA_FLAGS.GRID))) {
+            mask |= DELTA_FLAGS.CONTINUATION;
+        }
+
         // Write Mask
         view.setUint8(offset++, mask);
 
@@ -473,6 +484,10 @@ export class BinaryEncoder {
             }
         }
 
+        if (mask & DELTA_FLAGS.CONTINUATION) {
+            offset = writeContinuation(view, offset, current, Boolean(mask & DELTA_FLAGS.GRID), this._getCellType);
+        }
+
         if (mask & DELTA_FLAGS.BLIND) {
             offset = this._encodeBlind(view, offset, current.blind);
         }
@@ -512,7 +527,7 @@ export class BinaryEncoder {
                 const right = r2[x];
                 if (left === right) continue;
                 const type = left?.type || left?.shapeKey;
-                if (type !== (right?.type || right?.shapeKey)) return true;
+                if (type !== (right?.type || right?.shapeKey) || left?.id !== right?.id) return true;
                 if (isGarbageType(type)
                     && (left.color || DEFAULT_GARBAGE_COLOR) !== (right.color || DEFAULT_GARBAGE_COLOR)) return true;
             }
@@ -554,7 +569,7 @@ export class BinaryEncoder {
         view.setUint16(offset, Math.min(player.dropCounter || 0, 65535), true); offset += 2;
         view.setUint16(offset, Math.min(player.dropInterval || 1000, 65535), true); offset += 2;
 
-        // === GRID (120 bytes - 2 cells per byte) ===
+        // === GRID (first occupied row, then 2 cells per byte) ===
         offset = this._encodeGrid(buffer, view, offset, player.grid);
 
         // === GARBAGE ROW COLORS (v7+, variable: 1 + count*4 bytes) ===
@@ -578,10 +593,8 @@ export class BinaryEncoder {
             offset = this._encodeGarbageEntry(buffer, view, offset, garbageEntries[i]);
         }
 
-        // === LOCKED PIECES (variable length) - Skip for bandwidth optimization ===
-        // Locked pieces can be reconstructed from grid, so we skip them
-        // to save ~200+ bytes per player
-        view.setUint8(offset++, 0); // lockedPieces count = 0
+        // v9 replaces the reserved locked-piece count with the continuation tag.
+        offset = writeContinuation(view, offset, player, true, this._getCellType);
 
         // === HIDDEN CELLS (v8, 4 + 2 bytes per hidden cell) ===
         offset = this._encodeBlind(view, offset, player.blind);
@@ -590,20 +603,15 @@ export class BinaryEncoder {
     }
 
     /**
-     * Encode the game grid (10x24 = 240 cells → 120 bytes)
-     * Uses 4 bits per cell (2 cells per byte)
+     * One byte says how many empty rows precede the stack, including the
+     * hidden area. Only the remaining rows cost five bytes each.
      */
     _encodeGrid(buffer, view, offset, grid) {
-        if (!grid || !Array.isArray(grid)) {
-            // Empty grid - fill with zeros
-            for (let i = 0; i < 120; i++) {
-                view.setUint8(offset + i, 0);
-            }
-            return offset + 120;
-        }
-
-        let byteIndex = 0;
-        for (let y = 0; y < GRID_ROWS; y++) {
+        let start = 0;
+        while (start < GRID_ROWS && !grid?.[start]?.some(Boolean)) start++;
+        view.setUint8(offset, start);
+        let byteIndex = 1;
+        for (let y = start; y < GRID_ROWS; y++) {
             const row = grid[y] || [];
             for (let x = 0; x < GRID_COLS; x += 2) {
                 const cell1 = this._getCellType(row[x]);
@@ -613,7 +621,7 @@ export class BinaryEncoder {
             }
         }
 
-        return offset + 120;
+        return offset + byteIndex;
     }
 
     /**
@@ -1077,12 +1085,13 @@ export class BinaryDecoder {
     /**
      * @param {ArrayBuffer} buffer
      * @param {DataView} view
-     * @param {number} offset
+     * @param {number} start
      * @param {PackedPlayerSnapshotV7} basePlayer
      * @param {number} [version]
      * @returns {{player: PackedPlayerSnapshotV7, offset: number}}
      */
-    _decodePlayerDelta(buffer, view, offset, basePlayer, version = FORMAT_VERSION) {
+    _decodePlayerDelta(buffer, view, start, basePlayer, version = FORMAT_VERSION) {
+        let offset = start;
         const mask = this._readUint8(view, offset++, 'player delta mask');
         const p = copyPackedPlayerSnapshot(basePlayer);
 
@@ -1110,14 +1119,14 @@ export class BinaryDecoder {
 
         // Grid
         if (mask & DELTA_FLAGS.GRID) {
-            p.grid = this._decodeGrid(buffer, view, offset);
-            offset += GRID_BYTES;
+            const decoded = this._decodeGrid(view, offset);
+            p.grid = decoded.grid;
+            ({ offset } = decoded);
             // v7: paint per-garbage-row attacker colors before rebuilding locked pieces so both
             // the grid (rendered) and lockedPieces carry the attacker color.
             if (version >= 7) {
                 offset = this._applyGarbageRowColors(view, offset, p.grid);
             }
-            p.lockedPieces = this._reconstructLockedPiecesFromGrid(p.grid);
         }
 
         // Piece
@@ -1154,6 +1163,12 @@ export class BinaryDecoder {
             }
             p.garbageEntries = garbageEntries;
         }
+
+        const gridChanged = Boolean(mask & DELTA_FLAGS.GRID);
+        if (mask & DELTA_FLAGS.CONTINUATION) {
+            offset = readContinuation(view, offset, p, gridChanged);
+        }
+        if (gridChanged) p.lockedPieces = this._reconstructLockedPiecesFromGrid(p.grid);
 
         // Hidden cells
         if (mask & DELTA_FLAGS.BLIND) {
@@ -1202,8 +1217,9 @@ export class BinaryDecoder {
         const dropInterval = view.getUint16(offset, true); offset += 2;
 
         // === GRID ===
-        const grid = this._decodeGrid(buffer, view, offset);
-        offset += GRID_BYTES;
+        const decoded = this._decodeGrid(view, offset);
+        const { grid } = decoded;
+        ({ offset } = decoded);
 
         // === GARBAGE ROW COLORS (v7+) ===
         if (version >= 7) {
@@ -1237,11 +1253,8 @@ export class BinaryDecoder {
             offset = result.offset;
         }
 
-        // === LOCKED PIECES (skipped in encoding) ===
-        const lockedPieceCount = this._readUint8(view, offset++, 'locked-piece count');
-        if (lockedPieceCount !== 0) {
-            throw new Error('Malformed binary snapshot: locked pieces are not encoded in binary-v1');
-        }
+        const continuation = { grid };
+        offset = readContinuation(view, offset, continuation, true);
         const lockedPieces = this._reconstructLockedPiecesFromGrid(grid);
 
         // === HIDDEN CELLS (v8) ===
@@ -1263,7 +1276,7 @@ export class BinaryDecoder {
                 garbagePending,
                 dropCounter,
                 dropInterval,
-                grid,
+                ...continuation,
                 currentPiece,
                 nextPieces,
                 garbageEntries,
@@ -1277,12 +1290,15 @@ export class BinaryDecoder {
     /**
      * Decode the game grid
      */
-    _decodeGrid(buffer, view, offset) {
-        this._assertAvailable(view, offset, GRID_BYTES, 'grid');
+    _decodeGrid(view, offset) {
+        const start = this._readUint8(view, offset, 'first occupied row');
+        if (start > GRID_ROWS) throw new Error('Malformed binary snapshot: invalid first occupied row');
+        this._assertAvailable(view, offset + 1, (GRID_ROWS - start) * ROW_BYTES, 'grid');
         const grid = [];
+        for (let y = 0; y < start; y++) grid.push(Array(GRID_COLS).fill(null));
 
-        let byteIndex = 0;
-        for (let y = 0; y < GRID_ROWS; y++) {
+        let byteIndex = 1;
+        for (let y = start; y < GRID_ROWS; y++) {
             grid[y] = [];
             for (let x = 0; x < GRID_COLS; x += 2) {
                 const byte = view.getUint8(offset + byteIndex);
@@ -1296,7 +1312,7 @@ export class BinaryDecoder {
             }
         }
 
-        return grid;
+        return { grid, offset: offset + byteIndex };
     }
 
     _decodeCell(cellTypeIndex) {
@@ -1343,7 +1359,7 @@ export class BinaryDecoder {
                     x,
                     y,
                     color: cell.color || COLORS[cell.type] || COLORS.GARBAGE,
-                    pieceId: `grid-${y}-${x}`,
+                    pieceId: cell.id ?? `grid-${y}-${x}`,
                 });
             }
         }

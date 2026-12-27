@@ -38,6 +38,9 @@ export function buildStateSnapshot(game) {
         grid: player.gameState.boardGrid,
         currentPiece: player.gameState.currentPiece,
         nextPieces: player.gameState.nextPieces,
+        pieceCursor: player.gameState.randomGenerator?.getState?.(),
+        piecesPlaced: player.gameState.piecesPlaced,
+        crowdStamps: player.crowdStamps,
         dropCounter: player.gameState.dropCounter,
         dropInterval: player.gameState.dropInterval,
         garbageEntries: player.garbageQueue.entries.map((entry) => ({

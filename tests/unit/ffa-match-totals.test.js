@@ -114,9 +114,9 @@ describe('match totals outlive recent combat history', () => {
         wire.drain();
         await step(vi, wire, 6000);
         for (const game of [host, peer]) {
-            // Fresh starts deal only owned boards. The peer does not spawn H0's piece.
+            // Every client now sees the first deal through the v9 placement count.
             expect(result(game, 'H0')).toMatchObject({
-                attacksSent: 0, attackLinesSent: 0, bpm: game.isHost ? 1 : 0, frags: 0,
+                attacksSent: 0, attackLinesSent: 0, bpm: 1, frags: 0,
             });
             expect(result(game, 'P1').bpm).toBe(1);
             expect(result(game, 'P1').deaths).toBe(0);

@@ -107,3 +107,26 @@ Two statements above are out of date and stay as written for the record:
   ([ADR-0026](0026-match-compatibility-number.md)), which the join handshake and the match list
   check. A change to the body, the resync sidecar or the versus rules raises that number; the
   protocol versions keep meaning the envelope and the snapshot frame.
+
+## Amendment — 2026-12-27, packed body 9 and match compatibility 3
+
+A promoted player was dealing unseeded pieces to opponents and simulating every
+occupied cell as a separate falling body. Both protocols now carry body 9. The
+protocol numbers and default remain unchanged. Builds with compatibility 1 or 2
+cannot decode this body and must update before joining.
+
+- Each grid starts with its empty top row count (0 to 24), then five bytes per
+  remaining row, then the existing attacker colours. The decoder restores all rows.
+- The former zero locked-piece count is a continuation tag. Zero means absent.
+  One carries two little-endian 32-bit words. The first stores the piece generator
+  cursor in its low 24 bits and the crowd stamps in its high byte. The second holds
+  the match placement count. The round supplies the seed. Per four occupied cells,
+  one control byte describes their relative identities, plus an index per nonlocal
+  reference. See `board-continuation.js`. Only a new grid carries these groups.
+- Delta bit 7 carries the same section just before the blind state. Motion alone
+  spends no continuation bytes. Do not mutate a shared keyframe when decoding.
+- `binary-encoding-roundtrip`, `snapshot-frame-v2`, `match-compatibility` and
+  `online-session-host-loss` enforce this contract. The exact recovery boundary
+  remains [ADR-0014](0014-versioned-reliable-resync-sidecar.md). A live snapshot
+  lacks in-flight physics, unsent inputs and the full credit history. An election
+  during a cascade still needs a safe way to continue.
