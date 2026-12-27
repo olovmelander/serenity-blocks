@@ -592,3 +592,13 @@ passed 60 and `node ../scratch/campaign-review/duels.mjs "$PWD"` passed 24
 matches, 120 rounds and 96 intermissions. Retained pieces +200 in 100
 retired duels still open. Next protect visual callbacks, then revisit the
 v11 host loss window after settling and simultaneous attacks.
+
+**02:10** Verified `5c4130b`. **P1 victory and input loss.** Throwing visual
+observers on KO, round win and victory could skip the death or make a 3–0
+win fail with match-error. A broken chime also left a lap with no finish
+input. Record the death first, guard the presentation and arm inputs before
+feedback. `node ../scratch/campaign-review/feedback.mjs "$PWD"` now preserves
+the victory, next rounds and lap controls. Four red tests now pass within
+`taskset -c 0,1 npx vitest run tests/unit/odyssey-{gameplay-objectives,bot-match,*lap*,*showcase*,*announcement*,*presentation*}.test.js --maxWorkers=2` (89), lint delta clean.
+Next reproduce a P0 split after 5.7s of isolated packet loss, with old and
+new hosts still active. Check authority and rematch protections before edits.

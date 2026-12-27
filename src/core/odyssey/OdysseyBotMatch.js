@@ -1,6 +1,7 @@
 import {
     GameState, applyGarbage, fillBag, hardDrop, move, rotate, softDrop, spawnPiece, updateGame,
 } from '../game.js';
+import { runFeedback } from '../game-feedback.js';
 import { MultiPlayerState } from '../multi-player-state.js';
 import { advanceFixedCascade, retireFixedCascade } from '../physics.js';
 import { HIDDEN_ROWS } from '../constants.js';
@@ -170,7 +171,7 @@ export class OdysseyBotMatch {
 
     _callVisual(index, name, ...args) {
         if (this.stopped || !this.isActive() || !this.roundActive) return;
-        this.visualCallbacks[index]?.[name]?.(...args);
+        runFeedback(() => this.visualCallbacks[index]?.[name]?.(...args));
     }
 
     _moveBot(direction) {
@@ -228,12 +229,11 @@ export class OdysseyBotMatch {
     markTopOut(index) {
         if (!this._ownsRound(this.roundGeneration) || !this.players[index]?.isAlive) return;
         if (index === 0 && !this.pendingDeaths.has(0) && this.topOutGuard?.()) return;
-        if (!this.pendingDeaths.has(index)) {
-            this.deathAttackers.set(index, this._knockoutCredit(index));
-            this._callVisual(index, 'onTopOut');
-        }
+        if (this.pendingDeaths.has(index)) return;
+        this.deathAttackers.set(index, this._knockoutCredit(index));
         this.players[index].isGameOver = true;
         this.pendingDeaths.add(index);
+        this._callVisual(index, 'onTopOut');
         // Both gravity updates own this tick. Pausing the second well here would
         // turn a simultaneous knockout into a win for the last well to update.
         if (this.steppingLiveDuel) return;

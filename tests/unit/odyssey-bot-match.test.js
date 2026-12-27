@@ -160,6 +160,22 @@ describe('Odyssey beat-the-bot match', () => {
         await match.transition;
     });
 
+    it.each(['onTopOut', 'onRoundWin', 'onVictory'])('keeps the duel result if %s fails', async (name) => {
+        const { match } = createMatch();
+        const fault = new Error('board unavailable');
+        const feedback = vi.fn(() => { throw fault; });
+        const callbacks = { [name]: feedback };
+        match.setPresentation({ getHumanCallbacks: () => callbacks, getBotCallbacks: () => callbacks });
+        match.multiplayer.frags[0] = match.targetFrags - 1;
+        await resolveDeath(match, 1, 0);
+        expect(feedback).toHaveBeenCalledOnce();
+        expect(match.error).toBeFalsy();
+        expect(match.multiplayer.winner).toBe(0);
+        expect(match.pendingDeaths.size).toBe(0);
+        expect(match.session.hybridEngine.checkVictory()).toBe(true);
+        expect(console.warn).toHaveBeenCalledWith(expect.any(String), fault);
+    });
+
     it.each([0, 1])('plays the seventh-frag celebration on winner %i before ending the round', async (winner) => {
         const { match } = createMatch();
         const effects = [0, 1].map(() => ({ onRoundWin: vi.fn(), onVictory: vi.fn() }));

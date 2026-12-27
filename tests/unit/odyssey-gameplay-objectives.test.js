@@ -332,6 +332,18 @@ describe('OdysseyMode gameplay objectives', () => {
         expect(reloaded.isLevelUnlocked(2)).toBe(true);
     });
 
+    it('arms finish controls even if a showcase chime cannot play', () => {
+        const { mode, session } = createMode(getLevelById(32));
+        const fault = new Error('device lost');
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        mode.deps.soundManager.sfxPlayer.playLevelUp.mockImplementationOnce(() => { throw fault; });
+        mode._enterVictoryLap(session);
+        mode._enterVictoryLap(session);
+        expect(mode._setupVictoryLapInputs).toHaveBeenCalledOnce();
+        expect(session.gameState.victoryLapActive).toBe(true);
+        expect(console.warn).toHaveBeenCalledWith(expect.any(String), fault);
+    });
+
     it('keeps authored showcase goals playable until the player finishes the victory lap', async () => {
         const harness = createMode(getLevelById(32));
         const { mode, session } = harness;

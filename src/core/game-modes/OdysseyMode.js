@@ -52,6 +52,7 @@ import {
     DEMO_FIXED_SIMULATION_CLOCK,
     DEMO_LEGACY_SIMULATION_CLOCK,
 } from '../demo/DemoRecorder.js';
+import { runFeedback } from '../game-feedback.js';
 import { readFlag } from '../flags.js';
 import { canWriteLegacySimulationResults } from './single-player-result-compatibility.js';
 import { generateSessionSeed } from '../session-rng.js';
@@ -2445,29 +2446,21 @@ export class OdysseyMode extends BaseGameMode {
         session.gameState.victoryLapActive = true;
         session.gameState.victoryLapStartTime = performance.now();
 
-        // Show goal complete overlay
-        this._showGoalCompleteOverlay();
+        // A failed effect cannot leave the player in a lap with no way to finish.
+        this._setupVictoryLapInputs();
+        runFeedback(() => this._showGoalCompleteOverlay());
 
-        // Trigger theme combo effects for victory celebration: one reaction a frame or two. Both
-        // top tiers in the frame that also shows the overlay and chimes piled the theme's biggest
-        // (often first-use) work onto the goal moment while play goes on (audit 2026-10-18).
-        emitCombo({ comboCount: 10 });
+        // Spread the two most expensive theme reactions across frames while play continues.
+        runFeedback(() => emitCombo({ comboCount: 10 }));
         setTimeout(() => {
-            if (this._isLevelSessionActive(session)) emitLineClear({ lineCount: 4, comboCount: 10 });
+            if (this._isLevelSessionActive(session)) {
+                runFeedback(() => emitLineClear({ lineCount: 4, comboCount: 10 }));
+            }
         }, 50);
 
-        // Update HUD to show victory lap state
-        if (this.odysseyHUD) {
-            this.odysseyHUD.enterVictoryLap();
-        }
-
-        // Play celebration sound
-        this.deps?.soundManager?.sfxPlayer?.playLevelUp?.();
-
-        announceOdysseyGoal(session);
-
-        // Set up victory lap input handler
-        this._setupVictoryLapInputs();
+        runFeedback(() => this.odysseyHUD?.enterVictoryLap());
+        runFeedback(() => this.deps?.soundManager?.sfxPlayer?.playLevelUp?.());
+        runFeedback(() => announceOdysseyGoal(session));
 
         console.log('[Odyssey] Victory lap started - press Enter to finish or keep playing for more stars');
     }
