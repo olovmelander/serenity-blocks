@@ -532,3 +532,54 @@ loops with simulated transport in one process.
 Running `race30`, broad suite on `reverseAck`, `bash linkwire.sh dg settled 1`
 and `bash edge/proof.sh proofC reverseAck 3`. Next check the remaining
 overlap cases against actual resolution. No pending source work.
+
+**14:14** Verified `40020eb` and fixes through `1fa3b1a`. `race30` passed
+17 offsets × 3, 20 partitions, 84 epoch and 17 additional checks. Broad
+multiplayer at `0861fe8` passed 2,320. Eight link seeds at `be13d27`
+(`BRIEF=1 node pairs.cjs da de df dg`) agreed 720/720 in 144 matches,
+1,012,320 frozen player-ms versus 1,248,496 at start (−236,176, −18.9%),
+versus 958,176 in df (+54,144, +5.65%). 1,804 pauses, p95 1,136 ms,
+peak 2,016 ms. Stale input rejects 5,626 versus 6,205 at start.
+
+P1, FFA garbage parity in `ffa/attack-request.js` and real loop regression
+`tests/unit/online-session-attack-parity.test.js`, seed 1630.
+
+- `ecd8c3f`. Batch and clear in one drain could pay for a failed lock before
+  its spawn microtask advanced the placement. `bash edge/spool.sh spoolA reverseAck 4`
+  at 900/1300/1400 ms produced two garbage rows after zero cleared.
+  Two red cases, two controls. Retire completed empty locks during this
+  interval while preserving genuine early reports. Related 259/259.
+- `ccbaaf6`. A predicted single retired a host chain. Twelve drops at
+  level one in `bash edge/chain.sh chainA spool 0` and Vitest
+  `-t 'credits the second cascade'`. Corrected new fixture's leftmost
+  bit to 512, then one red, one green. Hold a pending single by combo
+  identity and settle once, including any second wave. Related 261/261,
+  focused attack, barrier and succession 117/117.
+- `6cf795e`. Even a late report with a real matching clear could replace
+  holes, wave depth or perfect clear credit. Case 4 round 2 P1 placement 22
+  sent an extra row. Five new failing cases plus loss of a confirmed
+  perfect after four incoming garbage rows. Use the settled record for
+  line/bonus calculations. Added `ffa-attack-request.test.js` coverage.
+  453/453 before final bonus test, 274/274 related with it. `raceF` all
+  offsets/partitions/epochs/extras green, broad multiplayer 2,339/2,339.
+- `1fa3b1a`. Invalid or far-future stamps could send attacks and silence
+  later genuine reports. Five red, then five passing including next attack.
+  Reject supplied invalid stamps. Keep older unstamped payloads working.
+  Share the existing four-placement input limit across `ffa-input-batching.js`
+  and `ffa/input-defer.js`. Replaced the latter's inherited nested ternary
+  lint failure with explicit callback selection. Related input, attack and
+  protocol 422/422, focused final rerun 171/171. Scoped lint, architecture
+  fitness and typecheck passed.
+
+Scratch `bash edge/proof.sh proofF authoritative 4` (also proofC reverseAck,
+proofD spool and proofE singles), `node edge/outcomes.cjs proofC proofD proofE proofF`.
+Each simulated run agreed 186/186 across 42 matches. Settled outcome
+differences 3 → 4 → 2 → 0. Last run 6,775 equal, 2 without a claim and
+3 without a settled clear (interruption and zero-line effects included).
+Freeze totals 139,184 → 143,584 → 131,648 → 138,064 player-ms, p95
+1,072 → 1,072 → 1,040 → 1,056 ms, peaks 1,840 → 1,440 → 1,488 → 1,488.
+Adaptive inputs, no universal speedup. `node edge/check.cjs proofC` matched
+4,790/4,790 active same-placement probes. Full extra resolution under CPU
+contention cost median 110, p95 243, p99 746 and peak 5,928 µs. Avoid
+that extra work in normal play. Running broader `raceG`, `multiG` and
+link-seed probes for the remaining simultaneous and future reports. No WIP.
