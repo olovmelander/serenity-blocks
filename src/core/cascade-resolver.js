@@ -1,38 +1,17 @@
 // @ts-check
 /**
- * Pure synchronous cascade resolver (remediation plan §5.2 — shipped DARK).
- *
- * resolveCascade computes the COMPLETE result of a lock's line-clear/cascade
- * resolution — every wave, hole mask, score delta, level progression, gravity
- * step — synchronously, with no callbacks, no delays, and no writes to any
- * gameState. It is the extraction target of processPhysics' 350-line async
- * while-loop: once proven equivalent (the §5.10 differential gate),
- * physics.js will compute this result FIRST and drive the flash/gravity
- * animation as a replay of the precomputed waves, which is what turns the
- * measured 330–400ms cascade input dead-time into ≤1 tick.
- *
- * FIDELITY RULES (this must reproduce processPhysics' results exactly):
- *  - Steps with exported legacy implementations are REUSED, not re-written
- *    (detectFullLines, removeClearedLines, splitClearedBoard,
- *    createGravityStep, calculateLineClearScore) — shared so results match.
- *  - The wave loop, hole-mask fallback ladder, placementGrid lifecycle, level
- *    progression, B2B arming, and the gravity settle order replicate
- *    physics.js (comments cite the corresponding physics.js lines).
- *  - The gravity pass iterates a bottom-edge-DESC sort taken ONCE before the
- *    settle loop and never re-sorted (createGravityStep) — piece y mutations
- *    do not re-order iteration mid-settle; changing this changes placementGrid
- *    and therefore competitive hole masks.
- *
- * NOT wired into gameplay. Consumers today: the differential equivalence
- * suite (tests/unit/cascade-resolver-differential.test.js), which drives this
- * and the legacy path from identical inputs and asserts identical outcomes.
+ * Resolve complete cascades without mutating the live game. Shared
+ * geometry, gravity and hole tracking keep the results consistent with
+ * the legacy loop. The live replay still commits one wave at a time
+ * (ADR 0011). Keep physics-callback-schedule and the differential tests
+ * in sync with any changes to the observable simulation.
  */
 import {
     COLS, ROWS, HIDDEN_ROWS, LEVEL_SPEEDS,
 } from './constants.js';
 import { rebuildBoardGridFromPieces } from './board.js';
 import {
-    detectFullLines, removeClearedLines, splitClearedBoard, createGravityStep,
+    CascadeHoles, detectFullLines, removeClearedLines, splitClearedBoard, createGravityStep,
 } from './cascade-helpers.js';
 import { calculateLineClearScore } from './scoring.js';
 
@@ -42,46 +21,6 @@ function clonePieces(pieces) {
         ...p,
         shape: p.shape.map((row) => row.slice()),
     }));
-}
-
-/**
- * Mirror of the calculateHoleColumnsFromBoardDelta fallback (physics.js:424-448).
- * @param {Array<Array<boolean>>|null} preGravityBoard
- * @param {Array<Array<Object|null>>} currentBoard
- * @param {number[]} fullLines
- */
-function holeColumnsFromBoardDelta(preGravityBoard, currentBoard, fullLines) {
-    if (!preGravityBoard || fullLines.length === 0) return [];
-    const holeColumns = new Set();
-    fullLines.forEach((y) => {
-        const prevRow = preGravityBoard[y];
-        const currRow = currentBoard[y];
-        if (!currRow) return;
-        for (let x = 0; x < COLS; x += 1) {
-            const wasFilled = prevRow ? prevRow[x] : false;
-            const isFilled = currRow[x] !== null;
-            if (!wasFilled && isFilled) holeColumns.add(x);
-        }
-    });
-    return Array.from(holeColumns).sort((a, b) => a - b);
-}
-
-/**
- * Mirror of calculateCascadeHoleColumns (physics.js:360-415), logging removed.
- */
-function cascadeHoleColumns(placementGrid, fullLines) {
-    if (!placementGrid || fullLines.length === 0) return [Math.floor(COLS / 2)];
-    const movedColumns = new Set();
-    fullLines.forEach((y) => {
-        if (placementGrid[y]) {
-            for (let x = 0; x < COLS; x += 1) {
-                if (placementGrid[y][x]) movedColumns.add(x);
-            }
-        }
-    });
-    const holeColumns = Array.from(movedColumns).sort((a, b) => a - b);
-    if (holeColumns.length === 0) return [Math.floor(COLS / 2)];
-    return holeColumns;
 }
 
 /** Number of animated rows, including partially obscured falls. */
@@ -125,7 +64,7 @@ export function resolveCascade(lockedPieces, context = {}) {
     const boardHeight = context.boardHeight || (ROWS + HIDDEN_ROWS);
     const boardGrid = Array.from({ length: boardHeight }, () => Array(COLS).fill(null));
 
-    // ── comboState + manual columns (physics.js:633-641) ──
+    // ── comboState + manual columns ──
     const comboState = context.comboState || {
         manualColumns: context.lastPlacedPieceX || [],
         lockFootprint: [],
@@ -142,17 +81,7 @@ export function resolveCascade(lockedPieces, context = {}) {
     const holeMaskMatrix = [];
     let sendForPerfectClear = false;
 
-    // ── placementGrid seeded from the lock footprint (physics.js:648-667) ──
-    const placementGrid = Array.from({ length: boardHeight }, () => Array(COLS).fill(false));
-    if (comboState.lockFootprint && comboState.lockFootprint.length > 0) {
-        comboState.lockFootprint.forEach(({ x, y }) => {
-            const floorY = Math.floor(y);
-            const floorX = Math.floor(x);
-            if (floorY >= 0 && floorY < placementGrid.length && floorX >= 0 && floorX < COLS) {
-                placementGrid[floorY][floorX] = true;
-            }
-        });
-    }
+    const holes = new CascadeHoles(boardHeight, comboState.lockFootprint);
 
     // ── Mutable progression mirrors (writes stay resolver-local) ──
     let level = context.level ?? 1;
@@ -163,11 +92,10 @@ export function resolveCascade(lockedPieces, context = {}) {
     let scoreDelta = 0;
     let linesClearedThisTurn = 0;
     let cascadeCount = 0;
-    let preGravityBoard = null;
     const waves = [];
     const lineClearCountsDelta = {};
 
-    // ── The wave loop (physics.js:671-939) ──
+    // ── The wave loop ──
     for (;;) {
         rebuildBoardGridFromPieces(pieces.current, boardGrid);
         const boardData = boardGrid;
@@ -177,40 +105,12 @@ export function resolveCascade(lockedPieces, context = {}) {
         lineClearCountsDelta[fullLines.length] = (lineClearCountsDelta[fullLines.length] || 0) + 1;
         cascadeCount += 1;
 
-        // Hole-mask capture with the exact fallback ladder (physics.js:719-765).
-        const waveHoleMasks = [];
-        const waveHoleColumns = new Set();
-        for (const y of fullLines) {
-            const mask = Array(COLS).fill(false);
-            if (placementGrid[y]) {
-                for (let x = 0; x < COLS; x += 1) {
-                    if (placementGrid[y][x]) mask[x] = true;
-                }
-            }
-            if (!mask.some((value) => value)) {
-                let fallbackColumns = [];
-                if (cascadeCount === 1 && manualHoleColumns.length > 0) {
-                    fallbackColumns = manualHoleColumns;
-                } else {
-                    fallbackColumns = holeColumnsFromBoardDelta(preGravityBoard, boardData, [y]);
-                }
-                if (fallbackColumns.length === 0) {
-                    fallbackColumns = cascadeHoleColumns(placementGrid, [y]);
-                }
-                fallbackColumns.forEach((col) => {
-                    if (col >= 0 && col < COLS) mask[col] = true;
-                });
-            }
-            mask.forEach((flag, x) => { if (flag) waveHoleColumns.add(x); });
-            holeMaskMatrix.push(mask.slice());
-            waveHoleMasks.push(mask.slice());
-        }
-
+        const { masks: waveHoleMasks, columns: holeColumns } = holes.capture(fullLines, boardData, manualHoleColumns);
+        for (const mask of waveHoleMasks) holeMaskMatrix.push(mask);
         depth += fullLines.length;
-        complexity += 1;
-        const holeColumns = Array.from(waveHoleColumns).sort((a, b) => a - b);
+        complexity++;
 
-        // Scoring/progression (physics.js:788-828).
+        // Scoring/progression.
         linesClearedThisTurn += fullLines.length;
         const oldLevel = level;
         lines += fullLines.length;
@@ -235,7 +135,7 @@ export function resolveCascade(lockedPieces, context = {}) {
         }
         scoreDelta += points;
 
-        // Twist / B2B (physics.js:842-857). NOTE: legacy reads the LIVE
+        // Twist / B2B. NOTE: legacy reads the LIVE
         // gameState.comboState?.twist, not the defaulted local — mirrored via
         // context.comboState?.twist.
         const twist = cascadeCount === 1 && Boolean(context.comboState?.twist);
@@ -248,20 +148,17 @@ export function resolveCascade(lockedPieces, context = {}) {
             b2bActive = false;
         }
 
-        // moved[][] cleared AFTER hole capture, tracks gravity next (physics.js:866).
-        for (let y = 0; y < placementGrid.length; y += 1) placementGrid[y].fill(false);
-
         let speedMultiplierClass = 0.5;
         if (cascadeCount === 1) speedMultiplierClass = 1.0;
         else if (cascadeCount <= 4) speedMultiplierClass = 0.8;
         else if (cascadeCount <= 9) speedMultiplierClass = 0.6;
 
-        // Clear + split + settle (physics.js:920-930).
+        // Clear + split + settle.
         pieces.current = removeClearedLines(pieces.current, fullLines);
         rebuildBoardGridFromPieces(pieces.current, boardGrid);
         pieces.current = splitClearedBoard(boardGrid, pieces.current, context.isInfinityMode);
-        preGravityBoard = boardGrid.map((row) => row.map(Boolean));
-        const gravitySteps = settleGravity(pieces.current, boardGrid, placementGrid);
+        holes.beginFall(boardGrid);
+        const gravitySteps = settleGravity(pieces.current, boardGrid, holes.moved);
 
         if (pieces.current.length === 0) sendForPerfectClear = true;
 
@@ -279,7 +176,7 @@ export function resolveCascade(lockedPieces, context = {}) {
         });
     }
 
-    // ── Post-loop (physics.js:941-1003) ──
+    // ── Post-loop ──
     let perfectClear = null;
     if (sendForPerfectClear && depth > 0) {
         let bonus = calculateLineClearScore(depth, level, complexity, true)

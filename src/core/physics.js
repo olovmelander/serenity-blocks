@@ -4,15 +4,14 @@
  * gravity application, and cascade checking.
  */
 
-import {
-    COLS, ROWS, HIDDEN_ROWS, LEVEL_SPEEDS,
-} from './constants.js';
+import { COLS, HIDDEN_ROWS, LEVEL_SPEEDS } from './constants.js';
 import {
     cloneBoardGrid, rebuildBoardGridFromPieces, markBoardDirty,
 } from './board.js';
 import { calculateLineClearScore } from './scoring.js';
 import {
-    createGravityStep, isPartOfPiece, findConnectedComponents, splitClearedBoard, detectFullLines, removeClearedLines,
+    CascadeHoles, createGravityStep, isPartOfPiece, findConnectedComponents, splitClearedBoard,
+    detectFullLines, removeClearedLines,
 } from './cascade-helpers.js';
 import { resolveCascade } from './cascade-resolver.js';
 import { readFlag } from './flags.js';
@@ -252,7 +251,7 @@ function resolvePacer(gameState, pacer) {
  * PERFORMANCE OPTIMIZED: Uses incremental grid updates instead of full rebuilds
  * @param {Array<Object>} lockedPieces - Array of locked pieces (modified in place)
  * @param {Function} drawCallback - Function to call for visual updates
- * @param {Array<Array<boolean>>} placementGrid - 2D array to track which cells moved (optional)
+ * @param {Array<Array<boolean>>|Uint16Array} placementGrid - Moved cells or column masks (optional)
  * @param {{wait: (ms:number)=>Promise<boolean>}} [pacer] - shared animation
  *   timeline from the enclosing clear sequence; a private one is created when
  *   gravity is driven standalone.
@@ -291,15 +290,7 @@ function* fallingRows(gameState, drawCallback, placementGrid, callbacks) {
 /* moved to cascade-helpers.js: detectFullLines */
 
 /**
- * Calculate garbage hole columns for cascade clears (deterministic fallback)
- *
- * MOVED-ARRAY METHOD:
- * We track which cells moved (fell down) after line clears. The hole pattern
- * for garbage is determined by scanning the moved array for each cleared row.
- * A column gets a hole if moved[row][col] is true for that cleared row.
- *
- * In Serenity Blocks we prefer the pre/post board delta for cascades; this
- * helper is a deterministic fallback.
+ * Combine hole columns from a caller-owned movement matrix.
  *
  * @param {Array<Array<boolean>>} placementGrid - 2D array tracking which cells moved
  * @param {Array<number>} fullLines - Y coordinates of lines being cleared
@@ -329,50 +320,6 @@ export function calculateCascadeHoleColumns(placementGrid, fullLines) {
     if (PHYSICS_DEBUG) console.debug('[Physics] Cascade fallback', { fullLines, holeColumns });
     if (holeColumns.length === 0) return [Math.floor(COLS / 2)];
     return holeColumns;
-}
-
-/**
- * Calculate garbage hole columns by comparing board states before and after gravity
- * @param {Array<Array<boolean>>} preGravityBoard - Board snapshot before gravity (true = filled)
- * @param {Array<Array<Object|null>>} currentBoard - Current board after gravity
- * @param {Array<number>} fullLines - Y coordinates of lines being cleared
- * @returns {Array<number>} Column indices where cells changed from empty to filled
- */
-function calculateHoleColumnsFromBoardDelta(preGravityBoard, currentBoard, fullLines) {
-    if (!preGravityBoard || fullLines.length === 0) {
-        return [];
-    }
-
-    const holeColumns = new Set();
-
-    fullLines.forEach((y) => {
-        const prevRow = preGravityBoard[y];
-        const currRow = currentBoard[y];
-        if (!currRow) {
-            return;
-        }
-
-        for (let x = 0; x < COLS; x++) {
-            const wasFilled = prevRow ? prevRow[x] : false;
-            const isFilled = currRow[x] !== null;
-            if (!wasFilled && isFilled) {
-                holeColumns.add(x);
-            }
-        }
-    });
-
-    return Array.from(holeColumns).sort((a, b) => a - b);
-}
-
-/**
- * Reset moved array tracking for the next gravity phase
- * @param {Array<Array<boolean>>} placementGrid - Movement tracking array to clear
- */
-function resetMovedArray(placementGrid) {
-    if (!placementGrid) return;
-    for (let y = 0; y < placementGrid.length; y++) {
-        placementGrid[y].fill(false);
-    }
 }
 
 /**
@@ -420,25 +367,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
     const holeMaskMatrix = [];
     let sendForPerfectClear = false;
 
-    // moved[row][col] tracks piece placement positions
-    // Initial state: mark where the piece was just placed
-    // FIX: Use actual board length for tall boards (100+ rows)
-    const boardHeight = gameState.boardGrid?.length || (ROWS + HIDDEN_ROWS);
-    const placementGrid = Array.from({ length: boardHeight }, () => Array(COLS).fill(false));
-
-    // Step 1: Mark initial piece placement (from lockFootprint)
-    if (comboState.lockFootprint && comboState.lockFootprint.length > 0) {
-        comboState.lockFootprint.forEach(({ x, y }) => {
-            // Floor coordinates to ensure integer indexing
-            const floorY = Math.floor(y);
-            const floorX = Math.floor(x);
-            if (floorY >= 0 && floorY < placementGrid.length && floorX >= 0 && floorX < COLS) {
-                placementGrid[floorY][floorX] = true;
-            }
-        });
-    }
-
-    let preGravityBoard = null;
+    const holes = new CascadeHoles(gameState.boardGrid.length, comboState.lockFootprint);
 
     while (pendingLines.length > 0) {
         const fullLines = pendingLines;
@@ -459,66 +388,15 @@ export async function processPhysicsLegacy(gameState, callbacks) {
             callbacks.triggerCascadeWave(cascadeCount);
         }
 
-        // Store moved[][] state for each cleared line
-        // This captures which cells had blocks from the current piece (cascade 1)
-        // or which cells fell from above (cascades 2+)
-        const waveHoleMasks = [];
-        const waveHoleColumns = new Set();
-
-        for (const y of fullLines) {
-            // Read moved[][] for this row to determine hole pattern
-            const mask = Array(COLS).fill(false);
-
-            if (placementGrid[y]) {
-                for (let x = 0; x < COLS; x++) {
-                    if (placementGrid[y][x]) {
-                        mask[x] = true; // TRUE = hole in garbage
-                    }
-                }
-            }
-
-            // Fallback if no moved cells found (shouldn't happen in correct implementation)
-            if (!mask.some((value) => value)) {
-                if (PHYSICS_DEBUG) console.warn('[Physics] No movement recorded on row', y);
-                let fallbackColumns = [];
-
-                if (cascadeCount === 1 && manualHoleColumns.length > 0) {
-                    fallbackColumns = manualHoleColumns;
-                } else {
-                    fallbackColumns = calculateHoleColumnsFromBoardDelta(
-                        preGravityBoard,
-                        boardData,
-                        [y],
-                    );
-                }
-
-                if (fallbackColumns.length === 0) {
-                    fallbackColumns = calculateCascadeHoleColumns(placementGrid, [y]);
-                }
-
-                fallbackColumns.forEach((col) => {
-                    if (col >= 0 && col < COLS) {
-                        mask[col] = true;
-                    }
-                });
-            }
-
-            mask.forEach((flag, x) => {
-                if (flag) {
-                    waveHoleColumns.add(x);
-                }
-            });
-
-            holeMaskMatrix.push(mask.slice());
-            waveHoleMasks.push(mask.slice());
-        }
-
+        const { masks: waveHoleMasks, columns: holeColumns } = holes.capture(fullLines, boardData, manualHoleColumns);
+        for (const mask of waveHoleMasks) holeMaskMatrix.push(mask);
         depth += fullLines.length;
-        complexity += 1;
-
-        const holeColumns = Array.from(waveHoleColumns).sort((a, b) => a - b);
+        complexity++;
 
         if (PHYSICS_DEBUG) {
+            for (const y of fullLines) {
+                if (!holes.moved[y]) console.warn('[Physics] No movement recorded on row', y);
+            }
             console.debug('[Physics] Cascade', {
                 cascadeCount, fullLines, holeColumns, waveHoleMasks,
             });
@@ -600,10 +478,6 @@ export async function processPhysicsLegacy(gameState, callbacks) {
         if (callbacks.triggerFlash) callbacks.triggerFlash(fullLines);
         if (callbacks.triggerBackgroundPulse) callbacks.triggerBackgroundPulse(fullLines.length);
 
-        // Clear moved[][] AFTER reading hole positions
-        // This prepares it to track which cells fall during gravity
-        resetMovedArray(placementGrid);
-
         // --- Line-clear flash (clear rhythm — see LINE_CLEAR_FLASH_BEATS) ---
         rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
 
@@ -632,7 +506,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
         );
 
         // Snapshot board state before gravity so the next cascade can compare deltas
-        preGravityBoard = gameState.boardGrid.map((row) => row.map(Boolean));
+        holes.beginFall(gameState.boardGrid);
 
         // Beat: rows gone, stack still hanging (the connectivity-scan tick)
         // eslint-disable-next-line no-await-in-loop
@@ -641,7 +515,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
 
         // Phase 2: Apply gravity to individual blocks and track movement
         // eslint-disable-next-line no-await-in-loop
-        await applyGravity(gameState, callbacks.draw, placementGrid, callbacks, pacer);
+        await applyGravity(gameState, callbacks.draw, holes.moved, callbacks, pacer);
         if (gameState.comboState !== owner) return 0;
 
         // Beat: let the collapse land before the next wave or the next piece
@@ -710,24 +584,6 @@ export async function processPhysicsLegacy(gameState, callbacks) {
     return pacer.durationMs;
 }
 
-/**
- * §5.2 cutover path: resolve the entire cascade synchronously up front, then
- * replay the precomputed waves as the flash/gravity animation.
- *
- * The callback schedule, per-wave state-commit points (ADR-0011:
- * commit-per-wave), delay sequence, and sim-clock advancement are identical to
- * processPhysicsLegacy — pinned by physics-callback-schedule.test.js running
- * both implementations against the same goldens, and by the dual-path
- * differential suite. The hole-mask capture machinery (placementGrid /
- * preGravityBoard) does not run here: masks come precomputed from the
- * resolver. Board mutation between waves re-executes the same deterministic
- * helpers the resolver used (cascade-helpers.js), so piece/grid evolution is
- * equal by construction.
- *
- * @param {Object} gameState
- * @param {Object} callbacks - same 19-callback surface as the legacy path
- * @returns {Promise<void>}
- */
 /** Build the pure resolver context from live state. */
 function createResolverContext(gameState) {
     return {
@@ -878,7 +734,11 @@ export function tryProcessNoClearSync(gameState) {
     return prepareLock(gameState).length === 0;
 }
 
-/** Replay a prepared result with the certified callback and delay schedule. */
+/**
+ * Replay the resolver's prepared waves and hole masks. Board changes
+ * still commit one wave at a time (ADR 0011). The callback schedule
+ * and delays must match processPhysicsLegacy.
+ */
 export async function processPhysicsResolved(
     gameState,
     callbacks,

@@ -66,6 +66,14 @@ function canFallOneRow(piece, grid) {
 }
 
 function markFallenCells(piece, placementGrid) {
+    // The animation API also accepts a caller-owned boolean matrix.
+    if (placementGrid instanceof Uint16Array) {
+        for (let y = 0; y < piece.shape.length; y++) {
+            const row = piece.y + y;
+            if (row >= 0 && row < placementGrid.length) placementGrid[row] |= occupiedColumns(piece, y);
+        }
+        return;
+    }
     for (let y = 0; y < piece.shape.length; y++) {
         const target = placementGrid[piece.y + y];
         if (!target) continue;
@@ -84,6 +92,65 @@ function occupiedColumns(piece, y) {
         if (row[x] > 0) mask |= 1 << (piece.x + x);
     }
     return mask;
+}
+
+function filledColumns(row) {
+    let mask = 0;
+    for (let x = 0; x < COLS; x++) {
+        if (row[x]) mask |= 1 << x;
+    }
+    return mask;
+}
+
+/**
+ * One movement history per lock. Track ten columns per row internally.
+ * The display, attack and replay contracts still use boolean arrays.
+ */
+export class CascadeHoles {
+    constructor(height, footprint) {
+        this.moved = new Uint16Array(height);
+        this.beforeFall = null;
+        for (const cell of footprint || []) {
+            const x = Math.floor(cell.x);
+            const y = Math.floor(cell.y);
+            if (y >= 0 && y < height && x >= 0 && x < COLS) this.moved[y] |= 1 << x;
+        }
+    }
+
+    beginFall(board) {
+        this.moved.fill(0);
+        if (!this.beforeFall) this.beforeFall = new Uint16Array(board.length);
+        for (let y = 0; y < board.length; y++) this.beforeFall[y] = filledColumns(board[y]);
+    }
+
+    // The first wave uses the lock footprint, then manual columns.
+    // Later waves use every cell traversed, then newly occupied cells.
+    capture(lines, board, manualColumns) {
+        const masks = [];
+        let merged = 0;
+        for (const y of lines) {
+            let holes = this.moved[y];
+            if (!holes && !this.beforeFall && manualColumns.length) {
+                for (const column of manualColumns) {
+                    // Preserve valid numeric array keys without rounding a fractional key to another hole.
+                    const x = Number(column);
+                    if (Number.isInteger(x) && x >= 0 && x < COLS && String(x) === String(column)) holes |= 1 << x;
+                }
+            } else if (!holes) {
+                if (this.beforeFall) holes = filledColumns(board[y]) & ~this.beforeFall[y];
+                if (!holes) holes = 1 << Math.floor(COLS / 2);
+            }
+            const mask = new Array(COLS);
+            for (let x = 0; x < COLS; x++) mask[x] = Boolean(holes & (1 << x));
+            masks.push(mask);
+            merged |= holes;
+        }
+        const columns = [];
+        for (let x = 0; x < COLS; x++) {
+            if (merged & (1 << x)) columns.push(x);
+        }
+        return { masks, columns };
+    }
 }
 
 // Only the floor and fragments it permanently supports can be skipped.

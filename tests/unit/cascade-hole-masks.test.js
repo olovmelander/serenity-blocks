@@ -1,10 +1,46 @@
 import { describe, expect, it } from 'vitest';
 import { GameState } from '../../src/core/game.js';
+import { CascadeHoles } from '../../src/core/cascade-helpers.js';
 import {
     calculateCascadeHoleColumns, processPhysicsLegacy, processPhysicsResolved,
 } from '../../src/core/physics.js';
 
 describe('cascade hole masks', () => {
+    it('expands every ten-column footprint and merges rows in column order', () => {
+        const columns = Array.from({ length: 10 }, (_, x) => x);
+        for (let bits = 0; bits < 1024; bits++) {
+            const mask = columns.map((x) => Boolean(bits & (1 << x)));
+            const footprint = columns.map((x) => ({ x, y: mask[x] ? 1 : 0 }));
+            const holes = new CascadeHoles(2, footprint);
+            const expected = (row) => (row.some(Boolean) ? row : columns.map((x) => x === 7));
+            expect(holes.capture([1, 0], [], [7])).toEqual({
+                masks: [expected(mask), expected(mask.map((cell) => !cell))],
+                columns,
+            });
+        }
+    });
+
+    it('uses the path before a board delta, and forgets both when another fall starts', () => {
+        const holes = new CascadeHoles(3, [{ x: 0, y: 1 }]);
+        const board = Array.from({ length: 3 }, () => Array(10).fill(true));
+        board[0][1] = false;
+        board[1][3] = false;
+        holes.beginFall(board);
+        holes.moved[1] = 1 << 9;
+        board[0][1] = true;
+        board[1][3] = true;
+        const capture = () => holes.capture([2, 1, 0], board, [2]);
+        const mask = (column) => Array.from({ length: 10 }, (_, x) => x === column);
+        expect(capture()).toEqual({ masks: [mask(5), mask(9), mask(1)], columns: [1, 5, 9] });
+        holes.beginFall(board);
+        expect(capture()).toEqual({ masks: [mask(5), mask(5), mask(5)], columns: [5] });
+    });
+
+    it('never folds malformed manual columns onto a playable column', () => {
+        const holes = new CascadeHoles(1, []);
+        expect(holes.capture([0], [], [0.5, '01', '', '3', 7, 37, -1]).columns).toEqual([3, 7]);
+    });
+
     it('combines moved columns without reading the grid again for disabled diagnostics', () => {
         let reads = 0;
         const moved = Array.from({ length: 24 }, () => Array(10).fill(false));
