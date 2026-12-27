@@ -1153,3 +1153,16 @@ Retry. `taskset -c 2,3 npx vitest run tests/unit/steam-guest-import tests/unit/h
 red on b352aea, then 45 passed on CPU 4 with one worker, including new
 guest stars 6 → 8. Scoped lint 0 new errors. Wider suite in
 `../scratch/guest-green.log` pending. Next protect New Journey itself.
+
+**04:01** Verified `1b576b9`. `taskset -c 2,3 npx vitest run tests/unit/steam-cloud- tests/unit/steam-guest- tests/unit/steam-record- tests/unit/high-scores- tests/unit/odyssey-save- tests/unit/odyssey-state- tests/unit/odyssey-completion- tests/unit/odyssey-progress- tests/unit/theme-collection-cloud tests/unit/stillfall- --maxWorkers=2` exposed
+one failure among 1,049 tests. The existing source migration check requires
+the original cloud apply signature. Restored that entry point and split
+guest/remote intake from the shared storage step. P0 malformed reset dates
+previously won lexical ordering and erased valid progress. Validate exact
+ISO timestamps and supported schema metadata on either side before merging,
+and block autosave over unsupported local progress.
+`taskset -c 2,3 npx vitest run tests/unit/steam-guest-import tests/unit/odyssey-save-migration tests/unit/steam-cloud-journey-and-records tests/unit/odyssey-v4-migration tests/unit/odyssey-completion-data-validation tests/unit/odyssey-new-journey --maxWorkers=2` 6 red including
+migration, now 125 passed unchanged migration assertions, scoped lint flat.
+`taskset -c 0 node ../scratch/review-save2/journey.mjs "$PWD"` preserved
+each side independently and wrote zero generations on five incompatible
+metadata cases. Wider rerun pending `stamp-broad.log`. Next reset atomicity.

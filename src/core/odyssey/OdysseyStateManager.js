@@ -12,7 +12,7 @@ import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { getLevelRegistry } from './LevelRegistry.js';
 import {
     ODYSSEY_SAVE_VERSION, getOdysseyCompletionThemeIds, snapshotLegacyOdysseyThemes, migrateV3OdysseyCampaign,
-    migrateV4OdysseyCampaign, canonicalOdysseyCompletions,
+    migrateV4OdysseyCampaign, canonicalOdysseyCompletions, supportedOdysseyMetadata,
 } from './odyssey-progress-schema.js';
 import {
     claimOdysseyPity, createOdysseyCharmState, dropOdysseyCharms, normalizeOdysseyCharmState, odysseyCharmBagEntries,
@@ -197,7 +197,7 @@ export class OdysseyStateManager {
 
             const data = JSON.parse(savedData);
             if (!isRecord(data)) throw new Error('Odyssey save must be an object');
-            if (Number(data.version) > ODYSSEY_SAVE_VERSION) {
+            if (Number(data.version) > ODYSSEY_SAVE_VERSION || !supportedOdysseyMetadata(data)) {
                 this.unsupportedSaveVersion = true;
                 return false;
             }

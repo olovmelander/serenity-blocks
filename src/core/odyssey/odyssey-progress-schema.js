@@ -7,7 +7,10 @@ export const ODYSSEY_SAVE_VERSION = 5;
 
 // Only a reset written by New Journey may supersede a whole campaign.
 // Unstamped saves predate resets. Real stamps are UTC Date.toISOString() values.
-export function validJourneyStamp(value) {
+export function supportedOdysseyMetadata(data) {
+    if ((data.schemaVersion !== undefined && data.schemaVersion !== 1)
+        || (data.recordSchema !== undefined && data.recordSchema !== 1)) return false;
+    const value = data.journeyStartedAt;
     if (value == null) return true;
     if (typeof value !== 'string' || value.length !== 24) return false;
     const time = Date.parse(value);

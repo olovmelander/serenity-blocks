@@ -325,6 +325,29 @@ describe('New Journey with Steam Cloud on', () => {
         });
     });
 
+    it.each([
+        { journeyStartedAt: 'This-is-not-a-date' },
+        { journeyStartedAt: '2026-02-31T12:30:00.000Z' },
+        { journeyStartedAt: 1750000000000 },
+        { schemaVersion: 99 },
+        { recordSchema: 99 },
+    ])('cannot grant reset authority to unsupported metadata %j', (metadata) => {
+        const { sync, values } = device();
+        const valid = odysseyDoc({ completedLevels: { 1: { stars: 2 } } });
+        const unsafe = odysseyDoc({ ...metadata, completedLevels: { 2: { stars: 1 } } });
+        const key = 'serenityBlocks_odysseyProgress';
+        for (const [old, incoming] of [[valid, unsafe], [unsafe, valid]]) {
+            const raw = JSON.stringify(old);
+            values.set(key, raw);
+            expect(sync._applyOdyssey(incoming)).toBe(false);
+            expect(values.get(key)).toBe(raw);
+            expect(sync._mergeOdyssey(old, incoming)).toBeNull();
+            const state = new OdysseyStateManager();
+            if (old === unsafe) expect(state.save()).toBe(false);
+            expect(values.get(key)).toBe(raw);
+        }
+    });
+
     it('lets the later of two new journeys stand', () => {
         const { sync } = device();
         const first = odysseyDoc({

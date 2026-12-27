@@ -8,7 +8,7 @@ import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { migrateOdysseyProgressData } from '../odyssey/OdysseyStateManager.js';
 import {
     ODYSSEY_SAVE_VERSION, canonicalOdysseyCompletions, getOdysseyCompletionThemeIds, normalizeOdysseyCompletion,
-    validJourneyStamp,
+    supportedOdysseyMetadata,
 } from '../odyssey/odyssey-progress-schema.js';
 import { resolveOwnedMusicPreference } from '../progression/music-preference.js';
 import { LEGACY_SCORE_MODE, keepTopScoresPerMode, mergeStatisticsSnapshots } from '../progression/score-statistics.js';
@@ -1119,9 +1119,9 @@ export class SteamCloudSyncManager {
     async importGuestProgress({ odyssey, solved }) {
         if (odyssey != null) {
             const guest = safeParse(odyssey);
-            if (!isRecord(guest) || !validJourneyStamp(guest.journeyStartedAt)
+            if (!isRecord(guest) || !supportedOdysseyMetadata(guest)
                 || this._newerCloudData(CLOUD_FILES.ODYSSEY, guest)) return false;
-            if (!this._applyOdyssey(guest, { guestImport: true })) return false;
+            if (!this._saveOdysseyUnion(guest, { guestImport: true })) return false;
             this.queueUpload(CLOUD_FILES.ODYSSEY);
         }
         if (solved != null) {
@@ -1132,14 +1132,17 @@ export class SteamCloudSyncManager {
         return true;
     }
 
-    _applyOdyssey(data, { guestImport = false } = {}) {
-        if (!isRecord(data)) return false;
+    _applyOdyssey(data) {
+        if (!isRecord(data) || !supportedOdysseyMetadata(data)) return false;
+        // Cloud data bypasses the usual load path. Resolve its campaign IDs
+        // before it can be written or used for the live board.
+        migrateOdysseyProgressData(data);
+        if (Number(data.version) !== ODYSSEY_SAVE_VERSION) return false;
+        return this._saveOdysseyUnion(data);
+    }
+
+    _saveOdysseyUnion(data, { guestImport = false } = {}) {
         try {
-            // Migrate BEFORE writing: this path bypasses OdysseyStateManager.load()
-            // entirely, so an un-migrated cloud doc written raw would sit on disk
-            // with stale level numbering until the next load happened to run.
-            migrateOdysseyProgressData(data);
-            if (Number(data.version) !== ODYSSEY_SAVE_VERSION) return false;
             const rawLocal = localStorage.getItem(ODYSSEY_STORAGE_KEY);
             const local = rawLocal == null ? { version: ODYSSEY_SAVE_VERSION } : safeParse(rawLocal);
             if (guestImport) data.journeyStartedAt = local?.journeyStartedAt ?? null;
@@ -1282,12 +1285,10 @@ export class SteamCloudSyncManager {
     }
 
     _mergeOdyssey(localData, cloudData) {
-        if (!isRecord(localData) || !isRecord(cloudData)) return null;
-        // Version-gate BOTH sides before any id-keyed merge. Without this, a v1
-        // cloud doc merged by raw id aliases old ch7 arrivals onto the new ch6
-        // levels (false unlocks, kept stars), and the spread below would inherit
-        // `version` from the CLOUD side — stamping version:1 onto an already-
-        // migrated local save so the +4 shift ran a second time on the next load.
+        if (!isRecord(localData) || !isRecord(cloudData)
+            || !supportedOdysseyMetadata(localData) || !supportedOdysseyMetadata(cloudData)) return null;
+        // Migrate both sides before comparing orb IDs. Otherwise the v1 chapter
+        // shift can be applied twice or older clears can unlock a different orb.
         migrateOdysseyProgressData(localData);
         migrateOdysseyProgressData(cloudData);
         if (Number(localData?.version) !== ODYSSEY_SAVE_VERSION
