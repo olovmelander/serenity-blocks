@@ -328,39 +328,28 @@ export class SnapshotInterpolator {
         // Clamp t
         t = Math.max(0, Math.min(1, t));
 
-        // === INTERPOLATION LOGIC ===
-
-        // 1. Current Piece Position (Linear Interpolation)
-        // Only interpolate if it's the SAME piece (same type/id if available)
-        // Detecting "same piece" can be tricky without unique IDs, but type check is decent proxy
-        let interpolatedPiece = toState.currentPiece; // Default to target state
-
-        if (fromState.currentPiece && toState.currentPiece) {
-            // Check heuristic: if distance is huge, it's likely a new spawn or hard drop
-            const dx = Math.abs(toState.currentPiece.x - fromState.currentPiece.x);
-            const dy = Math.abs(toState.currentPiece.y - fromState.currentPiece.y);
-
-            // Should interpolate?
-            const canInterpolate = (
-                fromState.currentPiece.type === toState.currentPiece.type // Same piece type
-                && dx < 5 && dy < 5 // Not a teleport/spawn (heuristic)
-            );
-
-            if (canInterpolate) {
-                // PERF: Reuse pre-allocated piece object instead of creating new one
-                const piece = this._getScratchPiece(steamId);
-                const toPiece = toState.currentPiece;
-                piece.type = toPiece.type;
-                piece.shape = toPiece.shape;
-                piece.x = this._lerp(fromState.currentPiece.x, toPiece.x, t);
-                piece.y = this._lerp(fromState.currentPiece.y, toPiece.y, t);
-                piece.rotation = toPiece.rotation;
-                piece.color = toPiece.color;
-                interpolatedPiece = piece;
-            }
+        // Grid and shape switch together. A kick must move with its rotation, and
+        // the next piece can have the same type as the one now in the grid.
+        const fromPiece = fromState.currentPiece;
+        const toPiece = toState.currentPiece;
+        let interpolatedPiece = toPiece;
+        if (fromPiece && toPiece
+            && fromPiece.type === toPiece.type
+            && fromPiece.rotation === toPiece.rotation
+            && fromState.lockSeq === toState.lockSeq
+            && fromState.piecesPlaced === toState.piecesPlaced
+            && Math.abs(toPiece.x - fromPiece.x) < 5
+            && Math.abs(toPiece.y - fromPiece.y) < 5) {
+            const piece = this._getScratchPiece(steamId);
+            piece.type = toPiece.type;
+            piece.shape = toPiece.shape;
+            piece.x = this._lerp(fromPiece.x, toPiece.x, t);
+            piece.y = this._lerp(fromPiece.y, toPiece.y, t);
+            piece.rotation = toPiece.rotation;
+            piece.color = toPiece.color;
+            interpolatedPiece = piece;
         }
 
-        // 2. Default to "toState" for discrete data (grid, score, etc.).
         // Return a reusable wrapper so buffered snapshots stay immutable.
         const out = this._getScratchState(steamId, toState);
         out.currentPiece = interpolatedPiece;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SHAPES } from '../../src/core/constants.js';
 import { SnapshotInterpolator } from '../../src/core/network/snapshot-interpolation.js';
 
 function makeSnapshot({
@@ -28,7 +29,56 @@ function makeSnapshot({
     };
 }
 
+function samplePair(from, to) {
+    const interpolator = new SnapshotInterpolator({ interpolationDelay: 90 });
+    [from, to].forEach((player, index) => {
+        const timestamp = 1000 + index * 40;
+        interpolator.addSnapshot({
+            timestamp,
+            snapshotSeq: index + 1,
+            players: [{ steamId: 'remote', ...player }],
+        }, { receivedAt: timestamp });
+    });
+    return interpolator.getInterpolatedState('remote', 1100); // 25% through the interval
+}
+
 describe('SnapshotInterpolator', () => {
+    it('applies a floor kick with its rotation so the upright I stays on the board', () => {
+        const before = {
+            type: 'I', shape: SHAPES.I, rotation: 0, x: 0, y: 21,
+        };
+        const after = {
+            type: 'I', shape: SHAPES.I.map(() => [0, 0, 1, 0]), rotation: 1, x: 1, y: 19,
+        };
+        const frame = samplePair({ currentPiece: before }, { currentPiece: after });
+        expect(frame.currentPiece).toEqual(after);
+    });
+
+    it.each([
+        [{ lockSeq: 17 }, { lockSeq: 18 }],
+        [{ piecesPlaced: 18 }, { piecesPlaced: 19 }],
+        [{ lockSeq: 0 }, {}],
+    ])('draws the new O at spawn on the new grid across a lock (%j → %j)', (a, b) => {
+        const before = {
+            type: 'O', shape: SHAPES.O, rotation: 0, x: 1, y: 6,
+        };
+        const after = { ...before, x: 4, y: 2 };
+        const grid = Array.from({ length: 24 }, () => Array(10).fill(0));
+        grid[6][2] = 1;
+        const frame = samplePair({ ...a, currentPiece: before }, { ...b, currentPiece: after, grid });
+        expect(frame.grid).toBe(grid);
+        expect(frame.currentPiece).toEqual(after);
+    });
+
+    it('keeps ordinary same-piece motion smooth between locks', () => {
+        const before = {
+            type: 'O', shape: SHAPES.O, rotation: 0, x: 1, y: 6,
+        };
+        const state = { lockSeq: 0, piecesPlaced: 1, currentPiece: before };
+        const frame = samplePair(state, { ...state, currentPiece: { ...before, x: 3, y: 7 } });
+        expect(frame.currentPiece).toMatchObject({ x: 1.5, y: 6.25 });
+    });
+
     it('can drive interpolation from simTick instead of jittery arrival spacing', () => {
         const interpolator = new SnapshotInterpolator({
             adaptive: true,
