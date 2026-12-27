@@ -229,8 +229,14 @@ describe('ending a round while a recovery snapshot is in flight', () => {
         await dropAt(47200, 6);
         await dropAt(59100, 8);
         await advanceTo(60000);
+        // The winning tick precedes both 65 ms each-way round trips and frame delivery.
+        expect(host._resultConfirmation).toBeTruthy();
+        expect(host.lastMatchResults).toBeNull();
+        await advance(192);
+        expect(host.lastMatchResults).toBeNull();
+        await advance(160);
         expect(host.lastMatchResults.duration).toBe(60000);
-        await advance(3000);
+        await advanceTo(63000);
         expect(host.players.size).toBe(8);
         games.forEach(expectRetired);
         peers.forEach((peer) => peer.sendRematchVote());

@@ -9,6 +9,7 @@ import { peerColor } from '../../network/peer-text.js';
 import { MAX_LOBBY_PLAYERS } from './host-match-config.js';
 import { cancelFfaRoundRestart } from '../ffa-round-policy.js';
 import { checkRoundReceipt, retrySessionWelcomes, roundReceipt } from './round-delivery.js';
+import { retryResultCheck } from './result-confirmation.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
 /**
@@ -207,11 +208,20 @@ function checkForPartition(game, peers, present, now) {
     }
     if (now < hold.until) return true;
 
-    // End only this side. Nobody is asked to follow an unverified claimant.
+    return retireHost(game, peers, hold.silent);
+}
+
+/**
+ * End only this side. Nobody is asked to follow an unverified claimant.
+ * @param {Record<string, any>} game
+ * @param {Array<{ player: any, steamId: string, authoritySilence: number }>} peers
+ * @param {Map<string, unknown>} [silent]
+ */
+function retireHost(game, peers, silent) {
     const reason = 'partition_lost';
     const { network } = game;
     peers.forEach(({ steamId, player, authoritySilence }) => {
-        if (!isDeparted(player) && !hold.silent.has(steamId) && authoritySilence < SESSION_PULSE_MS * 2) {
+        if (!isDeparted(player) && !silent?.has(steamId) && authoritySilence < SESSION_PULSE_MS * 2) {
             network.sendP2PMessage(steamId, MessageTypes.PLAYER_KICKED, { reason });
         }
     });
@@ -254,7 +264,12 @@ export function noteSilentPeers(game, now) {
     // Keep that grace through staggered reconnects, bounded per silent seat.
     if (missing === 0 || !playing) game._partitionRound = null;
     else if (missing * 2 > present) game._partitionRound = game.roundGeneration;
-    if (playing && checkForPartition(game, peers, present, now)) return;
+    const partitioned = playing && checkForPartition(game, peers, present, now);
+    if (game._resultConfirmation && retryResultCheck(game, sessionTimeMs())) {
+        retireHost(game, peers);
+        return;
+    }
+    if (partitioned) return;
     const playerLimit = playing && game._partitionRound === game.roundGeneration
         ? DEPARTED_IDLE_AFTER_MS : limit;
     peers.forEach(({ steamId, player, silence }) => {

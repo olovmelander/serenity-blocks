@@ -12,6 +12,7 @@
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { MessageTypes } from '../network/message-types.js';
 import { applyFinalStandings, roundCarryTotals, scheduleFfaRoundRestart } from './ffa-round-policy.js';
+import { confirmResult } from './ffa/result-confirmation.js';
 import { captureResultBoards } from './ffa/result-boards.js';
 import { readVersusGameType } from './versus-rules.js';
 
@@ -173,7 +174,7 @@ export class FragTracker {
    * Check if match should end based on win conditions
    */
     checkMatchEnd() {
-        if (!this.isHost || this.gameState.gamePhase === 'finished') return;
+        if (!this.isHost || this.gameState.gamePhase === 'finished' || this.gameState._resultConfirmation) return;
 
         const alivePlayers = Array.from(this.gameState.players.values())
             .filter((p) => p.isAlive);
@@ -293,7 +294,8 @@ export class FragTracker {
    */
     endMatch(winner) {
         const game = this.gameState;
-        if (!this.isHost || game.hostMigration?.pendingResult || game._hostPartition?.publish) return;
+        if (!this.isHost || game.hostMigration?.pendingResult || game._hostPartition?.publish
+            || game._resultConfirmation) return;
 
         // Capture the winning tick even if a timeout election needs to wait
         // for proof before publishing. Later play cannot change the result.
@@ -306,24 +308,24 @@ export class FragTracker {
             boards: captureResultBoards(game),
             killFeed: this.killFeed.slice(),
         };
-        if (game.hostMigration?.recovery || game._hostPartition) {
-            const totals = roundCarryTotals(game);
-            // A promoted host can lose its own majority before the original
-            // host check completes. Resolve both holds before announcing.
-            const settle = () => {
-                if (game._hostPartition) game._hostPartition.publish = settle;
-                else this._settleResult(result, totals);
-            };
-            if (game.hostMigration?.deferResult(settle)) return;
+        const held = game.hostMigration?.recovery || game._hostPartition;
+        const totals = roundCarryTotals(game);
+        // A promoted host can lose its own majority before the original
+        // host check completes. Resolve both holds before confirming.
+        const settle = () => {
             if (game._hostPartition) {
-                settle();
+                game._hostPartition.publish = settle;
                 return;
             }
-        }
-        this._publishResult(result);
+            confirmResult(game, this._resultPacket(result), (sent) => {
+                if (sent || held) this._settleResult(result, totals, sent);
+                else this._publishResult(result);
+            });
+        };
+        if (!game.hostMigration?.deferResult(settle)) settle();
     }
 
-    _settleResult(result, totals) {
+    _settleResult(result, totals, sent) {
         const game = this.gameState;
         // A Survivor restart reads the live seats. Undo all scoring since
         // the winning tick, without undoing any actual lobby departures.
@@ -343,27 +345,15 @@ export class FragTracker {
             });
             return;
         }
-        this._publishResult(result);
+        this._publishResult(result, sent);
     }
 
-    _publishResult({
+    _resultPacket({
         winner, duration, isGameOver, finalStats, killFeed, boards,
     }) {
-        this.gameState.gamePhase = 'finished';
-        this.gameState.winner = winner;
-
-        console.log('🎊 MATCH OVER!');
-        console.log(`🏆 WINNER: ${winner?.name || 'Draw'}`);
-
-        const config = this.gameState.matchConfig;
-        this.gameState.stopStateSyncLoop();
-        this.gameState.stopGameLoop();
-
-        // Carried to every client and stable across results re-delivery and host migration.
-        const recordId = `${String(this.gameState.network.matchId)}:${String(this.gameState.network.matchNonce || this.gameState.matchStartTime)}`;
-        // Retain this exact outcome until the next round. A receipt can
-        // trigger redelivery without recomputing the winner or record ID.
-        this.gameState.lastMatchResults = {
+        const { network, matchConfig: config, matchStartTime } = this.gameState;
+        const recordId = `${String(network.matchId)}:${String(network.matchNonce || matchStartTime)}`;
+        return {
             roundGeneration: this.gameState.roundGeneration,
             winner: winner?.steamId || null,
             winnerName: winner?.name || 'Draw',
@@ -376,8 +366,26 @@ export class FragTracker {
             killFeed,
             isGameOver,
         };
-        this.gameState.network.broadcastToAll(MessageTypes.GAME_MATCH_END, this.gameState.lastMatchResults);
+    }
 
+    _publishResult(result, sent = null) {
+        const {
+            winner, duration, isGameOver, finalStats, killFeed,
+        } = result;
+        const game = this.gameState;
+        game.gamePhase = 'finished';
+        game.winner = winner;
+        game.stopStateSyncLoop();
+        game.stopGameLoop();
+
+        // Retain the exact outcome that peers confirmed for later redelivery.
+        const config = game.matchConfig;
+        game.lastMatchResults = sent || this._resultPacket(result);
+        const { recordId } = game.lastMatchResults;
+        if (!sent) game.network.broadcastToAll(MessageTypes.GAME_MATCH_END, game.lastMatchResults);
+
+        console.log('🎊 MATCH OVER!');
+        console.log(`🏆 WINNER: ${winner?.name || 'Draw'}`);
         console.log('📊 Final Standings:');
         finalStats.forEach((stats) => {
             console.log(`  ${stats.placement}. ${stats.name} - ${stats.frags} frags, ${stats.score} points, ${stats.lines} lines`);
@@ -564,6 +572,7 @@ export class FragTracker {
    * Clear round history. A fresh match also clears the totals on each player.
    */
     reset() {
+        this.gameState._resultConfirmation = null;
         this.killFeed = [];
         this.deathLog = [];
     }

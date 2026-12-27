@@ -99,6 +99,7 @@ import {
     broadcastSessionWelcome, buildJoinProtocolOffer,
     registerJoinHandshakeHandlers, removeSpectator, retireJoinedPeer, scheduleUnansweredJoinRejection,
 } from './ffa/join-handshake.js';
+import { acceptResultAck, answerResultCheck } from './ffa/result-confirmation.js';
 import { sendLiveMatchStart } from './ffa/round-delivery.js';
 import { buildFfaResyncPayload } from './ffa/resync-payload.js';
 import * as resyncSidecar from './ffa/resync-sidecar.js';
@@ -945,6 +946,8 @@ export class FFAGameStateP2P {
         });
 
         registry.register(MessageTypes.RETURN_TO_LOBBY, (msg) => handleFfaLobbyReturn(this, msg));
+        registry.register(MessageTypes.GAME_RESULT_CHECK, (msg) => answerResultCheck(this, msg));
+        registry.register(MessageTypes.GAME_RESULT_ACK, (msg) => acceptResultAck(this, msg));
         registry.register(MessageTypes.GAME_MATCH_END, (msg) => handleFfaMatchEnd(this, msg));
 
         /** @param {Record<string, any>} data */
@@ -2728,6 +2731,7 @@ export class FFAGameStateP2P {
 
     onHostAuthorityChanged({ previousHostId, newHostId, source }) {
         if (previousHostId === newHostId) return false;
+        this._resultConfirmation = null;
         // A follower may have seen a turn that the successor missed. Compare
         // generations only within this authority after its first update.
         this._awaitingPotatoHost = newHostId !== this.localPlayerId;
@@ -4264,6 +4268,7 @@ export class FFAGameStateP2P {
     cleanup() {
         if (this._disposed) return;
         this._hostPartition = null;
+        this._resultConfirmation = null;
         this._transitionJoin(JOIN_EVENTS.CLOSE, { reason: 'cleanup' });
         this._disposed = true;
         cancelFfaRoundRestart(this);

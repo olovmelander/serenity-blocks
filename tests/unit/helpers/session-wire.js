@@ -61,9 +61,11 @@ export class SessionWire {
         this.endpoints.delete(steamId);
     }
 
-    drain(limit = 5000) {
+    /** Optionally stop before delivering a particular notice so tests can delay or lose it. */
+    drain(limit = 5000, stopBefore = null) {
         let delivered = 0;
         while (this.pending.length) {
+            if (stopBefore && JSON.parse(this.pending[0].serialized).msgType === stopBefore) break;
             delivered += 1;
             if (delivered > limit) throw new Error('the wire did not quiesce');
             const { targetId, endpoint, serialized } = this.pending.shift();

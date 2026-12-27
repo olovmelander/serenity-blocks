@@ -1,5 +1,6 @@
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { applyMatchLevelRule } from './match-level-rule.js';
+import { acknowledgeResult } from './ffa/result-confirmation.js';
 import { mergeHostMatchConfig } from './ffa/host-match-config.js';
 
 /**
@@ -195,6 +196,7 @@ export function isFfaRoundClosed(game) {
 /** A peer may have missed the host's result and still be simulating. */
 export function returnFfaToLobby(game) {
     if (hasFfaReturnedToLobby(game)) return;
+    game._resultConfirmation = null;
     game._lobbyReturnGeneration = game.roundGeneration;
     game._lastLobbyStartGeneration = game.roundGeneration;
     retireRoundStart(game);
@@ -234,7 +236,7 @@ export function handleFfaLobbyReturn(game, msg) {
  */
 export function handleFfaMatchEnd(game, msg) {
     if (game._disposed || game.isHost) return;
-    const { recovery, ...data } = msg?.data || {};
+    const { recovery, confirmationId, ...data } = msg?.data || {};
     if (data.roundGeneration !== undefined && data.roundGeneration !== game.roundGeneration) {
         // Only the current host can repair an entire missed round. The
         // ordinary result path still requires the exact current generation.
@@ -252,7 +254,12 @@ export function handleFfaMatchEnd(game, msg) {
     if (hasFfaReturnedToLobby(game)) return;
     // A departure during the Survivor beat can turn a round win into a match win.
     // Accept that promotion once. Replays must not replace the results or reopen the lobby.
-    if (game.lastMatchResults && (game.lastMatchResults.isGameOver || !data.isGameOver)) return;
+    if (game.lastMatchResults && (game.lastMatchResults.isGameOver || !data.isGameOver)) {
+        // A reliable retry may be repairing a lost acknowledgement.
+        if (game.lastMatchResults.recordId === data.recordId && game.lastMatchResults.winner === data.winner
+            && game.lastMatchResults.isGameOver === data.isGameOver) acknowledgeResult(game, msg.from, confirmationId);
+        return;
+    }
     const winnerName = data.winnerName || 'Draw';
     console.log(`🎊 MATCH OVER! Winner: ${winnerName}`);
 
@@ -268,6 +275,7 @@ export function handleFfaMatchEnd(game, msg) {
 
     game.stopGameLoop();
     game.stopStateSyncLoop();
+    acknowledgeResult(game, msg.from, confirmationId);
 
     if (data.isGameOver) {
         emitMultiplayerEvent(MULTIPLAYER_EVENTS.GAME_OVER, {

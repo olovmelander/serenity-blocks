@@ -38,9 +38,9 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-async function begin(count = 2) {
+async function begin(count = 2, watcherIds = []) {
     const peerIds = Array.from({ length: count }, (_, index) => `P${index + 1}`);
-    session = await buildSession(vi, { peerIds });
+    session = await buildSession(vi, { peerIds, watcherIds });
     const { host, wire } = session;
     Object.assign(host.matchConfig, {
         gameType: 'ffa', endCondition: 'points', endConditionValue: 1,
@@ -77,7 +77,53 @@ function checkRetired(minority = 1) {
     });
 }
 
+// Probe both sides of the silence detector and the successor election.
+// The original host reaches its goal first, while nobody can hear it.
+const goalTimes = [1000, 3200, 4900, 6800, 7500, 7900, 8000, 8100, 8200, 12500];
+const cuts = ['outbound', 'both'].flatMap((link) => goalTimes.map((at) => [link, at]));
+
 describe('losing an electable majority', () => {
+    it.each(cuts)('awards only the successor after %s loss with an original goal at %ims', async (link, at) => {
+        const { host, peers: [next, follower], wire } = await begin();
+        if (link === 'both') wire.blackhole('H0');
+        else wire.dropOutgoing = 'H0';
+        await step(vi, wire, at);
+        scoreGoal(host);
+        await step(vi, wire, 16000 - at);
+        expect(next.isHost).toBe(true);
+        expect(next.gamePhase).toBe('playing');
+        scoreGoal(next);
+        await step(vi, wire, 9100);
+        wire.dropOutgoing = null;
+        wire.restore('H0');
+        await step(vi, wire, 20000);
+
+        expect(results.map((result) => result.winner?.steamId)).toEqual(['P1', 'P1']);
+        expect(exits).toEqual(['partition_lost']);
+        expect(host._disposed).toBe(true);
+        expect(host.winner).toBeFalsy();
+        expect(next.winner?.steamId).toBe('P1');
+        expect(follower.winner?.steamId).toBe('P1');
+        expect(follower.lastMatchResults).toEqual(next.lastMatchResults);
+    });
+
+    it('does not count replies already in flight if the result cannot leave the host', async () => {
+        const { host, peers: [next, follower], wire } = await begin();
+        scoreGoal(host);
+        wire.drain(undefined, MessageTypes.GAME_RESULT_ACK);
+        expect(wire.count(MessageTypes.GAME_RESULT_ACK)).toBe(2);
+        wire.dropOutgoing = 'H0';
+        wire.drain();
+        await step(vi, wire, 16000);
+        expect(next.isHost).toBe(true);
+        scoreGoal(next);
+        await step(vi, wire, 20000);
+        expect(results.map((result) => result.winner?.steamId)).toEqual(['P1', 'P1']);
+        expect(exits).toEqual(['partition_lost']);
+        expect(host.winner).toBeFalsy();
+        expect(follower.lastMatchResults).toEqual(next.lastMatchResults);
+    });
+
     it.each([14800, 19000, 28200])('exits without awarding the isolated host after %ims', async (ms) => {
         const { wire } = await begin();
         wire.blackhole('H0');
@@ -222,5 +268,124 @@ describe('losing an electable majority', () => {
         await step(vi, wire, 20000);
         expect(host.winner?.steamId).toBe('H0');
         expect(exits).not.toContain('partition_lost');
+    });
+});
+
+// Leave unrelated traffic intact. Replaying a payload through sendP2PMessage
+// also gives it a new transport sequence, exercising the result checks themselves.
+function takeAcks(wire) {
+    wire.drain(undefined, MessageTypes.GAME_RESULT_ACK);
+    const replies = new Map();
+    wire.pending = wire.pending.filter(({ serialized }) => {
+        const { from, msgType, payload } = JSON.parse(serialized);
+        if (msgType !== MessageTypes.GAME_RESULT_ACK) return true;
+        replies.set(from, payload);
+        return false;
+    });
+    return replies;
+}
+
+function reply(game, payload) {
+    game.network.sendP2PMessage('H0', MessageTypes.GAME_RESULT_ACK, payload);
+}
+
+describe('confirmation at the winning tick', () => {
+    it('requires distinct player seats and separates the authority check from delivery', async () => {
+        const { host, peers: [first, second, , watcher], wire } = await begin(3, ['W']);
+        host.players.get('P2').isAlive = false; // Knocked out players still vote.
+        scoreGoal(host);
+        const checks = takeAcks(wire);
+        expect([...checks.keys()]).toEqual(['P1', 'P2', 'P3']);
+        const ack = checks.get('P1');
+        reply(first, ack);
+        reply(first, ack);
+        reply(watcher, ack);
+        reply(second, { ...ack, migrationEpoch: ack.migrationEpoch + 1 });
+        reply(second, { ...ack, roundGeneration: ack.roundGeneration + 1 });
+        wire.drain();
+        expect(wire.count(MessageTypes.GAME_MATCH_END)).toBe(0);
+        reply(second, checks.get('P2'));
+        wire.drain(undefined, MessageTypes.GAME_MATCH_END);
+        const delivered = takeAcks(wire);
+        expect(delivered.size).toBe(3);
+        expect(results).toHaveLength(4); // Three peers and the watcher.
+        reply(first, delivered.get('P1'));
+        reply(first, delivered.get('P1'));
+        reply(second, ack);
+        reply(watcher, delivered.get('P2'));
+        wire.drain();
+        expect(host.winner).toBeFalsy();
+        reply(second, delivered.get('P2'));
+        wire.drain();
+        expect(host.winner.steamId).toBe('H0');
+        expect(results).toHaveLength(5);
+        for (const game of session.peers) expect(game.lastMatchResults).toEqual(host.lastMatchResults);
+    });
+
+    it('retries dropped delivery receipts without changing the first score or repeating events', async () => {
+        const { host, wire } = await begin();
+        scoreGoal(host);
+        wire.drain(undefined, MessageTypes.GAME_MATCH_END);
+        const delivered = takeAcks(wire);
+        expect(delivered.size).toBe(2);
+        expect(results).toHaveLength(2);
+        expect(host.lastMatchResults).toBeNull();
+        host.fragTracker.checkMatchEnd();
+        await step(vi, wire, 4000);
+        expect(results).toHaveLength(3);
+        expect(host.lastMatchResults.finalStats[0]).toMatchObject({ steamId: 'H0', score: 1100 });
+        expect(wire.count(MessageTypes.GAME_MATCH_END)).toBe(4);
+        expect(host._resultConfirmation).toBeNull();
+    });
+
+    it('discards the previous match replies even with a fresh transport sequence', async () => {
+        const { host, peers: [first], wire } = await begin();
+        scoreGoal(host);
+        const old = takeAcks(wire).get('P1');
+        reply(first, old);
+        wire.drain(undefined, MessageTypes.GAME_MATCH_END);
+        const delivered = takeAcks(wire).get('P1');
+        reply(first, delivered);
+        wire.drain();
+        const generation = host.roundGeneration;
+        host.restartFullGame();
+        wire.drain();
+        await step(vi, wire, 6000);
+        expect(host.roundGeneration).toBe(generation + 1);
+        scoreGoal(host);
+        const current = takeAcks(wire).get('P1');
+        reply(first, old);
+        wire.drain();
+        expect(host.lastMatchResults).toBeNull();
+        expect(wire.count(MessageTypes.GAME_MATCH_END)).toBe(2);
+        reply(first, current);
+        wire.drain(undefined, MessageTypes.GAME_MATCH_END);
+        const currentDelivery = takeAcks(wire).get('P1');
+        reply(first, delivered);
+        wire.drain();
+        expect(host.lastMatchResults).toBeNull();
+        reply(first, currentDelivery);
+        wire.drain();
+        expect(host.lastMatchResults.roundGeneration).toBe(generation + 1);
+        expect(results).toHaveLength(6);
+    });
+
+    it('bounds unanswered checks even if ordinary pings continue', async () => {
+        const { host, peers, wire } = await begin();
+        for (const peer of peers) {
+            const channel = peer.network.broadcastChannel;
+            const send = channel.postMessage;
+            channel.postMessage = (packet) => {
+                if (packet.msgType !== MessageTypes.GAME_RESULT_ACK) send(packet);
+            };
+        }
+        scoreGoal(host);
+        await step(vi, wire, 19000);
+        expect(wire.count(MessageTypes.NET_PING)).toBeGreaterThan(15);
+        expect(wire.count(MessageTypes.GAME_RESULT_CHECK)).toBeGreaterThan(2);
+        expect(wire.count(MessageTypes.GAME_MATCH_END)).toBe(0);
+        expect(host._disposed).toBe(true);
+        expect(host._resultConfirmation).toBeNull();
+        expect(results).toHaveLength(0);
     });
 });

@@ -25,6 +25,7 @@ const VERSUS_RULE_FILES = [
     'src/core/multiplayer/versus-rules.js',
     'src/core/multiplayer/ffa-attack-router.js',
     'src/core/multiplayer/frag-tracker.js',
+    'src/core/multiplayer/ffa/result-confirmation.js',
     'src/core/multiplayer/hot-potato.js',
     'src/core/multiplayer/match-level-rule.js',
     'src/core/multiplayer/ffa/garbage-insert.js',
@@ -102,13 +103,13 @@ function current() {
  *   - Yes (a refactor, a log line, a rename): keep the number and copy the new digests here.
  */
 const PINNED = {
-    compatibility: 17,
+    compatibility: 18,
     bodyFormat: 13,
     envelope: 1,
     protocols: ['1.0.0', '2.0.0'],
     sidecarVersion: 1,
     sidecarFields: '74f258d1d2b88e25',
-    versusRules: 'bb413b9cebcc0851',
+    versusRules: '216bbfc529c68119',
     ruleFixtures: '9b08f8be44d04a50',
 };
 

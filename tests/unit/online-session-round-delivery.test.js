@@ -29,6 +29,8 @@ afterEach(() => {
 // Exercise complete loss of selected reliable notices, beyond normal Steam retry.
 function withhold(type, to = 'P2') {
     const { wire } = session;
+    // A multi-player finish first needs a round trip with the host.
+    if (type === MessageTypes.GAME_MATCH_END) wire.drain(undefined, type);
     const held = [];
     wire.pending = wire.pending.filter((packet) => {
         if (packet.targetId !== to || JSON.parse(packet.serialized).msgType !== type) return true;
