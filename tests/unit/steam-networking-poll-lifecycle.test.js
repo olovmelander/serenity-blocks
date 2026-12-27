@@ -54,7 +54,59 @@ describe('Steam P2P polling ownership', () => {
         read.resolve(null);
         await vi.advanceTimersByTimeAsync(16);
         expect(invoke).toHaveBeenCalledTimes(2);
-        expect(invoke).toHaveBeenCalledWith('steam:readP2PPacket');
+        expect(invoke).toHaveBeenCalledWith('steam:readP2PPacket', 'batch');
+    });
+
+    it('dispatches batches in order without an empty round trip when the queue is drained', async () => {
+        const packets = ['P1', 'P2', 'P3'].map((steamId) => ({ steamId }));
+        invoke.mockResolvedValueOnce({ packets: packets.slice(0, 2), more: true })
+            .mockResolvedValueOnce({ packets: packets.slice(2), more: false });
+        network.startP2PPolling();
+        await vi.advanceTimersByTimeAsync(16);
+        expect(network.handleP2PPacket.mock.calls).toEqual(packets.map((packet) => [packet, 0]));
+        expect(invoke).toHaveBeenCalledTimes(2);
+    });
+
+    it('yields a continuously busy transport and resumes at the next poll', async () => {
+        let seq = 0;
+        invoke.mockImplementation(async () => {
+            if (seq >= 18) return null;
+            const packet = { seq };
+            seq++;
+            return { packets: [packet], more: seq < 18 };
+        });
+        network.startP2PPolling();
+        await vi.advanceTimersByTimeAsync(16);
+        expect(invoke).toHaveBeenCalledTimes(16);
+        await vi.advanceTimersByTimeAsync(16);
+        expect(invoke).toHaveBeenCalledTimes(18);
+        expect(network.handleP2PPacket.mock.calls.map(([packet]) => packet.seq))
+            .toEqual(Array.from({ length: 18 }, (_, i) => i));
+    });
+
+    it.each(['stop', 'leave'])('retires the rest of the batch immediately on %s', async (action) => {
+        const first = { steamId: 'first' };
+        const read = vi.fn().mockResolvedValueOnce({ packets: [first, { steamId: 'old' }], more: true });
+        invoke.mockImplementation((channel) => (channel === 'steam:readP2PPacket' ? read() : Promise.resolve()));
+        network.handleP2PPacket.mockImplementationOnce(() => {
+            if (action === 'leave') network.leaveLobby();
+            else network.stopP2PPolling();
+        });
+        network.startP2PPolling();
+        await vi.advanceTimersByTimeAsync(16);
+        expect(network.handleP2PPacket).toHaveBeenCalledExactlyOnceWith(first, 0);
+        expect(read).toHaveBeenCalledOnce();
+    });
+
+    it('dispatches packets already read after one handler fails', async () => {
+        const packets = [{ steamId: 'first' }, { steamId: 'second' }];
+        invoke.mockResolvedValueOnce({ packets, more: false });
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        network.handleP2PPacket.mockImplementationOnce(() => { throw new Error('test handler'); });
+        network.startP2PPolling();
+        await vi.advanceTimersByTimeAsync(16);
+        expect(network.handleP2PPacket.mock.calls).toEqual(packets.map((packet) => [packet, 0]));
+        expect(invoke).toHaveBeenCalledOnce();
     });
 
     it('dispatches packets in transport order within a single drain', async () => {

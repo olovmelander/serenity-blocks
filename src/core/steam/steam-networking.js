@@ -51,6 +51,9 @@ const hasSteamworks = Boolean(ipcRenderer);
  * for an exact resync. A late keyframe heals the delta stream long before that.
  */
 const UNDECODABLE_DELTA_RESYNC_RUN = 60;
+// Up to 128 small messages per tick. Yield to input even if Steam never
+// reports an empty queue. Unread messages stay in transport order.
+const MAX_BATCHES_PER_POLL = 16;
 // Steam P2P packet cap as the Electron main process enforces it on send and receive
 // (electron/p2p-packet-codec.js, steam-integration.js). The mock transport applies it
 // too, so tests and the local harness refuse what real Steam receivers would drop.
@@ -1118,22 +1121,43 @@ export class SteamNetworking {
         this.pollInterval = setInterval(async () => {
             if (session.inFlight || this.p2pPollingSession !== session) return;
             session.inFlight = true;
-            const { lobby } = session;
             try {
-                let packet = await ipcRenderer.invoke('steam:readP2PPacket');
-                while (packet && this.p2pPollingSession === session && session.lobby === lobby) {
-                    this.handleP2PPacket(packet, 0);
-                    // A packet handler can retire or replace the online mode.
-                    // Its former drain must not dispatch or read into that owner.
-                    if (this.p2pPollingSession !== session || session.lobby !== lobby) return;
-                    packet = await ipcRenderer.invoke('steam:readP2PPacket');
-                }
+                await this._drainP2PPackets(session, session.lobby, MAX_BATCHES_PER_POLL);
             } catch (err) {
                 // Ignore polling errors
             } finally {
                 session.inFlight = false;
             }
         }, 16); // ~60Hz
+    }
+
+    /**
+     * @param {{ inFlight: boolean, lobby: number }} session
+     * @param {number} lobby
+     * @param {number} remaining
+     * @returns {Promise<void>}
+     */
+    async _drainP2PPackets(session, lobby, remaining) {
+        const reply = await ipcRenderer.invoke('steam:readP2PPacket', 'batch');
+        if (!reply || this.p2pPollingSession !== session || session.lobby !== lobby) return;
+
+        // A previous desktop build replies with one packet at a time.
+        const { packets = [reply], more = true } = reply;
+        let failed = false;
+        for (const packet of packets) {
+            try {
+                this.handleP2PPacket(packet, 0);
+            } catch (error) {
+                // Still dispatch the other packets already removed from Steam.
+                failed = true;
+                console.warn('Steam packet dispatch failed:', error);
+            }
+            // A handler may leave the lobby or retire the entire online mode.
+            if (this.p2pPollingSession !== session || session.lobby !== lobby) return;
+        }
+        if (more && !failed && remaining > 1) {
+            await this._drainP2PPackets(session, lobby, remaining - 1);
+        }
     }
 
     /**
