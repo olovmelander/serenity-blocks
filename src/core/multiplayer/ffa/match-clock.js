@@ -42,8 +42,9 @@ export function restoreMatchClock(game, state) {
         if (!clocks.has(game)) game.matchStartTime = matchStartTime;
         return;
     }
+    if (!Number.isSafeInteger(sentAt)) return;
     const elapsed = sentAt - matchStartTime;
-    if (!Number.isSafeInteger(sentAt) || !Number.isSafeInteger(elapsed) || elapsed < 0) return;
+    if (!Number.isSafeInteger(elapsed) || elapsed < 0) return;
     // A transfer can spend several seconds in flight. Never rewind a
     // running match on receipt. A late joiner still learns its age.
     if (clocks.has(game) && elapsedMatchMs(game) >= elapsed) return;

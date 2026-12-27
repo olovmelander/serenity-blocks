@@ -72,6 +72,26 @@ describe('the online match clock', () => {
         expect(local.score).toBe(600);
     });
 
+    it('ignores malformed repair dates without disrupting a valid board transfer', () => {
+        const { host, peers: [peer] } = session;
+        const sentAt = Date.now();
+        const snapshot = host.buildStateSnapshot();
+        const age = () => {
+            const { header } = peer._buildResyncPayload();
+            return header.sentAt - header.matchStartTime;
+        };
+        const before = age();
+        for (const dates of [
+            { sentAt: { toString: null }, matchStartTime: sentAt - 59000 },
+            { sentAt: String(sentAt), matchStartTime: sentAt - 59000 },
+            { sentAt, matchStartTime: sentAt + 1 },
+            { sentAt, matchStartTime: Number.MIN_SAFE_INTEGER },
+        ]) {
+            expect(peer._applyResyncState({ ...snapshot, ...dates })).toBe(true);
+            expect(age()).toBe(before);
+        }
+    });
+
     it('never rolls a running clock back for a delayed repair', async () => {
         const { host, peers: [peer], wire } = session;
         const sentAt = Date.now() - 3600000;
