@@ -61,8 +61,31 @@ describe('multiplayer soak reports', () => {
         expect(run.stdout).toContain('before READY n=2');
     });
 
+    it('accepts a complete roster in either order and ignores unrelated timeout messages', () => {
+        const run = runReport([
+            { ...host, connected: ['H', 'P1'] },
+            { ...peer, connected: ['P1', 'H'] },
+        ], [{ tag: 'host', kind: 'console', text: 'Music timeout' }]);
+        expect(run.status).toBe(0);
+    });
+
+    it.each([
+        '⚠️ Host gone (timeout): electing a successor',
+        '⚠️ Guest departed mid-round (timeout): knocked out, seat held',
+    ])('flags a timeout even when both clients reported a winner (%s)', (text) => {
+        const run = runReport([
+            { ...host, phase: 'finished' },
+            { ...peer, phase: 'finished' },
+        ], [{ tag: 'p1', kind: 'console', text }]);
+        expect(run.stdout).toContain(text);
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain('player timeout');
+    });
+
     it.each([
         ['missing page', [host]],
+        ['disconnected seat', [host, { ...peer, connected: ['P1'] }]],
+        ['replaced seat', [{ ...host, connected: ['H', 'P2'] }, peer]],
         ['failed join', [host, { tag: 'p1', joinFailed: true }]],
         ['still in lobby', [host, { ...peer, phase: 'lobby' }]],
         ['duplicate identity', [host, { ...peer, local: 'H' }]],

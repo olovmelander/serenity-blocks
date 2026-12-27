@@ -198,6 +198,7 @@ function collectPage() {
         gaps,
         packetStats: ffa.network?.getPacketStats?.() || null,
         phase: ffa.gamePhase,
+        connected: [...ffa.players].filter(([, seat]) => !seat.isDisconnected).map(([id]) => id),
         netEvents: (ffa._netEventLog || []).map((e) => e.type + (e.data?.reason ? `:${e.data.reason}` : '')),
     };
 }
@@ -330,7 +331,7 @@ async function runMatch(browser) {
         await Promise.all(live.filter(({ index }) => index > 0).map(async ({ page, tag }) => {
             const before = await page.evaluate(() => {
                 const count = window.__mpSoak.recovery().completed.length;
-                return window.__getFfa()._requestResync() ? count : null;
+                return window.__getFfa()?._requestResync() ? count : null;
             });
             if (before === null) throw new Error(`${tag} could not request a live resync`);
             await page.waitForFunction(
@@ -485,7 +486,7 @@ function report(dir) {
     Object.entries(counts).slice(0, 40).forEach(([key, n]) => console.log(`${n}× ${key}`));
 
     // Keep reporting partial evidence, but never let a failed join or a dead
-    // renderer count as a successful run. Older reports have the same fields.
+    // renderer count as a successful run. Older reports lack the final roster.
     const issues = [];
     if (results.length !== raw.players || new Set(results.map((r) => r.local)).size !== raw.players) {
         issues.push(`expected ${raw.players} distinct players`);
@@ -494,12 +495,21 @@ function report(dir) {
         if (!r.local || !['playing', 'finished'].includes(r.phase) || !r.own?.length || !(r.frames > 0)) {
             issues.push(`${r.tag} has no usable match trace (phase=${r.phase})`);
         }
+        if (r.connected && (r.connected.length !== raw.players
+            || results.some((p) => !r.connected.includes(p.local)))) {
+            issues.push(`${r.tag} lost a connected player`);
+        }
         if (raw.probeResync && r.tag !== 'host' && !r.recovery?.completed?.length) {
             issues.push(`${r.tag} did not complete a live resync`);
         }
     }
     if (raw.seed != null && (raw.ids?.length !== raw.players || raw.ids.some((entry) => entry.seed !== raw.seed))) {
         issues.push('initial seed mismatch');
+    }
+    // Both clients can finish with the same winner after a timeout eliminates a
+    // healthy player. A later reconnect can even restore the full roster.
+    if (raw.logs.some(({ text }) => /(?:Host gone|departed mid-round) \(timeout\):/.test(text))) {
+        issues.push('unexpected player timeout');
     }
     if (raw.logs.some((entry) => entry.kind === 'pageerror')) issues.push('uncaught page exception');
     if (issues.length) {
