@@ -56,6 +56,29 @@ function relaunch(host, peer) {
     return joinSession(vi, { ...session, host }, 'P2');
 }
 
+it('continues from the last accepted input after relaunching into a held seat', async () => {
+    const { host, wire, peers: [, original] } = await begin();
+    original.cleanup();
+    wire.cut('P2');
+    await step(vi, wire, 6200);
+    const seat = host.players.get('P2');
+    expect(seat).toMatchObject({ isDisconnected: true, isAlive: false, lastInputSeq: 3 });
+
+    const fresh = joinSession(vi, session, 'P2');
+    await driveSessionRecovery(vi, wire, host, fresh);
+    expect(fresh.waitsToRespawn()).toBe(true);
+    fresh.pressToRespawn();
+    wire.drain();
+    await step(vi, wire, 900);
+    expect(seat.isAlive).toBe(true);
+    expect(fresh.inputSequence).toBe(3);
+    await place(host, fresh);
+    expect(seat.lastInputSeq).toBe(4);
+    expect(seat.gameState.score).toBe(100);
+    expect(fresh.getLocalPlayer().gameState.score).toBe(seat.gameState.score);
+    expect(fresh.getLocalPlayer().gameState.boardGrid).toEqual(seat.gameState.boardGrid);
+});
+
 describe('active player relaunch before disconnect detection', () => {
     it.each(['original', 'host left', 'host crashed', 'outstanding download'])('recovers after %s', async (reason) => {
         const { host, wire, peers: [next, original] } = await begin();

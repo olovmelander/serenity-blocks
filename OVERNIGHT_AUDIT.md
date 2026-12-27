@@ -1724,3 +1724,15 @@ lifecycle and drawing doubles. Four new failures then 14 green via
 `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-match-stage-sessions.test.js`, `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/online- tests/unit/ffa-round- tests/unit/multiplayer- tests/unit/steam-networking tests/unit/steam-lobby` 839 passed, no added lint.
 Next fix the held-seat input sequence. Still to cover out-of-order lobby
 return, asynchronous board creation and the local and Infinity reviews.
+
+**05:42** Verified `911e48d`. P1 return during the seat hold. Rejoin
+after 6.2 s with 10 inputs and 100 points. A new client sent input 1,
+rendered 150 and left the host at 100. The held-seat shortcut bypassed
+producer retirement. A fresh join now gets the authoritative input floor
+before snapshot preparation, while a blip keeps existing input. Two
+failing four-player scenarios plus three controls pass, now sequence 11
+and 150 on both copies. New unit path red 0 vs 3, then green 4 after drop.
+The original handshake expectation failed on the required extra start
+notice. Split identical and new process cases and assert both exact packet
+orders. 05:37 multiplayer command 1,237 passed, typecheck and scoped lint
+green. Next fix respawn lifetime counts after a predicted last drop.

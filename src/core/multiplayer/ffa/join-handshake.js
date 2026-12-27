@@ -14,7 +14,7 @@ import {
     JOIN_LIFECYCLE_EVENTS,
     transitionFfaJoinState,
 } from './join-lifecycle.js';
-import { matchIsOn, welcomeBack } from './presence.js';
+import { matchIsOn, reclaimHeldSeat, welcomeBack } from './presence.js';
 import { retireFfaInputProducer } from '../ffa-input-batching.js';
 import { forgetRoundDelivery, sendLiveMatchStart, sendSessionWelcome } from './round-delivery.js';
 import { retireFfaPeerResync } from './resync-input-barrier-adapter.js';
@@ -294,12 +294,15 @@ export function registerJoinHandshakeHandlers(game, registry) {
 
         const rejoined = noteJoinNonce(game, msg.from, msg.data?.handshakeNonce);
 
-        if (welcomeBack(game, msg.from, 'reconnect')) return; // a held seat (ffa/presence.js)
         if (existingPlayer || existingSpectator) {
-            // A roster member announcing with a NEW join nonce restarted its client
-            // before the host noticed it was gone. It holds no roster or match state,
-            // so a bare WELCOME would leave it waiting forever: treat it as a reconnect.
-            if (rejoined) serveRejoin(game, msg.from);
+            // A new process needs the seed and input sequence even when it
+            // returns after the host has already knocked out its old seat.
+            if (rejoined) {
+                reclaimHeldSeat(game, msg.from);
+                serveRejoin(game, msg.from);
+            } else {
+                welcomeBack(game, msg.from, 'reconnect');
+            }
             return;
         }
 

@@ -361,12 +361,11 @@ function releaseHeldSeat(game, player) {
 
 /**
  * A held player is back (a new join, or packets after a blip): the seat is theirs again.
- * Knocked out for this round, they play from the next one.
+ * They still wait for a legal respawn or the next round.
  * @param {Record<string, any>} game
  * @param {string} steamId
- * @param {string} reason
  */
-export function welcomeBack(game, steamId, reason) {
+export function reclaimHeldSeat(game, steamId) {
     const player = game.players.get(steamId);
     if (!isDeparted(player)) return false;
     cancelSeatRelease(player);
@@ -374,6 +373,12 @@ export function welcomeBack(game, steamId, reason) {
     player.isDisconnected = false;
     player.departedReason = null;
     if (!player.isAlive) player.awaitingSpawn = true;
+    return true;
+}
+
+/** @param {Record<string, any>} game @param {string} steamId @param {string} reason */
+export function welcomeBack(game, steamId, reason) {
+    if (!reclaimHeldSeat(game, steamId)) return false;
     game.broadcastPlayerList();
     routeFfaResync(game, steamId, reason);
     return true;
