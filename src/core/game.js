@@ -397,6 +397,9 @@ function isValidPositionCached(gameState, piece, checkX, checkY) {
                 const boardX = Math.floor(checkX + x);
                 const boardY = Math.floor(checkY + y);
 
+                // Infinity has no hidden rows. A padded spawn may start at
+                // y = -1, but every occupied cell still belongs in the grid.
+                if (boardY < 0 && gameState.isInfinityMode) return false;
                 if (boardX < 0 || boardX >= COLS || boardY >= boardData.length) {
                     return false;
                 }

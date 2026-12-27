@@ -1424,3 +1424,15 @@ test while physics owns the grid. Both new render tests failed before,
 including the still-occupied control, then 380 passed with
 `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{infinity-*,odyssey-infinity-*,odyssey-*loop*,local-multiplayer-*,piece-*,game-*,golden-rule-fixtures}.test.js`. Scoped lint clean. Next prevent rotations that
 lose cells beyond Infinity's roof and verify the AI pathfinders.
+
+**04:46** Verified `a90f8fd`. P1 Infinity cell conservation. In
+`node ../scratch/core-review/negative.mjs` a horizontal I rose by an
+empty padding row, then a kick locked two occupied cells above the grid.
+305 cells instead of 307 after the erroneous clear. Apply Infinity's
+row-zero boundary to occupied cells. The blocked turn now stays horizontal
+and locks all 317 cells with a real top-out. Keep standard rules unchanged.
+Both cases red before, 1,003 passed with the 04:44 command plus
+`tests/unit/{*rotation*,*spawn*,*collision*,*drop*,*board*,*bot*}.test.js src/core/ai/*.test.js`.
+13 roof tests and test-file ESLint green after formatting. Next align
+bot reachability and future spawn. Independent QA is stressing repeated
+online rounds on the frozen d94279b checkout, scratch files only.
