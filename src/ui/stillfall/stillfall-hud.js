@@ -17,6 +17,7 @@
  * the D-pad walks the puzzles, LB and RB the tiers, A plays, B or Select closes.
  */
 import { eventBus, EVENTS } from '../../events/event-bus.js';
+import { mergeStillfallSolves, readStillfallSolves } from '../../core/progression/stillfall-storage.js';
 import { stillfallProgress } from '../../core/stillfall/stillfall-progress.js';
 import { tierName } from '../../core/stillfall/puzzle-bank.js';
 import { escapeHtml } from '../../utils/dom-safety.js';
@@ -28,9 +29,6 @@ import { createPuzzleListPadControls } from './stillfall-pad-list.js';
 import { pieceGlyphHtml } from './stillfall-piece-glyphs.js';
 import { NEXT_QUEUE_SLOTS } from '../next-queue-ui.js';
 
-const SOLVED_KEY = 'serenity.stillfall.solved';
-/** Where the solves were kept while the mode was called Fault Lines (until 2026-10-18). */
-const LEGACY_SOLVED_KEY = 'serenity.faultLines.solved';
 /** Failed attempts on a puzzle before its hint is offered. */
 const HINT_AFTER_FAILS = 2;
 /** A press right as the cascade settles must not skip the result. */
@@ -43,29 +41,14 @@ const KEY_LABELS = { ' ': 'Space', Space: 'Space', Backspace: '⌫' };
 
 /** @returns {string[]} the puzzles solved on this device */
 export function readSolvedStillfall() {
-    try {
-        let stored = localStorage.getItem(SOLVED_KEY);
-        if (stored === null) {
-            stored = localStorage.getItem(LEGACY_SOLVED_KEY);
-            if (stored !== null) {
-                localStorage.setItem(SOLVED_KEY, stored);
-                localStorage.removeItem(LEGACY_SOLVED_KEY);
-            }
-        }
-        const saved = JSON.parse(stored || '[]');
-        return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : [];
-    } catch {
-        return [];
-    }
+    return readStillfallSolves() ?? [];
 }
 
 function writeSolved(ids) {
-    try {
-        const next = JSON.stringify(ids);
-        if (localStorage.getItem(SOLVED_KEY) === next) return;
-        localStorage.setItem(SOLVED_KEY, next);
-        eventBus.emit('stillfall:solved');
-    } catch { /* storage blocked: the solve still counts for this session */ }
+    const result = mergeStillfallSolves(ids);
+    if (!result) return; // Storage blocked. Keep all solves in memory for the session.
+    stillfallProgress.restore(result.ids);
+    if (result.changed) eventBus.emit('stillfall:solved');
 }
 
 const key = (label) => `<kbd class="sb-kbd" data-key aria-hidden="true">${escapeHtml(label)}</kbd>`;

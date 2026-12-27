@@ -490,3 +490,14 @@ passed, no extra lint findings, 31 binary tests rerun after formatting.
 Scope ends at the last delivered snapshot. No promise of recovering unsent
 inputs or packets lost before the cut. Live Steam remains unverified.
 WIP resolved. Next protect Stillfall, practice history and permanent grants.
+
+**01:55** Verified `4406600`. Earlier frozen spectator build `f164d09` passed
+`npm test -- --maxWorkers=2` (1,676 files, 31,753 passed, 3 skipped, 1,200.71 s).
+**P0 Stillfall progress loss.** One failed read erased three prior solves on
+the next solve. Migration also hid solves when over quota. Two red cases in
+`npx vitest run tests/unit/stillfall-{rename-migration,hud}.test.js` now pass
+(13 total). The HUD uses progression/stillfall-storage to re-read the list,
+preserve session and retired solves and avoid overwriting an unreadable slot.
+`node ../scratch/audio-review/stillfall-recovery.mjs "$PWD"` retained all IDs
+across normal, transient, legacy quota and separate-tab writes. Next verify
+cloud convergence for the same solves and fix the audio failure during a solve.
