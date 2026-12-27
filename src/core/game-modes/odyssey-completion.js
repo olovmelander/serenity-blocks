@@ -159,13 +159,24 @@ async function saveOdysseyClear(mode, session, results) {
  * comes first so a cascade's waves count, and a save that fails never holds up leaving.
  */
 export async function drainAndBankOdysseyLap(mode, session) {
-    await mode._drainLevelSession(session);
-    if (!session?.gameState?.victoryLapActive) return;
-    session.gameState.victoryLapActive = false;
+    const board = session?.gameState;
+    const banking = board?.victoryLapActive && session.simulationClock === DEMO_LEGACY_SIMULATION_CLOCK;
+    const elapsed = banking && mode.levelStartTime ? mode._elapsedLevelMs() : null;
+    if (banking && board.isProcessingPhysics && board.latestPhysicsPromise) {
+        session.closingCascade = {
+            physics: board.latestPhysicsPromise,
+            metrics: session.hybridEngine.buildWaveCallbacks(),
+        };
+    }
     try {
-        if (session.simulationClock === DEMO_LEGACY_SIMULATION_CLOCK && mode.levelStartTime) {
-            session.hybridEngine.updateTime(mode._elapsedLevelMs() / 1000);
-        }
+        await mode._drainLevelSession(session);
+    } finally {
+        if (session) session.closingCascade = null;
+    }
+    if (!board?.victoryLapActive) return;
+    board.victoryLapActive = false;
+    try {
+        if (elapsed !== null) session.hybridEngine.updateTime(elapsed / 1000);
         await saveOdysseyClear(mode, session, {});
     } catch (error) {
         console.error('[Odyssey] Could not save the clear on the way out:', error);

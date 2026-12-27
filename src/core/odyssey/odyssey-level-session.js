@@ -73,12 +73,12 @@ export async function drainOdysseyLevelSession(session) {
     if (failed) throw failed.reason;
 }
 
-/** Fence every callback, including the hybrid engine's metric wrappers. */
-export function fenceOdysseyPhysicsCallbacks(callbacks, isActive) {
+/** Retired sessions cannot run gameplay or presentation callbacks. */
+export function fenceOdysseyPhysicsCallbacks(callbacks, isActive, onRetired = null) {
     return Object.fromEntries(Object.entries(callbacks).map(([name, callback]) => [
         name,
         typeof callback === 'function'
-            ? (...args) => (isActive() ? callback(...args) : undefined)
+            ? (...args) => (isActive() ? callback(...args) : onRetired?.(name, args))
             : callback,
     ]));
 }

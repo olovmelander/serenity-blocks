@@ -21,7 +21,7 @@ import { handleOdysseyPauseAction } from '../../src/ui/odyssey/odyssey-pause-act
 import { activateOdysseyCharm, beginOdysseyStillAir } from '../../src/core/odyssey/odyssey-charm-use.js';
 import { addOdysseyCharm } from '../../src/core/odyssey/odyssey-charm-bag.js';
 import { countRubbleRows, topRubbleRow } from '../../src/core/odyssey/odyssey-rubble.js';
-import { hardDrop, move } from '../../src/core/game.js';
+import { hardDrop, move, rotate } from '../../src/core/game.js';
 import { eventBus, EVENTS } from '../../src/events/event-bus.js';
 import { markBoardDirty, rebuildBoardGridFromPieces } from '../../src/core/board.js';
 import {
@@ -897,6 +897,64 @@ describe('An orb\'s ending', () => {
             await stop;
 
             expect(mode.odysseyState.isLevelCompleted(32)).toBe(true);
+        });
+
+        it('banks a real second wave during exit without effects or spawning', async () => {
+            const { mode, session } = createMode(getLevelById(32), { persistResults: true });
+            const { gameState: board, hybridEngine, levelConfig } = session;
+            mode.isActive = true;
+            board.isPaused = false;
+            board.isSeeking = true;
+            board.simTimeMs = 1000;
+            board.lockedPieces = [];
+            rebuildBoardGridFromPieces(board.lockedPieces, board.boardGrid);
+            hybridEngine.seedOpeningRows(getLevelById(2).mechanics.board.opening);
+            const callbacks = mode._getPhysicsCallbacks(session);
+            for (let i = 1; i < levelConfig.stars.two.cascades; i++) callbacks.triggerCascadeWave(2);
+            mode._checkVictoryConditions();
+            expect(board.victoryLapActive).toBe(true);
+            board.nextPieces = ['I', 'O', 'O', 'O'];
+            callbacks.spawnPiece();
+            expect(rotate(board, 'right')).toBe(true);
+            for (let i = 0; i < 10 && move(board, 1); i++) { /* right wall */ }
+            hardDrop(board, null, callbacks);
+            expect(board.isProcessingPhysics).toBe(true);
+            const { piecesPlaced } = board;
+            const sound = mode.deps.soundManager.sfxPlayer.playLineClear;
+            sound.mockClear();
+            await mode.onStop();
+            expect(board.lines).toBe(2);
+            expect(board.piecesPlaced).toBe(piecesPlaced);
+            expect(sound).not.toHaveBeenCalled();
+            expect(mode._showLevelResults).not.toHaveBeenCalled();
+            expect(mode._syncSteamStats).toHaveBeenCalledOnce();
+            expect(mode._syncSteamStats.mock.calls[0][0]).toMatchObject({
+                lines: 2, cascades: 18, stars: 2, score: 1380,
+            });
+            expect(mode.odysseyState.getLevelCompletion(32).stars).toBe(2);
+            callbacks.triggerCascadeWave(2);
+            callbacks.onLineClear(4);
+            expect(hybridEngine.getMetrics()).toMatchObject({ lines: 2, cascades: 18 });
+        });
+
+        it.each([39, 58])('stops the survival clock before draining the last lock on orb %i', async (id) => {
+            const { mode, session } = createMode(getLevelById(id), { persistResults: true });
+            mode.isActive = true;
+            const exitTime = session.levelConfig.stars.two.survived - 0.25;
+            mode.levelStartTime = 1000;
+            const atExit = mode.levelStartTime + exitTime * 1000;
+            const now = vi.spyOn(performance, 'now').mockReturnValue(atExit);
+            mode._checkVictoryConditions();
+            expect(session.gameState.victoryLapActive).toBe(true);
+            const physics = deferred();
+            session.gameState.isProcessingPhysics = true;
+            session.gameState.latestPhysicsPromise = physics.promise;
+            const stopping = mode.onStop();
+            now.mockReturnValue(atExit + 500);
+            physics.resolve();
+            await stopping;
+            expect(session.hybridEngine.getMetrics().time).toBe(exitTime);
+            expect(mode.odysseyState.getLevelCompletion(id).stars).toBe(1);
         });
 
         it('saves one clear when Finish already ended the orb', async () => {

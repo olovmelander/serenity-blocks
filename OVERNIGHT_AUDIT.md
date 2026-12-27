@@ -2029,3 +2029,26 @@ At 800/960/1,200 ms each way, three peers still stuck at 10 s before,
 all now recovered in 3,212/3,852/4,812 ms of frozen time and accepted
 the next move. Next repeat the broader soak on frozen code, review
 any residual stalls and return to mode transitions and audio.
+
+**06:39** Verified `5877c25`. Frozen 33fd09a suite completed at
+32,242 passed, three skipped, no failures in 1,077.26 s (1,694 files).
+In the extra unscaled eight-seat burst case the longest freeze fell
+from 20,208 to 1,984 ms on 5877c25. All eight results agreed.
+The 50-session run in scratch/soak25 started 06:35 CPU 1.
+Timed cohorts v22→v24 across 1,118.02 peer-minutes each spent
+1,912.896→1,084.848 s frozen (−43.3%). Final placement gap above
+one fell from four to one among 233 peer results.
+
+P1. `taskset -c 0 node ../scratch/campaign-review/finish-real.mjs "$PWD"` on orb 32 with the orb 2 setup,
+17 prior chains and a real upright I clear, plus `taskset -c 0 node ../scratch/campaign-review/lap-clock.mjs "$PWD"`.
+Exiting during physics fenced off the second wave of an already
+earned lap, saving one star instead of two, despite 1,380 points and
+two physical lines. Survival orbs 39 and 58 counted 500 ms of drain
+toward a second star. Capture elapsed time before the first await,
+let only the pending physics promise finish updating wave metrics,
+then seal it. No further spawning, presentation or late callbacks.
+Three red cases now pass. 18 chains, two stars on both exits.
+Survival stays 179.75/119.75 s and one star with either delay.
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/odyssey-gameplay-objectives.test.js tests/unit/odyssey-level-session-lifecycle.test.js tests/unit/odyssey-deferred-finish.test.js tests/unit/odyssey-retry-cancellation.test.js` 83 passed, `taskset -c 2,3 npx vitest run --maxWorkers=2 tests/unit/odyssey-{gameplay*,level-session*,deferred-finish*,retry*,outcome*,goal*,victory*,bot*,modifier*,cascade*,charm*,objective*,fixed*,tide*,pause*,level-end*}.test.js` 405 passed, no new
+scoped lint issues. Next fix a separate Finish immediately followed
+by Stop losing the entire win, then a late-garbage overhang case.

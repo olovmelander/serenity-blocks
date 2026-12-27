@@ -214,5 +214,11 @@ export function createOdysseyPhysicsCallbacks(mode, session) {
     return fenceOdysseyPhysicsCallbacks(
         session.duel ? session.duel.wrapHumanCallbacks(trackedCallbacks) : trackedCallbacks,
         () => mode._isLevelSessionActive(session),
+        (name, args) => {
+            const closing = session.closingCascade;
+            if (closing && gameState.isProcessingPhysics && gameState.latestPhysicsPromise === closing.physics) {
+                closing.metrics[name]?.(...args);
+            }
+        },
     );
 }

@@ -636,9 +636,10 @@ export class OdysseyMode extends BaseGameMode {
         if (session?.gameState) session.gameState.isGameOver = true;
         // The attempt is over, whether it was won, lost or left: the map takes keys again.
         this.levelCompleting = false;
+        // Capture the clock and any pending wave before yielding to physics.
+        const banking = drainAndBankOdysseyLap(this, session);
         await super.onStop();
-
-        await drainAndBankOdysseyLap(this, session);
+        await banking;
 
         if (!isOdysseyScenicJourney(this)) this._restoreTransitionMusicDuck(180);
         this.isEnteringLevel = false;
