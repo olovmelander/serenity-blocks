@@ -3511,3 +3511,34 @@ The performance section reports the combined results. Both previews stopped.
   after their checks. The 22-case matrix rerun uses the main task checkout.
 - Next compare the matrix with the 09:15 campaign including the result
   boards and verify the final Git transfer.
+
+**09:56** Final verification. Verified `b564177` on
+`codex/serenity-overnight-2026-12-27`. Last tested code
+`2040aa635af4e920e100ce29343003c5e7087f8b`. Main stayed at
+`07adf67062f663e7f3c50d79a8511f5ea3a1430a`. The closing checkpoint
+adds this entry to the tracked report. Use the branch tip for its hash.
+The local handoff manifest records it after creation.
+
+- In the freshly extracted QA kit's soak folder, reran
+  `QA_CPU=2 ./run.sh matrix.test.js` and
+  `QA_CPU=2 V2=1 CASES=0,2,3,10,11,15 OUT=raw ./run.sh matrix.test.js`.
+  16/16 and 6/6 passed. Deep comparison of the 22 JSON records against
+  the 09:15 campaign, excluding only generated recordId, matched all
+  44 rounds including all 44 final board payloads. These are repeats,
+  excluded from the campaign totals. QA zip SHA-256
+  `4d9feeda2e90b8543da33e700199e350cf9f5580b9d5a1a7eaaf311991395812`.
+- `GIT_NO_LAZY_FETCH=1 git fsck --no-dangling`, `git diff --check 07adf67..HEAD`
+  and handoff commit reference checks passed. Reviewed all 244 changed
+  paths. No binary patch or added skip, only or todo test markers.
+  No task servers, browsers or test workers running. This container's
+  PID 1 leaves defunct processes listed, including exited browser and
+  build helpers. They cannot be reaped by the game. No service restart.
+- Initial log `904aeb3` at 00:24:07. Largest gap between commits through
+  the handoff 12m53s. All six intermediate WIP checkpoints resolved,
+  `847e01d → 22284fe`, `ecb94cd → 3119619`, `264bdf6 → 4406600`,
+  `0b1c457 → 5fb83d3`, `c213b31 → a115f22`, `c1c4666 → f39687c`.
+  No failed commit or remaining WIP. Checked staged and unstaged
+  diffs and untracked paths, clean before this entry. Only the task
+  checkout remains. No pushes or publication. Final local checks after
+  this commit are bundle restore, matching tip and tree, and clean status.
+  First engineering follow-up is the disputed-winner probe above.
