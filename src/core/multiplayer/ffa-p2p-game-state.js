@@ -73,7 +73,7 @@ import {
     shouldDropLiveSnapshotDuringDownload,
     tickResyncTransfer,
 } from './ffa/resync-coordinator.js';
-import { handleFfaAttackRequest, noteCopyClear } from './ffa/attack-request.js';
+import { handleFfaAttackRequest, noteCopyClear, resumeSettledAttacks } from './ffa/attack-request.js';
 import { handleFfaChat } from './ffa/chat-relay.js';
 import { capPeerText, MAX_NAME_CHARS, peerColor } from '../network/peer-text.js';
 import { mergeHostMatchConfig } from './ffa/host-match-config.js';
@@ -3673,6 +3673,7 @@ export class FFAGameStateP2P {
             promoteSeat(player, this.roundGeneration);
             if (steamId !== this.localPlayerId) promoteOpponentBoard(player.gameState);
         });
+        this.players.forEach((player) => resumeSettledAttacks(this, player, previousHostId));
         this.players.forEach((player) => resumeInterruptedClear(this, player, previousHostId));
 
         this.syncUnifiedLoopPlayers();

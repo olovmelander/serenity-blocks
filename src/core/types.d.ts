@@ -194,8 +194,18 @@ interface InterruptedClear {
   actions: { type: string; dir: string | number }[];
 }
 
+interface SettledClear {
+  placement: number;
+  depth: number;
+  complexity: number;
+  sendForPerfectClear: boolean;
+  holeMasks: number[];
+}
+
 /** Host-only state needed if this client wins the next election. */
 interface SeatContinuation {
+  reported?: number;
+  pending?: SettledClear[];
   lockSeq: number;
   clearSeq: number;
   holder: string | null;

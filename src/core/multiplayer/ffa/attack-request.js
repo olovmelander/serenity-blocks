@@ -25,6 +25,7 @@
 import {
     COLS, ROWS, HIDDEN_ROWS, SHAPES,
 } from '../../constants.js';
+import { bitsToColumns, calculateGarbage } from '../../garbage.js';
 
 /** Burst a peer may send at once (a reliable channel can batch after a stall). */
 export const ATTACK_REQUEST_BUCKET_CAPACITY = 24;
@@ -202,7 +203,64 @@ function attackLedger(game, steamId) {
  */
 export function noteCopyClear(game, steamId, summary) {
     const lines = Number(summary?.totalLines ?? summary?.depth) || 0;
-    if (lines > 0) attackLedger(game, steamId).cleared += lines;
+    if (lines <= 0) return;
+    attackLedger(game, steamId).cleared += lines;
+    const player = game.players?.get(steamId);
+    const placement = player?.gameState?.piecesPlaced;
+    if (!placement || placement <= reportedPlacement(player, game.roundGeneration)) return;
+
+    // Reliable reports can arrive after this board has spawned. Retain the
+    // host's own result through that gap, bounded even if a peer disappears.
+    const pending = awaitingReports(player, game.roundGeneration) || [];
+    if (pending.at(-1)?.placement === placement) return;
+    const {
+        depth, complexity, holeMasks, sendForPerfectClear,
+    } = calculateGarbage(summary);
+    player._pendingClears = {
+        round: game.roundGeneration,
+        life: player._respawnSeq,
+        clears: [...pending.slice(-3), {
+            placement, depth, complexity, sendForPerfectClear, holeMasks,
+        }],
+    };
+}
+
+/** @param {any} player @param {number} round */
+export function reportedPlacement(player, round) {
+    const report = player._lastReportedClear;
+    return report && report.round === round ? report.placement : 0;
+}
+
+/** @param {any} player @param {number} round @returns {SettledClear[]|undefined} */
+export function awaitingReports(player, round) {
+    const pending = player._pendingClears;
+    if (!pending || pending.round !== round || pending.life !== player._respawnSeq || !player.isAlive) return undefined;
+    return pending.clears;
+}
+
+/**
+ * Recover only host-observed, already settled attacks. An in-progress
+ * cascade still uses the first-wave resolver after these earlier locks.
+ * @param {any} game @param {any} player @param {string} previousHostId
+ */
+export function resumeSettledAttacks(game, player, previousHostId) {
+    const round = game.roundGeneration;
+    if (game.gamePhase !== 'playing' || !player.isAlive || player.awaitingSpawn || player.isDisconnected
+        || player._seatGeneration !== round || player._seatLife !== player._respawnSeq) return;
+    /** @type {SeatContinuation|undefined} */
+    const seat = player._seatContinuation;
+    player._pendingClears = null;
+    player._lastReportedClear = seat?.reported ? { round, placement: seat.reported } : null;
+    for (const clear of seat?.pending || []) {
+        player._lastReportedClear = { round, placement: clear.placement };
+        game.attackRouter.routeAttack(player.steamId, {
+            depth: clear.depth,
+            totalLines: clear.depth,
+            complexity: clear.complexity,
+            sendForPerfectClear: clear.sendForPerfectClear,
+            holeMask: clear.holeMasks.map(bitsToColumns),
+        }, previousHostId);
+    }
 }
 
 /** @param {any} gameState */
@@ -280,8 +338,7 @@ export function handleFfaAttackRequest(game, msg) {
     });
     if ('reason' in sanitized) return reject(sanitized.reason);
     const placement = Number.isSafeInteger(data.placement) && data.placement > 0 ? data.placement : null;
-    const prior = attacker._lastReportedClear;
-    if (placement && prior?.round === game.roundGeneration && prior?.placement >= placement) {
+    if (placement && reportedPlacement(attacker, game.roundGeneration) >= placement) {
         return reject('duplicate_clear');
     }
     if (!plausibleAttack(game, attacker, sanitized.summary)) return reject('implausible_attack');
@@ -295,7 +352,14 @@ export function handleFfaAttackRequest(game, msg) {
         attackerSteamId,
         cascadeSummary: sanitized.summary,
     });
-    if (placement) attacker._lastReportedClear = { round: game.roundGeneration, placement };
+    if (placement) {
+        attacker._lastReportedClear = { round: game.roundGeneration, placement };
+        const pending = attacker._pendingClears;
+        if (pending) {
+            const clears = pending.clears.filter((/** @type {SettledClear} */ clear) => clear.placement > placement);
+            attacker._pendingClears = clears.length ? { ...pending, clears } : null;
+        }
+    }
     game.attackRouter.routeAttack(attackerSteamId, sanitized.summary);
     return true;
 }

@@ -26,7 +26,8 @@
 // Build 5 cannot witness an election before changing authority.
 // Build 6 cannot reconcile a timeout election with a still-live original.
 // Build 7 can insert simultaneous attacks on the interrupted placement.
-export const MATCH_COMPATIBILITY = 8;
+// Build 8 can forget or repeat a settled attack after the election.
+export const MATCH_COMPATIBILITY = 9;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

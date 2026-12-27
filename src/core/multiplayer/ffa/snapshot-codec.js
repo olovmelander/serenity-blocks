@@ -14,8 +14,26 @@
  * live state and carries more risk than this read-only build side.
  */
 
+import { awaitingReports, reportedPlacement } from './attack-request.js';
 import { captureInterruptedClear } from './interrupted-clear.js';
 import { captureBlindSnapshot } from '../../blind.js';
+
+/** @param {any} player @param {number} round @returns {SeatContinuation|undefined} */
+function captureSeat(player, round) {
+    const reported = reportedPlacement(player, round);
+    const pending = awaitingReports(player, round);
+    const { lastAttackerId, fragCredit } = player;
+    if (!player._lockSeq && !player._clearSeq && !lastAttackerId
+        && !fragCredit?.weights?.size && !reported && !pending) return undefined;
+    return {
+        lockSeq: player._lockSeq || 0,
+        clearSeq: player._clearSeq || 0,
+        holder: lastAttackerId || null,
+        weights: fragCredit?.weights ? [...fragCredit.weights] : [],
+        reported: reported || undefined,
+        pending,
+    };
+}
 
 /**
  * Build the authoritative multi-player snapshot broadcast by the host.
@@ -36,12 +54,7 @@ export function buildStateSnapshot(game) {
         garbagePending: player.garbageQueue.getTotalLines(),
         lastAttackerId: player.lastAttackerId || null,
         lockSeq: player._lockSeq || 0,
-        seat: player._lockSeq || player._clearSeq || player.lastAttackerId || player.fragCredit?.weights?.size ? {
-            lockSeq: player._lockSeq || 0,
-            clearSeq: player._clearSeq || 0,
-            holder: player.lastAttackerId || null,
-            weights: player.fragCredit?.weights ? [...player.fragCredit.weights] : [],
-        } : undefined,
+        seat: captureSeat(player, game.roundGeneration),
         linesUntilNextLevel: player.gameState.linesUntilNextLevel,
         interruptedClear: captureInterruptedClear(player, game.roundGeneration),
         grid: player.gameState.boardGrid,

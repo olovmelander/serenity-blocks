@@ -170,6 +170,41 @@ describe('host migration data', () => {
         expect(cleared.attackSeq).toBe(0);
     });
 
+    it('retires pending clears independently of the acknowledged placement on a delta', () => {
+        const seat = {
+            lockSeq: 15,
+            clearSeq: 4,
+            weights: [],
+            holder: null,
+            reported: 69980,
+            pending: [{
+                placement: 70000, depth: 3, complexity: 2, sendForPerfectClear: true, holeMasks: [512, 3],
+            }],
+        };
+        const before = makeSnapshot([makePlayer({ ...stream, seat })]);
+        before.attackSeq = 12;
+        const full = encoder.encodeSnapshot(before);
+        const packed = decoder.decodeSnapshot(full);
+        expect(packed.players[0].seat).toEqual(seat);
+        const after = structuredClone(before);
+        delete after.players[0].seat.pending;
+        after.players[0].seat.reported = 70000;
+        const delta = encoder.encodeDeltaSnapshot(after, before);
+        const settled = decoder.decodeDeltaSnapshot(delta, packed);
+        expect(settled.players[0].seat).toEqual(after.players[0].seat);
+        const quiet = encoder.encodeDeltaSnapshot(after, after);
+        expect(decoder.decodeDeltaSnapshot(quiet, settled).players[0].seat.reported).toBe(70000);
+        expect(packed.players[0].seat).toEqual(seat);
+        const bytes = new Uint8Array(full);
+        for (let i = 1; i <= 16; i++) expect(() => decoder.decodeSnapshot(full.slice(0, -i))).toThrow();
+        bytes[bytes.length - 1] = 4;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/pending hole mask/);
+        bytes[bytes.length - 5] = 3;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/pending clear/);
+        bytes[bytes.length - 12] = 5;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/pending clear count/);
+    });
+
     it('rejects truncation and references outside the announced roster', () => {
         const snapshot = makeSnapshot([makePlayer({
             ...stream,

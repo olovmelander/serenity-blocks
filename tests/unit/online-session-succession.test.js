@@ -109,6 +109,52 @@ describe('the successor continues the match at the last broadcast', () => {
     });
 
     it.each([
+        ['leave', false, false], ['crash', false, false], ['crash', true, false],
+        ['leave', false, true], ['crash', true, true],
+    ])('routes a settled clear once on %s, acknowledged %s, local %s', async (reason, accepted, local) => {
+        const actor = local ? next : peer;
+        const target = local ? peer : next;
+        await prepareDouble(actor);
+        sendDrop(actor, 8);
+        await vi.advanceTimersByTimeAsync(250);
+        const type = MessageTypes.GAME_ATTACK_REQUEST;
+        const report = wire.pending.find((e) => JSON.parse(e.serialized).msgType === type);
+        const { payload } = JSON.parse(report.serialized);
+        expect(payload).toMatchObject({ placement: 5, timestamp: Date.now() - 50 });
+        if (!accepted) wire.pending = wire.pending.filter((e) => e !== report);
+        wire.drain();
+        host.network.lastKeyframeSnapshot = null;
+        await broadcast(host, 0);
+        const copy = next.players.get(actor.localPlayerId);
+        expect(copy.gameState.score).toBe(3550);
+        expect(copy.gameState.currentPiece?.type).toBe('O');
+        expect(copy._interruptedClear).toBeNull();
+        if (reason === 'leave') {
+            host.network.leaveLobby();
+            wire.drain();
+        }
+        await elect();
+        await broadcast(next);
+        const read = (game) => game.players.get(target.localPlayerId).garbageQueue.entries
+            .map(({
+                attackerId, attackId, lineIndex, holeMask, color,
+            }) => [
+                attackerId, attackId, lineIndex, holeMask, color,
+            ]);
+        const expected = [72, 3].map((mask, i) => [actor.localPlayerId, 'r1-a1', i, mask, copy.color]);
+        expect(read(next)).toEqual(expected);
+        expect(read(target)).toEqual(expected);
+        if (!local) {
+            peer.network.sendP2PMessage('P1', type, payload);
+            wire.drain();
+            expect(read(next)).toEqual(expected);
+        }
+        expect(next._attackSeq).toBe(1);
+        // The host can only have taken the hit before departure.
+        expect(copy.frags).toBe(accepted ? 1 : 0);
+    });
+
+    it.each([
         ['leave', true], ['crash', true], ['leave', false], ['crash', false],
     ])('holds simultaneous doubles for the following lock on %s, local %s', async (reason, local) => {
         if (!local) {

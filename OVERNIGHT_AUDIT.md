@@ -747,3 +747,28 @@ counter), 20 occupied cells after one further drop, no unearned frags.
 Typecheck clean. Baseline lint lacked the new clear helper, reran against
 d4215d7 with equal counts. External reports/migration/potato probes now
 18/25 vs 14/25. Next delayed placement reports after a settled frame.
+
+**02:52** Verified `9d942fa`. Additional browser evidence for the
+P0 invisible Single board. Scratch mode-soak `TO=237 ./rendered.sh rendered`
+(c5f5a9b) vs same harness with local 5178 allowed in recheck,
+`GC=0 TIMERS=0 SHOTLAST=1 RENDERED=1 TO=260 ./sequence.sh cam-8 5178 LLLLLLLLS 8`
+(d4215d7). Both 640×360 Minimal 0.5 Chromium SwiftShader, seed 20261227,
+normal GC. After eight real Local launches, 16 vs 2 live local contexts,
+shared context lost vs intact. Inspected both ninth-entry screenshots,
+white broken canvas vs visible J. Both accepted Space. Fixed run 0 page
+errors. This reproduces the failure independently of forced collection.
+
+P1 attack delivery across elections. Delay a real seed-1630 double's report
+50ms after its 200ms clear. Deliver a settled frame first and lose H0,
+or deliver the report and frame first then retry. Previously 0 or 4 rows.
+Preserve the accepted placement and up to four unreported host-observed
+results per life in v12, compatibility 9. Normal reliable delivery and
+match rules stay in force. Beyond four missing consecutive clear reports
+or before any matching snapshot, recovery remains best effort. Tests now
+give 2 rows exactly once (masks 72,3, colour and IDs match), including
+attacker promotion and both crash and voluntary leave. In the initial
+five red checks one assumed zero credit despite a hit delivered to H0
+before leave. Corrected the expected frag to one for that case, zero
+for undelivered hits. Tested snapshot immutability, truncation and reset.
+`taskset -c 0,1 npx vitest run tests/unit/{online-session*,snapshot-*,repository-review-fixes,steam-p2p-packet-codec,binary-*,ffa-*,*garbage*,match-compatibility,versus-*,golden-rule-fixtures}.test.js --maxWorkers=2` 893/893, typecheck clean, scoped lint unchanged. Scratch
+fault cases 22/25. Next the three Hot Potato timing/holder failures.

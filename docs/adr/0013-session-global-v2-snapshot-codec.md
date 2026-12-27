@@ -170,3 +170,15 @@ physics scheduled to finish it. Both protocols now use body 11. Compatibility
   already be complete. In either case route only a still-unreported clear.
   The last delivered snapshot bounds this guarantee. It cannot describe
   actions and acknowledgements that never reached the successor.
+
+## Amendment — 2026-12-27, packed body 12 and match compatibility 9
+
+A clear can settle before the peer report arrives. A successor previously
+lost this attack or applied a second copy after a reliable retry. Seat tag
+bit 7 now carries the last accepted placement and up to four more results
+observed by the host while waiting for ordered reports. See
+`match-continuation.js` for the bounds and compact 10-bit hole masks.
+The host applies match rules when routing. Player colour comes from the
+seat. An election routes outstanding settled results before resuming the
+next interrupted clear. The queue is scoped to the current life. A new
+round retires the receipt too. A quiet delta retains both from its base.

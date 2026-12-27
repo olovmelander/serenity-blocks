@@ -8,6 +8,7 @@ import {
     ATTACK_LINES_AHEAD,
     ATTACK_REQUEST_BUCKET_CAPACITY,
     ATTACK_REQUEST_TICKS_PER_TOKEN,
+    awaitingReports,
     consumeAttackRequestToken,
     handleFfaAttackRequest,
     noteCopyClear,
@@ -151,6 +152,24 @@ describe('consumeAttackRequestToken', () => {
 });
 
 describe('handleFfaAttackRequest', () => {
+    it('bounds unacknowledged copy clears to the current life and keeps snapshots immutable', () => {
+        const game = makeHost();
+        const player = game.players.get('PEER');
+        const read = () => awaitingReports(player, game.roundGeneration);
+        for (let placement = 1; placement <= 10; placement++) {
+            player.gameState.piecesPlaced = placement;
+            noteCopyClear(game, 'PEER', physicsSummary());
+        }
+        const snapshot = read();
+        expect(snapshot.map((c) => c.placement)).toEqual([7, 8, 9, 10]);
+        expect(handleFfaAttackRequest(game, request(physicsSummary(), { placement: 8 }))).toBe(true);
+        expect(read().map((c) => c.placement)).toEqual([9, 10]);
+        expect(snapshot).toHaveLength(4);
+        expect(awaitingReports(player, game.roundGeneration + 1)).toBeUndefined();
+        player._respawnSeq = 1;
+        expect(read()).toBeUndefined();
+    });
+
     it('never routes a reported placement twice, including after a newer report', () => {
         const game = makeHost();
         const report = (placement) => request(physicsSummary({ depth: 2, totalLines: 2 }), { placement });
