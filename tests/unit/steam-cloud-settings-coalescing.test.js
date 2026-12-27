@@ -67,6 +67,52 @@ function acknowledgeSettings(json) {
 }
 
 describe('Steam Cloud with unavailable profile writes', () => {
+    it.each(['settings.json', 'keybinds.json'])(
+        'never publishes an unsuccessful %s import as a new local edit',
+        async (file) => {
+            vi.stubGlobal('window', new EventTarget());
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+            const changed = vi.fn();
+            window.addEventListener('settingsChanged', changed);
+            const settings = new SettingsManager();
+            settings.save({ emitEvent: false });
+            const original = localStorage.getItem(settings.STORAGE_KEY);
+            const before = settings.get();
+            const manager = new SteamCloudSyncManager({ settingsManager: settings });
+            managers.push(manager);
+            manager._registerEventHandlers();
+            const read = (volume, key) => {
+                const doc = file === 'settings.json'
+                    ? { settings: { musicVolume: volume } } : { keyBindings: { moveRight: key } };
+                steam.cloudRead.mockResolvedValue({ supported: true, success: true, data: JSON.stringify(doc) });
+                return manager._syncFile(file, { files: {} });
+            };
+            const write = localStorage.setItem.getMockImplementation();
+            localStorage.setItem.mockImplementation((name, value) => {
+                if (name === settings.STORAGE_KEY) throw new Error('quota');
+                write(name, value);
+            });
+            await read(0.2, 'l');
+            localStorage.setItem.mockImplementation(write);
+            expect(settings.flushPendingSave()).toBe(false);
+            expect(settings.get()).toEqual(before);
+            expect(changed).not.toHaveBeenCalled();
+            expect(localStorage.getItem(settings.STORAGE_KEY)).toBe(original);
+            expect(manager.reconciledFiles.has(file)).toBe(false);
+            expect(manager.manifest.files[file]).toBeUndefined();
+            expect(manager.pendingUploads.size).toBe(0);
+
+            await read(0.8, 'k');
+            expect(changed).toHaveBeenCalledOnce();
+            expect(steam.cloudWrite).not.toHaveBeenCalled();
+            const fresh = new SettingsManager();
+            fresh.load();
+            expect(fresh.get()).toMatchObject(file === 'settings.json'
+                ? { musicVolume: 0.8 } : { keyBindings: { moveRight: 'k' } });
+            expect(fresh.takeStartupEdits()).toEqual([]);
+        },
+    );
+
     it.each(['settings.json', 'keybinds.json', 'refresh'])('preserves debouncing edits during %s', async (phase) => {
         vi.stubGlobal('window', new EventTarget());
         vi.spyOn(console, 'error').mockImplementation(() => {});

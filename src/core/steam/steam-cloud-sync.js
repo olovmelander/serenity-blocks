@@ -701,8 +701,9 @@ export class SteamCloudSyncManager {
         if (this.backgroundSyncStopped) return;
         if (this.cloudIssue === `Cloud recovery needed for ${fileName}`) this.cloudIssue = null;
         if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
-        this.preferenceCopies.set(fileName, response.data);
         const edited = this._applyPreferenceEdits(fileName, cloudData);
+        if (!edited) return;
+        this.preferenceCopies.set(fileName, response.data);
         this.reconciledFiles.add(fileName);
         if (edited.length > 0) {
             // The union holds the cloud's values, so it is newer than the cloud copy.
@@ -741,8 +742,8 @@ export class SteamCloudSyncManager {
         }
         this.suppressLocalEvents = true;
         try {
-            if (isSettings) this._applySettings(union);
-            else this._applyKeybinds(union);
+            const applied = isSettings ? this._applySettings(union) : this._applyKeybinds(union);
+            if (applied === false) return null;
         } finally {
             this.suppressLocalEvents = false;
         }
@@ -768,6 +769,7 @@ export class SteamCloudSyncManager {
         if (!this._flushLiveSettingsBeforeCloudApply(fileName)) throw new Error('Local preference save pending');
         if (this.pendingUploads.has(fileName)) return null; // newer edits own the next comparison
         const edits = this._applyPreferenceEdits(fileName, data);
+        if (!edits) throw new Error('Local preference import pending');
         this.preferenceCopies.set(fileName, remote.data);
         if (!edits.length) return null;
         return this._buildLocalPayload(fileName);
@@ -1052,9 +1054,9 @@ export class SteamCloudSyncManager {
         } else if (fileName === CLOUD_FILES.ODYSSEY) {
             if (!this._applyOdyssey(merged)) return;
         } else if (fileName === CLOUD_FILES.SETTINGS) {
-            this._applySettings(merged.settings || merged);
+            if (this._applySettings(merged.settings || merged) === false) return;
         } else if (fileName === CLOUD_FILES.KEYBINDS) {
-            this._applyKeybinds(merged);
+            if (this._applyKeybinds(merged) === false) return;
         }
         // Only the uploader can acknowledge the exact document it successfully wrote.
         // Its live union may include newer local changes than this merge snapshot.
@@ -1077,23 +1079,25 @@ export class SteamCloudSyncManager {
         this.suppressLocalEvents = true;
 
         try {
-            if (fileName === CLOUD_FILES.SETTINGS) {
-                this._applySettings(data.settings || data);
-            } else if (fileName === CLOUD_FILES.KEYBINDS) {
-                this._applyKeybinds(data);
-            } else if (fileName === CLOUD_FILES.ODYSSEY) {
-                return this._applyOdyssey(data);
-            } else if (fileName === CLOUD_FILES.UNLOCKS) {
-                return this.themeCollection?.applyCloudData(data);
-            }
+            if (fileName === CLOUD_FILES.SETTINGS) return this._applySettings(data.settings || data);
+            if (fileName === CLOUD_FILES.KEYBINDS) return this._applyKeybinds(data);
+            if (fileName === CLOUD_FILES.ODYSSEY) return this._applyOdyssey(data);
+            if (fileName === CLOUD_FILES.UNLOCKS) return this.themeCollection?.applyCloudData(data);
         } finally {
             this.suppressLocalEvents = false;
         }
         return undefined;
     }
 
+    _commitPreferences(merged) {
+        if (this.settingsManager.applyCloudPreferences) return this.settingsManager.applyCloudPreferences(merged);
+        this.settingsManager.update(merged, true);
+        this.settingsManager.save({ emitEvent: false });
+        return true;
+    }
+
     _applySettings(cloudSettings) {
-        if (!this.settingsManager || !cloudSettings) return;
+        if (!this.settingsManager || !cloudSettings) return false;
         const current = this.settingsManager.get();
         const merged = {
             ...current,
@@ -1106,12 +1110,11 @@ export class SteamCloudSyncManager {
         if (this.themeCollection) {
             merged.musicTrack = resolveOwnedMusicPreference(merged.musicTrack, this.themeCollection);
         }
-        this.settingsManager.update(merged, true);
-        this.settingsManager.save({ emitEvent: false });
+        return this._commitPreferences(merged);
     }
 
     _applyKeybinds(cloudKeybinds) {
-        if (!this.settingsManager || !cloudKeybinds) return;
+        if (!this.settingsManager || !cloudKeybinds) return false;
         const current = this.settingsManager.get();
         const keybinds = cloudKeybinds.keyBindings ? cloudKeybinds : (cloudKeybinds.keybinds || cloudKeybinds);
         const merged = {
@@ -1138,8 +1141,7 @@ export class SteamCloudSyncManager {
         for (const key of ['gamepadBindings', 'player2GamepadBindings', 'player3GamepadBindings', 'player4GamepadBindings']) {
             if (isRecord(keybinds[key])) merged[key] = { ...current[key], ...keybinds[key] };
         }
-        this.settingsManager.update(merged, true);
-        this.settingsManager.save({ emitEvent: false });
+        return this._commitPreferences(merged);
     }
 
     /** Explicit desktop import. A guest reset has no authority over the account. */

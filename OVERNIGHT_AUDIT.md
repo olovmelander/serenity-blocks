@@ -2291,3 +2291,18 @@ restore the L within 400 ms and land the next drop at column 7 for
 real input counterpart to the synthetic blocked-flag test.
 Next address a stale preference replay after a failed disk write
 during cloud import or acknowledgment.
+
+**07:21** Verified `a5b10eb`. P1 stale cloud import replay.
+`taskset -c 0 node ../scratch/save-integrity/two-devices.mjs "$PWD"` first failed silent profile write made a
+download of 0.2 into a local edit that overwrote the next device's
+0.8 after restart. Publish imported settings only after persisting
+them. On failure restore the previous settings and binding
+normalization, leave the document unreconciled and preserve retry
+ownership. No transient UI change or queued stale edit. Settings
+and keybind failures reproduced in `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js` (108/110).
+`taskset -c 0 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=1 tests/unit/settings- tests/unit/reduce-flashing` 945 passed. After lint fixes 143/143 with
+the focused command plus tests/unit/steam-cloud-lifetime and
+tests/unit/steam-cloud-records-sync. Architecture passed, scoped
+lint unchanged. The import and two clean controls now retain 0.8.
+Next resolve two other failures when a successful upload's local
+acknowledgment is only partially written.

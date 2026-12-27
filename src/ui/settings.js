@@ -559,10 +559,32 @@ export class SettingsManager {
             }
         });
         this.settings = nextSettings;
-        if (emit && typeof window !== 'undefined' && Object.keys(changes).length > 0) {
+        if (emit) this._notifyChanges(changes);
+        return changes;
+    }
+
+    _notifyChanges(changes) {
+        if (typeof window !== 'undefined' && Object.keys(changes).length > 0) {
             window.dispatchEvent(new CustomEvent('settingsChanged', { detail: changes }));
         }
-        return changes;
+    }
+
+    /** Publish an imported profile only after the silent write succeeds.
+     * A failed import must never become an edit on the next UI save. */
+    applyCloudPreferences(preferences) {
+        if (this.storageReadBlocked || this.dirtyKeys.size) return false;
+        const previous = this.settings;
+        const bindings = { ...this.normalizedBindings };
+        const changes = this.update(preferences, false);
+        this.save({ emitEvent: false });
+        if (this.dirtyKeys.size) {
+            this.settings = previous;
+            this.normalizedBindings = bindings;
+            this.dirtyKeys.clear();
+            return false;
+        }
+        this._notifyChanges(changes);
+        return true;
     }
 
     /**
@@ -815,10 +837,7 @@ export class SettingsManager {
         if (!pending || this.didLoadFromStorage) this.dirtyKeys.clear();
         if (pending && this.didLoadFromStorage) {
             this.update(pending, false);
-            const changes = this.getChanges(previous, this.settings);
-            if (typeof window !== 'undefined' && Object.keys(changes).length) {
-                window.dispatchEvent(new CustomEvent('settingsChanged', { detail: changes }));
-            }
+            this._notifyChanges(this.getChanges(previous, this.settings));
         }
         return this.settings;
     }
