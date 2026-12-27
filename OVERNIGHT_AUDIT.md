@@ -2862,3 +2862,41 @@ clamped duration after draining inputs. 1/5 → 5/5 final boards match across
 actual 500 ms lock (skipping to 503 earns 34) and assert exact bonus
 plus end. `taskset -c 0,1 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-loop*,physics-*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js` 290 passed. Scoped lint unchanged.
 Next preserve gravity timing in new recordings without changing play.
+
+**08:53** Verified `290433c`. P1. New solo variable-clock recordings
+include optional v1 motion timing in v2 files. The old 60 Hz command bins
+and nominal animation waits could move a lock across an input or change
+its bonus. Capture precise command and spawn times, ordered gravity rows
+and grounded locks. Replay these through the normal collision, scoring
+and cascade paths. Live rules and experimental fixed-clock exclusion are
+unchanged. Old recordings cannot recover lost timing. Validate tracks,
+drop inconsistent optional seek cursors and retire capture on stop.
+Seed 17 L40, drop at 0, move right and drop at 900 ms. All five rates
+failed before, 73 or 122 instead of 123, plus a reproduced damaged cursor.
+`taskset -c 1,4 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-*,fixed-*,physics-*,*gravity*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js` 409 passed. `(set -eu; taskset -c 0 node_modules/.bin/eslint src/core/demo/motion-track.js tests/unit/demo-motion.test.js; taskset -c 0 node_modules/.bin/tsc --noEmit; taskset -c 0 node scripts/architecture-fitness-check.mjs; taskset -c 0 npm run check:boundaries)`
+passed, existing lint 3 errors and 1 warning unchanged.
+
+- Independent QA in `../scratch/final-replays` on `07adf67` and
+  `cfc833a`, Node CPU 4. `bash campaign.sh && python3 summarize.py`
+  seeds 17,8088,2135, solo, Infinity and four independent local boards.
+  52/52 fixed canonical histories agree at 30,60,144,240,400 Hz, 63,475
+  locks per build, no attacks. Async fixed-runner cascades change scores
+  in 52/52, 8 active poses differ. `bash run-variable.sh` natural L1
+  starts, 300s, 6,169 commands, 1,197 reference locks, boards, RNG and
+  lines equal, score spreads 40/30. `bash run-deep.sh` 9/9 per build,
+  1,997 locks each and 96 Infinity expansions to 1,000 rows.
+  `bash run-live.sh && python3 live-summary.py` injected live input
+  changed 20/20 boards before `14407b4`, zero after.
+- `taskset -c 1 node ../scratch/final-replays/fullplay.mjs 120 40,80,100,1,9,20,50` and `taskset -c 1 node ../scratch/final-replays/progression.mjs 2750 1 17,8088 60,144,240`
+  JSON round trips and public player with simulated RAF. Short sample
+  70 recordings, 1× boards 306 → 350 of 350, scores 2 → 350, exact
+  new results including 2×/4× and seeks 560/560. Six L1 to top-out runs
+  through L43–48, 1,618–1,811 spawns, 1× boards 26 → 30 of 30, scores
+  0 → 30, missed commands 85 → 0. All 48 new outcomes match.
+- `taskset -c 4 node ../scratch/final-replays/jump.mjs 300 1,40,100 17,8088 60,400` 12 recordings with jitter, 263 ms stalls
+  every 487 updates, score, lines, spawn, digest, next piece and pose
+  checked after 1,390 out-of-order seeks. 1,050 mismatches → zero vs
+  v33. Final playback including 4× and seeking 44/48 wrong → zero.
+  `(taskset -c 4 node ../scratch/final-replays/size.mjs 2750 1 17,8088 60,144,240 && cd ../scratch/v33 && taskset -c 4 node ../final-replays/size.mjs 2750 1 17,8088 60,144,240)` six long games 6,145,151 → 8,834,607
+  JSON characters (+43.8%). Next reduce recording overhead losslessly
+  and correct seek checkpoint rounding.

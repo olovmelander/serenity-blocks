@@ -1,0 +1,158 @@
+import {
+    describe, expect, it, vi,
+} from 'vitest';
+import { DemoPlayer } from '../../src/core/demo/DemoPlayer.js';
+import { DemoRecorder } from '../../src/core/demo/DemoRecorder.js';
+import { computeBoardDigest } from '../../src/core/demo/demo-state.js';
+import {
+    GameState, fillBag, hardDrop, move, spawnPiece, updateGame,
+} from '../../src/core/game.js';
+import { LEVEL_SPEEDS } from '../../src/core/constants.js';
+import { seededRandom } from '../../src/utils/helpers.js';
+
+const seed = 17;
+const snapshot = (state) => ({
+    score: state.score,
+    count: state.piecesPlaced,
+    board: computeBoardDigest(state.boardGrid),
+    piece: [state.currentPiece?.type, state.currentPiece?.x, state.currentPiece?.y],
+});
+function callbacks(state) {
+    const spawn = () => spawnPiece(state);
+    return {
+        spawnPiece: spawn,
+        physicsCallbacks: {
+            spawnPiece: spawn,
+            onHardDrop: () => { state.hitStopRemaining = 30; },
+        },
+    };
+}
+
+// A fast level where gravity locks a piece exactly when a move and drop arrive.
+async function record() {
+    const state = new GameState();
+    const recorder = new DemoRecorder();
+    state.level = 40;
+    state.dropInterval = LEVEL_SPEEDS[39];
+    state.randomGenerator = seededRandom(seed);
+    fillBag(state.nextPieces, state.randomGenerator);
+    spawnPiece(state);
+    recorder.startRecording(state, {}, seed);
+    const hooks = callbacks(state);
+    async function drop() {
+        expect(hardDrop(state, null, hooks.physicsCallbacks)).toBe(true);
+        recorder.recordCommand('hardDrop', state);
+        await state.latestPhysicsPromise;
+    }
+    await drop();
+    for (let i = 1; i <= 60; i++) {
+        updateGame((i * 1000) / 60, state, hooks);
+        // eslint-disable-next-line no-await-in-loop
+        await state.latestPhysicsPromise;
+        if (i === 54) {
+            expect(move(state, 1)).toBe(true);
+            recorder.recordCommand({ type: 'move', value: 1 }, state);
+            // eslint-disable-next-line no-await-in-loop
+            await drop();
+        }
+    }
+    const demo = recorder.stopRecording({ durationMs: state.simTimeMs, score: state.score }, state);
+    return { demo: JSON.parse(JSON.stringify(demo)), expected: snapshot(state) };
+}
+
+function playback(demo) {
+    const state = new GameState();
+    const player = new DemoPlayer({});
+    expect(player.loadDemo(demo)).toBe(true);
+    player.gameState = state;
+    player.callbacks = callbacks(state);
+    player.isPlaying = true;
+    player._scheduleLoop = vi.fn();
+    player._resetState();
+    return player;
+}
+
+describe('single-player recording across display rates', () => {
+    it.each([30, 60, 144, 240, 400])('replays the same auto-lock at %i Hz', async (hz) => {
+        const { demo, expected } = await record();
+        expect(expected.count).toBe(4);
+        expect(expected.score).toBe(123);
+        const player = playback(demo);
+        for (let i = 1; i <= hz; i++) {
+            // eslint-disable-next-line no-await-in-loop
+            await player._advanceTo((i * 1000) / hz);
+        }
+        expect(player.currentInputIndex).toBe(3);
+        expect(snapshot(player.gameState)).toEqual(expected);
+    });
+
+    it('seeks back over automatic falls, then plays the lock and both actions exactly once', async () => {
+        const { demo, expected } = await record();
+        const player = playback(demo);
+        player.pausePlayback();
+        await player.seek(950);
+        expect(player.currentInputIndex).toBe(3);
+        await player.seek(500);
+        expect(player.currentInputIndex).toBe(1);
+        expect(player.gameState.piecesPlaced).toBe(2);
+        await player.seek(999);
+        expect(player.currentInputIndex).toBe(3);
+        player.resumePlayback();
+        await player._advanceTo(1000);
+        expect(snapshot(player.gameState)).toEqual(expected);
+    });
+
+    it('retains order when a command falls on precisely the automatic lock time', async () => {
+        const { demo } = await record();
+        const lock = demo.sim.motion.gravity.find(([, , rows]) => rows === 0);
+        expect(lock).toEqual([1, 900, 0]);
+        expect(demo.inputs.map(({ t }) => t)).toEqual([0, 900, 900]);
+        expect(demo.sim.motion.spawns).toEqual([0, 0, 900, 900]);
+        expect(demo.metadata.inputCount).toBe(3);
+    });
+
+    it('refuses damaged clocks, unknown versions and impossible gravity instructions', async () => {
+        const { demo } = await record();
+        const player = new DemoPlayer({});
+        const { motion } = demo.sim;
+        for (const change of [
+            { version: 4242 },
+            { spawns: [0, 300, 200] },
+            { gravity: [[1, 100, -1]] },
+            { gravity: [[1, 300, 33]] },
+            { gravity: [[1, 350, 1], [1, 200, 1]] },
+            { gravity: [[1, 912, 1]] },
+            { gravity: [[4, 960, 1]] },
+        ]) {
+            expect(player.loadDemo({ ...demo, sim: { ...demo.sim, motion: { ...motion, ...change } } })).toBe(false);
+            expect(player.demo).toBeNull();
+        }
+    });
+
+    it('discards a checkpoint whose cursor skips gravity on the other side of an input', async () => {
+        const { demo, expected } = await record();
+        demo.checkpoints[0].gravityIndex = 1;
+        const player = playback(demo);
+        expect(player.checkpoints).toHaveLength(1);
+        player.pausePlayback();
+        await player.seek(999);
+        player.resumePlayback();
+        await player._advanceTo(1000);
+        expect(snapshot(player.gameState)).toEqual(expected);
+    });
+
+    it('retires the recorder so a later board cannot mutate a saved game', () => {
+        const state = new GameState();
+        state.randomGenerator = seededRandom(seed);
+        fillBag(state.nextPieces, state.randomGenerator);
+        spawnPiece(state);
+        const recorder = new DemoRecorder();
+        recorder.startRecording(state, {}, seed);
+        const demo = recorder.stopRecording({}, state);
+        state.dropInterval = 2;
+        updateGame(200, state);
+        spawnPiece(state);
+        expect(demo.sim.motion.spawns).toEqual([0]);
+        expect(demo.sim.motion.gravity).toEqual([]);
+    });
+});

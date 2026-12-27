@@ -22,6 +22,7 @@ import { calculateLineClearScore } from './scoring.js';
 import {
     cancelFixedCascade, processPhysics, startFixedCascade, tryProcessNoClearSync,
 } from './physics.js';
+import { recordGravity, recordSpawnTime } from './demo/motion-track.js';
 import { replaceActivePiece } from './active-piece.js';
 import { piecePool } from '../utils/object-pool.js';
 import { performanceMonitor } from '../utils/performance-monitor.js';
@@ -247,7 +248,7 @@ function resetLockState(gameState) {
     gameState.lockGroundedSince = null;
 }
 
-function isCurrentPieceGrounded(gameState) {
+export function isCurrentPieceGrounded(gameState) {
     return Boolean(
         gameState?.currentPiece
         && !canPlacePiece(
@@ -987,6 +988,7 @@ export function spawnPiece(gameState, drawNextPiecesCallback, gameOverCallback) 
 
     // Track when the piece spawned for the time-based lock bonus.
     gameState.pieceSpawnTime = getGameplayTimeMs(gameState);
+    recordSpawnTime(gameState);
 
     // Reset drop counter for new piece (CRITICAL for gravity!)
     gameState.dropCounter = 0;
@@ -1611,7 +1613,13 @@ export function updateGame(time, gameState, callbacks = {}, tickDeltaMs = undefi
         }
 
         // Auto drop (fixed-step accumulator for frame-rate independent gravity timing)
-        processAutoDrop(gameState, steppedDelta, playDropCallback, physicsCallbacks);
+        if (!gameState.isReplay || !callbacks?.recordedGravity) {
+            const piece = gameState.currentPiece;
+            const row = piece?.y;
+            processAutoDrop(gameState, steppedDelta, playDropCallback, physicsCallbacks);
+            if (piece && piece !== gameState.currentPiece) recordGravity(gameState, 0);
+            else if (piece && piece.y > row) recordGravity(gameState, piece.y - row);
+        }
 
         if (monitoring) {
             performanceMonitor.updateEnd();

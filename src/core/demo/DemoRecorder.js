@@ -3,6 +3,7 @@
  * Captures accepted gameplay commands on the authoritative simulation frame.
  */
 
+import { beginMotionTrack } from './motion-track.js';
 import {
     captureGameStateSnapshot, isStableDemoCheckpointState, computeBoardDigest,
 } from './demo-state.js';
@@ -99,6 +100,13 @@ export class DemoRecorder {
             metadata: {},
         };
 
+        this._endMotionTrack?.();
+        this._endMotionTrack = null;
+        if (simulationClock === DEMO_LEGACY_SIMULATION_CLOCK && gameMode === 'single-player'
+            && gameState.simTimeMs === 0 && gameState.pieceSpawnTime === 0
+            && gameState.piecesPlaced === 1 && !gameState.isInfinityMode) {
+            this._endMotionTrack = beginMotionTrack(gameState, this.demo);
+        }
         this.isRecording = true;
         this.startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
         this.lastCheckpointFrame = simFrame;
@@ -120,7 +128,8 @@ export class DemoRecorder {
         const frame = resolveFrame(gameState, this.tickMs);
         const inputEvent = {
             f: frame,
-            t: Math.round(frame * this.tickMs),
+            t: this.demo.sim.motion && Number.isFinite(gameState?.simTimeMs)
+                ? gameState.simTimeMs : Math.round(frame * this.tickMs),
             a: action,
         };
 
@@ -145,6 +154,10 @@ export class DemoRecorder {
     recordInput(action, data = null, gameState = null) {
         if (!gameState) {
             if (!this.isRecording || !this.demo) return;
+            // Wall-clock calls have no corresponding simulation state.
+            this._endMotionTrack?.();
+            this._endMotionTrack = null;
+            delete this.demo.sim.motion;
             const timestamp = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - this.startTime;
             const frame = Math.max(0, Math.round(timestamp / this.tickMs));
             const inputEvent = {
@@ -176,6 +189,7 @@ export class DemoRecorder {
             f: frame,
             t: Math.round(frame * this.tickMs),
             inputIndex: this.demo.inputs.length,
+            ...(this.demo.sim.motion && { gravityIndex: this.demo.sim.motion.gravity.length }),
             state: captureGameStateSnapshot(gameState),
         });
         this.lastCheckpointFrame = frame;
@@ -197,6 +211,8 @@ export class DemoRecorder {
             this.recordCheckpoint(gameState, true);
         }
 
+        this._endMotionTrack?.();
+        this._endMotionTrack = null;
         this.isRecording = false;
 
         const durationFrames = Number.isFinite(finalStats.durationFrames)
