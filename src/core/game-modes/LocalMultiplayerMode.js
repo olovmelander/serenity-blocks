@@ -784,20 +784,14 @@ export class LocalMultiplayerMode extends BaseGameMode {
             return;
         }
 
-        const { numPlayers } = this.multiplayerState;
-
-        // Hot potato: the holding team's plates glow and show its rows sent of its target.
-        const potato = this.multiplayerState.hotPotato?.enabled
-            ? this.multiplayerState.getHotPotatoState()
-            : null;
+        // Handoffs and eliminations should show immediately, even between standings updates.
+        const { numPlayers, players, hotPotato } = this.multiplayerState;
+        const progress = hotPotato?.enabled && hotPotato.holder != null
+            ? `${hotPotato.sent} / ${hotPotato.target} rows` : '';
         for (let i = 0; i < numPlayers; i++) {
-            const card = document.getElementById(`player-${i + 1}-card`);
-            if (!card) continue;
-            const holds = Boolean(potato?.holderIndices.includes(i))
-                && !this.multiplayerState.players[i].isGameOver;
-            card.classList.toggle('hot-potato-holder', holds);
-            if (holds) card.setAttribute('data-potato-progress', `${potato.sent} / ${potato.target} rows`);
-            else card.removeAttribute('data-potato-progress');
+            const holds = progress && players[i].isAlive && !players[i].isGameOver
+                && this.multiplayerState.potatoTeamOf(i) === hotPotato.holder;
+            this.versusHud?.setPotatoProgress(i, holds ? progress : '');
         }
 
         // A renderer can skip or repeat the same simulation tick. Refresh on

@@ -402,6 +402,71 @@ function playMatch({ fixed = true, endCondition = 'points', playerTeams } = {}) 
     };
 }
 
+describe('local hot potato plates', () => {
+    function plates(hotPotato) {
+        const mode = matchMode(4, { isTeamMode: true, playerTeams: [0, 1, 0, 1], hotPotato });
+        const cards = Array.from({ length: 4 }, () => ({
+            classList: { toggle: vi.fn(), remove: vi.fn() },
+            setAttribute: vi.fn(),
+            removeAttribute: vi.fn(),
+        }));
+        const lookup = vi.fn((id) => cards[Number(/^player-(\d)-card$/.exec(id)?.[1]) - 1] ?? null);
+        vi.stubGlobal('document', { getElementById: lookup, querySelectorAll: () => [] });
+        mode.deps = {};
+        mode._updateStandingsHUD = vi.fn();
+        mode._initStandingsHUD();
+        mode._updateMultiplayerStats();
+        lookup.mockClear();
+        return {
+            mode, cards, lookup, potato: mode.multiplayerState.hotPotato,
+        };
+    }
+
+    it('does no plate work between changes, including in an ordinary match', () => {
+        const { mode, lookup } = plates(false);
+        for (let frame = 0; frame < 400; frame++) mode._updateMultiplayerStats(frame);
+        expect(lookup).not.toHaveBeenCalled();
+    });
+
+    it('shows handoffs and row changes immediately and skips eliminated teammates', () => {
+        const {
+            mode, cards, lookup, potato,
+        } = plates(true);
+        Object.assign(potato, { holder: '0', sent: 0, target: 3 });
+        mode._updateMultiplayerStats(1);
+        expect(cards[0].setAttribute).toHaveBeenLastCalledWith('data-potato-progress', '0 / 3 rows');
+        expect(cards[2].classList.toggle).toHaveBeenLastCalledWith('hot-potato-holder', true);
+        mode.multiplayerState._eliminatePlayer(2);
+        potato.sent = 1;
+        mode._updateMultiplayerStats(1);
+        expect(cards[0].setAttribute).toHaveBeenLastCalledWith('data-potato-progress', '1 / 3 rows');
+        expect(cards[2].classList.toggle).toHaveBeenLastCalledWith('hot-potato-holder', false);
+        potato.holder = '1';
+        mode._updateMultiplayerStats(1);
+        expect(cards[0].removeAttribute).toHaveBeenLastCalledWith('data-potato-progress');
+        expect(cards[1].classList.toggle).toHaveBeenLastCalledWith('hot-potato-holder', true);
+        lookup.mockClear();
+        mode._updateMultiplayerStats(1);
+        expect(lookup).not.toHaveBeenCalled();
+        potato.enabled = false;
+        mode._updateMultiplayerStats(1);
+        expect(cards[1].classList.toggle).toHaveBeenLastCalledWith('hot-potato-holder', false);
+    });
+
+    it('clears the last holder on remount and teardown', () => {
+        const { mode, cards, potato } = plates(true);
+        Object.assign(potato, { holder: '0', sent: 1, target: 2 });
+        mode._updateMultiplayerStats(1);
+        mode.versusHud.mount();
+        expect(cards[0].classList.toggle).toHaveBeenLastCalledWith('hot-potato-holder', false);
+        mode._updateMultiplayerStats(2);
+        expect(cards[0].classList.toggle).toHaveBeenLastCalledWith('hot-potato-holder', true);
+        mode.versusHud.destroy();
+        expect(cards[0].classList.toggle).toHaveBeenLastCalledWith('hot-potato-holder', false);
+        expect(cards[0].removeAttribute).toHaveBeenLastCalledWith('data-potato-progress');
+    });
+});
+
 describe('local standings and minimaps have independent refresh rates', () => {
     it.each([30, 60, 120, 400])('refreshes text six times per second at %i Hz', (hz) => {
         const { mode } = playMatch();
