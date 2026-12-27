@@ -248,3 +248,10 @@ declaration, then check lobby colours, potato passes and host migration.
 optional history in the FFA constructor. It is still allocated on demand.
 `npm run typecheck && npm test -- --maxWorkers=2 tests/unit/ffa-peer-board-agreement tests/unit/ffa-garbage-recovery tests/unit/online-session-match-lifecycle`
 passed, including all 27 tests. Next reuse vacated player colours.
+
+**01:04** Verified `90d1193`. **P2, duplicate lobby colours, fixed and verified.**
+Removing P1 and joining P3 left both P2 and P3 green. FFA assigned by roster
+size. It now reuses the first free colour, retaining the assignments of held seats.
+New failure turned green on H0, P2 and P3. 144 passes via
+`npm test -- --maxWorkers=2 tests/unit/online-session- tests/unit/ffa-join tests/unit/ffa-phase-a tests/unit/online-lobby tests/unit/ffa-garbage`.
+Baseline suite still running. Next check host potato passes and promotion.

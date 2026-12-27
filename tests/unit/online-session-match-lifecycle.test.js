@@ -283,6 +283,23 @@ describe('rematch authority', () => {
 });
 
 describe('the lobby listing', () => {
+    it('reuses a vacant colour without changing the existing players on any client', async () => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
+        const { host, peers: [, staying], wire } = session;
+        const previous = host.players.get('P1').color;
+        const kept = host.players.get('P2').color;
+        wire.cut('P1');
+        host.removePlayer('P1');
+        wire.drain();
+        const joining = joinSession(vi, session, 'P3');
+        for (const game of [host, staying, joining]) {
+            expect(game.players.size).toBe(3);
+            expect(game.players.get('P2').color).toBe(kept);
+            expect(game.players.get('P3').color).toBe(previous);
+            expect(new Set(Array.from(game.players.values(), (p) => p.color)).size).toBe(3);
+        }
+    });
+
     it('stays "playing" through the countdown, every round and the beats, then shows the match over', async () => {
         session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
         const { host, wire } = session;

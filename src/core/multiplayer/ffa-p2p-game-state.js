@@ -568,13 +568,11 @@ export class FFAGameStateP2P {
         // they spawn perfectly aligned). Until then they watch via the spectate view.
         const midMatchJoin = this.isHost && !isLocal && matchIsOn(this);
 
-        // Assign color based on join order (wraps around if > 8 players)
-        const colorIndex = this.players.size % PLAYER_COLORS.length;
-        const playerColor = PLAYER_COLORS[colorIndex];
-
-        console.log(`🎨 Assigning color to ${name}: index=${colorIndex}, color=${playerColor}`);
-        console.log('   Available colors:', PLAYER_COLORS);
-        console.log('   PLAYER_COLORS type:', typeof PLAYER_COLORS, Array.isArray(PLAYER_COLORS));
+        // A departure can leave a gap in join order. Keep the remaining players'
+        // colours (including held seats) and give the newcomer the first free one.
+        const taken = new Set(Array.from(this.players.values(), (player) => player.color));
+        const playerColor = PLAYER_COLORS.find((color) => !taken.has(color))
+            ?? PLAYER_COLORS[this.players.size % PLAYER_COLORS.length];
 
         const playerState = {
             steamId,
