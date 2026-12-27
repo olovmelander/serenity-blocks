@@ -870,3 +870,19 @@ the original assertions. 03:05 focused command 227 passed, scoped lint
 no added errors, scratch 03:08 outcomes preserved. Per-key ownership
 for bindings is currently per binding map. No provider-side atomic
 write. Next settings dialog state after a sync.
+
+**03:15** Verified `814ebde`. P1 false accessibility indication.
+An external update left Reduce flashing and Reduce motion checked after
+full flash intensity returned (scale 0.08→1). Only volume and background
+mode were being refreshed. Reflect the active choices, labels, range
+fills and binding tiles, preserving a live capture. Timing sliders now
+cover existing instant values and use 1ms increments. No simulation
+timing changes here. Real Chromium with index.html controls, live Vite
+SettingsManager and no game boot via `node ../scratch/cloud-ui-browser.cjs 5173`
+previously showed 0/7ms as 50/5, then stale 50/5, Zen and Left arrow for
+98/23, Retro and J. Live and reopened values now exact. Also verified
+`node ../scratch/audio-review/cloud-ui.mjs "$PWD"` with mock Steam sync.
+One red unit case before patch. An initial syntax error in the listener
+replacement was caught by node --check and fixed. Reran syntax, both
+runtime probes and `taskset -c 0,1 npx vitest run tests/unit/steam-cloud- tests/unit/cloud-record- tests/unit/theme-collection-cloud tests/unit/settings- tests/unit/steam-service- tests/unit/stillfall-{mode,hud,rename-migration}.test.js tests/unit/controller-layout --maxWorkers=2 tests/unit/keyboard- tests/unit/gamepad- tests/unit/das- tests/unit/controls- tests/unit/accessib tests/unit/photosensitiv tests/unit/reduced-motion tests/unit/reduce-flash tests/unit/pause-` 544/544, scoped lint unchanged.
+Next input mapping and first-frame latency. Frozen full suite ongoing.

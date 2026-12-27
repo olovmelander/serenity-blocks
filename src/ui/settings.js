@@ -399,6 +399,7 @@ function nameBinding(element, spoken) {
 }
 
 function renderKeyBinding(element, key) {
+    if (element.classList?.contains?.('listening')) return;
     const { text, spoken } = describeKey(key);
     element.textContent = text;
     nameBinding(element, spoken);
@@ -895,6 +896,7 @@ const MENU_PAD_BUTTONS = new Set([8, 9, 16]);
  * accessible name and tooltip. Without a document (tests' stubs) the tile says the name.
  */
 function renderPadBinding(element, buttonIndex) {
+    if (element.classList?.contains?.('listening')) return;
     const name = GAMEPAD_BUTTON_NAMES[buttonIndex] || `Button ${buttonIndex}`;
     const doc = element.ownerDocument || globalThis.document;
     if (typeof element.replaceChildren === 'function' && typeof doc?.createElement === 'function') {
@@ -1258,6 +1260,64 @@ export function syncRangeFill(slider) {
     const high = Number.isFinite(max) && max > low ? max : 100;
     const ratio = Number.isFinite(value) ? (value - low) / (high - low) : 0;
     slider.style?.setProperty?.('--sb-fill', `${Math.round(Math.min(1, Math.max(0, ratio)) * 1000) / 10}%`);
+}
+
+const CLOUD_TOGGLES = {
+    reducedMotion: 'reduced-motion',
+    reduceFlashing: 'reduce-flashing',
+    themeLinkedSfx: 'theme-linked-sfx',
+    themeLinkedMode: 'theme-linked-mode',
+    autoThemeChange: 'auto-theme-change',
+    pieceLockRipple: 'piece-lock-ripple',
+    comboPopupEffect: 'combo-popup-effect',
+    lineClearEffects: 'line-clear-effects',
+    backgroundComboEffects: 'background-combo-effects',
+    themeBasedTetrominos: 'theme-based-tetrominos',
+};
+
+const CONTROL_RANGES = {
+    musicVolume: 'music-volume',
+    sfxVolume: 'sfx-volume',
+    dasDelay: 'das-delay',
+    dasInterval: 'das-interval',
+    softDropInterval: 'soft-drop-interval',
+    randomThemeInterval: 'random-theme-interval',
+};
+
+/** Reflect externally applied values without firing input handlers or saving again. */
+function reflectSavedControls(settings, changed) {
+    const keys = changed ? Object.keys(changed) : Object.keys(settings);
+    let bindingsChanged = false;
+    for (const key of keys) {
+        const toggle = CLOUD_TOGGLES[key];
+        const id = CONTROL_RANGES[key];
+        const value = settings[key];
+        if (toggle) {
+            const checkbox = document.getElementById(toggle);
+            if (checkbox) checkbox.checked = Boolean(value);
+        } else if (id) {
+            const slider = document.getElementById(id);
+            const label = document.getElementById(`${id}-value`);
+            const text = String(key.endsWith('Volume') ? Math.round(value * 100) : value);
+            if (slider && String(slider.value) !== text) slider.value = text;
+            if (label && label.textContent !== text) label.textContent = text;
+            syncRangeFill(slider);
+        } else if (key === 'soundSet') {
+            const menu = document.getElementById('sfx-set');
+            if (menu) menu.value = value || 'Zen';
+        } else if (key === 'backgroundMode') {
+            const menu = document.getElementById('background-mode');
+            if (menu) menu.value = value;
+            setRandomIntervalVisibility(value === 'Random');
+        } else if (key.endsWith('Bindings') || key === 'controlScheme') {
+            bindingsChanged = true;
+        }
+    }
+    if (!bindingsChanged) return;
+    updateControlsDisplay(settings);
+    updateKeyboardControlsDisplay(settings);
+    updateGamepadControlsDisplay(settings);
+    updateSerenityControlsDisplay(settings);
 }
 
 /** A binding tile is a button: named by its row, and Enter or Space starts a capture. */
@@ -1699,25 +1759,12 @@ export function initializeSettingsUI(settingsManager, callbacks) {
         });
     }
 
-    const syncVolumeControls = () => {
-        const latest = settingsManager.get();
-        [[musicVolumeSlider, musicVolumeValue, latest.musicVolume],
-            [sfxVolumeSlider, sfxVolumeValue, latest.sfxVolume]].forEach(([slider, value, volume]) => {
-            const percent = String(Math.round(volume * 100));
-            if (slider && String(slider.value) !== percent) slider.value = percent;
-            if (value && value.textContent !== percent) value.textContent = percent;
-        });
-    };
     if (typeof window !== 'undefined') {
         listen(window, 'modalShown', (event) => {
-            if (event.detail?.modalName === 'settings') syncVolumeControls();
+            if (event.detail?.modalName === 'settings') reflectSavedControls(settingsManager.get());
         });
         listen(window, 'settingsChanged', (event) => {
-            const changes = event.detail || {};
-            if ((changes.musicVolume !== undefined || changes.sfxVolume !== undefined)
-                && document.getElementById('settings-modal')?.classList.contains('visible')) {
-                syncVolumeControls();
-            }
+            reflectSavedControls(settingsManager.get(), event.detail || {});
         });
     }
 
@@ -1763,18 +1810,6 @@ export function initializeSettingsUI(settingsManager, callbacks) {
             handleModeChange(mode);
             settingsManager.save();
         });
-
-        // Sync UI with external settings changes
-        if (typeof window !== 'undefined') {
-            listen(window, 'settingsChanged', (e) => {
-                const changes = e.detail;
-                const currentSettings = settingsManager.get();
-                if (changes.backgroundMode !== undefined) {
-                    bgModeSelect.value = currentSettings.backgroundMode;
-                    handleModeChange(currentSettings.backgroundMode);
-                }
-            });
-        }
     }
 
     // Theme-Linked SFX toggle

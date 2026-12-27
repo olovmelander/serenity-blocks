@@ -60,6 +60,61 @@ function managerWithBaseline() {
 }
 
 describe('live settings and coalesced persistence', () => {
+    it('shows the active accessibility, timing and sound settings without replaying input', () => {
+        const manager = managerWithBaseline();
+        const nodes = Object.fromEntries([
+            'reduce-flashing', 'reduced-motion', 'music-volume', 'music-volume-value',
+            'das-delay', 'das-delay-value', 'das-interval', 'das-interval-value', 'sfx-set', 'key-moveLeft',
+        ].map((id) => [id, createNode(id)]));
+        setupDocument(Object.values(nodes));
+        const slider = nodes['das-delay'];
+        slider.style.setProperty = vi.fn();
+        slider.min = '0';
+        slider.max = '300';
+        const sound = vi.fn();
+        initializeSettingsUI(manager, { onSoundSetChange: sound });
+        manager.update({
+            reduceFlashing: true,
+            reducedMotion: true,
+            dasDelay: 98,
+            dasInterval: 23,
+            soundSet: 'Retro',
+            keyBindings: { moveLeft: 'j' },
+        });
+        expect(nodes['reduce-flashing'].checked).toBe(true);
+        expect(nodes['reduced-motion'].checked).toBe(true);
+        expect(nodes['sfx-set'].value).toBe('Retro');
+        expect(nodes['key-moveLeft'].textContent).toBe('J');
+        expect(String(slider.value)).toBe('98');
+        expect(nodes['das-delay-value'].textContent).toBe('98');
+        expect(slider.style.setProperty).toHaveBeenLastCalledWith('--sb-fill', '32.7%');
+
+        manager.update({ reduceFlashing: false, reducedMotion: false, dasInterval: 0 }, false);
+        window.dispatchEvent(new CustomEvent('modalShown', { detail: { modalName: 'settings' } }));
+        expect(nodes['reduce-flashing'].checked).toBe(false);
+        expect(nodes['reduced-motion'].checked).toBe(false);
+        expect(nodes['das-interval-value'].textContent).toBe('0');
+        expect(sound).not.toHaveBeenCalled();
+        expect(localStorage.setItem).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('keeps an active binding capture visible while remote controls update', () => {
+        const manager = managerWithBaseline();
+        const tile = createNode('key-moveLeft');
+        setupDocument([tile]);
+        initializeSettingsUI(manager, {});
+        startKeyboardBindingCapture(tile, manager);
+        const prompt = tile.textContent;
+        manager.update({ keyBindings: { moveLeft: 'j' } });
+        expect(tile.textContent).toBe(prompt);
+        cancelSettingsCapture(manager);
+        expect(tile.textContent).toBe('J');
+        manager.dispose();
+        manager.update({ keyBindings: { moveLeft: 'k' } });
+        expect(tile.textContent).toBe('J');
+    });
+
     it('keeps default bindings intact when a binding is mutated after resetting settings', () => {
         const manager = managerWithBaseline();
         const keyboardDefault = manager.get().keyBindings.moveLeft;
