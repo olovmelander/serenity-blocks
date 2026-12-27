@@ -28,6 +28,7 @@ import {
 import { createPuzzleListPadControls } from './stillfall-pad-list.js';
 import { pieceGlyphHtml } from './stillfall-piece-glyphs.js';
 import { NEXT_QUEUE_SLOTS } from '../next-queue-ui.js';
+import { readGamepads } from '../gamepad-access.js';
 
 /** Failed attempts on a puzzle before its hint is offered. */
 const HINT_AFTER_FAILS = 2;
@@ -378,7 +379,7 @@ class StillfallHud {
         this.content = null;
         if (this.stage) delete this.stage.dataset.stillfall;
         this.showLedger(true);
-        if (this.padFrame) cancelAnimationFrame(this.padFrame);
+        if (this.padFrame != null) cancelAnimationFrame(this.padFrame);
         this.padFrame = null;
         this.padPrev.clear();
         this.padList?.dispose?.();
@@ -564,23 +565,26 @@ class StillfallHud {
 
     /** Polls the pad once a frame while a puzzle is on the board (edge-triggered). */
     watchPad() {
-        if (this.padFrame || typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+        if (this.padFrame != null || typeof navigator === 'undefined'
+            || typeof navigator.getGamepads !== 'function') return;
         const tick = () => {
             this.padFrame = null;
             if (!this.state) return;
-            this.pollPad();
+            const pads = readGamepads();
+            if (!pads) {
+                this.padPrev.clear();
+                return;
+            }
+            // Restart, undo and next can publish a new state synchronously.
+            // Own the next frame before dispatch so onState cannot start a second loop.
             this.padFrame = requestAnimationFrame(tick);
+            this.pollPad(pads);
         };
         this.padFrame = requestAnimationFrame(tick);
     }
 
-    pollPad() {
-        let pads;
-        try {
-            pads = navigator.getGamepads();
-        } catch {
-            return;
-        }
+    pollPad(pads = readGamepads()) {
+        if (!pads?.some(Boolean)) return;
         // Chromium reports pads to a window in the background, so presses made in another app
         // undid and restarted here. They are still recorded, so one held as the window
         // returns waits for its release (the gamepad controller's poll does the same).
@@ -588,7 +592,7 @@ class StillfallHud {
         const covered = away || this.covered();
         // A shoulder or trigger the player bound to a game control plays that control only.
         const bound = new Set(Object.values(window.settingsManager?.get?.()?.gamepadBindings || {}));
-        for (const gamepad of pads || []) {
+        for (const gamepad of pads) {
             if (!gamepad) continue;
             const now = {};
             Object.entries(PAD).forEach(([action, index]) => {
