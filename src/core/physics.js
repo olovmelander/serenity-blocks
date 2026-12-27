@@ -187,13 +187,14 @@ function waitUntil(deadlineMs) {
  * See docs/GAMEPLAY_SMOOTHNESS_INVESTIGATION_2026-08.md §3.
  *
  * @param {Object} gameState
- * @returns {{wait: (durationMs: number) => Promise<boolean>}}
+ * @returns {{wait: (durationMs: number) => Promise<boolean>, durationMs: number}}
  */
 function createAnimationPacer(gameState) {
     let anchor = perfNow();
     let scheduledMs = 0;
 
     return {
+        get durationMs() { return scheduledMs; },
         /**
          * Consume `durationMs` of the animation timeline.
          * @returns {Promise<boolean>} true when it actually yielded a frame,
@@ -672,7 +673,7 @@ function getContiguousSpan(columns) {
  *   - score: Current score
  *   - comboState: State tracking for garbage calculation
  * @param {Object} callbacks - Callback functions
- * @returns {Promise<void>} Resolves when all physics processing is complete
+ * @returns {Promise<number>} Scheduled animation time, excluding display-frame overshoot.
  */
 export async function processPhysicsLegacy(gameState, callbacks) {
     // A lock owns one combo object for all waves. Reset, replay seek and the
@@ -934,7 +935,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
 
         // eslint-disable-next-line no-await-in-loop
         await holdClearedRows(markedBoard, speedMultiplier, callbacks, pacer);
-        if (gameState.comboState !== owner) return;
+        if (gameState.comboState !== owner) return 0;
 
         // --- Remove cleared lines from pieces ---
         gameState.lockedPieces = removeClearedLines(gameState.lockedPieces, fullLines);
@@ -953,17 +954,17 @@ export async function processPhysicsLegacy(gameState, callbacks) {
         // Beat: rows gone, stack still hanging (the connectivity-scan tick)
         // eslint-disable-next-line no-await-in-loop
         await settleLead(gameState, speedMultiplier, callbacks, pacer);
-        if (gameState.comboState !== owner) return;
+        if (gameState.comboState !== owner) return 0;
 
         // Phase 2: Apply gravity to individual blocks and track movement
         // eslint-disable-next-line no-await-in-loop
         await applyGravity(gameState, callbacks.draw, placementGrid, callbacks, pacer);
-        if (gameState.comboState !== owner) return;
+        if (gameState.comboState !== owner) return 0;
 
         // Beat: let the collapse land before the next wave or the next piece
         // eslint-disable-next-line no-await-in-loop
         await pacer.wait(SETTLE_TAIL_MS * speedMultiplier);
-        if (gameState.comboState !== owner) return;
+        if (gameState.comboState !== owner) return 0;
 
         // Phase 3: Recursive cascade - continue the loop to check for new lines
         // The while(true) loop will automatically check for new complete lines
@@ -1042,6 +1043,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
 
     // CRITICAL: Invalidate board cache so collision detection uses fresh data
     markBoardDirty(gameState);
+    return pacer.durationMs;
 }
 
 /**
@@ -1190,8 +1192,9 @@ export async function processPhysicsResolved(
     for (const ms of resolvedWaveSteps(gameState, callbacks, result)) {
         // eslint-disable-next-line no-await-in-loop
         await pacer.wait(ms);
-        if (gameState.comboState !== owner) return;
+        if (gameState.comboState !== owner) return 0;
     }
+    return pacer.durationMs;
 }
 
 function* resolvedWaveSteps(gameState, callbacks, result) {

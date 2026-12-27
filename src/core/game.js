@@ -337,6 +337,26 @@ function getGameplayTimeMs(gameState) {
     return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
+// A clear can finish just before or just after the display's simulation
+// callback. Carry its deadline only through the deal and first gravity step.
+// Each lock, reset and retired session has its own combo object.
+const clearSpawns = new WeakMap();
+
+function scheduleClearSpawn(state, lockedAt, lastFrame, durationMs) {
+    if ((!durationMs && !(state.pieceSpawnTime > lockedAt)) || !Number.isFinite(lockedAt)) return;
+    if (state.isReplay || state.isSeeking || state.gravityWaits || state.lockBonusPolicy === 'legacy-max') return;
+
+    // Resume reanchors the frame clock without advancing play. Allow
+    // sub-millisecond rounding, but never schedule into a paused interval.
+    const played = state.simTimeMs - lockedAt;
+    if (state.lastTime - lastFrame > played + 1) return;
+
+    // A hard drop can arrive between settlement and the very next
+    // update. Keep consecutive deals in recording order.
+    const time = Math.max(lockedAt + durationMs, state.pieceSpawnTime || 0);
+    clearSpawns.set(state.comboState, { time });
+}
+
 function applyBufferedInputs(gameState) {
     if (!gameState?.inputQueue) return;
 
@@ -987,7 +1007,7 @@ export function spawnPiece(gameState, drawNextPiecesCallback, gameOverCallback) 
     resetLockState(gameState);
 
     // Track when the piece spawned for the time-based lock bonus.
-    gameState.pieceSpawnTime = getGameplayTimeMs(gameState);
+    gameState.pieceSpawnTime = spawnTime(gameState, piece);
     recordSpawnTime(gameState);
 
     // Reset drop counter for new piece (CRITICAL for gravity!)
@@ -1236,6 +1256,9 @@ export function processAutoDrop(gameState, delta, playDropCallback, physicsCallb
         simulationDelta = Number.isFinite(configuredTickMs) && configuredTickMs > 0
             ? configuredTickMs
             : (1000 / 60);
+    } else if (gameState.dropCounter === 0) {
+        simulationDelta = firstGravityDelta(gameState, delta);
+        if (simulationDelta <= 0) return;
     }
     const elapsedTicks = fixedTick ? 1 : null;
     if (fixedTick) getLockDelayTicks(gameState);
@@ -1480,8 +1503,13 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
         }
         // Each lock and reset creates its own combo. A retired promise must not
         // clear the next lock's busy flag or deal another piece onto a new board.
-        const complete = () => {
+        const lockedAt = gameState.simTimeMs;
+        const lastFrame = gameState.lastTime;
+        const complete = (durationMs = 0) => {
             if (gameState.comboState === comboState) {
+                if (!timing?.fixedTick && !gameState.useFixedCascade) {
+                    scheduleClearSpawn(gameState, lockedAt, lastFrame, durationMs);
+                }
                 completePhysicsAndSpawn(gameState, physicsCallbacks, shadowSample);
             }
         };
@@ -1530,6 +1558,32 @@ const MAX_CONCURRENT_LOOPS = 2; // Allow 1-2 loops max (safety margin)
  * letting genuine slow play advance.
  */
 export const MAX_SIMULATION_DELTA_MS = 50;
+
+function spawnTime(state, piece) {
+    const now = getGameplayTimeMs(state);
+    const clock = clearSpawns.get(state.comboState);
+    if (!clock) return now;
+    // Pauses, delayed deals and stalls can separate the two clocks by
+    // much more than a frame. Resume from the actual deal in that case.
+    if (clock.piece || state.isPaused || Math.abs(clock.time - now) > MAX_SIMULATION_DELTA_MS) {
+        clearSpawns.delete(state.comboState);
+        return now;
+    }
+    clock.piece = piece;
+    clock.dealtAt = now;
+    return clock.time;
+}
+
+function firstGravityDelta(state, delta) {
+    const clock = clearSpawns.get(state.comboState);
+    if (!clock) return delta;
+    clearSpawns.delete(state.comboState);
+    if (clock.piece !== state.currentPiece) return delta;
+    // Test the stall cap against one frame. If update ran before the
+    // deal we also owe the end of the preceding, ordinary frame.
+    if (state.simTimeMs - clock.dealtAt > MAX_SIMULATION_DELTA_MS) return delta;
+    return Math.max(0, state.simTimeMs - clock.time);
+}
 
 /**
  * Main game loop function
