@@ -2333,7 +2333,7 @@ export class FFAGameStateP2P {
         const queueDropRate = queueSent > 0
             ? Math.round((queueDropped / Math.max(1, queueDropped + queueSent)) * 100) : 0;
         const jitterStats = this.inputJitterBuffer?.getStats?.() || null;
-        const heartbeatAge = this.isHost ? 0 : (this.hostMigration?.hostSilenceMs?.(now) ?? 0);
+        const heartbeatAge = this.isHost ? 0 : (this.hostMigration?.hostSilenceMs?.(sessionTimeMs()) ?? 0);
         const resyncInFlight = (this.resyncTransfers?.size || 0) + (this.resyncBuffers?.size || 0);
         const bytesRxP95 = packetStats.snapshotDeltaWireBytesReceived?.p95
             || packetStats.snapshotBytesReceived?.p95 || 0;

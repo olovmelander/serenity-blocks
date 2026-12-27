@@ -298,6 +298,7 @@ describe('hole e — NET_HEARTBEAT (host-liveness spoof / election suppression)'
     const heartbeat = { msgType: MessageTypes.NET_HEARTBEAT, payload: { timestamp: 1 } };
 
     it('a peer heartbeat cannot refresh host liveness or cancel elections', () => {
+        vi.spyOn(performance, 'now').mockReturnValue(9000);
         const network = peerNetwork();
         const migration = new HostMigration({ isHost: false, players: new Map(), network });
         network.peerLiveness.heard(HOST, 1000);
@@ -311,6 +312,7 @@ describe('hole e — NET_HEARTBEAT (host-liveness spoof / election suppression)'
     });
 
     it('anything from the host keeps it alive', () => {
+        vi.spyOn(performance, 'now').mockReturnValue(9000);
         const network = peerNetwork();
         const migration = new HostMigration({ isHost: false, players: new Map(), network });
         vi.spyOn(Date, 'now').mockReturnValue(9000);

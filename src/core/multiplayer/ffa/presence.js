@@ -113,7 +113,7 @@ export function pulseFfaSession(game, now, loading = false) {
         const elapsed = sessionTimeMs();
         retrySessionWelcomes(game, elapsed);
         game.hostMigration?.repeatContactReply?.(elapsed);
-        if (!loading) noteSilentPeers(game, now);
+        if (!loading) noteSilentPeers(game, elapsed);
     } else if (network.hostSteamId && network.sessionProtocolVersion) {
         // A quiet player or watcher may send nothing except these pings.
         // After two missed replies use the reliable lane for one pulse.

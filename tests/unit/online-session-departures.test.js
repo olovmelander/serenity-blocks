@@ -41,6 +41,46 @@ afterEach(() => {
 
 const rosterOf = (state) => Array.from(state.players.keys()).sort();
 
+describe('changing the system clock during a session', () => {
+    it('does not close a connected lobby when the clock jumps forward', async () => {
+        session = await buildSession(vi);
+        const { host, peers, wire } = session;
+        const exit = vi.fn();
+        unsubscribes.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.KICKED, exit));
+        vi.setSystemTime(Date.now() + 3600000);
+        await step(vi, wire, 3000);
+        expect(exit).not.toHaveBeenCalled();
+        for (const game of [host, ...peers]) expect(rosterOf(game)).toEqual(['H0', 'P1', 'P2']);
+    });
+
+    it('still expires a crashed lobby peer after the clock moves back', async () => {
+        session = await buildSession(vi);
+        const { host, wire } = session;
+        wire.cut('P2');
+        vi.setSystemTime(Date.now() - 3600000);
+        await step(vi, wire, DEPARTED_IDLE_AFTER_MS - 1000, 500);
+        expect(rosterOf(host)).toEqual(['H0', 'P1', 'P2']);
+        await step(vi, wire, 2000, 500);
+        expect(rosterOf(host)).toEqual(['H0', 'P1']);
+    });
+
+    it.each([-3600000, 3600000])('elects a replacement only after real silence with a %i ms jump', async (jump) => {
+        session = await buildSession(vi);
+        await startSessionMatch(vi, session);
+        const { host, peers: [first, second], wire } = session;
+        wire.cut('H0');
+        host.cleanup();
+        vi.setSystemTime(Date.now() + jump);
+        await step(vi, wire, 3500);
+        expect(first.isHost).toBe(false);
+        expect(second.network.hostSteamId).toBe('H0');
+        await step(vi, wire, 3000);
+        expect(first.isHost).toBe(true);
+        expect(second.network.hostSteamId).toBe('P1');
+        expect(second.hostMigration.isElectionInProgress).toBe(false);
+    });
+});
+
 describe('a loading stall during the opening countdown', () => {
     const exits = [];
 

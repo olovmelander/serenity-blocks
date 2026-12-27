@@ -83,7 +83,7 @@ export class HostMigration {
         this.stopMonitoring();
         const loading = createMatchLoadGrace(this.gameState);
         this.monitorInterval = setInterval(() => {
-            if (!loading()) this.check(Date.now());
+            if (!loading()) this.check(sessionTimeMs());
         }, MONITOR_EVERY_MS);
     }
 
@@ -139,7 +139,7 @@ export class HostMigration {
      * @param {string} reason
      * @param {number} [now]
      */
-    onHostGone(reason, now = Date.now()) {
+    onHostGone(reason, now = sessionTimeMs()) {
         const game = this.gameState;
         if (game.isHost || game._disposed) return;
         // A failed local P2P session says nothing about the other players' links.
@@ -239,7 +239,7 @@ export class HostMigration {
             || !Number.isSafeInteger(data.ballot) || data.ballot < 1) return;
         const candidates = this.candidates();
         if (!candidates.includes(sender) || !candidates.includes(game.localPlayerId)) return;
-        const now = Date.now();
+        const now = sessionTimeMs();
         const departed = this.isElectionInProgress && this.electionReason !== 'timeout';
         if (!departed && this.hostSilenceMs(now) < HOST_SUSPECT_MS) return;
         if (data.election === 'probe') {
@@ -291,7 +291,7 @@ export class HostMigration {
         const candidates = this.candidates();
         const rank = candidates.indexOf(sender);
         const own = candidates.indexOf(this.gameState.localPlayerId);
-        const now = Date.now();
+        const now = sessionTimeMs();
         return own >= 0 && rank > own && now - this.electionStartedAt >= rank * ELECTION_STEP_MS
             && (this.electionReason !== 'timeout' || this.hostSilenceMs(now) >= HOST_GONE_MS);
     }
@@ -315,7 +315,7 @@ export class HostMigration {
      * @param {string|null|undefined} newHostId
      * @param {number} [now]
      */
-    acceptsSuccessor(senderId, newHostId, now = Date.now()) {
+    acceptsSuccessor(senderId, newHostId, now = sessionTimeMs()) {
         const game = this.gameState;
         if (!senderId || senderId !== newHostId || game.isHost) return false;
         if (senderId === this.network.hostSteamId) return true;

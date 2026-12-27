@@ -1229,7 +1229,7 @@ export class SteamNetworking {
             && Number.isSafeInteger(envelope.seq) && envelope.seq > 0
             && !isProtocolBootstrapMessageType(envelope.msgType)
             && envelope.msgType !== MessageTypes.GAME_HOST_MIGRATION_CLAIM) {
-            this.authorityLiveness.heard(fromSteamId, Date.now());
+            this.authorityLiveness.heard(fromSteamId, sessionTimeMs());
         }
         this._dispatchEnvelope(envelope, fromSteamId, decoded.payload);
         return true;
@@ -2554,9 +2554,9 @@ export class SteamNetworking {
      */
     _admitPacket(fromSteamId, bytes) {
         if (!fromSteamId) return true; // nobody to budget (Steam always names one): the role checks refuse it
-        const now = Date.now();
+        const now = sessionTimeMs();
         const maxBytes = this.isHost ? MAX_PEER_PACKET_BYTES : MAX_HOST_PACKET_BYTES;
-        if (!this.peerIntake.admit(fromSteamId, sessionTimeMs(), bytes, maxBytes)) {
+        if (!this.peerIntake.admit(fromSteamId, now, bytes, maxBytes)) {
             this.packetStats.intakeDrops += 1;
             return false;
         }
@@ -2573,7 +2573,7 @@ export class SteamNetworking {
 
     /**
      * Milliseconds since the last packet from a peer (0 the first time one is asked
-     * about: its clock starts then).
+     * about: its clock starts then). Use the same session clock as _admitPacket.
      * @param {string} steamId
      * @param {number} now
      */
