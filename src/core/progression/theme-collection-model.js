@@ -1,5 +1,5 @@
 /** Versioned, monotonic cosmetic ownership. Catalog and platform are injected. */
-import { normalizeOdysseyCompletion } from '../odyssey/odyssey-progress-schema.js';
+import { canonicalOdysseyCompletions } from '../odyssey/odyssey-progress-schema.js';
 
 export const THEME_COLLECTION_VERSION = 1;
 export const THEME_COLLECTION_STORAGE_KEY = 'serenityBlocks_themeCollection';
@@ -68,12 +68,11 @@ export function sameThemeCollection(left, right) {
  * older build included: the map shows it cleared, so its rewards are earned.
  */
 export function getValidCompletedLevels(progress, levels) {
-    const entries = progress?.completedLevels instanceof Map
-        ? [...progress.completedLevels] : Object.entries(progress?.completedLevels || {});
     const validIds = new Set(levels.map((level) => level.id));
-    return new Map(entries.filter(([rawId, completion]) => {
-        const id = Number(rawId);
-        return Number.isSafeInteger(id) && validIds.has(id)
-            && normalizeOdysseyCompletion(completion, { minStars: 0 }) !== null;
-    }).map(([id, completion]) => [Number(id), completion]));
+    const completed = new Map();
+    canonicalOdysseyCompletions(progress?.completedLevels).forEach((value, key) => {
+        const id = Number(key);
+        if (validIds.has(id)) completed.set(id, value);
+    });
+    return completed;
 }

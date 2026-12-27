@@ -421,6 +421,18 @@ describe('an Odyssey clear saved without a star', () => {
         expect(saved().completedLevels[1]).toMatchObject({ stars: 0, bestScore: 450 });
     });
 
+    it('combines aliases across devices once while keeping the archived reef separate', () => {
+        const { sync } = device();
+        const merged = sync._mergeOdyssey(
+            odysseyDoc({ completedLevels: { 1: STARLESS, '01': { stars: 3 } } }),
+            odysseyDoc({ completedLevels: { '01': { stars: 2 } }, retiredCompletions: { 'v3:10': STARLESS } }),
+        );
+        expect(Object.keys(merged.completedLevels)).toEqual(['1']);
+        expect(merged.completedLevels[1]).toMatchObject({ stars: 2, bestScore: 450 });
+        expect(merged.statistics.totalStars).toBe(2);
+        expect(merged.retiredCompletions['v3:10']).toMatchObject(STARLESS);
+    });
+
     it.each([false, true])('merges with a two-star clear of the same orb into two stars (reverse=%s)', (reverse) => {
         const { sync } = device();
         const sides = [

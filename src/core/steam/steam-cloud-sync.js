@@ -7,7 +7,7 @@ import { STEAM_EVENTS, STEAM_STORAGE_KEYS } from './steam-config.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { migrateOdysseyProgressData } from '../odyssey/OdysseyStateManager.js';
 import {
-    ODYSSEY_SAVE_VERSION, getOdysseyCompletionThemeIds, normalizeOdysseyCompletion,
+    ODYSSEY_SAVE_VERSION, canonicalOdysseyCompletions, getOdysseyCompletionThemeIds, normalizeOdysseyCompletion,
 } from '../odyssey/odyssey-progress-schema.js';
 import { resolveOwnedMusicPreference } from '../progression/music-preference.js';
 import { LEGACY_SCORE_MODE, keepTopScoresPerMode, mergeStatisticsSnapshots } from '../progression/score-statistics.js';
@@ -107,7 +107,7 @@ const scoreKey = (entry) => entry.runId || [
 const journeyStampOf = (data) => (typeof data?.journeyStartedAt === 'string' ? data.journeyStartedAt : '');
 // A clear an older build saved without a star is still a clear, here as on the map (owner
 // decision 2026-11-18): dropping it erased it on this device and in the upload that followed.
-const completionEntries = (records) => Object.entries(isRecord(records) ? records : {})
+const retiredEntries = (records) => Object.entries(isRecord(records) ? records : {})
     .map(([id, entry]) => [id, normalizeOdysseyCompletion(entry, { minStars: 0 })]).filter(([, entry]) => entry);
 const odysseyCounters = (statistics) => Object.fromEntries(Object.entries(isRecord(statistics) ? statistics : {})
     .map(([key, value]) => [key, Number.isFinite(value) && value >= 0 ? value : 0]));
@@ -1122,10 +1122,11 @@ export class SteamCloudSyncManager {
         return cloudData;
     }
 
-    _mergeOdysseyCompletions(localCompleted = {}, cloudCompleted = {}) {
-        const mergedCompleted = Object.fromEntries(completionEntries(localCompleted));
+    _mergeOdysseyCompletions(localCompleted = {}, cloudCompleted = {}, { retired = false } = {}) {
+        const entries = retired ? retiredEntries : (records) => [...canonicalOdysseyCompletions(records)];
+        const mergedCompleted = Object.fromEntries(entries(localCompleted));
 
-        completionEntries(cloudCompleted).forEach(([levelId, cloudEntry]) => {
+        entries(cloudCompleted).forEach(([levelId, cloudEntry]) => {
             const localEntry = mergedCompleted[levelId] || {};
             const mergedEntry = {
                 ...localEntry,
@@ -1200,7 +1201,7 @@ export class SteamCloudSyncManager {
                 ...later,
                 unlockedLevels: Array.isArray(later.unlockedLevels) ? later.unlockedLevels : [],
                 completedLevels: this._mergeOdysseyCompletions(later.completedLevels),
-                retiredCompletions: this._mergeOdysseyCompletions(later.retiredCompletions),
+                retiredCompletions: this._mergeOdysseyCompletions(later.retiredCompletions, {}, { retired: true }),
                 statistics: odysseyCounters(later.statistics),
                 lastSaveDate: new Date().toISOString(),
             };
@@ -1221,7 +1222,7 @@ export class SteamCloudSyncManager {
 
         merged.completedLevels = this._mergeOdysseyCompletions(localData.completedLevels, cloudData.completedLevels);
         merged.retiredCompletions = this._mergeOdysseyCompletions(
-            localData.retiredCompletions, cloudData.retiredCompletions,
+            localData.retiredCompletions, cloudData.retiredCompletions, { retired: true },
         );
         merged.currentChapter = Math.max(localData.currentChapter || 1, cloudData.currentChapter || 1);
         merged.currentLevel = Math.max(localData.currentLevel || 1, cloudData.currentLevel || 1);

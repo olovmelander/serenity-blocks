@@ -12,7 +12,7 @@ import { LevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
 import { ThemeCollectionService } from '../../src/core/progression/theme-collection-service.js';
 import { THEME_REGISTRY, resolveThemeId } from '../../src/themes/theme-registry.js';
 import {
-    ODYSSEY_PROGRESS_STORAGE_KEY, THEME_COLLECTION_STORAGE_KEY, createThemeCollectionData,
+    ODYSSEY_PROGRESS_STORAGE_KEY, THEME_COLLECTION_STORAGE_KEY, createThemeCollectionData, getValidCompletedLevels,
 } from '../../src/core/progression/theme-collection-model.js';
 
 let storage;
@@ -41,6 +41,33 @@ function collection() {
 }
 
 describe('Odyssey v4 challenge identity migration', () => {
+    it.each([1, 2, 3, 4, 5])('prefers a valid literal key before remapping v%i completions', (version) => {
+        for (const alias of [null, { stars: 1 }, { stars: '3' }]) {
+            const completedLevels = {
+                1: { stars: 3, bestScore: 900 },
+                '01': alias,
+                2: null,
+                '02': { stars: 0, bestScore: 800 },
+            };
+            storage.setItem(ODYSSEY_PROGRESS_STORAGE_KEY, JSON.stringify({ version, completedLevels }));
+            const state = new OdysseyStateManager();
+            expect(state.getLevelCompletion(1)).toMatchObject({ stars: 3, bestScore: 900 });
+            expect(state.getLevelCompletion(2)).toMatchObject({ stars: 0, bestScore: 800 });
+            expect(state.completedLevels.size).toBe(2);
+        }
+    });
+
+    it('derives permanent awards from the same completions as the campaign', () => {
+        const first = completed('cinder-drift');
+        const alias = completed('crystal-cave', 1);
+        const levels = [{ id: 1 }];
+        const valid = (completedLevels) => getValidCompletedLevels({ completedLevels }, levels);
+        expect(valid([null, first]).size).toBe(0);
+        expect(valid({ 1: first, '01': alias }).get(1)).toEqual(first);
+        expect(valid(new Map([['01', alias], [1, first]])).get(1)).toEqual(first);
+        expect(valid({ 1: null, '01': alias }).get(1)).toEqual(alias);
+    });
+
     it('maps every surviving authored identity once and leaves both new orbs incomplete', () => {
         const prior = {
             version: 3,

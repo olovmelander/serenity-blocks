@@ -12,7 +12,7 @@ import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { getLevelRegistry } from './LevelRegistry.js';
 import {
     ODYSSEY_SAVE_VERSION, getOdysseyCompletionThemeIds, snapshotLegacyOdysseyThemes, migrateV3OdysseyCampaign,
-    migrateV4OdysseyCampaign, normalizeOdysseyCompletion,
+    migrateV4OdysseyCampaign, canonicalOdysseyCompletions,
 } from './odyssey-progress-schema.js';
 import {
     claimOdysseyPity, createOdysseyCharmState, dropOdysseyCharms, normalizeOdysseyCharmState, odysseyCharmBagEntries,
@@ -41,6 +41,7 @@ export function migrateOdysseyProgressData(data) {
     const version = Number(data.version) || 1;
     if (version >= ODYSSEY_SAVE_VERSION) return data;
 
+    data.completedLevels = Object.fromEntries(canonicalOdysseyCompletions(data.completedLevels));
     if (version < 2) {
         const shiftId = (id) => {
             const numeric = Number(id);
@@ -278,19 +279,7 @@ export class OdysseyStateManager {
             this.unlockedLevels.add(1);
         }
 
-        const completed = new Map();
-        this.completedLevels.forEach((completion, levelId) => {
-            const numericId = Number(levelId);
-            const normalized = normalizeOdysseyCompletion(completion, { minStars: 0 });
-            if (!Number.isInteger(numericId) || numericId < 1 || numericId > totalLevels
-                || !normalized) return;
-            const canonicalId = String(numericId);
-            // Recover aliases such as "08" only when the real key has no valid completion.
-            if (!completed.has(canonicalId) || String(levelId) === canonicalId) {
-                completed.set(canonicalId, normalized);
-            }
-        });
-        this.completedLevels = completed;
+        this.completedLevels = canonicalOdysseyCompletions(this.completedLevels, totalLevels);
 
         // Every cleared orb is open and opens the next, whatever the save says. A v4 player who
         // had beaten a chapter's duel kept it cleared when it moved to the chapter's end, but

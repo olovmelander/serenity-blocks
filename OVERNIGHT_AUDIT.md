@@ -556,3 +556,20 @@ intact. A successful migration survives a failed removal. Seven red tests
 now pass. 710 passed in the 02:01 scope, 44 rerun, all touched files lint clean.
 `bash ../scratch/browser-pair/sequence.sh 5177 v11` running, both host and peer
 natural attack cases passed. Next address campaign completion aliases.
+
+**02:07** Verified `a0767e4`. **P0 lost campaign clears, P1 wrong awards.**
+Migrations collapsed 1 and 01 by insertion order. Cloud counted both. Theme
+and breathing grants also accepted arrays that the game rejected. Resolve
+valid literal records first, with alias fallback, before shifting IDs, during
+load, grants and sync. Keep zero-star clears and archive identity. Six red
+tests now pass. `npx vitest run tests/unit/odyssey-*.test.js tests/unit/theme-collection*.test.js tests/unit/steam-cloud*.test.js tests/unit/breath-collection.test.js tests/unit/thermal-bloom-collection.test.js --maxWorkers=3` passed 3,577, typecheck clean and
+no new lint issues. Run `for f in legacy migrations awards breath; do node ../scratch/campaign-review/$f.mjs "$PWD"; done`.
+Passed 298 v1–5 profiles, 8,594 active and 146 archived score markers,
+15/15 duplicate-key cases now keep 3 stars and 900 pts (was 3/15), the
+60-orb reward fixture kept 180 stars and 63 themes, and arrays no longer
+grant TIDE or a theme. Next fix frontier after out-of-order migrated duels.
+Frozen browser sequence finished. Both attack directions, respawn, three
+badwifi rounds and six normal rounds passed, zero page errors, peak summed
+browser PSS 1,204–1,325 MiB. Functional runs only. Three new independent
+read-only checks on frozen worktrees cover mode teardown, rendering costs
+and v11 fault cases. Only the primary agent edits and commits in this branch.

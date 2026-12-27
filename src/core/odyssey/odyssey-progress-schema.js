@@ -79,6 +79,25 @@ export function normalizeOdysseyCompletion(value, { minStars = 1 } = {}) {
     return completion;
 }
 
+/**
+ * One clear per orb. Resolve duplicate spellings before a migration changes
+ * the IDs and loses which record had the literal key. A valid zero-star clear
+ * counts. Recover an alias such as "08" only if "8" has no valid completion.
+ */
+export function canonicalOdysseyCompletions(records, totalLevels = V4_CHAPTER_END_IDS.at(-1)) {
+    const completed = new Map();
+    const entries = records instanceof Map ? records : Object.entries(isRecord(records) ? records : {});
+    for (const [rawId, record] of entries) {
+        const id = Number(rawId);
+        if (!Number.isSafeInteger(id) || id < 1 || id > totalLevels) continue;
+        const key = String(id);
+        if (completed.has(key) && String(rawId) !== key) continue;
+        const value = normalizeOdysseyCompletion(record, { minStars: 0 });
+        if (value) completed.set(key, value);
+    }
+    return completed;
+}
+
 /** Interpret only archive identities authored by a supported campaign migration. */
 export function getRetiredOdysseyCompletions(progress) {
     const completion = progress?.retiredCompletions?.['v3:10'];
