@@ -28,6 +28,12 @@ export function movementQueueFull(gameState) {
     return Array.isArray(gameState.inputQueue) && gameState.inputQueue.length >= MOVE_QUEUE_CAP;
 }
 
+/** @param {any} board @param {string} type */
+export function movementBufferBlocked(board, type) {
+    return (type === 'move' || type === 'rotate') && board && (board.isProcessingPhysics || !board.currentPiece)
+        && movementQueueFull(board);
+}
+
 /**
  * The count advances at spawn. Commands buffered during settlement
  * already belong to the following piece, even before it exists.

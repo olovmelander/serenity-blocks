@@ -31,7 +31,78 @@ afterEach(() => {
 
 const advance = (ms) => advanceFrames(vi, session.wire, ms);
 
+function prepareGap(peer, columns) {
+    return columns.reduce((previous, x) => previous.then(() => {
+        dropAtColumn(peer, x);
+        return advance(208);
+    }), Promise.resolve());
+}
+
 describe('late inputs near a gravity lock', () => {
+    it.each([
+        ['regular drain', false, true],
+        ['four buffered moves', true, false],
+        ['six moves before one drain', true, true],
+    ])('preserves every accepted move across back-to-back drops (%s)', async (_, batched, detour) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1630);
+        const seat = host.players.get('P1');
+        const local = peer.getLocalPlayer().gameState;
+        await prepareGap(peer, [0, 2, 4]);
+        dropAtColumn(peer, 6);
+        if (batched) await vi.advanceTimersByTimeAsync(96);
+        else await advance(96);
+        // All six moves are made with a real falling O on the peer.
+        if (detour) peer.sendInput('move', { direction: -1 });
+        dropAtColumn(peer, 8);
+        await vi.advanceTimersByTimeAsync(448);
+        expect(local).toMatchObject({ piecesPlaced: 6, lines: 2 });
+        wire.drain();
+        if (batched && detour) {
+            // Four moves fit. The last two and the drop stay unacknowledged
+            // until the host has a piece to consume them in order.
+            expect(seat.lastInputSeq).toBe(peer.inputSequence - 3);
+            expect(seat.gameState.inputQueue).toHaveLength(4);
+            expect(seat.attacksSent).toBe(0);
+        }
+        await advance(320);
+        expect(seat.lastInputSeq).toBe(peer.inputSequence);
+        expect(seat.gameState).toMatchObject({ piecesPlaced: 6, lines: 2 });
+        expect(local.lines).toBe(2);
+        // If the host missed column eight, this O repeats the clear.
+        dropAtColumn(peer, 8);
+        await advance(2528);
+        expect(local.boardGrid).toEqual(seat.gameState.boardGrid);
+        expect(local.score).toBe(seat.gameState.score);
+        expect(seat.attacksSent).toBe(1);
+        expect(seat.attackLinesSent).toBe(2);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+    });
+
+    it('does not send a fifth move rejected by the local clear buffer', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1630);
+        await prepareGap(peer, [0, 2, 4, 6]);
+        dropAtColumn(peer, 8);
+        const local = peer.getLocalPlayer().gameState;
+        expect(local.isProcessingPhysics).toBe(true);
+        for (const direction of [-1, 1, -1, 1]) expect(peer.sendInput('move', { direction })).toBe(true);
+        expect(local.inputQueue).toHaveLength(4);
+        const seq = peer.inputSequence;
+        expect(peer.sendInput('move', { direction: -1 })).toBe(false);
+        expect(peer.sendInput('rotate', { direction: 'left' })).toBe(false);
+        expect(peer.inputSequence).toBe(seq);
+        expect(peer.sendInput('drop', { type: 'hard' })).toBe(true);
+        await advance(1504);
+        const seat = host.players.get('P1');
+        expect(seat.lastInputSeq).toBe(seq + 1);
+        expect(local.piecesPlaced).toBe(7);
+        expect(local.boardGrid).toEqual(seat.gameState.boardGrid);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+    });
+
     it.each([[128, 3], [144, 4]])('keeps a move and drop at +%i ms on the intended piece', async (offset, x) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer] } = session;

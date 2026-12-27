@@ -132,7 +132,9 @@ import {
     calculateStateDigest as calculateFfaStateDigest,
     hasSignificantStateChanges as ffaHasSignificantStateChanges,
 } from './ffa/snapshot-codec.js';
-import { queueInputDuringPhysics, applyDeferredHardDrop, inputPlacement } from './ffa/input-defer.js';
+import {
+    queueInputDuringPhysics, applyDeferredHardDrop, inputPlacement, movementBufferBlocked,
+} from './ffa/input-defer.js';
 import { checkPeerBoardAgreement } from './ffa/peer-board-agreement.js';
 import { rememberLateAttack } from './ffa/late-garbage.js';
 import { acceptsRematchVote, disposeFfaSessionTimers } from './ffa/session-teardown.js';
@@ -1545,6 +1547,9 @@ export class FFAGameStateP2P {
             // Host processes its own input immediately
             this.processPlayerInput(this.localPlayerId, inputType, data, timestamp);
         } else {
+            // Do not assign a sequence to a move our own clear buffer cannot accept.
+            if (!this._fixedTickEnabled && this._peerLocalSimEnabled
+                && movementBufferBlocked(local?.gameState, inputType)) return false;
             const seq = ++this.inputSequence;
             const fixedStamp = this._fixedTickEnabled === true
                 && this._activeFixedInputStamp

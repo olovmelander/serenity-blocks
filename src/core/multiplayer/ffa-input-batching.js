@@ -1,6 +1,6 @@
 import { MessageTypes } from '../network/message-types.js';
 import { sessionTimeMs } from '../network/session-time.js';
-import { inputPlacement, MAX_PLACEMENT_LEAD } from './ffa/input-defer.js';
+import { inputPlacement, MAX_PLACEMENT_LEAD, movementBufferBlocked } from './ffa/input-defer.js';
 import { cancelResyncInputBarriers } from './ffa/resync-input-barrier.js';
 import { routeFfaResync } from './ffa/resync-request-handler.js';
 import {
@@ -76,7 +76,10 @@ export function deferFfaPlacementInput(game, steamId, player, inputType, data) {
     if (placement === null) return false;
     let pending = futureInputsByGame.get(game);
     let queue = pending?.get(steamId);
-    if (target === placement && !queue) return false;
+    // The peer may have played a whole piece while this host was still
+    // settling its predecessor. Keep excess moves and their following
+    // drop together until spawn, without acknowledging them prematurely.
+    if (target === placement && !queue && !movementBufferBlocked(player.gameState, inputType)) return false;
     if (!Number.isSafeInteger(target) || target < placement) {
         rejectPlacement(game, player, steamId, inputType, data.seq, 'stale_placement');
         return true;
@@ -123,7 +126,8 @@ export function drainFfaPlacementInputs(game) {
             }
             const placement = inputPlacement(player.gameState);
             const expired = now > command.expires || !player.isAlive || player._respawnSeq !== command.life;
-            if (!expired && data.placement > placement) break;
+            if (!expired && (data.placement > placement
+                || (data.placement === placement && movementBufferBlocked(player.gameState, inputType)))) break;
             queue.shift();
             if (expired || data.placement !== placement) {
                 rejectPlacement(game, player, steamId, inputType, data.seq, 'placement_expired');
