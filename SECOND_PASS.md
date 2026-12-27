@@ -1989,3 +1989,39 @@ Next compare paired production trials on CPU 0,4, check the fresh
 orderedHUD snapshot in three real pages with impaired mock links and
 rerun adversarial network and device scenarios. Local rounds review
 is scratch only. Keep the 21:01:28 final verification reservation.
+
+**18:50 CET** — 7fc66b1 verified. Two local P1 fixes on the same
+branch. Verified each commit and short status, clean at 777bf1c.
+
+- e077f7b. On 599cf99, all seven new or expanded result cases failed.
+  A line had already scored 325 when P1 reached 1,000. P2's deferred
+  perfect clear raised that to 1,700 after P1 had won. Replay, legacy
+  and fixed physics are covered. Quitting while a wave ran could also
+  send effects, remove a replacement bot, show old results or clear the
+  next victory banner. LocalMultiplayerMode.js and local-multiplayer-loop.js
+  now freeze the deciding scores and clock before the animation, revoke
+  pending lock callbacks on exit, capture promises before draining and
+  retire bots before yielding. The result and banner check the match
+  generation again. Ordinary between-round cascades still settle. Infinity
+  keeps its existing wait for simultaneous top-outs before deciding.
+  `taskset -c 1 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{local-multiplayer-match-rules,local-multiplayer-loop-ownership,local-ffa-respawn,local-multiplayer-fixed-mode,local-multiplayer-infinity}.test.js`
+  passed 143/143. Typecheck and architecture fitness passed. First trial
+  had one new max-len diagnostic in a test. Shortened the title and
+  rechecked, same 22 lint messages as before across the four files.
+- 777bf1c. In the new 3-player test, tick 12 blocked P1's spawn before
+  P2's clear settled. The attack still targeted P1 because isAlive was
+  updated at the end of the tick. Frags [0,1,0] became [0,0,0].
+  multi-player-state.js also checks isGameOver. P3 still receives garbage.
+  `taskset -c 1 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{local-multiplayer-fixed-mode,local-attack-scaling,odyssey-bot-round-attribution,odyssey-bot-match,versus-rules,versus-attack-modes}.test.js`
+  passed 137/137. Fitness passed, lint unchanged (six messages).
+- Scratch only. The first production pair set prodOne (8 s warm-up)
+  saw 72/72 keys. The first arrow in A2 hit J instead of I before an
+  automatic lock. The comparison correctly rejected it. Kept raw timings
+  separate. Repeating in reverse order with 10 s warm-up. CPU affinity
+  0,4. The container lacks a reaping init, so new QA subprocesses now
+  use a private Linux child subreaper to collect orphaned helper exits.
+
+Next validate seatGroup, raceSeats on frozen localTotals (777bf1c),
+repeat the production comparison, then run the ordinary score panel
+geometry sweep and three-client observer timing. Input after respawn is
+under separate scratch review. No work in progress in Git.
