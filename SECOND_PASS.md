@@ -1713,3 +1713,75 @@ replays with `node ../cadence-review/clock-activation.mjs 271226 1200 1 solo,loc
 fixedClear matches across five rates, awaiting lifecycle checks. Audio
 and controls reviewers own scratch patches only. No pending commits by
 other owners.
+
+**18:04** Verified checkpoint `592aecf`, then these local commits.
+At each integration reran scoped Vitest with `node_modules/.bin/vitest run --maxWorkers=1 --no-cache`,
+fitness and a before/after ESLint message comparison. No new lint issues.
+Typecheck passed for catalog, Web Audio bootstrap, Hub, focus, fixed timing
+and pad timing. Last verified code `ac6db9d`, checkout clean before this update.
+
+- P0 `3f4c6a9` and `00fe0b2`. Two independent startup blockers. A
+  never-resolving catalog fetch or body read held manager readiness past
+  60 s. Missing or throwing Web Audio prevented play, even muted.
+  `music-loader.js` bounds one shared request at 5 s with cancellation,
+  starter fallback and retry. `sound-manager.js` closes a partial graph
+  and allows another gesture to retry. New unit tests include two waiters,
+  late completions and device failure. Manager integration checks in
+  scratch used the real main method bodies with disposable services.
+- P2 `b0ab052` wires the Infinity filter before dropping the direct output,
+  resumes interrupted contexts and releases music collection on cleanup.
+  `58bde53` restores gain after timeout (35% preference, previously zero
+  on Play), reloads failed media, and handles Odyssey A→B→A during a fade
+  (0.0074 instead of 0.6). `d187eb6` keeps a queued pause event in
+  MusicTab from starting a new track without the player's consent.
+  `4eefe20` silences existing one-shots on Mute or zero, skips silent
+  launch/file work and retires workers and cached launch data. No changes
+  to recordings. No physical listening test.
+- Audio reviewer isolated results `cd audio-verify && bash combine.sh`,
+  19 of 112 plus 4 of 9 red on plates, all 121 passed on trial.
+  Integration `taskset -c 0 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*sound-manager*,*music-*,*audio*,*song*,*media-session*,*serenity-hub*,*track*,*autoplay*,*unlock*}.test.js`
+  372 → 385 → 389 passed across the integrations, plus intermediate
+  subsets 126, 130, 135 passed. Browser stress just exercised the 5 s
+  fallback on spectator startup. Investigate slower devices and recovery.
+- P1 `e358f2d` closes a missed-blur gap in gamepad polling and lets go of
+  keyboard/pad repeats on an Electron-only minimize even when the game
+  stays live. `1bc8c41` fixes concurrent Back presses dropping P2's piece
+  when Settings closes and prevents late results from taking gamepad
+  or keyboard focus from a higher sheet. `ac6db9d` uses each loop's
+  actual keyboard delta for controller repeats in game.js, local loop
+  and online legacy input. Before, a separate 100 ms cap let the pad
+  repeat more than the keyboard in solo/local and less online.
+- Run `taskset -c 1 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*gamepad*,*game-play-input*,*input-focus*,*keyboard*,*input-controller*,*sheet-input*,*focus-pause*,*blur*,*pause-sheet*,*fixed*input*,*main-settings*,*menu-navigation*,*game-over*,*modal-manager*}.test.js tests/unit/{*local-multiplayer*,*online-fixed*,*das*,*arr-*,*online*input*,*input-hook*,*game-loop*}.test.js`
+  474 passed in 40 files, earlier focus subsets 281 and 285 passed.
+  From controls-verify `taskset -c 0 node --single-threaded stall.mjs /path/to/checkout`
+  9 hold ages × 12 frame times, keyboard/pad pose mismatches solo 54,
+  local 54, online hook 34 of 108 each → zero in all three. No wire in
+  this fixture. `taskset -c 1 node --single-threaded cycle.mjs /path/to/checkout fixed 2048`
+  and variable. Four pads, two keyboard seats, real adapters and modals,
+  disposable devices/DOM. 28,672 checks per clock after both focus fixes,
+  no pending edges or held inputs, zero blur/visibility listeners after
+  cleanup. Earlier plates run leaked five actions every cycle (640 each).
+- P1 restricted to opt-in `fixedTick=1`, `cea394c` moves line clears
+  from wall-clock continuations to the same per-wave steps already used
+  for bots. Applies to single-board and supported all-human local clocks.
+  Retires the attempt before draining Odyssey, cancels an abandoned
+  board on direct replacement. Four red tests initially, two exit-race
+  tests caught stale spawns in the first trial. No change to flag-off
+  clocks, rankings or online simulation. `taskset -c 1 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{*fixed*tick*,*fixed*mode*,*fixed*clock*,*fixed*input*,*odyssey*session*,*local-multiplayer*,*infinity*,*single-player*,*cascade*,*physics*}.test.js`
+  690 passed, 58 files.
+- From the checkout, `node ../cadence-review/clock-activation.mjs 271226 1200 1 solo,local,inf`
+  uses an identical tick-command tape per mode, actual fixed runners,
+  local policy latch and controlled animation clock, independent boards
+  without opponent attacks. Absolute script path also works. At 144 Hz
+  previous solo ended at 1,856 placements vs 5,729 at 30 Hz, Infinity
+  reached 3,160 vs 5,742. Local P1 scores 749572 vs 749559. After,
+  all five rates identical per mode. Added a 0–298 ms burst schedule.
+  `BURSTS=1 VERIFY=1` on fixedClear, repeat with arguments
+  `8088 1200 40`, `0 300 1`, `17 3600 8`, `1006 3600 4`, `1630 1200 12`.
+  All 108 executions matched, including every spawn tick, RNG, board
+  digest, input disposition, score and conservation check. 33,014 solo,
+  52,772 Infinity and 21,482 local placements per schedule over six seeds.
+
+Next trace a round-seven opponent display timeout with per-page frame
+counters, rerun browser checks on production, review menu shortcut input
+and follow up the stalled catalog fallback. No WIP in the checkout.
