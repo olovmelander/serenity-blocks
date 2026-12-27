@@ -2544,3 +2544,14 @@ then 1,135 passed in the previous broad command, 155 passed with
 `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js tests/unit/steam-cloud-write-ownership.test.js`.
 Scoped ESLint unchanged. Next protect upgrade acknowledgments when the
 old upload list is locked. Then broad replay and audio transition probes.
+
+**07:50** Verified `a446347`. P2. An upgrade upload succeeded while
+the old upload list was locked, then restart could revive the whole
+layout over a newer remote action. Store one receipt for that exact old
+entry. Current actions still use the profile. `taskset -c 0 node ../scratch/save-integrity/legacy-ack-matrix.mjs "$PWD"`
+1,040/1,280 → 1,280/1,280 including concurrent writes and retries.
+`taskset -c 0 node_modules/.bin/vitest run tests/unit/steam-cloud-settings-coalescing.test.js -t 'upgraded remaps'` 1/2 → 2/2, 64/64 upgrade scenarios, 1,137
+related tests passed, same scoped ESLint count. Persistent inability
+to write all available receipts remains a limitation. Next freeze v31,
+run all tests, and reproduce a missing winning drop on opponent boards
+during the victory hold.

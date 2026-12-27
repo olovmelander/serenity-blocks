@@ -1055,3 +1055,58 @@ describe('upgrading with a whole keyboard layout still awaiting upload', () => {
         manager.dispose();
     });
 });
+
+describe('upgraded remaps confirmed while writing the old ledger is unavailable', () => {
+    it.each([false, true])('retires the uploaded layout despite ledger lock %s', async (blocked) => {
+        const file = 'keybinds.json';
+        const ledger = STEAM_STORAGE_KEYS.CLOUD_PENDING;
+        const settings = new SettingsManager();
+        settings.update({ keyBindings: { moveLeft: 'j' } });
+        settings.save({ emitEvent: false });
+        localStorage.setItem(ledger, JSON.stringify({
+            version: 1, files: { [file]: { queuedAt: 42, edits: ['keyBindings'] } },
+        }));
+        const start = (instance) => {
+            const manager = new SteamCloudSyncManager({ settingsManager: instance });
+            managers.push(manager);
+            manager._registerEventHandlers();
+            return manager;
+        };
+        const write = localStorage.setItem.getMockImplementation();
+        let remote = JSON.stringify({ keyBindings: { moveLeft: 'ArrowLeft' } });
+        let first = true;
+        steam.cloudRead.mockImplementation(async (name) => ({ supported: true, data: name === file ? remote : null }));
+        steam.cloudWrite.mockImplementation(async (name, data) => {
+            if (name === file) {
+                remote = data;
+                if (first) {
+                    first = false;
+                    settings.update({ keyBindings: { moveRight: 'l' } });
+                    settings.save();
+                    if (blocked) {
+                        localStorage.setItem.mockImplementation((key, value) => {
+                            if (key === ledger) throw new Error('busy');
+                            write(key, value);
+                        });
+                    }
+                }
+            }
+            return { supported: true, success: true };
+        });
+        const manager = start(settings);
+        await manager._syncFile(file, { files: {} });
+        manager.dispose();
+        localStorage.setItem.mockImplementation(write);
+        const incoming = JSON.parse(remote);
+        expect(incoming.keyBindings.moveLeft).toBe('j');
+        incoming.keyBindings.moveLeft = 'k';
+        remote = JSON.stringify(incoming);
+        const next = new SettingsManager();
+        next.load();
+        const restarted = start(next);
+        await restarted._syncFile(file, { files: {} });
+        await restarted.flushPendingUploads();
+        expect(JSON.parse(remote).keyBindings).toMatchObject({ moveLeft: 'k', moveRight: 'l' });
+        restarted.dispose();
+    });
+});

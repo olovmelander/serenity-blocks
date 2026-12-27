@@ -26,6 +26,7 @@ const CLOUD_FILES = {
     STILLFALL: 'stillfall.json',
 };
 
+const LEGACY_BINDINGS_RECEIPT = `${STEAM_STORAGE_KEYS.CLOUD_PENDING}.bindingsAck`;
 const ODYSSEY_STORAGE_KEY = 'serenityBlocks_odysseyProgress';
 const cloudWallClock = () => Date.now();
 
@@ -808,6 +809,15 @@ export class SteamCloudSyncManager {
         const revisions = this.localEditRevisions.get(fileName);
         const acknowledged = [];
         const partial = new Map();
+        if (fileName === CLOUD_FILES.KEYBINDS && this.legacyBindingLayouts.size && this.legacyBindingEntry) {
+            // A locked upload list may survive this confirmation. Only its
+            // exact old entry is retired. Current edits live in the profile.
+            try {
+                localStorage.setItem(LEGACY_BINDINGS_RECEIPT, this.legacyBindingEntry);
+            } catch {
+                // The normal ledger write below can still complete.
+            }
+        }
         // An older snapshot cannot acknowledge a subsequent edit to the same key.
         sentEdits.forEach((revision, key) => {
             if (fileName === CLOUD_FILES.KEYBINDS) this.legacyBindingLayouts.delete(key);
@@ -1707,6 +1717,13 @@ export class SteamCloudSyncManager {
                 || !Object.values(stored.files).every(validPendingEntry)) {
                 throw new Error('Unsupported pending upload list');
             }
+            const bindings = stored.files[CLOUD_FILES.KEYBINDS];
+            if (bindings?.edits?.some((key) => key.endsWith('Bindings'))) {
+                this.legacyBindingEntry = JSON.stringify(bindings);
+                if (localStorage.getItem(LEGACY_BINDINGS_RECEIPT) === this.legacyBindingEntry) {
+                    bindings.edits = bindings.edits.filter((key) => !key.endsWith('Bindings'));
+                }
+            }
             const known = new Set(Object.values(CLOUD_FILES));
             Object.entries(stored.files).forEach(([fileName, entry]) => {
                 if (!known.has(fileName) || fileName === CLOUD_FILES.MANIFEST) return;
@@ -1751,6 +1768,7 @@ export class SteamCloudSyncManager {
         });
         try {
             localStorage.setItem(STEAM_STORAGE_KEYS.CLOUD_PENDING, JSON.stringify({ version: 1, files }));
+            if (this.legacyBindingLayouts.size) this.legacyBindingEntry = JSON.stringify(files[CLOUD_FILES.KEYBINDS]);
         } catch (err) {
             // Storage full or blocked: the uploads still wait in memory.
         }
