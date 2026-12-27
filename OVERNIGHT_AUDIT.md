@@ -2590,3 +2590,13 @@ both orders with six 16 ms frames held, correct life and spotlight.
 `taskset -c 0 node_modules/.bin/vitest run tests/unit/online-mp-render-frame-sync.test.js -t 'spectator seat'` 0/2 → 2/2, `taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/online-session-final-boards.test.js tests/unit/online-{mp-render-frame-sync,opponent-board-writer,match-endings,session-round-recovery}.test.js` 72 passed.
 Existing scoped lint counts unchanged. Next freeze v32 and repeat the
 network soak while testing stale media events and Serenity rest.
+
+**07:59** Verified `76c18b4`, frozen v32 ran 17/17 initial controls
+in `(cd ../scratch/soak32 && ./red.sh && ./replay.sh)`. Wider replay running, v31 full suite underway.
+P2. A completion callback for a fading song skipped past the user's new
+choice. A late callback after stop restarted playback. Check the source,
+selection, end state and pause intent, cleared on a real play request.
+`taskset -c 0 node ../scratch/audio-review/ended.mjs "$PWD"` 1/3 → 3/3 and `taskset -c 0 node_modules/.bin/vitest run tests/unit/sound-manager-playback-readiness.test.js -t 'completion'` four failures
+before, `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/{sound*,music*,*audio*,*music*,*mode-manager*,serenity-hub*,odyssey-chapter-music-follow,odyssey-music-context}.test.js` 320 passed after including Odyssey's
+authored music and resume. Scoped ESLint unchanged, one error and two
+warnings. Stub media only. Next exercise Serenity rest and startup mute.

@@ -68,6 +68,41 @@ describe('music playback readiness without waiting for fade completion', () => {
         vi.restoreAllMocks();
     });
 
+    it.each(['natural', 'fade', 'paused', 'stopped', 'replaced', 'resumed'])(
+        'accepts completion only from the selected, active source (%s)',
+        async (phase) => {
+            vi.stubGlobal('document', { getElementById: () => null });
+            const manager = createManager();
+            const advance = vi.spyOn(manager, 'nextTrack');
+            const element = manager.audioElement;
+            element.play.mockImplementation(async () => {
+                element.ended = false;
+                element.paused = false;
+            });
+            if (phase === 'fade') {
+                manager.setTrack('BloodMoon');
+                await flushMicrotasks();
+                expect(manager.getActualTrackKey()).toBe('EchoesOfTheSoul');
+            }
+            if (phase === 'paused' || phase === 'resumed') manager.pauseAudioElement(false);
+            if (phase === 'resumed') await manager.resumeBackgroundMusic();
+            if (phase === 'stopped') manager.stopBackgroundMusic();
+            if (phase === 'replaced') manager.audioElement = new MusicElement(element.src);
+            element.paused = true;
+            element.ended = true;
+            manager.onAudioEnded({ target: element });
+            await vi.advanceTimersByTimeAsync(6000);
+            await manager.trackSwitchPromise;
+            const genuine = phase === 'natural' || phase === 'resumed';
+            expect(advance).toHaveBeenCalledTimes(genuine ? 1 : 0);
+            const expected = genuine || phase === 'fade' ? 'BloodMoon' : 'EchoesOfTheSoul';
+            expect(manager.musicTrack).toBe(expected);
+            expect(manager.getActualTrackKey()).toBe(expected);
+            expect(manager.isMusicPlaying()).toBe(!['paused', 'stopped'].includes(phase));
+            expect(vi.getTimerCount()).toBe(0);
+        },
+    );
+
     it('keeps an already playing selected track uninterrupted', async () => {
         const manager = createManager();
         const switchTrack = vi.spyOn(manager, 'playAudioFile');

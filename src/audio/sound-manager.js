@@ -113,7 +113,15 @@ export class SoundManager {
         // Initialize sound sets (will be populated after init)
         this.soundSets = null;
         this.sfxPlayer = null;
-        this.onAudioEnded = () => {
+        this.musicPlaybackPaused = false;
+        this.onAudioEnded = (event) => {
+            // An ended event can arrive after pause or from the outgoing
+            // source during a fade. Only the selected source owns auto-advance.
+            const element = this.audioElement;
+            if (!element?.ended || this.musicPlaybackPaused || this.isMuted) return;
+            if (event?.target && event.target !== element) return;
+            if (this.pendingTrackKey && this.pendingTrackKey !== this.musicTrack) return;
+            if (this.getActualTrackKey() !== this.musicTrack) return;
             this.nextTrack();
         };
         this.handleVisibilityChange = () => {
@@ -1936,6 +1944,7 @@ export class SoundManager {
         if (this.playPromise) return this.playPromise;
         const element = this.audioElement;
         const playback = element.play();
+        this.musicPlaybackPaused = false;
         if (!playback) return undefined;
 
         let timer;
@@ -1971,7 +1980,10 @@ export class SoundManager {
     }
 
     pauseAudioElement(resetPosition = true, { switching = false } = {}) {
-        if (!switching) this.invalidatePendingMusicRequest();
+        if (!switching) {
+            this.musicPlaybackPaused = true;
+            this.invalidatePendingMusicRequest();
+        }
         if (!this.audioElement) return;
         if (!this.audioElement.paused) this.audioElement.pause();
         if (resetPosition) this.audioElement.currentTime = 0;
