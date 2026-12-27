@@ -19,6 +19,36 @@ Reserve 09:15–10:00 local for verification and handoff. First clock reading
   20 minutes and before handoffs or long runs. Commit tested fixes immediately, or
   checkpoint WIP with outstanding checks. Keep traces in /workspace/scratch. No pushes.
 
+## Coverage and fixes
+
+The Vite client runs in browsers and Electron. `src/main.js` connects input, menus, audio and
+the lazy `GameModeManager`. Mode objects own their sessions. Boards share the game, physics
+and cascade code. Phaser draws the well, Canvas draws opponents and maps, DOM/CSS draws
+the HUD, and the theme manager owns the Three.js/WebGPU, WebGL and canvas effects.
+Online uses the host simulation plus peer prediction, interpolation and reliable recovery.
+The Steam adapter also has a local transport. ADR 0012 and 0013 document the timing and
+wire changes. No scoring constants, quality presets or target speeds were tuned.
+
+The table groups related changes. Paths are relative to `src/core` unless marked.
+Test names are under `tests/unit` and omit `.test.js`. The journal retains individual
+reproductions, seeds, commands, rejected attempts and narrower limitations.
+
+| Priority and scope | Root cause and change | Verification and representative commits |
+|---|---|---|
+| P0 online FFA, Survivor, lobby | Old counters, late clears and in-flight updates crossed round boundaries. Reset once, retire obsolete work and settle simultaneous eliminations before publishing in `multiplayer/ffa-p2p-game-state.js`, `multiplayer/ffa-round-policy.js` and `physics.js`. | Fixed, verified in serialized sessions. A fresh match could immediately re-award the old win or inherit 1,375 points. `online-session-match-lifecycle`, `online-session-round-recovery`. `6ca78b8 e04421a c3cab61 d33e523 76ef1d9`. |
+| P0 online garbage | The same score concealed 22 occupied cells against 4. Recovered garbage could fail validation. Compare rows and blind turns, carry per-row ownership and apply cancellation, late attacks and settle credit once. `garbage.js`, `network/binary-encoding.js`, `multiplayer/ffa/`. | Fixed, verified with controlled delay, duplication and loss. `ffa-garbage-recovery`, `online-session-attack-parity`. Seed 517564 converged in six frames. `8a646d4 1065424 cce172f bc3440e 9d942fa 6c86460 84f4f0a`. |
+| P0 migration, Hot Potato and reconnect | A successor lacked bag, group, pending clear, Hot Potato turn and receipt state. Carry these through `network/*continuation.js`, check liveness in `host-migration.js`, fence elections, resume the seat and retry missed starts and results. | Fixed in tested cases, partition risk remains. `online-session-succession`, `online-session-lost-majority`, `online-session-relaunch` and delivery tests. `22284fe 3119619 4406600 5fb83d3 a115f22 1d8756a 297057d 1066b60 b91ab6d f39687c`. |
+| P0 save safety | Unreadable or newer data looked empty, partial writes could acknowledge the wrong version. Preserve originals, back up before migration, replace New Journey atomically and reconcile only confirmed edits. `odyssey/OdysseyStateManager.js`, `steam/steam-cloud-sync.js`, `src/ui/settings.js`. | Fixed in disposable local and simulated Cloud tests with an outstanding double-write failure. `odyssey-save-migration`, `steam-cloud-record-schemas`, `steam-cloud-settings-coalescing`. `484211f bc036dd b352aea f99e744 34a8ca2 bd51b7e 37405c9`. |
+| P0 hangs and startup | Corrupt repeat settings, impossible drops and stalled media could block input or mode entry. Validate timing and bound loops, protect sound selection and release pending track changes. `das.js`, `game.js`, `src/audio/`. | Fixed and verified by `das-engine`, `sound-set-selection`, demo and music checks. Repeats at 1e−20 ms exceeded a million before interruption. `7ae4148 4988c9a 0cb74ab 13dbcb3`. |
+| P0/P1 repeated sessions | Phaser texture camera lists and secondary listeners retained old WebGL boards. Release camera ownership, share focus events and return retired pieces. `src/rendering/phaser/`, `active-piece.js`. | Verified by `phaser-texture-lifetime`, `piece-retirement` and Chromium. After eight Local starts the next solo canvas now draws. In 100 solo, Infinity, four-seat Local and duel cycles excess pool references fell from 100, 100, 400 and 200 to zero. `d4215d7 fbad766 b729d15 ba18f2a`. |
+| P0/P1 multiplayer input | Late drops could lock the next piece. Expired early commands could leave the peer permanently ahead. Match input to the intended deal and recover after expiry in `multiplayer/ffa-input-batching.js` and `multiplayer/ffa/`. | Verified with `online-session-placement` including a 576 → 16 ms lag change. `600d35c 3440751 698bc14 a4bb718 1fa7b50`. |
+| P1 opponent, spectator and rematch | A square canceled its own repaint hash, repeated rounds lost counters and a guest vote sufficed in a duel. Mix cells in order, renew counters, require host consent and draw confirmed final boards. `src/ui/opponent-watch-manager.js`, `game-modes/OnlineMultiplayerMode.js`, `multiplayer/ffa/result-boards.js`. | Verified with `online-session-final-boards`, `ffa-phase-a-lobby` and browser clients. Seed 1630 missed 38/43/42 frames on three O locks, now zero. Simulated wrong final occupancy 155/932 → 0. `194acb4 f0d5e54 9128353 f164d09 399835c 76c18b4`. |
+| P1 solo, timing and replays | Frame bins lost the order of moves, falls, lock bonuses, paused input and final deals. Record precise transitions, validate optional checkpoints, seek in simulation time. `demo/`, `game.js`. | Verified with `demo-motion`, `demo-replay-clock`, seeded JSON round trips. New 1× short scores 2/350 → 350/350. `14407b4 290433c 5cd6312 11c56ea cd90b0f 92d9391 cc27596 4514ca3 2040aa6`. |
+| P1 Local FFA, teams, Infinity, Last Standing and bots | Concurrent knockouts, unfinished roof clears and bot kicks could produce false wins. Settle opposing locks, keep legal escapes, align search and freeze bot reaction during pause. `game-modes/LocalMultiplayerMode.js`, `infinity-grid.js`, `ai/gravity-search.js`. | Verified by `local-ffa-respawn`, `local-multiplayer-infinity`, `infinity-roof-clears`, `infinity-bot-roof`. Nine deep runs per build, 1,997 locks each up to 1,000 rows. `901c155 df08d66 12bcb37 2fd67bb 6bee032 f27c743`. |
+| P0/P1 Odyssey (Journey), Stillfall, Serenity | Missing reads and stale migrations could remove clears, puzzle solves and breath history. Keep pending progress, resolve duel KOs together and settle the final cascade before exit. `odyssey/`, `progression/stillfall-storage.js`, `src/ui/effects/`. | Verified using storage faults, `odyssey-state-manager`, `odyssey-bot-match`, `breath-practice-recovery` and mode checks. Individual Odyssey chapters were not all played. `24c79bc 1cc2d6a a0767e4 eaf1397 9a19766 5c4130b 0d7b0c1 c948fc2`. |
+| P1/P2 controls, accessibility and sound | Pre-press stalls counted as DAS, chat and remaps held keys, music gain applied twice. Track the original action, release on focus loss, preserve flash and motion choices, set gain before intro. `src/ui/`, `src/audio/sound-manager.js`, `src/main.js`. | Exercised with browser keyboard, injected pads, remap, `reduce-flashing` and muted audio graph tests. 20% volume measured 0.0405 → 0.2018 relative to unity. `b73d589 e2c31ea 523c2e3 5ac6eaf 43293ff d28d883 391041f`. |
+| P2/P3 rendering and presentation | Parked scenes still drew, opponent canvases repeated layout and grid work, compact fields clipped. Suspend inactive scenes, bound shape caches and fit the entire station. `src/themes/base-theme.js`, `src/rendering/`, `src/ui/online-versus-layout.js`, `public/styles/keystone-online.css`. | Verified with context retirement, frame counts, `online-versus-layout`, resize and visual checks. Height overruns 8,660/75,968 → 0. `65a8446 afa25ae e066ccb 4ec6901 1ed3596 1b257d3 8582be4 8d32aca cfc833a`. |
+
 ## Coverage at start
 
 | Area | State | Checks planned |
@@ -3071,3 +3101,70 @@ v35p its own `npm ci --ignore-scripts --no-audit --no-fund`.
   during remaining impact freeze. Continue monitoring both suites,
   check display transitions and perform the final CPU comparison in
   isolation.
+
+**09:30** Verified `1c46870`, code `2040aa6`. Added a coverage
+index above the chronological record and checked that the 87 cited
+commit IDs are ancestors. Frozen online campaign complete.
+
+- `(cd ../scratch && node equal-soaks.cjs 32 35 && cd soak35 && node ../qa35/soak/end-summary.cjs final && node ../qa35/soak/verify.mjs)`. All 17 controls passed. Reproduced
+  50 scenarios with the same outcomes and event counts as `76c18b4`
+  (plus a separate two-match trace, compared without generated IDs
+  and display payload). 117 matches, 67 rematches, two 60-minute
+  simulations, 530/530 views in agreement including 28 watcher views.
+  154,294 hard drop attempts, 636,173 applied inputs, 11,978 attacks,
+  51,146 target rows and 2,469 deaths. 103,982 packets dropped,
+  42,482 duplicated, 112,205 reordered, 37,377 reliable replays.
+  No send or decode failures or exhausted recoveries. 4,136 matched
+  frames across the matrix and raw packet reruns. Exclude 30 one-piece
+  owner leads and 10 dead grids, 4,096 comparable samples and no
+  physical differences. Raw path parity in all six cases. Final local
+  predictions still differ by 68 grids and 37 sequence positions before
+  applying the result view. No disagreement in the actual standings.
+- 3,074/3,079 acknowledgments on the host. `(cd ../scratch/qa35/audit-transfers && QA_CPU=4 nice -n 5 ./receipts.sh ../../soak35)`
+  replayed natural 4/10, mixed 13 and endurance 4 while tracing transfer
+  lifetime. Identical to the uninstrumented files except generated record
+  IDs. Three active transfers ended with sync_stopped and two passive ones
+  cleared at the finish, including the 4/5 chunk case. No frozen client
+  or timer after drain. The full campaign had eight timers immediately
+  at cleanup, zero after 20 simulated seconds.
+- `(cd ../scratch/qa35 && for rows in 2 10 16 24; do echo "$rows rows"; taskset -c 0 nice -n 10 node wire-size.mjs "$rows" || exit 1; done)` against `07adf67`, 1,000 packets per height,
+  seed 517564, eight players, eight filled columns of 2×2 groups,
+  no queued garbage, blind or active clear. Baseline body 1,445 B
+  full / 186 B lock. Now 669/91, 1,117/147, 1,453/189 and 1,901/245 B
+  at 2/10/16/24 rows. Movement stays 65 B. Decoded all 836,000 groups.
+  Excludes transport, replication and retransmission. No claim for Steam.
+- `(cd ../scratch/qa35 && QA_CPU=4 nice -n 12 bash soak/red.sh && taskset -c 4 nice -n 12 bash replays/replay.sh)` checked the portable scripts, 17 controls,
+  696/696 exact viewings including all result fields, no missed commands,
+  1,520 seeks and 8 validation cases. Intentional rejection logs for
+  seven malformed tracks. Next complete display checks, the extra
+  eight-player lossy hour and full suite, then measure with CPUs free.
+
+**09:31** Production site checks on the same code. Vite preview
+`cd ../scratch/v35p && VITE_CACHE_DIR=/workspace/scratch/cache-v35-preview taskset -c 0,4 node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 5178 --strictPort`, baseline on port 5180. Chromium 156, Xvfb,
+SwiftShader, disposable settings, skipped intro and theme warm-up.
+800×480, Minimal at 0.5 scale, muted. Functional tests only.
+
+- `(cd ../scratch/qa35/browser && PATH="/workspace/scratch/apt/pkg/usr/bin:$PATH" CPUS=0,4 W=800 H=480 Q=Minimal SCALE=0.5 SHOTS=1 TO=300 timeout 315 bash play.sh production 5178 prod35 > prod35.log 2>&1)` timed out after a Space press 350 ms
+  after Resume. The instrumented repeat with input.cjs confirmed
+  delivery with all 30 ms hit-stop still pending. `(cd ../scratch/qa35/browser && export PATH="/workspace/scratch/apt/pkg/usr/bin:$PATH" CPUS=0,4 W=800 H=480 Q=Minimal SCALE=0.5 TO=255 && (timeout 270 bash play.sh hitstop 5180 impact-base > impact-base.log 2>&1; a=$?; timeout 270 bash play.sh hitstop 5178 impact-game > impact-game.log 2>&1; b=$?; echo "baseline $a candidate $b"; test "$a$b" = "00"))`
+  on the starting and current web builds confirmed an identical rule.
+  The simulation had advanced zero ticks. Both discarded the key and
+  accepted a new press once active again. It took 2.42 / 0.82 s after
+  the ignored press for the board to advance on this software GPU.
+  Preserved the live input rule. Timing during software stalls remains
+  a risk. No performance conclusion from these two observations.
+- `(cd ../scratch/qa35/browser && PATH="/workspace/scratch/apt/pkg/usr/bin:$PATH" CPUS=0,4 W=800 H=480 Q=Minimal SCALE=0.5 SHOTS=1 TO=460 timeout 475 bash play.sh ready 5178 ready35 > ready35.log 2>&1)` checked input after hit-stop. First two modes
+  passed, then the harness expected a single Escape to leave Serenity
+  with guided breathing open. The first Escape ends the guide.
+  `(cd ../scratch/qa35/browser && PATH="/workspace/scratch/apt/pkg/usr/bin:$PATH" CPUS=0,4 W=800 H=480 Q=Minimal SCALE=0.5 SHOTS=1 TO=460 timeout 475 bash play.sh modes 5178 modes35 > modes35.log 2>&1)` verified both steps, two separate solo entries,
+  Infinity and two-player Local. Each board test used real keys, checked
+  locked cells and pose during pause and a second lock after resume.
+  Five returns to menu, zero page errors, peak browser PSS 993 MiB.
+  AscentSky and BreathStage logged WebGPU timeouts and WebGL2 fallback.
+- `(cd ../scratch/qa35/browser && PATH="/workspace/scratch/apt/pkg/usr/bin:$PATH" CPUS=0,4 DPR=1.5 W=800 H=480 Q=Minimal SCALE=0.5 SHOTS=1 TO=460 timeout 475 bash play.sh display 5178 display35 > display35.log 2>&1)` passed with DPR 1.5. Two full browser
+  fullscreen cycles using Serenity F and four Infinity minimap drags,
+  800×480 → 430×780 → 960×540 → 800×480. Verified backing-store
+  dimensions, pause, camera release, post-drag lock and removal on exit.
+  Inspected landscape and portrait screenshots. Zero page errors.
+  Browser fullscreen state changed, the emulated viewport stayed fixed
+  until resized explicitly. Native window transitions need hardware QA.
