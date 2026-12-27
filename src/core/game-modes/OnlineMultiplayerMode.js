@@ -56,6 +56,22 @@ import {
     removeOnlineFixedKeyboardAdapter,
 } from '../multiplayer/online-fixed-input.js';
 
+function createOpponentSlot() {
+    return {
+        id: null,
+        steamId: null,
+        name: null,
+        color: null,
+        isAlive: true,
+        frags: 0,
+        garbageQueue: null,
+        garbagePending: 0,
+        grid: null,
+        currentPiece: null,
+        nextPieces: null,
+    };
+}
+
 /**
  * OnlineMultiplayerMode - Online FFA multiplayer mode with lobby system
  *
@@ -143,26 +159,12 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // RAF throttling for RENDER_FRAME events (batch multiple events per frame)
         this._renderFrameScheduled = false;
         this._pendingRenderDetail = null;
-        // Cache local player reference (changes rarely, avoids find() every frame)
-        this._cachedLocalId = null;
-        this._cachedLocalPlayerIndex = -1;
+        this._renderFrameId = null;
         // Pre-allocated opponent slots (reused every frame, saves ~300 allocations/sec).
         // Sized 8 (the max roster): a PLAYER sees ≤7 opponents (one of 8 is local), but a
         // SPECTATOR has no local board and watches the FULL roster of up to 8 — so the
         // _processRenderFrame opponent loop must be able to feed all 8 boards a fresh piece.
-        this._opponentSlots = new Array(8).fill(null).map(() => ({
-            id: null,
-            steamId: null,
-            name: null,
-            color: null,
-            isAlive: true,
-            frags: 0,
-            garbageQueue: null,
-            garbagePending: 0,
-            grid: null,
-            currentPiece: null,
-            nextPieces: null,
-        }));
+        this._opponentSlots = Array.from({ length: 8 }, createOpponentSlot);
         this._activeOpponentCount = 0;
 
         // SPECTATOR render driver: a watch-only spectator never joins ffaGameState.players
@@ -304,7 +306,10 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             );
             this.cleanupHandlers.push(this.matchResultsUnsub);
             // A host change mid-match was silent: every player is told who hosts now.
-            this.cleanupHandlers.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.HOST_MIGRATED, (d) => announceNewHost(this, d)));
+            this.cleanupHandlers.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.HOST_MIGRATED, (detail) => {
+                this._resetRenderFrames();
+                announceNewHost(this, detail);
+            }));
         }
     }
 
@@ -1529,6 +1534,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             MULTIPLAYER_EVENTS.ROUND_RESTART,
             () => {
                 console.log('[OnlineMultiplayer] Round restarting - clearing death state');
+                this._resetRenderFrames();
                 this._clearDeathState();
                 this.opponentWatchManager?.clearOpponentEffectStates?.();
                 this._standingsFinal = false;
@@ -1795,7 +1801,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this._pendingRenderDetail = detail;
         if (!this._renderFrameScheduled) {
             this._renderFrameScheduled = true;
-            requestAnimationFrame(() => {
+            this._renderFrameId = requestAnimationFrame(() => {
+                this._renderFrameId = null;
                 this._renderFrameScheduled = false;
                 if (this._pendingRenderDetail) {
                     this._processRenderFrame(this._pendingRenderDetail);
@@ -1803,6 +1810,26 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 }
             });
         }
+    }
+
+    // A snapshot stream belongs to one authority in one round. The cached
+    // mode and even the same Steam ids can outlive that stream.
+    _resetRenderFrames() {
+        if (this._renderFrameId != null) cancelAnimationFrame(this._renderFrameId);
+        this._renderFrameId = null;
+        this._renderFrameScheduled = false;
+        this._pendingRenderDetail = null;
+        this._latestSnapshotPlayers = null;
+        this.snapshotInterpolator?.reset?.();
+        this._setOpponentCount(0);
+        this.lastPlayerSignature = '';
+    }
+
+    _setOpponentCount(count) {
+        for (let i = count; i < this._activeOpponentCount; i++) {
+            this._opponentSlots[i] = createOpponentSlot();
+        }
+        this._activeOpponentCount = count;
     }
 
     /**
@@ -1816,20 +1843,14 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // PERF: Use playerCount from pre-allocated payload if available
         const playerCount = detail.playerCount ?? players.length;
 
-        // PERF: Cache local player lookup - only search when localId changes
+        // The same account can watch, join or move in the roster. Search the
+        // live prefix (at most eight seats) rather than reusing a stale index.
         let localPlayer = null;
-        if (this._cachedLocalId !== localId) {
-            this._cachedLocalId = localId;
-            this._cachedLocalPlayerIndex = -1;
-            for (let i = 0; i < playerCount; i++) {
-                if (players[i]?.steamId === localId) {
-                    this._cachedLocalPlayerIndex = i;
-                    break;
-                }
+        for (let i = 0; i < playerCount; i++) {
+            if (players[i]?.steamId === localId) {
+                localPlayer = players[i];
+                break;
             }
-        }
-        if (this._cachedLocalPlayerIndex >= 0 && this._cachedLocalPlayerIndex < playerCount) {
-            localPlayer = players[this._cachedLocalPlayerIndex];
         }
 
         this._syncPlayerColors(players, playerCount);
@@ -1866,6 +1887,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // PERF: Reuse pre-allocated opponent slots instead of filter().map()
         if (this.opponentWatchManager && players) {
             const renderTime = Date.now();
+            const isHost = this.ffaGameState?.isHost || this.steamNetworking?.isHost;
             let opponentIdx = 0;
 
             for (let i = 0; i < playerCount && opponentIdx < this._opponentSlots.length; i++) {
@@ -1890,7 +1912,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 slot.blind = gs.blind;
 
                 // Apply interpolation if available
-                const interpolated = this.snapshotInterpolator.getInterpolatedState(p.steamId, renderTime);
+                const interpolated = !isHost && this.snapshotInterpolator.getInterpolatedState(p.steamId, renderTime);
                 if (interpolated) {
                     slot.currentPiece = interpolated.currentPiece || slot.currentPiece;
                     slot.grid = interpolated.grid || interpolated.gameState?.boardGrid || slot.grid;
@@ -1900,7 +1922,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             }
 
             // PERF: Pass slice of pre-allocated array with only active opponents
-            this._activeOpponentCount = opponentIdx;
+            this._setOpponentCount(opponentIdx);
             if (opponentIdx > 0) {
                 this.opponentWatchManager.updateFromState(this._opponentSlots.slice(0, opponentIdx));
             }
@@ -1922,7 +1944,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             }
         }
 
-        if (signature && signature !== this.lastPlayerSignature) {
+        if (signature !== this.lastPlayerSignature) {
             // Set players on opponentWatchManager, ensuring it gets all players (including local for metadata)
             // Note: setPlayers is only called when players join/leave, so map() here is acceptable
             const watchPlayers = [];
@@ -1944,6 +1966,11 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                     color: p.color || this._getPlayerColor(p.steamId),
                 });
             }
+            const ids = new Set(watchPlayers.map((player) => player.id));
+            this.snapshotInterpolator?.retainPlayers?.(ids);
+            this.playerColors.forEach((_, id) => {
+                if (!ids.has(id)) this.playerColors.delete(id);
+            });
             // A drop-in's first roster can arrive before the match UI built the field.
             if (this.opponentWatchManager) {
                 this.opponentWatchManager.setPlayers(watchPlayers);
@@ -2534,7 +2561,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // Stop the spectator render driver BEFORE the opponentWatchManager is destroyed
         // below, so no queued frame calls _processRenderFrame on a torn-down manager.
         this._stopSpectatorRenderLoop();
-        this._latestSnapshotPlayers = null;
+        this._resetRenderFrames();
+        this.playerColors.clear();
 
         // Destroy Phaser game
         if (this.mainPhaserGame) {

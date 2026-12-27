@@ -164,15 +164,11 @@ export class SnapshotInterpolator {
         if (!this.adaptive) this.interpolationDelay = delayMs;
     }
 
-    /** Forget every player's snapshots: a new match or lobby starts its own stream. */
-    reset() {
-        this.playerBuffers.clear();
-        this.playerTimelines.clear();
-        this.playerStats.clear();
-        this._resultCache.clear();
-        this._bufferVersions.clear();
-        this._interpolatedPieces.clear();
-        this._stateScratch.clear();
+    /** Drop all playback state for seats that have left the roster. */
+    retainPlayers(ids) {
+        this.playerBuffers.forEach((_, id) => {
+            if (!ids.has(id)) this.reset(id);
+        });
     }
 
     /** @param {string} steamId */
@@ -481,7 +477,7 @@ export class SnapshotInterpolator {
     }
 
     /**
-     * Clear buffer for a player
+     * Clear one seat or the entire stream when a new round or lobby starts.
      */
     reset(steamId) {
         if (steamId) {

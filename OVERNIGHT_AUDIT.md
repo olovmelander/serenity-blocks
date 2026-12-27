@@ -636,3 +636,19 @@ authority. Check duplicate and stale witnesses separately. The same 29
 files plus repository-review-fixes pass 562/562, reran host-loss 20/20,
 lint delta 0. Fault probes still 31/39. Next verify actual drawing after
 promotion and round restart, then recover original-host partitions.
+
+**02:24** Verified `c7c2f0a`. P1 frozen boards and retained streams.
+A promoted host drew the last peer snapshot (x=2) even after 30s at x=5.
+Only peers now interpolate. Retire queued frames, snapshots and board
+references at authority, round and stage boundaries. Search the live
+roster for the local seat each draw. Previously watch→play missed both
+syncs and a reorder drew B as A. Prune departed players on roster change.
+Five red cases now pass in `taskset -c 0,1 npx vitest run tests/unit/{online-*,*opponent*,*watch*,*spectat*,*snapshot-interp*,*respawn*}.test.js --maxWorkers=2` (437/437), targeted rerun
+13/13, lint down one error/one warning. Independent `taskset -c 0 node
+--single-threaded --expose-gc ../scratch/frame-review/migration.mjs`
+now draws matching boards 3, 4 and 5 at 10/20/30s. Same command with
+churn.mjs, 256 seat replacements ×12 snapshots, forced GC. 2,580→20
+retained frames during play, 2,580→0 on deactivation, old-room draws
+1→0, post-exit JS heap 30.40→10.34 MiB (−20.06, −66%). Synthetic Node
+relative to c7c2f0a. Next keep blind cells and pieces at the same instant,
+bound ghost work, address original-host isolation and Phaser retention.

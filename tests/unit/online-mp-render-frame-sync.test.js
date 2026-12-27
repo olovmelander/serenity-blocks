@@ -16,6 +16,7 @@ import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplay
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
 import {
     MULTIPLAYER_EVENTS,
+    emitMultiplayerEvent,
     onMultiplayerEvent,
 } from '../../src/events/multiplayer-events.js';
 
@@ -104,6 +105,87 @@ describe('OnlineMultiplayerMode._handleRenderFrame (§2.2 synchronous loop frame
         mode._handleRenderFrame(deferred);
         flushRaf();
         expect(mode._processRenderFrame).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('online boards follow the active room and authority', () => {
+    const seat = (steamId, x = 1) => ({
+        steamId,
+        name: steamId,
+        color: '#cf0123',
+        gameState: { boardGrid: [[x]], currentPiece: { x } },
+    });
+
+    function stage() {
+        vi.stubGlobal('document', { getElementById: () => null });
+        return Object.assign(new OnlineMultiplayerMode({}), {
+            steamNetworking: { steamId: 'A', isHost: false },
+            ffaGameState: { players: new Map(), isHost: false },
+            matchResultsModal: {},
+            _standingsFinal: true,
+            _clearDeathState: vi.fn(),
+            lastNextPieceIds: '',
+            opponentWatchManager: { updateFromState: vi.fn(), setPlayers: vi.fn(), destroy: vi.fn() },
+        });
+    }
+
+    it('draws live opponent boards after promotion even with an older snapshot buffered', () => {
+        const mode = stage();
+        mode._handleStateUpdate({ players: [{ steamId: 'B', currentPiece: { x: 1 }, grid: [[1]] }] });
+        mode.ffaGameState.isHost = true;
+        mode._processRenderFrame({ players: [seat('A'), seat('B', 5)] });
+        const [boards] = mode.opponentWatchManager.updateFromState.mock.calls.at(-1);
+        expect(boards[0]).toMatchObject({ currentPiece: { x: 5 }, grid: [[5]] });
+    });
+
+    it.each([
+        MULTIPLAYER_EVENTS.HOST_MIGRATED, MULTIPLAYER_EVENTS.ROUND_RESTART,
+    ])('retires the old spectator and player streams on %s', (event) => {
+        const mode = stage();
+        mode._ensureMatchResultsModal();
+        mode._registerEffectHandlers();
+        try {
+            mode._handleStateUpdate({ players: [{ steamId: 'B', grid: [[1]] }] });
+            emitMultiplayerEvent(event, { newHostId: 'B' });
+            expect(mode._latestSnapshotPlayers).toBeNull();
+            expect(mode.snapshotInterpolator.playerBuffers.size).toBe(0);
+        } finally {
+            mode.cleanupHandlers.forEach((cleanup) => cleanup());
+        }
+    });
+
+    it('finds the local board after spectating and a roster reorder', () => {
+        const mode = stage();
+        const syncFromGameState = vi.fn();
+        mode.mainBoardScene = { syncFromGameState };
+        const me = seat('A');
+        mode._processRenderFrame({ players: [seat('B')] });
+        mode._processRenderFrame({ players: [me, seat('B')] });
+        mode._processRenderFrame({ players: [seat('B'), me] });
+        mode._processRenderFrame({ players: [seat('B'), me], playerCount: 1 });
+        expect(syncFromGameState.mock.calls).toEqual([[me.gameState], [me.gameState]]);
+    });
+
+    it('releases departed seats and cancels pending draws when a stage closes', () => {
+        const { flushRaf } = createMode();
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const mode = stage();
+        for (let i = 0; i < 32; i++) {
+            const steamId = String(i);
+            mode._handleStateUpdate({ players: [{ steamId, grid: [[i]] }] });
+            mode._processRenderFrame({ players: [seat(steamId)] });
+        }
+        expect([...mode.snapshotInterpolator.playerBuffers.keys()]).toEqual(['31']);
+        expect([...mode.playerColors.keys()]).toEqual(['31']);
+        mode._handleRenderFrame({ players: [seat('31')] });
+        mode._cleanupGameRendering();
+        mode._processRenderFrame = vi.fn();
+        flushRaf();
+        expect(mode._processRenderFrame).not.toHaveBeenCalled();
+        expect(globalThis.cancelAnimationFrame).toHaveBeenCalledTimes(1);
+        expect(mode.snapshotInterpolator.playerBuffers.size).toBe(0);
+        expect(mode.playerColors.size).toBe(0);
+        expect(mode._opponentSlots.every((slot) => !slot.grid && !slot.currentPiece)).toBe(true);
     });
 });
 
