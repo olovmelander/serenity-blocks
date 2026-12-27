@@ -20,6 +20,10 @@ export function supportedRecordMetadata(data) {
         .every((value) => value === undefined || value === 1);
 }
 
+export function requireSupportedRecordMetadata(data) {
+    if (!supportedRecordMetadata(data)) throw new Error('Unsupported record schema');
+}
+
 const modes = new Set(['single', 'infinity', 'odyssey', 'ffa']);
 export function validRun(id, run) {
     return typeof id === 'string' && /^[a-zA-Z0-9:_-]{1,150}$/.test(id) && !['constructor', 'prototype', '__proto__'].includes(id)
@@ -48,6 +52,7 @@ export function localOrbBest(book, levelId, excludeId = null) {
 }
 
 export function asGuestStatistics(stats) {
+    requireSupportedRecordMetadata(stats);
     if (!stats?.recordBook) return stats;
     const { base, runs } = stats.recordBook;
     return {

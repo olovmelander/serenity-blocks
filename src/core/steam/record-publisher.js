@@ -1,4 +1,4 @@
-import { assessRecords, recordOwner } from '../progression/record-book.js';
+import { assessRecords, recordOwner, requireSupportedRecordMetadata } from '../progression/record-book.js';
 import { STAT_NAMES, isScoreInt } from './steam-catalogue.js';
 import { steamRetryDelayMs } from './steam-config.js';
 
@@ -60,8 +60,10 @@ export class RecordPublisher {
         const { owner } = this;
         if (!this.manager) return;
         const current = () => owner === this.owner;
-        let { recordBook: book } = await this.manager.getStatistics();
-        if (!current() || !book) return;
+        const snapshot = await this.manager.getStatistics();
+        if (!current() || !snapshot?.recordBook) return;
+        requireSupportedRecordMetadata(snapshot);
+        let { recordBook: book } = snapshot;
         let result = assessRecords(book, owner);
         this.bests = result.bests;
         if (!owner || !this.service.isOnline || !this.invoke) return;

@@ -1240,3 +1240,14 @@ leaves zero incompatible slots and unrelated settings sync. 17 of 27
 new tests failed on 4348344 with `taskset -c 2,3 npx vitest run tests/unit/steam-cloud-record-schemas.test.js --maxWorkers=2`, 266 passed
 with the 04:09 command after the fix. Scoped lint no increase. Steam
 and IndexedDB simulated. Next protect local record transactions.
+
+**04:11** Verified `34a8ca2`. P0 local counterpart. A transaction
+could flatten an incompatible record book or treat an unknown receipt
+as committed, deleting the pending run. Check metadata in the existing
+read/write transaction before duplicate handling and on statistics import,
+guest conversion and native publication. New runs with valid receipts wait
+in writable local storage for a compatible build. No production callers of
+the explicit replacement mode that bypasses merging. Seven red with
+`taskset -c 2,3 npx vitest run tests/unit/local-score-save-transaction.test.js tests/unit/steam-record-recovery.test.js --maxWorkers=2`, 300 green with
+`taskset -c 2,3 npx vitest run tests/unit/steam-cloud- tests/unit/steam-guest- tests/unit/steam-record- tests/unit/theme-collection-cloud tests/unit/odyssey-save- tests/unit/odyssey-new-journey --maxWorkers=2 tests/unit/local-score tests/unit/high-score tests/unit/score- tests/unit/record- tests/unit/steam-achievement tests/unit/steam-storage tests/unit/steam-integration`. No lint increase. Next check malformed Odyssey
+versions, then timeout authority and held seats.

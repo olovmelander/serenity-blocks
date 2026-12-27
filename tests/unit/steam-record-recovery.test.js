@@ -144,3 +144,21 @@ describe('record recovery', () => {
         expect(backend).toHaveBeenCalledTimes(3);
     });
 });
+
+it('keeps future records out of guest conversion and native Steam uploads', async () => {
+    const future = add(null, 'existing', run(1000));
+    future.recordBook.version = 2;
+    const service = {
+        appId: 123,
+        steamId: '101',
+        isOnline: true,
+        capabilities: { cloud: false },
+    };
+    const invoke = vi.fn();
+    const publisher = new RecordPublisher(service, invoke, storage());
+    publisher.manager = { getStatistics: async () => future };
+    await publisher.flush();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(publisher.lastError).toContain('Unsupported record schema');
+    expect(() => asGuestStatistics(future)).toThrow('Unsupported record schema');
+});

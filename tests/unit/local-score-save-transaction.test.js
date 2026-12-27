@@ -240,3 +240,42 @@ describe('statistics import', () => {
         expect(h.transaction.abort).toHaveBeenCalledOnce();
     });
 });
+
+describe('local record schema protection', () => {
+    const receipt = { mode: 'single', score: game.score, owner: null };
+
+    it.each([
+        { recordBook: { version: 2, runs: {} } },
+        { recordBook: { version: 2, runs: { [game.runId]: receipt } } },
+        { recordSchema: 'unknown' },
+        { schemaVersion: 2 },
+    ])('leaves the stored book and the journal intact for %j', async (stats) => {
+        const key = `serenity.pendingRun/${game.runId}`;
+        const journal = {};
+        vi.stubGlobal('localStorage', {
+            setItem: (id, value) => { journal[id] = value; },
+            removeItem: (id) => { delete journal[id]; },
+        });
+        const h = harness({ stats });
+        const pending = h.manager.saveScore({ ...game, receipt });
+        h.statsRequest.onsuccess();
+        expect(h.transaction.abort).toHaveBeenCalledOnce();
+        await expect(pending).rejects.toThrow('Unsupported record schema');
+        expect(h.scores.add).not.toHaveBeenCalled();
+        expect(h.history.add).not.toHaveBeenCalled();
+        expect(h.statistics.put).not.toHaveBeenCalled();
+        expect(h.emitted).not.toHaveBeenCalled();
+        expect(JSON.parse(journal[key])).toMatchObject({ runId: game.runId, receipt });
+    });
+
+    it.each(['existing', 'incoming'])('refuses an incompatible %s book during import', async (side) => {
+        const future = { recordBook: { version: 2, runs: {}, future: 'only copy' } };
+        const legacy = { totalGames: 1 };
+        const h = harness({ stats: side === 'existing' ? future : legacy });
+        const pending = h.manager.importStatistics(side === 'incoming' ? future : legacy);
+        h.statsRequest.onsuccess();
+        expect(h.transaction.abort).toHaveBeenCalledOnce();
+        await expect(pending).rejects.toThrow('Unsupported record schema');
+        expect(h.statistics.put).not.toHaveBeenCalled();
+    });
+});
