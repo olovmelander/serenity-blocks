@@ -2009,3 +2009,23 @@ Skip busy seats when draining and preserve genuine new requests.
 `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-recovery.test.js tests/unit/ffa-join-syncpoint.test.js tests/unit/ffa-resync-transfer.test.js tests/unit/ffa-resync- tests/unit/ffa-download-` 142 passed including a prompt move by the fast
 peer before the slow one finishes. tsc and scoped lint passed.
 Next address ACKs that arrive just after the last chunk retry.
+
+**06:35** Verified `90d2d20`. P1. Seven-chunk burst-delay replay
+in scratch soak-delta case 7 caught a 20,208 ms stall. The first
+four ACKs arrived 196 ms after host abort. Three deterministic
+cases failed locally with `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-recovery.test.js tests/unit/ffa-join-syncpoint.test.js tests/unit/ffa-resync-transfer.test.js tests/unit/ffa-resync- tests/unit/ffa-download- -t 'multi-window|backs off on a live'`.
+Keep the same live transfer and input token, space retries at one,
+two then three base intervals (300/600/900 ms by default). Still
+at most five sends, a dead peer's window expires at 3.6 s. Passive
+downloads unchanged. All 145 related checks pass, scoped lint clean.
+
+Eight-seat loopback `(cd ../scratch/garbage-race && VERSION=new WIDE=1 CHUNK=16384 SEATS=8 DROPS=21 DELAYS=200,350,550,700,800,960,1200 DEADLINE=10000 ./run.sh ack-wide.test.js)` (new points to the
+working tree), fake timers, seed source 5630, 21 drops each, five
+16 KiB chunks including a short tail, four at a time. Before/after
+on the four passing 200–700 ms one-way cases, 70→50 sends and
+1,372,274→980,203 JSON chunk characters (−392,071 or −28.57%,
+excludes envelope and native transport). Identical time frozen.
+At 800/960/1,200 ms each way, three peers still stuck at 10 s before,
+all now recovered in 3,212/3,852/4,812 ms of frozen time and accepted
+the next move. Next repeat the broader soak on frozen code, review
+any residual stalls and return to mode transitions and audio.

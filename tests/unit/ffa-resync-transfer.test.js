@@ -164,6 +164,31 @@ describe('FFA resync transfer characterization', () => {
         });
     });
 
+    it('backs off on a live input fence and still releases the transfer when all replies are lost', () => {
+        const state = makeHost({
+            resyncChunkSize: 1024,
+            resyncTimeoutMs: 300,
+            resyncMaxRetries: 5,
+            gamePhase: 'playing',
+            roundGeneration: 3,
+            hostResyncInputBarriers: new Map(),
+            players: new Map([['PEER', { isAlive: true, lastInputSeq: 4, gameState: {} }]]),
+        });
+        const prepare = prepareHostResyncBarrier(state, 'PEER', 'recovery', vi.fn());
+        acceptHostResyncReady(state, 'PEER', { ...prepare, inputFence: 4 });
+        state.queueResync('PEER');
+        const transfer = getOnlyTransfer(state);
+        vi.advanceTimersByTime(1600);
+        expect(sentResyncChunks(state)).toHaveLength(3);
+        expect(getOnlyTransfer(state)).toBe(transfer);
+        vi.advanceTimersByTime(3000);
+        expect(sentResyncChunks(state)).toHaveLength(5);
+        expect(transfer.timer).toBeNull();
+        expect(state.resyncTransfers.size).toBe(0);
+        expect(state.downloadJoinPeers.size).toBe(0);
+        expect(state.hostResyncInputBarriers.size).toBe(0);
+    });
+
     it('aborts after the final applied ACK never arrives', () => {
         const state = makeHost({
             resyncChunkSize: 1024,

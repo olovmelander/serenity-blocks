@@ -253,6 +253,35 @@ describe('ending a round while a recovery snapshot is in flight', () => {
     }, 30000);
 });
 
+it.each([false, true])('finishes a multi-window recovery with 1.6s ACKs (downloadJoin %s)', async (enabled) => {
+    session = await buildSession(vi, { peerIds: ['P1'] });
+    const { host, peers: [peer] } = session;
+    await startPlaying(vi, session, { endCondition: 'never', gameType: 'ffa' });
+    host.resyncChunkSize = 2048; // Force a second window on a two-player board.
+    for (const game of [host, peer]) {
+        game._downloadJoinEnabled = enabled;
+        game.network.setNetworkImpairment({ enabled: true, reliableDelayMs: 800 });
+    }
+    expect(peer._requestResync()).toBe(true);
+    await advance(3400);
+    const [transfer] = host.resyncTransfers.values();
+    expect(transfer.chunks.length).toBeGreaterThan(host.resyncWindow);
+    expect(transfer.inputBarrier.requestId).toBe(peer.peerResyncInputBarrier.requestId);
+    expect(peer.resyncBuffers.get(transfer.resyncId).received).toBe(host.resyncWindow);
+    expect(peer.resyncInputFrozen).toBe(true);
+
+    await advance(3600);
+    expectRetired(peer);
+    expectRetired(host);
+    expect(peer.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+    const seat = host.players.get('P1');
+    const previous = seat.lastInputSeq;
+    peer.sendInput('move', { direction: -1 });
+    await advance(1100);
+    expect(seat.lastInputSeq).toBe(previous + 1);
+    expect(console.error).not.toHaveBeenCalled();
+});
+
 it('lets a second player repair and move while a slow player still owes a final ACK', async () => {
     session = await buildSession(vi);
     const { host, peers: [slow, fast] } = session;

@@ -451,8 +451,13 @@ export function tickResyncTransfer(context, transfer) {
     let abort = false;
     transfer.inFlight.forEach((chunkIndex) => {
         const lastSent = transfer.lastSentAt.get(chunkIndex) || 0;
-        if (now - lastSent < owner.resyncTimeoutMs) return;
         const retryCount = transfer.retries.get(chunkIndex) || 0;
+        // A live player cannot resume until all windows reach them. On a
+        // slow reliable link the ACK can take longer than five 300ms sends.
+        // Keep the first retry prompt, then wait up to three intervals per
+        // attempt. Five sends still expire in 3.6s if the peer disappears.
+        const intervals = transfer.inputBarrier ? Math.min(3, Math.max(1, retryCount)) : 1;
+        if (now - lastSent < owner.resyncTimeoutMs * intervals) return;
         if (retryCount >= owner.resyncMaxRetries) {
             abort = true;
             return;
