@@ -15,7 +15,7 @@ import { COLORS, SHAPES } from '../constants.js';
 import { BLIND_TICK_MS, sameBlindCells } from '../blind.js';
 
 // Magic bytes for format identification
-const BINARY_MAGIC = 0x5342_4E45; // "SBNE" - Serenity Blocks Network Encoding
+export const BINARY_MAGIC = 0x5342_4E45; // "SBNE" - Serenity Blocks Network Encoding
 const DELTA_MAGIC = 0x5342_4E44; // "SBND" - Serenity Blocks Network Delta
 const FORMAT_VERSION = 13; // v13 carries Hot Potato turns across elections
 // v8: hidden cells (blind attacks) replace the blind timers, and a blind entry's byte carries blind ticks; v7: per-garbage-ROW attacker color appended after the grid (placed garbage shows attacker color, not grey); v6: per-player awaitingSpawn byte (late-joiner ≠ eliminated); v5: per-garbage-entry attacker color (3-byte RGB); v4: sim/snapshot ids + ordered garbage provenance metadata

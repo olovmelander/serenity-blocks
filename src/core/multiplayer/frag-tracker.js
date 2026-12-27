@@ -12,6 +12,7 @@
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { MessageTypes } from '../network/message-types.js';
 import { applyFinalStandings, roundCarryTotals, scheduleFfaRoundRestart } from './ffa-round-policy.js';
+import { captureResultBoards } from './ffa/result-boards.js';
 import { readVersusGameType } from './versus-rules.js';
 
 /**
@@ -302,6 +303,7 @@ export class FragTracker {
             duration,
             isGameOver: this.isFreeForAll() || this.checkIfGameIsOver(winner),
             finalStats: this.buildFinalStats(duration, winner?.steamId || null),
+            boards: captureResultBoards(game),
             killFeed: this.killFeed.slice(),
         };
         if (game.hostMigration?.recovery || game._hostPartition) {
@@ -345,7 +347,7 @@ export class FragTracker {
     }
 
     _publishResult({
-        winner, duration, isGameOver, finalStats, killFeed,
+        winner, duration, isGameOver, finalStats, killFeed, boards,
     }) {
         this.gameState.gamePhase = 'finished';
         this.gameState.winner = winner;
@@ -368,6 +370,7 @@ export class FragTracker {
             endCondition: config.endCondition,
             endConditionValue: config.endConditionValue,
             finalStats,
+            boards,
             recordId,
             duration,
             killFeed,

@@ -14,6 +14,7 @@ import {
     showDeathAnimation, showDropInWaitingBanner,
 } from '../../ui/online-knockout-screens.js';
 import { returnFfaToLobby } from '../multiplayer/ffa-round-policy.js';
+import { resultBoardFrame } from '../multiplayer/ffa/result-boards.js';
 import { predatesRespawn } from '../multiplayer/ffa/respawn.js';
 import { readMinAttackLines } from '../garbage.js';
 import {
@@ -1487,11 +1488,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         console.log('[OnlineMultiplayer] Visual effect handlers registered');
     }
 
+    get _holdingFinalBoards() {
+        return this._standingsFinal && !!this.ffaGameState?.lastMatchResults;
+    }
+
     /**
      * Handle state update from host
      */
     _handleStateUpdate(state) {
-        if (!state || !state.players) return;
+        if (this._holdingFinalBoards || !state || !state.players) return;
         const receivedAt = Date.now();
 
         // A frame built before a player's free-for-all respawn still shows them out; the game
@@ -1741,7 +1746,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Process render frame (actual work, called once per RAF)
      */
     _processRenderFrame(detail) {
-        if (!detail || !detail.players) return;
+        if (!detail?.players || (this._holdingFinalBoards && !detail.isResult)) return;
 
         const localId = this.steamNetworking?.steamId;
         const { players } = detail;
@@ -2236,6 +2241,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     _showFinalStandings(finalStats) {
         if (!Array.isArray(finalStats) || finalStats.length === 0) return;
         this._standingsFinal = true;
+        // Stop the spectator and queued frame paths from repainting the
+        // previous snapshot over the winning move during the victory beat.
+        this._latestSnapshotPlayers = null;
+        this._pendingRenderDetail = null;
+        const frame = resultBoardFrame(this.ffaGameState, finalStats);
+        if (frame) {
+            this.snapshotInterpolator.reset();
+            this._processRenderFrame(frame);
+        }
         const players = finalStats.map((s) => ({
             ...s,
             id: s.steamId,

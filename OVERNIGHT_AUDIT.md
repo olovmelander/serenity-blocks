@@ -2555,3 +2555,24 @@ related tests passed, same scoped ESLint count. Persistent inability
 to write all available receipts remains a limitation. Next freeze v31,
 run all tests, and reproduce a missing winning drop on opponent boards
 during the victory hold.
+
+**07:56** Verified `37405c9`, frozen v31 passed `taskset -c 1 node_modules/.bin/tsc --noEmit`,
+full suite `(cd ../scratch/v31 && VITE_CACHE_DIR=/workspace/scratch/cache-v31-test taskset -c 2,3 npm test -- --maxWorkers=2)` underway. P1 visible stale winning
+board on a clean link. Seed 1630 FFA first to two lines, three seats
+and a watcher, O at columns 0, 2, 6, 8 then 4. The last normal snapshot
+predated the winning drop. `(cd ../scratch/paint && VERSION=checkout ./run.sh paint-win.test.js)` measured the actual
+watch paint arguments at 1.3 s. Host showed rows 1023/1023 without a
+piece, both guests and the spectator showed 975/975 and the O still at
+(4,2). All four now show 1023/1023, no active piece. Includes a guest
+win in tracked `taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/online-session-final-boards.test.js`, 2 failing → 8 passing with malformed
+fallback and eight full mixed-colour blind boards. The host captures an
+optional packed frame at the winning tick, before a deferred election.
+Rendering bypasses stale interpolation and queued draws. No simulation,
+record or per-frame traffic change. `taskset -c 1 node ../scratch/result-size.mjs`
+measured the JSON field envelope at 413 bytes (3×2 rows), 2,017 (8×10)
+and 18,069 (8×24, alternating colours, all hidden). Legacy consumers
+can ignore it. `taskset -c 0,1 node_modules/.bin/vitest run --maxWorkers=2 tests/unit/online- tests/unit/ffa- tests/unit/frag- tests/unit/binary- tests/unit/opponent- tests/unit/round-delivery tests/unit/network- tests/unit/host-migration` first exposed six failures gating
+live drawing on a HUD flag. Restricted to actual results. Then 1,199
+passed including 70 focused. Type check, fitness and new-file lint
+passed, existing lint counts unchanged. Next cover reordered spectator
+respawns then repeat the network endurance checks.
