@@ -583,3 +583,53 @@ Adaptive inputs, no universal speedup. `node edge/check.cjs proofC` matched
 contention cost median 110, p95 243, p99 746 and peak 5,928 µs. Avoid
 that extra work in normal play. Running broader `raceG`, `multiG` and
 link-seed probes for the remaining simultaneous and future reports. No WIP.
+
+**14:28** Verified journal `be6a995`, then `cf855ef`, `95ed67e`,
+`312bb36`. No pending edits. `raceG`, `raceH`, `raceJ` all passed
+17 offsets × 3, 20 partitions, 84 epoch cases and 17 extra checks.
+Broad multiplayer at `1fa3b1a` 2,344/2,344 and at `cf855ef` 2,351/2,351.
+
+- P1 `cf855ef` in `ffa-p2p-game-state.js`, `ffa/interrupted-clear.js`,
+  `ffa/attack-request.js`, unit and two-loop tests. Two red cases
+  `-t 'checks a predicted double'` seed 1630. One missed lateral move on
+  piece 10 or 11 made the next L clear either one or two lines on the
+  host. Both peers predicted two. Send the existing theme-independent
+  board digest for positive reports only. If the first wave contradicts
+  the claim, wait for the host to finish and charge its actual amount.
+  The optional hint can delay a report, never grant permission. Added
+  five older-peer cases. Targeted 8/8, related 548/548, boundaries, lint,
+  typecheck and architecture passed. Twelve inherited line-length warnings.
+- `bash edge/proof.sh proofG wave1src 0` agreed on 186/186 results in 42
+  repeated simulated matches, 6,858 matched outcomes, no differences,
+  two each unmatched in either direction. 131,472 frozen player-ms versus
+  proofF 138,064 (−6,592, −4.8%). p95 1,072 versus 1,056 ms, peak 1,488.
+  `CASES=4,13,7 bash edge/pairs.sh ps sigA 3` versus `pg proofG 2`,
+  eight link seeds each. `node edge/outcomes.cjs ps-* pg-*`, then
+  `node edge/table.cjs ps pg`. Each agreed 384/384 across 72 matches.
+  Matched outcomes 14,318 → 14,470, differing 12 → 0. Unmatched claims
+  11 → 12, clears with no claim 13 → 8. Among 2,098 active positive
+  reports 76 digests differed including all 12 errors and 64 ultimately
+  equal (median 72, p95 324, peak 404 ms until host resolution for the 64).
+  On the candidate 88/2,152 waited median 88, p95 348, peak 560 ms. This
+  is a timing cost. Adaptive inputs, no live Steam or latency guarantee.
+- P2 `95ed67e` in `ffa/attack-request.js` and its unit test. Repeated
+  rate-limited retries spent the next attack's line allowance. Existing
+  test extended to retry 24 times, failed after refill and now passes.
+  Charge after both checks. Targeted 93/93 plus lint, fitness and types.
+- P1 `312bb36` in attack handler, interrupted clear and both test files.
+  `node ../edge/back-to-back.mjs` from wave1src found seed 6170.
+  `bash edge/ahead.sh aheadA wave1src 4`, `-t 'keeps consecutive clears'`:
+  eight real drops at 0,2,2,5,8,4,7,0. A single and a double drained
+  together paid the second attack immediately in all three cases, even
+  when a shifted Z left zero or one line. Keep bounded placement markers,
+  no advance charge for future locks. Preserve a matching queued hard
+  drop on an empty prior lock. Seven duplicate and lifetime controls.
+  115/115 targeted. First related pass failed nine Hot Potato and counter
+  tests since a direct summary can be independent of piece lock. Restricted
+  the wait on the current falling piece to a named source piece. Fixed one
+  formatting lint finding. Unchanged related checks then passed 558/558.
+  Scoped lint, architecture fitness and typecheck passed.
+
+Running broad `multiJ` and `proofI` on consecutive. `dh` and `proofH` use the
+intermediate overlap snapshot, unsuitable for pass/counter claims. Next
+check admission versus actual delivery, interrupted clears and tail timing.
