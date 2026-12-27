@@ -3,7 +3,7 @@
   "capturedAt": "2026-12-27",
   "metrics": {
     "lines:ffa-p2p-game-state": 4302,
-    "lines:main": 5111,
+    "lines:main": 5097,
     "lines:OdysseyMode": 4133,
     "lines:LocalMultiplayerMode": 2184,
     "lines:OnlineMultiplayerMode": 2732,
