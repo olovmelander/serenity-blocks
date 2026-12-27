@@ -1093,3 +1093,35 @@ retained particles at 60/120/240/400 Hz. 03:43 probe all 24 draw counts
 matched, non-FX digests identical, FX commands now encode colors as hex.
 03:44 tests initially confirmed replaced lists, then 141 passed, scoped
 lint unchanged. Next paired A/B/B/A and tracked repeatable benchmark.
+
+**03:53** Verified `1ed3596`. Paired CPU results against aa22412.
+Node 24.22.3 Linux x64 AMD EPYC 9V45, core 2, one JS thread, default
+palette High 1920×1080 layout, seed 0x5EED23, 82–83 settled cells,
+alternating O locks, 30 Hz updates. FX adds two clears and one landing
+per opponent per second. Run `taskset -c 2 node --single-threaded /absolute/path/to/scripts/bench-board-frames.mjs`
+from A, B, B, A checkouts in that order. 5 s warm-up and 12 s sampled
+per scenario, four repeats per process, drop rep 0, median of six.
+Original scratch driver used for this run. Tracked script checks pool
+cleanup, adds p999 and over-budget samples and reproduced all 24 canvas
+digests per build with `--cases online4,online8 --warm 1 --seconds 3 --repeats 1 --digest`.
+16 additional solo/local/host runs with `--cases solo1,local2,online2,online8 --sync --host --hz 60,400 --warm 1 --seconds 2 --repeats 1` passed.
+Scoped ESLint clean. First summary failed on absent solo field block,
+corrected the report reader. All 256 paired workload/draw counts agreed.
+
+| FX seats × Hz | thread CPU µs A → B | change | wall mean µs | wall p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| 4 × 60 | 152.8 → 77.8 | −75.0 (−49.1%) | 148.4 → 79.8 | 158.5 → 89.6 | 289.4 → 162.8 | 349.4 → 191.9 |
+| 8 × 60 | 340.1 → 197.2 | −142.9 (−42.0%) | 347.5 → 192.6 | 329.6 → 184.6 | 607.2 → 347.4 | 1284.0 → 471.6 |
+| 8 × 120 | 231.9 → 130.5 | −101.4 (−43.7%) | 230.9 → 131.9 | 127.9 → 67.4 | 528.1 → 321.4 | 639.9 → 435.6 |
+| 8 × 240 | 165.7 → 89.0 | −76.7 (−46.3%) | 165.6 → 88.3 | 104.7 → 50.6 | 472.1 → 267.2 | 601.8 → 355.6 |
+| 8 × 400 | 152.9 → 74.6 | −78.3 (−51.2%) | 152.7 → 74.3 | 103.1 → 48.9 | 381.6 → 206.5 | 605.6 → 311.6 |
+
+Thread CPU ranges for 8-seat FX at 400 Hz 138.6–185.8 vs 70.8–80.8.
+At 60 Hz control wall means solo 3.9 → 3.0 and local four 18.3 → 18.4
+µs, small differences within variation. CPU counters occasionally read
+zero on solo. Stub DOM, Canvas and Phaser command buffers, real updates,
+interpolation, tile rendering and effects. Excludes browser layout,
+packet decoding, game simulation, GPU and presentation. No FPS inference.
+Task tree clean before benchmark files. Detached comparison trees have
+only mission dependency symlinks. Next P0 settings read failure recovery,
+Odyssey conflicts and staggered host rejoin reported in follow-up QA.
