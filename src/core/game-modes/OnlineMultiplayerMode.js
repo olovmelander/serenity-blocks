@@ -729,7 +729,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // Reset UI setup flag for next match
         this._uiSetupComplete = false;
 
-        this._matchActiveSince = Date.now(); // this computer's own clock for the match (online-steam-stats.js)
+        this._matchActiveSince = sessionTimeMs(); // local time in play for online-steam-stats.js
         // Dispatch Rich Presence update for match start
         const playerCount = this.ffaGameState?.players?.size || 1;
         window.dispatchEvent(new CustomEvent('game:matchPosition', {

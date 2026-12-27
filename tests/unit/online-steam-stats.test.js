@@ -318,7 +318,7 @@ describe('the duration a host reports', () => {
         expect(counted).toMatchObject({ kills: 2, minutes: 5 });
     });
 
-    it('is measured by the online mode from the moment its match went live', async () => {
+    it.each([0, -3600000, 3600000])('counts only local play time after a %i ms wall correction', async (jump) => {
         vi.useFakeTimers();
         try {
             vi.setSystemTime(new Date('2026-11-26T12:00:00Z'));
@@ -328,12 +328,14 @@ describe('the duration a host reports', () => {
                 deps: { highScoreManager: records },
                 steamNetworking: { steamId: winner },
                 roundNumber: 1,
-                _matchActiveSince: Date.now() - 2 * oneMinute,
+                _matchActiveSince: performance.now(),
                 ffaGameState: {
                     matchConfig: { ...matchConfig, endCondition: 'never' },
                     getLocalPlayer: () => ({ gameState: { lines: 60 } }),
                 },
             };
+            vi.advanceTimersByTime(2 * oneMinute);
+            vi.setSystemTime(Date.now() + jump);
             const record = onlineMatchStatsRecorder(mode, { ...result, duration: 600 * oneMinute });
             // The mode lets its match go before the record is written: what it knew was read already.
             mode.ffaGameState = null;

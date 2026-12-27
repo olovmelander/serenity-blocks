@@ -2,6 +2,7 @@
 
 import steamService from '../steam/steam-service.js';
 import { recordOwner } from '../progression/record-book.js';
+import { sessionTimeMs } from '../network/session-time.js';
 
 /** The most lines and minutes one online match can add to lifetime stats. */
 export const MAX_MATCH_LINES = 5000;
@@ -156,7 +157,7 @@ export function onlineMatchStatsRecorder(mode, detail) {
         localLines: finish && finish.roundGeneration === game.roundGeneration
             ? finish.lines : game?.getLocalPlayer?.()?.gameState?.lines,
         // This computer's own clock for the match, which bounds the duration the host reports.
-        localDurationMs: Number.isFinite(since) && since > 0 ? Date.now() - since : undefined,
+        localDurationMs: Number.isFinite(since) ? sessionTimeMs() - since : undefined,
         // The game type and goal bound the knock-outs a host may report.
         matchConfig: game?.matchConfig,
     };
