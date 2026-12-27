@@ -205,3 +205,47 @@ Local sessions below exercise the actual game and mock transport.
 
 Next check retirement and rejoin with queued packets. Compare the longer-ID
 transport runs and remaining eight-seed data, then profile snapshot overhead.
+
+**12:56** Verified `58db4c6`, `e60db2a`, `2cc33fb`. No pending edits.
+
+- `bash linkwire.sh dd routed 3 && BRIEF=1 node pairs.cjs da db dc dd`
+  completed the same 144 matches through `50ae9b3`, all 720 agreed.
+  938,768 ms frozen (−309,728 or 24.8% from start), 873,408 active,
+  p95 1,040 ms, peak 1,760, 50 ≥1 s matches, 5,792 stale commands.
+  Nine pending receipts. Different one-seed and multi-seed results
+  reinforce the need for repeat runs.
+- Long synthetic IDs and modeled reliable promotion. From scratch,
+  `bash mtu8.sh mtu80 routed 0 0 1`, `bash mtu8.sh mtu81 fresh 1 0 1`,
+  `bash mtu8.sh mtu84 routed 4 1 1`, `bash mtu8.sh mtu82 fresh 2 1 1`,
+  `node stale.cjs mtu80 mtu81 mtu84 mtu82 && node mtu.cjs mtu81 mtu82`.
+  Count deltas whose binary baseline tick is older than the last keyframe
+  already sent to that peer. With `9daa57e`, 833/296,714 → 0/298,309 v1
+  and 846/294,307 → 0/297,302 v2. Each 24 games, 120/120 agreed.
+  Clean four/eight seats 26.1/32.0 kB/s v1 vs 10.7/13.5 v2 per peer.
+  No total byte savings attributed to this fix.
+- P1 `e60db2a` in `steam-networking`. Permanent release kept departed
+  watchers and timers, which could send after reaccepting the same ID.
+  Clear the peer's queue, membership, baseline and recovery state.
+  Preserve temporary holds, unrelated peers and lobby replay checks.
+  `steam-networking-session-cleanup` and `online-session-departures`
+  went from five failures to 29/29. Fixed four existing formatting errors
+  in those tests, scoped test lint and typecheck clean. 710/710 via
+  `taskset -c 1 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{steam-networking-*,steam-transport*,network-impair*,online-session-*depart*,online-session-*relaunch*,online-session-*migrat*,ffa-*join*,ffa-*resync*,online-session-*spectator*,online-session-*rejoin*,online-session-*rematch*,snapshot*,binary-encoding*,online-session-*delta*,online-session-*recovery*}.test.js`.
+  Broad command at 12:49 pinned to CPU 0 passed 2,235 tests. Separately
+  `bash fixture.sh race9 retire; export QA_CPU=2; bash race.sh race9; cd race9/soak; bash partition.sh game; V2=1 bash run.sh epoch.test.js; bash red.sh`
+  passed 17 offsets, 20 partitions, 84 host changes, 17 regressions.
+- P1 `2cc33fb` in `steam-networking` invalidates in-flight poll responses
+  across lobby changes even when the screen, poller and lobby ID persist.
+  Reproduced delayed replies and handler-triggered leave in
+  `steam-networking-poll-lifecycle`. Isolated read IPC from unrelated
+  calls in the fixture, confirmed both failed before. Now 548/548 via
+  `taskset -c 1 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{steam-networking-*,steam-p2p-*,steam-relay-*,online-session-*depart*,online-session-*relaunch*,online-session-*migrat*,ffa-*join*,*relay-session*,p2p-session-gate,online-session-*spectator*,online-session-*rematch*}.test.js`.
+  Test lint and typecheck passed.
+
+Next compare bounded reads to one IPC round trip per packet plus one
+empty read. `bash ipc/run.sh priorIPC A0` on Linux Electron 44.9.3,
+preload.cjs, simulated relay measured 0.3 ms median for four 315-byte
+packets, 4.1 ms for 32 × 4 KiB. No game parsing, GPU or physical link.
+Esbuild supplies Vite's DEV/PROD values for the isolated poller. Initial
+raw import failed without them. Eight-seed and hour-long simulated
+match runs on `e60db2a` in progress.
