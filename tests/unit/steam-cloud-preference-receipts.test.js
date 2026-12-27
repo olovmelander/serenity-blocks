@@ -166,6 +166,26 @@ describe('lost local confirmation after a preference upload', () => {
         expect(device.cloud.pendingUploads.size).toBe(0);
     });
 
+    it('clears the save warning only once both files are confirmed by a refresh', async () => {
+        const device = open(new Map());
+        await device.sync();
+        device.save(local);
+        steam.cloudWrite.mockImplementation((file, json) => {
+            publish(file, json);
+            return { supported: true, success: false };
+        });
+        await device.cloud._flushPendingUploads();
+        expect(device.cloud.cloudIssue).toMatch(/save pending/);
+        steam.cloudWrite.mockClear().mockImplementation(publish);
+        device.cloud.reconciledFiles.clear(); // Start a periodic refresh.
+        await device.cloud._syncFile(SETTINGS, { files: {} });
+        expect(device.cloud.cloudIssue).toMatch(/save pending/);
+        await device.cloud._syncFile(BINDINGS, { files: {} });
+        expect(device.cloud.pendingUploads.size).toBe(0);
+        expect(device.cloud.cloudIssue).toBeNull();
+        expect(steam.cloudWrite).not.toHaveBeenCalled();
+    });
+
     it('discards the pre-merge upload if hashing the combined choices fails', async () => {
         const device = open(new Map());
         await device.sync();

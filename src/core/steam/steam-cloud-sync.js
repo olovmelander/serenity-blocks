@@ -484,7 +484,6 @@ export class SteamCloudSyncManager {
         }
         /* eslint-enable no-await-in-loop */
         this._savePending();
-        if (!this.pendingUploads.size && this.cloudIssue?.startsWith('Steam Cloud save pending')) this.cloudIssue = null;
         await this._uploadManifest();
     }
 
@@ -1800,6 +1799,9 @@ export class SteamCloudSyncManager {
     /** Uploads not yet acknowledged survive a restart; the next session's sync sends them. */
     _savePending() {
         if (!this._loadPending()) return;
+        // A Cloud read can confirm the last upload after its response was lost.
+        if (!this.pendingUploads.size && !this.uploadingEntries.size
+            && this.cloudIssue?.startsWith('Steam Cloud save pending')) this.cloudIssue = null;
         // The profile saves these keys atomically with their values. A second
         // copy in the upload list could replay them after a failed ledger write.
         const profile = new Set(this.settingsManager?.takeStartupEdits?.() || []);
