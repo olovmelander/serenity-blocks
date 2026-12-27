@@ -699,3 +699,18 @@ all three games, document listeners 44→44 through iterations 1–10 vs
 5178, reran with loopback port listed. One red test plus owner fallback,
 Phaser set 299/299, presentation rerun 38/38, lint delta 0. d4215d7
 menu sequence running separately. Next original-host partitions.
+
+**02:33** Verified `fbad766`, last green. d4215d7 menu loop passed all
+9 Local two-player starts and Single Player afterward, 640×360 Minimal,
+0.5 scale, Chromium 156 SwiftShader, GC, seed 20261227. Local #9 live
+temporary GL contexts 16→0, detached board canvases 18→0, exhaustion
+warnings 4→0, shared context healthy, browser PSS 1436→848 MiB (−588,
+−41%, one pair vs c5f5a9b, shared CPU). No page errors.
+**WIP P0 overlapping authorities** before transport changes. Five red
+cases and 19 passing in `taskset -c 0,1 npx vitest run tests/unit/online-session-host-loss.test.js --maxWorkers=1`. Host isolation 5.7/7.9s
+declares a false win, 2+2 at 12.6s or outbound host silence 6.1s leaves
+two hosts. In a duel, the old host finishes even when contact resumes.
+Next protect a simultaneous majority loss with a bounded grace period.
+Allow a provisional successor to check the original host only in this
+session and round, retire temporary timers and resync on verified return.
+Retest probes including stale messages and real departure controls.

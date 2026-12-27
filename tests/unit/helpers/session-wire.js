@@ -38,7 +38,7 @@ export class SessionWire {
             postMessage: (message) => {
                 const serialized = JSON.stringify(message);
                 const record = JSON.parse(serialized);
-                if (this.down.has(record.from)) return;
+                if (this.down.has(record.from) || this.dropOutgoing === record.from) return;
                 this.log.push({ from: record.from, to: record.to, type: record.msgType || record.type });
                 this.endpoints.forEach((endpoint, targetId) => {
                     if (targetId === record.from) return;

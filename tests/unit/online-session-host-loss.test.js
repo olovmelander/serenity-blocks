@@ -319,6 +319,48 @@ describe('host loss in a match', () => {
         expect(new Set(peers.map((peer) => peer.network.hostSteamId)).size).toBe(1);
     });
 
+    it.each([
+        { peers: 2, cut: ['H0'], duration: 5700 },
+        { peers: 2, cut: ['H0'], duration: 7900 },
+        { peers: 3, cut: ['H0', 'P1'], duration: 12600 },
+        { peers: 2, outgoing: 'H0', duration: 6100 },
+    ])('reunites a transient host partition %o', async ({
+        peers, cut, outgoing, duration,
+    }) => {
+        session = await buildSession(vi, {
+            peerIds: Array.from({ length: peers }, (_, i) => `P${i + 1}`),
+        });
+        await startSessionMatch(vi, session);
+        const { wire, host } = session;
+        wire.partition = cut && new Set(cut);
+        wire.dropOutgoing = outgoing;
+        await step(vi, wire, duration);
+        const promoted = session.peers.find((peer) => peer.isHost);
+        expect(promoted).toBeDefined();
+        expect(host.winner).toBeFalsy();
+        wire.partition = null;
+        wire.dropOutgoing = null;
+        await step(vi, wire, 3000);
+        const assertRestored = () => {
+            expect(host.gamePhase).toBe('playing');
+            expect(host.isHost).toBe(true);
+            for (const peer of session.peers) {
+                expect(view(peer)).toEqual({ isHost: false, host: 'H0', phase: 'playing' });
+                expect(peer.network.isHost).toBe(false);
+                expect(peer.attackRouter.isHost).toBe(false);
+                expect(peer.players.get('H0')).toMatchObject({ isAlive: true, isDisconnected: false });
+                expect(peer.players.size).toBe(host.players.size);
+            }
+        };
+        assertRestored();
+        promoted.sendInput('drop', { type: 'hard' });
+        promoted.flushInputBatch();
+        wire.drain();
+        await step(vi, wire, 14000, 250);
+        assertRestored();
+        expect(host.players.get(promoted.localPlayerId).gameState.piecesPlaced).toBe(1);
+    });
+
     it('does not crown two duel winners on a transient disconnection', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         await startSessionMatch(vi, session);
@@ -330,6 +372,8 @@ describe('host loss in a match', () => {
         expect(peer.isHost).toBe(false);
         expect(peer.winner?.steamId).not.toBe('P1');
         expect(host.isHost).toBe(true);
+        expect(host.gamePhase).toBe('playing');
+        expect(peer.gamePhase).toBe('playing');
     });
 
     it('a host quiet for less than the limit is still the host', async () => {
