@@ -2600,3 +2600,14 @@ selection, end state and pause intent, cleared on a real play request.
 before, `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/{sound*,music*,*audio*,*music*,*mode-manager*,serenity-hub*,odyssey-chapter-music-follow,odyssey-music-context}.test.js` 320 passed after including Odyssey's
 authored music and resume. Scoped ESLint unchanged, one error and two
 warnings. Stub media only. Next exercise Serenity rest and startup mute.
+
+**08:00** Verified `5a93cd2`. P2. Serenity resumed music on wake even
+when the player had paused it. Remember what the rest timer actually
+interrupted. `taskset -c 0 node ../scratch/audio-review/rest-mode.mjs "$PWD"` paused case 1 unwanted play → 0,
+playing case still resumes once. `taskset -c 0 node_modules/.bin/vitest run tests/unit/serenity-mode-keys.test.js -t 'through rest'` 3/5 → 5/5 including
+pause during fade, early wake and quiet departure. `taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 tests/unit/serenity- tests/unit/sound-manager- tests/unit/odyssey-music-`
+428 passed, scoped ESLint zero errors and one prior warning. Next test
+an actual startup with saved zero volume and delayed renderer startup.
+Independent watcher replay reported all 17 temporary roster removals
+gone in 12 matches over 333,058 live samples. In the first 18 matches,
+336/336 final displays matched host occupancy and pose.

@@ -5,6 +5,7 @@ import {
 import { SerenityMode } from '../../src/core/game-modes/SerenityMode.js';
 import { controlSections, serenityPrompts } from '../../src/ui/serenity-mode/serenity-controls.js';
 import { SerenityModeUi } from '../../src/ui/serenity-mode/serenity-mode-ui.js';
+import { REST_FADE_MS } from '../../src/ui/serenity-mode/serenity-rest.js';
 import { GamepadController } from '../../src/ui/gamepad-controller.js';
 
 vi.mock('../../src/themes/base-theme.js', () => ({ setGlobalRenderScale: vi.fn() }));
@@ -60,6 +61,44 @@ const press = (key, extra = {}) => {
     mode._onKeyPress(event);
     return event;
 };
+
+describe('music through rest', () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each(['playing', 'paused', 'paused during fade', 'early wake', 'leaving'])(
+        'resumes only playback that went to sleep with the world (%s)',
+        (phase) => {
+            vi.useFakeTimers();
+            window.dispatchEvent = vi.fn();
+            document.getElementById = () => ({ classList: { toggle: vi.fn(), add: vi.fn(), remove: vi.fn() } });
+            let playing = phase !== 'paused';
+            const soundManager = {
+                isMusicPlaying: () => playing,
+                pauseAudioElement: vi.fn(() => { playing = false; }),
+                resumeBackgroundMusic: vi.fn(),
+                fadeMusicVolume: vi.fn(),
+            };
+            const view = new SerenityModeUi({ isRunning: true, deps: { soundManager } });
+            Object.assign(view, {
+                drift: { hold: vi.fn(), release: vi.fn() },
+                restVeil: { dim: vi.fn(), wake: vi.fn() },
+                wakeLock: { acquire: vi.fn(), release: vi.fn() },
+                syncCover: vi.fn(),
+                refresh: vi.fn(),
+            });
+            view.beginRest();
+            vi.advanceTimersByTime(REST_FADE_MS - 1);
+            if (phase === 'paused during fade') playing = false;
+            if (phase !== 'early wake') vi.advanceTimersByTime(1);
+            expect(view.wakeFromRest({ quiet: phase === 'leaving' })).toBe(true);
+            expect(view.wakeFromRest()).toBe(false);
+            vi.advanceTimersByTime(REST_FADE_MS);
+            expect(soundManager.pauseAudioElement).toHaveBeenCalledTimes(phase === 'early wake' ? 0 : 1);
+            expect(soundManager.resumeBackgroundMusic).toHaveBeenCalledTimes(phase === 'playing' ? 1 : 0);
+            expect(vi.getTimerCount()).toBe(0);
+        },
+    );
+});
 
 describe('Serenity keys', () => {
     it('change the theme with the arrows, and keep the page from scrolling', () => {
