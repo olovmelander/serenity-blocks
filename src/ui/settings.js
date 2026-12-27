@@ -455,6 +455,7 @@ export class SettingsManager {
         this.lastSavedJSON = null;
         this.pendingPreferences = {};
         this.preferenceWriteId = null;
+        this.recoveryBaseline = null;
         this.normalizedBindings = Object.fromEntries(
             Object.entries(BINDING_SANITIZERS).map(([key, sanitize]) => {
                 this.settings[key] = sanitize(this.settings[key]);
@@ -472,14 +473,14 @@ export class SettingsManager {
         return Object.keys(this.pendingPreferences);
     }
 
-    _withPreferenceEdits(dirtyKeys) {
+    _withPreferenceEdits(dirtyKeys, baseline) {
         const pending = { ...this.pendingPreferences };
         for (const key of dirtyKeys.filter(sharedPreference)) {
             if (pending[key] === true || !Object.hasOwn(BINDING_SANITIZERS, key)) {
                 pending[key] = true;
                 continue;
             }
-            const changed = this.getChanges(this.lastSavedSettings[key], this.settings[key]);
+            const changed = this.getChanges(baseline[key], this.settings[key]);
             const slots = new Set(pending[key]);
             Object.keys(changed).forEach((action) => slots.add(action));
             pending[key] = [...slots];
@@ -654,14 +655,16 @@ export class SettingsManager {
         }
         try {
             if (!this.ensureStorageReady()) return false;
-            const dirtyKeys = Object.keys(this.getChanges(this.lastSavedSettings, this.settings));
-            const pending = emitEvent ? this._withPreferenceEdits(dirtyKeys) : this.pendingPreferences;
+            const baseline = this.recoveryBaseline || this.lastSavedSettings;
+            const dirtyKeys = Object.keys(this.getChanges(baseline, this.settings));
+            const pending = emitEvent ? this._withPreferenceEdits(dirtyKeys, baseline) : this.pendingPreferences;
             // A receipt for an older upload must never acknowledge a later
             // edit, even if the user chose the very same value again.
             const revision = emitEvent && dirtyKeys.some(sharedPreference)
                 ? globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}` : this.preferenceWriteId;
             const json = this._profileJSON(this.settings, pending, revision);
             if (json === this.lastSavedJSON) {
+                this.recoveryBaseline = null;
                 this.dirtyKeys.clear();
                 return false;
             }
@@ -670,6 +673,7 @@ export class SettingsManager {
             this.preferenceWriteId = revision;
             this.lastSavedJSON = json;
             this.lastSavedSettings = snapshotSettings(this.settings);
+            this.recoveryBaseline = null;
             this.dirtyKeys.clear();
             if (emitEvent) {
                 eventBus.emit(EVENTS.SETTINGS_CHANGED, {
@@ -715,6 +719,7 @@ export class SettingsManager {
      */
     load() {
         const previous = this.settings;
+        const beforeRead = this.lastSavedSettings;
         const pending = this.storageReadBlocked ? this._editsSinceReadFailure() : null;
         this.didLoadFromStorage = false;
         try {
@@ -874,12 +879,23 @@ export class SettingsManager {
         this.storageReadBlocked = false;
         if (this.didLoadFromStorage) this.lastSavedSettings = snapshotSettings(this.settings);
         if (!pending || this.didLoadFromStorage) this.dirtyKeys.clear();
+        this.recoveryBaseline = null;
         if (pending && this.didLoadFromStorage) {
-            // Give actions remapped during the outage first claim on their
-            // controls, just as when merging a newer local choice into Cloud.
-            for (const [key, sanitize] of Object.entries(BINDING_SANITIZERS)) {
-                if (!pending[key]) continue;
-                pending[key] = sanitize({ ...this.settings[key], ...pending[key] }, Object.keys(pending[key]));
+            // Compare actual choices with the controls the player saw. A
+            // recovered profile may already match them, while an automatic
+            // reassignment of a displaced key is not a new local choice.
+            this.recoveryBaseline = { ...this.lastSavedSettings };
+            for (const key of Object.keys(pending)) {
+                this.dirtyKeys.add(key);
+                if (!Object.hasOwn(BINDING_SANITIZERS, key)) {
+                    this.recoveryBaseline[key] = beforeRead[key];
+                    continue;
+                }
+                const actions = Object.keys(pending[key]);
+                pending[key] = BINDING_SANITIZERS[key]({ ...this.settings[key], ...pending[key] }, actions);
+                const layout = { ...pending[key] };
+                for (const action of actions) layout[action] = beforeRead[key][action];
+                this.recoveryBaseline[key] = layout;
             }
             this.update(pending, false);
             this._notifyChanges(this.getChanges(previous, this.settings));

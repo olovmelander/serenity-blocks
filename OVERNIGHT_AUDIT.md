@@ -2398,3 +2398,19 @@ No lingering sessions in v29. Three active recoveries retired
 at results, two passive ones cleared. Two partial transfers in
 endurance-4 cancelled on result. Next protect independent settings
 during disk recovery and debounced slider writes.
+
+**07:33** Verified `3fc4297`. Frozen v29
+(`1fa7b50`, command above) 32,325 passed, 3 skipped,
+1,695 files, 1,100.71 s. P1 remap recovery follow-up.
+If the player's explicit choice already matched the old disk,
+the upload missed it. A fallback for a displaced action could
+also obscure an independent remote choice. Keep a comparison
+baseline for the recovered edits separate from the durable
+snapshot until the next successful save. Compare explicit
+actions against what the player saw, and automatically repaired
+ones against their new assignments. `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js -t 'explicit choices on recovery'` 0/3→3/3.
+`taskset -c 0 node ../scratch/save-integrity/late-matrix.mjs "$PWD"` all 2,418 deliberately conflicting
+keyboard, pad and Serenity combinations now preserve both
+choices. 2,196 lost remote actions and 222 lost local actions
+before. `taskset -c 0,1 npx vitest run tests/unit/settings- tests/unit/steam-cloud- tests/unit/controller- tests/unit/keyboard- tests/unit/gamepad- tests/unit/desktop- tests/unit/packaged- tests/unit/*binding* --maxWorkers=2 tests/unit/reduce-flashing.test.js tests/unit/cloud- tests/unit/theme-collection-cloud` 616 passed,
+lint unchanged. Next isolate live slider previews from uploads.

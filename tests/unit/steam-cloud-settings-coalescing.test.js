@@ -168,6 +168,54 @@ describe('Steam Cloud with unavailable profile writes', () => {
     });
 });
 
+describe('Steam Cloud edits made before local storage returns', () => {
+    it.each(['same', 'displaced', 'pad'])('keeps only explicit choices on recovery (%s)', async (kind) => {
+        const manager = new SettingsManager();
+        const pad = kind === 'pad';
+        const key = pad ? 'gamepadBindings' : 'keyBindings';
+        const action = kind === 'same' ? 'moveLeft' : 'moveRight';
+        const button = pad ? 4 : 'j';
+        const remoteButton = pad ? 5 : 'k';
+        manager.update({ reduceFlashing: true, musicVolume: 0.4, [key]: { moveLeft: button } });
+        manager.save({ emitEvent: false });
+        const read = localStorage.getItem;
+        let blocked = true;
+        vi.spyOn(localStorage, 'getItem').mockImplementation((id) => {
+            if (blocked && id === manager.STORAGE_KEY) throw new Error('busy');
+            return read(id);
+        });
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const settings = new SettingsManager();
+        settings.load();
+        const sync = new SteamCloudSyncManager({ settingsManager: settings });
+        sync._registerEventHandlers();
+        managers.push(sync);
+        const remote = {
+            'settings.json': JSON.stringify({ settings: { reduceFlashing: false, musicVolume: 0.8, dasDelay: 117 } }),
+            'keybinds.json': JSON.stringify({ [key]: { moveLeft: remoteButton } }),
+        };
+        steam.cloudRead.mockImplementation(async (name) => ({ supported: true, data: remote[name] ?? null }));
+        steam.cloudWrite.mockImplementation(async (name, data) => {
+            remote[name] = data;
+            return { supported: true, success: true };
+        });
+        const selected = { reduceFlashing: true, musicVolume: 0.4, [key]: { [action]: button } };
+        settings.update(selected);
+        expect(settings.save()).toBe(false);
+        blocked = false;
+        await sync._syncFile('settings.json', { files: {} });
+        await sync._syncFile('keybinds.json', { files: {} });
+        await sync.flushPendingUploads();
+
+        const controls = { moveLeft: remoteButton, [action]: button };
+        const expected = { reduceFlashing: true, musicVolume: 0.4, dasDelay: 117 };
+        expect(JSON.parse(remote['keybinds.json'])[key]).toMatchObject(controls);
+        expect(JSON.parse(remote['settings.json']).settings).toMatchObject(expected);
+        expect(new SettingsManager().load()).toMatchObject({ ...expected, [key]: controls });
+        sync.dispose();
+    });
+});
+
 describe('settings saved while Steam Cloud starts', () => {
     it('defers both preference directions until a failed local read can be recovered', async () => {
         const settings = new SettingsManager();
