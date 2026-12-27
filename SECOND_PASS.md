@@ -2488,3 +2488,59 @@ overview survived. No uncommitted code or unresolved Git failures.
   finalLinks. CPU 2 finalKitSweep then multiVerified and finalStore.
   Next resume browser rounds and paired production runs after the suite.
   Deadline remains 22:01:28 CET.
+
+**21:22** Verified df7b8f4 and new code 32c683b. Git clean before this
+entry. Scratch-only bundle progress-df7b8f4.bundle verified, unpacked,
+pack checked and fetched into a disposable local repository with base
+objects available. No remote. Check release gates again on the final tree.
+
+- gatesH passed typecheck, architecture fitness, dependency boundaries,
+  source lint ceiling (286 errors vs 304, 2,796 warnings, no fatal), IP
+  scan and 64 palettes. Perf gate passed self-test and budget shape but
+  skipped measured Odyssey budgets for lack of committed idle baselines.
+  Earlier winner scope passes unchanged, zero errors and 13 warnings with
+  --no-inline-config --report-unused-disable-directives. Two conditional
+  r186 tests on r187 plus High-only shader under Minimal explain 3 skips
+  in an isolated 23-test rerun. No assertion removed or gate relaxed.
+- At bc7b262 buildH passed production build (1m49), closure, pages
+  and IP checks with chunk size and mixed import warnings. 1,214 files
+  identical to reviewClock. The remaining Vite manifest matched after
+  normalizing dependency paths. Verified 5,135 source, test, script,
+  Electron, styles and config files against Git. Launch comparison CSS
+  in dist matches 9950a30. control links live Electron and public, so
+  compare Electron using launchRef. Its two changed files 69→68 ESLint
+  errors, no introduced messages, 14 warnings both.
+- From the QA kit, 10,000 puzzle restarts, 64 overtake, 12 shifted-clock
+  cases and 42 games matched the pre-interruption numbers. Ran
+  bash eyes.sh deciding current sweep 2 after bash wire.sh sweep current 2.
+  All 42 matches deep-matched, 186 agreed results and 996/996 renderer
+  inputs matched visible occupancy and pose on the deciding frame. 530
+  internal boards differed by the later confirmation, including 15/42
+  host boards, vs 561 internal differences on 9950a30. Poor Wi-Fi frames
+  over 1 s old 1,023/1,278,141 → 1,192/1,280,303, p50/95/99 overall peer
+  age 144/336/560 ms both. Kit count and mismatch checks reject a removed
+  board and an altered pose. No pixel or live Steam inference.
+- multiVerified on reviewClock 2,505 passed, two failed in 160 files.
+  Rules source pin after timer work and cascade hold in the first
+  250 ms of a fresh runtime. Started the replacement run after deliberately
+  stopping superseded suite2H (143 at 21:20, manifest and Git diff still
+  exact) and three queued browser scripts before they started. No pass
+  claimed for 2H. Results above remain valid on the named revision.
+- P2 32c683b sets the respawn and three fixture no-lock markers to
+  -Infinity like the constructor. Time zero is a valid recent lock. A
+  late-join assertion failed with zero, cascade adoption was sensitive
+  to runner uptime. Explicit 249/250 ms boundary test. Two formatting
+  issues corrected. 67 passed, fitness and no lint increase (44 inherited
+  diagnostics). Under ADR-0026 only the time source, hold bookkeeping
+  and rounding changed in the pinned rules since 50ae9b3. No new required
+  wire field or rules. Updated digest, compatibility stays 19. From scratch
+  bash cross.sh compatFinalNew liveGuard P1,P3 1 and compatFinalOld
+  liveGuard H0,P2 3 paired two starting clients with two current, v1/v2
+  and both host directions. 48 matches, 32 rematches, 192/192 agreement.
+  No decode/send failure or leftover timers. Predicted rows differed
+  20+20 and acknowledgments 8+4 at cutoff.
+- Current suite2I on 32c683b from 21:21:13 CET, taskset -c 1,3,4 npm test
+  -- --maxWorkers=3 --no-cache with before/after checksums and Git checks.
+  finalLinks, finalStore and finalMatrix remain on bc7b262. Queued rebuild,
+  raceI, multiI, heldI and production pairs on corrected code. Next review
+  results, lower lint ceiling if independently confirmed and finish handoff.
