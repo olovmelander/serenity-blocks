@@ -543,3 +543,16 @@ and passed all eight practice steps. The array-shaped chapter still grants
 TIDE and needs a separate fix in the completion reader.
 `npx vitest run tests/unit/breath* tests/unit/sukha* tests/unit/serenity-hub* tests/unit/slumber* --maxWorkers=3` passed 703. Reran 27 collection tests, no new lint issues.
 Next guard both practice logs and legacy migration.
+
+**02:03** Verified `1cc2d6a`. Frozen `c5f5a9b` passed `npm run lint:ci` with
+321 errors versus the repo ceiling of 409, 2,817 warnings, no fatal findings.
+This is a ratchet pass. The tree has existing lint debt.
+**P0 practice loss.** All three stores (Sukha, Hale migration and standalone)
+went from 1,800 to 60 seconds with a false success after one inaccessible read.
+`node ../scratch/campaign-review/practice.mjs "$PWD"` now keeps 1,800, reports
+failure and retains the old key. The next successful 60s append reaches
+1,860. A blocked append itself is unsaved. Invalid or newer saves are left
+intact. A successful migration survives a failed removal. Seven red tests
+now pass. 710 passed in the 02:01 scope, 44 rerun, all touched files lint clean.
+`bash ../scratch/browser-pair/sequence.sh 5177 v11` running, both host and peer
+natural attack cases passed. Next address campaign completion aliases.

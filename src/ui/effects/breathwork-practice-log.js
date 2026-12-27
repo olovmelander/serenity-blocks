@@ -55,26 +55,35 @@ function cleanEntry(entry) {
     };
 }
 
+const emptyLog = () => ({
+    v: 2, count: 0, seconds: 0, last: null, entries: [],
+});
+
+/** An empty display is safe on read failure. Starting a new log there would erase history. */
+function loadPracticeLog(storage) {
+    try {
+        const current = storage.getItem(PRACTICE_KEY);
+        const saved = current ?? storage.getItem(LEGACY_PRACTICE_KEY);
+        if (saved == null) return { log: emptyLog(), legacy: false };
+        const raw = JSON.parse(saved);
+        if (!Number.isFinite(raw?.count) || ![undefined, 1, 2].includes(raw.v)
+            || (raw.entries !== undefined && !Array.isArray(raw.entries))) return null;
+        const log = {
+            v: 2,
+            count: Math.max(0, Math.round(raw.count)),
+            seconds: Math.max(0, Math.round(finite(raw.seconds))),
+            last: raw.last && typeof raw.last.id === 'string' ? { id: raw.last.id, at: finite(raw.last.at, 0) } : null,
+            entries: (raw.entries || []).map(cleanEntry).filter(Boolean),
+        };
+        return { log, legacy: current == null };
+    } catch {
+        return null;
+    }
+}
+
 /** @returns {{v: 2, count: number, seconds: number, last: object|null, entries: object[]}} */
 export function readPracticeLog(storage = defaultStorage()) {
-    const empty = {
-        v: 2, count: 0, seconds: 0, last: null, entries: [],
-    };
-    let raw = null;
-    try {
-        raw = JSON.parse(storage?.getItem(PRACTICE_KEY) || storage?.getItem(LEGACY_PRACTICE_KEY) || 'null');
-    } catch {
-        return empty;
-    }
-    if (!raw || typeof raw !== 'object' || !Number.isFinite(raw.count)) return empty;
-    const entries = Array.isArray(raw.entries) ? raw.entries.map(cleanEntry).filter(Boolean) : [];
-    return {
-        v: 2,
-        count: Math.max(0, Math.round(raw.count)),
-        seconds: Math.max(0, Math.round(finite(raw.seconds))),
-        last: raw.last && typeof raw.last.id === 'string' ? { id: raw.last.id, at: finite(raw.last.at, 0) } : null,
-        entries,
-    };
+    return loadPracticeLog(storage)?.log ?? emptyLog();
 }
 
 const dayKey = (time) => {
@@ -134,7 +143,9 @@ export function summarizePractice(log, now = Date.now()) {
  * @returns {{recorded: boolean, log: ReturnType<typeof readPracticeLog>}}
  */
 export function recordPractice(entry, storage = defaultStorage(), now = Date.now()) {
-    const log = readPracticeLog(storage);
+    const saved = loadPracticeLog(storage);
+    if (!saved) return { recorded: false, log: emptyLog() };
+    const { log, legacy } = saved;
     const clean = cleanEntry({ at: now, ...entry });
     const result = { recorded: false, log };
     if (!clean || (!clean.completed && clean.seconds < MIN_PRACTICE_SECONDS)) return result;
@@ -144,9 +155,9 @@ export function recordPractice(entry, storage = defaultStorage(), now = Date.now
     log.seconds += clean.seconds;
     log.last = { id: clean.id, at: clean.at };
     try {
-        storage?.setItem(PRACTICE_KEY, JSON.stringify(log));
-        storage?.removeItem?.(LEGACY_PRACTICE_KEY);
+        storage.setItem(PRACTICE_KEY, JSON.stringify(log));
         result.recorded = true;
+        if (legacy) storage.removeItem?.(LEGACY_PRACTICE_KEY);
     } catch { /* private browsing: the practice still happened */ }
     return result;
 }
