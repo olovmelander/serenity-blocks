@@ -672,3 +672,16 @@ draws null and the correct two hidden cells rather than the next I piece.
 [210,213]→[211,212] produces 2 paints instead of 1. Two red cases now pass
 in the 43-file render set (442), 34 targeted rerun, lint flat on errors.
 Next tackle P0 context loss on repeated Local starts and partition recovery.
+
+**02:27** Verified `85a8a09`. P0 WebGL context exhaustion. The real
+c5f5a9b 640×360 Minimal SwiftShader menu loop retained both local boards per
+exit even through two forced GCs. Chrome lost the persistent background
+and shared game contexts at entry eight. Heap paths lead through Phaser
+4.2 Graphics.TargetCamera.renderList to WebGLRenderer and the detached
+canvas. Bind each synchronous texture draw to a temporary camera and
+restore ownership on errors too. In-memory control through six exits
+retained 0 local contexts vs 12. Two new red tests now pass within
+`taskset -c 0,1 npx vitest run tests/unit/{*phaser*,*board-host*,shared-effects*,*local-multiplayer*,*odyssey-opponent*}.test.js --maxWorkers=2` (297/297) and direct lint is clean.
+Next run `cd ../scratch/verify-local && ./local.sh cam 5178 && ./sequence.sh
+menu-cam 5178` against this commit, check separate visibility listener
+growth, and continue the authority investigation.

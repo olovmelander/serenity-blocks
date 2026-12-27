@@ -4,6 +4,29 @@
  * and operate purely on the scene instance that invokes them.
  */
 
+// Phaser 4.2 appends every generated texture's Graphics to a static
+// camera. Its render list then retains each board's renderer and GL context
+// across Game.destroy(). Scope that camera to this synchronous draw, even
+// if a texture listener starts another draw or an upload fails.
+function generateParticleTexture(graphics, key, width, height) {
+    const Graphics = graphics.constructor;
+    const shared = Graphics.TargetCamera;
+    let camera;
+    try {
+        if (shared) {
+            camera = new shared.constructor();
+            Graphics.TargetCamera = camera;
+        }
+        graphics.generateTexture(key, width, height);
+    } finally {
+        if (camera) {
+            Graphics.TargetCamera = shared;
+            camera.destroy();
+        }
+        graphics.destroy();
+    }
+}
+
 /**
  * Ensure a lightweight circular texture exists for particle systems.
  * Generates the texture procedurally the first time and reuses it afterwards.
@@ -23,8 +46,7 @@ export function ensureCircleTexture(scene, key, radius, color = 0xffffff, alpha 
     const graphics = scene.make.graphics({ x: 0, y: 0, add: false });
     graphics.fillStyle(color, alpha);
     graphics.fillCircle(radius, radius, radius);
-    graphics.generateTexture(key, diameter, diameter);
-    graphics.destroy();
+    generateParticleTexture(graphics, key, diameter, diameter);
 }
 
 /**
@@ -49,8 +71,7 @@ export function ensureSquareTexture(scene, key, size, color = 0xffffff, alpha = 
     const graphics = scene.make.graphics({ x: 0, y: 0, add: false });
     graphics.fillStyle(color, alpha);
     graphics.fillRect(0, 0, size, size);
-    graphics.generateTexture(key, size, size);
-    graphics.destroy();
+    generateParticleTexture(graphics, key, size, size);
 }
 
 /**
@@ -84,6 +105,5 @@ export function ensureStreakTexture(scene, key, length, thickness, color = 0xfff
         graphics.fillStyle(color, 0.15 + 0.85 * t * t);
         graphics.fillRect(i * segW, (thickness - h) / 2, segW + 1, h);
     }
-    graphics.generateTexture(key, length, thickness);
-    graphics.destroy();
+    generateParticleTexture(graphics, key, length, thickness);
 }
