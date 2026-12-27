@@ -2999,3 +2999,12 @@ accepted, 1,581 buffered, 1,862 falls coincident with inputs, 48/48
 playbacks and 252/252 seek points exact. `taskset -c 1,2 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-*,fixed-*,physics-*,*gravity*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js`
 424 passed, `(set -eu; taskset -c 0 node_modules/.bin/eslint src/core/demo/motion-track.js tests/unit/demo-motion.test.js; taskset -c 0 node_modules/.bin/tsc --noEmit; taskset -c 0 node scripts/architecture-fitness-check.mjs; taskset -c 0 npm run check:boundaries)` passed. Next prepare final
 verification, reproducible probes and review outstanding gaps.
+
+**09:09** Verified `cc27596` including independent 24/24
+replays with a full four-action buffer. P2 damaged demo timelines.
+`taskset -c 1 node ../scratch/final-replays/finalreview-damage.mjs` changed one timestamp from a half-second game
+to 86,400,000 ms. The loader silently extended it to a day. Reject
+events beyond an exact duration and clocks that overflow before starting a seek. Two red regressions in `taskset -c 0 npx --no-install vitest run --maxWorkers=1 tests/unit/demo-motion.test.js`,
+`taskset -c 0,1 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-loop*,physics-*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js` 317 passed and scoped lint clean.
+Both damaged out-of-time variants now refused. Next check teardown
+during a cascade and structurally impossible deals.

@@ -907,14 +907,18 @@ export class DemoPlayer {
         const precise = demoData.metadata?.durationMs;
         const usePrecise = Number.isFinite(precise) && precise >= 0
             && Math.round(precise) === metadataDuration;
-        const duration = motion
-            ? Math.max(
-                usePrecise ? precise : roundedDuration,
-                inputs.at(-1)?.t ?? 0,
-                motion.gravity.at(-1)?.[1] ?? 0,
-                motion.spawns.at(-1) ?? 0,
-            )
-            : roundedDuration;
+        const lastEvent = Math.max(
+            inputs.at(-1)?.t ?? 0,
+            motion?.gravity.at(-1)?.[1] ?? 0,
+            motion?.spawns.at(-1) ?? 0,
+        );
+        if (motion && usePrecise && lastEvent > precise) {
+            throw new RangeError('Recorded motion exceeds the simulation duration');
+        }
+        const duration = motion && usePrecise ? precise : Math.max(roundedDuration, lastEvent);
+        if (!Number.isSafeInteger(Math.ceil(duration))) {
+            throw new RangeError('Replay duration exceeds clock precision');
+        }
 
         const checkpoints = Array.isArray(demoData.checkpoints)
             ? demoData.checkpoints

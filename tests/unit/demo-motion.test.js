@@ -169,6 +169,31 @@ describe('single-player recording across display rates', () => {
         }
     });
 
+    it('rejects motion outside the actual duration before playback or seek starts', async () => {
+        const { demo } = await record();
+        const player = new DemoPlayer({});
+        for (const field of ['gravity', 'spawns']) {
+            const damaged = structuredClone(demo);
+            damaged.sim.motion[field].push(86400000);
+            expect(player.loadDemo(damaged)).toBe(false);
+            expect(player.demo).toBeNull();
+        }
+        const command = demo.inputs.at(-1);
+        command.t = 86400000;
+        command.f = Math.round(command.t / demo.sim.tickMs);
+        expect(player.loadDemo(demo)).toBe(false);
+    });
+
+    it('rejects legacy timelines whose frame count overflows a playable timestamp', () => {
+        const player = new DemoPlayer({});
+        expect(player.loadDemo({
+            version: '1.0',
+            initialState: { seed },
+            inputs: [{ a: 'hardDrop', f: Number.MAX_VALUE }],
+        })).toBe(false);
+        expect(player.demo).toBeNull();
+    });
+
     it('discards a checkpoint whose cursor skips gravity on the other side of an input', async () => {
         const { demo, expected } = await record();
         demo.checkpoints[0].gravityIndex = 1;
