@@ -92,6 +92,54 @@ describe('match totals outlive recent combat history', () => {
         }
     });
 
+    it('keeps later reliable totals when the last chunk of an older snapshot arrives', async () => {
+        session = await buildSession(vi);
+        const { host, peers: [peer], wire } = session;
+        host.matchConfig.endCondition = 'never';
+        await startSessionMatch(vi, session);
+        const { sidecar, envelope } = capture(host);
+        const earlier = validateFfaResyncSidecar(sidecar, envelope);
+        attack(host);
+        host.fragTracker.recordDeath('P2', 'H0');
+        wire.drain();
+        const expected = { attacksSent: 1, attackLinesSent: 4 };
+        expect(result(peer, 'H0')).toMatchObject(expected);
+        expect(result(peer, 'P2').deaths).toBe(1);
+        applyFfaResyncSidecar(peer, earlier);
+        expect(result(peer, 'H0')).toMatchObject(expected);
+        expect(result(peer, 'P2').deaths).toBe(1);
+    });
+
+    it.each(['host', 'epoch', 'round'])('trusts a replacement %s over earlier combat notices', async (change) => {
+        session = await buildSession(vi);
+        const { host, peers: [peer], wire } = session;
+        host.matchConfig.endCondition = 'never';
+        await startSessionMatch(vi, session);
+        const { sidecar, envelope } = capture(host);
+        attack(host);
+        host.fragTracker.recordDeath('P2', 'H0');
+        wire.drain();
+        expect(result(peer, 'H0').attacksSent).toBe(1);
+        expect(result(peer, 'P2').deaths).toBe(1);
+        if (change === 'host') peer.network.hostSteamId = 'P2';
+        if (change === 'epoch') {
+            sidecar.capture.migrationEpoch += 1;
+            envelope.header.migrationEpoch = sidecar.capture.migrationEpoch;
+            envelope.packedSnapshot.migrationEpoch = sidecar.capture.migrationEpoch;
+        }
+        if (change === 'round') {
+            sidecar.capture.roundGeneration += 1;
+            const { roundGeneration } = sidecar.capture;
+            sidecar.capture.joinSyncpoint.roundGeneration = roundGeneration;
+            envelope.header.roundGeneration = roundGeneration;
+            envelope.header.joinSyncpoint.roundGeneration = roundGeneration;
+            envelope.packedSnapshot.roundGeneration = roundGeneration;
+        }
+        applyFfaResyncSidecar(peer, validateFfaResyncSidecar(sidecar, envelope));
+        expect(result(peer, 'H0')).toMatchObject({ attacksSent: 0, attackLinesSent: 0 });
+        expect(result(peer, 'P2').deaths).toBe(0);
+    });
+
     it('counts Survivor rounds together and clears the stats on a new match', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer], wire } = session;

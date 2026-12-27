@@ -928,7 +928,10 @@ export class FFAGameStateP2P {
             const { deaths, player, roundGeneration } = msg.data;
             const victim = this.players.get(player);
             if (!this.isHost && victim && roundGeneration === this.roundGeneration
-                && Number.isSafeInteger(deaths) && deaths > victim.deaths) victim.deaths = deaths;
+                && Number.isSafeInteger(deaths) && deaths > victim.deaths) {
+                victim.deaths = deaths;
+                resyncSidecar.rememberConfirmedTotals(this, victim, { deaths });
+            }
             console.log(`💀 ${msg.data.playerName} died`);
         });
 
@@ -948,6 +951,7 @@ export class FFAGameStateP2P {
                 && Number.isSafeInteger(attackLinesSent) && attackLinesSent >= attacker.attackLinesSent) {
                 attacker.attacksSent = attacksSent;
                 attacker.attackLinesSent = attackLinesSent;
+                resyncSidecar.rememberConfirmedTotals(this, attacker, { attacksSent, attackLinesSent });
             }
             console.log(`💥 ${msg.data.fromName} sent ${msg.data.totalLines} lines to ${msg.data.targetCount} players`);
         });

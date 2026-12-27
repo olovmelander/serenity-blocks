@@ -1488,3 +1488,17 @@ peer winner cases now both carry 800 into active play, including
 `late-cascade.test.js` in the 04:55 lab. Two red before, 2,031 passed
 with `taskset -c 0,1,2 npx vitest run --maxWorkers=3 tests/unit/{online-session*,ffa*,online-departure-win,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes}.test.js tests/unit/{piece-ownership,local-*,game-*,fixed-*,demo-*,infinity-*,physics-*,single-player-*,golden-rule-fixtures}.test.js tests/unit/{piece-retirement,odyssey-benchmark-runtime,odyssey-level-session*,*cascade*}.test.js`. Typecheck and both test files' lint clean.
 Next protect same-round totals during recovery and verify settle attacks.
+
+**05:00** Verified `d33e523`. Four players over simulated impaired Wi-Fi
+(seed 517564, link seed 35122, 80–240 ms, reordering, duplication and
+burst loss) played three two-minute matches, 1,883 drop attempts. All
+seats retained, no logged exceptions, zero pending timers after cleanup.
+121 input progression and ten attack rejections require classification.
+Run `cd ../scratch/join-lab && CASES=4 taskset -c 3 node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose natural.test.js`. P1 totals rollback.
+Partial transfers captured before verified deaths or attacks overwrote
+newer reliable totals. Preserve only confirmed counters for this player
+from the same host, migration epoch and round. In the 04:55 lab,
+`stale-count.test.js` two red at 120 ms, now two green. Reproduced
+one attack and 14 rows reverting to zero and one death reverting to zero.
+124 passed with `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/ffa-match-totals.test.js tests/unit/{ffa-resync*,ffa-download-join,online-session-*recovery*}.test.js`, typecheck green and scoped lint
+unchanged. Next reproduce and repair peer garbage-settle parity.

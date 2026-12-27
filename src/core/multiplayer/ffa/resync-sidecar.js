@@ -959,6 +959,27 @@ export function preflightFfaResyncApply(game, state) {
     return { accepted: true };
 }
 
+// Reliable KO and attack notices can overtake the last chunk of their
+// baseline. Only retain counters actually received from this authority,
+// never speculative local state or totals carried over from another match.
+const confirmedTotals = new WeakMap();
+
+function readConfirmedTotals(game, player, capture) {
+    const record = confirmedTotals.get(player);
+    if (!record || record.host !== game.network?.hostSteamId
+        || record.round !== capture.roundGeneration || record.epoch !== capture.migrationEpoch) return {};
+    return record.totals;
+}
+
+export function rememberConfirmedTotals(game, player, totals) {
+    confirmedTotals.set(player, {
+        host: game.network.hostSteamId,
+        round: game.roundGeneration,
+        epoch: game.migrationEpoch,
+        totals: { ...readConfirmedTotals(game, player, game), ...totals },
+    });
+}
+
 /**
  * Apply a previously validated sidecar. The packed snapshot remains responsible
  * for roster identity, phase, winner, and render fallback; this function owns
@@ -1009,9 +1030,10 @@ export function applyFfaResyncSidecar(game, validated, options = {}) {
 
         const { wrapper } = staged.playerState;
         staged.player.frags = wrapper.frags;
-        staged.player.deaths = wrapper.deaths ?? 0;
-        staged.player.attacksSent = wrapper.attacksSent ?? 0;
-        staged.player.attackLinesSent = wrapper.attackLinesSent ?? 0;
+        const confirmed = readConfirmedTotals(game, staged.player, validated.capture);
+        staged.player.deaths = Math.max(wrapper.deaths ?? 0, confirmed.deaths ?? 0);
+        staged.player.attacksSent = Math.max(wrapper.attacksSent ?? 0, confirmed.attacksSent ?? 0);
+        staged.player.attackLinesSent = Math.max(wrapper.attackLinesSent ?? 0, confirmed.attackLinesSent ?? 0);
         staged.player.isAlive = wrapper.isAlive;
         staged.player.awaitingSpawn = wrapper.awaitingSpawn;
         staged.player.lastInputSeq = wrapper.lastInputSeq;
