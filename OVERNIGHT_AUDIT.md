@@ -2052,3 +2052,19 @@ Survival stays 179.75/119.75 s and one star with either delay.
 `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/odyssey-gameplay-objectives.test.js tests/unit/odyssey-level-session-lifecycle.test.js tests/unit/odyssey-deferred-finish.test.js tests/unit/odyssey-retry-cancellation.test.js` 83 passed, `taskset -c 2,3 npx vitest run --maxWorkers=2 tests/unit/odyssey-{gameplay*,level-session*,deferred-finish*,retry*,outcome*,goal*,victory*,bot*,modifier*,cascade*,charm*,objective*,fixed*,tide*,pause*,level-end*}.test.js` 405 passed, no new
 scoped lint issues. Next fix a separate Finish immediately followed
 by Stop losing the entire win, then a late-garbage overhang case.
+
+**06:43** Verified `0d7b0c1`. P1. Exiting at Finish retired the
+same attempt twice. The result screen correctly went away, but the
+save was also cancelled after the lap flag fell. In
+`taskset -c 0 node ../scratch/campaign-review/stop-win.mjs "$PWD"`, waits of 0–3 microtasks
+lost the win, waits of 4–6 saved once. A later exit also let the
+closed screen set the next map marker. Keep the pending result with
+its attempt until exactly one of completion or stop claims it,
+reserve it before notifying listeners, and check ownership again
+after the receipt. The probe now saves once at all seven delays.
+Five red regressions now green, including synchronous lap-end exit
+and no-lap results. Unranked runs still write nothing.
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/odyssey-gameplay-objectives.test.js tests/unit/odyssey-level-session-lifecycle.test.js tests/unit/odyssey-deferred-finish.test.js tests/unit/odyssey-retry-cancellation.test.js` 89 passed,
+`taskset -c 2,3 npx vitest run --maxWorkers=2 tests/unit/odyssey-{gameplay*,level-session*,deferred-finish*,retry*,outcome*,goal*,victory*,bot*,modifier*,cascade*,charm*,objective*,fixed*,tide*,pause*,level-end*}.test.js` 411 passed, both cascade and clock probes above
+green, scoped eslint unchanged. Next verify the new six-player
+overhang repro and preserve clear descents.

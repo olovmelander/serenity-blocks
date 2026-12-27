@@ -2478,11 +2478,12 @@ export class OdysseyMode extends BaseGameMode {
         session.gameState.victoryLapActive = false;
         this._hideGoalCompleteOverlay();
         this._removeVictoryLapInputs();
+        // Claim the win before a lap-end listener can leave the mode.
+        this.completeLevel({});
         eventBus.emit(EVENTS.ODYSSEY_VICTORY_LAP_END, {
             levelId: session.levelId,
             metrics: session.hybridEngine.getMetrics(),
         });
-        this.completeLevel({});
     }
 
     /**

@@ -957,6 +957,59 @@ describe('An orb\'s ending', () => {
             expect(mode.odysseyState.getLevelCompletion(id).stars).toBe(1);
         });
 
+        it.each([0, 2, 4])('saves Finish exactly once when leaving %i microtasks later', async (delay) => {
+            const { mode } = reachGoalWithSaves();
+            const save = vi.spyOn(mode.odysseyState, 'completeLevel');
+            mode._finishVictoryLap();
+            const finishing = mode.completeLevel.mock.results[0].value;
+            if (delay) {
+                // Step across the physics drain, including the first yield after the local save.
+                await Array.from({ length: delay - 1 }).reduce((tick) => tick.then(() => {}), Promise.resolve());
+            }
+            await Promise.all([mode.onStop(), mode.onStop(), finishing]);
+            expect(save).toHaveBeenCalledOnce();
+            expect(mode.odysseyState.isLevelUnlocked(33)).toBe(true);
+            expect(mode._syncSteamStats).toHaveBeenCalledOnce();
+            expect(mode._showLevelResults).not.toHaveBeenCalled();
+            expect(mode._orbJustCleared).toBeFalsy();
+        });
+
+        it('keeps Finish if a lap-end listener leaves the mode immediately', async () => {
+            const { mode } = reachGoalWithSaves();
+            const stop = vi.fn(() => mode.onStop());
+            const off = eventBus.on(EVENTS.ODYSSEY_VICTORY_LAP_END, stop);
+            try {
+                mode._finishVictoryLap();
+                await stop.mock.results[0].value;
+                expect(mode.odysseyState.isLevelCompleted(32)).toBe(true);
+                expect(mode._syncSteamStats).toHaveBeenCalledOnce();
+                expect(mode._showLevelResults).not.toHaveBeenCalled();
+            } finally {
+                off();
+            }
+        });
+
+        it('keeps the result of a no-lap win when leaving before the drain finishes', async () => {
+            const { mode } = createMode(getLevelById(1), { persistResults: true });
+            mode.isActive = true;
+            const finishing = mode.completeLevel({ score: 3210 });
+            await mode.onStop();
+            await finishing;
+            expect(mode.odysseyState.isLevelCompleted(1)).toBe(true);
+            expect(mode._syncSteamStats.mock.calls[0][0].score).toBe(3210);
+            expect(mode._showLevelResults).not.toHaveBeenCalled();
+        });
+
+        it('keeps an unranked Finish unranked through an immediate exit', async () => {
+            const { mode } = reachGoalWithSaves({ fixed: true });
+            const save = vi.spyOn(mode.odysseyState, 'completeLevel');
+            mode._finishVictoryLap();
+            await mode.onStop();
+            await mode.completeLevel.mock.results[0].value;
+            expect(save).not.toHaveBeenCalled();
+            expect(mode._syncSteamStats).not.toHaveBeenCalled();
+        });
+
         it('saves one clear when Finish already ended the orb', async () => {
             const harness = reachGoalWithSaves();
             const { mode } = harness;
