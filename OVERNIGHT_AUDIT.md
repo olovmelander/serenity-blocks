@@ -898,3 +898,17 @@ rule to saved layouts too. UI capture still swaps both assignments.
 Rerun 0/788. `npx vitest run tests/unit/settings-keybindings-sanitization.test.js tests/unit/keyboard-bindings-hold-up.test.js tests/unit/gamepad-hold-up.test.js --maxWorkers=2` 2 red → 27 passed including
 chained conflicts and round trip. Same combined run as 03:15 passed
 546 tests, scoped lint unchanged. Next first-frame DAS under stalls.
+
+**03:21** Verified `f6fc59e`. P1 false repeat after stalled frames.
+Live legacy keyboard and pad handlers started a hold then charged it
+for the whole simulation advance, even time before the edge. At 100ms
+DAS and 20ms repeat a 6ms press drew 11 extra calls on a 300ms update.
+Bound the first step to each edge's age. Other holds still catch up,
+and later advances, instant settings and fixed ticks keep their clocks.
+`taskset -c 0,1 npx vitest run tests/unit/keyboard-bindings-hold-up.test.js tests/unit/das-engine.test.js --maxWorkers=2 tests/unit/gamepad-held-direction-run-boundary.test.js` 3 red on old code. `taskset -c 0,1 npx vitest run tests/unit/keyboard- tests/unit/gamepad- tests/unit/das- tests/unit/input- tests/unit/online-fixed- tests/unit/ffa-fixed- tests/unit/local-fixed- tests/unit/instant- tests/unit/soft-drop- tests/unit/player-input- tests/unit/single-player- tests/unit/controls- tests/unit/game-loop- tests/unit/local-multiplayer- --maxWorkers=2`
+398 green with press/repress, two seats, soft drop and pad polls.
+No scoped lint delta. Two local Chromium clients under the earlier
+Xvfb functional setup, synthetic DOM tap after 240ms busy time in
+the live online loop. `cd ../scratch/browser-pair && STALL=1 ./run.sh 5174 stall4`
+8.8ms tap x4→3→0 versus `cd ../scratch/browser-pair && STALL=1 ./run.sh 5173 dasfixed` 7.6ms x4→3→3,
+same delta 300ms, no page errors. Next replay input isolation.

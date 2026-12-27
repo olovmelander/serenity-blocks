@@ -116,6 +116,23 @@ describe('a pad direction across the end of a run', () => {
         expect(actions[action]).not.toHaveBeenCalled();
     });
 
+    it('never applies pre-poll stall time to a newly discovered press', () => {
+        const { controller, hold, actions } = harness();
+        controller.dasDelay = 80;
+        controller.softDropInterval = 30;
+        controller.advanceGameplayInput(1000);
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(1294);
+        hold(DPAD_LEFT, DPAD_DOWN);
+        clock.mockReturnValue(1300);
+        controller.advanceGameplayInput(1300);
+        expect(actions.move).toHaveBeenCalledTimes(1);
+        expect(actions.softDrop).toHaveBeenCalledTimes(1);
+        controller.advanceGameplayInput(1324);
+        expect(actions.softDrop).toHaveBeenCalledTimes(2);
+        controller.advanceGameplayInput(1374);
+        expect(actions.move).toHaveBeenCalledTimes(2);
+    });
+
     it('stops repeating as soon as the results sheet is up, even while still held', () => {
         const pad = harness();
         pad.hold(DPAD_LEFT);

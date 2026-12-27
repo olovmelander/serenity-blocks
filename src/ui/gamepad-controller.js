@@ -20,6 +20,7 @@ import {
 } from './sheet-input.js';
 import { getTopLayerElement, goBackFromTopLayer } from './components/mp-sheet.js';
 import { COLS, ROWS } from '../core/constants.js';
+import { beginHold, holdDelta } from './hold-timing.js';
 import { advanceDas, advanceSoftDrop } from '../core/das.js';
 import { clearPlayerInput, enqueueInputEdge } from '../core/player-input-state.js';
 import { createOdysseyShowcasePadControls } from './odyssey/odyssey-showcase-input.js';
@@ -2395,7 +2396,7 @@ export class GamepadController {
             } else if (actions.requestMove || actions.move) {
                 (actions.requestMove || actions.move)(-1);
                 performanceMonitor.recordInputAction();
-                this.startDas(slot, 'left', () => (actions.requestMove || actions.move)?.(-1));
+                this.startDas(slot, 'left', () => (actions.requestMove || actions.move)?.(-1), performance.now());
             }
         } else if (!leftPressed && prevLeft) {
             // Release
@@ -2416,7 +2417,7 @@ export class GamepadController {
             } else if (actions.requestMove || actions.move) {
                 (actions.requestMove || actions.move)(1);
                 performanceMonitor.recordInputAction();
-                this.startDas(slot, 'right', () => (actions.requestMove || actions.move)?.(1));
+                this.startDas(slot, 'right', () => (actions.requestMove || actions.move)?.(1), performance.now());
             }
         } else if (!rightPressed && prevRight) {
             // Release
@@ -2443,7 +2444,7 @@ export class GamepadController {
             } else if (actions.requestSoftDrop || actions.softDrop) {
                 (actions.requestSoftDrop || actions.softDrop)();
                 performanceMonitor.recordInputAction();
-                this.startDas(slot, 'down', () => (actions.requestSoftDrop || actions.softDrop)?.());
+                this.startDas(slot, 'down', () => (actions.requestSoftDrop || actions.softDrop)?.(), performance.now());
             }
         } else if (!downPressed && prevDown) {
             if (fixedTickClaimed || this.fixedTickHeldActions[slot].has('down')) {
@@ -2572,13 +2573,9 @@ export class GamepadController {
     /**
      * Start DAS (Delayed Auto Shift) for continuous movement
      */
-    startDas(slot, direction, action) {
+    startDas(slot, direction, action, pressedAt = null) {
         this.dasActions[slot][direction] = action;
-        const state = this.dasState[slot][direction];
-        state.active = true;
-        state.delayAccumulator = 0;
-        state.intervalAccumulator = 0;
-        state.isRepeating = false;
+        beginHold(this.dasState[slot][direction], pressedAt);
     }
 
     /**
@@ -2598,7 +2595,7 @@ export class GamepadController {
 
             // For downward movement map to continuous softDrop, custom interval or 50ms default
             if (dir === 'down') {
-                advanceSoftDrop(state, delta, {
+                advanceSoftDrop(state, holdDelta(state, delta), {
                     softDropInterval: this.softDropInterval,
                     instantLimit: INSTANT_SOFT_DROP_REPEAT_LIMIT,
                 }, action);
@@ -2606,7 +2603,7 @@ export class GamepadController {
             }
 
             // For left/right movement
-            advanceDas(state, delta, {
+            advanceDas(state, holdDelta(state, delta), {
                 dasDelay: this.dasDelay,
                 dasInterval: this.dasInterval,
                 instantLimit: INSTANT_DAS_REPEAT_LIMIT,

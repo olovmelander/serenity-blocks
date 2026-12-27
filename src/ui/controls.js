@@ -16,6 +16,7 @@
  */
 
 import { COLS, ROWS } from '../core/constants.js';
+import { beginHold, holdDelta } from './hold-timing.js';
 import { advanceDas, advanceSoftDrop } from '../core/das.js';
 import {
     clearPlayerInput,
@@ -421,7 +422,7 @@ export class InputController {
     }
 
     processDasDirection(state, dasDelay, dasInterval, delta, actionCallback) {
-        advanceDas(state, delta, {
+        advanceDas(state, holdDelta(state, delta), {
             dasDelay,
             dasInterval,
             instantLimit: INSTANT_DAS_REPEAT_LIMIT,
@@ -429,7 +430,7 @@ export class InputController {
     }
 
     processSoftDrop(state, dropInterval, delta, actionCallback) {
-        advanceSoftDrop(state, delta, {
+        advanceSoftDrop(state, holdDelta(state, delta), {
             softDropInterval: dropInterval,
             instantLimit: INSTANT_SOFT_DROP_REPEAT_LIMIT,
         }, actionCallback);
@@ -540,28 +541,21 @@ function handlePlayer2Action(action, gameActions, inputController) {
     case 'moveLeft':
         if (requestMoveP2 || moveP2) {
             (requestMoveP2 || moveP2)(-1);
-            inputController.dasState.p2_moveLeft.active = true;
-            inputController.dasState.p2_moveLeft.delayAccumulator = 0;
-            inputController.dasState.p2_moveLeft.intervalAccumulator = 0;
-            inputController.dasState.p2_moveLeft.isRepeating = false;
+            beginHold(inputController.dasState.p2_moveLeft);
         }
         break;
 
     case 'moveRight':
         if (requestMoveP2 || moveP2) {
             (requestMoveP2 || moveP2)(1);
-            inputController.dasState.p2_moveRight.active = true;
-            inputController.dasState.p2_moveRight.delayAccumulator = 0;
-            inputController.dasState.p2_moveRight.intervalAccumulator = 0;
-            inputController.dasState.p2_moveRight.isRepeating = false;
+            beginHold(inputController.dasState.p2_moveRight);
         }
         break;
 
     case 'softDrop':
         if (requestSoftDropP2 || softDropP2) {
             (requestSoftDropP2 || softDropP2)();
-            inputController.dasState.p2_softDrop.active = true;
-            inputController.dasState.p2_softDrop.intervalAccumulator = 0;
+            beginHold(inputController.dasState.p2_softDrop);
         }
         break;
 
@@ -793,10 +787,7 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
                 if (requestMove || move) {
                     (requestMove || move)(-1);
                     performanceMonitor.recordInputAction();
-                    inputController.dasState.moveLeft.active = true;
-                    inputController.dasState.moveLeft.delayAccumulator = 0;
-                    inputController.dasState.moveLeft.intervalAccumulator = 0;
-                    inputController.dasState.moveLeft.isRepeating = false;
+                    beginHold(inputController.dasState.moveLeft);
                 }
                 break;
 
@@ -804,10 +795,7 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
                 if (requestMove || move) {
                     (requestMove || move)(1);
                     performanceMonitor.recordInputAction();
-                    inputController.dasState.moveRight.active = true;
-                    inputController.dasState.moveRight.delayAccumulator = 0;
-                    inputController.dasState.moveRight.intervalAccumulator = 0;
-                    inputController.dasState.moveRight.isRepeating = false;
+                    beginHold(inputController.dasState.moveRight);
                 }
                 break;
 
@@ -815,8 +803,7 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
                 if (requestSoftDrop || softDrop) {
                     (requestSoftDrop || softDrop)();
                     performanceMonitor.recordInputAction();
-                    inputController.dasState.softDrop.active = true;
-                    inputController.dasState.softDrop.intervalAccumulator = 0;
+                    beginHold(inputController.dasState.softDrop);
                 }
                 break;
 
