@@ -348,6 +348,9 @@ export class DemoPlayer {
             this.currentInputIndex = checkpoint.inputIndex || 0;
             this.gravityIndex = checkpoint.gravityIndex || 0;
             this.lastSimulatedTime = this._checkpointTime(checkpoint);
+            // A live checkpoint's lastTime includes the time spent in menus.
+            // The replay loop feeds updateGame absolute simulation timestamps.
+            this.gameState.lastTime = this.lastSimulatedTime;
         } else {
             this._resetState();
         }
@@ -779,6 +782,7 @@ export class DemoPlayer {
 
         const existingIndex = this.checkpoints.findIndex((entry) => (
             entry.f === checkpoint.f && entry.inputIndex === checkpoint.inputIndex
+            && (!entry.state?.isGameOver || checkpoint.state.isGameOver)
             && (entry.gravityIndex || 0) === (checkpoint.gravityIndex || 0)
         ));
         if (existingIndex >= 0) {
@@ -790,16 +794,25 @@ export class DemoPlayer {
     }
 
     _findCheckpoint(targetMs) {
-        const targetFrame = Math.floor(targetMs / this.tickMs);
         let best = null;
-
+        let bestTime = -Infinity;
+        let bestEvents = -1;
         for (const checkpoint of this.checkpoints) {
-            if (!checkpoint?.state || checkpoint.f > targetFrame) continue;
-            if (!best || checkpoint.f > best.f || (
-                checkpoint.f === best.f
-                && (checkpoint.inputIndex || 0) > (best.inputIndex || 0)
-            )) {
+            if (!checkpoint?.state) continue;
+            const time = this._checkpointTime(checkpoint);
+            // A 60 Hz bin can straddle the target. Only the final timestamp
+            // may be rounded down to the advertised whole-millisecond duration.
+            const roundedEnd = checkpoint.state.isGameOver
+                && targetMs === this.getDuration() && Math.round(time) === targetMs
+                && checkpoint.inputIndex === this.demo.inputs.length
+                && (!this.demo.sim?.motion || checkpoint.gravityIndex === this.demo.sim.motion.gravity.length);
+            if (time < 0 || (time > targetMs && !roundedEnd)) continue;
+            const events = (checkpoint.inputIndex || 0) + (checkpoint.gravityIndex || 0);
+            if (time > bestTime || (time === bestTime && (events > bestEvents
+                || (events === bestEvents && checkpoint.state.isGameOver)))) {
                 best = checkpoint;
+                bestTime = time;
+                bestEvents = events;
             }
         }
 

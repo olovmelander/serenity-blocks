@@ -2900,3 +2900,16 @@ passed, existing lint 3 errors and 1 warning unchanged.
   `(taskset -c 4 node ../scratch/final-replays/size.mjs 2750 1 17,8088 60,144,240 && cd ../scratch/v33 && taskset -c 4 node ../final-replays/size.mjs 2750 1 17,8088 60,144,240)` six long games 6,145,151 → 8,834,607
   JSON characters (+43.8%). Next reduce recording overhead losslessly
   and correct seek checkpoint rounding.
+
+**08:55** Verified `5cd6312`. Repeated all 88 recordings and 656
+playbacks with cursor validation, zero differences. P2 checkpoint selection.
+Frame flooring skipped an exact second or restored a future snapshot,
+and wall time from menus cost a gravity update on restore. Compare actual
+sim time, allow rounding only at the fully consumed terminal, retain that
+ending when caching the same frame and rebase lastTime to simulation time.
+`taskset -c 0 npx --no-install vitest run --maxWorkers=1 tests/unit/demo-replay-clock.test.js` reproduced both errors, terminal replacement and
+the missed row. Assert elapsed ms to nine decimal places for accumulated
+60 Hz steps. `taskset -c 0,1 npx --no-install vitest run --maxWorkers=2 tests/unit/{*replay*,*demo*,single-player-*,game-loop*,physics-*,golden-rule-fixtures}.test.js src/core/__tests__/replay-proof.test.js` 307 passed. Scoped lint no delta.
+`(taskset -c 4 node ../scratch/final-replays/seek-boundary.mjs && taskset -c 4 node ../scratch/final-replays/seek-compare.mjs 120 1,9,20,40,50,80,100 17,8088 30,60,144,240,400)` 70/70 correct end seeks. `((cd ../scratch/baseline && MAKE_FIXTURE=1 taskset -c 4 node ../final-replays/seek-legacy.mjs 120 1,9,20,40,50,80,100 17,8088 30,60,144,240,400) && taskset -c 4 node ../scratch/final-replays/seek-legacy.mjs 120 1,9,20,40,50,80,100 17,8088 30,60,144,240,400)`
+loads 70 old JSON files made by the starting SHA. Terminal chosen
+49 → 70, exact scores 52 → 70, boards 69 → 70. Next compact common falls.

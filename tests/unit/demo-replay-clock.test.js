@@ -583,6 +583,75 @@ describe('Demo replay clock', () => {
         expect(player.demo.checkpoints[0].f).toBe(60);
     });
 
+    it.each([
+        [1000, 1000, 1000, true],
+        [1007.5, 1008, 1002, false],
+        [1000.4, 1000, 1000, true],
+        [1000.6, 1000, 1000, false],
+        [1000.4, 1001, 1000, false],
+    ])('compares ending %s and duration %s at %s', async (terminalTime, duration, target, ended) => {
+        const state = new GameState();
+        state.isGameOver = true;
+        state.simTimeMs = terminalTime;
+        state.simFrame = 60;
+        state.score = 45;
+        const player = new DemoPlayer({});
+        expect(player.loadDemo(makeDemo({
+            sim: { tickMs: DEMO_TICK_MS, durationFrames: 60 },
+            metadata: { duration },
+            checkpoints: [{
+                f: 60, t: 1000, inputIndex: 0, state: captureGameStateSnapshot(state),
+            }],
+        }))).toBe(true);
+        player.gameState = new GameState();
+        player.callbacks = {};
+        player.isPlaying = true;
+        player.isPaused = true;
+        await player.seek(target);
+        expect(player.gameState.isGameOver).toBe(ended);
+        expect(player.gameState.score).toBe(ended ? 45 : 0);
+        expect(player.gameState.simTimeMs).toBeCloseTo(ended ? terminalTime : target, 9);
+    });
+
+    it('resumes a legacy checkpoint on replay time even after the original menu sat idle', async () => {
+        const state = new GameState();
+        state.randomGenerator = seededRandom(17);
+        fillBag(state.nextPieces, state.randomGenerator);
+        spawnPiece(state);
+        state.simTimeMs = 1000;
+        state.simFrame = 60;
+        state.lastTime = 23000;
+        state.dropInterval = 100;
+        state.dropCounter = 95;
+        const player = new DemoPlayer({});
+        player.loadDemo(makeDemo({
+            checkpoints: [{
+                f: 60, t: 1000, inputIndex: 0, state: captureGameStateSnapshot(state),
+            }],
+        }));
+        player.gameState = new GameState();
+        player.callbacks = {};
+        player.isPlaying = true;
+        player.isPaused = true;
+        await player.seek(1010);
+        expect(player.gameState.currentPiece.y).toBe(state.currentPiece.y + 1);
+        expect(player.gameState.dropCounter).toBe(5);
+    });
+
+    it('keeps a recorded ending over a runtime checkpoint in the same frame', () => {
+        const player = new DemoPlayer({});
+        player.loadDemo(makeDemo());
+        const terminal = {
+            f: 300, t: 5000, inputIndex: 0, state: { simTimeMs: 5000, isGameOver: true },
+        };
+        player.checkpoints = [terminal];
+        player._upsertCheckpoint({
+            f: 300, t: 4998, inputIndex: 0, state: { simTimeMs: 4998 }, runtime: true,
+        });
+        expect(player._findCheckpoint(5000)).toBe(terminal);
+        expect(player._findCheckpoint(4998)).not.toBe(terminal);
+    });
+
     it('keeps exact checkpoint simulation time instead of rounding it back to frame time', () => {
         const state = new GameState();
         state.randomGenerator = seededRandom(61);
