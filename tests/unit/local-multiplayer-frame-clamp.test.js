@@ -92,6 +92,21 @@ describe('Local Multiplayer legacy loop frame clamp', () => {
         expect(player.dropCounter).toBe(16);
     });
 
+    it('excludes a menu pause from bot reaction time, including a pause without any frames', () => {
+        const mode = startLoop([fallingPlayer()]);
+        frame(1016);
+        mode.multiplayerState.isPaused = true;
+        frame(5016);
+        // BaseGameMode.onResume rebases the simulation clock.
+        mode.multiplayerState.lastTime = 11016;
+        mode.multiplayerState.isPaused = false;
+        frame(11032);
+        mode.multiplayerState.lastTime = 12032;
+        frame(12048);
+        expect(mode.botManager.update.mock.calls).toEqual([[16, 1016], [16, 1032], [16, 1048]]);
+        expect(window.gamepadController.advanceGameplayInput).toHaveBeenLastCalledWith(12048);
+    });
+
     it('expires wall-clock timers on the real elapsed time', () => {
         const stopped = fallingPlayer({ hitStopRemaining: 70 });
         // A hidden cell whose blind clock stands 100 ms into a 160 ms blind tick.

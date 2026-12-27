@@ -1589,3 +1589,13 @@ one row in the result delay. `taskset -c 0 npx vitest run --maxWorkers=1 tests/u
 green. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{local-*,multiplayer-*,versus-*,infinity-*,fixed-*,match-level-rule,main-*,*mode-pause*,repository-review-fixes}.test.js` 602 passed twice. Scoped ESLint 51 errors
 to 43, 36 warnings to 35, no new issue. Next bot timing across pause
 and held keys after a knockout.
+
+**05:17** Verified `901c155`. P1 bot pause. The legacy controller
+received the rAF timestamp even when the menu paused its scheduler.
+Use the elapsed active deltas for its deadlines. Preserve ordinary raw
+stall handling and real gamepad timestamps. `node ../scratch/bot-review/pause.mjs`
+with seed 17, difficulty 2, 60 Hz and a 10 s pause at 100 ms in both
+standard and Last Standing. The first move shifted from frame 7 to 43
+(116.7 to 716.7 active ms), identical to both no-pause controls. One
+new red in `taskset -c 1 npx vitest run --maxWorkers=1 tests/unit/local-multiplayer-frame-clamp.test.js`. `taskset -c 0,1 npx vitest run --maxWorkers=2 tests/unit/{local-*,multiplayer-*,versus-*,infinity-*,fixed-*,match-level-rule,main-*,*mode-pause*,repository-review-fixes}.test.js tests/unit/*bot*.test.js src/core/ai/{gravity-bot,bot-ai}.test.js`
+683 passed after, scoped lint unchanged. Next held-key respawn.

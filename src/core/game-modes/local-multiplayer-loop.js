@@ -505,6 +505,9 @@ function startFixedLoop(mode) {
 /** @param {LocalMultiplayerModeLike} mode */
 function startLegacyLoop(mode) {
     const generation = mode._gameLoopGeneration;
+    // Bot reaction deadlines use the same elapsed play as their input
+    // scheduler. Resume rebases lastTime, excluding even a backgrounded tab.
+    let botTime = mode.multiplayerState.lastTime;
     let frameCount = 0;
     const loop = (currentTime) => {
         if (generation !== mode._gameLoopGeneration) return;
@@ -528,7 +531,9 @@ function startLegacyLoop(mode) {
         const globalWindow = /** @type {any} */ (window);
         globalWindow.inputController?.updateDAS(steppedDelta);
         globalWindow.gamepadController?.advanceGameplayInput(currentTime);
-        mode.botManager?.update(delta, currentTime);
+        const botDelta = Math.max(0, delta);
+        botTime += botDelta;
+        mode.botManager?.update(botDelta, botTime);
         frameCount += 1;
 
         for (let playerIndex = 0; playerIndex < mode.multiplayerState.numPlayers; playerIndex += 1) {
