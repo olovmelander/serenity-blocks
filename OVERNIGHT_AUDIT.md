@@ -1078,3 +1078,18 @@ All five host tile RGBA digests identical by viewport. CSS and canvas
 dimensions agreed, one bounds read → zero each. Warm menu theme paused,
 Xvfb Chromium SwiftShader, no console errors. Investigate why the fourth
 sample still has 4px cells on both builds, then profile particle allocation.
+
+**03:49** Verified `4ec6901`. Repeated `layout.sh` with 960×540
+samples settled on 16px blocks and correct HUD key, no persistent 4px
+sizing. The earlier discrepancy followed a screenshot. Cause unconfirmed.
+P2 tile effects allocated survivor lists and CSS strings every tick. Keep
+ordered arrays in place, lazily cache 8-bit fill colors for up to 32 tones.
+First globalAlpha experiment matched mathematical fades but changed 598
+of 120,000 sampled pixels (max premultiplied delta 2.20/255), discarded.
+`bash ../scratch/frame-review/raster.sh` final matched **120/120**
+Chromium 2D frame pixel digests vs aa22412. `node ../scratch/frame-review/mote-bytes.mjs`
+matched 232,509 fills, 565,737 commands, digest 1776177854 and zero
+retained particles at 60/120/240/400 Hz. 03:43 probe all 24 draw counts
+matched, non-FX digests identical, FX commands now encode colors as hex.
+03:44 tests initially confirmed replaced lists, then 141 passed, scoped
+lint unchanged. Next paired A/B/B/A and tracked repeatable benchmark.

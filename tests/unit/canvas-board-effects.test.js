@@ -8,6 +8,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { CanvasBoardEffects } from '../../src/ui/effects/canvas-board-effects.js';
+import { particlePool } from '../../src/utils/object-pool.js';
 import { TONE } from '../../src/rendering/phaser/fx/fx-kit.js';
 
 const EMOJI = /\p{Extended_Pictographic}/u;
@@ -120,6 +121,38 @@ afterEach(() => {
 });
 
 describe('opponent tile: a clear is light', () => {
+    it('updates in place, preserving draw order, exact fades and ownership on expiry and removal', () => {
+        const before = particlePool.getActiveCount();
+        const fx = makeFx();
+        const { particles, lights, ctx } = fx;
+        const draws = [];
+        ctx.fill.mockImplementation(() => draws.push(ctx.fillStyle));
+        fx._light('bloom', { fade: 0.01 });
+        fx._light('ring', { delay: 0.1 });
+        fx._light('rise', { fade: 0.2 });
+        fx._mote(20, 10, 0, 0, 0, 0xffffff, 0.01);
+        fx._mote(30, 10, 0, 0, 0, 0x123456, 1);
+        fx._mote(-30, 10, 0, 0, 0, 0xffffff, 1);
+        fx._mote(40, 10, 0, 0, 0, 0xff1234, 0.5);
+        try {
+            run(fx, 50, 50);
+            expect(fx.lights).toBe(lights);
+            expect(lights.map((l) => l.kind)).toEqual(['ring', 'rise']);
+            expect(fx.particles).toBe(particles);
+            expect(particles.map((p) => p.x)).toEqual([30, 40]);
+            expect(particlePool.getActiveCount()).toBe(before + 2);
+            expect(draws).toEqual(['#123456da', '#ff1234cf']);
+            expect(particles[0].alpha).toBe(0.95);
+            expect(particles[1].alpha).toBe(0.9);
+            run(fx, 500, 50);
+            expect(particles.map((p) => p.x)).toEqual([30]);
+            expect(lights).toHaveLength(0);
+        } finally {
+            fx.destroy();
+        }
+        expect(particlePool.getActiveCount()).toBe(before);
+    });
+
     it('lights a run of rows as one slab with a blade, added, never a flat fill', () => {
         const fx = makeFx();
         fx.triggerLineClearFlash([20, 21, 22, 23], 4);

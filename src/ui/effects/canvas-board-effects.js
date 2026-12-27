@@ -45,6 +45,21 @@ const reducedMotion = () => {
 const rgbOf = (int) => ({ r: (int >> 16) & 255, g: (int >> 8) & 255, b: int & 255 });
 const rgba = ({ r, g, b }, a) => `rgba(${r}, ${g}, ${b}, ${clamp(a, 0, 1)})`;
 
+// The overlay uses 8-bit sRGB. Keep alpha in the fill color so additive
+// blending rounds exactly as before, even for partially covered edge pixels.
+const moteFades = new Map();
+function moteFill(color, alpha) {
+    let shades = moteFades.get(color);
+    if (!shades) {
+        if (moteFades.size >= 32) moteFades.clear();
+        shades = new Array(256);
+        moteFades.set(color, shades);
+    }
+    const byte = Math.round(alpha * 255);
+    shades[byte] ??= color + byte.toString(16).padStart(2, '0');
+    return shades[byte];
+}
+
 function parseColorInt(color, fallback = TONE.CREAM) {
     if (typeof color === 'number' && Number.isFinite(color)) return color;
     const hex = /^#?([a-f\d]{6})$/i.exec(String(color || '').trim());
@@ -270,28 +285,30 @@ export class CanvasBoardEffects {
 
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
+        // Compact in place so long effects preserve draw order without allocating
+        // two temporary lists for every tile and frame.
         if (this.lights.length > 0) {
-            const remaining = [];
+            let count = 0;
             for (let i = 0; i < this.lights.length; i += 1) {
                 const l = this.lights[i];
                 if (l.delay > 0) {
                     l.delay -= dtSeconds;
-                    remaining.push(l);
+                    this.lights[count++] = l;
                     active = true;
                     continue;
                 }
                 l.elapsed += dtSeconds;
                 if (l.elapsed >= l.hold + l.fade) continue;
                 this._drawLight(ctx, l);
-                remaining.push(l);
+                this.lights[count++] = l;
                 active = true;
             }
-            this.lights = remaining;
+            this.lights.length = count;
         }
 
         // Embers and sparks: soft motes of light, never confetti.
         if (this.particles.length > 0) {
-            const remaining = [];
+            let count = 0;
             for (let i = 0; i < this.particles.length; i += 1) {
                 const particle = this.particles[i];
                 particle.life -= dtSeconds;
@@ -308,13 +325,13 @@ export class CanvasBoardEffects {
                     continue;
                 }
                 ctx.beginPath();
-                ctx.fillStyle = rgba(particle.colorRGB, particle.alpha * 0.9);
+                ctx.fillStyle = moteFill(particle.color, particle.alpha * 0.9);
                 ctx.arc(particle.x, particle.y, particle.size, 0, TWO_PI);
                 ctx.fill();
-                remaining.push(particle);
+                this.particles[count++] = particle;
                 active = true;
             }
-            this.particles = remaining;
+            this.particles.length = count;
         }
         ctx.restore();
 
@@ -608,7 +625,8 @@ export class CanvasBoardEffects {
         particle.maxLife = life;
         particle.size = size;
         particle.alpha = 1;
-        particle.colorRGB = rgbOf(toneInt);
+        // Only opacity varies during flight. Avoid formatting a new CSS color each tick.
+        particle.color = toneCss(toneInt);
         this.particles.push(particle);
         this.ensureLoop();
     }
