@@ -74,6 +74,7 @@ const inboundDownloads = new WeakMap();
  * @property {number} cursor
  * @property {ReturnType<typeof setInterval>|null} timer
  * @property {number|null} awaitingFinalSince
+ * @property {boolean} slowHandshake
  * @property {Record<string, any>|null} inputBarrier
  */
 
@@ -327,7 +328,7 @@ export function mergeResyncChunks(chunks) {
  * peer so repeated divergence reports cannot fan out into parallel snapshots.
  * @param {ResyncContext} context
  * @param {string} steamId
- * @param {{inputBarrier?: Record<string, any>|null}} [options]
+ * @param {{inputBarrier?: Record<string, any>|null, handshakeMs?: number}} [options]
  */
 export function startResyncTransfer(context, steamId, options = {}) {
     const { state: owner } = context;
@@ -361,6 +362,9 @@ export function startResyncTransfer(context, steamId, options = {}) {
         cursor: 0,
         timer: null,
         awaitingFinalSince: null,
+        // Leave 50% headroom for jitter on the PREPARE/READY round trip.
+        slowHandshake: inputBarrier != null && owner.resyncMaxRetries >= 3
+            && (options.handshakeMs ?? 0) * 1.5 >= owner.resyncTimeoutMs,
         inputBarrier,
     };
 
@@ -452,11 +456,12 @@ export function tickResyncTransfer(context, transfer) {
     transfer.inFlight.forEach((chunkIndex) => {
         const lastSent = transfer.lastSentAt.get(chunkIndex) || 0;
         const retryCount = transfer.retries.get(chunkIndex) || 0;
-        // A live player cannot resume until all windows reach them. On a
-        // slow reliable link the ACK can take longer than five 300ms sends.
-        // Keep the first retry prompt, then wait up to three intervals per
-        // attempt. Five sends still expire in 3.6s if the peer disappears.
-        const intervals = transfer.inputBarrier ? Math.min(3, Math.max(1, retryCount)) : 1;
+        // A reliable channel already retries lost packets. If the handshake
+        // used most of one interval, allow two before resending every chunk.
+        // Shift one interval from the third wait to the first, so five
+        // attempts still expire in 3.6 s even if the peer disappears.
+        let intervals = transfer.inputBarrier ? Math.min(3, Math.max(1, retryCount)) : 1;
+        if (transfer.slowHandshake && retryCount <= 3) intervals = 2;
         if (now - lastSent < owner.resyncTimeoutMs * intervals) return;
         if (retryCount >= owner.resyncMaxRetries) {
             abort = true;

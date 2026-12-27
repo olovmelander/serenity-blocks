@@ -190,6 +190,41 @@ describe('FFA resync transfer characterization', () => {
         expect(state.hostResyncInputBarriers.size).toBe(0);
     });
 
+    it.each([
+        [96, 300],
+        [288, 600],
+        [432, 600],
+        [1200, 600],
+    ])('paces chunk retries after a %i ms live handshake without extending the deadline', (delay, firstRetry) => {
+        const state = makeHost({
+            resyncChunkSize: 1024,
+            resyncTimeoutMs: 300,
+            resyncMaxRetries: 5,
+            gamePhase: 'playing',
+            roundGeneration: 3,
+            hostResyncInputBarriers: new Map(),
+            players: new Map([['PEER', { isAlive: true, lastInputSeq: 4, gameState: {} }]]),
+        });
+        const prepare = prepareHostResyncBarrier(state, 'PEER', 'recovery', vi.fn());
+        vi.advanceTimersByTime(delay);
+        acceptHostResyncReady(state, 'PEER', { ...prepare, inputFence: 4 });
+        state.queueResync('PEER');
+        const transfer = getOnlyTransfer(state);
+
+        vi.advanceTimersByTime(firstRetry - 1);
+        expect(sentResyncChunks(state)).toHaveLength(1);
+        vi.advanceTimersByTime(1);
+        expect(sentResyncChunks(state)).toEqual([transfer.chunks[0], transfer.chunks[0]]);
+        vi.advanceTimersByTime(3599 - firstRetry);
+        expect(sentResyncChunks(state)).toHaveLength(5);
+        expect(getOnlyTransfer(state)).toBe(transfer);
+        vi.advanceTimersByTime(1);
+        expect(state.resyncTransfers.size).toBe(0);
+        expect(state.hostResyncInputBarriers.size).toBe(0);
+        expect(state.downloadJoinPeers.size).toBe(0);
+        expect(transfer.timer).toBeNull();
+    });
+
     it('aborts after the final applied ACK never arrives', () => {
         const state = makeHost({
             resyncChunkSize: 1024,

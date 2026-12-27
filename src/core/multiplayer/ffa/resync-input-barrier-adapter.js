@@ -271,7 +271,12 @@ export function cancelResyncInputBarriers(game, reason) {
 /** @param {Record<string, any>} game @param {string} steamId @param {Record<string, any>|null} barrier */
 export function startFfaResyncTransfer(game, steamId, barrier) {
     const context = createFfaResyncContext(/** @type {any} */ (game));
-    return startResyncTransfer(context, steamId, { inputBarrier: barrier });
+    // Both timestamps belong to this host. Never use a peer's clock or
+    // carry a previous connection's latency estimate into a new transfer.
+    const pending = game.hostResyncInputBarriers?.get(steamId);
+    const handshakeMs = pending && pending.requestId === barrier?.requestId && pending.readyAt != null
+        ? pending.readyAt - pending.preparedAt : 0;
+    return startResyncTransfer(context, steamId, { inputBarrier: barrier, handshakeMs });
 }
 
 export { cancelHostResyncBarrier };
