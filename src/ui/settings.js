@@ -7,7 +7,7 @@
  */
 
 import { DEFAULT_SETTINGS, GAME_MODES, resolveSoundSet } from '../core/constants.js';
-import { sharedPreference } from '../core/cloud-preferences.js';
+import { isPreferenceId, sharedPreference } from '../core/cloud-preferences.js';
 import { CONTROLLER_LAYOUT_VERSION, migrateSerenityPadLayout } from '../core/controller-layout.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
 import { normalizeCursorSettings } from './components/custom-cursor.js';
@@ -389,6 +389,31 @@ function validPendingPreference([key, value]) {
         && value.every((action) => typeof action === 'string' && Object.hasOwn(DEFAULT_CONFIG[key], action));
 }
 
+// Only pending fields have revisions. A single layout can contain keys
+// saved in several different batches, including before the last restart.
+function pendingPaths(pending, fields = Object.keys(pending)) {
+    const paths = [];
+    for (const key of fields) {
+        if (!Object.hasOwn(pending, key)) continue;
+        const slots = pending[key];
+        if (Array.isArray(slots)) {
+            for (const action of slots) paths.push(`${key}.${action}`);
+        } else {
+            paths.push(key);
+        }
+    }
+    return paths;
+}
+
+function pendingRevisions(pending, revisions, fields) {
+    const edits = {};
+    for (const path of pendingPaths(pending, fields)) {
+        const id = revisions.get(path);
+        if (isPreferenceId(id)) edits[path] = id;
+    }
+    return edits;
+}
+
 const CURSOR_SETTING_KEYS = [
     'customCursorEnabled', 'customCursorIntensity',
     'customCursorVisibilityPreset', 'customCursorReducedMotion',
@@ -481,7 +506,8 @@ export class SettingsManager {
         this.lastSavedJSON = null;
         this.pendingPreferences = {};
         this.preferenceWriteId = null;
-        this.bindingRevisions = new Map();
+        this.preferenceWriter = null;
+        this.preferenceRevisions = new Map();
         this.recoveryBaseline = null;
         this.normalizedBindings = Object.fromEntries(
             Object.entries(BINDING_SANITIZERS).map(([key, sanitize]) => {
@@ -505,30 +531,36 @@ export class SettingsManager {
     bindingEditSnapshot(key) {
         const slots = this.pendingPreferences[key];
         if (!Array.isArray(slots)) return null;
-        return new Map(slots.map((action) => [action, this.bindingRevisions.get(key)?.get(action)]));
+        return new Map(slots.map((action) => [action, this.preferenceRevisions.get(`${key}.${action}`)]));
     }
 
-    _withPreferenceEdits(dirtyKeys, baseline, revisions) {
+    savedPreferenceEdits(fields) {
+        const edits = pendingRevisions(this.pendingPreferences, this.preferenceRevisions, fields);
+        if (!this.preferenceWriter || !Object.keys(edits).length) return null;
+        return { writer: this.preferenceWriter, edits };
+    }
+
+    _withPreferenceEdits(dirtyKeys, baseline, revisions, revision) {
         const pending = { ...this.pendingPreferences };
         for (const key of dirtyKeys.filter(sharedPreference)) {
             // The playable value can fall back to Forest while the local
             // collection is being restored. Retain the unsent choice itself.
             if (COLLECTION_CHOICES.includes(key) && typeof this.settings[key] === 'string') {
                 pending[key] = this.settings[key];
+                revisions.set(key, revision);
                 continue;
             }
             if (pending[key] === true || !Object.hasOwn(BINDING_SANITIZERS, key)) {
                 pending[key] = true;
+                revisions.set(key, revision);
                 continue;
             }
             const changed = this.getChanges(baseline[key], this.settings[key]);
             const slots = new Set(pending[key]);
-            const layout = new Map(revisions.get(key));
             for (const action of Object.keys(changed)) {
                 slots.add(action);
-                layout.set(action, {});
+                revisions.set(`${key}.${action}`, revision);
             }
-            revisions.set(key, layout);
             pending[key] = [...slots];
         }
         return pending;
@@ -546,9 +578,15 @@ export class SettingsManager {
 
     // Cloud starts after the menus become usable. Keep unacknowledged
     // changes in the same write as their values, even on a first launch.
-    _profileJSON(settings, pending, writeId = this.preferenceWriteId) {
-        if (!Object.keys(pending).length) return JSON.stringify(settings);
-        return JSON.stringify({ ...settings, _pendingPreferences: pending, _preferenceWriteId: writeId });
+    _profileJSON(settings, pending, writeId = this.preferenceWriteId, revisions = this.preferenceRevisions) {
+        const writer = this.preferenceWriter || writeId;
+        const profile = { ...settings };
+        if (Object.keys(pending).length) {
+            profile._pendingPreferences = pending;
+            profile._preferenceWriteId = writeId;
+        }
+        if (writer) profile._preferenceRevisions = { writer, edits: pendingRevisions(pending, revisions) };
+        return JSON.stringify(profile);
     }
 
     _restoreReceipt(writeId, pending) {
@@ -576,6 +614,7 @@ export class SettingsManager {
             const sent = saved._pendingPreferences || {};
             delete saved._pendingPreferences;
             delete saved._preferenceWriteId;
+            delete saved._preferenceRevisions;
             const pending = { ...this.pendingPreferences };
             keys.forEach((key) => { delete pending[key]; });
             partial.forEach((previous, key) => {
@@ -741,14 +780,14 @@ export class SettingsManager {
             if (!this.ensureStorageReady()) return false;
             const baseline = this.recoveryBaseline || this.lastSavedSettings;
             const dirtyKeys = Object.keys(this.getChanges(baseline, this.settings));
-            const revisions = new Map(this.bindingRevisions);
-            const pending = emitEvent
-                ? this._withPreferenceEdits(dirtyKeys, baseline, revisions) : this.pendingPreferences;
             // A receipt for an older upload must never acknowledge a later
             // edit, even if the user chose the very same value again.
             const revision = emitEvent && dirtyKeys.some(sharedPreference)
                 ? globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}` : this.preferenceWriteId;
-            const json = this._profileJSON(this.settings, pending, revision);
+            const revisions = new Map(this.preferenceRevisions);
+            const pending = emitEvent
+                ? this._withPreferenceEdits(dirtyKeys, baseline, revisions, revision) : this.pendingPreferences;
+            const json = this._profileJSON(this.settings, pending, revision, revisions);
             if (json === this.lastSavedJSON) {
                 this.recoveryBaseline = null;
                 this.dirtyKeys.clear();
@@ -756,7 +795,10 @@ export class SettingsManager {
             }
             localStorage.setItem(this.STORAGE_KEY, json);
             this.pendingPreferences = pending;
-            this.bindingRevisions = revisions;
+            // The first saved batch identifies this profile without using an
+            // account, machine identifier or device name.
+            this.preferenceWriter ||= revision;
+            this.preferenceRevisions = revisions;
             this.preferenceWriteId = revision;
             this.lastSavedJSON = json;
             this.lastSavedSettings = snapshotSettings(this.settings);
@@ -821,9 +863,11 @@ export class SettingsManager {
                     Object.entries(loaded._pendingPreferences || {}).filter(validPendingPreference),
                 );
                 const writeId = loaded._preferenceWriteId;
+                const revisions = loaded._preferenceRevisions;
                 this._restoreReceipt(writeId, pendingPreferences);
                 delete loaded._pendingPreferences;
                 delete loaded._preferenceWriteId;
+                delete loaded._preferenceRevisions;
                 const loadedKeyBindings = loaded.keyBindings || {};
                 const loadedP2KeyBindings = loaded.player2KeyBindings || {};
                 const loadedSerenityKeyBindings = loaded.serenityKeyBindings || {};
@@ -904,8 +948,14 @@ export class SettingsManager {
                     if (pendingPreferences[key] === true) pendingPreferences[key] = this.settings[key];
                 }
                 this.pendingPreferences = pendingPreferences;
-                this.bindingRevisions.clear();
-                this.preferenceWriteId = typeof writeId === 'string' ? writeId : null;
+                this.preferenceWriteId = isPreferenceId(writeId) ? writeId : null;
+                this.preferenceWriter = isPreferenceId(revisions?.writer) ? revisions.writer : this.preferenceWriteId;
+                this.preferenceRevisions.clear();
+                for (const path of pendingPaths(pendingPreferences)) {
+                    // A legacy profile only had one identity for the whole batch.
+                    const id = revisions === undefined ? writeId : revisions?.edits?.[path];
+                    if (isPreferenceId(id)) this.preferenceRevisions.set(path, id);
+                }
                 this.lastSavedSettings = { ...loaded };
                 this.normalizedBindings = Object.fromEntries(
                     Object.keys(BINDING_SANITIZERS).map((key) => [key, this.settings[key]]),

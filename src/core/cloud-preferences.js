@@ -42,3 +42,9 @@ const shared = new Set([...CLOUD_SETTINGS_KEYS, ...CLOUD_KEYBIND_KEYS]);
 export function sharedPreference(key) {
     return shared.has(key);
 }
+
+// Both the UUID and the fallback use a small ASCII alphabet. These are
+// opaque write identities. They are never ordered or used as timestamps.
+export function isPreferenceId(value) {
+    return typeof value === 'string' && /^[a-zA-Z0-9.-]{1,64}$/.test(value);
+}
