@@ -44,6 +44,7 @@ import {
 } from './local-ffa-respawn.js';
 
 const MATCH_START_LOADING_MIN_VISIBLE_MS = 2000;
+const STANDINGS_HZ = 6;
 /** How long a knock-out and a round won hold the boards before the round ends. */
 export const ROUND_OUTCOME_MS = 1500;
 export { BOT_RESPAWN_MS, RESPAWN_KEY_HOLD_MS } from './local-ffa-respawn.js';
@@ -474,7 +475,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
         // Initialize minimaps for Infinity Mode
         if (this.matchConfig?.isInfinityLMS) {
             console.log('[LocalMultiplayer] Initializing Infinity Minimaps...');
-            const numPlayers = this.matchConfig?.numPlayers || 2;
 
             for (let i = 0; i < numPlayers; i++) {
                 const playerNum = i + 1;
@@ -511,7 +511,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
             }
         }
 
-        this._updateMultiplayerStats(0);
+        this._updateMultiplayerStats();
 
         await this.deps.themeManager?.whenLoadingSurfacePipelinesSettled?.(5000);
         if (!ownsStart()) return;
@@ -776,9 +776,9 @@ export class LocalMultiplayerMode extends BaseGameMode {
     /**
      * Update multiplayer stats display
      * @private
-     * @param {number} frameCount - Current frame count for throttling
+     * @param {number} [frameCount] Omit to force a refresh at match or round start.
      */
-    _updateMultiplayerStats(frameCount = 0) {
+    _updateMultiplayerStats(frameCount) {
         if (!this.multiplayerState) {
             console.warn('[LocalMultiplayer] Cannot update stats: multiplayerState is null');
             return;
@@ -800,11 +800,15 @@ export class LocalMultiplayerMode extends BaseGameMode {
             else card.removeAttribute('data-potato-progress');
         }
 
-        // Skip DOM updates most frames (run at ~6fps for text stats)
-        // But ALWAYS update minimaps for smooth animation
-        const shouldUpdateText = frameCount % 10 === 0;
-
-        if (shouldUpdateText) this._updateStandingsHUD();
+        // A renderer can skip or repeat the same simulation tick. Refresh on
+        // wall time and show the final score even if play stops between updates.
+        const slot = Math.floor((this._wallNow() * STANDINGS_HZ) / 1000);
+        const { isPaused } = this.multiplayerState;
+        if (frameCount === undefined || slot !== this._standingsSlot || isPaused !== this._standingsPaused) {
+            this._standingsSlot = slot;
+            this._standingsPaused = isPaused;
+            this._updateStandingsHUD();
+        }
 
         // Update minimaps for infinity mode
         if (this.matchConfig?.isInfinityLMS && this.playerMinimaps.length > 0) {
@@ -843,7 +847,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
 
     /**
      * Live numbers for the plates and the match bar: the match so far plus this round.
-     * Called inside the shouldUpdateText throttle in _updateMultiplayerStats().
+     * Updated at the standings refresh rate, independently of board animation.
      * @private
      */
     _updateStandingsHUD() {

@@ -402,6 +402,43 @@ function playMatch({ fixed = true, endCondition = 'points', playerTeams } = {}) 
     };
 }
 
+describe('local standings and minimaps have independent refresh rates', () => {
+    it.each([30, 60, 120, 400])('refreshes text six times per second at %i Hz', (hz) => {
+        const { mode } = playMatch();
+        mode.matchConfig.isInfinityLMS = true;
+        const update = vi.fn();
+        mode.boardScenes = [{ cameraSettings: { currentTopRow: 2, visibleRows: 20 } }];
+        mode.playerMinimaps = [{ update }];
+        for (let frame = 0; frame < hz * 2; frame++) {
+            const elapsed = (frame * 1000) / hz;
+            mode._wallNow = () => 1000 + elapsed;
+            // A 30 Hz renderer may only ever see odd ticks. Faster renderers repeat ticks.
+            mode._updateMultiplayerStats(Math.floor((elapsed * 60) / 1000 + 1e-6) + 1);
+        }
+        expect(mode._updateStandingsHUD).toHaveBeenCalledTimes(12);
+        expect(update).toHaveBeenCalledTimes(2 * hz);
+        stopLocalMultiplayerModeLoop(mode);
+    });
+
+    it('updates immediately on a reset, a result and a backwards wall clock', () => {
+        const { mode } = playMatch();
+        vi.setSystemTime(1000);
+        mode._updateMultiplayerStats();
+        mode._updateMultiplayerStats(0);
+        mode._updateMultiplayerStats(0);
+        expect(mode._updateStandingsHUD).toHaveBeenCalledOnce();
+        mode._updateMultiplayerStats();
+        expect(mode._updateStandingsHUD).toHaveBeenCalledTimes(2);
+        mode.multiplayerState.isPaused = true;
+        mode._updateMultiplayerStats(1);
+        expect(mode._updateStandingsHUD).toHaveBeenCalledTimes(3);
+        vi.setSystemTime(100);
+        mode._updateMultiplayerStats(1);
+        expect(mode._updateStandingsHUD).toHaveBeenCalledTimes(4);
+        stopLocalMultiplayerModeLoop(mode);
+    });
+});
+
 describe('match goals are decided after all seats play, independently of rendering', () => {
     it('holds the first 1K score when only odd simulation ticks render at 30 Hz', async () => {
         const { fillBag, spawnPiece } = await vi.importActual('../../src/core/game.js');
