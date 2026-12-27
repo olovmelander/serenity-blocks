@@ -181,6 +181,15 @@ export function adoptFfaJoinSyncpoint(game, data = {}) {
     return marker;
 }
 
+/** @param {Record<string, any>} game @param {string} steamId */
+export function outgoingResyncFor(game, steamId) {
+    if (!(game.resyncTransfers instanceof Map)) return null;
+    for (const transfer of game.resyncTransfers.values()) {
+        if (transfer.steamId === steamId) return transfer;
+    }
+    return null;
+}
+
 /**
  * Drain at most one queued peer after recomputing the live eligibility marker.
  * @param {Record<string, any>} game
@@ -195,6 +204,9 @@ export function drainFfaPendingResyncs(game, send) {
     let inputBarrier = null;
     for (let index = 0; index < game.pendingResyncs.length; index += 1) {
         const candidateId = game.pendingResyncs[index];
+        // At most one transfer per peer. A later request for the same
+        // seat must wait, but other players can start their own windows.
+        if (outgoingResyncFor(game, candidateId)) continue;
         const hasInputBarrier = game.hostResyncInputBarriers instanceof Map
             && game.hostResyncInputBarriers.has(candidateId);
         const candidateBarrier = hasInputBarrier

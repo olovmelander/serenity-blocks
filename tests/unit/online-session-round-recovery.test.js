@@ -253,6 +253,35 @@ describe('ending a round while a recovery snapshot is in flight', () => {
     }, 30000);
 });
 
+it('lets a second player repair and move while a slow player still owes a final ACK', async () => {
+    session = await buildSession(vi);
+    const { host, peers: [slow, fast] } = session;
+    await startPlaying(vi, session, { endCondition: 'never', gameType: 'ffa' });
+    slow.network.setNetworkImpairment({ enabled: true, reliableDelayMs: 1200 });
+    expect(slow._requestResync()).toBe(true);
+    // PREPARE retried after 500ms. The first delayed READY started the transfer,
+    // the second READY arrived at ~2.9s, the final ACK is on its way until 3.6s.
+    await advance(3008);
+    const [slowTransfer] = host.resyncTransfers.values();
+    expect(slowTransfer.steamId).toBe('P1');
+    expectRetired(slow);
+    expect(host.pendingResyncs).not.toContain('P1');
+
+    expect(fast._requestResync()).toBe(true);
+    await advance(256);
+    const seat = host.players.get('P2');
+    const before = seat.lastInputSeq;
+    fast.sendInput('move', { direction: -1 });
+    await advance(160);
+    expect(host.resyncTransfers.has(slowTransfer.resyncId)).toBe(true);
+    expect(seat.lastInputSeq).toBe(before + 1);
+    expectRetired(fast);
+    expect(fast.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+    await advance(800);
+    expectRetired(host);
+    expect(console.error).not.toHaveBeenCalled();
+});
+
 describe('controls during an exact recovery', () => {
     async function begin() {
         session = await buildSession(vi, { peerIds: ['P1'] });

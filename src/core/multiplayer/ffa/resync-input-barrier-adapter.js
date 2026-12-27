@@ -1,5 +1,6 @@
 // @ts-check
 
+import { outgoingResyncFor } from './join-syncpoint.js';
 import { sessionTimeMs } from '../../network/session-time.js';
 import { movementQueueFull } from './input-defer.js';
 import { MessageTypes } from '../../network/message-types.js';
@@ -69,7 +70,12 @@ export function registerFfaResyncInputBarrierHandlers(game, registry) {
     });
     registry.register(MessageTypes.GAME_STATE_RESYNC_READY, (msg) => {
         if (!game.isHost) return;
-        if (acceptHostResyncReady(game, msg.from, msg.data)) game.queueResync(msg.from);
+        const ready = acceptHostResyncReady(game, msg.from, msg.data);
+        if (!ready) return;
+        // PREPARE retries can elicit a second READY while the original
+        // transfer is still awaiting acknowledgments on a slow link.
+        if (outgoingResyncFor(game, msg.from)?.inputBarrier?.requestId === ready.requestId) return;
+        game.queueResync(msg.from);
     });
 }
 

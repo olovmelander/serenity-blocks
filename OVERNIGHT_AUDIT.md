@@ -1997,3 +1997,15 @@ All eight new tests red on c783360. Now 105 passed via `taskset -c 0 npx vitest 
 Boundary check passed, no lint increase. After restart both devices
 show Left K + Right L, and pad buttons 4 + 5. Next address the stalled
 recovery window and a second seat waiting behind a duplicate READY.
+
+**06:34** Verified `73e47d0`. P1. On a 1,200 ms peer uplink,
+a repeated PREPARE got a second READY while the first transfer awaited
+its final receipt. The already busy seat went back to the front, and
+drainFfaPendingResyncs stopped before another player could recover.
+Two new cases failed on the last checkout. In a separate eight-player
+observer replay 27/117 active transfers requeued the same token.
+Ignore READY only for an active transfer with that player and request.
+Skip busy seats when draining and preserve genuine new requests.
+`taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/online-session-round-recovery.test.js tests/unit/ffa-join-syncpoint.test.js tests/unit/ffa-resync-transfer.test.js tests/unit/ffa-resync- tests/unit/ffa-download-` 142 passed including a prompt move by the fast
+peer before the slow one finishes. tsc and scoped lint passed.
+Next address ACKs that arrive just after the last chunk retry.

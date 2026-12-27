@@ -1,5 +1,6 @@
 // @ts-check
 
+import { outgoingResyncFor } from './join-syncpoint.js';
 import { JOIN_LIFECYCLE_EVENTS } from './join-lifecycle.js';
 import {
     rejectInboundResync,
@@ -331,9 +332,7 @@ export function mergeResyncChunks(chunks) {
 export function startResyncTransfer(context, steamId, options = {}) {
     const { state: owner } = context;
     if (!owner.isHost) return false;
-    for (const transfer of owner.resyncTransfers.values()) {
-        if (transfer.steamId === steamId) return false;
-    }
+    if (outgoingResyncFor(owner, steamId)) return false;
 
     const resyncId = context.createTransferId();
     const downloadEpoch = owner._downloadJoinEnabled ? resyncId : null;

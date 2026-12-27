@@ -158,6 +158,24 @@ describe('FFA join syncpoint contract', () => {
         expect(game.pendingResyncs).toEqual([]);
     });
 
+    it('skips a busy outgoing window without dropping a different request for that player', () => {
+        const game = {
+            isHost: true,
+            gamePhase: 'playing',
+            players: new Map(),
+            pendingResyncs: ['P1', 'P2'],
+            resyncTransfers: new Map([['download', { steamId: 'P1' }]]),
+        };
+        const send = vi.fn();
+        expect(drainFfaPendingResyncs(game, send)?.steamId).toBe('P2');
+        expect(game.pendingResyncs).toEqual(['P1']);
+        expect(drainFfaPendingResyncs(game, send)).toBeNull();
+        expect(send).toHaveBeenCalledOnce();
+        game.resyncTransfers.clear();
+        expect(drainFfaPendingResyncs(game, send)?.steamId).toBe('P1');
+        expect(game.pendingResyncs).toEqual([]);
+    });
+
     it('defers a pre-match resync until the enclosing packet stack drains', () => {
         const send = vi.fn();
         const game = {
