@@ -1,7 +1,7 @@
 // @ts-check
 
 import { predatesRespawn } from './respawn.js';
-import { observeConsumedBurst, tryLateGarbage } from './late-garbage.js';
+import { clearLateComparison, observeConsumedBurst, tryLateGarbage } from './late-garbage.js';
 
 /**
  * The peer-owns-board backstop. A peer simulates its own board; the host keeps a copy
@@ -174,7 +174,10 @@ export function checkPeerBoardAgreement(game, state, now) {
         history.record(own, generation);
         verdict = history.compare(hostView);
     }
-    if (verdict === 'agree') game._desyncCount = 0;
+    if (verdict === 'agree') {
+        if (game._desyncCount) clearLateComparison(player);
+        game._desyncCount = 0;
+    }
     if (verdict !== 'differ') return verdict;
 
     game._desyncCount = (game._desyncCount || 0) + 1;
@@ -183,6 +186,7 @@ export function checkPeerBoardAgreement(game, state, now) {
     console.warn('⚠️ [peerLocalSim] divergence at the same piece '
         + `(score ${own?.score}/${hostView?.score}, lines ${own?.lines}/${hostView?.lines}) → resync`);
     game._lastResyncAt = now;
+    clearLateComparison(player);
     game._desyncCount = 0;
     history.clear();
     game._requestResync?.();

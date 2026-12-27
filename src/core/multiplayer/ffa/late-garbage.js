@@ -16,6 +16,19 @@ import { predatesRespawn } from './respawn.js';
 // for the falling piece or its immediately acknowledged hard drop.
 // Key by seat because the piece pool is shared across games.
 const announcements = new WeakMap();
+// A snapshot can cross the reliable packet in either direction. Keep only
+// the first mismatching well for a gap of exactly one attack.
+const unconfirmed = new WeakMap();
+
+/**
+ * An agreement or an exact repair ends this run of differing comparisons.
+ * Preserve ordinary notices for attacks that have yet to reach a snapshot.
+ * @param {Record<string, any>} player
+ */
+export function clearLateComparison(player) {
+    unconfirmed.delete(player);
+    if (announcements.get(player)?.grid) announcements.delete(player);
+}
 
 /** @param {Record<string, any>} game @param {Record<string, any>} msg */
 export function rememberLateAttack(game, msg) {
@@ -36,6 +49,18 @@ export function rememberLateAttack(game, msg) {
     const rows = masks.map((holeMask, i) => ({
         type: 'line', attackId: data.attackId, color, holeMask, isLastInBurst: i === masks.length - 1,
     }));
+    const waiting = unconfirmed.get(player);
+    if (waiting && data.attackSeq === game._attackSeq && waiting.sequence === data.attackSeq) {
+        unconfirmed.delete(player);
+        if (waiting.host !== msg.from || waiting.round !== game.roundGeneration || waiting.epoch !== game.migrationEpoch
+            || waiting.life !== player._respawnSeq || waiting.placement !== board.piecesPlaced
+            || waiting.piece !== board.currentPiece || waiting.snapshot > game.snapshotSeq
+            || !game._desyncCount || game.resyncInputFrozen || player.garbageQueue?.entries?.length !== 0) return;
+        // Never apply on receipt. Require a second authoritative frame to
+        // match the first and independently prove the lift on the local copy.
+        announcements.set(player, { ...waiting, first: waiting.sequence, rows });
+        return;
+    }
     // Several opponents can finish clears between consecutive snapshots.
     // Extend only a gapless sequence witnessed on this very same piece.
     if (data.attackSeq !== game._attackSeq + 1) {
@@ -78,7 +103,8 @@ export function observeConsumedBurst(game, state, player, view) {
     const queued = player.garbageQueue?.entries;
     if (!queued?.length || view.garbageEntries?.length !== 0
         || !Number.isSafeInteger(state.snapshotSeq) || state.snapshotSeq <= game.snapshotSeq
-        || state.roundGeneration !== game.roundGeneration || (state.migrationEpoch ?? 0) !== game.migrationEpoch) return;
+        || state.roundGeneration !== game.roundGeneration
+        || (state.migrationEpoch ?? 0) !== game.migrationEpoch) return;
     const notice = announcements.get(player);
     if (!notice || notice.sequence !== state.attackSeq || notice.sequence !== game._attackSeq
         || notice.placement !== player.gameState.piecesPlaced || notice.piece !== player.gameState.currentPiece) return;
@@ -93,9 +119,9 @@ export function observeConsumedBurst(game, state, player, view) {
  * @param {Record<string, any>} game
  * @param {Record<string, any>} state
  * @param {Record<string, any>} player
- * @param {number} ack
+ * @param {Record<string, any>} view
  */
-function announcedRows(game, state, player, ack) {
+function announcedRows(game, state, player, view) {
     const board = player.gameState;
     const notice = announcements.get(player);
     if (!notice
@@ -104,7 +130,11 @@ function announcedRows(game, state, player, ack) {
         || notice.sequence !== state.attackSeq) return null;
     if (notice.first !== game._attackSeq + 1) {
         if (notice.sequence !== game._attackSeq || notice.placement !== board.piecesPlaced
-            || !notice.consumedBehind || player.garbageQueue?.entries?.length !== 0) return null;
+            || player.garbageQueue?.entries?.length !== 0) return null;
+        if (notice.grid) {
+            if (!game._desyncCount || state.snapshotSeq <= notice.snapshot
+                || !sameWell(notice.grid, view.grid)) return null;
+        } else if (!notice.consumedBehind) return null;
     }
     if (notice.placement === board.piecesPlaced) return notice.piece === board.currentPiece ? notice.rows : null;
 
@@ -114,7 +144,8 @@ function announcedRows(game, state, player, ack) {
     const drop = history?.[history.length - (game.inputSequence - notice.input)];
     if (board.piecesPlaced !== notice.placement + 1 || board.lines !== notice.lines
         || board.currentPiece.type !== notice.preview || drop?.type !== 'drop' || drop.data?.type !== 'hard'
-        || drop.data.placement !== notice.placement || drop.seq !== notice.input + 1 || drop.seq > ack) return null;
+        || drop.data.placement !== notice.placement || drop.seq !== notice.input + 1
+        || drop.seq > view.lastInputSeq) return null;
     return notice.rows;
 }
 
@@ -215,15 +246,13 @@ export function tryLateGarbage(game, state, view) {
 
     const queued = player.garbageQueue?.entries;
     // A snapshot can have shown only the first of several consumed bursts.
-    const extra = announcedRows(game, state, player, view.lastInputSeq);
+    const extra = announcedRows(game, state, player, view);
     let rows = queued?.length === 0 ? extra : queued;
     if (queued?.length && extra && game._garbageDrainAll && queued.at(-1)?.isLastInBurst
         && queued.at(-1).attackSeq === game._attackSeq && queued.length + extra.length <= VERSUS_MAX_PENDING_LINES) {
         rows = queued.concat(extra);
     }
-    if (!rows?.length || rows.length > board.boardGrid.length || view.garbageEntries?.length !== 0
-        || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
-            || !Number.isInteger(e.holeMask) || !e.color)) return false;
+    if (view.garbageEntries?.length !== 0) return false;
     if (!Number.isSafeInteger(view.piecesPlaced)
         || view.piecesPlaced !== board.piecesPlaced || !Number.isInteger(view.pieceCursor)
         || view.pieceCursor !== board.randomGenerator?.getState?.()
@@ -232,6 +261,26 @@ export function tryLateGarbage(game, state, view) {
         || piece.type !== view.currentPiece.type
         || board.level !== view.level || board.score !== view.score
         || board.lines !== view.lines || board.linesUntilNextLevel !== view.linesUntilNextLevel) return false;
+
+    if (queued?.length === 0 && !rows?.length && state.attackSeq === game._attackSeq + 1
+        && Number.isSafeInteger(state.attackSeq) && Array.isArray(view.grid)
+        && view.grid.length === board.boardGrid.length
+        && view.grid.every((row) => Array.isArray(row) && row.length === COLS)) {
+        unconfirmed.set(player, {
+            host: game.network.hostSteamId,
+            round: game.roundGeneration,
+            epoch: game.migrationEpoch,
+            life: player._respawnSeq,
+            placement: board.piecesPlaced,
+            piece,
+            sequence: state.attackSeq,
+            snapshot: state.snapshotSeq,
+            grid: view.grid.map((row) => row.map((cell) => cell && { ...cell })),
+        });
+    }
+    if (!rows?.length || rows.length > board.boardGrid.length
+        || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
+            || !Number.isInteger(e.holeMask) || !e.color)) return false;
 
     const hostY = view.currentPiece.y;
     if (!Number.isInteger(hostY) || hostY < -piece.shape.length

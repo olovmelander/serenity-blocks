@@ -192,6 +192,100 @@ describe('peer lock and host attack cross in flight', () => {
         expect(local.boardGrid).toEqual(remote.boardGrid);
     });
 
+    it.each([
+        ['confirmed once', null],
+        ['wrong hole', (data) => { data.lineMasks[0] ^= 4; }],
+        ['other life', (_, player) => { player._respawnSeq = (player._respawnSeq || 0) + 1; }],
+        ['other host epoch', (data) => { data.migrationEpoch += 1; }],
+        ['different round', (data) => { data.roundGeneration += 1; }],
+        ['not addressed to this player', (data) => { data.targets = ['other']; }],
+        ['retained queue', (_, player) => { player.garbageQueue.entries.push({ type: 'line' }); }],
+        ['interrupted comparison', (_, player, peer) => { peer._desyncCount = 0; }],
+        ['intervening agreement', null, null, true],
+        ['first well differs', null, (view) => {
+            const row = view.grid.at(-1);
+            row[row.findIndex(Boolean)] = null;
+        }],
+        ['preview changed', null, (view) => { view.nextPieces.reverse(); }],
+    ])('requires proof when a snapshot overtakes a reliable attack (%s)', async (_, change, changeFirst, agree) => {
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        const player = peer.getLocalPlayer();
+        const local = player.gameState;
+        // Establish a keyframe first. A delta on the snapshot channel can
+        // overtake a reliable notice, a later reliable keyframe cannot.
+        await broadcastFrames(1);
+        host.sendGarbageAttack(triple());
+        const index = wire.pending.findIndex(
+            (entry) => JSON.parse(entry.serialized).msgType === MessageTypes.GAME_GARBAGE_SENT,
+        );
+        expect(index).toBeGreaterThanOrEqual(0);
+        const [delayed] = wire.pending.splice(index, 1);
+        const packet = JSON.parse(delayed.serialized);
+        peer.sendInput('drop', { type: 'hard' });
+        peer.flushInputBatch();
+        wire.drain();
+        await step(vi, wire, 120, 20);
+        const remote = host.players.get('P1').gameState;
+        const falling = local.currentPiece;
+        const before = structuredClone(local.boardGrid);
+        expect(remote.boardGrid.flat().filter(Boolean)).toHaveLength(22);
+        expect(before.flat().filter(Boolean)).toHaveLength(4);
+        if (changeFirst) {
+            const receive = peer.syncFromHost.bind(peer);
+            vi.spyOn(peer, 'syncFromHost').mockImplementationOnce((state) => {
+                const copy = structuredClone(state);
+                changeFirst(copy.players.find((p) => p.steamId === 'P1'));
+                receive(copy);
+            });
+        }
+        const deltas = host.network.packetStats.deltasSent;
+        await broadcastFrames(1);
+        expect(host.network.packetStats.deltasSent).toBe(deltas + 1);
+        expect(peer._attackSeq).toBe(packet.payload.attackSeq);
+        expect(local.boardGrid).toEqual(before);
+        expect(player.garbageQueue.entries).toEqual([]);
+        if (change) change(packet.payload, player, peer);
+        delayed.serialized = JSON.stringify(packet);
+        const queueBefore = structuredClone(player.garbageQueue.entries);
+        const insert = vi.fn();
+        const off = onMultiplayerEvent(MULTIPLAYER_EVENTS.GARBAGE_INSERTED, insert);
+        try {
+            wire.pending.push(delayed, delayed);
+            wire.drain();
+            expect(local.boardGrid).toEqual(before);
+            expect(player.garbageQueue.entries).toEqual(queueBefore);
+            player.garbageQueue.entries.length = 0;
+            if (agree) {
+                // A frame agreeing with our own board ends the mismatch.
+                // A later discrepancy cannot reuse that earlier attack.
+                const receive = peer.syncFromHost.bind(peer);
+                vi.spyOn(peer, 'syncFromHost').mockImplementationOnce((state) => {
+                    const copy = structuredClone(state);
+                    copy.players.find((p) => p.steamId === 'P1').grid = structuredClone(before);
+                    receive(copy);
+                });
+                await broadcastFrames(1);
+                expect(peer._desyncCount).toBe(0);
+                await broadcastFrames(1);
+                expect(peer._desyncCount).toBe(1);
+            }
+            await broadcastFrames(1);
+            expect(local.boardGrid).toEqual(change || changeFirst || agree ? before : remote.boardGrid);
+            expect(local.currentPiece).toBe(falling);
+            expect(player.garbageQueue.entries).toEqual([]);
+            if (!change && !changeFirst && !agree) {
+                await broadcastFrames(4);
+                expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+                expect(insert).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ steamId: 'P1', linesInserted: 2 }),
+                );
+            } else expect(insert).not.toHaveBeenCalled();
+        } finally {
+            off();
+        }
+    });
+
     async function queueCrossing() {
         const { host, peers: [peer], wire } = session;
         await startSessionMatch(vi, session);
