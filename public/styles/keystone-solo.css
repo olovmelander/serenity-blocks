@@ -3350,6 +3350,9 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
 
     #single-player-container.infinity-mode-active #infinity-hud.infinity-hud {
         grid-area: hud;
+        container-type: inline-size;
+        background-position: center, right top;
+        background-size: auto, auto 100%;
         align-self: auto;
         flex-direction: row;
         align-items: stretch;
@@ -3373,7 +3376,7 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
         flex: 1 1 0;
         flex-direction: column;
         justify-content: center;
-        padding: 6px 12px;
+        padding: 4px min(3cqi, 12px);
         border-top: 0;
     }
 
@@ -3381,12 +3384,19 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
         border-left: 1px solid var(--sb-line);
     }
 
+    /* The strip can be narrower than the viewport on short phones and square windows. */
     #infinity-hud .ih-height {
-        margin: 2px 0 4px;
+        gap: min(2cqi, 8px);
+        margin: 1px 0 2px;
+        padding-bottom: 0;
     }
 
     #infinity-hud .ih-height__value {
-        font-size: 20px;
+        font-size: min(8cqi, 20px);
+    }
+
+    #infinity-hud .ih-next__track {
+        height: 4px;
     }
 
     #infinity-hud .ih-score {
@@ -3394,7 +3404,55 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
     }
 
     #infinity-hud .ih-score__value {
-        font-size: 18px;
+        font-size: min(7.5cqi, 18px);
+    }
+}
+
+/* Keep the lower records reachable when the plate is taller than the well. */
+@media (orientation: landscape) {
+    #single-player-container.infinity-mode-active #infinity-hud.infinity-hud {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(var(--sb-aqua-rgb), 0.46) transparent;
+    }
+
+    #infinity-hud .ih-best {
+        padding-bottom: 8px;
+    }
+}
+
+@media (orientation: landscape) and (max-height: 460px) {
+    .single-player-stage[data-board='well'].infinity-mode-active {
+        --sp-head: 20px;
+        --sp-bottom: 12px;
+        --board-width: max(110px, min(calc(var(--sp-board-h) / 2), var(--sp-board-w-room)));
+    }
+
+    #infinity-hud .ih-kicker {
+        display: none;
+    }
+
+    #infinity-hud section {
+        padding: 8px 14px;
+    }
+
+    #infinity-hud .ih-height {
+        margin: 2px 0 4px;
+        padding-bottom: 0;
+    }
+
+    #infinity-hud .ih-milestones,
+    #infinity-hud .ih-ceiling {
+        margin-top: 6px;
+    }
+
+    #infinity-hud .ih-score {
+        margin-bottom: 6px;
+    }
+
+    #infinity-hud .ih-height__value {
+        font-size: 24px;
     }
 }
 
