@@ -35,8 +35,29 @@ named or the corresponding isolated trial, with final reruns listed separately.
 ## Final verification and known gaps
 
 The latest gameplay and test change is `32c683b1a10e83094909aaad11f36d5962342b19`.
-Check the latest entry in [SECOND_PASS.md](SECOND_PASS.md) for subsequent
-reruns and the handoff README for the branch tip.
+The handoff README records the branch tip. The suite covering the entire game
+still needs a complete run on this revision. Both Cloud outages interrupted
+verification. The latest full run stopped before it could report results.
+
+| Final check on `32c683b` | Result |
+| --- | --- |
+| Multiplayer suite | 2,508/2,508 passed in 160 files, including both previous failures |
+| Session simulations | 17/17 attack offsets, 20/20 partitions, 84/84 v2 migration cases and 17/17 archived regressions |
+| Production build | Passed in 2 m 14 s. Boot closure, artifact and IP checks passed. Large chunks and mixed import warnings remain |
+| Code checks | Typecheck, architecture fitness, ESLint ceiling and dependency boundaries passed |
+| Standard release checks | 11/11 passed, 64 palettes checked. Strict store gate failed on missing Steam AppID and privacy contact |
+| Integrity | Matched 5,135 files in the tested copy to Git, and rechecked the 5,128-file suite manifest |
+
+**Final browser check.** Six rounds on the same connection passed 14/14
+remote board checks, plus watcher draws and both standings clocks. With
+opposite one-hour clock changes, mock poor Wi-Fi and concurrent tests,
+the harness recorded 53 drops, 4 duplicates, 48 reordered packets and
+31 reliable resends. All 33 rejections were explained by old round or
+sequence numbers. No page errors. Median host-to-peer key-to-canvas time
+was 739 ms, peer-to-host 432 ms. PSS after collection fell from 1,437 to
+1,391 MiB between rounds 2 and 6. Document, node and listener counts held
+steady on all three pages. See the combined browser check in the QA README,
+with `MATCHES=6` and `python3 retained.py shiftedWifi 6`.
 
 - A fresh page can lock a piece at elapsed time zero. Earlier code also used
   zero for no recent lock after a respawn. The cascade check became sensitive
@@ -49,11 +70,7 @@ reruns and the handoff README for the branch tip.
   the new code agreed on 192/192 results in 48 mixed-version games, including
   32 rematches across v1 and v2 and both host directions. The time source and
   bookkeeping changes preserve the match contract. Compatibility stays at 19.
-- On `bc7b262`, 17 attack offsets, 20 partition cases, 84 protocol-v2 migration
-  cases and 17 regressions passed. The build, boot closure, artifact scan, IP
-  scan, architecture, dependency boundaries, typecheck and palette checks
-  passed. The build still warns about large chunks and mixed import patterns.
-  Performance gate self-tests passed but the measured Odyssey comparison
+- Performance gate self-tests passed but the measured Odyssey comparison
   was skipped because committed idle baselines were absent.
 - The original winner-fix ESLint scope retained zero errors and 13 warnings
   with inline configuration disabled. The wider source scan dropped from
@@ -151,8 +168,11 @@ test does not compare pixels. Peer frame age p50/95/99 held at 144/336/560 ms.
 On the poor Wi-Fi profile, samples older than a second rose from
 1,023/1,278,141 to 1,192/1,280,303. Late updates still matter.
 
-The broader 144-game comparison sampled six profiles with each of eight
-link seeds, with 720/720 results in agreement. Once a pause differs,
+The broader 144-game comparison (`9950a30` to `bc7b262`) sampled six
+profiles with each of eight link seeds, with 720/720 results in agreement.
+The eighth seed was rerun on the same frozen revision after a disconnect.
+Games with a pause ≥1 s went from 61 to 49. Pause p50/95/99 went from
+480/1,072/1,424 to 496/1,072/1,376 ms. Once a pause differs,
 the bots' next inputs can change. Neither sample estimates the incidence
 of pauses on live connections. Three additional 20-minute simulated
 eight-seat matches on the timing trial ended with 24/24 agreed results,
@@ -192,6 +212,7 @@ to the machine. Keep source and tests fixed for the entire suite.
 
 ```bash
 taskset -c 1,3,4 npm test -- --maxWorkers=3 --no-cache
+taskset -c 0 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-*,ffa*,steam-networking*,frag-tracker*,match-compatibility,relay-network-unreachable,p2p-session-gate,protocol-catalog-default-deny,repository-review-fixes,*peer-liveness*,*round*,*versus*,*multiplayer*,network*,host-migration*,*result-*}.test.js
 node_modules/.bin/eslint --no-inline-config --report-unused-disable-directives \
   $(git diff --name-only 3bc87fd 1e9bbea -- '*.js') tests/unit/ffa-countdown-lifecycle.test.js
 npm run typecheck
@@ -237,7 +258,8 @@ copies of those revisions.
 
 ## Remaining priorities
 
-1. **P0 for store release** Supply the production Steam application ID and approved
+1. **P0 for store release** Complete the full-suite rerun on the final revision.
+   Supply the production Steam application ID and approved
    privacy contact. Repeat the strict release check and verify a signed package.
 2. **P1** Run real Steam sessions across separate machines and accounts. Verify
    both protocols, authority loss, late joins, time corrections, rematches,
