@@ -1,6 +1,7 @@
 import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import { stillfallProgress } from '../../src/core/stillfall/stillfall-progress.js';
 import { SteamCloudSyncManager } from '../../src/core/steam/steam-cloud-sync.js';
 import { STEAM_STORAGE_KEYS } from '../../src/core/steam/steam-config.js';
 import { createEmptyStatistics, mergeStatisticsSnapshots } from '../../src/core/progression/score-statistics.js';
@@ -138,6 +139,63 @@ afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+});
+
+describe('Stillfall synchronization', () => {
+    const key = 'serenity.stillfall.solved';
+    const file = 'stillfall.json';
+    const remote = { version: 1, solved: ['first-fall'] };
+    beforeEach(() => {
+        steam.cloud.set(file, JSON.stringify(remote));
+        steam.cloud.set('cloud_manifest.json', JSON.stringify({
+            schemaVersion: 1, files: { [file]: { hash: 'remote', updatedAt: clock } },
+        }));
+    });
+    afterEach(() => stillfallProgress.restore([]));
+
+    it('sends back the union, even without a queued event, and converges across devices', async () => {
+        const a = createDevice();
+        a.storage.set(key, '["retired"]');
+        stillfallProgress.markSolved('second-wave');
+        await a.sync();
+        const all = ['first-fall', 'retired', 'second-wave'];
+        expect(stillfallProgress.solvedIds().sort()).toEqual(all);
+        expect(JSON.parse(a.storage.get(key)).sort()).toEqual(all);
+        expect(cloudDoc(file).solved.sort()).toEqual(all);
+
+        stillfallProgress.restore([]);
+        const b = createDevice();
+        b.storage.set(key, JSON.stringify([...all].reverse()));
+        await b.sync();
+        expect(stillfallProgress.solvedIds().sort()).toEqual(all);
+        await b.sync();
+        expect(steam.cloudWrite.mock.calls.filter(([name]) => name === file)).toHaveLength(1);
+    });
+
+    it('protects unreadable local data and retries against the latest solves', async () => {
+        const a = createDevice();
+        a.storage.set(key, 'broken');
+        await a.manager.queueUpload(file, { flush: true });
+        expect(a.storage.get(key)).toBe('broken');
+        expect(cloudDoc(file)).toEqual(remote);
+        expect(a.manager.pendingUploads.has(file)).toBe(true);
+        a.storage.set(key, '["retired"]');
+        await a.flush();
+        expect(cloudDoc(file).solved.sort()).toEqual(['first-fall', 'retired']);
+    });
+
+    it.each([
+        { schemaVersion: 2, ...remote },
+        { version: 1, solved: [null] },
+    ])('leaves incompatible cloud progress untouched (%j)', async (saved) => {
+        const a = createDevice();
+        steam.cloud.set(file, JSON.stringify(saved));
+        a.storage.set(key, '["retired"]');
+        await a.manager.queueUpload(file, { flush: true });
+        expect(cloudDoc(file)).toEqual(saved);
+        expect(a.storage.get(key)).toBe('["retired"]');
+        expect(a.manager.pendingUploads.has(file)).toBe(true);
+    });
 });
 
 describe('Steam Cloud before the session has read the cloud', () => {

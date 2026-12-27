@@ -501,3 +501,13 @@ preserve session and retired solves and avoid overwriting an unreadable slot.
 `node ../scratch/audio-review/stillfall-recovery.mjs "$PWD"` retained all IDs
 across normal, transient, legacy quota and separate-tab writes. Next verify
 cloud convergence for the same solves and fix the audio failure during a solve.
+
+**01:57** Verified `24c79bc`. **P0 cloud progress loss fixed on mocked Steam.**
+SteamCloudSyncManager merged disk and remote only, then could acknowledge a
+partial union without uploading it. Reconcile all three sources at write time,
+compare the live set in stable order and retain pending uploads on faults.
+Four new failing cases now pass, including invalid and future files. Three
+`node ../scratch/audio-review/cloud-stillfall.mjs "$PWD"` cases now converge on
+both IDs after two syncs, previously one remote ID in two cases and loss of
+the in-memory solve. `npx vitest run tests/unit/steam-cloud* tests/unit/cloud-record* tests/unit/stillfall-{mode,hud,rename-migration}.test.js tests/unit/theme-collection-cloud.test.js --maxWorkers=3` passed 158 tests, lint delta clean.
+Next guard Stillfall outcome publication and audit breathing storage.

@@ -1,6 +1,7 @@
 import steamService from './steam-service.js';
 import { legacyAwards, validRun } from '../progression/record-book.js';
 import { CloudRecordGenerations, protectedFile } from './cloud-record-generations.js';
+import { mergeStillfallSolves, readStillfallSolves } from '../progression/stillfall-storage.js';
 import { stillfallProgress } from '../stillfall/stillfall-progress.js';
 import { STEAM_EVENTS, STEAM_STORAGE_KEYS } from './steam-config.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
@@ -25,6 +26,10 @@ const CLOUD_FILES = {
 
 const ODYSSEY_STORAGE_KEY = 'serenityBlocks_odysseyProgress';
 const cloudWallClock = () => Date.now();
+
+const validStillfallSave = (data) => data?.version === 1
+    && (data.schemaVersion === undefined || data.schemaVersion === 1)
+    && Array.isArray(data.solved) && data.solved.every((id) => typeof id === 'string' && id.length < 100);
 
 const CLOUD_SETTINGS_KEYS = [
     'gameMode',
@@ -414,9 +419,12 @@ export class SteamCloudSyncManager {
                 if (fileName === CLOUD_FILES.STILLFALL) {
                     const remote = await steamService.cloudRead(fileName);
                     if (!remote?.supported || remote.success === false) throw new Error('Puzzle progress unavailable');
-                    if (remote.data != null && !await this._applyCloudData(fileName, safeParse(remote.data))) {
-                        this._quarantine(fileName, remote.data); throw new Error('Puzzle progress needs recovery');
+                    const data = remote.data == null ? { version: 1, solved: [] } : safeParse(remote.data);
+                    if (!validStillfallSave(data)) {
+                        this._quarantine(fileName, remote.data);
+                        throw new Error('Puzzle progress needs recovery');
                     }
+                    if (!await this._applyCloudData(fileName, data)) throw new Error('Local solves unavailable');
                     payload = null;
                 }
                 if ((fileName === CLOUD_FILES.HIGHSCORES || fileName === CLOUD_FILES.STATS)
@@ -557,8 +565,27 @@ export class SteamCloudSyncManager {
         if (this.pendingUploads.has(fileName)) {
             await this._flushPendingUploads();
             if (this.backgroundSyncStopped || this.pendingUploads.has(fileName)) return;
+            if (fileName === CLOUD_FILES.STILLFALL) return; // The flush just read and merged both lists.
         }
         const localEntry = this.manifest.files?.[fileName] || null;
+
+        // A solve can still be in memory after a storage failure. Compare the live
+        // union, not the last manifest or the clocks on the two devices. The uploader
+        // reads the remote list again just before merging and writing both copies.
+        if (fileName === CLOUD_FILES.STILLFALL) {
+            const live = await this._buildLocalPayload(fileName);
+            if (this.backgroundSyncStopped) return;
+            if (live?.hash !== cloudEntry?.hash) {
+                await this.queueUpload(fileName, { flush: true });
+            } else if (live) {
+                // Memory and disk can each be missing part of the matching union.
+                const applied = await this._applyCloudData(fileName, JSON.parse(live.json));
+                if (applied && localEntry?.hash !== live.hash) {
+                    this._updateManifestEntry(fileName, { ...live, updatedAt: cloudEntry.updatedAt });
+                }
+            }
+            return;
+        }
 
         // Cosmetic ownership is monotonic on EVERY device/clock ordering, not
         // just the timestamp-tie conflict path used by settings documents.
@@ -928,10 +955,10 @@ export class SteamCloudSyncManager {
         // These imports do not emit local-save events. Suppressing across their
         // asynchronous transactions would discard real settings/mode saves, including quit saves.
         if (fileName === CLOUD_FILES.STILLFALL) {
-            if (data?.version !== 1 || !Array.isArray(data.solved)) return false;
-            const ids = [...new Set([...this._solved(), ...data.solved.filter((id) => typeof id === 'string' && id.length < 100)])];
-            localStorage.setItem('serenity.stillfall.solved', JSON.stringify(ids));
-            stillfallProgress.restore(ids);
+            if (!validStillfallSave(data)) return false;
+            const result = mergeStillfallSolves([...stillfallProgress.solvedIds(), ...data.solved]);
+            if (!result) return false;
+            stillfallProgress.restore(result.ids);
             return true;
         }
         if (fileName === CLOUD_FILES.HIGHSCORES) return this._applyHighScores(data);
@@ -1260,10 +1287,6 @@ export class SteamCloudSyncManager {
         return Object.values(completedLevels || {}).reduce((sum, entry) => sum + (entry?.stars || 0), 0);
     }
 
-    _solved() {
-        return safeParse(localStorage.getItem('serenity.stillfall.solved') || localStorage.getItem('serenity.faultLines.solved')) || [];
-    }
-
     async _buildLocalPayload(fileName, { includeUpdatedAt = true, updatedAt: queuedAt } = {}) {
         let payload = null;
 
@@ -1279,8 +1302,19 @@ export class SteamCloudSyncManager {
         } else if (fileName === CLOUD_FILES.STATS) {
             payload = await this._exportStats({ includeUpdatedAt });
         } else if (fileName === CLOUD_FILES.STILLFALL) {
-            const solved = this._solved();
+            const saved = readStillfallSolves();
+            if (!saved) {
+                if (queuedAt !== undefined) throw new Error('Local solves unavailable');
+                return null;
+            }
+            // Stable ordering prevents two devices with different solve orders
+            // from taking turns rewriting the same set on every refresh.
+            const solved = [...new Set([...saved, ...stillfallProgress.solvedIds()])].sort();
             if (solved.length) payload = { version: 1, solved };
+            if (payload && !validStillfallSave(payload)) {
+                if (queuedAt !== undefined) throw new Error('Unsupported local solves');
+                return null;
+            }
         } else if (fileName === CLOUD_FILES.UNLOCKS) {
             payload = this.themeCollection?.exportData() || null;
         } else {
