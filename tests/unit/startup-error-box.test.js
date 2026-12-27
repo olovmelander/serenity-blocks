@@ -6,6 +6,7 @@
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
+import { WebGLRenderer } from '../../src/rendering/renderer.js';
 import { showStartupErrorBox } from '../../src/ui/startup-error-box.js';
 
 function fakeElement(tagName) {
@@ -54,6 +55,22 @@ describe('showStartupErrorBox', () => {
         expect(restart.focus).toHaveBeenCalledOnce();
         restart.click();
         expect(reload).toHaveBeenCalledOnce();
+    });
+
+    it('stops startup before using a missing background context', () => {
+        const getContext = vi.fn(() => null);
+        expect(() => new WebGLRenderer({ getContext })).toThrow(/Cannot create WebGL context/);
+        expect(getContext.mock.calls.map(([kind]) => kind)).toEqual(['webgl', 'experimental-webgl']);
+    });
+
+    it('explains unavailable graphics before the details and keeps Restart accessible', () => {
+        vi.stubGlobal('document', { body: fakeElement('body'), createElement: fakeElement });
+        const error = new Error('Cannot create WebGL context, aborting.');
+        const [, lead, restart, details] = showStartupErrorBox(error).children;
+        expect(lead.textContent).toContain('WebGL');
+        expect(lead.textContent).toContain('graphics acceleration');
+        expect(details.children[1].textContent).toBe(error.message);
+        expect(restart.focus).toHaveBeenCalledOnce();
     });
 
     it('names a thrown non-Error value', () => {

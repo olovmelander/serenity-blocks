@@ -691,8 +691,7 @@ export class WebGLRenderer {
             });
 
         if (!this.gl) {
-            console.error('WebGL not supported!');
-            return;
+            throw new Error('Cannot create WebGL context for the background.');
         }
 
         console.log('[WebGLRenderer] WebGL context created successfully');

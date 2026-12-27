@@ -78,7 +78,7 @@ import { SettingsManager, initializeSettingsUI, updateGamepadControlsDisplay } f
 import { InputController, setupKeyboardControls } from './ui/controls.js';
 import { createKeyboardGameProbes } from './ui/keyboard-game-probes.js';
 import { GamepadController } from './ui/gamepad-controller.js';
-import { showStartupErrorBox } from './ui/startup-error-box.js';
+import { explainGraphicsFailure, showStartupErrorBox } from './ui/startup-error-box.js';
 import { HighScoreManager } from './ui/high-scores.js';
 import { GameModeUI } from './ui/game-mode-ui.js';
 import { introAnimation } from './ui/intro-animation.js';
@@ -602,7 +602,12 @@ class SerenityBlocks {
 
             // 3. Initialize Phaser game instance
             updateStartupShellStatus('Initializing game engine');
-            await this.initializePhaserGame();
+            try {
+                await this.initializePhaserGame();
+            } catch (error) {
+                this.webglRenderer.cleanup();
+                throw error;
+            }
 
             // 4. Initialize caches
             // Grid cache initialized when needed
@@ -1322,16 +1327,8 @@ class SerenityBlocks {
     async initializePhaserGame() {
         const Phaser = await loadPhaserLibrary();
 
-        // Phaser 4 is now imported as ES module
-        if (!Phaser) {
-            console.error('[Phaser 4 Init] Phaser module not loaded');
-            return;
-        }
-
-        // Validate required Phaser APIs for Phaser 4 compatibility
-        if (!Phaser.Game || !Phaser.Scene) {
-            console.error('[Phaser 4 Init] Phaser core classes not available');
-            return;
+        if (!Phaser?.Game || !Phaser.Scene) {
+            throw new Error('Phaser core classes are unavailable.');
         }
 
         const PhaserRef = Phaser;
@@ -1340,17 +1337,9 @@ class SerenityBlocks {
             webglSupport: typeof PhaserRef.WEBGL !== 'undefined',
         });
 
-        // Create scene classes with Phaser 4 reference
-        let BackgroundScene; let BoardScene; let
-            MultiplayerBoardScene;
-        try {
-            BackgroundScene = createBackgroundScene(PhaserRef);
-            BoardScene = createBoardScene(PhaserRef);
-            MultiplayerBoardScene = createMultiplayerBoardScene(PhaserRef);
-        } catch (error) {
-            console.error('[Phaser 4 Init] Failed to create scene classes:', error);
-            return;
-        }
+        const BackgroundScene = createBackgroundScene(PhaserRef);
+        const BoardScene = createBoardScene(PhaserRef);
+        const MultiplayerBoardScene = createMultiplayerBoardScene(PhaserRef);
 
         const singleBoardWidth = COLS * BLOCK_SIZE;
         // Use only visible playfield for Phaser world (excludes hidden rows)
@@ -1472,14 +1461,9 @@ class SerenityBlocks {
             transparent: config.transparent,
         });
 
-        try {
-            this.phaserGame = new PhaserRef.Game(config);
-            console.log('[Phaser 4 Init] Game instance created successfully');
-        } catch (error) {
-            console.error('[Phaser 4 Init] Failed to create game instance:', error);
-            // Fallback to canvas rendering if Phaser fails
-            console.warn('[Phaser 4 Init] Falling back to canvas rendering');
-        }
+        // The board requires WebGL. Let startup surface the original failure.
+        this.phaserGame = new PhaserRef.Game(config);
+        console.log('[Phaser 4 Init] Game instance created successfully');
     }
 
     /**
@@ -5095,6 +5079,8 @@ async function bootstrap() {
         if (startupShellDismissed || !failurePanel || failurePanel.hidden) {
             dismissStartupShell('bootstrap-error');
             showStartupErrorBox(error);
+        } else {
+            explainGraphicsFailure(failurePanel.querySelector('.startup-failure__lead'), error);
         }
     }
 }
