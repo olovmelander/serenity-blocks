@@ -866,3 +866,51 @@ respectively. Only 12 clears per path per version. Investigate that
 canonical increase and repeat with more samples. No rendering included.
 Started `raceL`, `multiL` and `physics.sh repriseC game` on immutable
 `stable` at 09f6c6e. Next measure removing the per-lock collision clone.
+
+**15:23** Verified `a48ea28` and code `57dc45d`. On `09f6c6e` the online
+subset passed 2,367/2,367 in 159 files. Race kit passed 17 offsets, 20
+partitions (including both winner checks), 84 V2 migration checks and
+17 other regressions. All three long fixed runs and the deep board
+matched original baseline logs outside timing samples. At level 40 seed
+8088 the new variable pass matched 16,884 across all five rates.
+
+For the large double, isolated the last lock in `engine/heavy.mjs`,
+copying the pre-lock state outside timing. Two blocks via
+`SCRIPT=heavy bash engine/block.sh settleClear1 unpaused stable 4 120`
+and `settleClear2`, 16 warm-ups, 480 samples per version per path.
+Fixed 6.09 → 5.71 ms median CPU and canonical 11.09 → 10.17 ms.
+Legacy 6.28 → 7.77 ms. Increased to 520 measured per process
+(`SCRIPT=heavy MODES=legacy bash engine/block.sh settleClear3 unpaused stable 4 520`).
+7.20 → 7.27 ms (+1.0%, within run variation), p95 18.90 → 16.09.
+No clear conclusion on legacy. Corrected the scratch aggregator to
+handle a run containing only clears and processed the same samples.
+
+P2 collision. Only movement checks and the landing search consume the
+private cache. It deep-copied colors, IDs and blind markers per cell.
+`game.js` now snapshots ten occupied bits per row. The visual-field spy
+failed on the original. A JSON round trip broke the first prototype's
+floor check, so a cache that lost its typed-array identity is rebuilt.
+`collision-snapshot.test.js` covers both plus 10,240 probes across all
+row patterns, Infinity ghost invalidation and edges. Fixed import lint
+on the new test. The scratch copy lacks .git so garbage-boundary's
+git ls-files check failed there. On branch 782/782 passed, via
+`taskset -c 2 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{stable-lock,post-clear-clock,*physics*,*no-clear*,*cascade*,*movement*,*hard-drop*,infinity-roof-clears,*fixed-cascade*,golden-rule-fixtures,odyssey-modifiers,solid-rows,*confirmation*,*ffa-input*,*placement*,*hit-stop*}.test.js tests/unit/{collision-snapshot,restore*,board-render*,*ghost*,*rotation*,*infinity*,*garbage*,*blind*,pieces*,replay-*}.test.js src/core/__tests__/infinity-grid.test.js `. Typecheck, fitness
+and test lint passed. No added game lint findings. Existing cadence
+tapes (576 + 2,880, 445,914 locks combined) matched the full logs from
+0329d44 byte for byte.
+
+CPU vs 09f6c6e in µs. Repeat the two blocks as
+`bash engine/block.sh mask3 stable occupancy2 1 4`, `mask4`, then
+`python3 engine/pool.py mask3 mask4`. 7,552 tall ordinary locks per
+path/version. Median legacy 263.5 → 177.5 (−32.6%), fixed 258.0 → 171.4
+(−33.6%), canonical 242.0 → 154.0 (−36.4%). P95 438.3 → 359.8,
+429.7 → 267.7 and 554.4 → 247.9. Under 200 rows all medians improved
+but fixed p95 rose 50.0 → 71.1. Check again in the combined run.
+`SCRIPT=compact bash engine/block.sh compact3 stable occupancy2 3 48`
+and compact4 on a standard 24-row board, two warm-ups, 2,000 locks per
+round including move and ghost, 800 lines, score 4572100. 307,200
+ordinary locks per path/version improved 5.7 → 4.1, 4.8 → 4.1, 4.9 → 4.2.
+76,800 clears each mixed at 27.2 → 23.2, 23.7 → 25.4 and 29.4 → 30.9.
+No GPU claims. Portable replay kit check running. Next measure redundant
+work during actual clears. There are no live calls of
+`syncBoardGridForRender` in src, so leave that helper alone.
