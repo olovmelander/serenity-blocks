@@ -341,6 +341,13 @@ export function handleFfaAttackRequest(game, msg) {
     if (placement && reportedPlacement(attacker, game.roundGeneration) >= placement) {
         return reject('duplicate_clear');
     }
+    // A later spawn proves the host finished this lock. The peer may
+    // have predicted a clear with a move that arrived after gravity
+    // locked the piece. Only a recorded clear can back a late report.
+    if (placement && placement < attacker.gameState?.piecesPlaced
+        && !awaitingReports(attacker, game.roundGeneration)?.some((clear) => clear.placement === placement)) {
+        return reject('unconfirmed_clear');
+    }
     if (!plausibleAttack(game, attacker, sanitized.summary)) return reject('implausible_attack');
 
     if (!game._attackRequestBuckets) game._attackRequestBuckets = new Map();

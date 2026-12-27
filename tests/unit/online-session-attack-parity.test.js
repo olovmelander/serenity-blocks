@@ -39,6 +39,39 @@ function dropSequence(games, columns, interval) {
 }
 
 describe('online attack parity with independent production loops', () => {
+    it.each([
+        [6, 0, true],
+        [6, 96, false], [6, 164, false], [6, 260, false],
+        [4, 96, true], [4, 164, true], [4, 260, true],
+    ])('checks a double at column %i with %i ms outbound delay', async (gap, delay, confirmed) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 7 }, 1630);
+        const seat = host.players.get('P1');
+        const local = peer.getLocalPlayer().gameState;
+        const remote = seat.gameState;
+        // Gravity alone fills the central gap. The side gap needs the
+        // last move to reach the host before the fifth O locks.
+        await dropSequence([peer], [0, 2, gap === 6 ? 4 : 6, 8], 208);
+        await advance(gap === 6 ? 1344 : 1504);
+        expect(local).toMatchObject({ piecesPlaced: 5, currentPiece: { type: 'O', x: 4 }, isGrounded: true });
+        expect(remote).toMatchObject({ piecesPlaced: 5, currentPiece: { type: 'O', x: 4 } });
+        const record = vi.spyOn(host, '_recordNetEvent');
+        if (delay) peer.network.setNetworkImpairment({ enabled: true, minDelayMs: delay, maxDelayMs: delay });
+        dropAtColumn(peer, gap);
+        expect(local.isProcessingPhysics).toBe(true);
+        await advance(640);
+        expect(remote.lines).toBe(confirmed ? 2 : 0);
+        expect(seat.attacksSent).toBe(confirmed ? 1 : 0);
+        expect(host.getLocalPlayer().garbageQueue.getTotalLines()).toBe(confirmed ? 2 : 0);
+        expect(host._attackLedgers?.get('P1')?.claimed || 0).toBe(confirmed ? 2 : 0);
+        const rejected = record.mock.calls.filter(([name]) => name === 'attack_request_rejected');
+        expect(rejected.map(([, data]) => data.reason)).toEqual(confirmed ? [] : ['unconfirmed_clear']);
+        await advance(1280);
+        expect(local.lines).toBe(remote.lines);
+        expect(peer.resyncInputFrozen).toBe(false);
+    });
+
     it.each(['H0', 'P1'])('routes the clear and its garbage settle once each for %s', async (id) => {
         session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3'] });
         const { host, peers } = session;

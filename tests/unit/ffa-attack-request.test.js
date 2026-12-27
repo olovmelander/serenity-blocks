@@ -152,6 +152,25 @@ describe('consumeAttackRequestToken', () => {
 });
 
 describe('handleFfaAttackRequest', () => {
+    it('does not spend an earlier clear or the next life on an unconfirmed late placement', () => {
+        const game = makeHost();
+        const player = game.players.get('PEER');
+        const report = (placement) => request(physicsSummary(), { placement });
+        player.gameState.piecesPlaced = 5;
+        noteCopyClear(game, 'PEER', physicsSummary());
+        player.gameState.piecesPlaced = 7;
+        expect(handleFfaAttackRequest(game, report(6))).toBe(false);
+        expect(awaitingReports(player, game.roundGeneration).map((c) => c.placement)).toEqual([5]);
+        expect(game._attackLedgers.get('PEER').claimed).toBe(0);
+        player._respawnSeq = 1;
+        expect(handleFfaAttackRequest(game, report(5))).toBe(false);
+        expect(game.attackRouter.routeAttack).not.toHaveBeenCalled();
+        // A current lock and an unstamped legacy request retain their normal checks.
+        expect(handleFfaAttackRequest(game, report(7))).toBe(true);
+        expect(handleFfaAttackRequest(game, request(physicsSummary()))).toBe(true);
+        expect(game.attackRouter.routeAttack).toHaveBeenCalledTimes(2);
+    });
+
     it('bounds unacknowledged copy clears to the current life and keeps snapshots immutable', () => {
         const game = makeHost();
         const player = game.players.get('PEER');
