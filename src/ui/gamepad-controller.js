@@ -850,7 +850,7 @@ export class GamepadController {
                 // not also close that menu, nor hard-drop when it closes over a run; A
                 // that confirms must not also rotate.
                 this.latchMenuButtons(freshGamepad, slot);
-                this.odysseyHeldInputs[slot] = this.getGameplayPressedState(freshGamepad, slot);
+                this.suspendGameplayInput(freshGamepad, slot);
                 continue;
             }
 
@@ -885,8 +885,8 @@ export class GamepadController {
                     }
                     this.chatStickHeld = pressed;
                     if (document.activeElement === chat) {
+                        this.suspendGameplayInput(freshGamepad, slot);
                         if (freshGamepad.buttons[BUTTON_MAP.B]?.pressed) chat.blur();
-                        this.clearDasTimers(slot);
                         continue;
                     }
                 }
@@ -914,6 +914,23 @@ export class GamepadController {
                 // Always check for Start button to open settings, even without gameActions
                 this.processGamepadInput(freshGamepad, slot);
             }
+        }
+    }
+
+    /**
+     * While another surface has the pad, stop both repeat clocks and keep
+     * the physical state current. A release here never reaches gameplay.
+     */
+    suspendGameplayInput(gamepad, slot) {
+        this.clearDasTimers(slot);
+        if (this.fixedTickTouchedStates[slot].size || this.fixedTickHeldActions[slot].size) {
+            this.clearFixedTickInput({ slot, dropPhysicalLatches: true });
+        }
+        const held = this.getGameplayPressedState(gamepad, slot);
+        this.odysseyHeldInputs[slot] = held;
+        // Menu Start has its own edge detection. Only copy gameplay actions.
+        for (const action of GAMEPLAY_BINDING_ACTIONS) {
+            this.previousStates[slot][action] = held[action];
         }
     }
 
@@ -1160,14 +1177,12 @@ export class GamepadController {
 
     /** A completed orb owns the pad; its finishing press cannot also choose a destination. */
     processOdysseySheetInput(gamepad, slot, open) {
-        this.odysseyHeldInputs[slot] = this.getGameplayPressedState(gamepad, slot);
+        this.suspendGameplayInput(gamepad, slot);
         // The transparent portal/Ready cue still owns input until the next board
         // is ready. Its inert controls cannot receive focus or activate, but Start
         // must not open Settings behind it and held buttons must remain latched.
         if (open.element.inert) {
             this.odysseySheetElements[slot] = null;
-            this.clearFixedTickInput({ slot });
-            this.clearDasTimers(slot);
             return;
         }
         if (slot === 0 && !open.element.contains(document.activeElement)) {
@@ -1175,8 +1190,6 @@ export class GamepadController {
         }
         if (this.odysseySheetElements[slot] !== open.element) {
             this.odysseySheetElements[slot] = open.element;
-            this.clearFixedTickInput({ slot });
-            this.clearDasTimers(slot);
             this.latchMenuButtons(gamepad, slot);
             return;
         }
@@ -1234,7 +1247,7 @@ export class GamepadController {
      */
     latchAllHeld(gamepad, slot) {
         this.latchMenuButtons(gamepad, slot);
-        this.odysseyHeldInputs[slot] = this.getGameplayPressedState(gamepad, slot);
+        this.suspendGameplayInput(gamepad, slot);
         const previous = this.previousStates[slot];
         const down = (index) => Boolean(gamepad.buttons[index]?.pressed);
         Object.assign(previous, {
@@ -1287,7 +1300,7 @@ export class GamepadController {
      */
     processMenuOwnedInput(gamepad, slot, menuSheet) {
         // Kept current while the menu is up; gameplay holds these until they are released.
-        this.odysseyHeldInputs[slot] = this.getGameplayPressedState(gamepad, slot);
+        this.suspendGameplayInput(gamepad, slot);
         const owner = menuSheet?.element || 'menu';
         if (this.menuOwners[slot] !== owner) {
             // The first poll of a new menu only latches what is already held.

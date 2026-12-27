@@ -935,3 +935,14 @@ pressed fresh 1 for both paths. `npx vitest run tests/unit/gamepad-held-directio
 28 green. `taskset -c 0,1 npx vitest run tests/unit/keyboard- tests/unit/gamepad- tests/unit/das- tests/unit/input- tests/unit/online-fixed- tests/unit/ffa-fixed- tests/unit/local-fixed- tests/unit/instant- tests/unit/soft-drop- tests/unit/player-input- tests/unit/single-player- tests/unit/controls- tests/unit/game-loop- tests/unit/local-multiplayer- --maxWorkers=2 tests/unit/odyssey-gamepad tests/unit/odyssey-*-pad tests/unit/controller- tests/unit/focus-pause tests/unit/*-pad- tests/unit/serenity-` 748/748, scoped lint unchanged. Mocks
 only. Identical models reusing an index without any visible absence
 or browser events cannot be distinguished. Next menu and chat latches.
+
+**03:26** Verified `e2c31ea`. P1 pad input during chat and menus.
+`node ../scratch/input-review/check.mjs` left fixed movement running
+through 60 hands-off chat polls, dropped on B held to leave on both
+clocks, and ignored a fresh hold released previously during pause.
+A first display via head closed stdout early. Complete file capture
+and 3 new red tests confirmed the issues. Clear both repeat paths
+when the pad changes owners and track releases on the covering surface.
+Repeat probe passed, including first hold. `npx vitest run tests/unit/gamepad-held-direction-run-boundary.test.js tests/unit/gamepad-fixed-input-adapter.test.js tests/unit/gamepad-hold-up.test.js --maxWorkers=2 tests/unit/gamepad-menu-release-latch.test.js tests/unit/odyssey-gamepad-flow-input.test.js`
+3 failed before patch. Same broad pad command as 03:24 now 751/751
+with unchanged scoped lint. Next keyboard focus and live remapping.
