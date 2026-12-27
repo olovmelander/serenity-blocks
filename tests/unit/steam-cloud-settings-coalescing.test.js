@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STEAM_STORAGE_KEYS } from '../../src/core/steam/steam-config.js';
 import { SteamCloudSyncManager } from '../../src/core/steam/steam-cloud-sync.js';
 import { eventBus, EVENTS } from '../../src/events/event-bus.js';
+import { sanitizeCollectionThemeSetting } from '../../src/ui/theme-collection-integration.js';
 import { SettingsManager } from '../../src/ui/settings.js';
 
 const steam = vi.hoisted(() => ({
@@ -892,5 +893,85 @@ describe('Steam Cloud uploads before the desktop app quits (audit LIFE-14)', () 
         await Promise.all([running, beforeQuit]);
         expect(uploadedFiles()).toEqual(['settings.json', 'keybinds.json']);
         expect(manager.pendingUploads.size).toBe(0);
+    });
+});
+
+describe('changes to preferences while waiting for a collection refresh', () => {
+    it('keeps a temporary Forest selection local when a saved collection is missing', () => {
+        const settings = new SettingsManager();
+        settings.update({ backgroundTheme: 'cinder-drift', musicTrack: 'CinderDrift' }, false);
+        settings.save({ emitEvent: false });
+        const themeCollection = { isUnlocked: (id) => id === 'forest' };
+        sanitizeCollectionThemeSetting({ settingsManager: settings, themeCollection });
+        const next = new SettingsManager();
+        expect(next.load()).toMatchObject({ backgroundTheme: 'forest', musicTrack: 'EchoesOfTheSoul' });
+        expect(next.takeStartupEdits()).toEqual([]);
+    });
+
+    it('uploads a deliberate music edit without replacing a world still waiting on its grant', async () => {
+        const settings = new SettingsManager();
+        const themeCollection = {
+            getThemeStatus: (themeId) => ({ themeId }),
+            isUnlocked: (id) => id === 'forest' || id === 'blood-moon',
+            subscribe: () => () => {},
+        };
+        const manager = new SteamCloudSyncManager({ settingsManager: settings, themeCollection });
+        managers.push(manager);
+        const file = 'settings.json';
+        manager._registerEventHandlers();
+        markCloudRead(manager);
+        const doc = JSON.stringify({ musicTrack: 'CinderDrift', backgroundTheme: 'cinder-drift' });
+        acknowledgeSettings(doc);
+        manager.preferenceCopies.set(file, doc);
+        settings.update({ musicTrack: 'BloodMoon' });
+        settings.save();
+        await manager.flushPendingUploads();
+        expect(JSON.parse(settingsWrites()[0][1]).settings).toMatchObject({
+            musicTrack: 'BloodMoon', backgroundTheme: 'cinder-drift',
+        });
+        expect(settings.get()).toMatchObject({ musicTrack: 'BloodMoon', backgroundTheme: 'forest' });
+        manager.dispose();
+    });
+
+    it.each(['before', 'after'])('keeps theme and song if unlocks arrive %s upload', async (stage) => {
+        const settings = new SettingsManager();
+        settings.save({ emitEvent: false });
+        const original = settings.get();
+        const owned = new Set(['forest']);
+        const themeCollection = {
+            getThemeStatus: (themeId) => ({ themeId }),
+            isUnlocked: (themeId) => owned.has(themeId),
+            subscribe: () => () => {},
+        };
+        const manager = new SteamCloudSyncManager({ settingsManager: settings, themeCollection });
+        managers.push(manager);
+        markCloudRead(manager);
+        manager._registerEventHandlers();
+        const file = 'settings.json';
+        manager.preferenceCopies.set(file, JSON.stringify(manager._exportSettings()));
+        const choice = { musicTrack: 'CinderDrift', backgroundTheme: 'cinder-drift' };
+        let remote = JSON.stringify({ settings: choice });
+        steam.cloudRead.mockImplementation(async (name) => ({ supported: true, data: name === file ? remote : null }));
+        steam.cloudWrite.mockImplementation(async (name, data) => {
+            if (name === file) remote = data;
+            return { supported: true, success: true };
+        });
+        if (stage === 'before') owned.add(choice.backgroundTheme);
+        const setVolume = async (musicVolume) => {
+            settings.update({ musicVolume });
+            settings.save();
+            await manager.flushPendingUploads();
+            if (stage === 'after') {
+                expect(settings.get().musicTrack).toBe(original.musicTrack);
+                expect(settings.get().backgroundTheme).toBe('forest');
+            }
+            expect(JSON.parse(remote).settings).toMatchObject({ ...choice, musicVolume });
+        };
+        await setVolume(0.2);
+        await setVolume(0.3);
+        owned.add(choice.backgroundTheme);
+        await manager._syncFile(file, { files: { ...manager.manifest.files } });
+        expect(new SettingsManager().load()).toMatchObject({ ...choice, musicVolume: 0.3 });
+        manager.dispose();
     });
 });

@@ -2496,3 +2496,25 @@ simulated desktop. `taskset -c 0 node_modules/.bin/vitest run tests/unit/setting
 repeated on c28bde3 with 6,000 five-device cycles, 17,912 edits,
 3,503 injected faults and no final mismatches. Next protect stored
 theme and music selection while waiting for unlocks to arrive.
+
+**07:45** Verified `9aaff6c`. P2. An automatic local Forest fallback
+could overwrite another device's newly selected world and song if
+preferences arrived before the unlocks. Keep the last confirmed account
+choices on unrelated uploads. Retry local adoption through normal
+ownership checks when grants catch up even with an unchanged settings
+hash. Clean startup repair is silent. `taskset -c 4 node ../scratch/save-integrity/stale-collection.mjs "$PWD"`
+12/18 → 18/18, `taskset -c 4 node ../scratch/save-integrity/startup-collection.mjs "$PWD"` 12/16 → 16/16.
+`taskset -c 0 node_modules/.bin/vitest run tests/unit/steam-cloud-settings-coalescing.test.js -t 'waiting for a collection'` 1/3 → 3/3 and added an explicit edit control.
+`taskset -c 1,2 node_modules/.bin/vitest run tests/unit/steam- tests/unit/odyssey-save- tests/unit/theme-collection-cloud tests/unit/score- tests/unit/local-score-save tests/unit/high-score --maxWorkers=2 tests/unit/settings- tests/unit/reduce-flashing tests/unit/theme-collection- tests/unit/theme-music- tests/unit/development-collection- tests/unit/main-` 1,130 passed, `taskset -c 0 npx vitest run --maxWorkers=1 tests/unit/steam-cloud-settings-coalescing.test.js tests/unit/steam-cloud-first-read.test.js tests/unit/settings-persistence-lifecycle.test.js` 138
+passed after formatting. Scoped ESLint unchanged 14 errors / 16 warnings.
+Next preserve unsent old-format remaps through upgrade.
+
+v30 at `43293ff` ran `(cd ../scratch/soak30 && ./red.sh && ./replay.sh)` then
+`(cd ../scratch/soak-delta && node end-summary.cjs 30)`. 50 deterministic simulated scenarios, 117 matches
+including 67 rematches and two one-hour simulated games. All 530 result
+views agreed with 154,294 drops, 636,173 inputs applied, 11,978 attacks,
+51,146 targeted rows, 103,982 drops of packets, 42,482 duplicates and
+112,205 reorderings. 3,074/3,079 transfer receipts (same five teardown
+cases as v29). No frozen players, leftover timers or result metadata
+disagreements. At cutoff 68 predicted final grids and 37 input sequence
+positions still differ. Separate from the verified standings.

@@ -574,9 +574,13 @@ export class SteamCloudSyncManager {
             if (this.reconciledFiles.has(fileName)) {
                 if (this.pendingUploads.has(fileName)) {
                     await this._flushPendingUploads(); // Re-reads the file before writing.
+                    if (!this.pendingUploads.has(fileName)) this._restoreCollectionChoices(fileName);
                     return;
                 }
-                if (cloudEntry?.hash && cloudEntry.hash === this.manifest.files?.[fileName]?.hash) return;
+                if (cloudEntry?.hash && cloudEntry.hash === this.manifest.files?.[fileName]?.hash) {
+                    this._restoreCollectionChoices(fileName);
+                    return;
+                }
                 // Hold new edits through the async read just as on first launch.
                 this.reconciledFiles.delete(fileName);
             }
@@ -1493,10 +1497,35 @@ export class SteamCloudSyncManager {
         };
     }
 
+    // The other device can send a world and song before our next unlocks
+    // read. Keep the original choices through unrelated uploads. Never use
+    // this copy for playback without going through the ownership checks.
+    _remoteCollectionChoices() {
+        const choices = {};
+        if (!this.themeCollection) return choices;
+        const doc = safeParse(this.preferenceCopies.get(CLOUD_FILES.SETTINGS));
+        const remote = doc?.settings || doc;
+        const edits = this.localEdits.get(CLOUD_FILES.SETTINGS);
+        for (const key of ['backgroundTheme', 'musicTrack']) {
+            if (!edits?.has(key) && typeof remote?.[key] === 'string') choices[key] = remote[key];
+        }
+        return choices;
+    }
+
+    _restoreCollectionChoices(fileName) {
+        if (fileName !== CLOUD_FILES.SETTINGS || this.backgroundSyncStopped || !this.themeCollection) return;
+        const choices = this._remoteCollectionChoices();
+        const current = this.settingsManager?.get();
+        if (current && Object.keys(choices).some((key) => choices[key] !== current[key])) {
+            this._applySettings(choices);
+        }
+    }
+
     _exportSettings({ includeUpdatedAt = true, forUpload = false } = {}) {
         if (!this.settingsManager) return null;
         const settings = (forUpload && this.settingsManager.getSavedSettings?.()) || this.settingsManager.get();
         const filtered = pickKeys(settings, CLOUD_SETTINGS_KEYS);
+        if (forUpload) Object.assign(filtered, this._remoteCollectionChoices());
         const payload = {
             version: 1,
             settings: filtered,
