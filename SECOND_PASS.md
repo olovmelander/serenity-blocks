@@ -687,3 +687,56 @@ scoped ESLint, fitness and typecheck clean. Running
 No pending edits in branch source. Next isolate first changed input in
 the long replay, complete proofK and dk, bring tested spillLab patch to the
 branch once suite2A finishes. First portable kit smoke passed.
+
+**14:59 CET** `suite2A` at 52596a6 finished with 32,715 passed and 3
+skipped across 1,698 files (1,601.57 s). Latest code `3884d28` fixes
+the compressed input case in `ffa-input-batching.js`, `ffa/input-defer.js`
+and `ffa-p2p-game-state.js`. Keep excess accepted moves and their drop
+in the existing bounded per-placement queue until there is capacity.
+A peer skips numbering moves it cannot buffer. Four new tests in
+`online-session-placement.test.js`. Rechecked on branch with
+`taskset -c 4 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{ffa-input*,online-session-placement,online-session-round-recovery,online-session-attack-parity,*resync*barrier*,*ffa*fixed*,*online*input*,match-compatibility,*ffa*garbage*,online-session-succession}.test.js`
+(348/348). Scoped ESLint 0 errors, 12 inherited line warnings. Fitness,
+typecheck, dependency boundaries passed.
+
+- Wi-Fi counterfactual, `bash edge/cut.sh cut consecutive spillLab 0`
+  or see inspect-replay and gatedProof. First two scratch attempts used
+  a symlink to the patched test helper, so the change took effect at
+  96,968 ms. Reran with an independent test copy, enabling the fix at
+  336,170 ms. First 10,444 board samples matched across both runs. At
+  336,280 ms the ACK now stops at 457, then 458 and 459 execute at
+  336,283. P3's placement 116 confirms once at 336,543. Previously
+  awarded 116 immediately and 117 again on recovery at 337,640. All
+  454 paired attacks matched. The independent resync still occurs.
+- `bash edge/proof.sh proofK spillLab 2` and
+  `CASES=4,13,7 bash edge/pairs.sh pk proofK 2`. Same receipt and
+  measurement scripts as proofI. Across 114 matches 570/570 agreed,
+  6,892 + 14,479 comparable clear reports matched including 4 + 29
+  corrections. 116 of 5,077 positive claims held for confirmation,
+  median 88, p95 420, max 480 ms. 12 holds unconfirmed. Of the 5 paid
+  without final confirmation (6 rows), all five host clears were in
+  progress at the timer. Of 11 missing reports 3 were positive. Replayed
+  using `CASES=4 LINK=57361 bash moves.sh strayK-57361 spillLab 2` etc.
+  P3 was locally topped out, then died on host before recovery. On 7883
+  P2 died on spawn. The last report (42139) hit the timer. No retroactive
+  awards after results or death.
+- 42-match total 117,968 frozen player-ms vs 182,960 baseline (−64,992,
+  −35.52%), 107,952 active. 259 pauses, median 416, p95 976, max 1,488.
+  19 matches ≥500 ms, 6 ≥1 s. `bash linkwire.sh dk spillLab 0`,
+  `BRIEF=1 node pairs.cjs da dg dh dk` passed 720/720 views in 144 matches.
+  All eight links improved over da. Total 1,248,496 → 925,120 player-ms
+  (−323,376, −25.90%), active 1,166,608 → 853,440. Pauses 2,258 → 1,699,
+  median 480 → 464, p95 1,072 unchanged, p99 1,424 → 1,392, peak
+  2,112 → 1,808 ms. 117 → 109 matches ≥500 ms and 61 → 49 ≥1 s.
+  5,693 stale placement rejections. Recovery completed 1,762/1,772 by
+  stop. Agents choose later moves based on play, so these are scenario
+  totals across all changes. Live Steam remains unverified.
+
+In flight `longK` on frozen spooled (3884d28) using `QA_CPU=0 bash extended.sh`.
+Isolated cadence trials in rhythmLab and rhythm2 use 52596a6 engine files.
+New post-clear clock tests originally 12/12 red. First candidate passed 12
+but capped two normal frame fragments as a stall following a double (2 rows
+and 10 ms left instead of 3 rows at 300 ms, both physics paths). Second
+candidate 28/28 and new test file lint clean. Scratch gameplay-event-payloads
+requires Git metadata. Repeat the related suite on branch. Next check
+pause, recording and replay boundaries, review wider rate tapes and integrate.
