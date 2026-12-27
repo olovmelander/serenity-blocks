@@ -149,7 +149,7 @@ export function configureLocalMultiplayerSimulationClock(mode) {
     const players = mode.multiplayerState?.players || [];
     players.forEach((gameState) => {
         gameState.simulationClock = loopState.simulationClock;
-        gameState.useFixedCascade = Boolean(includesBot && loopState.fixedTickEnabled);
+        gameState.useFixedCascade = loopState.fixedTickEnabled;
         if (!loopState.fixedTickEnabled) return;
         updateInputHandlingConfig(gameState.playerInput, settings);
         gameState.hitStopEnabled = !prefersReducedMotion(settings);

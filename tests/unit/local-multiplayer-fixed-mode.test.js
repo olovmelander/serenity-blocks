@@ -2,8 +2,9 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import {
-    applyGarbage, fillBag, spawnPiece,
+    applyGarbage, fillBag, hardDrop, spawnPiece,
 } from '../../src/core/game.js';
+import { prepareSingleLineClear } from './helpers/single-line-clear.js';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
 import { LocalBotManager } from '../../src/core/ai/local-bot-manager.js';
 import { gravityBoardKey, readGravityBoard } from '../../src/core/ai/gravity-search.js';
@@ -392,6 +393,25 @@ describe('Local Multiplayer fixed mode integration', () => {
         expect(regular.waves.some((wave) => wave[2] >= 2)).toBe(true);
         expect(regular.attacks.length).toBeGreaterThan(0);
         expect(run(165)).toEqual(regular);
+    });
+
+    it('drives all-human clear animations inside the opted-in barrier', () => {
+        const mode = createMode();
+        configureLocalMultiplayerSimulationClock(mode);
+        startLocalMultiplayerModeLoop(mode);
+        const { players } = mode.multiplayerState;
+        const spawns = [];
+        players.forEach((state) => {
+            prepareSingleLineClear(state);
+            hardDrop(state, null, { spawnPiece: () => spawns.push(state.simFrame) }, { fixedTick: true });
+        });
+        for (let frame = 0; frame < 30; frame++) {
+            mode.deps.frameRateController.updateCallback(0, 1000 / 30);
+        }
+        expect(players.map((state) => state.lines)).toEqual([1, 1]);
+        expect(spawns).toHaveLength(2);
+        expect(spawns[0]).toBe(spawns[1]);
+        stopLocalMultiplayerModeLoop(mode);
     });
 
     it('keeps the human clock when a saved bot sits outside the current roster', () => {

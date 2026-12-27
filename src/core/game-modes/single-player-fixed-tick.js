@@ -1,6 +1,7 @@
 // @ts-check
 
 import { processAutoDrop } from '../game.js';
+import { retireFixedCascade } from '../physics.js';
 import {
     FIXED_TICK_MAX_DEBT_MS,
     FIXED_TICK_MS,
@@ -72,8 +73,17 @@ export function startSinglePlayerFixedTickRuntime(runtime, gameState) {
         throw new TypeError('A fixed-tick runtime and GameState are required');
     }
 
+    // A replacement may take over without a normal, fenced stop. Cancel
+    // abandoned work without firing the outgoing board's callbacks.
+    const previous = runtime.gameState;
+    if (previous) {
+        previous.useFixedCascade = false;
+        if (previous.isProcessingPhysics) previous.retireLock();
+    }
     runtime.generation += 1;
     runtime.gameState = gameState;
+    // The logical clock owns line holds and settle delays as well as gravity.
+    gameState.useFixedCascade = true;
     runtime.accumulatorMs = 0;
     runtime.lastClockWarp = null;
     runtime.active = true;
@@ -83,10 +93,16 @@ export function startSinglePlayerFixedTickRuntime(runtime, gameState) {
 /** @param {SinglePlayerFixedTickRuntime} runtime */
 export function stopSinglePlayerFixedTickRuntime(runtime) {
     if (!runtime) return;
+    const { gameState } = runtime;
     runtime.generation += 1;
     runtime.active = false;
     runtime.gameState = null;
     runtime.accumulatorMs = 0;
+    if (gameState) {
+        gameState.useFixedCascade = false;
+        // No more ticks can resolve the captured physics barrier after stop.
+        retireFixedCascade(gameState);
+    }
 }
 
 /**

@@ -529,6 +529,8 @@ export class OdysseyMode extends BaseGameMode {
         session.retirementGeneration = retirementGeneration;
         if (ownsDrivers) {
             stopOdysseyTowerLook(this);
+            // Stopping the board clock can finish its pending waves synchronously.
+            session.retired = true;
             this._stopFixedTickSession();
             // A showcase lap's banner and Finish keys leave with the attempt (Retry used to keep them).
             this._hideGoalCompleteOverlay();

@@ -50,6 +50,7 @@ vi.mock('../../src/core/infinity-simulation-maintenance.js', () => ({
 }));
 
 const { fillBag, GameState, spawnPiece } = await import('../../src/core/game.js');
+const { prepareSingleLineClear } = await import('./helpers/single-line-clear.js');
 const { FIXED_TICK_MS } = await import('../../src/core/fixed-tick-clock.js');
 const {
     FIXED_HARD_DROP_HIT_STOP_MS,
@@ -645,6 +646,25 @@ describe('OdysseyMode fixed-tick loop adapter', () => {
             .toHaveBeenLastCalledWith((FIXED_TICK_MS * 2) / 1000);
         expect(victorySpy).toHaveBeenCalledTimes(2);
         expect(moduleMocks.maintainInfinitySimulation).toHaveBeenCalledOnce();
+    });
+
+    it('fences the outgoing attempt before draining a fixed clear on exit', async () => {
+        const { hardDrop } = await vi.importActual('../../src/core/game.js');
+        const { mode, session } = createMode({ fixed: true, needsHybrid: true });
+        const spawn = vi.fn();
+        const { gameState } = session;
+        session.hybridEngine.buildPhysicsCallbacks.mockReturnValue({ spawnPiece: spawn });
+        prepareSingleLineClear(gameState);
+        mode._startGameLoop(session);
+        hardDrop(gameState, null, mode._getPhysicsCallbacks(session), { fixedTick: true });
+        expect(gameState.isProcessingPhysics).toBe(true);
+
+        mode._retireLevelSession(session);
+        expect(gameState.isProcessingPhysics).toBe(false);
+        await mode._drainLevelSession(session);
+        expect(gameState.latestPhysicsPromise).toBeNull();
+        expect(gameState.lines).toBe(1);
+        expect(spawn).not.toHaveBeenCalled();
     });
 
     it('stops a catch-up batch on the first canonical time failure', () => {
