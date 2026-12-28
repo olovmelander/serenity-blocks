@@ -10,6 +10,7 @@
 import steamService from '../core/steam/steam-service.js';
 import { onMultiplayerEvent, MULTIPLAYER_EVENTS } from '../events/multiplayer-events.js';
 import { MessageTypes } from '../core/network/message-types.js';
+import { rememberChatMessage } from '../core/multiplayer/chat-history.js';
 import { escapeAttribute, sanitizeCssColor } from '../utils/dom-safety.js';
 import { csIcon } from './components/cosmic-icons.js';
 import {
@@ -199,9 +200,7 @@ export class MatchResultsModal {
             }
 
             // Add to local history/UI immediately for responsiveness (even if network missing)
-            if (this.gameState?.chatHistory) {
-                this.gameState.chatHistory.push(payload);
-            }
+            rememberChatMessage(this.gameState?.chatHistory, payload);
             this.addChatMessage({ ...payload, playerName: 'You', steamId: this.gameState?.localPlayerId });
             chatInput.value = '';
         };

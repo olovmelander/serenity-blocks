@@ -3,6 +3,7 @@
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { sessionTimeMs } from '../../network/session-time.js';
+import { rememberChatMessage } from '../chat-history.js';
 import {
     capPeerText, MAX_CHAT_CHARS, MAX_NAME_CHARS, peerColor,
 } from '../../network/peer-text.js';
@@ -63,8 +64,7 @@ export function handleFfaChat(game, msg, now = sessionTimeMs()) {
     }
     resolved.color = resolved.color || game.players?.get(resolved.steamId)?.color;
 
-    game.chatHistory.push(resolved);
-    if (game.chatHistory.length > 100) game.chatHistory.shift();
+    rememberChatMessage(game.chatHistory, resolved);
     game.chat?.addMessage(resolved);
     if (resolved.steamId !== game.localPlayerId) {
         emitMultiplayerEvent(MULTIPLAYER_EVENTS.CHAT_MESSAGE, { ...resolved });

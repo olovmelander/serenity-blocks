@@ -226,6 +226,21 @@ describe('chat-moderation: what a chat log shows', () => {
 });
 
 describe('chat-moderation in the match panel and the game state', () => {
+    it.each([false, true])('bounds appended DOM lines and keeps the welcome when present (%s)', (keepWelcome) => {
+        const { log } = makeLog();
+        Object.defineProperty(log, 'childElementCount', { get: () => log.children.length });
+        const options = { doc, keepWelcome };
+        if (keepWelcome) appendChatMessage(log, 'Welcome', options);
+        for (let i = 0; i < 350; i++) {
+            appendChatMessage(log, String(i), options);
+            const line = log.children.at(-1);
+            line.remove = () => log.children.splice(log.children.indexOf(line), 1);
+        }
+        const expected = Array.from({ length: 100 }, (_, i) => String(i + 250));
+        if (keepWelcome) expected.unshift('Welcome');
+        expect(log.children.map(lineText)).toEqual(expected);
+    });
+
     function makeMatchChat() {
         const { panel, log } = makeLog();
         const input = { value: '', blur: vi.fn() };

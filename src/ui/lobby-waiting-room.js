@@ -21,6 +21,7 @@ import { describeMatchLevelRule } from '../core/multiplayer/match-level-rule.js'
 import { describeVersusGameType } from '../core/multiplayer/versus-rules.js';
 import { listVersusAttackRules } from '../core/multiplayer/versus-attack-style.js';
 import { lobbySharesItsId } from '../core/multiplayer/lobby-type.js';
+import { CHAT_HISTORY_LIMIT, rememberChatMessage } from '../core/multiplayer/chat-history.js';
 import { warnHostIfRelayUnreachable } from '../core/steam/relay-network.js';
 import {
     appendChatMessage, chatIcon, chatModerationNote, createSteamProfileButton, isChatOn, isMuted,
@@ -305,7 +306,7 @@ export class LobbyWaitingRoom {
                 }
 
                 // Add to local history/UI
-                if (this.gameState.chatHistory) this.gameState.chatHistory.push(msgData);
+                rememberChatMessage(this.gameState.chatHistory, msgData);
                 this.addChatMessage({ ...msgData, playerName: 'You' });
                 chatInput.value = '';
             }
@@ -899,6 +900,7 @@ export class LobbyWaitingRoom {
 
     chatLogOptions() {
         return {
+            keepWelcome: true,
             localPlayerId: this.gameState?.localPlayerId,
             colorOf: (steamId) => this.getPlayerColor(steamId),
         };
@@ -916,6 +918,7 @@ export class LobbyWaitingRoom {
         const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         entry.innerHTML = `<span class="activity-dot" aria-hidden="true"></span><span class="activity-text">${this.escapeHtml(text)}</span><span class="activity-time">${time}</span>`;
         listEl.appendChild(entry);
+        if (listEl.childElementCount > CHAT_HISTORY_LIMIT) listEl.firstElementChild.remove();
         listEl.scrollTop = listEl.scrollHeight;
     }
 

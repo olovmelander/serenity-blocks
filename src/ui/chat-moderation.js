@@ -25,6 +25,7 @@
  * `.chat-profile-btn`, `.is-chat-off`, `.player-mute-btn`, `.player-profile-btn`).
  */
 import steamService from '../core/steam/steam-service.js';
+import { CHAT_HISTORY_LIMIT } from '../core/multiplayer/chat-history.js';
 import { sanitizeCssColor } from '../utils/dom-safety.js';
 import { csIconInner } from './components/cosmic-icons.js';
 
@@ -284,6 +285,7 @@ export function isChatMessageShown(msg, localPlayerId = null) {
 
 /**
  * @typedef {object} ChatLogOptions
+ * @property {boolean} [keepWelcome] keep the lobby's first line outside the message limit
  * @property {unknown} [localPlayerId]  this player's Steam ID: their own lines get no mute button
  * @property {(steamId: string) => (string | null | undefined)} [colorOf]  the roster's hue for a
  *   player, which wins over the hue a message carries
@@ -413,6 +415,8 @@ export function renderChatLog(container, messages, options = {}) {
 export function appendChatMessage(container, msg, options = {}) {
     if (!container || !isChatMessageShown(msg, options.localPlayerId)) return false;
     container.appendChild(createChatMessageElement(msg, options));
+    const first = options.keepWelcome ? 1 : 0;
+    if (container.childElementCount > CHAT_HISTORY_LIMIT + first) container.children[first].remove();
     container.scrollTop = container.scrollHeight;
     return true;
 }

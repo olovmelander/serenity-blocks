@@ -34,6 +34,7 @@ import { OpponentWatchManager, wireSpectatorSpotlight } from '../../ui/opponent-
 import { OnlineScoreboard } from '../../ui/online-scoreboard.js';
 import { OnlineKillFeed } from '../../ui/online-kill-feed.js';
 import { OnlineChat } from '../../ui/online-chat.js';
+import { rememberChatMessage } from '../multiplayer/chat-history.js';
 import { setChatLobbyType } from '../../ui/chat-moderation.js';
 import { ensureOnlinePlayNotice, hasSeenOnlinePlayNotice } from '../../ui/online-play-notice.js';
 import { menuCoversGame } from '../../ui/sheet-input.js';
@@ -2398,15 +2399,12 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             });
         }
 
-        // Add to persistent history
-        if (this.ffaGameState.chatHistory) {
-            this.ffaGameState.chatHistory.push(payload);
-        }
+        rememberChatMessage(this.ffaGameState.chatHistory, payload);
 
         // Deliver: the host fans out to all peers; a peer sends to the host, which
         // rebroadcasts. (broadcastToAll hard-guards non-hosts, so peers MUST relay
         // via the host or their message is silently dropped on real Steam.)
-        const network = this.ffaGameState.network;
+        const { network } = this.ffaGameState;
         if (network.isHost) {
             network.broadcastToAll(MessageTypes.GAME_CHAT, payload);
         } else if (network.hostSteamId) {

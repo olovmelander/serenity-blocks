@@ -37,6 +37,14 @@ function makeMode({ isHost }) {
 }
 
 describe('OnlineMultiplayerMode chat routing', () => {
+    it.each([true, false])('keeps only the latest 100 local messages (host %s)', (isHost) => {
+        const { mode } = makeMode({ isHost });
+        for (let i = 0; i < 350; i++) mode._sendChatMessage(String(i));
+        expect(mode.chat.addMessage).toHaveBeenCalledTimes(350);
+        expect(mode.ffaGameState.chatHistory.map((line) => line.message))
+            .toEqual(Array.from({ length: 100 }, (_, i) => String(i + 250)));
+    });
+
     it('draws the match panel once on entry, even with a full lobby history', () => {
         const { mode } = makeMode({ isHost: false });
         mode.scoreboardOverlay = {};
