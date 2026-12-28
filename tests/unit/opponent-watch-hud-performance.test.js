@@ -370,6 +370,43 @@ describe('opponent HUD changed-value presentation', () => {
         expect(counts.classes).toBe(0);
     });
 
+    it('shows the fallback for a non-string color even when it stringifies to the previous color', () => {
+        const counts = counters();
+        installDocument(counts);
+        const board = makeBoard(counts);
+        const watcher = makeWatcher(board);
+        const garbageQueue = queue([{ type: 'line', color: '#f00' }]);
+        const state = snapshot({ garbageQueue });
+        watcher.updateFromState([state]);
+        expect(board.garbageSegments.children[0].style.background).toBe('#f00');
+
+        garbageQueue.entries[0].color = ['#f00'];
+        watcher.updateFromState([state]);
+        expect(board.garbageSegments.children[0].style.background).toBe('#808080');
+        garbageQueue.entries[0].color = '#f00';
+        watcher.updateFromState([state]);
+        expect(board.garbageSegments.children[0].style.background).toBe('#f00');
+    });
+
+    it('clears and restores colors across a count-only update at the same total', () => {
+        const counts = counters();
+        installDocument(counts);
+        const board = makeBoard(counts);
+        const watcher = makeWatcher(board);
+        const entries = [{ type: 'line', color: '#f00' }, { type: 'line', color: '#00f' }];
+        const frame = snapshot({ garbageQueue: queue(entries) });
+        const raw = snapshot({ garbagePending: 2 });
+        watcher.updateFromState([frame]);
+        Object.assign(counts, counters());
+        watcher.updateFromState([raw]);
+        expect(board.garbageSegments.children).toHaveLength(0);
+        watcher.updateFromState([raw]);
+        watcher.updateFromState([frame]);
+        expect(board.garbageSegments.children.map((child) => child.style.background)).toEqual(['#f00', '#00f']);
+        expect(counts.clears).toBe(2);
+        expect(counts.classes).toBe(0);
+    });
+
     it('rebuilds for equal-total line/blind type swaps and line order changes', () => {
         const counts = counters();
         installDocument(counts);

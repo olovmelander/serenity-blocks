@@ -1871,7 +1871,6 @@ export class OpponentWatchManager {
         const isQueue = queue && typeof queue.getTotalLines === 'function';
         const rawAmount = state?.garbagePending ?? state?.pendingGarbage ?? 0;
         const amount = isQueue ? queue.getTotalLines() : Number(rawAmount || 0);
-        const percentage = Math.min(100, (amount / 20) * 100);
 
         let shown = board._garbageShown;
         if (!shown || shown.fill !== board.garbageFill || shown.meter !== board.garbageMeter
@@ -1879,20 +1878,37 @@ export class OpponentWatchManager {
             shown = { fill: board.garbageFill, meter: board.garbageMeter, segments: board.garbageSegments };
             board._garbageShown = shown;
         }
-        const height = `${percentage}%`;
-        if (shown.height !== height) {
-            board.garbageFill.style.height = height;
-            shown.height = height;
-        }
-
-        if (board.garbageSegments) {
-            // Compare rendered values rather than queue identity/length: snapshots may
-            // allocate equivalent queues, or mutate a colour/type at the same total.
-            const signature = this._getGarbageSignature(isQueue ? queue : null, amount);
-            if (shown.signature !== signature) {
-                this._renderGarbageSegments(board.garbageSegments, isQueue ? queue : null, amount);
-                shown.signature = signature;
+        const changed = shown.amount !== amount;
+        if (board.garbageSegments && (changed || isQueue || shown.colors?.length)) {
+            // Cache only the ordered colors that draw the segments. A new
+            // queue can be equivalent, or one row can change color in place.
+            shown.colors ??= [];
+            const { colors } = shown;
+            let index = 0;
+            let repaint = changed;
+            if (isQueue && amount > 0) {
+                for (const entry of queue.entries) {
+                    if (entry.type !== 'line') continue;
+                    const color = typeof entry.color === 'string' && entry.color ? entry.color : '#808080';
+                    if (colors[index] !== color) {
+                        colors[index] = color;
+                        repaint = true;
+                    }
+                    index += 1;
+                }
             }
+            if (colors.length !== index) {
+                colors.length = index;
+                repaint = true;
+            }
+            if (repaint) this._renderGarbageSegments(board.garbageSegments, isQueue ? queue : null, amount);
+        }
+        if (!changed) return;
+        shown.amount = amount;
+        const height = Math.min(100, (amount / 20) * 100);
+        if (shown.height !== height) {
+            board.garbageFill.style.height = `${height}%`;
+            shown.height = height;
         }
 
         if (board.garbageMeter) {
@@ -1903,18 +1919,6 @@ export class OpponentWatchManager {
             shown.pending = pending;
             shown.warning = warning;
         }
-    }
-
-    _getGarbageSignature(queue, amount) {
-        let signature = String(amount);
-        if (queue && amount > 0) {
-            queue.entries.forEach((entry) => {
-                if (entry.type !== 'line') return;
-                const color = String(entry.color || '#808080');
-                signature += `|${color.length}:${color}`;
-            });
-        }
-        return signature;
     }
 
     _renderGarbageSegments(container, garbageQueue, totalLines) {
