@@ -20,6 +20,7 @@ vi.mock('../../src/core/multiplayer/ffa-p2p-game-state.js', () => ({
 const invoke = vi.fn();
 vi.stubGlobal('window', { electronAPI: { invoke, on: vi.fn() } });
 const { OnlineMultiplayerMode } = await import('../../src/core/game-modes/OnlineMultiplayerMode.js');
+const { GameModeManager } = await import('../../src/core/game-modes/GameModeManager.js');
 const { SteamNetworking } = await import('../../src/core/steam/steam-networking.js');
 
 describe('online mode and Steam lobby ownership', () => {
@@ -93,6 +94,62 @@ describe('online mode and Steam lobby ownership', () => {
 
     const create = () => mode.handleCreateLobby({
         gameName: 'New', lobbyType: 'friends', endCondition: 'frags', endConditionValue: 5,
+    });
+
+    function runtime() {
+        delayFirst(null);
+        const theme = Promise.withResolvers();
+        const loading = Promise.withResolvers();
+        const manager = new GameModeManager({
+            themeManager: {
+                resumeThemes: vi.fn(() => {
+                    loading.resolve();
+                    return theme.promise;
+                }),
+            },
+        });
+        manager.currentMode = mode;
+        manager.currentModeId = mode.getModeId();
+        mode.isActive = true;
+        return { manager, theme, loading: loading.promise };
+    }
+
+    it('does not put an invited player on the lobby clock while the theme starts', async () => {
+        const { manager, theme, loading } = runtime();
+        const start = manager.startCurrentMode({ lobbyId: 'invited', invite: true });
+        await loading;
+        expect(calls).toEqual([]);
+        theme.resolve();
+        await start;
+        expect(calls).toEqual(['join invited']);
+        expect(mode.showWaitingRoom).toHaveBeenCalledOnce();
+    });
+
+    it.each(['invite', 'create'])('keeps a newer %s from the match list while loading', async (kind) => {
+        const { manager, theme, loading } = runtime();
+        const start = manager.startCurrentMode({ lobbyId: 'old', invite: true });
+        await loading;
+        const selection = kind === 'invite' ? mode.joinLobbyFromInvite('B') : create();
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        expect(calls).toEqual([]);
+        theme.resolve();
+        await Promise.all([start, selection]);
+        expect(calls).toEqual([kind === 'invite' ? 'join B' : 'create']);
+        expect(mode.showWaitingRoom).toHaveBeenCalledOnce();
+    });
+
+    it('cancels a selection without joining when theme startup is interrupted', async () => {
+        const { manager, theme, loading } = runtime();
+        const start = manager.startCurrentMode();
+        await loading;
+        const selection = mode.joinLobbyFromInvite('old');
+        await manager.stopCurrentMode();
+        await selection;
+        theme.resolve();
+        await start;
+        expect(calls).toEqual([]);
+        expect(mode.showWaitingRoom).not.toHaveBeenCalled();
+        expect(mode.currentLobbyId).toBeNull();
     });
 
     const delays = ['joinLobby', 'getLobbyOwner', 'createLobby', 'setLobbyData'];

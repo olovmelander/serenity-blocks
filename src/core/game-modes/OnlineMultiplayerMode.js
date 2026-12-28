@@ -2543,19 +2543,23 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     /**
      * Called when user clicks "Start Game" (or joins lobby)
      */
-    async onStart(options = {}) {
-        // For online multiplayer, the game starts through the lobby flow
-        // If onStart is called before lobby selection, just wait for user interaction
-        if (!this.lobbyBrowser) {
-            return;
-        }
-
-        // Now actually start if we have a lobby
+    async onStart() {
+        if (!this.lobbyBrowser) return;
+        // The list is already open during a cold start. A choice made there
+        // takes precedence over the invitation that opened online play.
+        const startup = { selected: false };
+        startup.ready = new Promise((resolve) => { startup.release = resolve; });
+        this._lobbyStartup = startup;
         await super.onStart();
+    }
 
-        if (options?.lobbyId) {
-            await this.handleJoinLobby(options.lobbyId);
-        }
+    /** Called by GameModeManager once the theme and audio are ready. */
+    async onRuntimeReady(options) {
+        const startup = this._lobbyStartup;
+        if (!startup) return;
+        this._lobbyStartup = null;
+        startup.release();
+        if (options?.lobbyId && !startup.selected) await this.handleJoinLobby(options.lobbyId);
     }
 
     /**
@@ -2579,6 +2583,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Called when game ends
      */
     async onStop() {
+        cancelLobbyEntry(this);
         const stopping = super.onStop();
 
         console.log('[OnlineMultiplayer] Stopping online game...');

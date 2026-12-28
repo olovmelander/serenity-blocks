@@ -6,9 +6,11 @@
 const opening = new WeakMap();
 const owners = new WeakMap();
 
-/** @param {object} mode */
+/** @param {any} mode */
 export function cancelLobbyEntry(mode) {
     owners.delete(mode);
+    mode._lobbyStartup?.release();
+    mode._lobbyStartup = null;
 }
 
 /**
@@ -22,7 +24,10 @@ export function openLobby(mode, request, joinId) {
     const network = mode.steamNetworking;
     const current = () => owners.get(mode) === current && mode.steamNetworking === network;
     owners.set(mode, current);
+    const startup = mode._lobbyStartup;
+    if (startup) startup.selected = true;
     const run = async () => {
+        if (startup) await startup.ready;
         if (!current()) return;
         try {
             const createdId = await request();

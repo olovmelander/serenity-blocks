@@ -361,6 +361,12 @@ export class GameModeManager {
             }
             if (!ownsStart() || this.currentMode !== mode || !mode.isRunning) return;
 
+            // Some modes start timed work (e.g. joining a lobby) only once
+            // loading is complete and this run still owns the screen.
+            if (typeof mode.onRuntimeReady === 'function') {
+                await mode.onRuntimeReady(options);
+                if (!ownsStart() || this.currentMode !== mode || !mode.isRunning) return;
+            }
             this._emitEvent('modeStarted', { modeId, mode });
             console.log(`[GameModeManager] Mode ${modeId} started successfully`);
         } catch (error) {
