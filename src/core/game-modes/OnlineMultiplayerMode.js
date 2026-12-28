@@ -35,6 +35,7 @@ import { OnlineScoreboard } from '../../ui/online-scoreboard.js';
 import { OnlineKillFeed } from '../../ui/online-kill-feed.js';
 import { OnlineChat } from '../../ui/online-chat.js';
 import { rememberChatMessage } from '../multiplayer/chat-history.js';
+import { cancelLobbyEntry, openLobby } from '../multiplayer/lobby-entry.js';
 import { setChatLobbyType } from '../../ui/chat-moderation.js';
 import { ensureOnlinePlayNotice, hasSeenOnlinePlayNotice } from '../../ui/online-play-notice.js';
 import { menuCoversGame } from '../../ui/sheet-input.js';
@@ -345,29 +346,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     async handleJoinLobby(lobbyId, options = {}) {
         // Nothing is joined (an invite included) before the online notice has been read.
         if (this.steamNetworking?.mockMode !== true && !hasSeenOnlinePlayNotice()) return;
+        if (this.currentLobbyId || this.ffaGameState) this._releaseLobby();
+        this.lobbyBrowser?.hide();
+        this.matchConfigModal?.hide();
+        const entry = openLobby(this, () => this.steamNetworking.joinLobby(lobbyId), lobbyId);
         try {
+            await entry.ready;
+            if (!entry.current()) return;
             const asSpectator = !!options.asSpectator;
             this.isSpectator = asSpectator;
-
-            // Leave any existing lobby state before joining a new one
-            if (this.currentLobbyId && this.currentLobbyId !== lobbyId && this.steamNetworking) {
-                this.steamNetworking.leaveLobby();
-                this.currentLobbyId = null;
-                this._clearLobbyRichPresence();
-            }
-
-            if (this.ffaGameState) {
-                this.ffaGameState.cleanup();
-                this.ffaGameState = null;
-            }
-
-            if (this.lobbyBrowser) {
-                this.lobbyBrowser.hide();
-            }
-
-            // Join the lobby via Steam
-            await this.steamNetworking.joinLobby(lobbyId);
-            this.currentLobbyId = lobbyId;
             this._handledSessionExit = null;
             if (!this._kickedUnsub) {
                 this._kickedUnsub = onMultiplayerEvent(
@@ -417,7 +404,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 if (this.ffaGameState !== game) return;
                 console.warn('[OnlineMultiplayer] Failed to fetch lobby details:', err);
             }
-            if (this.ffaGameState !== game || this.currentLobbyId !== lobbyId) return;
+            if (!entry.current() || this.ffaGameState !== game || this.currentLobbyId !== lobbyId) return;
             if (name) game.lobbyName = name;
             this.lobbyType = joinedLobbyType({ declared, listed });
             setChatLobbyType(chatLobbyType(this.lobbyType));
@@ -425,14 +412,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             if (this.lobbyWaitingRoom?.isVisible) this.lobbyWaitingRoom.updateMatchInfo();
             this._setLobbyRichPresence();
         } catch (error) {
+            if (!entry.current()) return;
             console.error('[OnlineMultiplayer] Failed to join lobby:', error);
-            this._clearLobbyRichPresence();
+            this._releaseLobby();
             try {
                 if (this.lobbyBrowser) await this.showLobbyBrowser();
             } catch (showErr) {
                 console.warn('[OnlineMultiplayer] Failed to restore lobby browser:', showErr.message);
             }
-            this.lobbyBrowser?.showError(`Could not join that match. ${error.message}`); // shown again, with why
+            if (entry.current()) this.lobbyBrowser?.showError(`Could not join that match. ${error.message}`);
         }
     }
 
@@ -460,11 +448,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Handle creating a new lobby with custom configuration
      */
     async handleCreateLobby(config) {
+        if (this.currentLobbyId || this.ffaGameState) this._releaseLobby();
+        this._handledSessionExit = null; // an earlier session's exit must not swallow this one's
+        const kind = { gameType: readVersusGameType(config), attackStyle: readVersusAttackStyle(config) };
+        const entry = openLobby(this, () => this.steamNetworking.createLobby({ ...config, ...kind }));
         try {
-            this._handledSessionExit = null; // an earlier session's exit must not swallow this one's
-            // Create lobby via Steam. The match list shows the game type and attack style.
-            const kind = { gameType: readVersusGameType(config), attackStyle: readVersusAttackStyle(config) };
-            const lobbyId = await this.steamNetworking.createLobby({ ...config, ...kind });
+            await entry.ready;
+            if (!entry.current()) return;
+            const lobbyId = this.currentLobbyId;
+            this.isSpectator = false;
 
             // Create FFA game state as host
             this.ffaGameState = new FFAGameStateP2P(
@@ -490,7 +482,6 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 maxPlayers: config.maxPlayers,
             };
 
-            this.currentLobbyId = lobbyId;
             this.lobbyType = createdLobbyType(config.lobbyType);
             setChatLobbyType(chatLobbyType(this.lobbyType));
 
@@ -512,6 +503,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             // Show waiting room
             this.showWaitingRoom();
         } catch (error) {
+            if (!entry.current()) return;
+            this._releaseLobby();
             console.error('[OnlineMultiplayer] Failed to create lobby:', error);
             throw error; // the create sheet stays open and shows the reason inline
         }
@@ -593,26 +586,20 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Handle leaving lobby
      */
     handleLeaveLobby() {
+        cancelLobbyEntry(this);
         this.matchResultsModal?.hide();
+        this._releaseLobby();
+        this.showLobbyBrowser();
+    }
+
+    _releaseLobby() {
         this.lobbyWaitingRoom?.destroy();
         this.lobbyWaitingRoom = null;
-
-        // Leave current lobby via Steam
-        if (this.currentLobbyId && this.steamNetworking) {
-            this.steamNetworking.leaveLobby();
-            this.currentLobbyId = null;
-        }
-
+        if (this.currentLobbyId) this.steamNetworking?.leaveLobby();
+        this.currentLobbyId = null;
         this._clearLobbyRichPresence();
-
-        // Cleanup game state
-        if (this.ffaGameState) {
-            this.ffaGameState.cleanup();
-            this.ffaGameState = null;
-        }
-
-        // Show lobby browser again
-        this.showLobbyBrowser();
+        this.ffaGameState?.cleanup();
+        this.ffaGameState = null;
     }
 
     /** A countdown or live join owns its board and every continuation of its setup. */
@@ -2612,6 +2599,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     /** Retire pending activation work before cleaning up the online mode. */
     async onDeactivate() {
         this._onlineActivation = null;
+        cancelLobbyEntry(this);
         if (this._matchStage) disposeOnlineBoard(this);
         releaseOnlineRenderer(this);
         await super.onDeactivate();
@@ -2621,29 +2609,14 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this._cleanupGameRendering();
         this.isInMatch = false;
 
-        // Leave current lobby
-        if (this.currentLobbyId && this.steamNetworking) {
-            this.steamNetworking.leaveLobby();
-            this.currentLobbyId = null;
-        }
+        this._releaseLobby();
 
         // SB-02: no 60Hz IPC poll outside Online MP (lobby already left above; re-armed in onActivate).
         this.steamNetworking?.stopP2PPolling();
 
-        this._clearLobbyRichPresence();
-
         // Hide and cleanup lobby UI
         if (this.lobbyBrowser) {
             this.lobbyBrowser.hide();
-        }
-
-        this.lobbyWaitingRoom?.destroy();
-        this.lobbyWaitingRoom = null;
-
-        // Cleanup game state
-        if (this.ffaGameState) {
-            this.ffaGameState.cleanup();
-            this.ffaGameState = null;
         }
 
         // Clean up event listeners
