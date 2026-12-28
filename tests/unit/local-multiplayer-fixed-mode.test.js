@@ -699,6 +699,28 @@ describe('Local Multiplayer fixed command and callback policy', () => {
         expect(multiplayerState.winner).toBeNull();
     });
 
+    it.each([
+        [false, [100, 100, 50, 50], null],
+        [false, [150, 100, 50, 50], 0],
+        [true, [120, 30, 50, 100], null],
+        [true, [120, 30, 80, 90], 'Team B'],
+    ])('judges timed standings after expiry (teams %s, scores %j)', (isTeamMode, scores, winner) => {
+        const state = new MultiPlayerState(4);
+        state.setMatchConfig({
+            endCondition: 'time',
+            endConditionValue: 1,
+            isTeamMode,
+            playerTeams: [0, 0, 1, 1],
+        });
+        scores.forEach((value, i) => { state.players[i].score = value; });
+        state.matchStartTime = Date.now();
+        expect(state.checkWinCondition()).toBe(false);
+        state.matchStartTime -= 60000;
+        expect(state.checkWinCondition()).toBe(true);
+        expect(state.isGameOver).toBe(true);
+        expect(state.winner).toBe(winner);
+    });
+
     it('buffers only move/rotate while physics is busy and rejects drops', () => {
         const multiplayerState = new MultiPlayerState(2);
         const gameState = multiplayerState.players[0];

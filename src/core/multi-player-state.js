@@ -824,8 +824,9 @@ export class MultiPlayerState {
     checkWinCondition() {
         const config = this.matchConfig;
 
-        // Check specific win conditions (frags, time, points, lines, never)
-        // DO NOT check "last player standing" here - that's a round-end, not match-end
+        // Timed matches compare the same standings as points, but only at expiry.
+        const timed = config.endCondition === 'time';
+        if (timed && !(Date.now() - this.matchStartTime >= config.endConditionValue * 60000)) return false;
         if (config.isTeamMode) {
             // Aggregate stats by team
             const teamStats = {};
@@ -839,14 +840,14 @@ export class MultiPlayerState {
                 teamStats[teamId].lines += this.players[i].totalLinesCleared;
             }
 
-            const metric = config.endCondition === 'points' ? 'score' : config.endCondition;
+            const metric = timed || config.endCondition === 'points' ? 'score' : config.endCondition;
             const target = config.endCondition === 'points'
                 ? config.endConditionValue * 1000
                 : config.endConditionValue;
             if (['frags', 'score', 'lines'].includes(metric)) {
                 const entries = Object.entries(teamStats);
                 const maxValue = Math.max(...entries.map(([, stats]) => stats[metric]));
-                if (maxValue >= target) {
+                if (timed || maxValue >= target) {
                     const leaders = entries
                         .filter(([, stats]) => stats[metric] === maxValue)
                         .map(([teamId]) => Number(teamId));
@@ -855,9 +856,6 @@ export class MultiPlayerState {
                     return true;
                 }
             }
-
-            // For time-based, wait for switch below or handle here?
-            // Switch below handles individual winners, team mode needs its own time-end logic
         }
 
         switch (config.endCondition) {
@@ -873,33 +871,11 @@ export class MultiPlayerState {
             break;
         }
 
-        case 'time': {
-            const elapsed = (Date.now() - this.matchStartTime) / 1000 / 60; // minutes
-            if (elapsed >= config.endConditionValue) {
-                if (config.isTeamMode) {
-                    // Winner is team with highest aggregate score
-                    const teamScores = {};
-                    for (let i = 0; i < this.numPlayers; i++) {
-                        const teamId = config.playerTeams[i];
-                        teamScores[teamId] = (teamScores[teamId] || 0) + this.players[i].score;
-                    }
-                    const winnerTeamId = Object.keys(teamScores).reduce((a, b) => (teamScores[a] > teamScores[b] ? a : b));
-                    this.endMatchByTeam(parseInt(winnerTeamId));
-                } else {
-                    // Winner is player with highest score
-                    const scores = this.players.map((p) => p.score);
-                    const topPlayerIndex = scores.indexOf(Math.max(...scores));
-                    this.endMatch(topPlayerIndex);
-                }
-                return true;
-            }
-            break;
-        }
-
+        case 'time':
         case 'points': {
             const targetScore = config.endConditionValue * 1000;
             const maxScore = Math.max(...this.players.map((player) => player.score));
-            if (maxScore >= targetScore) {
+            if (timed || maxScore >= targetScore) {
                 const leaders = this.players
                     .map((player, playerIndex) => (player.score === maxScore ? playerIndex : -1))
                     .filter((playerIndex) => playerIndex >= 0);
@@ -923,9 +899,9 @@ export class MultiPlayerState {
             break;
         }
 
-        case 'never':
-            // Never end automatically
-            break;
+        default:
+            // 'never' and unrecognized rules have no automatic finish.
+            return false;
         }
 
         return false;
