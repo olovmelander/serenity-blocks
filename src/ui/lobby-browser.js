@@ -107,7 +107,7 @@ export class LobbyBrowser {
               <span class="col-action"></span>
             </div>
             <div class="lobby-list" id="lobby-list" role="list" aria-labelledby="lobby-list-title">
-              ${this.emptyStateHtml()}
+              ${this.emptyStateHtml(true)}
             </div>
           </div>
 
@@ -145,11 +145,12 @@ export class LobbyBrowser {
         this.setupEventListeners();
     }
 
-    emptyStateHtml() {
+    emptyStateHtml(searching = false) {
+        const title = searching ? 'Finding matches…' : 'No open matches right now';
         return `
         <div class="lobby-list-empty" role="listitem">
           <span class="lobby-list-empty__icon" aria-hidden="true">${mpIcon('search', 26)}</span>
-          <p class="lobby-list-empty__title">No open matches right now</p>
+          <p class="lobby-list-empty__title">${title}</p>
           <p class="text-muted">Create a match or join a friend with their lobby ID.</p>
         </div>`;
     }
@@ -242,31 +243,20 @@ export class LobbyBrowser {
     /**
    * Show the lobby browser
    */
-    async show() {
+    async show({ waitForRefresh = true } = {}) {
         if (this.destroyed) return;
-        if (this.isVisible) {
-            await this.refresh();
-            return;
+        if (!this.isVisible) {
+            this.isVisible = true;
+            this.visibilityGeneration += 1;
+            this.container.querySelector('#lobby-list').setAttribute('aria-busy', 'true');
+            this.container.classList.remove('hidden');
+            this.clearJoinError();
+            this.setRefreshFailed(false);
+            openLayer(this.container, () => this.cancel());
+            focusSoon(() => this.container?.querySelector('#create-match-btn'));
         }
-        this.isVisible = true;
-        this.visibilityGeneration += 1;
-        const generation = this.visibilityGeneration;
-        this.container.classList.remove('hidden');
-        this.clearJoinError();
-        this.setRefreshFailed(false);
-        openLayer(this.container, () => this.cancel());
-        focusSoon(() => this.container?.querySelector('#create-match-btn'));
-        await this.refresh();
-        // A closed/replaced browser must not acquire a timer after Steam replies.
-        if (!this.isVisible || this.destroyed || generation !== this.visibilityGeneration) return;
-
-        // Auto-refresh every 5 seconds. Clear any prior handle first so a second
-        // show() (e.g. the ?localMp=browse cold start, where mode-activate already
-        // showed the browser) doesn't orphan the previous interval.
-        if (this.refreshInterval) {
-            clearInterval(this.refreshInterval);
-        }
-        this.refreshInterval = setInterval(() => this.refresh(), 5000);
+        const listing = this.refresh();
+        if (waitForRefresh) await listing;
     }
 
     /**
@@ -334,7 +324,16 @@ export class LobbyBrowser {
                 }
                 console.error('Failed to refresh lobbies:', err);
             })
-            .finally(() => { this.refreshPromise = null; });
+            .finally(() => {
+                this.refreshPromise = null;
+                // Only the first reply for the current visit can arm the poll. A player may
+                // already have followed an invite or opened Create while Steam was searching.
+                if (!this.isVisible || this.destroyed || generation !== this.visibilityGeneration) return;
+                if (this.refreshInterval === null) {
+                    this.container.querySelector('#lobby-list').removeAttribute('aria-busy');
+                    this.refreshInterval = setInterval(() => this.refresh(), 5000);
+                }
+            });
         return this.refreshPromise;
     }
 

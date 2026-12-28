@@ -335,7 +335,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         if (!this.lobbyBrowser) {
             throw new Error('Lobby browser not initialized');
         }
-        await this.lobbyBrowser.show();
+        // The public Steam search is independent of theme startup, Create and direct invites.
+        await this.lobbyBrowser.show({ waitForRefresh: false });
     }
 
     /**
