@@ -978,3 +978,55 @@ changes outside this audit.
   District trials all hit the existing wait budget. No benefit yet,
   keep it outside the game until verified in a controlled comparison.
   Next finish full-theme checks and rerun the complete suite.
+
+**05:43, 28 December.** Previous log 3a2e923. Code c854549, tests 621510f.
+
+- b54e1f8 raised checked modules from 247 to 250, including chat history,
+  lobby entry and theme submission. Typecheck and check:boundaries passed
+  (2674 modules and 10167 dependencies). npm run lint:ci passed at 277
+  errors and 2793 warnings versus the original 286 and 2796. Palette
+  and development release checks passed. SERENITY_RELEASE=1 still
+  requires the real Steam AppID and privacy contact supplied by owners.
+- taskset -c 4 npm run build at b54e1f8 passed in 96 s (2475 modules,
+  1215 files, 589 MiB). Boot 3 chunks / 12 KB and 4 / 1393 KB. Large
+  chunks warned. check:pages-artifact and check:ip-strings passed.
+  BUILT=1 CPUS=3,4 W=800 H=480 Q=Minimal THEME=forest SCALE=0.5 TO=900
+  SHOTS=1 bash "$d/qa/game-headless/run.sh" "$PWD" modes prodModes45 5180.
+  Single, Infinity, Serenity, Local vs skilled bot, Single. Keyboard
+  arrows, two drops (4 then 8 cells), 900 ms pause, resume, guide and
+  menu passed in 101 s. Peak 970 MiB. No errors. Inspected three captures.
+- Full suite all45 at b54e1f8, npm test -- --maxWorkers=3 --no-cache
+  --reporter=verbose. 33308 passed, 3 skipped, 1 failed in 1072 s.
+  Only the source pin detected the 8abd3cc blind restore refactor.
+  Rechecked with node "$d/blind-random.mjs" r45 100000 281228 against
+  the prior code. All equal, including 23657 with nonempty cell lists,
+  12384 without a grid. bash "$d/cross-verify.sh" r45 X45 3 passed
+  17 attack, 20 partition, 84 migration and 17 archived regressions,
+  48 mixed matches with 2980240, both host directions, 32 rematches,
+  192/192 playing views agreed. 621510f updates the source digest per
+  match-compatibility.test.js. Compatibility 19, formats, fixtures,
+  assertions and rules unchanged. 947/947 in 67 files passed, scoped
+  lint clean. Next repeat all after additional targeted work.
+- CPUS=0,1,2,3 PROBE=timeline CASES="first1 direct1 pair1" bash
+  "$d/lobbycompare.sh" trialF r41 r41 r41 r41 versus trialE on r38.
+  Two independent software Chromium clients, High Forest 1280×720 DPR 1,
+  local relay, bad WiFi seed 35122, match 517564, 30 s. 11/12 → 12/12
+  healthy matches, one false election → zero. Both applied all 384 inputs.
+  Per-client median/p95 ms from menu to listing 16557/22655 → 16503/25604.
+  Median peak entry task 3814 → 3060 (−19.8%). Live peak task p95
+  11070 → 819 but max 11710. Recovery 417/767 → 436/678. Median/max
+  longest queue wait 11420/26826 → 14018/21731. Longest frame gap
+  9725/11300 → 10975/14799. Median 12 measured frames each. Significant
+  remaining GPU stalls and variability. Repeating on r47 with M47.
+- Discarded two experiments, no game changes. In world42c, cold High
+  Neon District 960×540 and four cores, 8/8 loaded all 61 pipelines.
+  Requiring a completed post-compile draw for an earlier reveal still
+  took six quiet frames in every trial (median list 11420 → 12045 ms).
+  In canvas46 a deferred WebGL context removed one startup allocation,
+  median cold High Forest menu 13668 → 12334 ms but list 15190 →
+  17834 ms and total 29999 → 29940 ms (four each under suite load).
+  The isolated version passed 16 tests and 66 WebGL losses with
+  identical pixels and no GL errors. However in worldSwitch46 the
+  first 800×480 Forest → Wolfhour switch while online incurred a
+  15169 ms main-thread task versus 373 ms with eager initialization.
+  Kept eager context creation to avoid moving stalls into a live lobby.
