@@ -35,7 +35,8 @@ beforeEach(() => {
         getShaderParameter: vi.fn(() => true),
         getProgramInfoLog: vi.fn(() => 'link failure'),
         getShaderInfoLog: vi.fn(() => 'shader detail'),
-        getAttribLocation: () => epoch,
+        getAttribLocation: vi.fn(() => epoch),
+        vertexAttribPointer: vi.fn(),
         createBuffer: create,
         createTexture: create,
         createProgram: create,
@@ -124,6 +125,40 @@ describe('shared background canvas restoration', () => {
         shared.renderFrame();
         expect(gl.clear).toHaveBeenCalledTimes(clears);
         expect(window.activeDrawCalls).toBe(0);
+    });
+
+    it('uses only the particle program and shares its attribute locations across all six systems', () => {
+        shared.enableExternalRenderLoop(true);
+        shared.loadTheme('wolfhour');
+        const { gl } = shared;
+        for (let i = 0; i < 10; i++) shared.renderFrame();
+        expect(gl.drawArrays).toHaveBeenCalledTimes(60);
+        expect(gl.useProgram).toHaveBeenCalledTimes(10);
+        expect(gl.useProgram).not.toHaveBeenCalledWith(shared.textureProgram);
+        expect(gl.getAttribLocation).toHaveBeenCalledTimes(3);
+        restore();
+        shared.renderFrame();
+        expect(gl.getAttribLocation).toHaveBeenCalledTimes(6);
+        expect(shared.lastFrameDrawCalls).toBe(6);
+        shared.particleSystems.forEach((system) => expect(system.attribLocations.alpha).toBe(1));
+    });
+
+    it('binds only the texture program for layers and resolves locations once per restored program', () => {
+        shared.enableExternalRenderLoop(true);
+        shared.addLayer({ width: 64, height: 128 }, 1);
+        shared.addLayer({ width: 16, height: 16 }, 0);
+        const { gl } = shared;
+        for (let i = 0; i < 10; i++) shared.renderFrame();
+        expect(gl.drawArrays).toHaveBeenCalledTimes(20);
+        expect(gl.useProgram).toHaveBeenCalledTimes(10);
+        expect(gl.useProgram).not.toHaveBeenCalledWith(shared.particleProgram);
+        expect(gl.getAttribLocation).toHaveBeenCalledTimes(2);
+        restore();
+        gl.vertexAttribPointer.mockClear();
+        shared.renderFrame();
+        expect(gl.getAttribLocation).toHaveBeenCalledTimes(4);
+        expect(gl.vertexAttribPointer.mock.calls.map(([location]) => location)).toEqual([1, 1]);
+        expect(shared.lastFrameDrawCalls).toBe(2);
     });
 
     it.each([true, false])('clears the last removed system once and wakes on new particles (external %s)', (flag) => {

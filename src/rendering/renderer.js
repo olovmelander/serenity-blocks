@@ -618,14 +618,13 @@ class ParticleSystem {
     bindBuffers(program) {
         const { gl } = this;
 
-        // Cache attribute locations on first call
-        if (!this.attribLocations) {
-            this.attribLocations = {
-                position: gl.getAttribLocation(program, 'a_position'),
-                size: gl.getAttribLocation(program, 'a_size'),
-                alpha: gl.getAttribLocation(program, 'a_alpha'),
-            };
-        }
+        // A linked program owns the same locations for every particle system.
+        program.attribLocations ??= {
+            position: gl.getAttribLocation(program, 'a_position'),
+            size: gl.getAttribLocation(program, 'a_size'),
+            alpha: gl.getAttribLocation(program, 'a_alpha'),
+        };
+        this.attribLocations = program.attribLocations;
 
         // Position buffer - always dynamic (particles move every frame)
         gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
@@ -1057,6 +1056,43 @@ export class WebGLRenderer {
         return this.texturedQuads.length > 0 || this.particleSystems.length > 0;
     }
 
+    _drawTexturedQuads() {
+        const { gl, textureProgram } = this;
+        gl.useProgram(textureProgram);
+        gl.uniform1i(textureProgram.uniforms.u_texture, 0);
+
+        textureProgram.attribLocations ??= {
+            posAttrib: gl.getAttribLocation(textureProgram, 'a_position'),
+            texAttrib: gl.getAttribLocation(textureProgram, 'a_texcoord'),
+        };
+        const { posAttrib, texAttrib } = textureProgram.attribLocations;
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.sharedPositionBuffer);
+        if (posAttrib >= 0) {
+            gl.enableVertexAttribArray(posAttrib);
+            gl.vertexAttribPointer(posAttrib, 2, gl.FLOAT, false, 0, 0);
+        }
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.sharedTexcoordBuffer);
+        if (texAttrib >= 0) {
+            gl.enableVertexAttribArray(texAttrib);
+            gl.vertexAttribPointer(texAttrib, 2, gl.FLOAT, false, 0, 0);
+        }
+
+        for (let i = 0; i < this.texturedQuads.length; i++) {
+            const quad = this.texturedQuads[i];
+            gl.activeTexture(gl.TEXTURE0);
+
+            // Push zIndex separately instead of duplicating geometry
+            gl.uniform1f(textureProgram.uniforms.u_zIndex, quad.zIndex);
+
+            quad.draw();
+        }
+
+        if (posAttrib >= 0) gl.disableVertexAttribArray(posAttrib);
+        if (texAttrib >= 0) gl.disableVertexAttribArray(texAttrib);
+    }
+
     renderFrame() {
         // Phaser still calls us while the active theme draws on its own
         // canvas. Removing the last layer clears this surface in stop().
@@ -1094,45 +1130,16 @@ export class WebGLRenderer {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-        // Draw textured quads
-        gl.useProgram(this.textureProgram);
-        gl.uniform1i(this.textureProgram.uniforms.u_texture, 0);
-
-        // Bind shared quad geometry ONCE for all quads
-        const posAttrib = gl.getAttribLocation(this.textureProgram, 'a_position');
-        const texAttrib = gl.getAttribLocation(this.textureProgram, 'a_texcoord');
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.sharedPositionBuffer);
-        if (posAttrib >= 0) {
-            gl.enableVertexAttribArray(posAttrib);
-            gl.vertexAttribPointer(posAttrib, 2, gl.FLOAT, false, 0, 0);
+        if (this.texturedQuads.length > 0) {
+            this._drawTexturedQuads();
+            currentFrameDrawCalls = this.texturedQuads.length;
         }
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.sharedTexcoordBuffer);
-        if (texAttrib >= 0) {
-            gl.enableVertexAttribArray(texAttrib);
-            gl.vertexAttribPointer(texAttrib, 2, gl.FLOAT, false, 0, 0);
-        }
-
-        for (let i = 0; i < this.texturedQuads.length; i++) {
-            const quad = this.texturedQuads[i];
-            gl.activeTexture(gl.TEXTURE0);
-
-            // Push zIndex separately instead of duplicating geometry
-            gl.uniform1f(this.textureProgram.uniforms.u_zIndex, quad.zIndex);
-
-            quad.draw();
-            currentFrameDrawCalls++;
-        }
-
-        if (posAttrib >= 0) gl.disableVertexAttribArray(posAttrib);
-        if (texAttrib >= 0) gl.disableVertexAttribArray(texAttrib);
-
-        // Draw particle systems
-        gl.useProgram(this.particleProgram);
-        gl.uniform2f(this.particleProgram.uniforms.u_resolution, gl.canvas.width, gl.canvas.height);
 
         if (this.qualityConfig?.particles !== false) {
+            if (this.particleSystems.length > 0) {
+                gl.useProgram(this.particleProgram);
+                gl.uniform2f(this.particleProgram.uniforms.u_resolution, gl.canvas.width, gl.canvas.height);
+            }
             // At lower quality, skip particle physics updates on some frames
             // to reduce CPU cost. Particles are still drawn (stale positions)
             // so visually they just appear to move at a lower update rate.
