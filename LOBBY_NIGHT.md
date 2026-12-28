@@ -1279,3 +1279,40 @@ Tree clean during full run all51, 28174 passes so far, no failures yet.
   correction scenario on CPUs 3,4 with an independent timer and RAF
   observer. Continue production timing, cross-version and full-theme
   checks before the final 08:15 window.
+
+**07:14, 28 December.** Previous log 898276d. Last verified code bc78807.
+
+- all58 on e099410 (journal 898276d). CPUS=0,1,2 bash "$d/full.sh" all58.
+  1727/1727 files, 33349 passes and the same three skips in 952.28 s.
+  Multiplayer selection 3106/3106 in 196 files. No edits to game or
+  tests during the run. The two-CPU backwards clock replay used
+  CPUS=3,4 STATION_DIAG=1 CLOCK_STATS=1 CLOCK_JUMP_MS=-3600000 TRANSFER=1
+  bash "$d/station-block.sh" r58 shift58 48 'netImpair=badwifi&netSeed=35122'.
+  48/48 games and 98/98 board comparisons, median observation 940 ms.
+  96 standings updates median/p95/max 532/1920/2960 ms. Round 21 took
+  273/276 ms under the original 5 s limit. 439 drops, 36 duplicates,
+  253 reordered, 200 reliable retries. All 75 rejections classified.
+  No page errors. Listener counts steady at 722/708/714, post-GC heaps
+  48.44 → 50.00 / 47.66 → 49.79 / 46.79 → 46.57 MiB. Peak PSS 1538 MiB.
+  heartbeat-stats.py shift58 recorded simultaneous rAF gaps up to
+  2623/3306/3310 ms in game 5 with 100 ms timer ticks still running.
+  The compositor can miss frames independently of the game loop.
+  shift51b's earlier timeout remains a risk under heavy software load.
+- P2 bc78807. Each update copied and joined the three visible pieces
+  regardless of changes. Compare the three values and length first.
+  New red test observed 61 unnecessary copies, now zero. 1111/1111
+  related tests in 70 files. Fixed a shadowing name in the new test,
+  scoped lint unchanged, typecheck clean. preview.cjs, zero differences
+  across 240 frames and 21 canvases. Run CPUS=4 bash "$d/next-block.sh"
+  next59 r58 revised59 revised59 r58 revised59 r58 r58 revised59.
+  Node 24, seven opponents, stubbed paint, 16384 frames warm then
+  327680 measured in blocks of 2048. Changes every 60 frames. Median
+  CPU per group of seven 0.572 → 0.107 µs (−0.465 µs, −81.3%).
+  Wall median/p95/p99 0.509/0.897/6.821 → 0.080/0.134/1.096 µs.
+  Same 40145 paints per trial including warmup. GC observations across
+  four trials 596 → 4, with fixed content 596 → 0, every frame changing
+  596 → 316. Microbenchmark concurrent with all58. Tiny absolute gain.
+- Next validate production input with varied phase, investigate a possible
+  unbounded wait for a frame after THEME_CHANGED and rerun full-theme
+  client pairs and mixed-version multiplayer. A browser probe using two
+  tabs did not actually hide a page under Playwright focus emulation.
