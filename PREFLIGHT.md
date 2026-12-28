@@ -642,3 +642,85 @@ arms. Control is the release JS. These tests isolate code changes.
   switched sides compared with the first run. Tail change inconclusive.
   The first implementation of deferred GPU reporting also exposed
   a post-boot diagnostic exception. Retesting with failures isolated.
+
+## Startup, foreground stress and replay ownership · 22:03 CET
+
+7ffc5a2 tracked the last isolated trials. Following checkpoints verified
+in Git. Vitest glob commands as above, two workers unless noted.
+
+- P2 ae5da4b. Startup created a shared WebGL surface and linked two
+  programs even for the menu. src/main.js and src/rendering/renderer.js
+  defer acquisition and can report the active board GPU independently.
+  Seven regressions reproduced including a thrown diagnostic, 476 passed
+  (tests/unit/{*shared-renderer*,*gpu*,*phaser-game*,*context*,*canvas*,*theme-manager*,*background*,*startup*,*main*,*gpu-monitor*,*power*prefer*,*scene-lifecycle*,*display*}.test.js). Typecheck passed.
+  **Superseded in part by fa36fa2 below. Do not ship ae5da4b alone.**
+- P1 25b143a. The demo-state.js seek path assigned extra checkpoint
+  fields to pooled pieces. A valid snapshot with blindTicks=120 hid
+  all four cells of the next live O, and nested checkpoint metadata
+  could be mutated. A checkpoint still referencing the actual current
+  piece restored J as null after reset. Clone before reset, keep
+  restored data out of the pool. Repro node replay-transition.mjs 1
+  then node replay-transition.mjs 10000 (from project root). All
+  10,000 transitions clear after the fix, zero changed checkpoints,
+  hidden cells or retained active pieces. Scoped lint clean. 613 passed
+  (tests/unit/{*replay*,*demo*,*checkpoint*,*seek*,*piece*,*blind*,*spawn*,*single-player*,*session-rng*,*active-board*,*fixed-tick*,*randomizer*,*match-compat*}.test.js).
+- P2 546eaac. The shared renderer dropped its resize listener while
+  retaining a scheduled resize. Timer count 1 → 0. One failed then
+  44 passed (tests/unit/{*shared-renderer*,*gpu-resilience*,*context-loss*,*resize*,*startup-error*,*throttle*,*active-theme*}.test.js, one worker).
+- P2 182b9ff. Split TexturedQuad and ParticleSystem into dedicated
+  background modules. Remove three unused typed arrays (13 bytes per
+  firefly) and per-transition duration arrays. No shader or RNG change.
+  Checked staged diff by reconstructing the file and diffing against
+  HEAD, including all moved lines. Cleared all four renderer lint errors.
+  Typecheck passed, 1,478 passed using the ae5da4b group plus
+  tests/unit/{*particle*,*asset*,*graphics*,*glow*,*webgl*,*wolfhour*,*firefl*}.test.js
+  then 44 passed as for 546eaac after braces only.
+- Browser GPU recovery. Use qa-tools/shared.sh and layer-cycle.cjs
+  per kit README. Chromium SwiftShader 640×360 DPR 1, High, seed 281229.
+  Compared release, ae5da4b and 182b9ff. Separate test of the shared
+  surface. One context allocated overall. Identical pixel hashes,
+  nontransparent counts and draws at nine points including five real
+  WEBGL_lose_context losses/restores per build, 40 cycles per build
+  and a textured overlay. Zero GL errors. Six particle layers,
+  counts 120+100+80+40+50+60. No full theme performance inference.
+
+### Earlier initialization experiment, then correction
+
+Repeated the High two-browser test as above, without other heavy jobs.
+Labels isoB, isoA, isoAR, isoBR (B = ae5da4b, A = 6cf8def release).
+Run compact-high.py and lobby-times.py isoA,isoAR isoB,isoBR in
+qa-tools. Both builds completed all 64/64 synchronous key checks. No
+unhandled exceptions. Median of four clients per build unless specified.
+
+| Measure (ms) | Release | ae5da4b |
+|---|---:|---:|
+| Game's menu-ready log with intro skipped | 4469 | 3555.5 |
+| getContext calls over 100 ms per client | 4 | 3 |
+| Total time in these calls | 3508 | 3586.5 |
+| Online request to list | 13430 | 14258 |
+| Host request to playing, two each | 38551 | 41747 |
+| Host prepare to playing, two each | 5390.5 | 5452.5 |
+| Peak queue delay, worst observed | 13448 | 14940 |
+| Peak frame gap, worst observed | 9482.9 | 9299.6 |
+| Forced resync input hold, two each | 618.5 | 321.8 |
+
+A Phaser context in the final run blocked for 5,659 ms. Only 12–21
+frames per client. Menu-ready −20.4% but list +6.2% and host to play
++8.3%. These noisy trials do not establish an end-to-end speedup.
+
+- P1 correction fa36fa2. Followed up on worldSwitch46 in LOBBY_NIGHT.md.
+  First trial directly showed a long main-thread task shifted into a
+  Forest → Wolfhour switch in the online list. 2,335 ms versus 288 ms
+  with early allocation at 15c9831, both rendered all six layers.
+  Using pG for ae5da4b, pF for 15c9831, from the checkout run
+  CPUS=0,1,2,3 W=800 H=480 THEME=forest SHOT=1 COLD=1 DELAY=0
+  bash qa-tools/switch-app.sh context1 pG pF. Four switches per launch.
+  The app now prepares before the initial world, on quick mode entry
+  or before an invite reaches the board warmup. Same shared surface
+  reused for later switches. Four failed then 54 focused and 944 passed
+  (tests/unit/{*shared-renderer*,*gpu*,*phaser-game*,*context*,*canvas*,*theme-manager*,*background*,*startup*,*main*,*gpu-monitor*,*power*prefer*,*scene-lifecycle*,*display*}.test.js tests/unit/{*online-board*,*online-network*,*steam-invite*,*lobby*,*startup*,*warm*,*initial-theme*,*intro*,*game-mode-manager*,*theme-resume*,*phaser-core*}.test.js). Scoped lint zero errors and typecheck clean.
+  Repeat with context2 pF pH pH pF (pH = fa36fa2) underway.
+
+Next confirm measured switch times and whether staging helps at the
+actual menu. Check the final foreground lobby build, then finish the
+remaining CPU, lifecycle and quality checks. No failed Git checkpoints.
