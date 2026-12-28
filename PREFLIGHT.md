@@ -907,3 +907,75 @@ recheck release readiness. No failed Git checkpoints.
   outside the bar on each edge. Next fix the shared 200 ms size
   transitions in the solo layout, rerun browser and build checks,
   then the complete suite. No failed Git checkpoints.
+
+## Rotation follow-up and recovered graphics failures · 22:55 CET
+
+- Previous log a6b47b0. P3 16597c5. The two board layout test files
+  directly import PostCSS but relied on Vite to install it. Declared
+  the already locked 8.5.31 as a dev dependency. Matched npm's offline
+  lock generation. npm ls --all and both audits clean. Scoped ESLint
+  found zero errors and three inherited long lines in odyssey-board-layout.
+- P2 dc806e6. public/styles/keystone-solo.css. Let the next-piece tiles
+  change size immediately with their bar. Keep transform, opacity,
+  shadow and border transitions. tests/unit/board-fill-layout.test.js
+  failed before. 474 passed in 25 files with node_modules/.bin/vitest
+  run --maxWorkers=1 --no-cache tests/unit/{board-fill-layout,board-walls,odyssey-board-layout,keystone-ui-guards,next-preview-presentation,local-versus-seat-next-queue,*resize*,*viewport*,*layout*,*mobile*}.test.js.
+  QA_CHROMIUM=/usr/bin/chromium node "$d/touch/queue.cjs" 0/24 → 24/24.
+  Checked three portrait/landscape pairs, two motion preferences,
+  DPR 1 and 2. Maximum immediate overflow 13.36 → 0 CSS pixels per
+  edge. All 24 settled layouts identical.
+- Reran build-check.sh (56.44 s, same boot closure and warnings),
+  release, IP, Pages, historical perf budgets, TS coverage and all
+  five verify-source.sh gates (exact) on dc806e6. Passed with
+  unchanged ceilings. bash "$d/smoke.sh" rotateFresh cover kept
+  13/13 samples full-sized, no errors. Visually inspected the four
+  new captures. Preview bar correct on both turns. Rebuilt Linux
+  archive using the earlier procedure, 1,254 files, native checks passed.
+- P1 open, Electron graphics under CPU load. Desktop run desk2 on
+  dc806e6, Xvfb 1,280×800 SwiftShader concurrent with one source check.
+  During intro, main-debug.jsonl recorded child-process-gone for GPU,
+  abnormal-exit 512 at 22:47:34. One minidump with gpu_watchdog_thread.cc
+  and ANGLE SwiftShader. Chromium restarted the process. Menu, input,
+  four filled cells, pause and exit passed in 138 s with zero renderer
+  or console errors. Marking this run failed for process stability.
+  No uploaded diagnostics, profiles or crash dumps. Prior full run
+  desk1 had no dumps or child failures. Kit desktop-health.cjs
+  independently detects both outcomes and is now part of desktop.sh.
+- P2 380aabc. The benchmark worker listened only for renderer death.
+  Record abnormal GPU exit from before Electron readiness through the
+  last measurement. Reject even an otherwise valid trial. Both
+  startup and play regressions failed before. Clean exit and utility
+  process controls passed. node_modules/.bin/vitest run --maxWorkers=1
+  --no-cache tests/unit/{theme-fleet*,native-bench*,*bench-worker*,*perf-harness*}.test.js passed 46/46. ESLint clean on the
+  new test. Direct worker lint outside the src gate had identical
+  13 errors and nine warnings before and after (development dependency,
+  formatting and destructuring). The default Electron binary fetch
+  was unavailable. With ELECTRON_OVERRIDE_DIST_PATH pointing at the
+  cached pinned runtime, Xvfb and node "$d/handoff/lab/run.mjs" --electron
+  passed a synthetic page in the real worker. Two switches, 286 callbacks
+  each in three windows. These are harness checks only.
+- Compared fresh packaged application starts. Control from 4,198 Git
+  objects at 6cf8def, same installed Vite and Electron toolchain,
+  successful Linux packaging. Candidate dc806e6. Under concurrent
+  taskset -c 4 npm run lint:ci (current tree for both), menu and
+  preload reached at 53.557 and 42.121 s. No process losses, no dumps.
+  Variable software timings, no speedup claimed. Next check pinned
+  CPU sets, full suite and the recovery copy.
+- 22:58. Follow-up from the kit using desktop-pair.sh. Three pinned
+  cores, control then candidate 71.679 / 36.998 s to menu. The earlier
+  lint check still used CPU 4 outside this set in the first run and
+  part of the second. Four pinned cores, no competing tests, candidate
+  then control 40.931 / 36.178 s. Fresh profiles every time. The
+  candidate also moved, rotated, dropped, paused and exited in the
+  latter pair. Checked its menu and game captures. No process failure
+  in these four trials. In total one GPU failure across five task
+  branch launches and none across three control launches. Too few to
+  infer a rate or attribute the fault to a code change. Keep the
+  watchdog enabled. Repeat on native hardware. Store readiness also
+  needs the release Steam AppID and privacy contact flagged by the
+  release script. No placeholder identity or address added.
+- No changes to shipped game files since dc806e6. Last verified code
+  commit 380aabc. All local Git checkpoints succeeded. Next run
+  CPUS=0,1,2,3 WORKERS=4 bash "$d/qa-tools/full.sh" all with the
+  tree clean, inspect named skips and multiplayer coverage, then
+  verify the branch and recovery bundle.
