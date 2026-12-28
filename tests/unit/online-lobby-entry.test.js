@@ -172,6 +172,41 @@ describe('online mode and Steam lobby ownership', () => {
         expect(mode.showLobbyBrowser).not.toHaveBeenCalled();
     });
 
+    it('leaves each native lobby before retiring the poll on a reused transport', async () => {
+        delayFirst(null);
+        mode._cleanupGameRendering = vi.fn();
+        const leave = vi.spyOn(network, 'leaveLobby');
+        const stop = vi.spyOn(network, 'stopP2PPolling');
+        vi.useFakeTimers();
+        try {
+            const visit = async (id) => {
+                leave.mockClear();
+                stop.mockClear();
+                network.startP2PPolling();
+                await mode.handleJoinLobby(id);
+                expect(native).toBe(id);
+                expect(network.pollInterval).toBeTruthy();
+                await mode.onDeactivate();
+                expect(leave).toHaveBeenCalledOnce();
+                expect(stop).toHaveBeenCalledOnce();
+                expect(leave).toHaveBeenCalledBefore(stop);
+                expect(native).toBeNull();
+                expect(network.currentLobbyId).toBeNull();
+                expect(network.pollInterval).toBeNull();
+                expect(network.p2pPollingSession).toBeNull();
+                const count = invoke.mock.calls.length;
+                await vi.advanceTimersByTimeAsync(64);
+                expect(invoke).toHaveBeenCalledTimes(count);
+            };
+            await visit('A');
+            await visit('B');
+            expect(calls).toEqual(['join A', 'leave A', 'join B', 'leave B']);
+        } finally {
+            network.stopP2PPolling();
+            vi.useRealTimers();
+        }
+    });
+
     it('deactivating while Steam joins cannot open a room behind the main menu', async () => {
         delayFirst('steam:joinLobby');
         mode._cleanupGameRendering = vi.fn();
