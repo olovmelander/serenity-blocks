@@ -18,7 +18,10 @@ function installTimeStepPresentationGate(loop) {
     };
 }
 
-function presentationCallback(game, callback, clock) {
+function presentationCallback(game, callback, clock, skipDraw) {
+    // Capture Phaser's original update-only step before wrapping it. Calling
+    // the wrapped method here would apply the frame cap a second time.
+    const updateOnly = skipDraw && game.headlessStep;
     return function present(time, delta) {
         const now = game.loop.time;
         // Retain time before the first accepted frame when the cap skips RAFs.
@@ -42,7 +45,8 @@ function presentationCallback(game, callback, clock) {
         // Visibility resets and sleeping gaps must not fast-forward effects.
         if (elapsed > 250) elapsed = 1000 / (game.loop.targetFps || 60);
         if (!Number.isFinite(elapsed) || elapsed < 0) elapsed = 0;
-        return callback.call(this, time, elapsed);
+        const step = updateOnly && skipDraw() ? updateOnly : callback;
+        return step.call(this, time, elapsed);
     };
 }
 
@@ -71,14 +75,15 @@ function forgetLostFramebuffers(renderer) {
 }
 
 /** Install the same presentation clock and recovery hooks on the main game and each board. */
-export function installPhaserRuntime(game) {
+export function installPhaserRuntime(game, skipDraw) {
     const clock = presentationClock(game);
     installTimeStepPresentationGate(game.loop);
     if (clock.methodsInstalled) return;
     clock.methodsInstalled = true;
     game.renderer?.on?.('losewebgl', forgetLostFramebuffers);
-    for (const method of ['step', 'headlessStep']) {
-        if (typeof game[method] === 'function') game[method] = presentationCallback(game, game[method], clock);
+    if (typeof game.step === 'function') game.step = presentationCallback(game, game.step, clock, skipDraw);
+    if (typeof game.headlessStep === 'function') {
+        game.headlessStep = presentationCallback(game, game.headlessStep, clock);
     }
     const reset = () => {
         clock.lastTime = null;

@@ -13,7 +13,7 @@ import { INFINITY_SPAWN_POLICY_BOARD_ANCHOR_V1 } from '../../src/core/infinity-s
 import { BaseGameMode } from '../../src/core/game-modes/BaseGameMode.js';
 import { eventBus, EVENTS } from '../../src/events/event-bus.js';
 import {
-    applyPhaserFrameRate, phaserFrameRateConfig, phaserBoardRuntimeConfig,
+    applyPhaserFrameRate, phaserFrameRateConfig, phaserBoardRuntimeConfig, installPhaserRuntime,
 } from '../../src/rendering/phaser/frame-rate-policy.js';
 
 const require = createRequire(import.meta.url);
@@ -426,6 +426,41 @@ describe('Phaser frame-rate policy', () => {
         for (let i = 1; i <= 120; i++) game.loop.step(i * 1000 / 120);
         expect(callback).toHaveBeenCalledTimes(120);
         game.loop.destroy();
+    });
+
+    it('keeps hidden board updates on the presentation clock and resumes drawing without a time jump', () => {
+        const paint = vi.fn();
+        const update = vi.fn();
+        const game = {
+            step: paint, headlessStep: update, events: new EventEmitter(), loop: { fpsLimit: 50 },
+        };
+        let hidden = false;
+        installPhaserRuntime(game, () => hidden);
+        const frame = (time) => {
+            game.loop.time = time;
+            game.step(time, 10);
+        };
+        frame(10);
+        frame(20);
+        hidden = true;
+        for (let t = 30; t <= 400; t += 10) frame(t);
+        expect(paint).toHaveBeenCalledExactlyOnceWith(20, 20);
+        expect(update).toHaveBeenCalledTimes(19);
+        expect(update).toHaveBeenLastCalledWith(400, 20);
+        expect(update.mock.contexts.at(-1)).toBe(game);
+        hidden = false;
+        frame(410);
+        frame(420);
+        expect(paint).toHaveBeenCalledTimes(2);
+        expect(paint).toHaveBeenLastCalledWith(420, 20);
+    });
+
+    it('still draws if a game has no update-only step', () => {
+        const paint = vi.fn();
+        const game = { step: paint, loop: { fpsLimit: 0, time: 20 } };
+        installPhaserRuntime(game, () => true);
+        game.step(20, 20);
+        expect(paint).toHaveBeenCalledExactlyOnceWith(20, 20);
     });
 
     it('shares focus and visibility across live boards and retires every relay on destroy', () => {

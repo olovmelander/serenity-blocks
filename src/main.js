@@ -1391,7 +1391,9 @@ class SerenityBlocks {
             // Post-boot callback for scene initialization
             callbacks: {
                 postBoot: (game) => {
-                    installPhaserRuntime(game);
+                    // Online has its own canvas. Keep BackgroundScene updating on the hidden main game.
+                    installPhaserRuntime(game, () => this.gameModeManager?.getCurrentMode()?.isActive
+                        && this.gameModeManager.getCurrentModeId() === GAME_MODES.ONLINE_MULTIPLAYER);
                     console.log('[Phaser 4 Init] Post-boot callback started');
 
                     // Validate scene manager
