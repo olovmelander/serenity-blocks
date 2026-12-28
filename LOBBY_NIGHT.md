@@ -564,3 +564,48 @@ changes outside this audit.
   lobby list, misaligned columns and off-screen keyboard focus after
   room reorder. Browser prototypes under scratch, no source changes yet.
   No checkpoint failures.
+
+### 03:14 CET · Longer regression runs and lobby display
+
+- On 7bfac44, `bash "$d/cross-verify.sh" r25 X25 0,2` passed 17 attack
+  cases, all 20 partitions, all 84 migrations and 17 archived regressions.
+  Mixed build wire runs in both host directions agreed on 192/192 views
+  over 48 matches and 32 rematches. `cd "$d/qa"` then
+  `bash linkwire.sh later25 "$d/r25" 0` and
+  `BRIEF=1 node pairs.cjs earlier19 later25` gave 720/720 results
+  with 220,393 drops, 52,492 duplicates and 180,289 reorders. 1,670/1,677
+  completed recoveries. No exhausted retries, send/decoder errors or leaked
+  timers. Median / p95 / p99 / max holds 480 / 1,072 / 1,376 / 2,016 ms,
+  compared with 496 / 1,072 / 1,376 / 2,016 ms previously. Simulated peers.
+- `QA_CPU=2 taskset -c 2 bash "$d/verify-games.sh" r25 QA25` passed
+  512 input cycles, keyboard and simulated pad stalls (108 each per mode),
+  20,000 Stillfall HUD cycles and storage fault tests. The extended save
+  run covered 100,000 steps, 300,470 edits and 60,125 injected faults.
+  50,209 expected warnings. Negative controls with fixed cascade disabled
+  can diverge on spawn. `taskset -c 2 bash "$d/clock-sweep.sh" r25 replay25`
+  then replayed production timing for eight seeds at levels 1, 9, 40 and
+  100 over 1,200 simulated seconds at 30, 60, 144, 240, 400 Hz and bursts.
+  All 576 runs agreed within each configuration. Reference locks were
+  181,131 solo, 87,995 local four player and 182,520 Infinity.
+- `bash "$d/full.sh" all25` on 7bfac44 ran all 1,722 files. 33,258 passed,
+  three skipped, one failure. The original source test expected a direct
+  leaveLobby call after 9ab25a8 factored out the release. 088d363 checks
+  both call sites and runs two rounds of real poll lifecycle with simulated
+  preload IPC. Reversing the order in a disposable copy failed both tests.
+  958/958 passed including all Steam files using
+  `tests/unit/{steam-*,online-lobby*,online-networking*,online-board*,online-match-stage*,lobby-*,*poll-lifecycle*,online-play-notice,mp-*,match-compatibility}.test.js`. Strict scoped ESLint clean.
+  Expanded the next multiplayer tally to include every steam-* test.
+- P2 28e6691. Fixed empty results hidden below a sticky heading and fixed
+  independent widths for each row in keystone-multiplayer.css. From r25
+  and r27 run `PORT=5194 CPUS=4 CACHEID=watch bash "$d/shared.sh" sheetNAME "$d/lobby-size.cjs"`
+  with a fresh name per run. Real CSS and component, mock listings in
+  Chromium. 22/48 failures → 0 across 16 sizes and text scales, three
+  states. At 960×540 help text moved from 105 px below the clip to 62 px
+  inside. Worst column offset 126 → 1 px. Screenshots reviewed. One red
+  guard then 1,143/1,143 passed in `tests/unit/{keystone*,*lobby*,*sheet*,*online*,*menu*,*gamepad*}.test.js`.
+  Same four errors and 52 warnings in the existing guard file with
+  inline lint configuration ignored.
+- Last verified code 28e6691. Next fix off-screen focus after reordering
+  (16/16 reproduced after layout fix) and contradictory availability.
+  trialD is running against the frozen pre-layout r25. Full rerun pending.
+  All local checkpoints verified.
