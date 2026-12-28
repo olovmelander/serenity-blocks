@@ -558,11 +558,12 @@ export class BinaryEncoder {
      * Encode a single player's state.
      * @param {ArrayBuffer} buffer
      * @param {DataView} view
-     * @param {number} offset
+     * @param {number} start
      * @param {PackedPlayerSnapshotV7} player
      * @returns {number}
      */
-    _encodePlayer(buffer, view, offset, player) {
+    _encodePlayer(buffer, view, start, player) {
+        let offset = start;
         // Ensure buffer is large enough
         if (offset + 300 > buffer.byteLength) {
             throw new Error('Buffer overflow in player encoding');
@@ -650,7 +651,8 @@ export class BinaryEncoder {
      * readers skip indices beyond the grid, so their next field stays aligned.
      * At most one record per cell (240), which fits the original count byte.
      */
-    _encodeGarbageRowColors(buffer, view, offset, grid) {
+    _encodeGarbageRowColors(buffer, view, start, grid) {
+        let offset = start;
         const countOffset = offset++;
         let count = 0;
         for (let y = 0; y < GRID_ROWS; y++) {
@@ -689,7 +691,8 @@ export class BinaryEncoder {
     /**
      * Encode a piece (5 bytes)
      */
-    _encodePiece(buffer, view, offset, piece) {
+    _encodePiece(buffer, view, start, piece) {
+        let offset = start;
         if (!piece) {
             // No current piece
             view.setUint8(offset++, 0); // type = 0 (no piece)
@@ -755,11 +758,12 @@ export class BinaryEncoder {
      * Encode a garbage entry (v4: 24 bytes, v3 legacy: 7 bytes).
      * @param {ArrayBuffer} buffer
      * @param {DataView} view
-     * @param {number} offset
+     * @param {number} start
      * @param {GarbageEntrySnapshot|null|undefined} entry
      * @returns {number}
      */
-    _encodeGarbageEntry(buffer, view, offset, entry) {
+    _encodeGarbageEntry(buffer, view, start, entry) {
+        let offset = start;
         if (!entry) {
             for (let i = 0; i < GARBAGE_ENTRY_FIXED_BYTES_V5; i++) view.setUint8(offset + i, 0);
             return this._writeString(buffer, view, offset + GARBAGE_ENTRY_FIXED_BYTES_V5, '');
@@ -963,7 +967,7 @@ export class BinaryDecoder {
         for (let i = 0; i < playerCount; i++) {
             const result = this._decodePlayer(buffer, view, offset, version);
             players.push(result.player);
-            offset = result.offset;
+            ({ offset } = result);
         }
 
         // === WINNER ===
@@ -971,9 +975,9 @@ export class BinaryDecoder {
         let winner = null;
         if (hasWinner) {
             const winnerSteamId = this._readString(buffer, view, offset);
-            offset = winnerSteamId.offset;
+            ({ offset } = winnerSteamId);
             const winnerName = this._readString(buffer, view, offset);
-            offset = winnerName.offset;
+            ({ offset } = winnerName);
             winner = { steamId: winnerSteamId.value, name: winnerName.value };
         }
 
@@ -1080,7 +1084,7 @@ export class BinaryDecoder {
 
             const result = this._decodePlayerDelta(buffer, view, offset, basePlayer, version);
             players.push(result.player);
-            offset = result.offset;
+            ({ offset } = result);
         }
 
         // === WINNER ===
@@ -1088,9 +1092,9 @@ export class BinaryDecoder {
         let winner = null;
         if (hasWinner) {
             const winnerSteamId = this._readString(buffer, view, offset);
-            offset = winnerSteamId.offset;
+            ({ offset } = winnerSteamId);
             const winnerName = this._readString(buffer, view, offset);
-            offset = winnerName.offset;
+            ({ offset } = winnerName);
             winner = { steamId: winnerSteamId.value, name: winnerName.value };
         } else {
             // Provide baseline winner if not explicitly cleared?
@@ -1198,7 +1202,7 @@ export class BinaryDecoder {
             for (let i = 0; i < garbageCount; i++) {
                 const result = this._decodeGarbageEntry(buffer, view, offset, version);
                 garbageEntries.push(result.entry);
-                offset = result.offset;
+                ({ offset } = result);
             }
             p.garbageEntries = garbageEntries;
         }
@@ -1213,7 +1217,7 @@ export class BinaryDecoder {
         if (mask & DELTA_FLAGS.BLIND) {
             const result = this._decodeBlind(view, offset);
             p.blind = result.blind;
-            offset = result.offset;
+            ({ offset } = result);
         }
 
         return { player: p, offset };
@@ -1223,18 +1227,19 @@ export class BinaryDecoder {
      * Decode a single player's state.
      * @param {ArrayBuffer} buffer
      * @param {DataView} view
-     * @param {number} offset
+     * @param {number} start
      * @param {number} [version]
      * @returns {{player: PackedPlayerSnapshotV7, offset: number}}
      */
-    _decodePlayer(buffer, view, offset, version = FORMAT_VERSION) {
+    _decodePlayer(buffer, view, start, version = FORMAT_VERSION) {
+        let offset = start;
         // === IDENTITY ===
         const steamId = this._readString(buffer, view, offset);
-        offset = steamId.offset;
+        ({ offset } = steamId);
         const name = this._readString(buffer, view, offset);
-        offset = name.offset;
+        ({ offset } = name);
         const color = this._readString(buffer, view, offset);
-        offset = color.offset;
+        ({ offset } = color);
 
         // === STATS ===
         this._assertAvailable(view, offset, version >= 6 ? 12 : 11, 'player stats');
@@ -1289,7 +1294,7 @@ export class BinaryDecoder {
         for (let i = 0; i < garbageCount; i++) {
             const result = this._decodeGarbageEntry(buffer, view, offset, version);
             garbageEntries.push(result.entry);
-            offset = result.offset;
+            ({ offset } = result);
         }
 
         const continuation = { grid };
@@ -1299,7 +1304,7 @@ export class BinaryDecoder {
         // === HIDDEN CELLS (v8) ===
         const blindResult = this._decodeBlind(view, offset);
         const { blind } = blindResult;
-        offset = blindResult.offset;
+        ({ offset } = blindResult);
 
         return {
             player: {
@@ -1461,10 +1466,11 @@ export class BinaryDecoder {
     /**
      * Decode a garbage entry
      */
-    _decodeGarbageEntry(buffer, view, offset, version = FORMAT_VERSION) {
-        const entryBytes = version >= 5
-            ? GARBAGE_ENTRY_FIXED_BYTES_V5
-            : (version >= 4 ? GARBAGE_ENTRY_FIXED_BYTES_V4 : GARBAGE_ENTRY_BYTES_V3);
+    _decodeGarbageEntry(buffer, view, start, version = FORMAT_VERSION) {
+        let offset = start;
+        let entryBytes = GARBAGE_ENTRY_BYTES_V3;
+        if (version >= 5) entryBytes = GARBAGE_ENTRY_FIXED_BYTES_V5;
+        else if (version >= 4) entryBytes = GARBAGE_ENTRY_FIXED_BYTES_V4;
         this._assertAvailable(view, offset, entryBytes, 'garbage entry');
         const typeByte = view.getUint8(offset++);
         const typeVal = typeByte & 0x03;
@@ -1501,7 +1507,7 @@ export class BinaryDecoder {
             }
             const attackId = this._readString(buffer, view, offset);
             attackIdText = attackId.value;
-            offset = attackId.offset;
+            ({ offset } = attackId);
         }
 
         // Try to resolve attacker ID from cache
@@ -1546,7 +1552,8 @@ export class BinaryDecoder {
      * paint them onto the freshly decoded garbage cells (the 4-bit grid left them grey). Returns
      * the new offset. Mirrors the encoder's 1-byte-count + count*(rowIndex + 3-byte RGB) layout.
      */
-    _applyGarbageRowColors(view, offset, grid) {
+    _applyGarbageRowColors(view, initialOffset, grid) {
+        let offset = initialOffset;
         const count = this._readUint8(view, offset++, 'garbage-row-color count');
         for (let i = 0; i < count; i++) {
             const index = this._readUint8(view, offset++, 'garbage-row index');
@@ -1567,7 +1574,8 @@ export class BinaryDecoder {
     /**
      * Read a length-prefixed string
      */
-    _readString(buffer, view, offset) {
+    _readString(buffer, view, start) {
+        let offset = start;
         const len = this._readUint8(view, offset++, 'string length');
         this._assertAvailable(view, offset, len, 'string value');
         const bytes = new Uint8Array(buffer, offset, len);
