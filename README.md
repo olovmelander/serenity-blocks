@@ -8,7 +8,7 @@ with a WebGL2 fallback). The game's own description is in [`game_description.md`
 ## Quick Start
 
 ### Prerequisites
-- Node.js 20+ (project currently developed on Node 22)
+- Node.js 24 LTS (24.15.0 or later in the 24.x line, as used in CI). The native build tools also support Node 22 from 22.22.2 and Node 26 or newer.
 - npm
 
 ### Run in Development
