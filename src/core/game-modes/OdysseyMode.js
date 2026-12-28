@@ -32,6 +32,7 @@ import { OdysseyStateManager } from '../odyssey/OdysseyStateManager.js';
 import { getLevelRegistry } from '../odyssey/LevelRegistry.js';
 import { GameplayHybridEngine } from '../odyssey/GameplayHybridEngine.js';
 import { OdysseyBotMatch } from '../odyssey/OdysseyBotMatch.js';
+import { odysseyTransitionBudget } from '../odyssey/odyssey-transition-budget.js';
 import { ODYSSEY_VISIBLE_ROWS } from '../odyssey/odyssey-board-shape.js';
 import { isOdysseyTimeBoardRun } from '../odyssey/odyssey-time-board.js';
 import { startOdysseyGameplayLoop } from './odyssey-gameplay-loop.js';
@@ -1149,96 +1150,12 @@ export class OdysseyMode extends BaseGameMode {
         return resolveOdysseyPassage(levelConfig, options);
     }
 
-    /**
-     * Give heavier Odyssey levels more blackout budget before the entry transition aborts.
-     * Theme activation, gameplay prep, and first-frame readiness all happen under blackout.
-     * @private
-     */
     _buildJourneyEntryTimings(levelConfig) {
-        const boardRows = levelConfig?.mechanics?.board?.rows || 20;
-        const startingRows = levelConfig?.mechanics?.board?.startingRows || 0;
-        const baseMode = levelConfig?.mechanics?.baseMode || 'standard';
-        const transitionIn = levelConfig?.theme?.transitionIn || 'warp';
-        const themeId = levelConfig?.theme?.primary || null;
-        const heavyThemes = new Set([
-            'crystal-cave',
-            'black-hole',
-            'murmuration',
-            'stellar-velocity',
-            'kaleidosonic',
-            'voltage-storm',
-            'grainfields',
-        ]);
-
-        let maxBlackoutHoldMs = 6800;
-
-        if (baseMode === 'infinity') {
-            maxBlackoutHoldMs += 700;
-        } else if (baseMode === 'hybrid') {
-            maxBlackoutHoldMs += 450;
-        }
-
-        if (boardRows >= 24) {
-            maxBlackoutHoldMs += 500;
-        }
-
-        if (boardRows >= 30) {
-            maxBlackoutHoldMs += 400;
-        }
-
-        if (startingRows >= 8) {
-            maxBlackoutHoldMs += 350;
-        }
-
-        if (transitionIn === 'warp') {
-            maxBlackoutHoldMs += 350;
-        }
-
-        if (heavyThemes.has(themeId)) {
-            maxBlackoutHoldMs += 900;
-        }
-
-        return {
-            maxBlackoutHoldMs: Math.min(9800, maxBlackoutHoldMs),
-        };
+        return odysseyTransitionBudget(levelConfig, 'entry');
     }
 
-    /**
-     * Give the board rebuild enough blackout budget on the reverse trip.
-     * @private
-     */
     _buildJourneyReturnTimings(levelConfig) {
-        const boardRows = levelConfig?.mechanics?.board?.rows || 20;
-        const transitionIn = levelConfig?.theme?.transitionIn || 'warp';
-        const themeId = levelConfig?.theme?.primary || null;
-        const heavyThemes = new Set([
-            'crystal-cave',
-            'black-hole',
-            'murmuration',
-            'stellar-velocity',
-            'kaleidosonic',
-            'voltage-storm',
-            'grainfields',
-        ]);
-
-        let maxBlackoutHoldMs = 7200;
-        if (boardRows >= 24) {
-            maxBlackoutHoldMs += 500;
-        }
-        if (boardRows >= 30) {
-            maxBlackoutHoldMs += 400;
-        }
-        if (transitionIn === 'warp') {
-            maxBlackoutHoldMs += 250;
-        }
-        if (heavyThemes.has(themeId)) {
-            maxBlackoutHoldMs += 800;
-        }
-
-        // The gate paces its own closing and opening; only the hold budget depends on the level.
-        return {
-            maxBlackoutHoldMs: Math.min(9800, maxBlackoutHoldMs),
-        };
+        return odysseyTransitionBudget(levelConfig, 'return');
     }
 
     /**

@@ -372,3 +372,38 @@ describe('OdysseyMode board build across a deactivation', () => {
         expect(mode.boardController).toBe(fresh);
     });
 });
+
+describe('Odyssey transition allowances', () => {
+    const mode = Object.create(OdysseyMode.prototype);
+
+    function holds(level) {
+        return [
+            mode._buildJourneyEntryTimings(level).maxBlackoutHoldMs,
+            mode._buildJourneyReturnTimings(level).maxBlackoutHoldMs,
+        ];
+    }
+
+    it('retains the independent warp and level preparation allowances', () => {
+        expect(holds()).toEqual([7150, 7450]);
+        const level = { theme: { transitionIn: 'fade' }, mechanics: { board: { rows: 23, startingRows: 7 } } };
+        expect(holds(level)).toEqual([6800, 7200]);
+        level.mechanics.board.rows = 24;
+        expect(holds(level)).toEqual([7300, 7700]);
+        level.mechanics.board.rows = 30;
+        expect(holds(level)).toEqual([7700, 8100]);
+        level.mechanics.baseMode = 'hybrid';
+        level.mechanics.board.startingRows = 8;
+        expect(holds(level)).toEqual([8500, 8100]);
+        level.mechanics.baseMode = 'infinity';
+        expect(holds(level)).toEqual([8750, 8100]);
+    });
+
+    it.each([
+        'crystal-cave', 'black-hole', 'murmuration', 'stellar-velocity', 'kaleidosonic', 'voltage-storm', 'grainfields',
+    ])('keeps the %s transition allowance in both directions and caps long entries', (primary) => {
+        const theme = { primary };
+        expect(holds({ theme })).toEqual([8050, 8250]);
+        const mechanics = { baseMode: 'infinity', board: { rows: 100, startingRows: 12 } };
+        expect(holds({ theme, mechanics })).toEqual([9800, 9150]);
+    });
+});
