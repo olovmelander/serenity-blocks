@@ -958,7 +958,7 @@ export class WebGLRenderer {
         if (this.animationFrameId) {
             this.stop();
         }
-        if (this.useExternalRenderLoop) {
+        if (this.useExternalRenderLoop || !this._hasContent()) {
             return;
         }
 
@@ -1037,7 +1037,14 @@ export class WebGLRenderer {
         console.log('✅ [WebGLRenderer] Cleanup complete - GPU resources freed');
     }
 
+    _hasContent() {
+        return this.texturedQuads.length > 0 || this.particleSystems.length > 0;
+    }
+
     renderFrame() {
+        // Phaser still calls us while the active theme draws on its own
+        // canvas. Removing the last layer clears this surface in stop().
+        if (!this._hasContent()) return;
         const { gl } = this;
         let currentFrameDrawCalls = 0;
 
@@ -1189,6 +1196,7 @@ export class WebGLRenderer {
             if (system.sizeBuffer) this.gl.deleteBuffer(system.sizeBuffer);
             if (system.alphaBuffer) this.gl.deleteBuffer(system.alphaBuffer);
             this.particleSystems.splice(idx, 1);
+            if (!this._hasContent()) this.stop();
         }
     }
 

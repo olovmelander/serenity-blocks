@@ -44,6 +44,9 @@ beforeEach(() => {
         deleteShader: remove,
         isContextLost: () => lost,
         texImage2D: vi.fn(),
+        clear: vi.fn(),
+        useProgram: vi.fn(),
+        drawArrays: vi.fn(),
     }, { get: (target, key) => target[key] ?? (() => {}) });
     canvas.getContext = () => gl;
     shared = new WebGLRenderer(canvas);
@@ -65,6 +68,50 @@ afterEach(() => {
 });
 
 describe('shared background canvas restoration', () => {
+    it('does no GL work for empty Phaser updates and resumes on the first new layer', () => {
+        shared.enableExternalRenderLoop(true);
+        shared.loadTheme('forest');
+        const { gl } = shared;
+        gl.clear.mockClear();
+        for (let i = 0; i < 120; i++) shared.renderFrame();
+        expect(gl.clear).not.toHaveBeenCalled();
+        expect(gl.useProgram).not.toHaveBeenCalled();
+        expect(shared.lastFrameDrawCalls).toBe(0);
+
+        shared.addLayer({ width: 64, height: 128 }, 1);
+        shared.renderFrame();
+        expect(gl.drawArrays).toHaveBeenCalledOnce();
+        expect(shared.lastFrameDrawCalls).toBe(1);
+        expect(requestAnimationFrame).not.toHaveBeenCalled();
+        shared.loadTheme('forest');
+        const clears = gl.clear.mock.calls.length;
+        expect(clears).toBeGreaterThan(1);
+        shared.renderFrame();
+        expect(gl.clear).toHaveBeenCalledTimes(clears);
+        expect(window.activeDrawCalls).toBe(0);
+    });
+
+    it.each([true, false])('clears the last removed system once and wakes on new particles (external %s)', (flag) => {
+        shared.enableExternalRenderLoop(flag);
+        shared.start();
+        expect(requestAnimationFrame).not.toHaveBeenCalled();
+        const system = shared.addCustomParticles(4, { behavior: 'ambient' });
+        shared.renderFrame();
+        expect(shared.gl.drawArrays).toHaveBeenCalledOnce();
+        shared.gl.clear.mockClear();
+        shared.removeParticleSystem(system);
+        expect(shared.gl.clear).toHaveBeenCalledOnce();
+        expect(shared.animationFrameId).toBeFalsy();
+        expect(shared.lastFrameDrawCalls).toBe(0);
+        shared.renderFrame();
+        expect(shared.gl.clear).toHaveBeenCalledOnce();
+        shared.loadTheme('wolfhour');
+        expect(Boolean(shared.animationFrameId)).toBe(!flag);
+        shared.renderFrame();
+        expect(shared.lastFrameDrawCalls).toBe(6);
+        expect(shared.gl.drawArrays).toHaveBeenCalledTimes(7);
+    });
+
     it('does not restart an independent scene or detach its own recovery listener', async () => {
         theme = new IndependentTheme('independent');
         const ownCanvas = new EventTarget();
