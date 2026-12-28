@@ -139,7 +139,8 @@ function beginSettleLead(gameState, speedClass, callbacks) {
 
 /** Resolve once the wall clock reaches `deadlineMs`. */
 function waitUntil(deadlineMs, online) {
-    const raf = typeof window !== 'undefined' ? window.requestAnimationFrame : null;
+    const frameSource = typeof window !== 'undefined' ? window : null;
+    const raf = frameSource?.requestAnimationFrame;
 
     if (!raf) {
         return new Promise((resolve) => {
@@ -154,14 +155,14 @@ function waitUntil(deadlineMs, online) {
         const tick = () => {
             if (done) return;
             if (perfNow() < deadlineMs) {
-                frame = raf(tick);
+                frame = raf.call(frameSource, tick);
                 return;
             }
             done = true;
             if (timer != null) clearTimeout(timer);
             resolve();
         };
-        frame = raf(tick);
+        frame = raf.call(frameSource, tick);
         // A suspended compositor must not hold an online lock, spawn and
         // garbage delivery indefinitely. Give normal 30 Hz draws a full
         // frame past the same deadline. A late frame cannot run twice.
@@ -169,7 +170,7 @@ function waitUntil(deadlineMs, online) {
             timer = setTimeout(() => {
                 if (done) return;
                 done = true;
-                window.cancelAnimationFrame?.(frame);
+                frameSource.cancelAnimationFrame?.(frame);
                 resolve();
             }, Math.ceil(deadlineMs - perfNow() + 1000 / 30));
         }
@@ -241,9 +242,8 @@ function advanceReplaySimulationClock(gameState, durationMs) {
     const delay = Math.max(0, Number(durationMs) || 0);
     if (delay <= 0) return;
 
-    const currentSimTime = Number.isFinite(gameState.simTimeMs)
-        ? gameState.simTimeMs
-        : (Number.isFinite(gameState.lastTime) ? gameState.lastTime : 0);
+    const fallbackTime = Number.isFinite(gameState.lastTime) ? gameState.lastTime : 0;
+    const currentSimTime = Number.isFinite(gameState.simTimeMs) ? gameState.simTimeMs : fallbackTime;
     gameState.simTimeMs = currentSimTime + delay;
     gameState.lastTime = gameState.simTimeMs;
 
@@ -509,9 +509,10 @@ export async function processPhysicsLegacy(gameState, callbacks) {
         // and the wave payload already carries this multiplier, so keep it: wave
         // 1 holds the full 160ms and later waves tighten.
         // Cascade 1: 1.0x (160ms) · 2-4: 0.8x (128ms) · 5-9: 0.6x (96ms) · 10+: 0.5x (80ms)
-        const speedMultiplier = cascadeCount === 1 ? 1.0
-            : cascadeCount <= 4 ? 0.8
-                : cascadeCount <= 9 ? 0.6 : 0.5;
+        let speedMultiplier = 0.5;
+        if (cascadeCount === 1) speedMultiplier = 1.0;
+        else if (cascadeCount <= 4) speedMultiplier = 0.8;
+        else if (cascadeCount <= 9) speedMultiplier = 0.6;
 
         // eslint-disable-next-line no-await-in-loop
         await holdClearedRows(gameState.boardGrid, speedMultiplier, callbacks, pacer);
