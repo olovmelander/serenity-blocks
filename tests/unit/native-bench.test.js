@@ -1,6 +1,10 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getThemeIds } from '../../src/themes/theme-registry.js';
 import { parsePlan, trials } from '../../scripts/native-bench.mjs';
+import { startPreview } from '../../scripts/native-bench-preview.mjs';
 import { preparePage, summarizeNative } from '../../scripts/native-bench-report.mjs';
 
 const plan = parsePlan(['--themes=forest', '--seconds=10', '--repeat=1']);
@@ -54,6 +58,29 @@ function fixture() {
         },
     };
 }
+
+it('serves just the disposable build without taking over SIGTERM or leaving the port open', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-preview-'));
+    try {
+        fs.mkdirSync(path.join(root, 'dist'));
+        fs.writeFileSync(path.join(root, 'dist/index.html'), 'test game');
+        fs.writeFileSync(path.join(root, 'spec.json'), 'private worker configuration');
+        const listeners = process.listeners('SIGTERM');
+        const server = await startPreview(root, AbortSignal.timeout(10000));
+        try {
+            expect(process.listeners('SIGTERM')).toEqual(listeners);
+            expect(new URL(server.baseUrl).hostname).toBe('127.0.0.1');
+            expect(await (await fetch(server.baseUrl)).text()).toBe('test game');
+            const sibling = await fetch(`${server.baseUrl}/spec.json`);
+            expect(await sibling.text()).not.toContain('private worker configuration');
+        } finally {
+            await server.close();
+        }
+        await expect(fetch(server.baseUrl)).rejects.toThrow();
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+}, 15000);
 
 describe('native benchmark selection', () => {
     it('schedules independent passes in order with a different switch anchor for every target', () => {

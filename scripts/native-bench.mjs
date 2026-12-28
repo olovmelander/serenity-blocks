@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { getThemeIds } from '../src/themes/theme-registry.js';
 import { spawnOwnedProcess, stopChildProcess } from './lib/stop-child-process.mjs';
+import { startPreview } from './native-bench-preview.mjs';
 import { preparePage, summarizeNative } from './native-bench-report.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -179,7 +180,6 @@ async function run(plan) {
     // Keep --help, --plan and test imports free of that side effect.
     const requireTool = createRequire(import.meta.url);
     const electron = requireTool('electron');
-    const { preview } = requireTool('vite');
     const vite = path.join(path.dirname(requireTool.resolve('vite/package.json')), 'bin/vite.js');
     const startedAt = new Date().toISOString();
     const report = {
@@ -211,15 +211,8 @@ async function run(plan) {
         await execute(process.execPath, [
             vite, 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'warn',
         ], { ...process.env, VITE_DEV_HARNESS: '1', VITE_CACHE_DIR: path.join(scratch, 'cache') }, signal, 600000);
-        server = await preview({
-            root: scratch,
-            configFile: false,
-            build: { outDir: dist },
-            preview: {
-                host: '127.0.0.1', port: 0, open: false, cors: false,
-            },
-        });
-        const baseUrl = `http://127.0.0.1:${server.httpServer.address().port}`;
+        server = await startPreview(scratch, signal);
+        const { baseUrl } = server;
         const c = plan.conditions;
         // Never overlap two Electron workloads or reuse a profile.
         await trials(plan).reduce(async (previous, job) => {
