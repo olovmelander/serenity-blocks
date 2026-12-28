@@ -217,3 +217,78 @@ drain. All 996 displayed deciding boards matched. 530 underlying actor
 grids had advanced before confirmation, as in the previous session.
 In the 42-game sweep 273 holds measured p50/p95/max 432/928/1,680 ms.
 Four games had a hold of at least one second.
+
+## 10:24 CET · Snapshot rate, adverse links and renderer limits
+
+Previous log 5e97d78. Code de3af78. The first uncached Vitest process
+started on 05a0ed7. It read the four new regression cases for the
+input clock during development. All four failed, 33,409 passed and three
+skipped. Affected cases passed separately after repair. Started a clean
+rerun at 10:17:43 on 5e97d78. Check git diff from that SHA for source
+drift. Pending the rest of the matrix, mixed-version and build checks.
+
+- **Rate.** New controlled test from the recovery kit. Independent game
+  loops, seed 517564, two and eight seats, 12.8 s with no inputs. With
+  frames every 16 ms, each build sent exactly 384 snapshots. Holding all
+  animation callbacks for 800 of every 1,280 ms on the variable clock
+  raised snapshots from 160 to 371. Maximum gap fell from 816 to 86 ms
+  (−89%). Each new packet advanced the active piece or its gravity
+  clock. Gravity covered 10 → 17 rows, matching the healthy 17 rows.
+  Fixed mode stayed at 384 sends and 17 rows with or without holds.
+  This measures the production loop and serialized simulation, without
+  browser rendering. First probe used simFrame for variable mode. It is
+  fixed-only, so the final probe compares dropCounter and y directly.
+- **Tradeoff.** Under severe software-renderer stalls, eight-round
+  browser trials began sending closer to the ordinary 30 Hz cadence.
+  In the two impaired trials per arm the total snapshots sent rose
+  from 491 to 1,744. The aggregate impaired packet plan for all types
+  and seats rose from 1,567 to 2,754 (+76%). All 401 validation drops
+  on the changed build were repeated/older sequences or previous-round
+  pings, including 381 old snapshots. The baseline had 65 drops with
+  one unclassified. No send or decode failures. Live Steam byte
+  totals remain unmeasured.
+- **High.** Trial room, two Chromium processes, Forest High, full scale,
+  1280×720 DPR 1, Vite, 30 s bots, seed 517564, badwifi 35122. Lobby
+  list visible after 21.00 and 24.61 s. The online Phaser WebGL context
+  blocked for up to 4.56 s. Both peers stayed connected and handled
+  16/16 movements in their key events. One 475 ms resync. Eight sampled
+  frame intervals per seat, worst gap 12.72 s. GPU queue completion up
+  to 12.97 s. Of 208 validation drops the live capture classified 197
+  old snapshots and one old pong. Ten were outside classification. No
+  decode failures or page exceptions. Chromium reported shared image
+  errors at teardown. These results still leave a severe software
+  rendering problem. Hardware FPS and GPU time remain unknown.
+- **M2.** All 17 attacks, 20 partitions, 84 migrations and 17 archived
+  regressions passed. The second 42-game sweep reproduced M1's hold
+  distribution exactly. Checked both sync_stopped records. For seeds
+  517564 and 962465 they coincide with the host's round end, 0 and
+  13 ms before observation. Both barriers canceled and both seats were
+  unfrozen with matching results in the round and its rematch. All
+  186 end views agreed, with no frozen inputs at results.
+- The extracted recovery kit independently passed the 240 controls
+  scenarios, regenerated all 288 board draw samples and verified
+  81,179 interpolation results. In the following commands d is the
+  configured tools directory in that kit.
+
+```bash
+QA_CPU=4 bash "$d/compare-cadence.sh"
+bash "$d/coverage-matrix.sh" candidate Sim 4
+node "$d/cancellations.cjs" Sim
+bash "$d/cross-verify.sh" candidate Mixed 4
+CPUS=0,1,2,3 PROBE=timeline CASES=pair1 bash "$d/lobbycompare.sh" Live candidate
+python3 "$d/summary-browser.py" Live
+```
+
+Typecheck, boundaries (2,674 modules), architecture, theme lifecycle
+and lint:ci passed. b0cf2e3 lowered the repository ceiling from 266
+to the observed 261 inherited source errors. Two checks reported the
+same count, 2,783 warnings and no fatal errors. Rules unchanged.
+
+```bash
+npm run typecheck
+npm run check:boundaries
+node scripts/architecture-fitness-check.mjs
+npm run audit:theme-lifecycle
+npm run lint:ci
+node scripts/lint-ratchet-check.mjs --update
+```
