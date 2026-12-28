@@ -199,7 +199,11 @@ export class SteamCloudSyncManager {
         this._loadPending();
         if (steamService.records) {
             steamService.records.manager = this.highScoreManager;
-            steamService.records.onBaseline = () => this.queueUpload(CLOUD_FILES.STATS, { flush: true });
+            this.onBaseline = () => {
+                if (this.disposed || steamService.records?.onBaseline !== this.onBaseline) return;
+                this.queueUpload(CLOUD_FILES.STATS, { flush: true });
+            };
+            steamService.records.onBaseline = this.onBaseline;
         }
     }
 
@@ -274,6 +278,10 @@ export class SteamCloudSyncManager {
     dispose() {
         this.quiesceBackgroundSync();
         this.disposed = true;
+        if (this.onBaseline && steamService.records?.onBaseline === this.onBaseline) {
+            steamService.records.onBaseline = null;
+            steamService.records.manager = null;
+        }
         releaseSubscriptions(this.localSubscriptions);
     }
 
@@ -926,7 +934,7 @@ export class SteamCloudSyncManager {
     }
 
     _recordsReady() {
-        if (!steamService.records) return;
+        if (this.disposed || !steamService.records || steamService.records.onBaseline !== this.onBaseline) return;
         steamService.records.cloudOwner = steamService.records.owner;
         steamService.records.flush();
     }

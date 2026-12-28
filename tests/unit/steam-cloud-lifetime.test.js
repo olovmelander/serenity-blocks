@@ -95,6 +95,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    delete steam.records;
     busSubscriptions.forEach((unsubscribe) => unsubscribe());
     vi.clearAllTimers();
     vi.useRealTimers();
@@ -103,6 +104,23 @@ afterEach(() => {
 });
 
 describe('Steam Cloud application lifetime', () => {
+    it('releases the publisher on disposal without detaching a replacement manager', () => {
+        steam.records = { flush: vi.fn(), owner: '123/101' };
+        const first = new SteamCloudSyncManager({ highScoreManager: {} });
+        const late = steam.records.onBaseline;
+        const queue = vi.spyOn(first, 'queueUpload');
+        const next = new SteamCloudSyncManager({ highScoreManager: {} });
+        first.dispose();
+        late();
+        first._recordsReady();
+        expect(steam.records.manager).toBe(next.highScoreManager);
+        expect(steam.records.flush).not.toHaveBeenCalled();
+        expect(queue).not.toHaveBeenCalled();
+        next.dispose();
+        expect(steam.records.manager).toBeNull();
+        expect(steam.records.onBaseline).toBeNull();
+    });
+
     it('owns only one set of timers and subscriptions when initialization is repeated', async () => {
         const { app, manager, collectionListeners } = fixture();
         manager.initialize();
