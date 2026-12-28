@@ -4868,6 +4868,11 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
     opacity: 1;
 }
 
+/* A held seat can also be out or waiting. Reveal that card again on reconnect. */
+.opponent-grid-frame:has(> .disconnect-overlay) > :is(.death-overlay, .waiting-overlay) {
+    display: none;
+}
+
 .sb-out__title {
     display: flex;
     flex-direction: column;

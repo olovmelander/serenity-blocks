@@ -62,6 +62,13 @@ import {
     removeOnlineFixedKeyboardAdapter,
 } from '../multiplayer/online-fixed-input.js';
 
+// The reliable player list holds a disconnected seat through a blip.
+// Board snapshots and render samples can omit presence or predate a return.
+function opponentDisconnected(roster, player) {
+    const seat = roster?.get?.(player.steamId ?? player.id);
+    return (seat?.isDisconnected ?? player.isDisconnected) === true;
+}
+
 function createOpponentSlot() {
     return {
         id: null,
@@ -69,6 +76,7 @@ function createOpponentSlot() {
         name: null,
         color: null,
         isAlive: true,
+        isDisconnected: false,
         frags: 0,
         garbageQueue: null,
         garbagePending: 0,
@@ -1523,6 +1531,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             .map((player) => ({
                 ...player,
                 id: player.id ?? player.steamId,
+                isDisconnected: opponentDisconnected(roster, player),
             }));
 
         // SPECTATOR render driver reads the freshest snapshot each animation frame (a
@@ -1816,6 +1825,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 slot.name = p.name;
                 slot.color = p.color;
                 slot.isAlive = p.isAlive;
+                slot.isDisconnected = opponentDisconnected(this.ffaGameState?.players, p);
                 slot.awaitingSpawn = p.awaitingSpawn === true;
                 slot.frags = p.frags;
                 slot.garbageQueue = p.garbageQueue;
@@ -1879,7 +1889,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                     frags: p.frags || 0,
                     isAlive: p.isAlive !== false,
                     awaitingSpawn: p.awaitingSpawn === true,
-                    isDisconnected: p.isDisconnected,
+                    isDisconnected: slot?.isDisconnected ?? p.isDisconnected,
                     grid: slot ? slot.grid : p.gameState?.boardGrid || p.gameState?.grid,
                     currentPiece: slot ? slot.currentPiece : p.gameState?.currentPiece,
                     blind: slot ? slot.blind : p.gameState?.blind,

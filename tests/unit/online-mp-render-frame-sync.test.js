@@ -132,6 +132,46 @@ describe('online boards follow the active room and authority', () => {
         });
     }
 
+    it.each(['host', 'peer', 'spectator'])('keeps the %s offline card in sync with held seats', (role) => {
+        const { flushRaf } = createMode();
+        const mode = stage();
+        const { players } = mode.ffaGameState;
+        const { updateFromState, setPlayers } = mode.opponentWatchManager;
+        mode.ffaGameState.isHost = role === 'host';
+        mode.ffaGameState.isSpectator = role === 'spectator';
+        const held = { ...seat('B'), isAlive: false, isDisconnected: true };
+        players.set('B', held);
+        // Presence is in the reliable roster. A board sample can omit it
+        // or outlive a reconnect, especially on the spectator's next draw.
+        const sample = { steamId: 'B', isAlive: false, grid: [[1]] };
+        const draw = role === 'spectator' ? flushRaf : () => {
+            mode._processRenderFrame({ players: [{ ...seat('B'), isAlive: false }] });
+        };
+        if (role === 'spectator') mode._startSpectatorRenderLoop();
+        const latest = () => updateFromState.mock.calls.at(-1)[0][0];
+        mode._handleStateUpdate({ players: [sample] });
+        expect(latest().isDisconnected).toBe(true);
+        draw();
+        expect(latest().isDisconnected).toBe(true);
+        expect(setPlayers.mock.calls.at(-1)[0][0].isDisconnected).toBe(true);
+        held.isDisconnected = false;
+        draw();
+        expect(latest().isDisconnected).toBe(false);
+        mode._handleStateUpdate({ players: [{ ...sample, isDisconnected: true }] });
+        expect(latest().isDisconnected).toBe(false);
+        draw();
+        expect(latest().isDisconnected).toBe(false);
+    });
+
+    it('clears the offline flag on reused slots without a roster entry', () => {
+        const mode = stage();
+        const { updateFromState } = mode.opponentWatchManager;
+        mode._processRenderFrame({ players: [{ ...seat('B'), isDisconnected: true }] });
+        expect(updateFromState.mock.calls.at(-1)[0][0].isDisconnected).toBe(true);
+        mode._processRenderFrame({ players: [seat('C')] });
+        expect(updateFromState.mock.calls.at(-1)[0][0].isDisconnected).toBe(false);
+    });
+
     it.each([0, -3600000, 3600000])('paces both standings writers through a %i ms wall jump', (jump) => {
         vi.useFakeTimers();
         const mode = stage();
