@@ -103,6 +103,18 @@ describe('Odyssey shared board presentation', () => {
         expect(secondSession.gameState.settings.reducedMotion).toBe(false);
     });
 
+    it('stops the duel before attaching visuals if the opponent failed to start', async () => {
+        const session = { duel: { players: [{}, {}], setPresentation: vi.fn() } };
+        const mode = {
+            _isLevelSessionActive: () => true,
+            odysseyHUD: { prepareOpponentBoard: vi.fn(async () => null) },
+        };
+        const { signal } = new AbortController();
+        expect(await prepareOdysseyOpponentPresentation(mode, session, signal)).toBe(false);
+        expect(mode.odysseyHUD.prepareOpponentBoard.mock.calls[0][1].signal).toBe(signal);
+        expect(session.duel.setPresentation).not.toHaveBeenCalled();
+    });
+
     it('destroys an opponent that finishes preparation after its attempt is retired', async () => {
         let resolve;
         const pending = new Promise((finish) => { resolve = finish; });

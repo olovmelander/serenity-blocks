@@ -51,14 +51,15 @@ export function configureOdysseyBoardPresentation({
 }
 
 /** Mount the opponent as a visual observer of this exact attempt. */
-export async function prepareOdysseyOpponentPresentation(mode, session) {
+export async function prepareOdysseyOpponentPresentation(mode, session, signal) {
     if (!session.duel) return true;
-    const options = { deps: mode.deps, isCurrent: () => mode._isLevelSessionActive(session) };
+    const options = { deps: mode.deps, isCurrent: () => mode._isLevelSessionActive(session), signal };
     session.opponentBoard = await mode.odysseyHUD?.prepareOpponentBoard?.(session.duel.players[1], options);
-    if (!mode._isLevelSessionActive(session)) {
+    if (signal?.aborted || !mode._isLevelSessionActive(session)) {
         session.opponentBoard?.dispose();
         return false;
     }
+    if (mode.odysseyHUD?.prepareOpponentBoard && !session.opponentBoard) return false;
     mode.boardScenes = session.opponentBoard?.scene ? [session.opponentBoard.scene] : [];
     mode.phaserGames = session.opponentBoard?.game ? [session.opponentBoard.game] : [];
     session.duel.setPresentation({

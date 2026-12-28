@@ -845,6 +845,7 @@ export class OdysseyMode extends BaseGameMode {
         const entryToken = ++this.themeRevealToken;
         let ownedEntryToken = entryToken;
         let preparationPromise = null;
+        const boardBoot = new AbortController();
         /** The theme-compile lease a map click takes for itself (the journey flow brings its own). */
         let ownLoadingSurface = null;
         /** Board shaders link in parallel while the tunnel covers the board (see the helper). */
@@ -913,7 +914,7 @@ export class OdysseyMode extends BaseGameMode {
                                 this._activateLevelThemeVisuals(levelConfig, {
                                     isCurrent: isCurrentEntry,
                                 }),
-                                this.prepareLevelStart(),
+                                this.prepareLevelStart({ signal: boardBoot.signal }),
                             ]);
                             if (!isCurrentEntry()
                                 || preparation.some((step) => step.status === 'rejected' || !step.value)) {
@@ -992,6 +993,9 @@ export class OdysseyMode extends BaseGameMode {
                         this.entryPhase = 'aborted';
                         ownedEntryToken = ++this.themeRevealToken;
                         releaseOdysseyLevelMusic(this);
+                        // The observer can still be waiting for Phaser's first
+                        // frame. Retire that wait before draining preparation.
+                        boardBoot.abort();
                         if (preparationPromise) await preparationPromise.catch(() => {});
                         if (ownedEntryToken !== this.themeRevealToken) return;
                         if (source === 'journey-flow') this._scenicJourneyOperation = null;
@@ -2174,7 +2178,7 @@ export class OdysseyMode extends BaseGameMode {
      * Prepare the gameplay scene so the first visible frame is already stable.
      * @private
      */
-    async prepareLevelStart() {
+    async prepareLevelStart({ signal } = {}) {
         if (!this.currentLevelConfig) {
             console.warn('[Odyssey] Cannot prepare level start without a level config');
             return false;
@@ -2186,7 +2190,7 @@ export class OdysseyMode extends BaseGameMode {
         const preparationGeneration = this._levelSessionGeneration;
         await this._drainLevelSession(previousSession);
         if (
-            preparationGeneration !== this._levelSessionGeneration
+            signal?.aborted || preparationGeneration !== this._levelSessionGeneration
             || this.currentLevelConfig !== levelConfig
         ) return false;
 
@@ -2249,7 +2253,7 @@ export class OdysseyMode extends BaseGameMode {
 
         // Phase 6: Initialize and show Odyssey HUD
         this._initializeOdysseyHUD();
-        if (!await prepareOdysseyOpponentPresentation(this, session)) return false;
+        if (!await prepareOdysseyOpponentPresentation(this, session, signal)) return false;
 
         // Initialize minimap for tall boards
         this._initializeMinimap();
