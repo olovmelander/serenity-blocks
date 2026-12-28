@@ -983,6 +983,30 @@ export class OpponentWatchManager {
         this._refreshPreviews = true;
     }
 
+    _scheduleContextRetry(board) {
+        // A context that failed to initialize may never emit contextrestored.
+        // Retry on the existing paint loop, without a timer per tile.
+        if (board.ctx === null || board.nextCtxs?.includes(null)) {
+            board.contextRetryAt ??= performance.now() + 1000;
+        } else {
+            board.contextRetryAt = null;
+        }
+    }
+
+    _retryBoardContexts(board) {
+        board.contextRetryAt = null;
+        if (board.ctx === null) {
+            board.ctx = board.canvas.getContext('2d');
+            this._renderSigs.delete(board.playerKey);
+        }
+        if (board.nextCtxs?.includes(null)) {
+            const canvases = board.element.querySelectorAll('.opponent-next-piece canvas');
+            board.nextCtxs = Array.from(canvases, (canvas) => canvas.getContext('2d'));
+            this._lastNextPieces.delete(board.playerKey);
+        }
+        this._scheduleContextRetry(board);
+    }
+
     _animate() {
         const refreshPreviews = this._refreshPreviews;
         this._refreshPreviews = false;
@@ -990,12 +1014,15 @@ export class OpponentWatchManager {
             const player = this._getPlayerById(playerId);
             const board = this.playerBoards.get(playerId);
             if (!player || !board) return;
+            const retry = board.contextRetryAt != null
+                && (refreshPreviews || performance.now() >= board.contextRetryAt);
+            if (retry) this._retryBoardContexts(board);
             // A theme switch or resize can happen with no new snapshot.
-            if (board.pendingPreview || refreshPreviews) {
+            if (board.pendingPreview || refreshPreviews || retry) {
                 this._updateNextQueue(playerId, board, board.pendingPreview ?? player.nextPieces);
                 board.pendingPreview = null;
             }
-            if (!player.grid) return;
+            if (!player.grid || board.ctx === null) return;
 
             // Compare the same interpolated sample we present, even when several
             // updates arrived between paints or the host kept the grid reference.
@@ -1521,6 +1548,7 @@ export class OpponentWatchManager {
                 name: player.name,
                 element: boardEl,
             });
+            this._scheduleContextRetry(this.playerBoards.get(playerKey));
 
             // Phase 1+2: attach a transient clear-FLASH/combo overlay to this opponent's
             // frame. It paints on its OWN overlay canvas (z-12) over the mini-board and
@@ -1747,7 +1775,7 @@ export class OpponentWatchManager {
         if (sameElement && hud.complete && owns(hud.fragsEl) && owns(hud.gridCanvas)
             && owns(hud.highlightPiece) && owns(board.garbageMeter)
             && owns(board.garbageFill) && owns(board.garbageSegments) && owns(board.frame)
-            && (!board.nextCtxs || board.nextCtxs.every((ctx) => owns(ctx.canvas)))) return hud;
+            && (!board.nextCtxs || board.nextCtxs.every((ctx) => owns(ctx?.canvas)))) return hud;
 
         const garbageRequired = Boolean(hud?.garbageRequired
             || board.garbageMeter || board.garbageFill || board.garbageSegments);
@@ -1770,7 +1798,7 @@ export class OpponentWatchManager {
         rewire('garbageSegments', '.opponent-garbage-segments');
         rewire('frame', '.opponent-grid-frame');
         if (board._hud && element.querySelectorAll
-            && (!sameElement || board.nextCtxs?.some((ctx) => !owns(ctx.canvas)))) {
+            && (!sameElement || board.nextCtxs?.some((ctx) => !owns(ctx?.canvas)))) {
             board.nextCtxs = Array.from(element.querySelectorAll('.opponent-next-piece canvas'))
                 .map((canvas) => canvas.getContext('2d'));
             this._lastNextPieces?.delete(board.playerKey);
@@ -1780,6 +1808,7 @@ export class OpponentWatchManager {
             if (hud.gridCanvas.getContext) board.ctx = hud.gridCanvas.getContext('2d');
             this._renderSigs?.delete(board.playerKey);
         }
+        this._scheduleContextRetry(board);
         // A card can temporarily lose a child during replacement. Retry incomplete
         // markup until it is restored instead of retaining a cached null forever.
         hud.complete = Boolean(hud.fragsEl && hud.gridCanvas && hud.highlightPiece
@@ -1814,7 +1843,8 @@ export class OpponentWatchManager {
 
         for (let i = 0; i < Math.min(slots, nextPieces.length); i++) {
             const ctx = ctxs[i];
-            const canvas = ctx.canvas;
+            if (!ctx) continue;
+            const { canvas } = ctx;
 
             // CSS sets the pixel size of the canvas, we just need to match internal res
             const rect = canvas.getBoundingClientRect();

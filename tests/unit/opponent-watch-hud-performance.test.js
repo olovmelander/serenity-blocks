@@ -218,6 +218,70 @@ describe('opponent HUD changed-value presentation', () => {
         expect(watcher._renderNextQueue).toHaveBeenLastCalledWith([{}], ['O']);
     });
 
+    it('clears healthy preview slots even when an earlier canvas has no 2D context', () => {
+        const watcher = livePreview();
+        const ctx = {
+            canvas: {
+                width: 28, height: 28, getBoundingClientRect: () => ({ width: 28, height: 28 }),
+            },
+            clearRect: vi.fn(),
+        };
+        OpponentWatchManager.prototype._renderNextQueue.call(watcher, [null, ctx], ['T']);
+        expect(ctx.clearRect).toHaveBeenCalledWith(0, 0, 28, 28);
+    });
+
+    it('recovers the initial grid and preview after restore without another snapshot', () => {
+        const watcher = livePreview();
+        const board = watcher.playerBoards.get('P2');
+        const preview = node(counters());
+        const previewCtx = { canvas: preview };
+        board.nodes.preview = preview;
+        preview.getContext = vi.fn(() => previewCtx);
+        board.element.querySelectorAll = () => [preview];
+        board.nextCtxs = [null];
+        board.ctx = null;
+        const gridCtx = { canvas: board.canvas };
+        board.canvas.getContext = vi.fn(() => gridCtx);
+        const state = snapshot({ nextPieces: ['J'], grid: Array.from({ length: 24 }, () => Array(10).fill(null)) });
+        watcher.updateFromState([state]);
+        watcher._invalidateBoardPaint();
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenLastCalledWith([previewCtx], ['J']);
+        expect(watcher._renderMiniBoard.mock.calls.at(-1)[0]).toBe(gridCtx);
+        watcher.updateFromState([state]);
+        watcher._animate();
+        expect(board.canvas.getContext).toHaveBeenCalledOnce();
+        expect(preview.getContext).toHaveBeenCalledOnce();
+    });
+
+    it('bounds retries for persistent failures and retries without a restore event', () => {
+        vi.useFakeTimers();
+        try {
+            const watcher = livePreview();
+            const board = watcher.playerBoards.get('P2');
+            board.ctx = null;
+            // The HUD may also be rebuilding. A new packet must not push
+            // the next retry into the future indefinitely.
+            delete board.nodes['.opponent-frags'];
+            const gridCtx = { canvas: board.canvas };
+            board.canvas.getContext = vi.fn().mockReturnValueOnce(null).mockReturnValue(gridCtx);
+            const state = snapshot({ grid: Array.from({ length: 24 }, () => Array(10).fill(null)) });
+            watcher.updateFromState([state]);
+            for (let i = 0; i < 10; i++) {
+                vi.advanceTimersByTime(100);
+                watcher.updateFromState([state]);
+            }
+            for (let i = 0; i < 120; i++) watcher._animate();
+            expect(board.canvas.getContext).toHaveBeenCalledOnce();
+            vi.advanceTimersByTime(1000);
+            watcher._animate();
+            expect(watcher._renderMiniBoard.mock.calls.at(-1)[0]).toBe(gridCtx);
+            expect(board.canvas.getContext).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it.each(['palette', 'resize'])('refreshes idle tiles, preview and spotlight once on %s', (change) => {
         const counts = counters();
         installDocument(counts);
