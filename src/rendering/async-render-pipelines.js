@@ -795,7 +795,7 @@ export function beginAsyncRenderPipelines(theme, {
             const since = session.lastCreateFrame < 0 ? session.frame : session.frame - session.lastCreateFrame;
             return since >= quietFrames;
         },
-        async settle({ maxMs: requestedMaxMs = 5000, quietFrames = 6 } = {}) {
+        async settle({ maxMs: requestedMaxMs = 5000, quietFrames = 6, quietMs = Infinity } = {}) {
             const maxMs = Number.isFinite(requestedMaxMs) ? Math.max(0, requestedMaxMs) : 5000;
             const t0 = performance.now();
             while (session.active && performance.now() - t0 < maxMs) {
@@ -822,6 +822,9 @@ export function beginAsyncRenderPipelines(theme, {
                 // The timer only bounds the wait: it is not a presented frame (with rAF around).
                 if (!hasRaf || stamp !== undefined) session.noteFrame(stamp);
                 if (session.isQuiet(quietFrames)) return true;
+                // Slow lobby entry can exhaust the whole wait on a fully compiled scene.
+                // Keep the frame floor, including after any new build or deferral.
+                if (Number.isFinite(quietMs) && stamp !== undefined && session.isQuietFor(quietMs)) return true;
             }
             return !session.active || session.isQuiet(quietFrames);
         },

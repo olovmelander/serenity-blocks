@@ -1979,12 +1979,13 @@ export class ThemeManager {
      * pipeline in flight and requested none for a few frames — so the surface lifts onto a
      * complete frame rather than objects popping in.
      * @param {number} [maxMs]
+     * @param {number} [quietMs] Also accept three quiet frames after this much build inactivity.
      * @returns {Promise<boolean>}
      */
-    async whenLoadingSurfacePipelinesSettled(maxMs = 5000) {
+    async whenLoadingSurfacePipelinesSettled(maxMs = 5000, quietMs = Infinity) {
         const list = [...(this._loadingSessions?.values() ?? [])];
         if (list.length === 0) return true;
-        const settled = await Promise.all(list.map((s) => s.settle({ maxMs, quietFrames: 6 })));
+        const settled = await Promise.all(list.map((s) => s.settle({ maxMs, quietFrames: 6, quietMs })));
         return settled.every(Boolean);
     }
 

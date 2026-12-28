@@ -150,6 +150,28 @@ describe('mode card startup across overlapping requests', () => {
     });
 
     it.each([
+        ['online-multiplayer', true, 500],
+        ['online-multiplayer', false, undefined],
+        ['single', true, undefined],
+    ])('scopes the quiet-time option to a ready lobby (%s, ready %s)', async (mode, ready, quietMs) => {
+        if (mode === 'online-multiplayer') {
+            const online = {
+                getModeId: () => mode,
+                getDisplayName: () => mode,
+                onActivate: vi.fn(() => { online.isActive = true; }),
+                onStart: vi.fn(() => { online.isRunning = true; }),
+            };
+            manager.registerMode(online);
+        }
+        app.themeManager.waitForThemeReady = vi.fn(async () => ready);
+        const settle = vi.fn(async () => true);
+        app.themeManager.whenLoadingSurfacePipelinesSettled = settle;
+        await select(mode);
+        expect(settle).toHaveBeenCalled();
+        expect(settle.mock.calls[0][1]).toBe(quietMs);
+    });
+
+    it.each([
         ['online-multiplayer', false], ['single', true],
     ])('waits for playback at both %s entry gates with the intended fade policy', async (id, waitForFade) => {
         const playback = deferred();
