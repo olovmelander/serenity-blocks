@@ -57,12 +57,26 @@ function presentationClock(game) {
     return clock;
 }
 
-/** Normalize Phaser's limiter accumulator to elapsed time once per presented step. */
-export function installPhaserPresentationClock(game) {
+// Phaser 4.2.1 recreates each framebuffer on restore, first trying to
+// delete the old handles in the new context (INVALID_OPERATION). Loss
+// already invalidated them. Keep the wrappers, textures and formats so
+// Phaser can rebuild the same targets, including depth and stencil.
+function forgetLostFramebuffers(renderer) {
+    for (const target of renderer.glFramebufferWrappers) {
+        target.webGLFramebuffer = null;
+        for (const attachment of target.attachments) {
+            if (!attachment.texture) attachment.renderbuffer = null;
+        }
+    }
+}
+
+/** Install the same presentation clock and recovery hooks on the main game and each board. */
+export function installPhaserRuntime(game) {
     const clock = presentationClock(game);
     installTimeStepPresentationGate(game.loop);
     if (clock.methodsInstalled) return;
     clock.methodsInstalled = true;
+    game.renderer?.on?.('losewebgl', forgetLostFramebuffers);
     for (const method of ['step', 'headlessStep']) {
         if (typeof game[method] === 'function') game[method] = presentationCallback(game, game[method], clock);
     }
@@ -110,7 +124,7 @@ export function phaserBoardRuntimeConfig(dependencies, type) {
         ),
         callbacks: {
             preBoot: (game) => useBoardVisibilityOwner(game, dependencies.phaserGame),
-            postBoot: installPhaserPresentationClock,
+            postBoot: installPhaserRuntime,
         },
     };
 }

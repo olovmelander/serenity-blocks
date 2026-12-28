@@ -49,7 +49,9 @@ import {
 import { updateNextQueue, drawPiece as drawNextPiece } from './ui/next-queue-ui.js';
 import { WebGLRenderer } from './rendering/renderer.js';
 import { createBoardScene } from './rendering/phaser/board-scene.js';
-import { applyPhaserFrameRate, phaserFrameRateConfig, installPhaserPresentationClock } from './rendering/phaser/frame-rate-policy.js';
+import {
+    applyPhaserFrameRate, phaserFrameRateConfig, installPhaserRuntime,
+} from './rendering/phaser/frame-rate-policy.js';
 import { createBackgroundScene } from './rendering/phaser/background-scene.js';
 import { createMultiplayerBoardScene } from './rendering/phaser/multiplayer/board-panel.js';
 import { eventBus, EVENTS } from './events/event-bus.js';
@@ -1389,7 +1391,7 @@ class SerenityBlocks {
             // Post-boot callback for scene initialization
             callbacks: {
                 postBoot: (game) => {
-                    installPhaserPresentationClock(game);
+                    installPhaserRuntime(game);
                     console.log('[Phaser 4 Init] Post-boot callback started');
 
                     // Validate scene manager
