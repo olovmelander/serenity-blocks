@@ -55,9 +55,10 @@ beforeEach(() => {
     }, { get: (target, key) => target[key] ?? (() => {}) });
     canvas.getContext = () => gl;
     shared = new WebGLRenderer(canvas);
-    restore = () => {
+    restore = (whileLost) => {
         lost = true;
         canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+        whileLost?.();
         lost = false;
         epoch++;
         canvas.dispatchEvent(new Event('webglcontextrestored'));
@@ -508,6 +509,23 @@ describe('shared background canvas restoration', () => {
         shared.renderFrame();
         expect(gl.getProgramParameter).toHaveBeenCalledTimes(links);
         expect(invalidDeletes).toEqual([]);
+    });
+
+    it('retains the source of a new layer submitted during context loss', () => {
+        const { gl } = shared;
+        const create = gl.createTexture;
+        const allocate = vi.spyOn(gl, 'createTexture').mockImplementation(() => (
+            gl.isContextLost() ? null : create()
+        ));
+        restore(() => {
+            shared.loadTheme('wolfhour');
+            shared.addLayer({ width: 18, height: 18 }, 0);
+            expect(allocate).not.toHaveBeenCalled();
+        });
+        shared.renderFrame();
+        expect(allocate).toHaveBeenCalledOnce();
+        expect(shared.texturedQuads[0].texture.epoch).toBe(1);
+        expect(shared.lastFrameDrawCalls).toBe(7);
     });
 
     it('never sends handles from the lost context to the restored one', () => {

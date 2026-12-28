@@ -4,7 +4,8 @@ export class TexturedQuad {
         this.source = sourceCanvas;
         this.zIndex = zIndex;
         this._retryAt = 0;
-        this.restoreTexture();
+        this.texture = null;
+        if (!gl.isContextLost?.()) this.restoreTexture();
         this._dirty = true;
     }
 
