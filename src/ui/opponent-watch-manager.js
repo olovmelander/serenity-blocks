@@ -163,7 +163,7 @@ export class OpponentWatchManager {
         // Persistent color cache - reused across all renders (saves ~240 Map allocations/sec)
         this._colorCache = new Map();
         this._styleConfigCache = new Map();
-        this._lastNextPieces = new Map(); // playerId -> nextPieces signature
+        this._lastNextPieces = new Map(); // playerId -> last three preview slots
         // Smoothness/perf: only repaint a mini-board when its grid/piece/blind actually
         // changed, instead of an unconditional 60–144fps CPU flood-fill per opponent (which
         // competed with the local board + WebGPU theme for main-thread time → micro-stutter).
@@ -1827,10 +1827,13 @@ export class OpponentWatchManager {
 
     _updateNextQueue(playerId, board, nextPieces) {
         if (!nextPieces || !board.nextCtxs) return;
-        const signature = nextPieces.slice(0, 3).join(',');
-        if (this._lastNextPieces.get(playerId) === signature) return;
+        // Interpolation offers the same three pieces every frame. Snapshot
+        // their values only after a successful paint, including an empty queue.
+        const last = this._lastNextPieces.get(playerId);
+        if (last && last.length === Math.min(nextPieces.length, 3)
+            && last[0] === nextPieces[0] && last[1] === nextPieces[1] && last[2] === nextPieces[2]) return;
         this._renderNextQueue(board.nextCtxs, nextPieces);
-        this._lastNextPieces.set(playerId, signature);
+        this._lastNextPieces.set(playerId, nextPieces.slice(0, 3));
     }
 
     /**

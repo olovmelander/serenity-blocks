@@ -195,6 +195,29 @@ describe('opponent HUD changed-value presentation', () => {
         expect(watcher._renderNextQueue).toHaveBeenLastCalledWith([{}], []);
     });
 
+    it('does not copy identical preview slots each frame and spots in-place changes', () => {
+        const watcher = livePreview();
+        const nextPieces = ['T', 'L', 'O', 'Z'];
+        const copy = vi.spyOn(nextPieces, 'slice');
+        const paint = () => {
+            watcher.updateFromState([snapshot({ nextPieces })]);
+            watcher._animate();
+        };
+        paint();
+        copy.mockClear();
+        for (let frame = 0; frame < 60; frame++) paint();
+        nextPieces[3] = 'J';
+        paint();
+        expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+        expect(copy).not.toHaveBeenCalled();
+        nextPieces[2] = 'I';
+        paint();
+        expect(watcher._renderNextQueue).toHaveBeenCalledTimes(2);
+        nextPieces.length = 1;
+        paint();
+        expect(watcher._renderNextQueue).toHaveBeenCalledTimes(3);
+    });
+
     it('does not replay a pending preview over a newer synchronous paint after stopping', () => {
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
         const watcher = livePreview();
