@@ -354,12 +354,50 @@ describe('FFA exact-resync input barrier', () => {
         const firstReady = drainPeerResyncBarrier(game, { sendReady: vi.fn() });
 
         expect(beginPeerResyncBarrier(game, preparePayload(), { flush })).toBe(first);
-        expect(game.peerResyncInputBarrier.readySentAt).toBeNull();
+        expect(game.peerResyncInputBarrier).toMatchObject({ readySentAt: 2000, readyRetryPending: true });
         const retriedReady = drainPeerResyncBarrier(game, { sendReady: vi.fn() });
 
         expect(retriedReady).toEqual(firstReady);
+        expect(game.peerResyncInputBarrier.readyRetryPending).toBe(false);
         expect(flush).toHaveBeenCalledOnce();
         expect(game.resyncInputFrozen).toBe(true);
+    });
+
+    it('keeps a sent fence valid between a duplicate PREPARE and the next idle drain', () => {
+        const { game, advance } = makePeer();
+        const flush = vi.fn();
+        const completion = { ...preparePayload(), inputFence: 7, inputAck: 7 };
+        beginPeerResyncBarrier(game, preparePayload(), { flush });
+        beginPeerResyncBarrier(game, preparePayload(), { flush });
+        expect(validatePeerResyncCompletion(game, completion)).toBeNull();
+        drainPeerResyncBarrier(game, { sendReady: vi.fn() });
+        advance(500);
+        beginPeerResyncBarrier(game, preparePayload(), { flush });
+        expect(validatePeerResyncCompletion(game, { ...completion, inputAck: 6 })).toBeNull();
+        expect(validatePeerResyncCompletion(game, { ...completion, inputFence: 6 })).toBeNull();
+        expect(validatePeerResyncCompletion(game, completion)).toEqual(completion);
+        expect(completePeerResyncBarrier(game, completion)).toMatchObject({ inputAck: 7 });
+        expect(flush).toHaveBeenCalledOnce();
+        expect(game.resyncInputFrozen).toBe(false);
+        expect(drainPeerResyncBarrier(game, { sendReady: vi.fn() })).toBeNull();
+    });
+
+    it('retries only while idle without prolonging the original completion timeout', () => {
+        const { game, advance } = makePeer();
+        const ready = beginAndReady(game);
+        const sendReady = vi.fn();
+        advance(RESYNC_INPUT_BARRIER_RETRY_MS);
+        beginPeerResyncBarrier(game, preparePayload(), { flush: vi.fn() });
+        game._networkDispatch.depth = 1;
+        expect(drainPeerResyncBarrier(game, { sendReady })).toBeNull();
+        game._networkDispatch.depth = 0;
+        expect(drainPeerResyncBarrier(game, { sendReady })).toEqual(ready);
+        expect(drainPeerResyncBarrier(game, { sendReady })).toBeNull();
+        expect(sendReady).toHaveBeenCalledOnce();
+        advance(RESYNC_INPUT_BARRIER_COMPLETION_TIMEOUT_MS - RESYNC_INPUT_BARRIER_RETRY_MS + 1);
+        expect(validatePeerResyncCompletion(game, { ...ready, inputAck: 7 })).toBeNull();
+        expect(drainPeerResyncBarrier(game, { sendReady })).toBeNull();
+        expect(game.resyncInputFrozen).toBe(false);
     });
 
     it('validates READY against the token, round, peer, host ack, and fence-lead bound', () => {

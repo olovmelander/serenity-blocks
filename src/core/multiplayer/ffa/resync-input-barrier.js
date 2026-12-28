@@ -71,6 +71,7 @@ export const RESYNC_INPUT_BARRIER_MAX_HOST_ENTRIES = 64;
  * @property {number} inputFence
  * @property {number} preparedAt
  * @property {number|null} readySentAt
+ * @property {boolean} readyRetryPending
  * @property {boolean} wasInputFrozen
  */
 
@@ -351,7 +352,9 @@ export function beginPeerResyncBarrier(game, data, { flush } = /** @type {any} *
             && current.deadlineAt === data.deadlineAt
             && current.inputFencePlayerId === data.inputFencePlayerId;
         if (!identical) return null;
-        current.readySentAt = null;
+        // The original READY may already have reached the host. A retry
+        // must not invalidate its snapshot while we wait to be idle again.
+        current.readyRetryPending = current.readySentAt !== null;
         return current;
     }
     if (current) cancelPeerResyncBarrier(game, 'superseded');
@@ -383,6 +386,7 @@ export function beginPeerResyncBarrier(game, data, { flush } = /** @type {any} *
         inputFence: game.inputSequence,
         preparedAt: timestamp,
         readySentAt: null,
+        readyRetryPending: false,
         wasInputFrozen,
     };
     game.peerResyncInputBarrier = barrier;
@@ -414,7 +418,7 @@ export function drainPeerResyncBarrier(game, { sendReady } = /** @type {any} */ 
         cancelPeerResyncBarrier(game, 'restart');
         return null;
     }
-    if (typeof sendReady !== 'function' || barrier.readySentAt !== null) return null;
+    if (typeof sendReady !== 'function' || (barrier.readySentAt !== null && !barrier.readyRetryPending)) return null;
     const marker = computeFfaJoinSyncpoint(game);
     if (!marker.safe || marker.status !== 'idle'
         || marker.roundGeneration !== barrier.roundGeneration) return null;
@@ -428,11 +432,14 @@ export function drainPeerResyncBarrier(game, { sendReady } = /** @type {any} */ 
         inputFence: barrier.inputFence,
     };
     sendReady(payload);
-    barrier.readySentAt = timestamp;
-    barrier.localDeadlineAt = Math.min(
-        Number.MAX_SAFE_INTEGER,
-        timestamp + RESYNC_INPUT_BARRIER_COMPLETION_TIMEOUT_MS,
-    );
+    barrier.readyRetryPending = false;
+    if (barrier.readySentAt === null) {
+        barrier.readySentAt = timestamp;
+        barrier.localDeadlineAt = Math.min(
+            Number.MAX_SAFE_INTEGER,
+            timestamp + RESYNC_INPUT_BARRIER_COMPLETION_TIMEOUT_MS,
+        );
+    }
     record(game, 'resync_input_ready', {
         requestId: barrier.requestId,
         inputFence: barrier.inputFence,
