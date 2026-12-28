@@ -1480,3 +1480,47 @@ the game source frozen.
   local commits recovered. Binary diffs identical. Repeat at handoff.
   Next collect 42 bad Wi-Fi rounds with clock jump and transfers, then
   repeat the full suite, production build and extended verification.
+
+**08:14, 28 December.** Previous log 9234431. All 73 changed game,
+script and test files byte-identical with the 4379a97 test tree. Last
+game commit still 4379a97. The working tree was clean.
+
+- Replayed parked-theme, missing58, preview-lock, frame-slots and
+  moving49 via the portable harness, all passed. Four High 960×540
+  launches with screenshots and silent PCM. CPUS=4 SHOT=1 bash
+  "$d/ready-block.sh" loaded63 candidate:forest:0:0:0 candidate:ocean:0:1:0
+  candidate:wolfhour:0:0:7000 candidate:crystal-cave:0:1:0, then
+  ready-stats.py loaded63 4. Correct themes, Create and focus visible,
+  no error or fade assertions failed. Time to usable list on one CPU
+  under concurrent load 16.14, 20.39, 12.53, 20.27 seconds respectively.
+  The new production offline-versus probe passed on the bff9954 build.
+- CPUS=0,1,2,3 STATION_DIAG=1 CLOCK_STATS=1 CLOCK_JUMP_MS=-3600000
+  TRANSFER=1 bash "$d/station-block.sh" r63 shift63 42
+  'netImpair=badwifi&netSeed=35122'. Two players and a spectator,
+  mock browser transport, suspended background, 41 forced results and
+  rematches. The transfer flag traces board updates. Host elections are
+  a separate simulation. Python heartbeat-stats.py shift63 and
+  board-latency.py shift63 42. Every lock matched the expected occupancy
+  at both visible remote canvas draws (172/172). Median host → peer
+  and peer → host 784/769 ms, p95 1469/1104 ms. Median final grid to
+  draw 3.3/6.4 ms. Monotonic coordinates across pages on the same host.
+  84 standings refreshes after ±1 hour wall-clock steps or restorations,
+  median 374 ms, max 1167. Zero browser errors. All 98 rejections
+  accounted for by old nonces or duplicate/late packets, 13 nonce warnings.
+- Peak browser PSS 1591 MiB. After forced collections, round 2 → 42
+  PSS 1510 → 1330 MiB. Heaps 48.63 → 50.03, 47.69 → 48.56,
+  46.84 → 46.61 MiB. Stable document, frame and listener counts on
+  all seats, stable player DOM. Spectator varied 9192–9235 nodes with
+  repeated returns to baseline. No extrapolation beyond these samples.
+- Same station command without CLOCK_STATS or CLOCK_JUMP_MS, 8 rounds
+  each, local63 'netSeed=35122' then impaired63 with badwifi. Matched
+  36/36 remote occupancy samples per arm. Host and peer drops to opposing
+  canvas median 299/676 → 326/861 ms. Clean peer command median 3.1 ms,
+  input to first changed host snapshot 620.3 ms. Concurrent RAF gaps up
+  to 999 ms with live timers. Small sample and overlapping ranges.
+  Profile the gap before host publication on native hardware. Review
+  maybeBroadcastPostPhysics and the 500 ms fallback before adjusting
+  the protocol. Retain normal simulation rules.
+- Next run all project tests and production build. Repeat multiplayer
+  matrix, production UI, full theme and final diff review. Commit the
+  report and verify recovery from the final local bundle.
