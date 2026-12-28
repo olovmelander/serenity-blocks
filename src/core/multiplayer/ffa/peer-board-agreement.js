@@ -20,7 +20,7 @@ const QUEUE_DEPTH = 4;
 const HISTORY_LIMIT = 24;
 /** Differing comparisons in a row before a resync is asked for. */
 export const PEER_DIVERGENCE_RUN = 3;
-/** At most one resync request per this long. */
+/** Minimum interval between admitted resync requests. */
 export const PEER_RESYNC_COOLDOWN_MS = 3000;
 
 /**
@@ -156,6 +156,13 @@ export function checkPeerBoardAgreement(game, state, now) {
     const history = game._peerBoardHistory;
     const player = game.players?.get?.(game.localPlayerId);
     if (predatesRespawn(player, state)) return null;
+    // Eliminated boards can still receive snapshots. Their final differences
+    // must not spend the new life's recovery budget.
+    if (player?.isAlive === false || player?.awaitingSpawn === true) {
+        if (game._desyncCount) clearLateComparison(player);
+        game._desyncCount = 0;
+        return null;
+    }
     const own = player?.gameState;
     if (history.roundGeneration !== generation) game._desyncCount = 0;
     history.record(own, generation);
@@ -183,12 +190,14 @@ export function checkPeerBoardAgreement(game, state, now) {
     game._desyncCount = (game._desyncCount || 0) + 1;
     if (game._desyncCount < PEER_DIVERGENCE_RUN) return verdict;
     if (game._lastResyncAt != null && now - game._lastResyncAt <= PEER_RESYNC_COOLDOWN_MS) return verdict;
-    console.warn('⚠️ [peerLocalSim] divergence at the same piece '
-        + `(score ${own?.score}/${hostView?.score}, lines ${own?.lines}/${hostView?.lines}) → resync`);
-    game._lastResyncAt = now;
     clearLateComparison(player);
     game._desyncCount = 0;
+    // A barrier or transport cooldown can reject this request. Keep the
+    // history and require three fresh differences before trying again.
+    if (game._requestResync?.() !== true) return verdict;
+    game._lastResyncAt = now;
     history.clear();
-    game._requestResync?.();
+    console.warn('⚠️ [peerLocalSim] divergence at the same piece '
+        + `(score ${own?.score}/${hostView?.score}, lines ${own?.lines}/${hostView?.lines}) → resync`);
     return verdict;
 }

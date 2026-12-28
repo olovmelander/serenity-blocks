@@ -11,6 +11,7 @@ import {
     checkPeerBoardAgreement,
     pieceSequenceKey,
 } from '../../src/core/multiplayer/ffa/peer-board-agreement.js';
+import { requestFfaAuthoritativeResync } from '../../src/core/multiplayer/ffa/resync-request-handler.js';
 
 const BAG = ['T', 'O', 'S', 'Z', 'I', 'J', 'L', 'T', 'O'];
 
@@ -32,7 +33,7 @@ function makeGame() {
         roundGeneration: 2,
         players: new Map([['ME', own]]),
         own,
-        _requestResync: vi.fn(),
+        _requestResync: vi.fn(() => true),
     };
 }
 
@@ -105,6 +106,71 @@ describe('the peer-owns-board backstop', () => {
         // Rate-limited, and the history starts over after asking.
         checkPeerBoardAgreement(game, snapshot(board(1, 100)), 10_100);
         expect(game._requestResync).toHaveBeenCalledTimes(1);
+    });
+
+    it('can repair a new life immediately after mismatches on the eliminated board', () => {
+        const game = makeGame();
+        const requestResync = vi.fn(() => true);
+        Object.assign(game, {
+            isHost: false,
+            joinState: 'live',
+            gamePhase: 'playing',
+            network: { hostSteamId: 'HOST', requestResync },
+            _requestResync: vi.fn(() => requestFfaAuthoritativeResync(game)),
+        });
+        game.own.isAlive = false;
+        const finished = snapshot({ ...board(0, 100), isAlive: false });
+        for (let i = 0; i < 4; i++) checkPeerBoardAgreement(game, finished, 10_000 + i * 33);
+        expect(requestResync).not.toHaveBeenCalled();
+
+        game.own.isAlive = true;
+        game.own.gameState = board(1, 150);
+        game._peerBoardHistory?.clear();
+        game._desyncCount = 0;
+        const live = snapshot({ ...board(1, 200), isAlive: true });
+        for (let i = 0; i < 3; i++) checkPeerBoardAgreement(game, live, 10_500 + i * 33);
+        expect(requestResync).toHaveBeenCalledExactlyOnceWith('HOST', 'desync_detected');
+        expect(game._requestResync).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([{ isAlive: false }, { isAlive: true, awaitingSpawn: true }])(
+        'clears a partial mismatch run on an inactive board %o',
+        (status) => {
+            const game = makeGame();
+            const bad = snapshot(board(0, 100));
+            checkPeerBoardAgreement(game, bad, 20);
+            checkPeerBoardAgreement(game, bad, 40);
+            Object.assign(game.own, status);
+            expect(checkPeerBoardAgreement(game, bad, 60)).toBeNull();
+            expect(game._desyncCount).toBe(0);
+            expect(game._requestResync).not.toHaveBeenCalled();
+        },
+    );
+
+    it('keeps the previous placement available if a request is declined', () => {
+        const game = makeGame();
+        game._requestResync.mockReturnValueOnce(false);
+        const bad = snapshot(board(0, 100));
+        checkPeerBoardAgreement(game, bad, 20);
+        checkPeerBoardAgreement(game, bad, 40);
+        checkPeerBoardAgreement(game, bad, 60);
+        game.own.gameState = board(1, 50);
+        expect(checkPeerBoardAgreement(game, snapshot(board(0, 0)), 80)).toBe('agree');
+        expect(game._requestResync).toHaveBeenCalledTimes(1);
+    });
+
+    it('rechecks a suppressed request after three fresh differences and rate limits a sent one', () => {
+        const game = makeGame();
+        const bad = snapshot(board(0, 100));
+        game._requestResync.mockReturnValueOnce(false);
+        for (let i = 0; i < 5; i++) checkPeerBoardAgreement(game, bad, 10_000 + i * 100);
+        expect(game._requestResync).toHaveBeenCalledTimes(1);
+        checkPeerBoardAgreement(game, bad, 10_500);
+        expect(game._requestResync).toHaveBeenCalledTimes(2);
+        for (let i = 0; i < 4; i++) checkPeerBoardAgreement(game, bad, 13_200 + i * 100);
+        expect(game._requestResync).toHaveBeenCalledTimes(2);
+        checkPeerBoardAgreement(game, bad, 13_501);
+        expect(game._requestResync).toHaveBeenCalledTimes(3);
     });
 
     it('lets an agreeing comparison clear a run of differences', () => {
