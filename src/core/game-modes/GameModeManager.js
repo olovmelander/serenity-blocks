@@ -357,6 +357,9 @@ export class GameModeManager {
                 await this.deps.soundManager.ensureTrackPlaybackSynced({
                     reason: 'mode-start',
                     force: true,
+                    // The online lobby needs the new track playing. Its fade
+                    // can continue while the theme finishes preparing.
+                    waitForFade: modeId !== GAME_MODES.ONLINE_MULTIPLAYER,
                 });
             }
             if (!ownsStart() || this.currentMode !== mode || !mode.isRunning) return;

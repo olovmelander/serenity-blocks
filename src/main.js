@@ -2778,11 +2778,12 @@ class SerenityBlocks {
                     });
                 }
 
-                // --- Phase 4: Sync music (theme music fades in via 1200ms fade) ---
+                // Keep the online fade running through reveal, as at mode start.
                 if (this.soundManager?.ensureTrackPlaybackSynced) {
                     await this.soundManager.ensureTrackPlaybackSynced({
                         reason: 'card-start',
                         force: true,
+                        waitForFade: mode !== GAME_MODES.ONLINE_MULTIPLAYER,
                     });
                     if (!selection.isCurrent()) return;
                 }

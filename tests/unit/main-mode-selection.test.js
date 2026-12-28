@@ -135,6 +135,36 @@ describe('mode card startup across overlapping requests', () => {
     }
 
     it.each([
+        ['online-multiplayer', false], ['single', true],
+    ])('waits for playback at both %s entry gates with the intended fade policy', async (id, waitForFade) => {
+        const playback = deferred();
+        const sync = vi.fn(() => playback.promise);
+        const ready = vi.fn();
+        app.soundManager = { ensureTrackPlaybackSynced: sync };
+        manager.deps.soundManager = app.soundManager;
+        if (id === 'online-multiplayer') {
+            const online = {
+                ...single,
+                getModeId: () => id,
+                onActivate: vi.fn(() => { online.isActive = true; }),
+                onStart: vi.fn(() => { online.isRunning = true; }),
+                onRuntimeReady: ready,
+            };
+            manager.registerMode(online);
+        } else {
+            single.onRuntimeReady = ready;
+        }
+        const card = select(id);
+        await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce());
+        expect(ready).not.toHaveBeenCalled();
+        playback.settle();
+        await card;
+        expect(ready).toHaveBeenCalledOnce();
+        expect(sync.mock.calls.map(([options]) => [options.reason, options.waitForFade ?? true]))
+            .toEqual([['mode-start', waitForFade], ['card-start', waitForFade]]);
+    });
+
+    it.each([
         ['Specific', 'neon-district'], ['Level', 'ocean'], ['Random', 'sunset'],
     ])('loads the %s choice before a fast online start and skips the late idle load', async (policy, name) => {
         const theme = skippedIntro(policy);
