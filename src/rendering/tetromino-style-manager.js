@@ -50,7 +50,7 @@ export class TetrominoStyleManager {
 
         this.cachedConfig = null;
         this.cachedWorldGarbage = null;
-        this.eventUnsubscribers = [];
+        this.unsubscribe = null;
         this.onChange = onChange;
         this.cachedPhaserEffects = null;
     }
@@ -60,7 +60,8 @@ export class TetrominoStyleManager {
      * Sets up event listeners for theme and settings changes
      */
     init() {
-        if (this.eventUnsubscribers.length > 0) return;
+        if (this.unsubscribe) return;
+        const owner = window;
         this._cacheCurrentStyle();
 
         // Listen for theme changes (from eventBus)
@@ -75,11 +76,19 @@ export class TetrominoStyleManager {
                 this._onSettingsChanged();
             }
         };
-        window.addEventListener('settingsChanged', settingsHandler);
-
-        const settingsUnsub = () => window.removeEventListener('settingsChanged', settingsHandler);
-
-        this.eventUnsubscribers.push(themeUnsub, settingsUnsub);
+        try {
+            owner.addEventListener('settingsChanged', settingsHandler);
+        } catch (error) {
+            themeUnsub();
+            throw error;
+        }
+        this.unsubscribe = () => {
+            try {
+                themeUnsub();
+            } finally {
+                owner.removeEventListener('settingsChanged', settingsHandler);
+            }
+        };
     }
 
     /**
@@ -118,11 +127,11 @@ export class TetrominoStyleManager {
      * never per-cell. A theme opts out by setting renderMode 'flat' or
      * effects.premium === false, or tunes via effects.phaser / rendererOverrides.phaser.
      *
-     * @param {string} pieceType
+     * The active theme supplies one effects configuration for all coloured pieces.
      * @returns {{gradient:boolean, highlight:number, shadow:number, rim:boolean,
      *   rimAlpha:number, rimWidthFactor:number, gloss:boolean, glossAlpha:number}}
      */
-    getPhaserEffects(pieceType) {
+    getPhaserEffects() {
         if (!this.cachedConfig) this._cacheCurrentStyle();
         if (this.cachedPhaserEffects) return this.cachedPhaserEffects;
         const cfg = this.cachedConfig || DEFAULT_CONFIG;
@@ -178,11 +187,12 @@ export class TetrominoStyleManager {
      * Call when disposing of the manager
      */
     destroy() {
-        this.eventUnsubscribers.forEach((unsub) => unsub());
-        this.eventUnsubscribers = [];
+        const retire = this.unsubscribe;
+        this.unsubscribe = null;
         this.cachedConfig = null;
         this.cachedWorldGarbage = null;
         this.cachedPhaserEffects = null;
+        retire?.();
     }
 
     // ============================================================================

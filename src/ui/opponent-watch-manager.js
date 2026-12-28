@@ -184,8 +184,7 @@ export class OpponentWatchManager {
         })();
 
         // Issue 3: opponent mini-boards must use the ACTIVE THEME's tetromino palette, the same
-        // as every board on screen. The per-board TetrominoStyleManager already re-reads the
-        // theme on THEME_CHANGED, but our PERSISTENT _colorCache memoizes pieceType→color and was
+        // as every board on screen. Our PERSISTENT _colorCache memoizes pieceType→color and was
         // never invalidated — it shadowed the refresh, so opponent pieces stayed on the previous
         // theme's colors. Clear the color cache (and the render-dirty signatures, so the repaint
         // isn't suppressed) on theme/settings changes so all boards stay in lockstep.
@@ -798,8 +797,10 @@ export class OpponentWatchManager {
             }, 100);
             return null;
         }
-        this.styleManager = new TetrominoStyleManager(themeManager, settingsManager);
-        this.styleManager.init();
+        // _onThemeOrSettingChange owns the refresh along with invalidating the board caches.
+        const manager = new TetrominoStyleManager(themeManager, settingsManager);
+        manager.refresh();
+        this.styleManager = manager;
         // The cache may hold fallback COLORS[] entries computed before the style manager existed
         // (first paints before themeManager/settingsManager were ready). Drop them so the very
         // first themed paint isn't shadowed by a stale fallback.

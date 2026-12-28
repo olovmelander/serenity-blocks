@@ -123,10 +123,11 @@ function getNextPieceStyleManager() {
         return null;
     }
 
-    nextPieceStyleManager = new TetrominoStyleManager(themeManager, settingsManager, () => {
+    const manager = new TetrominoStyleManager(themeManager, settingsManager, () => {
         nextPieceStyleRevision += 1;
     });
-    nextPieceStyleManager.init();
+    manager.init();
+    nextPieceStyleManager = manager;
     return nextPieceStyleManager;
 }
 

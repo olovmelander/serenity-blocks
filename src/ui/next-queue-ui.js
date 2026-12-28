@@ -59,8 +59,10 @@ function getStyleManager() {
         return null;
     }
 
-    styleManager = new TetrominoStyleManager(themeManager, settingsManager);
-    styleManager.init();
+    // ensureListeners already owns invalidation and repaint for all queue containers.
+    const manager = new TetrominoStyleManager(themeManager, settingsManager);
+    manager.refresh();
+    styleManager = manager;
     styleRevision += 1;
     return styleManager;
 }

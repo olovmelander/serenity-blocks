@@ -279,12 +279,13 @@ export function createBaseBoardScene(
 
         _ensureStyleManager() {
             if (this.styleManager) return;
-            this.styleManager = new TetrominoStyleManager(
+            const manager = new TetrominoStyleManager(
                 typeof window !== 'undefined' ? window.themeManager : null,
                 typeof window !== 'undefined' ? window.settingsManager : null,
                 this._invalidatePresentation,
             );
-            this.styleManager.init();
+            manager.init();
+            this.styleManager = manager;
         }
 
         _handleDestroy() {
