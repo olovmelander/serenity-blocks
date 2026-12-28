@@ -19,7 +19,7 @@
 import {
     describe, it, expect, vi, afterEach,
 } from 'vitest';
-import { PerformanceMonitor } from '../../src/utils/performance-monitor.js';
+import { PerformanceMonitor, performanceMonitor } from '../../src/utils/performance-monitor.js';
 import { updateGame, processAutoDrop } from '../../src/core/game.js';
 import { applyGravity, processPhysicsLegacy } from '../../src/core/physics.js';
 import { createBoardGrid, rebuildBoardGridFromPieces } from '../../src/core/board.js';
@@ -115,6 +115,33 @@ describe('§4 a stalled frame is not replayed as a burst of input', () => {
             ...overrides,
         };
     }
+
+    it.each([
+        ['impact pause', { hitStopRemaining: 70 }],
+        ['paused seek', { isPaused: true, forceDraw: true }],
+        ['pause inside draw', {}],
+    ])('accounts for draw time separately during %s', (_, flags) => {
+        const state = makeState(flags);
+        const events = [];
+        const { enabled } = performanceMonitor;
+        const marks = ['updateStart', 'updateEnd', 'renderStart', 'renderEnd'];
+        for (const mark of marks) {
+            vi.spyOn(performanceMonitor, mark).mockImplementation(() => events.push(mark));
+        }
+        try {
+            performanceMonitor.enabled = true;
+            updateGame(16, state, {
+                drawCallback() {
+                    events.push('draw');
+                    state.isPaused = true;
+                },
+                updateStatsCallback() { events.push('stats'); },
+            });
+        } finally {
+            performanceMonitor.enabled = enabled;
+        }
+        expect(events).toEqual(['updateStart', 'updateEnd', 'renderStart', 'draw', 'renderEnd', 'stats']);
+    });
 
     it('clamps the delta handed to DAS so a 108ms GPU stall cannot fire catch-up repeats', () => {
         const updateDAS = vi.fn();
