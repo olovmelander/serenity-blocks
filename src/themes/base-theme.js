@@ -1200,32 +1200,36 @@ export class BaseTheme {
     disposeThreeJSGroup(node) {
         if (!node || typeof node.traverse !== 'function') return;
 
+        // Meshes can share geometry, material slots and texture uniforms.
+        // Keep ownership local to this traversal so a later scene can reuse them.
+        const released = new Set();
+        const release = (resource) => {
+            if (!resource || released.has(resource)) return;
+            released.add(resource);
+            try {
+                resource.dispose?.();
+            } catch (error) {
+                console.warn(`[BaseTheme] Resource cleanup failed for ${this.name}:`, error);
+            }
+        };
+        const releaseMaterial = (material) => {
+            if (!material || released.has(material)) return;
+            for (const texture of Object.values(material)) {
+                if (texture?.isTexture) release(texture);
+            }
+            if (material.uniforms) {
+                for (const uniform of Object.values(material.uniforms)) {
+                    const texture = uniform?.value;
+                    if (texture?.isTexture) release(texture);
+                }
+            }
+            release(material);
+        };
+
         node.traverse((child) => {
-            if (child.geometry && typeof child.geometry.dispose === 'function') {
-                child.geometry.dispose();
-            }
-            if (child.material) {
-                const materials = Array.isArray(child.material) ? child.material : [child.material];
-                materials.forEach((material) => {
-                    if (!material) return;
-                    // Dispose standard textures
-                    for (const key in material) {
-                        if (material[key] && material[key].isTexture && typeof material[key].dispose === 'function') {
-                            material[key].dispose();
-                        }
-                    }
-                    // Dispose uniform textures
-                    if (material.uniforms) {
-                        for (const key in material.uniforms) {
-                            const uni = material.uniforms[key];
-                            if (uni && uni.value && uni.value.isTexture && typeof uni.value.dispose === 'function') {
-                                uni.value.dispose();
-                            }
-                        }
-                    }
-                    if (typeof material.dispose === 'function') material.dispose();
-                });
-            }
+            release(child.geometry);
+            if (Array.isArray(child.material)) child.material.forEach(releaseMaterial);
+            else releaseMaterial(child.material);
         });
 
         if (node.parent && typeof node.parent.remove === 'function') {
@@ -1289,9 +1293,10 @@ export class BaseTheme {
      * @returns {Function} Random number generator function
      */
     seededRandom(seed) {
+        let state = seed;
         return () => {
-            seed = (seed * 9301 + 49297) % 233280;
-            return seed / 233280;
+            state = (state * 9301 + 49297) % 233280;
+            return state / 233280;
         };
     }
 
@@ -1309,7 +1314,7 @@ export class BaseTheme {
      * Update theme (called each frame if needed)
      * @param {number} deltaTime - Time since last update in milliseconds
      */
-    update(deltaTime) {
+    update() {
         // Override in subclass if per-frame updates are needed
     }
 
@@ -1318,7 +1323,7 @@ export class BaseTheme {
      * @param {number} width - New window width
      * @param {number} height - New window height
      */
-    resize(width, height) {
+    resize() {
         // Override in subclass if resize handling is needed
     }
 
