@@ -83,11 +83,23 @@ export function registerFfaResyncInputBarrierHandlers(game, registry) {
 /** @param {Record<string, any>} game */
 export function drainFfaPeerResyncInputBarrier(game) {
     return drainPeerResyncBarrier(game, {
-        sendReady: (payload) => game.network.sendP2PMessage(
-            game.network.hostSteamId,
-            MessageTypes.GAME_STATE_RESYNC_READY,
-            payload,
-        ),
+        sendReady: (payload) => {
+            const { network } = game;
+            const host = network.hostSteamId;
+            const type = MessageTypes.GAME_STATE_RESYNC_READY;
+            const sent = network.sendP2PMessage(host, type, payload);
+            // READY can sit behind retransmissions while the peer cannot play.
+            // Race the same small fence on the no-delay lane. The host still
+            // waits for contiguous input and an idle capture, whichever wins.
+            if (sent !== false) {
+                try {
+                    network.sendUnreliableNoDelay?.(host, type, payload);
+                } catch {
+                    game._recordNetEvent?.('resync_ready_hint_failed');
+                }
+            }
+            return sent;
+        },
     });
 }
 

@@ -42,6 +42,10 @@ rejecting the transfer.
   contiguous acknowledgement through that sequence and the simulation is idle. The reliable payload
   echoes the exact request/fence/ack tuple, which the peer preflights against the sidecar before applying,
   pruning acknowledged history, and unfreezing.
+- Each reliable `READY` may also travel as one identical no-delay copy. This lets the host learn
+  the fence even when a reliable retransmission is holding up the peer's queue. Both copies use
+  the same authenticated handler. Neither authorizes an early snapshot, changes the deadline on
+  duplicate delivery or replaces reliable delivery of input history, recovery chunks or ACKs.
 - The barrier has separate bounded phases: five seconds to reach `READY`, then twenty seconds to transfer
   and apply. Until `READY`, the host owns a request-fenced timer that retransmits the identical `PREPARE`
   every 500 ms and retires it exactly at the deadline. Duplicate `PREPARE` retransmits the identical `READY`
