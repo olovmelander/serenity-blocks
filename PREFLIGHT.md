@@ -273,3 +273,75 @@ performance and quality issues. No failed Git checkpoints.
 
 Next measure garbage queue cost and verify burst and blind behavior.
 Network matrix netA running against 7e8f6a55. No missed commits.
+
+## Gameplay, timing and displays · 20:48 CET
+
+- P2 71b43849. GarbageQueue in garbage-queue.js with the original
+  garbage.js export. The queue scanned all prior entries for each
+  incoming row, including uncapped duels. Two new regressions failed
+  before. Four scans → one for a capped burst, 256 → zero for an
+  uncapped one. No cached count across attacks. 1,148 passed with
+  node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*garbage*,*blind*,*attack*,*versus*,*queue*,*host-loss*,*rematch*,*migration*,online-session*,*resync*,*sidecar*}.test.js
+  and all 20,000 randomized batches (seed 281228) matched 6cf8def2.
+  taskset -c 2 node --single-threaded "$d/queue.mjs", CPU microseconds
+  per batch, 6 warm-up then 20 paired runs, alternating order.
+
+| Cap | Already waiting | New rows | Median before → after | Change | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 20 | 0 | 4 | 3.879 → 3.831 | −1.2%, noisy | 13 |
+| 20 | 18 | 8 | 3.905 → 3.616 | −7.4% | 19 |
+| 20 | 20 | 20 | 1.854 → 0.534 | −71.2% | 19 |
+| none | 0 | 20 | 33.917 → 32.857 | −3.1% | 16 |
+| none | 0 | 256 | 327.97 → 281.08 | −14.3% | 19 |
+| none | 0 | 2,048 | 5,131 → 2,050 | −60.0% | 20 |
+
+- P2 793d8029. game.js drew during hit-stop inside the simulation
+  measurement. Paused seeks and pausing inside draw also left incomplete
+  samples. Three cases failed before. 1,548 passed, plus typecheck and
+  source lint (one long line). Use node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*gameplay*,*frame*,*demo*,*hit-stop*,*input*,*lock*,*timing*,*fixed-tick*,*gravity*,*rotat*,*replay*,*performance*}.test.js
+  From the 793d8029 checkout, QA_CPU=2 bash "$d/cadence/replay.sh" core 52
+  then python3 "$d/cadence/check.py" base core. Exact agreement across
+  all six cadences and the old build, 349,416 solo, 355,728 Infinity,
+  940,944 four-player local placements. Fixed simulation clocks.
+- P2 d99065dd. ModifierStack applied a duplicate speed-up twice, changing
+  a 900 ms drop to 400 instead of 600 ms. Derive active IDs once per
+  query from valid modifiers. MechanicsMixer now uses standard rules
+  for unrecognized names. Three cases failed before, 365 passed with
+  node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/odyssey-{*mechanic*,*modifier*,*speed*,*gravity*,*level*,*progress*,*session*,*objective*,*charm*,*gameplay*,*rubble*,*hybrid*,*bot*,*tide*}.test.js
+  node "$d/levels.mjs" compared all 60 shipped levels in both orders
+  including board, speed, modifiers and rules. All matched 6cf8def2.
+  Only custom or malformed level data showed this defect.
+- P2 4f4205a5. Three regressions in main.js and display-manager.js.
+  Stale screen lookups could resize the game and hide a newer FPS
+  overlay. Rapid setting changes sent overlapping requests. Electron
+  refusals appeared successful. Coalesce identical requests, serialize
+  changes, ignore superseded reads and allow retries. 294 passed.
+- P2 31cadfe7. Electron and the Windows checks now share display-geometry.
+  node "$d/geometry.mjs" ran the real IPC handlers with a simulated
+  two-screen setup. 1366×768 at (0,0) → primary 1850×1048 at (70,32).
+  Syntax checks and 296 tests passed with node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*display*,*settings*,*desktop-*,*fps*,*fullscreen*,*preload*,*window*,*native-bench*,*render-scale*,*frame-rate*,*main-menu*,*visibility*}.test.js
+
+### Network confirmation
+
+- In qa-tools, bash coverage-matrix.sh adopt netA 0 then node frame-check.cjs
+  netA and node cancellations.cjs netA. On 7e8f6a55 all 410 final views
+  matched over 86 matches including 50 rematches and 28 watcher views.
+  578/578 repairs, 238,129 applied inputs, 54,249 drops, 17,370 duplicate
+  packets, 52,224 reordered, zero send or decode failures. 19 timers
+  on teardown, zero after drain. 996 displayed deciding boards matched.
+  Same 554 later internal differences and 224 + 81 prediction warnings
+  as MULTIPLAYER_STABILITY.md. Across 4,119 aligned samples, 21 predicted
+  ahead, 14 defeated differences and 4 counters matching the current
+  host instead of an older snapshot. No other physical mismatches.
+- On 793d8029 (qfixed), QA_CPU=1 bash "$d/compare.sh" queue qfixed.
+  All 60 timing, wire and report files identical to the release across
+  60 games. Of 538 requests, 356 first differed on board occupancy and
+  182 on score or lines. Only two requests coincided with a live board
+  agreeing on those fields. Preserve exact recovery. Also ran
+  bash "$d/qa-tools/cross-verify.sh" qfixed QFX 0. All 17, 20, 84 and 17
+  checks passed. Another 192/192 mixed-build views over 48 matches.
+  Reused seeds. These checks are overlapping samples.
+
+Next measure browser drop-to-draw latency on the 31cadfe7 snapshot
+(appA) and the original control. Recheck menu and render lifecycle.
+No failed commits. See Git for newest saved work.
