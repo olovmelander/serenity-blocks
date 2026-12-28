@@ -31,6 +31,19 @@ afterEach(() => {
 });
 
 describe('waitForThemeContentLoaded', () => {
+    it('retires the poll on cancellation without sampling a replacement world', async () => {
+        const controller = new AbortController();
+        const getTheme = vi.fn(() => ({ isCreatingScene: true }));
+        const options = { signal: controller.signal };
+        const waiting = track(waitForThemeContentLoaded(getTheme, options));
+        controller.abort();
+        await drain();
+        expect(vi.getTimerCount()).toBe(0);
+        expect(waiting).toEqual({ settled: true, value: false });
+        await expect(waitForThemeContentLoaded(getTheme, options)).resolves.toBe(false);
+        expect(getTheme).toHaveBeenCalledOnce();
+    });
+
     it.each([
         ['a theme with no content-load flags', { name: 'forest' }],
         ['a theme whose loads report complete', {

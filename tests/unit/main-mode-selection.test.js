@@ -342,6 +342,8 @@ describe('mode card startup across overlapping requests', () => {
         const first = select('single');
         await waiting.promise;
         await manager.activateMode('infinity');
+        expect(release).toHaveBeenCalledOnce();
+        expect(app.themeManager.waitForThemeReady.mock.calls[0][1].aborted).toBe(true);
         overlay.showCinematicLoadingOverlay('OTHER');
         ready.settle();
         await first;

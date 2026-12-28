@@ -2668,6 +2668,11 @@ class SerenityBlocks {
                 if (cover && document.getElementById('cinematic-loading-overlay') === cover) {
                     dismissCinematicLoadingOverlay({ fadeOutMs: 0, minVisibleMs: 0, releaseInput: true });
                 }
+                // A superseded selection can still be waiting on a library or
+                // streamed content. Stop covering new theme work immediately.
+                const release = releaseLoadingSurface;
+                releaseLoadingSurface = () => {};
+                release();
             };
             try {
                 const { mode } = e.detail;
@@ -2753,6 +2758,7 @@ class SerenityBlocks {
                 if (!modeHandlesStartupOverlay && this.themeManager?.waitForThemeReady) {
                     const themeReady = await this.themeManager.waitForThemeReady(
                         asyncFirstEntry && !pendingThemeWarm ? 6000 : 3000,
+                        selection.signal,
                     );
                     if (!selection.isCurrent()) return;
                     console.log('[Main] Theme ready:', themeReady);
@@ -2767,7 +2773,7 @@ class SerenityBlocks {
                     // Rollback / no overlay: HEAD's timing (no content wait).
                     const contentLoaded = !(asyncFirstEntry && overlayShown) || await waitForThemeContentLoaded(
                         () => this.themeManager?.activeTheme || null,
-                        { maxWaitMs: 7500 },
+                        { maxWaitMs: 7500, signal: selection.signal },
                     );
                     if (!selection.isCurrent()) return;
                     progress('contentLoaded');

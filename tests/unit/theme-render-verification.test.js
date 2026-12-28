@@ -144,6 +144,19 @@ describe('theme readiness during mode entry', () => {
         vi.unstubAllGlobals();
     });
 
+    it.each(['before', 'listening', 'frame'])('retires a cancelled entry at %s', async (step) => {
+        const listeners = eventBus.listenerCount(EVENTS.THEME_CHANGED);
+        const controller = new AbortController();
+        if (step === 'before') controller.abort();
+        const entry = ThemeManager.prototype.waitForThemeReady.call({}, 6000, controller.signal);
+        if (step === 'frame') changed();
+        controller.abort();
+        const left = [eventBus.listenerCount(EVENTS.THEME_CHANGED) - listeners, vi.getTimerCount()];
+        await vi.advanceTimersByTimeAsync(6000);
+        expect(left).toEqual([0, 0]);
+        await expect(entry).resolves.toBe(false);
+    });
+
     it('keeps the original deadline if the window stops painting after a theme change', async () => {
         const listeners = eventBus.listenerCount(EVENTS.THEME_CHANGED);
         const result = vi.fn();
