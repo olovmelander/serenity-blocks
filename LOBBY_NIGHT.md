@@ -323,3 +323,48 @@ changes outside this audit.
   3 × 60 simulated minutes, compare queue pacing in isolation and test
   opponent preview coalescing for identical visible frames. Live Steam
   and representative GPU timing remain unavailable.
+
+## 01:29 CET · pressure on the renderer and queued invites
+
+- The subsequent 3 × 60 simulated minutes on 4a5f797 completed with
+  eight seats. Seeds 271226, 242451 and 435073. Link 122709, case 7,
+  v2 rates 33,7,16,32,17,4,10,20. 472,426 inputs applied, 10,016
+  rejected (8,923 stale, 1,078 progression and 15 expired), 1,438
+  resyncs started and completed. 24 agreeing outcomes. Zero lingering
+  freezes and timers. Longest recoveries 1,488 / 1,456 / 2,000 ms. Review
+  the remaining stalls and rejections before drawing conclusions.
+- P2 bc618ac. OpponentWatchManager painted queues inside packet handlers
+  before the browser could present them. Defer to the next existing board
+  frame. Retain the newest queue through a partial update or paint error.
+  Three new red tests, then 573/573 in 29 files with
+  `vitest run --maxWorkers=2 --no-cache tests/unit/{opponent-*,*opponent-watch*,*spotlight*,*spectator*,online-stage*,online-play*,online-match*,mp-*,*mini-board*,*board-display*,online-session-*}.test.js`.
+  No additional lint findings. Seven opponents in Chromium, 1280×720 DPR 1,
+  15 warmup frames and 4 × 60 measured. Compare preview.cjs on r901 and
+  deferQ1 with `PORT=5194 CPUS=1,3 CACHEID=room bash "$d/shared.sh" pixelsA_$tree "$d/preview.cjs"`
+  from each frozen tree. All 240 hashes of 21 preview canvases matched.
+  Six different queues before each frame, 2,520 → 420 draws (−83.3%),
+  7,525 → 1,225 layout reads. One queue per frame, 420 → 420.
+- In two Chromium processes with Forest High, CPUS=0,2, timeline probe,
+  alternating normal menu and direct starts, r901, CPU-backed canvas and
+  deferred previews each lost a seat in one of four trials (proofA).
+  No evidence the CPU hint helps. The deferred change saves redundant
+  work but the software compositor can still stall. Continuing at four CPUs.
+- Isolated repeated 512×256 SwiftShader WebGPU clear microbenchmark
+  `bash "$d/pace.sh" 1800 paceC rcbce qcandidate qcandidate rcbce rcbce qcandidate`.
+  60 warmup frames per run. 5,400 measured per arm, no skips. Before/after
+  26342a2 average 59.947 → 59.991 Hz (+0.044, +0.07%, within noise).
+  Median 16.7 → 16.7 ms, p95 16.7 → 16.8, p99 16.8 → 16.8, over 50 ms
+  1 → 0. 1% lows 54.53 → 58.46 Hz, 0.1% 32.64 → 51.15. Outliers
+  dominate the tails. Gate cost 0.006 → 0.008 ms. No game FPS inference.
+- P1 14f6f25. An invite could replace a countdown, miss the end of the
+  victory beat or trigger the previous host's 45-second return timer in
+  the new room. Four red tests (fixed a missing mock cleanup method first).
+  SteamInviteManager now waits for the current OnlineMultiplayerMode to
+  release the stage. Lobby release retires the modal and timer. 67 focused,
+  1,063/1,063 across 56 files with
+  `vitest run --maxWorkers=1 --no-cache tests/unit/{online-match*,online-departure*,online-room*,online-results,online-session*,online-lobby*,*invite*,*event-contract*,game-mode-manager*,ffa-round*,ffa-countdown*,*lobby*,steam-networking*}.test.js`.
+  The first lint comparison flagged another import below mocks. Moved all
+  imports in both tests, removed the obsolete suppression, rechecked 67/67.
+  Scoped lint without inline configuration went from 17 errors to 6.
+  Last verified code 14f6f25. Next check delayed test-client actions, trace
+  compositor backlog and run the wider rule and protocol matrix on r17.
