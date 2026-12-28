@@ -1117,3 +1117,45 @@ Tree clean during full run all51, 28174 passes so far, no failures yet.
   68 Chromium checks with Steam-shaped test IDs. Next integrate after
   all51, rerun checks, then pair production builds. A 48-match local
   three-page run with alternating backward clock corrections is running.
+
+**06:23, 28 December.** Previous log dff9be6. Last verified code bff9954.
+
+- CPUS=0,1,2 WORKERS=3 bash "$d/full.sh" all51 on cd9f822. 1725 files,
+  33321 passed, 3 skipped, 1018.51 s. All 3085 in 194 multiplayer files
+  passed. Separately, shift51b stopped in game 21 of 48 under concurrent
+  load on CPUs 3,4. The host had no standings refresh within 5 s after
+  a backward wall-clock adjustment. Its independent RAF heartbeat also
+  stopped after one frame, peer after zero. Pings continued. Comparing
+  with shift51c on 0,1,2,3. Keep the 5 s check and seed 35122.
+- P2 0577cb8. Every seat requested a portrait twice. Replies overwrote
+  each other and storage hits evaded memory eviction. One queue for all
+  card and explicit batch calls in steam-service.js, merge at reply,
+  bound memory and reuse storage reads in a synchronous burst.
+  Removed duplicate work in lobby-waiting-room.js. Six red tests, all
+  seven new tests now green. 1025 passed in 59 related files, typecheck
+  passed. Scoped lint 10 → 9 errors, 29 warnings unchanged.
+  node "$d/avatar-soak.mjs" r52 20261228 10000 on identical revised52
+  source. 138412 replies checked, 725 exceptions, 3291 empty, 762
+  storage reads denied and 1706 failed writes, all injected. Peak four
+  concurrent calls, none left, cache sizes within 50 and 100.
+- CPUS=4 bash "$d/portrait-block.sh" cards52 r51 revised52 revised52 r51
+  revised52 r51 r51 revised52. Detached Chromium component, eight seats,
+  90 stored 4 KiB entries, mocked 7–10 ms IPC, concurrent suite. Four
+  runs each. Empty avatars, 56 samples each, median/p95 synchronous
+  redraw 8.65/63.4 → 1.25/8.9 ms (−85.5% median). Reads 24 → 1, IPC
+  16 → 8. Eight overlapping redraws, 20 samples, 82.3/191.2 → 7.7/22.7
+  ms (−90.6%), peak calls 96 → 4. On first success all eight displayed,
+  persisted 2 → 8. Warm median 0.75 → 1.25 ms, p95 6.2 → 11.1 ms,
+  possible regression on only eight samples. The native integration
+  currently returns null. No native Steam timings.
+- P1 bff9954. Chat covered Start, a shared HUD height cap hid invitations
+  and scrolling was suppressed on focus. In 42 host/peer checks against
+  r52, 16 clipped primary actions, three missed center clicks and four
+  edge failures. Scoped waiting-room grid, roster and overflow fixes in
+  keystone-multiplayer.css and reveal focused actions. One red layout
+  guard, 199 related tests passed. Scoped lint unchanged. Run profiles53.cjs
+  via shared.sh with SIZES in the kit, then repeat with PRESERVE=1.
+  68 cases per run across 34 viewports and text sizes, both passed with
+  zero missed controls or badge overlaps. Inspected 641×360 and 320×568
+  with 20 px text. Next diagnose the heartbeat loss, compare production
+  timing and test clipboard failures and long results tables.
