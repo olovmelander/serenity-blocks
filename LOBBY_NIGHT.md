@@ -450,3 +450,51 @@ changes outside this audit.
   requests and profile delayed garbage. Running an adaptive WebGPU
   comparison (trialA) and eight link seeds for the recovery baseline.
   Last verified code c92a871. No unsaved changes at checkpoint.
+
+## 02:26 CET · respawn cooldown and a second compositor stall
+
+- P1 c414b73 in ffa/peer-board-agreement.js. A finished board sent no
+  recovery but consumed the three-second cooldown. Respawn then ignored
+  a real divergence. Stop comparing eliminated and waiting boards. Keep
+  previous placements when admission fails, require three new differences
+  and retain the full cooldown on success. Three red cases with the real
+  request guard and a mocked transport. Added waiting and previous-piece
+  checks. Vitest with `tests/unit/{ffa-desync*,ffa-peer-board*,*resync*,*respawn*,*late-garbage*,*garbage-recovery*,*local-sim*,*prediction*,*consume*,*peer-local*,*placement*,*mismatch*}.test.js`
+  passed 326/326, then 24/24 focused after the two additional cases.
+  Fixed the import layout in the desync fixture, scoped ESLint clean.
+  `bash diagnose-full.sh r21 origins21 4` repeated the 42 matches.
+  Unsent requests from dead boards 34 → 0. Both builds had 291 live
+  requests, 290 sidecar captures, 274 measured holds totalling 125,104 ms
+  and 186/186 agreeing results. No general reduction in recovery time.
+- Larger 617ca84 baseline from the QA directory. `bash linkwire.sh earlier19 "$d/r19" 4`,
+  `BRIEF=1 node pairs.cjs earlier19`. Eight link seeds, 144 games of
+  two simulated minutes, 720/720 results agreed. 491,356 inputs applied,
+  5,648 stale placements rejected. 220,800 drops, 52,489 duplicates,
+  180,575 reorders. 1,657 of 1,664 recoveries completed, seven cancelled
+  with sync_stopped. Zero retry exhaustion, codec/send failures or timers
+  left. 1,598 measured holds. Median / p95 / p99 / maximum ms
+  496 / 1,072 / 1,376 / 2,016. 710 ms active hold per peer-minute.
+- ABBA trialA, same four CPU settings, link, structure and script as
+  trialQ. Compare r19 and r19a (scratch adaptive queue). Median per-page
+  longest sampled GPU queue wait 20,379 → 10,097 ms. Maximum 22,543 →
+  24,317 ms. Median slowest sync call 3,349 → 1,400 ms. Menu transition
+  18,824 → 16,458 ms. Frames in the sample 6 → 14. Longest in-play
+  task 9,220 → 6,374 ms. However, 6/6 vs 5/6 successful games. In
+  trialA_3_r19a_pair1 the guest started an election 22 ms before queued
+  heartbeats arrived. The renderer had briefly caught up before blocking.
+- P0 483c279. Reproduced that failure on c414b73 with the ordinary
+  queue. Stalled frames for 4.44 s, resumed for 1.35 s, blocked both
+  main threads for 6,374 or 18,000 ms and delayed traffic 80 ms.
+  Both guest elections fired incorrectly and 18 s also ended the duel.
+  session-time.js now remembers the recent stall across up to two
+  seconds of catch-up, only if the next check itself runs late. Regular
+  departure deadlines and consecutive-stall rules unchanged. Two red
+  tests. Same Vitest group as 617ca84 passed 479/479 including prompt
+  elections after normal rendering resumes. Scoped ESLint clean. Run
+  `CPUS=4 RESUME_MS=1350 SPECS="6374-80 18000-80" bash test-hold.sh catchingUp r21 r22`.
+  Both fixed Chromium runs had no elections or deaths, preserved host
+  and generation, completed rematches with a watcher and zero page errors.
+  Watcher instrumentation prints stack traces intentionally.
+- Last verified code 483c279. Next isolate ordinary pacing, combine
+  candidate queue with recent-stall recognition, rerun browser,
+  partitions and host migration. Investigate remaining recovery costs.
