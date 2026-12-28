@@ -232,3 +232,84 @@ python3 "$d/hydrate-summary.py"
 
 Next finish the browser and matrix, extended 8-player hour, uncached
 test suite and final Git checks. Latest code b722676.
+
+## 16:18 CET · longer tests and version compatibility
+
+Last checkpoint ba24cce, code b722676. Compared both control trees
+against Git, 2,959 source and helper files each, zero differences.
+Remote readback confirmed the published branch is still bc01895 and
+main is still 07adf67.
+
+- **Published build.** Another 48 mixed games, including 32 rematches,
+  against bc01895 on the same pair of seat assignments as X3. All 192
+  results agreed with both host versions. No exhausted transfers,
+  send or decode failures, missed rematches or residual timers. The
+  20 partition cases and 84 migration cases passed again.
+- **Matrix M3.** Standard FFA, blinds, full blinds, hot potato, full
+  countering, survivor, spectators, 2–8 seats, both protocols. 86 games
+  including 50 rematches, 410/410 final views, 238,129 applied inputs
+  and 578/578 completed recovery transfers. 19 timers on teardown, zero
+  after draining. Zero send/decode failures. On a replay of 42 of these
+  games, all 996 displayed deciding boards matched the host. In 554
+  checks the underlying simulation differed by the time the result
+  arrived. Keep using the deciding frame for display.
+- Of 2,776 aligned active samples on the 16-case matrix and 1,343 on
+  six raw cases, 21 owner boards were one piece ahead, 14 defeated
+  boards differed and four death counters reflected the live host
+  instead of an 85 ms older sample. No other physical mismatches
+  classified by the comparator. 224 and 81 local divergence warnings.
+  The trials above share seeds and must not be added as independent
+  observations.
+- **Virtual hour.** Three level-five 20-minute Wi-Fi matches with eight
+  clients, v2, frame intervals 33/7/16/32/17/4/10/20 ms. Seeds 271226,
+  553883 and 548092, link 122709. Final statistics sum to 40,937
+  placements and 13,756 lines. 158,127 inputs applied, 3,217 rejected
+  (2,877 stale, 327 progression, 13 expired) and 245 attack claims
+  rejected. The host retained its validation. 478/478 transfers completed,
+  24/24 final views, zero send/decode failures, zero timers after drain.
+  Worst hold 1,888 ms. Classify progression rejections before changing
+  prediction. An hour of game time ran in 554 seconds on this server.
+- **Lift guards.** With seed 83791, the additional synthetic test generated
+  1,024 histories with one to six lifted rows. All 3,072 matching
+  comparisons agreed. All 20,480 negative cases still returned a
+  difference, including changed scores, colours, holes and cleared
+  history. The two remaining same-live-board requests in the 60-game
+  comparison involved line and score changes outside the clean lift rule.
+
+### Browser longevity
+
+Chromium 156.0.8078.79 on SwiftShader, Vite development server, 800×480
+DPR 1, clean mock link, host, peer and watcher in fresh contexts. Themes
+suspended in the board fixture only. Each run checked 98 hard drops,
+196/196 remote grid and canvas positions, 48 rounds in about 8.5 minutes.
+No page, send or decode errors. The candidate rejected four old-round
+pings, all with mismatched round identifiers.
+
+- Forced collection at rounds 2, 4 and every fourth round thereafter.
+  Aggregate JS heaps at rounds 2 → 48 measured 143.37 → 145.72 MiB
+  before and 144.09 → 146.06 MiB after. Both ended at the same DOM
+  node and listener counts as round 2 (2,144 listeners across pages).
+  Peak browser PSS was 1,571 → 1,554 MiB. No persistent listener growth
+  reproduced. These samples cannot rule out a slower leak.
+- Drop to remote canvas call, median / p95 / max across 196 displays,
+  111.3 / 260.2 / 358.3 → 156.7 / 375.5 / 1,150.1 ms. Four candidate
+  samples exceeded 500 ms. Other CPU jobs differed, including the
+  uncached suite starting during the final round. No causal inference
+  from this pair. Repeat in isolation, reversing run order.
+
+```bash
+node --import="$d/review-admission/load-env.mjs" "$d/review-admission/lift-guards.mjs"
+bash "$d/coverage-matrix.sh" candidate M3 4
+node "$d/frame-check.cjs" M3
+node "$d/cancellations.cjs" M3
+bash "$d/cross-verify.sh" candidate X3 3
+(cd "$d/qa" && bash fixture.sh hour3 "$d/candidate" && cd hour3/soak && QA_CPU=2 bash extended.sh)
+CPUS=0,1 bash "$d/preheat.sh" candidate station
+CPUS=0,1 STATION_DIAG=1 TRANSFER=1 bash "$d/station-block.sh" candidate longAfter 48 'netSeed=35122'
+python3 "$d/board-latency.py" longAfter 48
+```
+
+For bc01895 configure a second tools copy using that control and run
+cross-verify.sh candidate GH 4. In progress, the uncached full suite
+in scratch/all. Next check its exit, run the isolated crossover, then
+review the final diff, verify the release checks and rebuild the bundle.
