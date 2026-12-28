@@ -29,6 +29,7 @@ import {
 } from './chat-moderation.js';
 
 const WELCOME = 'Welcome to the lobby.';
+const SHARE_HINT = 'Share it so friends can join.';
 
 /**
  * A seat's name wraps onto its second line (keystone-multiplayer.css clamps it at two) where a
@@ -132,9 +133,10 @@ export class LobbyWaitingRoom {
                 <div class="room-code-label" id="lobby-id-label">Lobby ID</div>
                 <div class="room-code-row">
                    <span class="room-code-value" id="lobby-id-display" aria-labelledby="lobby-id-label">Connecting…</span>
-                   <button type="button" class="lobby-copy-btn" id="copy-lobby-id" aria-label="Copy lobby ID">${mpIcon('copy', 16)}</button>
+                   <button type="button" class="lobby-copy-btn" id="copy-lobby-id" disabled
+                           aria-label="Copy lobby ID">${mpIcon('copy', 16)}</button>
                 </div>
-                <p class="room-code-hint">Share it so friends can join.</p>
+                <p class="room-code-hint" id="lobby-id-hint" role="status">${SHARE_HINT}</p>
              </div>
              <p class="room-code-hint" id="invite-only-note" hidden>Invite only. Players join from a Steam invite.</p>
              <button type="button" class="sb-btn wr-invite__btn" id="invite-friends-btn">${mpIcon('invite', 16)}<span>Invite friends</span></button>
@@ -211,29 +213,10 @@ export class LobbyWaitingRoom {
         });
 
         // Copy Lobby ID
-        const copyBtn = this.container.querySelector('#copy-lobby-id');
-        if (copyBtn) {
-            copyBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const id = this.container.querySelector('#lobby-id-display')?.textContent || '';
-                if (!id || id === 'Connecting…') return;
-                const done = () => {
-                    copyBtn.classList.add('copied');
-                    copyBtn.setAttribute('aria-label', 'Lobby ID copied');
-                    copyBtn.innerHTML = mpIcon('check', 16);
-                    setTimeout(() => {
-                        copyBtn.classList.remove('copied');
-                        copyBtn.setAttribute('aria-label', 'Copy lobby ID');
-                        copyBtn.innerHTML = mpIcon('copy', 16);
-                    }, 1400);
-                };
-                if (navigator.clipboard?.writeText) {
-                    navigator.clipboard.writeText(id).then(done).catch(() => {});
-                } else {
-                    done();
-                }
-            });
-        }
+        this.$('copy-lobby-id')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            return this.copyLobbyId();
+        });
 
         // Start button
         const startBtn = this.container.querySelector('#start-match-btn');
@@ -426,6 +409,7 @@ export class LobbyWaitingRoom {
  */
     hide() {
         this.isVisible = false;
+        this.resetCopyFeedback();
         this.visibility?.abort();
         this.chatUnsub?.();
         this.chatUnsub = null;
@@ -478,8 +462,44 @@ export class LobbyWaitingRoom {
     setLobbyType(type) {
         const code = this.container?.querySelector('.room-code-display');
         if (code) code.hidden = !lobbySharesItsId(type);
+        if (code?.hidden) this.resetCopyFeedback();
         const note = this.$('invite-only-note');
         if (note) note.hidden = type !== 'private';
+    }
+
+    resetCopyFeedback() {
+        if (!this.copyAttempt) return;
+        clearTimeout(this.copyAttempt.timer);
+        this.copyAttempt = null;
+        const button = this.$('copy-lobby-id');
+        button.classList.remove('copied');
+        button.setAttribute('aria-label', 'Copy lobby ID');
+        button.innerHTML = mpIcon('copy', 16);
+        this.setText('lobby-id-hint', SHARE_HINT);
+    }
+
+    async copyLobbyId() {
+        const id = String(this.gameState?.lobbyId || '');
+        if (!this.isVisible || !id || this.$('lobby-id-display')?.textContent !== id
+            || this.container.querySelector('.room-code-display')?.hidden) return;
+
+        // A permission prompt can outlive the room or a newer click.
+        this.resetCopyFeedback();
+        const attempt = { id, timer: null };
+        this.copyAttempt = attempt;
+        try {
+            await navigator.clipboard.writeText(id);
+        } catch {
+            if (this.copyAttempt === attempt) this.setText('lobby-id-hint', 'Select the ID above to copy it.');
+            return;
+        }
+        if (this.copyAttempt !== attempt) return;
+        const button = this.$('copy-lobby-id');
+        button.classList.add('copied');
+        button.setAttribute('aria-label', 'Lobby ID copied');
+        button.innerHTML = mpIcon('check', 16);
+        this.setText('lobby-id-hint', 'Lobby ID copied.');
+        attempt.timer = setTimeout(() => this.resetCopyFeedback(), 1400);
     }
 
     /** Write text only when it changed (the room refreshes every second). */
@@ -508,7 +528,12 @@ export class LobbyWaitingRoom {
 
         // Room Name & ID
         if (this.gameState.lobbyName) this.setText('room-name', this.gameState.lobbyName);
-        if (this.gameState.lobbyId) this.setText('lobby-id-display', this.gameState.lobbyId);
+        const id = String(this.gameState.lobbyId || '');
+        if (this.copyAttempt && this.copyAttempt.id !== id) this.resetCopyFeedback();
+        this.setText('lobby-id-display', id || 'Connecting…');
+        const copy = this.$('copy-lobby-id');
+        const connecting = !id;
+        if (copy && copy.disabled !== connecting) copy.disabled = connecting;
 
         // Target value
         let targetText = config.endConditionValue;

@@ -2037,13 +2037,13 @@
 #lobby-waiting-room .room-code-value {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
+    user-select: all;
+    overflow-wrap: anywhere;
     color: var(--sb-text) !important;
     font: 700 var(--sb-fs-body) / 1.2 var(--sb-font-text);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    white-space: normal;
 }
 
 #lobby-waiting-room .lobby-copy-btn {
