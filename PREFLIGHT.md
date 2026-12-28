@@ -724,3 +724,43 @@ frames per client. Menu-ready −20.4% but list +6.2% and host to play
 Next confirm measured switch times and whether staging helps at the
 actual menu. Check the final foreground lobby build, then finish the
 remaining CPU, lifecycle and quality checks. No failed Git checkpoints.
+
+## Display ownership and graphics recheck · 22:13 CET
+
+Continued from 981947f. All commits locally verified on the same branch.
+Focused commands use node_modules/.bin/vitest run --maxWorkers=1 --no-cache
+followed by the lists below. Browser probes use immutable candidate snapshots.
+
+- P2 95e16c4. src/ui/next-queue-ui.js, src/rendering/draw.js and
+  app teardown. An old ResizeObserver scheduled work after reinitialization.
+  Release detached slots, subscriptions and both style owners after
+  retiring gameplay. A surviving canvas has no stale piece to restore.
+  Six failures before, 21 passed after, tests/unit/{next-preview-presentation,application-cleanup}.test.js
+- P2 5a8436e. draw.js and main.js. Replacing a panel with unchanged
+  score left it blank. A burst of three writes queued three callbacks.
+  Clear the previous panel, remembered grid and frame, and pulse each
+  changed stat once next frame. Three failed then 38 passed, as above
+  plus tests/unit/{hud-stat-pulse-batching,speed-readouts}.test.js
+- P2 837f460. Fractional vertical position 10.75 crashed the DOM lock
+  fallback indexing the contact row. Match the board grid flooring,
+  preserve all nine staggered vertices and the bottom glow. No evidence
+  of this happening on the Phaser path. Removed a redundant unconditional
+  branch and four lint errors. One failed then 40 passed, adding
+  tests/unit/dom-lock-ripple.test.js to the group for 5a8436e.
+- P2 9c00349. Duplicate theme reads in opponent-watch-manager and
+  next-queue-ui dropped from two to one per owner per change. Also
+  unwind a partially subscribed TetrominoStyleManager on failure. Only
+  cache fully initialized owners in the Phaser base scene and draw.js.
+  Four failed then 161 passed. Scoped ESLint zero errors.
+  tests/unit/{tetromino-style-lifecycle,*opponent-watch*,*phaser-board*,*phaser-scene*,*preview*,board-look,parhelion-tetrominos,*lifecycle*board*,*board*lifecycle*,local-versus-seat-next-queue}.test.js
+
+Shared context comparison context2 as described for fa36fa2 above.
+All 16 transitions completed. Controls remained in view in the checked
+screenshots. First switch main-thread task 306 / 308 ms on 15c9831,
+427 / 226 on fa36fa2. Experience still poor in software graphics, first
+frame gaps 2668 / 3024 versus 3034 / 3282 ms and total switch times
+10772 / 11648 versus 14870 / 6900 ms. No consistent time gain. Preparing
+the context prevented a second 2.3-second allocation in these trials.
+
+Next run the integrated simulations against 9c00349 and verify the
+foreground sweeps. The 20-minute Git checks remain in effect.
