@@ -120,6 +120,22 @@ describe('online simulation when animation frames stop arriving', () => {
         loop.stop();
     });
 
+    it('ignores a queued frame from before a host promotion changed the clock', () => {
+        const {
+            loop, frames, physics, snapshots,
+        } = setup();
+        loop.setExternalPlayerUpdate(true, 16);
+        vi.advanceTimersByTime(128);
+        loop.setExternalPlayerUpdate(false);
+        const ticks = snapshots.length;
+        frames.shift()(80);
+        vi.advanceTimersByTime(16);
+        frames.shift()(144);
+        expect(snapshots.slice(ticks)).toEqual([[144, 16]]);
+        expect(physics).toEqual([0, 16]);
+        loop.stop();
+    });
+
     it('prevents a retired timeout from ticking the replacement round', () => {
         const schedule = vi.fn();
         const { loop, physics } = setup();

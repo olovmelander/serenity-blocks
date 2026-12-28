@@ -103,7 +103,7 @@ export class UnifiedMultiplayerLoop {
         this.frameCount = 0;
         this.isRunning = true;
         this.runGeneration += 1;
-        this._startExternalUpdateDriver();
+        this._startExternalUpdateDriver(true);
 
         console.log('[UnifiedLoop] Starting loop');
         this.loop(this.lastTime, this.runGeneration);
@@ -242,9 +242,12 @@ export class UnifiedMultiplayerLoop {
         );
     }
 
-    _startExternalUpdateDriver() {
+    _startExternalUpdateDriver(initialStart = false) {
         this._stopExternalUpdateDriver();
-        this.lastOnlineStepTime = null;
+        // Only start() owes a synchronous zero-delta tick. A frame queued
+        // before resume or host promotion must not rewind the new clock.
+        this.lastOnlineStepTime = !initialStart && this.neverPause && !this.externalPlayerUpdate
+            ? this.lastTime : null;
         this.externalUpdateLastTime = readLoopTime();
         this._scheduleExternalUpdateDriver(this.externalUpdateGeneration);
     }
