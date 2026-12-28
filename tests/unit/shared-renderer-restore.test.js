@@ -73,6 +73,105 @@ afterEach(() => {
 });
 
 describe('shared background canvas restoration', () => {
+    function deferredRenderer() {
+        const { canvas } = shared;
+        shared.cleanup();
+        const getContext = vi.spyOn(canvas, 'getContext');
+        shared = new WebGLRenderer(canvas, { deferContext: true });
+        return getContext;
+    }
+
+    it('can start and leave an independent theme without creating an unused WebGL surface', () => {
+        const getContext = deferredRenderer();
+        shared.enableExternalRenderLoop(true);
+        shared.loadTheme('forest');
+        shared.setEffectQuality('High');
+        shared.setInternalResolution(800, 480, 'fixed');
+        shared.renderFrame();
+        shared.stop();
+        shared.clearThemeResources();
+        shared.cleanup();
+        expect(getContext).not.toHaveBeenCalled();
+        expect(requestAnimationFrame).not.toHaveBeenCalled();
+    });
+
+    it('allocates once for Wolfhour at the requested size and restores its six layers', () => {
+        const getContext = deferredRenderer();
+        shared.enableExternalRenderLoop(true);
+        shared.loadTheme('forest');
+        shared.setInternalResolution(800, 480, 'fixed');
+        expect(getContext).not.toHaveBeenCalled();
+        shared.loadTheme('wolfhour');
+        expect([shared.canvas.width, shared.canvas.height]).toEqual([800, 480]);
+        const sizes = () => shared.particleSystems.map((system) => system.numParticles);
+        expect(sizes()).toEqual([120, 100, 80, 40, 50, 60]);
+        restore();
+        expect(sizes()).toEqual([120, 100, 80, 40, 50, 60]);
+        shared.renderFrame();
+        expect(shared.lastFrameDrawCalls).toBe(6);
+        shared.loadTheme('forest');
+        expect(shared.particleSystems).toEqual([]);
+        shared.loadTheme('wolfhour');
+        expect(getContext).toHaveBeenCalledOnce();
+        expect(invalidDeletes).toEqual([]);
+    });
+
+    it.each(['quad', 'particles'])('creates the first context for a custom %s', (kind) => {
+        const getContext = deferredRenderer();
+        expect(getContext).not.toHaveBeenCalled();
+        if (kind === 'quad') shared.addLayer({ width: 20, height: 20 }, 0);
+        else shared.addCustomParticles(3, { behavior: 'ambient' });
+        shared.renderFrame();
+        expect(shared.lastFrameDrawCalls).toBe(1);
+        expect(getContext).toHaveBeenCalledOnce();
+    });
+
+    it('retries a failed first link without leaving a partial context in use', () => {
+        const { gl } = shared;
+        const getContext = deferredRenderer();
+        gl.getProgramParameter.mockReturnValueOnce(false);
+        expect(() => shared.loadTheme('wolfhour')).toThrow(/link failure/);
+        expect(shared.particleSystems).toEqual([]);
+        shared.loadTheme('wolfhour');
+        expect(shared.particleSystems).toHaveLength(6);
+        expect(getContext).toHaveBeenCalledTimes(2);
+    });
+
+    it('uses the game context to report the active GPU without initializing another', () => {
+        const { gl } = shared;
+        const getContext = deferredRenderer();
+        const report = vi.fn();
+        window.electronAPI = { reportActiveGPURenderer: report };
+        gl.getExtension = () => ({ UNMASKED_VENDOR_WEBGL: 1, UNMASKED_RENDERER_WEBGL: 2 });
+        gl.getParameter = (key) => (key === 1 ? 'Vendor' : 'Device');
+        shared.reportActiveRenderer(gl);
+        expect(window.activeGPURenderer).toBe('Vendor - Device');
+        expect(report).toHaveBeenCalledWith('Vendor - Device');
+        expect(getContext).not.toHaveBeenCalled();
+    });
+
+    it('keeps post-boot diagnostics optional when GPU details or IPC are unavailable', () => {
+        const { gl } = shared;
+        const getContext = deferredRenderer();
+        const unavailable = () => { throw new Error('device unavailable'); };
+        shared.reportActiveRenderer({ getExtension: unavailable });
+        window.electronAPI = { reportActiveGPURenderer: unavailable };
+        shared.reportActiveRenderer(gl);
+        expect(console.warn).toHaveBeenCalledTimes(2);
+        expect(getContext).not.toHaveBeenCalled();
+    });
+
+    it('ignores a late particle request after disposal instead of recreating the context', () => {
+        const getContext = deferredRenderer();
+        shared.cleanup();
+        shared.loadTheme('wolfhour');
+        expect(shared.addCustomParticles(3, { behavior: 'ambient' })).toBeNull();
+        shared.addLayer({ width: 20, height: 20 }, 0);
+        expect(getContext).not.toHaveBeenCalled();
+        expect(shared.particleSystems).toEqual([]);
+        expect(shared.texturedQuads).toEqual([]);
+    });
+
     it('validates each linked program once and releases its intermediate shaders', () => {
         const { gl } = shared;
         expect(gl.getShaderParameter).not.toHaveBeenCalled();

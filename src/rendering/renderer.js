@@ -685,9 +685,30 @@ class ParticleSystem {
 }
 
 export class WebGLRenderer {
-    constructor(canvas) {
-        console.log('[WebGLRenderer] Constructor - canvas element:', canvas);
+    constructor(canvas, { deferContext = false } = {}) {
         this.canvas = canvas;
+        this.gl = null;
+        this._disposed = false;
+        this.restoresOwnThemeResources = true;
+        this.texturedQuads = [];
+        this.particleSystems = [];
+        this.render = this.render.bind(this);
+        this.renderFrameBound = this.renderFrame.bind(this);
+        this.useExternalRenderLoop = false;
+        this.effectQuality = 'High';
+        this.qualityConfig = getQualityConfig(this.effectQuality);
+        this._frameSkipCounter = 0;
+        this._particleUpdateCounter = 0;
+        this.lastFrameDrawCalls = 0;
+
+        // Most themes draw on independent canvases. The application can
+        // park this surface until the first layer or particle system.
+        if (!deferContext) this._ensureContext();
+    }
+
+    _ensureContext() {
+        if (this._disposed) return false;
+        if (this.gl) return true;
         this.gl = this.canvas.getContext('webgl', {
             alpha: true,
             depth: true,
@@ -707,6 +728,18 @@ export class WebGLRenderer {
             throw new Error('Cannot create WebGL context for the background.');
         }
 
+        try {
+            this._initializeContextResources();
+        } catch (error) {
+            // A failed shader or buffer setup must be retryable.
+            this._releaseResources();
+            throw error;
+        }
+        this.reportActiveRenderer(this.gl);
+        return true;
+    }
+
+    _initializeContextResources() {
         console.log('[WebGLRenderer] WebGL context created successfully');
 
         this._initializeProgramsAndState();
@@ -727,22 +760,8 @@ export class WebGLRenderer {
 
         console.log('[WebGLRenderer] Resize handler throttled to 100ms');
 
-        this.texturedQuads = [];
-        this.particleSystems = [];
-        this.render = this.render.bind(this);
-        this.renderFrameBound = this.renderFrame.bind(this);
-        this.useExternalRenderLoop = false;
-        this.effectQuality = 'High';
-        this.qualityConfig = getQualityConfig(this.effectQuality);
-        this._frameSkipCounter = 0;
-        this._particleUpdateCounter = 0;
-        this.lastFrameDrawCalls = 0;
-
         this._initializeResourceManagers();
 
-        // This canvas restores its own layers. Independent Three scenes
-        // have separate devices and handle their own loss notifications.
-        this.restoresOwnThemeResources = true;
         this._unmonitorContext = gpuResilience.monitorWebGL(this.canvas, {
             label: 'WebGLRenderer',
             onLost: () => {
@@ -764,13 +783,18 @@ export class WebGLRenderer {
         this._contextLost = false;
 
         this._initializeSharedBuffers();
+    }
 
-        // Log GPU Info for debugging
-        const info = this.getRendererInfo();
-        console.log('%c[GPU] Active Renderer:', 'color: #00ff00; font-weight: bold;', info.full);
-        window.activeGPURenderer = info.full; // Expose global for easy check
-        const reportPromise = window.electronAPI?.reportActiveGPURenderer?.(info.full);
-        reportPromise?.catch((error) => console.warn('[GPU] Failed to report active renderer to Electron:', error?.message || error));
+    async reportActiveRenderer(gl) {
+        if (!gl || this._disposed) return;
+        try {
+            const info = this.getRendererInfo(gl);
+            console.log('%c[GPU] Active Renderer:', 'color: #00ff00; font-weight: bold;', info.full);
+            window.activeGPURenderer = info.full;
+            await window.electronAPI?.reportActiveGPURenderer?.(info.full);
+        } catch (error) {
+            console.warn('[GPU] Failed to report active renderer:', error?.message || error);
+        }
     }
 
     _initializeProgramsAndState() {
@@ -885,23 +909,24 @@ export class WebGLRenderer {
     /**
      * Get debug info about the GPU renderer
      */
-    getRendererInfo() {
-        if (!this.gl) return { full: 'WebGL not initialized' };
+    getRendererInfo(gl = this.gl) {
+        if (!gl) return { full: 'WebGL not initialized' };
 
-        const debugInfo = this.gl.getExtension('WEBGL_debug_renderer_info');
+        const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
         if (debugInfo) {
-            const vendor = this.gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL);
-            const renderer = this.gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
+            const vendor = gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL);
+            const renderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
             return { vendor, renderer, full: `${vendor} - ${renderer}` };
         }
         return {
             vendor: 'Unknown',
-            renderer: this.gl.getParameter(this.gl.RENDERER),
-            full: this.gl.getParameter(this.gl.RENDERER),
+            renderer: gl.getParameter(gl.RENDERER),
+            full: gl.getParameter(gl.RENDERER),
         };
     }
 
     resize() {
+        if (!this.gl) return;
         const scale = getGlobalRenderScale();
 
         if (this.resolutionMode === 'fixed' && this.targetResolution) {
@@ -936,6 +961,7 @@ export class WebGLRenderer {
     }
 
     addLayer(sourceCanvas, zIndex) {
+        if (!this._ensureContext()) return;
         const quad = new TexturedQuad(this.gl, sourceCanvas, zIndex);
         this.texturedQuads.push(quad);
         this.texturedQuads.sort((a, b) => a.zIndex - b.zIndex);
@@ -1001,6 +1027,7 @@ export class WebGLRenderer {
         if (typeof window !== 'undefined') {
             window.activeDrawCalls = 0;
         }
+        if (!this.gl) return;
         // Clear the canvas when stopping
         this.gl.clearColor(0.0, 0.0, 0.0, 0.0);
         this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
@@ -1011,6 +1038,12 @@ export class WebGLRenderer {
      * Should be called when renderer is being destroyed
      */
     cleanup() {
+        if (this._disposed) return;
+        this._disposed = true;
+        this._releaseResources();
+    }
+
+    _releaseResources() {
         console.log('[WebGLRenderer] Starting cleanup...');
 
         // Stop animation loop
@@ -1061,6 +1094,7 @@ export class WebGLRenderer {
         this.textureManager = null;
         this.bufferManager = null;
         this._disposePrograms();
+        this.gl = null;
 
         console.log('✅ [WebGLRenderer] Cleanup complete - GPU resources freed');
     }
@@ -1212,7 +1246,7 @@ export class WebGLRenderer {
      * @returns {ParticleSystem|null}
      */
     addCustomParticles(numParticles, themeConfig) {
-        if (!this.gl) return null;
+        if (!this._ensureContext()) return null;
         const system = new ParticleSystem(this.gl, numParticles, themeConfig);
         this.particleSystems.push(system);
         this.start();
@@ -1236,13 +1270,14 @@ export class WebGLRenderer {
         }
     }
 
-    loadTheme(themeName, themeData = null) {
+    loadTheme(themeName) {
         console.log('[WebGLRenderer] loadTheme called:', themeName);
 
         console.log('[WebGLRenderer] Clearing theme-owned renderer resources');
         this.clearThemeResources();
 
         if (themeName === 'wolfhour') {
+            if (!this._ensureContext()) return;
             // Background cosmic dust - very slow and subtle
             const cosmicDustBackConfig = {
                 behavior: 'ambient',

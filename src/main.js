@@ -602,10 +602,10 @@ class SerenityBlocks {
             // 1. Initialize canvas
             this.initializeCanvas();
 
-            // 2. Initialize WebGL renderer for backgrounds (must be done before Phaser)
+            // 2. Register the shared background surface before Phaser starts.
             updateStartupShellStatus('Initializing renderer');
             const backgroundCanvas = document.getElementById('background-canvas');
-            this.webglRenderer = new WebGLRenderer(backgroundCanvas);
+            this.webglRenderer = new WebGLRenderer(backgroundCanvas, { deferContext: true });
 
             // 3. Initialize Phaser game instance
             updateStartupShellStatus('Initializing game engine');
@@ -1400,6 +1400,8 @@ class SerenityBlocks {
             // Post-boot callback for scene initialization
             callbacks: {
                 postBoot: (game) => {
+                    // Report the board GPU even when the theme needs no shared WebGL layers.
+                    this.webglRenderer?.reportActiveRenderer?.(game.renderer?.gl);
                     // Online has its own canvas. Keep BackgroundScene updating on the hidden main game.
                     installPhaserRuntime(game, () => this.gameModeManager?.getCurrentMode()?.isActive
                         && this.gameModeManager.getCurrentModeId() === GAME_MODES.ONLINE_MULTIPLAYER);
