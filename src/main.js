@@ -45,8 +45,9 @@ import {
     triggerBackgroundPulse,
     showComboPopup,
     drawNextPieces,
+    disposeNextPiecePreviews,
 } from './rendering/draw.js';
-import { updateNextQueue } from './ui/next-queue-ui.js';
+import { disposeNextQueues, updateNextQueue } from './ui/next-queue-ui.js';
 import { WebGLRenderer } from './rendering/renderer.js';
 import { createBoardScene } from './rendering/phaser/board-scene.js';
 import { createPhaserGame } from './rendering/phaser/game-boot.js';
@@ -4652,6 +4653,14 @@ class SerenityBlocks {
 
         // Start the animation
         requestAnimationFrame(animate);
+    }
+
+    cleanupBoardPreviews() {
+        try {
+            disposeNextQueues();
+        } finally {
+            disposeNextPiecePreviews();
+        }
     }
 
     /**

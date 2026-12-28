@@ -61,10 +61,19 @@ function getComboColor(comboCount) {
 
 let nextPieceStyleManager = null;
 let nextPieceStyleRevision = 0;
-const nextCanvasDraws = new WeakMap();
+let nextCanvasDraws = new WeakMap();
 const watchedNextCanvases = new WeakSet();
 const fallbackNextStyles = new Map();
 const trimmedNextShapes = new Map();
+
+export function disposeNextPiecePreviews() {
+    // A surviving canvas keeps its one restore listener, but no previous draw or style owner.
+    nextCanvasDraws = new WeakMap();
+    fallbackNextStyles.clear();
+    const retired = nextPieceStyleManager;
+    nextPieceStyleManager = null;
+    retired?.destroy();
+}
 
 function getNextPieceStyleManager() {
     if (nextPieceStyleManager) {

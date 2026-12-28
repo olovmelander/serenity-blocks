@@ -113,11 +113,12 @@ function ensureListeners() {
 
     if (typeof window !== 'undefined') {
         window.addEventListener('settingsChanged', handleSettingsChanged);
-        window.addEventListener('beforeunload', cleanupListeners);
+        window.addEventListener('beforeunload', disposeNextQueues);
     }
     const Observer = globalThis.ResizeObserver || globalThis.window?.ResizeObserver;
     if (Observer) {
-        resizeObserver = new Observer((entries) => {
+        const observer = new Observer((entries) => {
+            if (resizeObserver !== observer) return;
             const live = getLiveQueues();
             live.forEach((state) => {
                 if (entries.some((entry) => state.slots.some((slot) => slot.element === entry.target))) {
@@ -126,13 +127,22 @@ function ensureListeners() {
             });
             scheduleResize();
         });
+        resizeObserver = observer;
     }
 }
 
-function cleanupListeners() {
+function releaseSlots(state) {
+    state.slots.forEach((slot) => {
+        resizeObserver?.unobserve(slot.element);
+        slot.canvas.removeEventListener?.('contextrestored', slot.onRestore);
+        canvasSlots.delete(slot.canvas);
+    });
+}
+
+export function disposeNextQueues() {
     if (typeof window !== 'undefined') {
         window.removeEventListener('settingsChanged', handleSettingsChanged);
-        window.removeEventListener('beforeunload', cleanupListeners);
+        window.removeEventListener('beforeunload', disposeNextQueues);
     }
     if (pendingStyleInit !== null) clearTimeout(pendingStyleInit);
     if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
@@ -140,9 +150,8 @@ function cleanupListeners() {
     resizeFrame = null;
     resizeObserver?.disconnect();
     resizeObserver = null;
+    queueStates.forEach(releaseSlots);
     queueStates.clear();
-    styleManager?.destroy();
-    styleManager = null;
     if (unsubscribeThemeChanged) {
         unsubscribeThemeChanged();
         unsubscribeThemeChanged = null;
@@ -150,6 +159,9 @@ function cleanupListeners() {
     unsubscribeViewportChanged?.();
     unsubscribeViewportChanged = null;
     listenersRegistered = false;
+    const retired = styleManager;
+    styleManager = null;
+    retired?.destroy();
 }
 
 function handleSettingsChanged(event) {
@@ -238,7 +250,7 @@ function getLiveQueues() {
         if (document.getElementById(id) === state.container) {
             live.push(state);
         } else {
-            state.slots.forEach((slot) => resizeObserver?.unobserve(slot.element));
+            releaseSlots(state);
             queueStates.delete(id);
         }
     });
@@ -312,7 +324,7 @@ export function updateNextQueue(nextPieces, containerId = 'next-queue-container'
     let state = queueStates.get(containerId);
     if (!state || state.slots.length !== count || state.slots.some((slot) => slot.element.parentNode !== queueContainer
         || slot.canvas.parentNode !== slot.element)) {
-        state?.slots.forEach((slot) => resizeObserver?.unobserve(slot.element));
+        if (state) releaseSlots(state);
         queueContainer.innerHTML = '';
         queueContainer.classList.remove('next-queue-container');
         queueContainer.classList.add('player-next-pieces', 'single-player-next');
@@ -330,11 +342,12 @@ export function updateNextQueue(nextPieces, containerId = 'next-queue-container'
             const slot = { element, canvas, lastDraw: null };
             state.slots.push(slot);
             canvasSlots.set(canvas, slot);
-            canvas.addEventListener('contextrestored', () => {
+            slot.onRestore = () => {
                 if (queueStates.get(containerId) !== state) return;
                 slot.lastDraw = null;
                 renderQueues([state]);
-            });
+            };
+            canvas.addEventListener('contextrestored', slot.onRestore);
         }
         queueContainer.appendChild(fragment);
         queueStates.set(containerId, state);
