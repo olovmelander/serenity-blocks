@@ -339,3 +339,41 @@ CPUS=0,1 ROUNDS=8 bash "$d/crossover.sh" paired
 CPUS=0,1 ROUNDS=8 REVERSE=1 bash "$d/crossover.sh" reverse
 CPUS=0,1,2,3 WORKERS=4 bash "$d/full.sh" all2
 ```
+
+## 16:47 CET · isolated browser comparison
+
+After fcc2b5d, reversed the previous order to old/new/new/old. Same
+software renderer, CPU 0–1, clean mock link, seed 517564 incremented
+per game, three pages, eight games per launch. No other heavy test
+jobs. In this block the median rose 113.4 → 121.9 ms but p95 fell
+230.8 → 202.1 ms. Across the two blocks all 288 remote grids and
+canvas draws matched, zero samples over 500 ms. Five late pings were
+correctly rejected by round ID (one before, four after). No page,
+send or decoder errors.
+
+| Drop to remote canvas call, ms | Before | After |
+| --- | ---: | ---: |
+| Median across 144 observations per version | 106.7 | 116.2 |
+| p95 | 211.2 | 243.2 |
+| p99 | 306.3 | 371.2 |
+| Maximum | 344.4 | 413.8 |
+| Range of four launch medians | 99.6–129.5 | 110.2–135.8 |
+
+**Possible latency regression.** Median +9.5 ms (+8.9%), p95 +32 ms
+(+15.2%). Both block medians were slower, the launch ranges overlap
+and p95 changed direction. Each input has two correlated viewers.
+These runs cannot establish the cause or predict native performance.
+Across the 108 displays per version that required a host snapshot,
+the mean rose 117.0 → 123.3 ms. About 4.1 ms of that difference came
+before the host built the snapshot and 0.4 ms between build and
+receipt. The other 36 peer-to-host samples went directly through the
+host simulation. Their mean rose 141.1 → 149.9 ms.
+
+```bash
+python3 "$d/ab-stat.py" paired2,paired3,reverse1,reverse4 paired1,paired4,reverse2,reverse3
+python3 "$d/display-stages.py" "$d/qa/game-headless/browser"
+```
+
+Next isolate lock, host build, delivery and display times with a sweep
+of input offsets. Check the second uncached run in all2, review Git
+and verify the recovery files. Last code b722676, test 8c08b5d.
