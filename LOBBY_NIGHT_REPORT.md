@@ -202,8 +202,9 @@ key timing results overlap. For all deltas see pairedstrict63.log.
 - **Stress.** 512 input cycles, simulated pad and keyboard stalls, 20,000
   Stillfall HUD cycles. 100,000 save steps with 300,470 edits and 60,125
   injected storage faults across two to 20 owners. No failed save checks.
-  The earlier 576 production timing replays matched across 30, 60, 144,
-  240, 400 Hz and bursts. Eight seeds, four levels, 1,200 simulated
+  The final 576 production timing replays matched the earlier sweep,
+  including tape and run hashes, across 30, 60, 144, 240, 400 Hz and
+  bursts. Eight seeds, four levels, 1,200 simulated
   seconds each. Reference locks 181,131 solo, 87,995 four-player local,
   182,520 Infinity. This measures simulation parity, independent of FPS.
 - **Automated coverage.** The full Vitest suite exercises core rules,
@@ -228,13 +229,20 @@ key timing results overlap. For all deltas see pairedstrict63.log.
 
 ## Regression status
 
-The three-worker production-source suite passed 33,358 tests, with
-three existing skips and one Ice Temple timeout. The follow-up fixes
-that check. The repeat under concurrent stress hit a separate 250 ms
-Rainbark canopy guard at 262.25 ms. All 33 Rainbark cases passed in
-three isolated runs with the same threshold. Recorded test times were
-104, 157 and 126 ms for the affected case. See the [last journal
-entry](LOBBY_NIGHT.md) for the final count. The three pre-existing
+The final four-worker run finished at 08:54:57 CET in 1,177.13 s.
+**33,358 passed, one failed, three skipped** in 1,727 files. All 3,111
+multiplayer cases in 196 files and all 689 cases in the 38 changed files
+passed. The pushed baseline passed 33,145 with the same skips in 1,715
+files. All previous files remain, with 214 more cases in total.
+
+The three-worker run had timed out on Ice Temple. After `7a73b2a` that
+test took 424 ms in the full rerun. Under concurrent stress the Rainbark
+canopy guard took 262.25 ms against its 250 ms limit. The suite exited
+with status 1. All 33 Rainbark cases passed in three isolated runs with
+the same threshold. Recorded test times were 104, 157 and 126 ms for the
+affected case. A separate joint rerun passed all 35 cases, with Rainbark
+at 87 ms and Ice Temple at 246 ms. See the [journal](LOBBY_NIGHT.md)
+for the commands and repeated measurements. The three pre-existing
 skips cover two Three r186 fallback checks and the Crystal Cave
 Minimal composite. No tests were removed or newly skipped.
 

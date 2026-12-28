@@ -1603,3 +1603,37 @@ timeout, production asset or build setting changed.
 - Next finish the running full suite, final High lobby trial and clock
   sweep. Compare all results with the pushed build and report any
   failures. Keep further commits limited to the two audit documents.
+
+**08:56, 28 December.** Final checks after journal 21eaf52 and report
+572d173. Production source e41901b, last test change 7a73b2a. Only
+the two audit documents changed since that test commit. Candidate
+checksums matched. No incomplete code or failed Git checkpoints.
+
+- complete65 finished 08:54:57 after 1177.13 s. Exit 1, 33358 passed,
+  three skipped and one failure across 1727 files. The unchanged
+  Rainbark canopy guard measured 262.25 ms against 250. Ice Temple
+  now 424 ms. All prior files retained, 214 more cases and the same
+  skips. All 3111 multiplayer cases in 196 files, all 689 in changed
+  files and all 99 in new files passed. These sets overlap.
+- CPUS=0,1,2,3 PROBE=timeline CASES=pair1 bash "$d/lobbycompare.sh"
+  finalTheme verified64. Two independent processes with Forest High,
+  1280×720 DPR 1, match seed 517564 and bad Wi-Fi seed 35122 while
+  the full suite and replays ran. 32/32 inputs, resync 474 ms, no
+  false departure. Median usable list 29.42 s, longest frame gap
+  21.40 s and queue wait 29.27 s. Only four sampled frames at the
+  median. Severe software-renderer stalls remain a priority.
+- QA_CPU=4 nice -n 5 taskset -c 4 bash "$d/verify-games.sh" candidate
+  games64. All 512 input cycles, 20000 Stillfall HUD cycles and
+  100000 save steps with 300470 edits and 60125 faults passed.
+  nice -n 5 taskset -c 4 bash "$d/clock-sweep.sh" candidate clock-games64
+  moved to CPU 2 after case nine. All 576 simulation replays matched
+  replay25 including tape and run hashes. 451646 reference locks.
+- Ran `taskset -c 2 node_modules/.bin/vitest run --maxWorkers=1 --no-cache --reporter=verbose tests/unit/{ice-temple-architecture-session,rainbark-bake}.test.js`
+  once and ten more times. 35/35 passed in every run, Rainbark
+  69–89 ms and Ice Temple 206–286 ms. No threshold or skip changes.
+- Verified remote task 2980240 and main 07adf67. Bundle rehearsal
+  restored all 101 local commits through 572d173 in a separate bare
+  repository with an identical binary diff. See FINAL-GIT.txt in the
+  recovery kit for the closing commit. Keep these changes local.
+  Next validate native GPU stalls, transient boards and live Steam
+  with two machines. Store release still needs AppID and privacy contact.
