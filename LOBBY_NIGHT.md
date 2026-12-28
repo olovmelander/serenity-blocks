@@ -368,3 +368,43 @@ changes outside this audit.
   Scoped lint without inline configuration went from 17 errors to 6.
   Last verified code 14f6f25. Next check delayed test-client actions, trace
   compositor backlog and run the wider rule and protocol matrix on r17.
+
+## 01:44 CET · active-render stalls and test controls
+
+- P2 afc31b4. The local browser controls could ready or start a replacement
+  game, report an unjoined seat or keep a 90-second timer after success.
+  Nine red cases, 13 new cases total in local-mp-harness. Check identity
+  again after awaits, share bounded lobby lookup, stop polling on host or
+  session changes. Dev console only. Strict scoped lint 8 → 0 errors.
+  229/229 via `vitest run --maxWorkers=1 --no-cache tests/unit/{local-mp-harness,online-lobby*,*lobby*,mp-*,online-session-late*,online-match*,*harness*,ffa-join*,*soak*}.test.js`.
+- `bash "$d/coverage-matrix.sh" r17 B17 4` on 14f6f25. 86 simulated
+  matches including 50 rematches, all 410 outcomes agreed (382 players
+  and 28 watcher views). 615/615 resyncs completed, no failed sends,
+  decode errors or lingering timers. Includes all 996 final board views
+  checked on the standard sweep. Of 125,104 ms frozen input time in the
+  sweep, 40% went to the upstream link and 44% to delivery after send.
+- CPUS=0,1,2,3 PROBE=timeline with stall-sweep.sh first1 direct1 pair1
+  screen1. r901 passed two of four, r16 (bc618ac) one of four. All five
+  failed the timeout check, including four runs reaching the end with both
+  seats. Forest High, two Chromium processes, mock Wi-Fi as above. Inspected
+  host and peer screenshots. Full theme, boards, previews and effects visible.
+  In refr901_pair1 a peer's compositor commit took 8,646 ms (8 ms CPU).
+  The monitor declared host loss 8 ms before the queued heartbeats arrived.
+  A second pause lasted 8,502 ms. The screen run elected 1 ms early.
+- P0 617ca84. Replayed 8,650 ms and 18,000 ms blocks after several seconds
+  of timers running with no frames. Three red cases including premature
+  election and a duel loss before reading pings. In session-time.js use
+  the prior pulse's stalled render clock to allow queued messages through.
+  In ffa/presence.js check each seat for renewed contact on repeated
+  stalls. Keep ordinary elections and timeouts with timely monitoring.
+  Six new tests. Typecheck and strict scoped ESLint clean, 476/476 with
+  `vitest run --maxWorkers=1 --no-cache tests/unit/{online-session*,ffa-countdown*,*host-migration*,*peer-liveness*,ffa-session*,*round-delivery*,*unified*loop*,*heartbeat*,*presence*}.test.js`.
+  `bash "$d/cross-verify.sh" r19 X19 4` passed 17 attack offsets, 20
+  partitions, 84 migrations and 17 archived regressions. In 48 mixed-version
+  matches against 2980240, both host directions and protocols, 32 rematches,
+  192/192 agreed results, 312/312 completed resyncs and zero leftover timers.
+- Last verified code 617ca84. Running two controlled browser experiments.
+  Compare one vs two queued theme frames before changing GPU policy.
+  Reproduce delayed traffic during a real Chromium thread stall with two
+  player pages, then check the candidate in full graphics. Next explore
+  the high-latency input stalls and profile the simulation and controls.
