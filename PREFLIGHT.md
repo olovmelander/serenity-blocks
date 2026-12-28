@@ -183,3 +183,58 @@ codec with byte comparisons, and exercise UI and scene lifecycles.
 
 Next verify that fresh delta boards can be adopted without sharing
 mutable state. Finish endurance seeds and recheck all integrated paths.
+
+## Recovery, local play and Steam · 20:24 CET
+
+- P2 7e8f6a55. steam-networking.js now uses a shared admission path
+  for both packet formats. snapshot-contract.js adopts a delta's new
+  board and locked pieces only for one-time consumption. Cached boards
+  and active shapes stay isolated. Tests for both protocols failed before.
+  846 tests, lint and typecheck passed. In qa-tools, repeat taskset -c 2
+  node --expose-gc --single-threaded codec.mjs split candidate receive 19
+  twice in each order (split = ec8394dc). 541 frames, identical bytes and
+  results. tally.mjs counted 583/3,290 delta boards with 9,724 cells that
+  no longer needed a second copy. Across 76 pairs CPU/541 frames 15.995
+  → 15.166 ms (−0.829, −5.18%, 47/76 faster), median packet 0.01892 →
+  0.01726, p95 0.05180 → 0.04753, p99 0.09383 → 0.09161, max 8.509 →
+  8.511 ms. Variable, first 38 pairs alone were roughly flat in CPU.
+- bash "$d/qa-tools/cross-verify.sh" adopt AD1 0 against the published
+  baseline. 17 recovery checks, all 20 partitions, 84 election variants,
+  17 other regressions, 48 mixed-build games with 32 rematches. 192/192
+  final views matched. Simulated networking, including both host versions.
+- QA_CPU=1 bash "$d/series.sh" first dupes 271226 122709 281230 35122
+  281231 84003 281232 192331 (one command). Four additional simulated
+  hours on 7f6e072d, 96/96 views, no errors or timers. An instrumented
+  rerun on 7e8f6a55 used MINUTES=20 MATCHES=3 SEED=281229 LINK=1217
+  bash "$d/characterize.sh" classB adopt then python3 "$d/classify.py"
+  classB. All 24 agreed, no send, decode or cleanup failures. 3,040 late
+  inputs targeted a piece the host had already left. In 1,065 cases it
+  was already ahead when the command was sent. Median age 384 ms. Of
+  the rest of the rejections, 314 were sequence replays and 18 expired.
+  Keep these checks. A late move should never move the next piece.
+- P2 2c691ddb. LocalMultiplayerMode.js now skips a forced layout read
+  and refreshes once per board per frame. Two regressions failed before,
+  12 resizes × 4 seats went from 48 calls to 4, stale callback after
+  recreation went from 1 to 0. 274 tests and architecture check passed.
+- P2 0fe4904b. MultiPlayerState.checkWinCondition incorrectly gave timed
+  ties to player one or the last team. The main local mode already handled
+  draws. Two of four timed tests failed before. 1,379 passed. 243e4b4c
+  unified piece/clear totals and human/bot tilt. A synthetic inherited
+  count leaked into results before. 1,380 local, bot, team, Phaser and
+  mode tests passed. No source lint errors in the affected files.
+- P1 4c7a8584. A late Steam check announced a disconnect after a fresh
+  connected status and left timeouts pending. Three regressions failed
+  before. Timers now retired on completion or cancellation. 925 passed.
+- P0 d3bdd218 and adaa01ff. In the low-level SteamService queue a
+  previous session's raw delete erased a newer file at startup. Keep
+  unowned operations out of replay and preserve the first legacy archive.
+  A same-session retry could also erase or resurrect a superseded file.
+  A newer operation retires the retry for that file only, including
+  pending IPC results. Four new tests failed before. Added coverage for
+  waiting behind an unrelated upload. 926 then 1,000 tests passed with
+  node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*steam*,*offline*,*record-pub*,*connection*,*lobby*,*achievement*,*leaderboard*,*high-score*,*save-game*}.test.js
+  Tests used the real preload and handler code with simulated storage.
+  No live data. The normal synchronizer already owns a separate ledger.
+
+Next verify Steam startup and shutdown ownership, then retest remaining
+performance and quality issues. No failed Git checkpoints.
