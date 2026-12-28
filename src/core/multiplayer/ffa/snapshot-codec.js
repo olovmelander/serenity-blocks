@@ -16,6 +16,7 @@
 
 import { awaitingReports, reportedPlacement } from './attack-request.js';
 import { captureInterruptedClear } from './interrupted-clear.js';
+import { sessionTimeMs } from '../../network/session-time.js';
 import { captureBlindSnapshot } from '../../blind.js';
 
 /** @param {HotPotatoStateSnapshot|null} state */
@@ -152,6 +153,12 @@ export function calculateStateDigest(players) {
     return (hash >>> 0).toString(16); // Unsigned hex string
 }
 
+/** @param {any} last @param {any} piece */
+function samePose(last, piece) {
+    return last.currentPieceX === piece?.x && last.currentPieceY === piece?.y
+        && last.currentPieceType === piece?.type && last.rotation === piece?.rotation;
+}
+
 /**
  * Copy scalars from the outgoing frame. Pieces rotate in place and the pool
  * can reuse a piece on the very next lock. Keep one record per seat.
@@ -165,6 +172,17 @@ export function rememberBroadcastState(game, state) {
             last = {};
             game.lastBroadcastState.set(player.steamId, last);
         }
+        // Repeat a new pose and its input acknowledgement twice at the normal
+        // rate. A lost delta must not cost an extra slot on the next send.
+        last.repeats = samePose(last, player.currentPiece) && last.lastInputSeq === player.lastInputSeq
+            && last.piecesPlaced === player.piecesPlaced && last.attackSeq === state.attackSeq
+            && last.isAlive === player.isAlive && last.garbagePending === player.garbagePending
+            && last.awaitingSpawn === player.awaitingSpawn && last.score === player.score && last.lines === player.lines
+            ? last.repeats + 1 : 0;
+        last.lastInputSeq = player.lastInputSeq;
+        last.attackSeq = state.attackSeq;
+        last.dropInterval = player.dropInterval;
+        last.blind = Boolean(player.blind?.cells?.length || player.blind?.pieceTicks);
         last.score = player.score;
         last.lines = player.lines;
         last.level = player.level;
@@ -191,6 +209,17 @@ export function rememberBroadcastState(game, state) {
 export function hasSignificantStateChanges(game) {
     if (!game.isHost) return false;
 
+    // The gravity timer advances even when every visible cell is still.
+    // Allow one quiet slot to pass, with half a slot of scheduling jitter.
+    // Never postpone a reliable baseline or slow the fixed-tick input clock.
+    const now = sessionTimeMs();
+    const slotMs = 1000 / game.STATE_SYNC_RATE;
+    let clockChanged = false;
+    let quiet = game._peerLocalSimEnabled && !game._fixedTickEnabled && !game.pendingResyncs?.length
+        && Boolean(game.network?.lastKeyframeSnapshot)
+        && now - game.network.lastFullSnapshotAt < game.network.fullSnapshotIntervalMs
+        && now - game._lastStateBroadcastTime < 1.5 * slotMs;
+
     for (const [steamId, player] of game.players) {
         // P0-5 (review §2.7): a line clear / cascade is an async multi-frame ANIMATION.
         // Throughout it currentPiece is null and score/lines/dropCounter are frozen, so the
@@ -216,23 +245,24 @@ export function hasSignificantStateChanges(game) {
             lastState.score !== currentState.score
             || lastState.lines !== currentState.lines
             || lastState.level !== currentState.level
-            || lastState.currentPieceY !== currentState.currentPiece?.y
-            || lastState.currentPieceX !== currentState.currentPiece?.x
-            || lastState.currentPieceType !== currentState.currentPiece?.type
-            || lastState.rotation !== currentState.currentPiece?.rotation
+            || !samePose(lastState, currentState.currentPiece)
+            || lastState.lastInputSeq !== player.lastInputSeq
+            || lastState.dropInterval !== currentState.dropInterval
             || lastState.piecesPlaced !== currentState.piecesPlaced
             || lastState.awaitingSpawn !== (player.awaitingSpawn === true)
-            || lastState.dropCounter !== currentState.dropCounter
             || lastState.garbagePending !== player.garbageQueue.getTotalLines()
             || player.frags !== lastState.frags
             || player.isAlive !== lastState.isAlive
             || lastState.hotPotatoGeneration !== (game.hotPotatoState?.generation || 0)
         );
 
-        if (hasChanges) {
-            return true;
-        }
+        if (hasChanges) return true;
+        if (lastState.dropCounter !== currentState.dropCounter) clockChanged = true;
+        if (lastState.repeats < 2 || lastState.attackSeq !== (game._attackSeq || 0)
+            || player.garbageQueue.entries?.length || player.awaitingSpawn || lastState.blind
+            || currentState.isGrounded || (player.isAlive && !currentState.currentPiece)) quiet = false;
+        if (!quiet && clockChanged) return true;
     }
 
-    return false; // No changes detected
+    return false;
 }
