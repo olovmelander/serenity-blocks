@@ -66,3 +66,43 @@ Next compare the repeat runs with and without Wi-Fi impairment and
 check eight-player CPU costs. The first 8+8 clean rounds matched all
 72 remote canvas observations. The worst peer input to host snapshot
 went from 668.8 to 66.1 ms. These are small, software-rendered samples.
+
+## 09:48 CET · Clock and input ownership
+
+Previous log c302d92. Last verified fix 090d026. Local only, branch clean
+after each commit. Repeat commands below. Counts overlap across checks.
+
+- **P1, 56fb7f8.** An animation timestamp before promotion counted
+  64 ms instead of 16 ms. The online loop now initializes the last
+  simulation step at the clock transition. 79 tests passed.
+- **P1, 339beb0.** At seed 1630 a double left the actor stuck on
+  placement 5 for over two seconds with no next piece. Online physics
+  waits now race a timer just past the animation deadline against the
+  browser frame and cancel the loser. Host and peer, legacy and V2,
+  all four red cases reached placement 6 with one attack even on thaw.
+  146 related tests passed. Eight additional mock-network combinations
+  with incoming garbage passed. Three inherited physics lint errors remain.
+- **P0, 090d026.** Isolate H0 until P1 takes over. A P2 move acknowledged
+  only by P1 left P2 unable to move for at least 21.2 seconds when H0
+  returned. The inverse happened when P1 missed H0's last snapshot before
+  a permanent crash. Both waited for commands the peer had discarded.
+  The input batcher retains a round-local ring capped at 4096 commands,
+  restores it on authority change and drops it on producer reset. An
+  optional appliedSequence hint on PREPARE avoids uploading a known
+  prefix. READY and authoritative validation are unchanged. A returning
+  fixed-clock host resumes the original command stream. Variable-clock
+  predictions during that split yield to the fixed host's exact state.
+  Four failing loopback cases now accept further input and agree with
+  their host by the 1.6 s check. 380 passed in 20 files, touched-file
+  ESLint zero errors and 12 existing line-length warnings on the game class.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{online-loop-stall,unified-loop-*,online-session-{succession,host-loss,spectator-migration}}.test.js
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{physics-callback-schedule,cascade-resolver-differential,ffa-cascade-hold,online-session-attack-parity,online-session-placement,online-session-final-boards,match-compatibility}.test.js
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{ffa-input-batching,ffa-round-fence-and-reconcile,ffa-p2p-game-state-input-hooks,ffa-migration-epoch,ffa-resync-*,ffa-round-restart-reset,steam-networking-host-migration-transport,online-session-{input-handoff,host-loss,round-recovery,succession,round-delivery,spectator-migration}}.test.js
+```
+
+Next retire outstanding line clears after a confirmed departure, host
+demotion or repaired round start. Repeat the browser runs with warmed
+dependencies. Vite reloaded preB, wireB and preC during startup, so those
+runs cannot establish latency or match correctness.
