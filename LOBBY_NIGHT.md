@@ -837,3 +837,48 @@ changes outside this audit.
   pixel-identical before/after, first/last, compared with compare.cjs.
   Last verified code d477c5a. Next shifted-clock rematches and profile
   the primary renderer during online play. No live Steam or native GPU.
+
+**04:49, 28 December.** Previous log f3b10c7. Last verified code 6d08f7f.
+
+- P2 822722d. Online had a hidden primary Phaser canvas still clearing
+  WebGL and drawing its scenes at each presentation. main.js supplies
+  the active Online predicate to frame-rate-policy.js. Use Phaser's
+  original headless update for just that canvas. Keep the primary scene
+  clock, the Three background and the dedicated online game. One red
+  phaser-core-presentation test, then 612 tests, scoped lint comparison,
+  typecheck and boundaries passed.
+- Real High Wolfhour 960×540, software rendering, CPUs 0–3. From each
+  snapshot run CPUS=0,1,2,3 PORT=5194 CACHEID=watch EXIT=1 PRIOR=1
+  MEASURE=32 W=960 H=540 THEME=wolfhour COLD=1 SHOT=1 bash "$d/shared.sh"
+  NAME "$d/driver.cjs". Candidate, parent, parent, candidate. Across
+  two 32-frame samples per side after four warm frames, hidden GL clears
+  and scene draws both 64 → 0, background steps 64 → 64. Time for 32
+  frames 4931/6028 → 5847/5463 ms, too noisy for an FPS claim. Inspected
+  screenshots. Four runs entered from single player, returned to 20/20
+  menu draws, resumed actual board draws and locked four cells with a
+  hard drop on either side. No page or GL errors.
+- bash "$d/cross-verify.sh" r38 X38 4 passed 17 attacks, 20 partitions,
+  84 migrations, 17 archived regressions and 48 mixed-version matches
+  against 2980240, both host directions. 32 rematches, 192/192 views.
+  CPUS=0,1,2,3 CLOCK_STATS=1 CLOCK_JUMP_MS=3600000 TRANSFER=1 bash
+  "$d/station-block.sh" r37 shift37 24 'netImpair=badwifi&netSeed=35122'.
+  Three local pages, 800×480 with heavy theme suspended to isolate the
+  network. 23 rematches, 50/50 grid and paint checks, median observation
+  0.79 s, max 1.73 s including polling. 2305 sends, 255 drops, 30
+  duplicates, 147 reordered, 88 reliable retries. Zero errors, browser
+  PSS 1450 → 1349 MiB, peak 1530.
+- P1 6d08f7f. Full-theme simultaneous start trialE_1_r38_pair1 saw
+  9251 ms blocked, a brief resumption, then 11070 ms blocked. Election
+  started 19 ms before queued heartbeats arrived. The first draw can
+  erase evidence of the preceding stall before overdue checks. Keep
+  per-seat catch-up eligibility across an interrupted recovery, only
+  for peers heard from since the last wake. Ordinary deadlines unchanged.
+  session-time.js and online-session-departures.test.js. Both 11070
+  and 18000 ms cases failed before, 484 related tests passed after,
+  including a silent host. Scoped ESLint clean. CPUS=4 RESUME_MS=1250
+  SPECS=11070-80 bash "$d/test-double.sh" wake39 r38 preview39. Both
+  browser trials passed through a spectator rematch. With real timers
+  this forced delay did not reliably reproduce the ordering.
+- In progress, broader M39 network sweep and trialE independent pairs.
+  Next validate deferring Phaser texture format discovery on demand
+  across startup, real renderers, context recovery and all board modes.
