@@ -819,3 +819,91 @@ Worst per-page queue median 10,935 → 9,948.5 ms. 64/64 immediate input
 checks per build. Small sample, some one-worker unit tests on a different
 CPU during this run. Next isolate context timing on identical source and
 recheck release readiness. No failed Git checkpoints.
+
+## Production checks and integrated network results · 22:40 CET
+
+- Previous log a1ebf9b. M4 completed against the same network sources
+  as X4. From qa-tools run bash coverage-matrix.sh candidate M4 3,
+  node frame-check.cjs M4 and node cancellations.cjs M4. Same results as
+  netA including the prediction warnings, 554 internal differences and
+  996 matching deciding boards. Across 4,119 aligned samples the only
+  differences were the same 21 predictions, 14 defeated states and four
+  counters matching newer host data. All 410 views agreed on results
+  across 86 matches. 28 spectator views, 50 rematches, 578/578 repairs,
+  238,129 applied inputs and 2,873 routed attacks. Simulated 54,249 drops,
+  17,370 duplicates and 52,224 reorderings. No failed sends or decodes,
+  illegal inputs or exhausted transfers. 19 timers drained to zero.
+  Nothing unaccounted for in the cancellation check, 42 rounds and
+  186 views. This runs the actual protocol over simulated links.
+- Isolated startup test on ed2dbe9. CPUS=0,1,2,3 PROBE=timeline and
+  qa-tools/preheat.sh <arm> high then stall-sweep.sh <arm> <tag> first1.
+  pK forces the original eager background context in the constructor.
+  pL uses the shipping deferred path. Order pL stageA, pK earlyA,
+  pK earlyB, pL stageB. python3 elapsed.py earlyA,earlyB stageA,stageB.
+  Two independent Chromium clients per trial, High Forest on both,
+  seed 517564 with netImpair=badwifi and netSeed=35122. Four client
+  observations and two hosts per arm, no competing tests. All 64/64
+  immediate inputs per arm passed. No unhandled errors.
+- Median menu ready 5,166 → 3,135.5 ms (−2,030.5 ms, −39.3%).
+  Choice to list 13,597.5 → 14,840 ms (+1,242.5 ms, +9.1%).
+  Median of per-client worst queue delays 13,346.5 → 11,102 ms
+  (−16.8%), longest frame gaps 8,733 → 8,383 ms (−4.0%).
+  Host menu to playing 40,322 → 41,200 ms (+2.2%), individual pairs
+  40,776 / 39,868 vs 33,810 / 48,590. Approximate host boot through
+  play 54,187 → 52,691.5 ms (−2.8%) includes launching a second
+  browser and serial lobby navigation. Keep the earlier menu with
+  fa36fa2 protecting the first world switch. The remaining timings
+  are noisy. Lobby stalls still need real-device attribution.
+- 66297e8 tightens architecture ceilings for main (5,097 → 5,077),
+  Odyssey (4,133 → 4,054), Local (2,184 → 2,151), core randomness
+  and clock uses (141 → 138) and DOM globals (292 → 289).
+  e6bcddf records the stricter ESLint ceiling after fixing 205 of
+  261 errors (78.5%). npm run lint:ci now reports 56 errors,
+  2,773 warnings (was 2,782), zero fatal. No new suppressions.
+- Build at 66297e8 with unchanged production sources through e6bcddf.
+  CPUS=0,1,2,3 bash "$d/qa-tools/build-check.sh" runs npm run build
+  and verifies the Pages artifact including the tracked standalone
+  review page at playtests/opponent-movement.html. Vite 7.3.8, 1 min,
+  boot closure 3 chunks / 12 KB, main 4 / 1,402 KB. Existing large
+  chunk and mixed import warnings remain. IP, Pages and release gates,
+  npm ls --all and node scripts/native-bench.mjs --plan passed. Both
+  npm audit and npm audit --omit=dev found zero advisories. TypeScript
+  pragma count 252 at ceiling. npm run perf:budgets:gate passed against
+  the historical reference, using Git-verified HEAD files in a scratch
+  tree for the sparse checkout. Skipped both absent GPU memory metrics.
+  This checks the recorded baseline only.
+- Linux Electron 44.9.3 x64. Excluded the Pages-only review HTML for
+  packaging, restored after. ELECTRON_ZIPS=/workspace/scratch/desktop33
+  bash "$d/handoff/package-linux.sh" /dev/shm/sbflight28/desktop1.
+  Checked pinned archive digest, local unsigned unpacked build with
+  Steam disabled, 1,254 files passed afterPack checks. npm run steam:qa
+  -- verify-native resolved 44 client and 11 relay symbols, addon loaded.
+  bash "$d/handoff/desktop.sh" /dev/shm/sbflight28/desktop1/package/linux-unpacked/serenity-blocks "$d/desk1"
+  ran on Xvfb with a fresh profile. At 1,279×799 moved left, rotated,
+  hard dropped and verified four cells, paused, closed. 154 s including
+  intro and capture. No page or console errors. Inspected both images.
+- bash "$d/smoke.sh" modesFinal modes on the built site at
+  /serenity-blocks/, Chromium 156, High, 800×480 with intro skipped.
+  Single → Infinity → Serenity → local versus → Single passed in
+  125.2 s, final board eight cells in two drops. Zero errors. Software
+  graphics times measure the test run only.
+- CHECK_CPUS=3 bash "$d/qa-tools/verify-source.sh" gates and repeat
+  with CHECK_CPUS=4 and tag recheck. Both 5/5, typecheck, import
+  boundaries (2,680 modules), architecture, theme lifecycle and lint
+  ratchet passed. The outer command runner reported 1 for an explicit
+  shell exit even when the traced script returned zero. Reproduced
+  with just echo followed by exit 0. Independently verified all ten
+  statuses were zero and both result files identical.
+- bash "$d/smoke.sh" phoneFinal tap. Chromium emulated touch DPR 2.
+  Tapped through warning and intro at 390×844, opened Single with
+  Forest at 844×390. No passive errors or page / response failures.
+  bash "$d/smoke.sh" rotateFinal cover. DPR 1 reduced motion. All
+  13 resize samples covered the viewport, including eight before
+  backing size caught up. No errors. Inspected all seven captures.
+- The rotating landscape image showed one more issue. The first
+  preview tile exceeded its bar. In the unchanged release stylesheet
+  QA_CHROMIUM=/usr/bin/chromium node "$d/touch/queue.cjs" reproduced
+  24/24 wrong initial sizes, including reduced motion. Up to 13.36 px
+  outside the bar on each edge. Next fix the shared 200 ms size
+  transitions in the solo layout, rerun browser and build checks,
+  then the complete suite. No failed Git checkpoints.
