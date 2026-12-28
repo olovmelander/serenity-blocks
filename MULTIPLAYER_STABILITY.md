@@ -313,3 +313,29 @@ For bc01895 configure a second tools copy using that control and run
 cross-verify.sh candidate GH 4. In progress, the uncached full suite
 in scratch/all. Next check its exit, run the isolated crossover, then
 review the final diff, verify the release checks and rebuild the bundle.
+
+## 16:33 CET · first full run and deciding-frame timings
+
+- Checkpoint 1d8efa1. The first uncached run passed 33,430 tests,
+  skipped three and failed one. The compatibility check hashes every
+  statement in garbage-insert.js, including the new history bookkeeping.
+  Its only differing field was the versus source digest. No changed rule
+  fixture, message format, continuation or handshake. The 96 mixed games
+  with two prior versions support retaining compatibility 19.
+- Verified test checkpoint 8c08b5d updates that single digest as directed
+  by match-compatibility.test.js. Same assertion and file list. Scratch
+  retest initially lacked electron/steam-integration.js. Linked it and
+  repeated with all inputs, then ran in the task tree. 149/149 passed
+  twice and the modified test linted clean. Code and build remain b722676.
+- Eight rounds per process in new/old/old/new order with other heavy
+  jobs stopped. All 144 remote samples agreed. Median / p95 / max in ms
+  were 103.2 / 203.3 / 344.4 before and 112.1 / 251.5 / 371.2 after.
+  No sample exceeded 500 ms. Repeat with the opposite order before
+  attributing this difference to code. Full rerun pending after timing.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{match-compatibility,golden-rule-fixtures,ffa-join-handshake,online-session-attack-parity,online-session-match-lifecycle,steam-networking-binary-snapshot,ffa-peer-board-agreement}.test.js
+CPUS=0,1 ROUNDS=8 bash "$d/crossover.sh" paired
+CPUS=0,1 ROUNDS=8 REVERSE=1 bash "$d/crossover.sh" reverse
+CPUS=0,1,2,3 WORKERS=4 bash "$d/full.sh" all2
+```
