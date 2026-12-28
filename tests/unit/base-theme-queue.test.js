@@ -54,6 +54,70 @@ describe('WebGPU theme submission', () => {
         finish[2]();
     });
 
+    it('drains a backed-up queue and restores overlap only once it catches up', async () => {
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const finish = [];
+        const theme = withQueue(() => new Promise((resolve) => { finish.push(resolve); }));
+        await expectFrames(theme, 2);
+        now = 250;
+        finish.shift()();
+        await Promise.resolve();
+        expect(theme.shouldRenderFrame()).toBe(false);
+        finish.shift()();
+        await Promise.resolve();
+
+        await expectFrames(theme, 1);
+        expect(theme.shouldRenderFrame()).toBe(false);
+        now += 81;
+        finish.shift()();
+        await Promise.resolve();
+        await expectFrames(theme, 1);
+        expect(theme.shouldRenderFrame()).toBe(false);
+        now += 80;
+        finish.shift()();
+        await Promise.resolve();
+        await expectFrames(theme, 2);
+        expect(theme.shouldRenderFrame()).toBe(false);
+        finish.forEach((resolve) => resolve());
+    });
+
+    it('shares slow completion evidence only with themes using the same queue', async () => {
+        const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+        const finish = [];
+        const fence = () => new Promise((resolve) => { finish.push(resolve); });
+        const first = withQueue(fence);
+        const next = withQueue(fence);
+        const replacement = next.renderer;
+        await expectFrames(first, 1);
+        time.mockReturnValue(9000);
+        finish.shift()();
+        await Promise.resolve();
+        next.renderer = first.renderer;
+        await expectFrames(next, 1);
+        expect(first.shouldRenderFrame()).toBe(false);
+        next.renderer = replacement;
+        await expectFrames(next, 2);
+        finish.forEach((resolve) => resolve());
+    });
+
+    it('does not restrict ordinary frames after a rejected completion or a shorter wait', async () => {
+        const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+        const finish = [];
+        const theme = withQueue(() => new Promise((resolve, reject) => { finish.push({ resolve, reject }); }));
+        await expectFrames(theme, 2);
+        time.mockReturnValue(249);
+        finish.shift().resolve();
+        await Promise.resolve();
+        await expectFrames(theme, 1);
+        time.mockReturnValue(2000);
+        finish.shift().reject(new Error('device retired'));
+        await Promise.resolve();
+        await expectFrames(theme, 1);
+        expect(theme.shouldRenderFrame()).toBe(false);
+        finish.forEach(({ resolve }) => resolve());
+    });
+
     it('keeps frame budgets with the device queue through a theme switch or device replacement', async () => {
         const fence = vi.fn(() => new Promise(() => {}));
         const first = withQueue(fence);

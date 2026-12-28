@@ -2,26 +2,36 @@
 
 // A hidden WebGPU canvas may keep accepting full frames even while the GPU
 // falls seconds behind. A later synchronous WebGL request (e.g. at lobby
-// entry) waits behind all that work. Keep one drawing and one queued.
+// entry) waits behind all that work. Normally keep one drawing and one
+// queued. At a quarter second of backlog let each frame finish before
+// adding more. Separate thresholds avoid toggling on a busy device.
 const pendingByQueue = new WeakMap();
 const MAX_PENDING_FRAMES = 2;
+const BACKLOG_MS = 250;
+const RECOVERED_MS = 80;
 
 /** @param {{onSubmittedWorkDone: () => Promise<void>}} queue */
 function observeQueue(queue) {
-    const state = { pending: 0, scheduled: false };
-    const complete = () => { state.pending -= 1; };
+    const state = { pending: 0, scheduled: false, limit: MAX_PENDING_FRAMES };
+    const release = () => { state.pending -= 1; };
     const afterDraw = () => {
         state.scheduled = false;
+        const submitted = performance.now();
         try {
-            queue.onSubmittedWorkDone().then(complete, complete);
+            queue.onSubmittedWorkDone().then(() => {
+                release();
+                const elapsed = performance.now() - submitted;
+                if (elapsed >= BACKLOG_MS) state.limit = 1;
+                else if (elapsed <= RECOVERED_MS) state.limit = MAX_PENDING_FRAMES;
+            }, release);
         } catch {
             // Device retirement can race the last draw.
-            complete();
+            release();
         }
     };
     return () => {
         if (state.scheduled) return true;
-        if (state.pending >= MAX_PENDING_FRAMES) return false;
+        if (state.pending >= state.limit) return false;
         state.scheduled = true;
         state.pending += 1;
         // The theme submits its passes synchronously after shouldRenderFrame.
