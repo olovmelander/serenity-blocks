@@ -1440,3 +1440,43 @@ All later commits local, task branch only.
   Retain these as risks distinct from victory agreement. The current
   run preserves the raw comparison failures. Next finish the strict
   paired input test and rematch renderer comparison, then final checks.
+
+**08:05, 28 December.** Previous log cb40c4b. Last verified game
+code 4379a97. The working tree was clean. Continue final checks with
+the game source frozen.
+
+- Strict production input comparison. 2980240 and bff9954, the same
+  local builds as the earlier key test. Use
+  W=640 H=360 Q=High SCALE=1 WARM=12 MEASURE=48 TO=190 CPUS=0,1,2,3,4
+  with bash "$d/qa/game-headless/repeat-strict.sh" timingstrict63
+  "$d/oldprod" "$PWD" then REVERSE=1 with tag reversestrict63.
+  Run compare.py in qa/game-headless/browser and matched.py in the kit
+  with both tags. Seed 20261227, 60 cap, background suspended in both,
+  400×800 board, four runs per arm in ABBA, BAAB order. Spread trusted events
+  across frames with ±59 ms seeded offsets. Require a lock or exact
+  move of the original piece. 648/648 per build on the first rendered
+  frame. Aggregate median/p95/p99/worst ms 9.0/15.5/20.8/31.4 →
+  8.6/15.5/20.2/37.3. Median browser task time 5068.28 → 4517.74 ms
+  (−550.54 ms, −10.86%). Ranges separate for this measure only.
+  Average FPS 59.940 → 59.961. No claim for active backgrounds.
+- CPUS=4 bash "$d/board-pairs.sh" 41 rematch63 control r63 r63 control
+  control r63 and python3 "$d/summary-cycles.py" rematch63 control r63.
+  Compare 2980240 with 4379a97, Chromium SwiftShader 400×800, one core.
+  120 rematches per build. Pooled setup median 21.95 → 2.75 ms (−87.5%),
+  p95 58.8 → 9.2 (−84.4%), p99 246.8 → 113.5, max 278.4 → 225.8,
+  over 50 ms 8 → 2. Median warm-up 0 → 93.4 ms, initial creation
+  210.9 → 174.2, combined 210.9 → 267.6. Work moves earlier. Each
+  run created 41 clean scenes. Phaser games 41 → 1 per run. All 12
+  screenshots byte-identical in RGBA, zero GL errors, 25 nodes and
+  four JS listeners after exit on both arms.
+- Portable cross-verify.sh candidate X63 4 passed 17 attack offsets,
+  20 partitions, 84 migrations, 17 archived regressions, 48 mixed
+  games with 2980240, 32 rematches, 192/192 result views. CPUS=4 bash
+  "$d/desktop-check.sh" r63 63 passed 3072 accelerated and 256 real-time
+  snapshots per encoding with zero losses. Electron 44.9.3 under Xvfb,
+  synthetic IPC. System D-Bus unavailable. No live Steam coverage.
+- Verified a relative bundle through cb40c4b in an isolated bare repo
+  with just the base tree, base commit and old changed blobs. All 95
+  local commits recovered. Binary diffs identical. Repeat at handoff.
+  Next collect 42 bad Wi-Fi rounds with clock jump and transfers, then
+  repeat the full suite, production build and extended verification.
