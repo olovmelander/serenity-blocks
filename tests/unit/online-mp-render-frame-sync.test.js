@@ -329,13 +329,56 @@ describe('online boards follow the active room and authority', () => {
         mode._stopSpectatorRenderLoop();
     });
 
+    it.each(['peer', 'spectator'])('keeps the %s preview with the sampled lock on roster and frame paints', (role) => {
+        vi.useFakeTimers();
+        const { flushRaf } = createMode();
+        const mode = stage();
+        const watch = mode.opponentWatchManager;
+        const spectator = role === 'spectator';
+        mode.ffaGameState.isSpectator = spectator;
+        if (spectator) mode._startSpectatorRenderLoop();
+        const before = {
+            steamId: 'B', lockSeq: 4, grid: [[1]], currentPiece: { type: 'I' }, nextPieces: ['T', 'O', 'Z'],
+        };
+        const after = {
+            steamId: 'B', lockSeq: 5, grid: [[2]], currentPiece: { type: 'T' }, nextPieces: ['O', 'Z', 'J'],
+        };
+        const draw = spectator ? flushRaf : () => {
+            mode._processRenderFrame({ players: [{ ...seat('B'), gameState: after }] });
+        };
+        const sample = ({ grid, currentPiece, nextPieces }) => ({ grid, currentPiece, nextPieces });
+        mode._handleStateUpdate({ snapshotSeq: 1, players: [before] });
+        vi.advanceTimersByTime(33);
+        mode._handleStateUpdate({ snapshotSeq: 2, players: [after] });
+        draw();
+        expect(watch.setPlayers.mock.calls[0][0][0]).toMatchObject(sample(before));
+        expect(watch.updateFromState.mock.calls.at(-1)[0][0]).toMatchObject(sample(before));
+        vi.advanceTimersByTime(100);
+        draw();
+        expect(watch.updateFromState.mock.calls.at(-1)[0][0]).toMatchObject(sample(after));
+    });
+
+    it('does not replace a buffered preview from the metadata path between draws', () => {
+        const mode = stage();
+        mode._handleStateUpdate({ players: [{ steamId: 'B', frags: 5, nextPieces: ['T'] }] });
+        const [metadata] = mode.opponentWatchManager.updateFromState.mock.calls[0];
+        expect(metadata[0].frags).toBe(5);
+        expect(metadata[0]).not.toHaveProperty('nextPieces');
+    });
+
     it('draws live opponent boards after promotion even with an older snapshot buffered', () => {
         const mode = stage();
-        mode._handleStateUpdate({ players: [{ steamId: 'B', currentPiece: { x: 1 }, grid: [[1]] }] });
+        mode._handleStateUpdate({
+            players: [{
+                steamId: 'B', currentPiece: { x: 1 }, grid: [[1]], nextPieces: ['L'],
+            }],
+        });
         mode.ffaGameState.isHost = true;
-        mode._processRenderFrame({ players: [seat('A'), seat('B', 5)] });
+        const live = seat('B', 5);
+        live.gameState.nextPieces = ['S'];
+        mode._processRenderFrame({ players: [seat('A'), live] });
         const [boards] = mode.opponentWatchManager.updateFromState.mock.calls.at(-1);
-        expect(boards[0]).toMatchObject({ currentPiece: { x: 5 }, grid: [[5]] });
+        expect(boards[0]).toMatchObject({ currentPiece: { x: 5 }, grid: [[5]], nextPieces: ['S'] });
     });
 
     it.each([

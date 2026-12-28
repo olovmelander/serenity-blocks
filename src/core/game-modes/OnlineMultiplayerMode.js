@@ -1597,14 +1597,13 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         // Update opponent boards
         if (this.opponentWatchManager) {
-            // Metadata only: _processRenderFrame draws the board and falling piece from
-            // one interpolated moment. A raw piece here snapped it every ~33ms; a raw
-            // grid, newer than the interpolated one, flicked each board between two
-            // states on every lock and could show a locked piece twice.
+            // Draw the grid, falling piece and previews from one sample.
+            // A raw snapshot here can show the next lock before the board
+            // catches up, even between two consecutive render frames.
             const opponents = normalizedPlayers
                 .filter((p) => p.id !== this.steamNetworking.steamId)
                 .map(({
-                    currentPiece, grid, blind, ...meta
+                    currentPiece, grid, blind, nextPieces, ...meta
                 }) => meta);
             this.opponentWatchManager.updateFromState(opponents, { garbage: false });
         }
@@ -1821,7 +1820,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 const gs = p.gameState || {};
 
                 // Assign to pre-allocated slot (no new object creation)
-                slot.id = slot.steamId = p.steamId;
+                slot.id = p.steamId;
+                slot.steamId = p.steamId;
                 slot.name = p.name;
                 slot.color = p.color;
                 slot.isAlive = p.isAlive;
@@ -1832,7 +1832,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 slot.garbagePending = p.garbageQueue?.getTotalLines?.() || 0;
                 slot.grid = gs.boardGrid || gs.grid;
                 slot.currentPiece = gs.currentPiece;
-                slot.nextPieces = gs.nextPieces;
+                slot.nextPieces = gs.nextPieces ?? p.nextPieces;
                 slot.blind = gs.blind;
 
                 // Apply interpolation if available
@@ -1843,6 +1843,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                     slot.currentPiece = interpolated.currentPiece;
                     slot.blind = interpolated.blind;
                     slot.grid = interpolated.grid || interpolated.gameState?.boardGrid || slot.grid;
+                    slot.nextPieces = interpolated.nextPieces ?? slot.nextPieces;
                 }
 
                 opponentIdx++;
@@ -1893,7 +1894,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                     grid: slot ? slot.grid : p.gameState?.boardGrid || p.gameState?.grid,
                     currentPiece: slot ? slot.currentPiece : p.gameState?.currentPiece,
                     blind: slot ? slot.blind : p.gameState?.blind,
-                    nextPieces: p.nextPieces || p.gameState?.nextPieces,
+                    nextPieces: slot ? slot.nextPieces : p.nextPieces || p.gameState?.nextPieces,
                     garbageQueue: p.garbageQueue,
                     garbagePending: p.garbageQueue?.getTotalLines?.() || 0,
                     color: p.color || this._getPlayerColor(p.steamId),
