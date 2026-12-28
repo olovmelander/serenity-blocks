@@ -45,6 +45,7 @@ import {
     triggerBackgroundPulse,
     showComboPopup,
     drawNextPieces,
+    disposeHudStats,
     disposeNextPiecePreviews,
 } from './rendering/draw.js';
 import { disposeNextQueues, updateNextQueue } from './ui/next-queue-ui.js';
@@ -4656,6 +4657,7 @@ class SerenityBlocks {
     }
 
     cleanupBoardPreviews() {
+        disposeHudStats();
         try {
             disposeNextQueues();
         } finally {

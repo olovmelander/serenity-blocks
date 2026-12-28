@@ -50,6 +50,41 @@ const lastStatValues = {
     ppm: null,
 };
 
+const pendingStatPulses = new Set();
+let pulseFrame = null;
+
+function pulseElement(el) {
+    if (pendingStatPulses.has(el)) return;
+    el.classList.remove('pulse');
+    pendingStatPulses.add(el);
+}
+
+function restartStatPulses() {
+    if (!pendingStatPulses.size || pulseFrame) return;
+    const frame = {};
+    pulseFrame = frame;
+    const restart = () => {
+        if (pulseFrame !== frame) return;
+        pulseFrame = null;
+        pendingStatPulses.forEach((el) => el.classList.add('pulse'));
+        pendingStatPulses.clear();
+    };
+    // Let the next frame restart the animations without a synchronous layout read.
+    if (typeof requestAnimationFrame === 'function') frame.id = requestAnimationFrame(restart);
+    else restart();
+}
+
+export function disposeHudStats() {
+    const retired = pulseFrame;
+    pulseFrame = null;
+    pendingStatPulses.clear();
+    for (const key of Object.keys(statElements)) statElements[key] = null;
+    for (const key of Object.keys(lastStatValues)) lastStatValues[key] = null;
+    wellDanger.grid = null;
+    wellDanger.version = null;
+    if (retired) globalThis.cancelAnimationFrame?.(retired.id);
+}
+
 function getComboColor(comboCount) {
     for (const step of COMBO_COLOR_STEPS) {
         if (comboCount <= step.max) {
@@ -673,7 +708,7 @@ export function updateStats(stats) {
         score, lines, level, linesUntilNextLevel, startTime, piecesPlaced,
     } = stats;
 
-    // PERFORMANCE: Lazy-load DOM elements (only once)
+    if (statElements.score?.isConnected === false) disposeHudStats();
     if (!statElements.score) {
         statElements.score = document.getElementById('score');
         statElements.lines = document.getElementById('lines');
@@ -686,13 +721,6 @@ export function updateStats(stats) {
         statElements.bpm = document.getElementById('bpm');
         statElements.ppm = document.getElementById('ppm');
     }
-
-    // Restart all changed stat animations with one shared layout barrier.
-    const pulseElements = [];
-    const pulseElement = (el) => {
-        if (!el) return;
-        pulseElements.push(el);
-    };
 
     // PERFORMANCE: Only update if values changed
     if (lastStatValues.score !== score && statElements.score) {
@@ -776,13 +804,5 @@ export function updateStats(stats) {
             }
         }
     }
-    if (pulseElements.length > 0) {
-        pulseElements.forEach((el) => el.classList.remove('pulse'));
-        // Re-add on the next frame: the frame's own style pass restarts the CSS animation, where
-        // reading offsetWidth forced a whole-page layout on almost every lock (Odyssey audit
-        // 2026-10-18). Without a frame clock (tests, workers) it restarts in place as before.
-        const restart = () => pulseElements.forEach((el) => el.classList.add('pulse'));
-        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restart);
-        else restart();
-    }
+    restartStatPulses();
 }

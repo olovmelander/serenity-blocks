@@ -44,6 +44,47 @@ function stats(overrides = {}) {
 }
 
 describe('HUD pulse batching', () => {
+    it('combines consecutive locks in one frame without pulsing a changed stat twice', async () => {
+        const { updateStats } = await import('../../src/rendering/draw.js');
+        updateStats(stats());
+        updateStats(stats({ score: 127 }));
+        updateStats(stats({ score: 129, lines: 6 }));
+        expect(frames).toHaveLength(1);
+        nextFrame();
+        expect(nodes.score.textContent).toBe('129');
+        expect(nodes.lines.textContent).toBe(6);
+        expect(operations.filter((op) => op === 'add:score:pulse')).toHaveLength(1);
+        expect(operations.filter((op) => op === 'remove:score:pulse')).toHaveLength(1);
+    });
+
+    it('repopulates a replaced score panel even when the displayed values are identical', async () => {
+        const { updateStats } = await import('../../src/rendering/draw.js');
+        updateStats(stats());
+        const previous = nodes.score;
+        previous.isConnected = false;
+        nodes.score = node('new-score');
+        updateStats(stats());
+        expect(nodes.score.textContent).toBe('123');
+        nextFrame();
+        expect(previous.classList.contains('pulse')).toBe(false);
+    });
+
+    it('cancels the frame on shutdown and ignores a late delivery after reinitialization', async () => {
+        const { updateStats, disposeHudStats } = await import('../../src/rendering/draw.js');
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        updateStats(stats());
+        const previous = frames.shift();
+        disposeHudStats();
+        expect(cancelAnimationFrame).toHaveBeenCalledWith(1);
+        nodes.score = node('new-score');
+        updateStats(stats());
+        previous();
+        expect(nodes.score.classList.contains('pulse')).toBe(false);
+        nextFrame();
+        expect(nodes.score.textContent).toBe('123');
+        expect(nodes.score.classList.contains('pulse')).toBe(true);
+    });
+
     it('restarts five changed stats on the next frame with no layout read, keeping values and warnings', async () => {
         // Odyssey audit 2026-10-18: the one batched offsetWidth read still forced a whole-page
         // layout on almost every lock; the next frame's own style pass restarts the animation.
