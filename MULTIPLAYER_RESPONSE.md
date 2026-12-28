@@ -292,3 +292,58 @@ npm run audit:theme-lifecycle
 npm run lint:ci
 node scripts/lint-ratchet-check.mjs --update
 ```
+
+## 10:36 CET · Full regressions and mixed versions
+
+Previous journal a3c9d26. Last gameplay de3af78, checks b0cf2e3.
+No changes to src, tests, scripts, electron or public between the
+start and finish of the rerun. No edits to test expectations or skips.
+
+- **Clean rerun.** 1,730 files, 33,413 passed, 0 failed, three conditional
+  skips, 1,051.92 s. Includes all 3,153 tests across the 199-file
+  multiplayer selection. Also confirmed all 192 tests across the nine
+  modified suites. The groups overlap. Three r187 has the hooks, so two
+  r186 absence tests skip. Crystal Cave runs its lit composite test on
+  High only and skips it on Minimal. All four original handoff failures
+  passed. The full log includes caught mock storage errors in Node.
+- **Runner note.** Vitest wrote status 0. The asynchronous outer shell
+  reported 1 on explicit exit, independently reproduced with a wrapper
+  running only a successful command and exit 0. Read back the saved
+  result, repeated the multiplayer checks against verbose output and
+  checked both source diffs independently. All postconditions passed.
+- **Long input streams.** Seed 517564 for cadence. Separate host change
+  trial at seed 1630. One peer issued 4,100 commands per room in the
+  four-case check, then 4,608 per room in the 16-case test. Each trial
+  exceeded the 4,096 history capacity before disconnect. Temporary
+  split and permanent host loss, legacy and fixed clocks, both cascade
+  paths, moves and drops. All 16 long cases rejoined or migrated,
+  acknowledged further movement, matched grids, kept controls available
+  and drained all timers. The quick check was repeated successfully
+  in the foreground after the same wrapper status discrepancy.
+- **Mixed X2.** GitHub bc01895 and the final source, swapping H0/P2
+  and P1/P3 between builds. 48 simulated games including 32 rematches,
+  192/192 matching results, 62,058 applied inputs, 316/316 completed
+  transfers. No send/decode failures, exhausted retries or retained
+  timers after drain. Separate attack/partition/migration/archive
+  checks repeated with 17/20/84/17 passes respectively.
+
+```bash
+CPUS=0,1,2,3 WORKERS=4 bash "$d/full.sh" Final
+python3 "$d/verify-results.py" "$d/Final"
+taskset -c 4 node --import="$d/review-admission/load-env.mjs" "$d/review-admission/wrapped.mjs"
+```
+
+Production Vite 7.3.8 transformed 2,475 modules and built in 1m 23s.
+The entry and main static closures were 12 and 1,396 KB. Boot closure,
+Pages artifact and IP checks passed. Vite still warns about mixed
+static/dynamic imports and chunks over 1,700 kB. No deployment.
+
+```bash
+npm run build
+npm run check:pages-artifact
+npm run check:ip-strings
+```
+
+Pending final 86-game and 996-board summaries plus the final clean,
+impaired and active-theme browser runs. Next archive only the local
+increment from bc01895 and recheck the task branch and main.
