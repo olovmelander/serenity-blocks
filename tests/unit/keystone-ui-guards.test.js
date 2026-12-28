@@ -648,6 +648,19 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         expect(source('src/ui/startup-error-box.js')).not.toContain('style.cssText');
     });
 
+    it('keeps space for lobby results and lets the sheet scroll when the form grows', () => {
+        const mp = css('keystone-multiplayer.css');
+        expect(block(mp, '\n#lobby-browser .sb-mp-sheet__panel {')).toContain('overflow-y: auto;');
+        const list = block(mp, '\n#lobby-browser .lobby-list-container {');
+        expect(list).toMatch(/min-height: [1-9][\d.]*rem;/);
+        expect(list).toContain('scroll-padding-block-start:');
+        expect(block(mp, '\n#lobby-browser .lobby-list-container:has(.lobby-list-empty) .lobby-list-header {'))
+            .toContain('display: none;');
+        expect(mp).toMatch(
+            /#lobby-browser \.lobby-list-header,[^{]+\.lobby-item \{[^}]+grid-template-columns: subgrid;/,
+        );
+    });
+
     it('R1: the waiting room lays its seats out by their count, ready players lit, names on two lines', () => {
         const mp = css('keystone-multiplayer.css');
         expect(block(mp, '\n#lobby-waiting-room .lobby-player-grid {')).toContain('var(--seat-cols)');

@@ -976,6 +976,11 @@
     height: min(790px, 100%);
 }
 
+/* Keep the list and the room ID form reachable at high zoom or in short windows. */
+#lobby-browser .sb-mp-sheet__panel {
+    overflow-y: auto;
+}
+
 /* The list's head: "Open matches", and Refresh at its right. */
 #lobby-browser .sb-mp-toolbar {
     display: flex;
@@ -1025,6 +1030,9 @@
 /* The list: a table of rows (name · players · condition · status · actions). */
 #lobby-browser .lobby-list-container {
     --lobby-cols: minmax(0, 2.2fr) minmax(132px, 1.1fr) minmax(0, 1.25fr) minmax(108px, 0.9fr) minmax(230px, auto);
+    min-height: 8rem;
+    overscroll-behavior: auto;
+    scroll-padding-block-start: 2.5rem;
     height: auto;
     margin: 0;
     padding-top: 0;
@@ -1258,12 +1266,26 @@
 }
 
 /* Empty state */
+#lobby-browser .lobby-list-container:has(.lobby-list-empty) {
+    display: flex;
+    flex-direction: column;
+    padding-block: 0;
+}
+
+#lobby-browser .lobby-list-container:has(.lobby-list-empty) .lobby-list-header {
+    display: none;
+}
+
+#lobby-browser .lobby-list:has(.lobby-list-empty) {
+    margin-block: auto;
+}
+
 #lobby-browser .lobby-list-empty {
     display: grid;
     justify-items: center;
     gap: 10px;
     margin: 0;
-    padding: clamp(40px, 9vh, 88px) 20px;
+    padding: 8px;
     text-align: center;
     color: var(--sb-text-muted);
 }
@@ -4341,6 +4363,11 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
         grid-template-columns: 1fr;
     }
 
+    #lobby-browser .lobby-list-container {
+        min-height: 11rem;
+        scroll-padding-block-start: 0;
+    }
+
     #lobby-browser .lobby-list-header {
         display: none;
     }
@@ -4554,6 +4581,136 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
 
     #match-results-modal .results-spacer {
         display: none;
+    }
+}
+
+/* Rows with a Watch action must share their track widths with the header. */
+@media (width > 51.25em) {
+    @supports (grid-template-columns: subgrid) {
+        #lobby-browser .lobby-list-container {
+            display: grid;
+            grid-template-columns: var(--lobby-cols);
+            column-gap: 16px;
+            align-content: start;
+        }
+
+        #lobby-browser .lobby-list-header,
+        #lobby-browser .lobby-list,
+        #lobby-browser .lobby-item {
+            grid-column: 1 / -1;
+            grid-template-columns: subgrid;
+            column-gap: 16px;
+        }
+    }
+}
+
+@media (max-height: 44em) {
+    #lobby-browser .sb-mp-sheet__header {
+        padding-block: 12px;
+    }
+
+    #lobby-browser .sb-sheet__titles {
+        gap: 4px;
+    }
+
+    #lobby-browser .sb-mp-toolbar,
+    #lobby-browser .lobby-join-by-id {
+        padding-block: 6px;
+    }
+
+    #lobby-browser .sb-mp-sheet__footer {
+        padding-block: 10px;
+    }
+
+    #lobby-browser .lobby-list-empty {
+        gap: 4px 16px;
+    }
+
+    #lobby-browser .lobby-list-empty__icon {
+        width: 40px;
+        height: 40px;
+        margin: 0;
+    }
+}
+
+@media (min-width: 36em) and (max-height: 44em) {
+    #lobby-browser .lobby-list-empty {
+        grid-template-columns: auto auto;
+        justify-content: center;
+        justify-items: start;
+        text-align: left;
+    }
+
+    #lobby-browser .lobby-list-empty__icon {
+        grid-row: span 2;
+        align-self: center;
+    }
+}
+
+@media (min-width: 56em) {
+    #lobby-browser .sb-mp-sheet__header {
+        background-size: auto 74%, auto;
+        background-position: 76% center, center;
+    }
+}
+
+@media (max-height: 31.25em) {
+    #lobby-browser.lobby-browser {
+        padding-block: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-bottom));
+    }
+
+    #lobby-browser .sb-mp-toolbar {
+        padding-block: 4px;
+    }
+
+    #lobby-browser .sb-mp-sheet__header {
+        padding-block: 8px;
+    }
+}
+
+@media (min-width: 40em) and (max-height: 31.25em) {
+    #lobby-browser .lobby-list-container {
+        min-height: 6.5rem;
+    }
+
+    #lobby-browser .lobby-list-header {
+        padding-block: 8px;
+    }
+
+    #lobby-browser .lobby-join-by-id {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        column-gap: 16px;
+    }
+
+    #lobby-browser .join-by-id-hint {
+        grid-column: 2;
+        grid-row: 1 / 3;
+        align-self: center;
+    }
+
+    #lobby-browser .join-by-id-error {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (min-width: 36em) and (max-width: 51.25em) and (max-height: 40em) {
+    #lobby-browser .lobby-list-container {
+        min-height: 6rem;
+    }
+
+    #lobby-browser .lobby-item {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-areas:
+            'name status action'
+            'players condition action';
+        gap: 6px 16px;
+        padding: 8px;
+    }
+}
+
+@media (width < 36em) and (max-height: 40em) {
+    #lobby-browser .lobby-list-container:has(.lobby-list-empty) {
+        min-height: 9.5rem;
     }
 }
 
