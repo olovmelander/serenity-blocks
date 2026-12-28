@@ -902,7 +902,9 @@ export class OpponentWatchManager {
         }
 
         if (cell.type) {
-            if (cell.type === 'GARBAGE' || cell.type === 'CLEAN_GARBAGE') return this._garbageColor(cell.type, colorValue);
+            if (cell.type === 'GARBAGE' || cell.type === 'CLEAN_GARBAGE') {
+                return this._garbageColor(cell.type, colorValue);
+            }
             colorValue = this._getThemedColor(cell.type, colorValue, cache);
         }
 
@@ -1319,7 +1321,7 @@ export class OpponentWatchManager {
         // the board + bar together fit the column instead of overflowing it.
         const garbageCol = this._spotlightGarbage ? 26 : 0;
         const availW = fullW - garbageCol;
-        const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : (stage.clientHeight || 0);
+        const vh = (typeof window !== 'undefined' && window.innerHeight) || stage.clientHeight || 0;
         const availH = Math.min(stage.clientHeight || 0, vh);
         if (availW <= 0 || availH <= 0) return;
         let w = Math.min(availW, Math.floor(availH / 2));
@@ -1532,7 +1534,7 @@ export class OpponentWatchManager {
             const playerKey = this._getPlayerId(player);
 
             // Store using the original ID from the player object to match updateFromState
-            this.playerBoards.set(playerKey, {
+            const board = {
                 playerKey,
                 canvas,
                 ctx: canvas.getContext('2d'),
@@ -1547,8 +1549,9 @@ export class OpponentWatchManager {
                 settledCellCount: player.grid ? this._countOccupiedCells(player.grid) : null,
                 name: player.name,
                 element: boardEl,
-            });
-            this._scheduleContextRetry(this.playerBoards.get(playerKey));
+            };
+            this.playerBoards.set(playerKey, board);
+            this._scheduleContextRetry(board);
 
             // Phase 1+2: attach a transient clear-FLASH/combo overlay to this opponent's
             // frame. It paints on its OWN overlay canvas (z-12) over the mini-board and
@@ -1570,13 +1573,12 @@ export class OpponentWatchManager {
 
             // Initial render
             if (player.grid) {
-                // Use the map entry we just created (using player.id)
-                this._renderMiniBoard(this.playerBoards.get(playerKey).ctx, player.grid, player.currentPiece, player.blind);
+                this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind);
             }
-            if (player.nextPieces && this.playerBoards.get(playerKey).nextCtxs) {
-                this._renderNextQueue(this.playerBoards.get(playerKey).nextCtxs, player.nextPieces);
+            if (player.nextPieces && board.nextCtxs) {
+                this._renderNextQueue(board.nextCtxs, player.nextPieces);
             }
-            this._updateGarbageMeter(this.playerBoards.get(playerKey), player);
+            this._updateGarbageMeter(board, player);
         });
 
         // Shape the grid to the actual number of boards, then recalculate canvas sizes now
@@ -1979,7 +1981,7 @@ export class OpponentWatchManager {
         const scale = totalLines > maxLines ? maxLines / totalLines : 1;
 
         segments.forEach((segment) => {
-            const height = (segment.lines * scale / maxLines) * 100;
+            const height = ((segment.lines * scale) / maxLines) * 100;
             const div = document.createElement('div');
             div.className = 'opponent-garbage-segment';
             div.style.height = `${height}%`;
@@ -2145,7 +2147,8 @@ export class OpponentWatchManager {
             const isDead = state.isAlive === false && state.awaitingSpawn !== true;
             const toggleLabel = isWatched ? '-' : '+';
             return `
-                <button class="opponent-selection-item ${isWatched ? 'watched' : ''} ${isDead ? 'dead' : ''}" type="button" data-player-id="${escapeAttribute(id)}" aria-pressed="${isWatched}">
+                <button class="opponent-selection-item ${isWatched ? 'watched' : ''} ${isDead ? 'dead' : ''}"
+                    type="button" data-player-id="${escapeAttribute(id)}" aria-pressed="${isWatched}">
                     <span class="selection-toggle">${toggleLabel}</span>
                     <span class="selection-name">${this._escapeHtml(player.name)}</span>
                     <span class="selection-frags">${fragLabel(state.frags)}</span>
@@ -2371,7 +2374,7 @@ export class OpponentWatchManager {
                 }
 
                 // Get themed style config
-                let baseStyle = this._getStyleConfig(cellType);
+                const baseStyle = this._getStyleConfig(cellType);
                 let styleConfig;
                 if (baseStyle) {
                     styleConfig = { ...baseStyle, effects: { ...(baseStyle.effects || {}) } };

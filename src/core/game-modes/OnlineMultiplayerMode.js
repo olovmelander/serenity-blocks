@@ -262,7 +262,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             if (this._onlineActivation !== activation || !this.isActive) return;
             releaseOnlineRenderer(this);
             console.error('[OnlineMultiplayer] Failed to activate:', error);
-            window.dispatchEvent(new CustomEvent('serenity:toast', { detail: { message: `Online play could not start. ${error.message}`, type: 'error' } }));
+            window.dispatchEvent(new CustomEvent('serenity:toast', {
+                detail: { message: `Online play could not start. ${error.message}`, type: 'error' },
+            }));
             throw error;
         }
     }
@@ -1050,7 +1052,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             // What this player is shown (chat on, nobody muted) is ui/chat-moderation.js's.
             const localPlayerId = this.ffaGameState?.localPlayerId;
             const colorOf = (steamId) => this._getPlayerColor(steamId);
-            this.chat = new OnlineChat(chatContainer, (text) => this._sendChatMessage(text), { localPlayerId, colorOf });
+            this.chat = new OnlineChat(chatContainer, (text) => this._sendChatMessage(text), {
+                localPlayerId, colorOf,
+            });
             this.chat.restoreMatch(this.ffaGameState?.chatHistory || []);
         }
 
@@ -1301,7 +1305,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 if (!this.opponentWatchManager || detail.steamId === localSteamId) return;
                 const lineCount = detail.linesCleared || (detail.rows?.length || 0);
                 const cascadeCount = detail.cascadeCount || 1;
-                const color = lineCount >= 4 ? '#f59e0b' : lineCount === 3 ? '#fbbf24' : '#ffffff';
+                let color = '#ffffff';
+                if (lineCount >= 4) color = '#f59e0b';
+                else if (lineCount === 3) color = '#fbbf24';
                 // The wave's count first, so its light takes the chain's tone.
                 if (cascadeCount >= 2) {
                     this.opponentWatchManager.triggerOpponentCombo?.(detail.steamId, cascadeCount, color);
@@ -1618,7 +1624,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 lines: p.lines || 0,
                 isAlive: p.isAlive !== false,
                 awaitingSpawn: p.awaitingSpawn === true,
-                color: p.color || this._getPlayerColor(p.id) || p.steamId && this._getPlayerColor(p.steamId),
+                color: p.color || this._getPlayerColor(p.id) || (p.steamId && this._getPlayerColor(p.steamId)),
             }));
             if (this.scoreboard) {
                 this.scoreboard.updatePlayers(scoreboardPlayers);
@@ -2168,7 +2174,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         const scale = totalLines > maxLines ? maxLines / totalLines : 1;
 
         segments.forEach((segment) => {
-            const height = (segment.lines * scale / maxLines) * 100;
+            const height = ((segment.lines * scale) / maxLines) * 100;
             const div = document.createElement('div');
             div.className = 'garbage-segment';
             div.style.height = `${height}%`;
@@ -2471,11 +2477,12 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      */
     _suspendThemeForMatch() {
         try {
-            const optedIn = typeof localStorage !== 'undefined' && localStorage.getItem('serenity.mpSuspendTheme') === '1';
+            const optedIn = typeof localStorage !== 'undefined'
+                && localStorage.getItem('serenity.mpSuspendTheme') === '1';
             if (optedIn && !this._themeSuspendedForMatch && window.themeManager?.suspendThemes) {
                 window.themeManager.suspendThemes();
                 this._themeSuspendedForMatch = true;
-                console.log('[OnlineMultiplayer] Heavy theme suspended for match (opt-in GPU-contention relief; serenity.mpSuspendTheme=1)');
+                console.log('[OnlineMultiplayer] Heavy theme suspended for match (serenity.mpSuspendTheme=1)');
             }
         } catch (err) {
             // Never let theme control break the match.
