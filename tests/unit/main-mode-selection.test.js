@@ -66,6 +66,7 @@ const overlay = vi.hoisted(() => ({
 vi.mock('../../src/ui/cinematic-loading-overlay.js', () => overlay);
 vi.mock('../../src/ui/boot-warp-startup.js', () => ({ waitForStartupThemeIdle: vi.fn(async () => {}) }));
 vi.mock('../../src/ui/intro-animation.js', () => ({ introAnimation: { dismiss: vi.fn() } }));
+vi.mock('../../src/core/steam/rich-presence-manager.js', () => ({ richPresenceManager: { initialize: vi.fn() } }));
 
 const deferred = () => {
     let settle;
@@ -183,6 +184,56 @@ describe('mode card startup across overlapping requests', () => {
         expect(theme.switchTheme).toHaveBeenCalledExactlyOnceWith(name);
         expect(theme.getRandomTheme).toHaveBeenCalledTimes(policy === 'Random' ? 1 : 0);
         expect(theme.restartLevelJourney).toHaveBeenCalledTimes(policy === 'Level' ? 1 : 0);
+    });
+
+    function directOnlineStart(theme) {
+        theme.startRandomThemeInterval = vi.fn();
+        theme.stopRandomThemeInterval = vi.fn();
+        app.scheduleDeferredStartupTask = vi.fn();
+        app.syncPerformanceMonitorSampling = vi.fn();
+        app.initializeGameModeManager();
+        manager = app.gameModeManager;
+        const online = {
+            ...single,
+            getModeId: () => 'online-multiplayer',
+            onActivate: vi.fn(() => { online.isActive = true; }),
+            onStart: vi.fn(() => { online.isRunning = true; }),
+            onStop: vi.fn(() => { online.isRunning = false; }),
+            onRuntimeReady: vi.fn(),
+        };
+        manager.registerMode(online);
+        theme.resumeThemes = vi.fn(() => { theme.themesSuspended = false; });
+        return online;
+    }
+
+    it.each([
+        ['Specific', 'neon-district'], ['Level', 'ocean'], ['Random', 'sunset'],
+    ])('selects the %s world once on direct invite entry before idle startup', async (policy, name) => {
+        const theme = skippedIntro(policy);
+        const online = directOnlineStart(theme);
+        await manager.activateMode(online.getModeId());
+        await manager.startCurrentMode({ invite: true, lobbyId: '42' });
+        expect(theme.switchTheme).toHaveBeenCalledBefore(theme.resumeThemes);
+        expect(theme.resumeThemes).toHaveBeenCalledBefore(online.onRuntimeReady);
+        await app.loadInitialTheme();
+        expect(theme.switchTheme).toHaveBeenCalledExactlyOnceWith(name);
+        expect(theme.getRandomTheme).toHaveBeenCalledTimes(policy === 'Random' ? 1 : 0);
+    });
+
+    it('does not resume a world or join after leaving while the initial pick is pending', async () => {
+        const theme = skippedIntro('Random');
+        const online = directOnlineStart(theme);
+        const loading = deferred();
+        theme.switchDrainPromise = loading.promise;
+        await manager.activateMode(online.getModeId());
+        const entering = manager.startCurrentMode({ invite: true, lobbyId: '42' });
+        await Promise.resolve();
+        await manager.stopCurrentMode();
+        loading.settle();
+        await entering;
+        expect(theme.getRandomTheme).not.toHaveBeenCalled();
+        expect(theme.resumeThemes).not.toHaveBeenCalled();
+        expect(online.onRuntimeReady).not.toHaveBeenCalled();
     });
 
     it('joins a pending selection and never replays startup over a later user choice', async () => {

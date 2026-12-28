@@ -357,6 +357,13 @@ export class GameModeManager {
                     : {}),
             };
 
+            // An invite can skip the mode card and arrive before the idle
+            // theme selection. Share its pick before starting the renderer.
+            if (modeId === GAME_MODES.ONLINE_MULTIPLAYER && startRuntimePolicy.resumeThemes
+                && this.deps?.themeManager?.themesSuspended && this.deps.prepareInitialTheme) {
+                await this.deps.prepareInitialTheme();
+                if (!ownsStart() || this.currentMode !== mode || !mode.isRunning) return;
+            }
             if (startRuntimePolicy.resumeThemeLinkedMusic
                 && this.deps?.soundManager?.resumeThemeLinkedMusic) {
                 this.deps.soundManager.resumeThemeLinkedMusic(true);

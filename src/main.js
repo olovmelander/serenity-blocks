@@ -2301,12 +2301,12 @@ class SerenityBlocks {
     initializeGameModeManager() {
         console.log('[Main] Initializing GameModeManager...');
 
-        // Create GameModeManager with all shared dependencies
         this.gameModeManager = new GameModeManager({
             ...themeCollectionDependencies(this),
             phaserGame: this.phaserGame,
             soundManager: this.soundManager,
             themeManager: this.themeManager,
+            prepareInitialTheme: () => !isPackagedWindowsSafeMode() && this.loadInitialTheme(),
             settingsManager: this.settingsManager,
             highScoreManager: this.highScoreManager,
             modalManager: this.modalManager,
