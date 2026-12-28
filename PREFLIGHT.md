@@ -145,3 +145,41 @@ All timings are shared-host observations or explicitly simulated clocks.
 
 Next check additional endurance seeds, profile and simplify the snapshot
 codec with byte comparisons, and exercise UI and scene lifecycles.
+
+## Packet handling and lifecycle · 20:10 CET
+
+- 48cf7f81 and d105494d. Replaced parameter reassignment with local
+  read/write cursors. Split src/core/network/binary-encoding.js into a
+  writer with the same exports, binary-decoder.js and common wire tables
+  in binary-snapshot-format.js. 99 source lint errors removed, typecheck,
+  ts-ratchet (252 checked), boundaries, 388 then 499 tests passed.
+  All 541 recorded frames matched byte for byte. 22 pairs comparing
+  the split alone showed mixed tails and about flat median send CPU.
+  No speed claim. bash "$d/compare.sh" copy copied against the prior
+  checkpoint after cursor cleanup matched all 60 baseline summaries
+  across 210 views. Only generated record IDs differed in natural results.
+  The original 29 holds above 1 s remain on this five-seed sample.
+- P2 ec8394dc. public/styles/main.css constrains only the Forest canvas
+  until its renderer catches up with viewport changes. Previously 390
+  of 844 px high during rotation. QA_CHROMIUM=/usr/bin/chromium node
+  "$d/touch/forest.cjs" 0/8 → 8/8 at DPR 1 and 2. Reviewed real-time
+  Chromium captures before, during the temporary crop and after both
+  rotations with the same rule injected on the prior build. An optional
+  frozen-clock capture stalled. 1,258 Forest, mobile, layout, switching
+  and viewport tests passed. Recheck the integrated build.
+- P2 6f2f9779. Two-seat SteamNetworking ingress wrongly delivered one
+  seat for a frame when a delta had the same tick but a shorter roster.
+  binary-decoder.js now requires an exact count and checks tick zero
+  even for direct callers. The transport already checked the tick.
+  Three new regression cases failed before. 844 tests passed, including
+  malformed input, migration, rematch and continuation. Typecheck passed.
+  Also fixed 22 existing ESLint formatting errors in the two test files,
+  then repeated their 54 cases. Four existing line length warnings.
+- bash "$d/life.sh" lifeA control. 1,000 mode transitions, 200 canceled
+  selections, 1,000 pause/resumes and 500 switches across four themes.
+  Real managers with test subclasses, simulated dependencies, graphics
+  and time. Zero tracked timers or listeners after cleanup. Two more
+  virtual hours passed on 7f6e072d (seeds 271226, 281230), 48/48 views.
+
+Next verify that fresh delta boards can be adopted without sharing
+mutable state. Finish endurance seeds and recheck all integrated paths.
