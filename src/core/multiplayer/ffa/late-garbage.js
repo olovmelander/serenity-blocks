@@ -19,6 +19,9 @@ const announcements = new WeakMap();
 // A snapshot can cross the reliable packet in either direction. Keep only
 // the first mismatching well for a gap of exactly one attack.
 const unconfirmed = new WeakMap();
+// The host can lock through gravity first and spend a queue both sides
+// had already seen. Keep only the displaced burst for this one spawn.
+const consumedAhead = new WeakMap();
 
 /**
  * An agreement or an exact repair ends this run of differing comparisons.
@@ -27,6 +30,7 @@ const unconfirmed = new WeakMap();
  */
 export function clearLateComparison(player) {
     unconfirmed.delete(player);
+    consumedAhead.delete(player);
     if (announcements.get(player)?.grid) announcements.delete(player);
 }
 
@@ -91,9 +95,9 @@ export function rememberLateAttack(game, msg) {
 }
 
 /**
- * Two owner drops may both arrive after a burst. The first can empty the
- * queue before the host reaches our piece. Remember that transition only
- * when the outgoing queue agrees with the notice, down to every hole.
+ * Observe the host emptying a queue one placement either side of ours.
+ * This runs before the snapshot replaces the local queue. Never enqueue
+ * the displaced rows again, even if the host locked first.
  * @param {Record<string, any>} game
  * @param {Record<string, any>} state
  * @param {Record<string, any>} player
@@ -105,6 +109,30 @@ export function observeConsumedBurst(game, state, player, view) {
         || !Number.isSafeInteger(state.snapshotSeq) || state.snapshotSeq <= game.snapshotSeq
         || state.roundGeneration !== game.roundGeneration
         || (state.migrationEpoch ?? 0) !== game.migrationEpoch) return;
+    const board = player.gameState;
+    if (view.piecesPlaced === board.piecesPlaced + 1) {
+        if (!game._garbageDrainAll || game.resyncInputFrozen || predatesRespawn(player, state)
+            || game.gamePhase !== 'playing' || state.gamePhase !== 'playing' || !player.isAlive || !view.isAlive
+            || !board.currentPiece || !view.currentPiece || view.interruptedClear || view.awaitingSpawn
+            || view.lines !== board.lines || view.lastInputSeq !== game.inputSequence
+            || queued.length > VERSUS_MAX_PENDING_LINES || !Number.isSafeInteger(state.attackSeq)
+            || state.attackSeq !== game._attackSeq) return;
+        consumedAhead.set(player, {
+            host: game.network.hostSteamId,
+            round: game.roundGeneration,
+            epoch: game.migrationEpoch,
+            life: player._respawnSeq,
+            snapshot: state.snapshotSeq,
+            placement: view.piecesPlaced,
+            input: game.inputSequence,
+            attack: state.attackSeq,
+            cursor: view.pieceCursor,
+            rows: queued.slice(),
+        });
+        return;
+    }
+    // When the host trails us, require the outgoing burst to agree with
+    // the reliable notice down to every hole.
     const notice = announcements.get(player);
     if (!notice || notice.sequence !== state.attackSeq || notice.sequence !== game._attackSeq
         || notice.placement !== player.gameState.piecesPlaced || notice.piece !== player.gameState.currentPiece) return;
@@ -234,7 +262,7 @@ export function tryLateGarbage(game, state, view) {
         || game.resyncInputFrozen || game._fixedTickEnabled || game._pendingRoundStart
         || state.roundGeneration !== game.roundGeneration || (state.migrationEpoch ?? 0) !== game.migrationEpoch
         || !Number.isSafeInteger(state.snapshotSeq) || state.snapshotSeq <= game.snapshotSeq
-        || isHotPotatoConfig(game.matchConfig) || game.matchConfig?.garbageCancellation === 'full') return false;
+        || isHotPotatoConfig(game.matchConfig)) return false;
     const player = game.players.get(game.localPlayerId);
     const board = player?.gameState;
     const piece = board?.currentPiece;
@@ -245,8 +273,19 @@ export function tryLateGarbage(game, state, view) {
         || hasBlindCells(board)) return false;
 
     const queued = player.garbageQueue?.entries;
+    const ahead = consumedAhead.get(player);
+    const confirmed = ahead && queued?.length === 0 && ahead.snapshot < state.snapshotSeq
+        && ahead.host === game.network.hostSteamId && ahead.round === game.roundGeneration
+        && ahead.epoch === game.migrationEpoch && ahead.life === player._respawnSeq
+        && ahead.input === game.inputSequence && ahead.input === view.lastInputSeq
+        && ahead.attack === state.attackSeq && ahead.attack === game._attackSeq
+        && ahead.placement === board.piecesPlaced && ahead.cursor === view.pieceCursor;
+    // With cancellation the notice alone cannot prove which rows survived.
+    // Require the host to have consumed our known queue on a non-clearing
+    // lock, then verify every cell and the falling piece on a later frame.
+    if (!confirmed && game.matchConfig?.garbageCancellation === 'full') return false;
+    const extra = confirmed ? ahead.rows : announcedRows(game, state, player, view);
     // A snapshot can have shown only the first of several consumed bursts.
-    const extra = announcedRows(game, state, player, view);
     let rows = queued?.length === 0 ? extra : queued;
     if (queued?.length && extra && game._garbageDrainAll && queued.at(-1)?.isLastInBurst
         && queued.at(-1).attackSeq === game._attackSeq && queued.length + extra.length <= VERSUS_MAX_PENDING_LINES) {
@@ -298,6 +337,7 @@ export function tryLateGarbage(game, state, view) {
     restoreBoardState(board, { grid: trial.boardGrid, lockedPieces: trial.lockedPieces }, {
         adoptBoard: true, mirrorGrid: true, keepCurrentPiece: true,
     });
+    consumedAhead.delete(player);
     markBoardDirty(board);
     // The same frame immediately adopts the host's empty queue.
     emitMultiplayerEvent(MULTIPLAYER_EVENTS.GARBAGE_INSERTED, {

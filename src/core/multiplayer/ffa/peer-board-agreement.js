@@ -220,7 +220,8 @@ export function checkPeerBoardAgreement(game, state, now) {
     if (history.roundGeneration !== generation) game._desyncCount = 0;
     history.record(own, generation);
     const hostView = state?.players?.find?.((candidate) => candidate.steamId === game.localPlayerId);
-    if (hostView && own && hostView.piecesPlaced + 1 === own.piecesPlaced) {
+    if (hostView && own
+        && (hostView.piecesPlaced === own.piecesPlaced + 1 || hostView.piecesPlaced + 1 === own.piecesPlaced)) {
         observeConsumedBurst(game, state, player, hostView);
     }
     // A blocked spawn stops prediction. Once a live host has reached or

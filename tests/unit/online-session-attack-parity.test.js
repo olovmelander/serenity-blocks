@@ -481,6 +481,54 @@ describe('online attack parity with independent production loops', () => {
         }
     });
 
+    it.each([
+        ['disabled', null], ['full', null], ['disabled', 'holes'], ['full', 'colour'], ['full', 'migration'],
+    ])('checks consumed rows when the host locks first (counter %s, change %s)', async (mode, change) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { endCondition: 'never', garbageCancellation: mode });
+        await dropSequence([host], [4, 0, 2, 6, 8], 416);
+        await advance(1000);
+        const remote = host.players.get('P1');
+        const local = peer.getLocalPlayer();
+        expect(local.garbageQueue.getTotalLines()).toBeGreaterThan(0);
+        expect(local.gameState.boardGrid).toEqual(remote.gameState.boardGrid);
+        const before = local.gameState.piecesPlaced;
+        const inputs = peer.inputSequence;
+        const events = vi.spyOn(peer, '_recordNetEvent');
+        const row = local.garbageQueue.entries[0];
+        if (change === 'holes') row.holeMask ^= 1;
+        if (change === 'colour') row.color = '#010203';
+
+        // Advance the same piece on each simulation without adding player input.
+        host._applyInputToPlayer('P1', 'drop', { type: 'hard' }, host.buildPhysicsCallbacks('P1'));
+        await advance(160);
+        expect(remote.gameState.piecesPlaced).toBe(before + 1);
+        expect(local.gameState.piecesPlaced).toBe(before);
+        expect(local.garbageQueue.getTotalLines()).toBe(0);
+        if (change === 'migration') {
+            host.migrationEpoch += 1;
+            peer.migrationEpoch += 1;
+        }
+        peer._applyInputToPlayer('P1', 'drop', { type: 'hard' }, peer.buildLocalPredictionCallbacks('P1'));
+        await advance(160);
+        expect(local.gameState.piecesPlaced).toBe(before + 1);
+        const lifts = events.mock.calls.filter(([name]) => name === 'late_garbage_applied');
+        expect(lifts).toHaveLength(change ? 0 : 1);
+        expect(peer.inputSequence).toBe(inputs);
+        if (!change) {
+            expect(local.gameState.boardGrid).toEqual(remote.gameState.boardGrid);
+            expect(peer.resyncInputFrozen).toBe(false);
+        }
+
+        await advance(1200);
+        expect(local.gameState.boardGrid).toEqual(remote.gameState.boardGrid);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(local.garbageQueue.getTotalLines()).toBe(0);
+        expect(peer.network.packetStats.resyncRequestsSent).toBe(change ? 1 : 0);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(change ? 1 : 0);
+    });
+
     it('credits a Hot Potato pass and an attack between holders without announcing garbage', async () => {
         session = await buildSession(vi);
         const { host, peers, wire } = session;
