@@ -22,7 +22,8 @@ export function pingTimestampMs() {
  * Return the earliest contact eligible for two pulses of catch-up, or
  * null for the ordinary timeout. Between back-to-back stalls, only seats
  * that actually spoke since the previous wakeup get another chance.
- * @param {{ _matchStarting?: boolean, gamePhase?: string }} game
+ * @param {{ _matchStarting?: boolean, gamePhase?: string, loopRunning?: boolean,
+ *     unifiedLoop?: {isRunning?: boolean, lastTime?: number} }} game
  */
 export function createMatchLoadGrace(game) {
     const graceMs = 2000;
@@ -38,7 +39,13 @@ export function createMatchLoadGrace(game) {
             since = last < until ? until - graceMs : -Infinity;
             until = now + graceMs;
         }
-        wasLoading = isLoading;
+        // After GO the fixed simulation and heartbeats can run for several
+        // seconds before the compositor accepts its first frame. Require a
+        // stalled render clock at the pulse BEFORE the main thread blocks.
+        // Measuring it only on wake would forgive every overdue election.
+        const loop = game.unifiedLoop;
+        wasLoading = isLoading || (game.loopRunning === true && loop?.isRunning === true
+            && typeof loop.lastTime === 'number' && now - loop.lastTime >= graceMs);
         last = now;
         return now < until ? since : null;
     };

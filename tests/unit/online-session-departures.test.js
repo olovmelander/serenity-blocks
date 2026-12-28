@@ -146,6 +146,86 @@ describe('overdue presence checks before the first playable frame', () => {
         await stall(['H0', 'P1']);
     });
 
+    async function stallRenderer() {
+        await startSessionMatch(vi, session);
+        for (const game of [session.host, ...session.peers]) {
+            // rAF has stopped but the heartbeat and the independent fixed
+            // simulation still run. The compositor blocks the main thread next.
+            game.unifiedLoop = { isRunning: true, lastTime: performance.now() };
+        }
+        await step(vi, session.wire, 3500);
+    }
+
+    it('drains traffic when the first GPU commit blocks after GO', async () => {
+        const { host, peers: [peer], wire } = session;
+        await stallRenderer();
+        delay(8650);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        wire.drain();
+        await step(vi, wire, 4000);
+        expect(exits).toEqual([]);
+        expect(peer.network.hostSteamId).toBe('H0');
+    });
+
+    it('cannot award a duel to the stalled host before reading queued pings', async () => {
+        const { host, peers: [peer], wire } = session;
+        await stallRenderer();
+        delay(18000);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        wire.drain();
+        await step(vi, wire, 4000);
+        expect([host.gamePhase, peer.gamePhase]).toEqual(['playing', 'playing']);
+    });
+
+    it('does not renew the grace for a silent opponent across consecutive GPU stalls', async () => {
+        const { host, wire } = session;
+        await stallRenderer();
+        wire.blackhole('P1');
+        delay(18000);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        delay(18000);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(host.players.get('P1').isDisconnected).toBe(true);
+    });
+
+    it('does not lose a seat that sent a fresh ping between two stalled draws', async () => {
+        const { host, peers: [peer], wire } = session;
+        await stallRenderer();
+        delay(18000);
+        await vi.advanceTimersByTimeAsync(500);
+        wire.drain();
+        delay(18000);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        wire.drain();
+        await step(vi, wire, 4000);
+        expect([host.gamePhase, peer.gamePhase]).toEqual(['playing', 'playing']);
+    });
+
+    it('starts the election if the host is still missing after draining a stalled frame', async () => {
+        const { peers: [peer], wire } = session;
+        await stallRenderer();
+        wire.blackhole('H0');
+        delay(8650);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(peer.hostMigration.isElectionInProgress).toBe(true);
+    });
+
+    it('does not extend a host timeout on slow frames with timely pulses', async () => {
+        const { peers: [peer], wire } = session;
+        await stallRenderer();
+        wire.blackhole('H0');
+        await step(vi, wire, 5500);
+        expect(peer.hostMigration.isElectionInProgress).toBe(true);
+    });
+
     it('keeps the normal election deadline once the round is underway', async () => {
         const { peers: [peer], wire } = session;
         await startSessionMatch(vi, session);

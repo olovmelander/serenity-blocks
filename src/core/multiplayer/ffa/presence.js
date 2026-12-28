@@ -114,9 +114,12 @@ export function pulseFfaSession(game, timestamp, graceSince = null) {
         retrySessionWelcomes(game, elapsed);
         game.hostMigration?.repeatContactReply?.(elapsed);
         // Avoid inferring a partition while the first playable frame is
-        // draining the lobby queue. In the lobby test each seat separately.
+        // draining the lobby queue. On a second stall, check each seat
+        // against the previous wake even if GO has already fired.
         if (graceSince === null) noteSilentPeers(game, elapsed);
-        else if (game.gamePhase === 'waiting') noteSilentPeers(game, elapsed, elapsed - graceSince);
+        else if (game.gamePhase === 'waiting' || Number.isFinite(graceSince)) {
+            noteSilentPeers(game, elapsed, elapsed - graceSince);
+        }
     } else if (network.hostSteamId && network.sessionProtocolVersion) {
         // A quiet player or watcher may send nothing except these pings.
         // After two missed replies use the reliable lane for one pulse.
@@ -250,7 +253,7 @@ export function noteSilentPeers(game, now, loadingMs = 0) {
     const { network } = game;
     if (typeof network?.peerSilenceMs !== 'function') return;
     const playing = game.gamePhase === 'playing';
-    const limit = playing ? DEPARTED_AFTER_MS : Math.max(DEPARTED_IDLE_AFTER_MS, loadingMs);
+    const limit = Math.max(playing ? DEPARTED_AFTER_MS : DEPARTED_IDLE_AFTER_MS, loadingMs);
     const peers = [];
     let missing = 0;
     let present = 0;
@@ -277,7 +280,7 @@ export function noteSilentPeers(game, now, loadingMs = 0) {
     }
     if (partitioned) return;
     const playerLimit = playing && game._partitionRound === game.roundGeneration
-        ? DEPARTED_IDLE_AFTER_MS : limit;
+        ? Math.max(DEPARTED_IDLE_AFTER_MS, loadingMs) : limit;
     peers.forEach(({ steamId, player, silence }) => {
         if (!isDeparted(player)) {
             if (silence > playerLimit) game.removePlayer(steamId, 'timeout');
