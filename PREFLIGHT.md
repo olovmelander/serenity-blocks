@@ -345,3 +345,80 @@ Network matrix netA running against 7e8f6a55. No missed commits.
 Next measure browser drop-to-draw latency on the 31cadfe7 snapshot
 (appA) and the original control. Recheck menu and render lifecycle.
 No failed commits. See Git for newest saved work.
+
+## App lifecycle and browser responsiveness · 21:07 CET
+
+After 6b193b7. Focused Vitest runs below use node_modules/.bin/vitest
+run --maxWorkers=2 --no-cache followed by the listed files.
+
+- P2 1c2c0b3. main.js and desktop-performance-report.js now retire
+  first-input listeners and scheduled reports on shutdown and catch
+  rejected work. Four failed before, 435 passed after.
+  tests/unit/{*desktop*,*application-cleanup*,*late-app*,*page-teardown*,*startup*,*browser-idle*,*boot*,*performance*,*first-interaction*,*initial-theme*,*display*}.test.js
+- P1 f216b2b. main.js and demo-browser.js prevent replay operations
+  from stealing focus or refreshing the wrong menu after a reopen. No
+  imports after shutdown. Export cleanup survives a failed click.
+  Four failed before, 297 passed plus 22 rechecked.
+  tests/unit/{*replay*,*demo*,*menu-storage*,*main-settings*,*sheet*,*application-cleanup*,*main-menu*,*storage*}.test.js
+- P2 7ab6461. modals.js detaches replaced controls and cancels outstanding
+  settings scroll work. Two failed before, 638 passed.
+  tests/unit/{*modal*,*sheet*,*settings*,*lifecycle*,*desktop-*,*roving*,*focus*,*keyboard-menu*}.test.js
+- P1 def68e5. main.js disposes menu and controller handlers, including
+  stale actions after cleanup. Four calls instead of two in reproduction.
+  Removed the disconnected input queue, kept the active gameplay queue.
+  One failed before, 1,276 passed.
+  tests/unit/{*main-*,*display*,*settings*,*keyboard*,*input*,*gamepad*,*pause*,*mode-selection*,*replay*,*local-multiplayer*,*menu*,*modal*,*event-bus*}.test.js
+- P2 6e607c3. main.js prevents delayed graphics probes from replacing
+  newer results or writing after shutdown. Two failed before, 591 passed
+  with the first group plus tests/unit/{*main-mode*,*release*,*gpu-*}.test.js
+- P2 ff4cbb0. The losing timer or listener outlived the intro. main.js
+  and startup-pipeline-controller.js retire both paths and scheduled boot
+  work. Added five checks, 1,087 passed. ESLint for main.js improved from
+  24 errors to zero with 26 warnings remaining.
+  tests/unit/{*desktop*,*application-cleanup*,*late-app*,*page-teardown*,*startup*,*browser-idle*,*boot*,*performance*,*first-interaction*,*initial-theme*,*display*}.test.js tests/unit/{*main-*,*initial-theme*,*intro*,*warp*,*warm*,*late-app*,*defer*,*menu*,*startup*,*opening*,*theme-lifecycle*}.test.js
+- P2 d8c026c. src/themes/base-theme.js traversed shared resources once per
+  mesh, released inherited slots and abandoned the rest on one exception.
+  Three failures reproduced with real Three objects. 2,678 passed and two
+  conditional skips with tests/unit/{base-theme*,theme-*,*theme-lifecycle*,*gpu-*loss*,*context-loss*,*renderer-resilience*,*three-*,*forest*}.test.js
+  then 136 passed on the final iteration with one worker and
+  tests/unit/{base-theme*,theme-lifecycle*,theme-switch-rapid,theme-submission,theme-manager*,*context-loss*,*gpu-*loss*}.test.js
+  No shader or rendering settings changed. With taskset -c 4 node
+  --single-threaded "$d/teardown.mjs" (six warm-up, 20 alternating pairs),
+  median CPU µs/group fell from 49.49 to 2.99 for 64 shared meshes
+  (−94.0%) and 196.39 to 8.42 for 256 (−95.7%). Deduplication costs
+  0.44 → 0.64 µs for one mesh and 52.03 → 72.47 µs (+39.3%) for
+  64 unique meshes. This measures disposal only.
+- P1 coverage d8128d1. The refactor in 71b43849 triggered the compatibility
+  digest test. Added the extracted queue to the protected versus modules
+  and re-pinned their combined digest per ADR 0026. Kept compatibility
+  19 given identical randomized queue outcomes, network captures, replays
+  and mixed-build results above. No changes to wire or rules. One failure
+  before, 675 passed plus lint clean on test and queue, one worker.
+  tests/unit/{*match-compat*,golden-rule-fixtures*,*versus*,*garbage*,*attack*,*migration*,*rematch*,*partition*,*join-handshake*,online-lobby-kind*}.test.js
+
+### Browser timing
+
+Chromium 156.0.8078.79 on SwiftShader, Vite, 800×480 DPR 1, two CPUs,
+three independent contexts in one browser. Mock link seed 35122, match
+seed 517564 incremented each round. Theme suspended for board attribution.
+The first trial could not create the Chromium profile due to a long
+socket path. Shortened TMPDIR. Four launches per side, eight games per
+launch (28 rematches), alternating ABBA and BAAB. Other CPU work ran
+on separate cores at times. One stale watcher ping correctly rejected
+on the control. No browser errors. All 144 remote samples per side
+matched the expected board at the draw call, none over 500 ms.
+
+| Drop to remote canvas call, ms | 6cf8def2 | 31cadfe7 | Change |
+| --- | ---: | ---: | ---: |
+| Median | 96.4 | 101.8 | +5.6% |
+| p95 | 190.7 | 201.4 | +5.6% |
+| p99 | 251.5 | 239.4 | −4.8% |
+| Max | 320.7 | 266.2 | −17.0% |
+
+Median 89.8 → 106.3 ms then 98.2 → 101.4 on reversal. Mean receipt
+to grid 46.0 → 49.8 ms. Possible regression, sensitive to scheduling.
+From qa-tools run CPUS=0,1 bash crossover.sh order and again with
+REVERSE=1 and label inverse, using appA as candidate. Then python3
+ab-stat.py order2,order3,inverse1,inverse4 order1,order4,inverse2,inverse3.
+Next verify input offsets on both protocols, repeat the full-theme
+comparison and investigate repaint cost. No failed Git checkpoints.
