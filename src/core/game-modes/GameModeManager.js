@@ -280,7 +280,8 @@ export class GameModeManager {
         this.currentModeId = modeId;
 
         try {
-            await mode.onActivate();
+            operation.ready = mode.onActivate();
+            await operation.ready;
             if (!ownsActivation() || this.currentMode !== mode) return;
             this._emitEvent('modeActivated', { modeId, mode });
             console.log(`[GameModeManager] Mode ${modeId} activated successfully`);
@@ -293,7 +294,20 @@ export class GameModeManager {
                 this.currentModeId = null;
             }
             throw error;
+        } finally {
+            operation.ready = null;
         }
+    }
+
+    /** A mode can be active while it still awaits consent or renderer setup. */
+    pendingActivation(mode) {
+        const operation = this.activationOperations.get(mode);
+        if (!operation?.ready) return null;
+        const { selection } = this;
+        return Promise.resolve(operation.ready).then(() => (
+            this.activationOperations.get(mode) === operation && this.currentMode === mode
+            && this.departure?.mode !== mode && mode.isActive && selection?.isCurrent()
+        ));
     }
 
     /**

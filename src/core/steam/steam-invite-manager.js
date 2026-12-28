@@ -162,6 +162,17 @@ export class SteamInviteManager {
                 return;
             }
 
+            const pending = this.gameModeManager.pendingActivation?.(currentMode);
+            if (pending) {
+                const active = await pending;
+                if (!active || this.destroyed || this.gameModeManager.getCurrentMode() !== currentMode
+                    || !currentMode.isActive) return;
+                if (currentMode.hasActiveMatch ?? currentMode.isInMatch) {
+                    this.joiningLobby = null;
+                    this._enqueueInvite({ lobbyId });
+                    return;
+                }
+            }
             if (!currentMode?.isRunning) {
                 await this.gameModeManager.startCurrentMode({ lobbyId, invite: true });
                 return;

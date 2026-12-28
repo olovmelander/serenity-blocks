@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { GAME_MODES } from '../../src/core/constants.js';
+import { GameModeManager } from '../../src/core/game-modes/GameModeManager.js';
 import { SteamInviteManager } from '../../src/core/steam/steam-invite-manager.js';
 
 const dependencies = vi.hoisted(() => ({
@@ -210,6 +211,45 @@ describe('Steam invite manager lifecycle', () => {
             expect(gameModeManager.startCurrentMode).not.toHaveBeenCalled();
         }
     });
+
+    it.each(['agree', 'decline', 'match', 'leave', 'destroy'])(
+        'waits for online activation before handling an invite (%s)',
+        async (decision) => {
+            const notice = deferred();
+            const calls = [];
+            const modes = new GameModeManager({});
+            manager.gameModeManager = modes;
+            const online = {
+                getModeId: () => GAME_MODES.ONLINE_MULTIPLAYER,
+                getDisplayName: () => 'Online',
+                async onActivate() {
+                    this.isActive = true;
+                    await notice.promise;
+                    if (decision === 'decline') this.isActive = false;
+                    if (this.isActive) calls.push('browser');
+                },
+                async onDeactivate() { this.isActive = false; },
+                async onStart() { this.isRunning = true; calls.push('start'); },
+                async onRuntimeReady({ lobbyId }) { if (lobbyId) calls.push(lobbyId); },
+                async joinLobbyFromInvite(id) { calls.push(id); },
+            };
+            modes.registerMode(online);
+            const card = modes.activateMode(online.getModeId()).then(async () => {
+                if (online.isActive) await modes.startCurrentMode();
+            });
+            const invite = manager._joinLobby('42');
+            await Promise.resolve();
+            expect(calls).toEqual([]);
+            if (decision === 'match') online.hasActiveMatch = true;
+            if (decision === 'leave') await modes.deactivateCurrentMode();
+            if (decision === 'destroy') manager.destroy();
+            notice.resolve();
+            await Promise.all([card, invite]);
+            if (decision === 'agree') expect(calls).toEqual(['browser', 'start', '42']);
+            else expect(calls).not.toContain('42');
+            expect(manager.pendingInviteIds.has('42')).toBe(decision === 'match');
+        },
+    );
 
     it('allows another invitation after a join fails', async () => {
         gameModeManager.startCurrentMode.mockRejectedValueOnce(new Error('lobby gone'));
