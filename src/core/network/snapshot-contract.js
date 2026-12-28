@@ -49,6 +49,13 @@ function copyPiece(piece) {
     return { ...piece, shape: copyRows(piece.shape) };
 }
 
+/** @param {PackedPlayerSnapshotV7['garbageEntries']} entries */
+function copyGarbageEntries(entries) {
+    if (!Array.isArray(entries)) return entries;
+    // Each consumer needs a mutable queue. Only a populated one has nested data.
+    return entries.length ? structuredClone(entries) : [];
+}
+
 /**
  * Turn the packed binary-v7 body into the explicit shape accepted by the live
  * snapshot consumer.
@@ -86,14 +93,17 @@ export function hydrateBinarySnapshot(snapshot, metadata = {}) {
             grid: copyGridDeep(player.grid),
             currentPiece: copyPiece(player.currentPiece),
             nextPieces: Array.isArray(player.nextPieces) ? player.nextPieces.slice() : player.nextPieces,
-            garbageEntries: Array.isArray(player.garbageEntries)
-                ? structuredClone(player.garbageEntries)
-                : player.garbageEntries,
+            garbageEntries: copyGarbageEntries(player.garbageEntries),
             lockedPieces: Array.isArray(player.lockedPieces)
                 ? player.lockedPieces.map(copyPiece)
                 : player.lockedPieces,
             blind: player.blind
-                ? { ...player.blind, cells: (player.blind.cells || []).map(([index, ticks]) => /** @type {[number, number]} */ ([index, ticks])) }
+                ? {
+                    ...player.blind,
+                    cells: (player.blind.cells || []).map(([index, ticks]) => /** @type {[number, number]} */ (
+                        [index, ticks]
+                    )),
+                }
                 : player.blind,
             lastInputSeq: acknowledgements[player.steamId],
             interruptedClear: player.interruptedClear && structuredClone(player.interruptedClear),

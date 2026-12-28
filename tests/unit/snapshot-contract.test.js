@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import {
+    describe, expect, it, vi,
+} from 'vitest';
 import { hydrateBinarySnapshot } from '../../src/core/network/snapshot-contract.js';
 
 function emptyGrid() {
@@ -28,7 +30,9 @@ function makePackedSnapshot() {
             dropCounter: 0,
             dropInterval: 1000,
             garbageEntries: [{ type: 'line', holeMask: 1, clearSummary: { lines: [1] } }],
-            lockedPieces: [{ type: 'O', shape: [[1, 1], [1, 1]], x: 4, y: 20 }],
+            lockedPieces: [{
+                type: 'O', shape: [[1, 1], [1, 1]], x: 4, y: 20,
+            }],
             blind: { clockMs: 40, pieceTicks: 30, cells: [[230, 12]] },
         }],
         gamePhase: 'playing',
@@ -41,6 +45,22 @@ function makePackedSnapshot() {
 }
 
 describe('binary snapshot hydration contract', () => {
+    it('gives empty queues independent storage without invoking the deep cloner', () => {
+        const packed = makePackedSnapshot();
+        packed.players[0].garbageEntries = [];
+        const clone = vi.spyOn(globalThis, 'structuredClone');
+        try {
+            const first = hydrateBinarySnapshot(packed);
+            const next = hydrateBinarySnapshot(packed);
+            expect(clone).not.toHaveBeenCalledWith(packed.players[0].garbageEntries);
+            first.players[0].garbageEntries.push({ type: 'line', holeMask: 8 });
+            expect(next.players[0].garbageEntries).toEqual([]);
+            expect(packed.players[0].garbageEntries).toEqual([]);
+        } finally {
+            clone.mockRestore();
+        }
+    });
+
     it('hydrates wrapper metadata without contaminating the raw delta baseline', () => {
         const packed = makePackedSnapshot();
         const hydrated = hydrateBinarySnapshot(packed, {
