@@ -2209,7 +2209,7 @@
     display: grid;
     flex: 1 1 0;
     grid-template-columns: repeat(auto-fit,
-        minmax(max(150px, calc((100% - (var(--seat-cols) - 1) * 12px) / var(--seat-cols))), 1fr));
+        minmax(min(100%, max(var(--seat-min, 150px), (100% - (var(--seat-cols) - 1) * 12px) / var(--seat-cols))), 1fr));
     grid-auto-rows: minmax(min-content, 18rem);
     align-content: safe center;
     gap: 12px;
@@ -2482,6 +2482,9 @@
         grid-auto-rows: minmax(min-content, 9rem);
         gap: 8px 12px;
     }
+
+    /* A host can have three actions beside the ready badge. */
+    #lobby-waiting-room .lobby-player-grid:has(.player-kick-btn) { --seat-min: 11.5rem; }
 
     #lobby-waiting-room .lobby-player-card {
         grid-template-columns: minmax(0, 1fr) repeat(3, auto);
@@ -4303,9 +4306,18 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
 }
 
 @media (max-width: 68.75em) {
+    /* Keep a row of seats and the action above chat even in a short window.
+       Scroll the room when both rows cannot fit. The match HUD's compact
+       panel height caps would otherwise hide the invitation and settings. */
     #lobby-waiting-room.online-game-area.lobby-mode {
         grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
-        grid-template-rows: minmax(0, 1fr) clamp(10rem, 26vh, 15rem);
+        grid-template-rows: minmax(20rem, 1fr) clamp(10rem, 26vh, 15rem);
+        overflow-y: auto;
+    }
+
+    #lobby-waiting-room .lobby-left-panel,
+    #lobby-waiting-room .right-panel {
+        max-height: none;
     }
 
     #lobby-waiting-room .lobby-player-grid {
@@ -4550,9 +4562,15 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
 
     #lobby-waiting-room .lobby-player-grid {
         flex: none;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, max(11.5rem, 50% - 6px)), 1fr));
         grid-auto-rows: auto;
-        overflow: visible;
+        max-height: max(7rem, 100dvh - 16rem);
+        overflow-y: auto;
+    }
+
+    #lobby-waiting-room #lobby-activity-log {
+        flex: auto;
+        min-height: 9rem;
     }
 
     #lobby-waiting-room .lobby-action-buttons,

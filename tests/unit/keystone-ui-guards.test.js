@@ -679,6 +679,22 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         expect(room).toContain("seated.has(player.steamId) ? '' : 'is-new'");
     });
 
+    it('keeps waiting room controls clear of chat and reachable at short heights', () => {
+        const mp = css('keystone-multiplayer.css');
+        const compact = mp.slice(mp.indexOf('@media (max-width: 68.75em)'));
+        const grid = block(compact, '#lobby-waiting-room.online-game-area.lobby-mode {');
+        expect(grid).toContain('grid-template-rows: minmax(20rem, 1fr)');
+        expect(grid).toContain('overflow-y: auto;');
+        expect(compact).toMatch(
+            /#lobby-waiting-room \.lobby-left-panel,\s*#lobby-waiting-room \.right-panel \{[^}]*max-height: none;/,
+        );
+        const narrow = compact.slice(compact.indexOf('@media (max-width: 40em)'));
+        const seats = block(narrow, '#lobby-waiting-room .lobby-player-grid {');
+        expect(seats).toContain('overflow-y: auto;');
+        expect(seats).toMatch(/max-height: .*100dvh/);
+        expect(mp).toContain('.lobby-player-grid:has(.player-kick-btn) { --seat-min: 11.5rem; }');
+    });
+
     it('R3: results fit their rows; a long local table says there is more below', () => {
         const mp = css('keystone-multiplayer.css');
         const centre = block(mp, '\n#match-results-modal .results-center-panel {');

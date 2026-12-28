@@ -361,7 +361,8 @@ export class LobbyWaitingRoom {
                 || document.getElementById?.('settings-modal')?.classList.contains('visible')) return;
             const primary = [this.$('start-match-btn'), this.$('ready-btn')]
                 .find((button) => button && !button.hidden && !button.disabled);
-            primary?.focus({ preventScroll: true });
+            // The action can be below the fold on a short or previously scrolled room.
+            primary?.focus();
         });
 
         // Pick up initial replies and render history.
