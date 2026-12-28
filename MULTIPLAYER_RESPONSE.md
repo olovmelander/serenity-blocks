@@ -17,7 +17,26 @@ evidence and limits.
   Chromium software GPU, mock transport and simulated networks here.
   Live Steam, native GPU and controller checks need target hardware.
 
-## Coverage and next action
+## Session result
+
+GitHub has the requested 102 commits through bc01895 on the task branch.
+Main stayed at 07adf67. The subsequent work is local. The Git log and the
+recovery kit's FINAL-GIT.txt identify the exact tip.
+
+| Player impact | Verification |
+| --- | --- |
+| The host can send board changes while waiting for a frame. Locks and rotations at matching coordinates now count as changes. | In the repeated board-only browser comparison the clean-link p95 fell from 746 to 178 ms. The impaired p95 fell from 1,352 to 757 ms. Sending during stalls costs additional packets. |
+| Host changes and delayed updates no longer strand controls in the reproduced cases. Departed players cannot win from stale clear callbacks. | All 20 partitions, 84 migrations, 240 clock and handoff scenarios and 16 long input streams passed. All 410 result views agreed in each 86-game run. |
+| A direct invitation respects the saved theme, waits for setup and consent and avoids duplicate starts. | Covered with mocked Steam and renderer lifecycle tests. Real Steam remains unverified. |
+| Less CPU time spent copying opponent state. | 19.76 to 7.06 ms over a 19.2-second seven-opponent interpolation trace sampled at 144 Hz. GPU performance remains unmeasured. |
+
+**Release status.** Production build passed. Full suite passed 33,413 tests
+with three conditional skips. The main risks are long graphics stalls on
+the software renderer and waits over a second during some Wi-Fi repairs.
+No graphics settings, art, gameplay speeds or validation rules were relaxed.
+The final section lists the remaining hardware and network work.
+
+## Initial coverage and next action
 
 1. Reproduce late opponent locks with two players and a spectator.
    Separate command receipt, simulation, snapshot, application and draw.
@@ -302,7 +321,7 @@ start and finish of the rerun. No edits to test expectations or skips.
 - **Clean rerun.** 1,730 files, 33,413 passed, 0 failed, three conditional
   skips, 1,051.92 s. Includes all 3,153 tests across the 199-file
   multiplayer selection. Also confirmed all 192 tests across the nine
-  modified suites. The groups overlap. Three r187 has the hooks, so two
+  modified suites. The groups overlap. Three.js r187 has the hooks, so two
   r186 absence tests skip. Crystal Cave runs its lit composite test on
   High only and skips it on Minimal. All four original handoff failures
   passed. The full log includes caught mock storage errors in Node.
@@ -347,3 +366,92 @@ npm run check:ip-strings
 Pending final 86-game and 996-board summaries plus the final clean,
 impaired and active-theme browser runs. Next archive only the local
 increment from bc01895 and recheck the task branch and main.
+
+## Final validation and handoff
+
+Previous checkpoint 8166506. The 16 changed production files in the
+comparison checkout matched GitHub bc01895 byte for byte. The candidate runs
+below used gameplay through de3af78 and the four-CPU-equivalent cloud
+container with 16 GiB RAM. Browser figures use fresh disposable profiles.
+No live Steam connections.
+
+**M2 completed.** The 36-scenario network summary and all 996 deciding
+board checks matched M1 exactly. 86 games including 50 rematches, 410
+of 410 views agreed, 238,688 commands applied. Eleven timers at cleanup
+and zero after the drain. The repeated cases share seeds and must not
+be counted as independent samples. During active play the matrix had
+2,589 aligned seat samples. Ten owners were one piece ahead, two dead
+boards differed and two death counters reflected the current host
+instead of an 81 or 157 ms older snapshot. Six raw-protocol runs added
+1,256 aligned samples with two owners ahead, one dead board difference
+and the same two death counters. No remaining physical mismatches by
+the fixture's comparison. There were 242 and 77 local divergence
+warnings respectively. Resync remains frequent.
+
+**Final browser check.** Eight rounds per link, two players and one
+spectator. All 72 expected remote draws matched. Clean median/p95/max
+101.9/170.0/187.9 ms. Wi-Fi 317.2/710.3/765.7 ms with 8 of 36 over
+500 ms. No send, decode or page errors. The Wi-Fi run dropped 157,
+duplicated 26 and reordered 132 planned packets. All 211 validation
+drops were old sequences or stale-round pings and pongs. Browser peak
+PSS was 1,601 and 1,579 MiB. After forced collections, the three heaps
+grew a combined 3.02 MiB on each link from round 2 to round 8. Listener
+counts changed by at most one per seat. This short run cannot exclude
+slower growth.
+
+```bash
+node "$d/frame-check.cjs" Sim
+bash "$d/preheat.sh" candidate station
+bash "$d/run-response.sh" candidate finalClean 8 'netSeed=35122'
+bash "$d/run-response.sh" candidate finalWifi 8 'netImpair=badwifi&netSeed=35122'
+python3 "$d/response-summary.py" finalClean finalWifi
+```
+
+**High comparison.** After the other suites finished, ran bc01895 and
+the local source sequentially. Warm Vite dependencies, independent
+Chromium processes, Forest High as in trial room, seed 517564 with
+badwifi 35122. One pair, high variability. Both handled 32 of 32 presses.
+Median list time across the two seats was 21.54 → 14.40 s (−33%).
+One peer resync took 782 → 496 ms. The longest frame gap was 9.18 →
+9.08 s and the longest graphics queue wait rose 9.20 → 10.69 s.
+Only 14–17 frame intervals per seat. With 22.81 s median list entry
+in the earlier local run, the paired listing difference is inconclusive.
+
+The bots played for 30 seconds. The host log held 66 → 342 applied
+commands and local board changes across the two seats rose 11 → 72.
+Remote views showed nine → ten of those distinct changes. The candidate
+skipped 62 intermediate states under this software GPU load. The host
+sent 55 → 1,041 snapshots. The changed clients rejected 263 messages,
+254 observed as old sequences and nine unclassified. No send or decode
+failures. More active gameplay means different traffic. Treat this as a
+stress case. Workloads differ and the 400 FPS target remains untested.
+
+```bash
+bash "$d/preheat.sh" control high
+bash "$d/preheat.sh" candidate high
+CPUS=0,1,2,3 PROBE=timeline CASES=pair1 bash "$d/lobbycompare.sh" pair control candidate
+python3 "$d/summary-browser.py" pair
+```
+
+### Priority follow-up
+
+1. **P1.** Measure frame pacing, graphics queue waits and context
+   creation on native GPU hardware. Compare Forest and Neon District on
+   WebGPU and WebGL with full effects. Use the same seed and record
+   input-to-draw latency alongside actual frame intervals. Run two
+   Steam accounts through invites, recovery, results and rematches.
+2. **P1.** Reduce unnecessary corrections on the bad Wi-Fi profile.
+   Investigate why local prediction diverged before changing the input
+   barrier. Preserve final boards, host validation and the snapshot
+   cadence for movement and clears. Check host outbound bytes per seat.
+3. **P2.** Extend the rematch heap run to an hour with native drivers,
+   check controller reconnects and address inherited lint and bundle
+   warnings independently.
+
+**Recovery.** All session changes including this journal are local
+commits on codex/serenity-overnight-2026-12-27. No failed Git checkpoint,
+pending WIP or outstanding code changes. Use git log -1 for the latest
+report commit, de3af78 for gameplay and b0cf2e3 for the stricter gate.
+Check status and both diffs first. For another clone, verify the supplied
+incremental bundle against bc01895 and fetch it into an unused local
+review branch. The bundled README includes commands and checksums.
