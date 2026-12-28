@@ -1529,7 +1529,8 @@ class SerenityBlocks {
      */
     async applyDisplaySettings(settings) {
         const resolvedSettings = this.getResolvedDesktopSettings(settings);
-        console.log('[Display] Applying display settings:', resolvedSettings);
+        const request = Symbol();
+        this.displayRequest = request;
 
         const {
             displayMode, showFPSCounter, renderScale, enableAntialiasing,
@@ -1545,20 +1546,17 @@ class SerenityBlocks {
         if (enableAntialiasing !== undefined) setGlobalAntialias(enableAntialiasing);
 
         try {
-            // Always use native display resolution (auto mode)
             const displays = await this.displayManager.getAvailableDisplays();
+            if (this.displayRequest !== request) return false;
             const primary = displays[0];
             const width = primary?.workArea?.width ?? 1920;
             const height = primary?.workArea?.height ?? 1080;
 
-            // Apply internal render resolution based on renderScale
-            // This allows performance tuning without changing actual display size
-            if (this.webglRenderer) {
-                this.webglRenderer.setInternalResolution(width, height, 'auto');
-            }
+            this.webglRenderer?.setInternalResolution(width, height, 'auto');
 
             // Apply display mode (only when it changed: quality and FPS edits come here too)
-            await this.displayManager.applyDisplayMode(displayMode, { width, height });
+            const applied = await this.displayManager.applyDisplayMode(displayMode, { width, height });
+            if (this.displayRequest !== request) return false;
 
             // Apply FPS counter visibility
             if (showFPSCounter !== undefined) {
@@ -1569,7 +1567,7 @@ class SerenityBlocks {
                 }
             }
 
-            // Emit event for other systems to respond
+            if (!applied) return false;
             window.dispatchEvent(new CustomEvent('displaySettingsChanged', {
                 detail: { displayMode, width, height },
             }));

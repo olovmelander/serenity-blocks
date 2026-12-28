@@ -85,6 +85,56 @@ function createApp({ setDisplayMode = vi.fn(async () => true) } = {}) {
 }
 
 describe('applyDisplaySettings', () => {
+    it('does not reapply a stale screen lookup after a newer settings edit', async () => {
+        const { app, apply } = createApp();
+        const old = Promise.withResolvers();
+        vi.spyOn(app.displayManager, 'getAvailableDisplays').mockReturnValueOnce(old.promise);
+        const first = apply({ displayMode: 'borderless' });
+        await apply({ displayMode: 'fullscreen', showFPSCounter: true });
+        old.resolve([{ workArea: { width: 800, height: 600 } }]);
+        await first;
+        expect(app.webglRenderer.setInternalResolution).toHaveBeenCalledExactlyOnceWith(1920, 1080, 'auto');
+        expect(app.displayManager.appliedDisplayMode).toBe('fullscreen');
+        expect(app.hideFPSCounter).not.toHaveBeenCalled();
+    });
+
+    it('coalesces slider events and honors a switch back while fullscreen is pending', async () => {
+        const pending = Promise.withResolvers();
+        const setDisplayMode = vi.fn(async () => true).mockReturnValueOnce(pending.promise);
+        const { app, apply } = createApp({ setDisplayMode });
+        app.displayManager.appliedDisplayMode = 'windowed';
+        const changes = [
+            apply({ displayMode: 'fullscreen' }),
+        ];
+        await Promise.resolve();
+        changes.push(apply({ displayMode: 'fullscreen', renderScale: 0.75 }));
+        await Promise.resolve();
+        changes.push(apply({ displayMode: 'windowed', showFPSCounter: true }));
+        await Promise.resolve();
+        expect(setDisplayMode).toHaveBeenCalledOnce();
+        pending.resolve(true);
+        await Promise.all(changes);
+        expect(setDisplayMode.mock.calls.map(([mode]) => mode)).toEqual(['fullscreen', 'windowed']);
+        expect(app.displayManager.appliedDisplayMode).toBe('windowed');
+        expect(app.hideFPSCounter).not.toHaveBeenCalled();
+        expect(app.showFPSCounter).toHaveBeenCalledOnce();
+    });
+
+    it('propagates a refused desktop operation so a later request can retry', async () => {
+        const setFullscreen = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        vi.stubGlobal('electronDisplay', { setFullscreen, setResolution: async () => false });
+        try {
+            const manager = new DisplayManager();
+            expect(await manager.applyDisplayMode('fullscreen')).toBe(false);
+            expect(await manager.applyDisplayMode('fullscreen')).toBe(true);
+            expect(setFullscreen).toHaveBeenCalledTimes(2);
+            expect(await manager.setResolution(1920, 1080)).toBe(false);
+            expect(await manager.setDisplayMode('windowed')).toBe(false);
+        } finally {
+            delete window.electronDisplay;
+        }
+    });
+
     it('applies the window mode at boot, then only when the mode changes', async () => {
         const { app, apply } = createApp();
         const { setDisplayMode } = app.displayManager;
