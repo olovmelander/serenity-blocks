@@ -151,6 +151,24 @@ describe('Steam Cloud service → preload → native handler contract', () => {
         });
     });
 
+    it('keeps a newer cloud save when an earlier session left a raw offline delete', async () => {
+        const cloud = createCloud();
+        const harness = createNativeHarness({ cloud: cloud.api });
+        const old = await createService(harness);
+        old.isOnline = false;
+        await old.cloudDelete('settings.json');
+
+        cloud.files.set('settings.json', '{"volume":0.75}');
+        const next = await createService(harness);
+        await next._flushOfflineQueue();
+        expect(cloud.api.deleteFile).not.toHaveBeenCalled();
+        expect(cloud.files.get('settings.json')).toBe('{"volume":0.75}');
+        expect(next.offlineQueue).toHaveLength(0);
+        expect(JSON.parse(localStorage.getItem('steamLegacyPendingArchive'))[0]).toMatchObject({
+            action: 'cloudDelete', data: { filename: 'settings.json' },
+        });
+    });
+
     it('replays queued writes and deletes through the same positional native contract', async () => {
         const cloud = createCloud();
         const harness = createNativeHarness({ cloud: cloud.api });

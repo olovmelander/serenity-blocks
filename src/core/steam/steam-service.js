@@ -1049,19 +1049,21 @@ class SteamService {
         try {
             const stored = localStorage.getItem(STEAM_STORAGE_KEYS.OFFLINE_QUEUE);
             const parsed = stored ? JSON.parse(stored) : [];
-            // Preserve unowned pre-release work for inspection. It carries neither consent
-            // nor a stable run identity, so it cannot safely update a real account.
-            const legacy = Array.isArray(parsed) && parsed.filter((item) => ['uploadScore', 'incrementStat', 'setStat', 'setStatMax', 'unlockAchievement'].includes(item?.action));
-            if (legacy?.length && !localStorage.getItem('steamLegacyPendingArchive')) localStorage.setItem('steamLegacyPendingArchive', stored);
+            if (!Array.isArray(parsed)) return [];
+            // Only the cloud synchronizer can reconcile a saved intent with a
+            // newer remote file. An old raw delete is as unsafe as a raw write.
+            // Preserve the first unowned legacy queue for inspection.
+            const unowned = new Set([
+                'cloudWrite', 'cloudDelete', 'uploadScore', 'incrementStat', 'setStat', 'setStatMax', 'unlockAchievement',
+            ]);
+            if (parsed.some((item) => unowned.has(item?.action)) && !localStorage.getItem('steamLegacyPendingArchive')) {
+                localStorage.setItem('steamLegacyPendingArchive', stored);
+            }
             const ttlMs = 7 * 24 * 60 * 60 * 1000;
             const now = Date.now();
-            if (!Array.isArray(parsed)) return [];
-            // The cloud sync keeps its own saved pending list. A cloud write saved here came from
-            // an older build: replayed before the first cloud read, it would overwrite what
-            // another device saved with this device's document (steam-cloud-sync.js).
             return parsed
                 .map((item) => this._normalizeQueueEntry(item))
-                .filter((item) => item && !['cloudWrite', 'uploadScore', 'incrementStat', 'setStat', 'setStatMax', 'unlockAchievement'].includes(item.action) && now - (item.timestamp || now) <= ttlMs);
+                .filter((item) => item && !unowned.has(item.action) && now - (item.timestamp || now) <= ttlMs);
         } catch (err) {
             return [];
         }
