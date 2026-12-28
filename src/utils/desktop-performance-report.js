@@ -1,9 +1,8 @@
 /**
  * Desktop (Electron) performance-report plumbing — extracted from main.js so the
  * desktop investigation telemetry can grow without the god-file (plan §3d line
- * ceiling) growing with it. Behaviour is unchanged: the moved code keeps its call
- * order, its once-only install flags and its per-stage timer map, which are now
- * this module's private state instead of main.js module scope.
+ * ceiling) growing with it. One set of hooks per app lifetime. Retire pending
+ * events and timers before another app can take over.
  *
  * `desktopRuntimeConfig` is reassigned in main.js as the Electron handshake lands,
  * so the config is read through a provider rather than captured at import time —
@@ -53,7 +52,7 @@ export function getDesktopSettingsSnapshot(appInstance = null) {
 }
 
 export async function storeDesktopPerformanceReport(stage, appInstance = null, extra = {}) {
-    if (!window.electronAPI?.storeDesktopPerformanceReport) {
+    if (appInstance?.isCleaningUp || !globalThis.window?.electronAPI?.storeDesktopPerformanceReport) {
         return null;
     }
 
@@ -64,8 +63,19 @@ export async function storeDesktopPerformanceReport(stage, appInstance = null, e
         console.warn(`[DesktopRuntime] Failed to fetch process metrics (${stage}):`, error?.message || error);
     }
 
+    if (appInstance?.isCleaningUp) return null;
+    try {
+        const snapshot = buildDesktopSnapshot(stage, appInstance, processMetrics, extra);
+        return await window.electronAPI.storeDesktopPerformanceReport({ stage, snapshot });
+    } catch (error) {
+        console.warn(`[DesktopRuntime] Failed to store performance report (${stage}):`, error?.message || error);
+        return null;
+    }
+}
+
+function buildDesktopSnapshot(stage, appInstance, processMetrics, extra) {
     const runtimeConfig = getRuntimeConfig();
-    const snapshot = performanceMonitor.createDesktopInvestigationSnapshot({
+    return performanceMonitor.createDesktopInvestigationSnapshot({
         stage,
         appMode: runtimeConfig.appMode,
         runtimeConfig,
@@ -81,13 +91,6 @@ export async function storeDesktopPerformanceReport(stage, appInstance = null, e
         monitorRefreshRate: appInstance?.frameRateController?.monitorRefreshRate || null,
         extra,
     });
-
-    try {
-        return await window.electronAPI.storeDesktopPerformanceReport({ stage, snapshot });
-    } catch (error) {
-        console.warn(`[DesktopRuntime] Failed to store performance report (${stage}):`, error?.message || error);
-        return null;
-    }
 }
 
 export function clearScheduledDesktopPerformanceReports() {
@@ -103,19 +106,19 @@ export function scheduleDesktopPerformanceReport(stage, appInstance = null, extr
     }
 
     const existingTimeout = desktopBenchmarkReportTimers.get(stage);
-    if (existingTimeout) {
+    if (existingTimeout != null) {
         clearTimeout(existingTimeout);
     }
 
     const timeoutId = window.setTimeout(() => {
         desktopBenchmarkReportTimers.delete(stage);
-        void storeDesktopPerformanceReport(stage, appInstance, extra);
+        storeDesktopPerformanceReport(stage, appInstance, extra);
     }, delayMs);
     desktopBenchmarkReportTimers.set(stage, timeoutId);
 }
 
 export function installDesktopBenchmarkReportHooks(appInstance) {
-    if (desktopBenchmarkReportHooksInstalled || typeof window === 'undefined') {
+    if (desktopBenchmarkReportHooksInstalled || appInstance.isCleaningUp || typeof window === 'undefined') {
         return;
     }
 
@@ -151,6 +154,7 @@ export function installDesktopBenchmarkReportHooks(appInstance) {
         window.removeEventListener('modalShown', handleModalShown);
         window.removeEventListener('serenityHubVisibilityChange', handleHubVisibilityChange);
         clearScheduledDesktopPerformanceReports();
+        desktopBenchmarkReportHooksInstalled = false;
     });
 
     const unsubscribeModeStarted = appInstance.gameModeManager?.on?.('modeStarted', ({ modeId }) => {
@@ -170,34 +174,42 @@ export function installDesktopBenchmarkReportHooks(appInstance) {
 }
 
 export function installFirstInteractionPerformanceReport(appInstance = null, onInteraction = null) {
-    if (firstInteractionReportInstalled || typeof window === 'undefined') {
-        return;
+    if (firstInteractionReportInstalled || appInstance?.isCleaningUp || typeof window === 'undefined') {
+        return () => {};
     }
 
     firstInteractionReportInstalled = true;
     const teardown = [];
 
-    const handleInteraction = (event) => {
-        teardown.forEach((unsubscribe) => unsubscribe());
-        teardown.length = 0;
+    let disposed = false;
+    const detach = () => teardown.splice(0).forEach((unsubscribe) => unsubscribe());
+    const handleInteraction = async (event) => {
+        detach();
+        if (disposed || appInstance?.isCleaningUp) return;
 
         performanceMonitor.recordEvent('startup_first_interaction', {
             inputType: event?.type || 'unknown',
         });
-        Promise.resolve(onInteraction?.(event))
-            .catch((error) => {
-                console.warn('[Startup] Failed to activate deferred desktop services:', error);
-            })
-            .finally(() => {
-                void storeDesktopPerformanceReport('first-interaction', appInstance, {
-                    inputType: event?.type || 'unknown',
-                });
+        try {
+            await onInteraction?.(event);
+        } catch (error) {
+            console.warn('[Startup] Failed to activate deferred desktop services:', error);
+        }
+        if (!disposed) {
+            await storeDesktopPerformanceReport('first-interaction', appInstance, {
+                inputType: event?.type || 'unknown',
             });
+        }
     };
 
     FIRST_INTERACTION_EVENT_TYPES.forEach((eventName) => {
-        const listener = (event) => handleInteraction(event);
-        window.addEventListener(eventName, listener, { capture: true, passive: true, once: true });
-        teardown.push(() => window.removeEventListener(eventName, listener, { capture: true }));
+        window.addEventListener(eventName, handleInteraction, { capture: true, passive: true, once: true });
+        teardown.push(() => window.removeEventListener(eventName, handleInteraction, { capture: true }));
     });
+    return () => {
+        if (disposed) return;
+        disposed = true;
+        detach();
+        firstInteractionReportInstalled = false;
+    };
 }

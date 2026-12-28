@@ -4984,12 +4984,14 @@ async function bootstrap() {
             + `intro ${menuPipelineSnapshot.introStatus} in `
             + `${Math.round(menuPipelineSnapshot.metrics.introDurationMs || 0)}ms`,
         );
-        installFirstInteractionPerformanceReport(app, (event) => {
-            void app?.startDeferredDesktopServices?.(`first-interaction:${event?.type || 'unknown'}`);
-        });
+        const releaseInteractionReport = installFirstInteractionPerformanceReport(
+            app,
+            (event) => app?.startDeferredDesktopServices?.(`first-interaction:${event?.type || 'unknown'}`),
+        );
         // What needs the app once the menu is up: run now, or for an app the watchdog's degraded
         // menu beat, when it arrives (utils/late-app-adoption.js).
         const wireStartedApp = (startedApp) => {
+            startedApp.cleanupHandlers.push(releaseInteractionReport);
             startedApp.markBootStage?.('menu-ready', {
                 safeMode,
             });
