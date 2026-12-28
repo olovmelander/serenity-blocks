@@ -96,6 +96,7 @@ class SteamService {
         this.FRIENDS_CACHE_TTL = 60000; // 1 minute
 
         // Stats cache (local mirror for leaderboards + offline)
+        this._profile = null;
         this.statsCache = this._loadStatsCache();
         this.statsCacheTimestamp = 0;
 
@@ -188,6 +189,7 @@ class SteamService {
             this.appId = Number(status.appId);
         }
 
+        this._selectProfile();
         this.initialized = nextInitialized;
         this.initPending = nextPending && !nextConnected;
         this.isOnline = nextConnected;
@@ -425,6 +427,7 @@ class SteamService {
             this.steamId = STEAM_DEFAULTS.STEAM_ID;
             this.playerName = STEAM_DEFAULTS.PLAYER_NAME;
         }
+        this._selectProfile();
         this.capabilities = {
             leaderboards: false,
             cloud: false,
@@ -698,8 +701,10 @@ class SteamService {
             return this.capabilities;
         }
 
+        const revision = this._statusRevision;
         try {
             const caps = await ipcRenderer.invoke(STEAM_IPC.GET_CAPABILITIES);
+            if (revision !== this._statusRevision || !this.isOnline) return this.capabilities;
             if (caps && typeof caps === 'object') {
                 this.capabilities = {
                     leaderboards: !!caps.leaderboards,
@@ -712,6 +717,7 @@ class SteamService {
                 this._updateConnectionState();
             }
         } catch (err) {
+            if (revision !== this._statusRevision || !this.isOnline) return this.capabilities;
             console.warn('[SteamService] Failed to refresh capabilities:', err.message);
             this.capabilitiesLoaded = true;
             this.capabilities = {
@@ -825,6 +831,7 @@ class SteamService {
         const entry = {
             action,
             data,
+            profile: this._profile,
             timestamp: Date.now(),
             attempts: 0,
             nextAttemptAt: 0,
@@ -877,10 +884,11 @@ class SteamService {
     // A file has one current intent, whether a write or a delete. An older
     // request may still return from IPC, but it no longer owns a retry.
     _retireCloudReplay(filename) {
-        this._cloudReplays.delete(filename);
+        this._cloudReplays.delete(`${this._profile}:${filename}`);
         const before = this.offlineQueue.length;
         this.offlineQueue = this.offlineQueue.filter((item) => (
-            (item.action !== 'cloudWrite' && item.action !== 'cloudDelete') || item.data?.filename !== filename
+            item.profile !== this._profile || item.data?.filename !== filename
+            || (item.action !== 'cloudWrite' && item.action !== 'cloudDelete')
         ));
         if (this.offlineQueue.length !== before) this._saveOfflineQueue();
     }
@@ -891,7 +899,7 @@ class SteamService {
 
         const findIndex = (predicate) => {
             for (let i = this.offlineQueue.length - 1; i >= 0; i--) {
-                if (predicate(this.offlineQueue[i])) return i;
+                if (this.offlineQueue[i].profile === entry.profile && predicate(this.offlineQueue[i])) return i;
             }
             return -1;
         };
@@ -1000,13 +1008,13 @@ class SteamService {
                 continue;
             }
 
-            if (!this._isQueueActionSupported(normalized.action)) {
+            if (normalized.profile !== this._profile || !this._isQueueActionSupported(normalized.action)) {
                 deferred.push(normalized);
                 continue;
             }
 
             if (normalized.action === 'cloudWrite' || normalized.action === 'cloudDelete') {
-                this._cloudReplays.set(normalized.data?.filename, normalized);
+                this._cloudReplays.set(`${normalized.profile}:${normalized.data?.filename}`, normalized);
             }
             pending.push(normalized);
         }
@@ -1034,10 +1042,15 @@ class SteamService {
 
     async _replayOfflineAction(item) {
         const cloud = item.action === 'cloudWrite' || item.action === 'cloudDelete';
-        const filename = item.data?.filename;
-        const current = () => this._cloudReplays.get(filename) === item;
+        const key = `${item.profile}:${item.data?.filename}`;
+        const current = () => this._cloudReplays.get(key) === item;
         if (cloud && !current()) return;
         try {
+            // An earlier IPC request can outlast the account that started this flush.
+            if (item.profile !== this._profile || !this.isOnline) {
+                this.offlineQueue.push(item);
+                return;
+            }
             const result = await this._invokeQueuedAction(item);
             if (!this._isFlushResultSuccess(item.action, result)) {
                 throw new Error(result?.error || 'Steam API unavailable');
@@ -1049,7 +1062,7 @@ class SteamService {
             item.nextAttemptAt = Date.now() + this._getQueueBackoffMs(item.attempts);
             this.offlineQueue.push(item);
         } finally {
-            if (cloud && current()) this._cloudReplays.delete(filename);
+            if (cloud && current()) this._cloudReplays.delete(key);
         }
     }
 
@@ -1105,9 +1118,22 @@ class SteamService {
     // Stats Cache (local mirror)
     // ============================================================
 
+    _selectProfile() {
+        const profile = this.steamId ? `${this.appId ?? ''}/${this.steamId}` : null;
+        if (profile === this._profile) return;
+        this._profile = profile;
+        this.statsCache = this._loadStatsCache();
+        this.statsCacheTimestamp = 0;
+    }
+
+    // Leave the pre-profile mirror intact. Its owner is unknown.
+    _statsCacheKey() {
+        return `${STEAM_STORAGE_KEYS.STATS_CACHE}/${this._profile ?? 'offline'}`;
+    }
+
     _loadStatsCache() {
         try {
-            const stored = localStorage.getItem(STEAM_STORAGE_KEYS.STATS_CACHE);
+            const stored = localStorage.getItem(this._statsCacheKey());
             return stored ? JSON.parse(stored) : {};
         } catch (err) {
             return {};
@@ -1116,7 +1142,7 @@ class SteamService {
 
     _saveStatsCache() {
         try {
-            localStorage.setItem(STEAM_STORAGE_KEYS.STATS_CACHE, JSON.stringify(this.statsCache || {}));
+            localStorage.setItem(this._statsCacheKey(), JSON.stringify(this.statsCache || {}));
         } catch (err) {
             console.warn('[SteamService] Failed to save stats cache:', err.message);
         }
@@ -1142,17 +1168,8 @@ class SteamService {
             return this.statsCache || {};
         }
 
-        try {
-            const stats = await this.getStats();
-            if (stats && typeof stats === 'object') {
-                this.statsCache = { ...(this.statsCache || {}), ...stats };
-                this.statsCacheTimestamp = Date.now();
-                this._saveStatsCache();
-            }
-        } catch (err) {
-            console.warn('[SteamService] Failed to refresh stats cache:', err.message);
-        }
-
+        // getStats owns the guarded merge and persists it once.
+        await this.getStats();
         return this.statsCache || {};
     }
 
@@ -1578,8 +1595,10 @@ class SteamService {
             return null;
         }
 
+        const revision = this._statusRevision;
         try {
             const value = await ipcRenderer.invoke(STEAM_IPC.GET_STAT, name);
+            if (revision !== this._statusRevision || !this.isOnline) return null;
             if (value !== null && value !== undefined) {
                 this._setCachedStat(name, value);
             }
@@ -1663,8 +1682,10 @@ class SteamService {
             return {};
         }
 
+        const revision = this._statusRevision;
         try {
             const stats = await ipcRenderer.invoke(STEAM_IPC.GET_STATS, names);
+            if (revision !== this._statusRevision || !this.isOnline) return {};
             if (stats && typeof stats === 'object') {
                 this.statsCache = { ...(this.statsCache || {}), ...stats };
                 this.statsCacheTimestamp = Date.now();

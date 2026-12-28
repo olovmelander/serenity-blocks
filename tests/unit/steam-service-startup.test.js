@@ -256,6 +256,67 @@ describe('SteamService startup state handling', () => {
         expect(reads()).toHaveLength(1);
     });
 
+    it('keeps cached stats separate when the active profile changes', async () => {
+        const { service, status } = await onlineService();
+        service._setCachedStat('lines', 12);
+        await service._syncFromMainProcessStatus({ ...status, steamId: '44' });
+        expect(service.getCachedStat('lines')).toBe(0);
+        service._setCachedStat('lines', 7);
+        await service._syncFromMainProcessStatus(status);
+        expect(service.getCachedStat('lines')).toBe(12);
+    });
+
+    it('discards delayed stat and capability reads from the previous profile', async () => {
+        const { service, status, invoke } = await onlineService();
+        const deferred = Promise.withResolvers();
+        invoke.mockReturnValueOnce(deferred.promise);
+        const stats = service.refreshStatsCache();
+        const single = Promise.withResolvers();
+        invoke.mockReturnValueOnce(single.promise);
+        const value = service.getStat('lines');
+        const slow = Promise.withResolvers();
+        invoke.mockReturnValueOnce(slow.promise);
+        const caps = service.refreshCapabilities();
+        await service._syncFromMainProcessStatus({ ...status, steamId: '44' });
+        service._setCachedStat('lines', 7);
+        deferred.resolve({ lines: 9999 });
+        single.resolve(901);
+        slow.resolve({ cloud: false });
+        await Promise.all([stats, value, caps]);
+        expect(service.getCachedStat('lines')).toBe(7);
+        expect(service.capabilities.cloud).toBe(true);
+    });
+
+    it('keeps offline changes with the profile that made them across account switches', async () => {
+        const { service, status, invoke } = await onlineService();
+        await service._syncFromMainProcessStatus({ ...status, connected: false });
+        await service.cloudDelete('settings.json');
+        await service._syncFromMainProcessStatus({ ...status, steamId: '44' });
+        expect(invoke).not.toHaveBeenCalledWith(STEAM_IPC.CLOUD_DELETE, 'settings.json');
+        await service._syncFromMainProcessStatus(status);
+        expect(invoke).toHaveBeenCalledWith(STEAM_IPC.CLOUD_DELETE, 'settings.json');
+    });
+
+    it('rechecks the active profile before every queued operation in a slow batch', async () => {
+        const { service, status, invoke } = await onlineService();
+        await service._syncFromMainProcessStatus({ ...status, appId: 480, connected: false });
+        service._setCachedStat('lines', 10);
+        await service.cloudWrite('first.json', '{}');
+        await service.cloudDelete('second.json');
+        const delayed = Promise.withResolvers();
+        invoke.mockResolvedValueOnce({ cloud: true }).mockReturnValueOnce(delayed.promise);
+        const flushing = service._syncFromMainProcessStatus({ ...status, appId: 480 });
+        await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith(STEAM_IPC.CLOUD_WRITE, 'first.json', '{}'));
+        await service._syncFromMainProcessStatus({ ...status, appId: 481 });
+        delayed.resolve(true);
+        await flushing;
+        expect(invoke).not.toHaveBeenCalledWith(STEAM_IPC.CLOUD_DELETE, 'second.json');
+        expect(service.getCachedStat('lines')).toBe(0);
+        await service._syncFromMainProcessStatus({ ...status, appId: 480 });
+        expect(invoke).toHaveBeenCalledWith(STEAM_IPC.CLOUD_DELETE, 'second.json');
+        expect(service.getCachedStat('lines')).toBe(10);
+    });
+
     it('reports connecting while main-process Steam bootstrap is still pending', async () => {
         const harness = createElectronApiHarness({
             initialized: false,
