@@ -4,7 +4,6 @@ import {
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import EventEmitter from 'eventemitter3';
 import { createBaseBoardScene } from '../../src/rendering/phaser/base-board-scene.js';
 import { createBoardGrid, markBoardDirty } from '../../src/core/board.js';
 import { insertGarbageEntries } from '../../src/core/garbage.js';
@@ -14,6 +13,7 @@ import { insertGarbageEntries } from '../../src/core/garbage.js';
 // exercise its numeric commands without booting a DOM/GPU renderer.
 const graphicsPath = new URL('../../node_modules/phaser/src/gameobjects/graphics/Graphics.js', import.meta.url);
 const graphicsRequire = createRequire(graphicsPath);
+const EventEmitter = graphicsRequire('../../events/EventEmitter.js');
 const graphicsModule = { exports: {} };
 runInNewContext(readFileSync(graphicsPath, 'utf8'), {
     module: graphicsModule,
@@ -32,7 +32,7 @@ function graphics() {
     Object.assign(result, {
         commandBuffer: [], defaultFillColor: -1, defaultStrokeColor: -1, _lineWidth: 1, clearCount: 0,
     });
-    const clear = result.clear;
+    const { clear } = result;
     result.clear = function clearCounted() { this.clearCount++; return clear.call(this); };
     return result;
 }
@@ -40,8 +40,12 @@ const PHASER = { Scene: class {}, BlendModes: { ADD: 1, NORMAL: 0 } };
 const Scene = createBaseBoardScene(PHASER);
 function state() {
     return {
-        boardGrid: createBoardGrid(), boardVersion: 0, lockedPieces: [],
-        currentPiece: { type: 'O', color: '#ffaa00', x: 4, y: 4, shape: [[1, 1], [1, 1]] },
+        boardGrid: createBoardGrid(),
+        boardVersion: 0,
+        lockedPieces: [],
+        currentPiece: {
+            type: 'O', color: '#ffaa00', x: 4, y: 4, shape: [[1, 1], [1, 1]],
+        },
     };
 }
 function boot(gs = state()) {
@@ -61,22 +65,32 @@ function boot(gs = state()) {
 }
 function referenceCurrent(scene, draw) {
     const piece = scene.gameState.currentPiece;
-    scene.drawFusedPiece(draw, piece.shape, piece.x, piece.y,
-        scene.colorToInt(scene.getThemedColor(piece.type, piece.color)), {
-            alpha: 1, fx: scene._pieceFx(piece.type), gloss: true,
+    scene.drawFusedPiece(
+        draw,
+        piece.shape,
+        piece.x,
+        piece.y,
+        scene.colorToInt(scene.getThemedColor(piece.type, piece.color)),
+        {
+            alpha: 1,
+            fx: scene._pieceFx(piece.type),
+            gloss: true,
             skipHiddenRows: !scene.gameState.isInfinityMode,
-        });
+        },
+    );
 }
 
 describe('retained Phaser presentation preserves real command buffers', () => {
     const scenes = [];
     beforeEach(() => {
         vi.stubGlobal('window', {
-            Phaser: PHASER, addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
+            Phaser: PHASER,
+            addEventListener() {},
+            removeEventListener() {},
+            dispatchEvent() {},
             settingsManager: { get: () => ({ reducedMotion: false, themeBasedTetrominos: false }) },
             matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
         });
-        vi.stubGlobal('CustomEvent', class { constructor(type) { this.type = type; } });
         vi.spyOn(console, 'log').mockImplementation(() => {});
         vi.spyOn(console, 'error').mockImplementation(() => {});
     });
@@ -99,13 +113,15 @@ describe('retained Phaser presentation preserves real command buffers', () => {
         // The landing shadow breathes with the board's pulse: a new pulse every frame.
         const pulses = new Set();
         const realShadow = scene.drawLandingShadow.bind(scene);
-        vi.spyOn(scene, 'drawLandingShadow').mockImplementation((graphics, options) => {
-            pulses.add(options.pulse); return realShadow(graphics, options);
+        vi.spyOn(scene, 'drawLandingShadow').mockImplementation((target, options) => {
+            pulses.add(options.pulse);
+            return realShadow(target, options);
         });
         const layer = scene.pieceGraphics;
         for (let frame = 0; frame < 120; frame++) {
-            scene.scene.systems.time.now = frame * 1000 / 120;
-            scene.update(frame * 1000 / 120, 1000 / 120);
+            const now = (frame * 1000) / 120;
+            scene.scene.systems.time.now = now;
+            scene.update(now, 1000 / 120);
             const actual = [...layer.commandBuffer];
             const actualLineWidth = layer._lineWidth;
             const reference = graphics();
@@ -128,7 +144,7 @@ describe('retained Phaser presentation preserves real command buffers', () => {
         expect(layer.commandBuffer.slice(-20)).toEqual(reference.commandBuffer.slice(-20));
     });
 
-    it('invalidates body commands for fractional movement, shape edits, style values, color, clipping and resize', () => {
+    it('invalidates body commands on fractional moves, shape edits, style, color, clipping and resize', () => {
         const scene = board();
         const fx = { ...scene._pieceFx('O') };
         scene._pieceFx = () => fx;
@@ -160,8 +176,15 @@ describe('retained Phaser presentation preserves real command buffers', () => {
 
     it('keeps animated pieces between the ghost and retained active body', () => {
         const gs = state();
-        gs.lockedPieces.push({ type: 'GARBAGE', color: '#808080', x: 2, y: 18,
-            shape: [[1, 1, 0, 1]], isAnimating: true, animationOffset: 1 });
+        gs.lockedPieces.push({
+            type: 'GARBAGE',
+            color: '#808080',
+            x: 2,
+            y: 18,
+            shape: [[1, 1, 0, 1]],
+            isAnimating: true,
+            animationOffset: 1,
+        });
         const scene = board(gs);
         const layer = scene.pieceGraphics;
         for (const offset of [1, 0.75, 0.1, 0]) {
@@ -214,7 +237,9 @@ describe('retained Phaser presentation preserves real command buffers', () => {
 
     it('tracks live offsets, zero-offset starts, completion and a marked in-place restart', () => {
         const gs = state();
-        const piece = { type: 'T', color: '#aabbcc', x: 4, y: 14, shape: [[1]], isAnimating: true, animationOffset: 0 };
+        const piece = {
+            type: 'T', color: '#aabbcc', x: 4, y: 14, shape: [[1]], isAnimating: true, animationOffset: 0,
+        };
         gs.lockedPieces = [piece];
         const scene = board(gs);
         const draw = vi.spyOn(scene, 'drawFusedPiece');
@@ -272,8 +297,13 @@ describe('retained Phaser presentation preserves real command buffers', () => {
     it('retires simultaneous completions without reordering the remaining animations', () => {
         const gs = state();
         gs.lockedPieces = Array.from({ length: 1000 }, (_, x) => ({
-            type: 'GARBAGE', color: '#808080', shape: [[1]], x, y: 20,
-            isAnimating: true, animationOffset: 0.5,
+            type: 'GARBAGE',
+            color: '#808080',
+            shape: [[1]],
+            x,
+            y: 20,
+            isAnimating: true,
+            animationOffset: 0.5,
         }));
         const scene = board(gs);
         const draw = vi.spyOn(scene, 'drawFusedPiece').mockImplementation(() => {});
@@ -295,7 +325,9 @@ describe('retained Phaser presentation preserves real command buffers', () => {
         const gs = state();
         gs.currentPiece = null;
         gs.blind = { clockMs: 0, pieceTicks: 0, version: 0 };
-        gs.boardGrid[23][0] = { type: 'T', color: '#0000ff', id: 1, blind: 5 };
+        gs.boardGrid[23][0] = {
+            type: 'T', color: '#0000ff', id: 1, blind: 5,
+        };
         gs.boardGrid[23][1] = { type: 'T', color: '#0000ff', id: 2 };
         return gs;
     }
@@ -361,8 +393,16 @@ describe('retained Phaser presentation preserves real command buffers', () => {
 
     it('leaves a hidden piece out of the rising-garbage animation', () => {
         const gs = state();
-        gs.lockedPieces.push({ type: 'GARBAGE', color: '#808080', x: 2, y: 18,
-            shape: [[1, 1, 0, 1]], isAnimating: true, animationOffset: 1, blindTicks: 12 });
+        gs.lockedPieces.push({
+            type: 'GARBAGE',
+            color: '#808080',
+            x: 2,
+            y: 18,
+            shape: [[1, 1, 0, 1]],
+            isAnimating: true,
+            animationOffset: 1,
+            blindTicks: 12,
+        });
         const scene = board(gs);
         const draw = vi.spyOn(scene, 'drawFusedPiece');
         scene.drawAnimatedPieces();
