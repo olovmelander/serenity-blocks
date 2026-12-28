@@ -68,6 +68,7 @@ export function parsePlan(args) {
             backend,
             targetFps,
             vsync: !!values.vsync,
+            onScreen: true,
             scaleFactor: 1,
             width: number('width', 1920, 640, 7680),
             height: number('height', 1080, 360, 4320),

@@ -5,11 +5,13 @@
  *   node scripts/run-electron.mjs scripts/theme-fleet-bench-worker.mjs --spec=<spec.json>
  * Every setting travels in the JSON spec: Electron exits silently on some URL arguments.
  *
- * The window is shown inactive and parked off-screen, at the display's size and scale factor, so
- * its frames run at full rate without covering the desktop. With `vsync: false` Chromium's vsync
- * and frame-rate limit are off, so the frame rate is what the machine can do, not the panel's.
+ * The fleet defaults to an inactive window parked off-screen. Native hardware trials opt into
+ * a visible window because some compositors suspend animation frames outside the display.
+ * With `vsync: false` Chromium's vsync and frame-rate limit are off.
  */
-import { app, BrowserWindow, contentTracing } from 'electron';
+import {
+    app, BrowserWindow, contentTracing, screen,
+} from 'electron';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -121,9 +123,12 @@ async function main() {
         app.exit(3);
     }, spec.hardTimeoutMs || 240_000);
 
+    const { x, y } = spec.onScreen
+        ? screen.getPrimaryDisplay().workArea
+        : { x: -spec.width - 600, y: 0 };
     const win = new BrowserWindow({
-        x: -spec.width - 600,
-        y: 0,
+        x,
+        y,
         width: spec.width,
         height: spec.height,
         useContentSize: true,
@@ -142,7 +147,8 @@ async function main() {
         }
     });
     win.webContents.on('render-process-gone', (_e, d) => { cell.error = `render-process-gone:${d?.reason}`; });
-    win.showInactive();
+    if (spec.onScreen) win.show();
+    else win.showInactive();
     // The debugger needs a live page target before it can take Page.* commands.
     await win.loadURL('about:blank');
 

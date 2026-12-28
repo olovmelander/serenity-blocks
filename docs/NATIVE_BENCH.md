@@ -11,8 +11,12 @@ node scripts/native-bench.mjs
 Electron may download its pinned binary on first use. The runner builds once in a temporary directory
 with `VITE_DEV_HARNESS=1`. It serves the production bundle on a random loopback port and uses the
 [existing fleet worker](../scripts/theme-fleet-bench-worker.mjs) in a fresh Electron process and
-profile per trial. It leaves the normal `dist` directory and player saves alone. Each trial runs
-Single Player in an inactive off-screen window. This exercises the browser build inside Electron.
+profile per trial. It leaves the normal `dist` directory and player saves alone. Each trial opens
+a focused, frameless Single Player window at the top left of the primary display's work area.
+Keep the window visible and leave the controls untouched. Some compositors suspend animation
+frames outside the visible desktop. The runner rejects measurements if the OS resizes the
+requested viewport. Use `--width` and `--height` for a smaller display. To stop the sweep,
+return to the terminal and press Ctrl+C. This exercises the browser build inside Electron.
 The packaged desktop shell, Steam and display scanout need separate checks.
 
 ## Workload and variations
