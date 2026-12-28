@@ -116,6 +116,58 @@ function snapshot(overrides = {}) {
 }
 
 describe('opponent HUD changed-value presentation', () => {
+    function livePreview() {
+        const counts = counters();
+        installDocument(counts);
+        const board = makeBoard(counts);
+        board.nextCtxs = [{}];
+        const watcher = makeWatcher(board);
+        watcher.watchedPlayers = ['P2'];
+        watcher.animationFrameId = 0;
+        return watcher;
+    }
+
+    it('paints only the latest queue per frame, even before the first grid arrives', () => {
+        const watcher = livePreview();
+        watcher.updateFromState([snapshot({ nextPieces: ['T', 'I'] })]);
+        watcher.updateFromState([snapshot({ nextPieces: ['J'] })]);
+        watcher.updateFromState([snapshot({ frags: 1 })]);
+        expect(watcher._renderNextQueue).not.toHaveBeenCalled();
+        watcher._animate();
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenCalledExactlyOnceWith([{}], ['J']);
+        watcher.updateFromState([snapshot({ nextPieces: ['L'] })]);
+        watcher.updateFromState([snapshot({ nextPieces: ['J'] })]);
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+        watcher.updateFromState([snapshot({ nextPieces: [] })]);
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenLastCalledWith([{}], []);
+    });
+
+    it('does not replay a pending preview over a newer synchronous paint after stopping', () => {
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const watcher = livePreview();
+        watcher.updateFromState([snapshot({ nextPieces: ['I'] })]);
+        watcher.stopAnimationLoop();
+        watcher.updateFromState([snapshot({ nextPieces: ['T'] })]);
+        expect(watcher._renderNextQueue).toHaveBeenCalledExactlyOnceWith([{}], ['T']);
+        watcher.animationFrameId = 1;
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+    });
+
+    it('retries a failed preview paint on the next frame without another packet', () => {
+        const watcher = livePreview();
+        watcher._renderNextQueue.mockImplementationOnce(() => { throw new Error('paint'); });
+        watcher.updateFromState([snapshot({ nextPieces: ['O'] })]);
+        expect(() => watcher._animate()).toThrow('paint');
+        watcher._animate();
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenCalledTimes(2);
+        expect(watcher._renderNextQueue).toHaveBeenLastCalledWith([{}], ['O']);
+    });
+
     it.each(['palette', 'resize'])('refreshes idle tiles, preview and spotlight once on %s', (change) => {
         const counts = counters();
         installDocument(counts);

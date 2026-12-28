@@ -991,7 +991,10 @@ export class OpponentWatchManager {
             const board = this.playerBoards.get(playerId);
             if (!player || !board) return;
             // A theme switch or resize can happen with no new snapshot.
-            if (refreshPreviews) this._updateNextQueue(playerId, board, player.nextPieces);
+            if (board.pendingPreview || refreshPreviews) {
+                this._updateNextQueue(playerId, board, board.pendingPreview ?? player.nextPieces);
+                board.pendingPreview = null;
+            }
             if (!player.grid) return;
 
             // Compare the same interpolated sample we present, even when several
@@ -1667,7 +1670,16 @@ export class OpponentWatchManager {
             const board = this.playerBoards.get(stateId);
             if (board) {
                 const hud = this._getBoardHudNodes(board);
-                this._updateNextQueue(stateId, board, state.nextPieces);
+                // Coalesce snapshots and interpolated samples before reading
+                // layout and drawing the three preview canvases.
+                if (state.nextPieces) {
+                    if (this.animationFrameId != null) {
+                        board.pendingPreview = state.nextPieces;
+                    } else {
+                        board.pendingPreview = null;
+                        this._updateNextQueue(stateId, board, state.nextPieces);
+                    }
+                }
 
                 // Update alive status. A late joiner WAITING to spawn next round is isAlive:false
                 // but NOT eliminated — show a distinct "next round" overlay, NEVER the skull.
