@@ -73,9 +73,8 @@ export class SnapshotInterpolator {
             : 1000 / 30;
 
         // Max buffer size to prevent memory leaks
-        this.maxBufferSize = Number.isFinite(config.maxBufferSize)
-            ? config.maxBufferSize
-            : (this.adaptive ? 24 : 10);
+        const defaultBufferSize = this.adaptive ? 24 : 10;
+        this.maxBufferSize = Number.isFinite(config.maxBufferSize) ? config.maxBufferSize : defaultBufferSize;
 
         // Map of steamId -> Array<Snapshot>
         this.playerBuffers = new Map();
@@ -211,7 +210,7 @@ export class SnapshotInterpolator {
      * Get interpolated state for a specific player at the current render time
      * @param {string} steamId - Player Steam ID
      * @param {number} renderTime - Current time - interpolation delay
-     * @returns {Object|null} Interpolated player state
+     * @returns {Object|null} Borrowed, read-only state for this frame
      */
     getInterpolatedState(steamId, renderTime) {
         const interpolationDelay = this.getInterpolationDelay(steamId);
@@ -345,42 +344,30 @@ export class SnapshotInterpolator {
         const fromState = fromNode.data;
         const toState = toNode.data;
 
-        // Calculate factor (0.0 to 1.0)
-        const duration = toNode.timestamp - fromNode.timestamp;
-        let t = 0;
-        if (duration > 0) {
-            t = (targetTime - fromNode.timestamp) / duration;
-        }
-
-        // Clamp t
-        t = Math.max(0, Math.min(1, t));
-
         // Grid and shape switch together. A kick must move with its rotation, and
         // the next piece can have the same type as the one now in the grid.
         const fromPiece = fromState.currentPiece;
         const toPiece = toState.currentPiece;
-        let interpolatedPiece = toPiece;
-        if (fromPiece && toPiece
-            && fromPiece.type === toPiece.type
-            && fromPiece.rotation === toPiece.rotation
-            && fromState.lockSeq === toState.lockSeq
-            && fromState.piecesPlaced === toState.piecesPlaced
-            && Math.abs(toPiece.x - fromPiece.x) < 5
-            && Math.abs(toPiece.y - fromPiece.y) < 5
-            && clearDiagonal(fromPiece, toPiece, toState.grid)) {
-            const piece = this._getScratchPiece(steamId);
-            piece.type = toPiece.type;
-            piece.shape = toPiece.shape;
-            piece.x = this._lerp(fromPiece.x, toPiece.x, t);
-            piece.y = this._lerp(fromPiece.y, toPiece.y, t);
-            piece.rotation = toPiece.rotation;
-            piece.color = toPiece.color;
-            interpolatedPiece = piece;
-        }
+        // Most pairs have no motion. Like the oldest/newest samples, they
+        // already contain every display field and need no per-frame copy.
+        if (!fromPiece || !toPiece || (fromPiece.x === toPiece.x && fromPiece.y === toPiece.y)
+            || fromPiece.type !== toPiece.type || fromPiece.rotation !== toPiece.rotation
+            || fromState.lockSeq !== toState.lockSeq || fromState.piecesPlaced !== toState.piecesPlaced
+            || !(Math.abs(toPiece.x - fromPiece.x) < 5 && Math.abs(toPiece.y - fromPiece.y) < 5)
+            || !clearDiagonal(fromPiece, toPiece, toState.grid)) return toState;
 
-        // Return a reusable wrapper so buffered snapshots stay immutable.
+        const duration = toNode.timestamp - fromNode.timestamp;
+        const progress = duration > 0 ? (targetTime - fromNode.timestamp) / duration : 0;
+        const t = Math.max(0, Math.min(1, progress));
+        const piece = this._getScratchPiece(steamId);
+        piece.type = toPiece.type;
+        piece.shape = toPiece.shape;
+        piece.x = this._lerp(fromPiece.x, toPiece.x, t);
+        piece.y = this._lerp(fromPiece.y, toPiece.y, t);
+        piece.rotation = toPiece.rotation;
+        piece.color = toPiece.color;
         const out = this._getScratchState(steamId, toState);
-        out.currentPiece = interpolatedPiece;
+        out.currentPiece = piece;
         return out;
     }
 
@@ -425,7 +412,8 @@ export class SnapshotInterpolator {
         const shouldReset = !timeline
             || timeline.type !== key.type
             || key.value < timeline.lastValue
-            || (roundGeneration != null && timeline.roundGeneration != null && roundGeneration !== timeline.roundGeneration);
+            || (roundGeneration != null && timeline.roundGeneration != null
+                && roundGeneration !== timeline.roundGeneration);
 
         if (shouldReset) {
             timeline = {

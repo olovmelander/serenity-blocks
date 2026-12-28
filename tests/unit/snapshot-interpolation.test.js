@@ -43,6 +43,38 @@ function samplePair(from, to, elapsed = 10) {
 }
 
 describe('SnapshotInterpolator', () => {
+    it('borrows discrete frames and keeps the motion scratch separate from the network state', () => {
+        const samples = new SnapshotInterpolator({ interpolationDelay: 90 });
+        const push = (index, x, lockSeq, clearing = false) => {
+            const frame = makeSnapshot({
+                snapshotSeq: index, simTick: index * 2, receivedAt: index * 40, x,
+            });
+            const player = frame.players[0];
+            player.lockSeq = lockSeq;
+            player.blind = index === 2;
+            if (clearing) player.currentPiece = null;
+            Object.freeze(player.currentPiece);
+            Object.freeze(player);
+            samples.addSnapshot(frame);
+            return player;
+        };
+        push(1, 2, 0);
+        const still = push(2, 2, 0);
+        expect(samples.getInterpolatedState('remote', 150)).toBe(still);
+        expect(still.blind).toBe(true);
+        const moved = push(3, 4, 0);
+        const midway = samples.getInterpolatedState('remote', 190);
+        expect(midway.currentPiece.x).toBe(3);
+        expect(midway.blind).toBe(false);
+        expect(moved.currentPiece.x).toBe(4);
+        const locked = push(4, 3, 1);
+        expect(samples.getInterpolatedState('remote', 230)).toBe(locked);
+        const clearing = push(5, 0, 1, true);
+        expect(samples.getInterpolatedState('remote', 270)).toBe(clearing);
+        expect(still.currentPiece.x).toBe(2);
+        expect(locked.currentPiece.x).toBe(3);
+    });
+
     it('applies a floor kick with its rotation so the upright I stays on the board', () => {
         const before = {
             type: 'I', shape: SHAPES.I, rotation: 0, x: 0, y: 21,
