@@ -359,3 +359,58 @@ describe('mode card startup across overlapping requests', () => {
         expect(release).toHaveBeenCalledOnce();
     });
 });
+
+describe('application menu and input ownership', () => {
+    it('releases replay, menu and controller listeners and dispatches each button once', async () => {
+        const { EVENTS, eventBus } = await import('../../src/events/event-bus.js');
+        const { ModalManager } = await import('../../src/ui/modals.js');
+        const oldWindow = window;
+        vi.stubGlobal('window', new EventTarget());
+        const nodes = {
+            'next-track-btn': new EventTarget(),
+            'random-theme-btn': new EventTarget(),
+            'open-replays-btn': new EventTarget(),
+        };
+        vi.spyOn(document, 'getElementById').mockImplementation((id) => nodes[id] ?? null);
+        vi.spyOn(await import('../../src/ui/settings.js'), 'initializeSettingsUI').mockImplementation(() => {});
+        vi.spyOn(await import('../../src/ui/controls.js'), 'setupKeyboardControls').mockImplementation(() => {});
+        const app = {
+            cleanupHandlers: [],
+            gamepadController: { setGameActions: vi.fn() },
+            settingsManager: { get: () => ({}) },
+            modalManager: Object.assign(Object.create(ModalManager.prototype), {
+                modals: {}, menuCoverage: { destroy: vi.fn() },
+            }),
+            soundManager: { nextTrack: vi.fn() },
+            switchToRandomTheme: vi.fn(),
+            updateGamepadStatusDisplay: vi.fn(),
+            _returnToMainMenu: vi.fn(),
+            _playDemoData: vi.fn().mockResolvedValue(),
+        };
+        try {
+            SerenityBlocks.prototype.setupUI.call(app);
+            SerenityBlocks.prototype.exposeGlobalControls.call(app);
+            const show = vi.spyOn(app.demoBrowser, 'show').mockImplementation(() => {});
+            const useMenu = () => {
+                Object.values(nodes).forEach((node) => node.dispatchEvent(new Event('click')));
+                eventBus.emit(EVENTS.EXIT_TO_MAIN_MENU);
+                eventBus.emit(EVENTS.OPEN_DEMO_BROWSER);
+                eventBus.emit(EVENTS.PLAY_DEMO, { demo: { id: 8 } });
+                window.dispatchEvent(new Event('gamepadStatusChanged'));
+            };
+            useMenu();
+            app.cleanupHandlers.splice(0).forEach((release) => release());
+            app.modalManager.destroy();
+            useMenu();
+            expect(show).toHaveBeenCalledTimes(2);
+            expect(app._playDemoData).toHaveBeenCalledOnce();
+            expect(app._returnToMainMenu).toHaveBeenCalledOnce();
+            expect(app.updateGamepadStatusDisplay).toHaveBeenCalledTimes(2); // initial and one reconnect
+            expect(app.soundManager.nextTrack).toHaveBeenCalledOnce();
+            expect(app.switchToRandomTheme).toHaveBeenCalledOnce();
+        } finally {
+            vi.restoreAllMocks();
+            vi.stubGlobal('window', oldWindow);
+        }
+    });
+});

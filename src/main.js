@@ -46,7 +46,7 @@ import {
     showComboPopup,
     drawNextPieces,
 } from './rendering/draw.js';
-import { updateNextQueue, drawPiece as drawNextPiece } from './ui/next-queue-ui.js';
+import { updateNextQueue } from './ui/next-queue-ui.js';
 import { WebGLRenderer } from './rendering/renderer.js';
 import { createBoardScene } from './rendering/phaser/board-scene.js';
 import { createPhaserGame } from './rendering/phaser/game-boot.js';
@@ -2357,7 +2357,7 @@ class SerenityBlocks {
         // Setup start button click handler (for old button-based UI)
         const startGameBtn = document.getElementById('start-game-btn');
         if (startGameBtn) {
-            startGameBtn.addEventListener('click', async () => {
+            const onStart = async () => {
                 try {
                     // Get the currently selected mode from UI
                     const selectedMode = this.gameModeUI.getMode();
@@ -2382,7 +2382,9 @@ class SerenityBlocks {
                     console.error('[Main] Failed to start game:', error);
                     window.dispatchEvent(new CustomEvent('serenity:toast', { detail: { type: 'error', message: `The game could not start. ${error.message}` } }));
                 }
-            });
+            };
+            startGameBtn.addEventListener('click', onStart);
+            this.cleanupHandlers.push(() => startGameBtn.removeEventListener('click', onStart));
         }
 
         // Deprecated: Keep legacy gameState for backward compatibility
@@ -2894,36 +2896,30 @@ class SerenityBlocks {
      * Setup UI buttons and interactions
      */
     setupUI() {
-        this.demoBrowser = new DemoBrowser(this.demoManager, this.gameModeManager);
-        this.cleanupHandlers.push(() => this.demoBrowser.destroy());
-
+        const demoBrowser = new DemoBrowser(this.demoManager, this.gameModeManager);
+        this.demoBrowser = demoBrowser;
+        const showReplays = () => demoBrowser.show();
         const replaysBtn = document.getElementById('open-replays-btn');
-        if (replaysBtn) {
-            replaysBtn.addEventListener('click', () => {
-                this.demoBrowser.show();
-            });
-        }
-
-        // Listen for global open requests (e.g. from Game Over screens)
-        eventBus.on(EVENTS.OPEN_DEMO_BROWSER, () => {
-            if (this.demoBrowser) {
-                this.demoBrowser.show();
-            }
+        replaysBtn?.addEventListener('click', showReplays);
+        this.cleanupHandlers.push(() => {
+            replaysBtn?.removeEventListener('click', showReplays);
+            demoBrowser.destroy();
         });
+        this.cleanupHandlers.push(eventBus.on(EVENTS.OPEN_DEMO_BROWSER, showReplays));
 
         // Listen for return to main menu requests
-        eventBus.on(EVENTS.EXIT_TO_MAIN_MENU, (payload) => {
+        this.cleanupHandlers.push(eventBus.on(EVENTS.EXIT_TO_MAIN_MENU, (payload) => {
             this._returnToMainMenu();
             // A GPU loss used to drop the player at the menu with no word why (audit 2026-10-18).
             if (payload?.reason === 'gpu-loss-unrecoverable') window.dispatchEvent(new CustomEvent('serenity:toast', { detail: { type: 'warning', message: 'The graphics device stopped responding, so the game returned to the menu.' } }));
-        });
+        }));
 
         // Listen for "Watch Again" replay requests from the Demo Complete modal
-        eventBus.on(EVENTS.PLAY_DEMO, ({ demo }) => {
+        this.cleanupHandlers.push(eventBus.on(EVENTS.PLAY_DEMO, ({ demo }) => {
             this._playDemoData(demo).catch((err) => {
                 console.error('[Main] Failed to replay demo:', err);
             });
-        });
+        }));
 
         // Setup modal UI with callbacks (pass gameModeManager for Serenity Hub icon)
         setupModalUI(this.modalManager, {
@@ -3132,20 +3128,13 @@ class SerenityBlocks {
             },
         });
 
-        // Start button
-        document.getElementById('start-btn')?.addEventListener('click', () => {
-            this.startGame();
-        });
-
-        // Random theme button (already handled in setupModalUI, but keeping for backwards compatibility)
-        document.getElementById('random-theme-btn')?.addEventListener('click', () => {
-            this.switchToRandomTheme();
-        });
-
-        // Next track button (already handled in setupModalUI, but keeping for backwards compatibility)
-        document.getElementById('next-track-btn')?.addEventListener('click', () => {
-            this.soundManager.nextTrack();
-        });
+        // ModalManager owns the next-track and random-theme buttons.
+        const start = document.getElementById('start-btn');
+        if (start) {
+            const onStart = () => this.startGame();
+            start.addEventListener('click', onStart);
+            this.cleanupHandlers.push(() => start.removeEventListener('click', onStart));
+        }
     }
 
     /**
@@ -3167,13 +3156,13 @@ class SerenityBlocks {
                 // The board is rendered by the Phaser board scene; there is no
                 // canvas fallback renderer.
             },
-            onLevelUp: (level) => {
+            onLevelUp: () => {
                 const gameState = getState();
                 if (!gameState) return;
                 updateStats(gameState);
                 this.updatePhaserStats(gameState);
             },
-            onScoreAdd: (points) => {
+            onScoreAdd: () => {
                 const gameState = getState();
                 if (!gameState) return;
                 updateStats(gameState);
@@ -3288,6 +3277,10 @@ class SerenityBlocks {
             // Fallback to legacy state
             return this.gameState;
         };
+
+        const isPlayerPaused = (multiplayerState, playerNum) => (
+            Boolean(multiplayerState?.playerPaused?.[playerNum - 1])
+        );
 
         // Expose game control functions
         window.move = (dir) => {
@@ -3431,10 +3424,6 @@ class SerenityBlocks {
             }
             return playerNum === 1 ? multiplayerState.player1 : multiplayerState.player2;
         };
-
-        const isPlayerPaused = (multiplayerState, playerNum) => (
-            Boolean(multiplayerState?.playerPaused?.[playerNum - 1])
-        );
 
         // Expose Player 2 controls for multiplayer
         window.moveP2 = (dir) => {
@@ -3607,14 +3596,6 @@ class SerenityBlocks {
             );
         };
 
-        this.gameplayInputQueue = [];
-
-        const enqueueGameplayCommand = (command) => {
-            if (typeof command === 'function') {
-                this.gameplayInputQueue.push(command);
-            }
-        };
-
         const runGameplayCommand = (command) => {
             if (typeof command !== 'function') return false;
             try {
@@ -3653,16 +3634,10 @@ class SerenityBlocks {
                     return false;
                 }
 
-                if (command.type === 'move') {
-                    return window.move?.(command.value);
-                } else if (command.type === 'rotate') {
-                    return window.rotate?.(command.value);
-                } else if (command.type === 'softDrop') {
-                    return window.softDrop?.();
-                } else if (command.type === 'hardDrop') {
-                    return window.hardDrop?.();
-                }
-
+                if (command.type === 'move') return window.move?.(command.value);
+                if (command.type === 'rotate') return window.rotate?.(command.value);
+                if (command.type === 'softDrop') return window.softDrop?.();
+                if (command.type === 'hardDrop') return window.hardDrop?.();
                 return false;
             };
 
@@ -3720,19 +3695,6 @@ class SerenityBlocks {
             requestHardDropP4: () => runGameplayCommand(() => window.hardDropP4?.()),
         };
 
-        this.flushGameplayInputQueue = () => {
-            if (!this.gameplayInputQueue?.length) return;
-
-            const queue = this.gameplayInputQueue.splice(0, this.gameplayInputQueue.length);
-            queue.forEach((command) => {
-                try {
-                    command();
-                } catch (error) {
-                    console.error('[Main] Gameplay input command failed:', error);
-                }
-            });
-        };
-
         setupKeyboardControls(this.inputController, this.settingsManager.get(), gameActions);
 
         // Setup gamepad controls
@@ -3753,9 +3715,9 @@ class SerenityBlocks {
         }
 
         // Listen for gamepad status changes to update UI
-        window.addEventListener('gamepadStatusChanged', (e) => {
-            this.updateGamepadStatusDisplay();
-        });
+        const updateStatus = () => this.updateGamepadStatusDisplay();
+        window.addEventListener('gamepadStatusChanged', updateStatus);
+        this.cleanupHandlers.push(() => window.removeEventListener('gamepadStatusChanged', updateStatus));
 
         // Initial gamepad status update
         this.updateGamepadStatusDisplay();
@@ -3959,7 +3921,6 @@ class SerenityBlocks {
             return;
         }
 
-        this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
 
@@ -4052,7 +4013,6 @@ class SerenityBlocks {
      */
     pauseGameOnly() {
         console.log('[Main] Pausing game only (no settings modal)');
-        this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
 
@@ -4161,7 +4121,6 @@ class SerenityBlocks {
      * Pause the game
      */
     pauseGame() {
-        this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
 
@@ -4216,7 +4175,6 @@ class SerenityBlocks {
     openSettingsMenu() {
         if (this.gameState.isGameOver) return;
 
-        this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
 
@@ -4267,7 +4225,6 @@ class SerenityBlocks {
         if (this.gameState.isGameOver || !this.gameState.isPaused) return;
 
         this.gameState.isPaused = false;
-        this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
         // A results sheet that arrived under Settings stays: it is the way on from a finished run.
@@ -4290,9 +4247,9 @@ class SerenityBlocks {
 
         const isHumanSeat = (player) => !currentMode?._isBotPlayer?.(player - 1);
         // Support both old structure (player1/player2) and new structure (players array)
+        const legacyKey = playerNum === 1 ? 'player1' : 'player2';
         const playerState = multiplayerState.players
-            ? multiplayerState.players[playerNum - 1] // New array-based structure
-            : (playerNum === 1 ? multiplayerState.player1 : multiplayerState.player2); // Old structure
+            ? multiplayerState.players[playerNum - 1] : multiplayerState[legacyKey];
         const sceneRef = () => {
             // Get board scenes from the current mode or fallback to main.js
             const boardScenes = currentMode?.boardScenes || this.multiplayerBoardScenes;
@@ -4430,7 +4387,7 @@ class SerenityBlocks {
                 // Emit event for theme reactions
                 emitPieceLock({ piece, player: playerNum });
             },
-            updateBackground: (level) => {
+            updateBackground: () => {
                 // Background updates can be shared between players
             },
         };
