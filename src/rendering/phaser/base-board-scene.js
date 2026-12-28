@@ -195,11 +195,8 @@ export function createBaseBoardScene(
         /**
          * Phaser 4 lifecycle: update loop
          * Called every frame (60 times per second)
-         * @param {number} time - Total elapsed time since game start (ms)
-         * @param {number} delta - Time elapsed since last frame (ms)
          */
-        update(time, delta) {
-            // eslint-disable-line no-unused-vars
+        update() {
             // Performance monitoring - mark frame start
             if (!this.gameState) return;
             this._checkBoardDirty();
@@ -1424,18 +1421,26 @@ export function createBaseBoardScene(
                     const y0 = Math.round((originY + ly) * bs);
                     const x1 = Math.round((originX + lx + 1) * bs);
                     const y1 = Math.round((originY + ly + 1) * bs);
-                    if (!has(lx, ly - 1)) edges.push({
-                        fx: x0, fy: y0, tx: x1, ty: y0,
-                    }); // top
-                    if (!has(lx + 1, ly)) edges.push({
-                        fx: x1, fy: y0, tx: x1, ty: y1,
-                    }); // right
-                    if (!has(lx, ly + 1)) edges.push({
-                        fx: x1, fy: y1, tx: x0, ty: y1,
-                    }); // bottom
-                    if (!has(lx - 1, ly)) edges.push({
-                        fx: x0, fy: y1, tx: x0, ty: y0,
-                    }); // left
+                    if (!has(lx, ly - 1)) { // top
+                        edges.push({
+                            fx: x0, fy: y0, tx: x1, ty: y0,
+                        });
+                    }
+                    if (!has(lx + 1, ly)) { // right
+                        edges.push({
+                            fx: x1, fy: y0, tx: x1, ty: y1,
+                        });
+                    }
+                    if (!has(lx, ly + 1)) { // bottom
+                        edges.push({
+                            fx: x1, fy: y1, tx: x0, ty: y1,
+                        });
+                    }
+                    if (!has(lx - 1, ly)) { // left
+                        edges.push({
+                            fx: x0, fy: y1, tx: x0, ty: y0,
+                        });
+                    }
                 });
             });
 
@@ -1703,7 +1708,6 @@ export function createBaseBoardScene(
          */
         glossPass(graphics, presentSet, originX, originY, glossAlpha, cachedCells = null, cachedGeometry = null) {
             if (!graphics || presentSet.size === 0 || glossAlpha <= 0) return;
-            const PhaserRef = window.Phaser;
             const cells = cachedCells || Array.from(presentSet, (key) => key.split(',').map(Number));
             const { minLy, bh } = cachedGeometry?.bounds || this._cellBounds(cells);
             const sheenSpan = Math.max(1, bh * 0.55); // sheen reaches ~55% down
@@ -1747,18 +1751,26 @@ export function createBaseBoardScene(
                 const [lx, ly] = key.split(',').map(Number);
                 const x0 = (originX + lx) * bs; const y0 = (originY + ly) * bs;
                 const x1 = (originX + lx + 1) * bs; const y1 = (originY + ly + 1) * bs;
-                if (!has(lx, ly - 1)) edges.push({
-                    fx: x0, fy: y0, tx: x1, ty: y0, dx: 1, dy: 0,
-                });
-                if (!has(lx + 1, ly)) edges.push({
-                    fx: x1, fy: y0, tx: x1, ty: y1, dx: 0, dy: 1,
-                });
-                if (!has(lx, ly + 1)) edges.push({
-                    fx: x1, fy: y1, tx: x0, ty: y1, dx: -1, dy: 0,
-                });
-                if (!has(lx - 1, ly)) edges.push({
-                    fx: x0, fy: y1, tx: x0, ty: y0, dx: 0, dy: -1,
-                });
+                if (!has(lx, ly - 1)) {
+                    edges.push({
+                        fx: x0, fy: y0, tx: x1, ty: y0, dx: 1, dy: 0,
+                    });
+                }
+                if (!has(lx + 1, ly)) {
+                    edges.push({
+                        fx: x1, fy: y0, tx: x1, ty: y1, dx: 0, dy: 1,
+                    });
+                }
+                if (!has(lx, ly + 1)) {
+                    edges.push({
+                        fx: x1, fy: y1, tx: x0, ty: y1, dx: -1, dy: 0,
+                    });
+                }
+                if (!has(lx - 1, ly)) {
+                    edges.push({
+                        fx: x0, fy: y1, tx: x0, ty: y0, dx: 0, dy: -1,
+                    });
+                }
             });
             if (edges.length === 0) return [];
 

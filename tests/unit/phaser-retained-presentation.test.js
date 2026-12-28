@@ -395,6 +395,15 @@ describe('retained Phaser presentation preserves real command buffers', () => {
         expect(scene._shadeColor).toHaveBeenCalledTimes(400);
     });
 
+    it('applies and resets the gloss blend mode without a global Phaser script', () => {
+        const scene = board(state());
+        const layer = graphics();
+        layer.setBlendMode = vi.fn();
+        delete window.Phaser;
+        scene.glossPass(layer, new Set(['0,0']), 0, 0, 0.2);
+        expect(layer.setBlendMode.mock.calls).toEqual([[PHASER.BlendModes.ADD], [PHASER.BlendModes.NORMAL]]);
+    });
+
     it('resolves each visible cell once and traces only contiguous world colors in the camera band', () => {
         const gs = state();
         gs.currentPiece = null;
