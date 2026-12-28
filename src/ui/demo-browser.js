@@ -76,11 +76,13 @@ export class DemoBrowser {
         this.refreshGeneration = 0;
         this.statusTimer = 0;
         this.pendingDelete = null;
+        this.listeners = new AbortController();
 
         this.setupEventListeners();
     }
 
     setupEventListeners() {
+        const { signal } = this.listeners;
         // Close button
         const closeBtn = document.getElementById('close-demo-browser');
         if (closeBtn) {
@@ -88,15 +90,22 @@ export class DemoBrowser {
                 this.hide();
                 // Return to main menu (intro + start modal)
                 eventBus.emit(EVENTS.EXIT_TO_MAIN_MENU);
-            });
+            }, { signal });
         }
 
         // Import button
         const importBtn = document.getElementById('import-demo-btn');
         if (importBtn && this.importInput) {
-            importBtn.addEventListener('click', () => this.importInput.click());
-            this.importInput.addEventListener('change', (e) => this.handleFileImport(e));
+            importBtn.addEventListener('click', () => this.importInput.click(), { signal });
+            this.importInput.addEventListener('change', (e) => this.handleFileImport(e), { signal });
         }
+    }
+
+    destroy() {
+        if (this.listeners.signal.aborted) return;
+        this.listeners.abort();
+        this.hide();
+        if (this.listContainer) this.listContainer.innerHTML = '';
     }
 
     isOpen() {
@@ -109,20 +118,25 @@ export class DemoBrowser {
     }
 
     show() {
-        if (!this.modal) return;
+        if (!this.modal || this.listeners?.signal.aborted) return;
         const wasOpen = this.isOpen();
+        const { visit } = this;
         this.modal.classList.add('visible');
         this.setStatus('');
         const listed = this.refreshList();
         if (wasOpen) return;
         // Announce once the list is in, so focus lands on the newest replay.
         Promise.resolve(listed).finally(() => {
-            if (this.isOpen()) this.announce('modalShown');
+            if (this.visit === visit && this.isOpen()) this.announce('modalShown');
         });
     }
 
     hide() {
+        // A refresh replaces the cards. Closing also retires the pending
+        // focus and notifications for this entire visit to the sheet.
+        this.visit = Symbol('replay browser visit');
         this.refreshGeneration += 1;
+        clearTimeout(this.statusTimer);
         this.clearPendingDelete();
         if (!this.modal) return;
         const wasOpen = this.isOpen();
@@ -132,7 +146,7 @@ export class DemoBrowser {
 
     /** A short message under the header (copied, imported, failed) instead of alert(). */
     setStatus(message, tone = 'info') {
-        if (!this.statusEl) return;
+        if (!this.statusEl || this.listeners?.signal.aborted) return;
         clearTimeout(this.statusTimer);
         this.statusEl.textContent = message || '';
         this.statusEl.dataset.tone = tone;
@@ -317,30 +331,39 @@ export class DemoBrowser {
 
     /** A replay as a file, to send to someone: Import file opens it on their device. */
     async exportDemo(demo) {
+        const { visit } = this;
         try {
             // If full demo data isn't in the list item, load it
             const fullDemo = demo.inputs ? demo : await this.demoManager.loadDemo(demo.id);
+            if (visit !== this.visit) return;
             const blob = new Blob([this.demoManager.exportToJSON(fullDemo)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
-            link.href = url;
-            link.download = `serenity-replay-${fullDemo.metadata?.score ?? 0}-${fullDemo.timestamp ?? 0}.json`;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            URL.revokeObjectURL(url);
+            const url = URL.createObjectURL(blob);
+            try {
+                link.href = url;
+                link.download = `serenity-replay-${fullDemo.metadata?.score ?? 0}-${fullDemo.timestamp ?? 0}.json`;
+                document.body.appendChild(link);
+                link.click();
+            } finally {
+                link.remove();
+                URL.revokeObjectURL(url);
+            }
             notify(this, 'Replay file ready. Import file opens it on another device.', 'success');
         } catch (err) {
+            if (visit !== this.visit) return;
             console.error('Failed to export demo:', err);
             notify(this, 'The replay file could not be made.', 'error');
         }
     }
 
     async deleteDemo(id) {
+        const { visit } = this;
         const hadFocus = typeof document !== 'undefined' && Boolean(this.modal?.contains?.(document.activeElement));
         try {
             await this.demoManager.deleteDemo(id);
+            if (visit !== this.visit) return;
             await this.refreshList();
+            if (visit !== this.visit) return;
             notify(this, 'Replay deleted.', 'success');
             // The pressed button is gone; keep focus inside the sheet.
             if (hadFocus && this.isOpen()) {
@@ -348,6 +371,7 @@ export class DemoBrowser {
                     ?.focus({ preventScroll: true });
             }
         } catch (err) {
+            if (visit !== this.visit) return;
             console.error('Failed to delete demo:', err);
             notify(this, 'The replay could not be deleted.', 'error');
         }
@@ -357,25 +381,32 @@ export class DemoBrowser {
         const file = event.target.files[0];
         if (!file) return;
 
+        const { visit } = this;
+        // Reset before the read so its completion cannot clear a newer selection.
+        event.target.value = '';
         let demo;
         try {
-            demo = await this.demoManager.importFromJSON(await file.text());
+            const text = await file.text();
+            if (this.listeners?.signal.aborted) return;
+            demo = await this.demoManager.importFromJSON(text);
         } catch (err) {
             console.error('Replay read failed:', err);
-        } finally {
-            // Let the player pick the same file again after a correction.
-            event.target.value = '';
         }
+        if (this.listeners?.signal.aborted) return;
         if (!demo) {
+            if (visit !== this.visit) return;
             notify(this, 'Choose a replay JSON file exported from Serenity Blocks.', 'error');
             return;
         }
 
         try {
             await this.demoManager.saveDemo(demo);
+            if (visit !== this.visit) return;
             await this.refreshList();
+            if (visit !== this.visit) return;
             notify(this, 'Replay imported.', 'success');
         } catch (err) {
+            if (visit !== this.visit) return;
             console.error('Replay save failed:', err);
             notify(this, 'This replay could not be saved on this device. Try importing it again.', 'error');
         }

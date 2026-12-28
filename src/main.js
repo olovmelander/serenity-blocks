@@ -1529,7 +1529,7 @@ class SerenityBlocks {
      */
     async applyDisplaySettings(settings) {
         const resolvedSettings = this.getResolvedDesktopSettings(settings);
-        const request = Symbol();
+        const request = Symbol('display settings');
         this.displayRequest = request;
 
         const {
@@ -2894,8 +2894,8 @@ class SerenityBlocks {
      * Setup UI buttons and interactions
      */
     setupUI() {
-        // Demo Browser
         this.demoBrowser = new DemoBrowser(this.demoManager, this.gameModeManager);
+        this.cleanupHandlers.push(() => this.demoBrowser.destroy());
 
         const replaysBtn = document.getElementById('open-replays-btn');
         if (replaysBtn) {

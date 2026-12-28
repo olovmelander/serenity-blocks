@@ -96,6 +96,15 @@ describe('exporting a replay', () => {
         expect(JSON.parse(await blobs[0].text())).not.toHaveProperty('id');
     });
 
+    it('releases the blob and temporary link even if the click fails', async () => {
+        const { anchor, browser } = harness();
+        anchor.click.mockImplementationOnce(() => { throw new Error('test download failure'); });
+        await browser.exportDemo(replay());
+        expect(anchor.remove).toHaveBeenCalledOnce();
+        expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:replay');
+        expect(browser.setStatus).toHaveBeenCalledWith(expect.stringContaining('could not'), 'error');
+    });
+
     it('says so when it fails, and does not claim a file', async () => {
         const { anchor, browser, demoManager } = harness();
         demoManager.loadDemo = vi.fn(async () => { throw new Error('gone'); });
