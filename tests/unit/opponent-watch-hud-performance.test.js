@@ -115,6 +115,56 @@ function snapshot(overrides = {}) {
     return { id: 'P2', isAlive: true, frags: 0, color: '#22d3ee', ...overrides };
 }
 
+describe('opponent auto-watch selection', () => {
+    function limitedField() {
+        const watcher = Object.assign(makeWatcher(), {
+            autoWatchEnabled: true,
+            maxVisible: 2,
+            updateDisplay: vi.fn(),
+            updateWatchingCount: vi.fn(),
+            _updateAutoWatchUI: vi.fn(),
+        });
+        watcher.setLocalPlayer('me');
+        watcher.setPlayers([
+            { id: 'me' }, { id: 'B', isAlive: true }, { id: 'A', isAlive: false },
+            { steamId: 3, isAlive: false },
+        ]);
+        expect(watcher.watchedPlayers).toEqual(['B', 'A']);
+        return watcher;
+    }
+
+    it('replaces an eliminated tile on respawn even after a partial stats update', () => {
+        const watcher = limitedField();
+        watcher.updateFromState([{ steamId: 3, frags: 1 }]);
+        expect(watcher.watchedPlayers).toEqual(['B', 'A']);
+        watcher.updateFromState([{ id: '3', isAlive: true }]);
+        expect(watcher.watchedPlayers).toEqual(['B', '3']);
+    });
+
+    it('skips reselection for unchanged seats, regardless of packet order or completeness', () => {
+        const watcher = limitedField();
+        const select = vi.spyOn(watcher, 'autoSelectOpponents');
+        watcher.updateFromState([{ id: 'A', frags: 3 }, { id: 'me' }]);
+        watcher.updateFromState([{ id: '3', isAlive: true }, { id: 3, isAlive: false }]);
+        watcher.updateFromState([{ id: 'B' }, { id: 'A' }, { id: '3' }]);
+        watcher.updateFromState([{ id: 'departed', isAlive: false }]);
+        expect(select).not.toHaveBeenCalled();
+    });
+
+    it('detects in-place liveness changes and respects manual selection until re-enabled', () => {
+        const watcher = limitedField();
+        const sameSeat = watcher.allPlayers[2];
+        sameSeat.isAlive = true;
+        watcher.updateFromState([sameSeat]);
+        expect(watcher.watchedPlayers).toEqual(['B', '3']);
+        watcher.setAutoWatchEnabled(false);
+        watcher.updateFromState([{ id: 3, isAlive: false }, { id: 'A', isAlive: true }]);
+        expect(watcher.watchedPlayers).toEqual(['B', '3']);
+        watcher.setAutoWatchEnabled(true);
+        expect(watcher.watchedPlayers).toEqual(['B', 'A']);
+    });
+});
+
 describe('opponent HUD changed-value presentation', () => {
     function livePreview() {
         const counts = counters();

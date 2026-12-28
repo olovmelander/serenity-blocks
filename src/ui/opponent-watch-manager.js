@@ -147,7 +147,7 @@ export class OpponentWatchManager {
         this._spotlightResizeObserver = null;
         this._spotlightVisibilityObserver = null;
         this.autoWatchEnabled = true;
-        this.autoWatchSignature = '';
+        this._autoAlive = [];
         this.selectionSignature = '';
         this.selectBtn = null;
         this.autoWatchBtn = null;
@@ -1031,7 +1031,6 @@ export class OpponentWatchManager {
         this._updateAutoWatchUI();
 
         if (this.autoWatchEnabled) {
-            this.autoWatchSignature = this._buildAutoSignature(this.allPlayers);
             this.autoSelectOpponents({ preserveCurrent: false });
         }
         this._updateSelectionList(undefined, { force: true });
@@ -1048,18 +1047,6 @@ export class OpponentWatchManager {
         this.updateWatchingCount();
         this._updateSelectionList(undefined, { force: true });
         return true;
-    }
-
-    _buildAutoSignature(sourcePlayers = this.allPlayers) {
-        const entries = sourcePlayers
-            .map((player) => ({
-                id: this._getPlayerId(player),
-                alive: player?.isAlive === false ? '0' : '1',
-            }))
-            .filter((entry) => entry.id && entry.id !== this.localPlayerId)
-            .sort((a, b) => a.id.localeCompare(b.id))
-            .map((entry) => `${entry.id}:${entry.alive}`);
-        return entries.join('|');
     }
 
     _buildSelectionSignature(playerStates = []) {
@@ -1399,8 +1386,6 @@ export class OpponentWatchManager {
             const id = this._getPlayerId(p);
             return id && id !== this.localPlayerId;
         });
-        this.autoWatchSignature = this._buildAutoSignature(this.allPlayers);
-
         if (this.autoWatchEnabled) {
             this.autoSelectOpponents();
         } else {
@@ -1416,6 +1401,9 @@ export class OpponentWatchManager {
      */
     autoSelectOpponents({ preserveCurrent = true } = {}) {
         if (!this.autoWatchEnabled) return;
+        // setPlayers owns roster order. Keep values separate from the mutable
+        // seats and only rebuild this small array when we actually select.
+        this._autoAlive = this.allPlayers.map((player) => player.isAlive !== false);
         // Everyone fits: the roster's order, so a knock-out never reshuffles the field.
         if (this.allPlayers.length <= this.maxVisible) {
             this._setWatchedPlayers(this.allPlayers.map((p) => this._getPlayerId(p)));
@@ -1643,11 +1631,9 @@ export class OpponentWatchManager {
         if (!playerStates) return;
 
         // Sync allPlayers with latest state to ensure fresh data when swapping
-        const stateMap = new Map();
         playerStates.forEach((state) => {
             const stateId = this._getPlayerId(state);
             if (!stateId) return;
-            stateMap.set(stateId, state);
             const player = this.allPlayers.find((p) => this._getPlayerId(p) === stateId);
             if (player) {
                 const preservedId = player.id;
@@ -1656,12 +1642,12 @@ export class OpponentWatchManager {
             }
         });
 
-        if (this.autoWatchEnabled) {
-            const signature = this._buildAutoSignature(Array.from(stateMap.values()));
-            if (signature && signature !== this.autoWatchSignature) {
-                this.autoWatchSignature = signature;
-                this.autoSelectOpponents();
-            }
+        // A stats-only packet says nothing about a respawn. Compare the
+        // merged roster once, regardless of packet order or duplicate IDs.
+        if (this.autoWatchEnabled && this.allPlayers.some(
+            (player, i) => (player.isAlive !== false) !== this._autoAlive[i],
+        )) {
+            this.autoSelectOpponents();
         }
 
         playerStates.forEach((state) => {
