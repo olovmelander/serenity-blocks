@@ -1397,3 +1397,46 @@ All later commits local, task branch only.
 - Next compare 22 running-state cases back to 2980240, collect M60 and
   check the reduced lint limit, then complete strict paired inputs.
   Keep game source frozen for final verification.
+
+**07:52, 28 December.** Previous log 647fb7f. Last game code 4379a97.
+63ff76e records the lower ESLint ceiling. No rules disabled.
+
+- Typecheck, type ratchet (250), boundaries (2674 modules), all 64
+  palettes and development release gates passed. node scripts/lint-ratchet-check.mjs
+  --update lowered 286 → 266, npm run lint:ci now passes at 266.
+  npm run lint still fails with 266 errors and 2784 warnings. The
+  production flag SERENITY_RELEASE=1 npm run check:release-gates still
+  needs a Steam AppID and privacy contact. These remain release blockers.
+- Tested the portable tools on a clean copy. M60 coverage-matrix.sh on
+  bb8322e passed 17 attack offsets, 20 partitions, 84 migrations, 17
+  archived cases, 86 games including 50 rematches, 410/410 result views
+  (28 watching) and 623/623 resyncs. 56902 drops, 18411 duplicates,
+  53798 reordered, zero send or decoder failures, no exhausted retries
+  or timers after drain. 996/996 deciding presentations, 530 underlying
+  grids differed. The final presentation protects the visible result.
+- bash "$d/live-matrix.sh" control BaseMatched 0 then r63 FinalMatched 1
+  on 2980240 and 4379a97. The 16 standard and 6 raw matrix tests passed
+  in each. python3 live-diff.py qa/{BaseMatched,FinalMatched}/soak
+  correctly exits 1 on an exact cross-build comparison. 21 of 22 cases
+  have matching actions and samples. In these 42 matches only the
+  session record IDs differ in the result. The remaining case changed
+  one of two winners across runs, with agreement inside each game.
+- Isolated via cooldown-case.sh r19 BeforeCooldown 0 and r21 AfterCooldown
+  1, same seed 1630, link 1001, simulated Wi-Fi, 3 players and 1 viewer.
+  Only peer-board-agreement.js changed between 617ca84 and c414b73.
+  explain-cooldown.py qa/{BaseMatched,FinalMatched,BeforeCooldown,AfterCooldown}/soak
+  confirmed actions, events and checks match their respective builds.
+  A dead P2 attempted an unsent recovery at 56156 ms, respawned at
+  56348, completed resync at 60988 → 59148 ms (1840 ms earlier).
+  The subsequent independent bots diverged at 66976 ms during P1's
+  recovery. All resyncs finished, 30 → 38. Do not equate these inputs
+  or claim that all impaired play is faster.
+- FinalMatched and M60 match exactly. In 3871 same-tick observations
+  573 raw queue differences were zero vs absent in unused fields only
+  (line ticks, blind/full_blind hole masks). All compared active fields
+  matched. 24 stream samples were finished. Still observed 20 owner
+  samples one piece apart (including two over-state differences), two
+  eliminated row mismatches and four remote death-count differences.
+  Retain these as risks distinct from victory agreement. The current
+  run preserves the raw comparison failures. Next finish the strict
+  paired input test and rematch renderer comparison, then final checks.
