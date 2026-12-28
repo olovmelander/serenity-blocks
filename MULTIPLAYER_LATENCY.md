@@ -307,3 +307,46 @@ revision setup, exact seeds, simulated clocks and checked summaries.
 The local game tests above need only the project checkout and dependencies.
 Next action is to finish the full rerun, inspect the browser captures and
 repeat the High lobby entry comparison with both menu warmups complete.
+
+## Menu warm-up race · 00:59 CET
+
+At fc0b5ae1, the first two screenshot trials stopped at the harness's
+65 s warm-up precondition. First a guest missed the warm, then the host
+alone. A third instrumented run let the menu proceed. While Forest was
+loading on the host, prewarmTheme started at 22,131 ms, returned false
+immediately and the switch finished at 22,567 ms. This was the only idle
+request. The guest began warming at 19,541 ms, 38 ms after its switch,
+and succeeded. The two lobbies opened. The screenshot then timed out
+at 45 s. These diagnostics ran on two CPUs during Vitest and are
+excluded from the controlled comparisons.
+
+P1 a57a09fc. src/utils/startup-warm.js now waits on the outstanding
+theme switch in the background task. The menu and gameplay do not wait
+on that task. Before warming, check for teardown, scene ownership,
+manager replacement or cancellation, then apply the normal Hub checks.
+No retry timers. tests/unit/startup-warm-switch.test.js reproduced all
+eight cases on the old helper and passed after the change. The trial
+initially appended these to hub-entry.test.js, which has five existing
+lint errors and showed two formatting errors in the new block. The
+committed standalone tests and helper both lint cleanly.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{startup*,*warmup*,*theme-prewarm*,*theme*manager*,*theme-switch*,*mode-selection*,*hub*,*browser-idle*,*boot*,*loading*,*intro*,*lobby*,*menu-lifecycle*,*theme-resume*,*render-pipelines*,*wait-for-theme-content-loaded*,*game-mode-manager*}.test.js
+```
+
+825/825 passed across 60 files. Both High Forest clients prewarmed,
+entered and passed 32/32 key probes in the loaded diagnostic. One rendered
+only two frames during the pipeline check and used the full 9 s. The
+other reached three quiet frames and settled in 2.51 s. Only four and
+three frames were sampled during active play respectively. Those runs
+cannot measure real FPS or prove smooth visual presentation.
+
+The suite started at 84506d86 completed with 33,645 passes, three skips
+and zero failures, including all 3,659 tests across 233 multiplayer files.
+a57a09fc landed during that run, so it did not include the new test file.
+The new build passed boot closure, IP strings and Pages artifact checks.
+The source checks, release and historical performance gates passed again.
+ESLint on all changed JS files reported 0 errors and 35 existing warnings.
+
+Latest verified code a57a09fc. Next action is the isolated browser
+comparison and a full pass with the new file included.
