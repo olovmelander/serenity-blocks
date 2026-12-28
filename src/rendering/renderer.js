@@ -741,6 +741,8 @@ export class WebGLRenderer {
                 this.bufferManager.cleanup();
                 this.sharedPositionBuffer = null;
                 this.sharedTexcoordBuffer = null;
+                this.textureProgram = null;
+                this.particleProgram = null;
             },
             onRestored: () => {
                 this._contextLost = false;
@@ -764,18 +766,31 @@ export class WebGLRenderer {
         this.gl.enable(this.gl.BLEND);
         this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA);
 
-        this.textureProgram = this.createProgram(TEXTURE_VERTEX_SHADER, TEXTURE_FRAGMENT_SHADER);
-        this.textureProgram.uniforms = {
-            u_texture: this.gl.getUniformLocation(this.textureProgram, 'u_texture'),
-            u_zIndex: this.gl.getUniformLocation(this.textureProgram, 'u_zIndex'),
-        };
+        try {
+            this.textureProgram = this.createProgram(TEXTURE_VERTEX_SHADER, TEXTURE_FRAGMENT_SHADER);
+            this.particleProgram = this.createProgram(PARTICLE_VERTEX_SHADER, PARTICLE_FRAGMENT_SHADER);
+            this.textureProgram.uniforms = {
+                u_texture: this.gl.getUniformLocation(this.textureProgram, 'u_texture'),
+                u_zIndex: this.gl.getUniformLocation(this.textureProgram, 'u_zIndex'),
+            };
+            this.particleProgram.uniforms = {
+                u_resolution: this.gl.getUniformLocation(this.particleProgram, 'u_resolution'),
+                u_zIndex: this.gl.getUniformLocation(this.particleProgram, 'u_zIndex'),
+                u_color: this.gl.getUniformLocation(this.particleProgram, 'u_color'),
+            };
+        } catch (error) {
+            this._disposePrograms();
+            throw error;
+        }
+    }
 
-        this.particleProgram = this.createProgram(PARTICLE_VERTEX_SHADER, PARTICLE_FRAGMENT_SHADER);
-        this.particleProgram.uniforms = {
-            u_resolution: this.gl.getUniformLocation(this.particleProgram, 'u_resolution'),
-            u_zIndex: this.gl.getUniformLocation(this.particleProgram, 'u_zIndex'),
-            u_color: this.gl.getUniformLocation(this.particleProgram, 'u_color'),
-        };
+    _disposePrograms() {
+        if (!this.textureProgram && !this.particleProgram) return;
+        this.gl.useProgram(null);
+        if (this.textureProgram) this.gl.deleteProgram(this.textureProgram);
+        if (this.particleProgram) this.gl.deleteProgram(this.particleProgram);
+        this.textureProgram = null;
+        this.particleProgram = null;
     }
 
     _initializeResourceManagers() {
@@ -921,37 +936,37 @@ export class WebGLRenderer {
 
     createProgram(vertexShaderSource, fragmentShaderSource) {
         const { gl } = this;
-        const vertexShader = this.createShader(gl.VERTEX_SHADER, vertexShaderSource);
-        const fragmentShader = this.createShader(gl.FRAGMENT_SHADER, fragmentShaderSource);
-
         const program = gl.createProgram();
-        gl.attachShader(program, vertexShader);
-        gl.attachShader(program, fragmentShader);
-        gl.linkProgram(program);
-
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            console.error(
-                `Unable to initialize the shader program: ${gl.getProgramInfoLog(program)}`,
-            );
-            return null;
+        if (!program) throw new Error('Cannot create a background WebGL program.');
+        const shaders = [];
+        const compile = (type, source) => {
+            const shader = gl.createShader(type);
+            if (!shader) throw new Error('Cannot create a background WebGL shader.');
+            gl.attachShader(program, shader);
+            shaders.push(shader);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+        };
+        let linked = false;
+        try {
+            // Link status covers both shaders. Querying compile status after
+            // each one would serialize three waits on the graphics driver.
+            compile(gl.VERTEX_SHADER, vertexShaderSource);
+            compile(gl.FRAGMENT_SHADER, fragmentShaderSource);
+            gl.linkProgram(program);
+            linked = gl.getProgramParameter(program, gl.LINK_STATUS);
+            if (!linked) {
+                const logs = [gl.getProgramInfoLog(program), ...shaders.map((s) => gl.getShaderInfoLog(s))];
+                throw new Error(`Cannot link the background shaders: ${logs.filter(Boolean).join('\n')}`);
+            }
+            return program;
+        } finally {
+            shaders.forEach((shader) => {
+                gl.detachShader(program, shader);
+                gl.deleteShader(shader);
+            });
+            if (!linked) gl.deleteProgram(program);
         }
-        return program;
-    }
-
-    createShader(type, source) {
-        const { gl } = this;
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, source);
-        gl.compileShader(shader);
-
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            console.error(
-                `An error occurred compiling the shaders: ${gl.getShaderInfoLog(shader)}`,
-            );
-            gl.deleteShader(shader);
-            return null;
-        }
-        return shader;
     }
 
     start() {
@@ -1033,6 +1048,7 @@ export class WebGLRenderer {
         // Null out managers
         this.textureManager = null;
         this.bufferManager = null;
+        this._disposePrograms();
 
         console.log('✅ [WebGLRenderer] Cleanup complete - GPU resources freed');
     }

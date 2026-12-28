@@ -31,8 +31,10 @@ beforeEach(() => {
         canvas,
         getParameter: () => 16384,
         getExtension: () => null,
-        getProgramParameter: () => true,
-        getShaderParameter: () => true,
+        getProgramParameter: vi.fn(() => true),
+        getShaderParameter: vi.fn(() => true),
+        getProgramInfoLog: vi.fn(() => 'link failure'),
+        getShaderInfoLog: vi.fn(() => 'shader detail'),
         getAttribLocation: () => epoch,
         createBuffer: create,
         createTexture: create,
@@ -40,8 +42,9 @@ beforeEach(() => {
         createShader: create,
         deleteBuffer: remove,
         deleteTexture: remove,
-        deleteProgram: remove,
-        deleteShader: remove,
+        deleteProgram: vi.fn(remove),
+        deleteShader: vi.fn(remove),
+        detachShader: vi.fn(),
         isContextLost: () => lost,
         texImage2D: vi.fn(),
         clear: vi.fn(),
@@ -68,6 +71,38 @@ afterEach(() => {
 });
 
 describe('shared background canvas restoration', () => {
+    it('validates each linked program once and releases its intermediate shaders', () => {
+        const { gl } = shared;
+        expect(gl.getShaderParameter).not.toHaveBeenCalled();
+        expect(gl.getProgramParameter).toHaveBeenCalledTimes(2);
+        expect(gl.getShaderInfoLog).not.toHaveBeenCalled();
+        expect(gl.detachShader).toHaveBeenCalledTimes(4);
+        expect(gl.deleteShader).toHaveBeenCalledTimes(4);
+        expect(gl.deleteProgram).not.toHaveBeenCalled();
+
+        restore();
+        expect(gl.getShaderParameter).not.toHaveBeenCalled();
+        expect(gl.getProgramParameter).toHaveBeenCalledTimes(4);
+        expect(gl.deleteShader).toHaveBeenCalledTimes(8);
+        const current = [shared.textureProgram, shared.particleProgram];
+        shared.cleanup();
+        shared.cleanup();
+        expect(gl.deleteProgram.mock.calls.flat()).toEqual(current);
+        expect(invalidDeletes).toEqual([]);
+    });
+
+    it('reports compiler diagnostics and releases both programs when the second link fails', () => {
+        const { gl } = shared;
+        gl.getProgramParameter.mockReturnValueOnce(true).mockReturnValueOnce(false);
+        gl.deleteShader.mockClear();
+        const canvas = { getContext: () => gl };
+        expect(() => new WebGLRenderer(canvas)).toThrow(/link failure.*shader detail/s);
+        expect(gl.getProgramInfoLog).toHaveBeenCalledOnce();
+        expect(gl.getShaderInfoLog).toHaveBeenCalledTimes(2);
+        expect(gl.deleteProgram).toHaveBeenCalledTimes(2);
+        expect(gl.deleteShader).toHaveBeenCalledTimes(4);
+    });
+
     it('does no GL work for empty Phaser updates and resumes on the first new layer', () => {
         shared.enableExternalRenderLoop(true);
         shared.loadTheme('forest');
