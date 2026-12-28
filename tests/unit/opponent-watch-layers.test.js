@@ -48,6 +48,36 @@ function field(style = { renderMode: 'solid' }, container = null) {
 }
 
 describe('opponent settled grid layers', () => {
+    it('keeps bounds, shapes and attacker colors separate across successive stack paints', () => {
+        const { ctx } = field();
+        delete watcher._drawCohesiveGrid;
+        const ops = ['save', 'beginPath', 'rect', 'clip', 'restore', 'moveTo', 'lineTo', 'closePath', 'stroke', 'fill'];
+        for (const op of ops) {
+            ctx[op] = vi.fn();
+        }
+        ctx.createLinearGradient = () => ({ addColorStop: vi.fn() });
+        const components = (grid) => {
+            const parts = [];
+            watcher._drawCohesiveGrid(ctx, grid, 10, new Map(), parts);
+            return parts.map(({ x, y, shape }) => [x, y, shape]);
+        };
+        const red = { shapeKey: 'GARBAGE', color: '#ff2211' };
+        const blue = { ...red, color: '#1122ff' };
+        const grid = Array.from({ length: 24 }, () => Array(10).fill(null));
+        grid[3][0] = red;
+        grid[4].splice(0, 3, red, red, blue);
+        grid[5][1] = red;
+        grid[5][9] = red;
+        grid[6][0] = red;
+        const expected = [
+            [0, 0, [[1, 1], [0, 1]]], [20, 0, [[1]]], [90, 10, [[1]]], [0, 20, [[1]]],
+        ];
+        expect(components(grid)).toEqual(expected);
+        const full = Array.from({ length: 24 }, () => Array(10).fill(red));
+        expect(components(full)).toEqual([[0, 0, Array.from({ length: 20 }, () => Array(10).fill(1))]]);
+        expect(components(grid)).toEqual(expected);
+    });
+
     it('reuses unchanged stacks while the ghost and active piece move, then paints an in-place lock', () => {
         const { player, ctx, paint } = field();
         paint();

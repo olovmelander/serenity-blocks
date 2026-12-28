@@ -2327,63 +2327,60 @@ export class OpponentWatchManager {
         const cols = grid[0] ? grid[0].length : 0;
         if (cols === 0) return;
 
-        // Create a visited matrix
-        const visited = Array.from({ length: rows }, () => new Array(cols).fill(false));
+        // A cell enters the queue once. Reuse its flat index for the final
+        // shape, without allocating coordinates or neighbors for every block.
+        const cells = rows * cols;
+        if (!this._componentQueue || this._componentQueue.length < cells) {
+            this._componentQueue = new Uint32Array(cells);
+            this._componentVisited = new Uint8Array(cells);
+        }
+        const visited = this._componentVisited;
+        const queue = this._componentQueue;
+        visited.fill(0, 0, cells);
+        let count;
+        let cellId;
+        const visit = (x, y) => {
+            const index = y * cols + x;
+            if (visited[index]) return;
+            const neighbor = grid[y]?.[x];
+            if (!neighbor || this._getCellId(neighbor, x, y) !== cellId) return;
+            visited[index] = 1;
+            queue[count++] = index;
+        };
 
         for (let row = 4; row < rows; row++) {
             const gridRow = grid[row];
             if (!gridRow) continue;
 
             for (let col = 0; col < cols; col++) {
-                if (visited[row][col]) continue;
-
+                const index = row * cols + col;
                 const cell = gridRow[col];
-                if (!cell || cell === 0) {
-                    visited[row][col] = true;
-                    continue;
-                }
+                if (!cell || visited[index]) continue;
 
-                // Found an unvisited filled cell. Find its contiguous component.
-                const cellId = this._getCellId(cell, col, row);
+                cellId = this._getCellId(cell, col, row);
                 const cellColor = this._getCellColor(cell, colorCache);
                 const cellType = typeof cell === 'object' ? (cell.type || cell.shapeKey || cell.color) : cell;
-
-                const blocks = [];
-                const queue = [{ x: col, y: row }];
-                visited[row][col] = true;
+                visited[index] = 1;
+                queue[0] = index;
+                count = 1;
 
                 let minX = col;
                 let maxX = col;
                 let minY = row;
                 let maxY = row;
 
-                let head = 0;
-                while (head < queue.length) {
-                    const curr = queue[head++];
-                    blocks.push(curr);
+                for (let head = 0; head < count; head++) {
+                    const x = queue[head] % cols;
+                    const y = Math.floor(queue[head] / cols);
+                    minX = Math.min(minX, x);
+                    maxX = Math.max(maxX, x);
+                    minY = Math.min(minY, y);
+                    maxY = Math.max(maxY, y);
 
-                    if (curr.x < minX) minX = curr.x;
-                    if (curr.x > maxX) maxX = curr.x;
-                    if (curr.y < minY) minY = curr.y;
-                    if (curr.y > maxY) maxY = curr.y;
-
-                    // Check neighbors (only within bounds and visible area Y >= 4)
-                    const neighbors = [
-                        { x: curr.x + 1, y: curr.y },
-                        { x: curr.x - 1, y: curr.y },
-                        { x: curr.x, y: curr.y + 1 },
-                        { x: curr.x, y: curr.y - 1 },
-                    ];
-
-                    for (const { x: nx, y: ny } of neighbors) {
-                        if (ny >= 4 && ny < rows && nx >= 0 && nx < cols && !visited[ny][nx]) {
-                            const nCell = grid[ny][nx];
-                            if (nCell && nCell !== 0 && this._getCellId(nCell, nx, ny) === cellId) {
-                                visited[ny][nx] = true;
-                                queue.push({ x: nx, y: ny });
-                            }
-                        }
-                    }
+                    if (x + 1 < cols) visit(x + 1, y);
+                    if (x > 0) visit(x - 1, y);
+                    if (y + 1 < rows) visit(x, y + 1);
+                    if (y > 4) visit(x, y - 1);
                 }
 
                 // Build local shape matrix for drawPieceSolid
@@ -2391,9 +2388,10 @@ export class OpponentWatchManager {
                 const shapeHeight = maxY - minY + 1;
                 const pieceShape = Array.from({ length: shapeHeight }, () => new Array(shapeWidth).fill(0));
 
-                for (let i = 0; i < blocks.length; i++) {
-                    const b = blocks[i];
-                    pieceShape[b.y - minY][b.x - minX] = 1;
+                for (let i = 0; i < count; i++) {
+                    const x = queue[i] % cols;
+                    const y = Math.floor(queue[i] / cols);
+                    pieceShape[y - minY][x - minX] = 1;
                 }
 
                 // Get themed style config
