@@ -1046,6 +1046,7 @@ export function createBaseBoardScene(
             this._noteBlindCells(grid, hiddenIds, shownCells);
 
             if (colors.length) this._strokeGridRims(staticLayer, minRow, rimFx);
+            else this._gridRims = null;
         }
 
         // Only visible, non-garbage cells enter this pass. Consume their
@@ -1054,7 +1055,14 @@ export function createBaseBoardScene(
         _strokeGridRims(layer, minRow, rimFx) {
             const width = Math.max(1, this.blockSize * rimFx.rimWidthFactor);
             const colors = this._rimColors;
-            const { cols } = this;
+            const { cols, blockSize } = this;
+            // Only the last visible band is retained. A lock usually changes
+            // a few regions. The rest keep their exact pixel coordinates.
+            const previous = this._gridRims;
+            const reusable = previous?.cols === cols && previous.minRow === minRow
+                && previous.blockSize === blockSize;
+            const regions = [];
+            const cells = [];
             this._poolGroup ??= new Set();
             this._poolStack ??= [];
             const group = this._poolGroup;
@@ -1063,14 +1071,14 @@ export function createBaseBoardScene(
             const visit = (index, color) => {
                 if (colors[index] !== color) return;
                 colors[index] = undefined;
-                group.add(`${index % cols},${minRow + Math.floor(index / cols)}`);
+                cells.push(index);
                 stack.push(index);
             };
 
             for (let first = 0; first < colors.length; first++) {
                 const color = colors[first];
                 if (color === undefined) continue;
-                group.clear();
+                cells.length = 0;
                 visit(first, color);
                 while (stack.length) {
                     const index = stack.pop();
@@ -1080,9 +1088,23 @@ export function createBaseBoardScene(
                     if (index + cols < colors.length) visit(index + cols, color);
                     if (index >= cols) visit(index - cols, color);
                 }
-                const loops = this.traceLoops(group, 0, 0);
-                this.strokeLoops(layer, loops, 0xffffff, width, rimFx.rimAlpha * 0.6);
+                // Compare exact cells, including holes and splits. Color is
+                // already accounted for by grouping, and the rim is white.
+                let region = reusable && previous.regions[first];
+                if (!region || region.cells.length !== cells.length
+                    || region.cells.some((index, i) => index !== cells[i])) {
+                    group.clear();
+                    for (const index of cells) {
+                        group.add(`${index % cols},${minRow + Math.floor(index / cols)}`);
+                    }
+                    region = { cells: cells.slice(), loops: this.traceLoops(group, 0, 0) };
+                }
+                regions[first] = region;
+                this.strokeLoops(layer, region.loops, 0xffffff, width, rimFx.rimAlpha * 0.6);
             }
+            this._gridRims = {
+                cols, blockSize, minRow, regions,
+            };
         }
 
         /**
@@ -2066,6 +2088,8 @@ export function createBaseBoardScene(
             this._cameraSyncBoardGrid = null;
             this._lastBoardGridRef = null;
             this._pieceGeometryCache = new WeakMap();
+            this._gridRims = null;
+            this._rimColors = null;
             this._visibleRowRangeCache = null;
             this._activePieceBodyCache = null;
             this._animatedPieces.length = 0;

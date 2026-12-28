@@ -434,6 +434,48 @@ describe('retained Phaser presentation preserves real command buffers', () => {
         expect(rims()).toEqual([4]);
     });
 
+    it('retraces only changed outlines after a lock, blind reveal, resize or camera move', () => {
+        const gs = state();
+        gs.currentPiece = null;
+        const scene = board(gs);
+        scene._pieceFx = () => ({ rim: true, rimWidthFactor: 0.05, rimAlpha: 0.4 });
+        scene.cameraSettings = { activeTopRow: 8, visibleRows: 10, renderPadding: 0 };
+        const cell = { type: 'I', color: '#004477' };
+        gs.boardGrid[10][0] = cell;
+        gs.boardGrid[10][1] = cell;
+        gs.boardGrid[10][8] = cell;
+        const trace = vi.spyOn(scene, 'traceLoops');
+        const paint = (count) => {
+            trace.mockClear();
+            scene.boardGraphics.clear();
+            scene.drawBoardFromGrid();
+            expect(trace).toHaveBeenCalledTimes(count);
+            return [...scene.boardGraphics.commandBuffer];
+        };
+        const first = paint(2);
+        expect(paint(0)).toEqual(first);
+        gs.boardGrid[10][2] = cell;
+        const lock = paint(1);
+        expect(lock).not.toEqual(first);
+        gs.boardGrid[10][2] = { ...cell, blind: 2 };
+        expect(paint(1)).toEqual(first);
+        gs.boardGrid[10][2].blind = 0;
+        expect(paint(1)).toEqual(lock);
+        scene.blockSize += 0.5;
+        const resized = paint(2);
+        expect(resized).not.toEqual(lock);
+        scene.cameraSettings.activeTopRow++;
+        paint(2);
+        // Same relative positions one row farther down in the world.
+        gs.boardGrid[11] = gs.boardGrid[10];
+        gs.boardGrid[10] = Array(10).fill(null);
+        scene.cameraSettings.activeTopRow++;
+        expect(paint(2)).not.toEqual(resized);
+        scene.shutdown();
+        expect(scene._gridRims).toBeNull();
+        expect(scene._rimColors).toBeNull();
+    });
+
     it('keeps stack-shade colors independent and refreshes samples for a different camera band', () => {
         const gs = state();
         gs.currentPiece = null;
