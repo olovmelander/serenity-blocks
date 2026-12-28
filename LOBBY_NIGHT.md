@@ -498,3 +498,69 @@ changes outside this audit.
 - Last verified code 483c279. Next isolate ordinary pacing, combine
   candidate queue with recent-stall recognition, rerun browser,
   partitions and host migration. Investigate remaining recovery costs.
+
+## 02:57 CET · WebGPU pacing, theme recovery and early GO
+
+- Network gate on 483c279. `bash "$d/cross-verify.sh" r22 X22 4`
+  passed 17 attacks, all 20 partitions, all 84 migrations, 17 archived
+  regressions and 48 mixed-version games with 32 rematches. Both host
+  directions, both protocols. 192/192 outcomes and 312/312 recoveries.
+- P1 7c29697. In rendering/theme-submission.js keep two unfinished theme
+  draws in ordinary use. When an observed queue completion takes at least
+  250 ms, let that queue finish before another draw. Restore overlap after
+  80 ms or less. Rejected completions release their slot. No resolution,
+  effects, shader, target rate or gameplay changes. Two red cases, 8/8
+  focused then 6,027/6,027 in the 183-file theme group used for 26342a2.
+  Typecheck, architecture and scoped ESLint passed.
+- Lightweight WebGPU pacing before implementation, same 512×256 setup
+  as paceC. `bash pace.sh 1800 paceD r19 r19a r19a r19 r19 r19a`.
+  5,399 draws in 5,400 opportunities on each. Average 59.969 → 59.991 Hz,
+  +0.022 or +0.04%, within variation. Median / p95 / p99 / max both
+  16.7 / 16.7 / 16.8 / 33.3 ms. No frames over 50 ms. 1% / 0.1% lows
+  56.44 / 39.92 → 58.46 / 51.15 Hz, sensitive to isolated misses.
+  Mean gate time both about 0.010 ms. No hardware FPS claim.
+- `bash coverage-matrix.sh r23 M23 4`. 86 simulated games, 50 rematches,
+  410/410 results including 28 spectator views, 623/623 recoveries. No
+  remaining timers or send/decoder errors. 996 deciding presentations,
+  same 530 underlying actor-grid differences after confirmation. Diagnostics
+  on a detached 7c29697 copy traced 291 requests over 42 games. Of 113
+  initial row additions with unchanged scores, 51 were already a lock
+  behind, 25 were guarded by board state and 19 lacked an exact predicted
+  pose. Keep exact recovery where the pose or row evidence is ambiguous.
+- Production changes in a development browser. Same ABBA comparison as
+  trialA with `CPUS=0,1,2,3 PROBE=timeline bash lobbycompare.sh trialC r22 r23 r23 r22`.
+  4/6 → 6/6 successful games. Median page maxima for queue completion
+  19,666 → 10,957 ms (−44.3%), sync call 2,600 → 1,317 ms (−49.3%).
+  Median menu 19,289 → 16,386 ms (−15.1%). Per-page median frames 9 → 12.
+  Median worst gap 9,325 → 9,416 ms, no improvement. One control died
+  before measurements and the trials remain sensitive to software load.
+  Both revisions sometimes tried to rebuild Forest after joining.
+- P1 f5723b1. In trialC_1_r22_direct1 a healthy hidden theme was adopted,
+  then reactivated 1.1 s later after a skipped draw. The new device timed
+  out and the fallback blocked in getContext for 10,839 ms and shader
+  query for 13,076 ms. The host removed that player. ThemeManager now
+  distinguishes deliberate skips via BaseTheme. Give the first callback
+  batch time to finish. Retire only the current check, restore the original
+  receiver and methods, leave replacement lifecycles alone and still
+  recover a dead loop. Four red tests then 1,285/1,285 passed with
+  `tests/unit/{theme-render-verification,theme-manager*,theme-prewarm*,theme-lifecycle*,theme-start*,theme-resume*,theme-switch*,theme-build*,*frame-pacer*,base-theme*,forest*,shared-renderer-restore,theme-suspend*,theme-pause*,wait-for-theme*,startup*}.test.js`.
+  Typecheck, architecture passed. Same 14 errors and three warnings on
+  scoped ESLint without inline configuration as the prior files.
+- Chromium Forest High lobby at 960×540. From r23 and r24 run
+  `PORT=5194 CPUS=4 REPEATS=3 CACHEID=watch MAXTIME=240 bash "$d/shared.sh" "watchA$tree" "$d/liveness.cjs"`.
+  Delayed actual queue promises and counted attempts to reactivate the
+  theme without destroying the device. False restarts 3/3 → 0/3.
+  Each draw resumed on release, no page errors. Inspected both captures.
+- P0 7bfac44. A 7,527 ms compositing block in trialC_1_r22_first1
+  began less than two seconds after GO. session-time.js now recognizes
+  a complete missed render pulse before that block. One red test, plus
+  a prompt election test on timely frames. Same departure group as
+  483c279 passed 481/481. Scoped ESLint clean. Chromium reproduction
+  `CPUS=0,2 FRAME_HOLD_MS=1650 SPECS="7527-80" bash test-hold.sh firstPulse r24 r25`.
+  Earlier guest began a false election. Now both players stayed in,
+  with spectator and rematch. No page errors.
+- Last verified code 7bfac44. Running full Vitest all25 and X25 mixed
+  wire checks. Keep code frozen during all25. Next address the clipped
+  lobby list, misaligned columns and off-screen keyboard focus after
+  room reorder. Browser prototypes under scratch, no source changes yet.
+  No checkpoint failures.
