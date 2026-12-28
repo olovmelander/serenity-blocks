@@ -513,6 +513,35 @@ describe('FFA join handshake', () => {
         expect(announce).not.toHaveBeenCalled();
     });
 
+    it('ignores stale accepts and refusals before validating the current offer', () => {
+        const { game, network } = makePeerGame();
+        const handlers = registerFor(game);
+        const old = { handshakeNonce: 'earlier', matchCompatibility: -1 };
+        handlers.get(MessageTypes.NET_WELCOME)(welcome(old));
+        handlers.get(MessageTypes.NET_WELCOME)(welcome({ ...old, accepted: false }));
+        handlers.get(MessageTypes.JOIN_REJECTED)(welcome(old));
+        expect(game.joinState).toBe(JOIN_LIFECYCLE_STATES.HELLO);
+        expect(game._lastJoinRejection).toBeNull();
+        expect(network.setNegotiatedProtocol).not.toHaveBeenCalled();
+        handlers.get(MessageTypes.NET_WELCOME)(welcome());
+        expect(game.handshakeComplete).toBe(true);
+        handlers.get(MessageTypes.NET_WELCOME)(welcome({ ...old, roundGeneration: 2, matchNonce: 'old' }));
+        expect(network.matchNonce).toBe(MATCH_NONCE);
+        expect(network.setNegotiatedProtocol).toHaveBeenCalledOnce();
+    });
+
+    const retired = [JOIN_LIFECYCLE_STATES.REJECTED, JOIN_LIFECYCLE_STATES.CLOSED];
+    it.each(retired)('cannot bind a protocol after the attempt is %s', (joinState) => {
+        const { game, network } = makePeerGame({ joinState });
+        const handlers = registerFor(game);
+        handlers.get(MessageTypes.NET_WELCOME)(welcome());
+        handlers.get(MessageTypes.JOIN_REJECTED)(welcome({ reason: 'late' }));
+        expect(game.joinState).toBe(joinState);
+        expect(network.setNegotiatedProtocol).not.toHaveBeenCalled();
+        expect(network.clearNegotiatedProtocol).not.toHaveBeenCalled();
+        expect(network.matchNonce).toBeNull();
+    });
+
     it('does not adopt session fields from an invalid WELCOME selection', () => {
         const { game, network, acceptedPeers } = makePeerGame();
         const handlers = registerFor(game);

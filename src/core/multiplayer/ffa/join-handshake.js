@@ -12,6 +12,7 @@ import {
     isJoinDownloadActive,
     isJoinHandshakeComplete,
     JOIN_LIFECYCLE_EVENTS,
+    JOIN_LIFECYCLE_STATES,
     transitionFfaJoinState,
 } from './join-lifecycle.js';
 import { matchIsOn, reclaimHeldSeat, welcomeBack } from './presence.js';
@@ -99,9 +100,15 @@ export function scheduleUnansweredJoinRejection(game) {
 }
 
 /** @param {any} game @param {any} data */
+function retiredJoinReply(game, data) {
+    return game._disposed || game.joinState === JOIN_LIFECYCLE_STATES.REJECTED
+        || game.joinState === JOIN_LIFECYCLE_STATES.CLOSED
+        || (data?.handshakeNonce && game._joinHandshakeNonce && data.handshakeNonce !== game._joinHandshakeNonce);
+}
+
+/** @param {any} game @param {any} data */
 function applyTerminalJoinRejection(game, data = {}) {
-    if (data.handshakeNonce && game._joinHandshakeNonce
-        && data.handshakeNonce !== game._joinHandshakeNonce) return;
+    if (retiredJoinReply(game, data)) return;
     const reason = typeof data.reason === 'string' ? data.reason : 'rejected';
     const signature = `${reason}:${data.minVersion ?? ''}:${data.maxVersion ?? ''}`;
     if (game._lastJoinRejection === signature) return;
@@ -329,11 +336,16 @@ export function registerJoinHandshakeHandlers(game, registry) {
     });
 
     registry.register(MessageTypes.NET_WELCOME, (msg) => {
-        if (game.isHost || game._disposed) return;
+        if (game.isHost || retiredJoinReply(game, msg.data)) return;
         if (!msg.data?.accepted) {
             applyTerminalJoinRejection(game, msg.data);
             return;
         }
+
+        // A round announcement may overtake the HELLO reply. It carries no
+        // attempt nonce. Keep retrying HELLO until our own offer is answered.
+        if (!isJoinHandshakeComplete(game.joinState) && msg.data.reason === 'match_start'
+            && !msg.data.handshakeNonce) return;
 
         const { roundGeneration } = msg.data;
         // Bootstrap messages can arrive across session boundaries. A fresh

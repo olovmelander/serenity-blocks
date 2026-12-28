@@ -263,6 +263,31 @@ describe('round notices across a temporary link loss', () => {
         expect(late.players.get('P1').isReady).toBe(true);
     });
 
+    it.each(['retry', 'loss', 'inversion', 'timeout'])('handles a delayed first welcome across %s', async (action) => {
+        session = await buildSession(vi, { peerIds: [] });
+        const { host, wire } = session;
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(wire, 'drain').mockImplementationOnce(() => {});
+        const client = joinSession(vi, session, 'P1');
+        wire.drain(undefined, MessageTypes.NET_WELCOME);
+        const pending = wire.pending.splice(0);
+        expect(JSON.parse(pending[0].serialized).msgType).toBe(MessageTypes.NET_WELCOME);
+        if (action === 'retry') client.announceJoin();
+        if (action === 'timeout') await vi.advanceTimersByTimeAsync(10050);
+        const starting = action === 'loss' || action === 'inversion';
+        if (starting) host.startMatch(517564);
+        if (action === 'inversion') wire.pending.push(...pending);
+        else if (action !== 'loss') wire.pending.unshift(...pending);
+        wire.drain();
+        await step(vi, wire, 13000, 100);
+        const timedOut = action === 'timeout';
+        expect(client.joinState).toBe(timedOut ? 'rejected' : 'live');
+        expect(client.network.hasNegotiatedProtocol('H0')).toBe(!timedOut);
+        expect(client.gamePhase).toBe(starting ? 'playing' : 'waiting');
+        if (starting) expect(client.network.matchNonce).toBe(host.network.matchNonce);
+        expect(errors).not.toHaveBeenCalled();
+    });
+
     it('sends an early ready press once the host accepts the join', async () => {
         session = await buildSession(vi, { peerIds: [] });
         const { host, wire } = session;
