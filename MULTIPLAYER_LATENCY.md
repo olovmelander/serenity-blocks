@@ -44,3 +44,93 @@ The 08:00 CET upper bound from the preceding session is 29 December 2026,
 Next action is to integrate the network fix after controlled comparisons.
 The initial pre-merge experiments used disposable trees and test profiles
 outside Git. No source was changed on the publishing branch.
+
+## Local fixes and evidence · 23:58 CET
+
+Initial checkpoint d7252c4d. Latest verified code e81d5401. GitHub built
+both Windows and Linux packages in [run 52403168525](https://github.com/olovmelander/serenity-blocks/actions/runs/52403168525).
+[Pages run 52403168522](https://github.com/olovmelander/serenity-blocks/actions/runs/52403168522)
+was still testing main at this checkpoint.
+
+### P1 · Input held behind the reliable queue · efe4b376
+
+In src/core/multiplayer/ffa/resync-input-barrier-adapter.js, keep every
+reliable READY. Also send its small authenticated fence once via the
+existing no-delay transport when available. Repeat only when the protocol
+already asks for a retry. The host still needs every input through that
+sequence and an idle simulation. A delayed or missing copy cannot authorize
+a second capture. No change to the wire format, tap buffer, or physics.
+See docs/adr/0014-versioned-reliable-resync-sidecar.md.
+
+Four new cases failed against 70563da in the first red run. Added a fifth
+case with a 1,200 ms reliable backlog. Within 128 simulated milliseconds
+a current board accepts a move. Its host applies that move once. Previous
+slow-link tests now delay both paths for the same interval. The lost READY
+test loses both copies. Preserved the pending-input, tap age, PREPARE retry,
+timeout and final ACK assertions. The extra packet exposed three old
+fixtures that only delayed reliable traffic. Fixing those scenarios and
+formatting four destructurings left 39/39 round-recovery tests passing.
+1,290/1,290 in 70 files. ESLint passed on both JS files. Reproduce with
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{*resync*,*join*,online-session*,*migration*,*host-loss*,*succession*,*rematch*,match-compatibility*,*p2p-packet*,*net-impair*,*network-impair*,ffa-input*,*input-batch*,*steam-network*,*network-protocol*}.test.js
+```
+
+Repeated the preflight mock transport scenarios with four profiles per
+link seed, three matches each. Four players at level 1 with seed 517564
+on clean, lossy and wifi. Two at level 9 on wifi with seed 7938.
+All 840 views agreed across 240 matches per arm. The first ten link seeds
+had 60 → 30 active holds over 1 s. Restricting the optional copy to the
+first reply left 49, so that variant was rejected. An independent ten
+seeds had 66 → 44. First 10 on the experimental tree, then a repeat of
+the same policy with fresh seeds. The committed adapter also catches an
+optional send exception, covered with an injected failure.
+
+| Combined simulated results | 70563da | Two delivery paths | Change |
+| --- | ---: | ---: | ---: |
+| Active holds over 1 s | 126 | 74 | −41.3% |
+| Active hold median, ms | 464 | 432 | −6.9% |
+| Active p95, ms | 1024 | 928 | −9.4% |
+| Active p99, ms | 1312 | 1168 | −11.0% |
+| Active maximum, ms | 1856 | 1872 | +0.9% |
+| Cumulative active hold, ms | 1118752 | 1031952 | −7.8% |
+| All holds over 1 s | 154 | 102 | −33.8% |
+| All holds maximum, ms | 1856 | 2208 | +19.0% |
+| Recovery requests | 2217 | 2240 | +1.0% |
+| Transport bytes | 1462030773 | 1458073019 | −0.3% |
+
+Active time counts the interval with a live piece outside physics. There
+were 2,105 and 2,107 such holds. Seeds 1061, 100452 and 2557 regressed
+on the count over a second. 1217 tied. Same starting seeds and input
+driver, but new packets change impairment draws and later play. Treat the
+small traffic difference as variation. The extra message costs bandwidth.
+No claim of a live Steam improvement or elimination of long waits.
+The eight-player simulated hour with unequal update rates, seed 281229,
+link 1217 and protocol v2 completed all three 20-minute matches.
+24/24 agreed, no stuck input, 163,823 commands applied and no retained
+timers. The harness also recorded 3,392 stale or invalidated inputs,
+268 rejected attack requests and one cooldown rejection.
+
+### P1 · Waiting on an already built lobby · e81d5401
+
+src/main.js opts in after the online theme and streamed content are ready.
+src/themes/theme-manager.js forwards the interval to
+src/rendering/async-render-pipelines.js. Keep the existing six-frame
+condition. Also accept at least three real quiet frames with 500 ms of
+inactivity, no compilation in flight and no intervening build or deferral.
+A timeout callback cannot count as a frame. Keep the normal fade, the
+post-reveal protection and other modes' original condition.
+
+Two red tests in the original build. Added cases in main-mode-selection
+and async-render-pipelines for online and single-player readiness, slow
+frames, deferred builds and pending compilation. 838 passed across 61
+files. The first scoped lint found argument formatting errors, corrected.
+The five files now have zero errors and 35 existing length warnings.
+Reproduce with
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*render-pipelines*,theme-*manager*,*theme-prewarm*,*warmup*,*boot-warp*,*intro*,*loading*,main-*,*startup*,game-mode-manager*,*online-board*,*lobby*,*menu-lifecycle*,*theme-switch*,*theme-resume*,*theme-render-verification*,*wait-for-theme-content-loaded*,*phaser-game*}.test.js
+```
+
+Next action is integrated verification, especially controlled real-browser
+entry, the wider network matrix and the production workflow.
