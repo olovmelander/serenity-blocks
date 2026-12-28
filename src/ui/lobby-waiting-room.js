@@ -15,7 +15,7 @@ import steamService from '../core/steam/steam-service.js';
 import { MessageTypes } from '../core/network/message-types.js';
 import { escapeHtml, sanitizeCssColor } from '../utils/dom-safety.js';
 import {
-    closeLayer, conditionLabel, confirmSheet, describeGoal, mpIcon, openLayer,
+    closeLayer, conditionLabel, confirmSheet, describeGoal, getTopLayerElement, mpIcon, openLayer,
 } from './components/mp-sheet.js';
 import { describeMatchLevelRule } from '../core/multiplayer/match-level-rule.js';
 import { describeVersusGameType } from '../core/multiplayer/versus-rules.js';
@@ -352,7 +352,19 @@ export class LobbyWaitingRoom {
         openLayer(this.container, () => this.leaveLobby(), { fieldsFirst: true });
         this.warnHostIfRelayUnreachable();
 
-        // Pick up initial replies, render history and focus the visible action.
+        // After the join greeting, before the previous sheet's focus fallback
+        // picks the first button (Leave). Respect a chat field or new dialog.
+        const { signal } = this.visibility;
+        queueMicrotask(() => {
+            if (signal.aborted || getTopLayerElement() !== this.container) return;
+            if (this.container.contains(document.activeElement)
+                || document.getElementById?.('settings-modal')?.classList.contains('visible')) return;
+            const primary = [this.$('start-match-btn'), this.$('ready-btn')]
+                .find((button) => button && !button.hidden && !button.disabled);
+            primary?.focus({ preventScroll: true });
+        });
+
+        // Pick up initial replies and render history.
         this.initialUpdateTimeout = setTimeout(() => {
             this.initialUpdateTimeout = null;
             if (!this.isVisible || !this.container) return;
@@ -360,11 +372,6 @@ export class LobbyWaitingRoom {
 
             // Load chat history (re-render so a reopened room never duplicates it).
             this.renderChat();
-
-            // Initial focus: the one primary action for this player.
-            const primary = [this.$('start-match-btn'), this.$('ready-btn')]
-                .find((button) => button && !button.hidden);
-            if (primary && !this.container.contains(document.activeElement)) primary.focus({ preventScroll: true });
         }, 50);
 
         // Update every second

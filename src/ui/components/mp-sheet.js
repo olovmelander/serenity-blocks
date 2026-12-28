@@ -169,6 +169,8 @@ export function openLayer(element, onBack, { fieldsFirst = false } = {}) {
 function restoreFocus(layer) {
     if (typeof requestAnimationFrame !== 'function' || typeof document === 'undefined') return;
     requestAnimationFrame(() => {
+        // A reused surface may already be open again and own a new focus choice.
+        if (layers.some((current) => current.element === layer.element)) return;
         const active = document.activeElement;
         if (active && active !== document.body && !layer.element.contains(active)) return;
         if (document.getElementById?.('settings-modal')?.classList?.contains('visible')) return;
