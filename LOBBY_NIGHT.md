@@ -1524,3 +1524,82 @@ game commit still 4379a97. The working tree was clean.
 - Next run all project tests and production build. Repeat multiplayer
   matrix, production UI, full theme and final diff review. Commit the
   report and verify recovery from the final local bundle.
+
+**08:17, 28 December.** Previous log 33693aa. Last source and
+configuration commit e41901b. Last change to game behavior 4379a97.
+
+- Final review caught an architecture gate failure, P2. The startup and
+  online mode files each exceeded their allowed size by one line. The
+  first 33693aa build passed including artifact and IP checks. I stopped
+  that Vitest run after 80 s to rerun on one consistent revision. It is
+  excluded from the results. The original limits stayed in place for the recheck.
+- Shortened two comments. Confirmed identical executable lines and
+  identical esbuild transforms before and after. Ran
+  `node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{architecture-dom-reads,main-mode-selection,online-mp-render-frame-sync,online-match-stage-sessions,online-board-renderer,theme-render-verification}.test.js`,
+  93/93. Reran node scripts/architecture-fitness-check.mjs, --update
+  then without flags. All passing, unchanged 5097 line ceiling for
+  main.js, lower 2731 for OnlineMultiplayerMode.js and 141 for core
+  nondeterminism. No rule overrides. No dependency changes.
+- npm audit --omit=dev --audit-level=high found zero issues.
+  npm audit --audit-level=high returned 1 for the development tree,
+  8 moderate and 1 high (tar). Keep packaging dependencies under review.
+  The performance gate checked its own behavior and budget format.
+  No committed idle measurement, so the baseline comparison skipped.
+- Resumed full verification from e41901b at 08:16:21 CET. Commit
+  whitespace clean, inspected the diff from 2980240 and reconfirmed
+  changed test guards. The source digest follows the match compatibility
+  file's update rule after equivalent blind restore behavior was proven.
+
+**08:46, 28 December.** Code e41901b and latest test commit 7a73b2a.
+Only the Ice Temple test changed after the build. No project rule,
+timeout, production asset or build setting changed.
+
+- The e41901b Vitest run allVerified finished with 33,358 passed, three
+  existing skips and one failure. All 3,111 tests in the 196 multiplayer
+  files passed. The unmodified ice-temple-architecture-session test
+  exceeded its 30 s limit at 31.463 s. Vitest 4.1.12 traverses large
+  arrays even on a successful negated identity check to suggest a deep
+  matcher. The same test took 14.6–21.9 s in prior passes. Commit 7a73b2a
+  compares Object.is results directly and checks reference independence
+  for all five attributes. Still compares every byte. Focused
+  `node_modules/.bin/vitest run --maxWorkers=2 --no-cache --reporter=verbose tests/unit/ice-temple*.test.js`
+  128/128, same case 497 ms, ESLint --no-inline-config clean.
+- Clean full rerun complete65 from 7a73b2a, CPUS=0,1,3,4 WORKERS=4
+  bash "$d/full.sh" complete65. In progress. Under load the Rainbark
+  canopy timing check hit 262.25 ms against 250. It had passed in
+  allVerified at 106 ms. Three consecutive isolated runs with
+  `taskset -c 2 node_modules/.bin/vitest run --maxWorkers=1 --no-cache --reporter=verbose tests/unit/rainbark-bake.test.js`
+  passed 33/33 each. Guard test 104, 157 and 126 ms. Retain the timing
+  failure. No game or test edits for Rainbark.
+- M64 on e41901b. bash "$d/coverage-matrix.sh" candidate M64 0.
+  All 17 attacks, 20 partitions, 84 migrations, 17 archived regressions,
+  86 games including 50 rematches, 410/410 results (28 watching),
+  996 deciding boards and 623/623 resyncs passed. 237496 applied inputs,
+  56902 drops, 18411 duplicates, 53798 reordered. Zero decode or send
+  failures, exhausted retries, illegal inputs or timers left after drain.
+  All totals identical to M60. live-diff.py between FinalMatched and
+  matrixM64 showed identical samples and raw discrepancies. No claim
+  of perfect intermediate state or complete Steam validation.
+- Production build, boot, Pages artifact and IP gates passed. Vite
+  76 s, 2475 modules, 1215 files. Same paths and index hash as 33693aa.
+  Typecheck, type coverage 250, lint:ci at 266, dependency boundaries,
+  lifecycle, architecture, development release and 64 palettes passed.
+  Same strict store blockers. Warnings for large chunks and mixed imports.
+- CPUS=2 bash "$d/extended-browser.sh" QA64 offline-versus ledger edges
+  hud denied-pad ok-pad cursor-sleep display slow missing denied offline.
+  Offline gating, 52 high-DPI sizes, keyboard under both pad policies,
+  cursor, display and three audio faults passed. One-CPU Forest WebGPU
+  initialization timed out. On WebGL2 the two active-theme resize tests
+  timed out at page.screenshot (45 s), after seven and one sizes. Slow
+  songs manifest retry completed about 120 ms after the check. Preserve
+  these stress failures. Rerunning on three CPUs passed both 18-size
+  checks (ledger, hud), Single → Infinity → Serenity → Local → Single,
+  post-pause input, hit stop and slow audio. Same settings and assertions.
+  Reproduce geometry and
+  modes with BUILT=1 SHOTS=1 W=800 H=480 Q=Minimal THEME=forest
+  SCALE=0.5 TO=420 CPUS=1,3,4 bash "$d/qa/game-headless/run.sh" "$PWD"
+  ledger ledgerR64 5188, repeat with hud, modes and hitstop. For slow use
+  CPUS=0,2,3 bash "$d/extended-browser.sh" R64 slow.
+- Next finish the running full suite, final High lobby trial and clock
+  sweep. Compare all results with the pushed build and report any
+  failures. Keep further commits limited to the two audit documents.
