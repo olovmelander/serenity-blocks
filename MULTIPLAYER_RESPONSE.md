@@ -151,3 +151,69 @@ All grids, previews, blind masks and visible piece fields matched.
 First repetition medians in ms were 9.35 → 4.06, 20.39 → 7.89 and
 47.61 → 17.89. At 60 Hz outliers overlapped, including one 50.82 ms
 candidate run under concurrent load. No desktop FPS inference.
+
+## 10:13 CET · Fixed-clock disconnects and remote board timings
+
+Journal ff0678a. Last code de3af78. The first full run started before
+this fix. Rerun the affected suites on de3af78 even if that pass is
+green. Further checks in progress. No uncommitted gameplay work.
+
+**P0, de3af78.** Synthetic fixed inputs hid a real clock mismatch.
+Using the production adapter in each client, 24 of 96 handoffs lost the
+seat. With local simulation updates withheld, 22 of 72 timed cases lost
+controls. Two mechanisms produced valid host rejections. An ordinal from
+the local board advanced differently from the network projection,
+and a hard reset behind the last sent tick could send 110 after 112.
+The fixed input adapter now numbers commands on the projected clock.
+The tick runner uses the last produced fixed tick as a floor when the
+projection restarts. The host enforces the same sequencing checks.
+The first change alone left 6 failures, all with the host behind.
+
+- Four new red tests now pass. 315 passed in 18 files, touched-file
+  ESLint clean. Full reproduction below and in the handoff kit.
+- 96 handoffs with both clocks, both cascade paths, watcher, 4 input
+  patterns and 3 delays. Another 72 render stalls and 72 simulation
+  gaps. All 240 accepted input, converged and released their timers.
+- Two scratch harness errors were excluded. Direct substitution of
+  Math.random exposed the seeded generator's metadata to the game.
+  A fabricated ordinal also failed the host's valid continuity checks.
+  The final probes wrap the seed and use the real fixed input callback.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{online-session-{input-handoff,host-loss,succession,round-recovery,round-delivery,spectator-migration},ffa-fixed-*,ffa-input-batching,ffa-p2p-game-state-input-hooks,ffa-clock-warp-recovery,ffa-resync-apply,ffa-resync-input-barrier*,ffa-round-restart-reset,ffa-migration-epoch,ffa-adaptive-input-jitter}.test.js
+QA_CPU=4 bash "$d/check-recovery.sh"
+```
+
+**Browser comparison.** GitHub baseline bc01895 and the broadcast / clock
+changes through 979dcc3. Chromium 156 software Vulkan, Vite development,
+three browser contexts, CPU IDs 0–3, 800×480 each, DPR 1. Two eight-round
+trials per arm and link, seeds 517564–517571, netSeed 35122. The
+instrumented board fixture holds background themes suspended across
+both arms. It matches occupancy masks from the actual host snapshot to
+each grid and each visible canvas draw call. It does not measure monitor
+presentation. First round includes two placements per seat, later
+rounds one. All 288 target displays matched across 64 rounds.
+
+| Milliseconds | Median before → after | p95 before → after | Samples over 500 ms |
+| --- | --- | --- | --- |
+| Peer drop to host snapshot, clean | 357.7 → 23.8 (−93%) | 726.0 → 66.1 | 9 → 0 of 18 |
+| Peer drop to host snapshot, bad Wi-Fi | 545.4 → 216.5 (−60%) | 1,103.7 → 520.5 | 9 → 1 of 18 |
+| Drop to remote draw, clean | 153.4 → 98.9 (−36%) | 745.5 → 177.5 | 19 → 0 of 72 |
+| Drop to remote draw, bad Wi-Fi | 536.8 → 400.0 (−25%) | 1,351.6 → 756.8 | 41 → 23 of 72 |
+
+Clean trial medians for peer input to build ranged from 128.8 to
+586.6 ms before and 18.4 to 27.9 ms after. For 18 samples nearest-rank
+p95 is the maximum. With Wi-Fi impairment the command itself reached the
+host at median 187.1 → 195.3 ms, within the noise, and the worst draw
+still took 1,322.3 ms. No claim of lower network transit latency.
+The pass with active High graphics is separate.
+
+**Network M1.** At 1686c57, 86 games including 50 rematches, 238,688
+applied inputs, 57,218 drops, 18,461 duplicates and 53,815 reorders.
+All 410 views agreed, including 28 watcher views. 611 of 613 transfers
+finished and two were aborted with sync_stopped in Wi-Fi cases 4 and 10.
+No exhaustion, send failure, decoder error or outstanding timer after
+drain. All 996 displayed deciding boards matched. 530 underlying actor
+grids had advanced before confirmation, as in the previous session.
+In the 42-game sweep 273 holds measured p50/p95/max 432/928/1,680 ms.
+Four games had a hold of at least one second.
