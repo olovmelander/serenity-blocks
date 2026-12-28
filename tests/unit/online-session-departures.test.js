@@ -180,6 +180,42 @@ describe('overdue presence checks before the first playable frame', () => {
         expect([host.gamePhase, peer.gamePhase]).toEqual(['playing', 'playing']);
     });
 
+    async function resumeFrames(duration) {
+        const { host, peers, wire } = session;
+        const draw = setInterval(() => {
+            for (const game of [host, ...peers]) game.unifiedLoop.lastTime = performance.now();
+        }, 16);
+        try {
+            await step(vi, wire, duration);
+        } finally {
+            clearInterval(draw);
+        }
+    }
+
+    it.each([6374, 18000])('drains traffic if the compositor blocks for %i ms just after frames resume', async (ms) => {
+        const { host, peers: [peer], wire } = session;
+        await stallRenderer();
+        await resumeFrames(1350);
+        delay(ms);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        wire.drain();
+        await step(vi, wire, 4000);
+        expect(exits).toEqual([]);
+        expect([host.gamePhase, peer.gamePhase]).toEqual(['playing', 'playing']);
+    });
+
+    it('forgets a recovered renderer after two seconds of ordinary frames', async () => {
+        const { peers: [peer], wire } = session;
+        await stallRenderer();
+        await resumeFrames(3300);
+        wire.blackhole('H0');
+        delay(6374);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(peer.hostMigration.isElectionInProgress).toBe(true);
+    });
+
     it('does not renew the grace for a silent opponent across consecutive GPU stalls', async () => {
         const { host, wire } = session;
         await stallRenderer();

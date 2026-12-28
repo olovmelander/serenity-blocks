@@ -19,7 +19,7 @@ export function pingTimestampMs() {
  * A stalled lobby can wake with both GO and the silence checks overdue.
  * GO may run first, so sample the phase on both sides of the gap.
  *
- * Return the earliest contact eligible for two pulses of catch-up, or
+ * Return the earliest contact eligible for two seconds of catch-up, or
  * null for the ordinary timeout. Between back-to-back stalls, only seats
  * that actually spoke since the previous wakeup get another chance.
  * @param {{ _matchStarting?: boolean, gamePhase?: string, loopRunning?: boolean,
@@ -32,6 +32,7 @@ export function createMatchLoadGrace(game) {
     let last = sessionTimeMs();
     let since = -Infinity;
     let until = -Infinity;
+    let lastRenderStall = -Infinity;
     return () => {
         const now = sessionTimeMs();
         const isLoading = loading();
@@ -39,13 +40,13 @@ export function createMatchLoadGrace(game) {
             since = last < until ? until - graceMs : -Infinity;
             until = now + graceMs;
         }
-        // After GO the fixed simulation and heartbeats can run for several
-        // seconds before the compositor accepts its first frame. Require a
-        // stalled render clock at the pulse BEFORE the main thread blocks.
-        // Measuring it only on wake would forgive every overdue election.
+        // A few frames can get through before the compositor blocks again.
+        // Remember a slow render clock for two seconds. Only evidence from
+        // BEFORE the gap qualifies, and only if a pulse is itself overdue.
         const loop = game.unifiedLoop;
-        wasLoading = isLoading || (game.loopRunning === true && loop?.isRunning === true
-            && typeof loop.lastTime === 'number' && now - loop.lastTime >= graceMs);
+        if (game.loopRunning !== true || loop?.isRunning !== true) lastRenderStall = -Infinity;
+        else if (typeof loop.lastTime === 'number' && now - loop.lastTime >= graceMs) lastRenderStall = now;
+        wasLoading = isLoading || now - lastRenderStall <= graceMs;
         last = now;
         return now < until ? since : null;
     };
