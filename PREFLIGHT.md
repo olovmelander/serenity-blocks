@@ -594,3 +594,51 @@ one listener per page. No evidence of per-rematch listener accumulation.
 
 Next repeat both browser comparisons without competing workloads, then
 exercise exceptional shutdown paths. No failed Git checkpoints.
+
+## Isolated comparisons and round resets · 21:49 CET
+
+d47550a tracked previous board work. Timing rerun with no concurrent
+heavy tests, network seed 35122 as above. CPUS=0,1 ROUNDS=8 with
+qa-tools/crossover.sh clean then REVERSE=1 with cleanrev, pE = 340d953.
+Use qa-tools/ab-stat.py clean2,clean3,cleanrev1,cleanrev4
+clean1,clean4,cleanrev2,cleanrev3. Vite snapshots use the same installed
+dependencies and public directory including the phone CSS for both
+arms. Control is the release JS. These tests isolate code changes.
+
+- 32 games and 28 rematches per arm. 144/144 correct remote draws
+  per side. One obsolete watcher ping dropped on control, zero
+  unhandled errors. Peak browser PSS 1558 → 1576 MiB. Both medians
+  shifted with order. First half 114.6 → 103.8 ms, reverse half
+  105.7 → 110.5 ms. Combined median/p95/p99/max in ms
+  107.7/224.7/326.2/349.8 → 105.8/216.5/263.4/275.1
+  (−1.8/−3.6/−19.3/−21.4%). Neither build exceeded 500 ms.
+  No reliable typical speedup. Only two tail samples per arm at p99.
+  Of 108 snapshot displays per side, mean time from lock to build
+  45.6 → 46.7 ms, delivery 4.4 → 4.3, arrival to grid 56.9 → 54.2,
+  grid to draw 4.3 → 4.9. The 36 peer inputs drawn at the host
+  averaged 157.4 → 147.5 ms. Local mocks and JS draw completion.
+- P1 6e4fdde. One throwing effect, emitter, HUD label, tween or layer
+  could skip remaining shutdown steps on solo and opponent boards.
+  Retire individual owners in base-board-scene, board-scene and
+  multiplayer/board-panel, including the garbage callback and blind
+  layer. Four failures then 876 passes with one worker and
+  tests/unit/{multiplayer-board-panel,*phaser*,*board*scene*,*local-multiplayer*,*odyssey*board*,*odyssey*opponent*,*battle*,*fps*,*shared-effects*,*frame-rate*,*local-board*,*presentation-clock*,*odyssey-versus*}.test.js tests/unit/{*blind*,*phaser*retained*,*odyssey*duel*,*odyssey*mode*,*effect-lifecycle*,*single-player*mode*,*board-juice*,*overlay*,*render-frame*}.test.js. Typecheck passed, scoped lint zero errors.
+- P2 15c9831. The 280 ms blind veil could carry into the next grid.
+  Move clearBoard to the base scene so the Odyssey rival has it too.
+  Force a redraw, clear all four layers and discard in-flight shades
+  on a replaced grid. Three failed, plus one with a disposed layer.
+  All 632 passed using two workers and tests/unit/{*phaser*,*blind*,*board*scene*,*shared-effects*,*well-style*,*odyssey*board*,*odyssey*opponent*,*multiplayer-board-panel*,*odyssey*duel*,*odyssey*round*,*board-juice*,*local-multiplayer*}.test.js. Scoped
+  lint zero errors. Verified both commits. Next measure isolated
+  redraw cycles and test on-demand WebGL setup in the main app.
+  Six new deferred-start tests failed before implementation.
+
+- Same 41-scene Chromium cycle as cyd with cyiso and pF = 15c9831.
+  No other heavy tests. 246 boards, 12/12 identical screenshots
+  (no changed pixels), no errors. Same node, listener and context
+  counts, all six runs ended at 10.14–10.18 MiB heap. Mean, median,
+  p95, p99 and max restart time (ms) and count above 50 ms
+  4.69/2.65/9.6/59.1/72.5/2 → 3.62/2.3/8.4/16.3/31.9/0.
+  Median −0.35 ms (−13.2%), p95 −1.2 ms (−12.5%). The slow outlier
+  switched sides compared with the first run. Tail change inconclusive.
+  The first implementation of deferred GPU reporting also exposed
+  a post-boot diagnostic exception. Retesting with failures isolated.
