@@ -218,3 +218,92 @@ can diverge after different packets are sent. Left that change out.
 Next action is integrated verification on the local branch, including a
 new full run, mixed-version play, the long session, the held-out link
 seeds, deployment artifact checks and repeated two-browser entry tests.
+
+## Integrated multiplayer verification · 29 December
+
+The last audit checkpoint was 84506d86. Latest code 5ce40b78. The new
+suite started on the clean audit checkpoint. Network experiments used
+isolated copies of the gameplay files to run in parallel. The 20-link
+sweep and wide matrix started on the candidate tree before the alias
+correction. The 5ce40b78 checkout then repeated the two failing scenarios
+and the five long-hold replays. The replays matched timing, wire reports
+and request logs byte for byte. All networking in this section is simulated.
+
+### Host-first lock comparisons
+
+During the case 4 replay P2's 8 occupied rows reached the
+host's 11 at 101,684 ms. In case 8 P1 reached 9 occupied rows from 6
+at 108,900 ms. The two samples previously frozen in case 4 now passed.
+The original control was the build with just the READY and lobby changes.
+
+The separate controlled test used the published tree against the repaired
+checkout. Force identical locks on a host and peer without player input.
+Vary the gap (160, 192, 240, 336 and 448 ms), cancellation (disabled or
+full), piece seeds (1630 + i × 7919, i from 0 to 9) and one to three rows.
+Observe board equality every 16 ms. Send one left move exactly 320 ms
+after the later lock. Verify eventual placement, grid, pose and empty queue.
+
+| Link, 100 trials each way | Median to equal grid | p95 | Immediate moves | Full repairs |
+| --- | ---: | ---: | ---: | ---: |
+| No delay | 128 → 48 ms | 208 → 64 ms | 100 → 100 | 100 → 0 |
+| 64 ms each way | 416 → 48 ms | 464 → 64 ms | 20 → 100 | 100 → 0 |
+| 15–60 ms, 1% loss, 1% duplicates, 2% reorder | 320 → 32 ms | 400 → 80 ms | 54 → 100 | 100 → 0 |
+
+All 300 pairs converged faster. Median time fell 88.5% at 64 ms each
+way. All 600 final boards matched. These deliberately force the bug.
+They don't estimate its frequency or overall input latency.
+
+### Impairment, mixed releases and stability
+
+- All 840 end views agreed per arm across the 240-match comparison.
+  The combined changes reproduced the same aggregate READY table above.
+  The new repair covers the gravity case exercised in the separate matrix.
+  It gave no further reduction in that fast-input comparison. Of 20 link
+  seeds, 16 improved, one tied and three got worse on active holds over
+  one second. On the 74 remaining long holds, confirmation transit accounted
+  for 17.8% of total elapsed recovery time, host processing 39.8%, delivery 38.8% and
+  dispatch 3.5%. This includes queueing, application and any overlapping physics.
+- Replayed wifi case 4 on 251227 and 6637 plus the three regressing seeds.
+  The worst 2,208 ms hold included 736 ms of local physics. During its
+  50 sampled host waits, the host had all commanded input and overlapping
+  physics in every sample. The worst active hold was 1,872 ms, with 1,352 ms
+  waiting on the host. Input was caught up and physics in progress on 85/85
+  sampled host waits. Keep the idle capture requirement.
+- Passed 17 recovery cases, 20 partition cases, 84 elections and 17 more
+  protocol cases. Both host combinations passed all 48 mixed-version
+  matches including 32 rematches, 192/192 matching views.
+- Passed 42 natural rounds plus 16 scenarios and six alternate encoding
+  repeats. 410/410 matching views in 86 matches, 50 rematches, 28 spectator
+  views. 4,042 same-frame comparisons, zero frozen streams or unexplained
+  mismatches. Recorded 21 owner predictions one lock ahead, nine defeated
+  boards and four counters already matching live state ahead of the older
+  snapshot. All 996 displayed deciding boards matched. 560 underlying
+  simulation grids differed after confirmation, so retain the authoritative
+  presentation. One in-flight repair cancelled on match end, with the
+  affected seat unfrozen, agreed and able to rematch.
+- 500 rooms, 1,000 rounds, 3,000 matching results, 1,000 disconnects,
+  500 promotions, 500 repairs and 500 rematches. After 31 s of virtual
+  drain each room had zero scheduled frames and timers. Retained Node
+  heap after explicit collection rose from 14,613,960 bytes after 50 rooms
+  to 15,397,792 after 500 (+0.75 MiB). This is a finite-run observation.
+- Repeated the simulated eight-player hour with update intervals of
+  33, 7, 16, 32, 17, 4, 10 and 20 ms. Link 1217, seeds 281229, 753240,
+  40187. All 24 views agreed. 438/438 input holds completed. 464 complete
+  transfers, no send or decode failures, zero retained timers. The same
+  applied and rejected event totals as the earlier hour are recorded above.
+
+The local Node 24.22.3 build passed including its boot closure and the
+Pages artifact and content checks. Passed type checking, TypeScript pragma
+count (252), import boundaries, architecture, theme lifecycle and 11
+release checks. Lint held its existing allowance (56 errors, 2,773 warnings,
+no fatal errors). Changed JS files have zero errors. The sparse checkout
+omits the historical GPU report. Rechecked five files against their Git
+blobs before running the budget check on that copy. The recorded p95 of
+7 ms passed its 15 ms budget. Both absent GPU memory metrics were skipped.
+No current hardware measurement is implied.
+
+Repeat with the accompanying verification kit. It includes the three
+revision setup, exact seeds, simulated clocks and checked summaries.
+The local game tests above need only the project checkout and dependencies.
+Next action is to finish the full rerun, inspect the browser captures and
+repeat the High lobby entry comparison with both menu warmups complete.
