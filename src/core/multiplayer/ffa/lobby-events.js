@@ -98,7 +98,7 @@ export function handleGameStart(game, msg) {
         clearTimeout(game._readyBarrierTimer);
         game._readyBarrierTimer = null;
         game._pendingRoundStart = null;
-        game.stopGameLoop();
+        game.stopGameLoop({ retireLocks: true });
         game._resetMatchProgress();
         game.network.resetSnapshotBaselines?.();
     }

@@ -120,6 +120,100 @@ it.each([
     expect(host.players.get(id).gameState.piecesPlaced).toBe(6);
 });
 
+async function setUpDouble(cascadeV2, id, config = {}) {
+    session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { search: `?cascadeV2=${cascadeV2}` } }));
+    await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', ...config }, 1630);
+    await prepareGap(session.peers.find((game) => game.localPlayerId === id), [0, 2, 6, 8]);
+    await advance(768);
+    return session;
+}
+
+it.each([0, 1])('a departure during a clear cannot win on delayed points (cascadeV2=%i)', async (v2) => {
+    const { host, peers: [leaver, other], wire } = await setUpDouble(v2, 'P1', {
+        endCondition: 'points', endConditionValue: 3,
+    });
+    const seat = host.players.get('P1');
+    const board = seat.gameState;
+    dropAtColumn(leaver, 4);
+    await advance(96);
+    expect(board.isProcessingPhysics).toBe(true);
+    expect(board.score).toBe(800);
+    leaver.network.leaveLobby();
+    leaver.cleanup();
+    wire.drain();
+    expect(seat.isDisconnected).toBe(true);
+    expect(seat.isAlive).toBe(false);
+    await advance(1200);
+    expect(board.score).toBe(800);
+    expect(board.isProcessingPhysics).toBe(false);
+    for (const game of [host, other]) {
+        expect(game.gamePhase).toBe('playing');
+        expect(game.winner).toBeFalsy();
+    }
+});
+
+it.each([0, 1])('a repaired start cannot submit a previous round clear (cascadeV2=%i)', async (v2) => {
+    const { host, peers: [, player], wire } = await setUpDouble(v2, 'P2');
+    const withhold = (type) => {
+        wire.pending = wire.pending.filter((packet) => (
+            packet.targetId !== 'P2' || JSON.parse(packet.serialized).msgType !== type
+        ));
+    };
+    host.forceEndMatch();
+    wire.drain(undefined, MessageTypes.GAME_MATCH_END);
+    withhold(MessageTypes.GAME_MATCH_END);
+    wire.drain();
+    host.restartFullGame();
+    withhold(MessageTypes.LOBBY_GAME_START);
+    wire.drain();
+    await advance(5100);
+    expect(player.roundGeneration).toBe(1);
+    expect(host.roundGeneration).toBe(2);
+    const sent = vi.spyOn(player.network, 'sendP2PMessage');
+    dropAtColumn(player, 4);
+    await advance(64);
+    expect(player.getLocalPlayer().gameState.isProcessingPhysics).toBe(true);
+    await advance(1200);
+    expect(player.roundGeneration).toBe(2);
+    expect(sent.mock.calls.filter(([, type]) => type === MessageTypes.GAME_ATTACK_REQUEST)).toEqual([]);
+    expect(player.getLocalPlayer().gameState.score).toBe(0);
+    expect(player.resyncInputFrozen).toBe(false);
+    expect(player.sendInput('move', { direction: 1 })).toBe(true);
+});
+
+it.each([
+    ['P1', 0], ['P1', 1], ['P2', 0], ['P2', 1],
+])('retires the temporary host clear for %s on demotion (cascadeV2=%i)', async (id, v2) => {
+    const { host, peers: [successor, other], wire } = await setUpDouble(v2, id);
+    wire.partition = new Set(['H0']);
+    await advance(5200);
+    expect(successor.isHost).toBe(true);
+    await advance(900);
+    dropAtColumn(id === 'P1' ? successor : other, 4);
+    await advance(80);
+    const board = successor.players.get(id).gameState;
+    const owner = board.comboState;
+    expect(board.isProcessingPhysics).toBe(true);
+    wire.partition = null;
+    await advance(48);
+    expect(successor.isHost).toBe(false);
+    expect(board.comboState).not.toBe(owner);
+    expect(board.isProcessingPhysics).toBe(false);
+    await advance(1500);
+    const authoritative = host.players.get(id);
+    expect(authoritative.attacksSent).toBe(id === 'P2' ? 1 : 0);
+    for (const game of [successor, other]) {
+        const seat = game.players.get(id);
+        expect(seat.gameState.score).toBe(authoritative.gameState.score);
+        expect(seat.gameState.lines).toBe(authoritative.gameState.lines);
+        expect(seat.gameState.boardGrid.map((row) => row.map(Boolean)))
+            .toEqual(authoritative.gameState.boardGrid.map((row) => row.map(Boolean)));
+        expect(game.resyncInputFrozen).toBeFalsy();
+        expect(game.sendInput('move', { direction: -1 })).toBe(true);
+    }
+});
+
 it('recovers in the gap between a remote lock and another player starting a clear', async () => {
     session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
     const { host, peers: [requester, other], wire } = session;

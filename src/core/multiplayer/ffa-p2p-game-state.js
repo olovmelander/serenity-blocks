@@ -142,7 +142,7 @@ import { rememberLateAttack } from './ffa/late-garbage.js';
 import { acceptsRematchVote, disposeFfaSessionTimers } from './ffa/session-teardown.js';
 import {
     answerPing, endMatchIfAlone, holdDepartedSeat, isDeparted, matchIsOn, presentPlayers,
-    lobbyStatus, noteSessionPong, pulseFfaSession, SESSION_PULSE_MS, cancelSeatRelease, resumeHeldSeat,
+    lobbyStatus, noteSessionPong, pulseFfaSession, SESSION_PULSE_MS, cancelSeatRelease, resumeHeldSeat, retireSeatLock,
 } from './ffa/presence.js';
 import { seededRandom } from '../../utils/helpers.js';
 
@@ -741,6 +741,7 @@ export class FFAGameStateP2P {
         console.log(`👋 Player permanently removed: ${player.name}`);
         resetFfaInputTransport(this, steamId);
         this.inputJitterBuffer?.removePlayer?.(steamId);
+        retireSeatLock(player);
         retirePieceOwner(player.gameState);
         this.players.delete(steamId);
 
@@ -3538,7 +3539,7 @@ export class FFAGameStateP2P {
     restoreAfterPartition(wasHost, simulationClock) {
         this._hostPartition = null;
         if (wasHost) {
-            this.stopGameLoop();
+            this.stopGameLoop({ retireLocks: true });
             this.stopStateSyncLoop();
             cancelFfaRoundRestart(this);
             this.attackRouter.isHost = false;
@@ -3702,13 +3703,11 @@ export class FFAGameStateP2P {
     /**
     * Stop the game loop
     */
-    stopGameLoop() {
-        if (this._disposed || this.gamePhase === 'finished') {
-            // Publish only the waves committed by the winning tick. An
-            // outstanding animation cannot score or deal into the next round.
-            this.players.forEach(({ gameState }) => {
-                if (gameState?.isProcessingPhysics) gameState.retireLock();
-            });
+    stopGameLoop({ retireLocks = false } = {}) {
+        if (retireLocks || this._disposed || this.gamePhase === 'finished') {
+            // Only already committed waves belong to the outgoing round
+            // or authority. Late callbacks cannot score or deal attacks.
+            this.players.forEach(retireSeatLock);
         }
         this._setUnifiedLoopExternalPlayerUpdate(false);
         // Release the never-pause latch so the loop can be paused/reused normally once the

@@ -62,6 +62,13 @@ export function noteSessionPong(game, msg) {
 /** @param {Record<string, any>|null|undefined} player */
 export const isDeparted = (player) => player?.isDisconnected === true;
 
+/** Invalidate pending clear callbacks before the seat loses ownership.
+ * @param {Record<string, any>} player
+ */
+export function retireSeatLock(player) {
+    if (player.gameState?.isProcessingPhysics) player.gameState.retireLock();
+}
+
 /**
  * The roster players still in the match.
  * @param {Record<string, any>} game
@@ -301,6 +308,7 @@ export function noteSilentPeers(game, now, loadingMs = 0) {
  * @param {string} reason
  */
 export function holdDepartedSeat(game, player, reason) {
+    retireSeatLock(player);
     player.isDisconnected = true;
     player.departedReason = reason;
     player.heldSince = sessionTimeMs();
@@ -364,6 +372,7 @@ function scheduleSeatRelease(game, player) {
  */
 export function resumeHeldSeat(game, player) {
     if (!game.isHost || !isDeparted(player) || player.steamId === game.localPlayerId) return;
+    retireSeatLock(player);
     player.isAlive = false;
     if (player.gameState) player.gameState.isGameOver = true;
     scheduleSeatRelease(game, player);
@@ -458,7 +467,9 @@ export function adoptHostRoster(game, list, watchers) {
     list.forEach((entry) => adoptRosterEntry(game, entry));
     Array.from(game.players.keys()).forEach((steamId) => {
         if (listed.has(steamId) || steamId === game.localPlayerId) return;
-        retirePieceOwner(game.players.get(steamId)?.gameState);
+        const seat = game.players.get(steamId);
+        retireSeatLock(seat);
+        retirePieceOwner(seat.gameState);
         game.players.delete(steamId);
         game.unifiedLoop?.unregisterPlayer?.(steamId);
     });
