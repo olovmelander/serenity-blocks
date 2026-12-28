@@ -138,19 +138,41 @@ function beginSettleLead(gameState, speedClass, callbacks) {
 }
 
 /** Resolve once the wall clock reaches `deadlineMs`. */
-function waitUntil(deadlineMs) {
+function waitUntil(deadlineMs, online) {
     const raf = typeof window !== 'undefined' ? window.requestAnimationFrame : null;
 
     if (!raf) {
-        return new Promise((resolve) => setTimeout(resolve, Math.max(0, deadlineMs - perfNow())));
+        return new Promise((resolve) => {
+            setTimeout(resolve, Math.max(0, deadlineMs - perfNow()));
+        });
     }
 
     return new Promise((resolve) => {
+        let frame;
+        let timer;
+        let done = false;
         const tick = () => {
-            if (perfNow() >= deadlineMs) resolve();
-            else raf(tick);
+            if (done) return;
+            if (perfNow() < deadlineMs) {
+                frame = raf(tick);
+                return;
+            }
+            done = true;
+            if (timer != null) clearTimeout(timer);
+            resolve();
         };
-        raf(tick);
+        frame = raf(tick);
+        // A suspended compositor must not hold an online lock, spawn and
+        // garbage delivery indefinitely. Give normal 30 Hz draws a full
+        // frame past the same deadline. A late frame cannot run twice.
+        if (online) {
+            timer = setTimeout(() => {
+                if (done) return;
+                done = true;
+                window.cancelAnimationFrame?.(frame);
+                resolve();
+            }, Math.ceil(deadlineMs - perfNow() + 1000 / 30));
+        }
     });
 }
 
@@ -176,9 +198,10 @@ function waitUntil(deadlineMs) {
  * See docs/GAMEPLAY_SMOOTHNESS_INVESTIGATION_2026-08.md §3.
  *
  * @param {Object} gameState
+ * @param {boolean} [online] Keep online holds bounded when the compositor stalls.
  * @returns {{wait: (durationMs: number) => Promise<boolean>, durationMs: number}}
  */
-function createAnimationPacer(gameState) {
+function createAnimationPacer(gameState, online = false) {
     let anchor = perfNow();
     let scheduledMs = 0;
 
@@ -206,7 +229,7 @@ function createAnimationPacer(gameState) {
                 return false;
             }
 
-            await waitUntil(deadline);
+            await waitUntil(deadline, online);
             return true;
         },
     };
@@ -354,7 +377,7 @@ export async function processPhysicsLegacy(gameState, callbacks) {
     let cascadeCount = 0;
     // One timeline for the whole clear→gravity→next-wave sequence so a stalled
     // frame is repaid across the following steps instead of stretching each one.
-    const pacer = createAnimationPacer(gameState);
+    const pacer = createAnimationPacer(gameState, callbacks.online);
 
     const comboState = gameState.comboState || {
         manualColumns: gameState.lastPlacedPieceX || [],
@@ -748,7 +771,7 @@ export async function processPhysicsResolved(
 
     // As in the legacy loop, stop before resuming the generator after a reset.
     const owner = gameState.comboState;
-    const pacer = createAnimationPacer(gameState);
+    const pacer = createAnimationPacer(gameState, callbacks.online);
     for (const ms of resolvedWaveSteps(gameState, callbacks, result)) {
         // eslint-disable-next-line no-await-in-loop
         await pacer.wait(ms);

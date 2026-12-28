@@ -3103,6 +3103,7 @@ export class FFAGameStateP2P {
         const getPlayer = () => this.players.get(steamId);
 
         return {
+            online: true,
             onGarbageReady: (summary) => {
                 this._recordNetEvent?.('attack_ready', {
                     attackerSteamId: steamId,

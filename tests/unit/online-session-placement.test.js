@@ -74,6 +74,52 @@ function prepareGap(peer, columns) {
     }), Promise.resolve());
 }
 
+it.each([
+    ['H0', 0], ['P1', 0], ['H0', 1], ['P1', 1],
+])('finishes a double and attacks once without browser frames (%s, cascadeV2=%i)', async (id, cascadeV2) => {
+    session = await buildSession(vi, { peerIds: ['P1'], watcherIds: ['W'] });
+    const { host, peers: [peer, watcher] } = session;
+    await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1630);
+    const attacker = id === 'H0' ? host : peer;
+    await prepareGap(attacker, [0, 2, 6, 8]);
+
+    // Both the loop and the browser physics pacer lose their rAF callbacks.
+    // Save even canceled frames so a late callback can be replayed below.
+    const held = [];
+    const pending = new Set();
+    const request = (cb) => {
+        held.push(cb);
+        pending.add(held.length);
+        return held.length;
+    };
+    vi.stubGlobal('requestAnimationFrame', request);
+    vi.stubGlobal('window', Object.assign(new EventTarget(), {
+        location: { search: `?cascadeV2=${cascadeV2}` },
+        requestAnimationFrame: request,
+        cancelAnimationFrame: (key) => pending.delete(key),
+    }));
+    await advance(32);
+    const drivers = pending.size;
+    dropAtColumn(attacker, 4);
+    await advance(144);
+    expect(attacker.getLocalPlayer().gameState.isProcessingPhysics).toBe(true);
+    expect(host.players.get(id).attacksSent || 0).toBe(0);
+    expect(pending.size).toBeGreaterThan(drivers);
+    await advance(240);
+    for (const game of [host, peer, watcher]) {
+        const seat = game.players.get(id);
+        expect(seat.gameState.piecesPlaced).toBe(6);
+        expect(seat.gameState.currentPiece?.type).toBe('O');
+        expect(seat.gameState.lines).toBe(2);
+        expect(seat.attacksSent).toBe(1);
+    }
+    expect(pending.size).toBe(drivers);
+    for (const cb of held.slice()) cb(performance.now());
+    await advance(384);
+    expect(host.players.get(id).attacksSent).toBe(1);
+    expect(host.players.get(id).gameState.piecesPlaced).toBe(6);
+});
+
 it('recovers in the gap between a remote lock and another player starting a clear', async () => {
     session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
     const { host, peers: [requester, other], wire } = session;
