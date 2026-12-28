@@ -94,7 +94,9 @@ async function execute(command, args, env, signal, timeoutMs) {
 }
 
 function revision() {
-    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    const git = (...args) => execFileSync('git', args, {
+        cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
     try {
         return { head: git('rev-parse', 'HEAD'), dirty: !!git('status', '--porcelain') };
     } catch { return null; }
@@ -206,7 +208,7 @@ async function run(plan) {
     try {
         const dist = path.join(scratch, 'dist');
         await execute(process.execPath, [
-            vite, 'build', '--outDir', dist, '--logLevel', 'warn',
+            vite, 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'warn',
         ], { ...process.env, VITE_DEV_HARNESS: '1', VITE_CACHE_DIR: path.join(scratch, 'cache') }, signal, 600000);
         server = await preview({
             root: scratch,

@@ -10,6 +10,7 @@ function fixture() {
     const snapshot = {
         playing: true,
         ready: true,
+        sameRenderer: true,
         active: 'forest',
         quality: 'High',
         targetFps: 0,
@@ -46,7 +47,7 @@ function fixture() {
             start: { mode: 'single', anchor: 'nimbus-veil' },
             evalAfterLoad: { backend: 'webgpu', gpu: 'test-adapter', snapshot },
             load1: load(),
-            load2: load(),
+            load2: { ...load(), previousReady: spec.anchorTheme, snapshot: { ...snapshot, sameRenderer: false } },
             rest: window('rest'),
             storm1: window('storm'),
             storm2: window('storm'),
@@ -102,6 +103,18 @@ describe('native benchmark observations', () => {
         });
         mode.gameState.isPaused = true;
         expect(page.__BENCH__.take()).toMatchObject({ events: 15, snapshot: { playing: false } });
+        mode.gameState.isPaused = false;
+        const switchTo = (name) => {
+            const next = { ...renderer };
+            page.__THEME_PERF__.renderer = next;
+            page.serenityBlocks.themeManager.activeTheme = { name, renderer: next, lifecycleState: 'running' };
+            return page.__BENCH__.take();
+        };
+        switchTo('nimbus-veil');
+        expect(switchTo('forest')).toMatchObject({
+            previousReady: 'nimbus-veil',
+            snapshot: { active: 'forest', ready: true, sameRenderer: false },
+        });
     });
 
     it('keeps elapsed-time FPS, worst tails, load freezes and theme presentation rate distinct', () => {
@@ -142,6 +155,9 @@ describe('native benchmark observations', () => {
         ['software GPU', (c) => { c.phases.evalAfterLoad.gpu = 'ANGLE SwiftShader'; }, /software/],
         ['fallback GPU', (c) => { c.phases.evalAfterLoad.fallback = true; }, /fallback/],
         ['incomplete switch', (c) => { c.phases.load2.timedOut = true; }, /load2/],
+        ['failed switch away', (c) => { c.phases.load2.previousReady = 'forest'; }, /anchor/],
+        ['inactive revisit', (c) => { c.phases.load2.snapshot.ready = false; }, /load2/],
+        ['renderer replacement', (c) => { c.phases.storm1.snapshot.sameRenderer = false; }, /renderer/],
         ['wrong cap', (c) => { c.phases.rest.snapshot.targetFps = 60; }, /settings/],
         ['inactive game', (c) => { c.phases.storm1.snapshot.playing = false; }, /inactive/],
         ['missing events', (c) => { c.phases.storm2.events = 0; }, /events/],

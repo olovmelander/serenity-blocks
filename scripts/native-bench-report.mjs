@@ -18,7 +18,8 @@ export async function preparePage(page, { targetFps, vsync, warmupMs }) {
     const renderer = app.themeManager.activeTheme?.renderer;
     const backend = renderer?.backend;
     const info = backend?.device?.adapterInfo;
-    const gl = backend?.gl ?? (renderer?.isWebGLRenderer && renderer.getContext());
+    const context = (r) => r?.backend?.gl ?? (r?.isWebGLRenderer && r.getContext());
+    const gl = context(renderer);
     let activeBackend = null;
     if (backend?.isWebGPUBackend) activeBackend = 'webgpu';
     else if (backend?.isWebGLBackend || renderer?.isWebGLRenderer) activeBackend = 'webgl2';
@@ -30,14 +31,16 @@ export async function preparePage(page, { targetFps, vsync, warmupMs }) {
         const mode = app.gameModeManager.getCurrentMode();
         const theme = app.themeManager.activeTheme;
         const settings = app.settingsManager.get();
-        const canvas = renderer?.domElement;
+        const current = theme?.renderer;
+        const canvas = current?.domElement;
         return {
             playing: app.gameModeManager.getCurrentModeId() === 'single' && mode?.isRunning && !mode.isPaused
                 && !!mode.gameState && !mode.gameState.isPaused && !mode.gameState.isGameOver,
             active: theme?.name,
+            sameRenderer: current === renderer,
             ready: theme?.lifecycleState === 'running' && !app.themeManager.isTransitioning
-                && theme.renderer === renderer && page.__THEME_PERF__.renderer === renderer
-                && !!canvas?.isConnected && canvas.width > 0 && canvas.height > 0 && !gl?.isContextLost?.(),
+                && current === page.__THEME_PERF__.renderer && !!canvas?.isConnected
+                && canvas.width > 0 && canvas.height > 0 && !context(current)?.isContextLost?.(),
             quality: settings.effectQuality,
             themeQuality: typeof theme?.quality === 'string' ? theme.quality : null,
             targetFps: app.frameRateController.targetFPS,
@@ -48,7 +51,17 @@ export async function preparePage(page, { targetFps, vsync, warmupMs }) {
         };
     };
     const { take } = bench;
-    bench.take = () => ({ ...take(), snapshot: snapshot(), pageError: bench.errors[0] });
+    // The fleet worker does not persist its intermediate switch back to the anchor.
+    // Without this observation a failed switch away looks like a virtually free revisit.
+    let previousReady = null;
+    bench.take = () => {
+        const current = snapshot();
+        const report = {
+            ...take(), snapshot: current, previousReady, pageError: bench.errors[0],
+        };
+        previousReady = current.playing && current.ready ? current.active : null;
+        return report;
+    };
     return {
         backend: activeBackend,
         gpu: gpu || null,
@@ -113,10 +126,13 @@ export function summarizeNative(cell, spec) {
         );
         result[phase] = { ...load.marks, ...loadFreeze(load.frameTimes, load.longTasks) };
     }
+    check(phases.load2.previousReady === spec.anchorTheme, 'load2 missing successful anchor switch');
+    validateSnapshot('load2', phases.load2.snapshot, spec);
     for (const phase of ['rest', 'storm1', 'storm2']) {
         const win = phases[phase];
         check(win && !win.error && !win.errors?.length, `${phase} ${win?.error || win?.errors?.[0] || 'missing'}`);
         validateSnapshot(phase, win.snapshot, spec);
+        check(win.snapshot.sameRenderer, `${phase} renderer changed during measurement`);
         const storm = phase !== 'rest';
         check(win.active === spec.themeId && win.kind === (storm ? 'storm' : 'rest')
             && (storm ? win.events > 0 : win.events === 0), `${phase} wrong theme or missing events`);
