@@ -450,6 +450,9 @@ function triggerAlignments(missing) {
 function* triggerSteps(board, known, weights, allowUnknown, probe, sliced, observe, node, play = null) {
     let best = 0;
     const high = nearRoof(board, Boolean(play));
+    // The column limit also bounds rows sent. Only use it to skip a versus
+    // settle when sending more rows cannot lower the trigger's value.
+    const canBound = !play || (play.weights.tLines >= 0 && (play.flat || play.weights.tSquare >= 0));
     const reachable = new Map();
     let previewShots;
     for (let y = Math.max(board.top, board.first); y < board.height; y++) {
@@ -478,10 +481,12 @@ function* triggerSteps(board, known, weights, allowUnknown, probe, sliced, obser
                 if (count >= maxLines) continue;
                 maxLines = Math.min(maxLines, count + (form.columnAdds[col - x] || 0));
             }
-            const maximum = maxLines ** 2 * Math.max(0, weights.triggerWaves)
-                + maxLines * Math.max(0, weights.triggerLines);
             const nextPreview = observe && key === known[0] && maxLines > 1;
-            if (!play && !nextPreview && discount > 0 && best >= discount * maximum) continue;
+            if (canBound && !nextPreview && discount > 0) {
+                const maximum = play ? versusTrigger(play, maxLines)
+                    : maxLines ** 2 * Math.max(0, weights.triggerWaves) + maxLines * Math.max(0, weights.triggerLines);
+                if (best >= discount * maximum) continue;
+            }
             if (nextPreview) {
                 // One landing can fill several rows. Inspect it once, even when
                 // a later preview already owns the positional upper bound.
