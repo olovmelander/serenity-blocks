@@ -239,6 +239,37 @@ describe('overdue presence checks before the first playable frame', () => {
         expect(peer.hostMigration.isElectionInProgress).toBe(true);
     });
 
+    it.each([11070, 18000])('keeps contact if a frame beats the monitor before another %i ms stall', async (ms) => {
+        const { host, peers: [peer], wire } = session;
+        await stallRenderer();
+        delay(9251);
+        // The first task on resumption can draw and refresh lastTime before
+        // the overdue monitors run. Some real traffic makes it through too.
+        await resumeFrames(1250);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        delay(ms);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        wire.drain();
+        await step(vi, wire, 3500);
+        expect([host.gamePhase, peer.gamePhase]).toEqual(['playing', 'playing']);
+        expect(exits).toEqual([]);
+    });
+
+    it('elects a successor on the second stall if frames resumed but the host never replied', async () => {
+        const { peers: [peer], wire } = session;
+        await stallRenderer();
+        wire.blackhole('H0');
+        delay(9251);
+        await resumeFrames(1250);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        delay(11070);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(peer.hostMigration.isElectionInProgress).toBe(true);
+    });
+
     it('does not renew the grace for a silent opponent across consecutive GPU stalls', async () => {
         const { host, wire } = session;
         await stallRenderer();

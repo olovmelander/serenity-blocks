@@ -36,8 +36,12 @@ export function createMatchLoadGrace(game) {
     return () => {
         const now = sessionTimeMs();
         const isLoading = loading();
-        if ((wasLoading || isLoading) && now - last >= graceMs) {
-            since = last < until ? until - graceMs : -Infinity;
+        // A draw can beat the first overdue check and clear the render
+        // stall signal. If the next check also stalls during catch-up,
+        // keep the same per-seat requirement for renewed contact.
+        const catchingUp = last < until;
+        if ((wasLoading || isLoading || catchingUp) && now - last >= graceMs) {
+            since = catchingUp ? until - graceMs : -Infinity;
             until = now + graceMs;
         }
         // A full pulse without a new frame can precede a blocked first
