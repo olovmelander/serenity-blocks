@@ -408,3 +408,45 @@ changes outside this audit.
   Reproduce delayed traffic during a real Chromium thread stall with two
   player pages, then check the candidate in full graphics. Next explore
   the high-latency input stalls and profile the simulation and controls.
+
+## 02:05 CET · admission, renderer backlog and failure detection
+
+- P0 617ca84 browser verification. In the QA kit run
+  `CPUS=4 SPECS="8650-80" bash test-hold.sh firstHold r18 r19`, then
+  `CPUS=4 SPECS="18000-80 8650-0 18000-0 8650-80" bash test-hold.sh confirmHold r19 r18`.
+  Chromium 156 headless, disposable two-player pages, 800×480, 517564.
+  After 3.64 s of stalled frames, block a main thread for 8.65 or 18 s.
+  Delay incoming mock traffic by 0 or 80 ms. afc31b4 failed five of
+  five including false duel endings. 617ca84 passed five of five with
+  spectator, movement, display checks, results and rematch. No page errors.
+  Theme suspended in this isolated experiment. Full effects tested separately.
+- P2 c92a871. Added `--menu` to scripts/mp-soak.mjs to measure each
+  online mode transition through the overlay, lobby creation/join and
+  match startup separately. Require a running loop on both players and
+  fail missing per-client measurements or decoding errors. Three red
+  tests. 100/100 via Vitest `tests/unit/{mp-*,local-mp-harness,online-match-stage-sessions,online-lobby*,*event-contract*}.test.js`,
+  20/20 focused after formatting. Scoped ESLint clean. Two-page CLI
+  `CPUS=4 PORT=5194 CACHEID=cli MAXTIME=320 bash "$d/soak.sh" cliMenuSmoke scripts/mp-soak.mjs --menu --suspendTheme --seconds=10 --extra=noThemeWarm=1`
+  passed under load. 11,190 / 9,425 ms to menu, 1,650 ms to lobby,
+  6,153 ms through GO, zero decode failures. Replay filter active.
+- Renderer probe trialQ. ABBA, two separate Chromium processes per trial
+  at 1280×720 DPR 1, Forest High, software Vulkan, badwifi 35122, game
+  seed 517564. In sequence, simultaneous menu selection and direct joins.
+  Per process 16 inputs, 30 s observation with a forced recovery.
+  `CPUS=0,1,2,3 PROBE=timeline bash lobbycompare.sh trialQ r18 r18q1 r18q1 r18`
+  then `python3 summary-browser.py trialQ`. At afc31b4, one false guest
+  timeout (7,426 ms task) in six. Scratch limit of one submitted theme
+  frame passed 6/6. Median per-page longest fence 19,729 → 11,855 ms,
+  longest synchronous entry call 4,502 → 1,676 ms, frames observed 6 → 12.
+  Worst intervals still 10.83 → 11.03 s. Software saturation on four CPU
+  IDs alongside CPU 4 diagnostics, too few frames for conventional FPS
+  comparisons. No permanent one-frame limit selected.
+- Diagnosis on 617ca84. `bash diagnose-full.sh r19 origins19 4` passed
+  42 simulated games with 28 rematches, all 186 result views agreed.
+  274 measured exact recovery holds, 416 / 912 / 1,648 ms median / p95 /
+  maximum. 134 of 325 request attempts first differed by appended rows
+  on the host. History bounds checked, attack 50, deaths 64 and kills
+  10 are below the 512 limit. Next check for cooldowns on unsent
+  requests and profile delayed garbage. Running an adaptive WebGPU
+  comparison (trialA) and eight link seeds for the recovery baseline.
+  Last verified code c92a871. No unsaved changes at checkpoint.
