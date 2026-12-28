@@ -609,3 +609,47 @@ changes outside this audit.
   (16/16 reproduced after layout fix) and contradictory availability.
   trialD is running against the frozen pre-layout r25. Full rerun pending.
   All local checkpoints verified.
+
+### 03:28 CET · Independent room search and focus recovery
+
+- P2 30dbe9b. LobbyBrowser scrolled to the first row while focus followed
+  a Watch action down to y=2,324. Allow the browser to reveal it. Focus
+  Refresh when the old action is unavailable so Enter cannot join another
+  room. One red test, then 98/98 with `tests/unit/{*lobby*,*match-compatibility*,*gamepad*menu*,*menu*input*,*menu*focus*,*modal*focus*}.test.js`.
+  From r27 and current with new labels,
+  `PORT=5194 CPUS=4 CACHEID=watch bash "$d/shared.sh" focusNAME "$d/lobby-focus.cjs"`.
+  Move the first room to last and back. Invisible focused buttons
+  16/16 → 0/16. All three positions checked at every size.
+- P2 f12bf88. Open with no seats could still read Open. Full with stale
+  counts offered Join. Normalize member limits and advertised phase before
+  choosing the badge and action. Preserve Drop in and Watch, keep Finished.
+  Three red cases, 113/113 in `tests/unit/{*lobby*,match-compatibility,online-*drop*,*join*progress*,*spectat*,*steam*match*}.test.js`.
+  Same six existing lint errors in the online-lobby-kind test fixture.
+- P2 0d3ebc7. Refresh failure marked the ID invalid, replaced unrelated
+  join messages, survived successful requests and appeared in a reopened
+  list. Separate refresh alert with generation and visibility checks.
+  Two red cases, then 190/190 with `tests/unit/{*lobby*,core-menu*,local-mp-harness,keystone-ui-guards,online-play*,*gamepad*menu*,*steam*match*}.test.js`. Scoped ESLint
+  6 → 0 errors on the changed test and browser. With the above Chromium
+  wrapper, `lobby-errors.cjs` injected a list outage for 16 sizes and
+  three states. 48/48 → 0/48 failures. Screenshots reviewed. Repeated all
+  size, error and focus checks successfully.
+- P1 f0de188. The mode awaited the public list on activation. A slow
+  search thus blocked the theme, Create, ID entry and invites beneath
+  the cover. Start the search alongside normal theme startup. Label the
+  pending list, retain the first-response poll cadence and discard
+  replies after exit. Default callers can still await the results.
+  Two red regressions after adding the standard Phaser doubles, then
+  984/984 passed with `tests/unit/{core-menu*,*lobby*,*invite*,*game-mode-manager*,*online*,*intro-overlay*,*startup-activation*,local-mp-harness,ffa-countdown*,*theme-resume*,keystone-ui-guards}.test.js`. No new lint issues.
+- From r30 (0d3ebc7) and r31 (f0de188), fresh labels,
+  `PORT=5194 CPUS=4 CACHEID=watch COLD=1 FIRST_MS=30000 REPEATS=2 MAXTIME=420 bash "$d/shared.sh" listColdNAME "$d/slow-listing.cjs"`.
+  Dev Chromium, 960×540, DPR 1, Forest High, software Vulkan with trialD
+  on CPUs 0–3. Only the first search was held 30 seconds. Both controls
+  started theme resume after the reply. Candidate started 9 and 3 ms
+  after the request and exposed Create before the reply. Selection to
+  usable browser 50,280 / 51,194 → 23,070 / 13,894 ms (mean −32,255 ms,
+  −63.6%). Listed within 26 and 12 ms after release. No page errors.
+  Synthetic delay, two cold entries per revision, substantial variance.
+- Last verified code f0de188. Normal prewarm comparison warm31 and
+  full-graphics two-process trialD running. Next complete suite all31
+  with broad Steam and lobby coverage, eight-player profile and repeat
+  browser rounds. Fixed cutoff remains 09:00 CET. No failed checkpoints.
