@@ -444,12 +444,14 @@ export class LobbyBrowser {
     }
 
     /**
-   * Resolve a lobby's status, deriving it from capacity when not supplied.
+   * Steam can report a fresh member count alongside older room metadata.
+   * Respect a closed room and keep the phase visible even when all seats fill.
    */
     getLobbyStatus(lobby) {
-        if (lobby.status) return lobby.status;
-        const max = this.getMaxPlayers(lobby);
-        return this.getPlayerCount(lobby) >= max ? 'full' : 'open';
+        const { status } = lobby;
+        if (status === 'playing' || status === 'finished' || status === 'full') return status;
+        if (this.getPlayerCount(lobby) >= this.getMaxPlayers(lobby)) return 'full';
+        return status === 'waiting' ? 'waiting' : 'open';
     }
 
     /**
@@ -458,9 +460,7 @@ export class LobbyBrowser {
     canJoinLobby(lobby) {
         if (this.getLobbyBuild(lobby) !== 'same') return false;
         const status = this.getLobbyStatus(lobby);
-        if (status === 'playing' || status === 'finished') return false;
-        if (this.getPlayerCount(lobby) >= this.getMaxPlayers(lobby)) return false;
-        return true;
+        return status === 'open' || status === 'waiting';
     }
 
     /**
