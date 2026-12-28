@@ -381,30 +381,37 @@ export function restoreBlindSnapshot(gameState, snapshot) {
     );
     state.clockMs = clampClock(source.clockMs);
     state.pieceTicks = clampTicks(source.pieceTicks);
-    /** @type {Map<number, number>} */
-    const byIndex = new Map();
-    if (Array.isArray(source.cells)) {
+    const hasCells = Array.isArray(source.cells) && source.cells.length > 0;
+    if (hasCells) {
+        /** @type {Map<number, number>} */
+        const byIndex = new Map();
         for (const cell of source.cells) {
             if (!Array.isArray(cell)) continue;
             const index = Math.floor(Number(cell[0]));
             const ticks = clampTicks(cell[1]);
             if (Number.isSafeInteger(index) && index >= 0 && ticks > 0) byIndex.set(index, ticks);
         }
-    }
-    for (const piece of gameState.lockedPieces || []) {
-        let ticks = 0;
-        forEachPieceCell(piece, (x, y) => {
-            if (y < 0 || x < 0 || x >= COLS) return;
-            ticks = Math.max(ticks, byIndex.get(y * COLS + x) || 0);
-        });
-        setPieceBlind(piece, ticks);
+        for (const piece of gameState.lockedPieces || []) {
+            let ticks = 0;
+            forEachPieceCell(piece, (x, y) => {
+                if (y < 0 || x < 0 || x >= COLS) return;
+                ticks = Math.max(ticks, byIndex.get(y * COLS + x) || 0);
+            });
+            setPieceBlind(piece, ticks);
+        }
+    } else {
+        // Most boards have no hidden cells. Stale times still need clearing, but there
+        // is no shape to expand, no per-cell lookup and nothing to mirror back.
+        for (const piece of gameState.lockedPieces || []) {
+            if (Object.hasOwn(piece, 'blindTicks')) delete piece.blindTicks;
+        }
     }
     const grid = gameState.boardGrid;
     if (Array.isArray(grid)) {
         grid.forEach((row) => row?.forEach?.((cell) => {
-            if (cell && typeof cell === 'object') delete cell.blind;
+            if (cell && typeof cell === 'object' && Object.hasOwn(cell, 'blind')) delete cell.blind;
         }));
     }
-    syncBlindGrid(gameState);
+    if (hasCells) syncBlindGrid(gameState);
     bumpVersion(gameState);
 }

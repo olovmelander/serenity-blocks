@@ -145,6 +145,37 @@ describe('clearing blind', () => {
 });
 
 describe('blind on the wire', () => {
+    it('clears stale cells without expanding piece shapes when the wire lists no hidden cells', () => {
+        const target = board([piece('a', 2, 20, [[1, 1]], { blindTicks: 7 }), piece('b', 5, 23)]);
+        target.boardGrid[0][0] = { color: '#333', blind: 12 }; // no matching piece
+        let reads = 0;
+        const locked = target.lockedPieces[0];
+        const { shape } = locked;
+        Object.defineProperty(locked, 'shape', {
+            get() {
+                reads += 1;
+                return shape;
+            },
+        });
+
+        restoreBlindSnapshot(target, { cells: [], clockMs: 180, pieceTicks: 30 });
+
+        expect(reads).toBe(0);
+        expect(locked).not.toHaveProperty('blindTicks');
+        expect(target.boardGrid[20][2]).not.toHaveProperty('blind');
+        expect(target.boardGrid[20][3]).not.toHaveProperty('blind');
+        expect(target.boardGrid[0][0]).toEqual({ color: '#333' });
+        expect(target.blind).toEqual({ clockMs: 20, pieceTicks: 30, version: 1 });
+    });
+
+    it('also clears pieces in a partial restore without a grid', () => {
+        const locked = piece(1, 0, 0, [[1]], { blindTicks: 19 });
+        const state = { lockedPieces: [locked] };
+        restoreBlindSnapshot(state, null);
+        expect(locked).not.toHaveProperty('blindTicks');
+        expect(state.blind).toEqual({ clockMs: 0, pieceTicks: 0, version: 1 });
+    });
+
     it('lists every hidden cell with its time, and restores them onto an adopted board', () => {
         const source = board([piece(1, 0, 22, [[1, 1]], { blindTicks: 7 }), piece(2, 5, 23, [[1]])]);
         source.blind.clockMs = 42;
