@@ -462,6 +462,54 @@ describe('shared background canvas restoration', () => {
         expect(invalidDeletes).toEqual([]);
     });
 
+    it.each(['program', 'shared buffer', 'particle buffer'])('backs off after failed %s recovery', (problem) => {
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+        shared.loadTheme('wolfhour');
+        shared.addLayer({ width: 16, height: 16 }, 0);
+        const particles = shared.particleSystems[0];
+        const original = particles.positions.slice();
+        const create = shared.gl.createBuffer;
+        const allocate = vi.spyOn(shared.gl, 'createBuffer');
+        const deletes = vi.spyOn(shared.gl, 'deleteBuffer');
+        if (problem === 'program') shared.gl.getProgramParameter.mockReturnValueOnce(false);
+        if (problem === 'shared buffer') allocate.mockReturnValueOnce(null);
+        if (problem === 'particle buffer') {
+            allocate.mockImplementationOnce(create).mockImplementationOnce(create)
+                .mockImplementationOnce(create).mockReturnValueOnce(null);
+        }
+        restore();
+        const links = shared.gl.getProgramParameter.mock.calls.length;
+        shared.renderFrame();
+        expect(shared.lastFrameDrawCalls).toBe(0);
+        expect(particles.positions).toEqual(original);
+        expect(shared.gl.getProgramParameter).toHaveBeenCalledTimes(links);
+        if (problem === 'particle buffer') {
+            expect(deletes.mock.calls.filter(([buffer]) => buffer.epoch === 1)).toHaveLength(3);
+        }
+        clock.mockReturnValue(1300);
+        shared.renderFrame();
+        expect(shared.particleSystems[0]).toBe(particles);
+        expect(particles.sizeBuffer.epoch).toBe(1);
+        expect(shared.lastFrameDrawCalls).toBe(7);
+        shared.cleanup();
+        expect(invalidDeletes).toEqual([]);
+    });
+
+    it('can retire during a failed recovery without deleting stale buffers or linking again', () => {
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+        shared.loadTheme('wolfhour');
+        shared.addLayer({ width: 16, height: 16 }, 0);
+        const { gl } = shared;
+        gl.getProgramParameter.mockReturnValueOnce(false);
+        restore();
+        const links = gl.getProgramParameter.mock.calls.length;
+        shared.cleanup();
+        clock.mockReturnValue(1300);
+        shared.renderFrame();
+        expect(gl.getProgramParameter).toHaveBeenCalledTimes(links);
+        expect(invalidDeletes).toEqual([]);
+    });
+
     it('never sends handles from the lost context to the restored one', () => {
         shared.bufferManager.createBuffer(1, new Float32Array(2));
         restore();

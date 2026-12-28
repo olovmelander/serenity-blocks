@@ -158,17 +158,19 @@ export class WebGLRenderer {
             label: 'WebGLRenderer',
             onLost: () => {
                 this._contextLost = true;
+                this._restoreRetryAt = 0;
                 // GL ignores deletes during loss. After restore the old
                 // handles would be invalid in the new context.
                 this.textureManager.cleanup();
                 this.bufferManager.cleanup();
+                this._releaseLayerHandles();
                 this.sharedPositionBuffer = null;
                 this.sharedTexcoordBuffer = null;
                 this.textureProgram = null;
                 this.particleProgram = null;
             },
             onRestored: () => {
-                this._contextLost = false;
+                this._restoreDelay = 250;
                 this._rebuildAfterContextRestore();
             },
         });
@@ -234,65 +236,66 @@ export class WebGLRenderer {
         console.log('[WebGLRenderer] GPU resource managers initialized');
     }
 
-    _initializeSharedBuffers() {
-        if (this.sharedPositionBuffer) {
-            this.gl.deleteBuffer(this.sharedPositionBuffer);
-        }
-        if (this.sharedTexcoordBuffer) {
-            this.gl.deleteBuffer(this.sharedTexcoordBuffer);
-        }
+    _releaseSharedBuffers() {
+        if (this.sharedPositionBuffer) this.gl.deleteBuffer(this.sharedPositionBuffer);
+        if (this.sharedTexcoordBuffer) this.gl.deleteBuffer(this.sharedTexcoordBuffer);
+        this.sharedPositionBuffer = null;
+        this.sharedTexcoordBuffer = null;
+    }
 
+    _initializeSharedBuffers() {
+        this._releaseSharedBuffers();
         this.sharedPositionBuffer = this.gl.createBuffer();
+        if (!this.sharedPositionBuffer) throw new Error('Cannot create the background position buffer.');
         this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.sharedPositionBuffer);
         const positions = [-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1];
         this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(positions), this.gl.STATIC_DRAW);
 
         this.sharedTexcoordBuffer = this.gl.createBuffer();
+        if (!this.sharedTexcoordBuffer) throw new Error('Cannot create the background texture coordinate buffer.');
         this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.sharedTexcoordBuffer);
         const texcoords = [0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0];
         this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(texcoords), this.gl.STATIC_DRAW);
     }
 
     _rebuildAfterContextRestore() {
-        this._initializeProgramsAndState();
-        this._initializeResourceManagers();
-        this._initializeSharedBuffers();
-        // Keep the current CPU state, z-order and the running or parked loop.
-        this.texturedQuads.forEach((quad) => quad.restoreAfterLoss());
-        this.particleSystems.forEach((system) => system.restoreBuffers());
-        this.resize();
-        console.log('[WebGLRenderer] Rebuilt shared state after context restore');
+        if (this._disposed) return;
+        try {
+            // Layers may have been added during the wait for a retry.
+            this._releaseLayerHandles();
+            this._initializeProgramsAndState();
+            this._initializeResourceManagers();
+            this._initializeSharedBuffers();
+            this.texturedQuads.forEach((quad) => quad.restoreAfterLoss());
+            this.particleSystems.forEach((system) => system.restoreBuffers());
+            this.resize();
+            this._restoreRetryAt = 0;
+            this._contextLost = false;
+        } catch (error) {
+            // Retain CPU state and reuse the existing frame loop, including when parked.
+            this._contextLost = true;
+            this._releaseLayerHandles();
+            this._releaseSharedBuffers();
+            this._disposePrograms();
+            if (!this._restoreRetryAt) console.warn('[WebGLRenderer] Will retry context recovery', error);
+            this._restoreRetryAt = performance.now() + this._restoreDelay;
+            this._restoreDelay = Math.min(this._restoreDelay * 2, 5000);
+        }
+    }
+
+    _releaseLayerHandles() {
+        this.texturedQuads.forEach((quad) => {
+            if (quad.texture) this.gl.deleteTexture(quad.texture);
+            quad.texture = null;
+        });
+        this.particleSystems.forEach((ps) => ps.releaseBuffers());
     }
 
     clearThemeResources() {
         if (!this.gl) return;
-
         this.stop();
-
-        this.texturedQuads.forEach((quad) => {
-            if (quad.texture) {
-                this.gl.deleteTexture(quad.texture);
-            }
-            if (quad.positionBuffer) {
-                this.gl.deleteBuffer(quad.positionBuffer);
-            }
-            if (quad.texcoordBuffer) {
-                this.gl.deleteBuffer(quad.texcoordBuffer);
-            }
-        });
-
-        this.particleSystems.forEach((ps) => {
-            ps.dispose();
-            if (ps.positionBuffer) {
-                this.gl.deleteBuffer(ps.positionBuffer);
-            }
-            if (ps.sizeBuffer) {
-                this.gl.deleteBuffer(ps.sizeBuffer);
-            }
-            if (ps.alphaBuffer) {
-                this.gl.deleteBuffer(ps.alphaBuffer);
-            }
-        });
+        this._releaseLayerHandles();
+        this.particleSystems.forEach((ps) => ps.dispose());
 
         this.texturedQuads = [];
         this.particleSystems = [];
@@ -473,15 +476,8 @@ export class WebGLRenderer {
             this.bufferManager.cleanup();
         }
 
-        if (this.sharedPositionBuffer) {
-            this.gl.deleteBuffer(this.sharedPositionBuffer);
-            this.sharedPositionBuffer = null;
-        }
-
-        if (this.sharedTexcoordBuffer) {
-            this.gl.deleteBuffer(this.sharedTexcoordBuffer);
-            this.sharedTexcoordBuffer = null;
-        }
+        this._releaseSharedBuffers();
+        this._restoreRetryAt = 0;
 
         // Null out managers
         this.textureManager = null;
@@ -542,6 +538,7 @@ export class WebGLRenderer {
         const { gl } = this;
         let currentFrameDrawCalls = 0;
 
+        if (this._restoreRetryAt && performance.now() >= this._restoreRetryAt) this._rebuildAfterContextRestore();
         // Skip rendering if WebGL context is lost
         if (this._contextLost) {
             this.lastFrameDrawCalls = 0;
@@ -656,9 +653,7 @@ export class WebGLRenderer {
         const idx = this.particleSystems.indexOf(system);
         if (idx !== -1) {
             system.dispose();
-            if (system.positionBuffer) this.gl.deleteBuffer(system.positionBuffer);
-            if (system.sizeBuffer) this.gl.deleteBuffer(system.sizeBuffer);
-            if (system.alphaBuffer) this.gl.deleteBuffer(system.alphaBuffer);
+            system.releaseBuffers();
             this.particleSystems.splice(idx, 1);
             if (!this._hasContent()) this.stop();
         }

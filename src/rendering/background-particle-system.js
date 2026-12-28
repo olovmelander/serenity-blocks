@@ -56,14 +56,35 @@ export class ParticleSystem {
 
     restoreBuffers() {
         const { gl } = this;
-        this.positionBuffer = gl.createBuffer();
-        this.sizeBuffer = gl.createBuffer();
-        this.alphaBuffer = gl.createBuffer();
+        if (gl.isContextLost?.()) return;
+        const allocate = () => {
+            const buffer = gl.createBuffer();
+            if (!buffer) throw new Error('Cannot create a background particle buffer.');
+            return buffer;
+        };
+        try {
+            this.positionBuffer = allocate();
+            this.sizeBuffer = allocate();
+            this.alphaBuffer = allocate();
+        } catch (error) {
+            this.releaseBuffers();
+            throw error;
+        }
         // A new context needs every buffer even if the next tick skips physics.
         this.attribLocations = null;
         this.positionBufferDirty = true;
         this.sizeBufferDirty = true;
         this.alphaBufferDirty = true;
+    }
+
+    releaseBuffers() {
+        if (this.positionBuffer) this.gl.deleteBuffer(this.positionBuffer);
+        if (this.sizeBuffer) this.gl.deleteBuffer(this.sizeBuffer);
+        if (this.alphaBuffer) this.gl.deleteBuffer(this.alphaBuffer);
+        this.positionBuffer = null;
+        this.sizeBuffer = null;
+        this.alphaBuffer = null;
+        this.attribLocations = null;
     }
 
     spawnParticle(i) {
