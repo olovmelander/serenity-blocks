@@ -653,3 +653,62 @@ changes outside this audit.
   full-graphics two-process trialD running. Next complete suite all31
   with broad Steam and lobby coverage, eight-player profile and repeat
   browser rounds. Fixed cutoff remains 09:00 CET. No failed checkpoints.
+
+### 03:48 CET · Full pass, graphics stress and board restoration
+
+- `bash "$d/full.sh" all31` at 883a933 (code f0de188) ran every Vitest
+  file. 1,722/1,722 files, 33,271 passed, three existing conditional
+  skips, none failed, 901.52 s. All 3,070 tests in 193 multiplayer,
+  Steam, lobby and menu files passed. `bash coverage-matrix.sh r31 M31 2`
+  passed 17 attack offsets, 20 partitions, 84 migrations, 17 archived
+  regressions. 86 matches, 50 rematches, 410/410 views agreed including
+  28 spectator views. 623/623 recoveries. 56,902 drops, 18,411 duplicates,
+  53,798 reorders, no stuck timers or codec/send errors. The same 530
+  underlying grid differences at 996 deciding presentations as M23.
+- Two-process trialD on 7bfac44, same profile and probe as trialQ.
+  `CPUS=0,1,2,3 PROBE=timeline CASES="first1 direct1 pair1" bash lobbycompare.sh trialD r25 r25 r25 r25`
+  then `python3 summary-browser.py trialD`. All 12 matches kept both
+  players, 384/384 local commands applied, no rejected soak or false
+  theme restart. Median start through countdown 5,190 ms. Median menu
+  15,490 ms, maximum 23,088. Per-page worst GPU queue wait median
+  11,018 ms, maximum 25,079. Median worst frame gap 9,983 ms,
+  maximum 13,616. Worst forced recovery 8,071 ms. Chromium shared-image
+  shutdown diagnostics persist. Renderer saturation remains a risk.
+- Normal prewarm variant of listCold. `CPUS=4 COLD=0 FIRST_MS=30000 bash slow-block.sh warm31 r30 r31 r31 r30`.
+  Both controls blocked on the listing, both candidates exposed Create
+  while finding rooms. Usable at 44,466 / 49,860 → 14,553 / 12,357 ms
+  (mean −33,708 ms, −71.5%). The new rows appeared in the DOM within 30 and 18 ms.
+  No page errors. Both groups shared the machine with other tests.
+- `bash profile-ffa.sh hot31 r31 0` used V8 sampling at 1.5 ms, eight
+  independent simulated boards and the v2 Wi-Fi profile for three
+  20-minute matches (271226 / 782188 / 194302, link 122709). All 24
+  results agreed, 158,983 inputs applied, 447/447 recoveries completed.
+  5,602 of 140,537 samples included restoreBlindSnapshot even in standard
+  play. The largest single cost was firstTimerInRange in the test clock (50,474 samples).
+- P2 8abd3cc. `bash record-binary.sh capture31 r31 0` sampled the actual
+  hydration boundary over 16 games and 88 agreed outcomes. Of 844,795
+  seat updates, 789,006 (93.4%) had no hidden cells. Skip mapping,
+  expanding each shape twice and writing back empty times in blind.js.
+  Always clear stale grid and piece times, update clocks and invalidate
+  the renderer. A new regression measured two unnecessary shape reads → 0.
+  Typecheck, strict scoped lint and 907/907 tests passed with
+  `src/core/__tests__/{blind*,*garbage*,*board*}.test.js tests/unit/{*blind*,*garbage*,*attack*,*binary*,*snapshot*,*resync*,*migration*,*result*board*,*board*restore*,*interrupted*,*retained*,*versus*}.test.js`.
+- Same code as 8abd3cc verified with `RECODE=1 node hydrate.mjs r32 capture31 verify`.
+  Matched 540 frames, 2,552 seats, 1,366 seeded with stale data, 540
+  partial restores. `node blind-random.mjs r32 100000 SEED` with 271226
+  and 281226 matched 200,000 additional generated boards including
+  missing grids. Timings on identical scratch code (altBlind31 = r32
+  for blind.js). `CPUS=0 REPS=144 BLOCK=512 TASK=restore bash bench-wire.sh protoBlind31 capture31 r31 r32 r32 r31 r32 r31 r31 r32`.
+  `python3 bench-wire-summary.py protoBlind31`. Four runs each. Node
+  single-threaded, warm up 3,072 calls per case, 144 batches of 512.
+  CPU µs per full set of players in the visibility step, eight-seat
+  Wi-Fi 54.88 → 12.46 (−77.3%), standard mix 43.38 → 11.50 (−73.5%),
+  Blind variants 14.49 → 11.91 (−17.8%, ranges overlap), Hot Potato
+  12.15 → 3.44 (−71.7%). Eight-seat batch wall µs per call median /
+  p95 / p99 49.16 / 105.98 / 180.63 → 10.11 / 36.34 / 54.10.
+  These measure one operation in isolation under load, no FPS inference.
+- Last verified code 8abd3cc. Recording a 48-round browser run and
+  profiling the updated eight-seat replay. Separate scratch shortcuts
+  for empty garbage lists and one-cell shape copies gave mixed results.
+  No changes to hydration landed. Next verify actual decode cost,
+  rematch retention and another graphics path. All checkpoints local.
