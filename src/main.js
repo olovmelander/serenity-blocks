@@ -298,7 +298,7 @@ function updateDesktopRuntimeBodyClasses(runtimeConfig = desktopRuntimeConfig, p
         return;
     }
 
-    const body = document.body;
+    const { body } = document;
     if (!body) {
         return;
     }
@@ -315,6 +315,10 @@ function updateDesktopRuntimeBodyClasses(runtimeConfig = desktopRuntimeConfig, p
     } else {
         delete body.dataset.desktopQualityTier;
     }
+}
+
+function reportPolicyFailure(error) {
+    console.warn('[DesktopGPU] Could not apply the display policy:', error?.message || error);
 }
 
 function updateDesktopGpuRemediationPanel(gpuHealth = null) {
@@ -820,26 +824,36 @@ class SerenityBlocks {
     }
 
     setupObservabilityHooks() {
-        if (typeof window === 'undefined') return;
+        if (typeof window === 'undefined' || this.isCleaningUp) return;
+
+        // The two startup reads may finish after a more recent driver event.
+        let receivedInfo = false;
+        let receivedHealth = false;
+        const applyHealth = (gpuHealth) => {
+            desktopRuntimeConfig = {
+                ...desktopRuntimeConfig,
+                gpuHealth,
+                gpuFallbackActive: gpuHealth.status !== 'healthy',
+            };
+            window.desktopRuntimeConfig = desktopRuntimeConfig;
+            updateDesktopRuntimeBodyClasses(desktopRuntimeConfig, this.desktopPerformancePolicy);
+            updateDesktopGpuRemediationPanel(gpuHealth);
+        };
 
         const runtimeUnsubscribe = window.electronAPI?.onRuntimeEvent?.((payload) => {
+            if (this.isCleaningUp || !payload) return;
             if (payload?.type === 'gpu-info-updated' && payload?.diagnostics) {
+                receivedInfo = true;
                 performanceMonitor.setDesktopGpuDiagnostics(payload.diagnostics);
             }
             if (payload?.type === 'gpu-health-updated' && payload?.gpuHealth) {
-                desktopRuntimeConfig = {
-                    ...desktopRuntimeConfig,
-                    gpuHealth: payload.gpuHealth,
-                    gpuFallbackActive: payload.gpuHealth.status !== 'healthy',
-                };
-                window.desktopRuntimeConfig = desktopRuntimeConfig;
-                updateDesktopRuntimeBodyClasses(desktopRuntimeConfig, this.desktopPerformancePolicy);
-                updateDesktopGpuRemediationPanel(payload.gpuHealth);
+                receivedHealth = true;
+                applyHealth(payload.gpuHealth);
                 const nextPolicy = this.resolveDesktopPerformancePolicy();
-                void this.applyDesktopPerformancePolicy(nextPolicy, {
+                this.applyDesktopPerformancePolicy(nextPolicy, {
                     persist: false,
                     reason: 'gpu-health-update',
-                });
+                }).catch(reportPolicyFailure);
             }
             performanceMonitor.recordEvent(`desktop_${payload.type}`, payload);
         });
@@ -850,7 +864,7 @@ class SerenityBlocks {
 
         const gpuDiagnosticsPromise = window.electronAPI?.getGPUDiagnostics?.();
         gpuDiagnosticsPromise?.then((diagnostics) => {
-            if (diagnostics) {
+            if (!this.isCleaningUp && !receivedInfo && diagnostics) {
                 performanceMonitor.setDesktopGpuDiagnostics(diagnostics);
             }
         }).catch((error) => {
@@ -859,26 +873,19 @@ class SerenityBlocks {
 
         const gpuHealthPromise = window.electronAPI?.getGPUHealth?.();
         gpuHealthPromise?.then((gpuHealth) => {
-            if (!gpuHealth) {
-                return;
-            }
-
-            desktopRuntimeConfig = {
-                ...desktopRuntimeConfig,
-                gpuHealth,
-                gpuFallbackActive: gpuHealth.status !== 'healthy',
-            };
-            window.desktopRuntimeConfig = desktopRuntimeConfig;
-            updateDesktopRuntimeBodyClasses(desktopRuntimeConfig, this.desktopPerformancePolicy);
-            updateDesktopGpuRemediationPanel(gpuHealth);
+            if (!this.isCleaningUp && !receivedHealth && gpuHealth) applyHealth(gpuHealth);
         }).catch((error) => {
             console.warn('[DesktopGPU] Failed to fetch GPU health:', error?.message || error);
         });
 
-        window.runtimeValidation = createRuntimeValidation({
+        const validation = createRuntimeValidation({
             themeManager: this.themeManager,
             performanceMonitor,
             storeDesktopBenchmark: (stage, extra) => storeDesktopPerformanceReport(stage, this, extra),
+        });
+        window.runtimeValidation = validation;
+        this.cleanupHandlers.push(() => {
+            if (window.runtimeValidation === validation) delete window.runtimeValidation;
         });
     }
 
@@ -1051,10 +1058,10 @@ class SerenityBlocks {
                         devicePixelRatio: window.devicePixelRatio || 1,
                     }).internalRenderResolution,
                 };
-                void this.applyDesktopPerformancePolicy(nextPolicy, {
+                this.applyDesktopPerformancePolicy(nextPolicy, {
                     persist: false,
                     reason: `dynamic:${adjustment.reason}`,
-                });
+                }).catch(reportPolicyFailure);
                 return;
             }
 
@@ -1062,13 +1069,13 @@ class SerenityBlocks {
                 const activeScale = this.desktopPerformanceAdjustmentState.currentRenderScale ?? policy.renderScale;
                 if (this.desktopPerformanceAdjustmentState.lastPersistedRenderScale !== activeScale) {
                     this.desktopPerformanceAdjustmentState.lastPersistedRenderScale = activeScale;
-                    void this.applyDesktopPerformancePolicy({
+                    this.applyDesktopPerformancePolicy({
                         ...policy,
                         renderScale: activeScale,
                     }, {
                         persist: true,
                         reason: 'dynamic:persist-stable',
-                    });
+                    }).catch(reportPolicyFailure);
                 }
                 return;
             }
@@ -3841,10 +3848,10 @@ class SerenityBlocks {
             && shouldUseDesktopPerformancePolicy()
         ) {
             const nextPolicy = this.resolveDesktopPerformancePolicy();
-            void this.applyDesktopPerformancePolicy(nextPolicy, {
+            this.applyDesktopPerformancePolicy(nextPolicy, {
                 persist: false,
                 reason: 'settings-change',
-            });
+            }).catch(reportPolicyFailure);
         }
 
         // Handle audio changes

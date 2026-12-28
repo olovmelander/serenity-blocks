@@ -414,3 +414,57 @@ describe('application menu and input ownership', () => {
         }
     });
 });
+
+describe('desktop diagnostics ownership', () => {
+    it.each(['newer observation', 'shutdown'])('ignores late bootstrap results after %s', async (reason) => {
+        const { performanceMonitor } = await import('../../src/utils/performance-monitor.js');
+        const record = vi.spyOn(performanceMonitor, 'setDesktopGpuDiagnostics').mockImplementation(() => {});
+        const health = deferred();
+        const info = deferred();
+        const bridge = {
+            getGPUHealth: () => health.promise,
+            getGPUDiagnostics: () => info.promise,
+            onRuntimeEvent: vi.fn(() => vi.fn()),
+        };
+        const oldWindow = window;
+        vi.stubGlobal('window', { electronAPI: bridge });
+        document.body.dataset = {};
+        const app = {
+            cleanupHandlers: [],
+            resolveDesktopPerformancePolicy: vi.fn(() => ({})),
+            applyDesktopPerformancePolicy: vi.fn().mockResolvedValue(),
+        };
+        try {
+            SerenityBlocks.prototype.setupObservabilityHooks.call(app);
+            const [receive] = bridge.onRuntimeEvent.mock.calls[0];
+            const shutdown = () => {
+                app.isCleaningUp = true;
+                app.cleanupHandlers.splice(0).forEach((fn) => fn());
+            };
+            if (reason === 'newer observation') {
+                receive({ type: 'gpu-health-updated', gpuHealth: { status: 'healthy' } });
+                receive({ type: 'gpu-info-updated', diagnostics: { adapter: 'current' } });
+            } else {
+                shutdown();
+            }
+            health.settle({ status: 'unsafe' });
+            info.settle({ adapter: 'old' });
+            await Promise.all([health.promise, info.promise]);
+            expect(record).not.toHaveBeenCalledWith({ adapter: 'old' });
+            if (reason === 'newer observation') {
+                expect(record).toHaveBeenCalledExactlyOnceWith({ adapter: 'current' });
+                expect(window.desktopRuntimeConfig.gpuHealth.status).toBe('healthy');
+                const replacement = {};
+                window.runtimeValidation = replacement;
+                shutdown();
+                expect(window.runtimeValidation).toBe(replacement);
+            } else {
+                expect(window.desktopRuntimeConfig).toBeUndefined();
+                expect(window.runtimeValidation).toBeUndefined();
+            }
+        } finally {
+            vi.restoreAllMocks();
+            vi.stubGlobal('window', oldWindow);
+        }
+    });
+});
