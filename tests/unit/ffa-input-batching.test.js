@@ -12,7 +12,9 @@ import {
     FFA_INPUT_GROUP_LIMIT,
     FFA_INPUT_PER_ORDINAL_LIMIT,
     flushFfaInputBatches,
+    handOffFfaInputs,
     processFfaInputBatch,
+    rememberFfaInput,
     resetFfaInputEpoch,
     retireFfaInputProducer,
     scheduleFfaInputFlush,
@@ -142,6 +144,24 @@ describe('FFA peer input batching', () => {
         expect(stageFfaInputRecovery(game)).toBe(4);
         expect(game.pendingInputs.map(({ seq }) => seq)).toEqual([1, 2, 3, 4]);
         expect(game._pendingFfaInputGroup).toBeNull();
+    });
+
+    it('bounds handoff replay, skips the new host prefix and retires it all at rematch', () => {
+        const game = {
+            gamePhase: 'playing', inputSequence: 4100, pendingInputs: [], inputHistory: [],
+        };
+        for (let seq = 1; seq <= game.inputSequence; seq += 1) rememberFfaInput(game, { seq });
+        handOffFfaInputs(game, 'old', 'new', 'migration_claim');
+        expect(game.inputHistory).toHaveLength(4096);
+        expect(game.inputHistory[0].seq).toBe(5);
+        expect(stageFfaInputRecovery(game, 4098)).toBe(2);
+        expect(game.pendingInputs).toEqual([{ seq: 4099 }, { seq: 4100 }]);
+        expect(game.inputSequence).toBe(4100);
+        expect(stageFfaInputRecovery(game, 9999)).toBe(4096);
+        resetFfaInputEpoch(game);
+        game.inputSequence = 12;
+        handOffFfaInputs(game, 'new', 'old', 'partition_recovered');
+        expect(stageFfaInputRecovery(game)).toBe(0);
     });
 
     it('splits recovery history at the canonical five-tick span', () => {

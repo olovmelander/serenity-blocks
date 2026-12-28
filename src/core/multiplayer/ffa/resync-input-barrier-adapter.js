@@ -64,7 +64,7 @@ export function registerFfaResyncInputBarrierHandlers(game, registry) {
         if (game.isHost || isFfaRoundClosed(game) || !msg?.from || msg.from !== game.network?.hostSteamId) return;
         beginPeerResyncBarrier(game, msg.data, {
             flush: () => {
-                stageFfaInputRecovery(game);
+                stageFfaInputRecovery(game, msg.data.appliedSequence);
                 game.flushInputBatch();
             },
         });

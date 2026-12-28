@@ -1,7 +1,7 @@
 import { MessageTypes } from '../network/message-types.js';
 import { sessionTimeMs } from '../network/session-time.js';
 import { inputPlacement, MAX_PLACEMENT_LEAD, movementBufferBlocked } from './ffa/input-defer.js';
-import { cancelResyncInputBarriers } from './ffa/resync-input-barrier.js';
+import { cancelResyncInputBarriers, RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD } from './ffa/resync-input-barrier.js';
 import { routeFfaResync } from './ffa/resync-request-handler.js';
 import {
     PLAYER_INPUT_EDGE_CAPACITY,
@@ -29,6 +29,53 @@ const hostLegacyProgressByGame = new WeakMap();
 const hostPendingGroupsByGame = new WeakMap();
 const futureInputsByGame = new WeakMap();
 const MAX_PLACEMENT_WAIT_MS = 500;
+const producerHistory = new WeakMap();
+const fixedProducer = new WeakMap();
+
+// An ACK is final for one host only. Keep the same bounded window as the
+// input fence, independent of the short history used for local prediction.
+export function rememberFfaInput(game, input) {
+    let ring = producerHistory.get(game);
+    if (!ring) {
+        ring = [];
+        producerHistory.set(game, ring);
+    }
+    ring[(input.seq - 1) % RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD] = input;
+}
+
+export function handOffFfaInputs(game, previousHostId, newHostId, source) {
+    if (!previousHostId || game.isSpectator || game.gamePhase !== 'playing') return;
+    const saved = fixedProducer.get(game);
+    fixedProducer.delete(game);
+    if (source === 'partition_recovered' && saved?.host === newHostId) {
+        // The temporary variable-clock authority never sent its taps to
+        // this fixed host. Resume the original producer and its ordinals.
+        game.inputSequence = saved.sequence;
+        game.pendingInputs.length = 0;
+        game.inputHistory = saved.history;
+        producerHistory.set(game, saved.ring);
+        game._pendingFfaInputGroup = null;
+    } else if (game._fixedTickEnabled) {
+        fixedProducer.set(game, {
+            host: previousHostId,
+            sequence: game.inputSequence,
+            history: game.inputHistory?.slice() ?? [],
+            ring: producerHistory.get(game)?.slice() ?? [],
+        });
+    }
+    const ring = producerHistory.get(game);
+    if (!ring?.length || newHostId === game.localPlayerId) return;
+    // The next snapshot prunes to this authority's own watermark. If
+    // PREPARE arrives first, the receiver also trims its validated prefix.
+    const count = Math.min(game.inputSequence, ring.length);
+    const history = [];
+    for (let offset = count - 1; offset >= 0; offset -= 1) {
+        const seq = game.inputSequence - offset;
+        const input = ring[(seq - 1) % RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD];
+        if (input?.seq === seq) history.push(input);
+    }
+    game.inputHistory = history;
+}
 
 /** Advance only the contiguous prefix of commands the host has consumed. */
 export function acknowledgeFfaInput(player, sequenceValue) {
@@ -536,6 +583,8 @@ export function resetFfaInputTransport(game, steamId = null) {
 
 /** Discard unsent/reconciliation input from a board generation that just ended. */
 export function resetFfaInputProducer(game) {
+    producerHistory.delete(game);
+    fixedProducer.delete(game);
     if (Array.isArray(game?.pendingInputs)) game.pendingInputs.length = 0;
     if (Array.isArray(game?.inputHistory)) game.inputHistory.length = 0;
     if (game) {
@@ -547,9 +596,13 @@ export function resetFfaInputProducer(game) {
 }
 
 /** Restage every locally retained, unacknowledged command for barrier recovery. */
-export function stageFfaInputRecovery(game) {
+export function stageFfaInputRecovery(game, appliedSequence) {
     const inputSequence = Number(game?.inputSequence);
     if (!Number.isSafeInteger(inputSequence) || inputSequence < 0) return 0;
+    // PREPARE can beat the new host's first snapshot. Its optional applied
+    // prefix saves a redundant history upload. It never advances the fence.
+    const floor = Number.isSafeInteger(appliedSequence) && appliedSequence >= 0
+        && appliedSequence <= inputSequence ? appliedSequence : 0;
     const bySequence = new Map();
     const candidates = [
         ...(Array.isArray(game.inputHistory) ? game.inputHistory : []),
@@ -557,7 +610,7 @@ export function stageFfaInputRecovery(game) {
     ];
     candidates.forEach((input) => {
         const sequence = Number(input?.seq);
-        if (Number.isSafeInteger(sequence) && sequence > 0 && sequence <= inputSequence) {
+        if (Number.isSafeInteger(sequence) && sequence > floor && sequence <= inputSequence) {
             bySequence.set(sequence, input);
         }
     });

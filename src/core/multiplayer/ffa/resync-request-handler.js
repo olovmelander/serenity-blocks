@@ -67,7 +67,7 @@ export function routeFfaResync(game, steamId, reason = 'resync') {
             game.network.sendP2PMessage(
                 targetId,
                 MessageTypes.GAME_STATE_RESYNC_PREPARE,
-                payload,
+                { ...payload, appliedSequence: player.lastInputSeq },
             );
         }) !== null;
     }

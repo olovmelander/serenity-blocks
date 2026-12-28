@@ -60,7 +60,7 @@ import { runFfaFixedTicks } from './ffa-fixed-tick-runner.js';
 import { drainFfaBufferedInputs, resolveFfaBufferedInputTick } from './ffa-input-scheduling.js';
 import {
     acknowledgeFfaInput, deferFfaPlacementInput, drainFfaPlacementInputs, flushFfaInputBatches, processFfaInputBatch,
-    resetFfaInputEpoch, resetFfaInputTransport, scheduleFfaInputFlush,
+    handOffFfaInputs, rememberFfaInput, resetFfaInputEpoch, resetFfaInputTransport, scheduleFfaInputFlush,
 } from './ffa-input-batching.js';
 import {
     disposeResyncState,
@@ -1574,6 +1574,7 @@ export class FFAGameStateP2P {
             }
             if (fixedStamp) queuedInput.fixedTickOrdinal = fixedStamp.ordinal;
             this.pendingInputs.push(queuedInput);
+            rememberFfaInput(this, queuedInput);
 
             if (!this.inputHistory) this.inputHistory = [];
             this.inputHistory.push(queuedInput);
@@ -2718,6 +2719,7 @@ export class FFAGameStateP2P {
         this._awaitingPotatoHost = newHostId !== this.localPlayerId;
         if (previousHostId && source !== 'partition_recovered') fenceInterruptedSpawns(this);
         resyncInputBarrier.cancelResyncInputBarriers(this, 'host_changed');
+        handOffFfaInputs(this, previousHostId, newHostId, source);
         const retired = resetInboundResyncState(this);
         if (previousHostId) {
             this.network.incomingSnapshotBaselines?.delete(previousHostId);
