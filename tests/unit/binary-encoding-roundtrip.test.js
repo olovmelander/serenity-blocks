@@ -577,7 +577,7 @@ describe('binary snapshot encoding', () => {
 
         const error = vi.spyOn(console, 'error').mockImplementation(() => {});
         for (const payload of malformed) {
-            const buffer = new TextEncoder().encode(JSON.stringify(payload)).buffer;
+            const { buffer } = new TextEncoder().encode(JSON.stringify(payload));
             expect(decoder.decodeSnapshot(buffer)).toBeNull();
         }
         expect(error).toHaveBeenCalledTimes(malformed.length);
@@ -596,7 +596,7 @@ describe('binary snapshot encoding', () => {
                 y: 23,
             }],
         })]);
-        const buffer = new TextEncoder().encode(JSON.stringify(snapshot)).buffer;
+        const { buffer } = new TextEncoder().encode(JSON.stringify(snapshot));
         const expected = structuredClone(snapshot);
         delete expected.players[0].lastInputSeq;
 
@@ -666,9 +666,15 @@ describe('binary snapshot encoding', () => {
         // A drop-in late joiner is isAlive:false (the loop skips them until next round) but
         // awaitingSpawn:true — the wire MUST carry this bit or peers render them as eliminated.
         const snapshot = makeSnapshot([
-            makePlayer({ steamId: '1000', name: 'Alive', isAlive: true, awaitingSpawn: false }),
-            makePlayer({ steamId: '2000', name: 'LateJoiner', isAlive: false, awaitingSpawn: true }),
-            makePlayer({ steamId: '3000', name: 'Eliminated', isAlive: false, awaitingSpawn: false }),
+            makePlayer({
+                steamId: '1000', name: 'Alive', isAlive: true, awaitingSpawn: false,
+            }),
+            makePlayer({
+                steamId: '2000', name: 'LateJoiner', isAlive: false, awaitingSpawn: true,
+            }),
+            makePlayer({
+                steamId: '3000', name: 'Eliminated', isAlive: false, awaitingSpawn: false,
+            }),
         ]);
 
         const decoded = decoder.decodeSnapshot(encoder.encodeSnapshot(snapshot));
@@ -818,6 +824,28 @@ describe('binary snapshot encoding', () => {
         expect(decoder.peekDeltaBaselineTick(fullBuffer)).toBeNull();
     });
 
+    it('requires the complete baseline roster even when the delta contains fewer players', () => {
+        const one = makeSnapshot([makePlayer()]);
+        const two = makeSnapshot([...one.players, makePlayer({ steamId: '2000' })]);
+        const packet = getBinaryEncoder().encodeDeltaSnapshot(one, one);
+        const decoder = getBinaryDecoder();
+
+        expect(() => decoder.decodeDeltaSnapshot(packet, two)).toThrow(/player count/i);
+        expect(decoder.decodeDeltaSnapshot(packet, one).players).toHaveLength(1);
+    });
+
+    it('checks a tick-zero baseline just like any other keyframe', () => {
+        const encoder = getBinaryEncoder();
+        const decoder = getBinaryDecoder();
+        const later = makeSnapshot([makePlayer()]);
+        const initial = { ...later, tick: 0 };
+        const latePacket = encoder.encodeDeltaSnapshot(later, later);
+        const firstPacket = encoder.encodeDeltaSnapshot(later, initial);
+
+        expect(() => decoder.decodeDeltaSnapshot(latePacket, initial)).toThrow(/baseline mismatch/i);
+        expect(decoder.decodeDeltaSnapshot(firstPacket, initial).tick).toBe(later.tick);
+    });
+
     it('rejects a different packed-body format instead of interpreting it under v7', () => {
         const encoder = getBinaryEncoder();
         const decoder = getBinaryDecoder();
@@ -947,8 +975,12 @@ describe('binary snapshot encoding', () => {
             steamId: '1000',
             blind,
             garbageEntries: [
-                { type: 'blind', attackerId: '2000', ticks: 30, attackId: 'a1', lineIndex: 0 },
-                { type: 'full_blind', attackerId: '2000', ticks: 255, attackId: 'a1', lineIndex: 1 },
+                {
+                    type: 'blind', attackerId: '2000', ticks: 30, attackId: 'a1', lineIndex: 0,
+                },
+                {
+                    type: 'full_blind', attackerId: '2000', ticks: 255, attackId: 'a1', lineIndex: 1,
+                },
             ],
         })]);
 
@@ -980,8 +1012,12 @@ describe('binary snapshot encoding', () => {
         const snapshot = makeSnapshot([makePlayer({
             steamId: '1000',
             garbageEntries: [
-                { type: 'line', attackerId: '2000', color: '#0A0B0C', holeMask: 1, lineIndex: 0 },
-                { type: 'line', attackerId: '2000', color: '#FFFFFF', holeMask: 1, lineIndex: 1 },
+                {
+                    type: 'line', attackerId: '2000', color: '#0A0B0C', holeMask: 1, lineIndex: 0,
+                },
+                {
+                    type: 'line', attackerId: '2000', color: '#FFFFFF', holeMask: 1, lineIndex: 1,
+                },
             ],
         })]);
         const decoded = decoder.decodeSnapshot(encoder.encodeSnapshot(snapshot));

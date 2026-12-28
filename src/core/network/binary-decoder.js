@@ -379,19 +379,18 @@ export class BinaryDecoder {
         }
         const baselineTick = view.getUint32(offset, true); offset += 4;
 
-        if (baseline.tick && baseline.tick !== baselineTick) {
+        if (baseline.tick !== baselineTick) {
             throw new Error(`Delta baseline mismatch: expected ${baselineTick}, have ${baseline.tick}`);
+        }
+        // Delta seats carry no identity. A join or departure requires a new keyframe.
+        if (playerCount !== baseline.players.length) {
+            throw new Error('Delta player count differs from the baseline');
         }
 
         const gamePhase = GAME_PHASES[gamePhaseIndex] || 'waiting';
         const players = [];
 
         // === PLAYER DELTAS ===
-        // NOTE: Delta assumes player count/order matches baseline.
-        // If baseline has different player count, we might crash or desync.
-        // But encodeDelta guarantees structure match.
-        // We must reuse baseline players for Identity fields (Name, SteamID, Color).
-
         for (let i = 0; i < playerCount; i++) {
             // Get baseline player
             const basePlayer = baseline.players[i];
