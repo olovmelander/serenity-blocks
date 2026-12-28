@@ -258,7 +258,7 @@ export class WebGLRenderer {
         this._initializeResourceManagers();
         this._initializeSharedBuffers();
         // Keep the current CPU state, z-order and the running or parked loop.
-        this.texturedQuads.forEach((quad) => quad.restoreTexture());
+        this.texturedQuads.forEach((quad) => quad.restoreAfterLoss());
         this.particleSystems.forEach((system) => system.restoreBuffers());
         this.resize();
         console.log('[WebGLRenderer] Rebuilt shared state after context restore');
@@ -519,6 +519,7 @@ export class WebGLRenderer {
             gl.vertexAttribPointer(texAttrib, 2, gl.FLOAT, false, 0, 0);
         }
 
+        let draws = 0;
         for (let i = 0; i < this.texturedQuads.length; i++) {
             const quad = this.texturedQuads[i];
             gl.activeTexture(gl.TEXTURE0);
@@ -526,11 +527,12 @@ export class WebGLRenderer {
             // Push zIndex separately instead of duplicating geometry
             gl.uniform1f(textureProgram.uniforms.u_zIndex, quad.zIndex);
 
-            quad.draw();
+            if (quad.draw()) draws++;
         }
 
         if (posAttrib >= 0) gl.disableVertexAttribArray(posAttrib);
         if (texAttrib >= 0) gl.disableVertexAttribArray(texAttrib);
+        return draws;
     }
 
     renderFrame() {
@@ -571,8 +573,7 @@ export class WebGLRenderer {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
         if (this.texturedQuads.length > 0) {
-            this._drawTexturedQuads();
-            currentFrameDrawCalls = this.texturedQuads.length;
+            currentFrameDrawCalls = this._drawTexturedQuads();
         }
 
         if (this.qualityConfig?.particles !== false) {

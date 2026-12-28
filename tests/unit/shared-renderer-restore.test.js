@@ -410,6 +410,58 @@ describe('shared background canvas restoration', () => {
         expect(invalidDeletes).toEqual([]);
     });
 
+    it('releases a texture when its initial canvas upload fails', () => {
+        const { gl } = shared;
+        const remove = vi.spyOn(gl, 'deleteTexture');
+        gl.texImage2D.mockImplementationOnce(() => { throw new Error('upload'); });
+        expect(() => shared.addLayer({ width: 20, height: 20 }, 0)).toThrow('upload');
+        expect(remove).toHaveBeenCalledOnce();
+        expect(shared.texturedQuads).toEqual([]);
+    });
+
+    it('keeps drawing other layers during a failed resize and retries with a full upload', () => {
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+        const source = { width: 16, height: 16 };
+        shared.addLayer(source, 0);
+        shared.addLayer({ width: 10, height: 10 }, 1);
+        shared.renderFrame();
+        const layer = shared.texturedQuads[0];
+        source.width = 32;
+        layer.markDirty();
+        shared.gl.texImage2D.mockClear().mockImplementationOnce(() => { throw new Error('busy'); });
+        shared.renderFrame();
+        expect(shared.lastFrameDrawCalls).toBe(2);
+        expect(layer.sourceWidth).toBe(16);
+        shared.renderFrame();
+        expect(shared.gl.texImage2D).toHaveBeenCalledOnce();
+        clock.mockReturnValue(1300);
+        shared.renderFrame();
+        expect(layer.sourceWidth).toBe(32);
+        expect(shared.gl.texImage2D).toHaveBeenCalledTimes(2);
+        shared.renderFrame();
+        expect(shared.gl.texImage2D).toHaveBeenCalledTimes(2);
+    });
+
+    it('rebuilds the healthy layers and particles when one source fails during recovery', () => {
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+        shared.loadTheme('wolfhour');
+        shared.addLayer({ width: 16, height: 16 }, 0);
+        shared.addLayer({ width: 16, height: 16 }, 1);
+        shared.gl.texImage2D.mockImplementationOnce(() => { throw new Error('transient'); });
+        restore();
+        expect(shared.texturedQuads[0].texture).toBeNull();
+        expect(shared.texturedQuads[1].texture.epoch).toBe(1);
+        expect(shared.particleSystems.every((system) => system.sizeBuffer.epoch === 1)).toBe(true);
+        shared.renderFrame();
+        expect(shared.lastFrameDrawCalls).toBe(7);
+        clock.mockReturnValue(1300);
+        shared.renderFrame();
+        expect(shared.lastFrameDrawCalls).toBe(8);
+        expect(shared.texturedQuads[0].texture.epoch).toBe(1);
+        shared.clearThemeResources();
+        expect(invalidDeletes).toEqual([]);
+    });
+
     it('never sends handles from the lost context to the restored one', () => {
         shared.bufferManager.createBuffer(1, new Float32Array(2));
         restore();
