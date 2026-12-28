@@ -49,6 +49,30 @@ function copyPiece(piece) {
     return { ...piece, shape: copyRows(piece.shape) };
 }
 
+/** @param {BlindSnapshot} blind @returns {BlindSnapshot} */
+function copyBlind(blind) {
+    return {
+        ...blind,
+        cells: (blind.cells || []).map(([index, ticks]) => [index, ticks]),
+    };
+}
+
+/**
+ * An in-progress clear carries a second board for a potential host migration.
+ * The wire schema fixes the depth of every mutable field on this turn.
+ * @param {InterruptedClear} turn
+ * @returns {InterruptedClear}
+ */
+function copyInterruptedClear(turn) {
+    return {
+        ...turn,
+        grid: copyGridDeep(turn.grid),
+        blind: turn.blind && copyBlind(turn.blind),
+        footprint: turn.footprint.slice(),
+        actions: turn.actions.map((action) => ({ ...action })),
+    };
+}
+
 /** @param {PackedPlayerSnapshotV7['garbageEntries']} entries */
 function copyGarbageEntries(entries) {
     if (!Array.isArray(entries)) return entries;
@@ -73,10 +97,8 @@ function copyGarbageEntries(entries) {
  * isolation with a targeted hand-rolled copy: only the per-player mutable
  * containers are cloned (grid to the cell level, `lockedPieces`/`currentPiece`
  * to the shape level, `nextPieces`, `blind`), the immutable top-level
- * fields are shared by reference, and `structuredClone` is used only for the
- * small variable-depth `garbageEntries` (whose `clearSummary` nesting is not
- * fixed). Isolation is byte-equivalent to the old clone — pinned by the contract
- * test — but faster and lighter on the dominant grid field.
+ * fields are shared by reference. Keep structuredClone for populated garbage
+ * queues, pending reports and Hot Potato metadata.
  *
  * @param {BinaryStateSnapshotV7} snapshot
  * @param {SnapshotHydrationMetadata} [metadata]
@@ -97,16 +119,9 @@ export function hydrateBinarySnapshot(snapshot, metadata = {}) {
             lockedPieces: Array.isArray(player.lockedPieces)
                 ? player.lockedPieces.map(copyPiece)
                 : player.lockedPieces,
-            blind: player.blind
-                ? {
-                    ...player.blind,
-                    cells: (player.blind.cells || []).map(([index, ticks]) => /** @type {[number, number]} */ (
-                        [index, ticks]
-                    )),
-                }
-                : player.blind,
+            blind: player.blind && copyBlind(player.blind),
             lastInputSeq: acknowledgements[player.steamId],
-            interruptedClear: player.interruptedClear && structuredClone(player.interruptedClear),
+            interruptedClear: player.interruptedClear && copyInterruptedClear(player.interruptedClear),
             seat: player.seat && {
                 ...player.seat,
                 pending: player.seat.pending && structuredClone(player.seat.pending),

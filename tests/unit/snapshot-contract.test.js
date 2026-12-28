@@ -61,6 +61,42 @@ describe('binary snapshot hydration contract', () => {
         }
     });
 
+    it('isolates an interrupted clear without serializing its extra board on each update', () => {
+        const packed = makePackedSnapshot();
+        const [player] = packed.players;
+        const turn = {
+            grid: emptyGrid(),
+            blind: { pieceTicks: 1, clockMs: 42, cells: [[231, 5]] },
+            actions: [{ type: 'move', dir: -1 }, { type: 'rotate', dir: 'right' }],
+            footprint: [211, 221, 231, 232],
+            sourcePiece: 'L',
+            sequence: 10,
+            score: 200,
+            firstLines: 1,
+        };
+        turn.grid[23][1] = { type: 'L', color: '#ff8811', id: 8 };
+        player.interruptedClear = turn;
+        const expected = structuredClone(turn);
+        const clone = vi.spyOn(globalThis, 'structuredClone');
+        try {
+            const first = hydrateBinarySnapshot(packed).players[0].interruptedClear;
+            expect(first).toEqual(expected);
+            first.grid[23][1].id = 90;
+            first.grid[23][1] = null;
+            first.actions[0].dir = 1;
+            first.actions.pop();
+            first.footprint.pop();
+            first.blind.cells[0][1] = 0;
+            first.blind.pieceTicks = 0;
+            expect(turn).toEqual(expected);
+            expect(hydrateBinarySnapshot(packed).players[0].interruptedClear).toEqual(expected);
+            expect(clone).not.toHaveBeenCalledWith(turn);
+            expect(clone).not.toHaveBeenCalledWith(turn.grid);
+        } finally {
+            clone.mockRestore();
+        }
+    });
+
     it('hydrates wrapper metadata without contaminating the raw delta baseline', () => {
         const packed = makePackedSnapshot();
         const hydrated = hydrateBinarySnapshot(packed, {
