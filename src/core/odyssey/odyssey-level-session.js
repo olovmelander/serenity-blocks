@@ -1,3 +1,5 @@
+import { retirePieceOwner } from '../active-piece.js';
+
 /**
  * Create the immutable ownership bundle for one Odyssey level attempt.
  * Mutable lifecycle fields are kept on the bundle so stale async callbacks can
@@ -44,7 +46,7 @@ export function retireOdysseyLevelSession(session, cancelFrame = globalThis.canc
     const { gameState } = session;
     if (!gameState) return session;
 
-    gameState.isStopped = true;
+    (session.duel?.players || [gameState]).forEach(retirePieceOwner);
     if (gameState.animationId !== null && gameState.animationId !== undefined) {
         cancelFrame?.(gameState.animationId);
         gameState.animationId = null;
@@ -71,12 +73,12 @@ export async function drainOdysseyLevelSession(session) {
     if (failed) throw failed.reason;
 }
 
-/** Fence every callback, including the hybrid engine's metric wrappers. */
-export function fenceOdysseyPhysicsCallbacks(callbacks, isActive) {
+/** Retired sessions cannot run gameplay or presentation callbacks. */
+export function fenceOdysseyPhysicsCallbacks(callbacks, isActive, onRetired = null) {
     return Object.fromEntries(Object.entries(callbacks).map(([name, callback]) => [
         name,
         typeof callback === 'function'
-            ? (...args) => (isActive() ? callback(...args) : undefined)
+            ? (...args) => (isActive() ? callback(...args) : onRetired?.(name, args))
             : callback,
     ]));
 }

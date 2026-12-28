@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { SoundManager } from '../../src/audio/sound-manager.js';
+import { applyOdysseyChapterMusic } from '../../src/core/game-modes/odyssey-audio-policy.js';
 
 function deferred() {
     let resolve;
@@ -68,6 +69,41 @@ describe('music playback readiness without waiting for fade completion', () => {
         vi.restoreAllMocks();
     });
 
+    it.each(['natural', 'fade', 'paused', 'stopped', 'replaced', 'resumed'])(
+        'accepts completion only from the selected, active source (%s)',
+        async (phase) => {
+            vi.stubGlobal('document', { getElementById: () => null });
+            const manager = createManager();
+            const advance = vi.spyOn(manager, 'nextTrack');
+            const element = manager.audioElement;
+            element.play.mockImplementation(async () => {
+                element.ended = false;
+                element.paused = false;
+            });
+            if (phase === 'fade') {
+                manager.setTrack('BloodMoon');
+                await flushMicrotasks();
+                expect(manager.getActualTrackKey()).toBe('EchoesOfTheSoul');
+            }
+            if (phase === 'paused' || phase === 'resumed') manager.pauseAudioElement(false);
+            if (phase === 'resumed') await manager.resumeBackgroundMusic();
+            if (phase === 'stopped') manager.stopBackgroundMusic();
+            if (phase === 'replaced') manager.audioElement = new MusicElement(element.src);
+            element.paused = true;
+            element.ended = true;
+            manager.onAudioEnded({ target: element });
+            await vi.advanceTimersByTimeAsync(6000);
+            await manager.trackSwitchPromise;
+            const genuine = phase === 'natural' || phase === 'resumed';
+            expect(advance).toHaveBeenCalledTimes(genuine ? 1 : 0);
+            const expected = genuine || phase === 'fade' ? 'BloodMoon' : 'EchoesOfTheSoul';
+            expect(manager.musicTrack).toBe(expected);
+            expect(manager.getActualTrackKey()).toBe(expected);
+            expect(manager.isMusicPlaying()).toBe(!['paused', 'stopped'].includes(phase));
+            expect(vi.getTimerCount()).toBe(0);
+        },
+    );
+
     it('keeps an already playing selected track uninterrupted', async () => {
         const manager = createManager();
         const switchTrack = vi.spyOn(manager, 'playAudioFile');
@@ -77,6 +113,41 @@ describe('music playback readiness without waiting for fade completion', () => {
         expect(manager.isTrackActuallyPlaying('EchoesOfTheSoul')).toBe(true);
         expect(vi.getTimerCount()).toBe(0);
     });
+
+    it.each(['queued', 'fading', 'element', 'silent'])(
+        'cancels the obsolete switch when the latest selection needs no new playback (%s)',
+        async (phase) => {
+            vi.stubGlobal('document', { getElementById: () => null });
+            const manager = createManager();
+            if (phase === 'element') {
+                manager.musicGainWired = false;
+                vi.stubGlobal('requestAnimationFrame', (fn) => setTimeout(() => fn(performance.now()), 16));
+                vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+            }
+            manager.setMusicVolume(0.6);
+            manager.audioElement.currentTime = 28;
+            expect(manager.setTrack('BloodMoon')).toBe(true);
+            const readiness = manager.ensureTrackPlaybackSynced({ waitForFade: false });
+            if (phase !== 'queued') {
+                await vi.advanceTimersByTimeAsync(128);
+                expect(manager.volumeFadeFrame).not.toBeNull();
+                if (phase === 'element') expect(manager.audioElement.volume).toBeLessThan(0.6);
+                else manager.musicGainNode.gain.value = 0.45;
+            }
+            const name = phase === 'silent' ? 'Aurora' : 'EchoesOfTheSoul';
+            expect(manager.setTrack(name, { play: phase !== 'silent' })).toBe(true);
+            await vi.advanceTimersByTimeAsync(5000);
+            await Promise.all([readiness, manager.trackSwitchPromise]);
+            expect(manager.musicTrack).toBe(name);
+            expect(manager.getActualTrackKey()).toBe('EchoesOfTheSoul');
+            expect(manager.audioElement.play).not.toHaveBeenCalled();
+            expect(manager.audioElement.currentTime).toBe(28);
+            expect(manager._getCurrentMusicVolume()).toBeCloseTo(0.6);
+            expect(manager.pendingTrackKey).toBeNull();
+            expect(manager.volumeFadeFrame).toBeNull();
+            expect(vi.getTimerCount()).toBe(0);
+        },
+    );
 
     it('allows readiness at playback while retaining the complete fade for default callers', async () => {
         const manager = createManager();
@@ -158,6 +229,116 @@ describe('music playback readiness without waiting for fade completion', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    function stallPlayback(manager) {
+        const held = deferred();
+        manager.trackFadeOutMs = 0;
+        manager.trackFadeInMs = 0;
+        const element = manager.audioElement;
+        element.play.mockImplementationOnce(() => {
+            // Browsers can clear paused before play() actually resolves.
+            element.paused = false;
+            return held.promise;
+        });
+        return held;
+    }
+
+    it('starts a new track without waiting for an obsolete play request to settle', async () => {
+        const manager = createManager();
+        const held = stallPlayback(manager);
+        manager.musicTrack = 'BloodMoon';
+        const first = manager.startBackgroundMusic();
+        await flushMicrotasks();
+        const ready = vi.fn();
+        const waiting = manager.ensureTrackPlaybackSynced().then(ready);
+        expect(manager.audioElement.play).toHaveBeenCalledOnce();
+        manager.musicTrack = 'Aurora';
+        const latest = manager.startBackgroundMusic();
+        await flushMicrotasks();
+        expect(ready).toHaveBeenCalledOnce();
+        expect(manager.isTrackActuallyPlaying('Aurora')).toBe(true);
+        held.reject(new Error('Old media failed after the switch'));
+        await Promise.all([first, waiting, latest]);
+        expect(manager.isTrackActuallyPlaying('Aurora')).toBe(true);
+        expect(window.dispatchEvent).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    const interrupts = ['stopBackgroundMusic', 'cleanup', 'toggleMute', 'pauseAudioElement'];
+    it.each(interrupts)('interrupts a stalled play request immediately on %s', async (action) => {
+        const manager = createManager();
+        const held = stallPlayback(manager);
+        const element = manager.audioElement;
+        manager.musicTrack = 'BloodMoon';
+        const done = vi.fn();
+        const switching = manager.startBackgroundMusic().then(done);
+        await flushMicrotasks();
+        expect(element.paused).toBe(false);
+        const stopping = manager[action](false);
+        await flushMicrotasks();
+        expect(done).toHaveBeenCalledOnce();
+        expect(element.paused).toBe(true);
+        expect(manager.pendingTrackKey).toBeNull();
+        expect(manager.playPromise).toBeNull();
+        held.resolve();
+        await Promise.all([switching, stopping]);
+        expect(element.paused).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('keeps an explicit pause in force through a pending selection fade', async () => {
+        const manager = createManager();
+        manager.musicTrack = 'BloodMoon';
+        const switching = manager.startBackgroundMusic();
+        await flushMicrotasks();
+        await manager.pauseAudioElement(false);
+        await vi.advanceTimersByTimeAsync(5000);
+        await switching;
+        expect(manager.audioElement.paused).toBe(true);
+        expect(manager.audioElement.play).not.toHaveBeenCalled();
+        expect(manager.pendingTrackKey).toBeNull();
+        manager.trackFadeInMs = 0;
+        expect(await manager.resumeBackgroundMusic()).toBe(true);
+        expect(manager.getActualTrackKey()).toBe('BloodMoon');
+    });
+
+    it('bounds a stalled mode start, reports once and allows a later retry', async () => {
+        const manager = createManager();
+        const held = stallPlayback(manager);
+        const report = vi.spyOn(manager, 'emitMusicPlaybackError').mockImplementation(() => {});
+        manager.musicTrack = 'BloodMoon';
+        const switching = manager.startBackgroundMusic();
+        await flushMicrotasks();
+        const ready = vi.fn();
+        const start = manager.ensureTrackPlaybackSynced({ reason: 'mode-start', force: true }).then(ready);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(ready).toHaveBeenCalledOnce();
+        expect(manager.audioElement.paused).toBe(true);
+        expect(manager.audioElement.play).toHaveBeenCalledOnce();
+        expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            reason: 'playback-timeout', trackKey: 'BloodMoon',
+        }));
+        await manager.startBackgroundMusic();
+        held.resolve();
+        await Promise.all([switching, start]);
+        expect(manager.isTrackActuallyPlaying('BloodMoon')).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('settles a stalled resume as false when stopped', async () => {
+        const manager = createManager();
+        const held = stallPlayback(manager);
+        const done = vi.fn();
+        const resumed = manager.resumeBackgroundMusic().then(done);
+        await flushMicrotasks();
+        manager.stopBackgroundMusic();
+        await flushMicrotasks();
+        expect(done).toHaveBeenCalledExactlyOnceWith(false);
+        held.resolve();
+        await resumed;
+        expect(manager.isMusicPlaying()).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('settles failed playback and retains the existing recovery and error reporting path', async () => {
         const manager = createManager();
         manager.musicTrack = 'BloodMoon';
@@ -184,6 +365,49 @@ describe('music playback readiness without waiting for fade completion', () => {
         expect(manager.audioElement.play).toHaveBeenCalledTimes(2);
         expect(manager.isTrackActuallyPlaying('BloodMoon')).toBe(true);
         expect(manager.pendingTrackPlayback).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each([true, false])('restores player gain after timeout and Play (Web Audio=%s)', async (webAudio) => {
+        const manager = createManager();
+        manager.musicGainWired = webAudio;
+        manager.setMusicVolume(0.35);
+        const held = stallPlayback(manager);
+        manager.musicTrack = 'BloodMoon';
+        const first = manager.startBackgroundMusic();
+        await vi.advanceTimersByTimeAsync(5000);
+        await first;
+        expect(manager.isMusicPlaying()).toBe(false);
+        expect(await manager.resumeBackgroundMusic()).toBe(true);
+        held.resolve();
+        await flushMicrotasks();
+        expect(manager.getActualTrackKey()).toBe('BloodMoon');
+        expect(manager._getCurrentMusicVolume()).toBeCloseTo(0.35);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each([true, false])('keeps a chapter audible on bridge reversal (Web Audio=%s)', async (webAudio) => {
+        vi.stubGlobal('document', { getElementById: () => null });
+        vi.stubGlobal('requestAnimationFrame', (fn) => setTimeout(() => fn(performance.now()), 16));
+        vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+        const manager = createManager();
+        const board = { isActive: true, soundManager: manager };
+        manager.musicGainWired = webAudio;
+        manager.setMusicVolume(0.6);
+        manager.audioElement.currentTime = 28;
+        expect(applyOdysseyChapterMusic(board, 'EchoesOfTheSoul')).toBe(true);
+        expect(applyOdysseyChapterMusic(board, 'BloodMoon', { fadeOutMs: 1440 })).toBe(true);
+        await vi.advanceTimersByTimeAsync(1280);
+        // The fake AudioParam records the ramp, without simulating its progress.
+        if (webAudio) manager.musicGainNode.gain.value = 0.0003;
+        expect(manager._getCurrentMusicVolume()).toBeLessThan(0.01);
+        expect(applyOdysseyChapterMusic(board, 'EchoesOfTheSoul')).toBe(true);
+        await vi.advanceTimersByTimeAsync(5000);
+        await manager.trackSwitchPromise;
+        expect(manager.getActualTrackKey()).toBe('EchoesOfTheSoul');
+        expect(manager.audioElement.play).not.toHaveBeenCalled();
+        expect(manager.audioElement.currentTime).toBe(28);
+        expect(manager._getCurrentMusicVolume()).toBeCloseTo(0.6);
         expect(vi.getTimerCount()).toBe(0);
     });
 });

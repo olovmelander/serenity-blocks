@@ -7,7 +7,9 @@
  * Phase 5: Migrated from greenworks to steamworks.js (via Electron IPC)
  */
 
+import { sessionTimeMs } from '../network/session-time.js';
 import { SteamConfig } from './config.js';
+import { decodeBytes, encodeBytes } from './byte-base64.js';
 import { readFlag } from '../flags.js';
 import { LOBBY_TYPE_KEY, createdLobbyType } from '../multiplayer/lobby-type.js';
 import { getBinaryEncoder, getBinaryDecoder } from '../network/binary-encoding.js';
@@ -50,6 +52,9 @@ const hasSteamworks = Boolean(ipcRenderer);
  * for an exact resync. A late keyframe heals the delta stream long before that.
  */
 const UNDECODABLE_DELTA_RESYNC_RUN = 60;
+// Up to 128 small messages per tick. Yield to input even if Steam never
+// reports an empty queue. Unread messages stay in transport order.
+const MAX_BATCHES_PER_POLL = 16;
 // Steam P2P packet cap as the Electron main process enforces it on send and receive
 // (electron/p2p-packet-codec.js, steam-integration.js). The mock transport applies it
 // too, so tests and the local harness refuse what real Steam receivers would drop.
@@ -148,7 +153,7 @@ export class SteamNetworking {
     constructor() {
         this.initialized = false;
         this.pollInterval = null;
-        /** @type {{ inFlight: boolean } | null} */
+        /** @type {{ inFlight: boolean, lobby: number } | null} */
         this.p2pPollingSession = null;
         this.steamId = null;
         this.playerName = null;
@@ -202,6 +207,7 @@ export class SteamNetworking {
         // When each peer was last heard from (any packet), and who to tell when Steam
         // reports a peer gone (multiplayer/ffa/presence.js decides what that means).
         this.peerLiveness = new PeerLiveness();
+        this.authorityLiveness = new PeerLiveness();
         this.peerIntake = new PeerIntake();
         /** @type {Set<(steamId: string, reason: string) => void>} */
         this.peerGoneHandlers = new Set();
@@ -312,6 +318,7 @@ export class SteamNetworking {
     }
 
     set isHost(value) {
+        if (value !== this._isHost) this.authorityLiveness.clear();
         this._isHost = value;
         this._syncP2PPeerPolicy();
     }
@@ -652,7 +659,8 @@ export class SteamNetworking {
     }
 
     _sendEnvelope(targetSteamId, messageType, envelope, options = {}) {
-        const nowMs = Date.now();
+        // Reliable queue deadlines span sends, including wall-clock corrections.
+        const nowMs = sessionTimeMs();
         const impairmentPlan = this.networkImpairment.planDelivery({
             channel: options.channel ?? 0,
             delivery: options.delivery ?? 'reliable',
@@ -922,7 +930,7 @@ export class SteamNetworking {
                 // DELTA ENCODING OPTIMIZATION
                 let binaryBuffer;
                 let usedDelta = false;
-                const now = Date.now();
+                const now = sessionTimeMs();
                 const forceFullSnapshot = now - this.lastFullSnapshotAt >= this.fullSnapshotIntervalMs;
 
                 if (this.lastKeyframeSnapshot && !forceFullSnapshot) {
@@ -1038,7 +1046,11 @@ export class SteamNetworking {
             : new Set(Array.isArray(options.skipPeers) ? options.skipPeers : []);
 
         this.connectedPeers.forEach((peerInfo, steamId) => {
-            if (skipPeers.has(steamId) || !this.acceptedProtocolPeers.has(steamId)) return;
+            // A throttled delta still refers to the previous keyframe. It
+            // must not follow its replacement or interrupt a resync download.
+            const skip = skipPeers.has(steamId) || !this.acceptedProtocolPeers.has(steamId);
+            if (isKeyframe || skip) this._cancelQueuedSnapshot(steamId);
+            if (skip) return;
             if (isBinary) {
                 if (isKeyframe) this.packetStats.keyframesSent += 1;
                 else this.packetStats.deltasSent += 1;
@@ -1064,35 +1076,14 @@ export class SteamNetworking {
         });
     }
 
-    /**
-     * Convert ArrayBuffer to base64 string.
-     *
-     * P0-6 (review §2.4): the old loop appended one char per byte, growing the
-     * intermediate string O(n) times per broadcast inside the frame callback.
-     * Build it in 32 KB chunks via `String.fromCharCode.apply` instead — the
-     * chunk bound keeps the apply arg count under the engine's call-stack cap.
-     * Byte-identical output to the per-byte version.
-     */
+    /** @param {ArrayBuffer} buffer */
     _arrayBufferToBase64(buffer) {
-        const bytes = new Uint8Array(buffer);
-        const CHUNK = 0x8000; // 32 KB — bounded arg count for fromCharCode.apply
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += CHUNK) {
-            binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-        }
-        return btoa(binary);
+        return encodeBytes(new Uint8Array(buffer));
     }
 
-    /**
-     * Convert base64 string to ArrayBuffer
-     */
+    /** @param {string} base64 */
     _base64ToArrayBuffer(base64) {
-        const binary = atob(base64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) {
-            bytes[i] = binary.charCodeAt(i);
-        }
-        return bytes.buffer;
+        return decodeBytes(base64).buffer;
     }
 
     /**
@@ -1101,7 +1092,7 @@ export class SteamNetworking {
     startP2PPolling() {
         if (this.mockMode || this.pollInterval) return;
 
-        const session = { inFlight: false };
+        const session = { inFlight: false, lobby: 0 };
         this.p2pPollingSession = session;
 
         // Poll for P2P packets at 60Hz via steamworks.js preload API.
@@ -1112,20 +1103,42 @@ export class SteamNetworking {
             if (session.inFlight || this.p2pPollingSession !== session) return;
             session.inFlight = true;
             try {
-                let packet = await ipcRenderer.invoke('steam:readP2PPacket');
-                while (packet && this.p2pPollingSession === session) {
-                    this.handleP2PPacket(packet, 0);
-                    // A packet handler can retire or replace the online mode.
-                    // Its former drain must not dispatch or read into that owner.
-                    if (this.p2pPollingSession !== session) return;
-                    packet = await ipcRenderer.invoke('steam:readP2PPacket');
-                }
+                await this._drainP2PPackets(session, session.lobby, MAX_BATCHES_PER_POLL);
             } catch (err) {
                 // Ignore polling errors
             } finally {
                 session.inFlight = false;
             }
         }, 16); // ~60Hz
+    }
+
+    /**
+     * @param {{ inFlight: boolean, lobby: number }} session
+     * @param {number} lobby
+     * @param {number} remaining
+     * @returns {Promise<void>}
+     */
+    async _drainP2PPackets(session, lobby, remaining) {
+        const reply = await ipcRenderer.invoke('steam:readP2PPacket', 'batch');
+        if (!reply || this.p2pPollingSession !== session || session.lobby !== lobby) return;
+
+        // A previous desktop build replies with one packet at a time.
+        const { packets = [reply], more = true } = reply;
+        let failed = false;
+        for (const packet of packets) {
+            try {
+                this.handleP2PPacket(packet, 0);
+            } catch (error) {
+                // Still dispatch the other packets already removed from Steam.
+                failed = true;
+                console.warn('Steam packet dispatch failed:', error);
+            }
+            // A handler may leave the lobby or retire the entire online mode.
+            if (this.p2pPollingSession !== session || session.lobby !== lobby) return;
+        }
+        if (more && !failed && remaining > 1) {
+            await this._drainP2PPackets(session, lobby, remaining - 1);
+        }
     }
 
     /**
@@ -1210,6 +1223,15 @@ export class SteamNetworking {
             return false;
         }
 
+        // During a partition a live peer may be following someone else.
+        // Only accepted, session-bound traffic addressed to this host counts
+        // as evidence a player still follows this host. A ballot cannot.
+        if (this.isHost && this.matchId && this.matchNonce && envelope.hostSteamId === this.steamId
+            && Number.isSafeInteger(envelope.seq) && envelope.seq > 0
+            && !isProtocolBootstrapMessageType(envelope.msgType)
+            && envelope.msgType !== MessageTypes.GAME_HOST_MIGRATION_CLAIM) {
+            this.authorityLiveness.heard(fromSteamId, sessionTimeMs());
+        }
         this._dispatchEnvelope(envelope, fromSteamId, decoded.payload);
         return true;
     }
@@ -1387,14 +1409,17 @@ export class SteamNetworking {
         this.undecodableDeltaRuns.delete(fromSteamId);
     }
 
+    _cancelQueuedSnapshot(steamId) {
+        const state = this.outgoingSnapshotState.get(steamId);
+        if (!state) return;
+        if (state.timer != null) clearTimeout(state.timer);
+        state.pending = null;
+        state.timer = null;
+    }
+
     /** Drop a queued delta and make the next broadcast a reliable full keyframe. */
     forceNextSnapshotKeyframe(steamId) {
-        const state = this.outgoingSnapshotState.get(steamId);
-        if (state?.timer) clearTimeout(state.timer);
-        if (state) {
-            state.pending = null;
-            state.timer = null;
-        }
+        this._cancelQueuedSnapshot(steamId);
         this.lastKeyframeSnapshot = null;
         this.lastFullSnapshotAt = 0;
     }
@@ -1859,7 +1884,16 @@ export class SteamNetworking {
 
     clearNegotiatedProtocol(peerSteamId) {
         this.acceptedProtocolPeers.delete(peerSteamId);
+        this.connectedPeers.delete(peerSteamId);
+        // A rejoin with the same ID starts a fresh snapshot stream. Keep
+        // envelope replay protection and intake limits for the whole lobby.
+        this._cancelQueuedSnapshot(peerSteamId);
+        this.outgoingSnapshotState.delete(peerSteamId);
+        this.incomingSnapshotBaselines.delete(peerSteamId);
+        this.undecodableDeltaRuns.delete(peerSteamId);
+        this.lastResyncRequestAt.delete(peerSteamId);
         this.peerLiveness.forget(peerSteamId);
+        this.authorityLiveness.forget(peerSteamId);
         if (!this.isHost && peerSteamId === this.hostSteamId) {
             this.sessionProtocolVersion = null;
         }
@@ -1883,10 +1917,14 @@ export class SteamNetworking {
     }
 
     _resetLobbySession() {
+        // The online screen can leave and rejoin the same lobby without
+        // replacing its poller. Retire only the outstanding read.
+        if (this.p2pPollingSession) this.p2pPollingSession.lobby++;
         this._hostSuspected = false;
         this._resetProtocolSession();
         this.connectedPeers.clear();
         this.peerLiveness.clear();
+        this.authorityLiveness.clear();
         this.peerIntake.clear();
         this.matchId = null;
         this.matchNonce = null;
@@ -2045,6 +2083,14 @@ export class SteamNetworking {
             && envelope.payload?.newHostId === fromSteamId
             && envelope.hostSteamId === fromSteamId,
         );
+        // A timeout successor can check whether its immediate predecessor
+        // still hosts the other side of a partition. Only a self-identifying
+        // host can pose or answer this check. Neither direction carries game
+        // state. HostMigration verifies the election and round before acting.
+        const isAuthorityContact = envelope.msgType === MessageTypes.GAME_HOST_MIGRATION_CONTACT
+            && fromSteamId && envelope.hostSteamId === fromSteamId
+            && envelope.payload?.newHostId === fromSteamId
+            && envelope.payload?.otherHostId === this.hostSteamId;
         if (envelope.envelopeVersion !== this.envelopeVersion && !isNegotiationMessage) {
             this._sendNetError(fromSteamId, 'ENVELOPE_MISMATCH', envelope.msgType);
             return false;
@@ -2066,10 +2112,14 @@ export class SteamNetworking {
         }
 
         const hasBoundSession = Boolean(this.matchId && this.matchNonce && this.hostSteamId);
+        if (envelope.msgType === MessageTypes.GAME_HOST_MIGRATION_CONTACT
+            && (!hasBoundSession || !isAuthorityContact || !Number.isSafeInteger(envelope.seq)
+                || envelope.seq < 1 || fromSteamId === this.hostSteamId)) return false;
         if (hasBoundSession && !isNegotiationMessage) {
             if (envelope.matchId !== this.matchId
                 || envelope.matchNonce !== this.matchNonce
-                || (envelope.hostSteamId !== this.hostSteamId && !isSelfIdentifyingSuccessorSync)) {
+                || (envelope.hostSteamId !== this.hostSteamId
+                    && !isSelfIdentifyingSuccessorSync && !isAuthorityContact)) {
                 // Previously a SILENT 100% drop — the root of "lose connection mid-match
                 // with the Steam session still open" (split-brain after a false host
                 // migration: the peer promoted itself and rewrote its own hostSteamId, so
@@ -2162,7 +2212,7 @@ export class SteamNetworking {
             || hostSteamId !== this.hostSteamId
             || hostSteamId === this.steamId) return false;
 
-        const now = Date.now();
+        const now = sessionTimeMs();
         const last = this.lastResyncRequestAt.get(hostSteamId);
         if (last !== undefined && now - last < this.fullSnapshotIntervalMs) {
             this.packetStats.resyncRequestsSuppressed += 1;
@@ -2256,10 +2306,10 @@ export class SteamNetworking {
      * - Restore to 30Hz when queue stabilizes
      */
     _queueSnapshot(steamId, messageType, data, options = {}) {
-        const now = Date.now();
+        const now = sessionTimeMs();
         const state = this.outgoingSnapshotState.get(steamId) || {
             pending: null,
-            lastSendAt: 0,
+            lastSendAt: -Infinity,
             minInterval: 1000 / 30, // Start at 30Hz
             dropCount: 0,
             windowStart: now,
@@ -2311,7 +2361,7 @@ export class SteamNetworking {
                                 ...state.pending.options,
                             },
                         );
-                        state.lastSendAt = Date.now();
+                        state.lastSendAt = sessionTimeMs();
                         state.totalSent++;
                         state.sentThisWindow = (state.sentThisWindow || 0) + 1;
                         state.pending = null;
@@ -2505,7 +2555,7 @@ export class SteamNetworking {
      */
     _admitPacket(fromSteamId, bytes) {
         if (!fromSteamId) return true; // nobody to budget (Steam always names one): the role checks refuse it
-        const now = Date.now();
+        const now = sessionTimeMs();
         const maxBytes = this.isHost ? MAX_PEER_PACKET_BYTES : MAX_HOST_PACKET_BYTES;
         if (!this.peerIntake.admit(fromSteamId, now, bytes, maxBytes)) {
             this.packetStats.intakeDrops += 1;
@@ -2524,12 +2574,17 @@ export class SteamNetworking {
 
     /**
      * Milliseconds since the last packet from a peer (0 the first time one is asked
-     * about: its clock starts then).
+     * about: its clock starts then). Use the same session clock as _admitPacket.
      * @param {string} steamId
      * @param {number} now
      */
     peerSilenceMs(steamId, now) {
         return this.peerLiveness.silenceMs(steamId, now);
+    }
+
+    /** @param {string} steamId @param {number} now */
+    hostPeerSilenceMs(steamId, now) {
+        return this.authorityLiveness.silenceMs(steamId, now);
     }
 
     /**

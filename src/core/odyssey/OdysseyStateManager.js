@@ -12,7 +12,7 @@ import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { getLevelRegistry } from './LevelRegistry.js';
 import {
     ODYSSEY_SAVE_VERSION, getOdysseyCompletionThemeIds, snapshotLegacyOdysseyThemes, migrateV3OdysseyCampaign,
-    migrateV4OdysseyCampaign, normalizeOdysseyCompletion,
+    migrateV4OdysseyCampaign, canonicalOdysseyCompletions, supportedOdysseyMetadata, supportedOdysseySchema,
 } from './odyssey-progress-schema.js';
 import {
     claimOdysseyPity, createOdysseyCharmState, dropOdysseyCharms, normalizeOdysseyCharmState, odysseyCharmBagEntries,
@@ -38,9 +38,11 @@ const isRecord = (value) => value && typeof value === 'object' && !Array.isArray
  */
 export function migrateOdysseyProgressData(data) {
     if (!data || typeof data !== 'object') return data;
-    const version = Number(data.version) || 1;
+    if (!supportedOdysseySchema(data)) return data;
+    const version = Number(data.version ?? 1);
     if (version >= ODYSSEY_SAVE_VERSION) return data;
 
+    data.completedLevels = Object.fromEntries(canonicalOdysseyCompletions(data.completedLevels));
     if (version < 2) {
         const shiftId = (id) => {
             const numeric = Number(id);
@@ -130,6 +132,7 @@ export class OdysseyStateManager {
         this.sessionStartTime = null;
         this.currentLevelAttempts = 0;
         this.unsupportedSaveVersion = false;
+        this.hasUnsavedProgress = false;
 
         // Load saved progress
         this.load();
@@ -159,11 +162,12 @@ export class OdysseyStateManager {
     }
 
     save({ emitEvent = true } = {}) {
-        if (this.unsupportedSaveVersion) return false;
+        if (this.unsupportedSaveVersion || this.saveBlockedByReadError) return false;
         const saveData = this.getSaveData();
 
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(saveData));
+            this.hasUnsavedProgress = false;
             console.log('[OdysseyState] Progress saved successfully');
             if (emitEvent) {
                 eventBus.emit(EVENTS.ODYSSEY_SAVED, {
@@ -173,6 +177,7 @@ export class OdysseyStateManager {
             }
             return true;
         } catch (error) {
+            this.hasUnsavedProgress = true;
             console.error('[OdysseyState] Failed to save progress:', error);
             return false;
         }
@@ -181,18 +186,26 @@ export class OdysseyStateManager {
     /**
      * Load progress from localStorage
      */
-    load() {
+    load({ mergedLiveProgress = false } = {}) {
+        // Mode re-entry must not reload an older disk copy over a failed save.
+        // A successful Cloud union already includes the live progress.
+        if (this.hasUnsavedProgress && !mergedLiveProgress) return false;
         let savedData = null;
+        this.unreadableSaveKey = null;
+        this.saveBlockedByReadError = false;
+        this.readUnavailable = false;
+        this.unreadableSaveNoticed = false;
         try {
             savedData = localStorage.getItem(STORAGE_KEY);
-            if (!savedData) {
+            if (savedData === null) {
+                this.unsupportedSaveVersion = false;
                 console.log('[OdysseyState] No saved progress found, starting fresh');
                 return false;
             }
 
             const data = JSON.parse(savedData);
             if (!isRecord(data)) throw new Error('Odyssey save must be an object');
-            if (Number(data.version) > ODYSSEY_SAVE_VERSION) {
+            if (!supportedOdysseyMetadata(data)) {
                 this.unsupportedSaveVersion = true;
                 return false;
             }
@@ -218,6 +231,7 @@ export class OdysseyStateManager {
             this.onboarding = { arrivalSeen: data.onboarding?.arrivalSeen === true };
             this.charms = normalizeOdysseyCharmState(data.charms);
             this._normalizeProgressState();
+            this.hasUnsavedProgress = false;
 
             console.log('[OdysseyState] Progress loaded successfully');
             console.log(`[OdysseyState] Current: Chapter ${this.currentChapter}, Level ${this.currentLevel}`);
@@ -228,6 +242,10 @@ export class OdysseyStateManager {
         } catch (error) {
             console.error('[OdysseyState] Failed to load progress:', error);
             this._keepUnreadableSave(savedData);
+            // Reading can fail even when writing works. Never let autosave replace the
+            // only copy with an empty journey if we couldn't read or back it up.
+            this.saveBlockedByReadError = !this.unreadableSaveKey;
+            this.readUnavailable = savedData === null;
             return false;
         }
     }
@@ -267,23 +285,10 @@ export class OdysseyStateManager {
                 .map((levelId) => Number(levelId))
                 .filter((levelId) => Number.isInteger(levelId) && levelId >= 1 && levelId <= totalLevels),
         );
-        if (this.unlockedLevels.size === 0) {
-            this.unlockedLevels.add(1);
-        }
+        // The first orb is always playable, including on a sparse save.
+        this.unlockedLevels.add(1);
 
-        const completed = new Map();
-        this.completedLevels.forEach((completion, levelId) => {
-            const numericId = Number(levelId);
-            const normalized = normalizeOdysseyCompletion(completion, { minStars: 0 });
-            if (!Number.isInteger(numericId) || numericId < 1 || numericId > totalLevels
-                || !normalized) return;
-            const canonicalId = String(numericId);
-            // Recover aliases such as "08" only when the real key has no valid completion.
-            if (!completed.has(canonicalId) || String(levelId) === canonicalId) {
-                completed.set(canonicalId, normalized);
-            }
-        });
-        this.completedLevels = completed;
+        this.completedLevels = canonicalOdysseyCompletions(this.completedLevels, totalLevels);
 
         // Every cleared orb is open and opens the next, whatever the save says. A v4 player who
         // had beaten a chapter's duel kept it cleared when it moved to the chapter's end, but
@@ -314,16 +319,27 @@ export class OdysseyStateManager {
     }
 
     /**
-     * Reset all progress (new game)
+     * Replace the journey in one write. Explicit confirmation allows starting
+     * over from a damaged profile even when there was no room for a backup.
+     * @returns {boolean} Whether the new journey was persisted.
      */
     reset() {
-        this.unsupportedSaveVersion = false;
+        if (this.unsupportedSaveVersion || this.readUnavailable) return false;
+        // A reset must follow the one this device observed, even with clock skew.
+        const previousTime = this.journeyStartedAt ? Date.parse(this.journeyStartedAt) : 0;
+        const start = new Date(Math.max(Date.now(), previousTime + 1));
+        if (!Number.isFinite(start.getTime()) || start.getUTCFullYear() > 9999) return false;
+        // All progress containers below are replaced, preserving their original
+        // references for the map and session if storage is full.
+        const previous = { ...this };
+        this.saveBlockedByReadError = false;
+        this.unreadableSaveKey = null;
         this.currentChapter = 1;
         this.currentLevel = 1;
         this.unlockedLevels = new Set([1]);
         this.completedLevels = new Map();
         this.retiredCompletions = {};
-        this.journeyStartedAt = new Date().toISOString();
+        this.journeyStartedAt = start.toISOString();
         this.onboarding = { arrivalSeen: false };
         this.charms = createOdysseyCharmState();
         this._charmsToShow = null;
@@ -338,13 +354,9 @@ export class OdysseyStateManager {
             totalStars: 0,
         };
 
-        // Clear localStorage
-        try {
-            localStorage.removeItem(STORAGE_KEY);
-            console.log('[OdysseyState] Progress reset');
-        } catch (error) {
-            console.error('[OdysseyState] Failed to clear saved progress:', error);
-        }
+        if (this.save()) return true;
+        Object.assign(this, previous);
+        return false;
     }
 
     // =============================
@@ -466,9 +478,9 @@ export class OdysseyStateManager {
             this.unlockedLevels.add(nextLevel.id);
         }
 
-        // Update current position: on to the next orb still to clear, past any cleared already
-        // (a v4 duel that kept its clear at its chapter's end; load opened the orb after it).
-        if (levelId >= this.currentLevel) {
+        // A v4 migration can open several orbs at once. Beating the relocated
+        // duel first must leave the earlier uncleared orb selected, as on reload.
+        if (Number(levelId) === this.currentLevel) {
             let ahead = nextLevel;
             while (ahead && this.isLevelCompleted(ahead.id)) {
                 const after = this.levelRegistry.getNextLevel(ahead.id);
@@ -693,15 +705,16 @@ export class OdysseyStateManager {
     }
 
     /**
-     * End session and record time
+     * End the session and report whether the updated play time was persisted.
      */
     endSession() {
         if (this.sessionStartTime) {
             const sessionDuration = (Date.now() - this.sessionStartTime) / 1000;
             this.statistics.totalPlayTime += sessionDuration;
             this.sessionStartTime = null;
-            this.save();
+            return this.save();
         }
+        return false;
     }
 
     /**

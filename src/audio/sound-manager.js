@@ -4,12 +4,14 @@
  */
 
 import {
+    FALLBACK_SONGS,
     loadSongs,
     nameToKey,
     getSongForTheme,
     getThemeForSong,
 } from './music-loader.js';
 import { createSoundSets, SoundEffectPlayer } from './sound-effects.js';
+import { resolveSoundSet } from '../core/constants.js';
 import { AudioAnalyzer } from './audio-analyzer.js';
 import { MusicPlaybackAccess } from './music-playback-access.js';
 import {
@@ -24,6 +26,7 @@ const LAUNCH_SOUND_RATE = 24000;
 const NOISE_CACHE_BYTES = 4 * 1024 * 1024;
 const ONE_SHOT_CACHE_BYTES = 16 * 1024 * 1024;
 const AUDIO_CACHE_ENTRIES = 16;
+const MUSIC_PLAY_TIMEOUT_MS = 5000;
 
 function audioBufferBytes(buffer) {
     return buffer.length * buffer.numberOfChannels * Float32Array.BYTES_PER_ELEMENT;
@@ -55,7 +58,8 @@ export class SoundManager {
         this.volumeListeners = new Set();
         this.currentTrackId = null;
         this.audioElement = null; // HTML5 Audio element for MP3 playback
-        this.playPromise = null; // Track pending play promise to avoid AbortError
+        this.playPromise = null;
+        this.cancelPendingPlay = null;
         this.trackNames = [];
         this.songsData = [];
         this.pendingTrackInitialization = null;
@@ -107,10 +111,23 @@ export class SoundManager {
             beatDetected: false,
         };
 
-        // Initialize sound sets (will be populated after init)
-        this.soundSets = null;
-        this.sfxPlayer = null;
-        this.onAudioEnded = () => {
+        // Gameplay can call the player before a gesture or while the device
+        // is unavailable. The shared gate keeps it silent until a context exists.
+        const tone = this.createTone.bind(this);
+        const richTone = this.createRichTone.bind(this);
+        const schedule = this.scheduleSoundEffect.bind(this);
+        const canPlay = this.canPlaySoundEffect.bind(this);
+        this.soundSets = createSoundSets(tone, richTone, schedule, canPlay);
+        this.sfxPlayer = new SoundEffectPlayer(this.soundSets, this.soundSet, tone, richTone, schedule, canPlay);
+        this.musicPlaybackPaused = false;
+        this.onAudioEnded = (event) => {
+            // An ended event can arrive after pause or from the outgoing
+            // source during a fade. Only the selected source owns auto-advance.
+            const element = this.audioElement;
+            if (!element?.ended || this.musicPlaybackPaused || this.isMuted) return;
+            if (event?.target && event.target !== element) return;
+            if (this.pendingTrackKey && this.pendingTrackKey !== this.musicTrack) return;
+            if (this.getActualTrackKey() !== this.musicTrack) return;
             this.nextTrack();
         };
         this.handleVisibilityChange = () => {
@@ -143,29 +160,29 @@ export class SoundManager {
 
     resumeAudioContext() {
         if (!this.audioContext) {
-            this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            this.musicGainNode = this.audioContext.createGain();
-            this.musicGainNode.gain.value = this.getMusicVolume();
-            this.ensureSfxBus();
-            const scheduleSfx = this.scheduleSoundEffect.bind(this);
-            const canPlaySfx = this.canPlaySoundEffect.bind(this);
-            this.soundSets = createSoundSets(
-                this.createTone.bind(this),
-                this.createRichTone.bind(this),
-                scheduleSfx,
-                canPlaySfx,
-            );
-            this.sfxPlayer = new SoundEffectPlayer(
-                this.soundSets,
-                this.soundSet,
-                this.createTone.bind(this),
-                this.createRichTone.bind(this),
-                scheduleSfx,
-                canPlaySfx,
-            );
+            // Mode entry must still work when Web Audio is unavailable. Leave
+            // the media element alone and let a later gesture retry the device.
+            try {
+                this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                this.musicGainNode = this.audioContext.createGain();
+                this.musicGainNode.gain.value = this.getMusicVolume();
+                this.ensureSfxBus();
+            } catch (error) {
+                this.disposeSfxBus();
+                const failed = this.audioContext;
+                this.audioContext = null;
+                this.musicGainNode = null;
+                Promise.resolve(failed?.close?.()).catch(() => {});
+                const message = error?.message || String(error);
+                if (this.lastAnalyzerBootstrapError !== message) {
+                    console.warn('[SoundManager] Web Audio unavailable:', message);
+                    this.lastAnalyzerBootstrapError = message;
+                }
+                return;
+            }
         }
         this.bindRuntimeAudioHooks();
-        if (this.audioContext.state === 'suspended') {
+        if (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted') {
             Promise.resolve(this.audioContext.resume()).catch((error) => {
                 console.warn('[SoundManager] Unable to resume audio context:', error);
             });
@@ -179,7 +196,6 @@ export class SoundManager {
         }
 
         const sfxBus = this.audioContext.createGain();
-        sfxBus.gain.value = 1.0;
 
         const limiter = this.audioContext.createDynamicsCompressor();
         limiter.threshold.value = -8;
@@ -193,7 +209,14 @@ export class SoundManager {
 
         this.sfxBusNode = sfxBus;
         this.sfxLimiterNode = limiter;
+        this.syncSfxBusMute();
         return this.sfxBusNode;
+    }
+
+    // Each voice already has its own gain. Gate the shared bus only for
+    // silence so even a long effect responds to mute without scaling twice.
+    syncSfxBusMute() {
+        if (this.sfxBusNode) this.sfxBusNode.gain.value = this.canPlaySoundEffect() ? 1 : 0;
     }
 
     getToneDestination(isMusic = false) {
@@ -219,16 +242,22 @@ export class SoundManager {
         const open = Math.min(20000, (this.audioContext.sampleRate || 44100) / 2 - 100);
         if (!this.musicMuffleNode) {
             if (!(amount > 0)) return true;
+            let filter;
             try {
-                const filter = this.audioContext.createBiquadFilter();
+                filter = this.audioContext.createBiquadFilter();
                 filter.type = 'lowpass';
                 filter.frequency.value = open;
                 filter.Q.value = 0.5;
-                this.musicGainNode.disconnect(this.audioContext.destination);
-                this.musicGainNode.connect(filter);
+                // Keep the speaker path until both legs of the filter are ready.
                 filter.connect(this.audioContext.destination);
+                this.musicGainNode.connect(filter);
+                this.musicGainNode.disconnect(this.audioContext.destination);
                 this.musicMuffleNode = filter;
             } catch (error) {
+                if (filter) {
+                    try { this.musicGainNode.disconnect(filter); } catch { /* Never connected. */ }
+                    try { filter.disconnect(); } catch { /* Never connected. */ }
+                }
                 console.warn('[SoundManager] Could not muffle the music:', error?.message || error);
                 return false;
             }
@@ -273,7 +302,7 @@ export class SoundManager {
      * @returns {Promise<void>}
      */
     async playOneShotFile(url, options = {}) {
-        if (!url) return;
+        if (!url || this.isMuted || this.getSfxVolume() <= 0) return;
         try {
             this.resumeAudioContext();
             if (!this.audioContext || this.isMuted) return;
@@ -284,7 +313,7 @@ export class SoundManager {
             const buffer = await this.loadOneShotBuffer(resolved, audioContext);
 
             // Re-check after the async load/decode (mute could have flipped meanwhile).
-            if (!buffer || this.isMuted || this.audioContext !== audioContext
+            if (!buffer || !this.canPlaySoundEffect() || this.audioContext !== audioContext
                 || this.audioResourceToken !== resourceToken) return;
 
             this.startOneShotBuffer(buffer, options);
@@ -301,6 +330,7 @@ export class SoundManager {
      * as the intro starts. Without a Worker, or if it fails, a sound renders when first played.
      */
     prewarmLaunchSounds() {
+        if (this.isMuted || this.getSfxVolume() <= 0) return;
         const names = LAUNCH_SOUND_NAMES.filter((name) => !this.launchSoundPcm.has(name));
         if (!names.length || this.launchSoundWorker || typeof Worker === 'undefined') return;
         let worker = null;
@@ -316,6 +346,7 @@ export class SoundManager {
             if (this.launchSoundWorker === worker) this.launchSoundWorker = null;
         };
         worker.onmessage = (event) => {
+            if (this.launchSoundWorker !== worker) return;
             const { name, rendered } = event?.data || {};
             if (rendered && !this.launchSoundPcm.has(name)) this.launchSoundPcm.set(name, rendered);
             left -= 1;
@@ -333,6 +364,7 @@ export class SoundManager {
      * @param {{volume?: number}} [options]
      */
     playLaunchSound(name, options = {}) {
+        if (this.isMuted || this.getSfxVolume() <= 0) return;
         try {
             this.resumeAudioContext();
             if (!this.audioContext || this.isMuted) return;
@@ -519,6 +551,9 @@ export class SoundManager {
             }
         }
         this.audioAnalyzer = null;
+        if (this.musicGainWired && this.audioElement) {
+            this.audioElement.volume = clampUnitVolume(this._getCurrentMusicVolume(), this.getMusicVolume());
+        }
         this.musicGainWired = false;
         this.lastAudioAnalysis = {
             bassEnergy: 0,
@@ -586,7 +621,7 @@ export class SoundManager {
             return this.audioAnalyzer;
         }
 
-        if (this.audioContext?.state === 'suspended') {
+        if (this.audioContext?.state === 'suspended' || this.audioContext?.state === 'interrupted') {
             this.audioContext.resume().catch((error) => {
                 const message = error?.message || String(error);
                 if (this.lastAnalyzerBootstrapError !== message) {
@@ -605,13 +640,21 @@ export class SoundManager {
                 // AudioAnalyzer wires: source -> analyser -> destination
                 // We rewire to:        source -> analyser -> musicGainNode -> destination
                 if (this.musicGainNode && !this.musicGainWired && this.audioAnalyzer.analyserNode) {
+                    const { analyserNode } = this.audioAnalyzer;
                     try {
-                        this.audioAnalyzer.analyserNode.disconnect(this.audioContext.destination);
-                        this.audioAnalyzer.analyserNode.connect(this.musicGainNode);
-                        // Through the muffle when one exists (a duplicate connect is a no-op).
+                        // Keep the direct path until the replacement reaches the speakers.
                         this.musicGainNode.connect(this.musicMuffleNode || this.audioContext.destination);
+                        analyserNode.connect(this.musicGainNode);
+                        analyserNode.disconnect(this.audioContext.destination);
                         this.musicGainWired = true;
+                        // Transfer the live element volume, including an unfinished
+                        // frame-based fade. A scheduled gain ramp already owns its level.
+                        if (this.volumeFadeKind === 'timeout') this.audioElement.volume = 1;
+                        else this.setAudioElementVolume(this.audioElement.volume);
                     } catch (e) {
+                        this.musicGainWired = false;
+                        try { analyserNode.disconnect(this.musicGainNode); } catch { /* Never connected. */ }
+                        analyserNode.connect(this.audioContext.destination); // Idempotent if still connected.
                         console.warn('[SoundManager] Could not wire musicGainNode:', e.message);
                     }
                 }
@@ -901,11 +944,12 @@ export class SoundManager {
             // Teardown retires this owner even if the shared manifest fetch is
             // still useful to another manager or a replacement initialization.
             if (resourceToken !== this.audioResourceToken) return this;
+            const recovering = this.songsData === FALLBACK_SONGS;
             this.songsData = songs;
             this.trackNames = songs.map((song) => song.trackKey || nameToKey(song.name));
 
-            // Set default track if current doesn't exist
-            if (!this.trackNames.includes(this.musicTrack) || !this.isTrackPlayable(this.musicTrack)) {
+            // A retry must not interrupt an owned track playing from its bundled URL.
+            if (!this.isTrackPlayable(this.musicTrack) || (!recovering && !this.trackNames.includes(this.musicTrack))) {
                 this.musicTrack = this.musicAccess.getRestoreTrack();
             }
 
@@ -919,6 +963,10 @@ export class SoundManager {
         });
         this.pendingTrackInitialization = pending;
         return pending;
+    }
+
+    retryMusicCatalog() {
+        return this.songsData === FALLBACK_SONGS ? this.initializeTracks() : null;
     }
 
     setThemeCollection(collection) {
@@ -956,7 +1004,9 @@ export class SoundManager {
     setOdysseyMusicContext(options = {}) {
         const token = this.musicAccess.begin(options);
         if (!token) return null;
-        this.invalidatePendingMusicRequest();
+        // On a chapter reversal, setTrack must see the pending switch to
+        // cancel the old fade and restore the still-playing source's level.
+        if (!this.isTrackActuallyPlaying(token.trackKey)) this.invalidatePendingMusicRequest();
         this.setTrack(token.trackKey, { ...options, reason: options.reason || 'odyssey-authored-music' });
         return token;
     }
@@ -971,17 +1021,19 @@ export class SoundManager {
 
     async resumeBackgroundMusic() {
         if (this.isMuted || !this.isTrackPlayable(this.musicTrack)) return false;
-        if (!this.audioElement || this.getActualTrackKey() !== this.musicTrack) {
+        // A failed source keeps its address, but only a new load can clear the media error.
+        if (!this.audioElement || this.audioElement.error || this.getActualTrackKey() !== this.musicTrack) {
             await this.startBackgroundMusic();
         } else {
             const requestToken = this.trackRequestToken;
             // Once Web Audio owns the element, the analyser chain is its only way to the
             // speakers, and an audio device change while paused tore it down (AUDIO-01).
             if (this.audioContext) this.ensureAudioAnalysisReady({ force: true });
-            const playback = this.audioElement.play();
-            this.playPromise = playback;
-            try { await playback; } finally {
-                if (this.playPromise === playback) this.playPromise = null;
+            try {
+                await this.playMusicElement(this.musicTrack);
+            } catch (error) {
+                if (error?.name === 'AbortError') return false;
+                throw error;
             }
             if (requestToken !== this.trackRequestToken || !this.isTrackPlayable(this.musicTrack)) return false;
         }
@@ -1064,7 +1116,13 @@ export class SoundManager {
         const normalizedUrl = this.normalizeAudioUrl(url);
         if (!normalizedUrl) return null;
 
+        // The selected song can come from the bundled catalog even when a
+        // stalled or partial manifest only listed the starter. Check the same
+        // URL used for playback before scanning the list for an outgoing song.
+        const selected = resolveMusicTrackKey(this.musicTrack);
+        if (selected && this.resolveTrackUrl(selected) === normalizedUrl) return selected;
         for (const trackKey of this.trackNames) {
+            if (trackKey === selected) continue;
             const trackUrl = this.resolveTrackUrl(trackKey);
             if (trackUrl && trackUrl === normalizedUrl) {
                 return trackKey;
@@ -1237,7 +1295,7 @@ export class SoundManager {
             }
 
             this.assertTrackRequestIsCurrent(requestToken, trackKey);
-            await this.pauseAudioElement(true);
+            await this.pauseAudioElement(true, { switching: true });
             this.assertTrackRequestIsCurrent(requestToken, trackKey);
 
             if (isSourceSwitch) {
@@ -1261,10 +1319,7 @@ export class SoundManager {
                 this.scheduleDeferredAudioAnalysis();
             }
 
-            this.playPromise = this.audioElement.play();
-            if (this.playPromise !== undefined) {
-                await this.playPromise;
-            }
+            await this.playMusicElement(trackKey);
 
             this.assertTrackRequestIsCurrent(requestToken, trackKey);
 
@@ -1298,7 +1353,14 @@ export class SoundManager {
         const previousTrack = this.musicTrack;
         const didSelectionChange = previousTrack !== trackName;
         const hasPendingSameRequest = this.pendingTrackKey === trackName;
-        const isAlreadyAudible = this.isTrackActuallyPlaying(trackName);
+        const shouldPlay = options.play !== false && !this.isMuted;
+        // Selecting the audible track again needs no play(), but still
+        // supersedes a queued switch or fade away from that track.
+        if (this.pendingTrackKey && !hasPendingSameRequest
+            && (!shouldPlay || this.isTrackActuallyPlaying(trackName))) {
+            this.invalidatePendingMusicRequest();
+            this.setAudioElementVolume(this.getMusicVolume());
+        }
 
         this.pendingThemeLinkedTrack = null;
         this.musicTrack = trackName;
@@ -1317,7 +1379,7 @@ export class SoundManager {
         const dropdown = document.getElementById('music-track');
         if (dropdown) dropdown.value = trackName;
 
-        if (options.play !== false && !this.isMuted && !isAlreadyAudible && !hasPendingSameRequest) {
+        if (shouldPlay && !hasPendingSameRequest && !this.isTrackActuallyPlaying(trackName)) {
             this.startBackgroundMusic({
                 trackKey: trackName,
                 reason: options.reason || 'set-track',
@@ -1368,10 +1430,8 @@ export class SoundManager {
      * @param {string} setName - Sound set name ('Retro', 'Zen', 'Pulse', or 'Nebula')
      */
     setSoundSet(setName) {
-        this.soundSet = setName;
-        if (this.sfxPlayer) {
-            this.sfxPlayer.setSoundSet(setName);
-        }
+        this.soundSet = resolveSoundSet(setName);
+        this.sfxPlayer?.setSoundSet(this.soundSet);
     }
 
     /**
@@ -1780,7 +1840,7 @@ export class SoundManager {
         const resolve = this.volumeFadeResolve;
         this.volumeFadeResolve = null;
         // Cancel any in-progress Web Audio gain ramps
-        if (this.musicGainNode && this.musicGainWired && this.audioContext) {
+        if (this.musicGainNode && this.audioContext) {
             this.musicGainNode.gain.cancelScheduledValues(this.audioContext.currentTime);
         }
         // A switch may be awaiting this fade. Cancelling the scheduler must settle
@@ -1863,7 +1923,7 @@ export class SoundManager {
                     // Snap to exact target when done
                     if (token === this.volumeFadeToken) {
                         gain.cancelScheduledValues(this.audioContext.currentTime);
-                        gain.value = clampedTarget;
+                        this.setAudioElementVolume(clampedTarget);
                         this.volumeFadeFrame = null;
                         this.volumeFadeKind = null;
                         this.volumeFadeResolve = null;
@@ -1913,23 +1973,58 @@ export class SoundManager {
         });
     }
 
-    async pauseAudioElement(resetPosition = true) {
-        if (!this.audioElement) return;
+    // A media element can stay pending indefinitely (including with paused=false).
+    // Release the serialized switch and every readiness waiter on cancellation.
+    playMusicElement(trackKey) {
+        if (this.playPromise) return this.playPromise;
+        const element = this.audioElement;
+        const playback = element.play();
+        this.musicPlaybackPaused = false;
+        if (!playback) return undefined;
 
-        if (this.playPromise) {
-            try {
-                await this.playPromise;
-            } catch {
-                // Ignore aborted play() during rapid switches.
-            } finally {
+        let timer;
+        const interrupted = new Promise((resolve, reject) => {
+            this.cancelPendingPlay = () => {
+                clearTimeout(timer);
+                this.cancelPendingPlay = null;
+                this.playPromise = null;
+                reject(this.createSupersededRequestError());
+                element.pause();
+            };
+            timer = setTimeout(() => {
+                // Invalidate the token so a mode waiting for this same track
+                // cannot immediately start a second unresponsive attempt.
+                // A new source was set to zero for its fade-in. Restore the chosen
+                // volume on pause so a direct Play retry can actually be heard.
+                this.pauseAudioElement(false);
+                this.emitMusicPlaybackError({
+                    reason: 'playback-timeout',
+                    trackKey,
+                    requestedSrc: element.src,
+                    message: 'Music playback did not start in time',
+                });
+            }, MUSIC_PLAY_TIMEOUT_MS);
+        });
+        const pending = Promise.race([playback, interrupted]).finally(() => {
+            clearTimeout(timer);
+            if (this.playPromise === pending) {
+                this.cancelPendingPlay = null;
                 this.playPromise = null;
             }
-        }
+        });
+        this.playPromise = pending;
+        return pending;
+    }
 
-        this.audioElement.pause();
-        if (resetPosition) {
-            this.audioElement.currentTime = 0;
+    pauseAudioElement(resetPosition = true, { switching = false } = {}) {
+        if (!switching) {
+            this.musicPlaybackPaused = true;
+            this.invalidatePendingMusicRequest();
         }
+        if (!this.audioElement) return;
+        if (!this.audioElement.paused) this.audioElement.pause();
+        if (resetPosition) this.audioElement.currentTime = 0;
+        if (!switching) this.setAudioElementVolume(this.getMusicVolume());
     }
 
     // ==================== Music Playback ====================
@@ -1986,6 +2081,7 @@ export class SoundManager {
 
         this.pendingTrackKey = requestedTrackKey;
         const requestToken = ++this.trackRequestToken;
+        this.cancelPendingPlay?.();
         this.pendingTrackPlayback?.resolve(false);
         const playback = { requestToken, resolve: null, promise: null };
         playback.promise = new Promise((resolve) => { playback.resolve = resolve; });
@@ -2047,7 +2143,6 @@ export class SoundManager {
                     if (this.pendingTrackPlayback === playback) this.pendingTrackPlayback = null;
                     if (requestToken === this.trackRequestToken) {
                         this.pendingTrackKey = null;
-                        this.playPromise = null;
                         if (this.audioElement) this.audioElement.muted = this.isMuted;
                     }
                     // A presentation restore or user volume change can replace a
@@ -2067,34 +2162,15 @@ export class SoundManager {
      */
     stopBackgroundMusic() {
         this.currentTrackId = null;
-        this.invalidatePendingMusicRequest();
-
         if (this.musicInterval) {
             clearInterval(this.musicInterval);
             this.musicInterval = null;
         }
-
-        if (this.audioElement) {
-            const { audioElement } = this;
-            const requestToken = this.trackRequestToken;
-            // A late play() completion cannot pause a replacement context's source.
-            const doPause = () => {
-                if (this.audioElement !== audioElement || requestToken !== this.trackRequestToken) return;
-                audioElement.pause();
-                audioElement.currentTime = 0;
-                this.setAudioElementVolume(this.getMusicVolume());
-            };
-
-            if (this.playPromise) {
-                this.playPromise.then(doPause).catch(doPause);
-                this.playPromise = null;
-            } else {
-                doPause();
-            }
-        }
+        this.pauseAudioElement();
     }
 
     invalidatePendingMusicRequest() {
+        this.cancelPendingPlay?.();
         this.pendingTrackKey = null;
         this.trackRequestToken += 1;
         this.pendingTrackPlayback?.resolve(false);
@@ -2114,6 +2190,7 @@ export class SoundManager {
      */
     toggleMute() {
         this.isMuted = !this.isMuted;
+        this.syncSfxBusMute();
 
         if (this.audioElement) {
             this.audioElement.muted = this.isMuted;
@@ -2140,6 +2217,7 @@ export class SoundManager {
 
     setSFXVolume(volume) {
         this.sfxVolume = clampUnitVolume(volume, 1.0);
+        this.syncSfxBusMute();
         this.volumeListeners.forEach((listener) => listener('sfx'));
     }
 
@@ -2147,6 +2225,7 @@ export class SoundManager {
         this.volumeListeners.clear();
         this.collectionUnsubscribe?.();
         this.collectionUnsubscribe = null;
+        this.musicAccess.collection = null;
         this.musicAccess.context = null;
         this.audioResourceToken += 1;
         this.pendingTrackInitialization = null;
@@ -2164,6 +2243,7 @@ export class SoundManager {
         this.oneShotBuffers.clear();
         this.launchSoundWorker?.terminate();
         this.launchSoundWorker = null;
+        this.launchSoundPcm.clear();
         this.noiseBuffers.clear();
         for (const voice of this.activeAudioVoices) voice.stop();
         this.activeAudioVoices.clear();

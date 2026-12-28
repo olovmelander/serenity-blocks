@@ -74,7 +74,14 @@ export function installFocusPause(app, { win = window, doc = document } = {}) {
     // always reach the page as a blur.
     const stopRuntimeEvents = win.electronAPI?.onRuntimeEvent?.((/** @type {any} */ event) => {
         // The main process sends { type, ...payload } (electron/main.js emitRuntimeEvent).
-        if (event?.type === 'window-focus-changed' && event.focused === false) onBlur();
+        if (event?.type !== 'window-focus-changed' || typeof event.focused !== 'boolean') return;
+        // A minimize may be the only notice of focus loss. Even when the simulation
+        // keeps running, it must let go of both devices until focus returns.
+        app.gamepadController?.setRuntimeFocused?.(event.focused);
+        if (!event.focused) {
+            app.inputController?.handleWindowBlur?.();
+            onBlur();
+        }
     });
     app.cleanupHandlers.push(() => {
         win.removeEventListener('blur', onBlur);

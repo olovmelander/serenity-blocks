@@ -116,6 +116,9 @@ describe('webgpu-compute-pipeline-async', () => {
     let errorSpy;
     beforeEach(() => {
         errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // With no frame clock, r187 calls self.scheduler.yield after an 8 ms slice.
+        // Model that branch in Node, including when a test advances fake timers.
+        vi.stubGlobal('self', { scheduler: { yield: vi.fn(async () => {}) } });
         vi.stubGlobal('window', { location: { search: '' }, localStorage: { getItem: () => null } });
     });
     afterEach(() => {
@@ -141,6 +144,28 @@ describe('webgpu-compute-pipeline-async', () => {
         expect(getAsyncComputeStats(h.renderer)).toMatchObject({ created: 1, failed: 0 });
         h.node.dispatchEvent({ type: 'dispose' });
         expect(h.pipelines.has(h.node)).toBe(false);
+    });
+
+    it('yields to the scheduler after a slow node build without dispatching pending work', async () => {
+        const h = makeHarness();
+        let now = 0;
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        try {
+            // Three checks its 8 ms compilation budget after creating the pipeline.
+            h.renderer._nodes.getForComputeAsync = async () => { now += 16; };
+            const result = compileComputeAsync(h.renderer, h.node);
+            await Promise.resolve();
+            h.renderer.compute(h.node);
+            expect(h.pass.dispatchWorkgroups).not.toHaveBeenCalled();
+            h.pending.resolve({ kind: 'ready' });
+            await expect(result).resolves.toMatchObject({ status: 'ready', created: 1 });
+            expect(globalThis.self.scheduler.yield).toHaveBeenCalledOnce();
+            h.renderer.compute(h.node);
+            expect(h.pass.dispatchWorkgroups).toHaveBeenCalledOnce();
+            expect(h.device.createComputePipeline).not.toHaveBeenCalled();
+        } finally {
+            clock.mockRestore();
+        }
     });
 
     it('drops dispatches while the pipeline is pending, and dispatches once it resolves', async () => {

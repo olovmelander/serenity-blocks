@@ -28,5 +28,6 @@ export function disposeFfaSessionTimers(game) {
  * @param {Record<string, any>} game
  */
 export function acceptsRematchVote(game) {
-    return game.gamePhase === 'finished' && game._disposed !== true;
+    // Survivor also uses 'finished' for the short pause between rounds.
+    return game.gamePhase === 'finished' && !game._roundRestartTimer && game._disposed !== true;
 }

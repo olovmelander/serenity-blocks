@@ -4,7 +4,11 @@ import {
 import { applyFullBlind } from '../../src/core/blind.js';
 import { rebuildBoardGridFromPieces } from '../../src/core/board.js';
 import { resolveCascade } from '../../src/core/cascade-resolver.js';
-import { fillBag, GameState } from '../../src/core/game.js';
+import { VERSUS_GARBAGE_OPTIONS, VERSUS_MAX_PENDING_LINES } from '../../src/core/multiplayer/versus-rules.js';
+import { queueInputDuringPhysics } from '../../src/core/multiplayer/ffa/input-defer.js';
+import {
+    applyGarbage, fillBag, GameState, spawnPiece,
+} from '../../src/core/game.js';
 import { GarbageQueue } from '../../src/core/garbage.js';
 import { createSfc32Random } from '../../src/core/rng.js';
 import { startDas } from '../../src/core/das.js';
@@ -230,6 +234,48 @@ function configureNonDefaultState(player) {
 }
 
 describe('FFA versioned resync sidecar', () => {
+    it('transfers a single move buffered by physics and consumes it exactly once', () => {
+        const player = makePlayer('A');
+        const source = makeGame([player]);
+        player.gameState.nextPieces = ['O', 'O', 'I', 'Z', 'L', 'J', 'S'];
+        queueInputDuringPhysics(player.gameState, 'move', { direction: -1 });
+        const sidecar = JSON.parse(JSON.stringify(captureFfaResyncSidecar(source, makeSyncpoint(source))));
+        const validated = validateCaptured(sidecar);
+        const target = makePlayer('A');
+        applyFfaResyncSidecar(makeGame([target]), validated, { restorePlayerInput: true });
+        expect(player.gameState.inputQueue).toEqual({ type: 'move', dir: -1 });
+        expect(target.gameState.inputQueue).toEqual([{ type: 'move', dir: -1 }]);
+        spawnPiece(target.gameState);
+        expect(target.gameState.currentPiece.x).toBe(3);
+        expect(target.gameState.inputQueue).toBeNull();
+        spawnPiece(target.gameState);
+        expect(target.gameState.currentPiece.x).toBe(4);
+        sidecar.players[0].gameState.inputQueue = { type: 'move', dir: -1 };
+        expect(() => validateCaptured(sidecar)).toThrow(/inputQueue/);
+    });
+
+    it.each([
+        ['normal', 2, false], ['clean', 2, true], ['normal', VERSUS_MAX_PENDING_LINES, true],
+    ])('restores settled %s garbage (%i rows, joined %s) from actual attacks', (variant, count, joinAttackRows) => {
+        const player = makePlayer('A');
+        const game = makeGame([player]);
+        const entries = Array.from({ length: count }, (_, lineIndex) => ({
+            type: 'line', attackId: 'r3-a1', lineIndex, holeMask: 1, color: '#3344ff', variant,
+        }));
+        applyGarbage(player.gameState, entries, { ...VERSUS_GARBAGE_OPTIONS, joinAttackRows });
+        const sidecar = JSON.parse(JSON.stringify(captureFfaResyncSidecar(game, makeSyncpoint(game))));
+        const validated = validateCaptured(sidecar);
+        const target = makePlayer('A');
+        applyFfaResyncSidecar(makeGame([target]), validated, { restorePlayerInput: true });
+        expect(target.gameState.lockedPieces).toEqual(player.gameState.lockedPieces);
+        expect(target.gameState.boardGrid.flat().filter(Boolean)).toHaveLength(count * 9);
+        expect(target.gameState.boardGrid).toEqual(player.gameState.boardGrid);
+
+        const [piece] = sidecar.players[0].gameState.lockedPieces;
+        piece.shape = Array.from({ length: VERSUS_MAX_PENDING_LINES + 1 }, () => [1]);
+        expect(() => validateCaptured(sidecar)).toThrow(/shape/);
+    });
+
     it('deeply round-trips non-default sim, wrapper, queue, and match state', () => {
         const sourcePlayer = makePlayer('A', 17);
         configureNonDefaultState(sourcePlayer);

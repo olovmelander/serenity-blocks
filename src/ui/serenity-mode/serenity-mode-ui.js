@@ -61,7 +61,7 @@ export class SerenityModeUi {
          */
         this.effectsTour = null;
         this.resting = false;
-        this.restAsleep = false;
+        this.resumeMusicAfterRest = false;
         this.restTimer = null;
         this.listeners = [];
         this.hintTimer = null;
@@ -644,7 +644,7 @@ export class SerenityModeUi {
         }
         this.mode.serenityHub?.controlsCard?.close();
         this.resting = true;
-        this.restAsleep = false;
+        this.resumeMusicAfterRest = false;
         if (guide?.isActive) this.mode._hideBreathingIndicator?.();
         this.mode.serenityHub?.hide?.();
         this.drift.hold('rest');
@@ -656,7 +656,9 @@ export class SerenityModeUi {
         this.restSleepTimer = setTimeout(() => {
             this.restSleepTimer = null;
             if (!this.resting) return;
-            this.restAsleep = true;
+            // A player who paused before or during the fade wants silence
+            // on wake. Remember only playback interrupted by this timer.
+            this.resumeMusicAfterRest = soundManager?.isMusicPlaying?.() === true;
             Promise.resolve(soundManager?.pauseAudioElement?.(false)).catch(() => {});
             if (!this.guide?.isActive) {
                 window.isThemeCovered = true;
@@ -683,11 +685,11 @@ export class SerenityModeUi {
         if (soundManager) {
             soundManager.cancelMusicVolumeFade?.();
             soundManager.setMusicVolume?.(soundManager.getMusicVolume?.() ?? soundManager.musicVolume ?? 1);
-            if (this.restAsleep && !quiet) {
+            if (this.resumeMusicAfterRest && !quiet) {
                 Promise.resolve(soundManager.resumeBackgroundMusic?.()).catch(() => {});
             }
         }
-        this.restAsleep = false;
+        this.resumeMusicAfterRest = false;
         if (!quiet) this.wakeLock.acquire();
         this.drift.release('rest');
         this.syncCover();

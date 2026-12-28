@@ -535,6 +535,65 @@ describe('audio cancellation, cache ownership and transient graphs', () => {
         expect(context.createOscillator).toHaveBeenCalledOnce();
         expect(context.createGain.mock.results.at(-1).value.gain.setValueAtTime).toHaveBeenCalledWith(0.3, 0);
     });
+
+    it('releases prerendered launch data at cleanup and ignores a retired worker', () => {
+        const workers = [];
+        vi.stubGlobal('Worker', function Worker() {
+            this.terminate = vi.fn();
+            this.postMessage = vi.fn();
+            workers.push(this);
+        });
+        const { manager } = createManager();
+        manager.prewarmLaunchSounds();
+        workers[0].onmessage({ data: { name: 'warp', rendered: {} } });
+        expect(manager.launchSoundPcm.size).toBe(1);
+        manager.cleanup();
+        expect(workers[0].terminate).toHaveBeenCalledOnce();
+        expect(manager.launchSoundPcm.size).toBe(0);
+        manager.prewarmLaunchSounds();
+        expect(workers[1].postMessage).toHaveBeenCalledTimes(2);
+        workers[0].onmessage({ data: { name: 'begin', rendered: {} } });
+        expect(manager.launchSoundPcm.size).toBe(0);
+        manager.cleanup();
+        expect(workers[1].terminate).toHaveBeenCalledOnce();
+    });
+
+    it.each(['mute', 'zero'])('silences a playing one-shot on %s and preserves gain at play', (action) => {
+        const { manager, context, sources } = createManager();
+        manager.getToneDestination = SoundManager.prototype.getToneDestination;
+        manager.startBackgroundMusic = vi.fn();
+        context.createDynamicsCompressor = () => ({
+            threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {}, disconnect() {},
+        });
+        manager.setSFXVolume(0.5);
+        manager.startOneShotBuffer({}, { volume: 0.8 });
+        const sourceGain = sources[0].connect.mock.calls[0][0];
+        const busGain = manager.sfxBusNode.gain;
+        expect(sourceGain.gain.value * busGain.value).toBeCloseTo(0.4);
+        if (action === 'mute') manager.toggleMute();
+        else manager.setSFXVolume(0);
+        expect(sourceGain.gain.value * busGain.value).toBe(0);
+        if (action === 'mute') manager.toggleMute();
+        else manager.setSFXVolume(0.5);
+        expect(sourceGain.gain.value * busGain.value).toBeCloseTo(0.4);
+        manager.cleanup();
+        expect(manager.activeAudioVoices.size).toBe(0);
+    });
+
+    it('leaves silent launch and file effects idle when the effects volume is zero', async () => {
+        const { manager, sources } = createManager();
+        manager.setSFXVolume(0);
+        vi.stubGlobal('Worker', vi.fn());
+        manager.prewarmLaunchSounds();
+        expect(Worker).not.toHaveBeenCalled();
+        manager.oneShotBuffers.set('launch:warp', {});
+        manager.playLaunchSound('warp');
+        const player = manager.playOneShotFile('clip.ogg');
+        expect(sources).toHaveLength(0);
+        expect(requests).toHaveLength(0);
+        expect(manager.resumeAudioContext).not.toHaveBeenCalled();
+        await player;
+    });
 });
 
 describe('AudioAnalyzer energy sampling', () => {

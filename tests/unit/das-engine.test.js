@@ -40,6 +40,35 @@ function runSoftDropStep(state, delta, config, blockAfter) {
     return moves;
 }
 
+describe('bounded catch-up', () => {
+    it.each([
+        { delta: 16, interval: 1e-20 },
+        { delta: Number.MAX_VALUE, interval: 5 },
+        { delta: Infinity, interval: 5 },
+    ])('returns even when subtraction cannot advance (%o)', ({ delta, interval }) => {
+        let calls = 0;
+        const action = () => {
+            calls += 1;
+            if (calls > 1024) throw new Error('Unbounded input loop');
+        };
+        const left = heldState();
+        const down = { ...createSoftDropState(), active: true };
+        advanceDas(left, delta, { ...CFG, dasDelay: 0, dasInterval: interval }, action);
+        advanceSoftDrop(down, delta, { softDropInterval: interval, instantLimit: ROWS }, action);
+        for (const state of [left, down]) {
+            expect(state.intervalAccumulator).toBeGreaterThanOrEqual(0);
+            expect(state.intervalAccumulator).toBeLessThan(interval);
+        }
+    });
+
+    it('recovers a corrupt accumulator without losing the next good frame', () => {
+        const down = { active: true, intervalAccumulator: NaN };
+        const config = { softDropInterval: 5, instantLimit: ROWS };
+        advanceSoftDrop(down, 16, config, () => {});
+        expect(advanceSoftDrop(down, 16, config, () => {})).toBe(3);
+    });
+});
+
 describe('advanceDas golden tables (§5.4)', () => {
     it('16ms frames, delay 120 / interval 40: first repeat on frame 8, then every ~40ms', () => {
         const s = heldState();

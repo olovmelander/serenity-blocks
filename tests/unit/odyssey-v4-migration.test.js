@@ -12,7 +12,7 @@ import { LevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
 import { ThemeCollectionService } from '../../src/core/progression/theme-collection-service.js';
 import { THEME_REGISTRY, resolveThemeId } from '../../src/themes/theme-registry.js';
 import {
-    ODYSSEY_PROGRESS_STORAGE_KEY, THEME_COLLECTION_STORAGE_KEY, createThemeCollectionData,
+    ODYSSEY_PROGRESS_STORAGE_KEY, THEME_COLLECTION_STORAGE_KEY, createThemeCollectionData, getValidCompletedLevels,
 } from '../../src/core/progression/theme-collection-model.js';
 
 let storage;
@@ -41,6 +41,33 @@ function collection() {
 }
 
 describe('Odyssey v4 challenge identity migration', () => {
+    it.each([1, 2, 3, 4, 5])('prefers a valid literal key before remapping v%i completions', (version) => {
+        for (const alias of [null, { stars: 1 }, { stars: '3' }]) {
+            const completedLevels = {
+                1: { stars: 3, bestScore: 900 },
+                '01': alias,
+                2: null,
+                '02': { stars: 0, bestScore: 800 },
+            };
+            storage.setItem(ODYSSEY_PROGRESS_STORAGE_KEY, JSON.stringify({ version, completedLevels }));
+            const state = new OdysseyStateManager();
+            expect(state.getLevelCompletion(1)).toMatchObject({ stars: 3, bestScore: 900 });
+            expect(state.getLevelCompletion(2)).toMatchObject({ stars: 0, bestScore: 800 });
+            expect(state.completedLevels.size).toBe(2);
+        }
+    });
+
+    it('derives permanent awards from the same completions as the campaign', () => {
+        const first = completed('cinder-drift');
+        const alias = completed('crystal-cave', 1);
+        const levels = [{ id: 1 }];
+        const valid = (completedLevels) => getValidCompletedLevels({ completedLevels }, levels);
+        expect(valid([null, first]).size).toBe(0);
+        expect(valid({ 1: first, '01': alias }).get(1)).toEqual(first);
+        expect(valid(new Map([['01', alias], [1, first]])).get(1)).toEqual(first);
+        expect(valid({ 1: null, '01': alias }).get(1)).toEqual(alias);
+    });
+
     it('maps every surviving authored identity once and leaves both new orbs incomplete', () => {
         const prior = {
             version: 3,
@@ -155,6 +182,35 @@ describe('Odyssey v4 challenge identity migration', () => {
         state.completeLevel(1, { stars: 1 });
         expect(storage.getItem(state.unreadableSaveKey)).toBe('{"version":5,"completedLevels":{');
         expect(JSON.parse(storage.getItem(ODYSSEY_PROGRESS_STORAGE_KEY)).completedLevels['1']).toBeTruthy();
+    });
+
+    it.each([4, 9, 16, 25, 32, 44, 53, 59])('keeps the earlier orb when duel %i clears first', (duel) => {
+        storage.setItem(ODYSSEY_PROGRESS_STORAGE_KEY, JSON.stringify({
+            version: 4,
+            currentLevel: duel,
+            unlockedLevels: Array.from({ length: duel }, (_, i) => i + 1),
+            completedLevels: Object.fromEntries(Array.from({ length: duel - 1 }, (_, i) => [i + 1, { stars: 2 }])),
+        }));
+        const state = new OdysseyStateManager();
+        expect(state.currentLevel).toBe(duel);
+        const last = Math.max(...state.unlockedLevels);
+        expect(last).toBeGreaterThan(duel);
+        state.completeLevel(last, { stars: 2 });
+        expect(state.currentLevel).toBe(duel);
+        const restarted = new OdysseyStateManager();
+        expect(state.currentLevel).toBe(restarted.currentLevel);
+        expect(state.currentChapter).toBe(restarted.currentChapter);
+        expect(restarted.isLevelCompleted(last)).toBe(true);
+    });
+
+    it('always opens the first orb when a sparse save only names later levels', () => {
+        storage.setItem(ODYSSEY_PROGRESS_STORAGE_KEY, JSON.stringify({
+            version: ODYSSEY_SAVE_VERSION, unlockedLevels: [12, 13],
+        }));
+        const state = new OdysseyStateManager();
+        expect(state.isLevelUnlocked(1)).toBe(true);
+        expect(state.isLevelUnlocked(12)).toBe(true);
+        expect(state.currentLevel).toBe(1);
     });
 
     it('closes an unlock gap a v5 save carries', () => {

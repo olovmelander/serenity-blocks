@@ -22,6 +22,14 @@ function createMode(id) {
     return mode;
 }
 
+function registerLazyMode(manager) {
+    const pending = deferred();
+    const slow = createMode('slow');
+    function SlowMode() { return slow; }
+    manager.registerModeFactory('slow', 'Slow', () => pending.promise);
+    return { slow, load: () => pending.resolve(SlowMode) };
+}
+
 async function pendingActivation() {
     const manager = new GameModeManager({});
     const mode = createMode('cached');
@@ -46,6 +54,89 @@ describe('GameModeManager activation operation ownership for cached modes', () =
     });
 
     afterEach(() => { vi.restoreAllMocks(); });
+
+    it('keeps the selected game when an earlier mode finishes importing later', async () => {
+        const manager = new GameModeManager({});
+        const { slow, load } = registerLazyMode(manager);
+        const next = createMode('next');
+        manager.registerMode(next);
+        const activated = vi.fn();
+        manager.on('modeActivated', activated);
+
+        const old = manager.activateMode('slow');
+        await manager.activateMode('next');
+        load();
+        await expect(old).resolves.toBeUndefined();
+
+        expect(manager.getCurrentMode()).toBe(next);
+        expect(slow.onActivate).not.toHaveBeenCalled();
+        expect(next.onDeactivate).not.toHaveBeenCalled();
+        expect(activated).toHaveBeenCalledExactlyOnceWith({ modeId: 'next', mode: next });
+        await manager.activateMode('slow');
+        expect(slow.onActivate).toHaveBeenCalledOnce();
+    });
+
+    it('can retire a card selection before the loading surface has finished preparing', async () => {
+        const manager = new GameModeManager({});
+        const next = createMode('next');
+        const slow = createMode('slow');
+        manager.registerMode(next);
+        manager.registerMode(slow);
+        const card = manager.beginSelection();
+        expect(card.isCurrent()).toBe(true);
+        await manager.activateMode('next');
+        expect(card.isCurrent()).toBe(false);
+        await expect(manager.activateMode('slow', card)).resolves.toBeUndefined();
+        expect(slow.onActivate).not.toHaveBeenCalled();
+        expect(next.onDeactivate).not.toHaveBeenCalled();
+
+        const retry = manager.beginSelection();
+        await manager.activateMode('slow', retry);
+        expect(manager.getCurrentMode()).toBe(slow);
+        expect(retry.isCurrent()).toBe(true);
+        await manager.deactivateCurrentMode();
+        expect(retry.isCurrent()).toBe(false);
+    });
+
+    it.each(['cleanup', 'deactivateCurrentMode'])('does not open a pending lazy mode after %s', async (exit) => {
+        const manager = new GameModeManager({});
+        const { slow, load } = registerLazyMode(manager);
+        const old = manager.activateMode('slow');
+        await manager[exit]();
+        load();
+        await old;
+
+        expect(manager.getCurrentMode()).toBeNull();
+        expect(slow.onActivate).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('retires the original mode once and opens only the last choice (early exit %s)', async (
+        earlyExit,
+    ) => {
+        const manager = new GameModeManager({});
+        const previous = createMode('previous');
+        const skipped = createMode('skipped');
+        const next = createMode('next');
+        [previous, skipped, next].forEach((mode) => manager.registerMode(mode));
+        const pending = deferred();
+        previous.onDeactivate.mockImplementation(async () => {
+            if (earlyExit) previous.isActive = false;
+            await pending.promise;
+            previous.isActive = false;
+        });
+        await manager.activateMode('previous');
+        const first = manager.activateMode('skipped');
+        await vi.waitFor(() => expect(previous.onDeactivate).toHaveBeenCalledOnce());
+        const second = manager.activateMode('next');
+        await Promise.resolve();
+        pending.resolve();
+        await Promise.all([first, second]);
+
+        expect(manager.getCurrentMode()).toBe(next);
+        expect(previous.onDeactivate).toHaveBeenCalledOnce();
+        expect(skipped.onActivate).not.toHaveBeenCalled();
+        expect(next.onActivate).toHaveBeenCalledOnce();
+    });
 
     it('does not announce an old activation again after the same instance is reactivated', async () => {
         const { manager, mode, pending, oldActivation, activated } = await pendingActivation();

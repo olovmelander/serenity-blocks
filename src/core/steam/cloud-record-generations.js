@@ -1,3 +1,5 @@
+import { decodeBytes, encodeBytes } from './byte-base64.js';
+
 // Recovery slots are disjoint across devices. A legacy client cannot replace them by
 // uploading its old shared snapshot. Read back the new slot before the old one is reused.
 const PREFIX = 'records_v1_';
@@ -9,15 +11,14 @@ async function encodePayload(text) {
     if (text.length < 4096 || typeof CompressionStream === 'undefined') return { payload: text };
     const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    const payload = btoa(binary);
+    const payload = encodeBytes(bytes);
     return payload.length < text.length ? { encoding: 'gzip', payload } : { payload: text };
 }
+
 async function decodePayload(envelope) {
     if (!envelope.encoding) return envelope.payload;
     if (envelope.encoding !== 'gzip') throw new Error('Unknown Cloud encoding');
-    const bytes = Uint8Array.from(atob(envelope.payload), (c) => c.charCodeAt(0));
+    const bytes = decodeBytes(envelope.payload);
     const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
     const chunks = [];
     let size = 0;

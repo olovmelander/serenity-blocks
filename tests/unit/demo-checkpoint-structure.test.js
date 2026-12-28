@@ -2,7 +2,9 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { DemoPlayer } from '../../src/core/demo/DemoPlayer.js';
-import { GameState, fillBag, spawnPiece } from '../../src/core/game.js';
+import {
+    GameState, fillBag, getGhostLandingY, hardDrop, spawnPiece,
+} from '../../src/core/game.js';
 import {
     captureGameStateSnapshot,
     isRestorableDemoCheckpointSnapshot,
@@ -55,6 +57,15 @@ const damaged = (mutate) => {
 
 const malformed = [
     ['current piece shape has a null row', (s) => { s.currentPiece.shape = [null]; }],
+    ['current piece has empty rows', (s) => { s.currentPiece.shape = [[]]; }],
+    ['current piece has no blocks', (s) => { s.currentPiece.shape = [[0, 0], [0, 0]]; }],
+    ['current piece has a nonnumeric cell', (s) => { s.currentPiece.shape[0][0] = {}; }],
+    ['current piece is ragged', (s) => { s.currentPiece.shape = [[0, 1], [1]]; }],
+    ['current piece cannot advance', (s) => { s.currentPiece.y = -1e21; }],
+    ['current piece starts far outside the board', (s) => { s.currentPiece.y = -1e9; }],
+    ['current piece is between columns', (s) => { s.currentPiece.x = 2.5; }],
+    ['next piece has no shape', (s) => { s.nextPieces[0] = '?'; }],
+    ['next piece names an inherited property', (s) => { s.nextPieces[0] = 'constructor'; }],
     ['current piece is a boolean', (s) => { s.currentPiece = true; }],
     ['locked pieces are a record', (s) => { s.lockedPieces = { 0: s.currentPiece }; }],
     ['locked pieces contain null', (s) => { s.lockedPieces = [null]; }],
@@ -121,7 +132,43 @@ describe('damaged replay checkpoints', () => {
     });
 });
 
+describe('landing search with damaged state outside the replay loader', () => {
+    it.each([
+        ['no occupied cells', [[0, 0]], 2],
+        ['out-of-range row', [[1]], -1e9],
+        ['non-advancing row', [[1]], -1e21],
+    ])('stops without scoring for %s', (_name, shape, y) => {
+        const state = new GameState();
+        let reads = 0;
+        state.currentPiece = {
+            x: 4,
+            y,
+            get shape() {
+                // A regression must fail the test before it hangs the runner.
+                if (++reads > 4096) throw new Error('Unbounded landing search');
+                return shape;
+            },
+        };
+        expect(Number.isFinite(getGhostLandingY(state))).toBe(true);
+        expect(hardDrop(state)).toBe(false);
+        expect(state.currentPiece.y).toBe(y);
+        expect(state.score).toBe(0);
+    });
+});
+
 describe('restorable replay checkpoints are kept', () => {
+    it('accepts a padded I piece lifted to the Infinity roof', () => {
+        const { state } = checkpoint({ infinity: true });
+        state.currentPiece = {
+            type: 'I',
+            shapeKey: 'I',
+            shape: [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0]],
+            x: 4,
+            y: -1,
+        };
+        expect(isRestorableDemoCheckpointSnapshot(state)).toBe(true);
+    });
+
     it('restores a complete checkpoint', async () => {
         const player = seekingPlayer(recording({ checkpoints: [checkpoint()] }));
         await player.seek(500);

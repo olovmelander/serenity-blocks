@@ -1,6 +1,9 @@
 // @ts-check
 
+import { retirePieceOwner } from '../active-piece.js';
 import {
+    advanceVariableHitStop,
+    FRAME_GRAVITY,
     hardDrop as coreHardDrop,
     MAX_SIMULATION_DELTA_MS,
     move as coreMove,
@@ -146,7 +149,7 @@ export function configureLocalMultiplayerSimulationClock(mode) {
     const players = mode.multiplayerState?.players || [];
     players.forEach((gameState) => {
         gameState.simulationClock = loopState.simulationClock;
-        gameState.useFixedCascade = Boolean(includesBot && loopState.fixedTickEnabled);
+        gameState.useFixedCascade = loopState.fixedTickEnabled;
         if (!loopState.fixedTickEnabled) return;
         updateInputHandlingConfig(gameState.playerInput, settings);
         gameState.hitStopEnabled = !prefersReducedMotion(settings);
@@ -413,7 +416,12 @@ function startFixedLoop(mode) {
                         if (!ownsRound()) return;
                         // The hot potato's hand-off clock runs on the match's fixed ticks.
                         multiplayerState.updateHotPotato?.(ownership.players[0]?.simTickMs || FIXED_TICK_MS);
-                        if (pendingTopOuts.size === 0) return;
+                        if (pendingTopOuts.size === 0) {
+                            // Judge all seats together, before another catch-up tick can change the lead.
+                            mode._checkMatchEndMidRound?.();
+                            return;
+                        }
+                        // The top-out batch judges the same goals after crediting every death.
                         const playerIndices = Array.from(pendingTopOuts).sort(
                             (left, right) => left - right,
                         );
@@ -504,6 +512,9 @@ function startFixedLoop(mode) {
 /** @param {LocalMultiplayerModeLike} mode */
 function startLegacyLoop(mode) {
     const generation = mode._gameLoopGeneration;
+    // Bot reaction deadlines use the same elapsed play as their input
+    // scheduler. Resume rebases lastTime, excluding even a backgrounded tab.
+    let botTime = mode.multiplayerState.lastTime;
     let frameCount = 0;
     const loop = (currentTime) => {
         if (generation !== mode._gameLoopGeneration) return;
@@ -526,8 +537,10 @@ function startLegacyLoop(mode) {
         mode.multiplayerState.updateHotPotato?.(steppedDelta);
         const globalWindow = /** @type {any} */ (window);
         globalWindow.inputController?.updateDAS(steppedDelta);
-        globalWindow.gamepadController?.advanceGameplayInput(currentTime);
-        mode.botManager?.update(delta, currentTime);
+        globalWindow.gamepadController?.advanceGameplayInput(currentTime, steppedDelta);
+        const botDelta = Math.max(0, delta);
+        botTime += botDelta;
+        mode.botManager?.update(botDelta, botTime);
         frameCount += 1;
 
         for (let playerIndex = 0; playerIndex < mode.multiplayerState.numPlayers; playerIndex += 1) {
@@ -541,9 +554,10 @@ function startLegacyLoop(mode) {
             if (mode.matchConfig?.isInfinityLMS && !playerState.isProcessingPhysics) {
                 mode._maybeExpandPlayerGrid(playerState, mode.boardScenes[playerIndex]);
             }
+            let gravityDelta = steppedDelta;
             if (playerState.hitStopRemaining > 0) {
-                playerState.hitStopRemaining = Math.max(0, playerState.hitStopRemaining - delta);
-                continue;
+                gravityDelta = advanceVariableHitStop(playerState, delta);
+                if (!gravityDelta) continue;
             }
             if (!playerState.isProcessingPhysics && playerState.currentPiece) {
                 const playerNum = playerIndex + 1;
@@ -551,9 +565,10 @@ function startLegacyLoop(mode) {
                     || mode._getPhysicsCallbacks(playerNum);
                 processAutoDrop(
                     playerState,
-                    steppedDelta,
+                    gravityDelta,
                     () => mode.deps.soundManager.sfxPlayer.playDrop(),
                     callbacks,
+                    delta <= MAX_SIMULATION_DELTA_MS ? FRAME_GRAVITY : undefined,
                 );
             }
             if (
@@ -566,6 +581,7 @@ function startLegacyLoop(mode) {
                 mode._handleGameOver(playerIndex);
             }
         }
+        mode._checkMatchEndMidRound?.();
         mode._updateMultiplayerStats(frameCount);
         mode._syncBoardScenes();
         if (generation === mode._gameLoopGeneration) {
@@ -614,8 +630,8 @@ export function startLocalMultiplayerModeLoop(mode) {
 }
 
 /** Clear canonical holds without releasing fixed timer ownership. */
-export function clearLocalMultiplayerFixedInput(mode) {
-    ensureLoopState(mode).fixedLoop?.inputBinding?.clear?.();
+export function clearLocalMultiplayerFixedInput(mode, slot = null) {
+    ensureLoopState(mode).fixedLoop?.inputBinding?.clear?.(slot);
 }
 
 /** Capture an exact round token for delayed UI/game-over continuations. */
@@ -665,7 +681,7 @@ export function captureLocalMultiplayerClock(mode) {
         });
     }
 
-    const now = Date.now();
+    const now = mode._pausedAt ?? mode._wallNow?.() ?? Date.now();
     const matchStart = Number.isFinite(mode.matchStartTime) ? mode.matchStartTime : now;
     const roundStart = Number.isFinite(mode.roundStartTime) ? mode.roundStartTime : matchStart;
     return Object.freeze({
@@ -678,11 +694,24 @@ export function captureLocalMultiplayerClock(mode) {
     });
 }
 
+function retirePendingLock(player) {
+    if (player.isProcessingPhysics) player.retireLock();
+}
+
+/** Hold the scores and clock at the deciding step, before the victory animation. */
+export function holdLocalMultiplayerResult(mode) {
+    mode._matchEnding = true;
+    mode.multiplayerState.isPaused = true;
+    mode.lastMatchResultClock = captureLocalMultiplayerClock(mode);
+    mode.multiplayerState.players.forEach(retirePendingLock);
+}
+
 /**
  * Retire a round synchronously and capture all physics promises before reset.
  * @param {LocalMultiplayerModeLike} mode
+ * @param {{endMatch?: boolean}} [options]
  */
-export function retireLocalMultiplayerRound(mode) {
+export function retireLocalMultiplayerRound(mode, { endMatch = false } = {}) {
     const { multiplayerState } = mode;
     const clock = captureLocalMultiplayerClock(mode);
     const players = multiplayerState?.players?.slice() || [];
@@ -691,8 +720,10 @@ export function retireLocalMultiplayerRound(mode) {
         .filter(Boolean);
     stopLocalMultiplayerModeLoop(mode);
     if (multiplayerState) multiplayerState.isPaused = true;
-    players.forEach((player) => { player.isStopped = true; });
-    players.forEach(retireFixedCascade);
+    players.forEach(retirePieceOwner);
+    // Round totals include the last clear. On exit, stop both resolvers before
+    // any delayed effects can reach the next match, retaining the drain above.
+    players.forEach(endMatch ? retirePendingLock : retireFixedCascade);
     return Object.freeze({
         clock,
         generation: ensureLoopState(mode).transitionGeneration,

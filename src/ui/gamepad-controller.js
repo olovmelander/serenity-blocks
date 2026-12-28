@@ -13,6 +13,7 @@
  */
 
 import { performanceMonitor } from '../utils/performance-monitor.js';
+import { readGamepads } from './gamepad-access.js';
 import { FOCUSABLE_SELECTOR, SpatialNavigation } from './spatial-navigation.js';
 import { getInputMode, hasGamepadActivity, markInputMode } from './keystone/input-mode.js';
 import {
@@ -20,6 +21,7 @@ import {
 } from './sheet-input.js';
 import { getTopLayerElement, goBackFromTopLayer } from './components/mp-sheet.js';
 import { COLS, ROWS } from '../core/constants.js';
+import { beginHold, holdDelta } from './hold-timing.js';
 import { advanceDas, advanceSoftDrop } from '../core/das.js';
 import { clearPlayerInput, enqueueInputEdge } from '../core/player-input-state.js';
 import { createOdysseyShowcasePadControls } from './odyssey/odyssey-showcase-input.js';
@@ -314,10 +316,14 @@ export class GamepadController {
         this.onResumeCallback = null;
         this.handleGamepadConnected = (event) => this.onGamepadConnected(event);
         this.handleGamepadDisconnected = (event) => this.onGamepadDisconnected(event);
+        // A hidden window can stop animation frames before the first unfocused
+        // poll. Stop repeats now and latch the pads on the first foreground poll.
+        this.handleWindowBlur = () => {
+            this.windowUnfocused = true;
+            this.clearAllDasTimers({ dropPhysicalLatches: true });
+        };
         this.handleVisibilityChange = () => {
-            if (document.hidden) {
-                this.clearAllDasTimers();
-            }
+            if (document.hidden) this.handleWindowBlur();
         };
         this.isInitialized = false;
         // Gate menu toggles until Start is released after a press
@@ -331,13 +337,15 @@ export class GamepadController {
      * Sets up connection event listeners
      */
     initialize() {
-        if (!navigator.getGamepads) {
-            console.warn('[Gamepad] Gamepad API not supported in this browser');
+        const pads = readGamepads();
+        if (!pads) {
+            if (this.isInitialized) this.checkConnectedGamepads([]);
+            console.warn('[Gamepad] Controller input unavailable in this document');
             return false;
         }
 
         if (this.isInitialized) {
-            this.checkConnectedGamepads();
+            this.checkConnectedGamepads(pads);
             return true;
         }
 
@@ -346,10 +354,11 @@ export class GamepadController {
         window.addEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
 
         // Clear DAS timers when tab loses focus (gamepad polling stops but timers persist)
+        window.addEventListener('blur', this.handleWindowBlur);
         document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
         // Check for already connected gamepads
-        this.checkConnectedGamepads();
+        this.checkConnectedGamepads(pads);
 
         this.isInitialized = true;
         console.log('[Gamepad] Gamepad support initialized');
@@ -359,24 +368,19 @@ export class GamepadController {
     /**
      * Check for already connected gamepads on initialization
      */
-    checkConnectedGamepads() {
-        const gamepads = navigator.getGamepads();
-        const activeSlots = new Set();
-
-        for (let i = 0; i < gamepads.length; i++) {
-            const gamepad = gamepads[i];
-            if (!gamepad) continue;
-
-            const slot = this.assignGamepadToSlot(gamepad);
-            if (slot !== -1) {
-                activeSlots.add(slot);
-            }
-        }
-
+    checkConnectedGamepads(gamepads = readGamepads() ?? []) {
+        // Remove stale devices first. A replacement can reuse the same browser
+        // index or arrive at a new index when all four seats are occupied.
         for (let slot = 0; slot < this.gamepads.length; slot++) {
-            if (!activeSlots.has(slot) && this.connected[slot]) {
+            const previous = this.gamepads[slot];
+            if (!previous) continue;
+            const current = gamepads[previous.index];
+            if (!current || current.connected === false || current.id !== previous.id) {
                 this.handleSlotDisconnect(slot);
             }
+        }
+        for (const gamepad of gamepads) {
+            if (gamepad && gamepad.connected !== false) this.assignGamepadToSlot(gamepad);
         }
     }
 
@@ -408,6 +412,8 @@ export class GamepadController {
 
         if (!wasConnected) {
             this.clearDasTimers(slot);
+            // The button used to wake the controller belongs to the connection.
+            this.latchAllHeld(gamepad, slot);
             console.log(`[Gamepad] Controller ${slot + 1} connected:`, gamepad.id);
             window.dispatchEvent(new CustomEvent('gamepadStatusChanged', {
                 detail: {
@@ -446,7 +452,9 @@ export class GamepadController {
         this.odysseySheetElements[slot] = null;
         this.odysseyHeldInputs[slot] = null;
         this.menuOwners[slot] = null;
+        this.waitingForStartRelease[slot] = false;
         if (slot === 0) {
+            this.chatStickHeld = false;
             this.odysseyShowcaseControls?.reset();
             this.odysseyMapControls?.reset();
             this.odysseyCharmControls?.reset();
@@ -483,7 +491,13 @@ export class GamepadController {
      */
     onGamepadConnected(event) {
         const { gamepad } = event;
-        this.assignGamepadToSlot(gamepad);
+        const pads = readGamepads();
+        if (!pads) {
+            this.checkConnectedGamepads([]);
+            return;
+        }
+        if (pads[gamepad.index]) this.checkConnectedGamepads(pads);
+        else this.assignGamepadToSlot(gamepad);
     }
 
     /**
@@ -492,8 +506,9 @@ export class GamepadController {
     onGamepadDisconnected(event) {
         const { gamepad } = event;
 
-        // Find which slot this gamepad was in
-        const slot = this.gamepads.findIndex((existing) => existing && existing.index === gamepad.index);
+        // A delayed disconnect may refer to a previous occupant of the index.
+        const slot = this.gamepads.findIndex((existing) => existing
+            && existing.index === gamepad.index && existing.id === gamepad.id);
         if (slot !== -1) {
             this.handleSlotDisconnect(slot);
         }
@@ -758,6 +773,12 @@ export class GamepadController {
         }
     }
 
+    /** Electron reports minimize and focus even when the page misses them. */
+    setRuntimeFocused(focused) {
+        this.runtimeUnfocused = !focused;
+        if (!focused) this.handleWindowBlur();
+    }
+
     /**
      * Poll connected gamepads and process input
      */
@@ -765,22 +786,20 @@ export class GamepadController {
         if (!this.enabled) return;
         this.pollCount += 1;
 
-        const gamepads = navigator.getGamepads();
+        const gamepads = readGamepads();
+        if (!gamepads) {
+            this.checkConnectedGamepads([]);
+            return;
+        }
 
         // Chromium keeps reporting pads while the window is in the background: presses
         // made in another app moved pieces and closed the pause sheet. While unfocused
         // nothing acts and held input lets go; back in focus, what is still held waits
         // for its release.
-        const focused = typeof document === 'undefined' || typeof document.hasFocus !== 'function'
-            || document.hasFocus();
-        if (!focused) {
-            if (!this.windowUnfocused) {
-                this.windowUnfocused = true;
-                for (let slot = 0; slot < this.gamepads.length; slot++) {
-                    this.clearFixedTickInput({ dropPhysicalLatches: true, slot });
-                    this.clearDasTimers(slot);
-                }
-            }
+        const background = this.runtimeUnfocused || (typeof document !== 'undefined'
+            && (document.hidden || document.hasFocus?.() === false));
+        if (background) {
+            if (!this.windowUnfocused) this.handleWindowBlur();
             return;
         }
         if (this.windowUnfocused) {
@@ -797,7 +816,11 @@ export class GamepadController {
 
             // Get fresh gamepad state
             const freshGamepad = gamepads[gamepad.index];
-            if (!freshGamepad) continue;
+            if (!freshGamepad || freshGamepad.connected === false || freshGamepad.id !== gamepad.id) {
+                // A missing event must still stop both repeat clocks.
+                this.checkConnectedGamepads(gamepads);
+                continue;
+            }
             if (getInputMode() !== 'gamepad' && hasGamepadActivity(freshGamepad, this.deadzone)) {
                 markInputMode('gamepad');
             }
@@ -843,7 +866,7 @@ export class GamepadController {
                 // not also close that menu, nor hard-drop when it closes over a run; A
                 // that confirms must not also rotate.
                 this.latchMenuButtons(freshGamepad, slot);
-                this.odysseyHeldInputs[slot] = this.getGameplayPressedState(freshGamepad, slot);
+                this.suspendGameplayInput(freshGamepad, slot);
                 continue;
             }
 
@@ -878,22 +901,20 @@ export class GamepadController {
                     }
                     this.chatStickHeld = pressed;
                     if (document.activeElement === chat) {
+                        this.suspendGameplayInput(freshGamepad, slot);
                         if (freshGamepad.buttons[BUTTON_MAP.B]?.pressed) chat.blur();
-                        this.clearDasTimers(slot);
                         continue;
                     }
                 }
             }
-            // Check for game over modal - any button press restarts (only for player 1)
-            if (slot === 0) {
-                const gameOverModal = document.getElementById('game-over-modal');
-                if (gameOverModal && gameOverModal.classList.contains('visible')) {
-                    this.clearDasTimers(slot);
-                    this.processGameOverInput(freshGamepad, slot);
-                    continue; // Don't process other input while game over modal is visible
-                }
-                this.previousStates[slot].gameOverArmed = false;
+            // Results can arrive underneath Settings. Only the top sheet takes
+            // input, and only the first pad may choose on the results screen.
+            if (!menuSheet && document.getElementById('game-over-modal')?.classList.contains('visible')) {
+                this.suspendGameplayInput(freshGamepad, slot);
+                if (slot === 0) this.processGameOverInput(freshGamepad, slot);
+                continue;
             }
+            this.previousStates[slot].gameOverArmed = false;
 
             // Process game mode selection, menu navigation, or game input. A sheet open
             // over the main menu (Settings, Records, Replays) owns the pad: without this
@@ -907,6 +928,23 @@ export class GamepadController {
                 // Always check for Start button to open settings, even without gameActions
                 this.processGamepadInput(freshGamepad, slot);
             }
+        }
+    }
+
+    /**
+     * While another surface has the pad, stop both repeat clocks and keep
+     * the physical state current. A release here never reaches gameplay.
+     */
+    suspendGameplayInput(gamepad, slot) {
+        this.clearDasTimers(slot);
+        if (this.fixedTickTouchedStates[slot].size || this.fixedTickHeldActions[slot].size) {
+            this.clearFixedTickInput({ slot, dropPhysicalLatches: true });
+        }
+        const held = this.getGameplayPressedState(gamepad, slot);
+        this.odysseyHeldInputs[slot] = held;
+        // Menu Start has its own edge detection. Only copy gameplay actions.
+        for (const action of GAMEPLAY_BINDING_ACTIONS) {
+            this.previousStates[slot][action] = held[action];
         }
     }
 
@@ -1023,14 +1061,19 @@ export class GamepadController {
      * Stillfall, whose View is its puzzle atlas: stillfall-pad-list.js takes it first). A button
      * the player bound to a game control plays that control instead.
      */
-    processHubButton(gamepad, slot) {
-        const previous = this.previousStates[slot];
+    isGameplayHubPressed(gamepad, slot) {
         let button = this.getHubButton();
         // A Hub binding that plays the game here (Y rotates outside Serenity) leaves View the Hub's.
         if (this.isGameplayButton(slot, button)) button = BUTTON_MAP.SELECT;
-        const pressed = !this.isGameplayButton(slot, button) && Boolean(gamepad.buttons[button]?.pressed);
-        if (pressed && !previous.serenityToggleHub && this.toggleSerenityHub()) this.latchHubButtons(gamepad, slot);
+        return !this.isGameplayButton(slot, button) && Boolean(gamepad.buttons[button]?.pressed);
+    }
+
+    processHubButton(gamepad, slot) {
+        const previous = this.previousStates[slot];
+        const pressed = this.isGameplayHubPressed(gamepad, slot);
+        const toggled = pressed && !previous.serenityToggleHub && this.toggleSerenityHub();
         previous.serenityToggleHub = pressed;
+        return toggled;
     }
 
     /**
@@ -1153,14 +1196,12 @@ export class GamepadController {
 
     /** A completed orb owns the pad; its finishing press cannot also choose a destination. */
     processOdysseySheetInput(gamepad, slot, open) {
-        this.odysseyHeldInputs[slot] = this.getGameplayPressedState(gamepad, slot);
+        this.suspendGameplayInput(gamepad, slot);
         // The transparent portal/Ready cue still owns input until the next board
         // is ready. Its inert controls cannot receive focus or activate, but Start
         // must not open Settings behind it and held buttons must remain latched.
         if (open.element.inert) {
             this.odysseySheetElements[slot] = null;
-            this.clearFixedTickInput({ slot });
-            this.clearDasTimers(slot);
             return;
         }
         if (slot === 0 && !open.element.contains(document.activeElement)) {
@@ -1168,8 +1209,6 @@ export class GamepadController {
         }
         if (this.odysseySheetElements[slot] !== open.element) {
             this.odysseySheetElements[slot] = open.element;
-            this.clearFixedTickInput({ slot });
-            this.clearDasTimers(slot);
             this.latchMenuButtons(gamepad, slot);
             return;
         }
@@ -1212,7 +1251,7 @@ export class GamepadController {
      * latchAllHeld for every connected pad.
      * @param {ArrayLike<Gamepad|null>|null} [pads] this poll's navigator.getGamepads(), else read fresh
      */
-    latchHeldOnConnectedPads(pads = typeof navigator !== 'undefined' ? navigator.getGamepads?.() : null) {
+    latchHeldOnConnectedPads(pads = readGamepads()) {
         if (!pads) return;
         for (let slot = 0; slot < this.gamepads.length; slot++) {
             const fresh = this.connected[slot] && this.gamepads[slot] ? pads[this.gamepads[slot].index] : null;
@@ -1227,10 +1266,22 @@ export class GamepadController {
      */
     latchAllHeld(gamepad, slot) {
         this.latchMenuButtons(gamepad, slot);
-        this.odysseyHeldInputs[slot] = this.getGameplayPressedState(gamepad, slot);
+        this.latchHubButtons(gamepad, slot);
+        this.suspendGameplayInput(gamepad, slot);
         const previous = this.previousStates[slot];
         const down = (index) => Boolean(gamepad.buttons[index]?.pressed);
         Object.assign(previous, {
+            infoButton: down(BUTTON_MAP.R_STICK),
+            // Serenity uses the same physical buttons under different names
+            // while resting, in a session, and on its controls card.
+            serenitySessionPrimary: previous.serenityConfirmSelection,
+            serenitySessionBack: previous.serenityCloseHub,
+            serenityWorldLeft: previous.serenityNavigateLeft,
+            serenityWorldRight: previous.serenityNavigateRight,
+            serenityCardClose: previous.serenityCloseHub || previous.serenityConfirmSelection,
+            serenityRestWake: Array.from(gamepad.buttons).some((button) => button?.pressed),
+            inviteAccept: down(BUTTON_MAP.A),
+            inviteDecline: down(BUTTON_MAP.B),
             gameOverButton: [BUTTON_MAP.A, BUTTON_MAP.B, BUTTON_MAP.X, BUTTON_MAP.Y, BUTTON_MAP.START].some(down),
             gameOverBack: down(BUTTON_MAP.B),
             gameModeSelect: down(BUTTON_MAP.A),
@@ -1241,6 +1292,16 @@ export class GamepadController {
             gameModeLeft: previous.menuLeft,
             gameModeRight: previous.menuRight,
         });
+        if (!this.serenityModeCallbacks?.isHubOpen?.()) {
+            if (this.menuNavigationEnabled || this.gameModeSelectionEnabled) {
+                previous.serenityToggleHub = down(this.getMenuHubButton());
+            } else if (this.serenityShortcutsLive()) {
+                previous.menuStart = previous.serenityHubStart;
+            } else {
+                previous.serenityToggleHub = this.isGameplayHubPressed(gamepad, slot);
+            }
+        }
+        if (slot === 0) this.chatStickHeld = down(BUTTON_MAP.L_STICK);
         if (down(BUTTON_MAP.START)) this.waitingForStartRelease[slot] = true;
     }
 
@@ -1277,7 +1338,7 @@ export class GamepadController {
      */
     processMenuOwnedInput(gamepad, slot, menuSheet) {
         // Kept current while the menu is up; gameplay holds these until they are released.
-        this.odysseyHeldInputs[slot] = this.getGameplayPressedState(gamepad, slot);
+        this.suspendGameplayInput(gamepad, slot);
         const owner = menuSheet?.element || 'menu';
         if (this.menuOwners[slot] !== owner) {
             // The first poll of a new menu only latches what is already held.
@@ -1305,9 +1366,13 @@ export class GamepadController {
         if (!waiting) this.odysseyHeldInputs[slot] = null;
     }
 
-    advanceGameplayInput(timestamp = performance.now()) {
+    advanceGameplayInput(timestamp = performance.now(), frameDelta = undefined) {
         if (this.lastGameplayTime === timestamp) return;
-        const delta = Math.max(0, Math.min(100, timestamp - (this.lastGameplayTime ?? timestamp)));
+        // The loop already chose the keyboard's step. Reconstructing it from wall time
+        // made the pad advance farther after a solo or local hitch, and less online.
+        const delta = Math.max(0, Number.isFinite(frameDelta)
+            ? frameDelta
+            : Math.min(100, timestamp - (this.lastGameplayTime ?? timestamp)));
         this.lastGameplayTime = timestamp;
 
         if (!this.enabled || !this.gameActions) return;
@@ -1691,9 +1756,10 @@ export class GamepadController {
         // An option list left open closes without choosing.
         getOpenSelectList()?.close();
 
-        // Clear all previous button states to prevent double-triggering
-        // when switching from menu mode back to game mode
+        // The first pad can close the menu before the others get this poll.
+        // A simultaneous Back on another pad must not hard-drop its piece.
         this.forgetHeldInput();
+        this.latchHeldOnConnectedPads();
         console.log('[Gamepad] Cleared previous button states');
     }
 
@@ -2252,6 +2318,12 @@ export class GamepadController {
                 }
             } else if (startPressed && !prevState.menuStart) {
                 this.toggleSettings(slot);
+                // Settings can open synchronously over a running online match.
+                // B sampled alongside Start belongs to neither a drop nor Back.
+                if (this.menuNavigationEnabled || this.getMenuSheet()) {
+                    this.latchAllHeld(gamepad, slot);
+                    return;
+                }
             }
             prevState.menuStart = startPressed;
         }
@@ -2261,8 +2333,10 @@ export class GamepadController {
         // else View (the Hub's binding) opens the Hub, as H does on the keyboard.
         if (this.serenityShortcutsLive()) {
             this.processSerenityModeInput(gamepad, slot);
-        } else if (slot === 0) {
-            this.processHubButton(gamepad, slot);
+        } else if (slot === 0 && this.processHubButton(gamepad, slot)) {
+            // The first Hub open can be asynchronous. Stop play input on this poll.
+            this.latchAllHeld(gamepad, slot);
+            return;
         }
 
         // Infinity's exploration (InfinityAscent): the right stick looks around the tower (a pull
@@ -2395,7 +2469,7 @@ export class GamepadController {
             } else if (actions.requestMove || actions.move) {
                 (actions.requestMove || actions.move)(-1);
                 performanceMonitor.recordInputAction();
-                this.startDas(slot, 'left', () => (actions.requestMove || actions.move)?.(-1));
+                this.startDas(slot, 'left', () => (actions.requestMove || actions.move)?.(-1), performance.now());
             }
         } else if (!leftPressed && prevLeft) {
             // Release
@@ -2416,7 +2490,7 @@ export class GamepadController {
             } else if (actions.requestMove || actions.move) {
                 (actions.requestMove || actions.move)(1);
                 performanceMonitor.recordInputAction();
-                this.startDas(slot, 'right', () => (actions.requestMove || actions.move)?.(1));
+                this.startDas(slot, 'right', () => (actions.requestMove || actions.move)?.(1), performance.now());
             }
         } else if (!rightPressed && prevRight) {
             // Release
@@ -2443,7 +2517,7 @@ export class GamepadController {
             } else if (actions.requestSoftDrop || actions.softDrop) {
                 (actions.requestSoftDrop || actions.softDrop)();
                 performanceMonitor.recordInputAction();
-                this.startDas(slot, 'down', () => (actions.requestSoftDrop || actions.softDrop)?.());
+                this.startDas(slot, 'down', () => (actions.requestSoftDrop || actions.softDrop)?.(), performance.now());
             }
         } else if (!downPressed && prevDown) {
             if (fixedTickClaimed || this.fixedTickHeldActions[slot].has('down')) {
@@ -2572,13 +2646,9 @@ export class GamepadController {
     /**
      * Start DAS (Delayed Auto Shift) for continuous movement
      */
-    startDas(slot, direction, action) {
+    startDas(slot, direction, action, pressedAt = null) {
         this.dasActions[slot][direction] = action;
-        const state = this.dasState[slot][direction];
-        state.active = true;
-        state.delayAccumulator = 0;
-        state.intervalAccumulator = 0;
-        state.isRepeating = false;
+        beginHold(this.dasState[slot][direction], pressedAt);
     }
 
     /**
@@ -2598,7 +2668,7 @@ export class GamepadController {
 
             // For downward movement map to continuous softDrop, custom interval or 50ms default
             if (dir === 'down') {
-                advanceSoftDrop(state, delta, {
+                advanceSoftDrop(state, holdDelta(state, delta), {
                     softDropInterval: this.softDropInterval,
                     instantLimit: INSTANT_SOFT_DROP_REPEAT_LIMIT,
                 }, action);
@@ -2606,7 +2676,7 @@ export class GamepadController {
             }
 
             // For left/right movement
-            advanceDas(state, delta, {
+            advanceDas(state, holdDelta(state, delta), {
                 dasDelay: this.dasDelay,
                 dasInterval: this.dasInterval,
                 instantLimit: INSTANT_DAS_REPEAT_LIMIT,
@@ -2652,11 +2722,11 @@ export class GamepadController {
     /**
      * Clear all DAS timers for all gamepads
      */
-    clearAllDasTimers() {
+    clearAllDasTimers({ dropPhysicalLatches = false } = {}) {
         this.odysseyShowcaseControls?.reset();
         this.odysseyMapControls?.reset();
         this.odysseyCharmControls?.reset();
-        this.clearFixedTickInput();
+        this.clearFixedTickInput({ dropPhysicalLatches });
         for (let i = 0; i < this.gamepads.length; i++) {
             this.clearDasTimers(i);
         }
@@ -2675,8 +2745,7 @@ export class GamepadController {
         if (!gamepad) return null;
 
         // Get fresh gamepad state from the browser API
-        const gamepads = navigator.getGamepads();
-        return gamepads[gamepad.index] || null;
+        return readGamepads()?.[gamepad.index] || null;
     }
 
     /**
@@ -3131,6 +3200,7 @@ export class GamepadController {
         this.serenityBindingCache = null;
         window.removeEventListener('gamepadconnected', this.handleGamepadConnected);
         window.removeEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
+        window.removeEventListener('blur', this.handleWindowBlur);
         document.removeEventListener('visibilitychange', this.handleVisibilityChange);
         this.isInitialized = false;
         console.log('[Gamepad] Controller manager destroyed');

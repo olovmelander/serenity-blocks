@@ -47,6 +47,16 @@ describe('odyssey v1 -> v2 save migration (space lengthening)', () => {
         expect(out.currentLevel).toBe(59);
     });
 
+    it('migrates a historical numeric string but leaves an unknown version untouched', () => {
+        const malformed = { version: 'unknown', currentLevel: 42, completedLevels: { 42: { stars: 2 } } };
+        const original = structuredClone(malformed);
+        expect(migrateOdysseyProgressData(malformed)).toEqual(original);
+        const historic = migrateOdysseyProgressData({ ...original, version: '1' });
+        expect(historic.version).toBe(ODYSSEY_SAVE_VERSION);
+        expect(historic.currentLevel).toBe(45);
+        expect(Object.keys(historic.completedLevels)).toEqual(['45']);
+    });
+
     it('treats a missing version as v1', () => {
         const out = migrateOdysseyProgressData({ unlockedLevels: [44], completedLevels: {} });
         expect(out.unlockedLevels).toEqual([43, 47]);

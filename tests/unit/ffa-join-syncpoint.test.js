@@ -158,6 +158,70 @@ describe('FFA join syncpoint contract', () => {
         expect(game.pendingResyncs).toEqual([]);
     });
 
+    it('uses the gap after a lock only for a live player with an acknowledged fence', () => {
+        const fence = { inputFencePlayerId: 'P2', inputAck: 5 };
+        const game = {
+            isHost: true,
+            gamePhase: 'playing',
+            unifiedLoop: { isRunning: true },
+            pendingResyncs: ['spectator', 'P1', 'P2'],
+            hostResyncInputBarriers: new Map([['P1', {}], ['P2', {}]]),
+            _getSatisfiedResyncInputRequirement: (id) => (id === 'P2' ? fence : null),
+        };
+        const send = vi.fn();
+        drainFfaPendingResyncs(game, send, 'lock');
+        expect(send).toHaveBeenCalledExactlyOnceWith('P2', expect.objectContaining({ safe: true }), fence);
+        expect(game.pendingResyncs).toEqual(['spectator', 'P1']);
+        expect(drainFfaPendingResyncs(game, send, 'lock')).toBeNull();
+        expect(drainFfaPendingResyncs(game, send)?.steamId).toBe('spectator');
+        expect(game.pendingResyncs).toEqual(['P1']);
+    });
+
+    it.each([
+        { isHost: false },
+        { _disposed: true },
+        { _fixedTickEnabled: true },
+        { _fixedTickApplicationDepth: 1 },
+        { _networkDispatch: { depth: 1 } },
+        { gamePhase: 'finished' },
+        { unifiedLoop: { isRunning: false } },
+        { _pendingRoundStart: vi.fn() },
+        { players: new Map([['P2', { gameState: { isProcessingPhysics: true } }]]) },
+        { resyncTransfers: new Map([['live', { steamId: 'P1' }]]) },
+    ])('leaves a queued recovery alone after a lock under %j', (overrides) => {
+        const game = {
+            isHost: true,
+            gamePhase: 'playing',
+            unifiedLoop: { isRunning: true },
+            pendingResyncs: ['P1'],
+            hostResyncInputBarriers: new Map([['P1', {}]]),
+            _getSatisfiedResyncInputRequirement: vi.fn(() => ({ inputAck: 1 })),
+            ...overrides,
+        };
+        const send = vi.fn();
+        expect(drainFfaPendingResyncs(game, send, 'lock')).toBeNull();
+        expect(send).not.toHaveBeenCalled();
+        expect(game.pendingResyncs).toEqual(['P1']);
+    });
+
+    it('skips a busy outgoing window without dropping a different request for that player', () => {
+        const game = {
+            isHost: true,
+            gamePhase: 'playing',
+            players: new Map(),
+            pendingResyncs: ['P1', 'P2'],
+            resyncTransfers: new Map([['download', { steamId: 'P1' }]]),
+        };
+        const send = vi.fn();
+        expect(drainFfaPendingResyncs(game, send)?.steamId).toBe('P2');
+        expect(game.pendingResyncs).toEqual(['P1']);
+        expect(drainFfaPendingResyncs(game, send)).toBeNull();
+        expect(send).toHaveBeenCalledOnce();
+        game.resyncTransfers.clear();
+        expect(drainFfaPendingResyncs(game, send)?.steamId).toBe('P1');
+        expect(game.pendingResyncs).toEqual([]);
+    });
+
     it('defers a pre-match resync until the enclosing packet stack drains', () => {
         const send = vi.fn();
         const game = {

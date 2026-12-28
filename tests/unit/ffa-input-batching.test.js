@@ -5,13 +5,19 @@ import { MessageTypes } from '../../src/core/network/message-types.js';
 import {
     acknowledgeFfaInput,
     assembleFfaInputBatch,
+    deferFfaPlacementInput,
     drainFfaInputBatches,
+    drainFfaPlacementInputs,
     FFA_INPUT_BATCH_LIMIT,
     FFA_INPUT_GROUP_LIMIT,
     FFA_INPUT_PER_ORDINAL_LIMIT,
     flushFfaInputBatches,
+    handOffFfaInputs,
     processFfaInputBatch,
+    rememberFfaInput,
     resetFfaInputEpoch,
+    retireFfaInputProducer,
+    scheduleFfaInputFlush,
     stageFfaInputRecovery,
     validateFfaFixedInputGroup,
 } from '../../src/core/multiplayer/ffa-input-batching.js';
@@ -47,6 +53,50 @@ function createGame(count) {
 }
 
 describe('FFA peer input batching', () => {
+    it.each([
+        ['a manual drain', (game) => flushFfaInputBatches(game)],
+        ['queue replacement', (game) => { game.pendingInputs = [{ ...game.pendingInputs[0] }]; }],
+        ['another round', (game) => { game.roundGeneration += 1; }],
+        ['migration', (game) => { game.migrationEpoch = 5; }],
+        ['another host', (game) => { game.network.hostSteamId = 'NEW'; }],
+        ['a different match', (game) => { game.network.matchNonce = 'next'; }],
+        ['loop restart', (game) => { game.unifiedLoop.runGeneration += 1; }],
+        ['loop stop', (game) => { game.unifiedLoop.isRunning = false; }],
+        ['host promotion', (game) => { game.isHost = true; }],
+        ['spectating', (game) => { game.isSpectator = true; }],
+        ['results', (game) => { game.gamePhase = 'finished'; }],
+        ['resync', (game) => { game.resyncInputFrozen = true; }],
+        ['a pending apply', (game) => { game.pendingInboundResyncApply = {}; }],
+        ['a pending restart', (game) => { game._pendingRoundStart = true; }],
+        ['recovery', (game) => { game._ffaInputRecoveryStaged = true; }],
+        ['disposal', (game) => { game._disposed = true; }],
+    ])('cancels the early flush after %s', async (_, interrupt) => {
+        const game = {
+            ...createGame(1),
+            gamePhase: 'playing',
+            unifiedLoop: { isRunning: true, runGeneration: 1 },
+            flushInputBatch: vi.fn(),
+        };
+        scheduleFfaInputFlush(game, game.pendingInputs[0]);
+        interrupt(game);
+        await Promise.resolve();
+        expect(game.flushInputBatch).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('sends one batch between frames only on the variable clock (fixed %s)', async (fixed) => {
+        const game = {
+            ...createGame(2),
+            gamePhase: 'playing',
+            _fixedTickEnabled: fixed,
+            unifiedLoop: { isRunning: true, runGeneration: 1 },
+            flushInputBatch: vi.fn(),
+        };
+        for (const input of game.pendingInputs) scheduleFfaInputFlush(game, input);
+        expect(game.flushInputBatch).not.toHaveBeenCalled();
+        await Promise.resolve();
+        expect(game.flushInputBatch).toHaveBeenCalledTimes(fixed ? 0 : 1);
+    });
+
     it('rejects input from identities outside the authoritative player roster', () => {
         const host = {
             isHost: true,
@@ -94,6 +144,24 @@ describe('FFA peer input batching', () => {
         expect(stageFfaInputRecovery(game)).toBe(4);
         expect(game.pendingInputs.map(({ seq }) => seq)).toEqual([1, 2, 3, 4]);
         expect(game._pendingFfaInputGroup).toBeNull();
+    });
+
+    it('bounds handoff replay, skips the new host prefix and retires it all at rematch', () => {
+        const game = {
+            gamePhase: 'playing', inputSequence: 4100, pendingInputs: [], inputHistory: [],
+        };
+        for (let seq = 1; seq <= game.inputSequence; seq += 1) rememberFfaInput(game, { seq });
+        handOffFfaInputs(game, 'old', 'new', 'migration_claim');
+        expect(game.inputHistory).toHaveLength(4096);
+        expect(game.inputHistory[0].seq).toBe(5);
+        expect(stageFfaInputRecovery(game, 4098)).toBe(2);
+        expect(game.pendingInputs).toEqual([{ seq: 4099 }, { seq: 4100 }]);
+        expect(game.inputSequence).toBe(4100);
+        expect(stageFfaInputRecovery(game, 9999)).toBe(4096);
+        resetFfaInputEpoch(game);
+        game.inputSequence = 12;
+        handOffFfaInputs(game, 'new', 'old', 'partition_recovered');
+        expect(stageFfaInputRecovery(game)).toBe(0);
     });
 
     it('splits recovery history at the canonical five-tick span', () => {
@@ -997,4 +1065,64 @@ describe('FFA peer input batching', () => {
             expect(game.pendingInputs).toEqual([]);
         },
     );
+});
+
+describe('early variable-clock inputs', () => {
+    function makeHost() {
+        const player = {
+            isAlive: true, lastInputSeq: 0, _respawnSeq: 0, gameState: { piecesPlaced: 3, currentPiece: {} },
+        };
+        const host = {
+            roundGeneration: 1,
+            migrationEpoch: 0,
+            players: new Map([['P1', player]]),
+            _applyValidatedInput: vi.fn((_id, _type, data) => acknowledgeFfaInput(player, data.seq)),
+        };
+        const send = (seq, placement = 4) => deferFfaPlacementInput(host, 'P1', player, 'drop', {
+            seq, placement, type: 'hard',
+        });
+        return { host, player, send };
+    }
+
+    it('bounds held commands and includes them in the input fence on reconnect', () => {
+        const { host, player, send } = makeHost();
+        for (let i = 1; i <= FFA_INPUT_BATCH_LIMIT + 1; i++) send(i);
+        expect(retireFfaInputProducer(host, 'P1')).toBe(FFA_INPUT_BATCH_LIMIT);
+        expect(player.lastInputSeq).toBe(0);
+        player.gameState.piecesPlaced++;
+        drainFfaPlacementInputs(host);
+        expect(host._applyValidatedInput).toHaveBeenCalledTimes(FFA_INPUT_BATCH_LIMIT);
+        expect(player.lastInputSeq).toBe(FFA_INPUT_BATCH_LIMIT + 1);
+    });
+
+    it.each(['respawn', 'restart', 'promotion', 'death'])('drops commands across %s', (boundary) => {
+        const { host, player, send } = makeHost();
+        send(1);
+        if (boundary === 'restart') resetFfaInputEpoch(host);
+        if (boundary === 'respawn') player._respawnSeq++;
+        if (boundary === 'promotion') host.migrationEpoch++;
+        if (boundary === 'death') player.isAlive = false;
+        player.gameState.piecesPlaced++;
+        drainFfaPlacementInputs(host);
+        expect(host._applyValidatedInput).not.toHaveBeenCalled();
+        expect(player.lastInputSeq).toBe(['restart', 'promotion'].includes(boundary) ? 0 : 1);
+    });
+
+    it('consumes unreachable or expired targets without touching the current piece', () => {
+        vi.useFakeTimers();
+        try {
+            const { host, player, send } = makeHost();
+            send(1, 1000);
+            expect(player.lastInputSeq).toBe(1);
+            send(2);
+            vi.advanceTimersByTime(501);
+            drainFfaPlacementInputs(host);
+            expect(player.lastInputSeq).toBe(2);
+            player.gameState.piecesPlaced++;
+            drainFfaPlacementInputs(host);
+            expect(host._applyValidatedInput).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

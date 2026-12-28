@@ -5,6 +5,26 @@
  */
 export const ODYSSEY_SAVE_VERSION = 5;
 
+// Unversioned v1 saves and historical decimal strings are readable. An explicit
+// unknown version must never be shifted into the current orb numbering as v1.
+export function supportedOdysseySchema({ version = 1, schemaVersion, recordSchema }) {
+    const number = typeof version === 'string' && /^[1-9]\d*$/.test(version) ? Number(version) : version;
+    return Number.isInteger(number) && number >= 1 && number <= ODYSSEY_SAVE_VERSION
+        && (schemaVersion === undefined || schemaVersion === 1)
+        && (recordSchema === undefined || recordSchema === 1);
+}
+
+// Only a reset written by New Journey may supersede a whole campaign.
+// Unstamped saves predate resets. Real stamps are UTC Date.toISOString() values.
+export function supportedOdysseyMetadata(data) {
+    if (!supportedOdysseySchema(data)) return false;
+    const value = data.journeyStartedAt;
+    if (value == null) return true;
+    if (typeof value !== 'string' || value.length !== 24) return false;
+    const time = Date.parse(value);
+    return Number.isFinite(time) && new Date(time).toISOString() === value;
+}
+
 // Frozen authored challenge identities, indexed by v3 orb ID. The removed reef
 // is archived; Vesper (43) and Warp (55) are new challenges, never old completions.
 const V3_TO_V4_LEVEL_IDS = Object.freeze([
@@ -77,6 +97,25 @@ export function normalizeOdysseyCompletion(value, { minStars = 1 } = {}) {
         delete completion.completedBonuses;
     }
     return completion;
+}
+
+/**
+ * One clear per orb. Resolve duplicate spellings before a migration changes
+ * the IDs and loses which record had the literal key. A valid zero-star clear
+ * counts. Recover an alias such as "08" only if "8" has no valid completion.
+ */
+export function canonicalOdysseyCompletions(records, totalLevels = V4_CHAPTER_END_IDS.at(-1)) {
+    const completed = new Map();
+    const entries = records instanceof Map ? records : Object.entries(isRecord(records) ? records : {});
+    for (const [rawId, record] of entries) {
+        const id = Number(rawId);
+        if (!Number.isSafeInteger(id) || id < 1 || id > totalLevels) continue;
+        const key = String(id);
+        if (completed.has(key) && String(rawId) !== key) continue;
+        const value = normalizeOdysseyCompletion(record, { minStars: 0 });
+        if (value) completed.set(key, value);
+    }
+    return completed;
 }
 
 /** Interpret only archive identities authored by a supported campaign migration. */

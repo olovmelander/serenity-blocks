@@ -211,6 +211,26 @@ describe('keyboard fixed-tick input adapter', () => {
         expect(controller.fixedTickHeldKeys.size).toBe(0);
     });
 
+    it.each([
+        [0, false], [1, false], [0, true], [1, true],
+    ])('clears only seat %i on a shared key (drop latches %s)', (slot, dropPhysicalLatches) => {
+        const states = [new GameState(), new GameState()];
+        const { controller } = createHarness({ states, enabledPlayers: [0, 1] });
+        const releaseSource = vi.fn();
+        controller.fixedTickInputAdapter.releaseSource = releaseSource;
+        controller.handleKeyDown(keyEvent('ArrowLeft'));
+        controller.clearFixedTickInput({ slot, dropPhysicalLatches });
+
+        const other = states[1 - slot].playerInput;
+        expect(other.pendingEdges.map((edge) => edge.phase)).toEqual(['down']);
+        expect(releaseSource).toHaveBeenCalledWith({ playerIndex: slot });
+        expect(controller.fixedTickTouchedStates).toEqual(new Set([other]));
+        controller.handleKeyUp(keyEvent('ArrowLeft'));
+        expect(other.pendingEdges.map((edge) => edge.phase)).toEqual(['down', 'up']);
+        expect(states[slot].playerInput.pendingEdges).toEqual([]);
+        expect(controller.fixedTickHeldKeys.size).toBe(0);
+    });
+
     it('preserves P2-then-P1 ownership when both share one physical key', () => {
         const states = [new GameState(), new GameState()];
         const { controller } = createHarness({ states, enabledPlayers: [0, 1] });

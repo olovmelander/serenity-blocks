@@ -14,7 +14,36 @@
  * live state and carries more risk than this read-only build side.
  */
 
+import { awaitingReports, reportedPlacement } from './attack-request.js';
+import { captureInterruptedClear } from './interrupted-clear.js';
+import { sessionTimeMs } from '../../network/session-time.js';
 import { captureBlindSnapshot } from '../../blind.js';
+
+/** @param {HotPotatoStateSnapshot|null} state */
+function capturePotato(state) {
+    if (!state) return null;
+    // The host mutates the next draw and the targets in place. A keyframe
+    // has to retain the draw as it was when the snapshot went on the wire.
+    if (!state.enabled || !Array.isArray(state.order)) return { ...state };
+    return { ...state, targets: { ...state.targets }, order: state.order.slice() };
+}
+
+/** @param {any} player @param {number} round @returns {SeatContinuation|undefined} */
+function captureSeat(player, round) {
+    const reported = reportedPlacement(player, round);
+    const pending = awaitingReports(player, round);
+    const { lastAttackerId, fragCredit } = player;
+    if (!player._lockSeq && !player._clearSeq && !lastAttackerId
+        && !fragCredit?.weights?.size && !reported && !pending) return undefined;
+    return {
+        lockSeq: player._lockSeq || 0,
+        clearSeq: player._clearSeq || 0,
+        holder: lastAttackerId || null,
+        weights: fragCredit?.weights ? [...fragCredit.weights] : [],
+        reported: reported || undefined,
+        pending,
+    };
+}
 
 /**
  * Build the authoritative multi-player snapshot broadcast by the host.
@@ -35,9 +64,15 @@ export function buildStateSnapshot(game) {
         garbagePending: player.garbageQueue.getTotalLines(),
         lastAttackerId: player.lastAttackerId || null,
         lockSeq: player._lockSeq || 0,
+        seat: captureSeat(player, game.roundGeneration),
+        linesUntilNextLevel: player.gameState.linesUntilNextLevel,
+        interruptedClear: captureInterruptedClear(player, game.roundGeneration),
         grid: player.gameState.boardGrid,
         currentPiece: player.gameState.currentPiece,
         nextPieces: player.gameState.nextPieces,
+        pieceCursor: player.gameState.randomGenerator?.getState?.(),
+        piecesPlaced: player.gameState.piecesPlaced,
+        crowdStamps: player.crowdStamps,
         dropCounter: player.gameState.dropCounter,
         dropInterval: player.gameState.dropInterval,
         garbageEntries: player.garbageQueue.entries.map((entry) => ({
@@ -79,7 +114,7 @@ export function buildStateSnapshot(game) {
         players,
         gamePhase: game.gamePhase,
         roundGeneration: game.roundGeneration, // fence: peers drop snapshots from an older round
-        hotPotatoState: game.hotPotatoState ? { ...game.hotPotatoState } : null,
+        hotPotatoState: capturePotato(game.hotPotatoState),
         winner: game.winner ? {
             steamId: game.winner.steamId,
             name: game.winner.name,
@@ -89,6 +124,7 @@ export function buildStateSnapshot(game) {
         simTick: game.simTick,
         snapshotSeq: game.snapshotSeq,
         migrationEpoch: game.migrationEpoch || 0,
+        attackSeq: game._attackSeq || 0,
         // Phase 4: State digest for desync detection
         digest: stateDigest,
     };
@@ -117,6 +153,53 @@ export function calculateStateDigest(players) {
     return (hash >>> 0).toString(16); // Unsigned hex string
 }
 
+/** @param {any} last @param {any} piece */
+function samePose(last, piece) {
+    return last.currentPieceX === piece?.x && last.currentPieceY === piece?.y
+        && last.currentPieceType === piece?.type && last.rotation === piece?.rotation;
+}
+
+/**
+ * Copy scalars from the outgoing frame. Pieces rotate in place and the pool
+ * can reuse a piece on the very next lock. Keep one record per seat.
+ * @param {any} game
+ * @param {AuthoritativeStateSnapshot} state
+ */
+export function rememberBroadcastState(game, state) {
+    for (const player of state.players) {
+        let last = game.lastBroadcastState.get(player.steamId);
+        if (!last) {
+            last = {};
+            game.lastBroadcastState.set(player.steamId, last);
+        }
+        // Repeat a new pose and its input acknowledgement twice at the normal
+        // rate. A lost delta must not cost an extra slot on the next send.
+        last.repeats = samePose(last, player.currentPiece) && last.lastInputSeq === player.lastInputSeq
+            && last.piecesPlaced === player.piecesPlaced && last.attackSeq === state.attackSeq
+            && last.isAlive === player.isAlive && last.garbagePending === player.garbagePending
+            && last.awaitingSpawn === player.awaitingSpawn && last.score === player.score && last.lines === player.lines
+            ? last.repeats + 1 : 0;
+        last.lastInputSeq = player.lastInputSeq;
+        last.attackSeq = state.attackSeq;
+        last.dropInterval = player.dropInterval;
+        last.blind = Boolean(player.blind?.cells?.length || player.blind?.pieceTicks);
+        last.score = player.score;
+        last.lines = player.lines;
+        last.level = player.level;
+        last.currentPieceX = player.currentPiece?.x;
+        last.currentPieceY = player.currentPiece?.y;
+        last.currentPieceType = player.currentPiece?.type;
+        last.rotation = player.currentPiece?.rotation;
+        last.piecesPlaced = player.piecesPlaced;
+        last.dropCounter = player.dropCounter;
+        last.garbagePending = player.garbagePending;
+        last.frags = player.frags;
+        last.isAlive = player.isAlive;
+        last.awaitingSpawn = player.awaitingSpawn;
+        last.hotPotatoGeneration = state.hotPotatoState?.generation || 0;
+    }
+}
+
 /**
  * Check if any player state has changed significantly since the last broadcast.
  * Used to avoid broadcasting when nothing has changed.
@@ -125,6 +208,17 @@ export function calculateStateDigest(players) {
  */
 export function hasSignificantStateChanges(game) {
     if (!game.isHost) return false;
+
+    // The gravity timer advances even when every visible cell is still.
+    // Allow one quiet slot to pass, with half a slot of scheduling jitter.
+    // Never postpone a reliable baseline or slow the fixed-tick input clock.
+    const now = sessionTimeMs();
+    const slotMs = 1000 / game.STATE_SYNC_RATE;
+    let clockChanged = false;
+    let quiet = game._peerLocalSimEnabled && !game._fixedTickEnabled && !game.pendingResyncs?.length
+        && Boolean(game.network?.lastKeyframeSnapshot)
+        && now - game.network.lastFullSnapshotAt < game.network.fullSnapshotIntervalMs
+        && now - game._lastStateBroadcastTime < 1.5 * slotMs;
 
     for (const [steamId, player] of game.players) {
         // P0-5 (review §2.7): a line clear / cascade is an async multi-frame ANIMATION.
@@ -151,19 +245,24 @@ export function hasSignificantStateChanges(game) {
             lastState.score !== currentState.score
             || lastState.lines !== currentState.lines
             || lastState.level !== currentState.level
-            || lastState.currentPieceY !== currentState.currentPiece?.y
-            || lastState.currentPieceX !== currentState.currentPiece?.x
-            || lastState.dropCounter !== currentState.dropCounter
+            || !samePose(lastState, currentState.currentPiece)
+            || lastState.lastInputSeq !== player.lastInputSeq
+            || lastState.dropInterval !== currentState.dropInterval
+            || lastState.piecesPlaced !== currentState.piecesPlaced
+            || lastState.awaitingSpawn !== (player.awaitingSpawn === true)
             || lastState.garbagePending !== player.garbageQueue.getTotalLines()
             || player.frags !== lastState.frags
             || player.isAlive !== lastState.isAlive
             || lastState.hotPotatoGeneration !== (game.hotPotatoState?.generation || 0)
         );
 
-        if (hasChanges) {
-            return true;
-        }
+        if (hasChanges) return true;
+        if (lastState.dropCounter !== currentState.dropCounter) clockChanged = true;
+        if (lastState.repeats < 2 || lastState.attackSeq !== (game._attackSeq || 0)
+            || player.garbageQueue.entries?.length || player.awaitingSpawn || lastState.blind
+            || currentState.isGrounded || (player.isAlive && !currentState.currentPiece)) quiet = false;
+        if (!quiet && clockChanged) return true;
     }
 
-    return false; // No changes detected
+    return false;
 }

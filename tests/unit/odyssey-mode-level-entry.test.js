@@ -467,6 +467,122 @@ describe('OdysseyMode level entry bootstrap', () => {
         expect(mode._startGameLoop).not.toHaveBeenCalled();
     });
 
+    it('preserves a newer save when a cached map is left before its progress reload', async () => {
+        const { mode } = createMode();
+        const key = 'serenityBlocks_odysseyProgress';
+        const progress = mode.odysseyState.getSaveData();
+        progress.currentLevel = 2;
+        progress.unlockedLevels = [1, 2];
+        progress.statistics.totalScore = 43750;
+        const before = JSON.stringify(progress);
+        let disk = before;
+        localStorage.getItem.mockImplementation((name) => (name === key ? disk : null));
+        localStorage.setItem.mockImplementation((name, value) => {
+            if (name === key) disk = value;
+        });
+        const pending = deferredEntryGate();
+        mode._applyBoardAudioPolicy = vi.fn().mockReturnValue(pending.promise);
+        mode._showOdysseyUI = vi.fn();
+        mode._showBoardView = vi.fn().mockResolvedValue(true);
+        const activation = mode.onActivate();
+        await settleEntryTasks();
+        expect(mode._applyBoardAudioPolicy).toHaveBeenCalledOnce();
+        await mode.onDeactivate();
+        pending.resolve();
+        await activation;
+
+        expect(disk).toBe(before);
+        expect(mode._showOdysseyUI).not.toHaveBeenCalled();
+        expect(mode._showBoardView).not.toHaveBeenCalled();
+        expect(mode.odysseyState.sessionStartTime).toBeNull();
+    });
+
+    it('retires map input and settings synchronously before waiting for a running level', async () => {
+        const { mode } = createMode();
+        const stop = deferredEntryGate();
+        const input = vi.fn();
+        const settings = vi.fn();
+        mode._disposeMapInput = input;
+        mode._disposeMapSettings = settings;
+        mode.isRunning = true;
+        mode.onStop = vi.fn(async () => {
+            await stop.promise;
+            mode.isRunning = false;
+        });
+
+        const leaving = mode.onDeactivate();
+        expect(mode.onStop).toHaveBeenCalledOnce();
+        expect(input).toHaveBeenCalledOnce();
+        expect(settings).toHaveBeenCalledOnce();
+        expect(mode._disposeMapInput).toBeNull();
+        expect(mode._disposeMapSettings).toBeNull();
+        stop.resolve();
+        await leaving;
+        expect(settings).toHaveBeenCalledOnce();
+    });
+
+    it.each(['resolve', 'reject'])('keeps the next map when an old board build ends (%s)', async (result) => {
+        const { mode } = createMode();
+        const first = deferredEntryGate();
+        const next = deferredEntryGate();
+        const failure = new Error('abandoned build');
+        mode._applyBoardAudioPolicy = vi.fn().mockResolvedValue();
+        mode._showOdysseyUI = vi.fn();
+        mode._dismissCinematicLoadingOverlay = vi.fn().mockResolvedValue();
+        mode._offerFirstArrival = vi.fn();
+        mode._showBoardView = vi.fn()
+            .mockImplementationOnce(async () => {
+                await first.promise;
+                if (result === 'reject') throw failure;
+                return false;
+            })
+            .mockReturnValueOnce(next.promise);
+
+        const old = mode.onActivate();
+        await vi.waitFor(() => expect(mode._showBoardView).toHaveBeenCalledOnce());
+        await mode.onDeactivate();
+        const current = mode.onActivate();
+        await vi.waitFor(() => expect(mode._showBoardView).toHaveBeenCalledTimes(2));
+        first.resolve();
+        if (result === 'reject') await expect(old).rejects.toBe(failure);
+        else await old;
+
+        expect(mode.isActive).toBe(true);
+        expect(mode.boardViewReadyPromise).toBe(next.promise);
+        expect(mode._offerFirstArrival).not.toHaveBeenCalled();
+        expect(mode._dismissCinematicLoadingOverlay).not.toHaveBeenCalled();
+        next.resolve(true);
+        await current;
+        expect(mode._offerFirstArrival).toHaveBeenCalledOnce();
+        await mode.onDeactivate();
+    });
+
+    it.each([false, true])('saves a finished visit once, with a retry after a failed write (%s)', async (fail) => {
+        const { mode } = createMode();
+        mode._applyBoardAudioPolicy = vi.fn().mockResolvedValue();
+        mode._showOdysseyUI = vi.fn();
+        mode._showBoardView = vi.fn().mockResolvedValue(true);
+        const key = 'serenityBlocks_odysseyProgress';
+        let attempts = 0;
+        const writes = [];
+        localStorage.setItem.mockImplementation((name, value) => {
+            if (name !== key) return;
+            attempts += 1;
+            if (fail && attempts === 1) throw new Error('storage temporarily unavailable');
+            writes.push(JSON.parse(value));
+        });
+        await mode.onActivate();
+        mode.odysseyState.statistics.totalScore = 43750;
+        mode.odysseyState.sessionStartTime -= 2000;
+        await mode.onDeactivate();
+
+        expect(attempts).toBe(fail ? 2 : 1);
+        expect(writes).toHaveLength(1);
+        expect(writes[0].statistics.totalScore).toBe(43750);
+        expect(writes[0].statistics.totalPlayTime).toBeGreaterThanOrEqual(2);
+        expect(mode.odysseyState.hasUnsavedProgress).toBe(false);
+    });
+
     it('awaits board view readiness during activation', async () => {
         const { mode } = createMode();
         let resolveBoardView;

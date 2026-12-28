@@ -877,8 +877,10 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
             return;
         }
 
+        const type = entry.variant === 'clean' ? 'CLEAN_GARBAGE' : 'GARBAGE';
         const garbagePiece = {
-            shapeKey: entry.variant === 'clean' ? 'CLEAN_GARBAGE' : 'GARBAGE',
+            type,
+            shapeKey: type,
             shape: [row],
             x: 0,
             y,
@@ -908,8 +910,10 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
 
     attackBodies(joinedRows).forEach((body) => {
         const entry = lineEntries[body.first];
+        const type = body.variant === 'clean' ? 'CLEAN_GARBAGE' : 'GARBAGE';
         const garbagePiece = {
-            shapeKey: body.variant === 'clean' ? 'CLEAN_GARBAGE' : 'GARBAGE',
+            type,
+            shapeKey: type,
             shape: body.shape,
             x: body.x,
             y: baseY + body.y,

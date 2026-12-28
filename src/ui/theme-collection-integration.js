@@ -16,8 +16,11 @@ export function sanitizeCollectionThemeSetting(app) {
         app.soundManager.setTrack?.(musicTrack, { persist: false });
     }
     if (Object.keys(changes).length === 0) return;
+    // An incomplete local collection can recover from Cloud. Selecting the
+    // starter world for now must not replace a choice on another device.
+    const emitEvent = app.settingsManager.dirtyKeys?.size > 0;
     app.settingsManager.update(changes, false);
-    app.settingsManager.save?.();
+    if (app.settingsManager.saveTimer == null) app.settingsManager.save?.({ emitEvent });
 }
 
 export function canExploreThemeCollection(app) {

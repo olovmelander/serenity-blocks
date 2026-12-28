@@ -13,6 +13,9 @@ import {
  */
 let availableSongs = [];
 let pendingSongsLoad = null;
+const MANIFEST_TIMEOUT_MS = 5000;
+// A valid catalog can also contain only Forest. Only this list needs a retry.
+export const FALLBACK_SONGS = Object.freeze([Object.freeze({ ...getThemeMusic('forest') })]);
 // By path: placeholder songs share Blood Moon's file, but each has a URL of its own.
 const catalogByPath = new Map(THEME_MUSIC_CATALOG.map((song) => [song.path, song]));
 
@@ -40,14 +43,28 @@ export function loadSongs() {
 }
 
 async function loadSongsManifest() {
+    let timer;
     try {
+        // Renderer setup runs synchronously just after this request starts.
+        // Arm the shared header/body deadline on the next turn so a slow GPU
+        // cannot expire it before the browser can deliver an already loaded file.
+        const controller = new AbortController();
+        const timeout = new Promise((_, reject) => {
+            const abort = () => {
+                controller.abort();
+                reject(new Error('Music manifest timed out'));
+            };
+            timer = setTimeout(() => { timer = setTimeout(abort, MANIFEST_TIMEOUT_MS); }, 0);
+        });
         // Relative path (matches Vite `base: './'`) so the manifest resolves under BOTH
         // http:// dev AND the packaged Electron file:// origin. A leading-slash '/assets/…'
         // resolves to the filesystem root under file://, so the fetch fails in the installed
         // app and the catch below falls back to a 1-song list — the "only one track ships" bug.
-        const response = await fetch('./assets/music/songs.json');
+        const response = await Promise.race([
+            fetch('./assets/music/songs.json', { signal: controller.signal }), timeout,
+        ]);
         if (!response.ok) throw new Error(`songs.json HTTP ${response.status}`);
-        const songsManifest = await response.json();
+        const songsManifest = await Promise.race([response.json(), timeout]);
         if (!Array.isArray(songsManifest)) throw new Error('songs.json must contain a song list');
         const songs = [...new Map(songsManifest.map(validateManifestSong).filter(Boolean)
             .map((song) => [song.trackKey, song])).values()];
@@ -59,9 +76,10 @@ async function loadSongsManifest() {
         return songs;
     } catch (error) {
         console.error('❌ Failed to load songs.json:', error);
-        // Fallback to default songs
-        availableSongs = [{ ...getThemeMusic('forest') }];
+        availableSongs = FALLBACK_SONGS;
         return availableSongs;
+    } finally {
+        clearTimeout(timer);
     }
 }
 

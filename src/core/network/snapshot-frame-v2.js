@@ -25,6 +25,8 @@
  * player identifier in every 30 Hz frame.
  */
 
+import { BINARY_BODY_FORMAT_VERSION } from './binary-encoding.js';
+
 export const SNAPSHOT_FRAME_V2_MAGIC = 0x5342_5346; // "SBSF"
 export const SNAPSHOT_FRAME_V2_VERSION = 2;
 export const SNAPSHOT_FRAME_V2_FIXED_BYTES = 28;
@@ -51,8 +53,6 @@ const MAX_UINT32 = 0xffff_ffff;
 const MAX_UINT64 = 0xffff_ffff_ffff_ffffn;
 const BINARY_V7_FULL_MAGIC = 0x5342_4e45; // "SBNE"
 const BINARY_V7_DELTA_MAGIC = 0x5342_4e44; // "SBND"
-// The binary body's format (binary-encoding.js FORMAT_VERSION): v8 since hidden cells.
-const BINARY_V7_FORMAT_VERSION = 8;
 const BINARY_V7_PREFIX_BYTES = 6;
 const FNV64_OFFSET_BASIS = 0xcbf2_9ce4_8422_2325n;
 const FNV64_PRIME = 0x0000_0100_0000_01b3n;
@@ -345,8 +345,8 @@ function assertBinaryV7Body(body, kind, acknowledgementCount) {
     if (view.getUint32(0, false) !== expectedMagic) {
         throw new Error(`Snapshot ${kind} frame has mismatched binary-v7 magic`);
     }
-    if (view.getUint8(4) !== BINARY_V7_FORMAT_VERSION) {
-        throw new Error(`Snapshot frame requires binary format v${BINARY_V7_FORMAT_VERSION}`);
+    if (view.getUint8(4) !== BINARY_BODY_FORMAT_VERSION) {
+        throw new Error(`Snapshot frame requires binary format v${BINARY_BODY_FORMAT_VERSION}`);
     }
     const playerCount = view.getUint8(5);
     if (playerCount > MAX_SNAPSHOT_FRAME_ACKNOWLEDGEMENTS) {

@@ -191,6 +191,7 @@ export class LocalVersusHud {
         this._lastValues = [];
         this._danger = [];
         this._incoming = [];
+        this._potatoProgress = [];
         this._timers = new Set();
     }
 
@@ -226,10 +227,23 @@ export class LocalVersusHud {
         meter.classList.toggle('is-heavy', lines >= HEAVY_LINES);
     }
 
+    /** The holding team's plates glow and show how many rows it has sent. */
+    setPotatoProgress(index, progress) {
+        if (this._potatoProgress[index] === progress) return;
+        const card = this._el(`player-${index + 1}-card`);
+        if (!card) return;
+        this._potatoProgress[index] = progress;
+        card.classList.toggle('hot-potato-holder', Boolean(progress));
+        if (progress) card.setAttribute('data-potato-progress', progress);
+        else card.removeAttribute('data-potato-progress');
+    }
+
     /** Builds the plates and the match bar for this match. */
     mount() {
         const slots = this.config.playerSlots || [];
+        this._potatoProgress.length = 0;
         for (let i = 0; i < this.numPlayers; i++) {
+            this.setPotatoProgress(i, '');
             const n = i + 1;
             const plate = this._el(`p${n}-plate`);
             if (!plate) continue;
@@ -659,6 +673,7 @@ export class LocalVersusHud {
         this.clearKnockouts();
         this.clearVictory();
         for (let n = 1; n <= 4; n++) {
+            if (this._potatoProgress[n - 1]) this.setPotatoProgress(n - 1, '');
             const plate = this._el(`p${n}-plate`);
             if (plate) plate.innerHTML = '';
             const meta = this._el(`p${n}-meta`);

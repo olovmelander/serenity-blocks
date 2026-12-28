@@ -7,7 +7,9 @@
  * note calls load-bearing was silently dead, so a genuine sim divergence
  * produced a permanently drifted peer board.
  */
-import { describe, it, expect, vi } from 'vitest';
+import {
+    describe, it, expect, vi,
+} from 'vitest';
 import { readFileSync } from 'node:fs';
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
 
@@ -21,7 +23,6 @@ function makePeerStub(overrides = {}) {
         _desyncCheckEnabled: true,
         _peerLocalSimEnabled: true,
         _desyncCount: 0,
-        _lastResyncAt: 0,
         players: new Map([
             ['P1', {
                 gameState: {
@@ -29,7 +30,7 @@ function makePeerStub(overrides = {}) {
                 },
             }],
         ]),
-        _requestResync: vi.fn(),
+        _requestResync: vi.fn(() => true),
         _applySnapshotState: vi.fn(),
         ...overrides,
     });

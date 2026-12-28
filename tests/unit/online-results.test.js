@@ -8,6 +8,63 @@ import {
 } from 'vitest';
 import { FragTracker } from '../../src/core/multiplayer/frag-tracker.js';
 import { MatchResultsModal } from '../../src/ui/match-results-modal.js';
+import steamService from '../../src/core/steam/steam-service.js';
+
+describe('results across rounds', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+    });
+
+    it.each([-3600000, 3600000])('keeps the return countdown across a %i ms wall correction', (offset) => {
+        vi.useFakeTimers();
+        const { modal } = makeModal();
+        modal.hostHint = {};
+        modal._startAutoReturnCountdown(5000);
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now + offset);
+        vi.advanceTimersByTime(2000);
+        expect(modal.hostHint.textContent).toBe('Back to the lobby in 3 s.');
+        vi.advanceTimersByTime(3000);
+        expect(modal.hostHint.textContent).toBe('Back to the lobby in 0 s.');
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('leaves the current initial in place until its own portrait loads', async () => {
+        const pending = Promise.withResolvers();
+        vi.spyOn(steamService, 'getAvatar').mockReturnValueOnce(pending.promise).mockResolvedValue('new');
+        const images = [];
+        vi.stubGlobal('document', {
+            createElement(tag) {
+                if (tag === 'div') return { get innerHTML() { return this.textContent; } };
+                const image = {};
+                images.push(image);
+                return image;
+            },
+        });
+        const box = {
+            style: { setProperty: vi.fn() },
+            set innerHTML(markup) {
+                this.firstElementChild = { markup, replaceWith: (img) => { this.firstElementChild = img; } };
+            },
+            appendChild(img) { this.firstElementChild = img; },
+        };
+        const modal = Object.assign(Object.create(MatchResultsModal.prototype), {
+            container: { querySelector: () => box }, isVisible: true,
+        });
+        const first = modal._loadWinnerAvatar('A', 'Amy');
+        await modal._loadWinnerAvatar('B', 'Ben');
+        expect(box.firstElementChild.markup).toContain('>B<');
+        const latest = images[0];
+        latest.onload();
+        expect(box.firstElementChild).toBe(latest);
+        pending.resolve('old');
+        await first;
+        images[1]?.onload?.();
+        expect(box.firstElementChild).toBe(latest);
+    });
+});
 
 function makePlayer(steamId, { frags = 0, score = 0, lines = 0 } = {}) {
     return {

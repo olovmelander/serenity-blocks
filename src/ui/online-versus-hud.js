@@ -102,7 +102,7 @@ export class OnlineVersusHud {
         if (key === this._layoutKey) return;
         this._layoutKey = key;
 
-        const layout = onlineLayout({ ...readVersusViewport(), opponents: Math.min(count, 7) });
+        const layout = onlineLayout({ ...readVersusViewport(), opponents: count });
         applyOnlineLayout(stage, layout);
         const card = this._el('online-player-card');
         if (card) {

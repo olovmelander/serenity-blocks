@@ -115,7 +115,277 @@ function snapshot(overrides = {}) {
     return { id: 'P2', isAlive: true, frags: 0, color: '#22d3ee', ...overrides };
 }
 
+describe('opponent auto-watch selection', () => {
+    function limitedField() {
+        const watcher = Object.assign(makeWatcher(), {
+            autoWatchEnabled: true,
+            maxVisible: 2,
+            updateDisplay: vi.fn(),
+            updateWatchingCount: vi.fn(),
+            _updateAutoWatchUI: vi.fn(),
+        });
+        watcher.setLocalPlayer('me');
+        watcher.setPlayers([
+            { id: 'me' }, { id: 'B', isAlive: true }, { id: 'A', isAlive: false },
+            { steamId: 3, isAlive: false },
+        ]);
+        expect(watcher.watchedPlayers).toEqual(['B', 'A']);
+        return watcher;
+    }
+
+    it('replaces an eliminated tile on respawn even after a partial stats update', () => {
+        const watcher = limitedField();
+        watcher.updateFromState([{ steamId: 3, frags: 1 }]);
+        expect(watcher.watchedPlayers).toEqual(['B', 'A']);
+        watcher.updateFromState([{ id: '3', isAlive: true }]);
+        expect(watcher.watchedPlayers).toEqual(['B', '3']);
+    });
+
+    it('skips reselection for unchanged seats, regardless of packet order or completeness', () => {
+        const watcher = limitedField();
+        const select = vi.spyOn(watcher, 'autoSelectOpponents');
+        watcher.updateFromState([{ id: 'A', frags: 3 }, { id: 'me' }]);
+        watcher.updateFromState([{ id: '3', isAlive: true }, { id: 3, isAlive: false }]);
+        watcher.updateFromState([{ id: 'B' }, { id: 'A' }, { id: '3' }]);
+        watcher.updateFromState([{ id: 'departed', isAlive: false }]);
+        expect(select).not.toHaveBeenCalled();
+    });
+
+    it('detects in-place liveness changes and respects manual selection until re-enabled', () => {
+        const watcher = limitedField();
+        const sameSeat = watcher.allPlayers[2];
+        sameSeat.isAlive = true;
+        watcher.updateFromState([sameSeat]);
+        expect(watcher.watchedPlayers).toEqual(['B', '3']);
+        watcher.setAutoWatchEnabled(false);
+        watcher.updateFromState([{ id: 3, isAlive: false }, { id: 'A', isAlive: true }]);
+        expect(watcher.watchedPlayers).toEqual(['B', '3']);
+        watcher.setAutoWatchEnabled(true);
+        expect(watcher.watchedPlayers).toEqual(['B', 'A']);
+    });
+});
+
 describe('opponent HUD changed-value presentation', () => {
+    function livePreview() {
+        const counts = counters();
+        installDocument(counts);
+        const board = makeBoard(counts);
+        board.nextCtxs = [{}];
+        const watcher = makeWatcher(board);
+        watcher.watchedPlayers = ['P2'];
+        watcher.animationFrameId = 0;
+        return watcher;
+    }
+
+    it('paints only the latest queue per frame, even before the first grid arrives', () => {
+        const watcher = livePreview();
+        watcher.updateFromState([snapshot({ nextPieces: ['T', 'I'] })]);
+        watcher.updateFromState([snapshot({ nextPieces: ['J'] })]);
+        watcher.updateFromState([snapshot({ frags: 1 })]);
+        expect(watcher._renderNextQueue).not.toHaveBeenCalled();
+        watcher._animate();
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenCalledExactlyOnceWith([{}], ['J']);
+        watcher.updateFromState([snapshot({ nextPieces: ['L'] })]);
+        watcher.updateFromState([snapshot({ nextPieces: ['J'] })]);
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+        watcher.updateFromState([snapshot({ nextPieces: [] })]);
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenLastCalledWith([{}], []);
+    });
+
+    it('does not copy identical preview slots each frame and spots in-place changes', () => {
+        const watcher = livePreview();
+        const nextPieces = ['T', 'L', 'O', 'Z'];
+        const copy = vi.spyOn(nextPieces, 'slice');
+        const paint = () => {
+            watcher.updateFromState([snapshot({ nextPieces })]);
+            watcher._animate();
+        };
+        paint();
+        copy.mockClear();
+        for (let frame = 0; frame < 60; frame++) paint();
+        nextPieces[3] = 'J';
+        paint();
+        expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+        expect(copy).not.toHaveBeenCalled();
+        nextPieces[2] = 'I';
+        paint();
+        expect(watcher._renderNextQueue).toHaveBeenCalledTimes(2);
+        nextPieces.length = 1;
+        paint();
+        expect(watcher._renderNextQueue).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not replay a pending preview over a newer synchronous paint after stopping', () => {
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const watcher = livePreview();
+        watcher.updateFromState([snapshot({ nextPieces: ['I'] })]);
+        watcher.stopAnimationLoop();
+        watcher.updateFromState([snapshot({ nextPieces: ['T'] })]);
+        expect(watcher._renderNextQueue).toHaveBeenCalledExactlyOnceWith([{}], ['T']);
+        watcher.animationFrameId = 1;
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+    });
+
+    it('retries a failed preview paint on the next frame without another packet', () => {
+        const watcher = livePreview();
+        watcher._renderNextQueue.mockImplementationOnce(() => { throw new Error('paint'); });
+        watcher.updateFromState([snapshot({ nextPieces: ['O'] })]);
+        expect(() => watcher._animate()).toThrow('paint');
+        watcher._animate();
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenCalledTimes(2);
+        expect(watcher._renderNextQueue).toHaveBeenLastCalledWith([{}], ['O']);
+    });
+
+    it('clears healthy preview slots even when an earlier canvas has no 2D context', () => {
+        const watcher = livePreview();
+        const ctx = {
+            canvas: {
+                width: 28, height: 28, getBoundingClientRect: () => ({ width: 28, height: 28 }),
+            },
+            clearRect: vi.fn(),
+        };
+        OpponentWatchManager.prototype._renderNextQueue.call(watcher, [null, ctx], ['T']);
+        expect(ctx.clearRect).toHaveBeenCalledWith(0, 0, 28, 28);
+    });
+
+    it('recovers the initial grid and preview after restore without another snapshot', () => {
+        const watcher = livePreview();
+        const board = watcher.playerBoards.get('P2');
+        const preview = node(counters());
+        const previewCtx = { canvas: preview };
+        board.nodes.preview = preview;
+        preview.getContext = vi.fn(() => previewCtx);
+        board.element.querySelectorAll = () => [preview];
+        board.nextCtxs = [null];
+        board.ctx = null;
+        const gridCtx = { canvas: board.canvas };
+        board.canvas.getContext = vi.fn(() => gridCtx);
+        const state = snapshot({ nextPieces: ['J'], grid: Array.from({ length: 24 }, () => Array(10).fill(null)) });
+        watcher.updateFromState([state]);
+        watcher._invalidateBoardPaint();
+        watcher._animate();
+        expect(watcher._renderNextQueue).toHaveBeenLastCalledWith([previewCtx], ['J']);
+        expect(watcher._renderMiniBoard.mock.calls.at(-1)[0]).toBe(gridCtx);
+        watcher.updateFromState([state]);
+        watcher._animate();
+        expect(board.canvas.getContext).toHaveBeenCalledOnce();
+        expect(preview.getContext).toHaveBeenCalledOnce();
+    });
+
+    it('bounds retries for persistent failures and retries without a restore event', () => {
+        vi.useFakeTimers();
+        try {
+            const watcher = livePreview();
+            const board = watcher.playerBoards.get('P2');
+            board.ctx = null;
+            // The HUD may also be rebuilding. A new packet must not push
+            // the next retry into the future indefinitely.
+            delete board.nodes['.opponent-frags'];
+            const gridCtx = { canvas: board.canvas };
+            board.canvas.getContext = vi.fn().mockReturnValueOnce(null).mockReturnValue(gridCtx);
+            const state = snapshot({ grid: Array.from({ length: 24 }, () => Array(10).fill(null)) });
+            watcher.updateFromState([state]);
+            for (let i = 0; i < 10; i++) {
+                vi.advanceTimersByTime(100);
+                watcher.updateFromState([state]);
+            }
+            for (let i = 0; i < 120; i++) watcher._animate();
+            expect(board.canvas.getContext).toHaveBeenCalledOnce();
+            vi.advanceTimersByTime(1000);
+            watcher._animate();
+            expect(watcher._renderMiniBoard.mock.calls.at(-1)[0]).toBe(gridCtx);
+            expect(board.canvas.getContext).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each(['palette', 'resize'])('refreshes idle tiles, preview and spotlight once on %s', (change) => {
+        const counts = counters();
+        installDocument(counts);
+        const grid = node(counts);
+        grid.classList.add('watch-grid');
+        const board = makeBoard(counts);
+        board.nextCtxs = [{}];
+        board.frame.querySelector = () => null;
+        vi.spyOn(OpponentWatchManager.prototype, 'startAnimationLoop').mockImplementation(() => {});
+        vi.spyOn(OpponentWatchManager.prototype, 'setupEventListeners').mockImplementation(() => {});
+        const watcher = new OpponentWatchManager(grid);
+        const state = snapshot({ grid: Array.from({ length: 24 }, () => Array(10).fill(null)), nextPieces: ['T'] });
+        watcher.allPlayers = [{ ...state }];
+        watcher.watchedPlayers = ['P2'];
+        watcher.autoWatchEnabled = false;
+        watcher.playerBoards.set('P2', board);
+        watcher.spotlightCtx = { spotlight: true };
+        watcher.spotlightPlayerId = 'P2';
+        watcher._renderMiniBoard = vi.fn();
+        watcher._renderNextQueue = vi.fn();
+        watcher._highlightSpotlightBoard = vi.fn();
+        try {
+            watcher.updateFromState([state]);
+            watcher._animate();
+            expect(watcher._renderMiniBoard).toHaveBeenCalledTimes(2);
+            expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+            watcher._renderMiniBoard.mockClear();
+            watcher._renderNextQueue.mockClear();
+
+            if (change === 'palette') watcher._onThemeOrSettingChange();
+            else {
+                watcher._fieldLayout = { block: 19 };
+                watcher._handleResize();
+            }
+            watcher._animate(); // no new state since the change
+            expect(watcher._renderMiniBoard.mock.calls.map(([ctx]) => ctx)).toEqual([board.ctx, watcher.spotlightCtx]);
+            expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+            watcher.updateFromState([state]);
+            watcher._animate();
+            expect(watcher._renderMiniBoard).toHaveBeenCalledTimes(2);
+            expect(watcher._renderNextQueue).toHaveBeenCalledOnce();
+        } finally {
+            watcher.destroy();
+        }
+    });
+
+    it.each([true, false])('keeps lock and blind feedback live with dirty checking %s', (dirty) => {
+        const counts = counters();
+        installDocument(counts);
+        const board = makeBoard(counts);
+        const watcher = makeWatcher(board);
+        const grid = Array.from({ length: 24 }, () => Array(10).fill(0));
+        const player = snapshot({ grid });
+        watcher._opponentDirtyCheck = dirty;
+        watcher.watchedPlayers = ['P2'];
+        delete watcher._maybeTriggerSettledBoardPulse;
+        const pulse = vi.spyOn(watcher, 'triggerOpponentPieceLock');
+        const hashes = vi.spyOn(watcher, '_computeBoardHash');
+        const countsOnly = vi.spyOn(watcher, '_countOccupiedCells');
+        const frame = () => {
+            watcher.updateFromState([player]);
+            watcher._animate();
+        };
+        frame();
+        expect(pulse).not.toHaveBeenCalled();
+        // The host can edit its existing grid between paints.
+        grid[23].fill({ type: 'I', id: 5 }, 0, 4);
+        frame();
+        expect(pulse).toHaveBeenCalledExactlyOnceWith('P2', player.color);
+        player.blind = { cells: [[230, 3]] };
+        frame();
+        grid[23][1] = { ...grid[23][1], blind: 1 };
+        frame();
+        player.blind.cells[0][1]--;
+        frame();
+        expect(pulse).toHaveBeenCalledOnce();
+        expect(watcher._renderMiniBoard).toHaveBeenCalledTimes(dirty ? 4 : 5);
+        expect(hashes).toHaveBeenCalledTimes(5);
+        expect(countsOnly).not.toHaveBeenCalled();
+    });
+
     it('performs no selectors or DOM writes for unchanged snapshots after first presentation', () => {
         const counts = counters();
         installDocument(counts);
@@ -184,6 +454,43 @@ describe('opponent HUD changed-value presentation', () => {
         expect(counts.clears).toBe(1);
         expect(board.garbageSegments.children[0].style.background).toBe('#00f');
         expect(board.garbageFill.style.height).toBe('5%');
+        expect(counts.classes).toBe(0);
+    });
+
+    it('shows the fallback for a non-string color even when it stringifies to the previous color', () => {
+        const counts = counters();
+        installDocument(counts);
+        const board = makeBoard(counts);
+        const watcher = makeWatcher(board);
+        const garbageQueue = queue([{ type: 'line', color: '#f00' }]);
+        const state = snapshot({ garbageQueue });
+        watcher.updateFromState([state]);
+        expect(board.garbageSegments.children[0].style.background).toBe('#f00');
+
+        garbageQueue.entries[0].color = ['#f00'];
+        watcher.updateFromState([state]);
+        expect(board.garbageSegments.children[0].style.background).toBe('#808080');
+        garbageQueue.entries[0].color = '#f00';
+        watcher.updateFromState([state]);
+        expect(board.garbageSegments.children[0].style.background).toBe('#f00');
+    });
+
+    it('clears and restores colors across a count-only update at the same total', () => {
+        const counts = counters();
+        installDocument(counts);
+        const board = makeBoard(counts);
+        const watcher = makeWatcher(board);
+        const entries = [{ type: 'line', color: '#f00' }, { type: 'line', color: '#00f' }];
+        const frame = snapshot({ garbageQueue: queue(entries) });
+        const raw = snapshot({ garbagePending: 2 });
+        watcher.updateFromState([frame]);
+        Object.assign(counts, counters());
+        watcher.updateFromState([raw]);
+        expect(board.garbageSegments.children).toHaveLength(0);
+        watcher.updateFromState([raw]);
+        watcher.updateFromState([frame]);
+        expect(board.garbageSegments.children.map((child) => child.style.background)).toEqual(['#f00', '#00f']);
+        expect(counts.clears).toBe(2);
         expect(counts.classes).toBe(0);
     });
 
@@ -411,7 +718,9 @@ describe('opponent HUD changed-value presentation', () => {
     });
 });
 
-function spotlightFixture({ width = 440, height = 650, viewport = 720 } = {}) {
+function spotlightFixture({
+    width = 440, height = 650, viewport = 720, startWidth = '',
+} = {}) {
     const counts = counters();
     const observers = [];
     const visibilityObservers = [];
@@ -431,6 +740,7 @@ function spotlightFixture({ width = 440, height = 650, viewport = 720 } = {}) {
     const panel = node(counts);
     const card = node(counts);
     const canvas = node(counts);
+    card.style.width = startWidth;
     const layout = { width, height, viewport, card };
     Object.defineProperty(stage, 'clientHeight', { get() { counts.reads++; return layout.height; } });
     Object.defineProperty(panel, 'clientWidth', { get() { counts.reads++; return layout.width; } });
@@ -546,11 +856,14 @@ describe('spectator spotlight layout ownership', () => {
     });
 
     it('rewires a replaced card once and retires the old layout observer', () => {
-        const { watcher, layout, observers, card, counts } = spotlightFixture();
+        const {
+            watcher, layout, observers, card, counts,
+        } = spotlightFixture();
         card.isConnected = false;
         layout.card = node(counts);
         watcher._resizeSpotlight();
         expect(observers[0].disconnect).toHaveBeenCalledTimes(1);
+        expect(card.style.width).toBe('');
         expect(layout.card.style.width).toBe('365px');
         Object.assign(counts, counters());
         watcher._resizeSpotlight();
@@ -567,6 +880,27 @@ describe('spectator spotlight layout ownership', () => {
         expect(watcher._spotlightLayout.dirty).toBe(false);
         observers[1].callback();
         expect(watcher._spotlightLayout.dirty).toBe(true);
+    });
+
+    it.each(['', '240px'])('restores the player card width %j after watching and resizing', (startWidth) => {
+        const {
+            watcher, canvas, card, layout,
+        } = spotlightFixture({ startWidth });
+        expect(card.style.width).toBe('365px');
+        watcher.setSpotlight(canvas);
+        layout.height = 500;
+        watcher._handleResize();
+        watcher._resizeSpotlight();
+        expect(card.style.width).toBe('290px');
+        watcher.destroy();
+        expect(card.style.width).toBe(startWidth);
+    });
+
+    it('leaves a replacement card width alone during late disposal', () => {
+        const { watcher, card } = spotlightFixture();
+        card.style.width = '202px';
+        watcher.destroy();
+        expect(card.style.width).toBe('202px');
     });
 
     it('disconnects the spotlight observer and clears references on disposal', () => {

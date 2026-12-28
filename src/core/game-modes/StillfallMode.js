@@ -14,6 +14,7 @@
  * (ui/stillfall/stillfall-hud.js) draws one and sends the other.
  */
 
+import { runFeedback } from '../game-feedback.js';
 import { SinglePlayerMode } from './SinglePlayerMode.js';
 import { GameState, restoreBoardState, spawnPiece } from '../game.js';
 import {
@@ -167,8 +168,8 @@ export class StillfallMode extends SinglePlayerMode {
         if (this._turns.length > 1) this._turns.pop();
         this._outcome = 'failed';
         this._reason = 'blocked';
-        this.deps.soundManager?.sfxPlayer?.playPuzzleMiss?.();
         this._publish();
+        runFeedback(() => this.deps.soundManager?.sfxPlayer?.playPuzzleMiss?.());
     }
 
     // ── Puzzle flow ──
@@ -265,14 +266,14 @@ export class StillfallMode extends SinglePlayerMode {
         this._outcome = judge(run);
         if (this._outcome === 'solved') {
             this._firstSolve = stillfallProgress.markSolved(puzzle.id);
-            this.deps.soundManager?.sfxPlayer?.playLevelUp?.();
             this._publish();
+            runFeedback(() => this.deps.soundManager?.sfxPlayer?.playLevelUp?.());
             return;
         }
         if (this._outcome === 'failed') {
             this._reason = failReason(run);
-            this.deps.soundManager?.sfxPlayer?.playPuzzleMiss?.();
             this._publish();
+            runFeedback(() => this.deps.soundManager?.sfxPlayer?.playPuzzleMiss?.());
             return;
         }
         this._turns.push({
@@ -293,7 +294,7 @@ export class StillfallMode extends SinglePlayerMode {
         if (this._outcome === 'open') this._turns.pop();
         const turn = /** @type {StillfallTurn} */ (this._turns.pop());
         this._restoreTurn(turn);
-        this.deps.soundManager?.sfxPlayer?.playMove?.();
+        runFeedback(() => this.deps.soundManager?.sfxPlayer?.playMove?.());
         return true;
     }
 
@@ -303,7 +304,7 @@ export class StillfallMode extends SinglePlayerMode {
         if (!first) return false;
         this._turns = [];
         this._restoreTurn(first);
-        this.deps.soundManager?.sfxPlayer?.playMove?.();
+        runFeedback(() => this.deps.soundManager?.sfxPlayer?.playMove?.());
         return true;
     }
 

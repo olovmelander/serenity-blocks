@@ -13,6 +13,7 @@ import {
 } from 'vitest';
 import { SteamCloudSyncManager } from '../../src/core/steam/steam-cloud-sync.js';
 import { OdysseyStateManager } from '../../src/core/odyssey/OdysseyStateManager.js';
+import { startOdysseyNewJourney } from '../../src/ui/odyssey/odyssey-new-journey.js';
 import { HighScoreManager } from '../../src/ui/high-scores.js';
 
 const steam = vi.hoisted(() => ({
@@ -141,6 +142,7 @@ beforeEach(() => {
 
 afterEach(() => {
     syncs.forEach((sync) => clearTimeout(sync.flushTimer));
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
 });
@@ -292,6 +294,51 @@ describe('New Journey with Steam Cloud on', () => {
         return dev;
     }
 
+    it.each([0, -1, -10000])('replaces an observed journey even with a %i ms clock offset', async (offset) => {
+        const { state, sync, saved } = device();
+        const time = Date.parse('2026-10-17T10:00:00.000Z');
+        state.journeyStartedAt = new Date(time).toISOString();
+        state.completeLevel(1, { ...CLEAR, stars: 2 });
+        state.completeLevel(2, CLEAR);
+        await upload(sync);
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(time + offset);
+        state.reset();
+        state.save();
+        state.completeLevel(1, CLEAR);
+        await upload(sync);
+        expect(Object.keys(cloudDoc().completedLevels)).toEqual(['1']);
+        expect(saved().completedLevels[1].stars).toBe(3);
+        expect(saved().journeyStartedAt).toBe(new Date(time + 1).toISOString());
+    });
+
+    it('keeps both the prior save and the active map if New Journey cannot commit', async () => {
+        const { state, saved } = device();
+        state.completeLevel(1, CLEAR);
+        const original = saved();
+        const oldLevels = state.completedLevels;
+        const remove = vi.spyOn(localStorage, 'removeItem');
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => { throw new Error('storage full'); });
+        const mode = {
+            odysseyState: state,
+            isInBoardView: true,
+            selectedLevelId: 2,
+            _updateHeaderProgress: vi.fn(),
+            _updateLevelSelectUI: vi.fn(),
+            closeOdysseyNavigator: vi.fn(),
+            _focusBoardLevelForLaunch: vi.fn(),
+            _offerFirstArrival: vi.fn(),
+        };
+        expect(await startOdysseyNewJourney(mode)).toBe(false);
+        expect(remove).not.toHaveBeenCalled();
+        expect(saved()).toEqual(original);
+        expect(state.completedLevels).toBe(oldLevels);
+        expect(state.journeyStartedAt).toBe(original.journeyStartedAt);
+        expect(mode.selectedLevelId).toBe(2);
+        expect(mode._updateHeaderProgress).not.toHaveBeenCalled();
+    });
+
     it('survives the upload that follows it', async () => {
         const { state, sync } = await journeyInTheCloud();
 
@@ -325,6 +372,32 @@ describe('New Journey with Steam Cloud on', () => {
         });
     });
 
+    it.each([
+        { journeyStartedAt: 'This-is-not-a-date' },
+        { journeyStartedAt: '2026-02-31T12:30:00.000Z' },
+        { journeyStartedAt: 1750000000000 },
+        { schemaVersion: 99 },
+        { recordSchema: 99 },
+    ])('cannot grant reset authority to unsupported metadata %j', (metadata) => {
+        const { sync, values } = device();
+        const valid = odysseyDoc({ completedLevels: { 1: { stars: 2 } } });
+        const unsafe = odysseyDoc({ ...metadata, completedLevels: { 2: { stars: 1 } } });
+        const key = 'serenityBlocks_odysseyProgress';
+        for (const [old, incoming] of [[valid, unsafe], [unsafe, valid]]) {
+            const raw = JSON.stringify(old);
+            values.set(key, raw);
+            expect(sync._applyOdyssey(incoming)).toBe(false);
+            expect(values.get(key)).toBe(raw);
+            expect(sync._mergeOdyssey(old, incoming)).toBeNull();
+            const state = new OdysseyStateManager();
+            if (old === unsafe) {
+                expect(state.save()).toBe(false);
+                expect(state.reset()).toBe(false);
+            }
+            expect(values.get(key)).toBe(raw);
+        }
+    });
+
     it('lets the later of two new journeys stand', () => {
         const { sync } = device();
         const first = odysseyDoc({
@@ -334,6 +407,97 @@ describe('New Journey with Steam Cloud on', () => {
 
         expect(sync._mergeOdyssey(first, second).journeyStartedAt).toBe('2026-11-03T09:00:00.000Z');
         expect(sync._mergeOdyssey(second, first).unlockedLevels).toEqual([1]);
+    });
+
+    it('keeps live clears across a failed save, re-entry, a failed merge and a successful retry', async () => {
+        const {
+            state, values, saved, sync,
+        } = device();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        state.completeLevel(1, CLEAR);
+        const remote = odysseyDoc({ completedLevels: { 2: { stars: 1 } } });
+        steam.cloud.set(ODYSSEY, JSON.stringify(remote));
+        const put = localStorage.setItem;
+        let blocked = true;
+        vi.spyOn(localStorage, 'setItem').mockImplementation((name, raw) => {
+            if (blocked && name === 'serenityBlocks_odysseyProgress') throw new Error('quota');
+            put(name, raw);
+        });
+        expect(state.completeLevel(3, CLEAR).persisted).toBe(false);
+        expect(state.completeLevel(4, CLEAR).persisted).toBe(false);
+        state.load();
+        expect(state.getTotalStars()).toBe(9);
+        await upload(sync);
+        expect(Object.keys(saved().completedLevels)).toEqual(['1']);
+        expect(cloudDoc()).toEqual(remote);
+        expect(sync.pendingUploads.has(ODYSSEY)).toBe(true);
+        blocked = false;
+        await sync.flushPendingUploads();
+        expect(state.getTotalStars()).toBe(10);
+        expect(Object.keys(cloudDoc().completedLevels)).toEqual(['1', '2', '3', '4']);
+        expect(device({ values }).state.getTotalStars()).toBe(10);
+        expect(sync.pendingUploads.has(ODYSSEY)).toBe(false);
+    });
+
+    it('retries a failed first local read instead of treating a queued campaign as missing', async () => {
+        const { state, sync } = device();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        state.completeLevel(1, CLEAR);
+        const read = localStorage.getItem;
+        let blocked = true;
+        vi.spyOn(localStorage, 'getItem').mockImplementation((key) => {
+            if (blocked && key === 'serenityBlocks_odysseyProgress') throw new Error('busy');
+            return read(key);
+        });
+        await upload(sync);
+        expect(sync.pendingUploads.has(ODYSSEY)).toBe(true);
+        expect(steam.cloud.has(ODYSSEY)).toBe(false);
+        blocked = false;
+        await sync.flushPendingUploads();
+        expect(cloudDoc().completedLevels[1].stars).toBe(3);
+    });
+
+    it('continues to settings while the local Odyssey startup read is unavailable', async () => {
+        const { sync, values, state } = device();
+        state.completeLevel(1, CLEAR);
+        await sync.syncFromCloud();
+        expect(cloudDoc('cloud_manifest.json').files[ODYSSEY].updatedAt).toBeGreaterThan(0);
+        state.completeLevel(2, CLEAR);
+        const boot = device({ values });
+        boot.sync.settingsManager = { get: () => ({ musicVolume: 0.09, keyBindings: {} }) };
+        const get = localStorage.getItem;
+        localStorage.getItem = (key) => {
+            if (key === 'serenityBlocks_odysseyProgress') throw new Error('local unavailable');
+            return get(key);
+        };
+        await boot.sync.syncFromCloud();
+        expect(cloudDoc('settings.json').settings.musicVolume).toBe(0.09);
+        expect(Object.keys(cloudDoc().completedLevels)).toEqual(['1']);
+
+        localStorage.getItem = get;
+        await boot.sync.syncFromCloud();
+        expect(Object.keys(cloudDoc().completedLevels)).toEqual(['1', '2']);
+    });
+
+    it.each(['missing', 'unchanged'])('backfills a clear missed during startup with %s indexes', async (index) => {
+        const { sync, values, state } = device();
+        if (index === 'unchanged') {
+            state.completeLevel(1, CLEAR);
+            await upload(sync);
+        }
+        // A different category has already initialized both manifests.
+        sync.settingsManager = { get: () => ({ musicVolume: 0.3, keyBindings: {} }) };
+        await sync.syncFromCloud();
+        expect(cloudDoc('cloud_manifest.json').files['settings.json']).toBeDefined();
+        state.completeLevel(1, CLEAR);
+        state.completeLevel(2, CLEAR);
+        const boot = device({ values });
+        await boot.sync.syncFromCloud();
+        expect(Object.keys(cloudDoc().completedLevels)).toEqual(['1', '2']);
+        steam.cloudWrite.mockClear();
+        await device({ values }).sync.syncFromCloud();
+        expect(steam.cloudWrite.mock.calls.filter(([name]) => name === ODYSSEY)).toEqual([]);
     });
 
     it('still unions progress within one journey, on both devices', () => {
@@ -419,6 +583,18 @@ describe('an Odyssey clear saved without a star', () => {
         expect(state.isLevelUnlocked(2)).toBe(true);
         expect(state.getLevelStars(1)).toBe(0);
         expect(saved().completedLevels[1]).toMatchObject({ stars: 0, bestScore: 450 });
+    });
+
+    it('combines aliases across devices once while keeping the archived reef separate', () => {
+        const { sync } = device();
+        const merged = sync._mergeOdyssey(
+            odysseyDoc({ completedLevels: { 1: STARLESS, '01': { stars: 3 } } }),
+            odysseyDoc({ completedLevels: { '01': { stars: 2 } }, retiredCompletions: { 'v3:10': STARLESS } }),
+        );
+        expect(Object.keys(merged.completedLevels)).toEqual(['1']);
+        expect(merged.completedLevels[1]).toMatchObject({ stars: 2, bestScore: 450 });
+        expect(merged.statistics.totalStars).toBe(2);
+        expect(merged.retiredCompletions['v3:10']).toMatchObject(STARLESS);
     });
 
     it.each([false, true])('merges with a two-star clear of the same orb into two stars (reverse=%s)', (reverse) => {

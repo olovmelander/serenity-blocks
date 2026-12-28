@@ -5,6 +5,7 @@ import { computeFfaJoinSyncpoint } from './join-syncpoint.js';
 import { normalizeFfaRoundSeed } from '../ffa-round-policy.js';
 import { encodeBase64 } from './resync-coordinator.js';
 import { captureFfaResyncSidecar } from './resync-sidecar.js';
+import { captureMatchClock } from './match-clock.js';
 
 /**
  * @typedef {Object} ResyncPayloadMeta
@@ -96,7 +97,7 @@ export function buildFfaResyncPayload(game, meta = {}) {
         header: {
             matchConfig: game.matchConfig,
             sharedSeed,
-            matchStartTime: game.matchStartTime,
+            ...captureMatchClock(game),
             roundGeneration: beforeFence.roundGeneration,
             simTick: beforeFence.simTick,
             snapshotSeq: beforeFence.snapshotSeq,
@@ -105,7 +106,6 @@ export function buildFfaResyncPayload(game, meta = {}) {
             downloadEpoch: meta.downloadEpoch ?? null,
             resyncId: meta.resyncId ?? null,
             inputBarrier: meta.inputBarrier ?? null,
-            sentAt: Date.now(),
             joinSyncpoint: before,
         },
         sidecar,

@@ -39,6 +39,7 @@ describe('peer liveness', () => {
     it('notes every packet let in, and forgets a peer whose session is cleared', () => {
         const net = network({ isHost: true });
         vi.spyOn(Date, 'now').mockReturnValue(50_000);
+        vi.spyOn(performance, 'now').mockReturnValue(50_000);
         expect(net._admitPacket('P1', 120)).toBe(true);
         expect(net.peerSilenceMs('P1', 53_000)).toBe(3000);
         net.clearNegotiatedProtocol('P1');

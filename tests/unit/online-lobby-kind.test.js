@@ -98,6 +98,63 @@ describe('a match in the list', () => {
         expect(html).toContain('btn-watch');
     });
 
+    it.each([
+        ['open', 4n],
+        ['waiting', 5n],
+        [undefined, 4n],
+        ['full', 3n],
+    ])('shows Full without Join for %s with %s members when capacity or the host closes entry', (status, players) => {
+        const browser = Object.create(LobbyBrowser.prototype);
+        const lobby = listed({ status, players, maxPlayers: 4n });
+        const html = browser.lobbyRowHtml(lobby);
+        expect(browser.canJoinLobby(lobby)).toBe(false);
+        expect(html).toContain('status-full">Full</span>');
+        expect(html).toContain('disabled>Full</button>');
+        expect(html).not.toContain('btn-join');
+        expect(html).toContain('btn-watch');
+    });
+
+    it('retains the match phase at capacity and restores Drop in when a seat opens', () => {
+        const game = listed({ status: 'playing', players: 4 });
+        expect(row(game)).toContain('status-playing">In progress</span>');
+        expect(row(game)).toContain('disabled>Full</button>');
+        expect(row({ ...game, players: 3 })).toContain('btn-dropin');
+        const finished = row({ ...game, status: 'finished' });
+        expect(finished).toContain('status-finished">Finished</span>');
+        expect(finished).toContain('disabled>Finished</button>');
+    });
+
+    it('scrolls the same action into view when a room moves, then falls back safely when it vanishes', () => {
+        const browser = Object.create(LobbyBrowser.prototype);
+        const button = (lobbyId, watch) => ({
+            dataset: { lobbyId },
+            classList: { contains: (name) => watch && name === 'btn-watch' },
+            focus: vi.fn(),
+        });
+        const active = button('1', true);
+        const other = button('2', false);
+        const join = button('1', false);
+        const watch = button('1', true);
+        const refresh = { focus: vi.fn() };
+        const buttons = [other, join, watch];
+        const list = { contains: () => true, querySelectorAll: () => buttons };
+        browser.container = { querySelector: (id) => (id === '#lobby-list' ? list : refresh) };
+        document.activeElement = active;
+        browser.lobbies = [listed({ id: '2' }), listed({ id: '1' })];
+        browser.renderLobbies();
+        expect(watch.focus).toHaveBeenCalledOnce();
+        expect(watch.focus.mock.calls[0][0]?.preventScroll).not.toBe(true);
+        expect(join.focus).not.toHaveBeenCalled();
+        expect(refresh.focus).not.toHaveBeenCalled();
+
+        document.activeElement = watch;
+        buttons.splice(1);
+        browser.lobbies.pop();
+        browser.renderLobbies();
+        expect(other.focus).not.toHaveBeenCalled();
+        expect(refresh.focus).toHaveBeenCalledOnce();
+    });
+
     it('is redrawn when its kind or its build changes', () => {
         const browser = Object.create(LobbyBrowser.prototype);
         const setter = vi.fn();

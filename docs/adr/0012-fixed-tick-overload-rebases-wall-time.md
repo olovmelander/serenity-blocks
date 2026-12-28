@@ -219,3 +219,25 @@ boundaries. Round retirement drains both boards before reset. The replay test
 compares input dispositions, ordered waves, routed garbage, board connectivity
 and score across cadences, including a catch-up during play.
 [Rebuild measurements and replay coverage](../BOT_AI_REBUILD_HANDOVER_2026-11.md)
+
+## Recording variable-clock solo games — 2026-12-27
+
+The normal solo clock stays `legacy-variable-v1` with v2.0 rules.
+A recorded command's 60 Hz frame can straddle a lock or a hit-stop
+boundary. The recorder now keeps the live command time and an optional
+`sim.motion` version 1 track. The track stores a spawn time per piece
+for the lock bonus and a gravity event only when a piece falls or locks.
+
+- A number is the exact simulation time of a one-row fall before any
+  command at that time. A triple gives the preceding command count,
+  exact time in milliseconds and row count. Zero rows means an automatic
+  lock on a grounded piece. A triple disambiguates ties with input polling.
+- The player merges the two ordered streams. Collision, deal, scoring
+  and cascades still use game code. Recorded timing already includes
+  any animation waits. Checkpoints store both cursors. An inconsistent
+  checkpoint can be skipped, and an invalid track fails loading.
+- Original v1 and older v2 files retain their frame-based interpretation.
+  Their exact order inside a frame cannot be recovered. The separate
+  v2.1 experimental fixed clock remains excluded from this player.
+
+See `tests/unit/demo-motion.test.js` and `tests/unit/demo-replay-clock.test.js`.

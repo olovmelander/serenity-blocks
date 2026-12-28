@@ -13,6 +13,9 @@ import {
 } from '../../src/core/game-modes/LocalMultiplayerMode.js';
 import { captureLocalMultiplayerRound } from '../../src/core/game-modes/local-multiplayer-loop.js';
 import { localMatchRespawns } from '../../src/core/game-modes/local-match-rules.js';
+import { createLocalMultiplayerFixedInputBinding } from '../../src/core/game-modes/local-multiplayer-fixed-tick.js';
+import { createBoardEffectHandlers } from '../../src/core/game-modes/board-effect-callbacks.js';
+import { piecePool } from '../../src/utils/object-pool.js';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
 import { LocalBotManager } from '../../src/core/ai/local-bot-manager.js';
 import { COLS, HIDDEN_ROWS, ROWS } from '../../src/core/constants.js';
@@ -92,7 +95,7 @@ function versusMode(numPlayers, config = {}) {
     mode._initializeSharedPieceRng(11);
     state.isPaused = false;
     mode.matchStats = {};
-    mode.matchStartTime = Date.now();
+    mode.matchStartTime = mode._wallNow();
     mode.roundStartTime = mode.matchStartTime;
     mode.boardScenes = [];
     mode._startGeneration = 1;
@@ -126,6 +129,53 @@ const isEmptyWell = (player) => player.lockedPieces.length === 0
     && player.boardGrid.every((row) => row.every((cell) => cell === null));
 
 describe('shared couch presentation', () => {
+    it('resets combo tint only on the board that respawns', async () => {
+        vi.useFakeTimers();
+        const mode = versusMode(2);
+        await topOut(mode, 1);
+        mode.boardScenes = [1, 2].map(() => ({
+            syncFromGameState: vi.fn(),
+            sharedEffects: { setComboCount: vi.fn() },
+        }));
+        mode._boardEffectHandlers = new Map(mode.boardScenes.map((scene, index) => {
+            const beats = createBoardEffectHandlers({ getScene: () => scene });
+            beats.lockBeat({});
+            beats.clearImpactBeat(1);
+            return [index + 1, beats];
+        }));
+        const counters = () => mode.boardScenes.map((scene) => scene.sharedEffects.setComboCount.mock.lastCall[0]);
+        expect(counters()).toEqual([1, 1]);
+
+        vi.advanceTimersByTime(RESPAWN_KEY_HOLD_MS);
+        expect(mode._onSeatPress(1)).toBe(true);
+        expect(counters()).toEqual([1, 0]);
+        for (const beats of mode._boardEffectHandlers.values()) {
+            beats.lockBeat({});
+            beats.clearImpactBeat(1);
+        }
+        expect(counters()).toEqual([2, 1]);
+    });
+
+    it('releases each blocked spawn while the other seat keeps playing', async () => {
+        vi.useFakeTimers();
+        const mode = versusMode(2, { gameType: 'ffa', endCondition: 'never' });
+        const [first, second] = mode.multiplayerState.players;
+        const other = second.currentPiece;
+        const baseline = piecePool.active.size;
+        for (let turn = 0; turn < 50; turn += 1) {
+            first.lockedPieces = [solidStack()];
+            first.boardCacheDirty = true;
+            mode._spawnFirstPiece(0);
+            expect(first.isAlive).toBe(false);
+            vi.advanceTimersByTime(RESPAWN_KEY_HOLD_MS);
+            expect(mode._onSeatPress(0)).toBe(true);
+        }
+        expect(piecePool.active.size).toBe(baseline);
+        expect(second.currentPiece).toBe(other);
+        expect(piecePool.active.has(other)).toBe(true);
+        mode.multiplayerState.reset();
+    });
+
     it('shows each human knockout and successful return once, while the bot still respawns', async () => {
         vi.useFakeTimers();
         const mode = versusMode(2, { playerSlots: [{ kind: 'bot' }, { kind: 'human' }] });
@@ -278,6 +328,17 @@ describe('a free-for-all death', () => {
 });
 
 describe('a person plays again', () => {
+    it.each([-3600000, 3600000])('holds the knocked-out seat across a %i ms wall correction', async (jump) => {
+        vi.useFakeTimers();
+        const mode = versusMode(2, { playerSlots: [{ kind: 'human' }, { kind: 'human' }] });
+        await topOut(mode, 0);
+        vi.setSystemTime(Date.now() + jump);
+        vi.advanceTimersByTime(RESPAWN_KEY_HOLD_MS - 1);
+        expect(mode._onSeatPress(0)).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(mode._onSeatPress(0)).toBe(true);
+    });
+
     it('only with their own key, and only once the hold after the death has passed', async () => {
         vi.useFakeTimers();
         const mode = versusMode(2, { playerSlots: [{ kind: 'human' }, { kind: 'human' }] });
@@ -348,6 +409,68 @@ describe('a person plays again', () => {
         expect(mode._onSeatPress(0)).toBe(false);
         expect(mode.multiplayerState.players[0].isAlive).toBe(false);
         expect(mode._downPlayers.size).toBe(0);
+    });
+
+    it('can play with the other device after respawning without disturbing the other seat', () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('window', {});
+        const mode = versusMode(2);
+        const { players } = mode.multiplayerState;
+        const inputController = new InputController();
+        const gamepadController = new GamepadController();
+        gamepadController.setGameActions({});
+        mode.deps = { inputController, gamepadController };
+        const inputBinding = createLocalMultiplayerFixedInputBinding({
+            players, inputController, gamepadController, isEnabled: () => true,
+        });
+        expect(inputBinding.install()).toBe(true);
+        mode._localSimulationLoop.fixedTickEnabled = true;
+        mode._localSimulationLoop.fixedLoop = { inputBinding };
+        mode._setupInputWrappers();
+
+        const left = (playerIndex, physicalKey) => inputController.enqueueFixedTickAction({
+            playerIndex, physicalKey, logicalAction: 'moveLeft', keyMapKey: physicalKey, event: {},
+        });
+        expect(left(0, 'ArrowLeft').accepted).toBe(true);
+        expect(left(1, 'a').accepted).toBe(true);
+        const loseSecondSeat = () => {
+            players[1].lockedPieces = [solidStack()];
+            players[1].boardCacheDirty = true;
+            mode._spawnFirstPiece(1);
+            expect(players[1].isAlive).toBe(false);
+            vi.advanceTimersByTime(RESPAWN_KEY_HOLD_MS);
+        };
+        loseSecondSeat();
+
+        const pad = {
+            buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+            axes: [0, 0, 0, 0],
+        };
+        pad.buttons[0].pressed = true;
+        gamepadController.processGamepadInput(pad, 1);
+        expect(players[1].isAlive).toBe(true);
+        expect(players[1].playerInput.pendingEdges).toEqual([]);
+
+        pad.buttons[0].pressed = false;
+        pad.buttons[14].pressed = true;
+        gamepadController.processGamepadInput(pad, 1);
+        inputController.releaseFixedTickKey('a');
+        expect(players[1].playerInput.pendingEdges).toMatchObject([{ action: 'move', value: -1, phase: 'down' }]);
+        expect(inputBinding.getActiveDevice(1)).toBe('gamepad');
+
+        // The pad is still held at the next knockout. Releasing it must not cancel the fresh key.
+        loseSecondSeat();
+        inputController.notifySeatPress(1, 'rotateRight');
+        expect(left(1, 'a').accepted).toBe(true);
+        pad.buttons[14].pressed = false;
+        gamepadController.processGamepadInput(pad, 1);
+        expect(players[1].playerInput.pendingEdges).toMatchObject([{ action: 'move', value: -1, phase: 'down' }]);
+        expect(inputBinding.getActiveDevice(1)).toBe('keyboard');
+        expect(inputBinding.getActiveDevice(0)).toBe('keyboard');
+        expect(players[0].playerInput.pendingEdges).toHaveLength(1);
+        inputBinding.dispose();
+        mode._removeInputWrappers();
+        mode.multiplayerState.reset();
     });
 
     it('from a real key press, routed by the keyboard controller to its seat', async () => {
@@ -558,6 +681,36 @@ describe('a bot plays again on its own', () => {
 });
 
 describe('the free-for-all match goal', () => {
+    it('counts both legacy knockouts before judging a tied frag goal', async () => {
+        vi.useFakeTimers();
+        const mode = versusMode(2, { endConditionValue: 1 });
+        const state = mode.multiplayerState;
+        state.lastAttackerIds = [1, 0];
+        const outcomes = [topOut(mode, 0), topOut(mode, 1)];
+        expect(state.players.map((player) => player.isAlive)).toEqual([false, false]);
+        expect(state.deaths).toEqual([1, 1]);
+        expect(state.frags).toEqual([1, 1]);
+        expect(mode._showPlayerDeathAnimation).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        await Promise.all(outcomes);
+        expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('draw');
+    });
+
+    it('cannot send a settle attack to a Survivor who topped out earlier this frame', async () => {
+        vi.useFakeTimers();
+        const mode = versusMode(2, { gameType: 'survivor', endConditionValue: 1 });
+        const state = mode.multiplayerState;
+        const outcome = topOut(mode, 0);
+        state.handleGarbageSummary(1, clear(3), null);
+        expect(state.garbageQueues[0].getTotalLines()).toBe(0);
+        await vi.advanceTimersByTimeAsync(ROUND_OUTCOME_MS);
+        await outcome;
+        expect(state.frags).toEqual([0, 0]);
+        expect(mode._showPlayerDeathAnimation).toHaveBeenCalledExactlyOnceWith(0, null);
+        expect(mode.handleRoundEnd).toHaveBeenCalledExactlyOnceWith('player2', true);
+        expect(mode._showMatchEnd).not.toHaveBeenCalled();
+    });
+
     it('ends the match on the kill that reaches the frag goal, and nobody comes back after it', async () => {
         vi.useFakeTimers();
         const mode = versusMode(3, { endConditionValue: 2, playerSlots: [{ kind: 'human' }, { kind: 'human' }, { kind: 'bot' }] });

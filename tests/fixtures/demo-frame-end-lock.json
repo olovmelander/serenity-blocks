@@ -1,0 +1,93 @@
+{
+  "version": "2.0",
+  "gameMode": "single-player",
+  "timestamp": 1798384484376,
+  "sim": {
+    "tickMs": 16.666666666666668,
+    "simulationClock": "legacy-variable-v1",
+    "startFrame": 0,
+    "durationFrames": 60,
+    "inputFormat": "accepted-commands-v1",
+    "motion": {
+      "version": 1,
+      "gravity": [
+        50,
+        83.33333333333333,
+        100,
+        116.66666666666667,
+        133.33333333333334,
+        150,
+        183.33333333333334,
+        200,
+        216.66666666666666,
+        233.33333333333334,
+        250,
+        283.3333333333333,
+        300,
+        316.6666666666667,
+        333.3333333333333,
+        350,
+        383.3333333333333,
+        400,
+        [
+          1,
+          900,
+          0
+        ],
+        950,
+        983.3333333333334,
+        1000
+      ],
+      "spawns": [
+        0,
+        0,
+        900,
+        900
+      ]
+    }
+  },
+  "initialState": {
+    "seed": 17,
+    "level": 40,
+    "dropInterval": 20,
+    "settings": {
+      "dasDelay": 120,
+      "dasInterval": 40,
+      "softDropInterval": 50,
+      "hitStopEnabled": true
+    },
+    "rulesVersion": "2.0"
+  },
+  "inputs": [
+    {
+      "f": 0,
+      "t": 0,
+      "a": "hardDrop"
+    },
+    {
+      "f": 54,
+      "t": 900,
+      "a": "move",
+      "d": 1
+    },
+    {
+      "f": 54,
+      "t": 900,
+      "a": "hardDrop"
+    }
+  ],
+  "checkpoints": [],
+  "metadata": {
+    "duration": 1000,
+    "durationFrames": 60,
+    "finalScore": 123,
+    "linesCleared": 0,
+    "level": 1,
+    "inputCount": 3,
+    "seed": 17,
+    "finalBoardDigest": "a3368a86",
+    "gameOver": false,
+    "durationMs": 1000,
+    "score": 123
+  }
+}

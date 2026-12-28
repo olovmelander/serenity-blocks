@@ -1,9 +1,10 @@
-import Phaser from 'phaser';
 import { BaseGameMode } from './BaseGameMode.js';
 import { BoardJuice } from '../../rendering/phaser/board-juice.js';
-import { phaserBoardRuntimeConfig } from '../../rendering/phaser/frame-rate-policy.js';
+import {
+    createOnlineBoard, disposeOnlineBoard, prepareOnlineRenderer, releaseOnlineRenderer, showSpectatorBoard,
+} from '../../rendering/phaser/online-match-board.js';
 import { ComboTracker, noteLockForCombo, announceCombo } from '../combo-tracker.js';
-import { GAME_MODES, COLS, ROWS } from '../constants.js';
+import { GAME_MODES } from '../constants.js';
 import { SteamNetworking } from '../steam/steam-networking.js';
 import steamService from '../steam/steam-service.js';
 import { FFAGameStateP2P } from '../multiplayer/ffa-p2p-game-state.js';
@@ -14,6 +15,8 @@ import {
     clearDeathState, enterDeadSpectate, exitDeadSpectate, hideDropInWaitingBanner, reconcileDeathOverlay,
     showDeathAnimation, showDropInWaitingBanner,
 } from '../../ui/online-knockout-screens.js';
+import { returnFfaToLobby } from '../multiplayer/ffa-round-policy.js';
+import { resultBoardFrame } from '../multiplayer/ffa/result-boards.js';
 import { predatesRespawn } from '../multiplayer/ffa/respawn.js';
 import { readMinAttackLines } from '../garbage.js';
 import {
@@ -31,11 +34,13 @@ import { OpponentWatchManager, wireSpectatorSpotlight } from '../../ui/opponent-
 import { OnlineScoreboard } from '../../ui/online-scoreboard.js';
 import { OnlineKillFeed } from '../../ui/online-kill-feed.js';
 import { OnlineChat } from '../../ui/online-chat.js';
+import { rememberChatMessage } from '../multiplayer/chat-history.js';
+import { cancelLobbyEntry, openLobby } from '../multiplayer/lobby-entry.js';
 import { setChatLobbyType } from '../../ui/chat-moderation.js';
 import { ensureOnlinePlayNotice, hasSeenOnlinePlayNotice } from '../../ui/online-play-notice.js';
 import { menuCoversGame } from '../../ui/sheet-input.js';
 import { MultiplayerScoreboardOverlay } from '../../ui/multiplayer-scoreboard-overlay.js';
-import { updateNextQueue } from '../../ui/next-queue-ui.js';
+import { NEXT_QUEUE_SLOTS, updateNextQueue } from '../../ui/next-queue-ui.js';
 import { OnlineVersusHud, VICTORY_BEAT_MS } from '../../ui/online-versus-hud.js';
 import { announceNewHost, handleOnlineSessionExit, KNOWN_EXIT_REASONS } from '../../ui/online-session-exit.js';
 import { settleMatchResult } from './online-departure-win.js';
@@ -43,6 +48,7 @@ import { createOnlineInputHooks } from './online-input-hooks.js';
 import { recordOnlineMatchStats } from './online-steam-stats.js';
 import { MessageTypes } from '../network/message-types.js';
 import { SnapshotInterpolator } from '../network/snapshot-interpolation.js';
+import { pingTimestampMs, sessionTimeMs } from '../network/session-time.js';
 // Central registry reader (src/core/flags.js, Phase 0.6) — replaces the former
 // local readOnlineNetFlag clone; identical URL → localStorage → default semantics.
 import { readFlag as readOnlineNetFlag } from '../flags.js';
@@ -55,6 +61,30 @@ import {
     removeOnlineFixedGamepadAdapter,
     removeOnlineFixedKeyboardAdapter,
 } from '../multiplayer/online-fixed-input.js';
+
+// The reliable player list holds a disconnected seat through a blip.
+// Board snapshots and render samples can omit presence or predate a return.
+function opponentDisconnected(roster, player) {
+    const seat = roster?.get?.(player.steamId ?? player.id);
+    return (seat?.isDisconnected ?? player.isDisconnected) === true;
+}
+
+function createOpponentSlot() {
+    return {
+        id: null,
+        steamId: null,
+        name: null,
+        color: null,
+        isAlive: true,
+        isDisconnected: false,
+        frags: 0,
+        garbageQueue: null,
+        garbagePending: 0,
+        grid: null,
+        currentPiece: null,
+        nextPieces: null,
+    };
+}
 
 /**
  * OnlineMultiplayerMode - Online FFA multiplayer mode with lobby system
@@ -101,6 +131,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this.renderFrameUnsub = null;
         this.playerListRichPresenceUnsub = null;
         this._kickedUnsub = null; this._joinRejectedUnsub = null; this._handledSessionExit = null;
+        this._matchStage = null;
         this._uiSetupComplete = false;
         this.networkHandlersRegistered = false;
         this.lastPlayerSignature = '';
@@ -143,27 +174,14 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // RAF throttling for RENDER_FRAME events (batch multiple events per frame)
         this._renderFrameScheduled = false;
         this._pendingRenderDetail = null;
-        // Cache local player reference (changes rarely, avoids find() every frame)
-        this._cachedLocalId = null;
-        this._cachedLocalPlayerIndex = -1;
+        this._renderFrameId = null;
         // Pre-allocated opponent slots (reused every frame, saves ~300 allocations/sec).
         // Sized 8 (the max roster): a PLAYER sees ≤7 opponents (one of 8 is local), but a
         // SPECTATOR has no local board and watches the FULL roster of up to 8 — so the
         // _processRenderFrame opponent loop must be able to feed all 8 boards a fresh piece.
-        this._opponentSlots = new Array(8).fill(null).map(() => ({
-            id: null,
-            steamId: null,
-            name: null,
-            color: null,
-            isAlive: true,
-            frags: 0,
-            garbageQueue: null,
-            garbagePending: 0,
-            grid: null,
-            currentPiece: null,
-            nextPieces: null,
-        }));
-        this._activeOpponentCount = 0;
+        this._opponentSlots = Array.from({ length: 8 }, createOpponentSlot);
+        this._activeOpponents = [];
+        this._localPreview = null;
 
         // SPECTATOR render driver: a watch-only spectator never joins ffaGameState.players
         // and never runs the unified game loop, so it never emits RENDER_FRAME and
@@ -177,6 +195,11 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
     getModeId() {
         return GAME_MODES.ONLINE_MULTIPLAYER;
+    }
+
+    // Board setup and the countdown own this session before inputs go live.
+    get hasActiveMatch() {
+        return this.isInMatch || !!this._matchStage || this.ffaGameState?._matchStarting === true;
     }
 
     getDisplayName() {
@@ -232,11 +255,16 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 await this.handleLobbyBrowserCancelled();
                 return;
             }
+            await prepareOnlineRenderer(this);
+            if (this._onlineActivation !== activation || !this.isActive) return;
             await this.showLobbyBrowser();
         } catch (error) {
             if (this._onlineActivation !== activation || !this.isActive) return;
+            releaseOnlineRenderer(this);
             console.error('[OnlineMultiplayer] Failed to activate:', error);
-            window.dispatchEvent(new CustomEvent('serenity:toast', { detail: { message: `Online play could not start. ${error.message}`, type: 'error' } }));
+            window.dispatchEvent(new CustomEvent('serenity:toast', {
+                detail: { message: `Online play could not start. ${error.message}`, type: 'error' },
+            }));
             throw error;
         }
     }
@@ -304,7 +332,10 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             );
             this.cleanupHandlers.push(this.matchResultsUnsub);
             // A host change mid-match was silent: every player is told who hosts now.
-            this.cleanupHandlers.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.HOST_MIGRATED, (d) => announceNewHost(this, d)));
+            this.cleanupHandlers.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.HOST_MIGRATED, (detail) => {
+                this._resetRenderFrames();
+                announceNewHost(this, detail);
+            }));
         }
     }
 
@@ -315,29 +346,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         if (!this.lobbyBrowser) {
             throw new Error('Lobby browser not initialized');
         }
-        await this.lobbyBrowser.show();
+        // The public Steam search is independent of theme startup, Create and direct invites.
+        await this.lobbyBrowser.show({ waitForRefresh: false });
     }
 
     /**
      * Called when lobby browser is cancelled
      */
     async handleLobbyBrowserCancelled() {
-        // Manually deactivate this mode since we can't access gameModeManager
-        // (gameModeManager is not in deps to avoid circular dependency)
-        this.isActive = false;
-        this.isRunning = false;
-        this.isPaused = false;
-
-        // Show intro animation background with logo
-        const { introAnimation } = await import('../../ui/intro-animation.js');
-        if (introAnimation && this.deps.soundManager) {
-            introAnimation.showBackgroundOnly(this.deps.soundManager);
-        }
-
-        // Show start modal
-        if (this.deps.modalManager) {
-            this.deps.modalManager.show('start');
-        }
+        return this._handleExitToMenu();
     }
 
     /**
@@ -346,29 +363,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     async handleJoinLobby(lobbyId, options = {}) {
         // Nothing is joined (an invite included) before the online notice has been read.
         if (this.steamNetworking?.mockMode !== true && !hasSeenOnlinePlayNotice()) return;
+        if (this.currentLobbyId || this.ffaGameState) this._releaseLobby();
+        this.lobbyBrowser?.hide();
+        this.matchConfigModal?.hide();
+        const entry = openLobby(this, () => this.steamNetworking.joinLobby(lobbyId), lobbyId);
         try {
+            await entry.ready;
+            if (!entry.current()) return;
             const asSpectator = !!options.asSpectator;
             this.isSpectator = asSpectator;
-
-            // Leave any existing lobby state before joining a new one
-            if (this.currentLobbyId && this.currentLobbyId !== lobbyId && this.steamNetworking) {
-                this.steamNetworking.leaveLobby();
-                this.currentLobbyId = null;
-                this._clearLobbyRichPresence();
-            }
-
-            if (this.ffaGameState) {
-                this.ffaGameState.cleanup();
-                this.ffaGameState = null;
-            }
-
-            if (this.lobbyBrowser) {
-                this.lobbyBrowser.hide();
-            }
-
-            // Join the lobby via Steam
-            await this.steamNetworking.joinLobby(lobbyId);
-            this.currentLobbyId = lobbyId;
             this._handledSessionExit = null;
             if (!this._kickedUnsub) {
                 this._kickedUnsub = onMultiplayerEvent(
@@ -395,43 +398,46 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 this._configureLocalInputHooks(this.ffaGameState);
             }
 
-            // Announce join to host (carries asSpectator so the host won't roster a spectator)
-            this.ffaGameState.announceJoin();
-
-            // Fetch lobby name, and who can join: a match from the public list is public
-            // whatever its host says; chat and "Join game" follow it (multiplayer/lobby-type.js).
-            let lobbyName = 'FFA Match';
-            let declared = null;
-            try {
-                const name = await this.steamNetworking.getLobbyData(lobbyId, 'game_name');
-                if (name) lobbyName = name;
-                declared = await this.steamNetworking.getLobbyData(lobbyId, LOBBY_TYPE_KEY);
-            } catch (err) {
-                console.warn('[OnlineMultiplayer] Failed to fetch lobby name:', err);
-            }
+            // A host can start the countdown in its first reply. Subscribe before the
+            // greeting, even when Steam has not returned the room's name or visibility.
+            const game = this.ffaGameState;
             const listed = !this.steamNetworking.mockMode && this.lobbyBrowser?.lists(lobbyId);
+            game.lobbyId = lobbyId;
+            game.lobbyName = 'FFA Match';
+            this.lobbyType = null;
+            setChatLobbyType(chatLobbyType(null));
+            this.showWaitingRoom();
+            game.announceJoin();
+
+            // Late data must not reopen a match, or publish a private replacement's ID.
+            let name;
+            let declared;
+            try {
+                [name, declared] = await Promise.all([
+                    this.steamNetworking.getLobbyData(lobbyId, 'game_name'),
+                    this.steamNetworking.getLobbyData(lobbyId, LOBBY_TYPE_KEY),
+                ]);
+            } catch (err) {
+                if (this.ffaGameState !== game) return;
+                console.warn('[OnlineMultiplayer] Failed to fetch lobby details:', err);
+            }
+            if (!entry.current() || this.ffaGameState !== game || this.currentLobbyId !== lobbyId) return;
+            if (name) game.lobbyName = name;
             this.lobbyType = joinedLobbyType({ declared, listed });
             setChatLobbyType(chatLobbyType(this.lobbyType));
-
-            // Update game state with lobby info
-            if (this.ffaGameState) {
-                this.ffaGameState.lobbyId = lobbyId;
-                this.ffaGameState.lobbyName = lobbyName;
-            }
-
+            this.lobbyWaitingRoom?.setLobbyType(this.lobbyType);
+            if (this.lobbyWaitingRoom?.isVisible) this.lobbyWaitingRoom.updateMatchInfo();
             this._setLobbyRichPresence();
-
-            // Show waiting room
-            this.showWaitingRoom();
         } catch (error) {
+            if (!entry.current()) return;
             console.error('[OnlineMultiplayer] Failed to join lobby:', error);
-            this._clearLobbyRichPresence();
+            this._releaseLobby();
             try {
                 if (this.lobbyBrowser) await this.showLobbyBrowser();
             } catch (showErr) {
                 console.warn('[OnlineMultiplayer] Failed to restore lobby browser:', showErr.message);
             }
-            this.lobbyBrowser?.showError(`Could not join that match. ${error.message}`); // shown again, with why
+            if (entry.current()) this.lobbyBrowser?.showError(`Could not join that match. ${error.message}`);
         }
     }
 
@@ -459,11 +465,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Handle creating a new lobby with custom configuration
      */
     async handleCreateLobby(config) {
+        if (this.currentLobbyId || this.ffaGameState) this._releaseLobby();
+        this._handledSessionExit = null; // an earlier session's exit must not swallow this one's
+        const kind = { gameType: readVersusGameType(config), attackStyle: readVersusAttackStyle(config) };
+        const entry = openLobby(this, () => this.steamNetworking.createLobby({ ...config, ...kind }));
         try {
-            this._handledSessionExit = null; // an earlier session's exit must not swallow this one's
-            // Create lobby via Steam. The match list shows the game type and attack style.
-            const kind = { gameType: readVersusGameType(config), attackStyle: readVersusAttackStyle(config) };
-            const lobbyId = await this.steamNetworking.createLobby({ ...config, ...kind });
+            await entry.ready;
+            if (!entry.current()) return;
+            const lobbyId = this.currentLobbyId;
+            this.isSpectator = false;
 
             // Create FFA game state as host
             this.ffaGameState = new FFAGameStateP2P(
@@ -489,7 +499,6 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 maxPlayers: config.maxPlayers,
             };
 
-            this.currentLobbyId = lobbyId;
             this.lobbyType = createdLobbyType(config.lobbyType);
             setChatLobbyType(chatLobbyType(this.lobbyType));
 
@@ -511,6 +520,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             // Show waiting room
             this.showWaitingRoom();
         } catch (error) {
+            if (!entry.current()) return;
+            this._releaseLobby();
             console.error('[OnlineMultiplayer] Failed to create lobby:', error);
             throw error; // the create sheet stays open and shows the reason inline
         }
@@ -524,16 +535,15 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             throw new Error('Game state not initialized');
         }
 
-        // Create waiting room UI if not already created
-        if (!this.lobbyWaitingRoom) {
+        // A rematch keeps the same room. Drafts and activity belong to that
+        // session, even if a different session reuses the same Steam lobby ID.
+        if (this.lobbyWaitingRoom?.gameState !== this.ffaGameState) {
+            this.lobbyWaitingRoom?.destroy();
             this.lobbyWaitingRoom = new LobbyWaitingRoom(
                 this.ffaGameState,
                 () => this.handleMatchStart(),
                 () => this.handleLeaveLobby(),
             );
-        } else {
-            // Update game state reference
-            this.lobbyWaitingRoom.gameState = this.ffaGameState;
         }
         // An invite-only room shows no lobby ID to pass on.
         this.lobbyWaitingRoom.setLobbyType(this.lobbyType);
@@ -567,16 +577,23 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         if (!this.matchPreparingUnsub) {
             this.matchPreparingUnsub = onMultiplayerEvent(
                 MULTIPLAYER_EVENTS.MATCH_PREPARING,
-                () => this._setupMatchUI(),
+                (event) => {
+                    if (!event?.gameState || event.gameState === this.ffaGameState) this._setupMatchUI();
+                },
             );
             this.cleanupHandlers.push(this.matchPreparingUnsub);
+            this.cleanupHandlers.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.RETURNED_TO_LOBBY, ({ gameState }) => {
+                if (gameState === this.ffaGameState) this._returnToLobbyLocal();
+            }));
         }
 
         // Listen for MATCH_STARTED - game actually starts after countdown
         if (!this.matchStartedUnsub) {
             this.matchStartedUnsub = onMultiplayerEvent(
                 MULTIPLAYER_EVENTS.MATCH_STARTED,
-                () => this._activateMatch(),
+                (event) => {
+                    if (!event?.gameState || event.gameState === this.ffaGameState) this._activateMatch();
+                },
             );
             this.cleanupHandlers.push(this.matchStartedUnsub);
         }
@@ -586,42 +603,49 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Handle leaving lobby
      */
     handleLeaveLobby() {
-        this.matchResultsModal?.hide();
-
-        // Leave current lobby via Steam
-        if (this.currentLobbyId && this.steamNetworking) {
-            this.steamNetworking.leaveLobby();
-            this.currentLobbyId = null;
-        }
-
-        this._clearLobbyRichPresence();
-
-        // Cleanup game state
-        if (this.ffaGameState) {
-            this.ffaGameState.cleanup();
-            this.ffaGameState = null;
-        }
-
-        // Show lobby browser again
+        cancelLobbyEntry(this);
+        this._releaseLobby();
         this.showLobbyBrowser();
     }
 
-    /**
-     * Handle match start - Initialize game rendering
-     */
-    /**
-     * Set up match UI - called BEFORE countdown starts
-     * Shows boards, chat, scoreboard behind the countdown overlay
-     */
-    async _setupMatchUI() {
-        console.log('[OnlineMultiplayer] Setting up match UI...');
-        this.lastNextPieceIds = '';
-        this.matchResultsModal?.hide();
+    _releaseLobby() {
+        this._clearResultsAutoAdvance();
+        if (this.matchResultsModal?.isVisible) this.matchResultsModal.hide();
+        this.lobbyWaitingRoom?.destroy();
+        this.lobbyWaitingRoom = null;
+        if (this.currentLobbyId) this.steamNetworking?.leaveLobby();
+        this.currentLobbyId = null;
+        this._clearLobbyRichPresence();
+        this.ffaGameState?.cleanup();
+        this.ffaGameState = null;
+    }
 
-        if (this._uiSetupComplete) {
-            console.log('[OnlineMultiplayer] UI already set up, skipping');
-            return;
+    /** A countdown or live join owns its board and every continuation of its setup. */
+    _setupMatchUI() {
+        const previous = this._matchStage;
+        const game = this.ffaGameState;
+        const round = game?.roundGeneration;
+        if (previous && previous.game === game && previous.round === round
+            && !this._victoryBeatTimer && !this._ownConnectionCheck) return previous.ready;
+        if (previous || this.isInMatch || this._victoryBeatTimer || this._ownConnectionCheck) {
+            this._cleanupGameRendering();
+            this.isInMatch = false;
         }
+        const stage = { game, round };
+        this._matchStage = stage;
+        stage.ready = this._prepareMatchUI(stage).catch(async (error) => {
+            if (this._matchStage !== stage) return false;
+            console.error('[OnlineMultiplayer] Unable to prepare the match', error);
+            await handleOnlineSessionExit(this, { reason: 'board_unavailable' });
+            return false;
+        });
+        return stage.ready;
+    }
+
+    async _prepareMatchUI(stage) {
+        this._clearResultsAutoAdvance();
+        this._localPreview = null;
+        this.matchResultsModal?.hide();
 
         // Hide waiting room
         if (this.lobbyWaitingRoom) {
@@ -652,7 +676,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         if (this.ffaGameState?.isSpectator) {
             this._showSpectatorMainBoardPlaceholder();
         } else {
-            await this._createMainBoard();
+            await this._createMainBoard(stage);
+            if (this._matchStage !== stage) return false;
         }
 
         // Create opponent watch manager (spectators watch the FULL roster here)
@@ -670,7 +695,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         // A drop-in's match went live during the await on the board: no countdown waits on this.
         this._uiSetupComplete = !this.isInMatch;
-        console.log('[OnlineMultiplayer] ✅ Match UI ready (waiting for countdown)');
+        return true;
     }
 
     /**
@@ -703,7 +728,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // Reset UI setup flag for next match
         this._uiSetupComplete = false;
 
-        this._matchActiveSince = Date.now(); // this computer's own clock for the match (online-steam-stats.js)
+        this._matchActiveSince = sessionTimeMs(); // local time in play for online-steam-stats.js
         // Dispatch Rich Presence update for match start
         const playerCount = this.ffaGameState?.players?.size || 1;
         window.dispatchEvent(new CustomEvent('game:matchPosition', {
@@ -735,8 +760,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * @deprecated Use _setupMatchUI() and _activateMatch() instead
      */
     async handleMatchStart() {
-        await this._setupMatchUI();
-        this._activateMatch();
+        const ready = this._setupMatchUI();
+        if (await ready && this._matchStage?.ready === ready) this._activateMatch();
     }
 
     _handleMatchResults(detail) {
@@ -811,6 +836,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 this._handleReturnToLobby();
             }, AUTO_RETURN_MS);
         }
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.MATCH_RELEASED, { mode: this });
     }
 
     /** Cancel the results-screen host-idle auto-advance timer (host only sets it). */
@@ -857,7 +883,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     _handleReturnToLobby() {
         this._clearResultsAutoAdvance();
         if (this.steamNetworking?.isHost) {
-            this.steamNetworking.broadcastToAll?.(MessageTypes.RETURN_TO_LOBBY, {});
+            this.steamNetworking.broadcastToAll?.(MessageTypes.RETURN_TO_LOBBY, {
+                roundGeneration: this.ffaGameState?.roundGeneration,
+            });
         }
         this._returnToLobbyLocal();
     }
@@ -871,15 +899,10 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this._cleanupGameRendering();
         this.isInMatch = false;
 
-        if (this.ffaGameState) {
-            this.ffaGameState.gamePhase = 'waiting';
-            this.ffaGameState.winner = null;
-            if (this.ffaGameState.resetReadyStates) {
-                this.ffaGameState.resetReadyStates();
-            }
-        }
+        if (this.ffaGameState) returnFfaToLobby(this.ffaGameState);
 
         this.showWaitingRoom();
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.MATCH_RELEASED, { mode: this });
     }
 
     /**
@@ -892,6 +915,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         await this.onDeactivate();
 
         const { introAnimation } = await import('../../ui/intro-animation.js');
+        if (this._onlineActivation) return;
         if (introAnimation && this.deps.soundManager) {
             introAnimation.showBackgroundOnly(this.deps.soundManager);
         }
@@ -929,105 +953,12 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         if (statsBar) statsBar.style.display = 'none';
     }
 
-    /**
-     * Create main Phaser board for local player
-     */
-    /**
-     * Spectators have no board — fill the main-board slot with a clear "watching" panel
-     * instead of an empty/broken container or a Phaser game with no gameState.
-     */
     _showSpectatorMainBoardPlaceholder() {
-        const container = document.getElementById('online-main-board');
-        if (!container) return;
-        this.mainBoardScene = null;
-        this.mainPhaserGame = null;
-        // A spectator has no local board → flag the layout so local-only chrome (the
-        // own-stats bar, which would just show zeros) is hidden via CSS.
-        document.getElementById('online-multiplayer-container')?.classList.add('spectating');
-        // A spectator has no board of its own — turn the main board into a "spotlight" that
-        // shows ONE selected player at full size. The OpponentWatchManager drives the canvas
-        // (setSpotlight, wired in _createOpponentBoards); clicking a mini-board picks who.
-        container.innerHTML = `
-            <div class="spectator-spotlight">
-                <div class="spectator-spotlight-header">
-                    <span class="spectator-spotlight-eye">Watching</span>
-                    <span class="spectator-spotlight-name">Pick a board</span>
-                    <span class="spectator-spotlight-frags"></span>
-                </div>
-                <div class="spectator-spotlight-stage">
-                    <div class="spectator-spotlight-board-row">
-                        <div class="garbage-indicator spectator-spotlight-garbage">
-                            <div class="garbage-fill"></div>
-                            <div class="garbage-segments"></div>
-                            <div class="garbage-glow"></div>
-                        </div>
-                        <canvas class="spectator-spotlight-canvas"></canvas>
-                    </div>
-                </div>
-                <div class="spectator-spotlight-hint"><span class="sb-when-not-pad">Click a board on the left to spotlight a player</span><span class="sb-when-pad"><kbd class="sb-kbd">&larr;</kbd> <kbd class="sb-kbd">&rarr;</kbd> spotlight another player</span></div>
-            </div>
-        `;
+        showSpectatorBoard(this);
     }
 
-    async _createMainBoard() {
-        const container = document.getElementById('online-main-board');
-        if (!container) {
-            throw new Error('Main board container not found');
-        }
-        // CRITICAL: dispose any EXISTING board before creating a new one. _setupMatchUI can run
-        // again (it resets _uiSetupComplete in _activateMatch) on a new round / rematch / host
-        // migration — and without this each call mounts ANOTHER position:relative <canvas>.
-        // Stacked canvases push the live board out of the overflow:hidden frame, so the board
-        // renders content but looks EMPTY ("no tetrominos") from round 2 on, and each orphaned
-        // Phaser game leaks a WebGL context. Guarantee exactly one board canvas.
-        if (this.mainPhaserGame) {
-            try { this.mainPhaserGame.destroy(true); } catch (e) { /* best-effort */ }
-            this.mainPhaserGame = null;
-            this.mainBoardScene = null;
-        }
-        // Belt-and-suspenders: clear any leftover/orphaned canvases a prior game didn't remove.
-        container.innerHTML = '';
-        // Playing locally (not spectating) → ensure the spectator layout flag is cleared.
-        document.getElementById('online-multiplayer-container')?.classList.remove('spectating');
-
-        // Import BoardScene dynamically using factory function
-        const { createBoardScene } = await import('../../rendering/phaser/board-scene.js');
-        const BoardScene = createBoardScene(Phaser);
-
-        // Use fixed internal resolution for consistent rendering
-        // This matches how LocalMultiplayerMode handles it
-        const FIXED_BLOCK_SIZE = 40;
-        const internalWidth = COLS * FIXED_BLOCK_SIZE; // 10 * 40 = 400
-        const internalHeight = ROWS * FIXED_BLOCK_SIZE; // 20 * 40 = 800
-
-        // Create Phaser game for local player
-        // Use Scale.NONE and let CSS handle sizing - matches single player approach
-        this.mainPhaserGame = new Phaser.Game({
-            ...phaserBoardRuntimeConfig(this.deps, Phaser.WEBGL),
-            parent: container,
-            width: internalWidth,
-            height: internalHeight,
-            transparent: true,
-            scene: BoardScene,
-            scale: {
-                mode: Phaser.Scale.NONE,
-                autoCenter: Phaser.Scale.NO_CENTER,
-                width: internalWidth,
-                height: internalHeight,
-            },
-            render: {
-                pixelArt: true,
-            },
-        });
-
-        // Wait for scene to be ready
-        return new Promise((resolve) => {
-            this.mainPhaserGame.events.once('ready', () => {
-                this.mainBoardScene = this.mainPhaserGame.scene.getScene('BoardScene');
-                console.log('[OnlineMultiplayer] Main board scene ready');
-                resolve();
-            });
-        });
+    _createMainBoard(stage) {
+        return createOnlineBoard(this, stage);
     }
 
     /**
@@ -1121,10 +1052,10 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             // What this player is shown (chat on, nobody muted) is ui/chat-moderation.js's.
             const localPlayerId = this.ffaGameState?.localPlayerId;
             const colorOf = (steamId) => this._getPlayerColor(steamId);
-            this.chat = new OnlineChat(chatContainer, (text) => this._sendChatMessage(text), { localPlayerId, colorOf });
-            this.chat.addSystemMessage('Match started. Good luck.');
-            // Restore chat history from game state (history lines are in a shape OnlineChat draws).
-            (this.ffaGameState?.chatHistory || []).forEach((msg) => this.chat.addMessage(msg));
+            this.chat = new OnlineChat(chatContainer, (text) => this._sendChatMessage(text), {
+                localPlayerId, colorOf,
+            });
+            this.chat.restoreMatch(this.ffaGameState?.chatHistory || []);
         }
 
         console.log('[OnlineMultiplayer] Right panel initialized');
@@ -1134,10 +1065,20 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Register network handlers for state sync
      */
     _registerNetworkHandlers() {
-        if (this.networkHandlersRegistered || !this.steamNetworking) {
-            return;
+        if (!this.steamNetworking) return;
+        // Listeners belong to the room, counters to the current match. Rematches
+        // reuse the listeners after _cleanupGameRendering retired both counters.
+        this._ensureNetworkStats();
+        if (!this.snapshotStats) {
+            this.snapshotStats = {
+                count: 0,
+                drops: 0,
+                lastAt: null,
+                avgInterval: null,
+            };
         }
 
+        if (this.networkHandlersRegistered) return;
         this.renderFrameUnsub = onMultiplayerEvent(
             MULTIPLAYER_EVENTS.RENDER_FRAME,
             (detail) => this._handleRenderFrame(detail),
@@ -1186,18 +1127,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             ({ state } = {}) => this.hud?.updateHotPotato(this._describeHotPotato(state)),
         );
 
-        // A4d: the host returned everyone to the lobby (manual or idle auto-advance).
-        // Peers follow without re-broadcasting (host is the sole initiator).
-        const returnToLobbyHandler = () => {
-            if (this.steamNetworking?.isHost) return;
-            console.log('[OnlineMultiplayer] Host returned to lobby — following');
-            this._returnToLobbyLocal();
-        };
-
         this.steamNetworking.on(MessageTypes.GAME_PLAYER_FRAG, fragHandler);
         this.steamNetworking.on(MessageTypes.GAME_PLAYER_DIED, deathHandler);
         this.steamNetworking.on(MessageTypes.GAME_GARBAGE_SENT, garbageHandler);
-        this.steamNetworking.on(MessageTypes.RETURN_TO_LOBBY, returnToLobbyHandler);
 
         this.cleanupHandlers.push(() => {
             this.steamNetworking.off(MessageTypes.GAME_PLAYER_FRAG, fragHandler);
@@ -1206,25 +1138,30 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             chatUnsub();
             potatoUnsub();
             this.hud?.updateHotPotato('');
-            this.steamNetworking.off(MessageTypes.RETURN_TO_LOBBY, returnToLobbyHandler);
         });
 
-        this._ensureNetworkStats();
-        if (!this.snapshotStats) {
-            this.snapshotStats = {
-                count: 0,
-                drops: 0,
-                lastAt: null,
-                avgInterval: null,
-            };
-        }
-
-        const snapshotHandler = (msg) => {
-            if (this.steamNetworking?.isHost) return;
-            const now = Date.now();
+        // The game owns acceptance (round start, download, host epoch). A raw transport
+        // listener could paint rejected frames and never saw successful recoveries.
+        const snapshotHandler = ({ gameState, state, isResync }) => {
+            if (!this.isInMatch || this.steamNetworking?.isHost || !this.snapshotStats
+                || gameState !== this.ffaGameState || gameState.lastMatchResults) return;
+            const round = gameState.roundGeneration;
+            if (Number.isInteger(round) && Number.isInteger(state.roundGeneration)
+                && state.roundGeneration !== round) return;
+            if (isResync) {
+                // A live delta can overtake the transfer on a separate channel.
+                const prior = this._snapshotStamp;
+                if (prior && prior.hostId === this.steamNetworking.hostSteamId
+                    && prior.migrationEpoch === state.migrationEpoch
+                    && prior.roundGeneration === round && prior.snapshotSeq >= state.snapshotSeq) return;
+                this.snapshotInterpolator.reset();
+                this._handleStateUpdate(state);
+                return;
+            }
+            const now = sessionTimeMs();
             const expectedInterval = 1000 / (this.ffaGameState?.STATE_SYNC_RATE || 30);
 
-            if (this.snapshotStats.lastAt) {
+            if (this.snapshotStats.lastAt != null) {
                 const delta = now - this.snapshotStats.lastAt;
                 if (delta > expectedInterval * 1.5) {
                     this.snapshotStats.drops += 1;
@@ -1237,10 +1174,6 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this.snapshotStats.lastAt = now;
             this.snapshotStats.count += 1;
 
-            // networkStats is nulled by _cleanupGameRendering on return-to-lobby/exit; a
-            // late snapshot/pong that arrives after that would otherwise crash on a null
-            // write. Re-ensure it (also covers stats after a lobby→rematch round-trip).
-            this._ensureNetworkStats();
             if (this.snapshotStats.avgInterval) {
                 this.networkStats.snapshotRate = 1000 / this.snapshotStats.avgInterval;
             }
@@ -1250,26 +1183,22 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 ? (this.snapshotStats.drops / this.snapshotStats.count) * 100
                 : 0;
 
-            // Critical fix: Actually process the state update!
-            this._handleStateUpdate(msg.data);
+            this._handleStateUpdate(state);
         };
 
         // The session pulse pings the host each second and the host answers
         // (multiplayer/ffa/presence.js); the round trip lands here.
         const pongHandler = (msg) => {
-            if (this.steamNetworking?.isHost) return;
-            if (!msg?.data?.sentAt) return;
-            this._ensureNetworkStats(); // null-safe after return-to-lobby cleanup
-            this.networkStats.rttMs = Date.now() - msg.data.sentAt;
+            if (!this.isInMatch || this.steamNetworking?.isHost || !this.networkStats) return;
+            const sentAt = msg?.data?.sentAt;
+            const now = pingTimestampMs();
+            if (Number.isSafeInteger(sentAt) && sentAt >= 0 && sentAt <= now) this.networkStats.rttMs = now - sentAt;
         };
 
-        this.steamNetworking.on(MessageTypes.GAME_STATE_FULL, snapshotHandler);
+        this.cleanupHandlers.push(onMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, snapshotHandler));
         this.steamNetworking.on(MessageTypes.NET_PONG, pongHandler);
 
-        this.cleanupHandlers.push(() => {
-            this.steamNetworking.off(MessageTypes.GAME_STATE_FULL, snapshotHandler);
-            this.steamNetworking.off(MessageTypes.NET_PONG, pongHandler);
-        });
+        this.cleanupHandlers.push(() => this.steamNetworking.off(MessageTypes.NET_PONG, pongHandler));
 
         // Register visual effect handlers for local player actions
         this._registerEffectHandlers();
@@ -1376,7 +1305,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 if (!this.opponentWatchManager || detail.steamId === localSteamId) return;
                 const lineCount = detail.linesCleared || (detail.rows?.length || 0);
                 const cascadeCount = detail.cascadeCount || 1;
-                const color = lineCount >= 4 ? '#f59e0b' : lineCount === 3 ? '#fbbf24' : '#ffffff';
+                let color = '#ffffff';
+                if (lineCount >= 4) color = '#f59e0b';
+                else if (lineCount === 3) color = '#fbbf24';
                 // The wave's count first, so its light takes the chain's tone.
                 if (cascadeCount >= 2) {
                     this.opponentWatchManager.triggerOpponentCombo?.(detail.steamId, cascadeCount, color);
@@ -1518,6 +1449,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                     : `${detail.targetCount || 0} players`;
                 this.killFeed.addGarbageSent({
                     sender: detail.fromName,
+                    senderId: detail.from,
+                    attacksSent: detail.attacksSent,
                     target: targetLabel,
                     lines: detail.totalLines || 0,
                     senderColor: this._getPlayerColor(detail.from),
@@ -1531,9 +1464,16 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             MULTIPLAYER_EVENTS.ROUND_RESTART,
             () => {
                 console.log('[OnlineMultiplayer] Round restarting - clearing death state');
+                this._resetRenderFrames();
                 this._clearDeathState();
                 this.opponentWatchManager?.clearOpponentEffectStates?.();
                 this._standingsFinal = false;
+                // Watchers have no game loop to replace the last painted stack while
+                // waiting for the new round's first live packet. The roster just reset.
+                const game = this.ffaGameState;
+                if (this.isInMatch && game?.isSpectator && game.gamePhase === 'waiting') {
+                    this._processRenderFrame({ players: [...game.players.values()] });
+                }
                 this.roundNumber += 1;
                 // Battle Log is transactional/append-only across the WHOLE match: keep
                 // prior rounds' rows (host AND peers see the full history) and just drop in
@@ -1571,12 +1511,24 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         console.log('[OnlineMultiplayer] Visual effect handlers registered');
     }
 
+    get _holdingFinalBoards() {
+        return this._standingsFinal && !!this.ffaGameState?.lastMatchResults;
+    }
+
+    // Both the snapshot and render paths can refresh the same standings.
+    // Keep them on one 4 Hz schedule, including when a clock starts at zero.
+    _takeStandingsUpdate(now) {
+        if (this._standingsFinal || now - (this._lastScoreboardUpdate ?? -Infinity) <= 250) return false;
+        this._lastScoreboardUpdate = now;
+        return true;
+    }
+
     /**
      * Handle state update from host
      */
     _handleStateUpdate(state) {
-        if (!state || !state.players) return;
-        const receivedAt = Date.now();
+        if (this._holdingFinalBoards || !state || !state.players) return;
+        const receivedAt = sessionTimeMs();
 
         // A frame built before a player's free-for-all respawn still shows them out; the game
         // state skips it for them (ffa/respawn.js), and so do the boards drawn from it here.
@@ -1586,12 +1538,21 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             .map((player) => ({
                 ...player,
                 id: player.id ?? player.steamId,
+                isDisconnected: opponentDisconnected(roster, player),
             }));
 
         // SPECTATOR render driver reads the freshest snapshot each animation frame (a
         // spectator has no game loop / RENDER_FRAME, so this is its only data source). The
         // interpolator below smooths it; this is just the latest authoritative roster+state.
-        this._latestSnapshotPlayers = normalizedPlayers;
+        // A stale seat must stay out of interpolation, but removing it from
+        // the spectator roster would rebuild the field and move the spotlight.
+        this._latestSnapshotPlayers = this.ffaGameState?.isSpectator ? state.players : normalizedPlayers;
+        this._snapshotStamp = {
+            hostId: this.steamNetworking.hostSteamId,
+            migrationEpoch: state.migrationEpoch,
+            roundGeneration: state.roundGeneration,
+            snapshotSeq: state.snapshotSeq,
+        };
 
         // Feed snapshot to interpolator
         this.snapshotInterpolator.addSnapshot({
@@ -1643,32 +1604,16 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         // Update opponent boards
         if (this.opponentWatchManager) {
-            // This is the fallback update for low-rate updates (30Hz)
-            // Real smoothness comes from _handleRenderFrame using interpolation
-
-            // We can skip this update if we are running the render loop,
-            // but keeping it ensures we don't miss updates if render loop pauses.
-            // However, to prevent jitter/fighting, we might relying purely on _handleRenderFrame?
-            // Actually, let's let _handleRenderFrame handle visual updates.
-            // But we need to update stats/metadata here?
-
-            // Metadata only: _processRenderFrame draws the board and falling piece from
-            // one interpolated moment. A raw piece here snapped it every ~33ms; a raw
-            // grid, newer than the interpolated one, flicked each board between two
-            // states on every lock and could show a locked piece twice.
+            // Sample the grid, piece and previews together so the queue cannot jump a lock ahead.
             const opponents = normalizedPlayers
                 .filter((p) => p.id !== this.steamNetworking.steamId)
-                .map(({ currentPiece, grid, ...meta }) => meta);
+                .map(({
+                    currentPiece, grid, blind, nextPieces, ...meta
+                }) => meta);
             this.opponentWatchManager.updateFromState(opponents, { garbage: false });
         }
 
-        // Update scoreboard — throttled to ~4Hz, sharing the SAME guard as the RAF
-        // render path (_processRenderFrame) so the two feeds don't contend and re-render
-        // the scoreboard ~30Hz (the peer snapshot rate). A 250ms scoreboard lag is
-        // imperceptible; it removes the churn that made tied rows flicker/jump.
-        const sbNow = Date.now();
-        if (!this._standingsFinal && (!this._lastScoreboardUpdate || sbNow - this._lastScoreboardUpdate > 250)) {
-            this._lastScoreboardUpdate = sbNow;
+        if (this._takeStandingsUpdate(receivedAt)) {
             const scoreboardPlayers = normalizedPlayers.map((p) => ({
                 id: p.id,
                 name: p.name,
@@ -1677,7 +1622,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 lines: p.lines || 0,
                 isAlive: p.isAlive !== false,
                 awaitingSpawn: p.awaitingSpawn === true,
-                color: p.color || this._getPlayerColor(p.id) || p.steamId && this._getPlayerColor(p.steamId),
+                color: p.color || this._getPlayerColor(p.id) || (p.steamId && this._getPlayerColor(p.steamId)),
             }));
             if (this.scoreboard) {
                 this.scoreboard.updatePlayers(scoreboardPlayers);
@@ -1687,30 +1632,6 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 this.scoreboardOverlay.updatePlayers(scoreboardPlayers);
             }
         }
-    }
-
-    /** Host UI refresh (no own packets); hand-built detail keeps the deferred path. */
-    _updateHostUI() {
-        if (!this.ffaGameState) return;
-
-        // Build a state object similar to what we'd receive from network
-        const players = Array.from(this.ffaGameState.players.values()).map((p) => ({
-            steamId: p.steamId,
-            name: p.name,
-            frags: p.frags || 0,
-            isAlive: p.isAlive,
-            awaitingSpawn: p.awaitingSpawn === true,
-            gameState: {
-                score: p.score || 0,
-                lines: p.lines || 0,
-                boardGrid: p.grid, // Access grid directly from player object in FFA state
-                nextPieces: p.nextPieces,
-                currentPiece: p.currentPiece,
-            },
-            garbageQueue: p.garbageQueue,
-        }));
-
-        this._handleRenderFrame({ players });
     }
 
     /**
@@ -1739,6 +1660,13 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             const players = new Array(snap.length);
             for (let i = 0; i < snap.length; i++) {
                 const p = snap[i];
+                // The reliable respawn can arrive either before this packet
+                // or between receiving it and drawing the next frame.
+                const seat = this.ffaGameState?.players?.get(p.steamId);
+                if (predatesRespawn(seat, this._snapshotStamp)) {
+                    players[i] = seat;
+                    continue;
+                }
                 players[i] = {
                     steamId: p.id ?? p.steamId,
                     name: p.name,
@@ -1768,6 +1696,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this._processRenderFrame({ players, playerCount: players.length });
         };
         this._spectatorRenderId = requestAnimationFrame(tick);
+        this.opponentWatchManager?.scheduleAfterRenderDriver?.(tick);
         console.log('[OnlineMultiplayer] 👁 Spectator render loop started');
     }
 
@@ -1790,6 +1719,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     _handleRenderFrame(detail) {
         if (!detail || !detail.players) return;
         if (detail.fromLoopFrame === true) {
+            this.opponentWatchManager?.scheduleAfterRenderDriver?.(this.ffaGameState?.unifiedLoop?.runGeneration);
             this._processRenderFrame(detail);
             this._pendingRenderDetail = null;
             return;
@@ -1797,7 +1727,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this._pendingRenderDetail = detail;
         if (!this._renderFrameScheduled) {
             this._renderFrameScheduled = true;
-            requestAnimationFrame(() => {
+            this._renderFrameId = requestAnimationFrame(() => {
+                this._renderFrameId = null;
                 this._renderFrameScheduled = false;
                 if (this._pendingRenderDetail) {
                     this._processRenderFrame(this._pendingRenderDetail);
@@ -1807,31 +1738,51 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         }
     }
 
+    // A snapshot stream belongs to one authority in one round. The cached
+    // mode and even the same Steam ids can outlive that stream.
+    _resetRenderFrames() {
+        if (this._renderFrameId != null) cancelAnimationFrame(this._renderFrameId);
+        this._renderFrameId = null;
+        this._renderFrameScheduled = false;
+        this._pendingRenderDetail = null;
+        this._latestSnapshotPlayers = null;
+        this._snapshotStamp = null;
+        this.snapshotInterpolator?.reset?.();
+        this._setOpponentCount(0);
+        this._localPreview = null;
+        this.lastPlayerSignature = '';
+    }
+
+    _setOpponentCount(count) {
+        const previous = this._activeOpponents?.length ?? 0;
+        if (count === previous) return;
+        for (let i = count; i < previous; i++) {
+            this._opponentSlots[i] = createOpponentSlot();
+        }
+        // The slots are filled in place, even when two seats trade places.
+        // Only a change in count needs a new view of the active prefix.
+        this._activeOpponents = this._opponentSlots.slice(0, count);
+    }
+
     /**
      * Process render frame (actual work, called once per RAF)
      */
     _processRenderFrame(detail) {
-        if (!detail || !detail.players) return;
+        if (!detail?.players || (this._holdingFinalBoards && !detail.isResult)) return;
 
         const localId = this.steamNetworking?.steamId;
         const { players } = detail;
         // PERF: Use playerCount from pre-allocated payload if available
         const playerCount = detail.playerCount ?? players.length;
 
-        // PERF: Cache local player lookup - only search when localId changes
+        // The same account can watch, join or move in the roster. Search the
+        // live prefix (at most eight seats) rather than reusing a stale index.
         let localPlayer = null;
-        if (this._cachedLocalId !== localId) {
-            this._cachedLocalId = localId;
-            this._cachedLocalPlayerIndex = -1;
-            for (let i = 0; i < playerCount; i++) {
-                if (players[i]?.steamId === localId) {
-                    this._cachedLocalPlayerIndex = i;
-                    break;
-                }
+        for (let i = 0; i < playerCount; i++) {
+            if (players[i]?.steamId === localId) {
+                localPlayer = players[i];
+                break;
             }
-        }
-        if (this._cachedLocalPlayerIndex >= 0 && this._cachedLocalPlayerIndex < playerCount) {
-            localPlayer = players[this._cachedLocalPlayerIndex];
         }
 
         this._syncPlayerColors(players, playerCount);
@@ -1843,12 +1794,14 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 this.mainBoardScene.gameState = localPlayer.gameState;
             }
 
-            // Update Next Queue (only if changed)
-            const nextPieces = localPlayer.gameState?.nextPieces || [];
-            const nextIds = nextPieces.slice(0, 5).join(','); // PERF: Only check first 5
-            if (nextIds !== this.lastNextPieceIds) {
+            // A fresh stage must clear the old queue even if the new bag
+            // starts empty. After that only changes in visible slots matter.
+            const nextPieces = localPlayer.gameState?.nextPieces ?? [];
+            const shown = this._localPreview;
+            if (!shown || shown.length !== Math.min(nextPieces.length, NEXT_QUEUE_SLOTS)
+                || shown.some((key, index) => key !== nextPieces[index])) {
                 updateNextQueue(nextPieces, 'online-next-queue-container');
-                this.lastNextPieceIds = nextIds;
+                this._localPreview = nextPieces.slice(0, NEXT_QUEUE_SLOTS);
             }
 
             // Update local stats + garbage
@@ -1866,8 +1819,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         // Update Opponent Boards with INTERPOLATION
         // PERF: Reuse pre-allocated opponent slots instead of filter().map()
+        const renderTime = sessionTimeMs();
         if (this.opponentWatchManager && players) {
-            const renderTime = Date.now();
+            const isHost = this.ffaGameState?.isHost || this.steamNetworking?.isHost;
             let opponentIdx = 0;
 
             for (let i = 0; i < playerCount && opponentIdx < this._opponentSlots.length; i++) {
@@ -1878,40 +1832,45 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 const gs = p.gameState || {};
 
                 // Assign to pre-allocated slot (no new object creation)
-                slot.id = slot.steamId = p.steamId;
+                slot.id = p.steamId;
+                slot.steamId = p.steamId;
                 slot.name = p.name;
                 slot.color = p.color;
                 slot.isAlive = p.isAlive;
+                slot.isDisconnected = opponentDisconnected(this.ffaGameState?.players, p);
                 slot.awaitingSpawn = p.awaitingSpawn === true;
                 slot.frags = p.frags;
                 slot.garbageQueue = p.garbageQueue;
                 slot.garbagePending = p.garbageQueue?.getTotalLines?.() || 0;
                 slot.grid = gs.boardGrid || gs.grid;
                 slot.currentPiece = gs.currentPiece;
-                slot.nextPieces = gs.nextPieces;
+                slot.nextPieces = gs.nextPieces ?? p.nextPieces;
                 slot.blind = gs.blind;
 
                 // Apply interpolation if available
-                const interpolated = this.snapshotInterpolator.getInterpolatedState(p.steamId, renderTime);
+                const interpolated = !isHost && this.snapshotInterpolator.getInterpolatedState(p.steamId, renderTime);
                 if (interpolated) {
-                    slot.currentPiece = interpolated.currentPiece || slot.currentPiece;
+                    // A clear has an explicit null piece. Mixing the next spawn
+                    // or its blind mask into that sample shows the wrong cells.
+                    slot.currentPiece = interpolated.currentPiece;
+                    slot.blind = interpolated.blind;
                     slot.grid = interpolated.grid || interpolated.gameState?.boardGrid || slot.grid;
+                    slot.nextPieces = interpolated.nextPieces ?? slot.nextPieces;
                 }
 
                 opponentIdx++;
             }
 
-            // PERF: Pass slice of pre-allocated array with only active opponents
-            this._activeOpponentCount = opponentIdx;
+            this._setOpponentCount(opponentIdx);
             if (opponentIdx > 0) {
-                this.opponentWatchManager.updateFromState(this._opponentSlots.slice(0, opponentIdx));
+                this.opponentWatchManager.updateFromState(this._activeOpponents);
             }
         }
 
         // The stage: your board, the field and the rail sized for the window and the
         // roster (online-versus-layout.js); your colour on your station.
         this.hud?.layout(
-            this._activeOpponentCount ?? Math.max(0, playerCount - (localPlayer ? 1 : 0)),
+            this._activeOpponents?.length ?? Math.max(0, playerCount - (localPlayer ? 1 : 0)),
             this.opponentWatchManager,
         );
         if (localPlayer) this.hud?.setColor(localPlayer.color || this._getPlayerColor(localId));
@@ -1924,28 +1883,38 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             }
         }
 
-        if (signature && signature !== this.lastPlayerSignature) {
+        if (signature !== this.lastPlayerSignature) {
             // Set players on opponentWatchManager, ensuring it gets all players (including local for metadata)
             // Note: setPlayers is only called when players join/leave, so map() here is acceptable
             const watchPlayers = [];
+            let opponentIdx = 0;
             for (let i = 0; i < playerCount; i++) {
                 const p = players[i];
                 if (!p) continue;
+                // setPlayers paints immediately. Give it the same sample the
+                // frame just sent to updateFromState, including a null piece.
+                const slot = p.steamId !== localId ? this._activeOpponents?.[opponentIdx++] : null;
                 watchPlayers.push({
                     id: p.steamId,
                     name: p.name,
                     frags: p.frags || 0,
                     isAlive: p.isAlive !== false,
                     awaitingSpawn: p.awaitingSpawn === true,
-                    isDisconnected: p.isDisconnected,
-                    grid: p.gameState?.boardGrid || p.gameState?.grid,
-                    currentPiece: p.gameState?.currentPiece,
-                    nextPieces: p.nextPieces || p.gameState?.nextPieces,
+                    isDisconnected: slot?.isDisconnected ?? p.isDisconnected,
+                    grid: slot ? slot.grid : p.gameState?.boardGrid || p.gameState?.grid,
+                    currentPiece: slot ? slot.currentPiece : p.gameState?.currentPiece,
+                    blind: slot ? slot.blind : p.gameState?.blind,
+                    nextPieces: slot ? slot.nextPieces : p.nextPieces || p.gameState?.nextPieces,
                     garbageQueue: p.garbageQueue,
                     garbagePending: p.garbageQueue?.getTotalLines?.() || 0,
                     color: p.color || this._getPlayerColor(p.steamId),
                 });
             }
+            const ids = new Set(watchPlayers.map((player) => player.id));
+            this.snapshotInterpolator?.retainPlayers?.(ids);
+            this.playerColors.forEach((_, id) => {
+                if (!ids.has(id)) this.playerColors.delete(id);
+            });
             // A drop-in's first roster can arrive before the match UI built the field.
             if (this.opponentWatchManager) {
                 this.opponentWatchManager.setPlayers(watchPlayers);
@@ -1953,10 +1922,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             }
         }
 
-        // PERF: Throttle scoreboard updates (4 times/sec is plenty)
-        const now = Date.now();
-        if (!this._standingsFinal && (!this._lastScoreboardUpdate || now - this._lastScoreboardUpdate > 250)) {
-            this._lastScoreboardUpdate = now;
+        if (this._takeStandingsUpdate(renderTime)) {
             const scoreboardPlayers = [];
             for (let i = 0; i < playerCount; i++) {
                 const p = players[i];
@@ -2009,6 +1975,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             this.killFeed.addKill({
                 killer: killerName,
                 victim: victimName || 'Unknown',
+                victimId,
+                deaths: data.deaths ?? this.ffaGameState?.players?.get?.(victimId)?.deaths,
                 linesCleared: data.linesCleared,
                 killerColor,
                 victimColor,
@@ -2100,7 +2068,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      */
     _updateGarbageMeter(queueOrAmount) {
         // PERF: Initialize garbage meter element cache on first call
-        if (!this._garbageElements) {
+        if (!this._garbageElements || this._garbageElements.bar?.isConnected === false) {
             const bar = document.getElementById('online-garbage-bar');
             this._garbageElements = {
                 bar,
@@ -2108,37 +2076,50 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 segments: bar?.querySelector('.garbage-segments'),
                 value: document.getElementById('online-garbage-value'),
             };
-            this._lastGarbageAmount = -1;
-            this._lastGarbageQueueSignature = '';
         }
 
         const isQueue = queueOrAmount && typeof queueOrAmount.getTotalLines === 'function';
         const amount = isQueue ? queueOrAmount.getTotalLines() : Number(queueOrAmount || 0);
 
-        // PERF: Skip DOM updates if amount hasn't changed
-        if (amount === this._lastGarbageAmount) {
-            // Still need to check queue signature for segment rendering
-            if (isQueue) {
-                const signature = queueOrAmount.entries?.map((e) => `${e.type}:${e.lines}`).join('|') || '';
-                if (signature === this._lastGarbageQueueSignature) return;
-                this._lastGarbageQueueSignature = signature;
-            } else {
-                return;
-            }
-        }
-        this._lastGarbageAmount = amount;
-
+        const shown = this._garbageElements;
         const {
             bar, fill, segments, value: valueEl,
-        } = this._garbageElements;
+        } = shown;
+
+        // One line can replace another without changing the total. Compare
+        // the same ordered inputs that define a segment, including roster
+        // colors. Retain only scalar values, never the mutable queue entries.
+        const amountChanged = amount !== shown.amount;
+        if (segments && (isQueue || amountChanged)) {
+            shown.inputs ??= [];
+            const { inputs } = shown;
+            let index = 0;
+            let changed = amountChanged;
+            if (isQueue && amount > 0) {
+                for (const entry of queueOrAmount.entries) {
+                    if (entry.type !== 'line') continue;
+                    const { attackerId } = entry;
+                    const color = entry.color || this._getPlayerColor(attackerId);
+                    if (attackerId !== inputs[index] || color !== inputs[index + 1]) {
+                        inputs[index] = attackerId;
+                        inputs[index + 1] = color;
+                        changed = true;
+                    }
+                    index += 2;
+                }
+            }
+            if (index !== inputs.length) {
+                inputs.length = index;
+                changed = true;
+            }
+            if (changed) this._renderGarbageSegments(segments, isQueue ? queueOrAmount : null, amount);
+        }
+        if (!amountChanged) return;
+        shown.amount = amount;
 
         if (fill) {
             const percentage = Math.min(100, (amount / 20) * 100);
             fill.style.height = `${percentage}%`;
-        }
-
-        if (segments) {
-            this._renderGarbageSegments(segments, isQueue ? queueOrAmount : null, amount);
         }
 
         if (bar) {
@@ -2191,7 +2172,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         const scale = totalLines > maxLines ? maxLines / totalLines : 1;
 
         segments.forEach((segment) => {
-            const height = (segment.lines * scale / maxLines) * 100;
+            const height = ((segment.lines * scale) / maxLines) * 100;
             const div = document.createElement('div');
             div.className = 'garbage-segment';
             div.style.height = `${height}%`;
@@ -2284,6 +2265,23 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     _showFinalStandings(finalStats) {
         if (!Array.isArray(finalStats) || finalStats.length === 0) return;
         this._standingsFinal = true;
+        // Stop the spectator and queued frame paths from repainting the
+        // previous snapshot over the winning move during the victory beat.
+        this._latestSnapshotPlayers = null;
+        this._pendingRenderDetail = null;
+        this.killFeed?.reconcileRound?.(finalStats);
+        // A knock-out can arrive while the deciding frame awaits confirmation.
+        // Only explicit liveness overrides it, even without the optional boards.
+        for (const seat of finalStats) {
+            if (seat.isAlive !== true || seat.awaitingSpawn) continue;
+            if (seat.steamId === this.steamNetworking?.steamId) this._reconcileDeathOverlay(true);
+            else this.opponentWatchManager?.reviveOpponent?.(seat.steamId);
+        }
+        const frame = resultBoardFrame(this.ffaGameState, finalStats);
+        if (frame) {
+            this.snapshotInterpolator.reset();
+            this._processRenderFrame(frame);
+        }
         const players = finalStats.map((s) => ({
             ...s,
             id: s.steamId,
@@ -2418,15 +2416,12 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             });
         }
 
-        // Add to persistent history
-        if (this.ffaGameState.chatHistory) {
-            this.ffaGameState.chatHistory.push(payload);
-        }
+        rememberChatMessage(this.ffaGameState.chatHistory, payload);
 
         // Deliver: the host fans out to all peers; a peer sends to the host, which
         // rebroadcasts. (broadcastToAll hard-guards non-hosts, so peers MUST relay
         // via the host or their message is silently dropped on real Steam.)
-        const network = this.ffaGameState.network;
+        const { network } = this.ffaGameState;
         if (network.isHost) {
             network.broadcastToAll(MessageTypes.GAME_CHAT, payload);
         } else if (network.hostSteamId) {
@@ -2467,22 +2462,6 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         });
     }
 
-    // [removed 2026-06-23] _startOnlineGameLoop() was DEAD CODE — never called, and it
-    // called this.ffaGameState.update(delta) which does not exist on FFAGameStateP2P
-    // (the real loop is UnifiedMultiplayerLoop driving FFAGameStateP2P.onUpdate). It was
-    // deleted so nobody "revives" it by wiring it up (it would throw / double-broadcast).
-    // The orphaned _broadcastGameState()/_updateHostUI() helpers below belonged to it.
-
-    /**
-     * Broadcast full game state to all peers (host only)
-     */
-    _broadcastGameState() {
-        if (!this.steamNetworking.isHost || !this.ffaGameState) return;
-
-        const state = this.ffaGameState.getFullState();
-        this.steamNetworking.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, state);
-    }
-
     /**
      * GPU-contention relief, NOW DEFAULT OFF (opt-IN): originally this paused the animated
      * WebGPU/Three.js ambient theme during an online match (A5), because a mid-range peer
@@ -2496,11 +2475,12 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      */
     _suspendThemeForMatch() {
         try {
-            const optedIn = typeof localStorage !== 'undefined' && localStorage.getItem('serenity.mpSuspendTheme') === '1';
+            const optedIn = typeof localStorage !== 'undefined'
+                && localStorage.getItem('serenity.mpSuspendTheme') === '1';
             if (optedIn && !this._themeSuspendedForMatch && window.themeManager?.suspendThemes) {
                 window.themeManager.suspendThemes();
                 this._themeSuspendedForMatch = true;
-                console.log('[OnlineMultiplayer] Heavy theme suspended for match (opt-in GPU-contention relief; serenity.mpSuspendTheme=1)');
+                console.log('[OnlineMultiplayer] Heavy theme suspended for match (serenity.mpSuspendTheme=1)');
             }
         } catch (err) {
             // Never let theme control break the match.
@@ -2524,6 +2504,10 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Clean up game rendering
      */
     _cleanupGameRendering() {
+        clearTimeout(this._victoryBeatTimer);
+        this._victoryBeatTimer = null;
+        this._clearResultsAutoAdvance();
+        this._ownConnectionCheck = null;
         this._resumeThemeAfterMatch();
         this.hud?.reset();
 
@@ -2536,14 +2520,11 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // Stop the spectator render driver BEFORE the opponentWatchManager is destroyed
         // below, so no queued frame calls _processRenderFrame on a torn-down manager.
         this._stopSpectatorRenderLoop();
-        this._latestSnapshotPlayers = null;
+        this._resetRenderFrames();
+        this._garbageElements = null;
+        this.playerColors.clear();
 
-        // Destroy Phaser game
-        if (this.mainPhaserGame) {
-            this.mainPhaserGame.destroy(true);
-            this.mainPhaserGame = null;
-            this.mainBoardScene = null;
-        }
+        disposeOnlineBoard(this);
 
         // Clean up BoardJuice
         if (this.boardJuice) {
@@ -2593,19 +2574,23 @@ export class OnlineMultiplayerMode extends BaseGameMode {
     /**
      * Called when user clicks "Start Game" (or joins lobby)
      */
-    async onStart(options = {}) {
-        // For online multiplayer, the game starts through the lobby flow
-        // If onStart is called before lobby selection, just wait for user interaction
-        if (!this.lobbyBrowser) {
-            return;
-        }
-
-        // Now actually start if we have a lobby
+    async onStart() {
+        if (!this.lobbyBrowser) return;
+        // The list is already open during a cold start. A choice made there
+        // takes precedence over the invitation that opened online play.
+        const startup = { selected: false };
+        startup.ready = new Promise((resolve) => { startup.release = resolve; });
+        this._lobbyStartup = startup;
         await super.onStart();
+    }
 
-        if (options?.lobbyId) {
-            await this.handleJoinLobby(options.lobbyId);
-        }
+    /** Called by GameModeManager once the theme and audio are ready. */
+    async onRuntimeReady(options) {
+        const startup = this._lobbyStartup;
+        if (!startup) return;
+        this._lobbyStartup = null;
+        startup.release();
+        if (options?.lobbyId && !startup.selected) await this.handleJoinLobby(options.lobbyId);
     }
 
     /**
@@ -2629,11 +2614,12 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      * Called when game ends
      */
     async onStop() {
-        await super.onStop();
+        cancelLobbyEntry(this);
+        const stopping = super.onStop();
 
         console.log('[OnlineMultiplayer] Stopping online game...');
 
-        if (this.isInMatch) {
+        if (this._matchStage || this.isInMatch || this._victoryBeatTimer || this._resultsAutoAdvanceTimer) {
             // Clean up match rendering
             this._cleanupGameRendering();
             this.isInMatch = false;
@@ -2643,54 +2629,37 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         this.matchResultsModal?.hide();
 
-        console.log('[OnlineMultiplayer] ✅ Game stopped');
+        await stopping;
     }
 
     /** Retire pending activation work before cleaning up the online mode. */
     async onDeactivate() {
         this._onlineActivation = null;
+        cancelLobbyEntry(this);
+        if (this._matchStage) disposeOnlineBoard(this);
+        releaseOnlineRenderer(this);
         await super.onDeactivate();
-        if (this._victoryBeatTimer) {
-            clearTimeout(this._victoryBeatTimer);
-            this._victoryBeatTimer = null;
-        }
 
         // Clean up game rendering first, always: the stage goes up before the countdown, while
         // isInMatch is still false, and a player can leave from there.
         this._cleanupGameRendering();
         this.isInMatch = false;
 
-        // Leave current lobby
-        if (this.currentLobbyId && this.steamNetworking) {
-            this.steamNetworking.leaveLobby();
-            this.currentLobbyId = null;
-        }
+        this._releaseLobby();
 
         // SB-02: no 60Hz IPC poll outside Online MP (lobby already left above; re-armed in onActivate).
         this.steamNetworking?.stopP2PPolling();
-
-        this._clearLobbyRichPresence();
 
         // Hide and cleanup lobby UI
         if (this.lobbyBrowser) {
             this.lobbyBrowser.hide();
         }
 
-        if (this.lobbyWaitingRoom) {
-            this.lobbyWaitingRoom.hide();
-        }
-
-        // Cleanup game state
-        if (this.ffaGameState) {
-            this.ffaGameState.cleanup();
-            this.ffaGameState = null;
-        }
-
         // Clean up event listeners
         this._cleanupEventListeners(this.cleanupHandlers);
         this.cleanupHandlers = [];
         this.lastSyncTime = 0;
-        this.lastNextPieceIds = '';
+        this._localPreview = null;
         this.matchPreparingUnsub = null;
         this.matchStartedUnsub = null;
         this.matchResultsUnsub = null;

@@ -49,6 +49,13 @@ function copyPiece(piece) {
     return { ...piece, shape: copyRows(piece.shape) };
 }
 
+/** @param {PackedPlayerSnapshotV7['garbageEntries']} entries */
+function copyGarbageEntries(entries) {
+    if (!Array.isArray(entries)) return entries;
+    // Each consumer needs a mutable queue. Only a populated one has nested data.
+    return entries.length ? structuredClone(entries) : [];
+}
+
 /**
  * Turn the packed binary-v7 body into the explicit shape accepted by the live
  * snapshot consumer.
@@ -77,6 +84,7 @@ function copyPiece(piece) {
  */
 export function hydrateBinarySnapshot(snapshot, metadata = {}) {
     const acknowledgements = metadata.acknowledgements || {};
+    const potato = metadata.hotPotatoState === undefined ? snapshot.hotPotatoState : metadata.hotPotatoState;
 
     return {
         ...snapshot,
@@ -85,24 +93,31 @@ export function hydrateBinarySnapshot(snapshot, metadata = {}) {
             grid: copyGridDeep(player.grid),
             currentPiece: copyPiece(player.currentPiece),
             nextPieces: Array.isArray(player.nextPieces) ? player.nextPieces.slice() : player.nextPieces,
-            garbageEntries: Array.isArray(player.garbageEntries)
-                ? structuredClone(player.garbageEntries)
-                : player.garbageEntries,
+            garbageEntries: copyGarbageEntries(player.garbageEntries),
             lockedPieces: Array.isArray(player.lockedPieces)
                 ? player.lockedPieces.map(copyPiece)
                 : player.lockedPieces,
             blind: player.blind
-                ? { ...player.blind, cells: (player.blind.cells || []).map(([index, ticks]) => /** @type {[number, number]} */ ([index, ticks])) }
+                ? {
+                    ...player.blind,
+                    cells: (player.blind.cells || []).map(([index, ticks]) => /** @type {[number, number]} */ (
+                        [index, ticks]
+                    )),
+                }
                 : player.blind,
             lastInputSeq: acknowledgements[player.steamId],
-            lastAttackerId: undefined,
-            lockSeq: undefined,
+            interruptedClear: player.interruptedClear && structuredClone(player.interruptedClear),
+            seat: player.seat && {
+                ...player.seat,
+                pending: player.seat.pending && structuredClone(player.seat.pending),
+                weights: player.seat.weights.map(([id, weight]) => /** @type {[string, number]} */ ([id, weight])),
+            },
+            lastAttackerId: player.seat?.holder,
+            lockSeq: player.seat?.lockSeq,
         })),
         roundGeneration: metadata.roundGeneration,
         migrationEpoch: metadata.migrationEpoch,
         digest: metadata.digest,
-        hotPotatoState: metadata.hotPotatoState === undefined
-            ? undefined
-            : structuredClone(metadata.hotPotatoState),
+        hotPotatoState: potato && structuredClone(potato),
     };
 }

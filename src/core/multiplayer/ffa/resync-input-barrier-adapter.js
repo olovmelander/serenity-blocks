@@ -1,6 +1,11 @@
 // @ts-check
 
+import { outgoingResyncFor } from './join-syncpoint.js';
+import { awaitingReports, confirmResyncedClears } from './attack-request.js';
+import { sessionTimeMs } from '../../network/session-time.js';
+import { movementQueueFull } from './input-defer.js';
 import { MessageTypes } from '../../network/message-types.js';
+import { isFfaRoundClosed } from '../ffa-round-policy.js';
 import { stageFfaInputRecovery } from '../ffa-input-batching.js';
 import {
     abortResyncTransfersForPeer,
@@ -56,17 +61,22 @@ export function classifyFfaResyncAck(data) {
 /** @param {Record<string, any>} game @param {{register: Function}} registry */
 export function registerFfaResyncInputBarrierHandlers(game, registry) {
     registry.register(MessageTypes.GAME_STATE_RESYNC_PREPARE, (msg) => {
-        if (game.isHost || !msg?.from || msg.from !== game.network?.hostSteamId) return;
+        if (game.isHost || isFfaRoundClosed(game) || !msg?.from || msg.from !== game.network?.hostSteamId) return;
         beginPeerResyncBarrier(game, msg.data, {
             flush: () => {
-                stageFfaInputRecovery(game);
+                stageFfaInputRecovery(game, msg.data.appliedSequence);
                 game.flushInputBatch();
             },
         });
     });
     registry.register(MessageTypes.GAME_STATE_RESYNC_READY, (msg) => {
         if (!game.isHost) return;
-        if (acceptHostResyncReady(game, msg.from, msg.data)) game.queueResync(msg.from);
+        const ready = acceptHostResyncReady(game, msg.from, msg.data);
+        if (!ready) return;
+        // PREPARE retries can elicit a second READY while the original
+        // transfer is still awaiting acknowledgments on a slow link.
+        if (outgoingResyncFor(game, msg.from)?.inputBarrier?.requestId === ready.requestId) return;
+        game.queueResync(msg.from);
     });
 }
 
@@ -107,10 +117,78 @@ export function preflightFfaResyncInputBarrier(game, state) {
         : { accepted: false, reason: 'local_input_fence_unmet' };
 }
 
+// Hold recent taps outside the command stream. Each PREPARE owns its own
+// buffer so cancellation, a host change or an abandoned transfer retires it.
+const tapsByBarrier = new WeakMap();
+const TAP_LIFETIME_MS = 200;
+
+/** @param {Record<string, any>} game */
+function tapTarget(game) {
+    const player = game.players?.get(game.localPlayerId);
+    const board = player?.gameState;
+    if (game.isHost || game.isSpectator || game._disposed || game.gamePhase !== 'playing'
+        || game._fixedTickEnabled || game._pendingRoundStart || !player?.isAlive
+        || player.awaitingSpawn || player.isDisconnected || board?.isProcessingPhysics
+        || !board?.currentPiece || !Number.isSafeInteger(board.piecesPlaced)) return null;
+    return JSON.stringify([
+        game.network.hostSteamId, game.roundGeneration, game.localPlayerId, player._respawnSeq ?? 0,
+        board.piecesPlaced, board.currentPiece.type, board.randomGenerator?.getState?.(),
+    ]);
+}
+
+/**
+ * A delayed drop could lock on a different stack. Only retain movement
+ * and rotation, up to the same cap as input during a line clear.
+ * @param {Record<string, any>} game
+ * @param {string} type
+ * @param {{direction?: number|string}} data
+ */
+export function deferResyncTap(game, type, data) {
+    const barrier = game.peerResyncInputBarrier;
+    if (!barrier || barrier.wasInputFrozen || barrier.roundGeneration !== game.roundGeneration) return;
+    const direction = data?.direction;
+    const move = type === 'move' && (direction === -1 || direction === 1);
+    const turn = type === 'rotate' && (direction === 'left' || direction === 'right' || direction === 'flip');
+    if (!move && !turn) return;
+    const target = tapTarget(game);
+    if (!target) return;
+    const now = sessionTimeMs();
+    let taps = tapsByBarrier.get(barrier);
+    if (!taps || taps.target !== target) {
+        taps = { target, inputQueue: [] };
+        tapsByBarrier.set(barrier, taps);
+    }
+    // Reclaim only expired slots. A repeat just before the first tap
+    // expires still has its own full input window.
+    while (taps.inputQueue.length && taps.inputQueue[0].expiresAt < now) taps.inputQueue.shift();
+    if (!movementQueueFull(taps)) {
+        taps.inputQueue.push({ type, direction, expiresAt: now + TAP_LIFETIME_MS });
+    }
+}
+
 /** @param {Record<string, any>} game @param {Record<string, any>|null} completion */
 export function completeFfaResyncInputBarrier(game, completion) {
-    return completion
-        ? commitValidatedPeerResyncCompletion(game, /** @type {any} */ (completion)) : null;
+    if (!completion) return null;
+    const barrier = game.peerResyncInputBarrier;
+    const result = commitValidatedPeerResyncCompletion(game, /** @type {any} */ (completion));
+    if (!result) return null;
+    const taps = tapsByBarrier.get(barrier);
+    if (!taps) return result;
+    tapsByBarrier.delete(barrier);
+    // The sidecar is installed and history through inputAck has been pruned.
+    // Only now may prediction and the next outgoing batch see these keys.
+    if (!game.resyncInputFrozen && taps.target === tapTarget(game)) {
+        try {
+            const now = sessionTimeMs();
+            for (const { type, direction, expiresAt } of taps.inputQueue) {
+                if (now <= expiresAt) game.sendInput(type, { direction });
+            }
+        } catch (error) {
+            // A prediction or render callback cannot undo the committed transfer.
+            game._recordNetEvent?.('resync_tap_failed', { message: String(error?.message || error) });
+        }
+    }
+    return result;
 }
 
 /** @param {Record<string, any>} game @param {string} steamId @param {string} reason */
@@ -148,6 +226,10 @@ export function handleFfaResyncRejection(game, msg) {
     });
 }
 
+// Local references only. The recovery payload and the peer's ACK never
+// supply an attack or a lock number.
+const clearsByTransfer = new WeakMap();
+
 /**
  * Default-deny the overloaded ACK envelope before routing one exclusive
  * request, chunk ACK, final ACK, or terminal rejection variant.
@@ -180,7 +262,9 @@ export function handleFfaResyncAck(game, msg) {
         /** @type {any} */ (msg),
     );
     if (completed && transfer?.steamId === msg.from) {
-        retireFfaTransferBarrier(game, transfer, 'completed');
+        const barrier = retireFfaTransferBarrier(game, transfer, 'completed');
+        const clears = clearsByTransfer.get(transfer);
+        if (barrier && clears) confirmResyncedClears(game, msg.from, barrier.roundGeneration, clears);
     }
     return completed || variant === 'chunk';
 }
@@ -194,7 +278,19 @@ export function cancelResyncInputBarriers(game, reason) {
 /** @param {Record<string, any>} game @param {string} steamId @param {Record<string, any>|null} barrier */
 export function startFfaResyncTransfer(game, steamId, barrier) {
     const context = createFfaResyncContext(/** @type {any} */ (game));
-    return startResyncTransfer(context, steamId, { inputBarrier: barrier });
+    // Both timestamps belong to this host. Never use a peer's clock or
+    // carry a previous connection's latency estimate into a new transfer.
+    const pending = game.hostResyncInputBarriers?.get(steamId);
+    const handshakeMs = pending && pending.requestId === barrier?.requestId && pending.readyAt != null
+        ? pending.readyAt - pending.preparedAt : 0;
+    const player = barrier && game.players?.get(steamId);
+    const clears = player && awaitingReports(player, game.roundGeneration);
+    const started = startResyncTransfer(context, steamId, { inputBarrier: barrier, handshakeMs });
+    if (started && clears?.length) {
+        const transfer = outgoingResyncFor(game, steamId);
+        if (transfer) clearsByTransfer.set(transfer, clears);
+    }
+    return started;
 }
 
 export { cancelHostResyncBarrier };

@@ -10,6 +10,7 @@
  */
 
 import {
+    ATTACK_TYPES,
     GarbageAttack,
     calculateGarbage,
     versusAttackRules,
@@ -17,7 +18,8 @@ import {
 import { clearBlind } from '../blind.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { MessageTypes } from '../network/message-types.js';
-import { ensureAttackCredit, takeCrowdCut } from './versus-rules.js';
+import { sessionTimeMs } from '../network/session-time.js';
+import { ensureAttackCredit, takeCrowdCut, VERSUS_MAX_PENDING_LINES } from './versus-rules.js';
 import {
     countHolderRows, createHotPotatoState, isHotPotatoConfig, potatoRoute, stepHotPotato,
 } from './hot-potato.js';
@@ -49,10 +51,10 @@ export class FFAAttackRouter {
      * the host's from GAME_POTATO_UPDATE.
      * @param {number} [now]
      */
-    resetHotPotato(now = Date.now()) {
+    resetHotPotato(now = sessionTimeMs()) {
         const enabled = this.isHotPotatoEnabled();
         this.gameState.hotPotatoState = createHotPotatoState(enabled);
-        this._potatoClockAt = now;
+        this.rebaseHotPotatoClock(now);
         if (!enabled) return;
         if (this.isHost) {
             this._broadcastHotPotato(null);
@@ -60,6 +62,11 @@ export class FFAAttackRouter {
             const state = this.gameState.hotPotatoState;
             emitMultiplayerEvent(MULTIPLAYER_EVENTS.HOT_POTATO_UPDATED, { state, event: null });
         }
+    }
+
+    /** Do not debit countdown time or time spent following another host. */
+    rebaseHotPotatoClock(now = sessionTimeMs()) {
+        this._potatoClockAt = now;
     }
 
     _getHotPotatoState() {
@@ -79,14 +86,18 @@ export class FFAAttackRouter {
     /**
      * Tell every peer the host's potato (HUD state) and what just happened to it.
      * @param {Object|null} event
+     * @param {string|null} [from] Attacks counted without sending garbage.
      */
-    _broadcastHotPotato(event) {
+    _broadcastHotPotato(event, from = null) {
         const state = this.gameState.hotPotatoState;
         if (!state) return;
+        const attacker = from && this.gameState.players.get(from);
         const copy = { ...state, targets: { ...state.targets }, order: state.order.slice() };
         this.gameState.network?.broadcastToAll?.(MessageTypes.GAME_POTATO_UPDATE, {
             state: copy,
             event,
+            ...(attacker && { from, attacksSent: attacker.attacksSent, attackLinesSent: attacker.attackLinesSent }),
+            snapshotSeq: this.gameState.snapshotSeq,
             roundGeneration: this.gameState.roundGeneration,
         });
         // The host never receives its own broadcast: echo it for the host's HUD.
@@ -113,12 +124,15 @@ export class FFAAttackRouter {
      * @param {number} [now]
      * @returns {Object|null} the potato event, if one happened
      */
-    updateHotPotato(now = Date.now()) {
+    updateHotPotato(now = sessionTimeMs()) {
         if (!this.isHost || !this.isHotPotatoEnabled()) return null;
         const state = this._getHotPotatoState();
         const last = Number.isFinite(this._potatoClockAt) ? this._potatoClockAt : now;
-        this._potatoClockAt = now;
-        const event = stepHotPotato(state, Math.max(0, now - last), this._potatoTeams());
+        // A pass during a tick can be newer than the frame's sample. Keep the
+        // fractional remainder here so the wire wait stays in whole milliseconds.
+        const elapsed = Math.max(0, Math.floor(now - last));
+        this._potatoClockAt = last + elapsed;
+        const event = stepHotPotato(state, elapsed, this._potatoTeams());
         if (event?.type === 'pass') this._potatoPassed(event);
         if (event) this._broadcastHotPotato(event);
         return event;
@@ -129,16 +143,20 @@ export class FFAAttackRouter {
      * target; anyone else's goes only to the holder; with nobody holding it nothing is sent.
      * @param {string} attackerSteamId
      * @param {GarbageAttack} attack
+     * @param {number} [now]
      * @returns {{ handled: boolean, targetId: string|null }} handled: nothing more to send
      */
-    routeHotPotatoAttack(attackerSteamId, attack) {
+    routeHotPotatoAttack(attackerSteamId, attack, now = sessionTimeMs()) {
         const state = this._getHotPotatoState();
         const { route, holder } = potatoRoute(state, attackerSteamId);
         if (route === 'holder') return { handled: false, targetId: holder };
+        let event = null;
         if (route === 'count') {
-            const event = countHolderRows(state, attackerSteamId, attack.getTotalLines());
-            if (event) this._potatoPassed(event);
-            this._broadcastHotPotato(event);
+            event = countHolderRows(state, attackerSteamId, attack.getTotalLines());
+            if (event) {
+                this.rebaseHotPotatoClock(now);
+                this._potatoPassed(event);
+            }
         }
         this.recordAttack({
             from: attackerSteamId,
@@ -148,6 +166,8 @@ export class FFAAttackRouter {
             attackType: 'potato',
             timestamp: Date.now(),
         });
+        // No garbage event carries these totals, even between holders.
+        this._broadcastHotPotato(event, attackerSteamId);
         return { handled: true, targetId: null };
     }
 
@@ -158,7 +178,7 @@ export class FFAAttackRouter {
    * The crowd cut comes off first. Cancelling (matchConfig.garbageCancellation 'full', off
    * by default) lets outgoing lines cancel pending incoming garbage before the rest is sent.
    */
-    routeAttack(attackerSteamId, cascadeSummary) {
+    routeAttack(attackerSteamId, cascadeSummary, departedHost = null) {
         if (!this.isHost) {
             console.warn('⚠️ Only host can route attacks');
             return;
@@ -178,10 +198,6 @@ export class FFAAttackRouter {
         const rawAttack = calculateGarbage(cascadeSummary, rules);
         const rawLines = rawAttack.getTotalLines();
         const attack = this.applyCrowdCut(attacker, rawAttack);
-        const attackMeta = this.gameState._createAttackMetadata?.(attackerSteamId, cascadeSummary) || {};
-        if (attackMeta.attackId) {
-            attack.withId(attackMeta.attackId);
-        }
         const totalLines = attack.getTotalLines();
 
         if (totalLines <= 0) {
@@ -215,12 +231,21 @@ export class FFAAttackRouter {
         // Get all living opponents (everyone except attacker; only the potato's holder in a
         // hot potato match)
         const opponents = Array.from(this.gameState.players.values())
-            .filter((p) => p.steamId !== attackerSteamId && p.isAlive)
+            // A successor finishes interrupted clears just before the old
+            // host's departure is recorded. That seat cannot take new hits.
+            .filter((p) => p.steamId !== attackerSteamId && p.steamId !== departedHost && p.isAlive)
             .filter((p) => potatoTargetId === null || p.steamId === potatoTargetId);
 
         if (opponents.length === 0) {
             this._logGarbage('  ⚠️ No opponents alive - attack wasted');
             return;
+        }
+
+        // Only routed attacks have a matching reliable notice. Numbering
+        // an empty or cancelled attack creates a false gap between snapshots.
+        const attackMeta = this.gameState._createAttackMetadata?.(attackerSteamId, cascadeSummary) || {};
+        if (attackMeta.attackId) {
+            attack.withId(attackMeta.attackId);
         }
 
         // Every opponent receives the whole attack (the crowd cut above is the only size rule).
@@ -250,6 +275,9 @@ export class FFAAttackRouter {
         });
 
         const garbagePayload = {
+            attacksSent: attacker.attacksSent,
+            attackLinesSent: attacker.attackLinesSent,
+            roundGeneration: this.gameState.roundGeneration,
             attackId: attackMeta.attackId,
             attackSeq: attackMeta.attackSeq,
             from: attackerSteamId,
@@ -262,6 +290,14 @@ export class FFAAttackRouter {
             sourceSimTick: attackMeta.sourceSimTick,
             sourceLockSeq: attackMeta.sourceLockSeq,
         };
+
+        // A whole burst can arrive and be consumed between two snapshots.
+        // The notice is only evidence for a later, independently verified lift.
+        if (attack.attackType === ATTACK_TYPES.LINES && !attack.cleanMasks.length
+            && scaledLines <= VERSUS_MAX_PENDING_LINES) {
+            garbagePayload.lineMasks = attack.holeMasks.slice(0, scaledLines);
+            garbagePayload.migrationEpoch = this.gameState.migrationEpoch ?? 0;
+        }
 
         this.gameState._recordNetEvent?.('attack_routed', {
             ...garbagePayload,
@@ -390,6 +426,11 @@ export class FFAAttackRouter {
    * Record attack in history (for debugging/analytics)
    */
     recordAttack(attackData) {
+        const player = this.gameState.players.get(attackData.from);
+        if (player) {
+            player.attacksSent = (player.attacksSent || 0) + 1;
+            player.attackLinesSent = (player.attackLinesSent || 0) + attackData.totalLines * attackData.targetCount;
+        }
         this.attackHistory.unshift(attackData);
 
         // Keep only recent history
@@ -402,24 +443,14 @@ export class FFAAttackRouter {
    * Get attack statistics
    */
     getStats() {
-        const playerStats = new Map();
-
-        this.attackHistory.forEach((attack) => {
-            if (!playerStats.has(attack.from)) {
-                playerStats.set(attack.from, {
-                    steamId: attack.from,
-                    name: attack.fromName,
-                    totalAttacks: 0,
-                    totalLinesSent: 0,
-                });
-            }
-
-            const stats = playerStats.get(attack.from);
-            stats.totalAttacks++;
-            stats.totalLinesSent += attack.totalLines * attack.targetCount;
-        });
-
-        return Array.from(playerStats.values());
+        return Array.from(this.gameState.players.values())
+            .filter((player) => player.attacksSent > 0)
+            .map((player) => ({
+                steamId: player.steamId,
+                name: player.name,
+                totalAttacks: player.attacksSent,
+                totalLinesSent: player.attackLinesSent,
+            }));
     }
 
     /**

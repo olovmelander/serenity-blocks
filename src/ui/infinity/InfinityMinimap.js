@@ -16,13 +16,14 @@
  * shows its maps read-only (explorable: false): looking around there paused one player's
  * board while the others played on, and anyone holding the mouse could do it to any board.
  *
- * It redraws only when the board, the camera or its own size changes; the build is
- * kept as a one-pixel-per-cell image that is redrawn only when the board does. While
+ * It caches the visible cells as a one-pixel-per-cell image. Blind attacks can
+ * change that image even while the stack and camera stand still. While
  * the camera is above the ground it marks its host `data-off-floor`, and the well
  * drops its floor.
  * Styles: public/styles/keystone-solo.css.
  */
 
+import { isCellBlind } from '../../core/blind.js';
 import { calculateTopRow } from '../../core/infinity-grid.js';
 
 /** Rows shown above the summit, as a share of the build (at least MIN_HEADROOM). */
@@ -158,11 +159,23 @@ export class InfinityMinimap {
         const host = this.options.container || document.getElementById('single-player-container');
         if (host && this.container.parentElement !== host) host.appendChild(this.container);
         this.container.style.display = '';
+        this._fitKey = null;
+        // The panel can resize while paused or after the first frame of a mode change.
+        if (!this._resizeObserver && typeof ResizeObserver !== 'undefined') {
+            this._resizeObserver = new ResizeObserver(() => {
+                if (!this._resizeObserver) return;
+                this._fitKey = null;
+                this.render();
+            });
+            this._resizeObserver.observe(this.canvas);
+        }
         this._drawn = null;
         this.render();
     }
 
     hide() {
+        this._resizeObserver?.disconnect();
+        this._resizeObserver = null;
         this.container.classList.remove('is-explorable');
         this.container.style.display = 'none';
     }
@@ -223,15 +236,16 @@ export class InfinityMinimap {
         return this.options.maxRows;
     }
 
-    /** Matches the canvas's backing store to its laid-out size (only when the window changed). */
+    /** Match the backing store to the panel, including changes to device pixel ratio. */
     _fitCanvas() {
         const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
         const key = typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}@${dpr}` : '';
         if (this._fitKey === key) return;
-        this._fitKey = key;
         const width = Math.round((this.canvas.clientWidth || 0) * dpr);
         const height = Math.round((this.canvas.clientHeight || 0) * dpr);
-        if (width > 0 && height > 0 && (this.canvas.width !== width || this.canvas.height !== height)) {
+        if (width <= 0 || height <= 0) return;
+        this._fitKey = key;
+        if (this.canvas.width !== width || this.canvas.height !== height) {
             this.canvas.width = width;
             this.canvas.height = height;
         }
@@ -296,8 +310,9 @@ export class InfinityMinimap {
             host.toggleAttribute?.('data-off-floor', offFloor);
         }
         const version = this.gameState.boardVersion;
+        const blindVersion = this.gameState.blind?.version;
         const buildStale = !this._build || this._build.board !== board || this._build.rows !== rowsTotal
-            || version === undefined || this._build.version !== version;
+            || version === undefined || this._build.version !== version || this._build.blindVersion !== blindVersion;
         const topRow = buildStale ? this._topRow(board) : this._build.topRow;
         const geometry = this._layout(rowsTotal, topRow);
         const maxRows = this._maxRows();
@@ -306,7 +321,7 @@ export class InfinityMinimap {
             && drawn.width === geometry.width && drawn.height === geometry.height && drawn.maxRows === maxRows
             && drawn.marks === this._marksVersion) return;
         if (buildStale || this._build.span !== geometry.span) {
-            this._paintBuild(board, rowsTotal, topRow, geometry.span, version);
+            this._paintBuild(board, rowsTotal, topRow, geometry.span, version, blindVersion);
         }
         this._draw(geometry, rowsTotal, topRow, maxRows);
         this._drawn = {
@@ -331,7 +346,7 @@ export class InfinityMinimap {
     }
 
     /** The build as a 10 × span image, one pixel per cell (the floor at the bottom). */
-    _paintBuild(board, rowsTotal, topRow, span, version) {
+    _paintBuild(board, rowsTotal, topRow, span, version, blindVersion) {
         const cols = board[0]?.length || 10;
         if (!this._build || this._build.cols !== cols || this._build.span !== span) {
             const canvas = document.createElement('canvas');
@@ -352,7 +367,7 @@ export class InfinityMinimap {
             const base = (y - firstRow) * cols * 4;
             for (let x = 0; x < cols; x++) {
                 const cell = row[x];
-                if (!cell) continue;
+                if (!cell || isCellBlind(cell)) continue;
                 const [r, g, b] = this._colorOf(cell);
                 const i = base + x * 4;
                 data[i] = r;
@@ -363,7 +378,7 @@ export class InfinityMinimap {
         }
         this._build.ctx.putImageData(image, 0, 0);
         Object.assign(this._build, {
-            board, rows: rowsTotal, version, topRow,
+            board, rows: rowsTotal, version, blindVersion, topRow,
         });
     }
 
@@ -499,6 +514,7 @@ export class InfinityMinimap {
     }
 
     destroy() {
+        this.hide();
         this.container.parentElement?.removeAttribute?.('data-off-floor');
         this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
         this._removeWindowListeners();

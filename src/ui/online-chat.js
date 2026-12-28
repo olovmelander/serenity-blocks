@@ -64,6 +64,7 @@ export class OnlineChat {
                 if (e.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter') {
                     e.preventDefault();
+                    if (e.repeat) return;
                     this._handleSend();
                     this.inputEl.blur();
                 } else if (e.key === 'Escape') {
@@ -87,6 +88,18 @@ export class OnlineChat {
         }
 
         this.inputEl.value = '';
+    }
+
+    /**
+     * Restore the same latest lines as repeated addMessage calls, drawing once.
+     * @param {object[]} history
+     */
+    restoreMatch(history) {
+        this.messages = [
+            { author: 'System', text: 'Match started. Good luck.', isSystem: true },
+            ...history.slice(-this.maxMessages),
+        ].slice(-this.maxMessages).map((message) => ({ ...message, timestamp: Date.now() }));
+        this.render();
     }
 
     /**
@@ -155,6 +168,9 @@ export class OnlineChat {
         this._moderationUnsub = null;
         this.clear();
         if (this.sendBtn) this.sendBtn.onclick = null;
-        if (this.inputEl) this.inputEl.onkeydown = null;
+        if (this.inputEl) {
+            this.inputEl.onkeydown = null;
+            this.inputEl.value = '';
+        }
     }
 }

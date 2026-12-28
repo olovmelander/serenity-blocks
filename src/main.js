@@ -49,7 +49,10 @@ import {
 import { updateNextQueue, drawPiece as drawNextPiece } from './ui/next-queue-ui.js';
 import { WebGLRenderer } from './rendering/renderer.js';
 import { createBoardScene } from './rendering/phaser/board-scene.js';
-import { applyPhaserFrameRate, phaserFrameRateConfig, installPhaserPresentationClock } from './rendering/phaser/frame-rate-policy.js';
+import { createPhaserGame } from './rendering/phaser/game-boot.js';
+import {
+    applyPhaserFrameRate, phaserFrameRateConfig, installPhaserRuntime,
+} from './rendering/phaser/frame-rate-policy.js';
 import { createBackgroundScene } from './rendering/phaser/background-scene.js';
 import { createMultiplayerBoardScene } from './rendering/phaser/multiplayer/board-panel.js';
 import { eventBus, EVENTS } from './events/event-bus.js';
@@ -78,7 +81,7 @@ import { SettingsManager, initializeSettingsUI, updateGamepadControlsDisplay } f
 import { InputController, setupKeyboardControls } from './ui/controls.js';
 import { createKeyboardGameProbes } from './ui/keyboard-game-probes.js';
 import { GamepadController } from './ui/gamepad-controller.js';
-import { showStartupErrorBox } from './ui/startup-error-box.js';
+import { explainGraphicsFailure, showStartupErrorBox } from './ui/startup-error-box.js';
 import { HighScoreManager } from './ui/high-scores.js';
 import { GameModeUI } from './ui/game-mode-ui.js';
 import { introAnimation } from './ui/intro-animation.js';
@@ -506,7 +509,7 @@ function dismissStartupShell(reason = 'ready', options = {}) {
  * Main application class that orchestrates all systems
  */
 class SerenityBlocks {
-    constructor(soundManager = null) {
+    constructor(soundManager = null, settingsManager = null) {
         // Core systems (deprecated - will be managed by GameModeManager)
         this.gameState = null;
         this.multiplayerState = null;
@@ -514,7 +517,7 @@ class SerenityBlocks {
 
         // Managers
         this.modalManager = null;
-        this.settingsManager = null;
+        this.settingsManager = settingsManager;
         this.inputController = null;
         this.highScoreManager = null;
         this.soundManager = soundManager;
@@ -602,7 +605,12 @@ class SerenityBlocks {
 
             // 3. Initialize Phaser game instance
             updateStartupShellStatus('Initializing game engine');
-            await this.initializePhaserGame();
+            try {
+                await this.initializePhaserGame();
+            } catch (error) {
+                this.webglRenderer.cleanup();
+                throw error;
+            }
 
             // 4. Initialize caches
             // Grid cache initialized when needed
@@ -781,24 +789,14 @@ class SerenityBlocks {
 
         this.scheduleDeferredStartupTask('initial-theme-warmup', async () => {
             if (this.coveredThemeWarm) await this.coveredThemeWarm;
-            if (this.isCleaningUp) return;
-            if (this.themeManager?.activeTheme || this.themeManager?.pendingThemeInstance) {
-                return;
-            }
-
-            await this.loadInitialTheme();
-            await reportDesktopStartupPhase('initial-theme-ready');
+            if (await this.loadInitialTheme()) await reportDesktopStartupPhase('initial-theme-ready');
         }, {
             delayMs: 120,
             timeout: 2200,
         });
 
-        // AAA "compile shaders during the loading screen" pattern: after the initial
-        // theme is loaded and the intro reveal has settled, warm the first gameplay
-        // theme's WebGPU pipelines in the background (hidden, non-disruptive) so the
-        // first mode entry is an instant ~15ms resume instead of a ~1s cold createScene
-        // freeze under the loading overlay. Best-effort — an animated loading cover
-        // protects any theme that isn't warm yet. Disable with ?noThemeWarm=1.
+        // Warm the first world's pipelines behind the menu unless ?noThemeWarm=1.
+        // The animated loading cover protects a click that beats this task.
         this.scheduleDeferredStartupTask('initial-theme-prewarm', () => this.coveredThemeWarm || warmOutsideHub(this), {
             delayMs: 1800,
             timeout: 12000,
@@ -993,12 +991,7 @@ class SerenityBlocks {
         }
 
         if (persist && this.settingsManager) {
-            this.settingsManager.update({
-                renderScale: policy.renderScale,
-                effectQuality: policy.qualityTier,
-                targetFrameRate: policy.targetFrameRate,
-            }, false);
-            this.settingsManager.save({ emitEvent: false });
+            this.settingsManager.persistDesktopPolicy(policy);
         }
 
         performanceMonitor.recordEvent('desktop_performance_policy_applied', {
@@ -1327,16 +1320,8 @@ class SerenityBlocks {
     async initializePhaserGame() {
         const Phaser = await loadPhaserLibrary();
 
-        // Phaser 4 is now imported as ES module
-        if (!Phaser) {
-            console.error('[Phaser 4 Init] Phaser module not loaded');
-            return;
-        }
-
-        // Validate required Phaser APIs for Phaser 4 compatibility
-        if (!Phaser.Game || !Phaser.Scene) {
-            console.error('[Phaser 4 Init] Phaser core classes not available');
-            return;
+        if (!Phaser?.Game || !Phaser.Scene) {
+            throw new Error('Phaser core classes are unavailable.');
         }
 
         const PhaserRef = Phaser;
@@ -1345,17 +1330,9 @@ class SerenityBlocks {
             webglSupport: typeof PhaserRef.WEBGL !== 'undefined',
         });
 
-        // Create scene classes with Phaser 4 reference
-        let BackgroundScene; let BoardScene; let
-            MultiplayerBoardScene;
-        try {
-            BackgroundScene = createBackgroundScene(PhaserRef);
-            BoardScene = createBoardScene(PhaserRef);
-            MultiplayerBoardScene = createMultiplayerBoardScene(PhaserRef);
-        } catch (error) {
-            console.error('[Phaser 4 Init] Failed to create scene classes:', error);
-            return;
-        }
+        const BackgroundScene = createBackgroundScene(PhaserRef);
+        const BoardScene = createBoardScene(PhaserRef);
+        const MultiplayerBoardScene = createMultiplayerBoardScene(PhaserRef);
 
         const singleBoardWidth = COLS * BLOCK_SIZE;
         // Use only visible playfield for Phaser world (excludes hidden rows)
@@ -1415,7 +1392,9 @@ class SerenityBlocks {
             // Post-boot callback for scene initialization
             callbacks: {
                 postBoot: (game) => {
-                    installPhaserPresentationClock(game);
+                    // Online has its own canvas. Keep BackgroundScene updating on the hidden main game.
+                    installPhaserRuntime(game, () => this.gameModeManager?.getCurrentMode()?.isActive
+                        && this.gameModeManager.getCurrentModeId() === GAME_MODES.ONLINE_MULTIPLAYER);
                     console.log('[Phaser 4 Init] Post-boot callback started');
 
                     // Validate scene manager
@@ -1437,7 +1416,6 @@ class SerenityBlocks {
                         return;
                     }
 
-                    // Store scene classes for dynamic instantiation
                     // Store on both game object (for mode access) and this (for internal use)
                     game.BoardSceneClass = BoardScene;
                     this.BoardSceneClass = BoardScene;
@@ -1477,14 +1455,9 @@ class SerenityBlocks {
             transparent: config.transparent,
         });
 
-        try {
-            this.phaserGame = new PhaserRef.Game(config);
-            console.log('[Phaser 4 Init] Game instance created successfully');
-        } catch (error) {
-            console.error('[Phaser 4 Init] Failed to create game instance:', error);
-            // Fallback to canvas rendering if Phaser fails
-            console.warn('[Phaser 4 Init] Falling back to canvas rendering');
-        }
+        // The board requires WebGL. Let startup surface the original failure.
+        this.phaserGame = createPhaserGame(PhaserRef, config);
+        console.log('[Phaser 4 Init] Game instance created successfully');
     }
 
     /**
@@ -2043,12 +2016,7 @@ class SerenityBlocks {
             || currentSettings.targetFrameRate !== recommendedSettings.targetFrameRate;
         if (!hasChanges) return;
 
-        this.settingsManager.update({
-            renderScale: recommendedSettings.renderScale,
-            effectQuality: recommendedSettings.qualityTier,
-            targetFrameRate: recommendedSettings.targetFrameRate,
-        }, false);
-        this.settingsManager.save({ emitEvent: false });
+        this.settingsManager.persistDesktopPolicy(recommendedSettings);
         performanceMonitor.recordEvent('desktop_first_run_display_policy_applied', {
             renderScale: recommendedSettings.renderScale,
             qualityTier: recommendedSettings.qualityTier,
@@ -2068,8 +2036,12 @@ class SerenityBlocks {
         this.demoManager = new DemoManager();
 
         // Settings
-        this.settingsManager = new SettingsManager();
-        this.settingsManager.load(); // Load from localStorage
+        if (!this.settingsManager) {
+            this.settingsManager = new SettingsManager();
+            this.settingsManager.load();
+        } else {
+            this.settingsManager.ensureStorageReady();
+        }
         if (typeof window !== 'undefined') {
             window.settingsManager = this.settingsManager;
         }
@@ -2329,12 +2301,12 @@ class SerenityBlocks {
     initializeGameModeManager() {
         console.log('[Main] Initializing GameModeManager...');
 
-        // Create GameModeManager with all shared dependencies
         this.gameModeManager = new GameModeManager({
             ...themeCollectionDependencies(this),
             phaserGame: this.phaserGame,
             soundManager: this.soundManager,
             themeManager: this.themeManager,
+            prepareInitialTheme: () => !isPackagedWindowsSafeMode() && this.loadInitialTheme(),
             settingsManager: this.settingsManager,
             highScoreManager: this.highScoreManager,
             modalManager: this.modalManager,
@@ -2395,6 +2367,7 @@ class SerenityBlocks {
                     // Activate the mode (if not already active)
                     this.startPostMenuRenderer();
                     await this.gameModeManager.activateMode(selectedMode);
+                    if (!this.gameModeManager.isModeActive(selectedMode)) return;
 
                     // Start the game
                     await this.gameModeManager.startCurrentMode();
@@ -2421,10 +2394,13 @@ class SerenityBlocks {
         console.log('✅ GameModeManager initialized');
     }
 
-    /**
-     * Load initial theme based on settings
-     */
+    /** Intro, idle work and a fast first click share the same initial selection. */
     async loadInitialTheme() {
+        const tm = this.themeManager;
+        if (this.isCleaningUp || !tm || tm.isDisposed) return null;
+        if (tm.switchDrainPromise) return tm.switchDrainPromise;
+        // A later menu selection owns the world even while its scene is parked or rebuilding.
+        if (tm.themeIntentGeneration || tm.activeTheme || tm.pendingThemeInstance || tm.pendingThemeName) return null;
         const settings = this.settingsManager.get();
         let initialTheme = 'forest'; // default
         const startedAt = typeof performance !== 'undefined' && performance.now
@@ -2676,7 +2652,14 @@ class SerenityBlocks {
         ]);
 
         const startGameWithModeHandler = async (e) => {
+            const selection = this.gameModeManager.beginSelection();
             let releaseLoadingSurface = () => {};
+            let cover;
+            const retireCover = () => {
+                if (cover && document.getElementById('cinematic-loading-overlay') === cover) {
+                    dismissCinematicLoadingOverlay({ fadeOutMs: 0, minVisibleMs: 0, releaseInput: true });
+                }
+            };
             try {
                 const { mode } = e.detail;
                 console.log('[Main] Starting game with mode from card selection:', mode);
@@ -2698,11 +2681,11 @@ class SerenityBlocks {
                     // Odyssey owns its cover, but builds it only after its chunk has loaded and
                     // its audio has settled: cover the menu now, and it adopts this one.
                     showCinematicLoadingOverlay('ODYSSEY');
-                    await waitForCinematicLoadingOverlayPresented();
                 }
-
-                // Music fade-out is handled by performTrackSwitch when the
-                // theme-linked track change triggers — no separate fade needed here.
+                if (overlayShown || mode === GAME_MODES.ODYSSEY) {
+                    cover = document.getElementById('cinematic-loading-overlay');
+                    selection.signal.addEventListener('abort', retireCover, { once: true });
+                }
 
                 // While the overlay covers the screen, a theme started or resumed below creates
                 // its render pipelines async, so the overlay keeps animating through a cold
@@ -2712,7 +2695,8 @@ class SerenityBlocks {
                     : () => {};
 
                 // Paint and promote the cover before scene/board creation can block JS.
-                if (overlayShown) await waitForCinematicLoadingOverlayPresented();
+                if (overlayShown || mode === GAME_MODES.ODYSSEY) await waitForCinematicLoadingOverlayPresented();
+                if (!selection.isCurrent()) return;
                 // The cover's progress line follows this entry's milestones (never back).
                 const progress = (step) => { if (overlayShown) setCinematicLoadingProgress(step); };
 
@@ -2725,9 +2709,14 @@ class SerenityBlocks {
                 const tm = this.themeManager;
                 if (overlayShown) {
                     await this._withStartupBudget(tm?.preloadAsyncRenderPipelines?.(), 2000, 'mode pipeline preload');
+                    if (!selection.isCurrent()) return;
                 }
-                if (tm?.switchDrainPromise) {
-                    await this._withStartupBudget(tm.switchDrainPromise, 3000, 'theme switch drain');
+                // After a skipped intro, load the saved world before resumeThemes can select Forest.
+                const switching = tm?.switchDrainPromise
+                    || (overlayShown && tm?.themesSuspended && !isPackagedWindowsSafeMode() && this.loadInitialTheme());
+                if (switching) {
+                    await this._withStartupBudget(switching, 3000, 'theme switch drain');
+                    if (!selection.isCurrent()) return;
                 }
                 progress('prepared');
                 const pendingThemeWarm = tm?.pendingThemeInstance?.hasStarted === true;
@@ -2739,12 +2728,15 @@ class SerenityBlocks {
                 if (overlayShown) setCinematicLoadingOverlayBuilding(coldEntry);
 
                 // Activate the mode (sets up UI/DOM elements)
-                await this.gameModeManager.activateMode(mode);
+                await this.gameModeManager.activateMode(mode, selection);
+                if (!selection.isCurrent()) return;
                 progress('activated');
 
                 // Start the game (includes theme resume)
                 await this.gameModeManager.startCurrentMode();
+                if (!selection.isCurrent()) return;
                 await focusThemeCollectionTarget(this, e.detail);
+                if (!selection.isCurrent()) return;
                 progress('started');
                 if (overlayShown) setCinematicLoadingOverlayBuilding(false);
 
@@ -2753,6 +2745,7 @@ class SerenityBlocks {
                     const themeReady = await this.themeManager.waitForThemeReady(
                         asyncFirstEntry && !pendingThemeWarm ? 6000 : 3000,
                     );
+                    if (!selection.isCurrent()) return;
                     console.log('[Main] Theme ready:', themeReady);
                     progress('themeReady');
                     // Lift the overlay onto a complete frame, not objects popping in: first the
@@ -2767,9 +2760,11 @@ class SerenityBlocks {
                         () => this.themeManager?.activeTheme || null,
                         { maxWaitMs: 7500 },
                     );
+                    if (!selection.isCurrent()) return;
                     progress('contentLoaded');
                     const settleBudgetMs = Math.max(1500, 9000 - (performance.now() - settleT0));
                     const settled = await this.themeManager.whenLoadingSurfacePipelinesSettled?.(settleBudgetMs);
+                    if (!selection.isCurrent()) return;
                     progress('settled');
                     performanceMonitor.recordEvent('mode_entry_pipelines_settle', {
                         mode,
@@ -2782,12 +2777,14 @@ class SerenityBlocks {
                     });
                 }
 
-                // --- Phase 4: Sync music (theme music fades in via 1200ms fade) ---
+                // Keep the online fade running through reveal, as at mode start.
                 if (this.soundManager?.ensureTrackPlaybackSynced) {
                     await this.soundManager.ensureTrackPlaybackSynced({
                         reason: 'card-start',
                         force: true,
+                        waitForFade: mode !== GAME_MODES.ONLINE_MULTIPLAYER,
                     });
+                    if (!selection.isCurrent()) return;
                 }
 
                 // --- Phase 5: Dismiss cinematic overlay + dismiss intro ---
@@ -2826,11 +2823,14 @@ class SerenityBlocks {
                     introAnimation.dismiss();
                 }
             } catch (error) {
+                if (!selection.isCurrent()) return;
                 console.error('[Main] Failed to start game from card selection:', error);
-                releaseLoadingSurface();
                 dismissCinematicLoadingOverlay(300);
                 this.modalManager.show('start');
                 window.dispatchEvent(new CustomEvent('serenity:toast', { detail: { type: 'error', message: `The game could not start. ${error.message}` } }));
+            } finally {
+                selection.signal.removeEventListener('abort', retireCover);
+                releaseLoadingSurface();
             }
         };
         window.addEventListener('startGameWithMode', startGameWithModeHandler);
@@ -2878,10 +2878,6 @@ class SerenityBlocks {
         window.addEventListener('modalShown', boardModalShownHandler);
         window.addEventListener('modalHidden', boardModalHiddenHandler);
         window.addEventListener('serenityHubVisibilityChange', boardHubVisibilityHandler);
-
-        // REMOVED: "Press any key" auto-start mechanism
-        // Now using explicit "START GAME" button for better UX
-        // No game modes start automatically - user must explicitly click start button
 
         this.cleanupHandlers.push(() => {
             unsubscribeThemeChanged();
@@ -3052,6 +3048,7 @@ class SerenityBlocks {
                 try {
                     console.log(`[Main] Activating new mode: ${targetMode}`);
                     await this.gameModeManager.activateMode(targetMode);
+                    if (!this.gameModeManager.isModeActive(targetMode)) return;
 
                     // Update UI to reflect the new mode
                     this.gameModeUI.setModeFromSettings(mode);
@@ -3069,6 +3066,7 @@ class SerenityBlocks {
                     if (isGameActive) {
                         console.log(`[Main] Auto-starting new mode: ${targetMode}`);
                         await this.gameModeManager.startCurrentMode();
+                        if (!this.gameModeManager.isModeActive(targetMode)) return;
                         this.modalManager.hideAll();
 
                         // Show a brief notification (if the mode has this feature)
@@ -3191,9 +3189,6 @@ class SerenityBlocks {
                 // Emit event for theme reactions
                 console.log('[Main] Emitting LINE_CLEAR event, count:', count);
                 emitLineClear({ lineCount: count, clearedRows });
-            },
-            updateBoard: (boardData) => {
-                // Board updates handled in draw
             },
             playLineClear: () => this.soundManager.sfxPlayer.playLineClear(),
             playLevelUp: () => this.soundManager.sfxPlayer.playLevelUp(),
@@ -4008,6 +4003,7 @@ class SerenityBlocks {
             // Activate and start the selected mode
             this.startPostMenuRenderer();
             await this.gameModeManager.activateMode(currentMode);
+            if (!this.gameModeManager.isModeActive(currentMode)) return;
             await this.gameModeManager.startCurrentMode();
             if (this.soundManager?.ensureTrackPlaybackSynced) {
                 await this.soundManager.ensureTrackPlaybackSynced({
@@ -4088,6 +4084,7 @@ class SerenityBlocks {
         }
 
         await this.gameModeManager.activateMode('single');
+        if (!this.gameModeManager.isModeActive('single')) return;
         await this.gameModeManager.startCurrentMode({ demo });
     }
 
@@ -4117,7 +4114,7 @@ class SerenityBlocks {
         console.log('[Main] Returning to main menu');
 
         try {
-            // Stop and deactivate current game mode if active
+            this.gameModeManager.cancelSelection();
             const currentMode = this.gameModeManager.getCurrentMode();
             if (currentMode) {
                 console.log('[Main] Deactivating current mode:', currentMode.getModeId());
@@ -4147,10 +4144,6 @@ class SerenityBlocks {
             }
 
             // Show intro animation background
-            // Use the top-level import 'introAnimation' instead of dynamic import if possible,
-            // or stick to dynamic if main.js structure requires it.
-            // Step 448 shows 'import { introAnimation } from ./ui/intro-animation.js' at line 80.
-            // So we can use it directly.
             if (introAnimation) {
                 await introAnimation.showBackgroundOnly(this.soundManager);
                 await introAnimation.waitForMenuBgReady?.(1500);
@@ -4373,9 +4366,6 @@ class SerenityBlocks {
                     },
                 );
             },
-            updateBoard: (boardData) => {
-                // Board updates handled in draw
-            },
             playLineClear: () => this.soundManager.sfxPlayer.playLineClear(),
             playLevelUp: () => this.soundManager.sfxPlayer.playLevelUp(),
             onHardDrop: (dropData) => {
@@ -4579,14 +4569,13 @@ class SerenityBlocks {
         if (multiplayerState.players && typeof multiplayerState.handlePlayerDeath === 'function') {
             // New structure: Convert 1-based losingPlayer to 0-based index
             const losingPlayerIndex = losingPlayer - 1;
-            multiplayerState.handlePlayerDeath(losingPlayerIndex);
-
-            // If using new game mode system, call its handler
-            if (currentMode && typeof currentMode._handleGameOver === 'function') {
-                // Call LocalMultiplayerMode's round-end handler
+            if (currentMode?.multiplayerState === multiplayerState
+                && typeof currentMode._handleGameOver === 'function') {
+                // The active mode counts simultaneous deaths before deciding the outcome.
                 await currentMode._handleGameOver(losingPlayerIndex);
                 return;
             }
+            multiplayerState.handlePlayerDeath(losingPlayerIndex);
         } else if (typeof multiplayerState.setGameOver === 'function') {
             // Old structure
             multiplayerState.setGameOver(losingPlayer);
@@ -4769,6 +4758,13 @@ async function bootstrap() {
         document.body.classList.remove('startup-intro-skipped');
         await revealStartupShell();
 
+        // The intro plays in parallel with Phaser startup. Give it the same
+        // profile as the app before it can fade up to the factory volume.
+        const startupSettings = new SettingsManager();
+        const initial = startupSettings.load();
+        sharedSoundManager.setMusicVolume(startupSettings.storageReadBlocked ? 0 : initial.musicVolume);
+        sharedSoundManager.setSFXVolume(startupSettings.storageReadBlocked ? 0 : initial.sfxVolume);
+
         const deferStartupAudio = shouldDeferStartupAudio();
         const deferInitialThemeLoad = shouldDeferInitialThemeLoad();
         const safeMode = isPackagedWindowsSafeMode();
@@ -4799,7 +4795,7 @@ async function bootstrap() {
         });
         const appInitPromise = (async () => {
             try {
-                const nextApp = new SerenityBlocks(sharedSoundManager);
+                const nextApp = new SerenityBlocks(sharedSoundManager, startupSettings);
                 await nextApp.init();
                 performanceMonitor.recordEvent('startup_app_init_completed', {
                     durationMs: (typeof performance !== 'undefined' && performance.now
@@ -5022,8 +5018,7 @@ async function bootstrap() {
             }
             if (!safeMode && deferInitialThemeLoad && startedApp.loadInitialTheme) {
                 scheduleBrowserIdleTask(async () => {
-                    await startedApp.loadInitialTheme();
-                    await reportDesktopStartupPhase('initial-theme-ready');
+                    if (await startedApp.loadInitialTheme()) await reportDesktopStartupPhase('initial-theme-ready');
                 }, { delayMs: 900, timeout: 3200 });
             }
             // Enable gamepad navigation for game mode selection
@@ -5084,6 +5079,8 @@ async function bootstrap() {
         if (startupShellDismissed || !failurePanel || failurePanel.hidden) {
             dismissStartupShell('bootstrap-error');
             showStartupErrorBox(error);
+        } else {
+            explainGraphicsFailure(failurePanel.querySelector('.startup-failure__lead'), error);
         }
     }
 }

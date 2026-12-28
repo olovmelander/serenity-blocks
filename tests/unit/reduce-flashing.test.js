@@ -21,6 +21,7 @@ import {
     prefersReducedFlashing,
 } from '../../src/utils/photosensitivity.js';
 import { SharedEffects } from '../../src/rendering/phaser/shared-effects.js';
+import { SteamCloudSyncManager } from '../../src/core/steam/steam-cloud-sync.js';
 import { SettingsManager } from '../../src/ui/settings.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -81,13 +82,65 @@ describe('prefersReducedFlashing / flashScale', () => {
 });
 
 describe('the setting', () => {
+    it.each([
+        ['true', true], ['false', false], [1, true], [0, false], [null, false], [{}, false],
+    ])('normalizes saved visual switches from %j and keeps the effect in sync', (raw, active) => {
+        const settings = new SettingsManager();
+        let profile = JSON.stringify({ reduceFlashing: raw, reducedMotion: raw });
+        vi.stubGlobal('localStorage', {
+            getItem: () => profile,
+            setItem: (key, value) => { profile = value; },
+        });
+        settings.load();
+        const expected = { reduceFlashing: active, reducedMotion: active };
+        expect(settings.get()).toMatchObject(expected);
+        expect(JSON.parse(profile)).toMatchObject(expected);
+        expect(flashScale(settings.get())).toBe(active ? REDUCED_FLASH_SCALE : 1);
+        expect(settings.takeStartupEdits()).toEqual([]);
+    });
+
+    it('keeps active protection on malformed cloud values until an explicit switch change', () => {
+        vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+        const settings = new SettingsManager();
+        settings.update({ reduceFlashing: true, reducedMotion: true });
+        settings.save({ emitEvent: false });
+        const cloud = new SteamCloudSyncManager({ settingsManager: settings });
+        cloud._applySettings({ reduceFlashing: [], reducedMotion: null });
+        expect(settings.get()).toMatchObject({ reduceFlashing: true, reducedMotion: true });
+        expect(flashScale(settings.get())).toBe(REDUCED_FLASH_SCALE);
+        cloud._applySettings({ reduceFlashing: false });
+        expect(settings.get()).toMatchObject({ reduceFlashing: false, reducedMotion: true });
+        expect(flashScale(settings.get())).toBe(1);
+    });
+
     it('is off by default, persisted with the rest, and synced to the Steam cloud', () => {
-        vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
-        vi.stubGlobal('window', { localStorage: globalThis.localStorage, addEventListener() {}, matchMedia: () => ({ matches: false }) });
-        const settings = new SettingsManager().get();
-        expect(settings.reduceFlashing).toBe(false);
-        expect(settings.reducedMotion).toBe(false);
-        expect(read('src/core/steam/steam-cloud-sync.js')).toMatch(/'reducedMotion',\s*'reduceFlashing',/);
+        const store = new Map();
+        vi.stubGlobal('localStorage', {
+            getItem: (key) => store.get(key) ?? null,
+            setItem: (key, value) => store.set(key, value),
+            removeItem: (key) => store.delete(key),
+        });
+        vi.stubGlobal('window', {
+            localStorage: globalThis.localStorage,
+            addEventListener() {},
+            dispatchEvent() {},
+            matchMedia: () => ({ matches: false }),
+        });
+        const manager = new SettingsManager();
+        const sync = new SteamCloudSyncManager({ settingsManager: manager });
+        const defaults = { reducedMotion: false, reduceFlashing: false };
+        expect(manager.get()).toMatchObject(defaults);
+        expect(sync._exportSettings().settings).toMatchObject(defaults);
+
+        for (const reduceFlashing of [true, false]) {
+            const switches = { reducedMotion: !reduceFlashing, reduceFlashing };
+            manager.update(switches);
+            expect(manager.save()).toBe(true);
+            const restored = new SettingsManager();
+            restored.load();
+            expect(restored.get()).toMatchObject(switches);
+            expect(sync._exportSettings().settings).toMatchObject(switches);
+        }
     });
 });
 

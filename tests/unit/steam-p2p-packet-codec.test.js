@@ -3,6 +3,7 @@ import {
     MAX_UNRELIABLE_P2P_BYTES,
     decodeP2PPacketBody,
     encodeP2PPacketBody,
+    readP2PBatch,
     resolveP2PSendType,
 } from '../../electron/p2p-packet-codec.js';
 import {
@@ -46,7 +47,7 @@ describe('Steam P2P packet body decoding', () => {
         const body = new Uint8Array(44);
         const bodyView = new DataView(body.buffer);
         bodyView.setUint32(0, 0x5342_4e44, false); // "SBND"
-        bodyView.setUint8(4, 8);
+        bodyView.setUint8(4, 13);
         bodyView.setUint8(5, 2);
         const frame = encodeSnapshotFrameV2({
             kind: SnapshotFrameKind.DELTA,
@@ -90,6 +91,29 @@ describe('Steam P2P packet body decoding', () => {
     it('rejects an oversized body before decoding or classifying it', () => {
         expect(() => decodeP2PPacketBody(new Uint8Array((64 * 1024) + 1)))
             .toThrow(/exceeds 65536 bytes/);
+    });
+});
+
+describe('Steam P2P IPC batches', () => {
+    it('stops at eight packets and leaves the rest in the transport queue', () => {
+        const packets = Array.from({ length: 10 }, (_, seq) => ({ seq, wireBytes: 32 }));
+        const queue = [...packets];
+        const read = () => queue.shift() ?? null;
+        expect(readP2PBatch(read)).toEqual({ packets: packets.slice(0, 8), more: true });
+        expect(queue).toEqual(packets.slice(8));
+        expect(readP2PBatch(read)).toEqual({ packets: packets.slice(8), more: false });
+        expect(readP2PBatch(read)).toBeNull();
+    });
+
+    it('stops reading at the byte budget even when there are few packets', () => {
+        const raw = { steamId: 'P1', data: new Uint8Array(32768), wireBytes: 32768 };
+        const text = { steamId: 'P2', data: 'räv', wireBytes: 4 };
+        const queue = [raw, text];
+        const result = readP2PBatch(() => queue.shift() ?? null);
+        expect(result.packets).toHaveLength(1);
+        expect(result.packets[0]).toBe(raw);
+        expect(result.more).toBe(true);
+        expect(queue).toEqual([text]);
     });
 });
 

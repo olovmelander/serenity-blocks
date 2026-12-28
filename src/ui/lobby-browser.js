@@ -95,6 +95,9 @@ export class LobbyBrowser {
             <button type="button" class="sb-btn sb-btn--quiet lobby-refresh" id="refresh-lobbies-btn">${mpIcon('refresh', 16)}<span>Refresh</span></button>
           </div>
 
+          <p id="lobby-refresh-error" class="sb-mp-alert" role="alert" hidden>
+            Could not refresh matches. Check Steam and try again.
+          </p>
           <div class="lobby-list-container sb-mp-sheet__body">
             <div class="lobby-list-header" aria-hidden="true">
               <span class="col-name">Match</span>
@@ -104,7 +107,7 @@ export class LobbyBrowser {
               <span class="col-action"></span>
             </div>
             <div class="lobby-list" id="lobby-list" role="list" aria-labelledby="lobby-list-title">
-              ${this.emptyStateHtml()}
+              ${this.emptyStateHtml(true)}
             </div>
           </div>
 
@@ -142,12 +145,13 @@ export class LobbyBrowser {
         this.setupEventListeners();
     }
 
-    emptyStateHtml() {
+    emptyStateHtml(searching = false) {
+        const title = searching ? 'Finding matches…' : 'No open matches right now';
         return `
         <div class="lobby-list-empty" role="listitem">
           <span class="lobby-list-empty__icon" aria-hidden="true">${mpIcon('search', 26)}</span>
-          <p class="lobby-list-empty__title">No open matches right now</p>
-          <p class="text-muted">Create one, or join a friend with their lobby ID.</p>
+          <p class="lobby-list-empty__title">${title}</p>
+          <p class="text-muted">Create a match or join a friend with their lobby ID.</p>
         </div>`;
     }
 
@@ -228,33 +232,31 @@ export class LobbyBrowser {
         this.showJoinError(message);
     }
 
+    // Keep the last good list usable during outages. Avoid repeating a screen reader
+    // alert every five seconds or displacing an unrelated Join by ID message.
+    setRefreshFailed(failed) {
+        const notice = this.container?.querySelector('#lobby-refresh-error');
+        const hidden = !failed;
+        if (notice && notice.hidden !== hidden) notice.hidden = hidden;
+    }
+
     /**
    * Show the lobby browser
    */
-    async show() {
+    async show({ waitForRefresh = true } = {}) {
         if (this.destroyed) return;
-        if (this.isVisible) {
-            await this.refresh();
-            return;
+        if (!this.isVisible) {
+            this.isVisible = true;
+            this.visibilityGeneration += 1;
+            this.container.querySelector('#lobby-list').setAttribute('aria-busy', 'true');
+            this.container.classList.remove('hidden');
+            this.clearJoinError();
+            this.setRefreshFailed(false);
+            openLayer(this.container, () => this.cancel());
+            focusSoon(() => this.container?.querySelector('#create-match-btn'));
         }
-        this.isVisible = true;
-        this.visibilityGeneration += 1;
-        const generation = this.visibilityGeneration;
-        this.container.classList.remove('hidden');
-        this.clearJoinError();
-        openLayer(this.container, () => this.cancel());
-        focusSoon(() => this.container?.querySelector('#create-match-btn'));
-        await this.refresh();
-        // A closed/replaced browser must not acquire a timer after Steam replies.
-        if (!this.isVisible || this.destroyed || generation !== this.visibilityGeneration) return;
-
-        // Auto-refresh every 5 seconds. Clear any prior handle first so a second
-        // show() (e.g. the ?localMp=browse cold start, where mode-activate already
-        // showed the browser) doesn't orphan the previous interval.
-        if (this.refreshInterval) {
-            clearInterval(this.refreshInterval);
-        }
-        this.refreshInterval = setInterval(() => this.refresh(), 5000);
+        const listing = this.refresh();
+        if (waitForRefresh) await listing;
     }
 
     /**
@@ -314,12 +316,24 @@ export class LobbyBrowser {
                 const labelEl = this.container.querySelector('.lobby-count__label');
                 const label = this.lobbies.length === 1 ? 'match listed' : 'matches listed';
                 if (labelEl && labelEl.textContent !== label) labelEl.textContent = label;
+                this.setRefreshFailed(false);
             })
             .catch((err) => {
-                if (this.isVisible && !this.destroyed) this.showError('Could not refresh Steam matches. Check Steam and refresh to try again.');
+                if (this.isVisible && !this.destroyed && generation === this.visibilityGeneration) {
+                    this.setRefreshFailed(true);
+                }
                 console.error('Failed to refresh lobbies:', err);
             })
-            .finally(() => { this.refreshPromise = null; });
+            .finally(() => {
+                this.refreshPromise = null;
+                // Only the first reply for the current visit can arm the poll. A player may
+                // already have followed an invite or opened Create while Steam was searching.
+                if (!this.isVisible || this.destroyed || generation !== this.visibilityGeneration) return;
+                if (this.refreshInterval === null) {
+                    this.container.querySelector('#lobby-list').removeAttribute('aria-busy');
+                    this.refreshInterval = setInterval(() => this.refresh(), 5000);
+                }
+            });
         return this.refreshPromise;
     }
 
@@ -337,8 +351,8 @@ export class LobbyBrowser {
         if (signature === this.lastLobbyRenderSignature) return;
         this.lastLobbyRenderSignature = signature;
 
-        // The list is rebuilt: a row's button that had focus (keyboard or pad) gets it back,
-        // or the list's first control, instead of focus dropping to the page.
+        // Follow the same room and action through a refresh, including a change in scroll position.
+        // If it vanished, a pending key or pad press must never join a different room.
         const active = typeof document !== 'undefined' ? document.activeElement : null;
         const focused = active && listEl.contains(active)
             ? { id: active.dataset?.lobbyId, watch: active.classList?.contains('btn-watch') }
@@ -353,7 +367,7 @@ export class LobbyBrowser {
             const rows = Array.from(listEl.querySelectorAll('button:not([disabled])'));
             const again = rows.find((button) => button.dataset.lobbyId === focused.id
                 && button.classList.contains('btn-watch') === focused.watch);
-            (again || rows[0] || this.container.querySelector('#refresh-lobbies-btn'))?.focus({ preventScroll: true });
+            (again || this.container.querySelector('#refresh-lobbies-btn'))?.focus();
         }
     }
 
@@ -444,12 +458,14 @@ export class LobbyBrowser {
     }
 
     /**
-   * Resolve a lobby's status, deriving it from capacity when not supplied.
+   * Steam can report a fresh member count alongside older room metadata.
+   * Respect a closed room and keep the phase visible even when all seats fill.
    */
     getLobbyStatus(lobby) {
-        if (lobby.status) return lobby.status;
-        const max = this.getMaxPlayers(lobby);
-        return this.getPlayerCount(lobby) >= max ? 'full' : 'open';
+        const { status } = lobby;
+        if (status === 'playing' || status === 'finished' || status === 'full') return status;
+        if (this.getPlayerCount(lobby) >= this.getMaxPlayers(lobby)) return 'full';
+        return status === 'waiting' ? 'waiting' : 'open';
     }
 
     /**
@@ -458,9 +474,7 @@ export class LobbyBrowser {
     canJoinLobby(lobby) {
         if (this.getLobbyBuild(lobby) !== 'same') return false;
         const status = this.getLobbyStatus(lobby);
-        if (status === 'playing' || status === 'finished') return false;
-        if (this.getPlayerCount(lobby) >= this.getMaxPlayers(lobby)) return false;
-        return true;
+        return status === 'open' || status === 'waiting';
     }
 
     /**

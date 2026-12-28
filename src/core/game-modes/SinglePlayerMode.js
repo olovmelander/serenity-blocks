@@ -1,3 +1,4 @@
+import { retirePieceOwner } from '../active-piece.js';
 import { BaseGameMode } from './BaseGameMode.js';
 import { BoardJuice } from '../../rendering/phaser/board-juice.js';
 import { ComboTracker } from '../combo-tracker.js';
@@ -619,7 +620,7 @@ export class SinglePlayerMode extends BaseGameMode {
         // Mark the captured state over before draining its queued physics.
         // Never read this.gameState after an await in this transaction.
         gameState.isGameOver = true;
-        gameState.isStopped = true;
+        retirePieceOwner(gameState);
         this._stopGameLoop();
         this._fixedTickEnabled = false;
 
@@ -859,8 +860,12 @@ export class SinglePlayerMode extends BaseGameMode {
         const { type, value } = this._normalizeCommand(command);
         if (!type || !this.gameState) return false;
 
-        const replayCommand = options.record === false || this.gameState.isReplay;
-        if (this.isPlayingDemo && !replayCommand) return false;
+        // Only DemoPlayer supplies recorded commands. Live controls also reach
+        // this dispatcher during playback, even while the replay owns the board.
+        const replayCommand = options.record === false;
+        if (!replayCommand && (this.isPlayingDemo || this.gameState.isReplay || this.gameState.suppressExternalInput)) {
+            return false;
+        }
         if (replayCommand) this._endHitStopForReplayCommand();
         if (
             this.gameState.isPaused

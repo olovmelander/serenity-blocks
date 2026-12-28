@@ -204,6 +204,15 @@ export function isCursorInactive(lastPointerActivity, now = 0, idleDelay = CURSO
     return (now - lastPointerActivity) >= idleDelay;
 }
 
+// A click can fall anywhere between frames, including just after a long sleep.
+// Integrate from its own clock. A queued RAF timestamp can predate the input.
+function effectStep(effect, deltaMs, timestamp) {
+    if (timestamp == null || effect.updatedAt == null) return deltaMs / 16.667;
+    const elapsed = Math.max(0, timestamp - effect.updatedAt);
+    effect.updatedAt += elapsed;
+    return elapsed / 16.667;
+}
+
 export function resolveCursorPalette(themeId, fallbackPalette = null) {
     const palette = fallbackPalette
         || getOdysseyThemePresentationPalette(themeId)
@@ -512,7 +521,7 @@ export class CustomCursor {
 
         if (typeof MutationObserver === 'function' && document.body) {
             this.bodyObserver = new MutationObserver(() => {
-                this.syncBodyContext();
+                this.gamepadSuppressed = this.shouldSuppressForGamepad(performance.now());
                 this.refreshModalState();
                 this.syncPresentation();
             });
@@ -740,6 +749,12 @@ export class CustomCursor {
             return;
         }
 
+        // The fade runs in CSS. Pointer and visibility events wake us directly.
+        // Finish any outstanding paint before parking the cursor.
+        if (!this.trailPainted && !this.trailPoints.length && !this.burstParticles.length
+            && (this.renderState === CURSOR_STATES.HIDDEN
+                || (this.container?.dataset.pointerActivity === 'inactive' && this.isMotionSettled()))) return;
+
         const requestTick = () => {
             this.animationFrame = requestAnimationFrame((nextTimestamp) => this.animate(nextTimestamp));
         };
@@ -771,7 +786,7 @@ export class CustomCursor {
         return this.semanticState;
     }
 
-    syncPresentation(timestamp = performance.now()) {
+    syncPresentation(timestamp = performance.now(), schedule = true) {
         if (!this.container) return;
 
         this.syncBodyContext();
@@ -792,7 +807,7 @@ export class CustomCursor {
         if (document.body.classList.contains('custom-cursor-active') !== isRenderable) {
             document.body.classList.toggle('custom-cursor-active', isRenderable);
         }
-        if (isRenderable || this.trailPoints.length > 0 || this.burstParticles.length > 0) {
+        if (schedule && (isRenderable || this.trailPoints.length > 0 || this.burstParticles.length > 0)) {
             this.scheduleAnimationFrame();
         }
     }
@@ -802,7 +817,7 @@ export class CustomCursor {
     }
 
     /** Keep every live point inside one small surface, even on a fast sweep across a 4K screen. */
-    placeTrail(step) {
+    placeTrail() {
         let left = this.pos.x;
         let right = left;
         let top = this.pos.y;
@@ -814,7 +829,7 @@ export class CustomCursor {
             bottom = Math.max(bottom, y);
         };
         for (const point of this.trailPoints) include(point.x, point.y);
-        for (const p of this.burstParticles) include(p.x + p.vx * step, p.y + p.vy * step);
+        for (const p of this.burstParticles) include(p.x, p.y);
         const scale = Math.max(1, (Math.max(right - left, bottom - top) + 2 * TRAIL_PAD) / TRAIL_SIZE);
         const x = Math.floor(left - TRAIL_PAD);
         const y = Math.floor(top - TRAIL_PAD);
@@ -832,6 +847,7 @@ export class CustomCursor {
 
         for (let i = 0; i < count; i += 1) {
             this.burstParticles.push({
+                updatedAt: this.lastPointerActivity,
                 x: this.pos.x,
                 y: this.pos.y,
                 vx: (Math.random() - 0.5) * 1.8 + (this.velocity.x * 0.18),
@@ -857,7 +873,7 @@ export class CustomCursor {
         this.ctx.clearRect(0, 0, TRAIL_SIZE, TRAIL_SIZE);
     }
 
-    updateTrail(deltaMs) {
+    updateTrail(deltaMs, timestamp) {
         if (!this.ctx || !this.trailCanvas) return;
 
         const moving = this.velocity.x !== 0 || this.velocity.y !== 0;
@@ -886,6 +902,7 @@ export class CustomCursor {
 
         if (emitPoint && (!reducedMotion || this.trailPoints.length === 0)) {
             this.trailPoints.push({
+                updatedAt: this.lastPointerActivity,
                 x: this.pos.x,
                 y: this.pos.y,
                 life: 1,
@@ -899,13 +916,22 @@ export class CustomCursor {
 
         for (let i = this.trailPoints.length - 1; i >= 0; i -= 1) {
             const point = this.trailPoints[i];
-            point.life -= trailLifeDecay * (deltaMs / 16.667);
+            point.life -= trailLifeDecay * effectStep(point, deltaMs, timestamp);
             if (point.life <= 0) {
                 this.trailPoints.splice(i, 1);
             }
         }
 
-        this.placeTrail(deltaMs / 16.667);
+        for (let i = this.burstParticles.length - 1; i >= 0; i -= 1) {
+            const particle = this.burstParticles[i];
+            const step = effectStep(particle, deltaMs, timestamp);
+            particle.x += particle.vx * step;
+            particle.y += particle.vy * step;
+            particle.life -= particle.decay * step;
+            if (particle.life <= 0) this.burstParticles.splice(i, 1);
+        }
+
+        this.placeTrail();
         this.trailPoints.forEach((point, index) => {
             const progress = (index + 1) / Math.max(1, this.trailPoints.length);
             const radius = intensity.trailRadius * (0.24 + (progress * 0.76));
@@ -923,15 +949,6 @@ export class CustomCursor {
 
         for (let i = this.burstParticles.length - 1; i >= 0; i -= 1) {
             const particle = this.burstParticles[i];
-            particle.x += particle.vx * (deltaMs / 16.667);
-            particle.y += particle.vy * (deltaMs / 16.667);
-            particle.life -= particle.decay * (deltaMs / 16.667);
-
-            if (particle.life <= 0) {
-                this.burstParticles.splice(i, 1);
-                continue;
-            }
-
             const gradient = this.ctx.createRadialGradient(
                 particle.x,
                 particle.y,
@@ -992,10 +1009,10 @@ export class CustomCursor {
             this.lastSuppressionCheck = timestamp;
         }
 
-        this.syncPresentation(timestamp);
+        this.syncPresentation(timestamp, false);
         this.updateMotion();
         this.updateCursorVisuals();
-        this.updateTrail(deltaMs);
+        this.updateTrail(deltaMs, timestamp);
 
         this.scheduleAnimationFrame(this.shouldUseHighFrequencyAnimation(timestamp));
     }

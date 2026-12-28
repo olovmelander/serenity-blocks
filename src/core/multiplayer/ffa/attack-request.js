@@ -25,6 +25,9 @@
 import {
     COLS, ROWS, HIDDEN_ROWS, SHAPES,
 } from '../../constants.js';
+import { bitsToColumns, calculateGarbage } from '../../garbage.js';
+import { inputPlacement, MAX_PLACEMENT_LEAD } from './input-defer.js';
+import { conflictsWithFirstWave, matchesQueuedWave } from './interrupted-clear.js';
 
 /** Burst a peer may send at once (a reliable channel can batch after a stall). */
 export const ATTACK_REQUEST_BUCKET_CAPACITY = 24;
@@ -34,6 +37,9 @@ export const ATTACK_LINES_AHEAD = 8;
 export const ATTACK_REQUEST_TICKS_PER_TOKEN = 4;
 
 const MAX_COLOR_LENGTH = 32;
+// Several consecutive drops and reports may drain in the same turn.
+// Keep only the placement window, never the received payload or grid.
+const earlyReports = new WeakMap();
 /** CSS colour characters only — no quotes, semicolons, braces or angle brackets. */
 const SAFE_COLOR = /^[#a-zA-Z0-9(),.%\s-]+$/;
 
@@ -193,6 +199,33 @@ function attackLedger(game, steamId) {
     return ledger;
 }
 
+/** @param {any} player @param {number} round @param {number} placement */
+function pendingReport(player, round, placement) {
+    const board = player.gameState;
+    const report = earlyReports.get(board)?.get(placement);
+    if (!report || report.round !== round || report.life !== player._respawnSeq
+        || (report.combo && report.combo !== board.comboState)) return undefined;
+    return report;
+}
+
+/** @param {any} player @param {number} round @param {number} placement @param {number} depth */
+function awaitLock(player, round, placement, depth) {
+    const board = player.gameState;
+    let reports = earlyReports.get(board);
+    if (!reports) {
+        reports = new Map();
+        earlyReports.set(board, reports);
+    }
+    for (const key of reports.keys()) {
+        if (key < board.piecesPlaced || !pendingReport(player, round, key)) reports.delete(key);
+    }
+    // Future reports reserve no lines. An active wave has already been
+    // charged and belongs only to the combo that was running at receipt.
+    reports.set(placement, {
+        round, life: player._respawnSeq, depth, combo: depth ? board.comboState : null,
+    });
+}
+
 /**
  * Host: the host's copy of a peer's board cleared lines (its own cascade summary, which
  * the peer's report is checked against).
@@ -202,7 +235,112 @@ function attackLedger(game, steamId) {
  */
 export function noteCopyClear(game, steamId, summary) {
     const lines = Number(summary?.totalLines ?? summary?.depth) || 0;
-    if (lines > 0) attackLedger(game, steamId).cleared += lines;
+    if (lines <= 0) return;
+    const ledger = attackLedger(game, steamId);
+    ledger.cleared += lines;
+    const player = game.players?.get(steamId);
+    const placement = player?.gameState?.piecesPlaced;
+    if (!placement || placement <= reportedPlacement(player, game.roundGeneration)) return;
+
+    const report = pendingReport(player, game.roundGeneration, placement);
+    if (report && game.isHost && !game._disposed && game.gamePhase === 'playing'
+        && player.isAlive && !player.awaitingSpawn && !player.isDisconnected) {
+        earlyReports.get(player.gameState).delete(placement);
+        markReported(player, game.roundGeneration, placement);
+        // Replace the provisional charge with the host's actual result.
+        ledger.claimed += lines - report.depth;
+        if (lines > 1 || summary.sendForPerfectClear) game.attackRouter.routeAttack(steamId, summary);
+        return;
+    }
+
+    // Reliable reports can arrive after this board has spawned. Retain the
+    // host's own result through that gap, bounded even if a peer disappears.
+    const pending = awaitingReports(player, game.roundGeneration) || [];
+    if (pending.at(-1)?.placement === placement) return;
+    const {
+        depth, complexity, holeMasks, sendForPerfectClear,
+    } = calculateGarbage(summary);
+    player._pendingClears = {
+        round: game.roundGeneration,
+        life: player._respawnSeq,
+        clears: [...pending.slice(-3), {
+            placement, depth, complexity, sendForPerfectClear, holeMasks,
+        }],
+    };
+}
+
+/** @param {any} player @param {number} round */
+export function reportedPlacement(player, round) {
+    const report = player._lastReportedClear;
+    return report && report.round === round ? report.placement : 0;
+}
+
+/** @param {any} player @param {number} round @returns {SettledClear[]|undefined} */
+export function awaitingReports(player, round) {
+    const pending = player._pendingClears;
+    if (!pending || pending.round !== round || pending.life !== player._respawnSeq || !player.isAlive) return undefined;
+    return pending.clears;
+}
+
+/** @param {any} player @param {number} round @param {number} placement */
+function markReported(player, round, placement) {
+    player._lastReportedClear = { round, placement };
+    const pending = player._pendingClears;
+    if (pending) {
+        const clears = pending.clears.filter((/** @type {SettledClear} */ clear) => clear.placement > placement);
+        player._pendingClears = clears.length ? { ...pending, clears } : null;
+    }
+}
+
+/** @param {SettledClear} clear */
+function settledSummary(clear) {
+    return {
+        depth: clear.depth,
+        totalLines: clear.depth,
+        complexity: clear.complexity,
+        sendForPerfectClear: clear.sendForPerfectClear,
+        holeMask: clear.holeMasks.map(bitsToColumns),
+    };
+}
+
+/**
+ * The owner has installed a board that includes these clears. A later
+ * report, new life or new lock may have changed the pending list since
+ * capture. Only the exact entries still awaiting a report are eligible.
+ * @param {any} game @param {string} steamId @param {number} round @param {SettledClear[]} captured
+ */
+export function confirmResyncedClears(game, steamId, round, captured) {
+    const player = game.players?.get(steamId);
+    if (game._disposed || !game.isHost || game.gamePhase !== 'playing' || game.roundGeneration !== round
+        || !player?.isAlive || player.awaitingSpawn || player.isDisconnected) return;
+    const ledger = attackLedger(game, steamId);
+    if (ledger.unstamped) return;
+    for (const clear of captured) {
+        if (clear.placement <= reportedPlacement(player, round)
+            || !awaitingReports(player, round)?.includes(clear)) continue;
+        markReported(player, round, clear.placement);
+        ledger.claimed += clear.depth;
+        game.attackRouter.routeAttack(steamId, settledSummary(clear));
+    }
+}
+
+/**
+ * Recover only host-observed, already settled attacks. An in-progress
+ * cascade still uses the first-wave resolver after these earlier locks.
+ * @param {any} game @param {any} player @param {string} previousHostId
+ */
+export function resumeSettledAttacks(game, player, previousHostId) {
+    const round = game.roundGeneration;
+    if (game.gamePhase !== 'playing' || !player.isAlive || player.awaitingSpawn || player.isDisconnected
+        || player._seatGeneration !== round || player._seatLife !== player._respawnSeq) return;
+    /** @type {SeatContinuation|undefined} */
+    const seat = player._seatContinuation;
+    player._pendingClears = null;
+    player._lastReportedClear = seat?.reported ? { round, placement: seat.reported } : null;
+    for (const clear of seat?.pending || []) {
+        player._lastReportedClear = { round, placement: clear.placement };
+        game.attackRouter.routeAttack(player.steamId, settledSummary(clear), previousHostId);
+    }
 }
 
 /** @param {any} gameState */
@@ -218,17 +356,19 @@ function occupiedCells(gameState) {
  * Whether a report fits the clears the host's copy of the attacker's board made this
  * round. The copy runs a little behind (it waits for the peer's inputs), so reports may
  * run ahead by a quarter plus ATTACK_LINES_AHEAD lines (two quads); a client reporting
- * clears its board never made gets no further. A perfect-clear bonus needs a copy that is
- * no fuller than the clear itself plus two pieces.
+ * clears its board never made gets no further. For an unconfirmed perfect clear the copy
+ * must be no fuller than the clear itself plus two pieces. A settled lock can already
+ * have received new garbage by the time the report arrives.
  * @param {any} game
  * @param {any} attacker
  * @param {SanitizedCascadeSummary} summary
+ * @param {SettledClear} [settled] the host's record for this exact placement
  */
-export function plausibleAttack(game, attacker, summary) {
+export function plausibleAttack(game, attacker, summary, settled) {
     const ledger = attackLedger(game, attacker.steamId);
     if (ledger.claimed + summary.totalLines > ledger.cleared * 1.25 + ATTACK_LINES_AHEAD) return false;
-    ledger.claimed += summary.totalLines;
-    if (summary.sendForPerfectClear && occupiedCells(attacker.gameState) > summary.totalLines * COLS + 8) {
+    if (summary.sendForPerfectClear && !settled?.sendForPerfectClear
+        && occupiedCells(attacker.gameState) > summary.totalLines * COLS + 8) {
         summary.sendForPerfectClear = false;
     }
     return true;
@@ -268,7 +408,7 @@ export function handleFfaAttackRequest(game, msg) {
     };
 
     if (game.gamePhase !== 'playing') return reject('not_playing');
-    if (typeof data.roundGeneration === 'number' && data.roundGeneration < game.roundGeneration) {
+    if (data.roundGeneration !== undefined && data.roundGeneration !== game.roundGeneration) {
         return reject('stale_round');
     }
 
@@ -279,7 +419,32 @@ export function handleFfaAttackRequest(game, msg) {
         maxRows: attacker.gameState?.boardGrid?.length,
     });
     if ('reason' in sanitized) return reject(sanitized.reason);
-    if (!plausibleAttack(game, attacker, sanitized.summary)) return reject('implausible_attack');
+    // Older builds omit stamps. Invalid stamps must never fall back to
+    // that path or advance the watermark beyond every foreseeable clear.
+    const { placement } = data;
+    const board = attacker.gameState;
+    const current = inputPlacement(board);
+    if (placement !== undefined && (!Number.isSafeInteger(placement) || placement < 1
+        || (current !== null && placement > current + MAX_PLACEMENT_LEAD))) return reject('invalid_placement');
+    const combo = board?.comboState;
+    if (placement && (reportedPlacement(attacker, game.roundGeneration) >= placement
+        || pendingReport(attacker, game.roundGeneration, placement))) return reject('duplicate_clear');
+    // A move may have missed gravity lock on the host. A later spawn
+    // proves that lock finished. When a batch and its report drain in
+    // one turn we can also be between physics and the spawn microtask.
+    // Both physics paths retire the footprint when finalizing the depth.
+    const finished = placement === board?.piecesPlaced && board?.isProcessingPhysics
+        && !board.currentPiece && combo?.sourcePiece && combo.lockFootprint?.length === 0;
+    let settled;
+    if (placement && (placement < board?.piecesPlaced || finished)) {
+        settled = awaitingReports(attacker, game.roundGeneration)?.find((clear) => clear.placement === placement);
+        if (!settled) return reject('unconfirmed_clear');
+        // The lock is genuine, but the predicted cascade may have ended
+        // a wave early or used a different hole. Keep only the peer's
+        // sanitized source metadata alongside the host's actual result.
+        Object.assign(sanitized.summary, settledSummary(settled), { comboStages: settled.complexity });
+    }
+    if (!plausibleAttack(game, attacker, sanitized.summary, settled)) return reject('implausible_attack');
 
     if (!game._attackRequestBuckets) game._attackRequestBuckets = new Map();
     if (!consumeAttackRequestToken(game._attackRequestBuckets, attackerSteamId, game.simTick || 0)) {
@@ -290,6 +455,27 @@ export function handleFfaAttackRequest(game, msg) {
         attackerSteamId,
         cascadeSummary: sanitized.summary,
     });
+    const { summary } = sanitized;
+    // A report for a later piece must not retire the current cascade or
+    // pay out for a lock the host may never make. A current, piece-less
+    // summary can also represent an immediate pass or counter.
+    if (placement && current !== null && (placement > board.piecesPlaced
+        || (placement === board.piecesPlaced && board.currentPiece && summary.sourcePiece))
+        && (attacker.garbageQueue?.entries?.length || !matchesQueuedWave(board, data, summary.sourcePiece))) {
+        awaitLock(attacker, game.roundGeneration, placement, 0);
+        return true;
+    }
+    // Only accepted reports spend the line allowance, after rate checks.
+    attackLedger(game, attackerSteamId).claimed += summary.totalLines;
+    if (placement && placement === board?.piecesPlaced && board.isProcessingPhysics && !board.currentPiece
+        && combo?.lockFootprint?.length && ((summary.depth === 1 && !summary.sendForPerfectClear)
+            || conflictsWithFirstWave(combo, summary, data.waveDigest))) {
+        awaitLock(attacker, game.roundGeneration, placement, summary.depth);
+        return true;
+    }
+    if (placement) markReported(attacker, game.roundGeneration, placement);
+    // Legacy reports cannot be matched to a particular pending lock.
+    else attackLedger(game, attackerSteamId).unstamped = true;
     game.attackRouter.routeAttack(attackerSteamId, sanitized.summary);
     return true;
 }

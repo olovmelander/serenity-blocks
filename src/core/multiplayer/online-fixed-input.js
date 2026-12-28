@@ -3,6 +3,8 @@ import {
     resetPlayerInputState,
     updateInputHandlingConfig,
 } from '../player-input-state.js';
+import { movementQueueFull } from './ffa/input-defer.js';
+import { localMoveOutcome } from './local-move-outcome.js';
 
 function getLocalState(mode, game = mode.ffaGameState, requireControllable = false) {
     if (!game || game !== mode.ffaGameState) return null;
@@ -15,8 +17,11 @@ function getLocalState(mode, game = mode.ffaGameState, requireControllable = fal
 }
 
 function advanceHeldInput(mode, currentTime, delta) {
+    // Physical presses still reach the respawn hook. A key already held
+    // when the KO delay expires must never ask the host to play again.
+    if (mode.ffaGameState?.waitsToRespawn?.()) return;
     mode.deps.inputController?.updateDAS?.(delta);
-    mode.deps.gamepadController?.advanceGameplayInput?.(currentTime);
+    mode.deps.gamepadController?.advanceGameplayInput?.(currentTime, delta);
 }
 
 function resetHeldInput(mode) {
@@ -58,7 +63,21 @@ export function latchOnlineFixedInputHandling(mode, game = mode.ffaGameState) {
 export function dispatchOnlineFixedInput(mode, command) {
     const game = mode.ffaGameState;
     if (!game || game.gamePhase !== 'playing' || mode.isInMatch !== true) return false;
-    if (!getLocalState(mode, game, true)) return false;
+    const state = getLocalState(mode, game, true);
+    if (!state) return false;
+
+    // Prediction and immediate host play change the board on every send.
+    // A buffered host can still have an earlier move pending, so only its
+    // scheduled tick can decide whether this command hits a wall.
+    const buffered = game.isHost && game.useJitterBuffer && game.inputJitterBuffer;
+    if (!buffered && (command?.action === 'move' || command?.action === 'softDrop')) {
+        const move = command.action === 'move';
+        const outcome = localMoveOutcome(state, move ? command.value : 0, move ? 0 : 1);
+        if (outcome === 'blocked') return false;
+        if (outcome === 'later' && (move ? movementQueueFull(state) : command.source === 'repeat')) {
+            return false;
+        }
+    }
 
     switch (command?.action) {
     case 'move':

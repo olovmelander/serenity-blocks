@@ -8,6 +8,8 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { FragTracker } from '../../src/core/multiplayer/frag-tracker.js';
+import { applyFinalStandings, handleFfaMatchEnd } from '../../src/core/multiplayer/ffa-round-policy.js';
+import { MULTIPLAYER_EVENTS, onMultiplayerEvent } from '../../src/events/multiplayer-events.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import {
     FFA_KNOCKOUT_PACE_MS, LOCAL_CLOCK_SLACK_MS, MAX_FRAGS_GOAL, MAX_MATCH_MINUTES, matchStatsForSteam,
@@ -92,6 +94,106 @@ function recordBook() {
     };
 }
 
+describe('the match winner in lifetime Steam stats', () => {
+    it('records a timed Survivor draw without awarding a win to the first row', async () => {
+        const players = new Map(['A', 'B'].map((steamId) => [steamId, {
+            steamId, frags: 0, isAlive: false, gameState: { lines: 5, score: 100 },
+        }]));
+        const game = {
+            players,
+            isHost: true,
+            gamePhase: 'playing',
+            matchStartTime: Date.now() - 62000,
+            matchConfig: { gameType: 'survivor', endCondition: 'time', endConditionValue: 1 },
+            network: { matchId: 'test', matchNonce: 'one', broadcastToAll() {} },
+            stopStateSyncLoop() {},
+            stopGameLoop() {},
+            _advertiseLobbyState() {},
+        };
+        new FragTracker(game).checkMatchEnd();
+        const result = game.lastMatchResults;
+        expect(result).toMatchObject({ isGameOver: true, winner: null, winnerName: 'Draw' });
+        const records = recordBook();
+        await syncFfaSteamStats(result, { localSteamId: result.finalStats[0].steamId, records });
+        const [receipt] = Object.values(records.runs);
+        expect(receipt.win).toBe(false);
+        expect(assessRecords({ runs: records.runs }, receipt.owner).values)
+            .toMatchObject({ ffa_matches: 1, ffa_wins: 0 });
+    });
+
+    it.each([
+        [{ winner: { steamId: null } }, 1, false],
+        [{ winner: 'other' }, 1, false],
+        [{ winner: { steamId: 'me' } }, 1, true],
+        [{ winner: 'me' }, 2, false],
+        [{}, 1, true],
+    ])('requires agreement with an explicit winner and supports older results (%#)', async (result, placement, win) => {
+        const records = recordBook();
+        await syncFfaSteamStats({
+            ...result, recordId: 'test', finalStats: [{ steamId: 'me', placement }],
+        }, { records, localSteamId: 'me' });
+        expect(Object.values(records.runs)[0].win).toBe(win);
+    });
+});
+
+describe('personal lines when the official standings replace the local board', () => {
+    function setup(lines) {
+        const player = { gameState: { lines } };
+        const game = {
+            players: new Map([['me', player]]),
+            getLocalPlayer: () => player,
+            gamePhase: 'playing',
+            roundGeneration: 1,
+            stopGameLoop() {},
+            stopStateSyncLoop() {},
+        };
+        const records = recordBook();
+        const mode = { ffaGameState: game, deps: { highScoreManager: records }, steamNetworking: { steamId: 'me' } };
+        return { game, records, mode };
+    }
+
+    it.each([
+        [0, 22, 0],
+        [20, 22, 20],
+        [25, 22, 22],
+    ])('counts local %i against host %i as %i', async (local, reported, expected) => {
+        const { game, records, mode } = setup(local);
+        const data = {
+            isGameOver: true,
+            winner: 'me',
+            recordId: 'end',
+            localLines: 5000,
+            finalStats: [{ steamId: 'me', placement: 1, lines: reported }],
+        };
+        let save;
+        const off = onMultiplayerEvent(MULTIPLAYER_EVENTS.GAME_OVER, (detail) => {
+            save = onlineMatchStatsRecorder(mode, detail);
+        });
+        try {
+            handleFfaMatchEnd(game, { data });
+            expect(game.getLocalPlayer().gameState.lines).toBe(reported);
+            mode.ffaGameState = null;
+            await save();
+            expect(Object.values(records.runs)[0].lines).toBe(expected);
+        } finally {
+            off();
+        }
+    });
+
+    it('keeps the first count on round promotion and takes a fresh count next round', async () => {
+        const { game, records, mode } = setup(11);
+        const finalStats = [{ steamId: 'me', placement: 1, lines: 19 }];
+        applyFinalStandings(game, finalStats);
+        applyFinalStandings(game, finalStats);
+        await onlineMatchStatsRecorder(mode, { finalStats, recordId: 'first' })();
+        game.roundGeneration++;
+        game.getLocalPlayer().gameState.lines = 16;
+        applyFinalStandings(game, finalStats);
+        await onlineMatchStatsRecorder(mode, { finalStats, recordId: 'second' })();
+        expect(Object.values(records.runs).map((r) => r.lines)).toEqual([11, 16]);
+    });
+});
+
 describe('a free-for-all match in lifetime Steam stats', () => {
     it.each([2, 4, 8])('counts every knock-out of a ten-frag win with %i players', async (players) => {
         const {
@@ -174,7 +276,9 @@ describe('match rules this client could not read', () => {
         // The host's result names the goal even when the local rules are gone.
         const { result, winner } = playToTheGoal({ gameType: 'ffa', players: 2, goal: 10 });
         const records = recordBook();
-        await syncFfaSteamStats(result, { records, localSteamId: winner, rounds: 1, localLines: 60 });
+        await syncFfaSteamStats(result, {
+            records, localSteamId: winner, rounds: 1, localLines: 60,
+        });
         expect(Object.values(records.runs)[0]).toMatchObject({ kills: 10 });
     });
 });
@@ -214,7 +318,7 @@ describe('the duration a host reports', () => {
         expect(counted).toMatchObject({ kills: 2, minutes: 5 });
     });
 
-    it('is measured by the online mode from the moment its match went live', async () => {
+    it.each([0, -3600000, 3600000])('counts only local play time after a %i ms wall correction', async (jump) => {
         vi.useFakeTimers();
         try {
             vi.setSystemTime(new Date('2026-11-26T12:00:00Z'));
@@ -224,9 +328,14 @@ describe('the duration a host reports', () => {
                 deps: { highScoreManager: records },
                 steamNetworking: { steamId: winner },
                 roundNumber: 1,
-                _matchActiveSince: Date.now() - 2 * oneMinute,
-                ffaGameState: { matchConfig: { ...matchConfig, endCondition: 'never' }, getLocalPlayer: () => ({ gameState: { lines: 60 } }) },
+                _matchActiveSince: performance.now(),
+                ffaGameState: {
+                    matchConfig: { ...matchConfig, endCondition: 'never' },
+                    getLocalPlayer: () => ({ gameState: { lines: 60 } }),
+                },
             };
+            vi.advanceTimersByTime(2 * oneMinute);
+            vi.setSystemTime(Date.now() + jump);
             const record = onlineMatchStatsRecorder(mode, { ...result, duration: 600 * oneMinute });
             // The mode lets its match go before the record is written: what it knew was read already.
             mode.ffaGameState = null;

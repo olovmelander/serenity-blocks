@@ -17,6 +17,7 @@
  * the D-pad walks the puzzles, LB and RB the tiers, A plays, B or Select closes.
  */
 import { eventBus, EVENTS } from '../../events/event-bus.js';
+import { mergeStillfallSolves, readStillfallSolves } from '../../core/progression/stillfall-storage.js';
 import { stillfallProgress } from '../../core/stillfall/stillfall-progress.js';
 import { tierName } from '../../core/stillfall/puzzle-bank.js';
 import { escapeHtml } from '../../utils/dom-safety.js';
@@ -27,10 +28,8 @@ import {
 import { createPuzzleListPadControls } from './stillfall-pad-list.js';
 import { pieceGlyphHtml } from './stillfall-piece-glyphs.js';
 import { NEXT_QUEUE_SLOTS } from '../next-queue-ui.js';
+import { readGamepads } from '../gamepad-access.js';
 
-const SOLVED_KEY = 'serenity.stillfall.solved';
-/** Where the solves were kept while the mode was called Fault Lines (until 2026-10-18). */
-const LEGACY_SOLVED_KEY = 'serenity.faultLines.solved';
 /** Failed attempts on a puzzle before its hint is offered. */
 const HINT_AFTER_FAILS = 2;
 /** A press right as the cascade settles must not skip the result. */
@@ -43,29 +42,14 @@ const KEY_LABELS = { ' ': 'Space', Space: 'Space', Backspace: '⌫' };
 
 /** @returns {string[]} the puzzles solved on this device */
 export function readSolvedStillfall() {
-    try {
-        let stored = localStorage.getItem(SOLVED_KEY);
-        if (stored === null) {
-            stored = localStorage.getItem(LEGACY_SOLVED_KEY);
-            if (stored !== null) {
-                localStorage.setItem(SOLVED_KEY, stored);
-                localStorage.removeItem(LEGACY_SOLVED_KEY);
-            }
-        }
-        const saved = JSON.parse(stored || '[]');
-        return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : [];
-    } catch {
-        return [];
-    }
+    return readStillfallSolves() ?? [];
 }
 
 function writeSolved(ids) {
-    try {
-        const next = JSON.stringify(ids);
-        if (localStorage.getItem(SOLVED_KEY) === next) return;
-        localStorage.setItem(SOLVED_KEY, next);
-        eventBus.emit('stillfall:solved');
-    } catch { /* storage blocked: the solve still counts for this session */ }
+    const result = mergeStillfallSolves(ids);
+    if (!result) return; // Storage blocked. Keep all solves in memory for the session.
+    stillfallProgress.restore(result.ids);
+    if (result.changed) eventBus.emit('stillfall:solved');
 }
 
 const key = (label) => `<kbd class="sb-kbd" data-key aria-hidden="true">${escapeHtml(label)}</kbd>`;
@@ -395,7 +379,7 @@ class StillfallHud {
         this.content = null;
         if (this.stage) delete this.stage.dataset.stillfall;
         this.showLedger(true);
-        if (this.padFrame) cancelAnimationFrame(this.padFrame);
+        if (this.padFrame != null) cancelAnimationFrame(this.padFrame);
         this.padFrame = null;
         this.padPrev.clear();
         this.padList?.dispose?.();
@@ -581,23 +565,26 @@ class StillfallHud {
 
     /** Polls the pad once a frame while a puzzle is on the board (edge-triggered). */
     watchPad() {
-        if (this.padFrame || typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+        if (this.padFrame != null || typeof navigator === 'undefined'
+            || typeof navigator.getGamepads !== 'function') return;
         const tick = () => {
             this.padFrame = null;
             if (!this.state) return;
-            this.pollPad();
+            const pads = readGamepads();
+            if (!pads) {
+                this.padPrev.clear();
+                return;
+            }
+            // Restart, undo and next can publish a new state synchronously.
+            // Own the next frame before dispatch so onState cannot start a second loop.
             this.padFrame = requestAnimationFrame(tick);
+            this.pollPad(pads);
         };
         this.padFrame = requestAnimationFrame(tick);
     }
 
-    pollPad() {
-        let pads;
-        try {
-            pads = navigator.getGamepads();
-        } catch {
-            return;
-        }
+    pollPad(pads = readGamepads()) {
+        if (!pads?.some(Boolean)) return;
         // Chromium reports pads to a window in the background, so presses made in another app
         // undid and restarted here. They are still recorded, so one held as the window
         // returns waits for its release (the gamepad controller's poll does the same).
@@ -605,7 +592,7 @@ class StillfallHud {
         const covered = away || this.covered();
         // A shoulder or trigger the player bound to a game control plays that control only.
         const bound = new Set(Object.values(window.settingsManager?.get?.()?.gamepadBindings || {}));
-        for (const gamepad of pads || []) {
+        for (const gamepad of pads) {
             if (!gamepad) continue;
             const now = {};
             Object.entries(PAD).forEach(([action, index]) => {

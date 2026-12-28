@@ -13,7 +13,7 @@ import { INFINITY_SPAWN_POLICY_BOARD_ANCHOR_V1 } from '../../src/core/infinity-s
 import { BaseGameMode } from '../../src/core/game-modes/BaseGameMode.js';
 import { eventBus, EVENTS } from '../../src/events/event-bus.js';
 import {
-    applyPhaserFrameRate, phaserFrameRateConfig, phaserBoardRuntimeConfig,
+    applyPhaserFrameRate, phaserFrameRateConfig, phaserBoardRuntimeConfig, installPhaserRuntime,
 } from '../../src/rendering/phaser/frame-rate-policy.js';
 
 const require = createRequire(import.meta.url);
@@ -132,6 +132,26 @@ describe('Phaser board presentation ownership', () => {
         scene.setPresentationPaused(false);
         scene.update(1032, 16);
         expect(scene.pieceGraphics.clearCount).toBe(previous + 6);
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it('releases a long grid from both render and camera caches on shutdown', () => {
+        const scene = board();
+        const old = new GameState({ isInfinityMode: true, initialInfinityRows: 1000 });
+        scene.syncFromGameState(old);
+        scene.update(16, 16);
+        expect(scene._cameraSyncBoardGrid).toBe(old.boardGrid);
+        expect(scene._lastBoardGridRef).toBe(old.boardGrid);
+        scene.events.emit('shutdown');
+        expect(scene.gameState).toBeNull();
+        expect(scene._cameraSyncBoardGrid).toBeNull();
+        expect(scene._lastBoardGridRef).toBeNull();
+        scene.create();
+        const next = state();
+        scene.syncFromGameState(next);
+        scene.update(32, 16);
+        expect(scene._lastBoardGridRef).toBe(next.boardGrid);
+        expect(scene._cameraSyncBoardGrid).toBe(next.boardGrid);
         expect(console.error).not.toHaveBeenCalled();
     });
 
@@ -406,6 +426,91 @@ describe('Phaser frame-rate policy', () => {
         for (let i = 1; i <= 120; i++) game.loop.step(i * 1000 / 120);
         expect(callback).toHaveBeenCalledTimes(120);
         game.loop.destroy();
+    });
+
+    it('keeps hidden board updates on the presentation clock and resumes drawing without a time jump', () => {
+        const paint = vi.fn();
+        const update = vi.fn();
+        const game = {
+            step: paint, headlessStep: update, events: new EventEmitter(), loop: { fpsLimit: 50 },
+        };
+        let hidden = false;
+        installPhaserRuntime(game, () => hidden);
+        const frame = (time) => {
+            game.loop.time = time;
+            game.step(time, 10);
+        };
+        frame(10);
+        frame(20);
+        hidden = true;
+        for (let t = 30; t <= 400; t += 10) frame(t);
+        expect(paint).toHaveBeenCalledExactlyOnceWith(20, 20);
+        expect(update).toHaveBeenCalledTimes(19);
+        expect(update).toHaveBeenLastCalledWith(400, 20);
+        expect(update.mock.contexts.at(-1)).toBe(game);
+        hidden = false;
+        frame(410);
+        frame(420);
+        expect(paint).toHaveBeenCalledTimes(2);
+        expect(paint).toHaveBeenLastCalledWith(420, 20);
+    });
+
+    it('still draws if a game has no update-only step', () => {
+        const paint = vi.fn();
+        const game = { step: paint, loop: { fpsLimit: 0, time: 20 } };
+        installPhaserRuntime(game, () => true);
+        game.step(20, 20);
+        expect(paint).toHaveBeenCalledExactlyOnceWith(20, 20);
+    });
+
+    it('shares focus and visibility across live boards and retires every relay on destroy', () => {
+        const owner = { events: new EventEmitter() };
+        const bootChild = () => {
+            const { callbacks } = phaserBoardRuntimeConfig({ phaserGame: owner }, 0);
+            const game = {
+                config: { postBoot: vi.fn(callbacks.postBoot) },
+                events: new EventEmitter(),
+                renderer: {},
+                start: vi.fn(),
+                step: vi.fn(),
+                loop: { start: vi.fn() },
+                onHidden: vi.fn(),
+                onVisible: vi.fn(),
+                onBlur: vi.fn(),
+                onFocus: vi.fn(),
+            };
+            const original = game.start;
+            callbacks.preBoot?.(game);
+            game.start();
+            expect(original).not.toHaveBeenCalled();
+            expect(game.isRunning).toBe(true);
+            expect(game.config.postBoot).toHaveBeenCalledWith(game);
+            expect(game.loop.start).toHaveBeenCalledTimes(1);
+            return game;
+        };
+        const events = ['hidden', 'visible', 'blur', 'focus'];
+        const fire = () => events.forEach((name) => owner.events.emit(name));
+        const first = bootChild();
+        const second = bootChild();
+        fire();
+        first.events.emit('destroy');
+        fire();
+        for (const handler of ['onHidden', 'onVisible', 'onBlur', 'onFocus']) {
+            expect(first[handler]).toHaveBeenCalledTimes(1);
+            expect(second[handler]).toHaveBeenCalledTimes(2);
+        }
+        second.events.emit('destroy');
+        events.forEach((name) => expect(owner.events.listenerCount(name)).toBe(0));
+    });
+
+    it('keeps the normal Phaser startup when there is no separate owner', () => {
+        const game = { events: new EventEmitter(), start: vi.fn() };
+        const original = game.start;
+        for (const phaserGame of [game, null]) {
+            const { callbacks } = phaserBoardRuntimeConfig({ phaserGame }, 0);
+            callbacks.preBoot?.(game);
+            expect(game.start).toBe(original);
+        }
     });
 
     function initialGame(limit, preBootLimit = null) {

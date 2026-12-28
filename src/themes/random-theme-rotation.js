@@ -13,6 +13,13 @@
 const OWN_WORLD_MODES = new Set(['serenity', 'odyssey']);
 const DEFAULT_INTERVAL_SECONDS = 60;
 
+// Match the slider bounds. A tiny or overflowing positive delay can
+// otherwise schedule a resource-heavy switch every millisecond.
+export function randomThemeSeconds(value) {
+    const seconds = typeof value === 'string' ? Number(value) : value;
+    return Number.isFinite(seconds) && seconds >= 10 && seconds <= 300 ? seconds : DEFAULT_INTERVAL_SECONDS;
+}
+
 /**
  * @param {{ backgroundMode?: string, modeId?: string | null, modeRunning?: boolean, hidden?: boolean }} state
  * @returns {boolean}
@@ -51,8 +58,7 @@ export function applyRandomThemeRotation({
         themeManager.stopRandomThemeInterval();
         return false;
     }
-    const seconds = Number(settings.randomThemeInterval);
-    const minutes = (Number.isFinite(seconds) && seconds > 0 ? seconds : DEFAULT_INTERVAL_SECONDS) / 60;
+    const minutes = randomThemeSeconds(settings.randomThemeInterval) / 60;
     if (!themeManager.randomThemeInterval || themeManager.randomThemeIntervalMinutes !== minutes) {
         themeManager.startRandomThemeInterval(minutes);
     }

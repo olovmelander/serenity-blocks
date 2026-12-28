@@ -213,6 +213,28 @@ describe('D3 — host kick + spectator count', () => {
     });
 });
 
+describe('a watcher uses the stage render loop alone', () => {
+    it('never starts the player loop on resync or round restart', () => {
+        const game = {
+            isSpectator: true,
+            isHost: false,
+            players: new Map(),
+            loopRunning: false,
+            configureUnifiedLoopCallbacks: vi.fn(),
+            _setUnifiedLoopExternalPlayerUpdate: vi.fn(),
+            localInputHooks: { reset: vi.fn() },
+            unifiedLoop: { clearPlayers: vi.fn(), start: vi.fn() },
+        };
+        FFAGameStateP2P.prototype.startGameLoop.call(game);
+        FFAGameStateP2P.prototype.startGameLoop.call(game);
+        expect(game.loopRunning).toBe(false);
+        expect(game.unifiedLoop.start).not.toHaveBeenCalled();
+        expect(game.unifiedLoop.clearPlayers).not.toHaveBeenCalled();
+        expect(game.configureUnifiedLoopCallbacks).not.toHaveBeenCalled();
+        expect(game.localInputHooks.reset).not.toHaveBeenCalled();
+    });
+});
+
 describe('B — spectator sends no input (sendInput hard-stop)', () => {
     it('sendInput is a no-op for a spectator even while a match is playing', () => {
         const stub = {

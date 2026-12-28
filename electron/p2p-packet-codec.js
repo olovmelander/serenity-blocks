@@ -6,6 +6,26 @@ const RAW_SNAPSHOT_MAGIC = Uint8Array.of(0x53, 0x42, 0x53, 0x46); // "SBSF"
 const utf8Decoder = new TextDecoder('utf-8');
 
 /**
+ * Drain a short burst in one IPC reply. Each read is already capped at
+ * 64 KiB. Stop after crossing 32 KiB so even one last full-sized packet
+ * keeps the reply below 96 KiB of wire data. Never read ahead to test
+ * for more, as the next packet belongs to the next call.
+ */
+export function readP2PBatch(readOne) {
+    const first = readOne();
+    if (!first) return null;
+    const packets = [first];
+    let bytes = first.wireBytes;
+    while (packets.length < 8 && bytes < 32 * 1024) {
+        const packet = readOne();
+        if (!packet) return { packets, more: false };
+        packets.push(packet);
+        bytes += packet.wireBytes;
+    }
+    return { packets, more: true };
+}
+
+/**
  * Convert renderer IPC payloads to the exact bytes passed to Steam P2P.
  * Protocol v1 sends JSON objects; the protocol-v2 snapshot lane sends byte
  * views. Preserve view offsets so a sliced frame never leaks adjacent bytes.

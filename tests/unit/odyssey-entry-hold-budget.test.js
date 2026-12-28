@@ -111,6 +111,16 @@ describe('Odyssey entry hold budget', () => {
         expect(showToast).toHaveBeenCalledTimes(2);
     });
 
+    it('warns once when saving is paused without promising a backup', () => {
+        showToast.mockClear();
+        const state = { saveBlockedByReadError: true };
+        expect(noticeOdysseyUnreadableSave(state)).toBe(true);
+        expect(noticeOdysseyUnreadableSave(state)).toBe(false);
+        expect(showToast).toHaveBeenCalledOnce();
+        expect(showToast.mock.calls[0][0].message).toContain('Saving is paused');
+        expect(showToast.mock.calls[0][0].message).not.toContain('backup');
+    });
+
     it('says once that a save could not be read', () => {
         showToast.mockClear();
         const state = { unreadableSaveKey: 'serenityBlocks_odysseyProgress.unreadable-x' };

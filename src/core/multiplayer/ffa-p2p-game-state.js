@@ -6,6 +6,8 @@
  * The host is authoritative (validates all moves, broadcasts state).
  */
 
+import { createMatchLoadGrace, sessionTimeMs } from '../network/session-time.js';
+import { replaceActivePiece, retirePieceOwner } from '../active-piece.js';
 import { MessageTypes } from '../network/message-types.js';
 import {
     GameState,
@@ -21,7 +23,7 @@ import {
 import { InputValidator } from '../validation/input-validator.js';
 import { PLAYER_COLORS } from '../constants.js';
 import { FFAAttackRouter } from './ffa-attack-router.js';
-import { FragTracker, wallClockNow } from './frag-tracker.js';
+import { FragTracker } from './frag-tracker.js';
 import { HostMigration } from '../network/host-migration.js';
 import { InGameChat } from '../../ui/ingame-chat.js';
 import { paintCountdown } from '../../ui/countdown-light.js';
@@ -43,10 +45,12 @@ import {
 import { applyMatchLevelProgression, applyMatchLevelRule } from './match-level-rule.js';
 import {
     cancelFfaRoundRestart,
+    handleFfaLobbyReturn,
     handleFfaMatchEnd,
+    handleFfaResultCommit,
     handleFfaRoundRestart,
+    isFfaRoundClosed,
     normalizeFfaRoundSeed,
-    parseFfaRoundGeneration,
     readFfaRoundAdvance,
     readRoundCarry,
     roundCarryTotals,
@@ -55,12 +59,13 @@ import {
 import { runFfaFixedTicks } from './ffa-fixed-tick-runner.js';
 import { drainFfaBufferedInputs, resolveFfaBufferedInputTick } from './ffa-input-scheduling.js';
 import {
-    acknowledgeFfaInput, flushFfaInputBatches, processFfaInputBatch,
-    resetFfaInputEpoch, resetFfaInputTransport,
+    acknowledgeFfaInput, deferFfaPlacementInput, drainFfaPlacementInputs, flushFfaInputBatches, processFfaInputBatch,
+    handOffFfaInputs, rememberFfaInput, resetFfaInputEpoch, resetFfaInputTransport, scheduleFfaInputFlush,
 } from './ffa-input-batching.js';
 import {
     disposeResyncState,
     drainPendingInboundResyncApply,
+    expireInboundDownload,
     getDownloadJoinBlockedPeers,
     handleResyncChunk,
     RESYNC_CHUNK_SIZE,
@@ -73,7 +78,8 @@ import {
     shouldDropLiveSnapshotDuringDownload,
     tickResyncTransfer,
 } from './ffa/resync-coordinator.js';
-import { handleFfaAttackRequest, noteCopyClear } from './ffa/attack-request.js';
+import { handleFfaAttackRequest, noteCopyClear, resumeSettledAttacks } from './ffa/attack-request.js';
+import * as lobbyEvents from './ffa/lobby-events.js';
 import { handleFfaChat } from './ffa/chat-relay.js';
 import { capPeerText, MAX_NAME_CHARS, peerColor } from '../network/peer-text.js';
 import { mergeHostMatchConfig } from './ffa/host-match-config.js';
@@ -92,9 +98,12 @@ import {
 import * as joinLifecycle from './ffa/join-lifecycle.js';
 import {
     broadcastSessionWelcome, buildJoinProtocolOffer,
-    registerJoinHandshakeHandlers, scheduleUnansweredJoinRejection,
+    registerJoinHandshakeHandlers, removeSpectator, retireJoinedPeer, scheduleUnansweredJoinRejection,
 } from './ffa/join-handshake.js';
+import { acceptResultAck, answerResultCheck } from './ffa/result-confirmation.js';
+import { sendLiveMatchStart } from './ffa/round-delivery.js';
 import { buildFfaResyncPayload } from './ffa/resync-payload.js';
+import { restoreMatchClock, startMatchClock } from './ffa/match-clock.js';
 import * as resyncSidecar from './ffa/resync-sidecar.js';
 import {
     countOccupiedFfaCells,
@@ -103,7 +112,13 @@ import {
     stableFfaRuleHash,
 } from './ffa/net-diagnostics.js';
 import { garbageBurstKey, cancelIncomingLines } from './ffa/garbage-helpers.js';
-import { insertLocalGarbagePrediction, insertPendingGarbage as insertPendingGarbageFor } from './ffa/garbage-insert.js';
+import {
+    insertLocalGarbagePrediction, insertPendingGarbage as insertPendingGarbageFor, predictLocalCounter,
+} from './ffa/garbage-insert.js';
+import {
+    fenceInterruptedSpawns, insertAtSpawn, predictedWaveDigest, rememberFirstWave, resumeInterruptedClear,
+} from './ffa/interrupted-clear.js';
+import { adoptOpponentStream, promoteOpponentBoard, promoteSeat } from './ffa/promotion.js';
 import { clearEmptiesBoard, serializeBoardGrid } from './ffa/board-helpers.js';
 import {
     DEFAULT_VERSUS_GAME_TYPE, createVersusGarbageQueue, ensureAttackCredit,
@@ -117,17 +132,33 @@ import {
     buildStateSnapshot as buildFfaStateSnapshot,
     calculateStateDigest as calculateFfaStateDigest,
     hasSignificantStateChanges as ffaHasSignificantStateChanges,
+    rememberBroadcastState,
 } from './ffa/snapshot-codec.js';
-import { queueInputDuringPhysics, applyDeferredHardDrop } from './ffa/input-defer.js';
+import {
+    queueInputDuringPhysics, applyDeferredHardDrop, inputPlacement, movementBufferBlocked,
+} from './ffa/input-defer.js';
 import { checkPeerBoardAgreement } from './ffa/peer-board-agreement.js';
+import { rememberLateAttack } from './ffa/late-garbage.js';
 import { acceptsRematchVote, disposeFfaSessionTimers } from './ffa/session-teardown.js';
 import {
-    adoptHostRoster, answerPing, endMatchIfAlone, holdDepartedSeat, isDeparted, matchIsOn, presentPlayers,
-    lobbyStatus, pulseFfaSession, SESSION_PULSE_MS,
+    answerPing, endMatchIfAlone, holdDepartedSeat, isDeparted, matchIsOn, presentPlayers,
+    lobbyStatus, noteSessionPong, pulseFfaSession, SESSION_PULSE_MS, cancelSeatRelease, resumeHeldSeat, retireSeatLock,
 } from './ffa/presence.js';
 import { seededRandom } from '../../utils/helpers.js';
 
 const JOIN_EVENTS = joinLifecycle.JOIN_LIFECYCLE_EVENTS;
+
+/** A retry after results can exhaust its budget and eject a healthy player. */
+function retireRoundRecovery(game, reason) {
+    resyncInputBarrier.cancelResyncInputBarriers(game, reason);
+    disposeResyncState(game);
+    if (joinLifecycle.isJoinDownloadActive(game.joinState)) {
+        joinLifecycle.transitionFfaJoinState(game, JOIN_EVENTS.DOWNLOAD_CANCELLED, {
+            roundGeneration: game.roundGeneration,
+        });
+    }
+}
+
 // Runtime flags resolve via the central registry reader (src/core/flags.js,
 // Phase 0.6): URL `?name=1`/`?name=0` → localStorage `serenity.<name>` → default.
 // The former local readNetFlag clone was consolidated there.
@@ -144,7 +175,7 @@ export class FFAGameStateP2P {
         // (this.players) — so it has no board, sends no input, and is auto-excluded from
         // ready/win/elimination/attack/loop-registration (all of which iterate this.players).
         this.isSpectator = !!options.asSpectator;
-        // Host-side: steamIds that joined as spectators (kept OUT of this.players).
+        // Watchers are kept separate from voting seats and mirrored for succession.
         /** @type {Set<string>} */ this.spectators = new Set();
         // Spectator count for display on EVERY client (host = spectators.size; peers adopt
         // it from the host's player-list broadcast). See broadcastPlayerList / getSpectatorCount.
@@ -152,6 +183,8 @@ export class FFAGameStateP2P {
 
         // All player states (Map<steamId, PlayerState>)
         this.players = new Map();
+        this._joinNonceByPeer = new Map();
+        this._rejoinCooldowns = new Map();
 
         // Initialize local player — EXCEPT a spectator, which owns no board.
         if (!this.isSpectator) {
@@ -188,6 +221,7 @@ export class FFAGameStateP2P {
         this.matchStartTime = 0;
         this.lastMatchResults = null;
         this.hotPotatoState = null;
+        this._awaitingPotatoHost = false;
         this.rematchVotes = new Set(); // Track steamIds who voted for rematch
 
         // Input validation (host only)
@@ -198,7 +232,7 @@ export class FFAGameStateP2P {
         // State sync (host broadcasts at 30Hz)
         this.stateSyncInterval = null;
         this.STATE_SYNC_RATE = 30; // Hz
-        this._lastStateBroadcastTime = 0;
+        this._lastStateBroadcastTime = -Infinity;
         this._stateBroadcastAccumulator = 0;
 
         // Track last state for delta detection (reduces network spam)
@@ -218,8 +252,14 @@ export class FFAGameStateP2P {
         this.startHeartbeatLoop();
         this._offPeerGone = this.network.onPeerGone?.((steamId, reason) => {
             if (this._disposed) return;
-            if (this.isHost) this.removePlayer(steamId, reason);
-            else if (steamId === this.network.hostSteamId) this.hostMigration.onHostGone(reason);
+            if (this.isHost) {
+                // A membership notice confirms a departure that had only been
+                // inferred by a timeout. One failed relay session cannot.
+                if (reason === 'p2p_failed' && this.gamePhase === 'playing'
+                    && this.players.has(steamId) && presentPlayers(this).length > 2) return;
+                if (reason?.startsWith('lobby_')) this.hostMigration.confirmDeparture(steamId);
+                this.removePlayer(steamId, reason);
+            } else if (steamId === this.network.hostSteamId) this.hostMigration.onHostGone(reason);
         }) ?? null;
 
         // Chat UI
@@ -339,7 +379,7 @@ export class FFAGameStateP2P {
         // _applySnapshotState. Holds the board over the brief post-lock window before
         // the host's settle for that lock propagates back, even when the lock CLEARED a
         // line (board ends smaller, not larger) and the input was already acked.
-        this._lastLocalLockTime = 0;
+        this._lastLocalLockTime = -Infinity;
         this._RECENT_LOCK_MS = 250;
         // Phase 0 (CLEAR/CASCADE/COMBO consistency): a line clear / cascade / combo is an
         // async, multi-frame ANIMATION (physics.js processPhysics: staged 30/20/20ms fades
@@ -387,6 +427,8 @@ export class FFAGameStateP2P {
         // cannot false-positive.
         this._desyncCheckEnabled = readNetFlag('desyncCheck', true);
         this._desyncCount = 0;
+        /** @type {import('./ffa/peer-board-agreement.js').PeerBoardHistory | null} */
+        this._peerBoardHistory = null;
         // Phase 1+2 (OPPONENT CLEAR FEEDBACK): opponents currently teleport between 30Hz
         // settled grids with ZERO clear feedback. The host (which simulates every player)
         // broadcasts a tiny grid-FREE GAME_LINES_CLEAR event per clear; peers replay it as
@@ -520,9 +562,9 @@ export class FFAGameStateP2P {
             // RECONNECTION LOGIC: Revive player if they are in grace period
             if (existing.isDisconnected) {
                 console.log(`♻️ Player reconnected during grace period: ${name}`);
-                clearTimeout(existing.disconnectTimeout);
+                cancelSeatRelease(existing);
+                existing.heldSince = null;
                 existing.isDisconnected = false;
-                existing.disconnectTimeout = null;
 
                 // Broadcast update so everyone knows they are back
                 if (this.isHost) {
@@ -566,13 +608,11 @@ export class FFAGameStateP2P {
         // they spawn perfectly aligned). Until then they watch via the spectate view.
         const midMatchJoin = this.isHost && !isLocal && matchIsOn(this);
 
-        // Assign color based on join order (wraps around if > 8 players)
-        const colorIndex = this.players.size % PLAYER_COLORS.length;
-        const playerColor = PLAYER_COLORS[colorIndex];
-
-        console.log(`🎨 Assigning color to ${name}: index=${colorIndex}, color=${playerColor}`);
-        console.log('   Available colors:', PLAYER_COLORS);
-        console.log('   PLAYER_COLORS type:', typeof PLAYER_COLORS, Array.isArray(PLAYER_COLORS));
+        // A departure can leave a gap in join order. Keep the remaining players'
+        // colours (including held seats) and give the newcomer the first free one.
+        const taken = new Set(Array.from(this.players.values(), (player) => player.color));
+        const playerColor = PLAYER_COLORS.find((color) => !taken.has(color))
+            ?? PLAYER_COLORS[this.players.size % PLAYER_COLORS.length];
 
         const playerState = {
             steamId,
@@ -589,6 +629,9 @@ export class FFAGameStateP2P {
             awaitingSpawn: midMatchJoin,
             isReady: false,
             frags: 0,
+            deaths: 0,
+            attacksSent: 0,
+            attackLinesSent: 0,
             // Who gets the frag if this player dies: the holder of fragCredit (host side,
             // versus-rules.js), mirrored here for the snapshot and the death paths.
             lastAttackerId: null,
@@ -618,14 +661,7 @@ export class FFAGameStateP2P {
                 this.syncUnifiedLoopPlayers();
             }
             // Mid-match joiners need the live match metadata before their resync baseline.
-            if (midMatchJoin) {
-                this.network.sendP2PMessage?.(steamId, MessageTypes.LOBBY_GAME_START, {
-                    sharedSeed: this.sharedSeed,
-                    config: this.matchConfig,
-                    inProgress: true,
-                    roundGeneration: this.roundGeneration,
-                });
-            }
+            if (midMatchJoin) sendLiveMatchStart(this, steamId);
         }
         return true; // successfully added
     }
@@ -646,17 +682,8 @@ export class FFAGameStateP2P {
         this.spectators.add(steamId);
         console.log(`👁 Spectator joined: ${name || 'Spectator'} (${steamId}) — ${this.spectators.size} watching`);
         this.broadcastPlayerList(); // give the spectator the full player roster to render
-        this.queueResync(steamId); // + a current board baseline; then it rides the live stream
-
-        // A live spectator needs the match metadata before its resync baseline (NET-07).
-        if (matchIsOn(this)) {
-            this.network.sendP2PMessage(steamId, MessageTypes.LOBBY_GAME_START, {
-                sharedSeed: this.sharedSeed,
-                config: this.matchConfig,
-                inProgress: true,
-                roundGeneration: this.roundGeneration,
-            });
-        }
+        if (matchIsOn(this)) sendLiveMatchStart(this, steamId);
+        this.queueResync(steamId);
     }
 
     /** Spectator count for display (host owns the set; peers mirror the broadcast value). */
@@ -673,12 +700,7 @@ export class FFAGameStateP2P {
         if (!this.isHost || !steamId || steamId === this.localPlayerId) return false;
         console.log(`👢 Host kicking ${steamId}`);
         this.network.sendP2PMessage?.(steamId, MessageTypes.PLAYER_KICKED, { reason });
-        if (this.spectators?.has(steamId)) {
-            this.network?.clearNegotiatedProtocol?.(steamId);
-            this.spectators.delete(steamId);
-            this.broadcastPlayerList(); // refresh the spectator count for everyone
-            return true;
-        }
+        if (removeSpectator(this, steamId)) return true;
         if (this.players.has(steamId)) {
             this._finalizeRemovePlayer(steamId); // immediate removal + broadcastPlayerList
             return true;
@@ -690,15 +712,7 @@ export class FFAGameStateP2P {
    * A player or watcher has gone: left, went silent, or Steam says so (ffa/presence.js).
    */
     removePlayer(steamId, reason = 'left') {
-        // Spectators live in a SEPARATE set (never in this.players), so the player-removal
-        // path below would early-return and leak them. Clean them out here on disconnect —
-        // a spectator has no board, so there's no grace period to honour.
-        if (this.spectators && this.spectators.has(steamId)) {
-            this.network?.clearNegotiatedProtocol?.(steamId);
-            this.spectators.delete(steamId);
-            console.log(`👁 Spectator left: ${steamId} — ${this.spectators.size} watching`);
-            return;
-        }
+        if (removeSpectator(this, steamId)) return;
 
         const player = this.players.get(steamId);
         if (!player) return;
@@ -720,16 +734,15 @@ export class FFAGameStateP2P {
     _finalizeRemovePlayer(steamId) {
         const player = this.players.get(steamId);
         if (!player) return;
-        if (this.isHost) resyncInputBarrier.retireFfaPeerResync(this, steamId, 'removed');
+        retireJoinedPeer(this, steamId);
 
-        if (player.disconnectTimeout) {
-            clearTimeout(player.disconnectTimeout);
-        }
+        cancelSeatRelease(player);
 
         console.log(`👋 Player permanently removed: ${player.name}`);
-        this.network?.clearNegotiatedProtocol?.(steamId);
         resetFfaInputTransport(this, steamId);
         this.inputJitterBuffer?.removePlayer?.(steamId);
+        retireSeatLock(player);
+        retirePieceOwner(player.gameState);
         this.players.delete(steamId);
 
         if (this.isHost && this.inputValidator) {
@@ -821,7 +834,13 @@ export class FFAGameStateP2P {
         registry.register(MessageTypes.GAME_STATE_FULL, (msg) => {
             if (!this.isHost) {
                 if (this._shouldDropLiveSnapshotDuringDownload(msg.data, msg)) return;
-                this._transitionJoin(JOIN_EVENTS.LIVE_STATE_ACCEPTED, { snapshotSeq: msg.data?.snapshotSeq ?? null });
+                // With downloadJoin off, live frames continue during recovery.
+                // They do not complete (or interrupt) the chunked transfer.
+                if (!joinLifecycle.isJoinDownloadActive(this.joinState)) {
+                    this._transitionJoin(JOIN_EVENTS.LIVE_STATE_ACCEPTED, {
+                        snapshotSeq: msg.data?.snapshotSeq ?? null,
+                    });
+                }
                 this.syncFromHost(msg.data);
             }
         });
@@ -880,16 +899,20 @@ export class FFAGameStateP2P {
 
         registry.register(MessageTypes.NET_HEARTBEAT, (msg) => this._handleNetHeartbeat(msg));
         registry.register(MessageTypes.NET_PING, (msg) => answerPing(this, msg));
+        registry.register(MessageTypes.NET_PONG, (msg) => noteSessionPong(this, msg));
 
         registry.register(MessageTypes.GAME_HOST_MIGRATION_CLAIM, (msg) => {
             if (this._disposed) return;
             this.hostMigration.handleClaim(msg);
         });
 
+        registry.register(MessageTypes.GAME_HOST_MIGRATION_CONTACT, (msg) => this.hostMigration.handleContact(msg));
         registry.register(MessageTypes.GAME_HOST_MIGRATION_SYNC, (msg) => {
             if (this._disposed) return;
             const newHostId = msg.data?.newHostId;
-            if (!this._verifyHostReassignment(msg.from, newHostId)) {
+            if (!this.hostMigration.matchesElection(msg.from, msg.data)) return;
+            if (!this._verifyHostReassignment(msg.from, newHostId)
+                && !this.hostMigration.acceptsLateEcho(msg.from, msg.data)) {
                 console.warn(`🛑 Rejecting migration sync from ${msg.from} (claimed new host: ${newHostId})`);
                 return;
             }
@@ -900,7 +923,7 @@ export class FFAGameStateP2P {
                 return;
             }
             // The successor is verified; adopt it as host and take its snapshot.
-            this.hostMigration.adoptHost(newHostId, 'migration_sync');
+            this.hostMigration.adoptHost(newHostId, 'migration_sync', msg.data.recoveryId);
             const simulationClock = msg.data?.simulationClock;
             if (['fixed60-v1', 'legacy-variable-v1'].includes(simulationClock)) {
                 this._transitionSimulationClock(simulationClock);
@@ -912,7 +935,16 @@ export class FFAGameStateP2P {
 
         // === PHASE 3: FFA COMBAT & HOST MIGRATION ===
 
+        // A successor needs the host's totals even when no download was needed.
+        // The cumulative counts also make duplicates and delayed notices harmless.
         registry.register(MessageTypes.GAME_PLAYER_DIED, (msg) => {
+            const { deaths, player, roundGeneration } = msg.data;
+            const victim = this.players.get(player);
+            if (!this.isHost && victim && roundGeneration === this.roundGeneration
+                && Number.isSafeInteger(deaths) && deaths > victim.deaths) {
+                victim.deaths = deaths;
+                resyncSidecar.rememberConfirmedTotals(this, victim, { deaths });
+            }
             console.log(`💀 ${msg.data.playerName} died`);
         });
 
@@ -920,17 +952,35 @@ export class FFAGameStateP2P {
             console.log(`🏆 ${msg.data.killerName} fragged ${msg.data.victimName}!`);
         });
 
+        registry.register(MessageTypes.RETURN_TO_LOBBY, (msg) => handleFfaLobbyReturn(this, msg));
+        registry.register(MessageTypes.GAME_RESULT_CHECK, (msg) => answerResultCheck(this, msg));
+        registry.register(MessageTypes.GAME_RESULT_ACK, (msg) => acceptResultAck(this, msg));
+        registry.register(MessageTypes.GAME_RESULT_COMMIT, (msg) => handleFfaResultCommit(this, msg));
         registry.register(MessageTypes.GAME_MATCH_END, (msg) => handleFfaMatchEnd(this, msg));
 
+        /** @param {Record<string, any>} data */
+        const acceptAttackTotals = (data) => {
+            const {
+                attacksSent, attackLinesSent, from, roundGeneration,
+            } = data;
+            const attacker = this.players.get(from);
+            if (!this.isHost && attacker && roundGeneration === this.roundGeneration
+                && Number.isSafeInteger(attacksSent) && attacksSent > attacker.attacksSent
+                && Number.isSafeInteger(attackLinesSent) && attackLinesSent >= attacker.attackLinesSent) {
+                attacker.attacksSent = attacksSent;
+                attacker.attackLinesSent = attackLinesSent;
+                resyncSidecar.rememberConfirmedTotals(this, attacker, { attacksSent, attackLinesSent });
+            }
+        };
         registry.register(MessageTypes.GAME_GARBAGE_SENT, (msg) => {
+            rememberLateAttack(this, msg);
+            acceptAttackTotals(msg.data);
             console.log(`💥 ${msg.data.fromName} sent ${msg.data.totalLines} lines to ${msg.data.targetCount} players`);
         });
 
-        // The host's hot potato (hot-potato.js): its holder, target and rows sent. When our own
-        // board got rid of it, its hidden cells show (the host drops its garbage and clears its
-        // copy of our board the same way).
+        // A reliable pass may cross a live board snapshot in either direction.
         registry.register(MessageTypes.GAME_POTATO_UPDATE, (msg) => {
-            if (this._disposed || this.isHost) return;
+            if (this._disposed || this.isHost || isFfaRoundClosed(this)) return;
             if (!this._isFromHost(msg)) {
                 this._rejectSpoof?.('GAME_POTATO_UPDATE', msg);
                 return;
@@ -938,13 +988,26 @@ export class FFAGameStateP2P {
             const generation = msg.data?.roundGeneration;
             if (Number.isInteger(generation) && Number.isInteger(this.roundGeneration)
                 && generation !== this.roundGeneration) return;
+            // A newer snapshot may have carried the pass already. It does
+            // not carry totals, which advance independently of the holder.
+            if (msg.data?.from) acceptAttackTotals(msg.data);
             const state = normalizeHotPotatoState(msg.data?.state);
-            if (!state) return;
+            if (!state || (!this._awaitingPotatoHost && state.generation <= (this.hotPotatoState?.generation ?? -1))) {
+                return;
+            }
+            this._awaitingPotatoHost = false;
             this.hotPotatoState = state;
             const event = msg.data?.event;
-            if (event?.type === 'pass' && event.team === this.localPlayerId) {
-                const local = this.players.get(this.localPlayerId);
-                if (local?.gameState) clearBlind(local.gameState);
+            if (event?.type === 'pass') {
+                const player = this.players.get(event.team);
+                const { snapshotSeq } = msg.data;
+                if (player && (!Number.isInteger(snapshotSeq) || this.snapshotSeq <= snapshotSeq)) {
+                    player.garbageQueue?.clear();
+                    if (player.gameState) clearBlind(player.gameState);
+                    player._potatoPassFence = {
+                        hostId: msg.from, roundGeneration: this.roundGeneration, snapshotSeq,
+                    };
+                }
             }
             emitMultiplayerEvent(MULTIPLAYER_EVENTS.HOT_POTATO_UPDATED, {
                 state,
@@ -976,22 +1039,19 @@ export class FFAGameStateP2P {
         // Rematch Voting
         registry.register(MessageTypes.GAME_REMATCH_VOTE, (msg) => {
             const voterId = msg.from;
-            if (!this.players.has(voterId) || this.rematchVotes.has(voterId) || !acceptsRematchVote(this)) return;
+            if (!this.isHost || voterId === this.localPlayerId || !this.players.has(voterId)
+                || this.rematchVotes.has(voterId) || !acceptsRematchVote(this)) return;
 
             console.log(`🗳️ Rematch vote from ${this.players.get(voterId).name}`);
             this.rematchVotes.add(voterId);
 
-            // Broadcast vote update
-            if (this.isHost) {
-                this.broadcastRematchStatus();
-                this.checkRematchThreshold();
-            }
+            this.broadcastRematchStatus();
+            this.checkRematchThreshold();
         });
 
         registry.register(MessageTypes.GAME_REMATCH_STATUS, (msg) => {
-            this.rematchVotes = new Set(msg.data.votes);
-            this.checkRematchThreshold();
-            // Emit event for UI
+            // Display only. A future host must never inherit consent from the old host.
+            if (this.isHost || !this._isFromHost(msg) || !Array.isArray(msg.data?.votes)) return;
             emitMultiplayerEvent('rematch_status', {
                 votes: msg.data.votes,
                 total: this.players.size,
@@ -1028,108 +1088,19 @@ export class FFAGameStateP2P {
     }
 
     _handleLobbyPlayerJoined(msg) {
-        console.log('📬 LOBBY_PLAYER_JOINED received:', msg);
-
-        // Host receives join announcement from peer — a peer may only announce
-        // ITSELF (§1.3 hole d: forged joins under another id).
-        if (this.isHost && msg.data.steamId && msg.data.name) {
-            if (msg.from && msg.data.steamId !== msg.from) {
-                this._rejectSpoof('LOBBY_PLAYER_JOINED (forged join id)', msg);
-                return;
-            }
-            if (!this.network.hasNegotiatedProtocol?.(msg.from)) {
-                this._rejectSpoof('LOBBY_PLAYER_JOINED (handshake incomplete)', msg);
-                return;
-            }
-            console.log(`📢 Host received join from: ${msg.data.name} (${msg.data.steamId})`);
-            if (msg.data.steamId !== this.localPlayerId) {
-                if (msg.data.asSpectator) {
-                    this._registerSpectator(msg.data.steamId, msg.data.name);
-                } else {
-                    const knownPlayer = this.players.has(msg.data.steamId);
-                    if (this.addPlayer(msg.data.steamId, msg.data.name) && !knownPlayer) {
-                        resyncRequest.routeFfaResync(this, msg.data.steamId, 'join');
-                    }
-                }
-            }
-        }
-
-        // Peers receive player list update — roster adoption is host-authoritative
-        // (§1.3 hole d: any peer could rewrite a peer's roster).
-        if (!this.isHost && msg.data.players) {
-            if (!this._isFromHost(msg)) {
-                this._rejectSpoof('LOBBY_PLAYER_JOINED (roster from non-host)', msg);
-                return;
-            }
-            console.log('📢 Peer received player list update from host:', msg.data.players);
-            if (typeof msg.data.spectatorCount === 'number') {
-                this.spectatorCount = msg.data.spectatorCount; // mirror host's count for display
-            }
-            adoptHostRoster(this, msg.data.players);
-        }
-        // Peer received the host's authoritative roster (joins / ready / color
-        // updates). Emit so the PEER's Activity Log records host/other ready changes
-        // — the host's broadcast updates isReady in place and otherwise never fires
-        // PLAYER_LIST_CHANGED on the peer.
-        emitMultiplayerEvent(MULTIPLAYER_EVENTS.PLAYER_LIST_CHANGED, { players: this.players });
+        lobbyEvents.handlePlayerJoined(this, msg);
     }
 
     _handleLobbyPlayerLeft(msg) {
-        // §1.3 hole c: any peer could evict ANY player (steamId comes from
-        // attacker-controlled data). A peer may only remove itself; the host may
-        // remove anyone.
-        if (!this._isSelfOrHost(msg, msg.data?.steamId)) {
-            this._rejectSpoof('LOBBY_PLAYER_LEFT', msg);
-            return;
-        }
-        if (this.isHost) this.removePlayer(msg.data.steamId, 'left');
-        // Peers follow the roster, except when the host itself says it is leaving.
-        else if (msg.data.steamId === this.network.hostSteamId) this.hostMigration.onHostGone('left');
+        lobbyEvents.handlePlayerLeft(this, msg);
     }
 
     _handleLobbyGameStart(msg) {
-        if (this.isHost) return;
-        // §1.3 hole a: any peer could force every other peer into a match.
-        if (!this._isFromHost(msg)) {
-            this._rejectSpoof('LOBBY_GAME_START', msg);
-            return;
-        }
-        // Seed zero is valid. Missing seed is not: reject before adopting the
-        // generation or clearing retained input for a match that cannot start.
-        const roundSeed = normalizeFfaRoundSeed(msg.data?.sharedSeed);
-        if (roundSeed === null) return;
-        console.log('📬 Peer received game start from host!');
-        const generation = parseFfaRoundGeneration(msg.data?.roundGeneration);
-        if (
-            generation === null
-            || generation < this.roundGeneration
-            || generation === this._lastLobbyStartGeneration
-        ) return;
-        resetFfaInputEpoch(this);
-        this.roundGeneration = generation;
-        this._lastLobbyStartGeneration = generation;
-        this.startMatch(roundSeed, msg.data.config, { inProgress: !!msg.data.inProgress });
-        // MATCH_STARTED emits after the startMatch countdown completes.
+        lobbyEvents.handleGameStart(this, msg);
     }
 
     _handleLobbyPlayerReady(msg) {
-        // Same class as hole c: ready state may only be toggled by the player
-        // itself (or relayed by the host).
-        if (!this._isSelfOrHost(msg, msg.data?.steamId)) {
-            this._rejectSpoof('LOBBY_PLAYER_READY', msg);
-            return;
-        }
-        const player = this.players.get(msg.data.steamId);
-        const isReady = msg.data.isReady === true; // only a change is news: each rebuilds the waiting room
-        if (player && player.isReady !== isReady) {
-            player.isReady = isReady;
-            console.log(`${player.name} is ${isReady ? 'ready' : 'not ready'}`);
-            // Notify the lobby UI so the host's Activity Log records the peer's
-            // ready change. (Player cards update via the 1s interval, but
-            // _logRosterChanges only runs on PLAYER_LIST_CHANGED — so without this
-            // the host never logs "<peer> is ready".)
-            emitMultiplayerEvent(MULTIPLAYER_EVENTS.PLAYER_LIST_CHANGED, { players: this.players });
-        }
+        lobbyEvents.handlePlayerReady(this, msg);
     }
 
     _handleNetHeartbeat(msg) {
@@ -1174,6 +1145,9 @@ export class FFAGameStateP2P {
         const generation = readFfaRoundAdvance(this.roundGeneration, data?.roundGeneration);
         if (generation === null) return;
         this.roundGeneration = generation;
+        this._lastLobbyStartGeneration = generation; // An in-flight recovery start is now redundant.
+        this.hotPotatoState = null;
+        this._awaitingPotatoHost = false;
         // `sharedSeed` is the current round's seed. Adopt it before any reset,
         // ready-barrier deferral, or resync-visible download window opens.
         this.sharedSeed = roundSeed;
@@ -1211,11 +1185,14 @@ export class FFAGameStateP2P {
 
             if (isFullReset) {
                 player.frags = 0;
+                player.deaths = 0;
+                player.attacksSent = 0;
+                player.attackLinesSent = 0;
                 player.gameState.reset();
                 applyMatchLevelRule(player.gameState, this.matchConfig);
             } else {
                 // Totals carry over as the host counts them (ffa-round-policy.js), the level as the match's rule allows.
-                const carried = readRoundCarry(data?.totals, player.steamId, player.gameState);
+                const carried = readRoundCarry(data?.totals, player.steamId, player.gameState, this.matchConfig);
                 player.gameState.reset();
                 Object.assign(player.gameState, carried);
                 applyMatchLevelRule(player.gameState, this.matchConfig, carried.level);
@@ -1223,6 +1200,7 @@ export class FFAGameStateP2P {
         });
 
         this.winner = null;
+        this.lastMatchResults = null;
         this.gamePhase = 'waiting';
 
         emitMultiplayerEvent(MULTIPLAYER_EVENTS.ROUND_RESTART, {
@@ -1280,6 +1258,7 @@ export class FFAGameStateP2P {
     }
 
     sendRematchVote() {
+        if (!acceptsRematchVote(this)) return;
         if (this.isHost) {
             this.rematchVotes.add(this.localPlayerId);
             this.broadcastRematchStatus();
@@ -1303,7 +1282,9 @@ export class FFAGameStateP2P {
     }
 
     checkRematchThreshold() {
-        if (!this.isHost) return;
+        // The results screen promises a host decision. One vote is already half a duel.
+        if (!this.isHost || !this.rematchVotes.has(this.localPlayerId)
+            || this._rematchRestartTimer || !acceptsRematchVote(this)) return;
         const total = this.players.size;
         const votes = this.rematchVotes.size;
 
@@ -1316,7 +1297,13 @@ export class FFAGameStateP2P {
             // startNewMatch() duplicated this but with NO ready-barrier and NO host-stamped
             // roundGeneration (peers incremented it independently → drift), so it's removed.
             this.rematchVotes.clear();
-            this._rematchRestartTimer = setTimeout(() => !this._disposed && this.restartFullGame(), 1000);
+            const generation = this.roundGeneration;
+            this._rematchRestartTimer = setTimeout(() => {
+                this._rematchRestartTimer = null;
+                if (this.isHost && this.roundGeneration === generation && acceptsRematchVote(this)) {
+                    this.restartFullGame();
+                }
+            }, 1000);
         }
     }
 
@@ -1502,6 +1489,12 @@ export class FFAGameStateP2P {
         // No jitter buffer, or host-local bypass (§2.1): apply immediately.
         // - Local player (host): full callbacks including garbage routing
         // - Remote player (peer): no garbage routing (peer sends their own game:attack:request)
+        if (steamId !== this.localPlayerId && !this._fixedTickEnabled
+            && deferFfaPlacementInput(this, steamId, player, inputType, data)) return;
+        this._applyValidatedInput(steamId, inputType, data, player);
+    }
+
+    _applyValidatedInput(steamId, inputType, data, player) {
         const isRemotePlayer = steamId !== this.localPlayerId;
         const callbacks = isRemotePlayer
             ? this.buildRemotePlayerCallbacks(steamId)
@@ -1539,13 +1532,17 @@ export class FFAGameStateP2P {
      */
     sendInput(inputType, data) {
         if (this.isSpectator) {
-            return; // Spectators own no board and never send input (authoritative gate).
+            return false; // Spectators own no board and never send input (authoritative gate).
         }
         if (this.gamePhase !== 'playing') {
-            return; // Can't send inputs if game isn't playing
+            return false; // Can't send inputs if game isn't playing
         }
-        if (this.players.get(this.localPlayerId)?.isAlive === false) return;
-        if (this.resyncInputFrozen) return;
+        const local = this.players.get(this.localPlayerId);
+        if (local?.isAlive === false || local?.gameState?.isGameOver) return false;
+        if (this.resyncInputFrozen) {
+            resyncInputBarrier.deferResyncTap(this, inputType, data);
+            return false;
+        }
 
         const timestamp = Date.now();
 
@@ -1553,6 +1550,9 @@ export class FFAGameStateP2P {
             // Host processes its own input immediately
             this.processPlayerInput(this.localPlayerId, inputType, data, timestamp);
         } else {
+            // Do not assign a sequence to a move our own clear buffer cannot accept.
+            if (!this._fixedTickEnabled && this._peerLocalSimEnabled
+                && movementBufferBlocked(local?.gameState, inputType)) return false;
             const seq = ++this.inputSequence;
             const fixedStamp = this._fixedTickEnabled === true
                 && this._activeFixedInputStamp
@@ -1569,8 +1569,13 @@ export class FFAGameStateP2P {
                 seq,
                 timestamp,
             };
+            if (!this._fixedTickEnabled && this._peerLocalSimEnabled) {
+                const placement = inputPlacement(this.getLocalPlayer()?.gameState);
+                if (placement !== null) queuedInput.data = { ...data, placement };
+            }
             if (fixedStamp) queuedInput.fixedTickOrdinal = fixedStamp.ordinal;
             this.pendingInputs.push(queuedInput);
+            rememberFfaInput(this, queuedInput);
 
             if (!this.inputHistory) this.inputHistory = [];
             this.inputHistory.push(queuedInput);
@@ -1579,7 +1584,9 @@ export class FFAGameStateP2P {
             }
 
             this._applyLocalPrediction(inputType, data);
+            scheduleFfaInputFlush(this, queuedInput);
         }
+        return true;
     }
 
     /**
@@ -1609,6 +1616,9 @@ export class FFAGameStateP2P {
      * Process a batch of inputs from a peer (HOST ONLY)
      */
     processInputBatch(steamId, batchData, timestamp) {
+        // A batch sent before the buzzer can arrive after the host has
+        // retired every lock. Never start a new lock on the results board.
+        if (this._disposed || this.gamePhase !== 'playing') return;
         processFfaInputBatch(this, steamId, batchData, timestamp);
     }
 
@@ -1701,6 +1711,47 @@ export class FFAGameStateP2P {
         return 0;
     }
 
+    // A lobby start and a rematch both begin a new competition. Survivor's
+    // restartMatch / performRoundRestart have their own rules for carrying totals.
+    _resetMatchProgress() {
+        this.winner = null;
+        this.lastMatchResults = null;
+        this.gamePhase = 'waiting';
+        this.fragTracker.reset();
+        this.attackRouter.clearHistory();
+        this._desyncCount = 0;
+        this.hotPotatoState = null;
+        this._awaitingPotatoHost = false;
+        this._peerBoardHistory?.clear();
+        this._peerConsumedBursts.clear();
+        this.lastBroadcastState.clear();
+        if (this.isHost) {
+            resetFfaInputEpoch(this);
+            this.inputValidator?.reset();
+            this.inputJitterBuffer?.clear();
+        }
+        this.players.forEach((player, id) => {
+            this.inputJitterBuffer?.addPlayer(id);
+            player.frags = 0;
+            player.deaths = 0;
+            player.attacksSent = 0;
+            player.attackLinesSent = 0;
+            player._outAt = null;
+            player._respawnSeq = 0;
+            player._respawnFence = null;
+            player._potatoPassFence = null;
+            resetVersusCredit(player);
+            // The host initializes every board. Peers initialize their own and
+            // keep the other boards empty until the first authoritative frame.
+            if (!this.isHost && id !== this.localPlayerId) {
+                player.gameState.reset();
+                player.garbageQueue.clear();
+                player.isAlive = !isDeparted(player);
+                player.awaitingSpawn = false;
+            }
+        });
+    }
+
     /**
     * Start the match (host initiates, peers receive)
     */
@@ -1717,11 +1768,17 @@ export class FFAGameStateP2P {
         if ((seedWasProvided && suppliedSeed === null) || (!this.isHost && suppliedSeed === null)) {
             return;
         }
+        this.rematchVotes?.clear();
+        clearTimeout(this._rematchRestartTimer);
+        this._rematchRestartTimer = null;
         this._matchStarting = true; // until the countdown ends (ffa/presence.js matchIsOn)
 
+        // Retire the last match before any board clocks are reset. The peer
+        // adopted this generation and reset input in _handleLobbyGameStart.
+        if (this.isHost) this.roundGeneration += 1;
+        if (!inProgress) this._resetMatchProgress();
+
         if (this.isHost) {
-            // Every start advances the generation: peers drop a repeated one (NET-01).
-            this.roundGeneration += 1;
             // Hosts own seed selection. An explicit seed (including zero) is
             // preserved; ordinary starts generate the unchanged legacy seed.
             this.sharedSeed = suppliedSeed ?? Math.floor(Math.random() * 1000000);
@@ -1789,7 +1846,10 @@ export class FFAGameStateP2P {
         const beginPlaying = () => {
             this.gamePhase = 'playing';
             this._matchStarting = false;
-            this.matchStartTime = Date.now();
+            startMatchClock(this);
+            if (this.isHost && this.hotPotatoState?.enabled) {
+                this.attackRouter.rebaseHotPotatoClock();
+            }
 
             // Advertise the match as in-progress so the lobby browser shows late arrivals
             // "Join (next round)" / Watch instead of a normal Join (host-only, no-op for peers).
@@ -1862,7 +1922,7 @@ export class FFAGameStateP2P {
     * Start broadcasting game state at 30Hz (host only)
     */
     startStateSyncLoop() {
-        if (!this.isHost) return;
+        if (!this.isHost || this._disposed || this.gamePhase === 'finished') return;
 
         // Clear any existing interval
         if (this.stateSyncInterval) {
@@ -1873,11 +1933,8 @@ export class FFAGameStateP2P {
 
         this.stateSyncInterval = setInterval(() => {
             if (this.gamePhase === 'playing') {
-                const now = Date.now();
-
-                if ((now - this._lastStateBroadcastTime) > 500) {
+                if (sessionTimeMs() - this._lastStateBroadcastTime > 500) {
                     this.broadcastGameState();
-                    this._lastStateBroadcastTime = now;
                 }
 
                 this._updateSyncpoint();
@@ -1888,10 +1945,9 @@ export class FFAGameStateP2P {
         console.log(`📡 State sync started (${this.STATE_SYNC_RATE}Hz with delta optimization)`);
     }
 
-    /**
-    * Stop state sync loop
-    */
+    /** Retire round-owned transfers even on a peer with no broadcast timer. */
     stopStateSyncLoop() {
+        if (!this._disposed) retireRoundRecovery(this, 'sync_stopped');
         if (this.stateSyncInterval) {
             clearInterval(this.stateSyncInterval);
             this.stateSyncInterval = null;
@@ -1899,13 +1955,16 @@ export class FFAGameStateP2P {
         }
     }
 
-    /**
-     * The session pulse, on every side, from construction to cleanup (ffa/presence.js):
-     * the host's beat and departure check, a peer's ping. Restarting it is harmless.
-     */
+    /** Restart the session pulse for host presence checks and peer pings (ffa/presence.js). */
     startHeartbeatLoop() {
         this.stopHeartbeatLoop();
-        this.heartbeatInterval = setInterval(() => pulseFfaSession(this, Date.now()), SESSION_PULSE_MS);
+        const loading = createMatchLoadGrace(this, SESSION_PULSE_MS);
+        this.heartbeatInterval = setInterval(() => {
+            if (joinLifecycle.isJoinDownloadActive(this.joinState)) {
+                expireInboundDownload(this._createResyncContext());
+            }
+            pulseFfaSession(this, Date.now(), loading());
+        }, SESSION_PULSE_MS);
     }
 
     stopHeartbeatLoop() {
@@ -1925,9 +1984,9 @@ export class FFAGameStateP2P {
         return resyncInputBarrier.getFfaSatisfiedResyncInputRequirement(this, steamId);
     }
 
-    _processPendingResyncs() {
+    _processPendingResyncs(trigger) {
         const send = (id, _marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier);
-        drainFfaPendingResyncs(this, send);
+        drainFfaPendingResyncs(this, send, trigger);
     }
 
     /** @returns {AuthoritativeStateSnapshot} */
@@ -1982,26 +2041,10 @@ export class FFAGameStateP2P {
         if (!this.isHost) return;
         this.hostTick += 1;
         this.snapshotSeq += 1;
-        this._lastStateBroadcastTime = Date.now();
-
-        // Update last broadcast state snapshots
-        for (const [steamId, player] of this.players) {
-            this.lastBroadcastState.set(steamId, {
-                score: player.gameState.score,
-                lines: player.gameState.lines,
-                level: player.gameState.level,
-                currentPieceY: player.gameState.currentPiece?.y,
-                currentPieceX: player.gameState.currentPiece?.x,
-                dropCounter: player.gameState.dropCounter,
-                garbagePending: player.garbageQueue.getTotalLines(),
-                frags: player.frags,
-                isAlive: player.isAlive,
-                awaitingSpawn: player.awaitingSpawn === true,
-                hotPotatoGeneration: this.hotPotatoState?.generation || 0,
-            });
-        }
+        this._lastStateBroadcastTime = sessionTimeMs();
 
         const state = this.buildStateSnapshot();
+        rememberBroadcastState(this, state);
         const skipPeers = this._getDownloadJoinBlockedPeers();
         this.network.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, state, skipPeers.size > 0 ? { skipPeers } : {});
         if (this._netDiagEnabled) {
@@ -2011,14 +2054,16 @@ export class FFAGameStateP2P {
 
     /** Sync state from the host and render it. @param {StateSnapshot} state */
     syncFromHost(state) {
-        if (this.isHost) return;
+        // Only a new start, restart or a newer authoritative download can leave
+        // results. Playing frames from the finished round can arrive even in the lobby.
+        if (this.isHost || isFfaRoundClosed(this)) return;
 
         // Phase 4: Desync detection — the backstop for prediction divergence.
         if (this._desyncCheckEnabled && this._peerLocalSimEnabled) {
             // PEER-OWNS-BOARD backstop: our board against the host's copy at the SAME piece
             // (ffa/peer-board-agreement.js). Three differing comparisons in a row + a 3s
             // rate limit → ONE clean forceLocal resync, not a continuous soft glitch.
-            checkPeerBoardAgreement(this, state, Date.now());
+            checkPeerBoardAgreement(this, state, sessionTimeMs());
         } else if (state.digest && this._lastHostDigest) {
             // Legacy path (peerLocalSim OFF): compare current local digest to host's previous.
             const expectedDigest = this._lastHostDigest;
@@ -2098,13 +2143,9 @@ export class FFAGameStateP2P {
         // Host has no active piece (mid lock / line-clear): keep the local piece — the
         // peer locks its own piece via local prediction and re-bases at the next spawn.
         if (!host) return;
-        if (!local) { gs.currentPiece = host; return; }
-        // Piece identity changed → host advanced to a new piece. Adopt the fresh spawn.
-        if (host.type !== local.type) { gs.currentPiece = host; return; }
-        // Same piece, still falling: trust local x/rotation/y. Only snap if the local
-        // pose no longer fits the new authoritative grid (rare: garbage/line-clear under us).
-        if (!canPlacePiece(gs, local, local.x, local.y)) {
-            gs.currentPiece = host;
+        // Trust a matching predicted pose while it still fits the authoritative grid.
+        if (!local || host.type !== local.type || !canPlacePiece(gs, local, local.x, local.y)) {
+            replaceActivePiece(gs, host);
         }
     }
 
@@ -2256,15 +2297,7 @@ export class FFAGameStateP2P {
         this.players.forEach((player, steamId) => {
             if (steamId === this.localPlayerId) return;
             oppPlayers += 1;
-            const grid = player.gameState && player.gameState.boardGrid;
-            if (Array.isArray(grid)) {
-                for (let r = 0; r < grid.length; r += 1) {
-                    const row = grid[r];
-                    if (Array.isArray(row)) {
-                        for (let c = 0; c < row.length; c += 1) if (row[c]) oppCells += 1;
-                    }
-                }
-            }
+            oppCells += countOccupiedFfaCells(player.gameState?.boardGrid);
         });
 
         const myPlayer = this.players.get(this.localPlayerId);
@@ -2282,39 +2315,42 @@ export class FFAGameStateP2P {
             : 0;
         const queueDropped = backpressurePeers.reduce((sum, s) => sum + Number(s.totalDropped || 0), 0);
         const queueSent = backpressurePeers.reduce((sum, s) => sum + Number(s.totalSent || 0), 0);
-        const queueDropRate = queueSent > 0 ? Math.round((queueDropped / Math.max(1, queueDropped + queueSent)) * 100) : 0;
+        const queueDropRate = queueSent > 0
+            ? Math.round((queueDropped / Math.max(1, queueDropped + queueSent)) * 100) : 0;
         const jitterStats = this.inputJitterBuffer?.getStats?.() || null;
-        const heartbeatAge = this.isHost ? 0 : (this.hostMigration?.hostSilenceMs?.(now) ?? 0);
+        const heartbeatAge = this.isHost ? 0 : (this.hostMigration?.hostSilenceMs?.(sessionTimeMs()) ?? 0);
         const resyncInFlight = (this.resyncTransfers?.size || 0) + (this.resyncBuffers?.size || 0);
-        const bytesRxP95 = packetStats.snapshotDeltaWireBytesReceived?.p95 || packetStats.snapshotBytesReceived?.p95 || 0;
+        const bytesRxP95 = packetStats.snapshotDeltaWireBytesReceived?.p95
+            || packetStats.snapshotBytesReceived?.p95 || 0;
         const bytesTxP95 = packetStats.snapshotDeltaWireBytesSent?.p95 || packetStats.snapshotBytesSent?.p95 || 0;
-        const impairmentText = impairmentStats.enabled
-            ? `imp=drop${impairmentDelta('dropped')}/dup${impairmentDelta('duplicated')}/reord${impairmentDelta('reordered')}/delay${impairmentDelta('delayed')} `
-            : '';
-        const lastEvent = Array.isArray(this._netEventLog) && this._netEventLog.length > 0
-            ? this._netEventLog[this._netEventLog.length - 1]
-            : null;
-        const eventText = this._netEventLogEnabled
-            ? `events=${this._netEventLog?.length || 0}${lastEvent ? `:${lastEvent.type}` : ''} `
-            : '';
+        const fields = [
+            `📡 [NET] role=${this.isHost ? 'host' : 'peer'} phase=${this.gamePhase} gen=${this.roundGeneration}`,
+            `tick=${this.hostTick} sim=${this.simTick || 0} snap=${this.snapshotSeq || 0} rx/s=${d.rx}`,
+            `kf=${packetDelta('keyframesReceived')}/${packetDelta('keyframesSent')}`,
+            `del=${packetDelta('deltasReceived')}/${packetDelta('deltasSent')}`,
+            `stale=${packetDelta('staleDeltasDropped')}`,
+            `miss=${packetDelta('missingBaselineDeltas')} ahead=${packetDelta('aheadOfBaselineDeltas')}`,
+            `decErr=${packetDelta('decodeFailures')} resync=${packetDelta('resyncRequestsSent')}/${resyncInFlight}`,
+            `boards=${d.boardsApplied} lockSkips=${d.lockSkips} oppCells=${oppCells}(${oppPlayers}p)`,
+            `rate=${sendRate || '-'}Hz qDrop=${queueDropRate}% bytesP95 rx/tx=${bytesRxP95}/${bytesTxP95}`,
+        ];
+        if (impairmentStats.enabled) {
+            const loss = `drop${impairmentDelta('dropped')}/dup${impairmentDelta('duplicated')}`;
+            fields.push(`imp=${loss}/reord${impairmentDelta('reordered')}/delay${impairmentDelta('delayed')}`);
+        }
+        if (this._netEventLogEnabled) {
+            const lastEvent = Array.isArray(this._netEventLog) ? this._netEventLog.at(-1) : null;
+            fields.push(`events=${this._netEventLog?.length || 0}${lastEvent ? `:${lastEvent.type}` : ''}`);
+        }
+        const offset = jitterStats && this._adaptiveInputJitterEnabled
+            ? `/off${Number(jitterStats.avgOffsetTicks || 0).toFixed(1)}t` : '';
         const jitterText = jitterStats
-            ? `${jitterStats.bufferDepth}t/${Math.round(jitterStats.avgJitterMs || 0)}ms`
-                + (this._adaptiveInputJitterEnabled ? `/off${Number(jitterStats.avgOffsetTicks || 0).toFixed(1)}t` : '')
-            : '-';
-        console.log(
-            `📡 [NET] role=${this.isHost ? 'host' : 'peer'} phase=${this.gamePhase} gen=${this.roundGeneration} `
-            + `tick=${this.hostTick} sim=${this.simTick || 0} snap=${this.snapshotSeq || 0} rx/s=${d.rx} kf=${packetDelta('keyframesReceived')}/${packetDelta('keyframesSent')} `
-            + `del=${packetDelta('deltasReceived')}/${packetDelta('deltasSent')} stale=${packetDelta('staleDeltasDropped')} `
-            + `miss=${packetDelta('missingBaselineDeltas')} ahead=${packetDelta('aheadOfBaselineDeltas')} `
-            + `decErr=${packetDelta('decodeFailures')} resync=${packetDelta('resyncRequestsSent')}/${resyncInFlight} `
-            + `boards=${d.boardsApplied} lockSkips=${d.lockSkips} oppCells=${oppCells}(${oppPlayers}p) `
-            + `rate=${sendRate || '-'}Hz qDrop=${queueDropRate}% bytesP95 rx/tx=${bytesRxP95}/${bytesTxP95} `
-            + impairmentText
-            + eventText
-            + `jit=${jitterText} `
-            + `inDrop=${jitterStats?.inputsDropped ?? 0} future=${jitterStats?.inputsTooFuture ?? 0} `
-            + `hbAge=${heartbeatAge}ms myLastSeq=${mySeq}`,
+            ? `${jitterStats.bufferDepth}t/${Math.round(jitterStats.avgJitterMs || 0)}ms${offset}` : '-';
+        fields.push(
+            `jit=${jitterText} inDrop=${jitterStats?.inputsDropped ?? 0} future=${jitterStats?.inputsTooFuture ?? 0}`,
+            `hbAge=${heartbeatAge}ms myLastSeq=${mySeq}`,
         );
+        console.log(fields.join(' '));
 
         d.lastPacketStats = { ...packetStats };
         d.rx = 0; d.boardsApplied = 0; d.genDrops = 0; d.lockSkips = 0; d.decodeErrors = 0;
@@ -2324,26 +2360,17 @@ export class FFAGameStateP2P {
     /** @param {StateSnapshot} state @param {{forceLocal: boolean, reconcileLocal?: boolean, render?: boolean}} options */
     _applySnapshotState(state, options) {
         const { forceLocal, reconcileLocal = false, render = true } = options;
-        if (this._netDiagEnabled) {
+        if (this._netDiagEnabled && (render || forceLocal)) {
             this._netDiag.rx += 1;
             this._maybeFlushNetDiag();
         }
-        // A4c RESTART-RACE GUARD (peer): once we've reset for the next round and are
-        // waiting for the host's authoritative GAME_ROUND_START (ready-barrier path),
-        // DROP every snapshot — even one already stamped with the NEW generation. A host
-        // frame that arrives out-of-order BEFORE GAME_ROUND_START would otherwise overwrite
-        // the just-reset board (the verified "stack jumps taller then resets" RTT hole).
-        // The ready-barrier becomes the SOLE resume gate: GAME_ROUND_START (or the peer's
-        // fallback timer) clears _pendingRoundStart, after which snapshots apply normally.
-        // forceLocal (a digest resync) is the one correction path allowed to pass.
+        // A new-generation frame can overtake GAME_ROUND_START and overwrite the reset
+        // board. Until GO or the peer fallback clears the barrier, only a resync may pass.
         if (!this.isHost && this._pendingRoundStart && !forceLocal) {
             if (this._netDiagEnabled) this._netDiag.genDrops += 1;
             return;
         }
-        // ROUND FENCE: ignore authoritative state from a round we've already left.
-        // After a restart, a stale round-N snapshot (unreliable, deferred) can land
-        // AFTER the reliable round-(N+1) restart; applying it would re-set
-        // isAlive=false / gamePhase='finished' and permanently freeze the next round.
+        // A delayed frame from a finished round must never end the next round.
         if (typeof state.roundGeneration === 'number'
             && state.roundGeneration < this.roundGeneration) {
             if (this._netDiagEnabled) this._netDiag.genDrops += 1;
@@ -2364,19 +2391,21 @@ export class FFAGameStateP2P {
             this.snapshotSeq = Math.max(this.snapshotSeq || 0, state.snapshotSeq);
         }
 
-        // Phase 0: a new round clears stale LOCAL-BOARD HOLD state so a round-1 tail
-        // lock (its recentlyLocked window / hold count) can never bridge into round 2
-        // and spuriously hold round-2's first frames. Robust to every restart path.
+        // A previous round's recent lock must never hold this round's first frames.
         if (this._localBoardHoldRoundGen !== this.roundGeneration) {
             this._localBoardHoldRoundGen = this.roundGeneration;
             this._localBoardHoldCount = 0;
-            this._lastLocalLockTime = 0;
+            this._lastLocalLockTime = -Infinity;
             // New round: forget consumed-garbage keys so a fresh round's queue adopts cleanly.
             this._peerConsumedBursts?.clear();
         }
         // A hard digest resync (forceLocal) re-adopts the authoritative queue wholesale —
         // drop the consumed-set so nothing is incorrectly filtered out of the resync.
         if (forceLocal) this._peerConsumedBursts?.clear();
+
+        // Attack IDs survive consumption. Reusing an old number after a host
+        // change makes a peer filter a new burst as one it already inserted.
+        if (Number.isInteger(state.attackSeq)) this._attackSeq = state.attackSeq;
 
         // Update all player states from host
         state.players.forEach((playerData) => {
@@ -2426,7 +2455,7 @@ export class FFAGameStateP2P {
                     // Signal 3: we locked very recently — covers clearing locks where the
                     // board ends SMALLER than the host's pre-clear frame (localAhead false)
                     // and the input was already acked at low latency (hostBehindInput false).
-                    const recentlyLocked = (Date.now() - (this._lastLocalLockTime || 0)) < this._RECENT_LOCK_MS;
+                    const recentlyLocked = sessionTimeMs() - this._lastLocalLockTime < this._RECENT_LOCK_MS;
                     // Signal 4 (Phase 0): the local clear/cascade ANIMATION is still running.
                     // processPhysics holds isProcessingPhysics=true for the WHOLE multi-stage
                     // cascade, so this ties the hold to the actual animation length instead
@@ -2484,7 +2513,7 @@ export class FFAGameStateP2P {
                 // Free-for-all: only the host's respawn event brings our own player back; a frame
                 // showing them in play can overtake it, and our board is still the knocked-out one.
                 const staysOut = isLocalPlayer && !forceLocal && keepsOwnPlayerOut(this, playerData);
-                if (player.isAlive !== false && playerData.isAlive === false) player._outAt = wallClockNow();
+                if (player.isAlive !== false && playerData.isAlive === false) player._outAt = sessionTimeMs();
                 if (!staysOut) player.isAlive = playerData.isAlive;
                 // Adopt the late-joiner waiting flag from the host (≠ eliminated). Without this the
                 // peer's player object keeps a stale value, so renderAllPlayers feeds the UI the
@@ -2492,9 +2521,23 @@ export class FFAGameStateP2P {
                 if (playerData.awaitingSpawn !== undefined && !staysOut) {
                     player.awaitingSpawn = playerData.awaitingSpawn === true;
                 }
-                player.gameState.isGameOver = !player.isAlive;
+                // A live frame can predate our blocked spawn. Never wake the overlapping
+                // piece for gravity. Only an exact correction or respawn can restart it.
+                if (!peerOwns || !player.isAlive) player.gameState.isGameOver = !player.isAlive;
                 if (playerData.lastAttackerId !== undefined) player.lastAttackerId = playerData.lastAttackerId;
                 if (playerData.lockSeq !== undefined) player._lockSeq = playerData.lockSeq;
+                if (state.attackSeq !== undefined) {
+                    player._seatContinuation = playerData.seat;
+                    player._seatGeneration = this.roundGeneration;
+                    player._seatLife = player._respawnSeq;
+                    player._interruptedClear = playerData.interruptedClear ? {
+                        round: this.roundGeneration,
+                        placement: playerData.piecesPlaced,
+                        turn: playerData.interruptedClear,
+                        entries: isLocalPlayer ? playerData.garbageEntries : null,
+                        crowdStamps: playerData.crowdStamps,
+                    } : null;
+                }
 
                 // Sync the input-ack sequence (drives reconciliation pruning + the hold's
                 // own release). ALWAYS adopted (never held); != null so an explicit 0 is
@@ -2545,6 +2588,7 @@ export class FFAGameStateP2P {
                     adoptSpeed: adoptBoard,
                     adoptDropCounter: !ownsLocalPiece,
                 });
+                if (adoptBoard && !isLocalPlayer) adoptOpponentStream(player, playerData, this.sharedSeed);
                 if (adoptBoard && ownsLocalPiece) {
                     this._reconcileLocalPiece(player.gameState, playerData.currentPiece);
                 }
@@ -2574,7 +2618,11 @@ export class FFAGameStateP2P {
                 // forceLocal, so a genuine re-attack with a fresh attackId still lands.
                 // (Supersedes the Phase-0 `!holdLocalStats` queue freeze: filtering keeps
                 // the meter clean AND lets incoming garbage appear immediately, no hold delay.)
-                if (playerData.garbageEntries && player.garbageQueue && (!isLocalPlayer || reconcileLocal)) {
+                const pass = player._potatoPassFence;
+                const beforePass = pass && pass.hostId === this.network.hostSteamId
+                    && pass.roundGeneration === this.roundGeneration && state.snapshotSeq <= pass.snapshotSeq;
+                if (playerData.garbageEntries && player.garbageQueue && (!isLocalPlayer || reconcileLocal)
+                    && (forceLocal || !beforePass)) {
                     let gbEntries = playerData.garbageEntries;
                     if (isLocalPlayer && this._garbageIdempotentEnabled && this._peerConsumedBursts && this._peerConsumedBursts.size) {
                         const hostKeys = new Set();
@@ -2613,29 +2661,43 @@ export class FFAGameStateP2P {
 
         this.gamePhase = state.gamePhase;
         if (state.hotPotatoState !== undefined) {
-            this.hotPotatoState = normalizeHotPotatoState(state.hotPotatoState);
+            const potato = normalizeHotPotatoState(state.hotPotatoState);
+            const prior = this.hotPotatoState;
+            if (forceLocal || !prior || this._awaitingPotatoHost || potato?.generation >= prior.generation) {
+                this._awaitingPotatoHost = false;
+                this.hotPotatoState = potato;
+                if (potato?.enabled && (potato.generation !== prior?.generation || potato.holder !== prior?.holder
+                    || potato.sent !== prior?.sent || potato.target !== prior?.target)) {
+                    emitMultiplayerEvent(MULTIPLAYER_EVENTS.HOT_POTATO_UPDATED, { state: potato, event: null });
+                }
+            }
         }
         this.winner = state.winner;
 
-        if (render) this.renderAllPlayers();
+        if (render) {
+            this._latestLiveSnapshot = state;
+            emitMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, { gameState: this, state });
+            this.renderAllPlayers();
+        }
     }
 
     _getDownloadJoinBlockedPeers() {
         return getDownloadJoinBlockedPeers(this, {
-            now: () => Date.now(),
+            now: sessionTimeMs,
             recordEvent: (event, details) => this._recordNetEvent?.(event, details),
         });
     }
 
     _shouldDropLiveSnapshotDuringDownload(state, msg = {}) {
         return shouldDropLiveSnapshotDuringDownload(this, state, msg, {
-            now: () => Date.now(),
+            now: sessionTimeMs,
             recordEvent: (event, details) => this._recordNetEvent?.(event, details),
             onDownloadTimeout: (details) => this._transitionJoin(JOIN_EVENTS.DOWNLOAD_TIMED_OUT, details),
         });
     }
 
     queueResync(steamId) {
+        if (this.gamePhase === 'finished') return;
         const send = (id, _marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier);
         queueFfaResync(this, steamId, send);
     }
@@ -2650,7 +2712,15 @@ export class FFAGameStateP2P {
 
     onHostAuthorityChanged({ previousHostId, newHostId, source }) {
         if (previousHostId === newHostId) return false;
+        this._latestLiveSnapshot = null;
+        this._resultConfirmation = null;
+        if (source !== 'promotion') this._preparedResult = null;
+        // A follower may have seen a turn that the successor missed. Compare
+        // generations only within this authority after its first update.
+        this._awaitingPotatoHost = newHostId !== this.localPlayerId;
+        if (previousHostId && source !== 'partition_recovered') fenceInterruptedSpawns(this);
         resyncInputBarrier.cancelResyncInputBarriers(this, 'host_changed');
+        handOffFfaInputs(this, previousHostId, newHostId, source);
         const retired = resetInboundResyncState(this);
         if (previousHostId) {
             this.network.incomingSnapshotBaselines?.delete(previousHostId);
@@ -2662,7 +2732,7 @@ export class FFAGameStateP2P {
             source,
             ...retired,
         });
-        if (retired.discardedDownload) {
+        if (joinLifecycle.isJoinDownloadActive(this.joinState)) {
             this._transitionJoin(JOIN_EVENTS.HOST_CHANGED, {
                 previousHostId: previousHostId || null,
                 newHostId,
@@ -2691,7 +2761,7 @@ export class FFAGameStateP2P {
     }
 
     _handleResyncAck(msg) {
-        if (this._disposed) return;
+        if (this._disposed || isFfaRoundClosed(this)) return;
         resyncInputBarrier.handleFfaResyncAck(this, msg);
     }
 
@@ -2709,6 +2779,11 @@ export class FFAGameStateP2P {
             });
             return;
         }
+        // Fence before allocating a buffer, transitioning join state or
+        // acknowledging an obsolete transfer. A newer round may still catch up.
+        const generation = msg.data?.roundGeneration;
+        if (generation < this.roundGeneration
+            || (isFfaRoundClosed(this) && !(generation > this.roundGeneration))) return;
         handleResyncChunk(this._createResyncContext(), msg);
     }
 
@@ -2719,6 +2794,10 @@ export class FFAGameStateP2P {
 
     /** @param {ResyncSnapshotState} state */
     _applyResyncState(state) {
+        if (isFfaRoundClosed(this) && !(state.roundGeneration > this.roundGeneration)) {
+            this._recordNetEvent?.('resync_apply_rejected', { reason: 'round_finished' });
+            return false;
+        }
         const carriesSharedSeed = Object.hasOwn(state, 'sharedSeed');
         const resyncSeed = carriesSharedSeed
             ? normalizeFfaRoundSeed(state.sharedSeed)
@@ -2746,13 +2825,12 @@ export class FFAGameStateP2P {
         if (carriesSharedSeed) {
             this.sharedSeed = resyncSeed;
         }
-        if (Object.hasOwn(state, 'matchStartTime')) {
-            this.matchStartTime = state.matchStartTime;
-        }
+        restoreMatchClock(this, state);
         // A resync is authoritative current state — adopt its generation so the
         // forced apply below isn't fenced and future snapshots stay aligned.
         if (typeof state.roundGeneration === 'number' && state.roundGeneration > this.roundGeneration) {
             this.roundGeneration = state.roundGeneration;
+            this.lastMatchResults = null;
         }
 
         state.players.forEach((playerData) => {
@@ -2767,8 +2845,13 @@ export class FFAGameStateP2P {
                 preservePlayerInputFor: this.localPlayerId,
             });
         }
+        const live = !this._pendingRoundStart && resyncSidecar.snapshotAfterRecovery(this._latestLiveSnapshot, state);
+        if (live) this._applySnapshotState(live, { forceLocal: false, reconcileLocal: true, render: false });
         if (!clockProjectionReset) resetFfaFixedClockProjection(this);
         resyncInputBarrier.completeFfaResyncInputBarrier(this, inputPreflight.completion);
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.SNAPSHOT_APPLIED, {
+            gameState: this, state: live || state, isResync: true,
+        });
         try { this.renderAllPlayers(); } catch (error) {
             this._recordNetEvent?.('resync_render_failed', { message: String(error?.message || error) });
         }
@@ -2794,30 +2877,8 @@ export class FFAGameStateP2P {
     /**
     * Broadcast player list (host only)
     */
-    broadcastPlayerList() {
-        if (!this.isHost) return;
-
-        const playerList = Array.from(this.players.values()).map((p) => ({
-            steamId: p.steamId,
-            name: p.name,
-            color: p.color, // NEW: Include player color
-            isReady: p.isReady,
-            isAlive: p.isAlive,
-            // Reliable carrier for the late-joiner waiting state so the peer has it the moment it
-            // builds the mini-board (before the first snapshot decodes) — no skull→waiting flicker.
-            awaitingSpawn: p.awaitingSpawn === true,
-            isDisconnected: p.isDisconnected || false, // Broadcast disconnect status
-        }));
-
-        const roster = /** @type {LobbyRosterSnapshot} */ ({
-            players: playerList,
-            spectatorCount: this.spectators?.size || 0, // so every client can show "N watching"
-        });
-        this.network.broadcastToAll(MessageTypes.LOBBY_PLAYER_JOINED, roster);
-
-        // Keep the discoverable lobby entry's player count + status current so the
-        // lobby browser shows Join / "Join (next round)" / Watch correctly for late arrivals.
-        this._advertiseLobbyState();
+    broadcastPlayerList(recipient = null) {
+        lobbyEvents.sendLobbyRoster(this, recipient);
     }
 
     /**
@@ -2836,22 +2897,7 @@ export class FFAGameStateP2P {
     * Set local player ready status
     */
     setReady(isReady) {
-        const localPlayer = this.players.get(this.localPlayerId);
-        if (localPlayer) {
-            localPlayer.isReady = isReady;
-
-            // Broadcast to everyone
-            if (this.isHost) {
-                this.broadcastPlayerList();
-            } else {
-                this.network.sendP2PMessage(this.network.hostSteamId, MessageTypes.LOBBY_PLAYER_READY, {
-                    steamId: this.localPlayerId,
-                    isReady,
-                });
-            }
-            // Reflect the local player's OWN ready toggle in this client's Activity Log.
-            emitMultiplayerEvent(MULTIPLAYER_EVENTS.PLAYER_LIST_CHANGED, { players: this.players });
-        }
+        lobbyEvents.setLobbyReady(this, isReady);
     }
 
     /**
@@ -2892,9 +2938,11 @@ export class FFAGameStateP2P {
     */
     sendGarbageAttack(cascadeSummary) {
         if (!this.isHost) {
-            // Peers send attack info to host
+            const board = this.getLocalPlayer()?.gameState;
             this.network.sendP2PMessage(this.network.hostSteamId, MessageTypes.GAME_ATTACK_REQUEST, {
                 cascadeSummary,
+                placement: board?.piecesPlaced,
+                waveDigest: predictedWaveDigest(board, cascadeSummary),
                 roundGeneration: this.roundGeneration, // host drops requests from a finished round
                 timestamp: Date.now(),
             });
@@ -2993,14 +3041,14 @@ export class FFAGameStateP2P {
             this._processPendingResyncInputBarrier();
             if (this._processPendingInboundResyncApply()) return;
             if (this.gamePhase !== 'playing') return;
-            const hostWallTime = this.isHost ? Date.now() : 0;
+            const hostTime = this.isHost ? sessionTimeMs() : 0;
 
             if (!this._fixedTickEnabled) this.localInputHooks.advance?.(currentTime, delta);
             if (!this.isHost && !this._fixedTickEnabled) this.flushInputBatch();
 
             if (this._fixedTickEnabled) {
                 const ownership = [this.roundGeneration, this.unifiedLoop.runGeneration];
-                runFfaFixedTicks(this, delta, currentTime, hostWallTime);
+                runFfaFixedTicks(this, delta, currentTime, hostTime);
                 if (
                     this.gamePhase !== 'playing' || !this._fixedTickEnabled
                     || this.roundGeneration !== ownership[0]
@@ -3009,9 +3057,10 @@ export class FFAGameStateP2P {
                 if (!this.isHost) this.flushInputBatch();
             } else if (this.isHost) {
                 this.simTick = (Number(this.simTick) || 0) + 1;
+                drainFfaPlacementInputs(this);
                 this.processBufferedInputs(delta); // Wall-clock jitter cadence (§2.3)
                 this.updateAllPlayers();
-                this.attackRouter.updateHotPotato(hostWallTime);
+                this.attackRouter.updateHotPotato(hostTime);
             }
             if (this.isHost) {
                 this.maybeBroadcastPostPhysics(delta);
@@ -3057,6 +3106,7 @@ export class FFAGameStateP2P {
         const getPlayer = () => this.players.get(steamId);
 
         return {
+            online: true,
             onGarbageReady: (summary) => {
                 this._recordNetEvent?.('attack_ready', {
                     attackerSteamId: steamId,
@@ -3116,12 +3166,14 @@ export class FFAGameStateP2P {
             // is an opponent to SOME peer (the host included), so broadcast for all and
             // let each peer skip its own clear. Carries rows + cascadeCount (this is the
             // only callback that has BOTH). Grid-FREE + reliable (GAME_LINES_CLEAR is in
-            // HOST_AUTHORITATIVE_MESSAGE_TYPES). On peers this is a no-op (gated by isHost),
-            // so a peer's own local-prediction clear never broadcasts.
+            // HOST_AUTHORITATIVE_MESSAGE_TYPES). Peers remember only their own first wave.
             onLineClear: (linesCleared, holeColumns, waveHoleMasks, fullLines, cascadeCount) => {
-                if (!this.isHost || !this._opponentClearEvents) return;
                 const player = getPlayer();
                 if (!player) return;
+                if (cascadeCount === 1 && (this.isHost ? !isLocal() : isLocal())) {
+                    rememberFirstWave(player.gameState, linesCleared, !this.isHost);
+                }
+                if (!this.isHost || !this._opponentClearEvents) return;
                 const rows = Array.isArray(fullLines) ? fullLines.slice() : [];
                 if (rows.length === 0) return;
                 player._clearSeq = (player._clearSeq || 0) + 1;
@@ -3159,15 +3211,17 @@ export class FFAGameStateP2P {
                 // that lock propagates back (prevents the post-lock piece revert / grid
                 // flicker — see LOCAL-BOARD HOLD, Signal 3).
                 if (!this.isHost && isLocal()) {
-                    this._lastLocalLockTime = Date.now();
+                    this._lastLocalLockTime = sessionTimeMs();
                 }
 
-                // Host: the placement earns a crowd stamp and fades the frag credit of
-                // whoever has attacked this player (versus-rules.js). In free-for-all a
-                // credit that fades out is forgotten: that player now dies uncredited.
-                if (this.isHost) {
-                    const alive = Array.from(this.players.values()).filter((p) => p.isAlive).length;
+                // The peer needs the same crowd cut for its own counter prediction.
+                if (this.isHost || isLocal()) {
+                    let alive = 0;
+                    for (const seat of this.players.values()) if (seat.isAlive) alive += 1;
                     player.crowdStamps = stepCrowdStamps(player.crowdStamps, alive);
+                }
+                // Only the host assigns and fades frag credit.
+                if (this.isHost) {
                     const credit = ensureAttackCredit(player);
                     credit.notePiecePlaced({ forgetSpent: forgetsSpentCredit(this.matchConfig) });
                     player.lastAttackerId = credit.killer;
@@ -3219,11 +3273,22 @@ export class FFAGameStateP2P {
         const callbacks = this.buildPhysicsCallbacks(steamId);
         // Peers send their attack info to the host for routing
         callbacks.onGarbageReady = (summary) => {
+            // The promotion may already have routed this lock before the
+            // prediction's final animation callback had a chance to run.
+            const seat = this.players.get(steamId);
+            const report = seat?._lastReportedClear;
+            if (this.isHost && report?.round === this.roundGeneration
+                && report?.placement === seat?.gameState?.piecesPlaced) return;
+            predictLocalCounter(this, steamId, summary);
             this.sendGarbageAttack(summary);
         };
         // Peers handle their own piece spawning and garbage insertion locally
         // This is necessary because we don't sync board state from host for local player
         callbacks.spawnPiece = () => {
+            if (this.isHost) {
+                this._spawnNextPieceForPlayer(steamId);
+                return;
+            }
             const player = this.players.get(steamId);
             if (!player) return;
 
@@ -3234,7 +3299,7 @@ export class FFAGameStateP2P {
             }
 
             // Insert local garbage prediction on piece lock
-            this._insertLocalGarbagePrediction(steamId);
+            insertAtSpawn(this, player);
 
             // Check if garbage insertion caused game over
             if (gameState.isGameOver) {
@@ -3280,7 +3345,7 @@ export class FFAGameStateP2P {
 
         // CRITICAL: Insert garbage BEFORE spawning new piece
         // This ensures garbage appears on the board at the same time the meter goes down
-        this.insertPendingGarbage(steamId);
+        insertAtSpawn(this, player);
 
         // Check if garbage insertion caused top-out
         if (gameState.isGameOver) {
@@ -3336,6 +3401,8 @@ export class FFAGameStateP2P {
         // local prediction instead of drifting into a resync snap. The lock-event above
         // already reflected the settled spawn; this drop emits its own when it settles.
         applyDeferredHardDrop(this, steamId);
+        // Another lock can close the safe capture window before the next 30 Hz broadcast.
+        if (this.pendingResyncs?.length) this._processPendingResyncs('lock');
     }
 
     /**
@@ -3467,12 +3534,30 @@ export class FFAGameStateP2P {
         });
     }
 
+    // The original host proved it still owns the interrupted round. Stop
+    // all temporary host work before asking for the authoritative boards.
+    restoreAfterPartition(wasHost, simulationClock) {
+        this._hostPartition = null;
+        if (wasHost) {
+            this.stopGameLoop({ retireLocks: true });
+            this.stopStateSyncLoop();
+            cancelFfaRoundRestart(this);
+            this.attackRouter.isHost = false;
+            this.inputJitterBuffer?.clear();
+            this.players.forEach(cancelSeatRelease);
+        }
+        if (['fixed60-v1', 'legacy-variable-v1'].includes(simulationClock)) {
+            this._transitionSimulationClock(simulationClock);
+        }
+        if (wasHost) this.startGameLoop();
+        this.network.requestResync(this.network.hostSteamId, 'partition_recovered');
+    }
+
     promoteToHost() {
         const previousHostId = this.network.hostSteamId;
         this.isHost = true;
         this.network.isHost = true;
         this.network.hostSteamId = this.localPlayerId;
-        this.network.seedNegotiatedProtocolPeers?.(this.players.keys());
         this.onHostAuthorityChanged({
             previousHostId,
             newHostId: this.localPlayerId,
@@ -3480,6 +3565,7 @@ export class FFAGameStateP2P {
         });
         this._transitionJoin(JOIN_EVENTS.PROMOTE, { previousHostId: previousHostId || null });
         this.attackRouter.isHost = true;
+        if (this.hotPotatoState?.enabled) this.attackRouter.rebaseHotPotatoClock();
         const fixedTickAfterPromotion = rollbackFixedTickOnPromotion(
             this._fixedTickEnabled,
             this._recordNetEvent?.bind(this),
@@ -3506,9 +3592,14 @@ export class FFAGameStateP2P {
             this.inputJitterBuffer.clear();
         }
 
-        this.players.forEach((_player, steamId) => {
+        this.players.forEach((player, steamId) => {
             this.inputJitterBuffer?.addPlayer(steamId);
+            resumeHeldSeat(this, player);
+            promoteSeat(player, this.roundGeneration);
+            if (steamId !== this.localPlayerId) promoteOpponentBoard(player.gameState);
         });
+        this.players.forEach((player) => resumeSettledAttacks(this, player, previousHostId));
+        this.players.forEach((player) => resumeInterruptedClear(this, player, previousHostId));
 
         this.syncUnifiedLoopPlayers();
         if (this.gamePhase === 'playing') {
@@ -3523,6 +3614,9 @@ export class FFAGameStateP2P {
     * Start the game loop (runs on both host and peer)
     */
     startGameLoop() {
+        // A watch-only page already draws from snapshots. A download or round
+        // restart must not add a competing render loop for a non-existent seat.
+        if (this.isSpectator) return;
         this.configureUnifiedLoopCallbacks();
         this._setUnifiedLoopExternalPlayerUpdate(this._fixedTickEnabled);
 
@@ -3552,8 +3646,16 @@ export class FFAGameStateP2P {
             // Competitive online MP must NEVER pause (a pause desyncs the netcode) — latch the
             // loop so no menu / visibility / background-tab path can freeze a live match.
             this.unifiedLoop.setNeverPause?.(true);
-            this.unifiedLoop.start();
+            // start() runs its first tick synchronously. A result on that
+            // tick must be able to stop the driver and release its frame.
             this.loopRunning = true;
+            try {
+                this.unifiedLoop.start();
+            } catch (error) {
+                this.stopGameLoop();
+                throw error;
+            }
+            if (!this.loopRunning) return;
             console.log(`🎮 Unified game loop started (${this.isHost ? 'HOST' : 'PEER'} mode)`);
         }
     }
@@ -3566,6 +3668,9 @@ export class FFAGameStateP2P {
     * loop's own rAF (onRender); consumers then process synchronously (§2.2).
     */
     renderAllPlayers(fromLoopFrame = false) {
+        // Spectators draw from the interpolated snapshot. A second frame in
+        // lobby order would continuously unseat and recreate the same boards.
+        if (this.isSpectator) return;
         // PERF: Reuse pre-allocated slots instead of creating new objects
         let i = 0;
         this.players.forEach((player, steamId) => {
@@ -3598,7 +3703,12 @@ export class FFAGameStateP2P {
     /**
     * Stop the game loop
     */
-    stopGameLoop() {
+    stopGameLoop({ retireLocks = false } = {}) {
+        if (retireLocks || this._disposed || this.gamePhase === 'finished') {
+            // Only already committed waves belong to the outgoing round
+            // or authority. Late callbacks cannot score or deal attacks.
+            this.players.forEach(retireSeatLock);
+        }
         this._setUnifiedLoopExternalPlayerUpdate(false);
         // Release the never-pause latch so the loop can be paused/reused normally once the
         // online match is over (and other modes sharing the loop instance aren't affected).
@@ -3633,7 +3743,7 @@ export class FFAGameStateP2P {
                     console.log('💀 Death with no attacker tracked (self-kill)');
                 }
 
-                this.fragTracker.recordDeath(steamId, lastAttackerId);
+                this.fragTracker.recordDeath(steamId, lastAttackerId, null, { deferEnd: true });
                 this._recordNetEvent?.('death', {
                     deadSteamId: steamId,
                     deadName: player.name,
@@ -3711,10 +3821,10 @@ export class FFAGameStateP2P {
 
             // Reset board/pieces/flags in place but keep score and lines across rounds, and the
             // level only when the match levels up (match-level-rule.js), at that level's speed.
-            const { score, lines, level } = player.gameState;
+            const carried = readRoundCarry(null, player.steamId, player.gameState, this.matchConfig);
             player.gameState.reset();
-            Object.assign(player.gameState, { score, lines });
-            applyMatchLevelRule(player.gameState, this.matchConfig, level);
+            Object.assign(player.gameState, carried);
+            applyMatchLevelRule(player.gameState, this.matchConfig, carried.level);
         });
 
         // Clear buffered inputs/ticks from the finished round (the jitter buffer is
@@ -3727,6 +3837,7 @@ export class FFAGameStateP2P {
 
         // Reset match state (but keep matchStartTime for time-based win conditions)
         this.winner = null;
+        this.lastMatchResults = null;
         this.gamePhase = 'waiting';
 
         console.log('🎮 Starting next round...');
@@ -3981,42 +4092,6 @@ export class FFAGameStateP2P {
         // Stop current game
         this.stopGameLoop();
         this.stopStateSyncLoop();
-        resetFfaInputEpoch(this);
-        this.roundGeneration += 1;
-
-        // Reset trackers
-        if (this.fragTracker) {
-            this.fragTracker.reset();
-        }
-        if (this.attackRouter) {
-            this.attackRouter.clearHistory();
-        }
-
-        // Reset ALL players including frags/scores (full reset). In-place reset()
-        // (not `new GameState()`) keeps every held reference valid — see restartMatch.
-        this.players.forEach((player) => {
-            player.isAlive = !isDeparted(player);
-            player.awaitingSpawn = false; // a waiting late-joiner spawns this game
-            player.frags = 0; // RESET FRAGS for new game
-            player.garbageQueue.clear();
-            resetVersusCredit(player);
-
-            // Complete reset (startMatch puts every board on the match's level rule)
-            player.gameState.reset();
-        });
-
-        // Clear buffered inputs/ticks from the finished game (host only).
-        if (this.inputJitterBuffer) {
-            this.inputJitterBuffer.clear();
-            this.players.forEach((_p, id) => this.inputJitterBuffer.addPlayer(id));
-        }
-
-        // Reset match state
-        this.winner = null;
-        this.gamePhase = 'waiting';
-
-        console.log('🎮 Starting new game...');
-
         // Dispatch event to clear death visuals
         emitMultiplayerEvent(MULTIPLAYER_EVENTS.ROUND_RESTART, {
             players: Array.from(this.players.keys()),
@@ -4099,15 +4174,17 @@ export class FFAGameStateP2P {
         }
 
         function startCountdown() {
+            const restartAnimation = (animation) => {
+                countdownElement.style.animation = 'none';
+                // Force layout so consecutive numbers can replay the same CSS animation.
+                Reflect.get(countdownElement, 'offsetHeight');
+                countdownElement.style.animation = animation;
+            };
             const showGo = () => {
                 requestAnimationFrame(runIfCurrent(() => {
                     countdownElement.textContent = 'GO';
                     paintCountdown(countdownElement, 'GO'); // the coral keystone
-                    countdownElement.style.animation = 'none';
-
-                    void countdownElement.offsetHeight;
-
-                    countdownElement.style.animation = 'countdownGo 0.6s ease-out forwards';
+                    restartAnimation('countdownGo 0.6s ease-out forwards');
 
                     emitMultiplayerEvent(MULTIPLAYER_EVENTS.COUNTDOWN, { count: 'GO' });
                 }));
@@ -4137,11 +4214,7 @@ export class FFAGameStateP2P {
                 requestAnimationFrame(runIfCurrent(() => {
                     countdownElement.textContent = String(displayCount);
                     paintCountdown(countdownElement, displayCount); // the spectrum walks down the count
-                    countdownElement.style.animation = 'none'; // Clear previous animation
-
-                    void countdownElement.offsetHeight;
-
-                    countdownElement.style.animation = 'countdownPulse 0.5s ease-out forwards';
+                    restartAnimation('countdownPulse 0.5s ease-out forwards');
 
                     emitMultiplayerEvent(MULTIPLAYER_EVENTS.COUNTDOWN, { count: displayCount });
                 }));
@@ -4178,13 +4251,20 @@ export class FFAGameStateP2P {
     * Clean up (leave match)
     */
     cleanup() {
+        if (this._disposed) return;
+        this._hostPartition = null;
+        this._resultConfirmation = null;
+        this._preparedResult = null;
         this._transitionJoin(JOIN_EVENTS.CLOSE, { reason: 'cleanup' });
         this._disposed = true;
+        this._latestLiveSnapshot = null;
         cancelFfaRoundRestart(this);
         this._networkHandlerRegistry?.dispose();
         this.hideCountdownOverlay();
-        resyncInputBarrier.cancelResyncInputBarriers(this, 'cleanup');
-        disposeResyncState(this);
+        this._rejoinCooldowns?.forEach(({ timer }) => clearTimeout(timer));
+        this._rejoinCooldowns?.clear();
+        this._joinNonceByPeer?.clear();
+        retireRoundRecovery(this, 'cleanup');
         this.stopGameLoop();
         this.stopStateSyncLoop();
         this.hostMigration?.dispose?.();
@@ -4194,6 +4274,10 @@ export class FFAGameStateP2P {
         this.inputValidator?.reset();
         this.fragTracker?.reset();
         this.attackRouter?.clearHistory();
+        this.players.forEach((player) => {
+            cancelSeatRelease(player);
+            retirePieceOwner(player.gameState);
+        });
         this.players.clear();
         this.gamePhase = 'waiting';
         this.winner = null;

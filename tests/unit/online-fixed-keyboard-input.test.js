@@ -1,7 +1,9 @@
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
-import { GameState } from '../../src/core/game.js';
+import { GamepadController } from '../../src/ui/gamepad-controller.js';
+import { GameState, move, spawnPiece } from '../../src/core/game.js';
+import { queueInputDuringPhysics } from '../../src/core/multiplayer/ffa/input-defer.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
 import { createFfaFixedInputAdapter } from '../../src/core/multiplayer/ffa-fixed-input-adapter.js';
 import {
@@ -163,6 +165,42 @@ describe('online fixed input binding', () => {
         expect(keyboardAdapter.acceptSource()).toBe(false);
     });
 
+    it.each([false, true])('does not turn a held direction into a respawn request (host %s)', (isHost) => {
+        const { ffa, inputController, gamepadController } = createMode();
+        ffa.isHost = isHost;
+        ffa._fixedTickEnabled = false;
+        const player = ffa.players.get(ffa.localPlayerId);
+        ffa.waitsToRespawn = () => player.isAlive === false;
+        const request = vi.fn();
+        inputController.updateDAS.mockImplementation(request);
+        gamepadController.advanceGameplayInput.mockImplementation(request);
+        player.isAlive = false;
+        for (let i = 1; i <= 80; i += 1) ffa.localInputHooks.advance(100 + i * 16, 16);
+        expect(request).not.toHaveBeenCalled();
+        player.isAlive = true;
+        ffa.localInputHooks.advance(2000, 16);
+        expect(inputController.updateDAS).toHaveBeenCalledExactlyOnceWith(16);
+        expect(gamepadController.advanceGameplayInput).toHaveBeenCalledExactlyOnceWith(2000, 16);
+    });
+
+    it('uses the online loop elapsed time for legacy pad repeats without a second cap', () => {
+        const { ffa, mode, inputController } = createMode();
+        ffa._fixedTickEnabled = false;
+        const pad = new GamepadController();
+        const down = vi.fn();
+        pad.enabled = true;
+        pad.connected[0] = true;
+        pad.setGameActions({});
+        pad.updateDasSettings(120, 40, 50);
+        mode.deps.gamepadController = pad;
+        ffa.localInputHooks.advance(1000, 0);
+        pad.startDas(0, 'down', down);
+
+        ffa.localInputHooks.advance(1250, 250);
+        expect(inputController.updateDAS).toHaveBeenLastCalledWith(250);
+        expect(down).toHaveBeenCalledTimes(5);
+    });
+
     it('drains one keyboard edge through advanceTick into one wire/prediction ingress', () => {
         const {
             boardJuice,
@@ -206,6 +244,65 @@ describe('online fixed input binding', () => {
             dasInterval: 23,
             softDropInterval: 17,
         });
+    });
+
+    it.each([0, 5, 40])('stops peer traffic at the wall with %i ms repeat', (interval) => {
+        const {
+            ffa, mode, localState, settings, boardJuice,
+        } = createMode();
+        settings.dasInterval = interval;
+        configureOnlineFixedInput(mode, ffa);
+        localState.nextPieces = ['O', 'I', 'J', 'S', 'T', 'L', 'Z'];
+        spawnPiece(localState);
+        const start = localState.currentPiece.x;
+        ffa.sendInput.mockImplementation((_type, data) => move(localState, data.direction));
+        enqueueInputEdge(localState.playerInput, {
+            tick: 1, action: 'move', value: -1, phase: 'down',
+        });
+        for (let tick = 0; tick < 60; tick += 1) {
+            const adapter = createFfaFixedInputAdapter(ffa, { peerInputSimTick: tick });
+            const result = advanceTick(localState, {
+                advanceInput: (context) => adapter.advanceInput('P1', context),
+                applyInput: (command) => adapter.applyInput('P1', command),
+            });
+            adapter.onTickResult('P1', result);
+        }
+        expect(localState.currentPiece.x).toBe(0);
+        expect(ffa.sendInput).toHaveBeenCalledTimes(start);
+        expect(boardJuice.nudge).toHaveBeenCalledTimes(start);
+    });
+
+    it('preserves buffered movement, skips idle repeats and sends the locking gravity step', () => {
+        const { ffa, mode, localState } = createMode();
+        const repeat = { action: 'move', value: 1, source: 'repeat' };
+        const down = { action: 'softDrop', source: 'repeat' };
+        ffa.sendInput.mockImplementation((type, data) => queueInputDuringPhysics(localState, type, data));
+        for (let count = 0; count < 10; count += 1) dispatchOnlineFixedInput(mode, repeat);
+        expect(localState.inputQueue).toHaveLength(4);
+        expect(dispatchOnlineFixedInput(mode, down)).toBe(false);
+        expect(ffa.sendInput).toHaveBeenCalledTimes(4);
+
+        ffa.sendInput.mockReset();
+        localState.inputQueue = null;
+        localState.nextPieces = ['O', 'I', 'J', 'S', 'T', 'L', 'Z'];
+        spawnPiece(localState);
+        localState.currentPiece.y = 22;
+        expect(dispatchOnlineFixedInput(mode, down)).toBe(false);
+        expect(ffa.sendInput).not.toHaveBeenCalled();
+        localState.lockStyle = 'gravity';
+        expect(dispatchOnlineFixedInput(mode, down)).toBe(true);
+        expect(ffa.sendInput).toHaveBeenCalledExactlyOnceWith('drop', { type: 'soft' });
+    });
+
+    it('lets buffered host input be judged at application time', () => {
+        const { ffa, mode, localState } = createMode();
+        Object.assign(ffa, { isHost: true, useJitterBuffer: true, inputJitterBuffer: {} });
+        localState.nextPieces = ['O', 'I', 'J', 'S', 'T', 'L', 'Z'];
+        spawnPiece(localState);
+        localState.currentPiece.x = 0;
+        // An earlier move away from this wall can still be in the buffer.
+        expect(dispatchOnlineFixedInput(mode, { action: 'move', value: -1 })).toBe(true);
+        expect(ffa.sendInput).toHaveBeenCalledExactlyOnceWith('move', { direction: -1 });
     });
 
     it('drains a queued edge fail-closed when the local roster player is waiting', () => {

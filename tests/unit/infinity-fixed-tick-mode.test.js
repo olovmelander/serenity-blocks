@@ -657,6 +657,25 @@ describe('InfinityMode fixed-tick loop adapter', () => {
         expect(gamepadController.setFixedTickInputAdapter).not.toHaveBeenCalled();
     });
 
+    it.each([false, true])('judges a roof lock only after physics settles (still occupied: %s)', (remains) => {
+        const { frameRateController, gameState, mode } = createMode({ needsHybrid: true });
+        mode._startGameLoop();
+        const { render } = frameRateController.callbacks[0];
+        gameState.board[0][4] = { type: 'O' };
+        gameState.isProcessingPhysics = true;
+        render();
+        render();
+        expect(gameState.isGameOver).toBe(false);
+        expect(mode._handleGameOver).not.toHaveBeenCalled();
+
+        if (!remains) gameState.board[0][4] = null;
+        gameState.isProcessingPhysics = false;
+        render();
+        render();
+        expect(gameState.isGameOver).toBe(remains);
+        expect(mode._handleGameOver).toHaveBeenCalledTimes(remains ? 1 : 0);
+    });
+
     it('defers legacy grid expansion while a cascade is in flight', () => {
         const { boardScene, gameState, mode } = createMode({ needsHybrid: true });
         delete mode._maybeExpandGrid; // exercise the real method, not the harness stub

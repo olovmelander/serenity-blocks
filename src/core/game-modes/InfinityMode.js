@@ -1,3 +1,4 @@
+import { retirePieceOwner } from '../active-piece.js';
 import { SCORE_DETAIL_FLAGS } from '../steam/leaderboard-score-details.js';
 import { BaseGameMode } from './BaseGameMode.js';
 import { BoardJuice } from '../../rendering/phaser/board-juice.js';
@@ -624,7 +625,7 @@ export class InfinityMode extends BaseGameMode {
         // Invalidate simulation ownership before the first await. Never read
         // this.gameState inside the remainder of this transaction.
         gameState.isGameOver = true;
-        gameState.isStopped = true;
+        retirePieceOwner(gameState);
         this._closeRunPause(gameState);
         this._stopGameLoop(gameState);
         this._fixedTickEnabled = false;
@@ -679,6 +680,7 @@ export class InfinityMode extends BaseGameMode {
         // Retire activation first so a start queued behind teardown cannot
         // publish a replacement while cleanup is in progress.
         this.isActive = false;
+        const departingState = this.gameState;
         const pendingStop = this._stopPromise
             || ((this._activeSession || this.isRunning) ? this.onStop() : null);
         if (pendingStop) {
@@ -720,8 +722,13 @@ export class InfinityMode extends BaseGameMode {
             this.boardJuice = null;
         }
 
-        this.boardScene?.setWellStyle?.(false);
-        this.boardScene = null;
+        // Stop releases the mode's cached scene before the results disappear.
+        // The shared Phaser scene can already belong to the next board.
+        const board = this.deps.phaserGame?.scene?.getScene?.('BoardScene') || this.boardScene;
+        if (departingState && board?.gameState === departingState) {
+            board.setWellStyle?.(false);
+            board.scene?.stop?.();
+        }
 
         // Reset exploration mode
         this.isInExplorationMode = false;

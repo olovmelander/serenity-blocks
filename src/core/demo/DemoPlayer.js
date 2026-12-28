@@ -5,7 +5,7 @@
 
 import { seededRandom } from '../../utils/helpers.js';
 import {
-    updateGame, fillBag, move, rotate, softDrop, hardDrop,
+    updateGame, fillBag, move, rotate, softDrop, hardDrop, lockPiece, isCurrentPieceGrounded,
 } from '../game.js';
 import { LEVEL_SPEEDS } from '../constants.js';
 import {
@@ -17,6 +17,7 @@ import {
     DEMO_TICK_MS,
     LEGACY_DEMO_HIT_STOP_ENABLED,
 } from './DemoRecorder.js';
+import { readMotionTrack, validMotionCursor } from './motion-track.js';
 import { clearPlayerInput } from '../player-input-state.js';
 import {
     captureGameStateSnapshot,
@@ -90,6 +91,7 @@ export class DemoPlayer {
         this.isSeeking = false;
         this.playbackSpeed = 1.0;
         this.currentInputIndex = 0;
+        this.gravityIndex = 0;
         this.playheadMs = 0;
         this.lastWallTime = 0;
         this.lastSimulatedTime = 0;
@@ -115,6 +117,7 @@ export class DemoPlayer {
         if (this.isPlaying) this.stopPlayback({ notify: false });
         this.demo = null;
         this.currentInputIndex = 0;
+        this.gravityIndex = 0;
         this.playheadMs = 0;
         this.lastSimulatedTime = 0;
         this.checkpoints = [];
@@ -190,6 +193,7 @@ export class DemoPlayer {
         }
         this.tickMs = this.demo.sim.tickMs;
         this.currentInputIndex = 0;
+        this.gravityIndex = 0;
         this.playheadMs = 0;
         this.lastSimulatedTime = 0;
         this.checkpoints = [...(this.demo.checkpoints || [])];
@@ -218,6 +222,7 @@ export class DemoPlayer {
         this.playheadMs = 0;
         this.lastWallTime = nowMs();
         this.currentInputIndex = 0;
+        this.gravityIndex = 0;
         this.seekToken++;
 
         this._resetState();
@@ -341,7 +346,11 @@ export class DemoPlayer {
         }
         if (checkpoint) {
             this.currentInputIndex = checkpoint.inputIndex || 0;
+            this.gravityIndex = checkpoint.gravityIndex || 0;
             this.lastSimulatedTime = this._checkpointTime(checkpoint);
+            // A live checkpoint's lastTime includes the time spent in menus.
+            // The replay loop feeds updateGame absolute simulation timestamps.
+            this.gameState.lastTime = this.lastSimulatedTime;
         } else {
             this._resetState();
         }
@@ -421,12 +430,10 @@ export class DemoPlayer {
 
     _hasReachedReplayEnd() {
         const duration = this.getDuration();
-        if (!Number.isFinite(duration) || duration <= 0) return false;
-        // The end tolerance is for empty time. A hard drop can be stamped on
-        // the very last frame. Let the loop consume it before publishing results.
-        if (this.currentInputIndex < this.demo.inputs.length
-            && this.lastSimulatedTime < duration && !this.gameState?.isGameOver) return false;
-        return this.playheadMs >= duration - Math.max(1, this.tickMs);
+        // The playhead clamps to duration. Even after the last command, gravity
+        // can still lock the piece in that final fraction of a tick. Instant
+        // recordings have already drained their time-zero inputs in _advanceTo.
+        return !this.isPaused && this.playheadMs >= duration;
     }
 
     _scheduleLoop() {
@@ -475,7 +482,9 @@ export class DemoPlayer {
                     ? (...args) => (this._ownsReplay(owner) ? callback(...args) : undefined)
                     : callback])),
         } : originalCallbacks;
-        const epsilon = 0.0001;
+        const motion = this.demo.sim?.motion;
+        const stepCallbacks = motion ? { ...callbacks, recordedGravity: true } : callbacks;
+        const epsilon = motion ? 0 : 0.0001;
         let operations = 0;
         let sliceStart = cooperativeSeek ? nowMs() : 0;
         // A pause can begin while this frame waits on a line clear and outlast it.
@@ -487,13 +496,13 @@ export class DemoPlayer {
         while (this.isPlaying && this._ownsReplay(owner) && this.lastSimulatedTime + epsilon < targetTime) {
             if (this.gameState?.isGameOver || boardPaused()) break;
 
-            const nextInput = this.demo.inputs[this.currentInputIndex];
+            const nextInput = this._nextEvent();
             const nextInputTime = nextInput ? nextInput.t : Infinity;
 
             if (nextInput && nextInputTime <= this.lastSimulatedTime + epsilon) {
                 await this._applyInput(nextInput, callbacks, { muted: muted || seeking });
                 if (!this._ownsReplay(owner)) return;
-                this.currentInputIndex++;
+                this._consumeEvent(nextInput);
             } else {
                 const stepTime = Math.min(
                     targetTime,
@@ -506,7 +515,7 @@ export class DemoPlayer {
                 }
 
                 this.gameState.isSeeking = seeking;
-                updateGame(stepTime, this.gameState, callbacks);
+                updateGame(stepTime, this.gameState, stepCallbacks);
                 if (!this._ownsReplay(owner)) return;
                 this.lastSimulatedTime = stepTime;
             }
@@ -527,17 +536,13 @@ export class DemoPlayer {
             }
         }
 
-        while (
-            this.isPlaying
-            && this._ownsReplay(owner)
-            && this.currentInputIndex < this.demo.inputs.length
-            && this.demo.inputs[this.currentInputIndex].t <= targetTime + epsilon
-        ) {
-            const input = this.demo.inputs[this.currentInputIndex];
-            if (input.t > this.lastSimulatedTime + epsilon || boardPaused()) break;
+        while (this.isPlaying && this._ownsReplay(owner)) {
+            const input = this._nextEvent();
+            if (!input || input.t > targetTime + epsilon
+                || input.t > this.lastSimulatedTime + epsilon || boardPaused()) break;
             await this._applyInput(input, callbacks, { muted: muted || seeking });
             if (!this._ownsReplay(owner)) return;
-            this.currentInputIndex++;
+            this._consumeEvent(input);
             await this._waitForPhysics(owner);
             if (!this._ownsReplay(owner)) return;
             this._captureRuntimeCheckpoint();
@@ -569,11 +574,62 @@ export class DemoPlayer {
         });
     }
 
-    async _applyInput(input, callbacks, options = {}) {
+    _nextEvent() {
+        const fall = this.demo.sim?.motion?.gravity[this.gravityIndex];
+        if (fall && fall[0] === this.currentInputIndex) {
+            return {
+                a: 'gravity', t: fall[1], f: Math.round(fall[1] / this.tickMs), d: fall[2],
+            };
+        }
+        return this.demo.inputs[this.currentInputIndex];
+    }
+
+    _consumeEvent(event) {
+        if (event.a === 'gravity') this.gravityIndex++;
+        else this.currentInputIndex++;
+    }
+
+    _callbacksForDeal(callbacks) {
+        const { gameState, demo } = this;
+        const motion = demo?.sim?.motion;
+        if (!motion || !demo.metadata.gameOver || gameState.piecesPlaced < motion.spawns.length) {
+            return callbacks;
+        }
+        // Stopping during a clear lets the cascade settle but retires the
+        // deal. Preserve that boundary without drawing another piece or
+        // advancing the randomizer. A normal top-out includes the last deal.
+        return {
+            ...callbacks,
+            physicsCallbacks: {
+                ...callbacks.physicsCallbacks,
+                spawnPiece: () => {
+                    if (gameState.isReplay && this.gameState === gameState) gameState.isGameOver = true;
+                },
+            },
+        };
+    }
+
+    async _applyInput(input, suppliedCallbacks, options = {}) {
+        const callbacks = this._callbacksForDeal(suppliedCallbacks);
         const action = input.a;
         const data = input.d;
 
         this._alignReplayClockForInput(input);
+
+        if (action === 'gravity') {
+            const { playDropCallback, physicsCallbacks } = callbacks;
+            // Only the recording supplies the timing. Normal collision, lock
+            // bonus, line clears, deal and top-out still go through the game.
+            if (data === 0) {
+                if (!isCurrentPieceGrounded(this.gameState)) return false;
+                lockPiece(this.gameState, playDropCallback, physicsCallbacks);
+                return true;
+            }
+            for (let i = 0; i < data; i++) {
+                if (!softDrop(this.gameState, playDropCallback, physicsCallbacks)) return false;
+            }
+            return true;
+        }
 
         if (typeof callbacks.applyCommand === 'function') {
             return callbacks.applyCommand(
@@ -644,7 +700,16 @@ export class DemoPlayer {
             if (this._ownsReplay(owner) && gameState.latestPhysicsPromise === pendingPhysics) {
                 gameState.latestPhysicsPromise = null;
                 gameState.isProcessingPhysics = false;
-                if (gameState.isReplay && Number.isFinite(gameState.simTimeMs)) {
+                const motion = this.demo.sim?.motion;
+                if (motion) {
+                    // Animation waits advance the old replay clock by nominal
+                    // delays. Recorded events already include the actual waits.
+                    gameState.simTimeMs = this.lastSimulatedTime;
+                    gameState.simFrame = Math.round(this.lastSimulatedTime / this.tickMs);
+                    gameState.lastTime = this.lastSimulatedTime;
+                    gameState.pieceSpawnTime = motion.spawns[gameState.piecesPlaced - 1]
+                        ?? this.lastSimulatedTime;
+                } else if (gameState.isReplay && Number.isFinite(gameState.simTimeMs)) {
                     this.lastSimulatedTime = Math.max(
                         this.lastSimulatedTime || 0,
                         gameState.simTimeMs,
@@ -684,6 +749,7 @@ export class DemoPlayer {
         }
 
         this.currentInputIndex = 0;
+        this.gravityIndex = 0;
         this.lastSimulatedTime = 0;
     }
 
@@ -710,7 +776,7 @@ export class DemoPlayer {
         if (!isStableDemoCheckpointState(this.gameState)) return;
 
         const frame = Math.max(0, Math.round((this.lastSimulatedTime || 0) / this.tickMs));
-        const nextInput = this.demo.inputs[this.currentInputIndex];
+        const nextInput = this._nextEvent();
         if (!force && nextInput && nextInput.f <= frame) {
             return;
         }
@@ -723,6 +789,7 @@ export class DemoPlayer {
             f: frame,
             t: Math.round(frame * this.tickMs),
             inputIndex: this.currentInputIndex,
+            gravityIndex: this.gravityIndex,
             state: captureGameStateSnapshot(this.gameState),
             runtime: true,
         };
@@ -736,6 +803,8 @@ export class DemoPlayer {
 
         const existingIndex = this.checkpoints.findIndex((entry) => (
             entry.f === checkpoint.f && entry.inputIndex === checkpoint.inputIndex
+            && (!entry.state?.isGameOver || checkpoint.state.isGameOver)
+            && (entry.gravityIndex || 0) === (checkpoint.gravityIndex || 0)
         ));
         if (existingIndex >= 0) {
             this.checkpoints[existingIndex] = checkpoint;
@@ -746,16 +815,25 @@ export class DemoPlayer {
     }
 
     _findCheckpoint(targetMs) {
-        const targetFrame = Math.floor(targetMs / this.tickMs);
         let best = null;
-
+        let bestTime = -Infinity;
+        let bestEvents = -1;
         for (const checkpoint of this.checkpoints) {
-            if (!checkpoint?.state || checkpoint.f > targetFrame) continue;
-            if (!best || checkpoint.f > best.f || (
-                checkpoint.f === best.f
-                && (checkpoint.inputIndex || 0) > (best.inputIndex || 0)
-            )) {
+            if (!checkpoint?.state) continue;
+            const time = this._checkpointTime(checkpoint);
+            // A 60 Hz bin can straddle the target. Only the final timestamp
+            // may be rounded down to the advertised whole-millisecond duration.
+            const roundedEnd = checkpoint.state.isGameOver
+                && targetMs === this.getDuration() && Math.round(time) === targetMs
+                && checkpoint.inputIndex === this.demo.inputs.length
+                && (!this.demo.sim?.motion || checkpoint.gravityIndex === this.demo.sim.motion.gravity.length);
+            if (time < 0 || (time > targetMs && !roundedEnd)) continue;
+            const events = (checkpoint.inputIndex || 0) + (checkpoint.gravityIndex || 0);
+            if (time > bestTime || (time === bestTime && (events > bestEvents
+                || (events === bestEvents && checkpoint.state.isGameOver)))) {
                 best = checkpoint;
+                bestTime = time;
+                bestEvents = events;
             }
         }
 
@@ -804,6 +882,11 @@ export class DemoPlayer {
 
     _normalizeDemo(demoData) {
         const tickMs = Number(demoData.sim?.tickMs) || DEMO_TICK_MS;
+        const rawMotion = demoData.sim?.motion;
+        const motion = rawMotion === undefined ? null : readMotionTrack(rawMotion, demoData.inputs, tickMs);
+        if (rawMotion !== undefined && !motion) {
+            throw new TypeError('Invalid replay motion track');
+        }
         const declaredSettings = demoData.initialState.settings;
         const initialSettings = declaredSettings
             && typeof declaredSettings === 'object'
@@ -818,7 +901,7 @@ export class DemoPlayer {
                 return {
                     ...input,
                     f: frame,
-                    t: Math.round(frame * tickMs),
+                    t: motion ? input.t : Math.round(frame * tickMs),
                     a: input.a,
                     _order: index,
                 };
@@ -836,9 +919,27 @@ export class DemoPlayer {
             Number.isFinite(metadataDuration) ? Math.round(metadataDuration / tickMs) : 0,
             lastInputFrame,
         );
-        const duration = Number.isFinite(metadataDuration)
+        const roundedDuration = Number.isFinite(metadataDuration)
             ? Math.max(metadataDuration, Math.round(durationFrames * tickMs))
             : Math.round(durationFrames * tickMs);
+
+        // Motion recordings have the live time as well as the rounded display
+        // value. Do not lose part of the last millisecond or add a partial tick.
+        const precise = demoData.metadata?.durationMs;
+        const usePrecise = Number.isFinite(precise) && precise >= 0
+            && Math.round(precise) === metadataDuration;
+        const lastEvent = Math.max(
+            inputs.at(-1)?.t ?? 0,
+            motion?.gravity.at(-1)?.[1] ?? 0,
+            motion?.spawns.at(-1) ?? 0,
+        );
+        if (motion && usePrecise && lastEvent > precise) {
+            throw new RangeError('Recorded motion exceeds the simulation duration');
+        }
+        const duration = motion && usePrecise ? precise : Math.max(roundedDuration, lastEvent);
+        if (!Number.isSafeInteger(Math.ceil(duration))) {
+            throw new RangeError('Replay duration exceeds clock precision');
+        }
 
         const checkpoints = Array.isArray(demoData.checkpoints)
             ? demoData.checkpoints
@@ -846,6 +947,7 @@ export class DemoPlayer {
                     checkpoint?.state
                     && isStableDemoCheckpointSnapshot(checkpoint.state)
                     && isRestorableDemoCheckpointSnapshot(checkpoint.state)
+                    && (!motion || validMotionCursor(checkpoint, motion, inputs))
                     // A damaged optional checkpoint must not skip commands or
                     // index a fractional slot. Replay from an earlier state.
                     && (!Number.isFinite(checkpoint.inputIndex) || (
@@ -888,6 +990,7 @@ export class DemoPlayer {
             },
             sim: {
                 tickMs,
+                ...(motion && { motion }),
                 simulationClock: demoData.sim?.simulationClock
                     ?? DEMO_LEGACY_SIMULATION_CLOCK,
                 startFrame: demoData.sim?.startFrame || 0,

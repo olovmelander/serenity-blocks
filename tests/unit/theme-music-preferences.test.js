@@ -45,17 +45,17 @@ describe('theme-owned music preferences', () => {
 
     it('sanitizes cloud preferences using ownership rather than a remembered selection', () => {
         const settings = { backgroundTheme: 'forest', musicTrack: DEFAULT_MUSIC_TRACK };
-        const owner = {
+        const owner = Object.assign(Object.create(SteamCloudSyncManager.prototype), {
             themeCollection: { ...collection, getThemeStatus: (id) => ({ themeId: id }) },
             settingsManager: {
                 get: () => settings,
                 update: (changes) => Object.assign(settings, changes),
                 save: vi.fn(),
             },
-        };
-        SteamCloudSyncManager.prototype._applySettings.call(owner, { musicTrack: 'Aurora' });
+        });
+        owner._applySettings({ musicTrack: 'Aurora' });
         expect(settings.musicTrack).toBe(DEFAULT_MUSIC_TRACK);
-        SteamCloudSyncManager.prototype._applySettings.call(owner, { musicTrack: 'BloodMoon' });
+        owner._applySettings({ musicTrack: 'BloodMoon' });
         expect(settings.musicTrack).toBe('BloodMoon');
         expect(owner.settingsManager.save).toHaveBeenLastCalledWith({ emitEvent: false });
     });

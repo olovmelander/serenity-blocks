@@ -82,9 +82,11 @@ class SteamService {
         this.initPending = false;
         this.readyEmitted = false;
 
-        // Avatar cache (memory) - using LRU tracking
-        this.avatarCache = new Map();
-        this.avatarAccessOrder = []; // Track access order for LRU eviction
+        this.avatarCache = new Map(); // insertion order is least to most recently used
+        this.avatarRequests = new Map();
+        this.avatarWaiters = [];
+        this.activeAvatarRequests = 0;
+        this.avatarStorageSnapshot = undefined;
 
         // Friends cache
         this.friendsCache = null;
@@ -105,33 +107,6 @@ class SteamService {
         this.records = new RecordPublisher(this, ipcRenderer?.invoke, typeof localStorage === 'undefined' ? null : localStorage);
 
         this._setupIpcListeners();
-    }
-
-    // ============================================================
-    // LRU Cache Helpers
-    // ============================================================
-
-    /**
-     * Update LRU access order for a cache key
-     */
-    _touchLRU(cacheKey) {
-        const idx = this.avatarAccessOrder.indexOf(cacheKey);
-        if (idx > -1) {
-            this.avatarAccessOrder.splice(idx, 1);
-        }
-        this.avatarAccessOrder.push(cacheKey);
-    }
-
-    /**
-     * Evict oldest entries if cache exceeds max size
-     */
-    _evictLRU() {
-        const maxEntries = AVATAR_CACHE.MAX_MEMORY_ENTRIES || 50;
-        while (this.avatarCache.size > maxEntries && this.avatarAccessOrder.length > 0) {
-            const oldest = this.avatarAccessOrder.shift();
-            this.avatarCache.delete(oldest);
-            console.log(`[SteamService] LRU evicted: ${oldest}`);
-        }
     }
 
     /**
@@ -1204,65 +1179,86 @@ class SteamService {
         if (!targetId) return null;
 
         const cacheKey = `${targetId}_${size}`;
+        const pending = this.avatarRequests.get(cacheKey);
+        if (pending) return pending;
 
-        // 1. Check memory cache
-        if (this.avatarCache.has(cacheKey)) {
-            const cached = this.avatarCache.get(cacheKey);
-            if (Date.now() - cached.timestamp < AVATAR_CACHE.TTL_MS) {
-                this._touchLRU(cacheKey); // Update LRU order
-                return cached.url;
-            }
+        const recent = this.avatarCache.get(cacheKey);
+        const fresh = (entry) => entry?.url && Date.now() - entry.timestamp < AVATAR_CACHE.TTL_MS;
+        const cached = fresh(recent) ? recent : this._loadAvatarCache()?.[cacheKey];
+        if (fresh(cached)) {
+            this._rememberAvatar(cacheKey, cached);
+            return cached.url;
         }
+        if (!ipcRenderer || !this.isOnline) return null;
 
-        // 2. Check localStorage cache
-        const storedCache = this._loadAvatarCache();
-        if (storedCache[cacheKey]) {
-            const cached = storedCache[cacheKey];
-            if (Date.now() - cached.timestamp < AVATAR_CACHE.TTL_MS) {
-                // Update memory cache
-                this.avatarCache.set(cacheKey, cached);
-                return cached.url;
-            }
-        }
-
-        // 3. Fetch from Steam via IPC
-        if (!ipcRenderer || !this.isOnline) {
-            return null;
-        }
-
+        const request = this._fetchAvatar(targetId, size, cacheKey);
+        this.avatarRequests.set(cacheKey, request);
         try {
-            const url = await ipcRenderer.invoke('steam:getAvatar', targetId, size);
-            if (url) {
-                const cacheEntry = { url, timestamp: Date.now() };
-
-                // Update memory cache with LRU tracking
-                this.avatarCache.set(cacheKey, cacheEntry);
-                this._touchLRU(cacheKey);
-                this._evictLRU();
-
-                // Update localStorage cache
-                storedCache[cacheKey] = cacheEntry;
-                this._saveAvatarCache(storedCache);
-
-                console.log(`[SteamService] Avatar cached: ${targetId} (${size})`);
-            }
-            return url;
-        } catch (err) {
-            console.warn('[SteamService] Failed to fetch avatar:', err.message);
-            return null;
+            return await request;
+        } finally {
+            this.avatarRequests.delete(cacheKey);
         }
     }
 
-    /**
-     * Load avatar cache from localStorage
-     */
-    _loadAvatarCache() {
-        try {
-            const stored = localStorage.getItem(STEAM_STORAGE_KEYS.AVATAR_CACHE);
-            return stored ? JSON.parse(stored) : {};
-        } catch (err) {
-            return {};
+    _rememberAvatar(cacheKey, entry) {
+        this.avatarCache.delete(cacheKey);
+        this.avatarCache.set(cacheKey, entry);
+        if (this.avatarCache.size > AVATAR_CACHE.MAX_MEMORY_ENTRIES) {
+            this.avatarCache.delete(this.avatarCache.keys().next().value);
         }
+    }
+
+    async _fetchAvatar(targetId, size, cacheKey) {
+        // Cards, results and explicit batches all share the same IPC allowance.
+        if (this.activeAvatarRequests < AVATAR_CACHE.BATCH_CONCURRENCY) {
+            this.activeAvatarRequests++;
+        } else {
+            await new Promise((resolve) => { this.avatarWaiters.push(resolve); });
+        }
+        try {
+            if (!this.isOnline) return null;
+            const url = await ipcRenderer.invoke('steam:getAvatar', targetId, size);
+            if (url) {
+                const entry = { url, timestamp: Date.now() };
+                this._rememberAvatar(cacheKey, entry);
+                // Other replies can have landed while the native request was pending.
+                const cache = this._loadAvatarCache();
+                if (cache) {
+                    cache[cacheKey] = entry;
+                    this._saveAvatarCache(cache);
+                }
+            }
+            return url;
+        } catch (err) {
+            console.warn('[SteamService] Failed to fetch avatar:', err?.message || err);
+            return null;
+        } finally {
+            const next = this.avatarWaiters.shift();
+            if (next) next();
+            else this.activeAvatarRequests--;
+        }
+    }
+
+    /** Parse the stored portraits once for cards built together. Never retain across an IPC wait. */
+    _loadAvatarCache() {
+        if (this.avatarStorageSnapshot !== undefined) return this.avatarStorageSnapshot;
+        queueMicrotask(() => { this.avatarStorageSnapshot = undefined; });
+        let stored;
+        try {
+            stored = localStorage.getItem(STEAM_STORAGE_KEYS.AVATAR_CACHE);
+        } catch {
+            // We cannot safely merge new portraits if this read was denied.
+            this.avatarStorageSnapshot = null;
+            return null;
+        }
+        let cache;
+        try {
+            cache = stored && JSON.parse(stored);
+        } catch {
+            // A malformed cache can be replaced when a portrait arrives.
+        }
+        this.avatarStorageSnapshot = cache && typeof cache === 'object' && !Array.isArray(cache) ? cache : {};
+        return this.avatarStorageSnapshot;
     }
 
     /**
@@ -1274,7 +1270,7 @@ class SteamService {
             const keys = Object.keys(cache);
             if (keys.length > AVATAR_CACHE.MAX_STORAGE_ENTRIES) {
                 // Sort by timestamp (oldest first) and remove excess
-                const sorted = keys.sort((a, b) => (cache[a].timestamp || 0) - (cache[b].timestamp || 0));
+                const sorted = keys.sort((a, b) => (cache[a]?.timestamp || 0) - (cache[b]?.timestamp || 0));
                 const toRemove = sorted.slice(0, keys.length - AVATAR_CACHE.MAX_STORAGE_ENTRIES);
                 toRemove.forEach((key) => delete cache[key]);
             }
@@ -1292,62 +1288,8 @@ class SteamService {
      * @returns {Promise<Map<string, string|null>>} - Map of steamId -> avatar URL
      */
     async getAvatarsBatch(steamIds, size = 'medium') {
-        const results = new Map();
-        const toFetch = [];
-
-        // Check cache first for all IDs
-        for (const steamId of steamIds) {
-            const cacheKey = `${steamId}_${size}`;
-
-            // Check memory cache
-            if (this.avatarCache.has(cacheKey)) {
-                const cached = this.avatarCache.get(cacheKey);
-                if (Date.now() - cached.timestamp < AVATAR_CACHE.TTL_MS) {
-                    this._touchLRU(cacheKey);
-                    results.set(steamId, cached.url);
-                    continue;
-                }
-            }
-
-            // Check localStorage cache
-            const storedCache = this._loadAvatarCache();
-            if (storedCache[cacheKey]) {
-                const cached = storedCache[cacheKey];
-                if (Date.now() - cached.timestamp < AVATAR_CACHE.TTL_MS) {
-                    this.avatarCache.set(cacheKey, cached);
-                    this._touchLRU(cacheKey);
-                    results.set(steamId, cached.url);
-                    continue;
-                }
-            }
-
-            toFetch.push(steamId);
-        }
-
-        // Fetch remaining in parallel with concurrency limit
-        if (toFetch.length > 0 && ipcRenderer && this.isOnline) {
-            const concurrency = AVATAR_CACHE.BATCH_CONCURRENCY || 4;
-            const chunks = [];
-
-            for (let i = 0; i < toFetch.length; i += concurrency) {
-                chunks.push(toFetch.slice(i, i + concurrency));
-            }
-
-            for (const chunk of chunks) {
-                const promises = chunk.map(async (steamId) => {
-                    const url = await this.getAvatar(steamId, size);
-                    results.set(steamId, url);
-                });
-                await Promise.all(promises);
-            }
-        } else {
-            // Mark unfetched as null
-            for (const steamId of toFetch) {
-                results.set(steamId, null);
-            }
-        }
-
-        return results;
+        const ids = [...new Set(steamIds)];
+        return new Map(await Promise.all(ids.map(async (id) => [id, await this.getAvatar(id, size)])));
     }
 
     // ============================================================

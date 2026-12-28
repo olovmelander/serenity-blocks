@@ -256,14 +256,9 @@ export class GameplayHybridEngine {
         if (result?.topOut) this.gameState.isGameOver = true;
     }
 
-    /**
-     * Build physics callbacks with level-specific modifications
-     * @param {Object} baseCallbacks - Base physics callbacks
-     * @returns {Object} - Modified callbacks wrapped with metric tracking
-     */
-    buildPhysicsCallbacks(baseCallbacks) {
-        // Start with base callbacks
-        let modifiedCallbacks = { ...baseCallbacks };
+    /** Only the wave metrics can still arrive while banking a showcase clear. */
+    buildWaveCallbacks(baseCallbacks = {}) {
+        const modifiedCallbacks = { ...baseCallbacks };
 
         // Wrap line clear to track metrics
         const originalOnLineClear = modifiedCallbacks.onLineClear;
@@ -290,6 +285,17 @@ export class GameplayHybridEngine {
             this.victoryEvaluator.onCascade(cascadeCount, isNewSequence);
             originalTriggerCascadeWave?.(cascadeCount, ...args);
         };
+
+        return modifiedCallbacks;
+    }
+
+    /**
+     * Build physics callbacks with level-specific modifications
+     * @param {Object} baseCallbacks - Base physics callbacks
+     * @returns {Object} - Modified callbacks wrapped with metric tracking
+     */
+    buildPhysicsCallbacks(baseCallbacks) {
+        let modifiedCallbacks = this.buildWaveCallbacks(baseCallbacks);
 
         // Wrap piece lock for metrics
         const originalOnPieceLock = modifiedCallbacks.onPieceLock;

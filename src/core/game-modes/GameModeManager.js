@@ -32,6 +32,8 @@ export class GameModeManager {
         this.modes = new Map();
         this.currentMode = null;
         this.currentModeId = null;
+        this.selection = null;
+        this.departure = null;
         this.activationOperations = new WeakMap();
         this.startOperations = new WeakMap();
 
@@ -200,16 +202,55 @@ export class GameModeManager {
         return this.currentModeId === modeId;
     }
 
+    /** Several selections can arrive while a running mode is still releasing its board. */
+    async _deactivate(mode) {
+        if (this.departure?.mode === mode) {
+            await this.departure.done;
+            return;
+        }
+        const departure = { mode, done: mode.onDeactivate() };
+        this.departure = departure;
+        try {
+            await departure.done;
+        } finally {
+            if (this.departure === departure) this.departure = null;
+        }
+    }
+
+    /** A card can start preparing its loading surface before the mode is imported. */
+    beginSelection() {
+        this.cancelSelection();
+        const controller = new AbortController();
+        const selection = {
+            isCurrent: () => this.selection === selection,
+            signal: controller.signal,
+            cancel: () => controller.abort(),
+        };
+        this.selection = selection;
+        return selection;
+    }
+
+    cancelSelection() {
+        const previous = this.selection;
+        this.selection = null;
+        previous?.cancel();
+    }
+
     /**
      * Activate a game mode (select it in UI, don't start yet)
      * @param {string} modeId
+     * @param {{ isCurrent: () => boolean }} [selection]
      * @returns {Promise<void>}
      */
-    async activateMode(modeId) {
-        const mode = await this._ensureMode(modeId);
+    async activateMode(modeId, selection = this.beginSelection()) {
+        // A lazy import or the previous mode's teardown can outlive this selection.
+        // Checking the current mode alone misses a return to the same cached instance.
+        if (selection !== this.selection) return;
+        const mode = this.getMode(modeId) || await this._ensureMode(modeId);
+        if (!selection.isCurrent()) return;
 
         // If this mode is already active, do nothing
-        if (this.currentModeId === modeId && this.currentMode?.isActive) {
+        if (this.currentModeId === modeId && this.currentMode?.isActive && this.departure?.mode !== mode) {
             console.log(`[GameModeManager] Mode ${modeId} is already active`);
             return;
         }
@@ -224,20 +265,23 @@ export class GameModeManager {
         // Deactivate current mode if any
         if (this.currentMode && this.currentMode.isActive) {
             console.log(`[GameModeManager] Deactivating current mode: ${this.currentModeId}`);
-            await this.currentMode.onDeactivate();
+            await this._deactivate(this.currentMode);
+            if (!selection.isCurrent()) return;
         }
 
         // Activate new mode
         console.log(`[GameModeManager] Activating mode: ${modeId}`);
         // A cached instance can be reactivated before its earlier hook settles.
         const operation = {};
+        this.departure = null;
         this.activationOperations.set(mode, operation);
         const ownsActivation = () => this.activationOperations.get(mode) === operation;
         this.currentMode = mode;
         this.currentModeId = modeId;
 
         try {
-            await mode.onActivate();
+            operation.ready = mode.onActivate();
+            await operation.ready;
             if (!ownsActivation() || this.currentMode !== mode) return;
             this._emitEvent('modeActivated', { modeId, mode });
             console.log(`[GameModeManager] Mode ${modeId} activated successfully`);
@@ -250,7 +294,20 @@ export class GameModeManager {
                 this.currentModeId = null;
             }
             throw error;
+        } finally {
+            operation.ready = null;
         }
+    }
+
+    /** A mode can be active while it still awaits consent or renderer setup. */
+    pendingActivation(mode) {
+        const operation = this.activationOperations.get(mode);
+        if (!operation?.ready) return null;
+        const { selection } = this;
+        return Promise.resolve(operation.ready).then(() => (
+            this.activationOperations.get(mode) === operation && this.currentMode === mode
+            && this.departure?.mode !== mode && mode.isActive && selection?.isCurrent()
+        ));
     }
 
     /**
@@ -300,6 +357,13 @@ export class GameModeManager {
                     : {}),
             };
 
+            // An invite can skip the mode card and arrive before the idle
+            // theme selection. Share its pick before starting the renderer.
+            if (modeId === GAME_MODES.ONLINE_MULTIPLAYER && startRuntimePolicy.resumeThemes
+                && this.deps?.themeManager?.themesSuspended && this.deps.prepareInitialTheme) {
+                await this.deps.prepareInitialTheme();
+                if (!ownsStart() || this.currentMode !== mode || !mode.isRunning) return;
+            }
             if (startRuntimePolicy.resumeThemeLinkedMusic
                 && this.deps?.soundManager?.resumeThemeLinkedMusic) {
                 this.deps.soundManager.resumeThemeLinkedMusic(true);
@@ -314,10 +378,19 @@ export class GameModeManager {
                 await this.deps.soundManager.ensureTrackPlaybackSynced({
                     reason: 'mode-start',
                     force: true,
+                    // The online lobby needs the new track playing. Its fade
+                    // can continue while the theme finishes preparing.
+                    waitForFade: modeId !== GAME_MODES.ONLINE_MULTIPLAYER,
                 });
             }
             if (!ownsStart() || this.currentMode !== mode || !mode.isRunning) return;
 
+            // Some modes start timed work (e.g. joining a lobby) only once
+            // loading is complete and this run still owns the screen.
+            if (typeof mode.onRuntimeReady === 'function') {
+                await mode.onRuntimeReady(options);
+                if (!ownsStart() || this.currentMode !== mode || !mode.isRunning) return;
+            }
             this._emitEvent('modeStarted', { modeId, mode });
             console.log(`[GameModeManager] Mode ${modeId} started successfully`);
         } catch (error) {
@@ -410,6 +483,7 @@ export class GameModeManager {
      * @returns {Promise<void>}
      */
     async deactivateCurrentMode() {
+        this.cancelSelection();
         if (!this.currentMode) {
             console.warn('[GameModeManager] No mode to deactivate');
             return;
@@ -420,7 +494,7 @@ export class GameModeManager {
         const modeId = this.currentModeId;
 
         try {
-            await mode.onDeactivate();
+            await this._deactivate(mode);
             if (this.currentMode !== mode || mode.isActive) return;
             this._emitEvent('modeDeactivated', { modeId, mode });
             this.currentMode = null;
@@ -540,6 +614,7 @@ export class GameModeManager {
      */
     async cleanup() {
         console.log('[GameModeManager] Cleaning up...');
+        this.cancelSelection();
 
         // Deactivate current mode
         if (this.currentMode) {

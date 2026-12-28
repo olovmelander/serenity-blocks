@@ -8,6 +8,8 @@ export const MULTIPLAYER_EVENTS = {
     PLAYER_LIST_CHANGED: 'ffa:player-list-changed',
     MATCH_PREPARING: 'ffa:match-preparing', // UI setup before countdown
     MATCH_STARTED: 'ffa:match-started', // Game actually starts (after countdown)
+    MATCH_RELEASED: 'ffa:match-released', // Victory presentation or early lobby return finished
+    RETURNED_TO_LOBBY: 'ffa:returned-to-lobby',
     ROUND_RESTART: 'ffa:round-restart',
     CHAT_MESSAGE: 'ffa:chat-message',
     LINE_CLEAR: 'ffa:line-clear',
@@ -27,6 +29,7 @@ export const MULTIPLAYER_EVENTS = {
     // The hot potato changed hands or counted rows (host echo + peers on GAME_POTATO_UPDATE).
     HOT_POTATO_UPDATED: 'ffa:hot-potato-updated',
 
+    SNAPSHOT_APPLIED: 'ffa:snapshot-applied',
     RENDER_FRAME: 'ffa:render-frame',
     COUNTDOWN: 'ffa:countdown',
     GAME_OVER: 'ffa:game-over',

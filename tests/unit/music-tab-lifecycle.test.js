@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MusicTab } from '../../src/ui/serenity-hub/MusicTab.js';
 import { SettingsManager } from '../../src/ui/settings.js';
+import { SoundManager } from '../../src/audio/sound-manager.js';
 
 function createNode(id) {
     const node = new EventTarget();
@@ -85,6 +86,37 @@ function harness(options) {
 }
 
 describe('MusicTab UI lifecycle', () => {
+    it('requests recovery once on activation and updates the plain playlist without replacing controls', async () => {
+        const { tab, soundManager, nodes } = harness();
+        const playlist = createNode('playlist-container');
+        nodes.set('playlist-container', playlist);
+        nodes.set('.track-count', createNode('track-count'));
+        const slider = nodes.get('hub-music-volume');
+        soundManager.retryMusicCatalog = vi.fn(async () => {
+            soundManager.songsData = [{ name: 'Forest' }, { name: 'Ocean' }];
+        });
+        tab.setActive(true);
+        tab.setActive(true);
+        await Promise.resolve();
+        expect(soundManager.retryMusicCatalog).toHaveBeenCalledOnce();
+        expect(playlist.innerHTML).toContain('Ocean');
+        expect(nodes.get('.track-count').textContent).toBe('2 tracks');
+        expect(tab.getNode('hub-music-volume')).toBe(slider);
+    });
+
+    it('does not repopulate a destroyed tab after a late catalog retry', async () => {
+        const { tab, soundManager } = harness();
+        const render = vi.spyOn(tab, 'renderPlaylist');
+        soundManager.retryMusicCatalog = vi.fn(async () => {
+            soundManager.songsData = [{ name: 'Ocean' }];
+        });
+        tab.setActive(true);
+        tab.destroy();
+        await Promise.resolve();
+        expect(soundManager.retryMusicCatalog).toHaveBeenCalledOnce();
+        expect(render).not.toHaveBeenCalled();
+    });
+
     it('uses unique scoped sliders and exactly one settings-driven gain update per input', () => {
         const h = harness({ open: true });
         expect(h.container.innerHTML).toContain('id="hub-music-volume"');
@@ -187,5 +219,45 @@ describe('MusicTab UI lifecycle', () => {
         newAudio.dispatchEvent(new Event('play'));
         expect(sync).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('keeps Pause in effect when the outgoing track emits a pause event during a switch', async () => {
+        const { hub, tab, audio } = harness({ open: true });
+        tab.destroy();
+        window.location = { href: 'https://example.test/index.html' };
+        vi.stubGlobal('Audio', class { load() {} });
+        vi.stubGlobal('requestAnimationFrame', (fn) => setTimeout(() => fn(performance.now()), 16));
+        vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+        const manager = new SoundManager();
+        manager.musicAccess.collection = { isUnlocked: () => true };
+        manager.trackNames = ['EchoesOfTheSoul', 'BloodMoon'];
+        manager.songsData = manager.trackNames.map((name) => ({ name, path: `/${name}.mp3` }));
+        manager.musicTrack = 'EchoesOfTheSoul';
+        manager.audioElement = audio;
+        manager.audioContext = {};
+        manager.ensureAudioAnalysisReady = vi.fn();
+        audio.src = manager.resolveTrackUrl(manager.musicTrack);
+        audio.play = vi.fn(async () => { audio.paused = false; });
+        audio.pause = () => {
+            audio.paused = true;
+            setTimeout(() => audio.dispatchEvent(new Event('pause')), 0);
+        };
+        hub.serenityMode.deps.soundManager = manager;
+        const player = new MusicTab(hub, manager);
+        tabs.push(player);
+        await vi.advanceTimersByTimeAsync(150);
+        expect(player.selectTrack('BloodMoon')).toBe(true);
+        await vi.advanceTimersByTimeAsync(150);
+        expect(manager.pendingTrackKey).toBe('BloodMoon');
+        expect(manager.getActualTrackKey()).toBe('EchoesOfTheSoul');
+        await player.togglePlayPause();
+        expect(audio.paused).toBe(true);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(audio.play).not.toHaveBeenCalled();
+        expect(audio.paused).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+        await Promise.all([player.togglePlayPause(), vi.advanceTimersByTimeAsync(2200)]);
+        expect(audio.play).toHaveBeenCalledOnce();
+        expect(manager.isTrackActuallyPlaying('BloodMoon')).toBe(true);
     });
 });

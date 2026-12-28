@@ -20,6 +20,31 @@
 // a separate one-shot flag, so a time-compressed remote burst's DROP is never queue-capped.
 const MOVE_QUEUE_CAP = 4;
 
+// A peer cannot report a clear farther ahead than it can send a lock.
+export const MAX_PLACEMENT_LEAD = 4;
+
+/** @param {{ inputQueue?: unknown }} gameState */
+export function movementQueueFull(gameState) {
+    return Array.isArray(gameState.inputQueue) && gameState.inputQueue.length >= MOVE_QUEUE_CAP;
+}
+
+/** @param {any} board @param {string} type */
+export function movementBufferBlocked(board, type) {
+    return (type === 'move' || type === 'rotate') && board && (board.isProcessingPhysics || !board.currentPiece)
+        && movementQueueFull(board);
+}
+
+/**
+ * The count advances at spawn. Commands buffered during settlement
+ * already belong to the following piece, even before it exists.
+ * @param {any} board
+ * @returns {number|null}
+ */
+export function inputPlacement(board) {
+    if (!Number.isSafeInteger(board?.piecesPlaced) || board.piecesPlaced < 0) return null;
+    return board.piecesPlaced + (board.isProcessingPhysics || !board.currentPiece ? 1 : 0);
+}
+
 /**
  * Queue a move/rotate while physics owns the piece, and mark a pending hard drop so it lands
  * on the next spawned piece (dedup: at most one).
@@ -33,9 +58,10 @@ const MOVE_QUEUE_CAP = 4;
  */
 export function queueInputDuringPhysics(gameState, inputType, data) {
     if (inputType === 'move' || inputType === 'rotate') {
+        if (movementQueueFull(gameState)) return;
         const queued = { type: inputType, dir: data.direction };
         if (Array.isArray(gameState.inputQueue)) {
-            if (gameState.inputQueue.length < MOVE_QUEUE_CAP) gameState.inputQueue.push(queued);
+            gameState.inputQueue.push(queued);
         } else if (gameState.inputQueue) {
             gameState.inputQueue = [gameState.inputQueue, queued].slice(0, MOVE_QUEUE_CAP);
         } else {
@@ -68,10 +94,9 @@ export function applyDeferredHardDrop(game, steamId) {
     if (gs._deferredHardDrop !== true) return;
     gs._deferredHardDrop = false;
     if (!player.isAlive || !gs.currentPiece || gs.isProcessingPhysics) return;
-    const callbacks = game.isHost
-        ? (steamId === game.localPlayerId
-            ? game.buildPhysicsCallbacks(steamId)
-            : game.buildRemotePlayerCallbacks(steamId))
-        : game.buildLocalPredictionCallbacks(steamId);
+    let callbacks;
+    if (!game.isHost) callbacks = game.buildLocalPredictionCallbacks(steamId);
+    else if (steamId === game.localPlayerId) callbacks = game.buildPhysicsCallbacks(steamId);
+    else callbacks = game.buildRemotePlayerCallbacks(steamId);
     game._applyInputToPlayer(steamId, 'drop', { type: 'hard' }, callbacks);
 }

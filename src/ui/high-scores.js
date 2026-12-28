@@ -7,7 +7,7 @@ import { eventBus, EVENTS } from '../events/event-bus.js';
 import {
     LEGACY_SCORE_MODE, SCORES_PER_MODE, keepTopScoresPerMode, mergeStatisticsSnapshots,
 } from '../core/progression/score-statistics.js';
-import { validRun } from '../core/progression/record-book.js';
+import { requireSupportedRecordMetadata, validRun } from '../core/progression/record-book.js';
 import { openDatabaseOnce } from '../utils/indexed-db-open.js';
 
 /** What a run records besides its score (Infinity): its deepest cascade and its seconds. */
@@ -238,6 +238,8 @@ export class HighScoreManager {
                 request.onsuccess = () => {
                     try {
                         const existing = request.result;
+                        // Even a matching ID is not a receipt we can acknowledge in a newer format.
+                        requireSupportedRecordMetadata(existing);
                         const id = scoreData.runId || crypto.randomUUID();
                         if (existing?.recordBook?.runs?.[id]) return;
                         const receipt = scoreData.receipt || {
@@ -520,6 +522,8 @@ export class HighScoreManager {
             let failure = null;
             const write = (stored) => {
                 try {
+                    requireSupportedRecordMetadata(stored);
+                    requireSupportedRecordMetadata(incoming);
                     merged = mergeStatisticsSnapshots(stored, incoming);
                     store.put(merged);
                 } catch (error) {

@@ -19,7 +19,25 @@
  * carries it both ways (multiplayer/ffa/join-handshake.js), so a join by invite or lobby ID is
  * refused with the update message.
  */
-export const MATCH_COMPATIBILITY = 1;
+// Build 1 rejects a reliable recovery containing a legal 20-row garbage body.
+// Build 2 cannot decode the v9 board continuation carried by either protocol.
+// Build 3 cannot resume attack credit and level progress from a v10 body.
+// Build 4 lacks recovery for an election during a line clear.
+// Build 5 cannot witness an election before changing authority.
+// Build 6 cannot reconcile a timeout election with a still-live original.
+// Build 7 can insert simultaneous attacks on the interrupted placement.
+// Build 8 can forget or repeat a settled attack after the election.
+// Build 9 can choose a holder immediately on the first frame or a handoff.
+// Build 10 cannot receive a missed turn on the next board snapshot.
+// Build 11 can finish a split match during a reversible host election.
+// Build 12 lacks round receipts and the returning producer's input floor.
+// Build 13 can award a second result after losing an electable majority.
+// Build 14 expects a second peer report when incoming garbage completes rows.
+// Build 15 loses partial level progress when Survivor restarts the board.
+// Build 16 can carry a predicted extra placement and attack sequence through a KO.
+// Build 17 can award an isolated host a win before detecting the partition.
+// Build 18 displays a result on the first follower before delivery is confirmed.
+export const MATCH_COMPATIBILITY = 19;
 
 /** The lobby data key a host publishes MATCH_COMPATIBILITY under. */
 export const LOBBY_COMPATIBILITY_KEY = 'compat';

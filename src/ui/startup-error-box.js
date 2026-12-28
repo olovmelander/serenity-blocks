@@ -1,3 +1,11 @@
+// Both the background and Phaser can fail to acquire a context. Keep the
+// original message in Show details and give the player the same next steps.
+export function explainGraphicsFailure(lead, error) {
+    if (lead && /^Cannot create WebGL context\b/i.test(error?.message)) {
+        lead.textContent = 'WebGL is unavailable. Enable graphics acceleration or update your graphics driver.';
+    }
+}
+
 /**
  * The last-resort box when bootstrap() throws after the startup shell is gone. The
  * message is text, not markup, and a release build has no console to point at, so it
@@ -19,6 +27,7 @@ export function showStartupErrorBox(error) {
     const title = make('h2', 'startup-failure__title', 'Serenity Blocks could not start');
     const sentence = 'Something went wrong while the game was starting. Restarting usually fixes it.';
     const lead = make('p', 'startup-failure__lead', sentence);
+    explainGraphicsFailure(lead, error);
     const restart = make('button', 'sb-btn sb-btn--primary startup-failure__restart', 'Restart');
     restart.type = 'button';
     restart.addEventListener('click', () => window.location.reload());

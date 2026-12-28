@@ -45,7 +45,7 @@ export const MODE_LOADING_STEPS = Object.freeze({
  * adopts the one main put up the moment its card was chosen), so the motion never restarts.
  * @param {string} title - Text to display (e.g. "SINGLE PLAYER", "INFINITY", "ODYSSEY")
  * @param {{ themeManager?: object }} [options] Optional owner for async theme loading.
- * @returns {{ shownAt: number }} Metadata for minimum display time tracking
+ * @returns {{ shownAt: number }} Start on this page's performance clock, including zero.
  */
 export function showCinematicLoadingOverlay(title, { themeManager } = {}) {
     const existing = document.getElementById(OVERLAY_ID);
@@ -54,7 +54,7 @@ export function showCinematicLoadingOverlay(title, { themeManager } = {}) {
         if (themeManager && !loadingSurfaces.has(existing)) {
             loadingSurfaces.set(existing, createCinematicLoadingSurface(themeManager));
         }
-        return { shownAt: Number(existing.dataset.shownAt) || Date.now() };
+        return { shownAt: Number(existing.dataset.shownAt ?? performance.now()) };
     }
     if (existing) {
         _releaseLoadingSurface(existing, false);
@@ -67,7 +67,7 @@ export function showCinematicLoadingOverlay(title, { themeManager } = {}) {
 
     document.body.appendChild(overlay);
 
-    const shownAt = Date.now();
+    const shownAt = performance.now();
     overlay.dataset.shownAt = String(shownAt);
     _writeProgress(overlay, MODE_LOADING_STEPS.shown);
 
@@ -190,7 +190,7 @@ export function transitionCinematicLoadingOverlayToCountdown(options = {}) {
     let overlay = document.getElementById(OVERLAY_ID);
     if (!overlay) {
         overlay = _createOverlayElement('');
-        overlay.dataset.shownAt = String(Date.now());
+        overlay.dataset.shownAt = String(performance.now());
         overlay.style.opacity = '1';
         document.body.appendChild(overlay);
     }
@@ -352,8 +352,8 @@ export function dismissCinematicLoadingOverlay(options = 800) {
     // On its way out: a new show for the same mode builds a fresh cover instead of adopting it.
     overlay.dataset.leaving = 'true';
 
-    const shownAt = Number(overlay.dataset.shownAt || Date.now());
-    const elapsedMs = Date.now() - shownAt;
+    const shownAt = Number(overlay.dataset.shownAt ?? performance.now());
+    const elapsedMs = Math.max(0, performance.now() - shownAt);
     const remainingVisibleMs = Math.max(0, minVisibleMs - elapsedMs);
 
     return new Promise((resolve) => {

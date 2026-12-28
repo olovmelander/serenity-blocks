@@ -1,5 +1,6 @@
 // @ts-check
 
+import { outgoingResyncFor } from './join-syncpoint.js';
 import { JOIN_LIFECYCLE_EVENTS } from './join-lifecycle.js';
 import {
     rejectInboundResync,
@@ -18,6 +19,9 @@ import {
 
 export const RESYNC_CHUNK_SIZE = 16 * 1024;
 export const RESYNC_WINDOW = 4;
+// 22 KiB encodes to just under 30 KiB, leaving room for the envelope
+// within a 32 KiB IPC read batch and well below the 64 KiB packet cap.
+const LIVE_WINDOW_CHUNK_LIMIT = 22 * 1024;
 export const RESYNC_TIMEOUT_MS = 300;
 export const RESYNC_MAX_RETRIES = 5;
 export const DOWNLOAD_JOIN_TIMEOUT_MS = 15000;
@@ -28,6 +32,11 @@ export const RESYNC_MAX_CHUNK_BYTES = 64 * 1024;
 export const RESYNC_MAX_CHUNKS = 256;
 export const RESYNC_INBOUND_TIMEOUT_MS = 15000;
 export const RESYNC_APPLY_RETRY_MS = 16;
+
+// A rejected assembly also waits for another capture, but no longer has
+// a buffer to timestamp. Keep one small receipt until success or timeout.
+/** @type {WeakMap<object, {resyncId: string, startedAt: number}>} */
+const inboundDownloads = new WeakMap();
 
 /**
  * @typedef {Object} ResyncChunkOptions
@@ -68,6 +77,7 @@ export const RESYNC_APPLY_RETRY_MS = 16;
  * @property {number} cursor
  * @property {ReturnType<typeof setInterval>|null} timer
  * @property {number|null} awaitingFinalSince
+ * @property {boolean} slowHandshake
  * @property {Record<string, any>|null} inputBarrier
  */
 
@@ -321,14 +331,12 @@ export function mergeResyncChunks(chunks) {
  * peer so repeated divergence reports cannot fan out into parallel snapshots.
  * @param {ResyncContext} context
  * @param {string} steamId
- * @param {{inputBarrier?: Record<string, any>|null}} [options]
+ * @param {{inputBarrier?: Record<string, any>|null, handshakeMs?: number}} [options]
  */
 export function startResyncTransfer(context, steamId, options = {}) {
     const { state: owner } = context;
     if (!owner.isHost) return false;
-    for (const transfer of owner.resyncTransfers.values()) {
-        if (transfer.steamId === steamId) return false;
-    }
+    if (outgoingResyncFor(owner, steamId)) return false;
 
     const resyncId = context.createTransferId();
     const downloadEpoch = owner._downloadJoinEnabled ? resyncId : null;
@@ -336,10 +344,16 @@ export function startResyncTransfer(context, steamId, options = {}) {
     const payload = context.buildPayload({ resyncId, downloadEpoch, inputBarrier });
     const { header } = payload;
     const bytes = encodeUtf8(JSON.stringify(payload));
+    // A fifth chunk costs a full round trip with controls frozen. Balance
+    // live recoveries only when the entire payload fits in one default window.
+    const balancedBytes = Math.ceil(bytes.length / RESYNC_WINDOW);
+    const fitLiveWindow = inputBarrier && owner.resyncWindow === RESYNC_WINDOW
+        && owner.resyncChunkSize === RESYNC_CHUNK_SIZE
+        && balancedBytes > RESYNC_CHUNK_SIZE && balancedBytes <= LIVE_WINDOW_CHUNK_LIMIT;
     const chunks = createResyncChunks(bytes, {
         resyncId,
         downloadEpoch,
-        chunkSize: owner.resyncChunkSize,
+        chunkSize: fitLiveWindow ? balancedBytes : owner.resyncChunkSize,
         baselineSnapshotSeq: header.snapshotSeq,
         baselineSimTick: header.simTick,
         roundGeneration: header.roundGeneration,
@@ -357,6 +371,9 @@ export function startResyncTransfer(context, steamId, options = {}) {
         cursor: 0,
         timer: null,
         awaitingFinalSince: null,
+        // Leave 50% headroom for jitter on the PREPARE/READY round trip.
+        slowHandshake: inputBarrier != null && owner.resyncMaxRetries >= 3
+            && (options.handshakeMs ?? 0) * 1.5 >= owner.resyncTimeoutMs,
         inputBarrier,
     };
 
@@ -447,8 +464,14 @@ export function tickResyncTransfer(context, transfer) {
     let abort = false;
     transfer.inFlight.forEach((chunkIndex) => {
         const lastSent = transfer.lastSentAt.get(chunkIndex) || 0;
-        if (now - lastSent < owner.resyncTimeoutMs) return;
         const retryCount = transfer.retries.get(chunkIndex) || 0;
+        // A reliable channel already retries lost packets. If the handshake
+        // used most of one interval, allow two before resending every chunk.
+        // Shift one interval from the third wait to the first, so five
+        // attempts still expire in 3.6 s even if the peer disappears.
+        let intervals = transfer.inputBarrier ? Math.min(3, Math.max(1, retryCount)) : 1;
+        if (transfer.slowHandshake && retryCount <= 3) intervals = 2;
+        if (now - lastSent < owner.resyncTimeoutMs * intervals) return;
         if (retryCount >= owner.resyncMaxRetries) {
             abort = true;
             return;
@@ -474,7 +497,7 @@ export function tickResyncTransfer(context, transfer) {
     }
 
     if (transfer.inFlight.size !== 0 || transfer.cursor < transfer.chunks.length) return;
-    if (!transfer.awaitingFinalSince) {
+    if (transfer.awaitingFinalSince == null) {
         transfer.awaitingFinalSince = now;
         return;
     }
@@ -633,6 +656,7 @@ function schedulePendingInboundApply(context) {
 
 /** @param {ResyncContext} context @param {PendingInboundResyncApply} pending */
 function rememberCompletedResync(context, pending) {
+    inboundDownloads.delete(context.state);
     const { state: owner } = context;
     if (!owner.completedResyncs) owner.completedResyncs = new Map();
     owner.completedResyncs.set(pending.completionKey, { completedAt: context.now() });
@@ -659,6 +683,7 @@ export function drainPendingInboundResyncApply(context) {
         if (owner.downloadJoinInProgress?.resyncId === pending.resyncId) {
             owner.downloadJoinInProgress = null;
         }
+        inboundDownloads.delete(owner);
         context.recordEvent('resync_apply_timeout', {
             resyncId: pending.resyncId,
             from: pending.from,
@@ -743,6 +768,25 @@ export function drainPendingInboundResyncApply(context) {
     });
     context.sendAck({ resyncId: pending.resyncId, chunkIndex: null, isFinal: true });
     return true;
+}
+
+/**
+ * The session pulse can outlive a sender's retry budget. Release a partial
+ * download even when no more chunks arrive. A complete snapshot queued for
+ * a safe apply owns a separate timeout from the moment assembly finished.
+ * @param {ResyncContext} context
+ */
+export function expireInboundDownload(context) {
+    const { state } = context;
+    const download = inboundDownloads.get(state);
+    if (!download || state.pendingInboundResyncApply
+        || context.now() - download.startedAt <= RESYNC_INBOUND_TIMEOUT_MS) return;
+    inboundDownloads.delete(state);
+    const { resyncId } = download;
+    if (state.resyncBuffers.delete(resyncId)) context.recordEvent('resync_buffer_expired', { resyncId });
+    if (state.downloadJoinInProgress?.resyncId === resyncId) state.downloadJoinInProgress = null;
+    context.recordEvent('download_timeout', { resyncId, peerSide: true });
+    context.transitionJoin?.(JOIN_LIFECYCLE_EVENTS.DOWNLOAD_TIMED_OUT, { resyncId });
 }
 
 /**
@@ -848,6 +892,7 @@ export function handleResyncChunk(context, msg) {
         || existingBuffer.baselineSimTick !== baselineSimTick
         || existingBuffer.roundGeneration !== roundGeneration
     )) return;
+    if (!existingBuffer) inboundDownloads.set(owner, { resyncId, startedAt: now });
     context.transitionJoin?.(JOIN_LIFECYCLE_EVENTS.DOWNLOAD_STARTED, {
         resyncId,
         downloadEpoch: downloadEpoch || null,
@@ -1012,6 +1057,7 @@ export function resetInboundResyncState(state) {
     state.pendingInboundResyncApply = null;
     state.lastAppliedResyncFence = null;
     state.downloadJoinInProgress = null;
+    inboundDownloads.delete(state);
     resetInboundResyncRejections(/** @type {object} */ (state));
     return { discardedBuffers, discardedDownload };
 }
@@ -1031,7 +1077,7 @@ export function getDownloadJoinBlockedPeers(state, {
     const currentTime = now();
     const blocked = new Set();
     state.downloadJoinPeers.forEach((download, steamId) => {
-        if (download?.startedAt && currentTime - download.startedAt > timeoutMs) {
+        if (download?.startedAt != null && currentTime - download.startedAt > timeoutMs) {
             state.downloadJoinPeers.delete(steamId);
             recordEvent('download_timeout', {
                 steamId,
@@ -1047,7 +1093,8 @@ export function getDownloadJoinBlockedPeers(state, {
 
 /**
  * Fence live peer snapshots until the downloaded baseline applies or expires.
- * @param {Pick<ResyncState, '_downloadJoinEnabled'|'downloadJoinInProgress'>} state
+ * @param {Pick<ResyncState, '_downloadJoinEnabled'|'downloadJoinInProgress'> &
+ *     Partial<Pick<ResyncState, 'resyncBuffers'|'pendingInboundResyncApply'>>} state
  * @param {Record<string, any>|null|undefined} snapshot
  * @param {{from?: string}} message
  * @param {{now: () => number, recordEvent: (event: string, details: Record<string, unknown>) => void, onDownloadTimeout?: (details: Record<string, unknown>) => void, timeoutMs?: number}} context
@@ -1061,7 +1108,9 @@ export function shouldDropLiveSnapshotDuringDownload(state, snapshot, message, {
     if (!state._downloadJoinEnabled || !state.downloadJoinInProgress) return false;
 
     const download = state.downloadJoinInProgress;
-    if (download.startedAt && now() - download.startedAt > timeoutMs) {
+    if (!state.pendingInboundResyncApply && now() - download.startedAt > timeoutMs) {
+        state.resyncBuffers?.delete(download.resyncId);
+        inboundDownloads.delete(state);
         recordEvent('download_timeout', {
             resyncId: download.resyncId,
             downloadEpoch: download.downloadEpoch,
@@ -1109,5 +1158,6 @@ export function disposeResyncState(state, clearTimer = clearInterval) {
     state.passiveResyncBackoffByPeer?.clear();
     state.downloadJoinPeers?.clear();
     state.downloadJoinInProgress = null;
+    inboundDownloads.delete(state);
     resetInboundResyncRejections(/** @type {object} */ (state));
 }

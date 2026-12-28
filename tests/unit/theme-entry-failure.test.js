@@ -12,10 +12,6 @@ import {
 import { BaseTheme } from '../../src/themes/base-theme.js';
 import { ThemeManager } from '../../src/themes/theme-manager.js';
 
-class TestThemeManager extends ThemeManager {
-    initializeRegistry() {}
-}
-
 function element(id = 'el') {
     const names = new Set();
     return {
@@ -48,9 +44,10 @@ function themeClass(name, createScene = async function build() {
 }
 
 function managerWith(themes) {
-    const manager = new TestThemeManager({
+    const manager = new ThemeManager({
         cleanup: vi.fn(), clearThemeResources: vi.fn(), loadTheme: vi.fn(),
     });
+    manager.themeRegistry.clear();
     Object.entries({ forest: themeClass('forest'), ...themes }).forEach(([name, Theme]) => {
         manager.themeRegistry.set(name, async () => ({ default: Theme }));
     });
@@ -104,6 +101,89 @@ describe('a theme that cannot start at mode entry', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
+    });
+
+    function delayForest(manager) {
+        const gate = Promise.withResolvers();
+        const requested = Promise.withResolvers();
+        const build = vi.fn(async function start() {
+            this.scene = { children: [] };
+            this.renderer = { render() {} };
+        });
+        manager.themeRegistry.set('forest', async () => {
+            requested.resolve();
+            await gate.promise;
+            return { default: themeClass('forest', build) };
+        });
+        return { gate, build, requested: requested.promise };
+    }
+
+    it.each([true, false])('builds once when two entries share a pending import (reopen=%s)', async (reopen) => {
+        const manager = managerWith({});
+        const { gate, build, requested } = delayForest(manager);
+        const first = manager.resumeThemes();
+        await requested;
+        if (reopen) manager.suspendThemes();
+        const second = manager.resumeThemes();
+        gate.resolve();
+        await Promise.all([first, second]);
+        expect(build).toHaveBeenCalledTimes(1);
+        expect(manager.activeTheme?.name).toBe('forest');
+        expect(manager.themesSuspended).toBe(false);
+        manager.cleanup();
+    });
+
+    it('keeps an entry cancelled while waiting on a pending menu switch', async () => {
+        const manager = managerWith({});
+        const { gate, build, requested } = delayForest(manager);
+        const pick = manager.switchTheme('forest');
+        const entry = manager.resumeThemes();
+        await requested;
+        manager.suspendThemes();
+        gate.resolve();
+        await Promise.all([pick, entry]);
+        expect(build).not.toHaveBeenCalled();
+        expect(manager.themesSuspended).toBe(true);
+        await manager.resumeThemes();
+        expect(build).toHaveBeenCalledTimes(1);
+        manager.cleanup();
+    });
+
+    it.each([true, false])('does not let a delayed fallback override a newer entry (left=%s)', async (left) => {
+        const manager = managerWith({ aurora: themeClass('aurora', broken), ocean: themeClass('ocean') });
+        await pickOnMenu(manager, 'aurora');
+        const { gate, build, requested } = delayForest(manager);
+        const entry = manager.resumeThemes();
+        await requested;
+        if (left) manager.suspendThemes();
+        await manager.switchTheme('ocean');
+        gate.resolve();
+        await entry;
+        expect(build).not.toHaveBeenCalled();
+        expect(manager.themesSuspended).toBe(left);
+        if (left) {
+            expect(manager.pendingThemeName).toBe('ocean');
+            await manager.resumeThemes();
+        }
+        expect(manager.activeTheme?.name).toBe('ocean');
+        manager.cleanup();
+    });
+
+    it.each(['resolve', 'reject'])('retains the next menu pick after a cancelled import (%s)', async (result) => {
+        const manager = managerWith({ ocean: themeClass('ocean') });
+        const { gate, requested } = delayForest(manager);
+        const entry = manager.resumeThemes();
+        await requested;
+        manager.suspendThemes();
+        await manager.switchTheme('ocean');
+        const picked = manager.pendingThemeInstance;
+        if (result === 'reject') gate.reject(new Error('late import failure'));
+        else gate.resolve();
+        await entry;
+        expect(manager.pendingThemeName).toBe('ocean');
+        expect(manager.pendingThemeInstance).toBe(picked);
+        expect(manager.themesSuspended).toBe(true);
+        manager.cleanup();
     });
 
     it('falls back to Forest, and the game goes on', async () => {

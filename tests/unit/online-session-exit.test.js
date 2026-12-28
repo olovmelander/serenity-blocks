@@ -62,6 +62,7 @@ describe('online terminal session exit', () => {
     it.each([
         ['own_connection_lost', 'Your connection to Steam was lost, so the match ended.'],
         ['resync_retry_exhausted', 'The match could not be kept in sync with the host, so you left it.'],
+        ['partition_lost', 'Connection lost. You left the match without a result.'],
         ['connection_lost', 'The host lost contact with you, so you left the match.'],
     ])('says why for %s instead of blaming a removal on the host', async (reason, message) => {
         const mode = makeMode();

@@ -52,6 +52,7 @@ import {
     DEMO_FIXED_SIMULATION_CLOCK,
     DEMO_LEGACY_SIMULATION_CLOCK,
 } from '../demo/DemoRecorder.js';
+import { runFeedback } from '../game-feedback.js';
 import { readFlag } from '../flags.js';
 import { canWriteLegacySimulationResults } from './single-player-result-compatibility.js';
 import { generateSessionSeed } from '../session-rng.js';
@@ -336,7 +337,11 @@ export class OdysseyMode extends BaseGameMode {
      * Called when Odyssey Mode is selected
      */
     async onActivate() {
+        const visit = { startedSession: false };
+        this._mapVisit = visit;
+        const ownsVisit = () => this._mapVisit === visit;
         await super.onActivate();
+        if (!ownsVisit()) return;
         beginOdysseyRestingDevice(this); // no device is made while an orb is played, or under its gate
         // The world's bake needs nothing the entry's prologue does: started here, the board shares it.
         OdysseyBoardController.prestartWorldBake(this.levelRegistry);
@@ -349,6 +354,7 @@ export class OdysseyMode extends BaseGameMode {
 
         this._captureBoardTrack();
         await this._applyBoardAudioPolicy({ restoreTrack: false });
+        if (!ownsVisit()) return;
 
         // Load saved progress
         this.odysseyState.load();
@@ -361,6 +367,7 @@ export class OdysseyMode extends BaseGameMode {
         // clocks stay read-only until results have an explicit sim-version key.
         if (canWriteLegacySimulationResults(this._activationSimulationClock)) {
             this.odysseyState.startSession();
+            visit.startedSession = true;
         }
 
         // Phase 4: Initialize theme transition manager
@@ -392,6 +399,7 @@ export class OdysseyMode extends BaseGameMode {
             // cold WebGPU board build steals the main thread (else the build runs in the
             // same task and the overlay never paints — user sees a frozen menu).
             await waitForCinematicLoadingOverlayPresented();
+            if (!ownsVisit()) return;
             // The map opens on the next orb to play, or sweeps there from orb 1 (odyssey-opening-sweep.js).
             // Selected from the start: an orb left selected on an earlier visit no longer gets its
             // panel (and its theme prefetched) on the way.
@@ -399,6 +407,7 @@ export class OdysseyMode extends BaseGameMode {
             this.boardViewReadyPromise = this._showBoardView(odysseyOpening.prepareOdysseyOpening(this, revealLevelId));
             await this.boardViewReadyPromise;
         } catch (error) {
+            if (!ownsVisit()) throw error;
             console.error('[Odyssey] Failed to prepare board view:', error);
             this.isActive = false;
             endOdysseyRestingDevice(this);
@@ -410,10 +419,10 @@ export class OdysseyMode extends BaseGameMode {
             }
             throw error;
         } finally {
-            this.boardViewReadyPromise = null;
+            if (ownsVisit()) this.boardViewReadyPromise = null;
         }
         // Deactivated while the board built (GPU loss, an invite, a mode switch): wire nothing.
-        if (!this.isActive) return;
+        if (!ownsVisit() || !this.isActive) return;
 
         // Retry orb, Back to map and Chapters arrive from the pause sheet once it has closed.
         this._pauseActionUnsubscribe?.();
@@ -528,6 +537,8 @@ export class OdysseyMode extends BaseGameMode {
         session.retirementGeneration = retirementGeneration;
         if (ownsDrivers) {
             stopOdysseyTowerLook(this);
+            // Stopping the board clock can finish its pending waves synchronously.
+            session.retired = true;
             this._stopFixedTickSession();
             // A showcase lap's banner and Finish keys leave with the attempt (Retry used to keep them).
             this._hideGoalCompleteOverlay();
@@ -635,9 +646,10 @@ export class OdysseyMode extends BaseGameMode {
         if (session?.gameState) session.gameState.isGameOver = true;
         // The attempt is over, whether it was won, lost or left: the map takes keys again.
         this.levelCompleting = false;
+        // Capture the clock and any pending wave before yielding to physics.
+        const banking = drainAndBankOdysseyLap(this, session);
         await super.onStop();
-
-        await drainAndBankOdysseyLap(this, session);
+        await banking;
 
         if (!isOdysseyScenicJourney(this)) this._restoreTransitionMusicDuck(180);
         this.isEnteringLevel = false;
@@ -673,14 +685,16 @@ export class OdysseyMode extends BaseGameMode {
      * Called when mode is deselected
      */
     async onDeactivate() {
-        endOdysseyRestingDevice(this);
-        this._odysseyAudioActive = false;
-        this._pauseActionUnsubscribe?.();
-        this._pauseActionUnsubscribe = null;
+        const visit = this._mapVisit;
+        this._mapVisit = null;
         this._disposeMapInput?.();
         this._disposeMapInput = null;
         this._disposeMapSettings?.();
         this._disposeMapSettings = null;
+        endOdysseyRestingDevice(this);
+        this._odysseyAudioActive = false;
+        this._pauseActionUnsubscribe?.();
+        this._pauseActionUnsubscribe = null;
         this._firstArrival?.cancel();
         releaseOdysseyLevelMusic(this);
         if (this.boardController) releaseOdysseyBoardMusic(this.boardController);
@@ -689,9 +703,10 @@ export class OdysseyMode extends BaseGameMode {
         this._boardReturnOperation = null;
         this.journeyReturnTransition?.abort?.('mode-deactivate');
         cancelOdysseyJourneyFlow(this);
-        const writesLegacyResults = canWriteLegacySimulationResults(
-            this._activationSimulationClock,
-        );
+        // A cached mode can leave before it reloads progress. Its previous
+        // copy must never overwrite a newer save made between visits.
+        const writesLegacyResults = visit?.startedSession === true
+            && canWriteLegacySimulationResults(this._activationSimulationClock);
         // Cancel the deferred board-park timer so it can't fire against a torn-down mode (§2 #9).
         this._cancelBoardParkTimer();
         if (this.isRunning || this._activeLevelSession) {
@@ -705,8 +720,8 @@ export class OdysseyMode extends BaseGameMode {
 
         // Fixed/unknown clocks are presentation-only until §5.8 versions the
         // campaign save and Steam result sinks.
-        if (writesLegacyResults) {
-            this.odysseyState.endSession();
+        // endSession saves the accrued time. Keep the retry for a failed write.
+        if (writesLegacyResults && !this.odysseyState.endSession()) {
             this.odysseyState.save();
         }
 
@@ -2445,29 +2460,21 @@ export class OdysseyMode extends BaseGameMode {
         session.gameState.victoryLapActive = true;
         session.gameState.victoryLapStartTime = performance.now();
 
-        // Show goal complete overlay
-        this._showGoalCompleteOverlay();
+        // A failed effect cannot leave the player in a lap with no way to finish.
+        this._setupVictoryLapInputs();
+        runFeedback(() => this._showGoalCompleteOverlay());
 
-        // Trigger theme combo effects for victory celebration: one reaction a frame or two. Both
-        // top tiers in the frame that also shows the overlay and chimes piled the theme's biggest
-        // (often first-use) work onto the goal moment while play goes on (audit 2026-10-18).
-        emitCombo({ comboCount: 10 });
+        // Spread the two most expensive theme reactions across frames while play continues.
+        runFeedback(() => emitCombo({ comboCount: 10 }));
         setTimeout(() => {
-            if (this._isLevelSessionActive(session)) emitLineClear({ lineCount: 4, comboCount: 10 });
+            if (this._isLevelSessionActive(session)) {
+                runFeedback(() => emitLineClear({ lineCount: 4, comboCount: 10 }));
+            }
         }, 50);
 
-        // Update HUD to show victory lap state
-        if (this.odysseyHUD) {
-            this.odysseyHUD.enterVictoryLap();
-        }
-
-        // Play celebration sound
-        this.deps?.soundManager?.sfxPlayer?.playLevelUp?.();
-
-        announceOdysseyGoal(session);
-
-        // Set up victory lap input handler
-        this._setupVictoryLapInputs();
+        runFeedback(() => this.odysseyHUD?.enterVictoryLap());
+        runFeedback(() => this.deps?.soundManager?.sfxPlayer?.playLevelUp?.());
+        runFeedback(() => announceOdysseyGoal(session));
 
         console.log('[Odyssey] Victory lap started - press Enter to finish or keep playing for more stars');
     }
@@ -2484,11 +2491,12 @@ export class OdysseyMode extends BaseGameMode {
         session.gameState.victoryLapActive = false;
         this._hideGoalCompleteOverlay();
         this._removeVictoryLapInputs();
+        // Claim the win before a lap-end listener can leave the mode.
+        this.completeLevel({});
         eventBus.emit(EVENTS.ODYSSEY_VICTORY_LAP_END, {
             levelId: session.levelId,
             metrics: session.hybridEngine.getMetrics(),
         });
-        this.completeLevel({});
     }
 
     /**
@@ -2911,7 +2919,8 @@ export class OdysseyMode extends BaseGameMode {
 
         if (showLoadingOverlay) {
             this._perfMark(overlayWaitMark);
-            const elapsed = Date.now() - (this._overlayShownAt || 0);
+            const elapsed = this._overlayShownAt == null
+                ? minOverlayDisplayMs : Math.max(0, performance.now() - this._overlayShownAt);
             const remaining = Math.max(0, minOverlayDisplayMs - elapsed);
 
             if (remaining > 0) {
@@ -2925,8 +2934,9 @@ export class OdysseyMode extends BaseGameMode {
             if (!isCurrent()) return false;
             this._perfMeasure('odyssey:mode:overlay-dismiss', overlayDismissMark);
             // Startup trace: the user-perceived "board visible" moment (overlay fully gone).
-            if (this._overlayShownAt) {
-                console.log(`[OdysseyStartup] board visible ${Date.now() - this._overlayShownAt}ms after overlay show`);
+            if (this._overlayShownAt != null) {
+                const visibleMs = Math.round(performance.now() - this._overlayShownAt);
+                console.log(`[OdysseyStartup] board visible ${visibleMs}ms after overlay show`);
             }
         }
         this._perfMeasure('odyssey:mode:board-visible', boardViewMark);

@@ -174,6 +174,44 @@ interface LockedPieceSnapshot {
   blindTicks?: number;
 }
 
+/** First-wave board, plus the inputs and report accepted before the last snapshot. */
+interface InterruptedClear {
+  grid: Array<Array<BoardCell | null>>;
+  blind: BlindSnapshot | null;
+  score: number;
+  level: number;
+  lines: number;
+  linesUntilNextLevel: number;
+  dropInterval: number;
+  firstLines: number;
+  b2bActive: boolean;
+  twist: boolean;
+  footprint: number[];
+  sourcePiece: string;
+  sequence: number;
+  reported: boolean;
+  hardDrop: boolean;
+  actions: { type: string; dir: string | number }[];
+}
+
+interface SettledClear {
+  placement: number;
+  depth: number;
+  complexity: number;
+  sendForPerfectClear: boolean;
+  holeMasks: number[];
+}
+
+/** Host-only state needed if this client wins the next election. */
+interface SeatContinuation {
+  reported?: number;
+  pending?: SettledClear[];
+  lockSeq: number;
+  clearSeq: number;
+  holder: string | null;
+  weights: [string, number][];
+}
+
 /**
  * The per-player snapshot. Must stay in sync across:
  *  - ffa-p2p-game-state.js  buildStateSnapshot()  (producer)
@@ -181,6 +219,13 @@ interface LockedPieceSnapshot {
  *  - ffa-p2p-game-state.js  _applySnapshotState()  (consumer)
  */
 interface PackedPlayerSnapshotV7 {
+  /** Body v9. The host can hand a display board to the elected successor. */
+  pieceCursor?: number;
+  linesUntilNextLevel?: number;
+  seat?: SeatContinuation;
+  interruptedClear?: InterruptedClear;
+  piecesPlaced?: number;
+  crowdStamps?: number;
   steamId: string;
   name: string;
   color: string;
@@ -205,7 +250,7 @@ interface PackedPlayerSnapshotV7 {
 interface PlayerSnapshot extends PackedPlayerSnapshotV7 {
   /** Wrapper-carried acknowledgement; undefined on resync/JSON that omits it. */
   lastInputSeq: number | undefined;
-  /** Authoritative/apply fields absent from both packed v7 and its current wrapper. */
+  /** Available with a seat continuation or a recovery download. */
   lastAttackerId: string | null | undefined;
   lockSeq: number | undefined;
 }
@@ -235,6 +280,7 @@ interface SnapshotWinner {
 
 /** Hydrated snapshot accepted by the live consumer. */
 interface StateSnapshot {
+  attackSeq?: number;
   players: PlayerSnapshot[];
   gamePhase: GamePhase;
   winner: SnapshotWinner | null;
@@ -248,7 +294,7 @@ interface StateSnapshot {
   roundGeneration: number | undefined;
   /** Host-migration epoch fence (migrationEpoch flag): stale-host packets are rejected. */
   migrationEpoch: number | undefined;
-  /** Authoritative/apply field; absent from both packed v7 and its current wrapper. */
+  /** Enabled turns travel with the v13 board snapshot. */
   hotPotatoState: HotPotatoStateSnapshot | null | undefined;
 }
 
@@ -265,6 +311,8 @@ interface AuthoritativeStateSnapshot extends StateSnapshot {
 
 /** Exact v7 packed-body shape before JSON-wrapper metadata is hydrated. */
 interface BinaryStateSnapshotV7 {
+  hotPotatoState?: HotPotatoStateSnapshot | null;
+  attackSeq?: number;
   players: PackedPlayerSnapshotV7[];
   gamePhase: GamePhase;
   winner: SnapshotWinner | null;
@@ -325,8 +373,10 @@ interface LobbyPlayerStateSnapshot {
 }
 
 interface LobbyRosterSnapshot {
+  roundGeneration: number;
   players: LobbyPlayerStateSnapshot[];
   spectatorCount: number;
+  spectatorIds?: string[];
 }
 
 // ---------------------------------------------------------------------------

@@ -44,6 +44,7 @@ function fakeGainNode() {
         cancelScheduledValues: vi.fn(),
         setValueAtTime: vi.fn((value) => { param.value = value; }),
         linearRampToValueAtTime: vi.fn((value) => { param.value = value; }),
+        exponentialRampToValueAtTime: vi.fn(),
         setTargetAtTime: vi.fn((value) => { param.value = value; }),
     };
     return graphNode({ gain: param });
@@ -98,6 +99,68 @@ afterEach(() => {
 });
 
 describe('music after an audio device change', () => {
+    it.each([0, 0.2, 0.5, 0.8, 1])('applies the level %s once when the analyser attaches', (volume) => {
+        const manager = createManager();
+        manager.audioElement = new MusicElement();
+        manager.setMusicVolume(volume);
+        manager.musicGainNode.gain.value = volume;
+        manager.ensureAudioAnalysisReady({ force: true });
+        expect(manager.musicGainWired).toBe(true);
+        expect(manager.audioElement.volume).toBe(1);
+        expect(manager.musicGainNode.gain.value).toBeCloseTo(volume);
+        expect(manager.audioElement.volume * manager.musicGainNode.gain.value).toBeCloseTo(volume);
+    });
+
+    it('transfers the current fade level and preserves a paused volume edit across reconnects', async () => {
+        const manager = createManager();
+        manager.setTrack(DEFAULT_MUSIC_TRACK);
+        await manager.trackSwitchPromise;
+        manager.setMusicVolume(0.7);
+        manager.setAudioElementVolume(0.35);
+        manager.handleAudioDeviceChange();
+        expect(manager._getCurrentMusicVolume()).toBeCloseTo(0.35);
+        expect(manager.audioElement.volume).toBe(1);
+        manager.pauseAudioElement(false);
+        manager.handleAudioDeviceChange();
+        manager.setMusicVolume(0.25);
+        expect(await manager.resumeBackgroundMusic()).toBe(true);
+        expect(manager.audioElement.volume).toBe(1);
+        expect(manager.musicGainNode.gain.value).toBeCloseTo(0.25);
+        expect(reachesSpeakers(manager.audioAnalyzer.mediaSourceNode, manager.audioContext.destination)).toBe(true);
+    });
+
+    it('finishes a ramp while the device is detached and resumes at the target', async () => {
+        const manager = createManager();
+        manager.setTrack(DEFAULT_MUSIC_TRACK);
+        await manager.trackSwitchPromise;
+        vi.useFakeTimers();
+        try {
+            const fade = manager.fadeMusicVolume(0.3, 200);
+            manager.audioElement.pause();
+            manager.handleAudioDeviceChange();
+            await vi.advanceTimersByTimeAsync(250);
+            await fade;
+            expect(manager.audioElement.volume).toBeCloseTo(0.3);
+            expect(await manager.resumeBackgroundMusic()).toBe(true);
+            expect(manager.audioElement.volume).toBe(1);
+            expect(manager.musicGainNode.gain.value).toBeCloseTo(0.3);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('retains a direct speaker path if the gain connection fails', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const manager = createManager();
+        manager.audioElement = new MusicElement();
+        manager.setMusicVolume(0.4);
+        manager.musicGainNode.connect = () => { throw new Error('device busy'); };
+        manager.ensureAudioAnalysisReady({ force: true });
+        expect(manager.musicGainWired).toBe(false);
+        expect(manager.audioElement.volume).toBe(0.4);
+        expect(reachesSpeakers(manager.audioAnalyzer.mediaSourceNode, manager.audioContext.destination)).toBe(true);
+    });
+
     it('reaches the speakers again when paused music resumes', async () => {
         const manager = createManager();
         manager.setTrack(DEFAULT_MUSIC_TRACK);
@@ -121,5 +184,29 @@ describe('music after an audio device change', () => {
         const source = manager.audioAnalyzer.mediaSourceNode;
         manager.handleAudioDeviceChange();
         expect(reachesSpeakers(source, manager.audioContext.destination)).toBe(true);
+    });
+
+    it.each(['gain', 'filter'])('keeps music audible when the Infinity %s link fails', async (failure) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const manager = createManager();
+        manager.setTrack(DEFAULT_MUSIC_TRACK);
+        await manager.trackSwitchPromise;
+        const source = manager.audioAnalyzer.mediaSourceNode;
+        const { destination } = manager.audioContext;
+        const filter = graphNode({ frequency: fakeGainNode().gain, Q: {} });
+        const broken = failure === 'filter' ? filter : manager.musicGainNode;
+        const { connect } = broken;
+        manager.audioContext.createBiquadFilter = () => filter;
+        broken.connect = () => { throw new Error('device busy'); };
+        expect(manager.setMusicMuffle(1)).toBe(false);
+        expect(reachesSpeakers(source, destination)).toBe(true);
+        expect(manager.musicMuffleNode).toBeNull();
+        broken.connect = connect;
+        expect(manager.setMusicMuffle(1)).toBe(true);
+        expect(manager.musicGainNode.outputs).toEqual(new Set([filter]));
+        expect(manager.setMusicMuffle(0)).toBe(true);
+        manager.pauseAudioElement(false);
+        expect(await manager.resumeBackgroundMusic()).toBe(true);
+        expect(reachesSpeakers(source, destination)).toBe(true);
     });
 });

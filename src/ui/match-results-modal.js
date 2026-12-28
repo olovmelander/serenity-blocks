@@ -10,10 +10,11 @@
 import steamService from '../core/steam/steam-service.js';
 import { onMultiplayerEvent, MULTIPLAYER_EVENTS } from '../events/multiplayer-events.js';
 import { MessageTypes } from '../core/network/message-types.js';
+import { rememberChatMessage } from '../core/multiplayer/chat-history.js';
 import { escapeAttribute, sanitizeCssColor } from '../utils/dom-safety.js';
 import { csIcon } from './components/cosmic-icons.js';
 import {
-    closeLayer, describeGoal, mpIcon, openLayer,
+    closeLayer, describeGoal, getTopLayerElement, mpIcon, openLayer,
 } from './components/mp-sheet.js';
 import { primaryMetric } from './scoreboard-metrics.js';
 import {
@@ -54,6 +55,7 @@ export class MatchResultsModal {
         this.isHost = false;
         this.localPlayerId = null;
         this.isVisible = false;
+        this._hideTimer = null;
         this.chatUnsub = null;
         this.chatHandler = null;
         this._autoReturnInterval = null; // cosmetic "returning to lobby in N s" ticker
@@ -79,22 +81,22 @@ export class MatchResultsModal {
         this.container.innerHTML = `
       <!-- LEFT PANEL: Winner & Actions -->
       <div class="opponents-panel results-left-panel mr-panel">
-          <div class="results-header">
-             <p class="sb-eyebrow">Match complete</p>
-             <h2 class="results-title" id="match-results-title">Results</h2>
-             <p class="results-subtitle" id="match-results-subtitle"></p>
-          </div>
+          <div class="results-recap">
+            <div class="results-header">
+               <p class="sb-eyebrow">Match complete</p>
+               <h2 class="results-title" id="match-results-title">Results</h2>
+               <p class="results-subtitle" id="match-results-subtitle"></p>
+            </div>
 
-          <div class="match-results-winner">
-             <div class="winner-label">${mpIcon('crown', 14)}<span>Winner</span></div>
-             <div class="winner-avatar-container" id="winner-avatar-container">
-               <div class="winner-avatar-placeholder" aria-hidden="true">?</div>
-             </div>
-             <div class="winner-name" id="match-results-winner-name">–</div>
-             <div class="winner-meta" id="match-results-winner-meta"></div>
+            <div class="match-results-winner">
+               <div class="winner-label">${mpIcon('crown', 14)}<span>Winner</span></div>
+               <div class="winner-avatar-container" id="winner-avatar-container">
+                 <div class="winner-avatar-placeholder" aria-hidden="true">?</div>
+               </div>
+               <div class="winner-name" id="match-results-winner-name">–</div>
+               <div class="winner-meta" id="match-results-winner-meta"></div>
+            </div>
           </div>
-
-          <div class="results-spacer"></div>
 
           <div class="match-results-actions">
              <p class="host-hint" id="match-results-host-hint" aria-live="polite"></p>
@@ -170,7 +172,7 @@ export class MatchResultsModal {
 
         const sendChat = () => {
             const text = chatInput.value.trim();
-            if (!text || !isChatOn()) return;
+            if (!this.isVisible || !text || !isChatOn()) return;
 
             const localPlayer = this.gameState?.getLocalPlayer?.()
         || this.gameState?.players?.get(this.gameState?.localPlayerId);
@@ -199,9 +201,7 @@ export class MatchResultsModal {
             }
 
             // Add to local history/UI immediately for responsiveness (even if network missing)
-            if (this.gameState?.chatHistory) {
-                this.gameState.chatHistory.push(payload);
-            }
+            rememberChatMessage(this.gameState?.chatHistory, payload);
             this.addChatMessage({ ...payload, playerName: 'You', steamId: this.gameState?.localPlayerId });
             chatInput.value = '';
         };
@@ -256,8 +256,14 @@ export class MatchResultsModal {
     show(results, options = {}) {
         if (!results) return;
 
+        clearTimeout(this._hideTimer);
+        this._hideTimer = null;
         this.isHost = options.isHost === true;
         this.localPlayerId = options.localPlayerId || null;
+        if (this.gameState !== options.gameState) {
+            const input = this.container.querySelector('#results-chat-input');
+            if (input) input.value = '';
+        }
         this.gameState = options.gameState;
 
         this.updateContent(results);
@@ -291,18 +297,26 @@ export class MatchResultsModal {
 
         this.container.classList.remove('hidden');
         this.container.classList.add('visible');
+        // A reused table can still be scrolled to the last player or a
+        // secondary stat. Start each round at first place, preserving chat.
+        for (const selector of ['.results-recap', '.match-results-stats', '.match-results-kill-list']) {
+            this.container.querySelector(selector)?.scrollTo?.(0, 0);
+        }
         this.isVisible = true;
         openLayer(this.container, () => this.onReturnToLobby(), { fieldsFirst: true });
 
-        // Focus the one primary action (Rematch for the host, Back to lobby otherwise).
-        const primary = this.isHost ? this.playAgainBtn : this.returnLobbyBtn;
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(() => {
-                if (this.isVisible && primary && !this.container.contains(document.activeElement)) {
-                    primary.focus({ preventScroll: true });
-                }
-            });
-        }
+        // Use the current role if a rematch reopened results before the first paint.
+        queueMicrotask(() => {
+            if (!this.isVisible || getTopLayerElement() !== this.container) return;
+            if (document.getElementById?.('settings-modal')?.classList.contains('visible')) return;
+            const active = document.activeElement;
+            const previousAction = active === this.playAgainBtn || active === this.returnLobbyBtn;
+            if (this.container.contains(active) && !previousAction) return;
+            const primary = this.isHost ? this.playAgainBtn : this.returnLobbyBtn;
+            this.container.scrollTo?.(0, 0);
+            primary?.focus({ preventScroll: true });
+            primary?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+        });
     }
 
     /**
@@ -315,7 +329,9 @@ export class MatchResultsModal {
         this.isVisible = false;
         closeLayer(this.container);
 
-        setTimeout(() => {
+        clearTimeout(this._hideTimer);
+        this._hideTimer = setTimeout(() => {
+            this._hideTimer = null;
             if (!this.isVisible) {
                 this.container?.classList.add('hidden');
             }
@@ -455,9 +471,9 @@ export class MatchResultsModal {
         this._stopAutoReturnCountdown();
         if (!this.hostHint || !autoReturnMs || autoReturnMs <= 0) return;
         const baseHint = this._baseHint || '';
-        const endsAt = Date.now() + autoReturnMs;
+        const endsAt = performance.now() + autoReturnMs;
         const render = () => {
-            const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+            const remaining = Math.max(0, Math.ceil((endsAt - performance.now()) / 1000));
             const suffix = `Back to the lobby in ${remaining} s`;
             this.hostHint.textContent = baseHint ? `${baseHint} ${suffix}.` : `${suffix}.`;
             if (remaining <= 0) this._stopAutoReturnCountdown();
@@ -488,19 +504,20 @@ export class MatchResultsModal {
 
         if (!steamId) return;
 
+        // A new round replaces the initial even for the same winner. Keep the
+        // current one visible if a late response or broken image arrives.
+        const initial = container.firstElementChild;
+        const current = () => this.isVisible && container.firstElementChild === initial;
         try {
             const avatarUrl = await steamService.getAvatar(steamId, 'large');
-            if (avatarUrl) {
+            if (avatarUrl && current()) {
                 const img = document.createElement('img');
                 img.className = 'winner-avatar-image';
-                img.src = avatarUrl;
                 img.alt = '';
-                img.onerror = () => {
-                    // Keep placeholder on error
-                    img.remove();
+                img.onload = () => {
+                    if (current()) initial.replaceWith(img);
                 };
-                container.innerHTML = '';
-                container.appendChild(img);
+                img.src = avatarUrl;
             }
         } catch (err) {
             console.warn('[MatchResultsModal] Failed to load winner avatar:', err.message);
@@ -551,6 +568,9 @@ export class MatchResultsModal {
  * Destroy modal
  */
     destroy() {
+        this.isVisible = false;
+        clearTimeout(this._hideTimer);
+        this._hideTimer = null;
         if (this.chatUnsub) {
             this.chatUnsub();
             this.chatUnsub = null;

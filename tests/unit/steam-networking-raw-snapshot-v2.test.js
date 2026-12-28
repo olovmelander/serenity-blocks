@@ -74,7 +74,7 @@ function makeSnapshot({
     };
 }
 
-function makeHost(hostId = HOST_ID) {
+function makeHost(hostId = HOST_ID, protocolVersion = PROTOCOL_V2) {
     const network = new SteamNetworking();
     network.mockMode = true;
     network.steamId = hostId;
@@ -84,7 +84,7 @@ function makeHost(hostId = HOST_ID) {
     network.matchNonce = MATCH_NONCE;
     network.broadcastChannel = { postMessage: vi.fn() };
     network.connectedPeers.set(PEER_ID, { steamId: PEER_ID });
-    expect(network.lockProtocolSession(PROTOCOL_V2)).toBe(true);
+    expect(network.lockProtocolSession(protocolVersion)).toBe(true);
     network.seedNegotiatedProtocolPeers([PEER_ID]);
     return network;
 }
@@ -148,7 +148,66 @@ describe('SteamNetworking protocol-v2 raw snapshot lane', () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         vi.restoreAllMocks();
+    });
+
+    it.each([PROTOCOL_V1, PROTOCOL_V2])('keeps keyframes on cadence across clock jumps on %s', (version) => {
+        vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+        const host = makeHost(HOST_ID, version);
+        const send = (tick) => host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, makeSnapshot({ tick }));
+        send(10);
+        vi.mocked(Date.now).mockReturnValue(3601000);
+        vi.advanceTimersByTime(249);
+        send(11);
+        expect(host.lastKeyframeSnapshot.tick).toBe(10);
+        vi.mocked(Date.now).mockReturnValue(900);
+        vi.advanceTimersByTime(1);
+        send(12);
+        expect(host.lastKeyframeSnapshot.tick).toBe(12);
+        expect(host.packetStats.keyframesSent).toBe(2);
+        expect(host.packetStats.deltasSent).toBe(1);
+    });
+
+    it.each([PROTOCOL_V1, PROTOCOL_V2])('drops a queued delta superseded by a keyframe on %s', (version) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const host = makeHost(HOST_ID, version);
+        const clock = vi.spyOn(performance, 'now');
+        const send = (tick, time) => {
+            vi.mocked(Date.now).mockReturnValue(time);
+            clock.mockReturnValue(time);
+            host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, makeSnapshot({ tick }));
+        };
+        send(10, 1000);
+        send(11, 1223);
+        send(12, 1238); // Throttled until 1256, based on the keyframe at tick 10.
+        expect(host.broadcastChannel.postMessage).toHaveBeenCalledTimes(2);
+        expect(vi.getTimerCount()).toBe(1);
+        send(13, 1250); // Full snapshots bypass the queue.
+        expect(host.lastKeyframeSnapshot.tick).toBe(13);
+        vi.advanceTimersByTime(60);
+        expect(host.broadcastChannel.postMessage).toHaveBeenCalledTimes(3);
+        expect(vi.getTimerCount()).toBe(0);
+        send(14, 1290);
+        expect(host.broadcastChannel.postMessage).toHaveBeenCalledTimes(4);
+    });
+
+    it('retires a queued delta only for the peer starting an authoritative download', () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const host = makeHost();
+        host.connectedPeers.set('WATCH', { steamId: 'WATCH' });
+        host.seedNegotiatedProtocolPeers(['WATCH']);
+        broadcastKeyframeAndDelta(host);
+        host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, makeSnapshot({ tick: 12 }));
+        expect(vi.getTimerCount()).toBe(2);
+        host.broadcastChannel.postMessage.mockClear();
+        host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, makeSnapshot({ tick: 13 }), {
+            skipPeers: new Set([PEER_ID]),
+        });
+        vi.advanceTimersByTime(60);
+        expect(host.broadcastChannel.postMessage).toHaveBeenCalledTimes(1);
+        expect(host.broadcastChannel.postMessage.mock.calls[0][0].to).toBe('WATCH');
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it('emits a compact raw keyframe/delta without session constants or JSON payload', () => {

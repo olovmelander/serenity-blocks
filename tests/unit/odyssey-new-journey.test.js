@@ -1,7 +1,13 @@
 import {
-    describe, expect, it, vi,
+    afterEach, describe, expect, it, vi,
 } from 'vitest';
+import { OdysseyStateManager } from '../../src/core/odyssey/OdysseyStateManager.js';
 import { startOdysseyNewJourney, wireOdysseyNewJourney } from '../../src/ui/odyssey/odyssey-new-journey.js';
+
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+});
 
 function createControls() {
     const button = () => {
@@ -62,17 +68,37 @@ describe('Odyssey new journey', () => {
         expect(open.hidden).toBe(false);
     });
 
+    it('keeps the confirmation visible and explains when a new save fails', async () => {
+        const { nodes, root } = createControls();
+        const copy = { textContent: 'This erases your orbs.' };
+        nodes['.odyssey-new-journey__copy'] = copy;
+        const controls = wireOdysseyNewJourney(root, () => false);
+        controls.setOpen(true);
+        const confirm = nodes['#odyssey-new-journey-confirm-btn'];
+        confirm.click();
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        expect(confirm.disabled).toBe(false);
+        expect(nodes['#odyssey-new-journey-confirm'].hidden).toBe(false);
+        expect(copy.textContent).toContain('kept');
+        controls.setOpen(false);
+        expect(copy.textContent).toBe('This erases your orbs.');
+    });
+
     it('returns null without the markup and never throws', () => {
         expect(wireOdysseyNewJourney({ querySelector: () => null }, vi.fn())).toBeNull();
         expect(wireOdysseyNewJourney(null, vi.fn())).toBeNull();
     });
 
     it('resets the save, refreshes the map and header, and welcomes the journey again', async () => {
+        vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+        const odysseyState = new OdysseyStateManager();
+        vi.spyOn(odysseyState, 'reset');
+        vi.spyOn(odysseyState, 'save');
         const mode = {
             isInBoardView: true,
             isEnteringLevel: false,
             selectedLevelId: 41,
-            odysseyState: { reset: vi.fn(), save: vi.fn() },
+            odysseyState,
             boardController: { updateProgress: vi.fn() },
             _buildOdysseyProgressData: vi.fn(() => ({ furthestLevel: 1, levelProgress: {} })),
             _updateHeaderProgress: vi.fn(),
@@ -84,6 +110,7 @@ describe('Odyssey new journey', () => {
         expect(await startOdysseyNewJourney(mode)).toBe(true);
         expect(mode.odysseyState.reset).toHaveBeenCalledOnce();
         expect(mode.odysseyState.save).toHaveBeenCalledOnce();
+        expect(localStorage.setItem).toHaveBeenCalledOnce();
         expect(mode.boardController.updateProgress).toHaveBeenCalledWith({ furthestLevel: 1, levelProgress: {} });
         expect(mode._updateHeaderProgress).toHaveBeenCalledOnce();
         expect(mode._updateLevelSelectUI).toHaveBeenCalledWith(1);

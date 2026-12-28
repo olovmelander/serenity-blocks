@@ -23,12 +23,17 @@ function defaultStorage() {
     }
 }
 
-/** @returns {{v: 1, seconds: number, worlds: Object<string, number>}} */
-export function readBreathPractice(storage = defaultStorage()) {
+const emptyPractice = () => ({ v: 1, seconds: 0, worlds: {} });
+
+function loadBreathPractice(storage) {
     try {
-        const raw = JSON.parse(storage?.getItem(BREATH_PRACTICE_KEY) || 'null');
+        const text = storage.getItem(BREATH_PRACTICE_KEY);
+        if (text == null) return emptyPractice();
+        const raw = JSON.parse(text);
+        if (!raw?.worlds || typeof raw.worlds !== 'object' || Array.isArray(raw.worlds)
+            || (raw.v !== undefined && raw.v !== 1)) return null;
         const worlds = {};
-        Object.entries(raw?.worlds || {}).forEach(([saved, seconds]) => {
+        Object.entries(raw.worlds).forEach(([saved, seconds]) => {
             // A world renamed since the save adds its time to the new id.
             const id = resolveBreathWorldId(saved);
             if (typeof id === 'string' && Number.isFinite(seconds) && seconds > 0) {
@@ -38,19 +43,25 @@ export function readBreathPractice(storage = defaultStorage()) {
         const seconds = Object.values(worlds).reduce((sum, value) => sum + value, 0);
         return { v: 1, seconds, worlds };
     } catch {
-        return { v: 1, seconds: 0, worlds: {} };
+        return null;
     }
+}
+
+/** @returns {{v: 1, seconds: number, worlds: Object<string, number>}} */
+export function readBreathPractice(storage = defaultStorage()) {
+    return loadBreathPractice(storage) ?? emptyPractice();
 }
 
 /** Add a stretch of practice in one world. Returns whether it counted. */
 export function addBreathPractice(worldId, seconds, storage = defaultStorage()) {
     const counted = Math.min(MAX_STRETCH_SECONDS, Math.round(Number(seconds) || 0));
     if (!worldId || counted < MIN_STRETCH_SECONDS) return false;
-    const practice = readBreathPractice(storage);
+    const practice = loadBreathPractice(storage);
+    if (!practice) return false;
     practice.worlds[worldId] = (practice.worlds[worldId] || 0) + counted;
     practice.seconds += counted;
     try {
-        storage?.setItem(BREATH_PRACTICE_KEY, JSON.stringify(practice));
+        storage.setItem(BREATH_PRACTICE_KEY, JSON.stringify(practice));
         return true;
     } catch {
         return false;

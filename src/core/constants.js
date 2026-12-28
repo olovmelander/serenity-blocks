@@ -193,6 +193,14 @@ export const THEME_SFX_MAP = {
     'chromatic-impasto': 'ChromaticImpasto',
 };
 
+// Generic profiles plus the dedicated theme profiles in createSoundSets.
+const SOUND_SET_NAMES = new Set(['Zen', 'Retro', 'Pulse', 'Nebula', 'Cosmic', ...Object.values(THEME_SFX_MAP)]);
+
+/** @param {unknown} name */
+export function resolveSoundSet(name) {
+    return typeof name === 'string' && SOUND_SET_NAMES.has(name) ? name : 'Zen';
+}
+
 /**
  * Game modes
  */

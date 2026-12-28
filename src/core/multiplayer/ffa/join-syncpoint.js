@@ -181,36 +181,50 @@ export function adoptFfaJoinSyncpoint(game, data = {}) {
     return marker;
 }
 
+/** @param {Record<string, any>} game @param {string} steamId */
+export function outgoingResyncFor(game, steamId) {
+    if (!(game.resyncTransfers instanceof Map)) return null;
+    for (const transfer of game.resyncTransfers.values()) {
+        if (transfer.steamId === steamId) return transfer;
+    }
+    return null;
+}
+
 /**
  * Drain at most one queued peer after recomputing the live eligibility marker.
  * @param {Record<string, any>} game
  * @param {(steamId: string, marker: JoinSyncpointMarker, inputBarrier: Record<string, any>|null) => boolean|void} send
+ * @param {'lock'} [trigger] A legacy lock can briefly leave every board idle between broadcasts.
  */
-export function drainFfaPendingResyncs(game, send) {
+export function drainFfaPendingResyncs(game, send, trigger) {
     if (!game.isHost || !Array.isArray(game.pendingResyncs)
         || game.pendingResyncs.length === 0) return null;
+    const afterLock = trigger === 'lock';
+    if (afterLock && (game._disposed || game._fixedTickEnabled || !game.unifiedLoop?.isRunning
+        || game.gamePhase !== 'playing')) return null;
     const marker = refreshFfaJoinSyncpoint(game);
     if (!marker.safe) return null;
-    let selectedIndex = -1;
-    let inputBarrier = null;
-    for (let index = 0; index < game.pendingResyncs.length; index += 1) {
-        const candidateId = game.pendingResyncs[index];
+    // Checking a fence can expire several requests and replace the queue.
+    // Preserve the original order, but use only IDs that are still pending.
+    for (const steamId of game.pendingResyncs.slice()) {
+        if (!steamId || !game.pendingResyncs.includes(steamId)) continue;
+        // At most one transfer per peer. A later request for the same
+        // seat must wait, but other players can start their own windows.
+        if (outgoingResyncFor(game, steamId)) continue;
         const hasInputBarrier = game.hostResyncInputBarriers instanceof Map
-            && game.hostResyncInputBarriers.has(candidateId);
-        const candidateBarrier = hasInputBarrier
-            ? game._getSatisfiedResyncInputRequirement?.(candidateId) ?? null
+            && game.hostResyncInputBarriers.has(steamId);
+        // Only a player waiting with frozen controls needs this extra opportunity.
+        if (afterLock && !hasInputBarrier) continue;
+        const inputBarrier = hasInputBarrier
+            ? game._getSatisfiedResyncInputRequirement?.(steamId) ?? null
             : null;
-        if (hasInputBarrier && !candidateBarrier) continue;
-        selectedIndex = index;
-        inputBarrier = candidateBarrier;
-        break;
+        if (hasInputBarrier && !inputBarrier) continue;
+        if (send(steamId, marker, inputBarrier) === false) return null;
+        const index = game.pendingResyncs.indexOf(steamId);
+        if (index >= 0) game.pendingResyncs.splice(index, 1);
+        return { steamId, marker, inputBarrier };
     }
-    if (selectedIndex < 0) return null;
-    const steamId = game.pendingResyncs[selectedIndex];
-    if (!steamId) return null;
-    if (send(steamId, marker, inputBarrier) === false) return null;
-    game.pendingResyncs.splice(selectedIndex, 1);
-    return { steamId, marker, inputBarrier };
+    return null;
 }
 
 /**

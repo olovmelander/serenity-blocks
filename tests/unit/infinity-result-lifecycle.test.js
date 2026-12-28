@@ -238,6 +238,22 @@ describe('Infinity captured-session lifecycle and result compatibility', () => {
         });
     });
 
+    it.each([false, true])('retires the hidden board after stop unless reused (%s)', async (reused) => {
+        const { mode } = createMode();
+        const { gameState } = await startSession(mode);
+        const scene = { gameState, setWellStyle: vi.fn(), scene: { stop: vi.fn() } };
+        mode.boardScene = scene;
+        mode.deps.phaserGame = { scene: { getScene: () => scene } };
+        await mode.onStop();
+        // The results still own the well until we actually leave Infinity.
+        expect(scene.scene.stop).not.toHaveBeenCalled();
+        if (reused) scene.gameState = {};
+        await mode.onDeactivate();
+        expect(scene.scene.stop).toHaveBeenCalledTimes(reused ? 0 : 1);
+        if (!reused) expect(scene.setWellStyle).toHaveBeenCalledWith(false);
+        else expect(scene.setWellStyle).not.toHaveBeenCalled();
+    });
+
     it('drains captured physics before deactivation clears the state', async () => {
         const { mode } = createMode();
         const session = await startSession(mode);

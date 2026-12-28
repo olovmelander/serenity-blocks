@@ -1,3 +1,4 @@
+import { replaceActivePiece } from '../active-piece.js';
 import { BaseGameMode } from './BaseGameMode.js';
 import { BoardJuice } from '../../rendering/phaser/board-juice.js';
 import { MultiPlayerState, PLAYER_COLORS, TEAM_COLORS } from '../multi-player-state.js';
@@ -10,7 +11,7 @@ import { createLocalBotActions } from './local-bot-actions.js';
 import { createEmptyMatchMetrics, accumulateMatchMetrics } from '../match-metrics.js';
 import { isBotSlot, LocalBotManager, localBotRoundSeed } from '../ai/local-bot-manager.js';
 
-import { expandGridIfNeeded, calculateBuildHeight } from '../infinity-grid.js';
+import { expandGridIfNeeded } from '../infinity-grid.js';
 import { synchronizeInfinitySimulationCamera } from '../infinity-spawn-policy.js';
 import { bindLegacySessionRng, generateSessionSeed } from '../session-rng.js';
 import { drawNextPieces } from '../../rendering/draw.js';
@@ -32,6 +33,7 @@ import {
     clearLocalMultiplayerFixedInput,
     configureLocalMultiplayerSimulationClock,
     drainLocalMultiplayerRound,
+    holdLocalMultiplayerResult,
     ownsLocalMultiplayerRound,
     retireLocalMultiplayerRound,
     startLocalMultiplayerModeLoop,
@@ -43,6 +45,7 @@ import {
 } from './local-ffa-respawn.js';
 
 const MATCH_START_LOADING_MIN_VISIBLE_MS = 2000;
+const STANDINGS_HZ = 6;
 /** How long a knock-out and a round won hold the boards before the round ends. */
 export const ROUND_OUTCOME_MS = 1500;
 export { BOT_RESPAWN_MS, RESPAWN_KEY_HOLD_MS } from './local-ffa-respawn.js';
@@ -152,12 +155,12 @@ export class LocalMultiplayerMode extends BaseGameMode {
     }
 
     /**
-     * Called when configuration modal is submitted
+     * A new setup builds the boards. Play Again reuses them with the same error recovery.
      */
-    async handleConfigurationComplete(config) {
+    async handleConfigurationComplete(config, { reuseBoards = false } = {}) {
         console.log('[LocalMultiplayer] Configuration received:', config);
 
-        const configurationGeneration = ++this._startGeneration;
+        let configurationGeneration = ++this._startGeneration;
         const ownsConfiguration = () => (
             configurationGeneration === this._startGeneration
             && this.isActive
@@ -167,45 +170,54 @@ export class LocalMultiplayerMode extends BaseGameMode {
 
         this.matchConfig = config;
         this.configuredForStart = true;
-        // Steam Rich Presence: "Local Versus · 3 players" for friends.
-        if (config?.numPlayers && typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('game:localPlayers', { detail: { playerCount: config.numPlayers } }));
-        }
-
-        this.matchStartLoadingOverlay = showCinematicLoadingOverlay(
-            this._getMatchStartLoadingTitle(config),
-            { themeManager: this.deps.themeManager },
-        );
 
         try {
-            // Commit the cover and async theme loading before preparing boards.
-            await waitForCinematicLoadingOverlayPresented();
-            if (!ownsConfiguration()) return;
+            if (!reuseBoards) {
+                // Steam Rich Presence: "Local Versus · 3 players" for friends.
+                if (config?.numPlayers && typeof window !== 'undefined') {
+                    const detail = { playerCount: config.numPlayers };
+                    window.dispatchEvent(new CustomEvent('game:localPlayers', { detail }));
+                }
 
-            // Now setup the UI for the configured number of players.
-            await this._setupMultiplayerUI();
-            if (!ownsConfiguration()) return;
-            setCinematicLoadingProgress('activated');
+                this.matchStartLoadingOverlay = showCinematicLoadingOverlay(
+                    this._getMatchStartLoadingTitle(config),
+                    { themeManager: this.deps.themeManager },
+                );
 
-            console.log('[LocalMultiplayer] UI setup complete, starting match...');
+                // Commit the cover and async theme loading before preparing boards.
+                await waitForCinematicLoadingOverlayPresented();
+                if (!ownsConfiguration()) return;
 
-            // Automatically start the match after configuration.
+                // Now setup the UI for the configured number of players.
+                await this._setupMultiplayerUI();
+                if (!ownsConfiguration()) return;
+                setCinematicLoadingProgress('activated');
+            }
+
+            // Starting and stopping each advance the generation before their first await.
+            // A late failure must never roll back a replacement, even with the same config.
             startInvoked = true;
-            await this.onStart();
+            const starting = this.onStart();
+            configurationGeneration = this._startGeneration;
+            await starting;
         } catch (error) {
-            if (!startInvoked && !ownsConfiguration()) return;
+            if (!ownsConfiguration()) return;
             console.error('[LocalMultiplayer] Failed to start configured match:', error);
             if (startInvoked) {
                 try {
-                    await this.onStop();
+                    const stopping = this.onStop();
+                    configurationGeneration = this._startGeneration;
+                    await stopping;
                 } catch (stopError) {
                     console.error('[LocalMultiplayer] Failed to roll back partial start:', stopError);
                 }
+                if (!ownsConfiguration()) return;
                 this._removeInputWrappers();
-                this.configuredForStart = false;
             }
-            if (this.matchConfig === config) this._destroySeparatePhaserGames();
+            this.configuredForStart = false;
+            this._destroySeparatePhaserGames();
             await this._dismissMatchStartLoadingOverlay({ fadeOutMs: 300, minVisibleMs: 0 });
+            if (!ownsConfiguration()) return;
             // Back to the setup sheet, which says what went wrong (no blocking alert).
             this.configModal?.show();
             this.configModal?.showError(`The match could not start. ${error.message}`);
@@ -318,8 +330,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
     } = {}) {
         if (!this.matchStartLoadingOverlay) return;
 
-        await dismissCinematicLoadingOverlay({ fadeOutMs, minVisibleMs });
         this.matchStartLoadingOverlay = null;
+        await dismissCinematicLoadingOverlay({ fadeOutMs, minVisibleMs });
     }
 
     async _waitForMatchStartLoadingOverlayMinVisible(
@@ -327,7 +339,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
     ) {
         if (!this.matchStartLoadingOverlay) return;
 
-        const elapsedMs = Date.now() - Number(this.matchStartLoadingOverlay.shownAt || Date.now());
+        const now = performance.now();
+        const elapsedMs = Math.max(0, now - (this.matchStartLoadingOverlay.shownAt ?? now));
         const remainingVisibleMs = Math.max(0, minVisibleMs - elapsedMs);
         if (remainingVisibleMs > 0) await new Promise((resolve) => { setTimeout(resolve, remainingVisibleMs); });
     }
@@ -379,6 +392,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
         this._startGeneration += 1;
         const startGeneration = this._startGeneration;
         const ownsStart = () => startGeneration === this._startGeneration && this.isActive && this.isRunning;
+        // A pause while loading must still stop the clocks after the countdown.
+        this._pausedAt = null;
         await super.onStart();
         if (!ownsStart()) return;
 
@@ -409,6 +424,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
         );
 
         this.deps.modalManager.hideAll();
+        this.versusHud?.clearVictory?.();
         forgetDownPlayers(this);
         this._clearDeathAnimations();
 
@@ -428,7 +444,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
         this.teamRoundWins = {};
         this.lastMatchResultClock = null;
         this._matchEnding = false;
-        this._pausedAt = null;
+        this._pendingTopOuts = null;
+        this._outcomeRound = null;
         // The last match's final round must not time this one's first (results, BPM/PPM).
         this.roundStartTime = null;
 
@@ -464,6 +481,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
             throw new Error('Board scenes not initialized. Call onActivate first.');
         }
 
+        // Play Again reuses scenes that may still be paused from the last result.
+        this._setBoardPresentationPaused(this.isPaused === true);
         this._versusCameras().reset();
         this._syncBoardScenes();
         this._destroyMinimaps();
@@ -471,7 +490,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
         // Initialize minimaps for Infinity Mode
         if (this.matchConfig?.isInfinityLMS) {
             console.log('[LocalMultiplayer] Initializing Infinity Minimaps...');
-            const numPlayers = this.matchConfig?.numPlayers || 2;
 
             for (let i = 0; i < numPlayers; i++) {
                 const playerNum = i + 1;
@@ -508,7 +526,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
             }
         }
 
-        this._updateMultiplayerStats(0);
+        this._updateMultiplayerStats();
 
         await this.deps.themeManager?.whenLoadingSurfacePipelinesSettled?.(5000);
         if (!ownsStart()) return;
@@ -574,9 +592,15 @@ export class LocalMultiplayerMode extends BaseGameMode {
         return this.multiplayerState || null;
     }
 
-    /** The wall clock the match is timed by, read in one place. @private */
+    /** Real elapsed time, independent of OS clock corrections and simulation rate. @private */
     _wallNow() {
-        return Date.now();
+        return performance.now();
+    }
+
+    /** The HUD and the deadline both stop before onResume shifts the clock. */
+    _matchElapsedMs() {
+        const now = this._pausedAt ?? this._wallNow();
+        return Math.max(0, now - (this.matchStartTime ?? now));
     }
 
     onPause() {
@@ -590,16 +614,18 @@ export class LocalMultiplayerMode extends BaseGameMode {
         super.onResume();
         if (this.isPaused) return;
         this._pausedAt = null;
-        // A match whose result is on its way stays held.
-        if (this._matchEnding && this.multiplayerState) this.multiplayerState.isPaused = true;
+        // Closing the menu must not reopen play during a result animation.
+        if (this.multiplayerState && (this._matchEnding
+            || ownsLocalMultiplayerRound(this, this._outcomeRound)
+            || ownsLocalMultiplayerRound(this, this._pendingTopOuts?.owner))) {
+            this.multiplayerState.isPaused = true;
+        }
         if (Number.isFinite(pausedAt)) this._shiftWallClocks(this._wallNow() - pausedAt);
     }
 
     /**
-     * A pause stops the match's wall clocks: the time limit and the round's duration (results,
-     * BPM/PPM).
+     * Resume both the time limit and the round clock used for BPM and PPM.
      * @param {number} pausedMs
-     * @private
      */
     _shiftWallClocks(pausedMs) {
         if (!(pausedMs > 0)) return;
@@ -613,8 +639,13 @@ export class LocalMultiplayerMode extends BaseGameMode {
      */
     async onStop() {
         this._startGeneration += 1;
-        const retiredRound = retireLocalMultiplayerRound(this);
+        const retiredRound = retireLocalMultiplayerRound(this, { endMatch: true });
+        this._pendingTopOuts = null;
+        this._outcomeRound = null;
         forgetDownPlayers(this);
+        // A new match can start while this one waits for the last board to settle.
+        this.botManager?.destroy();
+        this.botManager = null;
         await super.onStop();
 
         console.log('[LocalMultiplayer] Stopping game...');
@@ -624,11 +655,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
             retiredRound.multiplayerState.isGameOver = true;
         }
         await drainLocalMultiplayerRound(this, retiredRound);
-
-        if (this.botManager) {
-            this.botManager.destroy();
-            this.botManager = null;
-        }
     }
 
     /**
@@ -682,7 +708,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
         this.versusHud?.destroy();
         this.versusHud = null;
 
-        // Clean up state
+        // Drop per-seat visual callbacks that close over the departing match.
+        this._boardEffectHandlers?.clear();
         this.multiplayerState = null;
         this.boardScenes = [];
 
@@ -766,41 +793,32 @@ export class LocalMultiplayerMode extends BaseGameMode {
     /**
      * Update multiplayer stats display
      * @private
+     * @param {number} [frameCount] Omit to force a refresh at match or round start.
      */
-    /**
-     * Update multiplayer stats display
-     * @private
-     * @param {number} frameCount - Current frame count for throttling
-     */
-    _updateMultiplayerStats(frameCount = 0) {
+    _updateMultiplayerStats(frameCount) {
         if (!this.multiplayerState) {
             console.warn('[LocalMultiplayer] Cannot update stats: multiplayerState is null');
             return;
         }
 
-        const { numPlayers } = this.multiplayerState;
-
-        // Hot potato: the holding team's plates glow and show its rows sent of its target.
-        const potato = this.multiplayerState.hotPotato?.enabled
-            ? this.multiplayerState.getHotPotatoState()
-            : null;
+        // Handoffs and eliminations should show immediately, even between standings updates.
+        const { numPlayers, players, hotPotato } = this.multiplayerState;
+        const progress = hotPotato?.enabled && hotPotato.holder != null
+            ? `${hotPotato.sent} / ${hotPotato.target} rows` : '';
         for (let i = 0; i < numPlayers; i++) {
-            const card = document.getElementById(`player-${i + 1}-card`);
-            if (!card) continue;
-            const holds = Boolean(potato?.holderIndices.includes(i))
-                && !this.multiplayerState.players[i].isGameOver;
-            card.classList.toggle('hot-potato-holder', holds);
-            if (holds) card.setAttribute('data-potato-progress', `${potato.sent} / ${potato.target} rows`);
-            else card.removeAttribute('data-potato-progress');
+            const holds = progress && players[i].isAlive && !players[i].isGameOver
+                && this.multiplayerState.potatoTeamOf(i) === hotPotato.holder;
+            this.versusHud?.setPotatoProgress(i, holds ? progress : '');
         }
 
-        // Skip DOM updates most frames (run at ~6fps for text stats)
-        // But ALWAYS update minimaps for smooth animation
-        const shouldUpdateText = frameCount % 10 === 0;
-
-        if (shouldUpdateText) {
+        // A renderer can skip or repeat the same simulation tick. Refresh on
+        // wall time and show the final score even if play stops between updates.
+        const slot = Math.floor((this._wallNow() * STANDINGS_HZ) / 1000);
+        const { isPaused } = this.multiplayerState;
+        if (frameCount === undefined || slot !== this._standingsSlot || isPaused !== this._standingsPaused) {
+            this._standingsSlot = slot;
+            this._standingsPaused = isPaused;
             this._updateStandingsHUD();
-            this._checkMatchEndMidRound();
         }
 
         // Update minimaps for infinity mode
@@ -840,7 +858,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
 
     /**
      * Live numbers for the plates and the match bar: the match so far plus this round.
-     * Called inside the shouldUpdateText throttle in _updateMultiplayerStats().
+     * Updated at the standings refresh rate, independently of board animation.
      * @private
      */
     _updateStandingsHUD() {
@@ -849,16 +867,17 @@ export class LocalMultiplayerMode extends BaseGameMode {
         const entries = this._matchTotals().map((totals, i) => {
             const playerState = players[i] || {};
             const board = playerState.boardGrid || playerState.board;
+            // Count occupied height from zero, including after a perfect clear.
+            const height = board ? board.length - this._findHighestBlockRow(board) : 0;
             return {
                 ...totals,
                 level: playerState.level ?? 1,
                 // Filled rows from the floor: the well turns coral near the top.
-                stack: board && !this.matchConfig?.isInfinityLMS ? board.length - this._findHighestBlockRow(board) : 0,
+                stack: this.matchConfig?.isInfinityLMS ? 0 : height,
                 // Garbage waiting to rise: the meter beside the board.
                 incoming: this.multiplayerState.garbageQueues?.[i]?.getTotalLines?.() ?? 0,
                 // Last Standing: rows left before this stack reaches the roof.
-                toRoof: this.matchConfig?.isInfinityLMS
-                    ? Math.max(0, (playerState.maxRows || 100) - calculateBuildHeight(playerState)) : 0,
+                toRoof: this.matchConfig?.isInfinityLMS ? Math.max(0, (playerState.maxRows || 100) - height) : 0,
                 isAlive: playerState.isAlive !== false,
                 team: this._getResolvedTeamId(i),
             };
@@ -880,8 +899,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
             ? (Number(this.matchConfig.endConditionValue) || 0) * 60000 : null;
         this.versusHud.update(entries, {
             round: this.versusRound || 1,
-            // The HUD reads the wall clock (as _resolveMatchEnd times the match).
-            clock: limitMs === null ? null : { limitMs, startedAt: this.matchStartTime },
+            clockMs: limitMs === null ? null : limitMs - this._matchElapsedMs(),
             teamTotals,
         });
     }
@@ -1049,249 +1067,117 @@ export class LocalMultiplayerMode extends BaseGameMode {
             !ownsLocalMultiplayerRound(this, roundOwner)
             || !this._localSimulationLoop?.fixedTickEnabled
             || this.matchConfig?.isInfinityLMS
+            || this._matchEnding
+            || ownsLocalMultiplayerRound(this, this._outcomeRound)
         ) return false;
 
-        const lastAttackers = this.multiplayerState.lastAttackerIds.slice();
-        const eliminated = this.multiplayerState.handlePlayerDeaths(playerIndices);
+        const state = this.multiplayerState;
+        const lastAttackers = state.lastAttackerIds.slice();
+        return this._resolveTopOutBatch(state.handlePlayerDeaths(playerIndices), roundOwner, lastAttackers);
+    }
+
+    /** Collect legacy spawn and roof callbacks before deciding who survived this frame. */
+    async _handleGameOver(playerIndex) {
+        const owner = captureLocalMultiplayerRound(this);
+        if (!owner || this._matchEnding || ownsLocalMultiplayerRound(this, this._outcomeRound)) return false;
+        const state = this.multiplayerState;
+        if (localMatchRespawns(this.matchConfig)) {
+            // A respawning seat can already be marked dead by a legacy caller.
+            state.handlePlayerDeath(playerIndex);
+            return handleFreeForAllDeaths(this, [playerIndex], state.lastAttackerIds.slice(), owner);
+        }
+        // Stop targeting this seat now. A later settle on a different
+        // board in this frame must not change who earned this knockout.
+        const killer = state.lastAttackerIds[playerIndex];
+        if (!state.handlePlayerDeath(playerIndex)) return false;
+
+        const pending = this._pendingTopOuts;
+        if (pending && ownsLocalMultiplayerRound(this, pending.owner)) {
+            pending.indices.push(playerIndex);
+            pending.lastAttackers[playerIndex] = killer;
+            return pending.resolution;
+        }
+
+        // Each seat can finish its lock in the same turn. Hold inputs until
+        // the calls have joined one decision, just like the fixed-tick barrier.
+        const wasPaused = state.isPaused;
+        state.isPaused = true;
+        const batch = { owner, indices: [playerIndex], lastAttackers: { [playerIndex]: killer } };
+        this._pendingTopOuts = batch;
+        batch.resolution = Promise.resolve().then(async () => {
+            if (this._pendingTopOuts !== batch) return false;
+            // A roof check runs in the frame itself, while another seat's
+            // lock in that frame can still be resolving. Only hold a possible
+            // Last Standing result, never unrelated seats in ongoing play.
+            if (this.matchConfig?.isInfinityLMS) {
+                const survivors = state.players.filter((player) => player.isAlive);
+                const terminal = this.matchConfig.isTeamMode
+                    ? this._getTeamRoundOutcome() : survivors.length <= 1;
+                if (terminal) {
+                    const locks = survivors.filter((p) => p.isProcessingPhysics && p.latestPhysicsPromise)
+                        .map((p) => p.latestPhysicsPromise);
+                    if (locks.length) await Promise.allSettled(locks);
+                }
+            }
+            if (this._pendingTopOuts !== batch) return false;
+            this._pendingTopOuts = null;
+            if (!ownsLocalMultiplayerRound(this, owner)) return false;
+            state.isPaused = wasPaused || this.isPaused;
+            return this._resolveTopOutBatch(batch.indices, owner, batch.lastAttackers);
+        });
+        return batch.resolution;
+    }
+
+    /** Choose one result once all deaths and their frag credit have been counted. */
+    async _resolveTopOutBatch(eliminated, roundOwner, lastAttackers) {
+        const state = this.multiplayerState;
         if (eliminated.length === 0) return false;
-        // Free-for-all: the dead play on, nobody else stops, and the round never ends.
         if (localMatchRespawns(this.matchConfig)) {
             await handleFreeForAllDeaths(this, eliminated, lastAttackers, roundOwner);
             return true;
         }
-        eliminated.forEach((playerIndex) => {
-            const player = this.multiplayerState.players[playerIndex];
-            if (player?.currentPiece) player.currentPiece = null;
-            this._showPlayerDeathAnimation(playerIndex, lastAttackers[playerIndex]);
+        eliminated.forEach((index) => {
+            replaceActivePiece(state.players[index]);
+            const killer = lastAttackers[index];
+            this._showPlayerDeathAnimation(index, killer === index ? null : killer);
         });
 
-        const waitForOutcome = async () => {
-            await new Promise((resolve) => setTimeout(resolve, ROUND_OUTCOME_MS));
-            return ownsLocalMultiplayerRound(this, roundOwner);
-        };
         const matchResult = this._resolveMatchEnd();
-        if (matchResult !== null) {
-            this.multiplayerState.isPaused = true;
-            if (await waitForOutcome()) await this._showMatchEnd(matchResult);
-            return true;
-        }
-        if (this.matchConfig?.isTeamMode) {
-            const outcome = this._getTeamRoundOutcome();
-            if (!outcome) return true;
-            this.multiplayerState.isPaused = true;
-            if (outcome.isDraw || outcome.winnerTeamId === null) {
-                if (await waitForOutcome()) await this._startNewRound();
-                return true;
-            }
-            const winners = outcome.teamStats.get(outcome.winnerTeamId)?.alivePlayers || [];
-            winners.forEach((playerIndex) => this._showVictoryAnimation(playerIndex));
-            if (await waitForOutcome()) {
-                await this.handleRoundEnd({ type: 'team', teamId: outcome.winnerTeamId });
-            }
-            return true;
-        }
-
-        const aliveIndices = this.multiplayerState.players
-            .map((player, playerIndex) => (player.isAlive ? playerIndex : -1))
-            .filter((playerIndex) => playerIndex >= 0);
-        if (aliveIndices.length > 1) return true;
-        this.multiplayerState.isPaused = true;
-        if (aliveIndices.length === 0) {
-            if (await waitForOutcome()) await this._startNewRound();
-            return true;
-        }
-
-        const winnerIndex = aliveIndices[0];
-        const winnerKey = `player${winnerIndex + 1}`;
-        const winnerEarnedFrag = eliminated.some(
-            (playerIndex) => lastAttackers[playerIndex] === winnerIndex,
-        );
-        this._showVictoryAnimation(winnerIndex);
-        if (await waitForOutcome()) {
-            await this.handleRoundEnd(winnerKey, !winnerEarnedFrag);
-        }
-        return true;
-    }
-
-    /**
-     * Handle game over for a player
-     * @private
-     */
-    async _handleGameOver(playerIndex) {
-        const roundOwner = captureLocalMultiplayerRound(this);
-        if (!roundOwner) return;
-        console.log(`[LocalMultiplayer] Player ${playerIndex + 1} lost!`);
-
-        // Check if this was a suicide (no attacker) BEFORE handling death (which might clear state)
-        // MultiPlayerState.handlePlayerDeath uses the same logic to log, but we need it here for round logic
-        const killerId = this.multiplayerState.lastAttackerIds[playerIndex];
-        const isSelfKill = killerId === null || killerId === playerIndex;
-
-        if (isSelfKill) {
-            console.log(`[LocalMultiplayer] Player ${playerIndex + 1} self-destructed (self-kill). No frag awarded.`);
-        }
-
-        // Mark player as dead and handle frag attribution
-        this.multiplayerState.handlePlayerDeath(playerIndex);
-
-        // Free-for-all: the player plays on after a key (a bot by itself); the round goes on.
-        if (localMatchRespawns(this.matchConfig)) {
-            await handleFreeForAllDeaths(this, [playerIndex], this.multiplayerState.lastAttackerIds.slice(), roundOwner);
-            return;
-        }
-
-        // Clear the eliminated player's current piece so it stops dropping
-        const playerState = this.multiplayerState.players[playerIndex];
-        if (playerState && playerState.currentPiece) {
-            playerState.currentPiece = null;
-            console.log(`[LocalMultiplayer] Cleared current piece for eliminated Player ${playerIndex + 1}`);
-        }
-
-        // Show death animation for the eliminated player, naming who did it
-        this._showPlayerDeathAnimation(playerIndex, isSelfKill ? null : killerId);
-
-        // === INFINITY LMS LOGIC ===
-        if (this.matchConfig?.isInfinityLMS) {
-            console.log('[LocalMultiplayer] Checking Infinity LMS win conditions...');
-
-            // Team Mode Check
+        const lastStanding = this.matchConfig?.isInfinityLMS;
+        let winner = null;
+        let selfKill = false;
+        let winners = [];
+        if (matchResult === null) {
             if (this.matchConfig?.isTeamMode) {
-                const teamOutcome = this._getTeamRoundOutcome();
-                // We only care if a team has WON (other teams eliminated), not draws yet unless everyone died
-                if (teamOutcome && teamOutcome.winnerTeamId !== null) {
-                    this.multiplayerState.isPaused = true;
-
-                    const winningPlayers = teamOutcome.teamStats.get(teamOutcome.winnerTeamId)?.alivePlayers || [];
-                    console.log(`[LocalMultiplayer] Infinity Team Victory! Team ${teamOutcome.winnerTeamId} wins.`);
-
-                    // Show victory for all survivors
-                    winningPlayers.forEach((winnerIndex) => {
-                        this._showVictoryAnimation(winnerIndex);
-                    });
-
-                    // Direct to match end
-                    await new Promise((resolve) => setTimeout(resolve, 1000)); // Short pause for effect
-                    if (!ownsLocalMultiplayerRound(this, roundOwner)) return;
-                    await this._showMatchEnd({ type: 'team', teamId: teamOutcome.winnerTeamId });
-                    return;
-                }
-
-                // If everyone died (draw), handle it
-                if (teamOutcome && teamOutcome.isDraw) {
-                    console.log('[LocalMultiplayer] Infinity Draw (all teams eliminated)');
-                    await new Promise((resolve) => setTimeout(resolve, 1000));
-                    if (!ownsLocalMultiplayerRound(this, roundOwner)) return;
-                    // Use specific draw message or just end match with no winner?
-                    // For now, let's just end it as a draw
-                    await this._showMatchEnd('draw');
-                    return;
-                }
-
-                // If match continues...
-                return;
-            }
-
-            // FFA Check (2-4 players)
-            const alivePlayers = this.multiplayerState.players.filter((p) => p.isAlive);
-            if (alivePlayers.length <= 1) {
-                this.multiplayerState.isPaused = true;
-
-                let winnerKey = null;
-                if (alivePlayers.length === 1) {
-                    // Find the actual index of the survivor
-                    const winnerIndex = this.multiplayerState.players.findIndex((p) => p.isAlive);
-                    winnerKey = `player${winnerIndex + 1}`;
-                    console.log(`[LocalMultiplayer] Infinity FFA Victory! Player ${winnerIndex + 1} wins.`);
-                    this._showVictoryAnimation(winnerIndex);
-                } else {
-                    console.log('[LocalMultiplayer] Infinity FFA Draw (all players eliminated)');
-                    // Handle draw case
-                    winnerKey = 'draw';
-                }
-
-                await new Promise((resolve) => setTimeout(resolve, 1000));
-                if (!ownsLocalMultiplayerRound(this, roundOwner)) return;
-                await this._showMatchEnd(winnerKey);
-                return;
-            }
-
-            // Game continues
-            return;
-        }
-
-        // === STANDARD MODE LOGIC ===
-        if (this.matchConfig?.isTeamMode) {
-            const teamOutcome = this._getTeamRoundOutcome();
-            if (!teamOutcome) {
-                return;
-            }
-
-            // Round ends when a team is fully eliminated
-            this.multiplayerState.isPaused = true;
-
-            if (!teamOutcome.isDraw && teamOutcome.winnerTeamId !== null) {
-                const winningPlayers = teamOutcome.teamStats.get(teamOutcome.winnerTeamId)?.alivePlayers || [];
-                winningPlayers.forEach((winnerIndex) => {
-                    this._showVictoryAnimation(winnerIndex);
-                });
-
-                await new Promise((resolve) => setTimeout(resolve, ROUND_OUTCOME_MS));
-                if (!ownsLocalMultiplayerRound(this, roundOwner)) return;
-                await this.handleRoundEnd({ type: 'team', teamId: teamOutcome.winnerTeamId });
-            } else {
-                console.log('[LocalMultiplayer] Round ended in a draw (no teams remaining)');
-                await new Promise((resolve) => setTimeout(resolve, ROUND_OUTCOME_MS));
-                if (!ownsLocalMultiplayerRound(this, roundOwner)) return;
-                await this._startNewRound();
-            }
-            return;
-        }
-
-        // For 2 players, determine winner immediately and pause
-        if (this.multiplayerState.numPlayers === 2) {
-            // ONLY pause when round ends (2 players)
-            this.multiplayerState.isPaused = true;
-            const winnerIndex = playerIndex === 0 ? 1 : 0;
-            const winnerKey = `player${winnerIndex + 1}`;
-
-            // Show victory animation for the winner
-            this._showVictoryAnimation(winnerIndex);
-
-            // Wait for victory animation before showing round end
-            await new Promise((resolve) => setTimeout(resolve, ROUND_OUTCOME_MS));
-            if (!ownsLocalMultiplayerRound(this, roundOwner)) return;
-
-            // Pass isSelfKill flag to handleRoundEnd
-            await this.handleRoundEnd(winnerKey, isSelfKill);
-        } else {
-            // For 3-4 players, check if we need to end the round
-            const alivePlayers = this.multiplayerState.players.filter((p) => p.isAlive);
-            console.log(`[LocalMultiplayer] ${alivePlayers.length} players still alive`);
-
-            if (alivePlayers.length <= 1) {
-                // Round ends - pause the game
-                this.multiplayerState.isPaused = true;
-
-                // Find last player standing
-                const winnerIndex = this.multiplayerState.players.findIndex((p) => p.isAlive);
-                const winnerKey = winnerIndex >= 0 ? `player${winnerIndex + 1}` : null;
-                if (winnerKey && winnerIndex >= 0) {
-                    // Show victory animation for the winner
-                    this._showVictoryAnimation(winnerIndex);
-
-                    // Wait a bit for victory animation before showing round end
-                    await new Promise((resolve) => setTimeout(resolve, ROUND_OUTCOME_MS));
-                    if (!ownsLocalMultiplayerRound(this, roundOwner)) return;
-
-                    await this.handleRoundEnd(winnerKey, isSelfKill);
+                const outcome = this._getTeamRoundOutcome();
+                if (!outcome) return true;
+                if (!outcome.isDraw && outcome.winnerTeamId !== null) {
+                    winner = { type: 'team', teamId: outcome.winnerTeamId };
+                    winners = outcome.teamStats.get(outcome.winnerTeamId)?.alivePlayers || [];
                 }
             } else {
-                // The round goes on, but a frag goal counts kills, not rounds: this one may
-                // have won the match.
-                const matchEnd = this._resolveMatchEnd();
-                if (matchEnd !== null) await this._endMatchMidRound(matchEnd, roundOwner);
+                winners = state.players.map((player, index) => (player.isAlive ? index : -1))
+                    .filter((index) => index >= 0);
+                if (winners.length > 1) return true;
+                if (winners.length === 1) {
+                    winner = `player${winners[0] + 1}`;
+                    selfKill = !eliminated.some((index) => lastAttackers[index] === winners[0]);
+                }
             }
         }
+
+        this._outcomeRound = roundOwner;
+        if (matchResult !== null || lastStanding) holdLocalMultiplayerResult(this);
+        else state.isPaused = true;
+        winners.forEach((index) => this._showVictoryAnimation(index));
+        await new Promise((resolve) => { setTimeout(resolve, lastStanding ? 1000 : ROUND_OUTCOME_MS); });
+        if (!ownsLocalMultiplayerRound(this, roundOwner)) return true;
+        if (matchResult !== null) await this._showMatchEnd(matchResult);
+        else if (lastStanding) await this._showMatchEnd(winner ?? 'draw');
+        else if (winner === null) await this._startNewRound();
+        else if (typeof winner === 'string') await this.handleRoundEnd(winner, selfKill);
+        else await this.handleRoundEnd(winner);
+        return true;
     }
 
     /** A seat's key went down: a free-for-all player who is out may play again. @private */
@@ -1305,6 +1191,9 @@ export class LocalMultiplayerMode extends BaseGameMode {
      * @private
      */
     _spawnFirstPiece(playerIndex) {
+        // A fresh well starts a fresh tint chain. Other seats may still be mid-combo.
+        this._boardEffectHandlers?.get(playerIndex + 1)?.comboTracker.reset();
+        this.boardScenes?.[playerIndex]?.sharedEffects?.setComboCount?.(0);
         const playerState = this.multiplayerState.players[playerIndex];
         const nextCanvases = this.playerNextCanvases?.get(playerIndex + 1);
         return spawnPiece(playerState, () => {
@@ -1854,7 +1743,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
         // Instant restart; the banner names the round's winner as it begins.
         this._roundOutcome = { winnerIndex, selfKill: isSelfKill };
         console.log(`[LocalMultiplayer] Starting next round... Winner: ${winnerName}, Wins: ${winnerWins}`);
-        // Removed _showRoundEnd delay for instant transition
         await this._startNewRound();
     }
 
@@ -1907,12 +1795,12 @@ export class LocalMultiplayerMode extends BaseGameMode {
             ? [...new Set(this.multiplayerState.players.map((_, i) => this._getResolvedTeamId(i)))]
                 .map((teamId) => ({ ...this._getTeamAggregateStats(teamId), result: { type: 'team', teamId } }))
             : this._matchTotals().map((totals, i) => ({ ...totals, result: `player${i + 1}` }));
-        return resolveLocalMatchEnd(config, standings, this._wallNow() - this.matchStartTime);
+        return resolveLocalMatchEnd(config, standings, this._matchElapsedMs());
     }
 
     /**
-     * Time running out, or a points or lines goal met mid-round, ends the match without a
-     * death (they were judged only when someone died). Checked with the standings. @private
+     * Judge points, lines and time once all seats finish a simulation step.
+     * Rendering can skip steps or show the same step several times. @private
      */
     _checkMatchEndMidRound() {
         const condition = this.matchConfig?.endCondition;
@@ -1932,8 +1820,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
      */
     async _endMatchMidRound(winner, roundOwner = captureLocalMultiplayerRound(this)) {
         if (!roundOwner || this._matchEnding) return;
-        this._matchEnding = true;
-        this.multiplayerState.isPaused = true;
+        holdLocalMultiplayerResult(this);
         await new Promise((resolve) => { setTimeout(resolve, ROUND_OUTCOME_MS); });
         if (!ownsLocalMultiplayerRound(this, roundOwner)) return;
         await this._showMatchEnd(winner);
@@ -1947,6 +1834,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
         console.log('[LocalMultiplayer] Starting new round...');
 
         const retiredRound = retireLocalMultiplayerRound(this);
+        this._pendingTopOuts = null;
+        this._outcomeRound = null;
         if (!await drainLocalMultiplayerRound(this, retiredRound) || !this.isRunning) return;
 
         // Clear death animations from previous round
@@ -1963,9 +1852,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
 
         // Aggregate current round stats into match totals BEFORE resetting logic
         const { numPlayers } = this.multiplayerState;
-        const roundDuration = retiredRound.clock.usesFixedTiming
-            ? retiredRound.clock.roundMs
-            : this._wallNow() - (this.roundStartTime || this.matchStartTime);
 
         const accumulatedLog = {};
         for (let i = 0; i < numPlayers; i++) {
@@ -2003,7 +1889,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
             this.matchStats[matchKey].lines += playerState.totalLinesCleared || 0;
             this.matchStats[matchKey].frags = (this.matchStats[matchKey].frags || 0) + (this.multiplayerState.frags[i] || 0);
             this.matchStats[matchKey].deaths = (this.matchStats[matchKey].deaths || 0) + (this.multiplayerState.deaths[i] || 0);
-            this.matchStats[matchKey].duration = (this.matchStats[matchKey].duration || 0) + roundDuration;
+            this.matchStats[matchKey].duration = (this.matchStats[matchKey].duration || 0) + retiredRound.clock.roundMs;
 
             // Aggregate pieces
             for (const key in playerState.pieceCounts) {
@@ -2104,7 +1990,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
 
         console.log(`[LocalMultiplayer] Match ended! Winner: ${winnerName}`);
 
-        const clockBeforeStop = captureLocalMultiplayerClock(this);
+        const resultClock = this.lastMatchResultClock ?? captureLocalMultiplayerClock(this);
         const winners = teamWin
             ? this.multiplayerState.players.map((_, i) => i).filter((i) => this._getResolvedTeamId(i) === winner.teamId)
             : [winnerIndex].filter((i) => i >= 0);
@@ -2114,11 +2000,10 @@ export class LocalMultiplayerMode extends BaseGameMode {
             }));
         }
         if (winners.length && !(await this._playVictoryBeat(winners))) return;
-        await this.onStop();
+        const stopping = this.onStop();
         const resultGeneration = this._startGeneration;
-        // Captured before the victory beat and the teardown, in both lanes: a match's
-        // rates count its play, not the celebration (ADR-0012).
-        const resultClock = clockBeforeStop;
+        await stopping;
+        if (this._startGeneration !== resultGeneration) return;
         this.lastMatchResultClock = resultClock;
 
         const currentDuration = resultClock.roundMs;
@@ -2197,11 +2082,9 @@ export class LocalMultiplayerMode extends BaseGameMode {
             winCondition: versusGoal(this.matchConfig || {}),
             players,
             potatoPlayed,
-            onPlayAgain: () => {
+            onPlayAgain: async () => {
                 if (!ownsResult()) return;
-                this.onStart().catch((error) => {
-                    console.error('[LocalMultiplayer] Match restart failed:', error);
-                });
+                await this.handleConfigurationComplete(this.matchConfig, { reuseBoards: true });
             },
             onMainMenu: () => {
                 if (!ownsResult()) return;
@@ -2283,8 +2166,9 @@ export class LocalMultiplayerMode extends BaseGameMode {
         });
         this.versusHud?.showVictory?.(winners);
         await new Promise((resolve) => { setTimeout(resolve, VICTORY_BEAT_MS); });
+        if (!this.isActive || this._startGeneration !== generation) return false;
         this.versusHud?.clearVictory?.();
-        return this.isActive && this._startGeneration === generation;
+        return true;
     }
 
     /**

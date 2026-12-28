@@ -88,8 +88,8 @@ describe('OdysseyStateManager progression', () => {
         expect(replay).toMatchObject({ themeId: 'ice-temple', themeIds: ['aurora', 'ice-temple'] });
     });
 
-    it('does not load or overwrite a future save schema', () => {
-        const future = JSON.stringify({ version: 99, completedLevels: { 22: { stars: 3 } } });
+    it.each([99, 'unknown', null, false, 1.5, [[1]]])('keeps an unsupported save version %j intact', (version) => {
+        const future = JSON.stringify({ version, completedLevels: { 22: { stars: 3 } } });
         localStorage.setItem('serenityBlocks_odysseyProgress', future);
         const state = new OdysseyStateManager({ levelRegistry: registry });
         expect(state.isLevelCompleted(22)).toBe(false);

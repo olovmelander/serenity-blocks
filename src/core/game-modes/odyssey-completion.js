@@ -159,14 +159,29 @@ async function saveOdysseyClear(mode, session, results) {
  * comes first so a cascade's waves count, and a save that fails never holds up leaving.
  */
 export async function drainAndBankOdysseyLap(mode, session) {
-    await mode._drainLevelSession(session);
-    if (!session?.gameState?.victoryLapActive) return;
-    session.gameState.victoryLapActive = false;
+    const board = session?.gameState;
+    const banking = board?.victoryLapActive && session.simulationClock === DEMO_LEGACY_SIMULATION_CLOCK;
+    const elapsed = banking && mode.levelStartTime ? mode._elapsedLevelMs() : null;
+    if (banking && board.isProcessingPhysics && board.latestPhysicsPromise) {
+        session.closingCascade = {
+            physics: board.latestPhysicsPromise,
+            metrics: session.hybridEngine.buildWaveCallbacks(),
+        };
+    }
     try {
-        if (session.simulationClock === DEMO_LEGACY_SIMULATION_CLOCK && mode.levelStartTime) {
-            session.hybridEngine.updateTime(mode._elapsedLevelMs() / 1000);
-        }
-        await saveOdysseyClear(mode, session, {});
+        await mode._drainLevelSession(session);
+    } finally {
+        if (session) session.closingCascade = null;
+    }
+    // Finish has already lowered the lap flag. Stop retires that same attempt again
+    // and cancels its sheet, so claim its pending result here before any other exit.
+    const pending = session?.pendingClear;
+    if (!board?.victoryLapActive && !pending) return;
+    session.pendingClear = null;
+    board.victoryLapActive = false;
+    try {
+        if (elapsed !== null) session.hybridEngine.updateTime(elapsed / 1000);
+        await saveOdysseyClear(mode, session, pending?.results ?? {});
     } catch (error) {
         console.error('[Odyssey] Could not save the clear on the way out:', error);
     }
@@ -178,6 +193,7 @@ export async function completeOdysseyLevel(mode, results) {
     const session = mode._activeLevelSession;
     if (mode.levelCompleting || !mode._isLevelSessionActive(session)) return;
     mode.levelCompleting = true;
+    session.pendingClear = { results };
     if (session.simulationClock === DEMO_LEGACY_SIMULATION_CLOCK && mode.levelStartTime) {
         session.hybridEngine.updateTime(mode._elapsedLevelMs() / 1000);
     }
@@ -201,10 +217,12 @@ export async function completeOdysseyLevel(mode, results) {
 
     // A showcase announced the goal on lap entry. No-lap and duel wins first reach it here.
     if (!session.gameState.goalComplete) announceOdysseyGoal(session);
+    session.pendingClear = null;
     const finalResults = await saveOdysseyClear(mode, session, results);
+    if (!mode._isLevelSessionCurrent(session, retirementGeneration)) return;
     // The final missing clear can be any orb. Only the recorded completion can
     // change the words over the well, and only while this attempt still owns it.
-    if (finalResults.campaignCompleted && mode._isLevelSessionCurrent(session, retirementGeneration)) {
+    if (finalResults.campaignCompleted) {
         try {
             mode._markFinalGoal?.(session);
         } catch (error) {

@@ -15,7 +15,7 @@ import {
 } from '../../src/core/multiplayer/versus-rules.js';
 import {
     capturePieceStream, handleFfaPlayerRespawn, handleFfaRespawnRequest, predatesRespawn,
-    respawnRefusal,
+    readRespawnEvent, respawnRefusal,
 } from '../../src/core/multiplayer/ffa/respawn.js';
 import { ROUND_OVER_BEAT_MS } from '../../src/core/multiplayer/ffa-round-policy.js';
 import { HOST_GONE_MS } from '../../src/core/network/host-migration.js';
@@ -244,6 +244,27 @@ describe('survivor', () => {
 });
 
 describe('asking to play again', () => {
+    it.each([-3600000, 3600000])('waits the same second across a %i ms wall correction', async (jump) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire, peers: [peer] } = session;
+        await startSessionMatch(vi, session);
+        knockOut(session, peer, 'H0');
+        const request = { roundGeneration: host.roundGeneration };
+        vi.setSystemTime(Date.now() + jump);
+        await vi.advanceTimersByTimeAsync(RESPAWN_AFTER_MS - 1);
+        expect(respawnRefusal(host, 'P1', request)).toBe('too_soon');
+        expect(pressKey(peer)).toBe(true);
+        wire.drain();
+        expect(wire.count(MessageTypes.GAME_RESPAWN_REQUEST)).toBe(0);
+        await step(vi, wire, 1, 1);
+        expect(respawnRefusal(host, 'P1', request)).toBeNull();
+        expect(pressKey(peer)).toBe(true);
+        wire.drain();
+        expect(wire.count(MessageTypes.GAME_RESPAWN_REQUEST)).toBe(1);
+        expect(host.players.get('P1').isAlive).toBe(true);
+        expect(peer.getLocalPlayer().isAlive).toBe(true);
+    });
+
     it('is a key a second after the knock-out, sent once, for the peer\'s own player', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, wire, peers: [p1] } = session;
@@ -373,6 +394,65 @@ describe('the respawn', () => {
         expect(seenByP2.gameState.currentPiece?.type).toBe(hostCopy.gameState.currentPiece.type);
     });
 
+    it('undoes an extra predicted placement at KO before the first fresh snapshot', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire, peers: [peer] } = session;
+        await startSessionMatch(vi, session);
+        const authority = host.players.get('P1').gameState;
+        const predicted = peer.getLocalPlayer().gameState;
+        knockOut(session, peer, 'H0');
+        await step(vi, wire, RESPAWN_AFTER_MS);
+
+        // A drop was predicted just as the host knocked us out.
+        predicted.score += 50;
+        predicted.lines++;
+        predicted.piecesPlaced++;
+        predicted.pieceCounts.O++;
+        predicted.lineClearCounts[1]++;
+        predicted.garbageAttackSequence++;
+        peer._desyncCount = 2;
+        const clear = vi.fn();
+        peer._peerBoardHistory = { clear };
+        const snapshots = vi.spyOn(host, 'broadcastGameState').mockImplementation(() => {});
+        pressKey(peer);
+        wire.drain();
+        snapshots.mockRestore();
+
+        expect(predicted.score).toBe(authority.score);
+        expect(predicted.lines).toBe(authority.lines);
+        expect(predicted.piecesPlaced).toBe(authority.piecesPlaced);
+        expect(predicted.pieceCounts).toEqual(authority.pieceCounts);
+        expect(predicted.lineClearCounts).toEqual(authority.lineClearCounts);
+        expect(predicted.garbageAttackSequence).toBe(authority.garbageAttackSequence);
+        expect(peer._desyncCount).toBe(0);
+        expect(clear).toHaveBeenCalledOnce();
+        await hardDrop(session, peer, 1);
+        expect(boardView(predicted)).toEqual(boardView(authority));
+        expect(predicted.piecesPlaced).toBe(authority.piecesPlaced);
+    });
+
+    it('imports only complete lifetime counters from a respawn', () => {
+        const event = {
+            playerSteamId: 'P1', roundGeneration: 1, respawnSeq: 1, snapshotSeq: 20,
+        };
+        const totals = {
+            score: 1200,
+            lines: 2,
+            piecesPlaced: 7,
+            garbageAttackSequence: 6,
+            pieceCounts: {
+                I: 1, J: 1, L: 1, O: 1, S: 1, T: 1, Z: 1,
+            },
+            lineClearCounts: {
+                1: 0, 2: 1, 3: 0, 4: 0,
+            },
+        };
+        expect(readRespawnEvent(event).totals).toBeNull();
+        expect(readRespawnEvent({ ...event, totals: { ...totals, score: -1 } }).totals).toBeNull();
+        expect(readRespawnEvent({ ...event, totals: { ...totals, pieceCounts: {} } }).totals).toBeNull();
+        expect(readRespawnEvent({ ...event, totals: { ...totals, level: 99 } }).totals).toEqual(totals);
+    });
+
     it('keeps host and peer dealing the same pieces: no correction needed, and none after', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, wire, peers: [p1] } = session;
@@ -483,9 +563,38 @@ describe('the respawn', () => {
         })).toBe(false);
         expect(handleFfaPlayerRespawn(p2, { from: 'H0', data: { ...event, respawnSeq: 'x' } })).toBe(false);
         expect(p2.players.get('P1').isAlive).toBe(false);
+        // Same host, same life, even if the player has since been knocked out again.
+        expect(handleFfaPlayerRespawn(p2, { from: 'H0', data: { ...event } })).toBe(false);
+        expect(p2.players.get('P1').isAlive).toBe(false);
+        expect(seen.score).toBe(77);
         // A new host after a migration may count one short; a player out here still comes back.
-        expect(handleFfaPlayerRespawn(p2, { from: 'H0', data: { ...event } })).toBe(true);
+        p2.network.hostSteamId = 'P1';
+        expect(handleFfaPlayerRespawn(p2, { from: 'P1', data: { ...event } })).toBe(true);
         expect(p2.players.get('P1').isAlive).toBe(true);
+        p2.players.get('P1').isAlive = false;
+        expect(handleFfaPlayerRespawn(p2, { from: 'P1', data: { ...event } })).toBe(false);
+        expect(handleFfaPlayerRespawn(p2, { from: 'P1', data: { ...event, respawnSeq: 2 } })).toBe(true);
+    });
+
+    it.each(['finished', 'waiting', 'survivor'])('ignores a delayed respawn in %s', async (phase) => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startSessionMatch(vi, session);
+        knockOut(session, peer, 'H0');
+        const player = peer.players.get('P1');
+        if (phase === 'survivor') peer.matchConfig.gameType = phase;
+        else peer.gamePhase = phase;
+        expect(handleFfaPlayerRespawn(peer, {
+            from: 'H0',
+            data: {
+                playerSteamId: 'P1',
+                respawnSeq: 1,
+                roundGeneration: host.roundGeneration,
+                snapshotSeq: host.snapshotSeq,
+            },
+        })).toBe(false);
+        expect(player.isAlive).toBe(false);
+        expect(player.gameState.isGameOver).toBe(true);
     });
 
     it('lets a player who joined during the match join in at a key, dealing the host copy\'s pieces', async () => {
@@ -502,6 +611,7 @@ describe('the respawn', () => {
         expect(host.players.get('P2')).toMatchObject({ isAlive: true, awaitingSpawn: false });
         const own = late.players.get('P2');
         expect(own).toMatchObject({ isAlive: true, awaitingSpawn: false });
+        expect(late._lastLocalLockTime).toBe(-Infinity);
         expect(boardView(own.gameState)).toEqual(boardView(host.players.get('P2').gameState));
         for (let i = 0; i < 6; i += 1) {
             await hardDrop(session, late, [-4, 3][i % 2]); // eslint-disable-line no-await-in-loop

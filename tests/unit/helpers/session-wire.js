@@ -38,10 +38,11 @@ export class SessionWire {
             postMessage: (message) => {
                 const serialized = JSON.stringify(message);
                 const record = JSON.parse(serialized);
-                if (this.down.has(record.from)) return;
+                if (this.down.has(record.from) || this.dropOutgoing === record.from) return;
                 this.log.push({ from: record.from, to: record.to, type: record.msgType || record.type });
                 this.endpoints.forEach((endpoint, targetId) => {
                     if (targetId === record.from) return;
+                    if (this.partition?.has(record.from) !== this.partition?.has(targetId)) return;
                     if (record.to !== 'all' && record.to !== targetId) return;
                     this.pending.push({ targetId, endpoint, serialized });
                 });
@@ -60,9 +61,11 @@ export class SessionWire {
         this.endpoints.delete(steamId);
     }
 
-    drain(limit = 5000) {
+    /** Optionally stop before delivering a particular notice so tests can delay or lose it. */
+    drain(limit = 5000, stopBefore = null) {
         let delivered = 0;
         while (this.pending.length) {
+            if (stopBefore && JSON.parse(this.pending[0].serialized).msgType === stopBefore) break;
             delivered += 1;
             if (delivered > limit) throw new Error('the wire did not quiesce');
             const { targetId, endpoint, serialized } = this.pending.shift();
@@ -111,12 +114,32 @@ function silenceGameLoop(vi, state) {
     }, 16);
 }
 
-/** Advance fake time in ticks, draining the wire after each. */
-export async function step(vi, wire, ms, tick = 100) {
-    for (let elapsed = 0; elapsed < ms; elapsed += tick) {
+// Each tick must deliver its packets before the next timer or recovery barrier runs.
+async function advanceTicks(vi, wire, duration, tick, beforeTick) {
+    async function advance(elapsed) {
+        beforeTick?.();
         await vi.advanceTimersByTimeAsync(tick);
         wire.drain();
+        if (elapsed + tick < duration) await advance(elapsed + tick);
     }
+    if (duration > 0) await advance(0);
+}
+
+/** Advance fake time in ticks, draining the wire after each. */
+export function step(vi, wire, ms, tick = 100) {
+    return advanceTicks(vi, wire, ms, tick);
+}
+
+/** SessionWire silences the render loop. Pump the production download and input barriers explicitly. */
+export function driveSessionRecovery(vi, wire, host, peer, duration = 2000) {
+    return advanceTicks(vi, wire, duration, 100, () => {
+        for (const game of [peer, host]) {
+            game._updateSyncpoint();
+            game._processPendingResyncInputBarrier();
+            game._processPendingInboundResyncApply();
+            game._processPendingResyncs();
+        }
+    });
 }
 
 /**

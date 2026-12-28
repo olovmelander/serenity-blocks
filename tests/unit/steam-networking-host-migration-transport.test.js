@@ -116,6 +116,31 @@ describe('Steam host-migration transport', () => {
         vi.restoreAllMocks();
     });
 
+    it.each(['mock', 'p2p'])('binds partition checks to the session and both authorities on %s ingress', (mode) => {
+        const network = makeNetwork({ steamId: OLD_HOST_ID, isHost: true, mockMode: mode === 'mock' });
+        const type = MessageTypes.GAME_HOST_MIGRATION_CONTACT;
+        const handler = vi.fn();
+        network.on(type, handler);
+        const payload = {
+            newHostId: NEW_HOST_ID, otherHostId: OLD_HOST_ID, check: true, recoveryId: '5-1',
+        };
+        const frame = makeEnvelope(network, type, { hostSteamId: NEW_HOST_ID, payload });
+        const receive = (changes, from = NEW_HOST_ID) => deliver(network, { ...frame, ...changes }, from, mode);
+        receive({}, OTHER_PEER_ID);
+        receive({ hostSteamId: OLD_HOST_ID });
+        receive({ payload: { ...payload, otherHostId: PEER_ID } });
+        receive({ payload: { ...payload, newHostId: PEER_ID } });
+        receive({ matchNonce: 'old' });
+        receive({ matchId: 'previous' });
+        receive({ seq: undefined });
+        expect(handler).not.toHaveBeenCalled();
+        receive({});
+        receive({});
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(network.hostSteamId).toBe(OLD_HOST_ID);
+        expect(network.isHost).toBe(true);
+    });
+
     it.each(['mock', 'real'])(
         'lets a non-host broadcast only the migration claim with %s transport semantics',
         (mode) => {

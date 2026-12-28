@@ -18,6 +18,33 @@
  */
 const STREAM_RESTART_GAP = 90;
 
+function clearDiagonal(from, to, grid) {
+    if (from.x === to.x || from.y === to.y || !grid?.length || !to.shape) return true;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    // The mini board rounds to whole cells. With integer endpoints the
+    // half-cell crossings on both axes occur at multiples of 1 / (2*|dx*dy|).
+    // Also check between crossings, as left and down round in opposite
+    // directions at ties. The short-move limit bounds this at 64 steps.
+    const steps = 4 * Math.abs(dx * dy);
+    let lastX = from.x;
+    let lastY = from.y;
+    for (let i = 1; i < steps; i++) {
+        const x = Math.round(from.x + (dx * i) / steps);
+        const y = Math.round(from.y + (dy * i) / steps);
+        if (x === lastX && y === lastY) continue;
+        lastX = x;
+        lastY = y;
+        for (let row = 0; row < to.shape.length; row++) {
+            const cells = grid[y + row];
+            for (let col = 0; col < to.shape[row].length; col++) {
+                if (to.shape[row][col] && cells?.[x + col]) return false;
+            }
+        }
+    }
+    return true;
+}
+
 export class SnapshotInterpolator {
     constructor(config = {}) {
         // Interpolation delay in ms (must be > packet interval)
@@ -46,9 +73,8 @@ export class SnapshotInterpolator {
             : 1000 / 30;
 
         // Max buffer size to prevent memory leaks
-        this.maxBufferSize = Number.isFinite(config.maxBufferSize)
-            ? config.maxBufferSize
-            : (this.adaptive ? 24 : 10);
+        const defaultBufferSize = this.adaptive ? 24 : 10;
+        this.maxBufferSize = Number.isFinite(config.maxBufferSize) ? config.maxBufferSize : defaultBufferSize;
 
         // Map of steamId -> Array<Snapshot>
         this.playerBuffers = new Map();
@@ -164,15 +190,11 @@ export class SnapshotInterpolator {
         if (!this.adaptive) this.interpolationDelay = delayMs;
     }
 
-    /** Forget every player's snapshots: a new match or lobby starts its own stream. */
-    reset() {
-        this.playerBuffers.clear();
-        this.playerTimelines.clear();
-        this.playerStats.clear();
-        this._resultCache.clear();
-        this._bufferVersions.clear();
-        this._interpolatedPieces.clear();
-        this._stateScratch.clear();
+    /** Drop all playback state for seats that have left the roster. */
+    retainPlayers(ids) {
+        this.playerBuffers.forEach((_, id) => {
+            if (!ids.has(id)) this.reset(id);
+        });
     }
 
     /** @param {string} steamId */
@@ -188,7 +210,7 @@ export class SnapshotInterpolator {
      * Get interpolated state for a specific player at the current render time
      * @param {string} steamId - Player Steam ID
      * @param {number} renderTime - Current time - interpolation delay
-     * @returns {Object|null} Interpolated player state
+     * @returns {Object|null} Borrowed, read-only state for this frame
      */
     getInterpolatedState(steamId, renderTime) {
         const interpolationDelay = this.getInterpolationDelay(steamId);
@@ -322,52 +344,30 @@ export class SnapshotInterpolator {
         const fromState = fromNode.data;
         const toState = toNode.data;
 
-        // Calculate factor (0.0 to 1.0)
+        // Grid and shape switch together. A kick must move with its rotation, and
+        // the next piece can have the same type as the one now in the grid.
+        const fromPiece = fromState.currentPiece;
+        const toPiece = toState.currentPiece;
+        // Most pairs have no motion. Like the oldest/newest samples, they
+        // already contain every display field and need no per-frame copy.
+        if (!fromPiece || !toPiece || (fromPiece.x === toPiece.x && fromPiece.y === toPiece.y)
+            || fromPiece.type !== toPiece.type || fromPiece.rotation !== toPiece.rotation
+            || fromState.lockSeq !== toState.lockSeq || fromState.piecesPlaced !== toState.piecesPlaced
+            || !(Math.abs(toPiece.x - fromPiece.x) < 5 && Math.abs(toPiece.y - fromPiece.y) < 5)
+            || !clearDiagonal(fromPiece, toPiece, toState.grid)) return toState;
+
         const duration = toNode.timestamp - fromNode.timestamp;
-        let t = 0;
-        if (duration > 0) {
-            t = (targetTime - fromNode.timestamp) / duration;
-        }
-
-        // Clamp t
-        t = Math.max(0, Math.min(1, t));
-
-        // === INTERPOLATION LOGIC ===
-
-        // 1. Current Piece Position (Linear Interpolation)
-        // Only interpolate if it's the SAME piece (same type/id if available)
-        // Detecting "same piece" can be tricky without unique IDs, but type check is decent proxy
-        let interpolatedPiece = toState.currentPiece; // Default to target state
-
-        if (fromState.currentPiece && toState.currentPiece) {
-            // Check heuristic: if distance is huge, it's likely a new spawn or hard drop
-            const dx = Math.abs(toState.currentPiece.x - fromState.currentPiece.x);
-            const dy = Math.abs(toState.currentPiece.y - fromState.currentPiece.y);
-
-            // Should interpolate?
-            const canInterpolate = (
-                fromState.currentPiece.type === toState.currentPiece.type // Same piece type
-                && dx < 5 && dy < 5 // Not a teleport/spawn (heuristic)
-            );
-
-            if (canInterpolate) {
-                // PERF: Reuse pre-allocated piece object instead of creating new one
-                const piece = this._getScratchPiece(steamId);
-                const toPiece = toState.currentPiece;
-                piece.type = toPiece.type;
-                piece.shape = toPiece.shape;
-                piece.x = this._lerp(fromState.currentPiece.x, toPiece.x, t);
-                piece.y = this._lerp(fromState.currentPiece.y, toPiece.y, t);
-                piece.rotation = toPiece.rotation;
-                piece.color = toPiece.color;
-                interpolatedPiece = piece;
-            }
-        }
-
-        // 2. Default to "toState" for discrete data (grid, score, etc.).
-        // Return a reusable wrapper so buffered snapshots stay immutable.
+        const progress = duration > 0 ? (targetTime - fromNode.timestamp) / duration : 0;
+        const t = Math.max(0, Math.min(1, progress));
+        const piece = this._getScratchPiece(steamId);
+        piece.type = toPiece.type;
+        piece.shape = toPiece.shape;
+        piece.x = this._lerp(fromPiece.x, toPiece.x, t);
+        piece.y = this._lerp(fromPiece.y, toPiece.y, t);
+        piece.rotation = toPiece.rotation;
+        piece.color = toPiece.color;
         const out = this._getScratchState(steamId, toState);
-        out.currentPiece = interpolatedPiece;
+        out.currentPiece = piece;
         return out;
     }
 
@@ -412,7 +412,8 @@ export class SnapshotInterpolator {
         const shouldReset = !timeline
             || timeline.type !== key.type
             || key.value < timeline.lastValue
-            || (roundGeneration != null && timeline.roundGeneration != null && roundGeneration !== timeline.roundGeneration);
+            || (roundGeneration != null && timeline.roundGeneration != null
+                && roundGeneration !== timeline.roundGeneration);
 
         if (shouldReset) {
             timeline = {
@@ -481,7 +482,7 @@ export class SnapshotInterpolator {
     }
 
     /**
-     * Clear buffer for a player
+     * Clear one seat or the entire stream when a new round or lobby starts.
      */
     reset(steamId) {
         if (steamId) {

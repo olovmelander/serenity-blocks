@@ -226,6 +226,21 @@ describe('chat-moderation: what a chat log shows', () => {
 });
 
 describe('chat-moderation in the match panel and the game state', () => {
+    it.each([false, true])('bounds appended DOM lines and keeps the welcome when present (%s)', (keepWelcome) => {
+        const { log } = makeLog();
+        Object.defineProperty(log, 'childElementCount', { get: () => log.children.length });
+        const options = { doc, keepWelcome };
+        if (keepWelcome) appendChatMessage(log, 'Welcome', options);
+        for (let i = 0; i < 350; i++) {
+            appendChatMessage(log, String(i), options);
+            const line = log.children.at(-1);
+            line.remove = () => log.children.splice(log.children.indexOf(line), 1);
+        }
+        const expected = Array.from({ length: 100 }, (_, i) => String(i + 250));
+        if (keepWelcome) expected.unshift('Welcome');
+        expect(log.children.map(lineText)).toEqual(expected);
+    });
+
     function makeMatchChat() {
         const { panel, log } = makeLog();
         const input = { value: '', blur: vi.fn() };
@@ -237,6 +252,30 @@ describe('chat-moderation in the match panel and the game state', () => {
             chat, log, input, onSend,
         };
     }
+
+    it('restores only the latest fifty lines and keeps moderation on the restored messages', () => {
+        const { chat, log } = makeMatchChat();
+        const lines = Array.from({ length: 100 }, (_, i) => ({
+            playerName: 'Alice', message: String(i), steamId: ALICE,
+        }));
+        chat.restoreMatch(lines.slice(0, 1));
+        expect(log.children.map(lineText)).toEqual(['Match started. Good luck.', 'Alice: 0']);
+        chat.restoreMatch(lines);
+        expect(log.children.map(lineText)).toEqual(lines.slice(50).map((line) => `Alice: ${line.message}`));
+        expect(lines[99]).not.toHaveProperty('timestamp');
+        mutePlayer(ALICE, 'Alice');
+        expect(log.children.map(lineText)).toEqual([expect.stringMatching(/^Alice is muted/)]);
+        unmutePlayer(ALICE);
+        expect(log.children.map(lineText)).toContain('Alice: 99');
+        chat.destroy();
+    });
+
+    it('clears an unsent in-game draft before another room can use the same input', () => {
+        const { chat, input } = makeMatchChat();
+        input.value = 'private note';
+        chat.destroy();
+        expect(input.value).toBe('');
+    });
 
     it('OnlineChat hides what a muted player said, with a line saying so, and sends nothing with chat off', () => {
         const {

@@ -297,6 +297,45 @@ describe('Hearth', () => {
 });
 
 describe('Using a charm during an orb', () => {
+    it.each([
+        ['long-breath', 'playCascadeChime'],
+        ['still-air', 'playLevelUp'],
+        ['hearth', 'playLevelUp'],
+        ['tide', 'playLineClear'],
+    ])('spends %s once even when feedback fails', (id, method) => {
+        const session = createSession({ levelConfig: TIMED });
+        const {
+            mode, sfx, bag, hud,
+        } = createMode(session);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const fault = new Error('device lost');
+        let usedAtChime;
+        sfx[method].mockImplementation(() => {
+            usedAtChime = odysseyCharmsUsed(session);
+            throw fault;
+        });
+        expect(activateOdysseyCharm(mode, id).ok).toBe(true);
+        expect(activateOdysseyCharm(mode, id).ok).toBe(false);
+        expect(usedAtChime).toEqual([id]);
+        expect(bag[id]).toBe(0);
+        expect(hud.updateCharms).toHaveBeenCalledOnce();
+        expect(warn).toHaveBeenCalledWith(expect.any(String), fault);
+        if (id === 'long-breath') expect(session.hybridEngine.extendTimeLimit).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the Hearth rescue through a broken effect', () => {
+        const session = createSession();
+        const { mode, effects, sfx } = createMode(session);
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        effects.playPerfectClear.mockImplementation(() => { throw new Error('scene lost'); });
+        expect(activateOdysseyCharm(mode, 'hearth').ok).toBe(true);
+        session.gameState.isGameOver = true;
+        expect(tryOdysseyHearth(mode, session)).toBe(true);
+        expect(session.gameState.isGameOver).toBe(false);
+        expect(sfx.playPerfectClear).toHaveBeenCalledOnce();
+        expect(tryOdysseyHearth(mode, session)).toBe(false);
+    });
+
     it('Tide clears the floor now, is spent from the bag, marked used, shown on the tray, and felt on the well', () => {
         const session = createSession();
         const {

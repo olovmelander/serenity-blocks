@@ -123,6 +123,7 @@ function fakeElement() {
             contains: (name) => classes.has(name),
         },
         setAttribute: vi.fn(),
+        removeAttribute: vi.fn(),
         appendChild: vi.fn((child) => {
             element.children.push(child);
             child.parentElement = element;

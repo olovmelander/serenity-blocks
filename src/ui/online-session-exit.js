@@ -11,9 +11,11 @@ const EXIT_MESSAGES = Object.freeze({
     protocol_mismatch: 'This match uses an incompatible version of Serenity Blocks.',
     lobby_full: 'This lobby is full. Choose another match or try again later.',
     join_failed: 'The host could not add you to this match.',
+    board_unavailable: 'The board could not load. Try joining the match again.',
     host_unreachable: 'The host did not answer. The lobby may have closed, so try another match.',
     kicked: 'You were removed from the match by the host.',
     connection_lost: 'The host lost contact with you, so you left the match.',
+    partition_lost: 'Connection lost. You left the match without a result.',
     host_left: 'The host left, so the lobby closed.',
     // The match seemed won because everyone else fell silent, but it was this computer that
     // dropped (core/game-modes/online-departure-win.js).
@@ -56,7 +58,7 @@ export function announceNewHost(mode, change = {}) {
  * reason a host sends reads as a plain removal: the host's text is never shown.
  */
 export const KNOWN_EXIT_REASONS = Object.freeze([
-    'connection_lost', 'host_left', 'own_connection_lost', 'resync_retry_exhausted',
+    'connection_lost', 'host_left', 'own_connection_lost', 'resync_retry_exhausted', 'partition_lost',
 ]);
 
 /** Why a host can be gone that this computer's relay network would explain (core/network/host-migration.js). */

@@ -2055,6 +2055,10 @@ export function createBaseBoardScene(
             this._performPeriodicCleanup();
             this._firstRenderEmitted = false;
             this.gameState = null;
+            // The reusable scene outlives the session, including very tall
+            // Infinity grids. Neither identity cache needs the departed board.
+            this._cameraSyncBoardGrid = null;
+            this._lastBoardGridRef = null;
             this._pieceGeometryCache = new WeakMap();
             this._visibleRowRangeCache = null;
             this._activePieceBodyCache = null;

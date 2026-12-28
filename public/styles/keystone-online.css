@@ -161,6 +161,44 @@
     color: var(--sb-coral);
 }
 
+/* The first few matches name the Hub and Settings in the top-right tray.
+   Keep the match rule in sight while the tray unfolds, also during a resize. */
+@media (max-width: 74em) {
+    #online-multiplayer-container[data-arrangement="center"] .ov-match-bar {
+        left: var(--ov-inset, 16px);
+        transform: none;
+    }
+}
+
+@media (max-width: 53em) {
+    #online-multiplayer-container .ov-match-bar > .ov-match-bar__mode {
+        display: none;
+    }
+
+    #online-multiplayer-container .ov-match-bar > span {
+        padding-inline: 8px;
+    }
+}
+
+/* On phones keep just the shortcuts alongside the icons during the intro.
+   Normal hover and focus labels still carry the full names. */
+@media (max-width: 36em) {
+    #sb-play-rail[data-mode="online-multiplayer"]:is(.is-peek, .is-folding) .sb-play-rail__text {
+        display: none;
+    }
+
+    #sb-play-rail[data-mode="online-multiplayer"]:is(.is-peek, .is-folding) > :is(#serenity-hub-icon, #settings-btn-global) {
+        padding-inline: 5px;
+    }
+}
+
+@media (max-width: 22em) {
+    #online-multiplayer-container .ov-match-bar > span {
+        padding-inline: 4px;
+        font-size: 12px;
+    }
+}
+
 /* ---- Your station ------------------------------------------------------------------ */
 /* The plate over both columns, the queue over the board, the meter and the well, the
    stats under the board. The first column is the meter and the air to the well. */
@@ -174,7 +212,8 @@
     --ov-wall-glow: color-mix(in srgb, var(--player-primary, #b8a4ff) 34%, transparent);
     position: relative;
     display: grid;
-    grid-template-columns: calc(var(--ov-trash, 8px) + var(--ov-meter-gap, 7px)) var(--board-width);
+    --ov-gutter: calc(var(--ov-trash, 8px) + var(--ov-meter-gap, 7px));
+    grid-template-columns: var(--ov-gutter) max(var(--board-width), calc(var(--ov-station-width, 0px) - var(--ov-gutter)));
     grid-template-areas:
         "plate plate"
         "queue queue"
@@ -238,7 +277,8 @@
     display: flex;
     align-items: stretch;
     gap: var(--ov-meter-gap, 7px);
-    width: auto;
+    justify-self: center;
+    width: max-content;
     height: auto;
     margin: 0;
     padding: 0;
@@ -732,21 +772,33 @@
 }
 
 /* ---- A spectator: the spotlight takes your station's place ------------------------------ */
+/* The player's board width lives on the card, not its parent. Size the
+   watched board from the space left by the field and the scoreboard. */
+#online-multiplayer-container.spectating[data-arrangement="center"] {
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, max(184px, 50vh - 10px)) minmax(260px, 1fr);
+}
+
+#online-multiplayer-container.spectating > .right-panel {
+    max-width: 100%;
+}
+
 #online-multiplayer-container.spectating .main-board-panel {
     align-self: stretch;
-    width: calc(var(--board-width, 330px) + var(--ov-trash, 8px) + var(--ov-meter-gap, 7px));
+    width: 100%;
     height: 100%;
 }
 
 #online-multiplayer-container.spectating #online-player-card.player-card {
     display: block;
     width: 100%;
+    min-width: min(172px, 100%);
     height: 100%;
+    margin-inline: auto;
 }
 
 #online-multiplayer-container.spectating .ov-plate,
 #online-multiplayer-container.spectating .ov-well,
-#online-multiplayer-container.spectating .player-stats-bar.ov-meta,
+#online-multiplayer-container.spectating #online-player-card .player-stats-bar.ov-meta,
 #online-multiplayer-container.spectating #online-player-card .player-next-section,
 #online-multiplayer-container.spectating #online-garbage-bar.garbage-indicator {
     display: none;
@@ -754,6 +806,7 @@
 
 /* The spotlight: a plate (who you watch), then their board in an open-top well. */
 #online-multiplayer-container .spectator-spotlight {
+    container: spotlight / inline-size;
     gap: 10px;
     padding: 0;
 }
@@ -791,6 +844,25 @@
 
 #online-multiplayer-container .spectator-spotlight-header .spectator-spotlight-frags {
     flex: none;
+}
+
+@container spotlight (max-width: 245px) {
+    #online-multiplayer-container .spectator-spotlight-header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+        align-content: center;
+        gap: 2px 6px;
+        padding-inline: 12px 9px;
+    }
+
+    #online-multiplayer-container .spectator-spotlight-header .spectator-spotlight-name {
+        font-size: 13px;
+    }
+
+    #online-multiplayer-container .spectator-spotlight-header .spectator-spotlight-frags {
+        grid-area: 1 / 2 / 3 / 3;
+    }
 }
 
 #online-multiplayer-container .spectator-spotlight-garbage.garbage-indicator {
@@ -840,20 +912,28 @@
     column-gap: 0;
 }
 
-#online-multiplayer-container[data-arrangement="stack"] > .right-panel,
-#online-multiplayer-container[data-arrangement="stack"] > .sb-play-room {
+/* When a stack would crop the well, let the field stand beside it. */
+#online-multiplayer-container.online-game-area[data-arrangement="split"] {
+    grid-template-columns: var(--ov-side) minmax(0, 1fr);
+    grid-template-areas:
+        "room room"
+        "field station";
+}
+
+#online-multiplayer-container:is([data-arrangement="stack"], [data-arrangement="split"]) > .right-panel,
+#online-multiplayer-container:is([data-arrangement="stack"], [data-arrangement="split"]) > .sb-play-room {
     display: none;
 }
 
 /* The bar starts at the left edge, clear of the tray. */
-#online-multiplayer-container[data-arrangement="stack"] .ov-match-bar {
+#online-multiplayer-container:is([data-arrangement="stack"], [data-arrangement="split"]) .ov-match-bar {
     left: var(--ov-inset, 16px);
     max-width: calc(100vw - 2 * var(--ov-inset, 16px) - 2 * var(--sb-play-tile, 40px) - 24px);
     transform: none;
 }
 
-#online-multiplayer-container[data-arrangement="stack"] .ov-match-bar > .ov-match-bar__mode,
-#online-multiplayer-container[data-arrangement="stack"] .ov-match-bar > .ov-match-bar__round {
+#online-multiplayer-container:is([data-arrangement="stack"], [data-arrangement="split"]) .ov-match-bar > .ov-match-bar__mode,
+#online-multiplayer-container:is([data-arrangement="stack"], [data-arrangement="split"]) .ov-match-bar > .ov-match-bar__round {
     display: none;
 }
 

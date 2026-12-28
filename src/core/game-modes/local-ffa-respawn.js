@@ -8,8 +8,9 @@
  * a bot comes back on its own after BOT_RESPAWN_MS. The functions take the LocalMultiplayerMode.
  */
 
+import { replaceActivePiece } from '../active-piece.js';
 import { isBotSlot } from '../ai/local-bot-manager.js';
-import { ownsLocalMultiplayerRound } from './local-multiplayer-loop.js';
+import { clearLocalMultiplayerFixedInput, ownsLocalMultiplayerRound } from './local-multiplayer-loop.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 
 /**
@@ -60,11 +61,12 @@ export async function handleFreeForAllDeaths(mode, playerIndices, creditHolders,
     let anyNew = false;
     playerIndices.forEach((playerIndex) => {
         const player = state.players[playerIndex];
-        // One death, one card: the legacy path can report it twice (main.js counts it,
-        // then calls _handleGameOver).
+        // Multiple callbacks for one death must still show a single card.
         if (!player || player.isAlive || downPlayers(mode).has(playerIndex)) return;
         anyNew = true;
-        if (player.currentPiece) player.currentPiece = null;
+        // A fresh well may be played on either device. Discard holds from the old one.
+        clearLocalMultiplayerFixedInput(mode, playerIndex);
+        replaceActivePiece(player);
         state.garbageQueues[playerIndex]?.clear();
         const killer = creditHolders?.[playerIndex];
         mode._showPlayerDeathAnimation(
@@ -76,6 +78,12 @@ export async function handleFreeForAllDeaths(mode, playerIndices, creditHolders,
     });
     if (!anyNew) return false;
 
+    // Legacy spawn callbacks arrive one seat at a time. Show each card
+    // immediately, but judge the frag goal after the other seats report.
+    if (!mode._localSimulationLoop?.fixedTickEnabled) {
+        await Promise.resolve();
+        if (!ownsLocalMultiplayerRound(mode, roundOwner) || mode._matchEnding) return true;
+    }
     const matchEnd = mode._resolveMatchEnd();
     if (matchEnd !== null) await mode._endMatchMidRound(matchEnd, roundOwner);
     return true;

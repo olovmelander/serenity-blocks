@@ -18,7 +18,10 @@ function installTimeStepPresentationGate(loop) {
     };
 }
 
-function presentationCallback(game, callback, clock) {
+function presentationCallback(game, callback, clock, skipDraw) {
+    // Capture Phaser's original update-only step before wrapping it. Calling
+    // the wrapped method here would apply the frame cap a second time.
+    const updateOnly = skipDraw && game.headlessStep;
     return function present(time, delta) {
         const now = game.loop.time;
         // Retain time before the first accepted frame when the cap skips RAFs.
@@ -42,7 +45,8 @@ function presentationCallback(game, callback, clock) {
         // Visibility resets and sleeping gaps must not fast-forward effects.
         if (elapsed > 250) elapsed = 1000 / (game.loop.targetFps || 60);
         if (!Number.isFinite(elapsed) || elapsed < 0) elapsed = 0;
-        return callback.call(this, time, elapsed);
+        const step = updateOnly && skipDraw() ? updateOnly : callback;
+        return step.call(this, time, elapsed);
     };
 }
 
@@ -57,20 +61,60 @@ function presentationClock(game) {
     return clock;
 }
 
-/** Normalize Phaser's limiter accumulator to elapsed time once per presented step. */
-export function installPhaserPresentationClock(game) {
+// Phaser 4.2.1 recreates each framebuffer on restore, first trying to
+// delete the old handles in the new context (INVALID_OPERATION). Loss
+// already invalidated them. Keep the wrappers, textures and formats so
+// Phaser can rebuild the same targets, including depth and stencil.
+function forgetLostFramebuffers(renderer) {
+    for (const target of renderer.glFramebufferWrappers) {
+        target.webGLFramebuffer = null;
+        for (const attachment of target.attachments) {
+            if (!attachment.texture) attachment.renderbuffer = null;
+        }
+    }
+}
+
+/** Install the same presentation clock and recovery hooks on the main game and each board. */
+export function installPhaserRuntime(game, skipDraw) {
     const clock = presentationClock(game);
     installTimeStepPresentationGate(game.loop);
     if (clock.methodsInstalled) return;
     clock.methodsInstalled = true;
-    for (const method of ['step', 'headlessStep']) {
-        if (typeof game[method] === 'function') game[method] = presentationCallback(game, game[method], clock);
+    game.renderer?.on?.('losewebgl', forgetLostFramebuffers);
+    if (typeof game.step === 'function') game.step = presentationCallback(game, game.step, clock, skipDraw);
+    if (typeof game.headlessStep === 'function') {
+        game.headlessStep = presentationCallback(game, game.headlessStep, clock);
     }
     const reset = () => {
         clock.lastTime = null;
         clock.deadline = null;
     };
     for (const event of ['visible', 'resume', 'focus']) game.events?.on?.(event, reset);
+}
+
+// Phaser 4.2 Game.start installs a permanent document visibility listener
+// and overwrites window.onfocus/onblur. Only the persistent game owns those
+// handlers. Additional boards keep their own clocks and loop, and subscribe
+// to the same four game events for exactly their lifetime.
+function useBoardVisibilityOwner(game, owner) {
+    if (!owner?.events?.on || !owner.events.off || owner === game) return;
+    game.start = () => {
+        game.isRunning = true;
+        game.config.postBoot(game);
+        const step = game.renderer ? game.step : game.headlessStep;
+        game.loop.start(step.bind(game));
+
+        const relay = (event, handler) => {
+            const forward = () => game.events.emit(event);
+            game.events.on(event, handler, game);
+            owner.events.on(event, forward);
+            game.events.once('destroy', () => owner.events.off(event, forward));
+        };
+        relay('hidden', game.onHidden);
+        relay('visible', game.onVisible);
+        relay('blur', game.onBlur);
+        relay('focus', game.onFocus);
+    };
 }
 
 /** Shared board configuration for every independently owned Phaser game. */
@@ -83,7 +127,10 @@ export function phaserBoardRuntimeConfig(dependencies, type) {
                 ?? dependencies.settingsManager?.get?.().targetFrameRate
                 ?? 60,
         ),
-        callbacks: { postBoot: installPhaserPresentationClock },
+        callbacks: {
+            preBoot: (game) => useBoardVisibilityOwner(game, dependencies.phaserGame),
+            postBoot: installPhaserRuntime,
+        },
     };
 }
 

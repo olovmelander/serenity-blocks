@@ -16,6 +16,7 @@
  */
 
 import { COLS, ROWS } from '../core/constants.js';
+import { beginHold, holdDelta } from './hold-timing.js';
 import { advanceDas, advanceSoftDrop } from '../core/das.js';
 import {
     clearPlayerInput,
@@ -132,6 +133,7 @@ export class InputController {
         this.handleKeyDown = null;
         this.handleKeyUp = null;
         this.handleVisibilityChange = null;
+        this.handleFocusIn = null;
         this.handleWindowBlur = null;
         this.handleClick = null;
         this.fixedTickInputAdapter = null;
@@ -141,10 +143,8 @@ export class InputController {
         this.seatPressListener = null;
         this.fixedTickHeldKeys = new Map();
         this.fixedTickTouchedStates = new Set();
-        // The key each physical key (KeyboardEvent.code) gave when it went down. Its keyup
-        // releases that key even when it reads differently: Shift pressed meanwhile turns
-        // `a` into `A`, `/` into `?`, and a release that matched nothing left the piece
-        // shifting on its own.
+        // Keep the key and both actions as pressed. Shift can change the
+        // key on release, and a live settings update can change its binding.
         this.heldKeyCodes = new Map();
 
         // Sound initialization flag
@@ -287,11 +287,11 @@ export class InputController {
         }
     }
 
-    releaseFixedTickSource() {
+    releaseFixedTickSource(playerIndex) {
         const { fixedTickInputAdapter: adapter } = this;
         if (typeof adapter?.releaseSource !== 'function') return;
         try {
-            adapter.releaseSource();
+            adapter.releaseSource({ playerIndex });
         } catch (error) {
             console.error('[Keyboard] Fixed-tick source release failed:', error);
         }
@@ -402,26 +402,30 @@ export class InputController {
         return { handled: true, accepted };
     }
 
-    clearFixedTickInput({ dropPhysicalLatches = false } = {}) {
-        this.fixedTickTouchedStates.forEach((state) => clearPlayerInput(state));
-        this.fixedTickTouchedStates.clear();
-        this.releaseFixedTickSource();
-        if (dropPhysicalLatches) {
-            this.fixedTickHeldKeys.forEach((records) => {
-                records.forEach((record) => {
-                    this.keyMap[record.keyMapKey] = false;
-                });
-            });
-            this.fixedTickHeldKeys.clear();
+    clearFixedTickInput({ dropPhysicalLatches = false, slot = null } = {}) {
+        if (slot !== null) {
+            const input = this.resolveFixedTickOwnership(slot).gameState?.playerInput;
+            if (input && this.fixedTickTouchedStates.delete(input)) clearPlayerInput(input);
         } else {
-            this.fixedTickHeldKeys.forEach((records) => {
-                records.forEach((record) => { record.cleared = true; });
-            });
+            this.fixedTickTouchedStates.forEach((state) => clearPlayerInput(state));
+            this.fixedTickTouchedStates.clear();
+        }
+        this.releaseFixedTickSource(slot);
+        for (const [key, records] of this.fixedTickHeldKeys) {
+            for (let i = records.length - 1; i >= 0; i--) {
+                const record = records[i];
+                if (slot !== null && record.playerIndex !== slot) continue;
+                if (dropPhysicalLatches) {
+                    this.keyMap[record.keyMapKey] = false;
+                    records.splice(i, 1);
+                } else record.cleared = true;
+            }
+            if (!records.length) this.fixedTickHeldKeys.delete(key);
         }
     }
 
     processDasDirection(state, dasDelay, dasInterval, delta, actionCallback) {
-        advanceDas(state, delta, {
+        advanceDas(state, holdDelta(state, delta), {
             dasDelay,
             dasInterval,
             instantLimit: INSTANT_DAS_REPEAT_LIMIT,
@@ -429,7 +433,7 @@ export class InputController {
     }
 
     processSoftDrop(state, dropInterval, delta, actionCallback) {
-        advanceSoftDrop(state, delta, {
+        advanceSoftDrop(state, holdDelta(state, delta), {
             softDropInterval: dropInterval,
             instantLimit: INSTANT_SOFT_DROP_REPEAT_LIMIT,
         }, actionCallback);
@@ -468,6 +472,10 @@ export class InputController {
         if (this.handleVisibilityChange) {
             document.removeEventListener('visibilitychange', this.handleVisibilityChange);
             this.handleVisibilityChange = null;
+        }
+        if (this.handleFocusIn) {
+            document.removeEventListener('focusin', this.handleFocusIn);
+            this.handleFocusIn = null;
         }
         if (this.handleWindowBlur) {
             if (typeof window !== 'undefined') window.removeEventListener?.('blur', this.handleWindowBlur);
@@ -540,28 +548,21 @@ function handlePlayer2Action(action, gameActions, inputController) {
     case 'moveLeft':
         if (requestMoveP2 || moveP2) {
             (requestMoveP2 || moveP2)(-1);
-            inputController.dasState.p2_moveLeft.active = true;
-            inputController.dasState.p2_moveLeft.delayAccumulator = 0;
-            inputController.dasState.p2_moveLeft.intervalAccumulator = 0;
-            inputController.dasState.p2_moveLeft.isRepeating = false;
+            beginHold(inputController.dasState.p2_moveLeft);
         }
         break;
 
     case 'moveRight':
         if (requestMoveP2 || moveP2) {
             (requestMoveP2 || moveP2)(1);
-            inputController.dasState.p2_moveRight.active = true;
-            inputController.dasState.p2_moveRight.delayAccumulator = 0;
-            inputController.dasState.p2_moveRight.intervalAccumulator = 0;
-            inputController.dasState.p2_moveRight.isRepeating = false;
+            beginHold(inputController.dasState.p2_moveRight);
         }
         break;
 
     case 'softDrop':
         if (requestSoftDropP2 || softDropP2) {
             (requestSoftDropP2 || softDropP2)();
-            inputController.dasState.p2_softDrop.active = true;
-            inputController.dasState.p2_softDrop.intervalAccumulator = 0;
+            beginHold(inputController.dasState.p2_softDrop);
         }
         break;
 
@@ -634,7 +635,6 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
             if (e.repeat) return;
 
             const key = normalizeBindingKey(e.key);
-            if (e.code) inputController.heldKeyCodes.set(e.code, key);
 
             // Performance monitoring: Record input timestamp
             performanceMonitor.recordInput();
@@ -751,6 +751,12 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
                 return;
             }
 
+            if (action || actionP2) {
+                inputController.heldKeyCodes.set(e.code || key, { key, action, actionP2 });
+            }
+            // An explicit gameplay binding owns Enter before the chat shortcut.
+            if (key === 'Enter' && (action || actionP2)) e.preventDefault();
+
             // Handle player 2 input first (if applicable)
             if (actionP2 && !inputController.keyMap[`p2-${actionP2}`]) {
                 inputController.keyMap[`p2-${actionP2}`] = true;
@@ -793,10 +799,7 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
                 if (requestMove || move) {
                     (requestMove || move)(-1);
                     performanceMonitor.recordInputAction();
-                    inputController.dasState.moveLeft.active = true;
-                    inputController.dasState.moveLeft.delayAccumulator = 0;
-                    inputController.dasState.moveLeft.intervalAccumulator = 0;
-                    inputController.dasState.moveLeft.isRepeating = false;
+                    beginHold(inputController.dasState.moveLeft);
                 }
                 break;
 
@@ -804,10 +807,7 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
                 if (requestMove || move) {
                     (requestMove || move)(1);
                     performanceMonitor.recordInputAction();
-                    inputController.dasState.moveRight.active = true;
-                    inputController.dasState.moveRight.delayAccumulator = 0;
-                    inputController.dasState.moveRight.intervalAccumulator = 0;
-                    inputController.dasState.moveRight.isRepeating = false;
+                    beginHold(inputController.dasState.moveRight);
                 }
                 break;
 
@@ -815,8 +815,7 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
                 if (requestSoftDrop || softDrop) {
                     (requestSoftDrop || softDrop)();
                     performanceMonitor.recordInputAction();
-                    inputController.dasState.softDrop.active = true;
-                    inputController.dasState.softDrop.intervalAccumulator = 0;
+                    beginHold(inputController.dasState.softDrop);
                 }
                 break;
 
@@ -864,21 +863,16 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
     // Keyup handler
     const handleKeyUp = (e) => {
         try {
-            const pressedAs = e.code ? inputController.heldKeyCodes.get(e.code) : undefined;
-            if (e.code) inputController.heldKeyCodes.delete(e.code);
-            const key = pressedAs ?? normalizeBindingKey(e.key);
+            const code = e.code || normalizeBindingKey(e.key);
+            const press = inputController.heldKeyCodes.get(code);
+            inputController.heldKeyCodes.delete(code);
+            const key = press?.key ?? normalizeBindingKey(e.key);
             inputController.releaseFixedTickKey(key, e);
 
-            // Releases are processed even while Settings is open: they only clear
-            // held state, and a release skipped there left the key latched, so
-            // the first press after closing Settings was dropped (audit INPUT-12).
-
-            // Get current settings dynamically to pick up keybinding changes
-            const currentSettings = getCurrentSettings();
-
-            // A release clears the key for both players, whoever it played for.
-            const action = findBoundAction(currentSettings.keyBindings, key);
-            const actionP2 = findBoundAction(currentSettings.player2KeyBindings, key);
+            // Process releases even while Settings is open. Only fall back to
+            // the current layout if the key went down before these handlers ran.
+            const action = press ? press.action : findBoundAction(getCurrentSettings().keyBindings, key);
+            const actionP2 = press ? press.actionP2 : findBoundAction(getCurrentSettings().player2KeyBindings, key);
 
             if (action) {
                 inputController.keyMap[action] = false;
@@ -947,6 +941,13 @@ export function setupKeyboardControls(inputController, settings, gameActions) {
     };
     inputController.handleWindowBlur = handleWindowBlur;
     if (typeof window !== 'undefined') window.addEventListener?.('blur', handleWindowBlur);
+
+    // Clicking into chat or a text field transfers an existing hold too.
+    // Keyup may be consumed there, so forget the same latches as on blur.
+    inputController.handleFocusIn = (event) => {
+        if (isTextEntryElement(event.target)) handleWindowBlur();
+    };
+    document.addEventListener('focusin', inputController.handleFocusIn);
 
     console.log('[Keyboard] Keyboard controls initialized');
 }

@@ -62,6 +62,60 @@ function makeWatcher(ids = ['P2', 'P3']) {
 
 const snapshot = (id, extra = {}) => ({ id, isAlive: true, frags: 0, ...extra });
 
+describe('the delayed opponent Out card', () => {
+    let watcher;
+    let board;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        watcher = makeWatcher(['P2']);
+        delete watcher._getBoardHudNodes;
+        delete watcher._showOpponentDeathAnimation;
+        delete watcher._clearOpponentDeathState;
+        watcher._createOpponentDeathOverlay = vi.fn();
+        board = watcher.playerBoards.get('P2');
+        delete board._hud;
+        board.element.querySelector = () => null;
+        board.frame = { ...board.element };
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('can revive a tile before its first snapshot', () => {
+        watcher.reviveOpponent('P2');
+        expect(board.element.classList.contains('dead')).toBe(false);
+    });
+
+    it('keeps each animation in its own life even when two events arrive together', () => {
+        watcher.knockOutOpponent('P2', 'First');
+        vi.advanceTimersByTime(100);
+        watcher.reviveOpponent('P2');
+        expect(vi.getTimerCount()).toBe(0);
+        watcher.knockOutOpponent('P2', 'Second');
+        vi.advanceTimersByTime(450);
+        expect(watcher._createOpponentDeathOverlay).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(100);
+        expect(watcher._createOpponentDeathOverlay).toHaveBeenCalledExactlyOnceWith(board.frame, 'Second');
+        expect(board.frame.classList.contains('death-shake')).toBe(true);
+        vi.advanceTimersByTime(100);
+        expect(board.frame.classList.contains('death-shake')).toBe(false);
+    });
+
+    it.each(['clearOpponentEffectStates', 'updateDisplay', 'destroy'])('cancels timers on %s', (reset) => {
+        watcher.container = { innerHTML: '' };
+        watcher._applyGridLayout = vi.fn();
+        watcher._handleResize = vi.fn();
+        watcher.watchedPlayers = [];
+        watcher.knockOutOpponent('P2', 'First');
+        watcher[reset]();
+        expect(vi.getTimerCount()).toBe(0);
+        vi.advanceTimersByTime(3000);
+        expect(watcher._createOpponentDeathOverlay).not.toHaveBeenCalled();
+    });
+});
+
 describe('opponent field: a knock-out', () => {
     it('shows the moment it is announced, once, naming who did it', () => {
         const watcher = makeWatcher();
@@ -231,6 +285,35 @@ describe('online versus: the round\'s last word', () => {
         { steamId: 'LOCAL', name: 'Me', frags: 3, score: 900, lines: 7, isAlive: true },
         { steamId: 'P2', name: 'Mika', frags: 1, score: 400, lines: 2, isAlive: false },
     ];
+
+    it('undoes only knock-outs contradicted by the confirmed standings', () => {
+        const mode = makeMode();
+        const watcher = makeWatcher(['P2', 'P3', 'P4']);
+        mode.opponentWatchManager = watcher;
+        for (const id of watcher.playerBoards.keys()) watcher.knockOutOpponent(id, null);
+        mode._showFinalStandings([
+            { steamId: 'P2', isAlive: true }, { steamId: 'P3', isAlive: false }, { steamId: 'P4' },
+        ]);
+        expect(watcher.playerBoards.get('P2').element.classList.contains('dead')).toBe(false);
+        expect([...watcher._knockedOut.keys()]).toEqual(['P3', 'P4']);
+        expect(watcher._clearOpponentDeathState).toHaveBeenCalledOnce();
+    });
+
+    it('cancels a late Out card even when the optional final board is missing', () => {
+        const mode = makeMode();
+        const board = makeBoard('LOCAL').element;
+        board.querySelector = () => null;
+        vi.stubGlobal('document', { getElementById: () => board });
+        mode._deathShown = true;
+        const showCard = vi.fn();
+        mode._deathOverlayTimer = setTimeout(showCard, 600);
+        mode._showFinalStandings([{ steamId: 'LOCAL' }]);
+        expect(mode._deathShown).toBe(true);
+        mode._showFinalStandings(finalStats);
+        vi.advanceTimersByTime(1100);
+        expect(showCard).not.toHaveBeenCalled();
+        expect(mode._deathShown).toBe(false);
+    });
 
     it('puts the round\'s final standings on the rail, the bar and your plate', () => {
         const mode = makeMode();

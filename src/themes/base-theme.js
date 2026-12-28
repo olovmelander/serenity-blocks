@@ -13,6 +13,7 @@ import {
 } from './theme-frame-pacer.js';
 import { readFlag } from '../core/flags.js';
 import { readExplorationSignal } from '../core/exploration-signal.js';
+import { canSubmitThemeFrame } from '../rendering/theme-submission.js';
 import { adoptRendererForTheme } from '../rendering/async-render-pipelines.js';
 import { injectSpareThemeDevice } from '../rendering/theme-device-spare.js';
 import { warmMipmapPipelines } from '../rendering/mipmap-pipeline-warm.js';
@@ -147,6 +148,7 @@ export class BaseTheme {
         // Caps the theme's render loop to the player's Target Frame Rate.
         // `?noThemeFpsCap=1` (or localStorage serenity.noThemeFpsCap=1) disables it.
         this._framePacer = createFramePacer();
+        this.skippedThemeFrames = 0;
     }
 
     /**
@@ -308,12 +310,20 @@ export class BaseTheme {
                 const payloadMatchesSharedRenderer = payload?.type === 'webgl'
                     && payload?.canvas
                     && this.webglRenderer
-                    && payload.canvas === this.webglRenderer.canvas;
+                    && payload.canvas === this.webglRenderer.canvas
+                    && !this.webglRenderer.restoresOwnThemeResources;
                 const payloadMatchesThemeRuntime = payload?.label === this.name;
 
                 if ((payloadMatchesSharedRenderer || payloadMatchesThemeRuntime)
                     && this.isActive
                     && typeof this.createScene === 'function') {
+                    // A suspended theme still owns its resources. Only a pause caused
+                    // by the loss itself may restart it without a manager resume.
+                    const retirement = this.renderer && this._contextLostRendererDisposals.get(this.renderer);
+                    if (this.isPaused && !retirement?.pausedForLoss) {
+                        this.rebuildPending = true;
+                        return;
+                    }
                     console.warn(`[BaseTheme] Global Context Restore detected. Rebuilding: ${this.name}`, payload);
                     const sharedRenderer = this.webglRenderer;
                     const recoveryManagers = {
@@ -322,9 +332,7 @@ export class BaseTheme {
                         onRuntimeFailure: this.onRuntimeFailure,
                     };
                     const recoveryGeneration = this.lifecycleGeneration;
-                    const lostRenderer = this.renderer;
                     const recover = async () => {
-                        const retirement = lostRenderer && this._contextLostRendererDisposals.get(lostRenderer);
                         if (retirement?.completion) await retirement.completion;
                         if (recoveryGeneration !== this.lifecycleGeneration
                             || !this.isActive || this.cleanupComplete) return;
@@ -1404,6 +1412,14 @@ export class BaseTheme {
      * @returns {boolean} True if frame should be rendered
      */
     shouldRenderFrame() {
+        const allowed = this._canRenderThemeFrame();
+        // A resumed loop can be running while the GPU drains pre-warm
+        // draws. Let the recovery check distinguish that from a dead loop.
+        if (!allowed) this.skippedThemeFrames += 1;
+        return allowed;
+    }
+
+    _canRenderThemeFrame() {
         // Check global pause flag. `isThemeCovered` is set while an opaque full-screen surface
         // (the breathing guide) hides the theme: drawing it then is GPU work nobody sees.
         if (window.isRenderingPaused || window.isThemeCovered) {
@@ -1422,7 +1438,7 @@ export class BaseTheme {
 
             if (now - this._lastReducedFrameTime >= interval) {
                 this._lastReducedFrameTime = now;
-                return true;
+                return canSubmitThemeFrame(this.renderer);
             }
             return false;
         }
@@ -1436,15 +1452,9 @@ export class BaseTheme {
         }
         if (this._themeFpsCapEnabled) {
             if (!this._framePacer) this._framePacer = createFramePacer();
-            return shouldRenderAtTargetFps(
-                this._framePacer,
-                performance.now(),
-                resolveTargetFps(),
-            );
+            if (!shouldRenderAtTargetFps(this._framePacer, performance.now(), resolveTargetFps())) return false;
         }
-
-        // Normal rendering
-        return true;
+        return canSubmitThemeFrame(this.renderer);
     }
 
     /**
@@ -1578,8 +1588,12 @@ export class BaseTheme {
         // GL ignores deletions while lost. Retire Three's caches now, before the
         // restored context makes their old handles invalid. Keep this canvas and
         // its restore monitor until start() replaces the paused, active runtime.
+        const pausedForLoss = !this.isPaused;
         this.pause();
-        this._contextLostRendererDisposals.set(renderer, { releaseStarted: false, completion: undefined });
+        if (!pausedForLoss) this.rebuildPending = true;
+        this._contextLostRendererDisposals.set(renderer, {
+            pausedForLoss, releaseStarted: false, completion: undefined,
+        });
         this.disposeRenderer(renderer, { nullInstance: false, preserveCanvas: true });
     }
 

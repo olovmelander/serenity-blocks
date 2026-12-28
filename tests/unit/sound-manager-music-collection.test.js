@@ -225,4 +225,18 @@ describe('temporary Odyssey music ownership', () => {
         expect(manager.audioElement.paused).toBe(true);
         expect(manager.pendingTrackPlayback).toBeNull();
     });
+
+    it('rebinds the shared music collection after cleanup without stale grants', () => {
+        const { manager, collection, unsubscribe } = createManager(['forest', 'aurora']);
+        expect(manager.canSelectTrack('Aurora')).toBe(true);
+        manager.cleanup();
+        expect(unsubscribe).toHaveBeenCalledOnce();
+        expect(manager.canSelectTrack('Aurora')).toBe(false);
+        manager.setThemeCollection(collection);
+        manager.setThemeCollection(collection);
+        expect(collection.subscribe).toHaveBeenCalledTimes(2);
+        expect(manager.canSelectTrack('Aurora')).toBe(true);
+        manager.cleanup();
+        expect(unsubscribe).toHaveBeenCalledTimes(2);
+    });
 });

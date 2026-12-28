@@ -92,6 +92,13 @@ describe('keystone UI guards: visible slips (2026-11-30)', () => {
         expect(versusMeta).toContain('height: var(--lv-meta-h, 20px);');
     });
 
+    it('keeps player-only stats off the spectator board even with the player card ID rule', () => {
+        const online = css('keystone-online.css');
+        const meta = '#online-player-card .player-stats-bar.ov-meta';
+        expect(block(online, `#online-multiplayer-container ${meta}`)).toContain('display: flex;');
+        expect(block(online, `#online-multiplayer-container.spectating ${meta}`)).toContain('display: none;');
+    });
+
     it('never draws the focus ring round a heading that takes focus only to be read out', () => {
         ['src/ui/odyssey/JourneyFlowOverlay.js', 'src/ui/odyssey/ResultsModal.js', 'src/ui/odyssey/CampaignFinale.js']
             .forEach((file) => {
@@ -641,6 +648,19 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         expect(source('src/ui/startup-error-box.js')).not.toContain('style.cssText');
     });
 
+    it('keeps space for lobby results and lets the sheet scroll when the form grows', () => {
+        const mp = css('keystone-multiplayer.css');
+        expect(block(mp, '\n#lobby-browser .sb-mp-sheet__panel {')).toContain('overflow-y: auto;');
+        const list = block(mp, '\n#lobby-browser .lobby-list-container {');
+        expect(list).toMatch(/min-height: [1-9][\d.]*rem;/);
+        expect(list).toContain('scroll-padding-block-start:');
+        expect(block(mp, '\n#lobby-browser .lobby-list-container:has(.lobby-list-empty) .lobby-list-header {'))
+            .toContain('display: none;');
+        expect(mp).toMatch(
+            /#lobby-browser \.lobby-list-header,[^{]+\.lobby-item \{[^}]+grid-template-columns: subgrid;/,
+        );
+    });
+
     it('R1: the waiting room lays its seats out by their count, ready players lit, names on two lines', () => {
         const mp = css('keystone-multiplayer.css');
         expect(block(mp, '\n#lobby-waiting-room .lobby-player-grid {')).toContain('var(--seat-cols)');
@@ -657,6 +677,30 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         const room = source('src/ui/lobby-waiting-room.js');
         expect(room).toContain('listEl.dataset.seats = String(Math.max(maxPlayers, players.length));');
         expect(room).toContain("seated.has(player.steamId) ? '' : 'is-new'");
+    });
+
+    it('keeps waiting room controls clear of chat and reachable at short heights', () => {
+        const mp = css('keystone-multiplayer.css');
+        const compact = mp.slice(mp.indexOf('@media (max-width: 68.75em)'));
+        const grid = block(compact, '#lobby-waiting-room.online-game-area.lobby-mode {');
+        expect(grid).toContain('grid-template-rows: minmax(20rem, 1fr)');
+        expect(grid).toContain('overflow-y: auto;');
+        expect(compact).toMatch(
+            /#lobby-waiting-room \.lobby-left-panel,\s*#lobby-waiting-room \.right-panel \{[^}]*max-height: none;/,
+        );
+        const narrow = compact.slice(compact.indexOf('@media (max-width: 40em)'));
+        const seats = block(narrow, '#lobby-waiting-room .lobby-player-grid {');
+        expect(seats).toContain('overflow-y: auto;');
+        expect(seats).toMatch(/max-height: .*100dvh/);
+        expect(mp).toContain('.lobby-player-grid:has(.player-kick-btn) { --seat-min: 11.5rem; }');
+    });
+
+    it('keeps results actions outside the scrolling recap in short windows', () => {
+        const mp = css('keystone-multiplayer.css');
+        expect(block(mp, '\n#match-results-modal .results-recap {')).toContain('overflow-y: auto;');
+        expect(block(mp, '\n#match-results-modal .match-results-actions {')).toContain('flex: none;');
+        expect(mp).toMatch(/#match-results-modal \.results-left-panel \{[^}]*max-height: none;/);
+        expect(mp).toMatch(/#match-results-modal \.match-kill-item \.victim \{[^}]*text-overflow: ellipsis;/);
     });
 
     it('R3: results fit their rows; a long local table says there is more below', () => {

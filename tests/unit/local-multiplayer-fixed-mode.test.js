@@ -2,8 +2,9 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import {
-    applyGarbage, fillBag, spawnPiece,
+    applyGarbage, fillBag, hardDrop, spawnPiece,
 } from '../../src/core/game.js';
+import { prepareSingleLineClear } from './helpers/single-line-clear.js';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
 import { LocalBotManager } from '../../src/core/ai/local-bot-manager.js';
 import { gravityBoardKey, readGravityBoard } from '../../src/core/ai/gravity-search.js';
@@ -272,6 +273,46 @@ describe('Local Multiplayer fixed mode integration', () => {
         expect(mode._handleFixedTickTopOutBatch).toHaveBeenCalledOnce();
     });
 
+    it('cannot award a frag to a clear that settled after a blocked spawn in the same tick', () => {
+        const mode = createMode({ numPlayers: 3, gameType: 'survivor' });
+        const state = mode.multiplayerState;
+        const [first, second] = state.players;
+        mode._handleFixedTickTopOutBatch = (indices) => state.handlePlayerDeaths(indices);
+        mode.deps.getMultiplayerPhysicsCallbacks = (num, { onPlayerTopOut }) => {
+            const player = state.players[num - 1];
+            return { spawnPiece: () => spawnPiece(player, null, () => onPlayerTopOut(num - 1, player)) };
+        };
+        configureLocalMultiplayerSimulationClock(mode);
+        startLocalMultiplayerModeLoop(mode);
+
+        // A central tower of squares leaves room for just one more piece.
+        first.nextPieces = Array(14).fill('O');
+        for (let i = 0; i < 10; i++) {
+            spawnPiece(first);
+            hardDrop(first, null, {});
+        }
+        spawnPiece(first);
+
+        // A single clears in 200 ms. Drop the last square on that same twelfth tick.
+        prepareSingleLineClear(second);
+        hardDrop(second, null, { onGarbageReady: (summary) => state.handleGarbageSummary(1, summary) });
+        enqueueInputEdge(first.playerInput, {
+            tick: 12, subframe: 0, action: 'hardDrop', phase: 'down',
+        });
+        const tick = () => mode.deps.frameRateController.updateCallback(0, 1000 / 60);
+        for (let i = 0; i < 11; i++) tick();
+        expect(first.isGameOver).toBe(false);
+        expect(second.isProcessingPhysics).toBe(true);
+        tick();
+
+        expect(state.deaths).toEqual([1, 0, 0]);
+        expect(state.getGarbageQueue(2).getTotalLines()).toBeGreaterThan(0);
+        expect(state.frags).toEqual([0, 0, 0]);
+        expect(state.getGarbageQueue(0).isEmpty()).toBe(true);
+        stopLocalMultiplayerModeLoop(mode);
+        state.reset();
+    });
+
     it('retires the exact fixed owner when asynchronous batch resolution fails', async () => {
         const error = vi.spyOn(console, 'error').mockImplementation(() => {});
         const mode = createMode();
@@ -394,6 +435,25 @@ describe('Local Multiplayer fixed mode integration', () => {
         expect(run(165)).toEqual(regular);
     });
 
+    it('drives all-human clear animations inside the opted-in barrier', () => {
+        const mode = createMode();
+        configureLocalMultiplayerSimulationClock(mode);
+        startLocalMultiplayerModeLoop(mode);
+        const { players } = mode.multiplayerState;
+        const spawns = [];
+        players.forEach((state) => {
+            prepareSingleLineClear(state);
+            hardDrop(state, null, { spawnPiece: () => spawns.push(state.simFrame) }, { fixedTick: true });
+        });
+        for (let frame = 0; frame < 30; frame++) {
+            mode.deps.frameRateController.updateCallback(0, 1000 / 30);
+        }
+        expect(players.map((state) => state.lines)).toEqual([1, 1]);
+        expect(spawns).toHaveLength(2);
+        expect(spawns[0]).toBe(spawns[1]);
+        stopLocalMultiplayerModeLoop(mode);
+    });
+
     it('keeps the human clock when a saved bot sits outside the current roster', () => {
         window.location.search = '';
         const mode = createMode({ playerSlots: [{ kind: 'human' }, { kind: 'human' }, { kind: 'bot' }] });
@@ -446,7 +506,7 @@ describe('Local Multiplayer fixed mode integration', () => {
 
         expect(mode.deps.frameRateController.startHybridLoop).not.toHaveBeenCalled();
         expect(window.inputController.updateDAS).toHaveBeenCalledWith(16);
-        expect(window.gamepadController.advanceGameplayInput).toHaveBeenCalledWith(26);
+        expect(window.gamepadController.advanceGameplayInput).toHaveBeenCalledWith(26, 16);
         expect(mode._updateMultiplayerStats).toHaveBeenCalledWith(1);
         expect(mode._syncBoardScenes).toHaveBeenCalledOnce();
         expect(callbacks).toHaveLength(2);

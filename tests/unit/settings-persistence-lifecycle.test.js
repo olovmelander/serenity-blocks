@@ -59,7 +59,149 @@ function managerWithBaseline() {
     return manager;
 }
 
+describe('settings read recovery', () => {
+    it('retries before saving, restoring unrelated controls and reporting just the edits made offline', () => {
+        const old = managerWithBaseline();
+        old.update({ reduceFlashing: true, dasDelay: 99, keyBindings: { moveLeft: 'j' } }, false);
+        old.save({ emitEvent: false });
+        const read = vi.spyOn(localStorage, 'getItem');
+        const unavailable = () => { throw new Error('profile temporarily unavailable'); };
+        read.mockImplementationOnce(unavailable).mockImplementationOnce(unavailable);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        localStorage.setItem.mockClear();
+        const current = new SettingsManager();
+        current.load();
+        expect(current.hasPersistedSettings()).toBe(true);
+        current.update({ musicVolume: 0.2 });
+        current.get().keyBindings.moveRight = 'l';
+        expect(current.save()).toBe(false);
+        expect(localStorage.setItem).not.toHaveBeenCalled();
+        const preview = vi.fn();
+        window.addEventListener('settingsChanged', preview);
+        expect(current.flushPendingSave()).toBe(true);
+        expect(preview.mock.calls[0][0].detail.reduceFlashing).toBe(true);
+        expect(current.takeStartupEdits().sort()).toEqual(['keyBindings', 'musicVolume']);
+        expect(new SettingsManager().load()).toMatchObject({
+            reduceFlashing: true,
+            dasDelay: 99,
+            musicVolume: 0.2,
+            keyBindings: { moveLeft: 'j', moveRight: 'l' },
+        });
+    });
+
+    it.each(['{', 'null', '[]', 'false', '{"schemaVersion":99}', '{"controllerLayoutVersion":99}'])(
+        'preserves unsupported storage verbatim through silent and explicit saves (%s)',
+        (raw) => {
+            const manager = new SettingsManager();
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+            localStorage.setItem(manager.STORAGE_KEY, raw);
+            localStorage.setItem.mockClear();
+            manager.load();
+            manager.update({ musicVolume: 0.25 });
+            expect(manager.save({ emitEvent: false })).toBe(false);
+            expect(manager.save()).toBe(false);
+            expect(localStorage.setItem).not.toHaveBeenCalled();
+            expect(localStorage.getItem(manager.STORAGE_KEY)).toBe(raw);
+            expect(manager.takeStartupEdits()).toEqual([]);
+        },
+    );
+});
+
 describe('live settings and coalesced persistence', () => {
+    const policy = { renderScale: 0.9, qualityTier: 'Medium', targetFrameRate: 120 };
+
+    it('keeps automatic desktop adjustments local when idle', () => {
+        const manager = managerWithBaseline();
+        const emit = vi.spyOn(eventBus, 'emit');
+        manager.persistDesktopPolicy(policy);
+        expect(emit).not.toHaveBeenCalled();
+        expect(new SettingsManager().load()).toMatchObject({
+            renderScale: 0.9, effectQuality: 'Medium', targetFrameRate: 120,
+        });
+    });
+
+    it('lets the slider finish when resolution stabilizes mid-drag', () => {
+        const manager = managerWithBaseline();
+        manager.update({ musicVolume: 0.1 });
+        manager.scheduleSave();
+        vi.advanceTimersByTime(160);
+        manager.persistDesktopPolicy(policy);
+        expect(localStorage.setItem).not.toHaveBeenCalled();
+        manager.update({ musicVolume: 0.2 });
+        vi.advanceTimersByTime(20);
+        expect(localStorage.setItem).toHaveBeenCalledTimes(1);
+        const next = new SettingsManager();
+        expect(next.load()).toMatchObject({ musicVolume: 0.2, renderScale: 0.9 });
+        expect(next.takeStartupEdits()).toEqual(['musicVolume']);
+    });
+
+    it('retains a failed input timing edit during an automatic display save', () => {
+        const manager = managerWithBaseline();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        localStorage.setItem.mockImplementationOnce(() => { throw new Error('locked'); });
+        manager.update({ dasDelay: 131 });
+        expect(manager.save()).toBe(false);
+        manager.persistDesktopPolicy(policy);
+        const next = new SettingsManager();
+        expect(next.load()).toMatchObject({ dasDelay: 131, renderScale: 0.9 });
+        expect(next.takeStartupEdits()).toEqual(['dasDelay']);
+    });
+
+    it('shows the active accessibility, timing and sound settings without replaying input', () => {
+        const manager = managerWithBaseline();
+        const nodes = Object.fromEntries([
+            'reduce-flashing', 'reduced-motion', 'music-volume', 'music-volume-value',
+            'das-delay', 'das-delay-value', 'das-interval', 'das-interval-value', 'sfx-set', 'key-moveLeft',
+        ].map((id) => [id, createNode(id)]));
+        setupDocument(Object.values(nodes));
+        const slider = nodes['das-delay'];
+        slider.style.setProperty = vi.fn();
+        slider.min = '0';
+        slider.max = '300';
+        const sound = vi.fn();
+        initializeSettingsUI(manager, { onSoundSetChange: sound });
+        manager.update({
+            reduceFlashing: true,
+            reducedMotion: true,
+            dasDelay: 98,
+            dasInterval: 23,
+            soundSet: 'Retro',
+            keyBindings: { moveLeft: 'j' },
+        });
+        expect(nodes['reduce-flashing'].checked).toBe(true);
+        expect(nodes['reduced-motion'].checked).toBe(true);
+        expect(nodes['sfx-set'].value).toBe('Retro');
+        expect(nodes['key-moveLeft'].textContent).toBe('J');
+        expect(String(slider.value)).toBe('98');
+        expect(nodes['das-delay-value'].textContent).toBe('98');
+        expect(slider.style.setProperty).toHaveBeenLastCalledWith('--sb-fill', '32.7%');
+
+        manager.update({ reduceFlashing: false, reducedMotion: false, dasInterval: 0 }, false);
+        window.dispatchEvent(new CustomEvent('modalShown', { detail: { modalName: 'settings' } }));
+        expect(nodes['reduce-flashing'].checked).toBe(false);
+        expect(nodes['reduced-motion'].checked).toBe(false);
+        expect(nodes['das-interval-value'].textContent).toBe('0');
+        expect(sound).not.toHaveBeenCalled();
+        expect(localStorage.setItem).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('keeps an active binding capture visible while remote controls update', () => {
+        const manager = managerWithBaseline();
+        const tile = createNode('key-moveLeft');
+        setupDocument([tile]);
+        initializeSettingsUI(manager, {});
+        startKeyboardBindingCapture(tile, manager);
+        const prompt = tile.textContent;
+        manager.update({ keyBindings: { moveLeft: 'j' } });
+        expect(tile.textContent).toBe(prompt);
+        cancelSettingsCapture(manager);
+        expect(tile.textContent).toBe('J');
+        manager.dispose();
+        manager.update({ keyBindings: { moveLeft: 'k' } });
+        expect(tile.textContent).toBe('J');
+    });
+
     it('keeps default bindings intact when a binding is mutated after resetting settings', () => {
         const manager = managerWithBaseline();
         const keyboardDefault = manager.get().keyBindings.moveLeft;
@@ -159,6 +301,25 @@ describe('live settings and coalesced persistence', () => {
 });
 
 describe('single settings capture session', () => {
+    it.each([true, false])('retires binding capture on denied gamepad access (at open %s)', (atOpen) => {
+        const manager = managerWithBaseline();
+        setupDocument();
+        const tile = createNode('gamepad-moveLeft');
+        const initial = manager.get().gamepadBindings.moveLeft;
+        const deny = () => { throw new DOMException('Denied', 'SecurityError'); };
+        if (atOpen) navigator.getGamepads.mockImplementation(deny);
+        const cancel = handleGamepadBinding(tile, manager);
+        if (!atOpen) {
+            expect(tile.classList.contains('listening')).toBe(true);
+            navigator.getGamepads.mockImplementation(deny);
+            vi.advanceTimersByTime(60);
+        }
+        expect(tile.classList.contains('listening')).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(manager.get().gamepadBindings.moveLeft).toBe(initial);
+        expect(() => cancel()).not.toThrow();
+    });
+
     it('cancels replaced gamepad polling and only binds the current control', () => {
         const manager = managerWithBaseline();
         setupDocument();
@@ -213,5 +374,32 @@ describe('single settings capture session', () => {
         expect(update).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
         cancelSettingsCapture(manager);
+    });
+});
+
+describe('binding choices during a failed profile read', () => {
+    it.each([
+        ['keyBindings', 'moveLeft', 'moveRight', 'j'],
+        ['keyBindings', 'moveRight', 'moveLeft', 'j'],
+        ['player2KeyBindings', 'moveLeft', 'moveRight', 'j'],
+        ['gamepadBindings', 'moveLeft', 'moveRight', 4],
+        ['player2GamepadBindings', 'moveLeft', 'moveRight', 4],
+        ['serenityKeyBindings', 'toggleHub', 'nextTheme', 'j'],
+    ])('keeps the new %s assignment over the old %s action', (field, oldAction, action, value) => {
+        const old = managerWithBaseline();
+        old.update({ [field]: { [oldAction]: value } }, false);
+        old.save({ emitEvent: false });
+        const read = vi.spyOn(localStorage, 'getItem');
+        const unavailable = () => { throw new Error('busy'); };
+        read.mockImplementationOnce(unavailable).mockImplementationOnce(unavailable);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const settings = new SettingsManager();
+        settings.load();
+        settings.update({ [field]: { [action]: value } });
+        expect(settings.save()).toBe(false);
+        expect(settings.flushPendingSave()).toBe(true);
+        const layout = new SettingsManager().load()[field];
+        expect(layout[action]).toBe(value);
+        expect(Object.values(layout).filter((button) => button === value)).toHaveLength(1);
     });
 });

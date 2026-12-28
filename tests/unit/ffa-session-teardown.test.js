@@ -33,5 +33,6 @@ describe('session teardown', () => {
         expect(acceptsRematchVote({ gamePhase: 'playing' })).toBe(false);
         expect(acceptsRematchVote({ gamePhase: 'finished' })).toBe(true);
         expect(acceptsRematchVote({ gamePhase: 'finished', _disposed: true })).toBe(false);
+        expect(acceptsRematchVote({ gamePhase: 'finished', _roundRestartTimer: 1 })).toBe(false);
     });
 });

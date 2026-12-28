@@ -13,6 +13,10 @@ import { GAME_MODES } from '../core/constants.js';
 import * as gameplayEvents from '../events/gameplay-events.js';
 import { introAnimation } from '../ui/intro-animation.js';
 
+function wait(ms) {
+    return new Promise((resolve) => { setTimeout(resolve, ms); });
+}
+
 /** @param {any} app the SerenityBlocks app */
 export function installConsoleHarness(app) {
     const prepareForMatchStart = async () => {
@@ -36,7 +40,7 @@ export function installConsoleHarness(app) {
             introAnimation.dismiss();
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await wait(100);
     };
 
     const ensureOnlineMultiplayerMode = async () => {
@@ -47,19 +51,18 @@ export function installConsoleHarness(app) {
             await app.gameModeManager.deactivateCurrentMode();
             await prepareForMatchStart();
             await app.gameModeManager.activateMode(GAME_MODES.ONLINE_MULTIPLAYER);
-            await new Promise((resolve) => setTimeout(resolve, 500));
+            await wait(500);
         } else {
             await prepareForMatchStart();
         }
 
-        const activeMode = app.gameModeManager.getCurrentMode();
-        if (activeMode && !activeMode.isRunning) {
-            await app.gameModeManager.startCurrentMode();
-        }
-
         const onlineMode = app.gameModeManager.getMode(GAME_MODES.ONLINE_MULTIPLAYER);
-        if (!onlineMode) {
+        if (!onlineMode || app.gameModeManager.getCurrentMode() !== onlineMode) {
             throw new Error('Online multiplayer mode not available');
+        }
+        if (!onlineMode.isRunning) await app.gameModeManager.startCurrentMode();
+        if (app.gameModeManager.getCurrentMode() !== onlineMode || !onlineMode.isRunning) {
+            throw new Error('Online multiplayer mode stopped during startup');
         }
 
         return onlineMode;
@@ -302,6 +305,10 @@ export function installConsoleHarness(app) {
     // maxPlayers defaults to 8 (FFA) so a started 2-window match still has open
     // slots — required to exercise drop-in ("Join (next round)") + spectator/full-roster
     // from a 3rd window (?localMp=browse). Pass {maxPlayers:2} for a strict 1v1 cap test.
+    const currentSession = (mode, game) => app.gameModeManager.getCurrentMode() === mode
+        && mode.isRunning && mode.ffaGameState === game;
+    const waiting = (mode, game) => currentSession(mode, game)
+        && game.gamePhase === 'waiting' && !game._matchStarting;
     window.localMpHost = async ({ autoStart = true, maxPlayers = 8 } = {}) => {
         const onlineMode = await ensureOnlineMultiplayerMode();
         await onlineMode.handleCreateLobby({
@@ -312,16 +319,17 @@ export function installConsoleHarness(app) {
             endConditionValue: 5,
             boringRules: false,
         });
+        const fg = onlineMode.ffaGameState;
+        if (!fg?.isHost || !currentSession(onlineMode, fg)) return null;
         console.log('🧪 [LOCAL MP] Hosting. Open a 2nd window with ?localMp=join (or run localMpJoin()).');
         if (autoStart) {
             // Auto-ready + auto-start once the peer joins → one-click into a match.
-            const fg = onlineMode.ffaGameState;
+            const deadline = performance.now() + 90000;
             let hostReadied = false;
-            const poll = setInterval(() => {
-                if (!fg || fg.gamePhase === 'playing') { clearInterval(poll); return; }
+            const poll = () => {
+                if (!waiting(onlineMode, fg) || !fg.isHost || performance.now() >= deadline) return;
                 if (fg.players.size >= 2 && !hostReadied) { fg.setReady?.(true); hostReadied = true; }
                 if (hostReadied && fg.allPlayersReady?.()) {
-                    clearInterval(poll);
                     console.log('🧪 [LOCAL MP] All ready → starting match');
                     // Start EXACTLY ONCE. lobbyWaitingRoom.startMatch() calls
                     // gameState.startMatch() internally and returns undefined, so the old
@@ -332,49 +340,48 @@ export function installConsoleHarness(app) {
                     } else {
                         fg.startMatch?.();
                     }
+                    return;
                 }
-            }, 600);
-            setTimeout(() => clearInterval(poll), 90000);
+                setTimeout(poll, 600);
+            };
+            setTimeout(poll, 600);
         }
         return onlineMode.currentLobbyId;
     };
-    window.localMpJoin = async () => {
+    const joinLocalLobby = async (asSpectator) => {
         const onlineMode = await ensureOnlineMultiplayerMode();
+        const previous = onlineMode.ffaGameState;
         // The host's mock lobby lands in shared localStorage; poll briefly in case
         // the host window hasn't created it yet.
-        let lobbyId = null;
-        for (let i = 0; i < 40 && !lobbyId; i++) {
+        const findLobby = async (remaining) => {
+            if (!currentSession(onlineMode, previous)) return null;
             const lobbies = (await onlineMode.steamNetworking?.getLobbies?.().catch(() => [])) || [];
-            if (lobbies.length) lobbyId = lobbies[lobbies.length - 1].id;
-            if (!lobbyId) await new Promise((r) => setTimeout(r, 500));
-        }
+            if (lobbies.length) return lobbies[lobbies.length - 1].id;
+            if (remaining <= 1) return null;
+            await wait(500);
+            return findLobby(remaining - 1);
+        };
+        const lobbyId = await findLobby(40);
+        if (!currentSession(onlineMode, previous)) return null;
         if (!lobbyId) {
             console.warn('🧪 [LOCAL MP] No mock lobby found — start the host window (?localMp=host) first.');
             return null;
         }
-        await onlineMode.handleJoinLobby(lobbyId);
-        // Auto-ready so the host's barrier completes and the match starts.
-        setTimeout(() => onlineMode.ffaGameState?.setReady?.(true), 800);
-        console.log('🧪 [LOCAL MP] Joined', lobbyId, '— readied up.');
+        await onlineMode.handleJoinLobby(lobbyId, { asSpectator });
+        const game = onlineMode.ffaGameState;
+        if (!game || game === previous || onlineMode.currentLobbyId !== lobbyId
+            || !currentSession(onlineMode, game)) return null;
+        if (!asSpectator) {
+            // A rejoin of the same lobby ID is a different ready barrier.
+            setTimeout(() => {
+                if (waiting(onlineMode, game)) game.setReady(true);
+            }, 800);
+        }
+        console.log(asSpectator ? '🧪 [LOCAL MP] Spectating' : '🧪 [LOCAL MP] Joined', lobbyId);
         return lobbyId;
     };
-    // Join a running/lobby match as a WATCH-ONLY spectator (no board, no input).
-    window.localMpWatch = async () => {
-        const onlineMode = await ensureOnlineMultiplayerMode();
-        let lobbyId = null;
-        for (let i = 0; i < 40 && !lobbyId; i++) {
-            const lobbies = (await onlineMode.steamNetworking?.getLobbies?.().catch(() => [])) || [];
-            if (lobbies.length) lobbyId = lobbies[lobbies.length - 1].id;
-            if (!lobbyId) await new Promise((r) => setTimeout(r, 500));
-        }
-        if (!lobbyId) {
-            console.warn('🧪 [LOCAL MP] No mock lobby found — start the host window (?localMp=host) first.');
-            return null;
-        }
-        await onlineMode.handleJoinLobby(lobbyId, { asSpectator: true });
-        console.log('🧪 [LOCAL MP] Spectating', lobbyId);
-        return lobbyId;
-    };
+    window.localMpJoin = () => joinLocalLobby(false);
+    window.localMpWatch = () => joinLocalLobby(true);
     // Open the LOBBY BROWSER without auto-joining — this is the path that actually
     // shows the per-lobby Join / "Join (next round)" / 👁 Watch buttons. Use this
     // (not ?localMp=join, which auto-joins past the browser) to see the buttons a

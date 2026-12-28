@@ -56,22 +56,12 @@ function visibleGrid(grid, blind) {
         : row));
 }
 
-/**
- * A signature of a grid's hidden cells, for the repaint check.
- * @param {Array<Array<any>>} grid
- * @param {{ cells?: Array<[number, number]> }|null|undefined} blind
- */
-function hiddenCellSignature(grid, blind) {
-    if (!Array.isArray(grid)) return '';
-    const hidden = hiddenIndexSet(blind);
-    let count = 0;
-    let sum = 0;
-    grid.forEach((row, y) => row?.forEach?.((cell, x) => {
-        if (!isHiddenCell(cell, y * 10 + x, hidden)) return;
-        count += 1;
-        sum += y * 10 + x;
-    }));
-    return count ? `${count}:${sum}` : '';
+// Mix without building a string for each occupied cell at display refresh rate.
+function mixCellValue(hash, value) {
+    if (typeof value !== 'string') return Math.imul(hash ^ (value || 0), 16777619);
+    let next = Math.imul(hash ^ value.length, 16777619);
+    for (let i = 0; i < value.length; i++) next = Math.imul(next ^ value.charCodeAt(i), 16777619);
+    return next;
 }
 
 /** A cleared wave's rows hold ~130–160 ms (physics LINE_CLEAR_HOLD_MS); the clean canvas lands as they go. */
@@ -99,6 +89,14 @@ export function waitingTileWords(freeForAll) {
     return freeForAll
         ? { title: 'Waiting', note: 'Plays at a key press' }
         : { title: 'Next round', note: 'Joined mid-match' };
+}
+
+function cancelDeathAnimation(board) {
+    if (board.shakeTimer != null) clearTimeout(board.shakeTimer);
+    if (board.outCardTimer != null) clearTimeout(board.outCardTimer);
+    board.shakeTimer = null;
+    board.outCardTimer = null;
+    board.deathAnimationActive = false;
 }
 
 /**
@@ -149,7 +147,7 @@ export class OpponentWatchManager {
         this._spotlightResizeObserver = null;
         this._spotlightVisibilityObserver = null;
         this.autoWatchEnabled = true;
-        this.autoWatchSignature = '';
+        this._autoAlive = [];
         this.selectionSignature = '';
         this.selectBtn = null;
         this.autoWatchBtn = null;
@@ -165,10 +163,7 @@ export class OpponentWatchManager {
         // Persistent color cache - reused across all renders (saves ~240 Map allocations/sec)
         this._colorCache = new Map();
         this._styleConfigCache = new Map();
-        // Dirty-checking hashes - only redraw when state changes
-        this._boardHashes = new Map(); // playerId -> board hash
-        this._pieceHashes = new Map(); // playerId -> piece signature
-        this._lastNextPieces = new Map(); // playerId -> nextPieces signature
+        this._lastNextPieces = new Map(); // playerId -> last three preview slots
         // Smoothness/perf: only repaint a mini-board when its grid/piece/blind actually
         // changed, instead of an unconditional 60–144fps CPU flood-fill per opponent (which
         // competed with the local board + WebGPU theme for main-thread time → micro-stutter).
@@ -197,7 +192,7 @@ export class OpponentWatchManager {
         this._onThemeOrSettingChange = () => {
             this._colorCache.clear();
             this._styleConfigCache.clear();
-            this._renderSigs.clear();
+            this._invalidateBoardPaint();
             this.styleManager?.refresh?.();
         };
         this._themeUnsub = eventBus.on(EVENTS.THEME_CHANGED, this._onThemeOrSettingChange);
@@ -205,6 +200,10 @@ export class OpponentWatchManager {
             window.addEventListener('settingsChanged', this._onThemeOrSettingChange);
         }
 
+        // A restored 2D canvas has lost its pixels. The board may be stationary.
+        // Capture on the field so replacing tiles and previews needs no rewiring.
+        this._onCanvasRestored = () => this._invalidateBoardPaint();
+        this.container?.addEventListener?.('contextrestored', this._onCanvasRestored, { capture: true });
         this.animationFrameId = null;
         this.startAnimationLoop();
 
@@ -212,19 +211,43 @@ export class OpponentWatchManager {
     }
 
     /**
-     * Compute fast hash for board state (for dirty-checking)
+     * Scan the visible rows once for painting and lock feedback. Keep visibility
+     * separate from the settled hash so expiring a blind never looks like a lock.
+     * Reuse the tile as scratch space even when its grid is mutated in place.
      * @private
      */
-    _computeBoardHash(grid) {
+    _computeBoardHash(grid, stats, blind) {
         if (!grid) return 0;
         let hash = 0;
+        const hidden = hiddenIndexSet(blind);
+        let occupied = 0;
+        let hiddenSig = '';
         for (let row = 4; row < 24; row++) {
             const gridRow = grid[row];
             if (!gridRow) continue;
+            let mask = 0;
             for (let col = 0; col < 10; col++) {
                 const cell = gridRow[col];
-                if (cell) hash ^= (row << 16) | (col << 8) | (typeof cell === 'number' ? cell : 1);
+                if (!cell) continue;
+                occupied++;
+                if (isHiddenCell(cell, row * 10 + col, hidden)) mask |= 1 << col;
+                // Plain XOR cancels a whole O piece. Mix positions in order and
+                // include what changes a component's appearance even at rest.
+                hash = Math.imul(hash ^ (row * 10 + col), 16777619);
+                if (typeof cell === 'object') {
+                    hash = mixCellValue(hash, cell.type ?? cell.shapeKey);
+                    hash = mixCellValue(hash, cell.color);
+                    hash = mixCellValue(hash, cell.id ?? cell.pieceId);
+                } else {
+                    hash = mixCellValue(hash, cell);
+                }
             }
+            if (mask) hiddenSig += `${row}:${mask},`;
+        }
+        if (stats) {
+            stats.occupied = occupied;
+            stats.hiddenSig = hiddenSig;
+            stats.paintHash = hash;
         }
         return hash;
     }
@@ -359,6 +382,7 @@ export class OpponentWatchManager {
      */
     _handleResize() {
         this._invalidateSpotlightLayout();
+        this._invalidateBoardPaint();
         if (!this.container) return;
 
         // Container may BE the .watch-grid element or may wrap it
@@ -549,10 +573,10 @@ export class OpponentWatchManager {
         fx.triggerPieceLockPulse?.(color);
     }
 
-    _maybeTriggerSettledBoardPulse(playerId, board, state) {
+    _maybeTriggerSettledBoardPulse(playerId, board, state, hash) {
         if (!board || !state?.grid) return;
-        const boardHash = this._computeBoardHash(state.grid);
-        const cellCount = this._countOccupiedCells(state.grid);
+        const boardHash = hash ?? this._computeBoardHash(state.grid, board);
+        const cellCount = board.occupied;
         // First observation for this board: seed the baselines, never pulse on join.
         if (board.settledGridHash === undefined || board.settledGridHash === null) {
             board.settledGridHash = boardHash;
@@ -687,6 +711,7 @@ export class OpponentWatchManager {
         this._knockedOut?.delete(id);
         const board = this.playerBoards.get(id);
         if (!board) return;
+        this._getBoardHudNodes(board); // the respawn can beat the first snapshot
         if (board.isWaiting) {
             board.isWaiting = false;
             this._setBoardClass(board, 'waiting', false);
@@ -723,6 +748,9 @@ export class OpponentWatchManager {
 
     clearOpponentEffectStates() {
         this._knockedOut?.clear();
+        this.playerBoards.forEach((board, id) => {
+            if (board.isEliminated) this.reviveOpponent(id);
+        });
         this._boardEffects.forEach((fx) => {
             fx.clearDeaths?.();
             fx.clearAll?.();
@@ -874,7 +902,9 @@ export class OpponentWatchManager {
         }
 
         if (cell.type) {
-            if (cell.type === 'GARBAGE' || cell.type === 'CLEAN_GARBAGE') return this._garbageColor(cell.type, colorValue);
+            if (cell.type === 'GARBAGE' || cell.type === 'CLEAN_GARBAGE') {
+                return this._garbageColor(cell.type, colorValue);
+            }
             colorValue = this._getThemedColor(cell.type, colorValue, cache);
         }
 
@@ -920,38 +950,97 @@ export class OpponentWatchManager {
     }
 
     startAnimationLoop() {
-        if (this.animationFrameId) return;
+        if (this.animationFrameId != null) return;
         const animate = () => {
-            this._animate();
+            // A transient paint failure must not stop all opponents for the rest of the match.
             this.animationFrameId = requestAnimationFrame(animate);
+            this._animate();
         };
         this.animationFrameId = requestAnimationFrame(animate);
     }
 
+    // The countdown starts this field before the match driver. Both schedule
+    // their next frame before rendering, so one reordering at each start keeps
+    // the field reading the current frame instead of the previous one.
+    scheduleAfterRenderDriver(generation) {
+        if (generation == null || this._paintDriver === generation || this.animationFrameId == null) return;
+        this.stopAnimationLoop();
+        this._paintDriver = generation;
+        this.startAnimationLoop();
+    }
+
     stopAnimationLoop() {
-        if (this.animationFrameId) {
+        this._paintDriver = null;
+        if (this.animationFrameId != null) {
             cancelAnimationFrame(this.animationFrameId);
             this.animationFrameId = null;
         }
     }
 
+    _invalidateBoardPaint() {
+        this._paintVersion = (this._paintVersion || 0) + 1;
+        this._renderSigs?.clear();
+        this._lastNextPieces?.clear();
+        this._spotlightSig = null;
+        this._refreshPreviews = true;
+    }
+
+    _scheduleContextRetry(board) {
+        // A context that failed to initialize may never emit contextrestored.
+        // Retry on the existing paint loop, without a timer per tile.
+        if (board.ctx === null || board.nextCtxs?.includes(null)) {
+            board.contextRetryAt ??= performance.now() + 1000;
+        } else {
+            board.contextRetryAt = null;
+        }
+    }
+
+    _retryBoardContexts(board) {
+        board.contextRetryAt = null;
+        if (board.ctx === null) {
+            board.ctx = board.canvas.getContext('2d');
+            this._renderSigs.delete(board.playerKey);
+        }
+        if (board.nextCtxs?.includes(null)) {
+            const canvases = board.element.querySelectorAll('.opponent-next-piece canvas');
+            board.nextCtxs = Array.from(canvases, (canvas) => canvas.getContext('2d'));
+            this._lastNextPieces.delete(board.playerKey);
+        }
+        this._scheduleContextRetry(board);
+    }
+
     _animate() {
+        const refreshPreviews = this._refreshPreviews;
+        this._refreshPreviews = false;
         this.watchedPlayers.forEach((playerId) => {
             const player = this._getPlayerById(playerId);
             const board = this.playerBoards.get(playerId);
-            if (!(player && board && player.grid)) return;
+            if (!player || !board) return;
+            const retry = board.contextRetryAt != null
+                && (refreshPreviews || performance.now() >= board.contextRetryAt);
+            if (retry) this._retryBoardContexts(board);
+            // A theme switch or resize can happen with no new snapshot.
+            if (board.pendingPreview || refreshPreviews || retry) {
+                this._updateNextQueue(playerId, board, board.pendingPreview ?? player.nextPieces);
+                board.pendingPreview = null;
+            }
+            if (!player.grid || board.ctx === null) return;
 
+            // Compare the same interpolated sample we present, even when several
+            // updates arrived between paints or the host kept the grid reference.
+            const hash = this._computeBoardHash(player.grid, board, player.blind);
+            this._maybeTriggerSettledBoardPulse(playerId, board, player, hash);
+            let sig;
             if (this._opponentDirtyCheck) {
                 // Repaint only when the board/piece/hidden cells actually changed; everything
                 // is event-driven (≈30Hz snapshots), not per-frame. The separate clear-FLASH
                 // overlay canvas is unaffected.
-                const blindSig = hiddenCellSignature(player.grid, player.blind);
-                const sig = `${this._computeBoardHash(player.grid)}|${this._computePieceHash(player.currentPiece)}|${blindSig}`;
+                sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${board.hiddenSig}`;
                 if (this._renderSigs.get(playerId) === sig) return;
-                this._renderSigs.set(playerId, sig);
             }
 
-            this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind);
+            this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind, board);
+            if (sig) this._renderSigs.set(playerId, sig);
         });
 
         // Spectator main board: render the selected player full-size each frame.
@@ -971,7 +1060,6 @@ export class OpponentWatchManager {
         this._updateAutoWatchUI();
 
         if (this.autoWatchEnabled) {
-            this.autoWatchSignature = this._buildAutoSignature(this.allPlayers);
             this.autoSelectOpponents({ preserveCurrent: false });
         }
         this._updateSelectionList(undefined, { force: true });
@@ -988,18 +1076,6 @@ export class OpponentWatchManager {
         this.updateWatchingCount();
         this._updateSelectionList(undefined, { force: true });
         return true;
-    }
-
-    _buildAutoSignature(sourcePlayers = this.allPlayers) {
-        const entries = sourcePlayers
-            .map((player) => ({
-                id: this._getPlayerId(player),
-                alive: player?.isAlive === false ? '0' : '1',
-            }))
-            .filter((entry) => entry.id && entry.id !== this.localPlayerId)
-            .sort((a, b) => a.id.localeCompare(b.id))
-            .map((entry) => `${entry.id}:${entry.alive}`);
-        return entries.join('|');
     }
 
     _buildSelectionSignature(playerStates = []) {
@@ -1074,12 +1150,10 @@ export class OpponentWatchManager {
      */
     setSpotlight(canvasEl, { onChange, garbage } = {}) {
         if (!canvasEl) return;
-        this._spotlightResizeObserver?.disconnect();
-        this._spotlightResizeObserver = null;
-        this._spotlightVisibilityObserver?.disconnect();
-        this._spotlightVisibilityObserver = null;
-        this._spotlightLayout = null;
+        this._releaseSpotlightLayout();
+        this.spotlightCanvas?.removeEventListener?.('contextrestored', this._onCanvasRestored);
         this.spotlightCanvas = canvasEl;
+        canvasEl.addEventListener?.('contextrestored', this._onCanvasRestored);
         this.spotlightCtx = canvasEl.getContext('2d');
         this.spotlightMode = true;
         if (onChange) this.onSpotlightChange = onChange;
@@ -1174,6 +1248,19 @@ export class OpponentWatchManager {
         this._spotlightSig = null;
     }
 
+    _releaseSpotlightLayout() {
+        this._spotlightResizeObserver?.disconnect();
+        this._spotlightResizeObserver = null;
+        this._spotlightVisibilityObserver?.disconnect();
+        this._spotlightVisibilityObserver = null;
+        const layout = this._spotlightLayout;
+        this._spotlightLayout = null;
+        // The same card is reused for the next local board. Only undo our own sizing.
+        if (layout?.card && layout.appliedWidth && layout.card.style.width === layout.appliedWidth) {
+            layout.card.style.width = layout.originalWidth;
+        }
+    }
+
     _resizeSpotlight() {
         const canvas = this.spotlightCanvas;
         if (!canvas) return;
@@ -1182,15 +1269,12 @@ export class OpponentWatchManager {
         const moved = (node) => node?.contains && !node.contains(canvas);
         if (!layout || layout.canvas !== canvas || detached(layout.card)
             || moved(layout.stage) || moved(layout.panel)) {
-            this._spotlightResizeObserver?.disconnect();
-            this._spotlightResizeObserver = null;
-            this._spotlightVisibilityObserver?.disconnect();
-            this._spotlightVisibilityObserver = null;
+            this._releaseSpotlightLayout();
             const stage = canvas.closest('.spectator-spotlight-stage') || canvas.parentElement;
             const panel = canvas.closest('.main-board-panel');
             const card = document.getElementById('online-player-card');
             layout = {
-                canvas, stage, panel, card, dirty: true,
+                canvas, stage, panel, card, dirty: true, originalWidth: card?.style.width || '',
             };
             this._spotlightLayout = layout;
             if (typeof ResizeObserver !== 'undefined') {
@@ -1237,7 +1321,7 @@ export class OpponentWatchManager {
         // the board + bar together fit the column instead of overflowing it.
         const garbageCol = this._spotlightGarbage ? 26 : 0;
         const availW = fullW - garbageCol;
-        const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : (stage.clientHeight || 0);
+        const vh = (typeof window !== 'undefined' && window.innerHeight) || stage.clientHeight || 0;
         const availH = Math.min(stage.clientHeight || 0, vh);
         if (availW <= 0 || availH <= 0) return;
         let w = Math.min(availW, Math.floor(availH / 2));
@@ -1260,7 +1344,10 @@ export class OpponentWatchManager {
         // the frame. +40 ≈ the host/peer board↔frame margin; clamped so it never exceeds the column.
         if (card) {
             const cardW = `${Math.min(w + 40 + garbageCol, fullW)}px`;
-            if (card.style.width !== cardW) card.style.width = cardW;
+            if (card.style.width !== cardW) {
+                card.style.width = cardW;
+                layout.appliedWidth = cardW;
+            }
         }
     }
 
@@ -1298,14 +1385,16 @@ export class OpponentWatchManager {
 
         if (!player.grid) return;
 
+        let sig;
         if (this._opponentDirtyCheck) {
-            const blindSig = hiddenCellSignature(player.grid, player.blind);
-            const sig = `${this._computeBoardHash(player.grid)}|${this._computePieceHash(player.currentPiece)}|${blindSig}`;
+            this._spotlightScan ??= {};
+            const hash = this._computeBoardHash(player.grid, this._spotlightScan, player.blind);
+            sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${this._spotlightScan.hiddenSig}`;
             if (this._spotlightSig === sig) return;
-            this._spotlightSig = sig;
         }
 
-        this._renderMiniBoard(this.spotlightCtx, player.grid, player.currentPiece, player.blind);
+        this._renderMiniBoard(this.spotlightCtx, player.grid, player.currentPiece, player.blind, this._spotlightScan);
+        if (sig) this._spotlightSig = sig;
     }
 
     /**
@@ -1326,8 +1415,6 @@ export class OpponentWatchManager {
             const id = this._getPlayerId(p);
             return id && id !== this.localPlayerId;
         });
-        this.autoWatchSignature = this._buildAutoSignature(this.allPlayers);
-
         if (this.autoWatchEnabled) {
             this.autoSelectOpponents();
         } else {
@@ -1343,6 +1430,9 @@ export class OpponentWatchManager {
      */
     autoSelectOpponents({ preserveCurrent = true } = {}) {
         if (!this.autoWatchEnabled) return;
+        // setPlayers owns roster order. Keep values separate from the mutable
+        // seats and only rebuild this small array when we actually select.
+        this._autoAlive = this.allPlayers.map((player) => player.isAlive !== false);
         // Everyone fits: the roster's order, so a knock-out never reshuffles the field.
         if (this.allPlayers.length <= this.maxVisible) {
             this._setWatchedPlayers(this.allPlayers.map((p) => this._getPlayerId(p)));
@@ -1421,6 +1511,7 @@ export class OpponentWatchManager {
 
         // Clear container
         this.container.innerHTML = '';
+        this.playerBoards.forEach(cancelDeathAnimation);
         this.playerBoards.clear();
 
         // Create mini-board for each watched player
@@ -1443,7 +1534,7 @@ export class OpponentWatchManager {
             const playerKey = this._getPlayerId(player);
 
             // Store using the original ID from the player object to match updateFromState
-            this.playerBoards.set(playerKey, {
+            const board = {
                 playerKey,
                 canvas,
                 ctx: canvas.getContext('2d'),
@@ -1458,7 +1549,9 @@ export class OpponentWatchManager {
                 settledCellCount: player.grid ? this._countOccupiedCells(player.grid) : null,
                 name: player.name,
                 element: boardEl,
-            });
+            };
+            this.playerBoards.set(playerKey, board);
+            this._scheduleContextRetry(board);
 
             // Phase 1+2: attach a transient clear-FLASH/combo overlay to this opponent's
             // frame. It paints on its OWN overlay canvas (z-12) over the mini-board and
@@ -1480,13 +1573,12 @@ export class OpponentWatchManager {
 
             // Initial render
             if (player.grid) {
-                // Use the map entry we just created (using player.id)
-                this._renderMiniBoard(this.playerBoards.get(playerKey).ctx, player.grid, player.currentPiece, player.blind);
+                this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind);
             }
-            if (player.nextPieces && this.playerBoards.get(playerKey).nextCtxs) {
-                this._renderNextQueue(this.playerBoards.get(playerKey).nextCtxs, player.nextPieces);
+            if (player.nextPieces && board.nextCtxs) {
+                this._renderNextQueue(board.nextCtxs, player.nextPieces);
             }
-            this._updateGarbageMeter(this.playerBoards.get(playerKey), player);
+            this._updateGarbageMeter(board, player);
         });
 
         // Shape the grid to the actual number of boards, then recalculate canvas sizes now
@@ -1569,11 +1661,9 @@ export class OpponentWatchManager {
         if (!playerStates) return;
 
         // Sync allPlayers with latest state to ensure fresh data when swapping
-        const stateMap = new Map();
         playerStates.forEach((state) => {
             const stateId = this._getPlayerId(state);
             if (!stateId) return;
-            stateMap.set(stateId, state);
             const player = this.allPlayers.find((p) => this._getPlayerId(p) === stateId);
             if (player) {
                 const preservedId = player.id;
@@ -1582,12 +1672,12 @@ export class OpponentWatchManager {
             }
         });
 
-        if (this.autoWatchEnabled) {
-            const signature = this._buildAutoSignature(Array.from(stateMap.values()));
-            if (signature && signature !== this.autoWatchSignature) {
-                this.autoWatchSignature = signature;
-                this.autoSelectOpponents();
-            }
+        // A stats-only packet says nothing about a respawn. Compare the
+        // merged roster once, regardless of packet order or duplicate IDs.
+        if (this.autoWatchEnabled && this.allPlayers.some(
+            (player, i) => (player.isAlive !== false) !== this._autoAlive[i],
+        )) {
+            this.autoSelectOpponents();
         }
 
         playerStates.forEach((state) => {
@@ -1596,31 +1686,14 @@ export class OpponentWatchManager {
             const board = this.playerBoards.get(stateId);
             if (board) {
                 const hud = this._getBoardHudNodes(board);
-                this._maybeTriggerSettledBoardPulse(stateId, board, state);
-
-                // PERF: Dirty-checking - only redraw if state changed
-                // OBSOLETE: _renderMiniBoard is now called in animation loop for smooth ghost pieces
-                /*
-                const boardHash = this._computeBoardHash(state.grid);
-                const pieceHash = this._computePieceHash(state.currentPiece);
-                const prevBoardHash = this._boardHashes.get(stateId);
-                const prevPieceHash = this._pieceHashes.get(stateId);
-
-                // Only redraw canvas if board or piece changed
-                if (boardHash !== prevBoardHash || pieceHash !== prevPieceHash) {
-                    this._renderMiniBoard(board.ctx, state.grid, state.currentPiece);
-                    this._boardHashes.set(stateId, boardHash);
-                    this._pieceHashes.set(stateId, pieceHash);
-                }
-                */
-
-                // Update next queue only if changed
-                if (state.nextPieces && board.nextCtxs) {
-                    const nextSig = state.nextPieces.slice(0, 3).join(',');
-                    const prevNextSig = this._lastNextPieces.get(stateId);
-                    if (nextSig !== prevNextSig) {
-                        this._renderNextQueue(board.nextCtxs, state.nextPieces);
-                        this._lastNextPieces.set(stateId, nextSig);
+                // Coalesce snapshots and interpolated samples before reading
+                // layout and drawing the three preview canvases.
+                if (state.nextPieces) {
+                    if (this.animationFrameId != null) {
+                        board.pendingPreview = state.nextPieces;
+                    } else {
+                        board.pendingPreview = null;
+                        this._updateNextQueue(stateId, board, state.nextPieces);
                     }
                 }
 
@@ -1704,7 +1777,7 @@ export class OpponentWatchManager {
         if (sameElement && hud.complete && owns(hud.fragsEl) && owns(hud.gridCanvas)
             && owns(hud.highlightPiece) && owns(board.garbageMeter)
             && owns(board.garbageFill) && owns(board.garbageSegments) && owns(board.frame)
-            && (!board.nextCtxs || board.nextCtxs.every((ctx) => owns(ctx.canvas)))) return hud;
+            && (!board.nextCtxs || board.nextCtxs.every((ctx) => owns(ctx?.canvas)))) return hud;
 
         const garbageRequired = Boolean(hud?.garbageRequired
             || board.garbageMeter || board.garbageFill || board.garbageSegments);
@@ -1727,7 +1800,7 @@ export class OpponentWatchManager {
         rewire('garbageSegments', '.opponent-garbage-segments');
         rewire('frame', '.opponent-grid-frame');
         if (board._hud && element.querySelectorAll
-            && (!sameElement || board.nextCtxs?.some((ctx) => !owns(ctx.canvas)))) {
+            && (!sameElement || board.nextCtxs?.some((ctx) => !owns(ctx?.canvas)))) {
             board.nextCtxs = Array.from(element.querySelectorAll('.opponent-next-piece canvas'))
                 .map((canvas) => canvas.getContext('2d'));
             this._lastNextPieces?.delete(board.playerKey);
@@ -1737,6 +1810,7 @@ export class OpponentWatchManager {
             if (hud.gridCanvas.getContext) board.ctx = hud.gridCanvas.getContext('2d');
             this._renderSigs?.delete(board.playerKey);
         }
+        this._scheduleContextRetry(board);
         // A card can temporarily lose a child during replacement. Retry incomplete
         // markup until it is restored instead of retaining a cached null forever.
         hud.complete = Boolean(hud.fragsEl && hud.gridCanvas && hud.highlightPiece
@@ -1753,6 +1827,17 @@ export class OpponentWatchManager {
         else board.element.classList.remove(name);
     }
 
+    _updateNextQueue(playerId, board, nextPieces) {
+        if (!nextPieces || !board.nextCtxs) return;
+        // Interpolation offers the same three pieces every frame. Snapshot
+        // their values only after a successful paint, including an empty queue.
+        const last = this._lastNextPieces.get(playerId);
+        if (last && last.length === Math.min(nextPieces.length, 3)
+            && last[0] === nextPieces[0] && last[1] === nextPieces[1] && last[2] === nextPieces[2]) return;
+        this._renderNextQueue(board.nextCtxs, nextPieces);
+        this._lastNextPieces.set(playerId, nextPieces.slice(0, 3));
+    }
+
     /**
      * Render next queue for opponent into individual piece canvases
      */
@@ -1763,7 +1848,8 @@ export class OpponentWatchManager {
 
         for (let i = 0; i < Math.min(slots, nextPieces.length); i++) {
             const ctx = ctxs[i];
-            const canvas = ctx.canvas;
+            if (!ctx) continue;
+            const { canvas } = ctx;
 
             // CSS sets the pixel size of the canvas, we just need to match internal res
             const rect = canvas.getBoundingClientRect();
@@ -1820,7 +1906,6 @@ export class OpponentWatchManager {
         const isQueue = queue && typeof queue.getTotalLines === 'function';
         const rawAmount = state?.garbagePending ?? state?.pendingGarbage ?? 0;
         const amount = isQueue ? queue.getTotalLines() : Number(rawAmount || 0);
-        const percentage = Math.min(100, (amount / 20) * 100);
 
         let shown = board._garbageShown;
         if (!shown || shown.fill !== board.garbageFill || shown.meter !== board.garbageMeter
@@ -1828,20 +1913,37 @@ export class OpponentWatchManager {
             shown = { fill: board.garbageFill, meter: board.garbageMeter, segments: board.garbageSegments };
             board._garbageShown = shown;
         }
-        const height = `${percentage}%`;
-        if (shown.height !== height) {
-            board.garbageFill.style.height = height;
-            shown.height = height;
-        }
-
-        if (board.garbageSegments) {
-            // Compare rendered values rather than queue identity/length: snapshots may
-            // allocate equivalent queues, or mutate a colour/type at the same total.
-            const signature = this._getGarbageSignature(isQueue ? queue : null, amount);
-            if (shown.signature !== signature) {
-                this._renderGarbageSegments(board.garbageSegments, isQueue ? queue : null, amount);
-                shown.signature = signature;
+        const changed = shown.amount !== amount;
+        if (board.garbageSegments && (changed || isQueue || shown.colors?.length)) {
+            // Cache only the ordered colors that draw the segments. A new
+            // queue can be equivalent, or one row can change color in place.
+            shown.colors ??= [];
+            const { colors } = shown;
+            let index = 0;
+            let repaint = changed;
+            if (isQueue && amount > 0) {
+                for (const entry of queue.entries) {
+                    if (entry.type !== 'line') continue;
+                    const color = typeof entry.color === 'string' && entry.color ? entry.color : '#808080';
+                    if (colors[index] !== color) {
+                        colors[index] = color;
+                        repaint = true;
+                    }
+                    index += 1;
+                }
             }
+            if (colors.length !== index) {
+                colors.length = index;
+                repaint = true;
+            }
+            if (repaint) this._renderGarbageSegments(board.garbageSegments, isQueue ? queue : null, amount);
+        }
+        if (!changed) return;
+        shown.amount = amount;
+        const height = Math.min(100, (amount / 20) * 100);
+        if (shown.height !== height) {
+            board.garbageFill.style.height = `${height}%`;
+            shown.height = height;
         }
 
         if (board.garbageMeter) {
@@ -1852,18 +1954,6 @@ export class OpponentWatchManager {
             shown.pending = pending;
             shown.warning = warning;
         }
-    }
-
-    _getGarbageSignature(queue, amount) {
-        let signature = String(amount);
-        if (queue && amount > 0) {
-            queue.entries.forEach((entry) => {
-                if (entry.type !== 'line') return;
-                const color = String(entry.color || '#808080');
-                signature += `|${color.length}:${color}`;
-            });
-        }
-        return signature;
     }
 
     _renderGarbageSegments(container, garbageQueue, totalLines) {
@@ -1891,7 +1981,7 @@ export class OpponentWatchManager {
         const scale = totalLines > maxLines ? maxLines / totalLines : 1;
 
         segments.forEach((segment) => {
-            const height = (segment.lines * scale / maxLines) * 100;
+            const height = ((segment.lines * scale) / maxLines) * 100;
             const div = document.createElement('div');
             div.className = 'opponent-garbage-segment';
             div.style.height = `${height}%`;
@@ -1912,13 +2002,19 @@ export class OpponentWatchManager {
             return;
         }
 
+        cancelDeathAnimation(board);
         board.deathAnimationActive = true;
         container.classList.add('death-shake', 'is-struck');
-        setTimeout(() => container.classList.remove('death-shake', 'is-struck'), 650);
+        board.shakeTimer = setTimeout(() => {
+            board.shakeTimer = null;
+            container.classList.remove('death-shake', 'is-struck');
+        }, 650);
 
-        setTimeout(() => {
-            this._createOpponentDeathOverlay(container, killerName);
+        board.outCardTimer = setTimeout(() => {
+            board.outCardTimer = null;
             board.deathAnimationActive = false;
+            if (!board.isEliminated || this.playerBoards.get(board.playerKey) !== board) return;
+            this._createOpponentDeathOverlay(container, killerName);
         }, 500);
     }
 
@@ -1983,7 +2079,8 @@ export class OpponentWatchManager {
     }
 
     _clearOpponentDeathState(board) {
-        const container = board?.frame || board?.element;
+        cancelDeathAnimation(board);
+        const container = board.frame || board.element;
         if (!container) return;
         if (board?.playerKey) {
             this.setOpponentDeadState(board.playerKey, false);
@@ -1995,7 +2092,6 @@ export class OpponentWatchManager {
         }
 
         container.classList.remove('death-shake', 'is-struck');
-        board.deathAnimationActive = false;
     }
 
     /**
@@ -2051,7 +2147,8 @@ export class OpponentWatchManager {
             const isDead = state.isAlive === false && state.awaitingSpawn !== true;
             const toggleLabel = isWatched ? '-' : '+';
             return `
-                <button class="opponent-selection-item ${isWatched ? 'watched' : ''} ${isDead ? 'dead' : ''}" type="button" data-player-id="${escapeAttribute(id)}" aria-pressed="${isWatched}">
+                <button class="opponent-selection-item ${isWatched ? 'watched' : ''} ${isDead ? 'dead' : ''}"
+                    type="button" data-player-id="${escapeAttribute(id)}" aria-pressed="${isWatched}">
                     <span class="selection-toggle">${toggleLabel}</span>
                     <span class="selection-name">${this._escapeHtml(player.name)}</span>
                     <span class="selection-frags">${fragLabel(state.frags)}</span>
@@ -2098,17 +2195,23 @@ export class OpponentWatchManager {
      * Render a mini-board to canvas
      * Uses 8px block size for compact display
      */
-    _renderMiniBoard(ctx, grid, currentPiece, blind) {
+    _renderMiniBoard(ctx, grid, currentPiece, blind, scan) {
         if (!ctx || !grid) return;
 
-        // Dynamically get the parent frame's actual dimensions or the element's client dimensions
-        // This ensures the internal canvas resolution exactly matches the CSS display resolution
-        const canvas = ctx.canvas;
-        const rect = canvas.getBoundingClientRect();
-
-        // Only resize if the dimensions have actually changed to avoid expensive DOM operations
-        const displayWidth = Math.floor(rect.width) || parseFloat(getComputedStyle(canvas).getPropertyValue('--mini-canvas-width-px')) || 80;
-        const displayHeight = Math.floor(rect.height) || parseFloat(getComputedStyle(canvas).getPropertyValue('--mini-canvas-height-px')) || 160;
+        // The online field sets these exact CSS dimensions in _handleResize.
+        // Reading each tile's bounds here can force layout after a HUD write and
+        // includes transient transforms such as a shake. Spotlight sizes separately.
+        const { canvas } = ctx;
+        const block = ctx === this.spotlightCtx ? 0 : (this._fieldLayout?.block || 0);
+        let displayWidth = block * 10;
+        let displayHeight = block * 20;
+        if (!block) {
+            const rect = canvas.getBoundingClientRect();
+            displayWidth = Math.floor(rect.width)
+                || parseFloat(getComputedStyle(canvas).getPropertyValue('--mini-canvas-width-px')) || 80;
+            displayHeight = Math.floor(rect.height)
+                || parseFloat(getComputedStyle(canvas).getPropertyValue('--mini-canvas-height-px')) || 160;
+        }
 
         if (canvas.width !== displayWidth || canvas.height !== displayHeight) {
             canvas.width = displayWidth;
@@ -2126,15 +2229,14 @@ export class OpponentWatchManager {
         // Calculate dynamic block size based on the new, true canvas width.
         const blockSize = canvas.width / 10;
 
-        // Clear canvas
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.imageSmoothingEnabled = false;
-        ctx.fillStyle = 'rgba(10, 15, 25, 0.6)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        // Render cohesive opponent grid blocks; hidden cells (blind attacks) stay hidden here
-        // too, as on that player's own board.
-        this._drawCohesiveGrid(ctx, visibleGrid(grid, blind), blockSize, this._colorCache);
+        const layer = this._settledLayer(ctx, grid, blind, scan);
+        if (layer?.canvas) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(layer.canvas, 0, 0);
+        } else {
+            this._paintSettledGrid(ctx, grid, blind, layer?.parts);
+        }
 
         if (currentPiece && currentPiece.shape) {
             const ghostY = this._calculateGhostY(currentPiece, grid);
@@ -2145,7 +2247,57 @@ export class OpponentWatchManager {
         }
     }
 
-    _drawCohesiveGrid(ctx, grid, blockSize, colorCache) {
+    _paintSettledGrid(ctx, grid, blind, parts) {
+        const { width, height } = ctx.canvas;
+        ctx.clearRect(0, 0, width, height);
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = 'rgba(10, 15, 25, 0.6)';
+        ctx.fillRect(0, 0, width, height);
+        const cells = parts?.length ? grid : visibleGrid(grid, blind);
+        this._drawCohesiveGrid(ctx, cells, width / 10, this._colorCache, parts);
+    }
+
+    // One background per visible tile or spotlight. Keep the ghost, current piece
+    // and effects live while the stack is unchanged between locks.
+    _settledLayer(ctx, grid, blind, scan) {
+        if (!this._opponentDirtyCheck || !scan?.occupied || !ctx.drawImage || !this._getStyleManager()) return null;
+        const { width, height } = ctx.canvas;
+        const key = `${scan.paintHash}|${scan.hiddenSig}|${width}x${height}|${this._paintVersion}`;
+        if (scan.layer?.paint?.isContextLost?.()) return null;
+        if (scan.layer?.key === key) return scan.layer;
+
+        // Pulse opacity samples the clock in drawPieceSolid. Retain just the
+        // shapes and styles for an animated palette, never its pixels.
+        const style = this._getStyleConfig('I');
+        if (style.renderMode === 'glow' && (style.effects?.pulse || style.rendererOverrides?.canvas?.pulse)) {
+            scan.layer = { key, parts: [] };
+            return scan.layer;
+        }
+        if (!scan.layer?.canvas) {
+            const canvas = document.createElement('canvas');
+            const paint = canvas.getContext?.('2d');
+            if (!paint) return null;
+            const layer = { canvas, paint, key: null };
+            canvas.addEventListener?.('contextlost', () => { layer.key = null; });
+            scan.layer = layer;
+        }
+        const { layer } = scan;
+        if (layer.canvas.width !== width || layer.canvas.height !== height) {
+            layer.canvas.width = width;
+            layer.canvas.height = height;
+        }
+        this._paintSettledGrid(layer.paint, grid, blind);
+        layer.key = key;
+        return layer;
+    }
+
+    _drawCohesiveGrid(ctx, grid, blockSize, colorCache, parts) {
+        if (parts?.length) {
+            for (const part of parts) {
+                drawPieceSolid(ctx, part.shape, part.x, part.y, blockSize, part.style);
+            }
+            return;
+        }
         if (!grid || grid.length === 0) return;
 
         const rows = grid.length;
@@ -2222,7 +2374,7 @@ export class OpponentWatchManager {
                 }
 
                 // Get themed style config
-                let baseStyle = this._getStyleConfig(cellType);
+                const baseStyle = this._getStyleConfig(cellType);
                 let styleConfig;
                 if (baseStyle) {
                     styleConfig = { ...baseStyle, effects: { ...(baseStyle.effects || {}) } };
@@ -2254,6 +2406,11 @@ export class OpponentWatchManager {
                 const offsetY = (minY - 4) * blockSize;
 
                 // Draw component cohesively
+                if (parts) {
+                    parts.push({
+                        shape: pieceShape, x: offsetX, y: offsetY, style: styleConfig,
+                    });
+                }
                 drawPieceSolid(ctx, pieceShape, offsetX, offsetY, blockSize, styleConfig);
             }
         }
@@ -2290,12 +2447,15 @@ export class OpponentWatchManager {
     }
 
     _calculateGhostY(piece, grid) {
-        let ghostY = Math.round(Number(piece.y) || 0);
+        const start = Math.round(Number(piece.y) || 0);
         const x = Math.round(Number(piece.x) || 0);
-        while (this._canPlacePiece(piece, grid, x, ghostY + 1)) {
-            ghostY++;
-        }
-        return ghostY;
+        // An empty shape can pass every collision check, even below the
+        // board. Malformed coordinates can also fail to advance on addition.
+        const rows = grid?.length || 0;
+        if (!Number.isSafeInteger(start) || start < -rows || start >= rows) return start;
+        let ghostY = start;
+        while (ghostY < rows && this._canPlacePiece(piece, grid, x, ghostY + 1)) ghostY++;
+        return ghostY < rows ? ghostY : start;
     }
 
     _canPlacePiece(piece, grid, checkX, checkY) {
@@ -2340,6 +2500,8 @@ export class OpponentWatchManager {
      */
     destroy() {
         this.stopAnimationLoop();
+        this.container?.removeEventListener?.('contextrestored', this._onCanvasRestored, { capture: true });
+        this.spotlightCanvas?.removeEventListener?.('contextrestored', this._onCanvasRestored);
         this.spectatorPad?.dispose?.();
         this.spectatorPad = null;
 
@@ -2360,20 +2522,18 @@ export class OpponentWatchManager {
             this.resizeObserver.disconnect();
             this.resizeObserver = null;
         }
-        this._spotlightResizeObserver?.disconnect();
-        this._spotlightResizeObserver = null;
-        this._spotlightVisibilityObserver?.disconnect();
-        this._spotlightVisibilityObserver = null;
-        this._spotlightLayout = null;
+        this._releaseSpotlightLayout();
 
         this._boardEffects.forEach((fx) => { try { fx.destroy(); } catch (e) { /* noop */ } });
         this._boardEffects.clear();
         this._knockedOut?.clear();
+        this.playerBoards.forEach(cancelDeathAnimation);
         this.playerBoards.clear();
         this.watchedPlayers = [];
         this.allPlayers = [];
         this.spotlightCanvas = null;
         this.spotlightCtx = null;
+        this._spotlightScan = null;
         this.spotlightPlayerId = null;
         this.spotlightMode = false;
         this.onSpotlightChange = null;

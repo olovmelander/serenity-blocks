@@ -14,8 +14,7 @@ import { isOdysseyWorldInterlude } from './odyssey-world-interlude.js';
  */
 export async function startOdysseyNewJourney(mode) {
     if (!mode?.isInBoardView || mode.isEnteringLevel || isOdysseyWorldInterlude(mode)) return false;
-    mode.odysseyState.reset();
-    mode.odysseyState.save();
+    if (!mode.odysseyState.reset()) return false;
     mode.selectedLevelId = 1;
     mode.boardController?.updateProgress?.(mode._buildOdysseyProgressData());
     mode._updateHeaderProgress();
@@ -40,7 +39,11 @@ export function wireOdysseyNewJourney(root, onConfirm) {
     // Escape and B cancel the confirmation, not the whole navigator (sheet-input.js).
     panel.setAttribute?.('data-escape-back', '#odyssey-new-journey-cancel-btn');
 
+    const copy = root.querySelector('.odyssey-new-journey__copy');
+    const warning = copy?.textContent;
+    copy?.setAttribute?.('aria-live', 'polite');
     const setOpen = (isOpen, { focus = true } = {}) => {
+        if (copy) copy.textContent = warning;
         panel.hidden = !isOpen;
         open.hidden = isOpen;
         open.setAttribute?.('aria-expanded', String(isOpen));
@@ -51,13 +54,15 @@ export function wireOdysseyNewJourney(root, onConfirm) {
     confirm.addEventListener('click', () => {
         if (confirm.disabled) return;
         confirm.disabled = true;
-        // The reset starts on this press; the panel closes when it has settled either way.
         new Promise((resolve) => { resolve(onConfirm?.()); })
+            .then((started) => {
+                if (started !== false) setOpen(false, { focus: false });
+                else if (copy && !panel.hidden) {
+                    copy.textContent = `Could not start over. Your journey was kept. ${warning}`;
+                }
+            })
             .catch((error) => console.warn('[Odyssey] New journey could not start:', error))
-            .finally(() => {
-                confirm.disabled = false;
-                setOpen(false, { focus: false });
-            });
+            .finally(() => { confirm.disabled = false; });
     });
     return { setOpen };
 }

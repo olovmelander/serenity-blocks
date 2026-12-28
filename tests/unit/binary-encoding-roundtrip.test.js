@@ -12,6 +12,8 @@ import {
     describe, expect, it, vi,
 } from 'vitest';
 import {
+    BinaryDecoder,
+    BinaryEncoder,
     getBinaryEncoder,
     getBinaryDecoder,
     compareEncodingSizes,
@@ -68,6 +70,371 @@ function appendTrailingByte(buffer, value = 0xa5) {
     tailed[bytes.byteLength] = value;
     return tailed.buffer;
 }
+
+describe('snapshot packet ownership', () => {
+    it('reuses one scratch buffer across full and delta packets without exposing its contents', () => {
+        const encoder = new BinaryEncoder();
+        const full = vi.spyOn(encoder, '_encodePlayer');
+        const delta = vi.spyOn(encoder, '_encodePlayerDelta');
+        const base = makeSnapshot([makePlayer({ name: '長い名前'.repeat(10), pieceCursor: 5 })]);
+        const later = makeSnapshot([makePlayer({ name: 'B', pieceCursor: 6, score: 9 })]);
+        const first = encoder.encodeSnapshot(base);
+        const scratch = full.mock.calls[0][0];
+        new Uint8Array(scratch).fill(0xff);
+        const change = encoder.encodeDeltaSnapshot(later, base);
+        const next = encoder.encodeSnapshot(later);
+        const reference = () => new BinaryEncoder();
+        expect(first).toEqual(reference().encodeSnapshot(base));
+        expect(change).toEqual(reference().encodeDeltaSnapshot(later, base));
+        expect(next).toEqual(reference().encodeSnapshot(later));
+        expect(delta.mock.calls[0][0]).toBe(scratch);
+        expect(full.mock.calls[1][0]).toBe(scratch);
+        expect(next).not.toBe(scratch);
+    });
+
+    it('keeps nested writes, failed writes and roster changes independent', () => {
+        const encoder = new BinaryEncoder();
+        const snapshot = makeSnapshot([makePlayer()]);
+        const other = { ...makeSnapshot([makePlayer({ name: 'Nested' })]), tick: 5 };
+        const expected = encoder.encodeSnapshot(snapshot);
+        let nested;
+        Object.defineProperty(snapshot.players[0], 'name', {
+            get() {
+                nested = encoder.encodeSnapshot(other);
+                return 'Alpha';
+            },
+        });
+        expect(encoder.encodeSnapshot(snapshot)).toEqual(expected);
+        expect(nested).toEqual(new BinaryEncoder().encodeSnapshot(other));
+        const broken = makePlayer();
+        Object.defineProperty(broken, 'grid', { get() { throw new Error('incomplete board'); } });
+        expect(() => encoder.encodeSnapshot(makeSnapshot([broken]))).toThrow('incomplete board');
+        const two = makeSnapshot([makePlayer(), makePlayer({ steamId: '2000' })]);
+        expect(encoder.encodeSnapshot(two)).toEqual(new BinaryEncoder().encodeSnapshot(two));
+        expect(encoder.encodeSnapshot(snapshot)).toEqual(expected);
+    });
+});
+
+describe('snapshot UTF-8 fields', () => {
+    it('writes short strings in place and decodes each as an independent message', () => {
+        const encoder = new BinaryEncoder();
+        const decoder = new BinaryDecoder();
+        const players = [makePlayer({ name: 'Åsa 🌙' }), makePlayer({ steamId: '2000', name: '\uFEFF李' })];
+        const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+        const decode = vi.spyOn(TextDecoder.prototype, 'decode');
+        try {
+            const packet = encoder.encodeSnapshot(makeSnapshot(players));
+            const restored = decoder.decodeSnapshot(packet);
+            expect(restored.players.map((p) => p.name)).toEqual(['Åsa 🌙', '李']);
+            expect(encode).not.toHaveBeenCalled();
+            expect(new Set(decode.mock.contexts).size).toBe(1);
+        } finally {
+            encode.mockRestore();
+            decode.mockRestore();
+        }
+    });
+
+    it('keeps the same packet when the runtime lacks encodeInto', () => {
+        const state = makeSnapshot([makePlayer({ name: 'Älva 🌙' })]);
+        const expected = new BinaryEncoder().encodeSnapshot(state);
+        const encoder = new BinaryEncoder();
+        const legacy = new TextEncoder();
+        encoder._textEncoder = { encode: legacy.encode.bind(legacy) };
+        expect(encoder.encodeSnapshot(state)).toEqual(expected);
+    });
+
+    it.each(['', 'ø'.repeat(127), `${'a'.repeat(254)}🌙`, '語'.repeat(85), '\uD800', 'b'.repeat(300)])(
+        'preserves the original 255-byte prefix even at a partial code point (%#)',
+        (value) => {
+            const buffer = new ArrayBuffer(300);
+            const view = new DataView(buffer);
+            const encoder = new BinaryEncoder();
+            const expected = new TextEncoder().encode(value).slice(0, 255);
+            const next = encoder._writeString(buffer, view, 12, value);
+            expect(next).toBe(13 + expected.length);
+            expect(view.getUint8(12)).toBe(expected.length);
+            expect(new Uint8Array(buffer, 13, expected.length)).toEqual(expected);
+            expect(encoder._writeString(buffer, view, next, 'OK')).toBe(next + 3);
+            const decoder = new BinaryDecoder();
+            expect(decoder._readString(buffer, view, 12).value).toBe(new TextDecoder().decode(expected));
+            expect(decoder._readString(buffer, view, next).value).toBe('OK');
+        },
+    );
+});
+
+describe('host migration data', () => {
+    const encoder = getBinaryEncoder();
+    const decoder = getBinaryDecoder();
+    const stream = { pieceCursor: 0, piecesPlaced: 70001, crowdStamps: 9 };
+    const encode = (player) => encoder.encodeSnapshot(makeSnapshot([player]));
+    const cells = (id) => ({ type: 'T', id });
+
+    it('keeps a clear independent of its display frame and retires it on a settled delta', () => {
+        const grid = emptyGrid();
+        grid[23] = Array.from({ length: 10 }, (_, x) => cells(x >> 1));
+        const turn = {
+            grid,
+            score: 125,
+            lines: 1,
+            level: 1,
+            linesUntilNextLevel: 14,
+            dropInterval: 750,
+            firstLines: 1,
+            sourcePiece: 'T',
+            sequence: 49,
+            footprint: [236, 237, 238, 239],
+            blind: { clockMs: 1.5, pieceTicks: 1, cells: [[231, 10]] },
+            twist: true,
+            b2bActive: false,
+            actions: [
+                { type: 'rotate', dir: 'flip' }, { type: 'rotate', dir: 'right' },
+                { type: 'move', dir: -1 }, { type: 'rotate', dir: 'left' },
+            ],
+            hardDrop: true,
+            reported: false,
+        };
+        const before = makeSnapshot([makePlayer(stream)]);
+        before.attackSeq = 0;
+        const during = structuredClone(before);
+        during.players[0].interruptedClear = turn;
+        const full = encoder.encodeSnapshot(during);
+        const packed = decoder.decodeSnapshot(full);
+        const inFlight = decoder.decodeDeltaSnapshot(
+            encoder.encodeDeltaSnapshot(during, before),
+            decoder.decodeSnapshot(encoder.encodeSnapshot(before)),
+        );
+        for (const frame of [packed, inFlight]) {
+            const player = frame.players[0];
+            expect(player.grid[23].every((c) => c === null)).toBe(true);
+            expect(player.interruptedClear).toMatchObject({ ...turn, grid: expect.any(Array) });
+            const row = player.interruptedClear.grid[23];
+            expect(row[0].id).toBe(row[1].id);
+            expect(row[0].id).not.toBe(row[2].id);
+        }
+        const settled = decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(before, during), packed);
+        expect(settled.players[0].interruptedClear).toBeUndefined();
+        expect(packed.players[0].interruptedClear.reported).toBe(false);
+        const start = encoder.encodeSnapshot(before).byteLength + 3;
+        for (let n = start; n < full.byteLength; n++) expect(() => decoder.decodeSnapshot(full.slice(0, n))).toThrow();
+        const bytes = new Uint8Array(full);
+        bytes[start] = 0x50;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/Too many buffered actions/);
+        bytes[start] = 0x10;
+        bytes[start + 1] = 9;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/Invalid buffered action/);
+    });
+
+    it('carries credit, counters and the level clock with sparse independent deltas', () => {
+        const base = makeSnapshot(Array.from({ length: 8 }, (_, i) => makePlayer({
+            ...stream, steamId: String(i), linesUntilNextLevel: 15,
+        })));
+        base.attackSeq = 65537;
+        const seat = {
+            lockSeq: 65538,
+            clearSeq: 15,
+            holder: '7',
+            weights: [['0', 2], ['7', 255]],
+        };
+        base.players[3].seat = seat;
+        const packed = decoder.decodeSnapshot(encoder.encodeSnapshot(base));
+        expect(packed.players[3].seat).toEqual(seat);
+        const quiet = encoder.encodeDeltaSnapshot(base, base);
+        const unchanged = decoder.decodeDeltaSnapshot(quiet, packed);
+        expect(unchanged.players[3].seat).toEqual(seat);
+        expect(unchanged.attackSeq).toBe(65537);
+        const next = structuredClone(base);
+        next.attackSeq++;
+        next.players[3].seat.weights = [];
+        next.players[7].linesUntilNextLevel = 1;
+        const delta = encoder.encodeDeltaSnapshot(next, base);
+        const after = decoder.decodeDeltaSnapshot(delta, packed);
+        expect(after.attackSeq).toBe(65538);
+        expect(after.players[3].seat).toEqual(next.players[3].seat);
+        expect(after.players[7].linesUntilNextLevel).toBe(1);
+        expect(packed.players[3].seat).toEqual(seat);
+        expect(packed.players[7].linesUntilNextLevel).toBe(15);
+        const reset = structuredClone(base);
+        delete reset.players[3].seat;
+        reset.attackSeq = 0;
+        const cleared = decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(reset, base), packed);
+        expect(cleared.players[3].seat).toEqual({
+            lockSeq: 0, clearSeq: 0, holder: null, weights: [],
+        });
+        expect(cleared.attackSeq).toBe(0);
+    });
+
+    it('encodes an eight-seat Hot Potato turn once and sends a two-byte clock delta', () => {
+        const before = makeSnapshot(Array.from({ length: 8 }, (_, n) => makePlayer({
+            ...stream, steamId: String(n),
+        })));
+        before.attackSeq = 0;
+        const quiet = encoder.encodeDeltaSnapshot(before, before).byteLength;
+        const during = structuredClone(before);
+        during.hotPotatoState = {
+            enabled: true,
+            generation: 70001,
+            holder: null,
+            lastHolder: '7',
+            target: 0,
+            sent: 0,
+            waitMs: 2000,
+            order: ['4', '7', '2', '1', '3', '5', '0', '6'],
+            targets: { 0: 3, 7: 257 },
+        };
+        const full = encoder.encodeSnapshot(during);
+        const packed = decoder.decodeSnapshot(full);
+        expect(packed.hotPotatoState).toEqual(during.hotPotatoState);
+        expect(encoder.encodeDeltaSnapshot(during, during).byteLength).toBe(quiet);
+        const later = structuredClone(during);
+        later.hotPotatoState.waitMs = 5;
+        const clock = encoder.encodeDeltaSnapshot(later, during);
+        expect(clock.byteLength).toBe(quiet + 2);
+        expect(decoder.decodeDeltaSnapshot(clock, packed).hotPotatoState).toEqual(later.hotPotatoState);
+        expect(packed.hotPotatoState.waitMs).toBe(2000);
+        const next = structuredClone(during);
+        Object.assign(next.hotPotatoState, {
+            holder: '0', waitMs: 0, target: 3, sent: 1, generation: 70003, order: ['4'],
+        });
+        const delta = encoder.encodeDeltaSnapshot(next, during);
+        expect(decoder.decodeDeltaSnapshot(delta, packed).hotPotatoState).toEqual(next.hotPotatoState);
+        expect(decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(before, during), packed).hotPotatoState)
+            .toBeUndefined();
+        for (let i = 1; i <= 25; i++) expect(() => decoder.decodeSnapshot(full.slice(0, -i))).toThrow();
+        const bytes = new Uint8Array(full);
+        bytes[bytes.length - 6] = 5; // a second occurrence of the first participant
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/potato order/);
+        bytes[bytes.length - 15] = 9;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/potato roster/);
+        bytes[7] = 17;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/potato baseline/);
+    });
+
+    it('retires pending clears independently of the acknowledged placement on a delta', () => {
+        const seat = {
+            lockSeq: 15,
+            clearSeq: 4,
+            weights: [],
+            holder: null,
+            reported: 69980,
+            pending: [{
+                placement: 70000, depth: 3, complexity: 2, sendForPerfectClear: true, holeMasks: [512, 3],
+            }],
+        };
+        const before = makeSnapshot([makePlayer({ ...stream, seat })]);
+        before.attackSeq = 12;
+        const full = encoder.encodeSnapshot(before);
+        const packed = decoder.decodeSnapshot(full);
+        expect(packed.players[0].seat).toEqual(seat);
+        const after = structuredClone(before);
+        delete after.players[0].seat.pending;
+        after.players[0].seat.reported = 70000;
+        const delta = encoder.encodeDeltaSnapshot(after, before);
+        const settled = decoder.decodeDeltaSnapshot(delta, packed);
+        expect(settled.players[0].seat).toEqual(after.players[0].seat);
+        const quiet = encoder.encodeDeltaSnapshot(after, after);
+        expect(decoder.decodeDeltaSnapshot(quiet, settled).players[0].seat.reported).toBe(70000);
+        expect(packed.players[0].seat).toEqual(seat);
+        const bytes = new Uint8Array(full);
+        for (let i = 1; i <= 16; i++) expect(() => decoder.decodeSnapshot(full.slice(0, -i))).toThrow();
+        bytes[bytes.length - 1] = 4;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/pending hole mask/);
+        bytes[bytes.length - 5] = 3;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/pending clear/);
+        bytes[bytes.length - 12] = 5;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/pending clear count/);
+    });
+
+    it('rejects truncation and references outside the announced roster', () => {
+        const snapshot = makeSnapshot([makePlayer({
+            ...stream,
+            seat: {
+                lockSeq: 0, clearSeq: 0, holder: '1000', weights: [['1000', 1]],
+            },
+        })]);
+        snapshot.attackSeq = 1;
+        const full = encoder.encodeSnapshot(snapshot);
+        const bytes = new Uint8Array(full);
+        for (let n = 1; n <= 8; n++) expect(() => decoder.decodeSnapshot(full.slice(0, -n))).toThrow();
+        bytes[bytes.length - 2] = 2;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/credit roster/);
+        bytes[bytes.length - 3] = 2;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/continuation holder/);
+        bytes[bytes.length - 4] = 2;
+        expect(() => decoder.decodeSnapshot(full)).toThrow(/continuation roster/);
+    });
+
+    it('keeps neighbouring and split identities across keyframes and identity-only deltas', () => {
+        const base = makeSnapshot([makePlayer(stream)]);
+        const { grid } = base.players[0];
+        grid[20][2] = cells(1);
+        grid[20][3] = cells(2);
+        grid[21][2] = cells(1);
+        grid[21][3] = cells(1);
+        grid[23][9] = cells(1);
+        const packed = decoder.decodeSnapshot(encoder.encodeSnapshot(base));
+        const first = packed.players[0];
+        expect(first).toMatchObject(stream);
+        const ids = (player) => player.lockedPieces.map((piece) => piece.pieceId);
+        const [a, b] = ids(first);
+        expect(a).not.toBe(b);
+        expect(ids(first)).toEqual([a, b, a, a, a]);
+        const changed = structuredClone(base);
+        changed.players[0].grid[20][3].id = 1;
+        const decoded = decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(changed, base), packed);
+        expect(ids(decoded.players[0])).toEqual([a, a, a, a, a]);
+        expect(ids(first)).toEqual([a, b, a, a, a]);
+    });
+
+    it('changes the cursor independently of the preview and pays nothing on motion-only deltas', () => {
+        const base = makeSnapshot([makePlayer(stream)]);
+        const baseline = decoder.decodeSnapshot(encoder.encodeSnapshot(base));
+        const current = structuredClone(base);
+        current.players[0].dropCounter++;
+        const motion = encoder.encodeDeltaSnapshot(current, base);
+        const quiet = decoder.decodeDeltaSnapshot(motion, baseline);
+        expect(quiet.players[0]).toMatchObject(stream);
+        current.players[0].pieceCursor = 233279;
+        const advance = encoder.encodeDeltaSnapshot(current, base);
+        expect(advance.byteLength - motion.byteLength).toBe(9);
+        const decoded = decoder.decodeDeltaSnapshot(advance, baseline);
+        expect(decoded.players[0].pieceCursor).toBe(233279);
+        expect(baseline.players[0].pieceCursor).toBe(0);
+        expect(encode(makePlayer(stream)).byteLength - encode(makePlayer()).byteLength).toBe(8);
+    });
+
+    it('omits only the empty prefix and rejects an out-of-range first row', () => {
+        const player = makePlayer();
+        const emptySize = encode(player).byteLength;
+        for (let y = GRID_ROWS - 1; y >= 0; y--) {
+            player.grid[y][9] = cells(1);
+            const bytes = encode(player);
+            expect(bytes.byteLength).toBe(emptySize + (GRID_ROWS - y) * 5);
+            const [decoded] = decoder.decodeSnapshot(bytes).players;
+            expect(decoded.grid).toHaveLength(GRID_ROWS);
+            expect(decoded.grid.flat().filter(Boolean)).toHaveLength(GRID_ROWS - y);
+            expect(decoded.grid[y][9].type).toBe('T');
+        }
+        const invalid = new DataView(Uint8Array.of(25).buffer);
+        expect(() => decoder._decodeGrid(invalid, 0)).toThrow(/invalid first occupied row/);
+    });
+
+    it('rejects invalid continuation tags, invalid cursors, bad references and truncated data', () => {
+        const player = makePlayer(stream);
+        player.grid[23][9] = cells(1);
+        const bytes = new Uint8Array(encode(player));
+        // Last group byte precedes four blind bytes and the winner flag.
+        const group = bytes.length - 6;
+        const tag = group - 9;
+        for (const [index, value] of [[tag, 2], [tag + 3, 255], [group, 1], [group, 2], [group, 3]]) {
+            const bad = bytes.slice();
+            bad[index] = value;
+            expect(() => decoder.decodeSnapshot(bad.buffer)).toThrow(/Malformed binary snapshot/);
+        }
+        for (let length = tag; length <= group; length++) {
+            expect(() => decoder.decodeSnapshot(bytes.slice(0, length).buffer)).toThrow(/continuation/);
+        }
+    });
+});
 
 describe('binary snapshot encoding', () => {
     it('round-trips a full snapshot preserving identity, stats, phase and tick', () => {
@@ -357,6 +724,58 @@ describe('binary snapshot encoding', () => {
         expect(dgrid[23][0].color).toBe('#00e676'); // green row kept
         expect(dgrid[22][0].color).toBe('#ff1744'); // red row kept (distinct from green)
         expect(dgrid[23][3]).toBeNull(); // the hole
+    });
+
+    it('preserves colour runs across holes, grey and clean cells after a cascade', () => {
+        const grid = emptyGrid();
+        grid[22][1] = { type: 'GARBAGE', color: '#808080' };
+        grid[22][3] = { type: 'CLEAN_GARBAGE', color: '#00e676' };
+        grid[22][4] = { type: 'I' };
+        grid[22][6] = { type: 'garbage', color: '#ff1744' };
+        grid[22][7] = { type: 'GARBAGE', color: '#ff1744' };
+        grid[22][9] = { type: 'GARBAGE', color: '#808080' };
+        const encoder = getBinaryEncoder();
+        const encode = (board) => encoder.encodeSnapshot(makeSnapshot([makePlayer({ grid: board })]));
+        const bytes = encode(grid);
+        const [player] = getBinaryDecoder().decodeSnapshot(bytes).players;
+        expect(player.grid[22][2]).toBeNull();
+        expect(player.grid[22][4].type).toBe('I');
+        const colors = [1, 3, 6, 7, 9].map((x) => grid[22][x].color);
+        expect([1, 3, 6, 7, 9].map((x) => player.grid[22][x].color)).toEqual(colors);
+        expect(player.lockedPieces.filter((piece) => piece.type !== 'I').map((piece) => piece.color)).toEqual(colors);
+        // Three changes including the return to default grey, at four bytes each.
+        const uncoloured = emptyGrid();
+        uncoloured[22][4] = { type: 'I' };
+        expect(bytes.byteLength - encode(uncoloured).byteLength).toBe(12);
+    });
+
+    it('sends a delta for a colour-only change without repainting the baseline', () => {
+        const encoder = getBinaryEncoder();
+        const decoder = getBinaryDecoder();
+        const baseline = makeSnapshot([makePlayer()]);
+        baseline.players[0].grid[23][9] = { type: 'GARBAGE', color: '#00e676' };
+        const current = structuredClone(baseline);
+        current.tick++;
+        current.players[0].grid[23][9].color = '#ff1744';
+        const packed = decoder.decodeSnapshot(encoder.encodeSnapshot(baseline));
+        const decoded = decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(current, baseline), packed);
+        expect(decoded.players[0].grid[23][9].color).toBe('#ff1744');
+        expect(packed.players[0].grid[23][9].color).toBe('#00e676');
+    });
+
+    it('fits all 240 colour changes and keeps uniform rows at four bytes each', () => {
+        const encoder = getBinaryEncoder();
+        const encode = (board) => encoder.encodeSnapshot(makeSnapshot([makePlayer({ grid: board })]));
+        const grid = emptyGrid().map((row) => row.map(() => ({ type: 'GARBAGE', color: '#00e676' })));
+        const uncoloured = emptyGrid();
+        uncoloured[0][0] = { type: 'O' };
+        const base = encode(uncoloured).byteLength;
+        expect(encode(grid).byteLength - base).toBe(24 * 4);
+        grid.forEach((row) => row.forEach((cell, x) => { if (x % 2) cell.color = '#ff1744'; }));
+        const bytes = encode(grid);
+        expect(bytes.byteLength - base).toBe(240 * 4);
+        const [player] = getBinaryDecoder().decodeSnapshot(bytes).players;
+        expect(player.grid.map((row) => row.map((c) => c.color))).toEqual(grid.map((row) => row.map((c) => c.color)));
     });
 
     it('round-trips garbage row color through a delta when the grid changes (v7 delta)', () => {

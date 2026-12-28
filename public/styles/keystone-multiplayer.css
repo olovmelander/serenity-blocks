@@ -976,6 +976,11 @@
     height: min(790px, 100%);
 }
 
+/* Keep the list and the room ID form reachable at high zoom or in short windows. */
+#lobby-browser .sb-mp-sheet__panel {
+    overflow-y: auto;
+}
+
 /* The list's head: "Open matches", and Refresh at its right. */
 #lobby-browser .sb-mp-toolbar {
     display: flex;
@@ -992,6 +997,16 @@
     font: 560 var(--sb-fs-micro) / 1 var(--sb-font-title);
     letter-spacing: -.021em;
     text-transform: uppercase;
+}
+
+#lobby-browser #lobby-refresh-error {
+    flex: none;
+    margin: 0 var(--sb-sheet-pad) 8px;
+}
+
+/* An unavailable list cannot tell us whether there are open matches. */
+#lobby-refresh-error:not([hidden]) + .lobby-list-container .lobby-list-empty__title {
+    display: none;
 }
 
 /* Join by ID: a band under the list, for the match the list can't show. */
@@ -1025,6 +1040,9 @@
 /* The list: a table of rows (name · players · condition · status · actions). */
 #lobby-browser .lobby-list-container {
     --lobby-cols: minmax(0, 2.2fr) minmax(132px, 1.1fr) minmax(0, 1.25fr) minmax(108px, 0.9fr) minmax(230px, auto);
+    min-height: 8rem;
+    overscroll-behavior: auto;
+    scroll-padding-block-start: 2.5rem;
     height: auto;
     margin: 0;
     padding-top: 0;
@@ -1258,12 +1276,26 @@
 }
 
 /* Empty state */
+#lobby-browser .lobby-list-container:has(.lobby-list-empty) {
+    display: flex;
+    flex-direction: column;
+    padding-block: 0;
+}
+
+#lobby-browser .lobby-list-container:has(.lobby-list-empty) .lobby-list-header {
+    display: none;
+}
+
+#lobby-browser .lobby-list:has(.lobby-list-empty) {
+    margin-block: auto;
+}
+
 #lobby-browser .lobby-list-empty {
     display: grid;
     justify-items: center;
     gap: 10px;
     margin: 0;
-    padding: clamp(40px, 9vh, 88px) 20px;
+    padding: 8px;
     text-align: center;
     color: var(--sb-text-muted);
 }
@@ -2005,13 +2037,13 @@
 #lobby-waiting-room .room-code-value {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
+    user-select: all;
+    overflow-wrap: anywhere;
     color: var(--sb-text) !important;
     font: 700 var(--sb-fs-body) / 1.2 var(--sb-font-text);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    white-space: normal;
 }
 
 #lobby-waiting-room .lobby-copy-btn {
@@ -2177,7 +2209,7 @@
     display: grid;
     flex: 1 1 0;
     grid-template-columns: repeat(auto-fit,
-        minmax(max(150px, calc((100% - (var(--seat-cols) - 1) * 12px) / var(--seat-cols))), 1fr));
+        minmax(min(100%, max(var(--seat-min, 150px), (100% - (var(--seat-cols) - 1) * 12px) / var(--seat-cols))), 1fr));
     grid-auto-rows: minmax(min-content, 18rem);
     align-content: safe center;
     gap: 12px;
@@ -2451,6 +2483,9 @@
         gap: 8px 12px;
     }
 
+    /* A host can have three actions beside the ready badge. */
+    #lobby-waiting-room .lobby-player-grid:has(.player-kick-btn) { --seat-min: 11.5rem; }
+
     #lobby-waiting-room .lobby-player-card {
         grid-template-columns: minmax(0, 1fr) repeat(3, auto);
         align-items: center;
@@ -2636,6 +2671,7 @@
 #match-results-modal .results-left-panel {
     gap: 0;
     padding: 0;
+    max-height: none;
     overflow: visible;
     border-radius: var(--sb-r-xl);
 }
@@ -2737,18 +2773,24 @@
     font-variant-numeric: tabular-nums;
 }
 
-#match-results-modal .results-spacer {
-    flex: 1 1 12px;
+/* Allow a long winner summary to scroll above the actions. */
+#match-results-modal .results-recap {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    border-radius: inherit;
 }
 
 #match-results-modal .match-results-actions {
     display: grid;
+    flex: none;
     gap: 10px;
     margin: 0;
     padding: 16px 20px 22px;
 }
 
 #match-results-modal .match-results-actions .sb-btn {
+    scroll-margin-block: 6px;
     width: 100%;
 }
 
@@ -2761,6 +2803,9 @@
 }
 
 #match-results-modal .host-hint {
+    text-transform: none;
+    letter-spacing: normal;
+    text-wrap: balance;
     margin: 0 0 2px;
     color: var(--sb-text-faint) !important;
     font: 600 var(--sb-fs-small) / 1.45 var(--sb-font-text);
@@ -2977,6 +3022,7 @@
 
 #match-results-modal .match-results-kill-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 0;
     max-height: none;
@@ -3007,6 +3053,11 @@
 
 #match-results-modal .match-kill-item .killer,
 #match-results-modal .match-kill-item .victim {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     color: var(--sb-text);
     font-weight: 700;
 }
@@ -3016,6 +3067,7 @@
 }
 
 #match-results-modal .match-kill-item .kill-icon {
+    flex: none;
     display: inline-flex;
     color: var(--sb-text-faint);
 }
@@ -4271,9 +4323,18 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
 }
 
 @media (max-width: 68.75em) {
+    /* Keep a row of seats and the action above chat even in a short window.
+       Scroll the room when both rows cannot fit. The match HUD's compact
+       panel height caps would otherwise hide the invitation and settings. */
     #lobby-waiting-room.online-game-area.lobby-mode {
         grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
-        grid-template-rows: minmax(0, 1fr) clamp(10rem, 26vh, 15rem);
+        grid-template-rows: minmax(20rem, 1fr) clamp(10rem, 26vh, 15rem);
+        overflow-y: auto;
+    }
+
+    #lobby-waiting-room .lobby-left-panel,
+    #lobby-waiting-room .right-panel {
+        max-height: none;
     }
 
     #lobby-waiting-room .lobby-player-grid {
@@ -4331,6 +4392,65 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
     }
 }
 
+/* Results can outgrow a short screen. The match HUD's compact
+   panel caps must not clip the controls, chat or battle log. */
+@media (width > 40em) {
+    #match-results-modal.online-game-area.results-mode { overflow-y: auto; }
+    #match-results-modal .right-panel { max-height: none; }
+}
+
+@media (width > 40em) and (height <= 44em) {
+    #match-results-modal .results-header { gap: 4px; padding: 12px 16px; }
+    #match-results-modal .match-results-winner { margin: 12px 14px 0; padding: 12px; gap: 6px; }
+    #match-results-modal .winner-avatar-container { width: 64px; height: 64px; }
+    #match-results-modal .match-results-actions { gap: 6px; padding: 12px 14px; }
+}
+
+@media (width > 40em) and (height <= 32em) {
+    #match-results-modal .results-left-panel { min-height: 21rem; }
+    #match-results-modal .results-recap { display: flex; flex-direction: column; }
+
+    #match-results-modal .match-results-winner {
+        order: -1;
+        grid-template-columns: auto minmax(0, 1fr);
+        text-align: left;
+        justify-items: start;
+        gap: 4px 12px;
+        margin-top: 8px;
+        padding-block: 6px;
+    }
+
+    #match-results-modal .winner-avatar-container {
+        grid-area: 1 / 1 / span 3;
+        width: 48px;
+        height: 48px;
+        align-self: center;
+        border-radius: var(--sb-r-md);
+    }
+
+    #match-results-modal .winner-name,
+    #match-results-modal .results-title { font-size: 1.125rem; }
+
+    #match-results-modal .results-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 2px 12px;
+        padding: 6px 12px;
+        border: 0;
+    }
+
+    #match-results-modal .match-results-actions .sb-btn {
+        min-height: 40px;
+        height: auto;
+        padding-block: 8px;
+    }
+
+    #match-results-modal .online-chat,
+    #match-results-modal .results-battle-log { min-height: 9.5rem; padding: 12px; }
+}
+
 @media (max-width: 51.25em) {
     #local-match-config-modal .lmc-slot-grid[data-count='3'] {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4339,6 +4459,11 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
     #local-match-config-modal .lmc-rules,
     #match-config-modal .mc-grid {
         grid-template-columns: 1fr;
+    }
+
+    #lobby-browser .lobby-list-container {
+        min-height: 11rem;
+        scroll-padding-block-start: 0;
     }
 
     #lobby-browser .lobby-list-header {
@@ -4513,9 +4638,15 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
 
     #lobby-waiting-room .lobby-player-grid {
         flex: none;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, max(11.5rem, 50% - 6px)), 1fr));
         grid-auto-rows: auto;
-        overflow: visible;
+        max-height: max(7rem, 100dvh - 16rem);
+        overflow-y: auto;
+    }
+
+    #lobby-waiting-room #lobby-activity-log {
+        flex: auto;
+        min-height: 9rem;
     }
 
     #lobby-waiting-room .lobby-action-buttons,
@@ -4552,8 +4683,135 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
         border-radius: 0 12px 12px 0;
     }
 
-    #match-results-modal .results-spacer {
-        display: none;
+}
+
+/* Rows with a Watch action must share their track widths with the header. */
+@media (width > 51.25em) {
+    @supports (grid-template-columns: subgrid) {
+        #lobby-browser .lobby-list-container {
+            display: grid;
+            grid-template-columns: var(--lobby-cols);
+            column-gap: 16px;
+            align-content: start;
+        }
+
+        #lobby-browser .lobby-list-header,
+        #lobby-browser .lobby-list,
+        #lobby-browser .lobby-item {
+            grid-column: 1 / -1;
+            grid-template-columns: subgrid;
+            column-gap: 16px;
+        }
+    }
+}
+
+@media (max-height: 44em) {
+    #lobby-browser .sb-mp-sheet__header {
+        padding-block: 12px;
+    }
+
+    #lobby-browser .sb-sheet__titles {
+        gap: 4px;
+    }
+
+    #lobby-browser .sb-mp-toolbar,
+    #lobby-browser .lobby-join-by-id {
+        padding-block: 6px;
+    }
+
+    #lobby-browser .sb-mp-sheet__footer {
+        padding-block: 10px;
+    }
+
+    #lobby-browser .lobby-list-empty {
+        gap: 4px 16px;
+    }
+
+    #lobby-browser .lobby-list-empty__icon {
+        width: 40px;
+        height: 40px;
+        margin: 0;
+    }
+}
+
+@media (min-width: 36em) and (max-height: 44em) {
+    #lobby-browser .lobby-list-empty {
+        grid-template-columns: auto auto;
+        justify-content: center;
+        justify-items: start;
+        text-align: left;
+    }
+
+    #lobby-browser .lobby-list-empty__icon {
+        grid-row: span 2;
+        align-self: center;
+    }
+}
+
+@media (min-width: 56em) {
+    #lobby-browser .sb-mp-sheet__header {
+        background-size: auto 74%, auto;
+        background-position: 76% center, center;
+    }
+}
+
+@media (max-height: 31.25em) {
+    #lobby-browser.lobby-browser {
+        padding-block: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-bottom));
+    }
+
+    #lobby-browser .sb-mp-toolbar {
+        padding-block: 4px;
+    }
+
+    #lobby-browser .sb-mp-sheet__header {
+        padding-block: 8px;
+    }
+}
+
+@media (min-width: 40em) and (max-height: 31.25em) {
+    #lobby-browser .lobby-list-container {
+        min-height: 6.5rem;
+    }
+
+    #lobby-browser .lobby-list-header {
+        padding-block: 8px;
+    }
+
+    #lobby-browser .lobby-join-by-id {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        column-gap: 16px;
+    }
+
+    #lobby-browser .join-by-id-hint {
+        grid-column: 2;
+        grid-row: 1 / 3;
+        align-self: center;
+    }
+
+    #lobby-browser .join-by-id-error {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (min-width: 36em) and (max-width: 51.25em) and (max-height: 40em) {
+    #lobby-browser .lobby-list-container {
+        min-height: 6rem;
+    }
+
+    #lobby-browser .lobby-item {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-areas:
+            'name status action'
+            'players condition action';
+        gap: 6px 16px;
+        padding: 8px;
+    }
+}
+
+@media (width < 36em) and (max-height: 40em) {
+    #lobby-browser .lobby-list-container:has(.lobby-list-empty) {
+        min-height: 9.5rem;
     }
 }
 
@@ -4589,9 +4847,14 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
     }
 
     .sb-mp-screen *,
-    #lobby-waiting-room *,
-    #match-results-modal * {
+    #lobby-waiting-room * {
         transition-duration: 1ms !important;
+    }
+
+    /* Even a 1 ms transition on every property can move the action
+       below the fold a frame after it receives focus on a breakpoint. */
+    #match-results-modal * {
+        transition: none !important;
     }
 
     #invite-toast-container .invite-toast-timer {
@@ -4699,6 +4962,11 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
 
 .sb-out.is-shown {
     opacity: 1;
+}
+
+/* A held seat can also be out or waiting. Reveal that card again on reconnect. */
+.opponent-grid-frame:has(> .disconnect-overlay) > :is(.death-overlay, .waiting-overlay) {
+    display: none;
 }
 
 .sb-out__title {

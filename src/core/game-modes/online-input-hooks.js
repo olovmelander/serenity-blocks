@@ -1,23 +1,8 @@
 // @ts-check
 
-import { canPlacePiece } from '../game.js';
+import { localMoveOutcome } from '../multiplayer/local-move-outcome.js';
 
-/**
- * Can the local piece move by (dx, dy) now?
- * - 'move': it can.
- * - 'blocked': a wall or the stack is in the way, so nothing would change.
- * - 'later': no piece is falling (between pieces, or mid-cascade), so the command waits
- *   for the next one on both sides.
- * @param {Record<string, any>|null|undefined} gameState
- * @param {number} dx
- * @param {number} dy
- * @returns {'move'|'blocked'|'later'}
- */
-export function localMoveOutcome(gameState, dx, dy) {
-    const piece = gameState?.currentPiece;
-    if (!piece || gameState.isProcessingPhysics) return 'later';
-    return canPlacePiece(gameState, piece, piece.x + dx, piece.y + dy) ? 'move' : 'blocked';
-}
+export { localMoveOutcome };
 
 /**
  * The online versus input hooks behind window.move / rotate / softDrop / hardDrop.
@@ -26,14 +11,13 @@ export function localMoveOutcome(gameState, dx, dy) {
  * false. These hooks used to return nothing, so at an instant repeat rate a held key
  * sent its whole repeat budget every frame (about 600 moves a second). The host's rate
  * limit then threw inputs away, its own and its peers', and the boards came apart. A move
- * or soft drop the local board cannot make changes nothing, so it is neither sent nor
- * repeated. One made while no piece falls is sent once (both sides defer it) and stops
- * the repeat for that frame.
+ * or soft drop that changes nothing is skipped. Send a grounded gravity lock
+ * once, and stop repeating for this frame when waiting for a new piece.
  *
  * Out of a free-for-all match, any of these keys asks to play again instead (`respawn`
  * says whether it took the key: ffa/respawn.js), and nothing repeats.
  * @param {{
- *   send: (type: string, data: Record<string, unknown>) => void,
+ *   send: (type: string, data: Record<string, unknown>) => void|boolean,
  *   gameState: () => Record<string, any>|null|undefined,
  *   juice: () => Record<string, any>|null|undefined,
  *   respawn?: () => boolean,
@@ -48,7 +32,7 @@ export function createOnlineInputHooks({
         if (respawn() || inHitStop()) return false;
         const outcome = localMoveOutcome(gameState(), dx, dy);
         if (outcome === 'blocked') return false;
-        send(type, data);
+        if (send(type, data) === false) return false;
         return outcome === 'move';
     };
     return {
@@ -64,13 +48,13 @@ export function createOnlineInputHooks({
         /** @param {string} dir */
         rotate: (dir) => {
             if (respawn() || inHitStop()) return;
-            send('rotate', { direction: dir });
+            if (send('rotate', { direction: dir }) === false) return;
             juice()?.tilt?.(dir === 'left' ? -0.3 : 0.3);
         },
         softDrop: () => step('drop', { type: 'soft' }, 0, 1),
         hardDrop: () => {
             if (respawn() || inHitStop()) return;
-            send('drop', { type: 'hard' });
+            if (send('drop', { type: 'hard' }) === false) return;
             juice()?.dip?.(3);
             juice()?.bounce?.();
         },

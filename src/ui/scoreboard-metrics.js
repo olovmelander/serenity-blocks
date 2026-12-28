@@ -12,7 +12,9 @@ import { describeGoal } from './components/mp-sheet.js';
 import { csIconInner } from './components/cosmic-icons.js';
 
 /** Each metric's glyph from the game's icon set, so a column reads like the stats under a board. */
-const ICON_PATHS = { frags: csIconInner('crossed-swords'), score: csIconInner('trophy'), lines: csIconInner('line-stack') };
+const ICON_PATHS = {
+    frags: csIconInner('crossed-swords'), score: csIconInner('trophy'), lines: csIconInner('line-stack'),
+};
 
 export const METRIC_LABELS = Object.freeze({ frags: 'Frags', score: 'Score', lines: 'Lines' });
 
@@ -44,6 +46,18 @@ export function compareStandings(a, b, primary) {
     if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
     if ((b.lines || 0) !== (a.lines || 0)) return (b.lines || 0) - (a.lines || 0);
     return String(a.id ?? '').localeCompare(String(b.id ?? ''));
+}
+
+/**
+ * The host ranks the winner first even after a tie, departure or survival
+ * win. Use one order for the whole table. Partial or duplicate placements
+ * cannot be mixed with live comparisons without breaking transitivity.
+ */
+export function sortStandings(players, compareLive) {
+    const ranked = players.length > 1
+        && players.every(({ placement }) => Number.isInteger(placement) && placement > 0 && placement <= players.length)
+        && new Set(players.map((p) => p.placement)).size === players.length;
+    return players.sort(ranked ? (a, b) => a.placement - b.placement : compareLive);
 }
 
 /** A late joiner waiting to spawn is isAlive:false but not eliminated. */

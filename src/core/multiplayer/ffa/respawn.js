@@ -40,7 +40,7 @@ import {
     RESPAWN_AFTER_MS, readVersusGameType, resetVersusCredit, respawnVersusBoard,
 } from '../versus-rules.js';
 import { isDeparted } from './presence.js';
-import { wallClockNow } from '../frag-tracker.js';
+import { sessionTimeMs } from '../../network/session-time.js';
 
 /** A player out of play asks at most this often, however fast the keys come. */
 export const RESPAWN_REQUEST_EVERY_MS = 250;
@@ -59,6 +59,7 @@ const MAX_ID_CHARS = 128;
  *   roundGeneration: number,
  *   snapshotSeq: number,
  *   pieces: PieceStream|null,
+ *   totals: ReturnType<typeof lifetimeTotals>,
  * }} RespawnEvent
  */
 
@@ -126,6 +127,30 @@ function ensurePieceStream(game, gameState) {
 }
 
 /**
+ * Only the totals that survive a new life. Capture before spawning, since
+ * dealing the first piece advances both the placement and shape counters.
+ * @param {Record<string, any>|null|undefined} value
+ */
+function lifetimeTotals(value) {
+    if (!value || typeof value !== 'object') return null;
+    const {
+        score, lines, piecesPlaced, garbageAttackSequence, pieceCounts, lineClearCounts,
+    } = value;
+    if (![score, lines, piecesPlaced, garbageAttackSequence].every((n) => isCount(n))
+        || ![...PIECE_KEYS].every((key) => isCount(pieceCounts?.[key]))
+        || ![1, 2, 3, 4].every((n) => isCount(lineClearCounts?.[n]))) return null;
+    return {
+        score,
+        lines,
+        piecesPlaced,
+        garbageAttackSequence,
+        pieceCounts: Object.fromEntries([...PIECE_KEYS].map((key) => [key, pieceCounts[key]])),
+        lineClearCounts: Object.fromEntries(Object.entries(lineClearCounts)
+            .filter(([key, count]) => /^[1-9]\d?$/.test(key) && isCount(count))),
+    };
+}
+
+/**
  * A respawn event from the wire, or null.
  * @param {unknown} data
  * @returns {RespawnEvent|null}
@@ -143,6 +168,7 @@ export function readRespawnEvent(data) {
         roundGeneration: /** @type {number} */ (raw.roundGeneration),
         snapshotSeq: /** @type {number} */ (raw.snapshotSeq),
         pieces: readPieceStream(raw.pieces),
+        totals: lifetimeTotals(raw.totals),
     };
 }
 
@@ -202,7 +228,7 @@ export function respawnRefusal(game, steamId, request = {}) {
     if (isCount(askedAfter) && /** @type {number} */ (askedAfter) < (Number(player._respawnSeq) || 0)) {
         return 'already_respawned';
     }
-    const now = request.now ?? wallClockNow();
+    const now = request.now ?? sessionTimeMs();
     if (Number.isFinite(player._outAt) && now - player._outAt < RESPAWN_AFTER_MS) return 'too_soon';
     for (const transfer of game.resyncTransfers?.values?.() || []) {
         if (transfer?.steamId === steamId) return 'resync_on_the_way';
@@ -252,6 +278,7 @@ export function performFfaRespawn(game, steamId) {
     ensurePieceStream(game, gameState);
     respawnVersusBoard(gameState, game.matchConfig);
     const pieces = capturePieceStream(gameState);
+    const totals = lifetimeTotals(gameState);
     returnToPlay(player);
     const respawnSeq = (Number(player._respawnSeq) || 0) + 1;
     player._respawnSeq = respawnSeq;
@@ -264,6 +291,7 @@ export function performFfaRespawn(game, steamId) {
         roundGeneration: game.roundGeneration,
         snapshotSeq: Number(game.snapshotSeq) || 0,
         pieces,
+        totals,
     };
     game._recordNetEvent?.('respawn', {
         steamId, respawnSeq, snapshotSeq: event.snapshotSeq, roundGeneration: event.roundGeneration,
@@ -312,7 +340,8 @@ export function handleFfaRespawnRequest(game, msg) {
  * @returns {boolean} whether the event was applied
  */
 export function handleFfaPlayerRespawn(game, msg) {
-    if (!game || game.isHost) return false;
+    if (!game || game.isHost || game.gamePhase !== 'playing'
+        || readVersusGameType(game.matchConfig) !== 'ffa') return false;
     if (!game._isFromHost?.(msg)) {
         game._rejectSpoof?.('GAME_PLAYER_RESPAWN', msg);
         return false;
@@ -321,22 +350,31 @@ export function handleFfaPlayerRespawn(game, msg) {
     if (!event || event.roundGeneration !== game.roundGeneration) return false;
     const player = game.players?.get?.(event.playerSteamId);
     if (!player?.gameState) return false;
-    // Seen already, unless the player is out here: a new host after a migration counts on
-    // from what it had seen, which can be one short of what the old host told this client.
-    if (event.respawnSeq <= (Number(player._respawnSeq) || 0) && player.isAlive !== false) return false;
+    // Being out again does not make an earlier life new. Only a change of authority
+    // can restart the sequence lower if the successor missed a reliable event.
+    const hostId = game.network?.hostSteamId || msg.from;
+    const previousHost = player._respawnFence?.hostId;
+    const changedHost = hostId && previousHost && previousHost !== hostId;
+    if (event.respawnSeq <= (Number(player._respawnSeq) || 0)
+        && !(changedHost && player.isAlive === false)) return false;
 
     const { gameState } = player;
     respawnVersusBoard(gameState, game.matchConfig);
+    // A local prediction just before KO may be a full placement ahead.
+    // Rebase before accepting input, even if fresh snapshots are lost.
+    if (event.totals) Object.assign(gameState, event.totals);
     if (event.pieces) adoptPieceStream(gameState, event.pieces);
     returnToPlay(player);
-    player._respawnSeq = Math.max(event.respawnSeq, Number(player._respawnSeq) || 0);
-    player._respawnFence = { roundGeneration: event.roundGeneration, snapshotSeq: event.snapshotSeq };
+    player._respawnSeq = event.respawnSeq;
+    player._respawnFence = { hostId, roundGeneration: event.roundGeneration, snapshotSeq: event.snapshotSeq };
     spawnPiece(gameState, null, null);
     if (player.steamId === game.localPlayerId) {
         // Nothing from the last life carries over: consumed garbage, the board hold, held keys.
         game._peerConsumedBursts?.clear?.();
+        game._peerBoardHistory?.clear();
+        game._desyncCount = 0;
         game._localBoardHoldCount = 0;
-        game._lastLocalLockTime = 0;
+        game._lastLocalLockTime = -Infinity;
         game.localInputHooks?.reset?.();
     }
     announceRespawn(game, player);
@@ -351,12 +389,13 @@ export function handleFfaPlayerRespawn(game, msg) {
  * @param {number} [now]
  * @returns {boolean} whether the key went to the respawn
  */
-export function requestFfaRespawn(game, now = wallClockNow()) {
+export function requestFfaRespawn(game, now = sessionTimeMs()) {
     if (!waitsToRespawn(game)) return false;
     const player = game.players.get(game.localPlayerId);
     if (game.resyncInputFrozen) return true;
     if (Number.isFinite(player._outAt) && now - player._outAt < RESPAWN_AFTER_MS) return true;
-    if (now - (Number(game._respawnRequestedAt) || 0) < RESPAWN_REQUEST_EVERY_MS) return true;
+    if (Number.isFinite(game._respawnRequestedAt)
+        && now - game._respawnRequestedAt < RESPAWN_REQUEST_EVERY_MS) return true;
     game._respawnRequestedAt = now;
 
     if (game.isHost) {

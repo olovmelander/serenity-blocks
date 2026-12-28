@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { COLS, ROWS } from '../../core/constants.js';
 import { createBoardScene } from './board-scene.js';
+import { createPhaserGame } from './game-boot.js';
 import { phaserBoardRuntimeConfig } from './frame-rate-policy.js';
 
 const waitForBoardBoot = (milliseconds) => new Promise((resolve) => {
@@ -80,7 +81,7 @@ export async function createLocalMultiplayerBoards(mode) {
             if (!ownsCreation()) return false;
             console.log(`[LocalMultiplayer] Creating Player ${i} Phaser game...`);
 
-            const phaserGame = new Phaser.Game(createGameConfig(`p${i}-phaser-container`));
+            const phaserGame = createPhaserGame(Phaser, createGameConfig(`p${i}-phaser-container`));
             // Publish the owner before any await so cancellation can destroy it.
             mode.phaserGames.push(phaserGame);
 

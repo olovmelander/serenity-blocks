@@ -5,6 +5,7 @@ import {
     Mesh, MeshBasicMaterial, PlaneGeometry, Scene,
 } from 'three';
 import { BaseTheme } from '../../src/themes/base-theme.js';
+import { eventBus, EVENTS } from '../../src/events/event-bus.js';
 import { gpuResilience } from '../../src/utils/gpu-context-resilience.js';
 
 const owners = [];
@@ -187,5 +188,43 @@ describe('BaseTheme node WebGL2 loss retirement', () => {
         theme.isActive = false;
         lose(theme.runtimes[0]);
         expect(theme.runtimes[0].renderer.dispose).not.toHaveBeenCalled();
+    });
+});
+
+describe('recovery while a theme is parked', () => {
+    it.each(['native', 'node-gl2', 'classic-gl'])('keeps %s parked after shared canvas recovery', async (kind) => {
+        const theme = new RecoveryTheme({ kind });
+        const shared = { canvas: new EventTarget(), loadTheme: vi.fn() };
+        await theme.start(shared);
+        theme.pause();
+        eventBus.emit(EVENTS.CONTEXT_RESTORED, { type: 'webgl', canvas: shared.canvas });
+        await Promise.resolve();
+        expect(theme.runtimes).toHaveLength(1);
+        expect(theme.isPaused).toBe(true);
+        expect(theme.lifecycleState).toBe('paused');
+        expect(theme.resume()).toBe(false); // the manager must restart before showing the scene
+        await theme.start(shared);
+        expect(theme.runtimes).toHaveLength(2);
+        expect(theme.isPaused).toBe(false);
+        expect(theme.rebuildPending).toBe(false);
+    });
+
+    it('retires a parked renderer on loss without resuming it behind the menu on restore', async () => {
+        const theme = new RecoveryTheme();
+        const shared = { loadTheme: vi.fn() };
+        await theme.start(shared);
+        const old = theme.runtimes[0];
+        theme.pause();
+        lose(old);
+        expect(old.renderer.dispose).toHaveBeenCalledOnce();
+        restore(old);
+        await Promise.resolve();
+        expect(theme.runtimes).toHaveLength(1);
+        expect(theme.isPaused).toBe(true);
+        expect(theme.resume()).toBe(false);
+        await theme.start(shared);
+        expect(old.renderer.dispose).toHaveBeenCalledOnce();
+        expect(old.context.invalidDeletes).toBe(0);
+        expect(theme.runtimes).toHaveLength(2);
     });
 });

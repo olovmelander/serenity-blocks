@@ -460,6 +460,12 @@ describe('FFA scripted two-peer serialized event golden', () => {
                 route: 'HOST->PEER',
                 channel: 0,
                 type: MessageTypes.LOBBY_PLAYER_JOINED,
+                data: { players: [waitingRoster[0], readyRoster[1]], spectatorCount: 0 },
+            },
+            {
+                route: 'HOST->PEER',
+                channel: 0,
+                type: MessageTypes.LOBBY_PLAYER_JOINED,
                 data: { players: readyRoster, spectatorCount: 0 },
             },
             {
@@ -485,7 +491,7 @@ describe('FFA scripted two-peer serialized event golden', () => {
                 channel: 0,
                 type: MessageTypes.GAME_INPUT_BATCH,
                 data: {
-                    inputs: [{ type: 'move', data: { direction: -1 }, seq: 1 }],
+                    inputs: [{ type: 'move', data: { direction: -1, placement: 1 }, seq: 1 }],
                     roundGeneration: 1,
                 },
             },
@@ -501,8 +507,8 @@ describe('FFA scripted two-peer serialized event golden', () => {
                     acknowledgements: { HOST: 0, PEER: 1 },
                     digest: '8a2bf791',
                     // Versus pieces are drawn one by one (ADR-0024): a different preview queue.
-                    // Format v8: per board a 4-byte empty hidden-cell block, not 8 bytes of blind timers.
-                    encodedSize: 375,
+                    // v9 omits 120 empty grid bytes and adds a row index and 8 continuation bytes per board.
+                    encodedSize: 153,
                 },
             },
         ]);

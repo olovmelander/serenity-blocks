@@ -17,7 +17,7 @@ export class SteamInviteManager {
         this.toastManager = getInviteToastManager();
         this.pendingInvites = [];
         this.pendingInviteIds = new Set();
-        this.pendingMatchUnsub = null;
+        this.joiningLobby = null;
         this.unsubscribers = [];
         this._gameEndedHandler = null;
         this._returnToMenuHandler = null;
@@ -40,6 +40,11 @@ export class SteamInviteManager {
         this.unsubscribers.push(
             this.gameModeManager.on('modeStopped', () => {
                 this._tryJoinPending('modeStopped');
+            }),
+            // GAME_OVER precedes the victory beat. A queued invite can only
+            // take over after this mode has retired the old match stage.
+            onMultiplayerEvent(MULTIPLAYER_EVENTS.MATCH_RELEASED, ({ mode }) => {
+                if (mode === this.gameModeManager.getCurrentMode()) this._tryJoinPending('matchEnd');
             }),
         );
 
@@ -96,31 +101,10 @@ export class SteamInviteManager {
 
     _enqueueInvite(invite) {
         if (this.destroyed || !invite?.lobbyId) return;
-        if (this.pendingInviteIds.has(invite.lobbyId)) return;
+        if (this.joiningLobby === invite.lobbyId || this.pendingInviteIds.has(invite.lobbyId)) return;
 
         this.pendingInvites.push(invite);
         this.pendingInviteIds.add(invite.lobbyId);
-
-        const mode = this.gameModeManager.getCurrentMode();
-        const modeId = mode?.getModeId?.();
-
-        if (this.pendingMatchUnsub) {
-            this.pendingMatchUnsub();
-            this.pendingMatchUnsub = null;
-        }
-
-        if (modeId === GAME_MODES.ONLINE_MULTIPLAYER && mode?.isInMatch) {
-            this.pendingMatchUnsub = onMultiplayerEvent(
-                MULTIPLAYER_EVENTS.GAME_OVER,
-                () => {
-                    if (this.pendingMatchUnsub) {
-                        this.pendingMatchUnsub();
-                        this.pendingMatchUnsub = null;
-                    }
-                    this._tryJoinPending('matchEnd');
-                },
-            );
-        }
     }
 
     _removePendingInvite(lobbyId) {
@@ -138,12 +122,13 @@ export class SteamInviteManager {
     }
 
     _isBusy() {
+        if (this.joiningLobby) return true;
         const mode = this.gameModeManager.getCurrentMode();
         if (!mode) return false;
 
         const modeId = mode.getModeId?.();
         if (modeId === GAME_MODES.ONLINE_MULTIPLAYER) {
-            return !!mode.isInMatch;
+            return mode.hasActiveMatch ?? !!mode.isInMatch;
         }
 
         return !!mode.isRunning;
@@ -161,18 +146,33 @@ export class SteamInviteManager {
     async _joinLobby(lobbyId) {
         if (this.destroyed || !lobbyId) return;
 
+        // A single match exit can emit modeStopped, gameEnded and returnToMenu.
+        // Keep later accepted invitations queued while this lobby opens.
+        this.joiningLobby = lobbyId;
         try {
             this._removePendingInvite(lobbyId);
             const modeId = this.gameModeManager.getCurrentModeId();
             const currentMode = this.gameModeManager.getCurrentMode();
 
-            if (modeId !== GAME_MODES.ONLINE_MULTIPLAYER) {
+            if (modeId !== GAME_MODES.ONLINE_MULTIPLAYER || currentMode?.isActive === false) {
                 await this.gameModeManager.activateMode(GAME_MODES.ONLINE_MULTIPLAYER);
-                if (this.destroyed) return;
+                if (this.destroyed || !this.gameModeManager.isModeActive(GAME_MODES.ONLINE_MULTIPLAYER)
+                    || this.gameModeManager.getCurrentMode()?.isActive === false) return;
                 await this.gameModeManager.startCurrentMode({ lobbyId, invite: true });
                 return;
             }
 
+            const pending = this.gameModeManager.pendingActivation?.(currentMode);
+            if (pending) {
+                const active = await pending;
+                if (!active || this.destroyed || this.gameModeManager.getCurrentMode() !== currentMode
+                    || !currentMode.isActive) return;
+                if (currentMode.hasActiveMatch ?? currentMode.isInMatch) {
+                    this.joiningLobby = null;
+                    this._enqueueInvite({ lobbyId });
+                    return;
+                }
+            }
             if (!currentMode?.isRunning) {
                 await this.gameModeManager.startCurrentMode({ lobbyId, invite: true });
                 return;
@@ -183,6 +183,8 @@ export class SteamInviteManager {
             }
         } catch (err) {
             console.warn('[SteamInviteManager] Failed to join lobby:', err.message);
+        } finally {
+            this.joiningLobby = null;
         }
     }
 
@@ -197,10 +199,6 @@ export class SteamInviteManager {
         this.destroyed = true;
         this.unsubscribers.forEach((unsub) => unsub());
         this.unsubscribers = [];
-        if (this.pendingMatchUnsub) {
-            this.pendingMatchUnsub();
-            this.pendingMatchUnsub = null;
-        }
         if (this._gameEndedHandler) {
             window.removeEventListener('gameEnded', this._gameEndedHandler);
             this._gameEndedHandler = null;

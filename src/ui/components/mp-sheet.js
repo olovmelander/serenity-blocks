@@ -169,6 +169,8 @@ export function openLayer(element, onBack, { fieldsFirst = false } = {}) {
 function restoreFocus(layer) {
     if (typeof requestAnimationFrame !== 'function' || typeof document === 'undefined') return;
     requestAnimationFrame(() => {
+        // A reused surface may already be open again and own a new focus choice.
+        if (layers.some((current) => current.element === layer.element)) return;
         const active = document.activeElement;
         if (active && active !== document.body && !layer.element.contains(active)) return;
         if (document.getElementById?.('settings-modal')?.classList?.contains('visible')) return;
@@ -257,13 +259,14 @@ function buildConfirm() {
 /**
  * An in-app replacement for window.confirm(): resolves true when the person confirms.
  * The safe choice has focus; Escape and the scrim cancel.
- * @param {{eyebrow?: string, title: string, message?: string, confirmLabel: string, cancelLabel?: string}} options
+ * @param {{eyebrow?: string, title: string, message?: string, confirmLabel: string,
+ *     cancelLabel?: string, signal?: AbortSignal}} options
  * @returns {Promise<boolean>}
  */
 export function confirmSheet({
-    eyebrow = '', title, message = '', confirmLabel, cancelLabel = 'Cancel',
+    eyebrow = '', title, message = '', confirmLabel, cancelLabel = 'Cancel', signal,
 }) {
-    if (typeof document === 'undefined') return Promise.resolve(false);
+    if (signal?.aborted || typeof document === 'undefined') return Promise.resolve(false);
     if (!confirmRoot || !confirmRoot.isConnected) confirmRoot = buildConfirm();
     settleConfirm?.(false);
     const root = confirmRoot;
@@ -280,12 +283,17 @@ export function confirmSheet({
     root.classList.remove('hidden');
     focusSoon(cancelBtn);
     return new Promise((resolve) => {
-        const release = openLayer(root, () => settleConfirm?.(false));
+        const cancel = () => settleConfirm?.(false);
+        const release = openLayer(root, cancel);
+        signal?.addEventListener('abort', cancel, { once: true });
         settleConfirm = (confirmed) => {
+            signal?.removeEventListener('abort', cancel);
             settleConfirm = null;
             release();
             root.classList.add('hidden');
-            if (!confirmed && returnFocus?.isConnected) returnFocus.focus?.({ preventScroll: true });
+            if (!confirmed && !signal?.aborted && returnFocus?.isConnected) {
+                returnFocus.focus?.({ preventScroll: true });
+            }
             resolve(confirmed);
         };
     });

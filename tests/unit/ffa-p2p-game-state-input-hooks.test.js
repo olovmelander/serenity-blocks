@@ -445,6 +445,31 @@ describe('FFAGameStateP2P local input hooks', () => {
         expect(state.loopRunning).toBe(true);
     });
 
+    it('keeps both loops stopped when a round ends on the first synchronous update', () => {
+        const { state } = createBareGameState({ isHost: true });
+        state.unifiedLoop.start.mockImplementation(() => {
+            state.gamePhase = 'finished';
+            state.stopGameLoop();
+        });
+        state.startGameLoop();
+        state.startStateSyncLoop();
+        expect(state.loopRunning).toBe(false);
+        expect(state.unifiedLoop.stop).toHaveBeenCalledOnce();
+        expect(state.stateSyncInterval).toBeFalsy();
+    });
+
+    it('unwinds a failed first tick so the next start can own the loop', () => {
+        const { state } = createBareGameState({ isHost: true });
+        state.unifiedLoop.start.mockImplementationOnce(() => { throw new Error('first tick failed'); });
+        expect(() => state.startGameLoop()).toThrow('first tick failed');
+        expect(state.unifiedLoop.stop).toHaveBeenCalledOnce();
+        expect(state.loopRunning).toBe(false);
+        state.startGameLoop();
+        expect(state.unifiedLoop.start).toHaveBeenCalledTimes(2);
+        expect(state.loopRunning).toBe(true);
+        state.stopGameLoop();
+    });
+
     it('preserves the peer input projection across a fixed-loop restart', () => {
         const { state } = createBareGameState({ isHost: false });
         state._fixedTickEnabled = true;

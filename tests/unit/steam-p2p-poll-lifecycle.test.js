@@ -87,8 +87,10 @@ describe('OnlineMultiplayerMode P2P poll wiring (SB-02 source contract)', () => 
     );
 
     it('onDeactivate stops the poll after leaving the lobby', () => {
+        const release = source.slice(source.indexOf('    _releaseLobby() {')).split('\n    }')[0];
+        expect(release).toContain('.leaveLobby()');
         const deactivate = source.slice(source.indexOf('async onDeactivate()'));
-        const leaveIdx = deactivate.indexOf('.leaveLobby()');
+        const leaveIdx = deactivate.indexOf('this._releaseLobby()');
         const stopIdx = deactivate.indexOf('.stopP2PPolling()');
         expect(leaveIdx).toBeGreaterThan(-1);
         expect(stopIdx).toBeGreaterThan(leaveIdx);

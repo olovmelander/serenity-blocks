@@ -104,6 +104,34 @@ afterEach(() => {
 });
 
 describe('opponent watcher animation quality', () => {
+    it('sizes tiles and overlays from the field while spotlight and flexible layouts measure independently', () => {
+        const watcher = makeWatcher();
+        const ctx = makeCanvasContext();
+        ctx.clearRect = vi.fn();
+        const bounds = vi.fn(() => ({ width: 310, height: 620 }));
+        ctx.canvas.getBoundingClientRect = bounds;
+        const resize = vi.fn();
+        watcher._boardEffects.set('P2', { baseCanvas: ctx.canvas, resize });
+        const paint = () => watcher._renderMiniBoard(ctx, makeGrid());
+        watcher._fieldLayout = { block: 17 };
+        paint();
+        paint();
+        expect(resize).toHaveBeenCalledExactlyOnceWith(170, 340, 17);
+        watcher._fieldLayout.block = 13;
+        paint();
+        expect(resize).toHaveBeenLastCalledWith(130, 260, 13);
+        expect(bounds).not.toHaveBeenCalled();
+        watcher.spotlightCtx = ctx;
+        paint();
+        expect(resize).toHaveBeenLastCalledWith(310, 620, 31);
+        watcher.spotlightCtx = null;
+        watcher._fieldLayout = null;
+        bounds.mockReturnValue({ width: 120.2, height: 240.4 });
+        paint();
+        expect(resize).toHaveBeenLastCalledWith(120, 240, 12);
+        expect(bounds).toHaveBeenCalledTimes(2);
+    });
+
     it('quantizes the render dirty signature to whole cells (P0-7 §2.8)', () => {
         // The opponent piece is snapshot-INTERPOLATED. A tenths-precision signature changed
         // almost every frame, defeating the dirty-check and forcing a full-board repaint plus a
@@ -140,6 +168,23 @@ describe('opponent watcher animation quality', () => {
         }, makeGrid());
 
         expect(ghostY).toBe(23);
+    });
+
+    it.each([
+        { shape: [], y: 4 },
+        { shape: [[0, 0]], y: 4 },
+        { shape: [[1]], y: -1e20 },
+    ])('bounds ghost probes for an invalid opponent piece %o', (piece) => {
+        const watcher = makeWatcher();
+        const canPlace = watcher._canPlacePiece.bind(watcher);
+        const grid = makeGrid();
+        let probes = 0;
+        watcher._canPlacePiece = (...args) => {
+            probes += 1;
+            if (probes > grid.length * 2) throw new Error('Unbounded ghost search');
+            return canPlace(...args);
+        };
+        expect(watcher._calculateGhostY({ ...piece, x: 3 }, grid)).toBe(piece.y);
     });
 
     it('lays a smooth shadow where an opponent piece will land, with no lines', () => {
@@ -228,6 +273,81 @@ describe('opponent watcher animation quality', () => {
             rows: [23], lineCount: 1, cascadeCount: 4, clean: true,
         });
         expect(fx.triggerPerfectClear).toHaveBeenCalledWith(0, '#ffffff', 200);
+    });
+
+    it('repaints when different hidden cells have the same count and index sum', () => {
+        const watcher = makeWatcher();
+        const grid = makeGrid();
+        grid[21].fill({ type: 'I', id: 2 }, 0, 4);
+        const player = { id: 'P2', grid, blind: { cells: [[210, 2], [213, 2]] } };
+        Object.assign(watcher, {
+            allPlayers: [player],
+            watchedPlayers: ['P2'],
+            playerBoards: new Map([['P2', { ctx: {} }]]),
+            _opponentDirtyCheck: true,
+            _renderSigs: new Map(),
+            _renderMiniBoard: vi.fn(),
+        });
+        watcher._animate();
+        player.blind.cells = [[211, 2], [212, 2]];
+        watcher._animate();
+        player.blind.cells = [[211, 1], [212, 1]];
+        watcher._animate();
+        expect(watcher._renderMiniBoard).toHaveBeenCalledTimes(2);
+    });
+
+    it('repaints each consecutive O lock once even if the new O has the same position', () => {
+        const watcher = makeWatcher();
+        const grid = makeGrid();
+        const board = { ctx: {} };
+        const piece = {
+            type: 'O', x: 4, y: 2, rotation: 0,
+        };
+        const player = { id: 'P2', grid, currentPiece: piece };
+        const pulse = vi.fn();
+        Object.assign(watcher, {
+            allPlayers: [player],
+            watchedPlayers: ['P2'],
+            playerBoards: new Map([['P2', board]]),
+            _opponentDirtyCheck: true,
+            _renderSigs: new Map(),
+            _renderMiniBoard: vi.fn(),
+        });
+        watcher._boardEffects.set('P2', { triggerPieceLockPulse: pulse });
+        const draw = () => {
+            watcher._maybeTriggerSettledBoardPulse('P2', board, player);
+            watcher._animate();
+        };
+        draw();
+        // Seed 1630 starts OOOOOO. All four cells used to cancel in the XOR.
+        for (let lock = 1; lock <= 5; lock++) {
+            for (const y of [24 - lock * 2, 25 - lock * 2]) {
+                grid[y][4] = { type: 'O', id: lock };
+                grid[y][5] = { type: 'O', id: lock };
+            }
+            draw();
+            draw();
+            expect(watcher._renderMiniBoard).toHaveBeenCalledTimes(lock + 1);
+            expect(pulse).toHaveBeenCalledTimes(lock);
+        }
+    });
+
+    it('invalidates the board on changes in colour, piece grouping and cell type', () => {
+        const watcher = makeWatcher();
+        const grid = makeGrid();
+        const cell = { type: 'GARBAGE', color: '#ff1744', id: 'a' };
+        grid[23][2] = cell;
+        grid[23][3] = { ...cell };
+        const hash = () => watcher._computeBoardHash(grid);
+        const distinct = new Set([hash()]);
+        cell.color = '#2979ff';
+        distinct.add(hash());
+        cell.id = 'b';
+        distinct.add(hash());
+        cell.type = 'CLEAN_GARBAGE';
+        distinct.add(hash());
+        expect(distinct.size).toBe(4);
+        expect(hash()).toBe(watcher._computeBoardHash(structuredClone(grid)));
     });
 
     it('pulses in player color when a streamed opponent grid settles (lock-sized delta)', () => {

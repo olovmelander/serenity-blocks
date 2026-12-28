@@ -31,6 +31,27 @@
  * each caller's clock, configuration, state, and public-return contracts.
  */
 
+// More than a second of catch-up at the fastest non-instant slider setting (5 ms).
+// Damaged saved timers or tiny intervals can otherwise make subtraction never advance.
+const MAX_REPEATS_PER_STEP = 256;
+
+function catchUp(state, interval, act) {
+    if (!Number.isFinite(state.intervalAccumulator) || !Number.isFinite(interval)) {
+        state.intervalAccumulator = 0;
+        return;
+    }
+    let remaining = MAX_REPEATS_PER_STEP;
+    while (state.intervalAccumulator >= interval) {
+        if (remaining === 0) {
+            state.intervalAccumulator %= interval;
+            return;
+        }
+        remaining -= 1;
+        state.intervalAccumulator -= interval;
+        act();
+    }
+}
+
 /** @returns {{active: boolean, delayAccumulator: number, intervalAccumulator: number, isRepeating: boolean}} */
 export function createDasDirectionState() {
     return {
@@ -81,7 +102,7 @@ export function advanceDas(state, deltaUnits, config, action) {
     const act = () => { fired += 1; return action(); };
 
     const runInstantRepeat = () => {
-        for (let i = 0; i < instantLimit; i += 1) {
+        for (let i = 0; i < Math.min(instantLimit, MAX_REPEATS_PER_STEP); i += 1) {
             if (act() === false) break;
         }
         state.intervalAccumulator = 0;
@@ -102,10 +123,7 @@ export function advanceDas(state, deltaUnits, config, action) {
             act();
 
             // Massive lag spike: execute the owed catch-up repeats now.
-            while (state.intervalAccumulator >= dasInterval) {
-                state.intervalAccumulator -= dasInterval;
-                act();
-            }
+            catchUp(state, dasInterval, act);
         }
     } else {
         if (dasInterval <= 0) {
@@ -114,10 +132,7 @@ export function advanceDas(state, deltaUnits, config, action) {
         }
 
         state.intervalAccumulator += deltaUnits;
-        while (state.intervalAccumulator >= dasInterval) {
-            state.intervalAccumulator -= dasInterval;
-            act();
-        }
+        catchUp(state, dasInterval, act);
     }
     return fired;
 }
@@ -137,16 +152,13 @@ export function advanceSoftDrop(state, deltaUnits, config, action) {
     const act = () => { fired += 1; return action(); };
 
     if (softDropInterval <= 0) {
-        for (let i = 0; i < instantLimit; i += 1) {
+        for (let i = 0; i < Math.min(instantLimit, MAX_REPEATS_PER_STEP); i += 1) {
             if (act() === false) break;
         }
         state.intervalAccumulator = 0;
         return fired;
     }
     state.intervalAccumulator += deltaUnits;
-    while (state.intervalAccumulator >= softDropInterval) {
-        state.intervalAccumulator -= softDropInterval;
-        act();
-    }
+    catchUp(state, softDropInterval, act);
     return fired;
 }

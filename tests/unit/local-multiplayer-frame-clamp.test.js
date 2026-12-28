@@ -8,7 +8,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { startLocalMultiplayerModeLoop } from '../../src/core/game-modes/local-multiplayer-loop.js';
-import { MAX_SIMULATION_DELTA_MS } from '../../src/core/game.js';
+import { GameState, MAX_SIMULATION_DELTA_MS, spawnPiece } from '../../src/core/game.js';
 import { createBoardGrid } from '../../src/core/board.js';
 
 let frame;
@@ -71,6 +71,31 @@ function startLoop(players) {
 }
 
 describe('Local Multiplayer legacy loop frame clamp', () => {
+    it('keeps gravity deadlines independent across active and paused seats', async () => {
+        const players = [0, 5, 10, 0].map((hitStopRemaining) => {
+            const player = new GameState({ lockStyle: 'gravity' });
+            player.isAlive = true;
+            player.hitStopRemaining = hitStopRemaining;
+            player.dropInterval = 20;
+            player.nextPieces = ['O', 'O'];
+            spawnPiece(player);
+            player.currentPiece.y = player.boardGrid.length - 3;
+            return player;
+        });
+        const mode = startLoop(players);
+        mode._getPhysicsCallbacks = (seat) => ({ spawnPiece: () => spawnPiece(players[seat - 1]) });
+        mode.multiplayerState.playerPaused[3] = true;
+        frame(1049);
+        await Promise.all(players.map((player) => player.latestPhysicsPromise));
+        expect(players.map((player) => player.pieceSpawnTime)).toEqual([40, 45, 0, 0]);
+        expect(players.map((player) => player.lockedPieces.length)).toEqual([1, 1, 0, 0]);
+        mode.multiplayerState.playerPaused[3] = false;
+        frame(1061);
+        await Promise.all(players.map((player) => player.latestPhysicsPromise));
+        expect(players.map((player) => player.pieceSpawnTime)).toEqual([40, 45, 50, 0]);
+        expect(players.map((player) => player.dropCounter)).toEqual([1, 16, 0, 12]);
+    });
+
     it('clamps a stalled frame for DAS and gravity, as single player does', () => {
         const player = fallingPlayer();
         startLoop([player]);
@@ -78,6 +103,8 @@ describe('Local Multiplayer legacy loop frame clamp', () => {
         frame(1500); // a 500 ms hitch
 
         expect(updateDAS).toHaveBeenCalledExactlyOnceWith(MAX_SIMULATION_DELTA_MS);
+        expect(window.gamepadController.advanceGameplayInput)
+            .toHaveBeenCalledExactlyOnceWith(1500, MAX_SIMULATION_DELTA_MS);
         expect(player.dropCounter).toBe(MAX_SIMULATION_DELTA_MS);
         expect(player.currentPiece.y).toBe(0);
     });
@@ -90,6 +117,34 @@ describe('Local Multiplayer legacy loop frame clamp', () => {
 
         expect(updateDAS).toHaveBeenCalledExactlyOnceWith(16);
         expect(player.dropCounter).toBe(16);
+    });
+
+    it('resumes each seat at its own hit-stop boundary without holding DAS', () => {
+        const players = [0, 10, 30, 70].map((hitStopRemaining) => fallingPlayer({ hitStopRemaining }));
+        startLoop(players);
+        frame(1016);
+        expect(players.map((p) => p.dropCounter)).toEqual([16, 6, 0, 0]);
+        frame(1031);
+        expect(players.map((p) => p.dropCounter)).toEqual([31, 21, 1, 0]);
+        expect(players.map((p) => p.hitStopRemaining)).toEqual([0, 0, 0, 39]);
+        expect(updateDAS.mock.calls).toEqual([[16], [15]]);
+        frame(1140);
+        expect(players.map((p) => p.dropCounter)).toEqual([81, 71, 51, 50]);
+    });
+
+    it('excludes a menu pause from bot reaction time, including a pause without any frames', () => {
+        const mode = startLoop([fallingPlayer()]);
+        frame(1016);
+        mode.multiplayerState.isPaused = true;
+        frame(5016);
+        // BaseGameMode.onResume rebases the simulation clock.
+        mode.multiplayerState.lastTime = 11016;
+        mode.multiplayerState.isPaused = false;
+        frame(11032);
+        mode.multiplayerState.lastTime = 12032;
+        frame(12048);
+        expect(mode.botManager.update.mock.calls).toEqual([[16, 1016], [16, 1032], [16, 1048]]);
+        expect(window.gamepadController.advanceGameplayInput).toHaveBeenLastCalledWith(12048, 16);
     });
 
     it('expires wall-clock timers on the real elapsed time', () => {

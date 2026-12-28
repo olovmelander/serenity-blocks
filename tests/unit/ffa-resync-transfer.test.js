@@ -9,7 +9,14 @@ import {
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
 import {
     createResyncChunks,
+    decodeResyncChunk,
+    decodeUtf8,
+    expireInboundDownload,
+    mergeResyncChunks,
+    RESYNC_CHUNK_SIZE,
+    RESYNC_INBOUND_TIMEOUT_MS,
     encodeUtf8,
+    startResyncTransfer,
 } from '../../src/core/multiplayer/ffa/resync-coordinator.js';
 import {
     acceptHostResyncReady,
@@ -94,12 +101,41 @@ function makeWireChunks(payload, resyncId = 'R1') {
 describe('FFA resync transfer characterization', () => {
     beforeEach(() => {
         vi.useFakeTimers();
-        vi.setSystemTime(1000);
+        // The coordinator's deadlines use elapsed time, independent of the wall clock.
+        vi.advanceTimersByTime(1000);
     });
 
     afterEach(() => {
         vi.useRealTimers();
         vi.restoreAllMocks();
+    });
+
+    it.each([
+        [64 * 1024, true, {}, 4],
+        [64 * 1024 + 1, true, {}, 4],
+        [88 * 1024, true, {}, 4],
+        [88 * 1024 + 1, true, {}, 6],
+        [72 * 1024, false, {}, 5],
+        [72 * 1024, true, { resyncWindow: 3 }, 5],
+        [72 * 1024, true, { resyncChunkSize: 8192 }, 9],
+    ])('bounds %i bytes (live recovery %s, overrides %j)', (size, live, overrides, count) => {
+        const state = makeHost({ resyncChunkSize: RESYNC_CHUNK_SIZE, ...overrides });
+        const body = state._buildResyncPayload();
+        body.payload = 'Δ';
+        body.payload += 'x'.repeat(size - encodeUtf8(JSON.stringify(body)).length);
+        state._buildResyncPayload.mockReturnValue(body);
+        const context = state._createResyncContext();
+        expect(startResyncTransfer(context, 'PEER', { inputBarrier: live ? {} : null })).toBe(true);
+        const transfer = getOnlyTransfer(state);
+        expect(transfer.chunks).toHaveLength(count);
+        expect(sentResyncChunks(state)).toHaveLength(state.resyncWindow);
+        expect(transfer.inFlight.size).toBe(state.resyncWindow);
+        const decoded = transfer.chunks.map((chunk) => {
+            expect(encodeUtf8(JSON.stringify(chunk)).length).toBeLessThan(32 * 1024);
+            return { byteOffset: chunk.byteOffset, bytes: decodeResyncChunk(chunk.data, chunk.crc32) };
+        });
+        expect(decodeUtf8(mergeResyncChunks(decoded.reverse()))).toBe(JSON.stringify(body));
+        clearTransferTimers(state);
     });
 
     it('holds a transfer to four chunks until an ACK opens the fifth slot', () => {
@@ -139,16 +175,16 @@ describe('FFA resync transfer characterization', () => {
         expect(sentResyncChunks(state)).toHaveLength(1);
         expect(state.downloadJoinPeers.get('PEER')?.resyncId).toBe(transfer.resyncId);
 
-        vi.setSystemTime(1099);
+        vi.spyOn(performance, 'now').mockReturnValue(1099);
         state._tickResyncTransfer(transfer);
         expect(sentResyncChunks(state)).toHaveLength(1);
 
-        vi.setSystemTime(1100);
+        vi.spyOn(performance, 'now').mockReturnValue(1100);
         state._tickResyncTransfer(transfer);
         expect(sentResyncChunks(state)).toHaveLength(2);
         expect(transfer.retries.get(0)).toBe(2);
 
-        vi.setSystemTime(1200);
+        vi.spyOn(performance, 'now').mockReturnValue(1200);
         state._tickResyncTransfer(transfer);
 
         expect(sentResyncChunks(state)).toHaveLength(2);
@@ -160,6 +196,66 @@ describe('FFA resync transfer characterization', () => {
             resyncId: transfer.resyncId,
             inFlight: 1,
         });
+    });
+
+    it('backs off on a live input fence and still releases the transfer when all replies are lost', () => {
+        const state = makeHost({
+            resyncChunkSize: 1024,
+            resyncTimeoutMs: 300,
+            resyncMaxRetries: 5,
+            gamePhase: 'playing',
+            roundGeneration: 3,
+            hostResyncInputBarriers: new Map(),
+            players: new Map([['PEER', { isAlive: true, lastInputSeq: 4, gameState: {} }]]),
+        });
+        const prepare = prepareHostResyncBarrier(state, 'PEER', 'recovery', vi.fn());
+        acceptHostResyncReady(state, 'PEER', { ...prepare, inputFence: 4 });
+        state.queueResync('PEER');
+        const transfer = getOnlyTransfer(state);
+        vi.advanceTimersByTime(1600);
+        expect(sentResyncChunks(state)).toHaveLength(3);
+        expect(getOnlyTransfer(state)).toBe(transfer);
+        vi.advanceTimersByTime(3000);
+        expect(sentResyncChunks(state)).toHaveLength(5);
+        expect(transfer.timer).toBeNull();
+        expect(state.resyncTransfers.size).toBe(0);
+        expect(state.downloadJoinPeers.size).toBe(0);
+        expect(state.hostResyncInputBarriers.size).toBe(0);
+    });
+
+    it.each([
+        [96, 300],
+        [288, 600],
+        [432, 600],
+        [1200, 600],
+    ])('paces chunk retries after a %i ms live handshake without extending the deadline', (delay, firstRetry) => {
+        const state = makeHost({
+            resyncChunkSize: 1024,
+            resyncTimeoutMs: 300,
+            resyncMaxRetries: 5,
+            gamePhase: 'playing',
+            roundGeneration: 3,
+            hostResyncInputBarriers: new Map(),
+            players: new Map([['PEER', { isAlive: true, lastInputSeq: 4, gameState: {} }]]),
+        });
+        const prepare = prepareHostResyncBarrier(state, 'PEER', 'recovery', vi.fn());
+        vi.advanceTimersByTime(delay);
+        acceptHostResyncReady(state, 'PEER', { ...prepare, inputFence: 4 });
+        state.queueResync('PEER');
+        const transfer = getOnlyTransfer(state);
+
+        vi.advanceTimersByTime(firstRetry - 1);
+        expect(sentResyncChunks(state)).toHaveLength(1);
+        vi.advanceTimersByTime(1);
+        expect(sentResyncChunks(state)).toEqual([transfer.chunks[0], transfer.chunks[0]]);
+        vi.advanceTimersByTime(3599 - firstRetry);
+        expect(sentResyncChunks(state)).toHaveLength(5);
+        expect(getOnlyTransfer(state)).toBe(transfer);
+        vi.advanceTimersByTime(1);
+        expect(state.resyncTransfers.size).toBe(0);
+        expect(state.hostResyncInputBarriers.size).toBe(0);
+        expect(state.downloadJoinPeers.size).toBe(0);
+        expect(transfer.timer).toBeNull();
     });
 
     it('aborts after the final applied ACK never arrives', () => {
@@ -178,15 +274,15 @@ describe('FFA resync transfer characterization', () => {
             data: { resyncId: transfer.resyncId, chunkIndex: 0, isFinal: false },
         });
 
-        vi.setSystemTime(1100);
+        vi.spyOn(performance, 'now').mockReturnValue(1100);
         state._tickResyncTransfer(transfer);
         expect(transfer.awaitingFinalSince).toBe(1100);
 
-        vi.setSystemTime(1299);
+        vi.spyOn(performance, 'now').mockReturnValue(1299);
         state._tickResyncTransfer(transfer);
         expect(state.resyncTransfers.has(transfer.resyncId)).toBe(true);
 
-        vi.setSystemTime(1300);
+        vi.spyOn(performance, 'now').mockReturnValue(1300);
         state._tickResyncTransfer(transfer);
 
         expect(transfer.timer).toBeNull();
@@ -357,6 +453,16 @@ describe('FFA resync transfer characterization', () => {
             ['downloading', 'applying'],
             ['applying', 'downloading'],
         ]);
+
+        // No partial buffer survives rejection. A sender that disappears
+        // before retrying must still let the peer seek another recovery.
+        expect(state.resyncBuffers.size).toBe(0);
+        vi.advanceTimersByTime(RESYNC_INBOUND_TIMEOUT_MS);
+        expireInboundDownload(state._createResyncContext());
+        expect(state.joinState).toBe(JOIN_LIFECYCLE_STATES.DOWNLOADING);
+        vi.advanceTimersByTime(1);
+        expireInboundDownload(state._createResyncContext());
+        expect(state.joinState).toBe(JOIN_LIFECYCLE_STATES.LIVE);
     });
 
     it('ignores late resync ingress after the owning game state is disposed', () => {
@@ -656,7 +762,7 @@ describe('FFA resync transfer characterization', () => {
             },
         });
         const sendsAfterRejection = sentResyncChunks(state).length;
-        vi.setSystemTime(5000);
+        vi.spyOn(performance, 'now').mockReturnValue(5000);
 
         state._tickResyncTransfer(rejectedTransfer);
 
@@ -803,7 +909,7 @@ describe('FFA resync transfer characterization', () => {
             network: { fullSnapshotIntervalMs: 250, sendP2PMessage: vi.fn() },
         });
         const ask = (at) => {
-            vi.setSystemTime(at);
+            vi.spyOn(performance, 'now').mockReturnValue(at);
             state._handleResyncAck({ from: 'PEER', data: { requestResync: true } });
         };
 
@@ -831,7 +937,7 @@ describe('FFA resync transfer characterization', () => {
             network: { fullSnapshotIntervalMs: 250, sendP2PMessage: vi.fn() },
         });
         const ask = (at, from = 'PEER') => {
-            vi.setSystemTime(at);
+            vi.spyOn(performance, 'now').mockReturnValue(at);
             state._handleResyncAck({ from, data: { requestResync: true } });
         };
 

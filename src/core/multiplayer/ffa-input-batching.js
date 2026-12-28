@@ -1,5 +1,7 @@
 import { MessageTypes } from '../network/message-types.js';
-import { cancelResyncInputBarriers } from './ffa/resync-input-barrier.js';
+import { sessionTimeMs } from '../network/session-time.js';
+import { inputPlacement, MAX_PLACEMENT_LEAD, movementBufferBlocked } from './ffa/input-defer.js';
+import { cancelResyncInputBarriers, RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD } from './ffa/resync-input-barrier.js';
 import { routeFfaResync } from './ffa/resync-request-handler.js';
 import {
     PLAYER_INPUT_EDGE_CAPACITY,
@@ -25,6 +27,63 @@ const hostGroupsByGame = new WeakMap();
 const hostProgressByGame = new WeakMap();
 const hostLegacyProgressByGame = new WeakMap();
 const hostPendingGroupsByGame = new WeakMap();
+const futureInputsByGame = new WeakMap();
+const MAX_PLACEMENT_WAIT_MS = 500;
+const producerHistory = new WeakMap();
+const fixedProducer = new WeakMap();
+
+// An ACK is final for one host only. Keep the same bounded window as the
+// input fence, independent of the short history used for local prediction.
+export function rememberFfaInput(game, input) {
+    let ring = producerHistory.get(game);
+    if (!ring) {
+        ring = [];
+        producerHistory.set(game, ring);
+    }
+    ring[(input.seq - 1) % RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD] = input;
+}
+
+/** A board replacement can rewind local time, never an input already sent. */
+export function lastFfaFixedInputTick(game) {
+    const ring = producerHistory.get(game);
+    if (!ring || !game.inputSequence) return 0;
+    const input = ring[(game.inputSequence - 1) % RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD];
+    return input?.seq === game.inputSequence && Number.isSafeInteger(input.fixedTickOrdinal) ? input.simTick : 0;
+}
+
+export function handOffFfaInputs(game, previousHostId, newHostId, source) {
+    if (!previousHostId || game.isSpectator || game.gamePhase !== 'playing') return;
+    const saved = fixedProducer.get(game);
+    fixedProducer.delete(game);
+    if (source === 'partition_recovered' && saved?.host === newHostId) {
+        // The temporary variable-clock authority never sent its taps to
+        // this fixed host. Resume the original producer and its ordinals.
+        game.inputSequence = saved.sequence;
+        game.pendingInputs.length = 0;
+        game.inputHistory = saved.history;
+        producerHistory.set(game, saved.ring);
+        game._pendingFfaInputGroup = null;
+    } else if (game._fixedTickEnabled) {
+        fixedProducer.set(game, {
+            host: previousHostId,
+            sequence: game.inputSequence,
+            history: game.inputHistory?.slice() ?? [],
+            ring: producerHistory.get(game)?.slice() ?? [],
+        });
+    }
+    const ring = producerHistory.get(game);
+    if (!ring?.length || newHostId === game.localPlayerId) return;
+    // The next snapshot prunes to this authority's own watermark. If
+    // PREPARE arrives first, the receiver also trims its validated prefix.
+    const count = Math.min(game.inputSequence, ring.length);
+    const history = [];
+    for (let offset = count - 1; offset >= 0; offset -= 1) {
+        const seq = game.inputSequence - offset;
+        const input = ring[(seq - 1) % RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD];
+        if (input?.seq === seq) history.push(input);
+    }
+    game.inputHistory = history;
+}
 
 /** Advance only the contiguous prefix of commands the host has consumed. */
 export function acknowledgeFfaInput(player, sequenceValue) {
@@ -39,6 +98,103 @@ export function acknowledgeFfaInput(player, sequenceValue) {
     while (player._consumedInputSeqs.delete(next)) next += 1;
     player.lastInputSeq = next - 1;
     return player.lastInputSeq > current;
+}
+
+// Once the owner predicts several locks ahead, the two boards may never
+// visit the same piece again for history comparison. Recover once for
+// the whole burst, with the usual input fence and request cooldown.
+function recoverPlacementGap(game, player, steamId, reason) {
+    if (!game.isHost || game.gamePhase !== 'playing' || !player.isAlive || player.awaitingSpawn
+        || player.isDisconnected || game.hostResyncInputBarriers?.has(steamId)) return;
+    const now = sessionTimeMs();
+    const previous = game.resyncRequestAtByPeer.get(steamId);
+    if (previous !== undefined && now - previous < game.network.fullSnapshotIntervalMs) return;
+    if (routeFfaResync(game, steamId, reason)) game.resyncRequestAtByPeer.set(steamId, now);
+}
+
+function rejectPlacement(game, player, steamId, inputType, seq, reason) {
+    acknowledgeFfaInput(player, seq);
+    game._recordNetEvent?.('input_rejected', {
+        steamId, inputType, seq, reason,
+    });
+}
+
+/**
+ * A falling network delay can deliver input for the peer's next spawn
+ * before gravity locks the host's current piece. Hold validated commands
+ * in order, outside the board. A resync must still wait for their ACKs.
+ */
+export function deferFfaPlacementInput(game, steamId, player, inputType, data) {
+    const target = data.placement;
+    if (target === undefined) return false;
+    const placement = inputPlacement(player.gameState);
+    if (placement === null) return false;
+    let pending = futureInputsByGame.get(game);
+    let queue = pending?.get(steamId);
+    // The peer may have played a whole piece while this host was still
+    // settling its predecessor. Keep excess moves and their following
+    // drop together until spawn, without acknowledging them prematurely.
+    if (target === placement && !queue && !movementBufferBlocked(player.gameState, inputType)) return false;
+    if (!Number.isSafeInteger(target) || target < placement) {
+        rejectPlacement(game, player, steamId, inputType, data.seq, 'stale_placement');
+        return true;
+    }
+    if (target > placement + MAX_PLACEMENT_LEAD || queue?.length >= FFA_INPUT_BATCH_LIMIT) {
+        rejectPlacement(game, player, steamId, inputType, data.seq, 'placement_limit');
+        recoverPlacementGap(game, player, steamId, 'placement_limit');
+        return true;
+    }
+    if (!pending) {
+        pending = new Map();
+        futureInputsByGame.set(game, pending);
+    }
+    if (!queue) {
+        queue = [];
+        pending.set(steamId, queue);
+    }
+    queue.push({
+        player,
+        inputType,
+        data,
+        life: player._respawnSeq,
+        round: game.roundGeneration,
+        epoch: game.migrationEpoch,
+        expires: sessionTimeMs() + MAX_PLACEMENT_WAIT_MS,
+    });
+    return true;
+}
+
+/** Drain only on the legacy host loop, never from a timer or inside a spawn callback. */
+export function drainFfaPlacementInputs(game) {
+    const pending = futureInputsByGame.get(game);
+    if (!pending?.size) return;
+    const now = sessionTimeMs();
+    for (const [steamId, queue] of pending) {
+        const player = game.players.get(steamId);
+        while (queue.length) {
+            const command = queue[0];
+            const { inputType, data } = command;
+            if (player !== command.player || command.round !== game.roundGeneration
+                || command.epoch !== game.migrationEpoch) {
+                queue.shift();
+                continue;
+            }
+            const placement = inputPlacement(player.gameState);
+            const expired = now > command.expires || !player.isAlive || player._respawnSeq !== command.life;
+            if (!expired && (data.placement > placement
+                || (data.placement === placement && movementBufferBlocked(player.gameState, inputType)))) break;
+            queue.shift();
+            if (expired || data.placement !== placement) {
+                rejectPlacement(game, player, steamId, inputType, data.seq, 'placement_expired');
+                if (now > command.expires && player._respawnSeq === command.life) {
+                    recoverPlacementGap(game, player, steamId, 'placement_expired');
+                }
+            } else {
+                game._applyValidatedInput(steamId, inputType, data, player);
+            }
+        }
+        if (!queue.length) pending.delete(steamId);
+    }
 }
 
 function fixedTickBaseOrdinal(inputs) {
@@ -205,9 +361,19 @@ function validateFfaFixedInputProgress(game, steamId, fixedGroup) {
     if (!fixedGroup.valid || !fixedGroup.metrics) return fixedGroup;
     const { metrics } = fixedGroup;
     const progressByPeer = getHostProgress(game);
-    const previous = progressByPeer.get(steamId);
+    let previous = progressByPeer.get(steamId);
     if (metrics.roundGeneration !== Math.max(0, Math.floor(Number(game.roundGeneration) || 0))) {
         return { valid: false, reason: 'fixed_input_round' };
+    }
+
+    // A new process has its own fixed tick ordinal and group clock. Its
+    // first sequence still has to follow the last command from the old one.
+    if (previous?.producerRetired) {
+        if (game.players?.get?.(steamId)?.lastInputSeq < previous.lastSequence) {
+            return { valid: false, reason: 'fixed_input_progression', fatal: false };
+        }
+        progressByPeer.delete(steamId);
+        previous = null;
     }
 
     if (!previous) {
@@ -379,6 +545,23 @@ function trimReceivedInputPrefix(game, steamId, inputs, fixedTickEnabled) {
     return firstUnseen < 0 ? [] : inputs.slice(firstUnseen);
 }
 
+/**
+ * An active seat has restarted its client. Retain all validated commands
+ * already waiting for their tick or piece. READY must cover those too,
+ * even if they run after HELLO. A partial or unscheduled group is uncommitted.
+ */
+export function retireFfaInputProducer(game, steamId) {
+    const applied = game.players?.get(steamId)?.lastInputSeq ?? 0;
+    hostGroupsByGame.get(game)?.delete(steamId);
+    hostPendingGroupsByGame.get(game)?.delete(steamId);
+    const held = futureInputsByGame.get(game)?.get(steamId)?.at(-1);
+    if (held) return Math.max(applied, held.data.seq);
+    const previous = hostProgressByGame.get(game)?.get(steamId);
+    if (!game._fixedTickEnabled || !previous || previous.roundGeneration !== game.roundGeneration) return applied;
+    previous.producerRetired = true;
+    return Math.max(applied, previous.lastSequence);
+}
+
 /** Clear transport continuity when a peer identity leaves this game object. */
 export function resetFfaInputTransport(game, steamId = null) {
     const groups = hostGroupsByGame.get(game);
@@ -395,17 +578,21 @@ export function resetFfaInputTransport(game, steamId = null) {
         hostProgressByGame.delete(game);
         hostPendingGroupsByGame.delete(game);
         hostLegacyProgressByGame.delete(game);
+        futureInputsByGame.delete(game);
         return;
     }
     groups?.delete(steamId);
     progress?.delete(steamId);
     pending?.delete(steamId);
     legacy?.delete(steamId);
+    futureInputsByGame.get(game)?.delete(steamId);
     game?.players?.get?.(steamId)?._consumedInputSeqs?.clear?.();
 }
 
 /** Discard unsent/reconciliation input from a board generation that just ended. */
 export function resetFfaInputProducer(game) {
+    producerHistory.delete(game);
+    fixedProducer.delete(game);
     if (Array.isArray(game?.pendingInputs)) game.pendingInputs.length = 0;
     if (Array.isArray(game?.inputHistory)) game.inputHistory.length = 0;
     if (game) {
@@ -417,9 +604,13 @@ export function resetFfaInputProducer(game) {
 }
 
 /** Restage every locally retained, unacknowledged command for barrier recovery. */
-export function stageFfaInputRecovery(game) {
+export function stageFfaInputRecovery(game, appliedSequence) {
     const inputSequence = Number(game?.inputSequence);
     if (!Number.isSafeInteger(inputSequence) || inputSequence < 0) return 0;
+    // PREPARE can beat the new host's first snapshot. Its optional applied
+    // prefix saves a redundant history upload. It never advances the fence.
+    const floor = Number.isSafeInteger(appliedSequence) && appliedSequence >= 0
+        && appliedSequence <= inputSequence ? appliedSequence : 0;
     const bySequence = new Map();
     const candidates = [
         ...(Array.isArray(game.inputHistory) ? game.inputHistory : []),
@@ -427,7 +618,7 @@ export function stageFfaInputRecovery(game) {
     ];
     candidates.forEach((input) => {
         const sequence = Number(input?.seq);
-        if (Number.isSafeInteger(sequence) && sequence > 0 && sequence <= inputSequence) {
+        if (Number.isSafeInteger(sequence) && sequence > floor && sequence <= inputSequence) {
             bySequence.set(sequence, input);
         }
     });
@@ -447,6 +638,31 @@ export function resetFfaInputEpoch(game) {
     game?.players?.forEach((player) => {
         player.lastInputSeq = 0;
         player._consumedInputSeqs?.clear?.();
+    });
+}
+
+/**
+ * Keep synchronous taps in one ordered batch without waiting another
+ * render frame. A manual flush, new round or handoff retires this work.
+ * The fixed clock and resync barrier manage their own flush boundaries.
+ */
+export function scheduleFfaInputFlush(game, first) {
+    const { unifiedLoop: loop, network } = game;
+    if (!loop?.isRunning || game._fixedTickEnabled || game.pendingInputs[0] !== first
+        || !network?.sendP2PMessage) return;
+    const { runGeneration } = loop;
+    const { roundGeneration, migrationEpoch } = game;
+    const { hostSteamId, matchNonce } = network;
+    queueMicrotask(() => {
+        if (game._disposed || game.isHost || game.isSpectator || game.gamePhase !== 'playing'
+            || game._fixedTickEnabled || game.resyncInputFrozen || game._ffaInputRecoveryStaged
+            || game.pendingInboundResyncApply || game._pendingRoundStart
+            || game.pendingInputs?.[0] !== first || game.unifiedLoop !== loop
+            || !loop.isRunning || loop.runGeneration !== runGeneration
+            || game.roundGeneration !== roundGeneration || game.migrationEpoch !== migrationEpoch
+            || game.network !== network || network.hostSteamId !== hostSteamId
+            || network.matchNonce !== matchNonce) return;
+        game.flushInputBatch();
     });
 }
 

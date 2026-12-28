@@ -11,6 +11,7 @@ import {
 } from '../../src/ui/stillfall/stillfall-hud.js';
 import { NEXT_QUEUE_SLOTS } from '../../src/ui/next-queue-ui.js';
 import { PIECE_ROWS, pieceGlyphHtml, shapeOutline } from '../../src/ui/stillfall/stillfall-piece-glyphs.js';
+import { eventBus, EVENTS } from '../../src/events/event-bus.js';
 
 const failed = (goal, extra = {}, supply = ['I']) => ({
     puzzle: {
@@ -133,6 +134,80 @@ describe('Stillfall panel', () => {
 });
 
 describe('Stillfall on a controller', () => {
+    function controllerFrames() {
+        const frames = new Map();
+        let next = 1;
+        vi.stubGlobal('requestAnimationFrame', (callback) => {
+            const id = next++;
+            frames.set(id, callback);
+            return id;
+        });
+        vi.stubGlobal('cancelAnimationFrame', (id) => frames.delete(id));
+        vi.stubGlobal('document', {
+            addEventListener() {},
+            querySelector: () => null,
+            body: { classList: { contains: () => false } },
+        });
+        vi.stubGlobal('window', {});
+        const pad = { index: 0, buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+        const read = vi.fn(() => [pad]);
+        vi.stubGlobal('navigator', { getGamepads: read });
+        const hud = installStillfallHud();
+        hud.hide();
+        vi.spyOn(hud, 'render').mockImplementation(() => {});
+        vi.spyOn(hud.atlas, 'load').mockImplementation(() => {});
+        const puzzle = {
+            active: true, outcome: 'open', puzzle: { id: 'p' }, bank: [],
+        };
+        const publish = () => eventBus.emit(EVENTS.STILLFALL_STATE, puzzle);
+        const frame = () => {
+            const pending = Array.from(frames.values());
+            frames.clear();
+            pending.forEach((callback) => callback());
+        };
+        publish();
+        return {
+            hud, read, pad, publish, frame, frames,
+        };
+    }
+
+    it('keeps one poll across synchronous restart updates and cancels it on exit', () => {
+        const h = controllerFrames();
+        // StillfallMode restarts, deals and publishes before the button handler returns.
+        const restart = vi.fn(h.publish);
+        const off = eventBus.on(EVENTS.STILLFALL_COMMAND, restart);
+        try {
+            for (let i = 0; i < 32; i++) {
+                h.pad.buttons[5].pressed = true;
+                h.frame();
+                expect(h.frames.size).toBe(1);
+                h.pad.buttons[5].pressed = false;
+                h.frame();
+            }
+            expect(restart).toHaveBeenCalledTimes(32);
+            expect(h.read).toHaveBeenCalledTimes(64);
+        } finally {
+            off();
+            h.hud.hide();
+        }
+        expect(h.frames.size).toBe(0);
+    });
+
+    it('stops polling when the browser denies access and can retry for the next puzzle', () => {
+        const h = controllerFrames();
+        try {
+            h.read.mockImplementationOnce(() => { throw new DOMException('Denied', 'SecurityError'); });
+            h.frame();
+            expect(h.frames.size).toBe(0);
+            h.publish();
+            h.frame();
+            expect(h.frames.size).toBe(1);
+            expect(h.read).toHaveBeenCalledTimes(2);
+        } finally {
+            h.hud.hide();
+        }
+    });
+
     afterEach(() => {
         vi.unstubAllGlobals();
         vi.restoreAllMocks();

@@ -9,11 +9,16 @@ import {
 } from '../../network/protocol-version.js';
 import { compareMatchCompatibility, MATCH_COMPATIBILITY } from '../../network/match-compatibility.js';
 import {
+    isJoinDownloadActive,
     isJoinHandshakeComplete,
     JOIN_LIFECYCLE_EVENTS,
+    JOIN_LIFECYCLE_STATES,
     transitionFfaJoinState,
 } from './join-lifecycle.js';
-import { welcomeBack } from './presence.js';
+import { matchIsOn, reclaimHeldSeat, welcomeBack } from './presence.js';
+import { retireFfaInputProducer } from '../ffa-input-batching.js';
+import { forgetRoundDelivery, sendLiveMatchStart, sendSessionWelcome } from './round-delivery.js';
+import { retireFfaPeerResync } from './resync-input-barrier-adapter.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
 const LOBBY_FULL_MESSAGE = 'This lobby is full. Choose another match or try again later.';
@@ -95,13 +100,20 @@ export function scheduleUnansweredJoinRejection(game) {
 }
 
 /** @param {any} game @param {any} data */
+function retiredJoinReply(game, data) {
+    return game._disposed || game.joinState === JOIN_LIFECYCLE_STATES.REJECTED
+        || game.joinState === JOIN_LIFECYCLE_STATES.CLOSED
+        || (data?.handshakeNonce && game._joinHandshakeNonce && data.handshakeNonce !== game._joinHandshakeNonce);
+}
+
+/** @param {any} game @param {any} data */
 function applyTerminalJoinRejection(game, data = {}) {
-    if (data.handshakeNonce && game._joinHandshakeNonce
-        && data.handshakeNonce !== game._joinHandshakeNonce) return;
+    if (retiredJoinReply(game, data)) return;
     const reason = typeof data.reason === 'string' ? data.reason : 'rejected';
     const signature = `${reason}:${data.minVersion ?? ''}:${data.maxVersion ?? ''}`;
     if (game._lastJoinRejection === signature) return;
     game._lastJoinRejection = signature;
+    game._readyJoinNonce = null;
     transitionFfaJoinState(game, JOIN_LIFECYCLE_EVENTS.REJECT, { reason });
     cancelJoinAnnounce(game);
     game.network.clearNegotiatedProtocol?.(game.network.hostSteamId);
@@ -127,6 +139,7 @@ function buildWelcomePayload(game, result, reason, handshakeNonce = null) {
         featureFlags: [],
         matchId: game.network.matchId,
         matchNonce: game.network.matchNonce,
+        roundGeneration: game.roundGeneration,
         hostSteamId: game.network.hostSteamId,
         accepted: result.accepted,
         reason,
@@ -172,7 +185,26 @@ function noteJoinNonce(game, steamId, nonce) {
     if (!game._joinNonceByPeer) game._joinNonceByPeer = new Map();
     const previous = game._joinNonceByPeer.get(steamId);
     game._joinNonceByPeer.set(steamId, nonce);
-    return previous !== undefined && previous !== nonce;
+    // A successor inherits the roster without the original HELLO nonces.
+    return previous !== nonce && (previous !== undefined || matchIsOn(game));
+}
+
+/** A permanently removed seat or watcher owns no pending sends. @param {any} game @param {string} id */
+export function retireJoinedPeer(game, id) {
+    if (game.isHost) retireFfaPeerResync(game, id, 'removed');
+    clearTimeout(game._rejoinCooldowns?.get(id)?.timer);
+    game._rejoinCooldowns?.delete(id);
+    game._joinNonceByPeer?.delete(id);
+    forgetRoundDelivery(game, id);
+    game.network?.clearNegotiatedProtocol?.(id);
+}
+
+/** @param {any} game @param {string} id */
+export function removeSpectator(game, id) {
+    if (!game.spectators?.delete(id)) return false;
+    retireJoinedPeer(game, id);
+    if (game.isHost) game.broadcastPlayerList();
+    return true;
 }
 
 /** A real client restart takes seconds; one sender's rejoins are served at most this often. */
@@ -193,15 +225,21 @@ export function serveRejoin(game, steamId) {
         cooling.again = true;
         return;
     }
+    const live = matchIsOn(game);
+    if (live) {
+        // A new process cannot answer the previous process's input barrier.
+        retireFfaPeerResync(game, steamId, 'rejoin');
+    }
     game.broadcastPlayerList();
+    if (live) sendLiveMatchStart(game, steamId, retireFfaInputProducer(game, steamId));
     routeFfaResync(game, steamId, 'rejoin');
-    const cooldown = { again: false };
-    game._rejoinCooldowns.set(steamId, cooldown);
-    setTimeout(() => {
+    const cooldown = { again: false, timer: null };
+    cooldown.timer = setTimeout(() => {
         game._rejoinCooldowns.delete(steamId);
-        if (!cooldown.again || game._disposed) return;
+        if (!cooldown.again || game._disposed || !game.isHost) return;
         if (game.players.has(steamId) || game.spectators.has(steamId)) serveRejoin(game, steamId);
     }, REJOIN_MIN_INTERVAL_MS);
+    game._rejoinCooldowns.set(steamId, cooldown);
 }
 
 /** @param {any} game @param {any} registry */
@@ -264,12 +302,15 @@ export function registerJoinHandshakeHandlers(game, registry) {
 
         const rejoined = noteJoinNonce(game, msg.from, msg.data?.handshakeNonce);
 
-        if (welcomeBack(game, msg.from, 'reconnect')) return; // a held seat (ffa/presence.js)
         if (existingPlayer || existingSpectator) {
-            // A roster member announcing with a NEW join nonce restarted its client
-            // before the host noticed it was gone. It holds no roster or match state,
-            // so a bare WELCOME would leave it waiting forever: treat it as a reconnect.
-            if (rejoined) serveRejoin(game, msg.from);
+            // A new process needs the seed and input sequence even when it
+            // returns after the host has already knocked out its old seat.
+            if (rejoined) {
+                reclaimHeldSeat(game, msg.from);
+                serveRejoin(game, msg.from);
+            } else {
+                welcomeBack(game, msg.from, 'reconnect');
+            }
             return;
         }
 
@@ -295,11 +336,24 @@ export function registerJoinHandshakeHandlers(game, registry) {
     });
 
     registry.register(MessageTypes.NET_WELCOME, (msg) => {
-        if (game.isHost || game._disposed) return;
+        if (game.isHost || retiredJoinReply(game, msg.data)) return;
         if (!msg.data?.accepted) {
             applyTerminalJoinRejection(game, msg.data);
             return;
         }
+
+        // A round announcement may overtake the HELLO reply. It carries no
+        // attempt nonce. Keep retrying HELLO until our own offer is answered.
+        if (!isJoinHandshakeComplete(game.joinState) && msg.data.reason === 'match_start'
+            && !msg.data.handshakeNonce) return;
+
+        const { roundGeneration } = msg.data;
+        // Bootstrap messages can arrive across session boundaries. A fresh
+        // envelope does not give an old welcome permission to roll us back.
+        if (isJoinHandshakeComplete(game.joinState) && game.network.matchNonce
+            && msg.data.matchNonce !== game.network.matchNonce
+            && (!Number.isSafeInteger(roundGeneration)
+                || roundGeneration <= Math.max(game.roundGeneration || 0, game._welcomeRound || 0))) return;
 
         // The host checks the joiner's number; a host that predates the number checks nothing,
         // so the joiner checks the host's too.
@@ -335,15 +389,31 @@ export function registerJoinHandshakeHandlers(game, registry) {
             return;
         }
 
+        // A rematch can arrive before the previous result. Stop only the
+        // previous round's download. A repeated welcome is harmless.
+        if (isJoinDownloadActive(game.joinState) && roundGeneration > game.roundGeneration) {
+            game.stopStateSyncLoop();
+        }
         game.network.matchId = msg.data.matchId;
         game.network.matchNonce = msg.data.matchNonce;
+        if (Number.isSafeInteger(roundGeneration)) {
+            game._welcomeRound = Math.max(game._welcomeRound || 0, roundGeneration);
+        }
         game.network.hostSteamId = msg.data.hostSteamId;
-        transitionFfaJoinState(game, JOIN_LIFECYCLE_EVENTS.WELCOME_ACCEPTED, {
-            hostSteamId: msg.data.hostSteamId,
-            protocolVersion: selectedVersion,
-        });
+        if (!isJoinDownloadActive(game.joinState)) {
+            transitionFfaJoinState(game, JOIN_LIFECYCLE_EVENTS.WELCOME_ACCEPTED, {
+                hostSteamId: msg.data.hostSteamId,
+                protocolVersion: selectedVersion,
+            });
+        }
         game._lastJoinRejection = null;
         cancelJoinAnnounce(game);
+        const readyNonce = game._readyJoinNonce;
+        game._readyJoinNonce = null;
+        if (readyNonce && readyNonce === game._joinHandshakeNonce && readyNonce === msg.data.handshakeNonce
+            && game.gamePhase === 'waiting' && !game.isSpectator) {
+            game.setReady(true);
+        }
     });
 
     registry.register(MessageTypes.JOIN_REJECTED, (msg) => {
@@ -357,7 +427,7 @@ export function broadcastSessionWelcome(game, session, reason = 'match_start') {
     const selectedVersion = session.protocolVersion;
     game.network.connectedPeers.forEach((peerInfo, steamId) => {
         if (!game.network.hasNegotiatedProtocol(steamId)) return;
-        game.network.sendP2PMessage(steamId, MessageTypes.NET_WELCOME, {
+        sendSessionWelcome(game, steamId, {
             protocolVersion: selectedVersion,
             selectedVersion,
             minVersion: offer.minVersion,
@@ -367,6 +437,7 @@ export function broadcastSessionWelcome(game, session, reason = 'match_start') {
             featureFlags: [],
             matchId: session.matchId,
             matchNonce: session.matchNonce,
+            roundGeneration: game.roundGeneration,
             hostSteamId: session.hostSteamId,
             accepted: true,
             reason,

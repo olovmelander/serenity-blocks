@@ -12,6 +12,11 @@ import { FIXED_TICK_MS } from '../fixed-tick-clock.js';
 /** The most simulated time one frame may carry (ADR-0012's overload boundary). */
 export const MAX_FRAME_DELTA_MS = 300;
 
+// A busy compositor can withhold rAF while inputs and timers are still live.
+// Allow normal 30 Hz frames some jitter before the timeout takes a turn.
+const FRAME_GAP_MS = 50;
+const ONLINE_POLL_MS = Math.ceil(1000 / 30);
+
 function readLoopTime() {
     return performance.now();
 }
@@ -24,6 +29,7 @@ export class UnifiedMultiplayerLoop {
     constructor() {
         this.players = [];
         this.lastTime = 0;
+        this.lastOnlineStepTime = null;
         this.animationId = null;
         this.externalUpdateTimerId = null;
         this.externalUpdateIntervalMs = FIXED_TICK_MS;
@@ -97,7 +103,7 @@ export class UnifiedMultiplayerLoop {
         this.frameCount = 0;
         this.isRunning = true;
         this.runGeneration += 1;
-        this._startExternalUpdateDriver();
+        this._startExternalUpdateDriver(true);
 
         console.log('[UnifiedLoop] Starting loop');
         this.loop(this.lastTime, this.runGeneration);
@@ -135,11 +141,14 @@ export class UnifiedMultiplayerLoop {
      * @param {boolean} value
      */
     setNeverPause(value) {
-        const wasPaused = this.isPaused;
+        if (this.neverPause === !!value) return;
         this.neverPause = !!value;
-        if (this.neverPause) {
-            this.isPaused = false; // ensure we're not already paused when the latch goes on
-            if (wasPaused) this._startExternalUpdateDriver();
+        if (this.neverPause && this.isPaused) {
+            this.resume();
+        } else if (this.isRunning && !this.externalPlayerUpdate) {
+            // Return to frame-only timing at the last simulated instant.
+            if (!this.neverPause) this.lastTime = this.lastOnlineStepTime ?? this.lastTime;
+            this._startExternalUpdateDriver();
         }
     }
 
@@ -166,13 +175,8 @@ export class UnifiedMultiplayerLoop {
         if (this.isGameOver) return;
         if (this.isPaused) return;
 
-        // Calculate delta. A frame carries at most MAX_FRAME_DELTA_MS of simulated time:
-        // longer stalls are rebased, as ADR-0012 does for the fixed clock. Unclamped, a
-        // host stall landed as one step on every board at once: gravity, lock delay and
-        // up to 32 rows of drop in a single frame (audit N10).
-        const elapsed = currentTime - this.lastTime;
-        const delta = Math.min(elapsed, MAX_FRAME_DELTA_MS);
-        if (elapsed > delta) this.rebasedMs = (this.rebasedMs || 0) + (elapsed - delta);
+        // Session liveness needs the actual last frame even if timers took steps.
+        const previousFrame = this.lastTime;
         this.lastTime = currentTime;
 
         // Update FPS counter
@@ -185,10 +189,7 @@ export class UnifiedMultiplayerLoop {
 
         // External fixed simulation has a timeout owner; rAF only observes it.
         // Legacy paths retain their historical players→render→stats→custom order.
-        const externalUpdate = this.externalPlayerUpdate;
-        if (!externalUpdate) {
-            this.updatePlayers(delta);
-        }
+        const delta = this.externalPlayerUpdate ? null : this._advancePlayersTo(currentTime, previousFrame);
 
         // Callback for rendering
         if (this.onRender) {
@@ -201,9 +202,22 @@ export class UnifiedMultiplayerLoop {
         }
 
         // Callback for custom update logic
-        if (!externalUpdate && this.onUpdate) {
+        if (delta !== null && this.isRunning && generation === this.runGeneration && this.onUpdate) {
             this.onUpdate(currentTime, delta);
         }
+    }
+
+    _advancePlayersTo(currentTime, previousFrame) {
+        // The compositor timestamp on the first frame back can predate our
+        // last timeout. Draw that frame without replaying inputs or gravity.
+        if (this.lastOnlineStepTime !== null && currentTime <= this.lastOnlineStepTime) return null;
+        const elapsed = Math.max(0, currentTime - (this.lastOnlineStepTime ?? previousFrame));
+        if (this.neverPause) this.lastOnlineStepTime = currentTime;
+        // A blocked main thread still rebases excess time (ADR-0012).
+        const delta = Math.min(elapsed, MAX_FRAME_DELTA_MS);
+        if (elapsed > delta) this.rebasedMs = (this.rebasedMs || 0) + (elapsed - delta);
+        this.updatePlayers(delta);
+        return delta;
     }
 
     _stopExternalUpdateDriver() {
@@ -217,20 +231,23 @@ export class UnifiedMultiplayerLoop {
     _scheduleExternalUpdateDriver(generation) {
         if (
             !this.isRunning
-            || !this.externalPlayerUpdate
+            || (!this.externalPlayerUpdate && !this.neverPause)
             || this.isPaused
             || this.isGameOver
             || generation !== this.externalUpdateGeneration
         ) return;
         this.externalUpdateTimerId = setTimeout(
             () => this._runExternalUpdateDriver(generation),
-            this.externalUpdateIntervalMs,
+            this.externalPlayerUpdate ? this.externalUpdateIntervalMs : ONLINE_POLL_MS,
         );
     }
 
-    _startExternalUpdateDriver() {
+    _startExternalUpdateDriver(initialStart = false) {
         this._stopExternalUpdateDriver();
-        if (!this.isRunning || !this.externalPlayerUpdate || this.isPaused || this.isGameOver) return;
+        // Only start() owes a synchronous zero-delta tick. A frame queued
+        // before resume or host promotion must not rewind the new clock.
+        this.lastOnlineStepTime = !initialStart && this.neverPause && !this.externalPlayerUpdate
+            ? this.lastTime : null;
         this.externalUpdateLastTime = readLoopTime();
         this._scheduleExternalUpdateDriver(this.externalUpdateGeneration);
     }
@@ -238,22 +255,28 @@ export class UnifiedMultiplayerLoop {
     _runExternalUpdateDriver(generation) {
         if (
             !this.isRunning
-            || !this.externalPlayerUpdate
+            || (!this.externalPlayerUpdate && !this.neverPause)
             || this.isPaused
             || this.isGameOver
             || generation !== this.externalUpdateGeneration
         ) return;
         this.externalUpdateTimerId = null;
         const currentTime = readLoopTime();
-        const delta = Math.max(0, currentTime - this.externalUpdateLastTime);
-        this.externalUpdateLastTime = currentTime;
         this._scheduleExternalUpdateDriver(generation);
         try {
-            this.onUpdate?.(currentTime, delta);
+            if (this.externalPlayerUpdate) {
+                const delta = Math.max(0, currentTime - this.externalUpdateLastTime);
+                this.externalUpdateLastTime = currentTime;
+                this.onUpdate?.(currentTime, delta);
+            } else if (currentTime - this.lastTime >= FRAME_GAP_MS) {
+                const delta = this._advancePlayersTo(currentTime, this.lastTime);
+                if (delta !== null && generation === this.externalUpdateGeneration) {
+                    this.onUpdate?.(currentTime, delta);
+                }
+            }
         } catch (error) {
-            // A partially applied multi-board tick is not safe to continue.
-            // Invalidate the pre-scheduled successor before surfacing the fault.
-            this._stopExternalUpdateDriver();
+            // Only retire the driver that threw, even if a callback restarted it.
+            if (generation === this.externalUpdateGeneration) this._stopExternalUpdateDriver();
             throw error;
         }
     }
@@ -354,8 +377,7 @@ export class UnifiedMultiplayerLoop {
         this.externalUpdateIntervalMs = nextInterval;
         if (!this.isRunning || !changed) return;
         this.lastTime = readLoopTime();
-        if (nextEnabled) this._startExternalUpdateDriver();
-        else this._stopExternalUpdateDriver();
+        this._startExternalUpdateDriver();
     }
 
     /**

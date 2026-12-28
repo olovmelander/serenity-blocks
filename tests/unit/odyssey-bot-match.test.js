@@ -4,6 +4,7 @@ import {
 import {
     applyGarbage, fillBag, hardDrop, rotate, spawnPiece,
 } from '../../src/core/game.js';
+import { rebuildBoardGridFromPieces } from '../../src/core/board.js';
 import { GameplayHybridEngine } from '../../src/core/odyssey/GameplayHybridEngine.js';
 import { OdysseyBotMatch } from '../../src/core/odyssey/OdysseyBotMatch.js';
 import { getLevelById } from '../../src/core/odyssey/data/levels.js';
@@ -159,6 +160,22 @@ describe('Odyssey beat-the-bot match', () => {
         await match.transition;
     });
 
+    it.each(['onTopOut', 'onRoundWin', 'onVictory'])('keeps the duel result if %s fails', async (name) => {
+        const { match } = createMatch();
+        const fault = new Error('board unavailable');
+        const feedback = vi.fn(() => { throw fault; });
+        const callbacks = { [name]: feedback };
+        match.setPresentation({ getHumanCallbacks: () => callbacks, getBotCallbacks: () => callbacks });
+        match.multiplayer.frags[0] = match.targetFrags - 1;
+        await resolveDeath(match, 1, 0);
+        expect(feedback).toHaveBeenCalledOnce();
+        expect(match.error).toBeFalsy();
+        expect(match.multiplayer.winner).toBe(0);
+        expect(match.pendingDeaths.size).toBe(0);
+        expect(match.session.hybridEngine.checkVictory()).toBe(true);
+        expect(console.warn).toHaveBeenCalledWith(expect.any(String), fault);
+    });
+
     it.each([0, 1])('plays the seventh-frag celebration on winner %i before ending the round', async (winner) => {
         const { match } = createMatch();
         const effects = [0, 1].map(() => ({ onRoundWin: vi.fn(), onVictory: vi.fn() }));
@@ -301,6 +318,38 @@ describe('Odyssey beat-the-bot match', () => {
         expect(session.hybridEngine.checkVictory()).toBe(winner === 0);
         expect(session.hybridEngine.checkFailure()).toBe(winner === 1);
         expect(match.getResult().playerFrags).toBe(winner === 0 ? 7 : 0);
+    });
+
+    it.each([
+        [[0], 1], [[1], 0], [[0, 1], null],
+    ])('advances both wells on a final gravity tick with top-outs at %j', async (due, winner) => {
+        const { match } = createMatch(getLevelById(60), 17);
+        match.multiplayer.frags = [match.targetFrags - 1, match.targetFrags - 1];
+        const moveBot = vi.spyOn(match.bot, 'update');
+        match.players.forEach((state, index) => {
+            // The piece at the left wall can lock. The central stack blocks the next deal.
+            state.nextPieces = ['O', 'O'];
+            spawnPiece(state);
+            state.currentPiece.x = 0;
+            state.currentPiece.y = 22;
+            state.dropCounter = due.includes(index) ? state.dropInterval - 1 : 0;
+            state.lockedPieces = [{
+                x: 4, y: 2, shape: Array.from({ length: 22 }, () => [1, 1]), pieceId: 1, shapeKey: 'O',
+            }];
+            state._pieceIdCounter = 1;
+            rebuildBoardGridFromPieces(state.lockedPieces, state.boardGrid);
+            state.boardCacheDirty = true;
+        });
+        const tick = 1000 / 60;
+        match.update(tick, tick, match.wrapHumanCallbacks({}));
+        await match.transition;
+        expect(match.players.map((state) => state.simTimeMs)).toEqual([tick, tick]);
+        expect(match.multiplayer.deaths).toEqual([0, 1].map((id) => Number(due.includes(id))));
+        expect(match.multiplayer.winner).toBe(winner);
+        expect(match.multiplayer.isGameOver).toBe(true);
+        expect(moveBot).not.toHaveBeenCalled();
+        match.stop();
+        match.players.forEach((state) => state.reset());
     });
 
     it('waits for both cascades and resolves simultaneous seventh frags as a draw', async () => {

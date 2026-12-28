@@ -15,7 +15,9 @@
  * once the host catches up — so the cleared board never flickers back to the taller pre-clear.
  */
 
-import { describe, it, expect } from 'vitest';
+import {
+    describe, it, expect, vi,
+} from 'vitest';
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
 
 // Build a board grid (24 rows x 10) with exactly `cellCount` occupied cells from the bottom.
@@ -40,7 +42,7 @@ function makeHoldStub(overrides = {}) {
         _LOCAL_BOARD_HOLD_MAX_FRAMES: 30,
         _LOCAL_BOARD_HOLD_MAX_PHYSICS_FRAMES: 90,
         _holdStatsEnabled: true,
-        _lastLocalLockTime: 0, // recentlyLocked → false (isolate Signal 5)
+        _lastLocalLockTime: -Infinity, // No lock yet. Zero is a valid session timestamp.
         _RECENT_LOCK_MS: 250,
         inputSequence: 0,
         _garbageIdempotentEnabled: false,
@@ -99,6 +101,34 @@ describe('cascade hold — no "stack higher then reset" on the peer', () => {
 
         expect(player.gameState.boardGrid).toBe(hostFinal); // adopt the matching final grid
         expect(stub._localBoardHoldCount).toBe(0);
+    });
+
+    it('holds a real lock at session time zero for exactly the grace period', () => {
+        vi.useFakeTimers();
+        try {
+            const predicted = gridWith(3);
+            const confirmed = gridWith(3);
+            const player = {
+                steamId: 'P1',
+                isAlive: true,
+                gameState: {
+                    lines: 5,
+                    boardGrid: predicted,
+                    grid: predicted,
+                    isProcessingPhysics: false,
+                },
+                garbageQueue: { entries: [] },
+            };
+            const stub = makeHoldStub({ players: new Map([['P1', player]]), _lastLocalLockTime: 0 });
+            vi.advanceTimersByTime(249);
+            apply(stub, 5, confirmed);
+            expect(player.gameState.boardGrid).toBe(predicted);
+            vi.advanceTimersByTime(1);
+            apply(stub, 5, confirmed);
+            expect(player.gameState.boardGrid).toBe(confirmed);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('does NOT spuriously hold when the host is AHEAD on lines (host cleared more than we predicted)', () => {

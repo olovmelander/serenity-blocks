@@ -40,15 +40,13 @@ class TexturedQuad {
     constructor(gl, sourceCanvas, zIndex) {
         this.gl = gl;
         this.source = sourceCanvas;
-        this.texture = this.createTexture(sourceCanvas);
         this.zIndex = zIndex;
-        this.sourceWidth = sourceCanvas.width;
-        this.sourceHeight = sourceCanvas.height;
+        this.restoreTexture();
         this._dirty = true;
     }
 
-    createTexture(source) {
-        const { gl } = this;
+    restoreTexture() {
+        const { gl, source } = this;
         const texture = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -61,7 +59,9 @@ class TexturedQuad {
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
 
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-        return texture;
+        this.texture = texture;
+        this.sourceWidth = source.width;
+        this.sourceHeight = source.height;
     }
 
     draw() {
@@ -211,21 +211,23 @@ class ParticleSystem {
             this.spiralInfo = new Float32Array(numParticles * 3); // angle, radius, speed
         }
 
-        this.positionBuffer = gl.createBuffer();
-        this.sizeBuffer = gl.createBuffer();
-        this.alphaBuffer = gl.createBuffer();
-
-        // Cache attribute locations (set during first bindBuffers call)
-        this.attribLocations = null;
-
-        // Performance optimization: Track which buffers need uploading
-        // Most particle behaviors have static sizes after spawn, so we only
-        // upload the size buffer when it actually changes (e.g., crystal-growth)
-        this.sizeBufferDirty = true; // Upload on first frame
+        this.restoreBuffers();
 
         for (let i = 0; i < numParticles; i++) {
             this.spawnParticle(i);
         }
+    }
+
+    restoreBuffers() {
+        const { gl } = this;
+        this.positionBuffer = gl.createBuffer();
+        this.sizeBuffer = gl.createBuffer();
+        this.alphaBuffer = gl.createBuffer();
+        // A new context needs every buffer even if the next tick skips physics.
+        this.attribLocations = null;
+        this.positionBufferDirty = true;
+        this.sizeBufferDirty = true;
+        this.alphaBufferDirty = true;
     }
 
     spawnParticle(i) {
@@ -242,8 +244,9 @@ class ParticleSystem {
         this.sizes[i] = Math.random() * (config.maxSize - config.minSize) + config.minSize;
         this.lifetimes[i] = config.lifetime === Infinity ? Infinity : Math.random() * config.lifetime;
 
-        // Mark size buffer dirty since we modified a particle's size
+        this.positionBufferDirty = true;
         this.sizeBufferDirty = true;
+        this.alphaBufferDirty = true;
 
         if (this.behavior === 'firefly') {
             this.positions[i * 2 + 1] = Math.random() * height * 0.9 + height * 0.1; // Spawn away from very top/bottom
@@ -367,6 +370,12 @@ class ParticleSystem {
     update() {
         const { width, height } = this.gl.canvas;
         const config = this.themeConfig;
+        this.positionBufferDirty = true;
+        // Other behaviors only assign opacity at spawn.
+        if (this.behavior === 'firefly' || this.behavior === 'spiraling-debris'
+            || this.behavior === 'crystal-growth' || this.behavior === 'incense-smoke') {
+            this.alphaBufferDirty = true;
+        }
 
         // Hoist: read each island's bounding rect ONCE per update (per frame) instead of
         // once per particle. Values are refreshed every frame, so layout tracking is preserved.
@@ -617,18 +626,20 @@ class ParticleSystem {
     bindBuffers(program) {
         const { gl } = this;
 
-        // Cache attribute locations on first call
-        if (!this.attribLocations) {
-            this.attribLocations = {
-                position: gl.getAttribLocation(program, 'a_position'),
-                size: gl.getAttribLocation(program, 'a_size'),
-                alpha: gl.getAttribLocation(program, 'a_alpha'),
-            };
-        }
+        // A linked program owns the same locations for every particle system.
+        program.attribLocations ??= {
+            position: gl.getAttribLocation(program, 'a_position'),
+            size: gl.getAttribLocation(program, 'a_size'),
+            alpha: gl.getAttribLocation(program, 'a_alpha'),
+        };
+        this.attribLocations = program.attribLocations;
 
-        // Position buffer - always dynamic (particles move every frame)
+        // Keep drawing on ticks between physics updates without copying unchanged arrays.
         gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, this.positions, gl.DYNAMIC_DRAW);
+        if (this.positionBufferDirty) {
+            gl.bufferData(gl.ARRAY_BUFFER, this.positions, gl.DYNAMIC_DRAW);
+            this.positionBufferDirty = false;
+        }
         gl.enableVertexAttribArray(this.attribLocations.position);
         gl.vertexAttribPointer(this.attribLocations.position, 2, gl.FLOAT, false, 0, 0);
 
@@ -643,9 +654,11 @@ class ParticleSystem {
         gl.enableVertexAttribArray(this.attribLocations.size);
         gl.vertexAttribPointer(this.attribLocations.size, 1, gl.FLOAT, false, 0, 0);
 
-        // Alpha buffer - always dynamic (alpha changes frequently for fading)
         gl.bindBuffer(gl.ARRAY_BUFFER, this.alphaBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, this.alphas, gl.DYNAMIC_DRAW);
+        if (this.alphaBufferDirty) {
+            gl.bufferData(gl.ARRAY_BUFFER, this.alphas, gl.DYNAMIC_DRAW);
+            this.alphaBufferDirty = false;
+        }
         gl.enableVertexAttribArray(this.attribLocations.alpha);
         gl.vertexAttribPointer(this.attribLocations.alpha, 1, gl.FLOAT, false, 0, 0);
     }
@@ -691,8 +704,7 @@ export class WebGLRenderer {
             });
 
         if (!this.gl) {
-            console.error('WebGL not supported!');
-            return;
+            throw new Error('Cannot create WebGL context for the background.');
         }
 
         console.log('[WebGLRenderer] WebGL context created successfully');
@@ -728,10 +740,22 @@ export class WebGLRenderer {
 
         this._initializeResourceManagers();
 
-        // Monitor WebGL context loss/restore centrally
+        // This canvas restores its own layers. Independent Three scenes
+        // have separate devices and handle their own loss notifications.
+        this.restoresOwnThemeResources = true;
         this._unmonitorContext = gpuResilience.monitorWebGL(this.canvas, {
             label: 'WebGLRenderer',
-            onLost: () => { this._contextLost = true; },
+            onLost: () => {
+                this._contextLost = true;
+                // GL ignores deletes during loss. After restore the old
+                // handles would be invalid in the new context.
+                this.textureManager.cleanup();
+                this.bufferManager.cleanup();
+                this.sharedPositionBuffer = null;
+                this.sharedTexcoordBuffer = null;
+                this.textureProgram = null;
+                this.particleProgram = null;
+            },
             onRestored: () => {
                 this._contextLost = false;
                 this._rebuildAfterContextRestore();
@@ -754,18 +778,31 @@ export class WebGLRenderer {
         this.gl.enable(this.gl.BLEND);
         this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA);
 
-        this.textureProgram = this.createProgram(TEXTURE_VERTEX_SHADER, TEXTURE_FRAGMENT_SHADER);
-        this.textureProgram.uniforms = {
-            u_texture: this.gl.getUniformLocation(this.textureProgram, 'u_texture'),
-            u_zIndex: this.gl.getUniformLocation(this.textureProgram, 'u_zIndex'),
-        };
+        try {
+            this.textureProgram = this.createProgram(TEXTURE_VERTEX_SHADER, TEXTURE_FRAGMENT_SHADER);
+            this.particleProgram = this.createProgram(PARTICLE_VERTEX_SHADER, PARTICLE_FRAGMENT_SHADER);
+            this.textureProgram.uniforms = {
+                u_texture: this.gl.getUniformLocation(this.textureProgram, 'u_texture'),
+                u_zIndex: this.gl.getUniformLocation(this.textureProgram, 'u_zIndex'),
+            };
+            this.particleProgram.uniforms = {
+                u_resolution: this.gl.getUniformLocation(this.particleProgram, 'u_resolution'),
+                u_zIndex: this.gl.getUniformLocation(this.particleProgram, 'u_zIndex'),
+                u_color: this.gl.getUniformLocation(this.particleProgram, 'u_color'),
+            };
+        } catch (error) {
+            this._disposePrograms();
+            throw error;
+        }
+    }
 
-        this.particleProgram = this.createProgram(PARTICLE_VERTEX_SHADER, PARTICLE_FRAGMENT_SHADER);
-        this.particleProgram.uniforms = {
-            u_resolution: this.gl.getUniformLocation(this.particleProgram, 'u_resolution'),
-            u_zIndex: this.gl.getUniformLocation(this.particleProgram, 'u_zIndex'),
-            u_color: this.gl.getUniformLocation(this.particleProgram, 'u_color'),
-        };
+    _disposePrograms() {
+        if (!this.textureProgram && !this.particleProgram) return;
+        this.gl.useProgram(null);
+        if (this.textureProgram) this.gl.deleteProgram(this.textureProgram);
+        if (this.particleProgram) this.gl.deleteProgram(this.particleProgram);
+        this.textureProgram = null;
+        this.particleProgram = null;
     }
 
     _initializeResourceManagers() {
@@ -804,7 +841,9 @@ export class WebGLRenderer {
         this._initializeProgramsAndState();
         this._initializeResourceManagers();
         this._initializeSharedBuffers();
-        this.clearThemeResources();
+        // Keep the current CPU state, z-order and the running or parked loop.
+        this.texturedQuads.forEach((quad) => quad.restoreTexture());
+        this.particleSystems.forEach((system) => system.restoreBuffers());
         this.resize();
         console.log('[WebGLRenderer] Rebuilt shared state after context restore');
     }
@@ -909,44 +948,44 @@ export class WebGLRenderer {
 
     createProgram(vertexShaderSource, fragmentShaderSource) {
         const { gl } = this;
-        const vertexShader = this.createShader(gl.VERTEX_SHADER, vertexShaderSource);
-        const fragmentShader = this.createShader(gl.FRAGMENT_SHADER, fragmentShaderSource);
-
         const program = gl.createProgram();
-        gl.attachShader(program, vertexShader);
-        gl.attachShader(program, fragmentShader);
-        gl.linkProgram(program);
-
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            console.error(
-                `Unable to initialize the shader program: ${gl.getProgramInfoLog(program)}`,
-            );
-            return null;
+        if (!program) throw new Error('Cannot create a background WebGL program.');
+        const shaders = [];
+        const compile = (type, source) => {
+            const shader = gl.createShader(type);
+            if (!shader) throw new Error('Cannot create a background WebGL shader.');
+            gl.attachShader(program, shader);
+            shaders.push(shader);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+        };
+        let linked = false;
+        try {
+            // Link status covers both shaders. Querying compile status after
+            // each one would serialize three waits on the graphics driver.
+            compile(gl.VERTEX_SHADER, vertexShaderSource);
+            compile(gl.FRAGMENT_SHADER, fragmentShaderSource);
+            gl.linkProgram(program);
+            linked = gl.getProgramParameter(program, gl.LINK_STATUS);
+            if (!linked) {
+                const logs = [gl.getProgramInfoLog(program), ...shaders.map((s) => gl.getShaderInfoLog(s))];
+                throw new Error(`Cannot link the background shaders: ${logs.filter(Boolean).join('\n')}`);
+            }
+            return program;
+        } finally {
+            shaders.forEach((shader) => {
+                gl.detachShader(program, shader);
+                gl.deleteShader(shader);
+            });
+            if (!linked) gl.deleteProgram(program);
         }
-        return program;
-    }
-
-    createShader(type, source) {
-        const { gl } = this;
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, source);
-        gl.compileShader(shader);
-
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            console.error(
-                `An error occurred compiling the shaders: ${gl.getShaderInfoLog(shader)}`,
-            );
-            gl.deleteShader(shader);
-            return null;
-        }
-        return shader;
     }
 
     start() {
         if (this.animationFrameId) {
             this.stop();
         }
-        if (this.useExternalRenderLoop) {
+        if (this.useExternalRenderLoop || !this._hasContent()) {
             return;
         }
 
@@ -1021,11 +1060,56 @@ export class WebGLRenderer {
         // Null out managers
         this.textureManager = null;
         this.bufferManager = null;
+        this._disposePrograms();
 
         console.log('✅ [WebGLRenderer] Cleanup complete - GPU resources freed');
     }
 
+    _hasContent() {
+        return this.texturedQuads.length > 0 || this.particleSystems.length > 0;
+    }
+
+    _drawTexturedQuads() {
+        const { gl, textureProgram } = this;
+        gl.useProgram(textureProgram);
+        gl.uniform1i(textureProgram.uniforms.u_texture, 0);
+
+        textureProgram.attribLocations ??= {
+            posAttrib: gl.getAttribLocation(textureProgram, 'a_position'),
+            texAttrib: gl.getAttribLocation(textureProgram, 'a_texcoord'),
+        };
+        const { posAttrib, texAttrib } = textureProgram.attribLocations;
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.sharedPositionBuffer);
+        if (posAttrib >= 0) {
+            gl.enableVertexAttribArray(posAttrib);
+            gl.vertexAttribPointer(posAttrib, 2, gl.FLOAT, false, 0, 0);
+        }
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.sharedTexcoordBuffer);
+        if (texAttrib >= 0) {
+            gl.enableVertexAttribArray(texAttrib);
+            gl.vertexAttribPointer(texAttrib, 2, gl.FLOAT, false, 0, 0);
+        }
+
+        for (let i = 0; i < this.texturedQuads.length; i++) {
+            const quad = this.texturedQuads[i];
+            gl.activeTexture(gl.TEXTURE0);
+
+            // Push zIndex separately instead of duplicating geometry
+            gl.uniform1f(textureProgram.uniforms.u_zIndex, quad.zIndex);
+
+            quad.draw();
+        }
+
+        if (posAttrib >= 0) gl.disableVertexAttribArray(posAttrib);
+        if (texAttrib >= 0) gl.disableVertexAttribArray(texAttrib);
+    }
+
     renderFrame() {
+        // Phaser still calls us while the active theme draws on its own
+        // canvas. Removing the last layer clears this surface in stop().
+        if (!this._hasContent()) return;
         const { gl } = this;
         let currentFrameDrawCalls = 0;
 
@@ -1059,45 +1143,16 @@ export class WebGLRenderer {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-        // Draw textured quads
-        gl.useProgram(this.textureProgram);
-        gl.uniform1i(this.textureProgram.uniforms.u_texture, 0);
-
-        // Bind shared quad geometry ONCE for all quads
-        const posAttrib = gl.getAttribLocation(this.textureProgram, 'a_position');
-        const texAttrib = gl.getAttribLocation(this.textureProgram, 'a_texcoord');
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.sharedPositionBuffer);
-        if (posAttrib >= 0) {
-            gl.enableVertexAttribArray(posAttrib);
-            gl.vertexAttribPointer(posAttrib, 2, gl.FLOAT, false, 0, 0);
+        if (this.texturedQuads.length > 0) {
+            this._drawTexturedQuads();
+            currentFrameDrawCalls = this.texturedQuads.length;
         }
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.sharedTexcoordBuffer);
-        if (texAttrib >= 0) {
-            gl.enableVertexAttribArray(texAttrib);
-            gl.vertexAttribPointer(texAttrib, 2, gl.FLOAT, false, 0, 0);
-        }
-
-        for (let i = 0; i < this.texturedQuads.length; i++) {
-            const quad = this.texturedQuads[i];
-            gl.activeTexture(gl.TEXTURE0);
-
-            // Push zIndex separately instead of duplicating geometry
-            gl.uniform1f(this.textureProgram.uniforms.u_zIndex, quad.zIndex);
-
-            quad.draw();
-            currentFrameDrawCalls++;
-        }
-
-        if (posAttrib >= 0) gl.disableVertexAttribArray(posAttrib);
-        if (texAttrib >= 0) gl.disableVertexAttribArray(texAttrib);
-
-        // Draw particle systems
-        gl.useProgram(this.particleProgram);
-        gl.uniform2f(this.particleProgram.uniforms.u_resolution, gl.canvas.width, gl.canvas.height);
 
         if (this.qualityConfig?.particles !== false) {
+            if (this.particleSystems.length > 0) {
+                gl.useProgram(this.particleProgram);
+                gl.uniform2f(this.particleProgram.uniforms.u_resolution, gl.canvas.width, gl.canvas.height);
+            }
             // At lower quality, skip particle physics updates on some frames
             // to reduce CPU cost. Particles are still drawn (stale positions)
             // so visually they just appear to move at a lower update rate.
@@ -1177,6 +1232,7 @@ export class WebGLRenderer {
             if (system.sizeBuffer) this.gl.deleteBuffer(system.sizeBuffer);
             if (system.alphaBuffer) this.gl.deleteBuffer(system.alphaBuffer);
             this.particleSystems.splice(idx, 1);
+            if (!this._hasContent()) this.stop();
         }
     }
 

@@ -353,7 +353,7 @@ describe('FFA join handshake', () => {
         ]);
     });
 
-    it('fences a live reconnect before queuing its authoritative snapshot', () => {
+    it.each([false, true])('fences a live reconnect before its snapshot (new process %s)', (fresh) => {
         const disconnectTimeout = setTimeout(vi.fn(), 10_000);
         const disconnected = {
             steamId: PEER_ID,
@@ -366,6 +366,8 @@ describe('FFA join handshake', () => {
         const { game, network } = makeHostGame({
             gamePhase: 'playing',
             roundGeneration: 6,
+            sharedSeed: 1630,
+            _joinNonceByPeer: new Map([[PEER_ID, fresh ? 'previous' : HANDSHAKE_NONCE]]),
             players: new Map([
                 [HOST_ID, { steamId: HOST_ID, name: 'Host' }],
                 [PEER_ID, disconnected],
@@ -385,10 +387,21 @@ describe('FFA join handshake', () => {
         expect(game.queueResync).not.toHaveBeenCalled();
         expect(network.sendP2PMessage.mock.calls.map(([, type]) => type)).toEqual([
             MessageTypes.NET_WELCOME,
+            ...(fresh ? [MessageTypes.LOBBY_GAME_START] : []),
             MessageTypes.GAME_STATE_RESYNC_PREPARE,
         ]);
+        if (fresh) {
+            expect(network.sendP2PMessage).toHaveBeenNthCalledWith(
+                2,
+                PEER_ID,
+                MessageTypes.LOBBY_GAME_START,
+                expect.objectContaining({
+                    roundGeneration: 6, sharedSeed: 1630, inputFloor: 12, inProgress: true,
+                }),
+            );
+        }
         expect(network.sendP2PMessage).toHaveBeenNthCalledWith(
-            2,
+            fresh ? 3 : 2,
             PEER_ID,
             MessageTypes.GAME_STATE_RESYNC_PREPARE,
             expect.objectContaining({
@@ -398,7 +411,7 @@ describe('FFA join handshake', () => {
         );
         expect(game.hostResyncInputBarriers.get(PEER_ID)).toMatchObject({
             status: 'prepare',
-            reason: 'reconnect',
+            reason: fresh ? 'rejoin' : 'reconnect',
         });
     });
 
@@ -498,6 +511,35 @@ describe('FFA join handshake', () => {
         expect(game._announceTimer).toBe(null);
         vi.runAllTimers();
         expect(announce).not.toHaveBeenCalled();
+    });
+
+    it('ignores stale accepts and refusals before validating the current offer', () => {
+        const { game, network } = makePeerGame();
+        const handlers = registerFor(game);
+        const old = { handshakeNonce: 'earlier', matchCompatibility: -1 };
+        handlers.get(MessageTypes.NET_WELCOME)(welcome(old));
+        handlers.get(MessageTypes.NET_WELCOME)(welcome({ ...old, accepted: false }));
+        handlers.get(MessageTypes.JOIN_REJECTED)(welcome(old));
+        expect(game.joinState).toBe(JOIN_LIFECYCLE_STATES.HELLO);
+        expect(game._lastJoinRejection).toBeNull();
+        expect(network.setNegotiatedProtocol).not.toHaveBeenCalled();
+        handlers.get(MessageTypes.NET_WELCOME)(welcome());
+        expect(game.handshakeComplete).toBe(true);
+        handlers.get(MessageTypes.NET_WELCOME)(welcome({ ...old, roundGeneration: 2, matchNonce: 'old' }));
+        expect(network.matchNonce).toBe(MATCH_NONCE);
+        expect(network.setNegotiatedProtocol).toHaveBeenCalledOnce();
+    });
+
+    const retired = [JOIN_LIFECYCLE_STATES.REJECTED, JOIN_LIFECYCLE_STATES.CLOSED];
+    it.each(retired)('cannot bind a protocol after the attempt is %s', (joinState) => {
+        const { game, network } = makePeerGame({ joinState });
+        const handlers = registerFor(game);
+        handlers.get(MessageTypes.NET_WELCOME)(welcome());
+        handlers.get(MessageTypes.JOIN_REJECTED)(welcome({ reason: 'late' }));
+        expect(game.joinState).toBe(joinState);
+        expect(network.setNegotiatedProtocol).not.toHaveBeenCalled();
+        expect(network.clearNegotiatedProtocol).not.toHaveBeenCalled();
+        expect(network.matchNonce).toBeNull();
     });
 
     it('does not adopt session fields from an invalid WELCOME selection', () => {

@@ -2,6 +2,7 @@ import {
     describe, expect, it, vi,
 } from 'vitest';
 import {
+    applyFinalStandings,
     handleFfaRoundRestart,
     normalizeFfaRoundSeed,
     parseFfaRoundGeneration,
@@ -111,4 +112,21 @@ describe('FFA round generation policy', () => {
             });
         expect(game.performRoundRestart).not.toHaveBeenCalled();
     });
+});
+
+describe('final board progress', () => {
+    it.each([{}, { level: -1, piecesPlaced: 2.5, linesUntilNextLevel: 16 }])(
+        'keeps the previous clock for legacy or invalid standings %j',
+        (progress) => {
+            const clock = {
+                level: 2, dropInterval: 320, linesUntilNextLevel: 3, piecesPlaced: 75,
+            };
+            const seat = { gameState: { ...clock } };
+            const game = { players: new Map([['P1', seat]]), matchConfig: { levelProgression: true } };
+            applyFinalStandings(game, [{
+                steamId: 'P1', score: 80, lines: 43, ...progress,
+            }]);
+            expect(seat.gameState).toEqual({ ...clock, score: 80, lines: 43 });
+        },
+    );
 });

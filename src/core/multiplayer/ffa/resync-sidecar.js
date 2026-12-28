@@ -6,7 +6,7 @@ import {
 } from '../../demo/demo-state.js';
 import { BLIND_MAX_TICKS, BLIND_TICK_MS, normalizeBlindState } from '../../blind.js';
 import { COLS, HIDDEN_ROWS, ROWS } from '../../constants.js';
-import { createVersusGarbageQueue } from '../versus-rules.js';
+import { createVersusGarbageQueue, VERSUS_MAX_PENDING_LINES } from '../versus-rules.js';
 import { durationMsToTicks } from '../../fixed-tick-clock.js';
 import { PLAYER_INPUT_EDGE_CAPACITY } from '../../player-input-state.js';
 import { normalizeSfc32RandomState, restoreSfc32Random } from '../../rng.js';
@@ -157,10 +157,10 @@ function validatePlainTree(value, label, budget, depth = 0, ancestors = new Set(
     });
 }
 
-/** @param {unknown} shape @param {string} label */
-function validatePieceShape(shape, label) {
+/** @param {unknown} shape @param {string} label @param {number} maxHeight */
+function validatePieceShape(shape, label, maxHeight) {
     invariant(
-        Array.isArray(shape) && shape.length > 0 && shape.length <= 16,
+        Array.isArray(shape) && shape.length > 0 && shape.length <= maxHeight,
         `${label} must be a bounded row array`,
     );
     /** @type {unknown[]} */ (shape).forEach((row, rowIndex) => {
@@ -178,7 +178,11 @@ function validatePieceShape(shape, label) {
 function validatePiece(piece, label, { active = false } = {}) {
     invariant(isRecord(piece), `${label} must be an object`);
     const value = /** @type {Record<string, any>} */ (piece);
-    validatePieceShape(value.shape, `${label}.shape`);
+    // A single settled attack can span the whole pending queue. Keep the
+    // existing bound for active pieces and all other locked bodies.
+    const garbage = !active && value.type === value.shapeKey
+        && (value.type === 'GARBAGE' || value.type === 'CLEAN_GARBAGE');
+    validatePieceShape(value.shape, `${label}.shape`, garbage ? VERSUS_MAX_PENDING_LINES : 16);
     ['x', 'y'].forEach((field) => invariant(
         Number.isInteger(value[field]),
         `${label}.${field} must be an integer`,
@@ -591,6 +595,9 @@ export function captureFfaResyncSidecar(game, joinSyncpoint) {
         const gameState = captureGameStateSnapshot(player.gameState);
         invariant(gameState !== null, `player ${steamId} GameState capture failed`);
         gameState.pieceSpawnTime ??= null;
+        // The live board stores its first deferred move or rotation as a
+        // single object. The recovery format always expects a list.
+        if (isRecord(gameState.inputQueue)) gameState.inputQueue = [gameState.inputQueue];
         if (gameState.currentPiece && !Object.hasOwn(gameState.currentPiece, 'color')) {
             gameState.currentPiece.color = null;
         }
@@ -603,6 +610,9 @@ export function captureFfaResyncSidecar(game, joinSyncpoint) {
             rng,
             wrapper: {
                 frags: player.frags ?? 0,
+                deaths: player.deaths ?? 0,
+                attacksSent: player.attacksSent ?? 0,
+                attackLinesSent: player.attackLinesSent ?? 0,
                 isAlive: player.isAlive !== false,
                 awaitingSpawn: player.awaitingSpawn === true,
                 lastInputSeq: player.lastInputSeq ?? 0,
@@ -760,8 +770,8 @@ function validatePlayerPayload(player) {
         assertCounter(player.wrapper[field], `player ${steamId} ${field}`);
     });
     // Checked when present: a host on an older build sends none.
-    if (player.wrapper.respawnSeq !== undefined) {
-        assertCounter(player.wrapper.respawnSeq, `player ${steamId} respawnSeq`);
+    for (const field of ['respawnSeq', 'deaths', 'attacksSent', 'attackLinesSent']) {
+        if (player.wrapper[field] !== undefined) assertCounter(player.wrapper[field], `player ${steamId} ${field}`);
     }
     invariant(
         player.wrapper.lastLockHostTick === null
@@ -953,6 +963,41 @@ export function preflightFfaResyncApply(game, state) {
 }
 
 /**
+ * The reliable transfer may finish after a live delta on the other channel. Keep
+ * the exact download as the baseline, then apply that newer frame as normal.
+ * Host changes retire the saved frame even with migration epochs disabled.
+ * @param {StateSnapshot | null | undefined} live
+ * @param {StateSnapshot} baseline
+ * @returns {StateSnapshot | null}
+ */
+export function snapshotAfterRecovery(live, baseline) {
+    return live && live.gamePhase === 'playing' && baseline.gamePhase === 'playing'
+        && live.roundGeneration === baseline.roundGeneration && live.migrationEpoch === baseline.migrationEpoch
+        && live.snapshotSeq > baseline.snapshotSeq && live.simTick >= baseline.simTick ? live : null;
+}
+
+// Reliable KO and attack notices can overtake the last chunk of their
+// baseline. Only retain counters actually received from this authority,
+// never speculative local state or totals carried over from another match.
+const confirmedTotals = new WeakMap();
+
+function readConfirmedTotals(game, player, capture) {
+    const record = confirmedTotals.get(player);
+    if (!record || record.host !== game.network?.hostSteamId
+        || record.round !== capture.roundGeneration || record.epoch !== capture.migrationEpoch) return {};
+    return record.totals;
+}
+
+export function rememberConfirmedTotals(game, player, totals) {
+    confirmedTotals.set(player, {
+        host: game.network.hostSteamId,
+        round: game.roundGeneration,
+        epoch: game.migrationEpoch,
+        totals: { ...readConfirmedTotals(game, player, game), ...totals },
+    });
+}
+
+/**
  * Apply a previously validated sidecar. The packed snapshot remains responsible
  * for roster identity, phase, winner, and render fallback; this function owns
  * exact deterministic continuation state.
@@ -1002,6 +1047,10 @@ export function applyFfaResyncSidecar(game, validated, options = {}) {
 
         const { wrapper } = staged.playerState;
         staged.player.frags = wrapper.frags;
+        const confirmed = readConfirmedTotals(game, staged.player, validated.capture);
+        staged.player.deaths = Math.max(wrapper.deaths ?? 0, confirmed.deaths ?? 0);
+        staged.player.attacksSent = Math.max(wrapper.attacksSent ?? 0, confirmed.attacksSent ?? 0);
+        staged.player.attackLinesSent = Math.max(wrapper.attackLinesSent ?? 0, confirmed.attackLinesSent ?? 0);
         staged.player.isAlive = wrapper.isAlive;
         staged.player.awaitingSpawn = wrapper.awaitingSpawn;
         staged.player.lastInputSeq = wrapper.lastInputSeq;

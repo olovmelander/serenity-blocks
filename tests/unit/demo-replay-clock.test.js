@@ -140,6 +140,60 @@ describe('Demo replay clock', () => {
         expect(player.isPlaying).toBe(false);
     });
 
+    it('lets gravity lock a resting piece in the final tick after all inputs are spent', async () => {
+        let clock = 1000;
+        vi.spyOn(performance, 'now').mockImplementation(() => clock);
+        const player = new DemoPlayer({});
+        const board = new GameState();
+        player.loadDemo(makeDemo({
+            sim: { tickMs: DEMO_TICK_MS, durationFrames: 30 },
+            initialState: { seed: 17, level: 1 },
+            inputs: Array.from({ length: 20 }, () => ({ f: 0, a: 'softDrop' })),
+            metadata: { duration: 503 },
+        }));
+        player.gameState = board;
+        player.callbacks = { spawnPiece: () => spawnPiece(board) };
+        player._resetState();
+        player.isPlaying = true;
+        player.lastWallTime = clock;
+        player._scheduleLoop = vi.fn();
+        const results = [];
+        player.onPlaybackEnd = () => results.push(board.score);
+
+        clock += 487.5;
+        await player._loop();
+        expect(player.currentInputIndex).toBe(20);
+        expect(board.isGrounded).toBe(true);
+        expect(results).toEqual([]);
+        clock += 12.5;
+        await player._loop();
+        expect(board.lockedPieces).toHaveLength(1);
+        expect(board.score).toBe(35);
+        expect(results).toEqual([]);
+        clock += 3;
+        await player._loop();
+        expect(results).toEqual([35]);
+    });
+
+    it('plays timestamp-zero commands once and completes an instant demo', async () => {
+        const player = new DemoPlayer({});
+        player.loadDemo(makeDemo({
+            sim: { tickMs: DEMO_TICK_MS, durationFrames: 0 },
+            inputs: [{ f: 0, a: 'hardDrop' }],
+            metadata: { duration: 0 },
+        }));
+        const applyCommand = vi.fn();
+        player.callbacks = { applyCommand };
+        player.gameState = new GameState();
+        player.isPlaying = true;
+        player._scheduleLoop = vi.fn();
+        player.onPlaybackEnd = vi.fn();
+        await player._loop();
+        expect(applyCommand).toHaveBeenCalledTimes(1);
+        expect(player.onPlaybackEnd).toHaveBeenCalledTimes(1);
+        expect(player._scheduleLoop).not.toHaveBeenCalled();
+    });
+
     it('completes replay when the playhead reaches duration', async () => {
         vi.spyOn(performance, 'now').mockImplementation(() => 1000);
 
@@ -527,6 +581,75 @@ describe('Demo replay clock', () => {
 
         expect(player.demo.checkpoints).toHaveLength(1);
         expect(player.demo.checkpoints[0].f).toBe(60);
+    });
+
+    it.each([
+        [1000, 1000, 1000, true],
+        [1007.5, 1008, 1002, false],
+        [1000.4, 1000, 1000, true],
+        [1000.6, 1000, 1000, false],
+        [1000.4, 1001, 1000, false],
+    ])('compares ending %s and duration %s at %s', async (terminalTime, duration, target, ended) => {
+        const state = new GameState();
+        state.isGameOver = true;
+        state.simTimeMs = terminalTime;
+        state.simFrame = 60;
+        state.score = 45;
+        const player = new DemoPlayer({});
+        expect(player.loadDemo(makeDemo({
+            sim: { tickMs: DEMO_TICK_MS, durationFrames: 60 },
+            metadata: { duration },
+            checkpoints: [{
+                f: 60, t: 1000, inputIndex: 0, state: captureGameStateSnapshot(state),
+            }],
+        }))).toBe(true);
+        player.gameState = new GameState();
+        player.callbacks = {};
+        player.isPlaying = true;
+        player.isPaused = true;
+        await player.seek(target);
+        expect(player.gameState.isGameOver).toBe(ended);
+        expect(player.gameState.score).toBe(ended ? 45 : 0);
+        expect(player.gameState.simTimeMs).toBeCloseTo(ended ? terminalTime : target, 9);
+    });
+
+    it('resumes a legacy checkpoint on replay time even after the original menu sat idle', async () => {
+        const state = new GameState();
+        state.randomGenerator = seededRandom(17);
+        fillBag(state.nextPieces, state.randomGenerator);
+        spawnPiece(state);
+        state.simTimeMs = 1000;
+        state.simFrame = 60;
+        state.lastTime = 23000;
+        state.dropInterval = 100;
+        state.dropCounter = 95;
+        const player = new DemoPlayer({});
+        player.loadDemo(makeDemo({
+            checkpoints: [{
+                f: 60, t: 1000, inputIndex: 0, state: captureGameStateSnapshot(state),
+            }],
+        }));
+        player.gameState = new GameState();
+        player.callbacks = {};
+        player.isPlaying = true;
+        player.isPaused = true;
+        await player.seek(1010);
+        expect(player.gameState.currentPiece.y).toBe(state.currentPiece.y + 1);
+        expect(player.gameState.dropCounter).toBe(5);
+    });
+
+    it('keeps a recorded ending over a runtime checkpoint in the same frame', () => {
+        const player = new DemoPlayer({});
+        player.loadDemo(makeDemo());
+        const terminal = {
+            f: 300, t: 5000, inputIndex: 0, state: { simTimeMs: 5000, isGameOver: true },
+        };
+        player.checkpoints = [terminal];
+        player._upsertCheckpoint({
+            f: 300, t: 4998, inputIndex: 0, state: { simTimeMs: 4998 }, runtime: true,
+        });
+        expect(player._findCheckpoint(5000)).toBe(terminal);
+        expect(player._findCheckpoint(4998)).not.toBe(terminal);
     });
 
     it('keeps exact checkpoint simulation time instead of rounding it back to frame time', () => {

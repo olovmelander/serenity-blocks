@@ -8,7 +8,7 @@ import {
     finishFfaFixedBufferedInputs,
     takeFfaFixedBufferedInputs,
 } from './ffa-fixed-input-adapter.js';
-import { drainFfaInputBatches } from './ffa-input-batching.js';
+import { drainFfaInputBatches, lastFfaFixedInputTick } from './ffa-input-batching.js';
 import { requestFfaAuthoritativeResync } from './ffa/resync-request-handler.js';
 
 function roundMilliseconds(value) {
@@ -34,7 +34,7 @@ function fixedTickOwnershipContinues(game, ownership) {
 }
 
 /** Run the default-off canonical clock for one FFA render update. */
-export function runFfaFixedTicks(game, frameDelta, currentTime, wallTime = 0) {
+export function runFfaFixedTicks(game, frameDelta, currentTime, hostTime = 0) {
     if (!game?.unifiedLoop) return 0;
     if (game.useJitterBuffer === false) {
         game._recordNetEvent?.('fixed_tick_rollback', {
@@ -98,7 +98,7 @@ export function runFfaFixedTicks(game, frameDelta, currentTime, wallTime = 0) {
                     const authoritativeTick = Math.max(0, Math.floor(Number(game.simTick) || 0));
                     const projectedTick = Number.isInteger(game._peerFixedInputSimTick)
                         ? game._peerFixedInputSimTick
-                        : authoritativeTick;
+                        : lastFfaFixedInputTick(game);
                     peerInputSimTick = Math.max(authoritativeTick, projectedTick) + 1;
                     game._peerFixedInputSimTick = peerInputSimTick;
                 }
@@ -133,7 +133,7 @@ export function runFfaFixedTicks(game, frameDelta, currentTime, wallTime = 0) {
             if (game.isHost) {
                 game.updateAllPlayers();
                 if (!fixedTickOwnershipContinues(game, ownership)) break;
-                game.attackRouter?.updateHotPotato?.(wallTime);
+                game.attackRouter?.updateHotPotato?.(hostTime);
             }
             if (!fixedTickOwnershipContinues(game, ownership)) break;
             tickCommitted = true;

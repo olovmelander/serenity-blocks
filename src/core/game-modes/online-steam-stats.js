@@ -2,6 +2,7 @@
 
 import steamService from '../steam/steam-service.js';
 import { recordOwner } from '../progression/record-book.js';
+import { sessionTimeMs } from '../network/session-time.js';
 
 /** The most lines and minutes one online match can add to lifetime stats. */
 export const MAX_MATCH_LINES = 5000;
@@ -97,7 +98,7 @@ export function matchStatsForSteam(reported, {
  * Persist one personal match contribution using the host's stable finish ID.
  * @param {{
  *   finalStats?: Array<Record<string, any>>, duration?: number, recordId?: string,
- *   endCondition?: unknown, endConditionValue?: unknown,
+ *   endCondition?: unknown, endConditionValue?: unknown, winner?: string|{ steamId?: string|null }|null,
  * }} detail the match result
  * @param {{
  *   localSteamId?: string|null, rounds?: number, localLines?: number, localDurationMs?: number,
@@ -123,13 +124,17 @@ export async function syncFfaSteamStats(detail, {
             endCondition: detail.endCondition, endConditionValue: detail.endConditionValue,
         },
     });
+    // Even a draw has a first row. Only legacy results without a winner
+    // field can use placement alone. Events carry a player, packets an ID.
+    const winnerId = typeof detail.winner === 'string' ? detail.winner : detail.winner?.steamId;
+    const won = counted.isWinner && (!Object.hasOwn(detail, 'winner') || winnerId === localSteamId);
     await records.saveCompletion(`ffa:${detail.recordId}:${localSteamId}`, {
         mode: 'ffa',
         owner: recordOwner(steamService),
         lines: counted.lines,
         kills: counted.kills,
         duration: counted.minutes * 60,
-        win: counted.isWinner,
+        win: won,
     });
 }
 
@@ -143,15 +148,18 @@ export async function syncFfaSteamStats(detail, {
  */
 export function onlineMatchStatsRecorder(mode, detail) {
     const since = mode._matchActiveSince;
+    const game = mode.ffaGameState;
+    const finish = game?._localLinesAtFinish;
     const local = {
         records: mode.deps?.highScoreManager,
         localSteamId: mode.steamNetworking?.steamId,
         rounds: mode.roundNumber,
-        localLines: mode.ffaGameState?.getLocalPlayer?.()?.gameState?.lines,
+        localLines: finish && finish.roundGeneration === game.roundGeneration
+            ? finish.lines : game?.getLocalPlayer?.()?.gameState?.lines,
         // This computer's own clock for the match, which bounds the duration the host reports.
-        localDurationMs: Number.isFinite(since) && since > 0 ? Date.now() - since : undefined,
+        localDurationMs: Number.isFinite(since) ? sessionTimeMs() - since : undefined,
         // The game type and goal bound the knock-outs a host may report.
-        matchConfig: mode.ffaGameState?.matchConfig,
+        matchConfig: game?.matchConfig,
     };
     return () => syncFfaSteamStats(detail, local).catch((err) => {
         console.warn('[OnlineMultiplayer] Steam stats sync failed:', err.message);

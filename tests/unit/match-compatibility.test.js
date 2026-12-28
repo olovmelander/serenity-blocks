@@ -25,6 +25,7 @@ const VERSUS_RULE_FILES = [
     'src/core/multiplayer/versus-rules.js',
     'src/core/multiplayer/ffa-attack-router.js',
     'src/core/multiplayer/frag-tracker.js',
+    'src/core/multiplayer/ffa/result-confirmation.js',
     'src/core/multiplayer/hot-potato.js',
     'src/core/multiplayer/match-level-rule.js',
     'src/core/multiplayer/ffa/garbage-insert.js',
@@ -102,13 +103,13 @@ function current() {
  *   - Yes (a refactor, a log line, a rename): keep the number and copy the new digests here.
  */
 const PINNED = {
-    compatibility: 1,
-    bodyFormat: 8,
+    compatibility: 19,
+    bodyFormat: 13,
     envelope: 1,
     protocols: ['1.0.0', '2.0.0'],
     sidecarVersion: 1,
     sidecarFields: '74f258d1d2b88e25',
-    versusRules: '459d8cf0ca872548',
+    versusRules: '7e608822fa3b86be',
     ruleFixtures: '9b08f8be44d04a50',
 };
 
@@ -142,6 +143,8 @@ describe('the match compatibility number', () => {
         expect(compareMatchCompatibility(MATCH_COMPATIBILITY)).toBe('same');
         expect(compareMatchCompatibility(String(MATCH_COMPATIBILITY))).toBe('same');
         expect(compareMatchCompatibility(MATCH_COMPATIBILITY + 1)).toBe('newer');
+        expect(compareMatchCompatibility(1)).toBe('older');
+        expect(compareMatchCompatibility(2)).toBe('older');
         expect(compareMatchCompatibility(undefined)).toBe('older');
         expect(compareMatchCompatibility('junk')).toBe('older');
         expect(compareMatchCompatibility(4, 5)).toBe('older');

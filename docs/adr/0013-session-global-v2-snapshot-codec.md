@@ -107,3 +107,115 @@ Two statements above are out of date and stay as written for the record:
   ([ADR-0026](0026-match-compatibility-number.md)), which the join handshake and the match list
   check. A change to the body, the resync sidecar or the versus rules raises that number; the
   protocol versions keep meaning the envelope and the snapshot frame.
+
+## Amendment — 2026-12-27, packed body 9 and match compatibility 3
+
+A promoted player was dealing unseeded pieces to opponents and simulating every
+occupied cell as a separate falling body. Both protocols now carry body 9. The
+protocol numbers and default remain unchanged. Builds with compatibility 1 or 2
+cannot decode this body and must update before joining.
+
+- Each grid starts with its empty top row count (0 to 24), then five bytes per
+  remaining row, then the existing attacker colours. The decoder restores all rows.
+- The former zero locked-piece count is a continuation tag. Zero means absent.
+  One carries two little-endian 32-bit words. The first stores the piece generator
+  cursor in its low 24 bits and the crowd stamps in its high byte. The second holds
+  the match placement count. The round supplies the seed. Per four occupied cells,
+  one control byte describes their relative identities, plus an index per nonlocal
+  reference. See `board-continuation.js`. Only a new grid carries these groups.
+- Delta bit 7 carries the same section just before the blind state. Motion alone
+  spends no continuation bytes. Do not mutate a shared keyframe when decoding.
+- `binary-encoding-roundtrip`, `snapshot-frame-v2`, `match-compatibility` and
+  `online-session-host-loss` enforce this contract. The exact recovery boundary
+  remains [ADR-0014](0014-versioned-reliable-resync-sidecar.md). A live snapshot
+  lacks in-flight physics, unsent inputs and the full credit history. An election
+  during a cascade still needs a safe way to continue.
+
+## Amendment — 2026-12-27, packed body 10 and match compatibility 4
+
+An elected host needs to continue the match even after the victim has consumed
+an attack. Both protocols use body 10. Clients with compatibility 3 or earlier
+must update before playing together.
+
+- In the cursor word, bits 0–17 hold the generator state, 18–21 the remaining
+  lines to the next level (1–15, zero if absent), 22–23 remain zero and 24–31
+  hold crowd stamps. Lifetime lines alone cannot recover the clock after a KO.
+- Header byte 7 signals a continuation after the winner field. Bit 0 enables
+  it, bit 1 adds a little-endian uint32 attack sequence, and bit 2 adds an
+  eight-seat change mask. Each changed seat has a tag, optional lock and clear
+  sequences, a credit mask and one weight byte per set bit. The tag holds the
+  one-based credit holder in the low nibble, then flags for the two sequences.
+  Seat references use the packet's roster. A holder can outlast all weights.
+- A delta inherits omitted fields from its keyframe. The ordinary motion delta
+  has no additional payload. The per-seat data is for promotion. Prediction
+  does not age frag credit. See `online-session-succession.test.js`.
+
+## Amendment — 2026-12-27, packed body 11 and match compatibility 5
+
+A crash during a line clear left the new host with a display frame and no
+physics scheduled to finish it. Both protocols now use body 11. Compatibility
+4 or earlier cannot decode this continuation.
+
+- Each seat tag reserves bit 6 for an interrupted clear. The section follows
+  its weights and appears only while a remote player's clear is running. It
+  is never inherited from a delta baseline. An absent section retires it.
+- Store the first wave just after its score is added, before rows disappear.
+  Include the level clock, footprint, blind cells, group labels and original
+  grid. The usual snapshot continues to show the current animation. See
+  `clear-continuation.js` for the layout and bounds. Each snapshot also
+  carries up to four buffered actions, a deferred drop and a report flag.
+- A peer's attack report identifies the placement. Reject repeated placements
+  within a round. A new host finishes an interrupted remote board through the
+  pure cascade resolver and the existing spawn path. Its own prediction may
+  already be complete. In either case route only a still-unreported clear.
+  The last delivered snapshot bounds this guarantee. It cannot describe
+  actions and acknowledgements that never reached the successor.
+
+## Amendment — 2026-12-27, packed body 12 and match compatibility 9
+
+A clear can settle before the peer report arrives. A successor previously
+lost this attack or applied a second copy after a reliable retry. Seat tag
+bit 7 now carries the last accepted placement and up to four more results
+observed by the host while waiting for ordered reports. See
+`match-continuation.js` for the bounds and compact 10-bit hole masks.
+The host applies match rules when routing. Player colour comes from the
+seat. An election routes outstanding settled results before resuming the
+next interrupted clear. The queue is scoped to the current life. A new
+round retires the receipt too. A quiet delta retains both from its base.
+
+## Amendment — 2026-12-27, packed body 13 and match compatibility 11
+
+Both protocols include the enabled Hot Potato turn (ADR 0025). The reliable
+update still drives immediate feedback. An ordinary frame can repair a
+missed update and let the next host resume the remaining wait, targets and
+shuffled order. A turn uses one-based indices into this frame's roster.
+Header bits 3 and 4 identify a full turn, an unchanged baseline or the
+baseline plus a two-byte wait. A full turn takes 13 bytes plus one per
+queued seat and two per stored target. Inactive modes add no bytes. The
+first update from a successor establishes its generation even when a
+follower had received a later turn from the lost host.
+
+## Amendment — 2026-12-27, compatibility 17 on packed body 13
+
+The shared match number also covers authority, round transitions and
+reliable messages. [ADR 0026](0026-match-compatibility-number.md) applies
+to players, spectators and returning seats. The envelope, both protocol
+versions and the resync sidecar version remain unchanged.
+
+| Match number | What both ends need to agree on |
+| --- | --- |
+| 12 | A provisional host holds the first winning tick during reversible timeout recovery. |
+| 13 | Round and result receipts travel on pings. A returning producer resumes above the host's input floor. |
+| 14 | A host cut off from an electable majority defers the result and can retire without an award. |
+| 15 | Only the host routes attacks from rows completed by incoming garbage. |
+| 16 | Survivor carries progress towards the next level across rounds. |
+| 17 | A respawn carries the host's lifetime placement and attack totals from before the new deal. |
+
+The optional `boards` field on `GAME_MATCH_END` shows the winning
+position even when a final ordinary snapshot was lost. It contains a
+base64 keyframe of the visible result state, limited to 32 KiB of encoded
+text. The receiver checks the phase and roster and falls back to standings
+when the field is missing or unusable. It never resumes play from this
+frame. Retries use the saved result and record ID. See
+`tests/unit/online-session-final-boards.test.js` and
+`tests/unit/online-session-round-delivery.test.js`.

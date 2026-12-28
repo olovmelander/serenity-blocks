@@ -108,6 +108,23 @@ describe('SteamNetworking network impairment integration', () => {
         expect(stats.delayed).toBe(1);
     });
 
+    it('keeps reliable delivery on schedule when the wall clock moves backwards', () => {
+        vi.useFakeTimers();
+        const network = makeMockNetwork();
+        network.setNetworkImpairment({ enabled: true, minDelayMs: 80, maxDelayMs: 80 });
+        network.sendP2PMessage('PEER', MessageTypes.NET_PONG, { at: 1 });
+        vi.advanceTimersByTime(20);
+        vi.setSystemTime(Date.now() - 3_600_000);
+        network.sendP2PMessage('PEER', MessageTypes.NET_PONG, { at: 2 });
+
+        const arrived = () => network.broadcastChannel.postMessage.mock.calls.map(([m]) => m.payload.at);
+        vi.advanceTimersByTime(79);
+        expect(arrived()).toEqual([1]);
+        vi.advanceTimersByTime(1);
+        expect(arrived()).toEqual([1, 2]);
+        expect(network.networkImpairmentTimers.size).toBe(0);
+    });
+
     it('can reorder and duplicate packets while preserving the original envelope sequence', () => {
         vi.useFakeTimers();
         const network = makeMockNetwork({ isHost: false });

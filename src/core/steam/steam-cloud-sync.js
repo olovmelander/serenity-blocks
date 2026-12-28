@@ -1,12 +1,18 @@
+import {
+    CLOUD_KEYBIND_KEYS, CLOUD_SETTINGS_KEYS, confirmedPreferenceEdits, isPreferenceId,
+    validPreferenceReceipts, withPreferenceReceipt,
+} from '../cloud-preferences.js';
 import steamService from './steam-service.js';
-import { legacyAwards, validRun } from '../progression/record-book.js';
+import { legacyAwards, supportedRecordMetadata, validRun } from '../progression/record-book.js';
 import { CloudRecordGenerations, protectedFile } from './cloud-record-generations.js';
+import { mergeStillfallSolves, readStillfallSolves } from '../progression/stillfall-storage.js';
 import { stillfallProgress } from '../stillfall/stillfall-progress.js';
 import { STEAM_EVENTS, STEAM_STORAGE_KEYS } from './steam-config.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { migrateOdysseyProgressData } from '../odyssey/OdysseyStateManager.js';
 import {
-    ODYSSEY_SAVE_VERSION, getOdysseyCompletionThemeIds, normalizeOdysseyCompletion,
+    ODYSSEY_SAVE_VERSION, canonicalOdysseyCompletions, getOdysseyCompletionThemeIds, normalizeOdysseyCompletion,
+    supportedOdysseyMetadata, supportedOdysseySchema,
 } from '../odyssey/odyssey-progress-schema.js';
 import { resolveOwnedMusicPreference } from '../progression/music-preference.js';
 import { LEGACY_SCORE_MODE, keepTopScoresPerMode, mergeStatisticsSnapshots } from '../progression/score-statistics.js';
@@ -23,43 +29,13 @@ const CLOUD_FILES = {
     STILLFALL: 'stillfall.json',
 };
 
+const LEGACY_BINDINGS_RECEIPT = `${STEAM_STORAGE_KEYS.CLOUD_PENDING}.bindingsAck`;
 const ODYSSEY_STORAGE_KEY = 'serenityBlocks_odysseyProgress';
 const cloudWallClock = () => Date.now();
 
-const CLOUD_SETTINGS_KEYS = [
-    'gameMode',
-    'dasDelay',
-    'dasInterval',
-    'musicTrack',
-    'soundSet',
-    'musicVolume',
-    'sfxVolume',
-    'backgroundMode',
-    'backgroundTheme',
-    'themeLinkedMode',
-    'themeLinkedSfx',
-    'autoThemeChange',
-    'randomThemeInterval',
-    'reducedMotion',
-    'reduceFlashing',
-    'pieceLockRipple',
-    'pieceLockRippleColor',
-    'comboPopupEffect',
-    'lineClearEffects',
-    'backgroundComboEffects',
-    'themeBasedTetrominos',
-    'controlScheme',
-];
-
-const CLOUD_KEYBIND_KEYS = [
-    'keyBindings',
-    'player2KeyBindings',
-    'gamepadBindings', 'player2GamepadBindings', 'player3GamepadBindings', 'player4GamepadBindings',
-    'serenityKeyBindings',
-    'serenityGamepadBindings',
-    // Which pad layout serenityGamepadBindings is in (core/controller-layout.js).
-    'controllerLayoutVersion',
-];
+const validStillfallSave = (data) => data?.version === 1
+    && (data.schemaVersion === undefined || data.schemaVersion === 1)
+    && Array.isArray(data.solved) && data.solved.every((id) => typeof id === 'string' && id.length < 100);
 
 // The unlocks, Odyssey, score and stats uploads first merge the remote copy, so a
 // write can never erase what another device added. These two are uploaded whole:
@@ -69,7 +45,9 @@ const CLOUD_KEYBIND_KEYS = [
 // SteamService's offline queue, which replays blind writes before the first read;
 // unsent uploads wait in pendingUploads, which is saved, instead.
 const WHOLE_DOCUMENTS = new Set([CLOUD_FILES.SETTINGS, CLOUD_FILES.KEYBINDS]);
+const preferenceFields = (file) => (file === CLOUD_FILES.SETTINGS ? CLOUD_SETTINGS_KEYS : CLOUD_KEYBIND_KEYS);
 const NO_OFFLINE_QUEUE = { queueIfOffline: false };
+const cloudDisabled = () => steamService.isAvailable?.() && steamService.getCapabilities?.()?.cloud === false;
 
 const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 
@@ -92,6 +70,27 @@ const safeParse = (raw) => {
 };
 
 const isRecord = (value) => value && typeof value === 'object' && !Array.isArray(value);
+const validPendingEntry = (entry) => isRecord(entry)
+    && (entry.preferenceId === undefined || isPreferenceId(entry.preferenceId))
+    && (entry.edits === undefined
+        || (Array.isArray(entry.edits) && entry.edits.every((key) => typeof key === 'string')));
+const validPreferences = (fileName, doc) => {
+    if (!isRecord(doc) || (doc.version !== undefined && doc.version !== 1)
+        || (doc.schemaVersion !== undefined && doc.schemaVersion !== 1)) return false;
+    if (!validPreferenceReceipts(doc.preferenceReceipts, preferenceFields(fileName))) return false;
+    if (fileName === CLOUD_FILES.SETTINGS) {
+        return doc.settings === undefined ? CLOUD_SETTINGS_KEYS.some((key) => key in doc) : isRecord(doc.settings);
+    }
+    const keys = doc.keybinds === undefined ? doc : doc.keybinds;
+    if (!isRecord(keys) || !CLOUD_KEYBIND_KEYS.some((key) => key in keys)) return false;
+    const version = keys.controllerLayoutVersion;
+    if (version !== undefined && (!Number.isInteger(version) || version < 1 || version > CONTROLLER_LAYOUT_VERSION)) {
+        return false;
+    }
+    return CLOUD_KEYBIND_KEYS.every((key) => key === 'controllerLayoutVersion'
+        || keys[key] === undefined || isRecord(keys[key]));
+};
+
 const scoreKey = (entry) => entry.runId || [
     entry.mode || LEGACY_SCORE_MODE,
     entry.score ?? 0,
@@ -102,7 +101,7 @@ const scoreKey = (entry) => entry.runId || [
 const journeyStampOf = (data) => (typeof data?.journeyStartedAt === 'string' ? data.journeyStartedAt : '');
 // A clear an older build saved without a star is still a clear, here as on the map (owner
 // decision 2026-11-18): dropping it erased it on this device and in the upload that followed.
-const completionEntries = (records) => Object.entries(isRecord(records) ? records : {})
+const retiredEntries = (records) => Object.entries(isRecord(records) ? records : {})
     .map(([id, entry]) => [id, normalizeOdysseyCompletion(entry, { minStars: 0 })]).filter(([, entry]) => entry);
 const odysseyCounters = (statistics) => Object.fromEntries(Object.entries(isRecord(statistics) ? statistics : {})
     .map(([key, value]) => [key, Number.isFinite(value) && value >= 0 ? value : 0]));
@@ -183,10 +182,20 @@ export class SteamCloudSyncManager {
         // upload of their document: the only keys it may keep over the cloud copy.
         this.localEdits = new Map();
         this.localEditRevisions = new Map();
+        // Older versions recorded only the layout name in the upload list.
+        // A newer action edit cannot narrow that claim before its first ACK.
+        this.legacyBindingLayouts = new Set();
+        this.legacyPreferences = new Map();
         // The cloud manifest this session last read, and the whole documents whose cloud
         // copy it has reconciled with. Null until the first read: no manifest goes up.
         this.cloudManifestSeen = null;
+        this.manifestUploads = new Map();
+        this.manifestRetries = new WeakSet();
+        this.manifestWrite = Promise.resolve();
+        this.rebuiltManifestSource = undefined;
         this.reconciledFiles = new Set();
+        this.preferenceCopies = new Map();
+        this.pendingLoaded = false;
         this._loadPending();
         if (steamService.records) {
             steamService.records.manager = this.highScoreManager;
@@ -207,7 +216,7 @@ export class SteamCloudSyncManager {
             if (this.disposed || this.suppressLocalEvents || event.source === 'cloud') return;
             this.queueUpload(CLOUD_FILES.UNLOCKS);
         }));
-        this.localSubscriptions.push(eventBus.on(EVENTS.SETTINGS_CHANGED, (event) => {
+        const onSettingsSaved = (event) => {
             if (this.disposed || this.suppressLocalEvents) return;
             const dirtyKeys = event?.dirtyKeys;
             // Older save callers omit metadata; keep their full sync behavior.
@@ -219,7 +228,10 @@ export class SteamCloudSyncManager {
                 this._noteLocalEdits(CLOUD_FILES.KEYBINDS, dirtyKeys, CLOUD_KEYBIND_KEYS);
                 this.queueUpload(CLOUD_FILES.KEYBINDS);
             }
-        }));
+        };
+        this.localSubscriptions.push(eventBus.on(EVENTS.SETTINGS_CHANGED, onSettingsSaved));
+        const startupEdits = this.settingsManager?.takeStartupEdits?.();
+        if (startupEdits?.length) onSettingsSaved({ dirtyKeys: startupEdits });
 
         this.localSubscriptions.push(eventBus.on(EVENTS.ODYSSEY_SAVED, () => {
             if (this.disposed || this.suppressLocalEvents) return;
@@ -284,15 +296,13 @@ export class SteamCloudSyncManager {
     }
 
     async queueUpload(fileName, { flush = false } = {}) {
-        const capabilities = steamService.getCapabilities ? steamService.getCapabilities() : {};
-        if (steamService.isAvailable?.() && capabilities.cloud === false) {
-            return;
-        }
-
         // Queue only the dirty category. Export, serialization and hashing happen
         // once after the debounce, using the latest settings rather than each input.
         this.pendingUploads.set(fileName, { queuedAt: this.now() });
         this._savePending();
+        // The Cloud switch blocks network access. The next launch still
+        // needs the keys edited here to protect them during reconciliation.
+        if (cloudDisabled()) return;
         if (flush) {
             if (this.flushPromise) await this.flushPromise;
             await this._flushPendingUploads();
@@ -330,7 +340,10 @@ export class SteamCloudSyncManager {
             await this.flushPromise;
             return;
         }
-        if (this.pendingUploads.size === 0) return;
+        if (this.pendingUploads.size === 0) {
+            await this._uploadManifest();
+            return;
+        }
         this.flushPromise = this._flushUploadEntries();
         try {
             await this.flushPromise;
@@ -344,8 +357,7 @@ export class SteamCloudSyncManager {
     }
 
     async _flushUploadEntries() {
-        const capabilities = steamService.getCapabilities ? steamService.getCapabilities() : {};
-        if (steamService.isAvailable?.() && capabilities.cloud === false) return;
+        if (cloudDisabled()) return;
 
         const entries = Array.from(this.pendingUploads.entries())
             .filter(([fileName]) => this._mayUpload(fileName));
@@ -392,14 +404,21 @@ export class SteamCloudSyncManager {
                         throw new Error('Odyssey cloud read unavailable');
                     }
                     const local = this._exportOdyssey();
+                    if (local === undefined) throw new Error('Local Odyssey progress unavailable');
                     let incoming = remote.data ? safeParse(remote.data) : local;
                     if (remote.data && !incoming && this.generations.restoredFiles.has(fileName)) {
                         this._quarantine(fileName, remote.data);
                         incoming = local;
                     }
                     if (remote.data && incoming) {
+                        if (!supportedOdysseyMetadata(incoming)) {
+                            this._quarantine(fileName, remote.data);
+                            throw new Error('Incompatible Odyssey cloud document');
+                        }
                         migrateOdysseyProgressData(incoming);
-                        if (Number(incoming.version) === ODYSSEY_SAVE_VERSION) await this._recoverAwards(fileName, incoming);
+                        if (Number(incoming.version) === ODYSSEY_SAVE_VERSION) {
+                            await this._recoverAwards(fileName, incoming);
+                        }
                     }
                     // A device that has never opened the Odyssey has nothing to send;
                     // retrying would block every later download of another device's journey.
@@ -414,9 +433,12 @@ export class SteamCloudSyncManager {
                 if (fileName === CLOUD_FILES.STILLFALL) {
                     const remote = await steamService.cloudRead(fileName);
                     if (!remote?.supported || remote.success === false) throw new Error('Puzzle progress unavailable');
-                    if (remote.data != null && !await this._applyCloudData(fileName, safeParse(remote.data))) {
-                        this._quarantine(fileName, remote.data); throw new Error('Puzzle progress needs recovery');
+                    const data = remote.data == null ? { version: 1, solved: [] } : safeParse(remote.data);
+                    if (!validStillfallSave(data)) {
+                        this._quarantine(fileName, remote.data);
+                        throw new Error('Puzzle progress needs recovery');
                     }
+                    if (!await this._applyCloudData(fileName, data)) throw new Error('Local solves unavailable');
                     payload = null;
                 }
                 if ((fileName === CLOUD_FILES.HIGHSCORES || fileName === CLOUD_FILES.STATS)
@@ -427,8 +449,16 @@ export class SteamCloudSyncManager {
                     payload = null;
                 }
                 payload ||= await this._buildLocalPayload(fileName, {
-                    includeUpdatedAt: true, updatedAt: entry.queuedAt,
+                    includeUpdatedAt: true, updatedAt: entry.queuedAt, forUpload: true,
                 });
+                if (payload && this.preferenceCopies.has(fileName)) {
+                    // Refresh may adopt another device's changes before the
+                    // combined upload is ready. Never cache the old snapshot
+                    // for that new baseline if the rebuild throws.
+                    const candidate = payload;
+                    payload = null;
+                    payload = await this._refreshPreferenceUpload(fileName, candidate);
+                }
                 if (!payload) continue;
                 if (this._usesGenerations() && protectedFile(fileName)) {
                     await this.generations.write(fileName, payload.json);
@@ -436,7 +466,8 @@ export class SteamCloudSyncManager {
                 }
                 const result = await steamService.cloudWrite(fileName, payload.json, NO_OFFLINE_QUEUE);
                 if (result?.supported && result.success !== false && !result.queued) {
-                    this._updateManifestEntry(fileName, payload);
+                    this._indexUpload(fileName, payload);
+                    if (WHOLE_DOCUMENTS.has(fileName)) this.preferenceCopies.set(fileName, payload.json);
                     this._forgetLocalEdits(fileName, editsSent);
                     if (fileName === CLOUD_FILES.STATS && this.recovered) this._recordsReady();
                     continue;
@@ -456,13 +487,15 @@ export class SteamCloudSyncManager {
         }
         /* eslint-enable no-await-in-loop */
         this._savePending();
-        if (!this.pendingUploads.size && this.cloudIssue?.startsWith('Steam Cloud save pending')) this.cloudIssue = null;
         await this._uploadManifest();
     }
 
     async syncFromCloud() {
         if (this.backgroundSyncStopped || this.syncInProgress) return;
         this.syncInProgress = true;
+        // A refresh may discover a new file from a different build. A
+        // debounce firing during that read must wait for the verdict.
+        WHOLE_DOCUMENTS.forEach((name) => this.reconciledFiles.delete(name));
 
         try {
             await steamService.waitForInit();
@@ -484,6 +517,7 @@ export class SteamCloudSyncManager {
             }
 
             let cloudManifest = null;
+            this.rebuiltManifestSource = undefined;
             const remoteNames = (manifestResponse.data == null && this._usesGenerations()) ? (await steamService.cloudList()).map((f) => f.name) : [];
             if (manifestResponse.data != null || remoteNames.some((name) => Object.values(CLOUD_FILES).includes(name))) {
                 try { cloudManifest = this._validated(CLOUD_FILES.MANIFEST, manifestResponse.data); } catch {
@@ -491,6 +525,7 @@ export class SteamCloudSyncManager {
                     // before authorizing any write, including settings and controller bindings.
                     const original = safeParse(manifestResponse.data);
                     if (!this._usesGenerations() || original?.schemaVersion > 1 || original?.version > 1) return;
+                    this.rebuiltManifestSource = manifestResponse.data;
                     cloudManifest = { files: {} };
                     /* eslint-disable no-await-in-loop -- Inspect and hash one save at a time; abort on the first unrecoverable file. */
                     for (const name of Object.values(CLOUD_FILES).filter((n) => n !== CLOUD_FILES.MANIFEST)) {
@@ -514,7 +549,6 @@ export class SteamCloudSyncManager {
             if (!cloudManifest || !cloudManifest.files) {
                 // No other device has written anything this device could overwrite.
                 this.cloudManifestSeen = { files: {} };
-                WHOLE_DOCUMENTS.forEach((fileName) => this.reconciledFiles.add(fileName));
                 await this._pushAllLocal();
                 if (this.recovered) this._recordsReady();
                 return;
@@ -526,7 +560,8 @@ export class SteamCloudSyncManager {
 
             const files = Object.values(CLOUD_FILES).filter((file) => file !== CLOUD_FILES.MANIFEST);
             for (const fileName of files) {
-                await this._syncFile(fileName, cloudManifest);
+                // A previous file may have flushed and acknowledged several pending documents.
+                await this._syncFile(fileName, this.cloudManifestSeen);
                 if (this.backgroundSyncStopped) return;
             }
 
@@ -548,17 +583,65 @@ export class SteamCloudSyncManager {
         if (this.flushPromise) await this.flushPromise;
         if (this.backgroundSyncStopped) return;
         const cloudEntry = cloudManifest.files?.[fileName] || null;
-        if (WHOLE_DOCUMENTS.has(fileName) && !this.reconciledFiles.has(fileName)
-            && this.pendingUploads.has(fileName) && cloudEntry) {
+        if (WHOLE_DOCUMENTS.has(fileName)) {
+            // Acknowledged preferences are a copy, not a local edit. Re-read a
+            // changed document even when its writer's wall clock runs behind.
+            if (this.reconciledFiles.has(fileName)) {
+                if (this.pendingUploads.has(fileName)) {
+                    await this._flushPendingUploads(); // Re-reads the file before writing.
+                    if (!this.pendingUploads.has(fileName)) this._restoreCollectionChoices(fileName);
+                    return;
+                }
+                if (cloudEntry?.hash && cloudEntry.hash === this.manifest.files?.[fileName]?.hash) {
+                    this._restoreCollectionChoices(fileName);
+                    return;
+                }
+                // Hold new edits through the async read just as on first launch.
+                this.reconciledFiles.delete(fileName);
+            }
             await this._adoptCloudUnderLocalEdits(fileName, cloudEntry);
+            return;
+        }
+        const records = fileName === CLOUD_FILES.ODYSSEY || (this.highScoreManager
+            && (fileName === CLOUD_FILES.HIGHSCORES || fileName === CLOUD_FILES.STATS));
+        if (records && !this.reconciledFiles.has(fileName) && !this.pendingUploads.has(fileName)
+            && this.manifest.files?.[fileName]?.hash === cloudEntry?.hash) {
+            // Receipt recovery or a cleared orb can precede the Cloud listeners.
+            // Check actual data once on startup, reusing the acknowledged timestamp
+            // so unchanged records still match. Two missing entries count as equal.
+            const snapshot = this._captureLocalReadState(fileName);
+            const live = await this._buildLocalPayload(fileName, { updatedAt: cloudEntry?.updatedAt });
+            if (this.backgroundSyncStopped || this._hasLocalChangesSinceRead(fileName, snapshot)) return;
+            if (live === undefined) return; // Retry an unreadable local profile on the next sync.
+            if (live?.hash !== cloudEntry?.hash) await this.queueUpload(fileName, { flush: true });
+            this.reconciledFiles.add(fileName);
             return;
         }
         this.reconciledFiles.add(fileName);
         if (this.pendingUploads.has(fileName)) {
             await this._flushPendingUploads();
             if (this.backgroundSyncStopped || this.pendingUploads.has(fileName)) return;
+            if (records || fileName === CLOUD_FILES.STILLFALL) return; // The flush just merged both copies.
         }
         const localEntry = this.manifest.files?.[fileName] || null;
+
+        // A solve can still be in memory after a storage failure. Compare the live
+        // union, not the last manifest or the clocks on the two devices. The uploader
+        // reads the remote list again just before merging and writing both copies.
+        if (fileName === CLOUD_FILES.STILLFALL) {
+            const live = await this._buildLocalPayload(fileName);
+            if (this.backgroundSyncStopped) return;
+            if (live?.hash !== cloudEntry?.hash) {
+                await this.queueUpload(fileName, { flush: true });
+            } else if (live) {
+                // Memory and disk can each be missing part of the matching union.
+                const applied = await this._applyCloudData(fileName, JSON.parse(live.json));
+                if (applied && localEntry?.hash !== live.hash) {
+                    this._updateManifestEntry(fileName, { ...live, updatedAt: cloudEntry.updatedAt });
+                }
+            }
+            return;
+        }
 
         // Cosmetic ownership is monotonic on EVERY device/clock ordering, not
         // just the timestamp-tie conflict path used by settings documents.
@@ -601,40 +684,46 @@ export class SteamCloudSyncManager {
     }
 
     /**
-     * The session's first sight of a whole document's cloud copy, with this device's
-     * edits to it still unsent (made before Steam was online, or in an earlier session).
-     * Uploading the local document would put this device's every value over the
-     * cloud's, defaults included. Take the cloud copy instead, keep only the keys edited
-     * here, and upload that union.
+     * Even a missing index entry can have an intact file. Hold uploads
+     * through the read and hash, then fold in all edits made while waiting.
      */
     async _adoptCloudUnderLocalEdits(fileName, cloudEntry) {
-        if (this.backgroundSyncStopped) return;
+        if (this.backgroundSyncStopped || !this.settingsManager) return;
+        // Defer both adoption and publication while the local profile is unreadable.
+        if (!this._loadPending() || this.settingsManager.ensureStorageReady?.() === false) return;
+        // The profile may have become readable only after event registration.
+        const recovered = this.settingsManager.takeStartupEdits?.() || [];
+        const fields = preferenceFields(fileName);
+        this._noteLocalEdits(fileName, recovered.filter((key) => !this.localEdits.get(fileName)?.has(key)), fields);
         const response = await steamService.cloudRead(fileName);
-        if (this.backgroundSyncStopped || !response?.supported || response.success === false) return;
-        // Save live slider edits first, so their keys are noted before they are read.
-        this._flushLiveSettingsBeforeCloudApply(fileName);
-        this.reconciledFiles.add(fileName);
-        const cloudData = safeParse(response.data);
-        if (!cloudData || !this.settingsManager) {
-            // Nothing readable to keep: this device's document goes up as it is.
-            await this._flushPendingUploads();
+        if (this.backgroundSyncStopped) return;
+        const absent = response?.data == null && !cloudEntry
+            && (response?.missing === true || response?.success === true);
+        if (!response?.supported || response.success === false || (response.data == null && !absent)) {
+            this.cloudIssue = `Cloud read pending for ${fileName}`;
             return;
         }
-        const isSettings = fileName === CLOUD_FILES.SETTINGS;
-        let cloudValues = cloudData.settings || cloudData;
-        if (!isSettings) cloudValues = cloudData.keyBindings ? cloudData : (cloudData.keybinds || cloudData);
-        const edited = [...(this.localEdits.get(fileName) || [])];
-        const union = {
-            ...pickKeys(cloudValues, isSettings ? CLOUD_SETTINGS_KEYS : CLOUD_KEYBIND_KEYS),
-            ...pickKeys(this.settingsManager.get(), edited),
-        };
-        this.suppressLocalEvents = true;
-        try {
-            if (isSettings) this._applySettings(union);
-            else this._applyKeybinds(union);
-        } finally {
-            this.suppressLocalEvents = false;
+        if (this.cloudIssue === `Cloud read pending for ${fileName}`) this.cloudIssue = null;
+        if (absent) {
+            if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
+            this.preferenceCopies.set(fileName, null);
+            this.reconciledFiles.add(fileName);
+            await this.queueUpload(fileName, { flush: true });
+            return;
         }
+        const cloudData = safeParse(response.data);
+        if (!validPreferences(fileName, cloudData)) {
+            this._quarantine(fileName, response.data);
+            return;
+        }
+        const hash = await this._computeHash(response.data);
+        if (this.backgroundSyncStopped) return;
+        if (this.cloudIssue === `Cloud recovery needed for ${fileName}`) this.cloudIssue = null;
+        if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
+        const edited = this._applyPreferenceEdits(fileName, cloudData);
+        if (!edited) return;
+        this.preferenceCopies.set(fileName, response.data);
+        this.reconciledFiles.add(fileName);
         if (edited.length > 0) {
             // The union holds the cloud's values, so it is newer than the cloud copy.
             this.pendingUploads.set(fileName, { queuedAt: this.now() });
@@ -642,18 +731,115 @@ export class SteamCloudSyncManager {
             return;
         }
         // Nothing chosen here survives: the cloud copy stands and nothing goes up.
+        const attempted = this.pendingUploads.get(fileName)?.payload;
         this.pendingUploads.delete(fileName);
         this._savePending();
-        const hash = await this._computeHash(response.data);
-        if (this.backgroundSyncStopped) return;
+        if (attempted?.json === response.data) {
+            this._indexUpload(fileName, attempted);
+            return;
+        }
         this._updateManifestEntry(fileName, {
-            hash, updatedAt: cloudEntry.updatedAt || this.now(), json: response.data,
+            hash, updatedAt: cloudEntry?.updatedAt ?? cloudData.updatedAt ?? this.now(), json: response.data,
         });
+    }
+
+    // Both initial adoption and an upload retry read the actual document.
+    // Its receipt can confirm a write even when we lost the local ack or
+    // Steam wrote the file without returning a successful response.
+    _retirePublishedEdits(fileName, receipts) {
+        const edits = this.localEdits.get(fileName);
+        if (!edits || !receipts) return true;
+        // A whole-layout upload and a subsequent remap can share a key.
+        // Only the profile's own receipt may retire that later remap.
+        const legacy = this.legacyPreferences.get(fileName);
+        const published = confirmedPreferenceEdits(receipts, legacy)?.keys || [];
+        const fields = preferenceFields(fileName).filter((key) => (
+            edits.has(key) && (!this.legacyBindingLayouts.has(key) || published.includes(key))
+        ));
+        const batch = this.settingsManager.savedPreferenceEdits?.(fields);
+        const confirmed = confirmedPreferenceEdits(receipts, batch);
+        if (!confirmed && !published.length) return true;
+        const { keys, partial } = confirmed || { keys: [], partial: new Map() };
+        if (confirmed && !this.settingsManager.acknowledgePreferenceEdits(keys, partial)) return false;
+        for (const key of published) {
+            this.legacyBindingLayouts.delete(key);
+            delete legacy.edits[key];
+        }
+        if (legacy && !Object.keys(legacy.edits).length) this.legacyPreferences.delete(fileName);
+        const pending = new Set(this.settingsManager.takeStartupEdits());
+        for (const key of [...published, ...keys, ...partial.keys()]) {
+            if (pending.has(key)) continue;
+            edits.delete(key);
+            this.localEditRevisions.get(fileName)?.delete(key);
+        }
+        if (!edits.size) {
+            this.localEdits.delete(fileName);
+            this.localEditRevisions.delete(fileName);
+        }
+        return true;
+    }
+
+    _applyPreferenceEdits(fileName, cloudData) {
+        if (!this._retirePublishedEdits(fileName, cloudData.preferenceReceipts)) return null;
+        const isSettings = fileName === CLOUD_FILES.SETTINGS;
+        let cloudValues = cloudData.settings || cloudData;
+        if (!isSettings) cloudValues = cloudData.keyBindings ? cloudData : (cloudData.keybinds || cloudData);
+        const fields = preferenceFields(fileName);
+        const editedFields = () => [...(this.localEdits.get(fileName) || [])].filter((key) => fields.includes(key));
+        const union = pickKeys(cloudValues, fields);
+        if (!isSettings) {
+            // Migrate the remote layout before mixing in current-layout choices.
+            union.serenityGamepadBindings = migrateSerenityPadLayout(
+                union.serenityGamepadBindings,
+                union.controllerLayoutVersion,
+            );
+            union.controllerLayoutVersion = CONTROLLER_LAYOUT_VERSION;
+        }
+        const local = (isSettings && this.settingsManager.getSavedSettings?.()) || this.settingsManager.get();
+        for (const key of editedFields()) {
+            if (!Object.hasOwn(local, key)) continue;
+            const partial = !isSettings && key.endsWith('Bindings') && !this.legacyBindingLayouts.has(key);
+            union[key] = partial && this.settingsManager.mergePendingBindings
+                ? this.settingsManager.mergePendingBindings(key, union[key]) : local[key];
+        }
+        const applied = isSettings ? this._applySettings(union) : this._applyKeybinds(union);
+        // A listener may have saved another choice while observing the
+        // imported values. Keep its new upload in this reconciliation.
+        return applied === false ? null : editedFields();
+    }
+
+    /** The next periodic sync may be 15 minutes away. Check the actual
+     * document, including on an exact-payload retry, just before writing. */
+    async _refreshPreferenceUpload(fileName, payload) {
+        const previous = this.preferenceCopies.get(fileName);
+        const remote = await steamService.cloudRead(fileName);
+        if (!remote?.supported || remote.success === false) throw new Error('Preference read unavailable');
+        if (remote.data === previous) return payload;
+        if (remote.data == null) throw new Error('Preference file missing');
+        const data = safeParse(remote.data);
+        if (!validPreferences(fileName, data)) {
+            this._quarantine(fileName, remote.data);
+            throw new Error('Incompatible preferences');
+        }
+        // Quit can flush an unchanged document. A changed one needs the live
+        // controls to reconcile it, so defer that merge until the next launch.
+        if (this.backgroundSyncStopped) throw new Error('Preferences changed during shutdown');
+        if (!this._flushLiveSettingsBeforeCloudApply(fileName)) throw new Error('Local preference save pending');
+        if (this.pendingUploads.has(fileName)) return null; // newer edits own the next comparison
+        const edits = this._applyPreferenceEdits(fileName, data);
+        if (!edits) throw new Error('Local preference import pending');
+        this.preferenceCopies.set(fileName, remote.data);
+        if (!edits.length) {
+            if (remote.data === payload.json) this._indexUpload(fileName, payload);
+            return null;
+        }
+        return this._buildLocalPayload(fileName, { forUpload: true });
     }
 
     _mayUpload(fileName) {
         if (this._usesGenerations() && (!this.recovered || !this.recoveryReadDone)) return false;
-        return !WHOLE_DOCUMENTS.has(fileName) || this.reconciledFiles.has(fileName);
+        return !WHOLE_DOCUMENTS.has(fileName)
+            || (this.pendingLoaded && !this.settingsManager?.storageReadBlocked && this.reconciledFiles.has(fileName));
     }
 
     _noteLocalEdits(fileName, dirtyKeys, cloudKeys) {
@@ -664,7 +850,7 @@ export class SteamCloudSyncManager {
         dirtyKeys.forEach((key) => {
             if (cloudKeys.includes(key)) {
                 edits.add(key);
-                revisions.set(key, {});
+                revisions.set(key, this.settingsManager?.bindingEditSnapshot?.(key) || {});
             }
         });
         if (edits.size > 0) {
@@ -676,13 +862,31 @@ export class SteamCloudSyncManager {
     _forgetLocalEdits(fileName, sentEdits) {
         const edits = this.localEdits.get(fileName);
         if (!edits) return;
+        this.legacyPreferences.delete(fileName);
         const revisions = this.localEditRevisions.get(fileName);
+        const acknowledged = [];
+        const partial = new Map();
+        if (fileName === CLOUD_FILES.KEYBINDS && this.legacyBindingLayouts.size && this.legacyBindingEntry) {
+            // A locked upload list may survive this confirmation. Only its
+            // exact old entry is retired. Current edits live in the profile.
+            try {
+                localStorage.setItem(LEGACY_BINDINGS_RECEIPT, this.legacyBindingEntry);
+            } catch {
+                // The normal ledger write below can still complete.
+            }
+        }
         // An older snapshot cannot acknowledge a subsequent edit to the same key.
         sentEdits.forEach((revision, key) => {
-            if (revisions?.get(key) !== revision) return;
+            if (fileName === CLOUD_FILES.KEYBINDS) this.legacyBindingLayouts.delete(key);
+            if (revisions?.get(key) !== revision) {
+                if (revision instanceof Map) partial.set(key, revision);
+                return;
+            }
             edits.delete(key);
             revisions?.delete(key);
+            acknowledged.push(key);
         });
+        this.settingsManager?.acknowledgePreferenceEdits?.(acknowledged, partial);
         if (edits.size === 0) {
             this.localEdits.delete(fileName);
             this.localEditRevisions.delete(fileName);
@@ -738,8 +942,15 @@ export class SteamCloudSyncManager {
 
     _newerCloudData(name, data) {
         if (!data) return false;
-        const version = name === CLOUD_FILES.ODYSSEY ? ODYSSEY_SAVE_VERSION : 1;
-        return Number(data.version) > version || Number(data.schemaVersion) > 1
+        if (name === CLOUD_FILES.HIGHSCORES || name === CLOUD_FILES.STATS) {
+            return !supportedRecordMetadata(data) || !supportedRecordMetadata(data.stats);
+        }
+        if (name === CLOUD_FILES.ODYSSEY) {
+            // A bad reset stamp can fall back to an older generation. An unknown
+            // schema must stop rotation before any slot can be reused.
+            return !supportedOdysseySchema(data);
+        }
+        return Number(data.version) > 1 || Number(data.schemaVersion) > 1
             || Number((data.stats ?? data).recordBook?.version) > 1;
     }
 
@@ -761,7 +972,7 @@ export class SteamCloudSyncManager {
     _validated(fileName, raw) {
         if (raw == null) throw new Error('Missing Cloud file');
         const doc = safeParse(raw);
-        let valid = isRecord(doc) && (!doc.version || doc.version === 1);
+        let valid = isRecord(doc) && !this._newerCloudData(fileName, doc) && (!doc.version || doc.version === 1);
         if (fileName === CLOUD_FILES.MANIFEST) valid = valid && (!doc.schemaVersion || doc.schemaVersion === 1) && isRecord(doc.files);
         if (fileName === CLOUD_FILES.HIGHSCORES) {
             const scores = doc?.highScores ?? doc?.scores;
@@ -785,6 +996,7 @@ export class SteamCloudSyncManager {
     async _recoverAwards(fileName, incoming) {
         const owner = steamService.records?.owner;
         if (!owner || !this.highScoreManager) return;
+        if (fileName === CLOUD_FILES.ODYSSEY && !supportedOdysseyMetadata(incoming)) return;
         const ids = legacyAwards(fileName, incoming);
         if (!ids.length) return;
         const stats = await this.highScoreManager.getStatistics();
@@ -840,7 +1052,11 @@ export class SteamCloudSyncManager {
             // Even an edit in the OTHER category needs its upload notification;
             // the following emitEvent:false save otherwise absorbs that change.
             this.settingsManager?.flushPendingSave?.();
+            // A no-op and a failed write both return false. Only the
+            // failure leaves local changes waiting for a durable save.
+            return !this.settingsManager?.dirtyKeys?.size && !this.settingsManager?.storageReadBlocked;
         }
+        return true;
     }
 
     _hasLocalChangesSinceRead(fileName, snapshot) {
@@ -864,7 +1080,7 @@ export class SteamCloudSyncManager {
         // upload during this await invalidates the incoming data and manifest.
         const hash = await this._computeHash(response.data);
         if (this.backgroundSyncStopped) return;
-        this._flushLiveSettingsBeforeCloudApply(fileName);
+        if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
         if (this._hasLocalChangesSinceRead(fileName, localSnapshot)) return;
 
         await this._recoverAwards(fileName, parsed);
@@ -891,14 +1107,14 @@ export class SteamCloudSyncManager {
         if (!response?.supported || response.success === false || !response.data) return;
         const cloudData = await this._readOrRecover(fileName, response.data);
         if (!cloudData) return;
-        this._flushLiveSettingsBeforeCloudApply(fileName);
+        if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
         if (this._hasLocalChangesSinceRead(fileName, localSnapshot)) return;
 
         const localPayload = await this._buildLocalPayload(fileName);
         if (this.backgroundSyncStopped) return;
         const localData = safeParse(localPayload?.json);
         if (!localPayload || !localData) return;
-        this._flushLiveSettingsBeforeCloudApply(fileName);
+        if (!this._flushLiveSettingsBeforeCloudApply(fileName)) return;
         if (this._hasLocalChangesSinceRead(fileName, localSnapshot)) return;
 
         await this._recoverAwards(fileName, cloudData);
@@ -914,9 +1130,9 @@ export class SteamCloudSyncManager {
         } else if (fileName === CLOUD_FILES.ODYSSEY) {
             if (!this._applyOdyssey(merged)) return;
         } else if (fileName === CLOUD_FILES.SETTINGS) {
-            this._applySettings(merged.settings || merged);
+            if (this._applySettings(merged.settings || merged) === false) return;
         } else if (fileName === CLOUD_FILES.KEYBINDS) {
-            this._applyKeybinds(merged);
+            if (this._applyKeybinds(merged) === false) return;
         }
         // Only the uploader can acknowledge the exact document it successfully wrote.
         // Its live union may include newer local changes than this merge snapshot.
@@ -928,34 +1144,42 @@ export class SteamCloudSyncManager {
         // These imports do not emit local-save events. Suppressing across their
         // asynchronous transactions would discard real settings/mode saves, including quit saves.
         if (fileName === CLOUD_FILES.STILLFALL) {
-            if (data?.version !== 1 || !Array.isArray(data.solved)) return false;
-            const ids = [...new Set([...this._solved(), ...data.solved.filter((id) => typeof id === 'string' && id.length < 100)])];
-            localStorage.setItem('serenity.stillfall.solved', JSON.stringify(ids));
-            stillfallProgress.restore(ids);
+            if (!validStillfallSave(data)) return false;
+            const result = mergeStillfallSolves([...stillfallProgress.solvedIds(), ...data.solved]);
+            if (!result) return false;
+            stillfallProgress.restore(result.ids);
             return true;
         }
         if (fileName === CLOUD_FILES.HIGHSCORES) return this._applyHighScores(data);
         if (fileName === CLOUD_FILES.STATS) return this._applyStats(data);
+        if (fileName === CLOUD_FILES.SETTINGS) return this._applySettings(data.settings || data);
+        if (fileName === CLOUD_FILES.KEYBINDS) return this._applyKeybinds(data);
         this.suppressLocalEvents = true;
 
         try {
-            if (fileName === CLOUD_FILES.SETTINGS) {
-                this._applySettings(data.settings || data);
-            } else if (fileName === CLOUD_FILES.KEYBINDS) {
-                this._applyKeybinds(data);
-            } else if (fileName === CLOUD_FILES.ODYSSEY) {
-                return this._applyOdyssey(data);
-            } else if (fileName === CLOUD_FILES.UNLOCKS) {
-                return this.themeCollection?.applyCloudData(data);
-            }
+            if (fileName === CLOUD_FILES.ODYSSEY) return this._applyOdyssey(data);
+            if (fileName === CLOUD_FILES.UNLOCKS) return this.themeCollection?.applyCloudData(data);
         } finally {
             this.suppressLocalEvents = false;
         }
         return undefined;
     }
 
+    _commitPreferences(merged) {
+        if (this.settingsManager.applyCloudPreferences) return this.settingsManager.applyCloudPreferences(merged);
+        // Older settings adapters notify before the silent save.
+        this.suppressLocalEvents = true;
+        try {
+            this.settingsManager.update(merged, true);
+            this.settingsManager.save({ emitEvent: false });
+            return true;
+        } finally {
+            this.suppressLocalEvents = false;
+        }
+    }
+
     _applySettings(cloudSettings) {
-        if (!this.settingsManager || !cloudSettings) return;
+        if (!this.settingsManager || !cloudSettings) return false;
         const current = this.settingsManager.get();
         const merged = {
             ...current,
@@ -968,12 +1192,11 @@ export class SteamCloudSyncManager {
         if (this.themeCollection) {
             merged.musicTrack = resolveOwnedMusicPreference(merged.musicTrack, this.themeCollection);
         }
-        this.settingsManager.update(merged, true);
-        this.settingsManager.save({ emitEvent: false });
+        return this._commitPreferences(merged);
     }
 
     _applyKeybinds(cloudKeybinds) {
-        if (!this.settingsManager || !cloudKeybinds) return;
+        if (!this.settingsManager || !cloudKeybinds) return false;
         const current = this.settingsManager.get();
         const keybinds = cloudKeybinds.keyBindings ? cloudKeybinds : (cloudKeybinds.keybinds || cloudKeybinds);
         const merged = {
@@ -1000,20 +1223,40 @@ export class SteamCloudSyncManager {
         for (const key of ['gamepadBindings', 'player2GamepadBindings', 'player3GamepadBindings', 'player4GamepadBindings']) {
             if (isRecord(keybinds[key])) merged[key] = { ...current[key], ...keybinds[key] };
         }
-        this.settingsManager.update(merged, true);
-        this.settingsManager.save({ emitEvent: false });
+        return this._commitPreferences(merged);
+    }
+
+    /** Explicit desktop import. A guest reset has no authority over the account. */
+    async importGuestProgress({ odyssey, solved }) {
+        if (odyssey != null) {
+            const guest = safeParse(odyssey);
+            if (!isRecord(guest) || !supportedOdysseyMetadata(guest)) return false;
+            if (!this._saveOdysseyUnion(guest, { guestImport: true })) return false;
+            this.queueUpload(CLOUD_FILES.ODYSSEY);
+        }
+        if (solved != null) {
+            const data = { version: 1, solved: safeParse(solved) };
+            if (!await this._applyCloudData(CLOUD_FILES.STILLFALL, data)) return false;
+            this.queueUpload(CLOUD_FILES.STILLFALL);
+        }
+        return true;
     }
 
     _applyOdyssey(data) {
-        if (!isRecord(data)) return false;
+        if (!isRecord(data) || !supportedOdysseyMetadata(data)) return false;
+        // Cloud data bypasses the usual load path. Resolve its campaign IDs
+        // before it can be written or used for the live board.
+        migrateOdysseyProgressData(data);
+        if (Number(data.version) !== ODYSSEY_SAVE_VERSION) return false;
+        return this._saveOdysseyUnion(data);
+    }
+
+    _saveOdysseyUnion(data, { guestImport = false } = {}) {
         try {
-            // Migrate BEFORE writing: this path bypasses OdysseyStateManager.load()
-            // entirely, so an un-migrated cloud doc written raw would sit on disk
-            // with stale level numbering until the next load happened to run.
-            migrateOdysseyProgressData(data);
-            if (Number(data.version) !== ODYSSEY_SAVE_VERSION) return false;
-            const rawLocal = localStorage.getItem(ODYSSEY_STORAGE_KEY);
-            const local = rawLocal ? safeParse(rawLocal) : { version: ODYSSEY_SAVE_VERSION };
+            const current = this._exportOdyssey();
+            if (current === undefined) return false;
+            const local = current ?? { version: ODYSSEY_SAVE_VERSION };
+            if (guestImport) data.journeyStartedAt = local?.journeyStartedAt ?? null;
             // Validate both sides, including a future local save, before any
             // replacement. Unequal timestamps must preserve completion history.
             const merged = this._mergeOdyssey(local, data);
@@ -1021,7 +1264,7 @@ export class SteamCloudSyncManager {
             localStorage.setItem(ODYSSEY_STORAGE_KEY, JSON.stringify(merged));
             // Refresh progress fields only. load() leaves the active attempt,
             // session clock and current-level attempt counter untouched.
-            this.getOdysseyState()?.load();
+            this.getOdysseyState()?.load({ mergedLiveProgress: true });
             this.themeCollection?.reconcileFromOdyssey(merged, { silent: true });
             // The cloud-apply event suppression must not swallow newly recovered
             // ownership when an older device only uploaded Odyssey progress.
@@ -1095,10 +1338,11 @@ export class SteamCloudSyncManager {
         return cloudData;
     }
 
-    _mergeOdysseyCompletions(localCompleted = {}, cloudCompleted = {}) {
-        const mergedCompleted = Object.fromEntries(completionEntries(localCompleted));
+    _mergeOdysseyCompletions(localCompleted = {}, cloudCompleted = {}, { retired = false } = {}) {
+        const entries = retired ? retiredEntries : (records) => [...canonicalOdysseyCompletions(records)];
+        const mergedCompleted = Object.fromEntries(entries(localCompleted));
 
-        completionEntries(cloudCompleted).forEach(([levelId, cloudEntry]) => {
+        entries(cloudCompleted).forEach(([levelId, cloudEntry]) => {
             const localEntry = mergedCompleted[levelId] || {};
             const mergedEntry = {
                 ...localEntry,
@@ -1152,12 +1396,10 @@ export class SteamCloudSyncManager {
     }
 
     _mergeOdyssey(localData, cloudData) {
-        if (!isRecord(localData) || !isRecord(cloudData)) return null;
-        // Version-gate BOTH sides before any id-keyed merge. Without this, a v1
-        // cloud doc merged by raw id aliases old ch7 arrivals onto the new ch6
-        // levels (false unlocks, kept stars), and the spread below would inherit
-        // `version` from the CLOUD side — stamping version:1 onto an already-
-        // migrated local save so the +4 shift ran a second time on the next load.
+        if (!isRecord(localData) || !isRecord(cloudData)
+            || !supportedOdysseyMetadata(localData) || !supportedOdysseyMetadata(cloudData)) return null;
+        // Migrate both sides before comparing orb IDs. Otherwise the v1 chapter
+        // shift can be applied twice or older clears can unlock a different orb.
         migrateOdysseyProgressData(localData);
         migrateOdysseyProgressData(cloudData);
         if (Number(localData?.version) !== ODYSSEY_SAVE_VERSION
@@ -1173,7 +1415,7 @@ export class SteamCloudSyncManager {
                 ...later,
                 unlockedLevels: Array.isArray(later.unlockedLevels) ? later.unlockedLevels : [],
                 completedLevels: this._mergeOdysseyCompletions(later.completedLevels),
-                retiredCompletions: this._mergeOdysseyCompletions(later.retiredCompletions),
+                retiredCompletions: this._mergeOdysseyCompletions(later.retiredCompletions, {}, { retired: true }),
                 statistics: odysseyCounters(later.statistics),
                 lastSaveDate: new Date().toISOString(),
             };
@@ -1194,7 +1436,7 @@ export class SteamCloudSyncManager {
 
         merged.completedLevels = this._mergeOdysseyCompletions(localData.completedLevels, cloudData.completedLevels);
         merged.retiredCompletions = this._mergeOdysseyCompletions(
-            localData.retiredCompletions, cloudData.retiredCompletions,
+            localData.retiredCompletions, cloudData.retiredCompletions, { retired: true },
         );
         merged.currentChapter = Math.max(localData.currentChapter || 1, cloudData.currentChapter || 1);
         merged.currentLevel = Math.max(localData.currentLevel || 1, cloudData.currentLevel || 1);
@@ -1260,27 +1502,46 @@ export class SteamCloudSyncManager {
         return Object.values(completedLevels || {}).reduce((sum, entry) => sum + (entry?.stars || 0), 0);
     }
 
-    _solved() {
-        return safeParse(localStorage.getItem('serenity.stillfall.solved') || localStorage.getItem('serenity.faultLines.solved')) || [];
-    }
-
-    async _buildLocalPayload(fileName, { includeUpdatedAt = true, updatedAt: queuedAt } = {}) {
+    async _buildLocalPayload(fileName, {
+        includeUpdatedAt = true, updatedAt: queuedAt, forUpload = false,
+    } = {}) {
         let payload = null;
+        if (WHOLE_DOCUMENTS.has(fileName) && this.settingsManager?.storageReadBlocked) return null;
 
         if (fileName === CLOUD_FILES.SETTINGS) {
-            payload = this._exportSettings({ includeUpdatedAt });
+            payload = this._exportSettings({ includeUpdatedAt, forUpload });
         } else if (fileName === CLOUD_FILES.KEYBINDS) {
-            payload = this._exportKeybinds({ includeUpdatedAt });
+            payload = this._exportKeybinds({ includeUpdatedAt, forUpload });
         } else if (fileName === CLOUD_FILES.ODYSSEY) {
             payload = this._exportOdyssey();
+            if (payload === undefined) {
+                if (forUpload) throw new Error('Local Odyssey read failed');
+                return undefined;
+            }
             if (payload) payload.recordSchema = 1;
         } else if (fileName === CLOUD_FILES.HIGHSCORES) {
             payload = await this._exportHighScores({ includeUpdatedAt });
         } else if (fileName === CLOUD_FILES.STATS) {
             payload = await this._exportStats({ includeUpdatedAt });
+            // Do not create a recovery slot that this build cannot reopen.
+            if (this._newerCloudData(fileName, payload)) {
+                if (forUpload) throw new Error('Unsupported local statistics');
+                return null;
+            }
         } else if (fileName === CLOUD_FILES.STILLFALL) {
-            const solved = this._solved();
+            const saved = readStillfallSolves();
+            if (!saved) {
+                if (forUpload) throw new Error('Local solves unavailable');
+                return null;
+            }
+            // Stable ordering prevents two devices with different solve orders
+            // from taking turns rewriting the same set on every refresh.
+            const solved = [...new Set([...saved, ...stillfallProgress.solvedIds()])].sort();
             if (solved.length) payload = { version: 1, solved };
+            if (payload && !validStillfallSave(payload)) {
+                if (forUpload) throw new Error('Unsupported local solves');
+                return null;
+            }
         } else if (fileName === CLOUD_FILES.UNLOCKS) {
             payload = this.themeCollection?.exportData() || null;
         } else {
@@ -1288,6 +1549,13 @@ export class SteamCloudSyncManager {
         }
 
         if (!payload) return null;
+        if (forUpload && WHOLE_DOCUMENTS.has(fileName)) {
+            const previous = safeParse(this.preferenceCopies.get(fileName));
+            const batch = this.settingsManager.savedPreferenceEdits?.(preferenceFields(fileName));
+            const history = withPreferenceReceipt(previous?.preferenceReceipts, this.legacyPreferences.get(fileName));
+            const receipts = withPreferenceReceipt(history, batch);
+            if (receipts) payload.preferenceReceipts = receipts;
+        }
         if (fileName !== CLOUD_FILES.UNLOCKS && includeUpdatedAt
             && Number.isFinite(queuedAt) && payload.updatedAt !== undefined) {
             payload.updatedAt = queuedAt;
@@ -1308,10 +1576,35 @@ export class SteamCloudSyncManager {
         };
     }
 
-    _exportSettings({ includeUpdatedAt = true } = {}) {
+    // The other device can send a world and song before our next unlocks
+    // read. Keep the original choices through unrelated uploads. Never use
+    // this copy for playback without going through the ownership checks.
+    _remoteCollectionChoices() {
+        const choices = {};
+        if (!this.themeCollection) return choices;
+        const doc = safeParse(this.preferenceCopies.get(CLOUD_FILES.SETTINGS));
+        const remote = doc?.settings || doc;
+        const edits = this.localEdits.get(CLOUD_FILES.SETTINGS);
+        for (const key of ['backgroundTheme', 'musicTrack']) {
+            if (!edits?.has(key) && typeof remote?.[key] === 'string') choices[key] = remote[key];
+        }
+        return choices;
+    }
+
+    _restoreCollectionChoices(fileName) {
+        if (fileName !== CLOUD_FILES.SETTINGS || this.backgroundSyncStopped || !this.themeCollection) return;
+        const choices = this._remoteCollectionChoices();
+        const current = this.settingsManager?.get();
+        if (current && Object.keys(choices).some((key) => choices[key] !== current[key])) {
+            this._applySettings(choices);
+        }
+    }
+
+    _exportSettings({ includeUpdatedAt = true, forUpload = false } = {}) {
         if (!this.settingsManager) return null;
-        const settings = this.settingsManager.get();
+        const settings = (forUpload && this.settingsManager.getSavedSettings?.()) || this.settingsManager.get();
         const filtered = pickKeys(settings, CLOUD_SETTINGS_KEYS);
+        if (forUpload) Object.assign(filtered, this._remoteCollectionChoices());
         const payload = {
             version: 1,
             settings: filtered,
@@ -1322,9 +1615,9 @@ export class SteamCloudSyncManager {
         return payload;
     }
 
-    _exportKeybinds({ includeUpdatedAt = true } = {}) {
+    _exportKeybinds({ includeUpdatedAt = true, forUpload = false } = {}) {
         if (!this.settingsManager) return null;
-        const settings = this.settingsManager.get();
+        const settings = (forUpload && this.settingsManager.getSavedSettings?.()) || this.settingsManager.get();
         const filtered = pickKeys(settings, CLOUD_KEYBIND_KEYS);
         const payload = {
             version: 1,
@@ -1336,15 +1629,18 @@ export class SteamCloudSyncManager {
         return payload;
     }
 
+    /** null means an absent campaign. An unavailable copy must keep its upload pending. */
     _exportOdyssey() {
         try {
             const raw = localStorage.getItem(ODYSSEY_STORAGE_KEY);
-            if (!raw) return null;
-            const parsed = safeParse(raw);
-            if (!parsed) return null;
-            return parsed;
-        } catch (err) {
-            return null;
+            const disk = raw == null ? null : safeParse(raw);
+            if (raw != null && (!isRecord(disk) || !supportedOdysseyMetadata(disk))) return undefined;
+            const state = this.getOdysseyState();
+            if (!state?.hasUnsavedProgress) return disk;
+            const live = state.getSaveData();
+            return disk ? (this._mergeOdyssey(disk, live) ?? undefined) : live;
+        } catch {
+            return undefined;
         }
     }
 
@@ -1412,6 +1708,13 @@ export class SteamCloudSyncManager {
         }
     }
 
+    // Either an explicit write response or an exact readback of that
+    // upload confirms its own hash and timestamp for both indexes.
+    _indexUpload(fileName, payload) {
+        this._updateManifestEntry(fileName, payload);
+        this.manifestUploads.set(fileName, this.manifest.files[fileName]);
+    }
+
     _updateManifestEntry(fileName, payload) {
         if (!this.manifest.files) {
             this.manifest.files = {};
@@ -1429,45 +1732,174 @@ export class SteamCloudSyncManager {
         this._saveManifest();
     }
 
-    async _uploadManifest() {
-        // Before this session has read the cloud's manifest, this device's would replace
-        // the entries other devices wrote. Entries this device has not adopted yet stay.
+    _uploadManifest() {
+        // A refresh and an explicit flush may finish together. Never let a
+        // slower index write acknowledge or replace the next batch.
+        this.manifestWrite = this.manifestWrite.then(() => this._publishManifest());
+        return this.manifestWrite;
+    }
+
+    // A confirmed file can be replaced while its index write is pending.
+    // Recheck only retries and entries that changed since the last read.
+    async _currentIndexEntries(sent, latest, original) {
+        let recheck = false;
+        const checked = await Promise.all([...sent].map(async ([file, entry]) => {
+            const indexed = latest.files[file]?.hash;
+            if (indexed === entry.hash) return null;
+            if (!this.manifestRetries.has(entry) && indexed === this.cloudManifestSeen.files[file]?.hash) {
+                return [file, entry];
+            }
+            recheck = true;
+            const response = await steamService.cloudRead(file);
+            if (!response?.supported || response.success === false
+                || (response.data == null && !response.missing && !response.success)) {
+                throw new Error('Cannot verify pending index entry');
+            }
+            if (response.data == null || await this._computeHash(response.data) !== entry.hash) return null;
+            return [file, entry];
+        }));
+        if (recheck) {
+            const current = await steamService.cloudRead(CLOUD_FILES.MANIFEST);
+            if (!current?.supported || current.success === false || current.data !== original) {
+                throw new Error('Index changed while verifying files');
+            }
+        }
+        return checked.filter(Boolean);
+    }
+
+    async _publishManifest() {
+        if (cloudDisabled()) return;
         if (!this.cloudManifestSeen || (this._usesGenerations() && !this.recoveryReadDone)) return;
-        const files = { ...(this.cloudManifestSeen.files || {}), ...(this.manifest.files || {}) };
-        await steamService.cloudWrite(
-            CLOUD_FILES.MANIFEST,
-            JSON.stringify({ ...this.manifest, files }),
-            NO_OFFLINE_QUEUE,
-        );
+        if (!this.manifestUploads.size && this.rebuiltManifestSource === undefined) return;
+        const sent = new Map(this.manifestUploads);
+        try {
+            // A device can stay open for hours after its last sync. Publish
+            // only confirmed writes over the latest index. Local defaults,
+            // failed downloads and cached entries do not own remote files.
+            const remote = await steamService.cloudRead(CLOUD_FILES.MANIFEST);
+            if (!remote?.supported || remote.success === false) throw new Error('Index unavailable');
+            const latest = remote.data == null || remote.data === this.rebuiltManifestSource
+                ? this.cloudManifestSeen : this._validated(CLOUD_FILES.MANIFEST, remote.data);
+            const entries = await this._currentIndexEntries(sent, latest, remote.data);
+            if (entries.length || this.rebuiltManifestSource !== undefined) {
+                const manifest = {
+                    ...latest,
+                    ...this.manifest,
+                    updatedAt: Math.max(latest.updatedAt || 0, this.manifest.updatedAt || 0),
+                    files: { ...latest.files, ...Object.fromEntries(entries) },
+                };
+                const result = await steamService.cloudWrite(
+                    CLOUD_FILES.MANIFEST,
+                    JSON.stringify(manifest),
+                    NO_OFFLINE_QUEUE,
+                );
+                if (!result?.supported || result.success === false || result.queued) throw new Error('Index not saved');
+                this.cloudManifestSeen = manifest;
+            } else this.cloudManifestSeen = latest;
+            this.rebuiltManifestSource = undefined;
+            sent.forEach((entry, file) => {
+                if (this.manifestUploads.get(file) === entry) this.manifestUploads.delete(file);
+            });
+            if (this.cloudIssue?.startsWith('Steam Cloud index pending')) this.cloudIssue = null;
+        } catch (error) {
+            sent.forEach((entry) => this.manifestRetries.add(entry));
+            this.cloudIssue = `Steam Cloud index pending. ${error.message}`;
+        }
+    }
+
+    // Older builds stored pending keys in the upload list alone. Give each
+    // such batch a durable identity before sending it for the first time.
+    // A restart after a lost response must distinguish it from a new edit.
+    _upgradePreferenceList(stored) {
+        if (!this.settingsManager?.newPreferenceId) return;
+        const batches = new Map();
+        let changed = false;
+        for (const file of WHOLE_DOCUMENTS) {
+            const entry = stored.files[file];
+            const keys = entry?.edits?.filter((key) => preferenceFields(file).includes(key));
+            if (!keys?.length) continue;
+            if (!entry.preferenceId) {
+                entry.preferenceId = this.settingsManager.newPreferenceId();
+                changed = true;
+            }
+            const writer = entry.preferenceId;
+            const edits = Object.fromEntries(keys.map((key) => [key, writer]));
+            batches.set(file, { writer, edits });
+        }
+        if (changed) localStorage.setItem(STEAM_STORAGE_KEYS.CLOUD_PENDING, JSON.stringify(stored));
+        this.legacyPreferences = batches;
     }
 
     _loadPending() {
+        if (this.pendingLoaded) return true;
+        const warning = 'Steam Cloud settings pending. Saved changes could not be loaded.';
         try {
-            const stored = safeParse(localStorage.getItem(STEAM_STORAGE_KEYS.CLOUD_PENDING));
-            if (!isRecord(stored?.files)) return;
+            const raw = localStorage.getItem(STEAM_STORAGE_KEYS.CLOUD_PENDING);
+            const stored = raw == null ? { files: {} } : safeParse(raw);
+            if (!isRecord(stored?.files)
+                || (stored.version !== undefined && stored.version !== 1)
+                || (stored.schemaVersion !== undefined && stored.schemaVersion !== 1)
+                || !Object.values(stored.files).every(validPendingEntry)) {
+                throw new Error('Unsupported pending upload list');
+            }
+            const bindings = stored.files[CLOUD_FILES.KEYBINDS];
+            if (bindings?.edits?.some((key) => key.endsWith('Bindings'))) {
+                if (localStorage.getItem(LEGACY_BINDINGS_RECEIPT) === JSON.stringify(bindings)) {
+                    bindings.edits = bindings.edits.filter((key) => !key.endsWith('Bindings'));
+                }
+            }
+            this._upgradePreferenceList(stored);
+            if (bindings) this.legacyBindingEntry = JSON.stringify(bindings);
             const known = new Set(Object.values(CLOUD_FILES));
             Object.entries(stored.files).forEach(([fileName, entry]) => {
-                if (!known.has(fileName) || fileName === CLOUD_FILES.MANIFEST || !isRecord(entry)) return;
-                this.pendingUploads.set(fileName, {
-                    queuedAt: Number.isFinite(entry.queuedAt) ? entry.queuedAt : this.now(),
-                });
-                if (Array.isArray(entry.edits) && entry.edits.length > 0) {
-                    this.localEdits.set(fileName, new Set(entry.edits.filter((key) => typeof key === 'string')));
+                if (!known.has(fileName) || fileName === CLOUD_FILES.MANIFEST) return;
+                // Edits can arrive while a failed disk read waits for a retry.
+                // Preserve their timestamps and revisions when the disk recovers.
+                if (!this.pendingUploads.has(fileName) && !this.uploadingEntries.has(fileName)) {
+                    this.pendingUploads.set(fileName, {
+                        queuedAt: Number.isFinite(entry.queuedAt) ? entry.queuedAt : this.now(),
+                    });
+                }
+                if (entry.edits?.length) {
+                    const edits = this.localEdits.get(fileName) || new Set();
+                    entry.edits.forEach((key) => {
+                        edits.add(key);
+                        if (fileName === CLOUD_FILES.KEYBINDS && key.endsWith('Bindings')) {
+                            this.legacyBindingLayouts.add(key);
+                        }
+                    });
+                    this.localEdits.set(fileName, edits);
                 }
             });
-        } catch (err) {
-            // Unreadable storage: start with nothing pending.
+            this.pendingLoaded = true;
+            if (this.cloudIssue === warning) this.cloudIssue = null;
+            return true;
+        } catch {
+            this.cloudIssue = warning;
+            return false;
         }
     }
 
     /** Uploads not yet acknowledged survive a restart; the next session's sync sends them. */
     _savePending() {
+        if (!this._loadPending()) return;
+        // A Cloud read can confirm the last upload after its response was lost.
+        if (!this.pendingUploads.size && !this.uploadingEntries.size
+            && this.cloudIssue?.startsWith('Steam Cloud save pending')) this.cloudIssue = null;
+        // The profile saves these keys atomically with their values. A second
+        // copy in the upload list could replay them after a failed ledger write.
+        const profile = new Set(this.settingsManager?.takeStartupEdits?.() || []);
         const files = {};
         new Map([...this.uploadingEntries, ...this.pendingUploads]).forEach((entry, fileName) => {
-            files[fileName] = { queuedAt: entry.queuedAt, edits: [...(this.localEdits.get(fileName) || [])] };
+            const edits = [...(this.localEdits.get(fileName) || [])]
+                .filter((key) => !profile.has(key) || this.legacyBindingLayouts.has(key));
+            files[fileName] = { queuedAt: entry.queuedAt, edits };
+            const legacy = this.legacyPreferences.get(fileName);
+            if (legacy && edits.length) files[fileName].preferenceId = legacy.writer;
         });
         try {
             localStorage.setItem(STEAM_STORAGE_KEYS.CLOUD_PENDING, JSON.stringify({ version: 1, files }));
+            if (this.legacyBindingLayouts.size) this.legacyBindingEntry = JSON.stringify(files[CLOUD_FILES.KEYBINDS]);
         } catch (err) {
             // Storage full or blocked: the uploads still wait in memory.
         }
@@ -1477,7 +1909,9 @@ export class SteamCloudSyncManager {
         const files = Object.values(CLOUD_FILES).filter((file) => file !== CLOUD_FILES.MANIFEST);
         for (const file of files) {
             if (this.backgroundSyncStopped) return;
-            await this.queueUpload(file, { flush: true });
+            await (WHOLE_DOCUMENTS.has(file)
+                ? this._adoptCloudUnderLocalEdits(file, null)
+                : this.queueUpload(file, { flush: true }));
         }
     }
 

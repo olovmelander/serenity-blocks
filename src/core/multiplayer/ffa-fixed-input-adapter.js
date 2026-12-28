@@ -113,7 +113,9 @@ export function createFfaFixedInputAdapter(game, {
             const previousStamp = game._activeFixedInputStamp;
             game._activeFixedInputStamp = peerInputSimTick === null ? null : {
                 simTick: peerInputSimTick,
-                ordinal: context.tick,
+                // The wire ordinal must advance with the projected tick.
+                // A restored board can resume one local tick behind it.
+                ordinal: peerInputSimTick,
             };
             try {
                 if (!ownershipContinues()) return;

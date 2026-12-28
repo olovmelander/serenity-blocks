@@ -157,8 +157,7 @@ describe('FFA download-then-stream join fence', () => {
         }, { from: 'HOST' })).toBe(true);
     });
 
-    it('keeps the host block through the timeout boundary, then expires it with telemetry', () => {
-        const startedAt = 1_000;
+    it.each([0, 1000])('expires the host block after the full timeout from %i ms', (startedAt) => {
         const state = makeHost({
             downloadJoinPeers: new Map([['PEER', {
                 resyncId: 'r1',
@@ -166,7 +165,7 @@ describe('FFA download-then-stream join fence', () => {
                 startedAt,
             }]]),
         });
-        const now = vi.spyOn(Date, 'now');
+        const now = vi.spyOn(performance, 'now');
 
         now.mockReturnValue(startedAt + DOWNLOAD_JOIN_TIMEOUT_MS);
         expect(state._getDownloadJoinBlockedPeers()).toEqual(new Set(['PEER']));
@@ -194,7 +193,7 @@ describe('FFA download-then-stream join fence', () => {
             },
             _recordNetEvent: vi.fn(),
         });
-        const now = vi.spyOn(Date, 'now');
+        const now = vi.spyOn(performance, 'now');
 
         now.mockReturnValue(startedAt + DOWNLOAD_JOIN_TIMEOUT_MS);
         expect(state._shouldDropLiveSnapshotDuringDownload(

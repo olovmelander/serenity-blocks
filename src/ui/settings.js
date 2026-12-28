@@ -6,11 +6,14 @@
  * (src/ui/pause-plate.js). Record: docs/MENU_UI_OVERHAUL_2026-10.md.
  */
 
-import { DEFAULT_SETTINGS, GAME_MODES } from '../core/constants.js';
+import { DEFAULT_SETTINGS, GAME_MODES, resolveSoundSet } from '../core/constants.js';
+import { isPreferenceId, sharedPreference } from '../core/cloud-preferences.js';
 import { CONTROLLER_LAYOUT_VERSION, migrateSerenityPadLayout } from '../core/controller-layout.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
+import { readGamepads } from './gamepad-access.js';
 import { normalizeCursorSettings } from './components/custom-cursor.js';
 import { resolveThemeId } from '../themes/theme-registry.js';
+import { randomThemeSeconds } from '../themes/random-theme-rotation.js';
 import { resolveMusicTrackKey } from '../core/progression/theme-music-catalog.js';
 import { resolveBreathWorldId } from './effects/breathing/breath-catalogue.js';
 import { developerSurfacesEnabled } from './developer-surfaces.js';
@@ -214,73 +217,127 @@ const SERENITY_GAMEPAD_BINDING_ACTIONS = [
     'navigateRight',
 ];
 
-/**
- * One key per action and one action per key. Letters are held in lower case (Caps Lock
- * at capture time stored `Z`). A key that two actions claim — merged cloud and local
- * bindings can do that — stays with the first, and the other action goes back to its
- * default while that is free: the first match took every press, so it never played.
- */
-function sanitizeBindings(bindings, fallbackBindings, actions = KEYBOARD_BINDING_ACTIONS) {
-    const source = (bindings && typeof bindings === 'object') ? bindings : {};
-    const sanitized = {};
-    const used = new Set();
-
-    actions.forEach((action) => {
-        const value = normalizeBindingKey(source[action]);
-        sanitized[action] = isBindableKey(value) ? value : normalizeBindingKey(fallbackBindings[action]);
-    });
-    actions.forEach((action) => {
-        const fallback = normalizeBindingKey(fallbackBindings[action]);
-        if (used.has(sanitized[action]) && !Object.values(sanitized).includes(fallback)) {
-            sanitized[action] = fallback;
-        }
-        used.add(sanitized[action]);
-    });
-
-    return sanitized;
+// The checkboxes use truthiness while effects require a boolean.
+// An unreadable incoming value must not switch off active protection.
+function normalizeVisualSwitches(settings, previous) {
+    let changed = false;
+    for (const key of ['reduceFlashing', 'reducedMotion']) {
+        const value = settings[key];
+        if (typeof value === 'boolean') continue;
+        if (value === 1 || value === 'true' || value === '1') settings[key] = true;
+        else if (value === 0 || value === 'false' || value === '0') settings[key] = false;
+        else settings[key] = previous[key] === true;
+        changed = true;
+    }
+    return changed;
 }
 
-const sanitizePlayer1KeyBindings = (bindings) => sanitizeBindings(bindings, DEFAULT_CONFIG.keyBindings);
-const sanitizePlayer2KeyBindings = (bindings) => sanitizeBindings(bindings, DEFAULT_CONFIG.player2KeyBindings);
-const sanitizeSerenityKeyBindings = (bindings) => sanitizeBindings(
+// Keep instant repeat (zero) and legacy millisecond values between slider steps.
+const INPUT_TIMING_LIMITS = { dasDelay: 300, dasInterval: 100, softDropInterval: 100 };
+
+function normalizeInputTimings(settings) {
+    let changed = false;
+    for (const [key, maximum] of Object.entries(INPUT_TIMING_LIMITS)) {
+        const value = settings[key];
+        if (value !== 0 && !(Number.isFinite(value) && value >= 1 && value <= maximum)) {
+            settings[key] = DEFAULT_CONFIG[key];
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+/**
+ * Keep the first claim on each input, including a key claimed again by a
+ * later default. Reserve the other actions' free defaults before assigning
+ * displaced controls. All layouts have a distinct default for every action.
+ */
+function repairBindingConflicts(bindings, defaults, actions, preferred) {
+    const used = new Set();
+    const displaced = [];
+    // During Cloud merge, locally edited actions have first claim. Leave
+    // the usual default order untouched for every other settings path.
+    const order = preferred?.length
+        ? [...preferred, ...actions.filter((action) => !preferred.includes(action))]
+        : actions;
+    for (const action of order) {
+        const input = bindings[action];
+        if (used.has(input)) displaced.push(action);
+        else used.add(input);
+    }
+    if (!displaced.length) return bindings;
+    const remaining = [];
+    for (const action of displaced) {
+        const fallback = defaults[action];
+        if (used.has(fallback)) remaining.push(action);
+        else {
+            bindings[action] = fallback;
+            used.add(fallback);
+        }
+    }
+    for (const action of remaining) {
+        const available = actions.find((key) => !used.has(defaults[key]));
+        bindings[action] = defaults[available];
+        used.add(bindings[action]);
+    }
+    return bindings;
+}
+
+function sanitizeBindings(bindings, fallbackBindings, actions, preferred) {
+    const sanitized = {};
+    for (const action of actions) {
+        const value = normalizeBindingKey(bindings?.[action]);
+        sanitized[action] = isBindableKey(value) ? value : fallbackBindings[action];
+    }
+    return repairBindingConflicts(sanitized, fallbackBindings, actions, preferred);
+}
+
+const sanitizePlayer1KeyBindings = (bindings, preferred) => sanitizeBindings(
+    bindings,
+    DEFAULT_CONFIG.keyBindings,
+    KEYBOARD_BINDING_ACTIONS,
+    preferred,
+);
+const sanitizePlayer2KeyBindings = (bindings, preferred) => sanitizeBindings(
+    bindings,
+    DEFAULT_CONFIG.player2KeyBindings,
+    KEYBOARD_BINDING_ACTIONS,
+    preferred,
+);
+const sanitizeSerenityKeyBindings = (bindings, preferred) => sanitizeBindings(
     bindings,
     DEFAULT_CONFIG.serenityKeyBindings,
     SERENITY_KEYBOARD_BINDING_ACTIONS,
+    preferred,
 );
 
 /** Standard-mapping buttons run 0-16; a few pads report a few more. */
 const MAX_PAD_BUTTON = 31;
 
-/**
- * One button per action, as for keys (sanitizeBindings): a negative, fractional or
- * out-of-range index made its action dead, and a button two actions shared played both.
- */
-function sanitizeButtonBindings(bindings, fallbackBindings, actions) {
-    const source = (bindings && typeof bindings === 'object') ? bindings : {};
-    const sanitized = {};
-    const used = new Set();
+/** View, Menu and Home open and leave menus. */
+const MENU_PAD_BUTTONS = new Set([8, 9, 16]);
 
-    actions.forEach((action) => {
-        const value = source[action];
-        sanitized[action] = Number.isInteger(value) && value >= 0 && value <= MAX_PAD_BUTTON
-            ? value
-            : fallbackBindings[action];
-    });
-    actions.forEach((action) => {
-        const fallback = fallbackBindings[action];
-        if (used.has(sanitized[action]) && !Object.values(sanitized).includes(fallback)) {
-            sanitized[action] = fallback;
-        }
-        used.add(sanitized[action]);
-    });
-
-    return sanitized;
+function acceptsGameplayButton(action, index) {
+    return (action === 'pause') === MENU_PAD_BUTTONS.has(index);
 }
 
-const sanitizeSerenityGamepadBindings = (bindings) => sanitizeButtonBindings(
+function sanitizeButtonBindings(bindings, fallbackBindings, actions, preferred) {
+    const sanitized = {};
+    for (const action of actions) {
+        const value = bindings?.[action];
+        const allowed = actions === SERENITY_GAMEPAD_BINDING_ACTIONS || acceptsGameplayButton(action, value);
+        sanitized[action] = allowed && Number.isInteger(value) && value >= 0 && value <= MAX_PAD_BUTTON
+            ? value
+            : fallbackBindings[action];
+    }
+    return repairBindingConflicts(sanitized, fallbackBindings, actions, preferred);
+}
+
+const sanitizeSerenityGamepadBindings = (bindings, preferred) => sanitizeButtonBindings(
     bindings,
     DEFAULT_CONFIG.serenityGamepadBindings,
     SERENITY_GAMEPAD_BINDING_ACTIONS,
+    preferred,
 );
 
 const GAMEPAD_BINDING_KEYS = [
@@ -313,9 +370,50 @@ const BINDING_SANITIZERS = {
     serenityGamepadBindings: sanitizeSerenityGamepadBindings,
     ...Object.fromEntries(GAMEPAD_BINDING_KEYS.map((key, index) => [
         key,
-        (bindings) => sanitizeButtonBindings(bindings, DEFAULT_GAMEPAD_BINDINGS[index], GAMEPAD_GAMEPLAY_ACTIONS),
+        (bindings, preferred) => sanitizeButtonBindings(
+            bindings,
+            DEFAULT_GAMEPAD_BINDINGS[index],
+            GAMEPAD_GAMEPLAY_ACTIONS,
+            preferred,
+        ),
     ])),
 };
+
+const COLLECTION_CHOICES = ['backgroundTheme', 'musicTrack'];
+
+function validPendingPreference([key, value]) {
+    if (!sharedPreference(key)) return false;
+    if (value === true) return true;
+    if (COLLECTION_CHOICES.includes(key)) return typeof value === 'string';
+    return Object.hasOwn(BINDING_SANITIZERS, key) && Array.isArray(value)
+        && value.length > 0 && value.length === new Set(value).size
+        && value.every((action) => typeof action === 'string' && Object.hasOwn(DEFAULT_CONFIG[key], action));
+}
+
+// Only pending fields have revisions. A single layout can contain keys
+// saved in several different batches, including before the last restart.
+function pendingPaths(pending, fields = Object.keys(pending)) {
+    const paths = [];
+    for (const key of fields) {
+        if (!Object.hasOwn(pending, key)) continue;
+        const slots = pending[key];
+        if (Array.isArray(slots)) {
+            for (const action of slots) paths.push(`${key}.${action}`);
+        } else {
+            paths.push(key);
+        }
+    }
+    return paths;
+}
+
+function pendingRevisions(pending, revisions, fields) {
+    const edits = {};
+    for (const path of pendingPaths(pending, fields)) {
+        const id = revisions.get(path);
+        if (isPreferenceId(id)) edits[path] = id;
+    }
+    return edits;
+}
 
 const CURSOR_SETTING_KEYS = [
     'customCursorEnabled', 'customCursorIntensity',
@@ -384,6 +482,7 @@ function nameBinding(element, spoken) {
 }
 
 function renderKeyBinding(element, key) {
+    if (element.classList?.contains?.('listening')) return;
     const { text, spoken } = describeKey(key);
     element.textContent = text;
     nameBinding(element, spoken);
@@ -402,23 +501,178 @@ export class SettingsManager {
         this.settings = applyCursorSettingDefaults({ ...DEFAULT_CONFIG });
         this.STORAGE_KEY = 'serenityBlocksSettings';
         this.didLoadFromStorage = false;
+        this.storageReadBlocked = false;
         this.dirtyKeys = new Set();
         this.saveTimer = null;
         this.lastSavedJSON = null;
-        this.lastSavedSettings = null;
+        this.pendingPreferences = {};
+        this.preferenceWriteId = null;
+        this.preferenceWriter = null;
+        this.preferenceRevisions = new Map();
+        this.recoveryBaseline = null;
         this.normalizedBindings = Object.fromEntries(
             Object.entries(BINDING_SANITIZERS).map(([key, sanitize]) => {
                 this.settings[key] = sanitize(this.settings[key]);
                 return [key, this.settings[key]];
             }),
         );
+        // A first save must write the initial profile, but only actual
+        // changes to the normalized defaults belong to this device.
+        this.lastSavedSettings = snapshotSettings(this.settings);
         this.uiAbortController = null;
     }
 
-    /**
-     * Gets current settings
-     * @returns {Object} Current settings
-     */
+    /** Steam Cloud subscribes after the settings screen can already save. */
+    takeStartupEdits() {
+        return Object.keys(this.pendingPreferences);
+    }
+
+    // A second action can change while the first is being uploaded.
+    // Remember revisions per action, including changes back to an old value.
+    bindingEditSnapshot(key) {
+        const slots = this.pendingPreferences[key];
+        if (!Array.isArray(slots)) return null;
+        return new Map(slots.map((action) => [action, this.preferenceRevisions.get(`${key}.${action}`)]));
+    }
+
+    // Legacy Cloud upload lists and current profile saves need independent
+    // identities, even if a player chooses the very same value again.
+    newPreferenceId() {
+        return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+    }
+
+    savedPreferenceEdits(fields) {
+        const edits = pendingRevisions(this.pendingPreferences, this.preferenceRevisions, fields);
+        if (!this.preferenceWriter || !Object.keys(edits).length) return null;
+        return { writer: this.preferenceWriter, edits };
+    }
+
+    _withPreferenceEdits(dirtyKeys, baseline, revisions, revision) {
+        const pending = { ...this.pendingPreferences };
+        for (const key of dirtyKeys.filter(sharedPreference)) {
+            // The playable value can fall back to Forest while the local
+            // collection is being restored. Retain the unsent choice itself.
+            if (COLLECTION_CHOICES.includes(key) && typeof this.settings[key] === 'string') {
+                pending[key] = this.settings[key];
+                revisions.set(key, revision);
+                continue;
+            }
+            if (pending[key] === true || !Object.hasOwn(BINDING_SANITIZERS, key)) {
+                pending[key] = true;
+                revisions.set(key, revision);
+                continue;
+            }
+            const changed = this.getChanges(baseline[key], this.settings[key]);
+            const slots = new Set(pending[key]);
+            for (const action of Object.keys(changed)) {
+                slots.add(action);
+                revisions.set(`${key}.${action}`, revision);
+            }
+            pending[key] = [...slots];
+        }
+        return pending;
+    }
+
+    mergePendingBindings(key, remote) {
+        const slots = this.pendingPreferences[key];
+        const local = this.settings[key];
+        // Older profiles and ledgers tracked whole layouts only.
+        if (!Array.isArray(slots) || !slots.length) return local;
+        const combined = { ...local, ...remote };
+        slots.forEach((action) => { combined[action] = local[action]; });
+        return BINDING_SANITIZERS[key](combined, slots);
+    }
+
+    // Cloud starts after the menus become usable. Keep unacknowledged
+    // changes in the same write as their values, even on a first launch.
+    _profileJSON(settings, pending, writeId = this.preferenceWriteId, revisions = this.preferenceRevisions) {
+        const writer = this.preferenceWriter || writeId;
+        const profile = { ...settings };
+        if (Object.keys(pending).length) {
+            profile._pendingPreferences = pending;
+            profile._preferenceWriteId = writeId;
+        }
+        if (writer) profile._preferenceRevisions = { writer, edits: pendingRevisions(pending, revisions) };
+        return JSON.stringify(profile);
+    }
+
+    _restoreReceipt(writeId, pending) {
+        if (typeof writeId !== 'string' || !writeId) return;
+        const raw = localStorage.getItem(`${this.STORAGE_KEY}.ack`);
+        if (!raw) return;
+        try {
+            const receipt = JSON.parse(raw);
+            if (receipt?.id !== writeId || !Array.isArray(receipt.done)) return;
+            receipt.done.filter(sharedPreference).forEach((key) => { delete pending[key]; });
+            for (const [key, confirmed] of Object.entries(receipt.actions || {})) {
+                if (!Array.isArray(pending[key]) || !Array.isArray(confirmed)) continue;
+                pending[key] = pending[key].filter((action) => !confirmed.includes(action));
+                if (!pending[key].length) delete pending[key];
+            }
+        } catch (error) {
+            console.warn('Unreadable preference receipt', error);
+        }
+    }
+
+    acknowledgePreferenceEdits(keys, partial = new Map()) {
+        if (!partial.size && !keys.some((key) => Object.hasOwn(this.pendingPreferences, key))) return true;
+        const pending = { ...this.pendingPreferences };
+        keys.forEach((key) => { delete pending[key]; });
+        partial.forEach((previous, key) => {
+            const current = this.bindingEditSnapshot(key);
+            if (!current) return;
+            pending[key] = pending[key].filter((slot) => (
+                !previous.has(slot) || previous.get(slot) !== current.get(slot)
+            ));
+            if (!pending[key].length) delete pending[key];
+        });
+        try {
+            const saved = JSON.parse(this.lastSavedJSON);
+            const sent = saved._pendingPreferences || {};
+            delete saved._pendingPreferences;
+            delete saved._preferenceWriteId;
+            delete saved._preferenceRevisions;
+            const json = this._profileJSON(saved, pending);
+            try {
+                // Another window might have saved, or a slider may still be
+                // debouncing. Only edit metadata on our last durable snapshot.
+                if (localStorage.getItem(this.STORAGE_KEY) !== this.lastSavedJSON) return false;
+                localStorage.setItem(this.STORAGE_KEY, json);
+                this.lastSavedJSON = json;
+            } catch (error) {
+                // The profile can be locked even when other keys are writable.
+                // Keep one small receipt for this exact batch of local choices.
+                if (!this.preferenceWriteId) throw error;
+                const done = Object.keys(sent).filter((key) => !Object.hasOwn(pending, key));
+                const actions = {};
+                for (const [key, slots] of Object.entries(sent)) {
+                    if (Array.isArray(slots) && Array.isArray(pending[key])) {
+                        actions[key] = slots.filter((slot) => !pending[key].includes(slot));
+                    }
+                }
+                const receipt = { id: this.preferenceWriteId, done, actions };
+                localStorage.setItem(`${this.STORAGE_KEY}.ack`, JSON.stringify(receipt));
+            }
+        } catch (error) {
+            console.warn('Failed to acknowledge saved preferences:', error);
+        }
+        // The Cloud write is already confirmed. Keep the live choices in
+        // sync with the uploader even if both local writes failed. A restart
+        // can recover the same acknowledgment from the Cloud document.
+        this.pendingPreferences = pending;
+        return true;
+    }
+
+    /** Last settled choices, excluding any live slider preview. */
+    getSavedSettings() {
+        const saved = snapshotSettings(this.lastSavedSettings);
+        for (const key of COLLECTION_CHOICES) {
+            if (typeof this.pendingPreferences[key] === 'string') saved[key] = this.pendingPreferences[key];
+        }
+        return saved;
+    }
+
+    /** @returns {Object} Current settings */
     get() {
         return this.settings;
     }
@@ -432,6 +686,10 @@ export class SettingsManager {
         const previousSettings = this.settings;
         const nextSettings = { ...previousSettings, ...newSettings };
         const touchedKeys = new Set(Object.keys(newSettings));
+        normalizeInputTimings(nextSettings);
+        normalizeVisualSwitches(nextSettings, previousSettings);
+        nextSettings.randomThemeInterval = randomThemeSeconds(nextSettings.randomThemeInterval);
+        nextSettings.soundSet = resolveSoundSet(nextSettings.soundSet);
 
         Object.entries(BINDING_SANITIZERS).forEach(([key, sanitize]) => {
             if (Object.prototype.hasOwnProperty.call(newSettings, key)
@@ -454,10 +712,40 @@ export class SettingsManager {
             }
         });
         this.settings = nextSettings;
-        if (emit && typeof window !== 'undefined' && Object.keys(changes).length > 0) {
+        if (emit) this._notifyChanges(changes);
+        return changes;
+    }
+
+    _notifyChanges(changes) {
+        if (typeof window !== 'undefined' && Object.keys(changes).length > 0) {
             window.dispatchEvent(new CustomEvent('settingsChanged', { detail: changes }));
         }
-        return changes;
+    }
+
+    persistDesktopPolicy({ renderScale, qualityTier, targetFrameRate }) {
+        // A slider owns its debounce. A failed user save still needs a local
+        // change event when this write retries it alongside the device policy.
+        const emitEvent = this.dirtyKeys.size > 0;
+        this.update({ renderScale, effectQuality: qualityTier, targetFrameRate }, false);
+        if (this.saveTimer === null) this.save({ emitEvent });
+    }
+
+    /** Publish an imported profile only after the silent write succeeds.
+     * A failed import must never become an edit on the next UI save. */
+    applyCloudPreferences(preferences) {
+        if (this.storageReadBlocked || this.dirtyKeys.size) return false;
+        const previous = this.settings;
+        const bindings = { ...this.normalizedBindings };
+        const changes = this.update(preferences, false);
+        this.save({ emitEvent: false });
+        if (this.dirtyKeys.size) {
+            this.settings = previous;
+            this.normalizedBindings = bindings;
+            this.dirtyKeys.clear();
+            return false;
+        }
+        this._notifyChanges(changes);
+        return true;
     }
 
     /**
@@ -476,6 +764,21 @@ export class SettingsManager {
         return changes;
     }
 
+    /** An unavailable profile must never turn fallback defaults into saved choices. */
+    ensureStorageReady() {
+        if (this.storageReadBlocked) this.load();
+        return !this.storageReadBlocked;
+    }
+
+    _editsSinceReadFailure() {
+        const edits = this.getChanges(this.lastSavedSettings, this.settings);
+        // Only the individual actions remapped during the outage belong to us.
+        for (const key of Object.keys(BINDING_SANITIZERS)) {
+            if (edits[key]) edits[key] = this.getChanges(this.lastSavedSettings[key] || {}, edits[key]);
+        }
+        return edits;
+    }
+
     /**
      * Saves settings to localStorage
      */
@@ -485,17 +788,30 @@ export class SettingsManager {
             this.saveTimer = null;
         }
         try {
-            const json = JSON.stringify(this.settings);
+            if (!this.ensureStorageReady()) return false;
+            const baseline = this.recoveryBaseline || this.lastSavedSettings;
+            const dirtyKeys = Object.keys(this.getChanges(baseline, this.settings));
+            const revision = emitEvent && dirtyKeys.some(sharedPreference)
+                ? this.newPreferenceId() : this.preferenceWriteId;
+            const revisions = new Map(this.preferenceRevisions);
+            const pending = emitEvent
+                ? this._withPreferenceEdits(dirtyKeys, baseline, revisions, revision) : this.pendingPreferences;
+            const json = this._profileJSON(this.settings, pending, revision, revisions);
             if (json === this.lastSavedJSON) {
+                this.recoveryBaseline = null;
                 this.dirtyKeys.clear();
                 return false;
             }
-            const dirtyKeys = this.lastSavedSettings
-                ? Object.keys(this.getChanges(this.lastSavedSettings, this.settings))
-                : Object.keys(this.settings);
             localStorage.setItem(this.STORAGE_KEY, json);
+            this.pendingPreferences = pending;
+            // The first saved batch identifies this profile without using an
+            // account, machine identifier or device name.
+            this.preferenceWriter ||= revision;
+            this.preferenceRevisions = revisions;
+            this.preferenceWriteId = revision;
             this.lastSavedJSON = json;
             this.lastSavedSettings = snapshotSettings(this.settings);
+            this.recoveryBaseline = null;
             this.dirtyKeys.clear();
             if (emitEvent) {
                 eventBus.emit(EVENTS.SETTINGS_CHANGED, {
@@ -540,13 +856,27 @@ export class SettingsManager {
      * @returns {Object} Loaded settings
      */
     load() {
+        const previous = this.settings;
+        const beforeRead = this.lastSavedSettings;
+        const pending = this.storageReadBlocked ? this._editsSinceReadFailure() : null;
         this.didLoadFromStorage = false;
         try {
             const saved = localStorage.getItem(this.STORAGE_KEY);
-            if (saved) {
+            if (saved != null) {
                 const loaded = JSON.parse(saved);
-                this.lastSavedJSON = saved;
-                this.lastSavedSettings = { ...loaded };
+                if (!loaded || typeof loaded !== 'object' || Array.isArray(loaded)
+                    || loaded.schemaVersion > 1 || loaded.controllerLayoutVersion > CONTROLLER_LAYOUT_VERSION) {
+                    throw new Error('Invalid or newer settings profile');
+                }
+                const pendingPreferences = Object.fromEntries(
+                    Object.entries(loaded._pendingPreferences || {}).filter(validPendingPreference),
+                );
+                const writeId = loaded._preferenceWriteId;
+                const revisions = loaded._preferenceRevisions;
+                this._restoreReceipt(writeId, pendingPreferences);
+                delete loaded._pendingPreferences;
+                delete loaded._preferenceWriteId;
+                delete loaded._preferenceRevisions;
                 const loadedKeyBindings = loaded.keyBindings || {};
                 const loadedP2KeyBindings = loaded.player2KeyBindings || {};
                 const loadedSerenityKeyBindings = loaded.serenityKeyBindings || {};
@@ -597,6 +927,7 @@ export class SettingsManager {
                     ...loaded,
                     backgroundTheme: sanitizedBackgroundTheme,
                     musicTrack: sanitizedMusicTrack,
+                    soundSet: resolveSoundSet(loaded.soundSet),
                     breathingTechnique: resolveBreathWorldId(loaded.breathingTechnique ?? DEFAULT_CONFIG.breathingTechnique),
                     gameMode: sanitizedGameMode,
                     keyBindings: sanitizedKeyBindings,
@@ -605,6 +936,11 @@ export class SettingsManager {
                     serenityGamepadBindings: sanitizedSerenityGamepadBindings,
                     controllerLayoutVersion: CONTROLLER_LAYOUT_VERSION,
                 };
+                const timingsChanged = normalizeInputTimings(this.settings);
+                const visualSwitchesChanged = normalizeVisualSwitches(this.settings, previous);
+                const seconds = randomThemeSeconds(this.settings.randomThemeInterval);
+                const rotationChanged = seconds !== this.settings.randomThemeInterval;
+                this.settings.randomThemeInterval = seconds;
                 // Each controller's buttons too (they were taken as saved).
                 let gamepadBindingsChanged = false;
                 GAMEPAD_BINDING_KEYS.forEach((key, index) => {
@@ -615,6 +951,21 @@ export class SettingsManager {
                 });
                 this.settings = applyCursorSettingDefaults(this.settings);
                 this.didLoadFromStorage = true;
+                this.storageReadBlocked = false;
+                this.lastSavedJSON = saved;
+                for (const key of COLLECTION_CHOICES) {
+                    if (pendingPreferences[key] === true) pendingPreferences[key] = this.settings[key];
+                }
+                this.pendingPreferences = pendingPreferences;
+                this.preferenceWriteId = isPreferenceId(writeId) ? writeId : null;
+                this.preferenceWriter = isPreferenceId(revisions?.writer) ? revisions.writer : this.preferenceWriteId;
+                this.preferenceRevisions.clear();
+                for (const path of pendingPaths(pendingPreferences)) {
+                    // A legacy profile only had one identity for the whole batch.
+                    const id = revisions === undefined ? writeId : revisions?.edits?.[path];
+                    if (isPreferenceId(id)) this.preferenceRevisions.set(path, id);
+                }
+                this.lastSavedSettings = { ...loaded };
                 this.normalizedBindings = Object.fromEntries(
                     Object.keys(BINDING_SANITIZERS).map((key) => [key, this.settings[key]]),
                 );
@@ -647,7 +998,10 @@ export class SettingsManager {
                 const breathingTechniqueChanged = typeof loaded.breathingTechnique === 'string'
                     && loaded.breathingTechnique !== this.settings.breathingTechnique;
                 if (
-                    keyBindingsChanged
+                    timingsChanged
+                    || visualSwitchesChanged
+                    || rotationChanged
+                    || keyBindingsChanged
                     || gamepadBindingsChanged
                     || player2BindingsChanged
                     || serenityKeyBindingsChanged
@@ -655,6 +1009,7 @@ export class SettingsManager {
                     || cursorSettingsChanged
                     || backgroundThemeChanged
                     || musicTrackChanged
+                    || (loaded.soundSet !== undefined && loaded.soundSet !== this.settings.soundSet)
                     || gameModeChanged
                     || breathingTechniqueChanged
                 ) {
@@ -662,19 +1017,43 @@ export class SettingsManager {
                 }
             }
         } catch (error) {
+            this.storageReadBlocked = true;
             console.error('Failed to load settings:', error);
+            return this.settings;
         }
+        this.storageReadBlocked = false;
         if (this.didLoadFromStorage) this.lastSavedSettings = snapshotSettings(this.settings);
-        this.dirtyKeys.clear();
+        if (!pending || this.didLoadFromStorage) this.dirtyKeys.clear();
+        this.recoveryBaseline = null;
+        if (pending && this.didLoadFromStorage) {
+            // Compare actual choices with the controls the player saw. A
+            // recovered profile may already match them, while an automatic
+            // reassignment of a displaced key is not a new local choice.
+            this.recoveryBaseline = { ...this.lastSavedSettings };
+            for (const key of Object.keys(pending)) {
+                this.dirtyKeys.add(key);
+                if (!Object.hasOwn(BINDING_SANITIZERS, key)) {
+                    this.recoveryBaseline[key] = beforeRead[key];
+                    continue;
+                }
+                const actions = Object.keys(pending[key]);
+                pending[key] = BINDING_SANITIZERS[key]({ ...this.settings[key], ...pending[key] }, actions);
+                const layout = { ...pending[key] };
+                for (const action of actions) layout[action] = beforeRead[key][action];
+                this.recoveryBaseline[key] = layout;
+            }
+            this.update(pending, false);
+            this._notifyChanges(this.getChanges(previous, this.settings));
+        }
         return this.settings;
     }
 
     /**
-     * Check whether a prior settings payload existed in storage during the most recent load.
+     * Apply first-run defaults only after confirming there is no existing profile.
      * @returns {boolean}
      */
     hasPersistedSettings() {
-        return this.didLoadFromStorage;
+        return this.didLoadFromStorage || this.storageReadBlocked;
     }
 
     /**
@@ -857,14 +1236,12 @@ const GAMEPAD_BUTTON_CAPS = Object.freeze([
     'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', '☰', 'L3', 'R3', '▲', '▼', '◀', '▶', 'Home',
 ]);
 
-/** View (Select), Menu (Start) and Home: the buttons that open and leave menus. */
-const MENU_PAD_BUTTONS = new Set([8, 9, 16]);
-
 /**
  * A pad binding tile: the button as a pad keycap, its full name ("A (Cross)") as the tile's
  * accessible name and tooltip. Without a document (tests' stubs) the tile says the name.
  */
 function renderPadBinding(element, buttonIndex) {
+    if (element.classList?.contains?.('listening')) return;
     const name = GAMEPAD_BUTTON_NAMES[buttonIndex] || `Button ${buttonIndex}`;
     const doc = element.ownerDocument || globalThis.document;
     if (typeof element.replaceChildren === 'function' && typeof doc?.createElement === 'function') {
@@ -882,9 +1259,8 @@ function renderPadBinding(element, buttonIndex) {
 }
 
 /** Buttons already down when a capture starts (the press that opened it). */
-function readHeldButtons() {
+function readHeldButtons(gamepads) {
     const held = new Set();
-    const gamepads = (typeof navigator !== 'undefined' && navigator.getGamepads?.()) || [];
     Array.from(gamepads).forEach((gamepad) => {
         gamepad?.buttons?.forEach((button, index) => {
             if (button?.pressed || button?.value > 0.3) held.add(`${gamepad.index}:${index}`);
@@ -932,10 +1308,20 @@ export function handleGamepadBinding(element, settingsManager, updateCallback) {
     // them, or a swap would hand its menu button to a move.
     const accepts = (index) => {
         if (playerIndex === null) return true;
-        return action === 'pause' ? MENU_PAD_BUTTONS.has(index) : !MENU_PAD_BUTTONS.has(index);
+        return acceptsGameplayButton(action, index);
     };
     // A press that is still held from opening the capture (A on the tile) is not an answer.
-    const heldAtStart = readHeldButtons();
+    const unavailable = () => {
+        globalThis.window?.dispatchEvent?.(new CustomEvent('serenity:toast', {
+            detail: { type: 'error', message: 'Gamepad input is unavailable in this window.' },
+        }));
+    };
+    const initial = readGamepads();
+    if (!initial) {
+        unavailable();
+        return () => {};
+    }
+    const heldAtStart = readHeldButtons(initial);
     let pollInterval = null;
     let timeout = null;
     let onKeydown = null;
@@ -961,7 +1347,12 @@ export function handleGamepadBinding(element, settingsManager, updateCallback) {
     element.classList.add('listening');
     element.textContent = 'Press a button\u2026';
     pollInterval = setInterval(() => {
-        const gamepads = navigator.getGamepads?.() || [];
+        const gamepads = readGamepads();
+        if (!gamepads) {
+            cancel();
+            unavailable();
+            return;
+        }
         for (const gamepad of gamepads) {
             if (!gamepad) continue;
             for (let index = 0; index < gamepad.buttons.length; index++) {
@@ -1228,6 +1619,64 @@ export function syncRangeFill(slider) {
     const high = Number.isFinite(max) && max > low ? max : 100;
     const ratio = Number.isFinite(value) ? (value - low) / (high - low) : 0;
     slider.style?.setProperty?.('--sb-fill', `${Math.round(Math.min(1, Math.max(0, ratio)) * 1000) / 10}%`);
+}
+
+const CLOUD_TOGGLES = {
+    reducedMotion: 'reduced-motion',
+    reduceFlashing: 'reduce-flashing',
+    themeLinkedSfx: 'theme-linked-sfx',
+    themeLinkedMode: 'theme-linked-mode',
+    autoThemeChange: 'auto-theme-change',
+    pieceLockRipple: 'piece-lock-ripple',
+    comboPopupEffect: 'combo-popup-effect',
+    lineClearEffects: 'line-clear-effects',
+    backgroundComboEffects: 'background-combo-effects',
+    themeBasedTetrominos: 'theme-based-tetrominos',
+};
+
+const CONTROL_RANGES = {
+    musicVolume: 'music-volume',
+    sfxVolume: 'sfx-volume',
+    dasDelay: 'das-delay',
+    dasInterval: 'das-interval',
+    softDropInterval: 'soft-drop-interval',
+    randomThemeInterval: 'random-theme-interval',
+};
+
+/** Reflect externally applied values without firing input handlers or saving again. */
+function reflectSavedControls(settings, changed) {
+    const keys = changed ? Object.keys(changed) : Object.keys(settings);
+    let bindingsChanged = false;
+    for (const key of keys) {
+        const toggle = CLOUD_TOGGLES[key];
+        const id = CONTROL_RANGES[key];
+        const value = settings[key];
+        if (toggle) {
+            const checkbox = document.getElementById(toggle);
+            if (checkbox) checkbox.checked = Boolean(value);
+        } else if (id) {
+            const slider = document.getElementById(id);
+            const label = document.getElementById(`${id}-value`);
+            const text = String(key.endsWith('Volume') ? Math.round(value * 100) : value);
+            if (slider && String(slider.value) !== text) slider.value = text;
+            if (label && label.textContent !== text) label.textContent = text;
+            syncRangeFill(slider);
+        } else if (key === 'soundSet') {
+            const menu = document.getElementById('sfx-set');
+            if (menu) menu.value = value || 'Zen';
+        } else if (key === 'backgroundMode') {
+            const menu = document.getElementById('background-mode');
+            if (menu) menu.value = value;
+            setRandomIntervalVisibility(value === 'Random');
+        } else if (key.endsWith('Bindings') || key === 'controlScheme') {
+            bindingsChanged = true;
+        }
+    }
+    if (!bindingsChanged) return;
+    updateControlsDisplay(settings);
+    updateKeyboardControlsDisplay(settings);
+    updateGamepadControlsDisplay(settings);
+    updateSerenityControlsDisplay(settings);
 }
 
 /** A binding tile is a button: named by its row, and Enter or Space starts a capture. */
@@ -1669,25 +2118,12 @@ export function initializeSettingsUI(settingsManager, callbacks) {
         });
     }
 
-    const syncVolumeControls = () => {
-        const latest = settingsManager.get();
-        [[musicVolumeSlider, musicVolumeValue, latest.musicVolume],
-            [sfxVolumeSlider, sfxVolumeValue, latest.sfxVolume]].forEach(([slider, value, volume]) => {
-            const percent = String(Math.round(volume * 100));
-            if (slider && String(slider.value) !== percent) slider.value = percent;
-            if (value && value.textContent !== percent) value.textContent = percent;
-        });
-    };
     if (typeof window !== 'undefined') {
         listen(window, 'modalShown', (event) => {
-            if (event.detail?.modalName === 'settings') syncVolumeControls();
+            if (event.detail?.modalName === 'settings') reflectSavedControls(settingsManager.get());
         });
         listen(window, 'settingsChanged', (event) => {
-            const changes = event.detail || {};
-            if ((changes.musicVolume !== undefined || changes.sfxVolume !== undefined)
-                && document.getElementById('settings-modal')?.classList.contains('visible')) {
-                syncVolumeControls();
-            }
+            reflectSavedControls(settingsManager.get(), event.detail || {});
         });
     }
 
@@ -1733,18 +2169,6 @@ export function initializeSettingsUI(settingsManager, callbacks) {
             handleModeChange(mode);
             settingsManager.save();
         });
-
-        // Sync UI with external settings changes
-        if (typeof window !== 'undefined') {
-            listen(window, 'settingsChanged', (e) => {
-                const changes = e.detail;
-                const currentSettings = settingsManager.get();
-                if (changes.backgroundMode !== undefined) {
-                    bgModeSelect.value = currentSettings.backgroundMode;
-                    handleModeChange(currentSettings.backgroundMode);
-                }
-            });
-        }
     }
 
     // Theme-Linked SFX toggle

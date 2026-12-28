@@ -22,7 +22,9 @@ import { loadDesktopSteamClient, CALLBACK } from './steam-native-client.js';
 import { createLobbyIntents, parseLobbyLaunch } from './steam-launch-intents.js';
 import { ACHIEVEMENTS, STAT_NAMES, isScoreInt } from '../src/core/steam/steam-catalogue.js';
 import { performance } from 'perf_hooks';
-import { decodeP2PPacketBody, encodeP2PPacketBody, resolveP2PSendType } from './p2p-packet-codec.js';
+import {
+    decodeP2PPacketBody, encodeP2PPacketBody, readP2PBatch, resolveP2PSendType,
+} from './p2p-packet-codec.js';
 import { lobbyMemberChange } from './steam-peer-events.js';
 import { desktopSteamAppId, isStoreBuild } from './steam-app-id.js';
 import { createP2PSessionGate } from './p2p-session-gate.js';
@@ -1259,43 +1261,46 @@ export function registerSteamIPC() {
         }
     });
 
-    ipcMain.handle('steam:readP2PPacket', () => {
+    ipcMain.handle('steam:readP2PPacket', (_event, mode) => {
         if (!steamworksClient) return null;
-        if (relayTransport) {
+        const readOne = () => {
+            if (relayTransport) {
+                try {
+                    relaySessions.pump();
+                    const message = relayTransport.next();
+                    if (!message) return null;
+                    // Only lobby members the gate allows have a session; anyone else's packet
+                    // could not have arrived. Kept for the session bookkeeping.
+                    relaySessions.notePeer(message.steamId);
+                    return {
+                        steamId: message.steamId,
+                        data: decodeP2PPacketBody(message.data),
+                        wireBytes: message.data.byteLength,
+                    };
+                } catch (err) {
+                    steamLog(`WARN: relayed read failed: ${err.message}`);
+                    return null;
+                }
+            }
+            if (networkMode !== 'direct') return null;
             try {
-                relaySessions.pump();
-                const message = relayTransport.next();
-                if (!message) return null;
-                // Only lobby members the gate allows have a session; anyone else's packet
-                // could not have arrived. Kept for the session bookkeeping.
-                relaySessions.notePeer(message.steamId);
+                const size = steamworksClient.networking.isP2PPacketAvailable();
+                if (!size) return null;
+                if (size > MAX_P2P_PACKET_BYTES) {
+                    // Drain an oversized/garbage packet without buffering it.
+                    steamworksClient.networking.readP2PPacket(size);
+                    return null;
+                }
+                const packet = steamworksClient.networking.readP2PPacket(size);
+                if (!packet || !packet.data) return null;
                 return {
-                    steamId: message.steamId,
-                    data: decodeP2PPacketBody(message.data),
-                    wireBytes: message.data.byteLength,
+                    steamId: packet.steamId.steamId64.toString(),
+                    data: decodeP2PPacketBody(packet.data),
+                    wireBytes: packet.data.byteLength,
                 };
-            } catch (err) {
-                steamLog(`WARN: relayed read failed: ${err.message}`);
-                return null;
-            }
-        }
-        if (networkMode !== 'direct') return null;
-        try {
-            const size = steamworksClient.networking.isP2PPacketAvailable();
-            if (!size) return null;
-            if (size > MAX_P2P_PACKET_BYTES) {
-                // Drain an oversized/garbage packet without buffering it.
-                try { steamworksClient.networking.readP2PPacket(size); } catch {}
-                return null;
-            }
-            const packet = steamworksClient.networking.readP2PPacket(size);
-            if (!packet || !packet.data) return null;
-            return {
-                steamId: packet.steamId.steamId64.toString(),
-                data: decodeP2PPacketBody(packet.data),
-                wireBytes: packet.data.byteLength,
-            };
-        } catch { return null; }
+            } catch { return null; }
+        };
+        return mode === 'batch' ? readP2PBatch(readOne) : readOne();
     });
 
     ipcMain.handle('steam:isP2PPacketAvailable', () => {

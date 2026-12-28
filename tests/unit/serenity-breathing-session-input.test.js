@@ -165,6 +165,81 @@ describe('standalone breathing after guided sessions', () => {
     });
 });
 
+describe('Serenity cursor and input ownership', () => {
+    beforeEach(() => {
+        const listeners = new EventTarget();
+        document.addEventListener = listeners.addEventListener.bind(listeners);
+        document.removeEventListener = listeners.removeEventListener.bind(listeners);
+        document.dispatchEvent = listeners.dispatchEvent.bind(listeners);
+        document.body.classList.add = vi.fn();
+        mode.isActive = true;
+        mode.isRunning = false;
+        mode._setupSerenityUi = vi.fn();
+        mode.serenityHub.setMode = vi.fn();
+        window.serenityBlocks = { serenityHub: mode.serenityHub };
+    });
+
+    it('defers an automatic guide until settings opened during entry have closed', async () => {
+        indicator.isExternallyControlled = false;
+        indicator.isActive = false;
+        settingsManager.get.mockReturnValue({ breathingTechnique: 'coherence', breathingGuideAutoStart: true });
+        const starting = mode.onStart();
+        mode.onPause();
+        await starting;
+        expect(indicator.start).not.toHaveBeenCalled();
+        expect(indicator.isActive).toBe(false);
+        mode.onResume();
+        expect(indicator.setTechnique).toHaveBeenLastCalledWith('coherence');
+        expect(indicator.start).toHaveBeenCalledOnce();
+    });
+
+    it('does not lose the standalone guide when settings pause is issued twice', () => {
+        mode.isRunning = true;
+        mode.breathingIndicatorActive = true;
+        indicator.isExternallyControlled = false;
+        // The global Hub reports the stop back to the mode immediately.
+        indicator.stop.mockImplementation(() => mode.onBreathingGuideChange(false));
+        mode.onPause();
+        mode.onPause();
+        mode.onResume();
+        expect(indicator.start).toHaveBeenCalledOnce();
+    });
+
+    it('releases the cursor and input hooks on each stop, including without deactivation', async () => {
+        const cycle = async () => {
+            await mode.onStart();
+            expect(mode.cleanupHandlers).toHaveLength(2);
+            expect(vi.getTimerCount()).toBe(1);
+            await mode.onStop();
+            document.dispatchEvent(new Event('mousemove'));
+            vi.advanceTimersByTime(3100);
+            expect(document.body.classList.add).not.toHaveBeenCalledWith('cursor-hidden');
+            expect(mode.cleanupHandlers).toHaveLength(0);
+            expect(vi.getTimerCount()).toBe(0);
+        };
+        await cycle();
+        await cycle();
+    });
+
+    it.each(['settings', 'hub'])('keeps the cursor visible over %s and renews the idle delay', async (panel) => {
+        await mode.onStart();
+        vi.advanceTimersByTime(2700);
+        mode.serenityHub.isOpen = panel === 'hub';
+        if (panel === 'hub') mode.onHubOpen();
+        else mode.onPause();
+        document.dispatchEvent(new Event('mousemove'));
+        vi.advanceTimersByTime(3100);
+        expect(document.body.classList.add).not.toHaveBeenCalledWith('cursor-hidden');
+        mode.serenityHub.isOpen = false;
+        if (panel === 'hub') mode.onHubClose();
+        else mode.onResume();
+        vi.advanceTimersByTime(2999);
+        expect(document.body.classList.add).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(document.body.classList.add).toHaveBeenCalledWith('cursor-hidden');
+    });
+});
+
 describe('Serenity mode exit cancels guided journeys', () => {
     it('invalidates the completed callback when the global Hub survives mode exit', async () => {
         const { tab, manager } = attachSessionsTab();

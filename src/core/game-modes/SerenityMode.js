@@ -40,6 +40,7 @@ export class SerenityMode extends BaseGameMode {
         // Serenity mode state
         this.cleanupHandlers = [];
         this.cursorTimeout = null;
+        this._themeBoard = null;
         this.breathingIndicatorActive = false;
         /** @type {SerenityModeUi|null} the world bar, drift, rest, touch, notices (src/ui/serenity-mode) */
         this.ui = null;
@@ -151,7 +152,10 @@ export class SerenityMode extends BaseGameMode {
         guide?.setOverTheme?.(this.deps.settingsManager.get().breathingOverTheme === true);
 
         // The breathing guide waits for Space unless the player asked for it to begin here.
-        if (this.deps.settingsManager.get().breathingGuideAutoStart) this._showBreathingIndicator();
+        if (this.deps.settingsManager.get().breathingGuideAutoStart) {
+            if (this.isPaused) this._pendingGuideStart = true;
+            else this._showBreathingIndicator();
+        }
         const serenityKeys = this._getSerenityKeyBindings();
         console.log(
             '[Serenity] Serenity mode active - Hub:',
@@ -165,9 +169,11 @@ export class SerenityMode extends BaseGameMode {
      * Called when Serenity mode is paused (settings opened)
      */
     onPause() {
+        if (!this.isRunning || this.isPaused) return;
         super.onPause();
         console.log('[Serenity] Paused');
         this.ui?.drift?.hold('settings');
+        this._showCursor();
 
         // Settings pause the standalone guide. A journey keeps its own timers
         // and rhythm, so stopping/restarting its visual would desynchronize it.
@@ -185,10 +191,12 @@ export class SerenityMode extends BaseGameMode {
      * Called when resumed from pause
      */
     onResume() {
+        if (!this.isRunning || !this.isPaused) return;
         super.onResume();
         console.log('[Serenity] Resumed');
         this.ui?.drift?.release('settings');
         this.ui?.refresh?.({ announce: true });
+        this._scheduleCursorHide();
 
         // Disable menu navigation mode so Serenity controls work
         if (this.deps.gamepadController) {
@@ -198,7 +206,10 @@ export class SerenityMode extends BaseGameMode {
 
         // Resume breathing indicator if it was active before pause
         const indicator = this._guide();
-        if (this.breathingIndicatorWasActive && indicator && !indicator.isExternallyControlled) {
+        if (this._pendingGuideStart) {
+            this._pendingGuideStart = false;
+            if (this.deps.settingsManager.get().breathingGuideAutoStart) this._showBreathingIndicator();
+        } else if (this.breathingIndicatorWasActive && indicator && !indicator.isExternallyControlled) {
             indicator.start();
             console.log('[Serenity] Breathing indicator resumed');
         }
@@ -209,6 +220,11 @@ export class SerenityMode extends BaseGameMode {
      */
     async onStop() {
         this._startGeneration += 1;
+        this._pendingGuideStart = false;
+        this.breathingIndicatorWasActive = false;
+        // A restart or a failed start can stop the run without deactivating the mode.
+        this._cleanupEventListeners(this.cleanupHandlers);
+        this._showCursor();
         await super.onStop();
 
         console.log('[Serenity] Stopping Serenity mode...');
@@ -225,9 +241,6 @@ export class SerenityMode extends BaseGameMode {
 
         this.ui?.stop();
         this.ui = null;
-
-        // Show cursor again by removing hidden class
-        document.body.classList.remove('cursor-hidden');
     }
 
     /**
@@ -235,6 +248,9 @@ export class SerenityMode extends BaseGameMode {
      */
     async onDeactivate() {
         this._startGeneration += 1;
+        const { board, state } = this._themeBoard || {};
+        this._themeBoard = null;
+        if (board && board.gameState === state) board.scene.stop();
         await super.onDeactivate();
 
         console.log('[Serenity] Deactivating...');
@@ -259,17 +275,8 @@ export class SerenityMode extends BaseGameMode {
         this.ui?.stop();
         this.ui = null;
 
-        // Clear timeouts
-        if (this.cursorTimeout) {
-            clearTimeout(this.cursorTimeout);
-            this.cursorTimeout = null;
-        }
-
-        // Restore UI
+        this._showCursor();
         this._restoreGameUI();
-
-        // Show cursor by removing hidden class
-        document.body.classList.remove('cursor-hidden');
     }
 
     /**
@@ -309,6 +316,7 @@ export class SerenityMode extends BaseGameMode {
      */
     onHubOpen() {
         console.log('[Serenity] Hub opened - reducing background quality');
+        this._showCursor();
         this._setLowQualityMode(true);
     }
 
@@ -318,6 +326,7 @@ export class SerenityMode extends BaseGameMode {
      */
     onHubClose() {
         console.log('[Serenity] Hub closed - restoring background quality');
+        this._scheduleCursorHide();
         this._setLowQualityMode(false);
     }
 
@@ -435,6 +444,8 @@ export class SerenityMode extends BaseGameMode {
         // Get BoardScene (which handles theme rendering)
         const boardScene = phaserGame.scene.getScene('BoardScene');
         if (boardScene) {
+            // Release only the scene we resumed, before returning to the menu.
+            this._themeBoard = { board: boardScene, state: boardScene.gameState };
             // Resume the scene for theme effects
             boardScene.scene.setVisible(true);
             boardScene.scene.resume();
@@ -728,12 +739,14 @@ export class SerenityMode extends BaseGameMode {
      * @private
      */
     _onMouseMove() {
-        // Show cursor by removing the hidden class
-        document.body.classList.remove('cursor-hidden');
         this.ui?.activity();
-
-        // Reset hide timer
         this._scheduleCursorHide();
+    }
+
+    _showCursor() {
+        clearTimeout(this.cursorTimeout);
+        this.cursorTimeout = null;
+        document.body.classList.remove('cursor-hidden');
     }
 
     /**
@@ -741,12 +754,10 @@ export class SerenityMode extends BaseGameMode {
      * @private
      */
     _scheduleCursorHide() {
-        if (this.cursorTimeout) {
-            clearTimeout(this.cursorTimeout);
-        }
-
+        this._showCursor();
+        if (!this.isRunning || this.isPaused || this.serenityHub?.isOpen) return;
         this.cursorTimeout = setTimeout(() => {
-            // Hide cursor by adding the hidden class
+            this.cursorTimeout = null;
             document.body.classList.add('cursor-hidden');
         }, 3000);
     }

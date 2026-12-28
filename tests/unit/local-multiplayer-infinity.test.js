@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import { MultiPlayerState } from '../../src/core/multi-player-state.js';
 import {
-    applyGarbage, spawnPiece, hardDrop, canPlacePiece,
+    applyGarbage, spawnPiece, hardDrop, canPlacePiece, move,
 } from '../../src/core/game.js';
 import { rebuildBoardGridFromPieces } from '../../src/core/board.js';
 import { expandGridIfNeeded } from '../../src/core/infinity-grid.js';
@@ -56,6 +56,20 @@ describe('local multiplayer Infinity stacking and roof rules', () => {
         vi.unstubAllGlobals();
     });
 
+    it('reports the full distance to the roof on an empty board and counts the first filled row', () => {
+        const match = createMatch(4, 150);
+        const mode = createMode(match);
+        mode.versusHud = { update: vi.fn() };
+        const height = match.players[0].boardGrid.length;
+        setTower(match.players[1], height - 1);
+        setTower(match.players[2], height - 2);
+        setTower(match.players[3], 0);
+        mode._updateStandingsHUD();
+        const [seats] = mode.versusHud.update.mock.calls[0];
+        expect(seats.map((seat) => seat.toRoof)).toEqual([150, 149, 148, 150 - height]);
+        expect(seats.every((seat) => seat.stack === 0)).toBe(true);
+    });
+
     it('spawns above a fast-growing tower while the presentation camera lags', () => {
         const match = createMatch(4);
         for (const player of match.players) {
@@ -104,6 +118,32 @@ describe('local multiplayer Infinity stacking and roof rules', () => {
         }
         expect(player.boardGrid.length).toBeGreaterThan(44);
         expect(onDeath).not.toHaveBeenCalled();
+    });
+
+    it.each([40, 1000])('ends a settled roof lock before the next deal at %i rows', async (height) => {
+        const player = createMatch(2, height).players[0];
+        while (player.boardGrid.length < height) expect(expandGridIfNeeded(player, height)).toBe(true);
+        expect(player.boardGrid).toHaveLength(height);
+        setTower(player, 1, 0);
+        // Block the I's ordinary spawn to lift it, leaving room for a centered O.
+        player.lockedPieces.push({
+            x: 6, y: 1, shape: [[1, 1, 1, 1]], pieceId: 2, shapeKey: 'I',
+        });
+        player._pieceIdCounter = 2;
+        rebuildBoardGridFromPieces(player.lockedPieces, player.boardGrid);
+        player.nextPieces = ['I', 'O', 'T'];
+        const onDeath = vi.fn();
+        const deal = () => spawnPiece(player, null, onDeath);
+        expect(deal().y).toBe(-1);
+        for (let i = 0; i < 3; i++) expect(move(player, -1)).toBe(true);
+        expect(hardDrop(player, null, { spawnPiece: deal })).toBe(true);
+        await player.latestPhysicsPromise;
+        expect(player.boardGrid[0].some(Boolean)).toBe(true);
+        expect(player.isGameOver).toBe(true);
+        expect(player.piecesPlaced).toBe(1);
+        expect(player.nextPieces[0]).toBe('O');
+        expect(hardDrop(player, null, { spawnPiece: deal })).toBe(false);
+        expect(onDeath).toHaveBeenCalledOnce();
     });
 
     it('expands before the roof check on the first frame, without a scene or a current piece', () => {
@@ -295,6 +335,44 @@ describe('local multiplayer Infinity stacking and roof rules', () => {
         expect(player.boardGrid).toHaveLength(40);
         expect(mode._handleGameOver).toHaveBeenCalledExactlyOnceWith(0);
         expect(player.isGameOver).toBe(true);
+    });
+
+    it.each([0, 1])('waits for the other lock when seat %i reaches the roof this frame', async (first) => {
+        vi.useFakeTimers();
+        try {
+            const match = createMatch(2, 40);
+            const mode = createMode(match);
+            delete mode._handleGameOver;
+            mode._showPlayerDeathAnimation = vi.fn();
+            mode._showVictoryAnimation = vi.fn();
+            mode._showMatchEnd = vi.fn();
+            mode._getPhysicsCallbacks = (num) => ({
+                spawnPiece: () => mode._spawnFirstPiece(num - 1),
+            });
+            setTower(match.players[first], 0, 0);
+            const other = match.players[1 - first];
+            setTower(other, 2);
+            other.nextPieces = ['O', 'O'];
+            expect(mode._spawnFirstPiece(1 - first)).toBeTruthy();
+            other.isGrounded = true;
+            other.lockTimer = other.lockDelay - 1;
+            other.dropCounter = other.dropInterval - 1;
+            const frames = [];
+            vi.stubGlobal('window', {});
+            vi.stubGlobal('requestAnimationFrame', (callback) => frames.push(callback));
+            vi.stubGlobal('cancelAnimationFrame', vi.fn());
+            startLocalMultiplayerModeLoop(mode);
+            frames[0](match.lastTime + 16);
+            await other.latestPhysicsPromise;
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(match.players.map((p) => p.isGameOver)).toEqual([true, true]);
+            expect(match.deaths).toEqual([1, 1]);
+            expect(mode._showPlayerDeathAnimation).toHaveBeenCalledTimes(2);
+            expect(mode._showVictoryAnimation).not.toHaveBeenCalled();
+            expect(mode._showMatchEnd).toHaveBeenCalledExactlyOnceWith('draw');
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('restores standard board rules when a match switches out of Infinity', () => {

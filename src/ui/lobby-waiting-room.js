@@ -15,12 +15,13 @@ import steamService from '../core/steam/steam-service.js';
 import { MessageTypes } from '../core/network/message-types.js';
 import { escapeHtml, sanitizeCssColor } from '../utils/dom-safety.js';
 import {
-    closeLayer, conditionLabel, confirmSheet, describeGoal, mpIcon, openLayer,
+    closeLayer, conditionLabel, confirmSheet, describeGoal, getTopLayerElement, mpIcon, openLayer,
 } from './components/mp-sheet.js';
 import { describeMatchLevelRule } from '../core/multiplayer/match-level-rule.js';
 import { describeVersusGameType } from '../core/multiplayer/versus-rules.js';
 import { listVersusAttackRules } from '../core/multiplayer/versus-attack-style.js';
 import { lobbySharesItsId } from '../core/multiplayer/lobby-type.js';
+import { CHAT_HISTORY_LIMIT, rememberChatMessage } from '../core/multiplayer/chat-history.js';
 import { warnHostIfRelayUnreachable } from '../core/steam/relay-network.js';
 import {
     appendChatMessage, chatIcon, chatModerationNote, createSteamProfileButton, isChatOn, isMuted,
@@ -28,6 +29,7 @@ import {
 } from './chat-moderation.js';
 
 const WELCOME = 'Welcome to the lobby.';
+const SHARE_HINT = 'Share it so friends can join.';
 
 /**
  * A seat's name wraps onto its second line (keystone-multiplayer.css clamps it at two) where a
@@ -131,9 +133,10 @@ export class LobbyWaitingRoom {
                 <div class="room-code-label" id="lobby-id-label">Lobby ID</div>
                 <div class="room-code-row">
                    <span class="room-code-value" id="lobby-id-display" aria-labelledby="lobby-id-label">Connecting…</span>
-                   <button type="button" class="lobby-copy-btn" id="copy-lobby-id" aria-label="Copy lobby ID">${mpIcon('copy', 16)}</button>
+                   <button type="button" class="lobby-copy-btn" id="copy-lobby-id" disabled
+                           aria-label="Copy lobby ID">${mpIcon('copy', 16)}</button>
                 </div>
-                <p class="room-code-hint">Share it so friends can join.</p>
+                <p class="room-code-hint" id="lobby-id-hint" role="status">${SHARE_HINT}</p>
              </div>
              <p class="room-code-hint" id="invite-only-note" hidden>Invite only. Players join from a Steam invite.</p>
              <button type="button" class="sb-btn wr-invite__btn" id="invite-friends-btn">${mpIcon('invite', 16)}<span>Invite friends</span></button>
@@ -210,29 +213,10 @@ export class LobbyWaitingRoom {
         });
 
         // Copy Lobby ID
-        const copyBtn = this.container.querySelector('#copy-lobby-id');
-        if (copyBtn) {
-            copyBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const id = this.container.querySelector('#lobby-id-display')?.textContent || '';
-                if (!id || id === 'Connecting…') return;
-                const done = () => {
-                    copyBtn.classList.add('copied');
-                    copyBtn.setAttribute('aria-label', 'Lobby ID copied');
-                    copyBtn.innerHTML = mpIcon('check', 16);
-                    setTimeout(() => {
-                        copyBtn.classList.remove('copied');
-                        copyBtn.setAttribute('aria-label', 'Copy lobby ID');
-                        copyBtn.innerHTML = mpIcon('copy', 16);
-                    }, 1400);
-                };
-                if (navigator.clipboard?.writeText) {
-                    navigator.clipboard.writeText(id).then(done).catch(() => {});
-                } else {
-                    done();
-                }
-            });
-        }
+        this.$('copy-lobby-id')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            return this.copyLobbyId();
+        });
 
         // Start button
         const startBtn = this.container.querySelector('#start-match-btn');
@@ -277,7 +261,6 @@ export class LobbyWaitingRoom {
                 color: detail.color,
             });
         };
-        onMultiplayerEvent(MULTIPLAYER_EVENTS.CHAT_MESSAGE, this.chatHandler);
 
         // Chat input
         const chatInput = this.container.querySelector('#lobby-chat-input');
@@ -285,7 +268,7 @@ export class LobbyWaitingRoom {
 
         const sendChat = () => {
             const text = chatInput.value.trim();
-            if (text && this.gameState && isChatOn()) {
+            if (text && this.isVisible && this.gameState && isChatOn()) {
                 const localPlayer = this.gameState.getLocalPlayer?.() || this.gameState.players?.get(this.gameState.localPlayerId);
                 const playerColor = localPlayer?.color || '#a78bfa';
                 const msgData = {
@@ -306,7 +289,7 @@ export class LobbyWaitingRoom {
                 }
 
                 // Add to local history/UI
-                if (this.gameState.chatHistory) this.gameState.chatHistory.push(msgData);
+                rememberChatMessage(this.gameState.chatHistory, msgData);
                 this.addChatMessage({ ...msgData, playerName: 'You' });
                 chatInput.value = '';
             }
@@ -332,17 +315,40 @@ export class LobbyWaitingRoom {
         if (this.isVisible) return;
         this.isVisible = true;
         this.leaving = false;
+        this.visibility = new AbortController();
+        if (this.chatHandler) {
+            this.chatUnsub = onMultiplayerEvent(MULTIPLAYER_EVENTS.CHAT_MESSAGE, this.chatHandler);
+        }
 
         if (!this.gameState) {
             console.warn('⚠️ No game state set for waiting room');
         }
 
         console.log('📋 Showing waiting room...');
+        // A returning room can have a different host. Refresh actions before
+        // exposing them, even if a busy renderer delays the first timer.
+        // Leave the first batch of avatar work until after the join greeting.
+        if (this.gameState?.players && this.gameState?.network) {
+            this.updateUI({ refreshPlayers: Boolean(this._lastPlayerListSig) });
+        }
         this.container.classList.remove('hidden');
         openLayer(this.container, () => this.leaveLobby(), { fieldsFirst: true });
         this.warnHostIfRelayUnreachable();
 
-        // Update UI after a brief delay to ensure DOM is ready
+        // After the join greeting, before the previous sheet's focus fallback
+        // picks the first button (Leave). Respect a chat field or new dialog.
+        const { signal } = this.visibility;
+        queueMicrotask(() => {
+            if (signal.aborted || getTopLayerElement() !== this.container) return;
+            if (this.container.contains(document.activeElement)
+                || document.getElementById?.('settings-modal')?.classList.contains('visible')) return;
+            const primary = [this.$('start-match-btn'), this.$('ready-btn')]
+                .find((button) => button && !button.hidden && !button.disabled);
+            // The action can be below the fold on a short or previously scrolled room.
+            primary?.focus();
+        });
+
+        // Pick up initial replies and render history.
         this.initialUpdateTimeout = setTimeout(() => {
             this.initialUpdateTimeout = null;
             if (!this.isVisible || !this.container) return;
@@ -350,11 +356,6 @@ export class LobbyWaitingRoom {
 
             // Load chat history (re-render so a reopened room never duplicates it).
             this.renderChat();
-
-            // Initial focus: the one primary action for this player.
-            const primary = [this.$('start-match-btn'), this.$('ready-btn')]
-                .find((button) => button && !button.hidden);
-            if (primary && !this.container.contains(document.activeElement)) primary.focus({ preventScroll: true });
         }, 50);
 
         // Update every second
@@ -408,6 +409,10 @@ export class LobbyWaitingRoom {
  */
     hide() {
         this.isVisible = false;
+        this.resetCopyFeedback();
+        this.visibility?.abort();
+        this.chatUnsub?.();
+        this.chatUnsub = null;
         this.container?.classList.add('hidden');
         if (this.container) closeLayer(this.container);
 
@@ -434,21 +439,16 @@ export class LobbyWaitingRoom {
     /**
  * Update UI with current game state
  */
-    updateUI() {
+    updateUI({ refreshPlayers = true } = {}) {
         if (!this.gameState) {
             console.warn('⚠️ updateUI called but no gameState');
             return;
         }
 
         try {
-            // Update match info
-            this.updateMatchInfo();
-
-            // Update player list
-            this.updatePlayerList();
-
-            // Update controls
             this.updateControls();
+            this.updateMatchInfo();
+            if (refreshPlayers) this.updatePlayerList();
         } catch (err) {
             console.error('❌ Error updating waiting room UI:', err);
         }
@@ -462,8 +462,44 @@ export class LobbyWaitingRoom {
     setLobbyType(type) {
         const code = this.container?.querySelector('.room-code-display');
         if (code) code.hidden = !lobbySharesItsId(type);
+        if (code?.hidden) this.resetCopyFeedback();
         const note = this.$('invite-only-note');
         if (note) note.hidden = type !== 'private';
+    }
+
+    resetCopyFeedback() {
+        if (!this.copyAttempt) return;
+        clearTimeout(this.copyAttempt.timer);
+        this.copyAttempt = null;
+        const button = this.$('copy-lobby-id');
+        button.classList.remove('copied');
+        button.setAttribute('aria-label', 'Copy lobby ID');
+        button.innerHTML = mpIcon('copy', 16);
+        this.setText('lobby-id-hint', SHARE_HINT);
+    }
+
+    async copyLobbyId() {
+        const id = String(this.gameState?.lobbyId || '');
+        if (!this.isVisible || !id || this.$('lobby-id-display')?.textContent !== id
+            || this.container.querySelector('.room-code-display')?.hidden) return;
+
+        // A permission prompt can outlive the room or a newer click.
+        this.resetCopyFeedback();
+        const attempt = { id, timer: null };
+        this.copyAttempt = attempt;
+        try {
+            await navigator.clipboard.writeText(id);
+        } catch {
+            if (this.copyAttempt === attempt) this.setText('lobby-id-hint', 'Select the ID above to copy it.');
+            return;
+        }
+        if (this.copyAttempt !== attempt) return;
+        const button = this.$('copy-lobby-id');
+        button.classList.add('copied');
+        button.setAttribute('aria-label', 'Lobby ID copied');
+        button.innerHTML = mpIcon('check', 16);
+        this.setText('lobby-id-hint', 'Lobby ID copied.');
+        attempt.timer = setTimeout(() => this.resetCopyFeedback(), 1400);
     }
 
     /** Write text only when it changed (the room refreshes every second). */
@@ -492,7 +528,12 @@ export class LobbyWaitingRoom {
 
         // Room Name & ID
         if (this.gameState.lobbyName) this.setText('room-name', this.gameState.lobbyName);
-        if (this.gameState.lobbyId) this.setText('lobby-id-display', this.gameState.lobbyId);
+        const id = String(this.gameState.lobbyId || '');
+        if (this.copyAttempt && this.copyAttempt.id !== id) this.resetCopyFeedback();
+        this.setText('lobby-id-display', id || 'Connecting…');
+        const copy = this.$('copy-lobby-id');
+        const connecting = !id;
+        if (copy && copy.disabled !== connecting) copy.disabled = connecting;
 
         // Target value
         let targetText = config.endConditionValue;
@@ -561,12 +602,7 @@ export class LobbyWaitingRoom {
         // Update count
         this.setText('player-count', players.length);
 
-        // Batch preload all avatars in parallel for faster rendering
-        const steamIds = players.map((p) => p.steamId).filter(Boolean);
-        steamService.getAvatarsBatch(steamIds, 'medium').catch((err) => {
-            console.warn('[LobbyWaitingRoom] Failed to preload avatars:', err.message);
-        });
-
+        // Each card requests its avatar through the shared Steam queue.
         // Clear and rebuild player cards with real avatars (keep focus on a kick or mute
         // button that survives the rebuild).
         const focusedKey = listEl.contains(document.activeElement)
@@ -636,14 +672,18 @@ export class LobbyWaitingRoom {
                 kickBtn.innerHTML = mpIcon('remove', 16);
                 kickBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
+                    const { signal } = this.visibility;
                     const confirmed = await confirmSheet({
+                        signal,
                         eyebrow: 'Host',
                         title: `Remove ${displayName}?`,
                         message: 'They leave this lobby now.',
                         confirmLabel: 'Remove',
                         cancelLabel: 'Keep',
                     });
-                    if (confirmed) this.gameState.kickPlayer(player.steamId);
+                    if (confirmed && !signal.aborted && this.gameState.isHost) {
+                        this.gameState.kickPlayer(player.steamId);
+                    }
                 });
                 cardEl.appendChild(kickBtn);
                 keepFocus(kickBtn);
@@ -701,19 +741,18 @@ export class LobbyWaitingRoom {
         const { isHost } = this.gameState;
         const players = Array.from(this.gameState.players.values());
         const hostId = this.gameState.network.hostSteamId;
-        const readyFlags = players.map((p) => Boolean(p.isReady || p.steamId === hostId));
-        const readyCount = readyFlags.filter(Boolean).length;
+        const readyCount = players.filter((p) => p.isReady || p.steamId === hostId).length;
         const minPlayers = 2; // Minimum 2 players to start
 
         // Ready meter: one cell per player, filled when ready (ready first).
         const total = players.length;
         const meter = this.$('ready-progress-fill');
         if (meter) {
-            const cells = readyFlags.slice().sort((a, b) => Number(b) - Number(a))
-                .map((ready) => (ready ? '<i class="is-filled"></i>' : '<i></i>')).join('');
+            const cells = '<i class="is-filled"></i>'.repeat(readyCount) + '<i></i>'.repeat(total - readyCount);
             if (meter.innerHTML !== cells) meter.innerHTML = cells;
             meter.classList.toggle('all-ready', total > 0 && readyCount === total);
-            meter.setAttribute('aria-label', `${readyCount} of ${total} players ready`);
+            const label = `${readyCount} of ${total} players ready`;
+            if (meter.getAttribute('aria-label') !== label) meter.setAttribute('aria-label', label);
         }
         const watching = this.gameState.getSpectatorCount ? this.gameState.getSpectatorCount() : 0;
         this.setText('ready-progress-label', `${readyCount} of ${total} ready${watching > 0 ? ` · ${watching} watching` : ''}`);
@@ -723,53 +762,53 @@ export class LobbyWaitingRoom {
         const waitingText = this.$('waiting-text');
         if (!readyBtn || !startBtn || !waitingText) return;
 
-        if (isHost) {
-            readyBtn.hidden = true;
-            startBtn.hidden = false;
+        const hideReady = Boolean(isHost || this.gameState.isSpectator);
+        if (readyBtn.hidden !== hideReady) readyBtn.hidden = hideReady;
+        if (startBtn.hidden !== !isHost) startBtn.hidden = !isHost;
 
+        let showReady = false;
+        if (isHost) {
             // The host can START as soon as there are >=2 players — readiness
             // is a courtesy signal, not a hard gate. One AFK/unready peer no longer blocks the
             // whole lobby; unready peers still receive the seed and start with everyone.
             const notReady = players.length - readyCount;
-            startBtn.disabled = players.length < minPlayers;
+            const disabled = total < minPlayers;
+            if (startBtn.disabled !== disabled) startBtn.disabled = disabled;
 
             if (players.length < minPlayers) {
                 const missing = minPlayers - players.length;
                 this.setText('waiting-text', `Waiting for ${missing} more ${missing === 1 ? 'player' : 'players'}`);
-                waitingText.className = 'waiting-indicator';
             } else if (notReady === 0) {
                 this.setText('waiting-text', 'Everyone is ready.');
-                waitingText.className = 'waiting-indicator ready';
+                showReady = true;
             } else {
                 this.setText('waiting-text', `${notReady} ${notReady === 1 ? 'player is' : 'players are'} not ready — you can start anyway.`);
-                waitingText.className = 'waiting-indicator';
             }
         } else if (this.gameState.isSpectator) {
             // Watching: not in the roster, so there is nothing to ready.
-            readyBtn.hidden = true;
-            startBtn.hidden = true;
             this.setText('waiting-text', 'You are watching. The match starts when the host is ready.');
-            waitingText.className = 'waiting-indicator';
         } else {
-            readyBtn.hidden = false;
-            startBtn.hidden = true;
-
             const localPlayer = this.gameState.getLocalPlayer();
             const ready = Boolean(localPlayer && localPlayer.isReady);
             if (readyBtn.textContent !== (ready ? 'Not ready' : 'Ready')) readyBtn.textContent = ready ? 'Not ready' : 'Ready';
-            readyBtn.setAttribute('aria-pressed', ready ? 'true' : 'false');
+            if (readyBtn.getAttribute('aria-pressed') !== String(ready)) {
+                readyBtn.setAttribute('aria-pressed', String(ready));
+            }
             readyBtn.classList.toggle('ready', ready);
             // Ready is the primary action until it is done; then undoing it is quiet.
             readyBtn.classList.toggle('sb-btn--primary', !ready);
             this.setText('waiting-text', ready ? 'You are ready. Waiting for the host to start.' : 'Press Ready when you are set.');
-            waitingText.className = `waiting-indicator${ready ? ' ready' : ''}`;
+            showReady = ready;
         }
+        const status = showReady ? 'waiting-indicator ready' : 'waiting-indicator';
+        if (waitingText.className !== status) waitingText.className = status;
     }
 
     /**
  * Toggle ready state
  */
     toggleReady() {
+        if (!this.isVisible || this.gameState.isHost || this.gameState.isSpectator) return;
         const localPlayer = this.gameState.getLocalPlayer();
         if (!localPlayer) return;
 
@@ -788,6 +827,7 @@ export class LobbyWaitingRoom {
  * Start the match (host only)
  */
     startMatch() {
+        if (!this.isVisible) return;
         if (!this.gameState.isHost) {
             console.warn('Only host can start match');
             return;
@@ -825,9 +865,11 @@ export class LobbyWaitingRoom {
  * Leave the lobby (asks first, in-app)
  */
     async leaveLobby() {
-        if (this.leaving) return;
+        if (this.leaving || !this.isVisible) return;
+        const { signal } = this.visibility;
         this.leaving = true;
         const confirmed = await confirmSheet({
+            signal,
             eyebrow: 'Online versus',
             title: 'Leave this lobby?',
             message: this.gameState?.isHost
@@ -836,6 +878,7 @@ export class LobbyWaitingRoom {
             confirmLabel: 'Leave',
             cancelLabel: 'Stay',
         });
+        if (signal.aborted) return;
         this.leaving = false;
         if (!confirmed || !this.isVisible) return;
 
@@ -886,6 +929,7 @@ export class LobbyWaitingRoom {
 
     chatLogOptions() {
         return {
+            keepWelcome: true,
             localPlayerId: this.gameState?.localPlayerId,
             colorOf: (steamId) => this.getPlayerColor(steamId),
         };
@@ -903,6 +947,7 @@ export class LobbyWaitingRoom {
         const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         entry.innerHTML = `<span class="activity-dot" aria-hidden="true"></span><span class="activity-text">${this.escapeHtml(text)}</span><span class="activity-time">${time}</span>`;
         listEl.appendChild(entry);
+        if (listEl.childElementCount > CHAT_HISTORY_LIMIT) listEl.firstElementChild.remove();
         listEl.scrollTop = listEl.scrollHeight;
     }
 

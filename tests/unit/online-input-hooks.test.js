@@ -5,7 +5,8 @@
  * sent its whole budget every frame and the host's rate limit threw inputs away.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { GameState, spawnPiece } from '../../src/core/game.js';
+import { applyVersusFeel } from '../../src/core/multiplayer/versus-rules.js';
+import { GameState, softDrop, spawnPiece } from '../../src/core/game.js';
 import { advanceDas, createDasDirectionState } from '../../src/core/das.js';
 import { createOnlineInputHooks, localMoveOutcome } from '../../src/core/game-modes/online-input-hooks.js';
 
@@ -36,6 +37,14 @@ describe('localMoveOutcome', () => {
 });
 
 describe('online input hooks under instant auto-repeat', () => {
+    it('ends this repeat and skips the nudge when recovery defers movement', () => {
+        const { hooks, send, juice } = makeHooks(boardWithPiece());
+        send.mockReturnValue(false);
+        expect(hooks.move(-1)).toBe(false);
+        expect(juice.nudge).not.toHaveBeenCalled();
+        expect(hooks.softDrop()).toBe(false);
+    });
+
     it('sends only the moves that move the piece, then stops repeating at the wall', () => {
         const gameState = boardWithPiece();
         const { hooks, send } = makeHooks(gameState);
@@ -61,6 +70,22 @@ describe('online input hooks under instant auto-repeat', () => {
         gameState.currentPiece.y = 22; // resting on the floor (O piece)
         expect(hooks.softDrop()).toBe(false);
         expect(send).not.toHaveBeenCalled();
+    });
+
+    it('takes the grounded gravity step in versus and stops repeating after lock', () => {
+        const gameState = boardWithPiece();
+        applyVersusFeel(gameState);
+        gameState.currentPiece.y = 22;
+        const send = vi.fn(() => softDrop(gameState, null, {}));
+        const hooks = createOnlineInputHooks({ send, gameState: () => gameState, juice: () => null });
+
+        gameState.gravityWaits = true;
+        expect(hooks.softDrop()).toBe(false);
+        expect(send).not.toHaveBeenCalled();
+        gameState.gravityWaits = false;
+        expect(hooks.softDrop()).toBe(false);
+        expect(send).toHaveBeenCalledExactlyOnceWith('drop', { type: 'soft' });
+        expect(gameState.lockedPieces).toHaveLength(1);
     });
 
     it('sends once while no piece falls, and stops the repeat for that frame', () => {
