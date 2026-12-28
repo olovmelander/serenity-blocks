@@ -1355,3 +1355,45 @@ Tree clean during full run all51, 28174 passes so far, no failures yet.
 - trialH and M60 running on frozen bb8322e. Three new red cases on a
   copy. Opponent previews show a later lock than the visible grid and
   piece during playback. Next fix and verify peer and spectator paths.
+
+**07:47, 28 December.** Previous log 2419593. Last verified code 4379a97.
+All later commits local, task branch only.
+
+- P1 0eaddfa. A raw metadata update or a freshly built roster could
+  advance the opponent previews one lock ahead of the delayed board.
+  OnlineMultiplayerMode now takes the grid, active piece, blind mask and
+  queue together from the sampled frame. Preserve live queues on host
+  promotion. Three red cases in online-mp-render-frame-sync.test.js,
+  including the spectator, then 1124/1124 in 72 files, typecheck clean.
+  From bb8322e then 0eaddfa run CPUS=4 PORT=5197 bash "$d/shared.sh"
+  NAME "$d/preview-lock.cjs". Real Canvas2D, synthetic arrivals and
+  simulation clock, seed 517564 at 1280×720. Seven opponents, 600 frames,
+  28 drops, 10 duplicates. Compared the three keys passed to each canvas
+  with the displayed lock. Mismatches 917/4200 → 0/4200. No page errors.
+- P2 a3ffb2e. The empty initial queue matched the empty reset string, so
+  an empty first bag left the previous round visible. Also copied five
+  preview keys and sliced the opponent list every frame. In the same
+  mode reset on stream changes, compare visible slots and reuse the list
+  while its size is unchanged. Two red cases, 1136/1136 in 70 files
+  and typecheck clean. Same browser command with frame-slots.cjs from
+  0eaddfa then a3ffb2e. Stale pieces 3 → 0. Across 2401 updates list
+  allocations 2401 → 6, preview slices 2541 → 42, all 80 in-round
+  canvas samples identical. Synthetic empty queue on reset.
+- P3 4379a97. Simplified the initial tile setup and made combo colours,
+  scoreboard fallback and garbage segment arithmetic explicit. Scoped
+  ESLint without inline configuration on OnlineMultiplayerMode and
+  opponent-watch-manager went from 8 errors and 8 warnings to zero each.
+  362/362 focused passes, typecheck passed. All changed JS versus 2980240
+  with the same strict settings, 150 → 111 errors and 174 → 162 warnings
+  including test fixtures. No added violations. Reran preview-lock,
+  frame-slots and missing58 on 4379a97. All green.
+- trialH on bb8322e. Repeat trialG with r60 four times, same two-client
+  High Forest conditions, CPU 4 running concurrent QA. 12/12 passed, 384
+  inputs applied, no false departure. Median/p95 ms usable list 16782/23608,
+  slowest entry task per client 2764/4668, live task 0/1020 (max 9549),
+  longest queue 12984/22943 (max 26944), worst gap 9733/12100 (max 12316),
+  resync 408/1194. Median 12 sampled frames. Substantial software stalls
+  remain. Real Steam and hardware GPU tests still outstanding.
+- Next compare 22 running-state cases back to 2980240, collect M60 and
+  check the reduced lint limit, then complete strict paired inputs.
+  Keep game source frozen for final verification.
