@@ -882,3 +882,53 @@ changes outside this audit.
 - In progress, broader M39 network sweep and trialE independent pairs.
   Next validate deferring Phaser texture format discovery on demand
   across startup, real renderers, context recovery and all board modes.
+
+**05:00, 28 December.** Previous log 0809bff. Last verified code 812eb27.
+
+- P1 dace11e. Phaser 4.2.1 eagerly requested every texture compression
+  extension at each renderer boot. The boards use ordinary textures and
+  graphics. game-boot.js defers this table until first read in the primary,
+  Online, Local and Odyssey opponent renderers. Only the exact installed
+  Phaser version and our synchronous boot are eligible. Restore the
+  method in finally, preserve other games, frozen or different libraries
+  and deferred boots. No shader, asset, quality, resolution or timing
+  changes. Three red phaser-game-boot tests, then 1,138/1,138 related
+  Vitest tests, typecheck and boundaries passed. Scoped lint stayed at
+  25 errors and 26 warnings with inline config off. New files clean.
+- From each of r39, preview40 (= r40 source), preview40, r39 run CPUS=4
+  PORT=5197 CACHEID=cyclecode REPEATS=4 bash "$d/shared.sh" NAME
+  "$d/extbench.cjs". 20 real 400×800 renderer boots including warmups.
+  Synchronous discovery 17 → 0 calls before ready, all 17 exercised
+  on first request, same per-format table, no repeat queries or new
+  listeners, no GL errors. CPUS=3 REPEATS=51 FREQ=1 PORT=5197
+  CACHEID=cyclecode bash "$d/shared.sh" glsoak40 "$d/gl-lifecycle.cjs"
+  in r40. 102/102 active and parked context losses recovered using
+  one renderer. First and final restored boards and glsoak37-0.png
+  identical across 320,000 pixels (compare.cjs, RGBA 340c0038b5e9).
+- Eight cold High Wolfhour 960×540 DPR1 starts (r38 and experiment39
+  prototype, CPUs 4, interleaved ABBA BAAB, other trials running 0–3).
+  Median visible menu 23094 → 20510 ms, request to usable list 21474 →
+  17182 ms (−20%), activate 8167 → 4906 ms, largest gap 7648 → 4701 ms.
+  Repeat with CPUS=0,1,2 W=960 H=540 THEME=neon-district COLD=1 bash
+  "$d/ext-app.sh" world40 r39 r40 r40 r39 r40 r39 r39 r40, then
+  python3 "$d/ext-app-summary.py" world40 SHORT. All eight passed.
+  Median menu 10730 → 8883, activation 3450 → 2922, largest JS task
+  2128 → 1468, startup and online format discovery 962/740 → 0/0 ms.
+  Total Online request 12709 → 15172 ms (+19.4%), largest gap 3508 →
+  4058. Four samples per side, mixed background work, large variation.
+  One pipeline wait on each side hit its budget. Investigate separately.
+- P1 812eb27. The reverse order also matters. A heartbeat or ping
+  delivered just BEFORE the first late monitor was excluded on a
+  second long stall. session-time.js counts one preceding normal
+  interval (500 ms host-migration.js or 1000 ms ffa-p2p-game-state.js).
+  This does not change ordinary timeouts or allow pre-stall silence.
+  Two failing online-session-departures tests, then 523 passed including
+  both shorter and longer first gaps for a genuinely silent host.
+  Typecheck passed, scoped lint unchanged (0 errors, 12 warnings).
+  bash "$d/cross-verify.sh" r41 X41 3 passed all 17 attack, 20 partition,
+  84 migration and 17 archived cases. 48 mixed-version matches with
+  2980240, both host directions, 32 rematches and 192/192 views agreed.
+- trialE on r38 passed 11/12, 384 input events applied, one election
+  above. Running matching trialF on r41 and finishing M39. Next test
+  verifying completed GPU work during a slow Online reveal, while
+  retaining the full wait when work is deferred, missing or in flight.
