@@ -174,6 +174,64 @@ describe('opponent settled grid layers', () => {
 });
 
 describe('opponent canvas recovery', () => {
+    it('keeps painting other boards and the spotlight when one tile repeatedly fails', () => {
+        const { player, ctx, paint } = field();
+        const other = { ...player, id: 'guest2' };
+        const healthy = context();
+        watcher.allPlayers.push(other);
+        watcher.watchedPlayers.push(other.id);
+        watcher.playerBoards.set(other.id, { ctx: healthy, canvas: healthy.canvas });
+        const spotlight = context();
+        watcher._resizeSpotlight = vi.fn();
+        watcher._highlightSpotlightBoard = vi.fn();
+        watcher.setSpotlight(spotlight.canvas);
+        ctx.drawImage.mockImplementation(() => { throw new Error('one stuck tile'); });
+        for (let frame = 1; frame <= 3; frame++) {
+            player.currentPiece.y++;
+            expect(paint).toThrow('one stuck tile');
+            expect(healthy.drawImage).toHaveBeenCalledTimes(frame);
+            expect(spotlight.drawImage).toHaveBeenCalledTimes(frame);
+        }
+        player.currentPiece.y++;
+        spotlight.drawImage.mockImplementationOnce(() => { throw new Error('spotlight'); });
+        expect(paint).toThrow(AggregateError);
+        expect(healthy.drawImage).toHaveBeenCalledTimes(4);
+        ctx.drawImage.mockReset();
+        paint();
+        expect(ctx.drawImage).toHaveBeenCalledOnce();
+        expect(spotlight.drawImage).toHaveBeenCalledTimes(5);
+    });
+
+    it.each(['tile', 'spotlight'])('repaints a cleared %s when a failed move is undone', (surface) => {
+        const { player, ctx, paint } = field();
+        const target = surface === 'tile' ? ctx : context();
+        if (surface === 'spotlight') {
+            watcher._resizeSpotlight = vi.fn();
+            watcher._highlightSpotlightBoard = vi.fn();
+            watcher.setSpotlight(target.canvas);
+        }
+        paint();
+        player.currentPiece.x++;
+        target.drawImage.mockImplementationOnce(() => { throw new Error('after clear'); });
+        expect(paint).toThrow('after clear');
+        player.currentPiece.x--;
+        paint();
+        paint();
+        expect(target.drawImage).toHaveBeenCalledTimes(3);
+    });
+
+    it('discards a partial animated layer before retrying the same board', () => {
+        const { player, paint } = field({ renderMode: 'glow', effects: { pulse: true } });
+        watcher._drawCohesiveGrid.mockImplementationOnce((ctx, grid, size, colors, parts) => {
+            parts.push({ shape: [[1]] });
+            throw new Error('partial grid');
+        });
+        expect(paint).toThrow('partial grid');
+        paint();
+        const board = watcher.playerBoards.get(player.id);
+        expect(board.layer.parts).toEqual([]);
+    });
+
     it('repaints unchanged boards after canvas restoration and detaches old surfaces', () => {
         const container = new EventTarget();
         const { ctx, paint } = field(undefined, container);

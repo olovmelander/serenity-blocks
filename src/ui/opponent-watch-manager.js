@@ -1012,41 +1012,64 @@ export class OpponentWatchManager {
     _animate() {
         const refreshPreviews = this._refreshPreviews;
         this._refreshPreviews = false;
-        this.watchedPlayers.forEach((playerId) => {
+        let failures;
+        for (const playerId of this.watchedPlayers) {
             const player = this._getPlayerById(playerId);
             const board = this.playerBoards.get(playerId);
-            if (!player || !board) return;
-            const retry = board.contextRetryAt != null
-                && (refreshPreviews || performance.now() >= board.contextRetryAt);
-            if (retry) this._retryBoardContexts(board);
-            // A theme switch or resize can happen with no new snapshot.
-            if (board.pendingPreview || refreshPreviews || retry) {
-                this._updateNextQueue(playerId, board, board.pendingPreview ?? player.nextPieces);
-                board.pendingPreview = null;
+            if (!player || !board) continue;
+            try {
+                this._paintWatchedPlayer(playerId, player, board, refreshPreviews);
+            } catch (error) {
+                // A failed draw can leave a cleared canvas or a partial layer.
+                // Even a return to the last good sample must repaint it.
+                this._renderSigs.delete(playerId);
+                this._lastNextPieces.delete(playerId);
+                board.layer = null;
+                board.pendingPreview ??= player.nextPieces;
+                (failures ??= []).push(error);
             }
-            if (!player.grid || board.ctx === null) return;
-
-            // Compare the same interpolated sample we present, even when several
-            // updates arrived between paints or the host kept the grid reference.
-            const hash = this._computeBoardHash(player.grid, board, player.blind);
-            this._maybeTriggerSettledBoardPulse(playerId, board, player, hash);
-            let sig;
-            if (this._opponentDirtyCheck) {
-                // Repaint only when the board/piece/hidden cells actually changed; everything
-                // is event-driven (≈30Hz snapshots), not per-frame. The separate clear-FLASH
-                // overlay canvas is unaffected.
-                sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${board.hiddenSig}`;
-                if (this._renderSigs.get(playerId) === sig) return;
-            }
-
-            this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind, board);
-            if (sig) this._renderSigs.set(playerId, sig);
-        });
-
-        // Spectator main board: render the selected player full-size each frame.
-        if (this.spotlightCtx) {
-            this._renderSpotlight();
         }
+
+        if (this.spotlightCtx) {
+            try {
+                this._renderSpotlight();
+            } catch (error) {
+                this._spotlightSig = null;
+                this._spotlightScan = null;
+                (failures ??= []).push(error);
+            }
+        }
+        // Surface every error after giving the other boards their frame.
+        if (failures?.length === 1) throw failures[0];
+        if (failures) throw new AggregateError(failures, 'Opponent paint failed');
+    }
+
+    _paintWatchedPlayer(playerId, player, board, refreshPreviews) {
+        const retry = board.contextRetryAt != null
+            && (refreshPreviews || performance.now() >= board.contextRetryAt);
+        if (retry) this._retryBoardContexts(board);
+        // A theme switch or resize can happen with no new snapshot.
+        if (board.pendingPreview || refreshPreviews || retry) {
+            this._updateNextQueue(playerId, board, board.pendingPreview ?? player.nextPieces);
+            board.pendingPreview = null;
+        }
+        if (!player.grid || board.ctx === null) return;
+
+        // Compare the same interpolated sample we present, even when several
+        // updates arrived between paints or the host kept the grid reference.
+        const hash = this._computeBoardHash(player.grid, board, player.blind);
+        this._maybeTriggerSettledBoardPulse(playerId, board, player, hash);
+        let sig;
+        if (this._opponentDirtyCheck) {
+            // Repaint only when the board/piece/hidden cells actually changed; everything
+            // is event-driven (≈30Hz snapshots), not per-frame. The separate clear-FLASH
+            // overlay canvas is unaffected.
+            sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${board.hiddenSig}`;
+            if (this._renderSigs.get(playerId) === sig) return;
+        }
+
+        this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind, board);
+        if (sig) this._renderSigs.set(playerId, sig);
     }
 
     toggleAutoWatch() {
