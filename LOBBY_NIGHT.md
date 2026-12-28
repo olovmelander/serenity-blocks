@@ -712,3 +712,44 @@ changes outside this audit.
   for empty garbage lists and one-cell shape copies gave mixed results.
   No changes to hydration landed. Next verify actual decode cost,
   rematch retention and another graphics path. All checkpoints local.
+
+### 04:02 CET · Repeated round retention, decode and graphics waits
+
+- P2 28ac6ff. A retired pipeline session left quiet-frame waits blocked
+  on a parked rAF for up to 5 or 9 seconds. Timeouts also stranded rAF
+  callbacks. async-render-pipelines.js now finishes concurrent waits on
+  end and cancels outstanding timers and frames. Two new failing tests
+  then passed. 61 pipeline and 324 related tests passed, typecheck clean.
+  No new scoped lint findings. Active session budgets and six quiet
+  frames are unchanged. Run node "$d/hidden-settle.mjs" r32 10000 and
+  repeat with r33. On the next task after retirement 0 → 20,000
+  completed waits, 20,000 → 0 pending frames and timers each.
+- 8abd3cc extended check. bash "$d/profile-ffa.sh" hot32 r32 4 and
+  compare checks.out with hot31. Same event counts for 158,983 inputs,
+  447/447 recoveries and 24/24 agreed over three 20-minute simulations.
+  Samples containing restoreBlindSnapshot fell 5,602/140,537 → 1,487/117,814
+  (3.99% → 1.26%). RECODE=1 CPUS=4 REPS=120 BLOCK=256 TASK=both bash
+  "$d/bench-wire.sh" realBlind32 capture31 r31 r32 r32 r31 r32 r31 r31 r32
+  then python3 "$d/bench-wire-summary.py" realBlind32. Codec round trip
+  before timing hydrate + restore, same seeds, 3,072 warm-up and 30,720
+  timed snapshots per trial. CPU µs/snapshot across four trials per side
+  for eight on Wi-Fi 150.73 → 106.51 (−29.3%), standard mix 107.98 →
+  86.54 (−19.9%), Blind variants 31.19 → 30.42 (−2.5%, overlapping
+  ranges), Hot Potato 35.31 → 25.56 (−27.6%). Eight-seat batch wall
+  median / p95 / p99 µs per snapshot 139.22 / 241.93 / 397.53 →
+  94.35 / 169.66 / 365.28.
+- CPUS=0,1,2,3 bash "$d/station-block.sh" r32 rounds32 48
+  'netImpair=badwifi&netSeed=35122'. Three pages in one Chromium
+  context, 800×480 DPR 1, mock transport and themes suspended for
+  network isolation. 556 s, 47 host rematches, 98/98 mirrored grid
+  and paint checks (median 0.66 s including polling, max 1.6 s), no
+  errors. 4,346 sends, 449 drops, 41 duplicates, 285 reorders, 176
+  reliable retries and 135 validation rejections. After forced GC
+  PSS 1,510 → 1,341 MiB, peak 1,570. Host / guest / spectator JS
+  heaps 48.70 / 47.71 / 46.81 → 49.94 / 48.56 / 46.71 MiB, nodes
+  9,109 / 9,188 / 9,191 → 9,109 / 9,143 / 9,234 and listeners
+  constant at 721 / 707 / 713. No sustained growth seen in this run.
+- Last verified code 28ac6ff. In progress, full-quality lobby timings.
+  Fresh profiles correctly selected Forest for unowned themes. Exclude
+  those failed assertions from non-Forest results and seed disposable
+  owned-theme profiles for the next sweep. Then investigate opponent HUD.
