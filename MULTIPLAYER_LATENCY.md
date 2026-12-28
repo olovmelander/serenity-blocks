@@ -134,3 +134,41 @@ node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*render-pipel
 
 Next action is integrated verification, especially controlled real-browser
 entry, the wider network matrix and the production workflow.
+
+## Published build confirmed · 29 December 00:19 CET
+
+The latest local code checkpoint is 883745d9. It tightens the line limit
+for src/main.js after the ready-lobby change. Confirmed remote branch
+70563da5 and remote main 06a1d343 again with git ls-remote. The main
+[Pages run](https://github.com/olovmelander/serenity-blocks/actions/runs/52403168522)
+completed successfully at 00:18 CET. 33,630 tests passed with three skips
+across 1,743 files in 1,020.17 s. The performance budget self-test checks
+two intentionally failing comparisons before checking the real budgets.
+Both boot closure and the Pages artifact passed.
+
+- [Public game](https://olovmelander.github.io/serenity-blocks/) returned
+  HTTP 200 on the ordinary URL and with a release query. Both loaded the
+  new build entry assets/app-h_0mlg5O.js from the workflow log. The entry
+  fetched from both URLs had SHA-256
+  4efabb41be5b10a0c70a10199b98bbffbc8970ec6d6be7a5afafd63d90f12456.
+- manifest.json, entry-desktop-BFLqv6uq.js and its two static imports
+  returned 200 with their expected types. The opponent movement playtest
+  page also returned 200. This is a deployment smoke check.
+- No changes after the merge are on GitHub or Pages.
+
+### P1 · Missing incoming rows under clock skew
+
+At 883745d9 all 410 end views agreed, including 28 spectators and 50
+rematches, yet the independent live-frame check failed. Link seed 1001,
+game seed 1630, case 4 wifi sampled two frozen streams. P2 was three rows
+short after placement 133. Case 8 with full cancellation showed P1 three
+rows short at placement 145 even with all 564 commands acknowledged.
+The host locks first, consumes the incoming queue, then a snapshot drops
+the peer's matching queue before its own lock. The peer needs exact
+recovery to get those rows back. Two isolated reproductions fail on the
+existing behavior. A trial verifies a proposed repair on fresh host state.
+It falls back to exact recovery under changed holes, colour or migration.
+
+Next action is to finish the in-progress local suite and integrate the
+tested trial. Compare the full matrix again with unchanged stream and
+frame assertions. All trial files so far are outside the checkout.
