@@ -1013,6 +1013,10 @@ export function createBaseBoardScene(
             // A hidden cell (blind attacks, core/blind.js) is solid but not drawn.
             const hiddenIds = new Set();
             const shownCells = [];
+            const rimFx = this._pieceFx('T');
+            this._rimColors ??= [];
+            const colors = this._rimColors;
+            colors.length = 0;
             const tracksBlind = this._hiddenPieceIds.size > 0;
             for (let worldY = minRow; worldY < endRow; worldY++) {
                 const row = grid[worldY];
@@ -1034,6 +1038,7 @@ export function createBaseBoardScene(
                         // Matte, in the world's material, every other row a shade darker.
                         staticLayer.fillStyle(garbageRowShade(colorInt, worldY), 1);
                     } else {
+                        if (rimFx.rim) colors[(worldY - minRow) * this.cols + worldX] = colorInt;
                         const top = shadeColorAt(colorInt, worldY);
                         const bot = shadeColorAt(colorInt, worldY + 1);
                         staticLayer.fillGradientStyle(top, top, bot, bot, 1, 1, 1, 1);
@@ -1043,54 +1048,43 @@ export function createBaseBoardScene(
             }
             this._noteBlindCells(grid, hiddenIds, shownCells);
 
-            // ---- Rim: outer perimeter of each fused same-color region only ----
-            const rimFx = this._pieceFx('T');
-            if (!rimFx.rim) return;
-            const width = Math.max(1, bs * rimFx.rimWidthFactor);
-            // Pooled across frames (cleared each draw) — avoids a per-frame Set allocation.
-            if (!this._poolVisited) this._poolVisited = new Set();
-            const visited = this._poolVisited;
-            visited.clear();
-            for (let worldY = minRow; worldY < endRow; worldY++) {
-                const row = grid[worldY];
-                if (!row) continue;
-                for (let worldX = 0; worldX < this.cols; worldX++) {
-                    const cell = row[worldX];
-                    if (!cell || cell.blind > 0) continue;
-                    const key = `${worldX},${worldY}`;
-                    if (visited.has(key)) continue;
-                    visited.add(key);
-                    const { colorInt, isGarbage } = resolveColor(cell);
-                    if (isGarbage) continue; // garbage has no rim
-                    // Flood-fill the connected same-color region (visible band only).
-                    // Pooled across regions/frames (cleared per region) to kill the
-                    // per-region Set/array churn that spiked GC during big cascades.
-                    if (!this._poolGroup) this._poolGroup = new Set();
-                    const group = this._poolGroup;
-                    group.clear();
-                    group.add(key);
-                    if (!this._poolStack) this._poolStack = [];
-                    const stack = this._poolStack;
-                    stack.length = 0;
-                    stack.push([worldX, worldY]);
-                    while (stack.length) {
-                        const [cx, cy] = stack.pop();
-                        for (const [nx, ny] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]]) {
-                            if (nx < 0 || nx >= this.cols || ny < minRow || ny >= endRow) continue;
-                            const nk = `${nx},${ny}`;
-                            if (visited.has(nk)) continue;
-                            const ncell = grid[ny]?.[nx];
-                            if (!ncell || ncell.blind > 0) continue;
-                            const nc = resolveColor(ncell);
-                            if (nc.isGarbage || nc.colorInt !== colorInt) continue;
-                            visited.add(nk);
-                            group.add(nk);
-                            stack.push([nx, ny]);
-                        }
-                    }
-                    const loops = this.traceLoops(group, 0, 0);
-                    this.strokeLoops(staticLayer, loops, 0xffffff, width, rimFx.rimAlpha * 0.6);
+            if (colors.length) this._strokeGridRims(staticLayer, minRow, rimFx);
+        }
+
+        // Only visible, non-garbage cells enter this pass. Consume their
+        // resolved colors as we visit, including black (color 0). Indices
+        // are relative to the visible band even deep in an Infinity board.
+        _strokeGridRims(layer, minRow, rimFx) {
+            const width = Math.max(1, this.blockSize * rimFx.rimWidthFactor);
+            const colors = this._rimColors;
+            const { cols } = this;
+            this._poolGroup ??= new Set();
+            this._poolStack ??= [];
+            const group = this._poolGroup;
+            const stack = this._poolStack;
+            stack.length = 0;
+            const visit = (index, color) => {
+                if (colors[index] !== color) return;
+                colors[index] = undefined;
+                group.add(`${index % cols},${minRow + Math.floor(index / cols)}`);
+                stack.push(index);
+            };
+
+            for (let first = 0; first < colors.length; first++) {
+                const color = colors[first];
+                if (color === undefined) continue;
+                group.clear();
+                visit(first, color);
+                while (stack.length) {
+                    const index = stack.pop();
+                    const x = index % cols;
+                    if (x + 1 < cols) visit(index + 1, color);
+                    if (x > 0) visit(index - 1, color);
+                    if (index + cols < colors.length) visit(index + cols, color);
+                    if (index >= cols) visit(index - cols, color);
                 }
+                const loops = this.traceLoops(group, 0, 0);
+                this.strokeLoops(layer, loops, 0xffffff, width, rimFx.rimAlpha * 0.6);
             }
         }
 

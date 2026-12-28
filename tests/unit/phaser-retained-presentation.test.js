@@ -395,6 +395,36 @@ describe('retained Phaser presentation preserves real command buffers', () => {
         expect(scene._shadeColor).toHaveBeenCalledTimes(400);
     });
 
+    it('resolves each visible cell once and traces only contiguous world colors in the camera band', () => {
+        const gs = state();
+        gs.currentPiece = null;
+        const black = { type: 'I', color: '#000000' };
+        const same = { type: 'O', color: '#000000' };
+        const red = { type: 'L', color: '#ff0000' };
+        Object.assign(gs.boardGrid[7], { 0: black });
+        Object.assign(gs.boardGrid[8], {
+            0: black, 1: same, 2: red, 9: red,
+        });
+        Object.assign(gs.boardGrid[9], {
+            0: red, 1: { ...black, blind: 5 }, 2: { type: 'GARBAGE', color: '#ff0000' },
+        });
+        const scene = board(gs);
+        scene.getThemedColor = (type, color) => color;
+        scene._pieceFx = () => ({ rim: true, rimWidthFactor: 0.05, rimAlpha: 0.4 });
+        scene.cameraSettings = { activeTopRow: 8, visibleRows: 2, renderPadding: 0 };
+        scene._poolColorCache = new Map();
+        const lookup = vi.spyOn(scene._poolColorCache, 'get');
+        const stroke = vi.spyOn(scene, 'strokeLoops');
+        scene.drawBoardFromGrid();
+        const rims = () => stroke.mock.calls.map(([, loops]) => loops[0].length);
+        expect(rims()).toEqual([6, 4, 4, 4]);
+        expect(lookup).toHaveBeenCalledTimes(6);
+        stroke.mockClear();
+        gs.boardGrid[8].fill(null);
+        scene.drawBoardFromGrid();
+        expect(rims()).toEqual([4]);
+    });
+
     it('keeps stack-shade colors independent and refreshes samples for a different camera band', () => {
         const gs = state();
         gs.currentPiece = null;
