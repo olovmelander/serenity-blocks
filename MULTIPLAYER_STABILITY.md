@@ -88,3 +88,35 @@ done
 The Chrome control completed 48 rounds with no validation errors.
 Next check traffic between moves and CPU allocation on receive. Then
 repeat the browser, compatibility, full-suite, matrix and build gates.
+
+## 15:59 CET · P2 snapshot traffic and receive cost
+
+Verified checkpoints d5f56cf (first comparison), 7903126 (wire timing)
+and b722676 (last code, receive cost).
+
+- In ffa/snapshot-codec.js, the gravity clock alone used to trigger 30
+  broadcasts per second. Conversely a blocked input with a stationary
+  clock could remain unacknowledged. Both cases failed first. Send ACKs
+  next slot, retain two repeats for loss, then combine quiet clock updates.
+  Preserve the 30 Hz opportunities for visible movement, clears, pending
+  recovery, fixed ticks and reliable keyframes. Maximum gap in the still
+  fixture rose from 48 to 80 ms. The delay buffer here is 90 ms. No
+  changes to tick rate, graphics or protocol. 980 tests across 47 files
+  passed, including 14 new cases in ffa-snapshot-cadence. Types and
+  ESLint passed on the changed pair.
+- In network/snapshot-contract.js, use a fresh array for an empty queue.
+  Keep deep copies of nested attack metadata. A new snapshot-contract test
+  failed before and passed after. The test originally had two inherited
+  ESLint errors and the source one warning. Wrapped those lines without
+  changing rules. Both files now lint clean. 130 tests across seven files
+  and types passed. The first paired CPU runs saved 3,787 deep clones on
+  541 snapshots. Repeat timing with the final source and report spread.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{online-session-*,*snapshot*,ffa-download-join,ffa-round-restart-reset,ffa-respawn,ffa-p2p-game-state-input-hooks,steam-networking-*}.test.js
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{snapshot-contract,*binary*encoding*,*binary*snapshot*,snapshot-frame*,*network*wire*,online-session-attack-parity,online-session-spectator-migration}.test.js
+npm run typecheck
+```
+
+Next run the full multiplayer matrix, identical-seed comparisons,
+48 browser rounds, production build, source gates and full tests.
